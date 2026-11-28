@@ -9,6 +9,8 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runInNewContext } from 'node:vm';
+import { setFlagsFromString } from 'node:v8';
 import Phaser from 'phaser';
 
 import { bootScene } from '../../test/gameHarness';
@@ -17,6 +19,7 @@ import { createPlayerBullet, type PlayerBullet } from '../../entities/PlayerBull
 import {
   advancePlayerBullets,
   advanceWrappingBullets,
+  type BulletView,
   type WrappingBullet,
 } from './bulletLifecycle';
 
@@ -365,5 +368,391 @@ describe('advancePlayerBullets — shared player-bullet lifecycle', () => {
       expect(advancePlayerBullets(live, 0.016)).toBe(firstFrame);
     }
     expect(live).toHaveLength(2);
+  });
+});
+
+// ── Hot-loop budget guard (AH-0MWWDS8GU008CLI4) ──────────────────────
+//
+// WHY. The range-limited Chrono slow (AH-0MWWDSB0B000XH7R) will add a
+// per-bullet membership check inside `advanceWrappingBullets` — the single
+// per-frame enemy-bullet hot loop the game and every gym run. This block is
+// the plan's test-first slice: it pins the budget that check must meet
+// *before* it lands, so the slow cannot silently regress frame time. It
+// changes no production behaviour.
+//
+// THE TWO BUDGETS (both upper bounds — a cheaper loop still passes)
+//
+// - ALLOCATION BUDGET: 16 bytes of retained heap growth per bullet-frame.
+//   A 512-bullet load advanced 240 frames may grow the post-GC heap by at
+//   most 512 × 240 × 16 B ≈ 2.0 MB. The uniform-dt advance allocates nothing
+//   today (measured: 0 B); the allowance absorbs GC bookkeeping. A per-bullet
+//   object retained on the bullet, or pushed into a list, is ≥ 24 B per
+//   bullet-frame and fails it. Identity is the primary proof (the
+//   AH-0MVXV0F0Y004NENT allocation idiom): the array and every bullet/view
+//   object must survive the whole run unchanged. Transient garbage cannot be
+//   seen by a retained-heap sample, so the fixed-cost budget below — not this
+//   one — bounds the extra work a membership check adds.
+//
+// - FIXED COST BUDGET: 12 observable bullet/view operations per bullet-frame
+//   for a bullet that neither wraps nor fades — elapsed read+write (2), view
+//   x read+write (2), view y read+write (2), the four edge comparisons (4)
+//   and the two `elapsed` reads in the fade/lifetime arithmetic (2). A fade
+//   frame costs one more (`setScale`, 13 total). A Chrono check that re-reads
+//   the bullet position inside the loop raises the count and fails loudly, so
+//   the budget is reviewed consciously rather than eroded quietly.
+//
+// TECHNIQUE. V8 heap sampling around forced full GC: the suite does not start
+// Node with `--expose-gc`, so the flag is enabled once at runtime and the
+// exposed `gc` is called before both samples, leaving *retained* growth rather
+// than whatever the collector happened to reclaim mid-window. A sensitivity
+// test proves the measurement still detects a per-bullet retained allocation.
+
+describe('advanceWrappingBullets — hot-loop budget guard', () => {
+  /** The AC's "large array": ≥ 500 bullets, the late-game bullet load. */
+  const BULLET_COUNT = 512;
+  /** "Many frames": four seconds at 60 FPS. */
+  const FRAMES = 240;
+  const DT = 1 / 60;
+  /** Retained-heap allowance per bullet-frame (see the block comment). */
+  const RETAINED_BYTES_PER_BULLET_FRAME = 16;
+  /** Observable bullet/view operations per uniform-dt bullet-frame. */
+  const OPS_PER_BULLET_FRAME = 12;
+  /** The same frame inside the last-20 %-of-lifetime fade window. */
+  const FADE_OPS_PER_BULLET_FRAME = 13;
+  const HEAP_BUDGET_BYTES =
+    BULLET_COUNT * FRAMES * RETAINED_BYTES_PER_BULLET_FRAME;
+
+  /** Minimal `BulletView` with no scene: the loop's own cost is what we measure. */
+  class PlainView implements BulletView {
+    x: number;
+    y: number;
+    scale = 1;
+
+    constructor(x: number, y: number) {
+      this.x = x;
+      this.y = y;
+    }
+
+    setScale(value: number): void {
+      this.scale = value;
+    }
+
+    destroy(): void {
+      /* the run is shorter than every lifetime */
+    }
+  }
+
+  class PlainBullet implements WrappingBullet {
+    readonly graphics: PlainView;
+    elapsed = 0;
+
+    constructor(
+      readonly vx: number,
+      readonly vy: number,
+      readonly lifetime: number,
+      x: number,
+      y: number,
+    ) {
+      this.graphics = new PlainView(x, y);
+    }
+  }
+
+  /** Builds a load that neither wraps nor fades during the measured run. */
+  function makeLoad(): PlainBullet[] {
+    return Array.from({ length: BULLET_COUNT }, (_, i) => {
+      // Spread across the safe interior: no velocity, position or lifetime
+      // edge is crossed in 240 frames, so the run measures the steady-state
+      // advance rather than a wrap/fade branch.
+      const x = 100 + (i % 700);
+      const y = 100 + (i % 300);
+      return new PlainBullet(
+        ((i % 5) - 2) * 10,
+        ((i % 3) - 1) * 10,
+        1000,
+        x,
+        y,
+      );
+    });
+  }
+
+  // ── Heap measurement ──────────────────────────────────────────────
+
+  let forcedGc: (() => void) | null = null;
+
+  /** Two full collections, so the sample is the *retained* heap. */
+  function collectGarbage(): void {
+    if (!forcedGc) {
+      const globalGc = (globalThis as { gc?: () => void }).gc;
+      if (globalGc) {
+        forcedGc = globalGc;
+      } else {
+        // Node does not expose `gc` unless started with `--expose-gc`, and the
+        // test suite does not pass that flag. Enabling it at runtime and
+        // reading the exposed function from a throwaway context is the
+        // standard way to force a full collection from inside a test.
+        setFlagsFromString('--expose_gc');
+        forcedGc = runInNewContext('gc') as () => void;
+      }
+    }
+    forcedGc();
+    forcedGc();
+  }
+
+  /** Retained heap growth (bytes) caused by `run`, measured across full GCs. */
+  function retainedHeapGrowth(run: () => void): number {
+    collectGarbage();
+    const before = process.memoryUsage().heapUsed;
+    run();
+    collectGarbage();
+    return process.memoryUsage().heapUsed - before;
+  }
+
+  it('advances a 512-bullet load for 240 frames with bounded retained heap growth', () => {
+    const bullets = makeLoad();
+
+    // Warm the hot loop (module init, JIT) before the measured window, so the
+    // sample is the steady-state loop and not first-call bookkeeping.
+    for (let frame = 0; frame < 60; frame += 1) {
+      advanceWrappingBullets(bullets, DT);
+    }
+
+    const growth = retainedHeapGrowth(() => {
+      for (let frame = 0; frame < FRAMES; frame += 1) {
+        advanceWrappingBullets(bullets, DT);
+      }
+    });
+
+    expect(bullets).toHaveLength(BULLET_COUNT);
+    expect(
+      growth,
+      `advanceWrappingBullets retained ${growth} B over ${BULLET_COUNT} bullets × ` +
+        `${FRAMES} frames (budget ${HEAP_BUDGET_BYTES} B = ` +
+        `${RETAINED_BYTES_PER_BULLET_FRAME} B per bullet-frame). A new per-bullet ` +
+        'allocation has entered the hot loop — see the budget note above.',
+    ).toBeLessThanOrEqual(HEAP_BUDGET_BYTES);
+  });
+
+  it('mutates in place: the same array and every bullet/view survive the whole run', () => {
+    // Identity is the allocation proof the AH-0MVXV0F0Y004NENT guards use:
+    // a hot loop that builds a fresh array or a fresh per-bullet view per
+    // frame is observable as a changed reference, independently of the heap.
+    const bullets = makeLoad();
+    const views = bullets.map((bullet) => bullet.graphics);
+    const firstFrame = advanceWrappingBullets(bullets, DT);
+
+    for (let frame = 1; frame < FRAMES; frame += 1) {
+      expect(advanceWrappingBullets(bullets, DT)).toBe(firstFrame);
+    }
+
+    expect(bullets).toBe(firstFrame);
+    expect(bullets).toHaveLength(BULLET_COUNT);
+    bullets.forEach((bullet, index) => {
+      expect(bullet.graphics, `bullet ${index} view was replaced`).toBe(views[index]);
+    });
+  });
+
+  it('proves the heap measurement detects a retained per-bullet allocation', () => {
+    // Guard sensitivity: if the technique above silently stopped detecting
+    // allocation (e.g. `gc` stopped collecting), the budget would be vacuous.
+    // Retain one small object per bullet per frame and require the sample to
+    // exceed the same budget the clean loop must stay under.
+    const control = Array.from({ length: BULLET_COUNT }, () => ({
+      log: [] as { frame: number }[],
+    }));
+
+    const growth = retainedHeapGrowth(() => {
+      for (let frame = 0; frame < FRAMES; frame += 1) {
+        for (const bullet of control) bullet.log.push({ frame });
+      }
+      // Read the retained data *before* the closing GC: a store whose value is
+      // never observed can be eliminated by the optimiser, which would make
+      // this control allocate nothing.
+      expect(control.reduce((total, bullet) => total + bullet.log.length, 0)).toBe(
+        BULLET_COUNT * FRAMES,
+      );
+    });
+
+    expect(
+      growth,
+      'the retained-heap measurement failed to see a deliberate per-bullet allocation',
+    ).toBeGreaterThan(HEAP_BUDGET_BYTES);
+  });
+
+  // ── Fixed per-bullet cost ─────────────────────────────────────────
+
+  interface CostCounters {
+    elapsedReads: number;
+    elapsedWrites: number;
+    viewXReads: number;
+    viewXWrites: number;
+    viewYReads: number;
+    viewYWrites: number;
+    setScaleCalls: number;
+    destroyCalls: number;
+  }
+
+  function freshCounters(): CostCounters {
+    return {
+      elapsedReads: 0,
+      elapsedWrites: 0,
+      viewXReads: 0,
+      viewXWrites: 0,
+      viewYReads: 0,
+      viewYWrites: 0,
+      setScaleCalls: 0,
+      destroyCalls: 0,
+    };
+  }
+
+  function observedOps(counters: CostCounters): number {
+    return (
+      counters.elapsedReads +
+      counters.elapsedWrites +
+      counters.viewXReads +
+      counters.viewXWrites +
+      counters.viewYReads +
+      counters.viewYWrites +
+      counters.setScaleCalls +
+      counters.destroyCalls
+    );
+  }
+
+  /**
+   * A view that records every read/write the hot loop performs on it. It does
+   * not extend `PlainView`: a base-class field would define an own data
+   * property that shadows these accessors, so the counters must live on a
+   * backing field and the accessors on the concrete class.
+   */
+  class CountedView implements BulletView {
+    scale = 1;
+    private posX: number;
+    private posY: number;
+
+    constructor(
+      private readonly counters: CostCounters,
+      x: number,
+      y: number,
+    ) {
+      this.posX = x;
+      this.posY = y;
+    }
+
+    get x(): number {
+      this.counters.viewXReads += 1;
+      return this.posX;
+    }
+
+    set x(value: number) {
+      this.counters.viewXWrites += 1;
+      this.posX = value;
+    }
+
+    get y(): number {
+      this.counters.viewYReads += 1;
+      return this.posY;
+    }
+
+    set y(value: number) {
+      this.counters.viewYWrites += 1;
+      this.posY = value;
+    }
+
+    setScale(value: number): void {
+      this.counters.setScaleCalls += 1;
+      this.scale = value;
+    }
+
+    destroy(): void {
+      this.counters.destroyCalls += 1;
+    }
+  }
+
+  class CountedBullet implements WrappingBullet {
+    readonly graphics: CountedView;
+    private age = 0;
+
+    constructor(
+      private readonly counters: CostCounters,
+      readonly vx: number,
+      readonly vy: number,
+      readonly lifetime: number,
+      x: number,
+      y: number,
+    ) {
+      this.graphics = new CountedView(counters, x, y);
+    }
+
+    get elapsed(): number {
+      this.counters.elapsedReads += 1;
+      return this.age;
+    }
+
+    set elapsed(value: number) {
+      this.counters.elapsedWrites += 1;
+      this.age = value;
+    }
+  }
+
+  function makeCountedLoad(lifetime = 1000): {
+    bullets: CountedBullet[];
+    counters: CostCounters;
+  } {
+    const counters = freshCounters();
+    const bullets = Array.from(
+      { length: BULLET_COUNT },
+      (_, i) =>
+        new CountedBullet(
+          counters,
+          ((i % 5) - 2) * 10,
+          ((i % 3) - 1) * 10,
+          lifetime,
+          100 + (i % 700),
+          100 + (i % 300),
+        ),
+    );
+    return { bullets, counters };
+  }
+
+  it('pins the fixed per-bullet per-frame cost of the uniform-dt advance', () => {
+    const { bullets, counters } = makeCountedLoad();
+
+    for (let frame = 0; frame < FRAMES; frame += 1) {
+      advanceWrappingBullets(bullets, DT);
+    }
+
+    const ops = observedOps(counters);
+    const budget = BULLET_COUNT * FRAMES * OPS_PER_BULLET_FRAME;
+
+    // The writes are the advance itself: one age step and one position step
+    // on each axis, per bullet per frame. Pinned separately for diagnosis.
+    expect(counters.elapsedWrites).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.viewXWrites).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.viewYWrites).toBe(BULLET_COUNT * FRAMES);
+    // No wrap, no fade and no expiry inside the measured window.
+    expect(counters.setScaleCalls).toBe(0);
+    expect(counters.destroyCalls).toBe(0);
+
+    expect(
+      ops,
+      `advanceWrappingBullets performed ${ops} observable operations over ` +
+        `${BULLET_COUNT} bullets × ${FRAMES} frames = ` +
+        `${(ops / (BULLET_COUNT * FRAMES)).toFixed(2)} per bullet-frame ` +
+        `(budget ${OPS_PER_BULLET_FRAME}). A new per-bullet read/write has ` +
+        'entered the hot loop — see the budget note above.',
+    ).toBeLessThanOrEqual(budget);
+  });
+
+  it('pins the fade-window cost: one extra setScale per bullet', () => {
+    const { bullets, counters } = makeCountedLoad(1.0);
+
+    // 0.9 s on a 1.0 s bullet: inside the last-20 % fade window, before expiry.
+    advanceWrappingBullets(bullets, 0.9);
+
+    expect(counters.destroyCalls).toBe(0);
+    expect(counters.setScaleCalls).toBe(BULLET_COUNT);
+    expect(
+      observedOps(counters),
+      'the fade frame exceeded its documented per-bullet cost budget',
+    ).toBeLessThanOrEqual(BULLET_COUNT * FADE_OPS_PER_BULLET_FRAME);
   });
 });

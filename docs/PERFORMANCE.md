@@ -2094,6 +2094,13 @@ identical bullets. The formation gyms' per-frame collection is a
 allocating form; that is a difference in the seam's shape, not a second
 implementation of the rule.
 
+**Enemy-bullet advance budget.** `advanceWrappingBullets` — the single
+per-frame enemy-bullet hot loop the game and every gym run — carries a
+documented allocation and fixed-cost budget (≤ 16 B retained heap growth and
+≤ 12 observable bullet/view operations per bullet-frame) enforced by
+`src/scenes/core/bulletLifecycle.test.ts` (AH-0MWWDS8GU008CLI4), so the planned
+per-bullet Chrono membership check cannot silently regress frame time.
+
 ## Final target verification (AH-0MVXV6VOI006P7VG)
 
 This is the outcome check the whole epic exists for: the finished tree measured
