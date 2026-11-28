@@ -18,6 +18,15 @@
 # deliberately **steady** (no internal pitch sweep) so the escalation reads as
 # a clean rising chime rather than a smeared glide.
 #
+# Playback mapping (AH-0MWW37JET002PLJE): the shipped pitch is **fill-based** —
+# the shared dispatch maps the post-credit hull hold through
+# `mineralChimeStepForFill(store, capacity)` onto the quantised A-minor ladder
+# (first mineral = base note, full hold = top note, capped at one octave), gated
+# by the persisted `hullFillMineralChime` flag that defaults to ON. With the flag
+# OFF the legacy streak ladder (one scale degree per pickup, 1.5 s game-time
+# reset) is restored. Only the playback mapping changed: the asset, its seed
+# 32292 and its checksums are unchanged and not re-baked.
+#
 # Deliberately distinct from aihell-mineral-tinkle (the Mystery UFO **spill**
 # cue, seed 32290): this cue has no falling E7 -> A6 sweep and no high-pass
 # noise tick. It is a steady A5 with a gentle shimmer, so a mineral pickup
