@@ -538,8 +538,13 @@ export class GymPowerUpLeveling extends CombatScene<
         // pickup fills ten minerals' worth of the hold (AH-0MW6OGSJP007K9W6).
         this.hold.collect(mineral.entity.value);
         // One chime per mineral collected by this bespoke overlap loop, via
-        // the single shared dispatch (AH-0MWNMRDY60005Z4K).
-        this.noteMineralCollected();
+        // the single shared dispatch (AH-0MWNMRDY60005Z4K). The snapshot is
+        // post-credit so the filling pickup sounds the full-hull note
+        // (AH-0MWW377CQ001QWQI).
+        this.noteMineralCollected({
+          store: this.hold.store,
+          capacity: this.hold.capacity,
+        });
         mineral.destroy();
       } else {
         remaining.push(mineral);

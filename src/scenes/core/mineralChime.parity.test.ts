@@ -22,6 +22,7 @@ import * as path from 'node:path';
 import Phaser from 'phaser';
 
 import * as effectsModule from '../../audio/effects';
+import * as featureFlagsModule from '../../core/featureFlags';
 import { MAX_CONCURRENT_CUE_VOICES } from '../../audio/cueVoiceLimiter';
 import {
   mineralChimeStep,
@@ -71,6 +72,20 @@ function productionFiles(): string[] {
 
 /** The baked mineral-chime asset URL (single seed, so it is deterministic). */
 const CHIME_URL_FRAGMENT = 'aihell-mineral-chime';
+
+/**
+ * Forces the `hullFillMineralChime` resolver for a case that pins the
+ * **legacy streak** path (AH-0MWW377CQ001QWQI). The shipped default is ON, so
+ * a snapshot-bearing pickup now takes the fill path and leaves the streak
+ * machine inert; a streak-reset or ladder-advance case must ask for the
+ * legacy path explicitly. The later parity child adds flag-ON coverage.
+ */
+function setHullFillFlag(enabled: boolean): void {
+  vi.spyOn(
+    featureFlagsModule,
+    'resolveHullFillMineralChimeEnabled',
+  ).mockReturnValue(enabled);
+}
 
 /** The admitted chime voices recorded by the provider double. */
 function chimePlays(recording: RecordingSfxProvider): RecordedSfxPlay[] {
@@ -261,6 +276,10 @@ describe('shared mineral-chime dispatch (AH-0MWNMRDY60005Z4K)', () => {
   // ── Run reset and scene teardown return the streak to base ────────
 
   it('resetRunState and teardownRunState reset the streak to base', async () => {
+    // The reset seam is the legacy streak behaviour: a snapshot-bearing
+    // pickup takes the fill path (which never advances the streak) with the
+    // shipped default, so pin the flag OFF to observe the streak.
+    setHullFillFlag(false);
     const play = await boot<PlayScene>(
       [PlayScene, GameOverScene, MenuScene],
       'chime-reset',
@@ -301,6 +320,10 @@ describe('shared mineral-chime dispatch (AH-0MWNMRDY60005Z4K)', () => {
     });
 
     it('a scattered pair plays one chime each (below the cap)', async () => {
+      // The ladder-advance assertion below is the legacy streak path; pin the
+      // flag OFF because a snapshot-bearing pickup otherwise takes the fill
+      // path (AH-0MWW377CQ001QWQI).
+      setHullFillFlag(false);
       const play = await boot<PlayScene>(
         [PlayScene, GameOverScene, MenuScene],
         'chime-burst-pair',

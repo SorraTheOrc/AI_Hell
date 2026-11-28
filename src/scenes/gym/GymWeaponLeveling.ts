@@ -389,8 +389,13 @@ export class GymWeaponLeveling extends CombatScene<
       if (dx * dx + dy * dy <= collectRadius * collectRadius) {
         this.hold.collect(MINERAL_COLLECT_AMOUNT);
         // One chime per mineral collected by this bespoke overlap loop, via
-        // the single shared dispatch (AH-0MWNMRDY60005Z4K).
-        this.noteMineralCollected();
+        // the single shared dispatch (AH-0MWNMRDY60005Z4K). The snapshot is
+        // post-credit so the filling pickup sounds the full-hull note
+        // (AH-0MWW377CQ001QWQI).
+        this.noteMineralCollected({
+          store: this.hold.store,
+          capacity: this.hold.capacity,
+        });
         mineral.destroy();
       } else {
         remaining.push(mineral);

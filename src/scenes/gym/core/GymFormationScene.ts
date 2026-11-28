@@ -1566,11 +1566,16 @@ export class GymFormationScene<
    * one pickup — AH-0MVJ79739008396I); opens the choice when full.
    */
   private _collectMineral(mineral: Mineral): void {
-    // One chime per player pickup through the single shared dispatch
-    // (AH-0MWNMRDY60005Z4K).
-    this.noteMineralCollected();
     this.mineralHoldModel.collect(mineral.value);
     this._syncMineralHud();
+    // One chime per player pickup through the single shared dispatch
+    // (AH-0MWNMRDY60005Z4K). The snapshot is taken after the credit so the
+    // filling pickup sounds the full-hull note (AH-0MWW377CQ001QWQI), and
+    // before the choice overlay opens.
+    this.noteMineralCollected({
+      store: this.mineralHoldModel.store,
+      capacity: this.mineralHoldModel.capacity,
+    });
     if (this.mineralHoldModel.isFull) this.openMineralChoice();
   }
 

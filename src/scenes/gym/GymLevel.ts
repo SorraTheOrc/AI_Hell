@@ -1687,10 +1687,15 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
    * AH-0MVJ79739008396I), and resolves it when full.
    */
   private _collectMineral(mineral: Mineral): void {
-    // One chime per player pickup through the single shared dispatch
-    // (AH-0MWNMRDY60005Z4K).
-    this.noteMineralCollected();
     this.mineralHold.collect(mineral.value);
+    // One chime per player pickup through the single shared dispatch
+    // (AH-0MWNMRDY60005Z4K). The snapshot is taken after the credit and
+    // before the hold resolves, so the filling pickup sounds the full-hull
+    // note from the credited store (AH-0MWW377CQ001QWQI).
+    this.noteMineralCollected({
+      store: this.mineralHold.store,
+      capacity: this.mineralHold.capacity,
+    });
     if (this.mineralHold.isFull) this._resolveMineralHold();
   }
 
