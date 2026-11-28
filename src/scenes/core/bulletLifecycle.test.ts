@@ -371,6 +371,227 @@ describe('advancePlayerBullets — shared player-bullet lifecycle', () => {
   });
 });
 
+// ── Per-bullet time scale seam (AH-0MWWDS9DZ0030HX2) ─────────────────
+//
+// The range-limited Chrono Field (parent AH-0MWW5BI5C006WOI3) must be able to
+// slow one bullet while its neighbour flies at full speed *inside the same
+// call*, so the shared enemy-bullet advance takes an optional per-bullet
+// resolver. This is the one seam every scene scales enemy-bullet time through;
+// omitting the resolver is exactly today's uniform-`dt` behaviour, so every
+// existing caller is untouched.
+
+describe('advanceWrappingBullets — per-bullet time scale seam (AH-0MWWDS9DZ0030HX2)', () => {
+  it('reproduces the uniform-dt advance exactly when no resolver is supplied', async () => {
+    const scene = await makeScene();
+    const a = new StubEnemyBullet(scene, 100, 200, 50, -30);
+    const b = new StubEnemyBullet(scene, 400, 300, -20, 15);
+    const explicitUndefined = new StubEnemyBullet(scene, 100, 200, 50, -30);
+
+    advanceWrappingBullets([a, b], 0.1);
+    advanceWrappingBullets([explicitUndefined], 0.1, GAME_WIDTH, GAME_HEIGHT, undefined);
+
+    // Same numbers to the last bit: the default path is the old loop.
+    expect(explicitUndefined.graphics.x).toBe(a.graphics.x);
+    expect(explicitUndefined.graphics.y).toBe(a.graphics.y);
+    expect(explicitUndefined.elapsed).toBe(a.elapsed);
+    expect(a.graphics.x).toBe(105);
+    expect(a.elapsed).toBe(0.1);
+  });
+
+  it('scales each bullet by its own resolver value inside one call', async () => {
+    // The heart of the seam: two bullets, one call, two different distances.
+    // No scene can double-apply a scale, because the helper owns integration
+    // *and* ageing and reads the scale itself.
+    const scene = await makeScene();
+    const slowed = new StubEnemyBullet(scene, 100, 200, 100, 0);
+    const normal = new StubEnemyBullet(scene, 100, 200, 100, 0);
+    const slowOnly = (bullet: StubEnemyBullet): number =>
+      bullet === slowed ? 0.25 : 1;
+
+    advanceWrappingBullets([slowed, normal], 0.1, GAME_WIDTH, GAME_HEIGHT, slowOnly);
+
+    expect(slowed.graphics.x).toBeCloseTo(102.5, 6);
+    expect(normal.graphics.x).toBeCloseTo(110, 6);
+    // Ageing rides the same per-bullet step, so the eased bullet's lifetime
+    // stretches exactly as the uniform Chrono scale stretched it before.
+    expect(slowed.elapsed).toBeCloseTo(0.025, 6);
+    expect(normal.elapsed).toBeCloseTo(0.1, 6);
+  });
+
+  it('consults the resolver exactly once per bullet per call', async () => {
+    const scene = await makeScene();
+    const bullets = [
+      new StubEnemyBullet(scene, 100, 100, 10, 0),
+      new StubEnemyBullet(scene, 200, 100, 10, 0),
+      new StubEnemyBullet(scene, 300, 100, 10, 0),
+    ];
+    const resolve = vi.fn((_bullet: StubEnemyBullet) => 1);
+
+    advanceWrappingBullets(bullets, 0.1, GAME_WIDTH, GAME_HEIGHT, resolve);
+
+    expect(resolve).toHaveBeenCalledTimes(bullets.length);
+    // One resolution per bullet — the loop walks the array backwards, so the
+    // assertion is order-independent and counts each bullet's calls.
+    for (const bullet of bullets) {
+      expect(
+        resolve.mock.calls.filter(([resolved]) => resolved === bullet),
+        'each bullet must be resolved exactly once per call',
+      ).toHaveLength(1);
+    }
+  });
+
+  it('resolves from the pre-integration position, before the step moves the bullet', async () => {
+    // Re-evaluation must describe where the bullet *is*, not where this frame
+    // will put it — otherwise a bullet entering the field would be slowed one
+    // frame early and the boundary would shift with speed.
+    const scene = await makeScene();
+    const bullet = new StubEnemyBullet(scene, 100, 200, 100, 0);
+    let seenX = Number.NaN;
+    let seenY = Number.NaN;
+
+    advanceWrappingBullets([bullet], 0.1, GAME_WIDTH, GAME_HEIGHT, (b) => {
+      seenX = b.graphics.x;
+      seenY = b.graphics.y;
+      return 1;
+    });
+
+    expect(seenX).toBe(100);
+    expect(seenY).toBe(200);
+    expect(bullet.graphics.x).toBeCloseTo(110, 6);
+  });
+
+  it("scales ageing, fade and expiry on the bullet's own step", async () => {
+    const scene = await makeScene();
+    const bullet = new StubEnemyBullet(scene, 100, 100, 0, 0, 1.0);
+    const halfSpeed = (): number => 0.5;
+
+    // 1.0 s real time at half speed = 0.5 s of bullet age: alive, not fading.
+    advanceWrappingBullets([bullet], 1.0, GAME_WIDTH, GAME_HEIGHT, halfSpeed);
+    expect(bullet.elapsed).toBeCloseTo(0.5, 6);
+    expect(bullet.graphics.scale).toBe(1);
+
+    // 0.3 s more → 0.65 s of age, still before the last-20 % fade window.
+    advanceWrappingBullets([bullet], 0.3, GAME_WIDTH, GAME_HEIGHT, halfSpeed);
+    expect(bullet.elapsed).toBeCloseTo(0.65, 6);
+    expect(bullet.graphics.scale).toBe(1);
+
+    // Up to 0.85 s of age → inside the fade window (0.8 s → 1.0 s): 0.75.
+    advanceWrappingBullets([bullet], 0.4, GAME_WIDTH, GAME_HEIGHT, halfSpeed);
+    expect(bullet.elapsed).toBeCloseTo(0.85, 6);
+    expect(bullet.graphics.scale).toBeCloseTo(0.75, 6);
+
+    // The remaining 0.3 s of real time is only 0.15 s of age → expiry.
+    const live = [bullet];
+    advanceWrappingBullets(live, 0.3, GAME_WIDTH, GAME_HEIGHT, halfSpeed);
+    expect(live).toHaveLength(0);
+    expect(bullet.graphics.active).toBe(false);
+  });
+
+  it('wraps by the scaled step', async () => {
+    const scene = await makeScene();
+    const bullet = new StubEnemyBullet(scene, 1, GAME_HEIGHT / 2, -350, 0);
+
+    // 1 − 350 × 0.01 × 0.5 = 1 − 1.75 = −0.75 → +960.
+    advanceWrappingBullets([bullet], 0.01, GAME_WIDTH, GAME_HEIGHT, () => 0.5);
+
+    expect(bullet.graphics.x).toBeCloseTo(GAME_WIDTH - 0.75, 6);
+  });
+
+  it('expires one slowed bullet while its unslowed neighbour survives the same call', async () => {
+    const scene = await makeScene();
+    const slowed = new StubEnemyBullet(scene, 100, 100, 0, 0, 0.5);
+    const normal = new StubEnemyBullet(scene, 200, 100, 0, 0, 0.5);
+    const slowOnly = (bullet: StubEnemyBullet): number =>
+      bullet === slowed ? 0.5 : 1;
+    const live = [slowed, normal];
+
+    // 0.6 s real time: the slowed bullet has aged 0.3 s, the other 0.6 s.
+    advanceWrappingBullets(live, 0.6, GAME_WIDTH, GAME_HEIGHT, slowOnly);
+    expect(live).toEqual([slowed]);
+    expect(slowed.elapsed).toBeCloseTo(0.3, 6);
+
+    // 0.4 s more: the slowed bullet reaches 0.5 s of age and expires.
+    advanceWrappingBullets(live, 0.4, GAME_WIDTH, GAME_HEIGHT, slowOnly);
+    expect(live).toHaveLength(0);
+    expect(slowed.graphics.active).toBe(false);
+  });
+
+  it('composes multiplicatively with an outer world time scale', async () => {
+    // AH-0MWWDJCPS0005UQB (world slow-motion) multiplies the caller's dt; the
+    // per-bullet scale multiplies into the same step, so the two never fight
+    // and neither has to know about the other.
+    const scene = await makeScene();
+    const bullet = new StubEnemyBullet(scene, 100, 200, 100, 0);
+
+    advanceWrappingBullets(
+      [bullet],
+      0.1 * 0.25, // caller's dt already world-scaled
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      () => 0.5,
+    );
+
+    // 100 × (0.1 × 0.25 × 0.5) = 1.25 px.
+    expect(bullet.graphics.x).toBeCloseTo(101.25, 6);
+    expect(bullet.elapsed).toBeCloseTo(0.0125, 6);
+  });
+
+  it('allocates no per-bullet state: the same array and views survive', async () => {
+    const scene = await makeScene();
+    const bullets = [
+      new StubEnemyBullet(scene, 100, 100, 10, 0, 100),
+      new StubEnemyBullet(scene, 200, 100, 10, 0, 100),
+    ];
+    const views = bullets.map((bullet) => bullet.graphics);
+    const resolver = (bullet: StubEnemyBullet): number =>
+      bullet.graphics.x < 150 ? 0.5 : 1;
+
+    const firstFrame = advanceWrappingBullets(
+      bullets,
+      1 / 60,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      resolver,
+    );
+    for (let frame = 0; frame < 30; frame += 1) {
+      expect(
+        advanceWrappingBullets(
+          bullets,
+          1 / 60,
+          GAME_WIDTH,
+          GAME_HEIGHT,
+          resolver,
+        ),
+      ).toBe(firstFrame);
+    }
+
+    expect(bullets).toBe(firstFrame);
+    bullets.forEach((bullet, index) => {
+      expect(bullet.graphics).toBe(views[index]);
+    });
+  });
+
+  it('never reaches player bullets: advancePlayerBullets keeps its two-argument contract', async () => {
+    // Chrono slows enemy bullets only. The player helper has no resolver seam
+    // at all, so a Chrono-style resolver cannot be threaded into it.
+    const scene = await makeScene();
+    const enemyBullet = new StubEnemyBullet(scene, 100, 200, 100, 0);
+    const playerBullet = makePlayerBullet(scene, 100, 200, 100, 0, 5.0);
+    const resolver = vi.fn(() => 0.25);
+
+    expect(advancePlayerBullets.length).toBe(2);
+    advanceWrappingBullets([enemyBullet], 0.1, GAME_WIDTH, GAME_HEIGHT, resolver);
+    expect(resolver).toHaveBeenCalledTimes(1);
+
+    const kept = advancePlayerBullets([playerBullet], 0.1);
+
+    expect(resolver).toHaveBeenCalledTimes(1);
+    expect(kept).toEqual([playerBullet]);
+    expect(playerBullet.x).toBeCloseTo(110, 6);
+    expect(enemyBullet.graphics.x).toBeCloseTo(102.5, 6);
+  });
+});
+
 // ── Hot-loop budget guard (AH-0MWWDS8GU008CLI4) ──────────────────────
 //
 // WHY. The range-limited Chrono slow (AH-0MWWDSB0B000XH7R) will add a
@@ -754,5 +975,56 @@ describe('advanceWrappingBullets — hot-loop budget guard', () => {
       observedOps(counters),
       'the fade frame exceeded its documented per-bullet cost budget',
     ).toBeLessThanOrEqual(BULLET_COUNT * FADE_OPS_PER_BULLET_FRAME);
+  });
+
+  // ── Per-bullet resolver path (AH-0MWWDS9DZ0030HX2) ────────────────
+
+  it("pins the resolver path: only the resolver's own position reads are added", () => {
+    // The range-limited Chrono resolver reads the bullet's two position axes
+    // (its squared-distance membership). The seam must add *nothing else* —
+    // no second position read, one resolver call per bullet per frame, and
+    // aging/integration still exactly one write each.
+    const { bullets, counters } = makeCountedLoad();
+    let resolutions = 0;
+    const resolver = (bullet: CountedBullet): number => {
+      resolutions += 1;
+      const dx = bullet.graphics.x;
+      const dy = bullet.graphics.y;
+      return dx * dx + dy * dy < 250_000 ? 0.5 : 1;
+    };
+
+    for (let frame = 0; frame < FRAMES; frame += 1) {
+      advanceWrappingBullets(bullets, DT, GAME_WIDTH, GAME_HEIGHT, resolver);
+    }
+
+    expect(resolutions).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.elapsedWrites).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.viewXWrites).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.viewYWrites).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.setScaleCalls).toBe(0);
+    expect(counters.destroyCalls).toBe(0);
+    expect(
+      observedOps(counters),
+      'the per-bullet resolver path added more than its two position reads',
+    ).toBe(BULLET_COUNT * FRAMES * (OPS_PER_BULLET_FRAME + 2));
+  });
+
+  it('keeps the resolver path allocation-free across many frames', () => {
+    // Same identity proof the uniform-dt guard uses: with a resolver in play,
+    // the array and every bullet/view object must survive unchanged.
+    const { bullets } = makeCountedLoad(1000);
+    const views = bullets.map((bullet) => bullet.graphics);
+    const resolver = (bullet: CountedBullet): number =>
+      bullet.graphics.x < 500 ? 0.5 : 1;
+
+    for (let frame = 0; frame < FRAMES; frame += 1) {
+      expect(
+        advanceWrappingBullets(bullets, DT, GAME_WIDTH, GAME_HEIGHT, resolver),
+      ).toBe(bullets);
+    }
+
+    bullets.forEach((bullet, index) => {
+      expect(bullet.graphics).toBe(views[index]);
+    });
   });
 });

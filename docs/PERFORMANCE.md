@@ -2097,9 +2097,14 @@ implementation of the rule.
 **Enemy-bullet advance budget.** `advanceWrappingBullets` — the single
 per-frame enemy-bullet hot loop the game and every gym run — carries a
 documented allocation and fixed-cost budget (≤ 16 B retained heap growth and
-≤ 12 observable bullet/view operations per bullet-frame) enforced by
-`src/scenes/core/bulletLifecycle.test.ts` (AH-0MWWDS8GU008CLI4), so the planned
-per-bullet Chrono membership check cannot silently regress frame time.
+≤ 12 observable bullet/view operations per bullet-frame, no per-bullet
+allocation) enforced by `src/scenes/core/bulletLifecycle.test.ts`
+(AH-0MWWDS8GU008CLI4), so the per-bullet Chrono membership check cannot
+silently regress frame time. The optional per-bullet time-scale resolver
+(AH-0MWWDS9DZ0030HX2) has its own pin in the same guard: its path may add only
+the resolver's own two position reads (14 operations per bullet-frame), one
+resolution per bullet per call, while the array and every bullet/view object
+survive the run unchanged.
 
 ## Final target verification (AH-0MVXV6VOI006P7VG)
 

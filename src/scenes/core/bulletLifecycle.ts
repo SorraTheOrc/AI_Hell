@@ -78,10 +78,24 @@ export interface WrappingBullet {
  * The array is mutated **in place** (expired bullets are spliced out), which
  * matches the previous per-scene loops and keeps scene-owned references valid.
  *
+ * **This is the one seam every scene uses to scale enemy-bullet time.**
+ * The optional per-bullet resolver (AH-0MWWDS9DZ0030HX2) lets a power-up
+ * slow *some* bullets inside a single call — Chrono Field's range-limited
+ * slow and any future world slow-motion scale compose through it, never as a
+ * per-scene copy. Omitting the resolver reproduces today's uniform-`dt`
+ * behaviour exactly.
+ *
  * @param bullets - The live bullet array; mutated in place.
  * @param dt - Time step in seconds.
  * @param width - World width (px); defaults to the game width.
  * @param height - World height (px); defaults to the game height.
+ * @param resolveScale - Optional per-bullet time-scale resolver: consulted
+ *   exactly once per bullet per call, from the bullet's **pre-integration**
+ *   position, returning the scale for that bullet's step (`dt × scale`
+ *   governs integration, ageing, fade and expiry). A pure, side-effect-free
+ *   resolver keeps the seam composable with a multiplicative outer scale on
+ *   `dt` — the composition point for future world slow-motion
+ *   (AH-0MWWDJCPS0005UQB). Absent → scale 1.
  * @returns The same array (for fluent/test use).
  */
 export function advanceWrappingBullets<T extends WrappingBullet>(
@@ -89,12 +103,17 @@ export function advanceWrappingBullets<T extends WrappingBullet>(
   dt: number,
   width: number = GAME_WIDTH,
   height: number = GAME_HEIGHT,
+  resolveScale?: (bullet: T) => number,
 ): T[] {
   for (let i = bullets.length - 1; i >= 0; i--) {
     const bullet = bullets[i];
-    bullet.elapsed += dt;
-    bullet.graphics.x += bullet.vx * dt;
-    bullet.graphics.y += bullet.vy * dt;
+    // One scale read per bullet, before any integration: the resolver sees
+    // where the bullet *is*, and ageing/fade/expiry all ride the same scaled
+    // step, so no scene can apply a scale twice (AH-0MWWDS9DZ0030HX2).
+    const step = resolveScale === undefined ? dt : dt * resolveScale(bullet);
+    bullet.elapsed += step;
+    bullet.graphics.x += bullet.vx * step;
+    bullet.graphics.y += bullet.vy * step;
     // Four-edge wrap — leave left → reappear right, etc.
     if (bullet.graphics.x < 0) bullet.graphics.x += width;
     if (bullet.graphics.x >= width) bullet.graphics.x -= width;

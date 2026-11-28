@@ -139,6 +139,40 @@ Teleport is a **single shared, sequenced hyperspace transit** consumed by `PlayS
 - **Consumers.** `PlayScene.tick`, `GymFormationScene.tick` (and its `GymBoss` / `GymMiniBoss` / `GymMinerals` / `GymFodderEnemies` / `GymAsteroidStress` / `GymPerformance` subclasses), and the standalone teleporting gyms `GymPowerUpsCombat`, `GymRechargeTuning`, `GymPlayer`, `GymLevel` and `GymPowerUpLeveling` all consume the same core seam. No scene defines its own tunnel, phase clock or slow-motion rule; the repo-wide duplicate-body guard (`src/scenes/core/CombatScene.equivalence.test.ts`) keeps the shared methods defined exactly once in `src/scenes/core/`.
 - **Phase Shift flash carve-out.** A teleport-arrival Phase Shift suppresses **only** the full-screen flash layer (`PhaseShiftJuice.update(active, dt, { skipFlash })`, driven by `_teleportSequence !== null`); the dim / split / vignette / shimmer layers, the camera filter and the gameplay intangibility all still apply, and a genuine Phase Shift activation still flashes. The flash code and `PHASE_SHIFT_ENABLE_FLASH` toggle are retained. No divergence is introduced; this is the one shared path in the game and every gym.
 
+## Shared per-bullet enemy-bullet time scale (AH-0MWWDS9DZ0030HX2)
+
+Enemy-bullet time scaling has **one seam**: `advanceWrappingBullets` in
+`src/scenes/core/bulletLifecycle.ts` — the single per-frame advance the game and
+every gym already run. It takes an optional per-bullet resolver
+(`resolveScale?: (bullet: T) => number`), consulted **once per bullet per
+call** from the bullet's **pre-integration** position. The returned scale
+governs that bullet's step (`dt × scale`) for integration, ageing, the fade
+window and expiry, so one bullet can slow while its neighbour does not, inside
+a single call — no scene can apply a scale twice.
+
+- **Uniform-`dt` by default.** Omitting the resolver reproduces the previous
+  behaviour exactly, so every existing caller and test is unchanged.
+- **Composable with world slow-motion.** The caller's `dt` already carries any
+  outer world scale (the shared `teleportTimeScale()` beat), and the per-bullet
+  scale multiplies into the same step, so the two compose multiplicatively and
+  AH-0MWWDJCPS0005UQB needs no rewrite of this seam.
+- **Enemy bullets only.** `advancePlayerBullets` keeps its two-argument
+  contract and has no resolver: neither Chrono Field nor world slow-motion ever
+  slows player bullets.
+- **Consumers.** `PlayScene._advanceBullets`,
+  `GymFormationScene._advanceEnemyBullets` (inherited by every formation gym),
+  `GymLevel` and `GymPowerUpsCombat` all advance enemy bullets through this one
+  helper; the range-limited Chrono resolver and the active-field ring are wired
+  into the game and every gym by AH-0MWWDSB0B000XH7R /
+  AH-0MWWDSBSY0025AE6, never as a per-scene copy.
+- **Guarded.** The repo-wide duplicate-body guard
+  (`src/scenes/core/CombatScene.equivalence.test.ts`) keeps
+  `advanceWrappingBullets` defined once in the shared core, and the hot-loop
+  budget guard in `src/scenes/core/bulletLifecycle.test.ts`
+  (AH-0MWWDS8GU008CLI4) pins the resolver path's cost to the resolver's own two
+  position reads — no per-bullet allocation, no second position read, no
+  double-applied scale.
+
 ## Hangar War rows (AH-0MVUXCC5J0028OGQ)
 
 The Hangar War is specified in GDD §8.1 (the hangar slice) and §8.2 (the first
