@@ -825,7 +825,9 @@ export class EffectsRegistry {
         break;
       case 'chrono':
         // chrono: a timed enemy-bullet slowdown. The shared enemy-bullet
-        // advance scales dt while the window is active (AH-0MVCRC1Q0007JAV1).
+        // advance scales dt while the window is active (AH-0MVCRC1Q0007JAV1)
+        // and resolves the slowed field's radius from the same catalogue
+        // (AH-0MWWDSA6P003RILE).
         this._startOrRefreshTimed(
           id,
           id,
@@ -1385,11 +1387,29 @@ export class EffectsRegistry {
    * Current enemy-bullet speed scale (1 = normal, <1 while the Chrono Field
    * window is active). The shared enemy-bullet advance multiplies dt by this
    * so the game and every gym slow bullets identically.
+   *
+   * The slow axis is halved from its original shipped values (base 0.25 →
+   * cap 0.375 on the unchanged k = 0.25 curve), so an active level-0 field
+   * reads 0.75 and the cap reads 0.625 (AH-0MWWDSA6P003RILE, producer Q3 = A).
    */
   enemyBulletTimeScale(): number {
     if (!this._timed.has('chrono')) return 1;
-    const slow = this._levelStore.stats('chrono').chronoSlowFactor ?? 0.5;
+    const slow = this._levelStore.stats('chrono').chronoSlowFactor ?? 0.25;
     return Math.max(0, Math.min(1, 1 - slow));
+  }
+
+  /**
+   * The level-resolved Chrono Field radius in px: 150 px at level 0 growing to
+   * a 300 px cap on the catalogue's exponential-saturation curve
+   * (`chronoRadius`, AH-0MWWDSA6P003RILE). `forceFieldRadius()`'s sibling —
+   * the membership test, the active-field ring and the level-up copy all read
+   * this one value, so a visual can never disagree with the effect.
+   *
+   * The timed-window gate stays with the caller: the radius is reported
+   * whether or not the field is currently active.
+   */
+  chronoFieldRadius(): number {
+    return Math.max(0, this._levelStore.stats('chrono').chronoRadius ?? 150);
   }
 
   // ── Thorn Field ram counter (AH-0MVCRC1Q0007JAV1) ──────────────────

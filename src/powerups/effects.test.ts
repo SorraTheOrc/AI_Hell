@@ -3442,3 +3442,66 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
     expect(registry.updateMiningLaser(1)).toBe(false);
   });
 });
+
+// ── Chrono Field: halved slow + level-scaled field radius (AH-0MWWDSA6P003RILE) ──
+
+describe('Chrono Field — halved slow and level-scaled field radius', () => {
+  it('reports the halved enemy-bullet scale while the window is active', () => {
+    // Base 0.25 → cap 0.375 means enemy bullets keep 0.75 of their speed at
+    // level 0 and 0.625 at the cap (AH-0MWWDSA6P003RILE AC1).
+    for (const [upgradeLevel, expected] of [
+      [0, 0.75],
+      [1, 0.722],
+      [5, 0.661],
+      [10, 0.635],
+      [100, 0.625],
+    ] as const) {
+      const fixture = createEffectRegistry();
+      activateEffectAtUpgradeLevel(fixture, 'chrono', upgradeLevel, {
+        permanent: true,
+      });
+      expect(
+        fixture.registry.enemyBulletTimeScale(),
+        `level ${upgradeLevel}`,
+      ).toBeCloseTo(expected, 3);
+    }
+  });
+
+  it('reports exactly 1 when the window is inactive', () => {
+    const { registry } = createEffectRegistry();
+    expect(registry.enemyBulletTimeScale()).toBe(1);
+    registry.applyCollect('chrono');
+    expect(registry.enemyBulletTimeScale()).toBeLessThan(1);
+    registry.reset();
+    expect(registry.enemyBulletTimeScale()).toBe(1);
+  });
+
+  it('exposes the level-resolved field radius as the one radius source', () => {
+    // 150 px at level 0 growing to a 300 px cap (AC2). The registry value is
+    // the catalogue value at the effective level — the membership test, the
+    // ring and the copy all read this one number.
+    for (const [upgradeLevel, expected] of [
+      [0, 150],
+      [1, 167],
+      [5, 218],
+      [10, 255],
+      [100, 300],
+    ] as const) {
+      const fixture = createEffectRegistry({ chrono: upgradeLevel });
+      expect(
+        Math.round(fixture.registry.chronoFieldRadius()),
+        `level ${upgradeLevel}`,
+      ).toBe(expected);
+      expect(fixture.registry.chronoFieldRadius()).toBe(
+        resolvePowerUpAtLevel('chrono', upgradeLevel).chronoRadius,
+      );
+    }
+  });
+
+  it('reports the radius with the window gate left to the caller', () => {
+    const { registry } = createEffectRegistry({ chrono: 5 });
+    // No timed window before a collection: the radius is still resolved.
+    expect(registry.isActive('chrono')).toBe(false);
+    expect(Math.round(registry.chronoFieldRadius())).toBe(218);
+  });
+});

@@ -8676,7 +8676,8 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
     const slowed = scene.spawnEnemyBullet(100, 100, 100, 0, 0xff0000, 5);
     scene.tick(1);
     const slowedStep = slowed.graphics.x - 100;
-    // Default chronoSlowFactor 0.5 → the bullet advances at half speed.
+    // Default chronoSlowFactor 0.25 → the bullet advances at 75 % speed
+    // (halved from the original 0.5 → AH-0MWWDSA6P003RILE).
     expect(slowedStep).toBeCloseTo(normalStep * registry.enemyBulletTimeScale(), 1);
     expect(slowedStep).toBeLessThan(normalStep);
   });

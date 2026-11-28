@@ -107,9 +107,10 @@
  *   hit → cap 3), so multi-hit enemies such as the Harvester (5 HP) fall
  *   faster while 1-HP regulars still die in one shot.
  * - **Chrono Field** — timed enemy-bullet slowdown: while active, enemy bullets
- *   advance at a fraction of their normal speed (the level-resolved slowness
- *   removes up to 75 % of the bullet speed), buying the player time to thread
- *   dense patterns.
+ *   inside the level-resolved field radius advance at `1 − chronoSlowFactor`
+ *   of their normal speed (the slowness removes 25 % at level 0 rising to
+ *   37.5 % at the cap, inside a 150 px → 300 px bubble), buying the player
+ *   time to thread dense patterns.
  * - **Thorn Field** — timed ram counter: while active, ramming an enemy
  *   destroys it **without costing the player a hit** for a level-resolved
  *   number of rams.

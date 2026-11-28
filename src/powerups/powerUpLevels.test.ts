@@ -2723,6 +2723,100 @@ describe('PowerUpLevelStore.setRechargeTimeOverride', () => {
   });
 });
 
+// ── Chrono Field level axes (AH-0MWWDSA6P003RILE) ────────────────────
+
+describe('Chrono Field level axes (AH-0MWWDSA6P003RILE — halved slow + radius)', () => {
+  // Documented tolerance: the slow axis is pinned to 3 decimal places and
+  // the radius to the whole pixel (the acceptance criteria quote 0.278 /
+  // 0.339 / 0.365 and 167 / 218 / 255 px at levels 1 / 5 / 10).
+  const SLOW_TOLERANCE = 3;
+
+  it('declares the halved slow axis and the new radius axis with label/unit/rationale', () => {
+    expect(POWER_UP_LEVEL_SPECS.chrono.map((s) => s.variable)).toEqual([
+      'chronoSlowFactor',
+      'chronoRadius',
+      'chronoDuration',
+    ]);
+
+    const slow = POWER_UP_LEVEL_SPECS.chrono.find(
+      (s) => s.variable === 'chronoSlowFactor',
+    )!;
+    expect(slow.curve).toBe('exponential-saturation');
+    expect(slow.base).toBe(0.25);
+    expect(slow.cap).toBe(0.375);
+    expect(slow.k).toBe(0.25);
+    expect(slow.discrete).toBe(false);
+    expect(slow.unit).toBe('');
+    expect(slow.label).toBe('Chrono slow');
+    expect(slow.rationale.length).toBeGreaterThan(0);
+
+    const radius = POWER_UP_LEVEL_SPECS.chrono.find(
+      (s) => s.variable === 'chronoRadius',
+    )!;
+    expect(radius.curve).toBe('exponential-saturation');
+    expect(radius.base).toBe(150);
+    expect(radius.cap).toBe(300);
+    expect(radius.k).toBe(0.12);
+    expect(radius.discrete).toBe(false);
+    expect(radius.unit).toBe('px');
+    expect(radius.label).toBe('Chrono radius');
+    expect(radius.rationale.length).toBeGreaterThan(0);
+  });
+
+  it('registers chronoRadius in POWER_UP_LEVEL_VARIABLES immediately after chronoSlowFactor', () => {
+    const variables = POWER_UP_LEVEL_VARIABLES as readonly string[];
+    expect(variables.indexOf('chronoRadius')).toBe(
+      variables.indexOf('chronoSlowFactor') + 1,
+    );
+    expect(variables.indexOf('chronoRadius')).toBeLessThan(
+      variables.indexOf('chronoDuration'),
+    );
+    // The axis is consumed (resolved/exposed) by this item, so deferral
+    // stays empty — no promised delta may be hidden from the summary.
+    expect(DEFERRED_POWER_UP_LEVEL_VARIABLES.has('chronoRadius')).toBe(false);
+  });
+
+  it('resolves the halved slow at levels 0 / 1 / 5 / 10 / cap', () => {
+    // Base 0.25 → cap 0.375 on the unchanged k = 0.25 curve. "Cap" is read
+    // at a very high level where the exponential has saturated to the asymptote.
+    for (const [level, expected] of [
+      [0, 0.25],
+      [1, 0.278],
+      [5, 0.339],
+      [10, 0.365],
+      [1000, 0.375],
+    ] as const) {
+      expect(statAt('chrono', 'chronoSlowFactor', level)).toBeCloseTo(
+        expected,
+        SLOW_TOLERANCE,
+      );
+    }
+  });
+
+  it('resolves the level-scaled radius at levels 0 / 1 / 5 / 10 / cap', () => {
+    // Base 150 px → cap 300 px on the exponential-saturation k = 0.12 curve;
+    // the AC quotes whole pixels (167 / 218 / 255), so round before compare.
+    for (const [level, expected] of [
+      [0, 150],
+      [1, 167],
+      [5, 218],
+      [10, 255],
+      [1000, 300],
+    ] as const) {
+      expect(Math.round(statAt('chrono', 'chronoRadius', level))).toBe(
+        expected,
+      );
+    }
+  });
+
+  it('reports the slow, radius and duration deltas in the level-up summary', () => {
+    const summary = summarisePowerUpLevelChange('chrono', 0, 1);
+    expect(summary).toContain('Chrono slow');
+    expect(summary).toContain('Chrono radius');
+    expect(summary).toContain('Chrono time');
+  });
+});
+
 // ── Mining Laser level curve (AH-0MW9QMNYP006ZO6T) ──────────────────
 
 describe('Mining Laser level curve (AH-0MW9QMNYP006ZO6T)', () => {
