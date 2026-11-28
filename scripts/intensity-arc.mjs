@@ -412,6 +412,70 @@ function defaultWarn(message) {
 }
 
 /**
+ * Resamples one capture's series onto a uniform grid at `sampleRateHz`.
+ *
+ * A recorded series declares a nominal rate but its samples jitter and drop:
+ * the `capture-output` corpus runs at a ~100–305 ms median delta against a
+ * declared 10 Hz. The planner reasons in whole sample steps, so it needs a
+ * uniform grid; raw uneven times make it over-size windows and shatter runs
+ * (AH-0MX0Q680V00951NR). Linear interpolation onto the declared grid restores
+ * the invariant. A gap wider than one dropped sample at the series' own
+ * cadence (2.5 × the median delta) is treated as missing footage: the grid
+ * point is emitted out of band (intensity 0) so a run still breaks rather than
+ * inventing action across a hole.
+ *
+ * @param {ReadonlyArray<{ t: number, intensity: number, smoothed?: number }>} samples
+ * @param {number} sampleRateHz
+ * @returns {Array<{ t: number, intensity: number, smoothed: number }>}
+ */
+function resampleSeries(samples, sampleRateHz) {
+  const stepMs = 1000 / sampleRateHz;
+  const ordered = (Array.isArray(samples) ? samples : [])
+    .filter(
+      (sample) =>
+        Number.isFinite(Number(sample?.t)) &&
+        Number.isFinite(Number(sample?.intensity)),
+    )
+    .map((sample) => ({
+      t: Number(sample.t),
+      intensity: Number(sample.intensity),
+      smoothed: Number.isFinite(Number(sample?.smoothed))
+        ? Number(sample.smoothed)
+        : Number(sample.intensity),
+    }))
+    .sort((left, right) => left.t - right.t);
+  if (ordered.length === 0) return [];
+  if (ordered.length === 1) return [{ ...ordered[0] }];
+
+  const maxGapMs = Math.ceil(effectiveStepMs(ordered, stepMs) * 2.5);
+  const startT = ordered[0].t;
+  const endT = ordered[ordered.length - 1].t;
+  const count = Math.floor((endT - startT) / stepMs) + 1;
+
+  /** @type {Array<{ t: number, intensity: number, smoothed: number }>} */
+  const grid = [];
+  let index = 0;
+  for (let step = 0; step < count; step += 1) {
+    const t = startT + step * stepMs;
+    while (index < ordered.length - 1 && ordered[index + 1].t <= t) index += 1;
+    const left = ordered[index];
+    const right = ordered[Math.min(index + 1, ordered.length - 1)];
+    if (right.t - left.t > maxGapMs) {
+      grid.push({ t, intensity: 0, smoothed: 0 });
+      continue;
+    }
+    const span = right.t - left.t;
+    const fraction = span > 0 ? (t - left.t) / span : 0;
+    grid.push({
+      t,
+      intensity: left.intensity + (right.intensity - left.intensity) * fraction,
+      smoothed: left.smoothed + (right.smoothed - left.smoothed) * fraction,
+    });
+  }
+  return grid;
+}
+
+/**
  * Loads the usable captures for the arc from a list of candidate clips.
  *
  * For each candidate (a `.webm` path or a capture stem) the ingest derives the
@@ -494,6 +558,12 @@ export function loadIntensityCorpus(candidates, options = {}) {
       skip('sample-less', `series ${seriesFileName} has no sample with a usable intensity.`);
       continue;
     }
+    const captureRate = Number.isFinite(parsed.header?.sampleRateHz)
+      ? Number(parsed.header.sampleRateHz)
+      : sampleRateHz;
+    // Normalise the recorded cadence onto the declared grid so the index-based
+    // planner reasons in real whole steps (AH-0MX0Q680V00951NR).
+    const uniformSamples = resampleSeries(samples, captureRate);
 
     let anchorText;
     try {
@@ -540,10 +610,8 @@ export function loadIntensityCorpus(candidates, options = {}) {
         seriesFileName,
         anchorFileName,
         header: parsed.header,
-        sampleRateHz: Number.isFinite(parsed.header?.sampleRateHz)
-          ? Number(parsed.header.sampleRateHz)
-          : sampleRateHz,
-        samples,
+        sampleRateHz: captureRate,
+        samples: uniformSamples,
         anchor,
         offsetMs,
         /** Map one of this capture's series times onto its video timeline. */
@@ -566,14 +634,64 @@ export function loadIntensityCorpus(candidates, options = {}) {
 }
 
 /**
+ * The cadence a recorded series was **actually** sampled at, in milliseconds.
+ *
+ * The series header declares a nominal `sampleRateHz`, but recorded runs jitter
+ * and drop samples: the `capture-output` corpus has a ~137 ms median
+ * inter-sample delta against a declared 10 Hz, with single dropped samples
+ * producing ~276 ms gaps. Pacing a run detector by the nominal rate therefore
+ * shatters real plateaus into fragments, so the effective cadence is the median
+ * positive delta. Falls back to the declared step when the series has no usable
+ * delta.
+ *
+ * @param {ReadonlyArray<{ t?: number }>} samples
+ * @param {number} declaredStepMs
+ * @returns {number}
+ */
+function effectiveStepMs(samples, declaredStepMs) {
+  const times = (Array.isArray(samples) ? samples : [])
+    .map((sample) => Number(sample?.t))
+    .filter((time) => Number.isFinite(time))
+    .sort((left, right) => left - right);
+  const deltas = [];
+  for (let index = 1; index < times.length; index += 1) {
+    const delta = times[index] - times[index - 1];
+    if (delta > 0) deltas.push(delta);
+  }
+  if (deltas.length === 0) return declaredStepMs;
+  deltas.sort((left, right) => left - right);
+  const median = deltas[Math.floor(deltas.length / 2)];
+  return Math.max(declaredStepMs, median);
+}
+
+/**
+ * Gap tolerance, in milliseconds, for run detection.
+ *
+ * A run may bridge a **single** dropped sample at the series' real cadence
+ * (2 × the median delta) but never **two** consecutive drops (3 × the median
+ * delta): the 2.5 × multiplier sits between those with headroom for jitter, so
+ * a one-sample hole no longer splits a genuine plateau while a real band exit
+ * still does.
+ *
+ * @param {ReadonlyArray<{ t?: number }>} samples
+ * @param {number} sampleRateHz
+ * @returns {number}
+ */
+function runGapToleranceMs(samples, sampleRateHz) {
+  const declaredStepMs = 1000 / sampleRateHz;
+  return Math.ceil(effectiveStepMs(samples, declaredStepMs) * 2.5);
+}
+
+/**
  * The longest **contiguous** run, in seconds, during which the series stays
  * inside `band` — the shared run-length primitive used by the shortfall
  * diagnosis here and by window assembly in the follow-up slice.
  *
  * A run covers `(lastT − firstT) + oneSampleInterval`, so a contiguous
- * plateau of N samples at the series cadence measures `N × step` seconds; a
- * gap larger than 1.5 sample intervals (a dropped/absent sample) breaks the
- * run rather than bridging it. Only samples with a finite `t` and `intensity`
+ * plateau of N samples at the series cadence measures `N × step` seconds. A
+ * gap larger than the cadence-derived tolerance (:func:`runGapToleranceMs`)
+ * breaks the run rather than bridging it — one dropped sample is tolerated, two
+ * consecutive drops are not. Only samples with a finite `t` and `intensity`
  * can join a run.
  *
  * @param {{ min: number, max?: number | null }} band
@@ -586,7 +704,7 @@ export function longestWindowSeconds(band, samples, options = {}) {
   const sampleRateHz =
     Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_INTENSITY_ARC_CONFIG.sampleRateHz;
   const stepMs = 1000 / sampleRateHz;
-  const gapToleranceMs = stepMs * 1.5;
+  const gapToleranceMs = runGapToleranceMs(samples, sampleRateHz);
 
   let best = 0;
   /** @type {number | null} */
@@ -700,7 +818,8 @@ function compareClipNaturalOrder(a, b) {
  */
 function captureBandRuns(capture, band, sampleRateHz) {
   const stepSeconds = 1 / sampleRateHz;
-  const gapToleranceSeconds = stepSeconds * 1.5;
+  const gapToleranceSeconds =
+    runGapToleranceMs(capture?.samples ?? [], sampleRateHz) / 1000;
   const offsetMs = Number(capture?.offsetMs);
   const toVideoSeconds = (seriesMs) => {
     // Deliberately **unclamped**: a sample recorded before `capture_started`

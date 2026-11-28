@@ -608,12 +608,39 @@ describe('intensity arc band membership and run lengths (AH-0MWPD4QRO007WMJ1)', 
       }),
     ).toBeCloseTo(0.1);
 
-    // A gap larger than 1.5 sample intervals splits the run rather than bridging it.
+    // A gap larger than the cadence-derived tolerance splits the run rather
+    // than bridging it (here a 900 ms hole on a 100 ms cadence).
     expect(
       longestWindowSeconds(high, [inBand(0), inBand(100), inBand(1000), inBand(1100)], {
         sampleRateHz: FIXTURE_SAMPLE_RATE_HZ,
       }),
     ).toBeCloseTo(0.2);
+  });
+
+  it('bridges a single dropped sample at the recorded cadence but not two', () => {
+    const high = findBand('high');
+    const inBand = (t: number) => ({ t, intensity: 0.7 });
+    const options = { sampleRateHz: FIXTURE_SAMPLE_RATE_HZ };
+
+    // The real series are paced by a ~137 ms median delta (not the declared
+    // 100 ms). ONE dropped sample (a 274 ms gap) must stay one continuous run,
+    // not two crumbs (AH-0MX0Q680V00951NR).
+    expect(
+      longestWindowSeconds(
+        high,
+        [inBand(0), inBand(137), inBand(274), inBand(548), inBand(685)],
+        options,
+      ),
+    ).toBeCloseTo(0.785);
+
+    // TWO consecutive dropped samples (a 411 ms gap) still split the run.
+    expect(
+      longestWindowSeconds(
+        high,
+        [inBand(0), inBand(137), inBand(274), inBand(685), inBand(822)],
+        options,
+      ),
+    ).toBeCloseTo(0.374);
   });
 
   it('reports per-band availability from the pooled corpus', () => {

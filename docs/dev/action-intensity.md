@@ -477,6 +477,14 @@ The planner:
    capture in `--dir` and joins series time to video time with the anchor
    above (`videoTimeMs(t) = t − offsetMs`; samples recorded **before**
    `capture_started` have no footage and are excluded, not clamped);
+
+   Recorded series do **not** sample at a perfect 10 Hz: measured runs carry a
+   ~100–305 ms per-series median inter-sample delta against the declared
+   `sampleRateHz`. The ingest therefore **resamples each series onto the
+   declared grid** (linear interpolation; a gap wider than one dropped sample at
+   the series' own cadence is treated as missing footage and breaks a run), so
+   the planner's sample-index arithmetic and the fade quantisation below stay in
+   real seconds (AH-0MX0Q680V00951NR);
 2. selects the **intensity arc** the promo is cut to — 10 s high → 7 s medium
    → 7 s medium+ → 10 s very high — as the fewest non-overlapping windows that
    reach each band's target, drawn longest-first across the pooled captures,
