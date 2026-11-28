@@ -20,6 +20,7 @@
  *   - interior fills spread monotonically over the interior steps
  *   - degenerate inputs clamp to a safe, in-range step (never `NaN`)
  *   - a red deposit climbs several steps in one pickup
+ *   - resolving the hold returns the next pickup to the base note
  *
  * Expected playback rates are computed as `2 ** (semitones / 12)` from the
  * exported `MINERAL_CHIME_SEMITONES` ladder, so the ladder (not a copy of
@@ -29,6 +30,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { MINERAL_DEPOSIT_VALUE } from '../core/constants';
+import { MineralHold } from '../core/mineralHold';
 import {
   createMineralChime,
   MINERAL_CHIME_RESET_GAP_MS,
@@ -219,6 +221,23 @@ describe('mineralChimeStepForFill', () => {
     expect(after - before).toBeGreaterThan(1);
     expect(after).toBe(interiorStep(1 + MINERAL_DEPOSIT_VALUE, capacity));
     expect(after).toBeLessThanOrEqual(LAST);
+  });
+
+  it('returns the next pickup to the base note once the hold has resolved', () => {
+    // Drive the real shared hold model, so the case pins the store/capacity
+    // pair the game and gyms actually pass to the mapping.
+    const hold = new MineralHold({ capacity: 5 });
+    while (!hold.isFull) hold.collect();
+    expect(mineralChimeStepForFill(hold.store, hold.capacity)).toBe(LAST);
+
+    hold.resolve();
+
+    // The resolved hold is emptied (store 0) and the next pickup is the first
+    // mineral of the new hold: both are the fixed base note.
+    expect(hold.store).toBe(0);
+    expect(mineralChimeStepForFill(hold.store, hold.capacity)).toBe(0);
+    hold.collect();
+    expect(mineralChimeStepForFill(hold.store, hold.capacity)).toBe(0);
   });
 
   it('is pure — repeated calls agree and leave the streak untouched', () => {
