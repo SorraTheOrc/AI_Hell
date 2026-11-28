@@ -58,16 +58,26 @@ import {
   planTotals,
 } from './intensity-arc.mjs';
 import { renderOtioDocument } from './otio-write.mjs';
+import { captureSeriesStem } from './capture-series.mjs';
 
 /** Default directory holding capture output (git-ignored). */
 export const DEFAULT_CAPTURE_DIR = 'capture-output';
 
 /**
- * Default capture-input pattern: every `.webm` basename except the derived
- * seek-index (`<stem>.seekable.webm`) and salvage (`<stem>.partial.webm`) files,
- * which are not source footage. An explicit `--pattern` replaces it.
+ * Default capture-input pattern: every `.webm` basename except the salvage
+ * `<stem>.partial.webm`. The seek-index remux `<stem>.seekable.webm` is
+ * **included** because it is the only renderable input — the raw
+ * MediaRecorder clip has no duration, so `vidc` cannot apply a `source_range`
+ * to it (AH-0MX0RJJJ7003C44O). Where both exist, the remux is preferred and
+ * the raw clip dropped (:func:`discoverCandidates`). An explicit `--pattern`
+ * replaces it.
  */
-export const DEFAULT_PROMO_PATTERN = '^(?!.*\\.(?:seekable|partial)\\.webm$).*\\.webm$';
+export const DEFAULT_PROMO_PATTERN = '^(?!.*\\.partial\\.webm$).*\\.webm$';
+
+/** `<stem>.seekable.webm` — the seek-index remux that carries a duration. */
+function isSeekableRemux(name) {
+  return /\.seekable\.webm$/i.test(String(name));
+}
 
 /**
  * Default cross-fade length in whole milliseconds, forwarded to `vidc`.
@@ -101,7 +111,9 @@ Options:
   --dir <path>            directory of captures to plan from (default: "capture-output")
   --output <path>         MP4 to produce (default: "<dir>/promo.mp4"); the same
                           stem names the .otio, written next to the captures
-  --pattern <regex>       which captures feed the arc (default: raw .webm only)
+  --pattern <regex>       which captures feed the arc (default: .webm except
+                          .partial.webm; a .seekable.webm remux wins over its
+                          raw clip)
   --format <preset>       render this output format (repeatable): 16:9, 9:16,
                           1:1, 4:5 or a platform alias (youtube, steam, tiktok,
                           shorts, instagram, mobile-ads)
@@ -305,7 +317,9 @@ function compareNaturalOrder(a, b) {
 
 /**
  * The capture files in `dir` that the `--pattern` filter admits, in natural
- * order (so the plan, and every warning, is deterministic).
+ * order (so the plan, and every warning, is deterministic). A base stem that
+ * has both a raw clip and a seek-index remux collapses to **one** candidate:
+ * the remux (`.seekable.webm`), because it is the renderable one.
  *
  * @param {string} dir
  * @param {string} [pattern]
@@ -316,11 +330,22 @@ export function discoverCandidates(dir, pattern = DEFAULT_PROMO_PATTERN, deps = 
   const readdir = deps.readdirSyncImpl ?? readdirSync;
   const filter = new RegExp(pattern);
   const entries = readdir(dir, { withFileTypes: true });
-  return entries
+  const names = entries
     .filter((entry) => (typeof entry.isFile === 'function' ? entry.isFile() : true))
     .map((entry) => (typeof entry === 'string' ? entry : entry.name))
-    .filter((name) => filter.test(name))
-    .sort(compareNaturalOrder);
+    .filter((name) => filter.test(name));
+  // Prefer the seekable remux over the raw clip for the same base stem. A stem
+  // that only has a raw clip is kept as-is (the render step will surface the
+  // missing-duration problem for it).
+  const byStem = new Map();
+  for (const name of names) {
+    const stem = captureSeriesStem(name);
+    const current = byStem.get(stem);
+    if (current === undefined || (isSeekableRemux(name) && !isSeekableRemux(current))) {
+      byStem.set(stem, name);
+    }
+  }
+  return [...byStem.values()].sort(compareNaturalOrder);
 }
 
 /**
@@ -365,7 +390,10 @@ export function planPromo(options, deps = {}) {
   const plan = planIntensityArc(captures, config);
   const { document, text } = renderOtioDocument(plan, {
     config,
-    clipFileName: (window) => `${window.sourceStem}.webm`,
+    clipFileName: (window) =>
+      window.sourceClip && window.sourceClip.length > 0
+        ? window.sourceClip
+        : `${window.sourceStem}.webm`,
   });
   return {
     candidates,
@@ -393,7 +421,7 @@ export function formatArcPlan(planned, options, vidcArgv) {
     );
     for (const cut of cuts) {
       lines.push(
-        `  - ${cut.sourceStem}.webm  in ${cut.inSeconds.toFixed(2)}s  +${cut.durationSeconds.toFixed(2)}s`,
+        `  - ${cut.sourceClip || `${cut.sourceStem}.webm`}  in ${cut.inSeconds.toFixed(2)}s  +${cut.durationSeconds.toFixed(2)}s`,
       );
     }
   }

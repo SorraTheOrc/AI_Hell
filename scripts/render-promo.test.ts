@@ -257,7 +257,7 @@ describe('capture:promo vidc handoff (AH-0MWPD4VV300828HE)', () => {
   it('filters the capture inputs by the default pattern', () => {
     const filter = new RegExp(DEFAULT_PROMO_PATTERN);
     expect(filter.test('gameplay-1.webm')).toBe(true);
-    expect(filter.test('gameplay-1.seekable.webm')).toBe(false);
+    expect(filter.test('gameplay-1.seekable.webm')).toBe(true);
     expect(filter.test('gameplay-1.partial.webm')).toBe(false);
     expect(filter.test('gameplay-1.action.jsonl')).toBe(false);
 
@@ -265,8 +265,10 @@ describe('capture:promo vidc handoff (AH-0MWPD4VV300828HE)', () => {
       'gameplay-2.seekable.webm',
       'gameplay-2.partial.webm',
     ]);
+    // The seekable remux (the renderable input) wins over the raw clip for the
+    // same base stem; the salvage `.partial.webm` is never a candidate.
     expect(discoverCandidates('capture-output', DEFAULT_PROMO_PATTERN, dir.deps)).toEqual([
-      'gameplay-2.webm',
+      'gameplay-2.seekable.webm',
       'gameplay-10.webm',
     ]);
     expect(
@@ -292,6 +294,27 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
     expect(planned.document.metadata.vidc.intensity_arc.rendered_seconds).toBeCloseTo(34, 6);
     // The document is what will be written, and it is stable.
     expect(planned.text).toBe(planPromo(parseArgs([]), dir.deps).text);
+  });
+
+  it('renders the seekable remux and names it in the document (AH-0MX0RJJJ7003C44O)', () => {
+    const dir = fakeCaptureDir(['gameplay-1'], ['gameplay-1.seekable.webm']);
+    const planned = planPromo(parseArgs([]), dir.deps);
+
+    // The duration-bearing remux is the candidate, not the raw clip.
+    expect(planned.candidates).toEqual(['gameplay-1.seekable.webm']);
+    for (const cut of planned.plan) {
+      expect(cut.sourceClip).toBe('gameplay-1.seekable.webm');
+    }
+    const document = planned.document as unknown as {
+      tracks: { children: Array<{ children: Array<{ OTIO_SCHEMA: string; media_reference: { target_url: string } }> }> };
+    };
+    const clips = document.tracks.children
+      .flatMap((track) => track.children)
+      .filter((child) => child.OTIO_SCHEMA === 'Clip.1');
+    expect(clips.length).toBe(planned.plan.length);
+    for (const clip of clips) {
+      expect(clip.media_reference.target_url).toBe('gameplay-1.seekable.webm');
+    }
   });
 
   it('compensates the CLI fade it forwards to vidc', () => {

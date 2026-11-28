@@ -1395,6 +1395,12 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
     return Object.freeze({
       band: /** @type {IntensityArcBandName} */ (window.band),
       sourceStem: String(window.capture?.stem ?? ''),
+      // The renderable clip the window is cut from: the candidate when it is a
+      // `.webm` (e.g. `<stem>.seekable.webm`, the duration-bearing remux), else
+      // `<stem>.webm` (a bare-stem capture). AH-0MX0RJJJ7003C44O.
+      sourceClip: /\.webm$/i.test(String(window.capture?.clip ?? ''))
+        ? String(window.capture.clip)
+        : `${String(window.capture?.stem ?? '')}.webm`,
       inSeconds: startSeconds,
       durationSeconds: roundSeconds(windowDurationSeconds(window, stepSeconds)),
       videoTimeSeconds: startSeconds,

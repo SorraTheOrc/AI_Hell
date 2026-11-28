@@ -127,6 +127,12 @@ export interface IntensityArcPlanWindow {
   band: IntensityArcBandName;
   /** The capture stem the window is cut from (`.otio` `target_url` basename). */
   sourceStem: string;
+  /**
+   * The renderable source clip the window is cut from (e.g.
+   * `<stem>.seekable.webm` — the seek-index remux `vidc` can bound — or
+   * `<stem>.webm` when no derivative exists). Document-relative basename.
+   */
+  sourceClip: string;
   /** In point, in seconds on the source clip's video timeline. */
   inSeconds: number;
   /** Window length, in seconds. */

@@ -512,12 +512,20 @@ with one warning, and clip order is arc order rather than filename order. A
 plain whole-clip concat remains available from `vidc` itself
 (`vidc render --dir … --output …`).
 
+**Renderable input.** `vidc` can only apply a document's `source_range` to a
+clip whose **duration it can read**. The raw capture is Chromium
+`MediaRecorder` webm with no duration and no frame rate, so the promo prefers
+the seek-index remux `<stem>.seekable.webm` (the pipeline's own
+`ffmpeg -c copy`, AH-0MVMIK8EM001JAYR) over the raw `<stem>.webm` for the same
+base stem; `captureSeriesStem` strips that derivative suffix so the remux
+still pairs with `<stem>.action.jsonl`. The document's `target_url` therefore
+names the remux (AH-0MX0RJJJ7003C44O).
+
 **Still external.** Declarative trimming and document-level transitions are
 tracked as high-priority work in the `video_compiler` project
-(`VC-0MWNOFIBI007J8UK`, `VC-0MWNW4SPX002J2SE`). Until `VC-0MWNOFIBI007J8UK`
-lands, `vidc` renders each source file whole: the in points and durations are
-recorded in the document (and are unit-tested) but not yet applied to the
-footage, so the rendered arc is gated on that item.
+(`VC-0MWNW4SPX002J2SE`). `VC-0MWNOFIBI007J8UK` (clip bounds) is implemented:
+`vidc` resolves a clip's `source_range` to frame-snapped bounds, so the in
+points and durations this planner records are applied to the footage.
 
 ## 8. Telemetry integration & gym↔game parity
 

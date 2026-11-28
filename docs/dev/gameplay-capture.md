@@ -264,9 +264,11 @@ footage by design.
 
 **Options.** `--dir` names the directory of captures to plan **from** and
 defaults to `capture-output/`; the output defaults to `<dir>/promo.mp4`; the
-clip pattern filters **which captures feed the arc** (default: raw
-`<stem>.webm` runs only — the seek-index `<stem>.seekable.webm` and salvage
-`<stem>.partial.webm` files are not source footage). `--fade-duration <ms>`
+clip pattern filters **which captures feed the arc** (default: every `.webm`
+except the salvage `<stem>.partial.webm`; where a seek-index
+`<stem>.seekable.webm` remux exists it **wins** over the raw `<stem>.webm`,
+because the remux is the only duration-bearing, boundable input `vidc` can
+apply a `source_range` to — the raw MediaRecorder clip has no duration). `--fade-duration <ms>`
 (default 300 ms, derived from the planner's own `fadeSeconds`, which mirrors
 `vidc`'s default) is forwarded to `vidc` **and** used to compensate the arc, so
 the footage the planner adds matches the overlap the renderer applies; `vidc`

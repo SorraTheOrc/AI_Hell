@@ -155,8 +155,18 @@ export function isMediaBasename(name) {
   return !name.includes('/') && !name.includes('\\') && !name.includes(':');
 }
 
-/** The default `target_url` for a planned window: `<sourceStem>.webm`. */
+/**
+ * The default `target_url` for a planned window: the window's renderable
+ * `sourceClip` (`<stem>.seekable.webm` — the seek-index remux `vidc` can bound,
+ * AH-0MX0RJJJ7003C44O) when present, else `<sourceStem>.webm`.
+ *
+ * @param {{ sourceClip?: string, sourceStem?: string }} window
+ * @returns {string}
+ */
 export function defaultClipFileName(window) {
+  if (typeof window?.sourceClip === 'string' && window.sourceClip.length > 0) {
+    return window.sourceClip;
+  }
   const stem = typeof window?.sourceStem === 'string' ? window.sourceStem : '';
   return `${stem}.webm`;
 }

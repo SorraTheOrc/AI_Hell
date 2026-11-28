@@ -3285,6 +3285,14 @@ describe('actionIntensitySeriesFileName / captureAnchorFileName (AC1/AC4)', () =
     expect(actionIntensitySeriesFileName('demo')).toBe('demo.action.jsonl');
     expect(captureAnchorFileName('demo')).toBe('demo.capture.json');
   });
+
+  it('maps a derived seekable/partial clip onto the base capture series', () => {
+    // The promo renders the duration-bearing `<stem>.seekable.webm` while still
+    // pairing it with `<stem>.action.jsonl` (AH-0MX0RJJJ7003C44O).
+    expect(actionIntensitySeriesFileName('clips/demo-2.seekable.webm')).toBe('demo-2.action.jsonl');
+    expect(captureAnchorFileName('/x/gameplay-a.seekable.webm')).toBe('gameplay-a.capture.json');
+    expect(actionIntensitySeriesFileName('demo.partial.webm')).toBe('demo.action.jsonl');
+  });
 });
 
 describe('serialiseActionIntensitySeries (AC1/AC4) — canonical-format parity', () => {
