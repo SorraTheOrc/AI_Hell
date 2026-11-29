@@ -76,6 +76,7 @@ import { CombatScene } from '../core/CombatScene';
 import { gymBackgroundLevel } from './core/gymBackground';
 import type { SceneSetupState } from '../core/sceneSetup';
 import { advanceWrappingBullets } from '../core/bulletLifecycle';
+import { createChronoResolverFor } from '../core/chronoField';
 import { WAVE_TIME_LIMIT_SECONDS } from '../core/waveTimeout';
 import {
   applyPhaseGhost,
@@ -697,7 +698,16 @@ export class GymPowerUpsCombat extends CombatScene<
     // Shared projectile lifecycle: four-edge wrap + lifetime expiry, the
     // same helper PlayScene and the formation gym use (AH-0MUII3CF00024EDM,
     // gap 3). The helper keeps the defensive destruction this gym had.
-    advanceWrappingBullets(this.scoutBullets, dt, GAME_WIDTH, GAME_HEIGHT);
+    // Chrono Field runs the same ship-centred resolver as the game and the
+    // formation gym, closing this gym's former "no Chrono scale" divergence
+    // (AH-0MWWDSB0B000XH7R).
+    advanceWrappingBullets(
+      this.scoutBullets,
+      dt,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      createChronoResolverFor(this.effectsRegistry, this.player),
+    );
   }
 
   // ── Shared combat-core hooks ─────────────────────────────────────

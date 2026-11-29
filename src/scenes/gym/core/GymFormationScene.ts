@@ -142,6 +142,7 @@ import {
   advancePlayerBullets,
   advanceWrappingBullets,
 } from '../../core/bulletLifecycle';
+import { createChronoResolverFor } from '../../core/chronoField';
 import {
   resolveMineralKillPayout,
   type MineralKillDropEntity,
@@ -2205,13 +2206,15 @@ export class GymFormationScene<
    * (AH-0MUII3CF00024EDM, gap 3).
    */
   private _advanceEnemyBullets(dt: number): void {
-    // Chrono Field (AH-0MVH80ZJ7009W18Z): enemy bullets slow while the
-    // window is active, identically to the game.
+    // Chrono Field is a ship-centred field: only enemy bullets inside its
+    // inclusive radius are slowed, through the one shared resolver every
+    // formation gym inherits (AH-0MWWDSB0B000XH7R).
     advanceWrappingBullets(
       this.bullets,
-      dt * this.getEffectsRegistry().enemyBulletTimeScale(),
+      dt,
       GAME_WIDTH,
       GAME_HEIGHT,
+      createChronoResolverFor(this.getEffectsRegistry(), this.player),
     );
   }
 

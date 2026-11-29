@@ -965,6 +965,59 @@ describe('shared projectile lifecycle — cross-scene equivalence (AC2)', () => 
   });
 });
 
+// ── Shared range-limited Chrono resolver (AH-0MWWDSB0B000XH7R) ─────────
+
+describe('shared range-limited Chrono resolver — defined once and consumed everywhere (AH-0MWWDSB0B000XH7R)', () => {
+  /**
+   * The pure membership test plus the two seam builders live in one shared
+   * module; no scene may re-implement the squared-distance rule or read the
+   * Chrono radius/scale itself (parent AC5).
+   */
+  const CHRONO_RESOLVER_HELPERS = [
+    'resolveChronoTimeScale',
+    'createChronoTimeScaleResolver',
+    'createChronoResolverFor',
+  ] as const;
+  const CHRONO_RESOLVER_FILE = 'src/scenes/core/chronoField.ts';
+  const CHRONO_CONSUMER_FILES = [
+    'src/scenes/PlayScene.ts',
+    'src/scenes/gym/core/GymFormationScene.ts',
+    'src/scenes/gym/GymPowerUpsCombat.ts',
+  ];
+
+  it('defines each helper exactly once, in the shared module', () => {
+    const files = productionSceneFiles();
+    for (const helper of CHRONO_RESOLVER_HELPERS) {
+      const definers = files
+        .filter((file) =>
+          definesFunction(fs.readFileSync(file, 'utf8'), helper),
+        )
+        .map((file) => path.relative(process.cwd(), file))
+        .sort();
+      expect(definers, `${helper} definers`).toEqual([CHRONO_RESOLVER_FILE]);
+    }
+  });
+
+  it('every enemy-bullet scene consumes the shared resolver, never the raw scale', () => {
+    for (const file of CHRONO_CONSUMER_FILES) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      expect(
+        source,
+        `${file} must build its resolver through createChronoResolverFor`,
+      ).toContain('createChronoResolverFor(');
+      // The radius and slow scale have one reader each — the shared helper.
+      expect(
+        source,
+        `${file} must not read the Chrono scale directly`,
+      ).not.toContain('enemyBulletTimeScale(');
+      expect(
+        source,
+        `${file} must not read the Chrono radius directly`,
+      ).not.toContain('chronoFieldRadius(');
+    }
+  });
+});
+
 // ── Shared enemy-fire dispatcher guard (AH-0MUII3BBW000XZ46, AC1) ─────
 
 describe('CombatScene — shared enemy-fire dispatcher is defined once', () => {

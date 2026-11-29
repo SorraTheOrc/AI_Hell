@@ -826,6 +826,46 @@ describe('GymFormationScene — collision detection and player hit/respawn (core
     };
   }
 
+  it('AH-0MWWDSB0B000XH7R — Chrono slows only bullets inside the ship-centred field (every formation gym inherits it)', async () => {
+    const { scene } = await bootParked();
+    const registry = scene.getEffectsRegistry();
+    const player = scene.getPlayer()!;
+    // Park the ship: membership is measured from the player each frame.
+    player.setPosition(480, 270);
+    // Drop the formation's own stream so only the probes are measured.
+    (scene as unknown as { bullets: StubBullet[] }).bullets.length = 0;
+
+    const push = (x: number, y: number): StubBullet => {
+      const bullet = new StubBullet(scene, 100, 0, 10);
+      bullet.graphics.setPosition(x, y);
+      (scene as unknown as { bullets: StubBullet[] }).bullets.push(bullet);
+      return bullet;
+    };
+    const advance = (dt: number): void =>
+      (
+        scene as unknown as { _advanceEnemyBullets(dt: number): void }
+      )._advanceEnemyBullets(dt);
+
+    registry.applyCollect('chrono', true);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.75, 5);
+    expect(Math.round(registry.chronoFieldRadius())).toBe(150);
+
+    const inside = push(480 + 100, 270);
+    const outside = push(480 + 400, 270);
+    const onBoundary = push(480 + 150, 270);
+    advance(0.5);
+    expect(inside.graphics.x).toBeCloseTo(480 + 100 + 37.5, 5);
+    expect(outside.graphics.x).toBeCloseTo(480 + 400 + 50, 5);
+    // Inclusive boundary: exactly on the radius is inside.
+    expect(onBoundary.graphics.x).toBeCloseTo(480 + 150 + 37.5, 5);
+
+    // Per-frame re-evaluation: leaving the field is normal on that frame.
+    inside.graphics.setPosition(480 + 400, 270);
+    const beforeLeave = inside.graphics.x;
+    advance(0.5);
+    expect(inside.graphics.x - beforeLeave).toBeCloseTo(50, 5);
+  });
+
   it('AC1 — a player bullet overlapping an enemy destroys it via destroySelf and is consumed', async () => {
     const { scene } = await bootParked();
     const target = scene.formationEntities[0];

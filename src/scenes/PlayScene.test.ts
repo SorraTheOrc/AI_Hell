@@ -3510,10 +3510,13 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
     expect(scene.triggerTeleport()).toBe(true);
     expect(scene.getTeleportPhase()).toBe('grow');
 
-    // Chrono Field halves the enemy-bullet step; the teleport grow composes
+    // Chrono Field slows the enemy-bullet step; the teleport grow composes
     // multiplicatively, so the effective step is dt × ¼ × ½ (never double).
+    // The field is range-limited now (AH-0MWWDSB0B000XH7R), so widen the
+    // radius to isolate the composition from bullet position.
     const registry = scene.getEffectsRegistry();
     vi.spyOn(registry, 'enemyBulletTimeScale').mockReturnValue(0.5);
+    vi.spyOn(registry, 'chronoFieldRadius').mockReturnValue(10_000);
     const bullet = scene.spawnEnemyBullet(400, 300, 100, 0, 0xff0000, 10);
     const beforeX = bullet.graphics.x;
     scene.tick(0.1);
@@ -8662,24 +8665,76 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
     expect(Math.round(before - after)).toBe(2);
   });
 
-  it('AH-0MVH80ZJ7009W18Z — Chrono Field slows enemy bullets while active', async () => {
+  it('AH-0MVH80ZJ7009W18Z / AH-0MWWDSB0B000XH7R — range-limited Chrono Field: inside slowed, outside exactly dt (level 0 and cap)', async () => {
     const scene = await bootMiniBossCampaign();
     const registry = scene.getEffectsRegistry();
+    const player = scene.getPlayer()!;
     (scene as unknown as { autoFireEnabled: () => boolean }).autoFireEnabled =
       () => false;
-    const baseline = scene.spawnEnemyBullet(100, 100, 100, 0, 0xff0000, 5);
-    scene.tick(1);
-    const normalStep = baseline.graphics.x - 100;
-    expect(normalStep).toBeCloseTo(100, 1);
+    // Park the ship so membership is deterministic (physics must not drift it).
+    player.setPosition(480, 270);
+    const state = player.getMovementState();
+    (player as unknown as { _movementState: typeof state })._movementState = {
+      ...state,
+      x: 480,
+      y: 270,
+      vx: 0,
+      vy: 0,
+    };
+    // Only our probe bullets are in flight, so each step is measured cleanly.
+    (scene as unknown as { enemyBullets: unknown[] }).enemyBullets.length = 0;
 
+    const advance = (dt: number) =>
+      (
+        scene as unknown as { _advanceBullets(dt: number): void }
+      )._advanceBullets(dt);
+    const probe = (offsetX: number) =>
+      scene.spawnEnemyBullet(480 + offsetX, 270, 100, 0, 0xff0000, 10);
+
+    // ── Level 0: slow 0.75, radius 150 px ──
     registry.applyCollect('chrono', true);
-    const slowed = scene.spawnEnemyBullet(100, 100, 100, 0, 0xff0000, 5);
-    scene.tick(1);
-    const slowedStep = slowed.graphics.x - 100;
-    // Default chronoSlowFactor 0.25 → the bullet advances at 75 % speed
-    // (halved from the original 0.5 → AH-0MWWDSA6P003RILE).
-    expect(slowedStep).toBeCloseTo(normalStep * registry.enemyBulletTimeScale(), 1);
-    expect(slowedStep).toBeLessThan(normalStep);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.75, 5);
+    expect(Math.round(registry.chronoFieldRadius())).toBe(150);
+    const inside = probe(100);
+    const outside = probe(400);
+    const onBoundary = probe(150);
+    advance(0.5);
+    // Inside: 100 + 100 × 0.5 × 0.75 = 137.5.
+    expect(inside.graphics.x).toBeCloseTo(480 + 137.5, 5);
+    // Outside: exactly dt — 400 + 100 × 0.5 = 450.
+    expect(outside.graphics.x).toBeCloseTo(480 + 450, 5);
+    // A bullet exactly on the radius counts as inside (inclusive boundary).
+    expect(onBoundary.graphics.x).toBeCloseTo(480 + 150 + 37.5, 5);
+    // Ageing rides the same scaled step, so a slowed bullet's lifetime and
+    // fade window stretch exactly as the old uniform scale did.
+    expect(inside.elapsed).toBeCloseTo(0.375, 5);
+    expect(outside.elapsed).toBeCloseTo(0.5, 5);
+    expect(onBoundary.elapsed).toBeCloseTo(0.375, 5);
+
+    // ── Per-frame re-evaluation: a bullet leaving the field is normal that frame ──
+    inside.graphics.setPosition(480 + 400, 270);
+    const beforeLeave = inside.graphics.x;
+    advance(0.5);
+    expect(inside.graphics.x - beforeLeave).toBeCloseTo(50, 5);
+
+    // ── Cap: slow 0.625, radius saturating at ~300 px ──
+    for (let i = 0; i < 100; i += 1) registry.applyCollect('chrono', true);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.625, 3);
+    const capScale = registry.enemyBulletTimeScale();
+    const capRadius = registry.chronoFieldRadius();
+    expect(Math.round(capRadius)).toBe(300);
+    // Probe one pixel inside the resolved radius and well outside it. The
+    // saturated radius is asymptotic (≈299.999 px), so the exact-boundary
+    // inclusivity is pinned by the resolver unit test rather than assumed
+    // here.
+    const capInside = probe(capRadius - 1);
+    const capOutside = probe(capRadius + 100);
+    advance(0.5);
+    expect(capInside.graphics.x).toBeCloseTo(
+      480 + (capRadius - 1) + 100 * 0.5 * capScale,
+      4,
+    );
+    expect(capOutside.graphics.x).toBeCloseTo(480 + (capRadius + 100) + 50, 4);
   });
 
   it('AH-0MVH80ZJ7009W18Z — Thorn Field absorbs a ram instead of costing a life', async () => {

@@ -369,6 +369,7 @@ import {
   advancePlayerBullets,
   advanceWrappingBullets,
 } from './core/bulletLifecycle';
+import { createChronoResolverFor } from './core/chronoField';
 import {
   createMineralDeposit,
   resolveMineralKillPayout,
@@ -5262,11 +5263,16 @@ export class PlayScene extends CombatScene<
     // Shared projectile lifecycle: enemy bullets wrap at all four edges and
     // expire by lifetime; player bullets advance through the same shared
     // `advanceAndCull` path every scene uses (AH-0MUII3CF00024EDM, gap 3).
-    // Chrono Field (AH-0MVH80ZJ7009W18Z) scales the enemy-bullet time step
-    // while its window is active; player bullets are never slowed.
-    const enemyDt =
-      dt * this.effectsRegistry.enemyBulletTimeScale();
-    advanceWrappingBullets(this.enemyBullets, enemyDt, GAME_WIDTH, GAME_HEIGHT);
+    // Chrono Field is a ship-centred field: only enemy bullets inside its
+    // inclusive radius are slowed, through the one shared resolver; player
+    // bullets are never slowed (AH-0MWWDSB0B000XH7R).
+    advanceWrappingBullets(
+      this.enemyBullets,
+      dt,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      createChronoResolverFor(this.effectsRegistry, this.player),
+    );
     this.playerBullets = advancePlayerBullets(this.playerBullets, dt);
   }
 

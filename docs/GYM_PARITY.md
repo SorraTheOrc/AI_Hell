@@ -162,9 +162,20 @@ a single call — no scene can apply a scale twice.
 - **Consumers.** `PlayScene._advanceBullets`,
   `GymFormationScene._advanceEnemyBullets` (inherited by every formation gym),
   `GymLevel` and `GymPowerUpsCombat` all advance enemy bullets through this one
-  helper; the range-limited Chrono resolver and the active-field ring are wired
-  into the game and every gym by AH-0MWWDSB0B000XH7R /
-  AH-0MWWDSBSY0025AE6, never as a per-scene copy.
+  helper.
+- **Range-limited Chrono Field.** The Chrono slow is a **ship-centred field**,
+  not a screen-wide scalar (AH-0MWWDSB0B000XH7R): the pure resolver in
+  `src/scenes/core/chronoField.ts` returns the active slowed scale only for a
+  bullet whose centre is within the **inclusive**, level-resolved radius of the
+  player ship (`dx² + dy² <= radiusSq`, matching
+  `dangerDetection.isWithinRadiusSq`), and exactly `1.0` outside. Every
+  enemy-bullet scene builds it through the one `createChronoResolverFor` seam
+  and passes it to `advanceWrappingBullets`, so the game and every gym
+  re-evaluate membership from current positions every frame with no duplicated
+  rule and no per-scene copy. The active-field ring is drawn by
+  AH-0MWWDSBSY0025AE6; it reads the same
+  `EffectsRegistry.chronoFieldRadius()`, so the ring and the effect cannot
+  disagree.
 - **Guarded.** The repo-wide duplicate-body guard
   (`src/scenes/core/CombatScene.equivalence.test.ts`) keeps
   `advanceWrappingBullets` defined once in the shared core, and the hot-loop

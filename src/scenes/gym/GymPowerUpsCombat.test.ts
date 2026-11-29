@@ -85,6 +85,47 @@ function collectCombatDrop(
   scene.tick(1 / 60); // one frame — overlap collection runs
 }
 
+// ── Range-limited Chrono Field (AH-0MWWDSB0B000XH7R) ─────────────────
+
+describe('GymPowerUpsCombat — range-limited Chrono Field', () => {
+  it('slows only enemy bullets inside the ship-centred field (closing the no-scale divergence)', async () => {
+    const scene = await bootCombat();
+    const registry = scene.getEffectsRegistry();
+    const player = scene.getPlayer()!;
+    // Park the ship: membership is measured from the player each frame.
+    player.setPosition(480, 270);
+    // Drop the scouts' own stream so only the probes are measured.
+    (scene as unknown as { scoutBullets: unknown[] }).scoutBullets.length = 0;
+
+    const push = (x: number, y: number) => scene.spawnEnemyBullet(x, y, 100, 0);
+    const advance = (dt: number): void =>
+      (
+        scene as unknown as { _advanceEnemyBullets(dt: number): void }
+      )._advanceEnemyBullets(dt);
+
+    // Before this item the combat gym applied no Chrono scale at all (a
+    // pre-existing parity gap); it now runs the same shared resolver.
+    registry.applyCollect('chrono', true);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.75, 5);
+    expect(Math.round(registry.chronoFieldRadius())).toBe(150);
+
+    const inside = push(480 + 100, 270);
+    const outside = push(480 + 400, 270);
+    const onBoundary = push(480 + 150, 270);
+    advance(0.5);
+    expect(inside.graphics.x).toBeCloseTo(480 + 100 + 37.5, 5);
+    expect(outside.graphics.x).toBeCloseTo(480 + 400 + 50, 5);
+    // Inclusive boundary: exactly on the radius is inside.
+    expect(onBoundary.graphics.x).toBeCloseTo(480 + 150 + 37.5, 5);
+
+    // Per-frame re-evaluation: leaving the field is normal on that frame.
+    inside.graphics.setPosition(480 + 400, 270);
+    const beforeLeave = inside.graphics.x;
+    advance(0.5);
+    expect(inside.graphics.x - beforeLeave).toBeCloseTo(50, 5);
+  });
+});
+
 // ── AC1: Discovery + boot ──────────────────────────────────────────────
 
 describe('GymPowerUpsCombat AC1: gym index discovery', () => {
