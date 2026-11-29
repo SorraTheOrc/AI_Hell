@@ -46,7 +46,16 @@
  *   (`src/core/hangarWar/weaponMatchup.ts`) — **display only**, never a combat
  *   rule (parent assumption A7; AH-0MWL5376H001WJFZ owns the mechanics). The
  *   verdict is always paired with a glyph tag (`▲ EFFECTIVE` / `▼ RESISTED`),
- *   so it is readable without colour (repo CVD policy).
+ *   so it is readable without colour (repo CVD policy). The strong/weak
+ *   **colour and backing tint** follow the row's **own available action**
+ *   rather than the verdict alone (AH-0MWOQSV7P002IC5Y): a `buyable` purchase
+ *   and an `upgradable` upgrade are highlighted, every `LOADOUT` option is
+ *   highlighted (equipping it is always available), and an `unaffordable` /
+ *   `gated` / `upgrade-unaffordable` / `capped` row stays an ordinary row that
+ *   keeps its `▲`/`▼` tag, price and shortfall. The decision is published as
+ *   `matchupHighlighted` model data, never derived at render time, so a
+ *   read-only render (the gym) reports every row non-actionable yet still shows
+ *   the game's highlight.
  * - **One screen code path.** {@link buildHangarScreenModel} and
  *   {@link renderHangarScreen} are used by the shipped `HangarScene` *and* by
  *   the `GymHangar` parity scene (which renders the same model read-only), so
@@ -251,6 +260,20 @@ export interface HangarUnlockRow {
    * non-weapon row, which keeps its existing rendering (AH-0MWMT4QXF0095CBN).
    */
   matchup: BossMatchup | null;
+  /**
+   * Whether {@link matchup} is **highlighted** on this row — the strong/weak
+   * colour and backing tint (AH-0MWOQSV7P002IC5Y).
+   *
+   * True only when the row's **own** action is available right now: a
+   * `buyable` purchase row or an `upgradable` upgrade row. An
+   * `unaffordable` / `gated` / `upgrade-unaffordable` / `capped` row renders as
+   * an ordinary (disabled) row and keeps only the non-colour `▲`/`▼` marker,
+   * so the screen never recommends an action the player cannot take. The
+   * decision lives here, in the model, rather than at render time: a read-only
+   * render (the gym) reports every row non-actionable, so keying the highlight
+   * off `actionable` would silently blank every mark there.
+   */
+  matchupHighlighted: boolean;
 }
 
 /** One hull option in the deployment selector. */
@@ -289,6 +312,13 @@ export interface HangarWeaponOption {
    * `strengths` do, otherwise `neutral`.
    */
   matchup: BossMatchup;
+  /**
+   * Whether {@link matchup} is highlighted on this row. Always `true`: every
+   * `LOADOUT` row is an **owned** weapon, so equipping or unequipping it is
+   * always available and the recommendation can always be acted on
+   * (AH-0MWOQSV7P002IC5Y assumption A3).
+   */
+  matchupHighlighted: boolean;
   /**
    * The shared matchup glyph for this weapon against the selected hex
    * (AH-0MWL8965R008K588): the **same** vocabulary entry the fight draws, so
@@ -960,13 +990,21 @@ export function buildHangarUnlockRows(
       const matchup = entry.kind === 'weapon'
         ? resolveBossMatchup(entry.weaponId, target)
         : null;
+      const rowState = upgrade?.state ?? state;
+      // Highlight the verdict only when this row's **own** action is available
+      // (AH-0MWOQSV7P002IC5Y): a `buyable` purchase or an `upgradable` upgrade.
+      // A muted row keeps the `▲`/`▼` marker, so the intel stays readable
+      // without colour (CVD policy) and only the colour/tint follows
+      // affordability.
+      const matchupHighlighted =
+        matchup !== null && (rowState === 'buyable' || rowState === 'upgradable');
       return {
         key: `buy:${entry.id}`,
         id: entry.id,
         kind: entry.kind,
         name: entry.name,
         priceLabel: formatPrice(entry),
-        state: upgrade?.state ?? state,
+        state: rowState,
         actionLabel,
         label: withMatchupMarker(
           upgrade?.label
@@ -978,6 +1016,7 @@ export function buildHangarUnlockRows(
         maxLevel: upgrade?.maxLevel ?? null,
         upgradePriceLabel: upgrade?.upgradePriceLabel ?? null,
         matchup,
+        matchupHighlighted,
       };
     });
 }
@@ -1048,6 +1087,8 @@ export function buildHangarWeaponOptions(
       // (AH-0MVZJ6V1J001DA9D).
       actionable: true,
       matchup,
+      // Every owned weapon is toggleable, so the matchup always applies here.
+      matchupHighlighted: true,
       matchupGlyph: matchupGlyphFor(verdict),
     });
   }
@@ -2051,6 +2092,15 @@ export interface HangarScreenRow {
    * non-weapon row (which keeps its existing rendering).
    */
   matchup: BossMatchup | null;
+  /**
+   * Whether {@link matchup} is rendered in the strong/weak colour with its
+   * backing tint (AH-0MWOQSV7P002IC5Y).
+   *
+   * Comes from the model, never from this row's {@link actionable} flag: a
+   * read-only render reports every row non-actionable while showing the game's
+   * highlights, so the two can never disagree.
+   */
+  matchupHighlighted: boolean;
   /** The Phaser text object rendering the row. */
   text: Phaser.GameObjects.Text;
 }
@@ -2352,6 +2402,12 @@ export interface HangarRightColumnEntry {
   readonly actionable: boolean;
   /** Matchup verdict for a weapon row; `null` everywhere else. */
   readonly matchup: BossMatchup | null;
+  /**
+   * Whether that verdict is highlighted (the model's own decision, never the
+   * render-time `actionable` flag — AH-0MWOQSV7P002IC5Y). `false` everywhere
+   * else.
+   */
+  readonly matchupHighlighted: boolean;
   /** Option/entry id for a hull/weapon/power-up/modifier row. */
   readonly rowId: string | null;
   /** Saved-build verb for a saved-build row. */
@@ -2384,6 +2440,7 @@ export function buildHangarRightColumnEntries(
       label,
       actionable: false,
       matchup: null,
+      matchupHighlighted: false,
       rowId: null,
       savedBuildVerb: null,
       savedBuildId: null,
@@ -2399,6 +2456,7 @@ export function buildHangarRightColumnEntries(
       label: option.label,
       actionable: option.actionable,
       matchup: null,
+      matchupHighlighted: false,
       rowId: option.id,
       savedBuildVerb: null,
       savedBuildId: null,
@@ -2414,6 +2472,7 @@ export function buildHangarRightColumnEntries(
       label: option.label,
       actionable: option.actionable,
       matchup: option.matchup,
+      matchupHighlighted: option.matchupHighlighted,
       rowId: option.id,
       savedBuildVerb: null,
       savedBuildId: null,
@@ -2427,6 +2486,7 @@ export function buildHangarRightColumnEntries(
       label: option.label,
       actionable: option.actionable,
       matchup: null,
+      matchupHighlighted: false,
       rowId: option.id,
       savedBuildVerb: null,
       savedBuildId: null,
@@ -2442,6 +2502,7 @@ export function buildHangarRightColumnEntries(
       label: option.label,
       actionable: option.actionable,
       matchup: null,
+      matchupHighlighted: false,
       rowId: option.id,
       savedBuildVerb: null,
       savedBuildId: null,
@@ -2457,6 +2518,7 @@ export function buildHangarRightColumnEntries(
       label: row.label,
       actionable: row.actionable,
       matchup: null,
+      matchupHighlighted: false,
       rowId: null,
       savedBuildVerb: row.verb,
       savedBuildId: row.buildId,
@@ -2617,15 +2679,30 @@ function heading(
   return text;
 }
 
-/** The row colour for a matchup verdict, falling back to the existing ones. */
-function rowColour(actionable: boolean, matchup: BossMatchup | null): string {
-  if (matchup === 'strong') return HANGAR_STRONG_COLOR;
-  if (matchup === 'weak') return HANGAR_WEAK_COLOR;
+/**
+ * The row colour for a matchup verdict, falling back to the existing ones.
+ *
+ * The strong/weak colour is drawn only when the model says the verdict is
+ * highlighted (the row's own action is available); a suppressed verdict keeps
+ * the ordinary actionable/disabled colour and its `▲`/`▼` marker
+ * (AH-0MWOQSV7P002IC5Y).
+ */
+function rowColour(
+  actionable: boolean,
+  matchup: BossMatchup | null,
+  matchupHighlighted: boolean,
+): string {
+  if (matchupHighlighted && matchup === 'strong') return HANGAR_STRONG_COLOR;
+  if (matchupHighlighted && matchup === 'weak') return HANGAR_WEAK_COLOR;
   return actionable ? ROW_COLOR : DISABLED_COLOR;
 }
 
 /** The backing tint for a matchup row (`undefined` keeps the plain style). */
-function rowBackground(matchup: BossMatchup | null): string | undefined {
+function rowBackground(
+  matchup: BossMatchup | null,
+  matchupHighlighted: boolean,
+): string | undefined {
+  if (!matchupHighlighted) return undefined;
   if (matchup === 'strong') return HANGAR_STRONG_BACKGROUND;
   if (matchup === 'weak') return HANGAR_WEAK_BACKGROUND;
   return undefined;
@@ -2640,13 +2717,14 @@ function rowText(
   label: string,
   actionable: boolean,
   matchup: BossMatchup | null,
+  matchupHighlighted: boolean,
 ): Phaser.GameObjects.Text {
   const style: Phaser.Types.GameObjects.Text.TextStyle = {
     fontFamily: 'monospace',
     fontSize: '13px',
-    color: rowColour(actionable, matchup),
+    color: rowColour(actionable, matchup, matchupHighlighted),
   };
-  const background = rowBackground(matchup);
+  const background = rowBackground(matchup, matchupHighlighted);
   if (background !== undefined) style.backgroundColor = background;
   const text = scene.add.text(x, y, label, style);
   objects.push(text);
@@ -2751,19 +2829,33 @@ export function renderHangarScreen(
     label: string,
     actionable: boolean,
     matchup: BossMatchup | null,
+    matchupHighlighted: boolean,
     action: (() => void) | undefined,
   ): void => {
     // A row is only *activatable* when the economy says it is AND this render
     // supplied a handler for it. A read-only render (the gym, a preview) shows
     // the same state, markers and colours but can activate nothing, so its rows
-    // report `actionable: false` and never enter the focus cycle.
+    // report `actionable: false` and never enter the focus cycle. The matchup
+    // highlight is deliberately **not** taken from `actionable` for the same
+    // reason: it is the model's own decision, so the gym keeps the game's
+    // highlight on a row it cannot activate (AH-0MWOQSV7P002IC5Y).
     const interactive = actionable && action !== undefined;
-    const text = rowText(scene, objects, x, y, label, actionable, matchup);
+    const text = rowText(
+      scene,
+      objects,
+      x,
+      y,
+      label,
+      actionable,
+      matchup,
+      matchupHighlighted,
+    );
     const row: HangarScreenRow = {
       key,
       label,
       actionable: interactive,
       matchup,
+      matchupHighlighted,
       text,
     };
     rendered.rows.push(row);
@@ -2774,7 +2866,7 @@ export function renderHangarScreen(
     // Restore the row's own colour, never the plain actionable green: a
     // matchup-highlighted row must keep its highlight after the pointer leaves.
     text.on('pointerout', () =>
-      text.setStyle({ color: rowColour(actionable, matchup) }),
+      text.setStyle({ color: rowColour(actionable, matchup, matchupHighlighted) }),
     );
     text.on('pointerdown', () => action());
     focusManager.register(text, action);
@@ -2869,6 +2961,7 @@ export function renderHangarScreen(
       row.label,
       row.actionable,
       row.matchup,
+      row.matchupHighlighted,
       action,
     );
     unlockRefs.push(rendered.byKey.get(row.key)!.text);
@@ -3010,6 +3103,7 @@ export function renderHangarScreen(
       entry.label,
       entry.actionable,
       entry.matchup,
+      entry.matchupHighlighted,
       rightActionFor(entry),
     );
     rightRefs.push(rendered.byKey.get(entry.key)!.text);
@@ -3027,6 +3121,7 @@ export function renderHangarScreen(
     model.buildoutRow.label,
     model.buildoutRow.actionable,
     null,
+    false,
     handlers?.onApplyBuildout
       ? () => handlers.onApplyBuildout!()
       : undefined,
@@ -3040,6 +3135,7 @@ export function renderHangarScreen(
     model.deployRow.label,
     model.deployRow.actionable,
     null,
+    false,
     handlers?.onDeploy
       ? () => handlers.onDeploy!(model.deployRow.hexId)
       : undefined,
@@ -3053,6 +3149,7 @@ export function renderHangarScreen(
     model.mapRow.label,
     model.mapRow.actionable,
     null,
+    false,
     handlers?.onOpenMap ? () => handlers.onOpenMap!() : undefined,
   );
 
@@ -3064,6 +3161,7 @@ export function renderHangarScreen(
     model.restartRow.label,
     model.restartRow.actionable,
     null,
+    false,
     handlers?.onRestart ? () => handlers.onRestart!() : undefined,
   );
 

@@ -903,9 +903,15 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       expect(neutral.text.style.color).toBe('#00ff88');
 
       // The unlock tree's weapon rows are marked too, through the same model.
+      // Spread is owned here and the payload banks no salvage, so its upgrade
+      // is `upgrade-unaffordable`: the `▼` marker stays and the strong/weak
+      // colour is suppressed (AH-0MWOQSV7P002IC5Y, assumption A6 — the
+      // positive case lives in the affordability spec below, with salvage).
       const spreadUnlock = view.rows.find((row) => row.key === 'buy:spread')!;
       expect(spreadUnlock.label).toContain(HANGAR_WEAK_MARKER);
-      expect(spreadUnlock.text.style.color).toBe(HANGAR_WEAK_COLOR);
+      expect(spreadUnlock.matchupHighlighted).toBe(false);
+      expect(spreadUnlock.text.style.color).toBe('#555555');
+      expect(spreadUnlock.text.style.backgroundColor).toBeNull();
     } finally {
       view.destroy();
     }
@@ -947,6 +953,306 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       const lowest = Math.max(...regular.map((row) => row.text.y));
       expect(lowest).toBe(hangarLowestRowY(model));
       expect(lowest).toBeLessThan(HANGAR_RESTART_ROW_Y);
+    } finally {
+      view.destroy();
+    }
+  });
+});
+
+// ── The matchup highlight follows the row's own action (AH-0MWOQSV7P002IC5Y) ──
+//
+// The target-aware screen used to mark **every** weapon row with the boss's
+// verdict, so a row the player could not act on (`NEED 40 min`, `RING 2`,
+// `MAX`) shouted a recommendation that could not be kept. The highlight is now
+// model data (`matchupHighlighted`) derived from the economy verdict already on
+// the row: a `buyable` purchase row and an `upgradable` upgrade row are
+// highlighted, every `LOADOUT` option is highlighted (equipping is always
+// available), and `unaffordable` / `gated` / `upgrade-unaffordable` / `capped`
+// rows fall back to the ordinary row styling. The `▲`/`▼` marker stays on every
+// weapon row with a verdict, so the intel is still readable without colour.
+describe('matchup highlight follows affordability (AH-0MWOQSV7P002IC5Y)', () => {
+  let renderBooted: BootedGame | null = null;
+
+  afterEach(() => {
+    renderBooted?.game.destroy(true);
+    renderBooted = null;
+    window.localStorage.clear();
+  });
+
+  /** Boots the shipped scene so an explicit-target model can be rendered. */
+  async function bootHangarForRender(
+    payload: HangarWarPayload,
+  ): Promise<HangarScene> {
+    renderBooted = await bootScene([HangarScene]);
+    renderBooted.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    await advanceGame(renderBooted.game, 200);
+    return renderBooted.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+  }
+
+  // `hex-r1-2` (`shroud-merchant`) resists `spread` and is weak to `waveLaser`
+  // in the authored ring; the override widens both lists so every economy state
+  // can be exercised for a `weak` and a `strong` weapon.
+  const MATCHUP_DEFINITIONS = HEX_RING_DEFINITIONS.map((definition) =>
+    definition.id === 'hex-r1-2'
+      ? {
+          ...definition,
+          strengths: ['spread', 'ricochet'],
+          weaknesses: ['waveLaser', 'cluster'],
+        }
+      : definition,
+  );
+  const TARGET = {
+    targetHexId: 'hex-r1-2',
+    definitions: MATCHUP_DEFINITIONS,
+  } as const;
+
+  /** Every ring-1 weapon, so one payload shape can cover each state. */
+  const ALL_WEAPONS = ['spread', 'wave_laser', 'ricochet', 'cluster'] as const;
+
+  /** A ring-1 payload owning/affording exactly what the case needs. */
+  function payloadFor(
+    hangar: Partial<HangarWarPayload['hangar']>,
+  ): HangarWarPayload {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.hangar.unlockedHulls = ['hull-1'];
+    payload.hangar.unlockedWeapons = [...ALL_WEAPONS];
+    payload.hangar.ownedModifiers = [];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread'],
+      modifiers: [],
+    };
+    payload.hangar.bankedMinerals = 0;
+    payload.hangar.bankedCores = 0;
+    return { ...payload, hangar: { ...payload.hangar, ...hangar } };
+  }
+
+  /** A payload that can afford every purchase and upgrade. */
+  function fundedPayload(
+    hangar: Partial<HangarWarPayload['hangar']> = {},
+  ): HangarWarPayload {
+    return payloadFor({ bankedMinerals: 10_000, bankedCores: 100, ...hangar });
+  }
+
+  /** A payload with an empty vault: nothing is affordable. */
+  function brokePayload(
+    hangar: Partial<HangarWarPayload['hangar']> = {},
+  ): HangarWarPayload {
+    return payloadFor({ bankedMinerals: 0, bankedCores: 0, ...hangar });
+  }
+
+  it('highlights a buyable purchase row for both verdicts', () => {
+    // Owning no priced weapon leaves those rows plain purchases; the funded
+    // vault makes both of the target's named weapons `buyable`. (The starter
+    // `spread` is always owned, so it can never be a purchase row.)
+    const model = buildHangarScreenModel(
+      fundedPayload({ unlockedWeapons: [] }),
+      HANGAR_CATALOGUE,
+      TARGET,
+    );
+
+    const weak = model.unlockRows.find((row) => row.id === 'ricochet')!;
+    expect(weak.state).toBe('buyable');
+    expect(weak.actionable).toBe(true);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(true);
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('buyable');
+    expect(strong.actionable).toBe(true);
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(true);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+
+    // A non-weapon row carries no verdict and can never be highlighted.
+    const hull = model.unlockRows.find((row) => row.id === 'hull-1')!;
+    expect(hull.matchup).toBeNull();
+    expect(hull.matchupHighlighted).toBe(false);
+  });
+
+  it('does not highlight a purchase the fleet cannot afford, keeping the marker and shortfall', () => {
+    const model = buildHangarScreenModel(
+      brokePayload({ unlockedWeapons: [] }),
+      HANGAR_CATALOGUE,
+      TARGET,
+    );
+
+    // The free starter weapon is still `buyable` with an empty vault, so the
+    // suppressed case uses the two priced weapons that carry a verdict here.
+    const weak = model.unlockRows.find((row) => row.id === 'ricochet')!;
+    expect(weak.state).toBe('unaffordable');
+    expect(weak.actionable).toBe(false);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(false);
+    // The intel survives without colour: the marker, the price and the
+    // shortfall all still describe the row.
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+    expect(weak.label).toContain('90 min');
+    expect(weak.label).toContain('NEED 90 min / 2 cores');
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('unaffordable');
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(false);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+    expect(strong.label).toContain('120 min');
+    expect(strong.label).toContain('NEED 120 min / 1 cores');
+  });
+
+  it('does not highlight a ring-gated purchase', () => {
+    // No shipped weapon is ring-gated, so the gate is injected on the two
+    // priced weapons whose verdicts this case needs (the starter weapon is
+    // always owned and so can never be gated).
+    const gatedCatalogue = HANGAR_CATALOGUE.map((entry) =>
+      entry.id === 'ricochet' || entry.id === 'wave_laser'
+        ? { ...entry, minRing: 2 }
+        : entry,
+    );
+    const model = buildHangarScreenModel(
+      fundedPayload({ unlockedWeapons: [] }),
+      gatedCatalogue,
+      TARGET,
+    );
+
+    const weak = model.unlockRows.find((row) => row.id === 'ricochet')!;
+    expect(weak.state).toBe('gated');
+    expect(weak.actionable).toBe(false);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(false);
+    expect(weak.label).toContain('RING 2');
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('gated');
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(false);
+    expect(strong.label).toContain('RING 2');
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+  });
+
+  it('highlights an upgradable owned weapon row for both verdicts', () => {
+    const model = buildHangarScreenModel(fundedPayload(), HANGAR_CATALOGUE, TARGET);
+
+    const weak = model.unlockRows.find((row) => row.id === 'spread')!;
+    expect(weak.state).toBe('upgradable');
+    expect(weak.actionable).toBe(true);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(true);
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('upgradable');
+    expect(strong.actionable).toBe(true);
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(true);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+  });
+
+  it('does not highlight an unaffordable upgrade, keeping the marker and shortfall', () => {
+    const model = buildHangarScreenModel(brokePayload(), HANGAR_CATALOGUE, TARGET);
+
+    const weak = model.unlockRows.find((row) => row.id === 'spread')!;
+    expect(weak.state).toBe('upgrade-unaffordable');
+    expect(weak.actionable).toBe(false);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(false);
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+    expect(weak.label).toContain('UPGRADE · 150 min — NEED 150 min');
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('upgrade-unaffordable');
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(false);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+    expect(strong.label).toContain('UPGRADE · 150 min — NEED 150 min');
+  });
+
+  it('does not highlight a capped (MAX) row, keeping the marker', () => {
+    const model = buildHangarScreenModel(
+      fundedPayload({
+        weaponLevels: [
+          { id: 'spread', level: MAX_PERMANENT_LEVEL },
+          { id: 'wave_laser', level: MAX_PERMANENT_LEVEL },
+        ],
+      }),
+      HANGAR_CATALOGUE,
+      TARGET,
+    );
+
+    const weak = model.unlockRows.find((row) => row.id === 'spread')!;
+    expect(weak.state).toBe('capped');
+    expect(weak.actionable).toBe(false);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(false);
+    expect(weak.label).toContain('MAX');
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('capped');
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(false);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+  });
+
+  it('always highlights the LOADOUT column, whatever the vault holds', () => {
+    // `LOADOUT` rows are owned weapons (built from `unlockedWeapons` only), so
+    // equipping or unequipping one is always available — an empty vault must not
+    // mute the column.
+    const model = buildHangarScreenModel(brokePayload(), HANGAR_CATALOGUE, TARGET);
+
+    expect(model.weaponOptions.map((option) => option.matchup)).toEqual([
+      'weak',
+      'strong',
+      'weak',
+      'strong',
+    ]);
+    for (const option of model.weaponOptions) {
+      expect(option.matchupHighlighted).toBe(true);
+    }
+  });
+
+  it('renders the highlight only on rows whose own action is available', async () => {
+    // 150 minerals and no cores: the owned `spread` upgrade is affordable
+    // (`upgradable`), while the unowned `wave_laser` needs a core it does not
+    // have (`unaffordable`). Both carry a verdict; only one is highlighted.
+    const payload = payloadFor({
+      bankedMinerals: 150,
+      bankedCores: 0,
+      unlockedWeapons: ['spread'],
+    });
+    const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, TARGET);
+    const scene = await bootHangarForRender(payload);
+    const view = renderHangarScreen(scene, model);
+    try {
+      const highlighted = view.rows.find((row) => row.key === 'buy:spread')!;
+      expect(highlighted.matchup).toBe('weak');
+      expect(highlighted.matchupHighlighted).toBe(true);
+      expect(highlighted.text.style.color).toBe(HANGAR_WEAK_COLOR);
+      expect(highlighted.text.style.backgroundColor).toBe(
+        HANGAR_WEAK_BACKGROUND,
+      );
+
+      const suppressed = view.rows.find((row) => row.key === 'buy:wave_laser')!;
+      expect(suppressed.matchup).toBe('strong');
+      expect(suppressed.matchupHighlighted).toBe(false);
+      // Ordinary disabled styling: no strong/weak colour, no tint.
+      expect(suppressed.text.style.color).toBe('#555555');
+      expect(suppressed.text.style.backgroundColor).toBeNull();
+      // The marker, the price and the shortfall all survive the suppression.
+      expect(suppressed.label).toContain(HANGAR_STRONG_MARKER);
+      expect(suppressed.label).toContain('120 min');
+      // The banked 150 minerals cover the 120 min price, so only the core is
+      // short — the row states exactly what is missing.
+      expect(suppressed.label).toContain('NEED 1 cores');
+
+      // The `LOADOUT` column keeps its full matchup highlight: the row is
+      // owned and always toggleable, so the decision does not follow `actionable`.
+      const loadout = view.rows.find((row) => row.key === 'weapon:spread')!;
+      expect(loadout.matchupHighlighted).toBe(true);
+      expect(loadout.text.style.color).toBe(HANGAR_WEAK_COLOR);
+      expect(loadout.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
     } finally {
       view.destroy();
     }

@@ -3468,7 +3468,16 @@ where the player commits: a `TARGET INTEL` block names the chosen hex's boss
 and its authored strengths/weaknesses, and every weapon row carries an
 `▲ EFFECTIVE` / `▼ RESISTED` matchup mark against that boss — display only, with
 the mechanical matchup owned by AH-0MWL5376H001WJFZ, and rendered read-only by
-`GymHangar` from the same model (AH-0MWMT4STK001PSK4). Activating a **held** hex only inspects it; the
+`GymHangar` from the same model (AH-0MWMT4STK001PSK4). The mark's **colour and
+backing tint are scoped to the row's own available action** (AH-0MWOQSV7P002IC5Y):
+a `buyable` purchase row, an `upgradable` upgrade row and every owned weapon in
+the `LOADOUT` selector are highlighted, while an `unaffordable` (`NEED … min`),
+ring-gated (`RING n`), `upgrade-unaffordable` or `capped` (`MAX`) row keeps its
+`▲`/`▼` tag, price and shortfall but renders as an ordinary row — so the
+green/red highlight is never a recommendation the player cannot act on, and the
+intel stays legible without colour (repo CVD policy). The decision is the shared
+model's (`matchupHighlighted`), never derived from the render-time actionable
+flag, so the read-only gym shows exactly the game's highlight. Activating a **held** hex only inspects it; the
 `◀ HANGAR` row is one click from what the player owns (the design's "map and
 hangar one click apart") and carries no target, so its `▶ DEPLOY` keeps the
 weakest-unheld default; ESC returns to the menu.

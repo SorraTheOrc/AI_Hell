@@ -1248,7 +1248,12 @@ publishes the chosen hex's boss and its authored strengths/weaknesses as a
 against that boss, **display only** — the mechanical matchup is
 AH-0MWL5376H001WJFZ's, never a second combat rule. Because the screen is the one
 shared model the game and `GymHangar` render (the gym read-only), the marks can
-never drift between them (AH-0MWMT4STK001PSK4).
+never drift between them (AH-0MWMT4STK001PSK4). The mark's colour and backing
+tint follow the row's **own available action** (AH-0MWOQSV7P002IC5Y): a `buyable`
+purchase row, an `upgradable` upgrade row and every `LOADOUT` weapon are
+highlighted, while a row the player cannot act on now (`NEED … min`, `RING n`,
+`MAX`) keeps its `▲`/`▼` tag and price/shortfall but renders as an ordinary row —
+so the intel never promises a purchase the player cannot make.
 
 Going **beyond** strategic weapon grants is **out of scope for the MVP**. The
 ideas below are recorded so the loop has room to grow; one mitigation
