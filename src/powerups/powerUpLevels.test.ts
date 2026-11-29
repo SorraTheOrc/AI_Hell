@@ -2815,6 +2815,49 @@ describe('Chrono Field level axes (AH-0MWWDSA6P003RILE — halved slow + radius)
     expect(summary).toContain('Chrono radius');
     expect(summary).toContain('Chrono time');
   });
+
+  it('the derived copy reports the shipped potency, never the removed slow (AH-0MWWDSCN8004VKI8)', () => {
+    // The level-up copy is derived from the catalogue by
+    // `summarisePowerUpLevelChange`, so it is **verified** here rather than
+    // re-written: the shipped axes resolve to bullets keeping 75 % of their
+    // normal speed at level 0 and 62.5 % at the cap, inside a 150 px → 300 px
+    // ring.
+    const level0 = resolvePowerUpAtLevel('chrono', 0);
+    const level1 = resolvePowerUpAtLevel('chrono', 1);
+    const capped = resolvePowerUpAtLevel('chrono', 1000);
+
+    expect(level0.chronoSlowFactor!).toBeCloseTo(0.25, 6);
+    expect(capped.chronoSlowFactor!).toBeCloseTo(0.375, 6);
+    // `1 − slow`: 75 % of normal speed at level 0, 62.5 % at the cap.
+    expect(1 - level0.chronoSlowFactor!).toBeCloseTo(0.75, 6);
+    expect(1 - capped.chronoSlowFactor!).toBeCloseTo(0.625, 6);
+    expect(level0.chronoRadius!).toBeCloseTo(150, 6);
+    expect(capped.chronoRadius!).toBeCloseTo(300, 6);
+
+    // The +1-level copy lists every axis and quotes the shipped curve's own
+    // delta — so a retune (or a regression to the removed potency) cannot
+    // leave the copy advertising numbers the effect no longer applies.
+    const summary = summarisePowerUpLevelChange('chrono', 0, 1);
+    const pctOfBase = (from: number, to: number) =>
+      Math.round(((to - from) / from) * 100);
+    expect(summary).toBe(
+      [
+        `+${pctOfBase(level0.chronoSlowFactor!, level1.chronoSlowFactor!)}% Chrono slow`,
+        `+${pctOfBase(level0.chronoRadius!, level1.chronoRadius!)}% Chrono radius`,
+        `+${pctOfBase(level0.chronoDuration!, level1.chronoDuration!)}% Chrono time`,
+      ].join(', '),
+    );
+  });
+
+  it('no level resolves the removed Chrono potency (AH-0MWWDSCN8004VKI8)', () => {
+    // The removed axis was 0.5 → 0.75 speed *removed* (bullets at 50 % → 25 %
+    // of normal speed). No level may resolve any part of it again.
+    for (const level of [0, 1, 2, 3, 5, 10, 50, 1000]) {
+      const slow = resolvePowerUpAtLevel('chrono', level).chronoSlowFactor!;
+      expect(slow, `level ${level}`).toBeGreaterThanOrEqual(0.25);
+      expect(slow, `level ${level}`).toBeLessThanOrEqual(0.375);
+    }
+  });
 });
 
 // ── Mining Laser level curve (AH-0MW9QMNYP006ZO6T) ──────────────────

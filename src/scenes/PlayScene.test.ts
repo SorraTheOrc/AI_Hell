@@ -3511,17 +3511,19 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
     expect(scene.getTeleportPhase()).toBe('grow');
 
     // Chrono Field slows the enemy-bullet step; the teleport grow composes
-    // multiplicatively, so the effective step is dt × ¼ × ½ (never double).
+    // multiplicatively, so the effective step is dt × ¼ × ¾ (never double —
+    // ¾ IS the shipped level-0 Chrono scale, AH-0MWWDSA6P003RILE).
     // The field is range-limited now (AH-0MWWDSB0B000XH7R), so widen the
     // radius to isolate the composition from bullet position.
     const registry = scene.getEffectsRegistry();
-    vi.spyOn(registry, 'enemyBulletTimeScale').mockReturnValue(0.5);
+    const chronoScale = 0.75;
+    vi.spyOn(registry, 'enemyBulletTimeScale').mockReturnValue(chronoScale);
     vi.spyOn(registry, 'chronoFieldRadius').mockReturnValue(10_000);
     const bullet = scene.spawnEnemyBullet(400, 300, 100, 0, 0xff0000, 10);
     const beforeX = bullet.graphics.x;
     scene.tick(0.1);
     const moved = bullet.graphics.x - beforeX;
-    expect(moved).toBeCloseTo(100 * 0.1 * 0.25 * 0.5, 2);
+    expect(moved).toBeCloseTo(100 * 0.1 * 0.25 * chronoScale, 2);
   });
 
   it('P7 destination avoids live enemies (lands away from an enemy body)', async () => {

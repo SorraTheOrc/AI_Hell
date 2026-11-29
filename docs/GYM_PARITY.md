@@ -177,7 +177,16 @@ a single call — no scene can apply a scale twice.
   `src/scenes/core/CombatEffectVisuals.ts` (AH-0MWWDSBSY0025AE6) from
   `PlayScene`, `GymFormationScene` and `GymPowerUpsCombat` alike; it reads the
   same `EffectsRegistry.chronoFieldRadius()`, so the ring and the effect cannot
-  disagree.
+  disagree. Because every consumer runs that one seam and reads that one
+  radius, the range-limited field and its ring are **parity by construction**,
+  not a per-scene re-derivation.
+- **`GymPowerUpsCombat`'s "no Chrono scale" divergence is closed.** That scene
+  previously applied **no** Chrono scale at all — its enemy bullets ignored the
+  field entirely — which was a pre-existing parity gap rather than a documented
+  divergence. Since AH-0MWWDSB0B000XH7R it advances enemy bullets through the
+  same `createChronoResolverFor` → `advanceWrappingBullets` seam and draws the
+  same `drawChronoFieldRing`, so the gap is gone and no row records it as a
+  retained divergence.
 - **Guarded.** The repo-wide duplicate-body guard
   (`src/scenes/core/CombatScene.equivalence.test.ts`) keeps
   `advanceWrappingBullets` defined once in the shared core, and the hot-loop

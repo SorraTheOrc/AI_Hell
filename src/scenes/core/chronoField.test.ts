@@ -145,14 +145,22 @@ describe('createChronoTimeScaleResolver — per-bullet resolver for the shared s
 
   it('captures the ship position once, so mid-frame moves cannot split a frame', () => {
     const ship = { x: 100, y: 100 };
-    const resolver = createChronoTimeScaleResolver(ship.x, ship.y, 150, 0.5);
+    // 0.625 is the shipped Chrono scale at the upgrade cap
+    // (AH-0MWWDSA6P003RILE); the fixture never uses the removed 0.5 axis.
+    const SHIPPED_CAP_SCALE = 0.625;
+    const resolver = createChronoTimeScaleResolver(
+      ship.x,
+      ship.y,
+      150,
+      SHIPPED_CAP_SCALE,
+    );
     const bullet = bulletAt(100 + 149, 100);
 
-    expect(resolver(bullet)).toBe(0.5);
+    expect(resolver(bullet)).toBe(SHIPPED_CAP_SCALE);
     // The caller's ship object may move after the resolver is built; the
     // frame's bullets must still be judged against the captured position.
     ship.x = 900;
-    expect(resolver(bullet)).toBe(0.5);
+    expect(resolver(bullet)).toBe(SHIPPED_CAP_SCALE);
   });
 });
 

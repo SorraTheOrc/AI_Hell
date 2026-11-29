@@ -974,6 +974,60 @@ describe('HUD Mining Laser row (AH-0MW9QMRC7007HVHQ)', () => {
   });
 });
 
+describe('HUD Chrono Field row (AH-0MWWDSCN8004VKI8)', () => {
+  it('reports the shipped level-0 window in the value column, then hides at expiry', async () => {
+    const reg = new EffectsRegistry();
+    reg.applyCollect('chrono'); // field pickup → the temporary window
+
+    const { game, hud } = await bootWithHUD(reg);
+    hud.refresh();
+
+    const row = hud.getRows().find((r) => r.id === 'chrono')!;
+    expect(row).toBeDefined();
+    expect(row.label).toBe('Chrono Field Lvl 1');
+    expect(row.temporary).toBe(true);
+
+    // The value column reports the shipped level-0 window: the catalogue's
+    // `chronoDuration` (5 s), never a stale value.
+    const level0Window = resolvePowerUpAtLevel('chrono', 0).chronoDuration!;
+    expect(row.value).toBe(`${Math.ceil(level0Window)}s`);
+    expect(reg.powerUpTemporaryRemaining('chrono')).toBeCloseTo(
+      level0Window,
+      6,
+    );
+
+    // Expire the window: the row drops off the HUD.
+    reg.tick(level0Window + 0.1);
+    hud.refresh();
+    expect(hud.getRows().some((r) => r.id === 'chrono')).toBe(false);
+
+    destroy(game);
+  });
+
+  it('reports the level-scaled window, so the readout follows the shipped curve', async () => {
+    const reg = new EffectsRegistry();
+    reg.applyCollect('chrono');
+    reg.applyCollect('chrono'); // level 2 → resolver level 1
+
+    const { game, hud } = await bootWithHUD(reg);
+    hud.refresh();
+
+    const row = hud.getRows().find((r) => r.id === 'chrono')!;
+    expect(row).toBeDefined();
+    expect(row.label).toBe('Chrono Field Lvl 2');
+
+    const level1Window = resolvePowerUpAtLevel('chrono', 1).chronoDuration!;
+    expect(row.value).toBe(`${Math.ceil(level1Window)}s`);
+    // The window lengthens with level (the shipped 5 s → 12 s axis), so a
+    // readout that ignored the catalogue would fail here.
+    expect(level1Window).toBeGreaterThan(
+      resolvePowerUpAtLevel('chrono', 0).chronoDuration!,
+    );
+
+    destroy(game);
+  });
+});
+
 describe('HUD AC3: lives counter (P8)', () => {
   it('displays the lives state, starting at 3', async () => {
     const reg = new EffectsRegistry();

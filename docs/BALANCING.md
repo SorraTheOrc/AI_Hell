@@ -769,6 +769,41 @@ activations while Teleport held one.
 > The AH-0MUX802450085VZZ *"Resolved decision 4"* exception (instant kinds
 > had no window at all) is **superseded** by AH-0MVSTKGC3003OMAC.
 
+### Chrono Field — halved slow inside a 150 px → 300 px ring (AH-0MWWDSA6P003RILE)
+
+The Chrono Field is the one timed kind whose **magnitude and reach** are both
+level-curved, and both were retuned in the Chrono-nerf epic (parent
+AH-0MWW5BI5C006WOI3). The shipped tuning is catalogue data in
+[`src/powerups/powerUpLevels.ts`](../src/powerups/powerUpLevels.ts)
+(`POWER_UP_LEVEL_SPECS.chrono`), resolved by `resolvePowerUpAtLevel`:
+
+| Axis | Level 0 | Upgrade cap | Curve |
+|---|---:|---:|---|
+| `chronoSlowFactor` (fraction of enemy-bullet speed **removed**) | **0.25** | **0.375** | exponential-saturation, `k = 0.25` |
+| — resulting enemy-bullet speed inside the field | **75 %** | **62.5 %** | `1 − chronoSlowFactor` |
+| `chronoRadius` (ship-centred field radius) | **150 px** | **300 px** | exponential-saturation, `k = 0.12` |
+| `chronoDuration` (window length; the kind's TTL) | 5 s | 12 s | exponential-saturation, `k = 0.12` |
+
+Two balance decisions sit behind the numbers. **The slow was halved** from the
+original `0.5 → 0.75` removed axis (bullets at 50 % → 25 % of normal speed,
+producer Q3 = A): a screen-wide brake that strong trivialised a wave, so the
+removed fraction starts at 25 % and saturates at 37.5 %. **The effect became
+positional** (AH-0MWWDSB0B000XH7R): only enemy bullets whose centre lies inside
+the **inclusive**, level-resolved radius of the ship are slowed, so the field
+reads as a dodge tool the player positions rather than a global slow — and the
+radius then had to grow with level to stay worth a slot (150 px ≈ 14 % of the
+960 × 540 px playfield at level 0, 300 px ≈ 55 % at the cap, producer Q1 = B).
+`EffectsRegistry.chronoFieldRadius()` is the single radius source shared by the
+membership test, the active-field ring (AH-0MWWDSBSY0025AE6) and the level-up
+copy, so a visual cannot disagree with the effect.
+
+**Fidelity boundary — the batch harness does not model Chrono.** The headless
+arena advances enemy bullets at full speed: the positional, level-resolved slow
+has no counterpart in its bullet model, so none of the aggregate metrics in
+this document cover Chrono's contribution. Its tuning is verified instead by
+the pure resolver/store tests, the scene and gym parity tests, and the copy/docs
+guard (`src/powerups/chronoField.docs.test.ts`), not by a before/after batch.
+
 ### Evidence: same-seed baseline vs post-change batches
 
 Both batches use the **same seed set (1–100)**, the **competent** policy, 1800
