@@ -75,6 +75,12 @@ import {
   type StartingWeaponDefinition,
 } from '../../data/hangarCatalogue';
 import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import {
+  authoredRingBaseMass,
+  DEFAULT_FRONTIER_TUNING,
+  ringAggressionBudget,
+} from './hexDefence';
+import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
 import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
@@ -721,6 +727,52 @@ describe('resolvePlayerStrength — the player-strength vocabulary', () => {
     expect(resolvePlayerStrength(all)).toBe(
       resolvePlayerStrength(plain) + totalWeight,
     );
+  });
+
+  it('keeps the grant-driven strength move inside the ring-2 aggression band', () => {
+    // AC4 (AH-0MWWARIW6003F7OV): the three ring-2 grants lift the player's
+    // strength by exactly one bucket weight each. That +7 must reach ring 2's
+    // aggression budget through the authored gain — never amplified — and
+    // must stay strictly below the ring's capacity, so ring 2 is strengthened
+    // inside its band rather than trivialised to the clamp. Read every number
+    // from the shipped vocabulary (`DEFENDER_UPGRADE_WEIGHTS`,
+    // `DEFAULT_FRONTIER_TUNING`, `ringAggressionBudget`), never restated.
+    const plain = hangarWith();
+    const trained = hangarWith({
+      ownedModifiers: ['armour-plating', 'firepower-up', 'systems-upgrade'],
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    });
+
+    const plainStrength = resolvePlayerStrength(plain);
+    const trainedStrength = resolvePlayerStrength(trained);
+    const strengthMove = trainedStrength - plainStrength;
+    const expectedStrengthMove =
+      DEFENDER_UPGRADE_WEIGHTS.armour +
+      DEFENDER_UPGRADE_WEIGHTS.firepower +
+      DEFENDER_UPGRADE_WEIGHTS.systems;
+    expect(strengthMove).toBe(expectedStrengthMove);
+
+    const ring2 = createRingState(2, HEX_RING_DEFINITIONS);
+    const plainBudget = ringAggressionBudget(plainStrength, ring2);
+    const trainedBudget = ringAggressionBudget(trainedStrength, ring2);
+    const gainPerStrengthPoint = DEFAULT_FRONTIER_TUNING.gainPerStrengthPoint;
+    if (gainPerStrengthPoint === undefined) {
+      throw new Error(
+        'DEFAULT_FRONTIER_TUNING.gainPerStrengthPoint must be shipped',
+      );
+    }
+
+    // The budget moves by exactly the strength move × the authored gain: the
+    // grant is not silently amplified into an unrelated band jump.
+    expect(trainedBudget - plainBudget).toBe(
+      strengthMove * gainPerStrengthPoint,
+    );
+    // Still strictly below ring 2's capacity (not clamped to the ceiling) and
+    // above the authored starting mass, so the ring is not trivialised.
+    expect(trainedBudget).toBeLessThan(
+      DEFAULT_FRONTIER_TUNING.maxAggression * ring2.hexes.length,
+    );
+    expect(trainedBudget).toBeGreaterThan(authoredRingBaseMass(ring2));
   });
 
   it('never double-counts hull training when it is also equipped', () => {
