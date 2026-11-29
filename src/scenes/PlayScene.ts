@@ -2455,6 +2455,15 @@ export class PlayScene extends CombatScene<
     const cfg = loadEnemyConfig(enemyKey);
     const x = enemy.x + spawn.offset.x;
     const y = enemy.y + spawn.offset.y;
+    // Position the child at the wreck on the *next* frame too. The formation
+    // pass recomputes every enemy from `startX + driftX`, and `enemy.x`
+    // already includes the accumulated `driftX`; seeding `startX` with that
+    // world x would add the drift a second time and teleport the children a
+    // whole formation-width clear of the wreck (AH-0MWZERK75006FD3B).
+    // Reusing the parent's own slot keeps the child at the death site.
+    const startX = parent
+      ? parent.startX + spawn.offset.x
+      : x - this.driftX;
     const child = createEnemyFromConfig(
       this,
       cfg,
@@ -2470,7 +2479,7 @@ export class PlayScene extends CombatScene<
     this.spawned.push({
       entity: child,
       enemyKey,
-      startX: x,
+      startX,
       startY: y,
       spacingX: 0,
       spacingY: 0,

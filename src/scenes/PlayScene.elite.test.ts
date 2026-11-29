@@ -316,6 +316,47 @@ describe('PlayScene — elite behaviours (AH-0MWU665XK000ZT4S)', () => {
     }
   });
 
+  it('regression — split children stay at the wreck under accumulated formation drift', async () => {
+    // AH-0MWZERK75006FD3B: the game derives every formation enemy's position
+    // from `startX + driftX`, so a child seeded with the elite's *world* x as
+    // its `startX` would be placed a whole `driftX` clear of the wreck on the
+    // next frame. Let the formation drift first, then kill the elite and pin
+    // that the children stay at the death site (plus their small outward
+    // burst) instead of teleporting with the formation drift.
+    seedConfigStore([scoutConfig({ eliteBehaviour: 'splitter' })]);
+    const { scene, spawned } = await bootEliteWave(scoutWave(1, true));
+    expect(spawned).toHaveLength(1);
+    const elite = spawned[0];
+
+    const driftX = (scene as unknown as { driftX: number }).driftX;
+    // Precondition: the formation has drifted well away from its origin, so a
+    // double-counted drift is unmistakable against the tiny per-frame motion.
+    expect(Math.abs(driftX)).toBeGreaterThan(20);
+
+    const entitiesBeforeKill = new Set(scene.getEnemies());
+    killWithPlayerBullets(scene, elite);
+    const deathX = elite.x;
+    const children = scene
+      .getEnemies()
+      .filter((enemy) => !entitiesBeforeKill.has(enemy) && enemy.alive);
+    expect(children).toHaveLength(2);
+
+    const restoreAutoFire = disableAutoFire(scene);
+    try {
+      // One positioning frame: the child follows its slot, which must still be
+      // the wreck. One 16 ms frame adds ~6 px of eased burst and <0.5 px of
+      // drift, so a 19 px window leaves no room for a whole `driftX` shift.
+      scene.tick(0.016);
+      for (const child of children) {
+        expect(Math.abs(child.x - deathX)).toBeLessThan(
+          ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX + 15,
+        );
+      }
+    } finally {
+      restoreAutoFire();
+    }
+  });
+
   it('AC3 — a reinforced elite spawns behind one extra field hit and the shared bubble', async () => {
     const cfg = scoutConfig({
       eliteBehaviour: 'reinforced',

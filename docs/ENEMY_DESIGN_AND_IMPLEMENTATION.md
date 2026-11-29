@@ -974,6 +974,10 @@ divergent per-scene copy.
   to rest) computed by `startEliteSplitBurst`/`stepEliteSplitBurst` and applied by
   each scene's *existing* position pass, because both scenes derive enemy
   positions each frame and formation enemies carry no per-entity velocity. The
+  game seeds the child's spawn slot from the parent's own formation slot (never
+  its world x), so the per-frame `startX + driftX` derivation adds the drift
+  exactly once and the children stay on the wreck instead of appearing a whole
+  formation drift clear of it. The
   split never consumes an RNG draw, so the same seeded run reproduces the same
   fan; the children are wave-registered **before** the parent's death is
   accounted (the wave can never clear in the gap); and after the burst they

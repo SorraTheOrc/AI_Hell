@@ -234,6 +234,16 @@ describe('GymFodderEnemies — elite parity (AH-0MWU6673N008FO1D)', () => {
     expect(offsets[0]).toBeCloseTo(-ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX, 3);
     expect(offsets[1]).toBeCloseTo(ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX, 3);
 
+    // One positioning frame under the gym's own formation drift: the child must
+    // stay at the death site, matching the game's placement exactly
+    // (AH-0MWZERK75006FD3B). A whole barrier drift would blow this window.
+    scene.tick(0.016);
+    for (const child of children) {
+      expect(Math.abs(child.x - deathX)).toBeLessThan(
+        ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX + 15,
+      );
+    }
+
     // Burst outward: the shared stepper drives the pair apart to the full
     // burst distance (measured pair-relative so the gym's formation drift
     // cancels out), then holds once the burst has settled.
