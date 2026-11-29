@@ -66,6 +66,8 @@ import {
 } from '../../../scenes/core/formationReanchor';
 import {
   applyPhaseGhost,
+  CHRONO_RING_DEPTH,
+  drawChronoFieldRing,
   drawForceFieldBubble,
   drawShieldBubble,
   drawThornsAura,
@@ -648,6 +650,10 @@ export class GymFormationScene<
   private thornsAura: Phaser.GameObjects.Graphics | null = null;
   /** Whether the thorns aura was drawn in the last visual update. */
   private thornsAuraDrawn = false;
+  /** Chrono Field active-field ring (AH-0MWWDSBSY0025AE6). */
+  private chronoFieldRing: Phaser.GameObjects.Graphics | null = null;
+  /** Whether the ring was actually drawn in the last visual update. */
+  private chronoFieldRingDrawn = false;
 
   // ── Formation glide (AH-0MUL15N63003PUDB, D2)
 
@@ -842,6 +848,10 @@ export class GymFormationScene<
     this.forceFieldBubble.setDepth(51);
     this.thornsAura = this.add.graphics();
     this.thornsAura.setDepth(52);
+    // Chrono Field active-field ring — a ground-level field boundary drawn
+    // beneath the ship/enemies/bullets (AH-0MWWDSBSY0025AE6).
+    this.chronoFieldRing = this.add.graphics();
+    this.chronoFieldRing.setDepth(CHRONO_RING_DEPTH);
 
     // ── Controls (bottom-right HUD, minimal) ───────────────────────
     // AH-0MUAYB7O4009LWBF — repositioned from bottom-left to avoid
@@ -959,6 +969,8 @@ export class GymFormationScene<
     this.forceFieldBubble = null;
     this.thornsAura = null;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRing = null;
+    this.chronoFieldRingDrawn = false;
     this.minerals = [];
     this.mineralsSeeded = 0;
     this.mineralHoldModel.reset();
@@ -1018,6 +1030,9 @@ export class GymFormationScene<
     this.thornsAura?.destroy();
     this.thornsAura = null;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRing?.destroy();
+    this.chronoFieldRing = null;
+    this.chronoFieldRingDrawn = false;
 
     // Clear glide state so a stop/restart starts fresh (AH-0MUL15N63003PUDB).
     this.reanchor.reset();
@@ -1414,7 +1429,24 @@ export class GymFormationScene<
       this.player,
       this.effectsRegistry,
     );
+    // Chrono Field active-field ring — same shared helper as PlayScene
+    // (AH-0MWWDSBSY0025AE6).
+    this.chronoFieldRingDrawn = drawChronoFieldRing(
+      this.chronoFieldRing,
+      this.player,
+      this.effectsRegistry,
+    );
     applyPhaseGhost(this.player, this.effectsRegistry, this.invulnerable > 0);
+  }
+
+  /** Whether the Chrono Field active-field ring was drawn in the last visual update. */
+  isChronoFieldRingVisible(): boolean {
+    return this.chronoFieldRingDrawn;
+  }
+
+  /** The scene-owned Chrono Field ring graphics (for tests; null after teardown). */
+  getChronoFieldRing(): Phaser.GameObjects.Graphics | null {
+    return this.chronoFieldRing;
   }
 
   /** Whether the Thorn Field aura was drawn in the last visual update. */

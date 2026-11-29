@@ -1276,6 +1276,57 @@ describe('GymPowerUpsCombat — shared wave-timeout (AH-0MUNR5LM1004B223)', () =
 
 // ── Thorn Field visibility + absorb feedback (AH-0MVJ8YKR70096C6T) ─────
 
+// ── Chrono Field active-field ring (AH-0MWWDSBSY0025AE6) ─────────────
+
+describe('GymPowerUpsCombat — Chrono Field active-field ring (AH-0MWWDSBSY0025AE6)', () => {
+  it('draws the shared Chrono ring while the window is active and clears when it expires', async () => {
+    const scene = await bootCombat();
+    const registry = scene.getEffectsRegistry();
+    scene.tick(1 / 60);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+
+    registry.applyCollect('chrono');
+    const ttl = registry.remaining('chrono') ?? 0;
+    expect(ttl).toBeGreaterThan(0);
+    scene.tick(1 / 60);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    // The shared tick retires the window; the ring clears on that frame.
+    scene.tick(ttl + 0.01);
+    expect(registry.isActive('chrono')).toBe(false);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+  });
+
+  it('keeps the ring beneath the ship/bullets, never takes input, and reuses one Graphics', async () => {
+    const scene = await bootCombat();
+    const player = scene.getPlayer()!;
+    const ring = scene.getChronoFieldRing()!;
+    const bullet = scene.spawnEnemyBullet(10, 10, 0, 0);
+
+    expect(ring.depth).toBeLessThan(player.depth);
+    expect(ring.depth).toBeLessThan(bullet.graphics.depth);
+    expect(ring.input).toBeNull();
+
+    const registry = scene.getEffectsRegistry();
+    registry.applyCollect('chrono');
+    scene.tick(1 / 60);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+    scene.tick(1 / 60);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+  });
+
+  it('tears the ring down on scene shutdown', async () => {
+    const scene = await bootCombat();
+    scene.getEffectsRegistry().applyCollect('chrono');
+    scene.tick(1 / 60);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    scene.events.emit(Phaser.Scenes.Events.SHUTDOWN);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+    expect(scene.getChronoFieldRing()).toBeNull();
+  });
+});
+
 describe('GymPowerUpsCombat — Thorn Field aura and absorb feedback (AH-0MVJ8YKR70096C6T)', () => {
   it('draws the shared lime aura while the field is armed and clears it when spent', async () => {
     const scene = await bootCombat();

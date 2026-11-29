@@ -1,7 +1,7 @@
 /**
  * Shared combat effect visuals (Shield shield bubble + Phase Shift phase ghost
- * + player Force Field reflect bubble + Thorn Field aura + enemy force-field
- * bubble/break flash).
+ * + player Force Field reflect bubble + Thorn Field aura + Chrono Field
+ * active-field ring + enemy force-field bubble/break flash).
  *
  * `PlayScene`, `GymPowerUpsCombat` and `GymFormationScene` each drew their
  * own copy of the shield bubble / phase ghost. Centralising the drawing here
@@ -30,6 +30,7 @@ import type Phaser from 'phaser';
 import { SHIP_SIZE, FORCE_FIELD_COLOR } from '../../core/constants';
 import { ICON_COLORS } from '../../powerups/icons';
 import type { EffectsRegistry } from '../../powerups/effects';
+import { NORMAL_BULLET_TIME_SCALE } from './chronoField';
 
 /** Shield-bubble colour (Shield). */
 export const SHIELD_BUBBLE_COLOR = 0x3399ff;
@@ -179,6 +180,116 @@ export function drawThornsAura(
   }
   graphics.closePath();
   graphics.strokePath();
+  return true;
+}
+
+// ── Chrono Field active-field ring (AH-0MWWDSBSY0025AE6) ─────────────
+//
+// The Chrono Field is a ship-centred, range-limited dodge aid: only enemy
+// bullets whose centre lies inside the level-resolved radius are slowed
+// (`src/scenes/core/chronoField.ts`). This ring makes that invisible boundary
+// visible so the player can judge when to dive into a bullet cluster and when
+// to stay out (parent AH-0MWW5BI5C006WOI3, producer decision Q2 = A). It is
+// drawn once here so the game and every gym share one definition and the
+// drawn radius can never disagree with the effect (gym↔game parity,
+// AH-0MUGZDTFX004RBD1).
+
+/**
+ * Chrono-ring colour — the pale cyan the Chrono drop icon uses
+ * (`ICON_COLORS.chrono`), so the in-world ring and the HUD icon read as one
+ * effect. Distinct from the Shield bubble (0x3399ff), the Force Field bubble
+ * (0x33ffcc) and the Thorn aura (0x99ff33).
+ */
+export const CHRONO_RING_COLOR = ICON_COLORS.chrono;
+/** Chrono-ring stroke line width (px) — thin, so the field stays subtle. */
+export const CHRONO_RING_LINE_WIDTH = 2;
+/**
+ * Segments in the dashed Chrono ring. Deliberately many and short so the ring
+ * reads as a segmented field boundary rather than a Shield/Force-Field bubble
+ * (those use smooth or hexagonal outlines).
+ */
+export const CHRONO_RING_SEGMENTS = 24;
+/** Fraction of each segment left as a gap (0–1) — the dashed "field" look. */
+export const CHRONO_RING_SEGMENT_GAP_FRACTION = 0.45;
+/**
+ * Chrono-ring stroke alpha. Subtle — a boundary cue, never as solid as the
+ * armed Shield (`0.9`) or Force Field (`0.9`) bubbles.
+ */
+export const CHRONO_RING_STROKE_ALPHA = 0.6;
+/**
+ * Render depth of the Chrono ring. The ring is a ground-level field boundary
+ * drawn **beneath** the ship, enemies and bullets (depth 0/1/3) — and above
+ * the asteroid layer (`ASTEROID_DEPTH = -1`). The other ship-hugging auras sit
+ * above gameplay because they wrap the ship; a field a hundred-plus pixels
+ * wide reads better as the floor the fight happens on.
+ */
+export const CHRONO_RING_DEPTH = -0.5;
+/** Points used to approximate one dashed arc segment. */
+const CHRONO_RING_ARC_STEPS = 3;
+
+/**
+ * Clears *graphics* and draws the shared Chrono Field active-field ring around
+ * *player* while the Chrono window is active.
+ *
+ * The ring is a thin, dashed circle of **exactly**
+ * `registry.chronoFieldRadius()` — the same level-resolved value the bullet
+ * membership test reads (`createChronoResolverFor`), so the visual can never
+ * disagree with the effect. It is deliberately distinct from the other
+ * player-effect outlines: pale cyan (`CHRONO_RING_COLOR`), thin and
+ * **dashed/segmented** rather than the Shield's smooth filled bubble, the
+ * Force Field's hexagonal bubble or the Thorn aura's spiked halo.
+ *
+ * Active means the effect can actually slow something: the gate is the same
+ * `enemyBulletTimeScale() < 1` signal the resolver reads, so the ring only
+ * appears while enemy bullets inside it are genuinely slowed.
+ *
+ * Pure drawing into the scene-owned *graphics* — it allocates nothing per
+ * frame, exactly like the other auras. Cleared (never drawn) when there is no
+ * graphics, no player, the window is inactive, or the radius is not positive,
+ * so an ended window always removes the ring.
+ *
+ * @param graphics — the scene-owned Chrono-ring graphics (may be null).
+ * @param player — the ship position (may be null).
+ * @param registry — the shared active-effect registry.
+ * @returns true when a ring was drawn.
+ */
+export function drawChronoFieldRing(
+  graphics: Phaser.GameObjects.Graphics | null,
+  player: EffectVisualTarget | null,
+  registry: EffectsRegistry,
+): boolean {
+  if (!graphics) return false;
+  graphics.clear();
+  if (!player) return false;
+
+  // The effect's own gate: a bullet outside the field advances at 1×. Reading
+  // the same slow scale the resolver reads means the ring can never advertise
+  // a field that is not slowing anything.
+  if (registry.enemyBulletTimeScale() >= NORMAL_BULLET_TIME_SCALE) return false;
+
+  const radius = registry.chronoFieldRadius();
+  if (radius <= 0) return false;
+
+  graphics.lineStyle(
+    CHRONO_RING_LINE_WIDTH,
+    CHRONO_RING_COLOR,
+    CHRONO_RING_STROKE_ALPHA,
+  );
+  const segmentAngle = (Math.PI * 2) / CHRONO_RING_SEGMENTS;
+  const gap = segmentAngle * CHRONO_RING_SEGMENT_GAP_FRACTION;
+  for (let segment = 0; segment < CHRONO_RING_SEGMENTS; segment += 1) {
+    const start = segment * segmentAngle + gap / 2;
+    const end = (segment + 1) * segmentAngle - gap / 2;
+    graphics.beginPath();
+    for (let step = 0; step <= CHRONO_RING_ARC_STEPS; step += 1) {
+      const angle = start + ((end - start) * step) / CHRONO_RING_ARC_STEPS;
+      const px = player.x + Math.cos(angle) * radius;
+      const py = player.y + Math.sin(angle) * radius;
+      if (step === 0) graphics.moveTo(px, py);
+      else graphics.lineTo(px, py);
+    }
+    graphics.strokePath();
+  }
   return true;
 }
 

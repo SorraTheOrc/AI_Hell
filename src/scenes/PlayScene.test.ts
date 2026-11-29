@@ -8846,6 +8846,57 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
     expect(scene.isThornsAuraVisible()).toBe(true);
   });
 
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring is drawn only while the window is active', async () => {
+    const scene = await bootMiniBossCampaign();
+    const registry = scene.getEffectsRegistry();
+
+    scene.tick(0.001);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+
+    registry.applyCollect('chrono');
+    const ttl = registry.remaining('chrono') ?? 0;
+    expect(ttl).toBeGreaterThan(0);
+    scene.tick(0.001);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    // The shared tick retires the window; the ring clears on that frame.
+    scene.tick(ttl + 0.001);
+    expect(registry.isActive('chrono')).toBe(false);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring sits beneath the ship and bullets and never takes input', async () => {
+    const scene = await bootMiniBossCampaign();
+    const player = scene.getPlayer()!;
+    const ring = scene.getChronoFieldRing()!;
+    const bullet = scene.spawnEnemyBullet(10, 10, 0, 0);
+
+    // Ground-level field boundary: beneath the ship (depth 0) and bullets (3).
+    expect(ring.depth).toBeLessThan(player.depth);
+    expect(ring.depth).toBeLessThan(bullet.graphics.depth);
+    // Never intercepts input.
+    expect(ring.input).toBeNull();
+
+    // Per-frame drawing reuses the one scene-owned Graphics (no allocation).
+    const registry = scene.getEffectsRegistry();
+    registry.applyCollect('chrono');
+    scene.tick(0.001);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+    scene.tick(0.001);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring is torn down on scene shutdown', async () => {
+    const scene = await bootMiniBossCampaign();
+    scene.getEffectsRegistry().applyCollect('chrono');
+    scene.tick(0.001);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    scene.events.emit(Phaser.Scenes.Events.SHUTDOWN);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+    expect(scene.getChronoFieldRing()).toBeNull();
+  });
+
   it('AH-0MVJ8YKR70096C6T — an exhausted field no longer absorbs: the ram hurts normally', async () => {
     const scene = await bootMiniBossCampaign();
     const player = scene.getPlayer()!;

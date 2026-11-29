@@ -389,6 +389,8 @@ import {
 } from './core/mineralLayer';
 import {
   applyPhaseGhost,
+  CHRONO_RING_DEPTH,
+  drawChronoFieldRing,
   drawForceFieldBubble,
   drawShieldBubble,
   drawThornsAura,
@@ -1039,6 +1041,10 @@ export class PlayScene extends CombatScene<
   private thornsAura: Phaser.GameObjects.Graphics | null = null;
   /** Whether the aura was actually drawn in the last visual update. */
   private thornsAuraDrawn = false;
+  /** Chrono Field active-field ring (AH-0MWWDSBSY0025AE6). */
+  private chronoFieldRing: Phaser.GameObjects.Graphics | null = null;
+  /** Whether the ring was actually drawn in the last visual update. */
+  private chronoFieldRingDrawn = false;
 
   private driftX = 0;
   private driftDir = 1;
@@ -1514,6 +1520,10 @@ export class PlayScene extends CombatScene<
     // never reads as one of the round bubbles (AH-0MVJ8YKR70096C6T).
     this.thornsAura = this.add.graphics();
     this.thornsAura.setDepth(52);
+    // Chrono Field active-field ring — a ground-level field boundary drawn
+    // beneath the ship/enemies/bullets (AH-0MWWDSBSY0025AE6).
+    this.chronoFieldRing = this.add.graphics();
+    this.chronoFieldRing.setDepth(CHRONO_RING_DEPTH);
 
     // HUD (lives counter + active effects).
     // Weapon levels and the six-slot state come from the one shared HUD
@@ -1825,6 +1835,7 @@ export class PlayScene extends CombatScene<
     this.strikesSpawnedThisWave = 0;
     this.shieldBubbleDrawn = false;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRingDrawn = false;
     this._wormhole.close(this.wormholeEffects);
     this.paused = false;
   }
@@ -1882,6 +1893,9 @@ export class PlayScene extends CombatScene<
     this.thornsAura?.destroy();
     this.thornsAura = null;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRing?.destroy();
+    this.chronoFieldRing = null;
+    this.chronoFieldRingDrawn = false;
     // Drop any held expiry badge; the scene timer is cleared by Phaser on
     // shutdown, so only the state needs releasing (epic AC7).
     this._expiryBadge = null;
@@ -5733,6 +5747,16 @@ export class PlayScene extends CombatScene<
         this.effectsRegistry,
       );
     }
+    // Chrono Field active-field ring: a subtle dashed circle at exactly the
+    // slowed radius, drawn only while the window is active (shared helper —
+    // game/gym parity, one radius source).
+    if (this.chronoFieldRing) {
+      this.chronoFieldRingDrawn = drawChronoFieldRing(
+        this.chronoFieldRing,
+        this.player,
+        this.effectsRegistry,
+      );
+    }
     // Phase ghost: semi-transparent ship while Phase Shift is active (keeps the
     // blink alpha when invulnerable — see AC of AH-0MU8QVC9Y008R8I5).
     applyPhaseGhost(this.player, this.effectsRegistry, this.invulnerable > 0);
@@ -6391,6 +6415,16 @@ export class PlayScene extends CombatScene<
   /** Whether the Thorn Field aura was drawn in the last visual update (for tests). */
   isThornsAuraVisible(): boolean {
     return this.thornsAuraDrawn;
+  }
+
+  /** Whether the Chrono Field active-field ring was drawn in the last visual update (for tests). */
+  isChronoFieldRingVisible(): boolean {
+    return this.chronoFieldRingDrawn;
+  }
+
+  /** The scene-owned Chrono Field ring graphics (for tests; null after teardown). */
+  getChronoFieldRing(): Phaser.GameObjects.Graphics | null {
+    return this.chronoFieldRing;
   }
 
   /** Whether the Phase Shift phase ghost is currently active (for tests). */

@@ -172,9 +172,11 @@ a single call — no scene can apply a scale twice.
   enemy-bullet scene builds it through the one `createChronoResolverFor` seam
   and passes it to `advanceWrappingBullets`, so the game and every gym
   re-evaluate membership from current positions every frame with no duplicated
-  rule and no per-scene copy. The active-field ring is drawn by
-  AH-0MWWDSBSY0025AE6; it reads the same
-  `EffectsRegistry.chronoFieldRadius()`, so the ring and the effect cannot
+  rule and no per-scene copy. The active-field ring is drawn by the shared
+  `drawChronoFieldRing` helper in
+  `src/scenes/core/CombatEffectVisuals.ts` (AH-0MWWDSBSY0025AE6) from
+  `PlayScene`, `GymFormationScene` and `GymPowerUpsCombat` alike; it reads the
+  same `EffectsRegistry.chronoFieldRadius()`, so the ring and the effect cannot
   disagree.
 - **Guarded.** The repo-wide duplicate-body guard
   (`src/scenes/core/CombatScene.equivalence.test.ts`) keeps

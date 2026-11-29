@@ -10,15 +10,24 @@ import Phaser from 'phaser';
 
 import { SHIP_SIZE } from '../../core/constants';
 import { EffectsRegistry } from '../../powerups/effects';
+import { ICON_COLORS } from '../../powerups/icons';
 import { resolvePowerUpAtLevel } from '../../powerups/powerUpLevels';
+import { createEffectRegistry } from '../../test/powerUpEffectFixtures';
 import { bootScene, type BootedGame } from '../../test/gameHarness';
 import {
   applyPhaseGhost,
+  drawChronoFieldRing,
   drawEnemyForceFieldBreakFlash,
   drawEnemyForceFieldBubble,
   drawForceFieldBubble,
   drawShieldBubble,
   drawThornsAura,
+  CHRONO_RING_COLOR,
+  CHRONO_RING_DEPTH,
+  CHRONO_RING_LINE_WIDTH,
+  CHRONO_RING_SEGMENT_GAP_FRACTION,
+  CHRONO_RING_SEGMENTS,
+  CHRONO_RING_STROKE_ALPHA,
   ENEMY_FORCE_FIELD_BREAK_DEPTH,
   ENEMY_FORCE_FIELD_BREAK_DURATION,
   ENEMY_FORCE_FIELD_BREAK_END_SCALE,
@@ -579,6 +588,138 @@ describe('CombatEffectVisuals — Thorn Field aura (AH-0MVJ8YKR70096C6T)', () =>
     const popped = new FakeGraphics();
     expect(drawThornsAura(graphics(popped), { x: 10, y: 20 }, registry)).toBe(false);
     expect(popped.pathCommands).toBe(0);
+  });
+});
+
+// ── Chrono Field active-field ring (AH-0MWWDSBSY0025AE6) ─────────────
+
+describe('CombatEffectVisuals — Chrono Field active-field ring (AH-0MWWDSBSY0025AE6)', () => {
+  it('pins the shared ring tuning and a look distinct from the other auras', () => {
+    // Pale cyan, matching the Chrono drop icon so the HUD and the field read
+    // as one effect.
+    expect(CHRONO_RING_COLOR).toBe(ICON_COLORS.chrono);
+    // Never confusable with the Shield bubble, Force Field bubble or Thorn aura.
+    expect(CHRONO_RING_COLOR).not.toBe(SHIELD_BUBBLE_COLOR);
+    expect(CHRONO_RING_COLOR).not.toBe(0x33ffcc); // FORCE_FIELD_COLOR
+    expect(CHRONO_RING_COLOR).not.toBe(THORNS_AURA_COLOR);
+    expect(CHRONO_RING_LINE_WIDTH).toBe(2);
+    // Dashed/segmented: many short arcs, not a smooth circle.
+    expect(CHRONO_RING_SEGMENTS).toBeGreaterThanOrEqual(12);
+    expect(CHRONO_RING_SEGMENT_GAP_FRACTION).toBeGreaterThan(0);
+    expect(CHRONO_RING_SEGMENT_GAP_FRACTION).toBeLessThan(1);
+    // Subtle: softer than an armed Shield/Force Field bubble rim (0.9).
+    expect(CHRONO_RING_STROKE_ALPHA).toBeGreaterThan(0);
+    expect(CHRONO_RING_STROKE_ALPHA).toBeLessThan(0.9);
+    // Ground-level field boundary: beneath the ship (depth 0) and bullets (3).
+    expect(CHRONO_RING_DEPTH).toBeLessThan(0);
+  });
+
+  it('draws a dashed ring of exactly chronoFieldRadius at level 0 and at the cap', () => {
+    for (const [level, expectedRadius] of [
+      [0, 150],
+      [100, 300],
+    ] as const) {
+      // The effect's own radius source at that level (the catalogue value the
+      // membership test and the level-up copy also read).
+      const { registry: seeded } = createEffectRegistry({ chrono: level });
+      expect(Math.round(seeded.chronoFieldRadius())).toBe(expectedRadius);
+      expect(seeded.chronoFieldRadius()).toBe(
+        resolvePowerUpAtLevel('chrono', level).chronoRadius,
+      );
+
+      // Drive the visual through the same two accessors the effect reads.
+      const registry = {
+        enemyBulletTimeScale: () => 0.75,
+        chronoFieldRadius: () => seeded.chronoFieldRadius(),
+      } as unknown as EffectsRegistry;
+
+      const centreX = 120;
+      const centreY = 80;
+      const g = new FakeGraphics();
+      const drawn = drawChronoFieldRing(
+        graphics(g),
+        { x: centreX, y: centreY },
+        registry,
+      );
+
+      expect(drawn).toBe(true);
+      expect(g.cleared).toBe(1);
+      expect(g.lineStyleCalls).toEqual([
+        [CHRONO_RING_LINE_WIDTH, CHRONO_RING_COLOR, CHRONO_RING_STROKE_ALPHA],
+      ]);
+      // A dashed ring, never a smooth stroke circle or a filled bubble.
+      expect(g.strokeCircleCalls).toEqual([]);
+      expect(g.fillCircleCalls).toEqual([]);
+      expect(g.pathPoints.length).toBeGreaterThan(0);
+      expect(g.pathPoints.length % CHRONO_RING_SEGMENTS).toBe(0);
+
+      // Every vertex sits exactly on the registry radius, so the visual can
+      // never disagree with the effect.
+      for (const [px, py] of g.pathPoints) {
+        expect(Math.hypot(px - centreX, py - centreY)).toBeCloseTo(
+          registry.chronoFieldRadius(),
+          6,
+        );
+      }
+    }
+  });
+
+  it('clears and draws nothing when the window is inactive', () => {
+    const registry = new EffectsRegistry();
+    const g = new FakeGraphics();
+
+    const drawn = drawChronoFieldRing(graphics(g), { x: 1, y: 2 }, registry);
+
+    expect(drawn).toBe(false);
+    expect(g.cleared).toBe(1);
+    expect(g.lineStyleCalls).toEqual([]);
+    expect(g.pathPoints).toEqual([]);
+  });
+
+  it('clears the frame the window expires', () => {
+    const registry = new EffectsRegistry();
+    registry.applyCollect('chrono');
+    const ttl = registry.remaining('chrono') ?? 0;
+    expect(ttl).toBeGreaterThan(0);
+
+    const armed = new FakeGraphics();
+    expect(drawChronoFieldRing(graphics(armed), { x: 0, y: 0 }, registry)).toBe(true);
+
+    // The shared tick retires the window; the very next draw clears the ring.
+    registry.tick(ttl + 0.001);
+    expect(registry.isActive('chrono')).toBe(false);
+    const expired = new FakeGraphics();
+    expect(drawChronoFieldRing(graphics(expired), { x: 0, y: 0 }, registry)).toBe(false);
+    expect(expired.cleared).toBe(1);
+    expect(expired.pathPoints).toEqual([]);
+  });
+
+  it('reuses the caller-provided Graphics every frame (no per-frame allocation)', () => {
+    // The helper is pure drawing into the scene-owned Graphics: two draws over
+    // the same object are identical, and it never hands back a new object.
+    const { registry } = createEffectRegistry({ chrono: 3 });
+    registry.applyCollect('chrono');
+    const g = new FakeGraphics();
+
+    expect(drawChronoFieldRing(graphics(g), { x: 10, y: 20 }, registry)).toBe(true);
+    const firstCommands = g.pathPoints.slice();
+    expect(drawChronoFieldRing(graphics(g), { x: 10, y: 20 }, registry)).toBe(true);
+
+    expect(g.cleared).toBe(2);
+    expect(g.pathPoints.slice(firstCommands.length)).toEqual(firstCommands);
+    expect(g.lineStyleCalls).toHaveLength(2); // one per call, no extra objects
+  });
+
+  it('is safe with no graphics or no player (and clears when only the player is missing)', () => {
+    const { registry } = createEffectRegistry({ chrono: 5 });
+    registry.applyCollect('chrono');
+
+    expect(drawChronoFieldRing(null, { x: 1, y: 2 }, registry)).toBe(false);
+
+    const g = new FakeGraphics();
+    expect(drawChronoFieldRing(graphics(g), null, registry)).toBe(false);
+    expect(g.cleared).toBe(1);
+    expect(g.pathPoints).toEqual([]);
   });
 });
 

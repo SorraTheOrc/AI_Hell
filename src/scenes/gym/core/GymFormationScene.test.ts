@@ -2125,6 +2125,54 @@ describe('GymFormationScene — power-up collection, effects and HUD (AH-0MU44M9
     expect(scene.isThornsAuraVisible()).toBe(false);
   });
 
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring is drawn only while the window is active', async () => {
+    const scene = await boot(layer('chrono', CLEAR));
+    const registry = scene.getEffectsRegistry();
+
+    scene.tick(0.01);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+
+    registry.applyCollect('chrono');
+    const ttl = registry.remaining('chrono') ?? 0;
+    expect(ttl).toBeGreaterThan(0);
+    scene.tick(0.01);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    // The shared tick retires the window; the ring clears on that frame.
+    scene.tick(ttl + 0.01);
+    expect(registry.isActive('chrono')).toBe(false);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring sits beneath gameplay, never takes input, and reuses one Graphics', async () => {
+    const scene = await boot(layer('chrono', CLEAR));
+    const player = scene.getPlayer()!;
+    const ring = scene.getChronoFieldRing()!;
+
+    // Ground-level field boundary: beneath the ship (depth 0) and bullets (3).
+    expect(ring.depth).toBeLessThan(player.depth);
+    expect(ring.depth).toBeLessThan(0);
+    expect(ring.input).toBeNull();
+
+    // Per-frame drawing reuses the one scene-owned Graphics (no allocation).
+    scene.getEffectsRegistry().applyCollect('chrono');
+    scene.tick(0.01);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+    scene.tick(0.01);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring is torn down on scene shutdown', async () => {
+    const scene = await boot(layer('chrono', CLEAR));
+    scene.getEffectsRegistry().applyCollect('chrono');
+    scene.tick(0.01);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    scene.events.emit(Phaser.Scenes.Events.SHUTDOWN);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+    expect(scene.getChronoFieldRing()).toBeNull();
+  });
+
   it('AC4 — P5 applies a fire-rate boost only, leaving movement unchanged (gym parity)', async () => {
     const scene = await boot(layer('speed_boost', CLEAR));
     const player = scene.getPlayer()!;

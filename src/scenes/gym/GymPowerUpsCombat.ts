@@ -80,6 +80,8 @@ import { createChronoResolverFor } from '../core/chronoField';
 import { WAVE_TIME_LIMIT_SECONDS } from '../core/waveTimeout';
 import {
   applyPhaseGhost,
+  CHRONO_RING_DEPTH,
+  drawChronoFieldRing,
   drawForceFieldBubble,
   drawShieldBubble,
   drawThornsAura,
@@ -206,6 +208,10 @@ export class GymPowerUpsCombat extends CombatScene<
   private thornsAura: Phaser.GameObjects.Graphics | null = null;
   /** Whether the aura was actually drawn in the last visual update. */
   private thornsAuraDrawn = false;
+  /** Chrono Field active-field ring (AH-0MWWDSBSY0025AE6). */
+  private chronoFieldRing: Phaser.GameObjects.Graphics | null = null;
+  /** Whether the ring was actually drawn in the last visual update. */
+  private chronoFieldRingDrawn = false;
 
   // UI
   private shootButton: Phaser.GameObjects.Text | null = null;
@@ -274,6 +280,10 @@ export class GymPowerUpsCombat extends CombatScene<
     this.forceFieldBubble.setDepth(51);
     this.thornsAura = this.add.graphics();
     this.thornsAura.setDepth(52);
+    // Chrono Field active-field ring — a ground-level field boundary drawn
+    // beneath the ship/enemies/bullets (AH-0MWWDSBSY0025AE6).
+    this.chronoFieldRing = this.add.graphics();
+    this.chronoFieldRing.setDepth(CHRONO_RING_DEPTH);
 
     this.cursors = this.input.keyboard?.createCursorKeys();
     this.wasd = this.input.keyboard?.addKeys('W,A,S,D') as WasdKeysLike | undefined;
@@ -337,6 +347,8 @@ export class GymPowerUpsCombat extends CombatScene<
     this.forceFieldBubble = null;
     this.thornsAura = null;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRing = null;
+    this.chronoFieldRingDrawn = false;
     this.shootButton = null;
     this.helpHandle = null;
   }
@@ -364,6 +376,9 @@ export class GymPowerUpsCombat extends CombatScene<
     this.thornsAura?.destroy();
     this.thornsAura = null;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRing?.destroy();
+    this.chronoFieldRing = null;
+    this.chronoFieldRingDrawn = false;
     this.shootButton?.destroy();
     this.shootButton = null;
     this.helpHandle = null;
@@ -593,6 +608,16 @@ export class GymPowerUpsCombat extends CombatScene<
     return this.thornsAuraDrawn;
   }
 
+  /** Whether the Chrono Field active-field ring was drawn in the last visual update (for tests). */
+  isChronoFieldRingVisible(): boolean {
+    return this.chronoFieldRingDrawn;
+  }
+
+  /** The scene-owned Chrono Field ring graphics (for tests; null after teardown). */
+  getChronoFieldRing(): Phaser.GameObjects.Graphics | null {
+    return this.chronoFieldRing;
+  }
+
   private _updateVisuals(): void {
     // Shield bubble: drawn around the ship while Shield is active (shared
     // helper; steady bright rim — the timed-window ending fade is retired,
@@ -615,6 +640,16 @@ export class GymPowerUpsCombat extends CombatScene<
     if (this.thornsAura) {
       this.thornsAuraDrawn = drawThornsAura(
         this.thornsAura,
+        this.player,
+        this.effectsRegistry,
+      );
+    }
+    // Chrono Field active-field ring: a subtle dashed circle at exactly the
+    // slowed radius, drawn only while the window is active (shared helper —
+    // identical to PlayScene and GymFormationScene, AH-0MWWDSBSY0025AE6).
+    if (this.chronoFieldRing) {
+      this.chronoFieldRingDrawn = drawChronoFieldRing(
+        this.chronoFieldRing,
         this.player,
         this.effectsRegistry,
       );
