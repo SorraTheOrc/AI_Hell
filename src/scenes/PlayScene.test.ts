@@ -663,7 +663,8 @@ function findAsteroids(scene: PlayScene): Asteroid[] {
  *   through `bootDeterministic` (`bootPlay` in every copy, `bootWithForcedRoll`,
  *   `bootToggleScene`, `bootAtLevel`, `bootDemo`, `bootWithGhostWave`,
  *   `bootWithCentipedeWave`, `bootWithHordeWave`, `bootWithRaiderWave`,
- *   `bootWithLaneTrafficWave`, `bootDropScene`, `bootGatedScene`), while
+ *   `bootWithLaneTrafficWave`, `bootDropScene`, `bootGatedScene`,
+ *   `bootDemoGame`), while
  *   helpers that delegate to `bootSceneWithLevels()` are covered by it
  *   routing through the shared helper (`bootPlayWithAsteroid` in all three
  *   copies, `bootCustom`, `bootReanchorScene`, `bootPortalScene`,
@@ -6065,24 +6066,45 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     spawnSpy.mockRestore();
   });
 
+  /**
+   * Boots the demo/attract suites' `PlayScene` through the shared
+   * deterministic helper and registers it for teardown (AH-0MX0TRJ3I001XR0X).
+   *
+   * These suites used to boot straight from `bootScene()` into a **test-local**
+   * `booted`, which shadowed the describe-level binding the `afterEach`
+   * destroys. Each such run therefore kept its resumed live
+   * `requestAnimationFrame` loop ticking for the rest of the file and kept
+   * republishing the dev-gated `window.__aiHellRunProgress` handle (level 1,
+   * wave 1) over a later run's value — the interleaving that made the
+   * dev-gated `startLevel` test report `level: 1` after `startLevel(4)` under
+   * full-suite load. Routing through `bootDeterministic()` (file-wide rule
+   * AH-0MVXWEEJM00813GK) leaves the loop stopped while the test asserts *and*
+   * assigns the describe-level `booted`, so the existing `afterEach` tears the
+   * game down. The loop assertion below is the regression guard: a raw
+   * `bootScene()` boot fails it instead of silently leaking again.
+   */
+  async function bootDemoGame(): Promise<PlayScene> {
+    const { booted: game, scene } = await bootDeterministic(async () => {
+      const result = await bootScene([PlayScene, GameOverScene, MenuScene]);
+      return { booted: result, scene: result.scene as PlayScene };
+    });
+    booted = game;
+    expect(booted.game.loop.running).toBe(false);
+    return scene;
+  }
+
   // ── Demo/attract mode (AH-0MUX495VG0014MIY AC1/AC3/AC4/AC6) ────
 
   describe('Demo mode flag (AC1/AC6)', () => {
     it('AC1 — demo mode is set when started with { demo: true }', async () => {
-      const booted = await bootScene(
-        [PlayScene, GameOverScene, MenuScene],
-      );
-      const scene = booted.scene as PlayScene;
+      const scene = await bootDemoGame();
       scene.scene.start('PlayScene', { demo: true });
       await advanceGame(scene.game, 50);
       expect(scene.isDemoMode()).toBe(true);
     });
 
     it('AC6 — demo mode is false when started normally', async () => {
-      const booted = await bootScene(
-        [PlayScene, GameOverScene, MenuScene],
-      );
-      const scene = booted.scene as PlayScene;
+      const scene = await bootDemoGame();
       scene.scene.start('PlayScene');
       await advanceGame(scene.game, 50);
       expect(scene.isDemoMode()).toBe(false);
@@ -6101,10 +6123,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     });
 
     it('AC2/AC5 — an explicit non-demo start clears stale demo data on the reused scene', async () => {
-      const booted = await bootScene(
-        [PlayScene, GameOverScene, MenuScene],
-      );
-      const scene = booted.scene as PlayScene;
+      const scene = await bootDemoGame();
       const botInput = () =>
         (scene as unknown as { getBotInput(): unknown }).getBotInput();
 
@@ -6144,10 +6163,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
 
   describe('Demo lifecycle (AC3/AC6)', () => {
     it('AC4 — demo run holds on the game-over screen, then returns to MenuScene', async () => {
-      const booted = await bootScene(
-        [PlayScene, GameOverScene, MenuScene],
-      );
-      const scene = booted.scene as PlayScene;
+      const scene = await bootDemoGame();
 
       // Start the demo with a short dwell so the test is quick
       // (AH-0MUXZ4CAE008QRFZ AC4 test override).
@@ -6161,16 +6177,16 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
 
       // Mid-dwell the demo holds on the outcome screen (not the menu).
       await advanceGame(scene.game, 200);
-      expect(booted.game.scene.isActive('GameOverScene')).toBe(true);
-      expect(booted.game.scene.isActive('MenuScene')).toBe(false);
-      const over = booted.game.scene.getScene('GameOverScene') as GameOverScene;
+      expect(booted!.game.scene.isActive('GameOverScene')).toBe(true);
+      expect(booted!.game.scene.isActive('MenuScene')).toBe(false);
+      const over = booted!.game.scene.getScene('GameOverScene') as GameOverScene;
       expect(over.isDemoMode()).toBe(true);
       expect(scene.isDemoMode()).toBe(false);
 
       // After the dwell it loops back to the menu.
       await advanceGame(scene.game, 800);
-      expect(booted.game.scene.isActive('MenuScene')).toBe(true);
-      expect(booted.game.scene.isActive('GameOverScene')).toBe(false);
+      expect(booted!.game.scene.isActive('MenuScene')).toBe(true);
+      expect(booted!.game.scene.isActive('GameOverScene')).toBe(false);
     });
 
     it('AC3 — normal play navigates to GameOverScene when the player dies', async () => {
@@ -10411,6 +10427,10 @@ describe('PlayScene — dev-gated startLevel seam (AH-0MVE01EY0008QEVX AC3)', ()
   beforeEach(() => {
     document.body.innerHTML = '<div id="game-container"></div>';
     localStorage.clear();
+    // The dev handle is a shared `window` global — never carry a stale
+    // publication (e.g. a level-1 demo run that a sibling suite booted)
+    // into a fresh start-level run (AH-0MX0TRJ3I001XR0X).
+    delete window.__aiHellRunProgress;
   });
 
   afterEach(() => {

@@ -167,6 +167,21 @@ the same contract as the harness's: deterministic boot is the default, and a
 suite that needs a wall-clock-free, reproducible starting state composes the
 shared helper rather than booting raw (AH-0MVXWEE3L004SPTC).
 
+**A bootstrap that bypasses the helper also escapes its own teardown.** The
+demo/attract suites in the same file used to boot straight from `bootScene()`
+into a test-local `booted` binding. That shadowed the describe-level binding
+the `afterEach` destroys, so each booted run kept its resumed live loop
+ticking for the rest of the file and kept republishing the dev-gated
+`window.__aiHellRunProgress` page handle (`src/core/runProgress.ts`) at
+level 1 / wave 1 over a later run's value — which is how the dev-gated
+`startLevel` test came to report `level: 1` after `startLevel(4)` under
+full-suite load (AH-0MX0TRJ3I001XR0X). Those suites now boot through
+`bootDemoGame()`, which composes `bootDeterministic()`, assigns the
+describe-level `booted` and asserts `game.loop.running === false`; the
+start-level suite also clears the shared handle in its own `beforeEach`.
+The lesson generalises: a test-local boot variable is a teardown leak, and a
+`window` handle published by a live loop outlives the test that created it.
+
 **Seed-dependent effect state no longer drives the boss-encounter exact
 counts (AH-0MVXXKCOZ003E1UH).** The seed pins the power-up drop rolls, so
 whether the player holds Frenzy at the boss *is* seed-determined — seeds
