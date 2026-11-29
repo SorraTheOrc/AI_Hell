@@ -119,10 +119,17 @@ import { HEX_MAP_SCENE_KEY, HexMapScene } from './HexMapScene';
 import { BOT_UPGRADE_SCENE_KEY, BotUpgradeScene } from './BotUpgradeScene';
 import { GAME_HEIGHT, GAME_WIDTH } from '../core/constants';
 import {
+  HANGAR_SIZE,
+  HEX_BORDER_WIDTH,
+  HEX_GAP,
   HEX_MAP_HINT,
   HEX_MAP_SECTION_RECTS,
+  HEX_SIZE,
   LAST_SORTIE_HEIGHT,
   LAST_SORTIE_LINE_BUDGET,
+  axialToPixel,
+  drawnHexSize,
+  hexCorners,
   sectionBodyHeight,
   sectionBodyWidth,
   sectionBudgetHeight,
@@ -2519,6 +2526,190 @@ describe('HexMapScene', () => {
           `text "${text.text.slice(0, 24)}" strays into the ring`,
         ).toBe(false);
       }
+    });
+  });
+
+  /**
+   * The ~1px hex gap (AH-0MWPO52IE008DDO2).
+   *
+   * Adjacent hexes are drawn edge-to-edge, so a 2px border on the shared
+   * outline coincides with its neighbour's and the later-painted tile's fill +
+   * border hide the earlier one's. The renderer insets every drawn hexagon
+   * ({@link drawnHexSize}, one shared `drawHexagon`) so the two borders keep a
+   * visible {@link HEX_GAP} strip of background between them — at the
+   * held/unheld frontier both the green and the red border stay visible.
+   */
+  describe('hex gap geometry (AH-0MWPO52IE008DDO2)', () => {
+    it('derives the drawn size from the awaited ~1px visible gap', () => {
+      // Two neighbouring axial cells sit `HEX_SIZE·√3` apart centre-to-centre.
+      // Each is drawn at `drawnHexSize(HEX_SIZE)`, so its facing vertical
+      // edges are `drawnHexSize·√3/2` from its centre, and the two 2px
+      // borders (each centred on its own outline) leave the gap below.
+      const centreGap = HEX_SIZE * Math.sqrt(3);
+      const drawn = drawnHexSize(HEX_SIZE);
+      const outlineGap =
+        centreGap - 2 * drawn * (Math.sqrt(3) / 2);
+      const visibleGap = outlineGap - HEX_BORDER_WIDTH;
+      // The shared constant is the ~1px gap the ACs promise.
+      expect(visibleGap).toBeGreaterThan(0);
+      expect(visibleGap).toBeCloseTo(HEX_GAP);
+      expect(drawn).toBeLessThan(HEX_SIZE);
+      // The inset is a real shrink, not a constant only: an un-inset hexagon
+      // would leave `-HEX_BORDER_WIDTH` of visible gap (borders exactly
+      // coincide and the later one wins).
+      const uninsetGap = centreGap - 2 * HEX_SIZE * (Math.sqrt(3) / 2);
+      expect(uninsetGap - HEX_BORDER_WIDTH).toBe(-HEX_BORDER_WIDTH);
+    });
+
+    it('applies the same inset to the hangar marker', () => {
+      expect(drawnHexSize(HANGAR_SIZE)).toBeLessThan(HANGAR_SIZE);
+      expect(drawnHexSize(HANGAR_SIZE)).toBeCloseTo(
+        HANGAR_SIZE - (HEX_GAP + HEX_BORDER_WIDTH) / Math.sqrt(3),
+      );
+    });
+
+    it('keeps every ring-2 tile inside the map section rect at the inset size', () => {
+      const mapRect = HEX_MAP_SECTION_RECTS.map;
+      const payload = ringPayload(2);
+      for (const hex of payload.ring.hexes) {
+        const centre = axialToPixel(hex.q, hex.r);
+        for (const corner of hexCorners(
+          centre.x,
+          centre.y,
+          drawnHexSize(HEX_SIZE),
+        )) {
+          expect(
+            corner.x,
+            `ring-2 hex ${hex.id} right edge escapes the map rect`,
+          ).toBeLessThanOrEqual(mapRect.x + mapRect.width);
+          expect(corner.x, `ring-2 hex ${hex.id} left edge escapes the map rect`)
+            .toBeGreaterThanOrEqual(mapRect.x);
+          expect(
+            corner.y,
+            `ring-2 hex ${hex.id} bottom edge escapes the map rect`,
+          ).toBeLessThanOrEqual(mapRect.y + mapRect.height);
+          expect(corner.y, `ring-2 hex ${hex.id} top edge escapes the map rect`)
+            .toBeGreaterThanOrEqual(mapRect.y);
+        }
+      }
+    });
+  });
+
+  /**
+   * Render-level hex gap (AH-0MWPO52IE008DDO2): the scene draws every hexagon
+   * through the shared `drawHexagon` at `drawnHexSize`, so a held (green) and
+   * an unheld (red) hexagon start from uncoincident outlines. The command
+   * buffer of each tile's graphics is inspected — the same technique the
+   * entity body-style tests use (Scout.test.ts) — so the assertion pins the
+   * actual drawing, not just the constant.
+   */
+  describe('hex gap render (AH-0MWPO52IE008DDO2)', () => {
+    /** Phaser Graphics command ids (src/gameobjects/graphics/Commands.js). */
+    const LINE_TO = 4;
+    const MOVE_TO = 5;
+    const LINE_STYLE = 6;
+    const FILL_STYLE = 7;
+    const ARC = 0;
+    const FILL_RECT = 3;
+    const FILL_TRIANGLE = 10;
+    const STROKE_TRIANGLE = 11;
+    const GRADIENT_FILL_STYLE = 21;
+    const GRADIENT_LINE_STYLE = 22;
+
+    /** Every (x, y) a graphics command buffer moves/lines to, in order. */
+    function drawnPoints(
+      graphics: Phaser.GameObjects.Graphics,
+    ): Array<{ x: number; y: number }> {
+      const buf = graphics.commandBuffer as number[];
+      const points: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < buf.length; ) {
+        const command = buf[i];
+        if (command === MOVE_TO || command === LINE_TO) {
+          points.push({ x: buf[i + 1], y: buf[i + 2] });
+          i += 3;
+        } else if (
+          command === LINE_STYLE ||
+          command === GRADIENT_LINE_STYLE
+        ) {
+          i += 4;
+        } else if (command === FILL_STYLE || command === GRADIENT_FILL_STYLE) {
+          i += 3;
+        } else if (command === ARC) {
+          i += 8;
+        } else if (command === FILL_RECT) {
+          i += 5;
+        } else if (
+          command === FILL_TRIANGLE ||
+          command === STROKE_TRIANGLE
+        ) {
+          i += 7;
+        } else {
+          i += 1;
+        }
+      }
+      return points;
+    }
+
+    /** Whether `points` draws the six corners of the inset hexagon at `centre`. */
+    function hasInsetHexagon(
+      points: Array<{ x: number; y: number }>,
+      centre: { x: number; y: number },
+      size: number,
+    ): boolean {
+      const corners = hexCorners(centre.x, centre.y, drawnHexSize(size));
+      return corners.every((corner) =>
+        points.some(
+          (point) =>
+            Math.abs(point.x - corner.x) < 1e-6 &&
+            Math.abs(point.y - corner.y) < 1e-6,
+        ),
+      );
+    }
+
+    it('draws every displayed hex and the hangar marker through the shared inset', async () => {
+      // A held hex next to an unheld neighbour: the frontier case where, pre
+      // fix, the unheld hex's border covered the held one's.
+      const scene = await bootMap({
+        payload: heldPayload('hex-r1-1'),
+        storage: null,
+      });
+      const model = scene.getModel();
+      // Every tile/hangar graphics is a fresh `scene.add.graphics()` at (0,0)
+      // whose hexagon corners are absolute world coordinates, so a hexagon is
+      // identified by its drawn points alone.
+      const drawn = (child: Phaser.GameObjects.Graphics) =>
+        drawnPoints(child);
+      const hexPoints = new Map<
+        string,
+        Array<{ x: number; y: number }>
+      >();
+      for (const child of scene.children.list) {
+        if (!(child instanceof Phaser.GameObjects.Graphics)) continue;
+        const points = drawn(child);
+        for (const hex of model.hexes) {
+          if (!hex.displayed) continue;
+          const axial = axialToPixel(hex.q, hex.r);
+          if (hasInsetHexagon(points, axial, HEX_SIZE)) {
+            hexPoints.set(hex.id, points);
+          }
+        }
+        // The hangar marker at the map's centre.
+        const hangar = axialToPixel(0, 0);
+        if (hasInsetHexagon(points, hangar, HANGAR_SIZE)) {
+          hexPoints.set('hangar', points);
+        }
+      }
+
+      const displayed = model.hexes.filter((hex) => hex.displayed);
+      expect(displayed.length).toBeGreaterThan(0);
+      for (const hex of displayed) {
+        expect(
+          hexPoints.get(hex.id),
+          `no inset hexagon drawn for ${hex.id}`,
+        ).toBeDefined();
+      }
+      // The hangar marker is drawn with the same inset.
+      expect(hexPoints.get('hangar'), 'no inset hangar marker drawn').toBeDefined();
     });
   });
 });

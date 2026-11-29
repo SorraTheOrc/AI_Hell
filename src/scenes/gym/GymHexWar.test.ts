@@ -81,7 +81,14 @@ import {
   WAR_STATUS_HEADING,
   type HexMapModel,
 } from '../../core/hangarWar/hexIntel';
-import { HEX_MAP_SECTION_RECTS } from '../hangarWar/hexMap';
+import {
+  HANGAR_SIZE,
+  HEX_MAP_SECTION_RECTS,
+  HEX_SIZE,
+  axialToPixel,
+  drawnHexSize,
+  hexCorners,
+} from '../hangarWar/hexMap';
 import {
   GymHexWar,
   GYM_HEX_WAR_DEFAULT_SEED,
@@ -1610,5 +1617,108 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     expect(scene.getMapModel()!.hexIncomeLine).toBe(
       `HEX INCOME BANKED: +${direct.record.hexIncome} MINERALS`,
     );
+  });
+
+  /**
+   * The ~1px hex gap (AH-0MWPO52IE008DDO2), parity side.
+   *
+   * The gym renders the game's map through the one shared `renderHexMap` →
+   * `drawHexagon`, so it must draw the same inset hexagons — at
+   * `drawnHexSize`, never at the full cell size — leaving the same visual gap
+   * between neighbouring borders (AGENTS.md gym↔game parity). The command
+   * buffer of each drawn graphics is inspected, like the game-side suite's
+   * render check and the entity body-style tests (Scout.test.ts).
+   */
+  it('draws the same inset hexagons as the game (hex gap parity, AH-0MWPO52IE008DDO2)', async () => {
+    // The deterministic sample payload mixes held (green) and unheld (red)
+    // hexes, so the gym shows the frontier case the gap fixes.
+    const scene = await bootHexWar();
+    const model = scene.getMapModel();
+    expect(model).not.toBeNull();
+
+    /** Phaser Graphics command ids (src/gameobjects/graphics/Commands.js). */
+    const LINE_TO = 4;
+    const MOVE_TO = 5;
+    const LINE_STYLE = 6;
+    const FILL_STYLE = 7;
+    const ARC = 0;
+    const FILL_RECT = 3;
+    const FILL_TRIANGLE = 10;
+    const STROKE_TRIANGLE = 11;
+    const GRADIENT_FILL_STYLE = 21;
+    const GRADIENT_LINE_STYLE = 22;
+
+    /** Every (x, y) a graphics command buffer moves/lines to, in order. */
+    function drawnPoints(
+      graphics: Phaser.GameObjects.Graphics,
+    ): Array<{ x: number; y: number }> {
+      const buf = graphics.commandBuffer as number[];
+      const points: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < buf.length; ) {
+        const command = buf[i];
+        if (command === MOVE_TO || command === LINE_TO) {
+          points.push({ x: buf[i + 1], y: buf[i + 2] });
+          i += 3;
+        } else if (
+          command === LINE_STYLE ||
+          command === GRADIENT_LINE_STYLE
+        ) {
+          i += 4;
+        } else if (command === FILL_STYLE || command === GRADIENT_FILL_STYLE) {
+          i += 3;
+        } else if (command === ARC) {
+          i += 8;
+        } else if (command === FILL_RECT) {
+          i += 5;
+        } else if (
+          command === FILL_TRIANGLE ||
+          command === STROKE_TRIANGLE
+        ) {
+          i += 7;
+        } else {
+          i += 1;
+        }
+      }
+      return points;
+    }
+
+    /** Whether `points` draws the six corners of the inset hexagon at `centre`. */
+    function hasInsetHexagon(
+      points: Array<{ x: number; y: number }>,
+      centre: { x: number; y: number },
+      size: number,
+    ): boolean {
+      const corners = hexCorners(centre.x, centre.y, drawnHexSize(size));
+      return corners.every((corner) =>
+        points.some(
+          (point) =>
+            Math.abs(point.x - corner.x) < 1e-6 &&
+            Math.abs(point.y - corner.y) < 1e-6,
+        ),
+      );
+    }
+
+    const drawn = (child: Phaser.GameObjects.Graphics) => drawnPoints(child);
+    const seen = new Set<string>();
+    for (const child of scene.children.list) {
+      if (!(child instanceof Phaser.GameObjects.Graphics)) continue;
+      const points = drawn(child);
+      for (const hex of model!.hexes) {
+        if (!hex.displayed) continue;
+        if (hasInsetHexagon(points, axialToPixel(hex.q, hex.r), HEX_SIZE)) {
+          seen.add(hex.id);
+        }
+      }
+      if (hasInsetHexagon(points, axialToPixel(0, 0), HANGAR_SIZE)) {
+        seen.add('hangar');
+      }
+    }
+
+    const displayed = model!.hexes.filter((hex) => hex.displayed);
+    expect(displayed.length).toBeGreaterThan(0);
+    for (const hex of displayed) {
+      expect(seen.has(hex.id), `no inset hexagon for ${hex.id}`).toBe(true);
+    }
+    expect(seen.has('hangar'), 'no inset hangar marker').toBe(true);
   });
 });

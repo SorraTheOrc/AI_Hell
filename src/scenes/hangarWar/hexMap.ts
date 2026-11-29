@@ -75,6 +75,18 @@
  * `selected-hex` section — so nothing has to be squinted at to be read
  * (AH-0MW3VG6WJ004HRI9).
  *
+ * ## The ~1px hex gap (AH-0MWPO52IE008DDO2)
+ *
+ * Every drawn hexagon is inset by a shared constant ({@link HEX_INSET} via
+ * {@link drawnHexSize}) so neighbouring hexes no longer paint the same outline
+ * twice: without the inset the later-drawn tile's fill and 2px border cover its
+ * neighbour's on the shared edge, so a held (green) hex's border disappears
+ * under an unheld (red) hex's. With the inset the two borders keep a ~1px strip
+ * of background between them (`{@link HEX_GAP}`), so both colours stay visible
+ * at the held/unheld frontier where the two border colours meet. The inset
+ * lives in the one shared `drawHexagon`, so `HexMapScene` and `GymHexWar`
+ * render the gap identically (AGENTS.md gym↔game parity).
+ *
  * ## Rolled-in defence report (`AH-0MWDC3L9I008INDP`)
  *
  * When the map carries a between-sortie tick record, this renderer also draws
@@ -133,14 +145,48 @@ export const HEX_MAP_HINT =
   'arrows move spatially · tab cycles linearly · enter/space deploys or inspects · ESC menu';
 
 /** Tile edge length in pixels (ring 2 fits around the centre at this size). */
-const HEX_SIZE = 50;
+export const HEX_SIZE = 50;
+
+/**
+ * Target visible gap (px) between two adjacent hexes' borders
+ * (AH-0MWPO52IE008DDO2).
+ *
+ * Adjacent axial cells share an exact edge, so a 2px border drawn on the
+ * shared outline coincides with its neighbour's and the later-painted tile's
+ * fill + border erase the earlier one's (at the held/unheld frontier the red
+ * border wins and the green one disappears). Insetting every drawn hexagon by
+ * {@link HEX_INSET} pulls the two outlines apart, leaving this many pixels of
+ * background between the two borders.
+ */
+export const HEX_GAP = 1;
+
+/** Width (px) of the single border every hexagon strokes. */
+export const HEX_BORDER_WIDTH = 2;
+
+/**
+ * Uniform circumradius inset applied to every drawn hexagon (tile or hangar
+ * marker, AH-0MWPO52IE008DDO2), derived from {@link HEX_GAP}.
+ *
+ * A pointy-top hexagon's faces sit `size·√3/2` from its centre, so drawing it
+ * at `size − HEX_INSET` pulls each face in by `HEX_INSET·√3/2`. Two
+ * neighbouring centres are `√3·size` apart; their outlines then leave
+ * `√3·HEX_INSET` of gap, and each 2px border (centred on its own outline)
+ * reaches `HEX_BORDER_WIDTH/2` back toward the other — leaving
+ * `√3·HEX_INSET − HEX_BORDER_WIDTH = HEX_GAP` of visible gap.
+ */
+export const HEX_INSET = (HEX_GAP + HEX_BORDER_WIDTH) / Math.sqrt(3);
+
+/** The edge length a hexagon of `size` is drawn at (inset by {@link HEX_INSET}). */
+export function drawnHexSize(size: number): number {
+  return size - HEX_INSET;
+}
 
 /** Axial origin of the hangar (the middle of the map). */
 const CENTRE_X = GAME_WIDTH / 2;
 const CENTRE_Y = 258;
 
 /** Hangar marker edge length (smaller than a hex tile). */
-const HANGAR_SIZE = 34;
+export const HANGAR_SIZE = 34;
 
 /** Background/line colours for a held and an unheld tile. */
 const HELD_FILL = 0x0a2a14;
@@ -675,7 +721,7 @@ export interface HexMapView {
 }
 
 /** Axial coordinate → screen pixel centre (pointy-top layout). */
-function axialToPixel(q: number, r: number): { x: number; y: number } {
+export function axialToPixel(q: number, r: number): { x: number; y: number } {
   return {
     x: CENTRE_X + HEX_SIZE * Math.sqrt(3) * (q + r / 2),
     y: CENTRE_Y + HEX_SIZE * 1.5 * r,
@@ -683,7 +729,7 @@ function axialToPixel(q: number, r: number): { x: number; y: number } {
 }
 
 /** The six corners of a pointy-top hex centred at `(x, y)`. */
-function hexCorners(
+export function hexCorners(
   x: number,
   y: number,
   size: number,
@@ -694,7 +740,16 @@ function hexCorners(
   }));
 }
 
-/** Draws one filled, outlined hexagon into `graphics`. */
+/**
+ * Draws one filled, outlined hexagon into `graphics`.
+ *
+ * The hexagon is drawn at `drawnHexSize(size)` — inset by {@link HEX_INSET} —
+ * never at the full cell size, so neighbouring hexes keep a visible
+ * {@link HEX_GAP} strip of background between their borders instead of
+ * painting the shared edge twice (AH-0MWPO52IE008DDO2). Both the game's
+ * `HexMapScene` and the parity `GymHexWar` call this one renderer, so the gap
+ * is identical in the game and the gym (AGENTS.md gym↔game parity).
+ */
 function drawHexagon(
   graphics: Phaser.GameObjects.Graphics,
   x: number,
@@ -703,9 +758,9 @@ function drawHexagon(
   fill: number,
   line: number,
 ): void {
-  const corners = hexCorners(x, y, size);
+  const corners = hexCorners(x, y, drawnHexSize(size));
   graphics.fillStyle(fill, 0.55);
-  graphics.lineStyle(2, line, 1);
+  graphics.lineStyle(HEX_BORDER_WIDTH, line, 1);
   graphics.beginPath();
   graphics.moveTo(corners[0].x, corners[0].y);
   for (const corner of corners.slice(1)) {

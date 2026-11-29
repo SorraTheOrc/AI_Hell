@@ -3400,7 +3400,9 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   aftermath ends inside its panel instead of spilling past the frame
   (AH-0MWNEQRSI008DIY8). The
   focused hex's **known-ahead intel** lives in `SELECTED HEX`: held/unheld and
-  aggression on the tile (tile colour plus a readable `AGG n` badge), and — for
+  aggression on the tile (tile colour plus a readable `AGG n` badge, the
+  tile's border inset ~1px so a held green and an unheld red border both stay
+  visible where they meet — AH-0MWPO52IE008DDO2), and — for
   the focused hex (tab/arrows move focus; read-only renders default to the
   model's first hex) — the boss that holds it, what that boss is **strong and
   weak against**, the weapon or upgrade the hex grants, the defending hull and
