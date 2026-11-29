@@ -10,6 +10,7 @@ import {
   GAME_WIDTH,
   PLAYER_BULLET_SPEED,
   TELEPORT_TUNNEL_DURATION_SECONDS,
+  TELEPORT_TUNNEL_GROW_PHASE_SECONDS,
 } from '../../core/constants';
 import { BULLET_COLORS, WEAPON_CATALOGUE } from '../../utils/weapons';
 import { RULES_STORAGE_KEY } from '../../core/rules';
@@ -498,6 +499,72 @@ describe('CombatScene — cross-scene behavioural equivalence (AC1)', () => {
     expect(gym.getTeleportPhase()).toBe('complete');
     expect(play.teleportTimeScale()).toBe(1);
     expect(gym.teleportTimeScale()).toBe(1);
+    // Both return to the exact native camera framing (no residual zoom).
+    expect(play.cameras.main.zoom).toBeCloseTo(1, 5);
+    expect(gym.cameras.main.zoom).toBeCloseTo(1, 5);
+  });
+
+  it('frames the teleport cinematic identically in the game and the gym', async () => {
+    const { play, gym } = await bootBoth();
+
+    play.getEffectsRegistry().applyCollect('teleport');
+    gym.getEffectsRegistry().applyCollect('teleport');
+    expect(play.triggerTeleport()).toBe(true);
+    expect(gym.triggerTeleport()).toBe(true);
+
+    // Step into the middle of the grow beat: the shared camera view (zoom and
+    // aim) must be frame-identical in both scenes — no divergent copy.
+    play.tick(TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5);
+    gym.tick(TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5);
+    expect(play.getTeleportPhase()).toBe('grow');
+    expect(gym.getTeleportPhase()).toBe('grow');
+    expect(play.cameras.main.zoom).toBeGreaterThan(1);
+    expect(play.cameras.main.zoom).toBeCloseTo(gym.cameras.main.zoom, 10);
+    expect(play.cameras.main.centerX).toBeCloseTo(
+      gym.cameras.main.centerX,
+      6,
+    );
+    expect(play.cameras.main.centerY).toBeCloseTo(
+      gym.cameras.main.centerY,
+      6,
+    );
+  });
+
+  it('slows the boss advance by the same teleport grow factor in the game and the gym', async () => {
+    const { play, gym } = await bootBoth();
+    // Shadow the shared boss advance with a recorder on each instance, so a
+    // raw-`dt` regression in PlayScene fails the parity check.
+    type BossAdvance = (dt: number) => void;
+    const playCalls: number[] = [];
+    const gymCalls: number[] = [];
+    const playAny = play as unknown as { _advanceBoss: BossAdvance };
+    const gymAny = gym as unknown as { _advanceBoss: BossAdvance };
+    const origPlay = playAny._advanceBoss;
+    const origGym = gymAny._advanceBoss;
+    playAny._advanceBoss = (dt) => playCalls.push(dt);
+    gymAny._advanceBoss = (dt) => gymCalls.push(dt);
+    try {
+      play.getEffectsRegistry().applyCollect('teleport');
+      gym.getEffectsRegistry().applyCollect('teleport');
+      play.triggerTeleport();
+      gym.triggerTeleport();
+      // The grow beat is the only phase that scales the world.
+      expect(play.teleportTimeScale()).toBeCloseTo(0.25, 10);
+      expect(gym.teleportTimeScale()).toBeCloseTo(0.25, 10);
+
+      const dt = 0.02;
+      play.tick(dt);
+      gym.tick(dt);
+
+      expect(playCalls).toContain(dt * 0.25);
+      expect(gymCalls).toContain(dt * 0.25);
+      // Neither scene advanced the boss at the unscaled frame delta.
+      expect(playCalls).not.toContain(dt);
+      expect(gymCalls).not.toContain(dt);
+    } finally {
+      playAny._advanceBoss = origPlay;
+      gymAny._advanceBoss = origGym;
+    }
   });
 
   it('an enemy bullet on the player registers a hit and invulnerability in both scenes', async () => {

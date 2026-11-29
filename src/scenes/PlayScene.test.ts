@@ -3427,7 +3427,7 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
     expect(registry.isPhased).toBe(false);
   });
 
-  it('P7 teleport-arrival Phase Shift suppresses the full-screen flash (slice AH-0MWWDJH0H00691PO)', async () => {
+  it('P7 teleport-arrival Phase Shift suppresses the whole screen treatment (post-review)', async () => {
     const scene = await bootPlay();
     const player = scene.getPlayer()!;
     const registry = scene.getEffectsRegistry();
@@ -3439,15 +3439,60 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
 
     expect(scene.triggerTeleport()).toBe(true);
     // The arrival Phase Shift activates on the next tick while the sequenced
-    // warp is in flight, so the juice is told to skip only the flash.
+    // warp is in flight, so the juice suppresses **every** screen-wide layer
+    // (producer post-review note, 2026-11-29: "remove the full screen effect").
     scene.tick(0.016);
     expect(registry.isPhased).toBe(true);
     const juice = (
-      scene as unknown as { phaseShiftJuice: { flashRemaining: number; flashAlpha: number } | null }
+      scene as unknown as {
+        phaseShiftJuice: {
+          flashRemaining: number;
+          flashAlpha: number;
+          activeOverlays: readonly unknown[];
+          isScreenTreatmentSuppressed: boolean;
+        } | null;
+      }
     ).phaseShiftJuice;
     expect(juice).not.toBeNull();
+    expect(juice!.isScreenTreatmentSuppressed).toBe(true);
+    expect(juice!.activeOverlays).toHaveLength(0);
     expect(juice!.flashRemaining).toBe(0);
     expect(juice!.flashAlpha).toBe(0);
+  });
+
+  it('P7 the ship is intangible for the whole teleport cinematic (escape integrity)', async () => {
+    const scene = await bootPlay();
+    const player = scene.getPlayer()!;
+    const registry = scene.getEffectsRegistry();
+    const drop = scene.spawnPowerUpDrop('teleport', player.x, player.y)!;
+    for (let i = 0; i < 40; i++) drop.powerUp.advance(0.05);
+    player.setPosition(drop.x, drop.y);
+    scene.tick(0.016);
+    expect(scene.triggerTeleport()).toBe(true);
+
+    // Expire the arrival Phase Shift so only the teleport sequence can explain
+    // intangibility: the cinematic outlasts the 1.5 s phase window.
+    registry.tick(10);
+    expect(registry.isPhased).toBe(false);
+
+    // The arrival Phase Shift (1.5 s) is shorter than the cinematic; the seam
+    // extends intangibility for the whole warp so a held ship cannot be hit.
+    const tick = (
+      scene as unknown as { _tickTeleportSequence(dt: number): void }
+    )._tickTeleportSequence.bind(scene);
+    tick(TELEPORT_TUNNEL_DURATION_SECONDS - 0.05);
+    expect(scene.getTeleportPhase()).toBe('collapse');
+    expect((scene as unknown as { isPlayerPhased(): boolean }).isPlayerPhased()).toBe(
+      true,
+    );
+
+    // Once the sequence completes and teardown clears it, the ship is hittable
+    // again (no residual intangibility).
+    tick(0.1);
+    expect(scene.getTeleportPhase()).toBe('complete');
+    expect((scene as unknown as { isPlayerPhased(): boolean }).isPlayerPhased()).toBe(
+      false,
+    );
   });
 
   it('P7 a genuine Phase Shift activation still plays the full-screen flash (regression)', async () => {

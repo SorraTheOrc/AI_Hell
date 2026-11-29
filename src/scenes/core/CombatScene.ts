@@ -412,7 +412,12 @@ export abstract class CombatScene<
    * gating exactly once and cannot diverge.
    */
   protected override isPlayerPhased(): boolean {
-    return this.getEffectsRegistry().isPhased;
+    // A sequenced teleport makes the ship intangible for the **whole** cinematic,
+    // not just the arrival Phase Shift window: the ship is held in the tunnel for
+    // grow + transit and must not be hit while it cannot steer (escape integrity,
+    // parent AH-0MWW50H0B002U6XU). The arrival Phase Shift's own layers are
+    // suppressed during the warp (the tunnel + camera is the screen-wide read).
+    return this.getEffectsRegistry().isPhased || this.isTeleportSequenceActive();
   }
 
   /**

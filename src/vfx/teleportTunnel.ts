@@ -23,14 +23,21 @@
  *
  * ## Phases
  *
- * 1. **Grow** (`TELEPORT_TUNNEL_GROW_PHASE_SECONDS` ≈ 0.75 s) — the tunnel
+ * 1. **Grow** (`TELEPORT_TUNNEL_GROW_PHASE_SECONDS` ≈ 1.8 s) — the tunnel
  *    grows from zero length to its full destination length. World runs at
- *    ¼ speed; the ship is not steerable.
- * 2. **Transit** (`TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS` ≈ 0.4 s) — the tunnel
- *    holds full length; the ship travels at normal speed.
- * 3. **Collapse** (`TELEPORT_TUNNEL_COLLAPSE_PHASE_SECONDS` ≈ 0.25 s) — the
- *    tunnel collapses (geometry fades and contracts to zero). World returns
- *    to 1× speed.
+ *    ¼ speed; the ship is not steerable. The main camera eases in to
+ *    {@link TELEPORT_TUNNEL_ZOOM} and a centred "Teleporting" label fades in.
+ * 2. **Transit** (`TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS` ≈ 1.4 s) — the tunnel
+ *    holds full length; the ship travels at normal speed while the camera holds
+ *    the zoomed frame.
+ * 3. **Collapse** (`TELEPORT_TUNNEL_COLLAPSE_PHASE_SECONDS` ≈ 1 s) — the
+ *    tunnel collapses (geometry fades and contracts to zero) and the camera
+ *    eases back to exactly 1× before control returns. World returns to 1× speed.
+ *
+ * The camera framing and label opacity are pure functions of the same elapsed
+ * clock ({@link teleportTunnelView}, {@link teleportTunnelLabelAlpha}), so the
+ * cinematic cannot drift from the tunnel geometry and both stay headless-
+ * testable.
  *
  * ## Determinism
  *
@@ -69,6 +76,7 @@ import {
   TELEPORT_TUNNEL_GLOW_COLOR,
   TELEPORT_TUNNEL_GROW_PHASE_SECONDS,
   TELEPORT_TUNNEL_GROW_START_SECONDS,
+  TELEPORT_TUNNEL_LABEL_FADE_SECONDS,
   TELEPORT_TUNNEL_MAX_SWIRLS,
   TELEPORT_TUNNEL_RADIUS,
   TELEPORT_TUNNEL_RIB_ALPHA_GROW,
@@ -82,6 +90,7 @@ import {
   TELEPORT_TUNNEL_SWIRL_WAVES,
   TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS,
   TELEPORT_TUNNEL_TRANSIT_START_SECONDS,
+  TELEPORT_TUNNEL_ZOOM,
 } from '../core/constants';
 import { createSeededRng } from '../core/rng';
 
@@ -362,6 +371,137 @@ export function teleportTunnelAlpha(elapsedSeconds: number): number {
         (TELEPORT_TUNNEL_DURATION_SECONDS -
           TELEPORT_TUNNEL_COLLAPSE_START_SECONDS),
   );
+}
+
+/** Smoothstep `0 → 1` over `[0, 1]` (total: clamps and maps non-finite to 0). */
+function smoothstep(progress: number): number {
+  const t = clamp01(progress);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Cinematic camera progress `[0, 1]` at `elapsedSeconds`.
+ *
+ * `0` before the warp starts, eases to `1` across grow, holds `1` through
+ * transit, then eases back to `0` across collapse and stays `0` once complete.
+ * The seam uses it to interpolate both the camera zoom and the camera centre
+ * from the native framing to the teleport framing, so the camera is back to the
+ * full view **before** the sequence ends and play resumes.
+ *
+ * Pure and total; negative/`NaN` input resolves to `0`.
+ *
+ * @param elapsedSeconds - Seconds advanced since the tunnel started.
+ */
+export function teleportTunnelCameraProgress(elapsedSeconds: number): number {
+  if (!(elapsedSeconds > 0)) return 0;
+  if (elapsedSeconds < TELEPORT_TUNNEL_TRANSIT_START_SECONDS) {
+    return smoothstep(
+      (elapsedSeconds - TELEPORT_TUNNEL_GROW_START_SECONDS) /
+        TELEPORT_TUNNEL_GROW_PHASE_SECONDS,
+    );
+  }
+  if (elapsedSeconds < TELEPORT_TUNNEL_COLLAPSE_START_SECONDS) {
+    return 1;
+  }
+  if (elapsedSeconds < TELEPORT_TUNNEL_DURATION_SECONDS) {
+    return 1 -
+      smoothstep(
+        (elapsedSeconds - TELEPORT_TUNNEL_COLLAPSE_START_SECONDS) /
+          (TELEPORT_TUNNEL_DURATION_SECONDS -
+            TELEPORT_TUNNEL_COLLAPSE_START_SECONDS),
+      );
+  }
+  return 0;
+}
+
+/** The camera framing for one teleport cinematic frame. */
+export interface TeleportTunnelView {
+  /** Main-camera zoom (`1` = native/full view). */
+  readonly zoom: number;
+  /** World X the camera is centred on. */
+  readonly centerX: number;
+  /** World Y the camera is centred on. */
+  readonly centerY: number;
+}
+
+/**
+ * Resolves the main-camera framing for the teleport cinematic.
+ *
+ * The camera zooms from `1×` to {@link TELEPORT_TUNNEL_ZOOM} while easing its
+ * centre from the arena middle toward the **tunnel midpoint** (the teleport
+ * action), holds that framing through transit and eases back to the native
+ * full-arena view across collapse. The aim is clamped so the zoomed viewport
+ * never shows outside the arena, and the whole function is total: non-finite or
+ * non-positive world sizes and endpoints fall back to the native view.
+ *
+ * Pure and deterministic (no Phaser, no `Math.random`), so the cinematic
+ * framing is unit-testable and identical in the game and every gym.
+ *
+ * @param elapsedSeconds - Seconds advanced since the tunnel started.
+ * @param startX - Ship start X, world px.
+ * @param startY - Ship start Y, world px.
+ * @param endX - Resolved destination X, world px.
+ * @param endY - Resolved destination Y, world px.
+ * @param worldWidth - Arena width in world px.
+ * @param worldHeight - Arena height in world px.
+ */
+export function teleportTunnelView(
+  elapsedSeconds: number,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  worldWidth: number,
+  worldHeight: number,
+): TeleportTunnelView {
+  const baseX = worldWidth / 2;
+  const baseY = worldHeight / 2;
+  if (
+    !Number.isFinite(worldWidth) ||
+    !Number.isFinite(worldHeight) ||
+    worldWidth <= 0 ||
+    worldHeight <= 0
+  ) {
+    return { zoom: 1, centerX: 0, centerY: 0 };
+  }
+  const progress = teleportTunnelCameraProgress(elapsedSeconds);
+  const zoom = 1 + (TELEPORT_TUNNEL_ZOOM - 1) * progress;
+  // Half of the visible world span at this zoom; the camera centre is clamped
+  // inside [half, size - half] so the zoomed viewport stays inside the arena.
+  const halfWidth = worldWidth / (2 * zoom);
+  const halfHeight = worldHeight / (2 * zoom);
+  const aimX = (startX + endX) / 2;
+  const aimY = (startY + endY) / 2;
+  const clampedX = Number.isFinite(aimX)
+    ? Math.min(Math.max(aimX, halfWidth), worldWidth - halfWidth)
+    : baseX;
+  const clampedY = Number.isFinite(aimY)
+    ? Math.min(Math.max(aimY, halfHeight), worldHeight - halfHeight)
+    : baseY;
+  return {
+    zoom,
+    centerX: baseX + (clampedX - baseX) * progress,
+    centerY: baseY + (clampedY - baseY) * progress,
+  };
+}
+
+/**
+ * Opacity `[0, 1]` of the centred "Teleporting" label at `elapsedSeconds`.
+ *
+ * Fades in over {@link TELEPORT_TUNNEL_LABEL_FADE_SECONDS}, holds full opacity
+ * for grow + transit, then fades out over the same window before the sequence
+ * ends. `0` before the start and at/after completion.
+ *
+ * @param elapsedSeconds - Seconds advanced since the tunnel started.
+ */
+export function teleportTunnelLabelAlpha(elapsedSeconds: number): number {
+  if (!(elapsedSeconds > 0)) return 0;
+  if (elapsedSeconds >= TELEPORT_TUNNEL_DURATION_SECONDS) return 0;
+  const fade = Math.max(TELEPORT_TUNNEL_LABEL_FADE_SECONDS, 1e-6);
+  if (elapsedSeconds < fade) return clamp01(elapsedSeconds / fade);
+  const remaining = TELEPORT_TUNNEL_DURATION_SECONDS - elapsedSeconds;
+  if (remaining < fade) return clamp01(remaining / fade);
+  return 1;
 }
 
 // ── Handle ──────────────────────────────────────────────────────────

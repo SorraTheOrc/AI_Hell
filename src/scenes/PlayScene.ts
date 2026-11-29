@@ -2012,8 +2012,11 @@ export class PlayScene extends CombatScene<
       this._moveEnemies(wdt);
       this._collectEnemyFire();
       // Shared boss advance (AH-0MUII3E5E006A93F, AC1) — same ordering
-      // relative to collisions as every gym.
-      this._advanceBoss(dt);
+      // relative to collisions as every gym. Advanced at the composed world
+      // time scale so the boss (body, attack timers and pulse waves) slows with
+      // the teleport grow beat exactly like the gyms (audit divergence,
+      // AH-0MWW50H0B002U6XU).
+      this._advanceBoss(wdt);
     }
 
     // Player input, thrust and auto-fire run in every phase, including the

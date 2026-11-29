@@ -1,6 +1,7 @@
 # AI Hell cue: aihell-teleport-collapse — sequenced teleport collapse — triangle
 # chirp 1400 to 180 Hz plus a falling bandpass-noise swell (the wormhole closing).
-# Parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJLJ2000O7DG.
+# Parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJLJ2000O7DG. Retimed to the slowed
+# producer-reviewed collapse beat (≈ 1.0 s) on 2026-11-29.
 version: "0.1"
 meta:
   name: aihell-teleport-collapse
@@ -10,7 +11,7 @@ meta:
     - powerup
     - teleport
     - warp
-  duration: 0.3
+  duration: 1.0
 nodes:
   v0:
     kind: oscillator
@@ -23,13 +24,13 @@ nodes:
           time: 0
           value: 1400
         - kind: exponentialRamp
-          time: 0.3
+          time: 1.0
           value: 180
   e0:
     kind: envelope
     params:
-      attack: 0.004
-      decay: 0.296
+      attack: 0.01
+      decay: 0.99
       sustain: 0
       release: 0
   g0:
@@ -53,13 +54,13 @@ nodes:
           time: 0
           value: 3600
         - kind: exponentialRamp
-          time: 0.28
+          time: 0.95
           value: 400
   e1:
     kind: envelope
     params:
-      attack: 0.004
-      decay: 0.276
+      attack: 0.01
+      decay: 0.99
       sustain: 0
       release: 0
   g1:

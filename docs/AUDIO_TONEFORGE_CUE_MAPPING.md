@@ -156,8 +156,8 @@ game-specific recipe/stack, `retired` = removed in the migration.
 | `playExtraLifeCollectSound` | Sine 440→880 then 660→990 Hz | Extra Life | `dropLayer` | new | `aihell-pickup-extralife` |
 | `playMagnetCollectSound` | Square 180→90→180 Hz + sine undertone | Magnet | `dropLayer` | new | `aihell-pickup-magnet` |
 | `playPhaseShiftSound` | Triangle chirp 320→1560 Hz + bandpass noise swing 600→3200 Hz | Phase Shift | `CombatScene` | new | `aihell-phase-shift` |
-| `playTeleportGrowSound` | Triangle chirp 180→1400 Hz + rising bandpass-noise swell 400→3600 Hz, 0.75 s | Teleport grow phase (sequenced warp) | `CombatCoreScene._startTeleportSequence` | new | `aihell-teleport-grow` |
-| `playTeleportCollapseSound` | Triangle chirp 1400→180 Hz + falling bandpass-noise swell 3600→400 Hz, 0.3 s | Teleport collapse phase (sequenced warp) | `CombatCoreScene._tickTeleportSequence` | new | `aihell-teleport-collapse` |
+| `playTeleportGrowSound` | Triangle chirp 180→1400 Hz + rising bandpass-noise swell 400→3600 Hz, 1.8 s | Teleport grow phase (sequenced warp; matched to the slowed grow beat) | `CombatCoreScene._startTeleportSequence` | new | `aihell-teleport-grow` |
+| `playTeleportCollapseSound` | Triangle chirp 1400→180 Hz + falling bandpass-noise swell 3600→400 Hz, 1.0 s | Teleport collapse phase (sequenced warp; matched to the slowed collapse beat) | `CombatCoreScene._tickTeleportSequence` | new | `aihell-teleport-collapse` |
 | `playVictoryFanfareSound` | Two-phrase fanfare: arpeggio C5-E5-G5-C6 + cadence + sustained chord + bass + sparkle + shimmer, ~3.3 s, ≤ 0.2 | Victory | `PlayScene` | new | `aihell-victory-fanfare` (sequence + stack) |
 | `playVictoryExplosionSound` | Layered saw 110→32 Hz boom + sine sub-rumble + LP noise crackle, ~0.65 s; runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MVZVMZOQ00076QF) composed with the caller firework volume | Victory firework burst/starburst | `endOfRunJuice.spawnVictoryFireworks` | new | `aihell-victory-explosion` |
 | `playVictoryCrackSound` | Quick saw 587→140 Hz + HP noise crack, ~0.18 s | Victory firework ring | `endOfRunJuice.spawnVictoryFireworks` | new | `aihell-victory-crack` |

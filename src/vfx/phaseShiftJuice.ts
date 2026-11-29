@@ -318,12 +318,21 @@ export interface PhaseShiftJuiceOptions {
  * Per-call options for {@link PhaseShiftJuice.update}.
  *
  * `skipFlash` suppresses only the full-screen flash layer for a fresh phase
- * episode (the teleport-arrival activation); every other layer and the
- * gameplay effect still apply. Defaults to `false`, so existing callers are
- * unchanged (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJH0H00691PO).
+ * episode; every other layer and the gameplay effect still apply.
+ *
+ * `suppressScreenTreatment` suppresses **every** screen-wide layer for a fresh
+ * phase episode — the dim, split, activation surge, flash, vignette and the
+ * camera-filter driver — so the phase's gameplay effect (intangibility, ship
+ * ghost) still applies with no full-screen read. The teleport seam uses it for
+ * the teleport-arrival Phase Shift because the tunnel + camera cinematic is the
+ * screen-wide read there (producer post-review note, 2026-11-29: "remove the
+ * full screen effect"). Both default to `false`, so existing callers are
+ * unchanged; the suppressed layers' code and `PHASE_SHIFT_ENABLE_*` toggles are
+ * retained for a genuine Phase Shift activation.
  */
 export interface PhaseShiftJuiceUpdateOptions {
   skipFlash?: boolean;
+  suppressScreenTreatment?: boolean;
 }
 
 /**
@@ -359,6 +368,12 @@ export class PhaseShiftJuice {
   private vignette: Phaser.GameObjects.Graphics | null = null;
   /** Seconds elapsed since the current phase episode began (shimmer clock). */
   private elapsed = 0;
+  /**
+   * Whether the **current** episode was started with every screen layer
+   * suppressed (teleport-arrival Phase Shift). Decided on the rising edge and
+   * held for the episode, so a later call cannot retroactively add layers.
+   */
+  private screenTreatmentSuppressed = false;
 
   constructor(scene: Phaser.Scene, options: PhaseShiftJuiceOptions = {}) {
     this.scene = scene;
@@ -396,6 +411,15 @@ export class PhaseShiftJuice {
   }
 
   /**
+   * Whether the current episode suppresses **every** screen-wide layer (the
+   * teleport-arrival Phase Shift). Exposed so the seam and tests can assert the
+   * full-screen treatment never started while the gameplay phase still applies.
+   */
+  get isScreenTreatmentSuppressed(): boolean {
+    return this.screenTreatmentSuppressed;
+  }
+
+  /**
    * Advances the treatment for the current frame.
    *
    * @param active — whether Phase Shift is currently active.
@@ -403,22 +427,29 @@ export class PhaseShiftJuice {
    *   shimmer and the filter-driver ticks while the phase stays active.
    * @param options.skipFlash — when `true` and this call starts a fresh phase
    *   episode, the **full-screen flash layer is suppressed** for that episode
-   *   (all other layers and the gameplay effect still apply). Used by the
-   *   teleport-arrival Phase Shift so its own tunnel is the screen-wide read
-   *   (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJH0H00691PO). Ignored once a
+   *   (all other layers and the gameplay effect still apply). Ignored once a
    *   phase episode is already active (the flash decision is made on the edge).
+   * @param options.suppressScreenTreatment — when `true` and this call starts a
+   *   fresh phase episode, **every** screen-wide layer (dim, split, surge,
+   *   flash, vignette, camera filters) is suppressed for that episode; the
+   *   gameplay intangibility and ship ghost still apply. The teleport-arrival
+   *   Phase Shift uses it so the tunnel/camera cinematic is the only
+   *   screen-wide read. Ignored once a phase episode is already active.
    * @returns whether the treatment is applied after this call.
    */
   update(active: boolean, dt = 0, options: PhaseShiftJuiceUpdateOptions = {}): boolean {
     if (active && !this.active) {
       this.active = true;
       this.elapsed = 0;
-      this._apply(options.skipFlash === true);
+      this.screenTreatmentSuppressed = options.suppressScreenTreatment === true;
+      if (!this.screenTreatmentSuppressed) {
+        this._apply(options.skipFlash === true);
+      }
     } else if (!active && this.active) {
       this.active = false;
       this._clear();
     }
-    if (this.active && dt > 0) {
+    if (this.active && dt > 0 && !this.screenTreatmentSuppressed) {
       this.elapsed += dt;
       this._pulseShimmer();
       this._decayFlash(dt);
@@ -584,6 +615,7 @@ export class PhaseShiftJuice {
     this.flashRemainingMs = 0;
     this.vignette = null;
     this.elapsed = 0;
+    this.screenTreatmentSuppressed = false;
     // Exact teardown: the driver's clear() removes exactly the controllers
     // this juice owns, leaving any pre-existing camera filter untouched.
     this.filters?.clear();

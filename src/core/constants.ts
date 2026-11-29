@@ -446,26 +446,31 @@ export const TELEPORT_SAFE_RADIUS = SHIP_SIZE * 3;
 export const TELEPORT_TUNNEL_DEPTH = 50;
 
 /**
- * Length of the tunnel-grow phase (≈ 0.75 s — producer Q1 answer).
+ * Length of the tunnel-grow phase (seconds).
  *
  * During this phase the world slows to ¼ speed and the ship is not steerable;
  * the tunnel grows from zero length to its full destination length.
+ *
+ * Retimed by the producer's post-review note (2026-11-29, "slow everything
+ * down"): the original ≈ 0.75 s read as a blink, so the grow beat is now a
+ * deliberate ~1.8 s. The three durations are exported tunables so the pacing
+ * can be re-tuned without touching the seam.
  */
-export const TELEPORT_TUNNEL_GROW_PHASE_SECONDS = 0.75;
+export const TELEPORT_TUNNEL_GROW_PHASE_SECONDS = 1.8;
 
 /**
  * Length of the tunnel-transit phase (seconds).
  *
  * The ship travels the full tunnel at normal speed.
  */
-export const TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS = 0.4;
+export const TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS = 1.4;
 
 /**
  * Length of the tunnel-collapse phase (seconds).
  *
  * The tunnel collapses with a descending SFX tone.
  */
-export const TELEPORT_TUNNEL_COLLAPSE_PHASE_SECONDS = 0.25;
+export const TELEPORT_TUNNEL_COLLAPSE_PHASE_SECONDS = 1.0;
 
 /**
  * Total teleport-tunnel duration (seconds) — grow + transit + collapse.
@@ -581,6 +586,35 @@ export const TELEPORT_TUNNEL_RADIUS = SHIP_SIZE * 2;
  * real time (1×) so the ship reaches the destination predictably.
  */
 export const TELEPORT_GROW_TIME_SCALE = 0.25;
+
+/**
+ * Overall camera zoom reached during the teleport cinematic (1 = native).
+ *
+ * The shared seam eases the main camera from 1× to this zoom across the grow
+ * phase, holds it through transit and eases back to exactly 1× across the
+ * collapse, so the whole playfield is framed again before control returns
+ * (producer post-review note, 2026-11-29: "zoom in on the teleport action as it
+ * happens then zoom back out again to the full view"). The zoom is centred on
+ * the tunnel midpoint, clamped so the zoomed viewport never leaves the arena.
+ */
+export const TELEPORT_TUNNEL_ZOOM = 1.5;
+
+/**
+ * The large on-screen word shown for the whole teleport cinematic (grow,
+ * transit and collapse), per the producer's post-review note (2026-11-29).
+ */
+export const TELEPORT_TUNNEL_LABEL_TEXT = 'Teleporting';
+
+/** Render depth of the centred "Teleporting" label (above the tunnel, below
+ * the HUD at {@link HUD_DEPTH}). */
+export const TELEPORT_TUNNEL_LABEL_DEPTH = 120;
+
+/** Font size (px) of the "Teleporting" label at native camera zoom. */
+export const TELEPORT_TUNNEL_LABEL_FONT_PX = 64;
+
+/** Seconds the "Teleporting" label takes to fade in at the start of the
+ * sequence and to fade out before the sequence ends. */
+export const TELEPORT_TUNNEL_LABEL_FADE_SECONDS = 0.25;
 
 /**
  * Shared re-arm window (ms) after a shielded enemy's force field absorbs a

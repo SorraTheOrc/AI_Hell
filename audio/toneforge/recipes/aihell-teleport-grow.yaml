@@ -1,6 +1,7 @@
 # AI Hell cue: aihell-teleport-grow — sequenced teleport grow — triangle chirp
 # 180 to 1400 Hz plus a rising bandpass-noise swell (the wormhole opening).
-# Parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJLJ2000O7DG.
+# Parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJLJ2000O7DG. Retimed to the slowed
+# producer-reviewed grow beat (≈ 1.8 s) on 2026-11-29.
 version: "0.1"
 meta:
   name: aihell-teleport-grow
@@ -10,7 +11,7 @@ meta:
     - powerup
     - teleport
     - warp
-  duration: 0.75
+  duration: 1.8
 nodes:
   v0:
     kind: oscillator
@@ -23,15 +24,15 @@ nodes:
           time: 0
           value: 180
         - kind: exponentialRamp
-          time: 0.7
+          time: 1.7
           value: 1400
   e0:
     kind: envelope
     params:
-      attack: 0.02
-      decay: 0.2
+      attack: 0.03
+      decay: 0.3
       sustain: 0.7
-      release: 0.53
+      release: 1.47
   g0:
     kind: gain
     params:
@@ -53,15 +54,15 @@ nodes:
           time: 0
           value: 400
         - kind: exponentialRamp
-          time: 0.7
+          time: 1.7
           value: 3600
   e1:
     kind: envelope
     params:
-      attack: 0.02
-      decay: 0.2
+      attack: 0.03
+      decay: 0.3
       sustain: 0.6
-      release: 0.53
+      release: 1.47
   g1:
     kind: gain
     params:

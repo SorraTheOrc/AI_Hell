@@ -204,6 +204,47 @@ describe('PhaseShiftJuice — edge-triggered overlays', () => {
     expect(juice.flashRemaining).toBe(0);
   });
 
+  it('suppresses the entire screen treatment for a teleport-arrival activation', async () => {
+    const scene = await boot();
+    const registry: Phaser.GameObjects.GameObject[] = [];
+    const juice = new PhaseShiftJuice(scene, { registry });
+
+    // The teleport seam suppresses **every** screen-wide layer (producer
+    // post-review note, 2026-11-29: "remove the full screen effect") while the
+    // gameplay phase still applies.
+    expect(
+      juice.update(true, 0.016, { suppressScreenTreatment: true }),
+    ).toBe(true);
+    expect(juice.isActive).toBe(true);
+    expect(juice.isScreenTreatmentSuppressed).toBe(true);
+    expect(juice.activeOverlays).toHaveLength(0);
+    expect(registry).toHaveLength(0);
+    expect(juice.flashAlpha).toBe(0);
+    expect(juice.flashRemaining).toBe(0);
+
+    // It stays absent for the rest of the episode.
+    juice.update(true, 0.2, { suppressScreenTreatment: true });
+    expect(juice.activeOverlays).toHaveLength(0);
+    expect(juice.flashRemaining).toBe(0);
+  });
+
+  it('a genuine activation after a suppressed episode still gets the full treatment', async () => {
+    const scene = await boot();
+    const registry: Phaser.GameObjects.GameObject[] = [];
+    const juice = new PhaseShiftJuice(scene, { registry });
+
+    juice.update(true, 0.016, { suppressScreenTreatment: true });
+    expect(juice.activeOverlays).toHaveLength(0);
+    // Falling edge tears the suppressed episode down...
+    juice.update(false, 0.016);
+    expect(juice.isScreenTreatmentSuppressed).toBe(false);
+    // ...and a fresh genuine activation applies the layers and the flash.
+    juice.update(true, 0.016);
+    expect(juice.isScreenTreatmentSuppressed).toBe(false);
+    expect(juice.activeOverlays.length).toBeGreaterThan(0);
+    expect(juice.flashRemaining).toBeGreaterThan(0);
+  });
+
   it('ignores skipFlash once an episode is already active (decision is on the edge)', async () => {
     const scene = await boot();
     const registry: Phaser.GameObjects.GameObject[] = [];

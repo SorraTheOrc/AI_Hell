@@ -32,6 +32,7 @@ import {
   TELEPORT_TUNNEL_SWIRL_MIN_WIDTH,
   TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS,
   TELEPORT_TUNNEL_TRANSIT_START_SECONDS,
+  TELEPORT_TUNNEL_ZOOM,
 } from '../core/constants';
 import { bootScene, type BootedGame } from '../test/gameHarness';
 import {
@@ -43,8 +44,11 @@ import {
   planTeleportTunnel,
   resolveTeleportTunnelLayers,
   teleportTunnelAlpha,
+  teleportTunnelCameraProgress,
+  teleportTunnelLabelAlpha,
   teleportTunnelLengthProgress,
   teleportTunnelPhaseAt,
+  teleportTunnelView,
   type TeleportTunnel,
 } from './teleportTunnel';
 
@@ -116,8 +120,8 @@ describe('teleportTunnel — timeline is a single source of truth', () => {
     ).toBeCloseTo(TELEPORT_TUNNEL_DURATION_SECONDS, 10);
   });
 
-  it('fixes the grow phase at the producer-mandated ≈ 0.75 s', () => {
-    expect(TELEPORT_TUNNEL_GROW_PHASE_SECONDS).toBeCloseTo(0.75, 10);
+  it('fixes the grow phase at the producer-retimed ≈ 1.8 s (post-review slowing)', () => {
+    expect(TELEPORT_TUNNEL_GROW_PHASE_SECONDS).toBeCloseTo(1.8, 10);
   });
 });
 
@@ -194,8 +198,7 @@ describe('teleportTunnelLengthProgress — grow → hold → collapse', () => {
   });
 });
 
-describe('teleportTunnelAlpha — fade in, hold, fade out', () => {
-  it('is zero before the tunnel starts and after it completes', () => {
+describe('teleportTunnelAlpha — fade in, hold, fade out', () => {  it('is zero before the tunnel starts and after it completes', () => {
     expect(teleportTunnelAlpha(0)).toBe(0);
     expect(teleportTunnelAlpha(-1)).toBe(0);
     expect(teleportTunnelAlpha(Number.NaN)).toBe(0);
@@ -218,6 +221,141 @@ describe('teleportTunnelAlpha — fade in, hold, fade out', () => {
     expect(
       teleportTunnelAlpha(TELEPORT_TUNNEL_DURATION_SECONDS - 1e-6),
     ).toBeCloseTo(0, 2);
+  });
+});
+
+// ── Cinematic camera + label model ──────────────────────────────────
+
+describe('teleportTunnelCameraProgress — in, hold, out', () => {
+  it('starts and ends at the native full view', () => {
+    expect(teleportTunnelCameraProgress(0)).toBe(0);
+    expect(teleportTunnelCameraProgress(-1)).toBe(0);
+    expect(teleportTunnelCameraProgress(Number.NaN)).toBe(0);
+    expect(teleportTunnelCameraProgress(TELEPORT_TUNNEL_DURATION_SECONDS)).toBe(0);
+    expect(
+      teleportTunnelCameraProgress(TELEPORT_TUNNEL_DURATION_SECONDS + 10),
+    ).toBe(0);
+  });
+
+  it('rises monotonically to full zoom across grow', () => {
+    let last = -1;
+    for (let t = 0.01; t < TELEPORT_TUNNEL_TRANSIT_START_SECONDS; t += 0.01) {
+      const p = teleportTunnelCameraProgress(t);
+      expect(p).toBeGreaterThanOrEqual(last);
+      last = p;
+    }
+    expect(
+      teleportTunnelCameraProgress(TELEPORT_TUNNEL_TRANSIT_START_SECONDS - 1e-6),
+    ).toBeCloseTo(1, 5);
+  });
+
+  it('holds full zoom through transit and eases back through collapse', () => {
+    const mid =
+      (TELEPORT_TUNNEL_TRANSIT_START_SECONDS +
+        TELEPORT_TUNNEL_COLLAPSE_START_SECONDS) /
+      2;
+    expect(teleportTunnelCameraProgress(mid)).toBe(1);
+    expect(
+      teleportTunnelCameraProgress(TELEPORT_TUNNEL_DURATION_SECONDS - 1e-6),
+    ).toBeCloseTo(0, 5);
+    // Monotonically decreasing (backing out) across collapse.
+    let last = 2;
+    for (
+      let t = TELEPORT_TUNNEL_COLLAPSE_START_SECONDS;
+      t < TELEPORT_TUNNEL_DURATION_SECONDS;
+      t += 0.01
+    ) {
+      const p = teleportTunnelCameraProgress(t);
+      expect(p).toBeLessThanOrEqual(last);
+      last = p;
+    }
+  });
+});
+
+describe('teleportTunnelView — zoom in on the action, zoom out before resume', () => {
+  const W = 1280;
+  const H = 720;
+
+  it('frames the native full view at the start and the end', () => {
+    const start = teleportTunnelView(0, 100, 100, 400, 200, W, H);
+    expect(start.zoom).toBe(1);
+    expect(start.centerX).toBeCloseTo(W / 2, 10);
+    expect(start.centerY).toBeCloseTo(H / 2, 10);
+
+    const end = teleportTunnelView(
+      TELEPORT_TUNNEL_DURATION_SECONDS,
+      100,
+      100,
+      400,
+      200,
+      W,
+      H,
+    );
+    expect(end.zoom).toBe(1);
+    expect(end.centerX).toBeCloseTo(W / 2, 10);
+    expect(end.centerY).toBeCloseTo(H / 2, 10);
+  });
+
+  it('reaches the cinematic zoom and aims at the tunnel midpoint', () => {
+    const mid = teleportTunnelView(
+      TELEPORT_TUNNEL_TRANSIT_START_SECONDS,
+      400,
+      260,
+      800,
+      420,
+      W,
+      H,
+    );
+    expect(mid.zoom).toBeCloseTo(TELEPORT_TUNNEL_ZOOM, 10);
+    expect(mid.centerX).toBeCloseTo(600, 10);
+    expect(mid.centerY).toBeCloseTo(340, 10);
+  });
+
+  it('clamps the aim so the zoomed viewport never leaves the arena', () => {
+    // Aim at the far corner: the clamped centre must keep the view inside.
+    const view = teleportTunnelView(
+      TELEPORT_TUNNEL_TRANSIT_START_SECONDS,
+      0,
+      0,
+      0,
+      0,
+      W,
+      H,
+    );
+    const halfW = W / (2 * view.zoom);
+    const halfH = H / (2 * view.zoom);
+    expect(view.centerX).toBeGreaterThanOrEqual(halfW - 1e-9);
+    expect(view.centerX).toBeLessThanOrEqual(W - halfW + 1e-9);
+    expect(view.centerY).toBeGreaterThanOrEqual(halfH - 1e-9);
+    expect(view.centerY).toBeLessThanOrEqual(H - halfH + 1e-9);
+  });
+
+  it('is total: non-finite/zero world sizes fall back to the native view', () => {
+    expect(teleportTunnelView(1, 0, 0, 100, 100, 0, H)).toEqual({
+      zoom: 1,
+      centerX: 0,
+      centerY: 0,
+    });
+    expect(
+      teleportTunnelView(1, 0, 0, 100, 100, Number.NaN, H).zoom,
+    ).toBe(1);
+  });
+});
+
+describe('teleportTunnelLabelAlpha — faded in for the whole cinematic', () => {
+  it('fades in, holds and fades out before completion', () => {
+    expect(teleportTunnelLabelAlpha(0)).toBe(0);
+    expect(teleportTunnelLabelAlpha(-1)).toBe(0);
+    expect(teleportTunnelLabelAlpha(Number.NaN)).toBe(0);
+    expect(teleportTunnelLabelAlpha(TELEPORT_TUNNEL_DURATION_SECONDS)).toBe(0);
+    const mid =
+      (TELEPORT_TUNNEL_TRANSIT_START_SECONDS +
+        TELEPORT_TUNNEL_COLLAPSE_START_SECONDS) /
+      2;
+    expect(teleportTunnelLabelAlpha(mid)).toBe(1);
+    expect(
+      teleportTunnelLabelAlpha(TELEPORT_TUNNEL_DURATION_SECONDS - 1e-6),
+    ).toBeCloseTo(0, 3);
   });
 });
 

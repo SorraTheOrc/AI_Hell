@@ -61,6 +61,9 @@ import {
   SHIP_SIZE,
   TELEPORT_GROW_TIME_SCALE,
   TELEPORT_TUNNEL_COLLAPSE_START_SECONDS,
+  TELEPORT_TUNNEL_LABEL_DEPTH,
+  TELEPORT_TUNNEL_LABEL_FONT_PX,
+  TELEPORT_TUNNEL_LABEL_TEXT,
   TELEPORT_TUNNEL_TRANSIT_START_SECONDS,
 } from '../../core/constants';
 import { Player } from '../../entities/Player';
@@ -185,9 +188,12 @@ import { spawnSplitBurst } from '../../vfx/splitBurst';
 import { PhaseShiftJuice } from '../../vfx/phaseShiftJuice';
 import {
   createTeleportTunnel,
+  teleportTunnelLabelAlpha,
   teleportTunnelPhaseAt,
+  teleportTunnelView,
   type TeleportTunnel,
   type TeleportTunnelPhase,
+  type TeleportTunnelView,
 } from '../../vfx/teleportTunnel';
 import {
   playMineralCollectChimeSound,
@@ -481,6 +487,15 @@ export class CombatCoreScene<
     /** Whether the collapse SFX has fired (so it fires once, even on a big tick). */
     collapseSfxFired: boolean;
   } | null = null;
+  /**
+   * The centred "Teleporting" label shown for the whole teleport cinematic
+   * (grow, transit and collapse), created on the sequence's opening edge and
+   * destroyed when the sequence ends or is torn down (producer post-review
+   * note, 2026-11-29). Screen-space: it tracks the camera centre and is
+   * counter-scaled against the cinematic zoom so it stays legible at native
+   * size while the world zooms in.
+   */
+  private _teleportLabel: Phaser.GameObjects.Text | null = null;
   /**
    * Persistent shared Graphics that draws the orbiting Options pods. Created
    * lazily while the weapon is active and destroyed when it expires or the run
@@ -1158,11 +1173,14 @@ export class CombatCoreScene<
       registry: this.phaseShiftEffects,
     });
     // A teleport-arrival Phase Shift (granted by `consumeTeleport()` while the
-    // sequenced warp is in flight) suppresses only the full-screen phase flash —
-    // the tunnel is the screen-wide read there — while a genuine activation
-    // still flashes (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJH0H00691PO).
+    // sequenced warp is in flight) suppresses the **entire** screen-wide phase
+    // treatment — dim, split, surge, flash, vignette and camera filters — so the
+    // tunnel + camera cinematic is the only screen-wide read there. The gameplay
+    // intangibility and ship ghost still apply, and a genuine activation still
+    // gets the full treatment (producer post-review note, 2026-11-29: "remove the
+    // full screen effect"; code and `PHASE_SHIFT_ENABLE_*` toggles retained).
     this.phaseShiftJuice.update(this.getEffectsRegistry().isPhased, dt, {
-      skipFlash: this._teleportSequence !== null,
+      suppressScreenTreatment: this._teleportSequence !== null,
     });
   }
 
@@ -1207,6 +1225,18 @@ export class CombatCoreScene<
   }
 
   /**
+   * Whether a sequenced teleport is in flight right now.
+   *
+   * While true the ship is intangible for the whole cinematic
+   * ({@link CombatScene.isPlayerPhased} folds this in), the world runs at
+   * {@link CombatCoreScene.teleportTimeScale} during grow, and the shared
+   * cinematic (tunnel + camera zoom + "Teleporting" label) is live.
+   */
+  isTeleportSequenceActive(): boolean {
+    return this._teleportSequence !== null;
+  }
+
+  /**
    * Starts the shared sequenced warp from the ship's current position to
    * `destination`.
    *
@@ -1238,6 +1268,10 @@ export class CombatCoreScene<
       elapsedSeconds: 0,
       collapseSfxFired: false,
     };
+    // Show the centred "Teleporting" label for the whole cinematic and frame
+    // the opening beat (producer post-review note, 2026-11-29).
+    this._showTeleportLabel();
+    this._applyTeleportCinematic(this._teleportSequence);
     // The grow SFX fires once on the sequence's opening edge (parent
     // AH-0MWW50H0B002U6XU, slice AH-0MWWDJLJ2000O7DG). Headless-safe.
     playTeleportGrowSound();
@@ -1258,6 +1292,9 @@ export class CombatCoreScene<
     if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return;
     sequence.elapsedSeconds += dtSeconds;
     sequence.tunnel.update(dtSeconds);
+    // Advance the shared camera framing + label on the same real-time clock as
+    // the tunnel, so the cinematic cannot drift from the geometry.
+    this._applyTeleportCinematic(sequence);
 
     const phase = teleportTunnelPhaseAt(sequence.elapsedSeconds);
     // Fire the collapse SFX exactly once, when the sequence reaches its
@@ -1303,6 +1340,107 @@ export class CombatCoreScene<
     if (sequence === null) return;
     this._teleportSequence = null;
     sequence.tunnel.destroy();
+    this._destroyTeleportLabel();
+    this._resetTeleportCamera();
+  }
+
+  /**
+   * Applies the shared teleport cinematic for one frame: the camera framing
+   * (zoom + a clamped pan toward the tunnel midpoint) and the centred
+   * "Teleporting" label. Both are pure functions of the sequence clock, so the
+   * game and every gym frame the warp identically.
+   */
+  private _applyTeleportCinematic(sequence: {
+    readonly startX: number;
+    readonly startY: number;
+    readonly endX: number;
+    readonly endY: number;
+    readonly elapsedSeconds: number;
+  }): void {
+    const view = teleportTunnelView(
+      sequence.elapsedSeconds,
+      sequence.startX,
+      sequence.startY,
+      sequence.endX,
+      sequence.endY,
+      this.scale.width,
+      this.scale.height,
+    );
+    this._applyTeleportCameraView(view);
+    this._layoutTeleportLabel(view, sequence.elapsedSeconds);
+  }
+
+  /** Writes the resolved cinematic framing to the main camera (guarded). */
+  private _applyTeleportCameraView(view: TeleportTunnelView): void {
+    const camera = this.cameras?.main;
+    if (!camera) return;
+    if (typeof camera.setZoom === 'function') camera.setZoom(view.zoom);
+    if (typeof camera.centerOn === 'function') {
+      camera.centerOn(view.centerX, view.centerY);
+    }
+  }
+
+  /** Restores the main camera to the exact native full-arena view. */
+  private _resetTeleportCamera(): void {
+    const camera = this.cameras?.main;
+    if (!camera) return;
+    if (typeof camera.setZoom === 'function') camera.setZoom(1);
+    if (typeof camera.centerOn === 'function') {
+      camera.centerOn(this.scale.width / 2, this.scale.height / 2);
+    }
+  }
+
+  /**
+   * Creates the centred "Teleporting" label (idempotent: re-shows an existing
+   * one) at {@link TELEPORT_TUNNEL_LABEL_DEPTH}, above the tunnel and below the
+   * HUD. Headless-safe: a scene without `add.text` simply has no label.
+   */
+  private _showTeleportLabel(): void {
+    if (this._teleportLabel !== null) {
+      this._teleportLabel.setVisible(true);
+      return;
+    }
+    const add = this.add as
+      | { text?: (...args: unknown[]) => Phaser.GameObjects.Text }
+      | undefined;
+    if (!add || typeof add.text !== 'function') return;
+    this._teleportLabel = add
+      .text(
+        this.scale.width / 2,
+        this.scale.height / 2,
+        TELEPORT_TUNNEL_LABEL_TEXT,
+        {
+          fontFamily: 'monospace',
+          fontSize: `${TELEPORT_TUNNEL_LABEL_FONT_PX}px`,
+          fontStyle: 'bold',
+          color: '#a8f0ff',
+          stroke: '#0a1a33',
+          strokeThickness: 8,
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(TELEPORT_TUNNEL_LABEL_DEPTH);
+  }
+
+  /**
+   * Centres the label on the current camera framing and counter-scales it
+   * against the cinematic zoom so it stays at its designed on-screen size.
+   */
+  private _layoutTeleportLabel(
+    view: TeleportTunnelView,
+    elapsedSeconds: number,
+  ): void {
+    const label = this._teleportLabel;
+    if (label === null) return;
+    label.setPosition(view.centerX, view.centerY);
+    label.setScale(1 / view.zoom);
+    label.setAlpha(teleportTunnelLabelAlpha(elapsedSeconds));
+  }
+
+  /** Destroys the teleport label (safe to call when none exists). */
+  private _destroyTeleportLabel(): void {
+    this._teleportLabel?.destroy();
+    this._teleportLabel = null;
   }
 
   /**

@@ -12,7 +12,10 @@ import {
   PLAYER_RESPAWN_INVULNERABLE,
   TELEPORT_TUNNEL_DURATION_SECONDS,
   TELEPORT_TUNNEL_GROW_PHASE_SECONDS,
+  TELEPORT_TUNNEL_LABEL_DEPTH,
+  TELEPORT_TUNNEL_LABEL_TEXT,
   TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS,
+  TELEPORT_TUNNEL_ZOOM,
 } from '../../core/constants';
 import { Player } from '../../entities/Player';
 import { PlayerBullet, advanceAndCull } from '../../entities/PlayerBullet';
@@ -322,6 +325,12 @@ class StubCombatScene extends CombatScene<StubEnemy, StubBullet, StubDrop> {
   }
   runTickTeleportSequence(dt: number) {
     this._tickTeleportSequence(dt);
+  }
+  runUpdatePhaseShiftJuice(dt: number) {
+    this._updatePhaseShiftJuice(dt);
+  }
+  runIsTeleportSequenceActive() {
+    return this.isTeleportSequenceActive();
   }
   cancelTeleportSequence() {
     this._teardownTeleportSequence();
@@ -755,6 +764,91 @@ describe('CombatScene — shared combat core hook contract', () => {
       scene.runTeardownRunState();
       expect(scene.getTeleportPhase()).toBe('complete');
       expect(scene.teleportTimeScale()).toBe(1);
+    });
+
+    it('AC — zooms the camera in on the warp and restores the full view before completion', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      expect(scene.triggerTeleport()).toBe(true);
+
+      const camera = scene.cameras.main;
+      // Starts at the native full-arena view.
+      expect(camera.zoom).toBeCloseTo(1, 5);
+
+      // Halfway through grow the camera is already zooming in.
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5);
+      expect(camera.zoom).toBeGreaterThan(1);
+      expect(camera.zoom).toBeLessThanOrEqual(TELEPORT_TUNNEL_ZOOM);
+
+      // By transit it holds the cinematic zoom.
+      scene.runTickTeleportSequence(
+        TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5 + 1e-6,
+      );
+      expect(scene.getTeleportPhase()).toBe('transit');
+      expect(camera.zoom).toBeCloseTo(TELEPORT_TUNNEL_ZOOM, 5);
+
+      // The collapse brings the world back to exactly 1× **before** completion.
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS);
+      expect(scene.getTeleportPhase()).toBe('collapse');
+      scene.runTickTeleportSequence(
+        TELEPORT_TUNNEL_DURATION_SECONDS - TELEPORT_TUNNEL_GROW_PHASE_SECONDS - TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS - 1e-6,
+      );
+      expect(camera.zoom).toBeCloseTo(1, 3);
+    });
+
+    it('AC — shows a centred "Teleporting" label for the sequence and destroys it on completion', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      expect(scene.triggerTeleport()).toBe(true);
+
+      const findLabel = () =>
+        scene.children.list.find(
+          (object) =>
+            object instanceof Phaser.GameObjects.Text &&
+            object.text === TELEPORT_TUNNEL_LABEL_TEXT,
+        ) as Phaser.GameObjects.Text | undefined;
+
+      const label = findLabel();
+      expect(label).toBeDefined();
+      expect(label!.depth).toBe(TELEPORT_TUNNEL_LABEL_DEPTH);
+      expect(label!.visible).toBe(true);
+
+      // Full opacity through the middle of the cinematic.
+      scene.runTickTeleportSequence(
+        TELEPORT_TUNNEL_GROW_PHASE_SECONDS + TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS * 0.5,
+      );
+      expect(findLabel()!.alpha).toBeCloseTo(1, 5);
+
+      // Completion tears it down (no leaked label across a restart).
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS);
+      expect(scene.isTeleportSequenceActive()).toBe(false);
+      expect(findLabel()).toBeUndefined();
+    });
+
+    it('AC — the teleport-arrival Phase Shift suppresses the full screen treatment', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      expect(scene.triggerTeleport()).toBe(true);
+      expect(scene.effects.isPhased).toBe(true);
+
+      scene.runUpdatePhaseShiftJuice(0.016);
+      scene.runUpdatePhaseShiftJuice(0.016);
+      const juice = (
+        scene as unknown as {
+          phaseShiftJuice: {
+            isScreenTreatmentSuppressed: boolean;
+            activeOverlays: readonly unknown[];
+            flashRemaining: number;
+          } | null;
+        }
+      ).phaseShiftJuice;
+      expect(juice).not.toBeNull();
+      expect(juice!.isScreenTreatmentSuppressed).toBe(true);
+      expect(juice!.activeOverlays).toHaveLength(0);
+      expect(juice!.flashRemaining).toBe(0);
     });
   });
 
