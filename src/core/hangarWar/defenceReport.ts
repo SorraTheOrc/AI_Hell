@@ -315,8 +315,14 @@ export interface DefenceReportModel {
    * Built from the record's own {@link FrontierTickRecord.weakenedHex}
    * (AH-0MX2J3W6Z001X5NG), so the map and the report cannot drift and no
    * surface re-derives a figure — the fourth announcement line, sibling to
-   * {@link hexIncomeLine}. Absent for a won deployment, a notional/AI attack
-   * and an omitted input, which keeps those ticks byte-identical to today.
+   * {@link hexIncomeLine}. The rule is the shared `weakenedAggression` cap: the
+   * hex's aggression for the **following tick** is
+   * `max(0, attackTimeAggression − 1)`, floored at the campaign-level `0`. The
+   * input is a transient per-tick argument — never persisted, so there is no
+   * persistence-schema change — and the tick draws no RNG and reads no wall
+   * clock, so the seeded stream and every replay are unchanged. Absent for a
+   * won deployment, a notional/AI attack, a hex at the `0` floor and an omitted
+   * input, which keeps those ticks byte-identical to today.
    */
   readonly weakenedLine: string | null;
   /** The continue action's row key. */

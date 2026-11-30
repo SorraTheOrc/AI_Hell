@@ -653,7 +653,11 @@ export interface HexMapModel {
    * (`HEX WEAKENED: <hex> AGG <from> → <to>`) this landing carries, copied
    * straight from the report model's own `weakenedLine`; `null` when the tick
    * weakened nothing. The fourth announcement line (AH-0MX2J3W6Z001X5NG),
-   * sibling to {@link hexIncomeLine}.
+   * sibling to {@link hexIncomeLine}. The rule is the shared
+   * `weakenedAggression` cap — `max(0, attackTimeAggression − 1)` for the
+   * **following tick**, floored at `0` — fed by a transient, never-persisted
+   * per-tick argument (no schema field) with no RNG draw and no wall-clock
+   * read, so the seeded stream and every replay are unchanged.
    */
   readonly weakenedLine: string | null;
   /**

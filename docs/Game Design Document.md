@@ -3386,7 +3386,7 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   | Section | Holds |
   |---|---|
   | `WAR STATUS` | ring progress, frontier strength / beatable ceiling / in-reach count, hangar hull and banked minerals/cores |
-  | `LAST SORTIE` | the transient "what just happened" news — hangar-assault outcome and banked hex income, plus the thin run result / banked win bonus only on a landing with **no** sortie result (those two are folded into the results dialog when one is carried) — **only** when the landing carries news, never an empty box |
+  | `LAST SORTIE` | the transient "what just happened" news — hangar-assault outcome, banked hex income and the failed-attack `HEX WEAKENED: <hex> AGG <from> → <to>` line, plus the thin run result / banked win bonus only on a landing with **no** sortie result (those two are folded into the results dialog when one is carried) — **only** when the landing carries news, never an empty box |
   | `HANGAR WAR — HEX MAP` (the map) | the ring tiles, attack arrows and the hangar marker |
   | `SELECTED HEX` | the focused hex's full intel **and** its `ATTACK — FOCUSED HEX` row (the attack row is hidden, never moved, when the hex is in no attack) |
   | `CONTROLS` | the `READ THE MAP` legend, the keyboard hint line and the `◀ HANGAR` row |
@@ -4063,6 +4063,24 @@ One **between-sortie frontier tick** runs when a deployment ends:
    seeded draw passes the **70 % attack chance** — one held, attackable hex is
    attacked.
 
+**A lost sortie weakens the hex it attacked** (AH-0MX2J3RET00715E5) — the
+partial-progress promise that now ships. A tick told that the just-ended sortie
+attacked a hex and **lost** caps that hex at one point below its **attack-time**
+aggression, `max(0, attackTimeAggression − 1)`, for the **following tick**, so
+the retry faces a weaker defender. The floor is the campaign-level minimum `0`:
+a hex already at `0` stays at `0` and announces nothing, and the cap never
+**raises** a hex the conserving redistribution already took further down (it is
+a cap, not an assignment). The input is one more **transient per-tick
+argument** derived from the deployment (`failedAttackHexId`), consumed and never
+persisted, so there is **no new persistence-schema change**; `null`, omitted and
+an unknown id all reproduce today's payload and record byte-for-byte. No other
+hex moves, **no RNG is drawn and no wall clock is read**, so the seeded stream
+(and every attack around it) is unchanged and a replay is exact. **Accepted approximation (assumption A1):** the weakening is a **next-tick reading**, not
+persisted attrition — a second tick with no failed sortie carries no cap, and
+the next redistribution restores the hex's strength-derived budget ("the
+defenders you killed are replaced"). Only the **defeat** path qualifies: a won
+deployment, a notional/AI attack and an abandoned run pass nothing.
+
 An attack is always launched from an **unheld neighbouring hex of the same
 ring**, and the record names it: that is the design's answerability rule, since
 the player can go and defeat that neighbour to stop the pressure. **An attacked
@@ -4135,6 +4153,12 @@ map renders it on its one integrated view without re-deriving a single figure:
   **effective** rating the comparison actually used, beside the bot's stored
   rating — so a hold that *depended* on the bonus is distinguishable from an
   unmodified hold.
+- **The failed-attack weakening** (AH-0MX2J3RET00715E5): a lost sortie's hex is
+  announced in `LAST SORTIE` as
+  `HEX WEAKENED: <hex> AGG <from> → <to>`, with the tick's own attack-time and
+  post-tick figures, so the player sees the retry is cheaper. A hex already at
+  the floor `0` is never weakened and announces no `0 → 0` line, and the line
+  appears only when the cap actually lowered the hex.
 - A **quiet tick** (a secured ring) draws no arrows and shows an explicit "no
   hex was attacked" line in the panel rather than an empty map beat, so the
   attract demo can never stall on it.

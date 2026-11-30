@@ -10,6 +10,13 @@
  * deliberate docs greps — structure and required terms only, never prose
  * wording — serving the same purpose as `src/outerLoopCandidatesDocs.test.ts`
  * and `src/scenes/core/gymParityDocs.test.ts`.
+ *
+ * It also guards the docs for the failed-attack weakening rule (the partial
+ * progress promise, AH-0MX2J43SD0089YEB): the `HEX WEAKENED: <hex> AGG <from>
+ * → <to>` news line and the `max(0, attackTimeAggression − 1)` rule (next-tick
+ * reading, floor `0`, transient input, no RNG/wall clock) are pinned in the
+ * GDD, the Candidate D document, `docs/GYM_PARITY.md` and the README
+ * announcement list, so the wording cannot drift from the shipped tick.
  */
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
@@ -32,6 +39,31 @@ const ROLLED_IN_DOCS: ReadonlyArray<[string, string]> = [
   ['docs/GYM_PARITY.md', GYM_PARITY],
   ['docs/dev/gameplay-capture.md', GAMEPLAY_CAPTURE],
 ];
+
+/** The §8.2 section body for `#### The defence resolver and the frontier tick` (up to the next `####`). */
+const gddFrontierTickSection = (): string => {
+  const heading = /^####\s+The defence resolver and the frontier tick\s*$/im.exec(GDD);
+  if (!heading || heading.index === undefined) return '';
+  const rest = GDD.slice(heading.index + heading[0].length);
+  const nextHeading = /\n####\s/.exec(rest);
+  return nextHeading ? rest.slice(0, nextHeading.index) : rest;
+};
+
+/** Candidate D's `### States` body (up to the next `###`). */
+const candidateDStatesSection = (): string => {
+  const candidate = /^##\s+Candidate D\s*[—–-]\s*Hangar War\s*$/im.exec(OUTER_LOOP);
+  if (!candidate || candidate.index === undefined) return '';
+  const candidateRest = OUTER_LOOP.slice(candidate.index + candidate[0].length);
+  const nextCandidate = /\n##\s+/.exec(candidateRest);
+  const body = nextCandidate
+    ? candidateRest.slice(0, nextCandidate.index)
+    : candidateRest;
+  const heading = /^###\s+States\s*$/im.exec(body);
+  if (!heading || heading.index === undefined) return '';
+  const rest = body.slice(heading.index + heading[0].length);
+  const nextHeading = /\n###\s/.exec(rest);
+  return nextHeading ? rest.slice(0, nextHeading.index) : rest;
+};
 
 /** The §8.2 section body for `#### The defence report` (up to the next `####`). */
 const gddDefenceReportSection = (): string => {
@@ -125,6 +157,60 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(GDD).toMatch(/balance knob/i);
     expect(OUTER_LOOP).toMatch(/per-tick arithmetic rule over the region's holdings/i);
     expect(OUTER_LOOP).toMatch(/10 × (its |hex )?aggression/i);
+  });
+
+  it('README lists the failed-attack weakening line in the LAST SORTIE news', () => {
+    // The announcement list names the line the map draws verbatim.
+    expect(README).toContain('HEX WEAKENED: <hex> AGG <from> → <to>');
+  });
+
+  it('GDD §8.2 records the failed-attack weakening rule (next tick, floor, transient, pure)', () => {
+    const section = gddFrontierTickSection();
+    expect(section.trim().length).toBeGreaterThan(0);
+    // The rule: exactly one point off the attack-time aggression, floor at 0.
+    expect(section).toMatch(/max\(0, attackTimeAggression − 1\)/);
+    expect(section).toMatch(/attack-time/i);
+    expect(section).toMatch(/floor/i);
+    // The promise is a next-tick reading, not persisted attrition.
+    expect(section).toMatch(/following tick/i);
+    // The input is transient: no payload field, no persistence-schema change.
+    expect(section).toMatch(/transient/i);
+    expect(section).toMatch(/no (new )?persistence-schema change/i);
+    // No RNG and no wall clock keeps the seeded stream/replay exact.
+    expect(section).toMatch(/no RNG/i);
+    expect(section).toMatch(/no wall clock/i);
+    // Assumption A1 is recorded as an accepted approximation.
+    expect(section).toMatch(/accepted approximation \(assumption A1\)/i);
+  });
+
+  it('GDD §8.2 documents the HEX WEAKENED news line on the rolled-in report', () => {
+    const section = gddDefenceReportSection();
+    expect(section).toContain('HEX WEAKENED: <hex> AGG <from> → <to>');
+  });
+
+  it('OUTER_LOOP Candidate D *States* records the shipped partial-progress rule', () => {
+    const states = candidateDStatesSection();
+    expect(states.trim().length).toBeGreaterThan(0);
+    expect(states).toMatch(/max\(0, attackTimeAggression − 1\)/);
+    expect(states).toMatch(/following tick/i);
+    expect(states).toMatch(/floor/i);
+    expect(states).toContain('HEX WEAKENED: <hex> AGG <from> → <to>');
+  });
+
+  it('OUTER_LOOP Candidate D *New systems required* names the weakening in the frontier clock', () => {
+    // The frontier-aggression-clock row owns the per-tick rule.
+    expect(OUTER_LOOP).toMatch(
+      /\| \*\*Frontier aggression clock\*\* \|[^\n]*failed-attack weakening/i,
+    );
+    expect(OUTER_LOOP).toMatch(
+      /\| \*\*Frontier aggression clock\*\* \|[^\n]*max\(0, attackTimeAggression − 1\)/,
+    );
+  });
+
+  it('GYM_PARITY records the weakened-hex rule, its floor and the line', () => {
+    expect(GYM_PARITY).toMatch(/max\(0, attackTimeAggression − 1\)/);
+    expect(GYM_PARITY).toMatch(/floor/i);
+    expect(GYM_PARITY).toContain('HEX WEAKENED: <hex> AGG <from> → <to>');
   });
 
   it('gameplay-capture documents two Hangar War capture targets and the map landing', () => {
