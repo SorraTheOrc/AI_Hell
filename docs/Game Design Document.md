@@ -3619,8 +3619,9 @@ an upgrade row, not a dead `OWNED` one. The row shows its current permanent
 level and the priced next-level action (`UPGRADE · 150 min`), rendered
 **disabled** with its price and shortfall (`UPGRADE · 150 min — NEED 40 min`)
 when the fleet cannot pay, and `MAX` once it reaches the shared ceiling. A
-purchase spends the hangar's two currencies and raises the permanent level by
-exactly one; the rules are pure (`costToUpgrade` / `buyUpgrade` in
+purchase spends the hangar's **minerals only** (cores are the price of a first
+acquisition, never a level upgrade) and raises the permanent level by exactly
+one; the rules are pure (`costToUpgrade` / `buyUpgrade` in
 `src/core/hangarWar/hangarEconomy.ts`, beside `canBuy`/`buy`) and the scene owns
 no purchase logic. Buying a level is player-action only: the attract booth still
 buys the cheapest useful **unlock**, never an upgrade (and never a power-up,
@@ -3629,7 +3630,7 @@ see A1 above).
 **This is distinct from the run path.** A run also raises permanent levels —
 the hold-full reward and the shared permanent grant — but those are
 **run-scoped** and die with the ship. The hangar purchase is the **persistent**
-economy: it is paid for with banked minerals/cores between sorties, survives the
+economy: it is paid for with banked minerals between sorties, survives the
 run, and is carried into the next deployment.
 
 - **One shared ceiling (producer Q1 = (a), 2026-11-15).**
@@ -3645,8 +3646,11 @@ run, and is carried into the next deployment.
   Life) have no permanent level, so they are refused `non-upgradeable` and their
   rows render exactly as before; charge purchases stay out of scope.
 - **Deterministic price.** The next level costs `100` minerals plus `50` per
-  current level, plus one core every two levels — both currencies at once, on
-  the shipped two-currency `HangarPrice`. Ring gating already applied at
+  current level, with **no core component** — a level upgrade is minerals-only,
+  on the shipped two-currency `HangarPrice` type (its `cores` is always `0`).
+  Cores remain the price of the build's first-acquisition purchases (a hull, a
+  new weapon/modifier/power-up), so an upgrade never competes with unlocking a
+  new kind for the rare currency. Ring gating already applied at
   purchase, so the upgrade branch does not re-gate.
 - **Persistence and the deploy grant.** Bought levels live in the same versioned
   `ai_hell_hangar_war` payload (`hangar.weaponLevels` / `hangar.powerUpLevels`),

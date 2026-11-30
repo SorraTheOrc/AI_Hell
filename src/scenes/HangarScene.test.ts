@@ -2719,14 +2719,26 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
   });
 
   it('prices the next level from the level the fleet has bought (rising curve)', () => {
-    // The one pure rule prices the step: 100 + 50 × level minerals, gaining a
-    // core every second level. A bought level 2 therefore prices level 3.
+    // The one pure rule prices the step: 100 + 50 × level minerals, with no
+    // core component (cores are the first-acquisition price). A bought level 2
+    // therefore prices level 3 at 200 min.
     const row = rowFor(upgradedPayload(2), 'spread');
     expect(row.level).toBe(2);
-    expect(row.upgradePriceLabel).toBe('200 min · 1 cores');
-    expect(row.actionLabel).toBe('UPGRADE · 200 min · 1 cores');
-    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 200 min · 1 cores');
+    expect(row.upgradePriceLabel).toBe('200 min');
+    expect(row.actionLabel).toBe('UPGRADE · 200 min');
+    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 200 min');
     expect(row.actionable).toBe(true);
+
+    // Level 3 prices the next step at 250 min, still minerals-only. Funded so
+    // the row is affording (the default payload banks 240 min).
+    const levelThreePayload = upgradedPayload(3);
+    levelThreePayload.hangar.bankedMinerals = 10_000;
+    const levelThree = rowFor(levelThreePayload, 'spread');
+    expect(levelThree.level).toBe(3);
+    expect(levelThree.upgradePriceLabel).toBe('250 min');
+    expect(levelThree.actionLabel).toBe('UPGRADE · 250 min');
+    expect(levelThree.label).toBe('Spread — LV 3/5 — UPGRADE · 250 min');
+    expect(levelThree.actionable).toBe(true);
   });
 
   it('disables an unaffordable upgrade visibly, carrying the price and the shortfall (AC2)', () => {
@@ -2742,17 +2754,17 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     );
   });
 
-  it('reports a two-currency shortfall exactly as the purchase rows do', () => {
-    // Level 2 prices 200 min · 1 cores; the fleet holds 150 min and no cores.
+  it('reports a minerals-only shortfall exactly as the purchase rows do', () => {
+    // Level 2 prices 200 min; the fleet holds 150 min, so the shortfall is
+    // minerals-only — an upgrade never reports a core segment.
     const payload = clonePayload(BROKE_PAYLOAD);
     payload.hangar.weaponLevels = [{ id: 'spread', level: 2 }];
     payload.hangar.bankedMinerals = 150;
 
     const row = rowFor(payload, 'spread');
     expect(row.state).toBe('upgrade-unaffordable');
-    expect(row.actionLabel).toBe(
-      'UPGRADE · 200 min · 1 cores — NEED 50 min / 1 cores',
-    );
+    expect(row.actionLabel).toBe('UPGRADE · 200 min — NEED 50 min');
+    expect(row.actionLabel).not.toContain('cores');
     expect(row.actionable).toBe(false);
   });
 
@@ -2821,7 +2833,7 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     expect(row.kind).toBe('power-up');
     expect(row.state).toBe('upgradable');
     expect(row.level).toBe(2);
-    expect(row.actionLabel).toBe('UPGRADE · 200 min · 1 cores');
+    expect(row.actionLabel).toBe('UPGRADE · 200 min');
     expect(row.actionable).toBe(true);
   });
 
@@ -2856,7 +2868,7 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
       .unlockRows.find((entry) => entry.id === 'spread')!;
     expect(row.level).toBe(2);
     expect(row.state).toBe('upgrade-unaffordable');
-    expect(row.actionLabel).toBe('UPGRADE · 200 min · 1 cores — NEED 110 min');
+    expect(row.actionLabel).toBe('UPGRADE · 200 min — NEED 110 min');
     expect(scene.getRows().find((entry) => entry.key === 'buy:spread')!.actionable)
       .toBe(false);
   });

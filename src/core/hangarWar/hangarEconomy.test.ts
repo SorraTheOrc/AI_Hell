@@ -33,11 +33,12 @@ import {
   createDefaultPayload,
 } from './hangarWarStore';
 import * as hangarEconomyModule from './hangarEconomy';
-import type { DeployedShip, HangarState } from './types';
+import type { DeployedShip, HangarState, SavedShipBuild } from './types';
 import {
   CORE_MINERAL_EQUIVALENT,
   DEFENDER_UPGRADE_WEIGHTS,
   MAX_PERMANENT_LEVEL,
+  applySavedBuild,
   buy,
   buyUpgrade,
   consumeDeployedShip,
@@ -1267,12 +1268,14 @@ describe('snapshotDefenderUpgrades — clean rows for storage', () => {
 //     salvage (exact shortfall reported, nothing spent).
 //   Precedence: `unknown` → `non-upgradeable` → `unowned` → `capped` →
 //   `unaffordable` (the most fundamental reason first, like `canBuy`).
-// - **Price.** A deterministic two-currency price for the next level of an
-//   owned level-bearing kind, strictly rising per level toward the shared
+// - **Price.** A deterministic **minerals-only** price for the next level of
+//   an owned level-bearing kind, strictly rising per level toward the shared
 //   `MAX_PERMANENT_LEVEL` ceiling (parent AC1: "rising per level toward the
-//   shared max-permanent-level ceiling"). The ceiling is ONE authored number
-//   read by the run-path offer and the hangar economy (producer Q1 = (a)) —
-//   no parallel copy exists; these tests read the constant, never a literal.
+//   shared max-permanent-level ceiling"). Cores are the first-acquisition
+//   price: an upgrade step is never core-gated. The ceiling is ONE authored
+//   number read by the run-path offer and the hangar economy (producer
+//   Q1 = (a)) — no parallel copy exists; these tests read the constant, never
+//   a literal.
 // - **Buy.** `buyUpgrade` spends the reported price and raises the kind's
 //   permanent level by **exactly one** (C2 AC4), returning a fresh hangar and
 //   a fresh level snapshot.
@@ -1433,12 +1436,53 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     expect(check.ok).toBe(true);
     expect(check.reason).toBeNull();
     expect(check.shortfall).toEqual({ minerals: 0, cores: 0 });
-    // A two-currency price in the existing conventions: non-negative integers.
+    // A price in the existing conventions: non-negative integers, but the
+    // upgrade step is minerals-only — cores stay the first-acquisition price.
     expect(Number.isInteger(check.price.minerals)).toBe(true);
     expect(Number.isInteger(check.price.cores)).toBe(true);
     expect(check.price.minerals).toBeGreaterThanOrEqual(0);
-    expect(check.price.cores).toBeGreaterThanOrEqual(0);
+    expect(check.price.cores).toBe(0);
     expect(purchaseWeight(check.price)).toBeGreaterThan(0);
+  });
+
+  it('prices every purchasable level of an owned weapon and power-up in minerals only (AC: cores === 0)', () => {
+    const costToUpgrade = pendingUpgradeRuleContract.costToUpgrade;
+    expect(costToUpgrade).toBeDefined();
+    const ceiling = pendingUpgradeRuleContract.MAX_PERMANENT_LEVEL!;
+    const weaponHangar = hangarWith({ ...RICH });
+    const powerUpHangar = hangarWith({ ...RICH });
+
+    // Every purchasable level is priced with zero cores, while the minerals
+    // stay on the shipped 100 + 50 × currentLevel curve: a base level 1 step
+    // costs 150, level 2 -> 200, level 3 -> 250, … (the core component never
+    // gates a level upgrade; cores are the first-acquisition price).
+    for (let level = 1; level < ceiling; level += 1) {
+      const expectedMinerals = 100 + 50 * level;
+
+      const weaponCheck = costToUpgrade!(
+        weaponHangar,
+        'spread',
+        levelsOf([['spread', level]]),
+        context,
+      );
+      expect(weaponCheck.ok, `weapon level ${level}`).toBe(true);
+      expect(weaponCheck.price.cores, `weapon level ${level}`).toBe(0);
+      expect(weaponCheck.price.minerals, `weapon level ${level}`).toBe(
+        expectedMinerals,
+      );
+
+      const powerUpCheck = costToUpgrade!(
+        powerUpHangar,
+        'bomb',
+        levelsOf([], [['bomb', level]]),
+        context,
+      );
+      expect(powerUpCheck.ok, `power-up level ${level}`).toBe(true);
+      expect(powerUpCheck.price.cores, `power-up level ${level}`).toBe(0);
+      expect(powerUpCheck.price.minerals, `power-up level ${level}`).toBe(
+        expectedMinerals,
+      );
+    }
   });
 
   it('reports a deterministic price for an owned level-bearing power-up too (AC1)', () => {
@@ -1603,11 +1647,13 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     // One level: 2 → 3, and the untouched power-up row is unchanged.
     expect(result.levels.weapons).toEqual([{ id: 'spread', level: 3 }]);
     expect(result.levels.powerUps).toEqual([{ id: 'bomb', level: 1 }]);
-    // The spent price is exactly what costToUpgrade reported.
+    // The spent price is exactly what costToUpgrade reported, in minerals only.
     expect(result.spent).toEqual(check.price);
-    // Both currencies are deducted from the fresh hangar; ownership is unchanged.
+    expect(result.spent.cores).toBe(0);
+    // Minerals are deducted from the fresh hangar; cores are untouched and
+    // ownership is unchanged.
     expect(result.hangar.bankedMinerals).toBe(hangar.bankedMinerals - check.price.minerals);
-    expect(result.hangar.bankedCores).toBe(hangar.bankedCores - check.price.cores);
+    expect(result.hangar.bankedCores).toBe(hangar.bankedCores);
     expect(result.hangar.unlockedWeapons).toEqual(hangar.unlockedWeapons);
     expect(result.hangar.activeLoadout).toEqual(hangar.activeLoadout);
   });
@@ -1631,13 +1677,58 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     expect(brokeResult.hangar.bankedMinerals).toBe(0);
     expect(brokeResult.hangar.bankedCores).toBe(0);
 
-    // Partial shortfall: only the missing amount is reported per currency.
+    // Partial shortfall: only the missing minerals are reported — an upgrade
+    // never reports a core shortfall.
     const partlyCheck = costToUpgrade!(partly, 'spread', levels, context);
     expect(partlyCheck).toMatchObject({ ok: false, reason: 'unaffordable' });
     expect(partlyCheck.shortfall).toEqual({
       minerals: Math.max(0, partlyCheck.price.minerals - 10),
-      cores: partlyCheck.price.cores,
+      cores: 0,
     });
+  });
+
+  it('spends minerals only on an upgrade, leaving bankedCores unchanged (AC)', () => {
+    const buyUpgrade = pendingUpgradeRuleContract.buyUpgrade;
+    expect(buyUpgrade).toBeDefined();
+    // Level 2 → 3 is the step the old curve charged a core for (one core every
+    // two levels), so it is the strongest witness that upgrades no longer
+    // consume the rare currency.
+    const hangar = hangarWith({ bankedMinerals: 10_000, bankedCores: 7 });
+    const levels = levelsOf([['spread', 2]]);
+
+    const result = buyUpgrade!(hangar, 'spread', levels, context);
+
+    expect(result.ok).toBe(true);
+    expect(result.spent.cores).toBe(0);
+    expect(result.hangar.bankedCores).toBe(7);
+    expect(result.hangar.bankedMinerals).toBe(
+      hangar.bankedMinerals - result.spent.minerals,
+    );
+    expect(result.levels.weapons).toEqual([{ id: 'spread', level: 3 }]);
+  });
+
+  it('counts zero cores for level top-ups in the saved-build planner (minerals-only rule)', () => {
+    // Every part is already owned, so the build needs only the captured level
+    // top-ups. The planner's shortfall must be minerals-only: cores are
+    // required only for the build's first-acquisition purchases.
+    const hangar = hangarWith({ bankedMinerals: 0, bankedCores: 0 });
+    const build: SavedShipBuild = {
+      id: 'top-up-only',
+      name: 'Top-up only',
+      hullId: DEFAULT_HULL_ID,
+      startingWeapons: [DEFAULT_STARTING_WEAPON_ID],
+      modifiers: [],
+      weaponLevels: [{ id: 'spread', level: 3 }],
+    };
+
+    const result = applySavedBuild(hangar, build, context);
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('unaffordable');
+    // Two top-up steps (1 → 2 = 150 min, 2 → 3 = 200 min) and no purchase, so
+    // the whole shortfall is the mineral amount — never a core.
+    expect(result.shortfall.minerals).toBe(150 + 200);
+    expect(result.shortfall.cores).toBe(0);
   });
 
   it('refuses an id that is neither a shipped weapon nor a power-up as unknown (AC2)', () => {

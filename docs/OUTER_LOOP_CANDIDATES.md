@@ -927,8 +927,10 @@ hangar survives — that is what winning this hell looks like.
 
 > **Design of record — the hangar is the permanent-upgrade source (AH-0MWHW4ALS0039JFU).**
 > An already-owned **level-bearing weapon** can be bought up one permanent level
-> at a time with banked minerals/cores (`costToUpgrade`/`buyUpgrade` in
-> `src/core/hangarWar/hangarEconomy.ts`; GDD §8.2 *Buying permanent levels*).
+> at a time with banked **minerals only** (`costToUpgrade`/`buyUpgrade` in
+> `src/core/hangarWar/hangarEconomy.ts`; GDD §8.2 *Buying permanent levels*) —
+> an upgrade never spends cores, which stay the price of the build's
+> first-acquisition purchases.
 > This is the fleet's **persistent** upgrade path and it is distinct from the
 > run's **in-run** pickup/hold-full path, whose permanent component dies with
 > the ship. Two producer decisions fix the rule: the ceiling is the **one
@@ -1358,7 +1360,9 @@ shipped build:
 - **Two prices, one table.** A new weapon kind pays the catalogue's purchase price
   and enters at level 1; an already-carried weapon rises one level for the
   separate, authored **per-level** upgrade price (`BOT_WEAPON_UPGRADE_PRICES`,
-  producer Q9 = B), so the two prices tune independently.
+  producer Q9 = B), so the two prices tune independently. The per-level rows are
+  **minerals-only** (cores stay the first-acquisition price); spending is
+  otherwise from the hangar wallet.
 - **Spend from the hangar wallet, never the fleet.** A purchase spends exactly
   the displayed price from `HangarState.bankedMinerals`/`bankedCores`; the
   bot gets the entry, the fleet does not (no owned-set change, no active

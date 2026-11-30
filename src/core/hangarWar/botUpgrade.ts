@@ -87,15 +87,19 @@ const ZERO_PRICE: HangarPrice = Object.freeze({ minerals: 0, cores: 0 });
  * 1), so the two prices can be tuned independently — this is the one
  * documented pricing table and the balance knob the item's risk notes name.
  *
- * A conservative progression: slightly cheaper than the catalogue's new-kind
- * prices (an upgrade is a smaller increment of power), rising toward the cap.
+ * Like the hangar's shared upgrade curve, every row is **minerals-only**: a
+ * level upgrade never spends mini-boss cores, which remain the price of a
+ * first acquisition (a new kind, a re-hull or a fresh training). The mineral
+ * amounts are a conservative progression — slightly cheaper than the
+ * catalogue's new-kind prices (an upgrade is a smaller increment of power),
+ * rising toward the cap.
  */
 export const BOT_WEAPON_UPGRADE_PRICES: Readonly<Record<number, HangarPrice>> =
   Object.freeze({
     2: Object.freeze({ minerals: 45, cores: 0 }),
-    3: Object.freeze({ minerals: 90, cores: 1 }),
-    4: Object.freeze({ minerals: 150, cores: 2 }),
-    5: Object.freeze({ minerals: 220, cores: 3 }),
+    3: Object.freeze({ minerals: 90, cores: 0 }),
+    4: Object.freeze({ minerals: 150, cores: 0 }),
+    5: Object.freeze({ minerals: 220, cores: 0 }),
   });
 
 /**
