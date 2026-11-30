@@ -2251,6 +2251,49 @@ describe('HexMapScene', () => {
       ).toBe(true);
     });
 
+    it('draws the failed-attack weakened line inside last-sortie', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({
+          weakenedHex: {
+            hexId: 'hex-held',
+            attackTimeAggression: 3,
+            aggression: 2,
+          },
+        }),
+        storage: null,
+      });
+
+      const weakened = findTextStartingWith(scene, 'HEX WEAKENED');
+      // Copied verbatim from the record through the report and the map model,
+      // never recomputed by the renderer.
+      expect(weakened.text).toBe('HEX WEAKENED: hex-held AGG 3 → 2');
+      expect(scene.getWeakenedLine()).toBe(weakened.text);
+      expect(insideSection(weakened, 'last-sortie')).toBe(true);
+    });
+
+    it('shows last-sortie when the only news is the weakening', async () => {
+      // A quiet tick (no attacks, no income) that weakened a hex still has one
+      // piece of news, so the section must appear.
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({
+          attacks: [],
+          weakenedHex: {
+            hexId: 'hex-frontier',
+            attackTimeAggression: 5,
+            aggression: 4,
+          },
+        }),
+        storage: null,
+      });
+
+      expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
+      expect(scene.getWeakenedLine()).toBe(
+        'HEX WEAKENED: hex-frontier AGG 5 → 4',
+      );
+    });
+
     it('sizes the last-sortie panel from its worst-case content budget', async () => {
       const rect = HEX_MAP_SECTION_RECTS['last-sortie'];
 
@@ -2269,7 +2312,14 @@ describe('HexMapScene', () => {
       // massed assault, drawn with deliberately wide numbers.
       const scene = await bootMap({
         payload: attackPayload(),
-        record: attackRecord({ hexIncome: 999999 }),
+        record: attackRecord({
+          hexIncome: 999999,
+          weakenedHex: {
+            hexId: 'hex-frontier',
+            attackTimeAggression: 99,
+            aggression: 98,
+          },
+        }),
         won: true,
         score: 999999,
         winBonusMinerals: 999999,
@@ -2281,11 +2331,12 @@ describe('HexMapScene', () => {
 
       // Every block the renderer draws, with the budget slot it lands in
       // (`LAST_SORTIE_LINE_BUDGET` is in draw order: run result, win bonus,
-      // hex income, assault sub-heading, assault body).
+      // hex income, weakened hex, assault sub-heading, assault body).
       const drawn = [
         { label: 'run result', text: scene.getRunLine()!, fontSizePx: 13 },
         { label: 'win bonus', text: scene.getWinBonusLine()!, fontSizePx: 11 },
         { label: 'hex income', text: scene.getHexIncomeLine()!, fontSizePx: 11 },
+        { label: 'weakened hex', text: scene.getWeakenedLine()!, fontSizePx: 11 },
         { label: 'assault sub-heading', text: 'HANGAR ASSAULT', fontSizePx: 10 },
         { label: 'assault body', text: scene.getAssaultText(), fontSizePx: 11 },
       ];
@@ -2313,6 +2364,7 @@ describe('HexMapScene', () => {
       expect(screenText(scene)).not.toContain(LAST_SORTIE_HEADING);
       expect(screenText(scene)).not.toContain('RUN:');
       expect(screenText(scene)).not.toContain('WIN BONUS');
+      expect(screenText(scene)).not.toContain('HEX WEAKENED');
       expect(screenText(scene)).not.toContain('HANGAR ASSAULT');
       expect(scene.getAssaultText()).toBe('');
     });

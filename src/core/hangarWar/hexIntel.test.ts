@@ -1154,6 +1154,38 @@ describe('hex map model — the banked held-hex income line (AH-0MWL8CDGN005878A
   });
 });
 
+describe('hex map model — the weakened hex line (AH-0MX2J3W6Z001X5NG)', () => {
+  it("copies the report's weakened line onto the map model verbatim", () => {
+    const model = buildAttackModel(
+      attackPayload(),
+      recordWith([recordAttack()], {
+        weakenedHex: {
+          hexId: 'hex-frontier',
+          attackTimeAggression: 3,
+          aggression: 2,
+        },
+      }),
+    );
+
+    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 3 → 2');
+  });
+
+  it('carries no line when the record weakened nothing', () => {
+    const model = buildAttackModel(
+      attackPayload(),
+      recordWith([recordAttack()]),
+    );
+
+    expect(model.weakenedLine).toBeNull();
+  });
+
+  it('is absent on a map entered without a tick record', () => {
+    const model = buildAttackModel(attackPayload());
+
+    expect(model.weakenedLine).toBeNull();
+  });
+});
+
 describe('hex map model — the hangar assault surface (AH-0MWEZZA4E0081NJ5)', () => {
   /** Jitter disabled, so the assault arithmetic is exact. */
   const NO_JITTER: FrontierTuning = {

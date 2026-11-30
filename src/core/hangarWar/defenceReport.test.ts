@@ -849,3 +849,98 @@ describe('buildDefenceReport — the banked held-hex income (AH-0MWL8CDGN005878A
     ).toBe('HEX INCOME BANKED: +12 MINERALS');
   });
 });
+
+/**
+ * The weakened-hex announcement after a failed attack (AH-0MX2J3W6Z001X5NG).
+ *
+ * The shipped tick publishes the weakening additively on its record
+ * (`FrontierTickRecord.weakenedHex`, AH-0MX2J3RET00715E5), so the report builds
+ * the game's own `HEX WEAKENED: <hex> AGG <from> → <to>` line straight from
+ * those figures and adds **no** build option and no re-derivation (the
+ * `hexIncomeLine` precedent, not the win bonus's). A record that carries no
+ * weakening publishes no line, so a quiet tick and a win landing stay
+ * byte-identical to today.
+ */
+describe('buildDefenceReport — the weakened hex announcement (AH-0MX2J3W6Z001X5NG)', () => {
+  it("announces the weakening from the record's own figures", () => {
+    const model = buildDefenceReport(
+      makePayload(),
+      makeRecord([], {
+        weakenedHex: {
+          hexId: 'hex-frontier',
+          attackTimeAggression: 8,
+          aggression: 7,
+        },
+      }),
+    );
+
+    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 8 → 7');
+  });
+
+  it('carries no line when the record weakened nothing', () => {
+    const model = buildDefenceReport(makePayload(), makeRecord([]));
+
+    expect(model.weakenedLine).toBeNull();
+  });
+
+  it('copies the record figures instead of re-deriving them from the payload', () => {
+    // The payload's own aggression is deliberately different from the record's,
+    // so a line built from the ring instead of the record would fail loudly.
+    const model = buildDefenceReport(
+      makePayload({
+        ring: {
+          ringIndex: 1,
+          hexes: [
+            hex('hex-held', 1, 0, { held: true, aggression: 0 }),
+            hex('hex-frontier', 0, 1, { aggression: 2 }),
+          ],
+        },
+      }),
+      makeRecord([], {
+        weakenedHex: {
+          hexId: 'hex-frontier',
+          attackTimeAggression: 9,
+          aggression: 8,
+        },
+      }),
+    );
+
+    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 9 → 8');
+  });
+
+  it('is independent of the win bonus and the banked income lines', () => {
+    // A single tick can bank a win bonus, bank income and weaken a hex; each
+    // line is its own field, so none shadows another.
+    const model = buildDefenceReport(
+      makePayload(),
+      makeRecord([], {
+        hexIncome: 180,
+        weakenedHex: {
+          hexId: 'hex-held',
+          attackTimeAggression: 3,
+          aggression: 2,
+        },
+      }),
+      winBonusReportOptions(250),
+    );
+
+    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-held AGG 3 → 2');
+    expect(model.hexIncomeLine).toBe('HEX INCOME BANKED: +180 MINERALS');
+    expect(model.winBonusLine).toBe('WIN BONUS BANKED: +250 MINERALS');
+  });
+
+  it('normalises hostile record figures to non-negative integers', () => {
+    const model = buildDefenceReport(
+      makePayload(),
+      makeRecord([], {
+        weakenedHex: {
+          hexId: 'hex-frontier',
+          attackTimeAggression: 5.9,
+          aggression: -1,
+        },
+      }),
+    );
+
+    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 5 → 0');
+  });
+});
