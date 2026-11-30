@@ -4720,9 +4720,17 @@ export class PlayScene extends CombatScene<
    * that hex either way. `hexId` is `null` for a `null` target, which is exactly
    * today's behaviour.
    *
+   * `failedAttackHexId` names the hex the **lost** sortie attacked
+   * (AH-0MX2J3XXQ006ZTSC): the tick then caps that hex at
+   * `max(0, attack-time aggression − 1)`, so the persisted war carries the
+   * weakened hex the map and the next deployment show. The win path and the
+   * arcade run pass nothing, keeping their ticks byte-identical to today.
+   *
    * @returns the tick's payload/clock/record, or `null` for the arcade run.
    */
-  private _resolveBetweenSortieTick(): FrontierTickResult | null {
+  private _resolveBetweenSortieTick(
+    failedAttackHexId: string | null = null,
+  ): FrontierTickResult | null {
     if (!this.hangarWarDeployment) return null;
     const payload = this._hangarWarPayload();
     const result = runFrontierTick(payload, {
@@ -4732,6 +4740,9 @@ export class PlayScene extends CombatScene<
       // An attacked hex defends, it does not attack: the hex this sortie is
       // attacking may not launch this tick's attack.
       playerAttackingHexId: this.hangarWarDeployment?.hexId ?? null,
+      // A lost sortie weakens its target: the tick caps it one point below its
+      // attack-time aggression. `null` on a win and the arcade run.
+      failedAttackHexId,
     });
     this._saveHangarWarPayload(result.payload);
     // The tick banks the held-hex mineral income into the persistent balance
@@ -6232,7 +6243,16 @@ export class PlayScene extends CombatScene<
       // way the map payload is this run's final war state.
       const pendingTick = this.pendingBetweenSortieTick;
       this.pendingBetweenSortieTick = null;
-      const tick = pendingTick ?? this._resolveBetweenSortieTick();
+      // A lost deployment weakens the hex it attacked (AH-0MX2J3XXQ006ZTSC):
+      // the tick caps that hex one point below its attack-time aggression, so
+      // the persisted war the map shows carries the easier hex. A win already
+      // resolved its tick before the capture (`pendingTick`), and the arcade
+      // run has no deployment, so both pass nothing.
+      const tick =
+        pendingTick ??
+        this._resolveBetweenSortieTick(
+          won ? null : this.hangarWarDeployment.hexId,
+        );
       const wasDemo = this.demoMode;
       if (wasDemo) {
         this.demoMode = false;

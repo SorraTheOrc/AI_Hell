@@ -34,6 +34,12 @@ import {
 } from '../core/hangarWar/hangarWarStore';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../core/hangarWar/types';
+import { resolveDeploymentDefeat } from '../core/hangarWar/captureCycle';
+import {
+  frontierClockFor,
+  runFrontierTick,
+} from '../core/hangarWar/hexDefence';
+import { aggressionScenario } from '../core/hangarWar/__fixtures__/aggressionScenarios';
 import { RULES_STORAGE_KEY } from '../core/rules';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import { grantPermanentWeapon } from '../powerups/choiceReward';
@@ -46,6 +52,7 @@ import type { WeaponId } from '../utils/weapons';
 import { createDefaultPayload } from '../core/hangarWar/hangarWarStore';
 import { GameOverScene } from './GameOverScene';
 import { MenuScene } from './MenuScene';
+import { PauseScene } from './PauseScene';
 import {
   PlayScene,
   VICTORY_TRANSITION_HOLD_MS,
@@ -150,6 +157,7 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
       PlayScene,
       GameOverScene,
       MenuScene,
+      PauseScene,
       HexMapScene,
       // The landing's post-battle results dialog (AH-0MWMGPV420013MGB).
       HexCombatResultScene,
@@ -755,5 +763,184 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
         forfeited,
       });
     },
+  );
+
+  /**
+   * The post-defeat payload the loss tick sees: the flown ship is spent, so
+   * the tick runs against the minimum-strength starter fleet.
+   */
+  function postDefeatPayload(
+    payload: HangarWarPayload,
+    deployment: HangarWarDeployment,
+  ): HangarWarPayload {
+    return resolveDeploymentDefeat(payload, {
+      salvage: {
+        runId: 'test-run',
+        checkpointId: 'test-checkpoint',
+        minerals: 0,
+        cores: 0,
+      },
+      ship: {
+        hullId: deployment.hullId,
+        startingWeapons: deployment.startingWeapons,
+        modifiers: deployment.modifiers,
+      },
+    }).payload;
+  }
+
+  /**
+   * A ring hex the post-defeat tick's failed-attack cap actually lowers: the
+   * redistribution must leave it above `attack-time aggression − 1`, or the
+   * cap is a no-op and nothing is published.
+   */
+  function weakenableHexId(
+    payload: HangarWarPayload,
+    deployment: HangarWarDeployment,
+  ): string | null {
+    const postDefeat = postDefeatPayload(payload, deployment);
+    for (const hex of postDefeat.ring.hexes) {
+      const tick = runFrontierTick(postDefeat, {
+        clock: frontierClockFor(postDefeat),
+        playerAttackingHexId: hex.id,
+        failedAttackHexId: hex.id,
+      });
+      if (tick.record.weakenedHex !== undefined) return hex.id;
+    }
+    return null;
+  }
+
+  it(
+    'AC — a losing deployment weakens its target hex in the persisted war',
+    async () => {
+      const payload = aggressionScenario(1);
+      // Probe the deployment's ship so the post-defeat payload is exact, then
+      // pick a hex the cap can lower.
+      const probe = buildHangarDeployment(payload, {
+        hexId: payload.ring.hexes[0].id,
+        seed: 24680,
+      });
+      const targetHexId = weakenableHexId(payload, probe);
+      expect(
+        targetHexId,
+        'the fixture must carry a hex the cap can lower',
+      ).not.toBeNull();
+      const deployment = buildHangarDeployment(payload, {
+        hexId: targetHexId!,
+        seed: 24680,
+      });
+      saveHangarWarPayload(payload);
+      const scene = await bootPlay({ hangarWar: deployment });
+
+      (scene as unknown as { _finishRun(won: boolean): void })._finishRun(
+        false,
+      );
+      await advanceGame(scene.game, 200);
+
+      const map = scene.game.scene.getScene(
+        HEX_MAP_SCENE_KEY,
+      ) as HexMapScene | null;
+      expect(map, 'the loss must land on the hex map').not.toBeNull();
+
+      // The tick names the weakened hex and the map announces it.
+      const record = map!.getRecord();
+      expect(record).not.toBeNull();
+      expect(
+        record!.weakenedHex,
+        'the loss tick must publish the weakening',
+      ).toBeDefined();
+      expect(record!.weakenedHex!.hexId).toBe(targetHexId);
+      expect(record!.weakenedHex!.aggression).toBeLessThan(
+        record!.weakenedHex!.attackTimeAggression,
+      );
+      expect(map!.getWeakenedLine()).toBe(
+        `HEX WEAKENED: ${targetHexId} AGG ${record!.weakenedHex!.attackTimeAggression} → ${record!.weakenedHex!.aggression}`,
+      );
+
+      // The persisted war carries the weakened hex the map shows.
+      const stored = loadHangarWarPayload();
+      expect(stored).not.toBeNull();
+      const storedHex = stored!.ring.hexes.find(
+        (hex) => hex.id === targetHexId,
+      )!;
+      expect(storedHex.aggression).toBe(record!.weakenedHex!.aggression);
+    },
+    30_000,
+  );
+
+  it(
+    'AC — a winning deployment does not weaken any hex',
+    async () => {
+      const payload = fieldedPayload();
+      // The same ring-end setup the winning-capture test uses, so the win
+      // actually runs the capture cycle and its between-sortie tick.
+      payload.ring.hexes.unshift({
+        id: 'hex-0',
+        q: 1,
+        r: -1,
+        held: true,
+        aggression: 3,
+        defender: { hullId: 'hull-2', defenceRating: 60, bankedMinerals: 0 },
+        bossDefeated: true,
+        grantedWeapon: null,
+      });
+      const deployment = buildHangarDeployment(payload, { seed: 24680 });
+      saveHangarWarPayload(payload);
+      const scene = await bootPlay({ hangarWar: deployment });
+
+      winLiveDeployment(scene);
+      await advanceGame(scene.game, VICTORY_TRANSITION_HOLD_MS + 500);
+
+      const map = scene.game.scene.getScene(
+        HEX_MAP_SCENE_KEY,
+      ) as HexMapScene | null;
+      expect(map, 'the win must land on the hex map').not.toBeNull();
+
+      // The win path passes nothing, so the shared tick publishes no weakening.
+      const record = map!.getRecord();
+      expect(record).not.toBeNull();
+      expect(record!.weakenedHex).toBeUndefined();
+      expect(map!.getWeakenedLine()).toBeNull();
+    },
+    30_000,
+  );
+
+  it(
+    'AC — the arcade run leaves the war payload byte-identical',
+    async () => {
+      const payload = fieldedPayload();
+      saveHangarWarPayload(payload);
+      const scene = await bootPlay({ hangarWar: null });
+
+      expect(scene.isHangarWarRun()).toBe(false);
+      (scene as unknown as { _finishRun(won: boolean): void })._finishRun(
+        false,
+      );
+      await advanceGame(scene.game, 200);
+
+      // The arcade run resolves no frontier tick, so no hex's aggression moves.
+      expect(loadHangarWarPayload()).toEqual(payload);
+    },
+    30_000,
+  );
+
+  it(
+    'AC — quitting a deployment leaves every hex’s aggression byte-identical',
+    async () => {
+      const payload = fieldedPayload();
+      saveHangarWarPayload(payload);
+      const scene = await bootPlay({ hangarWar: DEPLOYMENT });
+
+      // Quit-to-menu stops the run without `_finishRun`, so no between-sortie
+      // tick runs and no hex is weakened: only a settled loss qualifies.
+      scene.scene.launch('PauseScene', { origin: 'PlayScene' });
+      await advanceGame(scene.game, 200);
+      const pause = scene.game.scene.getScene('PauseScene') as PauseScene;
+      pause.quitToMenu();
+      await advanceGame(scene.game, 200);
+
+      expect(scene.game.scene.isActive('PlayScene')).toBe(false);
+      expect(loadHangarWarPayload()).toEqual(payload);
+    },
+    30_000,
   );
 });
