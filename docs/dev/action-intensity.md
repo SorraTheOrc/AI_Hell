@@ -498,8 +498,28 @@ The planner:
 4. writes the edit as an OpenTimelineIO 0.16.0 document,
    `<dir>/promo.otio`, which `vidc render --timeline` compiles.
 
+**Filling the arc from a fresh machine.** A corpus that cannot fill every band
+starts a **fill loop** (`fillIntensityArc` in `scripts/render-promo.mjs`)
+instead of failing outright: it records additional gameplay runs into `--dir`
+(programmatically through `scripts/capture-gameplay.mjs`'s exported
+`runCapture`, never by shelling out to `npm run capture`), re-plans after each
+batch of one run per missing band, and renders only once the arc is fillable.
+The attempt is bounded by `--max-runs` (default 10) and `--max-wall-clock <ms>`
+(default 30 minutes); when either is spent the planner's own per-band
+`needs Xs, longest available Ys` error is printed and no render is spawned.
+Every attempt prints, per band, the required seconds, the longest available
+seconds and the deficit, taken verbatim from the shortfall entries. Recording is
+**additive** — each batch writes a fresh, collision-checked
+`promo-fill-…` stem, so pre-existing captures are never deleted or overwritten
+(and a re-run of the same timestamped stem is bumped rather than clobbered).
+`--dry-run` reports the per-band deficits and how many runs the first batch
+would record, then writes nothing, records nothing and spawns no `vidc` — so it
+still works on a machine with no `vidc` installed.
+
 The arc is the command's **only** behaviour — there is no flag that selects,
-tunes or disables it. The bands, thresholds and targets live in one config
+tunes or disables it. The fill-loop flags bound *how much gameplay is recorded
+to reach* the arc; they do not select, tune or disable it. The bands,
+thresholds and targets live in one config
 object, `DEFAULT_INTENSITY_ARC_CONFIG` in `scripts/intensity-arc.mjs`, and are
 retuned by editing that object (a plain Node script, no rebuild).
 

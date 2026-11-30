@@ -35,6 +35,29 @@
  * - Clip order is arc order, never filename order.
  * - The promo is shorter than the summed footage: 34 s by design.
  *
+ * ## Recording until the arc is fillable (AH-0MX2I9R9I003RJZB)
+ *
+ * A fresh machine has no corpus, so planning the arc used to fail immediately
+ * and the producer had to loop `npm run capture` by hand. The command now runs
+ * a **fill loop** unless the corpus already fills the arc:
+ *
+ * 1. plan (unchanged); a fillable corpus renders immediately and records
+ *    nothing (AC1);
+ * 2. on an `IntensityArcShortfallError`, record one additional run per missing
+ *    band into `--dir`, re-plan, and repeat until the plan succeeds (AC2);
+ * 3. bound the attempt with `--max-runs` / `--max-wall-clock`, then fail with
+ *    the planner's own per-band `needs Xs, longest available Ys` message and
+ *    spawn no render (AC3);
+ * 4. `--dry-run` reports the deficits and how many runs the first batch would
+ *    record without recording, writing or spawning anything (AC5).
+ *
+ * The arc itself remains the only behaviour — the new flags bound the fill
+ * attempt, they do not select or tune the arc. Recording is additive: the loop
+ * only writes fresh, collision-checked stems into `--dir` and never deletes or
+ * overwrites an existing capture (AC4). Capture is driven programmatically
+ * through `scripts/capture-gameplay.mjs`'s exported `runCapture`, never by
+ * shelling out to `npm run capture`.
+ *
  * ## No video knowledge here
  *
  * AI_Hell owns no FFmpeg/VP9/Opus logic (AH-0MWOUY9IK004QWCU): this script only
@@ -45,8 +68,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
@@ -92,6 +115,20 @@ export const DEFAULT_FADE_DURATION = String(
   Math.round(DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds * 1000),
 );
 
+/**
+ * Default bound on gameplay runs the fill loop may record before failing with
+ * the planner's per-band shortfall (AH-0MX2I9R9I003RJZB). A handful of full
+ * runs fills every band on a fresh machine; the wall-clock budget is the real
+ * guard on slow hardware, so both defaults are deliberately conservative.
+ */
+export const DEFAULT_PROMO_MAX_RUNS = 10;
+
+/**
+ * Default wall-clock budget for the fill loop, in milliseconds (30 minutes).
+ * Bounds the attempt even when `--max-runs` would permit more on a slow host.
+ */
+export const DEFAULT_PROMO_MAX_WALL_CLOCK_MS = 30 * 60 * 1000;
+
 /** Usage text printed by `--help` and on a usage error. */
 export const USAGE_TEXT = `Usage: node scripts/render-promo.mjs [options]
 
@@ -106,6 +143,11 @@ hatch: \`vidc render --dir <dir> --output <file>\`.
 Only captures with a recorded action-intensity series take part. A capture
 with no <stem>.action.jsonl, a header-only/sample-less series, or a missing or
 approximate <stem>.capture.json join anchor is skipped with a warning.
+
+When the corpus cannot fill the arc the command records additional gameplay
+runs into --dir, re-plans after each batch and then renders. That fill loop is
+bounded by --max-runs and --max-wall-clock. There is still no flag that selects,
+tunes or disables the arc.
 
 Options:
   --dir <path>            directory of captures to plan from (default: "capture-output")
@@ -126,7 +168,13 @@ Options:
                           arc less than one sample step (100 ms) longer than
                           34 s; the value forwarded to vidc is unchanged
   --overwrite             overwrite the MP4 when it already exists
-  --dry-run               print the arc plan and the vidc argv; write nothing
+  --max-runs <n>          fill loop: maximum gameplay runs to record before
+                          failing with the per-band shortfall (default: 10)
+  --max-wall-clock <ms>   fill loop: wall-clock budget in milliseconds
+                          (default: 1800000, i.e. 30 min)
+  --dry-run               print the fill plan (when the arc is short) or the
+                          arc plan and the vidc argv; record nothing, write
+                          nothing and spawn nothing
   --json                  emit vidc's JSON summary
   --vidc <path>           vidc executable (default: $VIDC_BIN or "vidc")
   -h, --help              display this help
@@ -155,6 +203,8 @@ export function parseArgs(argv = []) {
     resolution: null,
     fps: null,
     fadeDuration: DEFAULT_FADE_DURATION,
+    maxRuns: DEFAULT_PROMO_MAX_RUNS,
+    maxWallClockMs: DEFAULT_PROMO_MAX_WALL_CLOCK_MS,
     overwrite: false,
     dryRun: false,
     json: false,
@@ -205,6 +255,14 @@ export function parseArgs(argv = []) {
         options.vidc = takeValue(index, '--vidc');
         index += 1;
         break;
+      case '--max-runs':
+        options.maxRuns = takeValue(index, '--max-runs');
+        index += 1;
+        break;
+      case '--max-wall-clock':
+        options.maxWallClockMs = takeValue(index, '--max-wall-clock');
+        index += 1;
+        break;
       case '--overwrite':
         options.overwrite = true;
         break;
@@ -241,6 +299,24 @@ export function parseArgs(argv = []) {
       `Invalid --fade-duration ${JSON.stringify(options.fadeDuration)}: give a non-negative number of milliseconds.`,
     );
   }
+  const maxRuns = Number(options.maxRuns);
+  if (!/^\d+$/.test(String(options.maxRuns)) || !Number.isSafeInteger(maxRuns)) {
+    throw new UsageError(
+      `Invalid --max-runs ${JSON.stringify(options.maxRuns)}: give a non-negative integer.`,
+    );
+  }
+  options.maxRuns = maxRuns;
+  const maxWallClockMs = Number(options.maxWallClockMs);
+  if (
+    !/^\d+(\.\d+)?$/.test(String(options.maxWallClockMs)) ||
+    !Number.isFinite(maxWallClockMs) ||
+    maxWallClockMs < 0
+  ) {
+    throw new UsageError(
+      `Invalid --max-wall-clock ${JSON.stringify(options.maxWallClockMs)}: give a non-negative number of milliseconds.`,
+    );
+  }
+  options.maxWallClockMs = maxWallClockMs;
 
   return options;
 }
@@ -482,12 +558,292 @@ export function runVidc(argv, deps = {}) {
   return { code: result.status ?? 1, error: null };
 }
 
+/** Formats a seconds value for the fill loop's per-band progress lines. */
+function formatProgressSeconds(value) {
+  return `${Number(value).toFixed(3)}s`;
+}
+
+/**
+ * The per-band progress line the fill loop prints for every attempt (AC6).
+ *
+ * Each line quotes exactly what the planner's shortfall entries carry — the
+ * required seconds, the longest contiguous window available and the deficit
+ * between them — so a producer can see which band keeps the arc short.
+ *
+ * @param {ReadonlyArray<{ band: string, requiredSeconds: number, longestAvailableSeconds: number }>} shortfalls
+ * @param {number} attempt
+ * @returns {string}
+ */
+export function formatShortfallProgress(shortfalls, attempt) {
+  const lines = [
+    `[promo] fill attempt ${attempt}: arc short of ${Math.max(shortfalls.length, 1)} band(s)`,
+  ];
+  for (const entry of shortfalls) {
+    const deficit = Math.max(
+      0,
+      Number(entry.requiredSeconds) - Number(entry.longestAvailableSeconds),
+    );
+    lines.push(
+      `  ${String(entry.band).padEnd(9)} ` +
+        `needs ${formatProgressSeconds(entry.requiredSeconds)}, ` +
+        `longest available ${formatProgressSeconds(entry.longestAvailableSeconds)}, ` +
+        `deficit ${formatProgressSeconds(deficit)}`,
+    );
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * A warning sink that emits each distinct message once.
+ *
+ * The fill loop re-plans after every batch, and each plan re-ingests the same
+ * corpus, so an unusable capture would otherwise warn on every attempt. A
+ * newly recorded capture that is skipped still produces a new message, so no
+ * real warning is lost.
+ *
+ * @param {(message: string) => void} write
+ * @returns {(message: string) => void}
+ */
+function createDedupingWarn(write) {
+  const seen = new Set();
+  return (message) => {
+    if (seen.has(message)) return;
+    seen.add(message);
+    write(message);
+  };
+}
+
+/** `demo.webm` → `demo-1.webm` (mirrors capture-gameplay's batch naming). */
+function withIndexSuffix(filePath, index) {
+  const extension = extname(filePath);
+  const stem = extension ? filePath.slice(0, -extension.length) : filePath;
+  return `${stem}-${index}${extension}`;
+}
+
+/**
+ * The exact file paths `capture:promo`'s own batch naming would write for a
+ * base stem (mirrors `resolveOutputPaths` in `scripts/capture-gameplay.mjs`:
+ * `count === 1` keeps the bare name, otherwise each path gains `-<n>` before
+ * its extension).
+ *
+ * @param {string} base
+ * @param {number} count
+ * @returns {string[]}
+ */
+function fillOutputPaths(base, count) {
+  if (count <= 1) return [base];
+  return Array.from({ length: count }, (_, index) => withIndexSuffix(base, index + 1));
+}
+
+/**
+ * Returns a fill-loop output base whose resolved paths are all free.
+ *
+ * AC4: the fill loop is additive. A re-run in the same millisecond (or a
+ * re-run of a timestamped stem already on disk) must never overwrite a file,
+ * so a taken base is bumped (`…-a1.webm` → `…-a1-2.webm`) until every path the
+ * batch would write is free. The predicate and the resolver are injected so
+ * the behaviour is unit-testable without touching the filesystem.
+ *
+ * @param {string} outputBase
+ * @param {number} [count]
+ * @param {{ exists?: (path: string) => boolean, resolveOutputPaths?: (base: string, count: number) => string[] }} [deps]
+ * @returns {string}
+ */
+export function uniqueCaptureOutputBase(outputBase, count = 1, deps = {}) {
+  const exists = deps.exists ?? (() => false);
+  const resolveOutputPaths = deps.resolveOutputPaths ?? fillOutputPaths;
+  if (!resolveOutputPaths(outputBase, count).some((path) => exists(path))) {
+    return outputBase;
+  }
+  const extension = extname(outputBase);
+  const stem = extension ? outputBase.slice(0, -extension.length) : outputBase;
+  let suffix = 2;
+  for (;;) {
+    const candidate = `${stem}-${suffix}${extension}`;
+    if (!resolveOutputPaths(candidate, count).some((path) => exists(path))) {
+      return candidate;
+    }
+    suffix += 1;
+  }
+}
+
+/**
+ * Records one batch of gameplay runs into the capture directory.
+ *
+ * The default capture runner is imported lazily so `--dry-run`, `--help` and
+ * the planner-only tests never pull in Vite/Playwright. Capture is driven
+ * programmatically through `runCapture` (never by shelling out to `npm run
+ * capture`), with a fresh, collision-checked output base inside `--dir` so the
+ * batch is additive (AC4).
+ *
+ * @param {{ count: number, outputBase: string }} params
+ * @returns {Promise<number>} the number of runs attempted.
+ */
+async function defaultRecordRuns({ count, outputBase }) {
+  const { parseCaptureArgs, runCapture, resolveOutputPaths } = await import(
+    './capture-gameplay.mjs'
+  );
+  const base = uniqueCaptureOutputBase(outputBase, count, {
+    exists: existsSync,
+    resolveOutputPaths,
+  });
+  await runCapture({ ...parseCaptureArgs([]), output: base, count });
+  return count;
+}
+
+/**
+ * The fill loop: plan the arc, record missing footage, re-plan, then render
+ * (AH-0MX2I9R9I003RJZB).
+ *
+ * Plans first (AC1: a fillable corpus records nothing). On a
+ * `IntensityArcShortfallError` it prints the per-band deficit (AC6), records
+ * one fresh run per missing band into `--dir` (AC2), re-plans after the batch
+ * and repeats. `--max-runs` / `--max-wall-clock` bound the attempt; when either
+ * is spent the planner's own error is re-thrown unchanged (AC3), so `main`
+ * prints the familiar `needs Xs, longest available Ys` detail and spawns no
+ * render. `--dry-run` stops after the first shortfall with the deficits and the
+ * batch size it would record, recording/writing/spawning nothing (AC5).
+ *
+ * The planner and the capture runner are injected, so the whole loop is
+ * hermetic: no test boots a browser, records a clip or invokes ffmpeg.
+ *
+ * @param {ReturnType<typeof parseArgs>} options
+ * @param {{
+ *   plan?: (options: object) => ReturnType<typeof planPromo>,
+ *   recordRuns?: (args: { count: number, attempt: number, outputBase: string, shortfalls: object[], options: object }) => Promise<unknown>,
+ *   now?: () => number,
+ *   stderr?: Pick<NodeJS.WriteStream,'write'>,
+ *   readdirSyncImpl?: typeof readdirSync,
+ *   readFile?: (filePath: string) => string,
+ * }} [deps]
+ * @returns {Promise<{
+ *   status: 'filled'|'dry-run-short',
+ *   planned: ReturnType<typeof planPromo>|null,
+ *   attempts: number,
+ *   runsRecorded: number,
+ *   shortfalls: Array<object>,
+ *   wouldRecordRuns: number,
+ * }>}
+ */
+export async function fillIntensityArc(options, deps = {}) {
+  const stderr = deps.stderr ?? process.stderr;
+  const now = deps.now ?? (() => Date.now());
+  const recordRuns = deps.recordRuns ?? defaultRecordRuns;
+  const warn = createDedupingWarn((message) => stderr.write(`${message}\n`));
+  const plan =
+    deps.plan ?? ((planOptions) => planPromo(planOptions, { ...deps, warn }));
+
+  const startedAt = now();
+  let runsRecorded = 0;
+  let attempts = 0;
+
+  for (;;) {
+    attempts += 1;
+    let planned;
+    try {
+      planned = plan(options);
+    } catch (error) {
+      if (!(error instanceof IntensityArcShortfallError)) throw error;
+      const shortfalls = Array.isArray(error.shortfalls) ? error.shortfalls : [];
+      stderr.write(formatShortfallProgress(shortfalls, attempts));
+
+      const remainingRuns = Math.max(0, options.maxRuns - runsRecorded);
+      // One run per missing band, capped by the run budget. Capture cannot
+      // target a band, so this is a conservative batch size rather than a
+      // band-specific capture request.
+      const batchSize = Math.min(Math.max(shortfalls.length, 1), remainingRuns);
+
+      if (options.dryRun) {
+        return {
+          status: 'dry-run-short',
+          planned: null,
+          attempts,
+          runsRecorded,
+          shortfalls,
+          wouldRecordRuns: batchSize,
+        };
+      }
+
+      const elapsedMs = now() - startedAt;
+      if (remainingRuns <= 0 || options.maxWallClockMs - elapsedMs <= 0) {
+        // Re-throw the planner's own error: its message, per-band detail and
+        // `shortfalls` are exactly what the CLI printed before the fill loop.
+        throw error;
+      }
+
+      const timestamp = new Date(now()).toISOString().replace(/[:.]/g, '-');
+      const outputBase = join(
+        options.dir.replace(/[\\/]+$/, ''),
+        `promo-fill-${timestamp}-a${attempts}.webm`,
+      );
+      await recordRuns({ count: batchSize, attempt: attempts, outputBase, shortfalls, options });
+      runsRecorded += batchSize;
+      continue;
+    }
+
+    return {
+      status: 'filled',
+      planned,
+      attempts,
+      runsRecorded,
+      shortfalls: [],
+      wouldRecordRuns: 0,
+    };
+  }
+}
+
+/**
+ * The `--dry-run` report for a corpus the arc still cannot fill (AC5).
+ *
+ * Quotes the same required/longest/deficit triple the progress lines do, names
+ * how many runs the first batch would record, and states plainly that nothing
+ * was recorded, written or spawned.
+ *
+ * @param {Awaited<ReturnType<typeof fillIntensityArc>>} report
+ * @param {ReturnType<typeof parseArgs>} options
+ * @param {readonly string[]} vidcArgv
+ * @returns {string}
+ */
+export function formatFillDryRun(report, options, vidcArgv) {
+  const lines = [];
+  lines.push('Intensity arc fill (dry run)');
+  lines.push('============================');
+  lines.push('The arc cannot be filled from the current footage, so the fill loop');
+  lines.push('would record more gameplay and re-plan before rendering.');
+  lines.push('');
+  for (const entry of report.shortfalls) {
+    const deficit = Math.max(
+      0,
+      Number(entry.requiredSeconds) - Number(entry.longestAvailableSeconds),
+    );
+    lines.push(
+      `  ${String(entry.band).padEnd(9)} ` +
+        `needs ${formatProgressSeconds(entry.requiredSeconds)}, ` +
+        `longest available ${formatProgressSeconds(entry.longestAvailableSeconds)}, ` +
+        `deficit ${formatProgressSeconds(deficit)}`,
+    );
+  }
+  if (report.shortfalls.length === 0) {
+    lines.push('  (the selected windows cannot absorb the fade compensation)');
+  }
+  lines.push('');
+  lines.push(
+    `Would record up to ${report.wouldRecordRuns} run(s) in the first batch ` +
+      `(one per short band), re-planning after each batch, bounded by ` +
+      `--max-runs ${options.maxRuns} and --max-wall-clock ${options.maxWallClockMs} ms.`,
+  );
+  lines.push('Nothing was recorded, no document written, vidc not spawned.');
+  lines.push(`vidc argv ${JSON.stringify(vidcArgv)}`);
+  return `${lines.join('\n')}\n`;
+}
+
 /**
  * CLI entry point.
  *
- * Order of work: parse → (help) → plan and build the document → (`--dry-run`
- * stops here) → write the document → run `vidc`. The document is written before
- * the render so `vidc` always compiles what this run planned, never a leftover.
+ * Order of work: parse → (help) → fill loop (plan → record → re-plan until the
+ * arc is fillable, or stop for `--dry-run`) → (`--dry-run` stops before the
+ * write) → write the document → run `vidc`. The document is written before the
+ * render so `vidc` always compiles what this run planned, never a leftover.
  *
  * @param {readonly string[]} argv - Arguments after `node script`.
  * @param {{
@@ -496,12 +852,16 @@ export function runVidc(argv, deps = {}) {
  *   writeFile?: (filePath: string, text: string) => void,
  *   makeDir?: (dir: string) => void,
  *   spawnSyncImpl?: typeof spawnSync,
+ *   plan?: (options: object) => ReturnType<typeof planPromo>,
+ *   recordRuns?: Function,
+ *   now?: () => number,
+ *   exists?: (path: string) => boolean,
  *   stdout?: Pick<NodeJS.WriteStream,'write'>,
  *   stderr?: Pick<NodeJS.WriteStream,'write'>,
  * }} [deps]
- * @returns {number} Process exit code.
+ * @returns {Promise<number>} Process exit code.
  */
-export function main(argv = [], deps = {}) {
+export async function main(argv = [], deps = {}) {
   const stdout = deps.stdout ?? process.stdout;
   const stderr = deps.stderr ?? process.stderr;
 
@@ -521,12 +881,9 @@ export function main(argv = [], deps = {}) {
     return 0;
   }
 
-  let planned;
+  let filled;
   try {
-    planned = planPromo(options, {
-      ...deps,
-      warn: (message) => stderr.write(`${message}\n`),
-    });
+    filled = await fillIntensityArc(options, { ...deps, stderr });
   } catch (error) {
     if (
       error instanceof IntensityArcIngestError ||
@@ -542,10 +899,21 @@ export function main(argv = [], deps = {}) {
       );
       return 1;
     }
+    // A capture-side setup failure (missing Playwright/Chromium) carries an
+    // actionable message; print that instead of an unhandled stack.
+    if (error && error.name === 'CaptureSetupError' && typeof error.message === 'string') {
+      stderr.write(`${error.message}\n`);
+      return 1;
+    }
     throw error;
   }
 
   const videoArgv = buildVidcArgv(options);
+  if (filled.status === 'dry-run-short') {
+    stdout.write(formatFillDryRun(filled, options, videoArgv));
+    return 0;
+  }
+  const planned = filled.planned;
   if (options.dryRun) {
     // Nothing is written and vidc is never spawned, so --dry-run works on a
     // machine with no vidc installed.
@@ -571,5 +939,15 @@ if (
   process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  process.exitCode = main(process.argv.slice(2));
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      process.stderr.write(
+        `${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,
+      );
+      process.exitCode = 1;
+    },
+  );
 }

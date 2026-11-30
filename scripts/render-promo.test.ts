@@ -33,16 +33,20 @@ import {
 import {
   DEFAULT_CAPTURE_DIR,
   DEFAULT_FADE_DURATION,
+  DEFAULT_PROMO_MAX_RUNS,
+  DEFAULT_PROMO_MAX_WALL_CLOCK_MS,
   DEFAULT_PROMO_PATTERN,
   UsageError,
   buildVidcArgv,
   discoverCandidates,
+  fillIntensityArc,
   formatArcPlan,
   main,
   parseArgs,
   planPromo,
   resolveOutputPaths,
   runVidc,
+  uniqueCaptureOutputBase,
 } from './render-promo.mjs';
 
 /** One plateau per band, each comfortably above its 7/7/10/10 s target. */
@@ -125,6 +129,9 @@ describe('capture:promo argument surface (AH-0MWPD4VV300828HE)', () => {
     );
     expect(options.vidc).toBe(process.env.VIDC_BIN || 'vidc');
     expect(options.help).toBe(false);
+    // The fill loop is bounded out of the box (AH-0MX2I9R9I003RJZB).
+    expect(options.maxRuns).toBe(DEFAULT_PROMO_MAX_RUNS);
+    expect(options.maxWallClockMs).toBe(DEFAULT_PROMO_MAX_WALL_CLOCK_MS);
   });
 
   it('parses every surviving override', () => {
@@ -137,6 +144,8 @@ describe('capture:promo argument surface (AH-0MWPD4VV300828HE)', () => {
       '--resolution', '1280x720',
       '--fps', '60',
       '--fade-duration', '450',
+      '--max-runs', '4',
+      '--max-wall-clock', '900000',
       '--overwrite',
       '--dry-run',
       '--json',
@@ -150,6 +159,8 @@ describe('capture:promo argument surface (AH-0MWPD4VV300828HE)', () => {
       resolution: '1280x720',
       fps: '60',
       fadeDuration: '450',
+      maxRuns: 4,
+      maxWallClockMs: 900000,
       overwrite: true,
       dryRun: true,
       json: true,
@@ -173,6 +184,15 @@ describe('capture:promo argument surface (AH-0MWPD4VV300828HE)', () => {
     expect(() => parseArgs(['--pattern', '['])).toThrow(/Invalid --pattern/);
     expect(() => parseArgs(['--fade-duration', 'fast'])).toThrow(/Invalid --fade-duration/);
     expect(() => parseArgs(['--fade-duration', '-5'])).toThrow(/Invalid --fade-duration/);
+    // The fill-loop budget must be a non-negative quantity.
+    expect(() => parseArgs(['--max-runs', '-1'])).toThrow(/Invalid --max-runs/);
+    expect(() => parseArgs(['--max-runs', 'many'])).toThrow(/Invalid --max-runs/);
+    expect(() => parseArgs(['--max-wall-clock', '-1'])).toThrow(/Invalid --max-wall-clock/);
+    expect(() => parseArgs(['--max-wall-clock', 'soon'])).toThrow(/Invalid --max-wall-clock/);
+    // Zero is a valid budget: it forbids recording and lets the shortfall
+    // surface unchanged (used by the budget-exhaustion path).
+    expect(parseArgs(['--max-runs', '0']).maxRuns).toBe(0);
+    expect(parseArgs(['--max-wall-clock', '0']).maxWallClockMs).toBe(0);
   });
 });
 
@@ -395,10 +415,10 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
 });
 
 describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
-  it('prints usage and exits 0 for --help without planning or spawning vidc', () => {
+  it('prints usage and exits 0 for --help without planning or spawning vidc', async () => {
     const spawnSyncImpl = vi.fn();
     const out = capture();
-    const code = main(['--help'], { spawnSyncImpl, stdout: out.stream });
+    const code = await main(['--help'], { spawnSyncImpl, stdout: out.stream });
     expect(code).toBe(0);
     expect(spawnSyncImpl).not.toHaveBeenCalled();
     expect(out.read()).toContain('node scripts/render-promo.mjs');
@@ -413,22 +433,22 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(out.read()).toMatch(/value forwarded to vidc is unchanged/i);
   });
 
-  it('prints the usage text and exits 2 for a rejected flag', () => {
+  it('prints the usage text and exits 2 for a rejected flag', async () => {
     const spawnSyncImpl = vi.fn();
     const err = capture();
-    const code = main(['--intensity-arc'], { spawnSyncImpl, stderr: err.stream });
+    const code = await main(['--intensity-arc'], { spawnSyncImpl, stderr: err.stream });
     expect(code).toBe(2);
     expect(spawnSyncImpl).not.toHaveBeenCalled();
     expect(err.read()).toContain('Unknown argument: --intensity-arc');
     expect(err.read()).toContain('Usage:');
   });
 
-  it('writes the document and renders it, propagating vidc the exit code', () => {
+  it('writes the document and renders it, propagating vidc the exit code', async () => {
     const dir = fakeCaptureDir(['gameplay-1']);
     const spawnSyncImpl = vi.fn(() => okResult(7));
     const written: Array<{ path: string; text: string }> = [];
     const err = capture();
-    const code = main(['--json'], {
+    const code = await main(['--json'], {
       ...dir.deps,
       spawnSyncImpl,
       writeFile: (path, text) => written.push({ path, text }),
@@ -451,10 +471,10 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(err.read()).toBe('');
   });
 
-  it('rewrites a stale document instead of letting it drive the render', () => {
+  it('rewrites a stale document instead of letting it drive the render', async () => {
     const dir = fakeCaptureDir(['gameplay-1']);
     const written: Array<{ path: string; text: string }> = [];
-    main([], {
+    await main([], {
       ...dir.deps,
       spawnSyncImpl: vi.fn(() => okResult(0)),
       writeFile: (path, text) => written.push({ path, text }),
@@ -468,12 +488,12 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(written[0].text).toBe(fresh);
   });
 
-  it('prints the arc plan and the vidc argv for --dry-run without writing or spawning', () => {
+  it('prints the arc plan and the vidc argv for --dry-run without writing or spawning', async () => {
     const dir = fakeCaptureDir(['gameplay-1']);
     const spawnSyncImpl = vi.fn();
     const writeFile = vi.fn();
     const out = capture();
-    const code = main(['--dry-run'], {
+    const code = await main(['--dry-run'], {
       ...dir.deps,
       spawnSyncImpl,
       writeFile,
@@ -494,12 +514,12 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(text).toContain('promo.otio');
   });
 
-  it('fails actionably when no capture can join to its video', () => {
+  it('fails actionably when no capture can join to its video', async () => {
     const dir = fakeCaptureDir([]);
     const spawnSyncImpl = vi.fn();
     const writeFile = vi.fn();
     const err = capture();
-    const code = main([], {
+    const code = await main([], {
       ...dir.deps,
       spawnSyncImpl,
       writeFile,
@@ -514,9 +534,9 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(err.read()).toContain('action.jsonl');
   });
 
-  it('reports a missing capture directory with the remediation', () => {
+  it('reports a missing capture directory with the remediation', async () => {
     const err = capture();
-    const code = main([], {
+    const code = await main([], {
       readdirSyncImpl: () => {
         throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
       },
@@ -528,12 +548,12 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(err.read()).toContain('npm run capture');
   });
 
-  it('keeps the missing-vidc remediation (exit 127)', () => {
+  it('keeps the missing-vidc remediation (exit 127)', async () => {
     const dir = fakeCaptureDir(['gameplay-1']);
     const error = Object.assign(new Error('spawn vidc ENOENT'), { code: 'ENOENT' });
     const spawnSyncImpl = vi.fn(() => ({ status: null, error, signal: null }));
     const err = capture();
-    const code = main([], {
+    const code = await main([], {
       ...dir.deps,
       spawnSyncImpl,
       writeFile: () => {},
@@ -573,5 +593,230 @@ describe('capture:promo subprocess seam (AH-0MWPD4VV300828HE)', () => {
       expect(text).toContain(`target ${String(band.targetSeconds).padStart(2)}s`);
     }
     expect(text).toContain('4 cuts from 1 capture(s)');
+  });
+});
+
+describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
+  /**
+   * The full-arc corpus with its very-high plateau truncated to 5 s — the
+   * committed `short-band` fixture's shape, so the planner reports a single
+   * `very high` shortfall (needs 10 s, longest available 5 s).
+   */
+  function shortVeryHighCorpus() {
+    const dir = fakeCaptureDir(['gameplay-1']);
+    dir.files.set(
+      'gameplay-1.action.jsonl',
+      grownSeries(32000),
+    );
+    return dir;
+  }
+
+  /** The full-arc plateaus with the very-high plateau ending at `toT`. */
+  function grownSeries(veryHighToT: number) {
+    return serialisePlateauSeries(
+      FULL_ARC_PLATEAUS.map((plateau) =>
+        plateau.intensity === 0.82 ? { ...plateau, toT: veryHighToT } : plateau,
+      ),
+    );
+  }
+
+  /** A capture runner that grows the very-high plateau by 4 s per batch. */
+  function growingRunner(
+    dir: ReturnType<typeof fakeCaptureDir>,
+    events: string[] = [],
+  ) {
+    let veryHighToT = 32000;
+    return vi.fn(async ({ count }: { count: number }) => {
+      events.push(`record:${count}`);
+      veryHighToT += 4000;
+      dir.files.set('gameplay-1.action.jsonl', grownSeries(veryHighToT));
+      return count;
+    });
+  }
+
+  it('records nothing when the corpus already fills the arc (AC1)', async () => {
+    const dir = fakeCaptureDir(['gameplay-1']);
+    const recordRuns = vi.fn();
+    const report = await fillIntensityArc(parseArgs([]), {
+      ...dir.deps,
+      recordRuns,
+      stderr: capture().stream,
+      now: () => 1736899200000,
+    });
+
+    expect(report.status).toBe('filled');
+    expect(report.runsRecorded).toBe(0);
+    expect(recordRuns).not.toHaveBeenCalled();
+  });
+
+  it('records, re-plans after each batch and only then fills (AC2)', async () => {
+    const dir = shortVeryHighCorpus();
+    const events: string[] = [];
+    const recordRuns = growingRunner(dir, events);
+    let planCalls = 0;
+    const plan = vi.fn((opts: ReturnType<typeof parseArgs>) => {
+      planCalls += 1;
+      return planPromo(opts, dir.deps);
+    });
+
+    const report = await fillIntensityArc(parseArgs([]), {
+      ...dir.deps,
+      plan,
+      recordRuns,
+      stderr: capture().stream,
+      now: () => 1736899200000,
+    });
+
+    expect(report.status).toBe('filled');
+    // Two batches were needed: 5 s -> 9 s (still short) -> 13 s (filled).
+    expect(recordRuns).toHaveBeenCalledTimes(2);
+    expect(report.runsRecorded).toBe(2);
+    // One plan per batch plus the final, successful plan.
+    expect(planCalls).toBe(3);
+    // Batch size is one run per short band.
+    expect(events).toEqual(['record:1', 'record:1']);
+  });
+
+  it('spawns vidc exactly once, after the last recorded batch (AC2)', async () => {
+    const dir = shortVeryHighCorpus();
+    const events: string[] = [];
+    const recordRuns = growingRunner(dir, events);
+    const spawnSyncImpl = vi.fn(() => {
+      events.push('render');
+      return okResult(0);
+    });
+
+    const code = await main([], {
+      ...dir.deps,
+      recordRuns,
+      spawnSyncImpl,
+      writeFile: () => {},
+      makeDir: () => {},
+      stderr: capture().stream,
+      now: () => 1736899200000,
+    });
+
+    expect(code).toBe(0);
+    expect(spawnSyncImpl).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(['record:1', 'record:1', 'render']);
+  });
+
+  it('fails with the per-band detail and renders nothing when the run budget is spent (AC3)', async () => {
+    const dir = shortVeryHighCorpus();
+    const recordRuns = vi.fn(async () => {}); // never grows the corpus
+    const spawnSyncImpl = vi.fn();
+    const writeFile = vi.fn();
+    const err = capture();
+
+    const code = await main(['--max-runs', '2'], {
+      ...dir.deps,
+      recordRuns,
+      spawnSyncImpl,
+      writeFile,
+      makeDir: () => {},
+      stderr: err.stream,
+      now: () => 1736899200000,
+    });
+
+    expect(code).toBe(1);
+    expect(recordRuns).toHaveBeenCalledTimes(2);
+    expect(spawnSyncImpl).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(err.read()).toMatch(/very high: needs 10s, longest available 5s/);
+  });
+
+  it('fails without recording when the wall-clock budget is already spent (AC3)', async () => {
+    const dir = shortVeryHighCorpus();
+    const recordRuns = vi.fn(async () => {});
+    const err = capture();
+
+    const code = await main(['--max-wall-clock', '0'], {
+      ...dir.deps,
+      recordRuns,
+      spawnSyncImpl: vi.fn(),
+      writeFile: vi.fn(),
+      makeDir: () => {},
+      stderr: err.stream,
+      now: () => 1736899200000,
+    });
+
+    expect(code).toBe(1);
+    expect(recordRuns).not.toHaveBeenCalled();
+    expect(err.read()).toMatch(/very high: needs 10s, longest available 5s/);
+  });
+
+  it('prints per-band required, longest available and deficit on every attempt (AC6)', async () => {
+    const dir = shortVeryHighCorpus();
+    const err = capture();
+
+    await main(['--max-runs', '1'], {
+      ...dir.deps,
+      recordRuns: vi.fn(async () => {}),
+      spawnSyncImpl: vi.fn(),
+      writeFile: vi.fn(),
+      makeDir: () => {},
+      stderr: err.stream,
+      now: () => 1736899200000,
+    });
+
+    expect(err.read()).toMatch(
+      /very high\s+needs 10\.000s, longest available 5\.000s, deficit 5\.000s/,
+    );
+  });
+
+  it('reports the deficits and the first batch size for --dry-run without recording, writing or spawning (AC5)', async () => {
+    const dir = shortVeryHighCorpus();
+    const recordRuns = vi.fn();
+    const spawnSyncImpl = vi.fn();
+    const writeFile = vi.fn();
+    const out = capture();
+
+    const code = await main(['--dry-run'], {
+      ...dir.deps,
+      recordRuns,
+      spawnSyncImpl,
+      writeFile,
+      makeDir: () => {},
+      stdout: out.stream,
+      stderr: capture().stream,
+      now: () => 1736899200000,
+    });
+
+    expect(code).toBe(0);
+    expect(recordRuns).not.toHaveBeenCalled();
+    expect(spawnSyncImpl).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    const text = out.read();
+    expect(text).toContain('Intensity arc fill (dry run)');
+    expect(text).toMatch(
+      /very high\s+needs 10\.000s, longest available 5\.000s, deficit 5\.000s/,
+    );
+    expect(text).toMatch(/Would record up to 1 run/);
+    expect(text).toContain('vidc not spawned');
+  });
+
+  it('never overwrites an existing timestamped stem (AC4)', () => {
+    const base = 'capture-output/promo-fill-2026-11-30T14-00-00-000Z-a1.webm';
+    const taken = new Set([base]);
+    const unique = uniqueCaptureOutputBase(base, 1, {
+      exists: (path) => taken.has(path),
+    });
+    expect(unique).not.toBe(base);
+    expect(taken.has(unique)).toBe(false);
+    // A free base is returned untouched.
+    expect(uniqueCaptureOutputBase(base, 1)).toBe(base);
+
+    // A multi-run batch checks every path it would write, not just the first.
+    const batchBase = 'capture-output/promo-fill-2026-11-30T14-00-00-000Z-a2.webm';
+    const batchPaths = (candidate: string) => [
+      candidate.replace(/\.webm$/, '-1.webm'),
+      candidate.replace(/\.webm$/, '-2.webm'),
+    ];
+    const takenBatch = new Set(batchPaths(batchBase));
+    const uniqueBatch = uniqueCaptureOutputBase(batchBase, 2, {
+      exists: (path) => takenBatch.has(path),
+      resolveOutputPaths: (candidate) => batchPaths(candidate),
+    });
+    expect(batchPaths(uniqueBatch).some((path) => takenBatch.has(path))).toBe(false);
   });
 });

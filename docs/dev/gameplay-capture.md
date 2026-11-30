@@ -262,6 +262,23 @@ and the longest window available — never a silently shorter arc. Clip order is
 arc order, never filename order, and the promo is shorter than the summed
 footage by design.
 
+**Recording until the arc is fillable.** A corpus that is short of one or more
+bands no longer fails the command outright: `capture:promo` starts a **fill
+loop** (`fillIntensityArc` in `scripts/render-promo.mjs`). It records additional
+gameplay runs into `--dir` — programmatically through the exported `runCapture`
+from `scripts/capture-gameplay.mjs`, never by shelling out to `npm run capture`
+— re-plans after each batch of one run per missing band, and renders only once
+the arc is fillable. Each attempt prints, per band, the required seconds, the
+longest available seconds and the deficit. `--max-runs` (default 10) and
+`--max-wall-clock <ms>` (default 30 minutes) bound the attempt; when either is
+spent the planner's per-band `needs Xs, longest available Ys` error is printed
+and no render is spawned. Recording is **additive**: every batch writes a fresh,
+collision-checked `promo-fill-…` stem into `--dir`, so pre-existing captures are
+never deleted or overwritten (a re-run of the same timestamped stem is bumped
+rather than clobbered). `--dry-run` reports the deficits and how many runs the
+first batch would record, writing nothing, recording nothing and spawning no
+`vidc`.
+
 **Options.** `--dir` names the directory of captures to plan **from** and
 defaults to `capture-output/`; the output defaults to `<dir>/promo.mp4`; the
 clip pattern filters **which captures feed the arc** (default: every `.webm`
@@ -275,11 +292,12 @@ the footage the planner adds matches the overlap the renderer applies; `vidc`
 applies that one duration to both the video dissolve (`xfade`) and the audio
 cross fade (`acrossfade`). `--format`, `--resolution`, `--fps`, `--overwrite`,
 `--json` and `--vidc` keep forwarding to `vidc render` (its README lists the full
-option set). `--dry-run` prints the arc plan — per-band cuts with their in points
-and the achieved seconds — plus the `vidc` argv, writing nothing and spawning
-nothing, so it works on a machine without `vidc`. The `vidc` binary is resolved
-from `PATH`, or from `--vidc` / `VIDC_BIN`, and a missing binary fails with an
-install hint (exit 127) rather than an `ENOENT` stack.
+option set); `--max-runs` and `--max-wall-clock` bound the fill loop. `--dry-run`
+prints the fill report (short corpus) or the arc plan — per-band cuts with their
+in points and the achieved seconds — plus the `vidc` argv, writing nothing and
+spawning nothing, so it works on a machine without `vidc`. The `vidc` binary is
+resolved from `PATH`, or from `--vidc` / `VIDC_BIN`, and a missing binary fails
+with an install hint (exit 127) rather than an `ENOENT` stack.
 
 **A plain whole-clip concat is still available** — from `vidc` itself, where
 that escape hatch belongs:

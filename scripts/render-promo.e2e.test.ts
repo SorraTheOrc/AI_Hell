@@ -361,7 +361,7 @@ describe.skipIf(!VIDC || !FIXTURE_FFMPEG || !FFPROBE)(
     it(
       'renders the arc: delivered duration matches the plan and audio/video end together',
       { timeout: 900_000 },
-      (ctx) => {
+      async (ctx) => {
         // The render leg needs a `vidc` that honours the document's clip
         // bounds; skip (naming the owning work item) until it does, rather
         // than fail on a capability this project does not own.
@@ -404,7 +404,7 @@ describe.skipIf(!VIDC || !FIXTURE_FFMPEG || !FFPROBE)(
 
         const stdout = { write: () => true };
         const stderrSink = { write: (chunk: string) => { vidcOutput += chunk; return true; } };
-        const code = main(argv, { stdout: stdout as any, stderr: stderrSink as any, spawnSyncImpl });
+        const code = await main(argv, { stdout: stdout as any, stderr: stderrSink as any, spawnSyncImpl });
 
         expect(vidcOutput).toBeTruthy();
         expect(code, `vidc render failed:\n${vidcOutput}`).toBe(0);
