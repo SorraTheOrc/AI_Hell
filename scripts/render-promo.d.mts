@@ -8,6 +8,7 @@ import type {
   IntensityArcConfig,
   IntensityArcPlanTotals,
   IntensityArcPlanWindow,
+  IntensityArcShortfallError,
   IntensityArcSkippedCapture,
   IntensityArcCapture,
 } from './intensity-arc.mjs';
@@ -159,6 +160,17 @@ export function formatShortfallProgress(
   shortfalls: readonly FillShortfall[],
   attempt: number,
 ): string;
+/**
+ * True when `error` means "no usable capture yet": a missing `--dir`
+ * (`ENOENT`) or an `IntensityArcIngestError`. The fill loop records from that
+ * state rather than exiting.
+ */
+export function isNoUsableCorpusError(error: unknown): boolean;
+/**
+ * The shortfall an empty/missing corpus presents — every band short by its full
+ * target — derived from the planner so it cannot drift from its own message.
+ */
+export function emptyCorpusShortfall(options: PromoOptions): IntensityArcShortfallError;
 export function fillIntensityArc(
   options: PromoOptions,
   deps?: FillDeps,

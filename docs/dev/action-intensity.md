@@ -504,6 +504,12 @@ instead of failing outright: it records additional gameplay runs into `--dir`
 (programmatically through `scripts/capture-gameplay.mjs`'s exported
 `runCapture`, never by shelling out to `npm run capture`), re-plans after each
 batch of one run per missing band, and renders only once the arc is fillable.
+A **missing or empty `--dir`** is treated the same way — every band short by its
+full target with no footage — so running `npm run capture:promo` on a fresh
+machine records instead of exiting with `Capture directory not found` or
+`No usable capture remains`. The first attempt's per-band lines read
+`needs 10s, longest available 0s` until footage arrives; the capture itself
+creates `--dir` and writes into it.
 The attempt is bounded by `--max-runs` (default 10) and `--max-wall-clock <ms>`
 (default 30 minutes); when either is spent the planner's own per-band
 `needs Xs, longest available Ys` error is printed and no render is spawned.

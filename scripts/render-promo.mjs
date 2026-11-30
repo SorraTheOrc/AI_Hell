@@ -43,7 +43,8 @@
  *
  * 1. plan (unchanged); a fillable corpus renders immediately and records
  *    nothing (AC1);
- * 2. on an `IntensityArcShortfallError`, record one additional run per missing
+ * 2. on an `IntensityArcShortfallError` — or on a missing/empty `--dir`, which
+ *    is the same case with zero footage — record one additional run per missing
  *    band into `--dir`, re-plan, and repeat until the plan succeeds (AC2);
  * 3. bound the attempt with `--max-runs` / `--max-wall-clock`, then fail with
  *    the planner's own per-band `needs Xs, longest available Ys` message and
@@ -145,7 +146,9 @@ with no <stem>.action.jsonl, a header-only/sample-less series, or a missing or
 approximate <stem>.capture.json join anchor is skipped with a warning.
 
 When the corpus cannot fill the arc the command records additional gameplay
-runs into --dir, re-plans after each batch and then renders. That fill loop is
+runs into --dir, re-plans after each batch and then renders. A missing or
+empty --dir counts as a corpus with no footage, so a fresh machine records
+rather than failing with 'Capture directory not found'. That fill loop is
 bounded by --max-runs and --max-wall-clock. There is still no flag that selects,
 tunes or disables the arc.
 
@@ -692,17 +695,67 @@ async function defaultRecordRuns({ count, outputBase }) {
 }
 
 /**
+ * Whether `error` means "the corpus has no usable capture yet" rather than a
+ * genuinely broken input: a missing `--dir` (`readdirSync` throws `ENOENT`) or
+ * an ingest that skipped every candidate (`IntensityArcIngestError`).
+ *
+ * Both mean the same thing for the fill loop — there is nothing to plan from,
+ * so every band is short by its full target — and both must record rather than
+ * exit with "Capture directory not found" / "No usable capture remains". That
+ * is exactly the fresh-machine case `capture:promo` is meant to handle
+ * (AH-0MX2I9R9I003RJZB).
+ *
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+export function isNoUsableCorpusError(error) {
+  if (error instanceof IntensityArcIngestError) return true;
+  return Boolean(
+    error && /** @type {{ code?: string }} */ (error).code === 'ENOENT',
+  );
+}
+
+/**
+ * The shortfall a fresh machine presents: every band short by its full target
+ * with no footage available.
+ *
+ * Derived from the planner itself (plan an empty corpus) rather than
+ * hand-built, so the required seconds, the band names and the message shape
+ * can never drift from `planIntensityArc`'s own shortfall.
+ *
+ * @param {ReturnType<typeof parseArgs>} options
+ * @returns {IntensityArcShortfallError}
+ */
+export function emptyCorpusShortfall(options) {
+  try {
+    planIntensityArc([], resolveArcConfig(options));
+  } catch (error) {
+    if (error instanceof IntensityArcShortfallError) return error;
+    throw error;
+  }
+  // Unreachable: the planner always reports every band short for an empty
+  // corpus. Keep a typed error so the loop has one shape to handle.
+  return new IntensityArcShortfallError(
+    'Intensity arc cannot be filled from the available footage — no usable capture yet.',
+    [],
+  );
+}
+
+/**
  * The fill loop: plan the arc, record missing footage, re-plan, then render
  * (AH-0MX2I9R9I003RJZB).
  *
  * Plans first (AC1: a fillable corpus records nothing). On a
  * `IntensityArcShortfallError` it prints the per-band deficit (AC6), records
  * one fresh run per missing band into `--dir` (AC2), re-plans after the batch
- * and repeats. `--max-runs` / `--max-wall-clock` bound the attempt; when either
- * is spent the planner's own error is re-thrown unchanged (AC3), so `main`
- * prints the familiar `needs Xs, longest available Ys` detail and spawns no
- * render. `--dry-run` stops after the first shortfall with the deficits and the
- * batch size it would record, recording/writing/spawning nothing (AC5).
+ * and repeats. A missing or empty `--dir` is the same case with every band at
+ * 0 s, so a fresh machine records instead of exiting
+ * (`isNoUsableCorpusError`). `--max-runs` / `--max-wall-clock` bound the
+ * attempt; when either is spent the planner's own error is re-thrown unchanged
+ * (AC3), so `main` prints the familiar `needs Xs, longest available Ys` detail
+ * and spawns no render. `--dry-run` stops after the first shortfall with the
+ * deficits and the batch size it would record, recording/writing/spawning
+ * nothing (AC5).
  *
  * The planner and the capture runner are injected, so the whole loop is
  * hermetic: no test boots a browser, records a clip or invokes ffmpeg.
@@ -743,8 +796,17 @@ export async function fillIntensityArc(options, deps = {}) {
     try {
       planned = plan(options);
     } catch (error) {
-      if (!(error instanceof IntensityArcShortfallError)) throw error;
-      const shortfalls = Array.isArray(error.shortfalls) ? error.shortfalls : [];
+      // A shortfall names the bands still to record; a missing or empty corpus
+      // is the same situation with zero footage, so treat it as a shortfall
+      // against every band (fresh machine, AH-0MX2I9R9I003RJZB).
+      const shortfall =
+        error instanceof IntensityArcShortfallError
+          ? error
+          : isNoUsableCorpusError(error)
+            ? emptyCorpusShortfall(options)
+            : null;
+      if (shortfall === null) throw error;
+      const shortfalls = Array.isArray(shortfall.shortfalls) ? shortfall.shortfalls : [];
       stderr.write(formatShortfallProgress(shortfalls, attempts));
 
       const remainingRuns = Math.max(0, options.maxRuns - runsRecorded);
@@ -766,9 +828,11 @@ export async function fillIntensityArc(options, deps = {}) {
 
       const elapsedMs = now() - startedAt;
       if (remainingRuns <= 0 || options.maxWallClockMs - elapsedMs <= 0) {
-        // Re-throw the planner's own error: its message, per-band detail and
-        // `shortfalls` are exactly what the CLI printed before the fill loop.
-        throw error;
+        // Re-throw the planner's own shortfall: its message, per-band detail
+        // and `shortfalls` are exactly what the CLI printed before the fill
+        // loop, and a fresh machine's empty-corpus shortfall is built from the
+        // planner too (`emptyCorpusShortfall`).
+        throw shortfall;
       }
 
       const timestamp = new Date(now()).toISOString().replace(/[:.]/g, '-');

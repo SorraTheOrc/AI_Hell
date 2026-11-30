@@ -268,7 +268,10 @@ loop** (`fillIntensityArc` in `scripts/render-promo.mjs`). It records additional
 gameplay runs into `--dir` — programmatically through the exported `runCapture`
 from `scripts/capture-gameplay.mjs`, never by shelling out to `npm run capture`
 — re-plans after each batch of one run per missing band, and renders only once
-the arc is fillable. Each attempt prints, per band, the required seconds, the
+the arc is fillable. A **missing or empty `--dir`** is the same case with zero
+footage: a fresh machine records instead of exiting with `Capture directory not
+found` or `No usable capture remains`, and the capture creates the directory.
+Each attempt prints, per band, the required seconds, the
 longest available seconds and the deficit. `--max-runs` (default 10) and
 `--max-wall-clock <ms>` (default 30 minutes) bound the attempt; when either is
 spent the planner's per-band `needs Xs, longest available Ys` error is printed

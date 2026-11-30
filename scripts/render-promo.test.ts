@@ -101,6 +101,52 @@ function okResult(status = 0) {
   return { status, error: null, signal: null };
 }
 
+/**
+ * A capture directory that starts **missing or empty** and becomes a full-arc
+ * corpus once the injected runner records a run — the fresh-machine shape
+ * (`capture-output/` absent on a clean checkout). No disk is touched.
+ */
+function growingCaptureDir({ startsMissing }: { startsMissing: boolean }) {
+  const files = new Map<string, string>();
+  let exists = !startsMissing;
+  const deps = {
+    readdirSyncImpl: () => {
+      if (!exists) {
+        throw Object.assign(new Error('ENOENT: no such file or directory'), {
+          code: 'ENOENT',
+        });
+      }
+      return [...files.keys()]
+        .filter((name) => name.endsWith('.webm'))
+        .map((name) => ({ name, isFile: () => true }));
+    },
+    readFile: (filePath: string) => {
+      const name = filePath.split('/').pop() as string;
+      const text = files.get(name);
+      if (text === undefined) {
+        throw Object.assign(new Error(`ENOENT: ${filePath}`), { code: 'ENOENT' });
+      }
+      return text;
+    },
+  };
+  const recordRuns = vi.fn(async ({ count }: { count: number }) => {
+    exists = true;
+    files.set('promo-fill-1.webm', '');
+    files.set('promo-fill-1.action.jsonl', serialisePlateauSeries(FULL_ARC_PLATEAUS));
+    files.set(
+      'promo-fill-1.capture.json',
+      serialiseCaptureAnchor(
+        buildFixtureAnchor({
+          runStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS,
+          captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS,
+        }),
+      ),
+    );
+    return count;
+  });
+  return { deps, recordRuns };
+}
+
 function capture() {
   let text = '';
   return {
@@ -514,13 +560,45 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(text).toContain('promo.otio');
   });
 
-  it('fails actionably when no capture can join to its video', async () => {
-    const dir = fakeCaptureDir([]);
-    const spawnSyncImpl = vi.fn();
+  it('an empty capture directory records rather than failing when budget allows (fresh machine)', async () => {
+    const { deps, recordRuns } = growingCaptureDir({ startsMissing: false });
+    const spawnSyncImpl = vi.fn(() => okResult(0));
     const writeFile = vi.fn();
     const err = capture();
     const code = await main([], {
+      ...deps,
+      recordRuns,
+      spawnSyncImpl,
+      writeFile,
+      makeDir: () => {},
+      stderr: err.stream,
+      now: () => 1736899200000,
+    });
+
+    expect(code).toBe(0);
+    // The empty dir is a full-corpus shortfall: every band at 0 s.
+    expect(err.read()).toMatch(
+      /very high\s+needs 10\.000s, longest available 0\.000s, deficit 10\.000s/,
+    );
+    expect(err.read()).not.toContain('No usable capture remains');
+    expect(recordRuns).toHaveBeenCalledTimes(1);
+    // One run per missing band on a fresh machine (all four bands are short).
+    expect(recordRuns).toHaveBeenCalledWith(
+      expect.objectContaining({ count: 4, attempt: 1 }),
+    );
+    expect(spawnSyncImpl).toHaveBeenCalledTimes(1);
+    expect(writeFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails with the per-band shortfall when an empty directory cannot record (budget 0)', async () => {
+    const dir = fakeCaptureDir([]);
+    const spawnSyncImpl = vi.fn();
+    const writeFile = vi.fn();
+    const recordRuns = vi.fn();
+    const err = capture();
+    const code = await main(['--max-runs', '0'], {
       ...dir.deps,
+      recordRuns,
       spawnSyncImpl,
       writeFile,
       makeDir: () => {},
@@ -528,24 +606,10 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     });
 
     expect(code).toBe(1);
+    expect(recordRuns).not.toHaveBeenCalled();
     expect(spawnSyncImpl).not.toHaveBeenCalled();
     expect(writeFile).not.toHaveBeenCalled();
-    expect(err.read()).toContain('No usable capture remains');
-    expect(err.read()).toContain('action.jsonl');
-  });
-
-  it('reports a missing capture directory with the remediation', async () => {
-    const err = capture();
-    const code = await main([], {
-      readdirSyncImpl: () => {
-        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-      },
-      spawnSyncImpl: vi.fn(),
-      stderr: err.stream,
-    });
-    expect(code).toBe(1);
-    expect(err.read()).toContain('Capture directory not found');
-    expect(err.read()).toContain('npm run capture');
+    expect(err.read()).toMatch(/very high: needs 10s, longest available 0s/);
   });
 
   it('keeps the missing-vidc remediation (exit 127)', async () => {
@@ -646,6 +710,23 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
 
     expect(report.status).toBe('filled');
     expect(report.runsRecorded).toBe(0);
+    expect(recordRuns).not.toHaveBeenCalled();
+  });
+
+  it('propagates a non-corpus planning error instead of recording', async () => {
+    const recordRuns = vi.fn();
+    const boom = new Error('unexpected planning failure');
+    await expect(
+      fillIntensityArc(parseArgs([]), {
+        plan: () => {
+          throw boom;
+        },
+        recordRuns,
+        stderr: capture().stream,
+      }),
+    ).rejects.toBe(boom);
+    // Only the "no usable corpus yet" errors start a recording; anything else
+    // is a genuine failure the operator must see.
     expect(recordRuns).not.toHaveBeenCalled();
   });
 
@@ -792,6 +873,65 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       /very high\s+needs 10\.000s, longest available 5\.000s, deficit 5\.000s/,
     );
     expect(text).toMatch(/Would record up to 1 run/);
+    expect(text).toContain('vidc not spawned');
+  });
+
+  it('records from a missing capture directory instead of exiting with the old remediation (fresh machine)', async () => {
+    const { deps, recordRuns } = growingCaptureDir({ startsMissing: true });
+    const events: string[] = [];
+    const spawnSyncImpl = vi.fn(() => {
+      events.push('render');
+      return okResult(0);
+    });
+    const err = capture();
+    const code = await main([], {
+      ...deps,
+      recordRuns: vi.fn(async (args) => {
+        events.push('record');
+        return recordRuns(args);
+      }),
+      spawnSyncImpl,
+      writeFile: () => {},
+      makeDir: () => {},
+      stderr: err.stream,
+      now: () => 1736899200000,
+    });
+
+    expect(code).toBe(0);
+    // The old exit is gone: a missing dir is a corpus with no footage.
+    expect(err.read()).not.toContain('Capture directory not found');
+    expect(err.read()).toMatch(/very high\s+needs 10\.000s, longest available 0\.000s/);
+    expect(recordRuns).toHaveBeenCalledTimes(1);
+    expect(spawnSyncImpl).toHaveBeenCalledTimes(1);
+    // Recording happens before the single render.
+    expect(events).toEqual(['record', 'render']);
+  });
+
+  it('reports a missing directory as a full-corpus shortfall for --dry-run (AC5)', async () => {
+    const { deps, recordRuns } = growingCaptureDir({ startsMissing: true });
+    const spawnSyncImpl = vi.fn();
+    const writeFile = vi.fn();
+    const out = capture();
+    const code = await main(['--dry-run'], {
+      ...deps,
+      recordRuns,
+      spawnSyncImpl,
+      writeFile,
+      makeDir: () => {},
+      stdout: out.stream,
+      stderr: capture().stream,
+    });
+
+    expect(code).toBe(0);
+    expect(recordRuns).not.toHaveBeenCalled();
+    expect(spawnSyncImpl).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    const text = out.read();
+    expect(text).toContain('Intensity arc fill (dry run)');
+    expect(text).toMatch(
+      /very high\s+needs 10\.000s, longest available 0\.000s, deficit 10\.000s/,
+    );
+    expect(text).toMatch(/Would record up to 4 run/);
     expect(text).toContain('vidc not spawned');
   });
 
