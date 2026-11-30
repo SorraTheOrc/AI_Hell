@@ -52,6 +52,7 @@ import {
   resolveHangarAssault,
   ringAggressionBudget,
   runFrontierTick,
+  weakenedAggression,
   type FrontierTuning,
 } from './hexDefence';
 import { createRingState } from './hexRing';
@@ -1979,5 +1980,238 @@ describe('runFrontierTick — owned hexes provide minerals (AH-0MWL8CDGN005878A)
     // records (deltas, attacks and income alike): income is pure arithmetic and
     // never draws from the seeded aggression/attack stream.
     expect(sequence(rich)).toEqual(sequence(base));
+  });
+});
+
+describe('weakenedAggression — the failed-attack cap (AH-0MX2J3RET00715E5)', () => {
+  it('drops exactly one point of aggression', () => {
+    expect(weakenedAggression(9)).toBe(8);
+    expect(weakenedAggression(5)).toBe(4);
+    expect(weakenedAggression(1)).toBe(0);
+  });
+
+  it('floors at campaign level 1 (aggression 0)', () => {
+    expect(weakenedAggression(0)).toBe(0);
+  });
+
+  it('is total over fractional, negative and non-finite input', () => {
+    expect(weakenedAggression(2.7)).toBe(1);
+    expect(weakenedAggression(-3)).toBe(0);
+    expect(weakenedAggression(Number.NaN)).toBe(0);
+    expect(weakenedAggression(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
+
+describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J3RET00715E5)', () => {
+  /** A tick with no AI attack, so only the failed-attack rule differs. */
+  const NO_AI_ATTACK: FrontierTuning = Object.freeze({
+    ...DEFAULT_FRONTIER_TUNING,
+    attackChancePercent: 0,
+  });
+
+  it('caps the attacked hex one below its attack-time aggression and publishes it', () => {
+    const payload = aggressionScenario(1);
+    const clock = createFrontierClock(payload.seed, 3);
+    const baseline = runFrontierTick(payload, { clock, tuning: NO_AI_ATTACK });
+
+    // A hex the conserving clock leaves where it was, at 1+ aggression: the cap
+    // then costs exactly one point on top of the clock.
+    const target = baseline.payload.ring.hexes.find(
+      (hex) =>
+        hex.aggression >= 1 &&
+        hex.aggression === hexOf(payload, hex.id).aggression,
+    );
+    expect(target).toBeDefined();
+    const attackTime = hexOf(payload, target!.id).aggression;
+
+    const { payload: next, record } = runFrontierTick(payload, {
+      clock,
+      tuning: NO_AI_ATTACK,
+      failedAttackHexId: target!.id,
+    });
+
+    expect(hexOf(next, target!.id).aggression).toBe(attackTime - 1);
+    expect(record.weakenedHex).toEqual({
+      hexId: target!.id,
+      attackTimeAggression: attackTime,
+      aggression: attackTime - 1,
+    });
+    // Every other hex is exactly what the clock shipped: the cap is local.
+    for (const hex of baseline.payload.ring.hexes) {
+      if (hex.id === target!.id) continue;
+      expect(hexOf(next, hex.id).aggression).toBe(hex.aggression);
+    }
+    // The published delta spans the whole pre-tick → post-tick movement, so the
+    // drop is counted as a fall.
+    expect(record.deltas.find((delta) => delta.hexId === target!.id)).toEqual({
+      hexId: target!.id,
+      from: attackTime,
+      to: attackTime - 1,
+      delta: -1,
+    });
+    expect(record.rose).toBe(baseline.record.rose);
+    expect(record.fell).toBe(baseline.record.fell + 1);
+    // The ring sits exactly one point under the budget for this one tick ...
+    expect(ringAggressionTotal(aggressionMapOf(next))).toBe(
+      ringAggressionTotal(aggressionMapOf(baseline.payload)) - 1,
+    );
+    expect(baseline.record.aggressionBudget).toBe(
+      ringAggressionTotal(aggressionMapOf(baseline.payload)),
+    );
+    // ... and the next tick's redistribution restores the budget as shipped.
+    const restored = runFrontierTick(next, {
+      clock: advanceClock(clock, 1),
+      tuning: NO_AI_ATTACK,
+    });
+    expect(ringAggressionTotal(aggressionMapOf(restored.payload))).toBe(
+      restored.record.aggressionBudget,
+    );
+  });
+
+  it('caps a hex the clock raised instead of raising a hex the clock lowered', () => {
+    const payload = aggressionScenario(1);
+    const clock = createFrontierClock(payload.seed, 2);
+    const tuning = NO_AI_ATTACK;
+    const baseline = runFrontierTick(payload, { clock, tuning });
+    const attackTimeOf = (id: string): number => hexOf(payload, id).aggression;
+    const postOf = (id: string): number => hexOf(baseline.payload, id).aggression;
+
+    // The at-budget clock trades points from the most aggressive hex to the
+    // least, so both kinds of movement exist in one tick.
+    const raised = baseline.payload.ring.hexes.find(
+      (hex) => hex.aggression > attackTimeOf(hex.id),
+    );
+    const lowered = baseline.payload.ring.hexes.find(
+      (hex) => hex.aggression < attackTimeOf(hex.id),
+    );
+    expect(raised).toBeDefined();
+    expect(lowered).toBeDefined();
+
+    const capped = runFrontierTick(payload, {
+      clock,
+      tuning,
+      failedAttackHexId: raised!.id,
+    });
+    const cappedValue = Math.max(0, attackTimeOf(raised!.id) - 1);
+    // A cap, not an assignment: the raised hex is pulled back to one below its
+    // attack-time aggression ...
+    expect(hexOf(capped.payload, raised!.id).aggression).toBe(cappedValue);
+    expect(capped.record.weakenedHex).toEqual({
+      hexId: raised!.id,
+      attackTimeAggression: attackTimeOf(raised!.id),
+      aggression: cappedValue,
+    });
+    // ... and no other hex moves because of the cap.
+    for (const hex of baseline.payload.ring.hexes) {
+      if (hex.id === raised!.id) continue;
+      expect(hexOf(capped.payload, hex.id).aggression).toBe(postOf(hex.id));
+    }
+
+    // A hex the clock already took further down is never raised back up.
+    expect(postOf(lowered!.id)).toBeLessThanOrEqual(
+      Math.max(0, attackTimeOf(lowered!.id) - 1),
+    );
+    const untouched = runFrontierTick(payload, {
+      clock,
+      tuning,
+      failedAttackHexId: lowered!.id,
+    });
+    expect(untouched.payload).toEqual(baseline.payload);
+    expect(untouched.record).toEqual(baseline.record);
+  });
+
+  it('leaves a hex already at aggression 0 at 0 and publishes nothing', () => {
+    const hexes = ringOne();
+    const zeroId = RING_ONE_IDS[0];
+    setAggression(hexes, zeroId, 0);
+    const payload = payloadWith(hexes);
+    const clock = createFrontierClock(payload.seed, 6);
+    const tuning = NO_AI_ATTACK;
+    const baseline = runFrontierTick(payload, { clock, tuning });
+    // The clock lifts the least aggressive hex toward the budget, so the 0 hex
+    // rises without the rule ...
+    expect(hexOf(baseline.payload, zeroId).aggression).toBeGreaterThan(0);
+
+    const { payload: next, record } = runFrontierTick(payload, {
+      clock,
+      tuning,
+      failedAttackHexId: zeroId,
+    });
+
+    // ... and the cap takes it straight back to the campaign-level floor.
+    expect(hexOf(next, zeroId).aggression).toBe(0);
+    expect(record.weakenedHex).toBeUndefined();
+    // Net zero movement: no delta entry (so no `fall` for the floor hex).
+    expect(record.deltas.some((delta) => delta.hexId === zeroId)).toBe(false);
+    for (const hex of baseline.payload.ring.hexes) {
+      if (hex.id === zeroId) continue;
+      expect(hexOf(next, hex.id).aggression).toBe(hex.aggression);
+    }
+  });
+
+  it('is byte-identical to today for an omitted, null, empty or unknown input', () => {
+    const payload = aggressionScenario(1);
+    const clock = createFrontierClock(payload.seed, 4);
+    const baseline = runFrontierTick(payload, { clock });
+
+    for (const value of [undefined, null, '', 'hex-r1-not-a-hex']) {
+      const tick = runFrontierTick(payload, {
+        clock,
+        failedAttackHexId: value as never,
+      });
+      expect(tick.payload).toEqual(baseline.payload);
+      expect(tick.record).toEqual(baseline.record);
+      expect(tick.record.weakenedHex).toBeUndefined();
+    }
+  });
+
+  it('draws no RNG: the seeded attack stream is unchanged', () => {
+    const hexes = ringOne();
+    const heldIds = [RING_ONE_IDS[0], RING_ONE_IDS[2]];
+    for (const id of heldIds) {
+      hold(hexes, id, 0);
+      setAggression(hexes, id, 4);
+    }
+    const payload = payloadWith(hexes);
+    const clock = createFrontierClock(payload.seed, 9);
+    const tuning: FrontierTuning = Object.freeze({
+      ...DEFAULT_FRONTIER_TUNING,
+      attackChancePercent: 100,
+    });
+
+    const baseline = runFrontierTick(payload, { clock, tuning });
+    expect(baseline.record.attacks).toHaveLength(1);
+    // Weakening the hex the AI did not attack leaves every seeded draw intact:
+    // same target, same origin, same jitter, same force and same outcome.
+    const attackedId = baseline.record.attacks[0].hexId;
+    const otherId = heldIds.find((id) => id !== attackedId)!;
+    const weakened = runFrontierTick(payload, {
+      clock,
+      tuning,
+      failedAttackHexId: otherId,
+    });
+
+    expect(weakened.record.attacks).toEqual(baseline.record.attacks);
+    expect(weakened.record.weakenedHex?.hexId).toBe(otherId);
+    expect(hexOf(weakened.payload, otherId).aggression).toBe(
+      hexOf(baseline.payload, otherId).aggression - 1,
+    );
+  });
+
+  it('replays identically for the same payload, clock and failed-attack hex', () => {
+    const payload = aggressionScenario(2);
+    const clock = createFrontierClock(payload.seed, 5);
+    const hexId = payload.ring.hexes[3].id;
+    const options = { clock, failedAttackHexId: hexId } as const;
+    expect(runFrontierTick(payload, options)).toEqual(
+      runFrontierTick(payload, options),
+    );
+  });
+
+  it('never mutates the input payload', () => {
+    const payload = aggressionScenario(1);
+    const before = JSON.stringify(payload);
+    runFrontierTick(payload, { failedAttackHexId: RING_ONE_IDS[5] });
+    expect(JSON.stringify(payload)).toBe(before);
   });
 });

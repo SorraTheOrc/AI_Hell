@@ -95,6 +95,13 @@
  *    stable and grows only as the fleet grows; the tuning knobs
  *    (`gainPerStrengthPoint`, `redistributionCap`, `beatableCeilingSlack`)
  *    live in {@link DEFAULT_FRONTIER_TUNING}.
+ *
+ *    Immediately after that redistribution the tick enforces the
+ *    **failed-attack weakening** ({@link FrontierTickOptions.failedAttackHexId}):
+ *    a tick told that the sortie which just ended attacked a hex and **lost**
+ *    caps that hex at {@link weakenedAggression} of its attack-time aggression,
+ *    so the retry faces a weaker defender. See *A failed attack weakens the
+ *    hex* below.
  * 2. **Queued attacks are resolved first** — the payload's `pendingAttacks`
  *    ("resolved next sortie") are evaluated against the redistributed
  *    aggression and consumed. A queued attack whose hex is no longer held, or
@@ -138,6 +145,41 @@
  * - Ties between equally aggressive neighbours, and the choice of which held
  *   hex is attacked, are settled by sorted id rather than by array order, so a
  *   reordered payload replays identically.
+ *
+ * ## A failed attack weakens the hex
+ *
+ * Candidate D's *partial progress* promise — a bad run "still … still **lowers
+ * that hex's aggression** (you killed defenders)" — is owned by the shipped
+ * tick (AH-0MX2J3RET00715E5), so the game and every gym get the rule by
+ * construction:
+ *
+ * - **Input.** {@link FrontierTickOptions.failedAttackHexId} is the hex the
+ *   player's **lost** sortie attacked: one more transient per-tick argument
+ *   derived from the deployment (exactly like `playerAttackingHexId`),
+ *   normalised the same way — `null`, omitted and an unknown id all reproduce
+ *   today's payload and record byte-for-byte. It is consumed, never persisted.
+ * - **Rule.** After the conserving redistribution the hex is capped at
+ *   {@link weakenedAggression} of its **attack-time** (pre-tick) aggression,
+ *   `max(0, attackTimeAggression − 1)`. No `FrontierTuning` knob can make the
+ *   drop zeroable, a hex already at aggression `0` (campaign level 1) stays at
+ *   `0`, and the cap never **raises** a hex the redistribution already took
+ *   further down — it is a cap, not an assignment.
+ * - **Composition.** No other hex moves because of the cap, no RNG is drawn and
+ *   no wall clock is read, so the seeded stream (and every attack around it)
+ *   is unchanged. The hex's published {@link AggressionDelta} spans its whole
+ *   pre-tick → post-tick movement, so a capped fall counts in `fell`, and when
+ *   the clock left the hex at its attack-time aggression the ring sits exactly
+ *   one point under its strength-derived budget for that single tick — the next
+ *   tick's redistribution restores the budget as shipped ("the defenders you
+ *   killed are replaced"). A clock that had already moved the hex composes with
+ *   the cap (the cap never raises), and the budget is restored the same way.
+ * - **Record.** When the cap actually lowered the hex, the tick publishes
+ *   {@link FrontierTickRecord.weakenedHex} (hex id, attack-time aggression,
+ *   post-tick aggression) so the defence report and the hex map announce the
+ *   game's own figures instead of re-deriving one.
+ *
+ * Only the **defeat** path qualifies: a won deployment, a notional/AI attack
+ * and an abandoned run pass nothing and stay byte-identical to today.
  *
  * ## Determinism (replay)
  *
@@ -375,6 +417,21 @@ export interface HexDefenceRecord extends DefenceResolution {
   readonly source: 'pending' | 'frontier';
 }
 
+/** A hex the player's failed attack weakened on the tick that followed it. */
+export interface WeakenedHexRecord {
+  /** The hex the lost sortie attacked. */
+  readonly hexId: string;
+  /**
+   * The hex's aggression when the attack was launched (its pre-tick stored
+   * value) — the number the cap is derived from.
+   */
+  readonly attackTimeAggression: number;
+  /** The hex's aggression after the tick (published only when the cap lowered
+   * it, so always at most `attackTimeAggression − 1`).
+   */
+  readonly aggression: number;
+}
+
 /** The structured record of one frontier tick (what the defence report renders). */
 export interface FrontierTickRecord {
   /** The clock tick index this record belongs to. */
@@ -401,6 +458,18 @@ export interface FrontierTickRecord {
    * `payload.hangar.bankedMinerals` by {@link runFrontierTick}.
    */
   readonly hexIncome: number;
+  /**
+   * The hex the player's **failed** sortie attacked, as weakened by this tick
+   * (AH-0MX2J3RET00715E5), or absent when the tick was told nothing or the cap
+   * changed no stored value.
+   *
+   * Published additively so the defence report's `HEX WEAKENED` line and the
+   * hex map copy the tick's own figures — `attackTimeAggression` →
+   * `aggression` — instead of re-deriving the rule. Absent for a won
+   * deployment, a notional/AI attack, an unknown hex id and an omitted input,
+   * which keeps those ticks byte-identical to today.
+   */
+  readonly weakenedHex?: WeakenedHexRecord;
   /** Every defence resolved this tick, weakest margin last (empty when quiet). */
   readonly attacks: readonly HexDefenceRecord[];
 }
@@ -445,6 +514,22 @@ export interface FrontierTickOptions {
    * caller derives it from the deployment, so no payload field is added.
    */
   readonly playerAttackingHexId?: string | null;
+  /**
+   * The hex the player's **lost** sortie attacked (the deployment's target), or
+   * `null`/omitted when the previous sortie was won, was notional or did not
+   * happen (AH-0MX2J3RET00715E5).
+   *
+   * A failed attack is partial progress: after the conserving redistribution the
+   * tick caps this hex at {@link weakenedAggression} of its attack-time
+   * aggression (`max(0, attackTimeAggression − 1)`), so the next attempt faces
+   * a weaker defender, and publishes the result on
+   * {@link FrontierTickRecord.weakenedHex}. Normalised exactly like
+   * {@link playerAttackingHexId}: a non-string, an empty string or an id that
+   * the ring does not know leaves every aggression byte-identical to today's
+   * behaviour. Never persisted — the caller derives it from the deployment, so
+   * no payload field is added and the seeded stream draws nothing extra.
+   */
+  readonly failedAttackHexId?: string | null;
 }
 
 /** Multiplier applied to the attack per point of aggression (percent). */
@@ -494,6 +579,11 @@ function toCount(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   const integer = Math.trunc(value);
   return integer < 0 ? 0 : integer;
+}
+
+/** Normalises a transient per-tick hex-id option (`null` when unusable). */
+function optionHexId(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
 }
 
 /** Normalises a tuning so a partial/hostile override cannot invert the rules. */
@@ -884,6 +974,36 @@ export function redistributeAggression(
   }
 
   return { aggressions, deltas, budget: target };
+}
+
+/**
+ * The aggression a hex defends at on the tick after a **failed** attack on it —
+ * the one shared, pure failed-attack cap rule (AH-0MX2J3RET00715E5).
+ *
+ * Candidate D's *partial progress* promise: losing a sortie still lowers the
+ * attacked hex's aggression ("you killed defenders"), so the retry is easier.
+ * The rule is exactly one point off the hex's **attack-time** aggression and
+ * never below the campaign-level floor `0`:
+ *
+ * ```
+ * weakenedAggression(a) = max(0, trunc(a) − 1)
+ * ```
+ *
+ * Total and pure: a negative, fractional, `NaN` or infinite input collapses to
+ * `0` (`weakenedAggression(0) = 0`), nothing is mutated, no RNG is drawn and no
+ * clock is read. Exported as one helper so the harness tick double
+ * (`./fakeFrontierClock`) applies the same rule instead of a copy, and so the
+ * game and every gym weaken a hex identically by construction.
+ *
+ * It is the **cap** the tick applies after the conserving redistribution: the
+ * tick stores `min(postRedistribution, weakenedAggression(attackTime))`, so a
+ * hex the redistribution already took further down is never raised back up.
+ *
+ * @param attackTimeAggression — the hex's aggression when the attack launched.
+ * @returns the capped aggression (`max(0, attackTimeAggression − 1)`).
+ */
+export function weakenedAggression(attackTimeAggression: number): number {
+  return Math.max(0, toCount(attackTimeAggression) - 1);
 }
 
 /**
@@ -1323,6 +1443,34 @@ function applyDefence(
 }
 
 /**
+ * Merges the failed-attack cap into the redistribution's per-hex deltas, so the
+ * published {@link AggressionDelta} spans the hex's full pre-tick → post-tick
+ * movement (a capped fall therefore counts in `fell`).
+ *
+ * The result stays sorted by hex id, like the mover's own delta list, so a
+ * record with a capped hex is as deterministic as one without. A cap that puts
+ * the hex back on its attack-time value (the `0 → 0` floor) removes the mover's
+ * entry instead of publishing a zero-length move.
+ *
+ * @param deltas — the mover's deltas (never mutated).
+ * @param hexId — the capped hex.
+ * @param from — the hex's pre-tick aggression.
+ * @param to — the hex's post-cap aggression.
+ * @returns the merged, id-sorted deltas.
+ */
+function withWeakenedDelta(
+  deltas: readonly AggressionDelta[],
+  hexId: string,
+  from: number,
+  to: number,
+): AggressionDelta[] {
+  const merged = deltas.filter((delta) => delta.hexId !== hexId);
+  if (from !== to) merged.push({ hexId, from, to, delta: to - from });
+  merged.sort((a, b) => (a.hexId < b.hexId ? -1 : a.hexId > b.hexId ? 1 : 0));
+  return merged;
+}
+
+/**
  * Runs one frontier tick: raise border aggression, resolve the AI's attack, and
  * report every number behind the result.
  *
@@ -1342,6 +1490,13 @@ function applyDefence(
  * stored numbers (no RNG draw, no wall clock), so the whole transition remains
  * deterministic and a replay reproduces it exactly.
  *
+ * **A failed attack weakens the attacked hex** (AH-0MX2J3RET00715E5). A tick
+ * told which hex the just-lost sortie attacked caps that hex at
+ * {@link weakenedAggression} of its attack-time aggression, after the
+ * conserving redistribution and before any attack resolves. The input is
+ * transient like `playerAttackingHexId`: `null`, omitted and an unknown id all
+ * leave the payload and record byte-identical to today.
+ *
  * @param payload — the ring state to advance.
  * @param options — the injected clock and optional balance overrides.
  * @returns the next payload, the next clock and the tick's record.
@@ -1359,13 +1514,10 @@ export function runFrontierTick(
   // the player is currently attacking is barred from being an attack origin on
   // every path below. Derived purely from the argument, so the tick stays pure
   // and replayable, and `null` reproduces today's behaviour exactly.
-  const playerAttackingHexId =
-    typeof options.playerAttackingHexId === 'string' &&
-    options.playerAttackingHexId !== ''
-      ? options.playerAttackingHexId
-      : null;
+  const playerAttackingHexId = optionHexId(options.playerAttackingHexId);
   const excludedOriginIds =
     playerAttackingHexId === null ? null : [playerAttackingHexId];
+  const failedAttackHexId = optionHexId(options.failedAttackHexId);
 
   // The frontier is sized from the fleet that will actually deploy: strength
   // comes from the already-persisted hangar, so no call site threads a new
@@ -1399,8 +1551,52 @@ export function runFrontierTick(
   for (const hex of next.ring.hexes) {
     hex.aggression = redistribution.aggressions.get(hex.id) ?? toCount(hex.aggression);
   }
-  const rose = redistribution.deltas.filter((delta) => delta.delta > 0).length;
-  const fell = redistribution.deltas.filter((delta) => delta.delta < 0).length;
+
+  // A failed attack weakens the hex it attacked (AH-0MX2J3RET00715E5). The
+  // transient input names the lost sortie's target; the tick caps that hex at
+  // `max(0, attack-time aggression − 1)` **after** the conserving redistribution
+  // and before attacks resolve/income banks. It is a cap, never an assignment:
+  // a hex the clock already took further down is left there, no other hex moves
+  // and nothing is drawn from the seeded streams. Omitted/null/unknown ids leave
+  // the deltas and aggressions byte-identical to today's behaviour.
+  let deltas: readonly AggressionDelta[] = redistribution.deltas;
+  let weakenedHex: WeakenedHexRecord | undefined;
+  if (failedAttackHexId !== null) {
+    const attacked = next.ring.hexes.find((hex) => hex.id === failedAttackHexId);
+    const stored = payload.ring.hexes.find(
+      (hex) => hex.id === failedAttackHexId,
+    );
+    if (attacked !== undefined && stored !== undefined) {
+      // Assumption A2: only the tick writes aggression, so the stored value at
+      // tick time is the aggression the hex defended at when the attack
+      // launched — read straight from the (unmutated) input payload.
+      const attackTimeAggression = Math.min(
+        tuning.maxAggression,
+        toCount(stored.aggression),
+      );
+      const capped = weakenedAggression(attackTimeAggression);
+      if (attacked.aggression > capped) {
+        attacked.aggression = capped;
+        deltas = withWeakenedDelta(
+          deltas,
+          attacked.id,
+          attackTimeAggression,
+          capped,
+        );
+        // A hex at the campaign-level floor (`0`) cannot be weakened: it stays
+        // at 0 and publishes nothing, so no `0 → 0` line is ever drawn.
+        if (capped < attackTimeAggression) {
+          weakenedHex = {
+            hexId: attacked.id,
+            attackTimeAggression,
+            aggression: capped,
+          };
+        }
+      }
+    }
+  }
+  const rose = deltas.filter((delta) => delta.delta > 0).length;
+  const fell = deltas.filter((delta) => delta.delta < 0).length;
 
   const attacks: HexDefenceRecord[] = [];
   const pending: readonly PendingAttack[] = next.pendingAttacks ?? [];
@@ -1480,10 +1676,11 @@ export function runFrontierTick(
       playerStrength,
       aggressionBudget,
       beatableCeiling,
-      deltas: redistribution.deltas,
+      deltas,
       rose,
       fell,
       hexIncome: income,
+      ...(weakenedHex === undefined ? {} : { weakenedHex }),
       attacks,
     },
   };
