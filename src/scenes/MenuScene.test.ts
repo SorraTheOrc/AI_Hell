@@ -26,6 +26,9 @@ import {
   saveCheckpoint,
 } from '../core/checkpointStore';
 import { GITHUB_REPO_URL, GITHUB_LOGO_TEXTURE_KEY, HANGAR_WAR_LABEL, MenuScene, hangarWarFlagLabel, resumeAudioContext } from './MenuScene';
+import * as effects from '../audio/effects';
+import { DEFAULT_SETTINGS, saveSettings } from '../core/settingsStore';
+import { RecordingSfxProvider } from '../test/audioTestDouble';
 import { PlayScene } from './PlayScene';
 import { PauseScene } from './PauseScene';
 import { SettingsScene } from './SettingsScene';
@@ -83,6 +86,25 @@ describe('MenuScene — main menu (AH-0MU72YVFR005VB2N)', () => {
     expect(scene.sys.isActive()).toBe(true);
     expect(findText(scene, 'AI HELL')).toBeDefined();
     expect(findText(scene, `Defeat ${LEVEL_COUNT} levels then the Central AI`)).toBeDefined();
+  });
+
+  it('AC1/AC2 — boot applies the persisted SFX volume and mute', async () => {
+    const recording = new RecordingSfxProvider();
+    effects.setSfxSoundProvider(recording);
+    try {
+      saveSettings({ ...DEFAULT_SETTINGS, sfxVolume: 0.3, sfxMuted: true });
+
+      await bootMenu();
+
+      // `MenuScene.create()` runs `installGameAudio`, which applies the stored
+      // settings through the shared seam before any cue can play
+      // (AH-0MX59DO6L001HH5E).
+      expect(recording.volumes).toContain(0.3);
+      expect(recording.mutes).toContain(true);
+    } finally {
+      effects._resetAudioContextForTests();
+      window.localStorage.clear();
+    }
   });
 
   it('AC1 — renders a Play Game button and a Gym Scene Index (dev) button', async () => {

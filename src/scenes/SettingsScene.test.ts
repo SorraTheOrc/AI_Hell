@@ -25,19 +25,21 @@ import {
 import { PauseScene } from './PauseScene';
 import { MenuScene } from './MenuScene';
 import { SettingsScene } from './SettingsScene';
-import { playVolumeFeedback, setSfxMuted, setSfxVolume } from '../audio/effects';
+import { playVolumeFeedback, setSfxMuted, setSfxVolume, applyPersistedAudioSettings } from '../audio/effects';
 
 // Verify the scene actually drives the live master SFX plumbing.
 vi.mock('../audio/effects', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../audio/effects')>();
   return {
     ...actual,
+    applyPersistedAudioSettings: vi.fn(),
     setSfxVolume: vi.fn(),
     setSfxMuted: vi.fn(),
     playVolumeFeedback: vi.fn(),
   };
 });
 
+const applyPersistedAudioSettingsMock = vi.mocked(applyPersistedAudioSettings);
 const setSfxVolumeMock = vi.mocked(setSfxVolume);
 const setSfxMutedMock = vi.mocked(setSfxMuted);
 const playVolumeFeedbackMock = vi.mocked(playVolumeFeedback);
@@ -85,6 +87,17 @@ describe('SettingsScene — SFX volume slider + mute toggle (AH-0MUA8BEUR006RWCI
     const scene = await bootSettings();
     expect(scene.getSfxVolume()).toBe(0.35);
     expect(scene.isSfxMuted()).toBe(true);
+  });
+
+  it('AC5 — create applies audio settings through the shared boot seam', async () => {
+    window.localStorage.clear();
+    saveSettings(customSettings({ sfxVolume: 0.35, sfxMuted: true }));
+
+    await bootSettings();
+
+    // One shared helper with `installGameAudio` (boot), so Settings entry and
+    // boot cannot drift (AH-0MX59DO6L001HH5E).
+    expect(applyPersistedAudioSettingsMock).toHaveBeenCalled();
   });
 
   // ── AC1 — slider change → live volume + persistence ─────────────

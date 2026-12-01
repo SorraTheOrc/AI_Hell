@@ -50,6 +50,7 @@ import {
   stopThrusterHum,
   updateThrusterHum,
 } from './thrusterShim';
+import { loadSettings } from '../core/settingsStore';
 import type { BeatClock } from '../utils/beat';
 import type { ThrusterHumProfile } from '../utils/thrusterProfile';
 import type { WeaponId } from '../utils/weapons';
@@ -95,14 +96,16 @@ export function setSfxSoundProvider(next: SfxSoundProvider | null): void {
 
 /**
  * Boot-time wiring: pin the shared playback layer to the given Phaser sound
- * manager's context (when it exposes one) and warm the baked-asset cache.
- * Called from `MenuScene.create` so audio is ready before gameplay cues fire.
+ * manager's context (when it exposes one), apply the persisted audio settings
+ * and warm the baked-asset cache. Called from `MenuScene.create` so audio is
+ * mastered correctly and ready before gameplay cues fire (AH-0MX59DO6L001HH5E).
  */
 export function installGameAudio(sound: unknown): void {
   const context =
     (sound as { context?: AudioContext | null } | null | undefined)?.context ??
     null;
   if (context !== null) provider.useAudioContext(context);
+  applyPersistedAudioSettings();
   void preloadSfxAssets();
 }
 
@@ -118,6 +121,24 @@ export async function preloadSfxAssets(): Promise<void> {
 }
 
 // ── Master volume / mute (parent AC5) ───────────────────────────────
+
+/**
+ * Applies the persisted audio settings (`ai_hell_settings.sfxVolume` /
+ * `.sfxMuted`) to the shared provider.
+ *
+ * This is the **single seam** both boot (`installGameAudio`, via
+ * `MenuScene.create`) and `SettingsScene.create` use, so a persisted mute or
+ * volume is in effect before the first cue instead of only after a Settings
+ * round-trip (AH-0MX59DO6L001HH5E, AC1/AC2/AC5). `loadSettings()` never
+ * throws: missing, corrupt or unavailable storage falls back to the defaults
+ * (volume 1, unmuted), and the provider setters clamp and no-op safely
+ * without an `AudioContext` (AC4).
+ */
+export function applyPersistedAudioSettings(): void {
+  const settings = loadSettings();
+  setSfxVolume(settings.sfxVolume);
+  setSfxMuted(settings.sfxMuted);
+}
 
 /**
  * Sets the master SFX volume (0–1, clamped). Live: immediately affects
