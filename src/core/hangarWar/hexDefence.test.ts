@@ -758,8 +758,9 @@ describe('hexIncome — the pure held-hex income rule (AH-0MWL8CDGN005878A)', ()
   });
 
   it('pays HEX_INCOME_MINERALS_PER_AGGRESSION × aggression for one held hex', () => {
-    expect(HEX_INCOME_MINERALS_PER_AGGRESSION).toBe(10);
-    expect(hexIncome([{ held: true, aggression: 4 }])).toBe(40);
+    // The doubled rate (AH-0MX2GWXO0006Q7NZ): 20 minerals per aggression point.
+    expect(HEX_INCOME_MINERALS_PER_AGGRESSION).toBe(20);
+    expect(hexIncome([{ held: true, aggression: 4 }])).toBe(80);
     expect(hexIncome([{ held: true, aggression: 0 }])).toBe(0);
   });
 
@@ -769,7 +770,7 @@ describe('hexIncome — the pure held-hex income rule (AH-0MWL8CDGN005878A)', ()
       { held: false, aggression: 9 },
       { held: true, aggression: 3 },
     ]);
-    expect(income).toBe(10 * (2 + 3));
+    expect(income).toBe(20 * (2 + 3));
   });
 
   it('pays nothing for a fallen hex (held === false, aggression retained)', () => {
@@ -787,7 +788,7 @@ describe('hexIncome — the pure held-hex income rule (AH-0MWL8CDGN005878A)', ()
         { held: true, aggression: Number.POSITIVE_INFINITY },
         { held: true },
       ]),
-    ).toBe(10 * 2);
+    ).toBe(20 * 2);
   });
 
   it('is total over a malformed hex list', () => {
@@ -1911,9 +1912,9 @@ describe('runFrontierTick — owned hexes provide minerals (AH-0MWL8CDGN005878A)
       HEX_INCOME_MINERALS_PER_AGGRESSION * authoredRingBaseMass(next.ring),
     );
     // Ring 1's authored base aggression is 17 after AH-0MWW28ET2002PNI8
-    // lowered `hex-r1-1` 2 → 1 → 170 minerals a tick (the documented rate
-    // stays 10 × aggression; only the authored mass moved).
-    expect(record.hexIncome).toBe(170);
+    // lowered `hex-r1-1` 2 → 1. At the doubled rate (AH-0MX2GWXO0006Q7NZ)
+    // 20 × 17 = 340 minerals a tick.
+    expect(record.hexIncome).toBe(340);
     expect(next.hangar.bankedMinerals).toBe(startBalance + record.hexIncome);
     // The transition stays pure: the input payload is never mutated.
     expect(payload.hangar.bankedMinerals).toBe(startBalance);

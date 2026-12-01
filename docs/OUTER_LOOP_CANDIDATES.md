@@ -967,7 +967,7 @@ rule over the region's holdings"): every between-sortie frontier tick pays the
 player for the hexes they still **hold**:
 
 ```
-hexIncome = Σ over ring.hexes where held: 10 × that hex's aggression
+hexIncome = Σ over ring.hexes where held: 20 × that hex's aggression
 ```
 
 (AH-0MWL8CDGN005878A.) The payout is read from the ring **after** the tick's
@@ -978,9 +978,9 @@ win bonus — the third persistent-mineral source. It is a single pure function
 economy, no wall clock and no new RNG draw**, so a replay reproduces it exactly
 and no new persisted field is needed (it derives from the already-stored `held`
 and `aggression`). The landing map announces a non-zero payout as
-`HEX INCOME BANKED: +N MINERALS` beside the win bonus. **`10 × aggression` is a
-balance knob**: at `10` a fully held ring 1 (`Σ aggression = 17` after
-AH-0MWW28ET2002PNI8 lowered `hex-r1-1` to aggression 1) pays `170`/tick,
+`HEX INCOME BANKED: +N MINERALS` beside the win bonus. **`20 × aggression` is a
+balance knob**: at `20` a fully held ring 1 (`Σ aggression = 17` after
+AH-0MWW28ET2002PNI8 lowered `hex-r1-1` to aggression 1) pays `340`/tick,
 well above the win bonus and the measured ~24-minerals-per-deployment anchor, so
 retuning it (a one-line change) is a separate balance follow-up.
 

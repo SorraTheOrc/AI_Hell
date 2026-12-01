@@ -1421,8 +1421,9 @@ balance report.
   at **22.57 min** (21.92–23.01, from 23.74) and ring 2 is unchanged at
   **51.68 min** (50.84–52.49), with both verdicts (`missed` / within tolerance)
   and every window, tolerance and `RING_TIMING_TARGETS` value untouched. Ring
-  1's held-hex income mass also drops `18 → 17` (`10 × aggression` → 170/tick
-  for a fully held ring 1); the income rate itself is unchanged.
+  1's held-hex income mass also drops `18 → 17` (`20 × aggression` → 340/tick
+  for a fully held ring 1, at the rate doubled by AH-0MX2GWXO0006Q7NZ); this
+  data edit left the income rate itself unchanged.
 
   **Superseded measurement (AH-0MWT5CRJ600382MS).** The figures in this table
   are the historical matchup-rule evidence. Once the arena began modelling the

@@ -21,6 +21,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { HEX_INCOME_MINERALS_PER_AGGRESSION } from './core/hangarWar/hexDefence';
 
 const read = (relativePath: string): string =>
   fs.readFileSync(path.resolve(process.cwd(), relativePath), 'utf8');
@@ -150,13 +151,19 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
 
   it('documents the held-hex income rule and its balance knob (AH-0MWL8CDGN005878A)', () => {
     // README and the GDD name the income line; the GDD §8.2 economy section and
-    // Candidate D describe the rule and flag `10 × aggression` a balance knob.
+    // Candidate D describe the rule and flag `N × aggression` a balance knob,
+    // where `N` is derived from the shipped constant so the docs assertion
+    // cannot drift from the code (AH-0MX2GWXO0006Q7NZ).
+    const ratePattern = new RegExp(
+      `${HEX_INCOME_MINERALS_PER_AGGRESSION} × (its |hex )?aggression`,
+      'i',
+    );
     expect(README).toContain('HEX INCOME BANKED: +N MINERALS');
     expect(GDD).toMatch(/HEX INCOME BANKED: \+N MINERALS/);
-    expect(GDD).toMatch(/10 × (its |hex )?aggression/i);
+    expect(GDD).toMatch(ratePattern);
     expect(GDD).toMatch(/balance knob/i);
     expect(OUTER_LOOP).toMatch(/per-tick arithmetic rule over the region's holdings/i);
-    expect(OUTER_LOOP).toMatch(/10 × (its |hex )?aggression/i);
+    expect(OUTER_LOOP).toMatch(ratePattern);
   });
 
   it('README lists the failed-attack weakening line in the LAST SORTIE news', () => {

@@ -3586,7 +3586,7 @@ player still **holds** pays into the persistent hangar balance
 bonus:
 
 ```
-hexIncome = Σ over ring.hexes where held: 10 × that hex's aggression
+hexIncome = Σ over ring.hexes where held: 20 × that hex's aggression
 ```
 
 The rule is a single pure, tunable arithmetic function (`hexIncome` in
@@ -3601,10 +3601,10 @@ landing map as `HEX INCOME BANKED: +N MINERALS` beside `WIN BONUS BANKED`
 from the already-stored `held` and `aggression`, so older saves tick as soon as
 they load.
 
-**`10 × aggression` is a balance knob** (producer **Q1**, 2026-11-17). At that
-rate a fully held ring 1 (aggression total `17` after AH-0MWW28ET2002PNI8
-lowered `hex-r1-1` 2 → 1) pays `170`/tick — well above
-the `WIN_BONUS_MINERALS` bonus and the measured ~61-minerals-per-deployment
+**`20 × aggression` is a balance knob** (producer **Q1**, 2026-11-17; the rate
+was doubled by AH-0MX2GWXO0006Q7NZ). At that rate a fully held ring 1
+(aggression total `17` after AH-0MWW28ET2002PNI8 lowered `hex-r1-1` 2 → 1) pays
+`340`/tick — well above the `WIN_BONUS_MINERALS` bonus and the measured ~61-minerals-per-deployment
 anchor (see *Measured per-deployment income* below). The multiplier is the
 single constant `HEX_INCOME_MINERALS_PER_AGGRESSION`; retuning it is a one-line
 balance change with no migration, and any re-baselining against the measured
@@ -3958,7 +3958,7 @@ gradient survives, `hex-r1-4`'s contract and `hex-r1-5`'s fortress/special
 mission sit at 2 and 4, `hex-r1-6` stays the weapon hex and the strict
 maximum, and ring 2 stays strictly harder (floor 2 > 1, maximum 8 > 6). Two
 consequences are recorded rather than retuned: the ring's held-hex income
-mass drops `18 → 17` (170/tick when fully held, § *Held-hex income*), and the
+mass drops `18 → 17` (340/tick when fully held, § *Held-hex income*), and the
 ring's attract/default-focus hex moves `hex-r1-2 → hex-r1-1` because
 `pickAttractHex` breaks the aggression tie by sorted id. The ring-timing
 budget is not re-judged here (AH-0MWFDQ9EY004NO4X owns it); the measured
@@ -4368,11 +4368,11 @@ rebalance nevertheless stays its own linked item.
 
 **A second, larger mineral stream: held-hex income.** The per-deployment figures
 above measure what a *single sortie's* salvage banks. On top of that, every hex
-the player **holds** pays `10 × aggression` on each between-sortie frontier tick
+the player **holds** pays `20 × aggression` on each between-sortie frontier tick
 (AH-0MWL8CDGN005878A, §8.2 *Owned hexes provide minerals*), announced on the
 landing map as `HEX INCOME BANKED: +N MINERALS` beside the win bonus. That income
 is the third persistent-mineral source (after checkpoint salvage and the win
-bonus); the `10 × aggression` rate is a balance knob well above this measured
+bonus); the `20 × aggression` rate is a balance knob well above this measured
 anchor, so re-baselining it against these numbers is tracked as its own item
 rather than folded in here.
 

@@ -542,14 +542,14 @@ const AGGRESSION_MULTIPLIER_BASE_PERCENT = 100;
  * **Balance knob.** A held hex pays `HEX_INCOME_MINERALS_PER_AGGRESSION ×
  * aggression` every between-sortie tick, so the ring compounds into the
  * weapons and upgrades the player buys instead of only granting a one-off
- * capture reward. At `10`, a fully held ring 1 (`Σ aggression = 18`) pays
- * `180`/tick — far above the `WIN_BONUS_MINERALS` bonus and the measured
+ * capture reward. At `20`, a fully held ring 1 (`Σ aggression = 17`) pays
+ * `340`/tick — far above the `WIN_BONUS_MINERALS` bonus and the measured
  * ~24-minerals-per-deployment anchor (AH-0MWCOWTOR00994NA); the producer chose
  * that rate (Q1), so any retune of this one constant is a balance change, not
  * a schema change (no migration is needed — the income is derived from the
  * already-persisted `held`/`aggression` fields).
  */
-export const HEX_INCOME_MINERALS_PER_AGGRESSION = 10;
+export const HEX_INCOME_MINERALS_PER_AGGRESSION = 20;
 
 /**
  * The minimal hex shape {@link hexIncome} reads: ownership and aggression.
