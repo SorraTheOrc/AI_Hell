@@ -582,6 +582,42 @@ rendered transitions with no schema diagnostics, and `vidc render --timeline
 command — it builds a document from a directory of clips — so it is not the
 validator.)
 
+### 7.5.2 Acceptance record — the rendered arc (AH-0MWPD518W004Z24Q)
+
+Measured on 2026-12-02 against the `capture-output/` corpus (91 raw clips, 35 of
+them with a series, 35 `.seekable.webm` remuxes) with `vidc` built from
+`video_compiler` `dev` (dist `2026-12-02T16:57Z`, so clip bounds and the
+transition-aware filter graph are both in the binary). The run was a bare
+`npm run capture:promo` — no flag, no environment override.
+
+| Band | Planned window | Rendered segment (ffprobe) | Delta |
+|---|---|---|---|
+| high | 10.300 s (`gameplay-2026-10-23T12-28-08-402Z-3.seekable.webm`, in 138.70 s) | 10.300 s | 0 ms |
+| medium | 7.500 s (`gameplay-2026-10-23T12-28-08-402Z-1.seekable.webm`, in 92.44 s) | 7.500 s | 0 ms |
+| medium+ | 7.500 s (`gameplay-2026-10-23T12-49-16-796Z-2.seekable.webm`, in 1.86 s) | 7.500 s | 0 ms |
+| very high | 9.900 s (`gameplay-2026-10-23T12-28-08-402Z-3.seekable.webm`, in 166.40 s) | 9.900 s | 0 ms |
+
+- **Rendered total:** 34.300 s of video (34.312 s in the container, the extra
+  12 ms being AAC padding) — inside the 34 s ± 0.5 s acceptance tolerance, and
+  exactly the `35.20 s footage − 3 × 0.30 s dissolve` the plan predicts.
+- **Per-band segments:** each segment was cut from the rendered MP4 at the
+  document's own timeline extent (clip start → clip start +
+  `source_range.duration`, i.e. `[0, 10.3] [10.0, 17.5] [17.2, 24.7]
+  [24.4, 34.3]`) and `ffprobe`'d. Every one matches its planned per-band
+  duration to the frame, which is the ±100 ms check: `vidc` applied every
+  `source_range` exactly (AH-0MX6DN1KH003XTW6).
+- **Diagnostics:** `vidc inspect capture-output/promo.otio` reports 4 clips,
+  `Transitions: 3 (3 rendered)`, and `vidc compile capture-output/promo.otio`
+  reports `Diagnostics: 0` — no schema diagnostics for the generated document.
+
+Reading the per-band numbers: the planner's per-band durations are the nominal
+arc target plus that band's share of the 0.9 s fade compensation, rounded up to
+the 10 Hz sample grid (AH-0MWXJKONT0059CT6), so the rendered *clip* segments sit
+at 10.3 / 7.5 / 7.5 / 9.9 s rather than the nominal 10 / 7 / 7 / 10 s. Excluding
+the overlaps, the visible band regions are 10.0 / 7.2 / 7.2 / 9.9 s — the two
+7 s bands carry +200 ms from that sample-grid rounding. The delivered arc is
+therefore the planned arc, and the total lands on 34.3 s.
+
 ## 8. Telemetry integration & gym↔game parity
 
 ### 8.1 Dependencies
