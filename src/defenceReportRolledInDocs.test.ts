@@ -188,6 +188,9 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(section).toMatch(/no wall clock/i);
     // Assumption A1 is recorded as an accepted approximation.
     expect(section).toMatch(/accepted approximation \(assumption A1\)/i);
+    // The local cap's one-tick budget departure is recorded, not glossed over.
+    expect(section).toMatch(/rebalances nothing/i);
+    expect(section).toMatch(/restores the ring's strength-derived budget/i);
   });
 
   it('GDD §8.2 documents the HEX WEAKENED news line on the rolled-in report', () => {
@@ -202,6 +205,7 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(states).toMatch(/following tick/i);
     expect(states).toMatch(/floor/i);
     expect(states).toContain('HEX WEAKENED: <hex> AGG <from> → <to>');
+    expect(states).toMatch(/restores the ring's strength-derived budget/i);
   });
 
   it('OUTER_LOOP Candidate D *New systems required* names the weakening in the frontier clock', () => {

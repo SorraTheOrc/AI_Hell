@@ -4074,10 +4074,13 @@ a cap, not an assignment). The input is one more **transient per-tick
 argument** derived from the deployment (`failedAttackHexId`), consumed and never
 persisted, so there is **no new persistence-schema change**; `null`, omitted and
 an unknown id all reproduce today's payload and record byte-for-byte. No other
-hex moves, **no RNG is drawn and no wall clock is read**, so the seeded stream
-(and every attack around it) is unchanged and a replay is exact. **Accepted approximation (assumption A1):** the weakening is a **next-tick reading**, not
+hex moves — the cap rebalances nothing, so for that one tick the ring's total
+sits below its strength-derived budget by the cap's drop: one point, plus
+whatever points the redistribution had just moved onto the attacked hex — and
+**no RNG is drawn and no wall clock is read**, so the seeded stream (and every
+attack around it) is unchanged and a replay is exact. **Accepted approximation (assumption A1):** the weakening is a **next-tick reading**, not
 persisted attrition — a second tick with no failed sortie carries no cap, and
-the next redistribution restores the hex's strength-derived budget ("the
+the next redistribution restores the ring's strength-derived budget ("the
 defenders you killed are replaced"). Only the **defeat** path qualifies: a won
 deployment, a notional/AI attack and an abandoned run pass nothing.
 

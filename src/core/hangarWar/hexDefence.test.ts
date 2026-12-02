@@ -2108,6 +2108,17 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
       expect(hexOf(capped.payload, hex.id).aggression).toBe(postOf(hex.id));
     }
 
+    // The cap rebalances nobody, so the ring ends this tick below the
+    // strength-derived budget by exactly its drop — one point plus every point
+    // the redistribution had just moved onto the hex, hence more than one here.
+    const lost = postOf(raised!.id) - cappedValue;
+    expect(lost).toBeGreaterThanOrEqual(2);
+    const cappedTotal = ringAggressionTotal(aggressionMapOf(capped.payload));
+    expect(cappedTotal).toBe(
+      ringAggressionTotal(aggressionMapOf(baseline.payload)) - lost,
+    );
+    expect(cappedTotal).toBeLessThanOrEqual(capped.record.aggressionBudget);
+
     // A hex the clock already took further down is never raised back up.
     expect(postOf(lowered!.id)).toBeLessThanOrEqual(
       Math.max(0, attackTimeOf(lowered!.id) - 1),
@@ -2119,6 +2130,15 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
     });
     expect(untouched.payload).toEqual(baseline.payload);
     expect(untouched.record).toEqual(baseline.record);
+
+    // ... and the following tick's redistribution restores the budget as shipped.
+    const restored = runFrontierTick(capped.payload, {
+      clock: advanceClock(clock, 1),
+      tuning,
+    });
+    expect(ringAggressionTotal(aggressionMapOf(restored.payload))).toBe(
+      restored.record.aggressionBudget,
+    );
   });
 
   it('leaves a hex already at aggression 0 at 0 and publishes nothing', () => {

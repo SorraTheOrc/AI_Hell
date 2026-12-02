@@ -164,15 +164,19 @@
  *   drop zeroable, a hex already at aggression `0` (campaign level 1) stays at
  *   `0`, and the cap never **raises** a hex the redistribution already took
  *   further down — it is a cap, not an assignment.
- * - **Composition.** No other hex moves because of the cap, no RNG is drawn and
- *   no wall clock is read, so the seeded stream (and every attack around it)
- *   is unchanged. The hex's published {@link AggressionDelta} spans its whole
- *   pre-tick → post-tick movement, so a capped fall counts in `fell`, and when
- *   the clock left the hex at its attack-time aggression the ring sits exactly
- *   one point under its strength-derived budget for that single tick — the next
- *   tick's redistribution restores the budget as shipped ("the defenders you
- *   killed are replaced"). A clock that had already moved the hex composes with
- *   the cap (the cap never raises), and the budget is restored the same way.
+ * - **Composition.** No other hex moves because of the cap (it rebalances
+ *   nothing), no RNG is drawn and no wall clock is read, so the seeded stream
+ *   (and every attack around it) is unchanged. The hex's published
+ *   {@link AggressionDelta} spans its whole pre-tick → post-tick movement, so a
+ *   capped fall counts in `fell`. Because the cap is a local, post-redistribution
+ *   subtraction, the ring's total is never **above** its strength-derived budget
+ *   and sits below it for that single tick by exactly the cap's drop: one point
+ *   when the clock left the hex at its attack-time aggression, and one point
+ *   plus every point the redistribution had just moved onto that hex (at most
+ *   `redistributionCap + 1`) when it had raised it. The next tick's
+ *   redistribution restores the budget as shipped ("the defenders you killed
+ *   are replaced"), so the departure never outlives the tick, and lowering a
+ *   hex can only improve the beatable-hex guarantee.
  * - **Record.** When the cap actually lowered the hex, the tick publishes
  *   {@link FrontierTickRecord.weakenedHex} (hex id, attack-time aggression,
  *   post-tick aggression) so the defence report and the hex map announce the
@@ -1495,7 +1499,10 @@ function withWeakenedDelta(
  * {@link weakenedAggression} of its attack-time aggression, after the
  * conserving redistribution and before any attack resolves. The input is
  * transient like `playerAttackingHexId`: `null`, omitted and an unknown id all
- * leave the payload and record byte-identical to today.
+ * leave the payload and record byte-identical to today. The cap rebalances no
+ * other hex, so the ring's total can end that one tick up to
+ * `redistributionCap + 1` points under its strength-derived budget (by exactly
+ * the cap's drop); the next tick's redistribution restores it.
  *
  * @param payload — the ring state to advance.
  * @param options — the injected clock and optional balance overrides.
@@ -1558,7 +1565,10 @@ export function runFrontierTick(
   // and before attacks resolve/income banks. It is a cap, never an assignment:
   // a hex the clock already took further down is left there, no other hex moves
   // and nothing is drawn from the seeded streams. Omitted/null/unknown ids leave
-  // the deltas and aggressions byte-identical to today's behaviour.
+  // the deltas and aggressions byte-identical to today's behaviour. Because the
+  // cap moves no other hex, the ring total ends this one tick below the budget
+  // by exactly the cap's drop (one point, plus any the redistribution had just
+  // moved onto the hex); the next tick's redistribution restores the budget.
   let deltas: readonly AggressionDelta[] = redistribution.deltas;
   let weakenedHex: WeakenedHexRecord | undefined;
   if (failedAttackHexId !== null) {

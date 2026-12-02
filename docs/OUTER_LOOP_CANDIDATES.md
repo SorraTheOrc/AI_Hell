@@ -900,8 +900,9 @@ hangar survives — that is what winning this hell looks like.
   for the following tick — never below the campaign-level floor `0`, because a
   hex already at `0` cannot be weakened — and the landing map announces it as
   `HEX WEAKENED: <hex> AGG <from> → <to>`. It is a next-tick reading, not
-  persisted attrition: the next redistribution restores the hex's
-  strength-derived budget.
+  persisted attrition: the cap rebalances no other hex, so that one tick's ring
+  total sits below the strength-derived budget by the cap's drop, and the next
+  redistribution restores the ring's strength-derived budget.
 - **Regression is possible and intended:** the frontier can **retake** a hex
   between runs, unless the player goes to the attacking neighbour and defeats
   it. Progress can therefore go backwards — the risk the ring creates — but the
