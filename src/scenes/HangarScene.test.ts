@@ -35,7 +35,10 @@ import { createRingState } from '../core/hangarWar/hexRing';
 import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import type { HangarEntry } from '../data/hangarCatalogue';
 import { HANGAR_CATALOGUE, isPurchasableEntry } from '../data/hangarCatalogue';
-import { MAX_PERMANENT_LEVEL } from '../core/hangarWar/hangarEconomy';
+import {
+  MAX_PERMANENT_LEVEL,
+  resolveActiveLoadout,
+} from '../core/hangarWar/hangarEconomy';
 import { HANGAR_SCENE_KEY, HangarScene } from './HangarScene';
 import { HEX_MAP_SCENE_KEY, HexMapScene } from './HexMapScene';
 import { PlayScene } from './PlayScene';
@@ -48,6 +51,10 @@ import {
   HANGAR_INTEL_LINE_STEP,
   HANGAR_MAP_ROW_Y,
   HANGAR_RESTART_ROW_Y,
+  HANGAR_RIGHT_SCROLL_INDICATOR_Y,
+  HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+  HANGAR_RIGHT_VIEWPORT_TOP_Y,
+  HANGAR_RIGHT_VISIBLE_ROWS,
   HANGAR_ROW_STEP,
   HANGAR_NEUTRAL_MARKER,
   HANGAR_STRONG_BACKGROUND,
@@ -68,6 +75,7 @@ import {
   advanceRestartConfirm,
   buildHangarModifierOptions,
   buildHangarRestartRow,
+  buildHangarRightColumnEntries,
   buildHangarScreenModel,
   buildHangarUnlockRows,
   buildHangarWeaponOptions,
@@ -76,6 +84,7 @@ import {
   hangarAttractDecision,
   hangarLowestRowY,
   hangarRightColumnLayout,
+  hangarRightMaxScroll,
   hangarUnlockMaxScroll,
   purchaseHangarEntry,
   renderHangarScreen,
@@ -271,6 +280,79 @@ describe('hangar screen model (pure)', () => {
     )!;
     expect(atRingTwo.state).toBe('buyable');
     expect(atRingTwo.actionable).toBe(true);
+  });
+
+  it('renders a retained level row as a purchase row until the id is bought again (AH-0MWWGH60O008WG8Y)', () => {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.bankedMinerals = 5_000;
+    payload.hangar.bankedCores = 50;
+    payload.hangar.unlockedHulls = ['hull-1'];
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.ownedModifiers = [];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    // A consumed weapon keeps its bought level but leaves the owned set.
+    payload.hangar.weaponLevels = [{ id: 'wave_laser', level: 3 }];
+
+    // The surviving row is not ownership: the row stays a plain purchase row,
+    // with no level and no upgrade action to click.
+    const purchase = buildHangarUnlockRows(payload).find(
+      (row) => row.id === 'wave_laser',
+    )!;
+    expect(purchase.state).toBe('buyable');
+    expect(purchase.actionable).toBe(true);
+    expect(purchase.level).toBeNull();
+    expect(purchase.upgradePriceLabel).toBeNull();
+    expect(purchase.actionLabel).toBe('BUY');
+    expect(purchase.label).not.toContain('LV 3/5');
+
+    // Re-buying restores ownership only, which surfaces the retained level and
+    // the priced next-level action on the very next render.
+    payload.hangar.unlockedWeapons = ['spread', 'wave_laser'];
+    const owned = buildHangarUnlockRows(payload).find(
+      (row) => row.id === 'wave_laser',
+    )!;
+    expect(owned.state).toBe('upgradable');
+    expect(owned.actionable).toBe(true);
+    expect(owned.level).toBe(3);
+    expect(owned.maxLevel).toBe(MAX_PERMANENT_LEVEL);
+    expect(owned.actionLabel).toMatch(/^UPGRADE · /);
+    expect(owned.label).toContain('LV 3/5');
+    expect(owned.label).toContain(owned.actionLabel!);
+  });
+
+  it('keeps a retained un-owned weapon out of the suggested buildout row (AH-0MWWGH60O008WG8Y)', () => {
+    const payload: HangarWarPayload = {
+      ...clonePayload(VALID_HANGAR_WAR_PAYLOAD),
+      hangar: {
+        ...clonePayload(VALID_HANGAR_WAR_PAYLOAD).hangar,
+        bankedMinerals: 0,
+        bankedCores: 0,
+        unlockedHulls: ['hull-1'],
+        unlockedWeapons: ['spread'],
+        ownedModifiers: [],
+        activeHull: 'hull-1',
+        activeLoadout: { startingWeapons: [], modifiers: [] },
+        // The highest-level weapon in the hangar is the consumed one. A level
+        // row must not put it in the auto-fit suggestion or the ⚡ row count.
+        weaponLevels: [{ id: 'wave_laser', level: 3 }],
+      },
+      // No target hex keeps the boss matchup neutral.
+      ring: { ringIndex: 1, hexes: [] },
+      pendingAttacks: [],
+    };
+
+    const model = buildHangarScreenModel(payload);
+
+    expect(model.suggestedLoadout.startingWeapons).not.toContain('wave_laser');
+    expect(
+      model.suggestedLoadout.picks.some((pick) => pick.id === 'wave_laser'),
+    ).toBe(false);
+    // The suggestion is the owned weapon alone, and the ⚡ row's count agrees.
+    expect(model.suggestedLoadout.startingWeapons).toEqual(['spread']);
+    expect(model.buildoutRow.label).toBe(
+      '⚡ APPLY SUGGESTED BUILDOUT — 1 weapon',
+    );
   });
 
   it('lists the deployment selector and only actionable rows in focus order', () => {
@@ -495,6 +577,60 @@ describe('hex-granted weapons appear in the hangar (AH-0MWWI3O2S0015GHM)', () =>
   });
 });
 
+// ── Ring-2 hull-training modifiers are visible and modelled ──────
+// (AH-0MWWARIW6003F7OV, AC2/AC3)
+//
+// A captured ring-2 hex records its grant in `ownedModifiers`. The three ids
+// are now catalogue modifiers, so the unlock tree shows a named, owned row and
+// the loadout filter keeps them; the effect feeds the shipped rating from
+// ownership without a migration.
+
+describe('ring-2 hull-training modifiers appear in the hangar (AH-0MWWARIW6003F7OV)', () => {
+  const HULL_TRAINING_IDS = [
+    'armour-plating',
+    'systems-upgrade',
+    'firepower-up',
+  ];
+
+  /** A payload whose fleet already holds every hull-training id. */
+  function payloadHoldingHullTraining(): HangarWarPayload {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.ownedModifiers = [
+      ...payload.hangar.ownedModifiers,
+      ...HULL_TRAINING_IDS,
+    ];
+    return payload;
+  }
+
+  it('renders a named owned unlock row for every hull-training modifier', () => {
+    const rows = buildHangarUnlockRows(payloadHoldingHullTraining());
+    for (const id of HULL_TRAINING_IDS) {
+      const row = rows.find((candidate) => candidate.id === id);
+      expect(row, `unlock row for ${id}`).toBeDefined();
+      expect(row!.kind).toBe('modifier');
+      expect(row!.name.trim().length).toBeGreaterThan(0);
+      expect(row!.label).toContain(row!.name);
+      expect(row!.state).toBe('owned');
+    }
+  });
+
+  it('resolves the ids as catalogue entries the loadout path keeps', () => {
+    for (const id of HULL_TRAINING_IDS) {
+      const entry = HANGAR_CATALOGUE.find((candidate) => candidate.id === id);
+      expect(entry, `catalogue entry for ${id}`).toBeDefined();
+      expect(entry!.kind).toBe('modifier');
+    }
+    // The loadout filter keeps a catalogue-known modifier the fleet owns, so a
+    // save that names one in its equipped set survives resolution.
+    const payload = payloadHoldingHullTraining();
+    const loadout = resolveActiveLoadout({
+      ...payload.hangar,
+      activeLoadout: { startingWeapons: [], modifiers: [...HULL_TRAINING_IDS] },
+    });
+    expect(loadout.modifiers).toEqual([...HULL_TRAINING_IDS]);
+  });
+});
+
 // ── Target-aware intel and weapon matchups (AH-0MWMT4QXF0095CBN) ───────────
 //
 // The config screen shows the target hex's authored boss intel and marks every
@@ -565,11 +701,13 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
     const payload = authoredRingPayload();
     const model = buildHangarScreenModel(payload);
 
-    // Each ring-1 hex is unheld, so the default is the lowest-aggression one
-    // (`hex-r1-2`, aggression 1) — exactly what `selectDeploymentHex` picks.
-    expect(model.deployRow.hexId).toBe('hex-r1-2');
+    // Each ring-1 hex is unheld, so the default is the lowest-aggression one.
+    // Two hexes share aggression 1 since AH-0MWW28ET2002PNI8 (`hex-r1-1`,
+    // `hex-r1-2`), and the shared selector breaks the tie by sorted id, so
+    // `hex-r1-1` is the default — exactly what `selectDeploymentHex` picks.
+    expect(model.deployRow.hexId).toBe('hex-r1-1');
     expect(model.bossIntel.hexId).toBe(model.deployRow.hexId);
-    expect(model.bossIntel.boss).toBe('shroud-merchant');
+    expect(model.bossIntel.boss).toBe('the-dawnbreaker');
     expect(model.bossIntel.known).toBe(true);
   });
 
@@ -765,9 +903,15 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       expect(neutral.text.style.color).toBe('#00ff88');
 
       // The unlock tree's weapon rows are marked too, through the same model.
+      // Spread is owned here and the payload banks no salvage, so its upgrade
+      // is `upgrade-unaffordable`: the `▼` marker stays and the strong/weak
+      // colour is suppressed (AH-0MWOQSV7P002IC5Y, assumption A6 — the
+      // positive case lives in the affordability spec below, with salvage).
       const spreadUnlock = view.rows.find((row) => row.key === 'buy:spread')!;
       expect(spreadUnlock.label).toContain(HANGAR_WEAK_MARKER);
-      expect(spreadUnlock.text.style.color).toBe(HANGAR_WEAK_COLOR);
+      expect(spreadUnlock.matchupHighlighted).toBe(false);
+      expect(spreadUnlock.text.style.color).toBe('#555555');
+      expect(spreadUnlock.text.style.backgroundColor).toBeNull();
     } finally {
       view.destroy();
     }
@@ -809,6 +953,306 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       const lowest = Math.max(...regular.map((row) => row.text.y));
       expect(lowest).toBe(hangarLowestRowY(model));
       expect(lowest).toBeLessThan(HANGAR_RESTART_ROW_Y);
+    } finally {
+      view.destroy();
+    }
+  });
+});
+
+// ── The matchup highlight follows the row's own action (AH-0MWOQSV7P002IC5Y) ──
+//
+// The target-aware screen used to mark **every** weapon row with the boss's
+// verdict, so a row the player could not act on (`NEED 40 min`, `RING 2`,
+// `MAX`) shouted a recommendation that could not be kept. The highlight is now
+// model data (`matchupHighlighted`) derived from the economy verdict already on
+// the row: a `buyable` purchase row and an `upgradable` upgrade row are
+// highlighted, every `LOADOUT` option is highlighted (equipping is always
+// available), and `unaffordable` / `gated` / `upgrade-unaffordable` / `capped`
+// rows fall back to the ordinary row styling. The `▲`/`▼` marker stays on every
+// weapon row with a verdict, so the intel is still readable without colour.
+describe('matchup highlight follows affordability (AH-0MWOQSV7P002IC5Y)', () => {
+  let renderBooted: BootedGame | null = null;
+
+  afterEach(() => {
+    renderBooted?.game.destroy(true);
+    renderBooted = null;
+    window.localStorage.clear();
+  });
+
+  /** Boots the shipped scene so an explicit-target model can be rendered. */
+  async function bootHangarForRender(
+    payload: HangarWarPayload,
+  ): Promise<HangarScene> {
+    renderBooted = await bootScene([HangarScene]);
+    renderBooted.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    await advanceGame(renderBooted.game, 200);
+    return renderBooted.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+  }
+
+  // `hex-r1-2` (`shroud-merchant`) resists `spread` and is weak to `waveLaser`
+  // in the authored ring; the override widens both lists so every economy state
+  // can be exercised for a `weak` and a `strong` weapon.
+  const MATCHUP_DEFINITIONS = HEX_RING_DEFINITIONS.map((definition) =>
+    definition.id === 'hex-r1-2'
+      ? {
+          ...definition,
+          strengths: ['spread', 'ricochet'],
+          weaknesses: ['waveLaser', 'cluster'],
+        }
+      : definition,
+  );
+  const TARGET = {
+    targetHexId: 'hex-r1-2',
+    definitions: MATCHUP_DEFINITIONS,
+  } as const;
+
+  /** Every ring-1 weapon, so one payload shape can cover each state. */
+  const ALL_WEAPONS = ['spread', 'wave_laser', 'ricochet', 'cluster'] as const;
+
+  /** A ring-1 payload owning/affording exactly what the case needs. */
+  function payloadFor(
+    hangar: Partial<HangarWarPayload['hangar']>,
+  ): HangarWarPayload {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.hangar.unlockedHulls = ['hull-1'];
+    payload.hangar.unlockedWeapons = [...ALL_WEAPONS];
+    payload.hangar.ownedModifiers = [];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread'],
+      modifiers: [],
+    };
+    payload.hangar.bankedMinerals = 0;
+    payload.hangar.bankedCores = 0;
+    return { ...payload, hangar: { ...payload.hangar, ...hangar } };
+  }
+
+  /** A payload that can afford every purchase and upgrade. */
+  function fundedPayload(
+    hangar: Partial<HangarWarPayload['hangar']> = {},
+  ): HangarWarPayload {
+    return payloadFor({ bankedMinerals: 10_000, bankedCores: 100, ...hangar });
+  }
+
+  /** A payload with an empty vault: nothing is affordable. */
+  function brokePayload(
+    hangar: Partial<HangarWarPayload['hangar']> = {},
+  ): HangarWarPayload {
+    return payloadFor({ bankedMinerals: 0, bankedCores: 0, ...hangar });
+  }
+
+  it('highlights a buyable purchase row for both verdicts', () => {
+    // Owning no priced weapon leaves those rows plain purchases; the funded
+    // vault makes both of the target's named weapons `buyable`. (The starter
+    // `spread` is always owned, so it can never be a purchase row.)
+    const model = buildHangarScreenModel(
+      fundedPayload({ unlockedWeapons: [] }),
+      HANGAR_CATALOGUE,
+      TARGET,
+    );
+
+    const weak = model.unlockRows.find((row) => row.id === 'ricochet')!;
+    expect(weak.state).toBe('buyable');
+    expect(weak.actionable).toBe(true);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(true);
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('buyable');
+    expect(strong.actionable).toBe(true);
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(true);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+
+    // A non-weapon row carries no verdict and can never be highlighted.
+    const hull = model.unlockRows.find((row) => row.id === 'hull-1')!;
+    expect(hull.matchup).toBeNull();
+    expect(hull.matchupHighlighted).toBe(false);
+  });
+
+  it('does not highlight a purchase the fleet cannot afford, keeping the marker and shortfall', () => {
+    const model = buildHangarScreenModel(
+      brokePayload({ unlockedWeapons: [] }),
+      HANGAR_CATALOGUE,
+      TARGET,
+    );
+
+    // The free starter weapon is still `buyable` with an empty vault, so the
+    // suppressed case uses the two priced weapons that carry a verdict here.
+    const weak = model.unlockRows.find((row) => row.id === 'ricochet')!;
+    expect(weak.state).toBe('unaffordable');
+    expect(weak.actionable).toBe(false);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(false);
+    // The intel survives without colour: the marker, the price and the
+    // shortfall all still describe the row.
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+    expect(weak.label).toContain('90 min');
+    expect(weak.label).toContain('NEED 90 min / 2 cores');
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('unaffordable');
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(false);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+    expect(strong.label).toContain('120 min');
+    expect(strong.label).toContain('NEED 120 min / 1 cores');
+  });
+
+  it('does not highlight a ring-gated purchase', () => {
+    // No shipped weapon is ring-gated, so the gate is injected on the two
+    // priced weapons whose verdicts this case needs (the starter weapon is
+    // always owned and so can never be gated).
+    const gatedCatalogue = HANGAR_CATALOGUE.map((entry) =>
+      entry.id === 'ricochet' || entry.id === 'wave_laser'
+        ? { ...entry, minRing: 2 }
+        : entry,
+    );
+    const model = buildHangarScreenModel(
+      fundedPayload({ unlockedWeapons: [] }),
+      gatedCatalogue,
+      TARGET,
+    );
+
+    const weak = model.unlockRows.find((row) => row.id === 'ricochet')!;
+    expect(weak.state).toBe('gated');
+    expect(weak.actionable).toBe(false);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(false);
+    expect(weak.label).toContain('RING 2');
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('gated');
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(false);
+    expect(strong.label).toContain('RING 2');
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+  });
+
+  it('highlights an upgradable owned weapon row for both verdicts', () => {
+    const model = buildHangarScreenModel(fundedPayload(), HANGAR_CATALOGUE, TARGET);
+
+    const weak = model.unlockRows.find((row) => row.id === 'spread')!;
+    expect(weak.state).toBe('upgradable');
+    expect(weak.actionable).toBe(true);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(true);
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('upgradable');
+    expect(strong.actionable).toBe(true);
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(true);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+  });
+
+  it('does not highlight an unaffordable upgrade, keeping the marker and shortfall', () => {
+    const model = buildHangarScreenModel(brokePayload(), HANGAR_CATALOGUE, TARGET);
+
+    const weak = model.unlockRows.find((row) => row.id === 'spread')!;
+    expect(weak.state).toBe('upgrade-unaffordable');
+    expect(weak.actionable).toBe(false);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(false);
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+    expect(weak.label).toContain('UPGRADE · 150 min — NEED 150 min');
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('upgrade-unaffordable');
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(false);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+    expect(strong.label).toContain('UPGRADE · 150 min — NEED 150 min');
+  });
+
+  it('does not highlight a capped (MAX) row, keeping the marker', () => {
+    const model = buildHangarScreenModel(
+      fundedPayload({
+        weaponLevels: [
+          { id: 'spread', level: MAX_PERMANENT_LEVEL },
+          { id: 'wave_laser', level: MAX_PERMANENT_LEVEL },
+        ],
+      }),
+      HANGAR_CATALOGUE,
+      TARGET,
+    );
+
+    const weak = model.unlockRows.find((row) => row.id === 'spread')!;
+    expect(weak.state).toBe('capped');
+    expect(weak.actionable).toBe(false);
+    expect(weak.matchup).toBe('weak');
+    expect(weak.matchupHighlighted).toBe(false);
+    expect(weak.label).toContain('MAX');
+    expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+
+    const strong = model.unlockRows.find((row) => row.id === 'wave_laser')!;
+    expect(strong.state).toBe('capped');
+    expect(strong.matchup).toBe('strong');
+    expect(strong.matchupHighlighted).toBe(false);
+    expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+  });
+
+  it('always highlights the LOADOUT column, whatever the vault holds', () => {
+    // `LOADOUT` rows are owned weapons (built from `unlockedWeapons` only), so
+    // equipping or unequipping one is always available — an empty vault must not
+    // mute the column.
+    const model = buildHangarScreenModel(brokePayload(), HANGAR_CATALOGUE, TARGET);
+
+    expect(model.weaponOptions.map((option) => option.matchup)).toEqual([
+      'weak',
+      'strong',
+      'weak',
+      'strong',
+    ]);
+    for (const option of model.weaponOptions) {
+      expect(option.matchupHighlighted).toBe(true);
+    }
+  });
+
+  it('renders the highlight only on rows whose own action is available', async () => {
+    // 150 minerals and no cores: the owned `spread` upgrade is affordable
+    // (`upgradable`), while the unowned `wave_laser` needs a core it does not
+    // have (`unaffordable`). Both carry a verdict; only one is highlighted.
+    const payload = payloadFor({
+      bankedMinerals: 150,
+      bankedCores: 0,
+      unlockedWeapons: ['spread'],
+    });
+    const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, TARGET);
+    const scene = await bootHangarForRender(payload);
+    const view = renderHangarScreen(scene, model);
+    try {
+      const highlighted = view.rows.find((row) => row.key === 'buy:spread')!;
+      expect(highlighted.matchup).toBe('weak');
+      expect(highlighted.matchupHighlighted).toBe(true);
+      expect(highlighted.text.style.color).toBe(HANGAR_WEAK_COLOR);
+      expect(highlighted.text.style.backgroundColor).toBe(
+        HANGAR_WEAK_BACKGROUND,
+      );
+
+      const suppressed = view.rows.find((row) => row.key === 'buy:wave_laser')!;
+      expect(suppressed.matchup).toBe('strong');
+      expect(suppressed.matchupHighlighted).toBe(false);
+      // Ordinary disabled styling: no strong/weak colour, no tint.
+      expect(suppressed.text.style.color).toBe('#555555');
+      expect(suppressed.text.style.backgroundColor).toBeNull();
+      // The marker, the price and the shortfall all survive the suppression.
+      expect(suppressed.label).toContain(HANGAR_STRONG_MARKER);
+      expect(suppressed.label).toContain('120 min');
+      // The banked 150 minerals cover the 120 min price, so only the core is
+      // short — the row states exactly what is missing.
+      expect(suppressed.label).toContain('NEED 1 cores');
+
+      // The `LOADOUT` column keeps its full matchup highlight: the row is
+      // owned and always toggleable, so the decision does not follow `actionable`.
+      const loadout = view.rows.find((row) => row.key === 'weapon:spread')!;
+      expect(loadout.matchupHighlighted).toBe(true);
+      expect(loadout.text.style.color).toBe(HANGAR_WEAK_COLOR);
+      expect(loadout.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
     } finally {
       view.destroy();
     }
@@ -1007,6 +1451,244 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
       pressKey(scene, { key: 'Tab' });
     }
     expect(scrolled).toBe(true);
+  });
+});
+
+// ── The grown right column scrolls (AH-0MWWRQ8PX0088NQR) ──────────
+//
+// The right-hand column grows with the number of owned starting weapons. At
+// four owned hulls and nine (then fifteen) owned weapons its modifier and
+// saved-build rows would collide with the fixed buildout/restart/map/deploy
+// block, so — exactly like the unlock tree — the column renders one ordered
+// entry list through a fixed-height window. These specs pin the window, the
+// keyboard auto-scroll and the pointer affordances, and prove the last row is
+// reachable without any row colliding with the fixed block. The fixtures stay
+// at four owned hulls so the right column (not an unbounded unlock tree) is
+// what these specs exercise.
+describe('hangar right column scrolling (AH-0MWWRQ8PX0088NQR)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  /** Every shipped weapon id except the permanent cannon, in catalogue order. */
+  const ALL_WEAPONS = [
+    'spread',
+    'dual',
+    'rapid',
+    'wave_laser',
+    'ricochet',
+    'cluster',
+    'options',
+    'nova',
+    'mortar',
+    'arc',
+    'rear_guard',
+    'broadside',
+    'railgun',
+    'shard_swarm',
+    'heavy_slug',
+  ];
+
+  /** The worst-case hangar: four hulls, `weaponCount` weapons, two modifiers, a saved build. */
+  function worstCasePayload(weaponCount: number): HangarWarPayload {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
+    payload.hangar.unlockedWeapons = ALL_WEAPONS.slice(0, weaponCount);
+    payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread'],
+      modifiers: [],
+    };
+    // One saved build renders the fixed five-row saved-build surface.
+    payload.hangar.savedBuilds = [
+      {
+        id: 'saved-1',
+        name: 'Saved One',
+        hullId: 'hull-1',
+        startingWeapons: ['spread'],
+        modifiers: [],
+      },
+    ];
+    payload.hangar.bankedMinerals = 0;
+    payload.hangar.bankedCores = 0;
+    return payload;
+  }
+
+  /** Boots the shipped scene with the injected payload. */
+  async function bootWith(payload: HangarWarPayload): Promise<HangarScene> {
+    booted = await bootScene([HangarScene]);
+    booted.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+  }
+
+  /** Dispatches a keydown through the scene keyboard plugin (as a user would). */
+  function pressKey(scene: HangarScene, event: Partial<KeyboardEvent>): void {
+    scene.input.keyboard!.emit('keydown', {
+      repeat: false,
+      preventDefault: () => {},
+      ...event,
+    } as KeyboardEvent);
+  }
+
+  /** The right-column model rows rendered by `scene`, in entry order. */
+  function rightRows(
+    scene: HangarScene,
+    model: ReturnType<typeof buildHangarScreenModel>,
+  ) {
+    return buildHangarRightColumnEntries(model)
+      .filter((entry) => entry.kind !== 'heading')
+      .map((entry) => scene.getRows().find((row) => row.key === entry.key)!);
+  }
+
+  it('windows the right column clear of the fixed block at 9 and 15 owned weapons', async () => {
+    for (const weaponCount of [9, 15]) {
+      const payload = worstCasePayload(weaponCount);
+      const model = buildHangarScreenModel(payload);
+      expect(model.weaponOptions).toHaveLength(weaponCount);
+
+      // The **unscrolled** column overflows the fixed block — this is the
+      // latent collision the item fixes (it is why the column scrolls).
+      expect(hangarLowestRowY(model)).toBeGreaterThan(HANGAR_BUILDOUT_ROW_Y);
+
+      // The window geometry is single-sourced above the block.
+      expect(HANGAR_RIGHT_VISIBLE_ROWS).toBeGreaterThan(0);
+      expect(HANGAR_RIGHT_VIEWPORT_TOP_Y).toBeLessThan(
+        HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+      );
+      expect(HANGAR_RIGHT_VIEWPORT_BOTTOM_Y).toBeLessThan(
+        HANGAR_BUILDOUT_ROW_Y,
+      );
+      expect(HANGAR_RIGHT_SCROLL_INDICATOR_Y).toBeLessThan(
+        HANGAR_BUILDOUT_ROW_Y,
+      );
+      expect(hangarRightMaxScroll(model)).toBeGreaterThan(0);
+
+      const scene = await bootWith(payload);
+      const rows = rightRows(scene, model);
+      const visible = rows.filter((row) => row.text.visible);
+      expect(visible.length).toBeGreaterThan(0);
+      for (const row of visible) {
+        expect(row.text.y).toBeGreaterThanOrEqual(
+          HANGAR_RIGHT_VIEWPORT_TOP_Y,
+        );
+        expect(row.text.y).toBeLessThanOrEqual(
+          HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+        );
+        expect(row.text.y).toBeLessThan(HANGAR_BUILDOUT_ROW_Y);
+      }
+
+      // Paging to the end reveals the last saved-build row inside the window.
+      scene.scrollRightRows(HANGAR_RIGHT_VISIBLE_ROWS * 10);
+      expect(scene.getRightScroll()).toBe(hangarRightMaxScroll(model));
+      const last = rows.at(-1)!;
+      expect(last.text.visible).toBe(true);
+      expect(last.text.y).toBeGreaterThanOrEqual(HANGAR_RIGHT_VIEWPORT_TOP_Y);
+      expect(last.text.y).toBeLessThanOrEqual(
+        HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+      );
+
+      booted?.game.destroy(true);
+      booted = null;
+    }
+  });
+
+  it('keeps every keyboard-focused right-column row inside the visible window', async () => {
+    const payload = worstCasePayload(15);
+    const model = buildHangarScreenModel(payload);
+    const scene = await bootWith(payload);
+
+    const actionable = buildHangarRightColumnEntries(model).filter(
+      (entry) => entry.kind !== 'heading' && entry.actionable,
+    );
+    // More actionable right-column rows than one page, so focus must scroll.
+    expect(actionable.length).toBeGreaterThan(HANGAR_RIGHT_VISIBLE_ROWS);
+
+    let scrolled = false;
+    for (const entry of actionable) {
+      expect(scene.focusRow(entry.key), `focus ${entry.key}`).toBe(true);
+      expect(scene.getFocusedKey()).toBe(entry.key);
+      const rendered = scene
+        .getRows()
+        .find((candidate) => candidate.key === entry.key)!;
+      expect(rendered.text.visible, `${entry.key} visible`).toBe(true);
+      expect(rendered.text.y).toBeGreaterThanOrEqual(
+        HANGAR_RIGHT_VIEWPORT_TOP_Y,
+      );
+      expect(rendered.text.y).toBeLessThanOrEqual(
+        HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+      );
+      if (scene.getRightScroll() > 0) scrolled = true;
+    }
+    expect(scrolled).toBe(true);
+  });
+
+  it('auto-scrolls the right window as Tab walks past the first page', async () => {
+    const payload = worstCasePayload(15);
+    const model = buildHangarScreenModel(payload);
+    const scene = await bootWith(payload);
+
+    let scrolled = false;
+    for (let step = 0; step < model.focusOrder.length + 2; step += 1) {
+      const key = scene.getFocusedKey();
+      if (key?.startsWith('weapon:') || key?.startsWith('build:')) {
+        const rendered = scene
+          .getRows()
+          .find((candidate) => candidate.key === key)!;
+        expect(rendered.text.visible, `${key} visible`).toBe(true);
+        expect(rendered.text.y).toBeLessThanOrEqual(
+          HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+        );
+      }
+      if (scene.getRightScroll() > 0) scrolled = true;
+      pressKey(scene, { key: 'Tab' });
+    }
+    expect(scrolled).toBe(true);
+  });
+
+  it('pages the right column with the pointer affordances, first row to last', async () => {
+    const payload = worstCasePayload(15);
+    const model = buildHangarScreenModel(payload);
+    const scene = await bootWith(payload);
+
+    // A read-only render exercises the pointer affordances without handlers.
+    const view = renderHangarScreen(scene, model);
+    try {
+      const rows = buildHangarRightColumnEntries(model)
+        .filter((entry) => entry.kind !== 'heading')
+        .map((entry) => view.rows.find((row) => row.key === entry.key)!);
+
+      expect(view.rightScrollControls.up.visible).toBe(false);
+      expect(view.rightScrollControls.down.visible).toBe(true);
+      view.rightScrollControls.down.emit('pointerdown');
+      expect(view.getRightScroll()).toBe(hangarRightMaxScroll(model));
+
+      const last = rows.at(-1)!;
+      expect(last.text.visible).toBe(true);
+      expect(last.text.y).toBeGreaterThanOrEqual(HANGAR_RIGHT_VIEWPORT_TOP_Y);
+      expect(last.text.y).toBeLessThanOrEqual(
+        HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+      );
+      expect(view.rightScrollControls.up.visible).toBe(true);
+      expect(view.rightScrollControls.down.visible).toBe(false);
+
+      // Paging back returns to the first row (no row is stranded).
+      view.rightScrollControls.up.emit('pointerdown');
+      expect(view.getRightScroll()).toBe(0);
+      expect(rows[0].text.visible).toBe(true);
+      // The first entry is the HULLS heading, so the first **row** sits one
+      // step below the top of the window.
+      expect(rows[0].text.y).toBe(
+        HANGAR_RIGHT_VIEWPORT_TOP_Y + HANGAR_ROW_STEP,
+      );
+    } finally {
+      view.destroy();
+    }
   });
 });
 
@@ -1468,7 +2150,12 @@ describe('HangarScene', () => {
 
   it('does nothing when no row is actionable (unaffordable tree)', async () => {
     const storage = memoryStorage(UNARMED_PAYLOAD);
-    const scene = await bootHangar({ storage });
+    // Explicit target: `hex-r1-2` (shroud-merchant) resists the always-owned
+    // starter `spread`, so opening the screen auto-fits nothing and the payload
+    // stays byte-identical. The ring-1 default (`hex-r1-1` since
+    // AH-0MWW28ET2002PNI8) does not resist it, so a default-target boot would
+    // legitimately fit `spread` and blur the "refused rows wrote nothing" claim.
+    const scene = await bootHangar({ storage, targetHexId: 'hex-r1-2' });
 
     // Only the saved-build save row, the apply-suggested-buildout row, the
     // deployment, the map and the restart row are focusable; no
@@ -1670,10 +2357,12 @@ describe('HangarScene', () => {
     const scene = await bootHangar({ payload, storage: null });
 
     // Menu entry carries no hex: the shipped default (`selectDeploymentHex`)
-    // still picks the lowest-aggression unheld hex.
-    expect(scene.getModel().deployRow.hexId).toBe('hex-r1-2');
-    expect(rowFor(scene, 'deploy').label).toContain('hex hex-r1-2');
-    expect(scene.deploy().hexId).toBe('hex-r1-2');
+    // still picks the lowest-aggression unheld hex — `hex-r1-1`, the sorted-id
+    // tie-break winner between the two aggression-1 hexes
+    // (AH-0MWW28ET2002PNI8).
+    expect(scene.getModel().deployRow.hexId).toBe('hex-r1-1');
+    expect(rowFor(scene, 'deploy').label).toContain('hex hex-r1-1');
+    expect(scene.deploy().hexId).toBe('hex-r1-1');
   });
 
   it('resets the carried target on the next scene start', async () => {
@@ -1686,14 +2375,15 @@ describe('HangarScene', () => {
     expect(scene.getModel().deployRow.hexId).toBe('hex-r1-3');
 
     // A later menu entry starts the same scene without a target: a stale
-    // target must never leak across visits.
+    // target must never leak across visits. The default is the sorted-id
+    // tie-break winner `hex-r1-1` (AH-0MWW28ET2002PNI8).
     booted!.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
     await advanceGame(booted!.game, 200);
     const revisited = booted!.game.scene.getScene(
       HANGAR_SCENE_KEY,
     ) as HangarScene;
-    expect(revisited.getModel().deployRow.hexId).toBe('hex-r1-2');
-    expect(revisited.deploy().hexId).toBe('hex-r1-2');
+    expect(revisited.getModel().deployRow.hexId).toBe('hex-r1-1');
+    expect(revisited.deploy().hexId).toBe('hex-r1-1');
   });
 
   it('opens the hex map with this hangar payload from the HEX MAP row', async () => {
@@ -2029,14 +2719,26 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
   });
 
   it('prices the next level from the level the fleet has bought (rising curve)', () => {
-    // The one pure rule prices the step: 100 + 50 × level minerals, gaining a
-    // core every second level. A bought level 2 therefore prices level 3.
+    // The one pure rule prices the step: 100 + 50 × level minerals, with no
+    // core component (cores are the first-acquisition price). A bought level 2
+    // therefore prices level 3 at 200 min.
     const row = rowFor(upgradedPayload(2), 'spread');
     expect(row.level).toBe(2);
-    expect(row.upgradePriceLabel).toBe('200 min · 1 cores');
-    expect(row.actionLabel).toBe('UPGRADE · 200 min · 1 cores');
-    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 200 min · 1 cores');
+    expect(row.upgradePriceLabel).toBe('200 min');
+    expect(row.actionLabel).toBe('UPGRADE · 200 min');
+    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 200 min');
     expect(row.actionable).toBe(true);
+
+    // Level 3 prices the next step at 250 min, still minerals-only. Funded so
+    // the row is affording (the default payload banks 240 min).
+    const levelThreePayload = upgradedPayload(3);
+    levelThreePayload.hangar.bankedMinerals = 10_000;
+    const levelThree = rowFor(levelThreePayload, 'spread');
+    expect(levelThree.level).toBe(3);
+    expect(levelThree.upgradePriceLabel).toBe('250 min');
+    expect(levelThree.actionLabel).toBe('UPGRADE · 250 min');
+    expect(levelThree.label).toBe('Spread — LV 3/5 — UPGRADE · 250 min');
+    expect(levelThree.actionable).toBe(true);
   });
 
   it('disables an unaffordable upgrade visibly, carrying the price and the shortfall (AC2)', () => {
@@ -2052,17 +2754,17 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     );
   });
 
-  it('reports a two-currency shortfall exactly as the purchase rows do', () => {
-    // Level 2 prices 200 min · 1 cores; the fleet holds 150 min and no cores.
+  it('reports a minerals-only shortfall exactly as the purchase rows do', () => {
+    // Level 2 prices 200 min; the fleet holds 150 min, so the shortfall is
+    // minerals-only — an upgrade never reports a core segment.
     const payload = clonePayload(BROKE_PAYLOAD);
     payload.hangar.weaponLevels = [{ id: 'spread', level: 2 }];
     payload.hangar.bankedMinerals = 150;
 
     const row = rowFor(payload, 'spread');
     expect(row.state).toBe('upgrade-unaffordable');
-    expect(row.actionLabel).toBe(
-      'UPGRADE · 200 min · 1 cores — NEED 50 min / 1 cores',
-    );
+    expect(row.actionLabel).toBe('UPGRADE · 200 min — NEED 50 min');
+    expect(row.actionLabel).not.toContain('cores');
     expect(row.actionable).toBe(false);
   });
 
@@ -2131,7 +2833,7 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     expect(row.kind).toBe('power-up');
     expect(row.state).toBe('upgradable');
     expect(row.level).toBe(2);
-    expect(row.actionLabel).toBe('UPGRADE · 200 min · 1 cores');
+    expect(row.actionLabel).toBe('UPGRADE · 200 min');
     expect(row.actionable).toBe(true);
   });
 
@@ -2166,7 +2868,7 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
       .unlockRows.find((entry) => entry.id === 'spread')!;
     expect(row.level).toBe(2);
     expect(row.state).toBe('upgrade-unaffordable');
-    expect(row.actionLabel).toBe('UPGRADE · 200 min · 1 cores — NEED 110 min');
+    expect(row.actionLabel).toBe('UPGRADE · 200 min — NEED 110 min');
     expect(scene.getRows().find((entry) => entry.key === 'buy:spread')!.actionable)
       .toBe(false);
   });

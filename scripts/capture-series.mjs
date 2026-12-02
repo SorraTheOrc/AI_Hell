@@ -80,8 +80,12 @@ export const CAPTURE_ANCHOR_KIND = 'capture-join-anchor';
 /**
  * Strips the `.webm` extension (case-insensitive) from a capture output
  * path. Any other extension is stripped too, so `--output demo` (no
- * extension) still yields `demo` rather than `demo.capture`. Pure — never
- * touches the filesystem.
+ * extension) still yields `demo` rather than `demo.capture`. A **derived**
+ * clip — the seek-index remux `<stem>.seekable.webm` or the salvage
+ * `<stem>.partial.webm` (AH-0MVMIK8EM001JAYR) — is the same footage as the base
+ * capture, so its derivative suffix is stripped too: the promo can render the
+ * seekable remux while still pairing it with `<stem>.action.jsonl`
+ * (AH-0MX0RJJJ7003C44O). Pure — never touches the filesystem.
  *
  * @param {string} webmPath — the captured WebM path.
  * @returns {string} the basename stem the sidecar names derive from.
@@ -100,7 +104,11 @@ export function captureSeriesStem(webmPath) {
   // Strip `.webm` exactly when present; strip any other trailing extension
   // the same way so `demo` stays `demo` but `demo.webm` becomes `demo`.
   const trimmed = basename.slice(0, -match[0].length);
-  return match[0].toLowerCase() === '.webm' ? trimmed : basename;
+  const stem = match[0].toLowerCase() === '.webm' ? trimmed : basename;
+  // `<stem>.seekable.webm` / `<stem>.partial.webm` name the base capture's
+  // footage, so they share its series/anchor rather than looking for
+  // `<stem>.seekable.action.jsonl`.
+  return stem.replace(/\.(?:seekable|partial)$/i, '');
 }
 
 /**

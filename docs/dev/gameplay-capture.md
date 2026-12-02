@@ -246,7 +246,10 @@ calibration behind them are documented in
 | `very high` | `I ≥ 0.75` | 10 s |
 
 Because the windows are joined with `vidc`'s cross fade, the planner adds
-`(cuts − 1) × fade` of footage so the **rendered** timeline still totals 34 s.
+`(cuts − 1) × fade` of footage, rounded **up** to its 10 Hz sample grid, so the
+**rendered** timeline reaches 34 s — at most one sample step (100 ms) longer for
+a fade total that is off the grid, never shorter. The `--fade-duration` value
+forwarded to `vidc` is unchanged.
 Cuts land on local `smoothed` minima within 0.25 s of the planned edge, so a cut
 never falls mid-spike, and no footage is used twice.
 
@@ -259,22 +262,45 @@ and the longest window available — never a silently shorter arc. Clip order is
 arc order, never filename order, and the promo is shorter than the summed
 footage by design.
 
+**Recording until the arc is fillable.** A corpus that is short of one or more
+bands no longer fails the command outright: `capture:promo` starts a **fill
+loop** (`fillIntensityArc` in `scripts/render-promo.mjs`). It records additional
+gameplay runs into `--dir` — programmatically through the exported `runCapture`
+from `scripts/capture-gameplay.mjs`, never by shelling out to `npm run capture`
+— re-plans after each batch of one run per missing band, and renders only once
+the arc is fillable. A **missing or empty `--dir`** is the same case with zero
+footage: a fresh machine records instead of exiting with `Capture directory not
+found` or `No usable capture remains`, and the capture creates the directory.
+Each attempt prints, per band, the required seconds, the
+longest available seconds and the deficit. `--max-runs` (default 10) and
+`--max-wall-clock <ms>` (default 30 minutes) bound the attempt; when either is
+spent the planner's per-band `needs Xs, longest available Ys` error is printed
+and no render is spawned. Recording is **additive**: every batch writes a fresh,
+collision-checked `promo-fill-…` stem into `--dir`, so pre-existing captures are
+never deleted or overwritten (a re-run of the same timestamped stem is bumped
+rather than clobbered). `--dry-run` reports the deficits and how many runs the
+first batch would record, writing nothing, recording nothing and spawning no
+`vidc`.
+
 **Options.** `--dir` names the directory of captures to plan **from** and
 defaults to `capture-output/`; the output defaults to `<dir>/promo.mp4`; the
-clip pattern filters **which captures feed the arc** (default: raw
-`<stem>.webm` runs only — the seek-index `<stem>.seekable.webm` and salvage
-`<stem>.partial.webm` files are not source footage). `--fade-duration <ms>`
+clip pattern filters **which captures feed the arc** (default: every `.webm`
+except the salvage `<stem>.partial.webm`; where a seek-index
+`<stem>.seekable.webm` remux exists it **wins** over the raw `<stem>.webm`,
+because the remux is the only duration-bearing, boundable input `vidc` can
+apply a `source_range` to — the raw MediaRecorder clip has no duration). `--fade-duration <ms>`
 (default 300 ms, derived from the planner's own `fadeSeconds`, which mirrors
 `vidc`'s default) is forwarded to `vidc` **and** used to compensate the arc, so
 the footage the planner adds matches the overlap the renderer applies; `vidc`
 applies that one duration to both the video dissolve (`xfade`) and the audio
 cross fade (`acrossfade`). `--format`, `--resolution`, `--fps`, `--overwrite`,
 `--json` and `--vidc` keep forwarding to `vidc render` (its README lists the full
-option set). `--dry-run` prints the arc plan — per-band cuts with their in points
-and the achieved seconds — plus the `vidc` argv, writing nothing and spawning
-nothing, so it works on a machine without `vidc`. The `vidc` binary is resolved
-from `PATH`, or from `--vidc` / `VIDC_BIN`, and a missing binary fails with an
-install hint (exit 127) rather than an `ENOENT` stack.
+option set); `--max-runs` and `--max-wall-clock` bound the fill loop. `--dry-run`
+prints the fill report (short corpus) or the arc plan — per-band cuts with their
+in points and the achieved seconds — plus the `vidc` argv, writing nothing and
+spawning nothing, so it works on a machine without `vidc`. The `vidc` binary is
+resolved from `PATH`, or from `--vidc` / `VIDC_BIN`, and a missing binary fails
+with an install hint (exit 127) rather than an `ENOENT` stack.
 
 **A plain whole-clip concat is still available** — from `vidc` itself, where
 that escape hatch belongs:
@@ -699,8 +725,9 @@ target hex id, `won`, the run's final `score`, `winBonusMinerals`, the win
 path's own capture record and the defeat path's `forfeited` salvage. When one
 is present the map opens the **post-battle results dialog**
 (`HexCombatResultScene`) over the paused map — the outcome and final score,
-every reward actually paid and, on a defeat, the target boss's authored
-strengths/weaknesses, the unclaimed grant and the forfeited salvage. A capture
+every reward actually paid and, on a defeat, only the target boss's authored
+strengths/weaknesses in sentence case (the unclaimed grant and forfeited
+salvage rows were removed). A capture
 that targets `HexMapScene` therefore records the map *with* that dialog on a
 deployment landing; dismiss it (`Enter`, `Space` or a pointer press) or let the
 demo dwell auto-dismiss it to reach the map itself.

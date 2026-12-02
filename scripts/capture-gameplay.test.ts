@@ -1059,8 +1059,12 @@ describe('capture mode selection (AH-0MUX496IJ0041O3V)', () => {
     ).toBe(true);
     // The persisted value is honoured in every build: there is no dev gate on
     // the effective value any more.
-    expect(resolveHangarWarEnabled({ hangarWar: true })).toBe(true);
-    expect(resolveHangarWarEnabled({ hangarWar: false })).toBe(false);
+    expect(
+      resolveHangarWarEnabled({ hangarWar: true, hullFillMineralChime: true }),
+    ).toBe(true);
+    expect(
+      resolveHangarWarEnabled({ hangarWar: false, hullFillMineralChime: true }),
+    ).toBe(false);
 
     // The init script writes the plan into the page's localStorage.
     const store = new Map<string, string>();
@@ -3280,6 +3284,14 @@ describe('actionIntensitySeriesFileName / captureAnchorFileName (AC1/AC4)', () =
   it('leaves a no-extension path unchanged (no phantom stem)', () => {
     expect(actionIntensitySeriesFileName('demo')).toBe('demo.action.jsonl');
     expect(captureAnchorFileName('demo')).toBe('demo.capture.json');
+  });
+
+  it('maps a derived seekable/partial clip onto the base capture series', () => {
+    // The promo renders the duration-bearing `<stem>.seekable.webm` while still
+    // pairing it with `<stem>.action.jsonl` (AH-0MX0RJJJ7003C44O).
+    expect(actionIntensitySeriesFileName('clips/demo-2.seekable.webm')).toBe('demo-2.action.jsonl');
+    expect(captureAnchorFileName('/x/gameplay-a.seekable.webm')).toBe('gameplay-a.capture.json');
+    expect(actionIntensitySeriesFileName('demo.partial.webm')).toBe('demo.action.jsonl');
   });
 });
 

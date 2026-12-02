@@ -307,6 +307,24 @@ export interface DefenceReportModel {
    * {@link winBonusLine} — never re-derived here.
    */
   readonly hexIncomeLine: string | null;
+  /**
+   * The failed-attack weakening announcement this tick publishes
+   * (`HEX WEAKENED: <hex> AGG <from> → <to>`), or `null` when the tick weakened
+   * nothing.
+   *
+   * Built from the record's own {@link FrontierTickRecord.weakenedHex}
+   * (AH-0MX2J3W6Z001X5NG), so the map and the report cannot drift and no
+   * surface re-derives a figure — the fourth announcement line, sibling to
+   * {@link hexIncomeLine}. The rule is the shared `weakenedAggression` cap: the
+   * hex's aggression for the **following tick** is
+   * `max(0, attackTimeAggression − 1)`, floored at the campaign-level `0`. The
+   * input is a transient per-tick argument — never persisted, so there is no
+   * persistence-schema change — and the tick draws no RNG and reads no wall
+   * clock, so the seeded stream and every replay are unchanged. Absent for a
+   * won deployment, a notional/AI attack, a hex at the `0` floor and an omitted
+   * input, which keeps those ticks byte-identical to today.
+   */
+  readonly weakenedLine: string | null;
   /** The continue action's row key. */
   readonly continueKey: string;
   /** The continue action's rendered label. */
@@ -557,6 +575,16 @@ export function buildDefenceReport(
     hexIncomeBanked > 0
       ? `HEX INCOME BANKED: +${hexIncomeBanked} MINERALS`
       : null;
+  // The failed attack's weakening (AH-0MX2J3W6Z001X5NG): read straight from
+  // the record's own `weakenedHex`, so the map and the report cannot drift and
+  // no surface re-derives a figure. A record with no weakening carries no
+  // line, keeping a quiet tick and a win landing byte-identical.
+  const weakened = record?.weakenedHex;
+  const weakenedLine = weakened
+    ? `HEX WEAKENED: ${weakened.hexId} AGG ${toCount(
+        weakened.attackTimeAggression,
+      )} → ${toCount(weakened.aggression)}`
+    : null;
 
   const rows: DefenceReportRow[] = attacks.map((attack) => {
     const hex = findHex(payload, attack.hexId);
@@ -652,6 +680,7 @@ export function buildDefenceReport(
     noBattleLine: DEFENCE_REPORT_NO_BATTLE_LINE,
     winBonusLine,
     hexIncomeLine,
+    weakenedLine,
     continueKey: DEFENCE_REPORT_CONTINUE_KEY,
     continueLabel: options.continueLabel ?? DEFENCE_REPORT_CONTINUE_LABEL,
     focusOrder: [DEFENCE_REPORT_CONTINUE_KEY],

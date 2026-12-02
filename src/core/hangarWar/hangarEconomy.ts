@@ -14,7 +14,9 @@
  * ## Rules (all pure, total, and never mutating their inputs)
  *
  * - **Cost.** An entry has a two-currency price (banked minerals + mini-boss
- *   cores). A purchase needs both currencies at once.
+ *   cores). A **first-acquisition purchase** needs both currencies at once;
+ *   a **permanent level upgrade** is minerals-only (cores stay the price of
+ *   buying or unlocking a kind at its first level).
  * - **Already owned.** Ownership is per kind: hulls live in
  *   `hangar.unlockedHulls`, starting weapons in `hangar.unlockedWeapons`,
  *   modifiers in `hangar.ownedModifiers`, and power-ups in
@@ -742,7 +744,7 @@ export interface UpgradeCheck {
   readonly ok: boolean;
   /** The first blocking reason (`null` when `ok`). */
   readonly reason: UpgradeRefusal | null;
-  /** The deterministic two-currency price of the next level. */
+  /** The deterministic minerals-only price of the next level. */
   readonly price: HangarPrice;
   /** What the fleet is missing when `reason` is `'unaffordable'`. */
   readonly shortfall: HangarPrice;
@@ -766,33 +768,30 @@ export interface UpgradeResult {
  * Balance knobs for the per-level price curve {@link upgradePrice}.
  *
  * The next level of an owned kind costs `UPGRADE_BASE_MINERALS` plus
- * `UPGRADE_MINERALS_PER_LEVEL` per current level, gaining one mini-boss core
- * every `UPGRADE_CORE_EVERY_LEVELS` levels — so the price is always paid in
- * both currencies before the last step and its salvage weight strictly rises
- * per level above the base toward {@link MAX_PERMANENT_LEVEL}. Cores are the
- * rarer currency ({@link CORE_MINERAL_EQUIVALENT}), so they only enter the
- * curve late.
+ * `UPGRADE_MINERALS_PER_LEVEL` per current level, so its salvage weight
+ * strictly rises per level above the base toward {@link MAX_PERMANENT_LEVEL}.
+ * The price is **minerals-only**: level upgrades never spend mini-boss cores,
+ * which remain the price of a first acquisition (buying or unlocking a kind
+ * at its first level).
  */
 const UPGRADE_BASE_MINERALS = 100;
 
 /** Mineral increase of each further level (the strictly-rising core of the curve). */
 const UPGRADE_MINERALS_PER_LEVEL = 50;
 
-/** Every N current levels adds one core to the next-level price. */
-const UPGRADE_CORE_EVERY_LEVELS = 2;
-
 /**
- * The deterministic two-currency price of the next level above `currentLevel`.
+ * The deterministic minerals-only price of the next level above `currentLevel`.
  *
  * `currentLevel` is always the effective basis (base level or the bought row,
  * whichever is higher), so the first purchase is priced from the base the run
- * already flies (AH-0MWKV6F26008X1T3).
+ * already flies (AH-0MWKV6F26008X1T3). The core component is always `0`: cores
+ * are the first-acquisition price, never a level-upgrade cost.
  */
 function upgradePrice(currentLevel: number): HangarPrice {
   const level = toCount(currentLevel);
   return {
     minerals: UPGRADE_BASE_MINERALS + level * UPGRADE_MINERALS_PER_LEVEL,
-    cores: Math.floor(level / UPGRADE_CORE_EVERY_LEVELS),
+    cores: 0,
   };
 }
 
@@ -927,7 +926,8 @@ function raisedLevels(
  * level-bearing kind, and why the fleet cannot buy it when it cannot.
  *
  * The rule shares the purchase branch's two-currency `HangarPrice` and
- * `HangarPurchaseContext` conventions but is a separate branch beside
+ * `HangarPurchaseContext` conventions (the price type carries both fields, but
+ * an upgrade's core component is always `0`) but is a separate branch beside
  * `canBuy`/`buy`: ownership is per kind (`unlockedWeapons` for a weapon;
  * `unlockedPowerUps` — with a persisted level row also implying ownership —
  * for a power-up) and the refusal vocabulary reflects the level model —
@@ -971,8 +971,9 @@ export function costToUpgrade(
 }
 
 /**
- * Buys the next permanent level of an owned level-bearing kind, spending both
- * currencies and raising the level by **exactly one**.
+ * Buys the next permanent level of an owned level-bearing kind, spending the
+ * reported **minerals-only** price (cores are untouched) and raising the
+ * level by **exactly one**.
  *
  * Pure: the input hangar and level snapshot are never mutated — success and
  * refusal both return a fresh hangar and a fresh level snapshot — and a
@@ -1368,11 +1369,13 @@ export function equipLoadout(
  * Spends the exact ship a deployment flew (parent AH-0MWL5PAP2001XYYF).
  *
  * A hex battle is a one-battle consumable sortie: on **win or loss** the flown
- * hull, every starting weapon and every modifier on the active loadout — plus
- * the consumed ids' bought permanent level rows — are removed. Everything the
- * player did **not** fly survives, and the free starter kit (`hull-1` plus
- * `spread`) is never removed, so a battle can never soft-lock the fleet
- * (AH-0MVZJ6V1J001DA9D: an empty loadout is a legal deployment).
+ * hull, every starting weapon and every modifier on the active loadout are
+ * removed from the owned sets. A battle spends **ownership only** — the
+ * consumed ids' bought permanent level rows (`weaponLevels` / `powerUpLevels`)
+ * are retained, so a re-buy comes back at the level the player paid for.
+ * Everything the player did **not** fly survives, and the free starter kit
+ * (`hull-1` plus `spread`) is never removed, so a battle can never soft-lock
+ * the fleet (AH-0MVZJ6V1J001DA9D: an empty loadout is a legal deployment).
  *
  * The hangar is then reset to the starter kit — `activeHull` is the starter
  * hull and `activeLoadout` is empty — so the next deployment uses only the
@@ -1426,23 +1429,8 @@ export function consumeDeployedShip(
   next.unlockedWeapons = next.unlockedWeapons.filter((id) => !weaponIds.has(id));
   next.ownedModifiers = next.ownedModifiers.filter((id) => !modifierIds.has(id));
 
-  // Only the consumed ids lose their bought permanent levels. A row for any
-  // un-flown id — weapon or power-up — survives untouched.
-  const consumedIds = new Set<string>([
-    ...hullIds,
-    ...weaponIds,
-    ...modifierIds,
-  ]);
-  if (next.weaponLevels !== undefined) {
-    next.weaponLevels = next.weaponLevels.filter(
-      (row) => !consumedIds.has(row.id),
-    );
-  }
-  if (next.powerUpLevels !== undefined) {
-    next.powerUpLevels = next.powerUpLevels.filter(
-      (row) => !consumedIds.has(row.id),
-    );
-  }
+  // The bought permanent level rows are deliberately untouched: a battle spends
+  // ownership, never the mineral investment, so a re-buy restores the level.
 
   // The next sortie starts from the free starter kit until the player refits.
   next.activeHull = STARTER_HULL_ID;
@@ -1480,6 +1468,13 @@ export const STARTING_WEAPON_STRENGTH_WEIGHT = 0;
  * fleet actually owns and the catalogue knows contribute, so a corrupt save
  * can never inflate the frontier.
  *
+ * **Owned hull training** (`hull-upgrade` modifiers, AH-0MWWARIW6003F7OV) is
+ * folded into the hull's authored `upgrades` **before** the one rating call:
+ * the effect is permanent and read from **ownership** (`ownedModifiers`), not
+ * from the equipped loadout, so a save that already holds a granted id gains
+ * the training on load with no migration and it still contributes while
+ * unequipped.
+ *
  * @param hangar — the persistent hangar (read only).
  * @param catalogue — the unlock tree (injectable for tests); defaults to the
  *   shipped catalogue.
@@ -1491,9 +1486,14 @@ export function resolvePlayerStrength(
   catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
 ): number {
   const hull = findHangarEntry(resolveActiveHull(hangar, catalogue), catalogue);
+  const training = ownedHullUpgradeLevels(hangar, catalogue);
   const hullRating =
     hull !== null && hull.kind === 'hull'
-      ? defenderRatingFromUpgrades(hull.baseDefence, hull.upgrades)
+      ? defenderRatingFromUpgrades(hull.baseDefence, {
+          armour: hull.upgrades.armour + training.armour,
+          firepower: hull.upgrades.firepower + training.firepower,
+          systems: hull.upgrades.systems + training.systems,
+        })
       : 0;
 
   const loadout = resolveActiveLoadout(hangar, catalogue);
@@ -1512,6 +1512,37 @@ export function resolvePlayerStrength(
     MINIMUM_PLAYER_STRENGTH,
     hullRating + modifierRating + weaponRating,
   );
+}
+
+/**
+ * The permanent hull training the fleet **owns**, summed per stat bucket.
+ *
+ * Reads `hangar.ownedModifiers` rather than the equipped loadout: hull training
+ * is permanent and un-equipped (AH-0MWWARIW6003F7OV), so the effect applies even
+ * with an empty `activeLoadout.modifiers` and an existing save needs no
+ * auto-equip write. Only catalogue-known `hull-upgrade` modifiers contribute;
+ * an unknown or malformed id adds nothing.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param catalogue — the unlock tree (injectable for tests).
+ * @returns the additional levels per {@link HullUpgrades} bucket.
+ */
+function ownedHullUpgradeLevels(
+  hangar: HangarState,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+): HullUpgrades {
+  const totals = { armour: 0, firepower: 0, systems: 0 };
+  for (const id of hangar.ownedModifiers) {
+    const entry = findHangarEntry(id, catalogue);
+    if (
+      entry !== null &&
+      entry.kind === 'modifier' &&
+      entry.effect.kind === 'hull-upgrade'
+    ) {
+      totals[entry.effect.bucket] += toCount(entry.effect.level);
+    }
+  }
+  return totals;
 }
 
 /**

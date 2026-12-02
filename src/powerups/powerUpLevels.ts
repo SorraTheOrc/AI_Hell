@@ -286,6 +286,8 @@ export type PowerUpLevelVariable =
   | 'frenzyDuration'
   /** Chrono Field — fraction of enemy-bullet speed removed while active. */
   | 'chronoSlowFactor'
+  /** Chrono Field — radius in pixels of the slowed field around the ship. */
+  | 'chronoRadius'
   /** Chrono Field — timed window during which enemy bullets crawl. */
   | 'chronoDuration'
   /** Thorn Field — rams absorbed before the counter ends. */
@@ -339,6 +341,7 @@ export const POWER_UP_LEVEL_VARIABLES: readonly PowerUpLevelVariable[] = [
   'frenzyBonusHits',
   'frenzyDuration',
   'chronoSlowFactor',
+  'chronoRadius',
   'chronoDuration',
   'thornsAbsorbs',
   'thornsRecharge',
@@ -949,24 +952,46 @@ export const POWER_UP_LEVEL_SPECS: Record<PowerUpId, PowerUpLevelSpec[]> = {
   ],
 
   // Chrono Field — timed enemy-bullet slowdown (AH-0MVCRC1Q0007JAV1): while
-  // active, enemy bullets advance at `1 − chronoSlowFactor` of normal speed.
+  // active, enemy bullets inside the level-resolved `chronoRadius` advance at
+  // `1 − chronoSlowFactor` of normal speed (AH-0MWWDSA6P003RILE).
   chrono: [
     {
       variable: 'chronoSlowFactor',
       powerUpId: 'chrono',
       label: 'Chrono slow',
       unit: '',
-      description: 'Fraction of enemy-bullet speed removed while active.',
+      description:
+        'Fraction of enemy-bullet speed removed inside the slowed field.',
       curve: 'exponential-saturation',
-      base: 0.5,
-      cap: 0.75,
+      base: 0.25,
+      cap: 0.375,
       k: 0.25,
       discrete: false,
       rationale:
-        'Stored as the fraction of speed *removed* (0.5 → 0.75) so the axis ' +
+        'Stored as the fraction of speed *removed* (0.25 → 0.375) so the axis ' +
         'stays monotonic; the effect computes `1 − slow` → bullets crawl at ' +
-        '50 % then 25 % of normal. The 25 % floor keeps the field a dodge ' +
-        'tool, never a complete freeze.',
+        '75 % then 62.5 % of normal. Halved from the original 0.5 → 0.75 ' +
+        'axis (AH-0MWWDSA6P003RILE, producer Q3 = A) because the field is now ' +
+        'range-limited as well: a softer slow inside a bounded bubble reads as ' +
+        'a positional dodge tool, never a screen-wide brake.',
+    },
+    {
+      variable: 'chronoRadius',
+      powerUpId: 'chrono',
+      label: 'Chrono radius',
+      unit: 'px',
+      description: 'Radius of the slowed field around the ship.',
+      curve: 'exponential-saturation',
+      base: 150,
+      cap: 300,
+      k: 0.12,
+      discrete: false,
+      rationale:
+        'A 150 px bubble at level 0 covers ≈14 % of the 960 × 540 px ' +
+        'playfield, so the pickup rewards positioning without blanketing the ' +
+        'screen; the 300 px cap (≈55 % of the playfield) is the producer\'s ' +
+        'chosen upgrade path (AH-0MWWDSA6P003RILE, Q1 = B). k=0.12 mirrors ' +
+        'the Chrono duration curve so the field widens and deepens together.',
     },
     {
       variable: 'chronoDuration',
@@ -1305,6 +1330,8 @@ export interface PowerUpLevelStats {
   frenzyDuration?: number;
   /** Chrono Field — fraction of enemy-bullet speed removed while active. */
   chronoSlowFactor?: number;
+  /** Chrono Field — radius in pixels of the slowed field around the ship. */
+  chronoRadius?: number;
   /** Chrono Field — timed window duration in seconds. */
   chronoDuration?: number;
   /** Thorn Field — rams absorbed before the counter ends. */

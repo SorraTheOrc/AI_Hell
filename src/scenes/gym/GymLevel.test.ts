@@ -1350,3 +1350,78 @@ describe('GymLevel — arc setup fields (AH-0MVRMFOB4002LMZS)', () => {
     expect(store.consumableCharges('shield')).toBe(1);
   });
 });
+
+// ── Range-limited Chrono Field (AH-0MX60PAWK006ZEBG) ──────────────────
+
+/**
+ * `GymLevel.tick` advances enemy bullets through the shared
+ * `advanceWrappingBullets` seam. This closes the gym's former Chrono gap: its
+ * bullets now run the same ship-centred, range-limited resolver as the game
+ * and the other bullet-advancing gyms (parent AH-0MWW5BI5C006WOI3 AC3).
+ */
+describe('GymLevel — range-limited Chrono Field (AH-0MX60PAWK006ZEBG)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="game-container"></div>';
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+
+  /** Boots the level gym on one non-firing scout wave. */
+  async function bootChrono(): Promise<GymLevel> {
+    booted = await bootScene([GymLevel]);
+    const manager = booted.game.scene;
+    manager.start('GymLevel', {
+      level: makeLevel('Chrono Field', [scoutWave(1)]),
+    });
+    await advanceGame(booted.game, 200);
+    return manager.getScene('GymLevel') as GymLevel;
+  }
+
+  it('slows only enemy bullets inside the ship-centred field while the window is active', async () => {
+    const scene = await bootChrono();
+    const registry = scene.getEffectsRegistry();
+    const player = scene.getPlayer()!;
+    // Park the ship: membership is measured from the player each frame.
+    player.setPosition(480, 270);
+
+    registry.applyCollect('chrono', true);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.75, 5);
+    expect(Math.round(registry.chronoFieldRadius())).toBe(150);
+
+    const inside = scene.spawnEnemyBullet(480 + 100, 270, 100, 0);
+    const outside = scene.spawnEnemyBullet(480 + 400, 270, 100, 0);
+    // Inclusive boundary: exactly on the radius counts as inside.
+    const onBoundary = scene.spawnEnemyBullet(480 + 150, 270, 100, 0);
+
+    const dt = 0.5;
+    scene.tick(dt);
+
+    // Inside: 0.75 × dt × vx. Outside: exactly dt × vx.
+    expect(inside.graphics.x).toBeCloseTo(480 + 100 + 37.5, 5);
+    expect(onBoundary.graphics.x).toBeCloseTo(480 + 150 + 37.5, 5);
+    expect(outside.graphics.x).toBeCloseTo(480 + 400 + 50, 5);
+  });
+
+  it('advances every bullet at exactly the supplied dt while the window is inactive', async () => {
+    const scene = await bootChrono();
+    const player = scene.getPlayer()!;
+    player.setPosition(480, 270);
+    expect(scene.getEffectsRegistry().enemyBulletTimeScale()).toBe(1);
+
+    const near = scene.spawnEnemyBullet(480 + 20, 270, 100, 0);
+    const far = scene.spawnEnemyBullet(480 + 400, 270, 100, 0);
+
+    scene.tick(0.5);
+
+    expect(near.graphics.x).toBeCloseTo(480 + 20 + 50, 5);
+    expect(far.graphics.x).toBeCloseTo(480 + 400 + 50, 5);
+  });
+});

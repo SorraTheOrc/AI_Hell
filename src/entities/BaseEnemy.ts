@@ -17,11 +17,10 @@
 
 import Phaser from 'phaser';
 
-import {
-  HIT_RADIUS_BUFFER_PX,
-  MINERAL_DROP_MULTIPLIER,
-} from '../core/constants';
+import { HIT_RADIUS_BUFFER_PX } from '../core/constants';
 import type { EliteBehaviour } from '../core/eliteVocabulary';
+import type { EliteSplitBurstState } from '../scenes/core/eliteMechanics';
+import { resolveMineralRedropCount } from '../core/mineralPayout';
 import { loadRules } from '../core/rules';
 import { playEnemyForceFieldBreakSound } from '../audio/effects';
 import {
@@ -323,6 +322,16 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   /** Whether the elite aura/tag are currently drawn. */
   protected _eliteDecorationActive = false;
 
+  /**
+   * The transient outward burst a `splitter` elite's child leaves the wreck
+   * with (AH-0MWZERK75006FD3B), or `undefined` for every other spawn. The
+   * shared `eliteMechanics` dispatcher seeds it through
+   * {@link setEliteSplitBurst}; each scene's existing position pass adds its
+   * `stepEliteSplitBurst` offset to the slot it already derives, so the
+   * impulse needs no movement class and no per-scene copy.
+   */
+  protected _eliteSplitBurst: EliteSplitBurstState | undefined = undefined;
+
   // ── Abstract method: pattern name for explosion VFX ────────────────
 
   /**
@@ -535,6 +544,12 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
    */
   destroySelf(scale = 1): void {
     if (!this._alive) return;
+    // Pre-destruction seam (AH-0MWZERK75006FD3B): the owning scene applies the
+    // elite's on-death behaviour here — on the lethal blow, while the hull is
+    // still visible — so a `splitter`'s children visibly burst out of the
+    // doomed elite and the hull then explodes. A structural optional call: a
+    // host without the seam (test doubles, non-combat scenes) is unchanged.
+    this._notifyBeforeDestroy();
     this.destroySilently();
     this.playExplosion(scale);
   }
@@ -641,6 +656,39 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
       this.destroySelf();
     }
     return this._health;
+  }
+
+  /**
+   * Hands this hull to its scene's pre-destruction seam, if it has one
+   * (AH-0MWZERK75006FD3B). Called from {@link destroySelf} before the body is
+   * hidden, so an elite's children spawn from a still-visible wreck.
+   */
+  private _notifyBeforeDestroy(): void {
+    const host = this.scene as unknown as
+      | { onEnemyBeforeDestroyed?: (enemy: unknown) => void }
+      | undefined;
+    host?.onEnemyBeforeDestroyed?.(this);
+  }
+
+  /**
+   * Seats the transient outward burst a `splitter` elite's child leaves the
+   * wreck with (AH-0MWZERK75006FD3B). Set only by a scene's
+   * `spawnEliteSplitChild` seam, from the state the shared dispatcher created,
+   * so the geometry is never re-derived per scene.
+   *
+   * @param burst — the deterministic burst state for this child.
+   */
+  setEliteSplitBurst(burst: EliteSplitBurstState): void {
+    this._eliteSplitBurst = burst;
+  }
+
+  /**
+   * The live outward burst of a `splitter` elite's child, or `undefined` for
+   * every other spawn. The scene's position pass reads it once per frame
+   * through `stepEliteSplitBurst`.
+   */
+  get eliteSplitBurst(): EliteSplitBurstState | undefined {
+    return this._eliteSplitBurst;
   }
 
   /**
@@ -867,10 +915,16 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
    */
   mineralRedropCount(rng: () => number = Math.random): number {
     const rules = loadRules();
-    const bonus =
-      rules.mineralRedropBonusMin +
-      rng() * (rules.mineralRedropBonusMax - rules.mineralRedropBonusMin);
-    return MINERAL_DROP_MULTIPLIER * Math.round(this._mineralCount + bonus);
+    // The doubled-count formula lives in the Phaser-free
+    // `src/core/mineralPayout.ts` module so the headless arena can model the
+    // exact same rule (AH-0MWT5CQMH004ZXQK). The bonus bounds stay injectable
+    // so a live gym rules edit still applies.
+    return resolveMineralRedropCount(
+      this._mineralCount,
+      rng,
+      rules.mineralRedropBonusMin,
+      rules.mineralRedropBonusMax,
+    );
   }
 
   /**

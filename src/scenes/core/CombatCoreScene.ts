@@ -59,6 +59,12 @@ import {
   PLAYER_RESPAWN_INVULNERABLE,
   SHIP_COLOR,
   SHIP_SIZE,
+  TELEPORT_GROW_TIME_SCALE,
+  TELEPORT_TUNNEL_COLLAPSE_START_SECONDS,
+  TELEPORT_TUNNEL_LABEL_DEPTH,
+  TELEPORT_TUNNEL_LABEL_FONT_PX,
+  TELEPORT_TUNNEL_LABEL_TEXT,
+  TELEPORT_TUNNEL_TRANSIT_START_SECONDS,
 } from '../../core/constants';
 import { Player } from '../../entities/Player';
 import { PlayerBullet, createPlayerBullet } from '../../entities/PlayerBullet';
@@ -100,9 +106,10 @@ import {
   type WeaponDefinition,
   type WeaponId,
 } from '../../utils/weapons';
-import type {
-  EvolvedWeaponId,
-  EvolutionTransitionKind,
+import {
+  evolvedWeaponBaseIds,
+  type EvolvedWeaponId,
+  type EvolutionTransitionKind,
 } from '../../utils/weaponEvolutions';
 import {
   advanceOrbitPhase,
@@ -119,7 +126,7 @@ import type { EliteBehaviour } from '../../core/eliteVocabulary';
 import {
   applyEliteDeathBehaviour,
   type EliteBurstShot,
-  type EliteSplitOffset,
+  type EliteSplitSpawn,
 } from './eliteMechanics';
 import { EffectsRegistry } from '../../powerups/effects';
 import { stopMysteryUfoWarbleSound } from '../../audio/effects';
@@ -180,17 +187,30 @@ import { spawnNovaRing } from '../../vfx/aoeEffect';
 import { spawnSplitBurst } from '../../vfx/splitBurst';
 import { PhaseShiftJuice } from '../../vfx/phaseShiftJuice';
 import {
+  createTeleportTunnel,
+  teleportTunnelLabelAlpha,
+  teleportTunnelPhaseAt,
+  teleportTunnelView,
+  type TeleportTunnel,
+  type TeleportTunnelPhase,
+  type TeleportTunnelView,
+} from '../../vfx/teleportTunnel';
+import {
   playMineralCollectChimeSound,
   playPowerUpBlockedSound,
+  playTeleportCollapseSound,
+  playTeleportGrowSound,
   setExplosionBeatClock,
   setThrusterBeatClock,
   updateThrusterSound,
 } from '../../audio/effects';
 import {
   mineralChimeStep,
+  mineralChimeStepForFill,
   noteMineralCollected as advanceMineralChime,
   resetMineralChimeStreak,
 } from '../../audio/mineralChime';
+import { resolveHullFillMineralChimeEnabled } from '../../core/featureFlags';
 import { BeatClock, createBeatClock } from '../../utils/beat';
 
 /** Ring colour for the Bomb bomb pulse VFX (hot magenta-red). */
@@ -447,6 +467,36 @@ export class CombatCoreScene<
    */
   private _optionsOrbitPhase = 0;
   /**
+   * Live teleport-tunnel sequence state (parent AH-0MWW50H0B002U6XU, slice
+   * AH-0MWWDJ6HO006UUVE). `null` when no warp is in flight.
+   *
+   * Owned by the shared core so `PlayScene` and every teleporting gym run the
+   * one grow → transit → collapse timeline, expose the same ¼-speed factor and
+   * grow-phase steering lock, and tear the tunnel down through the same path
+   * (gym↔game parity). The tunnel advances at **real** time, never at the
+   * world time scale, so grow/transit durations are wall-clock independent of
+   * the slow-motion beat they themselves produce.
+   */
+  private _teleportSequence: {
+    readonly tunnel: TeleportTunnel;
+    readonly startX: number;
+    readonly startY: number;
+    readonly endX: number;
+    readonly endY: number;
+    elapsedSeconds: number;
+    /** Whether the collapse SFX has fired (so it fires once, even on a big tick). */
+    collapseSfxFired: boolean;
+  } | null = null;
+  /**
+   * The centred "Teleporting" label shown for the whole teleport cinematic
+   * (grow, transit and collapse), created on the sequence's opening edge and
+   * destroyed when the sequence ends or is torn down (producer post-review
+   * note, 2026-11-29). Screen-space: it tracks the camera centre and is
+   * counter-scaled against the cinematic zoom so it stays legible at native
+   * size while the world zooms in.
+   */
+  private _teleportLabel: Phaser.GameObjects.Text | null = null;
+  /**
    * Persistent shared Graphics that draws the orbiting Options pods. Created
    * lazily while the weapon is active and destroyed when it expires or the run
    * resets, so the game and every gym render identical pods.
@@ -609,20 +659,21 @@ export class CombatCoreScene<
   // ── Elite death behaviours (AH-0MWU665XK000ZT4S) ────────────────
 
   /**
-   * Scene seam: spawns one ordinary `splitter` child at `offset` from the
-   * dead elite's wreck.
+   * Scene seam: spawns one ordinary `splitter` child at the spawn order the
+   * shared dispatcher decided — within a few pixels of the dead elite's wreck
+   * and seeded with its outward burst.
    *
    * A scene implements it with its **shipped spawn path** — the game uses
    * `createEnemyFromConfig` + `registerDynamicSpawn`, a gym registers the
    * child in its live formation list — so the child construction is never
    * re-implemented inside the shared decision. The default is a no-op, so a
    * scene that never fields an elite (or has not wired the seam yet) is
-   * unchanged. The shared `_applyEliteDeathBehaviour` owns *how many* and
-   * *where*; only the spawn mechanics live here.
+   * unchanged. The shared `_applyEliteDeathBehaviour` owns *how many*, *where*
+   * and *at what speed*; only the spawn mechanics live here.
    */
   protected spawnEliteSplitChild(
     _enemy: TEnemy,
-    _offset: EliteSplitOffset,
+    _spawn: EliteSplitSpawn,
   ): void {}
 
   /**
@@ -637,17 +688,35 @@ export class CombatCoreScene<
   ): void {}
 
   /**
+   * The shared **pre-destruction** seam (AH-0MWZERK75006FD3B): an entity calls
+   * it from its own `destroySelf()` on the lethal blow, *before* the body is
+   * hidden, so an elite's on-death behaviour happens while the hull is still
+   * visible — a `splitter`'s children visibly burst out of the doomed elite
+   * and the hull then explodes.
+   *
+   * The single entry point for every kill path (bullet, AOE, ram, hitscan, the
+   * gyms' EXPLODE control), because every path ends in `destroySelf()`. Hosts
+   * without the seam (test doubles, non-combat scenes) are untouched.
+   *
+   * @param enemy — the hull that is about to be hidden.
+   */
+  onEnemyBeforeDestroyed(enemy: TEnemy): void {
+    this._applyEliteDeathBehaviour(enemy);
+  }
+
+  /**
    * Applies a dead elite's one bounded behaviour through the shared
    * `eliteMechanics` dispatcher.
    *
-   * Called exactly once per kill from the shared finalisation seam *before*
-   * `onEnemyDestroyed`, so a `splitter`'s children are wave-registered while
-   * the parent is still counted (the wave can never clear in the gap). A
-   * blank/absent behaviour is a total no-op — today's kill, byte-for-byte.
+   * Called exactly once per kill from {@link onEnemyBeforeDestroyed} — on the
+   * lethal blow *before* the hull is hidden — so a `splitter`'s children are
+   * wave-registered while the parent is still counted (the wave can never
+   * clear in the gap) and while the wreck is still visible. A blank/absent
+   * behaviour is a total no-op — today's kill, byte-for-byte.
    */
   protected _applyEliteDeathBehaviour(enemy: TEnemy): void {
     applyEliteDeathBehaviour(enemy.eliteBehaviour, {
-      spawnSplitChild: (offset) => this.spawnEliteSplitChild(enemy, offset),
+      spawnSplitChild: (spawn) => this.spawnEliteSplitChild(enemy, spawn),
       spawnVolatileBullet: (shot) =>
         this.spawnEliteVolatileBullet(enemy, shot),
     });
@@ -845,15 +914,30 @@ export class CombatCoreScene<
 
   /**
    * The single shared **player** mineral-pickup dispatcher
-   * (AH-0MWNMRDY60005Z4K).
+   * (AH-0MWNMRDY60005Z4K, AH-0MWW3725H001KFW3).
    *
    * Every player collection path in the game and the gyms calls this exactly
-   * once per collected mineral. It reads the **scene clock** (`this.time.now`,
-   * game time — it pauses with the scene, never wall time), advances the one
-   * shared A-minor escalation state machine and plays the baked chime at the
-   * resulting ladder step. The escalation rule, ladder and reset gap live in
-   * `audio/mineralChime.ts`, so no scene ever re-implements them
-   * (AGENTS.md gym↔game parity).
+   * once per collected mineral, passing the collecting scene's **post-credit**
+   * hold snapshot `{ store, capacity }` — the state *after* the pickup has
+   * been credited, so the mineral that fills the hold sounds the full-hull
+   * note rather than one step behind the HUD. The escalation rule, the fill →
+   * pitch mapping, the ladder and reset gap live in `audio/mineralChime.ts`,
+   * so no scene ever re-implements them (AGENTS.md gym↔game parity).
+   *
+   * The dispatch resolves the persisted `hullFillMineralChime` flag **once per
+   * call** ({@link resolveHullFillMineralChimeEnabled}) and chooses one path:
+   *
+   * - **Flag ON** — plays `mineralChimeStepForFill(fill.store, fill.capacity)`.
+   *   The pitch is derived from the post-credit hold state alone: neither the
+   *   shared streak machine nor its inactivity-gap reset is advanced, and
+   *   nothing is read from the scene or wall clock.
+   * - **Flag OFF** — the legacy streak behaviour is unchanged: reads the
+   *   **scene clock** (`this.time.now`, game time — it pauses with the scene,
+   *   never wall time), advances the one shared A-minor escalation state
+   *   machine and plays the baked chime at the resulting ladder step.
+   *
+   * The snapshot is optional only while the call sites are being migrated
+   * (AH-0MWW377CQ001QWQI): a call without one uses the legacy streak path.
    *
    * **Enemy absorption never calls this** — the feedback is player-only, so a
    * mineral hoovered up by an enemy stays silent.
@@ -861,8 +945,22 @@ export class CombatCoreScene<
    * Defined exactly once here; no scene calls
    * `playMineralCollectChimeSound` directly. The repo-wide guard in
    * `mineralChime.parity.test.ts` enforces both rules.
+   *
+   * @param fill - The collecting scene's post-credit hold snapshot.
    */
-  protected noteMineralCollected(): void {
+  protected noteMineralCollected(fill?: {
+    store: number;
+    capacity: number;
+  }): void {
+    if (resolveHullFillMineralChimeEnabled() && fill) {
+      // Hold-state pitch: no clock read, no streak/gap advance.
+      playMineralCollectChimeSound(
+        mineralChimeStepForFill(fill.store, fill.capacity),
+      );
+      return;
+    }
+
+    // Legacy streak pitch: the only path that reads the scene clock.
     advanceMineralChime(this.time.now);
     playMineralCollectChimeSound(mineralChimeStep());
   }
@@ -1074,7 +1172,292 @@ export class CombatCoreScene<
     this.phaseShiftJuice ??= new PhaseShiftJuice(this, {
       registry: this.phaseShiftEffects,
     });
-    this.phaseShiftJuice.update(this.getEffectsRegistry().isPhased, dt);
+    // A teleport-arrival Phase Shift (granted by `consumeTeleport()` while the
+    // sequenced warp is in flight) suppresses the **entire** screen-wide phase
+    // treatment — dim, split, surge, flash, vignette and camera filters — so the
+    // tunnel + camera cinematic is the only screen-wide read there. The gameplay
+    // intangibility and ship ghost still apply, and a genuine activation still
+    // gets the full treatment (producer post-review note, 2026-11-29: "remove the
+    // full screen effect"; code and `PHASE_SHIFT_ENABLE_*` toggles retained).
+    this.phaseShiftJuice.update(this.getEffectsRegistry().isPhased, dt, {
+      suppressScreenTreatment: this._teleportSequence !== null,
+    });
+  }
+
+  // ── Teleport sequence (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE) ──
+
+  /**
+   * The world time-scale factor produced by an in-flight teleport
+   * ({@link TELEPORT_GROW_TIME_SCALE} × ¼ during the grow phase, `1` otherwise).
+   *
+   * Composed **multiplicatively** by each scene with the existing dt seams (the
+   * Chrono Field enemy-bullet scale), never replacing them, so the slow-motion
+   * beat stacks correctly and clears to exactly `1×` the moment the sequence
+   * ends or is torn down. The teleport sequence itself is advanced at real time
+   * by {@link CombatCoreScene._tickTeleportSequence}, so it is never slowed by
+   * its own factor.
+   */
+  teleportTimeScale(): number {
+    return this._teleportSequence !== null &&
+      teleportTunnelPhaseAt(this._teleportSequence.elapsedSeconds) === 'grow'
+      ? TELEPORT_GROW_TIME_SCALE
+      : 1;
+  }
+
+  /**
+   * Whether the ship is held by the teleport sequence this frame (grow and
+   * transit phases). While locked, {@link CombatCoreScene._tickPlayer} ignores
+   * player input and skips thrust physics, so the ship grows the tunnel in
+   * place and then rides it to the destination instead of drifting off course.
+   * Control returns on the collapse phase (the ship has already arrived).
+   */
+  isTeleportSteeringLocked(): boolean {
+    if (this._teleportSequence === null) return false;
+    const phase = teleportTunnelPhaseAt(this._teleportSequence.elapsedSeconds);
+    return phase === 'grow' || phase === 'transit';
+  }
+
+  /** Current teleport phase, or `'complete'` when no sequence is in flight. */
+  getTeleportPhase(): TeleportTunnelPhase {
+    return this._teleportSequence === null
+      ? 'complete'
+      : teleportTunnelPhaseAt(this._teleportSequence.elapsedSeconds);
+  }
+
+  /**
+   * Whether a sequenced teleport is in flight right now.
+   *
+   * While true the ship is intangible for the whole cinematic
+   * ({@link CombatScene.isPlayerPhased} folds this in), the world runs at
+   * {@link CombatCoreScene.teleportTimeScale} during grow, and the shared
+   * cinematic (tunnel + camera zoom + "Teleporting" label) is live.
+   */
+  isTeleportSequenceActive(): boolean {
+    return this._teleportSequence !== null;
+  }
+
+  /**
+   * Starts the shared sequenced warp from the ship's current position to
+   * `destination`.
+   *
+   * The caller ({@link CombatScene.triggerTeleport}) resolves the destination
+   * and spends the warp / grants the arrival Phase Shift **before** calling
+   * this, preserving today's semantics; this method only owns the tunnel and
+   * the deferred ship motion. The ship does **not** move until the transit
+   * phase begins. Any in-flight sequence is torn down first (idempotent restart).
+   *
+   * @param destination - Resolved warp destination (world px).
+   */
+  protected _startTeleportSequence(destination: { x: number; y: number }): void {
+    const player = this.getPlayer();
+    if (!player) return;
+    // Replace any in-flight sequence (never leave two tunnels alive).
+    this._teardownTeleportSequence();
+    const tunnel = createTeleportTunnel(this, {
+      startX: player.x,
+      startY: player.y,
+      endX: destination.x,
+      endY: destination.y,
+    });
+    this._teleportSequence = {
+      tunnel,
+      startX: player.x,
+      startY: player.y,
+      endX: destination.x,
+      endY: destination.y,
+      elapsedSeconds: 0,
+      collapseSfxFired: false,
+    };
+    // Show the centred "Teleporting" label for the whole cinematic and frame
+    // the opening beat (producer post-review note, 2026-11-29).
+    this._showTeleportLabel();
+    this._applyTeleportCinematic(this._teleportSequence);
+    // The grow SFX fires once on the sequence's opening edge (parent
+    // AH-0MWW50H0B002U6XU, slice AH-0MWWDJLJ2000O7DG). Headless-safe.
+    playTeleportGrowSound();
+  }
+
+  /**
+   * Advances the in-flight teleport sequence by `dtSeconds` of **real** time.
+   *
+   * Drives the tunnel visual, moves the ship along the tunnel during the
+   * transit phase (so it arrives exactly when transit ends), and tears the
+   * sequence down on completion. Non-positive / non-finite deltas are ignored,
+   * and a scene with no sequence is a no-op — safe to call every frame from
+   * every scene.
+   */
+  protected _tickTeleportSequence(dtSeconds: number): void {
+    const sequence = this._teleportSequence;
+    if (sequence === null) return;
+    if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return;
+    sequence.elapsedSeconds += dtSeconds;
+    sequence.tunnel.update(dtSeconds);
+    // Advance the shared camera framing + label on the same real-time clock as
+    // the tunnel, so the cinematic cannot drift from the geometry.
+    this._applyTeleportCinematic(sequence);
+
+    const phase = teleportTunnelPhaseAt(sequence.elapsedSeconds);
+    // Fire the collapse SFX exactly once, when the sequence reaches its
+    // collapse (or jumps straight to complete on a large tick).
+    if (
+      (phase === 'collapse' || phase === 'complete') &&
+      !sequence.collapseSfxFired
+    ) {
+      sequence.collapseSfxFired = true;
+      playTeleportCollapseSound();
+    }
+    if (phase !== 'grow') {
+      // The ship travels the tunnel at real time during transit; the progress
+      // clamps at 1 across collapse and completion, so it finishes exactly at
+      // the destination even on a single large tick that jumps to 'complete'.
+      const progress = Math.min(
+        1,
+        Math.max(
+          0,
+          (sequence.elapsedSeconds - TELEPORT_TUNNEL_TRANSIT_START_SECONDS) /
+            (TELEPORT_TUNNEL_COLLAPSE_START_SECONDS -
+              TELEPORT_TUNNEL_TRANSIT_START_SECONDS),
+        ),
+      );
+      this._setTeleportShipPosition(
+        sequence.startX + (sequence.endX - sequence.startX) * progress,
+        sequence.startY + (sequence.endY - sequence.startY) * progress,
+      );
+    }
+
+    if (phase === 'complete') {
+      this._teardownTeleportSequence();
+    }
+  }
+
+  /**
+   * Destroys the in-flight teleport tunnel and clears the sequence state so the
+   * world time scale returns to exactly `1×`. Idempotent: safe to call from
+   * completion, pause, transition, `resetRunState()` and scene shutdown alike.
+   */
+  protected _teardownTeleportSequence(): void {
+    const sequence = this._teleportSequence;
+    if (sequence === null) return;
+    this._teleportSequence = null;
+    sequence.tunnel.destroy();
+    this._destroyTeleportLabel();
+    this._resetTeleportCamera();
+  }
+
+  /**
+   * Applies the shared teleport cinematic for one frame: the camera framing
+   * (zoom + a clamped pan toward the tunnel midpoint) and the centred
+   * "Teleporting" label. Both are pure functions of the sequence clock, so the
+   * game and every gym frame the warp identically.
+   */
+  private _applyTeleportCinematic(sequence: {
+    readonly startX: number;
+    readonly startY: number;
+    readonly endX: number;
+    readonly endY: number;
+    readonly elapsedSeconds: number;
+  }): void {
+    const view = teleportTunnelView(
+      sequence.elapsedSeconds,
+      sequence.startX,
+      sequence.startY,
+      sequence.endX,
+      sequence.endY,
+      this.scale.width,
+      this.scale.height,
+    );
+    this._applyTeleportCameraView(view);
+    this._layoutTeleportLabel(view, sequence.elapsedSeconds);
+  }
+
+  /** Writes the resolved cinematic framing to the main camera (guarded). */
+  private _applyTeleportCameraView(view: TeleportTunnelView): void {
+    const camera = this.cameras?.main;
+    if (!camera) return;
+    if (typeof camera.setZoom === 'function') camera.setZoom(view.zoom);
+    if (typeof camera.centerOn === 'function') {
+      camera.centerOn(view.centerX, view.centerY);
+    }
+  }
+
+  /** Restores the main camera to the exact native full-arena view. */
+  private _resetTeleportCamera(): void {
+    const camera = this.cameras?.main;
+    if (!camera) return;
+    if (typeof camera.setZoom === 'function') camera.setZoom(1);
+    if (typeof camera.centerOn === 'function') {
+      camera.centerOn(this.scale.width / 2, this.scale.height / 2);
+    }
+  }
+
+  /**
+   * Creates the centred "Teleporting" label (idempotent: re-shows an existing
+   * one) at {@link TELEPORT_TUNNEL_LABEL_DEPTH}, above the tunnel and below the
+   * HUD. Headless-safe: a scene without `add.text` simply has no label.
+   */
+  private _showTeleportLabel(): void {
+    if (this._teleportLabel !== null) {
+      this._teleportLabel.setVisible(true);
+      return;
+    }
+    const add = this.add as
+      | { text?: (...args: unknown[]) => Phaser.GameObjects.Text }
+      | undefined;
+    if (!add || typeof add.text !== 'function') return;
+    this._teleportLabel = add
+      .text(
+        this.scale.width / 2,
+        this.scale.height / 2,
+        TELEPORT_TUNNEL_LABEL_TEXT,
+        {
+          fontFamily: 'monospace',
+          fontSize: `${TELEPORT_TUNNEL_LABEL_FONT_PX}px`,
+          fontStyle: 'bold',
+          color: '#a8f0ff',
+          stroke: '#0a1a33',
+          strokeThickness: 8,
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(TELEPORT_TUNNEL_LABEL_DEPTH);
+  }
+
+  /**
+   * Centres the label on the current camera framing and counter-scales it
+   * against the cinematic zoom so it stays at its designed on-screen size.
+   */
+  private _layoutTeleportLabel(
+    view: TeleportTunnelView,
+    elapsedSeconds: number,
+  ): void {
+    const label = this._teleportLabel;
+    if (label === null) return;
+    label.setPosition(view.centerX, view.centerY);
+    label.setScale(1 / view.zoom);
+    label.setAlpha(teleportTunnelLabelAlpha(elapsedSeconds));
+  }
+
+  /** Destroys the teleport label (safe to call when none exists). */
+  private _destroyTeleportLabel(): void {
+    this._teleportLabel?.destroy();
+    this._teleportLabel = null;
+  }
+
+  /**
+   * Moves the ship to `(x, y)` during the transit and keeps the movement
+   * state's position in sync (physicsTick uses the internal state as its base,
+   * so a position write without this would be undone on the next tick).
+   */
+  private _setTeleportShipPosition(x: number, y: number): void {
+    const player = this.getPlayer();
+    if (!player) return;
+    player.setPosition(x, y);
+    const state = player.getMovementState();
+    (
+      player as unknown as {
+        _movementState: typeof state;
+      }
+    )._movementState = { ...state, x, y };
   }
 
   /**
@@ -1099,22 +1482,33 @@ export class CombatCoreScene<
    * no-op.
    */
   protected _tickPlayer(dt: number): void {
+    // Advance the in-flight teleport sequence at real time before anything
+    // else, so its grow/transit/collapse clock and the ship's tunnel transit
+    // are never slowed by the ¼-speed world factor the sequence itself
+    // produces (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).
+    this._tickTeleportSequence(dt);
+    // World slow-motion beat (parent AH-0MWW50H0B002U6XU, slice
+    // AH-0MWWDJCPS0005UQB): every player-side clock, input/physics step and
+    // auto-fire cadence runs at the composed teleport factor (¼ during grow,
+    // 1× otherwise). The teleport sequence itself was advanced above at real
+    // time, and the beat clock below stays real so audio/exposions do not stall.
+    const wdt = dt * this.teleportTimeScale();
     // Advance the danger-multiplier decay clock before anything else so the
     // chain loses a tier exactly `GRAZE_DECAY_SECONDS` after the last graze —
     // in the game and every gym, since this is the one shared player step
     // (AH-0MWL7ORK8007LXJI AC4).
-    this.grazeTracker.update(dt);
+    this.grazeTracker.update(wdt);
     const player = this.getPlayer();
     if (!player) {
       // Collector drones keep flying even while the ship is respawning: they
       // retain their last home target and finish their sortie rather than
       // freezing mid-air (AH-0MV9G113S009B37I).
-      this._updateDrones(dt);
+      this._updateDrones(wdt);
       return;
     }
     // Turn this frame's `mystery_ufo` pickups into visible drones and advance
     // the permanent auto-spawn timer before the drones tick.
-    this._updateDroneSpawning(dt);
+    this._updateDroneSpawning(wdt);
     // Flush any cluster warheads queued by a split on the previous frame so
     // they take part in this frame's advance/collision passes
     // (AH-0MV1BIVIJ007KYXU).
@@ -1122,22 +1516,29 @@ export class CombatCoreScene<
     // Advance and redraw the Gradius Options escort pods before auto-fire so a
     // pod fired this frame leaves from its current orbit position
     // (AH-0MV1BIVVK0043TEM).
-    this._updateOptionsEscort(dt);
+    this._updateOptionsEscort(wdt);
     // Advance timed-weapon countdowns before auto-fire so an expired
-    // weapon stops firing this frame.
-    player.tickWeaponTimers(dt * 1000);
+    // weapon stops firing this frame. The teleport slow-motion beat scales the
+    // effect/recharge clocks to ¼ during grow (producer Q1 = a), so the same
+    // shot-cadence slowdown the world sees applies to the player's weapons too.
+    player.tickWeaponTimers(wdt * 1000);
     // Speed Boost live boost: a weapons-only fire-rate boost. Ship movement
     // is untouched, so the movement config is never rescaled (AC1).
     const registry = this.getEffectsRegistry();
     player.setFireRateMultiplier(registry.fireRateMultiplier());
-    const input = this._readPlayerInput();
-    if (input) player.setInput(input);
-    player.physicsTick(dt, this.scale.width, this.scale.height);
+    // During the teleport grow/transit phases the ship is held by the tunnel:
+    // ignore input and skip thrust physics so it grows the tunnel in place and
+    // then rides it (the transit position is written by _tickTeleportSequence).
+    if (!this.isTeleportSteeringLocked()) {
+      const input = this._readPlayerInput();
+      if (input) player.setInput(input);
+      player.physicsTick(wdt, this.scale.width, this.scale.height);
+    }
     // Tractor-beam step (Galaga capturer, AH-0MV01EFII008298D): apply the
     // bounded pull and resolve the temporary capture before auto-fire, so a
     // capture on this frame suppresses fire on this frame. Runs after physics
     // so the drag is applied to the ship's current position.
-    this._updateCaptureBeams(dt);
+    this._updateCaptureBeams(wdt);
     if (this.playerFireSuppressed() || !this.botFireAllowed()) {
       // Run-end suppression (AH-0MVCB6LBE007I6R8) and the bot's fire
       // discipline (AH-0MWPOET5A002IPTP) share one outcome: spawn no bullets,
@@ -1150,33 +1551,33 @@ export class CombatCoreScene<
         player.setBeatClock(this.beatClock);
       }
     } else if (this.autoFireEnabled() && !this.isCaptureDisabled()) {
-      this._autoFire(dt);
+      this._autoFire(wdt);
     }
     // Bomb bomb: advance the shared pulse state and fire a ranged clear when
     // one is due. Runs after physics so the pulse is centred on the player's
     // current position, and from this single shared step so the game and
     // every gym cannot diverge (AH-0MUVM9RAO004Y3LB).
-    this._updateP4Bomb(dt);
+    this._updateP4Bomb(wdt);
     // Smart Bomb: advance the shared screen-pulse state and resolve the
     // screen-wide area effect when one is due (AH-0MV1BIWP9003EHRQ). The
     // pulse resolves through the scene's AOE seam via `onSmartBombPulse`.
-    this._updateSmartBomb(dt);
+    this._updateSmartBomb(wdt);
     // Orbital Strike (AH-0MVH80ZJ7009W18Z): a field pickup fires one bolt at
     // the nearest enemy; a permanent reward then strikes on its resolved
     // interval. Detection lives in this shared step, application behind one
     // hook, so the game and every gym cannot diverge.
-    this._updateOrbitalStrike(dt);
+    this._updateOrbitalStrike(wdt);
     // Mining Laser (AH-0MW9QMP2P0032BWW): a field pickup / hold-full reward
     // auto-fires at the nearest live **asteroid** on the level-resolved beat
     // cadence. Detection lives in this shared step, the target rule in the
     // shared `selectMiningLaserTarget`, and application behind one hook, so
     // the game and every gym cannot diverge (parent AH-0MW81181P007BDRU).
-    this._updateMiningLaser(dt);
+    this._updateMiningLaser(wdt);
     // Collector drones (Mystery UFO reward) run after physics so they track
     // the ship's current position on their return leg; minerals vacuumed
     // this step are cleaned up by the same frame's later mineral pass
     // (AH-0MV9G113S009B37I).
-    this._updateDrones(dt);
+    this._updateDrones(wdt);
   }
 
   /**
@@ -1342,6 +1743,13 @@ export class CombatCoreScene<
         // The shot's weapon identity, carried to the hit seam so the hex
         // matchup rule can resolve this weapon's verdict (AH-0MWL88REU009MO5G).
         bullet.weaponId = def.id;
+        // An evolved shot carries **both** base ids so a hex authored on the
+        // second half is still honoured (AH-0MWXJEZET003B2IC). `weaponId`
+        // stays the primary half for presentation/impact FX/catalogue lookup;
+        // a non-evolved shot leaves `baseIds` undefined (single-id path).
+        if (shotEvolution) {
+          bullet.baseIds = evolvedWeaponBaseIds(shotEvolution);
+        }
         // Wall-bounce feedback for ricochet: play impact VFX/SFX on each
         // edge reflection (AH-0MV822AP1006W2F9).
         if (def.bounce !== undefined) {
@@ -1598,6 +2006,11 @@ export class CombatCoreScene<
       // still honours the hex matchup rule at the hit seam
       // (AH-0MWL88REU009MO5G).
       warhead.weaponId = def.id;
+      // A split from an evolved shot keeps both base ids, so the second-half
+      // classification survives the split (AH-0MWXJEZET003B2IC).
+      if (bullet.baseIds) {
+        warhead.baseIds = bullet.baseIds;
+      }
       this._pendingSplitWarheads.push(warhead);
     }
     this.spawnSplitBurst(bullet.x, bullet.y, count);
@@ -2332,6 +2745,10 @@ export class CombatCoreScene<
    * restarted run never inherits a half-stuck or half-thrown drop.
    */
   protected resetRunState(): void {
+    // Tear down any in-flight teleport sequence so a restarted run begins at
+    // exactly 1× world speed with no leaked tunnel (parent
+    // AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).
+    this._teardownTeleportSequence();
     // Re-anchor the shared beat clock at t=0 for the new run
     // (AH-0MUY08V6W001SJJN): the scene instance is reused across restarts,
     // so without this a restarted run inherits the previous run's beat
@@ -2414,6 +2831,10 @@ export class CombatCoreScene<
    * core, so the teardown terminal cannot drift.
    */
   protected teardownRunState(): void {
+    // Release any in-flight teleport tunnel so a scene shutdown mid-sequence
+    // leaks no container and leaves no lingering slow-motion factor (parent
+    // AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).
+    this._teardownTeleportSequence();
     for (const drone of this.drones) drone.destroy();
     this.drones = [];
     stopMysteryUfoWarbleSound();

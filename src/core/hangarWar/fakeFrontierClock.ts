@@ -34,6 +34,17 @@
  * the exclusion is the shipped one. With no exclusion supplied the double keeps
  * today's behaviour byte-for-byte (the one-hex fixture therefore still ticks).
  *
+ * ## The failed-attack weakening (AH-0MX2J41Z6007R2HR)
+ *
+ * The shipped tick also caps the hex a **lost** sortie attacked at
+ * `max(0, attack-time aggression − 1)` so the retry faces a weaker defender.
+ * This double applies the **same** cap through the shipped
+ * `weakenedAggression` helper (never a gym-local copy): when a
+ * `failedAttackHexId` is supplied, the declared hex is capped after the tick's
+ * aggression rise, and the applied result publishes the `weakenedHex` record
+ * (or nothing when the cap changed no stored value). `null`/omitted/unknown ids
+ * keep today's payload and event byte-for-byte.
+ *
  * ## What is deterministic
  *
  * - **The clock** is `{ seed, tick }`; `advanceTicks(clock, n)` only increments
@@ -49,7 +60,11 @@
 
 import { normaliseSeed } from '../rng';
 import { createHangarWarRng } from './rng';
-import { attackingNeighbour } from './hexDefence';
+import {
+  attackingNeighbour,
+  weakenedAggression,
+  type WeakenedHexRecord,
+} from './hexDefence';
 import type { HangarWarPayload, HexState } from './types';
 
 /** An immutable tick counter over the harness's deterministic stream. */
@@ -125,6 +140,18 @@ export interface FakeFrontierTickOptions {
    * `attackingNeighbour` helper, so the gym owns no copy of the rule.
    */
   readonly playerAttackingHexId?: string | null;
+  /**
+   * The hex the player's **lost** sortie attacked, or `null`/omitted
+   * (AH-0MX2J41Z6007R2HR).
+   *
+   * A failed attack is partial progress: after the tick's aggression rise this
+   * hex is capped at the **shipped** {@link weakenedAggression} of its
+   * attack-time aggression, so the retry faces a weaker defender — the same
+   * rule the shipped `runFrontierTick` applies. The cap is the shipped helper,
+   * never a gym-local copy; `null` reproduces the previous behaviour
+   * byte-for-byte.
+   */
+  readonly failedAttackHexId?: string | null;
 }
 
 /**
@@ -182,6 +209,13 @@ export interface AppliedFrontierTick {
   readonly clock: FakeFrontierClock;
   /** The event that was applied. */
   readonly event: FrontierTickEvent;
+  /**
+   * The hex the failed-attack rule weakened this tick, or absent when no
+   * {@link FakeFrontierTickOptions.failedAttackHexId} was supplied or the cap
+   * changed no stored value. The figures are the shipped
+   * {@link weakenedAggression} rule's own.
+   */
+  readonly weakenedHex?: WeakenedHexRecord;
 }
 
 /** Detached copy, so applying a tick can never mutate the caller's payload. */
@@ -201,7 +235,9 @@ function clonePayload(payload: HangarWarPayload): HangarWarPayload {
  * @param payload — the ring payload to advance.
  * @param clock — the tick to apply; the returned clock is advanced by one.
  * @param options — optional inputs; `playerAttackingHexId` bars the hex the
- *   player is attacking from being an attack origin (AH-0MWH3A87Z005LLOX).
+ *   player is attacking from being an attack origin (AH-0MWH3A87Z005LLOX), and
+ *   `failedAttackHexId` caps the lost sortie's target at the shipped
+ *   {@link weakenedAggression} of its attack-time aggression (AH-0MX2J41Z6007R2HR).
  */
 export function applyFakeFrontierTick(
   payload: HangarWarPayload,
@@ -213,6 +249,45 @@ export function applyFakeFrontierTick(
 
   for (const hex of next.ring.hexes) {
     hex.aggression = Math.max(0, hex.aggression + event.aggressionRise);
+  }
+
+  // A failed attack weakens the hex it attacked (AH-0MX2J41Z6007R2HR). The cap
+  // is the **shipped** `weakenedAggression` helper, so the harness double and
+  // the shipped tick cannot drift. The attack-time aggression is read from the
+  // (unmutated) input payload, exactly like `runFrontierTick`.
+  const failedAttackHexId =
+    typeof options.failedAttackHexId === 'string' &&
+    options.failedAttackHexId !== ''
+      ? options.failedAttackHexId
+      : null;
+  let weakenedHex: WeakenedHexRecord | undefined;
+  if (failedAttackHexId !== null) {
+    const attacked = next.ring.hexes.find(
+      (hex) => hex.id === failedAttackHexId,
+    );
+    const stored = payload.ring.hexes.find(
+      (hex) => hex.id === failedAttackHexId,
+    );
+    if (attacked !== undefined && stored !== undefined) {
+      // Mirror the shipped `toCount` normalisation so a corrupt stored value
+      // cannot publish a NaN attack-time figure.
+      const attackTimeAggression = Number.isFinite(stored.aggression)
+        ? Math.max(0, Math.trunc(stored.aggression))
+        : 0;
+      const capped = weakenedAggression(attackTimeAggression);
+      if (attacked.aggression > capped) {
+        attacked.aggression = capped;
+        // A hex already at the campaign-level floor (`0`) stays at 0 and
+        // publishes nothing, exactly like the shipped tick.
+        if (capped < attackTimeAggression) {
+          weakenedHex = {
+            hexId: attacked.id,
+            attackTimeAggression,
+            aggression: capped,
+          };
+        }
+      }
+    }
   }
 
   if (event.attack) {
@@ -229,5 +304,10 @@ export function applyFakeFrontierTick(
     }
   }
 
-  return { payload: next, clock: advanceTicks(clock, 1), event };
+  return {
+    payload: next,
+    clock: advanceTicks(clock, 1),
+    event,
+    ...(weakenedHex === undefined ? {} : { weakenedHex }),
+  };
 }

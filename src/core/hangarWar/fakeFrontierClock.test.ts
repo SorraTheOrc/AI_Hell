@@ -22,6 +22,7 @@ import {
   frontierTickEvent,
   type FakeFrontierClock,
 } from './fakeFrontierClock';
+import { weakenedAggression } from './hexDefence';
 
 /** A held hex with an explicit defending-bot rating. */
 function heldHex(
@@ -229,5 +230,58 @@ describe('applyFakeFrontierTick', () => {
     expect(hex.held).toBe(true);
     expect(hex.defender).not.toBeNull();
     expect(hex.defender!.defenceRating).toBe(99);
+  });
+});
+
+describe('applyFakeFrontierTick — failed-attack weakening (AH-0MX2J41Z6007R2HR)', () => {
+  it('caps the declared hex at the shipped weakenedAggression of its attack-time aggression', () => {
+    const input = makePayload([heldHex('a', 99, 5), lostHex('c', 2)]);
+    const applied = applyFakeFrontierTick(
+      input,
+      createFakeFrontierClock(0x7777),
+      { failedAttackHexId: 'a' },
+    );
+
+    const [a, c] = applied.payload.ring.hexes;
+    // The cap is the shipped helper, never a gym-local copy of the rule.
+    expect(a.aggression).toBe(weakenedAggression(5));
+    expect(applied.weakenedHex).toEqual({
+      hexId: 'a',
+      attackTimeAggression: 5,
+      aggression: weakenedAggression(5),
+    });
+    // The cap is local: the other hex is exactly what the rise made it.
+    expect(c.aggression).toBe(2 + applied.event.aggressionRise);
+  });
+
+  it('leaves a hex already at aggression 0 at 0 and publishes nothing', () => {
+    const input = makePayload([heldHex('a', 99, 0)]);
+    const applied = applyFakeFrontierTick(
+      input,
+      createFakeFrontierClock(0x7777),
+      { failedAttackHexId: 'a' },
+    );
+
+    expect(applied.payload.ring.hexes[0].aggression).toBe(0);
+    expect(applied.weakenedHex).toBeUndefined();
+  });
+
+  it('is byte-identical to the previous behaviour for an omitted, null, empty or unknown id', () => {
+    const input = makePayload([heldHex('a', 99, 3), lostHex('c', 1)]);
+    const baseline = applyFakeFrontierTick(
+      input,
+      createFakeFrontierClock(0x8888),
+    );
+
+    for (const value of [undefined, null, '', 'not-a-hex']) {
+      const applied = applyFakeFrontierTick(
+        input,
+        createFakeFrontierClock(0x8888),
+        { failedAttackHexId: value as never },
+      );
+      expect(applied.payload).toEqual(baseline.payload);
+      expect(applied.event).toEqual(baseline.event);
+      expect(applied.weakenedHex).toBeUndefined();
+    }
   });
 });

@@ -676,7 +676,7 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
       const map = await landOnMap(scene);
       expect(map.getWinBonusLine()).toBeNull();
       expect(map.getResultsText()).toContain(
-        `WIN BONUS BANKED: +${bonus} MINERALS`,
+        `Win bonus banked: +${bonus} minerals`,
       );
     },
     30_000,
@@ -712,7 +712,7 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
       const map = await landOnMap(scene);
       expect(map.getWinBonusLine()).toBeNull();
       expect(map.getResultsText()).toContain(
-        `WIN BONUS BANKED: +${bonus} MINERALS`,
+        `Win bonus banked: +${bonus} minerals`,
       );
     },
     30_000,
@@ -797,7 +797,14 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
       enterMiniBossWave(scene);
       defeatMiniBoss(scene);
       finishMiniBossSweep(scene);
-      await landOnMap(scene);
+      const map = await landOnMap(scene);
+
+      // A win passes nothing to the failed-attack rule, so the tick publishes
+      // no weakening (AH-0MX2J3XXQ006ZTSC).
+      const tickRecord = map.getRecord();
+      expect(tickRecord).not.toBeNull();
+      expect(tickRecord!.weakenedHex).toBeUndefined();
+      expect(map.getWeakenedLine()).toBeNull();
 
       const stored = loadHangarWarPayload()!;
       // Exactly one tick resolved for the whole sortie (win path reused).

@@ -347,3 +347,79 @@ describe('GymRechargeTuning: two raider groups with shooting on', () => {
     expect(shoot!.textContent).toBe('SHOOT: ON');
   });
 });
+
+// ── Range-limited Chrono Field (AH-0MX60PAWK006ZEBG) ──────────────────
+
+/**
+ * `_advanceEnemyBullets` advances raider bullets through the shared
+ * `advanceWrappingBullets` seam. This closes the gym's former Chrono gap: its
+ * bullets now run the same ship-centred, range-limited resolver as the game
+ * and the other bullet-advancing gyms (parent AH-0MWW5BI5C006WOI3 AC3).
+ */
+describe('GymRechargeTuning — range-limited Chrono Field (AH-0MX60PAWK006ZEBG)', () => {
+  it('slows only enemy bullets inside the ship-centred field while the window is active', async () => {
+    const scene = await bootTuning();
+    const registry = scene.getEffectsRegistry();
+    const player = scene.getPlayer()!;
+    // Park the ship: membership is measured from the player each frame.
+    player.setPosition(480, 270);
+    // Drop the raiders' own stream so only the probes are measured.
+    const raiderBullets = (
+      scene as unknown as { raiderBullets: unknown[] }
+    ).raiderBullets;
+    raiderBullets.length = 0;
+
+    registry.applyCollect('chrono', true);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.75, 5);
+    expect(Math.round(registry.chronoFieldRadius())).toBe(150);
+
+    const advance = (dt: number): void =>
+      (
+        scene as unknown as { _advanceEnemyBullets(dt: number): void }
+      )._advanceEnemyBullets(dt);
+
+    const inside = scene.spawnEnemyBullet(480 + 100, 270, 100, 0);
+    const outside = scene.spawnEnemyBullet(480 + 400, 270, 100, 0);
+    // Inclusive boundary: exactly on the radius counts as inside.
+    const onBoundary = scene.spawnEnemyBullet(480 + 150, 270, 100, 0);
+
+    const dt = 0.5;
+    advance(dt);
+
+    // Inside: 0.75 × dt × vx. Outside: exactly dt × vx.
+    expect(inside.graphics.x).toBeCloseTo(480 + 100 + 37.5, 5);
+    expect(onBoundary.graphics.x).toBeCloseTo(480 + 150 + 37.5, 5);
+    expect(outside.graphics.x).toBeCloseTo(480 + 400 + 50, 5);
+
+    // Per-frame re-evaluation: leaving the field is normal on that frame.
+    inside.graphics.setPosition(480 + 400, 270);
+    const beforeLeave = inside.graphics.x;
+    advance(dt);
+    expect(inside.graphics.x - beforeLeave).toBeCloseTo(50, 5);
+  });
+
+  it('advances every bullet at exactly the supplied dt while the window is inactive', async () => {
+    const scene = await bootTuning();
+    const player = scene.getPlayer()!;
+    player.setPosition(480, 270);
+    expect(scene.getEffectsRegistry().enemyBulletTimeScale()).toBe(1);
+
+    const raiderBullets = (
+      scene as unknown as { raiderBullets: unknown[] }
+    ).raiderBullets;
+    raiderBullets.length = 0;
+
+    const advance = (dt: number): void =>
+      (
+        scene as unknown as { _advanceEnemyBullets(dt: number): void }
+      )._advanceEnemyBullets(dt);
+
+    const near = scene.spawnEnemyBullet(480 + 20, 270, 100, 0);
+    const far = scene.spawnEnemyBullet(480 + 400, 270, 100, 0);
+
+    advance(0.5);
+
+    expect(near.graphics.x).toBeCloseTo(480 + 20 + 50, 5);
+    expect(far.graphics.x).toBeCloseTo(480 + 400 + 50, 5);
+  });
+});

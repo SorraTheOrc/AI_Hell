@@ -367,6 +367,9 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
     for (const attack of record!.attacks) {
       expect(attack.attackerOriginId).not.toBe(originId);
     }
+    // A win passes nothing to the failed-attack rule, so no hex is weakened
+    // (AH-0MX2J3XXQ006ZTSC).
+    expect(record!.weakenedHex).toBeUndefined();
   }, 30_000);
 
   it('bars the attacked hex as a tick origin on the losing path (AH-0MWH3A87Z005LLOX)', async () => {

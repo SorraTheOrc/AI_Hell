@@ -40,12 +40,20 @@ import {
 } from './GymHangar';
 import {
   buildHangarScreenModel,
+  buildHangarRightColumnEntries,
+  HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+  HANGAR_RIGHT_VIEWPORT_TOP_Y,
+  HANGAR_RIGHT_VISIBLE_ROWS,
   HANGAR_STRONG_MARKER,
   HANGAR_UNLOCK_VIEWPORT_BOTTOM_Y,
   HANGAR_UNLOCK_VISIBLE_ROWS,
+  HANGAR_WEAK_BACKGROUND,
+  HANGAR_WEAK_COLOR,
   HANGAR_WEAK_MARKER,
+  hangarRightMaxScroll,
   hangarUnlockMaxScroll,
 } from '../hangarWar/hangarScreen';
+import { HANGAR_SCENE_KEY, HangarScene } from '../HangarScene';
 import {
   HANGAR_CATALOGUE,
   isPurchasableEntry,
@@ -178,6 +186,78 @@ describe('GymHangar', () => {
     );
   });
 
+  it('renders the same scrolling right column the game does (AH-0MWWRQ8PX0088NQR)', async () => {
+    // A veteran hangar: four hulls, every shipped weapon, two modifiers and a
+    // saved build. The right column would overflow the fixed block unscrolled,
+    // so the shared renderer windows it — and the gym, which owns no second
+    // renderer, renders that identical window read-only (gym↔game parity).
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
+    payload.hangar.unlockedWeapons = [
+      'spread',
+      'dual',
+      'rapid',
+      'wave_laser',
+      'ricochet',
+      'cluster',
+      'options',
+      'nova',
+      'mortar',
+      'arc',
+      'rear_guard',
+      'broadside',
+      'railgun',
+      'shard_swarm',
+      'heavy_slug',
+    ];
+    payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread'],
+      modifiers: [],
+    };
+    payload.hangar.savedBuilds = [
+      {
+        id: 'saved-1',
+        name: 'Saved One',
+        hullId: 'hull-1',
+        startingWeapons: ['spread'],
+        modifiers: [],
+      },
+    ];
+
+    const scene = await bootHangar({ payload });
+    const model = scene.getModel();
+
+    // One shared code path: the gym's model is the game's model.
+    expect(model).toEqual(buildHangarScreenModel(payload));
+    expect(model.weaponOptions).toHaveLength(15);
+    expect(hangarRightMaxScroll(model)).toBeGreaterThan(0);
+    // Read-only: the same rows, none actionable.
+    expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
+
+    const rightRows = buildHangarRightColumnEntries(model)
+      .filter((entry) => entry.kind !== 'heading')
+      .map((entry) => scene.getRows().find((row) => row.key === entry.key)!);
+    const visible = rightRows.filter((row) => row.text.visible);
+    expect(visible.length).toBeGreaterThan(0);
+    for (const row of visible) {
+      expect(row.text.y).toBeGreaterThanOrEqual(HANGAR_RIGHT_VIEWPORT_TOP_Y);
+      expect(row.text.y).toBeLessThanOrEqual(HANGAR_RIGHT_VIEWPORT_BOTTOM_Y);
+    }
+
+    // The gym pages the shared right-column window to the last row.
+    expect(scene.scrollRightRows(HANGAR_RIGHT_VISIBLE_ROWS * 10)).toBe(
+      hangarRightMaxScroll(model),
+    );
+    const lastRow = rightRows.at(-1)!;
+    expect(lastRow.text.visible).toBe(true);
+    expect(lastRow.text.y).toBeLessThanOrEqual(
+      HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
+    );
+  });
+
   it('renders the installable power-up rows from the same model, read-only (AH-0MWOV8SMI006W52Z)', async () => {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
     payload.hangar.unlockedPowerUps = ['bomb', 'magnet'];
@@ -239,12 +319,20 @@ describe('GymHangar', () => {
 
   it('renders the known target intel and ▲/▼ matchup marks read-only (AH-0MWMT4STK001PSK4)', async () => {
     // The authored ring makes the default target a hex the shipped definition
-    // table knows (`hex-r1-2`, the weakest unheld), so the intel is populated
-    // and every owned weapon row carries a matchup verdict. The gym must render
-    // the *identical* shared model — intel and marks included — with no
-    // handlers, so nothing on the screen can act on the advice.
+    // table knows, so the intel is populated and every owned weapon row carries
+    // a matchup verdict. The gym must render the *identical* shared model —
+    // intel and marks included — with no handlers, so nothing on the screen can
+    // act on the advice.
+    //
+    // `hex-r1-1` is held so the default target falls to `hex-r1-2`
+    // (`shroud-merchant`): since AH-0MWW28ET2002PNI8 both hexes author
+    // aggression 1 and the sorted-id tie-break would otherwise pick
+    // `hex-r1-1` (`the-dawnbreaker`), which resists none of the owned weapons
+    // and so would render no ▲/▼ marks at all.
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
     payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    const heldHex = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+    heldHex.held = true;
     payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
     payload.hangar.unlockedWeapons = [
       'spread',
@@ -303,6 +391,110 @@ describe('GymHangar', () => {
     expect(scene.getRows().every((row) => row.text.input === null)).toBe(true);
   });
 
+  it('shows the action-scoped matchup highlight the game shows, read-only (AH-0MWOQSV7P002IC5Y)', async () => {
+    // The highlight decision is model data (`matchupHighlighted`), never the
+    // render-time `actionable` flag: this read-only render reports every row
+    // non-actionable, yet the rows the player could act on in the game must
+    // keep exactly the game's colour and tint. 150 minerals and no cores makes
+    // the owned `spread` upgrade affordable while the unowned `wave_laser`
+    // (`NEED 120 min / 1 cores`) is not, so one payload covers both directions.
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    // Holding `hex-r1-1` makes `hex-r1-2` (`shroud-merchant`) the default
+    // target: it resists `spread` and is weak to `wave_laser`.
+    payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.held = true;
+    payload.hangar.unlockedHulls = ['hull-1'];
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.ownedModifiers = [];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    payload.hangar.bankedMinerals = 150;
+    payload.hangar.bankedCores = 0;
+
+    const shipped = buildHangarScreenModel(payload);
+    expect(shipped.bossIntel.boss).toBe('shroud-merchant');
+
+    // Boot the game's own `HangarScene` and this gym against the same payload,
+    // so the model, the game render and the gym render can be compared row by
+    // row.
+    const both = await reuse.boot([GymHangar, HangarScene]);
+    both.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    both.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload });
+    await advanceGame(both.game, 200);
+    const game = both.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+    const gym = both.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+
+    expect(game.getRows().length).toBeGreaterThan(0);
+    expect(gym.getModel()).toEqual(buildHangarScreenModel(payload));
+    // The gym is read-only: nothing it renders is actionable, so only model
+    // data can keep the game's highlight on those rows.
+    expect(gym.getRows().every((row) => !row.actionable)).toBe(true);
+
+    const keys = ['buy:spread', 'buy:wave_laser', 'weapon:spread'];
+    const highlighted = new Map<string, boolean>([
+      ...shipped.unlockRows.map(
+        (row) => [row.key, row.matchupHighlighted] as const,
+      ),
+      ...shipped.weaponOptions.map(
+        (option) => [option.key, option.matchupHighlighted] as const,
+      ),
+    ]);
+    expect(highlighted.get('buy:spread')).toBe(true);
+    expect(highlighted.get('buy:wave_laser')).toBe(false);
+    expect(highlighted.get('weapon:spread')).toBe(true);
+
+    // The shared FocusManager repaints every *actionable* row in the game with
+    // its focus/unfocus colour (a pre-existing keyboard affordance), so a
+    // colour comparison is made on the rows it does not repaint; the renderer's
+    // own colour for an actionable row is pinned by the read-only render spec in
+    // `HangarScene.test.ts` and by the gym rows below.
+    for (const key of keys) {
+      const gameRow = game.getRows().find((row) => row.key === key)!;
+      const gymRow = gym.getRows().find((row) => row.key === key)!;
+      expect(gymRow, `gym row ${key}`).toBeDefined();
+      expect(gymRow.matchupHighlighted).toBe(highlighted.get(key));
+      expect(gameRow.matchupHighlighted).toBe(highlighted.get(key));
+      expect(gymRow.text.style.backgroundColor).toBe(
+        gameRow.text.style.backgroundColor,
+      );
+      // The marker, price and shortfall are on both renders whatever the
+      // highlight decision.
+      expect(gymRow.label).toBe(gameRow.label);
+      if (!gameRow.actionable) {
+        expect(gymRow.text.style.color).toBe(gameRow.text.style.color);
+      }
+    }
+
+    const gameSpread = game.getRows().find((row) => row.key === 'buy:spread')!;
+    expect(gameSpread.matchupHighlighted).toBe(true);
+    expect(gameSpread.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
+    const gymSpread = gym.getRows().find((row) => row.key === 'buy:spread')!;
+    expect(gymSpread.text.style.color).toBe(HANGAR_WEAK_COLOR);
+    expect(gymSpread.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
+
+    const gameUnaffordable = game
+      .getRows()
+      .find((row) => row.key === 'buy:wave_laser')!;
+    expect(gameUnaffordable.matchupHighlighted).toBe(false);
+    // Ordinary disabled styling: no strong/weak colour, no tint, marker kept.
+    expect(gameUnaffordable.text.style.color).toBe('#555555');
+    expect(gameUnaffordable.text.style.backgroundColor).toBeNull();
+    expect(gameUnaffordable.label).toContain(HANGAR_STRONG_MARKER);
+
+    // The `LOADOUT` column keeps its full highlight in both renders even though
+    // the gym can toggle nothing: the tint is never focus-repainted, and the
+    // gym draws the renderer's own strong/weak colour.
+    for (const scene of [game, gym]) {
+      const loadout = scene.getRows().find((row) => row.key === 'weapon:spread')!;
+      expect(loadout.matchupHighlighted).toBe(true);
+      expect(loadout.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
+    }
+    const gymLoadout = gym
+      .getRows()
+      .find((row) => row.key === 'weapon:spread')!;
+    expect(gymLoadout.text.style.color).toBe(HANGAR_WEAK_COLOR);
+  });
+
   it('renders the owned-row upgrade affordance through the same shared model (parent AC3, AC6)', async () => {
     // A seeded permanent weapon level (the shape a hangar purchase writes
     // through `buyHangarUpgrade`) renders through the shipped model builder and
@@ -317,7 +509,7 @@ describe('GymHangar', () => {
       .getModel()
       .unlockRows.find((entry) => entry.id === 'spread')!;
     expect(row.state).toBe('upgradable');
-    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 200 min · 1 cores');
+    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 200 min');
     // The model reports the row actionable, exactly as the game's does; the
     // read-only render still activates nothing (no handlers), so a watcher can
     // never buy or upgrade from the gym.

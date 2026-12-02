@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import * as effects from './effects';
 import { MAX_CUE_GAIN } from './sfxPlayback';
+import { DEFAULT_SETTINGS, saveSettings } from '../core/settingsStore';
 import {
   playBossSpawnSound,
   playBossPhaseTransitionSound,
@@ -254,6 +255,64 @@ describe('contract — global volume and mute', () => {
         masterNode,
       );
     }
+  });
+});
+
+// ── 4a. Persisted audio settings applied at boot (AH-0MX59DO6L001HH5E) ──
+//
+// Pins the boot apply against the **real** provider's master gain (the
+// cue-layer suite records the requested values): a returning player's saved
+// volume/mute must reach the live mixer before the first cue, clamped, and
+// must not throw when audio is unavailable.
+
+describe('contract — persisted audio settings applied at boot', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    installRecordingContext();
+    // Prime the context + master gain at the provider defaults.
+    invokeCue('playSpawnSound');
+    expect(masterGain()).toBeDefined();
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('applies the stored volume to the shared master gain', () => {
+    saveSettings({ ...DEFAULT_SETTINGS, sfxVolume: 0.3 });
+
+    effects.applyPersistedAudioSettings();
+
+    expect(lastGainValue(masterGain()!)).toBe(0.3);
+  });
+
+  it('clamps a stored volume above 1', () => {
+    saveSettings({ ...DEFAULT_SETTINGS, sfxVolume: 2 });
+
+    effects.applyPersistedAudioSettings();
+
+    expect(lastGainValue(masterGain()!)).toBe(1);
+  });
+
+  it('applies the stored mute to the shared master gain', () => {
+    saveSettings({ ...DEFAULT_SETTINGS, sfxVolume: 0.5, sfxMuted: true });
+
+    effects.applyPersistedAudioSettings();
+
+    expect(lastGainValue(masterGain()!)).toBe(0);
+    // Unmuting restores the applied volume, not the provider default.
+    effects.setSfxMuted(false);
+    expect(lastGainValue(masterGain()!)).toBe(0.5);
+  });
+
+  it('installGameAudio applies the stored settings at boot', () => {
+    saveSettings({ ...DEFAULT_SETTINGS, sfxVolume: 0.25, sfxMuted: true });
+
+    effects.installGameAudio(null);
+
+    expect(lastGainValue(masterGain()!)).toBe(0);
+    effects.setSfxMuted(false);
+    expect(lastGainValue(masterGain()!)).toBe(0.25);
   });
 });
 
