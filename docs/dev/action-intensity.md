@@ -547,11 +547,40 @@ base stem; `captureSeriesStem` strips that derivative suffix so the remux
 still pairs with `<stem>.action.jsonl`. The document's `target_url` therefore
 names the remux (AH-0MX0RJJJ7003C44O).
 
-**Still external.** Declarative trimming and document-level transitions are
-tracked as high-priority work in the `video_compiler` project
-(`VC-0MWNW4SPX002J2SE`). `VC-0MWNOFIBI007J8UK` (clip bounds) is implemented:
-`vidc` resolves a clip's `source_range` to frame-snapped bounds, so the in
-points and durations this planner records are applied to the footage.
+**Rendering is no longer external.** Both prerequisites are implemented in
+`video_compiler`: `VC-0MWNOFIBI007J8UK` (clip bounds) resolves a clip's
+`source_range` to frame-snapped bounds, so the in points and durations this
+planner records are applied to the footage, and `VC-0MWNW4SPX002J2SE`
+(transition-aware filter graph) renders a declared transition. The two rules
+below are what makes that work end to end (AH-0MX6DN1KH003XTW6).
+
+**The document must not restate the window as the whole media.**
+`media_reference.available_range` describes the **source file's** known extent —
+the video time of the capture's last series sample, carried on the plan window
+as `sourceDurationSeconds` — never the planned window. `vidc` reads a
+`source_range` equal to the declared `available_range` as a clip that spans its
+whole source and renders the file untrimmed; a zero in point has no other
+offline evidence of an edit, so the available range is also what keeps a window
+that starts at `t = 0` bounded.
+
+**Joins are declared `dissolve` transitions.** `vidc` does not consult
+`--fade-duration` for a document source, so a document that declares nothing —
+and worse, one that declares a zero-length `Cut` after each clip — renders hard
+cuts and discards the planner's fade compensation (the arc then overshoots by
+the compensation it added). The writer therefore emits one `dissolve` of
+`DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds` **between** consecutive clips, never
+after the last one (a trailing transition has no incoming clip and the reader
+rejects it), with `in_offset + out_offset` summing to the overlap the
+compensation assumes and any odd frame given to the incoming clip exactly as
+`vidc` splits it. A `fadeSeconds` of `0` emits no transitions at all, matching
+zero compensation.
+
+**Validating the document with `vidc`.** `vidc inspect <file>.otio` and
+`vidc compile <file>.otio` report the clips, their bounded durations and the
+rendered transitions with no schema diagnostics, and `vidc render --timeline
+<file>.otio --output <file>.mp4` renders it. (`vidc timeline` is the *writer*
+command — it builds a document from a directory of clips — so it is not the
+validator.)
 
 ## 8. Telemetry integration & gym↔game parity
 

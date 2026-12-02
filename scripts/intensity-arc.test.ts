@@ -858,6 +858,21 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     expect(plan.map((cut) => cut.inSeconds)).toEqual([16, 0, 8, 27]);
   });
 
+  it('records the source clip’s known footage extent on every window (AH-0MX6DN1KH003XTW6)', () => {
+    const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
+    const plan = planIntensityArc(captures);
+
+    // The synthetic series samples every 100 ms over 0–38 s, so its last sample
+    // is at 37.9 s and that is the media extent the `.otio` writer declares as
+    // the clip's available range.
+    for (const cut of plan) {
+      expect(cut.sourceDurationSeconds).toBe(37.9);
+      expect(cut.inSeconds + cut.durationSeconds).toBeLessThanOrEqual(
+        cut.sourceDurationSeconds,
+      );
+    }
+  });
+
   it('compensates the fade overlap so the rendered timeline totals 34 s', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures);

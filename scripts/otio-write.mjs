@@ -189,18 +189,29 @@ function timeRange(startFrames, durationFrames, rate) {
   };
 }
 
-/** A zero-length `Cut` transition — the join the renderer performs. */
-function cutTransition(rate) {
+/**
+ * A `dissolve` transition joining two consecutive clips over *fadeFrames*.
+ *
+ * A transition's length is the sum of its offsets, and `vidc` gives any odd
+ * frame to the incoming clip (`src/commands/transition.ts`), so the split is
+ * mirrored here rather than re-derived. A declared transition is the only way
+ * a document source asks `vidc` for an overlap: with a timeline source the
+ * render-time `--fade-duration` is not consulted, so a zero-length `Cut` would
+ * render a hard cut and discard the planner's fade compensation
+ * (AH-0MX6DN1KH003XTW6).
+ */
+function dissolveTransition(fadeFrames, rate) {
+  const inFrames = Math.floor(fadeFrames / 2);
   return {
     OTIO_SCHEMA: OTIO_SCHEMA_LABELS.transition,
     metadata: {},
-    name: 'Cut',
+    name: 'dissolve',
     effects: [],
     markers: [],
     enabled: true,
-    transition_type: 'Cut',
-    in_offset: rationalTime(0, rate),
-    out_offset: rationalTime(0, rate),
+    transition_type: 'dissolve',
+    in_offset: rationalTime(inFrames, rate),
+    out_offset: rationalTime(fadeFrames - inFrames, rate),
   };
 }
 
@@ -217,6 +228,14 @@ function planClip(window, options) {
   const startFrames = startToFrames(window.inSeconds, rate);
   const durationFrames = durationToFrames(window.durationSeconds, rate);
   const range = timeRange(startFrames, durationFrames, rate);
+  // The media reference describes the **whole source file**, never the window
+  // cut from it: `vidc` reads a `source_range` equal to the declared
+  // `available_range` as "this clip spans its whole source" and renders the
+  // file untrimmed (AH-0MX6DN1KH003XTW6). The extent is what the capture's
+  // series covers, and every window sits inside it.
+  const mediaFrames = Number(window.sourceDurationSeconds) > 0
+    ? Math.max(startFrames + durationFrames, durationToFrames(window.sourceDurationSeconds, rate))
+    : null;
   return {
     OTIO_SCHEMA: OTIO_SCHEMA_LABELS.clip,
     metadata: {
@@ -238,7 +257,7 @@ function planClip(window, options) {
       OTIO_SCHEMA: OTIO_SCHEMA_LABELS.externalReference,
       metadata: {},
       name: fileName,
-      available_range: range,
+      available_range: mediaFrames === null ? null : timeRange(0, mediaFrames, rate),
       available_image_bounds: null,
       target_url: fileName,
     },
@@ -285,11 +304,12 @@ function arcMetadata(plan, config) {
  * Builds the OTIO `Timeline.1` document for a planned intensity arc.
  *
  * One video track (`V1`) holds one `Clip.1` per planned window in arc order,
- * with a zero-length `Cut` after each clip — the same shape `vidc timeline`
- * writes, so the document is a plain timeline with no unsupported construct.
- * Each clip's `source_range` is the planned window expressed in whole frames at
- * `options.rate`, and its `media_reference.target_url` is the capture basename
- * relative to the document's directory.
+ * joined by a `dissolve` of the config's `fadeSeconds` (the cross fade the
+ * planner's fade compensation assumes). Each clip's `source_range` is the
+ * planned window expressed in whole frames at `options.rate`, its
+ * `media_reference.available_range` is the source file's known extent, and its
+ * `media_reference.target_url` is the capture basename relative to the
+ * document's directory.
  *
  * @param {ReadonlyArray<import('./intensity-arc.mjs').IntensityArcPlanWindow>} plan
  * @param {{
@@ -315,12 +335,16 @@ export function buildOtioDocument(plan, options = {}) {
   assertRate(rate);
 
   const children = [];
-  for (const window of plan) {
+  // One dissolve between consecutive clips, `fadeSeconds` long (frame-snapped),
+  // and never after the last clip: a trailing transition has no incoming clip
+  // and the reader rejects it. A zero fade is a hard cut, matching the
+  // planner's zero compensation (AH-0MX6DN1KH003XTW6).
+  const fadeFrames = Math.max(0, Math.round(config.fadeSeconds * rate));
+  for (const [index, window] of plan.entries()) {
     children.push(planClip(window, { rate, fileName: clipFileName(window) }));
-    // One Cut after every clip, exactly as `vidc timeline` writes it: a
-    // zero-length transition is the join the renderer performs, so it is never
-    // reported as a lossy construct.
-    children.push(cutTransition(rate));
+    if (index < plan.length - 1 && fadeFrames > 0) {
+      children.push(dissolveTransition(fadeFrames, rate));
+    }
   }
 
   return {

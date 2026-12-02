@@ -139,6 +139,13 @@ export interface IntensityArcPlanWindow {
   durationSeconds: number;
   /** In point, in seconds on the source clip's video timeline (alias of `inSeconds`). */
   videoTimeSeconds: number;
+  /**
+   * The whole source clip's known footage extent, in seconds on its video
+   * timeline: the video time of the capture's last series sample. The `.otio`
+   * writer declares it as the media reference's `available_range`, so a window
+   * is never mistaken for the whole media (AH-0MX6DN1KH003XTW6).
+   */
+  sourceDurationSeconds: number;
 }
 
 /** The planner's own totals for a plan (footage, overlaps, rendered, per band). */

@@ -1140,6 +1140,34 @@ function windowDurationSeconds(window, stepSeconds) {
 }
 
 /**
+ * The footage extent of a capture: the video time of its last series sample.
+ *
+ * This is the only media extent known offline — the promo never probes the
+ * clip — so the `.otio` writer declares it as the media reference's
+ * `available_range` (AH-0MX6DN1KH003XTW6). Series times are joined through the
+ * capture's own offset, **unclamped** exactly as the run builder does, so the
+ * extent describes real footage and never the window cut from it.
+ *
+ * @param {IntensityArcCapture} capture
+ * @returns {number} whole seconds on the capture's video timeline.
+ */
+function captureFootageSeconds(capture) {
+  const offsetMs = Number(capture?.offsetMs);
+  const toVideoSeconds = (seriesMs) => {
+    if (Number.isFinite(offsetMs)) return (seriesMs - offsetMs) / 1000;
+    if (typeof capture?.videoTimeMs === 'function') return capture.videoTimeMs(seriesMs) / 1000;
+    return seriesMs / 1000;
+  };
+  let extent = 0;
+  for (const sample of Array.isArray(capture?.samples) ? capture.samples : []) {
+    const seriesMs = Number(sample?.t);
+    if (!Number.isFinite(seriesMs)) continue;
+    extent = Math.max(extent, toVideoSeconds(seriesMs));
+  }
+  return roundSeconds(extent);
+}
+
+/**
  * Grows one window by up to `amountSeconds` of extra footage, **end edge
  * first**, staying inside its own run piece (so it can never overlap another
  * window or leave the band).
@@ -1404,6 +1432,13 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
       inSeconds: startSeconds,
       durationSeconds: roundSeconds(windowDurationSeconds(window, stepSeconds)),
       videoTimeSeconds: startSeconds,
+      // The whole source clip's known extent, so the `.otio` writer can declare
+      // the media's `available_range` without ever restating the window as the
+      // whole media (AH-0MX6DN1KH003XTW6).
+      sourceDurationSeconds: Math.max(
+        roundSeconds(startSeconds + windowDurationSeconds(window, stepSeconds)),
+        captureFootageSeconds(window.capture),
+      ),
     });
   });
 }
