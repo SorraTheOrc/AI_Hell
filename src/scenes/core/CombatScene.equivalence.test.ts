@@ -749,6 +749,8 @@ const ENEMY_BULLET_SCENE_FILES = [
   'src/scenes/PlayScene.ts',
   'src/scenes/gym/core/GymFormationScene.ts',
   'src/scenes/gym/GymPowerUpsCombat.ts',
+  'src/scenes/gym/GymLevel.ts',
+  'src/scenes/gym/GymRechargeTuning.ts',
 ];
 
 /** Scenes that own player-bullet advancement. */
@@ -1050,6 +1052,8 @@ describe('shared range-limited Chrono resolver — defined once and consumed eve
     'src/scenes/PlayScene.ts',
     'src/scenes/gym/core/GymFormationScene.ts',
     'src/scenes/gym/GymPowerUpsCombat.ts',
+    'src/scenes/gym/GymLevel.ts',
+    'src/scenes/gym/GymRechargeTuning.ts',
   ];
 
   it('defines each helper exactly once, in the shared module', () => {

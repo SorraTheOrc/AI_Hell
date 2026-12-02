@@ -194,6 +194,11 @@ describe('docs/GYM_PARITY.md records the shared range-limited Chrono seam and th
       /GymPowerUpsCombat[^\n]*"no Chrono scale"[^\n]*closed/,
     );
   });
+
+  it('names every bullet-advancing gym consumer, including GymLevel and GymRechargeTuning (AH-0MX60PAWK006ZEBG)', () => {
+    expect(GYM_PARITY).toContain('GymLevel.tick');
+    expect(GYM_PARITY).toContain('GymRechargeTuning._advanceEnemyBullets');
+  });
 });
 
 // ── README and BALANCING ─────────────────────────────────────────────
@@ -236,5 +241,10 @@ describe('the source comments describe the range-limited behaviour and the singl
   it('the shared membership resolver documents its range limit and single source', () => {
     expect(CHRONO_FIELD).toMatch(/range-limited/i);
     expect(CHRONO_FIELD).toContain('single radius/scale source');
+  });
+
+  it('the shared membership resolver names every bullet-advancing gym consumer (AH-0MX60PAWK006ZEBG)', () => {
+    expect(CHRONO_FIELD).toContain('GymLevel.tick');
+    expect(CHRONO_FIELD).toContain('GymRechargeTuning._advanceEnemyBullets');
   });
 });

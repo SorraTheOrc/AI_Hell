@@ -9,8 +9,9 @@
  * advances at exactly `1.0×`.
  *
  * This module owns the membership rule **once**. `PlayScene._advanceBullets`,
- * `GymFormationScene._advanceEnemyBullets` (inherited by every formation gym)
- * and `GymPowerUpsCombat._advanceEnemyBullets` all pass the resolver built here
+ * `GymFormationScene._advanceEnemyBullets` (inherited by every formation gym),
+ * `GymPowerUpsCombat._advanceEnemyBullets`, `GymLevel.tick` and
+ * `GymRechargeTuning._advanceEnemyBullets` all pass the resolver built here
  * into the shared `advanceWrappingBullets` seam; no scene re-implements the
  * squared-distance test.
  *

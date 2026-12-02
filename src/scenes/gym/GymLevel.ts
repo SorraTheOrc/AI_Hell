@@ -99,6 +99,8 @@ import { CombatScene, type CombatDrop } from '../core/CombatScene';
 import { gymBackgroundLevel } from './core/gymBackground';
 import { pushAimTargets, pushSeekTargets } from '../core/enemyTargeting';
 import { advancePlayerBullets, advanceWrappingBullets } from '../core/bulletLifecycle';
+import { createChronoResolverFor } from '../core/chronoField';
+import { createBullet } from '../../entities/bulletUtils';
 import {
   applyPostMotionWrapAll,
   PLAYFIELD_WORLD,
@@ -1960,8 +1962,19 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
     // Enemy movement (drift + per-entity positioning).
     this._moveEnemies(wdt);
 
-    // Enemy bullets: wrap + lifetime expiry (shared helper).
-    advanceWrappingBullets(this.enemyBullets, wdt, GAME_WIDTH, GAME_HEIGHT);
+    // Enemy bullets: wrap + lifetime expiry (shared helper). Chrono Field is
+    // a ship-centred field: only enemy bullets inside its inclusive radius are
+    // slowed, through the one shared resolver the game and every formation gym
+    // already use (AH-0MX60PAWK006ZEBG, parent AH-0MWW5BI5C006WOI3). The
+    // resolver's per-bullet scale composes multiplicatively with the outer
+    // `wdt` teleport beat.
+    advanceWrappingBullets(
+      this.enemyBullets,
+      wdt,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      createChronoResolverFor(this.getEffectsRegistry(), this.player),
+    );
 
     // Live aim tracking: push the ship's live position into every alive
     // aimed enemy BEFORE this frame's fire is collected — the identical seam
@@ -2080,6 +2093,29 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
   /** Enemy bullets in flight (test seam; a copy). */
   getActiveEnemyBullets(): GymLevelBullet[] {
     return [...this.enemyBullets];
+  }
+
+  /**
+   * Test seam: pushes one generic enemy bullet into flight so a scene test can
+   * measure its step deterministically (AH-0MX60PAWK006ZEBG). Not used by
+   * gameplay — real waves spawn through `spawnWave`.
+   */
+  spawnEnemyBullet(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+  ): GymLevelBullet {
+    const { graphics } = createBullet({
+      scene: this,
+      color: 0xff4444,
+      size: 3,
+      x,
+      y,
+    });
+    const bullet: GymLevelBullet = { graphics, vx, vy, lifetime: 1.5, elapsed: 0 };
+    this.enemyBullets.push(bullet);
+    return bullet;
   }
 
   // ── Reset / teardown ─────────────────────────────────────────────

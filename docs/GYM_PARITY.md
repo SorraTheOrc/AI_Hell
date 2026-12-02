@@ -163,8 +163,9 @@ a single call — no scene can apply a scale twice.
   slows player bullets.
 - **Consumers.** `PlayScene._advanceBullets`,
   `GymFormationScene._advanceEnemyBullets` (inherited by every formation gym),
-  `GymLevel` and `GymPowerUpsCombat` all advance enemy bullets through this one
-  helper.
+  `GymPowerUpsCombat._advanceEnemyBullets`, `GymLevel.tick` and
+  `GymRechargeTuning._advanceEnemyBullets` all advance enemy bullets through
+  this one helper.
 - **Range-limited Chrono Field.** The Chrono slow is a **ship-centred field**,
   not a screen-wide scalar (AH-0MWWDSB0B000XH7R): the pure resolver in
   `src/scenes/core/chronoField.ts` returns the active slowed scale only for a
@@ -172,9 +173,11 @@ a single call — no scene can apply a scale twice.
   player ship (`dx² + dy² <= radiusSq`, matching
   `dangerDetection.isWithinRadiusSq`), and exactly `1.0` outside. Every
   enemy-bullet scene builds it through the one `createChronoResolverFor` seam
-  and passes it to `advanceWrappingBullets`, so the game and every gym
-  re-evaluate membership from current positions every frame with no duplicated
-  rule and no per-scene copy. The active-field ring is drawn by the shared
+  and passes it to `advanceWrappingBullets` — the game, the formation-gym base,
+  `GymPowerUpsCombat`, `GymLevel` and `GymRechargeTuning` — so the game and
+  every gym re-evaluate membership from current positions every frame with no
+  duplicated rule and no per-scene copy. The active-field ring is drawn by the
+  shared
   `drawChronoFieldRing` helper in
   `src/scenes/core/CombatEffectVisuals.ts` (AH-0MWWDSBSY0025AE6) from
   `PlayScene`, `GymFormationScene` and `GymPowerUpsCombat` alike; it reads the
