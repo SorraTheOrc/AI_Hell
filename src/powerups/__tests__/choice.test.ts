@@ -36,7 +36,7 @@ import {
   applyMineralChoiceReward,
   grantPermanentPowerUp,
 } from '../choiceReward';
-import { buildOwnedLevelUpOptions } from '../choice';
+import { buildLevelUpOption, buildOwnedLevelUpOptions } from '../choice';
 import { getHelpDescription } from '../../utils/gymHelp';
 import { WEAPON_CATALOGUE } from '../../utils/weapons';
 import {
@@ -1510,5 +1510,36 @@ describe('Extra Life is never offered by the hold-full choice (AH-0MW3MLSTW007U8
     expect(option.kind).toBe('powerup');
     expect(option.name).toBe(POWER_UP_CATALOGUE.extra_life.name);
     expect(option.description).toBe(POWER_UP_CATALOGUE.extra_life.description);
+  });
+});
+
+describe('Chrono Field level-up offer copy (AH-0MWWDSCN8004VKI8)', () => {
+  it('states the shipped slow and radius deltas, never the removed half-speed axis', () => {
+    // The hold-full choice and the mini-boss reward share `buildLevelUpOption`,
+    // so this is the level-up `changeSummary` both surfaces show. It is derived
+    // from the catalogue — the test verifies the shipped numbers rather than
+    // re-writing the copy.
+    const offer = buildLevelUpOption('chrono', 1)!;
+    expect(offer.kind).toBe('power-up-level');
+    expect(offer.name).toBe('Chrono Field Lv.2');
+
+    // Level 1 → 2 on the shipped curves: 0.25 → 0.375 speed removed grows by
+    // ~8 % of its base per level (bullets at 75 % → 62.5 % of normal speed at
+    // the cap) and the 150 px → 300 px ring by ~9 %.
+    expect(offer.changeSummary).toBe(
+      summarisePowerUpLevelChange('chrono', 1, 2),
+    );
+    expect(offer.changeSummary).toContain('Chrono slow');
+    expect(offer.changeSummary).toContain('Chrono radius');
+    // The removed potency (half speed / 75 % removed) must never reappear in
+    // the offered copy.
+    expect(offer.changeSummary).not.toMatch(/50\s*%/);
+    expect(offer.changeSummary).not.toMatch(/0\.75\s*speed removed/);
+
+    // The description stays level-neutral shared catalogue copy (one source
+    // with the gym help) and describes the field without advertising a
+    // magnitude the effect does not apply.
+    expect(offer.description).toBe(POWER_UP_CATALOGUE.chrono.description);
+    expect(offer.description).toBe(getHelpDescription('chrono'));
   });
 });

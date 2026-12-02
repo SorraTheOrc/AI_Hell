@@ -2,8 +2,9 @@
  * Docs guard: the hangar's buy-to-upgrade path is the permanent-upgrade source
  * of record (AH-0MWI5AQSJ000J0BM, parent AH-0MWHW4ALS0039JFU).
  *
- * The shipped hangar lets the player spend banked minerals/cores to raise the
- * **permanent level** of an already-owned level-bearing **weapon** — a
+ * The shipped hangar lets the player spend banked **minerals** to raise the
+ * **permanent level** of an already-owned level-bearing **weapon** (cores stay
+ * the price of a first acquisition) — a
  * persistent path that is distinct from the run's in-run pickup and hold-full
  * rewards, whose permanent component dies with the run. Two producer decisions
  * shape the rule: one shared `MAX_PERMANENT_LEVEL` ceiling (Q1 = a) and

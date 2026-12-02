@@ -33,11 +33,12 @@ import {
   createDefaultPayload,
 } from './hangarWarStore';
 import * as hangarEconomyModule from './hangarEconomy';
-import type { DeployedShip, HangarState } from './types';
+import type { DeployedShip, HangarState, SavedShipBuild } from './types';
 import {
   CORE_MINERAL_EQUIVALENT,
   DEFENDER_UPGRADE_WEIGHTS,
   MAX_PERMANENT_LEVEL,
+  applySavedBuild,
   buy,
   buyUpgrade,
   consumeDeployedShip,
@@ -75,6 +76,12 @@ import {
   type StartingWeaponDefinition,
 } from '../../data/hangarCatalogue';
 import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import {
+  authoredRingBaseMass,
+  DEFAULT_FRONTIER_TUNING,
+  ringAggressionBudget,
+} from './hexDefence';
+import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
 import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
@@ -123,9 +130,15 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
         (item) => item.kind === 'weapon' && isPurchasableEntry(item),
       ),
     ).toHaveLength(3);
-    // Two modifiers since AH-0MVWZYJ740037EZ1: the extra-life kit and the
-    // defending-bot skill modifier (a different rewarded choice, not a copy).
-    expect(buyable.filter((item) => item.kind === 'modifier')).toHaveLength(2);
+    // Two **purchasable** modifiers since AH-0MVWZYJ740037EZ1: the extra-life
+    // kit and the defending-bot skill modifier (a different rewarded choice,
+    // not a copy). The three ring-2 hull-training modifiers are grant-only
+    // (AH-0MWWARIW6003F7OV), so they never inflate the for-sale tree.
+    expect(
+      buyable.filter(
+        (item) => item.kind === 'modifier' && isPurchasableEntry(item),
+      ),
+    ).toHaveLength(2);
   });
 
   it('authors the defending-bot skill sources as pure data (AH-0MVWZYJ740037EZ1)', () => {
@@ -682,6 +695,98 @@ describe('resolvePlayerStrength — the player-strength vocabulary', () => {
     expect(resolvePlayerStrength(withSpare)).toBe(resolvePlayerStrength(plain));
   });
 
+  it('folds owned hull training into the rating, even when unequipped', () => {
+    // AC3 (AH-0MWWARIW6003F7OV): capturing a ring-2 hex must move the rating by
+    // exactly the bucket weight — read from DEFENDER_UPGRADE_WEIGHTS, never
+    // restated as magic numbers. The effect is ownership-read, so it applies
+    // with an empty equipped set no auto-equip write needs to produce.
+    const plain = hangarWith();
+    const gains: ReadonlyArray<{ id: string; bucket: keyof HullUpgrades }> = [
+      { id: 'armour-plating', bucket: 'armour' },
+      { id: 'firepower-up', bucket: 'firepower' },
+      { id: 'systems-upgrade', bucket: 'systems' },
+    ];
+    for (const { id, bucket } of gains) {
+      const trained = hangarWith({
+        ownedModifiers: [id],
+        activeLoadout: { startingWeapons: [], modifiers: [] },
+      });
+      expect(
+        resolvePlayerStrength(trained) - resolvePlayerStrength(plain),
+        `${id} adds the ${bucket} bucket weight`,
+      ).toBe(DEFENDER_UPGRADE_WEIGHTS[bucket]);
+    }
+
+    const all = hangarWith({
+      ownedModifiers: gains.map((gain) => gain.id),
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    });
+    const totalWeight =
+      DEFENDER_UPGRADE_WEIGHTS.armour +
+      DEFENDER_UPGRADE_WEIGHTS.firepower +
+      DEFENDER_UPGRADE_WEIGHTS.systems;
+    expect(resolvePlayerStrength(all)).toBe(
+      resolvePlayerStrength(plain) + totalWeight,
+    );
+  });
+
+  it('keeps the grant-driven strength move inside the ring-2 aggression band', () => {
+    // AC4 (AH-0MWWARIW6003F7OV): the three ring-2 grants lift the player's
+    // strength by exactly one bucket weight each. That +7 must reach ring 2's
+    // aggression budget through the authored gain — never amplified — and
+    // must stay strictly below the ring's capacity, so ring 2 is strengthened
+    // inside its band rather than trivialised to the clamp. Read every number
+    // from the shipped vocabulary (`DEFENDER_UPGRADE_WEIGHTS`,
+    // `DEFAULT_FRONTIER_TUNING`, `ringAggressionBudget`), never restated.
+    const plain = hangarWith();
+    const trained = hangarWith({
+      ownedModifiers: ['armour-plating', 'firepower-up', 'systems-upgrade'],
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    });
+
+    const plainStrength = resolvePlayerStrength(plain);
+    const trainedStrength = resolvePlayerStrength(trained);
+    const strengthMove = trainedStrength - plainStrength;
+    const expectedStrengthMove =
+      DEFENDER_UPGRADE_WEIGHTS.armour +
+      DEFENDER_UPGRADE_WEIGHTS.firepower +
+      DEFENDER_UPGRADE_WEIGHTS.systems;
+    expect(strengthMove).toBe(expectedStrengthMove);
+
+    const ring2 = createRingState(2, HEX_RING_DEFINITIONS);
+    const plainBudget = ringAggressionBudget(plainStrength, ring2);
+    const trainedBudget = ringAggressionBudget(trainedStrength, ring2);
+    const gainPerStrengthPoint = DEFAULT_FRONTIER_TUNING.gainPerStrengthPoint;
+    if (gainPerStrengthPoint === undefined) {
+      throw new Error(
+        'DEFAULT_FRONTIER_TUNING.gainPerStrengthPoint must be shipped',
+      );
+    }
+
+    // The budget moves by exactly the strength move × the authored gain: the
+    // grant is not silently amplified into an unrelated band jump.
+    expect(trainedBudget - plainBudget).toBe(
+      strengthMove * gainPerStrengthPoint,
+    );
+    // Still strictly below ring 2's capacity (not clamped to the ceiling) and
+    // above the authored starting mass, so the ring is not trivialised.
+    expect(trainedBudget).toBeLessThan(
+      DEFAULT_FRONTIER_TUNING.maxAggression * ring2.hexes.length,
+    );
+    expect(trainedBudget).toBeGreaterThan(authoredRingBaseMass(ring2));
+  });
+
+  it('never double-counts hull training when it is also equipped', () => {
+    // The effect is read from ownership only, so equipping the (cosmetic)
+    // selector toggle cannot stack it a second time.
+    const owned = hangarWith({ ownedModifiers: ['armour-plating'] });
+    const equipped = hangarWith({
+      ownedModifiers: ['armour-plating'],
+      activeLoadout: { startingWeapons: [], modifiers: ['armour-plating'] },
+    });
+    expect(resolvePlayerStrength(equipped)).toBe(resolvePlayerStrength(owned));
+  });
+
   it('treats unknown ids as contributing nothing', () => {
     const plain = hangarWith();
     const corrupt = hangarWith({
@@ -1163,12 +1268,14 @@ describe('snapshotDefenderUpgrades — clean rows for storage', () => {
 //     salvage (exact shortfall reported, nothing spent).
 //   Precedence: `unknown` → `non-upgradeable` → `unowned` → `capped` →
 //   `unaffordable` (the most fundamental reason first, like `canBuy`).
-// - **Price.** A deterministic two-currency price for the next level of an
-//   owned level-bearing kind, strictly rising per level toward the shared
+// - **Price.** A deterministic **minerals-only** price for the next level of
+//   an owned level-bearing kind, strictly rising per level toward the shared
 //   `MAX_PERMANENT_LEVEL` ceiling (parent AC1: "rising per level toward the
-//   shared max-permanent-level ceiling"). The ceiling is ONE authored number
-//   read by the run-path offer and the hangar economy (producer Q1 = (a)) —
-//   no parallel copy exists; these tests read the constant, never a literal.
+//   shared max-permanent-level ceiling"). Cores are the first-acquisition
+//   price: an upgrade step is never core-gated. The ceiling is ONE authored
+//   number read by the run-path offer and the hangar economy (producer
+//   Q1 = (a)) — no parallel copy exists; these tests read the constant, never
+//   a literal.
 // - **Buy.** `buyUpgrade` spends the reported price and raises the kind's
 //   permanent level by **exactly one** (C2 AC4), returning a fresh hangar and
 //   a fresh level snapshot.
@@ -1329,12 +1436,53 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     expect(check.ok).toBe(true);
     expect(check.reason).toBeNull();
     expect(check.shortfall).toEqual({ minerals: 0, cores: 0 });
-    // A two-currency price in the existing conventions: non-negative integers.
+    // A price in the existing conventions: non-negative integers, but the
+    // upgrade step is minerals-only — cores stay the first-acquisition price.
     expect(Number.isInteger(check.price.minerals)).toBe(true);
     expect(Number.isInteger(check.price.cores)).toBe(true);
     expect(check.price.minerals).toBeGreaterThanOrEqual(0);
-    expect(check.price.cores).toBeGreaterThanOrEqual(0);
+    expect(check.price.cores).toBe(0);
     expect(purchaseWeight(check.price)).toBeGreaterThan(0);
+  });
+
+  it('prices every purchasable level of an owned weapon and power-up in minerals only (AC: cores === 0)', () => {
+    const costToUpgrade = pendingUpgradeRuleContract.costToUpgrade;
+    expect(costToUpgrade).toBeDefined();
+    const ceiling = pendingUpgradeRuleContract.MAX_PERMANENT_LEVEL!;
+    const weaponHangar = hangarWith({ ...RICH });
+    const powerUpHangar = hangarWith({ ...RICH });
+
+    // Every purchasable level is priced with zero cores, while the minerals
+    // stay on the shipped 100 + 50 × currentLevel curve: a base level 1 step
+    // costs 150, level 2 -> 200, level 3 -> 250, … (the core component never
+    // gates a level upgrade; cores are the first-acquisition price).
+    for (let level = 1; level < ceiling; level += 1) {
+      const expectedMinerals = 100 + 50 * level;
+
+      const weaponCheck = costToUpgrade!(
+        weaponHangar,
+        'spread',
+        levelsOf([['spread', level]]),
+        context,
+      );
+      expect(weaponCheck.ok, `weapon level ${level}`).toBe(true);
+      expect(weaponCheck.price.cores, `weapon level ${level}`).toBe(0);
+      expect(weaponCheck.price.minerals, `weapon level ${level}`).toBe(
+        expectedMinerals,
+      );
+
+      const powerUpCheck = costToUpgrade!(
+        powerUpHangar,
+        'bomb',
+        levelsOf([], [['bomb', level]]),
+        context,
+      );
+      expect(powerUpCheck.ok, `power-up level ${level}`).toBe(true);
+      expect(powerUpCheck.price.cores, `power-up level ${level}`).toBe(0);
+      expect(powerUpCheck.price.minerals, `power-up level ${level}`).toBe(
+        expectedMinerals,
+      );
+    }
   });
 
   it('reports a deterministic price for an owned level-bearing power-up too (AC1)', () => {
@@ -1499,11 +1647,13 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     // One level: 2 → 3, and the untouched power-up row is unchanged.
     expect(result.levels.weapons).toEqual([{ id: 'spread', level: 3 }]);
     expect(result.levels.powerUps).toEqual([{ id: 'bomb', level: 1 }]);
-    // The spent price is exactly what costToUpgrade reported.
+    // The spent price is exactly what costToUpgrade reported, in minerals only.
     expect(result.spent).toEqual(check.price);
-    // Both currencies are deducted from the fresh hangar; ownership is unchanged.
+    expect(result.spent.cores).toBe(0);
+    // Minerals are deducted from the fresh hangar; cores are untouched and
+    // ownership is unchanged.
     expect(result.hangar.bankedMinerals).toBe(hangar.bankedMinerals - check.price.minerals);
-    expect(result.hangar.bankedCores).toBe(hangar.bankedCores - check.price.cores);
+    expect(result.hangar.bankedCores).toBe(hangar.bankedCores);
     expect(result.hangar.unlockedWeapons).toEqual(hangar.unlockedWeapons);
     expect(result.hangar.activeLoadout).toEqual(hangar.activeLoadout);
   });
@@ -1527,13 +1677,58 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     expect(brokeResult.hangar.bankedMinerals).toBe(0);
     expect(brokeResult.hangar.bankedCores).toBe(0);
 
-    // Partial shortfall: only the missing amount is reported per currency.
+    // Partial shortfall: only the missing minerals are reported — an upgrade
+    // never reports a core shortfall.
     const partlyCheck = costToUpgrade!(partly, 'spread', levels, context);
     expect(partlyCheck).toMatchObject({ ok: false, reason: 'unaffordable' });
     expect(partlyCheck.shortfall).toEqual({
       minerals: Math.max(0, partlyCheck.price.minerals - 10),
-      cores: partlyCheck.price.cores,
+      cores: 0,
     });
+  });
+
+  it('spends minerals only on an upgrade, leaving bankedCores unchanged (AC)', () => {
+    const buyUpgrade = pendingUpgradeRuleContract.buyUpgrade;
+    expect(buyUpgrade).toBeDefined();
+    // Level 2 → 3 is the step the old curve charged a core for (one core every
+    // two levels), so it is the strongest witness that upgrades no longer
+    // consume the rare currency.
+    const hangar = hangarWith({ bankedMinerals: 10_000, bankedCores: 7 });
+    const levels = levelsOf([['spread', 2]]);
+
+    const result = buyUpgrade!(hangar, 'spread', levels, context);
+
+    expect(result.ok).toBe(true);
+    expect(result.spent.cores).toBe(0);
+    expect(result.hangar.bankedCores).toBe(7);
+    expect(result.hangar.bankedMinerals).toBe(
+      hangar.bankedMinerals - result.spent.minerals,
+    );
+    expect(result.levels.weapons).toEqual([{ id: 'spread', level: 3 }]);
+  });
+
+  it('counts zero cores for level top-ups in the saved-build planner (minerals-only rule)', () => {
+    // Every part is already owned, so the build needs only the captured level
+    // top-ups. The planner's shortfall must be minerals-only: cores are
+    // required only for the build's first-acquisition purchases.
+    const hangar = hangarWith({ bankedMinerals: 0, bankedCores: 0 });
+    const build: SavedShipBuild = {
+      id: 'top-up-only',
+      name: 'Top-up only',
+      hullId: DEFAULT_HULL_ID,
+      startingWeapons: [DEFAULT_STARTING_WEAPON_ID],
+      modifiers: [],
+      weaponLevels: [{ id: 'spread', level: 3 }],
+    };
+
+    const result = applySavedBuild(hangar, build, context);
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('unaffordable');
+    // Two top-up steps (1 → 2 = 150 min, 2 → 3 = 200 min) and no purchase, so
+    // the whole shortfall is the mineral amount — never a core.
+    expect(result.shortfall.minerals).toBe(150 + 200);
+    expect(result.shortfall.cores).toBe(0);
   });
 
   it('refuses an id that is neither a shipped weapon nor a power-up as unknown (AC2)', () => {
@@ -1831,9 +2026,16 @@ describe('hangar permanent-level state (AH-0MWI5AG1X0007XZH)', () => {
  * Spending the flown ship on battle completion (parent AH-0MWL5PAP2001XYYF).
  *
  * The reducer is the **one** rule that turns "a battle happened" into what the
- * fleet keeps: only the deployed hull/starting weapons/modifiers and their
- * bought permanent levels are spent; un-flown items and the free starter kit
- * survive; the hangar resets to the starter kit with an empty loadout.
+ * fleet keeps: the deployed hull/starting weapons/modifiers are spent (their
+ * ownership leaves the owned sets), every bought permanent level row survives,
+ * un-flown items and the free starter kit survive, and the hangar resets to the
+ * starter kit with an empty loadout.
+ *
+ * **TEST-FIRST (AH-0MWWGH13W007U49Q).** The retention cases below were authored
+ * red under Vitest's `it.fails` (the repo's red-before/green-after convention)
+ * and are now plain `it` cases: the pruning was withdrawn from
+ * `consumeDeployedShip` (AH-0MWWGH3FV004AF1O), so a regression that prunes a
+ * retained level row fails here. A leftover `it.fails` fails the suite.
  */
 describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MWL5PAP2001XYYF)', () => {
   /** A fleet with a bought, fully-equipped ship plus un-flown spare parts. */
@@ -1876,24 +2078,27 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
     expect(consumed.ownedModifiers).toEqual(['anti_maw_plating']);
   });
 
-  it('deletes only the consumed ids’ permanent level rows', () => {
+  it('retains the flown weapon’s bought level (AC-a)', () => {
     const consumed = consumeDeployedShip(stockedHangar(), FLOWN_SHIP);
 
-    // The flown weapon's row is gone; the starter and un-flown weapon rows stay.
+    // The flown weapon's row survives — level and row order preserved — so a
+    // re-buy comes back at the level the player paid for.
     expect(consumed.weaponLevels).toEqual([
+      { id: 'wave_laser', level: 3 },
       { id: 'spread', level: 2 },
       { id: 'ricochet', level: 2 },
     ]);
-    // No un-flown power-up row is collateral damage.
+    // Un-flown rows are untouched: no un-flown power-up row is collateral
+    // damage and the starter weapon's row is unchanged (AC-b).
     expect(consumed.powerUpLevels).toEqual([
       { id: 'shield', level: 2 },
       { id: 'magnet', level: 3 },
     ]);
   });
 
-  it('prunes both level-row kinds for a consumed id', () => {
-    // A ship whose modifier id also has a power-up level row: the reducer is
-    // role-agnostic about level rows, so the consumed id loses **both** kinds.
+  it('retains both level-row kinds for a consumed id', () => {
+    // A ship whose modifier id also has a power-up level row: the retention
+    // rule is role-agnostic, so the consumed id keeps **both** kinds.
     const hangar = hangarWith({
       unlockedHulls: ['hull-1', 'hull-2'],
       ownedModifiers: ['shield'],
@@ -1915,8 +2120,14 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
       modifiers: ['shield'],
     });
 
-    expect(consumed.weaponLevels).toEqual([{ id: 'spread', level: 2 }]);
-    expect(consumed.powerUpLevels).toEqual([{ id: 'magnet', level: 3 }]);
+    expect(consumed.weaponLevels).toEqual([
+      { id: 'spread', level: 2 },
+      { id: 'wave_laser', level: 3 },
+    ]);
+    expect(consumed.powerUpLevels).toEqual([
+      { id: 'shield', level: 2 },
+      { id: 'magnet', level: 3 },
+    ]);
   });
 
   it('never removes the free starter kit, even when it was flown', () => {
@@ -1985,6 +2196,78 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
     expect(hangar).toEqual(before);
   });
 
+  it('is idempotent over the retained level rows (AC-c)', () => {
+    const hangar = stockedHangar();
+
+    const once = consumeDeployedShip(hangar, FLOWN_SHIP);
+    const twice = consumeDeployedShip(once, FLOWN_SHIP);
+
+    // Spending the same ship twice must not keep pruning a row it already kept.
+    expect(twice.weaponLevels).toEqual([
+      { id: 'wave_laser', level: 3 },
+      { id: 'spread', level: 2 },
+      { id: 'ricochet', level: 2 },
+    ]);
+    expect(twice.powerUpLevels).toEqual([
+      { id: 'shield', level: 2 },
+      { id: 'magnet', level: 3 },
+    ]);
+  });
+
+  it('a re-buy restores the retained level at the unlock price (AC-e)', () => {
+    const consumed = consumeDeployedShip(stockedHangar(), FLOWN_SHIP);
+    // Re-buying the spent weapon only restores ownership ...
+    const rebought = buy(consumed, entry('wave_laser'), { ringIndex: 1 });
+
+    expect(rebought.ok).toBe(true);
+    expect(rebought.spent).toEqual(entry('wave_laser').price);
+    expect(rebought.hangar.unlockedWeapons).toContain('wave_laser');
+    // ... and the surviving row means it deploys at the bought level again.
+    expect(
+      currentUpgradeLevel(hangarPermanentLevels(rebought.hangar), 'wave_laser'),
+    ).toBe(3);
+  });
+
+  it('a retained level row never resurrects ownership (AC-f)', () => {
+    const consumed = consumeDeployedShip(stockedHangar(), FLOWN_SHIP);
+
+    // The row survives the consumption ...
+    expect(consumed.weaponLevels).toContainEqual({ id: 'wave_laser', level: 3 });
+    // ... yet the consumed id stays out of the owned set and every resolution
+    // path: ownership is the sole authority, a row is only a bought level.
+    expect(consumed.unlockedWeapons).not.toContain('wave_laser');
+    expect(resolveActiveLoadout(consumed).startingWeapons).toEqual([]);
+    expect(
+      costToUpgrade(
+        consumed,
+        'wave_laser',
+        hangarPermanentLevels(consumed),
+        { ringIndex: 1 },
+      ),
+    ).toMatchObject({ ok: false, reason: 'unowned' });
+  });
+
+  it('a retained level row adds nothing to player strength (AC-f)', () => {
+    const retained = hangarWith({
+      unlockedHulls: ['hull-1'],
+      unlockedWeapons: ['spread'],
+      ownedModifiers: [],
+      activeHull: 'hull-1',
+      // A stale persisted selection still names the consumed weapon.
+      activeLoadout: { startingWeapons: ['wave_laser'], modifiers: [] },
+      weaponLevels: [{ id: 'wave_laser', level: 3 }],
+    });
+    const baseline: HangarState = { ...retained };
+    delete baseline.weaponLevels;
+
+    // The consumed weapon is selected but not owned, so it is never armed and
+    // the surviving row adds no strength: the metric reads ownership, not the
+    // level rows. Deleting the row changes nothing, and the fleet is left at
+    // the bare starter-kit floor (AH-0MWWGH60O008WG8Y AC-f).
+    expect(resolvePlayerStrength(retained)).toBe(resolvePlayerStrength(baseline));
+    expect(resolvePlayerStrength(retained)).toBe(MINIMUM_PLAYER_STRENGTH);
+  });
+
   it('ignores unknown/stale ids and never throws on a corrupt save', () => {
     const hangar = stockedHangar();
 
@@ -2005,7 +2288,7 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
     ]);
   });
 
-  it('tolerates missing level-row fields entirely (no rows to prune)', () => {
+  it('leaves an old save with no level-row fields entirely unchanged (AC-d)', () => {
     const hangar = hangarWith({
       unlockedHulls: ['hull-1', 'hull-2'],
       unlockedWeapons: ['spread', 'wave_laser'],

@@ -34,6 +34,7 @@ import {
   MINERAL_REDROP_SCATTER_RADIUS,
   MINERAL_SALVAGE_COLOR,
   POWER_UP_DROP_MIN_SEPARATION,
+  TELEPORT_TUNNEL_DURATION_SECONDS,
 } from '../core/constants';
 import {
   WAVE_PORTAL_TRAJECTORY_HORIZON_SECONDS,
@@ -662,7 +663,8 @@ function findAsteroids(scene: PlayScene): Asteroid[] {
  *   through `bootDeterministic` (`bootPlay` in every copy, `bootWithForcedRoll`,
  *   `bootToggleScene`, `bootAtLevel`, `bootDemo`, `bootWithGhostWave`,
  *   `bootWithCentipedeWave`, `bootWithHordeWave`, `bootWithRaiderWave`,
- *   `bootWithLaneTrafficWave`, `bootDropScene`, `bootGatedScene`), while
+ *   `bootWithLaneTrafficWave`, `bootDropScene`, `bootGatedScene`,
+ *   `bootDemoGame`), while
  *   helpers that delegate to `bootSceneWithLevels()` are covered by it
  *   routing through the shared helper (`bootPlayWithAsteroid` in all three
  *   copies, `bootCustom`, `bootReanchorScene`, `bootPortalScene`,
@@ -3394,6 +3396,13 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
       6,
     );
     expect(registry.isPhased).toBe(true); // Phase Shift granted on arrival
+    // Sequenced seam: the ship is held at the start while the tunnel grows,
+    // then lands when the transit completes (parent AH-0MWW50H0B002U6XU).
+    expect(player.x).toBeCloseTo(beforeX);
+    expect(player.y).toBeCloseTo(beforeY);
+    (
+      scene as unknown as { _tickTeleportSequence(dt: number): void }
+    )._tickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
     expect(Math.hypot(player.x - beforeX, player.y - beforeY)).toBeGreaterThan(0);
     expect(player.x).toBeGreaterThanOrEqual(0);
     expect(player.x).toBeLessThanOrEqual(GAME_WIDTH);
@@ -3419,6 +3428,150 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
     expect(registry.isPhased).toBe(false);
   });
 
+  it('P7 teleport-arrival Phase Shift suppresses the whole screen treatment (post-review)', async () => {
+    const scene = await bootPlay();
+    const player = scene.getPlayer()!;
+    const registry = scene.getEffectsRegistry();
+    const drop = scene.spawnPowerUpDrop('teleport', player.x, player.y)!;
+    for (let i = 0; i < 40; i++) drop.powerUp.advance(0.05);
+    player.setPosition(drop.x, drop.y);
+    scene.tick(0.016);
+    expect(registry.hasTeleport()).toBe(true);
+
+    expect(scene.triggerTeleport()).toBe(true);
+    // The arrival Phase Shift activates on the next tick while the sequenced
+    // warp is in flight, so the juice suppresses **every** screen-wide layer
+    // (producer post-review note, 2026-11-29: "remove the full screen effect").
+    scene.tick(0.016);
+    expect(registry.isPhased).toBe(true);
+    const juice = (
+      scene as unknown as {
+        phaseShiftJuice: {
+          flashRemaining: number;
+          flashAlpha: number;
+          activeOverlays: readonly unknown[];
+          isScreenTreatmentSuppressed: boolean;
+        } | null;
+      }
+    ).phaseShiftJuice;
+    expect(juice).not.toBeNull();
+    expect(juice!.isScreenTreatmentSuppressed).toBe(true);
+    expect(juice!.activeOverlays).toHaveLength(0);
+    expect(juice!.flashRemaining).toBe(0);
+    expect(juice!.flashAlpha).toBe(0);
+  });
+
+  it('P7 the ship is intangible for the whole teleport cinematic (escape integrity)', async () => {
+    const scene = await bootPlay();
+    const player = scene.getPlayer()!;
+    const registry = scene.getEffectsRegistry();
+    const drop = scene.spawnPowerUpDrop('teleport', player.x, player.y)!;
+    for (let i = 0; i < 40; i++) drop.powerUp.advance(0.05);
+    player.setPosition(drop.x, drop.y);
+    scene.tick(0.016);
+    expect(scene.triggerTeleport()).toBe(true);
+
+    // Expire the arrival Phase Shift so only the teleport sequence can explain
+    // intangibility: the cinematic outlasts the 1.5 s phase window.
+    registry.tick(10);
+    expect(registry.isPhased).toBe(false);
+
+    // The arrival Phase Shift (1.5 s) is shorter than the cinematic; the seam
+    // extends intangibility for the whole warp so a held ship cannot be hit.
+    const tick = (
+      scene as unknown as { _tickTeleportSequence(dt: number): void }
+    )._tickTeleportSequence.bind(scene);
+    tick(TELEPORT_TUNNEL_DURATION_SECONDS - 0.05);
+    expect(scene.getTeleportPhase()).toBe('collapse');
+    expect((scene as unknown as { isPlayerPhased(): boolean }).isPlayerPhased()).toBe(
+      true,
+    );
+
+    // Once the sequence completes and teardown clears it, the ship is hittable
+    // again (no residual intangibility).
+    tick(0.1);
+    expect(scene.getTeleportPhase()).toBe('complete');
+    expect((scene as unknown as { isPlayerPhased(): boolean }).isPlayerPhased()).toBe(
+      false,
+    );
+  });
+
+  it('P7 a genuine Phase Shift activation still plays the full-screen flash (regression)', async () => {
+    const scene = await bootPlay();
+    const registry = scene.getEffectsRegistry();
+    // Activate the phase directly (trigger-independent), as other P6 tests do.
+    registry.applyPhaseShift();
+    scene.tick(0.016);
+    expect(registry.isPhased).toBe(true);
+    const juice = (
+      scene as unknown as { phaseShiftJuice: { flashRemaining: number } | null }
+    ).phaseShiftJuice;
+    expect(juice).not.toBeNull();
+    expect(juice!.flashRemaining).toBeGreaterThan(0);
+  });
+
+  it('AC — world dt runs at ¼ during grow and returns to full speed after (slice AH-0MWWDJCPS0005UQB)', async () => {
+    const scene = await bootPlay();
+    const player = scene.getPlayer()!;
+    const drop = scene.spawnPowerUpDrop('teleport', player.x, player.y)!;
+    for (let i = 0; i < 40; i++) drop.powerUp.advance(0.05);
+    player.setPosition(drop.x, drop.y);
+    scene.tick(0.016);
+    expect(scene.getEffectsRegistry().hasTeleport()).toBe(true);
+
+    expect(scene.triggerTeleport()).toBe(true);
+    expect(scene.getTeleportPhase()).toBe('grow');
+
+    // During grow, the deliberate world consumers receive dt × ¼.
+    const moveSpy = vi.spyOn(
+      scene as unknown as { _moveEnemies(dt: number): void },
+      '_moveEnemies',
+    );
+    const effectSpy = vi.spyOn(scene.getEffectsRegistry(), 'tick');
+    scene.tick(0.1);
+    expect(moveSpy.mock.lastCall?.[0]).toBeCloseTo(0.1 * 0.25, 10);
+    expect(effectSpy.mock.lastCall?.[0]).toBeCloseTo(0.1 * 0.25, 10);
+    moveSpy.mockRestore();
+    effectSpy.mockRestore();
+
+    // After completion the same tick passes the full dt again.
+    scene.tick(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
+    expect(scene.getTeleportPhase()).toBe('complete');
+    const moveSpy2 = vi.spyOn(
+      scene as unknown as { _moveEnemies(dt: number): void },
+      '_moveEnemies',
+    );
+    scene.tick(0.1);
+    expect(moveSpy2.mock.lastCall?.[0]).toBeCloseTo(0.1, 10);
+    moveSpy2.mockRestore();
+  });
+
+  it('AC — enemy-bullet dt composes teleport (¼) with Chrono Field (no double-scale)', async () => {
+    const scene = await bootPlay();
+    const player = scene.getPlayer()!;
+    const drop = scene.spawnPowerUpDrop('teleport', player.x, player.y)!;
+    for (let i = 0; i < 40; i++) drop.powerUp.advance(0.05);
+    player.setPosition(drop.x, drop.y);
+    scene.tick(0.016);
+    expect(scene.triggerTeleport()).toBe(true);
+    expect(scene.getTeleportPhase()).toBe('grow');
+
+    // Chrono Field slows the enemy-bullet step; the teleport grow composes
+    // multiplicatively, so the effective step is dt × ¼ × ¾ (never double —
+    // ¾ IS the shipped level-0 Chrono scale, AH-0MWWDSA6P003RILE).
+    // The field is range-limited now (AH-0MWWDSB0B000XH7R), so widen the
+    // radius to isolate the composition from bullet position.
+    const registry = scene.getEffectsRegistry();
+    const chronoScale = 0.75;
+    vi.spyOn(registry, 'enemyBulletTimeScale').mockReturnValue(chronoScale);
+    vi.spyOn(registry, 'chronoFieldRadius').mockReturnValue(10_000);
+    const bullet = scene.spawnEnemyBullet(400, 300, 100, 0, 0xff0000, 10);
+    const beforeX = bullet.graphics.x;
+    scene.tick(0.1);
+    const moved = bullet.graphics.x - beforeX;
+    expect(moved).toBeCloseTo(100 * 0.1 * 0.25 * chronoScale, 2);
+  });
+
   it('P7 destination avoids live enemies (lands away from an enemy body)', async () => {
     const scene = await bootPlay();
     const player = scene.getPlayer()!;
@@ -3440,8 +3593,16 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
 
     expect(scene.triggerTeleport()).toBe(true);
 
+    // The destination is resolved at trigger time; complete the sequenced
+    // transit so the ship lands there (parent AH-0MWW50H0B002U6XU).
+    const enemyX = enemy.x;
+    const enemyY = enemy.y;
+    (
+      scene as unknown as { _tickTeleportSequence(dt: number): void }
+    )._tickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
+
     // The landing spot must not overlap the enemy body.
-    const distFromEnemy = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+    const distFromEnemy = Math.hypot(player.x - enemyX, player.y - enemyY);
     expect(distFromEnemy).toBeGreaterThan(enemy.getHitRadius());
   });
 
@@ -4173,6 +4334,10 @@ describe('PlayScene — keyboard-only gameplay verification (AH-0MUBZU8IL0067GOU
     expect(registry.hasTeleport()).toBe(false);
     expect(registry.isTeleportRecharging()).toBe(true);
     expect(registry.isPhased).toBe(true);
+    // Complete the sequenced transit so the ship lands (parent AH-0MWW50H0B002U6XU).
+    (
+      scene as unknown as { _tickTeleportSequence(dt: number): void }
+    )._tickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
     expect(Math.hypot(player.x - beforeX, player.y - beforeY)).toBeGreaterThan(0);
   });
 
@@ -5901,24 +6066,45 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     spawnSpy.mockRestore();
   });
 
+  /**
+   * Boots the demo/attract suites' `PlayScene` through the shared
+   * deterministic helper and registers it for teardown (AH-0MX0TRJ3I001XR0X).
+   *
+   * These suites used to boot straight from `bootScene()` into a **test-local**
+   * `booted`, which shadowed the describe-level binding the `afterEach`
+   * destroys. Each such run therefore kept its resumed live
+   * `requestAnimationFrame` loop ticking for the rest of the file and kept
+   * republishing the dev-gated `window.__aiHellRunProgress` handle (level 1,
+   * wave 1) over a later run's value — the interleaving that made the
+   * dev-gated `startLevel` test report `level: 1` after `startLevel(4)` under
+   * full-suite load. Routing through `bootDeterministic()` (file-wide rule
+   * AH-0MVXWEEJM00813GK) leaves the loop stopped while the test asserts *and*
+   * assigns the describe-level `booted`, so the existing `afterEach` tears the
+   * game down. The loop assertion below is the regression guard: a raw
+   * `bootScene()` boot fails it instead of silently leaking again.
+   */
+  async function bootDemoGame(): Promise<PlayScene> {
+    const { booted: game, scene } = await bootDeterministic(async () => {
+      const result = await bootScene([PlayScene, GameOverScene, MenuScene]);
+      return { booted: result, scene: result.scene as PlayScene };
+    });
+    booted = game;
+    expect(booted.game.loop.running).toBe(false);
+    return scene;
+  }
+
   // ── Demo/attract mode (AH-0MUX495VG0014MIY AC1/AC3/AC4/AC6) ────
 
   describe('Demo mode flag (AC1/AC6)', () => {
     it('AC1 — demo mode is set when started with { demo: true }', async () => {
-      const booted = await bootScene(
-        [PlayScene, GameOverScene, MenuScene],
-      );
-      const scene = booted.scene as PlayScene;
+      const scene = await bootDemoGame();
       scene.scene.start('PlayScene', { demo: true });
       await advanceGame(scene.game, 50);
       expect(scene.isDemoMode()).toBe(true);
     });
 
     it('AC6 — demo mode is false when started normally', async () => {
-      const booted = await bootScene(
-        [PlayScene, GameOverScene, MenuScene],
-      );
-      const scene = booted.scene as PlayScene;
+      const scene = await bootDemoGame();
       scene.scene.start('PlayScene');
       await advanceGame(scene.game, 50);
       expect(scene.isDemoMode()).toBe(false);
@@ -5937,10 +6123,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     });
 
     it('AC2/AC5 — an explicit non-demo start clears stale demo data on the reused scene', async () => {
-      const booted = await bootScene(
-        [PlayScene, GameOverScene, MenuScene],
-      );
-      const scene = booted.scene as PlayScene;
+      const scene = await bootDemoGame();
       const botInput = () =>
         (scene as unknown as { getBotInput(): unknown }).getBotInput();
 
@@ -5980,10 +6163,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
 
   describe('Demo lifecycle (AC3/AC6)', () => {
     it('AC4 — demo run holds on the game-over screen, then returns to MenuScene', async () => {
-      const booted = await bootScene(
-        [PlayScene, GameOverScene, MenuScene],
-      );
-      const scene = booted.scene as PlayScene;
+      const scene = await bootDemoGame();
 
       // Start the demo with a short dwell so the test is quick
       // (AH-0MUXZ4CAE008QRFZ AC4 test override).
@@ -5997,16 +6177,16 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
 
       // Mid-dwell the demo holds on the outcome screen (not the menu).
       await advanceGame(scene.game, 200);
-      expect(booted.game.scene.isActive('GameOverScene')).toBe(true);
-      expect(booted.game.scene.isActive('MenuScene')).toBe(false);
-      const over = booted.game.scene.getScene('GameOverScene') as GameOverScene;
+      expect(booted!.game.scene.isActive('GameOverScene')).toBe(true);
+      expect(booted!.game.scene.isActive('MenuScene')).toBe(false);
+      const over = booted!.game.scene.getScene('GameOverScene') as GameOverScene;
       expect(over.isDemoMode()).toBe(true);
       expect(scene.isDemoMode()).toBe(false);
 
       // After the dwell it loops back to the menu.
       await advanceGame(scene.game, 800);
-      expect(booted.game.scene.isActive('MenuScene')).toBe(true);
-      expect(booted.game.scene.isActive('GameOverScene')).toBe(false);
+      expect(booted!.game.scene.isActive('MenuScene')).toBe(true);
+      expect(booted!.game.scene.isActive('GameOverScene')).toBe(false);
     });
 
     it('AC3 — normal play navigates to GameOverScene when the player dies', async () => {
@@ -8548,23 +8728,76 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
     expect(Math.round(before - after)).toBe(2);
   });
 
-  it('AH-0MVH80ZJ7009W18Z — Chrono Field slows enemy bullets while active', async () => {
+  it('AH-0MVH80ZJ7009W18Z / AH-0MWWDSB0B000XH7R — range-limited Chrono Field: inside slowed, outside exactly dt (level 0 and cap)', async () => {
     const scene = await bootMiniBossCampaign();
     const registry = scene.getEffectsRegistry();
+    const player = scene.getPlayer()!;
     (scene as unknown as { autoFireEnabled: () => boolean }).autoFireEnabled =
       () => false;
-    const baseline = scene.spawnEnemyBullet(100, 100, 100, 0, 0xff0000, 5);
-    scene.tick(1);
-    const normalStep = baseline.graphics.x - 100;
-    expect(normalStep).toBeCloseTo(100, 1);
+    // Park the ship so membership is deterministic (physics must not drift it).
+    player.setPosition(480, 270);
+    const state = player.getMovementState();
+    (player as unknown as { _movementState: typeof state })._movementState = {
+      ...state,
+      x: 480,
+      y: 270,
+      vx: 0,
+      vy: 0,
+    };
+    // Only our probe bullets are in flight, so each step is measured cleanly.
+    (scene as unknown as { enemyBullets: unknown[] }).enemyBullets.length = 0;
 
+    const advance = (dt: number) =>
+      (
+        scene as unknown as { _advanceBullets(dt: number): void }
+      )._advanceBullets(dt);
+    const probe = (offsetX: number) =>
+      scene.spawnEnemyBullet(480 + offsetX, 270, 100, 0, 0xff0000, 10);
+
+    // ── Level 0: slow 0.75, radius 150 px ──
     registry.applyCollect('chrono', true);
-    const slowed = scene.spawnEnemyBullet(100, 100, 100, 0, 0xff0000, 5);
-    scene.tick(1);
-    const slowedStep = slowed.graphics.x - 100;
-    // Default chronoSlowFactor 0.5 → the bullet advances at half speed.
-    expect(slowedStep).toBeCloseTo(normalStep * registry.enemyBulletTimeScale(), 1);
-    expect(slowedStep).toBeLessThan(normalStep);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.75, 5);
+    expect(Math.round(registry.chronoFieldRadius())).toBe(150);
+    const inside = probe(100);
+    const outside = probe(400);
+    const onBoundary = probe(150);
+    advance(0.5);
+    // Inside: 100 + 100 × 0.5 × 0.75 = 137.5.
+    expect(inside.graphics.x).toBeCloseTo(480 + 137.5, 5);
+    // Outside: exactly dt — 400 + 100 × 0.5 = 450.
+    expect(outside.graphics.x).toBeCloseTo(480 + 450, 5);
+    // A bullet exactly on the radius counts as inside (inclusive boundary).
+    expect(onBoundary.graphics.x).toBeCloseTo(480 + 150 + 37.5, 5);
+    // Ageing rides the same scaled step, so a slowed bullet's lifetime and
+    // fade window stretch exactly as the old uniform scale did.
+    expect(inside.elapsed).toBeCloseTo(0.375, 5);
+    expect(outside.elapsed).toBeCloseTo(0.5, 5);
+    expect(onBoundary.elapsed).toBeCloseTo(0.375, 5);
+
+    // ── Per-frame re-evaluation: a bullet leaving the field is normal that frame ──
+    inside.graphics.setPosition(480 + 400, 270);
+    const beforeLeave = inside.graphics.x;
+    advance(0.5);
+    expect(inside.graphics.x - beforeLeave).toBeCloseTo(50, 5);
+
+    // ── Cap: slow 0.625, radius saturating at ~300 px ──
+    for (let i = 0; i < 100; i += 1) registry.applyCollect('chrono', true);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.625, 3);
+    const capScale = registry.enemyBulletTimeScale();
+    const capRadius = registry.chronoFieldRadius();
+    expect(Math.round(capRadius)).toBe(300);
+    // Probe one pixel inside the resolved radius and well outside it. The
+    // saturated radius is asymptotic (≈299.999 px), so the exact-boundary
+    // inclusivity is pinned by the resolver unit test rather than assumed
+    // here.
+    const capInside = probe(capRadius - 1);
+    const capOutside = probe(capRadius + 100);
+    advance(0.5);
+    expect(capInside.graphics.x).toBeCloseTo(
+      480 + (capRadius - 1) + 100 * 0.5 * capScale,
+      4,
+    );
+    expect(capOutside.graphics.x).toBeCloseTo(480 + (capRadius + 100) + 50, 4);
   });
 
   it('AH-0MVH80ZJ7009W18Z — Thorn Field absorbs a ram instead of costing a life', async () => {
@@ -8674,6 +8907,57 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
     scene.tick(registry.thornsRechargeTime() + 0.01);
     expect(registry.thornsRemaining()).toBeGreaterThan(0);
     expect(scene.isThornsAuraVisible()).toBe(true);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring is drawn only while the window is active', async () => {
+    const scene = await bootMiniBossCampaign();
+    const registry = scene.getEffectsRegistry();
+
+    scene.tick(0.001);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+
+    registry.applyCollect('chrono');
+    const ttl = registry.remaining('chrono') ?? 0;
+    expect(ttl).toBeGreaterThan(0);
+    scene.tick(0.001);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    // The shared tick retires the window; the ring clears on that frame.
+    scene.tick(ttl + 0.001);
+    expect(registry.isActive('chrono')).toBe(false);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring sits beneath the ship and bullets and never takes input', async () => {
+    const scene = await bootMiniBossCampaign();
+    const player = scene.getPlayer()!;
+    const ring = scene.getChronoFieldRing()!;
+    const bullet = scene.spawnEnemyBullet(10, 10, 0, 0);
+
+    // Ground-level field boundary: beneath the ship (depth 0) and bullets (3).
+    expect(ring.depth).toBeLessThan(player.depth);
+    expect(ring.depth).toBeLessThan(bullet.graphics.depth);
+    // Never intercepts input.
+    expect(ring.input).toBeNull();
+
+    // Per-frame drawing reuses the one scene-owned Graphics (no allocation).
+    const registry = scene.getEffectsRegistry();
+    registry.applyCollect('chrono');
+    scene.tick(0.001);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+    scene.tick(0.001);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring is torn down on scene shutdown', async () => {
+    const scene = await bootMiniBossCampaign();
+    scene.getEffectsRegistry().applyCollect('chrono');
+    scene.tick(0.001);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    scene.events.emit(Phaser.Scenes.Events.SHUTDOWN);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+    expect(scene.getChronoFieldRing()).toBeNull();
   });
 
   it('AH-0MVJ8YKR70096C6T — an exhausted field no longer absorbs: the ram hurts normally', async () => {
@@ -10143,6 +10427,10 @@ describe('PlayScene — dev-gated startLevel seam (AH-0MVE01EY0008QEVX AC3)', ()
   beforeEach(() => {
     document.body.innerHTML = '<div id="game-container"></div>';
     localStorage.clear();
+    // The dev handle is a shared `window` global — never carry a stale
+    // publication (e.g. a level-1 demo run that a sibling suite booted)
+    // into a fresh start-level run (AH-0MX0TRJ3I001XR0X).
+    delete window.__aiHellRunProgress;
   });
 
   afterEach(() => {

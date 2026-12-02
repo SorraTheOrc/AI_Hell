@@ -175,9 +175,12 @@ arena* as the skirmish: wave members are stationary hostiles whose stats come
 from their archetype's `EnemyConfig` — formation movement and Phaser spawner
 behaviour are not modelled, and spawner-delivered archetypes (`ghosts`,
 `horde`, `centipede`, `laneTraffic`) appear as ordinary config-driven hostiles
-so the roster matches the game's wave accounting. The seeded mineral harvest
-and the asteroid shadow-hazard stay live (so the small-asteroid Extra Life
-roll is exercised). The **seeded skirmish** (`--skirmish`; without `--level`
+so the roster matches the game's wave accounting. The asteroid shadow-hazard
+stays live (seeded, respawning) so the small-asteroid Extra Life roll is
+exercised, and **minerals come from kills** through the shared
+`src/core/mineralPayout.ts` rule — there is no seeded mineral field in
+per-level mode (see *Mineral supply: the modelled kill-drop economy* below).
+The **seeded skirmish** (`--skirmish`; without `--level`
 the default is the full campaign) is unchanged — its drops still come from
 the seeded power-up reservoir. `--level` takes precedence over the batch's
 full-campaign default, so a per-level run needs no extra flag.
@@ -294,9 +297,9 @@ run), all on eligible counted archetypes:
 
 | Elite archetype | Behaviour | Kills | Death effect recorded |
 |---|---|---|---|
-| `swarm` | `splitter` | 78 | 2 ordinary children each |
+| `swarm` | `splitter` | 78 | 2 ordinary children each (burst out of the wreck) |
 | `diver` | `volatile` | 63 | 8-shot radial burst each |
-| `scout` | `splitter` | 22 | 2 ordinary children each |
+| `scout` | `splitter` | 22 | 2 ordinary children each (burst out of the wreck) |
 | `tank` | `reinforced` | 19 | +1 force-field hit, no death spawn |
 
 The committed validator was run over the elites-on report and exited **0**:
@@ -340,22 +343,85 @@ The headless arena (`src/ai/eval/arena.ts`) models the elite through the
 
 - **Modelled:** the seeded plan and its `elite` flag on one counted spawn;
   authored bonus HP (`eliteBonusHealth`); the `reinforced` extra field hit
-  (`eliteForceFieldHits`); `splitter` children as counted wave enemies
-  (`applyEliteDeathBehaviour` + `registerDynamicSpawn`); `volatile` shots as
+  (`eliteForceFieldHits`); `splitter` children as counted wave enemies spawned
+  at the wreck (`applyEliteDeathBehaviour` + `registerDynamicSpawn`) — their
+  outward burst is a derived-position *presentation* transient in the shipped
+  game and gyms (`stepEliteSplitBurst`), so it is not simulated and changes no
+  combat outcome; `volatile` shots as
   live enemy bullets; the guaranteed power-up drop and the reward numbers
   (`resolveEliteReward`); an `elite_killed` telemetry event carrying the
   archetype, behaviour, children/bullet count, `guaranteedDrop` and
   `mineralBump`.
-- **Not modelled (documented):** the arena's mineral supply is the seeded
-  harvest, and it does not model kill-time mineral payouts (the ordinary
-  per-kill re-drop or the elite's mineral bump). Modelling only the elite's
-  bump would overstate its share of an economy the harness does not otherwise
-  simulate and would push `mineralsCollected` outside the comparable baseline,
-  so `mineralsCollected` measures the *unchanged* supply instead. The elite's
+- **Not modelled (documented):** the elite's *reward* mineral bump is not added
+  on top of the wreck's ordinary kill payout — the elite's wreck pays through
+  the same shared kill-drop rule as any other wreck (see *Mineral supply*
+  below), so the bump is not counted a second time, and `mineralsCollected`
+  stays one comparable figure. The elite's
   aura/tag/announcement and its distinct death cue are presentation, covered by
   their own unit/gym tests. The **per-level** harness mode stays elite-free: it
   builds its own wave plan without the campaign's cumulative wave index, so it
   has no elite stream (full-campaign mode is the shipped game's path).
+
+### Mineral supply: the modelled kill-drop economy
+
+(AH-0MWSGD3QF004RWAQ; evidence slice AH-0MWT5CPPL009QZWE; the model landed in
+AH-0MWT5CRJ600382MS.) The arena's mineral supply now **is** the shipped game's
+kill-drop economy. The evidence is executable and deterministic (seeded, no
+wall clock): `src/ai/eval/arenaMineralEconomy.test.ts`. Reproduce it with
+`npx vitest run src/ai/eval/arenaMineralEconomy.test.ts`.
+
+- **Arena mechanism.** Real-supply mode (per-level and full-campaign) seeds
+  **no** mineral field — `ArenaSpawns.minerals` is skirmish-only and ignored
+  there. Every mineral comes from a destroyed body through the shared
+  Phaser-free `src/core/mineralPayout.ts` rule, the same decision and layout
+  `PlayScene` and the gyms consume:
+  - a **non-asteroid** wreck re-drops `MINERAL_DROP_MULTIPLIER (2) ×
+    round(absorbed + bonus[0.25–1.25])` as the doubled gold scatter;
+  - the **asteroid** shadow-hazard body leaves the terminal small rock's
+    two-gold symmetric pair;
+  - a **lane-traffic** hazard (a non-blocking hazard, not a mineral carrier)
+    leaves nothing;
+  - a payout at `MINERAL_DEPOSIT_THRESHOLD` (10) becomes **one** red deposit at
+    the wreck, worth `MINERAL_DEPOSIT_VALUE` (10), and the hold credits that
+    worth — so a deposit counts as ten minerals of income, not one pickup.
+
+  Drop positions and the bonus roll come from a **dedicated seeded stream**
+  seeded from the run seed, so same policy + config + seed ⇒ byte-identical
+  records and the mineral model never perturbs the scenario/behaviour draws.
+  **Measured:** a hostile-free real-supply run introduces **0** minerals (the
+  old fixed 18-point reservoir and its 150-tick top-up are gone), while the
+  shipped five-wave sortie supplies minerals from its wrecks (and from the
+  absorbed counts those wrecks re-drop) — **121** minerals for ring 1's
+  48-wreck sortie (seed 1) and **193** for ring 2's 64-wreck sortie plus its
+  respawning asteroid stand-ins (seed 2).
+- **Absorption (modelled, AH-0MWT5CSF8003CFQF).** A live non-asteroid hostile
+  that overlaps a mineral **swallows** it before any wreck pays out, and the
+  mineral's worth is tallied on that hostile's `collected` count — the game's
+  `collectMinerals` / `BaseEnemy.collectMineral` rule (a red deposit counts as
+  ten). The wreck's later payout therefore re-drops `2 × round(absorbed +
+  bonus)`: the absorbed minerals are *paid again*, not deleted. Asteroids and
+  lane-traffic hazards never absorb (inert / not a mineral carrier). The player
+  keeps first pick — the collection pass runs before absorption, exactly as
+  `collectMinerals` orders it. **Remaining boundaries:** hostiles are
+  **stationary** (unless the opt-in moving-hostile mode is on), so they absorb
+  only a mineral a wreck drops under them and never chase one; the arena has no
+  spawning-growth gate (its bodies spawn fully grown); the seeded **skirmish**
+  keeps its fixed field and does **not** absorb, because it has no kill drops to
+  re-pay the count (documented above). Asteroid **splitting** is not simulated —
+  the shadow-hazard body stands in for the whole chain, whose total mineral
+  payout is the small rock's pair. Salvage's timed bounty is not modelled, so
+  its bonus is always 0.
+- **The seeded skirmish is unchanged.** It keeps its fixed seeded field and its
+  150-tick top-up — a hard `minerals × 3 = 18` per-run cap — asserted by its
+  own tests.
+
+**Consequence.** With the shipped kill-drop economy and absorption in place,
+measured per-deployment minerals rose from 5.83 / 3.06 to **61.28 / 65.56**
+(rings 1/2, grind line) and a captured sortie banks **122.56 / 131.11** minerals
+at its mini-boss checkpoint — far above the parent item's 9.0 / 6.0 target. The
+earlier "perfect-collection ceiling" of 7.67 / 5.53 was the fixed-field
+artefact the evidence slice predicted; the fidelity fix closes the gap (parent
+AH-0MWSGD3QF004RWAQ).
 
 ### Mineral kill-drop rate doubled (AH-0MWB9LCED004K67Y)
 
@@ -364,11 +430,13 @@ asteroid leaves **two** gold minerals instead of one; a destroyed non-asteroid
 enemy re-drops **`2 × round(absorbed + bonus)`** — the same
 `mineralRedropBonusMin`/`Max` roll (defaults 0.25/1.25), doubled **after**
 rounding. The multiplier lives once as **`MINERAL_DROP_MULTIPLIER = 2`** in
-`src/core/constants.ts` and is applied in the shared kill seams
-(`resolveMineralKillDrops` in `src/scenes/core/mineralKillDrops.ts` and
-`BaseEnemy.mineralRedropCount`), feeding both the shared payout seam and the
-legacy `BaseEnemy.spawnMineralDrops` parity path. `PlayScene` and every
-formation gym consume the same seams, so game↔gym parity holds automatically.
+`src/core/constants.ts`, and the whole kill-payout **decision** (doubled count,
+deposit threshold/value, small-asteroid yield and Salvage fold) lives in the
+Phaser-free **`src/core/mineralPayout.ts`** module — the single source of truth
+consumed by the scene seam (`resolveMineralKillDrops` in
+`src/scenes/core/mineralKillDrops.ts`), `BaseEnemy.mineralRedropCount` and the
+headless arena. `PlayScene` and every formation gym consume the same seams, so
+game↔gym↔arena parity holds automatically.
 
 - **Deposit threshold/value stay 10/10.** The **doubled** count is what is
   compared against `MINERAL_DEPOSIT_THRESHOLD`, so a wreck whose doubled payout
@@ -700,6 +768,41 @@ activations while Teleport held one.
 
 > The AH-0MUX802450085VZZ *"Resolved decision 4"* exception (instant kinds
 > had no window at all) is **superseded** by AH-0MVSTKGC3003OMAC.
+
+### Chrono Field — halved slow inside a 150 px → 300 px ring (AH-0MWWDSA6P003RILE)
+
+The Chrono Field is the one timed kind whose **magnitude and reach** are both
+level-curved, and both were retuned in the Chrono-nerf epic (parent
+AH-0MWW5BI5C006WOI3). The shipped tuning is catalogue data in
+[`src/powerups/powerUpLevels.ts`](../src/powerups/powerUpLevels.ts)
+(`POWER_UP_LEVEL_SPECS.chrono`), resolved by `resolvePowerUpAtLevel`:
+
+| Axis | Level 0 | Upgrade cap | Curve |
+|---|---:|---:|---|
+| `chronoSlowFactor` (fraction of enemy-bullet speed **removed**) | **0.25** | **0.375** | exponential-saturation, `k = 0.25` |
+| — resulting enemy-bullet speed inside the field | **75 %** | **62.5 %** | `1 − chronoSlowFactor` |
+| `chronoRadius` (ship-centred field radius) | **150 px** | **300 px** | exponential-saturation, `k = 0.12` |
+| `chronoDuration` (window length; the kind's TTL) | 5 s | 12 s | exponential-saturation, `k = 0.12` |
+
+Two balance decisions sit behind the numbers. **The slow was halved** from the
+original `0.5 → 0.75` removed axis (bullets at 50 % → 25 % of normal speed,
+producer Q3 = A): a screen-wide brake that strong trivialised a wave, so the
+removed fraction starts at 25 % and saturates at 37.5 %. **The effect became
+positional** (AH-0MWWDSB0B000XH7R): only enemy bullets whose centre lies inside
+the **inclusive**, level-resolved radius of the ship are slowed, so the field
+reads as a dodge tool the player positions rather than a global slow — and the
+radius then had to grow with level to stay worth a slot (150 px ≈ 14 % of the
+960 × 540 px playfield at level 0, 300 px ≈ 55 % at the cap, producer Q1 = B).
+`EffectsRegistry.chronoFieldRadius()` is the single radius source shared by the
+membership test, the active-field ring (AH-0MWWDSBSY0025AE6) and the level-up
+copy, so a visual cannot disagree with the effect.
+
+**Fidelity boundary — the batch harness does not model Chrono.** The headless
+arena advances enemy bullets at full speed: the positional, level-resolved slow
+has no counterpart in its bullet model, so none of the aggregate metrics in
+this document cover Chrono's contribution. Its tuning is verified instead by
+the pure resolver/store tests, the scene and gym parity tests, and the copy/docs
+guard (`src/powerups/chronoField.docs.test.ts`), not by a before/after batch.
 
 ### Evidence: same-seed baseline vs post-change batches
 
@@ -1301,7 +1404,7 @@ balance report.
 
   | line | before (no matchup) | after (matchup live) | window | verdict |
   |---|---|---|---|---|
-  | ring 1 grind | 16.2 min | **23.74 min** (23.52–23.92) | 30–90 | missed (below) |
+  | ring 1 grind | 16.2 min | **22.57 min** (21.92–23.01) | 30–90 | missed (below) |
   | ring 2 grind | 48.7 min | **51.68 min** (50.84–52.49) | 60–180 | within tolerance |
   | ring 1 rush | 10.2 min | 10.18 min (9.43–10.90) | 30–90 | not applicable (rush line) |
   | ring 2 rush | 21.5 min | 21.54 min (19.81–24.90) | 60–180 | not applicable (rush line) |
@@ -1311,6 +1414,27 @@ balance report.
   bound before this change and remain the scope of the in-flight grind-budget
   rebalances (ring 1: AH-0MWFDQ9EY004NO4X; ring 2: AH-0MWFDQCFV007BZE5), which
   this measurement is attached to. No tuned constant changed here.
+
+  **Ring-1 opening retune (AH-0MWW28ET2002PNI8).** `hex-r1-1` dropped from
+  aggression 2 to 1, so two of the opening ring's six hexes are now easy
+  footholds. That is a data edit, not a budget ruling: ring 1 grind re-measures
+  at **22.57 min** (21.92–23.01, from 23.74) and ring 2 is unchanged at
+  **51.68 min** (50.84–52.49), with both verdicts (`missed` / within tolerance)
+  and every window, tolerance and `RING_TIMING_TARGETS` value untouched. Ring
+  1's held-hex income mass also drops `18 → 17` (`20 × aggression` → 340/tick
+  for a fully held ring 1, at the rate doubled by AH-0MX2GWXO0006Q7NZ); this
+  data edit left the income rate itself unchanged.
+
+  **Superseded measurement (AH-0MWT5CRJ600382MS).** The figures in this table
+  are the historical matchup-rule evidence. Once the arena began modelling the
+  shipped game's kill-drop mineral economy and its hostile mineral **absorption**
+  (AH-0MWT5CRJ600382MS / AH-0MWT5CSF8003CFQF), the same measurement re-read
+  **27.80 min** (26.45–29.03) for ring 1 grind and **60.33 min** (52.92–69.72)
+  for ring 2 grind. Ring 1 sits **within-tolerance** of its window (above its
+  24-minute tolerance floor) and ring 2 now reads **in-window** (0.3 min above
+  its 60-minute floor); the windows, tolerances and per-hex budget are untouched
+  — see *Mineral supply: the modelled kill-drop economy* above and
+  `docs/dev/ring-timing-baseline.json`.
 
 **Simplified (not modelled; treat the report as a directional signal).**
 

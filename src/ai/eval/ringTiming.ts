@@ -142,11 +142,17 @@
  * the ring; a rush segment is reported `not-applicable` for the budget.
  *
  * Re-rated against the derived windows (AH-0MWHU5AV800969NA), the shipped
- * one-level deployment measures ring 1 grind as **`missed`** (23.7 min against
- * 30–90 — 0.3 min under the 24-minute tolerance floor) and ring 2 grind as
- * **`within-tolerance`** (51.7 min against 60–180: 8.3 min under the window
- * floor, inside the ±12-minute tolerance whose floor is 48 — seeds 1–3 in
- * `docs/dev/ring-timing-baseline.json`).
+ * one-level deployment measures ring 1 grind as **`within-tolerance`** (27.8
+ * min against 30–90 — 2.2 min under the window floor, inside the 6-minute
+ * tolerance whose floor is 24) and ring 2 grind as **`in-window`** (60.3 min
+ * against 60–180 — just above the window floor, where it sat
+ * `within-tolerance` at 59.1 min before hostile mineral absorption re-dropped
+ * the swallowed count; seeds 1–3 in `docs/dev/ring-timing-baseline.json`). The
+ * pair moved with the game-faithful kill-drop mineral economy
+ * (AH-0MWT5CRJ600382MS), which pays salvage for every wreck, and ring 2 moved
+ * again with mineral absorption (AH-0MWT5CSF8003CFQF); before the kill-drop
+ * model the arena's fixed field measured 22.6 / 51.7 min and ring 1 read
+ * `missed`.
  * The measured figures are recorded, never re-worded; the rulings are tracked
  * by two linked rebalancing items — ring 1 AH-0MWFDQ9EY004NO4X (ruled: honour
  * the wave `shootEnabled` gate, ramp each ring's aggression with its captures,
@@ -325,14 +331,18 @@ export function deriveRingTimingTarget(
  * and the per-hex target is authored once.
  *
  * Re-rated against these derived windows (AH-0MWHU5AV800969NA), the shipped
- * one-level sortie measures ring 1 grind at **23.7 minutes** (`missed`) and
- * ring 2 grind at **51.7 minutes** (`within-tolerance` of 60–180: 8.3 min under
- * the window floor, inside the ±12-min tolerance whose floor is 48). Ring 1's
- * figure moved 15.4 → 23.7 when the producer's ruling on
- * **AH-0MWFDQ9EY004NO4X** landed (honour the wave `shootEnabled` gate; ramp a
- * ring's aggression with its captures) and it still **misses** — the windows
- * are never re-worded to match a measurement. Ring 2's own ruling is tracked by
- * **AH-0MWFDQCFV007BZE5**, not silently changed here.
+ * one-level sortie measures ring 1 grind at **27.8 minutes** (`within-tolerance`
+ * of 30–90: 2.2 min under the window floor, inside the ±6-min tolerance whose
+ * floor is 24) and ring 2 grind at **60.3 minutes** (`in-window` of 60–180:
+ * just above the window floor). The figures moved with the game-faithful
+ * kill-drop mineral economy (AH-0MWT5CRJ600382MS) and again with hostile
+ * mineral absorption (AH-0MWT5CSF8003CFQF) — before the kill-drop model the
+ * arena's fixed field measured 22.6 / 51.7 min and ring 1 was `missed`. Earlier moves: 15.4 → 23.7 when the
+ * producer's ruling on **AH-0MWFDQ9EY004NO4X** landed (honour the wave
+ * `shootEnabled` gate; ramp a ring's aggression with its captures), then 23.7 →
+ * 22.6 when `hex-r1-1` dropped to aggression 1 (AH-0MWW28ET2002PNI8). The
+ * windows are never re-worded to match a measurement. Ring 2's own ruling is
+ * tracked by **AH-0MWFDQCFV007BZE5**, not silently changed here.
  */
 export const RING_TIMING_TARGETS: Readonly<Record<number, RingTimingTarget>> =
   Object.freeze({
@@ -905,11 +915,20 @@ export function resolveDeploymentLoadout(
   };
 }
 
-/** Minerals collected in one arena run (its earned salvage). */
+/**
+ * Minerals collected in one arena run (its earned salvage).
+ *
+ * A mineral's **worth** is credited, not the number of pickup events: an
+ * ordinary dot is one, and a red deposit is `MINERAL_DEPOSIT_VALUE` (the
+ * arena records the worth on the event only when it is not one, so ordinary
+ * messages keep their historic shape).
+ */
 function mineralsCollected(records: readonly TelemetryRecord[]): number {
   let minerals = 0;
   for (const record of records) {
-    if (record.kind === 'event' && record.event === 'mineral_collected') minerals += 1;
+    if (record.kind !== 'event' || record.event !== 'mineral_collected') continue;
+    const value = Number(record.payload?.value ?? 1);
+    minerals += Number.isFinite(value) ? value : 1;
   }
   return minerals;
 }
@@ -1587,4 +1606,211 @@ export function formatIncomeReport(report: RingTimingReport): string {
     );
   }
   return lines.join('\n');
+}
+
+/**
+ * The version stamped on the committed one-level income artifact
+ * (AH-0MWT5CTCO009MJ24). Bump it whenever the artifact's schema changes, so a
+ * guard reading an older file fails on the version instead of misreading the
+ * shape.
+ */
+export const ONE_LEVEL_INCOME_ARTIFACT_VERSION = 1;
+
+/** The command that regenerates the committed income artifact. */
+export const ONE_LEVEL_INCOME_ARTIFACT_COMMAND =
+  'npm run ring-timing -- --one-level --income-out docs/dev/one-level-income-baseline.json';
+
+/** One measured ring+line of the committed income artifact. */
+export interface OneLevelIncomeLine {
+  /** The measured ring. */
+  readonly ringIndex: number;
+  /** The measured playstyle line. */
+  readonly strategy: RingTimingStrategy;
+  /** The seeds the line was measured on (the committed evidence set). */
+  readonly seeds: readonly number[];
+  /** The derived per-deployment income. */
+  readonly income: PerDeploymentIncome;
+  /** The derived unlock pace, straight from {@link deriveUnlockPace}. */
+  readonly unlockPace: readonly UnlockPaceEntry[];
+}
+
+/**
+ * One recorded **divergence probe**: a single sortie per ring, measured by the
+ * shipped bot when the artifact was generated.
+ *
+ * The guard re-measures the same request (re-derived from the authored ring
+ * data, so a ring-data change is caught too) and compares the result. It is
+ * deliberately **one sortie per ring** — the guard exists to catch a stale
+ * artifact left behind by a changed arena/bot/mineral model without making the
+ * suite slow (AH-0MWT5CTCO009MJ24). The aggregate figures are pinned
+ * separately, so a hand-edited artifact fails there instead.
+ */
+export interface IncomeDivergenceProbe {
+  /** The ring the probed sortie belongs to. */
+  readonly ringIndex: number;
+  /** The line whose plan the probed sortie is the first deployment of. */
+  readonly strategy: RingTimingStrategy;
+  /** The committed evidence seed the probe runs on. */
+  readonly seed: number;
+  /** The probed hex's authored id. */
+  readonly hexId: string;
+  /** The aggression the deployment faced (the ring opener: the authored base). */
+  readonly aggression: number;
+  /** The campaign level that aggression selected. */
+  readonly level: number;
+  /** Measured arena duration, seconds. */
+  readonly seconds: number;
+  /** Whether the sortie's five-wave composition cleared. */
+  readonly captured: boolean;
+  /** Minerals the run collected (banked when captured). */
+  readonly minerals: number;
+  /** Times the player was hit during the run. */
+  readonly hits: number;
+}
+
+/** The committed one-level income artifact (`docs/dev/one-level-income-baseline.json`). */
+export interface OneLevelIncomeArtifact {
+  /** Schema version — see {@link ONE_LEVEL_INCOME_ARTIFACT_VERSION}. */
+  readonly version: number;
+  /** The command that regenerated the artifact (never hand-edited). */
+  readonly command: string;
+  /** One measured line per ring and playstyle. */
+  readonly lines: readonly OneLevelIncomeLine[];
+  /** One recorded sortie per probed ring — the divergence guard's evidence. */
+  readonly probes: readonly IncomeDivergenceProbe[];
+}
+
+/**
+ * The seed the divergence probes are measured on: the first committed evidence
+ * seed, so the guard reads only the seed set the artifact was measured on.
+ */
+export const INCOME_DIVERGENCE_PROBE_SEED = 1;
+
+/**
+ * The rings probed by the divergence guard (one sortie each). Ring 1 exercises
+ * the bare starter loadout and ring 2 the full ring-1 grant set, so a change
+ * to the loadout resolution or the mineral model shows up in one of them.
+ */
+export const INCOME_DIVERGENCE_PROBE_RINGS: readonly number[] = Object.freeze([
+  1, 2,
+]);
+
+/**
+ * The ring-opener sortie a divergence probe re-measures: the **first**
+ * deployment of the ring's grind plan (weakest aggression first, so the ring's
+ * entry loadout and zero held hexes). Re-derived from the authored data every
+ * time — never persisted as a request — so a ring-data change moves the probe
+ * too.
+ *
+ * @param ringIndex — the probed ring.
+ * @param options — balance/ticks/dt overrides (defaults the measurement's own).
+ * @returns the request the shipped one-level runner plays.
+ */
+export function incomeDivergenceProbeRequest(
+  ringIndex: number,
+  options?: {
+    readonly seed?: number;
+    readonly balance?: ArenaBalanceConfig;
+    readonly ticks?: number;
+    readonly dt?: number;
+  },
+): RingDeploymentRequest {
+  const hexes = ringTimingHexes(ringIndex);
+  const [opener] = planRingDeployments(hexes, 'grind').played;
+  if (opener === undefined) {
+    throw new Error(
+      `ring ${ringIndex} has no authored hexes, so it has no divergence probe`,
+    );
+  }
+  const aggression = deploymentAggressionFor(
+    opener.baseAggression,
+    0,
+    hexes.length,
+    HEX_AGGRESSION_RAMP_PER_RING,
+  );
+  return {
+    seed: options?.seed ?? INCOME_DIVERGENCE_PROBE_SEED,
+    hexId: opener.id,
+    aggression,
+    level: hexDifficultyProfile(aggression).level,
+    ticks: options?.ticks ?? RING_DEPLOYMENT_TICKS,
+    dt: options?.dt ?? DEFAULT_RING_TIMING_DT,
+    balance: options?.balance ?? loadBalanceConfig(),
+    loadout: resolveDeploymentLoadout(ringEntryOwnership(ringIndex)),
+  };
+}
+
+/**
+ * Measures the divergence probes (one shipped-bot sortie per probed ring).
+ *
+ * @param options — runner + measurement overrides (defaults the shipped
+ *   one-level arena runner and the artifact's own measurement settings).
+ * @returns one measured probe per ring, in {@link INCOME_DIVERGENCE_PROBE_RINGS} order.
+ */
+export function measureIncomeDivergenceProbes(options?: {
+  readonly runDeployment?: RingDeploymentRunner;
+  readonly seed?: number;
+  readonly balance?: ArenaBalanceConfig;
+  readonly ticks?: number;
+  readonly dt?: number;
+}): IncomeDivergenceProbe[] {
+  const runner = options?.runDeployment ?? createOneLevelArenaDeploymentRunner();
+  const probes: IncomeDivergenceProbe[] = [];
+  for (const ringIndex of INCOME_DIVERGENCE_PROBE_RINGS) {
+    const request = incomeDivergenceProbeRequest(ringIndex, options);
+    const result = runner(request);
+    probes.push({
+      ringIndex,
+      strategy: 'grind',
+      seed: request.seed,
+      hexId: request.hexId,
+      aggression: request.aggression,
+      level: request.level,
+      seconds: result.seconds,
+      captured: result.captured,
+      minerals: result.minerals,
+      hits: result.hits,
+    });
+  }
+  return probes;
+}
+
+/**
+ * Builds one committed line of the income artifact from a measured report.
+ *
+ * @param report — a report measured with the shipped one-level runner.
+ * @returns the line the CLI writes into `docs/dev/one-level-income-baseline.json`.
+ */
+export function buildOneLevelIncomeLine(
+  report: RingTimingReport,
+): OneLevelIncomeLine {
+  const income = derivePerDeploymentIncome(report);
+  return {
+    ringIndex: report.ringIndex,
+    strategy: report.strategy,
+    seeds: [...report.seeds],
+    income,
+    unlockPace: deriveUnlockPace(income),
+  };
+}
+
+/**
+ * Builds the committed one-level income artifact: the measured lines plus the
+ * divergence probes, stamped with the command that regenerates it
+ * (AH-0MWT5CTCO009MJ24).
+ *
+ * @param reports — the measured reports (typically seeds 1–3, both rings and lines).
+ * @param probes — the measured probes (default: a fresh measurement).
+ * @returns the artifact object the CLI serialises.
+ */
+export function buildOneLevelIncomeArtifact(
+  reports: readonly RingTimingReport[],
+  probes: readonly IncomeDivergenceProbe[] = measureIncomeDivergenceProbes(),
+): OneLevelIncomeArtifact {
+  return {
+    version: ONE_LEVEL_INCOME_ARTIFACT_VERSION,
+    command: ONE_LEVEL_INCOME_ARTIFACT_COMMAND,
+    lines: reports.map((report) => buildOneLevelIncomeLine(report)),
+    probes: [...probes],
+  };
 }

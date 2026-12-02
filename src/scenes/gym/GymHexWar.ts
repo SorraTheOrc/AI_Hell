@@ -98,6 +98,19 @@
  * with the shipped `attackingNeighbour` helper). The gym owns no copy of the
  * rule; `null`/omitted reproduces today's behaviour.
  *
+ * ## The failed-attack rule (AH-0MX2J41Z6007R2HR)
+ *
+ * A hex the player's **lost** sortie attacked is weakened by the shipped tick:
+ * it is capped one point below its attack-time aggression so the retry faces a
+ * weaker defender (AH-0MX2J3RET00715E5). The gym can declare that target with
+ * `setFailedAttackHex(hexId)` (or a launch-data `failedAttackHexId`), and both
+ * harness surfaces then run the shipped rule: the rendered record carries the
+ * tick's own `weakenedHex`, so the shared map draws the game's `HEX WEAKENED:
+ * <hex> AGG <from> → <to>` line in `LAST SORTIE`; and the `tick()` control
+ * surface's harness double caps the hex with the shipped `weakenedAggression`
+ * helper. The gym owns no copy of the rule; `null`/omitted reproduces today's
+ * behaviour and the one-hex fixture still ticks.
+ *
  * Discovered automatically by `GymIndex` via the `Gym<Name>.ts` convention and
  * watchable by the capture tooling (`WATCHABLE_GYM_SCENE_KEYS`).
  *
@@ -128,6 +141,7 @@ import {
   runFrontierTick,
   type FrontierTickRecord,
   type HangarAssaultResolution,
+  type WeakenedHexRecord,
 } from '../../core/hangarWar/hexDefence';
 import {
   buildDefenceReport,
@@ -238,6 +252,15 @@ export interface GymHexWarData extends SceneSetupState {
    * Omitted or `null` → today's behaviour.
    */
   playerAttackingHexId?: string | null;
+  /**
+   * The hex the player's **lost** sortie attacked, if the harness declares one
+   * (AH-0MX2J41Z6007R2HR). While supplied, the shipped `runFrontierTick` caps
+   * it one point below its attack-time aggression and the shared map renders
+   * the game's `HEX WEAKENED` line, and the `tick()` control surface's harness
+   * double applies the shipped `weakenedAggression` cap. Omitted or `null` →
+   * today's behaviour.
+   */
+  failedAttackHexId?: string | null;
 }
 
 /** One applied frontier tick, as reported by the control surface. */
@@ -248,6 +271,12 @@ export interface GymTickResult {
   readonly attackedHexId: string | null;
   /** True when the attacked hex was retaken this tick (false when not attacked). */
   readonly fell: boolean;
+  /**
+   * The hex the failed-attack rule weakened this tick (AH-0MX2J41Z6007R2HR), or
+   * absent when no failed attack was declared or the cap changed no stored
+   * value. The figures are the shipped `weakenedAggression` rule's own.
+   */
+  readonly weakenedHex?: WeakenedHexRecord;
 }
 
 /** Detached copy, so rendering/control-surface work never mutates caller data. */
@@ -439,6 +468,15 @@ export class GymHexWar extends Phaser.Scene {
   private playerAttackingHexId: string | null = null;
 
   /**
+   * The hex the player's **lost** sortie attacked, or `null` when the harness
+   * has declared none (AH-0MX2J41Z6007R2HR). Control-surface state only — never
+   * persisted; the shipped tick weakens it on the rendered record and the
+   * harness `tick()` double caps it through the shipped `weakenedAggression`
+   * helper. `null` reproduces today's behaviour.
+   */
+  private failedAttackHexId: string | null = null;
+
+  /**
    * The shipped between-sortie record the current map view draws (the same
    * record the game carries after a deployment), or `null` before the first
    * render.
@@ -478,6 +516,11 @@ export class GymHexWar extends Phaser.Scene {
       typeof data?.playerAttackingHexId === 'string' &&
       data.playerAttackingHexId !== ''
         ? data.playerAttackingHexId
+        : null;
+    this.failedAttackHexId =
+      typeof data?.failedAttackHexId === 'string' &&
+      data.failedAttackHexId !== ''
+        ? data.failedAttackHexId
         : null;
   }
 
@@ -549,6 +592,10 @@ export class GymHexWar extends Phaser.Scene {
       // An attacked hex defends, it does not attack: the shipped tick bars the
       // hex the player is attacking from being an origin (AH-0MWH3A87Z005LLOX).
       playerAttackingHexId: this.playerAttackingHexId,
+      // A lost sortie weakens its target: the shipped tick caps the declared
+      // hex one point below its attack-time aggression and publishes the
+      // `HEX WEAKENED` line the shared map renders (AH-0MX2J41Z6007R2HR).
+      failedAttackHexId: this.failedAttackHexId,
     }).record;
   }
 
@@ -723,6 +770,25 @@ export class GymHexWar extends Phaser.Scene {
     return this.playerAttackingHexId;
   }
 
+  /**
+   * Declares the hex the player's **lost** sortie attacked (control surface:
+   * the failed-attack target), or `null` to clear it (AH-0MX2J41Z6007R2HR).
+   * Both the rendered shipped record (whose `HEX WEAKENED` line the shared map
+   * renders) and the `tick()` control surface then weaken it exactly as the
+   * game does — the cap is the shipped `weakenedAggression` helper, never a
+   * gym-local copy. Re-renders so the news line reflects the declaration.
+   */
+  setFailedAttackHex(hexId: string | null): void {
+    this.failedAttackHexId =
+      typeof hexId === 'string' && hexId !== '' ? hexId : null;
+    this.renderMap();
+  }
+
+  /** The hex the player's lost sortie attacked, or `null` (control-surface seam). */
+  getFailedAttackHex(): string | null {
+    return this.failedAttackHexId;
+  }
+
   /** Leaves a bot defending `hexId` (control surface: leave bot). */
   leaveBot(
     hexId: string,
@@ -843,6 +909,10 @@ export class GymHexWar extends Phaser.Scene {
         // the gym's control surface matches the game (AH-0MWH3A87Z005LLOX);
         // the exclusion itself is the shipped `attackingNeighbour`.
         playerAttackingHexId: this.playerAttackingHexId,
+        // A failed attack weakens the declared hex: the double applies the
+        // shipped cap helper, so the control surface matches the game
+        // (AH-0MX2J41Z6007R2HR).
+        failedAttackHexId: this.failedAttackHexId,
       });
       this.payload = applied.payload;
       // The shipped between-sortie tick advances the payload's own sortie
@@ -861,6 +931,9 @@ export class GymHexWar extends Phaser.Scene {
         tick: applied.event.tick,
         attackedHexId,
         fell: attacked !== undefined && !attacked.held,
+        ...(applied.weakenedHex === undefined
+          ? {}
+          : { weakenedHex: applied.weakenedHex }),
       });
     }
 

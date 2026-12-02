@@ -116,26 +116,13 @@ describe('resolveHexGrant', () => {
   });
 
   // Red-first (AH-0MWWI3JYN001SPVA, parent AC7): this replaces the old spec
-  // that *protected* the catalogue-unknown fallback. Wrapped in Vitest
-  // `it.fails(...)` (the repo's red-before/green-after convention) so `dev`
-  // stays green while the body is a genuine red witness — `rapid` has no
-  // catalogue entry today. The derivation item flips it to a plain `it(...)`.
+  // that *protected* the catalogue-unknown fallback. Every authored grant now
+  // resolves to a real catalogue entry (AH-0MWWARIW6003F7OV modelled the last
+  // three ring-2 modifier grants as hull-training moder entries).
   it('resolves every authored hex grant through the catalogue, never the unknown fallback', () => {
-    // The documented effect-free allowlist (AC5(e), owned by
-    // AH-0MWWARIW6003F7OV): three ring-2 modifier grants that intentionally
-    // have no catalogue entry yet. Everything else the authored rings grant
-    // must resolve to a real entry, so a captured weapon can be displayed,
-    // equipped and deployed (AH-0MWWARFUK009KQM7).
-    const effectFreeAllowlist = new Set([
-      'armour-plating',
-      'systems-upgrade',
-      'firepower-up',
-    ]);
-
     for (const definition of HEX_RING_DEFINITIONS) {
       const authored = definition.grants;
       if (typeof authored !== 'string' || authored.trim() === '') continue;
-      if (effectFreeAllowlist.has(authored)) continue;
 
       const grant = resolveHexGrant(authored);
       expect(grant, `authored grant ${authored} (${definition.id})`).not.toBeNull();
@@ -646,7 +633,7 @@ describe('resolveDeploymentDefeat — the loss path', () => {
     expect(result.banked.minerals).toBe(0);
   });
 
-  it('spends a bought ship on a loss (hull, weapon, modifier and level rows)', () => {
+  it('spends a bought ship on a loss (ownership only, level rows survive)', () => {
     const payload = boughtShipPayload();
 
     const result = resolveDeploymentDefeat(payload, {
@@ -664,7 +651,10 @@ describe('resolveDeploymentDefeat — the loss path', () => {
       'hardened_plating',
     );
     expect(result.payload.hangar.activeHull).toBe('hull-1');
+    // The flown weapon's bought level row survives — consumption spends
+    // ownership only — while the un-flown spare rows are untouched.
     expect(result.payload.hangar.weaponLevels).toEqual([
+      { id: 'wave_laser', level: 3 },
       { id: 'ricochet', level: 2 },
     ]);
     // The un-flown spare parts and both balances survive.
@@ -852,8 +842,10 @@ describe('the capture-cycle assault gate', () => {
     return payload;
   }
 
-  // Ring 1's authored stored aggression: 2 + 1 + 3 + 2 + 4 + 6 = 18 (mean 3).
-  const RING_ONE_AGGRESSION_SUM = 18;
+  // Ring 1's authored stored aggression: 1 + 1 + 3 + 2 + 4 + 6 = 17 (mean
+  // 2.83, which the assault resolver rounds to 3). Lowered from 18 by
+  // AH-0MWW28ET2002PNI8 (`hex-r1-1` 2 → 1).
+  const RING_ONE_AGGRESSION_SUM = 17;
 
   describe('AC1 — the final-hex capture triggers the assault', () => {
     it('resolves the massed assault from the ring’s stored numbers', () => {
@@ -872,9 +864,9 @@ describe('the capture-cycle assault gate', () => {
       expect(assault!.attackerBase).toBe(RING_ONE_AGGRESSION_SUM);
       expect(assault!.aggression).toBe(3);
       expect(assault!.aggressionMultiplierPercent).toBe(145);
-      // round(18 × 145 × 100 / 10000) = round(26.1) = 26.
-      expect(assault!.attackStrength).toBe(26);
-      expect(assault!.margin).toBe(52 - 26);
+      // round(17 × 145 × 100 / 10000) = round(24.65) = 25.
+      expect(assault!.attackStrength).toBe(25);
+      expect(assault!.margin).toBe(52 - 25);
       expect(assault!.outcome).toBe('repelled');
     });
 
@@ -1010,7 +1002,7 @@ describe('the capture-cycle assault gate', () => {
   describe('AC3 — a failed assault resets the whole campaign', () => {
     it('wipes the hangar and the ring together, issues a fresh seed and keeps bestScore', () => {
       const payload = stockedPayload();
-      // Zero-rated defenders cannot match the ring's 18-point massed base.
+      // Zero-rated defenders cannot match the ring's 17-point massed base.
       holdAllButWithRating(payload, 'hex-r1-6', 0);
 
       const result = finalCapture(payload);

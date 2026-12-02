@@ -10,6 +10,12 @@ import {
   FORCE_FIELD_COLOR,
   PLAYER_BULLET_SPEED,
   PLAYER_RESPAWN_INVULNERABLE,
+  TELEPORT_TUNNEL_DURATION_SECONDS,
+  TELEPORT_TUNNEL_GROW_PHASE_SECONDS,
+  TELEPORT_TUNNEL_LABEL_DEPTH,
+  TELEPORT_TUNNEL_LABEL_TEXT,
+  TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS,
+  TELEPORT_TUNNEL_ZOOM,
 } from '../../core/constants';
 import { Player } from '../../entities/Player';
 import { PlayerBullet, advanceAndCull } from '../../entities/PlayerBullet';
@@ -317,6 +323,21 @@ class StubCombatScene extends CombatScene<StubEnemy, StubBullet, StubDrop> {
   runUpdateAutoDefence(dt: number) {
     this._updateAutoDefence(dt);
   }
+  runTickTeleportSequence(dt: number) {
+    this._tickTeleportSequence(dt);
+  }
+  runUpdatePhaseShiftJuice(dt: number) {
+    this._updatePhaseShiftJuice(dt);
+  }
+  runIsTeleportSequenceActive() {
+    return this.isTeleportSequenceActive();
+  }
+  cancelTeleportSequence() {
+    this._teardownTeleportSequence();
+  }
+  runTeardownRunState() {
+    this.teardownRunState();
+  }
   runHitPlayer() {
     this._hitPlayer();
   }
@@ -603,6 +624,12 @@ describe('CombatScene — shared combat core hook contract', () => {
 
     expect(moved).toBe(true);
     expect(scene.effects.hasTeleport()).toBe(false);
+    // The position write is deferred: the ship grows the tunnel in place, then
+    // rides it during transit (parent AH-0MWW50H0B002U6XU, slice
+    // AH-0MWWDJ6HO006UUVE). Advance the whole sequence to land at the target.
+    expect(player.x).toBe(100);
+    expect(player.y).toBe(100);
+    scene.runTickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS);
     expect(player.x !== 100 || player.y !== 100).toBe(true);
   });
 
@@ -621,6 +648,210 @@ describe('CombatScene — shared combat core hook contract', () => {
     expect(scene.effects.hasTeleport()).toBe(true);
   });
 
+  describe('sequenced teleport seam (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE)', () => {
+    it('AC — sequences grow → transit → collapse with the world factor ¼ only during grow', async () => {
+      const scene = await boot();
+      const player = scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      expect(scene.triggerTeleport()).toBe(true);
+
+      // Grow: ¼-speed factor, steering locked, ship held at the start.
+      expect(scene.getTeleportPhase()).toBe('grow');
+      expect(scene.teleportTimeScale()).toBeCloseTo(0.25, 10);
+      expect(scene.isTeleportSteeringLocked()).toBe(true);
+      expect(player.x).toBe(100);
+      expect(player.y).toBe(100);
+
+      // Advance most of the grow phase: still grow, still at the start.
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5);
+      expect(scene.getTeleportPhase()).toBe('grow');
+      expect(scene.teleportTimeScale()).toBeCloseTo(0.25, 10);
+      expect(player.x).toBe(100);
+
+      // Cross into transit: factor returns to 1×, the ship begins to travel.
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5 + 1e-6);
+      expect(scene.getTeleportPhase()).toBe('transit');
+      expect(scene.teleportTimeScale()).toBe(1);
+      expect(Math.hypot(player.x - 100, player.y - 100)).toBeGreaterThan(0);
+
+      // Complete: factor exactly 1×, steering unlocked, position at destination.
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS);
+      expect(scene.getTeleportPhase()).toBe('complete');
+      expect(scene.teleportTimeScale()).toBe(1);
+      expect(scene.isTeleportSteeringLocked()).toBe(false);
+      expect(Math.hypot(player.x - 100, player.y - 100)).toBeGreaterThan(0);
+    });
+
+    it('AC — does not move the ship until transit begins, then carries it along the tunnel at real time', async () => {
+      const scene = await boot();
+      const player = scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      scene.triggerTeleport();
+
+      // Frame-by-frame through grow: the ship never moves off the start.
+      const startX = player.x;
+      const startY = player.y;
+      for (let t = 0; t < TELEPORT_TUNNEL_GROW_PHASE_SECONDS - 0.02; t += 0.02) {
+        scene.runTickTeleportSequence(0.02);
+        expect(player.x).toBe(startX);
+        expect(player.y).toBe(startY);
+      }
+      // One tick into transit: the ship has started travelling.
+      scene.runTickTeleportSequence(0.05);
+      expect(scene.getTeleportPhase()).toBe('transit');
+      expect(Math.hypot(player.x - startX, player.y - startY)).toBeGreaterThan(0);
+    });
+
+    it('AC — teardown is idempotent and returns the world factor to exactly 1×', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      scene.triggerTeleport();
+      expect(scene.teleportTimeScale()).toBeCloseTo(0.25, 10);
+
+      // Interrupt mid-grow: teardown clears the sequence and the factor.
+      scene.cancelTeleportSequence();
+      expect(scene.getTeleportPhase()).toBe('complete');
+      expect(scene.teleportTimeScale()).toBe(1);
+      expect(scene.isTeleportSteeringLocked()).toBe(false);
+      // Idempotent: a second teardown is a no-op.
+      expect(() => scene.cancelTeleportSequence()).not.toThrow();
+      expect(scene.teleportTimeScale()).toBe(1);
+    });
+
+    it('AC — fires the grow SFX once at start and the collapse SFX once on its edge', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      const growSpy = vi.spyOn(effectsModule, 'playTeleportGrowSound');
+      const collapseSpy = vi.spyOn(effectsModule, 'playTeleportCollapseSound');
+
+      expect(scene.triggerTeleport()).toBe(true);
+      // Grow fires once on the opening edge; collapse has not fired yet.
+      expect(growSpy).toHaveBeenCalledTimes(1);
+      expect(collapseSpy).not.toHaveBeenCalled();
+
+      // Through grow + transit: still no collapse cue.
+      scene.runTickTeleportSequence(
+        TELEPORT_TUNNEL_GROW_PHASE_SECONDS +
+          TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS -
+          0.02,
+      );
+      expect(collapseSpy).not.toHaveBeenCalled();
+
+      // Crossing into collapse fires it exactly once.
+      scene.runTickTeleportSequence(0.05);
+      expect(scene.getTeleportPhase()).toBe('collapse');
+      expect(collapseSpy).toHaveBeenCalledTimes(1);
+
+      // Further ticks (through completion) do not re-fire it.
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS);
+      expect(collapseSpy).toHaveBeenCalledTimes(1);
+      expect(growSpy).toHaveBeenCalledTimes(1);
+      growSpy.mockRestore();
+      collapseSpy.mockRestore();
+    });
+
+    it('AC — a scene shutdown mid-sequence clears the factor and leaks nothing', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      scene.triggerTeleport();
+      scene.runTickTeleportSequence(0.1);
+      expect(scene.getTeleportPhase()).toBe('grow');
+
+      // The shared teardown path (scene SHUTDOWN / resetRunState) clears it.
+      scene.runTeardownRunState();
+      expect(scene.getTeleportPhase()).toBe('complete');
+      expect(scene.teleportTimeScale()).toBe(1);
+    });
+
+    it('AC — zooms the camera in on the warp and restores the full view before completion', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      expect(scene.triggerTeleport()).toBe(true);
+
+      const camera = scene.cameras.main;
+      // Starts at the native full-arena view.
+      expect(camera.zoom).toBeCloseTo(1, 5);
+
+      // Halfway through grow the camera is already zooming in.
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5);
+      expect(camera.zoom).toBeGreaterThan(1);
+      expect(camera.zoom).toBeLessThanOrEqual(TELEPORT_TUNNEL_ZOOM);
+
+      // By transit it holds the cinematic zoom.
+      scene.runTickTeleportSequence(
+        TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5 + 1e-6,
+      );
+      expect(scene.getTeleportPhase()).toBe('transit');
+      expect(camera.zoom).toBeCloseTo(TELEPORT_TUNNEL_ZOOM, 5);
+
+      // The collapse brings the world back to exactly 1× **before** completion.
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS);
+      expect(scene.getTeleportPhase()).toBe('collapse');
+      scene.runTickTeleportSequence(
+        TELEPORT_TUNNEL_DURATION_SECONDS - TELEPORT_TUNNEL_GROW_PHASE_SECONDS - TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS - 1e-6,
+      );
+      expect(camera.zoom).toBeCloseTo(1, 3);
+    });
+
+    it('AC — shows a centred "Teleporting" label for the sequence and destroys it on completion', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      expect(scene.triggerTeleport()).toBe(true);
+
+      const findLabel = () =>
+        scene.children.list.find(
+          (object) =>
+            object instanceof Phaser.GameObjects.Text &&
+            object.text === TELEPORT_TUNNEL_LABEL_TEXT,
+        ) as Phaser.GameObjects.Text | undefined;
+
+      const label = findLabel();
+      expect(label).toBeDefined();
+      expect(label!.depth).toBe(TELEPORT_TUNNEL_LABEL_DEPTH);
+      expect(label!.visible).toBe(true);
+
+      // Full opacity through the middle of the cinematic.
+      scene.runTickTeleportSequence(
+        TELEPORT_TUNNEL_GROW_PHASE_SECONDS + TELEPORT_TUNNEL_TRANSIT_PHASE_SECONDS * 0.5,
+      );
+      expect(findLabel()!.alpha).toBeCloseTo(1, 5);
+
+      // Completion tears it down (no leaked label across a restart).
+      scene.runTickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS);
+      expect(scene.isTeleportSequenceActive()).toBe(false);
+      expect(findLabel()).toBeUndefined();
+    });
+
+    it('AC — the teleport-arrival Phase Shift suppresses the full screen treatment', async () => {
+      const scene = await boot();
+      scene.addPlayer({ x: 100, y: 100 });
+      scene.effects.applyCollect('teleport');
+      expect(scene.triggerTeleport()).toBe(true);
+      expect(scene.effects.isPhased).toBe(true);
+
+      scene.runUpdatePhaseShiftJuice(0.016);
+      scene.runUpdatePhaseShiftJuice(0.016);
+      const juice = (
+        scene as unknown as {
+          phaseShiftJuice: {
+            isScreenTreatmentSuppressed: boolean;
+            activeOverlays: readonly unknown[];
+            flashRemaining: number;
+          } | null;
+        }
+      ).phaseShiftJuice;
+      expect(juice).not.toBeNull();
+      expect(juice!.isScreenTreatmentSuppressed).toBe(true);
+      expect(juice!.activeOverlays).toHaveLength(0);
+      expect(juice!.flashRemaining).toBe(0);
+    });
+  });
+
   it('AC1/AC3 — automatic defence warps on danger with no key press when Teleport is chosen', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 100, y: 100 });
@@ -634,6 +865,8 @@ describe('CombatScene — shared combat core hook contract', () => {
 
     expect(scene.effects.hasTeleport()).toBe(false);
     expect(scene.effects.isPhased).toBe(true);
+    // The warp is sequenced: the ship lands only once the transit completes.
+    scene.runTickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS);
     expect(Math.hypot(player.x - 100, player.y - 100)).toBeGreaterThan(0);
   });
 
@@ -3213,5 +3446,29 @@ describe('CombatScene — field-tier evolution through the shared fire path (AH-
       .getPlayerBullets()
       .filter((bullet) => bullet.weaponId === 'ricochet');
     expect(evolvedBullets).toHaveLength(1);
+    // The fused shot also carries **both** base ids so a hex weakness authored
+    // on the second half (`arc`) is honoured at the hit seam
+    // (AH-0MWXJEZET003B2IC); `weaponId` stays the primary half for
+    // presentation and catalogue lookup.
+    expect([...(evolvedBullets[0].baseIds ?? [])]).toEqual(['ricochet', 'arc']);
+  });
+
+  it('a non-evolved shot carries no base ids (single-id path unchanged)', async () => {
+    booted = await bootScene([StubCombatScene]);
+    const scene = booted.scene as StubCombatScene;
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    scene.getBeatClock().reset();
+    player.setBeatClock(scene.getBeatClock());
+    player.equipWeapon('cannon');
+
+    scene.runAutoFire(0.01);
+
+    const cannonBullets = scene
+      .getPlayerBullets()
+      .filter((bullet) => bullet.weaponId === 'cannon');
+    expect(cannonBullets.length).toBeGreaterThan(0);
+    for (const bullet of cannonBullets) {
+      expect(bullet.baseIds).toBeUndefined();
+    }
   });
 });

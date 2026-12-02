@@ -41,7 +41,12 @@ import {
   type ActionName,
 } from '../core/settingsStore';
 import type { ControlScheme } from '../core/configTypes';
-import { playVolumeFeedback, setSfxMuted, setSfxVolume } from '../audio/effects';
+import {
+  applyPersistedAudioSettings,
+  playVolumeFeedback,
+  setSfxMuted,
+  setSfxVolume,
+} from '../audio/effects';
 import {
   DEFAULT_TELEMETRY_CONSENT,
   loadTelemetryConsent,
@@ -222,8 +227,10 @@ export class SettingsScene extends Phaser.Scene {
     this.pauseKeyName = configured.pauseToggle;
     this.upKeyName = configured.moveUp;
     this.downKeyName = configured.moveDown;
-    setSfxVolume(this.sfxVolume);
-    setSfxMuted(this.sfxMuted);
+    // Apply the persisted audio settings through the same shared seam boot
+    // uses, so the live mixer cannot drift between the two entry points
+    // (AH-0MX59DO6L001HH5E, AC3/AC5).
+    applyPersistedAudioSettings();
 
     // Reset per-instance state (create() can run again on scene restart).
     this.focusStyles = new Map();

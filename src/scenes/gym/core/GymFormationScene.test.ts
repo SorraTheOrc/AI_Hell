@@ -17,6 +17,7 @@ import {
   MINERAL_SALVAGE_COLOR,
   POWER_UP_DROP_SIZE,
   SHIP_COLOR,
+  TELEPORT_TUNNEL_DURATION_SECONDS,
 } from '../../../core/constants';
 import {
   PLAYER_BULLET_RADIUS,
@@ -824,6 +825,46 @@ describe('GymFormationScene — collision detection and player hit/respawn (core
       parked: () => parkedBullet,
     };
   }
+
+  it('AH-0MWWDSB0B000XH7R — Chrono slows only bullets inside the ship-centred field (every formation gym inherits it)', async () => {
+    const { scene } = await bootParked();
+    const registry = scene.getEffectsRegistry();
+    const player = scene.getPlayer()!;
+    // Park the ship: membership is measured from the player each frame.
+    player.setPosition(480, 270);
+    // Drop the formation's own stream so only the probes are measured.
+    (scene as unknown as { bullets: StubBullet[] }).bullets.length = 0;
+
+    const push = (x: number, y: number): StubBullet => {
+      const bullet = new StubBullet(scene, 100, 0, 10);
+      bullet.graphics.setPosition(x, y);
+      (scene as unknown as { bullets: StubBullet[] }).bullets.push(bullet);
+      return bullet;
+    };
+    const advance = (dt: number): void =>
+      (
+        scene as unknown as { _advanceEnemyBullets(dt: number): void }
+      )._advanceEnemyBullets(dt);
+
+    registry.applyCollect('chrono', true);
+    expect(registry.enemyBulletTimeScale()).toBeCloseTo(0.75, 5);
+    expect(Math.round(registry.chronoFieldRadius())).toBe(150);
+
+    const inside = push(480 + 100, 270);
+    const outside = push(480 + 400, 270);
+    const onBoundary = push(480 + 150, 270);
+    advance(0.5);
+    expect(inside.graphics.x).toBeCloseTo(480 + 100 + 37.5, 5);
+    expect(outside.graphics.x).toBeCloseTo(480 + 400 + 50, 5);
+    // Inclusive boundary: exactly on the radius is inside.
+    expect(onBoundary.graphics.x).toBeCloseTo(480 + 150 + 37.5, 5);
+
+    // Per-frame re-evaluation: leaving the field is normal on that frame.
+    inside.graphics.setPosition(480 + 400, 270);
+    const beforeLeave = inside.graphics.x;
+    advance(0.5);
+    expect(inside.graphics.x - beforeLeave).toBeCloseTo(50, 5);
+  });
 
   it('AC1 — a player bullet overlapping an enemy destroys it via destroySelf and is consumed', async () => {
     const { scene } = await bootParked();
@@ -2084,6 +2125,54 @@ describe('GymFormationScene — power-up collection, effects and HUD (AH-0MU44M9
     expect(scene.isThornsAuraVisible()).toBe(false);
   });
 
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring is drawn only while the window is active', async () => {
+    const scene = await boot(layer('chrono', CLEAR));
+    const registry = scene.getEffectsRegistry();
+
+    scene.tick(0.01);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+
+    registry.applyCollect('chrono');
+    const ttl = registry.remaining('chrono') ?? 0;
+    expect(ttl).toBeGreaterThan(0);
+    scene.tick(0.01);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    // The shared tick retires the window; the ring clears on that frame.
+    scene.tick(ttl + 0.01);
+    expect(registry.isActive('chrono')).toBe(false);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring sits beneath gameplay, never takes input, and reuses one Graphics', async () => {
+    const scene = await boot(layer('chrono', CLEAR));
+    const player = scene.getPlayer()!;
+    const ring = scene.getChronoFieldRing()!;
+
+    // Ground-level field boundary: beneath the ship (depth 0) and bullets (3).
+    expect(ring.depth).toBeLessThan(player.depth);
+    expect(ring.depth).toBeLessThan(0);
+    expect(ring.input).toBeNull();
+
+    // Per-frame drawing reuses the one scene-owned Graphics (no allocation).
+    scene.getEffectsRegistry().applyCollect('chrono');
+    scene.tick(0.01);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+    scene.tick(0.01);
+    expect(scene.getChronoFieldRing()).toBe(ring);
+  });
+
+  it('AH-0MWWDSBSY0025AE6 — the Chrono ring is torn down on scene shutdown', async () => {
+    const scene = await boot(layer('chrono', CLEAR));
+    scene.getEffectsRegistry().applyCollect('chrono');
+    scene.tick(0.01);
+    expect(scene.isChronoFieldRingVisible()).toBe(true);
+
+    scene.events.emit(Phaser.Scenes.Events.SHUTDOWN);
+    expect(scene.isChronoFieldRingVisible()).toBe(false);
+    expect(scene.getChronoFieldRing()).toBeNull();
+  });
+
   it('AC4 — P5 applies a fire-rate boost only, leaving movement unchanged (gym parity)', async () => {
     const scene = await boot(layer('speed_boost', CLEAR));
     const player = scene.getPlayer()!;
@@ -2200,6 +2289,11 @@ describe('GymFormationScene — power-up collection, effects and HUD (AH-0MU44M9
 
     expect(registry.hasTeleport()).toBe(false);
     expect(registry.isPhased).toBe(true);
+    // Sequenced seam: the ship lands when the transit completes, not on the
+    // trigger frame (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).
+    (
+      scene as unknown as { _tickTeleportSequence(dt: number): void }
+    )._tickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
     expect(Math.hypot(player.x - beforeX, player.y - beforeY)).toBeGreaterThan(0);
     expect(player.x).toBeGreaterThanOrEqual(0);
     expect(player.x).toBeLessThanOrEqual(GAME_WIDTH);

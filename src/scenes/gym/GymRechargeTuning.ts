@@ -56,6 +56,8 @@ import { CombatScene } from '../core/CombatScene';
 import { gymBackgroundLevel } from './core/gymBackground';
 import type { SceneSetupState } from '../core/sceneSetup';
 import { advanceWrappingBullets } from '../core/bulletLifecycle';
+import { createChronoResolverFor } from '../core/chronoField';
+import { createBullet } from '../../entities/bulletUtils';
 import { WAVE_TIME_LIMIT_SECONDS } from '../core/waveTimeout';
 import { Player } from '../../entities/Player';
 import { ScoutBullet } from '../../entities/Scout';
@@ -270,19 +272,25 @@ export class GymRechargeTuning extends CombatScene<Raider, ScoutBullet, never> {
   tick(dt: number): void {
     if (!this.player) return;
 
+    // World slow-motion beat (parent AH-0MWW50H0B002U6XU, slice
+    // AH-0MWWDJCPS0005UQB): world consumers run at ¼ speed during grow;
+    // `_tickPlayer` applies the same factor internally and advances the
+    // teleport sequence at real time.
+    const wdt = dt * this.teleportTimeScale();
+
     // Shared player-control step: timers → multipliers → input → physics →
     // auto-fire (a no-op here).
     this._tickPlayer(dt);
 
     // Raider patrol / attack-run movement plus the live aim seam.
-    this._tickRaiders(dt);
+    this._tickRaiders(wdt);
 
     // Aimed fire only during a committed attack run, routed through the one
     // shared dispatcher.
     this._collectRaiderFire();
 
     // Enemy bullets through the shared projectile lifecycle.
-    this._advanceEnemyBullets(dt);
+    this._advanceEnemyBullets(wdt);
 
     // Automatic defence (Phase Shift / Teleport): feed live danger before
     // gating so an activation this frame protects this frame.
@@ -290,21 +298,21 @@ export class GymRechargeTuning extends CombatScene<Raider, ScoutBullet, never> {
 
     // Shared spawn presentation: grow each raider from 1 px while it is
     // spawn-protected, exactly as the game does.
-    this._updateSpawnAnimations(dt);
+    this._updateSpawnAnimations(wdt);
 
     // Hit response (bullets + bodies), gated by phase / shield.
     this._handleCollisions();
 
     // Invulnerability blink.
-    this._updateInvulnerability(dt);
+    this._updateInvulnerability(wdt);
 
     // Effect timers (including the shared store's recharge timers).
-    this.effectsRegistry.tick(dt);
+    this.effectsRegistry.tick(wdt);
 
     // Shared wave-timeout: detonate survivors, then refresh.
-    this._advanceWaveTimeout(dt);
+    this._advanceWaveTimeout(wdt);
     this._drawWaveTimeoutBar();
-    this._tickRespawnCountdown(dt);
+    this._tickRespawnCountdown(wdt);
 
     this.hud?.refresh();
   }
@@ -440,7 +448,18 @@ export class GymRechargeTuning extends CombatScene<Raider, ScoutBullet, never> {
   }
 
   private _advanceEnemyBullets(dt: number): void {
-    advanceWrappingBullets(this.raiderBullets, dt, GAME_WIDTH, GAME_HEIGHT);
+    // Chrono Field is a ship-centred field: only enemy bullets inside its
+    // inclusive radius are slowed, through the one shared resolver the game
+    // and every other bullet-advancing gym use (AH-0MX60PAWK006ZEBG, parent
+    // AH-0MWW5BI5C006WOI3). The resolver's per-bullet scale composes
+    // multiplicatively with the `wdt` teleport beat `tick` supplies.
+    advanceWrappingBullets(
+      this.raiderBullets,
+      dt,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      createChronoResolverFor(this.effectsRegistry, this.player),
+    );
   }
 
   // ── Shared combat-core hooks ─────────────────────────────────────
@@ -469,6 +488,36 @@ export class GymRechargeTuning extends CombatScene<Raider, ScoutBullet, never> {
   /** Live enemy bullets for the shared collision/teleport passes. */
   getEnemyBullets(): ScoutBullet[] {
     return this.raiderBullets.slice();
+  }
+
+  /**
+   * Test seam: pushes one generic raider bullet into flight so a scene test
+   * can measure its step deterministically (AH-0MX60PAWK006ZEBG). Not used by
+   * gameplay — real bullets come from `collectEnemyFire`.
+   */
+  spawnEnemyBullet(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+  ): ScoutBullet {
+    const { graphics } = createBullet({
+      scene: this,
+      color: 0xff4444,
+      size: 3,
+      x,
+      y,
+    });
+    const bullet: ScoutBullet = {
+      graphics,
+      color: 0xff4444,
+      vx,
+      vy,
+      lifetime: 1.5,
+      elapsed: 0,
+    };
+    this.raiderBullets.push(bullet);
+    return bullet;
   }
 
   /** Replaces the enemy-bullet collection after a shared collision pass. */

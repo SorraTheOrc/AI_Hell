@@ -867,10 +867,12 @@ hangar survives — that is what winning this hell looks like.
   defends each, each hex's **frontier aggression**, and the **ring depth**. A run's
   temporary in-run loadout still dies with the ship (middle-loop semantics
   unchanged), and — unlike B — the **ship that flew a hex battle is a
-  one-battle consumable** (parent AH-0MWL5PAP2001XYYF): its hull, the active
-  starting weapons and modifiers, and their bought permanent levels are spent
-  on **win or loss**, while every un-flown owned item and the free starter kit
-  survive. The hangar itself and the ring still never do.
+  one-battle consumable** (parent AH-0MWL5PAP2001XYYF): its hull and the active
+  starting weapons and modifiers are spent on **win or loss**, while its bought
+  permanent levels are **retained** — a battle spends **ownership only**, so a
+  normal-price re-purchase restores the retained level — and every un-flown
+  owned item and the free starter kit survive. The hangar itself and the ring
+  still never do.
 
 ### States
 
@@ -893,7 +895,14 @@ hangar survives — that is what winning this hell looks like.
   survive (Candidate B's rule, preserved).
 - **Partial progress:** a bad run still banks salvage from the checkpoints it
   reached, still **lowers that hex's aggression** (you killed defenders), and
-  still leaves a bot defending what is already held.
+  still leaves a bot defending what is already held. The shipped rule is exact:
+  a lost sortie caps the hex it attacked at `max(0, attackTimeAggression − 1)`
+  for the following tick — never below the campaign-level floor `0`, because a
+  hex already at `0` cannot be weakened — and the landing map announces it as
+  `HEX WEAKENED: <hex> AGG <from> → <to>`. It is a next-tick reading, not
+  persisted attrition: the cap rebalances no other hex, so that one tick's ring
+  total sits below the strength-derived budget by the cap's drop, and the next
+  redistribution restores the ring's strength-derived budget.
 - **Regression is possible and intended:** the frontier can **retake** a hex
   between runs, unless the player goes to the attacking neighbour and defeats
   it. Progress can therefore go backwards — the risk the ring creates — but the
@@ -906,7 +915,7 @@ hangar survives — that is what winning this hell looks like.
 | **Hangar (Candidate B)** | Salvage spend, unlock tree (hulls, starting weapons, modifiers, **power-ups**), **buy-to-upgrade** of an owned level-bearing weapon **or power-up**, active loadout | Medium |
 | **Salvage banking (Candidate B)** | Convert run rewards to a persistent balance at checkpoint moments; unbanked is lost on death | Small–Medium |
 | **Hex ring map** | A hex grid whose first **ring** (6 hexes) surrounds the hangar; ring-by-ring growth for later expansions | Small–Medium — data + a map screen + a ring generator |
-| **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
+| **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
 | **Defending bot assignment** | Leave a hull plus a **bot** in a hex; its **defence rating** carries the run's permanent upgrades at capture time — the hull rating plus the snapshot's contribution under the one formula `3 × armour + 2 × firepower + 2 × systems` (shipped weights) — never from a live battle | Small |
 | **Algorithmic defence resolution** | A taken hex falls or holds by comparing stored numbers (defender rating vs. attacking force × aggression) — **no simulated battle** | Small — a pure resolver |
 | **Ring-end hangar assault** | Capturing a ring's final hex resolves the AI's massed counter-attack from stored numbers (held-ring defender sum vs. the ring's aggression mass scaled by the same multiplier and jitter); a repel wins the ring, a fall resets the campaign — **no simulated battle** | Small — a second pure resolver over the same stored numbers |
@@ -925,8 +934,10 @@ hangar survives — that is what winning this hell looks like.
 
 > **Design of record — the hangar is the permanent-upgrade source (AH-0MWHW4ALS0039JFU).**
 > An already-owned **level-bearing weapon** can be bought up one permanent level
-> at a time with banked minerals/cores (`costToUpgrade`/`buyUpgrade` in
-> `src/core/hangarWar/hangarEconomy.ts`; GDD §8.2 *Buying permanent levels*).
+> at a time with banked **minerals only** (`costToUpgrade`/`buyUpgrade` in
+> `src/core/hangarWar/hangarEconomy.ts`; GDD §8.2 *Buying permanent levels*) —
+> an upgrade never spends cores, which stay the price of the build's
+> first-acquisition purchases.
 > This is the fleet's **persistent** upgrade path and it is distinct from the
 > run's **in-run** pickup/hold-full path, whose permanent component dies with
 > the ship. Two producer decisions fix the rule: the ceiling is the **one
@@ -957,7 +968,7 @@ rule over the region's holdings"): every between-sortie frontier tick pays the
 player for the hexes they still **hold**:
 
 ```
-hexIncome = Σ over ring.hexes where held: 10 × that hex's aggression
+hexIncome = Σ over ring.hexes where held: 20 × that hex's aggression
 ```
 
 (AH-0MWL8CDGN005878A.) The payout is read from the ring **after** the tick's
@@ -968,8 +979,9 @@ win bonus — the third persistent-mineral source. It is a single pure function
 economy, no wall clock and no new RNG draw**, so a replay reproduces it exactly
 and no new persisted field is needed (it derives from the already-stored `held`
 and `aggression`). The landing map announces a non-zero payout as
-`HEX INCOME BANKED: +N MINERALS` beside the win bonus. **`10 × aggression` is a
-balance knob**: at `10` a fully held ring 1 (`Σ aggression = 18`) pays `180`/tick,
+`HEX INCOME BANKED: +N MINERALS` beside the win bonus. **`20 × aggression` is a
+balance knob**: at `20` a fully held ring 1 (`Σ aggression = 17` after
+AH-0MWW28ET2002PNI8 lowered `hex-r1-1` to aggression 1) pays `340`/tick,
 well above the win bonus and the measured ~24-minerals-per-deployment anchor, so
 retuning it (a one-line change) is a separate balance follow-up.
 
@@ -1057,15 +1069,21 @@ replace storage behind the same injectable interface (§6.6).
   sortie** (a captured hex's grant owned from the next deployment, ring 1's
   grants entering ring 2; AH-0MW9QA2YC009PSF5), each ring's deployments ramp in
   aggression as the ring's hexes are captured and the no-fire levels 1–3 play
-  as authored. The ring-2 grind is **51.7 minutes** — 22.2 of measured
-  deployments, 24 between sorties, 5.5 of modelled retries (the six lost
+  as authored. The ring-2 grind is **60.3 minutes** — 28.6 of measured
+  deployments, 24 between sorties, 7.7 of modelled retries (the six lost
   attempts replaying their own measured length) and 0.0 of re-capture
-  (22.2 + 24 + 5.5 + 0.0 = 51.7) — so ring 2 reads **within-tolerance** of its
-  derived 60–180 window (±12 min, floor 48) with its rebalancing ruling live on
-  AH-0MWFDQCFV007BZE5; ring 1 measures **23.7 minutes** (10.4 of measured
-  deployments + 12 between sorties + 1.3 of modelled retries + 0.0 of
-  re-capture) and still **misses** the derived 30–90 window, 0.3 minutes under
-  its 24-minute tolerance floor (AH-0MWFDQ9EY004NO4X).
+  (28.6 + 24 + 7.7 + 0.0 = 60.3) — so ring 2 reads **in-window** of its
+  derived 60–180 window, 0.3 min above its floor, with its rebalancing ruling
+  live on AH-0MWFDQCFV007BZE5; ring 1 measures **27.8 minutes** (13.6 of
+  measured deployments + 12 between sorties + 2.2 of modelled retries + 0.0 of
+  re-capture) and sits **within-tolerance** of the derived 30–90 window, 2.2
+  minutes under its floor but above its 24-minute tolerance floor
+  (AH-0MWFDQ9EY004NO4X). Both figures were lifted by the game-faithful
+  kill-drop mineral economy in the harness (AH-0MWT5CRJ600382MS: the arena now
+  pays salvage for every wreck instead of a fixed 18-point field) and again by
+  hostile mineral **absorption** (AH-0MWT5CSF8003CFQF: a wreck re-drops the
+  minerals its killer swallowed); the older fixed-field measurement was
+  22.6 / 51.7 minutes.
   Ring *n* holds **6 × *n* hexes**, so every later ring takes progressively
   longer: the campaign is deliberately **extendable rather than finite**, and the
   growth comes from ring size rather than from repeating one fixed tune.
@@ -1123,13 +1141,13 @@ trade has to stay live; see *Effort and risk*).
   were attacked, which held, which fell, and what it would take to retake them
   — from the frontier-tick record the finished deployment hands over.
 - A **post-battle results dialog** over the paused map on every deployment
-  landing (parent AH-0MWMFGXD6005WTMN): it names the outcome
-  (`VICTORY`/`DEFEAT`) and the run's final score and, on a victory, itemises
-  every reward that was **actually paid** — salvage banked, any granted
-  weapon/upgrade, any special-mission reward, any contract and/or cache bonus
-  and the banked win bonus, each only when paid; on a defeat it summarises the
-  target hex boss's authored **strengths and weaknesses**, the grant the player
-  did not claim and the unbanked salvage that was **forfeited**. The single
+  landing (parent AH-0MWMFGXD6005WTMN): it names the outcome in sentence case
+  (`Victory`/`Defeat`) and the run's final score and, on a victory, itemises
+  every reward that was **actually paid** — salvage banked, the technology
+  recovered, any special-mission reward, any contract and/or cache bonus and
+  the banked win bonus, each only when paid; on a defeat it summarises only the
+  target hex boss's authored **strengths and weaknesses** (the unclaimed grant
+  and forfeited salvage rows were removed). The single
   source of the dialog text is the pure builder `buildSortieResultView`
   (`src/core/hangarWar/sortieResult.ts`) and the overlay that draws it is
   `HexCombatResultScene` (launch → pause → `onDismiss` → resume, the shipped
@@ -1239,7 +1257,12 @@ publishes the chosen hex's boss and its authored strengths/weaknesses as a
 against that boss, **display only** — the mechanical matchup is
 AH-0MWL5376H001WJFZ's, never a second combat rule. Because the screen is the one
 shared model the game and `GymHangar` render (the gym read-only), the marks can
-never drift between them (AH-0MWMT4STK001PSK4).
+never drift between them (AH-0MWMT4STK001PSK4). The mark's colour and backing
+tint follow the row's **own available action** (AH-0MWOQSV7P002IC5Y): a `buyable`
+purchase row, an `upgradable` upgrade row and every `LOADOUT` weapon are
+highlighted, while a row the player cannot act on now (`NEED … min`, `RING n`,
+`MAX`) keeps its `▲`/`▼` tag and price/shortfall but renders as an ordinary row —
+so the intel never promises a purchase the player cannot make.
 
 Going **beyond** strategic weapon grants is **out of scope for the MVP**. The
 ideas below are recorded so the loop has room to grow; one mitigation
@@ -1344,7 +1367,9 @@ shipped build:
 - **Two prices, one table.** A new weapon kind pays the catalogue's purchase price
   and enters at level 1; an already-carried weapon rises one level for the
   separate, authored **per-level** upgrade price (`BOT_WEAPON_UPGRADE_PRICES`,
-  producer Q9 = B), so the two prices tune independently.
+  producer Q9 = B), so the two prices tune independently. The per-level rows are
+  **minerals-only** (cores stay the first-acquisition price); spending is
+  otherwise from the hangar wallet.
 - **Spend from the hangar wallet, never the fleet.** A purchase spends exactly
   the displayed price from `HangarState.bankedMinerals`/`bankedCores`; the
   bot gets the entry, the fleet does not (no owned-set change, no active

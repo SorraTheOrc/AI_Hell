@@ -354,7 +354,22 @@ npm run ring-timing -- --json --out docs/dev/ring-timing-baseline.json
 
 # one ring, one line, one seed
 npm run ring-timing -- --ring 2 --strategy grind --seed 7
+
+# the one-level income view: per-deployment income, unlock pace and the
+# divergence probes the guard re-measures (artifact below)
+npm run ring-timing -- --one-level --income-out docs/dev/one-level-income-baseline.json
 ```
+
+The same driver also measures the shipped five-wave sortie's **per-deployment
+income** (`AH-0MWCOWTOR00994NA`, ruled by **AH-0MWT5CTCO009MJ24**). The
+committed artifact
+[`docs/dev/one-level-income-baseline.json`](./dev/one-level-income-baseline.json)
+carries the measured income and unlock pace for both rings and lines (seeds
+1–3) plus two **divergence probes** — one sortie per ring on seed 1, the ring
+opener — that `ringTiming.test.ts` re-derives from the authored ring data and
+re-measures, so a changed arena, bot or mineral model cannot leave a stale
+committed measurement. GDD §8.2 *Measured per-deployment income* quotes the
+figures and records the ruling.
 
 ### What is measured
 
@@ -403,11 +418,16 @@ item list:
   `src/data/weapons.csv` row bar the documented `cannon` exclusion, and its
   build-time guards fail closed on an authored weapon grant with no entry, so a
   granted weapon is owned **and** deployable — ring 2's `arc`, `broadside`,
-  `dual`, `nova` and `rapid` grants included. A grant that intentionally carries
-  no run stat is on the short effect-free allowlist (`armour-plating`,
-  `systems-upgrade`, `firepower-up`); the `resolveHexGrant`
-  "catalogue does not itemise" fallback remains only as defence-in-depth for a
-  hypothetical future uncatalogued grant (a `hull-9`) — it is no longer a path a
+  `dual`, `nova` and `rapid` grants included. Ring 2's three
+  `armour-plating`, `systems-upgrade` and `firepower-up` grants are named,
+  grant-only catalogue modifiers whose single `hull-upgrade` effect adds a level
+  to a hull stat bucket, read from ownership and folded into the one
+  player-strength rating (so capturing one raises the fleet's rating by that
+  bucket's weight — 3 for armour, 2 for firepower, 2 for systems, +7 for all
+  three, which ring 2's aggression-band capacity absorbs without retuning); the
+  effect-free allowlist is now empty. The
+  `resolveHexGrant` "catalogue does not itemise" fallback remains only as
+  defence-in-depth for a hypothetical future uncatalogued grant (a `hull-9`) — it is no longer a path a
   weapon grant can take.
 
 The loadout changes the run's **starting** state only: the aggression model, the
@@ -449,9 +469,13 @@ are exposed and the ring is not secured.
 > `truncateCampaignForDeployment` (`DEPLOYMENT_WAVE_COUNT = 5`), measured at the
 > wave-5 composition clear; the mini-boss encounter's own duration is not
 > simulated (documented fidelity gap). The grind verdicts are re-rated against
-> the re-authored per-hex budget: ring 1 reads `missed`, ring 2
-> `within-tolerance`, each re-ruled by the linked rebalancing items
-> AH-0MWFDQ9EY004NO4X (ring 1) and AH-0MWFDQCFV007BZE5 (ring 2).
+> the re-authored per-hex budget: both rings read `within-tolerance`, each
+> re-ruled by the linked rebalancing items AH-0MWFDQ9EY004NO4X (ring 1) and
+> AH-0MWFDQCFV007BZE5 (ring 2). The arena also models the shipped game's
+> kill-drop mineral economy (AH-0MWT5CRJ600382MS), which pays salvage for every
+> wreck, plus hostile mineral absorption (AH-0MWT5CSF8003CFQF), which re-drops
+> the swallowed count — both lifted the grind lines without touching a window or
+> the budget.
 
 Committed evidence:
 [`docs/dev/ring-timing-baseline.json`](./dev/ring-timing-baseline.json)
@@ -459,36 +483,39 @@ Committed evidence:
 
 | Ring | Line | Per-deployment (mean) | Total (mean, min–max) | Losses | Expected losses | Budget |
 |---|---|---|---|---|---|---|
-| 1 (6 hexes) | grind | 10.42 min | **23.7 min** (23.5–23.9) | 3.0 | 3.0 | 30–90 min · **missed** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | 13.59 min | **27.8 min** (26.5–29.0) | 3.0 | 3.0 | 30–90 min · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | 0.21 min | **10.2 min** (9.4–10.9) | 1.0 | 4.5 | not applicable (ring not secured) |
-| 2 (12 hexes) | grind | 22.18 min | **51.7 min** (50.8–52.5) | 6.0 | 6.0 | 60–180 min · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
-| 2 (12 hexes) | rush | 0.43 min | **21.5 min** (19.8–24.9) | 1.0 | 8.7 | not applicable (ring not secured) |
+| 2 (12 hexes) | grind | 28.62 min | **60.3 min** (52.9–69.7) | 6.0 | 6.0 | 60–180 min · **in-window** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | rush | 0.48 min | **22.1 min** (19.1–24.4) | 1.0 | 8.7 | not applicable (ring not secured) |
 
 The **Per-deployment (mean)** column is the artifact's
 `summary.deploymentMinutes.mean` for that ring and line — the measured arena
 time of a single one-level deployment, which is what the retry term replays and
 what the grind totals are built from. It is deliberately **not** the ring total
-(that is the next column): ring 2 grind is 22.18 min of measured deployments
-plus 24 min of modelled between-sortie visits plus 5.50 min of modelled retries
+(that is the next column): ring 2 grind is 28.62 min of measured deployments
+plus 24 min of modelled between-sortie visits plus 7.72 min of modelled retries
 (six losses replaying their own measured length) plus 0.0 min of re-capture,
-which sums to the 51.7 min total.
+which sums to the 60.3 min total.
 
 Reading the baseline:
 
 - **The verdicts are re-rated against the per-hex budget.** The per-level arena
 honours each wave's `shootEnabled` gate (AH-0MWFDQ9EY004NO4X), so the levels
 1–3 opening is the no-fire sortie it is in the game: the weaker hexes are
-captured and the firing tail is lost. Ring 1 grind measures **23.7 min** and
-**misses** the derived 30–90 window (0.3 min under the 24-minute tolerance
-floor), while ring 2 grind **51.7 min** sits **within-tolerance** of the
-derived 60–180 window (the ±12-minute tolerance floor is 48 min).
+captured and the firing tail is lost. Since the arena began modelling the
+shipped game's kill-drop mineral economy (AH-0MWT5CRJ600382MS), every wreck pays
+salvage, so the firing tail shortens: ring 1 grind measures **27.8 min** and
+sits **within-tolerance** of the derived 30–90 window (2.2 min under the window
+floor, above the 24-minute tolerance floor), while ring 2 grind **60.3 min**
+sits **in-window** of the derived 60–180 window (0.3 min above the window
+floor).
 The budget assertion states a **10 %
 tolerance** of each window's width (±6 min for ring 1, ±12 min for ring 2).
 Each verdict is re-computed by the harness and re-ruled by its own linked
 rebalancing item — **AH-0MWFDQ9EY004NO4X** (ring 1) and
 **AH-0MWFDQCFV007BZE5** (ring 2) — never re-worded.
-- **The playstyle trade is real.** The rush line is **faster** (10.2 vs 23.7 min
-for ring 1; 21.5 vs 51.7 min for ring 2) but **riskier** — it leaves five (ring
+- **The playstyle trade is real.** The rush line is **faster** (10.2 vs 27.8 min
+for ring 1; 22.1 vs 60.3 min for ring 2) but **riskier** — it leaves five (ring
 1) / eleven (ring 2) hexes exposed (≈3.5 / 7.7 expected retakes), forfeits the
 salvage of its failed attempts and does not secure the ring, while the grind
 secures it. Neither line dominates.

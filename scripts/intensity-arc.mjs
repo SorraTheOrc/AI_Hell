@@ -7,7 +7,9 @@
  * §7.5 anchor, owns the **single** band/target config object the promo arc is
  * planned from, and turns that corpus into the ordered, non-overlapping
  * footage windows of the arc (`planIntensityArc`) with the inter-window fade
- * overlap compensated so the **rendered** timeline delivers the 34 s arc.
+ * overlap compensated — rounded up to the planner's sample grid — so the
+ * **rendered** timeline delivers the 34 s arc (at most one sample step longer
+ * for an off-grid fade).
  * `.otio` emission is the following slice; it consumes the plan and the totals
  * here (in particular `planTotals`) rather than re-deriving anything.
  *
@@ -410,6 +412,70 @@ function defaultWarn(message) {
 }
 
 /**
+ * Resamples one capture's series onto a uniform grid at `sampleRateHz`.
+ *
+ * A recorded series declares a nominal rate but its samples jitter and drop:
+ * the `capture-output` corpus runs at a ~100–305 ms median delta against a
+ * declared 10 Hz. The planner reasons in whole sample steps, so it needs a
+ * uniform grid; raw uneven times make it over-size windows and shatter runs
+ * (AH-0MX0Q680V00951NR). Linear interpolation onto the declared grid restores
+ * the invariant. A gap wider than one dropped sample at the series' own
+ * cadence (2.5 × the median delta) is treated as missing footage: the grid
+ * point is emitted out of band (intensity 0) so a run still breaks rather than
+ * inventing action across a hole.
+ *
+ * @param {ReadonlyArray<{ t: number, intensity: number, smoothed?: number }>} samples
+ * @param {number} sampleRateHz
+ * @returns {Array<{ t: number, intensity: number, smoothed: number }>}
+ */
+function resampleSeries(samples, sampleRateHz) {
+  const stepMs = 1000 / sampleRateHz;
+  const ordered = (Array.isArray(samples) ? samples : [])
+    .filter(
+      (sample) =>
+        Number.isFinite(Number(sample?.t)) &&
+        Number.isFinite(Number(sample?.intensity)),
+    )
+    .map((sample) => ({
+      t: Number(sample.t),
+      intensity: Number(sample.intensity),
+      smoothed: Number.isFinite(Number(sample?.smoothed))
+        ? Number(sample.smoothed)
+        : Number(sample.intensity),
+    }))
+    .sort((left, right) => left.t - right.t);
+  if (ordered.length === 0) return [];
+  if (ordered.length === 1) return [{ ...ordered[0] }];
+
+  const maxGapMs = Math.ceil(effectiveStepMs(ordered, stepMs) * 2.5);
+  const startT = ordered[0].t;
+  const endT = ordered[ordered.length - 1].t;
+  const count = Math.floor((endT - startT) / stepMs) + 1;
+
+  /** @type {Array<{ t: number, intensity: number, smoothed: number }>} */
+  const grid = [];
+  let index = 0;
+  for (let step = 0; step < count; step += 1) {
+    const t = startT + step * stepMs;
+    while (index < ordered.length - 1 && ordered[index + 1].t <= t) index += 1;
+    const left = ordered[index];
+    const right = ordered[Math.min(index + 1, ordered.length - 1)];
+    if (right.t - left.t > maxGapMs) {
+      grid.push({ t, intensity: 0, smoothed: 0 });
+      continue;
+    }
+    const span = right.t - left.t;
+    const fraction = span > 0 ? (t - left.t) / span : 0;
+    grid.push({
+      t,
+      intensity: left.intensity + (right.intensity - left.intensity) * fraction,
+      smoothed: left.smoothed + (right.smoothed - left.smoothed) * fraction,
+    });
+  }
+  return grid;
+}
+
+/**
  * Loads the usable captures for the arc from a list of candidate clips.
  *
  * For each candidate (a `.webm` path or a capture stem) the ingest derives the
@@ -492,6 +558,12 @@ export function loadIntensityCorpus(candidates, options = {}) {
       skip('sample-less', `series ${seriesFileName} has no sample with a usable intensity.`);
       continue;
     }
+    const captureRate = Number.isFinite(parsed.header?.sampleRateHz)
+      ? Number(parsed.header.sampleRateHz)
+      : sampleRateHz;
+    // Normalise the recorded cadence onto the declared grid so the index-based
+    // planner reasons in real whole steps (AH-0MX0Q680V00951NR).
+    const uniformSamples = resampleSeries(samples, captureRate);
 
     let anchorText;
     try {
@@ -538,10 +610,8 @@ export function loadIntensityCorpus(candidates, options = {}) {
         seriesFileName,
         anchorFileName,
         header: parsed.header,
-        sampleRateHz: Number.isFinite(parsed.header?.sampleRateHz)
-          ? Number(parsed.header.sampleRateHz)
-          : sampleRateHz,
-        samples,
+        sampleRateHz: captureRate,
+        samples: uniformSamples,
         anchor,
         offsetMs,
         /** Map one of this capture's series times onto its video timeline. */
@@ -564,14 +634,64 @@ export function loadIntensityCorpus(candidates, options = {}) {
 }
 
 /**
+ * The cadence a recorded series was **actually** sampled at, in milliseconds.
+ *
+ * The series header declares a nominal `sampleRateHz`, but recorded runs jitter
+ * and drop samples: the `capture-output` corpus has a ~137 ms median
+ * inter-sample delta against a declared 10 Hz, with single dropped samples
+ * producing ~276 ms gaps. Pacing a run detector by the nominal rate therefore
+ * shatters real plateaus into fragments, so the effective cadence is the median
+ * positive delta. Falls back to the declared step when the series has no usable
+ * delta.
+ *
+ * @param {ReadonlyArray<{ t?: number }>} samples
+ * @param {number} declaredStepMs
+ * @returns {number}
+ */
+function effectiveStepMs(samples, declaredStepMs) {
+  const times = (Array.isArray(samples) ? samples : [])
+    .map((sample) => Number(sample?.t))
+    .filter((time) => Number.isFinite(time))
+    .sort((left, right) => left - right);
+  const deltas = [];
+  for (let index = 1; index < times.length; index += 1) {
+    const delta = times[index] - times[index - 1];
+    if (delta > 0) deltas.push(delta);
+  }
+  if (deltas.length === 0) return declaredStepMs;
+  deltas.sort((left, right) => left - right);
+  const median = deltas[Math.floor(deltas.length / 2)];
+  return Math.max(declaredStepMs, median);
+}
+
+/**
+ * Gap tolerance, in milliseconds, for run detection.
+ *
+ * A run may bridge a **single** dropped sample at the series' real cadence
+ * (2 × the median delta) but never **two** consecutive drops (3 × the median
+ * delta): the 2.5 × multiplier sits between those with headroom for jitter, so
+ * a one-sample hole no longer splits a genuine plateau while a real band exit
+ * still does.
+ *
+ * @param {ReadonlyArray<{ t?: number }>} samples
+ * @param {number} sampleRateHz
+ * @returns {number}
+ */
+function runGapToleranceMs(samples, sampleRateHz) {
+  const declaredStepMs = 1000 / sampleRateHz;
+  return Math.ceil(effectiveStepMs(samples, declaredStepMs) * 2.5);
+}
+
+/**
  * The longest **contiguous** run, in seconds, during which the series stays
  * inside `band` — the shared run-length primitive used by the shortfall
  * diagnosis here and by window assembly in the follow-up slice.
  *
  * A run covers `(lastT − firstT) + oneSampleInterval`, so a contiguous
- * plateau of N samples at the series cadence measures `N × step` seconds; a
- * gap larger than 1.5 sample intervals (a dropped/absent sample) breaks the
- * run rather than bridging it. Only samples with a finite `t` and `intensity`
+ * plateau of N samples at the series cadence measures `N × step` seconds. A
+ * gap larger than the cadence-derived tolerance (:func:`runGapToleranceMs`)
+ * breaks the run rather than bridging it — one dropped sample is tolerated, two
+ * consecutive drops are not. Only samples with a finite `t` and `intensity`
  * can join a run.
  *
  * @param {{ min: number, max?: number | null }} band
@@ -584,7 +704,7 @@ export function longestWindowSeconds(band, samples, options = {}) {
   const sampleRateHz =
     Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_INTENSITY_ARC_CONFIG.sampleRateHz;
   const stepMs = 1000 / sampleRateHz;
-  const gapToleranceMs = stepMs * 1.5;
+  const gapToleranceMs = runGapToleranceMs(samples, sampleRateHz);
 
   let best = 0;
   /** @type {number | null} */
@@ -698,7 +818,8 @@ function compareClipNaturalOrder(a, b) {
  */
 function captureBandRuns(capture, band, sampleRateHz) {
   const stepSeconds = 1 / sampleRateHz;
-  const gapToleranceSeconds = stepSeconds * 1.5;
+  const gapToleranceSeconds =
+    runGapToleranceMs(capture?.samples ?? [], sampleRateHz) / 1000;
   const offsetMs = Number(capture?.offsetMs);
   const toVideoSeconds = (seriesMs) => {
     // Deliberately **unclamped**: a sample recorded before `capture_started`
@@ -1019,6 +1140,34 @@ function windowDurationSeconds(window, stepSeconds) {
 }
 
 /**
+ * The footage extent of a capture: the video time of its last series sample.
+ *
+ * This is the only media extent known offline — the promo never probes the
+ * clip — so the `.otio` writer declares it as the media reference's
+ * `available_range` (AH-0MX6DN1KH003XTW6). Series times are joined through the
+ * capture's own offset, **unclamped** exactly as the run builder does, so the
+ * extent describes real footage and never the window cut from it.
+ *
+ * @param {IntensityArcCapture} capture
+ * @returns {number} whole seconds on the capture's video timeline.
+ */
+function captureFootageSeconds(capture) {
+  const offsetMs = Number(capture?.offsetMs);
+  const toVideoSeconds = (seriesMs) => {
+    if (Number.isFinite(offsetMs)) return (seriesMs - offsetMs) / 1000;
+    if (typeof capture?.videoTimeMs === 'function') return capture.videoTimeMs(seriesMs) / 1000;
+    return seriesMs / 1000;
+  };
+  let extent = 0;
+  for (const sample of Array.isArray(capture?.samples) ? capture.samples : []) {
+    const seriesMs = Number(sample?.t);
+    if (!Number.isFinite(seriesMs)) continue;
+    extent = Math.max(extent, toVideoSeconds(seriesMs));
+  }
+  return roundSeconds(extent);
+}
+
+/**
  * Grows one window by up to `amountSeconds` of extra footage, **end edge
  * first**, staying inside its own run piece (so it can never overlap another
  * window or leave the band).
@@ -1064,14 +1213,39 @@ function growWindowBy(window, amountSeconds, sampleRateHz) {
 }
 
 /**
+ * Rounds a seconds value **up** to the nearest whole sample step.
+ *
+ * The planner can only grow windows in whole samples, so a compensation demand
+ * that is not a whole number of steps must be absorbed by rounding the demand
+ * up — never by delivering a shorter arc (AH-0MWXJKONT0059CT6).  The epsilon
+ * matters: an on-grid total such as 3 × 0.4 s evaluates to `1.2000000000000002`,
+ * whose quotient would otherwise round up to 13 samples; subtracting the
+ * module's time epsilon snaps it back to 12 while a genuine sub-step residual
+ * still rounds up.
+ *
+ * @param {number} seconds
+ * @param {number} stepSeconds
+ * @returns {number} the smallest whole number of sample steps that covers
+ *   `seconds`.
+ */
+function roundUpToSampleGrid(seconds, stepSeconds) {
+  const samples = Math.ceil((seconds - TIME_EPSILON) / stepSeconds);
+  return Math.max(seconds, samples * stepSeconds);
+}
+
+/**
  * Distributes the inter-window fade overlap across the planned windows so the
  * **rendered** timeline delivers the arc's targets.
  *
  * `vidc` cross-fades consecutive clips, so `n` windows render
  * `Σ durations − (n − 1) × fadeSeconds` seconds (parent item assumption 3).
- * The planner therefore adds exactly `(n − 1) × fadeSeconds` of footage: the
- * extra is shared evenly, in arc order, by growing each window into the slack
- * of its own contiguous in-band run (end edge first).
+ * The planner therefore adds *at least* `(n − 1) × fadeSeconds` of footage:
+ * the compensation demand is quantised up to the nearest whole sample step
+ * (derived from `config.sampleRateHz`), so a fade whose total overlap is off
+ * the sample grid is rounded up to the next step — the planner never delivers
+ * a quieter (shorter) arc.  The extra footage is shared evenly, in arc order,
+ * by growing each window into the slack of its own contiguous in-band run
+ * (end edge first).
  *
  * @returns {number} the extra footage the plan could not accommodate (0 when
  *   the compensation was applied in full).
@@ -1081,11 +1255,16 @@ function compensateFadeOverlap(windows, config) {
   if (extraSeconds <= TIME_EPSILON) return 0;
 
   const stepSeconds = 1 / config.sampleRateHz;
-  let remaining = extraSeconds;
+  // Quantise the demand up to the sample grid so the loop never drops a
+  // sub-step remainder (AH-0MWXJKONT0059CT6).  The planner can only absorb
+  // whole sample steps, so any fractional remainder must be absorbed by
+  // rounding the *demand* up — never by delivering less than the target arc.
+  const roundedCompensation = roundUpToSampleGrid(extraSeconds, stepSeconds);
+  let remaining = roundedCompensation;
   // One sample per window per pass, so the extra footage is shared evenly in
   // arc order (an uneven remainder lands on the earlier bands). The pass bound
   // is the sample count needed plus a window's worth of no-progress passes.
-  const maxPasses = Math.ceil(extraSeconds / stepSeconds) + windows.length + 8;
+  const maxPasses = Math.ceil(roundedCompensation / stepSeconds) + windows.length + 8;
   let passes = 0;
   while (remaining > TIME_EPSILON && passes < maxPasses) {
     passes += 1;
@@ -1145,8 +1324,10 @@ function formatSeconds(value) {
  *   capture (an `.otio` `source_range` is per clip);
  * - window edges are nudged to local `smoothed` minima within
  *   `config.edgeNudgeSeconds`;
- * - the fade overlap is compensated so the rendered total is the arc's 34 s,
- *   not 34 s minus the overlaps;
+ * - the fade overlap is compensated so the rendered total reaches the arc's
+ *   34 s, not 34 s minus the overlaps; the compensation is quantised **up**
+ *   to the sample grid, so an off-grid fade total renders within one sample
+ *   step of the target rather than below it (AH-0MWXJKONT0059CT6);
  * - ties resolve by clip natural order, then earliest `t`, so the plan is
  *   reproducible byte-for-byte from the same inputs.
  *
@@ -1219,10 +1400,19 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
       (total, window) => total + windowDurationSeconds(window, stepSeconds),
       0,
     );
+    // The demand was already rounded up to the sample grid inside
+    // compensateFadeOverlap (AH-0MWXJKONT0059CT6), so any remainder here is a
+    // genuine footage shortage — the windows simply cannot grow enough even
+    // for the quantised demand.  Name the rounded demand and the step so the
+    // diagnosis points at the planner's quantisation, not at the footage.
+    const rawCompensation = Math.max(0, (nudged.length - 1) * config.fadeSeconds);
+    const roundedCompensation = roundUpToSampleGrid(rawCompensation, stepSeconds);
     throw new IntensityArcShortfallError(
       `Intensity arc cannot deliver the ${planTargetSeconds(config)}s rendered arc: ` +
         `the selected windows leave only ${formatSeconds(footageSeconds)} of footage, ` +
-        `which cannot absorb the ${formatSeconds(uncompensated)} inter-window fade compensation that remains. ` +
+        `which cannot absorb the sample-step-quantised fade compensation of ` +
+        `${formatSeconds(roundedCompensation)} (rounded up to the ${config.sampleRateHz} Hz / ` +
+        `${formatSeconds(stepSeconds)} sample grid). ` +
         'Re-capture longer runs of the arc bands, or lower DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds.',
       [],
     );
@@ -1233,9 +1423,22 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
     return Object.freeze({
       band: /** @type {IntensityArcBandName} */ (window.band),
       sourceStem: String(window.capture?.stem ?? ''),
+      // The renderable clip the window is cut from: the candidate when it is a
+      // `.webm` (e.g. `<stem>.seekable.webm`, the duration-bearing remux), else
+      // `<stem>.webm` (a bare-stem capture). AH-0MX0RJJJ7003C44O.
+      sourceClip: /\.webm$/i.test(String(window.capture?.clip ?? ''))
+        ? String(window.capture.clip)
+        : `${String(window.capture?.stem ?? '')}.webm`,
       inSeconds: startSeconds,
       durationSeconds: roundSeconds(windowDurationSeconds(window, stepSeconds)),
       videoTimeSeconds: startSeconds,
+      // The whole source clip's known extent, so the `.otio` writer can declare
+      // the media's `available_range` without ever restating the window as the
+      // whole media (AH-0MX6DN1KH003XTW6).
+      sourceDurationSeconds: Math.max(
+        roundSeconds(startSeconds + windowDurationSeconds(window, stepSeconds)),
+        captureFootageSeconds(window.capture),
+      ),
     });
   });
 }
@@ -1243,6 +1446,12 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
 /**
  * Summarises a plan: delivered footage, the rendered total (footage minus the
  * inter-window fade overlaps) and the per-band delivered seconds.
+ *
+ * When the fade overlap is off the planner's sample grid the compensation is
+ * rounded **up**, so `renderedSeconds` may exceed the arc target by less than
+ * one sample step (AH-0MWXJKONT0059CT6).  `footageSeconds` and `fadeSeconds`
+ * stay individually truthful — only the rounded-up compensation shows up as
+ * extra footage.
  *
  * The planner's own totals, not a re-derivation: the CLI's `--dry-run` output
  * and the `.otio` metadata both quote this, so the numbers a producer reads are

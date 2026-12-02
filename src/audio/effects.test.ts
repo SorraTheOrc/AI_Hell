@@ -20,6 +20,11 @@ import * as effects from './effects';
 import { MAX_CONCURRENT_CUE_VOICES } from './cueVoiceLimiter';
 import { HOLD_FULL_FIRE_VOLUME_SCALE } from '../core/rules';
 import {
+  DEFAULT_SETTINGS,
+  SETTINGS_STORAGE_KEY,
+  saveSettings,
+} from '../core/settingsStore';
+import {
   CUE_MANIFEST,
   RETIRED_CUES,
   assetUrlFor,
@@ -488,6 +493,64 @@ describe('volume and mute', () => {
     effects.setSfxMuted(true);
     expect(recording.volumes).toEqual([0.4]);
     expect(recording.mutes).toEqual([true]);
+  });
+});
+
+// ── 2b. Persisted audio settings applied at boot (AH-0MX59DO6L001HH5E) ──
+//
+// The defect: `SettingsScene.create()` was the only caller of the volume/mute
+// setters, so a returning player who had muted the game still heard SFX until
+// they opened Settings. These cases pin the boot apply (`installGameAudio`) and
+// the shared helper as the one seam both entry points use.
+
+describe('persisted audio settings applied at boot (AH-0MX59DO6L001HH5E)', () => {
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('applyPersistedAudioSettings applies the stored volume and mute', () => {
+    saveSettings({ ...DEFAULT_SETTINGS, sfxVolume: 0.35, sfxMuted: true });
+
+    effects.applyPersistedAudioSettings();
+
+    expect(recording.volumes).toEqual([0.35]);
+    expect(recording.mutes).toEqual([true]);
+  });
+
+  it('installGameAudio — the boot hook — applies the stored settings', () => {
+    saveSettings({ ...DEFAULT_SETTINGS, sfxVolume: 0.3, sfxMuted: true });
+
+    effects.installGameAudio(null);
+
+    expect(recording.volumes).toEqual([0.3]);
+    expect(recording.mutes).toEqual([true]);
+  });
+
+  it('defaults: with no stored settings the provider is left full and unmuted', () => {
+    window.localStorage.clear();
+
+    effects.applyPersistedAudioSettings();
+
+    expect(recording.volumes).toEqual([1]);
+    expect(recording.mutes).toEqual([false]);
+  });
+
+  it('corrupt storage falls back to the defaults and never throws', () => {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, '{not valid json');
+
+    expect(() => effects.applyPersistedAudioSettings()).not.toThrow();
+    expect(recording.volumes).toEqual([1]);
+    expect(recording.mutes).toEqual([false]);
+  });
+
+  it('is a safe no-op without an AudioContext (headless)', () => {
+    delete (window as unknown as { AudioContext?: unknown }).AudioContext;
+    delete (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext;
+    effects._resetAudioContextForTests();
+    saveSettings({ ...DEFAULT_SETTINGS, sfxVolume: 0.2, sfxMuted: true });
+
+    expect(() => effects.installGameAudio(null)).not.toThrow();
+    expect(effects.getAudioContext()).toBeNull();
   });
 });
 

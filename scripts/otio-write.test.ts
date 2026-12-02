@@ -162,18 +162,16 @@ describe('.otio writer — document shape (AH-0MWPD4U3M003YG5M)', () => {
     expect(track.OTIO_SCHEMA).toBe(OTIO_SCHEMA_LABELS.track);
     expect(track.kind).toBe('Video');
     expect(track.enabled).toBe(true);
-    // One clip per window, in arc order, each followed by a zero-length Cut.
+    // One clip per window, in arc order, each join declared as a dissolve.
     const clips = clipsOf(document);
     expect(
       clips.map((clip) => (clip.metadata.vidc as { intensity_band?: string } | undefined)?.intensity_band),
     ).toEqual(plan.map((cut) => cut.band));
     expect(clips).toHaveLength(plan.length);
-    const cuts = transitionsOf(document);
-    expect(cuts).toHaveLength(plan.length);
-    for (const transition of cuts) {
-      expect(transition).toMatchObject({ transition_type: 'Cut', enabled: true });
-      expect(transition.in_offset).toEqual({ OTIO_SCHEMA: 'RationalTime.1', rate: 30, value: 0 });
-      expect(transition.out_offset).toEqual({ OTIO_SCHEMA: 'RationalTime.1', rate: 30, value: 0 });
+    const joins = transitionsOf(document);
+    expect(joins).toHaveLength(plan.length - 1);
+    for (const transition of joins) {
+      expect(transition).toMatchObject({ transition_type: 'dissolve', enabled: true });
     }
   });
 
@@ -190,8 +188,6 @@ describe('.otio writer — document shape (AH-0MWPD4U3M003YG5M)', () => {
       expect(range.duration.rate).toBe(30);
       expect(range.start_time.value).toBe(Math.round(cut.inSeconds * 30));
       expect(range.duration.value).toBe(Math.round(cut.durationSeconds * 30));
-      // Mirrored as the available range: the whole window is available.
-      expect(clips[index]!.media_reference.available_range).toEqual(range);
       expect(clips[index]!.active_media_reference_key).toBe('DEFAULT_MEDIA');
     }
   });
@@ -272,6 +268,99 @@ describe('.otio writer — document-relative media (AH-0MWPD4U3M003YG5M)', () =>
     expect(isMediaBasename('/abs/a.webm')).toBe(false);
     expect(isMediaBasename('..')).toBe(false);
     expect(isMediaBasename('')).toBe(false);
+  });
+});
+
+describe('.otio writer — clip bounds reach vidc (AH-0MX6DN1KH003XTW6)', () => {
+  it('describes the known media extent as the available range, never the window', () => {
+    const plan = plannedArc();
+    const clips = clipsOf(buildOtioDocument(plan));
+
+    for (const [index, cut] of plan.entries()) {
+      const range = clips[index]!.source_range;
+      const available = clips[index]!.media_reference.available_range;
+      expect(available).not.toBeNull();
+      // The media starts at its first frame...
+      expect(available!.start_time.value).toBe(0);
+      // ...and spans the footage the series describes (the plan window's
+      // `sourceDurationSeconds`), not the window the planner cut from it.
+      expect(available!.duration.value).toBe(
+        Math.round(cut.sourceDurationSeconds * DEFAULT_OTIO_RATE),
+      );
+      // vidc reads `source_range === available_range` as "the clip spans its
+      // whole source" and renders the file untrimmed, so a trimmed window must
+      // never restate its own range as the media extent.
+      expect(available).not.toEqual(range);
+      expect(range.start_time.value + range.duration.value).toBeLessThanOrEqual(
+        available!.duration.value,
+      );
+    }
+  });
+
+  it('bounds a window that starts at frame 0 too', () => {
+    const plan = plannedArc();
+    // The synthetic arc opens the medium band at 0 s: with no media extent a
+    // zero in point is the one window vidc cannot tell from an untrimmed clip.
+    const zeroStart = plan.findIndex((cut) => cut.inSeconds === 0);
+    expect(zeroStart).toBeGreaterThanOrEqual(0);
+    const clip = clipsOf(buildOtioDocument(plan))[zeroStart]!;
+
+    expect(clip.source_range.start_time.value).toBe(0);
+    expect(clip.media_reference.available_range!.duration.value).toBeGreaterThan(
+      clip.source_range.duration.value,
+    );
+  });
+
+  it('joins consecutive clips with one dissolve of the configured fade', () => {
+    const plan = plannedArc();
+    const document = buildOtioDocument(plan);
+    const fadeFrames = Math.round(
+      DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds * DEFAULT_OTIO_RATE,
+    );
+
+    // clip, dissolve, clip, … — never a trailing transition, which the reader
+    // rejects as a junction with no incoming clip.
+    const track = document.tracks.children[0]!;
+    expect(track.children).toHaveLength(plan.length * 2 - 1);
+    expect(track.children.at(-1)!.OTIO_SCHEMA).toBe(OTIO_SCHEMA_LABELS.clip);
+
+    const joins = transitionsOf(document);
+    expect(joins).toHaveLength(plan.length - 1);
+    for (const join of joins) {
+      expect(join.transition_type).toBe('dissolve');
+      expect(join.in_offset.value).toBe(Math.floor(fadeFrames / 2));
+      expect(join.out_offset.value).toBe(fadeFrames - Math.floor(fadeFrames / 2));
+      // A transition's length is the sum of its offsets: exactly the overlap
+      // the planner's fade compensation assumes.
+      expect(join.in_offset.value + join.out_offset.value).toBe(fadeFrames);
+    }
+  });
+
+  it('gives an odd frame to the incoming clip, as vidc does', () => {
+    const plan = plannedArc();
+    const config: IntensityArcConfig = { ...DEFAULT_INTENSITY_ARC_CONFIG, fadeSeconds: 0.5 };
+    const joins = transitionsOf(buildOtioDocument(plan, { config }));
+
+    // 0.5 s at 30 fps is 15 frames: 7 before the cut, 8 after it.
+    for (const join of joins) {
+      expect(join.in_offset.value).toBe(7);
+      expect(join.out_offset.value).toBe(8);
+    }
+  });
+
+  it('emits no transition for a single-window plan', () => {
+    const single = plannedArc().slice(0, 1);
+    const document = buildOtioDocument(single);
+
+    expect(transitionsOf(document)).toEqual([]);
+    expect(document.tracks.children[0]!.children).toHaveLength(1);
+  });
+
+  it('emits no transition when the configured fade is zero (hard cuts)', () => {
+    const config: IntensityArcConfig = { ...DEFAULT_INTENSITY_ARC_CONFIG, fadeSeconds: 0 };
+    const document = buildOtioDocument(plannedArc(), { config });
+
+    expect(transitionsOf(document)).toEqual([]);
   });
 });
 

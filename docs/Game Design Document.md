@@ -1295,8 +1295,12 @@ on entry (AH-0MUJM746P000QAEO).
 > per cadence tick — so the boss's 200-hit pool (§4.3) and the level-0 output
 > budget (§4.4.2) keep their meaning, and every evolved cadence stays on the
 > shared 16th-note lattice (§2.3) with morphs on bar downbeats only. An evolved
-> weapon resolves to its **base** ids for hex-matchup purposes
-> (AH-0MWL5376H001WJFZ).
+> weapon resolves to **both** of its **base** ids for hex-matchup purposes: a
+> hex that names **either** half in its `weaknesses` resolves `effective`, and a
+> hex that names **either** half in its `strengths` resolves `resisted` (a
+> weakness on either half wins when the two disagree), so a fused shot carries
+> both ids and fusing never quietly changes which hexes a build is strong or
+> weak against (AH-0MWL5376H001WJFZ, AH-0MWXJEZET003B2IC).
 
 The player collects power-ups dropped by destroyed enemies through the shared weighted-random drop pool (§6.4). There are **17 distinct types** — including the three **area-of-effect weapons** (Nova, Mortar, Arc) documented in the table below; the shipped defaults encode rarity as **relative weights** — standard power-ups (Shield–Teleport, Magnet, Mineral Scoop, Force Field) at **4**, **Extra Life** and the **Mystery UFO** at **3**, the **Smart Bomb**, the **Orbital Strike** and the **Mining Laser** at **2**, and each weapon drop at **2** (the `~15–20 %` / `~5 %` per-enemy figures below are conceptual guidance, not a directly coded per-enemy chance). Extra Life therefore takes ≈ **5.0 % of power-up draws** (weight 3 of the 60 total power-up weight) — still rarer than standard drops, and only from the **field** (it is a field-pickup-only kind, §4.4.1):
 
@@ -1357,7 +1361,7 @@ The player collects power-ups dropped by destroyed enemies through the shared we
 | bomb | **Bomb** | Clears enemy bullets within a level-resolved radius (base 120 px → cap 320 px) centred on the ship. A field pickup is a single explosion; a hold-full (permanent) bomb pulses at a level-resolved rate (base 0.33/s → cap 1/s). Does not damage enemies — they are 1 HP. | Exploding circle |
 | speed_boost | **Speed Boost** | Increases rate of fire by 50% for 10 seconds (weapons only — ship movement is unchanged) | Arrow with motion lines |
 | phase_shift | **Phase Shift** | **Automatic** defensive pass-through (parent AH-0MUIYX1EE008FVS8), **single-use** since parent AH-0MW6O1690007P2SL (mirroring Teleport). The player holds exactly **one** Phase Shift activation: a field pickup or a hold-full grant **readies** it (a grant mid-recharge readies it immediately, and no grant can create a second stored activation), and spending it starts **one** recharge timer whose duration is the **level-derived recharge time** at the moment of consumption (30 s at base → 10 s at the cap; §4.4.3), advanced by the shared per-frame recharge clock; when it elapses Phase Shift is ready again. There is no stored count, no FIFO and no multi-charge pool — the retired `phaseCharges` axis is gone and the readiness timer is the whole Phase Shift state. When **3 or more hostile bodies/bullets** close within **40 px** (`2 × ship size`) of the ship and Phase Shift is **ready**, the ship phases out for **1.5 s** — passing through enemies and bullets and **unable to collect minerals** while phased during combat (power-up/weapon drops remain collectable; the between-waves/levels transition pause is the one exception — a phase active at wave-clear still collects minerals, AH-0MUX96GJF006CAZP). After expiry the effect re-arms only once the danger has dropped below the threshold **and** a **~0.5 s re-arm cooldown** has elapsed. The **hold-full reward readies it** (never an unlimited supply, AH-0MV82I7TX0009JMT), so a recharging Phase Shift drops out of the auto-defence draw until its timer elapses; the HUD row shows the readiness state and a live **`next in Ns`** countdown while it recharges (§4.4.3). | Ghostly outline |
-| teleport | **Teleport** *(collectable)* | Automatically teleports the player (no key press) in the direction of travel to the nearest safe spot (free of enemies and bullets, clamped to screen bounds) when the ship is in danger; if no safe spot exists, teleport to nearest on-screen position; it is a **single-use escape** (parent AH-0MVY096RT006QMF4): exactly **one** warp is held, a collection or a hold-full grant **readies** it (a later pickup refreshes readiness rather than stacking), and spending it starts **one** recharge timer at the **level-derived recharge time** (60 s at base → 20 s at the upgrade cap; §4.4.3) that readies the warp again when it elapses; the HUD row shows the readiness state and a live **`next in Ns`** countdown while the warp recharges (§4.4.3); on arrival, player gains Phase Shift effect (1.5-second intangibility) | Teleport symbol (portal/ripple) |
+| teleport | **Teleport** *(collectable)* | Automatically teleports the player (no key press) in the direction of travel to the nearest safe spot (free of enemies and bullets, clamped to screen bounds) when the ship is in danger; if no safe spot exists, teleport to nearest on-screen position; it is a **single-use escape** (parent AH-0MVY096RT006QMF4): exactly **one** warp is held, a collection or a hold-full grant **readies** it (a later pickup refreshes readiness rather than stacking), and spending it starts **one** recharge timer at the **level-derived recharge time** (60 s at base → 20 s at the upgrade cap; §4.4.3) that readies the warp again when it elapses; the HUD row shows the readiness state and a live **`next in Ns`** countdown while the warp recharges (§4.4.3); on arrival, player gains Phase Shift effect (1.5-second intangibility). The warp is a **sequenced three-beat cinematic transit** (parent AH-0MWW50H0B002U6XU; re-timed by the producer's post-review note of 2026-11-29 — *slow everything down*, *remove the full screen effect*, *zoom in … then zoom back out*, and *display "Teleporting"*): a **grow** phase (~1.8 s) opens a deterministic wormhole tunnel from the ship's start to the resolved destination while the whole world — enemies, enemy bullets, hazards, wave/transition timers, effect/recharge clocks, HUD countdowns and the ship's own input/physics — runs at **¼ speed** and the ship is **not steerable**; the main camera eases in to **1.5×** on the tunnel midpoint and a large centred **"Teleporting"** label fades in; a **transit** phase (~1.4 s) carries the ship down the tunnel at normal speed while the camera holds the zoomed frame; a **collapse** phase (~1.0 s) removes the tunnel with a falling tone, eases the camera back to exactly **1× full view** and fades the label out before play resumes. The ship is **intangible for the whole sequence**, not just the 1.5 s arrival Phase Shift, so a held ship cannot be hit mid-cinematic. The teleport-arrival Phase Shift's **entire screen-wide treatment is suppressed** (dim, split, activation surge, flash, vignette and camera filters) so the tunnel + camera is the only screen-wide read; its gameplay intangibility and ship ghost still apply, and a genuine Phase Shift activation still gets the full treatment (code and `PHASE_SHIFT_ENABLE_*` toggles retained). SFX: `playTeleportGrowSound` (rising, ~1.8 s) on grow, `playTeleportCollapseSound` (falling, ~1.0 s) on collapse. | Teleport symbol (portal/ripple) |
 | extra_life | **Extra Life** *(passive, rare; field-pickup only)* | Collecting this power-up grants **+1 life** immediately (applied passively, no activation required). Lives are capped at **5 total** — excess pickups have no effect. Carries the **Extra Life relative weight of 3** versus **4** for standard power-ups (Shield–Teleport, Magnet, Mineral Scoop, Force Field) and the Orbital Strike's / Mining Laser's **2**, so it takes ≈ **5.0 % of power-up draws** in the shared weighted pool (weight 3 of the 60 total power-up weight) — rarer than standard drops. Its own per-kill chance is halved with the rest of the supply dial (§4.4), so it is roughly half as common per kill as before while keeping the same share of power-up draws. It is a **field-pickup-only** kind (`PowerUpEntry.fieldPickupOnly`): it is **excluded from every reward surface** — the hold-full choice pool, its owned level-up/charge offers, the mini-boss wheel and the hold-full-style fallback — and can be obtained only by collecting a field drop. It remains slot-exempt (`availableWhenSlotsFull`) while on the field. | Heart outline with neon glow |
 | magnet | **Magnet** *(hybrid: timed pickup / permanent upgrade)* | Attracts **all power-up drops on screen** — including rare types such as Extra Life — toward the player ship, making pickups easier to grab during dense bullet patterns. As a **field drop** it activates a **15 s** attraction that **refreshes on re-collection** (never stacks); as a **hold-full reward** it is applied **permanently** and **stacks up to 5**, increasing the attraction radius by **+50% per stack** from a **base radius of 1× the player ship size** (halved from 2× by AH-0MUTTAHQ9001T83A). No activation key is required and nothing is consumed. The attraction speed is **slower than the ship's movement speed**, so the player must still move toward the power-up — or remain stationary for it to drift in — to collect it. | Horseshoe magnet with neon glow |
 | mineral_scoop | **Mineral Scoop** *(hybrid: timed pickup / permanent upgrade)* | Attracts **nearby minerals on screen** toward the player ship — the mineral-field analogue of Magnet. As a **field drop** it activates a **15 s** attraction that **refreshes on re-collection** (never stacks). As a **hold-full reward** it is applied **permanently** and **stacks up to 5**, using the same radius curve as Magnet (base **1× the player ship size**, **+50% per stack**) and the same attraction speed (`MAGNET_ATTRACTION_SPEED`, 120 px/s — slower than the ship). It only **attracts**; minerals are still collected by hull contact (and are not collectable while phased during combat, with the between-waves transition pause as the exception — AH-0MUX96GJF006CAZP). | Neon scoop bowl with mineral dots |
@@ -1657,7 +1661,7 @@ Alongside power-up drops, destroying a **small `Asteroid`** leaves **two mineral
 - **Dropping**: each destroyed small asteroid drops **two minerals** (doubled from one by parent AH-0MWB9LCED004K67Y), placed deterministically as a symmetric pair at the death site so the extra dot consumes **no additional RNG draws**; large/medium asteroids drop none (their small split children do). An enemy that absorbed minerals **re-drops twice its collected total plus a random additive bonus** — `2 × round(collected + bonus)` with `mineralRedropBonusMin`/`Max` (defaults 0.25/1.25) — as individual minerals scattered at its explosion site when destroyed. The extra mineral of each pair is a **mirror** of the random drop across the wreck, so the doubling is visible without extra RNG draws — **unless** the doubled resolved count reaches the red-deposit threshold (next bullet). There is **no upper cap**, so a kill may return slightly more than the enemy absorbed. An enemy that absorbed nothing still draws the bonus and may drop **0 or 2** minerals (never 1). The rule is implemented **once** in the shared helper `src/scenes/core/mineralKillDrops.ts` (`resolveMineralKillDrops`, plus the shared scatter maths in `src/entities/Mineral.ts`) and the multiplier lives once as `MINERAL_DROP_MULTIPLIER = 2` in `src/core/constants.ts`; it is consumed by **both** `PlayScene` and `GymFormationScene`, so the game and every formation gym (`GymMinerals`, the `GymFodderEnemies` asteroid row, …) drop identically and cannot drift apart. **Salvage bonus drops are orange** (AH-0MVJ72I8O0009T09): while the Salvage bounty window is active each destroyed enemy ship also scatters its level-resolved bonus minerals through the shared `scatterSalvageMineralDrops` seam, which renders them `MINERAL_SALVAGE_COLOR` (orange) instead of the gold `MINERAL_COLOR`. Every other mineral — asteroid drop, enemy re-drop, seeded gym field, collector-drone spill — stays gold, so the orange dots uniquely mean "Salvage bonus" and the baseline economy stays readable; the bonus is still worth one mineral per dot and is **not** doubled.
 - **Red mineral deposits — one big payout (AH-0MVJ79739008396I; doubled-seam interaction AH-0MWB9LCED004K67Y)**: when a destroyed **ship's** resolved mineral count — `mineralRedropCount(rng)`, i.e. **twice** `round(absorbed + bonus)` following the doubling, and, while the Salvage window is active, its level-resolved bonus — reaches **`MINERAL_DEPOSIT_THRESHOLD` (10)**, the wreck leaves a **single red deposit** (`MINERAL_DEPOSIT_COLOR`) at the wreck instead of a scatter of dots. The deposit **replaces the entire payout**, so any value above 10 is intentionally lost: a wreck whose doubled payout resolves 34 pays one 10-value deposit and nothing else — no remainder gold minerals and no second deposit. Because the doubled count is what the threshold sees, a wreck that absorbed roughly five or more minerals plateaus at one 10-value deposit — the doubling is **effectively capped at 10** for larger wrecks (an explicitly accepted trade-off). Collecting it pays **`MINERAL_DEPOSIT_VALUE` (10)** minerals **in one pickup**, independent of `mineralCollectAmount` (still 1 per ordinary dot); a non-asteroid enemy that overlaps it absorbs it as worth **10**, so its own later re-drop resolves at ≥ 10 and itself becomes a deposit. The friendly **Mystery UFO** collector drone credits at most its **remaining capacity** when it vacuums a deposit — the surplus value is destroyed with the deposit (never left on the field, never paid into the hold, never credited elsewhere). A doubled resolved count below 10 (8 or less) keeps the ordinary gold scatter, and small-asteroid drops are doubled as described above. A deposit is otherwise an **ordinary mineral** for every existing rule: stationary, persists until collected, never destroyed by bullets, no damage or collision response, gated by the Phase-Shift collection gate during combat, and attracted by Mineral Scoop/Magnet. **Salvage folds into one payout**: the bounty counts toward the threshold and, when the deposit fires, that wreck's orange Salvage scatter is suppressed — one wreck always produces exactly one payout shape. Threshold (10), value (10) and colour are fixed named constants in `src/core/constants.ts` beside `MINERAL_COLOR` (no `rules.ts` tunable, no persisted-rules migration). The rule exists **once** in the shared seam — the deposit decision in `resolveMineralKillPayout` (`src/scenes/core/mineralKillDrops.ts`, which both `PlayScene` and `GymFormationScene` call), the pickup/absorption value in `collectMinerals` (`src/scenes/core/mineralLayer.ts`) and the drone overflow in `src/entities/MysteryUfoDrone.ts` — so the game and every formation gym pay out identically. Coverage: `src/scenes/core/mineralKillDrops.test.ts`, `src/scenes/core/mineralLayer.test.ts`, `src/entities/__tests__/Mineral.test.ts`, `src/entities/__tests__/BaseEnemy.minerals.test.ts`, `src/entities/MysteryUfoDrone.test.ts`, `src/scenes/PlayScene.test.ts`, `src/scenes/__tests__/PlayScene.minerals.test.ts`, `src/scenes/gym/core/GymFormationScene.test.ts` and the repo-wide defined-once guard in `src/scenes/core/CombatScene.equivalence.test.ts`.
 - **Asteroid Extra Life drop (AH-0MV6M2M9P0078N4S, default off by AH-0MW10ZVLH005IJRM)**: a fully destroyed **small** asteroid additionally rolls an **Extra Life** with configurable probability `asteroidExtraLifeDropChance` (default **0**), persisted in the game-rules config (`src/core/rules.ts`, schema-optional key — older blobs load the default) and clamped to `[0, 1]`. This roll is **additive** to the generic per-kill drop pool (§4.4 — asteroids stay in the shared weighted pool and may still drop other power-ups/weapons) and to the mineral rule above; large/medium asteroids (which split) never roll it. At the shipped default the roll never fires; the rule and key are retained so a designer can re-enable it. The roll is implemented **once** in the shared helper `src/scenes/core/asteroidKillDrops.ts` (`rollAsteroidExtraLife`) and consumed by `PlayScene`, every asteroid-bearing formation gym (`GymMinerals`, the `GymFodderEnemies` asteroid row) and `GymLevel`, so the game and the gyms drop identically.
-- **Collection**: the pickup/absorption pass (player collects, non-asteroid enemy absorbs, asteroids inert) is implemented **once** in `src/scenes/core/mineralLayer.ts` (`collectMinerals`) and called by `PlayScene` and `GymFormationScene`, so the two scenes can no longer run divergent collection loops. Between waves/levels and at boss entry `PlayScene` keeps running the shared scoop (`_applyMineralScoop`) and collection passes through the ~1.5 s transition pause, and bypasses the phase gate for that non-combat breather only, so an automatic defensive phase activation at wave-clear does not cost the player minerals already earned; normal wave play keeps the Q7 gate unchanged (AH-0MUX96GJF006CAZP). Every **player** pickup also plays the quiet baked pickup chime (`playMineralCollectChimeSound()`, `aihell-mineral-chime`, seed 32292) through the one shared `CombatCoreScene.noteMineralCollected()` dispatch, so the game and every gym climb the same A-minor ladder `MINERAL_CHIME_SEMITONES = [0, 2, 3, 5, 7, 8, 10]` — one scale degree per pickup, capped at one octave — and reset to base after `MINERAL_CHIME_RESET_GAP_MS` (1500 ms, 1.5 s) of **game time** without a pickup; enemy absorption never calls it (silent), and the cue is deliberately not the Mystery UFO `aihell-mineral-tinkle` spill cue.
+- **Collection**: the pickup/absorption pass (player collects, non-asteroid enemy absorbs, asteroids inert) is implemented **once** in `src/scenes/core/mineralLayer.ts` (`collectMinerals`) and called by `PlayScene` and `GymFormationScene`, so the two scenes can no longer run divergent collection loops. Between waves/levels and at boss entry `PlayScene` keeps running the shared scoop (`_applyMineralScoop`) and collection passes through the ~1.5 s transition pause, and bypasses the phase gate for that non-combat breather only, so an automatic defensive phase activation at wave-clear does not cost the player minerals already earned; normal wave play keeps the Q7 gate unchanged (AH-0MUX96GJF006CAZP). Every **player** pickup also plays the quiet baked pickup chime (`playMineralCollectChimeSound()`, `aihell-mineral-chime`, seed 32292) through the one shared `CombatCoreScene.noteMineralCollected()` dispatch, and its pitch is **fill-based**: the dispatch reads the collecting scene's **post-credit** hold state and maps it through the pure `mineralChimeStepForFill(store, capacity)` rule in `src/audio/mineralChime.ts`, quantised onto the A-minor ladder `MINERAL_CHIME_SEMITONES = [0, 2, 3, 5, 7, 8, 10]` (capped at one octave). The **first mineral** of every hold always sounds the base note and a **full hold** always sounds the top note, so the chime reports how full the hull is rather than pickup tempo; the mapping never falls as the hold fills, and a red deposit (`MINERAL_DEPOSIT_VALUE` 10) jumps the equivalent number of steps in one pickup. The behaviour is gated by the persisted `hullFillMineralChime` flag, which **defaults to ON**. **With `hullFillMineralChime` OFF** the legacy streak ladder is restored — one scale degree per pickup, capped at one octave, reset to base after `MINERAL_CHIME_RESET_GAP_MS` (1500 ms, 1.5 s) of **game time** without a pickup. Enemy absorption never calls the dispatch (silent), and the cue is deliberately not the Mystery UFO `aihell-mineral-tinkle` spill cue.
 - **Ship's hold**: collected minerals fill a run-scoped hold modelled by the shared **`MineralHold`** (`src/core/mineralHold.ts`). The **first** hold fills at **5** minerals (configurable) and each hold-full resolution **doubles** the next requirement — `capacity(n) = firstHoldCapacity × growthMultiplier^(n−1)` → **5, 10, 20, 40, …** — so early power-ups are earned quickly while later ones ramp up (growth is multiplicative, and unbounded by default). Pick-up amount defaults to **1**. `GameState` (game) and `GymFormationScene` (every formation gym) both hold this one model, so the gym adopts the game's **overflow-carry** semantics (resolving the hold restores `collected − capacity`, clamped to the new capacity, never 0 — the gym previously reset to 0) and the same progression. **On Continue** the checkpoint's hold capacity is restored **first** and the saved mineral count is then clamped into `[0, capacity]` with any recorded overflow cleared (`MineralHold.restore` via `GameState.restoreHold`, applied by `PlayScene._restoreCheckpoint()`), so a resumed hold is **never over-capacity**, the HUD bar never exceeds 100%, and the next hold-full choice arrives only once the **restored** hold has actually been filled — the saved surplus is never carried into the next hold. A legacy checkpoint that predates the persisted capacity resumes at the first-hold capacity (its over-capacity minerals are still clamped). The hold is shown on the HUD as a bar that fills proportionally to the **current** capacity (`src/ui/HUD.ts`), resets to the first-hold capacity on `GameState.startGame()`, and is never written to the leaderboard.
 - **Hold full → power-up choice**: when the hold reaches capacity the game **pauses at the SceneManager level** and a modal overlay (`src/scenes/MineralChoiceScene.ts`) offers **three distinct** power-up options. The overlay knows nothing about its launcher: its only selection contract is an optional `onSelect(index, option)` callback, supplied by `PlayScene` and by every gym. The options come from a **pluggable strategy** (`src/powerups/choice.ts`); the default draws at **weighted random** without replacement from the full drop pool (**every power-up and every weapon drop — the whole catalogue minus the `reset` utility and every field-pickup-only kind**, i.e. minus **Extra Life**; below the six-slot cap — see the six-slot gate below) and degrades gracefully when the pool has fewer than three entries, and the launcher always passes the exact options it will apply. Owned `weapon-level`/`power-up-level` offers carry a **1.35×** weight named `OWNED_UPGRADE_BONUS_WEIGHT`, while unowned base entries keep **1.0×**, so an owned upgrade is **35% more likely** to be drawn than an unowned item of the same pool size (AH-0MUY47W62005FF74; retuned 1.1×→1.25× and then 1.25×→1.35× by AH-0MVCFB00Y004AQ2Z); the weighting lives in the strategy layer only, never in `buildChoiceCandidates`, so the game and every gym share one implementation. When the player already owns weapons or power-ups, the pool is **extended with a permanent level-up offer for each** (`kind: 'weapon-level'` / `'power-up-level'`, e.g. "Spread Shot Lv.3") and the item's **base-pool entry is suppressed**, so each owned item is offered **exactly once** — as its correctly-labelled level-up — instead of as both a base and a levelled offer (AH-0MUVRACE9001WVT2, parents AH-0MUPMPCB2009J54J and AH-0MUV5CLVO002ZHS9); the offer label always names the level it grants. A permanently-owned **consumable** (Shield, Thorn Field, Phase Shift, Teleport, Force Field, Mystery UFO) is offered instead as a **charge grant** (`kind: 'power-up-charge'`, e.g. "Shield Charge"): a consumable never levels up — the reward adds **one charge** to its regenerating pool (or, for a single-use kind, readies its one activation), never a level — and the offer copy names the one-event effect and the level-derived regeneration interval, so the option is legible without opening the codex; it keeps the same 1.35× owned weight as a level-up. The chosen option is applied through the same shared `applyMineralChoiceReward` → `grantPermanentPowerUp` path a level-up uses, so a checkpoint resume replays the charge state without double-counting (AH-0MVUXH35J002WSAB). **Ownership and the offered level derive from the permanent level only** (AH-0MUX802450085VZZ): a kind held only from the field (not permanently owned) is not owned for the choice, so it is still offered as a **★ New** base entry and never as a level-up — the choice never prices a temporary level that would vanish on expiry (field-pickup-only kinds such as Extra Life are excluded from the pool entirely, above). Each option in the overlay additionally shows:
   - A **description** of what the item actually does, rendered in a **two-line description area** beneath the option name and resolved from the shared catalogue `description` via `getHelpDescription` (`src/utils/gymHelp.ts`) — the same copy the gym help overlay shows, so the overlay and the help cannot drift (AH-0MV2N2591007UGPD). The area word-wraps the copy onto up to **two lines** so even the longest catalogue entries (Teleport, 210 characters) stay inside the 960-pixel playfield, and copy needing more than two lines is ellipsised (AH-0MVBLBSG3002WHBI). The change summary sits beneath it, so every option is a **three-part block** (name → two-line description area → change-summary detail line). The catalogue wording is **level-neutral**, accurate for both a timed field pickup and a permanent hold-full reward (hard-coded temporary-duration clauses such as "for 10 s" were removed, while the per-level deltas stay in the change summary).
@@ -1812,6 +1816,7 @@ Power-ups are **constantly upgradable**, exactly like weapons: every power-up ca
 - **Force Field level axes wired (AH-0MV1BIX1W006XF95).** The Gradius-inspired Force Field is a **charge pool**: its **reflect budget** (`forceFieldReflects`, 3 → 10) and recharge interval (`forceFieldRecharge`, 45 s → 20 s) resolve from the catalogue. The former level-scaled bubble window axis was retired with the absorbed-hit pickup model (AH-0MVVD8SXO004QLZW). The reflect budget is consumed by the shared reflect branch in `CombatScene._handleCollisions`: while armed (pool > 0) an enemy bullet inside `EffectsRegistry.forceFieldRadius()` is consumed and re-spawned through `CombatCoreScene.spawnPlayerBullet` with its velocity reversed, until the budget is spent. The reflect branch lives once in the shared core (`CombatScene._reflectEnemyBullet`), so the game and every gym reflect identically (enforced by the duplicate-body guard and a parity test).
 - **Thorn Field visibility + recharge (AH-0MVJ8YKR70096C6T).** The field is now visible and never inert: a lime spiked aura (`drawThornsAura` in `src/scenes/core/CombatEffectVisuals.ts`, shared by the game and every gym) reads the remaining ram budget, an absorbed ram fires a distinct lime spike-shatter burst plus cue (`src/vfx/thornsAbsorb.ts`), and a field pickup grants exactly **one charge** into the shared pool, opening no effect window (absorbed-hit model, AH-0MVVD8SIT000CO9H): the field's ram budget (`thornsAbsorbs`, 2 → 6) is a **charge pool** — one free ram spends **one charge**, the aura armed while the pool holds a charge (pickup and permanent alike). A **pickup-only ram never regenerates** (Q-A1=b): one drop buys exactly one free ram, then the aura pops and the field is inert until a hold-full reward owns it, whereupon a spent ram refills automatically on the level-resolved **Thorn recharge** interval (12 s → 5 s) for the whole run. The aura is a **fixed-orientation, densely spiked** halo (it does not rotate; spike count rises with the remaining rams without growing the radius), per operator audit feedback. The HUD `Thorn Field` row shows the remaining rams and the `next in Ns` recharge countdown. Mechanics are otherwise unchanged: no passive contact damage, and ramming stays destroy-enemy-no-score.
 - **Orbital Strike visibility + retained bolt (AH-0MVRE6N08001TE4V; docs AH-0MVS2T5N30031SL5).** The bolt now carries its own identity instead of the generic Smart Bomb ring: `spawnOrbitalStrike` (`src/vfx/orbitalStrike.ts`) draws a **descending bolt** — a tapered, glowing column that streaks down from above the top of the play area to the target's column, under a bracketed target reticle — ending in a white-hot **impact flash plus a brief outward shock ring**. The difference from the Smart Bomb pulse is **geometric, not chromatic**: `spawnNovaRing` emits concentric arcs that expand outward from the ship, whereas the bolt only ever draws within `ORBITAL_STRIKE_BOLT_WIDTH` (14 px) of the target's column and lasts `ORBITAL_STRIKE_DURATION` (0.32 s), so it can never wash the screen. The strike plays its own baked cue `playOrbitalStrikeSound` (`aihell-orbital-strike`, a 0.62 s two-act fall-then-impact) **at the bolt's impact** — the VFX module owns the cue, so no consumer can forget it and no scene can fork it. A bolt is **never spent silently**: the effects registry latches a decided bolt (`updateStrike`/`resolveStrike` in `src/powerups/effects.ts`) and the shared core (`CombatCoreScene._updateOrbitalStrike`) consumes it only once it actually lands, so a strike that resolves with no live enemy (or no live player) is **retained** and lands on the first frame with a valid target — at most **one** bolt is ever retained (the permanent interval clock freezes while a bolt is latched, so a long enemy-free gap cannot bank a volley). The bolt lands on the **nearest live enemy**, never on an **asteroid** (AH-0MVU3341U001B40T — producer rejection of AH-0MVRE6N08001TE4V: "we want it to fire on the nearest enemy"): asteroids are a non-blocking world hazard, so the shared target rule `selectOrbitalStrikeTarget` (`src/scenes/core/strikeTargeting.ts`) skips the `asteroid` archetype and a rock drifting closer than the nearest enemy can no longer absorb the bolt or waste the pickup. A **permanent** (hold-full) strike's cadence is a **whole-beat cadence on the shared 80 BPM grid** (`src/utils/beat.ts`), not a whole-second schedule: **9 beats = 6.75 s (≈7 s) on the first grant**, one beat (0.75 s) sooner per level, floored at **3 beats = 2.25 s** (AH-0MVRE6N08001TE4V — the earlier 30 s first-grant interval read as "doing nothing" in play). Expressing it in beats means every bolt lands on the same pulse the rest of the game's cues are quantised to, so the strike's 0.62 s impact cue reads as part of the mix rather than against it. A **permanent** (hold-full) strike's HUD row shows the `next in Ns` countdown to the next bolt (`EffectsRegistry.strikeNextBoltSeconds`; hidden, not stale, while a bolt is landing). Like Thorn Field, the identity layer is code-drawn Phaser Graphics plus the one cue — no textures, no new assets, no runtime dependencies — and lives once in the shared core, so `PlayScene` and every combat gym run the identical strike (gym↔game parity). Coverage: `src/vfx/orbitalStrike.test.ts`, `src/vfx/orbitalStrike.docs.test.ts`, `src/scenes/core/strikeTargeting.test.ts`, `src/scenes/core/orbitalStrikeRetention.test.ts` (including the end-to-end bolt-to-bolt cadence measured through the real shared step), `src/powerups/effects.test.ts`, `src/ui/HUD.test.ts` and `src/scenes/gym/GymPowerUpsCombat.test.ts`. The unrelated Missile-Command `orbital-strike` **hazard** (`src/entities/OrbitalStrike.ts`) is untouched — telegraphed marker, falling shell and radial detonation, with its borrowed `playScoutAdvanceCue`, are unchanged (non-regression only, parent AC7).
+- **Chrono Field axes halved and given a field radius (AH-0MWWDSA6P003RILE).** The field's slow axis is **halved**: `chronoSlowFactor` now resolves **0.25 → 0.375** on the unchanged `k=0.25` curve, so an active field keeps enemy bullets at **75 %** of their normal speed at level 0 and **62.5 %** at the cap (formerly 50 % → 25 %, i.e. 0.5 → 0.75 removed). It also gains a **level-scaled radius axis**, `chronoRadius`, resolving **150 px → 300 px** on `k=0.12` (a ship-centred slowed bubble covering ≈14 % of the 960 × 540 px playfield at level 0 and ≈55 % at the cap). `EffectsRegistry.chronoFieldRadius()` reports the level-resolved radius, the single source for the slowed area's membership test, the active-field ring and the level-up copy, so a visual can never disagree with the effect. Both axes remain catalogue data in `POWER_UP_LEVEL_SPECS.chrono`, resolved by `resolvePowerUpAtLevel`, so future tuning needs no code change.
 - **Every power-up levels (AC5).** Every power-up has at least one meaningful axis (no power-up is exempt). Bomb levels its **clear radius** and, when permanent, its **pulse rate**.
 
 | Power-up | Level variables (base → cap, k) |
@@ -1828,7 +1833,7 @@ Power-ups are **constantly upgradable**, exactly like weapons: every power-up ca
 | **Force Field** | Field reflects (3 → 10, k=0.25); Field recharge (45 s → 20 s, −5 s/level; charges per second `1 / interval`) |
 | **Mystery UFO** | Drone lifetime (5 s → 8 s, k=0.3); Drone capacity (10 → 20, k=0.3); Collector radius (20 px → 40 px, k=0.3); Spawn interval (30 s → 12 s, −2 s/level, permanent only); UFO charges (1 → 3, k=0.5) |
 | **Frenzy** | Frenzy bonus (1 → 3 extra hits, k=0.5); Frenzy time (8 s → 16 s, k=0.12) |
-| **Chrono Field** | Chrono slow (0.5 → 0.75 speed removed, k=0.25); Chrono time (5 s → 12 s, k=0.12) |
+| **Chrono Field** | Chrono slow (0.25 → 0.375 speed removed, k=0.25); Chrono radius (150 px → 300 px, k=0.12); Chrono time (5 s → 12 s, k=0.12) |
 | **Thorn Field** | Thorn rams (2 → 6 absorbs, k=0.35); Thorn recharge (12 s → 5 s, −1 s/level) |
 | **Salvage** | Salvage minerals (1 → 4 bonus minerals, k=0.35); Salvage time (10 s → 20 s, k=0.12) |
 | **Orbital Strike** | Strike interval (9 → 3 beats of the shared 80 BPM grid = 6.75 s → 2.25 s, −1 beat/level, permanent only; AH-0MVRE6N08001TE4V); Strike damage (1 → 3 HP, k=0.3) |
@@ -1976,7 +1981,7 @@ parity tests.
 | Graze (near miss) | 0 points — tier progress only |
 
 - **Score display**: Neon-styled numeric display in the top-right corner.
-- **Mineral pickups**: award no points of their own, but every **player** collection is confirmed audibly by the quiet pickup chime (`playMineralCollectChimeSound()`, §4.4.1 Collection) so a mineral run does not depend on reading the HUD bar.
+- **Mineral pickups**: award no points of their own, but every **player** collection is confirmed audibly by the quiet pickup chime (`playMineralCollectChimeSound()`, §4.4.1 Collection), whose fill-based pitch reports how full the hull is, so a mineral run does not depend on reading the HUD bar.
 
 #### Danger multiplier (graze) — AH-0MWL7ORK8007LXJI
 
@@ -2524,7 +2529,7 @@ All persistence uses browser `localStorage` (or the Tauri/Electron equivalent):
 | Key | Content |
 |-----|---------|
 | `ai_hell_leaderboard` | Leaderboard entries (see §5.2) |
-| `ai_hell_settings` | `sfxVolume` (0.0–1.0), `sfxMuted` (SFX mute toggle), `bindings` (remappable key controls: movement, pause toggle), `shareTelemetryDev` (dev-build only), `controlScheme` (per-player ship control scheme: `asteroids` (default) or `fourDirectional`; a missing, non-string or out-of-union value falls back to `asteroids`; overrides the `ship-config.csv` `controlScheme` for the player and applies to the running game on resume from the in-game Settings and to every subsequent run — see §2.2). Edited in SettingsScene (reachable from the main menu and the pause menu); defaults restored via **Reset to defaults** |
+| `ai_hell_settings` | `sfxVolume` (0.0–1.0), `sfxMuted` (SFX mute toggle), `bindings` (remappable key controls: movement, pause toggle), `shareTelemetryDev` (dev-build only), `controlScheme` (per-player ship control scheme: `asteroids` (default) or `fourDirectional`; a missing, non-string or out-of-union value falls back to `asteroids`; overrides the `ship-config.csv` `controlScheme` for the player and applies to the running game on resume from the in-game Settings and to every subsequent run — see §2.2). Audio preferences (`sfxVolume` / `sfxMuted`) are **applied at boot** through the one shared `applyPersistedAudioSettings()` seam that `installGameAudio()` (called from `MenuScene.create()`) and `SettingsScene.create()` both use, so a saved mute/volume is honoured from the first cue of a session instead of only after a Settings round-trip (AH-0MX59DO6L001HH5E). Edited in SettingsScene (reachable from the main menu and the pause menu); defaults restored via **Reset to defaults** |
 | `ai_hell_checkpoint` | **Run checkpoint** (AH-0MVCRBTNF000DK51): auto-written after every mini-boss defeat. Stores the resume level (the level after the defeated mini-boss) and wave 1, plus lives, score, minerals, the **ship's hold capacity** the run had earned, permanent weapon/power-up levels and the run seed. The main menu shows **Continue — Level N** only when a usable checkpoint exists; resuming starts that level at wave 1 with the saved stats and RNG seed and **replays every stored permanent grant through the same shared grant seam live play uses** (AH-0MVSHI07B003BZIP), so the HUD upgrade list and the permanent effect state (shield armed with its absorption budget, permanent Bomb/Smart Bomb/Strike pulses, permanently-open Frenzy/Chrono windows, regenerating consumable charge pools (Shield absorptions, Thorn Field rams, Force Field reflects and Mystery UFO drone spawns — one event per charge — plus the single-use Phase Shift activation and Teleport warp, §4.4.3), Magnet/Mineral Scoop stacks) match a live run that earned the same upgrades — the restored lives are never inflated by the Extra Life replay. **The consumable charge pools and their in-flight recharge timers are persisted as an additive `consumablePools` field** (AH-0MVY3IGRC00954UD, **no schema bump — version stays v3**): one row per permanently owned consumable stores the current charge count and the remaining seconds of every per-charge recharge timer, and the single-use Teleport's readiness clock rides the same mechanism (its one timer; an empty list = ready). On resume the pools and timers are **re-applied through the one shared `PowerUpLevelStore` snapshot/restore seam after the permanent-grant replay and before the lives restore**, so the saved pool is authoritative (the replay's per-level grant can never leak into a saved empty pool) and the resumed run keeps regenerating mid-wait exactly where it stopped — the checkpoint is only a serialiser, never a second charge counter. A legacy payload without the field resumes exactly as before: each owned consumable keeps its single replayed grant and no timers (the additive field is optional for this reason). The save-side six-slot gate also drops a gated-out kind's pool, so a resumed run can never hold charges for a kind it does not own. Temporary field-pickup windows are intentionally **not** persisted and never re-open on resume. **The hold is restored through the shared hold model** (schema **v3**, AH-0MVT1DYO5004UC4P / AH-0MVT1DZRG000Q1US): Continue applies the persisted capacity first, then clamps the saved mineral count into `[0, capacity]` and clears overflow, so a resumed hold is never over-capacity and the next hold-full choice needs a real collection. A payload with no capacity field resumes at the first-hold capacity (its over-capacity minerals are still clamped). Schema **v3** drops the run-scoped `unlockedWeapons` field with the mini-boss wheel rework (AH-0MVLISU03006WDOD AC5), so **any payload stamped with another schema version is rejected as "no checkpoint"** — a pre-wheel save can never resume a run whose reward surface has changed underneath it. **Play Game (New Game)** clears it. Corrupt/invalid payloads load as "no checkpoint" (defensive parse, same fallback discipline as the leaderboard) |
 | `ai_hell_lastSession` | Last played score (optional, for "continue" if added later) |
 | `ai_hell_hangar_war` | **Hangar-war payload** (AH-0MVUXC0M5007LCGV, §8.1): one versioned payload (version `1`) holding the persistent hangar (banked minerals and mini-boss cores, owned hulls/starting weapons/modifiers/level-bearing power-ups, the active hull and loadout — including the optional tri-state `activeLoadout.powerUps` install selection, AH-0MWOV8SMI006W52Z) **and** the hex ring (ring index, per-hex state and queued attacks) plus the war seed and best score. One key so a defence result can never be written without the hangar state it depends on and a partial ring is never discarded. Defensive parse follows §6.6: an unidentifiable or explicitly unknown-version payload loads as "no save", a usable shape is salvaged field by field, and **migration is decided by field presence** — a hangar-only (pre-ring) save loads as hangar-at-last-valid-state with an empty ring and is stamped with the current version. Slow/failed reads and writes degrade silently and never crash the hangar screen; the store is injectable, so a future backend can replace `localStorage` behind the same `HangarWarStorage` interface |
@@ -2577,6 +2582,7 @@ All persistence uses browser `localStorage` (or the Tauri/Electron equivalent):
 - **Player hull**: Neon outline only (no fill), circumradius = `shipSize / 2`, with small engine ports and a **scheme-dependent** silhouette (AH-0MV78PAX3002MO20). The **four-directional** scheme keeps the direction-neutral regular hexagon (flat top/bottom) whose 60° rotational symmetry never implies a heading — in a thrust-based scheme each axis is a valid forward, so thrust intent is read from the engine flames, not the silhouette. The default **Asteroids** scheme (which has a real facing) keeps the hexagon form but cuts a **concave** V-notch into its rear edge (opposite the nose) — the rear-edge midpoint inset ≈ 40% of the circumradius, a depth explicitly required by a producer re-audit (2× the originally shipped inset, AH-0MV78PAX3002MO20) — so the silhouette points along the direction of travel while turning and thrusting; the whole hull rotates with the facing, and the notch is an inward cut so the bounding circumradius (and `shipSize` semantics) is unchanged. Enemy ships keep directional silhouettes (chevrons/darts in §4.1) since they do fly with a heading.
 - **Animations**: Smooth, fluid motion for formations; sharp, precise motion for bullets.
 - **Power-up collection absorb**: Collected drops are "sucked into the ship" over ≤ 0.3 s by a shared absorb animation (`src/powerups/collectAnimation.ts`) — position converges on the ship's world position, scale shrinks to zero, and the shape shears/rotates toward the hull before the `Graphics` is destroyed. One generic treatment covers all drop types (power-ups and weapon drops); it is cosmetic only and never delays the applied effect. See §7.3.
+- **Teleport tunnel (sequenced hyperspace warp)**: Teleport no longer reads as an instant blink. A single shared, deterministic VFX module (`src/vfx/teleportTunnel.ts`) renders a **Deep-Space-9-style wormhole tunnel** from the ship's start position toward the resolved destination, driven by an explicit `update(dt)` through three ordered phases (parent AH-0MWW50H0B002U6XU; re-timed by the producer's 2026-11-29 post-review note to slow the whole sequence down): **grow** (~1.8 s, the tunnel opens from zero length to full while the world runs at ¼ speed and the ship is held/not steerable), **transit** (~1.4 s, the ship rides the full-length tunnel at normal speed), and **collapse** (~1.0 s, the tunnel fades and contracts away as the world snaps back to exactly 1×). Alongside the tunnel, the same shared seam runs a **cinematic camera move** — the main camera eases from 1× to `TELEPORT_TUNNEL_ZOOM` (1.5×) aimed at the tunnel midpoint (clamped so the zoomed viewport never leaves the arena), holds through transit and eases back to the exact full view across collapse — and draws a large centred **"Teleporting"** label for the whole sequence, counter-scaled against the zoom so it stays legible. Both are pure, deterministic functions of the same elapsed clock (`teleportTunnelView`, `teleportTunnelLabelAlpha`), so the framing cannot drift from the geometry. The ship is held intangible for the whole sequence (the seam folds the in-flight warp into `isPlayerPhased`), so the longer slow-motion beat never widens the vulnerable window. Geometry is seeded (no `Math.random`), the swirl/rib/glow layers each have a `TELEPORT_TUNNEL_ENABLE_*` toggle, and the whole effect lives in one container that tears down exactly once on completion, pause, transition and scene shutdown. `PlayScene` and every teleporting gym consume the same seam in the shared core, so the tunnel, camera framing and label cannot diverge (gym↔game parity, `docs/GYM_PARITY.md`). Because the tunnel + camera is the screen-wide read, the teleport-arrival Phase Shift **suppresses its entire screen-wide treatment** (dim, split, surge, flash, vignette and camera filters) — its gameplay intangibility and ship ghost still apply, and a genuine Phase Shift activation still gets every layer (the retained code and `PHASE_SHIFT_ENABLE_*` toggles).
 - **Bullet-vs-bullet impact flash**: When a player bullet shoots down an enemy bullet, a brief small flash/glow appears at the impact point (`src/vfx/bulletImpact.ts`, `resolveBulletVsBulletImpact()`) — a warm-white filled circle that fades and scales up slightly over ~120 ms before destroying itself. Deliberately NOT the full particle burst (bullets are only ~3 px radius). It is invoked from the single shared `CombatScene.onBulletVsBulletImpact` path used by both `PlayScene` and `GymFormationScene`.
 - **Particle effects**: Minimal — use for explosions (enemy destruction, player death, victory fireworks). Every destruction plays a single **particle explosion burst** (`src/vfx/explosionParticles.ts`, `spawnExplosionParticles()`) as the primary VFX: each particle is an **explosion image** — a procedurally generated frame texture from `src/vfx/explosionTextures.ts` — whose silhouette morphs as the particle shrinks, fading from alpha 1 → 0 over ~400 ms (`EXPLOSION_LIFESPAN_MS`). Particle counts scale with entity size (clamped to 8–80), so a Boss bursts far larger than a Scout. Every particle's own radius is additionally jittered by ±30 % (`EXPLOSION_SIZE_JITTER`) and its emitted start position offset by up to ±15 % of the entity size on each axis (`EXPLOSION_POSITION_JITTER`), so repeated kills look different while each pattern keeps its identity; the jitter is drawn from the existing seeded PRNG, so a fixed seed still reproduces the burst exactly. Hues stay recognisably "that ship" on the outer lobes and embers: Scout green, Diver yellow, Tank orange, Phaser magenta, Swarm blue, Boss red, player cyan (`SHIP_COLOR`).
 - **Explosion shapes and morph**: A burst family is `EXPLOSION_FRAME_COUNT` (5) frames, each a stylised **neon blast** of angular, ragged polygon lobes (`EXPLOSION_TEXTURE_SIZE` = 64 px, drawn in white and tinted per particle): frame 0 is a compact hot core, frames 1–3 break the lobe front up while the core shrinks away, and the final frame is a **thin ember shell**, never a dot. The frame index is a function of the particle's **normalised age** only (`frameIndexFor(age, frameOffset)`), plus a seeded per-particle `frameOffset` so particles spawned together do not morph in lockstep — so the silhouette visibly evolves as it shrinks (AH-0MVJ8TB610098DSY). The whole family is generated at runtime into cached Phaser canvas textures **once per game** (`ensureExplosionFrameTextures`): no committed image files, no asset pipeline, no per-particle texture work, and every burst (game and gym) reuses the same textures.
@@ -2660,9 +2666,11 @@ The former procedural Web Audio synthesis has been **removed**. The **one** runt
 | **Interactions** | Power-up pickup | Short percussive pop + "sucked into ship" absorb VFX | Medium | Immediate |
 | **Interactions** | Teleport activate (automatic) | Short whoosh + portal effect | Medium | Immediate |
 | **Interactions** | Phase Shift activates (automatic) | Rising sci-fi chirp + noise whoosh (`playPhaseShiftSound()`: triangle sweep 320 → 1560 Hz over ~0.28 s + bandpass noise sweep 600 → 3200 Hz) | Medium | Immediate |
+| **Interactions** | Teleport grow phase (sequenced warp opens) | Rising, wobbly warp swell (`playTeleportGrowSound()`: triangle pitch-rise 180 → 1400 Hz over 1.8 s + rising bandpass-noise swell 400 → 3600 Hz) — fires once on the grow edge of the shared teleport seam, matched to the slowed grow beat | Medium | Immediate |
+| **Interactions** | Teleport collapse phase (sequenced warp closes) | Falling warp tone (`playTeleportCollapseSound()`: triangle pitch-fall 1400 → 180 Hz over 1.0 s + falling bandpass-noise swell 3600 → 400 Hz, the grow family with a descending contour) — fires once on the collapse edge, matched to the slowed collapse beat | Medium | Immediate |
 | **Interactions** | Mystery UFO warble (continuous) | Classic "woo-woo-woo" square siren gliding A5 → F5 → D5 → B4, looping for the **whole sortie** (seek + collect) via `playMysteryUfoWarbleSound()` and released on return/payout/destruction/teardown by `stopMysteryUfoWarbleSound()` | Low-medium | Immediate (with spawn) |
 | **Interactions** | Mystery UFO mineral spill | Bright triangle E7 → A6 chime + sine shimmer + noise tick (`playMineralTinkleSound()`), once per spill alongside the scattered dropped minerals (silent when nothing drops) | Low-medium | Immediate |
-| **Interactions** | Mineral pickup (player) | Quiet bright chime (`playMineralCollectChimeSound()`, baked `aihell-mineral-chime`): one chime per collected mineral that climbs the A-minor ladder `MINERAL_CHIME_SEMITONES = [0, 2, 3, 5, 7, 8, 10]` one scale degree at a time (capped at one octave) and resets to base after `MINERAL_CHIME_RESET_GAP_MS` (1.5 s of **game time**) without a pickup; ≤ 0.2 peak so a dense field never masks an enemy-fire telegraph; enemy absorption is silent | Low (≤ 0.2 peak) | Immediate |
+| **Interactions** | Mineral pickup (player) | Quiet bright chime (`playMineralCollectChimeSound()`, baked `aihell-mineral-chime`): one chime per collected mineral whose pitch is **fill-based** — the shared dispatch maps the **post-credit** hold state through `mineralChimeStepForFill(store, capacity)` onto the quantised A-minor ladder `MINERAL_CHIME_SEMITONES = [0, 2, 3, 5, 7, 8, 10]` (first mineral = base note, full hold = top note, capped at one octave at every capacity); the persisted `hullFillMineralChime` flag **defaults to ON**, and with the flag OFF the legacy streak ladder is restored (one scale degree per pickup, reset to base after `MINERAL_CHIME_RESET_GAP_MS` = 1.5 s of **game time** without a pickup); ≤ 0.2 peak so a dense field never masks an enemy-fire telegraph; enemy absorption is silent | Low (≤ 0.2 peak) | Immediate |
 | **Impacts** | Player hit (life lost) | Low, heavy layered "hull breach" boom (`playPlayerDestructionSound()`: impact thump + descending body + shrapnel hiss); replaces the generic enemy cue on the player-death paths | High | Next 16th note (accent) |
 | **Impacts** | Enemy destroyed | Sharp pop / crack (`playDestructionSound()` / `playDiverDestructionSound()`) | Medium | Next 16th note (accent) |
 | **Impacts** | Wave timeout — survivors carry over (no detonation) | No cue: survivors persist into the next wave as active threats (AH-0MUNS3ZQ1002DJ9S). `playMajorExplosionSound()` is retained but unused by the timeout path | — | — |
@@ -3284,7 +3292,7 @@ applies to **both** modes through one seam (AH-0MVUXC118004B4OX):
   spending minerals in-run never lowers the persistent balance.
 - **Death:** a lost run forfeits **only** the salvage earned since its last
   bank; the persistent balance and the ring survive. The forfeited amount is
-  reported for the end-of-run summary, and nothing is written at death.
+  not carried forward, and nothing is written at death.
 
 The banked balance itself is written through the versioned hangar-war store, so
 a defence result can never be persisted without the hangar state it depends on.
@@ -3378,7 +3386,7 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   | Section | Holds |
   |---|---|
   | `WAR STATUS` | ring progress, frontier strength / beatable ceiling / in-reach count, hangar hull and banked minerals/cores |
-  | `LAST SORTIE` | the transient "what just happened" news — hangar-assault outcome and banked hex income, plus the thin run result / banked win bonus only on a landing with **no** sortie result (those two are folded into the results dialog when one is carried) — **only** when the landing carries news, never an empty box |
+  | `LAST SORTIE` | the transient "what just happened" news — hangar-assault outcome, banked hex income and the failed-attack `HEX WEAKENED: <hex> AGG <from> → <to>` line, plus the thin run result / banked win bonus only on a landing with **no** sortie result (those two are folded into the results dialog when one is carried) — **only** when the landing carries news, never an empty box |
   | `HANGAR WAR — HEX MAP` (the map) | the ring tiles, attack arrows and the hangar marker |
   | `SELECTED HEX` | the focused hex's full intel **and** its `ATTACK — FOCUSED HEX` row (the attack row is hidden, never moved, when the hex is in no attack) |
   | `CONTROLS` | the `READ THE MAP` legend, the keyboard hint line and the `◀ HANGAR` row |
@@ -3392,7 +3400,9 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   aftermath ends inside its panel instead of spilling past the frame
   (AH-0MWNEQRSI008DIY8). The
   focused hex's **known-ahead intel** lives in `SELECTED HEX`: held/unheld and
-  aggression on the tile (tile colour plus a readable `AGG n` badge), and — for
+  aggression on the tile (tile colour plus a readable `AGG n` badge, the
+  tile's border inset ~1px so a held green and an unheld red border both stay
+  visible where they meet — AH-0MWPO52IE008DDO2), and — for
   the focused hex (tab/arrows move focus; read-only renders default to the
   model's first hex) — the boss that holds it, what that boss is **strong and
   weak against**, the weapon or upgrade the hex grants, the defending hull and
@@ -3433,12 +3443,18 @@ same single-overlay contract as `MineralChoiceScene`), with one confirm input
 
 - **On a victory** the dialog states the outcome and the run's final score and
   itemises every reward that was **actually paid** — salvage banked
-  (minerals/cores), any granted weapon/upgrade, any special-mission reward, any
-  contract and/or cache bonus and the banked win bonus — and draws **no** line
-  for a reward that was not paid (never a zero row).
-- **On a defeat** it states the outcome and score, the target hex's authored
-  **strengths** and **weaknesses** and the grant the player did not claim (from
-  `HEX_RING_DEFINITIONS`), and the unbanked salvage that was **forfeited**.
+  (minerals/cores), the technology recovered (a granted weapon/upgrade), any
+  special-mission reward, any contract and/or cache bonus and the banked win
+  bonus — and draws **no** line for a reward that was not paid (never a zero
+  row).
+- **On a defeat** it states the outcome and score and the target hex's authored
+  **strengths** and **weaknesses** (from `HEX_RING_DEFINITIONS`). It does not
+  list the grant the player did not claim or the unbanked salvage that was
+  forfeited; those rows were removed so the screen does not dwell on the loss.
+- **All dialog copy is sentence case** (AH-0MWW5FW4Y009GNBN): the title is
+  `Sortie results`, the outcome row reads `Victory · score N` / `Defeat ·
+  score N`, units stay lower-case (`minerals`, `core`/`cores`), and the confirm
+  affordance is `▶ Continue`.
 - Because the dialog carries the outcome, score and win bonus, the thin
   `RUN: VICTORY|DEFEAT · score N` line and the `WIN BONUS BANKED` line are
   **folded into it** on a deployment landing rather than drawn twice (parent
@@ -3454,7 +3470,16 @@ where the player commits: a `TARGET INTEL` block names the chosen hex's boss
 and its authored strengths/weaknesses, and every weapon row carries an
 `▲ EFFECTIVE` / `▼ RESISTED` matchup mark against that boss — display only, with
 the mechanical matchup owned by AH-0MWL5376H001WJFZ, and rendered read-only by
-`GymHangar` from the same model (AH-0MWMT4STK001PSK4). Activating a **held** hex only inspects it; the
+`GymHangar` from the same model (AH-0MWMT4STK001PSK4). The mark's **colour and
+backing tint are scoped to the row's own available action** (AH-0MWOQSV7P002IC5Y):
+a `buyable` purchase row, an `upgradable` upgrade row and every owned weapon in
+the `LOADOUT` selector are highlighted, while an `unaffordable` (`NEED … min`),
+ring-gated (`RING n`), `upgrade-unaffordable` or `capped` (`MAX`) row keeps its
+`▲`/`▼` tag, price and shortfall but renders as an ordinary row — so the
+green/red highlight is never a recommendation the player cannot act on, and the
+intel stays legible without colour (repo CVD policy). The decision is the shared
+model's (`matchupHighlighted`), never derived from the render-time actionable
+flag, so the read-only gym shows exactly the game's highlight. Activating a **held** hex only inspects it; the
 `◀ HANGAR` row is one click from what the player owns (the design's "map and
 hangar one click apart") and carries no target, so its `▶ DEPLOY` keeps the
 weakest-unheld default; ESC returns to the menu.
@@ -3547,7 +3572,9 @@ slice deferred:
   mission — the grant-only `hull-4`; ring 2 grants further
   hulls (`hull-2`, `hull-3`), weapons
   (`arc`, `broadside`, `dual`, `nova`, `rapid`, `ricochet`), Extra Life and the
-  `armour-plating` / `firepower-up` / `systems-upgrade` strength entries.
+  `armour-plating` / `firepower-up` / `systems-upgrade` **hull-training**
+  modifiers (each a grant-only `hull-upgrade` entry that raises one of the
+  hull's armour/firepower/systems buckets in the fleet's player strength).
 
 #### Owned hexes provide minerals (per-tick income)
 
@@ -3559,7 +3586,7 @@ player still **holds** pays into the persistent hangar balance
 bonus:
 
 ```
-hexIncome = Σ over ring.hexes where held: 10 × that hex's aggression
+hexIncome = Σ over ring.hexes where held: 20 × that hex's aggression
 ```
 
 The rule is a single pure, tunable arithmetic function (`hexIncome` in
@@ -3574,9 +3601,10 @@ landing map as `HEX INCOME BANKED: +N MINERALS` beside `WIN BONUS BANKED`
 from the already-stored `held` and `aggression`, so older saves tick as soon as
 they load.
 
-**`10 × aggression` is a balance knob** (producer **Q1**, 2026-11-17). At that
-rate a fully held ring 1 (aggression total `18`) pays `180`/tick — well above
-the `WIN_BONUS_MINERALS` bonus and the measured ~24-minerals-per-deployment
+**`20 × aggression` is a balance knob** (producer **Q1**, 2026-11-17; the rate
+was doubled by AH-0MX2GWXO0006Q7NZ). At that rate a fully held ring 1
+(aggression total `17` after AH-0MWW28ET2002PNI8 lowered `hex-r1-1` 2 → 1) pays
+`340`/tick — well above the `WIN_BONUS_MINERALS` bonus and the measured ~61-minerals-per-deployment
 anchor (see *Measured per-deployment income* below). The multiplier is the
 single constant `HEX_INCOME_MINERALS_PER_AGGRESSION`; retuning it is a one-line
 balance change with no migration, and any re-baselining against the measured
@@ -3591,8 +3619,9 @@ an upgrade row, not a dead `OWNED` one. The row shows its current permanent
 level and the priced next-level action (`UPGRADE · 150 min`), rendered
 **disabled** with its price and shortfall (`UPGRADE · 150 min — NEED 40 min`)
 when the fleet cannot pay, and `MAX` once it reaches the shared ceiling. A
-purchase spends the hangar's two currencies and raises the permanent level by
-exactly one; the rules are pure (`costToUpgrade` / `buyUpgrade` in
+purchase spends the hangar's **minerals only** (cores are the price of a first
+acquisition, never a level upgrade) and raises the permanent level by exactly
+one; the rules are pure (`costToUpgrade` / `buyUpgrade` in
 `src/core/hangarWar/hangarEconomy.ts`, beside `canBuy`/`buy`) and the scene owns
 no purchase logic. Buying a level is player-action only: the attract booth still
 buys the cheapest useful **unlock**, never an upgrade (and never a power-up,
@@ -3601,7 +3630,7 @@ see A1 above).
 **This is distinct from the run path.** A run also raises permanent levels —
 the hold-full reward and the shared permanent grant — but those are
 **run-scoped** and die with the ship. The hangar purchase is the **persistent**
-economy: it is paid for with banked minerals/cores between sorties, survives the
+economy: it is paid for with banked minerals between sorties, survives the
 run, and is carried into the next deployment.
 
 - **One shared ceiling (producer Q1 = (a), 2026-11-15).**
@@ -3617,8 +3646,11 @@ run, and is carried into the next deployment.
   Life) have no permanent level, so they are refused `non-upgradeable` and their
   rows render exactly as before; charge purchases stay out of scope.
 - **Deterministic price.** The next level costs `100` minerals plus `50` per
-  current level, plus one core every two levels — both currencies at once, on
-  the shipped two-currency `HangarPrice`. Ring gating already applied at
+  current level, with **no core component** — a level upgrade is minerals-only,
+  on the shipped two-currency `HangarPrice` type (its `cores` is always `0`).
+  Cores remain the price of the build's first-acquisition purchases (a hull, a
+  new weapon/modifier/power-up), so an upgrade never competes with unlocking a
+  new kind for the rare currency. Ring gating already applied at
   purchase, so the upgrade branch does not re-gate.
 - **Persistence and the deploy grant.** Bought levels live in the same versioned
   `ai_hell_hangar_war` payload (`hangar.weaponLevels` / `hangar.powerUpLevels`),
@@ -3630,6 +3662,12 @@ run, and is carried into the next deployment.
   permanent-grant seam** the hold-full reward and checkpoint resume use, so
   `Player.getWeaponLevels()` / `getPowerUpLevels()` read the bought levels and no
   temporary/timed stack is ever opened.
+- **A one-off investment that survives the sortie.** The buy-to-upgrade ladder
+  is bought once and kept: a completed deployment spends the flown ship's
+  **ownership only**, so a bought level survives a **lost** sortie even though
+  the weapon itself is spent. Re-buying the consumed weapon at its normal
+  unlock price brings it back at the retained level (§ *Spend the flown ship*
+  step 5) — the ladder is never paid for twice.
 - **The captured defender inherits them.** Because the capture snapshot reads
   those same accessors at the victory moment, a hex captured **after** an upgrade
   stores the higher permanent levels: a defender left behind inherits the
@@ -3741,10 +3779,14 @@ write:
    with **no assault at all**, exactly as it always has.
 5. **Spend the flown ship (parent AH-0MWL5PAP2001XYYF, producer Q2 = B).** The
    ship the deployment flew is a **one-battle consumable** on **both** outcomes:
-   its hull (left behind as the defender on a win, destroyed on a loss), every
-   starting weapon and modifier on the active loadout, and those ids' bought
-   permanent `weaponLevels` / `powerUpLevels` rows are removed through the pure
-   `consumeDeployedShip` rule. Every owned item the player **did not fly**
+   its hull (left behind as the defender on a win, destroyed on a loss) and
+   every starting weapon and modifier on the active loadout leave the owned
+   sets through the pure `consumeDeployedShip` rule. A battle spends
+   **ownership only**: those ids' bought permanent `weaponLevels` /
+   `powerUpLevels` rows are **retained**, so the bought levels survive a win or
+   a loss, and a normal-price re-purchase of a consumed id restores it at the
+   retained level (a row is not an owned item — it never resurrects ownership
+   on its own). Every owned item the player **did not fly**
    survives, and the free starter kit (`hull-1` + `spread`) is always owned, so
    a battle can never soft-lock the fleet. The hangar then resets to the starter
    kit — `activeHull` is the starter hull and `activeLoadout` is empty — so an
@@ -3906,6 +3948,21 @@ variety pass, so `hex-r1-6` remains the ring's hardest hex and the
 aggression-ordered recommended path is unaltered. (The only later grant change
 is the special-mission conversion above.) Each authored axis is published in
 the known-ahead intel before the player commits a life.
+
+**Ring 1's opening aggression (AH-0MWW28ET2002PNI8).** The opening ring now
+authors **two aggression-1 footholds** — `hex-r1-1` dropped 2 → 1 beside
+`hex-r1-2` — so 2 of its 6 hexes (≈33 %, the whole-hex count nearest the
+requested ~40 %) deploy at campaign level **2** through the unchanged
+`hexAggressionLevel` mapping. The ring's band is `1, 1, 3, 2, 4, 6`: the
+gradient survives, `hex-r1-4`'s contract and `hex-r1-5`'s fortress/special
+mission sit at 2 and 4, `hex-r1-6` stays the weapon hex and the strict
+maximum, and ring 2 stays strictly harder (floor 2 > 1, maximum 8 > 6). Two
+consequences are recorded rather than retuned: the ring's held-hex income
+mass drops `18 → 17` (340/tick when fully held, § *Held-hex income*), and the
+ring's attract/default-focus hex moves `hex-r1-2 → hex-r1-1` because
+`pickAttractHex` breaks the aggression tie by sorted id. The ring-timing
+budget is not re-judged here (AH-0MWFDQ9EY004NO4X owns it); the measured
+baseline is re-quoted above.
 The axes are exercised by the gyms (§ *Gym coverage and parity*): `GymHexWar`
 publishes the personality/contract/landmark intel and `GymMiniBoss`'s HEX mode
 applies the two mechanics through the same shared mapping the game runs.
@@ -4006,6 +4063,27 @@ One **between-sortie frontier tick** runs when a deployment ends:
    seeded draw passes the **70 % attack chance** — one held, attackable hex is
    attacked.
 
+**A lost sortie weakens the hex it attacked** (AH-0MX2J3RET00715E5) — the
+partial-progress promise that now ships. A tick told that the just-ended sortie
+attacked a hex and **lost** caps that hex at one point below its **attack-time**
+aggression, `max(0, attackTimeAggression − 1)`, for the **following tick**, so
+the retry faces a weaker defender. The floor is the campaign-level minimum `0`:
+a hex already at `0` stays at `0` and announces nothing, and the cap never
+**raises** a hex the conserving redistribution already took further down (it is
+a cap, not an assignment). The input is one more **transient per-tick
+argument** derived from the deployment (`failedAttackHexId`), consumed and never
+persisted, so there is **no new persistence-schema change**; `null`, omitted and
+an unknown id all reproduce today's payload and record byte-for-byte. No other
+hex moves — the cap rebalances nothing, so for that one tick the ring's total
+sits below its strength-derived budget by the cap's drop: one point, plus
+whatever points the redistribution had just moved onto the attacked hex — and
+**no RNG is drawn and no wall clock is read**, so the seeded stream (and every
+attack around it) is unchanged and a replay is exact. **Accepted approximation (assumption A1):** the weakening is a **next-tick reading**, not
+persisted attrition — a second tick with no failed sortie carries no cap, and
+the next redistribution restores the ring's strength-derived budget ("the
+defenders you killed are replaced"). Only the **defeat** path qualifies: a won
+deployment, a notional/AI attack and an abandoned run pass nothing.
+
 An attack is always launched from an **unheld neighbouring hex of the same
 ring**, and the record names it: that is the design's answerability rule, since
 the player can go and defeat that neighbour to stop the pressure. **An attacked
@@ -4078,6 +4156,12 @@ map renders it on its one integrated view without re-deriving a single figure:
   **effective** rating the comparison actually used, beside the bot's stored
   rating — so a hold that *depended* on the bonus is distinguishable from an
   unmodified hold.
+- **The failed-attack weakening** (AH-0MX2J3RET00715E5): a lost sortie's hex is
+  announced in `LAST SORTIE` as
+  `HEX WEAKENED: <hex> AGG <from> → <to>`, with the tick's own attack-time and
+  post-tick figures, so the player sees the retry is cheaper. A hex already at
+  the floor `0` is never weakened and announces no `0 → 0` line, and the line
+  appears only when the cap actually lowered the hex.
 - A **quiet tick** (a secured ring) draws no arrows and shows an explicit "no
   hex was attacked" line in the panel rather than an empty map beat, so the
   attract demo can never stall on it.
@@ -4131,10 +4215,10 @@ Measured baseline (seeds 1–3, competent bot; artifact
 
 | Ring | Line | Total mean (min–max) | Losses | Budget |
 |---|---|---|---|---|
-| 1 (6 hexes) | grind | **23.7 min** (23.5–23.9) | 3.0 | 30–90 · **missed** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | **27.8 min** (26.5–29.0) | 3.0 | 30–90 · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | **10.2 min** (9.4–10.9) | 1.0 | ring not secured |
-| 2 (12 hexes) | grind | **51.7 min** (50.8–52.5) | 6.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
-| 2 (12 hexes) | rush | **21.5 min** (19.8–24.9) | 1.0 | ring not secured |
+| 2 (12 hexes) | grind | **60.3 min** (52.9–69.7) | 6.0 | 60–180 · **in-window** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | rush | **22.1 min** (19.1–24.4) | 1.0 | ring not secured |
 
 The per-hex budget **5–15 minutes per deployment** (AH-0MWHU5AV800969NA)
 derives each ring's window from its hex count — ring 1, six hexes → **30–90 min**;
@@ -4144,10 +4228,14 @@ for ring 2 (60–180). The measured figures are **not** re-worded. The per-level
 arena honours each wave's `shootEnabled` gate (the levels 1–3
 "enemies are the bullets" opening) and each ring's deployments ramp in
 aggression with the ring's captures (AH-0MWFDQ9EY004NO4X), so the weaker hexes
-are captured and the firing tail is lost. Ring 1 grind **23.7 min** against its
-derived 30–90 window reads **`missed`** (0.3 min under the 24-minute tolerance
-floor), and ring 2 grind **51.7 min** against 60–180 reads
-**`within-tolerance`** (51.7 is inside the 48-minute tolerance floor) —
+are captured and the firing tail is lost. The arena now also models the shipped
+game's **kill-drop mineral economy** (AH-0MWT5CRJ600382MS: every wreck pays
+salvage through the shared rule instead of the old fixed 18-point field), which
+shortens the firing tail, and hostile mineral **absorption** (AH-0MWT5CSF8003CFQF)
+re-drops the swallowed count, lifting both grind lines. Ring 1 grind **27.8 min**
+against its derived 30–90 window reads **`within-tolerance`** (2.2 min under the
+window floor, inside the 24-minute tolerance floor), and ring 2 grind **60.3
+min** against 60–180 reads **`in-window`** (0.3 min above the window floor) —
 verdicts computed by the harness from the producer's per-hex budget, never a
 re-word of the old window. Each
 ruling is recorded with
@@ -4181,11 +4269,11 @@ and ~0.11 (ring 2, 1.33 of 12). The after-figures below are **measured**.
 | Ring · line | Captures | Deposit per deployment (minerals / cores) | At the mini-boss checkpoint (per captured) | Mineral-eq per deployment |
 |---|---|---|---|---|
 | 1 grind (before) | 1.33 of 6 (22.2 %) | 4.0 / 0.22* | 18.0 / 1* | 26.2 |
-| 1 grind (after) | 9 of 18 (50.0 %) | **5.3 / 0.5** | **10.7 / 1.0** | **55.3** |
+| 1 grind (after) | 9 of 18 (50.0 %) | **61.3 / 0.5** | **122.6 / 1.0** | **111.3** |
 | 1 rush (before) | 0 of 1 | 0 / 0 | — | 0 |
 | 1 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 | 2 grind (before) | 1.33 of 12 (11.1 %) | 1.86 / 0.11* | 16.75 / 1* | 13.0 |
-| 2 grind (after) | 18 of 36 (50.0 %) | **3.1 / 0.5** | **6.1 / 1.0** | **53.1** |
+| 2 grind (after) | 18 of 36 (50.0 %) | **65.6 / 0.5** | **131.1 / 1.0** | **115.6** |
 | 2 rush (before) | 0.33 of 1 | 6.0 / 0.33* | 18.0 / 1* | 39.3 |
 | 2 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 
@@ -4195,27 +4283,65 @@ only — the unlock tree spends **both** currencies.
 
 The **verdict**: capture rate still beats the campaign slice (ring-1 grind
 22.2 % → 50.0 %; ring-2 grind 11.1 % → 50.0 %), so per-deployment **cores** rose.
-Per-deployment **minerals** fell (ring 1 9.0 → 5.3, ring 2 6.0 → 3.1): the
-AH-0MWJ1680Z001QYV2 audit follow-up made collection **pass-through** (the bot
-flies through a pickup instead of retro-braking onto it and sweeps fewer of them
-up) and the ring's capture-progress aggression ramp (AH-0MWFDQ9EY004NO4X) makes
-the firing tail of each ring harder, so the lost sorties bank less; a captured
-sortie now banks 10.7 (ring 1) / 6.1 (ring 2) minerals at its mini-boss
-checkpoint. The unlock pace therefore still **shortens** for every rings-1–2
-entry versus the campaign slice, but it is longer than the pre-follow-up
-measurement:
+Per-deployment **minerals** rose far past the pre-pass-through 9.0 / 6.0 target
+(ring 1 61.3, ring 2 65.6): the headless arena now models the
+**game-faithful kill-drop economy** (AH-0MWT5CRJ600382MS — no seeded mineral
+field in real-supply mode; every wreck pays salvage through the shared
+`src/core/mineralPayout.ts` rule) **and hostile mineral absorption**
+(AH-0MWT5CSF8003CFQF — a live non-asteroid hostile swallows the minerals it
+overlaps and the wreck re-drops that count), so a captured sortie banks **122.6
+(ring 1) / 131.1 (ring 2)** minerals at its mini-boss checkpoint instead of
+11.7 / 6.1 on the old fixed field. The audit follow-up's pass-through collection
+(AH-0MWJ1680Z001QYV2) and the ring's capture-progress aggression ramp
+(AH-0MWFDQ9EY004NO4X) still shape how much of that field the bot sweeps up, but
+the supply is no longer a harness artefact.
+
+**The wider-seed confirmation and the ruling (AH-0MWT5CTCO009MJ24).** The same
+command over **twelve** seeds — four times the committed evidence set
+(`npm run ring-timing -- --one-level --seeds 12 --json`) — measures ring-1
+grind at **62.1** and ring-2 grind at **72.5** minerals per deployment, against
+61.3 / 65.6 on seeds 1–3: the wider set confirms the result and is the reason
+the figures are read as a range rather than a point (per-seed ring-1 range
+51.0–72.3, ring-2 55.7–99.0 minerals per deployment). Capture rate is the
+stable half of the comparison — ring 1 is **50.0 %** on every one of the twelve
+seeds, ring 2 **51.4 %** aggregate (six or seven of twelve per seed, 50.0–58.3 %)
+— so neither the income nor the capture conclusion is read out of three seeds'
+variance. Twelve seeds bound that spread while staying a roughly three-minute
+run; the committed artifact deliberately stays on seeds 1–3 so the evidence set
+is quick to re-measure and the divergence guard is deterministic.
+
+**The ruling.** The 9.0 / 6.0 target is **met and exceeded** — per-deployment
+minerals are roughly 7–11× it — and the parent's residual-gap question is
+answered on the **supply** side: the gap closed when the arena modelled the
+game's kill-drop economy and hostile absorption, not through collection routing
+or capture rate. The measured **ceiling** is therefore not a collection or
+capture shortfall: the bot captures half its deployments on both rings, and
+the minerals it banks per captured sortie (122.6 / 131.1 on seeds 1–3, 124.2 /
+141.0 on the wider set) are what the field supplies. No economy-side change
+(spawn/drop rate or capture rate) is made here — nothing in the measurement
+indicates a collection-side shortfall to correct. The remaining question, how
+much of the available field the bot's routing actually sweeps up, was reviewed
+on **AH-0MWLCGXGW004KA3J**: with income already met and no measured collection
+shortfall, the route-through re-tune (**AH-0MWLLPA1Q0006U2P**) was **de-scoped**
+(producer ruling Q1 = (a), 2026-11-27) and this artifact needs no further
+re-pin. What the ruling *does* record is the consequence for
+the unlock tree: the pace is now very short (2–8 deployments), so any retune of
+prices is a balance decision of its own, never a correction of this measurement.
+
+The unlock pace therefore
+**shortens** sharply for every rings-1–2 entry:
 
 | Entry (price) | Before (ring-1 grind) | After (ring-1 grind) | After (ring-2 grind) |
 |---|---|---|---|
-| Bulwark Hull `hull-2` (220 minerals / 3 cores) | 55 deployments | **42** | 72 |
-| Juggernaut Hull `hull-3` (320 / 4) | — | **60** | 105 |
-| Wave Laser `wave_laser` (120 / 1) | 30 | **23** | 40 |
-| Ricochet `ricochet` (90 / 2) | 23 | **17** | 30 |
-| Cluster Missile `cluster` (160 / 1) | 40 | **30** | 53 |
-| Hardened Plating `hardened_plating` (80 / 1) | 20 | **15** | 27 |
-| Anti-Maw Plating `anti_maw_plating` (110 / 2) — added by AH-0MVWZYJ740037EZ1 | — | **21** | 36 |
-| Bomb Rack `bomb` (130 / 1) | — | **25** | 43 |
-| Salvage Magnet `magnet` (200 / 2) | — | **38** | 66 |
+| Bulwark Hull `hull-2` (220 minerals / 3 cores) | 55 deployments | **6** | 6 |
+| Juggernaut Hull `hull-3` (320 / 4) | — | **8** | 8 |
+| Wave Laser `wave_laser` (120 / 1) | 30 | **2** | 2 |
+| Ricochet `ricochet` (90 / 2) | 23 | **4** | 4 |
+| Cluster Missile `cluster` (160 / 1) | 40 | **3** | 3 |
+| Hardened Plating `hardened_plating` (80 / 1) | 20 | **2** | 2 |
+| Anti-Maw Plating `anti_maw_plating` (110 / 2) — added by AH-0MVWZYJ740037EZ1 | — | **4** | 4 |
+| Bomb Rack `bomb` (130 / 1) | — | **3** | 2 |
+| Salvage Magnet `magnet` (200 / 2) | — | **4** | 4 |
 
 The ring-1 reward `hull-4` Vanguard Hull is **grant-only** (no purchase path),
 so it has no unlock-pace row: the special mission pays it and the hangar never
@@ -4245,11 +4371,11 @@ rebalance nevertheless stays its own linked item.
 
 **A second, larger mineral stream: held-hex income.** The per-deployment figures
 above measure what a *single sortie's* salvage banks. On top of that, every hex
-the player **holds** pays `10 × aggression` on each between-sortie frontier tick
+the player **holds** pays `20 × aggression` on each between-sortie frontier tick
 (AH-0MWL8CDGN005878A, §8.2 *Owned hexes provide minerals*), announced on the
 landing map as `HEX INCOME BANKED: +N MINERALS` beside the win bonus. That income
 is the third persistent-mineral source (after checkpoint salvage and the win
-bonus); the `10 × aggression` rate is a balance knob well above this measured
+bonus); the `20 × aggression` rate is a balance knob well above this measured
 anchor, so re-baselining it against these numbers is tracked as its own item
 rather than folded in here.
 
@@ -4258,20 +4384,30 @@ arena runs — the same evidence standard as the timing baseline (a human
 playtest remains desirable but is not a gate). A sortie the bot neither wipes
 nor dies within the 300 s deployment window is recorded as a loss (the
 pre-change harness's tick-cap safety bound, read strictly for the one-level
-case); the seeded bot shows real variance (ring-2 grind measured 6 captures on
-seeds 1 and 3 and zero on seed 2 — the aggregate stands). Deterministic:
+case); the seeded bot shows real variance (ring-2 grind captured six or seven
+of 12 per seed across the wider set, while earlier models differed more — the
+aggregate stands). Deterministic:
 the same command re-measures the same artifact, and the numbers are never
-hand-edited.
+hand-edited. **The artifact cannot drift silently.** Since AH-0MWT5CTCO009MJ24
+the committed artifact also carries two **divergence probes** — one sortie per
+ring (seed 1, the ring opener), recorded by the shipped bot in the same file,
+beside a schema version and the regenerating command — and a deterministic
+guard in `src/ai/eval/ringTiming.test.ts` re-derives each probe's request from
+the authored ring data, re-measures it and fails when the artifact and the
+shipped bot diverge. A changed arena, bot, mineral payout or loadout resolution
+therefore cannot leave a stale committed measurement; the probe set is
+deliberately one sortie per ring (bounded runtime), with the aggregate figures
+pinned separately.
 
 #### Supported playstyles
 
 Two lines are measured, and both are viable:
 
 - **Grind** — every hex weakest-aggression-first, the weapon hex last, ring
-  secured: **23.7 min** for ring 1 and **51.7 min** for ring 2, banking salvage
+  secured: **27.8 min** for ring 1 and **60.3 min** for ring 2, banking salvage
   and ending with a held ring.
 - **Rush** — the weapon hex first, then straight into the next ring: **10.2 min**
-  and **21.5 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈3.5 / 7.7
+  and **22.1 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈3.5 / 7.7
 expected retakes and forfeiting the salvage of any failed attempt.
 
 **Neither line dominates**: the rush is faster but riskier and ends with an
@@ -4280,9 +4416,9 @@ and banks the salvage. Both lines are playable in the shipped capture cycle —
 the captured weapon hex is the ring's capstone, so holding it opens the next
 ring (`isRingOpenable`) while the skipped hexes are carried with their own
 aggression and defenders for the frontier tick. The re-measured grind totals
-are re-rated against the per-hex budget's derived windows: ring 1 **23.7 min**
-vs 30–90 reads **`missed`**, ring 2 **51.7 min** vs 60–180 reads
-**`within-tolerance`** (inside the 48-minute floor) — each is recorded with its
+are re-rated against the per-hex budget's derived windows: ring 1 **27.8 min**
+vs 30–90 reads **`within-tolerance`**, ring 2 **60.3 min** vs 60–180 reads
+**`in-window`** — each is recorded with its
 new measurement and re-ruled
 by its own linked rebalancing item (**AH-0MWFDQ9EY004NO4X** ring 1,
 **AH-0MWFDQCFV007BZE5** ring 2) rather than re-worded; the per-hex budget
@@ -4421,9 +4557,10 @@ retained as the original proposal.
   only** — never the number of damage instances per cadence tick — so the boss's
   200-hit pool (§4.3) and the level-0 output budget (§4.4.2) keep their meaning.
   Every evolved cadence stays on the shared 16th-note lattice and morphs only on
-  a bar downbeat. An evolved weapon resolves to its **base** id for hex matchup
-  purposes, so a fusion can never bypass a hex's authored strengths and
-  weaknesses.
+  a bar downbeat. An evolved weapon resolves to **both** of its **base** ids for
+  hex matchup purposes — a weakness on either half yields `effective`, a
+  strength on either half yields `resisted` — so a fusion can never bypass a
+  hex's authored strengths and weaknesses (AH-0MWXJEZET003B2IC).
 - **Legibility:** a fusion cue on collecting the second half, a HUD badge naming
   the evolved weapon with its icon, and a matching downbeat cue on expiry — so
   the pairings can be learned from play.
@@ -4450,7 +4587,8 @@ The text below is retained as the original proposal.
 - **Mechanic:** a wave may author **one elite** (or a seeded budget grants one on
   about **15 %** of waves): a variant of a **counted** archetype with a distinct
   aura, **1–3 bonus HP** and **one** bounded extra behaviour — `splitter`
-  (releases two ordinary children on death), `reinforced` (one extra force-field
+  (releases two ordinary children that burst out of the wreck on the lethal
+  blow), `reinforced` (one extra force-field
   hit through the shipped field rule) or `volatile` (a short radial burst on
   death). Each behaviour reuses a shipped seam, and **level 1 never spawns an
   elite**, so onboarding and the baseline are untouched.
@@ -4497,9 +4635,15 @@ The text below is retained as the original proposal.
 **Status (shipped, AH-0MWL898RM009X9B8):** the rule below is live — the authored
 lists are resolved once per hex and applied at the shared player-damage seam,
 with the glyph vocabulary, the deflect/critical feedback and the gym toggle.
-Ring timing re-measured with the rule in play: ring 1 grind 23.74 min (window
-30–90, still the in-flight rebalance's scope) and ring 2 grind 51.68 min
-(within tolerance); the numbers live in `docs/BALANCING.md`.
+Ring timing re-measured with the rule in play: ring 1 grind 22.57 min (window
+30–90, still the in-flight rebalance's scope — the measurement moved from
+23.74 min when the ring-1 opening retuned `hex-r1-1` to aggression 1,
+AH-0MWW28ET2002PNI8) and ring 2 grind 51.68 min (within tolerance); the
+numbers live in `docs/BALANCING.md`. Those matchup-rule figures are now
+**historical**: with the game-faithful kill-drop mineral economy
+(AH-0MWT5CRJ600382MS) and hostile mineral absorption (AH-0MWT5CSF8003CFQF) the
+same measurement reads **27.80 min** (ring 1, within tolerance) and **60.33 min**
+(ring 2, in its window).
 
 - **Tier:** middle loop / outer loop (a deployment, a ring).
 - **Gap:** the authored `strengths` / `weaknesses` lines on the ring's hexes are

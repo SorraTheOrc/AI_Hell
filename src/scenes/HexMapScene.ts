@@ -767,6 +767,23 @@ export class HexMapScene extends Phaser.Scene {
     );
   }
 
+  /**
+   * The failed-attack weakening announcement this landing shows
+   * (`HEX WEAKENED: <hex> AGG <from> → <to>`), or `null` when the tick weakened
+   * nothing. Read from the tick record's own `weakenedHex` through the map
+   * model (AH-0MX2J3W6Z001X5NG), so the map and the report cannot drift.
+   */
+  getWeakenedLine(): string | null {
+    return (
+      buildHexMapModel(this.payload, {
+        definitions: this.definitions,
+        record: this.record,
+        assault: this.assault,
+        winBonusMinerals: this.displayWinBonus(),
+      }).weakenedLine
+    );
+  }
+
   /** Every rendered row, in reading order. */
   getRows(): readonly HexMapRow[] {
     return this.view?.rows ?? [];

@@ -59,6 +59,7 @@ import {
   frontierClockFor,
   resolveHangarAssault,
   runFrontierTick,
+  weakenedAggression,
   type HangarAssaultResolution,
 } from '../../core/hangarWar/hexDefence';
 import { resolveHexCapture, resolveRingAssault } from '../../core/hangarWar/captureCycle';
@@ -81,7 +82,14 @@ import {
   WAR_STATUS_HEADING,
   type HexMapModel,
 } from '../../core/hangarWar/hexIntel';
-import { HEX_MAP_SECTION_RECTS } from '../hangarWar/hexMap';
+import {
+  HANGAR_SIZE,
+  HEX_MAP_SECTION_RECTS,
+  HEX_SIZE,
+  axialToPixel,
+  drawnHexSize,
+  hexCorners,
+} from '../hangarWar/hexMap';
 import {
   GymHexWar,
   GYM_HEX_WAR_DEFAULT_SEED,
@@ -736,6 +744,98 @@ describe('GymHexWar', () => {
     const control = await bootHexWar({ payload });
     const attacked = await tickUntilAttacked(control, 'target');
     expect(attacked.attackedHexId).toBe('target');
+  });
+
+  it('accepts the failed-attack hex as launch data and through the control surface (AH-0MX2J41Z6007R2HR)', async () => {
+    const fromLaunch = await bootHexWar({ failedAttackHexId: 'hex-r1-1' });
+    expect(fromLaunch.getFailedAttackHex()).toBe('hex-r1-1');
+
+    fromLaunch.setFailedAttackHex('hex-r1-2');
+    expect(fromLaunch.getFailedAttackHex()).toBe('hex-r1-2');
+
+    // `null` and an empty id clear the declaration, exactly like the
+    // player-attacking seam.
+    fromLaunch.setFailedAttackHex(null);
+    expect(fromLaunch.getFailedAttackHex()).toBeNull();
+    fromLaunch.setFailedAttackHex('');
+    expect(fromLaunch.getFailedAttackHex()).toBeNull();
+  });
+
+  it('renders the shipped HEX WEAKENED line for the declared failed attack (AH-0MX2J41Z6007R2HR)', async () => {
+    // One held hex at aggression 1: the conserving clock leaves it at 1, so the
+    // shipped cap costs exactly one point and publishes the line.
+    const payload = oneHexPayload({
+      ...UNHELD_HEX,
+      held: true,
+      bossDefeated: true,
+      aggression: 1,
+      defender: { hullId: 'hull-1', defenceRating: 99, bankedMinerals: 0 },
+    });
+    const scene = await bootHexWar({ payload });
+    scene.setFailedAttackHex('target');
+
+    // The rendered record is the shipped tick's own record for the declaration.
+    const direct = runFrontierTick(scene.getPayload(), {
+      clock: frontierClockFor(scene.getPayload()),
+      failedAttackHexId: 'target',
+    });
+    expect(direct.record.weakenedHex).toEqual({
+      hexId: 'target',
+      attackTimeAggression: 1,
+      aggression: 0,
+    });
+    expect(scene.getTickRecord()).toEqual(direct.record);
+    expect(scene.getMapModel()!.weakenedLine).toBe(
+      'HEX WEAKENED: target AGG 1 → 0',
+    );
+    expect(scene.getDefenceReport().weakenedLine).toBe(
+      'HEX WEAKENED: target AGG 1 → 0',
+    );
+    // … and the shared renderer draws the copied line in LAST SORTIE.
+    expect(
+      scene.children.list.some(
+        (child) =>
+          child instanceof Phaser.GameObjects.Text &&
+          child.text === 'HEX WEAKENED: target AGG 1 → 0',
+      ),
+    ).toBe(true);
+
+    // Clearing the declaration removes the line (previous behaviour).
+    scene.setFailedAttackHex(null);
+    expect(scene.getMapModel()!.weakenedLine).toBeNull();
+  });
+
+  it('caps the declared hex on the tick() double through the shipped rule (AH-0MX2J41Z6007R2HR)', async () => {
+    const payload = oneHexPayload({
+      ...UNHELD_HEX,
+      held: true,
+      bossDefeated: true,
+      aggression: 5,
+      defender: { hullId: 'hull-1', defenceRating: 99, bankedMinerals: 0 },
+    });
+
+    // Without the declaration the double keeps today's behaviour: the rise
+    // raises the hex and nothing is weakened.
+    const scene = await bootHexWar({ payload });
+    const [unweakened] = scene.tick(1);
+    expect(scene.getPayload().ring.hexes[0].aggression).toBeGreaterThanOrEqual(5);
+    expect(unweakened.weakenedHex).toBeUndefined();
+
+    // Declare the failed attack on a clean payload: the double applies the
+    // shipped `weakenedAggression` helper — the same cap the game's
+    // `runFrontierTick` applies — so the harness and the game cannot drift.
+    const declared = await bootHexWar({ payload });
+    declared.setFailedAttackHex('target');
+    const [result] = declared.tick(1);
+
+    expect(declared.getPayload().ring.hexes[0].aggression).toBe(
+      weakenedAggression(5),
+    );
+    expect(result.weakenedHex).toEqual({
+      hexId: 'target',
+      attackTimeAggression: 5,
+      aggression: weakenedAggression(5),
+    });
   });
 
   it('renders the shipped hex-map intel through the shared map renderer', async () => {
@@ -1610,5 +1710,108 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     expect(scene.getMapModel()!.hexIncomeLine).toBe(
       `HEX INCOME BANKED: +${direct.record.hexIncome} MINERALS`,
     );
+  });
+
+  /**
+   * The ~1px hex gap (AH-0MWPO52IE008DDO2), parity side.
+   *
+   * The gym renders the game's map through the one shared `renderHexMap` →
+   * `drawHexagon`, so it must draw the same inset hexagons — at
+   * `drawnHexSize`, never at the full cell size — leaving the same visual gap
+   * between neighbouring borders (AGENTS.md gym↔game parity). The command
+   * buffer of each drawn graphics is inspected, like the game-side suite's
+   * render check and the entity body-style tests (Scout.test.ts).
+   */
+  it('draws the same inset hexagons as the game (hex gap parity, AH-0MWPO52IE008DDO2)', async () => {
+    // The deterministic sample payload mixes held (green) and unheld (red)
+    // hexes, so the gym shows the frontier case the gap fixes.
+    const scene = await bootHexWar();
+    const model = scene.getMapModel();
+    expect(model).not.toBeNull();
+
+    /** Phaser Graphics command ids (src/gameobjects/graphics/Commands.js). */
+    const LINE_TO = 4;
+    const MOVE_TO = 5;
+    const LINE_STYLE = 6;
+    const FILL_STYLE = 7;
+    const ARC = 0;
+    const FILL_RECT = 3;
+    const FILL_TRIANGLE = 10;
+    const STROKE_TRIANGLE = 11;
+    const GRADIENT_FILL_STYLE = 21;
+    const GRADIENT_LINE_STYLE = 22;
+
+    /** Every (x, y) a graphics command buffer moves/lines to, in order. */
+    function drawnPoints(
+      graphics: Phaser.GameObjects.Graphics,
+    ): Array<{ x: number; y: number }> {
+      const buf = graphics.commandBuffer as number[];
+      const points: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < buf.length; ) {
+        const command = buf[i];
+        if (command === MOVE_TO || command === LINE_TO) {
+          points.push({ x: buf[i + 1], y: buf[i + 2] });
+          i += 3;
+        } else if (
+          command === LINE_STYLE ||
+          command === GRADIENT_LINE_STYLE
+        ) {
+          i += 4;
+        } else if (command === FILL_STYLE || command === GRADIENT_FILL_STYLE) {
+          i += 3;
+        } else if (command === ARC) {
+          i += 8;
+        } else if (command === FILL_RECT) {
+          i += 5;
+        } else if (
+          command === FILL_TRIANGLE ||
+          command === STROKE_TRIANGLE
+        ) {
+          i += 7;
+        } else {
+          i += 1;
+        }
+      }
+      return points;
+    }
+
+    /** Whether `points` draws the six corners of the inset hexagon at `centre`. */
+    function hasInsetHexagon(
+      points: Array<{ x: number; y: number }>,
+      centre: { x: number; y: number },
+      size: number,
+    ): boolean {
+      const corners = hexCorners(centre.x, centre.y, drawnHexSize(size));
+      return corners.every((corner) =>
+        points.some(
+          (point) =>
+            Math.abs(point.x - corner.x) < 1e-6 &&
+            Math.abs(point.y - corner.y) < 1e-6,
+        ),
+      );
+    }
+
+    const drawn = (child: Phaser.GameObjects.Graphics) => drawnPoints(child);
+    const seen = new Set<string>();
+    for (const child of scene.children.list) {
+      if (!(child instanceof Phaser.GameObjects.Graphics)) continue;
+      const points = drawn(child);
+      for (const hex of model!.hexes) {
+        if (!hex.displayed) continue;
+        if (hasInsetHexagon(points, axialToPixel(hex.q, hex.r), HEX_SIZE)) {
+          seen.add(hex.id);
+        }
+      }
+      if (hasInsetHexagon(points, axialToPixel(0, 0), HANGAR_SIZE)) {
+        seen.add('hangar');
+      }
+    }
+
+    const displayed = model!.hexes.filter((hex) => hex.displayed);
+    expect(displayed.length).toBeGreaterThan(0);
+    for (const hex of displayed) {
+      expect(seen.has(hex.id), `no inset hexagon for ${hex.id}`).toBe(true);
+    }
+    expect(seen.has('hangar'), 'no inset hangar marker').toBe(true);
   });
 });

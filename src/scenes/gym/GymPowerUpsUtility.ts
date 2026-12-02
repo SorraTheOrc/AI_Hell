@@ -365,10 +365,14 @@ export class GymPowerUpsUtility extends CombatCoreScene<
    * AH-0MVJ79739008396I).
    */
   private _collectGymMineral(mineral: Mineral): void {
-    // One chime per player pickup through the single shared dispatch
-    // (AH-0MWNMRDY60005Z4K).
-    this.noteMineralCollected();
     this.mineralHold.collect(mineral.value);
+    // One chime per player pickup through the single shared dispatch
+    // (AH-0MWNMRDY60005Z4K), with the post-credit hold snapshot so the
+    // filling pickup sounds the full-hull note (AH-0MWW377CQ001QWQI).
+    this.noteMineralCollected({
+      store: this.mineralHold.store,
+      capacity: this.mineralHold.capacity,
+    });
     this._syncMineralHud();
   }
 

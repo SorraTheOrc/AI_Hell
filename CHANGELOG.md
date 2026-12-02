@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.3.0 (2026-12-02)
+> **Release focus:** This release focuses on refining progression and combat balance, making upgrades cheaper and failures less punishing while improving the feel of abilities like Teleport and Chrono Field. It also fixes numerous bugs across rewards, saves, audio, and the hangar so the intended pacing and feedback work reliably.
+### Features
+- Teleport now plays as a slow-motion hyperspace escape with a wormhole tunnel, zoom, and sound. (AH-0MWW50H0B002U6XU)
+- Losing a battle now costs your gear, not your upgrades—re-bought weapons keep their level. (AH-0MWW5RACR000UCKU)
+- Upgrading owned weapons and power-ups now costs minerals only, so cores are saved for unlocking new gear. (AH-0MX2GUHOD006W94L)
+- Elite splitters now burst their children out of the wreck at high speed. (AH-0MWZERK75006FD3B)
+- Chrono Field now slows bullets only in a visible bubble around your ship, and it's weaker. (AH-0MWW5BI5C006WOI3)
+- Failed attacks now weaken the hex, making your next attempt easier. (AH-0MX2H36LJ000KHF0)
+- Promos now auto-cut to the most intense action moments instead of clip order. (AH-0MWPCLYYG007NUJY)
+- Mineral pickup chimes now rise with hull fullness, so you can hear how close you are to a power-up. (AH-0MWW22HUZ008UWXT)
+- The opening ring now offers two easier footholds, so your first captures are gentler. (AH-0MWW28ET2002PNI8)
+- Sorties now earn back the minerals they used to leave behind, so unlocking new hulls stays a few evenings away. (AH-0MWLCGXGW004KA3J)
+- Your between-sortie mineral income now matches the real game, so upgrades unlock at the intended pace. (AH-0MWSGD3QF004RWAQ)
+- Weapon highlights now only appear on items you can actually buy or upgrade. (AH-0MWOQSV7P002IC5Y)
+- The win/defeat screen now uses clear, friendly wording and no longer lists what you missed. (AH-0MWW5FW4Y009GNBN)
+### Bug Fixes
+- Dev builds now reliably show the correct level when starting a run. (AH-0MX0TRJ3I001XR0X)
+- Your saved sound settings now apply from the very first sound, no need to open Settings. (AH-0MX59DO6L001HH5E)
+- Large weapon collections no longer hide the modifier and saved-build rows in the hangar. (AH-0MWWRQ8PX0088NQR)
+- Ring 2's armour, firepower and systems rewards now actually show up and boost your fleet. (AH-0MWWARIW6003F7OV)
+- Fused weapons now keep both halves' hex strengths and weaknesses. (AH-0MWXJEZET003B2IC)
+- Fade durations like 450 ms now render correctly instead of failing with a false "not enough footage" error. (AH-0MWXJKONT0059CT6)
+- Held and unheld hex borders now both stay visible where territories meet. (AH-0MWPO52IE008DDO2)
+> [Play the alpha release](https://sorratheorc.github.io/AI_Hell/). Provide feedback in [Discord](https://discord.gg/gUKQTFkzQ4)
+
 ## v0.2.0 (2026-11-26)
 > **Release focus:** This release focuses on deepening the hex-based combat and progression systems, with elemental strengths and weaknesses now affecting damage, captured hexes banking minerals and rewarding equippable weapons, and new weapon fusion and loadout customization options. It also improves the demo bot's reliability and behavior, adds elite enemies and escalating Ring 1 difficulty, and polishes promo video rendering.
 ### Features

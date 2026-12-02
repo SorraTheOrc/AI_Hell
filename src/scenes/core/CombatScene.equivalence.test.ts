@@ -9,6 +9,8 @@ import {
   GAME_HEIGHT,
   GAME_WIDTH,
   PLAYER_BULLET_SPEED,
+  TELEPORT_TUNNEL_DURATION_SECONDS,
+  TELEPORT_TUNNEL_GROW_PHASE_SECONDS,
 } from '../../core/constants';
 import { BULLET_COLORS, WEAPON_CATALOGUE } from '../../utils/weapons';
 import { RULES_STORAGE_KEY } from '../../core/rules';
@@ -482,6 +484,87 @@ describe('CombatScene — cross-scene behavioural equivalence (AC1)', () => {
     expect(gymMoved).toBe(true);
     expect(play.getEffectsRegistry().hasTeleport()).toBe(false);
     expect(gym.getEffectsRegistry().hasTeleport()).toBe(false);
+
+    // Sequenced seam (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE):
+    // both scenes start in grow at ¼ speed with the ship held, then return to
+    // exactly 1× once the warp completes — the same code in the game and a gym.
+    expect(play.getTeleportPhase()).toBe('grow');
+    expect(gym.getTeleportPhase()).toBe('grow');
+    expect(play.teleportTimeScale()).toBeCloseTo(0.25, 10);
+    expect(gym.teleportTimeScale()).toBeCloseTo(0.25, 10);
+
+    play.tick(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
+    gym.tick(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
+    expect(play.getTeleportPhase()).toBe('complete');
+    expect(gym.getTeleportPhase()).toBe('complete');
+    expect(play.teleportTimeScale()).toBe(1);
+    expect(gym.teleportTimeScale()).toBe(1);
+    // Both return to the exact native camera framing (no residual zoom).
+    expect(play.cameras.main.zoom).toBeCloseTo(1, 5);
+    expect(gym.cameras.main.zoom).toBeCloseTo(1, 5);
+  });
+
+  it('frames the teleport cinematic identically in the game and the gym', async () => {
+    const { play, gym } = await bootBoth();
+
+    play.getEffectsRegistry().applyCollect('teleport');
+    gym.getEffectsRegistry().applyCollect('teleport');
+    expect(play.triggerTeleport()).toBe(true);
+    expect(gym.triggerTeleport()).toBe(true);
+
+    // Step into the middle of the grow beat: the shared camera view (zoom and
+    // aim) must be frame-identical in both scenes — no divergent copy.
+    play.tick(TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5);
+    gym.tick(TELEPORT_TUNNEL_GROW_PHASE_SECONDS * 0.5);
+    expect(play.getTeleportPhase()).toBe('grow');
+    expect(gym.getTeleportPhase()).toBe('grow');
+    expect(play.cameras.main.zoom).toBeGreaterThan(1);
+    expect(play.cameras.main.zoom).toBeCloseTo(gym.cameras.main.zoom, 10);
+    expect(play.cameras.main.centerX).toBeCloseTo(
+      gym.cameras.main.centerX,
+      6,
+    );
+    expect(play.cameras.main.centerY).toBeCloseTo(
+      gym.cameras.main.centerY,
+      6,
+    );
+  });
+
+  it('slows the boss advance by the same teleport grow factor in the game and the gym', async () => {
+    const { play, gym } = await bootBoth();
+    // Shadow the shared boss advance with a recorder on each instance, so a
+    // raw-`dt` regression in PlayScene fails the parity check.
+    type BossAdvance = (dt: number) => void;
+    const playCalls: number[] = [];
+    const gymCalls: number[] = [];
+    const playAny = play as unknown as { _advanceBoss: BossAdvance };
+    const gymAny = gym as unknown as { _advanceBoss: BossAdvance };
+    const origPlay = playAny._advanceBoss;
+    const origGym = gymAny._advanceBoss;
+    playAny._advanceBoss = (dt) => playCalls.push(dt);
+    gymAny._advanceBoss = (dt) => gymCalls.push(dt);
+    try {
+      play.getEffectsRegistry().applyCollect('teleport');
+      gym.getEffectsRegistry().applyCollect('teleport');
+      play.triggerTeleport();
+      gym.triggerTeleport();
+      // The grow beat is the only phase that scales the world.
+      expect(play.teleportTimeScale()).toBeCloseTo(0.25, 10);
+      expect(gym.teleportTimeScale()).toBeCloseTo(0.25, 10);
+
+      const dt = 0.02;
+      play.tick(dt);
+      gym.tick(dt);
+
+      expect(playCalls).toContain(dt * 0.25);
+      expect(gymCalls).toContain(dt * 0.25);
+      // Neither scene advanced the boss at the unscaled frame delta.
+      expect(playCalls).not.toContain(dt);
+      expect(gymCalls).not.toContain(dt);
+    } finally {
+      playAny._advanceBoss = origPlay;
+      gymAny._advanceBoss = origGym;
+    }
   });
 
   it('an enemy bullet on the player registers a hit and invulnerability in both scenes', async () => {
@@ -666,6 +749,8 @@ const ENEMY_BULLET_SCENE_FILES = [
   'src/scenes/PlayScene.ts',
   'src/scenes/gym/core/GymFormationScene.ts',
   'src/scenes/gym/GymPowerUpsCombat.ts',
+  'src/scenes/gym/GymLevel.ts',
+  'src/scenes/gym/GymRechargeTuning.ts',
 ];
 
 /** Scenes that own player-bullet advancement. */
@@ -949,6 +1034,61 @@ describe('shared projectile lifecycle — cross-scene equivalence (AC2)', () => 
   });
 });
 
+// ── Shared range-limited Chrono resolver (AH-0MWWDSB0B000XH7R) ─────────
+
+describe('shared range-limited Chrono resolver — defined once and consumed everywhere (AH-0MWWDSB0B000XH7R)', () => {
+  /**
+   * The pure membership test plus the two seam builders live in one shared
+   * module; no scene may re-implement the squared-distance rule or read the
+   * Chrono radius/scale itself (parent AC5).
+   */
+  const CHRONO_RESOLVER_HELPERS = [
+    'resolveChronoTimeScale',
+    'createChronoTimeScaleResolver',
+    'createChronoResolverFor',
+  ] as const;
+  const CHRONO_RESOLVER_FILE = 'src/scenes/core/chronoField.ts';
+  const CHRONO_CONSUMER_FILES = [
+    'src/scenes/PlayScene.ts',
+    'src/scenes/gym/core/GymFormationScene.ts',
+    'src/scenes/gym/GymPowerUpsCombat.ts',
+    'src/scenes/gym/GymLevel.ts',
+    'src/scenes/gym/GymRechargeTuning.ts',
+  ];
+
+  it('defines each helper exactly once, in the shared module', () => {
+    const files = productionSceneFiles();
+    for (const helper of CHRONO_RESOLVER_HELPERS) {
+      const definers = files
+        .filter((file) =>
+          definesFunction(fs.readFileSync(file, 'utf8'), helper),
+        )
+        .map((file) => path.relative(process.cwd(), file))
+        .sort();
+      expect(definers, `${helper} definers`).toEqual([CHRONO_RESOLVER_FILE]);
+    }
+  });
+
+  it('every enemy-bullet scene consumes the shared resolver, never the raw scale', () => {
+    for (const file of CHRONO_CONSUMER_FILES) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      expect(
+        source,
+        `${file} must build its resolver through createChronoResolverFor`,
+      ).toContain('createChronoResolverFor(');
+      // The radius and slow scale have one reader each — the shared helper.
+      expect(
+        source,
+        `${file} must not read the Chrono scale directly`,
+      ).not.toContain('enemyBulletTimeScale(');
+      expect(
+        source,
+        `${file} must not read the Chrono radius directly`,
+      ).not.toContain('chronoFieldRadius(');
+    }
+  });
+});
+
 // ── Shared enemy-fire dispatcher guard (AH-0MUII3BBW000XZ46, AC1) ─────
 
 describe('CombatScene — shared enemy-fire dispatcher is defined once', () => {
@@ -1139,6 +1279,14 @@ describe('shared teleport path — GymPowerUpsCombat (gap 7)', () => {
     expect(combatScene.triggerTeleport()).toBe(true);
     expect(formationScene.triggerTeleport()).toBe(true);
 
+    // Both resolve the nearest safe ray candidate at trigger time; complete the
+    // sequenced transit so each ship lands (parent AH-0MWW50H0B002U6XU).
+    for (const scene of [combatScene, formationScene]) {
+      (
+        scene as unknown as { _tickTeleportSequence(dt: number): void }
+      )._tickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
+    }
+
     // Both resolve the nearest safe ray candidate through the shared path.
     expect(combatScene.getPlayer()!.x).toBeCloseTo(380, 5);
     expect(formationScene.getPlayer()!.x).toBeCloseTo(380, 5);
@@ -1191,6 +1339,14 @@ describe('shared teleport path — GymPowerUpsCombat (gap 7)', () => {
 
     expect(playScene.triggerTeleport()).toBe(true);
     expect(combatScene.triggerTeleport()).toBe(true);
+
+    // Complete the sequenced transit in both scenes so the comparison is of
+    // the resolved landing spots, not the shared start position.
+    for (const scene of [playScene, combatScene]) {
+      (
+        scene as unknown as { _tickTeleportSequence(dt: number): void }
+      )._tickTeleportSequence(TELEPORT_TUNNEL_DURATION_SECONDS + 0.1);
+    }
 
     // Same inputs through the same shared algorithm → same landing spot.
     expect(combatScene.getPlayer()!.x).toBe(playScene.getPlayer()!.x);
@@ -2846,6 +3002,14 @@ const EPIC_SHARED_HELPERS: ReadonlyArray<readonly [string, string]> = [
   ['eliteBonusHealth', 'src/scenes/core/eliteMechanics.ts'],
   ['eliteVolatileBurstShots', 'src/scenes/core/eliteMechanics.ts'],
   ['applyEliteDeathBehaviour', 'src/scenes/core/eliteMechanics.ts'],
+  // Splitter escape (AH-0MWZERK75006FD3B): the deterministic outward burst a
+  // child leaves the wreck with is pure maths in the same shared module. Both
+  // position passes (`PlayScene._moveEnemies` and the gym base's per-frame
+  // positioning loop) call the one stepper, so a scene that re-introduces burst
+  // geometry fails this guard rather than drifting from the game.
+  ['startEliteSplitBurst', 'src/scenes/core/eliteMechanics.ts'],
+  ['eliteSplitBurstOffset', 'src/scenes/core/eliteMechanics.ts'],
+  ['stepEliteSplitBurst', 'src/scenes/core/eliteMechanics.ts'],
 ];
 
 /**
@@ -2903,10 +3067,12 @@ const EPIC_SHARED_METHODS: ReadonlyArray<readonly [string, string]> = [
   ['setPlayerEnabled', 'src/scenes/gym/core/GymFormationScene.ts'],
   ['registerDynamicEntity', 'src/scenes/gym/core/GymFormationScene.ts'],
   // Elite death-behaviour dispatch (AH-0MWU665XK000ZT4S): the one bounded
-  // behaviour of a dead elite is applied once in the shared core — before
-  // `onEnemyDestroyed`, so a splitter's children are wave-registered while
-  // the parent is still counted. A scene or gym that re-implements the
-  // dispatch (instead of overriding the spawn seams) fails this guard.
+  // behaviour of a dead elite is applied once in the shared core — from the
+  // entity's `destroySelf()` on the lethal blow, while the wreck is still
+  // visible and the parent is still counted (AH-0MWZERK75006FD3B). A scene or
+  // gym that re-implements the dispatch (instead of wiring the shared
+  // pre-destruction seam / overriding the spawn seams) fails this guard.
+  ['onEnemyBeforeDestroyed', 'src/scenes/core/CombatCoreScene.ts'],
   ['_applyEliteDeathBehaviour', 'src/scenes/core/CombatCoreScene.ts'],
 ];
 

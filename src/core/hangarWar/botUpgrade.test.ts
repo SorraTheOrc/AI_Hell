@@ -180,6 +180,23 @@ describe('fitBotUpgrade — one verdict per entry, per defender', () => {
     expect(verdict.price).not.toEqual(entry('wave_laser').price);
   });
 
+  it('prices every per-level upgrade row in minerals only (cores stay the first-acquisition price)', () => {
+    // The one per-level table is the single source for a bot weapon upgrade.
+    // Its mineral amounts are unchanged, but every row costs zero cores — a
+    // level upgrade never competes with a first acquisition for the rare
+    // currency.
+    expect(BOT_WEAPON_UPGRADE_PRICES).toEqual({
+      2: { minerals: 45, cores: 0 },
+      3: { minerals: 90, cores: 0 },
+      4: { minerals: 150, cores: 0 },
+      5: { minerals: 220, cores: 0 },
+    });
+    // The rendered upgrade price therefore carries no CORE segment.
+    for (const price of Object.values(BOT_WEAPON_UPGRADE_PRICES)) {
+      expect(botPriceLabel(price)).not.toMatch(/CORE/);
+    }
+  });
+
   it('refuses a new weapon kind when the slot pool is full', () => {
     const levels = Array.from({ length: POWER_UP_SLOT_CAP }, (_, index) => ({
       id: (index === 0 ? 'spread' : `kind-${index}`) as WeaponId,
@@ -365,6 +382,26 @@ describe('buyBotUpgrade — spend, apply and recompute', () => {
     expect(
       botWeaponLevel(result.payload.ring.hexes[0].defender!, 'wave_laser'),
     ).toBe(2);
+  });
+
+  it('leaves bankedCores unchanged on an upgrade-existing purchase (minerals only)', () => {
+    // LV2 → 3 is the row the old table charged a core for, so it is the
+    // strongest witness that a level upgrade spends minerals only.
+    const defender = plainDefender({
+      upgradeSnapshot: snapshotWithWeapons([{ id: 'wave_laser', level: 2 }]),
+    });
+    const payload = payloadWith(defender);
+    const result = buyBotUpgrade(payload, 'hex-held', 'wave_laser');
+
+    expect(result.ok).toBe(true);
+    expect(result.spent).toEqual({ minerals: 90, cores: 0 });
+    expect(result.payload.hangar.bankedCores).toBe(payload.hangar.bankedCores);
+    expect(result.payload.hangar.bankedMinerals).toBe(
+      payload.hangar.bankedMinerals - 90,
+    );
+    expect(
+      botWeaponLevel(result.payload.ring.hexes[0].defender!, 'wave_laser'),
+    ).toBe(3);
   });
 
   it('recomputes the rating through the one shipped formula', () => {

@@ -66,6 +66,8 @@ import {
 } from '../../../scenes/core/formationReanchor';
 import {
   applyPhaseGhost,
+  CHRONO_RING_DEPTH,
+  drawChronoFieldRing,
   drawForceFieldBubble,
   drawShieldBubble,
   drawThornsAura,
@@ -142,6 +144,7 @@ import {
   advancePlayerBullets,
   advanceWrappingBullets,
 } from '../../core/bulletLifecycle';
+import { createChronoResolverFor } from '../../core/chronoField';
 import {
   resolveMineralKillPayout,
   type MineralKillDropEntity,
@@ -168,6 +171,10 @@ import { createSeededRng } from '../../../core/rng';
 import type { EliteBehaviour } from '../../../core/eliteVocabulary';
 import type { EliteSpawnModifiers } from '../../../entities/enemyFactory';
 import {
+  stepEliteSplitBurst,
+  type EliteSplitBurstState,
+} from '../../core/eliteMechanics';
+import {
   WORMHOLE_OPEN_DURATION,
   WormholeController,
   formationExtents,
@@ -191,6 +198,14 @@ export interface FormationSceneEntity extends Phaser.GameObjects.GameObject {
   shootEnabled: boolean;
   /** The entity's slot within the formation. */
   readonly offset: FormationOffset;
+  /**
+   * Optional: the transient outward burst a `splitter` elite's child leaves the
+   * wreck with (AH-0MWZERK75006FD3B). Seeded by the shared `eliteMechanics`
+   * dispatcher through `setEliteSplitBurst`; the positioning pass below adds
+   * its offset to the slot it already derives, so the escape needs no separate
+   * movement class. Absent on every ordinary spawn (and on stubs).
+   */
+  readonly eliteSplitBurst?: EliteSplitBurstState;
   /**
    * Destroys the entity: hides the body, plays the explosion animation.
    * `scale` enlarges the explosion geometry (the wave-timeout penalty uses
@@ -635,6 +650,10 @@ export class GymFormationScene<
   private thornsAura: Phaser.GameObjects.Graphics | null = null;
   /** Whether the thorns aura was drawn in the last visual update. */
   private thornsAuraDrawn = false;
+  /** Chrono Field active-field ring (AH-0MWWDSBSY0025AE6). */
+  private chronoFieldRing: Phaser.GameObjects.Graphics | null = null;
+  /** Whether the ring was actually drawn in the last visual update. */
+  private chronoFieldRingDrawn = false;
 
   // ── Formation glide (AH-0MUL15N63003PUDB, D2)
 
@@ -829,6 +848,10 @@ export class GymFormationScene<
     this.forceFieldBubble.setDepth(51);
     this.thornsAura = this.add.graphics();
     this.thornsAura.setDepth(52);
+    // Chrono Field active-field ring — a ground-level field boundary drawn
+    // beneath the ship/enemies/bullets (AH-0MWWDSBSY0025AE6).
+    this.chronoFieldRing = this.add.graphics();
+    this.chronoFieldRing.setDepth(CHRONO_RING_DEPTH);
 
     // ── Controls (bottom-right HUD, minimal) ───────────────────────
     // AH-0MUAYB7O4009LWBF — repositioned from bottom-left to avoid
@@ -946,6 +969,8 @@ export class GymFormationScene<
     this.forceFieldBubble = null;
     this.thornsAura = null;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRing = null;
+    this.chronoFieldRingDrawn = false;
     this.minerals = [];
     this.mineralsSeeded = 0;
     this.mineralHoldModel.reset();
@@ -1005,6 +1030,9 @@ export class GymFormationScene<
     this.thornsAura?.destroy();
     this.thornsAura = null;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRing?.destroy();
+    this.chronoFieldRing = null;
+    this.chronoFieldRingDrawn = false;
 
     // Clear glide state so a stop/restart starts fresh (AH-0MUL15N63003PUDB).
     this.reanchor.reset();
@@ -1034,12 +1062,12 @@ export class GymFormationScene<
     } else {
       playDestructionSound();
     }
-    // Elite death behaviour (AH-0MWU6673N008FO1D): this gym-only EXPLODE control
-    // bypasses the shared kill finalisation, so it dispatches the same
-    // `eliteMechanics` decision before the destruction hooks — a splitter
-    // still releases its children and a volatile still bursts, exactly as a
-    // player-bullet kill does.
-    this._applyEliteDeathBehaviour(victim);
+    // Elite death behaviour (AH-0MWU6673N008FO1D, AH-0MWZERK75006FD3B): this
+    // gym-only EXPLODE control bypasses the shared kill finalisation, but the
+    // dispatch is not lost — every kill path ends in `destroySelf()`, which
+    // runs the shared pre-destruction seam before the hull is hidden, so a
+    // splitter's children burst out of the still-visible wreck and a volatile
+    // still bursts, exactly as a player-bullet kill does.
     // Shared mineral kill-drop rule (GDD §4.5) — the EXPLODE path bypasses
     // `onEnemyDestroyed`, so it must drop here too (no double-drop: the two
     // paths are mutually exclusive).
@@ -1401,7 +1429,24 @@ export class GymFormationScene<
       this.player,
       this.effectsRegistry,
     );
+    // Chrono Field active-field ring — same shared helper as PlayScene
+    // (AH-0MWWDSBSY0025AE6).
+    this.chronoFieldRingDrawn = drawChronoFieldRing(
+      this.chronoFieldRing,
+      this.player,
+      this.effectsRegistry,
+    );
     applyPhaseGhost(this.player, this.effectsRegistry, this.invulnerable > 0);
+  }
+
+  /** Whether the Chrono Field active-field ring was drawn in the last visual update. */
+  isChronoFieldRingVisible(): boolean {
+    return this.chronoFieldRingDrawn;
+  }
+
+  /** The scene-owned Chrono Field ring graphics (for tests; null after teardown). */
+  getChronoFieldRing(): Phaser.GameObjects.Graphics | null {
+    return this.chronoFieldRing;
   }
 
   /** Whether the Thorn Field aura was drawn in the last visual update. */
@@ -1554,11 +1599,16 @@ export class GymFormationScene<
    * one pickup — AH-0MVJ79739008396I); opens the choice when full.
    */
   private _collectMineral(mineral: Mineral): void {
-    // One chime per player pickup through the single shared dispatch
-    // (AH-0MWNMRDY60005Z4K).
-    this.noteMineralCollected();
     this.mineralHoldModel.collect(mineral.value);
     this._syncMineralHud();
+    // One chime per player pickup through the single shared dispatch
+    // (AH-0MWNMRDY60005Z4K). The snapshot is taken after the credit so the
+    // filling pickup sounds the full-hull note (AH-0MWW377CQ001QWQI), and
+    // before the choice overlay opens.
+    this.noteMineralCollected({
+      store: this.mineralHoldModel.store,
+      capacity: this.mineralHoldModel.capacity,
+    });
     if (this.mineralHoldModel.isFull) this.openMineralChoice();
   }
 
@@ -1755,6 +1805,13 @@ export class GymFormationScene<
   tick(dt: number): void {
     const { config } = this;
 
+    // World slow-motion beat (parent AH-0MWW50H0B002U6XU, slice
+    // AH-0MWWDJCPS0005UQB): during the teleport grow phase the deliberate
+    // world consumers below run at ¼ speed via this composed factor. The shared
+    // player step (`_tickPlayer`) applies the same factor internally and
+    // advances the teleport sequence at real time, so the tunnel never slows.
+    const wdt = dt * this.teleportTimeScale();
+
     // Advance the formation base unconditionally. A `march` block (Space
     // Invaders archetype, AH-0MV01EDZS0005R20) steps, reverses at the arena
     // edge and drops a row via the shared pure policy; every other formation
@@ -1768,14 +1825,14 @@ export class GymFormationScene<
       );
       this.marchState = advanceMarch(
         this.marchState,
-        dt,
+        wdt,
         alive,
         this._marchOptions(),
       );
       this.formationBaseX = this.marchState.x;
       this.formationBaseY = this.marchState.y;
     } else {
-      this.formationBaseX += config.driftSpeed * dt;
+      this.formationBaseX += config.driftSpeed * wdt;
       if (this.formationBaseX > GAME_WIDTH + 60) {
         this.formationBaseX = this._respawnX();
       }
@@ -1801,16 +1858,21 @@ export class GymFormationScene<
     for (const entity of this.entities) {
       // Roaming enemies (e.g. Asteroid) advance their own straight-line
       // motion + wrap + rotation; a no-op for formation enemies.
-      entity.updatePosition?.(dt);
+      entity.updatePosition?.(wdt);
 
       // Only re-anchor-capable entities (Divers) ride the Diver re-anchor
       // offset; every other enemy uses the shared base alone and therefore
       // stays where it is when a Diver re-anchors (AC5).
       const isDiver = entity.consumeFormationReanchor != null;
+      // A splitter elite's child leaves the wreck at speed and settles back
+      // into ordinary movement (AH-0MWZERK75006FD3B). The shared stepper owns
+      // the geometry; the offset is added to the slot the pass already
+      // derives, so no archetype needs a burst-aware movement path.
+      const burst = stepEliteSplitBurst(entity.eliteSplitBurst, wdt);
       entity.applyFormationPosition(
-        this.formationBaseX + (isDiver ? this.reanchor.anchorX : 0),
-        this.formationBaseY + (isDiver ? this.reanchor.anchorY : 0),
-        dt,
+        this.formationBaseX + (isDiver ? this.reanchor.anchorX : 0) + burst.x,
+        this.formationBaseY + (isDiver ? this.reanchor.anchorY : 0) + burst.y,
+        wdt,
         config.spacingX,
         config.spacingY,
       );
@@ -1822,7 +1884,7 @@ export class GymFormationScene<
     // If a re-anchor fired (now or on an earlier frame), ease every entity
     // from its old position to the live (drifting) slot over a short glide
     // (AH-0MUL15N63003PUDB). The shared controller owns the rule (D2).
-    this.reanchor.afterPositioning(dt, reanchorApplied);
+    this.reanchor.afterPositioning(wdt, reanchorApplied);
 
     // Shared post-motion edge wrap (AH-0MVKXBWDY008R0YH, parent
     // AH-0MV9G3DZ9003P7P8 AC3): the same seam `PlayScene._moveEnemies` runs,
@@ -1833,25 +1895,25 @@ export class GymFormationScene<
 
     // Advance the wormhole spawn animation (AC1–AC4): grown enemies are
     // marked spawned and the wormhole closes once every entity has finished.
-    this._updateSpawnAnimations(dt);
+    this._updateSpawnAnimations(wdt);
 
     // Shared boss advance (AH-0MUII3E5E006A93F, AC1): appended boss bullets
     // are advanced by the shared bullet lifecycle below, matching the
     // PlayScene ordering relative to collisions. A no-op without a boss.
-    this._advanceBoss(dt);
+    this._advanceBoss(wdt);
 
     // Advance bullets; wrap across all four edges and expire by lifetime
     // (AH-0MU960UTE001PTV0). Bullets are never culled for off-screen
     // position. Shared with PlayScene/GymPowerUpsCombat so the semantics
     // cannot drift (AH-0MUII3CF00024EDM, gap 3).
-    this._advanceEnemyBullets(dt);
+    this._advanceEnemyBullets(wdt);
 
     // ── Player ship: shared control step + bullet lifecycle ────
     if (this.player) {
       // Shared input → timers → multipliers → physics → auto-fire step
       // (AH-0MUII39KX007YUQ0, AC1).
       this._tickPlayer(dt);
-      this._advancePlayerBullets(dt);
+      this._advancePlayerBullets(wdt);
 
       // Automatic defence (Phase Shift / Teleport): feed live danger before
       // collision gating so a trigger this frame protects this frame
@@ -1860,35 +1922,35 @@ export class GymFormationScene<
 
       // Collisions + post-hit invulnerability blink (player component only).
       this._handleCollisions();
-      this._updateInvulnerability(dt);
+      this._updateInvulnerability(wdt);
     }
 
     // ── Mineral layer: collection + hold-full choice ────────────────
-    this._updateMinerals(dt);
+    this._updateMinerals(wdt);
 
     // ── Optional power-up layer: cadence + drop lifecycles ───────────
-    this._updatePowerUpLayer(dt);
+    this._updatePowerUpLayer(wdt);
 
     // ── Effect timers + HUD — independent of the opt-in drop layer ───
     // Timed effects (e.g. Phase Shift granted on teleport arrival) and the HUD must
     // advance in every gym, not only those with field drops.
-    this.effectsRegistry.tick(dt);
+    this.effectsRegistry.tick(wdt);
     this.hud?.refresh();
 
     // ── Shared Shield/Phase Shift player visuals (parity with the other scenes) ──
     // Runs after the power-up layer so a drop collected this frame is
     // reflected immediately. Safe when no player is present.
     this._updateEffectVisuals();
-    this._updatePhaseShiftJuice(dt);
+    this._updatePhaseShiftJuice(wdt);
 
     // ── Opt-in wave-timeout: detonate survivors before wipe detection ──
     // Runs first so a timeout that wipes the wave is observed by the
     // countdown tick below (AH-0MUNR5LM1004B223).
-    this._advanceWaveTimeout(dt);
+    this._advanceWaveTimeout(wdt);
     this._drawWaveTimeoutBar();
 
     // ── Wipe detection → 3s countdown → formation respawn ───────────
-    this._tickRespawnCountdown(dt);
+    this._tickRespawnCountdown(wdt);
   }
 
   /**
@@ -2176,13 +2238,15 @@ export class GymFormationScene<
    * (AH-0MUII3CF00024EDM, gap 3).
    */
   private _advanceEnemyBullets(dt: number): void {
-    // Chrono Field (AH-0MVH80ZJ7009W18Z): enemy bullets slow while the
-    // window is active, identically to the game.
+    // Chrono Field is a ship-centred field: only enemy bullets inside its
+    // inclusive radius are slowed, through the one shared resolver every
+    // formation gym inherits (AH-0MWWDSB0B000XH7R).
     advanceWrappingBullets(
       this.bullets,
-      dt * this.getEffectsRegistry().enemyBulletTimeScale(),
+      dt,
       GAME_WIDTH,
       GAME_HEIGHT,
+      createChronoResolverFor(this.getEffectsRegistry(), this.player),
     );
   }
 

@@ -649,6 +649,18 @@ export interface HexMapModel {
    */
   readonly hexIncomeLine: string | null;
   /**
+   * The failed-attack weakening announcement
+   * (`HEX WEAKENED: <hex> AGG <from> → <to>`) this landing carries, copied
+   * straight from the report model's own `weakenedLine`; `null` when the tick
+   * weakened nothing. The fourth announcement line (AH-0MX2J3W6Z001X5NG),
+   * sibling to {@link hexIncomeLine}. The rule is the shared
+   * `weakenedAggression` cap — `max(0, attackTimeAggression − 1)` for the
+   * **following tick**, floored at `0` — fed by a transient, never-persisted
+   * per-tick argument (no schema field) with no RNG draw and no wall-clock
+   * read, so the seeded stream and every replay are unchanged.
+   */
+  readonly weakenedLine: string | null;
+  /**
    * The special mission the rotation is offering on this sortie
    * (`AH-0MWF0CWB7002MG2F`), or `null` when the ring offers none (no special
    * hex authored, or every one already captured). Resolved through the shared
@@ -773,6 +785,7 @@ interface HexMapAttackOverlay {
   readonly campaignReset: boolean;
   readonly winBonusLine: string | null;
   readonly hexIncomeLine: string | null;
+  readonly weakenedLine: string | null;
 }
 
 /**
@@ -833,6 +846,7 @@ function buildAttackOverlay(
     campaignReset: report.campaignReset,
     winBonusLine: report.winBonusLine,
     hexIncomeLine: report.hexIncomeLine,
+    weakenedLine: report.weakenedLine,
   };
 }
 
@@ -1359,6 +1373,7 @@ export function buildHexMapModel(
     campaignReset,
     winBonusLine,
     hexIncomeLine,
+    weakenedLine,
   } = buildAttackOverlay(
     payload,
     options.record,
@@ -1400,6 +1415,7 @@ export function buildHexMapModel(
     assaultLine,
     winBonusLine,
     hexIncomeLine,
+    weakenedLine,
     specialOffer,
     ringWon,
     campaignReset,

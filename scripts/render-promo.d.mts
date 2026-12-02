@@ -8,6 +8,7 @@ import type {
   IntensityArcConfig,
   IntensityArcPlanTotals,
   IntensityArcPlanWindow,
+  IntensityArcShortfallError,
   IntensityArcSkippedCapture,
   IntensityArcCapture,
 } from './intensity-arc.mjs';
@@ -16,6 +17,10 @@ import type { OtioTimelineDocument } from './otio-write.mjs';
 export const DEFAULT_CAPTURE_DIR: string;
 export const DEFAULT_PROMO_PATTERN: string;
 export const DEFAULT_FADE_DURATION: string;
+/** Default bound on runs the fill loop records before failing (AC3). */
+export const DEFAULT_PROMO_MAX_RUNS: number;
+/** Default wall-clock budget for the fill loop, in milliseconds. */
+export const DEFAULT_PROMO_MAX_WALL_CLOCK_MS: number;
 export const USAGE_TEXT: string;
 
 /** The surviving option surface (discovery is this script's job now). */
@@ -27,6 +32,10 @@ export interface PromoOptions {
   resolution: string | null;
   fps: string | null;
   fadeDuration: string;
+  /** Fill loop: maximum gameplay runs to record before failing (AC3). */
+  maxRuns: number;
+  /** Fill loop: wall-clock budget in milliseconds (AC3). */
+  maxWallClockMs: number;
   overwrite: boolean;
   dryRun: boolean;
   json: boolean;
@@ -74,12 +83,47 @@ export interface PlanPromoDeps {
   warn?: (message: string) => void;
 }
 
-export interface PromoMainDeps extends PlanPromoDeps {
+export interface PromoMainDeps extends FillDeps {
   writeFile?: (filePath: string, text: string) => void;
   makeDir?: (dir: string) => void;
   spawnSyncImpl?: SpawnSyncLike;
   stdout?: { write: (chunk: string) => boolean };
+}
+
+/** One unfillable band, exactly as the planner's shortfall entries carry it. */
+export interface FillShortfall {
+  band: string;
+  requiredSeconds: number;
+  longestAvailableSeconds: number;
+  satisfiable?: boolean;
+}
+
+/** The evidence one batch of the fill loop records. */
+export interface RecordRunsArgs {
+  count: number;
+  attempt: number;
+  outputBase: string;
+  shortfalls: FillShortfall[];
+  options: PromoOptions;
+}
+
+/** Injectable seams for the fill loop (hermetic tests inject the planner and runner). */
+export interface FillDeps extends PlanPromoDeps {
+  plan?: (options: PromoOptions) => PlannedPromo;
+  recordRuns?: (args: RecordRunsArgs) => Promise<unknown> | unknown;
+  now?: () => number;
+  exists?: (path: string) => boolean;
   stderr?: { write: (chunk: string) => boolean };
+}
+
+/** The fill loop's outcome: fillable (render) or a dry-run shortfall report. */
+export interface FillReport {
+  status: 'filled' | 'dry-run-short';
+  planned: PlannedPromo | null;
+  attempts: number;
+  runsRecorded: number;
+  shortfalls: FillShortfall[];
+  wouldRecordRuns: number;
 }
 
 export function parseArgs(argv?: readonly string[]): PromoOptions;
@@ -104,4 +148,36 @@ export function runVidc(
   argv: readonly string[],
   deps?: { spawnSyncImpl?: SpawnSyncLike }
 ): { code: number; error: string | null };
-export function main(argv?: readonly string[], deps?: PromoMainDeps): number;
+export function uniqueCaptureOutputBase(
+  outputBase: string,
+  count?: number,
+  deps?: {
+    exists?: (path: string) => boolean;
+    resolveOutputPaths?: (base: string, count: number) => string[];
+  },
+): string;
+export function formatShortfallProgress(
+  shortfalls: readonly FillShortfall[],
+  attempt: number,
+): string;
+/**
+ * True when `error` means "no usable capture yet": a missing `--dir`
+ * (`ENOENT`) or an `IntensityArcIngestError`. The fill loop records from that
+ * state rather than exiting.
+ */
+export function isNoUsableCorpusError(error: unknown): boolean;
+/**
+ * The shortfall an empty/missing corpus presents — every band short by its full
+ * target — derived from the planner so it cannot drift from its own message.
+ */
+export function emptyCorpusShortfall(options: PromoOptions): IntensityArcShortfallError;
+export function fillIntensityArc(
+  options: PromoOptions,
+  deps?: FillDeps,
+): Promise<FillReport>;
+export function formatFillDryRun(
+  report: FillReport,
+  options: PromoOptions,
+  vidcArgv: readonly string[],
+): string;
+export function main(argv?: readonly string[], deps?: PromoMainDeps): Promise<number>;

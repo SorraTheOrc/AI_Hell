@@ -257,8 +257,9 @@ import { enemyForceFieldHits } from '../core/enemyForceField';
 import {
   ELITE_VOLATILE_BURST_LIFETIME,
   eliteForceFieldHits,
+  stepEliteSplitBurst,
   type EliteBurstShot,
-  type EliteSplitOffset,
+  type EliteSplitSpawn,
 } from './core/eliteMechanics';
 import { playEliteDeathCue, resolveEliteReward } from '../core/eliteReward';
 import {
@@ -368,6 +369,7 @@ import {
   advancePlayerBullets,
   advanceWrappingBullets,
 } from './core/bulletLifecycle';
+import { createChronoResolverFor } from './core/chronoField';
 import {
   createMineralDeposit,
   resolveMineralKillPayout,
@@ -387,6 +389,8 @@ import {
 } from './core/mineralLayer';
 import {
   applyPhaseGhost,
+  CHRONO_RING_DEPTH,
+  drawChronoFieldRing,
   drawForceFieldBubble,
   drawShieldBubble,
   drawThornsAura,
@@ -1037,6 +1041,10 @@ export class PlayScene extends CombatScene<
   private thornsAura: Phaser.GameObjects.Graphics | null = null;
   /** Whether the aura was actually drawn in the last visual update. */
   private thornsAuraDrawn = false;
+  /** Chrono Field active-field ring (AH-0MWWDSBSY0025AE6). */
+  private chronoFieldRing: Phaser.GameObjects.Graphics | null = null;
+  /** Whether the ring was actually drawn in the last visual update. */
+  private chronoFieldRingDrawn = false;
 
   private driftX = 0;
   private driftDir = 1;
@@ -1512,6 +1520,10 @@ export class PlayScene extends CombatScene<
     // never reads as one of the round bubbles (AH-0MVJ8YKR70096C6T).
     this.thornsAura = this.add.graphics();
     this.thornsAura.setDepth(52);
+    // Chrono Field active-field ring — a ground-level field boundary drawn
+    // beneath the ship/enemies/bullets (AH-0MWWDSBSY0025AE6).
+    this.chronoFieldRing = this.add.graphics();
+    this.chronoFieldRing.setDepth(CHRONO_RING_DEPTH);
 
     // HUD (lives counter + active effects).
     // Weapon levels and the six-slot state come from the one shared HUD
@@ -1823,6 +1835,7 @@ export class PlayScene extends CombatScene<
     this.strikesSpawnedThisWave = 0;
     this.shieldBubbleDrawn = false;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRingDrawn = false;
     this._wormhole.close(this.wormholeEffects);
     this.paused = false;
   }
@@ -1880,6 +1893,9 @@ export class PlayScene extends CombatScene<
     this.thornsAura?.destroy();
     this.thornsAura = null;
     this.thornsAuraDrawn = false;
+    this.chronoFieldRing?.destroy();
+    this.chronoFieldRing = null;
+    this.chronoFieldRingDrawn = false;
     // Drop any held expiry badge; the scene timer is cleared by Phaser on
     // shutdown, so only the state needs releasing (epic AC7).
     this._expiryBadge = null;
@@ -1943,12 +1959,20 @@ export class PlayScene extends CombatScene<
     // overlay that requested it has closed, so opening a fresh one is safe).
     this._flushPendingHoldFullChoice();
 
-    this.effectsRegistry.tick(dt);
+    // World slow-motion beat (parent AH-0MWW50H0B002U6XU, slice
+    // AH-0MWWDJCPS0005UQB): during the teleport grow phase the deliberate
+    // world consumers below run at ¼ speed via this composed factor. The shared
+    // player step (`_tickPlayer`) applies the same factor internally to the
+    // player's own physics/clocks and advances the teleport sequence at real
+    // time; the tunnel/transit therefore never slow.
+    const wdt = dt * this.teleportTimeScale();
+
+    this.effectsRegistry.tick(wdt);
     this.hud?.refresh();
 
     // The announcement banner is transient: it always expires on its own
     // timer, even while enemies remain alive (AH-0MU7JTEMC006QPSN).
-    this._advanceBanner(dt);
+    this._advanceBanner(wdt);
 
     // Level/wave transition pause. Enemy spawning, enemy movement/fire and
     // enemy-based collisions are suspended, but carried-over asteroids
@@ -1958,11 +1982,11 @@ export class PlayScene extends CombatScene<
     // (AH-0MU7JTF9W008B8HW).
     const transitioning = this.transitionTimer > 0;
     if (transitioning) {
-      this.transitionTimer = Math.max(0, this.transitionTimer - dt);
+      this.transitionTimer = Math.max(0, this.transitionTimer - wdt);
       // The level-change warp advances from the scene's own tick so it stays
       // locked to the transition pause's schedule (AC2 —
       // AH-0MVSEBW8L009O3JD).
-      this._advanceBackgroundWarp(dt);
+      this._advanceBackgroundWarp(wdt);
       // The transition banner is shown once at `_startTransition()`; its own
       // timer then governs how long it stays up, so it outlives the 1.5 s
       // pause and is no longer hidden when the transition completes
@@ -1973,7 +1997,7 @@ export class PlayScene extends CombatScene<
       // handles both formation enemies and asteroids. Enemy bullets vs the
       // player stay suspended for the pause (AH-0MU7JTF9W008B8HW grace), so a
       // timed-out wave still gives the player the transition breather.
-      this._moveEnemies(dt);
+      this._moveEnemies(wdt);
       this._collectEnemyFire();
       this._handleCarriedSurvivorCollisions();
       // Between-waves mineral passes (AH-0MUX96GJF006CAZP, AC1/AC3): the
@@ -1981,15 +2005,18 @@ export class PlayScene extends CombatScene<
       // through the transition breather, and the shared Mineral Scoop scoop keeps
       // attracting them. `true` bypasses the Phase Shift phase gate for the pause only
       // (AC2) — normal wave play still blocks phased collection (Q7).
-      this._applyMineralScoop(this.minerals, dt);
+      this._applyMineralScoop(this.minerals, wdt);
       this._handleMinerals(true);
       if (this.transitionTimer === 0) this._onTransitionComplete();
     } else {
-      this._moveEnemies(dt);
+      this._moveEnemies(wdt);
       this._collectEnemyFire();
       // Shared boss advance (AH-0MUII3E5E006A93F, AC1) — same ordering
-      // relative to collisions as every gym.
-      this._advanceBoss(dt);
+      // relative to collisions as every gym. Advanced at the composed world
+      // time scale so the boss (body, attack timers and pulse waves) slows with
+      // the teleport grow beat exactly like the gyms (audit divergence,
+      // AH-0MWW50H0B002U6XU).
+      this._advanceBoss(wdt);
     }
 
     // Player input, thrust and auto-fire run in every phase, including the
@@ -2003,7 +2030,7 @@ export class PlayScene extends CombatScene<
     // auto-fire) — identical in every scene (AH-0MUII39KX007YUQ0, AC1).
     this._tickPlayer(dt);
 
-    this._advanceBullets(dt);
+    this._advanceBullets(wdt);
     if (!transitioning) {
       // Automatic defence (Phase Shift / Teleport): feed live danger before
       // collision gating so a trigger this frame protects this frame
@@ -2011,11 +2038,11 @@ export class PlayScene extends CombatScene<
       this._updateAutoDefence(dt);
       // Advance the wormhole spawn animation first so an enemy that finishes
       // growing this frame is collidable on the same frame it becomes whole.
-      this._updateSpawnAnimations(dt);
+      this._updateSpawnAnimations(wdt);
       // Mineral Scoop attractor runs before the shared mineral collection
       // inside _handleCollisions, so a mineral pulled into the hull this frame
       // is collected this frame (parity with every gym).
-      this._applyMineralScoop(this.minerals, dt);
+      this._applyMineralScoop(this.minerals, wdt);
       this._handleCollisions();
       // Release any asteroid spawns whose planned time has passed — before
       // the timer advances so a wave-timeout cannot release the whole plan.
@@ -2044,14 +2071,14 @@ export class PlayScene extends CombatScene<
       // (AH-0MV01EPM40008N8T); these are NOT registered with the WaveManager
       // (non-blocking world hazard, the Asteroid accounting).
       this._releaseDueLaneTrafficSpawns();
-      this._advanceWaveTimer(dt);
+      this._advanceWaveTimer(wdt);
     }
-    this._updateInvulnerability(dt);
+    this._updateInvulnerability(wdt);
     this._updateVisuals();
-    this._updatePhaseShiftJuice(dt);
-    this._updateDrops(dt);
+    this._updatePhaseShiftJuice(wdt);
+    this._updateDrops(wdt);
     this._refreshHudText();
-    this._refreshDangerTacho(dt);
+    this._refreshDangerTacho(wdt);
     this._drawWaveTimer();
     // Per-tick telemetry last, so the recorded state matches the frame the
     // player actually saw (AH-0MUY08VVQ007HSSH). No-op when off.
@@ -2400,31 +2427,46 @@ export class PlayScene extends CombatScene<
   }
 
   /**
-   * Elite death behaviour — `splitter` children (AH-0MWU665XK000ZT4S AC2).
+   * Elite death behaviour — `splitter` children (AH-0MWU665XK000ZT4S AC2,
+   * AH-0MWZERK75006FD3B).
    *
-   * The shared `eliteMechanics` dispatcher has already decided *how many* and
-   * *where*; this seam only performs the shipped spawn: the child is built by
-   * the same `createEnemyFromConfig` factory the wave and every dynamic
-   * spawner (Harvester, ghost, horde, lane traffic) use, then appended to the
-   * live list and registered with the `WaveManager` so it gates the wave. The
-   * registration happens before the parent's death is accounted (the shared
-   * finalisation dispatches us first), so the alive count never dips to zero
-   * in the gap and the wave cannot clear early.
+   * The shared `eliteMechanics` dispatcher has already decided *how many*,
+   * *where* (within a few px of the wreck) and *at what speed*; this seam only
+   * performs the shipped spawn: the child is built by the same
+   * `createEnemyFromConfig` factory the wave and every dynamic spawner
+   * (Harvester, ghost, horde, lane traffic) use, seeded with the burst the
+   * dispatcher created, then appended to the live list and registered with the
+   * `WaveManager` so it gates the wave. It runs on the lethal blow *before* the
+   * elite's hull is hidden (the shared pre-destruction seam), so the player
+   * sees the children shoot out of the doomed elite, and before the parent's
+   * death is accounted, so the alive count never dips to zero in the gap and
+   * the wave cannot clear early.
    *
    * Children are ordinary: no elite behaviour and no bonus hit points — their
-   * field strength is the archetype's normal level curve.
+   * field strength is the archetype's normal level curve. They stay fully
+   * combat-ready during the burst (no immunity window), and the impulse is a
+   * transient displacement, not a new movement class.
    */
   protected override spawnEliteSplitChild(
     enemy: EnemyEntity,
-    offset: EliteSplitOffset,
+    spawn: EliteSplitSpawn,
   ): void {
     const parent = this.spawned.find(
       (candidate) => candidate.entity === enemy,
     );
     const enemyKey = parent?.enemyKey ?? enemy.archetype;
     const cfg = loadEnemyConfig(enemyKey);
-    const x = enemy.x + offset.x;
-    const y = enemy.y + offset.y;
+    const x = enemy.x + spawn.offset.x;
+    const y = enemy.y + spawn.offset.y;
+    // Position the child at the wreck on the *next* frame too. The formation
+    // pass recomputes every enemy from `startX + driftX`, and `enemy.x`
+    // already includes the accumulated `driftX`; seeding `startX` with that
+    // world x would add the drift a second time and teleport the children a
+    // whole formation-width clear of the wreck (AH-0MWZERK75006FD3B).
+    // Reusing the parent's own slot keeps the child at the death site.
+    const startX = parent
+      ? parent.startX + spawn.offset.x
+      : x - this.driftX;
     const child = createEnemyFromConfig(
       this,
       cfg,
@@ -2435,11 +2477,12 @@ export class PlayScene extends CombatScene<
       enemyForceFieldHits(this.waveManager.level, cfg),
     );
     child.shootEnabled = enemy.shootEnabled;
+    child.setEliteSplitBurst(spawn.burst);
     this.add.existing(child);
     this.spawned.push({
       entity: child,
       enemyKey,
-      startX: x,
+      startX,
       startY: y,
       spacingX: 0,
       spacingY: 0,
@@ -3186,9 +3229,14 @@ export class PlayScene extends CombatScene<
       const baseX =
         s.march && this.marchState ? this.marchState.x : s.startX + this.driftX;
       const baseY = s.march && this.marchState ? this.marchState.y : s.startY;
+      // A splitter elite's child leaves the wreck at speed and settles back
+      // into ordinary movement (AH-0MWZERK75006FD3B). The shared stepper owns
+      // the geometry; the offset is added to the slot derived above, so no
+      // archetype needs a burst-aware movement path.
+      const burst = stepEliteSplitBurst(s.entity.eliteSplitBurst, dt);
       s.entity.applyFormationPosition(
-        baseX + (isDiver ? this.reanchor.anchorX : 0),
-        baseY + (isDiver ? this.reanchor.anchorY : 0),
+        baseX + (isDiver ? this.reanchor.anchorX : 0) + burst.x,
+        baseY + (isDiver ? this.reanchor.anchorY : 0) + burst.y,
         dt,
         s.spacingX,
         s.spacingY,
@@ -3805,11 +3853,14 @@ export class PlayScene extends CombatScene<
    *   `Boss.takeDamage()` so the per-hit impact VFX appears at the hit point.
    * @param hitY — optional world-space Y of the hit.
    * @param weaponId — the firing weapon's catalogue id (absent ⇒ neutral).
+   * @param baseIds — an evolved shot's base ids (both halves), or absent for
+   *   a non-evolved shot (AH-0MWXJEZET003B2IC).
    */
   private _damageBoss(
     hitX?: number,
     hitY?: number,
     weaponId?: string | null,
+    baseIds?: readonly string[] | null,
   ): void {
     const boss = this.boss;
     if (!boss || !boss.alive) return;
@@ -3819,9 +3870,9 @@ export class PlayScene extends CombatScene<
     // all. The reaction (effective flinch / resisted non-flinch) is keyed on
     // the connected shot, never on a damage instance (AH-0MWL88YYO0053DWH).
     boss.applyMatchupImpact(
-      this.resolveMatchupImpactState(boss, weaponId),
+      this.resolveMatchupImpactState(boss, weaponId, baseIds),
     );
-    const charged = this.resolveHitCharge(boss, weaponId, 1);
+    const charged = this.resolveHitCharge(boss, weaponId, 1, baseIds);
     const hits = charged + this.effectsRegistry.frenzyBonusHits();
     for (let hit = 0; hit < hits && boss.alive; hit += 1) {
       this._applyBossHit(hitX, hitY);
@@ -3901,11 +3952,14 @@ export class PlayScene extends CombatScene<
    * @param hitX — optional world-space X of the hit.
    * @param hitY — optional world-space Y of the hit.
    * @param weaponId — the firing weapon's catalogue id (absent ⇒ neutral).
+   * @param baseIds — an evolved shot's base ids (both halves), or absent for
+   *   a non-evolved shot (AH-0MWXJEZET003B2IC).
    */
   private _damageMiniBoss(
     hitX?: number,
     hitY?: number,
     weaponId?: string | null,
+    baseIds?: readonly string[] | null,
   ): void {
     const miniBoss = this.miniBoss;
     if (!miniBoss || !miniBoss.alive) return;
@@ -3913,9 +3967,9 @@ export class PlayScene extends CombatScene<
     // resisted shot of a pair applies no damage but must still raise the tag
     // and show no flinch) — AH-0MWL88YYO0053DWH.
     miniBoss.applyMatchupImpact(
-      this.resolveMatchupImpactState(miniBoss, weaponId),
+      this.resolveMatchupImpactState(miniBoss, weaponId, baseIds),
     );
-    const charged = this.resolveHitCharge(miniBoss, weaponId, 1);
+    const charged = this.resolveHitCharge(miniBoss, weaponId, 1, baseIds);
     const hits = charged + this.effectsRegistry.frenzyBonusHits();
     for (let hit = 0; hit < hits && miniBoss.alive; hit += 1) {
       this._applyMiniBossHit(hitX, hitY);
@@ -4666,9 +4720,17 @@ export class PlayScene extends CombatScene<
    * that hex either way. `hexId` is `null` for a `null` target, which is exactly
    * today's behaviour.
    *
+   * `failedAttackHexId` names the hex the **lost** sortie attacked
+   * (AH-0MX2J3XXQ006ZTSC): the tick then caps that hex at
+   * `max(0, attack-time aggression − 1)`, so the persisted war carries the
+   * weakened hex the map and the next deployment show. The win path and the
+   * arcade run pass nothing, keeping their ticks byte-identical to today.
+   *
    * @returns the tick's payload/clock/record, or `null` for the arcade run.
    */
-  private _resolveBetweenSortieTick(): FrontierTickResult | null {
+  private _resolveBetweenSortieTick(
+    failedAttackHexId: string | null = null,
+  ): FrontierTickResult | null {
     if (!this.hangarWarDeployment) return null;
     const payload = this._hangarWarPayload();
     const result = runFrontierTick(payload, {
@@ -4678,6 +4740,9 @@ export class PlayScene extends CombatScene<
       // An attacked hex defends, it does not attack: the hex this sortie is
       // attacking may not launch this tick's attack.
       playerAttackingHexId: this.hangarWarDeployment?.hexId ?? null,
+      // A lost sortie weakens its target: the tick caps it one point below its
+      // attack-time aggression. `null` on a win and the arcade run.
+      failedAttackHexId,
     });
     this._saveHangarWarPayload(result.payload);
     // The tick banks the held-hex mineral income into the persistent balance
@@ -5235,11 +5300,16 @@ export class PlayScene extends CombatScene<
     // Shared projectile lifecycle: enemy bullets wrap at all four edges and
     // expire by lifetime; player bullets advance through the same shared
     // `advanceAndCull` path every scene uses (AH-0MUII3CF00024EDM, gap 3).
-    // Chrono Field (AH-0MVH80ZJ7009W18Z) scales the enemy-bullet time step
-    // while its window is active; player bullets are never slowed.
-    const enemyDt =
-      dt * this.effectsRegistry.enemyBulletTimeScale();
-    advanceWrappingBullets(this.enemyBullets, enemyDt, GAME_WIDTH, GAME_HEIGHT);
+    // Chrono Field is a ship-centred field: only enemy bullets inside its
+    // inclusive radius are slowed, through the one shared resolver; player
+    // bullets are never slowed (AH-0MWWDSB0B000XH7R).
+    advanceWrappingBullets(
+      this.enemyBullets,
+      dt,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      createChronoResolverFor(this.effectsRegistry, this.player),
+    );
     this.playerBullets = advancePlayerBullets(this.playerBullets, dt);
   }
 
@@ -5362,13 +5432,13 @@ export class PlayScene extends CombatScene<
       // The shot's weapon identity rides into the shared matchup charge; the
       // damage path adds Frenzy's bonus hits and stops once the boss dies
       // (AH-0MVH80ZJ7009W18Z, AH-0MWL88REU009MO5G).
-      this._damageBoss(pb.x, pb.y, pb.weaponId);
+      this._damageBoss(pb.x, pb.y, pb.weaponId, pb.baseIds);
       pb.destroy();
       return true;
     }
     // Mini-boss encounter (the final boss is not spawned at the same time).
     if (this._playerBulletHitsEntity(pb, this.miniBoss)) {
-      this._damageMiniBoss(pb.x, pb.y, pb.weaponId);
+      this._damageMiniBoss(pb.x, pb.y, pb.weaponId, pb.baseIds);
       pb.destroy();
       return true;
     }
@@ -5696,6 +5766,16 @@ export class PlayScene extends CombatScene<
     if (this.thornsAura) {
       this.thornsAuraDrawn = drawThornsAura(
         this.thornsAura,
+        this.player,
+        this.effectsRegistry,
+      );
+    }
+    // Chrono Field active-field ring: a subtle dashed circle at exactly the
+    // slowed radius, drawn only while the window is active (shared helper —
+    // game/gym parity, one radius source).
+    if (this.chronoFieldRing) {
+      this.chronoFieldRingDrawn = drawChronoFieldRing(
+        this.chronoFieldRing,
         this.player,
         this.effectsRegistry,
       );
@@ -6163,7 +6243,16 @@ export class PlayScene extends CombatScene<
       // way the map payload is this run's final war state.
       const pendingTick = this.pendingBetweenSortieTick;
       this.pendingBetweenSortieTick = null;
-      const tick = pendingTick ?? this._resolveBetweenSortieTick();
+      // A lost deployment weakens the hex it attacked (AH-0MX2J3XXQ006ZTSC):
+      // the tick caps that hex one point below its attack-time aggression, so
+      // the persisted war the map shows carries the easier hex. A win already
+      // resolved its tick before the capture (`pendingTick`), and the arcade
+      // run has no deployment, so both pass nothing.
+      const tick =
+        pendingTick ??
+        this._resolveBetweenSortieTick(
+          won ? null : this.hangarWarDeployment.hexId,
+        );
       const wasDemo = this.demoMode;
       if (wasDemo) {
         this.demoMode = false;
@@ -6358,6 +6447,16 @@ export class PlayScene extends CombatScene<
   /** Whether the Thorn Field aura was drawn in the last visual update (for tests). */
   isThornsAuraVisible(): boolean {
     return this.thornsAuraDrawn;
+  }
+
+  /** Whether the Chrono Field active-field ring was drawn in the last visual update (for tests). */
+  isChronoFieldRingVisible(): boolean {
+    return this.chronoFieldRingDrawn;
+  }
+
+  /** The scene-owned Chrono Field ring graphics (for tests; null after teardown). */
+  getChronoFieldRing(): Phaser.GameObjects.Graphics | null {
+    return this.chronoFieldRing;
   }
 
   /** Whether the Phase Shift phase ghost is currently active (for tests). */
@@ -6887,12 +6986,18 @@ export class PlayScene extends CombatScene<
    * @param mineral — the collected mineral whose `value` is credited.
    */
   private _collectMineral(mineral: Mineral): void {
-    // Every player pickup plays the one shared chime, exactly once per
-    // collected mineral (AH-0MWNMRDY60005Z4K).
-    this.noteMineralCollected();
     this.gameState.addMinerals(mineral.value);
     this.runTelemetry.mineralCollected(this.gameState.minerals);
     this._syncMineralHud();
+    // Every player pickup plays the one shared chime, exactly once per
+    // collected mineral (AH-0MWNMRDY60005Z4K). The snapshot is taken after
+    // the credit, so the mineral that fills the hold sounds the full-hull
+    // note (AH-0MWW377CQ001QWQI); the dispatch stays before the hold-full
+    // choice overlay opens so the confirmation precedes the pause.
+    this.noteMineralCollected({
+      store: this.gameState.minerals,
+      capacity: this.gameState.mineralCapacity,
+    });
     this._requestHoldFullChoice();
   }
 

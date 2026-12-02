@@ -477,18 +477,55 @@ The planner:
    capture in `--dir` and joins series time to video time with the anchor
    above (`videoTimeMs(t) = t − offsetMs`; samples recorded **before**
    `capture_started` have no footage and are excluded, not clamped);
+
+   Recorded series do **not** sample at a perfect 10 Hz: measured runs carry a
+   ~100–305 ms per-series median inter-sample delta against the declared
+   `sampleRateHz`. The ingest therefore **resamples each series onto the
+   declared grid** (linear interpolation; a gap wider than one dropped sample at
+   the series' own cadence is treated as missing footage and breaks a run), so
+   the planner's sample-index arithmetic and the fade quantisation below stay in
+   real seconds (AH-0MX0Q680V00951NR);
 2. selects the **intensity arc** the promo is cut to — 10 s high → 7 s medium
    → 7 s medium+ → 10 s very high — as the fewest non-overlapping windows that
    reach each band's target, drawn longest-first across the pooled captures,
    with every edge nudged (≤ 0.25 s) onto a local `smoothed` minimum so a cut
    never lands mid-spike;
-3. compensates the inter-cut cross fade, so the **rendered** timeline totals
-   34 s rather than 34 s minus the overlaps; and
+3. compensates the inter-cut cross fade, so the **rendered** timeline reaches
+   the 34 s arc target rather than 34 s minus the overlaps; the compensation
+   is rounded **up** to the planner's sample grid (`sampleRateHz`, 10 Hz), so
+   an off-grid fade total renders at most one sample step (100 ms) longer than
+   34 s — never shorter; and
 4. writes the edit as an OpenTimelineIO 0.16.0 document,
    `<dir>/promo.otio`, which `vidc render --timeline` compiles.
 
+**Filling the arc from a fresh machine.** A corpus that cannot fill every band
+starts a **fill loop** (`fillIntensityArc` in `scripts/render-promo.mjs`)
+instead of failing outright: it records additional gameplay runs into `--dir`
+(programmatically through `scripts/capture-gameplay.mjs`'s exported
+`runCapture`, never by shelling out to `npm run capture`), re-plans after each
+batch of one run per missing band, and renders only once the arc is fillable.
+A **missing or empty `--dir`** is treated the same way — every band short by its
+full target with no footage — so running `npm run capture:promo` on a fresh
+machine records instead of exiting with `Capture directory not found` or
+`No usable capture remains`. The first attempt's per-band lines read
+`needs 10s, longest available 0s` until footage arrives; the capture itself
+creates `--dir` and writes into it.
+The attempt is bounded by `--max-runs` (default 10) and `--max-wall-clock <ms>`
+(default 30 minutes); when either is spent the planner's own per-band
+`needs Xs, longest available Ys` error is printed and no render is spawned.
+Every attempt prints, per band, the required seconds, the longest available
+seconds and the deficit, taken verbatim from the shortfall entries. Recording is
+**additive** — each batch writes a fresh, collision-checked
+`promo-fill-…` stem, so pre-existing captures are never deleted or overwritten
+(and a re-run of the same timestamped stem is bumped rather than clobbered).
+`--dry-run` reports the per-band deficits and how many runs the first batch
+would record, then writes nothing, records nothing and spawns no `vidc` — so it
+still works on a machine with no `vidc` installed.
+
 The arc is the command's **only** behaviour — there is no flag that selects,
-tunes or disables it. The bands, thresholds and targets live in one config
+tunes or disables it. The fill-loop flags bound *how much gameplay is recorded
+to reach* the arc; they do not select, tune or disable it. The bands,
+thresholds and targets live in one config
 object, `DEFAULT_INTENSITY_ARC_CONFIG` in `scripts/intensity-arc.mjs`, and are
 retuned by editing that object (a plain Node script, no rebuild).
 
@@ -501,12 +538,85 @@ with one warning, and clip order is arc order rather than filename order. A
 plain whole-clip concat remains available from `vidc` itself
 (`vidc render --dir … --output …`).
 
-**Still external.** Declarative trimming and document-level transitions are
-tracked as high-priority work in the `video_compiler` project
-(`VC-0MWNOFIBI007J8UK`, `VC-0MWNW4SPX002J2SE`). Until `VC-0MWNOFIBI007J8UK`
-lands, `vidc` renders each source file whole: the in points and durations are
-recorded in the document (and are unit-tested) but not yet applied to the
-footage, so the rendered arc is gated on that item.
+**Renderable input.** `vidc` can only apply a document's `source_range` to a
+clip whose **duration it can read**. The raw capture is Chromium
+`MediaRecorder` webm with no duration and no frame rate, so the promo prefers
+the seek-index remux `<stem>.seekable.webm` (the pipeline's own
+`ffmpeg -c copy`, AH-0MVMIK8EM001JAYR) over the raw `<stem>.webm` for the same
+base stem; `captureSeriesStem` strips that derivative suffix so the remux
+still pairs with `<stem>.action.jsonl`. The document's `target_url` therefore
+names the remux (AH-0MX0RJJJ7003C44O).
+
+**Rendering is no longer external.** Both prerequisites are implemented in
+`video_compiler`: `VC-0MWNOFIBI007J8UK` (clip bounds) resolves a clip's
+`source_range` to frame-snapped bounds, so the in points and durations this
+planner records are applied to the footage, and `VC-0MWNW4SPX002J2SE`
+(transition-aware filter graph) renders a declared transition. The two rules
+below are what makes that work end to end (AH-0MX6DN1KH003XTW6).
+
+**The document must not restate the window as the whole media.**
+`media_reference.available_range` describes the **source file's** known extent —
+the video time of the capture's last series sample, carried on the plan window
+as `sourceDurationSeconds` — never the planned window. `vidc` reads a
+`source_range` equal to the declared `available_range` as a clip that spans its
+whole source and renders the file untrimmed; a zero in point has no other
+offline evidence of an edit, so the available range is also what keeps a window
+that starts at `t = 0` bounded.
+
+**Joins are declared `dissolve` transitions.** `vidc` does not consult
+`--fade-duration` for a document source, so a document that declares nothing —
+and worse, one that declares a zero-length `Cut` after each clip — renders hard
+cuts and discards the planner's fade compensation (the arc then overshoots by
+the compensation it added). The writer therefore emits one `dissolve` of
+`DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds` **between** consecutive clips, never
+after the last one (a trailing transition has no incoming clip and the reader
+rejects it), with `in_offset + out_offset` summing to the overlap the
+compensation assumes and any odd frame given to the incoming clip exactly as
+`vidc` splits it. A `fadeSeconds` of `0` emits no transitions at all, matching
+zero compensation.
+
+**Validating the document with `vidc`.** `vidc inspect <file>.otio` and
+`vidc compile <file>.otio` report the clips, their bounded durations and the
+rendered transitions with no schema diagnostics, and `vidc render --timeline
+<file>.otio --output <file>.mp4` renders it. (`vidc timeline` is the *writer*
+command — it builds a document from a directory of clips — so it is not the
+validator.)
+
+### 7.5.2 Acceptance record — the rendered arc (AH-0MWPD518W004Z24Q)
+
+Measured on 2026-12-02 against the `capture-output/` corpus (91 raw clips, 35 of
+them with a series, 35 `.seekable.webm` remuxes) with `vidc` built from
+`video_compiler` `dev` (dist `2026-12-02T16:57Z`, so clip bounds and the
+transition-aware filter graph are both in the binary). The run was a bare
+`npm run capture:promo` — no flag, no environment override.
+
+| Band | Planned window | Rendered segment (ffprobe) | Delta |
+|---|---|---|---|
+| high | 10.300 s (`gameplay-2026-10-23T12-28-08-402Z-3.seekable.webm`, in 138.70 s) | 10.300 s | 0 ms |
+| medium | 7.500 s (`gameplay-2026-10-23T12-28-08-402Z-1.seekable.webm`, in 92.44 s) | 7.500 s | 0 ms |
+| medium+ | 7.500 s (`gameplay-2026-10-23T12-49-16-796Z-2.seekable.webm`, in 1.86 s) | 7.500 s | 0 ms |
+| very high | 9.900 s (`gameplay-2026-10-23T12-28-08-402Z-3.seekable.webm`, in 166.40 s) | 9.900 s | 0 ms |
+
+- **Rendered total:** 34.300 s of video (34.312 s in the container, the extra
+  12 ms being AAC padding) — inside the 34 s ± 0.5 s acceptance tolerance, and
+  exactly the `35.20 s footage − 3 × 0.30 s dissolve` the plan predicts.
+- **Per-band segments:** each segment was cut from the rendered MP4 at the
+  document's own timeline extent (clip start → clip start +
+  `source_range.duration`, i.e. `[0, 10.3] [10.0, 17.5] [17.2, 24.7]
+  [24.4, 34.3]`) and `ffprobe`'d. Every one matches its planned per-band
+  duration to the frame, which is the ±100 ms check: `vidc` applied every
+  `source_range` exactly (AH-0MX6DN1KH003XTW6).
+- **Diagnostics:** `vidc inspect capture-output/promo.otio` reports 4 clips,
+  `Transitions: 3 (3 rendered)`, and `vidc compile capture-output/promo.otio`
+  reports `Diagnostics: 0` — no schema diagnostics for the generated document.
+
+Reading the per-band numbers: the planner's per-band durations are the nominal
+arc target plus that band's share of the 0.9 s fade compensation, rounded up to
+the 10 Hz sample grid (AH-0MWXJKONT0059CT6), so the rendered *clip* segments sit
+at 10.3 / 7.5 / 7.5 / 9.9 s rather than the nominal 10 / 7 / 7 / 10 s. Excluding
+the overlaps, the visible band regions are 10.0 / 7.2 / 7.2 / 9.9 s — the two
+7 s bands carry +200 ms from that sample-grid rounding. The delivered arc is
+therefore the planned arc, and the total lands on 34.3 s.
 
 ## 8. Telemetry integration & gym↔game parity
 

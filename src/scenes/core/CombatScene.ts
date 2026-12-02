@@ -412,7 +412,12 @@ export abstract class CombatScene<
    * gating exactly once and cannot diverge.
    */
   protected override isPlayerPhased(): boolean {
-    return this.getEffectsRegistry().isPhased;
+    // A sequenced teleport makes the ship intangible for the **whole** cinematic,
+    // not just the arrival Phase Shift window: the ship is held in the tunnel for
+    // grow + transit and must not be hit while it cannot steer (escape integrity,
+    // parent AH-0MWW50H0B002U6XU). The arrival Phase Shift's own layers are
+    // suppressed during the warp (the tunnel + camera is the screen-wide read).
+    return this.getEffectsRegistry().isPhased || this.isTeleportSequenceActive();
   }
 
   /**
@@ -573,13 +578,17 @@ export abstract class CombatScene<
    *
    * @param target — the target the shot connected with.
    * @param weaponId — the shot's weapon id, or `null`/`undefined` (neutral).
+   * @param baseIds — an evolved shot's base ids (both halves), or
+   *   `null`/`undefined`/empty for a non-evolved shot (single-id path)
+   *   (AH-0MWXJEZET003B2IC).
    */
   protected resolveMatchupImpactState(
     target: object,
     weaponId: string | null | undefined,
+    baseIds?: readonly string[] | null,
   ): HexMatchupVerdict {
     if (!this.isMatchupEligible(target)) return 'neutral';
-    return resolveHexMatchup(weaponId, this.getMatchupLookup());
+    return resolveHexMatchup(weaponId, this.getMatchupLookup(), baseIds);
   }
 
   /**
@@ -600,16 +609,19 @@ export abstract class CombatScene<
    * @param target — the target the shot connected with (ledger identity).
    * @param weaponId — the shot's weapon id, or `null`/`undefined` (neutral).
    * @param points — the offered hit points (1 for an ordinary shot).
+   * @param baseIds — an evolved shot's base ids (both halves), or
+   *   `null`/`undefined`/empty for a non-evolved shot (AH-0MWXJEZET003B2IC).
    * @returns the hit points to apply at the seam.
    */
   protected resolveHitCharge(
     target: object,
     weaponId: string | null | undefined,
     points: number,
+    baseIds?: readonly string[] | null,
   ): number {
     const base = Math.max(0, Math.floor(points));
     if (base === 0) return 0;
-    const verdict = this.resolveMatchupImpactState(target, weaponId);
+    const verdict = this.resolveMatchupImpactState(target, weaponId, baseIds);
     if (verdict === 'effective') return base * 2;
     if (verdict === 'resisted') {
       const targetId = this.matchupTargetIdOf(target);
@@ -728,7 +740,12 @@ export abstract class CombatScene<
     // The matchup charge applies to every shot through the one shared seam:
     // `effective` offers two hit points, `resisted` one per two connected
     // shots (ledger), `neutral` the offered points (AH-0MWL88REU009MO5G).
-    const charged = this.resolveHitCharge(enemy, bullet.weaponId, points);
+    const charged = this.resolveHitCharge(
+      enemy,
+      bullet.weaponId,
+      points,
+      bullet.baseIds,
+    );
     let applied = 0;
     if (enemy.takeDamage) {
       // Frenzy (AH-0MVH80ZJ7009W18Z): while its window is active a single
@@ -802,7 +819,7 @@ export abstract class CombatScene<
     const state =
       target === undefined
         ? 'neutral'
-        : this.resolveMatchupImpactState(target, bullet.weaponId);
+        : this.resolveMatchupImpactState(target, bullet.weaponId, bullet.baseIds);
     this.resolveImpactFx(bullet.impactFx, bullet.x, bullet.y, state);
   }
 
@@ -853,12 +870,11 @@ export abstract class CombatScene<
     // Drop any half-pair the dead hull held so it never pays out on a
     // recycled target (AH-0MWL88REU009MO5G).
     this.forgetMatchupTarget(enemy);
-    // Elite death behaviour (AH-0MWU665XK000ZT4S): a `splitter`'s children
-    // are spawned and wave-registered *before* `onEnemyDestroyed` accounts
-    // the parent's death, so the alive count never dips to zero in the gap
-    // (the wave cannot clear between the parent and its children). A blank
-    // behaviour is a no-op, so an ordinary kill is unchanged.
-    this._applyEliteDeathBehaviour(enemy);
+    // Elite death behaviour (AH-0MWU665XK000ZT4S, AH-0MWZERK75006FD3B): the
+    // dispatch ran earlier, from the entity's own `destroySelf()` on the
+    // lethal blow — *before* the hull was hidden — so a `splitter`'s children
+    // were spawned and wave-registered while the wreck was still visible and
+    // the parent was still counted (the wave can never clear in the gap).
     this.onEnemyDestroyed(enemy);
   }
 
@@ -1575,15 +1591,11 @@ export abstract class CombatScene<
     const phaseActivated = registry.consumeTeleport();
     // Direct activation also plays the dedicated cue (Q6).
     if (phaseActivated) playPhaseShiftSound();
-    player.setPosition(dest.x, dest.y);
-    // Keep the movement state's position in sync with the new position
-    // (physicsTick uses the internal state as its base).
-    const state = player.getMovementState();
-    (
-      player as unknown as {
-        _movementState: { x: number; y: number };
-      }
-    )._movementState = { ...state, x: dest.x, y: dest.y };
+    // Sequence the warp as a deliberate grow → transit → collapse instead of an
+    // instant blink (parent AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).
+    // The ship is not moved here: `_startTeleportSequence` opens the tunnel and
+    // the shared player tick writes the position when the transit begins.
+    this._startTeleportSequence(dest);
     return true;
   }
 
