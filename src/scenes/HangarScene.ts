@@ -121,6 +121,7 @@ import {
   applyHangarBuild,
   BUILDOUT_ROW_KEY,
   buildHangarScreenModel,
+  buildHangarSections,
   CYCLE_BUILD_ROW_KEY,
   deleteHangarBuild,
   equipHangarHull,
@@ -143,6 +144,8 @@ import {
   type HangarScreenModel,
   type HangarScreenRow,
   type HangarScreenView,
+  type HangarDetail,
+  type HangarSection,
 } from './hangarWar/hangarScreen';
 import { MAX_SAVED_BUILD_NAME_LENGTH } from '../core/hangarWar/hangarEconomy';
 import {
@@ -912,6 +915,22 @@ export class HangarScene extends Phaser.Scene {
   /** Every rendered row, in reading order. */
   getRows(): readonly HangarScreenRow[] {
     return this.view?.rows ?? [];
+  }
+
+  /**
+   * The framed sections the shared renderer drew, in reading order — the same
+   * `{ key, heading, rect }` registry the gym publishes (AH-0MWW5JJLV000SK95).
+   */
+  getSections(): readonly HangarSection[] {
+    return this.view?.sections ?? buildHangarSections(this.getModel());
+  }
+
+  /**
+   * The centre detail panel's current content: the focused row's detail, or
+   * the deployment summary when nothing is focused (AH-0MWW5JJLV000SK95).
+   */
+  getDetail(): HangarDetail {
+    return this.view?.getDetail() ?? this.getModel().defaultDetail;
   }
 
   /** The focused row key, or `null` when no row is focusable. */

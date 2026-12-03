@@ -135,6 +135,32 @@ import {
   type HexMapModel,
 } from '../../core/hangarWar/hexIntel';
 import { FocusManager } from '../../utils/focusManager';
+import {
+  drawSectionPanel,
+  sectionBodyWidth,
+  sectionBodyX,
+  sectionBodyY,
+  sectionBudgetHeight,
+  SECTION_BODY_SIZE,
+  SECTION_FILL,
+  SECTION_HEADING_HEIGHT,
+  SECTION_HEADING_SIZE,
+  SECTION_LINE,
+  SECTION_PADDING,
+  type SectionLineBudget,
+  type SectionRect,
+} from './sectionPanel';
+
+// Re-exported so the map's existing importers and tests keep addressing the
+// shared panel helpers through `hexMap` (the extraction is a pure move).
+export {
+  sectionBodyHeight,
+  sectionBodyWidth,
+  sectionBodyX,
+  sectionBodyY,
+  sectionBudgetHeight,
+  wrappedLineCount,
+} from './sectionPanel';
 
 /**
  * Bottom hint line (the shared keyboard controls): arrows move spatially,
@@ -282,12 +308,7 @@ export type HexMapSectionKey =
   | 'controls';
 
 /** A bounded screen region, in 960×540 frame coordinates. */
-export interface HexMapSectionRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
+export type HexMapSectionRect = SectionRect;
 
 /** One rendered section: its identity, heading and bounded rect. */
 export interface HexMapSection {
@@ -299,87 +320,8 @@ export interface HexMapSection {
   readonly rect: HexMapSectionRect;
 }
 
-/** Padding from a section's frame to its heading and body text. */
-const SECTION_PADDING = 8;
-
-/** Vertical space a section heading occupies above the body text. */
-const SECTION_HEADING_HEIGHT = 18;
-
-/** Section body font sizes: never below the map's existing 9px floor. */
-const SECTION_HEADING_SIZE = '10px';
-const SECTION_BODY_SIZE = '12px';
-
-/** Section frame fill/stroke: a faint tint and one hairline, colour-independent. */
-const SECTION_FILL = 0x03131c;
-const SECTION_LINE = 0x1f4a5a;
-
 /** Width of the map's left column (`war-status`, `last-sortie`). */
 const SECTION_COLUMN_WIDTH = 241;
-
-/**
- * Advance of the panels' monospace face, as a fraction of the font size
- * (0.6em — the metric a wrapped body line is budgeted with).
- *
- * The renderer itself lays text out from Phaser's measured metrics; this
- * constant exists so a panel's height can be budgeted from its worst-case
- * content without a live canvas (the test harness's canvas stub measures 0
- * width, so nothing ever wraps there — AH-0MWNEQRSI008DIY8).
- */
-const MONOSPACE_ADVANCE_EM = 0.6;
-
-/** Rendered line box of a body line, as a multiple of its font size. */
-const SECTION_LINE_HEIGHT_EM = 1.25;
-
-/**
- * One body block of a panel, as its height budget sees it: the visual lines it
- * may occupy, its type size and the spacing the layout puts around it.
- */
-export interface SectionLineBudget {
-  /** Visual lines the block may occupy at the panel's body width. */
-  readonly visualLines: number;
-  /** The block's font size in px. */
-  readonly fontSizePx: number;
-  /** Extra px between the block's own lines (`Text.lineSpacing`). */
-  readonly lineSpacing: number;
-  /** Extra px below the block (the layout's `gap`). */
-  readonly gap: number;
-}
-
-/**
- * Visual lines `text` wraps into inside `widthPx` at `fontSizePx`.
- *
- * A deterministic stand-in for the browser's text measurement, so a panel's
- * worst-case content can be budgeted (and tested) without a real canvas.
- */
-export function wrappedLineCount(
-  text: string,
-  widthPx: number,
-  fontSizePx: number,
-): number {
-  const columns = Math.max(
-    1,
-    Math.floor(widthPx / (fontSizePx * MONOSPACE_ADVANCE_EM)),
-  );
-  return text
-    .split('\n')
-    .reduce(
-      (lines, hardLine) => lines + Math.max(1, Math.ceil(hardLine.length / columns)),
-      0,
-    );
-}
-
-/** Height in px a panel's body blocks occupy at their budgeted line counts. */
-export function sectionBudgetHeight(
-  blocks: readonly SectionLineBudget[],
-): number {
-  return blocks.reduce(
-    (height, block) =>
-      height +
-      block.visualLines * (block.fontSizePx * SECTION_LINE_HEIGHT_EM + block.lineSpacing) +
-      block.gap,
-    0,
-  );
-}
 
 /**
  * The `last-sortie` panel's worst-case content budget (AH-0MWNEQRSI008DIY8).
@@ -439,60 +381,6 @@ export const HEX_MAP_SECTION_RECTS: Readonly<
   controls: { x: 8, y: 462, width: 944, height: 74 },
 };
 
-/** Left edge of a section's body text. */
-function sectionBodyX(rect: HexMapSectionRect): number {
-  return rect.x + SECTION_PADDING;
-}
-
-/** Top edge of a section's body text (below its heading). */
-function sectionBodyY(rect: HexMapSectionRect): number {
-  return rect.y + SECTION_PADDING + SECTION_HEADING_HEIGHT;
-}
-
-/** Word-wrap width of a section's body text. */
-export function sectionBodyWidth(rect: HexMapSectionRect): number {
-  return rect.width - SECTION_PADDING * 2;
-}
-
-/** Height available to a section's body text inside its rect. */
-export function sectionBodyHeight(rect: HexMapSectionRect): number {
-  return rect.height - SECTION_PADDING * 2 - SECTION_HEADING_HEIGHT;
-}
-
-/**
- * Draws one section's frame and heading, and returns the heading text object.
- *
- * One style for every section: a rounded, hairline-framed panel with a faint
- * fill and a monospace heading in the existing heading colour. The 20px map
- * title is the one exception — it is the map's own heading and stays centred
- * over the ring ({@link renderMapSection}).
- */
-function drawSectionPanel(
-  scene: Phaser.Scene,
-  objects: Phaser.GameObjects.GameObject[],
-  rect: HexMapSectionRect,
-  heading: string,
-): Phaser.GameObjects.Text {
-  const frame = scene.add.graphics();
-  frame.fillStyle(SECTION_FILL, 0.35);
-  frame.lineStyle(1, SECTION_LINE, 0.9);
-  frame.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, 4);
-  frame.strokeRoundedRect(rect.x, rect.y, rect.width, rect.height, 4);
-  objects.push(frame);
-
-  const text = scene.add.text(
-    sectionBodyX(rect),
-    rect.y + SECTION_PADDING - 2,
-    heading,
-    {
-      fontFamily: 'monospace',
-      fontSize: SECTION_HEADING_SIZE,
-      color: HEADING_COLOR,
-    },
-  );
-  objects.push(text);
-  return text;
-}
 
 /**
  * Draws the `map` section: its frame and the model's own title, centred over

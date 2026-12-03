@@ -3381,7 +3381,23 @@ through two screens, with the between-sortie defence report rolled into the
 second:
 
 - **`HangarScene`** (§8.1) — banked salvage, the unlock tree and the
-deployment/loadout selector. Its `▶ DEPLOY` row starts a run with the
+deployment/loadout selector. Its panels use the **same framed design language**
+as the map (AH-0MWW5JJLV000SK95): three columns of bounded, headed, hairline
+panels from one rect table — `TARGET INTEL` and the `UNLOCKS` purchase tree on
+the left, an `OPTION DETAIL` panel in the **centre**, and the `DEPLOYMENT
+SELECTOR` (hulls, loadout, modifiers, saved builds) on the right — with the
+fixed buildout / restart / map / deploy rows in one framed `ACTIONS` block, and
+the whole registry published on the view (`sections`) so the game and
+`GymHangar` can never describe different regions. The centre panel follows the
+**focused row** (keyboard or pointer): it names the option and shows its
+authored `description`, its kind-specific facts (a hull's defence/lives/speed/
+upgrades/granted skill, a weapon's matchup and permanent level, a modifier's
+effect in words, a power-up's installed/off/blocked state and level) and its
+price/owned/gated/shortfall verdict — every fact from the shipped catalogue and
+the pure economy, never a new gameplay number. With no row focused it shows the
+**deployment summary** the `▶ DEPLOY` row will launch (hull, weapons, modifiers,
+power-ups and target), built by the same pure deployment builder, so the panel
+can never describe a launch the screen does not perform.
 hangar-resolved loadout, and its `⌗ HEX MAP` row opens the map so the player
 can read the ring before committing — the mirror of the map's own `◀ HANGAR`
 row, so the two screens are one click apart in **both** directions

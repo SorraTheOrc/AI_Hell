@@ -39,8 +39,10 @@ import {
   GYM_HANGAR_DEFAULT_SEED,
 } from './GymHangar';
 import {
+  buildHangarDetail,
   buildHangarScreenModel,
   buildHangarRightColumnEntries,
+  buildHangarSections,
   HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
   HANGAR_RIGHT_VIEWPORT_TOP_Y,
   HANGAR_RIGHT_VISIBLE_ROWS,
@@ -920,5 +922,61 @@ describe('GymHangar — apply suggested buildout row is rendered read-only (AH-0
       .filter((row) => row.actionable)
       .map((row) => row.key);
     expect(focusableKeys).not.toContain(BUILDOUT_ROW_KEY);
+  });
+});
+
+/**
+ * The framed sections and the centre detail panel are rendered from the shared
+ * model, read-only (AH-0MWW5JJLV000SK95, AC4).
+ *
+ * The gym publishes the **same** `{ key, heading, rect }` section registry and
+ * the same centre-panel detail the game does, because both come from the one
+ * shared renderer/model — the gym never owns a second layout or detail copy,
+ * and it activates nothing.
+ */
+describe('GymHangar — framed sections and centre detail parity (AH-0MWW5JJLV000SK95)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHangar(data?: object): Promise<GymHangar> {
+    booted = await reuse.boot([GymHangar]);
+    booted.game.scene.start(GYM_HANGAR_SCENE_KEY, data);
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+  }
+
+  it('publishes the identical section registry the game renders', async () => {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    const scene = await bootHangar({ payload });
+    const model = buildHangarScreenModel(payload);
+
+    expect(scene.getSections()).toEqual(buildHangarSections(model));
+    expect(scene.getSections().map((section) => section.key)).toEqual([
+      'target-intel',
+      'unlocks',
+      'detail',
+      'selector',
+      'actions',
+    ]);
+    // The same headings the game's own renderer draws.
+    findTextStartingWith(scene, 'TARGET INTEL — hex-2');
+    findTextStartingWith(scene, 'OPTION DETAIL');
+    findTextStartingWith(scene, 'DEPLOYMENT SELECTOR');
+  });
+
+  it('renders the model’s deployment summary in the centre panel, read-only', async () => {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    const scene = await bootHangar({ payload });
+    const model = buildHangarScreenModel(payload);
+
+    // No row is focusable in a read-only render, so the panel shows the
+    // no-focus fallback — the deployment summary the ▶ DEPLOY row launches.
+    expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
+    expect(scene.getDetail()).toEqual(buildHangarDetail(model, null));
+    expect(scene.getDetail()).toEqual(model.defaultDetail);
+    const text = scene.getDetail()!.lines.join('\n');
+    expect(text).toContain('Hull: Scrap Hull');
+    expect(text).toContain('Target: hex');
+    // The gym activates nothing: the panel is display only.
+    expect(scene.getRows().every((row) => row.text.input === null)).toBe(true);
   });
 });

@@ -46,10 +46,12 @@ import {
 import {
   buildHangarScreenModel,
   renderHangarScreen,
+  type HangarDetail,
   type HangarScreenModel,
   type HangarScreenRect,
   type HangarScreenRow,
   type HangarScreenView,
+  type HangarSection,
   type HangarWeaponTooltip,
 } from '../hangarWar/hangarScreen';
 
@@ -192,6 +194,24 @@ export class GymHangar extends Phaser.Scene {
   /** Every rendered row, in reading order (read-only: none is actionable). */
   getRows(): readonly HangarScreenRow[] {
     return this.view?.rows ?? [];
+  }
+
+  /**
+   * The framed sections the shared renderer drew, in reading order — the same
+   * `{ key, heading, rect }` registry the game publishes, so the gym can never
+   * diverge in panel layout or headings (AH-0MWW5JJLV000SK95).
+   */
+  getSections(): readonly HangarSection[] {
+    return this.view?.sections ?? [];
+  }
+
+  /**
+   * The centre detail panel's current content (the deployment summary here, as
+   * no row is focusable in a read-only render). Delegates to the shared view,
+   * so the gym can only show the model's own detail.
+   */
+  getDetail(): HangarDetail | null {
+    return this.view?.getDetail() ?? null;
   }
 
   /** The summary lines rendered on screen, in display order. */

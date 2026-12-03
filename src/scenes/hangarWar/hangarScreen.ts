@@ -64,6 +64,18 @@
  *   part of that model, so the gym renders the identical `TARGET INTEL` block
  *   and `▲ EFFECTIVE` / `▼ RESISTED` marks read-only
  *   (AH-0MWMT4STK001PSK4).
+ * - **The screen is framed and self-describing (AH-0MWW5JJLV000SK95).** Every
+ *   group of information lives in a bounded, headed, hairline-framed panel from
+ *   the shared hex-map design language (`./sectionPanel`): `TARGET INTEL` and
+ *   the `UNLOCKS` tree left, the new `OPTION DETAIL` panel centre, the
+ *   `DEPLOYMENT SELECTOR` right, and the fixed buildout / restart / map /
+ *   deploy rows in one framed `ACTIONS` block. The rects are one table
+ *   ({@link HANGAR_SECTION_RECTS}) published on the view as a `sections`
+ *   registry. The centre panel follows the focused row (keyboard or pointer)
+ *   and shows its catalogue `description`, kind-specific facts and economy
+ *   verdict — or, with no row focused, the deployment summary — through the
+ *   pure {@link buildHangarDetail} builder, so the content is model data (the
+ *   gym renders the identical panel) and never a render-time rule.
  * - **Both columns scroll when the roster outgrows the screen.** The unlock
  *   tree (AH-0MWWI3ONJ004QRR9) and the right-hand hull/loadout/modifier/
  *   saved-build column (AH-0MWWRQ8PX0088NQR) share one window rule
@@ -122,6 +134,7 @@ import {
   type HangarEntry,
   type HangarEntryKind,
   type HangarPrice,
+  type ModifierEffect,
 } from '../../data/hangarCatalogue';
 import {
   selectAutoLoadout,
@@ -191,6 +204,16 @@ import {
   type WeaponUpgradeVariable,
 } from '../../utils/weaponLevels';
 import type { WeaponDefinition, WeaponId } from '../../utils/weapons';
+import {
+  drawSectionFrame,
+  drawSectionPanel,
+  sectionBodyHeight,
+  sectionBodyWidth,
+  sectionBodyX,
+  sectionBodyY,
+  wrappedLineCount,
+  type SectionRect,
+} from './sectionPanel';
 
 /** Title rendered by the hangar screen (asserted by tests). */
 export const HANGAR_SCREEN_TITLE = 'HANGAR WAR';
@@ -802,6 +825,23 @@ export interface HangarScreenModel {
    * focusable, so keyboard navigation cannot reach them).
    */
   focusOrder: string[];
+  /**
+   * The centre detail panel's content, keyed by row key (AH-0MWW5JJLV000SK95).
+   *
+   * The detail content lives in the **model** (not the renderer), so the game
+   * and the read-only gym describe a row identically and the table can be
+   * tested without booting a scene. Every fact is sourced from the shipped
+   * catalogue or the pure economy verdicts already on the row — no new
+   * gameplay number is authored here.
+   */
+  detailByKey: Readonly<Record<string, HangarDetail>>;
+  /**
+   * The detail rendered while **no row is focused**: the deployment summary the
+   * `▶ DEPLOY` row would launch, built by the same pure deployment builder
+   * (`buildHangarDeployment`) the launch uses, so the panel can never describe
+   * a launch the screen does not perform.
+   */
+  defaultDetail: HangarDetail;
 }
 
 /** The attract bot's next hangar action (pure, never stalls). */
@@ -1577,6 +1617,306 @@ export function buildHangarWeaponTooltip(
 }
 
 /**
+ * The centre detail panel's content for one row (or the no-focus fallback).
+ *
+ * Built by the model (AH-0MWW5JJLV000SK95), never by the renderer: the game
+ * and the read-only gym describe a row identically, and the table is testable
+ * without booting a scene. Every line is sourced from the shipped catalogue or
+ * the pure economy verdicts already on the row — the panel never authors a
+ * gameplay number.
+ */
+export interface HangarDetail {
+  /** The option this detail describes (the row's name / action). */
+  readonly heading: string;
+  /** The body lines, in reading order. */
+  readonly lines: readonly string[];
+}
+
+/** The heading the no-focus deployment fallback renders. */
+export const HANGAR_DEPLOYMENT_DETAIL_HEADING = 'DEPLOYMENT READY';
+
+/** A catalogue/power-up id as its display name, falling back to the id. */
+function hangarDisplayName(
+  id: string,
+  catalogue: readonly HangarEntry[],
+): string {
+  const entry = findHangarEntry(id, catalogue);
+  if (entry !== null) return entry.name;
+  const powerUp = (
+    POWER_UP_CATALOGUE as Readonly<Record<string, { readonly name: string }>>
+  )[id];
+  return powerUp?.name ?? id;
+}
+
+/** One modifier's effect in words (never a raw kind token). */
+function formatModifierEffect(effect: ModifierEffect): string {
+  switch (effect.kind) {
+    case 'extra-lives': {
+      const lives = toCount(effect.lives);
+      return `+${lives} starting life${lives === 1 ? '' : 'es'}`;
+    }
+    case 'defence':
+      return `+${toCount(effect.rating)} defence rating`;
+    case 'defence-skill':
+      return (
+        `${effect.skill.name} (+${toCount(effect.skill.bonus)}`
+        + ` vs ${effect.skill.bossType})`
+      );
+    case 'hull-upgrade':
+      return `hull training: ${effect.bucket} +${toCount(effect.level)}`;
+  }
+}
+
+/** The kind-specific fact lines for a catalogue entry (description excluded). */
+function hangarEntryFactLines(entry: HangarEntry): string[] {
+  switch (entry.kind) {
+    case 'hull': {
+      const lines = [
+        `Defence ${toCount(entry.baseDefence)} · Lives ${toCount(entry.runStats.startingLives)}`
+          + ` · Speed ×${entry.runStats.speedMultiplier}`,
+        `Upgrades: armour ${toCount(entry.upgrades.armour)}`
+          + ` · firepower ${toCount(entry.upgrades.firepower)}`
+          + ` · systems ${toCount(entry.upgrades.systems)}`,
+      ];
+      if (entry.skill !== undefined) {
+        lines.push(
+          `Bot skill: ${entry.skill.name} +${toCount(entry.skill.bonus)}`
+            + ` vs ${entry.skill.bossType}`,
+        );
+      }
+      return lines;
+    }
+    case 'weapon':
+      return [];
+    case 'modifier':
+      return [`Effect: ${formatModifierEffect(entry.effect)}`];
+    case 'power-up':
+      return [];
+  }
+}
+
+/** A matchup verdict with its non-colour marker (`▲ EFFECTIVE`). */
+function matchupWord(matchup: BossMatchup): string {
+  if (matchup === 'strong') return `${HANGAR_STRONG_MARKER} EFFECTIVE`;
+  if (matchup === 'weak') return `${HANGAR_WEAK_MARKER} RESISTED`;
+  return `${HANGAR_NEUTRAL_MARKER} NEUTRAL`;
+}
+
+/** The deployment the `▶ DEPLOY` row will launch, as summary lines. */
+function deploymentSummaryLines(
+  deployment: HangarWarDeployment,
+  catalogue: readonly HangarEntry[],
+): string[] {
+  const weapons = deployment.startingWeapons.map((id) =>
+    hangarDisplayName(id, catalogue));
+  const modifiers = deployment.modifiers.map((id) =>
+    hangarDisplayName(id, catalogue));
+  const powerUps = deployment.powerUpLevels.map(
+    (row) => `${hangarDisplayName(row.id, catalogue)} Lv ${row.level}`,
+  );
+  const target = deployment.hexId === null
+    ? 'no hex'
+    : `hex ${deployment.hexId}`;
+  return [
+    `Hull: ${hangarDisplayName(deployment.hullId, catalogue)}`,
+    `Starting weapons: ${weapons.length > 0 ? weapons.join(', ') : 'none'}`,
+    `Modifiers: ${modifiers.length > 0 ? modifiers.join(', ') : 'none'}`,
+    `Power-ups: ${powerUps.length > 0 ? powerUps.join(', ') : 'none'}`,
+    `Target: ${target} · aggression ${deployment.aggression}`
+      + ` · level ${deployment.startLevel}`,
+  ];
+}
+
+/** The row collections the detail map is built from. */
+interface HangarDetailRowsInput {
+  readonly unlockRows: readonly HangarUnlockRow[];
+  readonly hullOptions: readonly HangarHullOption[];
+  readonly weaponOptions: readonly HangarWeaponOption[];
+  readonly powerUpOptions: readonly HangarPowerUpOption[];
+  readonly modifierOptions: readonly HangarModifierOption[];
+  readonly savedBuildRows: readonly HangarSavedBuildRow[];
+  readonly buildoutRow: HangarBuildoutRow;
+  readonly deployRow: HangarDeployRow;
+  readonly mapRow: HangarMapRow;
+  readonly restartRow: HangarRestartRow;
+  readonly suggestedLoadout: AutoLoadoutSuggestion;
+}
+
+/**
+ * Builds the centre detail panel's content for every row, plus the no-focus
+ * fallback (pure).
+ *
+ * Every fact comes from the shipped catalogue entry, the row's own economy
+ * verdict or the pure deployment payload — so the panel cannot disagree with
+ * the row it describes, and no second pricing/equip rule is invented here.
+ *
+ * @param payload — the payload the rows were built from (never mutated).
+ * @param catalogue — the tree the rows were resolved against.
+ * @param rows — the built row collections.
+ * @param deployment — the deployment the `▶ DEPLOY` row will launch.
+ * @returns the details keyed by row key, and the no-focus fallback.
+ */
+export function buildHangarDetailMap(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[],
+  rows: HangarDetailRowsInput,
+  deployment: HangarWarDeployment,
+): { byKey: Record<string, HangarDetail>; fallback: HangarDetail } {
+  const byKey: Record<string, HangarDetail> = {};
+  const levels = hangarPermanentLevels(payload.hangar);
+
+  for (const row of rows.unlockRows) {
+    const entry = findHangarEntry(row.id, catalogue);
+    const lines: string[] = [];
+    if (entry !== null) {
+      lines.push(entry.description);
+      lines.push(...hangarEntryFactLines(entry));
+    }
+    if (row.kind === 'weapon' && row.matchup !== null) {
+      lines.push(`Matchup: ${matchupWord(row.matchup)}`);
+    }
+    if (row.level !== null && row.maxLevel !== null) {
+      lines.push(`Permanent level ${row.level}/${row.maxLevel}`);
+    }
+    lines.push(`Purchase price: ${row.priceLabel}`);
+    if (row.upgradePriceLabel !== null) {
+      lines.push(`Next level: ${row.upgradePriceLabel}`);
+    }
+    lines.push(`State: ${row.actionLabel}`);
+    byKey[row.key] = { heading: row.name, lines };
+  }
+
+  for (const option of rows.hullOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const lines = entry !== null
+      ? [entry.description, ...hangarEntryFactLines(entry)]
+      : [];
+    lines.push(`State: ${option.equipped ? 'EQUIPPED' : 'AVAILABLE'}`);
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const option of rows.weaponOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const lines = entry !== null ? [entry.description] : [];
+    lines.push(`Matchup: ${matchupWord(option.matchup)}`);
+    lines.push(
+      `Permanent level ${currentUpgradeLevel(levels, option.id)}`
+        + `/${MAX_PERMANENT_LEVEL}`,
+    );
+    lines.push(`State: ${option.equipped ? 'EQUIPPED' : 'AVAILABLE'}`);
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const option of rows.modifierOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const lines = entry !== null
+      ? [entry.description, ...hangarEntryFactLines(entry)]
+      : [];
+    lines.push(`State: ${option.equipped ? 'ON' : 'OFF'}`);
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const option of rows.powerUpOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const description = entry?.description
+      ?? (POWER_UP_CATALOGUE as Readonly<Record<string, { readonly description: string }>>)
+        [option.id]?.description;
+    const lines = description !== undefined ? [description] : [];
+    lines.push(`Permanent level ${option.level}/${MAX_PERMANENT_LEVEL}`);
+    lines.push(
+      `State: ${option.blocked
+        ? 'BLOCKED (slots full)'
+        : option.equipped
+          ? 'INSTALLED'
+          : 'OFF'}`,
+    );
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const row of rows.savedBuildRows) {
+    const build = row.buildId === null
+      ? null
+      : payload.hangar.savedBuilds?.find((entry) => entry.id === row.buildId) ?? null;
+    const lines: string[] = [];
+    switch (row.verb) {
+      case 'save':
+        lines.push('Capture the currently equipped ship as a new saved build.');
+        break;
+      case 'cycle':
+        lines.push(`Selected build: ${row.name}`);
+        break;
+      case 'apply':
+        if (build !== null) {
+          lines.push(`Hull: ${hangarDisplayName(build.hullId, catalogue)}`);
+          lines.push(
+            `Starting weapons: ${build.startingWeapons.length > 0
+              ? build.startingWeapons.map((id) => hangarDisplayName(id, catalogue)).join(', ')
+              : 'none'}`,
+          );
+          lines.push(
+            `Modifiers: ${build.modifiers.length > 0
+              ? build.modifiers.map((id) => hangarDisplayName(id, catalogue)).join(', ')
+              : 'none'}`,
+          );
+        }
+        break;
+      case 'rename':
+        lines.push(`Rename “${row.name}”.`);
+        break;
+      case 'delete':
+        lines.push(`Delete “${row.name}”.`);
+        break;
+    }
+    byKey[row.key] = { heading: row.name, lines };
+  }
+
+  const deploymentLines = deploymentSummaryLines(deployment, catalogue);
+  byKey[rows.buildoutRow.key] = {
+    heading: 'APPLY SUGGESTED BUILDOUT',
+    lines: [
+      'Replace the loadout with the boss-aware suggestion.',
+      `Equips: ${rows.suggestedLoadout.startingWeapons.length > 0
+        ? rows.suggestedLoadout.startingWeapons
+          .map((id) => hangarDisplayName(id, catalogue))
+          .join(', ')
+        : 'none'}`,
+    ],
+  };
+  byKey[rows.deployRow.key] = { heading: 'DEPLOY', lines: deploymentLines };
+  byKey[rows.mapRow.key] = {
+    heading: 'HEX MAP',
+    lines: ['Open the ring map to inspect or choose a target hex.'],
+  };
+  byKey[rows.restartRow.key] = {
+    heading: 'RESTART WAR',
+    lines: [
+      'Resets the war to its starting position (best score kept).',
+      'Two-step confirm: activate the row twice.',
+    ],
+  };
+
+  return {
+    byKey,
+    fallback: {
+      heading: HANGAR_DEPLOYMENT_DETAIL_HEADING,
+      lines: deploymentLines,
+    },
+  };
+}
+
+/**
+ * The detail the centre panel shows for `key`, falling back to the deployment
+ * summary when nothing is focused (pure).
+ */
+export function buildHangarDetail(
+  model: Pick<HangarScreenModel, 'detailByKey' | 'defaultDetail'>,
+  key: string | null,
+): HangarDetail {
+  if (key === null) return model.defaultDetail;
+  return model.detailByKey[key] ?? model.defaultDetail;
+}
+
+/**
  * Builds the complete hangar-screen model (pure).
  *
  * Reading order is the focus order: the unlock tree first, then hulls, the
@@ -1654,6 +1994,27 @@ export function buildHangarScreenModel(
     // last so a stray Enter never reaches it by accident.
     restartRow,
   ].map((row) => row.key);
+  // The centre detail panel's content is part of the model (not the renderer),
+  // so the game and the gym describe a row identically and the table is
+  // testable without a scene (AH-0MWW5JJLV000SK95).
+  const details = buildHangarDetailMap(
+    payload,
+    catalogue,
+    {
+      unlockRows,
+      hullOptions,
+      weaponOptions,
+      powerUpOptions,
+      modifierOptions,
+      savedBuildRows,
+      buildoutRow,
+      deployRow,
+      mapRow,
+      restartRow,
+      suggestedLoadout,
+    },
+    deployment,
+  );
   return {
     title: HANGAR_SCREEN_TITLE,
     salvageLine: formatSalvageLine(payload),
@@ -1672,6 +2033,8 @@ export function buildHangarScreenModel(
     savedBuildRows,
     bossIntel,
     focusOrder,
+    detailByKey: details.byKey,
+    defaultDetail: details.fallback,
   };
 }
 
@@ -2493,6 +2856,13 @@ export function placeHangarTooltipOverlay(
 export interface HangarScreenView {
   /** The model rendered (detached from any caller state). */
   readonly model: HangarScreenModel;
+  /**
+   * The screen's framed sections in reading order — one `{ key, heading, rect }`
+   * per panel, from the single rect table ({@link HANGAR_SECTION_RECTS}).
+   */
+  readonly sections: readonly HangarSection[];
+  /** The centre detail panel's current content (focused row or fallback). */
+  getDetail(): HangarDetail;
   /** Every rendered row, in reading order. */
   readonly rows: readonly HangarScreenRow[];
   /** The focused row key, or `null` when no row is focusable. */
@@ -2601,28 +2971,132 @@ export const HANGAR_INTEL_NONE = 'none';
 /** The heading suffix when the war has no target hex (an empty ring). */
 export const HANGAR_INTEL_NO_HEX = 'no hex';
 
-/** Layout constants (single-source so the game and the gym match). */
-const LEFT_X = 60;
-const RIGHT_X = 520;
+/**
+ * ## The framed three-column layout (AH-0MWW5JJLV000SK95)
+ *
+ * The screen is grouped into bounded, headed, hairline-framed panels — the same
+ * design language the hex map draws ({@link ./sectionPanel}, extracted from
+ * `hexMap.ts` so the two screens cannot drift) — and the panels are one rect
+ * table ({@link HANGAR_SECTION_RECTS}) so the layout cannot drift between
+ * sections:
+ *
+ * | Key | Holds |
+ * |---|---|
+ * | `target-intel` | the target hex's authored boss intel |
+ * | `unlocks` | the purchase tree (scrollable) |
+ * | `detail` | the centre detail panel for the focused row (or the deployment) |
+ * | `selector` | hulls, loadout, modifiers and saved builds (scrollable) |
+ * | `actions` | the fixed buildout / restart / map / deploy rows |
+ *
+ * Left is the tree, centre the detail, right the deployment selector — the
+ * producer's stated arrangement. Every rect lies inside the 960×540 frame and
+ * no two overlap; the layout invariants are pinned by the tests.
+ */
+export type HangarSectionKey =
+  | 'target-intel'
+  | 'unlocks'
+  | 'detail'
+  | 'selector'
+  | 'actions';
+
+/** One rendered section: its identity, heading and bounded rect. */
+export interface HangarSection {
+  /** Section key. */
+  readonly key: HangarSectionKey;
+  /** The section's heading. */
+  readonly heading: string;
+  /** The bounded region the section draws inside. */
+  readonly rect: SectionRect;
+}
+
+/** The headings the framed panels render (single-sourced). */
+export const HANGAR_DETAIL_HEADING = 'OPTION DETAIL';
+export const HANGAR_SELECTOR_HEADING = 'DEPLOYMENT SELECTOR';
+export const HANGAR_UNLOCKS_PANEL_HEADING = 'UNLOCKS';
+export const HANGAR_ACTIONS_HEADING = 'ACTIONS';
+
+/**
+ * The section layout at 960×540 — one rect table, no rect overlapping another.
+ *
+ * The left column (366px) holds `target-intel` above `unlocks`; the centre
+ * (270px) is the detail panel; the right (292px) is the deployment selector;
+ * the footer band is the fixed actions block. Heights are derived from the
+ * model's row counts and pinned by the
+ * non-overlap / row-fit / in-frame tests.
+ */
+export const HANGAR_SECTION_RECTS: Readonly<
+  Record<HangarSectionKey, SectionRect>
+> = {
+  'target-intel': { x: 8, y: 108, width: 366, height: 78 },
+  unlocks: { x: 8, y: 192, width: 366, height: 214 },
+  detail: { x: 382, y: 108, width: 270, height: 298 },
+  selector: { x: 660, y: 108, width: 292, height: 298 },
+  actions: { x: 8, y: 410, width: 944, height: 106 },
+};
+
+/**
+ * The screen's sections in reading order (pure) — the registry published on
+ * {@link HangarScreenView.sections}, so the game, the gym and the tests share
+ * one source of truth for every panel's key, heading and rect.
+ */
+export function buildHangarSections(
+  model: Pick<HangarScreenModel, 'bossIntel'>,
+): HangarSection[] {
+  return [
+    {
+      key: 'target-intel',
+      heading: `${HANGAR_INTEL_HEADING} — ${model.bossIntel.hexId ?? HANGAR_INTEL_NO_HEX}`,
+      rect: HANGAR_SECTION_RECTS['target-intel'],
+    },
+    {
+      key: 'unlocks',
+      heading: HANGAR_UNLOCKS_PANEL_HEADING,
+      rect: HANGAR_SECTION_RECTS.unlocks,
+    },
+    {
+      key: 'detail',
+      heading: HANGAR_DETAIL_HEADING,
+      rect: HANGAR_SECTION_RECTS.detail,
+    },
+    {
+      key: 'selector',
+      heading: HANGAR_SELECTOR_HEADING,
+      rect: HANGAR_SECTION_RECTS.selector,
+    },
+    {
+      key: 'actions',
+      heading: HANGAR_ACTIONS_HEADING,
+      rect: HANGAR_SECTION_RECTS.actions,
+    },
+  ];
+}
+
+/** Layout constants (derived from the rect table so they cannot drift). */
+const LEFT_X = sectionBodyX(HANGAR_SECTION_RECTS.unlocks);
+const RIGHT_X = sectionBodyX(HANGAR_SECTION_RECTS.selector);
+const CENTRE_X = sectionBodyX(HANGAR_SECTION_RECTS.detail);
 const TITLE_Y = 34;
 const SALVAGE_Y = 70;
 const RING_Y = 90;
-const ROW_START_Y = 144;
 
 /** Vertical step between rows in either column. */
-export const HANGAR_ROW_STEP = 16;
+export const HANGAR_ROW_STEP = 14;
 
 /**
- * Y positions of the target-intel block (top-left, above the unlock tree).
+ * Y positions of the target-intel block (inside its `target-intel` panel).
  * Exported so the layout assertion pins the same geometry the renderer draws.
  */
-export const HANGAR_INTEL_HEADING_Y = 112;
-export const HANGAR_INTEL_FIRST_LINE_Y = 132;
+export const HANGAR_INTEL_HEADING_Y =
+  HANGAR_SECTION_RECTS['target-intel'].y + 6;
+export const HANGAR_INTEL_FIRST_LINE_Y =
+  sectionBodyY(HANGAR_SECTION_RECTS['target-intel']);
 export const HANGAR_INTEL_LINE_STEP = 18;
 
-/** Y of the `UNLOCKS` heading and of the first unlock-tree row beneath it. */
-export const HANGAR_UNLOCKS_HEADING_Y = 190;
-export const HANGAR_UNLOCK_ROW_START_Y = 210;
+/** Y of the `UNLOCKS` heading inside its panel and of the first tree row. */
+export const HANGAR_UNLOCKS_HEADING_Y =
+  HANGAR_SECTION_RECTS.unlocks.y + 6;
+export const HANGAR_UNLOCK_ROW_START_Y =
+  sectionBodyY(HANGAR_SECTION_RECTS.unlocks);
 
 /** The Y of unlock-tree row `index` (single-sourced with the renderer). */
 export function hangarUnlockRowY(index: number): number {
@@ -2635,11 +3109,11 @@ export function hangarUnlockRowY(index: number): number {
  * scrolls instead of colliding with the buildout/restart/map/deploy rows
  * (AH-0MWWI3ONJ004QRR9).
  *
- * The window holds 12 rows (12 × 16 px = 192 px), ending one row step above the
- * pointer scroll affordance and two steps above the top bottom-block slot
- * (`HANGAR_BUILDOUT_ROW_Y`). Every constant is single-sourced with the renderer
- * and the layout spec, so a future roster change cannot silently reintroduce
- * the collision.
+ * The window holds 12 rows (11 × 14 px = 154 px of row steps), ending one row
+ * step above the pointer scroll affordance and clear of the top bottom-block
+ * slot (`HANGAR_BUILDOUT_ROW_Y`). Every constant is single-sourced with the
+ * renderer and the layout spec, so a future roster change cannot silently
+ * reintroduce the collision.
  */
 export const HANGAR_UNLOCK_VISIBLE_ROWS = 12;
 
@@ -2758,13 +3232,14 @@ export interface HangarRightColumnLayout {
  *
  * The column is one **ordered entry list** (section headings included), so the
  * window is row-count-driven: a future roster change needs no new cap. The
- * window holds 17 entries (16 × 16 px = 256 px), ending one step above the
- * pointer scroll affordance and two steps above the top bottom-block slot.
+ * window holds 16 entries (15 × 14 px = 210 px), ending one step above the
+ * pointer scroll affordance and clear of the top bottom-block slot.
  */
-export const HANGAR_RIGHT_VISIBLE_ROWS = 17;
+export const HANGAR_RIGHT_VISIBLE_ROWS = 16;
 
 /** The Y of the first entry inside the right-column viewport (its top). */
-export const HANGAR_RIGHT_VIEWPORT_TOP_Y = ROW_START_Y;
+export const HANGAR_RIGHT_VIEWPORT_TOP_Y =
+  sectionBodyY(HANGAR_SECTION_RECTS.selector);
 
 /** The Y of the last entry that fits inside the right-column viewport. */
 export const HANGAR_RIGHT_VIEWPORT_BOTTOM_Y =
@@ -2948,12 +3423,12 @@ export function hangarRightColumnLayout(
 ): HangarRightColumnLayout {
   const entries = buildHangarRightColumnEntries(model);
   const yOf = (entry: HangarRightColumnEntry): number =>
-    ROW_START_Y + entry.index * HANGAR_ROW_STEP;
+    HANGAR_RIGHT_VIEWPORT_TOP_Y + entry.index * HANGAR_ROW_STEP;
   const headingY = (section: string): number => {
     const found = entries.find(
       (entry) => entry.kind === 'heading' && entry.key === `heading:${section}`,
     );
-    return found === undefined ? ROW_START_Y : yOf(found);
+    return found === undefined ? HANGAR_RIGHT_VIEWPORT_TOP_Y : yOf(found);
   };
   const rowYs = (kind: HangarRightColumnEntry['kind']): number[] =>
     entries.filter((entry) => entry.kind === kind).map(yOf);
@@ -3059,7 +3534,7 @@ export const HANGAR_BUILDOUT_ROW_Y = GAME_HEIGHT - 118;
 
 /** Scene-level objects created by the renderer (destroyed together). */
 interface RenderedRows {
-  objects: Phaser.GameObjects.Text[];
+  objects: Phaser.GameObjects.GameObject[];
   rows: HangarScreenRow[];
   byKey: Map<string, HangarScreenRow>;
 }
@@ -3086,6 +3561,57 @@ const HANGAR_TOOLTIP_PADDING = 8;
  */
 const HANGAR_TOOLTIP_MAX_LINES = 8;
 const HANGAR_TOOLTIP_MAX_LINE_CHARS = 44;
+
+/**
+ * Row font size for the three-column layout (AH-0MWW5JJLV000SK95).
+ *
+ * Three columns at 960px cannot hold the existing row labels at 13px, so the
+ * rows use the same 9px floor the hex map already established (never below
+ * it). The unchanged label text is pinned to fit its column by the row-fit
+ * budget test ({@link wrappedLineCount}).
+ */
+export const HANGAR_ROW_FONT_SIZE_PX = 9;
+const HANGAR_ROW_FONT_SIZE = `${HANGAR_ROW_FONT_SIZE_PX}px`;
+
+/** Sub-heading size inside the selector column (HULLS / LOADOUT / …). */
+const HANGAR_SUBHEADING_FONT_SIZE = '10px';
+
+/** The centre detail panel's body font size and line spacing. */
+export const HANGAR_DETAIL_FONT_SIZE_PX = 10;
+const HANGAR_DETAIL_FONT_SIZE = `${HANGAR_DETAIL_FONT_SIZE_PX}px`;
+const HANGAR_DETAIL_LINE_SPACING = 2;
+
+/**
+ * Wraps a detail line to `columns` characters, greedily by word, so the panel
+ * can render deterministic hard lines that the height budget can measure.
+ */
+function wrapDetailLines(
+  lines: readonly string[],
+  columns: number,
+  maxLines: number,
+): string[] {
+  const width = Math.max(1, columns);
+  const wrapped: string[] = [];
+  for (const line of lines) {
+    let current = '';
+    for (const word of line.split(/\s+/).filter((part) => part.length > 0)) {
+      if (current.length === 0) {
+        current = word;
+      } else if (current.length + 1 + word.length <= width) {
+        current = `${current} ${word}`;
+      } else {
+        wrapped.push(current);
+        current = word;
+      }
+    }
+    if (current.length > 0) wrapped.push(current);
+    if (line.length === 0) wrapped.push('');
+  }
+  if (wrapped.length <= maxLines) return wrapped;
+  const shown = wrapped.slice(0, Math.max(1, maxLines - 1));
+  shown.push(`+${wrapped.length - shown.length} more`);
+  return shown;
+}
 
 /** Formats one structured tooltip line for the canvas overlay. */
 function formatTooltipLine(line: HangarWeaponTooltipLine): string {
@@ -3128,14 +3654,14 @@ function tooltipOverlayLines(tooltip: HangarWeaponTooltip): string[] {
 /** Renders a heading text and returns it (the scrolled columns need the ref). */
 function heading(
   scene: Phaser.Scene,
-  objects: Phaser.GameObjects.Text[],
+  objects: Phaser.GameObjects.GameObject[],
   x: number,
   y: number,
   label: string,
 ): Phaser.GameObjects.Text {
   const text = scene.add.text(x, y, label, {
     fontFamily: 'monospace',
-    fontSize: '14px',
+    fontSize: HANGAR_SUBHEADING_FONT_SIZE,
     color: HEADING_COLOR,
   });
   objects.push(text);
@@ -3174,7 +3700,7 @@ function rowBackground(
 /** Renders one row and returns its text object. */
 function rowText(
   scene: Phaser.Scene,
-  objects: Phaser.GameObjects.Text[],
+  objects: Phaser.GameObjects.GameObject[],
   x: number,
   y: number,
   label: string,
@@ -3184,7 +3710,7 @@ function rowText(
 ): Phaser.GameObjects.Text {
   const style: Phaser.Types.GameObjects.Text.TextStyle = {
     fontFamily: 'monospace',
-    fontSize: '13px',
+    fontSize: HANGAR_ROW_FONT_SIZE,
     color: rowColour(actionable, matchup, matchupHighlighted),
   };
   const background = rowBackground(matchup, matchupHighlighted);
@@ -3234,7 +3760,7 @@ export function renderHangarScreen(
   handlers?: Partial<HangarScreenHandlers>,
   options?: HangarScreenRenderOptions,
 ): HangarScreenView {
-  const objects: Phaser.GameObjects.Text[] = [];
+  const objects: Phaser.GameObjects.GameObject[] = [];
   const rendered: RenderedRows = { objects, rows: [], byKey: new Map() };
   const focusManager = new FocusManager();
 
@@ -3262,14 +3788,33 @@ export function renderHangarScreen(
     }),
   );
 
-  // ── Target intel (top, above the tree; labelled and never colour-only) ──
-  heading(
-    scene,
-    objects,
-    LEFT_X,
-    HANGAR_INTEL_HEADING_Y,
-    `${HANGAR_INTEL_HEADING} — ${model.bossIntel.hexId ?? HANGAR_INTEL_NO_HEX}`,
-  );
+  // ── Framed panels (the hex map's design language, shared panel style) ──
+  // Every group of information lives in a bounded, headed, hairline-framed
+  // panel from the single rect table, so the tree, the centre detail and the
+  // selector cannot drift in look or position (AH-0MWW5JJLV000SK95). The same
+  // registry is published on the view (`sections`).
+  const sections = buildHangarSections(model);
+  for (const section of sections) {
+    if (section.key === 'actions') {
+      // The fixed actions block is framed but headed in its empty top-right
+      // corner, because its four labelled rows occupy the block's body.
+      drawSectionFrame(scene, objects, section.rect);
+      objects.push(
+        scene.add
+          .text(
+            section.rect.x + section.rect.width - 8,
+            section.rect.y + 6,
+            section.heading,
+            { fontFamily: 'monospace', fontSize: '10px', color: HEADING_COLOR },
+          )
+          .setOrigin(1, 0),
+      );
+      continue;
+    }
+    drawSectionPanel(scene, objects, section.rect, section.heading);
+  }
+
+  // ── Target intel (inside its panel; labelled and never colour-only) ──
   intelLines(model.bossIntel).forEach((line, index) => {
     objects.push(
       scene.add.text(
@@ -3278,12 +3823,65 @@ export function renderHangarScreen(
         line,
         {
           fontFamily: 'monospace',
-          fontSize: '13px',
+          fontSize: '11px',
           color: TEXT_COLOR,
         },
       ),
     );
   });
+
+  // ── Centre detail panel (the focused row, or the deployment summary) ──
+  // The content is model data (`detailByKey` / `defaultDetail`), so the game
+  // and the read-only gym describe a row identically and nothing rule-bearing
+  // is computed here. The panel is bounded: a detail that would overflow is
+  // wrapped and then capped with a `+N more` line, never clipped off-frame.
+  const detailRect = HANGAR_SECTION_RECTS.detail;
+  const detailBodyWidth = sectionBodyWidth(detailRect);
+  const detailBodyHeight = sectionBodyHeight(detailRect);
+  const detailColumns = Math.max(
+    1,
+    Math.floor(detailBodyWidth / (HANGAR_DETAIL_FONT_SIZE_PX * 0.6)),
+  );
+  const detailLineHeight =
+    HANGAR_DETAIL_FONT_SIZE_PX * 1.25 + HANGAR_DETAIL_LINE_SPACING;
+  const detailMaxLines = Math.max(
+    1,
+    Math.floor(detailBodyHeight / detailLineHeight),
+  );
+  const detailObjects: Phaser.GameObjects.Text[] = [];
+  let resolveFocusedKey: () => string | null = () => null;
+  let currentDetailKey: string | null = null;
+
+  const clearDetail = (): void => {
+    for (const object of detailObjects) object.destroy();
+    detailObjects.length = 0;
+  };
+
+  const showDetailForKey = (key: string | null): void => {
+    currentDetailKey = key;
+    const detail = buildHangarDetail(model, key);
+    clearDetail();
+    const lines = wrapDetailLines(
+      [detail.heading, ...detail.lines],
+      detailColumns,
+      detailMaxLines,
+    );
+    detailObjects.push(
+      scene.add.text(
+        CENTRE_X,
+        sectionBodyY(detailRect),
+        lines.join('\n'),
+        {
+          fontFamily: 'monospace',
+          fontSize: HANGAR_DETAIL_FONT_SIZE,
+          color: TEXT_COLOR,
+          lineSpacing: HANGAR_DETAIL_LINE_SPACING,
+        },
+      ),
+    );
+  };
+  // The no-focus fallback is the deployment summary the ▶ DEPLOY row launches.
+  showDetailForKey(null);
 
   // ── Weapon tooltips (a canvas overlay; no DOM, no kind test) ───────────
   // Every tooltip-bearing model row carries its own structured `tooltip`
@@ -3418,6 +4016,12 @@ export function renderHangarScreen(
     };
     rendered.rows.push(row);
     rendered.byKey.set(key, row);
+    // The centre panel follows the hovered row, falling back to the focused
+    // row (or the deployment summary) when the pointer leaves. Attached to
+    // every row — including a read-only render's — so the deterministic `.emit`
+    // seam works without making a non-actionable row focusable (AC1).
+    text.on('pointerover', () => showDetailForKey(key));
+    text.on('pointerout', () => showDetailForKey(resolveFocusedKey()));
     // Hover reveal is driven by the row model's own `tooltip` field, so a
     // tooltip-free row simply attaches nothing. The listener is attached even
     // for a non-interactive (read-only) row so the deterministic `.emit` seam
@@ -3440,10 +4044,10 @@ export function renderHangarScreen(
 
   // ── Unlock tree (left column, scrollable viewport) ──────────────
   // The full roster (23 rows) is taller than the space above the fixed bottom
-  // block, so the tree renders through a fixed 12-row window and scrolls. The
+  // block, so the tree renders through a fixed 11-row window and scrolls. The
   // window, keyboard focus auto-scroll and pointer affordances below share the
-  // one geometry in `hangarScreen` (AH-0MWWI3ONJ004QRR9).
-  heading(scene, objects, LEFT_X, HANGAR_UNLOCKS_HEADING_Y, 'UNLOCKS');
+  // one geometry in `hangarScreen` (AH-0MWWI3ONJ004QRR9). The panel heading
+  // (`UNLOCKS`) is drawn by the framed-panel pass above.
 
   // Pointer scroll affordances. They are deliberately **not** model rows and
   // not registered with the FocusManager, so the shipped keyboard focus order
@@ -3655,7 +4259,7 @@ export function renderHangarScreen(
   };
 
   for (const entry of rightEntries) {
-    const unscrolledY = ROW_START_Y + entry.index * HANGAR_ROW_STEP;
+    const unscrolledY = HANGAR_RIGHT_VIEWPORT_TOP_Y + entry.index * HANGAR_ROW_STEP;
     if (entry.kind === 'heading') {
       rightRefs.push(
         heading(scene, objects, RIGHT_X, unscrolledY, entry.label),
@@ -3780,6 +4384,8 @@ export function renderHangarScreen(
   scene.input?.on('wheel', onWheel);
 
   focusManager.attachKeyboard(scene);
+  // Let a hover-out revert to the focused row's detail (or the fallback).
+  resolveFocusedKey = focusedKey;
   // Always observe focus: a row that gains keyboard focus is scrolled back into
   // its column's window before the external listener reports it, so neither
   // grown column can hide the focused row from a keyboard-only player.
@@ -3787,18 +4393,25 @@ export function renderHangarScreen(
     const key = focusedKey();
     ensureUnlockVisible(key);
     ensureRightVisible(key);
-    // A focus move reveals that row's tooltip and hides the previous one
-    // (AC6); a tooltip-free row hides whatever was shown.
+    // A focus move reveals that row's tooltip and its centre-panel detail, and
+    // hides the previous one (AC1, AC6); a tooltip-free row hides whatever was
+    // shown but still updates the detail panel.
     revealTooltip(key);
+    showDetailForKey(key);
     options?.onFocusChange?.(key);
   });
   // Seed the windows: the default focus may be a row below the first page.
   ensureUnlockVisible(focusedKey());
   ensureRightVisible(focusedKey());
+  // Seed the detail panel with the initially focused row (the deployment
+  // summary stays until a row is focusable).
+  showDetailForKey(focusedKey());
 
   return {
     model,
     rows: rendered.rows,
+    sections,
+    getDetail: () => buildHangarDetail(model, currentDetailKey),
     getFocusedKey: focusedKey,
     focusRow(key: string): boolean {
       const focusable = rendered.rows.filter((row) => row.actionable);
@@ -3852,6 +4465,7 @@ export function renderHangarScreen(
       focusManager.shutdown();
       scene.input?.off('wheel', onWheel);
       destroyOverlay();
+      clearDetail();
       visibleTooltipKey = null;
       for (const object of rendered.objects) object.destroy();
       rendered.objects.length = 0;
