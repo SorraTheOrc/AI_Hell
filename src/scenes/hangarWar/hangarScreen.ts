@@ -80,6 +80,23 @@
  *   `⚡ APPLY SUGGESTED BUILDOUT` row (`buildHangarBuildoutRow`) is the one
  *   control that replaces it, on demand. The gym renders that same row
  *   read-only from the same model.
+ * - **A weapon row explains itself through one structured, copy-free tooltip**
+ *   (AH-0MX4WT5LB0015OZG, child AH-0MX4YDIGV0047S60). Every tooltip-bearing
+ *   weapon row carries the model's `tooltip` ({@link
+ *   buildHangarWeaponTooltip}), split by {@link HangarWeaponTooltipSide}: the
+ *   **purchase** side (the `BUY` and `UPGRADE` rows) lists one line per
+ *   upgrade variable whose displayed value really changes on the next level
+ *   (`from → to`), and a capped row states there is no further level; the
+ *   **equipped** side (the `LOADOUT` rows) describes what the weapon does at
+ *   its current permanent level (its cadence plus its `bounce`/`splits`/
+ *   `orbit`/`aoe`/`hitscan` capability descriptors) and never pitches the next
+ *   one. The title/summary come from the catalogue entry (`name`/
+ *   `description`) and every line is derived from the resolved level maths,
+ *   with `WEAPON_UPGRADE_SPECS` supplying the labels — **no new hand-written
+ *   weapon copy is introduced**. The tooltip is **presentation only**: it
+ *   changes no purchase rule, price, level or resolver, and the read-only
+ *   `GymHangar` draws the identical overlay inside `renderHangarScreen`
+ *   (revealed on pointer hover or keyboard focus).
  *
  * The screen's two navigation/state rows — `⌗ HEX MAP` and the destructive
  * `⟲ RESTART WAR` reset — are built here too. The restart row is a two-step

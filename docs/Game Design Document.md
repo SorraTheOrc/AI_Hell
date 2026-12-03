@@ -3182,6 +3182,36 @@ the power-up kind through the one documented `isBotPurchaseCandidate` helper,
 so the demo's shopping (and its seeded traversal replays and pinned unlock
 pace) is unchanged by the new kind; the unlock-pace *report* still measures
 the power-up entries because it is not the bot's choice.
+
+> **A weapon row explains itself in a tooltip before it is bought**
+> (AH-0MX4WT5LB0015OZG, child AH-0MX4YDIGV0047S60). Every tooltip-bearing
+> weapon row publishes the pure model's structured `tooltip`
+> (`buildHangarWeaponTooltip` in `src/scenes/hangarWar/hangarScreen.ts`), and
+> the shared renderer draws it as a canvas overlay beside the row on pointer
+> hover or keyboard focus. The contract has **two sides** — the split is the
+> point of the feature, not an implementation detail:
+>
+> - **Purchase side** (`HangarWeaponTooltipSide = 'purchase'`; the `BUY` and
+>   `UPGRADE` rows) — one line per upgrade variable whose **displayed** value
+>   really changes between the row's current permanent level and the next
+>   (`from → to`, e.g. `Cadence: 2 → 2.5`). A step that changes no visible
+>   value adds no line, and a `capped` row (`MAX_PERMANENT_LEVEL`) states that
+>   there is no further level instead of inventing a delta.
+> - **Equipped side** (`HangarWeaponTooltipSide = 'equipped'`; the `LOADOUT`
+>   rows) — what the weapon does **at its current permanent level**: its
+>   resolved cadence plus the capability descriptors it actually has
+>   (`bounce`, `splits`, `orbit`, `aoe`, `hitscan`). It carries **no**
+>   next-level delta and no price.
+>
+> The `title`/`summary` are the catalogue entry's `name`/`description`
+> (`src/data/hangarCatalogue.ts`) and every number is resolved from the level
+> maths (`src/utils/weaponLevels.ts`), with `WEAPON_UPGRADE_SPECS` supplying
+> the human labels — **no new hand-written weapon copy is introduced**. The
+> tooltip is **presentation only**: it changes no purchase rule, price, cap,
+> level or resolver. The read-only `GymHangar` renders the identical overlay
+> from the same model (hover reveals it, and no row is actionable), recorded in
+> `docs/GYM_PARITY.md`.
+
 The
 defender-rating formula (`baseDefence + 3×armour + 2×firepower + 2×systems`)
 is defined once so phase B's defence resolver has no second source of truth.
