@@ -495,6 +495,85 @@ describe('GymHangar', () => {
     expect(gymLoadout.text.style.color).toBe(HANGAR_WEAK_COLOR);
   });
 
+  it('renders the identical weapon tooltips the game does, read-only (parent AC8)', async () => {
+    // The tooltip copy is the shared model's (`buildHangarWeaponTooltip` over
+    // the catalogue description and the upgrade specs), so the gym can only
+    // show what the game shows. Boot both scenes against one payload and
+    // compare the gym's rendered tooltip seam to the game's own model row by
+    // row: the gym adds no scene-local tooltip text and can activate nothing.
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.held = true;
+    payload.hangar.unlockedHulls = ['hull-1'];
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.ownedModifiers = [];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    payload.hangar.bankedMinerals = 150;
+    payload.hangar.bankedCores = 0;
+
+    const both = await reuse.boot([GymHangar, HangarScene]);
+    both.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    both.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload });
+    await advanceGame(both.game, 200);
+    const game = both.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+    const gym = both.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+
+    // One shared model, so every tooltip-bearing row is the same row.
+    const model = game.getModel();
+    expect(gym.getModel()).toEqual(model);
+
+    const tooltipRows = [
+      ...model.unlockRows
+        .filter((row) => row.tooltip !== null)
+        .map((row) => ({ key: row.key, tooltip: row.tooltip })),
+      ...model.weaponOptions
+        .filter((option) => option.tooltip !== null)
+        .map((option) => ({ key: option.key, tooltip: option.tooltip })),
+    ];
+    // Both sides are represented — a purchase/upgrade tooltip and an equipped
+    // one — so the parity assertion is not trivially green.
+    expect(tooltipRows.map((row) => row.key)).toEqual(
+      expect.arrayContaining(['buy:spread', 'buy:wave_laser', 'weapon:spread']),
+    );
+
+    // Row by row: the gym's rendered tooltip is the game's tooltip, verbatim.
+    for (const { key, tooltip } of tooltipRows) {
+      const gymTooltip = gym.getTooltipFor(key);
+      expect(gymTooltip, `gym tooltip ${key}`).not.toBeNull();
+      expect(gymTooltip).toEqual(tooltip);
+    }
+
+    // The copy comes from the catalogue, never from a gym-local string.
+    const spread = HANGAR_CATALOGUE.find((entry) => entry.id === 'spread')!;
+    const purchase = gym.getTooltipFor('buy:spread')!;
+    expect(purchase.title).toBe(spread.name);
+    expect(purchase.summary).toBe(spread.description);
+    expect(purchase.lines.length).toBeGreaterThan(0);
+
+    // Non-weapon rows and unknown keys have no tooltip on either side.
+    for (const key of ['hull:hull-1', 'deploy', 'restart', 'not-a-row']) {
+      expect(gym.getTooltipFor(key)).toBeNull();
+    }
+
+    // Read-only: the gym can activate nothing, yet a hover still reveals the
+    // same canvas overlay the game's shared renderer draws.
+    expect(gym.getRows().every((row) => !row.actionable)).toBe(true);
+    const rendered = gym.getRows().find((row) => row.key === 'weapon:spread')!;
+    expect(rendered.text.input).toBeNull();
+    expect(gym.getVisibleTooltipKey()).toBeNull();
+    rendered.text.emit('pointerover');
+    expect(gym.getVisibleTooltipKey()).toBe('weapon:spread');
+    const overlay = gym.getTooltipOverlay();
+    expect(overlay).not.toBeNull();
+    expect(overlay!.text.text).toContain(
+      gym.getTooltipFor('weapon:spread')!.title,
+    );
+    rendered.text.emit('pointerout');
+    expect(gym.getVisibleTooltipKey()).toBeNull();
+    expect(gym.getTooltipOverlay()).toBeNull();
+  });
+
   it('renders the owned-row upgrade affordance through the same shared model (parent AC3, AC6)', async () => {
     // A seeded permanent weapon level (the shape a hangar purchase writes
     // through `buyHangarUpgrade`) renders through the shipped model builder and

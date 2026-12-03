@@ -47,8 +47,10 @@ import {
   buildHangarScreenModel,
   renderHangarScreen,
   type HangarScreenModel,
+  type HangarScreenRect,
   type HangarScreenRow,
   type HangarScreenView,
+  type HangarWeaponTooltip,
 } from '../hangarWar/hangarScreen';
 
 /** Scene key (== class name, per the gym discovery convention). */
@@ -195,6 +197,38 @@ export class GymHangar extends Phaser.Scene {
   /** The summary lines rendered on screen, in display order. */
   getSummaryLines(): string[] {
     return hangarSummaryLines(this.payload);
+  }
+
+  /**
+   * The key of the weapon row whose tooltip the shared renderer currently
+   * reveals, or `null`. The gym activates nothing, but a hover still reveals
+   * the same canvas overlay the game's screen draws (gym↔game parity).
+   */
+  getVisibleTooltipKey(): string | null {
+    return this.view?.getVisibleTooltipKey() ?? null;
+  }
+
+  /**
+   * The tooltip the shared model published for row `key`, or `null` when the
+   * row is not a weapon. Delegates to the rendered `HangarScreenView` verbatim,
+   * so a parity test asserts the same text the game shows and the gym can never
+   * hold a scene-local copy (parent AH-0MX4WT5LB0015OZG AC8).
+   */
+  getTooltipFor(key: string): HangarWeaponTooltip | null {
+    return this.view?.getTooltipFor(key) ?? null;
+  }
+
+  /**
+   * The revealed tooltip overlay, or `null` when none is shown. Read-only: the
+   * gym only reveals it on hover and every row stays non-actionable.
+   */
+  getTooltipOverlay(): {
+    readonly key: string;
+    readonly rect: HangarScreenRect;
+    readonly text: Phaser.GameObjects.Text;
+    readonly background: Phaser.GameObjects.GameObject;
+  } | null {
+    return this.view?.getTooltipOverlay() ?? null;
   }
 
   /** The first visible unlock row (the shared screen's scroll offset). */
