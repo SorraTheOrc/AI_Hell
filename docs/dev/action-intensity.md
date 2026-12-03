@@ -499,8 +499,8 @@ The planner:
    the series' own cadence is treated as missing footage and breaks a run), so
    the planner's sample-index arithmetic and the fade quantisation below stay in
    real seconds (AH-0MX0Q680V00951NR);
-2. selects the **intensity arc** the promo is cut to — 10 s high → 7 s medium
-   → 7 s medium+ → 10 s very high — as the fewest non-overlapping windows that
+2. selects the **intensity arc** the promo is cut to — 10 s high → 8 s medium
+   → 8 s medium+ → 10 s very high — as the fewest non-overlapping windows that
    reach each band's target, with every edge nudged (≤ 0.25 s) onto a local
    `smoothed` minimum so a cut never lands mid-spike. **Near misses drive the
    choice** (AH-0MX5BJWVE008B7W1): a capture whose series has no near-miss
@@ -515,10 +515,10 @@ The planner:
    clips use A vs C. Each planned window records the strategy and its near-miss
    density;
 3. compensates the inter-cut cross fade, so the **rendered** timeline reaches
-   the 34 s arc target rather than 34 s minus the overlaps; the compensation
+   the 36 s arc target rather than 36 s minus the overlaps; the compensation
    is rounded **up** to the planner's sample grid (`sampleRateHz`, 10 Hz), so
    an off-grid fade total renders at most one sample step (100 ms) longer than
-   34 s — never shorter; and
+   36 s — never shorter; and
 4. writes the edit as an OpenTimelineIO 0.16.0 document,
    `<dir>/promo.otio`, which `vidc render --timeline` compiles.
 

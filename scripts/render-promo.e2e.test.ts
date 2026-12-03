@@ -12,7 +12,7 @@
  *
  * 1. **Always runs (no `vidc` needed).** The fixture corpus is planned through
  *    the production path (`planPromo`) and the emitted document is checked:
- *    four windows in arc order, the 34 s rendered total net of the fades, bare
+ *    four windows in arc order, the 36 s rendered total net of the fades, bare
  *    basenames in every `media_reference`, and a source range inside the clip.
  *    The argv contract is pinned here too — the explicit `--fade-duration`
  *    default present exactly once, and no `--resolution`/`--fps`/`--format`
@@ -69,7 +69,7 @@ const CLIP_FILE = 'clip1.webm';
 
 /**
  * Series/video length. Every band needs its target plus the inter-window fade
- * compensation (34 s + 3 × 300 ms), so 56 s of footage — with every plateau
+ * compensation (36 s + 3 × 300 ms), so 56 s of footage — with every plateau
  * comfortably longer than its band target — leaves slack for the planner's
  * fade compensation (and for the larger explicit-fade determinism case)
  * without padding the render with dead frames.
@@ -97,8 +97,8 @@ const PLATEAUS = [
   { fromT: 42_000, toT: 56_000, intensity: 0.45 },
 ];
 
-/** The arc's rendered total: the sum of every band target (10 + 7 + 7 + 10). */
-const ARC_RENDERED_SECONDS = 34;
+/** The arc's rendered total: the sum of every band target (10 + 8 + 8 + 10). */
+const ARC_RENDERED_SECONDS = 36;
 
 /** The system ffmpeg/ffprobe used to build the fixture and probe the result. */
 const FIXTURE_FFMPEG = (() => {
@@ -222,7 +222,7 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('plans 4 windows in arc order totalling 34 s net of the fades', { timeout: 60_000 }, () => {
+  it('plans 4 windows in arc order totalling 36 s net of the fades', { timeout: 60_000 }, () => {
     const planned = planPromo(parseArgs(['--dir', dir]));
 
     expect(planned.plan.map((window) => window.band)).toEqual([
@@ -416,7 +416,7 @@ describe.skipIf(!VIDC || !FIXTURE_FFMPEG || !FFPROBE)(
         expect(ends.audio, `no audio stream in ${mp4Path}`).not.toBeNull();
 
         // The plan's own total, not a re-derivation: the deliverable pieces
-        // into 34 s of rendered timeline, net of the compensated fades.
+        // into 36 s of rendered timeline, net of the compensated fades.
         expect(Math.abs(ends.video! - planned.totals.renderedSeconds)).toBeLessThanOrEqual(0.5);
 
         // ...and the fade compensation holds in the delivered file: the audio

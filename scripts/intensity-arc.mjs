@@ -8,7 +8,7 @@
  * planned from, and turns that corpus into the ordered, non-overlapping
  * footage windows of the arc (`planIntensityArc`) with the inter-window fade
  * overlap compensated — rounded up to the planner's sample grid — so the
- * **rendered** timeline delivers the 34 s arc (at most one sample step longer
+ * **rendered** timeline delivers the 36 s arc (at most one sample step longer
  * for an off-grid fade).
  * `.otio` emission is the following slice; it consumes the plan and the totals
  * here (in particular `planTotals`) rather than re-deriving anything.
@@ -83,7 +83,7 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
  * (`docs/dev/action-intensity.md` §6.6's knob-object pattern, extended to the
  * planner). Thresholds are calibrated from the 35 recorded series in
  * `capture-output` (parent item "Band definitions"), not guesses; the targets
- * are the 7/7/10/10 s arc.
+ * are the 10/8/8/10 s arc.
  *
  * **This object is the only place the arc is defined.** There is no CLI flag
  * or spec parser: retune by editing this object (a plain Node script, no
@@ -96,8 +96,8 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
  * | Band        | Threshold        | Target |
  * |-------------|------------------|--------|
  * | `high`      | `0.65 ≤ I < 0.75`| 10 s   |
- * | `medium`    | `0.40 ≤ I < 0.55`| 7 s    |
- * | `medium+`   | `0.55 ≤ I < 0.65`| 7 s    |
+ * | `medium`    | `0.40 ≤ I < 0.55`| 8 s    |
+ * | `medium+`   | `0.55 ≤ I < 0.65`| 8 s    |
  * | `very high` | `I ≥ 0.75`       | 10 s   |
  *
  * `fadeSeconds: 0.3` mirrors `vidc`'s `DEFAULT_FADE_DURATION_MS` (300 ms), the
@@ -122,11 +122,11 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
 export const DEFAULT_INTENSITY_ARC_CONFIG = Object.freeze({
   bands: Object.freeze([
     Object.freeze({ name: 'high', min: 0.65, max: 0.75, targetSeconds: 10 }),
-    Object.freeze({ name: 'medium', min: 0.4, max: 0.55, targetSeconds: 7 }),
-    Object.freeze({ name: 'medium+', min: 0.55, max: 0.65, targetSeconds: 7 }),
+    Object.freeze({ name: 'medium', min: 0.4, max: 0.55, targetSeconds: 8 }),
+    Object.freeze({ name: 'medium+', min: 0.55, max: 0.65, targetSeconds: 8 }),
     Object.freeze({ name: 'very high', min: 0.75, max: null, targetSeconds: 10 }),
   ]),
-  minWindowSeconds: 1.0,
+  minWindowSeconds: 8,
   fadeSeconds: 0.3,
   sampleRateHz: 10,
   edgeNudgeSeconds: 0.25,
@@ -1010,6 +1010,12 @@ function pickSmoothedMinimum(samples, indices, originalSeconds) {
  * `config.edgeNudgeSeconds`, keeping the window inside its own run piece and no
  * shorter than `config.minWindowSeconds`.
  *
+ * A window at the floor can still slide forward when its own run has room: the
+ * forward start bound is derived from the furthest end the nudge may reach
+ * (`maxEndIndex`), so the end can follow the start and the window stays at
+ * least the floor long. This keeps the cut-placement guard meaningful for a
+ * window whose target equals the floor (the `medium` / `medium+` bands).
+ *
  * The nudge is bounded to the same contiguous in-band run, so it can never
  * overlap another window, leave the band, or change the window's source clip.
  *
@@ -1038,10 +1044,12 @@ function nudgeWindowEdges(window, config) {
   let endIndex = window.endIndex;
 
   const startCandidates = [];
+  // The furthest end this nudge may reach; a forward start is only legal when
+  // the end can follow it and still keep the window at least the floor long.
+  const maxEndIndex = Math.min(endIndex + nudgeSamples, window.pieceEndIndex);
   const latestStart = Math.min(
     startIndex + nudgeSamples,
-    endIndex - (minSamples - 1),
-    window.pieceEndIndex,
+    maxEndIndex - (minSamples - 1),
   );
   for (
     let index = Math.max(window.pieceStartIndex, startIndex - nudgeSamples);
@@ -1060,7 +1068,7 @@ function nudgeWindowEdges(window, config) {
     startIndex + (minSamples - 1),
     window.pieceStartIndex,
   );
-  const latestEnd = Math.min(endIndex + nudgeSamples, window.pieceEndIndex);
+  const latestEnd = maxEndIndex;
   for (let index = earliestEnd; index <= latestEnd; index += 1) {
     endCandidates.push(index);
   }
@@ -1482,7 +1490,7 @@ function formatSeconds(value) {
 
 /**
  * Plans the promo's intensity arc: the ordered, non-overlapping footage windows
- * that deliver **10 s high → 7 s medium → 7 s medium+ → 10 s very high** on the
+ * that deliver **10 s high → 8 s medium → 8 s medium+ → 10 s very high** on the
  * rendered timeline.
  *
  * Selection rules (parent item AC3):
@@ -1501,7 +1509,7 @@ function formatSeconds(value) {
  * - window edges are nudged to local `smoothed` minima within
  *   `config.edgeNudgeSeconds`;
  * - the fade overlap is compensated so the rendered total reaches the arc's
- *   34 s, not 34 s minus the overlaps; the compensation is quantised **up**
+ *   36 s, not 36 s minus the overlaps; the compensation is quantised **up**
  *   to the sample grid, so an off-grid fade total renders within one sample
  *   step of the target rather than below it (AH-0MWXJKONT0059CT6);
  * - ties resolve by clip natural order, then earliest `t`, so the plan is

@@ -56,7 +56,7 @@ export const FIXTURE_RUN_STARTED_AT_EPOCH_MS = 1736899200000;
 
 /** One half-open, constant-intensity plateau in series time (`t`, ms). */
 export const FIXTURE_PLATEAUS = Object.freeze({
-  /** All four bands, contiguous, each comfortably above its 7/7/10/10 s target. */
+  /** All four bands, contiguous, each at or above its 10/8/8/10 s target. */
   plateaus: Object.freeze([
     { fromT: 0, toT: 8000, intensity: 0.46 },
     { fromT: 8000, toT: 16000, intensity: 0.6 },
@@ -133,7 +133,10 @@ export const INTENSITY_ARC_FIXTURE_CASES = Object.freeze([
     plateaus: FIXTURE_PLATEAUS['short-band'],
     anchor: {
       runStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS,
-      captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 1500,
+      // Zero warm-up offset: the 8 s medium / medium+ plateaus are exactly at
+      // the cut floor, so trimming pre-capture samples would make them short
+      // too. Only the 5 s very-high band should be unsatisfiable here.
+      captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS,
     },
   },
   {
@@ -184,9 +187,10 @@ export const INTENSITY_ARC_FIXTURE_CASES = Object.freeze([
     plateaus: FIXTURE_PLATEAUS['nearmiss-mix'],
     anchor: {
       runStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 120000,
-      // A short warm-up offset keeps every band comfortably above its target
-      // once the pre-capture samples are trimmed off the video timeline.
-      captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 120000 + 500,
+      // Zero warm-up offset: every band's plateau is already at or above the
+      // 8 s floor, and trimming pre-capture samples would push the 8 s medium /
+      // medium+ plateaus below it.
+      captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 120000,
     },
   },
 ]);

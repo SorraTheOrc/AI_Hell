@@ -33,7 +33,7 @@
  *   is skipped with **one** warning; when nothing usable remains the run fails
  *   with an actionable error.
  * - Clip order is arc order, never filename order.
- * - The promo is shorter than the summed footage: 34 s by design.
+ * - The promo is shorter than the summed footage: 36 s by design.
  *
  * ## Recording until the arc is fillable (AH-0MX2I9R9I003RJZB)
  *
@@ -191,7 +191,7 @@ export function planFillCaptures(count, scenarioOffset = 0, scenarios = PROMO_FI
 export const USAGE_TEXT = `Usage: node scripts/render-promo.mjs [options]
 
 Cut a promo from the recorded action: plan the intensity arc
-(10 s high -> 7 s medium -> 7 s medium+ -> 10 s very high, 34 s rendered),
+(10 s high -> 8 s medium -> 8 s medium+ -> 10 s very high, 36 s rendered),
 write it as an editable .otio timeline, and compile that with vidc.
 
 There is no flag to select or disable the arc — the intensity arc is the only
@@ -228,7 +228,7 @@ Options:
                           The compensation is rounded up to the planner's 10 Hz
                           sample grid, so an off-grid fade total may render the
                           arc less than one sample step (100 ms) longer than
-                          34 s; the value forwarded to vidc is unchanged
+                          36 s; the value forwarded to vidc is unchanged
   --seed <n>              seed for the per-selection A/C strategy choice
                           (default: 20261201). The same seed reproduces the
                           same .otio; a different seed varies which clips use

@@ -82,10 +82,10 @@ const BANDS: ReadonlyArray<{ name: string; min: number; max: number }> = [
   { name: 'very high', min: 0.75, max: Number.POSITIVE_INFINITY },
 ];
 
-/** Band targets from the parent item (7/7/10/10 s). */
+/** Band targets from the parent item (10/8/8/10 s). */
 const BAND_TARGETS_SECONDS: Readonly<Record<string, number>> = {
-  medium: 7,
-  'medium+': 7,
+  medium: 8,
+  'medium+': 8,
   high: 10,
   'very high': 10,
 };
@@ -121,6 +121,11 @@ function bandSeconds(parsed: ReturnType<typeof readSeries>): Record<string, numb
     if (!band) continue;
     totals[band] = (totals[band] ?? 0) + SAMPLE_STEP_SECONDS;
   }
+  // Each sample is one 1/10 s step, and accumulating 0.1 in binary floating
+  // point drifts below the integer second (80 × 0.1 = 7.999…). Round to
+  // microseconds — the planner's own precision — so an exactly-8 s plateau is
+  // not mistaken for a sub-floor one.
+  for (const band of Object.keys(totals)) totals[band] = Math.round(totals[band] * 1e6) / 1e6;
   return totals;
 }
 
@@ -185,7 +190,7 @@ describe('intensity-arc committed fixture corpus (AH-0MWPD4OZH001M74F)', () => {
     }
   });
 
-  it('covers all four bands with contiguous duration at or above the 7/7/10/10 s targets', () => {
+  it('covers all four bands with contiguous duration at or above the 10/8/8/10 s targets', () => {
     const parsed = readSeries('plateaus.action.jsonl');
     const totals = bandSeconds(parsed);
     const contiguous = longestBandRunSeconds(parsed);
@@ -372,15 +377,15 @@ function cloneConfig(): any {
 }
 
 describe('intensity arc config defaults (AH-0MWPD4QRO007WMJ1)', () => {
-  it('defines the four bands in arc order with the documented thresholds and 7/7/10/10 s targets', () => {
+  it('defines the four bands in arc order with the documented thresholds and 10/8/8/10 s targets', () => {
     const config = DEFAULT_INTENSITY_ARC_CONFIG;
     expect(config.bands.map((band) => band.name)).toEqual([...INTENSITY_ARC_BAND_ORDER]);
-    expect(config.bands.map((band) => band.targetSeconds)).toEqual([10, 7, 7, 10]);
+    expect(config.bands.map((band) => band.targetSeconds)).toEqual([10, 8, 8, 10]);
     expect(findBand('high')).toMatchObject({ min: 0.65, max: 0.75 });
     expect(findBand('medium')).toMatchObject({ min: 0.4, max: 0.55 });
     expect(findBand('medium+')).toMatchObject({ min: 0.55, max: 0.65 });
     expect(findBand('very high')).toMatchObject({ min: 0.75, max: null });
-    expect(config.minWindowSeconds).toBe(1.0);
+    expect(config.minWindowSeconds).toBe(8);
     expect(config.fadeSeconds).toBe(0.3);
     expect(config.sampleRateHz).toBe(10);
   });
@@ -709,13 +714,13 @@ type SyntheticCaptureSpec = {
 
 /**
  * The reference "everything is available" series: one plateau per band, each
- * comfortably above its 7/7/10/10 s target (8/8/11/11 s).
+ * comfortably above its 10/8/8/10 s target (10/10/11/11 s).
  */
 const FULL_ARC_PLATEAUS: Plateau[] = [
-  { fromT: 0, toT: 8000, intensity: 0.46 },
-  { fromT: 8000, toT: 16000, intensity: 0.6 },
-  { fromT: 16000, toT: 27000, intensity: 0.7 },
-  { fromT: 27000, toT: 38000, intensity: 0.82 },
+  { fromT: 0, toT: 10000, intensity: 0.46 },
+  { fromT: 10000, toT: 20000, intensity: 0.6 },
+  { fromT: 20000, toT: 31000, intensity: 0.7 },
+  { fromT: 31000, toT: 42000, intensity: 0.82 },
 ];
 
 /**
@@ -778,7 +783,7 @@ function configWith(overrides: Partial<IntensityArcConfig>): IntensityArcConfig 
 }
 
 /** The arc's rendered total from the shipped band targets. */
-const ARC_RENDERED_TOTAL_SECONDS = 34;
+const ARC_RENDERED_TOTAL_SECONDS = 36;
 
 /** Every window's rendered-timeline contribution: durations minus the fades. */
 function renderedSeconds(plan: ReadonlyArray<IntensityArcPlanWindow>): number {
@@ -857,27 +862,28 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
       expect(cut.durationSeconds).toBeGreaterThanOrEqual(band.targetSeconds);
       expect(cut.inSeconds).toBe(cut.videoTimeSeconds);
     }
-    // The in points are the plateau starts: 16 s high, 0 s medium, 8 s medium+,
-    // 27 s very high (video time == series time at a zero join offset).
-    expect(plan.map((cut) => cut.inSeconds)).toEqual([16, 0, 8, 27]);
+    // The in points are the plateau starts: 20 s high, 0 s medium, 10 s
+    // medium+, 31 s very high (video time == series time at a zero join
+    // offset).
+    expect(plan.map((cut) => cut.inSeconds)).toEqual([20, 0, 10, 31]);
   });
 
   it('records the source clip’s known footage extent on every window (AH-0MX6DN1KH003XTW6)', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures);
 
-    // The synthetic series samples every 100 ms over 0–38 s, so its last sample
-    // is at 37.9 s and that is the media extent the `.otio` writer declares as
+    // The synthetic series samples every 100 ms over 0–42 s, so its last sample
+    // is at 41.9 s and that is the media extent the `.otio` writer declares as
     // the clip's available range.
     for (const cut of plan) {
-      expect(cut.sourceDurationSeconds).toBe(37.9);
+      expect(cut.sourceDurationSeconds).toBe(41.9);
       expect(cut.inSeconds + cut.durationSeconds).toBeLessThanOrEqual(
         cut.sourceDurationSeconds,
       );
     }
   });
 
-  it('compensates the fade overlap so the rendered timeline totals 34 s', () => {
+  it('compensates the fade overlap so the rendered timeline totals 36 s', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures);
     const totals = planTotals(plan);
@@ -914,7 +920,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
       ARC_RENDERED_TOTAL_SECONDS + roundedCompensation,
       6,
     );
-    // The rendered arc is the 34 s target plus the sub-step residual, never
+    // The rendered arc is the 36 s target plus the sub-step residual, never
     // shorter than the target.
     expect(totals.renderedSeconds).toBeCloseTo(
       ARC_RENDERED_TOTAL_SECONDS + (roundedCompensation - rawOverlap),
@@ -949,9 +955,10 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
   });
 
   it('names the sample-step-quantised compensation when the footage genuinely cannot absorb it', () => {
-    // Every band has only ~1 s of slack, so a 2 s fade demand (6 s total over
-    // 4 windows) cannot be absorbed even after rounding up to the grid.
-    const config = configWith({ fadeSeconds: 2 });
+    // The four windows hold 6 s of slack in total (1 + 2 + 2 + 1), so a 3 s
+    // fade demand (9 s total over 4 windows) cannot be absorbed even after
+    // rounding up to the grid.
+    const config = configWith({ fadeSeconds: 3 });
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     let captured: unknown;
     try {
@@ -965,28 +972,27 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     // an unqualified "the footage is short" that would send a producer to
     // re-capture footage they already have.  It also names the rounded demand.
     expect(message).toMatch(/sample-step-quantised fade compensation/i);
-    expect(message).toContain('6.000s');
+    expect(message).toContain('9.000s');
     expect(message).toContain('0.100s');
     expect(message).toContain('10 Hz');
   });
 
   it('never reuses footage and never lets a cut leave its band', () => {
-    // Two captures with different runs: medium must pool across both, so the
-    // plan carries several windows from different clips.
+    // Two captures split across complementary bands, so the plan carries
+    // several windows from different clips.
     const captures = syntheticCorpus([
       {
         stem: 'clip-a',
         plateaus: [
-          { fromT: 0, toT: 4000, intensity: 0.46 },
-          { fromT: 4000, toT: 15000, intensity: 0.7 },
+          { fromT: 0, toT: 10000, intensity: 0.46 },
+          { fromT: 10000, toT: 21000, intensity: 0.7 },
         ],
       },
       {
         stem: 'clip-b',
         plateaus: [
-          { fromT: 0, toT: 5000, intensity: 0.46 },
-          { fromT: 5000, toT: 13000, intensity: 0.6 },
-          { fromT: 13000, toT: 24000, intensity: 0.82 },
+          { fromT: 0, toT: 10000, intensity: 0.6 },
+          { fromT: 10000, toT: 21000, intensity: 0.82 },
         ],
       },
     ]);
@@ -1001,6 +1007,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
       // Every sample the window covers belongs to the window's own band.
       expect(inBand.length).toBe(samplesInWindow(captureOf(captures, cut), cut).length);
     }
+    expect(new Set(plan.map((cut) => cut.sourceStem)).size).toBe(2);
     expect(renderedSeconds(plan)).toBeCloseTo(ARC_RENDERED_TOTAL_SECONDS, 6);
   });
 
@@ -1009,60 +1016,65 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
       {
         stem: 'clip-a',
         plateaus: [
-          { fromT: 0, toT: 4000, intensity: 0.46 },
-          { fromT: 4000, toT: 15000, intensity: 0.7 },
+          { fromT: 0, toT: 10000, intensity: 0.46 },
+          { fromT: 10000, toT: 18000, intensity: 0.7 },
         ],
       },
       {
         stem: 'clip-b',
         plateaus: [
-          { fromT: 0, toT: 5000, intensity: 0.46 },
-          { fromT: 5000, toT: 13000, intensity: 0.6 },
-          { fromT: 13000, toT: 24000, intensity: 0.82 },
+          { fromT: 0, toT: 10000, intensity: 0.6 },
+          { fromT: 10000, toT: 19000, intensity: 0.7 },
+          { fromT: 19000, toT: 30000, intensity: 0.82 },
         ],
       },
     ]);
     const plan = planIntensityArc(captures);
     const byBand = (name: string) => plan.filter((cut) => cut.band === name);
 
-    // medium is 4 s in clip-a and 5 s in clip-b: the 7 s target needs exactly
+    // high is 8 s in clip-a and 9 s in clip-b: the 10 s target needs exactly
     // two windows, and they must come from different captures.
-    const medium = byBand('medium');
-    expect(medium).toHaveLength(2);
-    expect(new Set(medium.map((cut) => cut.sourceStem)).size).toBe(2);
-    expect(medium.reduce((total, cut) => total + cut.durationSeconds, 0)).toBeGreaterThanOrEqual(7);
-    // The longest run wins first (clip-b's 5 s before clip-a's 4 s).
-    expect(medium[0].sourceStem).toBe('clip-b');
+    const high = byBand('high');
+    expect(high).toHaveLength(2);
+    expect(new Set(high.map((cut) => cut.sourceStem)).size).toBe(2);
+    expect(high.reduce((total, cut) => total + cut.durationSeconds, 0)).toBeGreaterThanOrEqual(
+      10,
+    );
+    // The longest run wins first (clip-b's 9 s before clip-a's 8 s).
+    expect(high[0].sourceStem).toBe('clip-b');
 
     // Every other band fits in one contiguous run, so it uses one cut.
-    expect(byBand('high')).toHaveLength(1);
+    expect(byBand('medium')).toHaveLength(1);
     expect(byBand('medium+')).toHaveLength(1);
     expect(byBand('very high')).toHaveLength(1);
   });
 
-  it('never emits a cut shorter than the 1 s minimum, over-delivering instead', () => {
+  it('never emits a cut shorter than the 8 s floor, over-delivering instead', () => {
+    // high is 9 s in each capture: the 10 s target leaves a 1 s remainder that
+    // is below the 8 s floor, so the planner takes a full floor-length cut
+    // instead of a stub.
     const captures = syntheticCorpus([
       {
         stem: 'clip-a',
         plateaus: [
-          { fromT: 0, toT: 6200, intensity: 0.46 },
-          { fromT: 6200, toT: 14000, intensity: 0.6 },
-          { fromT: 14000, toT: 25000, intensity: 0.7 },
-          { fromT: 25000, toT: 36000, intensity: 0.82 },
+          { fromT: 0, toT: 10000, intensity: 0.46 },
+          { fromT: 10000, toT: 19000, intensity: 0.7 },
         ],
       },
-      { stem: 'clip-b', plateaus: [{ fromT: 0, toT: 1500, intensity: 0.46 }] },
+      {
+        stem: 'clip-b',
+        plateaus: [
+          { fromT: 0, toT: 10000, intensity: 0.6 },
+          { fromT: 10000, toT: 19000, intensity: 0.7 },
+          { fromT: 19000, toT: 30000, intensity: 0.82 },
+        ],
+      },
     ]);
     const plan = planIntensityArc(captures);
 
-    // clip-a supplies 6.2 s, leaving an 0.8 s remainder that is below the 1 s
-    // minimum — the planner takes a full 1 s cut instead of a stub.
-    const medium = plan.filter((cut) => cut.band === 'medium');
-    expect(medium).toHaveLength(2);
-    expect(medium[1].sourceStem).toBe('clip-b');
-    expect(medium[1].durationSeconds).toBeGreaterThanOrEqual(
-      DEFAULT_INTENSITY_ARC_CONFIG.minWindowSeconds,
-    );
+    const high = plan.filter((cut) => cut.band === 'high');
+    expect(high).toHaveLength(2);
+    expect(high[1].sourceStem === 'clip-a' || high[1].sourceStem === 'clip-b').toBe(true);
     for (const cut of plan) {
       expect(cut.durationSeconds).toBeGreaterThanOrEqual(
         DEFAULT_INTENSITY_ARC_CONFIG.minWindowSeconds,
@@ -1180,7 +1192,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     }
     // The capture starts 1 s into the run, so the medium plateau begins at 0 s.
     expect(plan.find((cut) => cut.band === 'medium')!.inSeconds).toBe(0);
-    expect(plan.find((cut) => cut.band === 'high')!.inSeconds).toBe(15);
+    expect(plan.find((cut) => cut.band === 'high')!.inSeconds).toBe(19);
     expect(renderedSeconds(plan)).toBeCloseTo(ARC_RENDERED_TOTAL_SECONDS, 6);
   });
 

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "kind": "capture-join-anchor",
-  "captureStartedAtEpochMs": 1736899201500,
+  "captureStartedAtEpochMs": 1736899200000,
   "runStartedAtEpochMs": 1736899200000,
-  "offsetMs": 1500,
+  "offsetMs": 0,
   "approximate": false
 }

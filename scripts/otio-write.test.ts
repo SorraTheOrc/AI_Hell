@@ -59,7 +59,7 @@ import type {
 /** One half-open, constant-intensity stretch of a synthetic series. */
 type Plateau = { fromT: number; toT: number; intensity: number };
 
-/** One plateau per band, each comfortably above its 7/7/10/10 s target. */
+/** One plateau per band, each comfortably above its 10/8/8/10 s target. */
 const FULL_ARC_PLATEAUS: Plateau[] = [
   { fromT: 0, toT: 8000, intensity: 0.46 },
   { fromT: 8000, toT: 16000, intensity: 0.6 },
@@ -235,16 +235,16 @@ describe('.otio writer — document-relative media (AH-0MWPD4U3M003YG5M)', () =>
       {
         stem: 'gameplay-2',
         plateaus: [
-          { fromT: 0, toT: 4000, intensity: 0.46 },
-          { fromT: 4000, toT: 15000, intensity: 0.7 },
+          { fromT: 0, toT: 10000, intensity: 0.46 },
+          { fromT: 10000, toT: 18000, intensity: 0.7 },
         ],
       },
       {
         stem: 'gameplay-10',
         plateaus: [
-          { fromT: 0, toT: 5000, intensity: 0.46 },
-          { fromT: 5000, toT: 13000, intensity: 0.6 },
-          { fromT: 13000, toT: 24000, intensity: 0.82 },
+          { fromT: 0, toT: 10000, intensity: 0.6 },
+          { fromT: 10000, toT: 19000, intensity: 0.7 },
+          { fromT: 19000, toT: 30000, intensity: 0.82 },
         ],
       },
     ]);

@@ -52,7 +52,7 @@ import {
 } from './render-promo.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
 
-/** One plateau per band, each comfortably above its 7/7/10/10 s target. */
+/** One plateau per band, each comfortably above its 10/8/8/10 s target. */
 const FULL_ARC_PLATEAUS = [
   { fromT: 0, toT: 8000, intensity: 0.46 },
   { fromT: 8000, toT: 16000, intensity: 0.6 },
@@ -347,7 +347,7 @@ describe('capture:promo vidc handoff (AH-0MWPD4VV300828HE)', () => {
 });
 
 describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
-  it('plans the 34 s arc and builds the document from the recorded series', () => {
+  it('plans the 36 s arc and builds the document from the recorded series', () => {
     const dir = fakeCaptureDir(['gameplay-1']);
     const planned = planPromo(parseArgs([]), dir.deps);
 
@@ -358,9 +358,9 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
       'medium+',
       'very high',
     ]);
-    expect(planned.totals.renderedSeconds).toBeCloseTo(34, 6);
+    expect(planned.totals.renderedSeconds).toBeCloseTo(36, 6);
     expect(planned.document.OTIO_SCHEMA).toBe('Timeline.1');
-    expect(planned.document.metadata.vidc.intensity_arc.rendered_seconds).toBeCloseTo(34, 6);
+    expect(planned.document.metadata.vidc.intensity_arc.rendered_seconds).toBeCloseTo(36, 6);
     // The document is what will be written, and it is stable.
     expect(planned.text).toBe(planPromo(parseArgs([]), dir.deps).text);
   });
@@ -391,7 +391,7 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
     const planned = planPromo(parseArgs(['--fade-duration', '500']), dir.deps);
 
     expect(planned.config.fadeSeconds).toBe(0.5);
-    expect(planned.totals.renderedSeconds).toBeCloseTo(34, 6);
+    expect(planned.totals.renderedSeconds).toBeCloseTo(36, 6);
     expect(planned.totals.fadeSeconds).toBeCloseTo(
       (planned.plan.length - 1) * 0.5,
       9,
@@ -558,7 +558,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(text).toContain('Intensity arc plan');
     expect(text).toContain('high');
     expect(text).toContain('very high');
-    expect(text).toContain('rendered 34.00s');
+    expect(text).toContain('rendered 36.00s');
     expect(text).toContain('"render"');
     expect(text).toContain('promo.otio');
   });

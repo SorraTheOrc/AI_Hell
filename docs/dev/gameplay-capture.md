@@ -226,8 +226,8 @@ node scripts/render-promo.mjs --help
 
 `capture:promo` does **not** concatenate every clip any more. It reads each
 capture's recorded action-intensity series (`<stem>.action.jsonl`) and its join
-anchor (`<stem>.capture.json`), plans an **intensity arc** — 10 s high → 7 s
-medium → 7 s medium+ → 10 s very high, a 34 s rendered promo — and writes that
+anchor (`<stem>.capture.json`), plans an **intensity arc** — 10 s high → 8 s
+medium → 8 s medium+ → 10 s very high, a 36 s rendered promo — and writes that
 edit as an editable OpenTimelineIO document, `<dir>/promo.otio`
 (`scripts/intensity-arc.mjs` plans; `scripts/otio-write.mjs` emits). The
 document is then handed to `vidc render` as its **explicit** `--timeline`
@@ -245,13 +245,13 @@ calibration behind them are documented in
 | Band | Threshold | Target |
 |---|---|---|
 | `high` | `0.65 ≤ I < 0.75` | 10 s |
-| `medium` | `0.40 ≤ I < 0.55` | 7 s |
-| `medium+` | `0.55 ≤ I < 0.65` | 7 s |
+| `medium` | `0.40 ≤ I < 0.55` | 8 s |
+| `medium+` | `0.55 ≤ I < 0.65` | 8 s |
 | `very high` | `I ≥ 0.75` | 10 s |
 
 Because the windows are joined with `vidc`'s cross fade, the planner adds
 `(cuts − 1) × fade` of footage, rounded **up** to its 10 Hz sample grid, so the
-**rendered** timeline reaches 34 s — at most one sample step (100 ms) longer for
+**rendered** timeline reaches 36 s — at most one sample step (100 ms) longer for
 a fade total that is off the grid, never shorter. The `--fade-duration` value
 forwarded to `vidc` is unchanged.
 Cuts land on local `smoothed` minima within 0.25 s of the planned edge, so a cut
