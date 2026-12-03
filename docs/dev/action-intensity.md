@@ -500,19 +500,29 @@ The planner:
 
 **Filling the arc from a fresh machine.** A corpus that cannot fill every band
 starts a **fill loop** (`fillIntensityArc` in `scripts/render-promo.mjs`)
-instead of failing outright: it records additional gameplay runs into `--dir`
-(programmatically through `scripts/capture-gameplay.mjs`'s exported
+instead of failing outright: it records additional **crafted promo scenarios**
+into `--dir` (programmatically through `scripts/capture-gameplay.mjs`'s exported
 `runCapture`, never by shelling out to `npm run capture`), re-plans after each
 batch of one run per missing band, and renders only once the arc is fillable.
+The loop records the hand-authored **promo catalogue** (dense fleets, high-tier
+tanks/phasers/raiders and spawned hordes, each flown by an aggressive curated
+bot preset) rather than the plain demo: a demo run starts on the weak
+early-game campaign and rarely sustains the arc's `very high` band, so the
+desired intensity seldom appears (the manual audit's finding). Rotating through
+the catalogue means dense scenes feed `high`/`very high` and the sparser
+movement showcases feed `medium`/`medium+`, covering the whole arc.
 A **missing or empty `--dir`** is treated the same way — every band short by its
 full target with no footage — so running `npm run capture:promo` on a fresh
 machine records instead of exiting with `Capture directory not found` or
 `No usable capture remains`. The first attempt's per-band lines read
 `needs 10s, longest available 0s` until footage arrives; the capture itself
 creates `--dir` and writes into it.
-The attempt is bounded by `--max-runs` (default 10) and `--max-wall-clock <ms>`
-(default 30 minutes); when either is spent the planner's own per-band
-`needs Xs, longest available Ys` error is printed and no render is spawned.
+The attempt is bounded by `--max-runs` (default 60) and `--max-wall-clock <ms>`
+(default 30 minutes); the run cap sits well above a normal fill so the earlier
+three-attempt exhaustion (a batch records one run per short band) cannot recur,
+and the wall-clock budget is the real guard. When either is spent the planner's
+own per-band `needs Xs, longest available Ys` error is printed and no render is
+spawned.
 Every attempt prints, per band, the required seconds, the longest available
 seconds and the deficit, taken verbatim from the shortfall entries. Recording is
 **additive** — each batch writes a fresh, collision-checked

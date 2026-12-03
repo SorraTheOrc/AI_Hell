@@ -36,6 +36,7 @@ import {
   DEFAULT_PROMO_MAX_RUNS,
   DEFAULT_PROMO_MAX_WALL_CLOCK_MS,
   DEFAULT_PROMO_PATTERN,
+  PROMO_FILL_SCENARIOS,
   UsageError,
   buildVidcArgv,
   discoverCandidates,
@@ -43,11 +44,13 @@ import {
   formatArcPlan,
   main,
   parseArgs,
+  planFillCaptures,
   planPromo,
   resolveOutputPaths,
   runVidc,
   uniqueCaptureOutputBase,
 } from './render-promo.mjs';
+import { listCaptureScenarios } from './capture-scenarios.mjs';
 
 /** One plateau per band, each comfortably above its 7/7/10/10 s target. */
 const FULL_ARC_PLATEAUS = [
@@ -958,5 +961,68 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       resolveOutputPaths: (candidate) => batchPaths(candidate),
     });
     expect(batchPaths(uniqueBatch).some((path) => takenBatch.has(path))).toBe(false);
+  });
+
+  it('records the crafted promo scenarios, not the weak-start demo (audit fix)', () => {
+    // The manual audit found the demo never sustains the arc's very-high band,
+    // so the fill loop must record the hand-authored promo catalogue instead.
+    const promoScenarios = listCaptureScenarios()
+      .filter((scenario) => scenario.kind === 'promo')
+      .map((scenario) => scenario.name);
+    expect(promoScenarios.length).toBeGreaterThan(0);
+    expect([...PROMO_FILL_SCENARIOS]).toEqual(promoScenarios);
+    // Dense/high-tier showcases lead the rotation, so the first batch aims at
+    // the hardest bands first.
+    expect(PROMO_FILL_SCENARIOS[0]).toBe('promo-blitz-hook');
+  });
+
+  it('rotates the promo scenario catalogue across batches', () => {
+    const scenarios = ['a', 'b', 'c'];
+    expect(planFillCaptures(2, 0, scenarios)).toEqual(['a', 'b']);
+    // The next batch continues where the last one stopped rather than repeating.
+    expect(planFillCaptures(2, 2, scenarios)).toEqual(['c', 'a']);
+    // A negative/oversized offset is normalised, never an out-of-range index.
+    expect(planFillCaptures(2, -1, scenarios)).toEqual(['c', 'a']);
+    expect(planFillCaptures(2, 5, scenarios)).toEqual(['c', 'a']);
+    // Everything is cycled exactly: three runs cover the whole catalogue once.
+    expect(planFillCaptures(3, 0, scenarios)).toEqual(['a', 'b', 'c']);
+    // An empty catalogue (no promo build) falls back to the plain demo (null).
+    expect(planFillCaptures(2, 0, [])).toEqual([null, null]);
+    // Zero/negative counts plan nothing.
+    expect(planFillCaptures(0, 0, scenarios)).toEqual([]);
+    expect(planFillCaptures(-1, 0, scenarios)).toEqual([]);
+  });
+
+  it('advances scenarioOffset by the batch size so batches keep rotating', async () => {
+    const dir = shortVeryHighCorpus();
+    const calls: Array<{ count: number; scenarioOffset: number }> = [];
+    const recordRuns = vi.fn(async ({ count, scenarioOffset }: {
+      count: number;
+      scenarioOffset: number;
+    }) => {
+      calls.push({ count, scenarioOffset });
+      return count;
+    });
+
+    await fillIntensityArc(parseArgs(['--max-runs', '2']), {
+      ...dir.deps,
+      recordRuns,
+      stderr: capture().stream,
+      now: () => 1736899200000,
+    }).catch(() => {});
+
+    // One run per short band, and each batch starts where the previous ended.
+    expect(calls).toEqual([
+      { count: 1, scenarioOffset: 0 },
+      { count: 1, scenarioOffset: 1 },
+    ]);
+  });
+
+  it('bounds a fill attempt generously so it is not over after three attempts', () => {
+    // The manual audit found the earlier default (10 runs, one per short band)
+    // spent the budget in three attempts. The cap now sits well above a normal
+    // fill and the wall-clock budget is the real guard.
+    expect(DEFAULT_PROMO_MAX_RUNS).toBeGreaterThanOrEqual(40);
+    expect(DEFAULT_PROMO_MAX_WALL_CLOCK_MS).toBeGreaterThanOrEqual(30 * 60 * 1000);
   });
 });

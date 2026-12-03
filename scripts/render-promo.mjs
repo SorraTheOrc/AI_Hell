@@ -83,6 +83,7 @@ import {
 } from './intensity-arc.mjs';
 import { renderOtioDocument } from './otio-write.mjs';
 import { captureSeriesStem } from './capture-series.mjs';
+import { listCaptureScenarios } from './capture-scenarios.mjs';
 
 /** Default directory holding capture output (git-ignored). */
 export const DEFAULT_CAPTURE_DIR = 'capture-output';
@@ -118,17 +119,73 @@ export const DEFAULT_FADE_DURATION = String(
 
 /**
  * Default bound on gameplay runs the fill loop may record before failing with
- * the planner's per-band shortfall (AH-0MX2I9R9I003RJZB). A handful of full
- * runs fills every band on a fresh machine; the wall-clock budget is the real
- * guard on slow hardware, so both defaults are deliberately conservative.
+ * the planner's per-band shortfall (AH-0MX2I9R9I003RJZB).
+ *
+ * Generous on purpose: a fresh machine records a batch of one crafted promo
+ * run per missing band, so an attempt costs up to four runs. A small cap (the
+ * earlier default of 10) spent the whole budget in three attempts and failed
+ * on footage that simply had not accumulated enough action yet. The wall-clock
+ * budget remains the real guard on slow hardware; this cap only stops a
+ * pathological loop, so it sits well above what a normal fill needs.
  */
-export const DEFAULT_PROMO_MAX_RUNS = 10;
+export const DEFAULT_PROMO_MAX_RUNS = 60;
 
 /**
  * Default wall-clock budget for the fill loop, in milliseconds (30 minutes).
  * Bounds the attempt even when `--max-runs` would permit more on a slow host.
+ *
+ * Each crafted promo run takes tens of seconds to record, so 30 minutes covers
+ * roughly two full rotations of the promo catalogue — enough footage for every
+ * intensity band — while still bounding a CI job.
  */
 export const DEFAULT_PROMO_MAX_WALL_CLOCK_MS = 30 * 60 * 1000;
+
+/**
+ * The crafted promo scenarios the fill loop records, in catalogue order
+ * (AH-0MX2I9R9I003RJZB).
+ *
+ * A plain demo run starts on the weak early-game campaign and rarely sustains
+ * the arc's `very high` band, so the illustrated action never appears (the
+ * manual audit's finding). The promo catalogue is the game's own library of
+ * hand-authored **crafted waves** — dense fleets, high-tier tanks/phasers/
+ * raiders and spawned hordes — each flown by an aggressive curated bot preset.
+ * Recording these instead of the demo is what makes the desired intensity
+ * likely to occur; rotating through the catalogue covers the whole arc (dense
+ * scenarios carry `high`/`very high`, sparser movement showcases carry
+ * `medium`/`medium+`).
+ *
+ * Derived from the registry rather than a hand-copied list, so a promo scenario
+ * added or renamed there is picked up here automatically.
+ */
+export const PROMO_FILL_SCENARIOS = Object.freeze(
+  listCaptureScenarios()
+    .filter((scenario) => scenario.kind === 'promo')
+    .map((scenario) => scenario.name),
+);
+
+/**
+ * The promo scenario each run in a fill batch should record.
+ *
+ * Cycles `scenarios` from `scenarioOffset` so consecutive batches walk the
+ * catalogue instead of repeating one scenario, and so a batch records a mix of
+ * dense and sparse showcases (the arc needs every band, not just the top one).
+ * Pure, so the rotation is unit-testable without recording anything. An empty
+ * catalogue yields `null` entries, which the runner reads as the plain demo
+ * (the safe fallback for a build with no promo catalogue).
+ *
+ * @param {number} count
+ * @param {number} [scenarioOffset]
+ * @param {readonly string[]} [scenarios]
+ * @returns {Array<string|null>}
+ */
+export function planFillCaptures(count, scenarioOffset = 0, scenarios = PROMO_FILL_SCENARIOS) {
+  const queue = Array.isArray(scenarios) && scenarios.length > 0 ? scenarios : [null];
+  const size = queue.length;
+  const start = ((Math.trunc(scenarioOffset) % size) + size) % size;
+  return Array.from({ length: Math.max(0, Math.trunc(count)) }, (_, index) =>
+    queue[(start + index) % size],
+  );
+}
 
 /** Usage text printed by `--help` and on a usage error. */
 export const USAGE_TEXT = `Usage: node scripts/render-promo.mjs [options]
@@ -148,9 +205,11 @@ approximate <stem>.capture.json join anchor is skipped with a warning.
 When the corpus cannot fill the arc the command records additional gameplay
 runs into --dir, re-plans after each batch and then renders. A missing or
 empty --dir counts as a corpus with no footage, so a fresh machine records
-rather than failing with 'Capture directory not found'. That fill loop is
-bounded by --max-runs and --max-wall-clock. There is still no flag that selects,
-tunes or disables the arc.
+rather than failing with 'Capture directory not found'. It records the crafted
+promo scenarios (dense fleets and high-tier enemies flown by the curated bot
+presets) rather than the weak-start demo, rotating through the catalogue so the
+whole arc is covered. That fill loop is bounded by --max-runs and
+--max-wall-clock. There is still no flag that selects, tunes or disables the arc.
 
 Options:
   --dir <path>            directory of captures to plan from (default: "capture-output")
@@ -172,7 +231,9 @@ Options:
                           34 s; the value forwarded to vidc is unchanged
   --overwrite             overwrite the MP4 when it already exists
   --max-runs <n>          fill loop: maximum gameplay runs to record before
-                          failing with the per-band shortfall (default: 10)
+                          failing with the per-band shortfall (default: 60;
+                          each attempt records one crafted promo run per
+                          missing band, so this is ~15 attempts)
   --max-wall-clock <ms>   fill loop: wall-clock budget in milliseconds
                           (default: 1800000, i.e. 30 min)
   --dry-run               print the fill plan (when the arc is short) or the
@@ -679,19 +740,39 @@ export function uniqueCaptureOutputBase(outputBase, count = 1, deps = {}) {
  * capture`), with a fresh, collision-checked output base inside `--dir` so the
  * batch is additive (AC4).
  *
- * @param {{ count: number, outputBase: string }} params
+ * Each run records one **crafted promo scenario** from
+ * {@link PROMO_FILL_SCENARIOS}, not the weak-start demo: a fresh machine's demo
+ * run does not sustain the arc's `very high` band, so the illustrated action
+ * never appears. `scenarioOffset` rotates the catalogue across batches so a
+ * batch is a mix of dense and sparse showcases (which is what covers every
+ * band). An empty catalogue falls back to the plain demo.
+ *
+ * One `runCapture` call is made per run (each boots once) because a promo
+ * scenario is selected per run; the loop is sequential and local-only by
+ * design.
+ *
+ * @param {{ count: number, outputBase: string, scenarioOffset?: number }} params
  * @returns {Promise<number>} the number of runs attempted.
  */
-async function defaultRecordRuns({ count, outputBase }) {
+async function defaultRecordRuns({ count, outputBase, scenarioOffset = 0 }) {
   const { parseCaptureArgs, runCapture, resolveOutputPaths } = await import(
     './capture-gameplay.mjs'
   );
-  const base = uniqueCaptureOutputBase(outputBase, count, {
-    exists: existsSync,
-    resolveOutputPaths,
-  });
-  await runCapture({ ...parseCaptureArgs([]), output: base, count });
-  return count;
+  const scenarios = planFillCaptures(count, scenarioOffset);
+  let recorded = 0;
+  for (let index = 0; index < count; index += 1) {
+    const scenario = scenarios[index];
+    const base = uniqueCaptureOutputBase(withIndexSuffix(outputBase, index + 1), 1, {
+      exists: existsSync,
+      resolveOutputPaths,
+    });
+    const args = scenario
+      ? parseCaptureArgs(['--scenario', scenario])
+      : parseCaptureArgs([]);
+    await runCapture({ ...args, output: base, count: 1 });
+    recorded += 1;
+  }
+  return recorded;
 }
 
 /**
@@ -747,9 +828,9 @@ export function emptyCorpusShortfall(options) {
  *
  * Plans first (AC1: a fillable corpus records nothing). On a
  * `IntensityArcShortfallError` it prints the per-band deficit (AC6), records
- * one fresh run per missing band into `--dir` (AC2), re-plans after the batch
- * and repeats. A missing or empty `--dir` is the same case with every band at
- * 0 s, so a fresh machine records instead of exiting
+ * one fresh **crafted promo run per missing band** into `--dir` (AC2),
+ * re-plans after the batch and repeats. A missing or empty `--dir` is the same
+ * case with every band at 0 s, so a fresh machine records instead of exiting
  * (`isNoUsableCorpusError`). `--max-runs` / `--max-wall-clock` bound the
  * attempt; when either is spent the planner's own error is re-thrown unchanged
  * (AC3), so `main` prints the familiar `needs Xs, longest available Ys` detail
@@ -757,13 +838,18 @@ export function emptyCorpusShortfall(options) {
  * deficits and the batch size it would record, recording/writing/spawning
  * nothing (AC5).
  *
+ * Recording a crafted promo scenario (rather than the demo) is what makes the
+ * desired intensity likely to occur; `scenarioOffset` rotates the catalogue
+ * across batches so the arc sees dense and sparse showcases alike
+ * (AH-0MX2I9R9I003RJZB).
+ *
  * The planner and the capture runner are injected, so the whole loop is
  * hermetic: no test boots a browser, records a clip or invokes ffmpeg.
  *
  * @param {ReturnType<typeof parseArgs>} options
  * @param {{
  *   plan?: (options: object) => ReturnType<typeof planPromo>,
- *   recordRuns?: (args: { count: number, attempt: number, outputBase: string, shortfalls: object[], options: object }) => Promise<unknown>,
+ *   recordRuns?: (args: { count: number, attempt: number, outputBase: string, scenarioOffset: number, shortfalls: object[], options: object }) => Promise<unknown>,
  *   now?: () => number,
  *   stderr?: Pick<NodeJS.WriteStream,'write'>,
  *   readdirSyncImpl?: typeof readdirSync,
@@ -789,6 +875,7 @@ export async function fillIntensityArc(options, deps = {}) {
   const startedAt = now();
   let runsRecorded = 0;
   let attempts = 0;
+  let scenarioOffset = 0;
 
   for (;;) {
     attempts += 1;
@@ -840,8 +927,16 @@ export async function fillIntensityArc(options, deps = {}) {
         options.dir.replace(/[\\/]+$/, ''),
         `promo-fill-${timestamp}-a${attempts}.webm`,
       );
-      await recordRuns({ count: batchSize, attempt: attempts, outputBase, shortfalls, options });
+      await recordRuns({
+        count: batchSize,
+        attempt: attempts,
+        outputBase,
+        scenarioOffset,
+        shortfalls,
+        options,
+      });
       runsRecorded += batchSize;
+      scenarioOffset += batchSize;
       continue;
     }
 

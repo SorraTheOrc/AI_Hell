@@ -21,6 +21,11 @@ export const DEFAULT_FADE_DURATION: string;
 export const DEFAULT_PROMO_MAX_RUNS: number;
 /** Default wall-clock budget for the fill loop, in milliseconds. */
 export const DEFAULT_PROMO_MAX_WALL_CLOCK_MS: number;
+/**
+ * The crafted promo scenarios the fill loop records, in catalogue order
+ * (AH-0MX2I9R9I003RJZB). Derived from the capture-scenario registry.
+ */
+export const PROMO_FILL_SCENARIOS: readonly string[];
 export const USAGE_TEXT: string;
 
 /** The surviving option surface (discovery is this script's job now). */
@@ -103,6 +108,8 @@ export interface RecordRunsArgs {
   count: number;
   attempt: number;
   outputBase: string;
+  /** Rotating catalogue index so consecutive batches record different scenarios. */
+  scenarioOffset: number;
   shortfalls: FillShortfall[];
   options: PromoOptions;
 }
@@ -156,6 +163,16 @@ export function uniqueCaptureOutputBase(
     resolveOutputPaths?: (base: string, count: number) => string[];
   },
 ): string;
+/**
+ * The promo scenario each run in a fill batch should record, cycling
+ * `scenarios` from `scenarioOffset`. An empty catalogue yields `null` entries
+ * (the plain-demo fallback).
+ */
+export function planFillCaptures(
+  count: number,
+  scenarioOffset?: number,
+  scenarios?: readonly string[],
+): Array<string | null>;
 export function formatShortfallProgress(
   shortfalls: readonly FillShortfall[],
   attempt: number,

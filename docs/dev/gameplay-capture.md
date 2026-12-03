@@ -265,17 +265,24 @@ footage by design.
 **Recording until the arc is fillable.** A corpus that is short of one or more
 bands no longer fails the command outright: `capture:promo` starts a **fill
 loop** (`fillIntensityArc` in `scripts/render-promo.mjs`). It records additional
-gameplay runs into `--dir` — programmatically through the exported `runCapture`
-from `scripts/capture-gameplay.mjs`, never by shelling out to `npm run capture`
-— re-plans after each batch of one run per missing band, and renders only once
-the arc is fillable. A **missing or empty `--dir`** is the same case with zero
-footage: a fresh machine records instead of exiting with `Capture directory not
-found` or `No usable capture remains`, and the capture creates the directory.
-Each attempt prints, per band, the required seconds, the
-longest available seconds and the deficit. `--max-runs` (default 10) and
-`--max-wall-clock <ms>` (default 30 minutes) bound the attempt; when either is
-spent the planner's per-band `needs Xs, longest available Ys` error is printed
-and no render is spawned. Recording is **additive**: every batch writes a fresh,
+**crafted promo scenarios** into `--dir` — programmatically through the exported
+`runCapture` from `scripts/capture-gameplay.mjs`, never by shelling out to
+`npm run capture` — re-plans after each batch of one run per missing band, and
+renders only once the arc is fillable. The fill loop records the hand-authored
+promo catalogue (dense fleets, high-tier tanks/phasers/raiders and spawned
+hordes, each flown by an aggressive curated bot preset) rather than the plain
+demo, because a demo run starts on the weak early-game campaign and rarely
+sustains the arc's `very high` band; the run rotates through the catalogue so
+dense and sparse showcases both feed the arc. A **missing or empty `--dir`** is
+the same case with zero footage: a fresh machine records instead of exiting with
+`Capture directory not found` or `No usable capture remains`, and the capture
+creates the directory. Each attempt prints, per band, the required seconds, the
+longest available seconds and the deficit. `--max-runs` (default 60) and
+`--max-wall-clock <ms>` (default 30 minutes) bound the attempt; the run cap is
+set well above a normal fill so the earlier three-attempt exhaustion cannot
+recur, and the wall-clock budget is the real guard. When either is spent the
+planner's per-band `needs Xs, longest available Ys` error is printed and no
+render is spawned. Recording is **additive**: every batch writes a fresh,
 collision-checked `promo-fill-…` stem into `--dir`, so pre-existing captures are
 never deleted or overwritten (a re-run of the same timestamped stem is bumped
 rather than clobbered). `--dry-run` reports the deficits and how many runs the
