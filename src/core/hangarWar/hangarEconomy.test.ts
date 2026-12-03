@@ -56,6 +56,7 @@ import {
   MINIMUM_PLAYER_STRENGTH,
   normalisePermanentLevels,
   ownsEntry,
+  ownsPlan,
   purchaseWeight,
   resolveActiveHull,
   resolveActiveLoadout,
@@ -70,6 +71,7 @@ import {
   HANGAR_CATALOGUE,
   STARTER_HULL_ID,
   STARTER_WEAPON_ID,
+  WEAPON_UNLOCK_ECONOMY,
   isPurchasableEntry,
   type HangarEntry,
   type HangarPrice,
@@ -2215,17 +2217,21 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
     ]);
   });
 
-  it('a re-buy restores the retained level at the unlock price (AC-e)', () => {
+  it('a spent build keeps its plan, so the plan is not re-bought (AC2)', () => {
     const consumed = consumeDeployedShip(stockedHangar(), FLOWN_SHIP);
-    // Re-buying the spent weapon only restores ownership ...
+    // The retained level row implies plan ownership, so the wave_laser plan
+    // survives the sortie even without an explicit record. Re-buying the plan
+    // is refused `owned`; re-fitting the spent build is the separate
+    // per-sortie equip action (child AH-0MX7OU0OA002NAGQ).
     const rebought = buy(consumed, entry('wave_laser'), { ringIndex: 1 });
 
-    expect(rebought.ok).toBe(true);
-    expect(rebought.spent).toEqual(entry('wave_laser').price);
-    expect(rebought.hangar.unlockedWeapons).toContain('wave_laser');
-    // ... and the surviving row means it deploys at the bought level again.
+    expect(rebought.ok).toBe(false);
+    expect(rebought.reason).toBe('owned');
+    expect(rebought.spent).toEqual({ minerals: 0, cores: 0 });
+    // The plan — and the bought level that proves it — survives the refusal.
+    expect(ownsPlan(consumed, 'wave_laser')).toBe(true);
     expect(
-      currentUpgradeLevel(hangarPermanentLevels(rebought.hangar), 'wave_laser'),
+      currentUpgradeLevel(hangarPermanentLevels(consumed), 'wave_laser'),
     ).toBe(3);
   });
 
@@ -2627,5 +2633,121 @@ describe('ownsEntry — the war starter is always owned (test-first contract)', 
     expect(waveLaser!.starter).toBe(false);
 
     expect(ownsEntry(hangar, waveLaser!)).toBe(true);
+  });
+});
+
+/**
+ * Plan purchase — buy plan
+ * (parent AH-0MX6S3ZQ1009CRMS, child AH-0MX7OTWHV003VZTI).
+ *
+ * A weapon or level-bearing power-up is bought **once** as a **plan** for the
+ * catalogue's authored two-currency price. The purchase records permanent plan
+ * ownership and grants (and, on the hangar screen's opt-in, fits) the first
+ * unupgraded build — included in the plan price, with no separate equip charge.
+ * A second plan purchase is refused `owned` even after a sortie spent the
+ * build, because re-fitting is the separate per-sortie equip action.
+ */
+describe('plan purchase — buy plan (AH-0MX6S3ZQ1009CRMS AC2)', () => {
+  const RICH = { bankedMinerals: 1_000, bankedCores: 10 };
+  const CONTEXT: HangarPurchaseContext = { ringIndex: 1 };
+  const OPT_IN = { equipOnPurchase: true } as const;
+
+  it('charges the authored price and lands the plan plus its first build, fitted', () => {
+    const hangar = hangarWith({ ...RICH });
+    const weapon = entry('wave_laser');
+
+    const result = buy(hangar, weapon, CONTEXT, OPT_IN);
+
+    expect(result.ok).toBe(true);
+    expect(result.reason).toBeNull();
+    // The plan price is the catalogue's authored two-currency price.
+    expect(result.spent).toEqual(weapon.price);
+    expect(result.hangar.bankedMinerals).toBe(
+      RICH.bankedMinerals - weapon.price.minerals,
+    );
+    expect(result.hangar.bankedCores).toBe(RICH.bankedCores - weapon.price.cores);
+    // Plan ownership is permanent and first-class…
+    expect(result.hangar.ownedPlans?.weapons).toContain('wave_laser');
+    expect(ownsPlan(result.hangar, 'wave_laser')).toBe(true);
+    // …and the included first build is granted **and fitted** at its base level.
+    expect(result.hangar.unlockedWeapons).toContain('wave_laser');
+    expect(result.hangar.activeLoadout.startingWeapons).toContain('wave_laser');
+    expect(
+      currentUpgradeLevel(hangarPermanentLevels(result.hangar), 'wave_laser'),
+    ).toBe(1);
+    // No separate equip charge: the plan price is the whole spend.
+    expect(result.spent).toEqual(weapon.price);
+    // Pure: the input is never mutated and gains no plan.
+    expect(hangar.ownedPlans).toBeUndefined();
+  });
+
+  it('records the plan of a level-bearing power-up purchase', () => {
+    const unlock = firstPowerUpUnlock();
+    const powerUpId = powerUpIdOf(unlock);
+    const hangar = withOwnedPowerUps(hangarWith({ ...RICH }), []);
+
+    const result = buy(
+      hangar as unknown as HangarState,
+      unlock as unknown as HangarEntry,
+      CONTEXT,
+    );
+
+    expect(result.ok).toBe(true);
+    // The plan is recorded beside the seeded first, unupgraded build.
+    expect(result.hangar.ownedPlans?.powerUps).toContain(powerUpId);
+    expect(ownsPlan(result.hangar, powerUpId)).toBe(true);
+    expect(powerUpLevelRows(result.hangar)).toEqual([
+      { id: powerUpId, level: 1 },
+    ]);
+  });
+
+  it('refuses a second plan purchase of the same kind as owned', () => {
+    const weapon = entry('wave_laser');
+    const first = buy(hangarWith({ ...RICH }), weapon, CONTEXT, OPT_IN);
+    expect(first.ok).toBe(true);
+
+    const check = canBuy(first.hangar, weapon, CONTEXT);
+    const second = buy(first.hangar, weapon, CONTEXT, OPT_IN);
+
+    expect(check).toMatchObject({ ok: false, reason: 'owned' });
+    expect(second).toMatchObject({ ok: false, reason: 'owned' });
+    expect(second.spent).toEqual({ minerals: 0, cores: 0 });
+    expect(second.hangar.bankedMinerals).toBe(first.hangar.bankedMinerals);
+    // The refused second purchase never duplicates the plan row.
+    expect(
+      (second.hangar.ownedPlans?.weapons ?? []).filter(
+        (id) => id === 'wave_laser',
+      ),
+    ).toEqual(['wave_laser']);
+  });
+
+  it('refuses a plan purchase when the plan is owned but its build was spent', () => {
+    // A plan-owned kind whose build was consumed (only a retained level row
+    // here) still reads as plan-owned, so the plan is not bought a second
+    // time; re-fitting is the equip action, never a re-purchase.
+    const hangar = hangarWith({
+      ...RICH,
+      unlockedWeapons: ['spread'],
+      weaponLevels: [{ id: 'wave_laser', level: 3 }],
+    });
+
+    expect(canBuy(hangar, entry('wave_laser'), CONTEXT)).toMatchObject({
+      ok: false,
+      reason: 'owned',
+    });
+    expect(buy(hangar, entry('wave_laser'), CONTEXT).ok).toBe(false);
+  });
+
+  it('takes the plan price from the authored catalogue, not from weapon tuning', () => {
+    // Every purchasable weapon's plan price is its authored economy row…
+    for (const [id, row] of Object.entries(WEAPON_UNLOCK_ECONOMY)) {
+      if (row === undefined || row.starter === true) continue;
+      expect(entry(id).price, id).toEqual(row.price);
+    }
+    // …and buying one spends exactly that authored price, with no derivation.
+    const weapon = entry('cluster');
+    const result = buy(hangarWith({ ...RICH }), weapon, CONTEXT);
+    expect(result.spent).toEqual(weapon.price);
+    expect(result.spent).toEqual(WEAPON_UNLOCK_ECONOMY.cluster!.price);
   });
 });

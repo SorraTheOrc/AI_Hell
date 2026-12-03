@@ -282,7 +282,7 @@ describe('hangar screen model (pure)', () => {
     expect(atRingTwo.actionable).toBe(true);
   });
 
-  it('renders a retained level row as a purchase row until the id is bought again (AH-0MWWGH60O008WG8Y)', () => {
+  it('treats a retained level row as an owned plan, never a re-purchase (parent AH-0MX6S3ZQ1009CRMS AC2)', () => {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
     payload.hangar.bankedMinerals = 5_000;
     payload.hangar.bankedCores = 50;
@@ -294,20 +294,25 @@ describe('hangar screen model (pure)', () => {
     // A consumed weapon keeps its bought level but leaves the owned set.
     payload.hangar.weaponLevels = [{ id: 'wave_laser', level: 3 }];
 
-    // The surviving row is not ownership: the row stays a plain purchase row,
-    // with no level and no upgrade action to click.
-    const purchase = buildHangarUnlockRows(payload).find(
+    // A level row implies **plan** ownership (`ownsPlan`), so the weapon is no
+    // longer a plain purchase row: the plan is bought once and cannot be
+    // re-purchased, even though the build is not in the owned set. Re-fitting
+    // is the per-sortie equip action and the plan upgrade is rebased on plan
+    // ownership by a later child, so this interim row shows the owned plan and
+    // offers no priced action here.
+    const ownedPlan = buildHangarUnlockRows(payload).find(
       (row) => row.id === 'wave_laser',
     )!;
-    expect(purchase.state).toBe('buyable');
-    expect(purchase.actionable).toBe(true);
-    expect(purchase.level).toBeNull();
-    expect(purchase.upgradePriceLabel).toBeNull();
-    expect(purchase.actionLabel).toBe('BUY');
-    expect(purchase.label).not.toContain('LV 3/5');
+    expect(ownedPlan.state).toBe('owned');
+    expect(ownedPlan.actionable).toBe(false);
+    expect(ownedPlan.level).toBeNull();
+    expect(ownedPlan.upgradePriceLabel).toBeNull();
+    expect(ownedPlan.actionLabel).toBe('OWNED');
+    expect(ownedPlan.label).not.toContain('LV 3/5');
+    expect(ownedPlan.label).not.toContain('BUY');
 
-    // Re-buying restores ownership only, which surfaces the retained level and
-    // the priced next-level action on the very next render.
+    // Re-fitting re-owns the build, which surfaces the retained level and the
+    // priced next-level action on the very next render.
     payload.hangar.unlockedWeapons = ['spread', 'wave_laser'];
     const owned = buildHangarUnlockRows(payload).find(
       (row) => row.id === 'wave_laser',

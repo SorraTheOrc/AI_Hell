@@ -23,6 +23,14 @@
  *   `hangar.unlockedPowerUps`. The starting kit is owned **by
  *   definition** (`entry.starter`), so a save that lost a starter id can never
  *   be forced to buy its own basic hull or weapon back.
+ * - **Plans.** A weapon or level-bearing power-up is bought **once** as a
+ *   **plan** — the permanent ability to build the kind — for the catalogue's
+ *   authored two-currency price, which includes its first unupgraded build. A
+ *   plan-eligible kind is refused `owned` while its plan is owned (even after
+ *   a sortie spent the build), so a plan is never bought twice; re-fitting a
+ *   spent build is the separate per-sortie equip action. Hulls, modifiers and
+ *   consumable power-ups are not plan kinds and keep built-kind ownership
+ *   (parent AH-0MX6S3ZQ1009CRMS AC2, {@link ownsPlan}).
  * - **Ring gating.** An entry is buyable only once the fleet has reached its
  *   `minRing`; the ring index is supplied by the caller (the payload's
  *   `ring.ringIndex`), never guessed here.
@@ -589,6 +597,32 @@ export function isPlanEligibleKind(id: string): boolean {
 }
 
 /**
+ * Records permanent plan ownership of `id` on a fresh hangar (mutates it).
+ *
+ * The write path behind a plan purchase (parent AH-0MX6S3ZQ1009CRMS AC2): it
+ * adds the id to its kind's plan list, preserving the other kind and any
+ * existing plans, and deduplicates so a second write can never duplicate an
+ * entry. The caller has already established the id is plan-eligible; the
+ * guards here make a corrupt/hand-built id a no-op rather than inventing a
+ * plan for a non-plan kind.
+ *
+ * An absent record is materialised here (a plan cannot be owned without one),
+ * while a hangar that never buys a plan keeps the field absent and round-trips
+ * byte-for-byte.
+ */
+function recordPlanOwnership(hangar: HangarState, id: string): void {
+  const kind = upgradeKind(id);
+  if (kind === null) return;
+  if (kind === 'power-up' && isNonUpgradeablePowerUp(id)) return;
+  const current = hangar.ownedPlans;
+  const weapons = current === undefined ? [] : [...current.weapons];
+  const powerUps = current === undefined ? [] : [...current.powerUps];
+  const list = kind === 'weapon' ? weapons : powerUps;
+  if (!list.includes(id)) list.push(id);
+  hangar.ownedPlans = { weapons, powerUps };
+}
+
+/**
  * The salvage weight of a price in minerals, used to rank two unlocks.
  *
  * @param price — the entry's price.
@@ -614,6 +648,14 @@ function shortfallFor(hangar: HangarState, price: HangarPrice): HangarPrice {
  * Precedence is `owned` → `gated` → `unaffordable`: the most fundamental
  * reason wins, so the hangar can render one clear state per row.
  *
+ * **Plan-eligible kinds are bought as plans** (parent AH-0MX6S3ZQ1009CRMS
+ * AC2). A weapon or level-bearing power-up is refused `owned` when its
+ * **plan** is owned — not merely when its built kind is in the owned set — so
+ * a second plan purchase is refused even when the first plan's build was
+ * spent in a sortie. Re-fitting a spent build is the separate per-sortie equip
+ * action, never a second plan purchase (child AH-0MX7OU0OA002NAGQ). Hulls,
+ * modifiers and consumable power-ups keep the built-kind ownership rule (A6).
+ *
  * @param hangar — the persistent hangar (read only).
  * @param entry — the catalogue entry to buy.
  * @param context — the ring the fleet has reached (ring gating).
@@ -624,7 +666,10 @@ export function canBuy(
   entry: HangarEntry,
   context: HangarPurchaseContext,
 ): PurchaseCheck {
-  if (ownsEntry(hangar, entry)) {
+  const owned = isPlanEligibleKind(entry.id)
+    ? ownsPlan(hangar, entry.id)
+    : ownsEntry(hangar, entry);
+  if (owned) {
     return { ok: false, reason: 'owned', shortfall: ZERO_PRICE };
   }
   if (toCount(context.ringIndex) < toCount(entry.minRing)) {
@@ -672,6 +717,14 @@ export interface BuyOptions {
  * hull, a weapon joins the starting weapons, a modifier joins the active
  * modifiers. Refusals change neither ownership nor the loadout either way.
  *
+ * **A plan-eligible purchase is a plan purchase** (parent
+ * AH-0MX6S3ZQ1009CRMS AC2): buying a weapon or level-bearing power-up spends
+ * the catalogue's authored plan price (both currencies) and records permanent
+ * **plan** ownership in the same hangar write as the first build, so the
+ * ability and the included first unupgraded build can never land separately.
+ * The first build is armed only when `equipOnPurchase` is set — the hangar
+ * screen's plan purchase does exactly that, with no separate 50 % equip charge.
+ *
  * @param hangar — the persistent hangar (read only).
  * @param entry — the catalogue entry to buy.
  * @param context — the ring the fleet has reached (ring gating).
@@ -714,6 +767,14 @@ export function buy(
     } else {
       owned.push(entry.id);
     }
+  }
+
+  // A plan-eligible purchase is a **plan purchase**: record permanent plan
+  // ownership beside the first build, in the same fresh hangar, so a sortie
+  // that spends the build can never spend the plan that can rebuild it
+  // (parent AH-0MX6S3ZQ1009CRMS AC2).
+  if (isPlanEligibleKind(entry.id)) {
+    recordPlanOwnership(next, entry.id);
   }
 
   if (options.equipOnPurchase === true) {

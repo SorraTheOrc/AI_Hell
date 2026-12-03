@@ -126,7 +126,17 @@ interface HangarEntryBase {
   readonly name: string;
   /** One-line description shown next to the price. */
   readonly description: string;
-  /** Salvage cost; the starting kit costs nothing. */
+  /**
+   * Salvage cost; the starting kit costs nothing.
+   *
+   * For a **plan-eligible** kind (a weapon or a level-bearing power-up) this is
+   * the **plan price**: the permanent, one-off cost of the ability to build the
+   * kind, including its first unupgraded build. It is the authored catalogue
+   * price and is never derived from the shipped weapon's tuning (authoring
+   * stays separate from tuning — parent AH-0MX6S3ZQ1009CRMS AC2). The
+   * per-sortie re-fit price is a separate derived value (child
+   * AH-0MX7OU0OA002NAGQ).
+   */
   readonly price: HangarPrice;
   /** Lowest ring index at which this entry may be bought (ring gating). */
   readonly minRing: number;
