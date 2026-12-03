@@ -827,6 +827,170 @@ function equipPurchasedEntry(hangar: HangarState, entry: HangarEntry): void {
   }
 }
 
+// ── Per-sortie weapon equip rule (parent AH-0MX6S3ZQ1009CRMS AC3) ─────────
+//
+// Buying a **plan** is permanent; building/fitting a weapon for one sortie is
+// the separate, repeatable **equip** action. It spends minerals only, at 50%
+// (floored) of the plan's mineral price, because the plan already paid the
+// cores and the design cost. The fitted build is a sortie cost: a win leaves
+// the ship defending and a loss destroys it, so the same plan is re-fitted at
+// the same price every sortie (A2/A4).
+
+/** Why an equip was refused, or `null` when it is allowed. */
+export type EquipRefusal = 'unowned' | 'unaffordable' | 'already-fitted';
+
+/** The pure equip check: the per-sortie price of fitting a weapon. */
+export interface EquipCheck {
+  /** Whether the weapon can be fitted right now. */
+  readonly ok: boolean;
+  /** The first blocking reason (`null` when `ok`). */
+  readonly reason: EquipRefusal | null;
+  /** The per-sortie (minerals-only) price of fitting the weapon. */
+  readonly price: HangarPrice;
+  /** What the fleet is missing when `reason` is `'unaffordable'`. */
+  readonly shortfall: HangarPrice;
+}
+
+/** The pure equip result: the freshly fitted hangar, or the refusal. */
+export interface EquipResult {
+  /** Whether the weapon was fitted. */
+  readonly ok: boolean;
+  /** The first blocking reason (`null` when `ok`). */
+  readonly reason: EquipRefusal | null;
+  /** What was spent (zero on refusal). */
+  readonly spent: HangarPrice;
+  /** The hangar after the equip (a fresh object; the input is untouched). */
+  readonly hangar: HangarState;
+}
+
+/**
+ * The per-sortie price of building/fitting a weapon: **50% (floored)** of the
+ * plan's mineral price, with **no** core component (parent
+ * AH-0MX6S3ZQ1009CRMS A2). The cores were spent once, on the plan.
+ *
+ * The price is derived from the same authored catalogue plan price the plan
+ * purchase charges — never from the shipped weapon's tuning (authoring stays
+ * separate from tuning). A non-weapon entry has no equip price; the starter
+ * weapon's free plan therefore equips for zero.
+ *
+ * @param entry — the catalogue entry being fitted.
+ * @returns `floor(planMinerals / 2)` minerals and `0` cores.
+ */
+export function equipPrice(entry: HangarEntry): HangarPrice {
+  if (entry.kind !== 'weapon') return ZERO_PRICE;
+  const plan = normalisePrice(entry.price);
+  return { minerals: Math.floor(plan.minerals / 2), cores: 0 };
+}
+
+/**
+ * Whether the fleet can fit a weapon for the next sortie, and why not.
+ *
+ * A weapon can be fitted only when its **plan is owned** (the permanent
+ * ability to build it, AC1/AC3) and it is not already fitted. Precedence is
+ * `unowned` → `already-fitted` → `unaffordable`, the most fundamental first.
+ * Hulls, modifiers and power-ups are not per-sortie weapon builds, so they are
+ * refused `unowned` here (A3: power-ups install free and are never charged).
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param entry — the catalogue entry to fit.
+ * @param _context — the purchase context (parity with `buy`; ring gating
+ *   already applied at plan purchase).
+ * @returns the check, including the exact shortfall when unaffordable.
+ */
+export function canEquipWeapon(
+  hangar: HangarState,
+  entry: HangarEntry,
+  _context: HangarPurchaseContext,
+): EquipCheck {
+  if (entry.kind !== 'weapon' || !ownsPlan(hangar, entry.id)) {
+    return {
+      ok: false,
+      reason: 'unowned',
+      price: ZERO_PRICE,
+      shortfall: ZERO_PRICE,
+    };
+  }
+  if (hangar.activeLoadout.startingWeapons.includes(entry.id)) {
+    return {
+      ok: false,
+      reason: 'already-fitted',
+      price: ZERO_PRICE,
+      shortfall: ZERO_PRICE,
+    };
+  }
+  const price = equipPrice(entry);
+  const shortfall = shortfallFor(hangar, price);
+  if (shortfall.minerals > 0 || shortfall.cores > 0) {
+    return { ok: false, reason: 'unaffordable', price, shortfall };
+  }
+  return { ok: true, reason: null, price, shortfall: ZERO_PRICE };
+}
+
+/**
+ * Builds and fits a weapon for the next sortie, spending its per-sortie price.
+ *
+ * Pure and total: the input hangar is never mutated, a refused equip spends
+ * nothing and changes no loadout, and the plan (and its level) is never
+ * touched — only the built weapon joins the owned set and the sortie loadout.
+ * A win or loss later spends the build through {@link consumeDeployedShip},
+ * after which the surviving plan can be fitted again at the same price.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param entry — the weapon entry to fit.
+ * @param context — the purchase context (parity with {@link buy}).
+ * @returns the equip result, including the freshly fitted hangar.
+ */
+export function equipWeapon(
+  hangar: HangarState,
+  entry: HangarEntry,
+  context: HangarPurchaseContext,
+): EquipResult {
+  const check = canEquipWeapon(hangar, entry, context);
+  const next = cloneHangar(hangar);
+  if (!check.ok) {
+    return { ok: false, reason: check.reason, spent: ZERO_PRICE, hangar: next };
+  }
+  const price = normalisePrice(check.price);
+  next.bankedMinerals -= price.minerals;
+  next.bankedCores -= price.cores;
+  if (!next.unlockedWeapons.includes(entry.id)) {
+    next.unlockedWeapons.push(entry.id);
+  }
+  if (!next.activeLoadout.startingWeapons.includes(entry.id)) {
+    next.activeLoadout.startingWeapons.push(entry.id);
+  }
+  return { ok: true, reason: null, spent: price, hangar: next };
+}
+
+/**
+ * Removes a fitted weapon from the sortie loadout, refunding nothing.
+ *
+ * The build was paid for as a sortie cost, so unequipping discards it (the
+ * player cannot bank a free re-fit); the plan and its level survive. The free
+ * starter weapon stays owned by definition, so only its loadout slot is
+ * removed.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param id — the fitted weapon id.
+ * @returns a fresh hangar with the weapon unequipped.
+ */
+export function unequipWeapon(hangar: HangarState, id: string): HangarState {
+  const next = cloneHangar(hangar);
+  const weaponId = typeof id === 'string' ? id.trim() : '';
+  if (weaponId.length === 0) return next;
+  next.activeLoadout.startingWeapons = next.activeLoadout.startingWeapons.filter(
+    (weapon) => weapon !== weaponId,
+  );
+  // The war's starter is always owned by definition, so only its loadout
+  // slot is removed; every other fitted build is discarded with the fitting.
+  if (weaponId !== resolveStarterWeaponId(hangar)) {
+    next.unlockedWeapons = next.unlockedWeapons.filter(
+      (weapon) => weapon !== weaponId,
+    );
+  }
+  return next;
+}
+
 // ── Permanent upgrade rule (parent AH-0MWHW4ALS0039JFU) ──────────────────
 //
 // Beside `canBuy`/`buy` (binary ownership), this branch spends the same two
