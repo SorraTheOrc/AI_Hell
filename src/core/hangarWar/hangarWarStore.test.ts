@@ -53,8 +53,50 @@ import {
   hangarPermanentLevels,
   resolvePlayerStrength,
 } from './hangarEconomy';
+import { HANGAR_CATALOGUE, type HangarEntry, type StartingWeaponDefinition } from '../../data/hangarCatalogue';
 import { createInMemoryHangarWarStorage } from './storage';
 import type { HangarWarPayload, HangarWarStorage } from './types';
+
+/**
+ * The `src/core/hangarWar/starterWeapon.ts` surface the fresh-payload pins
+ * need (AH-0MWWM4YSH00078CI, test-first). The module does not exist yet; the
+ * dynamic import is non-literal so `tsc` skips it while it is absent.
+ */
+interface StarterWeaponContract {
+  starterWeaponPool(
+    catalogue?: readonly HangarEntry[],
+  ): readonly StartingWeaponDefinition[];
+  drawStarterWeaponId(
+    seed: number,
+    catalogue?: readonly HangarEntry[],
+  ): string;
+}
+
+const STARTER_WEAPON_MODULE = './starterWeapon';
+
+/** Loads the module under test; throws (⇒ expected red) on pre-change HEAD. */
+async function starterWeapon(): Promise<StarterWeaponContract> {
+  return (await import(STARTER_WEAPON_MODULE)) as StarterWeaponContract;
+}
+
+/** The additive per-war starter record the fresh payload gains (pinned test-first). */
+type FreshHangar = HangarWarPayload['hangar'] & {
+  readonly starterWeaponId?: string;
+};
+type FreshPayload = Omit<HangarWarPayload, 'hangar'> & {
+  readonly hangar: FreshHangar;
+};
+
+/** The first seed below *limit* whose property holds, or `null`. */
+function findSeed(
+  limit: number,
+  predicate: (seed: number) => boolean,
+): number | null {
+  for (let seed = 0; seed < limit; seed += 1) {
+    if (predicate(seed)) return seed;
+  }
+  return null;
+}
 
 /** Storage pre-seeded with raw text exactly as a browser would hand it back. */
 function storageWithRaw(raw: string) {
@@ -1577,5 +1619,89 @@ describe('hangar power-up ownership through the store (AH-0MWKT12BT001106T)', ()
     const nonList = validRecord();
     hangarRecord(nonList).unlockedPowerUps = 'bomb';
     expect(unlockedPowerUpsOf(parseHangarWarPayload(nonList)!)).toEqual([]);
+  });
+});
+
+/**
+ * Randomised starter weapon on the fresh payload
+ * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ *
+ * These pin the fresh-warpayload half of the contract the sibling
+ * implementation item **AH-0MWWM4ZQE0069NB5** must satisfy: a fresh war
+ * (`createDefaultPayload(seed)`) draws one starter from the seed, records it in
+ * the additive `hangar.starterWeaponId`, owns it in `unlockedWeapons`,
+ * auto-equips it in `activeLoadout.startingWeapons`, and spends **nothing** —
+ * even when the drawn entry's catalogue price is non-zero.
+ *
+ * Every new assertion is a `it.fails` red-first pin (the repo's
+ * red-before/green-after convention; see `starterWeapon.test.ts`) so the suite
+ * stays green on pre-change HEAD, where `createDefaultPayload` owns `spread`
+ * with an empty loadout and records no starter. The implementation item flips
+ * each `it.fails` back to a plain `it`; a leftover `it.fails` then fails the
+ * suite. The deep-equal determinism guard is a plain `it` because it already
+ * holds today and must keep holding.
+ */
+describe('createDefaultPayload — the randomised starter (test-first contract)', () => {
+  /** Seeds spanning the normalisation edges and ordinary values. */
+  const SEEDS = [0, 1, 7, 42, 1234];
+
+  it.fails("records the seed's draw as the war's starter", async () => {
+    const { drawStarterWeaponId } = await starterWeapon();
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed) as FreshPayload;
+      expect(payload.hangar.starterWeaponId, `seed ${seed}`).toBe(
+        drawStarterWeaponId(seed),
+      );
+    }
+  });
+
+  it.fails('owns the drawn starter', async () => {
+    const { drawStarterWeaponId } = await starterWeapon();
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed) as FreshPayload;
+      expect(payload.hangar.unlockedWeapons, `seed ${seed}`).toContain(
+        drawStarterWeaponId(seed),
+      );
+    }
+  });
+
+  it.fails('auto-equips exactly the drawn starter', async () => {
+    const { drawStarterWeaponId } = await starterWeapon();
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed) as FreshPayload;
+      const starterId = drawStarterWeaponId(seed);
+      expect(payload.hangar.starterWeaponId, `seed ${seed}`).toBe(starterId);
+      expect(
+        payload.hangar.activeLoadout.startingWeapons,
+        `seed ${seed}`,
+      ).toEqual([starterId]);
+    }
+  });
+
+  it.fails('spends nothing even when the drawn starter has a non-zero price', async () => {
+    const { drawStarterWeaponId, starterWeaponPool } = await starterWeapon();
+    const paidIds = new Set(
+      starterWeaponPool(HANGAR_CATALOGUE)
+        .filter((entry) => entry.price.minerals > 0 || entry.price.cores > 0)
+        .map((entry) => entry.id),
+    );
+    // The pool contains at least one paid weapon, so "free" is a real
+    // assertion rather than a vacuous one.
+    expect(paidIds.size).toBeGreaterThan(0);
+
+    const seed = findSeed(4096, (candidate) =>
+      paidIds.has(drawStarterWeaponId(candidate)),
+    );
+    expect(seed, 'a seed drawing a paid starter').not.toBeNull();
+
+    const payload = createDefaultPayload(seed!) as FreshPayload;
+    expect(payload.hangar.bankedMinerals).toBe(0);
+    expect(payload.hangar.bankedCores).toBe(0);
+  });
+
+  // Unchanged-behaviour guard: fresh-payload determinism held before this
+  // feature and must keep holding. A plain `it` because it is already true.
+  it('is deep-equal for two payloads from the same seed (unchanged-behaviour guard)', () => {
+    expect(createDefaultPayload(7)).toEqual(createDefaultPayload(7));
   });
 });

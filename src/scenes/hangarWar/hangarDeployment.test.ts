@@ -16,7 +16,7 @@ import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 import { MAX_PERMANENT_LEVEL } from '../../core/hangarWar/hangarEconomy';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
-import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
+import { HANGAR_CATALOGUE, type HangarEntry } from '../../data/hangarCatalogue';
 import { purchaseHangarEntry } from './hangarScreen';
 import {
   buyHangarUpgrade,
@@ -42,6 +42,25 @@ import { buildSequencedLevels } from '../../waves/sequencedLevels';
 /** Deep, detached copy of a fixture payload. */
 function clone(payload: HangarWarPayload): HangarWarPayload {
   return JSON.parse(JSON.stringify(payload)) as HangarWarPayload;
+}
+
+/**
+ * The `src/core/hangarWar/starterWeapon.ts` draw this deployment pin needs
+ * (AH-0MWWM4YSH00078CI, test-first). The module does not exist yet; the
+ * non-literal dynamic import keeps `tsc` from resolving it while absent.
+ */
+interface StarterWeaponContract {
+  drawStarterWeaponId(
+    seed: number,
+    catalogue?: readonly HangarEntry[],
+  ): string;
+}
+
+const STARTER_WEAPON_MODULE = '../../core/hangarWar/starterWeapon';
+
+/** Loads the module under test; throws (⇒ expected red) on pre-change HEAD. */
+async function starterWeapon(): Promise<StarterWeaponContract> {
+  return (await import(STARTER_WEAPON_MODULE)) as StarterWeaponContract;
 }
 
 /**
@@ -903,5 +922,30 @@ describe('hangar deployment — power-up ownership (AH-0MWKT12BT001106T, red-fir
       [powerUpId, true],
       [powerUpId, true],
     ]);
+  });
+});
+
+/**
+ * Randomised starter weapon — first-deployment pin
+ * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ *
+ * A fresh war auto-equips the seed's drawn starter (`createDefaultPayload`),
+ * so the very first deployment must carry it as a starting weapon. This pins
+ * the end-to-end seam the sibling implementation item
+ * **AH-0MWWM4ZQE0069NB5** must satisfy; `it.fails` keeps the suite green on
+ * pre-change HEAD (where a fresh payload's loadout is empty) and the
+ * implementation item flips it back to a plain `it`.
+ */
+describe('buildHangarDeployment — the randomised starter (test-first contract)', () => {
+  it.fails("carries the fresh payload's drawn starter into the first deployment", async () => {
+    const { drawStarterWeaponId } = await starterWeapon();
+    for (const seed of [0, 7, 42, 1234]) {
+      const payload = createDefaultPayload(seed);
+      const starterId = drawStarterWeaponId(seed);
+      expect(
+        buildHangarDeployment(payload).startingWeapons,
+        `seed ${seed}`,
+      ).toEqual([starterId]);
+    }
   });
 });

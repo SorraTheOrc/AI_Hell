@@ -55,6 +55,7 @@ import {
   hangarPermanentLevels,
   MINIMUM_PLAYER_STRENGTH,
   normalisePermanentLevels,
+  ownsEntry,
   purchaseWeight,
   resolveActiveHull,
   resolveActiveLoadout,
@@ -2589,5 +2590,42 @@ describe('power-up ownership — purchase and ownership (AH-0MWKT12BT001106T)', 
       expect(check.reason, id).not.toBe('unowned');
       expect(check.reason, id).not.toBe('capped');
     }
+  });
+});
+
+/**
+ * Randomised starter weapon — ownership / no soft-lock pin
+ * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ *
+ * The war's starter is owned **by id**, not by the catalogue's retired
+ * `starter: true` flag, so a corrupt save that dropped it from
+ * `unlockedWeapons` can never leave the fleet without its free weapon. This
+ * pins the rule the sibling implementation item
+ * **AH-0MWWM4ZQE0069NB5** adds to `ownsEntry` (via
+ * `resolveStarterWeaponId`); `it.fails` keeps the suite green on pre-change
+ * HEAD, where only `entry.starter` entries count as owned, and the
+ * implementation item flips it back to a plain `it`.
+ */
+describe('ownsEntry — the war starter is always owned (test-first contract)', () => {
+  it.fails('owns the recorded per-war starter even when a corrupt save dropped it from unlockedWeapons', () => {
+    const hangar: HangarState & { starterWeaponId?: string } = {
+      bankedMinerals: 0,
+      bankedCores: 0,
+      unlockedHulls: ['hull-1'],
+      // Corrupt save: the war's starter is missing from the owned set.
+      unlockedWeapons: [],
+      ownedModifiers: [],
+      activeHull: 'hull-1',
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+      starterWeaponId: 'wave_laser',
+    };
+
+    const waveLaser = findHangarEntry('wave_laser');
+    expect(waveLaser).not.toBeNull();
+    // `wave_laser` is a purchasable ring-1 weapon with `starter: false`, so
+    // only the per-war starter rule can make it owned here.
+    expect(waveLaser!.starter).toBe(false);
+
+    expect(ownsEntry(hangar, waveLaser!)).toBe(true);
   });
 });
