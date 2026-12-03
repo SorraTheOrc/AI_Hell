@@ -30,12 +30,15 @@ import { resolveHexGrant, withGrantedEntry } from '../core/hangarWar/captureCycl
 import { createRingState } from '../core/hangarWar/hexRing';
 import { DEFAULT_FRONTIER_TUNING, ringAggressionBudget } from '../core/hangarWar/hexDefence';
 import {
+  buy,
   canBuy,
   findHangarEntry,
   purchaseWeight,
   resolvePlayerStrength,
+  type HangarPurchaseContext,
 } from '../core/hangarWar/hangarEconomy';
 import { createDefaultPayload } from '../core/hangarWar/hangarWarStore';
+import type { HangarState } from '../core/hangarWar/types';
 import { HEX_RING_DEFINITIONS } from './hexRingDefinitions';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../utils/weapons';
@@ -45,6 +48,7 @@ import {
   HANGAR_CATALOGUE,
   HEX_GRANT_EFFECT_FREE_ALLOWLIST,
   STARTER_HULL_ID,
+  STARTER_WEAPON_ID,
   isPurchasableEntry,
   type HangarEntry,
   type HullDefinition,
@@ -1143,6 +1147,186 @@ describe('hangar catalogue — the promoted weapon price ladder (parent AH-0MWWG
       expect(entry).not.toHaveProperty('fireRateMs');
       expect(entry).not.toHaveProperty('bulletLifetime');
       expect(entry).not.toHaveProperty('maxHitPoints');
+    }
+  });
+});
+
+/**
+ * A fresh fleet with exactly `price` banked, and the legacy starter pinned.
+ *
+ * The default payload's starter is drawn from **every purchasable ring-1
+ * weapon**, so once the ladder lands the draw could be a promoted id — which
+ * would make `owned` mask the gate/affordability check under test. The legacy
+ * `spread` starter is never one of the eleven promoted ids, so pinning it keeps
+ * ownership orthogonal to price and ring.
+ */
+function hangarBanking(price: {
+  readonly minerals: number;
+  readonly cores: number;
+}): HangarState {
+  const base = createDefaultPayload(11).hangar;
+  return {
+    ...base,
+    bankedMinerals: price.minerals,
+    bankedCores: price.cores,
+    starterWeaponId: STARTER_WEAPON_ID,
+    unlockedWeapons: [STARTER_WEAPON_ID],
+    activeLoadout: {
+      ...base.activeLoadout,
+      startingWeapons: [STARTER_WEAPON_ID],
+    },
+  };
+}
+
+/**
+ * The purchase context for a ring, read through the shipped ring-state fixture
+ * (`createRingState`) rather than a hand-built `{ ringIndex }`, so ring gating
+ * is exercised at the same seam the game reaches a ring through. Ring `0` is
+ * the pre-first-ring state — there is no ring to generate, only its index.
+ */
+function contextAtRing(ringIndex: number): HangarPurchaseContext {
+  if (ringIndex < 1) return { ringIndex };
+  return { ringIndex: createRingState(ringIndex, HEX_RING_DEFINITIONS).ringIndex };
+}
+
+/**
+ * The real purchase path for every promoted weapon (child AH-0MWWMIJNC004X8HK).
+ *
+ * `canBuy` is the one gate the hangar uses, so promoting a row is only
+ * meaningful if each is actually **buyable** once its ring gate is met and the
+ * fleet can afford it — and *only* once the gate is met, and *only* while it is
+ * unowned. The specs are keyed by {@link PRICE_LADDER}, so a future row
+ * addition inherits the gate check instead of needing a new hand-written case.
+ *
+ * RED-FIRST, like the ladder contract above: the eleven `WEAPON_UNLOCK_ECONOMY`
+ * rows are absent on `dev` until the sibling "Add sellable weapon ladder rows"
+ * (AH-0MWWMIKCA0068VOT) lands, so each spec is a Vitest `it.fails(...)` whose
+ * first assertion (the authored row must exist) is currently red. The sibling
+ * flips each wrapper to a plain `it(...)` in the same change that adds the data.
+ */
+describe('hangar catalogue — the promoted weapons are purchasable (child AH-0MWWMIJNC004X8HK)', () => {
+  it.fails('gates every promoted weapon below its minRing (and from ring 0), never offering it as a purchase', () => {
+    for (const { id, minRing, price } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      // A fleet that could afford the row many times over: money can never
+      // mask the ring gate.
+      const rich = hangarBanking({
+        minerals: price.minerals * 10,
+        cores: price.cores * 10,
+      });
+
+      // A ring-1 row has `minRing - 1 === 0`, so the two probes coincide there.
+      for (const ringIndex of [0, minRing - 1]) {
+        const check = canBuy(rich, entry, contextAtRing(ringIndex));
+        expect(check.ok, `${id} must not be buyable at ring ${ringIndex}`).toBe(
+          false,
+        );
+        expect(check.reason, `${id} at ring ${ringIndex}`).toBe('gated');
+        expect(check.shortfall, `${id} at ring ${ringIndex} shortfall`).toEqual({
+          minerals: 0,
+          cores: 0,
+        });
+      }
+    }
+  });
+
+  it.fails('is affordable at minRing with exactly the row price banked, and one mineral short is refused', () => {
+    for (const { id, minRing, price } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+
+      const exact = canBuy(hangarBanking(price), entry, contextAtRing(minRing));
+      expect(exact.ok, `${id} at ring ${minRing} with exactly its price`).toBe(
+        true,
+      );
+      expect(exact.reason, `${id} affordable reason`).toBeNull();
+      expect(exact.shortfall, `${id} affordable shortfall`).toEqual({
+        minerals: 0,
+        cores: 0,
+      });
+
+      const oneMineralShort = canBuy(
+        hangarBanking({ minerals: price.minerals - 1, cores: price.cores }),
+        entry,
+        contextAtRing(minRing),
+      );
+      expect(oneMineralShort.ok, `${id} one mineral short`).toBe(false);
+      expect(oneMineralShort.reason, `${id} one mineral short reason`).toBe(
+        'unaffordable',
+      );
+      expect(
+        oneMineralShort.shortfall,
+        `${id} one mineral short shortfall`,
+      ).toEqual({ minerals: 1, cores: 0 });
+    }
+  });
+
+  it.fails('debits exactly the row price and records the weapon id in hangar.unlockedWeapons', () => {
+    for (const { id, minRing, price } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      const before = hangarBanking(price);
+
+      const result = buy(before, entry, contextAtRing(minRing));
+      expect(result.ok, `${id} purchase at ring ${minRing}`).toBe(true);
+      expect(result.reason, `${id} purchase reason`).toBeNull();
+      expect(result.spent, `${id} spent`).toEqual(price);
+      expect(result.hangar.unlockedWeapons, `${id} ownership`).toContain(id);
+      expect(result.hangar.bankedMinerals, `${id} minerals after`).toBe(0);
+      expect(result.hangar.bankedCores, `${id} cores after`).toBe(0);
+
+      // The rule is pure: the input hangar keeps its balances and ownership.
+      expect(before.unlockedWeapons, `${id} input ownership`).not.toContain(id);
+      expect(before.bankedMinerals, `${id} input minerals`).toBe(price.minerals);
+      expect(before.bankedCores, `${id} input cores`).toBe(price.cores);
+    }
+  });
+
+  it.fails('never re-offers an owned promoted weapon as a purchase', () => {
+    for (const { id, minRing, price } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      const context = contextAtRing(minRing);
+
+      // Ownership through the real purchase path, then a second attempt with a
+      // full wallet: the owned state (not affordability) must refuse it.
+      const first = buy(hangarBanking(price), entry, context);
+      expect(first.ok, `${id} first purchase`).toBe(true);
+      const bought = first.hangar;
+      const refilled: HangarState = {
+        ...bought,
+        bankedMinerals: price.minerals,
+        bankedCores: price.cores,
+      };
+
+      const check = canBuy(refilled, entry, context);
+      expect(check.ok, `${id} re-offered`).toBe(false);
+      expect(check.reason, `${id} re-offered reason`).toBe('owned');
+
+      const again = buy(refilled, entry, context);
+      expect(again.ok, `${id} second purchase`).toBe(false);
+      expect(again.reason, `${id} second purchase reason`).toBe('owned');
+      expect(again.spent, `${id} second purchase spent`).toEqual({
+        minerals: 0,
+        cores: 0,
+      });
+      expect(
+        again.hangar.unlockedWeapons.filter((owned) => owned === id),
+        `${id} ownership count`,
+      ).toHaveLength(1);
+      expect(again.hangar.bankedMinerals, `${id} wallet untouched`).toBe(
+        price.minerals,
+      );
+      expect(again.hangar.bankedCores, `${id} cores untouched`).toBe(
+        price.cores,
+      );
+
+      // An id the save already owns (a hex grant, or a re-loaded save) is
+      // refused as owned too, without needing a purchase first.
+      const seeded: HangarState = {
+        ...hangarBanking(price),
+        unlockedWeapons: [STARTER_WEAPON_ID, id],
+      };
+      expect(canBuy(seeded, entry, context).reason, `${id} seeded owned`).toBe(
+        'owned',
+      );
     }
   });
 });
