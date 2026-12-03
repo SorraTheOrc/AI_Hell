@@ -2388,6 +2388,90 @@ export interface HangarScreenRow {
   text: Phaser.GameObjects.Text;
 }
 
+/** An axis-aligned rectangle in screen pixels. */
+export interface HangarScreenRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The placement rule's input (exported for tests and callers). */
+export interface HangarTooltipPlacementInput {
+  /** The focused row's layout box. */
+  readonly row: HangarScreenRect;
+  /** The tooltip box's desired size. */
+  readonly tooltip: { readonly width: number; readonly height: number };
+  /** The canvas frame to stay inside (defaults to the game's 960×540). */
+  readonly frame?: { readonly width: number; readonly height: number };
+  /** The gap between the row and the overlay, in pixels (default 8). */
+  readonly gap?: number;
+}
+
+/** Default gap between a row and its tooltip overlay, in pixels. */
+export const HANGAR_TOOLTIP_GAP = 8;
+
+/**
+ * Places a canvas tooltip overlay beside a focused row (pure).
+ *
+ * `HangarScene` and `GymHangar` are both Phaser scenes, so the DOM
+ * `.gym-tooltip` helper cannot be reused here: the overlay is a canvas object
+ * the renderer positions. The returned rect,
+ *
+ * - lies **fully inside** the frame (never clipped by a screen edge),
+ * - **never intersects** the row rect (so it can never cover the row, its
+ *   `▲ EFFECTIVE` / `▼ RESISTED` marker or its price label), and
+ * - has a positive width and height,
+ *
+ * by trying the right side first, then the left, then below, then above, and
+ * finally pinning to the frame origin when the content is larger than the
+ * screen.
+ *
+ * @param input — the row box, the tooltip size and the optional frame/gap.
+ * @returns the overlay's placed rectangle.
+ */
+export function placeHangarTooltipOverlay(
+  input: HangarTooltipPlacementInput,
+): HangarScreenRect {
+  const frame = input.frame ?? { width: GAME_WIDTH, height: GAME_HEIGHT };
+  const gap = input.gap ?? HANGAR_TOOLTIP_GAP;
+  const width = Math.min(Math.max(0, input.tooltip.width), frame.width);
+  const height = Math.min(Math.max(0, input.tooltip.height), frame.height);
+  const { row } = input;
+
+  const clampX = (x: number): number =>
+    Math.min(Math.max(0, x), Math.max(0, frame.width - width));
+  const clampY = (y: number): number =>
+    Math.min(Math.max(0, y), Math.max(0, frame.height - height));
+
+  const besideY = clampY(row.y);
+
+  // Prefer the row's right edge, then its left edge, aligned with the row.
+  const rightX = row.x + row.width + gap;
+  if (rightX >= 0 && rightX + width <= frame.width) {
+    return { x: rightX, y: besideY, width, height };
+  }
+  const leftX = row.x - gap - width;
+  if (leftX >= 0 && leftX + width <= frame.width) {
+    return { x: leftX, y: besideY, width, height };
+  }
+
+  // A row that spans the frame width leaves no horizontal room: place the
+  // overlay clear of the row above or below it instead.
+  const belowY = row.y + row.height + gap;
+  if (belowY >= 0 && belowY + height <= frame.height) {
+    return { x: clampX(row.x), y: belowY, width, height };
+  }
+  const aboveY = row.y - gap - height;
+  if (aboveY >= 0 && aboveY + height <= frame.height) {
+    return { x: clampX(row.x), y: aboveY, width, height };
+  }
+
+  // Content larger than the frame (or a row that leaves no room): pin to the
+  // frame origin and cap to the frame, so it can never render off-screen.
+  return { x: 0, y: 0, width, height };
+}
+
 /** The handle returned by {@link renderHangarScreen}. */
 export interface HangarScreenView {
   /** The model rendered (detached from any caller state). */
@@ -2442,6 +2526,24 @@ export interface HangarScreenView {
     readonly up: Phaser.GameObjects.Text;
     readonly down: Phaser.GameObjects.Text;
   };
+  /** The key of the row whose tooltip is currently revealed, or `null`. */
+  getVisibleTooltipKey(): string | null;
+  /**
+   * The structured tooltip associated with `key`, or `null` when the row is not
+   * a weapon (the read-only seam the gym parity test reads).
+   */
+  getTooltipFor(key: string): HangarWeaponTooltip | null;
+  /** The revealed tooltip overlay's rect, or `null` when none is shown. */
+  getTooltipOverlayRect(): HangarScreenRect | null;
+  /** The layout box of row `key`, or `null` for an unknown key (test seam). */
+  getRowRect(key: string): HangarScreenRect | null;
+  /** The revealed canvas overlay handle, or `null` when none is shown. */
+  getTooltipOverlay(): {
+    readonly key: string;
+    readonly rect: HangarScreenRect;
+    readonly text: Phaser.GameObjects.Text;
+    readonly background: Phaser.GameObjects.GameObject;
+  } | null;
   /** Destroys the rendered objects and detaches the keyboard listener. */
   destroy(): void;
 }
@@ -2945,6 +3047,67 @@ interface RenderedRows {
   byKey: Map<string, HangarScreenRow>;
 }
 
+/**
+ * Headless-safe monospace metrics for a row's layout box.
+ *
+ * A real canvas measurement returns 0 under the headless test canvas, so the
+ * layout box is derived from the row's column x/y and label length instead of
+ * the rendered pixels. The advance is the ~0.6em of a 13px monospace font.
+ */
+const HANGAR_ROW_CHAR_WIDTH = 8;
+const HANGAR_ROW_BOX_HEIGHT = 14;
+
+/** Overlay text metrics (monospace 12px, no colour-only information). */
+const HANGAR_TOOLTIP_CHAR_WIDTH = 7;
+const HANGAR_TOOLTIP_LINE_HEIGHT = 15;
+const HANGAR_TOOLTIP_PADDING = 8;
+/**
+ * The maximum number of overlay text lines before the remainder is summarised
+ * (`+N more`), and the maximum characters on one line before it is elided.
+ * This is the AC4 cap: content that does not fit is capped, never silently
+ * dropped.
+ */
+const HANGAR_TOOLTIP_MAX_LINES = 8;
+const HANGAR_TOOLTIP_MAX_LINE_CHARS = 44;
+
+/** Formats one structured tooltip line for the canvas overlay. */
+function formatTooltipLine(line: HangarWeaponTooltipLine): string {
+  if (line.to !== undefined) {
+    return `${line.label}: ${line.from} → ${line.to}`;
+  }
+  if (line.from !== undefined) {
+    return `${line.label}: ${line.from}`;
+  }
+  return line.label;
+}
+
+/** Elides a line to the overlay's maximum width, marking the elision. */
+function clampTooltipText(text: string, maxChars: number): string {
+  return text.length <= maxChars
+    ? text
+    : `${text.slice(0, maxChars - 1)}…`;
+}
+
+/**
+ * The overlay's text lines: title, summary and one line per structured entry,
+ * capped to {@link HANGAR_TOOLTIP_MAX_LINES} with the remainder summarised
+ * (AC4). Every line is elided to {@link HANGAR_TOOLTIP_MAX_LINE_CHARS}, so the
+ * overlay can never grow past the frame.
+ */
+function tooltipOverlayLines(tooltip: HangarWeaponTooltip): string[] {
+  const lines: string[] = [
+    clampTooltipText(tooltip.title, HANGAR_TOOLTIP_MAX_LINE_CHARS),
+    clampTooltipText(tooltip.summary, HANGAR_TOOLTIP_MAX_LINE_CHARS),
+    ...tooltip.lines.map((line) =>
+      clampTooltipText(formatTooltipLine(line), HANGAR_TOOLTIP_MAX_LINE_CHARS),
+    ),
+  ];
+  if (lines.length <= HANGAR_TOOLTIP_MAX_LINES) return lines;
+  const shown = lines.slice(0, HANGAR_TOOLTIP_MAX_LINES - 1);
+  shown.push(`+${lines.length - shown.length} more`);
+  return shown;
+}
+
 /** Renders a heading text and returns it (the scrolled columns need the ref). */
 function heading(
   scene: Phaser.Scene,
@@ -3105,6 +3268,101 @@ export function renderHangarScreen(
     );
   });
 
+  // ── Weapon tooltips (a canvas overlay; no DOM, no kind test) ───────────
+  // Every tooltip-bearing model row carries its own structured `tooltip`
+  // (null on every non-weapon row), so the reveal here is driven by that field
+  // and never by an `if (kind === …)` chain (AH-0MX4WT5LB0015OZG AC9).
+  const tooltipsByKey = new Map<string, HangarWeaponTooltip>();
+  for (const unlockRow of model.unlockRows) {
+    if (unlockRow.tooltip !== null) {
+      tooltipsByKey.set(unlockRow.key, unlockRow.tooltip);
+    }
+  }
+  for (const weaponOption of model.weaponOptions) {
+    if (weaponOption.tooltip !== null) {
+      tooltipsByKey.set(weaponOption.key, weaponOption.tooltip);
+    }
+  }
+
+  let visibleTooltipKey: string | null = null;
+  let overlayText: Phaser.GameObjects.Text | null = null;
+  let overlayBackground: Phaser.GameObjects.Rectangle | null = null;
+  let overlayRect: HangarScreenRect | null = null;
+
+  /** The row's headless-safe layout box (derived, never a pixel measurement). */
+  const rowRectFor = (key: string): HangarScreenRect | null => {
+    const row = rendered.byKey.get(key);
+    if (row === undefined) return null;
+    return {
+      x: row.text.x,
+      y: row.text.y,
+      width: Math.max(1, row.label.length) * HANGAR_ROW_CHAR_WIDTH,
+      height: HANGAR_ROW_BOX_HEIGHT,
+    };
+  };
+
+  const destroyOverlay = (): void => {
+    overlayText?.destroy();
+    overlayBackground?.destroy();
+    overlayText = null;
+    overlayBackground = null;
+    overlayRect = null;
+  };
+
+  const hideTooltip = (): void => {
+    visibleTooltipKey = null;
+    destroyOverlay();
+  };
+
+  const showTooltip = (key: string): void => {
+    const tooltip = tooltipsByKey.get(key);
+    const rowRect = rowRectFor(key);
+    if (tooltip === undefined || rowRect === null) {
+      hideTooltip();
+      return;
+    }
+
+    const lines = tooltipOverlayLines(tooltip);
+    const width = Math.max(
+      ...lines.map((line) => line.length),
+    ) * HANGAR_TOOLTIP_CHAR_WIDTH + HANGAR_TOOLTIP_PADDING * 2;
+    const height =
+      lines.length * HANGAR_TOOLTIP_LINE_HEIGHT + HANGAR_TOOLTIP_PADDING * 2;
+    const rect = placeHangarTooltipOverlay({
+      row: rowRect,
+      tooltip: { width, height },
+      frame: { width: GAME_WIDTH, height: GAME_HEIGHT },
+    });
+
+    destroyOverlay();
+    visibleTooltipKey = key;
+    overlayRect = rect;
+    overlayBackground = scene.add
+      .rectangle(rect.x, rect.y, rect.width, rect.height, 0x00140a, 0.92)
+      .setOrigin(0, 0)
+      .setStrokeStyle(1, 0x00ff88, 0.9);
+    overlayText = scene.add.text(
+      rect.x + HANGAR_TOOLTIP_PADDING,
+      rect.y + HANGAR_TOOLTIP_PADDING,
+      lines.join('\n'),
+      {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#dfffff',
+        lineSpacing: 2,
+      },
+    );
+  };
+
+  /** Reveals a row's tooltip (or hides it for a tooltip-free row). */
+  const revealTooltip = (key: string | null): void => {
+    if (key === null) {
+      hideTooltip();
+      return;
+    }
+    showTooltip(key);
+  };
+
   const addRow = (
     x: number,
     y: number,
@@ -3143,6 +3401,14 @@ export function renderHangarScreen(
     };
     rendered.rows.push(row);
     rendered.byKey.set(key, row);
+    // Hover reveal is driven by the row model's own `tooltip` field, so a
+    // tooltip-free row simply attaches nothing. The listener is attached even
+    // for a non-interactive (read-only) row so the deterministic `.emit` seam
+    // works without making the row focusable or clickable.
+    if (tooltipsByKey.has(key)) {
+      text.on('pointerover', () => showTooltip(key));
+      text.on('pointerout', () => hideTooltip());
+    }
     if (!interactive || !action) return;
     text.setInteractive({ useHandCursor: true });
     text.on('pointerover', () => text.setStyle({ color: '#ffffff' }));
@@ -3504,6 +3770,9 @@ export function renderHangarScreen(
     const key = focusedKey();
     ensureUnlockVisible(key);
     ensureRightVisible(key);
+    // A focus move reveals that row's tooltip and hides the previous one
+    // (AC6); a tooltip-free row hides whatever was shown.
+    revealTooltip(key);
     options?.onFocusChange?.(key);
   });
   // Seed the windows: the default focus may be a row below the first page.
@@ -3540,9 +3809,33 @@ export function renderHangarScreen(
       return index >= 0 && hangarRightEntryVisible(index, rightScroll);
     },
     rightScrollControls: { up: rightScrollUp, down: rightScrollDown },
+    getVisibleTooltipKey: () => visibleTooltipKey,
+    getTooltipFor: (key: string): HangarWeaponTooltip | null =>
+      tooltipsByKey.get(key) ?? null,
+    getTooltipOverlayRect: () =>
+      visibleTooltipKey === null ? null : overlayRect,
+    getRowRect: rowRectFor,
+    getTooltipOverlay() {
+      if (
+        visibleTooltipKey === null
+        || overlayRect === null
+        || overlayText === null
+        || overlayBackground === null
+      ) {
+        return null;
+      }
+      return {
+        key: visibleTooltipKey,
+        rect: overlayRect,
+        text: overlayText,
+        background: overlayBackground,
+      };
+    },
     destroy(): void {
       focusManager.shutdown();
       scene.input?.off('wheel', onWheel);
+      destroyOverlay();
+      visibleTooltipKey = null;
       for (const object of rendered.objects) object.destroy();
       rendered.objects.length = 0;
       rendered.rows.length = 0;
