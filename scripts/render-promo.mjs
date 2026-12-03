@@ -229,6 +229,10 @@ Options:
                           sample grid, so an off-grid fade total may render the
                           arc less than one sample step (100 ms) longer than
                           34 s; the value forwarded to vidc is unchanged
+  --seed <n>              seed for the per-selection A/C strategy choice
+                          (default: 20261201). The same seed reproduces the
+                          same .otio; a different seed varies which clips use
+                          intensity-led (A) vs near-miss-led (C) selection
   --overwrite             overwrite the MP4 when it already exists
   --max-runs <n>          fill loop: maximum gameplay runs to record before
                           failing with the per-band shortfall (default: 60;
@@ -245,7 +249,9 @@ Options:
 
 The arc itself is not tunable from the command line: its bands, thresholds and
 targets live in DEFAULT_INTENSITY_ARC_CONFIG (scripts/intensity-arc.mjs) and are
-retuned by editing that one object.
+retuned by editing that one object. Only the deterministic A/C selection seed
+is overridable (--seed), because it is an input to reproduction rather than a
+retune of the arc.
 
 Requires the vidc CLI on PATH (or --vidc / VIDC_BIN). Install it from the
 video_compiler repository:
@@ -267,6 +273,7 @@ export function parseArgs(argv = []) {
     resolution: null,
     fps: null,
     fadeDuration: DEFAULT_FADE_DURATION,
+    seed: DEFAULT_INTENSITY_ARC_CONFIG.seed,
     maxRuns: DEFAULT_PROMO_MAX_RUNS,
     maxWallClockMs: DEFAULT_PROMO_MAX_WALL_CLOCK_MS,
     overwrite: false,
@@ -313,6 +320,10 @@ export function parseArgs(argv = []) {
         break;
       case '--fade-duration':
         options.fadeDuration = takeValue(index, '--fade-duration');
+        index += 1;
+        break;
+      case '--seed':
+        options.seed = takeValue(index, '--seed');
         index += 1;
         break;
       case '--vidc':
@@ -363,6 +374,13 @@ export function parseArgs(argv = []) {
       `Invalid --fade-duration ${JSON.stringify(options.fadeDuration)}: give a non-negative number of milliseconds.`,
     );
   }
+  const seed = Number(options.seed);
+  if (!/^-?\d+$/.test(String(options.seed)) || !Number.isSafeInteger(seed)) {
+    throw new UsageError(
+      `Invalid --seed ${JSON.stringify(options.seed)}: give a safe integer.`,
+    );
+  }
+  options.seed = seed;
   const maxRuns = Number(options.maxRuns);
   if (!/^\d+$/.test(String(options.maxRuns)) || !Number.isSafeInteger(maxRuns)) {
     throw new UsageError(
@@ -390,6 +408,12 @@ export function resolveArcConfig(options) {
   return {
     ...DEFAULT_INTENSITY_ARC_CONFIG,
     fadeSeconds: Number(options.fadeDuration) / 1000,
+    // The seeded A/C selection input (AH-0MX5BJWVE008B7W1): a fixed default,
+    // overridable, recorded in the .otio metadata.
+    seed:
+      options.seed === undefined || options.seed === null
+        ? DEFAULT_INTENSITY_ARC_CONFIG.seed
+        : Number(options.seed),
   };
 }
 

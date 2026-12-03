@@ -331,9 +331,20 @@ shape is:
     "bossExplosions": 0,
     "playerExplosions": 0,
     "bosses": 0
-  }
+  },
+  "nearMisses": 3          // ADDITIVE OPTIONAL: near misses since the previous sample
 }
 ```
+
+**Near-miss measure (AH-0MX5BJWVE008B7W1).** The retired danger/graze
+multiplier's near-miss rule survives only as a **promo-recording signal**. Each
+sample may carry `nearMisses`, the number of near misses credited since the
+previous recorded sample. It is **additive and optional**: it is *not* one of
+the nine weighted categories, so it never changes `rawScore`, `intensity`, the
+`breakdown` shape or the header `categories` list. A series recorded before the
+field existed has no `nearMisses` key at all — a consumer must treat that as
+*absent data*, never as zero. The promo planner warns and skips a capture whose
+series has no near-miss samples rather than failing the whole arc.
 
 Because this lives inside the versioned telemetry envelope, the **schema
 version is already carried** by every record (`schemaVersion`, currently 1):
@@ -362,15 +373,18 @@ tolerant of partial runs and append-friendly:
 
 ```jsonc
 {"schemaVersion":1,"runSeed":123456789,"sampleRateHz":10,"categories":["playerBullets","enemyBullets","enemies","asteroids","drops","enemyExplosions","bossExplosions","playerExplosions","bosses"]}
-{"t":20,"tick":0,"rawScore":8.0,"intensity":0.21,"smoothed":0.21,"burstiness":0.0,"breakdown":{"playerBullets":3,"enemyBullets":0,"enemies":1,"asteroids":0,"drops":0,"enemyExplosions":0,"bossExplosions":0,"playerExplosions":0,"bosses":0}}
-{"t":1145,"tick":22,"rawScore":0.0,"intensity":0.31,"smoothed":0.24,"burstiness":0.07,"breakdown":{...}}
+{"t":20,"tick":0,"rawScore":8.0,"intensity":0.21,"smoothed":0.21,"burstiness":0.0,"breakdown":{"playerBullets":3,"enemyBullets":0,"enemies":1,"asteroids":0,"drops":0,"enemyExplosions":0,"bossExplosions":0,"playerExplosions":0,"bosses":0},"nearMisses":0}
+{"t":1145,"tick":22,"rawScore":0.0,"intensity":0.31,"smoothed":0.24,"burstiness":0.07,"breakdown":{...},"nearMisses":2}
 ```
 
 - **First line** is a self-describing header: `schemaVersion`, `runSeed`,
   `sampleRateHz`, and the ordered `categories` list (so a consumer can map
-  the breakdown without hard-coding it).
+  the breakdown without hard-coding it). The header is unchanged by the
+  near-miss field — the nine `categories` stay exactly as they were.
 - **Subsequent lines** are samples: `t` (ms since run start), `tick`
-  (zero-based simulation tick), the four scores, and the `breakdown`.
+  (zero-based simulation tick), the four scores, the `breakdown`, and — when
+  present — the additive optional `nearMisses` count (since the previous
+  sample).
 - **Schema version** is on the header **and** on every sample line, so a
   truncated file is still self-identifying.
 
@@ -487,9 +501,19 @@ The planner:
    real seconds (AH-0MX0Q680V00951NR);
 2. selects the **intensity arc** the promo is cut to — 10 s high → 7 s medium
    → 7 s medium+ → 10 s very high — as the fewest non-overlapping windows that
-   reach each band's target, drawn longest-first across the pooled captures,
-   with every edge nudged (≤ 0.25 s) onto a local `smoothed` minimum so a cut
-   never lands mid-spike;
+   reach each band's target, with every edge nudged (≤ 0.25 s) onto a local
+   `smoothed` minimum so a cut never lands mid-spike. **Near misses drive the
+   choice** (AH-0MX5BJWVE008B7W1): a capture whose series has no near-miss
+   samples is warned about and skipped rather than failing the arc, and at
+   **each** window-selection opportunity a deterministic seeded bit picks one
+   of two strategies — **A** (the intensity band is authoritative and the
+   longest free run is taken; near-miss density only biases/tie-breaks) or
+   **C** (near-miss density decides inside the band, cutting the densest
+   slice). The seed is a fixed default (`DEFAULT_INTENSITY_ARC_CONFIG.seed`),
+   overridable with `--seed`, and recorded in the `.otio` metadata. The same
+   seed reproduces a byte-identical `.otio`; a different seed changes which
+   clips use A vs C. Each planned window records the strategy and its near-miss
+   density;
 3. compensates the inter-cut cross fade, so the **rendered** timeline reaches
    the 34 s arc target rather than 34 s minus the overlaps; the compensation
    is rounded **up** to the planner's sample grid (`sampleRateHz`, 10 Hz), so

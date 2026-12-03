@@ -146,9 +146,9 @@ export function captureAnchorFileName(webmPath) {
  * @returns {object}
  */
 export function actionIntensitySeriesLine(sample) {
-  const { rawScore, intensity, smoothed, burstiness, breakdown } =
+  const { rawScore, intensity, smoothed, burstiness, breakdown, nearMisses } =
     sample.actionIntensity;
-  return {
+  const line = {
     schemaVersion: ACTION_INTENSITY_SERIES_SCHEMA_VERSION,
     t: sample.t,
     tick: sample.tick,
@@ -158,6 +158,13 @@ export function actionIntensitySeriesLine(sample) {
     burstiness,
     breakdown: { ...breakdown },
   };
+  // Additive optional near-miss measure (AH-0MX5BJWVE008B7W1): only carried
+  // when the recorded sample has it, so a pre-near-miss capture's bytes are
+  // unchanged and a consumer can tell "absent" from "zero".
+  if (nearMisses !== undefined) {
+    line.nearMisses = nearMisses;
+  }
+  return line;
 }
 
 /**
@@ -206,6 +213,10 @@ export function actionIntensitySamplesEqual(a, b) {
   if (a.intensity !== b.intensity) return false;
   if (a.smoothed !== b.smoothed) return false;
   if (a.burstiness !== b.burstiness) return false;
+  // The near-miss measure is part of the sample: two ticks that share every
+  // score but carry a different near-miss delta are distinct samples and must
+  // not be collapsed (AH-0MX5BJWVE008B7W1).
+  if (a.nearMisses !== b.nearMisses) return false;
 
   const ba = a.breakdown;
   const bb = b.breakdown;
@@ -360,6 +371,11 @@ export function extractActionIntensitySeriesFromRecords(
         smoothed: Number(ai.smoothed),
         burstiness: Number(ai.burstiness),
         breakdown: { ...ai.breakdown },
+        // Carry the near-miss measure only when the recorded sample has it,
+        // so a legacy capture's series reports it as absent, not zero.
+        ...(ai.nearMisses !== undefined
+          ? { nearMisses: Number(ai.nearMisses) }
+          : {}),
       },
     });
   }

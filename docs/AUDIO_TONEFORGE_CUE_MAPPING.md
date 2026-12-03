@@ -58,15 +58,15 @@ card-game oriented. Three cues are retired.
 | `new-recipe` (outside `effects.ts`) | 4 | `Boss.ts` inline cues using `blip()` — see the Boss.ts section |
 | `retired` | 3 | `playMajorExplosionSound`, `playTankDestructionSound`, `playWeaponChangeSound` |
 | control companion (in cue table) | 3 | `stopDiveSound`, `stopThrusterSound`, `stopMysteryUfoWarbleSound` — start/stop lifetime mapping |
-| alias (no new cue) | 1 | `playGrazeSound` — dispatches the existing `card-token-earn` chime at a per-tier rate, so it ships no recipe of its own |
 
 > **Count reconciliation (AH-0MVV0WP0P004YNJU).** The cue-to-recipe table has
-> **89 rows**, and the summary above partitions them exactly:
-> 80 `new` + 3 `retired` + 2 `existing` + 3 control + 1 alias = **89**. The count
+> **88 rows**, and the summary above partitions them exactly:
+> 80 `new` + 3 `retired` + 2 `existing` + 3 control = **88**. The count
 > is of distinct cue rows in that table (one row per cue), so it can be
 > re-derived mechanically; the four `Boss.ts` inline cues are counted separately
 > in the `new-recipe` (outside `effects.ts`) row because they live in their own
-> table.
+> table. The retired `playGrazeSound` alias was removed with the danger
+> multiplier (AH-0MX5BJWVE008B7W1).
 
 > `blip`, `explosionPitchFactor`, `setSfxVolume`, `setSfxMuted`,
 > `getAudioContext` and the test accessors are **not cues** and are handled in
@@ -173,7 +173,6 @@ game-specific recipe/stack, `retired` = removed in the migration.
 | `playMysteryUfoDestroySound` | Deep saw fall A3→A1 + low-passed noise blast + sine sub thump, ~0.55 s | Mystery UFO destruction explosion | shared-core UFO feel seam (AH-0MVI4J8R4002WTT6) | new | `aihell-mystery-ufo-destroy` |
 | `playMineralTinkleSound` | Bright E7→A6 triangle chime + sine shimmer + noise tick, ~0.2 s | Dropped-mineral tinkle | shared-core UFO feel seam (AH-0MVI4J8R4002WTT6) | new | `aihell-mineral-tinkle` |
 | `playMineralCollectChimeSound` | Player pickup chime — steady A5 triangle + quiet A6 sine shimmer, gentle decay, ~0.2 s, ≤ 0.2 peak; playback is **fill-based**, mapping the **post-credit** hold state through `mineralChimeStepForFill(store, capacity)` onto the quantised A-minor ladder `MINERAL_CHIME_SEMITONES = [0, 2, 3, 5, 7, 8, 10]` (first mineral = base note, full hold = top note, capped at one octave), gated by the `hullFillMineralChime` flag (default ON) whose OFF value restores the legacy streak ladder and its `MINERAL_CHIME_RESET_GAP_MS` (1.5 s **game-time**) reset | Player mineral pickup — one chime per collected mineral, silent on enemy absorption | one shared `CombatCoreScene.noteMineralCollected()` dispatch, consumed by `PlayScene`, every formation gym, `GymLevel`, `GymPowerUpsUtility` and the leveling gyms (AH-0MWNMRDY60005Z4K) | new | `aihell-mineral-chime` |
-| `playGrazeSound` | **Alias** of `playPowerUpCollectSound` (the `card-token-earn` chime) played at a per-tier playback rate (`GRAZE_CUE_RATES` 1 → 1.6), vol 0.5 — a short bright tick that rises with the danger tier; no recipe of its own | Graze confirmation — a near miss credited a point of danger multiplier (AH-0MWL7ORK8007LXJI AC5) | shared graze pass in `scenes/core/CombatScene` (`_resolveGrazePass`) | alias (no new cue) | `card-token-earn` (shared) |
 
 ### Runtime mix trims (AH-0MVZVMZOQ00076QF)
 

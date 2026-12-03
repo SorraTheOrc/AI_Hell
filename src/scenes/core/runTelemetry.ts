@@ -227,6 +227,14 @@ export interface RunTelemetryState {
     readonly player: number;
   };
   /**
+   * Cumulative near misses credited this run (AH-0MX5BJWVE008B7W1). Optional;
+   * absent means the recording seam predates the near-miss signal. The
+   * telemetry recorder turns the cumulative count into a per-sample delta, so
+   * the recorded series carries a near-miss measure, never a weighted
+   * category.
+   */
+  readonly nearMisses?: number;
+  /**
    * Per-tick action-intensity metric (§7.1 of
    * `docs/dev/action-intensity.md`).
    *
@@ -258,6 +266,12 @@ export interface RunTelemetryExtras {
   readonly enemyExplosions?: number;
   readonly bossExplosions?: number;
   readonly playerExplosions?: number;
+  /**
+   * Near misses credited so far this run (`getGrazeCount()`). Optional; absent
+   * when the caller has no near-miss source, so the recorded series reports
+   * the measure as absent rather than a fabricated zero.
+   */
+  readonly nearMisses?: number;
 }
 
 /**
@@ -346,6 +360,9 @@ export function buildRunTelemetryState(
       boss: extras.bossExplosions ?? 0,
       player: extras.playerExplosions ?? 0,
     },
+    ...(extras.nearMisses !== undefined
+      ? { nearMisses: extras.nearMisses }
+      : {}),
     actionIntensity: null,
   };
 }
@@ -486,6 +503,12 @@ export class RunTelemetry {
   private runIdentityValue: RunTelemetryIdentity | null = null;
   private readonly eventWindow: EventWindowAccumulator;
   private previousSmoothed: number | undefined;
+  /**
+   * Cumulative near-miss count carried by the previous sample, so the sample's
+   * `nearMisses` is the count since the previous sample (AH-0MX5BJWVE008B7W1).
+   * `undefined` until the first sample carries the field.
+   */
+  private lastNearMissCount: number | undefined;
   private runStartedAtMs: number;
   private lastSampleAtSeconds = Number.NEGATIVE_INFINITY;
   private lastSample: ActionIntensitySample | null = null;
@@ -705,11 +728,22 @@ export class RunTelemetry {
       1 / this.actionIntensityConfig.sampleRateHz
     ) {
       const eventScore = this.eventWindow.scoreAt(elapsed);
+      // The state carries the cumulative near-miss count; the sample records
+      // the count since the previous sample, so summing a window's samples
+      // yields its near-miss density. Absent stays absent (never a fake zero).
+      let nearMisses: number | undefined;
+      if (state.nearMisses !== undefined) {
+        const cumulative = Math.max(0, Math.floor(state.nearMisses));
+        const baseline = this.lastNearMissCount ?? 0;
+        nearMisses = Math.max(0, cumulative - baseline);
+        this.lastNearMissCount = cumulative;
+      }
       const sample = computeActionIntensity(
         {
           counts: actionIntensityCountsFromState(state),
           eventScore,
           previousSmoothed: this.previousSmoothed,
+          ...(nearMisses !== undefined ? { nearMisses } : {}),
         },
         this.actionIntensityConfig,
       );
@@ -740,6 +774,7 @@ export class RunTelemetry {
   private resetActionIntensity(): void {
     this.eventWindow.reset();
     this.previousSmoothed = undefined;
+    this.lastNearMissCount = undefined;
     this.lastSampleAtSeconds = Number.NEGATIVE_INFINITY;
     this.lastSample = null;
     this.runStartedAtMs = this.now();

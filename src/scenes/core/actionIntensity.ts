@@ -111,6 +111,15 @@ export interface ActionIntensitySample {
   readonly burstiness: number;
   /** Raw live per-category counts `n_c(t)` (unweighted). */
   readonly breakdown: ActionIntensityCounts;
+  /**
+   * Near misses credited since the previous recorded sample (the promo
+   * editing signal, AH-0MX5BJWVE008B7W1). **Additive and optional**: it is
+   * not one of the nine weighted categories, so it never changes the score,
+   * the `breakdown` shape or the header `categories` list. Absent (not zero)
+   * for a series recorded before the field existed, so a consumer can tell
+   * "no near-miss data" from "no near misses".
+   */
+  readonly nearMisses?: number;
 }
 
 /**
@@ -213,6 +222,11 @@ export interface ActionIntensityState {
   readonly eventScore?: number;
   /** The EMA value produced by the previous sample; omit on the first sample. */
   readonly previousSmoothed?: number;
+  /**
+   * Near misses credited since the previous recorded sample. Echoed onto the
+   * sample when supplied; omitted (never fabricated as zero) otherwise.
+   */
+  readonly nearMisses?: number;
 }
 
 /**
@@ -388,7 +402,7 @@ export function computeActionIntensity(
       ? intensity
       : alpha * intensity + (1 - alpha) * state.previousSmoothed;
 
-  return {
+  const sample: ActionIntensitySample = {
     rawScore,
     intensity,
     smoothed,
@@ -405,4 +419,10 @@ export function computeActionIntensity(
       bosses: state.counts.bosses,
     },
   };
+  // The near-miss measure is additive and optional: only carried when the
+  // caller supplies it, so a legacy capture reports it as absent, not zero.
+  if (state.nearMisses !== undefined) {
+    return { ...sample, nearMisses: state.nearMisses };
+  }
+  return sample;
 }

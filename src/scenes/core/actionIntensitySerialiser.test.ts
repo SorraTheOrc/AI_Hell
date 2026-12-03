@@ -165,3 +165,51 @@ describe('series location and naming (AC5)', () => {
     );
   });
 });
+
+describe('near-miss measure (AH-0MX5BJWVE008B7W1 AC4/AC5)', () => {
+  it('round-trips a per-sample near-miss count', () => {
+    const withNearMisses: ActionIntensitySeriesInput = {
+      ...INPUT,
+      samples: INPUT.samples.map((entry, index) => ({
+        ...entry,
+        actionIntensity: {
+          ...entry.actionIntensity,
+          nearMisses: index === 0 ? 0 : 3,
+        },
+      })),
+    };
+    const parsed = parseActionIntensitySeries(
+      serialiseActionIntensitySeries(withNearMisses),
+    );
+    expect(parsed.samples.map((entry) => entry.nearMisses)).toEqual([0, 3]);
+  });
+
+  it('reports a series with no near-miss field as absent, not zero', () => {
+    const parsed = parseActionIntensitySeries(
+      serialiseActionIntensitySeries(INPUT),
+    );
+    for (const entry of parsed.samples) {
+      expect(entry.nearMisses).toBeUndefined();
+    }
+  });
+
+  it('keeps the nine weighted categories, their order and schemaVersion unchanged', () => {
+    const parsed = parseActionIntensitySeries(
+      serialiseActionIntensitySeries(INPUT),
+    );
+    expect(parsed.header?.categories).toEqual([
+      'playerBullets',
+      'enemyBullets',
+      'enemies',
+      'asteroids',
+      'drops',
+      'enemyExplosions',
+      'bossExplosions',
+      'playerExplosions',
+      'bosses',
+    ]);
+    expect(parsed.samples.every((entry) => entry.schemaVersion === ACTION_INTENSITY_SERIES_SCHEMA_VERSION)).toBe(true);
+    // The near-miss measure is additive: it is not a breakdown category.
+    expect(parsed.samples[0]!.breakdown).not.toHaveProperty('nearMisses');
+  });
+});

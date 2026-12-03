@@ -101,6 +101,8 @@ export interface OtioArcMetadata {
   fade_seconds: number;
   sample_rate_hz: number;
   edge_nudge_seconds: number;
+  /** Seed for the per-selection A/C strategy choice (AH-0MX5BJWVE008B7W1). */
+  seed: number;
   achieved_seconds: Record<string, number>;
   footage_seconds: number;
   fade_overlap_seconds: number;
@@ -110,6 +112,10 @@ export interface OtioArcMetadata {
     source_stem: string;
     in_seconds: number;
     duration_seconds: number;
+    /** Which seeded strategy chose the window (A/C), or null for a bare plan. */
+    strategy: 'A' | 'C' | null;
+    /** Near-miss density of the chosen slice, or null for a bare plan. */
+    near_miss_density: number | null;
   }>;
 }
 

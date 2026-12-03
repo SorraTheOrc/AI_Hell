@@ -2871,15 +2871,13 @@ const EPIC_SHARED_HELPERS: ReadonlyArray<readonly [string, string]> = [
   ['stepBlockedDiscards', 'src/scenes/core/blockedDropDiscard.ts'],
   ['applyMineralScoop', 'src/powerups/mineralScoop.ts'],
   ['collectMinerals', 'src/scenes/core/mineralLayer.ts'],
-  // Graze band / danger multiplier (AH-0MWL7ORK8007LXJI AC1): the whole rule
-  // — band resolution, the nearest-band point the spark anchors on, and the
-  // rounded-half-up score multiplier — lives once in the pure
-  // `src/core/graze.ts`. A scene (or a gym) that re-introduces a copy of any
-  // of them fails this guard, so the game and every gym cannot drift.
+  // Near-miss (graze) band (AH-0MX5BJWVE008B7W1): band resolution lives once
+  // in the pure `src/core/graze.ts`. A scene (or a gym) that re-introduces a
+  // copy fails this guard, so the game and every gym cannot drift. The retired
+  // danger multiplier and its spark anchor are gone (deleted with the
+  // player-facing surface).
   ['resolveGrazeZone', 'src/core/graze.ts'],
   ['grazeRadiusFor', 'src/core/graze.ts'],
-  ['nearestGrazePoint', 'src/core/graze.ts'],
-  ['applyGrazeMultiplier', 'src/core/graze.ts'],
   // The hold-full reward moved to the Phaser-free `powerups/choiceReward`
   // so the headless eval arena shares one reward path without importing
   // Phaser (AH-0MVD1RIH2008YCNV); `mineralLayer` re-exports it for scenes.

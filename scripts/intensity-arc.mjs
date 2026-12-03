@@ -110,6 +110,13 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
  * minimum instead of cutting mid-spike (parent item assumption 2). The bound
  * is small enough that a cut never strays into another band's footage.
  *
+ * `seed: 20261201` is the fixed default for the per-selection A/C strategy
+ * choice (AH-0MX5BJWVE008B7W1 Q3): at each window selection a deterministic
+ * seeded bit picks strategy **A** (intensity band authoritative, near-miss
+ * density biases/tie-breaks) or **C** (near-miss density decides inside the
+ * band). The seed is overridable (`render-promo --seed`) and recorded in the
+ * `.otio` metadata, so an edit is auditable and reproducible.
+ *
  * @type {IntensityArcConfig}
  */
 export const DEFAULT_INTENSITY_ARC_CONFIG = Object.freeze({
@@ -123,6 +130,7 @@ export const DEFAULT_INTENSITY_ARC_CONFIG = Object.freeze({
   fadeSeconds: 0.3,
   sampleRateHz: 10,
   edgeNudgeSeconds: 0.25,
+  seed: 20261201,
 });
 
 /**
@@ -184,6 +192,34 @@ export function bandContains(band, intensity) {
   if (band.max === null || band.max === undefined) return true;
   if (!Number.isFinite(band.max)) return true;
   return intensity < band.max;
+}
+
+/**
+ * The near-miss count carried by one recorded sample, or `undefined` when the
+ * series predates the field. Per-interval (since the previous sample), so a
+ * window's near-miss density is the sum over its samples
+ * (AH-0MX5BJWVE008B7W1).
+ *
+ * @param {{ nearMisses?: unknown }} sample
+ * @returns {number | undefined}
+ */
+export function sampleNearMisses(sample) {
+  const value = Number(sample?.nearMisses);
+  return Number.isFinite(value) ? Math.max(0, value) : undefined;
+}
+
+/**
+ * True when at least one sample carries a usable near-miss count. A series
+ * with none is reported as absent and skipped at ingest rather than treated
+ * as zero density (AH-0MX5BJWVE008B7W1).
+ *
+ * @param {ReadonlyArray<{ nearMisses?: unknown }>} samples
+ * @returns {boolean}
+ */
+export function hasNearMissSamples(samples) {
+  return (Array.isArray(samples) ? samples : []).some(
+    (sample) => sampleNearMisses(sample) !== undefined,
+  );
 }
 
 /**
@@ -338,6 +374,12 @@ export function validateIntensityArcConfig(config) {
       `Intensity arc config.edgeNudgeSeconds must be a non-negative, finite number (got ${JSON.stringify(edgeNudgeSeconds)}).`,
     );
   }
+  const seed = /** @type {IntensityArcConfig} */ (config).seed;
+  if (!Number.isSafeInteger(seed)) {
+    throw new IntensityArcConfigError(
+      `Intensity arc config.seed must be a safe integer (got ${JSON.stringify(seed)}); it drives the deterministic per-selection A/C strategy choice.`,
+    );
+  }
 
   return /** @type {IntensityArcConfig} */ (config);
 }
@@ -424,9 +466,9 @@ function defaultWarn(message) {
  * point is emitted out of band (intensity 0) so a run still breaks rather than
  * inventing action across a hole.
  *
- * @param {ReadonlyArray<{ t: number, intensity: number, smoothed?: number }>} samples
+ * @param {ReadonlyArray<{ t: number, intensity: number, smoothed?: number, nearMisses?: number }>} samples
  * @param {number} sampleRateHz
- * @returns {Array<{ t: number, intensity: number, smoothed: number }>}
+ * @returns {Array<{ t: number, intensity: number, smoothed: number, nearMisses?: number }>}
  */
 function resampleSeries(samples, sampleRateHz) {
   const stepMs = 1000 / sampleRateHz;
@@ -442,6 +484,9 @@ function resampleSeries(samples, sampleRateHz) {
       smoothed: Number.isFinite(Number(sample?.smoothed))
         ? Number(sample.smoothed)
         : Number(sample.intensity),
+      nearMisses: Number.isFinite(Number(sample?.nearMisses))
+        ? Number(sample.nearMisses)
+        : undefined,
     }))
     .sort((left, right) => left.t - right.t);
   if (ordered.length === 0) return [];
@@ -452,7 +497,7 @@ function resampleSeries(samples, sampleRateHz) {
   const endT = ordered[ordered.length - 1].t;
   const count = Math.floor((endT - startT) / stepMs) + 1;
 
-  /** @type {Array<{ t: number, intensity: number, smoothed: number }>} */
+  /** @type {Array<{ t: number, intensity: number, smoothed: number, nearMisses?: number }>} */
   const grid = [];
   let index = 0;
   for (let step = 0; step < count; step += 1) {
@@ -466,10 +511,14 @@ function resampleSeries(samples, sampleRateHz) {
     }
     const span = right.t - left.t;
     const fraction = span > 0 ? (t - left.t) / span : 0;
+    // Near misses are a per-interval count, so they are carried from the
+    // nearest (lower) sample rather than interpolated; a missing value stays
+    // absent on the grid point.
     grid.push({
       t,
       intensity: left.intensity + (right.intensity - left.intensity) * fraction,
       smoothed: left.smoothed + (right.smoothed - left.smoothed) * fraction,
+      ...(left.nearMisses !== undefined ? { nearMisses: left.nearMisses } : {}),
     });
   }
   return grid;
@@ -556,6 +605,16 @@ export function loadIntensityCorpus(candidates, options = {}) {
     );
     if (samples.length === 0) {
       skip('sample-less', `series ${seriesFileName} has no sample with a usable intensity.`);
+      continue;
+    }
+    // Near misses are the promo editing signal: a capture recorded before the
+    // field existed cannot feed it, so warn and skip it rather than fail the
+    // whole arc (AH-0MX5BJWVE008B7W1).
+    if (!hasNearMissSamples(samples)) {
+      skip(
+        'missing-near-miss',
+        `series ${seriesFileName} has no near-miss samples (recorded before the near-miss signal); re-capture with current telemetry to use it in promo planning.`,
+      );
       continue;
     }
     const captureRate = Number.isFinite(parsed.header?.sampleRateHz)
@@ -814,7 +873,7 @@ function compareClipNaturalOrder(a, b) {
  * @param {IntensityArcCapture} capture
  * @param {IntensityArcBand} band
  * @param {number} sampleRateHz
- * @returns {Array<{ samples: Array<{ seconds: number, smoothed: number }>, durationSeconds: number }>}
+ * @returns {Array<{ samples: Array<{ seconds: number, smoothed: number, nearMisses: number }>, durationSeconds: number }>}
  */
 function captureBandRuns(capture, band, sampleRateHz) {
   const stepSeconds = 1 / sampleRateHz;
@@ -840,13 +899,14 @@ function captureBandRuns(capture, band, sampleRateHz) {
       smoothed: Number.isFinite(Number(sample?.smoothed))
         ? Number(sample?.smoothed)
         : Number(sample?.intensity),
+      nearMisses: sampleNearMisses(sample) ?? 0,
     }))
     .filter((sample) => Number.isFinite(sample.seriesMs))
     .sort((left, right) => left.seriesMs - right.seriesMs);
 
-  /** @type {Array<{ samples: Array<{ seconds: number, smoothed: number }>, durationSeconds: number }>} */
+  /** @type {Array<{ samples: Array<{ seconds: number, smoothed: number, nearMisses: number }>, durationSeconds: number }>} */
   const runs = [];
-  /** @type {Array<{ seconds: number, smoothed: number }>} */
+  /** @type {Array<{ seconds: number, smoothed: number, nearMisses: number }>} */
   let current = [];
 
   const closeRun = () => {
@@ -874,7 +934,7 @@ function captureBandRuns(capture, band, sampleRateHz) {
       // A gap between samples means the band was not continuously present.
       closeRun();
     }
-    current.push({ seconds, smoothed: sample.smoothed });
+    current.push({ seconds, smoothed: sample.smoothed, nearMisses: sample.nearMisses });
   }
   closeRun();
 
@@ -1012,9 +1072,93 @@ function nudgeWindowEdges(window, config) {
 }
 
 /**
- * Selects the footage windows for **one** band: the fewest windows reaching the
- * band's target, drawn from the longest free runs first, each window at least
- * `config.minWindowSeconds` long.
+ * The deterministic seeded strategy choice for one selection opportunity
+ * (AH-0MX5BJWVE008B7W1 Q3): **A** (intensity band authoritative, near-miss
+ * density biases/tie-breaks) or **C** (near-miss density decides inside the
+ * band). A pure 32-bit hash of `(seed, opportunity)` — no RNG state, no clock —
+ * so the same seed and opportunity always choose the same strategy and a
+ * double run is byte-identical.
+ *
+ * @param {number} seed
+ * @param {number} opportunity — zero-based window-selection index.
+ * @returns {'A' | 'C'}
+ */
+export function selectionStrategy(seed, opportunity) {
+  let x = (Math.trunc(seed) >>> 0) ^ Math.imul((opportunity + 1) >>> 0, 0x9e3779b1);
+  x = Math.imul(x ^ (x >>> 16), 0x21f0aaad);
+  x = Math.imul(x ^ (x >>> 15), 0x735a2d97);
+  x = (x ^ (x >>> 15)) >>> 0;
+  return (x & 1) === 1 ? 'C' : 'A';
+}
+
+/**
+ * The near-miss density of one run slice: total near misses per second across
+ * `[startIndex, endIndex]` inclusive (0 when the slice has no duration).
+ *
+ * @param {{ samples: ReadonlyArray<{ seconds: number, nearMisses?: number }> }} run
+ * @param {number} startIndex
+ * @param {number} endIndex
+ * @param {number} stepSeconds
+ * @returns {number}
+ */
+function sliceNearMissDensity(run, startIndex, endIndex, stepSeconds) {
+  let total = 0;
+  for (let index = startIndex; index <= endIndex; index += 1) {
+    total += run.samples[index].nearMisses ?? 0;
+  }
+  const spanSeconds =
+    run.samples[endIndex].seconds - run.samples[startIndex].seconds + stepSeconds;
+  return spanSeconds > 0 ? total / spanSeconds : 0;
+}
+
+/**
+ * The start index of the densest `takeSamples`-length slice inside
+ * `[pieceStartIndex, pieceEndIndex]` (ties resolve to the earliest). Strategy
+ * **C** uses this so near-miss density decides where the cut lands inside the
+ * intensity band (AH-0MX5BJWVE008B7W1).
+ *
+ * @param {{ samples: ReadonlyArray<{ nearMisses?: number }> }} run
+ * @param {number} pieceStartIndex
+ * @param {number} pieceEndIndex
+ * @param {number} takeSamples
+ * @returns {number}
+ */
+function densestStartIndex(run, pieceStartIndex, pieceEndIndex, takeSamples) {
+  const available = pieceEndIndex - pieceStartIndex + 1;
+  const take = Math.min(Math.max(1, takeSamples), available);
+  if (take >= available) return pieceStartIndex;
+
+  let bestSum = 0;
+  for (let index = pieceStartIndex; index < pieceStartIndex + take; index += 1) {
+    bestSum += run.samples[index].nearMisses ?? 0;
+  }
+  let bestStart = pieceStartIndex;
+  let windowSum = bestSum;
+  for (
+    let start = pieceStartIndex + 1;
+    start + take - 1 <= pieceEndIndex;
+    start += 1
+  ) {
+    windowSum -= run.samples[start - 1].nearMisses ?? 0;
+    windowSum += run.samples[start + take - 1].nearMisses ?? 0;
+    if (windowSum > bestSum + TIME_EPSILON) {
+      bestSum = windowSum;
+      bestStart = start;
+    }
+  }
+  return bestStart;
+}
+
+/**
+ * Selects the footage windows for **one** band, applying the per-selection A/C
+ * strategy choice (AH-0MX5BJWVE008B7W1).
+ *
+ * At each window-selection opportunity a seeded bit chooses:
+ *
+ * - **A** — the intensity band is authoritative: take the longest free piece
+ *   first (fewest windows), using near-miss density only to bias/tie-break;
+ * - **C** — near-miss density decides inside the band: pick the piece whose
+ *   best `takeSamples` slice is densest, and cut that densest slice.
  *
  * Runs come from every capture in the corpus (pooling), in clip natural order,
  * and whatever a window occupies is recorded in `consumedByKey`, so no later
@@ -1027,9 +1171,10 @@ function nudgeWindowEdges(window, config) {
  * @param {ReadonlyArray<{ key: string, capture: IntensityArcCapture }>} orderedCorpus
  * @param {Map<string, Array<[number, number]>>} consumedByKey — inclusive index pairs per capture key.
  * @param {IntensityArcConfig} config
+ * @param {{ opportunity: number }} selectionState — shared, mutable strategy counter.
  * @returns {{ windows: Array<any>, shortfall: BandAvailability | null }}
  */
-function selectBandWindows(band, orderedCorpus, consumedByKey, config) {
+function selectBandWindows(band, orderedCorpus, consumedByKey, config, selectionState) {
   const stepSeconds = 1 / config.sampleRateHz;
   const minSamples = Math.max(1, Math.round(config.minWindowSeconds * config.sampleRateHz));
 
@@ -1075,50 +1220,77 @@ function selectBandWindows(band, orderedCorpus, consumedByKey, config) {
     return { windows: [], shortfall };
   }
 
-  // Fewest windows: longest free piece first; ties by clip natural order then
-  // earliest start. `candidates` is built in natural order, so the index in
-  // that array is the deterministic tie-breaker.
-  const ordered = candidates
-    .map((candidate, order) => ({ candidate, order }))
-    .sort((left, right) => {
-      const delta = right.candidate.durationSeconds - left.candidate.durationSeconds;
-      if (Math.abs(delta) > TIME_EPSILON) return delta;
-      return left.order - right.order;
-    })
-    .map((entry) => entry.candidate);
+  // Candidate order in the build (clip natural order) is the deterministic
+  // final tie-breaker.
+  /** @type {Array<{ candidate: any, order: number }>} */
+  const remainingCandidates = candidates.map((candidate, order) => ({ candidate, order }));
 
   /** @type {Array<any>} */
   const windows = [];
   let remainingSeconds = band.targetSeconds;
-  for (const candidate of ordered) {
-    if (remainingSeconds <= TIME_EPSILON) break;
-    const availableSamples = candidate.pieceEndIndex - candidate.pieceStartIndex + 1;
+  while (remainingSeconds > TIME_EPSILON && remainingCandidates.length > 0) {
+    const opportunity = selectionState.opportunity;
+    selectionState.opportunity += 1;
+    const strategy = selectionStrategy(config.seed, opportunity);
+
     const wantedSamples = Math.max(1, Math.round(remainingSeconds * config.sampleRateHz));
-    let takeSamples = Math.min(availableSamples, wantedSamples);
-    if (takeSamples < minSamples) {
-      // A short remainder cannot stand alone: over-deliver to the minimum
-      // window length from this piece instead of emitting a stub window.
-      takeSamples = Math.min(availableSamples, minSamples);
-    }
-    const startIndex = candidate.pieceStartIndex;
-    const endIndex = startIndex + takeSamples - 1;
+    const annotated = remainingCandidates.map((entry) => {
+      const candidate = entry.candidate;
+      const availableSamples = candidate.pieceEndIndex - candidate.pieceStartIndex + 1;
+      let takeSamples = Math.min(availableSamples, wantedSamples);
+      if (takeSamples < minSamples) {
+        // A short remainder cannot stand alone: over-deliver to the minimum
+        // window length from this piece instead of emitting a stub window.
+        takeSamples = Math.min(availableSamples, minSamples);
+      }
+      // Strategy C cuts the densest slice; A cuts from the piece start.
+      const startIndex =
+        strategy === 'C'
+          ? densestStartIndex(candidate.run, candidate.pieceStartIndex, candidate.pieceEndIndex, takeSamples)
+          : candidate.pieceStartIndex;
+      const endIndex = startIndex + takeSamples - 1;
+      const density = sliceNearMissDensity(candidate.run, startIndex, endIndex, stepSeconds);
+      const durationSeconds = roundSeconds(
+        candidate.run.samples[endIndex].seconds - candidate.run.samples[startIndex].seconds + stepSeconds,
+      );
+      return { entry, candidate, startIndex, endIndex, density, durationSeconds };
+    });
+
+    annotated.sort((left, right) => {
+      if (strategy === 'C') {
+        const densityDelta = right.density - left.density;
+        if (Math.abs(densityDelta) > TIME_EPSILON) return densityDelta;
+      }
+      const durationDelta = right.durationSeconds - left.durationSeconds;
+      if (Math.abs(durationDelta) > TIME_EPSILON) return durationDelta;
+      if (strategy === 'A') {
+        const densityDelta = right.density - left.density;
+        if (Math.abs(densityDelta) > TIME_EPSILON) return densityDelta;
+      }
+      return left.entry.order - right.entry.order;
+    });
+
+    const chosen = annotated[0];
+    const chosenIndex = remainingCandidates.findIndex(
+      (entry) => entry.order === chosen.entry.order,
+    );
+    if (chosenIndex >= 0) remainingCandidates.splice(chosenIndex, 1);
+
     windows.push({
       band: band.name,
-      key: candidate.key,
-      capture: candidate.capture,
-      run: candidate.run,
-      pieceStartIndex: candidate.pieceStartIndex,
-      pieceEndIndex: candidate.pieceEndIndex,
-      startIndex,
-      endIndex,
+      key: chosen.candidate.key,
+      capture: chosen.candidate.capture,
+      run: chosen.candidate.run,
+      pieceStartIndex: chosen.candidate.pieceStartIndex,
+      pieceEndIndex: chosen.candidate.pieceEndIndex,
+      startIndex: chosen.startIndex,
+      endIndex: chosen.endIndex,
+      strategy,
     });
-    remainingSeconds -=
-      candidate.run.samples[endIndex].seconds -
-      candidate.run.samples[startIndex].seconds +
-      stepSeconds;
-    const consumedKey = `${candidate.key}|${band.name}`;
+    remainingSeconds -= chosen.durationSeconds;
+    const consumedKey = `${chosen.candidate.key}|${band.name}`;
     const consumed = consumedByKey.get(consumedKey) ?? [];
-    consumed.push([startIndex, endIndex]);
+    consumed.push([chosen.startIndex, chosen.endIndex]);
     consumedByKey.set(consumedKey, consumed);
   }
 
@@ -1318,8 +1490,12 @@ function formatSeconds(value) {
  * - arc order comes from `config.bands` (high → medium → medium+ → very high);
  * - windows are never reused and never overlap inside one source clip —
  *   consumption is tracked per capture as inclusive sample-index intervals;
- * - each band uses the **fewest** windows that reach its target, the longest
- *   free runs first, every window at least `config.minWindowSeconds`;
+ * - each band uses the **fewest** windows that reach its target, every window
+ *   at least `config.minWindowSeconds`;
+ * - each selection opportunity applies a seeded **A/C** strategy
+ *   (AH-0MX5BJWVE008B7W1 Q3): **A** takes the longest free run first and uses
+ *   near-miss density only to bias/tie-break; **C** lets near-miss density
+ *   decide, cutting the densest slice inside the band;
  * - footage is pooled across captures, but one window always comes from one
  *   capture (an `.otio` `source_range` is per clip);
  * - window edges are nudged to local `smoothed` minima within
@@ -1361,9 +1537,20 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
   const chosen = [];
   /** @type {BandAvailability[]} */
   const shortfalls = [];
+  // One shared, increasing counter across every band, so the seeded A/C choice
+  // is defined per window-selection opportunity in arc order
+  // (AH-0MX5BJWVE008B7W1 Q3).
+  /** @type {{ opportunity: number }} */
+  const selectionState = { opportunity: 0 };
 
   for (const band of config.bands) {
-    const selection = selectBandWindows(band, orderedCorpus, consumedByKey, config);
+    const selection = selectBandWindows(
+      band,
+      orderedCorpus,
+      consumedByKey,
+      config,
+      selectionState,
+    );
     if (selection.shortfall !== null) {
       shortfalls.push(selection.shortfall);
       continue;
@@ -1438,6 +1625,19 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
       sourceDurationSeconds: Math.max(
         roundSeconds(startSeconds + windowDurationSeconds(window, stepSeconds)),
         captureFootageSeconds(window.capture),
+      ),
+      // Which seeded strategy selected this window (A/C) — recorded so a
+      // producer can audit the mix a promo applied (AH-0MX5BJWVE008B7W1 Q3).
+      strategy: /** @type {'A' | 'C'} */ (window.strategy),
+      // Near-miss density of the chosen slice (near misses per second), so the
+      // metadata shows why strategy C preferred it.
+      nearMissDensity: roundSeconds(
+        sliceNearMissDensity(
+          window.run,
+          window.startIndex,
+          window.endIndex,
+          stepSeconds,
+        ),
       ),
     });
   });

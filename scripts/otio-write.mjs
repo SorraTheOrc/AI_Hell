@@ -287,6 +287,9 @@ function arcMetadata(plan, config) {
     fade_seconds: config.fadeSeconds,
     sample_rate_hz: config.sampleRateHz,
     edge_nudge_seconds: config.edgeNudgeSeconds,
+    // The seed drives the per-selection A/C strategy choice, so recording it
+    // makes the edit auditable and reproducible (AH-0MX5BJWVE008B7W1 Q3/A7).
+    seed: config.seed,
     achieved_seconds: { ...totals.byBand },
     footage_seconds: totals.footageSeconds,
     fade_overlap_seconds: totals.fadeSeconds,
@@ -296,6 +299,9 @@ function arcMetadata(plan, config) {
       source_stem: window.sourceStem,
       in_seconds: window.inSeconds,
       duration_seconds: window.durationSeconds,
+      // Which seeded strategy chose this window, and its near-miss density.
+      strategy: window.strategy ?? null,
+      near_miss_density: window.nearMissDensity ?? null,
     })),
   };
 }

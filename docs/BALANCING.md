@@ -1614,12 +1614,18 @@ all on the streaming path. Both are covered by tests in
 `src/ai/eval/cli.test.ts` (one sink chunk per run, in sweep order; streamed
 chunks byte-identical to the in-memory `runs.jsonl` artifact).
 
-## Graze and danger multiplier — balance evidence (AH-0MWL7ORK8007LXJI)
+## Graze and danger multiplier — balance evidence (AH-0MWL7ORK8007LXJI; retired by AH-0MX5BJWVE008B7W1)
 
-The graze band and danger multiplier are **score-only**: grazes award no score
-of their own, and the multiplier only scales the existing kill awards at the
-shared kill/score seam (§4.5 of the GDD). Nothing else in a run reads it — not
-damage, movement, lives, drops, wave pacing or the bot's decisions — so the
+> **Retired.** The danger multiplier (and its tacho, spark fan and pitch cue)
+> has been removed; kill score is the plain base award again. The near-miss
+> band survives only as a promo-recording signal and touches no scoring or
+> gameplay state, so it too can move no experience metric. The evidence below
+> is retained as the historical record of the multiplier's score-only scope.
+
+The graze band and danger multiplier were **score-only**: grazes awarded no
+score of their own, and the multiplier only scaled the existing kill awards at
+the shared kill/score seam (§4.5 of the GDD). Nothing else in a run read it —
+not damage, movement, lives, drops, wave pacing or the bot's decisions — so the
 expected outcome is **no change** to any experience metric.
 
 Measured on a dev machine against the real balance CSVs, competent policy,
@@ -1640,9 +1646,9 @@ npm run validate-experience -- eval-output/balance-report.json
   execute the scene collision pipeline, so it cannot observe a graze at all:
   the batch is unchanged by construction as well as by measurement, which is
   the strongest available confirmation that the mechanic moved no baseline.
-- Determinism of the mechanic itself is covered separately (AC7): a fixed seed
-  and input trace produce the same graze count and score, and the rule consumes
-  no RNG (`src/core/graze.test.ts`, `src/scenes/core/graze.parity.test.ts`).
+- Determinism of the near-miss rule is covered separately: a fixed input trace
+  produces the same near-miss count, and the rule consumes no RNG
+  (`src/core/graze.test.ts`, `src/scenes/core/graze.parity.test.ts`).
 
 ## Weapon evolutions — balance evidence (AH-0MWL7OWPF003E4TP AC10)
 

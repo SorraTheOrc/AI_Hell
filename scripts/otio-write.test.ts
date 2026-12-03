@@ -382,6 +382,9 @@ describe('.otio writer — auditable planner metadata (AH-0MWPD4U3M003YG5M)', ()
     expect(arc.fade_seconds).toBe(config.fadeSeconds);
     expect(arc.sample_rate_hz).toBe(config.sampleRateHz);
     expect(arc.edge_nudge_seconds).toBe(config.edgeNudgeSeconds);
+    // The seeded A/C strategy input is recorded for auditability
+    // (AH-0MX5BJWVE008B7W1).
+    expect(arc.seed).toBe(config.seed);
   });
 
   it('records the plan totals the planner computed, per band and overall', () => {
@@ -399,6 +402,8 @@ describe('.otio writer — auditable planner metadata (AH-0MWPD4U3M003YG5M)', ()
         source_stem: cut.sourceStem,
         in_seconds: cut.inSeconds,
         duration_seconds: cut.durationSeconds,
+        strategy: cut.strategy,
+        near_miss_density: cut.nearMissDensity,
       })),
     );
   });

@@ -1978,49 +1978,40 @@ parity tests.
 | Destroy Boss Phase 3 | 3000 |
 | Destroy Boss Phase 4 | 5000 |
 | Time bonus (per level) | 50 × seconds remaining |
-| Graze (near miss) | 0 points — tier progress only |
+| Near miss (graze) | 0 points — promo recording signal only |
 
 - **Score display**: Neon-styled numeric display in the top-right corner.
 - **Mineral pickups**: award no points of their own, but every **player** collection is confirmed audibly by the quiet pickup chime (`playMineralCollectChimeSound()`, §4.4.1 Collection), whose fill-based pitch reports how full the hull is, so a mineral run does not depend on reading the HUD bar.
 
-#### Danger multiplier (graze) — AH-0MWL7ORK8007LXJI
+#### Near-miss (graze) recording signal — AH-0MX5BJWVE008B7W1 (retires AH-0MWL7ORK8007LXJI)
 
-Every value in the table above is the **base** award. The **danger multiplier**
-is applied to each kill award at the shared kill/score seam, then rounded half
-up (`3 × 1.5 = 4.5 → 5`). The time bonus and the graze itself are **not**
-multiplied — a graze awards no score of its own, only tier progress.
+Every value in the table above is the **only** score award. The danger/graze
+**multiplier is retired**: kill score is the plain per-kill base award, with no
+multiplier applied at any scoring seam, and a near miss awards no score of its
+own. The near-miss measure survives **only as a promo-recording signal** so
+the video planner can favour footage that is both high-intensity and dense in
+dodging.
 
-- **Graze band**: a live enemy bullet or enemy body whose centre passes within
-  `contactRadius + GRAZE_BAND` (**12 px**) of the ship's collision centre and
-  **outside** the contact distance that would be a hit. Judged on the shared
-  collision centre and radii (`src/core/graze.ts`), never on sprite bounds — the
-  hull art (20 px) is wider than the collision footprint, and the band is
-  exactly the space between "hit" and "near miss". Asteroids and other contact
-  hazards graze too, because they can kill on contact.
+- **Near-miss band**: a live enemy bullet or enemy body whose centre passes
+  within `contactRadius + GRAZE_BAND` (**12 px**) of the ship's collision centre
+  and **outside** the contact distance that would be a hit. Judged on the shared
+  collision centre and radii (`src/core/graze.ts`), never on sprite bounds.
+  Asteroids and other contact hazards count too, because they can kill on
+  contact.
 - **Once per pass**: each hostile is credited once, keyed by a stable per-object
   id, and only becomes creditable again after it leaves the band by more than
-  `GRAZE_HYSTERESIS` (**4 px**), is destroyed or expires — a hostile hovering at
-  the band edge cannot farm score.
-- **Tiers**: five tiers, `×1 → ×1.5 → ×2 → ×3 → ×5`, entered at **0, 3, 6, 10
-  and 15** cumulative grazes (`GRAZE_TIER_PROGRESS` = 1 per graze). Values live
-  in one tunables record; retuning is a data change, never a code change.
-- **Decay**: one tier lost per `GRAZE_DECAY_SECONDS` (**2.0 s**) of inactivity;
-  a graze restarts the window.
-- **Reset**: a player hit (one that is **not** absorbed by a shield, thorn field
-  or force field) returns the multiplier to `×1`; a run starts at `×1`.
-- **Score-only**: the multiplier changes nothing else — no damage, movement,
-  lives, drops or wave pacing — so every balance baseline is untouched
-  (re-measured in [`docs/BALANCING.md`](./BALANCING.md)).
-- **Legibility**: a spark fan struck at the nearest point of the grazed hostile
-  whose **tick count, length and sweep grow with the tier** (shape, not colour
-  alone), a rising per-tier pitch cue through the shared SFX settings, and a HUD
-  `DANGER ×N` tacho beside the score showing the tier as filled pips plus a bar
-  that drains with the decay window. A tier gain or loss is announced with a
-  distinct `▲` / `▼` glyph, so the signal survives colour-blindness.
-- **Parity and determinism**: the whole rule lives in the pure
-  `src/core/graze.ts` and is fed by one pass in the shared combat core, so the
-  game and every gym resolve identical values; it consumes no RNG, so the same
-  seed and input trace reproduce the same graze count and score. See
+  `GRAZE_HYSTERESIS` (**4 px**), is destroyed or expires.
+- **Player-invisible**: there is no HUD read-out, no spark fan, no pitch cue and
+  no score contribution. The count is fed only to the recorded action-intensity
+  series as an additive optional `nearMisses` sample field (see
+  [`docs/dev/action-intensity.md`](./dev/action-intensity.md)); the promo planner
+  uses it to bias its selection.
+- **Unchanged**: the separate **automatic-defence** danger detection
+  (`src/powerups/dangerDetection.ts`, `_updateAutoDefence`) that auto-triggers
+  Phase Shift/Teleport at ≥3 threats within 40 px is untouched.
+- **Parity and determinism**: the rule lives in the pure `src/core/graze.ts` and
+  is fed by one pass in the shared combat core, so the game and every gym
+  resolve identical values; it consumes no RNG. See
   [`docs/GYM_PARITY.md`](./GYM_PARITY.md).
 
 > **Boss phase scoring (AH-0MUTV3J7T006MZ4K, scaled by AH-0MUWTS07L008KVP9):** The four `Destroy Boss Phase N` values above are **unchanged**. Because each phase now takes **50 hits** (`BOSS_HIT_POINTS_PER_PHASE`), a phase's points are awarded on the **depleting hit** — hits **50, 100, 150 and 200** — not on every hit. A partial-phase hit awards no score, summons no minions and does not advance the phase; it only reduces the visible health-bar fill. This keeps fully levelled weapons from trivialising the encounter: the Central AI still requires **200 player hits** regardless of weapon level.
@@ -4503,7 +4494,14 @@ its legibility requirement and the measurement that gates it. **None of it is
 scheduled**; an entry marked *shipped* has landed and its normative rules now
 live in §2–§4.
 
-#### Graze and Danger Multiplier — ranked 10 (highest), High priority — **shipped**
+#### Graze and Danger Multiplier — ranked 10 (highest), High priority — **shipped, then retired**
+
+> **Retired (AH-0MX5BJWVE008B7W1):** the player-facing danger multiplier — score
+> multiplier, `DANGER ×N` tacho, spark fan and pitch cue — has been **removed**.
+> Kill score is the plain base award again, and the near-miss rule survives only
+> as a promo-recording signal (§4.5 *Near-miss (graze) recording signal*). The
+> proposal below is retained as historical rationale only; it no longer
+> describes live behaviour.
 
 **Work item:** Graze and Danger Multiplier: reward near-miss dodging with score
 (AH-0MWL7ORK8007LXJI). **Landed:** the normative rules (band, once-per-pass
@@ -4792,7 +4790,7 @@ bad — it means "not now, and here is what would change that".
 
 | Rank | Mechanic | Disposition | Destination |
 |-----:|----------|-------------|-------------|
-| 10 | Graze and Danger Multiplier | **accepted — High** | AH-0MWL7ORK8007LXJI |
+| 10 | Graze and Danger Multiplier | **shipped, then retired** (AH-0MX5BJWVE008B7W1) | AH-0MWL7ORK8007LXJI |
 | 9 | Manual Overdrive (panic button) | rejected | this appendix |
 | 8 | Weapon evolutions | **accepted — Medium** | AH-0MWL7OWPF003E4TP |
 | 7 | Anomaly (elite) enemies | **accepted — Medium** | AH-0MWL7P1AO003LKXT |

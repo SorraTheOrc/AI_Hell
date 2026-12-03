@@ -61,6 +61,7 @@ import type {
   IntensityArcConfig,
   IntensityArcPlanWindow,
 } from './intensity-arc.mjs';
+import { renderOtioDocument } from './otio-write.mjs';
 
 /** Repository root, resolved from this test file rather than `cwd`. */
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -400,6 +401,9 @@ describe('intensity arc config defaults (AH-0MWPD4QRO007WMJ1)', () => {
       'fadeSeconds',
       'minWindowSeconds',
       'sampleRateHz',
+      // Added by AH-0MX5BJWVE008B7W1: the seeded per-selection A/C strategy
+      // input lives on this same single config object.
+      'seed',
     ]);
   });
 
@@ -1215,5 +1219,79 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     expect(totals.renderedSeconds).toBeCloseTo(ARC_RENDERED_TOTAL_SECONDS, 6);
     // A zero nudge leaves the cuts on the plateau boundaries.
     expect(plan.find((cut) => cut.band === 'medium')!.inSeconds).toBe(0);
+  });
+});
+
+describe('seeded per-selection A/C promo planning (AH-0MX5BJWVE008B7W1 AC6)', () => {
+  /** The committed near-miss-mix capture (sparse then dense halves per band). */
+  const mixedCapture = () => fixtureCapture('nearmiss-mix');
+
+  it('a single promo mixes both strategies across its windows (default seed)', () => {
+    const plan = planIntensityArc([mixedCapture()]);
+    const strategies = new Set(plan.map((cut) => cut.strategy));
+    expect(strategies.has('A')).toBe(true);
+    expect(strategies.has('C')).toBe(true);
+    // Every window carries a strategy so the mix is auditable.
+    expect(plan.every((cut) => cut.strategy === 'A' || cut.strategy === 'C')).toBe(true);
+  });
+
+  it('strategy C cuts the densest near-miss slice; A cuts from the band start', () => {
+    // A seed whose first four opportunities are all A (7) vs the default mix.
+    const allA = planIntensityArc([mixedCapture()], {
+      ...DEFAULT_INTENSITY_ARC_CONFIG,
+      seed: 7,
+    });
+    const mixed = planIntensityArc([mixedCapture()]);
+    const aHigh = allA.find((cut) => cut.band === 'high');
+    const cHigh = mixed.find((cut) => cut.band === "high" && cut.strategy === "C");
+    expect(aHigh?.strategy).toBe('A');
+    expect(cHigh?.strategy).toBe('C');
+    // The dense half sits later in each band, so C's in-point moves into it.
+    expect(cHigh!.inSeconds).toBeGreaterThan(aHigh!.inSeconds);
+    expect(cHigh!.nearMissDensity).toBeGreaterThanOrEqual(aHigh!.nearMissDensity);
+  });
+
+  it('the same seed is byte-identical; a different seed changes the mix', () => {
+    const config = { ...DEFAULT_INTENSITY_ARC_CONFIG, seed: 20261201 };
+    const first = renderOtioDocument(planIntensityArc([mixedCapture()], config));
+    const second = renderOtioDocument(planIntensityArc([mixedCapture()], config));
+    expect(second.text).toBe(first.text);
+
+    const other = renderOtioDocument(
+      planIntensityArc([mixedCapture()], { ...config, seed: 7 }),
+    );
+    expect(other.text).not.toBe(first.text);
+  });
+
+  it('skips a capture series without near-miss samples with a warning, not a failure', () => {
+    const validSeries = readFileSync(fixturePath('nearmiss-mix.action.jsonl'), 'utf8');
+    const anchor = readFileSync(fixturePath('nearmiss-mix.capture.json'), 'utf8');
+    // Strip the near-miss field from a capture recorded before the signal.
+    const legacy = readFileSync(fixturePath('plateaus.action.jsonl'), 'utf8')
+      .split('\n')
+      .filter((line) => line.trim().length > 0)
+      .map((line) => {
+        const record = JSON.parse(line) as Record<string, unknown>;
+        if (Array.isArray(record.categories)) return line;
+        delete record.nearMisses;
+        return JSON.stringify(record);
+      })
+      .join('\n');
+
+    const warnings: string[] = [];
+    const { captures, skipped } = loadIntensityCorpus(['nearmiss-mix', 'legacy'], {
+      readFile: (fileName) => {
+        if (fileName === 'nearmiss-mix.action.jsonl') return validSeries;
+        if (fileName === 'legacy.action.jsonl') return legacy;
+        if (fileName.endsWith('.capture.json')) return anchor;
+        throw new Error(`unexpected read ${fileName}`);
+      },
+      warn: (message) => warnings.push(message),
+    });
+
+    expect(captures.map((capture) => capture.stem)).toContain('nearmiss-mix');
+    expect(captures.some((capture) => capture.stem === 'legacy')).toBe(false);
+    expect(skipped.some((entry) => entry.reason === 'missing-near-miss')).toBe(true);
+    expect(warnings.some((message) => /near-miss/i.test(message))).toBe(true);
   });
 });

@@ -95,6 +95,23 @@ export const FIXTURE_PLATEAUS = Object.freeze({
     { fromT: 0, toT: 8000, intensity: 0.46 },
     { fromT: 8000, toT: 19000, intensity: 0.7 },
   ]),
+  /**
+   * All four bands, each split into a near-miss-**sparse** first half and a
+   * near-miss-**dense** second half (same intensity, so both halves stay in the
+   * same band). Strategy A cuts from the band start (sparse); strategy C cuts
+   * the densest slice (dense) — so A and C visibly diverge on this capture
+   * (AH-0MX5BJWVE008B7W1).
+   */
+  'nearmiss-mix': Object.freeze([
+    { fromT: 0, toT: 3500, intensity: 0.46, nearMisses: 0 },
+    { fromT: 3500, toT: 8000, intensity: 0.46, nearMisses: 4 },
+    { fromT: 8000, toT: 11500, intensity: 0.6, nearMisses: 0 },
+    { fromT: 11500, toT: 16000, intensity: 0.6, nearMisses: 4 },
+    { fromT: 16000, toT: 21500, intensity: 0.7, nearMisses: 0 },
+    { fromT: 21500, toT: 27000, intensity: 0.7, nearMisses: 4 },
+    { fromT: 27000, toT: 32000, intensity: 0.82, nearMisses: 0 },
+    { fromT: 32000, toT: 38000, intensity: 0.82, nearMisses: 4 },
+  ]),
 });
 
 /**
@@ -162,6 +179,16 @@ export const INTENSITY_ARC_FIXTURE_CASES = Object.freeze([
       captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 60000 + 3500,
     },
   },
+  {
+    name: 'nearmiss-mix',
+    plateaus: FIXTURE_PLATEAUS['nearmiss-mix'],
+    anchor: {
+      runStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 120000,
+      // A short warm-up offset keeps every band comfortably above its target
+      // once the pre-capture samples are trimmed off the video timeline.
+      captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 120000 + 500,
+    },
+  },
 ]);
 
 /** An empty per-category breakdown, keyed exactly like the series header. */
@@ -209,6 +236,14 @@ function assertPlateaus(plateaus) {
     if (plateau.intensity < 0 || plateau.intensity >= 1) {
       throw new TypeError(`${label}.intensity must be in [0, 1) (got ${plateau.intensity}).`);
     }
+    if (
+      plateau.nearMisses !== undefined &&
+      (!Number.isFinite(plateau.nearMisses) || plateau.nearMisses < 0)
+    ) {
+      throw new TypeError(
+        `${label}.nearMisses must be a non-negative finite number when present (got ${plateau.nearMisses}).`,
+      );
+    }
     previousTo = plateau.toT;
   });
 }
@@ -254,6 +289,9 @@ export function buildPlateauSamples(plateaus, options = {}) {
       smoothed: scores.smoothed,
       burstiness: scores.burstiness,
       breakdown: emptyBreakdown(),
+      // Every recorded sample carries a near-miss count (0 when the plateau
+      // has none): 0 is *present* near-miss data, distinct from absent.
+      nearMisses: Number(plateau.nearMisses ?? 0),
     };
     if (!omitIntensity) actionIntensity.intensity = scores.intensity;
     for (let index = 0; index < count; index += 1) {

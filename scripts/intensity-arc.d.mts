@@ -41,6 +41,12 @@ export interface IntensityArcConfig {
    * in seconds (0.25 s = 2.5 samples at 10 Hz).
    */
   edgeNudgeSeconds: number;
+  /**
+   * Seed for the deterministic per-selection A/C strategy choice
+   * (AH-0MX5BJWVE008B7W1 Q3). Fixed default, overridable, recorded in the
+   * `.otio` metadata.
+   */
+  seed: number;
 }
 
 /** One parsed series sample line (`docs/dev/action-intensity.md` §7.2). */
@@ -55,6 +61,8 @@ export interface IntensityArcSample {
   smoothed: number;
   burstiness: number;
   breakdown: Record<string, number>;
+  /** Near misses since the previous recorded sample (optional, additive). */
+  nearMisses?: number;
   [field: string]: unknown;
 }
 
@@ -102,6 +110,7 @@ export interface IntensityArcSkippedCapture {
     | 'malformed-series'
     | 'header-only'
     | 'sample-less'
+    | 'missing-near-miss'
     | 'missing-anchor'
     | 'malformed-anchor'
     | 'approximate-anchor';
@@ -139,6 +148,10 @@ export interface IntensityArcPlanWindow {
   durationSeconds: number;
   /** In point, in seconds on the source clip's video timeline (alias of `inSeconds`). */
   videoTimeSeconds: number;
+  /** Which seeded strategy selected this window: A (intensity-led) or C (near-miss-led). */
+  strategy: 'A' | 'C';
+  /** Near-miss density of the chosen slice (near misses per second). */
+  nearMissDensity: number;
   /**
    * The whole source clip's known footage extent, in seconds on its video
    * timeline: the video time of the capture's last series sample. The `.otio`
@@ -207,6 +220,17 @@ export function bandContains(
   band: Pick<IntensityArcBand, 'min' | 'max'>,
   intensity: number,
 ): boolean;
+
+/** The near-miss count of one sample, or `undefined` when it has none. */
+export function sampleNearMisses(sample: { nearMisses?: unknown }): number | undefined;
+
+/** True when at least one sample carries a usable near-miss count. */
+export function hasNearMissSamples(
+  samples: ReadonlyArray<{ nearMisses?: unknown }>,
+): boolean;
+
+/** The deterministic seeded A/C strategy for one selection opportunity. */
+export function selectionStrategy(seed: number, opportunity: number): 'A' | 'C';
 
 /** Map series time to video time (`t − offsetMs`, clamped at 0). */
 export function videoTimeMs(t: number, offsetMs: number): number;

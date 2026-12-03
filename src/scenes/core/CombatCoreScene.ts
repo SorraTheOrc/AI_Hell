@@ -340,18 +340,19 @@ export class CombatCoreScene<
   protected playerBullets: PlayerBullet[] = [];
 
   /**
-   * The run-scoped graze band / danger multiplier state machine
-   * (AH-0MWL7ORK8007LXJI). Declared once here and fed by the shared collision
-   * pipeline in `CombatScene._resolveGrazePass`, so the game and every gym
-   * resolve the identical band, tiers and decay (gym↔game parity,
-   * AH-0MUGZDTFX004RBD1). Score-only: nothing else in a run reads it.
+   * The run-scoped near-miss (graze) band state machine (AH-0MX5BJWVE008B7W1;
+   * retained from AH-0MWL7ORK8007LXJI). Declared once here and fed by the
+   * shared collision pipeline in `CombatScene._resolveGrazePass`, so the game
+   * and every gym resolve the identical band and credit (gym↔game parity,
+   * AH-0MUGZDTFX004RBD1). Player-invisible: it feeds only the promo recording
+   * path, never score, HUD or audio.
    */
   protected readonly grazeTracker = new GrazeTracker();
 
   /**
-   * The shared graze / danger-multiplier tracker for this run. Exposed so a
-   * scene (the campaign HUD) and the parity tests can read the same state the
-   * shared pass writes — never a scene-local copy.
+   * The shared near-miss tracker for this run. Exposed so the recording seam
+   * and the parity tests can read the same state the shared pass writes —
+   * never a scene-local copy.
    */
   getGrazeTracker(): GrazeTracker {
     return this.grazeTracker;
@@ -1493,11 +1494,6 @@ export class CombatCoreScene<
     // 1× otherwise). The teleport sequence itself was advanced above at real
     // time, and the beat clock below stays real so audio/exposions do not stall.
     const wdt = dt * this.teleportTimeScale();
-    // Advance the danger-multiplier decay clock before anything else so the
-    // chain loses a tier exactly `GRAZE_DECAY_SECONDS` after the last graze —
-    // in the game and every gym, since this is the one shared player step
-    // (AH-0MWL7ORK8007LXJI AC4).
-    this.grazeTracker.update(wdt);
     const player = this.getPlayer();
     if (!player) {
       // Collector drones keep flying even while the ship is respawning: they
@@ -2763,8 +2759,8 @@ export class CombatCoreScene<
     // (AH-0MV01G4NL009JK92): game and gyms pulse identically, and the reset
     // re-anchors the hum's beat to the new run start.
     setThrusterBeatClock(this.beatClock);
-    // A run starts at ×1 with no grazes and no stale per-object credit
-    // (AH-0MWL7ORK8007LXJI AC4/AC7).
+    // A run starts with no near misses and no stale per-object credit
+    // (AH-0MX5BJWVE008B7W1).
     this.grazeTracker.reset();
     // Bind the registry to this scene's live player store, then reset both
     // the timing state and the level store together (AC6). The dynamic

@@ -169,10 +169,14 @@ Every clip exports two artefacts alongside the WebM (basename-matched, e.g.
   ticks: a self-describing header (`schemaVersion`, `runSeed`,
   `sampleRateHz`, `categories`) plus one line per recorded action-intensity
   sample (`t` = real ms since run start, from each tick's own `recordedAt`
-  clock — see §7.2; `tick`, the four scores, the breakdown). It is
-  **byte-for-byte compatible** with
-  `src/scenes/core/actionIntensitySerialiser.ts` (the parity is asserted by
-  `scripts/capture-gameplay.test.ts`) — no format is forked.
+  clock — see §7.2; `tick`, the four scores, the breakdown, and — on new
+  captures — the additive optional **`nearMisses`** count since the previous
+  sample). The near-miss measure is the retired danger multiplier's surviving
+  signal: it is recorded for promo planning only and is never shown to the
+  player (AH-0MX5BJWVE008B7W1). A series recorded before the field existed has
+  no `nearMisses` key (absent, not zero). It is **byte-for-byte compatible**
+  with `src/scenes/core/actionIntensitySerialiser.ts` (the parity is asserted
+  by `scripts/capture-gameplay.test.ts`) — no format is forked.
 - **`<stem>.capture.json`** — the §7.5 join anchor:
   `{ schemaVersion, kind: 'capture-join-anchor', captureStartedAtEpochMs,
   runStartedAtEpochMs, offsetMs, approximate }`. `offsetMs =
@@ -254,8 +258,9 @@ Cuts land on local `smoothed` minima within 0.25 s of the planned edge, so a cut
 never falls mid-spike, and no footage is used twice.
 
 **What drops out.** Only captures with a usable series take part: a capture with
-no `<stem>.action.jsonl`, a header-only or sample-less series, or a missing or
-`approximate` `<stem>.capture.json` is skipped with **one warning** each. A run
+no `<stem>.action.jsonl`, a header-only or sample-less series, a series with **no
+near-miss samples** (recorded before the signal), or a missing or `approximate`
+`<stem>.capture.json` is skipped with **one warning** each. A run
 in which nothing usable remains fails with an actionable error, and a band the
 footage cannot fill (a shortfall) fails naming the band, the required seconds
 and the longest window available — never a silently shorter arc. Clip order is
