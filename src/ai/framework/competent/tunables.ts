@@ -430,6 +430,27 @@ export interface CompetentBotTunables {
    */
   holdFireLineRadiusPx: number;
 
+  // ── Fire discipline (AH-0MX5DHSYB004ZYXR) ─────────────────────
+  /**
+   * Whether the demo/attract bot holds its fire unless a live target is on its
+   * firing line — the 2026-11-25 "never fire at nothing" discipline
+   * (AH-0MWPOET5A002IPTP), now a tunable.
+   *
+   * Off (the shipped default): the bot fires on the same automatic beat a
+   * player holding the trigger gets, even while it collects, evades or
+   * repositions — shots into empty space are accepted. On: the shared
+   * `hasFireLine` gate suppresses the bot's auto-fire unless a live body is
+   * ahead of the muzzle, inside the active weapon's reach, and on the shot's
+   * line (reach-aware, torus-aware). The beat clock keeps advancing while
+   * fire is withheld either way.
+   *
+   * The scene reads this field through the single `botFireAllowed` seam
+   * (`CombatCoreScene.botFireAllowedByTuning`), so `PlayScene` (demo),
+   * `GymBotTuning` and the headless arena cannot diverge. The compiled factory
+   * default is off so the shipped behaviour is fire-like-a-player.
+   */
+  fireDisciplineEnabled: boolean;
+
   // ── Reverse thruster (AH-0MV1J0OHP0072XA5) ──────────────────────
   /** Whether the bot may use reverse thrust to brake (AC1). */
   reverseBrakeEnabled: boolean;
@@ -602,6 +623,11 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   holdFireEnabled: false,
   holdFireHorizonSeconds: 1,
   holdFireLineRadiusPx: 14,
+
+  // Fire like a player by default (AH-0MX5DHSYB004ZYXR). The 2026-11-25
+  // fire-discipline gate is now opt-in; enabling it restores the
+  // `hasFireLine` hold-fire posture unchanged.
+  fireDisciplineEnabled: false,
 
   reverseBrakeEnabled: true,
   reverseImminentOvershootGap: 36, // 2 × collectArrivalRadius (18)

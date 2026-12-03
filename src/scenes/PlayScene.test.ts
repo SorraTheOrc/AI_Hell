@@ -103,6 +103,12 @@ import {
   WAVE_TIMEOUT_EXPLOSION_SCALE,
 } from './PlayScene';
 import { DEFAULT_CONFIG } from '../core/config';
+import {
+  getCurrentBotTuningConfig,
+  resetBotTuningStore,
+  saveBotTuningAs,
+} from '../core/botTuningStore';
+import { coerceTuningValues } from '../ai/tuningFields';
 import { DEFAULT_ENEMY_CONFIGS } from '../core/configDefaults';
 import { RUN_ENDED_EVENT } from '../core/runEndedSignal';
 import {
@@ -6146,6 +6152,25 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
       expect(scene.isDemoMode()).toBe(true);
       scene.setDemoMode(false);
       expect(scene.isDemoMode()).toBe(false);
+    });
+
+    it('AC2 — the demo bot reads the fire-discipline field; the shipped Default is off (AH-0MX5DHSYB004ZYXR)', async () => {
+      resetBotTuningStore();
+      const scene = await bootDemoGame();
+      scene.scene.start('PlayScene', { demo: true });
+      await advanceGame(scene.game, 50);
+      expect(scene.isDemoMode()).toBe(true);
+      // Shipped Default: off -> fire like a player holding the trigger.
+      expect(scene.isDemoFireDisciplineEnabled()).toBe(false);
+
+      // Saving a preset with the field on makes the next demo run apply it.
+      const values = coerceTuningValues(getCurrentBotTuningConfig().values);
+      values.competent.fireDisciplineEnabled = true;
+      saveBotTuningAs('Gate On', values);
+      scene.scene.start('PlayScene', { demo: true });
+      await advanceGame(scene.game, 50);
+      expect(scene.isDemoFireDisciplineEnabled()).toBe(true);
+      resetBotTuningStore();
     });
   });
 

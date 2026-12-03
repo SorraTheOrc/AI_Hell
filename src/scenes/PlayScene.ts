@@ -234,7 +234,7 @@ import type {
 } from '../utils/weaponEvolutions';
 import type { WasdKeysLike } from '../utils/input';
 import type { ControlInput } from '../utils/movementModel';
-import { createCompetentBotBrain, hasFireLine } from '../ai/framework';
+import { createCompetentBotBrain } from '../ai/framework';
 import { notifyAimHit } from '../ai/aimHit';
 import { buildBotSnapshot } from '../ai/botSnapshot';
 import {
@@ -752,6 +752,14 @@ export class PlayScene extends CombatScene<
    * sessions never consult the tuning store.
    */
   private appliedBotTuningName: string | null = null;
+
+  /**
+   * The resolved fire-discipline field of the bot-tuning configuration the
+   * current demo run flies (AH-0MX5DHSYB004ZYXR). `false` (the shipped
+   * default) means fire like a player; `true` restores the 2026-11-25
+   * `hasFireLine` hold-fire gate. Always `false` outside demo mode.
+   */
+  private botFireDisciplineEnabled = false;
 
   /**
    * The dev-gated **promo scenario** this run was started from
@@ -5041,29 +5049,23 @@ export class PlayScene extends CombatScene<
   }
 
   /**
-   * Fire discipline for the demo bot (AH-0MWPOET5A002IPTP · fire-discipline
-   * remediation). The shared auto-fire fires along the committed facing with
-   * no aim gate, so a bot that is collecting, evading or repositioning would
-   * keep shooting into empty space. The gate asks the **one** shared
-   * {@link hasFireLine} predicate whether a live target lies inside the active
-   * weapon's reach on the ship's firing line; only then may it fire.
+   * Fire discipline for the demo bot (AH-0MWPOET5A002IPTP, reshaped by
+   * AH-0MX5DHSYB004ZYXR). The tuning field the run flies
+   * (`fireDisciplineEnabled`) decides the posture through the one shared
+   * {@link CombatCoreScene.botFireAllowedByTuning} seam:
    *
-   * Targets are the same set the shared hitscan path may intercept
-   * ({@link getHitscanTargets}: enemies, asteroids, boss, mini-boss), measured
-   * on the torus the ship wraps on. Human sessions and non-demo runs return
-   * `true`, so the real-input game is byte-for-byte unchanged.
+   * - **off** (the shipped default) → fire like a player, unconditionally on
+   *   the shared beat, even into empty space while the bot collects, evades or
+   *   repositions;
+   * - **on** → the shared `hasFireLine` gate: fire only when a live target lies
+   *   inside the active weapon's reach on the ship's firing line.
+   *
+   * Human sessions and non-demo runs return `true`, so the real-input game is
+   * byte-for-byte unchanged.
    */
   protected override botFireAllowed(): boolean {
     if (!this.demoMode) return true;
-    const player = this.getPlayer();
-    if (!player) return true;
-    return hasFireLine({
-      origin: { x: player.x, y: player.y },
-      heading: player.getHeading(),
-      weaponRange: player.getEffectiveWeaponRange(),
-      targets: this.getHitscanTargets(),
-      world: { width: GAME_WIDTH, height: GAME_HEIGHT },
-    });
+    return this.botFireAllowedByTuning(this.botFireDisciplineEnabled);
   }
 
   /**
@@ -5095,6 +5097,7 @@ export class PlayScene extends CombatScene<
       : getCurrentBotTuningConfig();
     this.appliedBotTuningName = config.name;
     const values = coerceTuningValues(config.values);
+    this.botFireDisciplineEnabled = values.competent['fireDisciplineEnabled'] === true;
     this.botBrain = createCompetentBotBrain({ tunables: toCompetentOverrides(values) });
     this.botGovernor = new BotInputGovernor(toHumanOverrides(values));
   }
@@ -5105,6 +5108,17 @@ export class PlayScene extends CombatScene<
    */
   getBotTuningConfigName(): string | null {
     return this.appliedBotTuningName;
+  }
+
+  /**
+   * Whether the current demo run flies the fire-discipline gate
+   * (`fireDisciplineEnabled`, AH-0MX5DHSYB004ZYXR). `false` (the shipped
+   * default) means fire like a player. Always `false` outside demo mode —
+   * human sessions never read the tuning store. Exposed as a test/telemetry
+   * seam beside {@link getBotTuningConfigName}.
+   */
+  isDemoFireDisciplineEnabled(): boolean {
+    return this.demoMode && this.botFireDisciplineEnabled;
   }
 
   /** The live demo bot governor (test/telemetry seam, AH-0MV6MFDYG001E6PL). */

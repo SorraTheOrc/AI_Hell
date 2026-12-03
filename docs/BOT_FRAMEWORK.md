@@ -1102,66 +1102,97 @@ The posture is therefore a **prediction**, not a tuning preference.
   `holdFireLineRadiusPx` are ordinary live sliders
   ([section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)).
 
-### 9.14 Fire discipline: never fire at nothing (AH-0MWPOET5A002IPTP)
+### 9.14 Fire discipline: a tunable, shipped off (fire like a player) (AH-0MX5DHSYB004ZYXR)
 
-The hold-station posture (§9.13) stopped the bot driving while it engaged, but
-a later play-test rejected the result from the other side of the same problem:
+> **This section was reshaped by AH-0MX5DHSYB004ZYXR.** The discipline below was
+> introduced by AH-0MWPOET5A002IPTP (2026-11-25) as the shipped default. A later
+> producer play-test reversed that default (2026-12-02): *"It seems like the bot
+> is firing its weapons at will. They should fire automatically just as the
+> players do."* The gate now rides the bot-tuning field `fireDisciplineEnabled`,
+> **off by default**, so the demo/attract bot fires on the same automatic beat a
+> player holding the trigger gets. Turning the field on restores the 2026-11-25
+> behaviour unchanged. The reversal is recorded deliberately rather than
+> silently flipped.
+
+The hold-station posture (§9.13) stopped the bot driving while it engaged. The
+same producer session then rejected the result from the other side:
 
 > "The bot will sometimes appear to be firing at nothing. It should be aware of
 > the range of its weapons … The ship should never be firing away from targets,
 > unless maneuvering for a defined purpose." — producer audit rejection,
 > 2026-11-25
 
-The cause is structural. The player **auto-fires along its committed facing**
+The cause was structural. The player **auto-fires along its committed facing**
 (`CombatCoreScene._autoFire` → `player.tryFire`) with no aim gate, which is the
-intended "hold the trigger" feel for a human. A bot that is collecting,
-evading or repositioning points its nose away from every target for much of a
-run, so the unconditional trigger keeps shooting into empty space. Separately,
-the fire solution judged a shot only by **time** against the horizon, never by
-the active weapon's **reach**, so the hold-station posture could hold at
-`engagementRange` (140 px) with a short-reach weapon (Rapid ≈ 131 px) and fire
-at nothing.
+intended "hold the trigger" feel for a human. A bot that is collecting, evading
+or repositioning points its nose away from every target for much of a run, so the
+unconditional trigger keeps shooting into empty space. Separately, the fire
+solution judged a shot only by **time** against the horizon, never by the active
+weapon's **reach**, so the hold-station posture could hold at `engagementRange`
+(140 px) with a short-reach weapon (Rapid ≈ 131 px) and fire at nothing.
 
-- **Weapon-range awareness.** `Player.getEffectiveWeaponRange()` derives the
-  ship's reach from the live active loadout — `PLAYER_BULLET_SPEED ×
-  bulletLifetime` for a travelling shot, `hitscan.length` for a beam,
-  `aoe.projectileSpeed × bulletLifetime` for a random-detonation AOE and the
-  effect radius for an instant AOE — and takes the **farthest** active weapon
-  (the ship fires them all together). It is carried on the snapshot seam as
-  `BotPlayer.weaponRange` (the `shotSpeed` precedent), so `src/ai` never
-  hard-codes a weapon constant. `evaluateFireSolution` / `resolveFireSolution`
-  report `inRange` and only count a shot as a hit inside that reach; the
-  hold-station posture and the line-of-fire target preference require it. A
-  snapshot **without** a range (`0`/absent) disables the gate and reproduces
-  the pre-change time-of-flight-only judgement byte-for-byte, which is what
-  keeps the pinned accuracy/oscillation fixtures unchanged.
+The 2026-11-25 fix is now the **opt-in** `fireDisciplineEnabled` field:
+
+- **Shipped default: off — fire like a player.** The bot's auto-fire runs
+  unconditionally on the shared beat, exactly as a human holding the trigger.
+  Shots into empty space while it collects, evades or repositions are accepted
+  (that is what the human path does). `PlayScene` (demo), the promo capture and
+  `GymBotTuning` all resolve the field and apply the one shared rule.
+- **On — the 2026-11-25 discipline.** The shared `hasFireLine` gate suppresses
+  the bot's auto-fire unless a live target is on its line, with the reach
+  awareness and torus handling described below.
+- **Weapon-range awareness (used by the gate when on).**
+  `Player.getEffectiveWeaponRange()` derives the ship's reach from the live
+  active loadout — `PLAYER_BULLET_SPEED × bulletLifetime` for a travelling shot,
+  `hitscan.length` for a beam, `aoe.projectileSpeed × bulletLifetime` for a
+  random-detonation AOE and the effect radius for an instant AOE — and takes the
+  **farthest** active weapon (the ship fires them all together). It is carried
+  on the snapshot seam as `BotPlayer.weaponRange` (the `shotSpeed` precedent), so
+  `src/ai` never hard-codes a weapon constant. `evaluateFireSolution` /
+  `resolveFireSolution` report `inRange` and only count a shot as a hit inside
+  that reach; the hold-station posture and the line-of-fire target preference
+  require it. A snapshot **without** a range (`0`/absent) disables the gate and
+  reproduces the pre-change time-of-flight-only judgement byte-for-byte.
 - **The fire-line gate (`src/ai/framework/competent/fireLine.ts`).**
-  `hasFireLine` is the single definition of "this shot has a target": a live
-  body lies **ahead of the muzzle**, inside the weapon's reach, and close
-  enough to the shot's ray that the body and the bullet would meet
-  (perpendicular offset ≤ the body's hit radius + `BOT_FIRE_LINE_RADIUS_PX`,
-  the shared bullet radius). It is torus-aware and pure.
-- **One shared scene hook.** `CombatCoreScene.botFireAllowed()` defaults to
-  `true` (a scene with no bot, and every human session, is unchanged). A
-  bot-bearing scene overrides it with `hasFireLine` over the same targets the
-  shared hitscan path intercepts — `PlayScene` in demo mode and `GymBotTuning`
-  — so the game and the bot gym cannot diverge. When it returns `false` the
-  shared player step spawns no bullets, muzzle flashes or fire cues, exactly
-  like the run-end suppression, and the beat clock keeps advancing so the
-  beat-modulated hum and explosion grid do not stall. A held shot resumes on
-  the first tick the nose finds a target in reach.
+  `hasFireLine` is the single definition of "this shot has a target": a live body
+  lies **ahead of the muzzle**, inside the weapon's reach, and close enough to
+  the shot's ray that the body and the bullet would meet (perpendicular offset ≤
+  the body's hit radius + `BOT_FIRE_LINE_RADIUS_PX`, the shared bullet radius).
+  It is torus-aware and pure.
+- **One shared seam.** `CombatCoreScene.botFireAllowedByTuning(enabled)` is the
+  single decision both bot scenes call: `enabled === false` → fire like a player;
+  `enabled === true` → `CombatCoreScene.botHasFireLine()` (the shared
+  `hasFireLine` over the same targets the shared hitscan path intercepts).
+  `PlayScene` (demo mode) and `GymBotTuning` resolve the field and call it, so the
+  game, the promo capture and the bot gym cannot diverge. When the gate withholds
+  fire the shared player step spawns no bullets, muzzle flashes or fire cues,
+  exactly like the run-end suppression, and the beat clock keeps advancing so the
+  beat-modulated hum and explosion grid do not stall. A held shot resumes on the
+  first tick the nose finds a target in reach. The base `botFireAllowed()` hook
+  still defaults to `true` for scenes with no bot, and a human session keeps the
+  unconditional trigger (`playerFireSuppressed` is untouched).
 - **Measurement.** `src/ai/eval/fireDiscipline.test.ts` flies the documented
-  accuracy matrix (5 movement classes × seeds 1/7/42 × 1 800 ticks) twice —
-  gate off (the shipped unconditional trigger) and gate on — and reports
-  shots fired / hits / hit rate / **shots-at-nothing** per arm. The gate arm
-  fires nothing at nothing, never fires more shots than the ungated arm and
-  keeps at least the ungated hit rate. The arena models the same gate behind
-  the opt-in `ArenaConfig.botFireGate`, so the measurement drives the real
-  predicate rather than a harness-only copy.
-- **Scope boundary.** The gate applies to the demo/attract bot only. A human
-  holding fire keeps the unconditional trigger; a level-resolved loadout can
-  extend the reach, and `hasFireLine` reports `true` when the reach is unknown
-  so an older snapshot or fixture can never be silently silenced.
+  accuracy matrix (5 movement classes × seeds 1/7/42 × 1 800 ticks) twice — the
+  shipped default (gate off) and the opt-in discipline (gate on) — and reports
+  shots fired / hits / hit rate / **shots-at-nothing** per arm. The arena models
+  the opt-in gate behind `ArenaConfig.botFireGate`, whose `false` default is the
+  shipped posture, so the measurement drives the real predicate rather than a
+  harness-only copy. Recorded pooled comparison (same matrix, produced by the
+  harness for this item):
+
+  | Posture (`fireDisciplineEnabled`) | Shots fired | Hits | Hit rate | Shots at nothing |
+  | --- | ---: | ---: | ---: | ---: |
+  | **off — shipped default (fire like a player)** | 1075 | 551 | 0.5126 | 208 |
+  | **on — 2026-11-25 discipline** | 653 | 427 | 0.6539 | 0 |
+
+  The gate-on arm fires nothing at nothing, never fires more shots than the
+  default arm and keeps at least its hit rate. The shipped default deliberately
+  trades that quietness for the player's relentless on-beat cadence.
+- **Scope boundary.** The gate applies to the demo/attract bot only, and only
+  when the tuning field is on. A human holding fire keeps the unconditional
+  trigger; a level-resolved loadout can extend the reach, and `hasFireLine`
+  reports `true` when the reach is unknown so an older snapshot or fixture can
+  never be silently silenced.
 
 ## 10. Testing
 

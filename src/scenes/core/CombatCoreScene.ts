@@ -54,6 +54,8 @@
 import Phaser from 'phaser';
 
 import {
+  GAME_HEIGHT,
+  GAME_WIDTH,
   PLAYER_BULLET_RADIUS,
   PLAYER_BULLET_SPEED,
   PLAYER_RESPAWN_INVULNERABLE,
@@ -66,6 +68,7 @@ import {
   TELEPORT_TUNNEL_LABEL_TEXT,
   TELEPORT_TUNNEL_TRANSIT_START_SECONDS,
 } from '../../core/constants';
+import { hasFireLine } from '../../ai/framework/competent/fireLine';
 import { Player } from '../../entities/Player';
 import { PlayerBullet, createPlayerBullet } from '../../entities/PlayerBullet';
 import type { Mineral } from '../../entities/Mineral';
@@ -1131,12 +1134,18 @@ export class CombatCoreScene<
 
   /**
    * Whether the demo/attract **bot** may auto-fire this frame
-   * (AH-0MWPOET5A002IPTP · fire-discipline remediation). Default `true` — a
-   * scene with no bot (and every human session) keeps firing exactly as
-   * before. A bot-bearing scene overrides this with the shared fire-line
-   * predicate (`hasFireLine`), so the ship only fires when a live target lies
-   * within the active weapon's reach on its firing line, and never "fires at
-   * nothing" while it collects, evades or repositions.
+   * (AH-0MWPOET5A002IPTP · fire-discipline remediation, reshaped by
+   * AH-0MX5DHSYB004ZYXR). Default `true` — a scene with no bot (and every
+   * human session) keeps firing exactly as before.
+   *
+   * The shipped bot fires **like a player**: the shared auto-fire runs
+   * unconditionally on the beat. The 2026-11-25 "never fire at nothing" gate
+   * now rides the bot-tuning field `fireDisciplineEnabled` (shipped off): when
+   * a bot scene resolves that field on it delegates to
+   * {@link CombatCoreScene.botFireAllowedByTuning}, which applies the shared
+   * {@link hasFireLine} predicate. When the field is off the bot fires
+   * unconditionally again, even into empty space while it collects, evades or
+   * repositions.
    *
    * This is deliberately a **separate** hook from
    * {@link CombatCoreScene.playerFireSuppressed}: that one models a finished
@@ -1146,12 +1155,50 @@ export class CombatCoreScene<
    * clock still advances so the beat-modulated hum and explosion grid do not
    * stall — so a held shot never desynchronises the beat.
    *
-   * Gym↔game parity: `PlayScene` (demo mode) and `GymBotTuning` override this
-   * with the **same** shared predicate, so the game and the bot gym cannot
-   * diverge. Scenes without a bot leave it at the default.
+   * Gym↔game parity: `PlayScene` (demo mode) and `GymBotTuning` both resolve
+   * their tuning field and call {@link CombatCoreScene.botFireAllowedByTuning},
+   * so the game and the bot gym cannot diverge. Scenes without a bot leave it
+   * at the default.
    */
   protected botFireAllowed(): boolean {
     return true;
+  }
+
+  /**
+   * Whether the bot's fire has a live target on its firing line — the one
+   * shared {@link hasFireLine} judgement (AH-0MX5DHSYB004ZYXR).
+   *
+   * Targets are the same set the shared hitscan path may intercept
+   * ({@link CombatCoreScene.getHitscanTargets}: enemies, asteroids, boss,
+   * mini-boss), measured on the torus the ship wraps on. A scene with no player
+   * reports `true` (never silence a weapon on missing information).
+   */
+  protected botHasFireLine(): boolean {
+    const player = this.getPlayer();
+    if (!player) return true;
+    return hasFireLine({
+      origin: { x: player.x, y: player.y },
+      heading: player.getHeading(),
+      weaponRange: player.getEffectiveWeaponRange(),
+      targets: this.getHitscanTargets(),
+      world: { width: GAME_WIDTH, height: GAME_HEIGHT },
+    });
+  }
+
+  /**
+   * The single bot fire-discipline decision (AH-0MX5DHSYB004ZYXR).
+   *
+   * `fireDisciplineEnabled` is the bot-tuning field's resolved value:
+   * - **on** → apply the 2026-11-25 discipline through
+   *   {@link CombatCoreScene.botHasFireLine} (the shared `hasFireLine` gate);
+   * - **off** (the shipped default) → fire like a player, unconditionally on
+   *   the shared beat.
+   *
+   * Both `PlayScene` (demo) and `GymBotTuning` call this with their resolved
+   * field, so the game, the promo capture and the bot gym apply one rule.
+   */
+  protected botFireAllowedByTuning(fireDisciplineEnabled: boolean): boolean {
+    return !fireDisciplineEnabled || this.botHasFireLine();
   }
 
   /**

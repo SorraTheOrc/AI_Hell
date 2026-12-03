@@ -71,7 +71,8 @@
           "diversionOpportunityWeight": 0.7,
           "holdFireEnabled": true,
           "holdFireHorizonSeconds": 1,
-          "holdFireLineRadiusPx": 14
+          "holdFireLineRadiusPx": 14,
+          "fireDisciplineEnabled": false
         },
         "human": {
           "reactionTimeMs": 260,
