@@ -163,6 +163,17 @@ import {
 } from '../../core/hangarWar/hexMatchup';
 import { capDropIdsToSlotPool } from '../../powerups/slots';
 import { POWER_UP_CATALOGUE } from '../../powerups/types';
+import {
+  diffWeaponLevelVariables,
+  euclideanOnsetsPerBeat,
+  resolveWeaponDefinition,
+  resolveWeaponPattern,
+  UPGRADE_VARIABLES,
+  WEAPON_UPGRADE_SPECS,
+  type WeaponLevelStats,
+  type WeaponUpgradeVariable,
+} from '../../utils/weaponLevels';
+import type { WeaponDefinition, WeaponId } from '../../utils/weapons';
 
 /** Title rendered by the hangar screen (asserted by tests). */
 export const HANGAR_SCREEN_TITLE = 'HANGAR WAR';
@@ -274,6 +285,13 @@ export interface HangarUnlockRow {
    * off `actionable` would silently blank every mark there.
    */
   matchupHighlighted: boolean;
+  /**
+   * The structured, derived explanation of this weapon and — on the purchase
+   * side only — exactly what its next level changes. `null` on every
+   * non-weapon row, so the renderer stays kind-agnostic (AH-0MX4YBW9Y003F4AS
+   * AC9).
+   */
+  tooltip: HangarWeaponTooltip | null;
 }
 
 /** One hull option in the deployment selector. */
@@ -326,6 +344,12 @@ export interface HangarWeaponOption {
    * (`resolveHexMatchup` over the hex's authored lookup), never re-derived.
    */
   matchupGlyph: MatchupGlyph;
+  /**
+   * The structured explanation of what this weapon does **at its current
+   * level** — no next-level delta and no price, because an owned weapon is
+   * being chosen to fly, not bought (AH-0MX4YBW9Y003F4AS AC3).
+   */
+  tooltip: HangarWeaponTooltip | null;
 }
 
 /** One permanent-modifier option in the deployment selector. */
@@ -1017,6 +1041,15 @@ export function buildHangarUnlockRows(
         upgradePriceLabel: upgrade?.upgradePriceLabel ?? null,
         matchup,
         matchupHighlighted,
+        // A weapon row explains itself and, on the purchase side, its next
+        // step; every other kind stays tooltip-free (AH-0MX4YBW9Y003F4AS AC9).
+        tooltip: entry.kind === 'weapon'
+          ? buildHangarWeaponTooltip(entry, {
+            side: 'purchase',
+            level: upgrade?.level ?? 0,
+            catalogue,
+          })
+          : null,
       };
     });
 }
@@ -1052,6 +1085,7 @@ export function buildHangarWeaponOptions(
 ): HangarWeaponOption[] {
   const loadout = resolveActiveLoadout(payload.hangar);
   const equippedIds = new Set(loadout.startingWeapons);
+  const levels = hangarPermanentLevels(payload.hangar);
   // The verdict comes from the **one** matchup rule over the hex's authored
   // lookup — the selector never re-derives it (AH-0MWL8965R008K588).
   const lookup = target
@@ -1090,6 +1124,12 @@ export function buildHangarWeaponOptions(
       // Every owned weapon is toggleable, so the matchup always applies here.
       matchupHighlighted: true,
       matchupGlyph: matchupGlyphFor(verdict),
+      // The equipped side describes the weapon at its current permanent level
+      // only — this row chooses what to fly, it does not sell an upgrade.
+      tooltip: buildHangarWeaponTooltip(
+        { id },
+        { side: 'equipped', level: currentUpgradeLevel(levels, id), catalogue },
+      ),
     });
   }
   return options;
@@ -1274,6 +1314,249 @@ export function formatSalvageLine(payload: HangarWarPayload): string {
   return `Salvage: ${toCount(payload.hangar.bankedMinerals)} minerals · ${toCount(
     payload.hangar.bankedCores,
   )} cores`;
+}
+
+/** Which side of the hangar a weapon row expresses. */
+export type HangarWeaponTooltipSide = 'purchase' | 'equipped';
+
+/**
+ * One structured weapon-tooltip line.
+ *
+ * `from`/`to` are the **displayed** values resolved from the level maths; `to`
+ * exists only on the purchase side, which is what keeps an equipped tooltip
+ * free of a next-level pitch.
+ */
+export interface HangarWeaponTooltipLine {
+  /** Upgrade-spec label, capability name, or the raw variable name. */
+  readonly label: string;
+  /** The value before the step (purchase) or at the current level (equipped). */
+  readonly from?: number;
+  /** The value after the step — purchase side only. */
+  readonly to?: number;
+}
+
+/**
+ * A weapon row's structured, fully derived explanation.
+ *
+ * Structured rather than one pre-formatted string so the renderer, the tests
+ * and any later consumer (help screen, deploy confirmation) read the same data
+ * without re-deriving a number (AH-0MX4YBW9Y003F4AS AC1).
+ */
+export interface HangarWeaponTooltip {
+  /** Weapon display name from the catalogue. */
+  readonly title: string;
+  /** Catalogue one-line description. */
+  readonly summary: string;
+  /** Derivation-generated explanation lines, in display order. */
+  readonly lines: readonly HangarWeaponTooltipLine[];
+}
+
+/**
+ * The upgrade-label table a tooltip reads its line labels from
+ * ({@link WEAPON_UPGRADE_SPECS} by default). Injectable so a test can prove
+ * the raw-variable-name fallback without editing the shipped specs.
+ */
+export type HangarWeaponTooltipUpgradeLabels = Readonly<
+  Partial<Record<WeaponUpgradeVariable, { readonly label: string }>>
+>;
+
+/** Everything {@link buildHangarWeaponTooltip} needs beside the row. */
+export interface HangarWeaponTooltipOptions {
+  /** Which relationship to the weapon the row expresses. */
+  readonly side: HangarWeaponTooltipSide;
+  /** The row's permanent level (the purchase `from` level). */
+  readonly level: number;
+  /** Catalogue to read name/description/weaponId from. */
+  readonly catalogue?: readonly HangarEntry[];
+  /** Upgrade-spec label table (defaults to `WEAPON_UPGRADE_SPECS`). */
+  readonly upgradeSpecs?: HangarWeaponTooltipUpgradeLabels;
+}
+
+/**
+ * The purchase-side variables a tooltip may claim: exactly those the resolved
+ * `WeaponDefinition` actually consumes, in `UPGRADE_VARIABLES` order. A
+ * variable that moves the raw curve but not the resolved definition
+ * (`bulletspeed`, `damage`, `statusChance`, …) can never be claimed.
+ */
+const HANGAR_TOOLTIP_VARIABLES: readonly WeaponUpgradeVariable[] =
+  UPGRADE_VARIABLES.filter((variable) =>
+    (
+      [
+        'fireRate',
+        'projectileCount',
+        'spreadAngle',
+        'bulletSize',
+        'bulletLifetime',
+        'maxHitPoints',
+        'bounce',
+        'homing',
+        'aoeRadius',
+        'splitCount',
+      ] as readonly WeaponUpgradeVariable[]
+    ).includes(variable),
+  );
+
+/** Rounds a displayed tooltip number to the contract's two decimals. */
+function roundTooltipValue(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * The displayed value of one upgrade variable at a resolved level — what the
+ * player would actually feel, so a step that rounds to no visible change
+ * (a flat projectile plateau, an unchanged Euclidean rung) costs no line.
+ */
+function displayedWeaponValue(
+  variable: WeaponUpgradeVariable,
+  stats: WeaponLevelStats,
+): number {
+  if (variable === 'fireRate') {
+    return roundTooltipValue(
+      euclideanOnsetsPerBeat(
+        resolveWeaponPattern(stats.weaponId, stats.level),
+      ),
+    );
+  }
+  const raw = stats[variable];
+  return WEAPON_UPGRADE_SPECS[variable].discrete
+    ? Math.round(raw)
+    : roundTooltipValue(raw);
+}
+
+/**
+ * Whether a purchase-side variable is observable for this weapon at the two
+ * compared levels — the "never claims a change that is not real" rule.
+ */
+function tooltipVariableApplies(
+  variable: WeaponUpgradeVariable,
+  from: WeaponLevelStats,
+  to: WeaponLevelStats,
+  definition: WeaponDefinition,
+): boolean {
+  switch (variable) {
+    case 'aoeRadius':
+      return definition.aoe !== undefined;
+    case 'homing':
+      return definition.hitscan !== undefined;
+    case 'bounce':
+      return definition.bounce !== undefined;
+    case 'splitCount':
+      return definition.splits !== undefined;
+    case 'maxHitPoints':
+      return definition.maxHitPoints !== undefined;
+    case 'spreadAngle':
+      // The fan only exists once extra projectiles are present.
+      return Math.round(from.projectileCount) > 0
+        || Math.round(to.projectileCount) > 0;
+    default:
+      return true;
+  }
+}
+
+/**
+ * The purchase-side lines: one per upgrade variable whose displayed value
+ * really changes on the next level. A capped weapon states that plainly
+ * instead of inventing an `n → n+1` delta (AC2, AC5).
+ */
+function buildPurchaseWeaponTooltipLines(
+  weaponId: WeaponId,
+  level: number,
+  upgradeSpecs: HangarWeaponTooltipUpgradeLabels,
+): HangarWeaponTooltipLine[] {
+  if (level >= MAX_PERMANENT_LEVEL) {
+    return [{ label: 'No further level' }];
+  }
+  return diffWeaponLevelVariables(
+    weaponId,
+    level,
+    level + 1,
+    HANGAR_TOOLTIP_VARIABLES,
+    { projection: displayedWeaponValue, applies: tooltipVariableApplies },
+  ).map((change) => ({
+    // The upgrade spec supplies the human label; a ladder variable it does
+    // not name falls back to the raw variable name rather than losing a line.
+    label: upgradeSpecs[change.variable]?.label ?? change.variable,
+    from: change.from,
+    to: change.to,
+  }));
+}
+
+/**
+ * The equipped-side lines: what the weapon does at its current level — its
+ * cadence, then every capability descriptor group it actually has, in the
+ * fixed order `bounce`, `splits`, `orbitPods`, `aoe`, `hitscan`. No next-level
+ * delta and no price is ever produced here (AC3).
+ */
+function buildEquippedWeaponTooltipLines(
+  weaponId: WeaponId,
+  level: number,
+): HangarWeaponTooltipLine[] {
+  const definition = resolveWeaponDefinition(weaponId, level);
+  const lines: HangarWeaponTooltipLine[] = [
+    {
+      label: 'Cadence',
+      from: roundTooltipValue(
+        euclideanOnsetsPerBeat(resolveWeaponPattern(weaponId, level)),
+      ),
+    },
+  ];
+  if (definition.bounce !== undefined) {
+    lines.push({ label: 'Bounce', from: definition.bounce });
+  }
+  if (definition.splits !== undefined) {
+    lines.push({ label: 'Split', from: definition.splits });
+  }
+  if (definition.orbit !== undefined) {
+    lines.push({ label: 'Orbit pods', from: definition.orbit.pods });
+  }
+  if (definition.aoe !== undefined) {
+    lines.push({ label: 'Area', from: roundTooltipValue(definition.aoe.radius) });
+  }
+  if (definition.hitscan !== undefined) {
+    lines.push({
+      label: 'Hitscan',
+      from: roundTooltipValue(definition.hitscan.length),
+    });
+  }
+  return lines;
+}
+
+/**
+ * Builds a weapon row's structured tooltip (pure, derived, copy-free).
+ *
+ * The tooltip says what the weapon is and — on the **purchase** side only —
+ * exactly what the next level changes; the **equipped** side describes what
+ * the weapon does at its current level. Every number is resolved from the
+ * level maths and every label from `WEAPON_UPGRADE_SPECS`; no weapon copy is
+ * authored here (AH-0MX4YBW9Y003F4AS AC1–AC5).
+ *
+ * @param row — a row carrying the catalogue entry id; a non-weapon row (hull,
+ *   modifier, power-up, saved build, deploy, restart) or an unknown id yields
+ *   `null`.
+ * @param options — the side, the row's permanent level and the injectable
+ *   catalogue/label tables.
+ * @returns the structured tooltip, or `null` when the row is not a weapon.
+ */
+export function buildHangarWeaponTooltip(
+  row: { readonly id?: string } | null | undefined,
+  options: HangarWeaponTooltipOptions,
+): HangarWeaponTooltip | null {
+  const id = row?.id;
+  if (id === undefined) return null;
+  const catalogue = options.catalogue ?? HANGAR_CATALOGUE;
+  const entry = catalogue.find((candidate) => candidate.id === id);
+  if (entry === undefined || entry.kind !== 'weapon') return null;
+  const level = Number.isFinite(options.level)
+    ? Math.max(0, Math.floor(options.level))
+    : 0;
+  const upgradeSpecs = options.upgradeSpecs ?? WEAPON_UPGRADE_SPECS;
+  return {
+    title: entry.name,
+    summary: entry.description,
+    lines: options.side === 'purchase'
+      ? buildPurchaseWeaponTooltipLines(entry.weaponId, level, upgradeSpecs)
+      : buildEquippedWeaponTooltipLines(entry.weaponId, level),
+  };
 }
 
 /**
