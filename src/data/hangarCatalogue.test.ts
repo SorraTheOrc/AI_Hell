@@ -976,3 +976,173 @@ describe('hangar catalogue — retuning never reprices', () => {
     expect(after).not.toHaveProperty('bulletLifetime');
   });
 });
+
+/**
+ * The producer-approved price/ring ladder for the eleven derived weapons that
+ * are promoted from grant-only to sellable (parent AH-0MWWGFDE1001FW4J, intake
+ * brief 2026-11-25 Q1 = a / Q2 amended / Q3 = a).
+ *
+ * The table is recorded on the parent item with its reasoning **before** this
+ * spec is written; this block re-asserts it row for row so a repricing or ring
+ * move can never land silently. `weight` is deliberately not a fourth authored
+ * column: it is `purchaseWeight(price) = minerals + cores ×
+ * CORE_MINERAL_EQUIVALENT` (`100`, `hangarEconomy.ts`), and the ring-band
+ * invariants below derive it from the authored price.
+ *
+ * RED-FIRST: the eleven economy rows are absent on `dev` until the sibling
+ * "Add sellable weapon ladder rows" lands, so every spec here is a Vitest
+ * `it.fails(...)` — a genuine red witness that `dev` stays green on. The
+ * sibling **flips each wrapper to a plain `it(...)`** once the rows exist.
+ */
+interface PromotedRow {
+  readonly id: WeaponId;
+  readonly minRing: 1 | 2;
+  readonly price: { readonly minerals: number; readonly cores: number };
+}
+
+const PRICE_LADDER: readonly PromotedRow[] = [
+  // ring 1 — entry tier, each at or above `hardened_plating` (180).
+  { id: 'dual', minRing: 1, price: { minerals: 100, cores: 1 } },
+  { id: 'rear_guard', minRing: 1, price: { minerals: 130, cores: 1 } },
+  { id: 'shard_swarm', minRing: 1, price: { minerals: 140, cores: 1 } },
+  { id: 'rapid', minRing: 1, price: { minerals: 110, cores: 2 } },
+  { id: 'heavy_slug', minRing: 1, price: { minerals: 150, cores: 2 } },
+  // ring 2 — each at or above the `magnet` ring-2 anchor (400).
+  { id: 'options', minRing: 2, price: { minerals: 200, cores: 2 } },
+  { id: 'broadside', minRing: 2, price: { minerals: 210, cores: 2 } },
+  { id: 'mortar', minRing: 2, price: { minerals: 220, cores: 2 } },
+  { id: 'railgun', minRing: 2, price: { minerals: 230, cores: 2 } },
+  { id: 'nova', minRing: 2, price: { minerals: 240, cores: 2 } },
+  { id: 'arc', minRing: 2, price: { minerals: 250, cores: 3 } },
+];
+
+/**
+ * The authored economy row and the derived catalogue entry for one promoted
+ * weapon. Fails clearly (never returns a partial) when the ladder row has not
+ * landed yet, so each red-first spec reads as one actionable assertion.
+ */
+function promotedWeapon(
+  id: WeaponId,
+): [WeaponUnlockEconomyRowView, StartingWeaponDefinition] {
+  const economy = weaponUnlockEconomy();
+  const authored = economy[id];
+  expect(authored, `WEAPON_UNLOCK_ECONOMY.${id} must be authored`).toBeDefined();
+
+  const entry = findHangarEntry(id, HANGAR_CATALOGUE);
+  expect(entry, `catalogue entry ${id}`).not.toBeNull();
+  expect(entry!.kind).toBe('weapon');
+  return [authored!, entry as StartingWeaponDefinition];
+}
+
+describe('hangar catalogue — the promoted weapon price ladder (parent AH-0MWWGFDE1001FW4J)', () => {
+  it.fails('re-asserts the producer-approved price/ring table row for row', () => {
+    // All eleven promoted: five ring-1 entry-tier rows and six ring-2 rows.
+    expect(PRICE_LADDER).toHaveLength(11);
+    expect(PRICE_LADDER.filter((row) => row.minRing === 1)).toHaveLength(5);
+    expect(PRICE_LADDER.filter((row) => row.minRing === 2)).toHaveLength(6);
+
+    for (const row of PRICE_LADDER) {
+      const [authored, entry] = promotedWeapon(row.id);
+      // The authored row is exactly the approved table ...
+      expect(authored.price, `${row.id} price`).toEqual(row.price);
+      expect(authored.minRing, `${row.id} minRing`).toBe(row.minRing);
+      // ... never a starter row (every promoted weapon is bought).
+      expect(authored.starter ?? false, `${row.id} starter`).toBe(false);
+      // The derived entry carries the authored economy verbatim and is a real
+      // sale, not the grant-only posture.
+      expect(entry.price, `${row.id} entry price`).toEqual(row.price);
+      expect(entry.minRing, `${row.id} entry minRing`).toBe(row.minRing);
+      expect(isPurchasableEntry(entry), `${row.id} purchasable`).toBe(true);
+    }
+  });
+
+  it.fails('never lets a CSV tuning field reprice a promoted row', () => {
+    for (const { id } of PRICE_LADDER) {
+      const [authored] = promotedWeapon(id);
+      const shipped = WEAPON_CATALOGUE[id];
+
+      // Retune every CSV-derived tuning field the runtime definition carries:
+      // `fireRateMs` is the derived `subdivisions` cadence, plus the range and
+      // pass-through hit-point budget cells.
+      const retuned = {
+        ...shipped,
+        fireRateMs: shipped.fireRateMs * 3,
+        bulletLifetime: shipped.bulletLifetime * 3,
+        maxHitPoints: (shipped.maxHitPoints ?? 0) + 5,
+      };
+      const before = deriveWeaponEntry(shipped) as StartingWeaponDefinition;
+      const after = deriveWeaponEntry(retuned) as StartingWeaponDefinition;
+
+      // The authored economy is the answer before and after tuning ...
+      expect(after.price, `${id} price after retune`).toEqual(authored.price);
+      expect(after.minRing, `${id} minRing after retune`).toBe(authored.minRing);
+      // ... and a designer's retune moves neither price nor ring gate.
+      expect(after.price).toEqual(before.price);
+      expect(after.minRing).toBe(before.minRing);
+
+      // No CSV tuning field is ever copied onto the hangar entry.
+      expect(after).not.toHaveProperty('fireRateMs');
+      expect(after).not.toHaveProperty('subdivisions');
+      expect(after).not.toHaveProperty('bulletLifetime');
+      expect(after).not.toHaveProperty('maxHitPoints');
+    }
+  });
+
+  it.fails('keeps ring-1 rows at or above hardened_plating and ring-2 rows at or above the magnet anchor', () => {
+    const hardened = findHangarEntry('hardened_plating', HANGAR_CATALOGUE);
+    const magnet = findHangarEntry('magnet', HANGAR_CATALOGUE);
+    expect(hardened, 'hardened_plating anchor').not.toBeNull();
+    expect(magnet, 'magnet anchor').not.toBeNull();
+    const ringOneAnchor = purchaseWeight(hardened!.price);
+    const ringTwoAnchor = purchaseWeight(magnet!.price);
+    // The documented anchors: hardened_plating 80/1 (180) and magnet 200/2 (400).
+    expect(ringOneAnchor, 'hardened_plating weight').toBe(180);
+    expect(ringTwoAnchor, 'magnet weight').toBe(400);
+
+    for (const { id, minRing } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      const weight = purchaseWeight(entry.price);
+      if (minRing === 1) {
+        expect(
+          weight,
+          `${id} ring-1 weight ${weight} must be >= hardened_plating ${ringOneAnchor}`,
+        ).toBeGreaterThanOrEqual(ringOneAnchor);
+      } else {
+        expect(
+          weight,
+          `${id} ring-2 weight ${weight} must be >= magnet ${ringTwoAnchor}`,
+        ).toBeGreaterThanOrEqual(ringTwoAnchor);
+      }
+    }
+  });
+
+  it.fails('keeps every promoted row a derived entry, never a hand-authored weapon', () => {
+    for (const { id } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      const shipped = WEAPON_CATALOGUE[id];
+
+      // The entry IS the derivation: same id, same weapon pointer and the
+      // shipped row's own display copy — no hand-authored weapon entry.
+      expect(entry.id, `${id} entry id`).toBe(id);
+      expect(entry.kind).toBe('weapon');
+      expect(entry.weaponId).toBe(id);
+      expect(entry.name, `${id} name from the derivation`).toBe(shipped.name);
+      expect(entry.description, `${id} description from the derivation`).toBe(
+        shipped.description,
+      );
+
+      // Exactly one entry for the weapon: a duplicate hand-authored row would
+      // fail the coverage guard and is never the promotion path.
+      const matches = HANGAR_CATALOGUE.filter(
+        (candidate): candidate is StartingWeaponDefinition =>
+          candidate.kind === 'weapon' && candidate.weaponId === id,
+      );
+      expect(matches, `${id} entry count`).toHaveLength(1);
+
+      // Tuning is never copied onto the entry.
+      expect(entry).not.toHaveProperty('fireRateMs');
+      expect(entry).not.toHaveProperty('bulletLifetime');
+      expect(entry).not.toHaveProperty('maxHitPoints');
+    }
+  });
+});
