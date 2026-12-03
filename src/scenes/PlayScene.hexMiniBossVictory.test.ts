@@ -127,6 +127,10 @@ function warPayload(aggression?: number): HangarWarPayload {
     ...createDefaultPayload(4242),
     ring: createRingState(1, HEX_RING_DEFINITIONS),
   };
+  // This suite drives bare deployments and explicitly owns the weapon it wants
+  // in each test (`ownAWeapon`), so clear the fresh war's auto-equipped drawn
+  // starter (an empty loadout stays legal, AH-0MVZJ6V1J001DA9D).
+  payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
   if (aggression !== undefined) {
     const hex = payload.ring.hexes.find((state) => state.id === TARGET_HEX);
     if (!hex) throw new Error(`fixture hex ${TARGET_HEX} missing from ring 1`);

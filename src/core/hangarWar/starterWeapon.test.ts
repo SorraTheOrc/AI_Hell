@@ -132,7 +132,7 @@ function hangar(overrides: Partial<HangarWithStarter> = {}): HangarWithStarter {
 }
 
 describe('starterWeaponPool — the ring-1 draw pool (AH-0MWWM4YSH00078CI)', () => {
-  it.fails('returns only purchasable ring-1 weapon entries', async () => {
+  it('returns only purchasable ring-1 weapon entries', async () => {
     const { starterWeaponPool } = await starterWeapon();
     const pool = starterWeaponPool(HANGAR_CATALOGUE);
 
@@ -144,13 +144,13 @@ describe('starterWeaponPool — the ring-1 draw pool (AH-0MWWM4YSH00078CI)', () 
     }
   });
 
-  it.fails('includes spread itself (a purchasable ring-1 weapon)', async () => {
+  it('includes spread itself (a purchasable ring-1 weapon)', async () => {
     const { starterWeaponPool } = await starterWeapon();
     const ids = starterWeaponPool(HANGAR_CATALOGUE).map((entry) => entry.id);
     expect(ids).toContain(STARTER_WEAPON_ID);
   });
 
-  it.fails('excludes every grant-only entry', async () => {
+  it('excludes every grant-only entry', async () => {
     const { starterWeaponPool } = await starterWeapon();
     const ids = new Set(
       starterWeaponPool(HANGAR_CATALOGUE).map((entry) => entry.id),
@@ -178,7 +178,7 @@ describe('starterWeaponPool — the ring-1 draw pool (AH-0MWWM4YSH00078CI)', () 
     expect(injectedIds.has('injected_grant_only')).toBe(false);
   });
 
-  it.fails('excludes hulls, modifiers and power-ups', async () => {
+  it('excludes hulls, modifiers and power-ups', async () => {
     const { starterWeaponPool } = await starterWeapon();
     const poolIds = new Set(
       starterWeaponPool(HANGAR_CATALOGUE).map((entry) => entry.id),
@@ -193,7 +193,7 @@ describe('starterWeaponPool — the ring-1 draw pool (AH-0MWWM4YSH00078CI)', () 
     }
   });
 
-  it.fails('picks up a weapon injected through a test catalogue', async () => {
+  it('picks up a weapon injected through a test catalogue', async () => {
     const { starterWeaponPool } = await starterWeapon();
     const injected = weaponEntry({ id: 'injected_laser' });
     const ids = starterWeaponPool([...HANGAR_CATALOGUE, injected]).map(
@@ -203,7 +203,7 @@ describe('starterWeaponPool — the ring-1 draw pool (AH-0MWWM4YSH00078CI)', () 
     expect(ids).toContain('injected_laser');
   });
 
-  it.fails('excludes an injected ring-2 weapon', async () => {
+  it('excludes an injected ring-2 weapon', async () => {
     const { starterWeaponPool } = await starterWeapon();
     const gated = weaponEntry({ id: 'injected_ring2', minRing: 2 });
     const ids = starterWeaponPool([...HANGAR_CATALOGUE, gated]).map(
@@ -214,7 +214,7 @@ describe('starterWeaponPool — the ring-1 draw pool (AH-0MWWM4YSH00078CI)', () 
 });
 
 describe('drawStarterWeaponId — seeded determinism (AH-0MWWM4YSH00078CI)', () => {
-  it.fails('returns the same id for the same seed on repeated calls', async () => {
+  it('returns the same id for the same seed on repeated calls', async () => {
     const { drawStarterWeaponId } = await starterWeapon();
     const seed = 1234;
     const first = drawStarterWeaponId(seed, HANGAR_CATALOGUE);
@@ -222,7 +222,7 @@ describe('drawStarterWeaponId — seeded determinism (AH-0MWWM4YSH00078CI)', () 
     expect(second).toBe(first);
   });
 
-  it.fails('returns the same id from independent calls (fresh catalogue copy)', async () => {
+  it('returns the same id from independent calls (fresh catalogue copy)', async () => {
     const { drawStarterWeaponId } = await starterWeapon();
     const seed = 0x5eed;
     const first = drawStarterWeaponId(seed, HANGAR_CATALOGUE);
@@ -232,7 +232,7 @@ describe('drawStarterWeaponId — seeded determinism (AH-0MWWM4YSH00078CI)', () 
     expect(second).toBe(first);
   });
 
-  it.fails('reaches every eligible id across a 512-seed sweep', async () => {
+  it('reaches every eligible id across a 512-seed sweep', async () => {
     const { drawStarterWeaponId, starterWeaponPool } = await starterWeapon();
     const expected = starterWeaponPool(HANGAR_CATALOGUE)
       .map((entry) => entry.id)
@@ -247,7 +247,7 @@ describe('drawStarterWeaponId — seeded determinism (AH-0MWWM4YSH00078CI)', () 
     expect([...seen].sort()).toEqual(expected);
   });
 
-  it.fails('always returns the only eligible entry of a single-entry catalogue', async () => {
+  it('always returns the only eligible entry of a single-entry catalogue', async () => {
     const { drawStarterWeaponId } = await starterWeapon();
     const only = weaponEntry({ id: 'only_allowed' });
 
@@ -258,7 +258,7 @@ describe('drawStarterWeaponId — seeded determinism (AH-0MWWM4YSH00078CI)', () 
     }
   });
 
-  it.fails('draws without touching Math.random', async () => {
+  it('draws without touching Math.random', async () => {
     const { drawStarterWeaponId } = await starterWeapon();
     const randomSpy = vi.spyOn(Math, 'random');
     try {
@@ -271,7 +271,7 @@ describe('drawStarterWeaponId — seeded determinism (AH-0MWWM4YSH00078CI)', () 
 });
 
 describe('resolveStarterWeaponId — per-war record with legacy fallback (AH-0MWWM4YSH00078CI)', () => {
-  it.fails('returns the recorded per-war starter when present', async () => {
+  it('returns the recorded per-war starter when present', async () => {
     const { resolveStarterWeaponId } = await starterWeapon();
     expect(
       resolveStarterWeaponId(
@@ -281,7 +281,7 @@ describe('resolveStarterWeaponId — per-war record with legacy fallback (AH-0MW
     ).toBe('wave_laser');
   });
 
-  it.fails('falls back to the legacy spread when the field is absent', async () => {
+  it('falls back to the legacy spread when the field is absent', async () => {
     const { resolveStarterWeaponId } = await starterWeapon();
     // A save written before the field landed carries no `starterWeaponId`.
     expect(resolveStarterWeaponId(hangar(), HANGAR_CATALOGUE)).toBe(
@@ -290,7 +290,7 @@ describe('resolveStarterWeaponId — per-war record with legacy fallback (AH-0MW
     expect(resolveStarterWeaponId(hangar(), HANGAR_CATALOGUE)).toBe('spread');
   });
 
-  it.fails('falls back to the legacy spread for an unknown id, never throwing', async () => {
+  it('falls back to the legacy spread for an unknown id, never throwing', async () => {
     const { resolveStarterWeaponId } = await starterWeapon();
     expect(
       resolveStarterWeaponId(

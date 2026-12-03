@@ -239,7 +239,18 @@ export type HangarEntry =
 /** The basic hull every fleet owns from the first deployment. */
 export const STARTER_HULL_ID = 'hull-1';
 
-/** The starting weapon every fleet owns from its first deployment (never auto-equipped). */
+/**
+ * The **legacy** starting weapon (`spread`) — every fleet owned it from its
+ * first deployment before the starter was randomised (parent
+ * AH-0MWW69GDL002OQV6).
+ *
+ * It is no longer the war's starter by default: a fresh war draws its starter
+ * from every purchasable ring-1 weapon (`drawStarterWeaponId` in
+ * `core/hangarWar/starterWeapon`) and records it on the hangar. This constant
+ * survives as the **fallback** for a save written before the per-war field
+ * landed (and for a corrupt/unknown starter id), so `resolveStarterWeaponId`
+ * can always name the owned, free weapon an old war already has.
+ */
 export const STARTER_WEAPON_ID = 'spread';
 
 /**
@@ -281,11 +292,35 @@ export function isPurchasableEntry(entry: HangarEntry): boolean {
  * never drift; the unlock-pace *report* still measures power-up entries
  * (`deriveUnlockPace`) because it is not the bot's choice.
  *
+ * A **free** entry is never a bot choice either: after the starter was
+ * randomised its unpicked zero-price `spread` entry is unowned, so without the
+ * zero-price exclusion the bot would start buying it. Both exclusions are
+ * no-ops for the pre-randomisation catalogue, so the seeded stream is unchanged.
+ *
  * @param entry — a catalogue entry.
  * @returns true when the bot may buy the entry.
  */
 export function isBotPurchaseCandidate(entry: HangarEntry): boolean {
-  return entry.kind !== 'power-up';
+  // A power-up is a player choice, not a bot one (A1), and a **free** entry is
+  // owned or worthless to buy: after the starter was randomised, the unpicked
+  // zero-price `spread` is unowned, so without this guard the bot's
+  // cheapest-useful-unlock rule would start buying it and change the seeded
+  // demo/traversal stream. Excluding zero-price entries is a **no-op** for the
+  // pre-randomisation catalogue (the only free entry was starter-owned), so the
+  // pinned decisions and unlock pace stay byte-identical.
+  return entry.kind !== 'power-up' && !isZeroPriceEntry(entry);
+}
+
+/**
+ * Whether an entry is free (a zero two-currency price).
+ *
+ * Shared by the bot candidate gate and the unlock-pace report so the two
+ * "nothing to buy here" exclusions can never drift. Grant-only entries are
+ * also zero-priced, but they are already excluded by `isPurchasableEntry` at
+ * those call sites.
+ */
+export function isZeroPriceEntry(entry: HangarEntry): boolean {
+  return entry.price.minerals <= 0 && entry.price.cores <= 0;
 }
 
 /**
@@ -593,7 +628,7 @@ export interface WeaponUnlockEconomyRow {
 export const WEAPON_UNLOCK_ECONOMY: Readonly<
   Partial<Record<WeaponId, WeaponUnlockEconomyRow>>
 > = {
-  spread: { price: { minerals: 0, cores: 0 }, minRing: 1, starter: true },
+  spread: { price: { minerals: 0, cores: 0 }, minRing: 1 },
   wave_laser: { price: { minerals: 120, cores: 1 }, minRing: 1 },
   ricochet: { price: { minerals: 90, cores: 2 }, minRing: 1 },
   cluster: { price: { minerals: 160, cores: 1 }, minRing: 1 },

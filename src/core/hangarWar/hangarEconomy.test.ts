@@ -88,10 +88,19 @@ import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
 import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
+import { drawStarterWeaponId } from './starterWeapon';
 
 /** The minimal fleet every hangar starts from, with optional overrides. */
 function hangarWith(overrides: Partial<HangarState> = {}): HangarState {
-  return { ...createDefaultPayload(7).hangar, ...overrides };
+  // A fresh payload auto-equips its drawn starter (parent AH-0MWW69GDL002OQV6);
+  // these economy fixtures model the common post-battle reset state (starter
+  // still owned, loadout empty) so buying/equipping rules are exercised from a
+  // known empty selection.
+  return {
+    ...createDefaultPayload(7).hangar,
+    activeLoadout: { startingWeapons: [], modifiers: [] },
+    ...overrides,
+  };
 }
 
 /** The catalogue entry with `id`; fails loudly when the tree loses an entry. */
@@ -116,7 +125,7 @@ function gatedWeapon(minRing: number): StartingWeaponDefinition {
 }
 
 describe('hangar catalogue — the unlock tree is data of record', () => {
-  it('offers three extra hulls, three starting weapons and two modifiers', () => {
+  it('offers three extra hulls, four purchasable starting weapons and two modifiers', () => {
     const buyable = HANGAR_CATALOGUE.filter((item) => !item.starter);
 
     // Three non-starter hulls: the ring-1 Bulwark, ring 2's extra-hit-points
@@ -125,14 +134,16 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     // MVP tree; the special rewards are the deliberate post-MVP additions, and
     // `hull-4` is never sold (it is a resolution target only).
     expect(buyable.filter((item) => item.kind === 'hull')).toHaveLength(3);
-    // Only the three shipped purchasable weapons: the eleven newly derived
-    // weapons are grant-only (minRing `GRANT_ONLY_MIN_RING`), so they are not
-    // for sale and must not inflate this pin (AH-0MWWI3KIO001DY5C).
+    // The three shipped priced weapons plus the free legacy starter `spread`,
+    // which is now a non-starter (parent AH-0MWW69GDL002OQV6) but still a
+    // purchasable ring-1 weapon and part of the random draw pool. The eleven
+    // newly derived weapons are grant-only (minRing `GRANT_ONLY_MIN_RING`), so
+    // they are not for sale and must not inflate this pin (AH-0MWWI3KIO001DY5C).
     expect(
       buyable.filter(
         (item) => item.kind === 'weapon' && isPurchasableEntry(item),
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
     // Two **purchasable** modifiers since AH-0MVWZYJ740037EZ1: the extra-life
     // kit and the defending-bot skill modifier (a different rewarded choice,
     // not a copy). The three ring-2 hull-training modifiers are grant-only
@@ -186,15 +197,17 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     expect(new Set(skillIds).size).toBe(skillIds.length);
   });
 
-  it('starts the fleet with one basic hull and one starting weapon', () => {
+  it('starts the fleet with one basic hull and a per-war starting weapon', () => {
+    // The catalogue's one remaining `starter` entry is the basic hull; the
+    // free weapon is now the **war's drawn starter** (parent
+    // AH-0MWW69GDL002OQV6), owned by id through `resolveStarterWeaponId`.
     const starters = HANGAR_CATALOGUE.filter((item) => item.starter);
 
-    expect(starters.map((item) => item.id).sort()).toEqual(
-      [STARTER_HULL_ID, STARTER_WEAPON_ID].sort(),
-    );
+    expect(starters.map((item) => item.id).sort()).toEqual([STARTER_HULL_ID]);
     // The catalogue and the versioned store agree on the basic kit; this pin
-    // is what keeps "what a fresh fleet owns" from drifting between them.
+    // keeps "what a fresh fleet owns" from drifting between them.
     expect(STARTER_HULL_ID).toBe(DEFAULT_HULL_ID);
+    // `spread` is the legacy fallback constant and still equals the store's.
     expect(STARTER_WEAPON_ID).toBe(DEFAULT_STARTING_WEAPON_ID);
   });
 
@@ -215,7 +228,13 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
         // The basic kit is owned from the first deployment, never bought.
         expect(item.price).toEqual({ minerals: 0, cores: 0 });
       } else if (isPurchasableEntry(item)) {
-        expect(purchaseWeight(item.price)).toBeGreaterThan(0);
+        if (item.id === STARTER_WEAPON_ID) {
+          // The legacy free starter is a zero-price purchasable ring-1 weapon
+          // (parent AH-0MWW69GDL002OQV6); every other purchasable entry costs.
+          expect(item.price).toEqual({ minerals: 0, cores: 0 });
+        } else {
+          expect(purchaseWeight(item.price)).toBeGreaterThan(0);
+        }
       } else {
         // A grant-only entry is a resolution target, never sold (`hull-4`
         // posture): the gate is the sentinel, so it has no purchase path.
@@ -410,14 +429,19 @@ describe('active loadout resolution — owned entries only', () => {
     });
   });
 
-  it('starts a fresh payload with an empty loadout', () => {
-    // AH-0MVZJ6V1J001DA9D: the default deployment carries no extra weapon; the
-    // starter stays owned (unlockedWeapons) and is the player's choice.
-    const hangar = createDefaultPayload(7).hangar;
+  it('starts a fresh payload with its seed-drawn starter auto-equipped', () => {
+    // Parent AH-0MWW69GDL002OQV6 supersedes the empty-loadout default for a
+    // **fresh** war: the seed draws the starter, it is owned, and the initial
+    // loadout carries it so the very first deployment flies it. The empty
+    // loadout remains legal for a legacy save and after a battle reset.
+    const payload = createDefaultPayload(7);
+    const hangar = payload.hangar;
+    const starterId = drawStarterWeaponId(payload.seed);
 
-    expect(hangar.unlockedWeapons).toEqual([DEFAULT_STARTING_WEAPON_ID]);
+    expect(hangar.starterWeaponId).toBe(starterId);
+    expect(hangar.unlockedWeapons).toEqual([starterId]);
     expect(resolveActiveLoadout(hangar)).toEqual({
-      startingWeapons: [],
+      startingWeapons: [starterId],
       modifiers: [],
       powerUps: [],
     });
@@ -2613,7 +2637,7 @@ describe('power-up ownership — purchase and ownership (AH-0MWKT12BT001106T)', 
  * implementation item flips it back to a plain `it`.
  */
 describe('ownsEntry — the war starter is always owned (test-first contract)', () => {
-  it.fails('owns the recorded per-war starter even when a corrupt save dropped it from unlockedWeapons', () => {
+  it('owns the recorded per-war starter even when a corrupt save dropped it from unlockedWeapons', () => {
     const hangar: HangarState & { starterWeaponId?: string } = {
       bankedMinerals: 0,
       bankedCores: 0,

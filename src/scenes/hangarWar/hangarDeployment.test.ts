@@ -16,6 +16,7 @@ import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 import { MAX_PERMANENT_LEVEL } from '../../core/hangarWar/hangarEconomy';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
+import { drawStarterWeaponId } from '../../core/hangarWar/starterWeapon';
 import { HANGAR_CATALOGUE, type HangarEntry } from '../../data/hangarCatalogue';
 import { purchaseHangarEntry } from './hangarScreen';
 import {
@@ -186,9 +187,9 @@ describe('buildHangarDeployment (AH-0MVUXC2DD003HN0I)', () => {
     expect(deployment.hullId).toBe('hull-1');
     expect(deployment.startingLives).toBe(3);
     expect(deployment.speedMultiplier).toBe(1);
-    // AH-0MVZJ6V1J001DA9D: the default loadout carries no extra weapon; the run
-    // starts with only the ship's permanent cannon.
-    expect(deployment.startingWeapons).toEqual([]);
+    // Parent AH-0MWW69GDL002OQV6: a fresh war auto-equips its seed-drawn
+    // starter, so the first deployment flies that ring-1 weapon at no cost.
+    expect(deployment.startingWeapons).toEqual([drawStarterWeaponId(7)]);
     expect(deployment.modifiers).toEqual([]);
   });
 
@@ -406,7 +407,11 @@ describe('applyHangarWarDeployment (AH-0MVUXC2DD003HN0I)', () => {
   });
 
   it('equips nothing for an empty loadout, so the run keeps only the cannon', () => {
-    const deployment = buildHangarDeployment(createDefaultPayload(7));
+    // Model the legacy / post-battle-reset state: the starter is owned but the
+    // loadout is empty, which stays a legal deployment (AH-0MVZJ6V1J001DA9D).
+    const payload = createDefaultPayload(7);
+    payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
+    const deployment = buildHangarDeployment(payload);
     const setStartingLives = vi.fn();
     const equipWeapon = vi.fn();
     const applyWeapon = vi.fn();
@@ -937,7 +942,7 @@ describe('hangar deployment — power-up ownership (AH-0MWKT12BT001106T, red-fir
  * implementation item flips it back to a plain `it`.
  */
 describe('buildHangarDeployment — the randomised starter (test-first contract)', () => {
-  it.fails("carries the fresh payload's drawn starter into the first deployment", async () => {
+  it("carries the fresh payload's drawn starter into the first deployment", async () => {
     const { drawStarterWeaponId } = await starterWeapon();
     for (const seed of [0, 7, 42, 1234]) {
       const payload = createDefaultPayload(seed);

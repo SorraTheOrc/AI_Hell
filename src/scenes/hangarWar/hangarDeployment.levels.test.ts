@@ -68,6 +68,11 @@ describe('hangar deployment permanent levels — every purchase is effective (AH
     const payload = createDefaultPayload(11);
     payload.hangar.bankedMinerals = 5_000;
     payload.hangar.bankedCores = 20;
+    // Model the legacy `spread` starter explicitly (parent AH-0MWW69GDL002OQV6):
+    // `spread` is the war's starter and owned, so the level ladder below
+    // upgrades it from the base.
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.starterWeaponId = 'spread';
     payload.hangar.activeLoadout = {
       ...payload.hangar.activeLoadout,
       startingWeapons: ['spread'],

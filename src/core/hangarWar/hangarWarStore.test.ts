@@ -54,6 +54,7 @@ import {
   resolvePlayerStrength,
 } from './hangarEconomy';
 import { HANGAR_CATALOGUE, type HangarEntry, type StartingWeaponDefinition } from '../../data/hangarCatalogue';
+import { resolveStarterWeaponId } from './starterWeapon';
 import { createInMemoryHangarWarStorage } from './storage';
 import type { HangarWarPayload, HangarWarStorage } from './types';
 
@@ -133,9 +134,11 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
     expect(HANGAR_WAR_VERSION).toBe(1);
   });
 
-  it('starts the fleet minimal, owning the starter weapon but equipping nothing', () => {
+  it('starts the fleet minimal with the seed-drawn starter owned and equipped', () => {
     const payload = createDefaultPayload(7);
+    const starterId = payload.hangar.starterWeaponId;
 
+    expect(starterId).toBeDefined();
     expect(payload).toEqual({
       version: HANGAR_WAR_VERSION,
       seed: 7,
@@ -143,12 +146,15 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
         bankedMinerals: 0,
         bankedCores: 0,
         unlockedHulls: [DEFAULT_HULL_ID],
-        unlockedWeapons: [DEFAULT_STARTING_WEAPON_ID],
+        unlockedWeapons: [starterId],
         ownedModifiers: [],
         // The canonical power-up owned set is empty on a fresh war.
         unlockedPowerUps: [],
+        starterWeaponId: starterId,
         activeHull: DEFAULT_HULL_ID,
-        activeLoadout: { startingWeapons: [], modifiers: [] },
+        // The fresh war auto-equips its starter so the first deployment flies
+        // it (parent AH-0MWW69GDL002OQV6); legacy saves keep their own loadout.
+        activeLoadout: { startingWeapons: [starterId], modifiers: [] },
       },
       ring: { ringIndex: DEFAULT_RING_INDEX, hexes: [] },
       pendingAttacks: [],
@@ -181,7 +187,11 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
 
     const second = createDefaultPayload(3);
     expect(second.hangar.unlockedHulls).toEqual([DEFAULT_HULL_ID]);
-    expect(second.hangar.activeLoadout.startingWeapons).toEqual([]);
+    // A fresh payload auto-equips the seed's waiter; the mutation above must not
+    // leak into a second, independent payload from the same seed.
+    expect(second.hangar.activeLoadout.startingWeapons).toEqual([
+      second.hangar.starterWeaponId,
+    ]);
     expect(second.ring.hexes).toEqual([]);
   });
 });
@@ -1357,6 +1367,11 @@ describe('hangar permanent levels through the store (AH-0MWI5AG1X0007XZH)', () =
     const payload = createDefaultPayload(11);
     payload.hangar.bankedMinerals = 1000;
     payload.hangar.bankedCores = 10;
+    // This suite exercises the upgrade path against the legacy `spread`
+    // starter, so model that save: `spread` is owned and is the war's starter
+    // (parent AH-0MWW69GDL002OQV6), hence upgradeable.
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.starterWeaponId = 'spread';
     return payload;
   }
 
@@ -1645,7 +1660,7 @@ describe('createDefaultPayload — the randomised starter (test-first contract)'
   /** Seeds spanning the normalisation edges and ordinary values. */
   const SEEDS = [0, 1, 7, 42, 1234];
 
-  it.fails("records the seed's draw as the war's starter", async () => {
+  it("records the seed's draw as the war's starter", async () => {
     const { drawStarterWeaponId } = await starterWeapon();
     for (const seed of SEEDS) {
       const payload = createDefaultPayload(seed) as FreshPayload;
@@ -1655,7 +1670,7 @@ describe('createDefaultPayload — the randomised starter (test-first contract)'
     }
   });
 
-  it.fails('owns the drawn starter', async () => {
+  it('owns the drawn starter', async () => {
     const { drawStarterWeaponId } = await starterWeapon();
     for (const seed of SEEDS) {
       const payload = createDefaultPayload(seed) as FreshPayload;
@@ -1665,7 +1680,7 @@ describe('createDefaultPayload — the randomised starter (test-first contract)'
     }
   });
 
-  it.fails('auto-equips exactly the drawn starter', async () => {
+  it('auto-equips exactly the drawn starter', async () => {
     const { drawStarterWeaponId } = await starterWeapon();
     for (const seed of SEEDS) {
       const payload = createDefaultPayload(seed) as FreshPayload;
@@ -1678,7 +1693,7 @@ describe('createDefaultPayload — the randomised starter (test-first contract)'
     }
   });
 
-  it.fails('spends nothing even when the drawn starter has a non-zero price', async () => {
+  it('spends nothing even when the drawn starter has a non-zero price', async () => {
     const { drawStarterWeaponId, starterWeaponPool } = await starterWeapon();
     const paidIds = new Set(
       starterWeaponPool(HANGAR_CATALOGUE)
@@ -1703,5 +1718,49 @@ describe('createDefaultPayload — the randomised starter (test-first contract)'
   // feature and must keep holding. A plain `it` because it is already true.
   it('is deep-equal for two payloads from the same seed (unchanged-behaviour guard)', () => {
     expect(createDefaultPayload(7)).toEqual(createDefaultPayload(7));
+  });
+});
+
+/**
+ * Legacy-save preservation for the randomised starter
+ * (parent AH-0MWW69GDL002OQV6, child AH-0MWWM51N6002BWL0).
+ *
+ * Field-presence migration: a save written before `hangar.starterWeaponId`
+ * landed keeps no such field, is **never re-rolled or back-filled**, and
+ * resolves to the legacy `spread`. A save that does carry the field round-trips
+ * it unchanged, with no schema version bump.
+ */
+describe('legacy starter preservation (AH-0MWWM51N6002BWL0)', () => {
+  it('loads a pre-field save without synthesising the starter field', () => {
+    const legacy = validRecord();
+    // Sanity: this fixture predates the field.
+    expect('starterWeaponId' in hangarRecord(legacy)).toBe(false);
+
+    const loaded = parseHangarWarPayload(legacy)!;
+    expect('starterWeaponId' in loaded.hangar).toBe(false);
+    // Legacy resolution is the fixed `spread`, exactly as before this change.
+    expect(resolveStarterWeaponId(loaded.hangar)).toBe('spread');
+    // No re-roll and no loadout back-fill: the stored shape is untouched.
+    expect(loaded.hangar.unlockedWeapons).toEqual(
+      (VALID_HANGAR_WAR_PAYLOAD.hangar.unlockedWeapons ?? []) as string[],
+    );
+    expect(loaded.hangar.activeLoadout).toEqual(
+      VALID_HANGAR_WAR_PAYLOAD.hangar.activeLoadout,
+    );
+  });
+
+  it('round-trips a drawn starter with no schema bump', () => {
+    const storage = createInMemoryHangarWarStorage();
+    const payload = createDefaultPayload(1234);
+    const drawn = payload.hangar.starterWeaponId!;
+    expect(drawn.length).toBeGreaterThan(0);
+
+    saveHangarWarPayload(payload, storage);
+    const reloaded = loadHangarWarPayload(storage)!;
+
+    expect(reloaded.version).toBe(HANGAR_WAR_VERSION);
+    expect(reloaded.hangar.starterWeaponId).toBe(drawn);
+    expect(resolveStarterWeaponId(reloaded.hangar)).toBe(drawn);
+    expect(reloaded.hangar.unlockedWeapons).toContain(drawn);
   });
 });

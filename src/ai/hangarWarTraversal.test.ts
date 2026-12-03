@@ -34,6 +34,7 @@ import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import {
   HANGAR_CATALOGUE,
   isBotPurchaseCandidate,
+  isZeroPriceEntry,
   type HangarEntry,
 } from '../data/hangarCatalogue';
 
@@ -421,10 +422,25 @@ describe("power-ups never enter the bot's shopping", () => {
     for (const entry of powerUps) {
       expect(isBotPurchaseCandidate(entry), entry.id).toBe(false);
     }
-    // Every non-power-up kind stays a bot candidate, so the rule only ever
-    // narrows the new kind and cannot silently un-buy an existing one.
-    for (const entry of HANGAR_CATALOGUE.filter((item) => item.kind !== 'power-up')) {
+    // Every non-power-up, **non-free** kind stays a bot candidate, so the rule
+    // only ever narrows the new kind (and the zero-price exclusion below) and
+    // cannot silently un-buy an existing unlock.
+    for (const entry of HANGAR_CATALOGUE.filter(
+      (item) => item.kind !== 'power-up' && !isZeroPriceEntry(item),
+    )) {
       expect(isBotPurchaseCandidate(entry), entry.id).toBe(true);
+    }
+  });
+
+  it('excludes free (zero-price) entries through the same helper', () => {
+    // After the starter was randomised (parent AH-0MWW69GDL002OQV6) the
+    // unpicked zero-price `spread` is unowned, so it must never become the
+    // bot's cheapest useful unlock. The exclusion is a no-op for the
+    // pre-randomisation catalogue (its only free entry was starter-owned).
+    const freeEntries = HANGAR_CATALOGUE.filter(isZeroPriceEntry);
+    expect(freeEntries.length).toBeGreaterThan(0);
+    for (const entry of freeEntries) {
+      expect(isBotPurchaseCandidate(entry), entry.id).toBe(false);
     }
   });
 

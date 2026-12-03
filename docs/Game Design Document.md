@@ -2523,7 +2523,7 @@ All persistence uses browser `localStorage` (or the Tauri/Electron equivalent):
 | `ai_hell_settings` | `sfxVolume` (0.0–1.0), `sfxMuted` (SFX mute toggle), `bindings` (remappable key controls: movement, pause toggle), `shareTelemetryDev` (dev-build only), `controlScheme` (per-player ship control scheme: `asteroids` (default) or `fourDirectional`; a missing, non-string or out-of-union value falls back to `asteroids`; overrides the `ship-config.csv` `controlScheme` for the player and applies to the running game on resume from the in-game Settings and to every subsequent run — see §2.2). Audio preferences (`sfxVolume` / `sfxMuted`) are **applied at boot** through the one shared `applyPersistedAudioSettings()` seam that `installGameAudio()` (called from `MenuScene.create()`) and `SettingsScene.create()` both use, so a saved mute/volume is honoured from the first cue of a session instead of only after a Settings round-trip (AH-0MX59DO6L001HH5E). Edited in SettingsScene (reachable from the main menu and the pause menu); defaults restored via **Reset to defaults** |
 | `ai_hell_checkpoint` | **Run checkpoint** (AH-0MVCRBTNF000DK51): auto-written after every mini-boss defeat. Stores the resume level (the level after the defeated mini-boss) and wave 1, plus lives, score, minerals, the **ship's hold capacity** the run had earned, permanent weapon/power-up levels and the run seed. The main menu shows **Continue — Level N** only when a usable checkpoint exists; resuming starts that level at wave 1 with the saved stats and RNG seed and **replays every stored permanent grant through the same shared grant seam live play uses** (AH-0MVSHI07B003BZIP), so the HUD upgrade list and the permanent effect state (shield armed with its absorption budget, permanent Bomb/Smart Bomb/Strike pulses, permanently-open Frenzy/Chrono windows, regenerating consumable charge pools (Shield absorptions, Thorn Field rams, Force Field reflects and Mystery UFO drone spawns — one event per charge — plus the single-use Phase Shift activation and Teleport warp, §4.4.3), Magnet/Mineral Scoop stacks) match a live run that earned the same upgrades — the restored lives are never inflated by the Extra Life replay. **The consumable charge pools and their in-flight recharge timers are persisted as an additive `consumablePools` field** (AH-0MVY3IGRC00954UD, **no schema bump — version stays v3**): one row per permanently owned consumable stores the current charge count and the remaining seconds of every per-charge recharge timer, and the single-use Teleport's readiness clock rides the same mechanism (its one timer; an empty list = ready). On resume the pools and timers are **re-applied through the one shared `PowerUpLevelStore` snapshot/restore seam after the permanent-grant replay and before the lives restore**, so the saved pool is authoritative (the replay's per-level grant can never leak into a saved empty pool) and the resumed run keeps regenerating mid-wait exactly where it stopped — the checkpoint is only a serialiser, never a second charge counter. A legacy payload without the field resumes exactly as before: each owned consumable keeps its single replayed grant and no timers (the additive field is optional for this reason). The save-side six-slot gate also drops a gated-out kind's pool, so a resumed run can never hold charges for a kind it does not own. Temporary field-pickup windows are intentionally **not** persisted and never re-open on resume. **The hold is restored through the shared hold model** (schema **v3**, AH-0MVT1DYO5004UC4P / AH-0MVT1DZRG000Q1US): Continue applies the persisted capacity first, then clamps the saved mineral count into `[0, capacity]` and clears overflow, so a resumed hold is never over-capacity and the next hold-full choice needs a real collection. A payload with no capacity field resumes at the first-hold capacity (its over-capacity minerals are still clamped). Schema **v3** drops the run-scoped `unlockedWeapons` field with the mini-boss wheel rework (AH-0MVLISU03006WDOD AC5), so **any payload stamped with another schema version is rejected as "no checkpoint"** — a pre-wheel save can never resume a run whose reward surface has changed underneath it. **Play Game (New Game)** clears it. Corrupt/invalid payloads load as "no checkpoint" (defensive parse, same fallback discipline as the leaderboard) |
 | `ai_hell_lastSession` | Last played score (optional, for "continue" if added later) |
-| `ai_hell_hangar_war` | **Hangar-war payload** (AH-0MVUXC0M5007LCGV, §8.1): one versioned payload (version `1`) holding the persistent hangar (banked minerals and mini-boss cores, owned hulls/starting weapons/modifiers/level-bearing power-ups, the active hull and loadout — including the optional tri-state `activeLoadout.powerUps` install selection, AH-0MWOV8SMI006W52Z) **and** the hex ring (ring index, per-hex state and queued attacks) plus the war seed and best score. One key so a defence result can never be written without the hangar state it depends on and a partial ring is never discarded. Defensive parse follows §6.6: an unidentifiable or explicitly unknown-version payload loads as "no save", a usable shape is salvaged field by field, and **migration is decided by field presence** — a hangar-only (pre-ring) save loads as hangar-at-last-valid-state with an empty ring and is stamped with the current version. Slow/failed reads and writes degrade silently and never crash the hangar screen; the store is injectable, so a future backend can replace `localStorage` behind the same `HangarWarStorage` interface |
+| `ai_hell_hangar_war` | **Hangar-war payload** (AH-0MVUXC0M5007LCGV, §8.1): one versioned payload (version `1`) holding the persistent hangar (banked minerals and mini-boss cores, owned hulls/starting weapons/modifiers/level-bearing power-ups, the active hull and loadout — including the optional tri-state `activeLoadout.powerUps` install selection, AH-0MWOV8SMI006W52Z, and the per-war randomised starter `hangar.starterWeaponId`, AH-0MWW69GDL002OQV6 (additive, field-presence migration) **and** the hex ring (ring index, per-hex state and queued attacks) plus the war seed and best score. One key so a defence result can never be written without the hangar state it depends on and a partial ring is never discarded. Defensive parse follows §6.6: an unidentifiable or explicitly unknown-version payload loads as "no save", a usable shape is salvaged field by field, and **migration is decided by field presence** — a hangar-only (pre-ring) save loads as hangar-at-last-valid-state with an empty ring and is stamped with the current version. Slow/failed reads and writes degrade silently and never crash the hangar screen; the store is injectable, so a future backend can replace `localStorage` behind the same `HangarWarStorage` interface |
 
 **Migration note**: If the project later adds online leaderboards, the local storage layer should be abstracted behind an interface so it can be swapped for an API backend.
 
@@ -3002,11 +3002,11 @@ it early and push into the next ring, risking losses and an exposed rear, or
 **grind** the weaker hexes to secure the ring first. Strategists, grinders,
 completers and rushers each have a line, and no line is strictly dominant.
 - **The shipped run loadout is untouched.** The *fleet* starts minimal (one basic
-hull, its starting weapon **owned but not equipped**, no hangar modifiers), but a
-run keeps the shipped middle loop in full — the **six** shared loadout slots plus
-the two slot-free kinds, **Extra Life** and **Mystery UFO**. The outer loop's
-scarcity lives in what the hangar owns between deployments, never in stripping
-the run.
+hull and a **randomly drawn ring-1 starter weapon**, auto-equipped for the
+war's first battle, no hangar modifiers), but a run keeps the shipped middle
+loop in full — the **six** shared loadout slots plus the two slot-free kinds,
+**Extra Life** and **Mystery UFO**. The outer loop's scarcity lives in what the
+hangar owns between deployments, never in stripping the run.
 - **Post-MVP mitigation backlog (design intent only).** Beyond known-ahead intel:
 **special missions** paying special rewards (e.g. a new hull type with extra hit
 points or extra upgrade bays), **upgraded bots** with special skills that are more
@@ -3072,33 +3072,39 @@ back to the unchanged arcade path). The checkpoint *moment* still banks salvage
 
 #### Hangar economy and unlock tree
 
-The **fleet** starts minimal — one basic hull (`hull-1`, 3 lives), its starting
-weapon (`spread`) **owned but not equipped**, and no modifiers or power-ups —
+The **fleet** starts minimal — one basic hull (`hull-1`, 3 lives) and a
+**randomly drawn starter weapon** auto-equipped for the war's first battle —
 while a **run** keeps the shipped middle loop in full (the six shared loadout
 slots plus the slot-free **Extra Life** and **Mystery UFO**). Scarcity lives in
 what the hangar owns between deployments, never in stripping the run.
 
-> **The stored deployment loadout defaults to empty** (AH-0MVZJ6V1J001DA9D,
-> producer decision): a fresh hangar-war payload carries
-> `activeLoadout.startingWeapons: []`, and an empty starting-weapon selection
-> is a legal loadout that round-trips as empty, so a payload that carries one
-> deploys with **only the ship's permanent cannon**. The hangar screen no
-> longer leaves that list empty for the player, though: opening the hangar on
-> exactly that empty list auto-fits a boss-aware suggestion
-> (AH-0MWOWEPO2004B0MR; § *The auto-fit loadout rule* below). The `spread`
-> starter is **owned** from the first deployment and stays selectable in the
-> deployment selector; owning the **free starter** weapon never auto-equips it
-> — equipping a starter is always a deliberate choice (the auto-fit is an
-> emptiness-triggered loadout rule, never an ownership one). This supersedes
-> the earlier "one starting weapon" reading of Rule 1: the fleet still owns
-> the starter, but the stored loadout starts empty. **A *bought* part is
-> different** (parent
-AH-0MWL5PAP2001XYYF, producer Q1 = C refined): a successful hangar purchase
-**auto-enables** the entry — a hull becomes the active hull, a starting weapon
-joins `activeLoadout.startingWeapons` and a modifier joins
-`activeLoadout.modifiers` — so re-fitting takes one action per part. The un-equip
-toggles stay available, and a refused purchase changes neither ownership nor
-the loadout.
+> **The fresh war draws and auto-equips its starter weapon** (parent
+> AH-0MWW69GDL002OQV6, producer answers Q1–Q3). A new war draws a **ring-1
+> weapon** from the catalogue — every purchasable ring-1 weapon, including
+> `spread` itself — records it as `hangar.starterWeaponId`, owns it at **no
+> cost** and writes it into `activeLoadout.startingWeapons`, so the very first
+> deployment flies it. The draw is deterministic for the war seed
+> (`drawStarterWeaponId`, the seeded hangar-war RNG — never `Math.random()`),
+> and `restartHangarWar` re-draws it from the fresh seed. The drawn starter is
+> owned and protected from battle-end consumption, so no battle outcome can
+> leave the fleet without a free weapon.
+>
+> This **supersedes the empty default loadout and the starter-never-auto-equips
+> rule for a fresh war's first deployment only** (AH-0MVZJ6V1J001DA9D remains
+> the rule for the post-battle reset). An existing save is never re-rolled or
+> back-filled: a payload that predates `hangar.starterWeaponId` keeps its stored
+> starter (resolved to the legacy `spread`) and its loadout exactly as they are.
+> **After a battle** the post-battle reset still empties the loadout and the
+> hangar auto-fit fills an empty list on open (§ *The auto-fit loadout rule*
+> below), so an empty selection remains a legal deployment.
+
+> **A *bought* part is auto-enabled** (parent AH-0MWL5PAP2001XYYF, producer
+> Q1 = C refined): a successful hangar purchase **auto-enables** the entry — a
+> hull becomes the active hull, a starting weapon joins
+> `activeLoadout.startingWeapons` and a modifier joins
+> `activeLoadout.modifiers` — so re-fitting takes one action per part. The
+> un-equip toggles stay available, and a refused purchase changes neither
+> ownership nor the loadout.
 
 > **Owned power-ups are installable, and only the selected ones deploy**
 > (AH-0MWOV8SMI006W52Z). A power-up is a permanent passive upgrade, not a
@@ -3146,7 +3152,7 @@ AH-0MWWI3L3Z006LX3Z; their price ladder is AH-0MWWGFDE1001FW4J):
 | `hull-2` Bulwark Hull | hull | 220 / 3 | 4 lives, speed ×0.85, defence 14, defending-bot skill *Line-breaker* (+4 vs `the-dawnbreaker`) |
 | `hull-3` Juggernaut Hull | hull | 320 / 4 (`minRing: 2`) | 5 lives, speed ×0.8, defence 15 — the ring-2 special-mission reward (`hex-r2-3` grants it through `resolveHexGrant`), priced above the Bulwark for a fleet that never takes that hex (AH-0MWF0CUS3009M5SY) |
 | `hull-4` Vanguard Hull | hull | grant-only — never sold | 4 lives, speed ×0.9, defence 3 — the ring-1 special-mission reward (`hex-r1-5` grants it through `resolveHexGrant`): a survivability step over the Scrap Hull that stays clearly below the Bulwark, with no purchase path (AH-0MWJ51KUS005WQK6) |
-| `spread` Spread Cannon | weapon | 0 / 0 (starter) | `spread` starting weapon (owned by default, **not equipped**) |
+| `spread` Spread Cannon | weapon | 0 / 0 (purchasable; legacy starter) | `spread` starting weapon — the **legacy fallback**; a fresh war draws its own starter (which may be `spread`) and auto-equips it |
 | `wave_laser` Wave Laser | weapon | 120 / 1 | `wave_laser` starting weapon |
 | `ricochet` Ricochet | weapon | 90 / 2 | `ricochet` starting weapon |
 | `cluster` Cluster Missile | weapon | 160 / 1 | `cluster` starting weapon |
@@ -3175,7 +3181,10 @@ silently replaced by `spread` when a payload is saved or resolved — and a
 deployment that carries one equips nothing, so a run launched from it begins
 with only the permanent cannon; the hangar screen's documented auto-fit rule
 (§ *The auto-fit loadout rule*) is the one place that fills an empty list, and
-it does so on open, never on resolve. The attract bot's "cheapest useful
+it does so on open, never on resolve. A **fresh war** is the exception: its
+initial loadout already carries the seed's drawn starter (see *Hangar economy
+and unlock tree* above), so the very first deployment flies it; the post-battle
+reset empties the loadout again, leaving the empty-list rules intact. The attract bot's "cheapest useful
 unlock" rule (`purchaseWeight`,
 catalogue order as the deterministic tie-break) also lives here. It excludes
 the power-up kind through the one documented `isBotPurchaseCandidate` helper,
@@ -3262,10 +3271,12 @@ persisted list, `isDefaultHangarLoadout` — exactly
 This supersedes the bare "default-empty" reading of AH-0MVZJ6V1J001DA9D: the
 stored default is still empty and an empty selection remains a legal loadout,
 but the hangar screen no longer leaves the player with only the permanent
-cannon on open. The **starter-never-auto-equips** rule is unchanged and
-complementary: owning the free `spread` starter never auto-equips it —
-ownership stays inert until the player toggles a row, the auto-fit runs on an
-empty loadout, or the explicit button applies a suggestion. Under `demo` nothing is
+cannon on open. The auto-fit only ever fills a genuinely **empty** list:
+**owning a starter never auto-equips it** — the auto-fit is an emptiness rule,
+never an ownership one. A **fresh war** starts non-empty — its drawn starter
+is auto-equipped (parent AH-0MWW69GDL002OQV6, § *Hangar economy and unlock
+tree*) — so the auto-fit does not run on it; after a battle the reset empties
+the loadout and the auto-fit refills it on the next open. Under `demo` nothing is
 auto-fitted and the button is rendered non-actionable, so a demonstration can
 never overwrite the war.
 
@@ -3405,12 +3416,16 @@ row, so the two screens are one click apart in **both** directions
 DEPLOY and HEX MAP — resets the whole war to its documented starting position
 behind a **two-step confirm**: the first activation arms it
 (`⚠ PRESS AGAIN TO CONFIRM`), a second inside a 5 s window commits the reset.
-The reset returns the hangar to its starting kit (basic hull, starter weapon
-owned but **not equipped**, no modifiers, zero salvage, empty loadout), the ring
+The reset returns the hangar to its starting kit (basic hull, the fresh seed's
+**drawn starter weapon** owned and **auto-equipped**, no modifiers, zero
+salvage), the ring
 to ring 1 with no hexes, and clears queued attacks and the frontier clock — with
 a **fresh random seed**, **preserving `bestScore`**, persisted immediately through
 the `ai_hell_hangar_war` store (the arcade checkpoint, leaderboard and settings
-keys are untouched) (AH-0MW8F7NH1002PQE3). The armed state lives on the scene,
+keys are untouched) (AH-0MW8F7NH1002PQE3). Because `restartHangarWar` rebuilds
+from `createDefaultPayload(freshSeed)`, the restart **re-draws** its starter
+(parent AH-0MWW69GDL002OQV6): two restarts with different seeds can open with
+different weapons, and each is deterministic for its seed. The armed state lives on the scene,
 not the row: any focus move to another row, leaving the screen, or the window
 expiring disarms it, so a stray Enter only ever arms the control and never wipes
 the war. The attract demo renders the row non-actionable and never resets or

@@ -33,10 +33,17 @@ import {
 
 /** A fresh war with ring 1 materialised from the authored data. */
 function ringPayload(): HangarWarPayload {
-  return {
+  const payload: HangarWarPayload = {
     ...createDefaultPayload(4242),
     ring: createRingState(1, HEX_RING_DEFINITIONS),
   };
+  // This suite exercises the run-victory snapshot wiring from a **bare**
+  // deployment: clear the fresh war's auto-equipped drawn starter so the run
+  // starts with no extra weapons (an empty loadout stays legal,
+  // AH-0MVZJ6V1J001DA9D). The first-deployment starter is covered in
+  // `hangarDeployment.test.ts` and `hangarWarFlow.integration.test.ts`.
+  payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
+  return payload;
 }
 
 describe('PlayScene — victory snapshot wiring (AH-0MWHF71UG000LI6W)', () => {

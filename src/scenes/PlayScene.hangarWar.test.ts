@@ -297,7 +297,15 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
     booted = null;
     localStorage.clear();
 
-    const emptyDeployment = buildHangarDeployment(createDefaultPayload(7), {
+    const emptyPayload = createDefaultPayload(7);
+    // Model the legacy / post-battle-reset empty loadout, which remains a legal
+    // deployment (AH-0MVZJ6V1J001DA9D); a fresh war otherwise auto-equips its
+    // drawn starter (parent AH-0MWW69GDL002OQV6).
+    emptyPayload.hangar.activeLoadout = {
+      startingWeapons: [],
+      modifiers: [],
+    };
+    const emptyDeployment = buildHangarDeployment(emptyPayload, {
       seed: 1,
     });
     const deployment = await bootPlay({ hangarWar: emptyDeployment });

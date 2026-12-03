@@ -25,6 +25,8 @@ import {
   saveHangarWarPayload,
 } from './hangarWarStore';
 import { createInMemoryHangarWarStorage } from './storage';
+import { resolveStarterWeaponId } from './starterWeapon';
+import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 import type { HangarWarPayload } from './types';
 
 /** A payload with no `ownedPlans` field at all (a pre-plan save). */
@@ -104,8 +106,15 @@ describe('owned-plans migration (AH-0MX6S3ZQ1009CRMS AC1)', () => {
 });
 
 describe('ownsPlan is the one plan-ownership source (AC1)', () => {
-  it('treats the free starter weapon as plan-owned', () => {
+  it('treats the war\'s drawn starter weapon as plan-owned', () => {
     const hangar = createDefaultPayload().hangar;
+    expect(ownsPlan(hangar, resolveStarterWeaponId(hangar))).toBe(true);
+  });
+
+  it('falls back to the legacy spread starter when the field is absent', () => {
+    const hangar = createDefaultPayload().hangar;
+    delete hangar.starterWeaponId;
+    expect(resolveStarterWeaponId(hangar)).toBe('spread');
     expect(ownsPlan(hangar, 'spread')).toBe(true);
   });
 
@@ -117,7 +126,14 @@ describe('ownsPlan is the one plan-ownership source (AC1)', () => {
 
   it('is false for an unowned kind', () => {
     const hangar = createDefaultPayload().hangar;
-    expect(ownsPlan(hangar, 'wave_laser')).toBe(false);
+    const starter = resolveStarterWeaponId(hangar);
+    const unowned = HANGAR_CATALOGUE.find(
+      (entry) =>
+        entry.kind === 'weapon' &&
+        entry.id !== starter &&
+        !hangar.unlockedWeapons.includes(entry.id),
+    )!;
+    expect(ownsPlan(hangar, unowned.id)).toBe(false);
   });
 
   it('is false for an unknown id', () => {

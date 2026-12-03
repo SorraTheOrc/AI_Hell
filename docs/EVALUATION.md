@@ -395,9 +395,12 @@ models it (AH-0MW9QA2YC009PSF5) from the shipped data — `HANGAR_CATALOGUE`,
 `resolveHexGrant` and `src/data/hexRingDefinitions.ts` — never from a hardcoded
 item list:
 
-- **Entering ring 1** — hull `hull-1` and no equipped weapon. The starter
-  `spread` is owned but never auto-equipped, so the first deployment flies the
-  bare cannon (`AH-0MVZJ6V1J001DA9D`).
+- **Entering ring 1** — hull `hull-1` and a **randomly drawn ring-1 starter
+  weapon** (parent AH-0MWW69GDL002OQV6), auto-equipped and free for the fresh
+  war: the first deployment flies it, not the bare cannon. The draw is
+  deterministic for the war seed (`drawStarterWeaponId`); a save written before
+  the field resolves to the legacy `spread` (AH-0MVZJ6V1J001DA9D's empty
+  default now applies only to legacy saves and the post-battle reset).
 - **Within a ring** — the plan's play order (weakest aggression first) is the
   earning order: a **captured** hex's grant is owned from the next deployment
   onwards, so later deployments of the same ring launch with it. A **lost**

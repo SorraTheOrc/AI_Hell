@@ -687,11 +687,13 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
   it('preserves the four shipped prices byte-for-byte', () => {
     const economy = weaponUnlockEconomy();
 
-    // `spread` is the starter: free and owned from the first deployment.
+    // `spread` is a purchasable ring-1 weapon and still in the economy table,
+    // but it is no longer the catalogue's `starter` (parent AH-0MWW69GDL002OQV6):
+    // the war draws its starter per seed and `spread` is only the legacy fallback.
     expect(economy.spread, 'WEAPON_UNLOCK_ECONOMY.spread').toBeDefined();
     expect(economy.spread!.price).toEqual({ minerals: 0, cores: 0 });
     expect(economy.spread!.minRing).toBe(1);
-    expect(economy.spread!.starter).toBe(true);
+    expect(economy.spread!.starter).toBeUndefined();
 
     expect(economy.wave_laser, 'WEAPON_UNLOCK_ECONOMY.wave_laser').toBeDefined();
     expect(economy.wave_laser!.price).toEqual({ minerals: 120, cores: 1 });

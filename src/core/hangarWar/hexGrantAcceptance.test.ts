@@ -196,7 +196,9 @@ describe('making the reward usable changes no balance (AC6)', () => {
 
   it('leaves the four authored prices byte-identical', () => {
     expect(WEAPON_UNLOCK_ECONOMY).toEqual({
-      spread: { price: { minerals: 0, cores: 0 }, minRing: 1, starter: true },
+      // `spread` keeps its price and ring gate but is no longer the catalogue's
+      // `starter` (parent AH-0MWW69GDL002OQV6): the war draws its starter per seed.
+      spread: { price: { minerals: 0, cores: 0 }, minRing: 1 },
       wave_laser: { price: { minerals: 120, cores: 1 }, minRing: 1 },
       ricochet: { price: { minerals: 90, cores: 2 }, minRing: 1 },
       cluster: { price: { minerals: 160, cores: 1 }, minRing: 1 },

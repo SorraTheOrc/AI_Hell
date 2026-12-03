@@ -15,6 +15,7 @@ Governing rule: [`AGENTS.md` § Game Architecture Conventions](../AGENTS.md#game
 | Sweep item | AH-0MVRMHUOG005P38A (this matrix) |
 | Fix item | AH-0MVRMHWNC002H4B5 (consumes the `divergence to fix` rows) |
 | Audited at commit | `1e335eb0` (2026-10-29) |
+| Randomised starter weapon added by | AH-0MWW69GDL002OQV6 (a fresh Hangar War draws one purchasable ring-1 weapon per seed, owns it free and auto-equips it for the first battle; an existing save keeps its starter): the `GymHangar` and `GymHexWar` rows are unchanged because both consume the shipped `createDefaultPayload` / `resolveActiveLoadout` / `resolveStarterWeaponId` path — there is no gym-local starter rule. The first deployment the harness builds carries the drawn starter (the shared `buildHangarDeployment`), and battle-end consumption protects `resolveStarterWeaponId` (never a gym copy). |
 | Divergences fixed by | AH-0MVRMHWNC002H4B5 (D1–D4, all rows now `parity`) |
 | Hangar War skill surface added by | AH-0MVWZYJ740037EZ1 (defending-bot skills: `GymHexWar` leaves a bot *with* its skills and resolves/renders them through the shipped resolver, report and map model) |
 | Hangar War rows refreshed by | AH-0MVUXCC5J0028OGQ (the Hangar War ring specification, GDD §8.2): the `GymHangar` and `GymHexWar` rows were re-checked against the shipped hangar screen, hex map and defence report, so the enabled-objects and reason cells name the same model/renderer pairs the game runs |

@@ -199,6 +199,22 @@ export interface HangarState {
   unlockedHulls: string[];
   /** Starting weapons unlocked in the hangar. */
   unlockedWeapons: string[];
+  /**
+   * The war's randomised starter weapon id (parent AH-0MWW69GDL002OQV6).
+   *
+   * A fresh war draws one purchasable ring-1 weapon from the seed
+   * (`drawStarterWeaponId`), records it here, owns it at no cost and
+   * auto-equips it in the initial loadout. It is protected from battle-end
+   * consumption and always resolves as owned (`resolveStarterWeaponId`).
+   *
+   * **Additive and optional on purpose:** a save written before the field
+   * landed has no such field, and absence reads as the legacy starter `spread`
+   * (the starter it already owns), so the store migrates it by field presence
+   * without a schema version bump — the same pattern as `weaponLevels` /
+   * `powerUpLevels` / `savedBuilds`. A legacy save is never re-rolled or
+   * back-filled, so an old war keeps its starter and loadout untouched.
+   */
+  starterWeaponId?: string;
   /** Permanent modifiers owned. */
   ownedModifiers: string[];
   /**

@@ -20,9 +20,11 @@
  * - **Already owned.** Ownership is per kind: hulls live in
  *   `hangar.unlockedHulls`, starting weapons in `hangar.unlockedWeapons`,
  *   modifiers in `hangar.ownedModifiers`, and power-ups in
- *   `hangar.unlockedPowerUps`. The starting kit is owned **by
- *   definition** (`entry.starter`), so a save that lost a starter id can never
- *   be forced to buy its own basic hull or weapon back.
+ *   `hangar.unlockedPowerUps`. The starting hull is owned **by definition**
+ *   (`entry.starter`), and the war's **drawn starter weapon** is owned by id
+ *   through `resolveStarterWeaponId` (parent AH-0MWW69GDL002OQV6), so a save
+ *   that lost either can never be forced to buy its own basic hull or free
+ *   starter weapon back.
  * - **Plans.** A weapon or level-bearing power-up is bought **once** as a
  *   **plan** — the permanent ability to build the kind — for the catalogue's
  *   authored two-currency price, which includes its first unupgraded build. A
@@ -39,9 +41,11 @@
  * - **Loadout.** The active hull and loadout resolve only from entries the
  *   fleet owns *and* the catalogue knows; an unknown id can never be equipped.
  *   An **empty** starting-weapon selection is a legal loadout: owning a starter
- *   weapon never equips it, so a deployment with no selection carries no extra
- *   weapon and the run starts with only the ship's permanent cannon
- *   (AH-0MVZJ6V1J001DA9D).
+ *   weapon never auto-equips it, so a deployment with no selection carries no
+ *   extra weapon and the run starts with only the ship's permanent cannon
+ *   (AH-0MVZJ6V1J001DA9D). A **fresh war** is the exception: its initial
+ *   loadout already carries the drawn starter, so the first deployment flies
+ *   it; the post-battle reset still empties the loadout.
  * - **Cheapest useful unlock.** The attract-bot answer: the lowest
  *   `purchaseWeight` among entries that are not owned, are ungated and are
  *   affordable, with catalogue order as the deterministic tie-break. `null`
@@ -87,7 +91,6 @@
 import {
   HANGAR_CATALOGUE,
   STARTER_HULL_ID,
-  STARTER_WEAPON_ID,
   isBotPurchaseCandidate,
   type HangarEntry,
   type HangarPrice,
@@ -106,6 +109,7 @@ import type {
 // type-only seam held only while the tables below needed just the id unions.
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
+import { resolveStarterWeaponId } from './starterWeapon';
 
 /**
  * Minerals one banked mini-boss core is worth when comparing two prices.
@@ -511,10 +515,19 @@ export function findHangarEntry(
  * Whether the fleet owns an entry.
  *
  * Starter entries count as owned even when a corrupt save dropped them from
- * the owned set: the basic kit is part of the fleet by definition.
+ * the owned set: the basic kit is part of the fleet by definition. The war's
+ * **randomised starter weapon** (parent AH-0MWW69GDL002OQV6) is owned by id
+ * through `resolveStarterWeaponId`, so a save that lost it from
+ * `unlockedWeapons` can never leave the fleet without its free weapon.
  */
 export function ownsEntry(hangar: HangarState, entry: HangarEntry): boolean {
   if (entry.starter) return true;
+  if (
+    entry.kind === 'weapon' &&
+    entry.id === resolveStarterWeaponId(hangar)
+  ) {
+    return true;
+  }
   return ownedIds(hangar, entry.kind).includes(entry.id);
 }
 
@@ -570,7 +583,7 @@ export function ownsPlan(hangar: HangarState, id: string): boolean {
   const kind = upgradeKind(id);
   if (kind === null) return false;
   if (kind === 'power-up' && isNonUpgradeablePowerUp(id)) return false;
-  if (kind === 'weapon' && id === STARTER_WEAPON_ID) return true;
+  if (kind === 'weapon' && id === resolveStarterWeaponId(hangar)) return true;
   if (ownedPlanIds(hangar, kind).includes(id)) return true;
   if (kind === 'weapon') {
     if (hangar.unlockedWeapons.includes(id)) return true;
@@ -1520,9 +1533,11 @@ export function equipLoadout(
  * removed from the owned sets. A battle spends **ownership only** — the
  * consumed ids' bought permanent level rows (`weaponLevels` / `powerUpLevels`)
  * are retained, so a re-buy comes back at the level the player paid for.
- * Everything the player did **not** fly survives, and the free starter kit
- * (`hull-1` plus `spread`) is never removed, so a battle can never soft-lock
- * the fleet (AH-0MVZJ6V1J001DA9D: an empty loadout is a legal deployment).
+ * Everything the player did **not** fly survives, and the free starter kit —
+ * `hull-1` plus the war's starter weapon (`resolveStarterWeaponId`, the legacy
+ * `spread` or this war's seed's draw) — is never removed, so a battle can never
+ * soft-lock the fleet (AH-0MVZJ6V1J001DA9D: an empty loadout is a legal
+ * deployment).
  *
  * The hangar is then reset to the starter kit — `activeHull` is the starter
  * hull and `activeLoadout` is empty — so the next deployment uses only the
@@ -1555,12 +1570,13 @@ export function consumeDeployedShip(
   if (hullId.length > 0 && hullId !== STARTER_HULL_ID) hullIds.add(hullId);
 
   const weaponIds = new Set<string>();
+  // The war's own starter (the legacy `spread` or the seed's draw) is the
+  // zero-cost floor of every fleet: it survives even when the player flew it.
+  const protectedStarter = resolveStarterWeaponId(hangar);
   for (const id of ship?.startingWeapons ?? []) {
     if (typeof id !== 'string') continue;
     const weaponId = id.trim();
-    // The starter weapon is the zero-cost floor of every fleet: it survives
-    // even when the player flew it.
-    if (weaponId.length > 0 && weaponId !== STARTER_WEAPON_ID) {
+    if (weaponId.length > 0 && weaponId !== protectedStarter) {
       weaponIds.add(weaponId);
     }
   }

@@ -47,10 +47,15 @@ import {
 
 /** A fresh war with ring 1 materialised from the authored data. */
 function ringPayload(): HangarWarPayload {
-  return {
+  const payload: HangarWarPayload = {
     ...createDefaultPayload(4242),
     ring: createRingState(1, HEX_RING_DEFINITIONS),
   };
+  // This suite drives captures from a **bare** deployment (an empty loadout
+  // stays legal, AH-0MVZJ6V1J001DA9D), so the fresh war's auto-equipped drawn
+  // starter is cleared here; the first-deployment starter has its own suite.
+  payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
+  return payload;
 }
 
 /**

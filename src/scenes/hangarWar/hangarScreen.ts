@@ -908,9 +908,13 @@ function formatHangarPrice(price: HangarPrice): string {
   return cores > 0 ? `${minerals} min · ${cores} cores` : `${minerals} min`;
 }
 
-/** The price of an entry as rendered (`FREE` for the starting kit). */
+/** The price of an entry as rendered (`FREE` for a zero-cost entry). */
 function formatPrice(entry: HangarEntry): string {
-  if (entry.starter) return 'FREE';
+  // The free kit is keyed off the **price**, not the retired per-entry
+  // `starter` flag (parent AH-0MWW69GDL002OQV6): the war's starter is owned by
+  // id through `resolveStarterWeaponId`, and a zero-price entry always reads
+  // FREE.
+  if (entry.price.minerals <= 0 && entry.price.cores <= 0) return 'FREE';
   return formatHangarPrice(entry.price);
 }
 
@@ -2357,10 +2361,11 @@ export function toggleHangarPowerUp(
  * Resets the war to its documented starting position (pure).
  *
  * Returns a **fresh** payload with the hangar back to its starting kit (the
- * basic hull and the starter weapon owned but **not equipped**, no modifiers,
- * zero salvage and an empty loadout), the ring back to `ringIndex` 1 with no
- * hexes, `pendingAttacks` empty and `frontierTick` 0. Two things are carried
- * across the reset:
+ * basic hull and a **randomised starter weapon** owned and auto-equipped, no
+ * modifiers, zero salvage), the ring back to `ringIndex` 1 with no hexes,
+ * `pendingAttacks` empty and `frontierTick` 0. Because `createDefaultPayload`
+ * draws the starter from the supplied seed, a restart re-draws it (parent
+ * AH-0MWW69GDL002OQV6). Two things are carried across the reset:
  *
  * - **`bestScore` is preserved** — the all-time hangar-war record survives the
  *   reset (operator decision Q2 = b), so a restart never erases the best score.
@@ -4476,11 +4481,11 @@ export function renderHangarScreen(
 }
 
 /**
- * The starter weapon a fresh fleet owns (never auto-equipped).
+ * The **legacy** starter weapon id (`spread`) a pre-randomisation fleet owns.
  *
- * Kept as a named export for callers that need to point at the fleet's starter
- * in the loadout selector; emptying a loadout no longer falls back to it
- * (AH-0MVZJ6V1J001DA9D).
+ * Kept as a named export for callers that need the legacy fallback pointer. A
+ * fresh war's starter is now the seed's draw (`resolveStarterWeaponId`), and
+ * emptying a loadout no longer falls back to any starter (AH-0MVZJ6V1J001DA9D).
  */
 export const HANGAR_FALLBACK_WEAPON_ID = STARTER_WEAPON_ID;
 

@@ -24,7 +24,6 @@ import {
   createDefaultPayload,
   parseHangarWarPayload,
   DEFAULT_HULL_ID,
-  DEFAULT_STARTING_WEAPON_ID,
 } from '../core/hangarWar/hangarWarStore';
 import type {
   HangarWarPayload,
@@ -32,6 +31,7 @@ import type {
 } from '../core/hangarWar/types';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../core/hangarWar/fixtures';
 import { createRingState } from '../core/hangarWar/hexRing';
+import { drawStarterWeaponId } from '../core/hangarWar/starterWeapon';
 import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import type { HangarEntry } from '../data/hangarCatalogue';
 import { HANGAR_CATALOGUE, isPurchasableEntry } from '../data/hangarCatalogue';
@@ -1794,17 +1794,20 @@ describe('restartHangarWar (pure)', () => {
     expect(before.bestScore).toBe(18200);
     expect(reset.bestScore).toBe(18200);
 
-    // The hangar is back to its starting kit: basic hull, starter weapon
-    // owned but NOT equipped, no modifiers, zero salvage, empty loadout.
+    // The hangar is back to its starting kit: basic hull, the seed's drawn
+    // starter weapon owned AND equipped (parent AH-0MWW69GDL002OQV6), no
+    // modifiers, zero salvage.
+    const starterId = drawStarterWeaponId(reset.seed);
     expect(reset.hangar).toEqual({
       bankedMinerals: 0,
       bankedCores: 0,
       unlockedHulls: [DEFAULT_HULL_ID],
-      unlockedWeapons: [DEFAULT_STARTING_WEAPON_ID],
+      unlockedWeapons: [starterId],
       ownedModifiers: [],
       unlockedPowerUps: [],
+      starterWeaponId: starterId,
       activeHull: DEFAULT_HULL_ID,
-      activeLoadout: { startingWeapons: [], modifiers: [] },
+      activeLoadout: { startingWeapons: [starterId], modifiers: [] },
     });
 
     // The ring is back to ring 1 with no hexes, no queued attacks and the
@@ -2484,16 +2487,20 @@ describe('HangarScene', () => {
       rowFor(scene, RESTART_ROW_KEY).text.emit('pointerdown'); // confirm
 
       const reset = scene.getPayload();
-      // Starting kit: basic hull, starter weapon owned but not equipped.
+      // Starting kit: basic hull plus the fresh seed's drawn starter, owned and
+      // auto-equipped (parent AH-0MWW69GDL002OQV6).
+      const expectedSeed = Math.floor(0.5 * 0x100000000) >>> 0;
+      const starterId = drawStarterWeaponId(expectedSeed);
       expect(reset.hangar).toEqual({
         bankedMinerals: 0,
         bankedCores: 0,
         unlockedHulls: [DEFAULT_HULL_ID],
-        unlockedWeapons: [DEFAULT_STARTING_WEAPON_ID],
+        unlockedWeapons: [starterId],
         ownedModifiers: [],
         unlockedPowerUps: [],
+        starterWeaponId: starterId,
         activeHull: DEFAULT_HULL_ID,
-        activeLoadout: { startingWeapons: [], modifiers: [] },
+        activeLoadout: { startingWeapons: [starterId], modifiers: [] },
       });
       // Ring, attacks and the frontier clock are back to the start. A restarted
       // war is a fresh war whose ring is materialised from the authored
@@ -2504,7 +2511,7 @@ describe('HangarScene', () => {
       expect(reset.pendingAttacks).toEqual([]);
       expect(reset.frontierTick).toBe(0);
       // A genuinely new war (fresh random seed) that keeps the best score.
-      expect(reset.seed).toBe(Math.floor(0.5 * 0x100000000) >>> 0);
+      expect(reset.seed).toBe(expectedSeed);
       expect(reset.seed).not.toBe(VALID_HANGAR_WAR_PAYLOAD.seed);
       expect(reset.bestScore).toBe(18200);
 
