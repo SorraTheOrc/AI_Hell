@@ -458,6 +458,14 @@ function cloneHangar(hangar: HangarState): HangarState {
   if (hangar.unlockedPowerUps !== undefined) {
     next.unlockedPowerUps = [...hangar.unlockedPowerUps];
   }
+  // Clone the owned plans only when present, for the same field-presence
+  // reason; an absent record stays absent.
+  if (hangar.ownedPlans !== undefined) {
+    next.ownedPlans = {
+      weapons: [...hangar.ownedPlans.weapons],
+      powerUps: [...hangar.ownedPlans.powerUps],
+    };
+  }
   return next;
 }
 
@@ -500,6 +508,84 @@ export function findHangarEntry(
 export function ownsEntry(hangar: HangarState, entry: HangarEntry): boolean {
   if (entry.starter) return true;
   return ownedIds(hangar, entry.kind).includes(entry.id);
+}
+
+/**
+ * The owned **plan** ids of one kind (weapons or level-bearing power-ups).
+ *
+ * A save written before plans landed has no `ownedPlans` record, so this reads
+ * an absent record as an empty list — and {@link ownsPlan} then grandfathers any
+ * kind the save already owns. Exposed so a presentation surface can render the
+ * plan shop without re-deriving the record's shape.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param kind — which plan list to read.
+ * @returns the plan ids (a detached copy; callers never alias the record).
+ */
+export function ownedPlanIds(
+  hangar: HangarState,
+  kind: 'weapon' | 'power-up',
+): string[] {
+  const plans = hangar.ownedPlans;
+  if (plans === undefined) return [];
+  return kind === 'weapon' ? [...plans.weapons] : [...plans.powerUps];
+}
+
+/**
+ * The one pure **plan-ownership** predicate (parent AH-0MX6S3ZQ1009CRMS AC1).
+ *
+ * A plan is the permanent ability to build a kind, separate from the built kind
+ * a sortie spends. This is the single source every other rule reads — the
+ * purchase rule (child AC2), the equip/build rule (AC3) and the upgrade rule
+ * (AC4) — so a scene or gym can never re-derive plan ownership and drift.
+ *
+ * Ownership is true when **any** of these hold:
+ *
+ * - the explicit `ownedPlans` record lists the id;
+ * - the kind is already owned in its owned set (`unlockedWeapons` /
+ *   `unlockedPowerUps`) — a pre-plan save, a hex grant, or a build fitted under
+ *   a plan all imply the ability to build it, so no existing unlock is lost;
+ * - a permanent level row exists for it — a stored row implies the kind was
+ *   bought, mirroring the upgrade rule's own row-implies-ownership reading;
+ * - it is the free starter weapon, which every fleet owns by definition.
+ *
+ * The union is deliberately one-way (owning plan ⊇ owning build): spending the
+ * build in a sortie removes it from the owned set but never from `ownedPlans`,
+ * so an owned plan whose build was consumed still reads as owned and can be
+ * re-fitted or upgraded (AC3/AC4).
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param id — a shipped weapon or level-bearing power-up id.
+ * @returns true when the fleet owns the kind's plan.
+ */
+export function ownsPlan(hangar: HangarState, id: string): boolean {
+  const kind = upgradeKind(id);
+  if (kind === null) return false;
+  if (kind === 'power-up' && isNonUpgradeablePowerUp(id)) return false;
+  if (kind === 'weapon' && id === STARTER_WEAPON_ID) return true;
+  if (ownedPlanIds(hangar, kind).includes(id)) return true;
+  if (kind === 'weapon') {
+    if (hangar.unlockedWeapons.includes(id)) return true;
+    return (hangar.weaponLevels ?? []).some((row) => row.id === id);
+  }
+  if ((hangar.unlockedPowerUps ?? []).includes(id)) return true;
+  return (hangar.powerUpLevels ?? []).some((row) => row.id === id);
+}
+
+/**
+ * Whether an id is a **plan-eligible** kind: any shipped weapon, or a shipped
+ * **level-bearing** power-up (never a consumable or the field-pickup-only kind).
+ *
+ * The migration uses this to grandfather only real plans, so a corrupt/hand-
+ * built owned set can never write a non-plan id into the record.
+ *
+ * @param id — any candidate id.
+ * @returns true when a plan can exist for the id.
+ */
+export function isPlanEligibleKind(id: string): boolean {
+  const kind = upgradeKind(id);
+  if (kind === 'weapon') return true;
+  return kind === 'power-up' && !isNonUpgradeablePowerUp(id);
 }
 
 /**

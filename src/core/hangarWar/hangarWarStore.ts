@@ -75,6 +75,7 @@ import { normaliseSeed } from '../rng';
 import {
   buyUpgrade,
   hangarPermanentLevels,
+  isPlanEligibleKind,
   normalisePermanentLevels,
   snapshotDefenderUpgrades,
   withPermanentLevels,
@@ -85,6 +86,7 @@ import type {
   DefenceSkill,
   DefenderUpgradeSnapshot,
   HangarLoadout,
+  HangarOwnedPlans,
   HangarState,
   HangarWarPayload,
   HangarWarStorage,
@@ -203,6 +205,55 @@ function parseLoadout(raw: unknown): HangarLoadout {
     loadout.powerUps = toIdList(value.powerUps);
   }
   return loadout;
+}
+
+/**
+ * Parses the owned-plans record, or an empty record when absent/corrupt.
+ *
+ * The record is the sixth additive, presence-migrated field family: a save
+ * written before plans landed has no field and stays field-less (absent reads as
+ * "owns no plan"), so the payload round-trips byte-for-byte. A present but
+ * corrupt value collapses to empty through {@link toIdList}. Only
+ * plan-eligible ids (weapons and level-bearing power-ups) survive, so a corrupt
+ * record can never invent a plan for a consumable kind.
+ */
+function parseOwnedPlans(raw: unknown): HangarOwnedPlans {
+  const value = isRecord(raw) ? raw : {};
+  return {
+    weapons: toIdList(value.weapons).filter(isPlanEligibleKind),
+    powerUps: toIdList(value.powerUps).filter(isPlanEligibleKind),
+  };
+}
+
+/**
+ * The hangar's owned plans after **grandfathering**: the explicit record plus
+ * every kind the save already owns (or holds a level row for).
+ *
+ * This is the migration's expression of the one plan-ownership rule: a save
+ * written before plans landed bought its weapons/power-ups outright, so each
+ * already-owned kind reads as owning its plan and no unlock is lost. The free
+ * starter weapon is omitted on purpose — it is owned by definition through
+ * `ownsPlan`, so a minimal save keeps the field absent and round-trips
+ * byte-for-byte.
+ */
+function grandfatheredPlans(
+  explicit: HangarOwnedPlans,
+  hangar: Pick<
+    HangarState,
+    'unlockedWeapons' | 'unlockedPowerUps' | 'weaponLevels' | 'powerUpLevels'
+  >,
+): HangarOwnedPlans {
+  const weapons = [...explicit.weapons];
+  const powerUps = [...explicit.powerUps];
+  const add = (list: string[], id: string): void => {
+    if (id === DEFAULT_STARTING_WEAPON_ID || !isPlanEligibleKind(id)) return;
+    if (!list.includes(id)) list.push(id);
+  };
+  for (const id of hangar.unlockedWeapons) add(weapons, id);
+  for (const id of hangar.unlockedPowerUps ?? []) add(powerUps, id);
+  for (const row of hangar.weaponLevels ?? []) add(weapons, row.id);
+  for (const row of hangar.powerUpLevels ?? []) add(powerUps, row.id);
+  return { weapons, powerUps };
 }
 
 /** One stored saved-build row, structurally validated but with raw level values. */
@@ -340,6 +391,17 @@ function parseHangar(raw: unknown): HangarState | null {
   }
   if (levels.powerUps.length > 0) {
     hangar.powerUpLevels = levels.powerUps.map((row) => ({ ...row }));
+  }
+
+  // The owned **plans** (parent AH-0MX6S3ZQ1009CRMS) are the sixth additive,
+  // presence-migrated field family. The explicit record is unioned with every
+  // kind the save already owns (or holds a level row for), so a save written
+  // before plans landed keeps every unlock as a plan. An empty result stays
+  // absent (never defaulted), so a minimal/legacy save round-trips
+  // byte-for-byte and the migration needs no schema-version bump.
+  const plans = grandfatheredPlans(parseOwnedPlans(raw.ownedPlans), hangar);
+  if (plans.weapons.length > 0 || plans.powerUps.length > 0) {
+    hangar.ownedPlans = plans;
   }
 
   // The saved-build list (AH-0MWL8C6FE008G1E7) is the fifth additive field
@@ -807,11 +869,19 @@ export function saveHangarWarPayload(
   // Omit an empty saved-build list on write (AH-0MWL8C6FE008G1E7): the field
   // is additive and its absence reads as "no saved builds", so a save with
   // nothing saved round-trips byte-for-byte rather than gaining an empty array.
-  const { savedBuilds, ...hangarWithoutBuilds } = payload.hangar;
-  const hangar =
-    savedBuilds !== undefined && savedBuilds.length > 0
-      ? { ...payload.hangar, savedBuilds }
-      : hangarWithoutBuilds;
+  // Omit an empty owned-plans record for the same reason (parent
+  // AH-0MX6S3ZQ1009CRMS): absence reads as "owns no plan".
+  const { savedBuilds, ownedPlans, ...hangarWithoutEmptyFields } = payload.hangar;
+  const hangar = {
+    ...hangarWithoutEmptyFields,
+    ...(savedBuilds !== undefined && savedBuilds.length > 0
+      ? { savedBuilds }
+      : {}),
+    ...(ownedPlans !== undefined &&
+    (ownedPlans.weapons.length > 0 || ownedPlans.powerUps.length > 0)
+      ? { ownedPlans }
+      : {}),
+  };
   try {
     storage.setItem(
       HANGAR_WAR_STORAGE_KEY,

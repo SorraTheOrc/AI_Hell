@@ -95,6 +95,8 @@ function fieldedPayload(): HangarWarPayload {
       ...payload.hangar,
       unlockedHulls: ['hull-1', 'hull-2'],
       unlockedWeapons: ['spread', 'wave_laser'],
+      // The bought wave laser's plan (parent AH-0MX6S3ZQ1009CRMS).
+      ownedPlans: { weapons: ['wave_laser'], powerUps: [] },
       ownedModifiers: ['hardened_plating'],
       activeHull: 'hull-2',
       activeLoadout: {

@@ -68,6 +68,30 @@ export interface HangarPowerUpLevelRow {
   readonly level: number;
 }
 
+/**
+ * The weapon and level-bearing power-up **plans** the fleet has bought
+ * (parent AH-0MX6S3ZQ1009CRMS).
+ *
+ * A plan is the permanent, one-off purchase of the *ability* to build a kind;
+ * building/equipping that kind for a sortie is a separate, repeatable, cheaper
+ * action (the hangar economy owns both prices). The record is keyed by kind
+ * because a weapon id and a power-up id are separate vocabularies and must never
+ * be confused.
+ *
+ * **Additive and optional on purpose:** a save written before plans landed has
+ * no such field, and absence reads as "owns no plan". The store migrates it by
+ * field presence without a schema-version bump and grandfathers any kind the
+ * save already owns (or holds a permanent level row for) into plan ownership, so
+ * no existing unlock is lost. The field is omitted on write when it carries
+ * nothing, so an old save round-trips byte-for-byte.
+ */
+export interface HangarOwnedPlans {
+  /** Owned weapon plans (shipped weapon ids). */
+  weapons: string[];
+  /** Owned level-bearing power-up plans (shipped power-up ids). */
+  powerUps: string[];
+}
+
 /** The starting loadout the fleet deploys with (resolved from unlocks). */
 export interface HangarLoadout {
   /** Starting weapon ids carried into a deployment. */
@@ -226,6 +250,23 @@ export interface HangarState {
    * no stored row is orphaned, but the set is the authority — never the row.
    */
   powerUpLevels?: HangarPowerUpLevelRow[];
+  /**
+   * The weapon and level-bearing power-up **plans** the fleet has bought
+   * (parent AH-0MX6S3ZQ1009CRMS).
+   *
+   * The plan is the permanent ability to build a kind; the built kind itself
+   * lives in {@link unlockedWeapons} / {@link unlockedPowerUps} and is what a
+   * sortie spends. Ownership of the plan therefore survives a sortie while the
+   * build does not.
+   *
+   * **Additive and optional on purpose:** absence reads as "owns no plan" and a
+   * save that already owns a kind is grandfathered into plan ownership by the
+   * store, so the field migrates by presence with no schema-version bump and no
+   * existing unlock is lost. It is omitted on write when empty so a save
+   * round-trips byte-for-byte. Read it through `ownsPlan` in
+   * `hangarEconomy.ts` — never re-derive it in a scene or gym.
+   */
+  ownedPlans?: HangarOwnedPlans;
   /**
    * Named saved ship configurations the player can re-apply to purchase and
    * equip every part in one action (AH-0MWL8C6FE008G1E7).
