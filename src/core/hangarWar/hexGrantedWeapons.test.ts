@@ -207,3 +207,52 @@ describe('hex-granted weapons do not inflate player strength (no aggression-budg
     );
   });
 });
+
+describe('hex grants yield the plan plus one build (AH-0MX7OU865003DEJX AC8)', () => {
+  it('grants a weapon plan and one build in the same write', () => {
+    const grant = resolveHexGrant('rapid');
+    expect(grant).not.toBeNull();
+    const hangar = withGrantedEntry(createDefaultPayload(7).hangar, grant!);
+
+    // One build, ownable and deployable immediately…
+    expect(hangar.unlockedWeapons).toContain('rapid');
+    // …and the permanent plan that outlives the build a sortie spends.
+    expect(hangar.ownedPlans?.weapons).toContain('rapid');
+    // Deployable immediately: a loadout that names it resolves it (owned).
+    const fitted = {
+      ...hangar,
+      activeLoadout: { startingWeapons: ['rapid'], modifiers: [] },
+    };
+    expect(resolveActiveLoadout(fitted).startingWeapons).toContain('rapid');
+  });
+
+  it('is idempotent: re-granting the same weapon adds no duplicate plan or build', () => {
+    const grant = resolveHexGrant('rapid')!;
+    const once = withGrantedEntry(createDefaultPayload(7).hangar, grant);
+    const twice = withGrantedEntry(once, grant);
+
+    expect(twice.unlockedWeapons.filter((id) => id === 'rapid')).toHaveLength(1);
+    expect(
+      (twice.ownedPlans?.weapons ?? []).filter((id) => id === 'rapid'),
+    ).toHaveLength(1);
+  });
+
+  it('keeps hull and modifier grants unchanged (no plan is invented)', () => {
+    const hullGrant = resolveHexGrant('hull-4');
+    expect(hullGrant?.kind).toBe('hull');
+    const afterHull = withGrantedEntry(createDefaultPayload(7).hangar, hullGrant!);
+    expect(afterHull.unlockedHulls).toContain('hull-4');
+    expect(afterHull.ownedPlans?.weapons ?? []).not.toContain('hull-4');
+
+    const modifierGrant = resolveHexGrant('extra-life');
+    expect(modifierGrant?.kind).toBe('modifier');
+    const afterModifier = withGrantedEntry(
+      createDefaultPayload(7).hangar,
+      modifierGrant!,
+    );
+    expect(afterModifier.ownedModifiers).toContain(modifierGrant!.entryId);
+    expect(afterModifier.ownedPlans?.weapons ?? []).not.toContain(
+      modifierGrant!.entryId,
+    );
+  });
+});
