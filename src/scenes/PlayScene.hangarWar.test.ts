@@ -970,12 +970,12 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
    * rule re-originates it away from the hex the player attacked. The scene owns
    * no part of the rule: no origin derivation, no defence arithmetic.
    *
-   * The new-contract assertions are authored under Vitest's `it.fails` (the
-   * repo's red-before/green-after convention) so this suite stays green on
-   * pre-change HEAD while pinning the exact post-change contract; the threading
-   * child (AH-0MWR34TO90042KLR) flips them back to `it`, and a leftover
-   * `it.fails` then fails loudly. The unchanged-behaviour checks are plain `it`
-   * guards: they must pass before *and* after, so they can never be red.
+   * The new-contract assertions landed red-first under Vitest's `it.fails` (the
+   * repo's red-before/green-after convention) and are now plain `it` guards,
+   * flipped by the threading child (AH-0MWR34TO90042KLR) once the scene forwards
+   * the outcome; a regression that drops `deploymentWon` now fails loudly. The
+   * unchanged-behaviour checks are plain `it` guards: they must pass before
+   * *and* after, so they can never be red.
    *
    * ## Pinned contract
    *
@@ -1064,6 +1064,13 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
     const force = 400;
     payload.ring = { ringIndex: 1, hexes };
     payload.pendingAttacks = [{ hexId: target.id, force }];
+    // Pin the clock to a tick whose seeded 70 % frontier draw does **not** open a
+    // new attack (tick 4 draws 71). Otherwise the shipped draw would launch a
+    // border attack on the same target and mask the defusal under test — the
+    // pure-tick defusal suite disables the draw with `DEFUSAL_TUNING`, but the
+    // scene always runs the shipped tuning, so the scenario chooses a quiet
+    // tick instead.
+    payload.frontierTick = 4;
     return {
       payload,
       deployment: buildHangarDeployment(payload, {
@@ -1077,7 +1084,7 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
     };
   }
 
-  it.fails(
+  it(
     'AC — a winning deployment defuses the queued attack at its origin',
     async () => {
       const { payload, deployment, targetId, originId, force } =

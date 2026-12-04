@@ -4161,7 +4161,7 @@ export class PlayScene extends CombatScene<
     // hex this sortie just won is not a candidate for that same tick's attack
     // (the player would otherwise lose it before it is shown on the map).
     // `_finishRun` reuses this result instead of resolving a second tick.
-    this.pendingBetweenSortieTick = this._resolveBetweenSortieTick();
+    this.pendingBetweenSortieTick = this._resolveBetweenSortieTick(true);
     // Resolve the hex capture through the existing cycle; this banks the run's
     // salvage (already banked once at the checkpoint moment), marks the hex
     // held + boss-defeated, grants its authored entry and leaves the defending
@@ -4701,18 +4701,24 @@ export class PlayScene extends CombatScene<
    * that hex either way. `hexId` is `null` for a `null` target, which is exactly
    * today's behaviour.
    *
-   * `failedAttackHexId` names the hex the **lost** sortie attacked
-   * (AH-0MX2J3XXQ006ZTSC): the tick then caps that hex at
+   * `won` is the sortie outcome, forwarded as `deploymentWon` so the pure tick
+   * can defuse a queued attack the deployment's target would have launched
+   * (AH-0MWR34TO90042KLR, parent AH-0MWL7P5T50030229). The defusal decision stays
+   * in the tick; the scene only forwards the outcome — a win passes `true`, a
+   * loss `false`, and only the tick's own rule decides whether an attack is
+   * cancelled.
+   *
+   * On a **loss** the attacked hex is also the `failedAttackHexId`
+   * (AH-0MX2J3XXQ006ZTSC): the tick caps it at
    * `max(0, attack-time aggression − 1)`, so the persisted war carries the
-   * weakened hex the map and the next deployment show. The win path and the
-   * arcade run pass nothing, keeping their ticks byte-identical to today.
+   * weakened hex the map and the next deployment show. A win (and the arcade
+   * run) passes `null`, keeping those ticks byte-identical to today.
    *
    * @returns the tick's payload/clock/record, or `null` for the arcade run.
    */
-  private _resolveBetweenSortieTick(
-    failedAttackHexId: string | null = null,
-  ): FrontierTickResult | null {
+  private _resolveBetweenSortieTick(won = false): FrontierTickResult | null {
     if (!this.hangarWarDeployment) return null;
+    const deploymentHexId = this.hangarWarDeployment?.hexId ?? null;
     const payload = this._hangarWarPayload();
     const result = runFrontierTick(payload, {
       // The payload carries its own frontier position, so a tick always resumes
@@ -4720,10 +4726,13 @@ export class PlayScene extends CombatScene<
       clock: frontierClockFor(payload),
       // An attacked hex defends, it does not attack: the hex this sortie is
       // attacking may not launch this tick's attack.
-      playerAttackingHexId: this.hangarWarDeployment?.hexId ?? null,
+      playerAttackingHexId: deploymentHexId,
       // A lost sortie weakens its target: the tick caps it one point below its
       // attack-time aggression. `null` on a win and the arcade run.
-      failedAttackHexId,
+      failedAttackHexId: won ? null : deploymentHexId,
+      // The sortie outcome, so the tick defuses a queued attack launched by the
+      // very hex this winning deployment struck (AH-0MWR34TO90042KLR).
+      deploymentWon: won,
     });
     this._saveHangarWarPayload(result.payload);
     // The tick banks the held-hex mineral income into the persistent balance
@@ -6194,14 +6203,13 @@ export class PlayScene extends CombatScene<
       this.pendingBetweenSortieTick = null;
       // A lost deployment weakens the hex it attacked (AH-0MX2J3XXQ006ZTSC):
       // the tick caps that hex one point below its attack-time aggression, so
-      // the persisted war the map shows carries the easier hex. A win already
-      // resolved its tick before the capture (`pendingTick`), and the arcade
-      // run has no deployment, so both pass nothing.
-      const tick =
-        pendingTick ??
-        this._resolveBetweenSortieTick(
-          won ? null : this.hangarWarDeployment.hexId,
-        );
+      // the persisted war the map shows carries the easier hex. The same
+      // outcome is forwarded so a won tick defuses a queued attack and a lost
+      // one resolves exactly as today (AH-0MWR34TO90042KLR). A win already
+      // resolved its tick before the capture (`pendingTick`) and reuses it here,
+      // so exactly one tick runs per sortie; the arcade run has no deployment
+      // and never reaches this block.
+      const tick = pendingTick ?? this._resolveBetweenSortieTick(won);
       const wasDemo = this.demoMode;
       if (wasDemo) {
         this.demoMode = false;
