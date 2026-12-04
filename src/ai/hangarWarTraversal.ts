@@ -62,6 +62,8 @@
 
 import {
   canBuy,
+  canEquipWeapon,
+  equipPrice,
   purchaseWeight,
   resolveActiveHull,
   resolveActiveLoadout,
@@ -117,6 +119,8 @@ export type HangarWarTraversalAction =
   | { readonly kind: 'continueToMap' }
   /** Buy the cheapest useful unlock (`entryId`). */
   | { readonly kind: 'buy'; readonly entryId: string }
+  /** Re-build and fit a plan-owned weapon before deploying (`weaponId`). */
+  | { readonly kind: 're-equip'; readonly weaponId: string }
   /** Accept the active hull/loadout and deploy. */
   | {
       readonly kind: 'deployFromHangar';
@@ -243,6 +247,45 @@ export function decideMapAction(
 }
 
 /**
+ * The cheapest affordable **plan-owned weapon re-fit** — the weapon the bot
+ * builds and fits before deploying when its sortie left the loadout empty
+ * (parent AH-0MX6S3ZQ1009CRMS AC7).
+ *
+ * A sortie spends the built weapon but never the plan, so after a win or loss
+ * the bot must re-fit a plan-owned weapon rather than deploy with an empty
+ * loadout. The rule is the shared economy's own `canEquipWeapon` (plan owned,
+ * not already fitted, affordable at the 50 % per-sortie price), so the bot
+ * never invents a price: it ranks candidates by the shared `equipPrice` and
+ * breaks ties by id, which keeps the choice deterministic across replays.
+ *
+ * @param payload — the war payload (never mutated).
+ * @param options — catalogue override for tests/fixtures.
+ * @returns the weapon entry to re-fit, or `null` when none is affordable.
+ */
+export function cheapestAffordableRefit(
+  payload: HangarWarPayload,
+  options: HangarWarTraversalOptions = {},
+): HangarEntry | null {
+  const catalogue = options.catalogue ?? HANGAR_CATALOGUE;
+  const context = { ringIndex: payload.ring.ringIndex };
+  let best: HangarEntry | null = null;
+  let bestPrice = Number.POSITIVE_INFINITY;
+  for (const entry of catalogue) {
+    if (entry.kind !== 'weapon') continue;
+    if (!canEquipWeapon(payload.hangar, entry, context).ok) continue;
+    const price = equipPrice(entry).minerals;
+    if (
+      price < bestPrice
+      || (price === bestPrice && best !== null && entry.id < best.id)
+    ) {
+      best = entry;
+      bestPrice = price;
+    }
+  }
+  return best;
+}
+
+/**
  * The bot's move in the **hangar** (and on the map's config screen, which *is*
  * that screen): buy the cheapest useful unlock, else deploy at the carried
  * target (or the shipped default when none was carried).
@@ -261,10 +304,17 @@ export function decideHangarAction(
 ): HangarWarTraversalAction {
   const entry = cheapestSeededUnlock(payload, options);
   if (entry !== null) return { kind: 'buy', entryId: entry.id };
+  // A consumed sortie leaves the loadout empty: re-build a plan-owned weapon
+  // before deploying, through the shared equip rule (never a bot-local price).
+  const loadout = resolveActiveLoadout(payload.hangar);
+  if (loadout.startingWeapons.length === 0) {
+    const refit = cheapestAffordableRefit(payload, options);
+    if (refit !== null) return { kind: 're-equip', weaponId: refit.id };
+  }
   return {
     kind: 'deployFromHangar',
     hullId: resolveActiveHull(payload.hangar),
-    loadout: resolveActiveLoadout(payload.hangar),
+    loadout,
   };
 }
 

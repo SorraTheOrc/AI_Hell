@@ -29,6 +29,8 @@ import { buildHexMapModel, pickAttractHex } from '../core/hangarWar/hexIntel';
 import {
   buy,
   cheapestUsefulUnlock,
+  equipWeapon,
+  findHangarEntry,
   purchaseWeight,
 } from '../core/hangarWar/hangarEconomy';
 import { createRingState } from '../core/hangarWar/hexRing';
@@ -596,5 +598,65 @@ describe("power-ups never enter the bot's shopping", () => {
     expect(useful!.kind).not.toBe('power-up');
     expect(seeded!.id).not.toBe('cheap-power-up');
     expect(useful!.id).not.toBe('cheap-power-up');
+  });
+});
+
+describe('decideHangarAction — re-fits a plan-owned weapon after a sortie (AC7)', () => {
+  /** A consumed sortie: the starter is owned, the plan survives, loadout empty. */
+  function consumedPlanPayload(): HangarWarPayload {
+    const base = createDefaultPayload(123456789);
+    return {
+      ...base,
+      hangar: {
+        ...base.hangar,
+        unlockedWeapons: ['spread'],
+        starterWeaponId: 'spread',
+        ownedPlans: { weapons: ['wave_laser'], powerUps: [] },
+        activeLoadout: { startingWeapons: [], modifiers: [] },
+        bankedMinerals: 500,
+        bankedCores: 0,
+      },
+    };
+  }
+
+  /** The plan-owned weapon under test (its plan is 120 minerals → 60 to fit). */
+  function laser(): HangarEntry {
+    const entry = findHangarEntry('wave_laser');
+    if (entry === null) throw new Error('wave_laser is not in the catalogue');
+    return entry;
+  }
+
+  it('re-equips the cheapest affordable plan-owned weapon before deploying', () => {
+    const action = decideHangarAction(consumedPlanPayload(), {
+      catalogue: [laser()],
+    });
+    expect(action).toEqual({ kind: 're-equip', weaponId: 'wave_laser' });
+  });
+
+  it('deploys once the re-fit has fitted a weapon', () => {
+    const payload = consumedPlanPayload();
+    const equipped = equipWeapon(payload.hangar, laser(), { ringIndex: 1 });
+    expect(equipped.ok).toBe(true);
+    const next: HangarWarPayload = { ...payload, hangar: equipped.hangar };
+
+    const action = decideHangarAction(next, { catalogue: [laser()] });
+    expect(action.kind).toBe('deployFromHangar');
+    if (action.kind !== 'deployFromHangar') return;
+    expect(action.loadout.startingWeapons).toContain('wave_laser');
+  });
+
+  it('does not re-equip when the fleet cannot afford the build', () => {
+    const payload = consumedPlanPayload();
+    payload.hangar.bankedMinerals = 10;
+    expect(decideHangarAction(payload, { catalogue: [laser()] }).kind).toBe(
+      'deployFromHangar',
+    );
+  });
+
+  it('is deterministic for the same payload', () => {
+    const payload = consumedPlanPayload();
+    const first = decideHangarAction(payload, { catalogue: [laser()] });
+    const second = decideHangarAction(payload, { catalogue: [laser()] });
+    expect(second).toEqual(first);
   });
 });

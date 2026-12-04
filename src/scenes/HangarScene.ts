@@ -900,6 +900,11 @@ export class HangarScene extends Phaser.Scene {
         this.scheduleDemoAdvance();
         return;
       }
+      if (action.kind === 're-equip') {
+        this.equipWeapon(action.weaponId);
+        this.scheduleDemoAdvance();
+        return;
+      }
       this.deploy();
     });
   }
