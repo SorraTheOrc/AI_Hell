@@ -32,9 +32,11 @@ import { DEFAULT_FRONTIER_TUNING, ringAggressionBudget } from '../core/hangarWar
 import {
   buy,
   canBuy,
+  cheapestUsefulUnlock,
   findHangarEntry,
   purchaseWeight,
   resolvePlayerStrength,
+  STARTING_WEAPON_STRENGTH_WEIGHT,
   type HangarPurchaseContext,
 } from '../core/hangarWar/hangarEconomy';
 import { createDefaultPayload } from '../core/hangarWar/hangarWarStore';
@@ -49,6 +51,7 @@ import {
   HEX_GRANT_EFFECT_FREE_ALLOWLIST,
   STARTER_HULL_ID,
   STARTER_WEAPON_ID,
+  isBotPurchaseCandidate,
   isPurchasableEntry,
   type HangarEntry,
   type HullDefinition,
@@ -1344,6 +1347,138 @@ describe('hangar catalogue — the promoted weapons are purchasable (child AH-0M
       };
       expect(canBuy(seeded, entry, context).reason, `${id} seeded owned`).toBe(
         'owned',
+      );
+    }
+  });
+});
+
+/**
+ * Economy guards as the sellable fleet grows (child AH-0MWWMILTO0088JLD,
+ * parent AH-0MWWGFDE1001FW4J).
+ *
+ * The ladder adds eleven sellable rows, five of them at ring 1 with weights
+ * 200–350. `cheapestUsefulUnlock` minimises `purchaseWeight` among affordable
+ * `isBotPurchaseCandidate` entries, so a 200-weight `dual` now pre-empts
+ * `wave_laser` (220) as the fleet's second buy. These specs demonstrate — from
+ * shipped helpers, never hand-computed numbers — that the larger set cannot
+ * distort the salvage economy or the ring-aggression budget, and pin the bot's
+ * purchase order so a future price edit fails loudly.
+ */
+describe('hangar catalogue — economy guards with the expanded fleet (child AH-0MWWMILTO0088JLD)', () => {
+  /** Every purchasable weapon entry in the shipped tree (derived rows included). */
+  const purchasableWeaponIds: readonly string[] = HANGAR_CATALOGUE.filter(
+    (entry): entry is StartingWeaponDefinition =>
+      entry.kind === 'weapon' && isPurchasableEntry(entry),
+  ).map((entry) => entry.id);
+
+  /**
+   * A seeded ring-1 fleet that can afford the whole ring-1 ladder: a fresh war
+   * with the legacy starter pinned (so no seeded draw can mask the ranking) and
+   * a deliberately fat bank.
+   */
+  function seededRingOneFleet(): HangarState {
+    const base = createDefaultPayload(11).hangar;
+    return {
+      ...base,
+      bankedMinerals: 5000,
+      bankedCores: 50,
+      starterWeaponId: STARTER_WEAPON_ID,
+      unlockedWeapons: [STARTER_WEAPON_ID],
+      ownedModifiers: [],
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    };
+  }
+
+  it('owns every purchasable weapon yet resolves the same strength and ring budget as the baseline fleet', () => {
+    // The ladder promotes rows but adds no defence term: a fleet owning (and
+    // equipping) every sellable weapon must resolve exactly the baseline
+    // strength, and therefore exactly the baseline ring-aggression budget.
+    expect(purchasableWeaponIds.length).toBeGreaterThan(PRICE_LADDER.length);
+    expect(STARTING_WEAPON_STRENGTH_WEIGHT).toBe(0);
+
+    const baseline: HangarState = {
+      ...createDefaultPayload(7).hangar,
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    };
+    const maxWeaponFleet: HangarState = {
+      ...createDefaultPayload(7).hangar,
+      unlockedWeapons: [...purchasableWeaponIds],
+      activeLoadout: {
+        startingWeapons: [...purchasableWeaponIds],
+        modifiers: [],
+      },
+    };
+
+    const baselineStrength = resolvePlayerStrength(baseline);
+    const maxStrength = resolvePlayerStrength(maxWeaponFleet);
+    expect(maxStrength).toBe(baselineStrength);
+
+    // The budget is read through the shipped helpers only: for every ring, the
+    // max-ownership fleet carries exactly the baseline fleet's budget.
+    for (const ringIndex of [1, 2]) {
+      const ring = createRingState(ringIndex, HEX_RING_DEFINITIONS);
+      expect(
+        ringAggressionBudget(maxStrength, ring, DEFAULT_FRONTIER_TUNING),
+        `ring ${ringIndex} budget for a max-weapon-ownership fleet`,
+      ).toBe(
+        ringAggressionBudget(
+          baselineStrength,
+          ring,
+          DEFAULT_FRONTIER_TUNING,
+        ),
+      );
+    }
+  });
+
+  it("pins the attract bot's ring-1 purchase order over the whole ladder", () => {
+    // The pinned sequence, in salvage weight (minerals + cores × 100):
+    //   hardened_plating 180 → dual 200 → wave_laser 220 → rear_guard 230 →
+    //   shard_swarm 240 → cluster 260 → ricochet 290 → anti_maw_plating 310 →
+    //   rapid 310 (tie broken by catalogue order) → heavy_slug 350 → hull-2 520.
+    // `dual` (the ladder's ring-1 entry tier) really does pre-empt `wave_laser`.
+    const expectedOrder = [
+      'hardened_plating',
+      'dual',
+      'wave_laser',
+      'rear_guard',
+      'shard_swarm',
+      'cluster',
+      'ricochet',
+      'anti_maw_plating',
+      'rapid',
+      'heavy_slug',
+      'hull-2',
+    ];
+
+    let hangar = seededRingOneFleet();
+    const picks: string[] = [];
+    for (let i = 0; i < expectedOrder.length; i += 1) {
+      const next = cheapestUsefulUnlock(hangar, { ringIndex: 1 });
+      expect(next, `pick ${i + 1} of the ring-1 ladder`).not.toBeNull();
+      picks.push(next!.id);
+
+      // Buy through the real path, so the pinned order is the bot's actual
+      // sequence and the wallet is spent as it would be in a demo.
+      const bought = buy(hangar, next!, { ringIndex: 1 });
+      expect(bought.ok, `${next!.id} must be buyable at ring 1`).toBe(true);
+      hangar = bought.hangar;
+    }
+
+    expect(picks).toEqual(expectedOrder);
+
+    // The ring-1 ladder is exhausted: only power-ups (player choices), free
+    // entries and ring-2 rows remain, so the bot has nothing left to buy here.
+    expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 })).toBeNull();
+  });
+
+  it('makes every promoted ladder row a bot purchase candidate', () => {
+    // The one documented gate (`isBotPurchaseCandidate`) excludes power-ups and
+    // free entries. No ladder row is either, so none is silently dropped from
+    // the bot's choice — the enlarged set really is all shoppable.
+    for (const { id } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      expect(isBotPurchaseCandidate(entry), `${id} must be a bot candidate`).toBe(
+        true,
       );
     }
   });
