@@ -4154,12 +4154,33 @@ margin               = defenderSum − attackStrength
 
 #### The defence resolver and the frontier tick
 
-> **Proposed, not shipped (backlog §8.3):** a **pre-emptive counter-push** —
-> publishing a queued attack before the player deploys, and defusing it by
-> winning a deployment at its origin — is proposed in §8.3 (Pre-emptive
-> counter-push, AH-0MWL7P5T50030229). It depends on the planned defence
-> reinforcement (AH-0MWH48IEG00929GQ) and fair-origin rule
-> (AH-0MWH3A87Z005LLOX). The resolver below stays normative until it lands.
+**The pre-emptive counter-push is shipped** (parent **AH-0MWL7P5T50030229**).
+A queued attack publishes the **origin** it would launch from — the unheld
+neighbour the shipped `attackingNeighbour` selection names over the stored
+pre-redistribution ring — and that origin's **aggression**, beside the attack's
+force, defender rating and margin, in the `PENDING ATTACK` panel of the
+`SELECTED HEX` section, so the player can weigh the **strike-or-hold trade**
+before committing a deployment: **strike** the origin at its stated aggression,
+or **hold** the attacked hex under the attack's force and margin. A **winning**
+deployment whose target is that natural origin **defuses** the queued attack
+outright — it is cancelled, never resolved — while a **loss** leaves it intact
+and it resolves as normal under the fair-origin rule. The rule builds on the two
+halves it leaned on, both shipped: the *reinforce* half
+(**AH-0MWH48IEG00929GQ**, the held-hex `UPGRADE DEFENCES` screen) and the
+*fairness* half (**AH-0MWH3A87Z005LLOX**, an attacked hex defends rather than
+attacks). The defusal is pure arithmetic over the stored ids and aggression —
+no new persisted field, no seeded draw, and the attack's jitter and the 70 %
+frontier draw are unchanged, so a replay is identical — and it wins over the
+fair-origin fallback, so a defused attack never re-originates from another
+neighbour. Because the published origin is the **pre-redistribution** neighbour,
+a defusal may name an origin the resolver would not have used after
+redistribution (intake Q3, producer-approved): the player struck the hex that
+was about to hit them. The mechanic is recorded in the §8.3 *Pre-emptive
+counter-push* backlog entry (its text owned by **AH-0MWL7VOJZ009F5F0**) and its
+shipped status in [`docs/OUTER_LOOP_CANDIDATES.md`](./OUTER_LOOP_CANDIDATES.md)
+Candidate D's *Known-ahead intel and anti-checklist mitigations* section, where
+informed choice — not a checklist — is the design's stated anti-checklist
+armour. The resolver below is normative and unchanged by the tempo choice.
 
 The defence is **arithmetic over stored numbers**, never a simulated battle:
 
@@ -4619,7 +4640,13 @@ and its gym (AGENTS.md gym↔game parity):
   detail panel, a capture through the shipped `resolveHexCapture` (granting
   `hull-3` into the owned set, and ring 1's `hull-4` through its fortressed
   special) and the between-sortie rotation
-  (`specialMissionOfferFor`), all through the game's own code.
+  (`specialMissionOfferFor`), all through the game's own code. It also renders
+  the **pre-emptive counter-push**: the queued attack's origin and the
+  strike-or-hold trade in the `PENDING ATTACK` panel, and — through the
+  `setDeploymentWon(won)` control surface (or `deploymentWon` launch data) — the
+  defusal of a queued attack by a winning deployment at its origin, with the
+  shared map copying the report's own `DEFUSED: …` line into `LAST SORTIE`
+  (AH-0MWL7P5T50030229, gym parity AH-0MWR34UFM00518F9).
 
 Both are in the capture registry (watchable, `docs/dev/gameplay-capture.md`) and
 carry current rows in the parity matrix [`docs/GYM_PARITY.md`](./GYM_PARITY.md).

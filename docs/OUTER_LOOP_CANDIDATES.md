@@ -779,6 +779,16 @@ shipping order this document recommends (B's shape first):
   the whole campaign**. The map's rolled-in report announces both outcomes;
   the rush line (capstone held, ring not fully held) still opens the next ring
   with no assault. Specification: GDD §8.2.
+- **The pre-emptive counter-push, shipped (AH-0MWL7P5T50030229):** a queued
+  frontier attack now publishes the **origin** it would launch from and that
+  origin's aggression beside the attack's force, rating and margin, so the map
+  states the **strike-or-hold trade** before a deployment; a **winning**
+  deployment at that natural origin **defuses** the queued attack, while a
+  **loss** leaves it intact. It builds on the shipped reinforce half
+  (**AH-0MWH48IEG00929GQ**) and fair-origin rule (**AH-0MWH3A87Z005LLOX**), and
+  is pure arithmetic over stored ids — no new persisted field and no seeded
+  draw. Specification: GDD §8.2; gym parity: `GymHexWar` via
+  `setDeploymentWon` (`docs/GYM_PARITY.md`).
 - **Gym coverage:** `GymHangar` and `GymHexWar` render the same model/renderer
   pairs the game does, with current rows in
   [`docs/GYM_PARITY.md`](./GYM_PARITY.md).
@@ -1251,6 +1261,13 @@ set of **strategic weapon grants** — "I need the weapon that is strong against
 the boss threatening my home hex, so I take *that* hex next" is a plan the player
 can form before spending a life — and the one-weapon hex becomes a real decision
 rather than a surprise.
+
+**Shipped tempo choice — the pre-emptive counter-push (AH-0MWL7P5T50030229).**
+The same information-first armoury now publishes the **origin** of a queued
+frontier attack and the **strike-or-hold trade** over the same salvage: strike
+the attacker at its aggression, or hold and absorb the attack. It adds a real
+choice about *when* to spend a sortie, not another box to tick — exactly the
+anti-checklist test. Specification: GDD §8.2.
 
 The intel is repeated where the player commits. The **target-aware config
 screen** sits between the map and the battle (`map → config → deployment`): it

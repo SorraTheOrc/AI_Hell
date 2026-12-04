@@ -2072,7 +2072,13 @@ so a capture shows exactly what a player sees:
   bot → tick` through the documented deterministic harness double
   (`src/core/hangarWar/fakeFrontierClock.ts`) and re-renders the integrated view
   from the shipped record for the resulting payload, so a capture can show a
-  hold, a fall, and the arrows/panel without simulating a battle.
+  hold, a fall, and the arrows/panel without simulating a battle. It can also
+  declare the sortie's outcome (`setDeploymentWon(won)`, or launch-data
+  `deploymentWon`, beside `setPlayerAttackingHex`) so a capture can show a
+  **winning** deployment at a queued attack's natural origin **defusing** it —
+  the shared map copies the report's own `DEFUSED: struck first at <origin> —
+  the attack on <hex> never launched` line into `LAST SORTIE` (parent
+  AH-0MWL7P5T50030229), with no gym-local copy of the rule.
 
 Both scenes consume the shared capture `setup` seam as a documented no-op (they
 have no player) and use `setup.seed` for their deterministic sample payload; a
