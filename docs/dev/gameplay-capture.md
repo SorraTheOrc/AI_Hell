@@ -250,6 +250,11 @@ calibration behind them are documented in
 | `medium+` | `0.55 ≤ I < 0.65` | 8 s |
 | `very high` | `I ≥ 0.75` | 10 s |
 
+No cut is shorter than **8 s**: `DEFAULT_INTENSITY_ARC_CONFIG.minWindowSeconds`
+is `8`, so the planner never emits a window under 8 s and every cut shows at
+least 8 s of sustained gameplay (the `medium`/`medium+` targets are 8 s and the
+planner drops a short remainder rather than emit a sub-floor cut).
+
 Consecutive cuts are joined by a **dip-to-black**: a 333 ms fade out, a 250 ms
 hold on pure black and a 333 ms fade in (AH-0MX8097QJ005LUUV). `vidc` has no
 native fade-to-black, so the emitted `.otio` composes one from a pure-black

@@ -563,7 +563,10 @@ tunes or disables it. The fill-loop flags bound *how much gameplay is recorded
 to reach* the arc; they do not select, tune or disable it. The bands,
 thresholds and targets live in one config
 object, `DEFAULT_INTENSITY_ARC_CONFIG` in `scripts/intensity-arc.mjs`, and are
-retuned by editing that object (a plain Node script, no rebuild).
+retuned by editing that object (a plain Node script, no rebuild). The retuned
+arc sets `minWindowSeconds` to `8` (no cut shorter than 8 s), the `medium` and
+`medium+` band targets to `8 s`, and the dip-to-black junction to `fadeSeconds`
+`0.333` / `holdSeconds` `0.25`.
 
 The artefacts and the join are unchanged; what matters here is that the series
 and anchor are **live inputs** again, not retained history. Two consequences
@@ -625,6 +628,13 @@ command — it builds a document from a directory of clips — so it is not the
 validator.)
 
 ### 7.5.2 Acceptance record — the rendered arc (AH-0MWPD518W004Z24Q)
+
+> **Historical (pre-retune).** This section retains the 2026-12-02 measurement
+> of the earlier 10/7/7/10 s arc joined by a 300 ms cross-fade (34.3 s). The
+> current arc raised the cut floor to 8 s and replaced the cross-fade with the
+> dip-to-black (AH-0MX8094H3008GET6 / AH-0MX8097QJ005LUUV), so it is now
+> 10/8/8/10 s of gameplay rendering ≈36.75 s; the numbers below are kept as the
+> record of that superseded configuration.
 
 Measured on 2026-12-02 against the `capture-output/` corpus (91 raw clips, 35 of
 them with a series, 35 `.seekable.webm` remuxes) with `vidc` built from
