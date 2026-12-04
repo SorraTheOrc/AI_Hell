@@ -1497,6 +1497,139 @@ describe('ring timing: report rendering', () => {
     expect(report.summary.salvageCores.mean).toBe(3);
     expect(formatRingTimingReport(report)).toContain('3.0 cores');
   });
+
+  /**
+   * A fake runner whose riskiness differs **per seed**, so the same ring
+   * measures different retry totals across seeds 1–3 — the population whose
+   * aggregate the report must render (AH-0MWGVXB95002W7KI).
+   *
+   * Below `riskyFromBySeed[seed]` a deployment is a 300-second capture; at or
+   * above it a 30-second loss. Each loss is replayed at its own measured
+   * length, so `retryMinutes` is losses × 0.5 min, and `retakeMinutes` scales
+   * with the line's measured mean deployment.
+   */
+  function seedVaryingRunner(
+    riskyFromBySeed: Readonly<Record<number, number>>,
+  ): RingDeploymentRunner {
+    return (request) => {
+      const riskyFrom =
+        riskyFromBySeed[request.seed] ?? Number.POSITIVE_INFINITY;
+      return request.aggression >= riskyFrom
+        ? { seconds: 30, captured: false, minerals: 5, hits: 3 }
+        : { seconds: 300, captured: true, minerals: 18, hits: 0 };
+    };
+  }
+
+  /**
+   * **RED-BEFORE / GREEN-AFTER (AH-0MWGVXB95002W7KI).** These cases pin the
+   * multi-seed population contract of `formatRingTimingReport`: every metric
+   * line describes the seed set, never `report.runs[0]` (seed 1). They are
+   * authored under Vitest's `it.fails` (the repo's red-before/green-after
+   * convention) while the three per-run lines still render from
+   * `report.runs[0]`; the implement sibling (AH-0MWGVXJ5V008QV50) **flips
+   * every `.fails` back to `it`** once the lines read the summary
+   * aggregates. A leftover `it.fails` fails the suite, so the flip is a real
+   * target, not a permanent exemption.
+   *
+   * The seed-varying runner makes each seed's retry total differ, which is
+   * what turns the population mixing back into a visible red assertion: on
+   * the grind line seed 1 loses one deployment (0.5 min retried), seed 2
+   * three (1.5 min) and seed 3 five (2.5 min) — the mean is 1.5 min while
+   * `runs[0]` holds 0.5 min.
+   */
+  it.fails(
+    'renders the retries line from the seed-set mean, never seed 1’s sample',
+    () => {
+      const report = simulateRingTiming({
+        ringIndex: 1,
+        strategy: 'grind',
+        seeds: [1, 2, 3],
+        hexes: modelRing(),
+        runDeployment: seedVaryingRunner({ 1: 6, 2: 3, 3: 2 }),
+      });
+      // The seed-varying runner really made the retry totals differ:
+      // 0.5 / 1.5 / 2.5 min, mean 1.5 min — seed 1's 0.5 min is not the
+      // seed-set figure.
+      expect(report.runs.map((run) => run.retryMinutes)).toEqual([
+        0.5,
+        1.5,
+        2.5,
+      ]);
+      const text = formatRingTimingReport(report);
+      expect(text).toMatch(/retries\s+1\.5 min/);
+      expect(text).not.toMatch(/retries\s+0\.5 min/);
+    },
+  );
+
+  it.fails(
+    'renders the exposed re-capture line from the seed-set mean, never seed 1’s sample',
+    () => {
+      const report = simulateRingTiming({
+        ringIndex: 1,
+        strategy: 'rush',
+        seeds: [1, 2, 3],
+        hexes: modelRing(),
+        retakeChancePercent: 50,
+        runDeployment: seedVaryingRunner({
+          1: 6,
+          2: Number.POSITIVE_INFINITY,
+          3: Number.POSITIVE_INFINITY,
+        }),
+      });
+      // The rush line plays only the weapon hex (aggression 6): seed 1 loses
+      // it (0.5-min measured deployment → 6.25 min re-capture), seeds 2–3
+      // capture it (5.0 min → 17.5 min); the mean is 13.75 min → renders
+      // "13.8 min", while runs[0] holds 6.25 min → "6.3 min".
+      expect(report.runs.map((run) => run.retakeMinutes)).toEqual([
+        6.25,
+        17.5,
+        17.5,
+      ]);
+      const text = formatRingTimingReport(report);
+      expect(text).toMatch(/exposed re-capture\s+13\.8 min/);
+      expect(text).not.toMatch(/exposed re-capture\s+6\.3 min/);
+    },
+  );
+
+  it('keeps the between-sorties line on the aggregate (a seed-invariant 12.0 min)', () => {
+    // The flat 2-minute visit per deployment is seed-invariant, so on this
+    // ring the multi-seed mean coincides with every seed's value — the line
+    // cannot distinguish populations, but it pins the aggregate contract:
+    // after the implement sibling the rendered value comes from the
+    // summary's betweenSortieMinutes mean, never `report.runs[0]`.
+    const report = simulateRingTiming({
+      ringIndex: 1,
+      strategy: 'grind',
+      seeds: [1, 2, 3],
+      hexes: modelRing(),
+      runDeployment: seedVaryingRunner({ 1: 6, 2: 3, 3: 2 }),
+    });
+    expect(report.runs.map((run) => run.betweenSortieMinutes)).toEqual([
+      12,
+      12,
+      12,
+    ]);
+    expect(formatRingTimingReport(report)).toMatch(
+      /between sorties\s+12\.0 min/,
+    );
+  });
+
+  it('a single-seed report still renders that seed’s sole figures under the `seed 1` header', () => {
+    // Single-seed means are the seed's own figures by identity: with the same
+    // seed-varying runner the retries line shows seed 1's 0.5 min (its only
+    // measurement), not an aggregate of several.
+    const report = simulateRingTiming({
+      ringIndex: 1,
+      strategy: 'grind',
+      seeds: [1],
+      hexes: modelRing(),
+      runDeployment: seedVaryingRunner({ 1: 6 }),
+    });
+    const text = formatRingTimingReport(report);
+    expect(text).toContain('Ring 1 · grind · seed 1');
+    expect(text).toMatch(/retries\s+0\.5 min/);
+    expect(text).toMatch(/between sorties\s+12\.0 min/);
+  });
 });
 
 /**
