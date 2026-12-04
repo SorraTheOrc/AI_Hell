@@ -115,6 +115,7 @@ function sectionKeyForRow(key: string): HangarSectionKey {
   if (
     key.startsWith('hull:')
     || key.startsWith('weapon:')
+    || key.startsWith('equip:')
     || key.startsWith('power-up:')
     || key.startsWith('modifier:')
     || key.startsWith('build:')

@@ -125,6 +125,7 @@ import {
   CYCLE_BUILD_ROW_KEY,
   deleteHangarBuild,
   equipHangarHull,
+  equipHangarWeapon,
   isCommitableNameEntry,
   isDefaultHangarLoadout,
   purchaseHangarEntry,
@@ -353,6 +354,7 @@ export class HangarScene extends Phaser.Scene {
       onUpgrade: (kindId) => this.upgrade(kindId),
       onEquipHull: (hullId) => this.equipHull(hullId),
       onToggleWeapon: (weaponId) => this.toggleWeapon(weaponId),
+      onEquipWeapon: (weaponId) => this.equipWeapon(weaponId),
       onTogglePowerUp: (powerUpId) => this.togglePowerUp(powerUpId),
       onToggleModifier: (modifierId) => this.toggleModifier(modifierId),
       onDeploy: (hexId) => this.deploy(hexId),
@@ -453,6 +455,23 @@ export class HangarScene extends Phaser.Scene {
       this.persist();
     }
     this.rebuildKeepingFocus(`weapon:${weaponId}`);
+    return result.ok;
+  }
+
+  /**
+   * Builds and fits a plan-owned weapon for the next sortie and persists it
+   * (the explicit priced `EQUIP` row). An unowned-plan or short-of-minerals
+   * equip spends nothing, so a stale UI can never charge the player for a build
+   * the economy refused.
+   */
+  equipWeapon(weaponId: string): boolean {
+    this.disarmRestart();
+    const result = equipHangarWeapon(this.payload, weaponId, this.catalogue);
+    if (result.ok) {
+      this.payload = result.payload;
+      this.persist();
+    }
+    this.rebuildKeepingFocus(`equip:${weaponId}`);
     return result.ok;
   }
 

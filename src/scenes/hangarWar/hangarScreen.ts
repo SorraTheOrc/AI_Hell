@@ -140,22 +140,28 @@ import {
   selectAutoLoadout,
   type AutoLoadoutSuggestion,
 } from '../../core/hangarWar/hangarAutoLoadout';
+import { resolveStarterWeaponId } from '../../core/hangarWar/starterWeapon';
 import {
   applySavedBuild,
   buy,
   canBuy,
+  canEquipWeapon,
   captureShipBuild,
   cheapestUsefulUnlock,
   costToUpgrade,
   currentUpgradeLevel,
   equipHull,
   equipLoadout,
+  equipPrice,
+  equipWeapon,
+  unequipWeapon,
   findHangarEntry,
   hangarPermanentLevels,
   MAX_PERMANENT_LEVEL,
   MAX_SAVED_BUILD_NAME_LENGTH,
   ownedLevelBearingPowerUpLevels,
   ownsEntry,
+  ownsPlan,
   resolveActiveHull,
   resolveActiveLoadout,
   type SavedBuildRefusalReason,
@@ -390,6 +396,51 @@ export interface HangarWeaponOption {
    * being chosen to fly, not bought (AH-0MX4YBW9Y003F4AS AC3).
    */
   tooltip: HangarWeaponTooltip | null;
+}
+
+/**
+ * The equip verdict of one weapon row in the right-hand equip shop
+ * (parent AH-0MX6S3ZQ1009CRMS AC5).
+ *
+ * - `equipped` — the build is fitted for the next sortie;
+ * - `equippable` — the plan is owned and the fleet can pay the 50 % price;
+ * - `unaffordable` — the plan is owned but the fleet is short of minerals;
+ * - `unowned` — the plan is not owned, so the weapon cannot be built yet.
+ */
+export type HangarEquipState =
+  | 'equipped'
+  | 'equippable'
+  | 'unaffordable'
+  | 'unowned';
+
+/**
+ * One weapon row in the right-hand **equip shop**: build/fit a plan-owned weapon
+ * for one sortie at 50 % of its plan price (parent AH-0MX6S3ZQ1009CRMS AC3/AC5).
+ *
+ * The left-hand plans shop sells the permanent plan; this row is the repeatable
+ * per-sortie build. The price and shortfall are derived from the one pure equip
+ * rule (`canEquipWeapon` / `equipPrice`), never re-priced here.
+ */
+export interface HangarEquipOption {
+  /** Row key (`equip:<weaponId>`), unique within the screen. */
+  key: string;
+  /** The catalogue weapon entry id. */
+  id: string;
+  /** Display name from the catalogue. */
+  name: string;
+  /** The economy's verdict for building this weapon right now. */
+  state: HangarEquipState;
+  /** Rendered per-sortie price (`60 min`, or `FREE` for the starter plan). */
+  priceLabel: string;
+  /**
+   * Rendered shortfall (`50 min`) when `state` is `unaffordable`; `null`
+   * otherwise, so a disabled row explains exactly what is missing.
+   */
+  shortfallLabel: string | null;
+  /** Full row text as rendered. */
+  label: string;
+  /** True only when the weapon can actually be built and fitted now. */
+  actionable: boolean;
 }
 
 /** One permanent-modifier option in the deployment selector. */
@@ -778,6 +829,11 @@ export interface HangarScreenModel {
   hullOptions: HangarHullOption[];
   /** Starting-weapon selector rows, in owned order. */
   weaponOptions: HangarWeaponOption[];
+  /**
+   * The right-hand **equip shop** rows — plan-owned weapons priced at 50 % of
+   * their plan price for one sortie (parent AH-0MX6S3ZQ1009CRMS AC5).
+   */
+  equipOptions: HangarEquipOption[];
   /** Permanent-modifier selector rows, in owned order. */
   modifierOptions: HangarModifierOption[];
   /**
@@ -1191,6 +1247,79 @@ export function buildHangarWeaponOptions(
         { id },
         { side: 'equipped', level: currentUpgradeLevel(levels, id), catalogue },
       ),
+    });
+  }
+  return options;
+}
+
+/**
+ * Builds the right-hand **equip shop** rows (parent AH-0MX6S3ZQ1009CRMS AC3/AC5).
+ *
+ * One row per plan-owned weapon (including the free starter and any weapon
+ * currently built), priced at the pure `equipPrice` — 50 % (floored) of the
+ * plan's mineral price, no cores. The left-hand `unlockRows` shop sells the
+ * permanent plan; this shop is the repeatable per-sortie build. A weapon whose
+ * plan is not owned is never sold here (the plan is the prerequisite), and the
+ * row's own verdict (`canEquipWeapon`) decides affordability.
+ *
+ * Pure and total: no scene state, no pricing rule of its own.
+ *
+ * @param payload — the payload to present (never mutated).
+ * @param catalogue — the tree to resolve against (injectable for tests).
+ * @returns the equip rows, in catalogue order.
+ */
+export function buildHangarEquipOptions(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+): HangarEquipOption[] {
+  const context = { ringIndex: payload.ring.ringIndex };
+  const fitted = new Set(payload.hangar.activeLoadout.startingWeapons);
+  const built = new Set(payload.hangar.unlockedWeapons);
+  const starterId = resolveStarterWeaponId(payload.hangar);
+  const options: HangarEquipOption[] = [];
+  for (const entry of catalogue) {
+    if (entry.kind !== 'weapon') continue;
+    // The starter weapon is owned by definition and the loadout selector
+    // already toggles it for free, so it is not a paid build.
+    if (entry.id === starterId) continue;
+    // A weapon that is already built is toggled in the loadout selector for
+    // free; the equip shop exists to **re-build** a plan-owned weapon whose
+    // build a sortie spent (AC3).
+    if (built.has(entry.id)) continue;
+    // The plan is the prerequisite for building the weapon.
+    if (!ownsPlan(payload.hangar, entry.id)) continue;
+    const check = canEquipWeapon(payload.hangar, entry, context);
+    const state: HangarEquipState = fitted.has(entry.id)
+      ? 'equipped'
+      : check.ok
+        ? 'equippable'
+        : check.reason === 'unaffordable'
+          ? 'unaffordable'
+          : 'unowned';
+    const price = equipPrice(entry);
+    const priceLabel =
+      price.minerals <= 0 && price.cores <= 0
+        ? 'FREE'
+        : formatHangarPrice(price);
+    const shortfallLabel =
+      state === 'unaffordable' ? formatShortfall(check.shortfall) : null;
+    const suffix =
+      state === 'equipped'
+        ? ' — EQUIPPED'
+        : state === 'unaffordable'
+          ? ` — ${priceLabel} — NEED ${shortfallLabel}`
+          : state === 'unowned'
+            ? ' — BUY PLAN FIRST'
+            : ` — ${priceLabel}`;
+    options.push({
+      key: `equip:${entry.id}`,
+      id: entry.id,
+      name: entry.name,
+      state,
+      priceLabel,
+      shortfallLabel,
+      label: `EQUIP ${entry.name}${suffix}`,
+      actionable: state === 'equippable',
     });
   }
   return options;
@@ -1736,6 +1865,7 @@ interface HangarDetailRowsInput {
   readonly unlockRows: readonly HangarUnlockRow[];
   readonly hullOptions: readonly HangarHullOption[];
   readonly weaponOptions: readonly HangarWeaponOption[];
+  readonly equipOptions: readonly HangarEquipOption[];
   readonly powerUpOptions: readonly HangarPowerUpOption[];
   readonly modifierOptions: readonly HangarModifierOption[];
   readonly savedBuildRows: readonly HangarSavedBuildRow[];
@@ -1808,6 +1938,17 @@ export function buildHangarDetailMap(
         + `/${MAX_PERMANENT_LEVEL}`,
     );
     lines.push(`State: ${option.equipped ? 'EQUIPPED' : 'AVAILABLE'}`);
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const option of rows.equipOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const lines = entry !== null ? [entry.description] : [];
+    lines.push(`Per-sortie price: ${option.priceLabel}`);
+    if (option.shortfallLabel !== null) {
+      lines.push(`Missing: ${option.shortfallLabel}`);
+    }
+    lines.push(`State: ${option.state.toUpperCase()}`);
     byKey[option.key] = { heading: option.name, lines };
   }
 
@@ -1955,6 +2096,7 @@ export function buildHangarScreenModel(
   const unlockRows = buildHangarUnlockRows(payload, catalogue, target);
   const hullOptions = buildHangarHullOptions(payload, catalogue);
   const weaponOptions = buildHangarWeaponOptions(payload, catalogue, target);
+  const equipOptions = buildHangarEquipOptions(payload, catalogue);
   // The deployment the ▶ DEPLOY row describes, resolved once so the power-up
   // rows' installed/blocked split is read from exactly the launch the run
   // builds (`buildHangarDeployRow` resolves the same pure payload).
@@ -1983,6 +2125,7 @@ export function buildHangarScreenModel(
     ...unlockRows.filter((row) => row.actionable),
     ...hullOptions.filter((row) => row.actionable),
     ...weaponOptions.filter((row) => row.actionable),
+    ...equipOptions.filter((row) => row.actionable),
     ...powerUpOptions.filter((row) => row.actionable),
     ...modifierOptions.filter((row) => row.actionable),
     ...savedBuildRows.filter((row) => row.actionable),
@@ -2008,6 +2151,7 @@ export function buildHangarScreenModel(
       unlockRows,
       hullOptions,
       weaponOptions,
+      equipOptions,
       powerUpOptions,
       modifierOptions,
       savedBuildRows,
@@ -2026,6 +2170,7 @@ export function buildHangarScreenModel(
     unlockRows,
     hullOptions,
     weaponOptions,
+    equipOptions,
     powerUpOptions,
     modifierOptions,
     deployRow,
@@ -2169,6 +2314,77 @@ export function equipHangarHull(
   const next = clonePayload(payload);
   next.hangar = equipHull(payload.hangar, hullId);
   return { ok: next.hangar.activeHull === hullId, reason: null, payload: next };
+}
+
+/** The result of a priced per-sortie equip: a fresh payload, or the refusal. */
+export interface HangarEquipUpdateResult {
+  /** Whether the weapon was built and fitted. */
+  readonly ok: boolean;
+  /** The first blocking reason (`null` when it happened / not a weapon). */
+  readonly reason: 'unowned' | 'unaffordable' | 'already-fitted' | 'unknown' | null;
+  /** What was spent (the zero price on refusal). */
+  readonly spent: HangarPrice;
+  /** The payload after the equip (always fresh; the input is untouched). */
+  readonly payload: HangarWarPayload;
+}
+
+/**
+ * Builds and fits a plan-owned weapon for the next sortie and returns the updated
+ * payload (pure, priced).
+ *
+ * This is the explicit `EQUIP` action of the right-hand equip shop (parent
+ * AH-0MX6S3ZQ1009CRMS AC3/AC5). It delegates every rule to the economy's
+ * `equipWeapon` — plan ownership, the 50 % floored minerals-only price and the
+ * `unowned` / `unaffordable` / `already-fitted` refusals — so the screen can
+ * never re-price the build. Auto-fit, the suggested buildout and a saved-build
+ * apply never call it: only the player's explicit activation spends minerals.
+ *
+ * @param payload — the persistent war payload (never mutated).
+ * @param weaponId — the plan-owned weapon id to build and fit.
+ * @param catalogue — the tree to resolve against (injectable for tests).
+ * @returns the equip outcome and the payload to persist.
+ */
+export function equipHangarWeapon(
+  payload: HangarWarPayload,
+  weaponId: string,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+): HangarEquipUpdateResult {
+  const entry = findHangarEntry(weaponId, catalogue);
+  if (entry === null || entry.kind !== 'weapon') {
+    return {
+      ok: false,
+      reason: 'unknown',
+      spent: { minerals: 0, cores: 0 },
+      payload: clonePayload(payload),
+    };
+  }
+  const result = equipWeapon(payload.hangar, entry, {
+    ringIndex: payload.ring.ringIndex,
+  });
+  const next = clonePayload(payload);
+  next.hangar = result.hangar;
+  return {
+    ok: result.ok,
+    reason: result.reason,
+    spent: result.spent,
+    payload: next,
+  };
+}
+
+/**
+ * Removes a fitted weapon from the next sortie's loadout (pure, no refund).
+ *
+ * The build was a sortie cost, so unequipping discards it without returning
+ * minerals; the plan and its level survive. Delegates to the economy's
+ * `unequipWeapon` so the screen cannot invent a different discard rule.
+ */
+export function unequipHangarWeapon(
+  payload: HangarWarPayload,
+  weaponId: string,
+): HangarUpdateResult {
+  const next = clonePayload(payload);
+  next.hangar = unequipWeapon(payload.hangar, weaponId);
+  return { ok: true, reason: null, payload: next };
 }
 
 /** The result of applying the boss-aware suggestion: a fresh payload.
@@ -2686,6 +2902,11 @@ export interface HangarScreenHandlers {
   onEquipHull(hullId: string): void;
   /** Toggle an owned starting weapon in the loadout. */
   onToggleWeapon(weaponId: string): void;
+  /**
+   * Build and fit a plan-owned weapon for the next sortie (the priced EQUIP
+   * row). Explicit and priced: never called by auto-fit or a suggestion.
+   */
+  onEquipWeapon?(weaponId: string): void;
   /** Toggle an owned level-bearing power-up in the deployment selection. */
   onTogglePowerUp(powerUpId: string): void;
   /** Toggle an owned permanent modifier on the loadout. */
@@ -3275,6 +3496,7 @@ export interface HangarRightColumnEntry {
     | 'heading'
     | 'hull'
     | 'weapon'
+    | 'equip'
     | 'power-up'
     | 'modifier'
     | 'saved-build';
@@ -3310,7 +3532,12 @@ export interface HangarRightColumnEntry {
 export function buildHangarRightColumnEntries(
   model: Pick<
     HangarScreenModel,
-    'hullOptions' | 'weaponOptions' | 'powerUpOptions' | 'modifierOptions' | 'savedBuildRows'
+    | 'hullOptions'
+    | 'weaponOptions'
+    | 'equipOptions'
+    | 'powerUpOptions'
+    | 'modifierOptions'
+    | 'savedBuildRows'
   >,
 ): HangarRightColumnEntry[] {
   const entries: HangarRightColumnEntry[] = [];
@@ -3375,6 +3602,22 @@ export function buildHangarRightColumnEntries(
     });
   }
 
+  pushHeading('equip', 'EQUIP · 50%');
+  for (const option of model.equipOptions) {
+    entries.push({
+      key: option.key,
+      index: entries.length,
+      kind: 'equip',
+      label: option.label,
+      actionable: option.actionable,
+      matchup: null,
+      matchupHighlighted: false,
+      rowId: option.id,
+      savedBuildVerb: null,
+      savedBuildId: null,
+    });
+  }
+
   pushHeading('modifiers', 'MODIFIERS');
   for (const option of model.modifierOptions) {
     entries.push({
@@ -3423,7 +3666,12 @@ export function buildHangarRightColumnEntries(
 export function hangarRightColumnLayout(
   model: Pick<
     HangarScreenModel,
-    'hullOptions' | 'weaponOptions' | 'powerUpOptions' | 'modifierOptions' | 'savedBuildRows'
+    | 'hullOptions'
+    | 'weaponOptions'
+    | 'equipOptions'
+    | 'powerUpOptions'
+    | 'modifierOptions'
+    | 'savedBuildRows'
   >,
 ): HangarRightColumnLayout {
   const entries = buildHangarRightColumnEntries(model);
@@ -3458,7 +3706,12 @@ export function hangarRightColumnLayout(
 export function hangarRightMaxScroll(
   model: Pick<
     HangarScreenModel,
-    'hullOptions' | 'weaponOptions' | 'powerUpOptions' | 'modifierOptions' | 'savedBuildRows'
+    | 'hullOptions'
+    | 'weaponOptions'
+    | 'equipOptions'
+    | 'powerUpOptions'
+    | 'modifierOptions'
+    | 'savedBuildRows'
   >,
 ): number {
   return hangarWindowMax(
@@ -4226,6 +4479,10 @@ export function renderHangarScreen(
       case 'weapon':
         return handlers?.onToggleWeapon && entry.rowId
           ? () => handlers.onToggleWeapon!(entry.rowId!)
+          : undefined;
+      case 'equip':
+        return handlers?.onEquipWeapon && entry.rowId
+          ? () => handlers.onEquipWeapon!(entry.rowId!)
           : undefined;
       case 'power-up':
         return handlers?.onTogglePowerUp && entry.rowId
