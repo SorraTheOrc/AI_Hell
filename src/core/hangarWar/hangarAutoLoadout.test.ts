@@ -100,10 +100,16 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { POWER_UP_SLOT_CAP } from '../constants';
-import { UPGRADE_STAT_BUCKETS } from './hangarEconomy';
+import {
+  UPGRADE_STAT_BUCKETS,
+  canBuy,
+  findHangarEntry,
+} from './hangarEconomy';
 import { createSampleHangarWarPayload } from './fixtures';
 import {
   HANGAR_CATALOGUE,
+  WEAPON_UNLOCK_ECONOMY,
+  isPurchasableEntry,
   type HangarEntry,
   type StartingWeaponDefinition,
 } from '../../data/hangarCatalogue';
@@ -780,5 +786,165 @@ describe('a retained level row is not ownership (AH-0MWWGH60O008WG8Y)', () => {
     );
     // The owned weapon is still fitted: the retained row disturbs nothing.
     expect(suggestion.startingWeapons).toContain('spread');
+  });
+});
+
+// ── Enlarged fleet: cap and family variety (AH-0MWWMIL0Q003ZM7R) ─────
+
+/**
+ * Every sellable catalogue weapon: the derived entries of the shipped tree,
+ * which is 16 CSV rows minus the excluded `cannon` = fifteen. Derived from the
+ * tree (never a hand-typed list) so a future CSV row or exclusion flows into
+ * these guards automatically.
+ */
+function everyCatalogueWeapon(): StartingWeaponDefinition[] {
+  return HANGAR_CATALOGUE.filter(
+    (entry): entry is StartingWeaponDefinition => entry.kind === 'weapon',
+  );
+}
+
+describe('enlarged fleet — six-slot cap survives full ownership', () => {
+  it('never activates more than POWER_UP_SLOT_CAP weapon slots when every weapon is owned', async () => {
+    const { selectAutoLoadout } = await autoLoadout();
+    const weapons = everyCatalogueWeapon();
+    // The full sellable ladder: every non-excluded shipped weapon.
+    expect(weapons.map((entry) => entry.id)).toHaveLength(15);
+
+    // The whole catalogue is owned and no power-ups are: an ownership-blind
+    // selector could present fifteen weapons across six slots.
+    const suggestion = selectAutoLoadout(
+      payloadOf({ weapons: weapons.map((entry) => entry.id) }),
+      null,
+    );
+
+    expect(weaponPicks(suggestion).length).toBeLessThanOrEqual(
+      POWER_UP_SLOT_CAP,
+    );
+    expect(suggestion.startingWeapons.length).toBeLessThanOrEqual(
+      POWER_UP_SLOT_CAP,
+    );
+    expect(suggestion.slots.used).toBeLessThanOrEqual(POWER_UP_SLOT_CAP);
+    expect(suggestion.slots).toEqual({
+      cap: POWER_UP_SLOT_CAP,
+      powerUps: 0,
+      weapons: POWER_UP_SLOT_CAP,
+      used: suggestion.startingWeapons.length,
+    });
+  });
+
+  it('reserves power-up slots before the enlarged weapon set can use them', async () => {
+    const { selectAutoLoadout } = await autoLoadout();
+    const weapons = everyCatalogueWeapon().map((entry) => entry.id);
+    const powerUps: PowerUpId[] = ['bomb', 'magnet'];
+
+    const suggestion = selectAutoLoadout(
+      payloadOf({
+        weapons,
+        powerUps,
+        powerUpLevels: powerUps.map((id) => ({ id, level: 1 })),
+      }),
+      null,
+    );
+
+    // Two granted power-ups leave four weapon slots, however many weapons are
+    // owned; the shared budget is still the whole cap.
+    expect(suggestion.slots.powerUps).toBe(2);
+    expect(suggestion.slots.weapons).toBe(POWER_UP_SLOT_CAP - 2);
+    expect(weaponPicks(suggestion).length).toBeLessThanOrEqual(
+      POWER_UP_SLOT_CAP - 2,
+    );
+    expect(suggestion.slots.used).toBeLessThanOrEqual(POWER_UP_SLOT_CAP);
+  });
+});
+
+describe('enlarged fleet — family variety survives full ownership', () => {
+  it('resolves at most one weapon per behaviour family once every weapon is owned', async () => {
+    const { selectAutoLoadout } = await autoLoadout();
+    const owned = everyCatalogueWeapon().map((entry) => entry.id);
+
+    const suggestion = selectAutoLoadout(payloadOf({ weapons: owned }), null);
+    const families = weaponPicks(suggestion).map((pick) => pick.family);
+
+    // Every selected weapon is a distinct family: owning more candidates can
+    // change *which* weapon fills a family slot, never how many.
+    expect(families.length).toBeGreaterThan(0);
+    expect(new Set(families).size).toBe(families.length);
+    // The cap, not the family count, is the binding constraint here: the
+    // shipped roster has more families than the six slots can hold.
+    expect(families.length).toBe(POWER_UP_SLOT_CAP);
+  });
+
+  it('adds no slot when a second weapon of an already-used family is owned', async () => {
+    const { selectAutoLoadout } = await autoLoadout();
+    // One weapon per family, in catalogue order — the six that fill the cap.
+    const base = [
+      'spread',
+      'dual',
+      'wave_laser',
+      'ricochet',
+      'cluster',
+      'options',
+    ];
+
+    const before = selectAutoLoadout(payloadOf({ weapons: base }), null);
+    const after = selectAutoLoadout(
+      payloadOf({
+        // Extra Spread (broadside, shard_swarm) and Plain (rapid, rear_guard,
+        // heavy_slug, railgun) candidates whose families are already filled.
+        weapons: [
+          ...base,
+          'broadside',
+          'shard_swarm',
+          'rapid',
+          'rear_guard',
+          'heavy_slug',
+          'railgun',
+        ],
+      }),
+      null,
+    );
+
+    // More candidates in an already-used family never add a slot, and the
+    // first catalogue entry per family keeps its place.
+    expect(weaponPicks(after)).toHaveLength(weaponPicks(before).length);
+    expect(after.startingWeapons).toEqual(before.startingWeapons);
+    const families = weaponPicks(after).map((pick) => pick.family);
+    expect(new Set(families).size).toBe(families.length);
+  });
+});
+
+describe('evolution halves are genuinely purchasable (AH-0MWWMIL0Q003ZM7R)', () => {
+  it('arc, mortar and options are sellable and affordable at their authored ring', () => {
+    // The three authored fusions need their second half ownable; these are that
+    // half. This checks the ladder angle only — the fusion firing itself is
+    // owned by AH-0MX4WTJVP009TPT5 and is not asserted here.
+    const halves: ReadonlyArray<WeaponId> = ['arc', 'mortar', 'options'];
+
+    for (const id of halves) {
+      const entry = findHangarEntry(id);
+      expect(entry, `catalogue entry ${id}`).not.toBeNull();
+      expect(entry!.kind, id).toBe('weapon');
+      // A real sale, never the grant-only posture.
+      expect(isPurchasableEntry(entry!), `${id} purchasable`).toBe(true);
+
+      const authored = WEAPON_UNLOCK_ECONOMY[id];
+      expect(authored, `WEAPON_UNLOCK_ECONOMY.${id}`).toBeDefined();
+      expect(entry!.price, `${id} price`).toEqual(authored!.price);
+      expect(entry!.minRing, `${id} minRing`).toBe(authored!.minRing);
+
+      // Banked exactly the authored price at the authored ring: the purchase
+      // gate the evolution unlock reads is open, not merely itemised.
+      const hangar: HangarState = {
+        ...payloadOf({}).hangar,
+        bankedMinerals: authored!.price.minerals,
+        bankedCores: authored!.price.cores,
+      };
+      const check = canBuy(hangar, entry!, { ringIndex: authored!.minRing });
+      expect(check, `${id} canBuy`).toEqual({
+        ok: true,
+        reason: null,
+        shortfall: { minerals: 0, cores: 0 },
+      });
+    }
   });
 });
