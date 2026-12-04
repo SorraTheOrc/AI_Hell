@@ -2494,6 +2494,204 @@ describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J
 });
 
 /**
+ * A scripted multi-tick sweep over mixed defusing and non-defusing ticks
+ * (AH-0MWR34VYA002NIFV, the verification slice of AH-0MWL7P5T50030229).
+ *
+ * The single-tick cases above pin each branch in isolation. This sweep runs a
+ * *scripted* sequence — a defusal, an ordinary tick, a losing deployment that
+ * resolves, another defusal and a second ordinary tick — through the shipped
+ * `runFrontierTick`, carrying the payload and clock forward exactly as the game
+ * does, and proves the whole run replays deep-equal. It then shows that a
+ * defusal consumes no seeded draw, so the draw a *later* tick makes is identical
+ * with and without the defusal (AC1 of the verification slice).
+ */
+describe('runFrontierTick — replay sweep over mixed defusing/non-defusing ticks (AH-0MWR34VYA002NIFV)', () => {
+  /**
+   * A defence the frontier and a queued force can never beat on ring 1 (the
+   * frontier's force peaks around 11, scaled to a few hundred), so the held set
+   * is stable for the whole sweep and a later step's target is still held when
+   * it arrives.
+   */
+  const STABLE_DEFENCE = 1000;
+
+  /** One scripted tick. */
+  type ScriptStep =
+    | { readonly kind: 'defuse'; readonly targetId: string }
+    | { readonly kind: 'resolve'; readonly targetId: string }
+    | { readonly kind: 'ordinary' };
+
+  interface SweepTick {
+    readonly step: ScriptStep;
+    readonly result: ReturnType<typeof runFrontierTick>;
+  }
+
+  /**
+   * A ring-1 payload holding hexes 1, 3 and 5 (alternating, so each keeps two
+   * unheld neighbours) at a defence the tick can never beat.
+   */
+  function sweepBasePayload(): HangarWarPayload {
+    const hexes = ringOne();
+    for (const hex of hexes) {
+      hex.aggression = 0;
+      hex.held = false;
+      hex.defender = null;
+      hex.bossDefeated = false;
+    }
+    for (const index of [0, 2, 4]) {
+      hold(hexes, RING_ONE_IDS[index], STABLE_DEFENCE);
+    }
+    return payloadWith(hexes);
+  }
+
+  /**
+   * The five-tick script. Both a winning deployment (a defusal) and a losing
+   * one (a resolution) appear, interleaved with ordinary ticks that let the
+   * shipped 70 % frontier draw fire.
+   */
+  const SCRIPT: readonly ScriptStep[] = [
+    { kind: 'defuse', targetId: RING_ONE_IDS[0] },
+    { kind: 'ordinary' },
+    { kind: 'resolve', targetId: RING_ONE_IDS[2] },
+    { kind: 'defuse', targetId: RING_ONE_IDS[4] },
+    { kind: 'ordinary' },
+  ];
+
+  /**
+   * Runs the script from `start`, injecting each tick's queue and carrying the
+   * payload and clock forward (the game's between-sortie loop).
+   */
+  function runScriptedSweep(
+    start: HangarWarPayload,
+    steps: readonly ScriptStep[],
+    tuning: FrontierTuning = NO_JITTER,
+  ): readonly SweepTick[] {
+    const out: SweepTick[] = [];
+    let payload = start;
+    let clock = createFrontierClock(start.seed, start.frontierTick ?? 0);
+    for (const step of steps) {
+      const queued: HangarWarPayload =
+        step.kind === 'ordinary'
+          ? payload
+          : {
+              ...payload,
+              pendingAttacks: [{ hexId: step.targetId, force: 100 }],
+            };
+      let playerAttackingHexId: string | null = null;
+      let deploymentWon = false;
+      if (step.kind !== 'ordinary') {
+        const origin = attackingNeighbour(
+          hexOf(queued, step.targetId),
+          queued.ring.hexes,
+        );
+        if (origin === null) throw new Error(`no origin for ${step.targetId}`);
+        playerAttackingHexId = origin.id;
+        deploymentWon = step.kind === 'defuse';
+      }
+      const result = runDeploymentTick(queued, {
+        clock,
+        tuning,
+        playerAttackingHexId,
+        deploymentWon,
+      });
+      out.push({ step, result });
+      payload = result.payload;
+      clock = result.clock;
+    }
+    return out;
+  }
+
+  it('replays a scripted mix of defusing and non-defusing ticks deep-equal', () => {
+    const first = runScriptedSweep(sweepBasePayload(), SCRIPT);
+    const second = runScriptedSweep(sweepBasePayload(), SCRIPT);
+
+    // The whole run is reproducible: every tick's payload, clock and record.
+    for (let index = 0; index < SCRIPT.length; index += 1) {
+      expect(second[index].result.payload).toEqual(first[index].result.payload);
+      expect(second[index].result.clock).toEqual(first[index].result.clock);
+      expect(second[index].result.record).toEqual(first[index].result.record);
+    }
+
+    // The script really did exercise both halves of the rule — a defusal and a
+    // resolved queued attack — so the replay above is not vacuous.
+    const defusals = first.flatMap((tick) => defusalsOf(tick.result.record));
+    expect(defusals).toHaveLength(2);
+    expect(defusals.map((entry) => entry.hexId)).toEqual([
+      RING_ONE_IDS[0],
+      RING_ONE_IDS[4],
+    ]);
+    const resolvedPending = first.flatMap((tick) =>
+      tick.result.record.attacks.filter((attack) => attack.source === 'pending'),
+    );
+    expect(resolvedPending).toHaveLength(1);
+    expect(resolvedPending[0].hexId).toBe(RING_ONE_IDS[2]);
+  });
+
+  it("leaves a later tick's draws unchanged after a defusal", () => {
+    const targetId = RING_ONE_IDS[0];
+    const { payload, deploymentId } = queuedAttackRing(targetId);
+    // The same ring with the queue removed: no defusal and no resolution, so a
+    // tick that opens a frontier attack did so with the same RNG state the
+    // defusing tick reached — the defusal must not have moved that draw.
+    const control: HangarWarPayload = { ...payload, pendingAttacks: [] };
+
+    let chosen:
+      | {
+          readonly defused: ReturnType<typeof runFrontierTick>;
+          readonly control: ReturnType<typeof runFrontierTick>;
+        }
+      | null = null;
+    for (let tick = 0; tick < 40; tick += 1) {
+      const clock = createFrontierClock(payload.seed, tick);
+      const controlResult = runFrontierTick(control, {
+        clock,
+        tuning: DEFAULT_FRONTIER_TUNING,
+        playerAttackingHexId: deploymentId,
+        deploymentWon: true,
+      });
+      // Only a tick whose frontier draw opened an attack proves the draw ran.
+      if (controlResult.record.attacks.length === 0) continue;
+      chosen = {
+        control: controlResult,
+        defused: runDeploymentTick(payload, {
+          clock,
+          tuning: DEFAULT_FRONTIER_TUNING,
+          playerAttackingHexId: deploymentId,
+          deploymentWon: true,
+        }),
+      };
+      break;
+    }
+    expect(chosen).not.toBeNull();
+    expect(defusalsOf(chosen!.defused.record)).toHaveLength(1);
+
+    // Defusal consumed no draw: the defusing tick and the queue-removed control
+    // converge on the same payload and clock, and open the *same* frontier attack
+    // (the control's `attacks` are frontier-only, so this is the draw the defusal
+    // must not have shifted). The control opened an attack by construction.
+    expect(chosen!.control.record.attacks.length).toBeGreaterThan(0);
+    expect(chosen!.defused.payload).toEqual(chosen!.control.payload);
+    expect(chosen!.defused.clock).toEqual(chosen!.control.clock);
+    expect(chosen!.defused.record.attacks).toEqual(
+      chosen!.control.record.attacks,
+    );
+
+    // So the *next* tick draws exactly the same numbers with and without the
+    // defusal — a defusal never shifts a later tick's seeded stream.
+    const nextDefused = runFrontierTick(chosen!.defused.payload, {
+      clock: chosen!.defused.clock,
+      tuning: DEFAULT_FRONTIER_TUNING,
+    });
+    const nextControl = runFrontierTick(chosen!.control.payload, {
+      clock: chosen!.control.clock,
+      tuning: DEFAULT_FRONTIER_TUNING,
+    });
+    expect(nextDefused.payload).toEqual(nextControl.payload);
+    expect(nextDefused.clock).toEqual(nextControl.clock);
+    expect(nextDefused.record).toEqual(nextControl.record);
+  });
+});
+
+/**
  * The pre-change tick snapshot (captured from `dev` before this item, so the
  * regression is self-contained and independent of the authored ring data).
  *
