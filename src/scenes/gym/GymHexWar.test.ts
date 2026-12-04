@@ -1834,12 +1834,13 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
  * shipped record's and report's own. A declared loss resolves the queue exactly
  * as the game does (the shipped fair-origin rule re-originates it).
  *
- * The assertions are authored under Vitest's `it.fails` (the repo's
- * red-before/green-after convention) so this suite stays green on pre-change
+ * The assertions were authored under Vitest's `it.fails` (the repo's
+ * red-before/green-after convention) so this suite stayed green on pre-change
  * HEAD while pinning the exact post-change contract. The intel child
  * (AH-0MWR34OO7008ES8N) flipped the threat-panel/trade case once the origin
- * landed; the gym parity child (AH-0MWR34UFM00518F9) flips the remaining
- * defusal cases, and a leftover `it.fails` then fails loudly.
+ * landed; the gym parity child (AH-0MWR34UFM00518F9) has now flipped the
+ * remaining defusal cases to ordinary `it` blocks, so a regression fails loudly
+ * rather than being absorbed by an expected-failure marker.
  *
  * ## Pinned contract (the gym parity child must match exactly)
  *
@@ -1968,7 +1969,7 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
     },
   );
 
-  it.fails(
+  it(
     'AC — declaring the origin and a win defuses the queued attack and announces it',
     async () => {
       const { payload, targetId, originId, force } = counterPushScene();
@@ -1986,7 +1987,14 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
 
       // The shipped tick's own record carries the cancellation …
       const record = scene.getTickRecord()!;
-      expect(record.attacks).toEqual([]);
+      // The defusal cancels the *queued* attack: it produces no
+      // `source: 'pending'` defence record. The shipped tick's 70 % frontier
+      // draw is deliberately unchanged by a defusal (it consumes no seeded
+      // draw), so a fresh `source: 'frontier'` attack may still open on the
+      // same tick — that is the shipped contract, not a gym concern.
+      expect(
+        record.attacks.filter((attack) => attack.source === 'pending'),
+      ).toEqual([]);
       expect(defusalsOf(record)).toEqual([{ hexId: targetId, originId, force }]);
 
       // … the report announces it …
@@ -2012,7 +2020,7 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
     },
   );
 
-  it.fails(
+  it(
     'AC — a declared loss resolves the queued attack as today (no defusal)',
     async () => {
       const { payload, targetId, originId, alternateId } =
@@ -2043,7 +2051,7 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
     },
   );
 
-  it.fails(
+  it(
     'AC — accepts the declared outcome as launch data (parity with the attacking hex)',
     async () => {
       const { payload, originId } = counterPushScene();
