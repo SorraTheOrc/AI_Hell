@@ -222,9 +222,13 @@ describe('hex-awarded weapons are owned, shown, selectable and fired', () => {
     // No capture, no harness win: the save already holds the ids, exactly as a
     // player's save written before the fix does.
     const existing = createDefaultPayload(99);
+    // Idempotent, because the per-war starter draw already owns one of the
+    // now-sellable ring-1 weapons; appending blindly would seed a duplicate.
     existing.hangar.unlockedWeapons = [
-      ...existing.hangar.unlockedWeapons,
-      ...HEX_GRANTED_WEAPON_IDS,
+      ...new Set([
+        ...existing.hangar.unlockedWeapons,
+        ...HEX_GRANTED_WEAPON_IDS,
+      ]),
     ];
 
     const restored = parseHangarWarPayload(

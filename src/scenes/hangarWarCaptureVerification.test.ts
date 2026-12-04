@@ -45,7 +45,6 @@ import {
 } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import {
-  GRANT_ONLY_MIN_RING,
   HANGAR_CATALOGUE,
   isPurchasableEntry,
 } from '../data/hangarCatalogue';
@@ -177,13 +176,14 @@ describe('hex-r1-3 end-to-end capture verification (AH-0MWWI3P85002GO2G)', () =>
     expect(row, `an unlock row for ${GRANTED_WEAPON}`).toBeDefined();
     expect(row!.kind).toBe('weapon');
     expect(row!.name.trim().length).toBeGreaterThan(0);
-    // The row names the weapon and reads as owned/upgradeable — never a
-    // purchase row for a weapon the fleet cannot buy.
+    // The row names the weapon and reads as owned/upgradeable. Since the price
+    // ladder (AH-0MWWMIKCA0068VOT) it is also sellable, so a fleet that never
+    // wins the hex can still buy it — the grant remains one of two paths.
     expect(row!.label).toContain(row!.name);
     expect(OWNED_WEAPON_ROW_STATES).toContain(row!.state);
     expect(isPurchasableEntry(
       HANGAR_CATALOGUE.find((entry) => entry.id === GRANTED_WEAPON)!,
-    )).toBe(false);
+    )).toBe(true);
 
     const option = buildHangarWeaponOptions(stored).find(
       (entry) => entry.id === GRANTED_WEAPON,
@@ -228,9 +228,10 @@ describe('hex-r1-3 end-to-end capture verification (AH-0MWWI3P85002GO2G)', () =>
     // An existing save that already holds `rapid` renders identically before
     // and after the round-trip, so the derivation needed no migration.
     const existing = clonePayload(createDefaultPayload(99));
+    // Idempotent, because the per-war starter draw already owns one of the
+    // purchasable ring-1 weapons; appending blindly would seed a duplicate id.
     existing.hangar.unlockedWeapons = [
-      ...existing.hangar.unlockedWeapons,
-      GRANTED_WEAPON,
+      ...new Set([...existing.hangar.unlockedWeapons, GRANTED_WEAPON]),
     ];
     const existingRestored = parseHangarWarPayload(
       JSON.parse(JSON.stringify(existing)),
@@ -255,13 +256,14 @@ describe('hex-r1-3 end-to-end capture verification (AH-0MWWI3P85002GO2G)', () =>
     await winHexR13();
     const stored = loadHangarWarPayload()!;
 
-    // The derivation leaves `rapid` grant-only: no price and no purchasable
-    // ring gate, so owning it never promotes it to sale.
+    // `rapid` carries its authored price-ladder row (AH-0MWWMIKCA0068VOT) and
+    // owning it never reprices or re-gates it: promotion is authored data, not
+    // an ownership side effect.
     const rapid = HANGAR_CATALOGUE.find(
       (entry) => entry.id === GRANTED_WEAPON,
     )!;
-    expect(rapid.price).toEqual({ minerals: 0, cores: 0 });
-    expect(rapid.minRing).toBe(GRANT_ONLY_MIN_RING);
+    expect(rapid.price).toEqual({ minerals: 110, cores: 2 });
+    expect(rapid.minRing).toBe(1);
 
     // Nothing in the catalogue moved: price, minRing, hull lives and every
     // other authored number are byte-identical to the pre-capture snapshot.

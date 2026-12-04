@@ -672,17 +672,32 @@ describe('hangar catalogue — derived weapon coverage (parent AC2)', () => {
  * The authored `WEAPON_UNLOCK_ECONOMY` side table (AH-0MWWI3L3Z006LX3Z).
  *
  * Promotion to a purchasable unlock is an explicit authored decision, never a
- * derivation: the four shipped rows must survive byte-for-byte and every
- * newly derived weapon ships **grant-only** (absent from the table — the
- * `hull-4` posture). Landed: the table is exported and every key is validated
- * by guard (c) at catalogue build time.
+ * derivation: the four shipped anchors survive byte-for-byte and the eleven
+ * formerly grant-only weapons joined them through the producer-approved price
+ * ladder (AH-0MWWMIKCA0068VOT), so every non-excluded weapon now has a
+ * purchase path. Landed: the table is exported and every key is validated by
+ * guard (c) at catalogue build time.
  */
 describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
-  it('is authored data carrying only the four shipped rows', () => {
+  it('is authored data carrying every sellable weapon — the four anchors plus the eleven-row ladder', () => {
     const economy = weaponUnlockEconomy();
+    // Sorted so the pin is order-insensitive but exhaustive: 16 `weapons.csv`
+    // rows − the `cannon` exclusion = 15 sellable weapons
+    // (AH-0MWWMIKCA0068VOT).
     expect(Object.keys(economy).sort()).toEqual([
+      'arc',
+      'broadside',
       'cluster',
+      'dual',
+      'heavy_slug',
+      'mortar',
+      'nova',
+      'options',
+      'railgun',
+      'rapid',
+      'rear_guard',
       'ricochet',
+      'shard_swarm',
       'spread',
       'wave_laser',
     ]);
@@ -712,9 +727,9 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
     expect(economy.cluster!.minRing).toBe(1);
   });
 
-  it('ships every newly derived weapon grant-only (no economy row)', () => {
+  it('leaves no derived weapon grant-only — every non-excluded weapon is for sale', () => {
     const economy = weaponUnlockEconomy();
-    const grantOnly = [
+    const promoted = [
       'dual',
       'rapid',
       'options',
@@ -730,17 +745,25 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
     const itemised = HANGAR_CATALOGUE.filter(
       (entry): entry is StartingWeaponDefinition => entry.kind === 'weapon',
     );
-    for (const id of grantOnly) {
-      expect(economy[id], `${id} must be grant-only (no economy row)`).toBeUndefined();
-      // Absence from the table yields the `hull-4` grant-only posture on the
-      // derived entry itself: sentinel ring gate, zero price, never sold.
+    for (const id of promoted) {
+      // The authored row promotes the derived entry: a real price and a real
+      // ring gate, never the grant-only sentinel (AH-0MWWMIKCA0068VOT).
+      expect(economy[id], `${id} must have an authored economy row`).toBeDefined();
       const entry = itemised.find((candidate) => candidate.weaponId === id);
       expect(entry, `${id} must have a derived hangar entry`).toBeDefined();
-      expect(entry!.minRing, `${id} minRing`).toBe(GRANT_ONLY_MIN_RING);
-      expect(purchaseWeight(entry!.price), `${id} price`).toBe(0);
-      expect(isPurchasableEntry(entry!), `${id} purchasable`).toBe(false);
+      expect(entry!.price, `${id} price`).toEqual(economy[id]!.price);
+      expect(entry!.minRing, `${id} minRing`).toBe(economy[id]!.minRing);
+      expect(purchaseWeight(entry!.price), `${id} price`).toBeGreaterThan(0);
+      expect(isPurchasableEntry(entry!), `${id} purchasable`).toBe(true);
       expect(entry!.starter, `${id} starter`).toBe(false);
     }
+
+    // No weapon entry is left grant-only: the whole non-excluded roster has a
+    // purchase path, so a visible tree row can always be bought eventually.
+    const grantOnlyWeapons = itemised.filter(
+      (entry) => !isPurchasableEntry(entry),
+    );
+    expect(grantOnlyWeapons.map((entry) => entry.id)).toEqual([]);
   });
 });
 
@@ -986,17 +1009,14 @@ describe('hangar catalogue — retuning never reprices', () => {
  * are promoted from grant-only to sellable (parent AH-0MWWGFDE1001FW4J, intake
  * brief 2026-11-25 Q1 = a / Q2 amended / Q3 = a).
  *
- * The table is recorded on the parent item with its reasoning **before** this
- * spec is written; this block re-asserts it row for row so a repricing or ring
- * move can never land silently. `weight` is deliberately not a fourth authored
- * column: it is `purchaseWeight(price) = minerals + cores ×
- * CORE_MINERAL_EQUIVALENT` (`100`, `hangarEconomy.ts`), and the ring-band
- * invariants below derive it from the authored price.
+ * The table is the shipped data contract: {@link WEAPON_UNLOCK_ECONOMY} carries
+ * every row and a repricing or ring move can never land silently. `weight` is
+ * deliberately not a fourth authored column: it is `purchaseWeight(price) =
+ * minerals + cores × CORE_MINERAL_EQUIVALENT` (`100`, `hangarEconomy.ts`), and
+ * the ring-band invariants below derive it from the authored price.
  *
- * RED-FIRST: the eleven economy rows are absent on `dev` until the sibling
- * "Add sellable weapon ladder rows" lands, so every spec here is a Vitest
- * `it.fails(...)` — a genuine red witness that `dev` stays green on. The
- * sibling **flips each wrapper to a plain `it(...)`** once the rows exist.
+ * GREEN since AH-0MWWMIKCA0068VOT added the eleven rows: these specs were the
+ * red-first witness on `dev` and now assert the shipped ladder.
  */
 interface PromotedRow {
   readonly id: WeaponId;
@@ -1039,7 +1059,7 @@ function promotedWeapon(
 }
 
 describe('hangar catalogue — the promoted weapon price ladder (parent AH-0MWWGFDE1001FW4J)', () => {
-  it.fails('re-asserts the producer-approved price/ring table row for row', () => {
+  it('re-asserts the producer-approved price/ring table row for row', () => {
     // All eleven promoted: five ring-1 entry-tier rows and six ring-2 rows.
     expect(PRICE_LADDER).toHaveLength(11);
     expect(PRICE_LADDER.filter((row) => row.minRing === 1)).toHaveLength(5);
@@ -1060,7 +1080,7 @@ describe('hangar catalogue — the promoted weapon price ladder (parent AH-0MWWG
     }
   });
 
-  it.fails('never lets a CSV tuning field reprice a promoted row', () => {
+  it('never lets a CSV tuning field reprice a promoted row', () => {
     for (const { id } of PRICE_LADDER) {
       const [authored] = promotedWeapon(id);
       const shipped = WEAPON_CATALOGUE[id];
@@ -1092,7 +1112,7 @@ describe('hangar catalogue — the promoted weapon price ladder (parent AH-0MWWG
     }
   });
 
-  it.fails('keeps ring-1 rows at or above hardened_plating and ring-2 rows at or above the magnet anchor', () => {
+  it('keeps ring-1 rows at or above hardened_plating and ring-2 rows at or above the magnet anchor', () => {
     const hardened = findHangarEntry('hardened_plating', HANGAR_CATALOGUE);
     const magnet = findHangarEntry('magnet', HANGAR_CATALOGUE);
     expect(hardened, 'hardened_plating anchor').not.toBeNull();
@@ -1120,7 +1140,7 @@ describe('hangar catalogue — the promoted weapon price ladder (parent AH-0MWWG
     }
   });
 
-  it.fails('keeps every promoted row a derived entry, never a hand-authored weapon', () => {
+  it('keeps every promoted row a derived entry, never a hand-authored weapon', () => {
     for (const { id } of PRICE_LADDER) {
       const [, entry] = promotedWeapon(id);
       const shipped = WEAPON_CATALOGUE[id];
@@ -1198,14 +1218,12 @@ function contextAtRing(ringIndex: number): HangarPurchaseContext {
  * unowned. The specs are keyed by {@link PRICE_LADDER}, so a future row
  * addition inherits the gate check instead of needing a new hand-written case.
  *
- * RED-FIRST, like the ladder contract above: the eleven `WEAPON_UNLOCK_ECONOMY`
- * rows are absent on `dev` until the sibling "Add sellable weapon ladder rows"
- * (AH-0MWWMIKCA0068VOT) lands, so each spec is a Vitest `it.fails(...)` whose
- * first assertion (the authored row must exist) is currently red. The sibling
- * flips each wrapper to a plain `it(...)` in the same change that adds the data.
+ * GREEN since the sibling "Add sellable weapon ladder rows"
+ * (AH-0MWWMIKCA0068VOT) landed the eleven rows; each spec was the red-first
+ * witness before that and now exercises the real purchase path.
  */
 describe('hangar catalogue — the promoted weapons are purchasable (child AH-0MWWMIJNC004X8HK)', () => {
-  it.fails('gates every promoted weapon below its minRing (and from ring 0), never offering it as a purchase', () => {
+  it('gates every promoted weapon below its minRing (and from ring 0), never offering it as a purchase', () => {
     for (const { id, minRing, price } of PRICE_LADDER) {
       const [, entry] = promotedWeapon(id);
       // A fleet that could afford the row many times over: money can never
@@ -1230,7 +1248,7 @@ describe('hangar catalogue — the promoted weapons are purchasable (child AH-0M
     }
   });
 
-  it.fails('is affordable at minRing with exactly the row price banked, and one mineral short is refused', () => {
+  it('is affordable at minRing with exactly the row price banked, and one mineral short is refused', () => {
     for (const { id, minRing, price } of PRICE_LADDER) {
       const [, entry] = promotedWeapon(id);
 
@@ -1260,7 +1278,7 @@ describe('hangar catalogue — the promoted weapons are purchasable (child AH-0M
     }
   });
 
-  it.fails('debits exactly the row price and records the weapon id in hangar.unlockedWeapons', () => {
+  it('debits exactly the row price and records the weapon id in hangar.unlockedWeapons', () => {
     for (const { id, minRing, price } of PRICE_LADDER) {
       const [, entry] = promotedWeapon(id);
       const before = hangarBanking(price);
@@ -1280,7 +1298,7 @@ describe('hangar catalogue — the promoted weapons are purchasable (child AH-0M
     }
   });
 
-  it.fails('never re-offers an owned promoted weapon as a purchase', () => {
+  it('never re-offers an owned promoted weapon as a purchase', () => {
     for (const { id, minRing, price } of PRICE_LADDER) {
       const [, entry] = promotedWeapon(id);
       const context = contextAtRing(minRing);

@@ -923,15 +923,17 @@ describe('The derived hangar weapon roster is documented, not a fixed count (AH-
   it('the README states the derived roster instead of a fixed weapon count', () => {
     const text = fs.readFileSync(README_PATH, 'utf8');
     expect(text).toContain('src/data/weapons.csv');
-    expect(text).toMatch(/grant-only derived row/i);
+    expect(text).toMatch(/priced row for every other shipped weapon/i);
     expect(text).toMatch(/`rapid`/);
   });
 
-  it('the Game Design Document states the derived roster and the grant-only default', () => {
+  it('the Game Design Document states the derived roster and the sellable ladder', () => {
     const text = fs.readFileSync(GDD_PATH, 'utf8');
     expect(text).toMatch(/builds one entry per\s+`src\/data\/weapons\.csv` row/i);
     expect(text).toMatch(/grant-only/i);
-    expect(text).toMatch(/four purchasable weapon rows/i);
+    // Since the producer's price ladder every non-excluded weapon is sold, so
+    // the "four purchasable weapon rows" statement is gone.
+    expect(text).toMatch(/non-excluded weapon is now sellable/i);
   });
 
   it('EVALUATION.md no longer claims a granted weapon can be uncatalogued', () => {

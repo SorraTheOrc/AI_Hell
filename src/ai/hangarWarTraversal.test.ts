@@ -305,7 +305,19 @@ describe('decideHangarAction — cheapest useful unlock, seeded', () => {
       hangar: {
         ...payload.hangar,
         unlockedHulls: ['hull-1', 'hull-2'],
-        unlockedWeapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+        // Every sellable ring-1 weapon is owned (the full price ladder,
+        // AH-0MWWMIKCA0068VOT), so `cheapestSeededUnlock` has no candidate.
+        unlockedWeapons: [
+          'spread',
+          'dual',
+          'rapid',
+          'wave_laser',
+          'ricochet',
+          'cluster',
+          'rear_guard',
+          'shard_swarm',
+          'heavy_slug',
+        ],
         ownedModifiers: ['hardened_plating', 'anti_maw_plating'],
       },
     };

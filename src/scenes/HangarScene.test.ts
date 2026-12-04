@@ -34,7 +34,7 @@ import { createRingState } from '../core/hangarWar/hexRing';
 import { drawStarterWeaponId } from '../core/hangarWar/starterWeapon';
 import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import type { HangarEntry } from '../data/hangarCatalogue';
-import { HANGAR_CATALOGUE, isPurchasableEntry } from '../data/hangarCatalogue';
+import { HANGAR_CATALOGUE } from '../data/hangarCatalogue';
 import {
   MAX_PERMANENT_LEVEL,
   resolveActiveLoadout,
@@ -192,12 +192,24 @@ describe('hangar screen model (pure)', () => {
       'bomb',
       'magnet',
       // The purchasable weapon entries, derived from the runtime catalogue and
-      // appended after the authored set (AH-0MWWI3KIO001DY5C). The eleven
-      // grant-only derived weapons are absent until granted.
+      // appended after the authored set (AH-0MWWI3KIO001DY5C). Every
+      // non-excluded weapon is purchasable since the producer's price ladder
+      // (AH-0MWWMIKCA0068VOT), so the whole derived roster is listed.
       'spread',
+      'dual',
+      'rapid',
       'wave_laser',
       'ricochet',
       'cluster',
+      'options',
+      'nova',
+      'mortar',
+      'arc',
+      'rear_guard',
+      'broadside',
+      'railgun',
+      'shard_swarm',
+      'heavy_slug',
     ]);
     // Owned by the payload's unlocked hull (even though it is affordable).
     const ownedHull = rows.find((row) => row.id === 'hull-2')!;
@@ -384,9 +396,16 @@ describe('hangar screen model (pure)', () => {
       // an actionable row here (AH-0MWKT12BT001106T).
       'buy:bomb',
       'buy:spread',
+      'buy:dual',
+      'buy:rapid',
       'buy:wave_laser',
       'buy:ricochet',
       'buy:cluster',
+      // The new ring-1 ladder rows are affordable in this payload, so they are
+      // actionable too (AH-0MWWMIKCA0068VOT); the ring-2 rows are gated here.
+      'buy:rear_guard',
+      'buy:shard_swarm',
+      'buy:heavy_slug',
       'hull:hull-2',
       'weapon:spread',
       'save-build',
@@ -920,10 +939,11 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       targetHexId: 'hex-r1-6',
     });
 
-    // This authored ring owns four weapons, so its tree fits one window. The
-    // full 23-row roster that overflows is covered by the scrolling spec below;
-    // either way the window geometry stays above the fixed block.
-    expect(hangarLowestRowY(model)).toBeLessThan(HANGAR_RESTART_ROW_Y);
+    // This authored ring owns four weapons and every other weapon is now
+    // purchasable (AH-0MWWMIKCA0068VOT), so the roster overflows one window;
+    // the scrolling spec below covers the overflow. Either way the visible
+    // window and the fixed block never collide.
+    expect(hangarLowestRowY(model)).toBeGreaterThan(HANGAR_BUILDOUT_ROW_Y);
     expect(HANGAR_ROW_STEP).toBeGreaterThan(0);
     expect(HANGAR_INTEL_FIRST_LINE_Y + 2 * HANGAR_INTEL_LINE_STEP).toBeLessThan(
       HANGAR_UNLOCKS_HEADING_Y,
@@ -947,8 +967,12 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
           && row.key !== 'restart'
           && row.key !== 'buildout',
       );
-      const lowest = Math.max(...regular.map((row) => row.text.y));
-      expect(lowest).toBe(hangarLowestRowY(model));
+      // The unlock tree now overflows its scroll window, so only the rows
+      // inside the clipped viewport are visible; every visible row — unlock or
+      // right-column — stays above the fixed block.
+      const visible = regular.filter((row) => row.text.visible);
+      expect(visible.length).toBeGreaterThan(0);
+      const lowest = Math.max(...visible.map((row) => row.text.y));
       expect(lowest).toBeLessThan(HANGAR_RESTART_ROW_Y);
     } finally {
       view.destroy();
@@ -1275,8 +1299,12 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
 
   /** A catalogue where every weapon is for sale, so the tree holds 23 rows. */
   function fullRosterCatalogue(): HangarEntry[] {
+    // Every weapon is forced to ring 1 at a nominal price so the scrolling
+    // specs always have a full roster of activatable rows. Since the price
+    // ladder (AH-0MWWMIKCA0068VOT) every weapon is purchasable, so this is a
+    // fixture-only ring/price override rather than a grant-only promotion.
     return HANGAR_CATALOGUE.map((entry) =>
-      entry.kind === 'weapon' && !isPurchasableEntry(entry)
+      entry.kind === 'weapon'
         ? { ...entry, minRing: 1, price: { minerals: 1, cores: 0 } }
         : entry,
     );
@@ -1988,11 +2016,24 @@ describe('HangarScene', () => {
       'buy:bomb',
       'buy:magnet',
       // The purchasable weapon rows, derived and appended after the authored
-      // set (AH-0MWWI3KIO001DY5C).
+      // set (AH-0MWWI3KIO001DY5C) in `WEAPON_CATALOGUE` order. Every
+      // non-excluded weapon is buyable since the price ladder
+      // (AH-0MWWMIKCA0068VOT).
       'buy:spread',
+      'buy:dual',
+      'buy:rapid',
       'buy:wave_laser',
       'buy:ricochet',
       'buy:cluster',
+      'buy:options',
+      'buy:nova',
+      'buy:mortar',
+      'buy:arc',
+      'buy:rear_guard',
+      'buy:broadside',
+      'buy:railgun',
+      'buy:shard_swarm',
+      'buy:heavy_slug',
       'hull:hull-1',
       'hull:hull-2',
       'weapon:spread',

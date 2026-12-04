@@ -13,11 +13,13 @@
  *   the shipped tree. The allowlist is now **empty** (AH-0MWWARIW6003F7OV
  *   modelled the three ring-2 modifier grants as hull-training entries);
  *   `core-bank` was never on it because no authored hex grants that id.
- * - AC6 — the five grants ship grant-only: zero price, the `GRANT_ONLY_MIN_RING`
- *   gate and no economy row, so no purchase path appears; the four authored
- *   prices are byte-identical to before and player strength / the ring
- *   aggression budget are unchanged by the weapon grants
- *   (`STARTING_WEAPON_STRENGTH_WEIGHT = 0`).
+ * - AC6 — the five grants are resolvable and deployable; at the time of this
+ *   suite they shipped grant-only (zero price, the `GRANT_ONLY_MIN_RING` gate
+ *   and no economy row). The producer's price ladder (AH-0MWWMIKCA0068VOT)
+ *   later promotes every derived weapon to a sale, so the grant is now one of
+ *   two ownership paths; the four pre-ladder prices stay byte-identical and
+ *   player strength / the ring aggression budget are unchanged by the weapon
+ *   grants (`STARTING_WEAPON_STRENGTH_WEIGHT = 0`).
  * - AC7/AC8 — no committed documentation describes a swallowed weapon grant as
  *   intended behaviour any more: the "effect-free `core-bank`" statement, the
  *   un-itemised-`rapid` examples and the capture cycle's "has not itemised yet"
@@ -30,7 +32,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import {
-  GRANT_ONLY_MIN_RING,
   HANGAR_CATALOGUE,
   HANGAR_EXCLUDED_WEAPON_IDS,
   HEX_GRANT_EFFECT_FREE_ALLOWLIST,
@@ -180,28 +181,46 @@ describe('hex-grant referential-integrity guard (AC5)', () => {
 });
 
 describe('making the reward usable changes no balance (AC6)', () => {
-  it('ships all five grants grant-only — no price and no purchase path', () => {
+  it('keeps the five weapon grants resolvable, and since the price ladder they are also sold', () => {
+    // AC6 pinned these grant-only when the derivation landed. The producer's
+    // price ladder (AH-0MWWMIKCA0068VOT) deliberately promotes all eleven
+    // derived weapons, so the grant posture is now a **purchase path added on
+    // top of** the grant: the hex still awards the id, and the hangar can also
+    // sell it. Granting and buying both mean ownership in
+    // `hangar.unlockedWeapons`, so nothing about the reward changes.
     for (const id of HEX_GRANTED_WEAPON_IDS) {
       const entry = HANGAR_CATALOGUE.find((candidate) => candidate.id === id)!;
       expect(entry.kind).toBe('weapon');
-      expect(entry.price, `${id} price`).toEqual({ minerals: 0, cores: 0 });
-      expect(entry.minRing, `${id} ring gate`).toBe(GRANT_ONLY_MIN_RING);
-      expect(isPurchasableEntry(entry), `${id} is not for sale`).toBe(false);
-      expect(
-        WEAPON_UNLOCK_ECONOMY[id],
-        `${id} has no authored economy row`,
-      ).toBeUndefined();
+      expect(isPurchasableEntry(entry), `${id} has a purchase path`).toBe(true);
+      const row = WEAPON_UNLOCK_ECONOMY[id];
+      expect(row, `${id} has an authored economy row`).toBeDefined();
+      expect(entry.price, `${id} catalogue price`).toEqual(row!.price);
+      expect(entry.minRing, `${id} catalogue ring gate`).toBe(row!.minRing);
+      // The authored hedge id still resolves to the entry the hangar shows.
+      expect(resolveGrantAlias(id)?.entryId ?? id).toBe(entry.id);
     }
   });
 
-  it('leaves the four authored prices byte-identical', () => {
-    expect(WEAPON_UNLOCK_ECONOMY).toEqual({
+  it('leaves the four pre-ladder prices byte-identical', () => {
+    // The four prices that shipped before the price ladder are untouched; the
+    // eleven promoted rows are added around them (AH-0MWWMIKCA0068VOT).
+    expect(WEAPON_UNLOCK_ECONOMY.spread).toEqual({
       // `spread` keeps its price and ring gate but is no longer the catalogue's
       // `starter` (parent AH-0MWW69GDL002OQV6): the war draws its starter per seed.
-      spread: { price: { minerals: 0, cores: 0 }, minRing: 1 },
-      wave_laser: { price: { minerals: 120, cores: 1 }, minRing: 1 },
-      ricochet: { price: { minerals: 90, cores: 2 }, minRing: 1 },
-      cluster: { price: { minerals: 160, cores: 1 }, minRing: 1 },
+      price: { minerals: 0, cores: 0 },
+      minRing: 1,
+    });
+    expect(WEAPON_UNLOCK_ECONOMY.wave_laser).toEqual({
+      price: { minerals: 120, cores: 1 },
+      minRing: 1,
+    });
+    expect(WEAPON_UNLOCK_ECONOMY.ricochet).toEqual({
+      price: { minerals: 90, cores: 2 },
+      minRing: 1,
+    });
+    expect(WEAPON_UNLOCK_ECONOMY.cluster).toEqual({
+      price: { minerals: 160, cores: 1 },
+      minRing: 1,
     });
     // The catalogue's own copies of those rows agree with the economy table.
     for (const [id, row] of Object.entries(WEAPON_UNLOCK_ECONOMY)) {

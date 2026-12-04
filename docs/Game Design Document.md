@@ -3141,10 +3141,13 @@ shipped roster rather than hand-authored: the catalogue builds one entry per
 weapon appears in the tree with no code change. Price and ring gate stay
 authored — `WEAPON_UNLOCK_ECONOMY` promotes a derived entry to purchasable, and
 its absence means **grant-only** (zero price, never sold) — so retuning a weapon
-can never reprice the tree. The four purchasable weapon rows are listed below;
-the eleven further derived weapons ship grant-only, and a hex-granted weapon is
-owned, displayed and deployable the moment it is captured (AH-0MWWI3KIO001DY5C,
-AH-0MWWI3L3Z006LX3Z; their price ladder is AH-0MWWGFDE1001FW4J):
+can never reprice the tree. **Every** non-excluded weapon is now sellable: the
+producer-approved price ladder (AH-0MWWGFDE1001FW4J, AH-0MWWMIKCA0068VOT) gives
+the eleven formerly grant-only ids an authored price and ring gate — five
+ring-1 entry-tier rows and six ring-2 rows — so a hex-granted weapon is owned,
+displayed and deployable the moment it is captured, and the hangar can also
+sell it without waiting for the hex (AH-0MWWI3KIO001DY5C,
+AH-0MWWI3L3Z006LX3Z):
 
 | Entry | Kind | Price (minerals / cores) | Effect |
 |---|---|---|---|
@@ -3156,6 +3159,17 @@ AH-0MWWI3L3Z006LX3Z; their price ladder is AH-0MWWGFDE1001FW4J):
 | `wave_laser` Wave Laser | weapon | 120 / 1 | `wave_laser` starting weapon |
 | `ricochet` Ricochet | weapon | 90 / 2 | `ricochet` starting weapon |
 | `cluster` Cluster Missile | weapon | 160 / 1 | `cluster` starting weapon |
+| `dual` Dual | weapon | 100 / 1 | `dual` starting weapon — two side-by-side bullets |
+| `rapid` Rapid | weapon | 110 / 2 | `rapid` starting weapon — a much higher fire rate |
+| `options` Options | weapon | 200 / 2 (`minRing: 2`) | `options` starting weapon — orbiting satellite pods that fire radially |
+| `nova` Nova | weapon | 240 / 2 (`minRing: 2`) | `nova` starting weapon — an expanding area ring that damages enemies and clears bullets |
+| `mortar` Mortar | weapon | 220 / 2 (`minRing: 2`) | `mortar` starting weapon — an area shell that detonates at a random point in range |
+| `arc` Arc | weapon | 250 / 3 (`minRing: 2`) | `arc` starting weapon — a chaining bolt that arcs to nearby targets |
+| `rear_guard` Rear Guard | weapon | 130 / 1 | `rear_guard` starting weapon — a backward shot covering the tail |
+| `broadside` Broadside | weapon | 210 / 2 (`minRing: 2`) | `broadside` starting weapon — two shots perpendicular to the heading |
+| `railgun` Railgun | weapon | 230 / 2 (`minRing: 2`) | `railgun` starting weapon — a slow, deep pass-through slug |
+| `shard_swarm` Shard Swarm | weapon | 140 / 1 | `shard_swarm` starting weapon — a tight five-shard fan |
+| `heavy_slug` Heavy Slug | weapon | 150 / 2 | `heavy_slug` starting weapon — one huge, slow projectile |
 | `hardened_plating` Hardened Plating | modifier | 80 / 1 | +1 starting life per deployment |
 | `anti_maw_plating` Anti-Maw Plating | modifier | 110 / 2 | defending-bot skill *Maw-warded* (+5 vs `maw-of-ashes`) |
 | `bomb` Bomb Rack | power-up | 130 / 1 | permanent `bomb` — periodic enemy-fire clear; bought at level 1, upgradeable |
@@ -4394,6 +4408,17 @@ The unlock pace therefore
 | Anti-Maw Plating `anti_maw_plating` (110 / 2) — added by AH-0MVWZYJ740037EZ1 | — | **4** | 4 |
 | Bomb Rack `bomb` (130 / 1) | — | **3** | 2 |
 | Salvage Magnet `magnet` (200 / 2) | — | **4** | 4 |
+| Dual `dual` (100 / 1) — added by the price ladder AH-0MWWMIKCA0068VOT | — | **2** | 2 |
+| Rapid `rapid` (110 / 2) | — | **4** | 4 |
+| Options `options` (200 / 2) | — | **4** | 4 |
+| Nova `nova` (240 / 2) | — | **4** | 4 |
+| Mortar `mortar` (220 / 2) | — | **4** | 4 |
+| Arc `arc` (250 / 3) | — | **6** | 6 |
+| Rear Guard `rear_guard` (130 / 1) | — | **3** | 2 |
+| Broadside `broadside` (210 / 2) | — | **4** | 4 |
+| Railgun `railgun` (230 / 2) | — | **4** | 4 |
+| Shard Swarm `shard_swarm` (140 / 1) | — | **3** | 3 |
+| Heavy Slug `heavy_slug` (150 / 2) | — | **4** | 4 |
 
 The ring-1 reward `hull-4` Vanguard Hull is **grant-only** (no purchase path),
 so it has no unlock-pace row: the special mission pays it and the hangar never

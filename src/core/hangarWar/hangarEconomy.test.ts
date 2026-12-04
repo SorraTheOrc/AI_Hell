@@ -125,7 +125,7 @@ function gatedWeapon(minRing: number): StartingWeaponDefinition {
 }
 
 describe('hangar catalogue — the unlock tree is data of record', () => {
-  it('offers three extra hulls, four purchasable starting weapons and two modifiers', () => {
+  it('offers three extra hulls, fifteen purchasable starting weapons and two modifiers', () => {
     const buyable = HANGAR_CATALOGUE.filter((item) => !item.starter);
 
     // Three non-starter hulls: the ring-1 Bulwark, ring 2's extra-hit-points
@@ -134,16 +134,17 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     // MVP tree; the special rewards are the deliberate post-MVP additions, and
     // `hull-4` is never sold (it is a resolution target only).
     expect(buyable.filter((item) => item.kind === 'hull')).toHaveLength(3);
-    // The three shipped priced weapons plus the free legacy starter `spread`,
-    // which is now a non-starter (parent AH-0MWW69GDL002OQV6) but still a
-    // purchasable ring-1 weapon and part of the random draw pool. The eleven
-    // newly derived weapons are grant-only (minRing `GRANT_ONLY_MIN_RING`), so
-    // they are not for sale and must not inflate this pin (AH-0MWWI3KIO001DY5C).
+    // Every non-excluded shipped weapon is for sale since the producer's price
+    // ladder (AH-0MWWMIKCA0068VOT): the three shipped priced weapons plus the
+    // free legacy starter `spread` (now a non-starter, parent
+    // AH-0MWW69GDL002OQV6, but still a purchasable ring-1 weapon and part of
+    // the random draw pool) and the eleven promoted ids. `cannon` stays
+    // excluded, so 16 CSV rows − `cannon` = 15 sellable weapons.
     expect(
       buyable.filter(
         (item) => item.kind === 'weapon' && isPurchasableEntry(item),
       ),
-    ).toHaveLength(4);
+    ).toHaveLength(15);
     // Two **purchasable** modifiers since AH-0MVWZYJ740037EZ1: the extra-life
     // kit and the defending-bot skill modifier (a different rewarded choice,
     // not a copy). The three ring-2 hull-training modifiers are grant-only
@@ -529,7 +530,10 @@ describe('cheapestUsefulUnlock — the attract bot never stalls', () => {
       ownedModifiers: ['hardened_plating'],
     });
 
-    expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 })?.id).toBe('wave_laser');
+    // With `hardened_plating` owned, the next cheapest ring-1 useful unlock is
+    // the `dual` weapon (100/1 = weight 200) — the price ladder's entry tier
+    // (AH-0MWWMIKCA0068VOT), lighter than `wave_laser` (220).
+    expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 })?.id).toBe('dual');
     // A ring-1-only fleet cannot see the ring-2 grant.
     const gatedOnly = [gatedWeapon(2)];
     expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 }, gatedOnly)).toBeNull();

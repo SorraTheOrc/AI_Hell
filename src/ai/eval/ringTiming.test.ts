@@ -1583,11 +1583,24 @@ describe('ring timing: the unlock pace (AH-0MWCOWTOR00994NA)', () => {
     // report measures every buyable entry, not the attract bot's choice.
     'bomb',
     'magnet',
-    // The purchasable weapon rows are derived and appended after the authored
-    // set (AH-0MWWI3KIO001DY5C); grant-only derived weapons are not buyable.
+    // The derived weapon rows (AH-0MWWI3KIO001DY5C) are appended after the
+    // authored set in `WEAPON_CATALOGUE` order. Every non-excluded weapon is
+    // buyable since the producer's price ladder (AH-0MWWMIKCA0068VOT); the free
+    // legacy starter `spread` is the only zero-price row and is never measured.
+    'dual',
+    'rapid',
     'wave_laser',
     'ricochet',
     'cluster',
+    'options',
+    'nova',
+    'mortar',
+    'arc',
+    'rear_guard',
+    'broadside',
+    'railgun',
+    'shard_swarm',
+    'heavy_slug',
   ];
 
   it('derives deployments-to-afford from both currency bounds', () => {
@@ -1632,6 +1645,12 @@ describe('ring timing: the unlock pace (AH-0MWCOWTOR00994NA)', () => {
     expect(byId.get('bomb')!.price).toEqual({ minerals: 130, cores: 1 });
     expect(byId.get('magnet')!.deploymentsToAfford).toBe(23);
     expect(byId.get('magnet')!.minRing).toBe(2);
+    // The eleven promoted ladder rows (AH-0MWWMIKCA0068VOT) gain explicit
+    // rows: `dual` (100/1) → 100/9 → 12 deployments; `rapid` (110/2) → 13
+    // (cores are the cheaper bound: 4); `arc` (250/3) → 28 (cores: 6).
+    expect(byId.get('dual')!.deploymentsToAfford).toBe(12);
+    expect(byId.get('rapid')!.deploymentsToAfford).toBe(13);
+    expect(byId.get('arc')!.deploymentsToAfford).toBe(28);
   });
 
   it('reports an infinite pace for a line that banks nothing', () => {

@@ -617,21 +617,50 @@ export interface WeaponUnlockEconomyRow {
  * would be invisible"). A designer retuning a CSV `subdivisions`/`lifetime`
  * must not silently reprice the tree.
  *
- * This slice carries only the four shipped rows so their prices survive the
- * derivation byte-for-byte; the eleven newly derived weapons (`dual`, `rapid`,
- * `options`, `nova`, `mortar`, `arc`, `rear_guard`, `broadside`, `railgun`,
- * `shard_swarm`, `heavy_slug`) are deliberately absent and ship grant-only.
- * Their price ladder is AH-0MWWGFDE1001FW4J. Every key is validated at build
- * time by guard (c) in {@link validateHangarCatalogue}: a stale or typo'd row
- * fails closed rather than silently promoting nothing.
+ * **Every** derived weapon is sellable once it has a row here: the eleven
+ * formerly grant-only ids (`dual`, `rapid`, `options`, `nova`, `mortar`,
+ * `arc`, `rear_guard`, `broadside`, `railgun`, `shard_swarm`, `heavy_slug`)
+ * joined the original four (`spread`, `wave_laser`, `ricochet`, `cluster`)
+ * with the producer-approved price ladder of AH-0MWWGFDE1001FW4J
+ * (AH-0MWWMIKCA0068VOT), so no visible tree entry is left without a purchase
+ * path. Promoting the three **evolution halves** (`arc`, `mortar`,
+ * `options`) is what finally makes the authored owned-tier fusions
+ * (`src/utils/weaponEvolutions.ts`) reachable; all three sit at ring 2, so
+ * each fusion opens in ring 2. `cannon` stays excluded (see
+ * {@link HANGAR_EXCLUDED_WEAPON_IDS}), so it never gets a row.
+ *
+ * The four original prices are unchanged byte-for-byte; the eleven new rows
+ * are authored against the shipped anchors (every ring-1 row at or above
+ * `hardened_plating` 80/1, every ring-2 row at or above `magnet` 200/2).
+ * Every key is validated at build time by guard (c) in
+ * {@link validateHangarCatalogue}: a stale or typo'd row fails closed rather
+ * than silently promoting nothing.
  */
 export const WEAPON_UNLOCK_ECONOMY: Readonly<
   Partial<Record<WeaponId, WeaponUnlockEconomyRow>>
 > = {
+  // These prices are **authored data**, calibrated against the shipped anchors
+  // above. Never derive a row from `weapons.csv` tuning (fire rate, lifetime,
+  // hit points): a rebalance must not reprice the unlock tree.
   spread: { price: { minerals: 0, cores: 0 }, minRing: 1 },
   wave_laser: { price: { minerals: 120, cores: 1 }, minRing: 1 },
   ricochet: { price: { minerals: 90, cores: 2 }, minRing: 1 },
   cluster: { price: { minerals: 160, cores: 1 }, minRing: 1 },
+  // ring 1 — entry tier, each at or above the `hardened_plating` (180) anchor.
+  dual: { price: { minerals: 100, cores: 1 }, minRing: 1 },
+  rear_guard: { price: { minerals: 130, cores: 1 }, minRing: 1 },
+  shard_swarm: { price: { minerals: 140, cores: 1 }, minRing: 1 },
+  rapid: { price: { minerals: 110, cores: 2 }, minRing: 1 },
+  heavy_slug: { price: { minerals: 150, cores: 2 }, minRing: 1 },
+  // ring 2 — each at or above the `magnet` (400) ring-2 anchor. `options`,
+  // `mortar` and `arc` are the evolution halves that switch the three authored
+  // owned-tier fusions on (producer Q3 = a; `OWNED_EVOLUTION_MIN_LEVEL` = 2).
+  options: { price: { minerals: 200, cores: 2 }, minRing: 2 },
+  broadside: { price: { minerals: 210, cores: 2 }, minRing: 2 },
+  mortar: { price: { minerals: 220, cores: 2 }, minRing: 2 },
+  railgun: { price: { minerals: 230, cores: 2 }, minRing: 2 },
+  nova: { price: { minerals: 240, cores: 2 }, minRing: 2 },
+  arc: { price: { minerals: 250, cores: 3 }, minRing: 2 },
 };
 
 /**

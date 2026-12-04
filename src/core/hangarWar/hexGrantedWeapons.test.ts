@@ -52,7 +52,7 @@ import {
 } from './hangarWarStore';
 import { createRingState } from './hexRing';
 
-/** Every weapon an authored hex awards by id (the five grant-only weapons). */
+/** Every weapon an authored hex awards by id. */
 const HEX_GRANTED_WEAPON_IDS = [
   'rapid',
   'arc',
