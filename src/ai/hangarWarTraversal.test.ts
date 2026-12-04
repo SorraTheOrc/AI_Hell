@@ -26,13 +26,18 @@ import {
   type HangarWarTraversalAction,
 } from './hangarWarTraversal';
 import { buildHexMapModel, pickAttractHex } from '../core/hangarWar/hexIntel';
-import { cheapestUsefulUnlock } from '../core/hangarWar/hangarEconomy';
+import {
+  buy,
+  cheapestUsefulUnlock,
+  purchaseWeight,
+} from '../core/hangarWar/hangarEconomy';
 import { createRingState } from '../core/hangarWar/hexRing';
 import { createDefaultPayload } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload, HexState } from '../core/hangarWar/types';
 import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import {
   HANGAR_CATALOGUE,
+  STARTER_WEAPON_ID,
   isBotPurchaseCandidate,
   isZeroPriceEntry,
   type HangarEntry,
@@ -340,6 +345,112 @@ describe('decideHangarAction — cheapest useful unlock, seeded', () => {
       },
     ];
     expect(cheapestSeededUnlock(payload, { catalogue: gated })).toBeNull();
+  });
+});
+
+// ── The seeded replay is re-baselined for the price ladder ──────────────────
+//
+// Parent AH-0MWWGFDE1001FW4J's price ladder (AH-0MWWMIKCA0068VOT) promotes the
+// eleven derived weapons to purchasable rows. Ten of the eleven are alone in
+// their shopping tier, but `rapid` (110 minerals + 2 cores = weight 310) lands
+// **exactly on** `anti_maw_plating` (110 + 2 = 310) — a tier that held one
+// entry before the ladder. `cheapestSeededUnlock` picks inside the cheapest
+// tier from the war seed, so the attract demo's ring-1 shopping now forks at
+// that tier by seed instead of always taking the modifier. These specs pin the
+// re-baselined replay (AH-0MWWMIMI6000JZN7): the whole purchase sequence, the
+// deterministic per-seed fork and both sides of it staying reachable.
+describe('the seeded traversal replay after the price ladder (AH-0MWWMIMI6000JZN7)', () => {
+  /**
+   * A fresh ring-1 war with a deliberately fat wallet, the legacy starter
+   * pinned (so the per-war starter draw cannot mask the ranking) and nothing
+   * owned beyond it — the attract demo's own starting point.
+   */
+  function freshRichWar(seed: number): HangarWarPayload {
+    const base = createDefaultPayload(seed);
+    return {
+      ...base,
+      hangar: {
+        ...base.hangar,
+        bankedMinerals: 5000,
+        bankedCores: 50,
+        starterWeaponId: STARTER_WEAPON_ID,
+        unlockedHulls: ['hull-1'],
+        unlockedWeapons: [STARTER_WEAPON_ID],
+        ownedModifiers: [],
+        activeLoadout: { startingWeapons: [], modifiers: [] },
+      },
+    };
+  }
+
+  /** The bot's ring-1 shopping sequence, bought through the real path. */
+  function seededShoppingSequence(seed: number): string[] {
+    let hangar = freshRichWar(seed).hangar;
+    const sequence: string[] = [];
+    for (let turn = 0; turn < 20; turn += 1) {
+      const next = cheapestSeededUnlock({ ...freshRichWar(seed), hangar });
+      if (next === null) break;
+      const bought = buy(hangar, next, { ringIndex: 1 });
+      expect(bought.ok, `turn ${turn + 1}: ${next.id}`).toBe(true);
+      sequence.push(next.id);
+      hangar = bought.hangar;
+    }
+    return sequence;
+  }
+
+  it('buys the ring-1 ladder in the re-baselined order', () => {
+    // Seed 1, in salvage weight: hardened_plating 180 → dual 200 →
+    // wave_laser 220 → rear_guard 230 → shard_swarm 240 → cluster 260 →
+    // ricochet 290 → anti_maw_plating 310 → rapid 310 → heavy_slug 350 →
+    // hull-2 520. Before the ladder `rapid`, `rear_guard`, `shard_swarm` and
+    // `heavy_slug` were grant-only, so the same fresh war bought
+    // hardened_plating → wave_laser → cluster → ricochet → anti_maw_plating →
+    // hull-2; `dual` (200) now pre-empts `wave_laser` (220) as the second
+    // purchase and the four new rows slot in by weight.
+    expect(seededShoppingSequence(1)).toEqual([
+      'hardened_plating',
+      'dual',
+      'wave_laser',
+      'rear_guard',
+      'shard_swarm',
+      'cluster',
+      'ricochet',
+      'anti_maw_plating',
+      'rapid',
+      'heavy_slug',
+      'hull-2',
+    ]);
+  });
+
+  it("forks inside the ladder's new 310 tier, deterministically per war seed", () => {
+    let bought: string[] | null = null;
+    const tierOrders = new Set<string>();
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const sequence = seededShoppingSequence(seed);
+      // The same war replays identically — the rule is seeded, not random.
+      expect(seededShoppingSequence(seed)).toEqual(sequence);
+      // Only the tie's order moves by seed: the same entries are bought.
+      bought ??= [...sequence].sort();
+      expect([...sequence].sort()).toEqual(bought);
+
+      const rapid = sequence.indexOf('rapid');
+      const plating = sequence.indexOf('anti_maw_plating');
+      expect(plating).toBeGreaterThanOrEqual(0);
+      // Adjacent purchases, so the fork really is inside one price tier.
+      expect(Math.abs(rapid - plating)).toBe(1);
+      tierOrders.add(rapid < plating ? 'rapid-first' : 'anti_maw_plating-first');
+    }
+    // Both sides of the tie are reachable, so the fork is live rather than a
+    // single-entry tier that merely happens to sit at weight 310.
+    expect(tierOrders).toEqual(
+      new Set(['anti_maw_plating-first', 'rapid-first']),
+    );
+    // The two picks really are the same weight, which is what makes the fork
+    // the ladder's doing rather than a price difference.
+    expect(
+      ['anti_maw_plating', 'rapid'].map((id) =>
+        purchaseWeight(HANGAR_CATALOGUE.find((entry) => entry.id === id)!.price),
+      ),
+    ).toEqual([310, 310]);
   });
 });
 

@@ -1436,6 +1436,28 @@ balance report.
   — see *Mineral supply: the modelled kill-drop economy* above and
   `docs/dev/ring-timing-baseline.json`.
 
+  **Price ladder — re-baselined in place (AH-0MWWMIMI6000JZN7).** Promoting the
+  eleven derived weapon rows to purchasable (AH-0MWWMIKCA0068VOT) moves the
+  attract bot's **shopping** order, not a ring clear time: the harness's
+  deployment loadout is `ringEntryOwnership` — the starter kit plus each ring's
+  **authored hex grants** — so a price row is not an input, and the six
+  sourceless ids (`options`, `mortar`, `rear_guard`, `railgun`, `shard_swarm`,
+  `heavy_slug`) never fly in the measurement. Regenerating
+  `docs/dev/ring-timing-baseline.json` against the enlarged ladder reproduces
+  the committed artifact **byte-identically** (ring 1 grind **27.80 min**
+  `within-tolerance`, ring 2 grind **60.33 min** `in-window`, rush 10.18 /
+  22.08 min), so no window, tolerance or budget moved and no rebalancing item is
+  opened. What the ladder does move is the pace at which the bot can afford the
+  tree: `docs/dev/one-level-income-baseline.json` carries all **20** buyable
+  rings-1–2 rows, and the ring-1 sequence becomes `hardened_plating` (180) →
+  `dual` (200) → `wave_laser` (220) → `rear_guard` (230) → `shard_swarm` (240)
+  → `cluster` (260) → `ricochet` (290) → the new **310 tie**
+  (`anti_maw_plating` and `rapid`, both 110/2, ordered by the war seed in the
+  seeded demo replay — pinned in `src/ai/hangarWarTraversal.test.ts`) →
+  `heavy_slug` (350) → `hull-2` (520). `dual` pre-empting `wave_laser` as the
+  second purchase is the only re-ordering, and the pace itself stays inside the
+  documented 2–8-deployment band, so the producer's pace target holds.
+
 **Simplified (not modelled; treat the report as a directional signal).**
 
 - **Boss and mini-boss encounters** — clearing the final level triggers
