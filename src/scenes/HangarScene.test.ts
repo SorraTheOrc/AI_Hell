@@ -37,6 +37,8 @@ import type { HangarEntry } from '../data/hangarCatalogue';
 import { HANGAR_CATALOGUE } from '../data/hangarCatalogue';
 import {
   MAX_PERMANENT_LEVEL,
+  currentUpgradeLevel,
+  hangarPermanentLevels,
   resolveActiveLoadout,
 } from '../core/hangarWar/hangarEconomy';
 import { HANGAR_SCENE_KEY, HangarScene } from './HangarScene';
@@ -317,7 +319,7 @@ describe('hangar screen model (pure)', () => {
     expect(planOnly.level).toBe(3);
     expect(planOnly.maxLevel).toBe(MAX_PERMANENT_LEVEL);
     expect(planOnly.actionLabel).toMatch(/^UPGRADE · /);
-    expect(planOnly.label).toContain('LV 3/5');
+    expect(planOnly.label).toContain('LV 4/5');
     expect(planOnly.label).not.toContain('BUY');
 
     // Re-fitting the build keeps the same plan-owned upgrade affordance.
@@ -764,7 +766,7 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       (option) => option.id === 'ricochet',
     )!;
     expect(ricochet.matchup).toBe('neutral');
-    expect(ricochet.label).toBe(`LOADOUT Ricochet — ${HANGAR_NEUTRAL_MARKER}`);
+    expect(ricochet.label).toBe(`LOADOUT Ricochet LV 1 — ${HANGAR_NEUTRAL_MARKER}`);
     expect(ricochet.matchupGlyph.glyph).toBe('●');
 
     // The unlock tree's weapon entries carry the same verdicts, including the
@@ -2696,11 +2698,12 @@ describe('HangarScene', () => {
 
 // ── Owned-row upgrade affordance (AH-0MWI5AK1E008HDHH) ────────────────────
 // Parent AH-0MWHW4ALS0039JFU AC3 (weapons scope): an owned **level-bearing**
-// row shows its current permanent level and a priced upgrade action, disabled
-// visibly when the fleet cannot pay or the kind is at the shared ceiling, while
-// every non-upgradeable row stays byte-identical. The rule itself is the pure
-// economy's (`costToUpgrade` / `buyUpgrade`); this screen only presents it and
-// the scene only persists it.
+// row shows the level its next purchase reaches (`current + 1`, clamped at the
+// shared ceiling) and a priced upgrade action, disabled visibly when the fleet
+// cannot pay or the kind is at the shared ceiling, while every non-upgradeable
+// row stays byte-identical. The rule itself is the pure economy's
+// (`costToUpgrade` / `buyUpgrade`); this screen only presents it and the scene
+// only persists it.
 describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
   let booted: BootedGame | null = null;
 
@@ -2759,7 +2762,9 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     expect(row.maxLevel).toBe(MAX_PERMANENT_LEVEL);
     expect(row.upgradePriceLabel).toBe('150 min');
     expect(row.actionLabel).toBe('UPGRADE · 150 min');
-    expect(row.label).toBe('Spread — LV 1/5 — UPGRADE · 150 min');
+    // The label advertises the level the purchase **reaches**, not the level
+    // currently held (AH-0MX2GVWG600317PY AC2).
+    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 150 min');
     expect(row.actionable).toBe(true);
   });
 
@@ -2771,7 +2776,8 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     expect(row.level).toBe(2);
     expect(row.upgradePriceLabel).toBe('200 min');
     expect(row.actionLabel).toBe('UPGRADE · 200 min');
-    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 200 min');
+    // The label reaches one above the level the fleet holds (AC2).
+    expect(row.label).toBe('Spread — LV 3/5 — UPGRADE · 200 min');
     expect(row.actionable).toBe(true);
 
     // Level 3 prices the next step at 250 min, still minerals-only. Funded so
@@ -2782,7 +2788,7 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     expect(levelThree.level).toBe(3);
     expect(levelThree.upgradePriceLabel).toBe('250 min');
     expect(levelThree.actionLabel).toBe('UPGRADE · 250 min');
-    expect(levelThree.label).toBe('Spread — LV 3/5 — UPGRADE · 250 min');
+    expect(levelThree.label).toBe('Spread — LV 4/5 — UPGRADE · 250 min');
     expect(levelThree.actionable).toBe(true);
   });
 
@@ -2795,7 +2801,7 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     expect(row.upgradePriceLabel).toBe('150 min');
     expect(row.actionLabel).toBe('UPGRADE · 150 min — NEED 150 min');
     expect(row.label).toBe(
-      'Spread — LV 1/5 — UPGRADE · 150 min — NEED 150 min',
+      'Spread — LV 2/5 — UPGRADE · 150 min — NEED 150 min',
     );
   });
 
@@ -2995,6 +3001,67 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
         JSON.parse(storage.entries.get(HANGAR_WAR_STORAGE_KEY)!),
       ),
     ).toEqual(upgradedPayload());
+  });
+});
+
+// ── Weapon level on the equipped/unequipped (LOADOUT) rows ────────────────
+//
+// The deployment selector is where a weapon is toggled in and out of the next
+// deployment, so a player must be able to tell a level-5 weapon from a level-1
+// one while choosing what to fly (AH-0MX2GVWG600317PY AC1/AC3). The level is a
+// model field read from the one economy lookup (`currentUpgradeLevel`), so the
+// game and `GymHangar` render the identical label and no scene re-derives it.
+describe('hangar LOADOUT rows show the weapon level (AH-0MX2GVWG600317PY)', () => {
+  /** A payload owning `spread` (equipped, at `spreadLevel`) and `ricochet`. */
+  function payloadWithLevels(spreadLevel?: number): HangarWarPayload {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.unlockedWeapons = ['spread', 'ricochet'];
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread'],
+      modifiers: [],
+    };
+    if (spreadLevel !== undefined) {
+      payload.hangar.weaponLevels = [{ id: 'spread', level: spreadLevel }];
+    }
+    return payload;
+  }
+
+  it('shows the current level on the equipped and unequipped rows (AC1)', () => {
+    const payload = payloadWithLevels(3);
+    const options = buildHangarWeaponOptions(payload);
+    const equipped = options.find((option) => option.id === 'spread')!;
+    const unequipped = options.find((option) => option.id === 'ricochet')!;
+
+    // The model field is the one economy lookup, never a screen-side copy.
+    const levels = hangarPermanentLevels(payload.hangar);
+    expect(equipped.level).toBe(currentUpgradeLevel(levels, 'spread'));
+    expect(equipped.level).toBe(3);
+    expect(unequipped.level).toBe(currentUpgradeLevel(levels, 'ricochet'));
+    // A never-upgraded weapon shows the base level 1, never `LV 0`.
+    expect(unequipped.level).toBe(1);
+
+    expect(equipped.label).toBe(
+      `LOADOUT Spread LV 3 — EQUIPPED — ${HANGAR_NEUTRAL_MARKER}`,
+    );
+    expect(unequipped.label).toBe(
+      `LOADOUT Ricochet LV 1 — ${HANGAR_NEUTRAL_MARKER}`,
+    );
+  });
+
+  it('keeps the matchup marker on a levelled LOADOUT row (AC3)', () => {
+    const payload = payloadWithLevels(2);
+    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
+      targetHexId: 'hex-r1-2',
+    });
+    // The boss resists `spread` (`strengths`), so the row keeps its `▼` marker
+    // beside the new level — the two pieces of information do not displace each
+    // other.
+    const spread = model.weaponOptions.find((option) => option.id === 'spread')!;
+    expect(spread.matchup).toBe('weak');
+    expect(spread.label).toBe(
+      `LOADOUT Spread LV 2 — EQUIPPED — ${HANGAR_WEAK_MARKER}`,
+    );
   });
 });
 

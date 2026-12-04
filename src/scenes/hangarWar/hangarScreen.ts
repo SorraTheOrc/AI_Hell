@@ -17,13 +17,19 @@
  *   {@link equipHangarHull}, {@link toggleHangarWeapon}), which return a fresh
  *   payload.
  * - **An owned level-bearing row is an upgrade row, not a dead `OWNED` one.**
- *   A weapon the fleet owns shows its current permanent level and the priced
- *   next-level action (`UPGRADE · 100 min`), visibly disabled with its price
- *   and shortfall when the fleet cannot pay and `MAX` at the shared
- *   `MAX_PERMANENT_LEVEL` ceiling. The price, cap and affordability verdicts
- *   are the economy's own pure upgrade rule (`costToUpgrade`/`buyUpgrade`,
- *   parent AH-0MWHW4ALS0039JFU — this item AH-0MWI5AK1E008HDHH); every
- *   non-upgradeable row (a hull, a modifier, a consumable, a field-pickup-only
+ *   A weapon the fleet owns shows the level the purchase would **reach**
+ *   (`LV <current + 1>/<max>`) and the priced next-level action
+ *   (`UPGRADE · 100 min`), visibly disabled with its price and shortfall when
+ *   the fleet cannot pay and `MAX` at the shared `MAX_PERMANENT_LEVEL` ceiling
+ *   (`LV <max>/<max> — MAX`, never a level above the cap —
+ *   AH-0MX2GVWG600317PY). The deployment selector's `LOADOUT` weapon rows, the
+ *   surface where a weapon is toggled in and out of the next deployment, carry
+ *   the weapon's **current** permanent level (`LOADOUT Spread LV 1 —
+ *   EQUIPPED`); both surfaces read the one economy lookup
+ *   (`currentUpgradeLevel`), never a second copy. The price, cap and
+ *   affordability verdicts are the economy's own pure upgrade rule
+ *   (`costToUpgrade`/`buyUpgrade`, parent AH-0MWHW4ALS0039JFU — this item
+ *   AH-0MWI5AK1E008HDHH); every non-upgradeable row (a hull, a modifier, a consumable, a field-pickup-only
  *   kind, and any row the fleet does not own) renders byte-identically to
  *   before. The renderer stays kind-agnostic, so a power-up level row renders
  *   the same affordance once one exists (power-up purchases seed it —
@@ -366,6 +372,14 @@ export interface HangarWeaponOption {
   name: string;
   /** Whether this weapon is in the active loadout. */
   equipped: boolean;
+  /**
+   * The weapon's **current** permanent level — what a deployment of it would
+   * fly. Read from the one economy lookup
+   * (`currentUpgradeLevel(hangarPermanentLevels(hangar), id)`), never
+   * re-derived here, and never `0` for a shipped weapon (the lookup floors an
+   * unupgraded kind at the base level `1`) — AH-0MX2GVWG600317PY.
+   */
+  level: number;
   /** Full row text as rendered. */
   label: string;
   /** True when toggling this weapon would change the loadout. */
@@ -1058,7 +1072,8 @@ function buildUpgradeAffordance(
   }
 
   // The economy's one pricing-basis reader floors the level at the base the
-  // run already flies, so the row shows the level the next step raises from.
+  // run already flies: it is the level the purchase raises **from**, and the
+  // `+ 1` below is the level the purchase reaches (AC2).
   const level = currentUpgradeLevel(levels, entry.id);
   const state: HangarUnlockState =
     refusal === 'capped'
@@ -1073,6 +1088,11 @@ function buildUpgradeAffordance(
       : state === 'upgradable'
         ? `UPGRADE · ${priceLabel}`
         : `UPGRADE · ${priceLabel} — NEED ${formatShortfall(check.shortfall)}`;
+  // The row advertises the level the purchase **reaches**, not the level held
+  // (AH-0MX2GVWG600317PY AC2). The clamp keeps a capped row at the ceiling
+  // (never `LV 6/5`); `capped` already means `level === MAX_PERMANENT_LEVEL`, so
+  // the clamp is a guard rather than a second rule.
+  const displayLevel = Math.min(level + 1, MAX_PERMANENT_LEVEL);
   return {
     state,
     actionable: state === 'upgradable',
@@ -1080,7 +1100,7 @@ function buildUpgradeAffordance(
     maxLevel: MAX_PERMANENT_LEVEL,
     upgradePriceLabel: priceLabel,
     actionLabel,
-    label: `${entry.name} — LV ${level}/${MAX_PERMANENT_LEVEL} — ${actionLabel}`,
+    label: `${entry.name} — LV ${displayLevel}/${MAX_PERMANENT_LEVEL} — ${actionLabel}`,
   };
 }
 
@@ -1095,11 +1115,12 @@ function buildUpgradeAffordance(
  * been granted it — where it reads as `OWNED` like any other reward.
  *
  * An **owned level-bearing kind** (a weapon or a power-up) is not a dead
- * `OWNED` row: it shows its current permanent level and the priced upgrade
- * action, decided by the pure {@link buildUpgradeAffordance} branch over the
- * economy's `costToUpgrade`. Every non-upgradeable row — a consumable, a
- * field-pickup-only kind, a hull, a modifier, and any row the fleet does not
- * own (gated/unaffordable) — renders byte-identically to before.
+ * `OWNED` row: it shows the level its next purchase **reaches**
+ * (`LV <current + 1>/<max>`, or `LV <max>/<max> — MAX` at the ceiling) and the
+ * priced upgrade action, decided by the pure {@link buildUpgradeAffordance}
+ * branch over the economy's `costToUpgrade`. Every non-upgradeable row — a
+ * consumable, a field-pickup-only kind, a hull, a modifier, and any row the
+ * fleet does not own (gated/unaffordable) — renders byte-identically to before.
  *
  * @param payload — the payload whose hangar and ring are shown.
  * @param catalogue — the tree to present (injectable for tests/fixtures).
@@ -1213,6 +1234,10 @@ export function buildHangarWeaponOptions(
     const entry = findHangarEntry(id, catalogue);
     if (entry === null || entry.kind !== 'weapon') continue;
     const equipped = equippedIds.has(id);
+    // The weapon's current permanent level, from the one economy lookup — the
+    // same number the deployment flies and the tooltip describes, never a
+    // second copy (AH-0MX2GVWG600317PY AC1).
+    const level = currentUpgradeLevel(levels, id);
     // Resolved from the shipped weapon id through the F1 rule, so the
     // ring-data (`waveLaser`) and catalogue (`wave_laser`) spellings agree.
     const verdict = resolveHexMatchup(entry.weaponId, lookup);
@@ -1227,8 +1252,14 @@ export function buildHangarWeaponOptions(
       id,
       name: entry.name,
       equipped,
+      level,
       label: withMatchupMarker(
-        `LOADOUT ${entry.name}${equipped ? ' — EQUIPPED' : ''}`,
+        // The level sits inline (`<name> LV <n>`) rather than after its own
+        // em-dash: the right column is 51 characters wide at the row font size,
+        // and the longest weapon name plus ` — LV 1 — EQUIPPED — ● NEUTRAL`
+        // overflows it (AH-0MX2GVWG600317PY, layout invariant pinned by
+        // `hangarScreen.layout.test.ts`). The `LV <n>` vocabulary is unchanged.
+        `LOADOUT ${entry.name} LV ${level}${equipped ? ' — EQUIPPED' : ''}`,
         matchup,
         true,
       ),
@@ -1245,7 +1276,7 @@ export function buildHangarWeaponOptions(
       // only — this row chooses what to fly, it does not sell an upgrade.
       tooltip: buildHangarWeaponTooltip(
         { id },
-        { side: 'equipped', level: currentUpgradeLevel(levels, id), catalogue },
+        { side: 'equipped', level, catalogue },
       ),
     });
   }

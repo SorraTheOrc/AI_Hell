@@ -44,6 +44,7 @@ import {
   buildHangarScreenModel,
   buildHangarRightColumnEntries,
   buildHangarSections,
+  HANGAR_NEUTRAL_MARKER,
   HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
   HANGAR_RIGHT_VIEWPORT_TOP_Y,
   HANGAR_RIGHT_VISIBLE_ROWS,
@@ -591,7 +592,9 @@ describe('GymHangar', () => {
       .getModel()
       .unlockRows.find((entry) => entry.id === 'spread')!;
     expect(row.state).toBe('upgradable');
-    expect(row.label).toBe('Spread — LV 2/5 — UPGRADE · 200 min');
+    // The label reaches one above the level the fleet holds
+    // (AH-0MX2GVWG600317PY AC2), rendered by the same shared builder.
+    expect(row.label).toBe('Spread — LV 3/5 — UPGRADE · 200 min');
     // The model reports the row actionable, exactly as the game's does; the
     // read-only render still activates nothing (no handlers), so a watcher can
     // never buy or upgrade from the gym.
@@ -601,6 +604,36 @@ describe('GymHangar', () => {
     expect(rendered.actionable).toBe(false);
     expect(rendered.text.input).toBeNull();
     expect(scene.getPayload()).toEqual(payload);
+  });
+
+  it('renders the identical levelled LOADOUT label (AH-0MX2GVWG600317PY AC1/AC3)', async () => {
+    // A levelled owned weapon: the gym draws exactly the label the game's model
+    // publishes — the current permanent level beside the equipped state — and
+    // stays read-only. No gym-local level formatting exists to drift.
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.unlockedWeapons = ['spread', 'ricochet'];
+    payload.hangar.weaponLevels = [{ id: 'spread', level: 4 }];
+    const scene = await bootHangar({ payload });
+
+    const equipped = scene
+      .getModel()
+      .weaponOptions.find((candidate) => candidate.id === 'spread')!;
+    expect(equipped.level).toBe(4);
+    expect(equipped.label).toBe(
+      `LOADOUT Spread LV 4 — EQUIPPED — ${HANGAR_NEUTRAL_MARKER}`,
+    );
+    const unequipped = scene
+      .getModel()
+      .weaponOptions.find((candidate) => candidate.id === 'ricochet')!;
+    expect(unequipped.level).toBe(1);
+    expect(unequipped.label).toBe(
+      `LOADOUT Ricochet LV 1 — ${HANGAR_NEUTRAL_MARKER}`,
+    );
+
+    const rendered = scene.getRows().find((row) => row.key === 'weapon:spread')!;
+    expect(rendered.label).toBe(equipped.label);
+    expect(rendered.actionable).toBe(false);
+    expect(rendered.text.input).toBeNull();
   });
 
   it('renders the ⟲ RESTART WAR row non-actionable (same model, no handlers)', async () => {

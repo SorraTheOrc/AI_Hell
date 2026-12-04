@@ -3741,10 +3741,17 @@ income is its own follow-up.
 **The hangar is the intended source of permanent upgrades** (AH-0MWHW4ALS0039JFU,
 shipped for **weapons and power-ups**): a level-bearing weapon or power-up the
 fleet already **owns** is
-an upgrade row, not a dead `OWNED` one. The row shows its current permanent
-level and the priced next-level action (`UPGRADE · 150 min`), rendered
+an upgrade row, not a dead `OWNED` one. The row shows **the level the purchase
+reaches** — `LV <current + 1>/<max>`, so a level-1 weapon reads `Spread — LV
+2/5 — UPGRADE · 150 min` — plus the priced next-level action, rendered
 **disabled** with its price and shortfall (`UPGRADE · 150 min — NEED 40 min`)
-when the fleet cannot pay, and `MAX` once it reaches the shared ceiling. A
+when the fleet cannot pay, and `MAX` once it reaches the shared ceiling
+(`Spread — LV 5/5 — MAX`: the label never shows a level above the cap). The
+deployment selector's `LOADOUT` weapon rows — where a weapon is toggled in and
+out of the next deployment — carry the weapon's **current** permanent level
+(`LOADOUT Spread LV 1 — EQUIPPED` / `LOADOUT Spread LV 1`), read from the
+same one lookup (`currentUpgradeLevel`), so the player can tell a level-5
+weapon from a level-1 one while choosing what to fly (AH-0MX2GVWG600317PY). A
 purchase spends the hangar's **minerals only** (cores are the price of a first
 acquisition, never a level upgrade) and raises the permanent level by exactly
 one; the rules are pure (`costToUpgrade` / `buyUpgrade` in
