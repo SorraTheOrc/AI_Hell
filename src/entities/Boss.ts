@@ -426,6 +426,10 @@ export class Boss extends Phaser.GameObjects.Container {
   private _pulseWaveGraphics: Phaser.GameObjects.Graphics | null = null;
   private _pulseWaveRadius = 0;
   private _pulseWaveSpeed = 300;
+  /** Centre the live ring spawned from (the boss pins it so a moving boss does
+   * not drag the wave). Exposed through {@link getPulseWaveState}. */
+  private _pulseWaveCentreX = 0;
+  private _pulseWaveCentreY = 0;
   /** Peak opacity the ring fades down from toward zero at the range limit. */
   private _pulseWaveAlpha = 0.4;
 
@@ -1018,6 +1022,10 @@ export class Boss extends Phaser.GameObjects.Container {
     this._pulseWaveRadius = BOSS_CORE_GLOW_RADIUS;
     this._pulseWaveAlpha = alpha;
     this._pulseWaveGraphics = pulse;
+    // Pin the ring centre where it spawned, so a boss flying the figure-of-8
+    // path never drags the expanding wave with it.
+    this._pulseWaveCentreX = this.x;
+    this._pulseWaveCentreY = this.y;
     this._drawPulseWave();
 
     return {
@@ -1409,6 +1417,46 @@ export class Boss extends Phaser.GameObjects.Container {
   }
 
   /**
+   * The live pulse ring as a bot snapshot source, or `null` when no wave is in
+   * flight (AH-0MX2HTNV3004IKEV · AC3).
+   *
+   * The centre is where the wave spawned (pinned on spawn), the radius is the
+   * live ring radius and the speed is its outward growth rate. `harmful`
+   * currently resolves **false**: the shipped ring is visual-only and has no
+   * damage path (AH-0MX35D7AI006ZMUA). The bot models the ring regardless, so
+   * the dodge activates automatically when that item makes the ring lethal.
+   */
+  getPulseWaveState(): {
+    x: number;
+    y: number;
+    radius: number;
+    speed: number;
+    harmful: boolean;
+  } | null {
+    if (!this._pulseWaveGraphics) return null;
+    return {
+      x: this._pulseWaveCentreX,
+      y: this._pulseWaveCentreY,
+      radius: this._pulseWaveRadius,
+      speed: this._pulseWaveSpeed,
+      harmful: this.isPulseWaveHarmful(),
+    };
+  }
+
+  /**
+   * Whether the live pulse ring deals damage on contact
+   * (AH-0MX2HTNV3004IKEV · AC3).
+   *
+   * The shipped ring is **visual-only** — no collision path compares the ship
+   * with {@link getPulseWaveRadius} — so this is `false`. Making the ring lethal
+   * is tracked separately (AH-0MX35D7AI006ZMUA); flipping this one flag turns
+   * the bot's already-modelled pulse dodge on.
+   */
+  isPulseWaveHarmful(): boolean {
+    return false;
+  }
+
+  /**
    * Returns the health-bar `Graphics` object. It is a scene child (not a
    * boss-container child) so its drawn screen position is independent of the
    * boss position; exposed for tests and teardown assertions.
@@ -1425,6 +1473,21 @@ export class Boss extends Phaser.GameObjects.Container {
   /** Returns true if currently telegraphing an attack. */
   isTelegraphing(): boolean {
     return this._telegraphState === TelegraphState.Telegraphing;
+  }
+
+  /**
+   * Remaining telegraph lead time in ms before the volley fires
+   * (AH-0MX2HTNV3004IKEV · AC1). `0` when the boss is not telegraphing.
+   *
+   * Read from the scene clock so the snapshot seam stays argument-free; a boss
+   * outside a ticking scene (a fixture) simply reports `0`.
+   */
+  getTelegraphRemainingMs(): number {
+    if (this._telegraphState !== TelegraphState.Telegraphing) return 0;
+    const now =
+      (this.scene as Phaser.Scene | undefined)?.time?.now ?? 0;
+    const elapsed = now - this._telegraphStartTime;
+    return elapsed >= BOSS_TELEGRAPH_MS ? 0 : BOSS_TELEGRAPH_MS - elapsed;
   }
 
   /**

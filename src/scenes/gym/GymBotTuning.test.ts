@@ -1019,3 +1019,79 @@ describe('GymBotTuning — demo scenario parity (asteroids + timed waves, AH-0MV
     );
   });
 });
+
+// ── Boss-capable parity (AH-0MX2HTNV3004IKEV · AC5) ─────────────────
+
+describe('GymBotTuning — boss-capable parity (AH-0MX2HTNV3004IKEV AC5)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="game-container"></div>';
+    resetBotTuningStore();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  async function bootTuning(data?: GymBotTuningData): Promise<GymBotTuning> {
+    booted = await bootScene([GymBotTuning]);
+    booted.game.loop.stop();
+    const manager = booted.game.scene;
+    manager.start(GYM_BOT_TUNING_SCENE_KEY, data);
+    return manager.getScene(GYM_BOT_TUNING_SCENE_KEY) as GymBotTuning;
+  }
+
+  it('builds the same boss attack-awareness snapshot the game does', async () => {
+    const scene = await bootTuning({ seed: 909 });
+    // The same structural `BotBossSource` seam `PlayScene.getBoss()` satisfies:
+    // the gym runs the shared snapshot builder and shared competent core, so a
+    // boss-capable gym needs no divergent copy of the awareness logic.
+    scene.setBotBossSource(
+      {
+        x: 900,
+        y: 270,
+        alive: true,
+        isTelegraphing: () => true,
+        getTelegraphRemainingMs: () => 480,
+        getPulseWaveState: () => ({
+          radius: 90,
+          speed: 300,
+          harmful: false,
+        }),
+      },
+      2,
+    );
+
+    const snapshot = scene.getBotSnapshot();
+    expect(snapshot.boss).toMatchObject({
+      x: 900,
+      y: 270,
+      alive: true,
+      phase: 2,
+      telegraph: { active: true, remainingMs: 480 },
+      pulse: { radius: 90, speed: 300, harmful: false },
+    });
+
+    // The gym's snapshot drives the same shared brain to the same boss goal,
+    // and the boss telegraph repositions the hull exactly as in the game.
+    const brain = createCompetentBotBrain({ fallback: null });
+    const intent = brain.decide(snapshot, 1 / 60);
+    expect(brain.committedGoalId).toBe('engage-boss');
+    expect(Math.abs(intent.dirY)).toBeGreaterThan(0.5);
+  });
+
+  it('restores the shipped boss-less gym when the boss source is cleared', async () => {
+    const scene = await bootTuning({ seed: 910 });
+    scene.setBotBossSource({ x: 900, y: 270, alive: true }, 1);
+    expect(scene.getBotSnapshot().boss).not.toBeNull();
+    scene.setBotBossSource(null);
+    expect(scene.getBotSnapshot().boss).toBeNull();
+  });
+});

@@ -85,6 +85,7 @@ import {
 import type { BotSteeringIntent } from '../../botDecision';
 import { resolveAimAlignSeconds, resolveShotSpeed, type CompetentBotTunables } from './tunables';
 import { botWrapWorld, wrappedAxisDelta, wrappedDelta, wrappedDistance } from '../wrapGeometry';
+import type { WrapWorld } from '../wrapGeometry';
 
 /**
  * Cross-tick standoff-hysteresis state (AH-0MWT4BBYO0085CN8 · RAC2). Kept on
@@ -115,6 +116,26 @@ function standoffScratch(
   return created;
 }
 
+/**
+ * A unit bearing perpendicular to the ship-to-`threat` line, used to slide the
+ * hull off an incoming-fire line (the boss telegraph volley or a harmful pulse
+ * front) instead of sitting on it (AH-0MX2HTNV3004IKEV · AC1/AC3).
+ *
+ * Deterministic: the side depends only on the wrapped bearing to the threat, so
+ * the same snapshot always strafes the same way. The safety fan still vetoes
+ * a strafe that would drive into a hazard.
+ */
+function lateralStrafe(
+  player: BotWorldPoint,
+  threat: BotWorldPoint,
+  world: WrapWorld,
+): BotWorldPoint {
+  const dx = wrappedAxisDelta(player.x, threat.x, world.width);
+  const dy = wrappedAxisDelta(player.y, threat.y, world.height);
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: -dy / len, y: dx / len };
+}
+
 /** The collect targets for a goal: minerals or power-ups as content targets. */
 function collectTargets(
   world: BotWorld,
@@ -132,6 +153,11 @@ function collectTargets(
         x: drop.x,
         y: drop.y,
         contentId: drop.type,
+        // Carry the boss verdict so the collect behaviour can fly the
+        // boss-strong weapon when one is on screen (AH-0MX2HTNV3004IKEV · AC4).
+        ...(drop.bossMatchup !== undefined
+          ? { bossMatchup: drop.bossMatchup }
+          : {}),
       }));
   // Let go of a pickup the ship has just flown past instead of U-turning for
   // it (AH-0MWJ1680Z001QYV2 audit rejection). The goal selectors apply the
@@ -172,7 +198,13 @@ function collectBehaviour(
                   ? target.value
                   : 1
             : (target: ContentTarget) =>
-                content.resolveDrop(target.contentId).value;
+                // A boss-strong weapon is the whitelisted break-off target
+                // (AH-0MX2HTNV3004IKEV · AC4): when one is on screen, fly it
+                // rather than any skimmable drop. Otherwise the ordinary
+                // content value orders the drops.
+                target.bossMatchup === 'strong'
+                  ? 1e6
+                  : content.resolveDrop(target.contentId).value;
       const best = bestWeightedTarget(
         targets,
         player,
@@ -561,6 +593,26 @@ function engageBehaviour(
           !isHazardExempt(hazard, engagementTarget) &&
           hazardThreatensPlayer(player, hazard, t),
       );
+      // Boss attack awareness (AH-0MX2HTNV3004IKEV · AC1/AC3). While the boss
+      // fights, two cues should break the calm hold-station posture and make
+      // the hull move: a live attack telegraph (≥500 ms of lead before the
+      // volley) and a harmful pulse wave whose front is closing on the ship.
+      // A harmless (shipped, visual-only) pulse never triggers the dodge, so
+      // the wiring is a no-op until AH-0MX35D7AI006ZMUA makes the ring lethal.
+      const telegraphing =
+        isBoss &&
+        view.snapshot.boss?.telegraph?.active === true &&
+        (view.snapshot.boss?.telegraph?.remainingMs ?? 0) > 0;
+      const pulseThreatens = view.world.pulse?.threatens === true;
+      const mustReposition = telegraphing || pulseThreatens;
+      // A lateral strafe across the incoming-fire line: perpendicular to the
+      // bearing to the boss, so the hull slides off the volley/pulse line
+      // instead of sitting on it. `planSteering` still runs the safety fan, so
+      // the strafe never drives into a hazard the fan rejects.
+      const repositionObjective = mustReposition
+        ? lateralStrafe(player, view.world.boss ?? best.point, wrapWorld)
+        : null;
+      const movementObjective = repositionObjective ?? objective;
       // Hold-station posture (AH-0MWW2PFU8001J0PM · RAC2/RAC3): while the
       // hull is **calm** — nothing incoming threatens it and nothing is on a
       // collision course — and a shot from where it is would connect inside
@@ -589,18 +641,22 @@ function engageBehaviour(
         solution !== null &&
         solution.hit &&
         !hasThreateningShot &&
-        !hasImminentHazard;
+        !hasImminentHazard &&
+        !mustReposition;
       const kite =
         !holdStation &&
+        !mustReposition &&
         holdAim &&
         view.world.reverseEnabled &&
         distance <= t.reverseRetreatRange &&
         (hasThreateningShot || hasImminentHazard);
       const thrust = holdStation
         ? false
-        : inRange && holdAim
-          ? false
-          : mayThrust(view.snapshot, t, distance, engagementRange);
+        : mustReposition
+          ? true
+          : inRange && holdAim
+            ? false
+            : mayThrust(view.snapshot, t, distance, engagementRange);
       // Brake-assist (AC1) while closing when forward thrust would overshoot.
       // Only **outside** the standoff band: inside it the ship holds the
       // standoff and coasts, so the retro thruster never fires back-and-forth
@@ -614,7 +670,7 @@ function engageBehaviour(
         view.world.reverseEnabled &&
         mayReverse(view.snapshot, t, distance, engagementRange);
       return planSteeringWithTarget(
-        objective,
+        movementObjective,
         view.world,
         t,
         {
@@ -624,15 +680,26 @@ function engageBehaviour(
           // holds the axis.
           thrust,
           longTravel: distance >= t.longTravelDistance,
-          reverse: kite || brake,
+          reverse: mustReposition ? false : kite || brake,
           // The engagement target is exempt from the *predictive* hazard test:
           // the bot deliberately aims at it, so predicting a collision with it
           // would reject the aim bearing and break engagement. It still keeps
           // the positional danger-margin rule (AH-0MVI4QDN90037DIN · AC2).
-          exemptHazards: [best.point],
+          // For a **boss** the exemption is refined to only the bearings that
+          // aim through it, so the figure-of-8 body cannot be flown into on any
+          // other bearing (AH-0MX2HTNV3004IKEV · AC2); regular enemies keep the
+          // full exemption the hazard-motion sweep relies on.
+          exemptHazards: [
+            {
+              x: best.point.x,
+              y: best.point.y,
+              ...(best.point.id !== undefined ? { id: best.point.id } : {}),
+              ...(isBoss ? { refineFutureWhenNotAimedThrough: true } : {}),
+            },
+          ],
           // Mark the intent as an aim intent so the governor's `skill` error can
           // perturb it (and only it) when the designer lowers skill (AC3).
-          aim: holdAim,
+          aim: holdAim && !mustReposition,
           // Holding station: no throttle press at all, whatever bearing the
           // safety fan chooses (AH-0MWW2PFU8001J0PM · RAC2). The hull only
           // rotates onto the solved aim bearing.
@@ -685,6 +752,15 @@ function evadeBehaviour(t: CompetentBotTunables): BotBehaviour {
           ax += -dx * weight;
           ay += -dy * weight;
         }
+      } else if (view.world.pulse?.threatens) {
+        // Flee a harmful boss pulse front radially outward from the ring centre
+        // (AH-0MX2HTNV3004IKEV · AC3). A harmless (shipped, visual-only) ring
+        // never reports `threatens`, so this branch is dormant until
+        // AH-0MX35D7AI006ZMUA makes the wave lethal.
+        const pulse = view.world.pulse;
+        const away = wrappedDelta(pulse, player, wrapWorld);
+        ax = away.x;
+        ay = away.y;
       } else {
         const nearest = nearestTarget(view.world.hazards, player, wrapWorld);
         if (nearest) {

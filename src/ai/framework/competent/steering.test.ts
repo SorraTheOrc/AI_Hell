@@ -16,7 +16,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildBotWorld, type BotHazardPoint, type BotWorldPoint } from '../worldModel';
-import { enemyHazardKey } from '../hazardVelocity';
+import { enemyHazardKey, BOSS_HAZARD_KEY } from '../hazardVelocity';
 import { createBotMemory } from '../memory';
 import type { BotBehaviourContext } from '../registry';
 import {
@@ -30,6 +30,7 @@ import {
   bullet,
   DEFAULT_THRUSTER_CONFIG,
   enemy,
+  boss,
   makeSnapshot,
   makeThrusterSnapshot,
 } from '../testFixtures';
@@ -1305,6 +1306,89 @@ describe('evaluateDirection — predictive hazard avoidance (AH-0MVI4QDN90037DIN
     const world = movingHazardWorld({ x: 520, y: 270 }, { x: 0, y: 0 });
     expect(evaluateDirection(1, 0, world, T).safe).toBe(false);
     expect(evaluateDirection(-1, 0, world, T).safe).toBe(true);
+  });
+});
+
+// ── Boss-body future avoidance (AH-0MX2HTNV3004IKEV · AC2) ──────────
+
+describe('evaluateDirection — boss-body future avoidance (AH-0MX2HTNV3004IKEV AC2)', () => {
+  /**
+   * A world whose live boss sits ahead-right of the ship and is tracked moving
+   * fast to the left, so its future body sweeps across the ship's downward
+   * escape route. The boss is the ship's engagement target, so the exemption
+   * rule is exactly what this suite exercises.
+   */
+  function bossBodyWorld(): ReturnType<typeof buildBotWorld> {
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      boss: boss(560, 270),
+    });
+    return buildBotWorld(
+      snapshot,
+      undefined,
+      undefined,
+      new Map([[BOSS_HAZARD_KEY, { x: -250, y: 0 }]]),
+    );
+  }
+  const BOSS_TARGET = { x: 560, y: 270 };
+  // The boss engage exemption refines the future-body avoidance to bearings
+  // that do not aim through the boss (AH-0MX2HTNV3004IKEV · AC2).
+  const BOSS_EXEMPT = {
+    ...BOSS_TARGET,
+    refineFutureWhenNotAimedThrough: true as const,
+  };
+
+  it('keeps the intentional-approach exemption on a bearing aimed through the boss', () => {
+    const world = bossBodyWorld();
+    // `(1, 0)` points from the ship (480, 270) at the boss (560, 270): the bot
+    // is deliberately flying toward it, so the predicted body is not a reason
+    // to reject the aim bearing.
+    expect(
+      evaluateDirection(1, 0, world, T, [BOSS_EXEMPT]).safe,
+    ).toBe(true);
+  });
+
+  it('does not steer into the boss future body on a non-aiming bearing (pre-change exemption is the failing baseline)', () => {
+    const world = bossBodyWorld();
+    // A downward escape bearing (0, 1) is NOT aimed through the boss (the boss
+    // is due right). Without the exemption the predictor rejects it: thrusting
+    // down drives the hull into where the fast-moving boss body will be.
+    expect(evaluateDirection(0, 1, world, T).safe).toBe(false);
+    // With the boss as the engagement target the pre-change rule exempted it
+    // on every bearing, so this stayed safe and the hull could be flown into
+    // the figure-of-eight path. The refinement keeps the exemption only when
+    // the bearing aims through the target, so here it must stay unsafe — the
+    // same answer as for an ordinary moving hazard.
+    expect(
+      evaluateDirection(0, 1, world, T, [BOSS_EXEMPT]).safe,
+    ).toBe(false);
+  });
+
+  it('matches the un-exempted result on every non-aiming bearing', () => {
+    const world = bossBodyWorld();
+    for (let degrees = 0; degrees < 360; degrees += 15) {
+      const angle = (degrees * Math.PI) / 180;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      const aimedThrough =
+        (BOSS_TARGET.x - PLAYER.x) * dx + (BOSS_TARGET.y - PLAYER.y) * dy > 0;
+      if (aimedThrough) continue;
+      expect(
+        evaluateDirection(dx, dy, world, T, [BOSS_EXEMPT]).safe,
+        `bearing ${degrees}°`,
+      ).toBe(evaluateDirection(dx, dy, world, T).safe);
+    }
+  });
+
+  it('still keeps the positional danger-margin rule for a stationary boss', () => {
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      boss: boss(520, 270),
+    });
+    const world = buildBotWorld(snapshot);
+    // Inside dangerMargin (70): away is safe, into it is not, exemption or not.
+    expect(evaluateDirection(1, 0, world, T, [BOSS_EXEMPT]).safe).toBe(false);
+    expect(evaluateDirection(-1, 0, world, T, [BOSS_EXEMPT]).safe).toBe(true);
   });
 });
 

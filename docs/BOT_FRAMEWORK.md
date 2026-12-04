@@ -1196,6 +1196,58 @@ The 2026-11-25 fix is now the **opt-in** `fireDisciplineEnabled` field:
 
 ## 10. Testing
 
+### 9.15 Boss attack awareness (AH-0MX2HTNV3004IKEV)
+
+A live boss is already the bot's engagement target (`engage-boss`, §9.1). This
+section covers the bot's awareness of the boss's **attacks and movement** on
+top of that focus-fire. All of it lives once in the shared competent core, so
+`PlayScene` and every boss-capable gym run identical code.
+
+**Exposure (read-only, additive).** The snapshot builder carries optional
+boss-attack state from the structural `BotBossSource` seam:
+
+- `BotBoss.telegraph` — `{ active, remainingMs }`, from the boss entity's ≥500 ms
+  wind-up (`isTelegraphing` / `getTelegraphRemainingMs`).
+- `BotBoss.pulse` — `{ x, y, radius, speed, harmful }`, from the live pulse ring
+  (`getPulseWaveState`). The centre is pinned where the ring spawned; `harmful`
+  is `false` for the shipped ring until AH-0MX35D7AI006ZMUA makes it lethal.
+- `BotDrop.bossMatchup` — the drop weapon's verdict against the current boss
+  (`strong | weak | neutral`), resolved by the scene from the run's hex matchup
+  (`getBossMatchupForDrop`, backed by `resolveBossMatchup`).
+
+Every field is optional: a source that does not expose it produces the
+pre-change snapshot shape exactly.
+
+**World model.** `buildPulseHazard` (§9.10) classifies the ring: it is
+`outside` while the ship is beyond the front and `threatens` only when the ring
+is `harmful` and the front reaches the ship inside the look-ahead horizon. A
+harmful `threatens` front also feeds `survivalUrgency`, so the `survive` goal
+pre-empts and `evade` flees the ring centre.
+
+**Boss-body future avoidance.** The `engage` behaviour exempts its target from
+the *predictive* hazard test only while the candidate bearing aims **through**
+it. On every other bearing the boss's future body is avoided like any moving
+hazard, so a figure-of-8 boss path cannot be flown into. The positional
+`dangerMargin` rule still applies on every bearing.
+
+**Repositioning.** When the boss telegraphs a volley, `engage` breaks its
+hold-station posture (§9.13) and slides laterally across the incoming-fire
+line; a harmful pulse front does the same. Neither changes the committed goal —
+the bot stays on the boss while it repositions.
+
+**Break-off whitelist (producer Q2=B).** While `engage-boss` is the committed
+hard primary the bot diverts for **exactly two** things and nothing else:
+
+- an **Extra Life**, which already outranks the boss on the higher `secure-life`
+  hard-primary band; and
+- a **boss-`strong` weapon**, the one secondary the boss primary marks
+  `permitsBossBreakOff` and the power-up goal marks `isBossBreakOff`. Ordinary
+  minerals and power-ups never divert.
+
+When the weapon is collected (or gone) the break-off is invalid and the boss
+resumes as the active primary. The whitelist is data (content value +
+snapshot verdict), never a `switch` on weapon ids.
+
 The framework's unit tests live beside it:
 
 - `worldModel.test.ts` — prediction in isolation, including a player dodge.
@@ -1219,10 +1271,11 @@ The competent content is tested in `src/ai/framework/competent/`:
 - `competentBot.test.ts` — commitment/hysteresis and dispatch.
 - `competentBot.integration.test.ts` — a deterministic seeded run, the
   hard-constraint dodge, the priority-weighted A/B against the legacy ladder
-  (AC6), and a majority-based **objective-advantage seed sweep** that compares
+  (AC6), a majority-based **objective-advantage seed sweep** that compares
   the objective sub-score (minerals, power-ups, enemies) on a bullet-free
   scenario over a documented 32-seed set, so a small feel tweak cannot fail
-  the suite by flipping one representative run.
+  the suite by flipping one representative run, and the boss attack-awareness
+  break-off/telegraph/pulse branches (AH-0MX2HTNV3004IKEV).
 
 `botFrameworkDocs.test.ts`, `competent/competentBotDocs.test.ts` and
 `contentDocs.test.ts` guard the presence of this document and its key

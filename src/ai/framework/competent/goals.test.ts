@@ -699,3 +699,59 @@ describe('collection — opportunistic mineral sweep mechanism (AH-0MWLCGXGW004K
     expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectMineral);
   });
 });
+
+// ── Boss break-off whitelist (AH-0MX2HTNV3004IKEV · AC4) ────────────
+
+describe('boss break-off whitelist (AH-0MX2HTNV3004IKEV AC4)', () => {
+  const goals = createCompetentGoals(T);
+  const goal = (id: string) => goals.require(id);
+
+  const strongWeapon = (x: number, y: number) => ({
+    ...drop(x, y, 'spread'),
+    bossMatchup: 'strong' as const,
+  });
+  const ordinaryDrop = (x: number, y: number) =>
+    ({ ...drop(x, y, 'shield'), bossMatchup: 'neutral' as const });
+
+  it('flags the boss primary as permitting the break-off, and no other hard primary', () => {
+    expect(goal(COMPETENT_GOAL_IDS.engageBoss).permitsBossBreakOff).toBe(true);
+    expect(goal(COMPETENT_GOAL_IDS.secureLife).permitsBossBreakOff).toBeFalsy();
+    expect(goal(COMPETENT_GOAL_IDS.survive).permitsBossBreakOff).toBeFalsy();
+  });
+
+  it('flags the power-up secondary as the break-off only when a boss-strong weapon is on screen', () => {
+    const powerUp = goal(COMPETENT_GOAL_IDS.collectPowerUp);
+    const withStrong = viewOf(
+      makeSnapshot({
+        player: PLAYER,
+        boss: boss(680, 270),
+        drops: [strongWeapon(500, 270)],
+      }),
+    );
+    expect(powerUp.isBossBreakOff!(withStrong)).toBe(true);
+    // Pinned to the maximum payoff so the diversion clears any threshold.
+    expect(powerUp.diversionPayoff!(withStrong)).toBe(1);
+
+    const withOrdinary = viewOf(
+      makeSnapshot({
+        player: PLAYER,
+        boss: boss(680, 270),
+        drops: [ordinaryDrop(500, 270)],
+      }),
+    );
+    expect(powerUp.isBossBreakOff!(withOrdinary)).toBe(false);
+  });
+
+  it('never flags a break-off when there is no live boss', () => {
+    const view = viewOf(
+      makeSnapshot({
+        player: PLAYER,
+        boss: null,
+        drops: [strongWeapon(500, 270)],
+      }),
+    );
+    expect(goal(COMPETENT_GOAL_IDS.collectPowerUp).isBossBreakOff!(view)).toBe(
+      false,
+    );
+  });
+});

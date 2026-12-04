@@ -362,3 +362,121 @@ describe('selectTwoLayerGoal (AH-0MWJ1680Z001QYV2)', () => {
     expect(next.goalId).toBe('collect-mineral');
   });
 });
+
+// ── Boss break-off whitelist (AH-0MX2HTNV3004IKEV · AC4) ────────────
+
+describe('selectTwoLayerGoal — boss break-off whitelist (AH-0MX2HTNV3004IKEV AC4)', () => {
+  const T = BOT_TWO_LAYER_TUNABLES;
+  const boss = (extra: Partial<GoalCandidate> = {}): GoalCandidate => ({
+    goalId: 'engage-boss',
+    utility: 5,
+    valid: true,
+    achieved: false,
+    layer: 'primary',
+    hardPrimary: true,
+    permitsBossBreakOff: true,
+    ...extra,
+  });
+  const secondary = (
+    goalId: string,
+    utility: number,
+    payoff: number,
+    extra: Partial<GoalCandidate> = {},
+  ): GoalCandidate => ({
+    goalId,
+    utility,
+    valid: true,
+    achieved: false,
+    layer: 'secondary',
+    diversionPayoff: payoff,
+    ...extra,
+  });
+
+  it('blocks an ordinary secondary diversion from the boss hard primary', () => {
+    const decision = selectTwoLayerGoal(
+      [boss(), secondary('collect-powerup', 3.5, 0.9)],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('engage-boss');
+    expect(decision.layer).toBe('primary');
+  });
+
+  it('lets a flagged boss-strong-weapon secondary divert the boss', () => {
+    const decision = selectTwoLayerGoal(
+      [
+        boss(),
+        secondary('collect-powerup', 3.5, 1, { isBossBreakOff: true }),
+      ],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('collect-powerup');
+    expect(decision.layer).toBe('secondary');
+    expect(decision.suspendedPrimaryId).toBe('engage-boss');
+  });
+
+  it('picks the flagged weapon over a higher-utility ordinary secondary', () => {
+    const decision = selectTwoLayerGoal(
+      [
+        boss(),
+        secondary('collect-mineral', 4.4, 1),
+        secondary('collect-powerup', 3.5, 1, { isBossBreakOff: true }),
+      ],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('collect-powerup');
+  });
+
+  it('requires the break-off payoff to clear the threshold', () => {
+    const decision = selectTwoLayerGoal(
+      [
+        boss(),
+        secondary('collect-powerup', 3.5, 0.1, { isBossBreakOff: true }),
+      ],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('engage-boss');
+  });
+
+  it('returns to the boss once the break-off weapon is achieved', () => {
+    const standing = selectTwoLayerGoal(
+      [
+        boss(),
+        secondary('collect-powerup', 3.5, 1, { isBossBreakOff: true }),
+      ],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(standing.goalId).toBe('collect-powerup');
+    // The weapon is collected: the secondary is no longer eligible.
+    const back = selectTwoLayerGoal(
+      [boss(), secondary('collect-powerup', 3.5, 1, { isBossBreakOff: true, valid: false })],
+      standing,
+      0.1,
+      T,
+    );
+    expect(back.goalId).toBe('engage-boss');
+    expect(back.layer).toBe('primary');
+  });
+
+  it('never breaks off when the boss primary does not permit it', () => {
+    const decision = selectTwoLayerGoal(
+      [
+        boss({ permitsBossBreakOff: false }),
+        secondary('collect-powerup', 3.5, 1, { isBossBreakOff: true }),
+      ],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('engage-boss');
+  });
+});

@@ -1432,3 +1432,83 @@ describe('engage behaviour — hold-station posture (AH-0MWW2PFU8001J0PM)', () =
     expect(intent!.dirY).toBeCloseTo(0, 3);
   });
 });
+
+// ── Boss attack awareness (AH-0MX2HTNV3004IKEV · AC1/AC3/AC4) ───────
+
+describe('engage behaviour — boss attack awareness (AH-0MX2HTNV3004IKEV)', () => {
+  /** The shipped hold-station posture, so a calm boss holds still. */
+  const HOLD = resolveCompetentTunables({ holdFireEnabled: true });
+  const engageHold = createCompetentBehaviours(HOLD).require('engage');
+
+  function runBoss(snapshot: ReturnType<typeof makeSnapshot>) {
+    const goal = createCompetentGoals(HOLD).require(COMPETENT_GOAL_IDS.engageBoss);
+    const intent = engageHold.run({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory: createBotMemory(),
+      dt: 0.1,
+      goal,
+    });
+    expect(intent).not.toBeNull();
+    return intent!;
+  }
+
+  it('holds station calmly, then repositions when the boss telegraphs a volley (AC1)', () => {
+    const calm = makeSnapshot({ player: PLAYER, boss: boss(680, 270) });
+    const calmIntent = runBoss(calm);
+    // A calm, hittable boss: the hull holds the aim axis and does not drive.
+    expect(calmIntent.thrust).toBe(false);
+    expect(calmIntent.aim).toBe(true);
+
+    const telegraphing = makeSnapshot({
+      player: PLAYER,
+      boss: { ...boss(680, 270), telegraph: { active: true, remainingMs: 500 } },
+    });
+    const moveIntent = runBoss(telegraphing);
+    // With a volley winding up the hull breaks the posture and slides laterally
+    // (perpendicular to the boss bearing), not toward the boss.
+    expect(moveIntent.thrust).toBe(true);
+    expect(moveIntent.aim).toBe(false);
+    expect(Math.abs(moveIntent.dirY)).toBeGreaterThan(0.9);
+    expect(Math.abs(moveIntent.dirX)).toBeLessThan(0.2);
+  });
+
+  it('flinches off a harmful pulse front but ignores the shipped harmless ring (AC3)', () => {
+    const pulse = { x: 380, y: 270, radius: 90, speed: 300 };
+    const harmless = makeSnapshot({
+      player: PLAYER,
+      boss: { ...boss(380, 270), pulse: { ...pulse, harmful: false } },
+    });
+    // The shipped ring is visual-only: the hull keeps its calm hold.
+    expect(runBoss(harmless).thrust).toBe(false);
+
+    const harmful = makeSnapshot({
+      player: PLAYER,
+      boss: { ...boss(380, 270), pulse: { ...pulse, harmful: true } },
+    });
+    // A front about to cross the ship breaks the hold and moves the hull.
+    expect(runBoss(harmful).thrust).toBe(true);
+  });
+
+  it('flies the boss-strong weapon when the break-off goal is executed (AC4)', () => {
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      boss: boss(680, 270),
+      // The strong weapon is to the RIGHT; an ordinary shield to the LEFT.
+      drops: [
+        { ...drop(700, 270, 'spread'), bossMatchup: 'strong' },
+        drop(260, 270, 'shield'),
+      ],
+    });
+    const goal = createCompetentGoals(T).require(COMPETENT_GOAL_IDS.collectPowerUp);
+    const intent = behaviours.require('collect').run({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory: createBotMemory(),
+      dt: 0.1,
+      goal,
+    });
+    expect(intent).not.toBeNull();
+    expect(intent!.dirX).toBeGreaterThan(0.9);
+  });
+});

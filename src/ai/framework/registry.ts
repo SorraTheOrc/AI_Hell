@@ -81,6 +81,19 @@ export interface BotGoal {
    */
   diversionPayoff?(view: BotGoalView): number;
   /**
+   * Whether this **hard primary** permits a whitelisted break-off diversion
+   * (AH-0MX2HTNV3004IKEV · AC4). The boss primary permits exactly one — a
+   * boss-strong weapon — while every other hard primary blocks all diversions.
+   * Default `false`.
+   */
+  readonly permitsBossBreakOff?: boolean;
+  /**
+   * Whether this **secondary** is the boss-strong-weapon break-off
+   * (AH-0MX2HTNV3004IKEV · AC4): the one diversion a boss hard primary allows.
+   * Read only against a primary that sets `permitsBossBreakOff`.
+   */
+  isBossBreakOff?(view: BotGoalView): boolean;
+  /**
    * Whether this primary is the **idle** fallback (reposition) — no real
    * objective. When the primary is idle the diversion threshold does not gate
    * a collection, so the bot still gathers pickups when the field is clear.

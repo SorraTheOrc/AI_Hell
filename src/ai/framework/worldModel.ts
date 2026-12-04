@@ -125,6 +125,41 @@ export const BOT_WORLD_TUNABLES: BotWorldTunables = {
   playfieldHeight: 540,
 };
 
+/**
+ * The boss's expanding Phase-3 pulse ring, modelled as a hazard
+ * (AH-0MX2HTNV3004IKEV · AC3).
+ *
+ * The ring grows outward from a fixed centre at `speed`. The wave front is a
+ * thin shell at `radius`; the ship is **inside** it when its distance to the
+ * centre is below the radius (the front has already passed) and **outside** it
+ * when the front is still approaching. Only a **harmful** front approaching the
+ * ship inside the look-ahead horizon is a threat; the shipped visual-only ring
+ * (`harmful: false`) is classified but never threatens, so behaviour is
+ * unchanged until AH-0MX35D7AI006ZMUA makes it lethal.
+ */
+export interface BotPulseHazard {
+  /** Ring centre (px). */
+  readonly x: number;
+  readonly y: number;
+  /** Current ring radius (px). */
+  readonly radius: number;
+  /** Outward growth speed (px/s). */
+  readonly speed: number;
+  /** Whether contact with the front deals damage. */
+  readonly harmful: boolean;
+  /** Ship distance (px) to the ring centre, on the torus. */
+  readonly shipDistance: number;
+  /** Whether the ship is outside the ring (the front is still ahead). */
+  readonly outside: boolean;
+  /**
+   * Seconds until the front reaches the ship's radius: `(shipDistance - radius)
+   * / speed` while outside; `Infinity` when inside, stationary or inactive.
+   */
+  readonly timeToFront: number;
+  /** Whether a harmful front will reach the ship inside the horizon. */
+  readonly threatens: boolean;
+}
+
 /** A predicted incoming shot and its threat to the player. */
 export interface IncomingFireThreat {
   /** Where the shot is (or will be) fired from. */
@@ -164,6 +199,8 @@ export interface BotWorld {
   readonly hazards: readonly BotHazardPoint[];
   /** Predicted incoming shots (bullets plus fire-tell shots). */
   readonly incomingFire: readonly IncomingFireThreat[];
+  /** The boss pulse ring modelled as a hazard, or `null` when none in flight. */
+  readonly pulse: BotPulseHazard | null;
   /** Distance (px) to the nearest live non-asteroid enemy, or `Infinity`. */
   readonly nearestEnemyDistance: number;
   /** Timed-wave pressure in `[0, 1]` (`0` when no timed wave is running). */
@@ -289,6 +326,7 @@ export function buildBotWorld(
     boss,
     hazards,
     incomingFire: predictIncomingFire(snapshot, tunables),
+    pulse: buildPulseHazard(snapshot, tunables),
     nearestEnemyDistance: player
       ? nearestDistance(
           player,
@@ -300,6 +338,59 @@ export function buildBotWorld(
       : Number.POSITIVE_INFINITY,
     wavePressure: computeWavePressure(snapshot),
     reverseEnabled: snapshot.reverseEnabled ?? false,
+  };
+}
+
+/**
+ * Models the boss's live pulse ring as a hazard (AH-0MX2HTNV3004IKEV · AC3).
+ *
+ * Pure and deterministic: the same snapshot and tunables always yield an
+ * equal result. Returns `null` when no pulse wave is in flight or there is no
+ * player. The ring is measured on the four-edge wrap model, so a centre that
+ * sits across a seam is a few pixels away along the wrapped route.
+ *
+ * The edge cases mirror the physics: with the ship inside the ring
+ * (`shipDistance < radius`) the front has already passed, so nothing is
+ * ahead; with a stationary ring or no growth the front never advances, so it
+ * never threatens; and a harmless ring is classified (centre/radius/growth)
+ * but never threatens.
+ *
+ * @param snapshot — the read-only game state.
+ * @param tunables — the resolved world-model tunables.
+ */
+export function buildPulseHazard(
+  snapshot: BotSnapshot,
+  tunables: BotWorldTunables,
+): BotPulseHazard | null {
+  const pulse = snapshot.boss?.pulse;
+  const player = snapshot.player;
+  if (!pulse || !player) return null;
+
+  const shipDistance = Math.hypot(
+    wrappedAxisDelta(player.x, pulse.x, tunables.playfieldWidth),
+    wrappedAxisDelta(player.y, pulse.y, tunables.playfieldHeight),
+  );
+  const outside = shipDistance >= pulse.radius;
+  const timeToFront =
+    outside && pulse.speed > 0
+      ? (shipDistance - pulse.radius) / pulse.speed
+      : Number.POSITIVE_INFINITY;
+  const threatens =
+    pulse.harmful &&
+    outside &&
+    Number.isFinite(timeToFront) &&
+    timeToFront <= tunables.horizon;
+
+  return {
+    x: pulse.x,
+    y: pulse.y,
+    radius: pulse.radius,
+    speed: pulse.speed,
+    harmful: pulse.harmful,
+    shipDistance,
+    outside,
+    timeToFront,
+    threatens,
   };
 }
 

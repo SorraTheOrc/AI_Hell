@@ -13,11 +13,13 @@ import {
   BOT_WORLD_TUNABLES,
   BotWorldModel,
   buildBotWorld,
+  buildPulseHazard,
   predictIncomingFire,
 } from './worldModel';
 import {
   bullet,
   enemy,
+  boss,
   makeSnapshot,
   makeThrusterSnapshot,
   DEFAULT_THRUSTER_CONFIG,
@@ -399,5 +401,97 @@ describe('hazard curvature (AH-0MWM0C7ZR001YJRE · AC3)', () => {
       trackHazardVelocities(memory, snapshot, 1 / 60),
     );
     expect(stationary.hazards[0].curvature).toBe(0);
+  });
+});
+
+// ── Boss pulse-ring hazard (AH-0MX2HTNV3004IKEV · AC3) ─────────────
+
+describe('boss pulse-ring hazard (AH-0MX2HTNV3004IKEV AC3)', () => {
+  const PLAYER = { x: 480, y: 270, vx: 0, vy: 0 };
+  const HORIZON = BOT_WORLD_TUNABLES.horizon;
+
+  /** A snapshot with a live boss carrying the supplied pulse ring. */
+  function pulseSnapshot(pulse: {
+    x: number;
+    y: number;
+    radius: number;
+    speed: number;
+    harmful: boolean;
+  }, bossPhase = 3) {
+    return makeSnapshot({
+      player: PLAYER,
+      boss: { ...boss(pulse.x, pulse.y, bossPhase), pulse },
+    });
+  }
+
+  it('returns null when no pulse wave is in flight', () => {
+    const world = buildBotWorld(
+      makeSnapshot({ player: PLAYER, boss: boss(680, 270) }),
+    );
+    expect(world.pulse).toBeNull();
+  });
+
+  it('classifies a harmful ring crossing the ship as threatening', () => {
+    // Centre 100 px left of the ship, radius 90 growing at 300 px/s: the front
+    // reaches the ship in ~0.033 s, well inside the look-ahead horizon.
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 380, y: 270, radius: 90, speed: 300, harmful: true }),
+    );
+    expect(world.pulse).not.toBeNull();
+    expect(world.pulse!.outside).toBe(true);
+    expect(world.pulse!.threatens).toBe(true);
+    expect(world.pulse!.timeToFront).toBeCloseTo((100 - 90) / 300, 6);
+  });
+
+  it('classifies the same crossing ring as harmless when the flag is off (shipped visual-only ring)', () => {
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 380, y: 270, radius: 90, speed: 300, harmful: false }),
+    );
+    expect(world.pulse).not.toBeNull();
+    expect(world.pulse!.harmful).toBe(false);
+    expect(world.pulse!.threatens).toBe(false);
+  });
+
+  it('does not threaten a ring the ship is already inside', () => {
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 380, y: 270, radius: 150, speed: 300, harmful: true }),
+    );
+    expect(world.pulse!.outside).toBe(false);
+    expect(world.pulse!.threatens).toBe(false);
+  });
+
+  it('does not threaten a harmful front beyond the look-ahead horizon', () => {
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 10, y: 270, radius: 50, speed: 300, harmful: true }),
+    );
+    expect(world.pulse!.timeToFront).toBeGreaterThan(HORIZON);
+    expect(world.pulse!.threatens).toBe(false);
+  });
+
+  it('carries the centre, radius and growth on the classified hazard', () => {
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 400, y: 250, radius: 60, speed: 220, harmful: true }),
+    );
+    expect(world.pulse).toMatchObject({
+      x: 400,
+      y: 250,
+      radius: 60,
+      speed: 220,
+      harmful: true,
+    });
+  });
+
+  it('is a pure function of the snapshot and tunables', () => {
+    const snapshot = pulseSnapshot({
+      x: 380,
+      y: 270,
+      radius: 90,
+      speed: 300,
+      harmful: true,
+    });
+    expect(buildPulseHazard(snapshot, BOT_WORLD_TUNABLES)).toEqual(
+      buildPulseHazard(snapshot, BOT_WORLD_TUNABLES),
+    );
+    expect(buildPulseHazard(makeSnapshot({ player: PLAYER }), BOT_WORLD_TUNABLES)).toBeNull();
   });
 });

@@ -193,6 +193,7 @@ import {
   type HexBossProfile,
 } from '../core/hangarWar/hexBoss';
 import type { WeaponVerdictLookup } from '../core/hangarWar/hexMatchup';
+import type { BossMatchup } from '../core/hangarWar/weaponMatchup';
 import {
   frontierClockFor,
   runFrontierTick,
@@ -6508,6 +6509,26 @@ export class PlayScene extends CombatScene<
   /** Live power-up drops. */
   getDrops(): PlayDrop[] {
     return this.drops.slice();
+  }
+
+  /**
+   * A drop weapon's verdict against the current boss, for the bot's boss
+   * break-off whitelist (AH-0MX2HTNV3004IKEV · AC4).
+   *
+   * The verdict is read from the run's one hex matchup lookup
+   * (`hexBossProfile.matchup`, the same source the damage and hangar intel
+   * consume), never re-derived here: `effective` ⇒ the boss is weak against the
+   * weapon (`strong`), `resisted` ⇒ `weak`, anything else `neutral`. Absent (no
+   * fought hex / no live boss) so the bot never breaks off for a weapon whose
+   * matchup it cannot know.
+   */
+  getBossMatchupForDrop(dropId: string): BossMatchup | undefined {
+    const lookup = this.hexBossProfile?.matchup;
+    if (!lookup || !this.getBoss()) return undefined;
+    const verdict = lookup[dropId];
+    if (verdict === 'effective') return 'strong';
+    if (verdict === 'resisted') return 'weak';
+    return 'neutral';
   }
 
   /**

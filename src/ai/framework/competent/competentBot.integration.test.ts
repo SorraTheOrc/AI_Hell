@@ -959,3 +959,76 @@ describe('turn churn under the human-like governor (AH-0MWJ1680Z001QYV2 audit re
     expect(measure(LEGACY_CONTROL)).toEqual(measure(LEGACY_CONTROL));
   });
 });
+
+// ── Boss attack awareness (AH-0MX2HTNV3004IKEV · AC1/AC3/AC4/AC5) ──
+
+describe('boss attack awareness — break-off whitelist (AH-0MX2HTNV3004IKEV AC4)', () => {
+  it('breaks off only for a boss-strong weapon, then returns to the boss', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    const withStrongWeapon = bossFocusSnapshot({
+      drops: [{ x: 700, y: 270, type: 'spread', bossMatchup: 'strong' }],
+    });
+    brain.decide(withStrongWeapon, DT);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectPowerUp);
+
+    // Once the weapon is gone the boss resumes as the committed primary.
+    brain.decide(bossFocusSnapshot(), DT);
+    expect(brain.committedGoalId).toBe('engage-boss');
+  });
+
+  it('never breaks off for an ordinary mineral or neutral power-up', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    const snapshot = bossFocusSnapshot({
+      minerals: [{ x: 400, y: 270, type: 'mineral' }],
+      drops: [{ x: 480, y: 380, type: 'smart_bomb', bossMatchup: 'neutral' }],
+    });
+    for (let tick = 0; tick < 3; tick += 1) {
+      brain.decide(snapshot, DT);
+      expect(brain.committedGoalId).toBe('engage-boss');
+    }
+  });
+
+  it('still takes an Extra Life over the boss (the other whitelisted break-off)', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    const snapshot = bossFocusSnapshot({
+      drops: [{ x: 400, y: 270, type: 'extra_life' }],
+    });
+    brain.decide(snapshot, DT);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.secureLife);
+  });
+});
+
+describe('boss attack awareness — telegraph and pulse (AH-0MX2HTNV3004IKEV AC1/AC3)', () => {
+  it('keeps the boss committed but repositions when the boss telegraphs', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    const snapshot = bossFocusSnapshot({
+      boss: { ...boss(900, 270, 2), telegraph: { active: true, remainingMs: 500 } },
+    });
+    const intent = brain.decide(snapshot, DT);
+    // The encounter objective is unchanged (still the boss), but the hull is
+    // no longer holding the aim axis: it slides off the incoming volley line.
+    expect(brain.committedGoalId).toBe('engage-boss');
+    expect(Math.abs(intent.dirY)).toBeGreaterThan(0.5);
+  });
+
+  it('commits to survival against a harmful pulse front, and stays on the boss for the harmless shipped ring', () => {
+    const pulse = { x: 380, y: 270, radius: 90, speed: 300 };
+    const harmless = createCompetentBotBrain({ fallback: null });
+    harmless.decide(
+      bossFocusSnapshot({
+        boss: { ...boss(900, 270, 3), pulse: { ...pulse, harmful: false } },
+      }),
+      DT,
+    );
+    expect(harmless.committedGoalId).toBe('engage-boss');
+
+    const harmful = createCompetentBotBrain({ fallback: null });
+    harmful.decide(
+      bossFocusSnapshot({
+        boss: { ...boss(900, 270, 3), pulse: { ...pulse, harmful: true } },
+      }),
+      DT,
+    );
+    expect(harmful.committedGoalId).toBe(COMPETENT_GOAL_IDS.survive);
+  });
+});

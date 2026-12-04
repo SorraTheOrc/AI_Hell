@@ -82,6 +82,7 @@ import type { BotGoal, BotGoalView, GoalRegistry } from '../registry';
 import { createGoalRegistry } from '../registry';
 import type { BotWorld, BotWorldPoint } from '../worldModel';
 import { livesBelowCap } from '../../botSnapshot';
+import type { BossMatchup } from '../../../core/hangarWar/weaponMatchup';
 import type { BotContent } from '../content';
 import { createBotContent } from '../content';
 import { BOSS_ENEMY_ID, SECURE_LIFE_DROP_ID } from './content';
@@ -144,6 +145,13 @@ export interface ContentTarget extends BotWorldPoint {
    * Absent on non-mineral targets and on value-less sources (treated as `1`).
    */
   readonly value?: number;
+  /**
+   * A drop weapon's verdict against the current boss
+   * (AH-0MX2HTNV3004IKEV · AC4). Carried from the snapshot so the collect
+   * behaviour flies the **boss-strong** weapon when one is on screen rather
+   * than any skimmable drop.
+   */
+  readonly bossMatchup?: BossMatchup;
 }
 
 /** Clamps a number into `[0, 1]`. */
@@ -270,6 +278,11 @@ export function withoutOvershot<T extends BotWorldPoint>(
 /**
  * Urgency of the survival threat in `[0, 1]`: 1 when a shot is about to hit,
  * 0 when nothing threatening closes inside the urgency horizon.
+ *
+ * A **harmful** boss pulse front counts too (AH-0MX2HTNV3004IKEV · AC3): a
+ * front that will reach the ship soon is a survival threat and drives the
+ * evade behaviour. The shipped visual-only ring (`harmful: false`) never sets
+ * `threatens`, so this is a no-op until AH-0MX35D7AI006ZMUA makes it lethal.
  */
 export function survivalUrgency(
   world: BotWorld,
@@ -286,6 +299,14 @@ export function survivalUrgency(
       urgency,
       clamp01(timeFactor * 0.6 + distanceFactor * 0.4),
     );
+  }
+  const pulse = world.pulse;
+  if (pulse && pulse.threatens && Number.isFinite(pulse.timeToFront)) {
+    const factor =
+      pulse.timeToFront >= t.survivalUrgencyHorizon
+        ? 0
+        : 1 - pulse.timeToFront / t.survivalUrgencyHorizon;
+    urgency = Math.max(urgency, clamp01(factor));
   }
   return urgency;
 }
@@ -480,6 +501,9 @@ interface GoalExtras {
   readonly hardPrimary?: boolean;
   urgency?: (view: BotGoalView) => number;
   diversionPayoff?: (view: BotGoalView) => number;
+  /** Boss break-off whitelist flags (AH-0MX2HTNV3004IKEV · AC4). */
+  readonly permitsBossBreakOff?: boolean;
+  isBossBreakOff?: (view: BotGoalView) => boolean;
 }
 
 /** A `survive` goal: valid only while a shot urgently threatens the ship. */
@@ -530,6 +554,21 @@ function secureLifeGoal(t: CompetentBotTunables): BotGoal {
 }
 
 /**
+ * The live drops whose weapon the current boss is **weak against**
+ * (`bossMatchup === 'strong'`), as content targets
+ * (AH-0MX2HTNV3004IKEV · AC4).
+ *
+ * Only meaningful while a live boss is present: with no boss the verdict is
+ * absent and the set is empty. The verdict is carried on the snapshot by the
+ * scene (`getBossMatchupForDrop`, backed by `resolveBossMatchup`), so this
+ * selector never hard-codes a weapon-id list.
+ */
+export function bossStrongWeaponTargets(world: BotWorld): readonly BotWorldPoint[] {
+  if (!world.boss) return [];
+  return world.drops.filter((drop) => drop.bossMatchup === 'strong');
+}
+
+/**
  * An `engage-boss` goal: valid only while a live boss is inside the enemy
  * seek range (AH-0MVBMESIE003YQ68 · AC2).
  *
@@ -548,6 +587,10 @@ function bossGoal(t: CompetentBotTunables): BotGoal {
     behaviourId: COMPETENT_BEHAVIOUR_IDS.engage,
     layer: 'primary',
     hardPrimary: true,
+    // The boss is the one hard primary that permits the narrow break-off
+    // whitelist (AH-0MX2HTNV3004IKEV · AC4): a boss-strong weapon may divert
+    // it; ordinary minerals/power-ups still never do.
+    permitsBossBreakOff: true,
     utility: (view: BotGoalView) =>
       weightedUtility(
         view,
@@ -660,8 +703,13 @@ export function createCompetentGoals(
   // power-up sits at or below the threshold (AC3). The Extra Life is a hard
   // primary (secure-life) and is excluded here so a worthless at-cap pickup
   // never diverts.
+  //
+  // While a boss-strong weapon is on screen the payoff is pinned to 1 and the
+  // goal is flagged `isBossBreakOff`, so the boss primary's narrow whitelist
+  // lets exactly that weapon divert the fight (AH-0MX2HTNV3004IKEV · AC4).
   const powerUpPayoff = (view: BotGoalView): number => {
     if (!view.world.player) return 0;
+    if (bossStrongWeaponTargets(view.world).length > 0) return 1;
     let best = 0;
     for (const drop of view.world.drops) {
       if (drop.type === SECURE_LIFE_DROP_ID) continue;
@@ -742,6 +790,10 @@ export function createCompetentGoals(
       {
         layer: 'secondary',
         diversionPayoff: powerUpPayoff,
+        // The only secondary the boss hard primary lets through: a boss-strong
+        // weapon while a live boss is present (AH-0MX2HTNV3004IKEV · AC4).
+        isBossBreakOff: (view) =>
+          bossStrongWeaponTargets(view.world).length > 0,
       },
     ),
     engageGoal(
