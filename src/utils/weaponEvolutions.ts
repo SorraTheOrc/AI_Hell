@@ -23,10 +23,19 @@
  *   loud. The shipped table is validated at module load and an invalid table
  *   throws, so a bad pairing can never ship silently (epic AC2).
  *
- * This child ships **data, the resolver and its tests only** — it has no
- * runtime firing effect. The field tier (timed overlap), the owned tier
- * (permanent persistence), feedback, the gym parity row and the cross-cutting
- * verification harness are sibling children.
+ * ## Reachable through play, not dead data
+ *
+ * All three pairings are now **reachable through purchases**: the hangar
+ * unlock tree's price ladder (`WEAPON_UNLOCK_ECONOMY`,
+ * `src/data/hangarCatalogue.ts`) sells both halves of every pairing, and the
+ * three ring-2 halves (`options`, `mortar`, `arc`) make each fusion open in
+ * ring 2. A bought weapon arms at level 1, so one buy-to-upgrade (or a
+ * hold-full level) brings both halves to {@link OWNED_EVOLUTION_MIN_LEVEL} = 2
+ * and the owned tier fires in a real run. The field tier still fires from any
+ * in-run overlap; the owned tier persists, the feedback/HUD transitions and
+ * the gym parity row are shipped, and the cross-cutting verification harness
+ * pins them. The module is consumed by {@link Player} (`getActiveEvolution`)
+ * and demonstrated by `GymWeapons`.
  *
  * ## Two tiers, field ∈ owned ∈ none
  *

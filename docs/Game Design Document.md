@@ -1301,6 +1301,19 @@ on entry (AH-0MUJM746P000QAEO).
 > weakness on either half wins when the two disagree), so a fused shot carries
 > both ids and fusing never quietly changes which hexes a build is strong or
 > weak against (AH-0MWL5376H001WJFZ, AH-0MWXJEZET003B2IC).
+>
+> **The three fusions are reachable through purchases (AH-0MWWGFDE1001FW4J,
+> AH-0MWWMIN6L009TKDX).** They are no longer authored-but-unreachable data:
+> the hangar's price ladder sells both halves of every pairing, with the three
+> ring-2 halves `options`, `mortar` and `arc` purchasable from the unlock tree
+> once the fleet reaches ring 2 (and the ring-1 halves `spread`, `ricochet` and
+> `cluster` purchasable at ring 1). A fleet that buys both halves and raises
+> them to the owned tier therefore fuses them in a real run, with
+> `OWNED_EVOLUTION_MIN_LEVEL` **unchanged at 2** — a purchase arms the weapon at
+> level 1, and one buy-to-upgrade (or a hold-full level) reaches level 2. The
+> field tier still fires from any in-run overlap, so the pairings are reachable
+> on both paths; the price ladder and its derivation live in
+> `src/data/hangarCatalogue.ts` and `docs/BALANCING.md`.
 
 The player collects power-ups dropped by destroyed enemies through the shared weighted-random drop pool (§6.4). There are **17 distinct types** — including the three **area-of-effect weapons** (Nova, Mortar, Arc) documented in the table below; the shipped defaults encode rarity as **relative weights** — standard power-ups (Shield–Teleport, Magnet, Mineral Scoop, Force Field) at **4**, **Extra Life** and the **Mystery UFO** at **3**, the **Smart Bomb**, the **Orbital Strike** and the **Mining Laser** at **2**, and each weapon drop at **2** (the `~15–20 %` / `~5 %` per-enemy figures below are conceptual guidance, not a directly coded per-enemy chance). Extra Life therefore takes ≈ **5.0 % of power-up draws** (weight 3 of the 60 total power-up weight) — still rarer than standard drops, and only from the **field** (it is a field-pickup-only kind, §4.4.1):
 

@@ -1497,6 +1497,51 @@ periodic human-experience validation before a tuning change ships. For
 pixel-accurate, full-stack verification use the browser capture path
 (`npm run capture`); both paths feed the same telemetry schema.
 
+## Hangar unlock price ladder (AH-0MWWGFDE1001FW4J)
+
+The hangar unlock tree already derives one weapon entry per
+`src/data/weapons.csv` row (bar the always-mounted `cannon`), but a derived
+entry is **grant-only** until a designer authors a row in
+`WEAPON_UNLOCK_ECONOMY` (`src/data/hangarCatalogue.ts`). The producer-approved
+price ladder (AH-0MWWMIKCA0068VOT) gives the eleven formerly grant-only ids an
+authored `minRing` and price, so **every** non-excluded weapon is now
+purchasable and the three authored weapon-evolution pairings become reachable:
+`options`, `mortar` and `arc` are the ring-2 halves, so each curated fusion
+opens in **ring 2** (with `OWNED_EVOLUTION_MIN_LEVEL` unchanged at 2).
+
+The `weight` column is **derived, never authored**:
+`purchaseWeight(price) = minerals + cores × CORE_MINERAL_EQUIVALENT`, with
+`CORE_MINERAL_EQUIVALENT = 100` in `src/core/hangarWar/hangarEconomy.ts`. It is
+the economy's single ranking scalar (a cheaper purchase is preferred), so the
+table below reports it rather than storing a fourth authored column.
+
+| Weapon id | minRing | Price (minerals / cores) | Derived weight |
+|---|---|---|---|
+| `dual` | 1 | 100 / 1 | 200 |
+| `rear_guard` | 1 | 130 / 1 | 230 |
+| `shard_swarm` | 1 | 140 / 1 | 240 |
+| `rapid` | 1 | 110 / 2 | 310 |
+| `heavy_slug` | 1 | 150 / 2 | 350 |
+| `options` | 2 | 200 / 2 | 400 |
+| `broadside` | 2 | 210 / 2 | 410 |
+| `mortar` | 2 | 220 / 2 | 420 |
+| `railgun` | 2 | 230 / 2 | 430 |
+| `nova` | 2 | 240 / 2 | 440 |
+| `arc` | 2 | 250 / 3 | 550 |
+
+The four already-shipped rows are unchanged byte-for-byte (`spread` free,
+`wave_laser` 120 / 1, `ricochet` 90 / 2, `cluster` 160 / 1). The prices are
+**authored data, never derived from `weapons.csv` tuning** — a designer
+retuning a weapon's fire rate, lifetime or hit points must not silently reprice
+the tree. Calibration is against the shipped anchors: every ring-1 row sits at
+or above `hardened_plating` (weight **180**) and every ring-2 row at or above
+`magnet` (weight **400**), while the most expensive weapon (`arc`, weight
+**550**) stays below the `hull-3` Juggernaut anchor (weight **720**), so no
+single weapon out-costs a hull. Adding rows moved the attract bot's shopping
+order (`hardened_plating` → `dual` → `wave_laser` → …), which is re-baselined in
+place in *Price ladder — re-baselined in place* (AH-0MWWMIMI6000JZN7) above,
+without moving any ring-timing window or budget.
+
 ## Testing
 
 - `src/ai/eval/balanceStats.test.ts` — extraction, aggregation (incl. median
