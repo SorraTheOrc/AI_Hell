@@ -498,7 +498,10 @@ what the grind totals are built from. It is deliberately **not** the ring total
 (that is the next column): ring 2 grind is 26.25 min of measured deployments
 plus 24 min of modelled between-sortie visits plus 5.37 min of modelled retries
 (six losses replaying their own measured length) plus 0.0 min of re-capture,
-which sums to the 55.6 min total. The operator-facing text report renders the
+which sums to the 55.6 min total. The retries term is the seed-set aggregate,
+not seed 1's sample: its **5.37 min mean is ≈9.7 % of the 55.6 min mean total**,
+and the operator-facing text report prints it as
+`retries 5.4 min (min 4.8, max 5.9)`. The report renders the
 `between sorties`, `retries` and `exposed re-capture` lines from the same
 summary aggregates — the seed-set mean with its min–max — so the printed text
 and the JSON artifact always describe the same population, never seed 1's

@@ -882,6 +882,61 @@ describe('EVALUATION.md quotes the committed per-deployment means (AH-0MWFDQCFV0
 });
 
 /**
+ * The § *Measured baseline* retry sentence must quote the grind line's retry
+ * minutes and share from the committed seed aggregate, never seed 1's sample
+ * (AH-0MWGVXRFS009HBR5). Both figures are derived from the artifact so a
+ * re-measurement fails here instead of leaving stale prose behind.
+ */
+describe('EVALUATION.md quotes the aggregate retry share (AH-0MWGVXRFS009HBR5)', () => {
+  const evaluation = fs.existsSync(EVALUATION_PATH)
+    ? fs.readFileSync(EVALUATION_PATH, 'utf8')
+    : '';
+  const baseline =
+    /###\s+Measured baseline\s*\n([\s\S]*?)(?=\n###\s|$)/i.exec(evaluation)?.[1] ??
+    '';
+  // Collapse Markdown's hard line-wrapping so a phrase that spans a line break
+  // still matches its stated terms.
+  const flat = baseline.replace(/\s+/g, ' ');
+
+  it('exists', () => {
+    expect(flat).not.toBe('');
+  });
+
+  it('quotes ring 2 grind retries and their share from the seed-set mean', () => {
+    // From the committed artifact: ring 2 grind `retryMinutes` mean "5.37"
+    // (per-run 4.83 / 5.34 / 5.93) over the "55.6" min mean total — a 9.7 %
+    // share. Seed 1's own 4.83 min must never stand in for the seed set.
+    const retry = ringTimingRetryMean(2, 'grind', 2); // "5.37"
+    const total = ringTimingMean(2, 'grind'); // "55.6"
+    const share = ((Number(retry) / Number(total)) * 100).toFixed(1); // "9.7"
+    expect(flat).toContain(`${retry} min of modelled retries`);
+    expect(flat).toContain(
+      `${retry} min mean is ≈${share} % of the ${total} min mean total`,
+    );
+    // The rendered report line names the same one-decimal aggregate mean.
+    expect(flat).toContain(`retries ${ringTimingRetryMean(2, 'grind')} min`);
+  });
+
+  it('never presents seed 1’s retry figure as the seed-set figure', () => {
+    const artifact = JSON.parse(
+      fs.readFileSync(RING_TIMING_BASELINE_PATH, 'utf8'),
+    ) as Array<{
+      ringIndex: number;
+      strategy: string;
+      runs: Array<{ retryMinutes: number }>;
+    }>;
+    const ring2Grind = artifact.find(
+      (entry) => entry.ringIndex === 2 && entry.strategy === 'grind',
+    );
+    expect(ring2Grind).toBeDefined();
+    const seed1Retry = ring2Grind!.runs[0].retryMinutes.toFixed(2); // "4.83"
+    const aggregateRetry = ringTimingRetryMean(2, 'grind', 2); // "5.37"
+    expect(seed1Retry).not.toBe(aggregateRetry);
+    expect(flat).not.toContain(`${seed1Retry} min of modelled retries`);
+  });
+});
+
+/**
  * The hangar unlock tree's weapon rows are **derived** from the shipped roster
  * (parent AH-0MWW6PNA5008NC91, AC11/AC13). The docs once stated a fixed
  * "three unlockable starting weapons" tree size; that count went stale when
