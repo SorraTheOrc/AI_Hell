@@ -114,6 +114,20 @@ export interface BotWorldTunables {
   playfieldWidth: number;
   /** Playfield height (px) of the four-edge wrap model. */
   playfieldHeight: number;
+  /**
+   * Threat-weighted enemy count that counts as a fully saturated screen for
+   * the `threatPressure` signal (AH-0MWXMI93200916Z7 · AC3). At or above this
+   * many threat-weighted live enemies the pressure is `1`; the signal falls
+   * linearly to `0` as the screen thins. A non-positive value treats any live
+   * enemy as fully saturating.
+   */
+  threatPressureEnemyCount: number;
+  /**
+   * Threat pressure contributed by a live boss (AH-0MWXMI93200916Z7 · AC3),
+   * in `[0, 1]`. The boss is not in the enemy list, so its presence is added
+   * as its own term; `0` ignores the boss.
+   */
+  threatPressureBossPort: number;
 }
 
 /** Default world-model tunables (mirror the decision layer's defaults). */
@@ -123,6 +137,8 @@ export const BOT_WORLD_TUNABLES: BotWorldTunables = {
   assumedBulletSpeed: 200,
   playfieldWidth: 960,
   playfieldHeight: 540,
+  threatPressureEnemyCount: 6,
+  threatPressureBossPort: 1,
 };
 
 /**
@@ -205,6 +221,14 @@ export interface BotWorld {
   readonly nearestEnemyDistance: number;
   /** Timed-wave pressure in `[0, 1]` (`0` when no timed wave is running). */
   readonly wavePressure: number;
+  /**
+   * Enemy **strength** pressure in `[0, 1]`: a content-`threat`-weighted
+   * measure of the live screen (plus a live boss), independent of the wave
+   * clock (AH-0MWXMI93200916Z7 · AC3). It rises as a threat-heavy screen
+   * gathers and falls as the screen thins, so the `engage-enemy` primary can
+   * raise its diversion bar while the screen is genuinely strong.
+   */
+  readonly threatPressure: number;
   /**
    * Whether the ship's reverse thruster is enabled (AH-0MV1J0OHP0072XA5).
    * Behaviours use it to gate reverse-thrust intents (AC4).
@@ -337,6 +361,12 @@ export function buildBotWorld(
         )
       : Number.POSITIVE_INFINITY,
     wavePressure: computeWavePressure(snapshot),
+    threatPressure: computeThreatPressure(
+      liveEnemies,
+      boss,
+      content,
+      tunables,
+    ),
     reverseEnabled: snapshot.reverseEnabled ?? false,
   };
 }
@@ -548,4 +578,47 @@ function computeWavePressure(snapshot: BotSnapshot): number {
   if (!wave || !wave.active || wave.timeLimit <= 0) return 0;
   const pressure = 1 - wave.timeRemaining / wave.timeLimit;
   return pressure < 0 ? 0 : pressure > 1 ? 1 : pressure;
+}
+
+/**
+ * Enemy **strength** pressure in `[0, 1]` (AH-0MWXMI93200916Z7 · AC3).
+ *
+ * A content-`threat`-weighted count of the live enemies, normalised by
+ * `threatPressureEnemyCount`, with the live boss added as its own term
+ * (`threatPressureBossPort`). It is deliberately **independent of the wave
+ * clock**: a threat-heavy formation raises it even with plenty of time left,
+ * and a thinning screen lowers it so the existing `diversionOpportunity`
+ * relaxation can take over. Pure and deterministic — no clock, no randomness,
+ * no per-tick state.
+ *
+ * Enemies are passed already partitioned into combat targets (asteroids are
+ * excluded by the caller), so an obstacle never counts as a threat. `content`
+ * is optional: without it every enemy counts at the neutral threat weight of
+ * `1`, which keeps direct world-model callers deterministic and testable.
+ *
+ * @param liveEnemies — the live non-asteroid enemies.
+ * @param boss — the live boss, or `null`.
+ * @param content — the content registry that resolves each enemy's `threat`.
+ * @param tunables — world tunables that bound/weight the signal.
+ */
+export function computeThreatPressure(
+  liveEnemies: readonly BotEnemy[],
+  boss: BotBoss | null,
+  content: BotContent | undefined,
+  tunables: BotWorldTunables,
+): number {
+  let weighted = 0;
+  for (const enemy of liveEnemies) {
+    weighted += content ? content.resolveEnemy(enemy.archetype).threat : 1;
+  }
+  const normaliser = tunables.threatPressureEnemyCount;
+  const enemyPressure =
+    normaliser > 0 ? clamp01(weighted / normaliser) : weighted > 0 ? 1 : 0;
+  const bossPressure = boss ? clamp01(tunables.threatPressureBossPort) : 0;
+  return clamp01(Math.max(enemyPressure, bossPressure));
+}
+
+/** Clamps a number into `[0, 1]`. */
+function clamp01(value: number): number {
+  return value < 0 ? 0 : value > 1 ? 1 : value;
 }

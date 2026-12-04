@@ -19,10 +19,13 @@ import {
   bestWeightedTarget,
   createCompetentGoals,
   isOvershot,
+  mineralDiversionPayoff,
   nearestTarget,
+  opportunisticDiversionPayoff,
   survivalUrgency,
   withoutOvershot,
 } from './goals';
+import { COMPETENT_BOT_CONTENT } from './content';
 import { botWrapWorld } from '../wrapGeometry';
 import { COMPETENT_BOT_TUNABLES, resolveCompetentTunables } from './tunables';
 import type { CompetentBotTunables } from './tunables';
@@ -753,5 +756,247 @@ describe('boss break-off whitelist (AH-0MX2HTNV3004IKEV AC4)', () => {
     expect(goal(COMPETENT_GOAL_IDS.collectPowerUp).isBossBreakOff!(view)).toBe(
       false,
     );
+  });
+});
+
+/**
+ * Opportunistic proximity-aware diversion payoff
+ * (AH-0MWXMI93200916Z7 · AC2/AC3).
+ *
+ * The payoff blends content worth with how cheap the pickup is to take
+ * (wrapped distance), so a nearby ordinary pickup can earn a diversion while
+ * the same pickup far away cannot. A mid-threat screen (three enemies, no
+ * timed wave) has `diversionOpportunity` = 0, so these cases isolate the
+ * proximity term. A red deposit still out-earns a nearby gold dot, torus seams
+ * measure as near, and a pickup behind the ship earns no proximity bonus.
+ */
+describe('opportunistic proximity payoff (AH-0MWXMI93200916Z7)', () => {
+  /** Three enemies, no timed wave: the opportunistic relaxation is 0. */
+  const midScreen = (extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+    makeSnapshot({
+      player: PLAYER,
+      enemies: [enemy(480, 70, 'scout'), enemy(200, 90, 'scout'), enemy(760, 110, 'scout')],
+      ...extra,
+    });
+
+  /** One enemy: a thin screen, so `diversionOpportunity` relaxes the payoff. */
+  const thinScreen = (extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+    makeSnapshot({
+      player: PLAYER,
+      enemies: [enemy(480, 70, 'scout')],
+      ...extra,
+    });
+
+  const dropPayoff = (view: ReturnType<typeof viewOf>, x: number, y: number) =>
+    opportunisticDiversionPayoff(view, T, { x, y }, 0);
+
+  const mineralPayoff = (view: ReturnType<typeof viewOf>) =>
+    mineralDiversionPayoff(view, T);
+
+  it('lets a nearby ordinary power-up clear the threshold and a far one not', () => {
+    const near = dropPayoff(viewOf(midScreen()), 540, 270); // 60 px
+    const mid = dropPayoff(viewOf(midScreen()), 600, 270); // 120 px
+    const far = dropPayoff(viewOf(midScreen()), 880, 270); // 400 px
+
+    expect(near).toBeGreaterThanOrEqual(T.diversionThreshold);
+    expect(far).toBeLessThan(T.diversionThreshold);
+    expect(near).toBeGreaterThan(mid);
+    expect(mid).toBeGreaterThan(far);
+  });
+
+  it('is independent of content value: proximity alone can divert an ordinary drop', () => {
+    // Worth 0 is the ordinary power-up: any payoff comes from proximity.
+    const view = viewOf(midScreen());
+    expect(dropPayoff(view, 540, 270)).toBeGreaterThan(0);
+    expect(dropPayoff(view, 540, 270)).toBeGreaterThan(
+      dropPayoff(view, 880, 270),
+    );
+  });
+
+  it('makes a nearby lone gold dot divert and a far one not', () => {
+    const near = viewOf(midScreen({ minerals: [mineral(540, 270)] })); // 60 px
+    const far = viewOf(midScreen({ minerals: [mineral(880, 270)] })); // 400 px
+    expect(mineralPayoff(near)).toBeGreaterThanOrEqual(
+      T.diversionThreshold,
+    );
+    expect(mineralPayoff(far)).toBeLessThan(T.diversionThreshold);
+  });
+
+  it('is monotone near-to-far for a lone gold dot on a thin screen', () => {
+    const near = viewOf(thinScreen({ minerals: [mineral(540, 270)] }));
+    const mid = viewOf(thinScreen({ minerals: [mineral(620, 270)] }));
+    const far = viewOf(thinScreen({ minerals: [mineral(880, 270)] }));
+    expect(mineralPayoff(near)).toBeGreaterThan(
+      mineralPayoff(mid),
+    );
+    expect(mineralPayoff(mid)).toBeGreaterThan(
+      mineralPayoff(far),
+    );
+  });
+
+  it('keeps a red deposit ahead of a nearby gold dot', () => {
+    const redFar = viewOf(midScreen({ minerals: [mineral(880, 270, 10)] }));
+    const goldNear = viewOf(midScreen({ minerals: [mineral(540, 270)] }));
+    expect(mineralPayoff(redFar)).toBeGreaterThan(
+      mineralPayoff(goldNear),
+    );
+  });
+
+  it('measures a pickup across a torus seam as near, not far', () => {
+    const seamPlayer = { x: 20, y: 270, vx: 0, vy: 0 };
+    const seam = viewOf(
+      makeSnapshot({
+        player: seamPlayer,
+        enemies: [enemy(480, 70, 'scout'), enemy(200, 90, 'scout'), enemy(760, 110, 'scout')],
+        minerals: [mineral(940, 270)],
+      }),
+    );
+    const sameSide = viewOf(
+      makeSnapshot({
+        player: seamPlayer,
+        enemies: [enemy(480, 70, 'scout'), enemy(200, 90, 'scout'), enemy(760, 110, 'scout')],
+        minerals: [mineral(60, 270)],
+      }),
+    );
+    // Both are 40 px away on the wrapped route.
+    expect(mineralPayoff(seam)).toBeCloseTo(
+      mineralPayoff(sameSide),
+      9,
+    );
+    expect(mineralPayoff(seam)).toBeGreaterThanOrEqual(
+      T.diversionThreshold,
+    );
+  });
+
+  it('does not reward a U-turn: a pickup behind the ship earns no proximity bonus', () => {
+    const moving = { x: 480, y: 270, vx: 150, vy: 0 };
+    const ahead = viewOf(
+      midScreen({ player: moving, drops: [drop(540, 270, 'spread')] }),
+    );
+    const behind = viewOf(
+      midScreen({ player: moving, drops: [drop(420, 270, 'spread')] }),
+    );
+    expect(dropPayoff(ahead, 540, 270)).toBeGreaterThanOrEqual(
+      T.diversionThreshold,
+    );
+    expect(dropPayoff(behind, 420, 270)).toBe(0);
+    expect(dropPayoff(ahead, 540, 270)).toBeGreaterThan(
+      dropPayoff(behind, 420, 270),
+    );
+  });
+
+  it('honours the U-turn knob as a kill switch for the heading guard', () => {
+    const unguarded = resolveCompetentTunables({
+      opportunisticUTurnFactor: 1,
+    });
+    const moving = { x: 480, y: 270, vx: 150, vy: 0 };
+    const view = viewOf(
+      midScreen({ player: moving, drops: [drop(420, 270, 'spread')] }),
+    );
+    expect(
+      opportunisticDiversionPayoff(view, unguarded, { x: 420, y: 270 }, 0),
+    ).toBeGreaterThan(0);
+  });
+
+  it('reproduces the pre-change content-only payoff when the proximity weight is 0', () => {
+    const legacy = resolveCompetentTunables({ opportunisticProximityWeight: 0 });
+    const view = viewOf(midScreen());
+    // An ordinary drop has no content worth, so the proximity kill switch
+    // leaves it at 0.
+    expect(
+      opportunisticDiversionPayoff(view, legacy, { x: 540, y: 270 }, 0),
+    ).toBe(0);
+  });
+
+  it('is deterministic: the same view always yields the same payoff', () => {
+    const view = viewOf(midScreen({ minerals: [mineral(540, 270)] }));
+    expect(mineralDiversionPayoff(view, T)).toBe(mineralDiversionPayoff(view, T));
+  });
+});
+
+/**
+ * Two-layer gating under screen strength
+ * (AH-0MWXMI93200916Z7 · AC3).
+ *
+ * A nearby ordinary drop diverts on a thin screen but not on a threat-heavy
+ * one, and never while a hard primary (here the boss) is valid. The shipped
+ * `COMPETENT_BOT_CONTENT` threat weights drive the `threatPressure` signal, so
+ * the strong screen is built from real archetypes.
+ */
+describe('two-layer gating under screen strength (AH-0MWXMI93200916Z7)', () => {
+  const nearDrop = drop(540, 270, 'spread'); // 60 px from the player
+
+  it('diverts to a nearby ordinary drop on a thin screen', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    brain.decide(
+      makeSnapshot({
+        player: PLAYER,
+        enemies: [enemy(480, 70, 'scout')],
+        drops: [nearDrop],
+      }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectPowerUp);
+  });
+
+  it('holds the strong screen instead of diverting to the same drop', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    brain.decide(
+      makeSnapshot({
+        player: PLAYER,
+        // Four tanks weigh 5.6 / threatPressureEnemyCount 4 -> saturated.
+        enemies: [
+          enemy(480, 70, 'tank'),
+          enemy(200, 90, 'tank'),
+          enemy(760, 110, 'tank'),
+          enemy(300, 400, 'tank'),
+        ],
+        drops: [nearDrop],
+      }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
+  });
+
+  it('never diverts while the boss hard primary is valid', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    brain.decide(
+      makeSnapshot({
+        player: PLAYER,
+        boss: boss(680, 270),
+        enemies: [enemy(480, 70, 'scout')],
+        drops: [nearDrop],
+      }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageBoss);
+  });
+
+  it('uses the shipped content threat weights, not literals', () => {
+    // The strong screen's threat weights resolve from COMPETENT_BOT_CONTENT.
+    expect(COMPETENT_BOT_CONTENT.resolveEnemy('tank').threat).toBeGreaterThan(
+      COMPETENT_BOT_CONTENT.resolveEnemy('scout').threat,
+    );
+  });
+
+  it('is deterministic: the same seeded screen yields the same decision', () => {
+    const screen = () =>
+      makeSnapshot({
+        player: PLAYER,
+        enemies: [
+          enemy(480, 70, 'tank'),
+          enemy(200, 90, 'diver'),
+          enemy(760, 110, 'tank'),
+        ],
+        drops: [nearDrop],
+      });
+    const run = () => {
+      const brain = createCompetentBotBrain({ fallback: null });
+      return [screen(), screen()].map((snapshot) => {
+        brain.decide(snapshot, 0.2);
+        return brain.committedGoalId;
+      });
+    };
+    expect(run()).toEqual(run());
   });
 });

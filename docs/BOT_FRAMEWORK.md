@@ -350,26 +350,49 @@ runs a **two-layer** objective model that keeps the bot from oscillating:
 The payoff is deliberately **not** the raw band utility (a lone gold mineral
 still bands high), so **presence alone never pulls the bot off its course**:
 
-- a mineral's payoff is the value of the cluster around the nearest mineral,
-  normalised by `mineralDepositValue` — a red deposit (value 10) or ~10
-  clustered gold reaches the threshold, a lone gold dot does not;
-- a power-up's payoff normalises its content value above neutral, so a strong
-  drop (smart bomb, force field) diverts and an ordinary drop does not;
+- a mineral's payoff is its cluster's content worth (summed value around the
+  nearest mineral, normalised by `mineralDepositValue`) **blended with how
+  cheap it is to take** — a nearby lone gold dot can earn a diversion, a red
+  deposit still out-earns it, and the same dot across the arena cannot;
+- a power-up's payoff normalises its content value above neutral **and** blends
+  the same proximity term, so a nearby ordinary weapon upgrade is grabbed while
+  a strong drop (smart bomb, force field) still diverts from farther out;
 - an asteroid diverts only when it is within `dangerMargin` (a collision-path
   asteroid).
+
+The shared proximity term is `opportunisticRange` (px) wide: `1` at the ship,
+falling to `0` at that radius, scaled by `opportunisticProximityWeight` and
+blended with the content worth as `worth + (1 - worth) × cheapness × weight`.
+The term is gated by a **no-U-turn guard**: a pickup lying behind the ship's
+heading earns only `opportunisticUTurnFactor` of the proximity bonus (default
+`0`), so proximity can never reward a reversal for a pickup the bot just
+passed. `opportunisticProximityWeight = 0` is the kill switch that reproduces
+the pre-change content-value-only payoff. The blend is then relaxed toward `1`
+by `diversionOpportunity` exactly as before, so a thinning screen still hands
+more weight to collecting.
 
 Mineral utility is **value-aware** (`mineralValueWeight`): a red deposit is
 weighted fully and an ordinary gold dot a tenth, so a red deposit outranks a
 closer gold dot within the mineral band (**red over yellow**) without ever
-leaving the band's span. Engagement's **urgency** is the wave pressure, so late
-in a timed wave the bot stops diverting and focuses fire.
+leaving the band's span. Engagement's **urgency** composes the time-based
+**wave pressure** with a content-**threat**-weighted **threat pressure** over
+the live screen (plus a live boss): a threat-heavy screen raises the diversion
+bar even with plenty of wave time left, while a thinning screen hands back to
+the opportunistic relaxation. `enemyThreatPressureWeight = 0` restores the
+pre-change wave-pressure-only urgency. The signal lives on the world model as
+`BotWorld.threatPressure` and is computed by `computeThreatPressure`
+(`threatPressureEnemyCount` sets the saturating count and
+`threatPressureBossPort` the boss term).
 
 All layering thresholds are `CompetentBotTunables` and surfaced in the
 bot-tuning gym: `layeringEnabled`, `primaryMinHoldSeconds`,
 `secondaryMinHoldSeconds`, `diversionThreshold`, `secondaryUrgencyCap`,
-`mineralDepositValue` and `mineralClusterRadius`. Disabling `layeringEnabled`
-restores the flat single-layer selection, which is the purposefulness
-**baseline** the AC5 metric compares against.
+`mineralDepositValue`, `mineralClusterRadius`, `opportunisticRange`,
+`opportunisticProximityWeight`, `opportunisticUTurnFactor` and
+`enemyThreatPressureWeight` (plus the `world.threatPressureEnemyCount` /
+`world.threatPressureBossPort` world-model overrides). Disabling
+`layeringEnabled` restores the flat single-layer selection, which is the
+purposefulness **baseline** the AC5 metric compares against.
 
 ### 9.2 Behaviours
 

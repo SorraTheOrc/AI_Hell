@@ -178,6 +178,39 @@ export interface CompetentBotTunables {
    * opportunistic.
    */
   diversionOpportunityWeight: number;
+  /**
+   * Opportunistic-collection radius (px): the wrapped distance from the ship
+   * inside which a pickup's diversion payoff starts rising as it gets closer.
+   * At the ship the proximity term is fully available; at this radius it is
+   * zero. This is what lets an ordinary power-up / weapon drop or a lone gold
+   * dot earn a diversion when it is genuinely cheap to take
+   * (AH-0MWXMI93200916Z7 · AC2).
+   */
+  opportunisticRange: number;
+  /**
+   * How much proximity alone can raise a pickup's diversion payoff, in
+   * `[0, 1]`. The proximity term is blended with the content worth so a
+   * nearby ordinary pickup can clear `diversionThreshold` while a strong drop
+   * still out-earns it. `0` is the kill switch: it reproduces the pre-change
+   * content-value-only payoff exactly (the A/B lever the measurement uses).
+   */
+  opportunisticProximityWeight: number;
+  /**
+   * No-U-turn guard, in `[0, 1]`: the fraction of the proximity term a pickup
+   * lying **behind** the ship's heading still earns. `0` means a pickup the
+   * bot would have to turn back for earns no proximity bonus, so proximity can
+   * never reward a U-turn (the churn guard the producer's earlier objection
+   * requires, AH-0MWJ1680Z001QYV2). `1` disables the heading guard.
+   */
+  opportunisticUTurnFactor: number;
+  /**
+   * Weight of the enemy threat-pressure signal in the `engage-enemy` urgency
+   * composition, in `[0, 1]`. The urgency is
+   * `clamp01(wavePressure + enemyThreatPressureWeight * threatPressure)`, so a
+   * threat-heavy screen focuses fire even while plenty of wave time remains.
+   * `0` reproduces the pre-change wave-pressure-only urgency.
+   */
+  enemyThreatPressureWeight: number;
 
   // ── Ranges (px) ─────────────────────────────────────────────────
   /** Radius within which a live Extra Life drop is pursued. */
@@ -549,6 +582,10 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   mineralClusterRadius: 120,
   diversionRelaxEnemyCount: 3,
   diversionOpportunityWeight: 0.7,
+  opportunisticRange: 180,
+  opportunisticProximityWeight: 0.8,
+  opportunisticUTurnFactor: 0,
+  enemyThreatPressureWeight: 1,
 
   lifeSeekRange: 600,
   mineralSeekRange: 600,

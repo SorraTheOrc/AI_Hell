@@ -14,6 +14,7 @@ import {
   BotWorldModel,
   buildBotWorld,
   buildPulseHazard,
+  computeThreatPressure,
   predictIncomingFire,
 } from './worldModel';
 import {
@@ -25,6 +26,7 @@ import {
   DEFAULT_THRUSTER_CONFIG,
   mineral,
 } from './testFixtures';
+import { COMPETENT_BOT_CONTENT } from './competent/content';
 import { enemyHazardKey, trackHazardVelocities } from './hazardVelocity';
 import { createBotMemory } from './memory';
 
@@ -146,6 +148,111 @@ describe('buildBotWorld', () => {
     // No re-derivation: the decision layer receives the exact snapshot player.
     expect(world.player).toEqual(snapshot.player);
     expect(world.player!.thruster).toEqual(DEFAULT_THRUSTER_CONFIG);
+  });
+});
+
+/**
+ * Enemy threat pressure (AH-0MWXMI93200916Z7 · AC3).
+ *
+ * The signal is a content-`threat`-weighted count of the live screen (plus a
+ * boss term), independent of the wave clock. These cases pin the empty screen,
+ * neutral and strong archetypes, the boss term, saturation/monotonicity, the
+ * asteroid partition and wave independence.
+ */
+describe('threat pressure (AH-0MWXMI93200916Z7)', () => {
+  const player = { x: 480, y: 270, vx: 0, vy: 0 };
+  const content = COMPETENT_BOT_CONTENT;
+  const worldOf = (enemies = [] as ReturnType<typeof enemy>[], extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+    buildBotWorld(
+      makeSnapshot({ player, enemies, ...extra }),
+      undefined,
+      content,
+    );
+
+  it('is zero on an empty screen', () => {
+    expect(worldOf().threatPressure).toBe(0);
+  });
+
+  it('rises with neutral-threat enemies up to saturation', () => {
+    const one = worldOf([enemy(200, 200, 'scout')]).threatPressure;
+    const two = worldOf([
+      enemy(200, 200, 'scout'),
+      enemy(300, 200, 'scout'),
+    ]).threatPressure;
+    const four = worldOf([
+      enemy(200, 200, 'scout'),
+      enemy(300, 200, 'scout'),
+      enemy(400, 200, 'scout'),
+      enemy(500, 200, 'scout'),
+    ]).threatPressure;
+    expect(one).toBeCloseTo(1 / 6);
+    expect(two).toBeCloseTo(2 / 6);
+    expect(four).toBeCloseTo(4 / 6);
+    expect(one).toBeLessThan(two);
+    expect(two).toBeLessThan(four);
+  });
+
+  it('weighs strong archetypes above neutral ones at equal count', () => {
+    const scouts = worldOf([
+      enemy(200, 200, 'scout'),
+      enemy(300, 200, 'scout'),
+    ]).threatPressure;
+    const tanks = worldOf([
+      enemy(200, 200, 'tank'),
+      enemy(300, 200, 'tank'),
+    ]).threatPressure;
+    // tank threat 1.4, scout threat 1.0 (COMPETENT_BOT_CONTENT).
+    expect(tanks).toBeGreaterThan(scouts);
+  });
+
+  it('saturates rather than exceeding 1 for a heavy screen', () => {
+    const tanks = Array.from({ length: 10 }, (_, i) =>
+      enemy(100 + i * 20, 200, 'tank'),
+    );
+    expect(worldOf(tanks).threatPressure).toBe(1);
+  });
+
+  it('adds a live boss as its own term and ignores a dead one', () => {
+    const live = worldOf([], { boss: { x: 480, y: 100, alive: true, phase: 1 } });
+    const dead = worldOf([], { boss: { x: 480, y: 100, alive: false, phase: 1 } });
+    expect(live.threatPressure).toBe(1);
+    expect(dead.threatPressure).toBe(0);
+  });
+
+  it('excludes asteroids from the threat-weighted screen', () => {
+    const asteroids = Array.from({ length: 6 }, (_, i) =>
+      enemy(100 + i * 20, 200, 'asteroid'),
+    );
+    expect(worldOf(asteroids).threatPressure).toBe(0);
+  });
+
+  it('is independent of the wave clock', () => {
+    const enemies = [enemy(200, 200, 'scout'), enemy(300, 200, 'scout')];
+    const early = worldOf(enemies, {
+      wave: { active: true, timeRemaining: 100, timeLimit: 100 },
+    });
+    const late = worldOf(enemies, {
+      wave: { active: true, timeRemaining: 5, timeLimit: 100 },
+    });
+    expect(early.threatPressure).toBeCloseTo(late.threatPressure);
+    expect(late.wavePressure).toBeGreaterThan(early.wavePressure);
+  });
+
+  it('is a pure function of its inputs', () => {
+    const enemies = [enemy(200, 200, 'diver')];
+    const a = computeThreatPressure(
+      enemies,
+      null,
+      content,
+      BOT_WORLD_TUNABLES,
+    );
+    const b = computeThreatPressure(
+      enemies,
+      null,
+      content,
+      BOT_WORLD_TUNABLES,
+    );
+    expect(a).toBe(b);
   });
 });
 

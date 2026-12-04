@@ -277,11 +277,13 @@ describe('arena mineral economy (AH-0MWT5CPPL009QZWE)', () => {
       expect(introduced).toBeGreaterThan(SKIRMISH_MINERAL_CAP);
     }
     // The measured kill-driven supply is a deterministic figure per seed, so
-    // pin it: ring 1 seed 1 banks 121 minerals from its wrecks (the kill-drop
+    // pin it: ring 1 seed 1 banks 114 minerals from its wrecks (the kill-drop
     // rule plus the absorbed counts that surviving hostiles swallowed before
-    // they died), ring 2 seed 2 banks 193. Never a harness constant.
-    expect(ring1.accounting.introduced).toBe(121);
-    expect(ring2.accounting.introduced).toBe(193);
+    // they died), ring 2 seed 2 banks 202. Never a harness constant. Re-measured
+    // when the opportunistic-collection change moved the competent bot's
+    // default decisions (AH-0MWXMI93200916Z7).
+    expect(ring1.accounting.introduced).toBe(114);
+    expect(ring2.accounting.introduced).toBe(202);
   }, ARENA_TIMEOUT_MS);
 
   it('records the kill-driven supply at each ring’s aggression-selected level', () => {

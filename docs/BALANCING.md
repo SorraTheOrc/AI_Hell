@@ -1430,10 +1430,13 @@ balance report.
   shipped game's kill-drop mineral economy and its hostile mineral **absorption**
   (AH-0MWT5CRJ600382MS / AH-0MWT5CSF8003CFQF), the same measurement re-read
   **27.80 min** (26.45–29.03) for ring 1 grind and **60.33 min** (52.92–69.72)
-  for ring 2 grind. Ring 1 sits **within-tolerance** of its window (above its
-  24-minute tolerance floor) and ring 2 now reads **in-window** (0.3 min above
-  its 60-minute floor); the windows, tolerances and per-hex budget are untouched
-  — see *Mineral supply: the modelled kill-drop economy* above and
+  for ring 2 grind. The opportunistic-collection change then moved the
+  competent bot's default decisions (AH-0MWXMI93200916Z7) and the pair
+  re-measured to **25.85 min** (23.95–27.33) and **55.61 min** (54.16–57.09).
+  Both rings now sit **within-tolerance** of their windows (ring 1 above its
+  24-minute tolerance floor; ring 2 4.4 min below its 60-minute floor, inside
+  its 12-minute tolerance); the windows, tolerances and per-hex budget are
+  untouched — see *Mineral supply: the modelled kill-drop economy* above and
   `docs/dev/ring-timing-baseline.json`.
 
   **Price ladder — re-baselined in place (AH-0MWWMIMI6000JZN7).** Promoting the

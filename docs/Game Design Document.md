@@ -4349,10 +4349,10 @@ Measured baseline (seeds 1–3, competent bot; artifact
 
 | Ring | Line | Total mean (min–max) | Losses | Budget |
 |---|---|---|---|---|
-| 1 (6 hexes) | grind | **27.8 min** (26.5–29.0) | 3.0 | 30–90 · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | **25.9 min** (24.0–27.3) | 3.0 | 30–90 · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | **10.2 min** (9.4–10.9) | 1.0 | ring not secured |
-| 2 (12 hexes) | grind | **60.3 min** (52.9–69.7) | 6.0 | 60–180 · **in-window** (AH-0MWFDQCFV007BZE5) |
-| 2 (12 hexes) | rush | **22.1 min** (19.1–24.4) | 1.0 | ring not secured |
+| 2 (12 hexes) | grind | **55.6 min** (54.2–57.1) | 6.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | rush | **21.6 min** (19.8–24.9) | 1.0 | ring not secured |
 
 The per-hex budget **5–15 minutes per deployment** (AH-0MWHU5AV800969NA)
 derives each ring's window from its hex count — ring 1, six hexes → **30–90 min**;
@@ -4366,12 +4366,14 @@ are captured and the firing tail is lost. The arena now also models the shipped
 game's **kill-drop mineral economy** (AH-0MWT5CRJ600382MS: every wreck pays
 salvage through the shared rule instead of the old fixed 18-point field), which
 shortens the firing tail, and hostile mineral **absorption** (AH-0MWT5CSF8003CFQF)
-re-drops the swallowed count, lifting both grind lines. Ring 1 grind **27.8 min**
-against its derived 30–90 window reads **`within-tolerance`** (2.2 min under the
-window floor, inside the 24-minute tolerance floor), and ring 2 grind **60.3
-min** against 60–180 reads **`in-window`** (0.3 min above the window floor) —
-verdicts computed by the harness from the producer's per-hex budget, never a
-re-word of the old window. Each
+re-drops the swallowed count, lifting both grind lines. Ring 1 grind **25.9 min**
+against its derived 30–90 window reads **`within-tolerance`** (4.1 min under the
+window floor, inside the 24-minute tolerance floor), and ring 2 grind **55.6
+min** against 60–180 reads **`within-tolerance`** (4.4 min under the window
+floor, inside its 12-minute tolerance) — verdicts computed by the harness from
+the producer's per-hex budget, never a re-word of the old window. The pair was
+re-measured when the opportunistic-collection change moved the competent bot's
+default decisions (AH-0MWXMI93200916Z7). Each
 ruling is recorded with
 its measured figure and re-ruled by its linked rebalancing item
 (**AH-0MWFDQ9EY004NO4X** ring 1, **AH-0MWFDQCFV007BZE5** ring 2). The headless
@@ -4403,11 +4405,11 @@ and ~0.11 (ring 2, 1.33 of 12). The after-figures below are **measured**.
 | Ring · line | Captures | Deposit per deployment (minerals / cores) | At the mini-boss checkpoint (per captured) | Mineral-eq per deployment |
 |---|---|---|---|---|
 | 1 grind (before) | 1.33 of 6 (22.2 %) | 4.0 / 0.22* | 18.0 / 1* | 26.2 |
-| 1 grind (after) | 9 of 18 (50.0 %) | **61.3 / 0.5** | **122.6 / 1.0** | **111.3** |
+| 1 grind (after) | 9 of 18 (50.0 %) | **63.7 / 0.5** | **127.4 / 1.0** | **113.7** |
 | 1 rush (before) | 0 of 1 | 0 / 0 | — | 0 |
 | 1 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 | 2 grind (before) | 1.33 of 12 (11.1 %) | 1.86 / 0.11* | 16.75 / 1* | 13.0 |
-| 2 grind (after) | 18 of 36 (50.0 %) | **65.6 / 0.5** | **131.1 / 1.0** | **115.6** |
+| 2 grind (after) | 18 of 36 (50.0 %) | **63.1 / 0.5** | **126.2 / 1.0** | **113.1** |
 | 2 rush (before) | 0.33 of 1 | 6.0 / 0.33* | 18.0 / 1* | 39.3 |
 | 2 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 
@@ -4418,13 +4420,15 @@ only — the unlock tree spends **both** currencies.
 The **verdict**: capture rate still beats the campaign slice (ring-1 grind
 22.2 % → 50.0 %; ring-2 grind 11.1 % → 50.0 %), so per-deployment **cores** rose.
 Per-deployment **minerals** rose far past the pre-pass-through 9.0 / 6.0 target
-(ring 1 61.3, ring 2 65.6): the headless arena now models the
+(ring 1 63.7, ring 2 63.1; re-measured when the opportunistic-collection change
+moved the competent bot's default decisions, AH-0MWXMI93200916Z7): the headless
+arena now models the
 **game-faithful kill-drop economy** (AH-0MWT5CRJ600382MS — no seeded mineral
 field in real-supply mode; every wreck pays salvage through the shared
 `src/core/mineralPayout.ts` rule) **and hostile mineral absorption**
 (AH-0MWT5CSF8003CFQF — a live non-asteroid hostile swallows the minerals it
-overlaps and the wreck re-drops that count), so a captured sortie banks **122.6
-(ring 1) / 131.1 (ring 2)** minerals at its mini-boss checkpoint instead of
+overlaps and the wreck re-drops that count), so a captured sortie banks **127.4
+(ring 1) / 126.2 (ring 2)** minerals at its mini-boss checkpoint instead of
 11.7 / 6.1 on the old fixed field. The audit follow-up's pass-through collection
 (AH-0MWJ1680Z001QYV2) and the ring's capture-progress aggression ramp
 (AH-0MWFDQ9EY004NO4X) still shape how much of that field the bot sweeps up, but
@@ -4433,14 +4437,14 @@ the supply is no longer a harness artefact.
 **The wider-seed confirmation and the ruling (AH-0MWT5CTCO009MJ24).** The same
 command over **twelve** seeds — four times the committed evidence set
 (`npm run ring-timing -- --one-level --seeds 12 --json`) — measures ring-1
-grind at **62.1** and ring-2 grind at **72.5** minerals per deployment, against
-61.3 / 65.6 on seeds 1–3: the wider set confirms the result and is the reason
-the figures are read as a range rather than a point (per-seed ring-1 range
-51.0–72.3, ring-2 55.7–99.0 minerals per deployment). Capture rate is the
-stable half of the comparison — ring 1 is **50.0 %** on every one of the twelve
-seeds, ring 2 **51.4 %** aggregate (six or seven of twelve per seed, 50.0–58.3 %)
-— so neither the income nor the capture conclusion is read out of three seeds'
-variance. Twelve seeds bound that spread while staying a roughly three-minute
+grind at **62.2** and ring-2 grind at **65.2** minerals per deployment, against
+63.7 / 63.1 on seeds 1–3: the wider set confirms the result (re-measured after
+the opportunistic-collection change, AH-0MWXMI93200916Z7) and is the reason the
+figures are read as a range rather than a point — the per-seed spread stays wide,
+especially on ring 2. Capture rate is the stable half of the comparison — ring 1
+is **50.0 %** on every one of the twelve seeds, ring 2 **52.1 %** aggregate (six
+or seven of twelve per seed, 50.0–58.3 %) — so neither the income nor the
+capture conclusion is read out of three seeds' variance. Twelve seeds bound that spread while staying a roughly three-minute
 run; the committed artifact deliberately stays on seeds 1–3 so the evidence set
 is quick to re-measure and the divergence guard is deterministic.
 
@@ -4450,8 +4454,8 @@ answered on the **supply** side: the gap closed when the arena modelled the
 game's kill-drop economy and hostile absorption, not through collection routing
 or capture rate. The measured **ceiling** is therefore not a collection or
 capture shortfall: the bot captures half its deployments on both rings, and
-the minerals it banks per captured sortie (122.6 / 131.1 on seeds 1–3, 124.2 /
-141.0 on the wider set) are what the field supplies. No economy-side change
+the minerals it banks per captured sortie (127.4 / 126.2 on seeds 1–3, 124.4 /
+125.3 on the wider set) are what the field supplies. No economy-side change
 (spawn/drop rate or capture rate) is made here — nothing in the measurement
 indicates a collection-side shortfall to correct. The remaining question, how
 much of the available field the bot's routing actually sweeps up, was reviewed
