@@ -53,9 +53,11 @@ import {
   ringAggressionBudget,
   runFrontierTick,
   weakenedAggression,
+  type FrontierTickOptions,
+  type FrontierTickRecord,
   type FrontierTuning,
 } from './hexDefence';
-import { createRingState } from './hexRing';
+import { areNeighbours, createRingState } from './hexRing';
 import {
   aggressionMapOf,
   aggressionScenario,
@@ -2234,5 +2236,442 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
     const before = JSON.stringify(payload);
     runFrontierTick(payload, { failedAttackHexId: RING_ONE_IDS[5] });
     expect(JSON.stringify(payload)).toBe(before);
+  });
+});
+
+/**
+ * Pre-emptive counter-push: defuse a queued attack by winning at its origin
+ * (AH-0MWR34J8G0023VTS, parent AH-0MWL7P5T50030229).
+ *
+ * **TEST-FIRST.** A **winning** deployment whose target is a queued attack's
+ * **natural pre-redistribution origin** cancels that attack inside the pure
+ * tick (parent Q2 = A / Q3 = A); a loss resolves exactly as today, including
+ * the shipped fair-origin re-origination (AH-0MWH3A87Z005LLOX); and with the
+ * transient inputs absent the tick stays byte-identical to today.
+ *
+ * The new-behaviour assertions are authored under Vitest's `it.fails` (the
+ * repo's red-before/green-after convention) so this suite stays green on
+ * pre-change HEAD while pinning the exact post-change contract; the defusal
+ * child (AH-0MWR34PFI008LYGQ) flips them back to `it` once the rule lands, and
+ * a leftover `it.fails` then fails loudly. The regression cases (a loss and the
+ * byte-identical fixture) are plain `it` because they must hold on both sides.
+ *
+ * ## Pinned contract (the defusal child must match exactly)
+ *
+ * - `FrontierTickOptions.deploymentWon?: boolean` — transient, defaults
+ *   `false`, never persisted.
+ * - `FrontierTickRecord.defusals?: readonly { hexId, originId, force }[]` —
+ *   additive and **omitted when empty** (the `weakenedHex` precedent), so an
+ *   ordinary tick's record stays deep-equal to the pre-change fixture.
+ * - The defusal origin is derived from the **input** payload via the shipped
+ *   `attackingNeighbour` with **no** exclusion; the check consumes no seeded
+ *   draw.
+ */
+
+/** One cancelled attack, as the tick's record carries it. */
+interface DefusalRecord {
+  /** The hex the attack would have hit. */
+  readonly hexId: string;
+  /** The struck hex the attack would have launched from. */
+  readonly originId: string;
+  /** The force that never launched. */
+  readonly force: number;
+}
+
+/** The record shape this test-first item pins (the shipped fields plus one). */
+type DefusalAwareRecord = FrontierTickRecord & {
+  readonly defusals?: readonly DefusalRecord[];
+};
+
+/** The tick options this test-first item pins (the shipped options plus one). */
+type DeploymentAwareOptions = FrontierTickOptions & {
+  readonly deploymentWon?: boolean;
+};
+
+/** The record's defusal entries (absent → none). */
+function defusalsOf(record: FrontierTickRecord): readonly DefusalRecord[] {
+  return (record as DefusalAwareRecord).defusals ?? [];
+}
+
+/**
+ * Runs a tick through a seam that accepts the pinned `deploymentWon` option, so
+ * the object literal is type-checked against this item's contract rather than
+ * the shipped options type.
+ */
+function runDeploymentTick(
+  payload: HangarWarPayload,
+  options: DeploymentAwareOptions = {},
+): ReturnType<typeof runFrontierTick> {
+  return runFrontierTick(payload, options);
+}
+
+/** A tick that never opens a new front, so only the queue can attack. */
+const DEFUSAL_TUNING: FrontierTuning = Object.freeze({
+  ...NO_JITTER,
+  attackChancePercent: 0,
+});
+
+/**
+ * A ring-1 payload with `targetId` held (rating 0, so any resolved queued
+ * attack would take it) and every other hex unheld. One neighbour carries
+ * aggression 9, so the shipped `attackingNeighbour` names it as the natural
+ * origin; the queue carries a force that would fall.
+ */
+function queuedAttackRing(
+  targetId: string,
+  options: { force?: number } = {},
+): { payload: HangarWarPayload; deploymentId: string } {
+  const hexes = ringOne();
+  for (const hex of hexes) {
+    hex.aggression = 0;
+    hex.held = false;
+    hex.defender = null;
+    hex.bossDefeated = false;
+  }
+  hold(hexes, targetId, 0);
+  const target = hexes.find((hex) => hex.id === targetId)!;
+  const deployment = hexes.find(
+    (hex) => hex.id !== targetId && areNeighbours(target, hex),
+  )!;
+  deployment.aggression = 9;
+  const payload = payloadWith(hexes, {
+    pendingAttacks: [{ hexId: targetId, force: options.force ?? 100 }],
+  });
+  return { payload, deploymentId: deployment.id };
+}
+
+describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J8G0023VTS)', () => {
+  it.fails('defuses a queued attack when the deployment wins at its natural origin', () => {
+    const targetId = RING_ONE_IDS[0];
+    const { payload, deploymentId } = queuedAttackRing(targetId);
+    const clock = createFrontierClock(payload.seed, 4);
+
+    // The natural origin is the stored payload's answer, before redistribution.
+    expect(
+      attackingNeighbour(hexOf(payload, targetId), payload.ring.hexes)?.id,
+    ).toBe(deploymentId);
+
+    // Sanity: with no defusal this queue takes the hex on this tick.
+    const resolved = runFrontierTick(payload, { clock, tuning: DEFUSAL_TUNING });
+    expect(resolved.record.attacks).toHaveLength(1);
+    expect(resolved.record.attacks[0].outcome).toBe('fell');
+    expect(hexOf(resolved.payload, targetId).held).toBe(false);
+
+    // Striking first cancels it outright.
+    const result = runDeploymentTick(payload, {
+      clock,
+      tuning: DEFUSAL_TUNING,
+      playerAttackingHexId: deploymentId,
+      deploymentWon: true,
+    });
+    // No HexDefenceRecord for the attacked hex — its defence is not resolved.
+    expect(result.record.attacks).toEqual([]);
+    // The queue is consumed, exactly as today.
+    expect(result.payload.pendingAttacks).toEqual([]);
+    // The hex is untouched, defender included.
+    expect(hexOf(result.payload, targetId).held).toBe(true);
+    expect(hexOf(result.payload, targetId).defender).not.toBeNull();
+    // The cancellation is recorded for the report, with the record's own ids.
+    expect(defusalsOf(result.record)).toEqual([
+      { hexId: targetId, originId: deploymentId, force: 100 },
+    ]);
+  });
+
+  it('resolves a queued attack exactly as today when the deployment loses at its origin', () => {
+    const targetId = RING_ONE_IDS[0];
+    const { payload, deploymentId } = queuedAttackRing(targetId);
+    const clock = createFrontierClock(payload.seed, 4);
+
+    const result = runDeploymentTick(payload, {
+      clock,
+      tuning: DEFUSAL_TUNING,
+      playerAttackingHexId: deploymentId,
+      deploymentWon: false,
+    });
+
+    // The shipped fair-origin rule re-originates from the next neighbour.
+    const expected = attackingNeighbour(
+      hexOf(result.payload, targetId),
+      result.payload.ring.hexes,
+      [deploymentId],
+    );
+    expect(expected).not.toBeNull();
+    expect(result.record.attacks).toHaveLength(1);
+    expect(result.record.attacks[0].hexId).toBe(targetId);
+    expect(result.record.attacks[0].attackerOriginId).toBe(expected!.id);
+    expect(result.record.attacks[0].attackerOriginId).not.toBe(deploymentId);
+    expect(result.record.attacks[0].source).toBe('pending');
+    // Nothing was defused.
+    expect(defusalsOf(result.record)).toEqual([]);
+  });
+
+  it('never defuses a winning deployment that is not the natural origin', () => {
+    const targetId = RING_ONE_IDS[0];
+    const { payload, deploymentId } = queuedAttackRing(targetId);
+    const target = hexOf(payload, targetId);
+    // A second unheld neighbour, which is not the natural origin.
+    const other = payload.ring.hexes.find(
+      (hex) =>
+        hex.id !== deploymentId && !hex.held && areNeighbours(target, hex),
+    )!;
+
+    const result = runDeploymentTick(payload, {
+      clock: createFrontierClock(payload.seed, 4),
+      tuning: DEFUSAL_TUNING,
+      playerAttackingHexId: other.id,
+      deploymentWon: true,
+    });
+
+    // The natural origin still launches the attack; nothing was cancelled.
+    expect(result.record.attacks).toHaveLength(1);
+    expect(result.record.attacks[0].attackerOriginId).toBe(deploymentId);
+    expect(defusalsOf(result.record)).toEqual([]);
+    expect(result.payload.pendingAttacks).toEqual([]);
+  });
+
+  it.fails('replays a defusal identically for the same inputs', () => {
+    const targetId = RING_ONE_IDS[0];
+    const { payload, deploymentId } = queuedAttackRing(targetId);
+    const options: DeploymentAwareOptions = {
+      clock: createFrontierClock(payload.seed, 4),
+      tuning: DEFUSAL_TUNING,
+      playerAttackingHexId: deploymentId,
+      deploymentWon: true,
+    };
+
+    const first = runFrontierTick(payload, options);
+    const second = runFrontierTick(payload, options);
+
+    expect(second.payload).toEqual(first.payload);
+    expect(second.clock).toEqual(first.clock);
+    expect(second.record).toEqual(first.record);
+    expect(defusalsOf(first.record)).toHaveLength(1);
+  });
+
+  it.fails('consumes no seeded draw when it defuses an attack', () => {
+    const targetId = RING_ONE_IDS[0];
+    const { payload, deploymentId } = queuedAttackRing(targetId);
+    // The control is the same ring with the queue removed. Both ticks end with
+    // no resolved attack, so both reach the shipped 70 % frontier draw with the
+    // same RNG state — unless the defusal check consumed a draw.
+    const control: HangarWarPayload = { ...payload, pendingAttacks: [] };
+
+    let chosen: {
+      clock: ReturnType<typeof createFrontierClock>;
+      result: ReturnType<typeof runFrontierTick>;
+    } | null = null;
+    for (let tick = 0; tick < 40; tick += 1) {
+      const clock = createFrontierClock(payload.seed, tick);
+      const result = runFrontierTick(control, {
+        clock,
+        tuning: DEFAULT_FRONTIER_TUNING,
+      });
+      if (result.record.attacks.length > 0) {
+        chosen = { clock, result };
+        break;
+      }
+    }
+    // The chosen tick proves the frontier draw passed (an attack was opened).
+    expect(chosen).not.toBeNull();
+
+    const defused = runDeploymentTick(payload, {
+      clock: chosen!.clock,
+      tuning: DEFAULT_FRONTIER_TUNING,
+      playerAttackingHexId: deploymentId,
+      deploymentWon: true,
+    });
+
+    expect(defusalsOf(defused.record)).toHaveLength(1);
+    // The draw after the defusal is the draw without it: same payload, clock
+    // and frontier attack.
+    expect(defused.payload).toEqual(chosen!.result.payload);
+    expect(defused.clock).toEqual(chosen!.result.clock);
+    expect(defused.record.attacks).toEqual(chosen!.result.record.attacks);
+  });
+});
+
+/**
+ * The pre-change tick snapshot (captured from `dev` before this item, so the
+ * regression is self-contained and independent of the authored ring data).
+ *
+ * The synthetic three-hex ring is deliberately literal: a held `hex-a` at
+ * aggression 3, an unheld `hex-b` at 2 (its only neighbour, so the frontier's
+ * attack origin) and an unheld `hex-c` at 1. The default tuning is used, so
+ * the snapshot exercises the seeded redistribution, the 70 % attack-chance
+ * draw, the frontier target pick and the bounded jitter — every stream whose
+ * order a defusal must not disturb.
+ *
+ * `RECORD` carries **no** `defusals` key: the field is additive and omitted
+ * when empty (the `weakenedHex` precedent), so an ordinary tick stays
+ * byte-identical to today.
+ */
+const REGRESSION_INPUT: HangarWarPayload = {
+  version: 1,
+  seed: 424242,
+  hangar: {
+    bankedMinerals: 120,
+    bankedCores: 1,
+    unlockedHulls: ['hull-1'],
+    unlockedWeapons: ['spread'],
+    ownedModifiers: [],
+    activeHull: 'hull-1',
+    activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
+  },
+  ring: {
+    ringIndex: 1,
+    hexes: [
+      {
+        id: 'hex-a',
+        q: 1,
+        r: 0,
+        held: true,
+        aggression: 3,
+        defender: { hullId: 'hull-1', defenceRating: 2, bankedMinerals: 5 },
+        bossDefeated: true,
+        grantedWeapon: null,
+      },
+      {
+        id: 'hex-b',
+        q: 0,
+        r: 1,
+        held: false,
+        aggression: 2,
+        defender: null,
+        bossDefeated: false,
+        grantedWeapon: null,
+      },
+      {
+        id: 'hex-c',
+        q: -1,
+        r: 1,
+        held: false,
+        aggression: 1,
+        defender: null,
+        bossDefeated: false,
+        grantedWeapon: null,
+      },
+    ],
+  },
+  pendingAttacks: [],
+  bestScore: 0,
+};
+
+const REGRESSION_CLOCK = { seed: 424242, tick: 1 };
+
+const REGRESSION_PAYLOAD: HangarWarPayload = {
+  version: 1,
+  seed: 424242,
+  hangar: {
+    bankedMinerals: 120,
+    bankedCores: 1,
+    unlockedHulls: ['hull-1'],
+    unlockedWeapons: ['spread'],
+    ownedModifiers: [],
+    activeHull: 'hull-1',
+    activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
+  },
+  ring: {
+    ringIndex: 1,
+    hexes: [
+      {
+        id: 'hex-a',
+        q: 1,
+        r: 0,
+        held: false,
+        aggression: 2,
+        defender: null,
+        bossDefeated: true,
+        grantedWeapon: null,
+      },
+      {
+        id: 'hex-b',
+        q: 0,
+        r: 1,
+        held: false,
+        aggression: 2,
+        defender: null,
+        bossDefeated: false,
+        grantedWeapon: null,
+      },
+      {
+        id: 'hex-c',
+        q: -1,
+        r: 1,
+        held: false,
+        aggression: 2,
+        defender: null,
+        bossDefeated: false,
+        grantedWeapon: null,
+      },
+    ],
+  },
+  pendingAttacks: [],
+  bestScore: 0,
+  frontierTick: 1,
+};
+
+const REGRESSION_RECORD = {
+  tick: 0,
+  playerStrength: 2,
+  aggressionBudget: 6,
+  beatableCeiling: 2,
+  deltas: [
+    { hexId: 'hex-a', from: 3, to: 2, delta: -1 },
+    { hexId: 'hex-c', from: 1, to: 2, delta: 1 },
+  ],
+  rose: 1,
+  fell: 1,
+  hexIncome: 0,
+  attacks: [
+    {
+      outcome: 'fell',
+      defenderRating: 2,
+      effectiveDefenderRating: 2,
+      skillBonusTotal: 0,
+      appliedSkills: [],
+      attackingForce: 4,
+      aggression: 2,
+      aggressionMultiplierPercent: 130,
+      jitterPercent: -9,
+      attackStrength: 5,
+      margin: -3,
+      hexId: 'hex-a',
+      attackerOriginId: 'hex-b',
+      attackerOrigin: { q: 0, r: 1 },
+      attackerType: null,
+      source: 'frontier',
+    },
+  ],
+};
+
+describe('runFrontierTick — byte-identical no-change regression (AH-0MWR34J8G0023VTS)', () => {
+  it('reproduces the pre-change payload, clock and record exactly', () => {
+    const result = runFrontierTick(REGRESSION_INPUT, {
+      clock: createFrontierClock(REGRESSION_INPUT.seed, 0),
+    });
+
+    expect(result).toEqual({
+      payload: REGRESSION_PAYLOAD,
+      clock: REGRESSION_CLOCK,
+      record: REGRESSION_RECORD,
+    });
+  });
+
+  it('is unchanged when the transient inputs default to today', () => {
+    const clock = createFrontierClock(REGRESSION_INPUT.seed, 0);
+    const baseline = runFrontierTick(REGRESSION_INPUT, { clock });
+
+    // Omitted, `deploymentWon: false` and `playerAttackingHexId: null` are the
+    // same tick: the new inputs are transient and defaulted off.
+    expect(
+      runDeploymentTick(REGRESSION_INPUT, {
+        clock,
+        playerAttackingHexId: null,
+        deploymentWon: false,
+      }),
+    ).toEqual(baseline);
+    expect(
+      runDeploymentTick(REGRESSION_INPUT, { clock, deploymentWon: false }),
+    ).toEqual(baseline);
   });
 });

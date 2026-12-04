@@ -25,7 +25,7 @@ import {
   ASSAULT_REPELLED_HEADLINE,
   buildDefenceReport,
 } from './defenceReport';
-import { createRingState, generateRing } from './hexRing';
+import { areNeighbours, createRingState, generateRing } from './hexRing';
 import { MATCHUP_GLYPHS } from './hexMatchup';
 import {
   CONTROLS_HEADING,
@@ -45,6 +45,7 @@ import {
   pickAttractHex,
   type BuildHexMapOptions,
   type HexMapModel,
+  type HexPendingAttackIntel,
 } from './hexIntel';
 import type { HangarWarPayload, HexState, PendingAttack } from './types';
 import {
@@ -55,6 +56,7 @@ import { VALID_HANGAR_WAR_PAYLOAD } from './fixtures';
 import { createHangarWarRng } from './rng';
 import {
   DEFAULT_FRONTIER_TUNING,
+  attackingNeighbour,
   resolveHangarAssault,
   runFrontierTick,
   type FrontierTickRecord,
@@ -1516,5 +1518,172 @@ describe('map section headings', () => {
     const model = buildHexMapModel(payload, {});
 
     expect(model.title).toBe(HEX_MAP_TITLE);
+  });
+});
+
+/**
+ * The pending attack's origin and the strike-or-hold trade
+ * (AH-0MWR34J8G0023VTS, parent AH-0MWL7P5T50030229).
+ *
+ * **TEST-FIRST.** The map must publish a queued attack's **origin before the
+ * player commits**: `HexPendingAttackIntel` gains `originId` and
+ * `originAggression`, derived by the shipped `attackingNeighbour(target,
+ * payload.ring.hexes)` on the **stored pre-redistribution** payload with **no**
+ * origin exclusion (parent Q3 = A), and the `PENDING ATTACK` panel states the
+ * trade so "strike first" versus "reinforce and hold" is a real choice.
+ *
+ * The assertions are authored under Vitest's `it.fails` (the repo's
+ * red-before/green-after convention, e.g. the arrow suite above) so this suite
+ * stays green on pre-change HEAD while pinning the exact post-change contract;
+ * the intel child (AH-0MWR34OO7008ES8N) flips them back to `it` once the fields
+ * land, and a leftover `it.fails` then fails loudly.
+ *
+ * ## Pinned contract (the intel child must match exactly)
+ *
+ * - `HexPendingAttackIntel.originId: string | null` and
+ *   `originAggression: number | null` — the natural unheld neighbour from the
+ *   stored ring and its stored aggression; both `null` when the target has no
+ *   unheld neighbour. Nothing is persisted (the origin is derived).
+ * - The shipped `PENDING ATTACK: <strength> vs <rating> · <HOLDS|FALLS>` line
+ *   stays, and one trade line follows it:
+ *   `STRIKE FIRST AT <originId> (AGG <originAggression>) — OR HOLD <targetId> · FORCE <force> · MARGIN <margin>`
+ *   where every number is the already-published `previewDefence` figure (no
+ *   scene-local arithmetic, no second copy of the resolver's formula).
+ * - The derivation is pure: it consumes no seeded draw, never mutates the
+ *   payload and is deterministic for a fixed payload.
+ */
+
+/** The origin fields this test-first item pins on the shipped intel. */
+type PendingAttackIntelWithOrigin = HexPendingAttackIntel & {
+  readonly originId?: string | null;
+  readonly originAggression?: number | null;
+};
+
+describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G0023VTS)', () => {
+  /** The target's first ring-1 neighbour in generation order (stable). */
+  function neighbourOf(payload: HangarWarPayload, targetId: string): string {
+    const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+    const neighbour = payload.ring.hexes.find(
+      (hex) => hex.id !== targetId && areNeighbours(target, hex),
+    );
+    if (!neighbour) throw new Error(`no ring neighbour for ${targetId}`);
+    return neighbour.id;
+  }
+
+  /**
+   * A ring-1 payload with `targetId` held (rating 2, aggression 3), one
+   * neighbour at aggression 9 (the natural origin) and every other hex at 0,
+   * plus a queued force of 9 against the target.
+   */
+  function originScenario(targetId = 'hex-r1-1'): {
+    payload: HangarWarPayload;
+    targetId: string;
+    originId: string;
+    originAggression: number;
+  } {
+    const payload = clone(ringPayload(1));
+    const originId = neighbourOf(payload, targetId);
+    const originAggression = 9;
+    for (const hex of payload.ring.hexes) hex.aggression = 0;
+    const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+    target.aggression = 3;
+    target.held = true;
+    target.bossDefeated = true;
+    target.defender = {
+      hullId: DEFAULT_HULL_ID,
+      defenceRating: 2,
+      bankedMinerals: 0,
+    };
+    payload.ring.hexes.find((hex) => hex.id === originId)!.aggression =
+      originAggression;
+    payload.pendingAttacks = [{ hexId: targetId, force: 9 }];
+    return { payload, targetId, originId, originAggression };
+  }
+
+  /** The published pending-attack intel for `targetId`. */
+  function pendingOf(
+    payload: HangarWarPayload,
+    targetId: string,
+  ): PendingAttackIntelWithOrigin | null {
+    const intel = buildHexMapModel(payload).hexes.find(
+      (hex) => hex.id === targetId,
+    )!;
+    return intel.pendingAttack as PendingAttackIntelWithOrigin | null;
+  }
+
+  it.fails('publishes the stored natural origin id and its aggression', () => {
+    const { payload, targetId, originId, originAggression } = originScenario();
+    const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+
+    // The expectation is the shipped helper's answer on the stored payload:
+    // no exclusion, pre-redistribution (parent Q3 = A).
+    const natural = attackingNeighbour(target, payload.ring.hexes);
+    expect(natural?.id).toBe(originId);
+
+    const pending = pendingOf(payload, targetId);
+    expect(pending?.originId).toBe(natural!.id);
+    expect(pending?.originAggression).toBe(originAggression);
+    // ... and it is the neighbour's stored aggression, not the target's.
+    expect(pending?.originAggression).not.toBe(target.aggression);
+  });
+
+  it.fails('publishes a null origin when the target has no unheld neighbour', () => {
+    const payload = secured(ringPayload(1));
+    payload.pendingAttacks = [{ hexId: 'hex-r1-1', force: 9 }];
+    const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+
+    // A fully held ring has no unheld neighbour to launch from.
+    expect(attackingNeighbour(target, payload.ring.hexes)).toBeNull();
+
+    const pending = pendingOf(payload, 'hex-r1-1');
+    expect(pending).not.toBeNull();
+    expect(pending?.originId).toBeNull();
+    expect(pending?.originAggression).toBeNull();
+  });
+
+  it.fails('publishes the full PENDING ATTACK panel: origin, aggression, force, rating and margin', () => {
+    const { payload, targetId, originId, originAggression } = originScenario();
+    const intel = buildHexMapModel(payload).hexes.find(
+      (hex) => hex.id === targetId,
+    )!;
+    const pending = intel.pendingAttack as PendingAttackIntelWithOrigin | null;
+    const resolution = pending!.resolution!;
+    const lines = intel.label.split('\n');
+
+    // The shipped line stays: the preview's attack strength, the defender
+    // rating it faced and the outcome.
+    expect(lines).toContain(
+      `PENDING ATTACK: ${resolution.attackStrength} vs ${
+        resolution.defenderRating
+      } · ${resolution.outcome === 'held' ? 'HOLDS' : 'FALLS'}`,
+    );
+    // ... and one trade line follows it, naming every published number.
+    expect(lines).toContain(
+      `STRIKE FIRST AT ${originId} (AGG ${originAggression}) — OR HOLD ${targetId} · FORCE ${pending!.force} · MARGIN ${resolution.margin}`,
+    );
+  });
+
+  it.fails('derives the origin without consuming a seeded draw and stays deterministic', () => {
+    const { payload, targetId, originId } = originScenario();
+    const snapshot = clone(payload);
+    const stream = createHangarWarRng(99);
+    const firstDraw = stream.nextInt(1_000_000);
+
+    const firstModel = buildHexMapModel(payload);
+    const secondDraw = stream.nextInt(1_000_000);
+
+    // The derivation consumed nothing from the seeded stream.
+    const control = createHangarWarRng(99);
+    expect(control.nextInt(1_000_000)).toBe(firstDraw);
+    expect(control.nextInt(1_000_000)).toBe(secondDraw);
+    // ... never mutated the stored payload ...
+    expect(payload).toEqual(snapshot);
+    // ... and a second build is deep-equal (pure and deterministic).
+    expect(buildHexMapModel(payload)).toEqual(firstModel);
+
+    const intel = firstModel.hexes.find((hex) => hex.id === targetId)!;
+    expect(
+      (intel.pendingAttack as PendingAttackIntelWithOrigin | null)?.originId,
+    ).toBe(originId);
   });
 });

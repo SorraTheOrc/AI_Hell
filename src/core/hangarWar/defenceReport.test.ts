@@ -22,6 +22,7 @@ import {
   buildDefenceReport,
   retakeTargetHex,
   retakeTargetIsAnswerable,
+  type DefenceReportModel,
 } from './defenceReport';
 import {
   DEFAULT_FRONTIER_TUNING,
@@ -942,5 +943,125 @@ describe('buildDefenceReport — the weakened hex announcement (AH-0MX2J3W6Z001X
     );
 
     expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 5 → 0');
+  });
+});
+
+/**
+ * The defusal announcement after a winning counter-push
+ * (AH-0MWR34J8G0023VTS, parent AH-0MWL7P5T50030229).
+ *
+ * **TEST-FIRST.** A defused attack must be reported, not silently dropped: the
+ * player should read that striking first worked. The tick records each
+ * cancellation on `FrontierTickRecord.defusals` (child AH-0MWR34PFI008LYGQ),
+ * and the report builds one `defusalLine` from those entries — the
+ * `hexIncomeLine`/`weakenedLine` precedent, not a renderer-local rule. A
+ * record with no defusal carries `null`, so every ordinary report stays
+ * unchanged.
+ *
+ * The assertions are authored under Vitest's `it.fails` (the repo's
+ * red-before/green-after convention) so this suite stays green on pre-change
+ * HEAD while pinning the exact post-change contract; the announcement child
+ * (AH-0MWR34Q6R002JZPP) flips them back to `it` once the field lands, and a
+ * leftover `it.fails` then fails loudly.
+ *
+ * ## Pinned contract (the announcement child must match exactly)
+ *
+ * - `DefenceReportModel.defusalLine: string | null`.
+ * - One line names each defusal, `DEFUSED: struck first at <originId> — the
+ *   attack on <hexId> never launched`, joined by ` · ` for multiple entries.
+ * - Identical entries are de-duplicated, and the line is built from the
+ *   record, never re-derived from the payload.
+ * - `null` for a record with no defusal.
+ */
+
+/** One cancelled attack, as the tick's record carries it. */
+interface DefusalRecord {
+  /** The hex the attack would have hit. */
+  readonly hexId: string;
+  /** The struck hex the attack would have launched from. */
+  readonly originId: string;
+  /** The force that never launched. */
+  readonly force: number;
+}
+
+/** The record shape this test-first item pins (the shipped fields plus one). */
+type DefusalAwareRecord = FrontierTickRecord & {
+  readonly defusals?: readonly DefusalRecord[];
+};
+
+/** The report model shape this test-first item pins (the shipped fields plus one). */
+type DefusalAwareModel = DefenceReportModel & {
+  readonly defusalLine?: string | null;
+};
+
+/** A tick record carrying the given defusals. */
+function makeDefusalRecord(
+  defusals: readonly DefusalRecord[],
+  overrides: Partial<FrontierTickRecord> = {},
+): FrontierTickRecord {
+  return { ...makeRecord([], overrides), defusals } as DefusalAwareRecord;
+}
+
+/** The report model for a record, read through the pinned field. */
+function buildDefusalReport(record: FrontierTickRecord): DefusalAwareModel {
+  return buildDefenceReport(makePayload(), record) as DefusalAwareModel;
+}
+
+describe('buildDefenceReport — the defusal announcement (AH-0MWR34J8G0023VTS)', () => {
+  it.fails('names the struck origin and the hex the attack never hit', () => {
+    const model = buildDefusalReport(
+      makeDefusalRecord([
+        { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+      ]),
+    );
+
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+    );
+  });
+
+  it.fails('carries no line for an ordinary record', () => {
+    const model = buildDefusalReport(makeRecord([]));
+
+    expect(model.defusalLine).toBeNull();
+  });
+
+  it.fails('names every defusal in one line without duplicating a hex', () => {
+    const model = buildDefusalReport(
+      makeDefusalRecord([
+        { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+        { hexId: 'hex-held-2', originId: 'hex-frontier-2', force: 6 },
+        // An identical repeat must not be announced twice.
+        { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+      ]),
+    );
+
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched · ' +
+        'struck first at hex-frontier-2 — the attack on hex-held-2 never launched',
+    );
+  });
+
+  it.fails('builds the line from the record, not from the payload', () => {
+    // The payload's ids are deliberately different from the record's, so a
+    // line re-derived from the ring would fail loudly.
+    const model = buildDefenceReport(
+      makePayload({
+        ring: {
+          ringIndex: 1,
+          hexes: [
+            hex('hex-held', 1, 0, { held: true, aggression: 3 }),
+            hex('hex-frontier', 0, 1, { aggression: 2 }),
+          ],
+        },
+      }),
+      makeDefusalRecord([
+        { hexId: 'record-target', originId: 'record-origin', force: 11 },
+      ]),
+    ) as DefusalAwareModel;
+
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at record-origin — the attack on record-target never launched',
+    );
   });
 });
