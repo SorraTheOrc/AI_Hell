@@ -77,6 +77,36 @@ export const OTIO_SCHEMA_LABELS = Object.freeze({
 /** The tool that produced a document, recorded at `metadata.vidc.generator`. */
 export const OTIO_GENERATOR = 'ai-hell/capture:promo intensity arc';
 
+/**
+ * The document-relative basename of the pure-black filler clip every
+ * dip-to-black junction references (AH-0MX8097QJ005LUUV).
+ *
+ * `vidc` has no native fade-to-black with a hold: its transition kinds
+ * (`cut | fade | dissolve | wipe | zoom | glitch`) all overlap two clips. The
+ * writer therefore composes the dip-to-black from a black filler clip joined to
+ * its neighbours by a `fade` on **each** side — the cross-dissolve *with black*
+ * reads as a fade-out/fade-in and the filler's untouched middle supplies the
+ * hold (recorded structure, AH-0MX8091QB005Q5YC).
+ *
+ * The render pipeline generates the media at this name next to the document
+ * (an `.otio` resolves every `target_url` against its own directory) and the
+ * default capture pattern excludes it, so it is never mistaken for footage.
+ */
+export const BLACK_FILLER_BASENAME = 'promo-black.webm';
+
+/**
+ * The black source's own length, in seconds — the committed
+ * `public/assets/promo/black-filler.webm` asset the render pipeline copies next
+ * to the document.
+ *
+ * `vidc` renders a clip whose `source_range` equals its `available_range`
+ * untrimmed, so the filler is always trimmed from this longer black source to
+ * carry explicit bounds. A junction that would not fit inside it is rejected
+ * (`dipToBlackGeometry` throws) rather than emitting a clip that references
+ * frames the media does not have.
+ */
+export const BLACK_FILLER_SOURCE_SECONDS = 10;
+
 /** Thrown when a document cannot be built faithfully (bad plan or bad options). */
 export class OtioWriteError extends Error {
   /** @param {string} message */
@@ -171,6 +201,56 @@ export function defaultClipFileName(window) {
   return `${stem}.webm`;
 }
 
+/**
+ * The frame-exact geometry of one dip-to-black junction at `rate`.
+ *
+ * A junction is a fade out, a hold on pure black and a fade in. Because the two
+ * fades overlap the **black filler clip**, the filler must be
+ * `2 × fade + hold` frames long: the fades consume `2 × fade` of it, leaving
+ * `hold` frames of untouched black on screen. The filler is trimmed from a
+ * longer black source so `source_range !== available_range` and `vidc` applies
+ * the trim (AH-0MX8091QB005Q5YC).
+ *
+ * The shipped config snaps to whole frames at 30 fps: `fadeFrames` 10
+ * (333 ms), `holdFrames` 8 (a 250 ms hold rounds to 8 frames), `fillerFrames`
+ * 28 and a 300-frame (10 s) black source. The filler must fit inside the black
+ * source's `available_range`, trimmed by at least one frame so `vidc` applies
+ * the trim; an over-long junction throws rather than referencing frames the
+ * media does not have.
+ *
+ * @param {import('./intensity-arc.mjs').IntensityArcConfig} [config]
+ * @param {number} [rate]
+ * @returns {{ fadeFrames: number, holdFrames: number, fillerFrames: number, blackSourceFrames: number, fadeSeconds: number, holdSeconds: number, fillerSeconds: number, blackSourceSeconds: number }}
+ */
+export function dipToBlackGeometry(
+  config = DEFAULT_INTENSITY_ARC_CONFIG,
+  rate = DEFAULT_OTIO_RATE,
+) {
+  assertRate(rate);
+  const fadeFrames = Math.max(0, Math.round(Number(config.fadeSeconds) * rate));
+  const holdFrames = Math.max(0, Math.round(Number(config.holdSeconds) * rate));
+  const fillerFrames = holdFrames + 2 * fadeFrames;
+  const blackSourceFrames = Math.round(BLACK_FILLER_SOURCE_SECONDS * rate);
+  if (fillerFrames >= blackSourceFrames) {
+    throw new OtioWriteError(
+      `A dip-to-black junction of ${fillerFrames} frame(s) (2 × ${fadeFrames} fade + ` +
+        `${holdFrames} hold at ${rate} fps) does not fit inside the ` +
+        `${blackSourceFrames}-frame (${BLACK_FILLER_SOURCE_SECONDS} s) black filler ` +
+        `source; lower --fade-duration / --hold-duration.`,
+    );
+  }
+  return {
+    fadeFrames,
+    holdFrames,
+    fillerFrames,
+    blackSourceFrames,
+    fadeSeconds: fadeFrames / rate,
+    holdSeconds: holdFrames / rate,
+    fillerSeconds: fillerFrames / rate,
+    blackSourceSeconds: blackSourceFrames / rate,
+  };
+}
+
 /** A `RationalTime.1` value at `rate` frames per second. */
 function rationalTime(value, rate) {
   return {
@@ -190,28 +270,74 @@ function timeRange(startFrames, durationFrames, rate) {
 }
 
 /**
- * A `dissolve` transition joining two consecutive clips over *fadeFrames*.
+ * A `fade` transition of `fadeFrames` frames — one side of a dip-to-black.
  *
  * A transition's length is the sum of its offsets, and `vidc` gives any odd
  * frame to the incoming clip (`src/commands/transition.ts`), so the split is
- * mirrored here rather than re-derived. A declared transition is the only way
- * a document source asks `vidc` for an overlap: with a timeline source the
- * render-time `--fade-duration` is not consulted, so a zero-length `Cut` would
- * render a hard cut and discard the planner's fade compensation
- * (AH-0MX6DN1KH003XTW6).
+ * mirrored here rather than re-derived. A declared transition is the only way a
+ * document source asks `vidc` for an overlap: with a timeline source the
+ * render-time `--fade-duration` is not consulted, so the dip-to-black must be
+ * declared in the document (AH-0MX6DN1KH003XTW6, AH-0MX8097QJ005LUUV).
  */
-function dissolveTransition(fadeFrames, rate) {
+function fadeTransition(fadeFrames, rate) {
   const inFrames = Math.floor(fadeFrames / 2);
   return {
     OTIO_SCHEMA: OTIO_SCHEMA_LABELS.transition,
     metadata: {},
-    name: 'dissolve',
+    name: 'fade',
     effects: [],
     markers: [],
     enabled: true,
-    transition_type: 'dissolve',
+    transition_type: 'fade',
     in_offset: rationalTime(inFrames, rate),
     out_offset: rationalTime(fadeFrames - inFrames, rate),
+  };
+}
+
+/**
+ * One pure-black filler `Clip.1`: the visible-black hold between two fades.
+ *
+ * Its `source_range` is the junction's filler length and its
+ * `available_range` the (longer) generated black source, so `vidc` applies the
+ * trim and the hold is exact. `has_audio: false` makes `vidc` render silence
+ * across the filler, which its `acrossfade` dips the soundtrack into — audio
+ * dips with the picture and is silent through the black hold (parent assumption
+ * R6).
+ */
+function blackFillerClip(geometry, rate, fileName) {
+  if (!isMediaBasename(fileName)) {
+    throw new OtioWriteError(
+      `The black filler clip file name must be a bare basename (no directory, no absolute ` +
+        `path) because a .otio target_url resolves against the document's own directory; ` +
+        `got ${JSON.stringify(fileName)}.`,
+    );
+  }
+  return {
+    OTIO_SCHEMA: OTIO_SCHEMA_LABELS.clip,
+    metadata: {
+      vidc: {
+        duration_seconds: geometry.fillerFrames / rate,
+        frame_rate: rate,
+        // No audio: the picture dips to black, so the sound dips to silence.
+        has_audio: false,
+        role: 'black-filler',
+        pure_black: true,
+      },
+    },
+    name: fileName,
+    source_range: timeRange(0, geometry.fillerFrames, rate),
+    effects: [],
+    markers: [],
+    enabled: true,
+    media_reference: {
+      OTIO_SCHEMA: OTIO_SCHEMA_LABELS.externalReference,
+      metadata: {},
+      name: fileName,
+      available_range: timeRange(0, geometry.blackSourceFrames, rate),
+      available_image_bounds: null,
+      target_url: fileName,
+    },
+    active_media_reference_key: 'DEFAULT_MEDIA',
   };
 }
 
@@ -285,6 +411,7 @@ function arcMetadata(plan, config) {
     })),
     min_window_seconds: config.minWindowSeconds,
     fade_seconds: config.fadeSeconds,
+    hold_seconds: config.holdSeconds,
     sample_rate_hz: config.sampleRateHz,
     edge_nudge_seconds: config.edgeNudgeSeconds,
     // The seed drives the per-selection A/C strategy choice, so recording it
@@ -292,7 +419,11 @@ function arcMetadata(plan, config) {
     seed: config.seed,
     achieved_seconds: { ...totals.byBand },
     footage_seconds: totals.footageSeconds,
+    // Both fades of every junction, so the arithmetic is auditable:
+    // footage − fade_overlap + black_filler = rendered.
     fade_overlap_seconds: totals.fadeSeconds,
+    hold_total_seconds: totals.holdSeconds,
+    black_filler_seconds: totals.fillerSeconds,
     rendered_seconds: totals.renderedSeconds,
     windows: plan.map((window) => ({
       band: window.band,
@@ -307,15 +438,44 @@ function arcMetadata(plan, config) {
 }
 
 /**
+ * The auditable record of the composed dip-to-black junctions, echoed at
+ * `metadata.vidc.dip_to_black` (AH-0MX8097QJ005LUUV).
+ *
+ * Frame values are what the document actually declares; second values are their
+ * exact `frames / rate` equivalents, so a reader never has to guess how a
+ * 250 ms hold was snapped.
+ */
+function dipToBlackMetadata(windowCount, geometry, rate, blackFileName) {
+  const junctions = Math.max(0, windowCount - 1);
+  return {
+    fade_seconds: geometry.fadeSeconds,
+    hold_seconds: geometry.holdSeconds,
+    filler_seconds: geometry.fillerSeconds,
+    fade_frames: geometry.fadeFrames,
+    hold_frames: geometry.holdFrames,
+    filler_frames: geometry.fillerFrames,
+    black_source_frames: geometry.blackSourceFrames,
+    rate,
+    junctions,
+    black_clip: blackFileName,
+  };
+}
+
+/**
  * Builds the OTIO `Timeline.1` document for a planned intensity arc.
  *
  * One video track (`V1`) holds one `Clip.1` per planned window in arc order,
- * joined by a `dissolve` of the config's `fadeSeconds` (the cross fade the
- * planner's fade compensation assumes). Each clip's `source_range` is the
+ * joined by a **dip-to-black**: a `fade` out, a pure-black filler clip and a
+ * `fade` in (AH-0MX8097QJ005LUUV). The two fades overlap the black filler by
+ * `fadeSeconds` each, so the filler's untouched middle (`holdSeconds`) is what
+ * the viewer sees as the hold. Each gameplay clip's `source_range` is the
  * planned window expressed in whole frames at `options.rate`, its
  * `media_reference.available_range` is the source file's known extent, and its
  * `media_reference.target_url` is the capture basename relative to the
  * document's directory.
+ *
+ * A junction with neither fades nor a hold is a hard cut and emits nothing; a
+ * zero fade with a hold emits the black clip alone (a hard cut to black).
  *
  * @param {ReadonlyArray<import('./intensity-arc.mjs').IntensityArcPlanWindow>} plan
  * @param {{
@@ -323,6 +483,7 @@ function arcMetadata(plan, config) {
  *   rate?: number,
  *   name?: string,
  *   clipFileName?: (window: import('./intensity-arc.mjs').IntensityArcPlanWindow) => string,
+ *   blackClipFileName?: string,
  * }} [options]
  * @returns {object} the OTIO `Timeline.1` document object.
  */
@@ -337,20 +498,21 @@ export function buildOtioDocument(plan, options = {}) {
     rate = DEFAULT_OTIO_RATE,
     name = 'Intensity arc promo',
     clipFileName = defaultClipFileName,
+    blackClipFileName = BLACK_FILLER_BASENAME,
   } = options;
   assertRate(rate);
 
+  const geometry = dipToBlackGeometry(config, rate);
   const children = [];
-  // One dissolve between consecutive clips, `fadeSeconds` long (frame-snapped),
-  // and never after the last clip: a trailing transition has no incoming clip
-  // and the reader rejects it. A zero fade is a hard cut, matching the
-  // planner's zero compensation (AH-0MX6DN1KH003XTW6).
-  const fadeFrames = Math.max(0, Math.round(config.fadeSeconds * rate));
   for (const [index, window] of plan.entries()) {
     children.push(planClip(window, { rate, fileName: clipFileName(window) }));
-    if (index < plan.length - 1 && fadeFrames > 0) {
-      children.push(dissolveTransition(fadeFrames, rate));
-    }
+    // Never after the last clip: a trailing transition has no incoming clip
+    // and the reader rejects it.
+    if (index === plan.length - 1) continue;
+    if (geometry.fadeFrames === 0 && geometry.holdFrames === 0) continue;
+    if (geometry.fadeFrames > 0) children.push(fadeTransition(geometry.fadeFrames, rate));
+    children.push(blackFillerClip(geometry, rate, blackClipFileName));
+    if (geometry.fadeFrames > 0) children.push(fadeTransition(geometry.fadeFrames, rate));
   }
 
   return {
@@ -363,6 +525,7 @@ export function buildOtioDocument(plan, options = {}) {
         generator: OTIO_GENERATOR,
         clip_count: plan.length,
         intensity_arc: arcMetadata(plan, config),
+        dip_to_black: dipToBlackMetadata(plan.length, geometry, rate, blackClipFileName),
       },
     },
     name,

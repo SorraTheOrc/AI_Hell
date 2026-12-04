@@ -17,6 +17,9 @@ import type { OtioTimelineDocument } from './otio-write.mjs';
 export const DEFAULT_CAPTURE_DIR: string;
 export const DEFAULT_PROMO_PATTERN: string;
 export const DEFAULT_FADE_DURATION: string;
+export const DEFAULT_HOLD_DURATION: string;
+/** The packaged pure-black filler asset's repository-relative path. */
+export const BLACK_FILLER_ASSET_RELATIVE_PATH: string;
 /** Default bound on runs the fill loop records before failing (AC3). */
 export const DEFAULT_PROMO_MAX_RUNS: number;
 /** Default wall-clock budget for the fill loop, in milliseconds. */
@@ -37,6 +40,7 @@ export interface PromoOptions {
   resolution: string | null;
   fps: string | null;
   fadeDuration: string;
+  holdDuration: string;
   /** Fill loop: maximum gameplay runs to record before failing (AC3). */
   maxRuns: number;
   /** Fill loop: wall-clock budget in milliseconds (AC3). */
@@ -92,6 +96,13 @@ export interface PromoMainDeps extends FillDeps {
   writeFile?: (filePath: string, text: string) => void;
   makeDir?: (dir: string) => void;
   spawnSyncImpl?: SpawnSyncLike;
+  /** Copies the pure-black filler next to the document (injected in tests). */
+  copyBlackFiller?: (args: {
+    dir: string;
+    windowCount: number;
+    config: object;
+    rate: number;
+  }) => { path: string | null; copied: boolean; error: string | null };
   stdout?: { write: (chunk: string) => boolean };
 }
 
@@ -139,6 +150,17 @@ export function resolveOutputPaths(options: PromoOptions): {
   mp4Path: string;
   otioPath: string;
 };
+/** Absolute path of the packaged pure-black filler. */
+export function blackFillerAssetPath(): string;
+/** Copies the packaged pure-black filler next to the document. */
+export function copyBlackFiller(args: {
+  dir: string;
+  windowCount: number;
+  config?: IntensityArcConfig;
+  rate?: number;
+  copyFile?: (source: string, destination: string) => void;
+  exists?: (path: string) => boolean;
+}): { path: string | null; copied: boolean; error: string | null };
 export function buildVidcArgv(options: PromoOptions): string[];
 export function discoverCandidates(
   dir: string,

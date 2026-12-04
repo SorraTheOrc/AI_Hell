@@ -386,7 +386,8 @@ describe('intensity arc config defaults (AH-0MWPD4QRO007WMJ1)', () => {
     expect(findBand('medium+')).toMatchObject({ min: 0.55, max: 0.65 });
     expect(findBand('very high')).toMatchObject({ min: 0.75, max: null });
     expect(config.minWindowSeconds).toBe(8);
-    expect(config.fadeSeconds).toBe(0.3);
+    expect(config.fadeSeconds).toBe(0.333);
+    expect(config.holdSeconds).toBe(0.25);
     expect(config.sampleRateHz).toBe(10);
   });
 
@@ -404,6 +405,9 @@ describe('intensity arc config defaults (AH-0MWPD4QRO007WMJ1)', () => {
       // the same single config object (no second knob surface).
       'edgeNudgeSeconds',
       'fadeSeconds',
+      // Added by AH-0MX8097QJ005LUUV: the pure-black hold between the two
+      // fades of a dip-to-black junction.
+      'holdSeconds',
       'minWindowSeconds',
       'sampleRateHz',
       // Added by AH-0MX5BJWVE008B7W1: the seeded per-selection A/C strategy
@@ -440,6 +444,14 @@ describe('intensity arc config validation rejects a broken retune (AH-0MWPD4QRO0
     const zeroWindow = cloneConfig();
     zeroWindow.minWindowSeconds = 0;
     expect(() => validateIntensityArcConfig(zeroWindow)).toThrow(/minWindowSeconds/);
+
+    const negativeHold = cloneConfig();
+    negativeHold.holdSeconds = -0.25;
+    expect(() => validateIntensityArcConfig(negativeHold)).toThrow(/holdSeconds/);
+
+    const negativeFade = cloneConfig();
+    negativeFade.fadeSeconds = -0.1;
+    expect(() => validateIntensityArcConfig(negativeFade)).toThrow(/fadeSeconds/);
   });
 
   it('rejects an unordered arc (bands out of arc order)', () => {
@@ -782,10 +794,18 @@ function configWith(overrides: Partial<IntensityArcConfig>): IntensityArcConfig 
   return { ...DEFAULT_INTENSITY_ARC_CONFIG, ...overrides };
 }
 
-/** The arc's rendered total from the shipped band targets. */
-const ARC_RENDERED_TOTAL_SECONDS = 36;
+/** The arc's gameplay total: the sum of every band target (10 + 8 + 8 + 10). */
+const ARC_GAMEPLAY_SECONDS = 36;
 
-/** Every window's rendered-timeline contribution: durations minus the fades. */
+/**
+ * The arc's rendered total: the gameplay plus one 250 ms black hold per
+ * junction (3 × 0.25 s = 0.75 s).
+ */
+const ARC_RENDERED_TOTAL_SECONDS =
+  ARC_GAMEPLAY_SECONDS +
+  3 * DEFAULT_INTENSITY_ARC_CONFIG.holdSeconds;
+
+/** Every window's rendered-timeline contribution: footage plus the holds. */
 function renderedSeconds(plan: ReadonlyArray<IntensityArcPlanWindow>): number {
   return planTotals(plan).renderedSeconds;
 }
@@ -883,98 +903,78 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     }
   });
 
-  it('compensates the fade overlap so the rendered timeline totals 36 s', () => {
+  it('adds one black hold per junction and no gameplay footage (dip-to-black)', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures);
     const totals = planTotals(plan);
+    const junctions = plan.length - 1;
+    const { fadeSeconds, holdSeconds } = DEFAULT_INTENSITY_ARC_CONFIG;
 
-    const expectedFadeSeconds = (plan.length - 1) * DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds;
-    expect(totals.fadeSeconds).toBeCloseTo(expectedFadeSeconds, 9);
-    // The formula the module documents: footage − (windows − 1) × fade.
-    expect(totals.footageSeconds).toBeCloseTo(
-      ARC_RENDERED_TOTAL_SECONDS + expectedFadeSeconds,
-      6,
+    // The fades overlap the black filler, so they consume no gameplay footage.
+    expect(totals.footageSeconds).toBeCloseTo(ARC_GAMEPLAY_SECONDS, 6);
+    // Both sides of every junction fade; the filler carries both fades plus
+    // the hold.
+    expect(totals.fadeSeconds).toBeCloseTo(junctions * 2 * fadeSeconds, 9);
+    expect(totals.holdSeconds).toBeCloseTo(junctions * holdSeconds, 9);
+    expect(totals.fillerSeconds).toBeCloseTo(
+      totals.fadeSeconds + totals.holdSeconds,
+      9,
     );
+    // footage − fades + black filler = footage + holds.
     expect(totals.renderedSeconds).toBeCloseTo(ARC_RENDERED_TOTAL_SECONDS, 6);
-    // Every band's own target still survives the distribution.
+    expect(totals.renderedSeconds).toBeCloseTo(
+      totals.footageSeconds + totals.holdSeconds,
+      9,
+    );
+    // Every band's own gameplay target still survives.
     for (const band of DEFAULT_INTENSITY_ARC_CONFIG.bands) {
       expect(totals.byBand[band.name]).toBeGreaterThanOrEqual(band.targetSeconds);
     }
   });
 
-  it('rounds an off-grid fade overlap up to the sample grid (AH-0MWXJKONT0059CT6)', () => {
-    // Repro from the report: 4 windows × 450 ms = 1.35 s of total overlap,
-    // which is 13.5 samples at 10 Hz — not a whole number of sample steps.
+  it('does not grow the windows for a longer fade (the fades overlap the black filler)', () => {
+    const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
+    const defaultTotals = planTotals(planIntensityArc(captures));
     const config = configWith({ fadeSeconds: 0.45 });
-    const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
-    const plan = planIntensityArc(captures, config);
-    const totals = planTotals(plan, config);
-    const stepSeconds = 1 / config.sampleRateHz;
-
-    // Planned without throwing, and the compensation is rounded UP to 1.4 s
-    // (14 samples), never down to 1.3 s.
-    const rawOverlap = (plan.length - 1) * config.fadeSeconds;
-    const roundedCompensation = Math.ceil(rawOverlap / stepSeconds) * stepSeconds;
-    expect(roundedCompensation).toBeCloseTo(1.4, 9);
-    expect(totals.footageSeconds).toBeCloseTo(
-      ARC_RENDERED_TOTAL_SECONDS + roundedCompensation,
-      6,
-    );
-    // The rendered arc is the 36 s target plus the sub-step residual, never
-    // shorter than the target.
-    expect(totals.renderedSeconds).toBeCloseTo(
-      ARC_RENDERED_TOTAL_SECONDS + (roundedCompensation - rawOverlap),
-      6,
-    );
-    expect(totals.renderedSeconds).toBeGreaterThanOrEqual(ARC_RENDERED_TOTAL_SECONDS);
-    expect(totals.renderedSeconds - ARC_RENDERED_TOTAL_SECONDS).toBeLessThanOrEqual(
-      stepSeconds + 1e-9,
-    );
-    // The plan totals are internally consistent: footage − fade = rendered.
-    expect(totals.footageSeconds - totals.fadeSeconds).toBeCloseTo(
-      totals.renderedSeconds,
-      6,
-    );
-    expect(totals.fadeSeconds).toBeCloseTo(rawOverlap, 9);
-  });
-
-  it('leaves an on-grid fade overlap exactly on the arc target, adding no extra footage', () => {
-    // 500 ms × 3 = 1.5 s, already a whole number of 0.1 s sample steps.
-    const config = configWith({ fadeSeconds: 0.5 });
-    const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures, config);
     const totals = planTotals(plan, config);
 
-    const rawOverlap = (plan.length - 1) * config.fadeSeconds;
-    const stepSeconds = 1 / config.sampleRateHz;
-    // On the grid: rounding up changes nothing.
-    expect(Math.ceil(rawOverlap / stepSeconds) * stepSeconds).toBeCloseTo(rawOverlap, 9);
-    expect(totals.footageSeconds).toBeCloseTo(ARC_RENDERED_TOTAL_SECONDS + rawOverlap, 6);
+    // A 450 ms fade is 13.5 samples at 10 Hz — off the sample grid — and still
+    // demands no extra gameplay footage: the filler repays every faded frame.
+    expect(totals.footageSeconds).toBeCloseTo(defaultTotals.footageSeconds, 6);
+    expect(totals.holdSeconds).toBeCloseTo(defaultTotals.holdSeconds, 9);
     expect(totals.renderedSeconds).toBeCloseTo(ARC_RENDERED_TOTAL_SECONDS, 6);
-    expect(totals.renderedSeconds).not.toBeGreaterThan(ARC_RENDERED_TOTAL_SECONDS + 1e-9);
+    expect(totals.fadeSeconds).toBeCloseTo((plan.length - 1) * 2 * 0.45, 9);
+    // The junction arithmetic stays internally consistent.
+    expect(
+      totals.footageSeconds - totals.fadeSeconds + totals.fillerSeconds,
+    ).toBeCloseTo(totals.renderedSeconds, 6);
   });
 
-  it('names the sample-step-quantised compensation when the footage genuinely cannot absorb it', () => {
-    // The four windows hold 6 s of slack in total (1 + 2 + 2 + 1), so a 3 s
-    // fade demand (9 s total over 4 windows) cannot be absorbed even after
-    // rounding up to the grid.
-    const config = configWith({ fadeSeconds: 3 });
+  it('recomputes the rendered total for a retuned hold, not the arc target', () => {
+    // 500 ms per junction over 3 junctions = 1.5 s of visible black.
+    const config = configWith({ holdSeconds: 0.5 });
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
-    let captured: unknown;
-    try {
-      planIntensityArc(captures, config);
-    } catch (error) {
-      captured = error;
-    }
-    expect(captured).toBeInstanceOf(IntensityArcShortfallError);
-    const message = (captured as IntensityArcShortfallError).message;
-    // The message names the quantisation, the sample step and the rate — not
-    // an unqualified "the footage is short" that would send a producer to
-    // re-capture footage they already have.  It also names the rounded demand.
-    expect(message).toMatch(/sample-step-quantised fade compensation/i);
-    expect(message).toContain('9.000s');
-    expect(message).toContain('0.100s');
-    expect(message).toContain('10 Hz');
+    const plan = planIntensityArc(captures, config);
+    const totals = planTotals(plan, config);
+
+    expect(totals.holdSeconds).toBeCloseTo((plan.length - 1) * 0.5, 9);
+    expect(totals.renderedSeconds).toBeCloseTo(
+      ARC_GAMEPLAY_SECONDS + (plan.length - 1) * 0.5,
+      6,
+    );
+  });
+
+  it('keeps the rendered total on the gameplay footage when fades and hold are zero (hard cuts)', () => {
+    const config = configWith({ fadeSeconds: 0, holdSeconds: 0 });
+    const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
+    const plan = planIntensityArc(captures, config);
+    const totals = planTotals(plan, config);
+
+    expect(totals.fadeSeconds).toBe(0);
+    expect(totals.holdSeconds).toBe(0);
+    expect(totals.fillerSeconds).toBe(0);
+    expect(totals.renderedSeconds).toBeCloseTo(ARC_GAMEPLAY_SECONDS, 6);
   });
 
   it('never reuses footage and never lets a cut leave its band', () => {
@@ -1212,11 +1212,13 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
         .reduce((total, cut) => total + cut.durationSeconds, 0);
       expect(totals.byBand[band.name]).toBeCloseTo(expected, 6);
     }
-    // Empty plan: no windows, no fade, nothing rendered.
+    // Empty plan: no windows, no junctions, nothing rendered.
     expect(planTotals([])).toMatchObject({
       windows: 0,
       footageSeconds: 0,
       fadeSeconds: 0,
+      holdSeconds: 0,
+      fillerSeconds: 0,
       renderedSeconds: 0,
     });
   });
@@ -1227,7 +1229,8 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     const plan = planIntensityArc(captures, config);
     const totals = planTotals(plan, config);
 
-    expect(totals.fadeSeconds).toBeCloseTo((plan.length - 1) * 0.5, 9);
+    // Both sides of every junction fade, and the hold is unchanged.
+    expect(totals.fadeSeconds).toBeCloseTo((plan.length - 1) * 2 * 0.5, 9);
     expect(totals.renderedSeconds).toBeCloseTo(ARC_RENDERED_TOTAL_SECONDS, 6);
     // A zero nudge leaves the cuts on the plateau boundaries.
     expect(plan.find((cut) => cut.band === 'medium')!.inSeconds).toBe(0);

@@ -762,16 +762,19 @@ added by AH-0MUWTNPYJ0031FQE):
 - **Promo compilation (`npm run capture:promo`):** plans an edit from the
   recorded action and renders it with the `vidc` CLI from the sibling
   `video_compiler` repository. The planner reads each capture's action-intensity
-  series, cuts an **intensity arc** — 10 s high → 7 s medium → 7 s medium+ →
-  10 s very high, 34 s rendered — writes it as an editable `.otio` timeline
+  series, cuts an **intensity arc** — 10 s high → 8 s medium → 8 s medium+ →
+  10 s very high of gameplay — writes it as an editable `.otio` timeline
   (`capture-output/promo.otio`), and hands that document to `vidc render`, which
   probes and compiles one normalised MP4 (optionally in several platform
   formats). The arc is the command's only behaviour: there is no flag to select
   or disable it, and its bands/thresholds live in one config object
-  (`scripts/intensity-arc.mjs`). Cuts cross-fade at an explicit **300 ms**
-  (`--fade-duration`, overridable) — the planner compensates that overlap, rounded
-  up to its 10 Hz sample grid, so the rendered timeline reaches 34 s (at most one
-  sample step longer for an off-grid fade). Captures with no usable series are
+  (`scripts/intensity-arc.mjs`). Consecutive cuts are joined by a
+  **dip-to-black** — a 333 ms fade out, a 250 ms hold on pure black and a
+  333 ms fade in (`--fade-duration` / `--hold-duration`, overridable) —
+  composed in the `.otio` as two `fade` transitions around a pure-black filler
+  clip, because `vidc` has no native fade-to-black. The fades overlap the
+  filler, so the holds extend the rendered timeline instead of consuming
+  gameplay: 36 s of gameplay renders as ≈36.75 s. Captures with no usable series are
   skipped with a warning; `--dry-run` prints the plan and the `vidc` argv without
   writing or rendering. AI_Hell keeps no FFmpeg logic and no output validation
   of its own. See

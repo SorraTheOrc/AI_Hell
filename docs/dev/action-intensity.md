@@ -514,11 +514,13 @@ The planner:
    seed reproduces a byte-identical `.otio`; a different seed changes which
    clips use A vs C. Each planned window records the strategy and its near-miss
    density;
-3. compensates the inter-cut cross fade, so the **rendered** timeline reaches
-   the 36 s arc target rather than 36 s minus the overlaps; the compensation
-   is rounded **up** to the planner's sample grid (`sampleRateHz`, 10 Hz), so
-   an off-grid fade total renders at most one sample step (100 ms) longer than
-   36 s — never shorter; and
+3. joins consecutive cuts with a **dip-to-black** — 333 ms fade out, 250 ms
+   hold on pure black, 333 ms fade in (AH-0MX8097QJ005LUUV). `vidc` has no
+   native fade-to-black, so the document composes one from a pure-black filler
+   clip cross-faded on each side; the two fades overlap the filler, so the
+   junction consumes no gameplay footage (no fade compensation is applied) and
+   the holds extend the rendered timeline: 36 s of gameplay renders as ≈36.75 s,
+   within one 10 Hz sample step of the reported total; and
 4. writes the edit as an OpenTimelineIO 0.16.0 document,
    `<dir>/promo.otio`, which `vidc render --timeline` compiles.
 
@@ -597,17 +599,23 @@ whole source and renders the file untrimmed; a zero in point has no other
 offline evidence of an edit, so the available range is also what keeps a window
 that starts at `t = 0` bounded.
 
-**Joins are declared `dissolve` transitions.** `vidc` does not consult
-`--fade-duration` for a document source, so a document that declares nothing —
-and worse, one that declares a zero-length `Cut` after each clip — renders hard
-cuts and discards the planner's fade compensation (the arc then overshoots by
-the compensation it added). The writer therefore emits one `dissolve` of
-`DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds` **between** consecutive clips, never
-after the last one (a trailing transition has no incoming clip and the reader
-rejects it), with `in_offset + out_offset` summing to the overlap the
-compensation assumes and any odd frame given to the incoming clip exactly as
-`vidc` splits it. A `fadeSeconds` of `0` emits no transitions at all, matching
-zero compensation.
+**Joins are a dip-to-black, declared in the document.** `vidc` does not
+consult `--fade-duration` for a document source, so a document that declares
+nothing — and worse, one that declares a zero-length `Cut` after each clip —
+renders hard cuts. The writer therefore emits, **between** consecutive clips,
+a `fade` of `DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds` (333 ms), a pure-black
+filler clip of `2 × fade + hold` frames, and a second `fade` (AH-0MX8097QJ005LUUV;
+structure proven by AH-0MX8091QB005Q5YC). The two fades overlap the filler,
+leaving `holdSeconds` (8 frames ≈ 267 ms at 30 fps) of untouched black on
+screen — the visible hold. Never after the last clip (a trailing transition has
+no incoming clip and the reader rejects it), and any odd fade frame goes to the
+incoming clip exactly as `vidc` splits it. The filler is trimmed from the
+packaged `public/assets/promo/black-filler.webm` (10 s, no audio), which
+`capture:promo` copies next to the document because every `.otio` `target_url`
+is a bare basename; the project owns no ffmpeg logic, so the asset is committed
+and regenerated only by hand (`public/assets/promo/README.md`). A
+`fadeSeconds` of `0` with `holdSeconds` of `0` emits no junction at all (a
+hard cut).
 
 **Validating the document with `vidc`.** `vidc inspect <file>.otio` and
 `vidc compile <file>.otio` report the clips, their bounded durations and the

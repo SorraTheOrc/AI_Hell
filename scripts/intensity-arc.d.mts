@@ -32,8 +32,10 @@ export interface IntensityArcConfig {
   bands: readonly IntensityArcBand[];
   /** Minimum window length the planner may emit, in seconds. */
   minWindowSeconds: number;
-  /** The `vidc` cross-fade length, in seconds (document transitions are hard cuts). */
+  /** One dip-to-black fade side's length, in seconds (0.333 s). */
   fadeSeconds: number;
+  /** The pure-black hold between a junction's two fades, in seconds (0.25 s). */
+  holdSeconds: number;
   /** The recorded series cadence, in Hz. */
   sampleRateHz: number;
   /**
@@ -161,18 +163,29 @@ export interface IntensityArcPlanWindow {
   sourceDurationSeconds: number;
 }
 
-/** The planner's own totals for a plan (footage, overlaps, rendered, per band). */
+/** The planner's own totals for a plan (footage, junctions, rendered, per band). */
 export interface IntensityArcPlanTotals {
   /** Number of windows in the plan. */
   windows: number;
   /** Summed window durations, in seconds. */
   footageSeconds: number;
-  /** Total inter-window fade overlap `(windows − 1) × fadeSeconds`, in seconds. */
+  /** Total time spent in fades (both sides of every junction), in seconds. */
   fadeSeconds: number;
-  /** What the rendered timeline delivers: `footageSeconds − fadeSeconds`. */
+  /** Total pure-black hold across the junctions, in seconds. */
+  holdSeconds: number;
+  /** Total pure-black filler footage the document carries, in seconds. */
+  fillerSeconds: number;
+  /** What the rendered timeline delivers: `footageSeconds + holdSeconds`. */
   renderedSeconds: number;
   /** Delivered seconds per band, in arc order. */
   byBand: Record<string, number>;
+}
+
+/** One dip-to-black junction's structure, in seconds. */
+export interface DipToBlackJunction {
+  fadeSeconds: number;
+  holdSeconds: number;
+  fillerSeconds: number;
 }
 
 /** Per-band coverage: target, longest available window and satisfiability. */
@@ -270,8 +283,9 @@ export function assertArcBandsSatisfiable(
 ): BandAvailability[];
 
 /**
- * Plan the arc: the ordered, non-overlapping windows delivering 10/7/7/10 s on
- * the rendered timeline (fade overlap compensated).
+ * Plan the arc: the ordered, non-overlapping windows delivering 10/8/8/10 s of
+ * gameplay, joined by dip-to-black transitions (the holds extend the rendered
+ * timeline; there is no fade compensation).
  *
  * Throws `IntensityArcShortfallError` when a band cannot be filled.
  */
@@ -279,6 +293,19 @@ export function planIntensityArc(
   captures: ReadonlyArray<IntensityArcCapture>,
   config?: IntensityArcConfig,
 ): IntensityArcPlanWindow[];
+
+/** One dip-to-black junction's structure, derived from the config. */
+export function dipToBlackJunction(config?: IntensityArcConfig): DipToBlackJunction;
+
+/**
+ * The rendered timeline length of `footageSeconds` cut into `windowCount`
+ * dip-to-black-joined windows: `footageSeconds + (windowCount − 1) × holdSeconds`.
+ */
+export function renderedTimelineSeconds(
+  footageSeconds: number,
+  windowCount: number,
+  config?: IntensityArcConfig,
+): number;
 
 /** The planner's own totals for a plan. */
 export function planTotals(

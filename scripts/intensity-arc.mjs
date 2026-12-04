@@ -6,10 +6,12 @@
  * recorded action-intensity series, joins series time to video time through the
  * §7.5 anchor, owns the **single** band/target config object the promo arc is
  * planned from, and turns that corpus into the ordered, non-overlapping
- * footage windows of the arc (`planIntensityArc`) with the inter-window fade
- * overlap compensated — rounded up to the planner's sample grid — so the
- * **rendered** timeline delivers the 36 s arc (at most one sample step longer
- * for an off-grid fade).
+ * footage windows of the arc (`planIntensityArc`), and it owns the junction
+ * model the writer composes: a dip-to-black (fade out → hold pure black → fade
+ * in). The junction's two fades overlap the **black filler clip**, never the
+ * gameplay clips, so a fade consumes no gameplay footage; only the hold extends
+ * the rendered timeline. `planTotals` reports the timeline length the emitted
+ * document actually renders (AH-0MX8097QJ005LUUV).
  * `.otio` emission is the following slice; it consumes the plan and the totals
  * here (in particular `planTotals`) rather than re-deriving anything.
  *
@@ -100,10 +102,14 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
  * | `medium+`   | `0.55 ≤ I < 0.65`| 8 s    |
  * | `very high` | `I ≥ 0.75`       | 10 s   |
  *
- * `fadeSeconds: 0.3` mirrors `vidc`'s `DEFAULT_FADE_DURATION_MS` (300 ms), the
- * only softening mechanism available today (document transitions are not
- * rendered yet: VC-0MWNW4SPX002J2SE / VC-0MWNW4T81005YFBJ). `sampleRateHz: 10`
- * matches the recorded series cadence (§6.5).
+ * `fadeSeconds: 0.333` and `holdSeconds: 0.25` describe one **dip-to-black**
+ * junction: a 333 ms fade out, a 250 ms hold on pure black and a 333 ms fade in
+ * (AH-0MX8097QJ005LUUV). `vidc` has no native dip-to-black, so `otio-write.mjs`
+ * composes it from a pure-black filler clip cross-faded on each side; the two
+ * fades overlap the filler, leaving the hold of untouched black on screen. A
+ * junction therefore *adds* its hold to the rendered timeline instead of
+ * consuming gameplay footage. `sampleRateHz: 10` matches the recorded series
+ * cadence (§6.5).
  *
  * `edgeNudgeSeconds: 0.25` bounds the cut-placement nudge: a window edge may
  * move at most this far (2.5 samples at 10 Hz) to land on a local `smoothed`
@@ -127,7 +133,8 @@ export const DEFAULT_INTENSITY_ARC_CONFIG = Object.freeze({
     Object.freeze({ name: 'very high', min: 0.75, max: null, targetSeconds: 10 }),
   ]),
   minWindowSeconds: 8,
-  fadeSeconds: 0.3,
+  fadeSeconds: 0.333,
+  holdSeconds: 0.25,
   sampleRateHz: 10,
   edgeNudgeSeconds: 0.25,
   seed: 20261201,
@@ -261,7 +268,7 @@ export function videoTimeMs(t, offsetMs) {
  *
  * - **unknown band name** — a name outside {@link INTENSITY_ARC_BAND_ORDER};
  * - **non-positive duration** — `targetSeconds`, `minWindowSeconds` or
- *   `sampleRateHz` ≤ 0 (or a negative `fadeSeconds`);
+ *   `sampleRateHz` ≤ 0 (or a negative `fadeSeconds` / `holdSeconds`);
  * - **unordered arc** — the bands are not in arc order, or their threshold
  *   ranges are not a contiguous partition of the intensity domain.
  *
@@ -271,10 +278,10 @@ export function videoTimeMs(t, offsetMs) {
 export function validateIntensityArcConfig(config) {
   if (!config || typeof config !== 'object') {
     throw new IntensityArcConfigError(
-      'Intensity arc config must be an object with `bands`, `minWindowSeconds`, `fadeSeconds` and `sampleRateHz`.',
+      'Intensity arc config must be an object with `bands`, `minWindowSeconds`, `fadeSeconds`, `holdSeconds` and `sampleRateHz`.',
     );
   }
-  const { bands, minWindowSeconds, fadeSeconds, sampleRateHz } =
+  const { bands, minWindowSeconds, fadeSeconds, holdSeconds, sampleRateHz } =
     /** @type {IntensityArcConfig} */ (config);
 
   if (!Array.isArray(bands) || bands.length !== INTENSITY_ARC_BAND_ORDER.length) {
@@ -361,6 +368,11 @@ export function validateIntensityArcConfig(config) {
   if (!Number.isFinite(fadeSeconds) || fadeSeconds < 0) {
     throw new IntensityArcConfigError(
       `Intensity arc config.fadeSeconds must be a non-negative, finite number (got ${JSON.stringify(fadeSeconds)}).`,
+    );
+  }
+  if (!Number.isFinite(holdSeconds) || holdSeconds < 0) {
+    throw new IntensityArcConfigError(
+      `Intensity arc config.holdSeconds must be a non-negative, finite number (got ${JSON.stringify(holdSeconds)}).`,
     );
   }
   if (!Number.isFinite(sampleRateHz) || sampleRateHz <= 0) {
@@ -1348,127 +1360,60 @@ function captureFootageSeconds(capture) {
 }
 
 /**
- * Grows one window by up to `amountSeconds` of extra footage, **end edge
- * first**, staying inside its own run piece (so it can never overlap another
- * window or leave the band).
+ * One dip-to-black junction's structure, in seconds.
  *
- * @returns {number} the footage actually added, in seconds.
+ * A junction is `fadeSeconds` out → `holdSeconds` on pure black → `fadeSeconds`
+ * in. `vidc` has no native dip-to-black, so the writer realises it as a pure
+ * black filler clip whose two edge fades overlap the neighbouring transition
+ * regions; the filler's remaining, untouched span is the hold.
+ *
+ * The **net** effect on the rendered timeline is `+ holdSeconds` per junction:
+ * the two fades consume `2 × fadeSeconds` of the filler, and the filler is
+ * `2 × fadeSeconds + holdSeconds` long. The gameplay clips on either side are
+ * untouched, so a fade never eats footage the planner selected.
+ *
+ * @param {IntensityArcConfig} [config]
+ * @returns {{ fadeSeconds: number, holdSeconds: number, fillerSeconds: number }}
  */
-function growWindowBy(window, amountSeconds, sampleRateHz) {
-  const stepSeconds = 1 / sampleRateHz;
-  let remaining = amountSeconds;
-  let grew = 0;
-
-  const endRoomSamples = window.pieceEndIndex - window.endIndex;
-  if (endRoomSamples > 0 && remaining > TIME_EPSILON) {
-    const takeSamples = Math.min(
-      endRoomSamples,
-      Math.max(0, Math.floor((remaining + TIME_EPSILON) / stepSeconds)),
-    );
-    if (takeSamples > 0) {
-      const before = window.run.samples[window.endIndex].seconds;
-      window.endIndex += takeSamples;
-      const added = window.run.samples[window.endIndex].seconds - before;
-      grew += added;
-      remaining -= added;
-    }
-  }
-
-  const startRoomSamples = window.startIndex - window.pieceStartIndex;
-  if (startRoomSamples > 0 && remaining > TIME_EPSILON) {
-    const takeSamples = Math.min(
-      startRoomSamples,
-      Math.max(0, Math.floor((remaining + TIME_EPSILON) / stepSeconds)),
-    );
-    if (takeSamples > 0) {
-      const before = window.run.samples[window.startIndex].seconds;
-      window.startIndex -= takeSamples;
-      const added = before - window.run.samples[window.startIndex].seconds;
-      grew += added;
-      remaining -= added;
-    }
-  }
-
-  return grew;
+export function dipToBlackJunction(config = DEFAULT_INTENSITY_ARC_CONFIG) {
+  const fadeSeconds = Number(config.fadeSeconds) || 0;
+  const holdSeconds = Number(config.holdSeconds) || 0;
+  return {
+    fadeSeconds,
+    holdSeconds,
+    fillerSeconds: 2 * fadeSeconds + holdSeconds,
+  };
 }
 
 /**
- * Rounds a seconds value **up** to the nearest whole sample step.
+ * The rendered timeline length of `footageSeconds` cut into `windowCount`
+ * windows joined by dip-to-black junctions.
  *
- * The planner can only grow windows in whole samples, so a compensation demand
- * that is not a whole number of steps must be absorbed by rounding the demand
- * up — never by delivering a shorter arc (AH-0MWXJKONT0059CT6).  The epsilon
- * matters: an on-grid total such as 3 × 0.4 s evaluates to `1.2000000000000002`,
- * whose quotient would otherwise round up to 13 samples; subtracting the
- * module's time epsilon snaps it back to 12 while a genuine sub-step residual
- * still rounds up.
+ * `n` windows have `n − 1` junctions. Each contributes its black filler
+ * (`2 × fade + hold`) and loses its two fade overlaps (`2 × fade`), so the
+ * rendered timeline is the footage **plus** the holds:
  *
- * @param {number} seconds
- * @param {number} stepSeconds
- * @returns {number} the smallest whole number of sample steps that covers
- *   `seconds`.
+ *     rendered = footage + (n − 1) × holdSeconds
+ *
+ * There is deliberately no footage compensation: the junction no longer
+ * consumes gameplay footage, so growing the windows to compensate a fade would
+ * overshoot the arc (AH-0MX8097QJ005LUUV). The hold is not on the planner's
+ * 10 Hz sample grid, so the rendered total can sit up to one hold per junction
+ * off the band-target sum — well inside the one-sample-step acceptance
+ * tolerance.
+ *
+ * @param {number} footageSeconds
+ * @param {number} windowCount
+ * @param {IntensityArcConfig} [config]
+ * @returns {number}
  */
-function roundUpToSampleGrid(seconds, stepSeconds) {
-  const samples = Math.ceil((seconds - TIME_EPSILON) / stepSeconds);
-  return Math.max(seconds, samples * stepSeconds);
-}
-
-/**
- * Distributes the inter-window fade overlap across the planned windows so the
- * **rendered** timeline delivers the arc's targets.
- *
- * `vidc` cross-fades consecutive clips, so `n` windows render
- * `Σ durations − (n − 1) × fadeSeconds` seconds (parent item assumption 3).
- * The planner therefore adds *at least* `(n − 1) × fadeSeconds` of footage:
- * the compensation demand is quantised up to the nearest whole sample step
- * (derived from `config.sampleRateHz`), so a fade whose total overlap is off
- * the sample grid is rounded up to the next step — the planner never delivers
- * a quieter (shorter) arc.  The extra footage is shared evenly, in arc order,
- * by growing each window into the slack of its own contiguous in-band run
- * (end edge first).
- *
- * @returns {number} the extra footage the plan could not accommodate (0 when
- *   the compensation was applied in full).
- */
-function compensateFadeOverlap(windows, config) {
-  const extraSeconds = Math.max(0, (windows.length - 1) * config.fadeSeconds);
-  if (extraSeconds <= TIME_EPSILON) return 0;
-
-  const stepSeconds = 1 / config.sampleRateHz;
-  // Quantise the demand up to the sample grid so the loop never drops a
-  // sub-step remainder (AH-0MWXJKONT0059CT6).  The planner can only absorb
-  // whole sample steps, so any fractional remainder must be absorbed by
-  // rounding the *demand* up — never by delivering less than the target arc.
-  const roundedCompensation = roundUpToSampleGrid(extraSeconds, stepSeconds);
-  let remaining = roundedCompensation;
-  // One sample per window per pass, so the extra footage is shared evenly in
-  // arc order (an uneven remainder lands on the earlier bands). The pass bound
-  // is the sample count needed plus a window's worth of no-progress passes.
-  const maxPasses = Math.ceil(roundedCompensation / stepSeconds) + windows.length + 8;
-  let passes = 0;
-  while (remaining > TIME_EPSILON && passes < maxPasses) {
-    passes += 1;
-    let progressed = false;
-    for (const window of windows) {
-      if (remaining <= TIME_EPSILON) break;
-      const added = growWindowBy(
-        window,
-        Math.min(remaining, stepSeconds),
-        config.sampleRateHz,
-      );
-      if (added > TIME_EPSILON) {
-        remaining -= added;
-        progressed = true;
-      }
-    }
-    if (!progressed) break;
-  }
-  return remaining > TIME_EPSILON ? remaining : 0;
-}
-
-/** The arc's rendered total, in seconds: the sum of every band target. */
-function planTargetSeconds(config) {
-  return config.bands.reduce((total, band) => total + band.targetSeconds, 0);
+export function renderedTimelineSeconds(
+  footageSeconds,
+  windowCount,
+  config = DEFAULT_INTENSITY_ARC_CONFIG,
+) {
+  const junctions = Math.max(0, Number(windowCount) - 1);
+  return footageSeconds + junctions * dipToBlackJunction(config).holdSeconds;
 }
 
 /**
@@ -1481,11 +1426,6 @@ function planTargetSeconds(config) {
  */
 function roundSeconds(value) {
   return Math.round(Number(value) * 1e6) / 1e6;
-}
-
-/** Round-trip formatting used only in shortfall messages. */
-function formatSeconds(value) {
-  return `${Number(value).toFixed(3)}s`;
 }
 
 /**
@@ -1508,10 +1448,10 @@ function formatSeconds(value) {
  *   capture (an `.otio` `source_range` is per clip);
  * - window edges are nudged to local `smoothed` minima within
  *   `config.edgeNudgeSeconds`;
- * - the fade overlap is compensated so the rendered total reaches the arc's
- *   36 s, not 36 s minus the overlaps; the compensation is quantised **up**
- *   to the sample grid, so an off-grid fade total renders within one sample
- *   step of the target rather than below it (AH-0MWXJKONT0059CT6);
+ * - no fade compensation is applied: the dip-to-black junction fades overlap
+ *   the black filler, not the gameplay clips, so the selected windows already
+ *   deliver the arc's gameplay seconds and the holds (`holdSeconds` per
+ *   junction) extend the rendered timeline (AH-0MX8097QJ005LUUV);
  * - ties resolve by clip natural order, then earliest `t`, so the plan is
  *   reproducible byte-for-byte from the same inputs.
  *
@@ -1580,38 +1520,17 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
     );
   }
 
-  // Nudge every cut onto a local smoothed minimum before any compensation
-  // growth: the nudge is inward-biased by the target window, and the fade
-  // compensation pass below tops the plan back up to the arc length.
+  // Nudge every cut onto a local smoothed minimum. There is no fade
+  // compensation pass: the dip-to-black's two fades overlap the black filler
+  // clip, never the gameplay clips, so the selected windows already deliver the
+  // arc's gameplay seconds and the holds extend the rendered timeline by
+  // design (AH-0MX8097QJ005LUUV, superseding the cross-fade compensation of
+  // AH-0MWPD4SGJ005LAPR / AH-0MWXJKONT0059CT6).
   const nudged = chosen.map((window) => ({
     ...window,
     ...nudgeWindowEdges(window, config),
   }));
-
-  const uncompensated = compensateFadeOverlap(nudged, config);
   const stepSeconds = 1 / config.sampleRateHz;
-  if (uncompensated > TIME_EPSILON) {
-    const footageSeconds = nudged.reduce(
-      (total, window) => total + windowDurationSeconds(window, stepSeconds),
-      0,
-    );
-    // The demand was already rounded up to the sample grid inside
-    // compensateFadeOverlap (AH-0MWXJKONT0059CT6), so any remainder here is a
-    // genuine footage shortage — the windows simply cannot grow enough even
-    // for the quantised demand.  Name the rounded demand and the step so the
-    // diagnosis points at the planner's quantisation, not at the footage.
-    const rawCompensation = Math.max(0, (nudged.length - 1) * config.fadeSeconds);
-    const roundedCompensation = roundUpToSampleGrid(rawCompensation, stepSeconds);
-    throw new IntensityArcShortfallError(
-      `Intensity arc cannot deliver the ${planTargetSeconds(config)}s rendered arc: ` +
-        `the selected windows leave only ${formatSeconds(footageSeconds)} of footage, ` +
-        `which cannot absorb the sample-step-quantised fade compensation of ` +
-        `${formatSeconds(roundedCompensation)} (rounded up to the ${config.sampleRateHz} Hz / ` +
-        `${formatSeconds(stepSeconds)} sample grid). ` +
-        'Re-capture longer runs of the arc bands, or lower DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds.',
-      [],
-    );
-  }
 
   return nudged.map((window) => {
     const startSeconds = roundSeconds(window.run.samples[window.startIndex].seconds);
@@ -1652,14 +1571,22 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
 }
 
 /**
- * Summarises a plan: delivered footage, the rendered total (footage minus the
- * inter-window fade overlaps) and the per-band delivered seconds.
+ * Summarises a plan: delivered footage, the dip-to-black junction totals and
+ * the rendered timeline length, plus the per-band delivered seconds.
  *
- * When the fade overlap is off the planner's sample grid the compensation is
- * rounded **up**, so `renderedSeconds` may exceed the arc target by less than
- * one sample step (AH-0MWXJKONT0059CT6).  `footageSeconds` and `fadeSeconds`
- * stay individually truthful — only the rounded-up compensation shows up as
- * extra footage.
+ * The junctions are the **dip-to-black** joins the writer emits
+ * (AH-0MX8097QJ005LUUV): `windows − 1` junctions, each a fade out, a hold on
+ * pure black and a fade in. The two fades overlap the pure-black filler clip,
+ * so the gameplay footage is untouched and only the holds extend the rendered
+ * timeline:
+ *
+ *     renderedSeconds = footageSeconds + holdSeconds
+ *
+ * `fadeSeconds` (total time spent in both fades) and `fillerSeconds` (total
+ * black filler footage the document carries) are reported separately so the
+ * arithmetic is auditable. The hold is not on the planner's 10 Hz sample grid
+ * and the document snaps each one to whole frames, so `renderedSeconds` may
+ * differ from the delivered file by well under one sample step.
  *
  * The planner's own totals, not a re-derivation: the CLI's `--dry-run` output
  * and the `.otio` metadata both quote this, so the numbers a producer reads are
@@ -1682,12 +1609,22 @@ export function planTotals(plan, config = DEFAULT_INTENSITY_ARC_CONFIG) {
       byBand[window.band] = (byBand[window.band] ?? 0) + duration;
     }
   }
-  const fadeSeconds = windows.length > 0 ? (windows.length - 1) * config.fadeSeconds : 0;
+  const junctions = Math.max(0, windows.length - 1);
+  const junction = dipToBlackJunction(config);
+  // Both sides of every junction fade, so the total fade time is twice the
+  // per-side value; the filler adds the untouched hold on top of it.
+  const fadeSeconds = junctions * 2 * junction.fadeSeconds;
+  const holdSeconds = junctions * junction.holdSeconds;
+  const fillerSeconds = junctions * junction.fillerSeconds;
   return {
     windows: windows.length,
-    footageSeconds,
-    fadeSeconds,
-    renderedSeconds: footageSeconds - fadeSeconds,
+    footageSeconds: roundSeconds(footageSeconds),
+    fadeSeconds: roundSeconds(fadeSeconds),
+    holdSeconds: roundSeconds(holdSeconds),
+    fillerSeconds: roundSeconds(fillerSeconds),
+    renderedSeconds: roundSeconds(
+      footageSeconds - fadeSeconds + fillerSeconds,
+    ),
     byBand,
   };
 }

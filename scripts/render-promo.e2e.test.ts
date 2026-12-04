@@ -12,11 +12,12 @@
  *
  * 1. **Always runs (no `vidc` needed).** The fixture corpus is planned through
  *    the production path (`planPromo`) and the emitted document is checked:
- *    four windows in arc order, the 36 s rendered total net of the fades, bare
- *    basenames in every `media_reference`, and a source range inside the clip.
- *    The argv contract is pinned here too — the explicit `--fade-duration`
- *    default present exactly once, and no `--resolution`/`--fps`/`--format`
- *    invented.
+ *    four windows in arc order, 36 s of gameplay plus one 250 ms black hold per
+ *    junction, a `fade`/black-filler/`fade` dip-to-black at every junction,
+ *    bare basenames in every `media_reference`, and a source range inside the
+ *    clip. The argv contract is pinned here too — the explicit
+ *    `--fade-duration` default present exactly once, no `--hold-duration`
+ *    forwarded, and no `--resolution`/`--fps`/`--format` invented.
  * 2. **Gated on real binaries *and* renderer capability.** With `vidc` (or
  *    `VIDC_BIN`) plus ffmpeg / ffprobe available, the same corpus is rendered
  *    for real and probed back: the delivered duration is within the plan's
@@ -68,11 +69,10 @@ import {
 const CLIP_FILE = 'clip1.webm';
 
 /**
- * Series/video length. Every band needs its target plus the inter-window fade
- * compensation (36 s + 3 × 300 ms), so 56 s of footage — with every plateau
- * comfortably longer than its band target — leaves slack for the planner's
- * fade compensation (and for the larger explicit-fade determinism case)
- * without padding the render with dead frames.
+ * Series/video length. Every band needs its target of gameplay (10 + 8 + 8 +
+ * 10 = 36 s) and the dip-to-black junctions add only black filler clips, so 56 s
+ * of real footage with every plateau comfortably longer than its band target
+ * leaves slack without padding the render with dead frames.
  */
 const FIXTURE_SECONDS = 56;
 const FIXTURE_RATE = 30;
@@ -97,8 +97,14 @@ const PLATEAUS = [
   { fromT: 42_000, toT: 56_000, intensity: 0.45 },
 ];
 
-/** The arc's rendered total: the sum of every band target (10 + 8 + 8 + 10). */
-const ARC_RENDERED_SECONDS = 36;
+/** The arc's gameplay total: the sum of every band target (10 + 8 + 8 + 10). */
+const ARC_GAMEPLAY_SECONDS = 36;
+
+/**
+ * The arc's rendered total: the gameplay plus one 250 ms black hold per
+ * junction (3 × 0.25 s).
+ */
+const ARC_RENDERED_SECONDS = 36.75;
 
 /** The system ffmpeg/ffprobe used to build the fixture and probe the result. */
 const FIXTURE_FFMPEG = (() => {
@@ -222,7 +228,7 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('plans 4 windows in arc order totalling 36 s net of the fades', { timeout: 60_000 }, () => {
+  it('plans 4 windows in arc order, joined by dip-to-black', { timeout: 60_000 }, () => {
     const planned = planPromo(parseArgs(['--dir', dir]));
 
     expect(planned.plan.map((window) => window.band)).toEqual([
@@ -232,11 +238,15 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
       'very high',
     ]);
     expect(planned.totals.windows).toBe(4);
-    // The rendered total is the arc length, not the footage length: the 3
-    // inter-window fades are compensated by planned footage.
+    // The rendered total is the arc's gameplay plus the black holds — the
+    // junction fades overlap the filler, so no gameplay footage is consumed.
+    expect(Math.abs(planned.totals.footageSeconds - ARC_GAMEPLAY_SECONDS)).toBeLessThan(0.01);
     expect(Math.abs(planned.totals.renderedSeconds - ARC_RENDERED_SECONDS)).toBeLessThan(0.01);
-    expect(planned.totals.footageSeconds).toBeGreaterThan(ARC_RENDERED_SECONDS);
-    expect(planned.totals.fadeSeconds).toBeCloseTo(3 * (Number(DEFAULT_FADE_DURATION) / 1000), 6);
+    expect(planned.totals.holdSeconds).toBeCloseTo(3 * 0.25, 6);
+    expect(planned.totals.fadeSeconds).toBeCloseTo(
+      3 * 2 * (Number(DEFAULT_FADE_DURATION) / 1000),
+      6,
+    );
     // Every window comes from the one fixture clip and stays inside it.
     for (const window of planned.plan) {
       expect(window.sourceStem).toBe('clip1');
@@ -245,13 +255,15 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
     }
   });
 
-  it('writes a document whose clips are bare basenames with in-clip source ranges', { timeout: 60_000 }, () => {
+  it('writes a document whose clips are basenames with in-clip ranges and black fillers', { timeout: 60_000 }, () => {
     const planned = planPromo(parseArgs(['--dir', dir]));
     const track = (planned.document as any).tracks.children[0];
     const clips = track.children.filter((child: any) => child.OTIO_SCHEMA === 'Clip.1');
+    const gameplay = clips.filter((clip: any) => clip.metadata.vidc.pure_black !== true);
+    const blacks = clips.filter((clip: any) => clip.metadata.vidc.pure_black === true);
 
-    expect(clips).toHaveLength(4);
-    for (const clip of clips) {
+    expect(gameplay).toHaveLength(4);
+    for (const clip of gameplay) {
       // A bare basename is what keeps the target_url resolvable against the
       // document's own directory.
       expect(clip.media_reference.target_url).toBe(CLIP_FILE);
@@ -263,7 +275,27 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
       const durationSeconds = clip.source_range.duration.value / clip.source_range.duration.rate;
       expect(startSeconds + durationSeconds).toBeLessThanOrEqual(FIXTURE_SECONDS + 0.01);
     }
+    // One black filler per junction, a bare basename with no audio.
+    expect(blacks).toHaveLength(3);
+    for (const black of blacks) {
+      expect(black.media_reference.target_url).toBe('promo-black.webm');
+      expect(black.metadata.vidc.has_audio).toBe(false);
+      expect(black.source_range.duration.value).toBe(28);
+    }
+    // Two declared fades per junction — the dip out and the dip in.
+    const transitions = track.children.filter(
+      (child: any) => child.OTIO_SCHEMA === 'Transition.1',
+    );
+    expect(transitions).toHaveLength(6);
+    for (const transition of transitions) expect(transition.transition_type).toBe('fade');
     expect((planned.document as any).metadata.vidc.clip_count).toBe(4);
+    expect((planned.document as any).metadata.vidc.dip_to_black).toMatchObject({
+      fade_frames: 10,
+      hold_frames: 8,
+      filler_frames: 28,
+      junctions: 3,
+      black_clip: 'promo-black.webm',
+    });
   });
 
   it('forwards the explicit fade default once and invents no other vidc default', { timeout: 30_000 }, () => {
@@ -279,7 +311,9 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
     // a silent return to an inherited vidc default fails this suite.
     expect(argv.filter((entry) => entry === '--fade-duration')).toHaveLength(1);
     expect(argv[argv.indexOf('--fade-duration') + 1]).toBe(DEFAULT_FADE_DURATION);
-    expect(DEFAULT_FADE_DURATION).toBe('300');
+    expect(DEFAULT_FADE_DURATION).toBe('333');
+    // The hold lives in the document (no vidc flag exists for it).
+    expect(argv).not.toContain('--hold-duration');
 
     // AC: no invented vidc defaults — only the fade duration is forwarded.
     for (const absent of ['--resolution', '--fps', '--format', '--dir', '--pattern']) {
@@ -296,21 +330,21 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
   });
 
   it('is byte-deterministic: the same options build the same argv and document', { timeout: 30_000 }, () => {
-    // The explicit value is on the planner's 0.1 s sample grid: the overlaps a
-    // 4-window plan must compensate are (windows − 1) × fade, and the planner
-    // grows windows in whole samples. An off-grid total is rounded up to the
-    // grid (AH-0MWXJKONT0059CT6), rendering at most one sample step longer —
-    // never shorter — than the arc target.
+    // An explicit fade changes only the declared fades: they overlap the black
+    // filler, so the gameplay footage and the rendered total (which grows by
+    // the holds alone) are unchanged.
     const first = parseArgs(['--dir', dir, '--fade-duration', '400']);
     const second = parseArgs(['--dir', dir, '--fade-duration', '400']);
 
     expect(buildVidcArgv(second)).toEqual(buildVidcArgv(first));
     expect(planPromo(second).text).toBe(planPromo(first).text);
-    // An explicit fade also changes what is planned: the same footage now
-    // compensates a larger overlap, so the windows grow and the rendered total
-    // stays at the arc length.
-    expect(planPromo(second).totals.fadeSeconds).toBeCloseTo(3 * 0.4, 6);
-    expect(Math.abs(planPromo(second).totals.renderedSeconds - ARC_RENDERED_SECONDS)).toBeLessThan(0.01);
+    expect(planPromo(second).totals.fadeSeconds).toBeCloseTo(3 * 2 * 0.4, 6);
+    expect(Math.abs(planPromo(second).totals.footageSeconds - ARC_GAMEPLAY_SECONDS)).toBeLessThan(
+      0.01,
+    );
+    expect(Math.abs(planPromo(second).totals.renderedSeconds - ARC_RENDERED_SECONDS)).toBeLessThan(
+      0.01,
+    );
   });
 });
 
@@ -415,13 +449,17 @@ describe.skipIf(!VIDC || !FIXTURE_FFMPEG || !FFPROBE)(
         expect(ends.video, `no video stream in ${mp4Path}`).not.toBeNull();
         expect(ends.audio, `no audio stream in ${mp4Path}`).not.toBeNull();
 
-        // The plan's own total, not a re-derivation: the deliverable pieces
-        // into 36 s of rendered timeline, net of the compensated fades.
-        expect(Math.abs(ends.video! - planned.totals.renderedSeconds)).toBeLessThanOrEqual(0.5);
+        // The plan's own total, not a re-derivation: 36 s of gameplay plus the
+        // three 250 ms holds. The document snaps each hold to 8 frames
+        // (0.267 s), so allow half a sample step on top of the frame slack.
+        const oneSampleStep = 0.1;
+        expect(
+          Math.abs(ends.video! - planned.totals.renderedSeconds),
+        ).toBeLessThanOrEqual(oneSampleStep);
 
-        // ...and the fade compensation holds in the delivered file: the audio
-        // must not run short of the picture by the uncompensated 300 ms per
-        // junction (900 ms across 4 windows).
+        // The black hold is silent, so the audio and video must still end
+        // together: silence is inserted for each filler and cross-faded like
+        // the picture.
         const oneFrame = 1 / FIXTURE_RATE + 1e-6;
         expect(Math.abs(ends.audio! - ends.video!)).toBeLessThanOrEqual(oneFrame);
 
@@ -431,6 +469,8 @@ describe.skipIf(!VIDC || !FIXTURE_FFMPEG || !FFPROBE)(
         expect(document.metadata.vidc.intensity_arc.fade_seconds).toBe(
           Number(DEFAULT_FADE_DURATION) / 1000,
         );
+        expect(document.metadata.vidc.dip_to_black.hold_seconds).toBeCloseTo(0.2667, 4);
+        expect(document.metadata.vidc.dip_to_black.junctions).toBe(3);
       },
     );
   },

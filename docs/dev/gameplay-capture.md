@@ -227,7 +227,8 @@ node scripts/render-promo.mjs --help
 `capture:promo` does **not** concatenate every clip any more. It reads each
 capture's recorded action-intensity series (`<stem>.action.jsonl`) and its join
 anchor (`<stem>.capture.json`), plans an **intensity arc** — 10 s high → 8 s
-medium → 8 s medium+ → 10 s very high, a 36 s rendered promo — and writes that
+medium → 8 s medium+ → 10 s very high of gameplay, ≈36.75 s rendered with the
+black holds — and writes that
 edit as an editable OpenTimelineIO document, `<dir>/promo.otio`
 (`scripts/intensity-arc.mjs` plans; `scripts/otio-write.mjs` emits). The
 document is then handed to `vidc render` as its **explicit** `--timeline`
@@ -249,13 +250,16 @@ calibration behind them are documented in
 | `medium+` | `0.55 ≤ I < 0.65` | 8 s |
 | `very high` | `I ≥ 0.75` | 10 s |
 
-Because the windows are joined with `vidc`'s cross fade, the planner adds
-`(cuts − 1) × fade` of footage, rounded **up** to its 10 Hz sample grid, so the
-**rendered** timeline reaches 36 s — at most one sample step (100 ms) longer for
-a fade total that is off the grid, never shorter. The `--fade-duration` value
-forwarded to `vidc` is unchanged.
-Cuts land on local `smoothed` minima within 0.25 s of the planned edge, so a cut
-never falls mid-spike, and no footage is used twice.
+Consecutive cuts are joined by a **dip-to-black**: a 333 ms fade out, a 250 ms
+hold on pure black and a 333 ms fade in (AH-0MX8097QJ005LUUV). `vidc` has no
+native fade-to-black, so the emitted `.otio` composes one from a pure-black
+filler clip cross-faded on each side; the two fades overlap the filler, leaving
+only the hold visible. The junction therefore consumes **no** gameplay footage —
+the planner applies no fade compensation — and the holds extend the rendered
+timeline, so the arc's 36 s of gameplay renders as ≈36.75 s (the 8-frame hold
+snaps to 0.267 s at 30 fps). Cuts land on local `smoothed` minima within 0.25 s
+of the planned edge, so a cut never falls mid-spike, and no footage is used
+twice.
 
 **What drops out.** Only captures with a usable series take part: a capture with
 no `<stem>.action.jsonl`, a header-only or sample-less series, a series with **no
@@ -297,20 +301,23 @@ first batch would record, writing nothing, recording nothing and spawning no
 **Options.** `--dir` names the directory of captures to plan **from** and
 defaults to `capture-output/`; the output defaults to `<dir>/promo.mp4`; the
 clip pattern filters **which captures feed the arc** (default: every `.webm`
-except the salvage `<stem>.partial.webm`; where a seek-index
+except the salvage `<stem>.partial.webm` and the generated
+`promo-black.webm` filler; where a seek-index
 `<stem>.seekable.webm` remux exists it **wins** over the raw `<stem>.webm`,
 because the remux is the only duration-bearing, boundable input `vidc` can
-apply a `source_range` to — the raw MediaRecorder clip has no duration). `--fade-duration <ms>`
-(default 300 ms, derived from the planner's own `fadeSeconds`, which mirrors
-`vidc`'s default) is forwarded to `vidc` **and** used to compensate the arc, so
-the footage the planner adds matches the overlap the renderer applies; `vidc`
-applies that one duration to both the video dissolve (`xfade`) and the audio
-cross fade (`acrossfade`). `--format`, `--resolution`, `--fps`, `--overwrite`,
+apply a `source_range` to — the raw MediaRecorder clip has no duration).
+`--fade-duration <ms>` (default 333 ms) and `--hold-duration <ms>` (default
+250 ms) declare the dip-to-black in the `.otio`: one `fade` per side of the
+pure-black filler clip plus the filler's untouched middle. `--fade-duration` is
+still forwarded to `vidc`, but for a document source `vidc` renders the
+document's own transitions, so the document decides the geometry.
+`--format`, `--resolution`, `--fps`, `--overwrite`,
 `--json` and `--vidc` keep forwarding to `vidc render` (its README lists the full
 option set); `--max-runs` and `--max-wall-clock` bound the fill loop. `--dry-run`
 prints the fill report (short corpus) or the arc plan — per-band cuts with their
-in points and the achieved seconds — plus the `vidc` argv, writing nothing and
-spawning nothing, so it works on a machine without `vidc`. The `vidc` binary is
+in points, the achieved seconds and the dip-to-black junction geometry — plus the
+`vidc` argv, writing nothing and spawning nothing, so it works on a machine
+without `vidc`. The `vidc` binary is
 resolved from `PATH`, or from `--vidc` / `VIDC_BIN`, and a missing binary fails
 with an install hint (exit 127) rather than an `ENOENT` stack.
 

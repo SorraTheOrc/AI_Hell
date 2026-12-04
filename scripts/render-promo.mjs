@@ -33,7 +33,13 @@
  *   is skipped with **one** warning; when nothing usable remains the run fails
  *   with an actionable error.
  * - Clip order is arc order, never filename order.
- * - The promo is shorter than the summed footage: 36 s by design.
+ * - The promo is 36 s of gameplay plus one black hold per junction (an
+ *   eight-frame hold snaps to 0.267 s at 30 fps), so ≈36.75 s rendered.
+ * - Consecutive cuts are joined by a **dip-to-black** (333 ms fade out →
+ *   250 ms hold → 333 ms fade in), declared in the `.otio` as two `fade`
+ *   transitions around a pure-black filler clip (AH-0MX8097QJ005LUUV). The
+ *   filler media is the committed `public/assets/promo/black-filler.webm`,
+ *   copied next to the document before the render.
  *
  * ## Recording until the arc is fillable (AH-0MX2I9R9I003RJZB)
  *
@@ -69,9 +75,16 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+} from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   DEFAULT_INTENSITY_ARC_CONFIG,
@@ -81,7 +94,7 @@ import {
   planIntensityArc,
   planTotals,
 } from './intensity-arc.mjs';
-import { renderOtioDocument } from './otio-write.mjs';
+import { renderOtioDocument, BLACK_FILLER_BASENAME, dipToBlackGeometry } from './otio-write.mjs';
 import { captureSeriesStem } from './capture-series.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
 
@@ -97,7 +110,8 @@ export const DEFAULT_CAPTURE_DIR = 'capture-output';
  * the raw clip dropped (:func:`discoverCandidates`). An explicit `--pattern`
  * replaces it.
  */
-export const DEFAULT_PROMO_PATTERN = '^(?!.*\\.partial\\.webm$).*\\.webm$';
+export const DEFAULT_PROMO_PATTERN =
+  '^(?!.*\\.partial\\.webm$)(?!^promo-black\\.webm$).*\\.webm$';
 
 /** `<stem>.seekable.webm` — the seek-index remux that carries a duration. */
 function isSeekableRemux(name) {
@@ -105,17 +119,61 @@ function isSeekableRemux(name) {
 }
 
 /**
- * Default cross-fade length in whole milliseconds, forwarded to `vidc`.
+ * Default dip-to-black fade length in whole milliseconds, declared in the
+ * `.otio` for each side of a junction.
  *
- * Derived from the planner's own `fadeSeconds` (300 ms, which mirrors `vidc`'s
- * `DEFAULT_FADE_DURATION_MS`) so the footage the planner adds to compensate the
- * overlap is exactly the overlap `vidc` renders. `--fade-duration <ms>`
- * overrides both consistently: the planner compensates the value the renderer
- * uses.
+ * Derived from the planner's own `fadeSeconds` so the geometry the writer
+ * declares is exactly the geometry the planner accounts for. `--fade-duration
+ * <ms>` overrides the declaration (and the planner's account with it); the
+ * value is still forwarded to `vidc`, but for a document source `vidc` renders
+ * the document's own transitions, so the document is what decides the fade.
  */
 export const DEFAULT_FADE_DURATION = String(
   Math.round(DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds * 1000),
 );
+
+/**
+ * Default dip-to-black hold length in whole milliseconds: the pure-black span
+ * between the two fades of a junction.
+ *
+ * The hold is declared in the `.otio` (a black filler clip's untouched middle),
+ * because `vidc` has no native fade-to-black. There is no matching `vidc` flag,
+ * so `--hold-duration` is a planner/writer input only.
+ */
+export const DEFAULT_HOLD_DURATION = String(
+  Math.round(DEFAULT_INTENSITY_ARC_CONFIG.holdSeconds * 1000),
+);
+
+/**
+ * The shipped pure-black filler media, copied next to the document so the
+ * `.otio`'s bare-basename `target_url` resolves.
+ *
+ * Committed rather than generated at render time: this project owns no ffmpeg
+ * logic (AH-0MWOUY9IK004QWCU), so the pipeline *references* a deterministic
+ * asset instead of encoding one (`public/assets/promo/README.md` records how it
+ * was produced). It is a 10 s 640x360 VP9 clip of pure black with no audio;
+ * `vidc` scales it to the render geometry and renders silence across it, so the
+ * soundtrack dips with the picture.
+ */
+export const BLACK_FILLER_ASSET_RELATIVE_PATH = 'public/assets/promo/black-filler.webm';
+
+/**
+ * Absolute path of the packaged black filler.
+ *
+ * Resolved from this module's own URL when it is a `file:` URL (plain Node,
+ * `npm run capture:promo`). Under a bundler/SSR loader the module URL may not
+ * be `file:`, so the documented entry point's working directory (the repository
+ * root) is used instead.
+ *
+ * @returns {string}
+ */
+export function blackFillerAssetPath() {
+  const moduleUrl = import.meta.url;
+  if (typeof moduleUrl === 'string' && moduleUrl.startsWith('file:')) {
+    return fileURLToPath(new URL(`../${BLACK_FILLER_ASSET_RELATIVE_PATH}`, moduleUrl));
+  }
+  return join(process.cwd(), BLACK_FILLER_ASSET_RELATIVE_PATH);
+}
 
 /**
  * Default bound on gameplay runs the fill loop may record before failing with
@@ -191,8 +249,15 @@ export function planFillCaptures(count, scenarioOffset = 0, scenarios = PROMO_FI
 export const USAGE_TEXT = `Usage: node scripts/render-promo.mjs [options]
 
 Cut a promo from the recorded action: plan the intensity arc
-(10 s high -> 8 s medium -> 8 s medium+ -> 10 s very high, 36 s rendered),
-write it as an editable .otio timeline, and compile that with vidc.
+(10 s high -> 8 s medium -> 8 s medium+ -> 10 s very high of gameplay), write
+it as an editable .otio timeline, and compile that with vidc.
+
+Consecutive cuts are joined by a **dip-to-black**: a 333 ms fade out, a 250 ms
+hold on pure black and a 333 ms fade in. vidc has no native fade-to-black, so
+the .otio composes one from a pure-black filler clip (promo-black.webm, copied
+next to the document) joined to its neighbours by a \`fade\` on each side; the
+two fades overlap the filler, leaving the hold visible. The holds extend the
+rendered timeline, so the arc's 36 s of gameplay renders as ~36.75 s.
 
 There is no flag to select or disable the arc — the intensity arc is the only
 behaviour of this command. A plain whole-clip concat is vidc's own escape
@@ -223,12 +288,14 @@ Options:
                           shorts, instagram, mobile-ads)
   --resolution <WxH>      target resolution (vidc default: 1920x1080)
   --fps <number>          target frame rate (vidc default: 30)
-  --fade-duration <ms>    cross fade between cuts in milliseconds (default: 300);
-                          the arc's fade compensation uses this same value.
-                          The compensation is rounded up to the planner's 10 Hz
-                          sample grid, so an off-grid fade total may render the
-                          arc less than one sample step (100 ms) longer than
-                          36 s; the value forwarded to vidc is unchanged
+  --fade-duration <ms>    dip-to-black fade-out and fade-in length in
+                          milliseconds (default: 333). Declared in the .otio as
+                          one \`fade\` per side of the black filler, and also
+                          forwarded to vidc
+  --hold-duration <ms>    pure-black hold between the two fades in milliseconds
+                          (default: 250). Declared in the .otio through the
+                          black filler clip's length; vidc has no matching
+                          flag
   --seed <n>              seed for the per-selection A/C strategy choice
                           (default: 20261201). The same seed reproduces the
                           same .otio; a different seed varies which clips use
@@ -273,6 +340,7 @@ export function parseArgs(argv = []) {
     resolution: null,
     fps: null,
     fadeDuration: DEFAULT_FADE_DURATION,
+    holdDuration: DEFAULT_HOLD_DURATION,
     seed: DEFAULT_INTENSITY_ARC_CONFIG.seed,
     maxRuns: DEFAULT_PROMO_MAX_RUNS,
     maxWallClockMs: DEFAULT_PROMO_MAX_WALL_CLOCK_MS,
@@ -322,6 +390,10 @@ export function parseArgs(argv = []) {
         options.fadeDuration = takeValue(index, '--fade-duration');
         index += 1;
         break;
+      case '--hold-duration':
+        options.holdDuration = takeValue(index, '--hold-duration');
+        index += 1;
+        break;
       case '--seed':
         options.seed = takeValue(index, '--seed');
         index += 1;
@@ -357,8 +429,8 @@ export function parseArgs(argv = []) {
   }
 
   // Validate the two values the pipeline itself consumes: the capture filter
-  // must be a real regex, and the fade is both forwarded to vidc and used to
-  // compensate the arc's overlap, so a nonsense value must fail here.
+  // must be a real regex, and the fade/hold are declared in the document the
+  // renderer compiles, so a nonsense value must fail here.
   if (options.pattern !== null) {
     try {
       new RegExp(options.pattern);
@@ -373,6 +445,23 @@ export function parseArgs(argv = []) {
     throw new UsageError(
       `Invalid --fade-duration ${JSON.stringify(options.fadeDuration)}: give a non-negative number of milliseconds.`,
     );
+  }
+  const holdMs = Number(options.holdDuration);
+  if (!/^\d+(\.\d+)?$/.test(String(options.holdDuration)) || !Number.isFinite(holdMs)) {
+    throw new UsageError(
+      `Invalid --hold-duration ${JSON.stringify(options.holdDuration)}: give a non-negative number of milliseconds.`,
+    );
+  }
+  // The dip-to-black junction must fit inside the packaged black filler source;
+  // otherwise the emitted clip would reference frames the media does not have.
+  const junctionRate = Number(options.fps) > 0 ? Number(options.fps) : 30;
+  try {
+    dipToBlackGeometry(
+      { fadeSeconds: fadeMs / 1000, holdSeconds: holdMs / 1000 },
+      junctionRate,
+    );
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   const seed = Number(options.seed);
   if (!/^-?\d+$/.test(String(options.seed)) || !Number.isSafeInteger(seed)) {
@@ -403,11 +492,12 @@ export function parseArgs(argv = []) {
   return options;
 }
 
-/** The config the plan is built with: the shipped arc, with the CLI's fade. */
+/** The config the plan is built with: the shipped arc, with the CLI's fade/hold. */
 export function resolveArcConfig(options) {
   return {
     ...DEFAULT_INTENSITY_ARC_CONFIG,
     fadeSeconds: Number(options.fadeDuration) / 1000,
+    holdSeconds: Number(options.holdDuration) / 1000,
     // The seeded A/C selection input (AH-0MX5BJWVE008B7W1): a fixed default,
     // overridable, recorded in the .otio metadata.
     seed:
@@ -431,6 +521,82 @@ export function resolveOutputPaths(options) {
   const fileStem = basename(mp4Path).replace(/\.[^.]*$/, '');
   const otioPath = join(dir, `${fileStem}.otio`);
   return { mp4Path, otioPath };
+}
+
+/**
+ * Copies the packaged pure-black filler next to the document.
+ *
+ * Every dip-to-black junction in the `.otio` references it by bare basename, so
+ * the media must sit in the document's own directory. The project owns no
+ * FFmpeg/VP9 logic (AH-0MWOUY9IK004QWCU), so the pipeline **references** a
+ * deterministic committed asset (`public/assets/promo/black-filler.webm`)
+ * rather than encoding one at render time.
+ *
+ * The copy is unconditional (a ~10 KB file) so a truncated or stale asset can
+ * never drive a render. `--dry-run` returns before this point, so it still
+ * writes nothing.
+ *
+ * @param {{
+ *   dir: string,
+ *   windowCount: number,
+ *   config?: object,
+ *   rate?: number,
+ *   copyFile?: (source: string, destination: string) => void,
+ *   exists?: (path: string) => boolean,
+ * }} args
+ * @returns {{ path: string|null, copied: boolean, error: string|null }}
+ */
+export function copyBlackFiller(args) {
+  const {
+    dir,
+    windowCount,
+    config = DEFAULT_INTENSITY_ARC_CONFIG,
+    rate = 30,
+    copyFile = copyFileSync,
+    exists = existsSync,
+  } = args;
+  // A single window has no junction, so the document references no filler.
+  if (Number(windowCount) < 2) return { path: null, copied: false, error: null };
+
+  let geometry;
+  try {
+    geometry = dipToBlackGeometry(config, rate);
+  } catch (error) {
+    return {
+      path: null,
+      copied: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+  if (geometry.fadeFrames === 0 && geometry.holdFrames === 0) {
+    // A hard cut: no filler is referenced.
+    return { path: null, copied: false, error: null };
+  }
+
+  const source = blackFillerAssetPath();
+  const destination = join(dir, BLACK_FILLER_BASENAME);
+  if (!exists(source)) {
+    return {
+      path: destination,
+      copied: false,
+      error:
+        `The packaged pure-black filler is missing: ${source}. ` +
+        'Restore public/assets/promo/black-filler.webm (see its README) — the ' +
+        'dip-to-black transitions cannot be rendered without it.',
+    };
+  }
+  try {
+    copyFile(source, destination);
+  } catch (error) {
+    return {
+      path: destination,
+      copied: false,
+      error:
+        `Could not copy the pure-black filler to ${destination}: ` +
+        (error instanceof Error ? error.message : String(error)),
+    };
+  }
+  return { path: destination, copied: true, error: null };
 }
 
 /**
@@ -595,9 +761,19 @@ export function formatArcPlan(planned, options, vidcArgv) {
     `${planned.plan.length} cuts from ${planned.captures.length} capture(s)` +
       (skipped > 0 ? `; ${skipped} candidate(s) skipped (see warnings)` : ''),
   );
+  const junctions = Math.max(0, planned.plan.length - 1);
+  if (junctions > 0) {
+    const fade = planned.config.fadeSeconds.toFixed(3);
+    const hold = planned.config.holdSeconds.toFixed(3);
+    lines.push(
+      `${junctions} dip-to-black junction${junctions === 1 ? '' : 's'} ` +
+        `(fade ${fade}s -> hold ${hold}s -> fade ${fade}s)`,
+    );
+  }
   lines.push(
     `footage ${planned.totals.footageSeconds.toFixed(2)}s ` +
       `- fades ${planned.totals.fadeSeconds.toFixed(2)}s ` +
+      `+ black fillers ${planned.totals.fillerSeconds.toFixed(2)}s ` +
       `= rendered ${planned.totals.renderedSeconds.toFixed(2)}s`,
   );
   lines.push(`document ${resolveOutputPaths(options).otioPath}`);
@@ -1007,7 +1183,7 @@ export function formatFillDryRun(report, options, vidcArgv) {
     );
   }
   if (report.shortfalls.length === 0) {
-    lines.push('  (the selected windows cannot absorb the fade compensation)');
+    lines.push('  (the selected windows did not satisfy the arc band targets)');
   }
   lines.push('');
   lines.push(
@@ -1108,6 +1284,21 @@ export async function main(argv = [], deps = {}) {
   const writeFile = deps.writeFile ?? ((filePath, text) => writeFileSync(filePath, text, 'utf8'));
   const makeDir = deps.makeDir ?? ((dir) => mkdirSync(dir, { recursive: true }));
   makeDir(dirname(otioPath));
+
+  // Every dip-to-black junction references the pure-black filler by bare
+  // basename, so it must sit next to the document before vidc compiles it.
+  const copyFiller = deps.copyBlackFiller ?? copyBlackFiller;
+  const filler = copyFiller({
+    dir: dirname(otioPath),
+    windowCount: planned.plan.length,
+    config: planned.config,
+    rate: planned.document.metadata.vidc.dip_to_black.rate,
+  });
+  if (filler.error !== null) {
+    stderr.write(`${filler.error}\n`);
+    return 1;
+  }
+
   writeFile(otioPath, planned.text);
 
   const { code, error } = runVidc(videoArgv, deps);
