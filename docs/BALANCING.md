@@ -1250,6 +1250,16 @@ removed by the fail-fast validation above rather than by the watchdog.
   rm src/data/enemy-configs.csv.tune-journal
   git diff --exit-code src/data/enemy-configs.csv   # empty == restored exactly
   ```
+- **Test-isolation data root (`EVAL_TUNE_DATA_ROOT`, AH-0MW22FTXP004Z4G5):**
+  when the `EVAL_TUNE_DATA_ROOT` environment variable is set, `--tune` writes
+  and reads the edit journal in that directory instead of `src/data`. This is
+  a **test-isolation seam only** — the bundled config store still reads the
+  shipped CSV via `?raw` Vite imports, so a value-changing `--set` against a
+  redirected root silently diverges from the sweep's config reads (the CLI
+  emits a `[tune] warning:` on stderr to flag this). The per-test harness
+  copies `src/data/enemy-configs.csv` into the temp directory and sets
+  `EVAL_TUNE_DATA_ROOT` so the test's digest and journal assertions never read
+  the shared `src/data` directory, removing the concurrent-run race window.
 - **Same-sweep guard:** the comparison refuses to diff two batches whose
   sweep configuration (`policies`, `seeds`, `ticks`, `dt`,
   `sampleEveryTicks`) differs — refused **before** any delta is computed.
