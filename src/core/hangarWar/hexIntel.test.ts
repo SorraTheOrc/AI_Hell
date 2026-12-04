@@ -1188,6 +1188,38 @@ describe('hex map model — the weakened hex line (AH-0MX2J3W6Z001X5NG)', () => 
   });
 });
 
+describe('hex map model — the defusal announcement (AH-0MWR34Q6R002JZPP)', () => {
+  it("copies the report's defusal line onto the map model verbatim", () => {
+    const model = buildAttackModel(
+      attackPayload(),
+      recordWith([], {
+        defusals: [
+          { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+        ],
+      }),
+    );
+
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+    );
+  });
+
+  it('carries no line when nothing was defused', () => {
+    const model = buildAttackModel(
+      attackPayload(),
+      recordWith([recordAttack()]),
+    );
+
+    expect(model.defusalLine).toBeNull();
+  });
+
+  it('is absent on a map entered without a tick record', () => {
+    const model = buildAttackModel(attackPayload());
+
+    expect(model.defusalLine).toBeNull();
+  });
+});
+
 describe('hex map model — the hangar assault surface (AH-0MWEZZA4E0081NJ5)', () => {
   /** Jitter disabled, so the assault arithmetic is exact. */
   const NO_JITTER: FrontierTuning = {

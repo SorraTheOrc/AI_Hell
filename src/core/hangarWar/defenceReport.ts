@@ -325,6 +325,22 @@ export interface DefenceReportModel {
    * input, which keeps those ticks byte-identical to today.
    */
   readonly weakenedLine: string | null;
+  /**
+   * The defusal announcement this tick publishes
+   * (`DEFUSED: struck first at <originId> — the attack on <hexId> never
+   * launched`), or `null` when nothing was defused.
+   *
+   * Built from the record's own {@link FrontierTickRecord.defusals}
+   * (AH-0MWR34PFI008LYGQ), so a cancelled attack is **announced, never
+   * silently dropped**: the player reads that striking first worked. One line
+   * names every defusal, joined by ` · `, with identical entries
+   * de-duplicated; the fifth announcement line, sibling to
+   * {@link weakenedLine}, and never re-derived here. A defused attack emits no
+   * defence row (its target's defence is never resolved), so without this line
+   * the tick would read as an unexplained absence of the attack the player was
+   * warned about.
+   */
+  readonly defusalLine: string | null;
   /** The continue action's row key. */
   readonly continueKey: string;
   /** The continue action's rendered label. */
@@ -501,6 +517,39 @@ function skillLine(
   return `skill ${names} +${bonus}${versus} → bot ${effectiveRating}`;
 }
 
+/**
+ * The announcement clause of each defused attack, in the record's queue order.
+ *
+ * One clause per cancellation — `struck first at <originId> — the attack on
+ * <hexId> never launched` — so the caller joins them into one line. Identical
+ * cancellations collapse to one clause (the announcement never repeats a hex),
+ * and a malformed entry (no usable hex/origin id) is skipped rather than
+ * throwing, keeping this view total for a corrupt record.
+ *
+ * @param defusals — the tick record's defusal entries (never mutated).
+ * @returns the announcement clauses; empty when nothing was defused.
+ */
+function defusalAnnouncementClauses(defusals: unknown): string[] {
+  if (!Array.isArray(defusals)) return [];
+  const seen = new Set<string>();
+  const clauses: string[] = [];
+  for (const entry of defusals) {
+    const originId = toHexId((entry as { originId?: unknown })?.originId);
+    const hexId = toHexId((entry as { hexId?: unknown })?.hexId);
+    if (originId === null || hexId === null) continue;
+    const clause = `struck first at ${originId} — the attack on ${hexId} never launched`;
+    if (seen.has(clause)) continue;
+    seen.add(clause);
+    clauses.push(clause);
+  }
+  return clauses;
+}
+
+/** A non-empty hex id, or `null` for anything unusable. */
+function toHexId(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
 /** The rendered text of one attacked hex (every number the tick used). */
 function rowLabel(
   record: HexDefenceRecord,
@@ -585,6 +634,16 @@ export function buildDefenceReport(
         weakened.attackTimeAggression,
       )} → ${toCount(weakened.aggression)}`
     : null;
+  // The pre-emptive counter-push (AH-0MWR34Q6R002JZPP, parent
+  // AH-0MWL7P5T50030229): read straight from the record's own `defusals`, so a
+  // cancelled attack is announced rather than silently dropped and no surface
+  // re-derives the cancellation. A record with no defusal carries no line,
+  // keeping every ordinary report unchanged.
+  const defusalClauses = defusalAnnouncementClauses(record?.defusals);
+  const defusalLine =
+    defusalClauses.length === 0
+      ? null
+      : `DEFUSED: ${defusalClauses.join(' · ')}`;
 
   const rows: DefenceReportRow[] = attacks.map((attack) => {
     const hex = findHex(payload, attack.hexId);
@@ -681,6 +740,7 @@ export function buildDefenceReport(
     winBonusLine,
     hexIncomeLine,
     weakenedLine,
+    defusalLine,
     continueKey: DEFENCE_REPORT_CONTINUE_KEY,
     continueLabel: options.continueLabel ?? DEFENCE_REPORT_CONTINUE_LABEL,
     focusOrder: [DEFENCE_REPORT_CONTINUE_KEY],

@@ -288,7 +288,7 @@ const TILE_BODY_OFFSET_Y = 15;
  * | Key | Holds |
  * |---|---|
  * | `war-status` | ring progress, frontier strength, hangar hull + banked resources |
- * | `last-sortie` | the transient run result, banked win bonus and assault outcome |
+ * | `last-sortie` | run result, banked win bonus/income, deployment and assault outcomes |
  * | `map` | the title, ring tiles, attack arrows and hangar marker |
  * | `selected-hex` | the focused hex's intel **and** its attack row |
  * | `controls` | the keyboard hint, the `READ THE MAP` legend and the hangar row |
@@ -329,19 +329,28 @@ const SECTION_COLUMN_WIDTH = 241;
  * A full win landing draws six blocks in the panel's 225px body column: the
  * deployment's run result (`RUN: VICTORY · score N`, up to two visual lines),
  * the banked win bonus (one), the banked held-hex income (up to two, its amount
- * can run wide — AH-0MWL8CDGN005878A), the failed-attack `HEX WEAKENED` line
- * (up to two, a wide hex id or a two-digit aggression can wrap —
- * AH-0MX2J3W6Z001X5NG), the `HANGAR ASSAULT` sub-heading (one) and the assault
- * body — headline, numbers and consequence as three hard lines that wrap to at
- * most seven visual lines. The panel is sized **from this budget**, so a longer
- * line or a shorter panel fails the budget test instead of bleeding out of the
- * frame.
+ * can run wide — AH-0MWL8CDGN005878A), the deployment-outcome announcement, the
+ * `HANGAR ASSAULT` sub-heading (one) and the assault body — headline, numbers
+ * and consequence as three hard lines that wrap to at most seven visual lines.
+ * The panel is sized **from this budget**, so a longer line or a shorter panel
+ * fails the budget test instead of bleeding out of the frame.
+ *
+ * The deployment-outcome block is **one slot with two possible lines**: the
+ * failed-attack `HEX WEAKENED` line (up to two visual lines — a wide hex id or
+ * a two-digit aggression can wrap, AH-0MX2J3W6Z001X5NG) and the defusal
+ * announcement (`DEFUSED: struck first at <origin> — the attack on <hex>
+ * never launched`, up to three — AH-0MWR34Q6R002JZPP). They are mutually
+ * exclusive by the shipped rules: a defusal needs a **winning** deployment and
+ * a weakened hex needs a **failed** one, and the tick withholds `weakenedHex`
+ * for a won deployment. The slot is budgeted to the longer of the two, so the
+ * panel's height does not grow for a line that can never share a landing with
+ * the other.
  */
 export const LAST_SORTIE_LINE_BUDGET: readonly SectionLineBudget[] = [
   { visualLines: 2, fontSizePx: 13, lineSpacing: 2, gap: 4 },
   { visualLines: 1, fontSizePx: 11, lineSpacing: 2, gap: 4 },
   { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 4 },
+  { visualLines: 3, fontSizePx: 11, lineSpacing: 2, gap: 4 },
   { visualLines: 1, fontSizePx: 10, lineSpacing: 2, gap: 2 },
   { visualLines: 7, fontSizePx: 11, lineSpacing: 2, gap: 0 },
 ];
@@ -847,8 +856,9 @@ interface TileLabelTexts {
 
 /**
  * Whether the landing carries any transient `last-sortie` news: a run result,
- * a banked win bonus or a hangar-assault outcome. When it carries none, the
- * section — and its registry entry — is absent.
+ * a banked win bonus, a banked held-hex income, a deployment-outcome
+ * announcement (a weakened hex or a defusal) or a hangar-assault outcome. When
+ * it carries none, the section — and its registry entry — is absent.
  */
 function hasLastSortieNews(
   model: HexMapModel,
@@ -859,6 +869,7 @@ function hasLastSortieNews(
     model.winBonusLine !== null ||
     model.hexIncomeLine !== null ||
     model.weakenedLine !== null ||
+    model.defusalLine !== null ||
     model.assaultLine !== null
   );
 }
@@ -867,18 +878,20 @@ function hasLastSortieNews(
  * Draws the `last-sortie` section: the transient "what just happened" news.
  *
  * The deployment's run result, the banked win bonus, the banked held-hex income,
- * the failed-attack weakening and the hangar-assault outcome are gathered here
- * instead of arriving in three corners of the screen. The section renders
- * **only** when the landing carries at least one of them, so a later entry
- * shows no empty headed box, and every string is the model's own
- * (`options.runLine`, `model.winBonusLine`, `model.hexIncomeLine`,
- * `model.weakenedLine`, `model.assaultLine`), copied verbatim.
+ * the deployment-outcome announcement (a weakened hex or a defused attack) and
+ * the hangar-assault outcome are gathered here instead of arriving in three
+ * corners of the screen. The section renders **only** when the landing carries
+ * at least one of them, so a later entry shows no empty headed box, and every
+ * string is the model's own (`options.runLine`, `model.winBonusLine`,
+ * `model.hexIncomeLine`, `model.weakenedLine`, `model.defusalLine`,
+ * `model.assaultLine`), copied verbatim.
  *
  * The panel's height comes from {@link LAST_SORTIE_LINE_BUDGET}
  * ({@link LAST_SORTIE_HEIGHT}), the worst case this function can draw — the
- * run result, the banked bonus, the banked income, the weakened-hex line and
- * the three hard-wrapped assault lines — so the full win path's text cannot
- * spill below its own frame (AH-0MWNEQRSI008DIY8). The gaps and the
+ * run result, the banked bonus, the banked income, one deployment-outcome line
+ * (weakened **or** defused — the two are mutually exclusive), the assault
+ * sub-heading and the three hard-wrapped assault lines — so the full win path's
+ * text cannot spill below its own frame (AH-0MWNEQRSI008DIY8). The gaps and the
  * `lineSpacing` below are the same numbers that budget uses.
  *
  * @returns the assault body text object (the `getAssaultText()` seam), or
@@ -894,6 +907,7 @@ function renderLastSortieSection(
   const winBonusLine = model.winBonusLine;
   const hexIncomeLine = model.hexIncomeLine;
   const weakenedLine = model.weakenedLine;
+  const defusalLine = model.defusalLine;
   const assaultLine = model.assaultLine;
   if (!hasLastSortieNews(model, options)) {
     return null;
@@ -927,6 +941,7 @@ function renderLastSortieSection(
   if (winBonusLine !== null) addLine(winBonusLine, '11px', WON_COLOR, 4);
   if (hexIncomeLine !== null) addLine(hexIncomeLine, '11px', WON_COLOR, 4);
   if (weakenedLine !== null) addLine(weakenedLine, '11px', WON_COLOR, 4);
+  if (defusalLine !== null) addLine(defusalLine, '11px', WON_COLOR, 4);
   if (assaultLine === null) return null;
 
   addLine(ASSAULT_BANNER_HEADING, SECTION_HEADING_SIZE, HEADING_COLOR, 2);

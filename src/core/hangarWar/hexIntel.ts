@@ -678,6 +678,18 @@ export interface HexMapModel {
    */
   readonly weakenedLine: string | null;
   /**
+   * The defusal announcement (`DEFUSED: struck first at <originId> — the
+   * attack on <hexId> never launched`) this landing carries, copied straight
+   * from the report model's own `defusalLine`; `null` when nothing was defused.
+   * A winning deployment at a queued attack's natural origin cancels that
+   * attack (AH-0MWR34Q6R002JZPP, parent AH-0MWL7P5T50030229), and the map
+   * **announces** the cancellation instead of leaving an unexplained absence
+   * of the attack the player was warned about. The fifth announcement line,
+   * sibling to {@link weakenedLine}; the shared renderer draws it from this
+   * model, so the game and the gym cannot drift.
+   */
+  readonly defusalLine: string | null;
+  /**
    * The special mission the rotation is offering on this sortie
    * (`AH-0MWF0CWB7002MG2F`), or `null` when the ring offers none (no special
    * hex authored, or every one already captured). Resolved through the shared
@@ -803,6 +815,7 @@ interface HexMapAttackOverlay {
   readonly winBonusLine: string | null;
   readonly hexIncomeLine: string | null;
   readonly weakenedLine: string | null;
+  readonly defusalLine: string | null;
 }
 
 /**
@@ -864,6 +877,7 @@ function buildAttackOverlay(
     winBonusLine: report.winBonusLine,
     hexIncomeLine: report.hexIncomeLine,
     weakenedLine: report.weakenedLine,
+    defusalLine: report.defusalLine,
   };
 }
 
@@ -1418,6 +1432,7 @@ export function buildHexMapModel(
     winBonusLine,
     hexIncomeLine,
     weakenedLine,
+    defusalLine,
   } = buildAttackOverlay(
     payload,
     options.record,
@@ -1460,6 +1475,7 @@ export function buildHexMapModel(
     winBonusLine,
     hexIncomeLine,
     weakenedLine,
+    defusalLine,
     specialOffer,
     ringWon,
     campaignReset,
