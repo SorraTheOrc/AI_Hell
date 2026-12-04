@@ -2249,14 +2249,14 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
  * the shipped fair-origin re-origination (AH-0MWH3A87Z005LLOX); and with the
  * transient inputs absent the tick stays byte-identical to today.
  *
- * The new-behaviour assertions are authored under Vitest's `it.fails` (the
- * repo's red-before/green-after convention) so this suite stays green on
- * pre-change HEAD while pinning the exact post-change contract; the defusal
- * child (AH-0MWR34PFI008LYGQ) flips them back to `it` once the rule lands, and
- * a leftover `it.fails` then fails loudly. The regression cases (a loss and the
- * byte-identical fixture) are plain `it` because they must hold on both sides.
+ * The new-behaviour assertions were authored under Vitest's `it.fails` (the
+ * repo's red-before/green-after convention) so this suite stayed green on
+ * pre-change HEAD while pinning the exact post-change contract. The defusal
+ * child (AH-0MWR34PFI008LYGQ) has landed the rule and flipped them back to
+ * `it`; the regression cases (a loss and the byte-identical fixture) were plain
+ * `it` because they must hold on both sides.
  *
- * ## Pinned contract (the defusal child must match exactly)
+ * ## Pinned contract (matched by AH-0MWR34PFI008LYGQ)
  *
  * - `FrontierTickOptions.deploymentWon?: boolean` — transient, defaults
  *   `false`, never persisted.
@@ -2341,7 +2341,7 @@ function queuedAttackRing(
 }
 
 describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J8G0023VTS)', () => {
-  it.fails('defuses a queued attack when the deployment wins at its natural origin', () => {
+  it('defuses a queued attack when the deployment wins at its natural origin', () => {
     const targetId = RING_ONE_IDS[0];
     const { payload, deploymentId } = queuedAttackRing(targetId);
     const clock = createFrontierClock(payload.seed, 4);
@@ -2429,7 +2429,7 @@ describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J
     expect(result.payload.pendingAttacks).toEqual([]);
   });
 
-  it.fails('replays a defusal identically for the same inputs', () => {
+  it('replays a defusal identically for the same inputs', () => {
     const targetId = RING_ONE_IDS[0];
     const { payload, deploymentId } = queuedAttackRing(targetId);
     const options: DeploymentAwareOptions = {
@@ -2448,12 +2448,13 @@ describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J
     expect(defusalsOf(first.record)).toHaveLength(1);
   });
 
-  it.fails('consumes no seeded draw when it defuses an attack', () => {
+  it('consumes no seeded draw when it defuses an attack', () => {
     const targetId = RING_ONE_IDS[0];
     const { payload, deploymentId } = queuedAttackRing(targetId);
-    // The control is the same ring with the queue removed. Both ticks end with
-    // no resolved attack, so both reach the shipped 70 % frontier draw with the
-    // same RNG state — unless the defusal check consumed a draw.
+    // The control is the same ring with the queue removed, ticked with the same
+    // transient options. Both ticks end with no resolved attack, so both reach
+    // the shipped 70 % frontier draw with the same RNG state and the same
+    // origin exclusion — unless the defusal check consumed a draw.
     const control: HangarWarPayload = { ...payload, pendingAttacks: [] };
 
     let chosen: {
@@ -2465,6 +2466,8 @@ describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J
       const result = runFrontierTick(control, {
         clock,
         tuning: DEFAULT_FRONTIER_TUNING,
+        playerAttackingHexId: deploymentId,
+        deploymentWon: true,
       });
       if (result.record.attacks.length > 0) {
         chosen = { clock, result };
