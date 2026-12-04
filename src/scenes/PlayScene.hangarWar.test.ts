@@ -33,13 +33,16 @@ import {
   saveHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../core/hangarWar/fixtures';
-import type { HangarWarPayload } from '../core/hangarWar/types';
+import type { HangarWarPayload, HexState } from '../core/hangarWar/types';
 import { resolveDeploymentDefeat } from '../core/hangarWar/captureCycle';
 import {
   frontierClockFor,
   runFrontierTick,
+  type FrontierTickOptions,
 } from '../core/hangarWar/hexDefence';
 import { aggressionScenario } from '../core/hangarWar/__fixtures__/aggressionScenarios';
+import { RING_1_HEX_FIXTURES } from '../core/hangarWar/__fixtures__/ringFixtures';
+import { areNeighbours } from '../core/hangarWar/hexRing';
 import { RULES_STORAGE_KEY } from '../core/rules';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import { grantPermanentWeapon } from '../powerups/choiceReward';
@@ -950,6 +953,224 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
 
       expect(scene.game.scene.isActive('PlayScene')).toBe(false);
       expect(loadHangarWarPayload()).toEqual(payload);
+    },
+    30_000,
+  );
+
+  // ── The pre-emptive counter-push tick inputs ────────────────────
+  /**
+   * The pre-emptive counter-push's integration half
+   * (AH-0MWR34LQH007M5HR, parent AH-0MWL7P5T50030229).
+   *
+   * **TEST-FIRST.** A winning deployment at a queued attack's natural origin
+   * must **defuse** that attack: the scene hands the pure tick the two existing
+   * inputs (the deployment's `hexId` and the sortie outcome) and the tick
+   * cancels the queue. A losing deployment hands the same hex id with a losing
+   * outcome, so the attack resolves exactly as today — the shipped fair-origin
+   * rule re-originates it away from the hex the player attacked. The scene owns
+   * no part of the rule: no origin derivation, no defence arithmetic.
+   *
+   * The new-contract assertions are authored under Vitest's `it.fails` (the
+   * repo's red-before/green-after convention) so this suite stays green on
+   * pre-change HEAD while pinning the exact post-change contract; the threading
+   * child (AH-0MWR34TO90042KLR) flips them back to `it`, and a leftover
+   * `it.fails` then fails loudly. The unchanged-behaviour checks are plain `it`
+   * guards: they must pass before *and* after, so they can never be red.
+   *
+   * ## Pinned contract
+   *
+   * - `FrontierTickOptions.deploymentWon?: boolean` (default `false`), handed
+   *   `true` by the mini-boss victory tick and `false` by the run-end handoff.
+   * - `FrontierTickRecord.defusals?: readonly { hexId, originId, force }[]`
+   *   (absent when empty, the `weakenedHex` precedent) carries each cancellation
+   *   for the map's report to announce.
+   * - A win reuses `pendingBetweenSortieTick`, so exactly one tick runs per
+   *   sortie (`payload.frontierTick` advances by one).
+   */
+  interface DefusalRecordLike {
+    readonly hexId: string;
+    readonly originId: string;
+    readonly force: number;
+  }
+
+  /** The record's defusal entries through the pinned optional field. */
+  function defusalsOf(record: unknown): readonly DefusalRecordLike[] {
+    return (
+      record as { defusals?: readonly DefusalRecordLike[] }
+    ).defusals ?? [];
+  }
+
+  interface CounterPushScenario {
+    readonly payload: HangarWarPayload;
+    readonly deployment: HangarWarDeployment;
+    readonly targetId: string;
+    readonly originId: string;
+    readonly alternateId: string;
+    readonly force: number;
+  }
+
+  /** The tick options this item pins (the shipped options plus one). */
+  type DeploymentAwareOptions = FrontierTickOptions & {
+    readonly deploymentWon?: boolean;
+  };
+
+  /**
+   * Runs the shipped tick through a seam that accepts the pinned outcome
+   * option, so the literal is type-checked against this item's contract rather
+   * than the shipped options type.
+   */
+  function runDeploymentTick(
+    payload: HangarWarPayload,
+    options: DeploymentAwareOptions,
+  ): ReturnType<typeof runFrontierTick> {
+    return runFrontierTick(payload, options);
+  }
+
+  /**
+   * A ring-1 payload with a queued attack on a held `target` whose natural
+   * origin (the highest-aggression unheld neighbour, read from the **stored**
+   * payload) is `origin` — the hex this sortie deploys at. A second unheld
+   * neighbour gives a loss a resolvable origin once the shipped fair-origin
+   * rule excludes `origin`.
+   */
+  function counterPushScenario(): CounterPushScenario {
+    const payload = fieldedPayload();
+    const hexes: HexState[] = RING_1_HEX_FIXTURES.map((fixture) => ({
+      id: fixture.id,
+      q: fixture.q,
+      r: fixture.r,
+      held: false,
+      aggression: 0,
+      defender: null,
+      bossDefeated: false,
+      grantedWeapon: null,
+    }));
+    const target = hexes[0];
+    const neighbours = hexes.filter(
+      (hex) => hex.id !== target.id && areNeighbours(target, hex),
+    );
+    const origin = neighbours[0];
+    const alternate = neighbours[1];
+    expect(
+      alternate,
+      'the fixture ring must give the target two unheld neighbours',
+    ).toBeDefined();
+    target.held = true;
+    target.bossDefeated = true;
+    target.defender = { hullId: 'hull-1', defenceRating: 0, bankedMinerals: 0 };
+    // The natural origin is the stored highest-aggression unheld neighbour.
+    origin.aggression = 2;
+    alternate.aggression = 0;
+    const force = 400;
+    payload.ring = { ringIndex: 1, hexes };
+    payload.pendingAttacks = [{ hexId: target.id, force }];
+    return {
+      payload,
+      deployment: buildHangarDeployment(payload, {
+        hexId: origin.id,
+        seed: 24680,
+      }),
+      targetId: target.id,
+      originId: origin.id,
+      alternateId: alternate.id,
+      force,
+    };
+  }
+
+  it.fails(
+    'AC — a winning deployment defuses the queued attack at its origin',
+    async () => {
+      const { payload, deployment, targetId, originId, force } =
+        counterPushScenario();
+      saveHangarWarPayload(payload);
+      const before = loadHangarWarPayload()!;
+      const scene = await bootPlay({ hangarWar: deployment });
+
+      winLiveDeployment(scene);
+      await advanceGame(scene.game, VICTORY_TRANSITION_HOLD_MS + 500);
+
+      const map = scene.game.scene.getScene(
+        HEX_MAP_SCENE_KEY,
+      ) as HexMapScene | null;
+      expect(map, 'the win must land on the hex map').not.toBeNull();
+      const record = map!.getRecord();
+      expect(record).not.toBeNull();
+
+      // The winning tick cancelled the queued attack and recorded it — the
+      // deployment hex **is** the natural origin, and the outcome won.
+      expect(record!.attacks).toEqual([]);
+      expect(defusalsOf(record)).toEqual([
+        { hexId: targetId, originId, force },
+      ]);
+
+      // The queue is consumed and the target keeps its defender untouched.
+      const stored = loadHangarWarPayload();
+      expect(stored).not.toBeNull();
+      expect(stored!.pendingAttacks).toEqual([]);
+      const target = stored!.ring.hexes.find((hex) => hex.id === targetId)!;
+      expect(target.held).toBe(true);
+      expect(target.defender).not.toBeNull();
+
+      // The map's record is **exactly** the pure tick's own output for the two
+      // inputs the scene supplies — the deployment's hex id and a won outcome.
+      // Nothing else is forwarded and no part of the rule is decided here.
+      const expected = runDeploymentTick(before, {
+        clock: frontierClockFor(before),
+        playerAttackingHexId: originId,
+        deploymentWon: true,
+      }).record;
+      expect(record).toEqual(expected);
+      expect(defusalsOf(expected)).toHaveLength(1);
+
+      // Exactly one tick ran: the victory's `pendingBetweenSortieTick` is
+      // reused by the run-end handoff, never re-resolved.
+      expect(stored!.frontierTick ?? 0).toBe((before.frontierTick ?? 0) + 1);
+    },
+    30_000,
+  );
+
+  it(
+    'AC — a losing deployment resolves the queued attack from the next origin',
+    async () => {
+      const { payload, deployment, targetId, originId, alternateId } =
+        counterPushScenario();
+      saveHangarWarPayload(payload);
+      const scene = await bootPlay({ hangarWar: deployment });
+
+      // The run-end handoff is the losing tick path (existing suites drive it
+      // through this same private seam).
+      (scene as unknown as { _finishRun(won: boolean): void })._finishRun(
+        false,
+      );
+      await advanceGame(scene.game, 200);
+
+      const map = scene.game.scene.getScene(
+        HEX_MAP_SCENE_KEY,
+      ) as HexMapScene | null;
+      expect(map, 'the loss must land on the hex map').not.toBeNull();
+      const record = map!.getRecord();
+      expect(record).not.toBeNull();
+
+      // Nothing is defused on a loss …
+      expect(defusalsOf(record)).toEqual([]);
+      // … and the queued attack resolves from the shipped fair-origin answer:
+      // the deployment's hex is excluded, so the alternate neighbour launches
+      // it. That exclusion is the proof the tick received the deployment's
+      // hex id with a **losing** outcome.
+      expect(record!.attacks).toHaveLength(1);
+      const attack = record!.attacks[0];
+      expect(attack.hexId).toBe(targetId);
+      expect(attack.source).toBe('pending');
+      expect(attack.attackerOriginId).toBe(alternateId);
+      expect(attack.attackerOriginId).not.toBe(originId);
+
+      // The stored war carries the resolved attack exactly as today.
+      const stored = loadHangarWarPayload();
+      expect(stored).not.toBeNull();
+      expect(stored!.pendingAttacks).toEqual([]);
+      expect(
+        stored!.ring.hexes.find((hex) => hex.id === targetId)!.held,
+      ).toBe(false);
     },
     30_000,
   );

@@ -63,6 +63,7 @@ import {
   type HangarAssaultResolution,
 } from '../../core/hangarWar/hexDefence';
 import { resolveHexCapture, resolveRingAssault } from '../../core/hangarWar/captureCycle';
+import { areNeighbours } from '../../core/hangarWar/hexRing';
 import {
   defenderUpgradeBreakdown,
   deriveDefenderRating,
@@ -81,6 +82,7 @@ import {
   UNHELD_TILE_MARKER,
   WAR_STATUS_HEADING,
   type HexMapModel,
+  type HexPendingAttackIntel,
 } from '../../core/hangarWar/hexIntel';
 import {
   HANGAR_SIZE,
@@ -1814,4 +1816,231 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     }
     expect(seen.has('hangar'), 'no inset hangar marker').toBe(true);
   });
+});
+
+/**
+ * The pre-emptive counter-push's gym parity surface
+ * (AH-0MWR34LQH007M5HR, parent AH-0MWL7P5T50030229).
+ *
+ * **TEST-FIRST.** The gym is the canonical parity reference, so it must show
+ * the player's new choice with the **shipped** code and no gym-local copy: a
+ * queued attack's natural origin and the strike-or-hold trade come from
+ * `buildHexMapModel`, and declaring the origin (`setPlayerAttackingHex`) plus a
+ * **win** (`setDeploymentWon(true)`) defuses the attack through
+ * `runFrontierTick` — the defusal entry and the announcement line are the
+ * shipped record's and report's own. A declared loss resolves the queue exactly
+ * as the game does (the shipped fair-origin rule re-originates it).
+ *
+ * The assertions are authored under Vitest's `it.fails` (the repo's
+ * red-before/green-after convention) so this suite stays green on pre-change
+ * HEAD while pinning the exact post-change contract; the gym parity child
+ * (AH-0MWR34UFM00518F9) flips them back to `it`, and a leftover `it.fails`
+ * then fails loudly.
+ *
+ * ## Pinned contract (the gym parity child must match exactly)
+ *
+ * - Launch data gains `deploymentWon?: boolean` and the control surface gains
+ *   `setDeploymentWon(won)` / `getDeploymentWon()`, mirroring the existing
+ *   `playerAttackingHexId` seams; both feed the shipped `runFrontierTick`
+ *   options, so `null`/omitted keeps today's behaviour byte-for-byte.
+ * - `runFrontierTick` gains `FrontierTickOptions.deploymentWon?: boolean`
+ *   (default `false`) and records each cancellation on
+ *   `FrontierTickRecord.defusals` as `{ hexId, originId, force }`.
+ * - `buildDefenceReport` publishes one `defusalLine`
+ *   (`DEFUSED: struck first at <originId> — the attack on <hexId> never launched`)
+ *   and the shared renderer draws it; the gym renders it unchanged.
+ */
+describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', () => {
+  let booted: BootedGame | null = null;
+
+  afterAll(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  async function bootHexWar(data?: object): Promise<GymHexWar> {
+    booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+  }
+
+  /** The outcome control surface this item pins (absent on pre-change HEAD). */
+  interface CounterPushGymSurface {
+    setDeploymentWon(won: boolean): void;
+    getDeploymentWon(): boolean;
+  }
+
+  /** The record's defusal entries through the pinned optional field. */
+  function defusalsOf(record: unknown): readonly unknown[] {
+    return (record as { defusals?: readonly unknown[] }).defusals ?? [];
+  }
+
+  interface CounterPushScene {
+    readonly payload: HangarWarPayload;
+    readonly targetId: string;
+    readonly originId: string;
+    readonly alternateId: string;
+    readonly originAggression: number;
+    readonly force: number;
+  }
+
+  /**
+   * A ring-1 payload with a queued attack on a held target. The stored natural
+   * origin is the highest-aggression unheld neighbour `origin`; a second unheld
+   * neighbour gives a declared loss a resolvable origin after the shipped
+   * fair-origin exclusion.
+   */
+  function counterPushScene(): CounterPushScene {
+    const payload = sixHexPayload();
+    const hexes = payload.ring.hexes;
+    for (const hex of hexes) hex.aggression = 0;
+    const target = hexes[0];
+    const neighbours = hexes.filter(
+      (hex) => hex.id !== target.id && areNeighbours(target, hex),
+    );
+    const origin = neighbours[0];
+    const alternate = neighbours[1];
+    expect(
+      alternate,
+      'the fixture ring must give the target two unheld neighbours',
+    ).toBeDefined();
+    target.held = true;
+    target.bossDefeated = true;
+    target.defender = { hullId: 'hull-1', defenceRating: 0, bankedMinerals: 0 };
+    const originAggression = 2;
+    origin.aggression = originAggression;
+    const force = 400;
+    payload.pendingAttacks = [{ hexId: target.id, force }];
+    return {
+      payload,
+      targetId: target.id,
+      originId: origin.id,
+      alternateId: alternate.id,
+      originAggression,
+      force,
+    };
+  }
+
+  it.fails(
+    'AC — renders the pre-deployment threat panel and the strike-or-hold trade',
+    async () => {
+      const { payload, targetId, originId, originAggression, force } =
+        counterPushScene();
+      const scene = await bootHexWar({ payload });
+
+      const intel = scene
+        .getMapModel()!
+        .hexes.find((hex) => hex.id === targetId)!;
+      const pending = intel.pendingAttack as
+        | (HexPendingAttackIntel & {
+            readonly originId?: string | null;
+            readonly originAggression?: number | null;
+          })
+        | null;
+      expect(pending, 'the queued attack must be published').not.toBeNull();
+      expect(pending!.originId).toBe(originId);
+      expect(pending!.originAggression).toBe(originAggression);
+
+      const lines = intel.label.split('\n');
+      expect(
+        lines.some((line) => line.startsWith('PENDING ATTACK: ')),
+      ).toBe(true);
+      expect(lines).toContain(
+        `STRIKE FIRST AT ${originId} (AGG ${originAggression}) — OR HOLD ${targetId} · FORCE ${force} · MARGIN ${pending!.resolution!.margin}`,
+      );
+    },
+  );
+
+  it.fails(
+    'AC — declaring the origin and a win defuses the queued attack and announces it',
+    async () => {
+      const { payload, targetId, originId, force } = counterPushScene();
+      const scene = await bootHexWar({ payload });
+      const surface = scene as unknown as Partial<CounterPushGymSurface>;
+      expect(
+        typeof surface.setDeploymentWon,
+        'the gym must accept a declared deployment outcome',
+      ).toBe('function');
+
+      scene.setPlayerAttackingHex(originId);
+      surface.setDeploymentWon!(true);
+      expect(scene.getPlayerAttackingHex()).toBe(originId);
+      expect(surface.getDeploymentWon!()).toBe(true);
+
+      // The shipped tick's own record carries the cancellation …
+      const record = scene.getTickRecord()!;
+      expect(record.attacks).toEqual([]);
+      expect(defusalsOf(record)).toEqual([{ hexId: targetId, originId, force }]);
+
+      // … the report announces it …
+      const line = `DEFUSED: struck first at ${originId} — the attack on ${targetId} never launched`;
+      expect(
+        (scene.getDefenceReport() as { defusalLine?: string | null })
+          .defusalLine,
+      ).toBe(line);
+      // … and the shared renderer draws that line unchanged.
+      expect(
+        scene.children.list.some(
+          (child) =>
+            child instanceof Phaser.GameObjects.Text && child.text === line,
+        ),
+      ).toBe(true);
+
+      // The defused attack left the held target and its defender untouched.
+      const stored = scene.getPayload().ring.hexes.find(
+        (hex) => hex.id === targetId,
+      )!;
+      expect(stored.held).toBe(true);
+      expect(stored.defender).not.toBeNull();
+    },
+  );
+
+  it.fails(
+    'AC — a declared loss resolves the queued attack as today (no defusal)',
+    async () => {
+      const { payload, targetId, originId, alternateId } =
+        counterPushScene();
+      const scene = await bootHexWar({ payload });
+      const surface = scene as unknown as Partial<CounterPushGymSurface>;
+      expect(
+        typeof surface.setDeploymentWon,
+        'the gym must accept a declared deployment outcome',
+      ).toBe('function');
+
+      scene.setPlayerAttackingHex(originId);
+      surface.setDeploymentWon!(false);
+      expect(surface.getDeploymentWon!()).toBe(false);
+
+      const record = scene.getTickRecord()!;
+      expect(defusalsOf(record)).toEqual([]);
+      expect(record.attacks).toHaveLength(1);
+      expect(record.attacks[0].hexId).toBe(targetId);
+      expect(record.attacks[0].source).toBe('pending');
+      // The shipped fair-origin rule re-originates the queue away from the hex
+      // the player attacked.
+      expect(record.attacks[0].attackerOriginId).toBe(alternateId);
+      expect(
+        (scene.getDefenceReport() as { defusalLine?: string | null })
+          .defusalLine ?? null,
+      ).toBeNull();
+    },
+  );
+
+  it.fails(
+    'AC — accepts the declared outcome as launch data (parity with the attacking hex)',
+    async () => {
+      const { payload, originId } = counterPushScene();
+      const scene = await bootHexWar({
+        payload,
+        playerAttackingHexId: originId,
+        deploymentWon: true,
+      });
+      const surface = scene as unknown as Partial<CounterPushGymSurface>;
+
+      expect(scene.getPlayerAttackingHex()).toBe(originId);
+      expect(surface.getDeploymentWon!()).toBe(true);
+      expect(defusalsOf(scene.getTickRecord())).toHaveLength(1);
+    },
+  );
 });

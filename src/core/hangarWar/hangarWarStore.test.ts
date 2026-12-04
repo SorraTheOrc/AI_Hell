@@ -53,6 +53,7 @@ import {
   hangarPermanentLevels,
   resolvePlayerStrength,
 } from './hangarEconomy';
+import { frontierClockFor, runFrontierTick } from './hexDefence';
 import { HANGAR_CATALOGUE, type HangarEntry, type StartingWeaponDefinition } from '../../data/hangarCatalogue';
 import { resolveStarterWeaponId } from './starterWeapon';
 import { createInMemoryHangarWarStorage } from './storage';
@@ -1762,5 +1763,136 @@ describe('legacy starter preservation (AH-0MWWM51N6002BWL0)', () => {
     expect(reloaded.hangar.starterWeaponId).toBe(drawn);
     expect(resolveStarterWeaponId(reloaded.hangar)).toBe(drawn);
     expect(reloaded.hangar.unlockedWeapons).toContain(drawn);
+  });
+});
+
+/**
+ * Old-save compatibility for the pre-emptive counter-push
+ * (AH-0MWR34LQH007M5HR, parent AH-0MWL7P5T50030229).
+ *
+ * The counter-push adds **no persisted field**: its decision inputs are the
+ * existing `HangarWarDeployment.hexId`, the existing `pendingAttacks` and a
+ * transient win/loss outcome. A save written before the change therefore loads
+ * and resolves exactly as it did — the store adds nothing, the schema version
+ * is unchanged, and the frontier tick resolves the queued attack from its
+ * stored natural origin while publishing no defusal field for an ordinary
+ * record.
+ *
+ * These are **unchanged-behaviour guards** (plain `it`), not red-first
+ * assertions: they must pass before *and* after the change, and a new persisted
+ * field, a dropped queue or a schema bump fails them loudly.
+ */
+describe('old-save compatibility for the counter-push (AH-0MWR34LQH007M5HR)', () => {
+  /**
+   * A save captured before the counter-push: a ring with a queued attack, the
+   * shipped fields only and no new persisted field.
+   *
+   * The three-hex geometry is deliberate: `hex-held`'s only neighbour is
+   * `hex-origin`, so the queued attack's stored natural origin is unambiguous
+   * (the same derivation the panel and the defusal rule use).
+   */
+  function preChangeSave(): HangarWarPayload {
+    const base = JSON.parse(
+      serialisePayload(VALID_HANGAR_WAR_PAYLOAD),
+    ) as HangarWarPayload;
+    return {
+      ...base,
+      seed: 424242,
+      ring: {
+        ringIndex: 1,
+        hexes: [
+          {
+            id: 'hex-held',
+            q: 1,
+            r: 0,
+            held: true,
+            aggression: 0,
+            defender: {
+              hullId: 'hull-1',
+              defenceRating: 0,
+              bankedMinerals: 0,
+            },
+            bossDefeated: true,
+            grantedWeapon: null,
+          },
+          {
+            id: 'hex-origin',
+            q: 0,
+            r: 1,
+            held: false,
+            aggression: 0,
+            defender: null,
+            bossDefeated: false,
+            grantedWeapon: null,
+          },
+          {
+            id: 'hex-far',
+            q: -1,
+            r: 1,
+            held: false,
+            aggression: 0,
+            defender: null,
+            bossDefeated: false,
+            grantedWeapon: null,
+          },
+        ],
+      },
+      pendingAttacks: [{ hexId: 'hex-held', force: 400 }],
+      bestScore: 0,
+      frontierTick: 0,
+    };
+  }
+
+  it('loads, re-saves and resolves a pre-change payload with no new field or schema bump', () => {
+    const payload = preChangeSave();
+    // The captured bytes: what a pre-change build wrote is what loads back.
+    const storage = storageWithRaw(serialisePayload(payload));
+
+    const loaded = loadHangarWarPayload(storage)!;
+    // Byte-identical structure: nothing dropped, nothing synthesised.
+    expect(loaded).toEqual(payload);
+    expect(Object.keys(loaded)).toEqual(Object.keys(payload));
+    expect('deploymentWon' in loaded).toBe(false);
+    expect('defusals' in loaded).toBe(false);
+    // No schema bump: this change is field-free by design.
+    expect(HANGAR_WAR_VERSION).toBe(1);
+    expect(loaded.version).toBe(payload.version);
+
+    // Writing the loaded save back reproduces the same structure.
+    saveHangarWarPayload(loaded, storage);
+    const rewritten = JSON.parse(
+      storage.getItem(HANGAR_WAR_STORAGE_KEY)!,
+    ) as HangarWarPayload;
+    expect(rewritten).toEqual(payload);
+    expect(rewritten.version).toBe(payload.version);
+
+    // The loaded queue still resolves from its stored natural origin …
+    const resolved = runFrontierTick(loaded, { clock: frontierClockFor(loaded) });
+    expect(resolved.record.attacks).toHaveLength(1);
+    expect(resolved.record.attacks[0].source).toBe('pending');
+    expect(resolved.record.attacks[0].hexId).toBe('hex-held');
+    expect(resolved.record.attacks[0].attackerOriginId).toBe('hex-origin');
+    expect(resolved.payload.pendingAttacks).toEqual([]);
+
+    // … and an ordinary record publishes no defusal field (absent when empty,
+    // the `weakenedHex` precedent), so an old save's tick keeps its exact
+    // shape — on the payload and on the record.
+    expect('defusals' in resolved.record).toBe(false);
+    expect(Object.keys(resolved.payload).sort()).toEqual(
+      Object.keys(payload).sort(),
+    );
+    expect(Object.keys(resolved.record).sort()).toEqual(
+      [
+        'aggressionBudget',
+        'attacks',
+        'beatableCeiling',
+        'deltas',
+        'fell',
+        'hexIncome',
+        'playerStrength',
+        'rose',
+        'tick',
+      ].sort(),
+    );
   });
 });
