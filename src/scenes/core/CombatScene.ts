@@ -503,6 +503,33 @@ export abstract class CombatScene<
     }
     this.setEnemyBullets(live);
 
+    // Pulse-wave ring front collision (AH-0MX35D7AI006ZMUA): when the ring
+    // is harmful (opt-in per boss) and still in flight, the ring front
+    // damages the player at most once per wave. The hit is routed through
+    // the shared `_hitPlayer` seam so shield / Phase Shift / invulnerability
+    // behave identically to any other projectile. The invulnerability gate
+    // matches the enemy-bullet pass above: a ship inside the window dodges
+    // the ring front as it crosses.
+    if (
+      player &&
+      this.invulnerable <= 0 &&
+      boss.isPulseWaveHarmful() &&
+      boss.getPulseWaveGraphics()
+    ) {
+      const playerHull = SHIP_SIZE / 2;
+      if (
+        boss.shouldPulseWaveHitPlayer(
+          player.x,
+          player.y,
+          playerHull,
+          GAME_WIDTH,
+          GAME_HEIGHT,
+        )
+      ) {
+        this._hitPlayer();
+      }
+    }
+
     // Scene hook for boss-adjacent work (e.g. `GymBoss` minions).
     this.onBossAdvanced(dt);
   }

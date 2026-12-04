@@ -309,6 +309,20 @@ export interface BossConfig {
    * behaviour.
    */
   demonstratedWeapon?: BossDemonstratedWeapon;
+  /**
+   * Optional pulse-wave behaviour for the current boss design
+   * (AH-0MX35D7AI006ZMUA).
+   *
+   * The expanding pulse wave that accompanies the Pulse pattern can be
+   * toggled per-boss and made lethal (ring-front collision)
+   * via this opt-in config. Defaults to `{ spawn: true, harmful: false }`
+   * — the current shipped behaviour (ring rendered, but no collision path).
+   * A future boss that enables the lethal capability passes
+   * `{ harmful: true }` (spawn stays true by default).
+   * The current Central AI boss passes `{ spawn: false }` to suppress
+   * the harmless ring from its Phase-3 attack.
+   */
+  pulseWave?: { spawn?: boolean; harmful?: boolean };
 }
 
 /**
@@ -432,6 +446,25 @@ export class Boss extends Phaser.GameObjects.Container {
   private _pulseWaveCentreY = 0;
   /** Peak opacity the ring fades down from toward zero at the range limit. */
   private _pulseWaveAlpha = 0.4;
+  /**
+   * Whether the current boss design spawns the expanding pulse ring
+   * (defaults to `true` — the shipped behaviour).
+   * (AH-0MX35D7AI006ZMUA).
+   */
+  private _pulseWaveSpawn = true;
+  /**
+   * Whether the current boss design makes the pulse ring lethal
+   * (defaults to `false` — the shipped behaviour).
+   * (AH-0MX35D7AI006ZMUA).
+   */
+  private _pulseWaveHarmful = false;
+  /**
+   * Whether the player has already been hit by the current pulse wave
+   * (debounce: at most one hit per wave, even if the player stays inside
+   * the ring front for many frames).
+   * (AH-0MX35D7AI006ZMUA).
+   */
+  private _pulseWavePlayerHit = false;
 
   // Core pulsing animation
   private _corePulsePhase = 0;
@@ -476,6 +509,10 @@ export class Boss extends Phaser.GameObjects.Container {
     this.bodyColor = config.bodyColor ?? BOSS_COLOR;
     this.desperationColor = config.desperationColor ?? BOSS_DESPERATION_COLOR;
     this._demonstratedWeapon = config.demonstratedWeapon ?? null;
+    // Pulse wave options: default `{ spawn: true, harmful: false }` —
+    // today's shipped behaviour (ring rendered but never damages).
+    this._pulseWaveSpawn = config.pulseWave?.spawn ?? true;
+    this._pulseWaveHarmful = config.pulseWave?.harmful ?? false;
 
     // The figure-of-eight anchor starts at the spawn point; `update()` traces
     // the lemniscate about it in the shared core, so `PlayScene` and every
@@ -883,8 +920,12 @@ export class Boss extends Phaser.GameObjects.Container {
     // Graphics primitive, self-cleaning tween), aimed toward the player.
     const bullets: BossBullet[] = [];
 
-    // Create a pulse wave (ring expanding from the Boss).
-    bullets.push(this._spawnPulseWave(0.4));
+    // The current boss design may suppress the expanding ring entirely
+    // (AH-0MX35D7AI006ZMUA): the ring is a visual-only artefact on the
+    // shipped boss, and the lethal capability is opt-in for future designs.
+    if (this._pulseWaveSpawn) {
+      bullets.push(this._spawnPulseWave(0.4));
+    }
 
     if (visual.muzzle) {
       const dx = this._playerTargetX - this.x;
@@ -981,7 +1022,11 @@ export class Boss extends Phaser.GameObjects.Container {
     bullets.push(this._createBullet(aimAngle, speed, visual));
 
     // Pulse wave (native-resolution stroked ring — see `_spawnPulseWave`).
-    bullets.push(this._spawnPulseWave(0.5));
+    // The current boss design may suppress the expanding ring entirely
+    // (AH-0MX35D7AI006ZMUA).
+    if (this._pulseWaveSpawn) {
+      bullets.push(this._spawnPulseWave(0.5));
+    }
 
     // Play the Boss fire sound once per volley.
     playBossFireSound();
@@ -1027,6 +1072,8 @@ export class Boss extends Phaser.GameObjects.Container {
     this._pulseWaveCentreX = this.x;
     this._pulseWaveCentreY = this.y;
     this._drawPulseWave();
+    // Reset the per-wave hit flag so the new wave can hit the player once.
+    this._pulseWavePlayerHit = false;
 
     return {
       graphics: pulse,
@@ -1422,9 +1469,10 @@ export class Boss extends Phaser.GameObjects.Container {
    *
    * The centre is where the wave spawned (pinned on spawn), the radius is the
    * live ring radius and the speed is its outward growth rate. `harmful`
-   * currently resolves **false**: the shipped ring is visual-only and has no
-   * damage path (AH-0MX35D7AI006ZMUA). The bot models the ring regardless, so
-   * the dodge activates automatically when that item makes the ring lethal.
+   * reflects the boss design's opt-in config (AH-0MX35D7AI006ZMUA): `false`
+   * for the shipped current boss and every default design, `true` only for a
+   * future boss that enables the lethal capability. The bot models the ring
+   * regardless, so its dodge activates automatically when a boss flips it on.
    */
   getPulseWaveState(): {
     x: number;
@@ -1445,14 +1493,72 @@ export class Boss extends Phaser.GameObjects.Container {
 
   /**
    * Whether the live pulse ring deals damage on contact
-   * (AH-0MX2HTNV3004IKEV · AC3).
+   * (AH-0MX2HTNV3004IKEV · AC3 · AH-0MX35D7AI006ZMUA).
    *
-   * The shipped ring is **visual-only** — no collision path compares the ship
-   * with {@link getPulseWaveRadius} — so this is `false`. Making the ring lethal
-   * is tracked separately (AH-0MX35D7AI006ZMUA); flipping this one flag turns
-   * the bot's already-modelled pulse dodge on.
+   * This is the design's **opt-in** `pulseWave.harmful` flag (default
+   * `false`). The current Central AI boss keeps it off and also suppresses
+   * the ring entirely (`pulseWave.spawn: false`); a future boss that sets
+   * `harmful: true` makes the shared `CombatScene` boss tick apply the
+   * bounded, once-per-wave ring-front hit and flips the bot's already-modelled
+   * pulse dodge on. See GDD §4.3.
    */
   isPulseWaveHarmful(): boolean {
+    return this._pulseWaveHarmful;
+  }
+
+  /**
+   * Whether the pulse ring should damage the player this frame
+   * (AH-0MX35D7AI006ZMUA).
+   *
+   * The ring front deals damage only when:
+   * 1. The ring is harmful (opt-in per-boss config).
+   * 2. The ring is in flight (`_pulseWaveGraphics` is non-null).
+   * 3. The player's distance from the ring centre is within the ring
+   *    radius plus half the stroke width (the ring's visual thickness
+   *    defines the damage band).
+   * 4. The player has not already been hit by this wave
+   *    (debounced to one hit per wave).
+   *
+   * Returns `true` if the player should take a hit this frame and
+   * records the hit so the same wave cannot hit again. Returns `false`
+   * otherwise.
+   *
+   * @param playerX — player x coordinate.
+   * @param playerY — player y coordinate.
+   * @param playerHull — player hit radius (hull width / 2).
+   * @param sceneWidth — current scene width (for the max-range check).
+   * @param sceneHeight — current scene height (for the max-range check).
+   */
+  shouldPulseWaveHitPlayer(
+    playerX: number,
+    playerY: number,
+    playerHull: number,
+    sceneWidth: number,
+    sceneHeight: number,
+  ): boolean {
+    if (!this._pulseWaveHarmful) return false;
+    if (!this._pulseWaveGraphics) return false;
+    if (this._pulseWavePlayerHit) return false;
+
+    const dist = Math.hypot(
+      playerX - this._pulseWaveCentreX,
+      playerY - this._pulseWaveCentreY,
+    );
+    // The ring's visual thickness (stroke width) defines the damage band:
+    // a player whose centre is within one ring-stroke of the ring front
+    // is hit.
+    const strokeHalf = BOSS_PULSE_WAVE_STROKE_WIDTH / 2;
+    const inBand =
+      dist >= this._pulseWaveRadius - strokeHalf - playerHull &&
+      dist <= this._pulseWaveRadius + strokeHalf + playerHull;
+    const stillInFlight = this._pulseWaveRadius < Math.sqrt(
+      (sceneWidth / 2) ** 2 + (sceneHeight / 2) ** 2,
+    );
+
+    if (inBand && stillInFlight) {
+      this._pulseWavePlayerHit = true;
+      return true;
+    }
     return false;
   }
 

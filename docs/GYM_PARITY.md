@@ -950,6 +950,30 @@ through the shared seam, the slot-0-only elevation, the shared transit call and
 the uncounted-hazard exclusion) and the repo-wide duplicate-body guard
 (`src/scenes/core/CombatScene.equivalence.test.ts`).
 
+## Shared boss pulse-wave seam (AH-0MX35D7AI006ZMUA)
+
+The opt-in lethal pulse wave is a **single shared seam**: the geometry lives in
+`Boss.shouldPulseWaveHitPlayer` (`src/entities/Boss.ts`) and the collision is
+applied once in the shared `CombatScene._advanceBoss` boss tick
+(`src/scenes/core/CombatScene.ts`), so `PlayScene` and every gym that runs the
+shared tick — `GymBoss`, `GymMiniBoss` and the formation gyms — consume the
+same code. No scene defines its own ring collision.
+
+The **capability is opt-in per boss design** (`BossConfig.pulseWave`, default
+`{ spawn: true, harmful: false }`). This is a recorded **config** difference,
+not a code divergence:
+
+- **Current Central AI boss (`PlayScene`)** — `pulseWave: { spawn: false }`:
+  suppresses the visual-only ring; Phase-3 aimed shots unchanged.
+- **Gym `pulse` designs (`GymBoss` / `GymMiniBoss`, current mini-bosses)** —
+  default config: the harmless ring still renders (no collision damage).
+
+A future boss enables the lethal capability with `pulseWave: { harmful: true }`
+on the same shared seam, and the game and every gym gain the bounded,
+one-hit-per-wave ring-front damage automatically. The ring render/lifecycle
+(single live wave, constant-stroke, fade-out) is unchanged from
+`AH-0MW80W5ER005E884`.
+
 ## Maintenance contract
 
 - A row's **verdict** must be exactly one of `parity`,

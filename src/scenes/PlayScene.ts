@@ -3648,6 +3648,11 @@ export class PlayScene extends CombatScene<
               ),
             )
           : undefined,
+      // The current Central AI boss does not use the expanding pulse ring
+      // (AH-0MX35D7AI006ZMUA): the ring was visual-only (no collision path
+      // existed), so this removes a misleading visual with no gameplay change.
+      // Future bosses can enable the lethal capability via `harmful: true`.
+      pulseWave: { spawn: false },
     });
     this.add.existing(this.boss);
     this.runTelemetry.bossSpawn();

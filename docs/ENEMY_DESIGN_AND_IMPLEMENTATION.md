@@ -3250,8 +3250,23 @@ wave still in flight, the wave is destroyed the instant it passes its range
 limit, and `Boss.destroy()` removes a live wave — so no orphaned ring is ever
 left frozen on the display list. The render path is shared by the game
 (`PlayScene`) and every gym that runs the shared boss tick, so parity holds by
-construction. Visuals/lifecycle only: wave speed, collision damage, fire
-cadence and the aimed shots are unchanged.
+construction. Wave speed, fire cadence and the aimed shots are unchanged.
+
+**Opt-in lethal pulse wave (AH-0MX35D7AI006ZMUA).** The expanding ring's
+collision is an **opt-in, default-off** capability. `BossConfig.pulseWave:
+{ spawn?: boolean; harmful?: boolean }` defaults to `{ spawn: true, harmful:
+false }`, so an unconfigured boss (every current mini-boss `pulse` phase and
+`GymBoss`) keeps the harmless ring and takes no collision damage. When a
+future design sets `pulseWave.harmful: true`, the shared `Boss` computes the
+ring-front crossing (`Boss.shouldPulseWaveHitPlayer`) and the shared
+`CombatScene._advanceBoss` tick routes at most **one hit per wave** through
+`_hitPlayer` (debounced per wave, gated by the invulnerability window, so
+Shield / Phase Shift / invulnerability behave as for any projectile). The
+collision lives once in the shared boss tick, so the game and every gym that
+runs it share identical behaviour. The **current Central AI boss** suppresses
+the ring entirely (`pulseWave: { spawn: false }`) because it was visual-only
+and misled players; its Phase-3 aimed shots are unchanged. A future boss
+enables the capability with `pulseWave: { harmful: true }` (see GDD §4.3).
 
 **Boss desperation (boss-desperation pattern, AH-0MV822FTS00156F5):** every
 bullet of the combined desperation volley (spread + spiral + aimed) renders
