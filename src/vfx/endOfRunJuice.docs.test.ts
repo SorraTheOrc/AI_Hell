@@ -43,35 +43,28 @@ describe('End-of-run victory/defeat treatment is documented (AC4/AC5)', () => {
     expect(gdd).toMatch(/SHUTDOWN/);
   });
 
-  it('GDD §7.2 documents the sustained victory fireworks sequence (AH-0MUWZ5HCV0034H44)', () => {
-    expect(gdd).toContain('spawnVictoryFireworks');
-    expect(gdd).toMatch(/ENDOFRUN_ENABLE_VICTORY_FIREWORKS/);
-    expect(gdd).toMatch(/ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS/);
-    expect(gdd).toMatch(/ENDOFRUN_VICTORY_FIREWORKS_SPREAD_RADIUS/);
-    expect(gdd).toMatch(/ENDOFRUN_VICTORY_SCREEN_FIREWORKS_DURATION_MS/);
-    // Boss-position anchoring and the fireworks kinds.
-    expect(gdd).toMatch(/boss/i);
-    expect(gdd).toMatch(/implosion/i);
+  it('GDD §7.2 records the removal of the sustained victory fireworks (AH-0MX5EBPGL0027CMH)', () => {
+    // The firework planner/renderer and its tunables are gone from the GDD.
+    expect(gdd).not.toContain('spawnVictoryFireworks');
+    expect(gdd).not.toContain('planVictoryFireworks');
+    expect(gdd).not.toMatch(/ENDOFRUN_ENABLE_VICTORY_FIREWORKS/);
+    expect(gdd).not.toMatch(/ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS/);
+    expect(gdd).not.toContain('spawnVictoryBurstGlow');
+    expect(gdd).not.toContain('spawnVictorySparkShards');
+    expect(gdd).not.toContain('spawnVictoryRays');
+    expect(gdd).not.toContain('playVictoryFireworkCue');
+    // The removal is documented and the Skirmish celebration still lands.
+    expect(gdd).toMatch(/firework/i);
+    expect(gdd).toMatch(/removed/i);
+    expect(gdd).toContain('spawnVictoryJuice');
   });
 
-  it('GDD §7.2 documents the extra firework layers and SFX (production audit)', () => {
-    // Extra visual juice layers.
-    expect(gdd).toContain('spawnVictoryBurstGlow');
-    expect(gdd).toContain('spawnVictorySparkShards');
-    expect(gdd).toContain('spawnVictoryRays');
-    expect(gdd).toMatch(/ENDOFRUN_ENABLE_VICTORY_GLOW/);
-    expect(gdd).toMatch(/ENDOFRUN_ENABLE_VICTORY_SPARKS/);
-    expect(gdd).toMatch(/ENDOFRUN_ENABLE_VICTORY_RAYS/);
-    // Five firework kinds.
-    expect(gdd).toMatch(/sparkle/i);
-    expect(gdd).toMatch(/starburst/i);
-    // Per-burst SFX layer.
-    expect(gdd).toContain('playVictoryFireworkCue');
+  it('GDD §7.3 keeps the victory explosion cue for the mini-boss sweep finale', () => {
     expect(gdd).toContain('playVictoryExplosionSound');
-    expect(gdd).toContain('playVictoryCrackSound');
-    expect(gdd).toContain('playVictoryPopSound');
-    expect(gdd).toContain('playVictorySparkleSound');
-    expect(gdd).toMatch(/ENDOFRUN_ENABLE_VICTORY_FIREWORKS_SOUND/);
+    expect(gdd).toMatch(/MINI_BOSS_SWEEP_SFX_FINALE_CUE/);
+    expect(gdd).not.toContain('playVictoryCrackSound');
+    expect(gdd).not.toContain('playVictoryPopSound');
+    expect(gdd).not.toContain('playVictorySparkleSound');
   });
 
   it('GDD §7.2 records the gym-parity decision (no gym run-end screen)', () => {

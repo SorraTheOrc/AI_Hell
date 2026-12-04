@@ -729,9 +729,8 @@ export interface SpawnExplosionOptions {
   scale?: number;
   /**
    * Delay (ms) before the burst starts animating. Defaults to 0. Used by
-   * staggered firework sequences (`spawnVictoryFireworks`) and the mini-boss
-   * death sweep so a whole multi-burst display can be scheduled up front with
-   * deterministic timing, without per-burst timers.
+   * the mini-boss death sweep so a whole multi-burst display can be scheduled
+   * up front with deterministic timing, without per-burst timers.
    *
    * A delayed burst is **invisible until the delay elapses**: its display
    * container is created hidden and revealed by the tween's `onStart` (which

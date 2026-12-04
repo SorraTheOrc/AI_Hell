@@ -140,8 +140,6 @@ import {
 } from '../vfx/backgroundWarp';
 import { getExplosionVfxCounts } from '../vfx/explosionParticles';
 import {
-  ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS,
-  spawnVictoryFireworks,
   spawnVictoryJuice,
 } from '../vfx/endOfRunJuice';
 import { EffectsRegistry } from '../powerups/effects';
@@ -532,20 +530,13 @@ const FORMATION_DRIFT_RANGE = GAME_WIDTH * 0.5;
 export { POWER_UP_DROP_CHANCE };
 
 /**
- * In-run hold (ms) after the victory celebration is triggered and before the
- * `GameOverScene` transition. Set to the sustained fireworks duration
- * ({@link ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS}, 3–5 s) so the whole
- * boss-position-anchored explosion/firework display plays before the screen
- * changes (AH-0MUWZ5HCV0034H44). Set to 0 to transition immediately.
+ * In-run hold (ms) after the Skirmish victory celebration is triggered and
+ * before the `GameOverScene` transition. A short beat lets the fanfare and
+ * flash/rings/confetti read before the screen changes; the historic
+ * pre-fireworks value is used because the sustained victory firework sequence
+ * was removed (AH-0MX5EBPGL0027CMH). Set to 0 to transition immediately.
  */
-export const VICTORY_TRANSITION_HOLD_MS = ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS;
-
-/**
- * Render depth of the in-run victory fireworks: above the gameplay layer
- * (depth 0) so the display reads at the boss's death position, but below the
- * HUD ({@link HUD_DEPTH} 1000) and the banner/score text (500).
- */
-export const VICTORY_FIREWORK_DEPTH = 300;
+export const VICTORY_TRANSITION_HOLD_MS = 250;
 
 /** Neon-cyan level/score text colour. */
 const HUD_TEXT_COLOR = '#00ffff';
@@ -4090,8 +4081,6 @@ export class PlayScene extends CombatScene<
           this._finaliseMiniBossDefeat(
             context,
             sweptSpawns.length,
-            deathX,
-            deathY,
           );
         },
       },
@@ -4108,8 +4097,6 @@ export class PlayScene extends CombatScene<
   private _finaliseMiniBossDefeat(
     context: MiniBossDefeatContext,
     sweptEscortCount: number,
-    deathX: number,
-    deathY: number,
   ): void {
     // Hangar War hex deployment (AH-0MWCOW4IQ003XST5): the mini-boss is the
     // encounter that takes the hex. Its defeat resolves the capture cycle and
@@ -4119,7 +4106,7 @@ export class PlayScene extends CombatScene<
     // reward wheel is not opened either: the hex reward is presented over the
     // paused map.
     if (this.isHangarWarRun()) {
-      this._finaliseHangarWarMiniBossVictory(deathX, deathY);
+      this._finaliseHangarWarMiniBossVictory();
       return;
     }
 
@@ -4159,16 +4146,14 @@ export class PlayScene extends CombatScene<
   /**
    * Ends a hex deployment on its mini-boss (AH-0MWCOW4IQ003XST5): resolves the
    * hex capture through the shared {@link resolveHexCapture} cycle, then ends
-   * the run as a victory through the shipped victory path (auto-fire off,
-   * celebration at the mini-boss death position, delayed map
-   * transition). Wave/level accounting is never advanced — the final boss can
-   * never be triggered from the hex map, including on the campaign's final
-   * level.
+   * the run as a victory that lands on the hex map immediately. A Hangar War
+   * win plays **no** victory celebration — no fanfare, flash/rings/confetti or
+   * fireworks — matching a skirmish mini-boss kill, which only plays the
+   * shared death sweep (AH-0MX5EBPGL0027CMH). Wave/level accounting is never
+   * advanced — the final boss can never be triggered from the hex map,
+   * including on the campaign's final level.
    */
-  private _finaliseHangarWarMiniBossVictory(
-    deathX: number,
-    deathY: number,
-  ): void {
+  private _finaliseHangarWarMiniBossVictory(): void {
     // The run is over: stop the ship's auto-fire from the next tick (the same
     // per-run gate the final-boss victory uses).
     this.runFinished = true;
@@ -4182,8 +4167,10 @@ export class PlayScene extends CombatScene<
     // held + boss-defeated, grants its authored entry and leaves the defending
     // hull behind.
     this._resolveHangarWarCapture();
-    this._triggerVictoryCelebration(deathX, deathY);
-    this._finishRunWithPurpose(true);
+    // Land on the hex map immediately: the map's sortie-results dialog is the
+    // post-battle surface, so no celebration or hold is added here (the death
+    // sweep has already finished animating).
+    this._finishRun(true);
   }
 
   /**
@@ -5005,25 +4992,21 @@ export class PlayScene extends CombatScene<
   }
 
   /**
-   * Fires the end-of-run victory treatment at the moment the boss dies
-   * (parent AH-0MUTV7632000ZWCB AC1/AC6; extended by
-   * AH-0MUWZ5HCV0034H44): the dedicated fanfare plays once, the shared
-   * `spawnVictoryJuice` celebration is spawned at `(x, y)`, and the sustained
-   * `spawnVictoryFireworks` sequence explodes around the same boss-death
-   * anchor for {@link ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS}. The celebration
-   * then continues on `GameOverScene`, so the in-run transition waits
-   * {@link VICTORY_TRANSITION_HOLD_MS} for the display to play.
+   * Fires the end-of-run victory treatment at the moment the Skirmish boss
+   * dies (parent AH-0MUTV7632000ZWCB AC1/AC6): the dedicated fanfare plays
+   * once and the shared `spawnVictoryJuice` celebration is spawned at
+   * `(x, y)`. The celebration continues on `GameOverScene`, so the in-run
+   * transition waits {@link VICTORY_TRANSITION_HOLD_MS} for the display to
+   * play. The sustained victory fireworks sequence was removed in
+   * AH-0MX5EBPGL0027CMH; a Hangar War deployment does not call this at all —
+   * it lands on the hex map straight after the shared mini-boss death sweep.
    *
-   * @param x — boss death X (the firework anchor).
+   * @param x — boss death X (the celebration anchor).
    * @param y — boss death Y.
    */
   private _triggerVictoryCelebration(x: number, y: number): void {
     playVictoryFanfareSound();
     spawnVictoryJuice(this, { registry: this.victoryEffects, x, y });
-    spawnVictoryFireworks(this, x, y, {
-      registry: this.victoryEffects,
-      depth: VICTORY_FIREWORK_DEPTH,
-    });
   }
 
   /**

@@ -3045,7 +3045,8 @@ advance+fire therefore land on an effective **0.30**, while the previously unsca
 fire and Swarm burst land on **0.60** — and `EXPLOSION_VOLUME_SCALE` (0.6×) trims the explosion family
 (enemy/Diver/Boss/player destruction, the victory-explosion boom, the bullet-destruction tick and its
 enemy-force-field-break alias, and the Boss hit cue), composing multiplicatively with caller volumes
-such as the mini-boss death sweep's per-role trims and the victory firework volume. Both are runtime
+such as the mini-boss death sweep's per-role trims (the victory-explosion boom is retained as the
+sweep's finale cue after the victory firework removal, AH-0MX5EBPGL0027CMH). Both are runtime
 scales only — the baked assets and their balance guards are untouched. Prefer a runtime scale when
 the asset tier is already correct and guard-pinned; prefer a recipe `mix`-bus retune when the baked
 amplitude itself is off-tier (see `docs/AUDIO_ENEMY_BALANCE.md`).

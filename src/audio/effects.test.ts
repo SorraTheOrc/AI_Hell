@@ -780,15 +780,6 @@ describe('SFX mix — explosion + enemy-weapon trim (AH-0MVZVMZOQ00076QF)', () =
       expect(recording.plays[0].volume, cue).toBe(1);
     }
   });
-
-  it('leaves the non-explosive victory firework accents at the caller volume (AC3)', () => {
-    effects.playVictoryCrackSound({ delay: 0.1, volume: 0.55 });
-    effects.playVictoryPopSound({ delay: 0.2, volume: 0.55 });
-    effects.playVictorySparkleSound({ delay: 0.3, volume: 0.55 });
-    expect(recording.plays.map((play) => play.volume)).toEqual([
-      0.55, 0.55, 0.55,
-    ]);
-  });
 });
 
 // ── 3b. Shared player-weapon fire dispatcher (AH-0MV55O9R5005W6J0) ──

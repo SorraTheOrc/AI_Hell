@@ -231,8 +231,8 @@ export const ENEMY_WEAPON_FIRE_VOLUME_SCALE = 0.6;
  * hit cue — so the family sits 40% lower than before (AH-0MVZVMZOQ00076QF).
  *
  * Composes multiplicatively with a caller-supplied `volume` (the mini-boss
- * death sweep's per-role trims, the victory firework volume and the player
- * death `volumeScale`), never replacing it.
+ * death sweep's per-role trims and the player death `volumeScale`), never
+ * replacing it.
  */
 export const EXPLOSION_VOLUME_SCALE = 0.6;
 
@@ -1573,44 +1573,24 @@ export function playMiniBossSweepSound(
   }
 }
 
-// ── Victory firework cues (AH-0MUWZ5HCV0034H44) ────────────────────
+// ── Victory explosion cue (AH-0MUWZ5HCV0034H44) ─────────────────────
 //
-// The sustained victory celebration layers exploded/firework SFX on top of
-// the fanfare. Each cue is a baked asset with per-burst pitch-jitter variants
-// so a long sequence does not sound like one repeated sample. `options.delay`
-// (seconds) lets `spawnVictoryFireworks` schedule a cue to land with its
+// The shared mini-boss death sweep's finale bursts reuse this baked
+// explosion cue (see `MINI_BOSS_SWEEP_SFX_FINALE_CUE`), and it remains the
+// heavy victory boom cue. It is a baked asset with per-burst pitch-jitter
+// variants so a long cascade does not sound like one repeated sample.
+// `options.delay` (seconds) lets the sweep schedule a cue to land with its
 // matching visual burst without per-burst timers.
 
-/** Explosive boom — grand victory firework burst (multi-seed jitter). */
+/** Explosive boom — grand victory burst (multi-seed jitter). */
 export function playVictoryExplosionSound(
   options: SfxPlayOptions & { seed?: number } = {},
 ): void {
   playCue('playVictoryExplosionSound', {
     ...options,
-    // Compose the family trim with the caller's firework volume.
+    // Compose the family trim with the caller's volume.
     volume: (options.volume ?? 1) * EXPLOSION_VOLUME_SCALE,
   });
-}
-
-/** Sharp crack — mid-size victory firework (multi-seed jitter). */
-export function playVictoryCrackSound(
-  options: SfxPlayOptions & { seed?: number } = {},
-): void {
-  playCue('playVictoryCrackSound', options);
-}
-
-/** Soft pop — small victory firework / spark burst (multi-seed jitter). */
-export function playVictoryPopSound(
-  options: SfxPlayOptions & { seed?: number } = {},
-): void {
-  playCue('playVictoryPopSound', options);
-}
-
-/** Bright shimmer — victory sparkle / spark trail (multi-seed jitter). */
-export function playVictorySparkleSound(
-  options: SfxPlayOptions & { seed?: number } = {},
-): void {
-  playCue('playVictorySparkleSound', options);
 }
 
 // ── Boss cues (migrated from Boss.ts inline `blip` synthesis) ────────

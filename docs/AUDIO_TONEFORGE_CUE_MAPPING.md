@@ -159,10 +159,7 @@ game-specific recipe/stack, `retired` = removed in the migration.
 | `playTeleportGrowSound` | Triangle chirp 180→1400 Hz + rising bandpass-noise swell 400→3600 Hz, 1.8 s | Teleport grow phase (sequenced warp; matched to the slowed grow beat) | `CombatCoreScene._startTeleportSequence` | new | `aihell-teleport-grow` |
 | `playTeleportCollapseSound` | Triangle chirp 1400→180 Hz + falling bandpass-noise swell 3600→400 Hz, 1.0 s | Teleport collapse phase (sequenced warp; matched to the slowed collapse beat) | `CombatCoreScene._tickTeleportSequence` | new | `aihell-teleport-collapse` |
 | `playVictoryFanfareSound` | Two-phrase fanfare: arpeggio C5-E5-G5-C6 + cadence + sustained chord + bass + sparkle + shimmer, ~3.3 s, ≤ 0.2 | Victory | `PlayScene` | new | `aihell-victory-fanfare` (sequence + stack) |
-| `playVictoryExplosionSound` | Layered saw 110→32 Hz boom + sine sub-rumble + LP noise crackle, ~0.65 s; runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MVZVMZOQ00076QF) composed with the caller firework volume | Victory firework burst/starburst | `endOfRunJuice.spawnVictoryFireworks` | new | `aihell-victory-explosion` |
-| `playVictoryCrackSound` | Quick saw 587→140 Hz + HP noise crack, ~0.18 s | Victory firework ring | `endOfRunJuice.spawnVictoryFireworks` | new | `aihell-victory-crack` |
-| `playVictoryPopSound` | Short sine 784→240 Hz pop, ~0.09 s | Victory firework implosion | `endOfRunJuice.spawnVictoryFireworks` | new | `aihell-victory-pop` |
-| `playVictorySparkleSound` | Bright sine 1400→600 Hz + HP shimmer, ~0.12 s | Victory firework sparkle | `endOfRunJuice.spawnVictoryFireworks` | new | `aihell-victory-sparkle` |
+| `playVictoryExplosionSound` | Layered saw 110→32 Hz boom + sine sub-rumble + LP noise crackle, ~0.65 s; runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MVZVMZOQ00076QF) composed with the caller volume | Mini-boss death-sweep finale burst (`MINI_BOSS_SWEEP_SFX_FINALE_CUE`); retained after the victory firework removal (AH-0MX5EBPGL0027CMH) | `miniBossDeathSweep` | new | `aihell-victory-explosion` |
 | `playDefeatStingSound` | Five-note descent G4-F4-D4-B3-G3 + sinking 98→73.42 Hz drone + LP rumble tail, ~2.9 s, ≤ 0.2 | Defeat | `GameOverScene` | new | `aihell-defeat-sting` (sequence + stack) |
 | `playVolumeFeedback` | Player hull-breach cue at selected gain, pitch unchanged | Settings volume feedback | `SettingsScene` | **existing** | `aihell-player-hull-breach` (gain-scaled) |
 | `updateThrusterSound` | Continuous: triangle 60 Hz + sine 35 Hz + BP noise 700–1100 Hz, thrust-scaled (≤ 0.05) with an amplitude tremolo + counter-phase filter sweep on the shared beat clock's cannon cadence (2 subdivisions/beat) while thrusting; optional side profile (50% gain, both pitched oscillators one semitone up) selected when a side engine fires | Thruster hum (held thrust) | `Player`, `movementModel`, `utils/thrusterProfile` | new | `aihell-thruster-hum` (runtime shim delivery) |
@@ -192,12 +189,11 @@ the existing per-sequence scales and any caller-supplied `volume`.
 exactly once (0.60, not 0.36); `playEnemyForceFieldBreakSound` now dispatches
 through `playBulletDestructionSound()` so the alias path is trimmed exactly
 once too. **Composed caller trims:** the mini-boss death sweep's 0.55 / 0.30 /
-0.40 / 0.65 become 0.33 / 0.18 / 0.24 / 0.39, and the victory firework boom's
-0.55 becomes 0.33. **Out of scope:** spawn, dive-loop/dive-start, Boss
+0.40 / 0.65 become 0.33 / 0.18 / 0.24 / 0.39. **Out of scope:** spawn, dive-loop/dive-start, Boss
 spawn/phase-cue/phase-transition, thruster hum, the player-weapon fire/impact
 family, Force Field reflect, pickups, countdown tick, mineral tinkle, Mystery
-UFO cues, victory/defeat stingers and the non-explosive victory firework
-accents. See [Enemy audio balance §4.4](AUDIO_ENEMY_BALANCE.md#44-sfx-mix-trim--explosions-and-enemy-weapons-ah-0mvzvmzoq00076qf)
+UFO cues, victory/defeat stingers and the (now-removed) non-explosive victory
+firework accents. See [Enemy audio balance §4.4](AUDIO_ENEMY_BALANCE.md#44-sfx-mix-trim--explosions-and-enemy-weapons-ah-0mvzvmzoq00076qf)
 for the full before→after table.
 
 ### Per-cue amplification — the wave laser (AH-0MW10K39E006CG0A)
@@ -419,9 +415,6 @@ AH-0MVCRR203005HKVZ)** the multi-seed jitter ranges were re-derived as
 | `aihell-teleport-collapse` | `playTeleportCollapseSound` | Triangle chirp 1400→180 Hz + falling bandpass-noise swell | 32296 |
 | `aihell-victory-fanfare` | `playVictoryFanfareSound` | Two-phrase fanfare (sequence of arpeggio + cadence + chord + bass + sparkle + shimmer) | 32240 |
 | `aihell-victory-explosion` | `playVictoryExplosionSound` | Layered saw/sub boom + LP noise crackle | 32250–32254 |
-| `aihell-victory-crack` | `playVictoryCrackSound` | Quick saw + HP crack transient | 32255–32257 |
-| `aihell-victory-pop` | `playVictoryPopSound` | Short sine pop | 32258–32260 |
-| `aihell-victory-sparkle` | `playVictorySparkleSound` | Bright sine + HP shimmer | 32261–32263 |
 | `aihell-countdown-tick` | `playCountdownTickSound` | Bright square blip 1046→784 Hz (C6→G5), ~0.12 s — one beat of the 3-2-1 restart countdown (AH-0MV55OA93008OUL1) | 32264 |
 | `aihell-defeat-sting` | `playDefeatStingSound` | Descending five-note line + sinking drone + LP tail | 32241 |
 | `aihell-thruster-hum` | `updateThrusterSound` | Continuous triangle 60 Hz + sine 35 Hz + BP noise 700–1100 Hz (runtime shim delivery, not baked); side profile halves the gain and shifts both pitched oscillators up one semitone when a side engine fires | — |
