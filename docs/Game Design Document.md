@@ -3274,6 +3274,53 @@ the same defending bot, where their bonuses **add**. Only modifiers on the
 **active loadout** contribute, so owning one never silently changes what the
 fleet's bots are trained against.
 
+#### Plans, per-sortie equip and upgrades
+
+The hangar economy separates three actions that used to be one (parent
+AH-0MX6S3ZQ1009CRMS):
+
+1. **Buy plan (permanent).** A weapon or level-bearing power-up is bought
+   **once** as a **plan** for the catalogue's authored two-currency price
+   (minerals **and** cores). The purchase records permanent plan ownership in
+   `hangar.ownedPlans` and includes — and, on the screen's opt-in, fits — the
+   kind's **first unupgraded build**. A second plan purchase of the same kind is
+   refused `owned`, even after a sortie spent the build. The plan, and every
+   level bought for it, survives every sortie, win or loss.
+2. **Equip weapon (per sortie).** Building and fitting a **plan-owned** weapon
+   is the repeatable right-hand-shop action. It costs **minerals only, at 50 %
+   (floored) of the plan's mineral price** (`equipPrice`), with no core
+   component. It is refused `unowned` when the plan is not owned and
+   `unaffordable` (with the exact shortfall) when the fleet is short. A win
+   leaves the ship defending and a loss destroys it, so either way the built
+   weapon is spent — the plan is not — and the same plan re-fits at the same
+   price next sortie. The free starter weapon's plan equips for free, and
+   unequipping a build refunds nothing.
+3. **Upgrade plan (permanent).** `costToUpgrade`/`buyUpgrade` admit an upgrade
+   from **plan ownership**, not from a currently-built weapon, and the price is
+   **minerals only** (cores stay `0`). An owned plan whose build was consumed
+   can therefore still be upgraded and later re-fitted; the shipped `1 → 5`
+   level curve is unchanged.
+
+**Presentation.** The hangar screen presents the three steps as two columns:
+plan purchase and plan upgrade rows on the **left** (the `UNLOCKS` shop), and
+the ship's **equip/build** rows on the **right**, each carrying its 50 % price
+and, when unaffordable, its shortfall. Both panels are derived from the one
+shared pure model (`buildHangarScreenModel`), which `GymHangar` renders
+read-only, so the game and the gym cannot present different prices. Every
+mineral spend is an explicit, priced player action: auto-fit, the suggested
+buildout and a saved-build apply equip only already-built weapons and never
+spend minerals implicitly.
+
+**Persistence and migration.** `hangar.ownedPlans` is an additive, optional
+record (`{ weapons, powerUps }`) migrated by **field presence** with no schema
+version bump: an absent field reads as "owns no plan", and the store
+**grandfathers** every kind the save already owns (or holds a permanent level
+row for) into plan ownership, so no existing save loses an unlock. An empty
+record is omitted on write, so a plan-free save round-trips byte-for-byte. A
+weapon captured from a hex grants its plan **plus one build** (A7), so the
+captured weapon is owned, displayed and deployable immediately; hulls,
+modifiers and grant-only rewards keep their shipped semantics (A6).
+
 #### The auto-fit loadout rule
 
 An empty loadout is **fitted for the player when the hangar opens**, and only

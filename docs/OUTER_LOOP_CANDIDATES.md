@@ -912,7 +912,7 @@ hangar survives — that is what winning this hell looks like.
 
 | System | What it does | Rough size |
 |--------|--------------|-----------|
-| **Hangar (Candidate B)** | Salvage spend, unlock tree (hulls, starting weapons, modifiers, **power-ups**), **buy-to-upgrade** of an owned level-bearing weapon **or power-up**, active loadout | Medium |
+| **Hangar (Candidate B)** | Salvage spend; the two-panel **plan → equip → upgrade** model: buy a weapon/power-up **plan** once (minerals + cores, includes its first build), **equip/build** a plan-owned weapon for each sortie at **50 % of the plan's mineral price**, and **upgrade** the plan permanently with minerals only; unlock tree (hulls, modifiers, power-ups) and active loadout | Medium |
 | **Salvage banking (Candidate B)** | Convert run rewards to a persistent balance at checkpoint moments; unbanked is lost on death | Small–Medium |
 | **Hex ring map** | A hex grid whose first **ring** (6 hexes) surrounds the hangar; ring-by-ring growth for later expansions | Small–Medium — data + a map screen + a ring generator |
 | **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
