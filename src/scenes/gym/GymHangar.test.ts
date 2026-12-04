@@ -18,6 +18,7 @@
  */
 
 import { afterAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import Phaser from 'phaser';
 
 import {
@@ -978,5 +979,54 @@ describe('GymHangar — framed sections and centre detail parity (AH-0MWW5JJLV00
     expect(text).toContain('Target: hex');
     // The gym activates nothing: the panel is display only.
     expect(scene.getRows().every((row) => row.text.input === null)).toBe(true);
+  });
+});
+
+describe('GymHangar plans/equip parity (parent AH-0MX6S3ZQ1009CRMS AC5/AC6)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHangar(data?: object): Promise<GymHangar> {
+    booted = await reuse.boot([GymHangar]);
+    booted.game.scene.start(GYM_HANGAR_SCENE_KEY, data);
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+  }
+
+  /** A payload that owns the `ricochet` plan but holds no current build of it. */
+  function planOnlyPayload(): HangarWarPayload {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.ownedPlans = { weapons: ['ricochet'], powerUps: [] };
+    payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
+    return payload;
+  }
+
+  it('renders the same left plan and right equip rows the game does', async () => {
+    const payload = planOnlyPayload();
+    const scene = await bootHangar({ payload });
+    const shipped = buildHangarScreenModel(payload);
+
+    // The gym model is the shared model, plan/equip panels included.
+    expect(scene.getModel()).toEqual(shipped);
+
+    // Left: the plan-owned weapon is an UPGRADE row, not a re-purchase.
+    const plan = scene.getModel().unlockRows.find((row) => row.id === 'ricochet');
+    expect(plan?.state).toBe('upgradable');
+
+    // Right: the equip row carries the 50 % price (90 → 45 minerals).
+    const equip = scene.getModel().equipOptions.find((row) => row.id === 'ricochet');
+    expect(equip?.state).toBe('equippable');
+    expect(equip?.priceLabel).toBe('45 min');
+    expect(equip?.actionable).toBe(true);
+
+    // Read-only: the gym renders every row non-actionable.
+    expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
+  });
+
+  it('owns no divergent copy of the plan/equip pricing rule', () => {
+    // Parity by construction: the gym calls the shared model builder and
+    // renderer, never its own plan or equip price.
+    const source = readFileSync('src/scenes/gym/GymHangar.ts', 'utf-8');
+    expect(source).not.toMatch(/equipPrice|canEquipWeapon|equipWeapon|planPrice/);
   });
 });
