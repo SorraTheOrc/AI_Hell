@@ -625,6 +625,14 @@ export interface RingTimingSummary {
   readonly totalMinutes: RingTimingStats;
   /** Measured deployment time, minutes. */
   readonly deploymentMinutes: RingTimingStats;
+  /** Modelled between-sortie time, minutes. */
+  readonly betweenSortieMinutes: RingTimingStats;
+  /** Modelled retry time for lost deployments, minutes. */
+  readonly retryMinutes: RingTimingStats;
+  /** Modelled expected re-capture work for exposed hexes, minutes. */
+  readonly retakeMinutes: RingTimingStats;
+  /** Expected retakes of exposed hexes (a modelled count). */
+  readonly expectedRetakes: RingTimingStats;
   /** Lost deployments (failed runs). */
   readonly losses: RingTimingStats;
   /** Expected losses (failed attempts plus expected retakes). */
@@ -1381,6 +1389,10 @@ export function simulateRingTiming(
   const summary: RingTimingSummary = {
     totalMinutes: stats(runs.map((run) => run.totalMinutes)),
     deploymentMinutes: stats(runs.map((run) => run.deploymentMinutes)),
+    betweenSortieMinutes: stats(runs.map((run) => run.betweenSortieMinutes)),
+    retryMinutes: stats(runs.map((run) => run.retryMinutes)),
+    retakeMinutes: stats(runs.map((run) => run.retakeMinutes)),
+    expectedRetakes: stats(runs.map((run) => run.expectedRetakes)),
     losses: stats(runs.map((run) => run.losses)),
     expectedLosses: stats(runs.map((run) => run.expectedLosses)),
     salvageBanked: stats(runs.map((run) => run.salvageBanked)),
@@ -1426,9 +1438,9 @@ export function formatRingTimingReport(report: RingTimingReport): string {
     `Ring ${report.ringIndex} · ${report.strategy} · ${seedRange}`,
     `  deployments        ${oneDecimal(summary.captured.mean)} captured, ${oneDecimal(summary.losses.mean)} lost`,
     `  measured runs      ${oneDecimal(summary.deploymentMinutes.mean)} min`,
-    `  between sorties    ${oneDecimal(report.runs[0]?.betweenSortieMinutes ?? 0)} min`,
-    `  retries            ${oneDecimal(report.runs[0]?.retryMinutes ?? 0)} min`,
-    `  exposed re-capture ${oneDecimal(report.runs[0]?.retakeMinutes ?? 0)} min (${oneDecimal(report.runs[0]?.expectedRetakes ?? 0)} expected retakes)`,
+    `  between sorties    ${oneDecimal(summary.betweenSortieMinutes.mean)} min (min ${oneDecimal(summary.betweenSortieMinutes.min)}, max ${oneDecimal(summary.betweenSortieMinutes.max)})`,
+    `  retries            ${oneDecimal(summary.retryMinutes.mean)} min (min ${oneDecimal(summary.retryMinutes.min)}, max ${oneDecimal(summary.retryMinutes.max)})`,
+    `  exposed re-capture ${oneDecimal(summary.retakeMinutes.mean)} min (min ${oneDecimal(summary.retakeMinutes.min)}, max ${oneDecimal(summary.retakeMinutes.max)}) · ${oneDecimal(summary.expectedRetakes.mean)} expected retakes`,
     `  total              ${oneDecimal(summary.totalMinutes.mean)} min (min ${oneDecimal(summary.totalMinutes.min)}, max ${oneDecimal(summary.totalMinutes.max)})`,
     `  banked salvage     ${oneDecimal(summary.salvageBanked.mean)} minerals`,
     `  ring secured       ${summary.ringSecuredRuns}/${report.runs.length} runs`,

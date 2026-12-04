@@ -577,6 +577,30 @@
         "min": 10.51111111111111,
         "max": 14.01
       },
+      "betweenSortieMinutes": {
+        "count": 3,
+        "mean": 12,
+        "min": 12,
+        "max": 12
+      },
+      "retryMinutes": {
+        "count": 3,
+        "mean": 1.2816666666666667,
+        "min": 1.0861111111111112,
+        "max": 1.4411111111111112
+      },
+      "retakeMinutes": {
+        "count": 3,
+        "mean": 0,
+        "min": 0,
+        "max": 0
+      },
+      "expectedRetakes": {
+        "count": 3,
+        "mean": 0,
+        "min": 0,
+        "max": 0
+      },
       "losses": {
         "count": 3,
         "mean": 3,
@@ -781,6 +805,30 @@
         "mean": 0.21388888888888888,
         "min": 0.07833333333333334,
         "max": 0.34555555555555556
+      },
+      "betweenSortieMinutes": {
+        "count": 3,
+        "mean": 2,
+        "min": 2,
+        "max": 2
+      },
+      "retryMinutes": {
+        "count": 3,
+        "mean": 0.21388888888888888,
+        "min": 0.07833333333333334,
+        "max": 0.34555555555555556
+      },
+      "retakeMinutes": {
+        "count": 3,
+        "mean": 7.74861111111111,
+        "min": 7.274166666666666,
+        "max": 8.209444444444443
+      },
+      "expectedRetakes": {
+        "count": 3,
+        "mean": 3.5,
+        "min": 3.5,
+        "max": 3.5
       },
       "losses": {
         "count": 3,
@@ -2628,6 +2676,30 @@
         "min": 25.327777777777776,
         "max": 27.75055555555556
       },
+      "betweenSortieMinutes": {
+        "count": 3,
+        "mean": 24,
+        "min": 24,
+        "max": 24
+      },
+      "retryMinutes": {
+        "count": 3,
+        "mean": 5.365833333333334,
+        "min": 4.830277777777778,
+        "max": 5.925833333333333
+      },
+      "retakeMinutes": {
+        "count": 3,
+        "mean": 0,
+        "min": 0,
+        "max": 0
+      },
+      "expectedRetakes": {
+        "count": 3,
+        "mean": 0,
+        "min": 0,
+        "max": 0
+      },
       "losses": {
         "count": 3,
         "mean": 6,
@@ -2900,6 +2972,30 @@
         "mean": 0.4280555555555556,
         "min": 0.2486111111111111,
         "max": 0.7766666666666667
+      },
+      "betweenSortieMinutes": {
+        "count": 3,
+        "mean": 2,
+        "min": 2,
+        "max": 2
+      },
+      "retryMinutes": {
+        "count": 3,
+        "mean": 0.4280555555555556,
+        "min": 0.2486111111111111,
+        "max": 0.7766666666666667
+      },
+      "retakeMinutes": {
+        "count": 3,
+        "mean": 18.696027777777775,
+        "min": 17.314305555555553,
+        "max": 21.380333333333333
+      },
+      "expectedRetakes": {
+        "count": 3,
+        "mean": 7.699999999999999,
+        "min": 7.699999999999999,
+        "max": 7.699999999999999
       },
       "losses": {
         "count": 3,

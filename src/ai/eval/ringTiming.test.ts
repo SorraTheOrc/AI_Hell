@@ -1521,15 +1521,13 @@ describe('ring timing: report rendering', () => {
   }
 
   /**
-   * **RED-BEFORE / GREEN-AFTER (AH-0MWGVXB95002W7KI).** These cases pin the
-   * multi-seed population contract of `formatRingTimingReport`: every metric
-   * line describes the seed set, never `report.runs[0]` (seed 1). They are
-   * authored under Vitest's `it.fails` (the repo's red-before/green-after
-   * convention) while the three per-run lines still render from
-   * `report.runs[0]`; the implement sibling (AH-0MWGVXJ5V008QV50) **flips
-   * every `.fails` back to `it`** once the lines read the summary
-   * aggregates. A leftover `it.fails` fails the suite, so the flip is a real
-   * target, not a permanent exemption.
+   * **GREEN-AFTER (AH-0MWGVXB95002W7KI, fixed by AH-0MWGVXJ5V008QV50).**
+   * These cases pin the multi-seed population contract of
+   * `formatRingTimingReport`: every metric line describes the seed set, never
+   * `report.runs[0]` (seed 1). They were authored under Vitest's `it.fails`
+   * (the repo's red-before/green-after convention) while the three per-run
+   * lines still rendered from `report.runs[0]`; the implement sibling now
+   * reads the summary aggregates, so this describe block is plain `it`.
    *
    * The seed-varying runner makes each seed's retry total differ, which is
    * what turns the population mixing back into a visible red assertion: on
@@ -1537,7 +1535,7 @@ describe('ring timing: report rendering', () => {
    * three (1.5 min) and seed 3 five (2.5 min) — the mean is 1.5 min while
    * `runs[0]` holds 0.5 min.
    */
-  it.fails(
+  it(
     'renders the retries line from the seed-set mean, never seed 1’s sample',
     () => {
       const report = simulateRingTiming({
@@ -1561,7 +1559,7 @@ describe('ring timing: report rendering', () => {
     },
   );
 
-  it.fails(
+  it(
     'renders the exposed re-capture line from the seed-set mean, never seed 1’s sample',
     () => {
       const report = simulateRingTiming({
