@@ -12,12 +12,16 @@
  *
  * 1. **Always runs (no `vidc` needed).** The fixture corpus is planned through
  *    the production path (`planPromo`) and the emitted document is checked:
- *    four windows in arc order, 36 s of gameplay plus one 250 ms black hold per
- *    junction, a `fade`/black-filler/`fade` dip-to-black at every junction,
- *    bare basenames in every `media_reference`, and a source range inside the
- *    clip. The argv contract is pinned here too — the explicit
- *    `--fade-duration` default present exactly once, no `--hold-duration`
- *    forwarded, and no `--resolution`/`--fps`/`--format` invented.
+ *    four windows in arc order, every cut at least 8 s of gameplay, 36 s of
+ *    gameplay plus one 250 ms black hold per junction, a `fade`/black-filler/
+ *    `fade` dip-to-black at every junction, bare basenames in every
+ *    `media_reference`, and a source range inside the clip. The document's own
+ *    laid-out timeline length is then accounted against the plan within one
+ *    10 Hz sample step (100 ms), so the plan and the document it hands to
+ *    `vidc` provably describe the same ≈36 s arc without a render. The argv
+ *    contract is pinned here too — the explicit `--fade-duration` default
+ *    present exactly once, no `--hold-duration` forwarded, and no
+ *    `--resolution`/`--fps`/`--format` invented.
  * 2. **Gated on real binaries *and* renderer capability.** With `vidc` (or
  *    `VIDC_BIN`) plus ffmpeg / ffprobe available, the same corpus is rendered
  *    for real and probed back: the delivered duration is within the plan's
@@ -56,6 +60,7 @@ import {
   serialiseCaptureAnchor,
   serialisePlateauSeries,
 } from './intensity-arc-fixtures.mjs';
+import { DEFAULT_INTENSITY_ARC_CONFIG } from './intensity-arc.mjs';
 import {
   DEFAULT_FADE_DURATION,
   buildVidcArgv,
@@ -134,6 +139,34 @@ const VIDC = (() => {
   }
   return null;
 })();
+
+/**
+ * The rendered timeline length of an emitted document, in seconds — the same
+ * arithmetic `vidc` applies when it lays a track out: the sum of every clip's
+ * declared span minus the span each declared transition overlaps.
+ *
+ * This is the document-level twin of `planTotals().renderedSeconds`. The plan
+ * counts the *nominal* holds (250 ms), while the document snaps each hold to
+ * whole frames (8 frames at 30 fps = 266.7 ms), so the two may differ by under
+ * a frame per junction. Asserting they agree within one 10 Hz sample step is
+ * what proves the plan and the document handed to `vidc` account for the same
+ * timeline — without needing a real render.
+ */
+function documentTimelineSeconds(document: any): number {
+  const children: any[] = document.tracks.children[0].children;
+  let clipSeconds = 0;
+  let overlapSeconds = 0;
+  for (const child of children) {
+    if (child.OTIO_SCHEMA === 'Clip.1') {
+      const range = child.source_range;
+      clipSeconds += range.duration.value / range.duration.rate;
+    } else if (child.OTIO_SCHEMA === 'Transition.1') {
+      const { in_offset: fadeIn, out_offset: fadeOut } = child;
+      overlapSeconds += fadeIn.value / fadeIn.rate + fadeOut.value / fadeOut.rate;
+    }
+  }
+  return clipSeconds - overlapSeconds;
+}
 
 /** Ends (start + duration) of a file's first video and first audio stream. */
 function probeStreamEnds(path: string): { video: number | null; audio: number | null } {
@@ -250,9 +283,40 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
     // Every window comes from the one fixture clip and stays inside it.
     for (const window of planned.plan) {
       expect(window.sourceStem).toBe('clip1');
+      // AC: the retuned floor — every planned cut is at least 8 s of sustained
+      // gameplay, and never under the planner's own configured minimum.
+      expect(window.durationSeconds).toBeGreaterThanOrEqual(8);
+      expect(window.durationSeconds).toBeGreaterThanOrEqual(
+        DEFAULT_INTENSITY_ARC_CONFIG.minWindowSeconds,
+      );
       expect(window.inSeconds).toBeGreaterThanOrEqual(0);
       expect(window.inSeconds + window.durationSeconds).toBeLessThanOrEqual(FIXTURE_SECONDS + 0.01);
     }
+  });
+
+  it('accounts the emitted document timeline within one 10 Hz sample step of the plan', { timeout: 60_000 }, () => {
+    const planned = planPromo(parseArgs(['--dir', dir]));
+    const timelineSeconds = documentTimelineSeconds(planned.document);
+
+    // AC: the rendered timeline length is accurate to within one 10 Hz sample
+    // step (100 ms) of the planned total, proven over the document `vidc` is
+    // actually handed rather than a re-derivation of the plan's own numbers.
+    const ONE_SAMPLE_STEP = 0.1;
+    expect(Math.abs(timelineSeconds - planned.totals.renderedSeconds)).toBeLessThanOrEqual(
+      ONE_SAMPLE_STEP,
+    );
+    // Both the plan and the document agree on the retuned ≈36 s rendered arc.
+    expect(Math.abs(planned.totals.renderedSeconds - ARC_RENDERED_SECONDS)).toBeLessThan(0.01);
+    expect(Math.abs(timelineSeconds - ARC_RENDERED_SECONDS)).toBeLessThanOrEqual(ONE_SAMPLE_STEP);
+    // The document does not smuggle gameplay into the gap: its four gameplay
+    // clips still span the whole 36 s of planned footage.
+    const gameplaySeconds = (planned.document as any).tracks.children[0].children
+      .filter((child: any) => child.OTIO_SCHEMA === 'Clip.1' && child.metadata.vidc.pure_black !== true)
+      .reduce(
+        (sum: number, clip: any) => sum + clip.source_range.duration.value / clip.source_range.duration.rate,
+        0,
+      );
+    expect(Math.abs(gameplaySeconds - ARC_GAMEPLAY_SECONDS)).toBeLessThan(0.01);
   });
 
   it('writes a document whose clips are basenames with in-clip ranges and black fillers', { timeout: 60_000 }, () => {
