@@ -138,6 +138,7 @@ import {
 import { areNeighbours } from './hexRing';
 import {
   DEFAULT_FRONTIER_TUNING,
+  attackingNeighbour,
   resolveDefence,
   type DefenceResolution,
 } from './hexDefence';
@@ -319,6 +320,22 @@ export interface HexPendingAttackIntel {
    * is not held by a defender (there is nothing to resolve yet).
    */
   readonly resolution: DefenceResolution | null;
+  /**
+   * The id of the unheld neighbour the attack would launch from, as the
+   * **shipped** `attackingNeighbour` names it on the stored pre-redistribution
+   * ring with **no** origin exclusion (parent AH-0MWL7P5T50030229, Q3 = A), or
+   * `null` when the target has no unheld neighbour to strike first at.
+   *
+   * Derived here, never persisted: a queued attack used to carry a force and no
+   * origin, so the player could only reinforce and hold. Publishing the origin
+   * makes **strike first** a real option.
+   */
+  readonly originId: string | null;
+  /**
+   * That origin's stored aggression, so the player can weigh the strike, or
+   * `null` in the same cases as {@link originId} (the pair is derived together).
+   */
+  readonly originAggression: number | null;
 }
 
 /**
@@ -957,11 +974,13 @@ function pendingForces(
  * `jitterPercent: 0` makes the resolver a plain comparison, so the published
  * numbers are exactly reproducible; the tick still applies its bounded jitter.
  *
- * The preview publishes **no skill bonus**: a queued attack
- * (`PendingAttack`) carries a force but no origin, so it has no attacker type
- * for a skill to match. The tick names the origin when it resolves and applies
- * the matching skill then — the preview is deliberately the bonus-free baseline
- * the player plans against (AH-0MVWZYJ740037EZ1).
+ * The preview publishes **no skill bonus**. A queued attack now names the
+ * origin it would launch from ({@link HexPendingAttackIntel.originId}, parent
+ * AH-0MWL7P5T50030229), but the jitter-free preview still resolves the shipped
+ * **bonus-free baseline**: the origin's boss type is not fed into the resolver
+ * here, so the numbers stay the legible baseline the player plans against
+ * (AH-0MVWZYJ740037EZ1). The tick applies the origin-matched skill when it
+ * actually resolves the attack.
  */
 function previewDefence(
   defender: HexDefender,
@@ -1136,6 +1155,15 @@ function hexLabel(
         pending.resolution.defenderRating
       } · ${pending.resolution.outcome === 'held' ? 'HOLDS' : 'FALLS'}`,
     );
+    // The strike-or-hold trade: the shipped line above states the arithmetic,
+    // this line names the hex to strike first and the held hex that stands to
+    // be hit, with every number copied from the published preview (parent
+    // AH-0MWL7P5T50030229).
+    if (pending.originId !== null && pending.originAggression !== null) {
+      lines.push(
+        `STRIKE FIRST AT ${pending.originId} (AGG ${pending.originAggression}) — OR HOLD ${state.id} · FORCE ${pending.force} · MARGIN ${pending.resolution.margin}`,
+      );
+    }
   }
 
   if (specialMission !== null) {
@@ -1183,6 +1211,11 @@ function hexLabel(
  * @param state — the stored hex (ownership, aggression, defender).
  * @param definition — the authored definition, or `undefined` when unknown.
  * @param pendingForce — summed queued attacking force (`0` for none).
+ * @param displayed — whether the hex is revealed by the map's adjacency rule.
+ * @param offeredNow — whether the special-mission rotation offers this hex.
+ * @param ringHexes — the stored pre-redistribution ring the queued attack's
+ *   origin is derived from (the shipped `attackingNeighbour`, no exclusion).
+ *   Empty for a standalone hex, which then publishes a `null` origin.
  * @returns the hex's intel view.
  */
 export function buildHexIntel(
@@ -1191,6 +1224,7 @@ export function buildHexIntel(
   pendingForce = 0,
   displayed = true,
   offeredNow = false,
+  ringHexes: readonly HexState[] = [],
 ): HexIntel {
   const held = state.held === true;
   const specialMission = specialMissionIntelFor(definition, offeredNow);
@@ -1199,6 +1233,13 @@ export function buildHexIntel(
   const defender = held && state.defender ? { ...state.defender } : null;
   const upgrade = defenderUpgradeBreakdown(defender?.upgradeSnapshot);
   const force = toCount(pendingForce);
+  // The origin is derived once, here, through the shipped origin helper on the
+  // stored ring with no exclusion (parent AH-0MWL7P5T50030229, Q3 = A): it
+  // consumes no seeded draw and never mutates the payload.
+  const origin =
+    force > 0 && ringHexes.length > 0
+      ? attackingNeighbour(state, ringHexes)
+      : null;
   const pending: HexPendingAttackIntel | null =
     force > 0
       ? {
@@ -1206,6 +1247,8 @@ export function buildHexIntel(
           resolution: defender
             ? previewDefence(defender, force, aggression)
             : null,
+          originId: origin?.id ?? null,
+          originAggression: origin ? toCount(origin.aggression) : null,
         }
       : null;
 
@@ -1337,6 +1380,7 @@ export function buildHexMapModel(
       forces.get(state.id) ?? 0,
       isHexDisplayed(state, heldStates),
       specialOffer?.hexId === state.id,
+      states,
     ),
   );
 

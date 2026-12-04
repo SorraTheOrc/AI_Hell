@@ -1532,13 +1532,12 @@ describe('map section headings', () => {
  * origin exclusion (parent Q3 = A), and the `PENDING ATTACK` panel states the
  * trade so "strike first" versus "reinforce and hold" is a real choice.
  *
- * The assertions are authored under Vitest's `it.fails` (the repo's
- * red-before/green-after convention, e.g. the arrow suite above) so this suite
- * stays green on pre-change HEAD while pinning the exact post-change contract;
- * the intel child (AH-0MWR34OO7008ES8N) flips them back to `it` once the fields
- * land, and a leftover `it.fails` then fails loudly.
+ * The assertions were authored under Vitest's `it.fails` (the repo's
+ * red-before/green-after convention, e.g. the arrow suite above); the intel
+ * child (AH-0MWR34OO7008ES8N) landed the fields and flipped them back to `it`,
+ * so a leftover `it.fails` would now fail loudly.
  *
- * ## Pinned contract (the intel child must match exactly)
+ * ## Pinned contract (matched exactly)
  *
  * - `HexPendingAttackIntel.originId: string | null` and
  *   `originAggression: number | null` — the natural unheld neighbour from the
@@ -1611,7 +1610,7 @@ describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G002
     return intel.pendingAttack as PendingAttackIntelWithOrigin | null;
   }
 
-  it.fails('publishes the stored natural origin id and its aggression', () => {
+  it('publishes the stored natural origin id and its aggression', () => {
     const { payload, targetId, originId, originAggression } = originScenario();
     const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
 
@@ -1627,7 +1626,7 @@ describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G002
     expect(pending?.originAggression).not.toBe(target.aggression);
   });
 
-  it.fails('publishes a null origin when the target has no unheld neighbour', () => {
+  it('publishes a null origin when the target has no unheld neighbour', () => {
     const payload = secured(ringPayload(1));
     payload.pendingAttacks = [{ hexId: 'hex-r1-1', force: 9 }];
     const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
@@ -1641,7 +1640,7 @@ describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G002
     expect(pending?.originAggression).toBeNull();
   });
 
-  it.fails('publishes the full PENDING ATTACK panel: origin, aggression, force, rating and margin', () => {
+  it('publishes the full PENDING ATTACK panel: origin, aggression, force, rating and margin', () => {
     const { payload, targetId, originId, originAggression } = originScenario();
     const intel = buildHexMapModel(payload).hexes.find(
       (hex) => hex.id === targetId,
@@ -1663,7 +1662,7 @@ describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G002
     );
   });
 
-  it.fails('derives the origin without consuming a seeded draw and stays deterministic', () => {
+  it('derives the origin without consuming a seeded draw and stays deterministic', () => {
     const { payload, targetId, originId } = originScenario();
     const snapshot = clone(payload);
     const stream = createHangarWarRng(99);

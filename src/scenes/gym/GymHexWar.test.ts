@@ -35,6 +35,7 @@ import Phaser from 'phaser';
 import {
   advanceGame,
   createReusableBoot,
+  stepGameUntil,
   type BootedGame,
 } from '../../test/gameHarness';
 import { discoverGymScenes } from '../../utils/gymDiscovery';
@@ -1527,7 +1528,9 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
   }
 
   afterAll(async () => {
-    await booted?.game.destroy(true);
+    // The file-level `reuse.dispose()` owns the shared game shell. Destroying
+    // it here left the pool holding a dead canvas (null 2D context) for the
+    // next describe, whose reboot then crashed in `CanvasRenderer.preRender`.
     booted = null;
   });
 
@@ -1833,9 +1836,10 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
  *
  * The assertions are authored under Vitest's `it.fails` (the repo's
  * red-before/green-after convention) so this suite stays green on pre-change
- * HEAD while pinning the exact post-change contract; the gym parity child
- * (AH-0MWR34UFM00518F9) flips them back to `it`, and a leftover `it.fails`
- * then fails loudly.
+ * HEAD while pinning the exact post-change contract. The intel child
+ * (AH-0MWR34OO7008ES8N) flipped the threat-panel/trade case once the origin
+ * landed; the gym parity child (AH-0MWR34UFM00518F9) flips the remaining
+ * defusal cases, and a leftover `it.fails` then fails loudly.
  *
  * ## Pinned contract (the gym parity child must match exactly)
  *
@@ -1854,14 +1858,26 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
   let booted: BootedGame | null = null;
 
   afterAll(() => {
-    booted?.game.destroy(true);
+    // The file-level `reuse.dispose()` owns the shared game shell.
     booted = null;
   });
 
   async function bootHexWar(data?: object): Promise<GymHexWar> {
     booted = await reuse.boot([GymHexWar]);
     booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
-    await advanceGame(booted.game, 200);
+    // Wait for the scene to actually build its map model rather than assuming
+    // a fixed time slice suffices: this threat-panel case is now a normal test
+    // (no longer an expected failure), so a slow boot under full-suite load
+    // must retry rather than surface as a null model.
+    stepGameUntil(
+      booted.game,
+      'GymHexWar renders its map model',
+      () =>
+        (
+          booted!.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar
+        ).getMapModel() !== null,
+    );
+    await advanceGame(booted.game, 50);
     return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
   }
 
@@ -1922,7 +1938,7 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
     };
   }
 
-  it.fails(
+  it(
     'AC — renders the pre-deployment threat panel and the strike-or-hold trade',
     async () => {
       const { payload, targetId, originId, originAggression, force } =
