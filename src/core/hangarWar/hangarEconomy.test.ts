@@ -2259,15 +2259,16 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
     ).toBe(3);
   });
 
-  it('a retained level row never resurrects ownership (AC-f)', () => {
+  it('a retained level row keeps the plan upgradable while the build stays unowned (AC4)', () => {
     const consumed = consumeDeployedShip(stockedHangar(), FLOWN_SHIP);
 
     // The row survives the consumption ...
     expect(consumed.weaponLevels).toContainEqual({ id: 'wave_laser', level: 3 });
-    // ... yet the consumed id stays out of the owned set and every resolution
-    // path: ownership is the sole authority, a row is only a bought level.
+    // ... and the consumed id stays out of the built owned set and loadout ...
     expect(consumed.unlockedWeapons).not.toContain('wave_laser');
     expect(resolveActiveLoadout(consumed).startingWeapons).toEqual([]);
+    // ... but a level row implies the permanent **plan**, so the owned plan can
+    // still be upgraded (and later re-fitted) even though the build is gone.
     expect(
       costToUpgrade(
         consumed,
@@ -2275,7 +2276,7 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
         hangarPermanentLevels(consumed),
         { ringIndex: 1 },
       ),
-    ).toMatchObject({ ok: false, reason: 'unowned' });
+    ).toMatchObject({ ok: true, reason: null });
   });
 
   it('a retained level row adds nothing to player strength (AC-f)', () => {

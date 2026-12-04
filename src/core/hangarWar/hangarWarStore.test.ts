@@ -1494,7 +1494,7 @@ describe('hangar permanent levels through the store (AH-0MWI5AG1X0007XZH)', () =
     payload.hangar.unlockedWeapons = [];
 
     const unknown = buyHangarUpgrade(payload, 'not-a-kind', { ringIndex: 1 });
-    const unowned = buyHangarUpgrade(payload, 'spread', { ringIndex: 1 });
+    const unowned = buyHangarUpgrade(payload, 'cluster', { ringIndex: 1 });
 
     expect(unknown.reason).toBe('unknown');
     expect(unowned.reason).toBe('unowned');

@@ -1140,9 +1140,14 @@ function isNonUpgradeablePowerUp(id: string): boolean {
 }
 
 /**
- * Whether the fleet owns a level-bearing kind: a hangar owned-set row for a
- * weapon or power-up (the power-up set is canonical, with a persisted
- * `powerUps` level row also implying ownership so no stored row is orphaned).
+ * Whether the fleet owns a level-bearing kind's **plan** — the permanent ability
+ * to build it (parent AH-0MX6S3ZQ1009CRMS AC4).
+ *
+ * Upgrades are admitted from plan ownership, not from a currently-built weapon:
+ * a build is spent by every sortie, but the plan (and its bought level) is
+ * permanent, so an owned plan whose build was consumed is still upgradable and
+ * can be re-fitted later. {@link ownsPlan} is the one predicate that encodes
+ * this (explicit plan record ∪ owned set ∪ level row ∪ the free starter).
  */
 function ownsUpgradeableKind(
   hangar: HangarState,
@@ -1150,11 +1155,12 @@ function ownsUpgradeableKind(
   kind: 'weapon' | 'power-up',
   id: string,
 ): boolean {
-  if (kind === 'weapon') return hangar.unlockedWeapons.includes(id);
-  return (
-    (hangar.unlockedPowerUps ?? []).includes(id) ||
-    levels.powerUps.some((row) => row.id === id)
-  );
+  if (ownsPlan(hangar, id)) return true;
+  // A level snapshot row also implies the plan was bought, even when it has not
+  // been written back onto the hangar yet — the same row-implies-ownership rule
+  // the store's migration applies, so no stored row is orphaned.
+  const rows = kind === 'weapon' ? levels.weapons : levels.powerUps;
+  return rows.some((row) => row.id === id);
 }
 
 /** The current permanent level of a kind from its own row vocabulary (0 when absent/corrupt). */

@@ -282,7 +282,7 @@ describe('hangar screen model (pure)', () => {
     expect(atRingTwo.actionable).toBe(true);
   });
 
-  it('treats a retained level row as an owned plan, never a re-purchase (parent AH-0MX6S3ZQ1009CRMS AC2)', () => {
+  it('upgrades a plan-owned weapon even when its build is gone (parent AH-0MX6S3ZQ1009CRMS AC2/AC4)', () => {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
     payload.hangar.bankedMinerals = 5_000;
     payload.hangar.bankedCores = 50;
@@ -294,25 +294,21 @@ describe('hangar screen model (pure)', () => {
     // A consumed weapon keeps its bought level but leaves the owned set.
     payload.hangar.weaponLevels = [{ id: 'wave_laser', level: 3 }];
 
-    // A level row implies **plan** ownership (`ownsPlan`), so the weapon is no
-    // longer a plain purchase row: the plan is bought once and cannot be
-    // re-purchased, even though the build is not in the owned set. Re-fitting
-    // is the per-sortie equip action and the plan upgrade is rebased on plan
-    // ownership by a later child, so this interim row shows the owned plan and
-    // offers no priced action here.
-    const ownedPlan = buildHangarUnlockRows(payload).find(
+    // A level row implies **plan** ownership (`ownsPlan`), so the plan can be
+    // upgraded even though the build is not in the owned set: the plan is the
+    // permanent source the upgrade rule reads (AC4), never a re-purchase.
+    const planOnly = buildHangarUnlockRows(payload).find(
       (row) => row.id === 'wave_laser',
     )!;
-    expect(ownedPlan.state).toBe('owned');
-    expect(ownedPlan.actionable).toBe(false);
-    expect(ownedPlan.level).toBeNull();
-    expect(ownedPlan.upgradePriceLabel).toBeNull();
-    expect(ownedPlan.actionLabel).toBe('OWNED');
-    expect(ownedPlan.label).not.toContain('LV 3/5');
-    expect(ownedPlan.label).not.toContain('BUY');
+    expect(planOnly.state).toBe('upgradable');
+    expect(planOnly.actionable).toBe(true);
+    expect(planOnly.level).toBe(3);
+    expect(planOnly.maxLevel).toBe(MAX_PERMANENT_LEVEL);
+    expect(planOnly.actionLabel).toMatch(/^UPGRADE · /);
+    expect(planOnly.label).toContain('LV 3/5');
+    expect(planOnly.label).not.toContain('BUY');
 
-    // Re-fitting re-owns the build, which surfaces the retained level and the
-    // priced next-level action on the very next render.
+    // Re-fitting the build keeps the same plan-owned upgrade affordance.
     payload.hangar.unlockedWeapons = ['spread', 'wave_laser'];
     const owned = buildHangarUnlockRows(payload).find(
       (row) => row.id === 'wave_laser',
@@ -320,10 +316,6 @@ describe('hangar screen model (pure)', () => {
     expect(owned.state).toBe('upgradable');
     expect(owned.actionable).toBe(true);
     expect(owned.level).toBe(3);
-    expect(owned.maxLevel).toBe(MAX_PERMANENT_LEVEL);
-    expect(owned.actionLabel).toMatch(/^UPGRADE · /);
-    expect(owned.label).toContain('LV 3/5');
-    expect(owned.label).toContain(owned.actionLabel!);
   });
 
   it('keeps a retained un-owned weapon out of the suggested buildout row (AH-0MWWGH60O008WG8Y)', () => {
