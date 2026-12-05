@@ -499,12 +499,12 @@ describe('GymHangar', () => {
     expect(gymLoadout.text.style.color).toBe(HANGAR_WEAK_COLOR);
   });
 
-  it('renders the identical weapon tooltips the game does, read-only (parent AC8)', async () => {
-    // The tooltip copy is the shared model's (`buildHangarWeaponTooltip` over
-    // the catalogue description and the upgrade specs), so the gym can only
-    // show what the game shows. Boot both scenes against one payload and
-    // compare the gym's rendered tooltip seam to the game's own model row by
-    // row: the gym adds no scene-local tooltip text and can activate nothing.
+  it('renders the identical weapon detail panel the game does, read-only (parent AC8)', async () => {
+    // The detail copy is the shared model's (`buildHangarWeaponDetail` over the
+    // catalogue description and the upgrade specs), so the gym can only show
+    // what the game shows. Boot both scenes against one payload and compare the
+    // gym's detail seam to the game's own model row by row: the gym adds no
+    // scene-local weapon copy and can activate nothing.
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
     payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
     payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.held = true;
@@ -523,59 +523,52 @@ describe('GymHangar', () => {
     const game = both.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
     const gym = both.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
 
-    // One shared model, so every tooltip-bearing row is the same row.
+    // One shared model, so every weapon row is the same row.
     const model = game.getModel();
     expect(gym.getModel()).toEqual(model);
 
-    const tooltipRows = [
+    const weaponKeys = [
       ...model.unlockRows
-        .filter((row) => row.tooltip !== null)
-        .map((row) => ({ key: row.key, tooltip: row.tooltip })),
-      ...model.weaponOptions
-        .filter((option) => option.tooltip !== null)
-        .map((option) => ({ key: option.key, tooltip: option.tooltip })),
+        .filter((row) => row.kind === 'weapon')
+        .map((row) => row.key),
+      ...model.weaponOptions.map((option) => option.key),
     ];
-    // Both sides are represented — a purchase/upgrade tooltip and an equipped
-    // one — so the parity assertion is not trivially green.
-    expect(tooltipRows.map((row) => row.key)).toEqual(
+    // Both sides are represented — a purchase/upgrade row and an equipped one —
+    // so the parity assertion is not trivially green.
+    expect(weaponKeys).toEqual(
       expect.arrayContaining(['buy:spread', 'buy:wave_laser', 'weapon:spread']),
     );
 
-    // Row by row: the gym's rendered tooltip is the game's tooltip, verbatim.
-    for (const { key, tooltip } of tooltipRows) {
-      const gymTooltip = gym.getTooltipFor(key);
-      expect(gymTooltip, `gym tooltip ${key}`).not.toBeNull();
-      expect(gymTooltip).toEqual(tooltip);
+    // Row by row: the gym's detail is the game's model detail, verbatim.
+    for (const key of weaponKeys) {
+      const gymDetail = gym.getDetailFor(key);
+      expect(gymDetail, `gym detail ${key}`).not.toBeNull();
+      expect(gymDetail).toEqual(buildHangarDetail(model, key));
     }
 
     // The copy comes from the catalogue, never from a gym-local string.
     const spread = HANGAR_CATALOGUE.find((entry) => entry.id === 'spread')!;
-    const purchase = gym.getTooltipFor('buy:spread')!;
-    expect(purchase.title).toBe(spread.name);
-    expect(purchase.summary).toBe(spread.description);
-    expect(purchase.lines.length).toBeGreaterThan(0);
+    const purchase = gym.getDetailFor('buy:spread')!;
+    expect(purchase.heading).toBe(spread.name);
+    expect(purchase.lines.join('\n')).toContain(spread.description);
+    // The purchase side carries a real next-level delta.
+    expect(purchase.lines.some((line) => line.includes('→'))).toBe(true);
 
-    // Non-weapon rows and unknown keys have no tooltip on either side.
-    for (const key of ['hull:hull-1', 'deploy', 'restart', 'not-a-row']) {
-      expect(gym.getTooltipFor(key)).toBeNull();
-    }
+    // The equipped side carries current-level facts, no delta and no price.
+    const equipped = gym.getDetailFor('weapon:spread')!;
+    expect(equipped.lines.join('\n')).toContain('Cadence:');
+    expect(equipped.lines.join('\n')).not.toContain('→');
+    expect(equipped.lines.join('\n')).not.toMatch(/price/i);
 
-    // Read-only: the gym can activate nothing, yet a hover still reveals the
-    // same canvas overlay the game's shared renderer draws.
+    // Read-only: the gym can activate nothing, yet a hover still updates the
+    // same centre panel the game's shared renderer draws.
     expect(gym.getRows().every((row) => !row.actionable)).toBe(true);
     const rendered = gym.getRows().find((row) => row.key === 'weapon:spread')!;
     expect(rendered.text.input).toBeNull();
-    expect(gym.getVisibleTooltipKey()).toBeNull();
     rendered.text.emit('pointerover');
-    expect(gym.getVisibleTooltipKey()).toBe('weapon:spread');
-    const overlay = gym.getTooltipOverlay();
-    expect(overlay).not.toBeNull();
-    expect(overlay!.text.text).toContain(
-      gym.getTooltipFor('weapon:spread')!.title,
-    );
+    expect(gym.getDetail()).toEqual(buildHangarDetail(model, 'weapon:spread'));
     rendered.text.emit('pointerout');
-    expect(gym.getVisibleTooltipKey()).toBeNull();
-    expect(gym.getTooltipOverlay()).toBeNull();
+    expect(gym.getDetail()).toEqual(buildHangarDetail(model, null));
   });
 
   it('renders the owned-row upgrade affordance through the same shared model (parent AC3, AC6)', async () => {

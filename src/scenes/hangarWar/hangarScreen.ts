@@ -98,23 +98,23 @@
  *   `⚡ APPLY SUGGESTED BUILDOUT` row (`buildHangarBuildoutRow`) is the one
  *   control that replaces it, on demand. The gym renders that same row
  *   read-only from the same model.
- * - **A weapon row explains itself through one structured, copy-free tooltip**
- *   (AH-0MX4WT5LB0015OZG, child AH-0MX4YDIGV0047S60). Every tooltip-bearing
- *   weapon row carries the model's `tooltip` ({@link
- *   buildHangarWeaponTooltip}), split by {@link HangarWeaponTooltipSide}: the
- *   **purchase** side (the `BUY` and `UPGRADE` rows) lists one line per
- *   upgrade variable whose displayed value really changes on the next level
- *   (`from → to`), and a capped row states there is no further level; the
- *   **equipped** side (the `LOADOUT` rows) describes what the weapon does at
- *   its current permanent level (its cadence plus its `bounce`/`splits`/
- *   `orbit`/`aoe`/`hitscan` capability descriptors) and never pitches the next
- *   one. The title/summary come from the catalogue entry (`name`/
- *   `description`) and every line is derived from the resolved level maths,
- *   with `WEAPON_UPGRADE_SPECS` supplying the labels — **no new hand-written
- *   weapon copy is introduced**. The tooltip is **presentation only**: it
- *   changes no purchase rule, price, level or resolver, and the read-only
- *   `GymHangar` draws the identical overlay inside `renderHangarScreen`
- *   (revealed on pointer hover or keyboard focus).
+ * - **A weapon row explains itself in the centre `OPTION DETAIL` panel**
+ *   (AH-0MX4WT5LB0015OZG). The panel's weapon lines come from the pure
+ *   {@link buildHangarWeaponDetail} model, split by
+ *   {@link HangarWeaponDetailSide}: the **purchase** side (the `BUY` and
+ *   `UPGRADE` rows) lists one line per upgrade variable whose displayed value
+ *   really changes on the next level (`from → to`), and a capped row states
+ *   there is no further level; the **equipped** side (the `LOADOUT` rows)
+ *   describes what the weapon does at its current permanent level (its cadence
+ *   plus its `bounce`/`splits`/`orbit`/`aoe`/`hitscan` capability
+ *   descriptors) and never pitches the next one. The summary is the catalogue
+ *   entry's `name`/`description` and every line is derived from the resolved
+ *   level maths, with `WEAPON_UPGRADE_SPECS` supplying the labels — **no new
+ *   hand-written weapon copy is introduced**. The detail is **presentation
+ *   only**: it changes no purchase rule, price, level or resolver, and the
+ *   read-only `GymHangar` reads the identical panel content from the same
+ *   model. There is **no tooltip overlay**: the centre panel is the single
+ *   surface, following the focused or hovered row.
  *
  * The screen's two navigation/state rows — `⌗ HEX MAP` and the destructive
  * `⟲ RESTART WAR` reset — are built here too. The restart row is a two-step
@@ -337,13 +337,6 @@ export interface HangarUnlockRow {
    * off `actionable` would silently blank every mark there.
    */
   matchupHighlighted: boolean;
-  /**
-   * The structured, derived explanation of this weapon and — on the purchase
-   * side only — exactly what its next level changes. `null` on every
-   * non-weapon row, so the renderer stays kind-agnostic (AH-0MX4YBW9Y003F4AS
-   * AC9).
-   */
-  tooltip: HangarWeaponTooltip | null;
 }
 
 /** One hull option in the deployment selector. */
@@ -404,12 +397,6 @@ export interface HangarWeaponOption {
    * (`resolveHexMatchup` over the hex's authored lookup), never re-derived.
    */
   matchupGlyph: MatchupGlyph;
-  /**
-   * The structured explanation of what this weapon does **at its current
-   * level** — no next-level delta and no price, because an owned weapon is
-   * being chosen to fly, not bought (AH-0MX4YBW9Y003F4AS AC3).
-   */
-  tooltip: HangarWeaponTooltip | null;
 }
 
 /**
@@ -1179,15 +1166,6 @@ export function buildHangarUnlockRows(
         upgradePriceLabel: upgrade?.upgradePriceLabel ?? null,
         matchup,
         matchupHighlighted,
-        // A weapon row explains itself and, on the purchase side, its next
-        // step; every other kind stays tooltip-free (AH-0MX4YBW9Y003F4AS AC9).
-        tooltip: entry.kind === 'weapon'
-          ? buildHangarWeaponTooltip(entry, {
-            side: 'purchase',
-            level: upgrade?.level ?? 0,
-            catalogue,
-          })
-          : null,
       };
     });
 }
@@ -1235,7 +1213,7 @@ export function buildHangarWeaponOptions(
     if (entry === null || entry.kind !== 'weapon') continue;
     const equipped = equippedIds.has(id);
     // The weapon's current permanent level, from the one economy lookup — the
-    // same number the deployment flies and the tooltip describes, never a
+    // same number the deployment flies and the detail panel describes, never a
     // second copy (AH-0MX2GVWG600317PY AC1).
     const level = currentUpgradeLevel(levels, id);
     // Resolved from the shipped weapon id through the F1 rule, so the
@@ -1272,12 +1250,6 @@ export function buildHangarWeaponOptions(
       // Every owned weapon is toggleable, so the matchup always applies here.
       matchupHighlighted: true,
       matchupGlyph: matchupGlyphFor(verdict),
-      // The equipped side describes the weapon at its current permanent level
-      // only — this row chooses what to fly, it does not sell an upgrade.
-      tooltip: buildHangarWeaponTooltip(
-        { id },
-        { side: 'equipped', level, catalogue },
-      ),
     });
   }
   return options;
@@ -1538,16 +1510,16 @@ export function formatSalvageLine(payload: HangarWarPayload): string {
 }
 
 /** Which side of the hangar a weapon row expresses. */
-export type HangarWeaponTooltipSide = 'purchase' | 'equipped';
+export type HangarWeaponDetailSide = 'purchase' | 'equipped';
 
 /**
- * One structured weapon-tooltip line.
+ * One structured weapon-detail line.
  *
  * `from`/`to` are the **displayed** values resolved from the level maths; `to`
- * exists only on the purchase side, which is what keeps an equipped tooltip
+ * exists only on the purchase side, which is what keeps an equipped detail
  * free of a next-level pitch.
  */
-export interface HangarWeaponTooltipLine {
+export interface HangarWeaponDetailLine {
   /** Upgrade-spec label, capability name, or the raw variable name. */
   readonly label: string;
   /** The value before the step (purchase) or at the current level (equipped). */
@@ -1563,43 +1535,43 @@ export interface HangarWeaponTooltipLine {
  * and any later consumer (help screen, deploy confirmation) read the same data
  * without re-deriving a number (AH-0MX4YBW9Y003F4AS AC1).
  */
-export interface HangarWeaponTooltip {
+export interface HangarWeaponDetail {
   /** Weapon display name from the catalogue. */
   readonly title: string;
   /** Catalogue one-line description. */
   readonly summary: string;
   /** Derivation-generated explanation lines, in display order. */
-  readonly lines: readonly HangarWeaponTooltipLine[];
+  readonly lines: readonly HangarWeaponDetailLine[];
 }
 
 /**
- * The upgrade-label table a tooltip reads its line labels from
+ * The upgrade-label table a weapon detail reads its line labels from
  * ({@link WEAPON_UPGRADE_SPECS} by default). Injectable so a test can prove
  * the raw-variable-name fallback without editing the shipped specs.
  */
-export type HangarWeaponTooltipUpgradeLabels = Readonly<
+export type HangarWeaponDetailUpgradeLabels = Readonly<
   Partial<Record<WeaponUpgradeVariable, { readonly label: string }>>
 >;
 
-/** Everything {@link buildHangarWeaponTooltip} needs beside the row. */
-export interface HangarWeaponTooltipOptions {
+/** Everything {@link buildHangarWeaponDetail} needs beside the row. */
+export interface HangarWeaponDetailOptions {
   /** Which relationship to the weapon the row expresses. */
-  readonly side: HangarWeaponTooltipSide;
+  readonly side: HangarWeaponDetailSide;
   /** The row's permanent level (the purchase `from` level). */
   readonly level: number;
   /** Catalogue to read name/description/weaponId from. */
   readonly catalogue?: readonly HangarEntry[];
   /** Upgrade-spec label table (defaults to `WEAPON_UPGRADE_SPECS`). */
-  readonly upgradeSpecs?: HangarWeaponTooltipUpgradeLabels;
+  readonly upgradeSpecs?: HangarWeaponDetailUpgradeLabels;
 }
 
 /**
- * The purchase-side variables a tooltip may claim: exactly those the resolved
+ * The purchase-side variables a weapon detail may claim: exactly those the resolved
  * `WeaponDefinition` actually consumes, in `UPGRADE_VARIABLES` order. A
  * variable that moves the raw curve but not the resolved definition
  * (`bulletspeed`, `damage`, `statusChance`, …) can never be claimed.
  */
-const HANGAR_TOOLTIP_VARIABLES: readonly WeaponUpgradeVariable[] =
+const HANGAR_WEAPON_DETAIL_VARIABLES: readonly WeaponUpgradeVariable[] =
   UPGRADE_VARIABLES.filter((variable) =>
     (
       [
@@ -1617,8 +1589,8 @@ const HANGAR_TOOLTIP_VARIABLES: readonly WeaponUpgradeVariable[] =
     ).includes(variable),
   );
 
-/** Rounds a displayed tooltip number to the contract's two decimals. */
-function roundTooltipValue(value: number): number {
+/** Rounds a displayed detail number to the contract's two decimals. */
+function roundWeaponDetailValue(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
@@ -1632,7 +1604,7 @@ function displayedWeaponValue(
   stats: WeaponLevelStats,
 ): number {
   if (variable === 'fireRate') {
-    return roundTooltipValue(
+    return roundWeaponDetailValue(
       euclideanOnsetsPerBeat(
         resolveWeaponPattern(stats.weaponId, stats.level),
       ),
@@ -1641,14 +1613,14 @@ function displayedWeaponValue(
   const raw = stats[variable];
   return WEAPON_UPGRADE_SPECS[variable].discrete
     ? Math.round(raw)
-    : roundTooltipValue(raw);
+    : roundWeaponDetailValue(raw);
 }
 
 /**
  * Whether a purchase-side variable is observable for this weapon at the two
  * compared levels — the "never claims a change that is not real" rule.
  */
-function tooltipVariableApplies(
+function weaponDetailVariableApplies(
   variable: WeaponUpgradeVariable,
   from: WeaponLevelStats,
   to: WeaponLevelStats,
@@ -1679,11 +1651,11 @@ function tooltipVariableApplies(
  * really changes on the next level. A capped weapon states that plainly
  * instead of inventing an `n → n+1` delta (AC2, AC5).
  */
-function buildPurchaseWeaponTooltipLines(
+function buildPurchaseWeaponDetailLines(
   weaponId: WeaponId,
   level: number,
-  upgradeSpecs: HangarWeaponTooltipUpgradeLabels,
-): HangarWeaponTooltipLine[] {
+  upgradeSpecs: HangarWeaponDetailUpgradeLabels,
+): HangarWeaponDetailLine[] {
   if (level >= MAX_PERMANENT_LEVEL) {
     return [{ label: 'No further level' }];
   }
@@ -1691,8 +1663,8 @@ function buildPurchaseWeaponTooltipLines(
     weaponId,
     level,
     level + 1,
-    HANGAR_TOOLTIP_VARIABLES,
-    { projection: displayedWeaponValue, applies: tooltipVariableApplies },
+    HANGAR_WEAPON_DETAIL_VARIABLES,
+    { projection: displayedWeaponValue, applies: weaponDetailVariableApplies },
   ).map((change) => ({
     // The upgrade spec supplies the human label; a ladder variable it does
     // not name falls back to the raw variable name rather than losing a line.
@@ -1708,15 +1680,15 @@ function buildPurchaseWeaponTooltipLines(
  * fixed order `bounce`, `splits`, `orbitPods`, `aoe`, `hitscan`. No next-level
  * delta and no price is ever produced here (AC3).
  */
-function buildEquippedWeaponTooltipLines(
+function buildEquippedWeaponDetailLines(
   weaponId: WeaponId,
   level: number,
-): HangarWeaponTooltipLine[] {
+): HangarWeaponDetailLine[] {
   const definition = resolveWeaponDefinition(weaponId, level);
-  const lines: HangarWeaponTooltipLine[] = [
+  const lines: HangarWeaponDetailLine[] = [
     {
       label: 'Cadence',
-      from: roundTooltipValue(
+      from: roundWeaponDetailValue(
         euclideanOnsetsPerBeat(resolveWeaponPattern(weaponId, level)),
       ),
     },
@@ -1731,21 +1703,21 @@ function buildEquippedWeaponTooltipLines(
     lines.push({ label: 'Orbit pods', from: definition.orbit.pods });
   }
   if (definition.aoe !== undefined) {
-    lines.push({ label: 'Area', from: roundTooltipValue(definition.aoe.radius) });
+    lines.push({ label: 'Area', from: roundWeaponDetailValue(definition.aoe.radius) });
   }
   if (definition.hitscan !== undefined) {
     lines.push({
       label: 'Hitscan',
-      from: roundTooltipValue(definition.hitscan.length),
+      from: roundWeaponDetailValue(definition.hitscan.length),
     });
   }
   return lines;
 }
 
 /**
- * Builds a weapon row's structured tooltip (pure, derived, copy-free).
+ * Builds a weapon row's structured detail (pure, derived, copy-free).
  *
- * The tooltip says what the weapon is and — on the **purchase** side only —
+ * The detail says what the weapon is and — on the **purchase** side only —
  * exactly what the next level changes; the **equipped** side describes what
  * the weapon does at its current level. Every number is resolved from the
  * level maths and every label from `WEAPON_UPGRADE_SPECS`; no weapon copy is
@@ -1756,12 +1728,12 @@ function buildEquippedWeaponTooltipLines(
  *   `null`.
  * @param options — the side, the row's permanent level and the injectable
  *   catalogue/label tables.
- * @returns the structured tooltip, or `null` when the row is not a weapon.
+ * @returns the structured detail, or `null` when the row is not a weapon.
  */
-export function buildHangarWeaponTooltip(
+export function buildHangarWeaponDetail(
   row: { readonly id?: string } | null | undefined,
-  options: HangarWeaponTooltipOptions,
-): HangarWeaponTooltip | null {
+  options: HangarWeaponDetailOptions,
+): HangarWeaponDetail | null {
   const id = row?.id;
   if (id === undefined) return null;
   const catalogue = options.catalogue ?? HANGAR_CATALOGUE;
@@ -1775,9 +1747,50 @@ export function buildHangarWeaponTooltip(
     title: entry.name,
     summary: entry.description,
     lines: options.side === 'purchase'
-      ? buildPurchaseWeaponTooltipLines(entry.weaponId, level, upgradeSpecs)
-      : buildEquippedWeaponTooltipLines(entry.weaponId, level),
+      ? buildPurchaseWeaponDetailLines(entry.weaponId, level, upgradeSpecs)
+      : buildEquippedWeaponDetailLines(entry.weaponId, level),
   };
+}
+
+/**
+ * Formats one structured weapon-detail line as a detail-panel body line.
+ *
+ * A purchase line reads `Label: from → to`; an equipped line reads
+ * `Label: value`; the capped notice is the bare `No further level`. Colour is
+ * never the only signal, so the words carry the meaning (CVD policy).
+ *
+ * @param line — the structured line to format.
+ * @returns the rendered body line.
+ */
+export function formatHangarWeaponDetailLine(
+  line: HangarWeaponDetailLine,
+): string {
+  if (line.to !== undefined) return `${line.label}: ${line.from} → ${line.to}`;
+  if (line.from !== undefined) return `${line.label}: ${line.from}`;
+  return line.label;
+}
+
+/**
+ * The weapon detail lines the centre panel appends for one weapon row, in
+ * reading order (pure). The purchase side carries the next-level delta and the
+ * equipped side carries the current-level facts; both come from the one
+ * structured model, so the panel never authors a second copy of a number.
+ *
+ * @param entry — the catalogue weapon entry.
+ * @param side — which relationship to the weapon the row expresses.
+ * @param level — the row's current permanent level.
+ * @param catalogue — the catalogue the name/description are read from.
+ * @returns the rendered body lines (empty for a non-weapon entry).
+ */
+function hangarWeaponDetailLines(
+  entry: HangarEntry,
+  side: HangarWeaponDetailSide,
+  level: number,
+  catalogue: readonly HangarEntry[],
+): string[] {
+  const detail = buildHangarWeaponDetail(entry, { side, level, catalogue });
+  if (detail === null) return [];
+  return detail.lines.map(formatHangarWeaponDetailLine);
 }
 
 /**
@@ -1943,6 +1956,14 @@ export function buildHangarDetailMap(
     if (row.level !== null && row.maxLevel !== null) {
       lines.push(`Permanent level ${row.level}/${row.maxLevel}`);
     }
+    if (entry !== null && row.kind === 'weapon') {
+      lines.push(...hangarWeaponDetailLines(
+        entry,
+        'purchase',
+        row.level ?? 0,
+        catalogue,
+      ));
+    }
     lines.push(`Purchase price: ${row.priceLabel}`);
     if (row.upgradePriceLabel !== null) {
       lines.push(`Next level: ${row.upgradePriceLabel}`);
@@ -1964,10 +1985,11 @@ export function buildHangarDetailMap(
     const entry = findHangarEntry(option.id, catalogue);
     const lines = entry !== null ? [entry.description] : [];
     lines.push(`Matchup: ${matchupWord(option.matchup)}`);
-    lines.push(
-      `Permanent level ${currentUpgradeLevel(levels, option.id)}`
-        + `/${MAX_PERMANENT_LEVEL}`,
-    );
+    const level = currentUpgradeLevel(levels, option.id);
+    lines.push(`Permanent level ${level}/${MAX_PERMANENT_LEVEL}`);
+    if (entry !== null) {
+      lines.push(...hangarWeaponDetailLines(entry, 'equipped', level, catalogue));
+    }
     lines.push(`State: ${option.equipped ? 'EQUIPPED' : 'AVAILABLE'}`);
     byKey[option.key] = { heading: option.name, lines };
   }
@@ -3033,82 +3055,6 @@ export interface HangarScreenRect {
   readonly height: number;
 }
 
-/** The placement rule's input (exported for tests and callers). */
-export interface HangarTooltipPlacementInput {
-  /** The focused row's layout box. */
-  readonly row: HangarScreenRect;
-  /** The tooltip box's desired size. */
-  readonly tooltip: { readonly width: number; readonly height: number };
-  /** The canvas frame to stay inside (defaults to the game's 960×540). */
-  readonly frame?: { readonly width: number; readonly height: number };
-  /** The gap between the row and the overlay, in pixels (default 8). */
-  readonly gap?: number;
-}
-
-/** Default gap between a row and its tooltip overlay, in pixels. */
-export const HANGAR_TOOLTIP_GAP = 8;
-
-/**
- * Places a canvas tooltip overlay beside a focused row (pure).
- *
- * `HangarScene` and `GymHangar` are both Phaser scenes, so the DOM
- * `.gym-tooltip` helper cannot be reused here: the overlay is a canvas object
- * the renderer positions. The returned rect,
- *
- * - lies **fully inside** the frame (never clipped by a screen edge),
- * - **never intersects** the row rect (so it can never cover the row, its
- *   `▲ EFFECTIVE` / `▼ RESISTED` marker or its price label), and
- * - has a positive width and height,
- *
- * by trying the right side first, then the left, then below, then above, and
- * finally pinning to the frame origin when the content is larger than the
- * screen.
- *
- * @param input — the row box, the tooltip size and the optional frame/gap.
- * @returns the overlay's placed rectangle.
- */
-export function placeHangarTooltipOverlay(
-  input: HangarTooltipPlacementInput,
-): HangarScreenRect {
-  const frame = input.frame ?? { width: GAME_WIDTH, height: GAME_HEIGHT };
-  const gap = input.gap ?? HANGAR_TOOLTIP_GAP;
-  const width = Math.min(Math.max(0, input.tooltip.width), frame.width);
-  const height = Math.min(Math.max(0, input.tooltip.height), frame.height);
-  const { row } = input;
-
-  const clampX = (x: number): number =>
-    Math.min(Math.max(0, x), Math.max(0, frame.width - width));
-  const clampY = (y: number): number =>
-    Math.min(Math.max(0, y), Math.max(0, frame.height - height));
-
-  const besideY = clampY(row.y);
-
-  // Prefer the row's right edge, then its left edge, aligned with the row.
-  const rightX = row.x + row.width + gap;
-  if (rightX >= 0 && rightX + width <= frame.width) {
-    return { x: rightX, y: besideY, width, height };
-  }
-  const leftX = row.x - gap - width;
-  if (leftX >= 0 && leftX + width <= frame.width) {
-    return { x: leftX, y: besideY, width, height };
-  }
-
-  // A row that spans the frame width leaves no horizontal room: place the
-  // overlay clear of the row above or below it instead.
-  const belowY = row.y + row.height + gap;
-  if (belowY >= 0 && belowY + height <= frame.height) {
-    return { x: clampX(row.x), y: belowY, width, height };
-  }
-  const aboveY = row.y - gap - height;
-  if (aboveY >= 0 && aboveY + height <= frame.height) {
-    return { x: clampX(row.x), y: aboveY, width, height };
-  }
-
-  // Content larger than the frame (or a row that leaves no room): pin to the
-  // frame origin and cap to the frame, so it can never render off-screen.
-  return { x: 0, y: 0, width, height };
-}
-
 /** The handle returned by {@link renderHangarScreen}. */
 export interface HangarScreenView {
   /** The model rendered (detached from any caller state). */
@@ -3170,24 +3116,11 @@ export interface HangarScreenView {
     readonly up: Phaser.GameObjects.Text;
     readonly down: Phaser.GameObjects.Text;
   };
-  /** The key of the row whose tooltip is currently revealed, or `null`. */
-  getVisibleTooltipKey(): string | null;
   /**
-   * The structured tooltip associated with `key`, or `null` when the row is not
-   * a weapon (the read-only seam the gym parity test reads).
+   * The detail panel's content for `key` (the read-only seam the gym parity
+   * test reads: a weapon row's centre-panel body, without focusing it).
    */
-  getTooltipFor(key: string): HangarWeaponTooltip | null;
-  /** The revealed tooltip overlay's rect, or `null` when none is shown. */
-  getTooltipOverlayRect(): HangarScreenRect | null;
-  /** The layout box of row `key`, or `null` for an unknown key (test seam). */
-  getRowRect(key: string): HangarScreenRect | null;
-  /** The revealed canvas overlay handle, or `null` when none is shown. */
-  getTooltipOverlay(): {
-    readonly key: string;
-    readonly rect: HangarScreenRect;
-    readonly text: Phaser.GameObjects.Text;
-    readonly background: Phaser.GameObjects.GameObject;
-  } | null;
+  getDetailFor(key: string): HangarDetail;
   /** Destroys the rendered objects and detaches the keyboard listener. */
   destroy(): void;
 }
@@ -3829,29 +3762,6 @@ interface RenderedRows {
 }
 
 /**
- * Headless-safe monospace metrics for a row's layout box.
- *
- * A real canvas measurement returns 0 under the headless test canvas, so the
- * layout box is derived from the row's column x/y and label length instead of
- * the rendered pixels. The advance is the ~0.6em of a 13px monospace font.
- */
-const HANGAR_ROW_CHAR_WIDTH = 8;
-const HANGAR_ROW_BOX_HEIGHT = 14;
-
-/** Overlay text metrics (monospace 12px, no colour-only information). */
-const HANGAR_TOOLTIP_CHAR_WIDTH = 7;
-const HANGAR_TOOLTIP_LINE_HEIGHT = 15;
-const HANGAR_TOOLTIP_PADDING = 8;
-/**
- * The maximum number of overlay text lines before the remainder is summarised
- * (`+N more`), and the maximum characters on one line before it is elided.
- * This is the AC4 cap: content that does not fit is capped, never silently
- * dropped.
- */
-const HANGAR_TOOLTIP_MAX_LINES = 8;
-const HANGAR_TOOLTIP_MAX_LINE_CHARS = 44;
-
-/**
  * Row font size for the three-column layout (AH-0MWW5JJLV000SK95).
  *
  * Three columns at 960px cannot hold the existing row labels at 13px, so the
@@ -3899,44 +3809,6 @@ function wrapDetailLines(
   if (wrapped.length <= maxLines) return wrapped;
   const shown = wrapped.slice(0, Math.max(1, maxLines - 1));
   shown.push(`+${wrapped.length - shown.length} more`);
-  return shown;
-}
-
-/** Formats one structured tooltip line for the canvas overlay. */
-function formatTooltipLine(line: HangarWeaponTooltipLine): string {
-  if (line.to !== undefined) {
-    return `${line.label}: ${line.from} → ${line.to}`;
-  }
-  if (line.from !== undefined) {
-    return `${line.label}: ${line.from}`;
-  }
-  return line.label;
-}
-
-/** Elides a line to the overlay's maximum width, marking the elision. */
-function clampTooltipText(text: string, maxChars: number): string {
-  return text.length <= maxChars
-    ? text
-    : `${text.slice(0, maxChars - 1)}…`;
-}
-
-/**
- * The overlay's text lines: title, summary and one line per structured entry,
- * capped to {@link HANGAR_TOOLTIP_MAX_LINES} with the remainder summarised
- * (AC4). Every line is elided to {@link HANGAR_TOOLTIP_MAX_LINE_CHARS}, so the
- * overlay can never grow past the frame.
- */
-function tooltipOverlayLines(tooltip: HangarWeaponTooltip): string[] {
-  const lines: string[] = [
-    clampTooltipText(tooltip.title, HANGAR_TOOLTIP_MAX_LINE_CHARS),
-    clampTooltipText(tooltip.summary, HANGAR_TOOLTIP_MAX_LINE_CHARS),
-    ...tooltip.lines.map((line) =>
-      clampTooltipText(formatTooltipLine(line), HANGAR_TOOLTIP_MAX_LINE_CHARS),
-    ),
-  ];
-  if (lines.length <= HANGAR_TOOLTIP_MAX_LINES) return lines;
-  const shown = lines.slice(0, HANGAR_TOOLTIP_MAX_LINES - 1);
-  shown.push(`+${lines.length - shown.length} more`);
   return shown;
 }
 
@@ -4172,101 +4044,6 @@ export function renderHangarScreen(
   // The no-focus fallback is the deployment summary the ▶ DEPLOY row launches.
   showDetailForKey(null);
 
-  // ── Weapon tooltips (a canvas overlay; no DOM, no kind test) ───────────
-  // Every tooltip-bearing model row carries its own structured `tooltip`
-  // (null on every non-weapon row), so the reveal here is driven by that field
-  // and never by an `if (kind === …)` chain (AH-0MX4WT5LB0015OZG AC9).
-  const tooltipsByKey = new Map<string, HangarWeaponTooltip>();
-  for (const unlockRow of model.unlockRows) {
-    if (unlockRow.tooltip !== null) {
-      tooltipsByKey.set(unlockRow.key, unlockRow.tooltip);
-    }
-  }
-  for (const weaponOption of model.weaponOptions) {
-    if (weaponOption.tooltip !== null) {
-      tooltipsByKey.set(weaponOption.key, weaponOption.tooltip);
-    }
-  }
-
-  let visibleTooltipKey: string | null = null;
-  let overlayText: Phaser.GameObjects.Text | null = null;
-  let overlayBackground: Phaser.GameObjects.Rectangle | null = null;
-  let overlayRect: HangarScreenRect | null = null;
-
-  /** The row's headless-safe layout box (derived, never a pixel measurement). */
-  const rowRectFor = (key: string): HangarScreenRect | null => {
-    const row = rendered.byKey.get(key);
-    if (row === undefined) return null;
-    return {
-      x: row.text.x,
-      y: row.text.y,
-      width: Math.max(1, row.label.length) * HANGAR_ROW_CHAR_WIDTH,
-      height: HANGAR_ROW_BOX_HEIGHT,
-    };
-  };
-
-  const destroyOverlay = (): void => {
-    overlayText?.destroy();
-    overlayBackground?.destroy();
-    overlayText = null;
-    overlayBackground = null;
-    overlayRect = null;
-  };
-
-  const hideTooltip = (): void => {
-    visibleTooltipKey = null;
-    destroyOverlay();
-  };
-
-  const showTooltip = (key: string): void => {
-    const tooltip = tooltipsByKey.get(key);
-    const rowRect = rowRectFor(key);
-    if (tooltip === undefined || rowRect === null) {
-      hideTooltip();
-      return;
-    }
-
-    const lines = tooltipOverlayLines(tooltip);
-    const width = Math.max(
-      ...lines.map((line) => line.length),
-    ) * HANGAR_TOOLTIP_CHAR_WIDTH + HANGAR_TOOLTIP_PADDING * 2;
-    const height =
-      lines.length * HANGAR_TOOLTIP_LINE_HEIGHT + HANGAR_TOOLTIP_PADDING * 2;
-    const rect = placeHangarTooltipOverlay({
-      row: rowRect,
-      tooltip: { width, height },
-      frame: { width: GAME_WIDTH, height: GAME_HEIGHT },
-    });
-
-    destroyOverlay();
-    visibleTooltipKey = key;
-    overlayRect = rect;
-    overlayBackground = scene.add
-      .rectangle(rect.x, rect.y, rect.width, rect.height, 0x00140a, 0.92)
-      .setOrigin(0, 0)
-      .setStrokeStyle(1, 0x00ff88, 0.9);
-    overlayText = scene.add.text(
-      rect.x + HANGAR_TOOLTIP_PADDING,
-      rect.y + HANGAR_TOOLTIP_PADDING,
-      lines.join('\n'),
-      {
-        fontFamily: 'monospace',
-        fontSize: '12px',
-        color: '#dfffff',
-        lineSpacing: 2,
-      },
-    );
-  };
-
-  /** Reveals a row's tooltip (or hides it for a tooltip-free row). */
-  const revealTooltip = (key: string | null): void => {
-    if (key === null) {
-      hideTooltip();
-      return;
-    }
-    showTooltip(key);
-  };
-
   const addRow = (
     x: number,
     y: number,
@@ -4311,14 +4088,6 @@ export function renderHangarScreen(
     // seam works without making a non-actionable row focusable (AC1).
     text.on('pointerover', () => showDetailForKey(key));
     text.on('pointerout', () => showDetailForKey(resolveFocusedKey()));
-    // Hover reveal is driven by the row model's own `tooltip` field, so a
-    // tooltip-free row simply attaches nothing. The listener is attached even
-    // for a non-interactive (read-only) row so the deterministic `.emit` seam
-    // works without making the row focusable or clickable.
-    if (tooltipsByKey.has(key)) {
-      text.on('pointerover', () => showTooltip(key));
-      text.on('pointerout', () => hideTooltip());
-    }
     if (!interactive || !action) return;
     text.setInteractive({ useHandCursor: true });
     text.on('pointerover', () => text.setStyle({ color: '#ffffff' }));
@@ -4686,10 +4455,8 @@ export function renderHangarScreen(
     const key = focusedKey();
     ensureUnlockVisible(key);
     ensureRightVisible(key);
-    // A focus move reveals that row's tooltip and its centre-panel detail, and
-    // hides the previous one (AC1, AC6); a tooltip-free row hides whatever was
-    // shown but still updates the detail panel.
-    revealTooltip(key);
+    // A focus move updates the centre detail panel to that row and replaces the
+    // previous row's detail (keyboard and pointer both arrive here).
     showDetailForKey(key);
     options?.onFocusChange?.(key);
   });
@@ -4732,34 +4499,11 @@ export function renderHangarScreen(
       return index >= 0 && hangarRightEntryVisible(index, rightScroll);
     },
     rightScrollControls: { up: rightScrollUp, down: rightScrollDown },
-    getVisibleTooltipKey: () => visibleTooltipKey,
-    getTooltipFor: (key: string): HangarWeaponTooltip | null =>
-      tooltipsByKey.get(key) ?? null,
-    getTooltipOverlayRect: () =>
-      visibleTooltipKey === null ? null : overlayRect,
-    getRowRect: rowRectFor,
-    getTooltipOverlay() {
-      if (
-        visibleTooltipKey === null
-        || overlayRect === null
-        || overlayText === null
-        || overlayBackground === null
-      ) {
-        return null;
-      }
-      return {
-        key: visibleTooltipKey,
-        rect: overlayRect,
-        text: overlayText,
-        background: overlayBackground,
-      };
-    },
+    getDetailFor: (key: string) => buildHangarDetail(model, key),
     destroy(): void {
       focusManager.shutdown();
       scene.input?.off('wheel', onWheel);
-      destroyOverlay();
       clearDetail();
-      visibleTooltipKey = null;
       for (const object of rendered.objects) object.destroy();
       rendered.objects.length = 0;
       rendered.rows.length = 0;

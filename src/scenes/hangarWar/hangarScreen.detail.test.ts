@@ -193,7 +193,7 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     expect(text).toContain('State: EQUIPPED');
   });
 
-  it('describes a weapon with its description, matchup and permanent level', () => {
+  it('describes a weapon with its description, matchup, permanent level and equipped facts', () => {
     const payload = basePayload();
     payload.hangar.unlockedWeapons = ['spread', 'wave_laser', 'ricochet'];
     payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
@@ -207,6 +207,12 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     expect(weak.lines.join('\n')).toContain(`Matchup: ${HANGAR_WEAK_MARKER} RESISTED`);
     expect(weak.lines.join('\n')).toContain('Permanent level 1/');
     expect(weak.lines.join('\n')).toContain('State: EQUIPPED');
+    // Equipped side: the weapon's current-level facts, with no next-level
+    // delta and no price (parent AC3, asserted here rather than by convention).
+    const equippedText = weak.lines.join('\n');
+    expect(equippedText).toContain('Cadence:');
+    expect(equippedText).not.toContain('→');
+    expect(equippedText).not.toMatch(/price/i);
 
     const strong = buildHangarDetail(model, 'weapon:wave_laser');
     expect(strong.lines.join('\n')).toContain(
@@ -218,6 +224,41 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     expect(neutral.lines.join('\n')).toContain(
       `Matchup: ${HANGAR_NEUTRAL_MARKER} NEUTRAL`,
     );
+  });
+
+  it('adds the purchase-side next-level delta to a weapon unlock row', () => {
+    const payload = basePayload();
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    payload.hangar.weaponLevels = [{ id: 'spread', level: 2 }];
+    payload.hangar.bankedMinerals = 5000;
+    payload.hangar.bankedCores = 50;
+    const model = buildHangarScreenModel(payload);
+
+    const buy = buildHangarDetail(model, 'buy:spread');
+    const text = buy.lines.join('\n');
+    expect(text).toContain(entryFor('spread').description);
+    // The purchase side lists exactly what the next level changes (from → to).
+    const delta = buy.lines.find((line) => line.includes('→'));
+    expect(delta, 'a real next-level delta on the purchase row').toBeDefined();
+    expect(buy.lines).not.toContain('No further level');
+  });
+
+  it('states there is no further level on a capped weapon unlock row', () => {
+    const payload = basePayload();
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    payload.hangar.weaponLevels = [
+      { id: 'spread', level: MAX_PERMANENT_LEVEL },
+    ];
+    payload.hangar.bankedMinerals = 5000;
+    payload.hangar.bankedCores = 50;
+    const model = buildHangarScreenModel(payload);
+
+    const buy = buildHangarDetail(model, 'buy:spread');
+    expect(buy.lines).toContain('No further level');
+    // A capped row never invents an n → n+1 delta.
+    expect(buy.lines.some((line) => line.includes('→'))).toBe(false);
   });
 
   it('spells a modifier effect in words, never a raw kind token', () => {

@@ -1,39 +1,35 @@
 /**
- * Weapon tooltip model — executable specification
+ * Weapon detail model — executable specification
  * (AH-0MX4YBFAA005BDBI, test-first slice of parent AH-0MX4WT5LB0015OZG,
  * AC1–AC5 + AC10 model half).
  *
- * ## RED by design
- *
- * The pure model pinned here does **not** exist yet. It lands in
- * AH-0MX4YBW9Y003F4AS ("Pure weapon tooltip model"), which adds
- * {@link buildHangarWeaponTooltip} beside `buildHangarScreenModel` in
- * `src/scenes/hangarWar/hangarScreen.ts`. To keep `tsc --noEmit` clean while
- * the export is absent, the module is loaded through a **non-literal**
- * specifier ({@link HANGAR_SCREEN_MODULE}); the suite then fails at load time
- * with exactly the intended reason (`buildHangarWeaponTooltip` is not a
- * function) and goes green when the model slice lands. No production file is
- * touched here.
+ * The pure {@link buildHangarWeaponDetail} model lives beside
+ * `buildHangarScreenModel` in `src/scenes/hangarWar/hangarScreen.ts`. It is
+ * loaded through a **non-literal** specifier ({@link HANGAR_SCREEN_MODULE})
+ * so the contract below is pinned against the real export rather than a local
+ * stub, and the centre `OPTION DETAIL` panel consumes it through
+ * {@link formatHangarWeaponDetailLine} — this suite pins the numbers the
+ * panel renders, never a second copy.
  *
  * ## The contract this suite pins
  *
  * ```ts
- * export type HangarWeaponTooltipSide = 'purchase' | 'equipped';
+ * export type HangarWeaponDetailSide = 'purchase' | 'equipped';
  *
- * export interface HangarWeaponTooltipLine {
+ * export interface HangarWeaponDetailLine {
  *   readonly label: string;
  *   readonly from?: number; // before the step (purchase) / current (equipped)
  *   readonly to?: number;   // after the step — purchase side only
  * }
  *
- * export interface HangarWeaponTooltip {
+ * export interface HangarWeaponDetail {
  *   readonly title: string;
  *   readonly summary: string;
- *   readonly lines: readonly HangarWeaponTooltipLine[];
+ *   readonly lines: readonly HangarWeaponDetailLine[];
  * }
  *
- * export interface HangarWeaponTooltipOptions {
- *   readonly side: HangarWeaponTooltipSide;
+ * export interface HangarWeaponDetailOptions {
+ *   readonly side: HangarWeaponDetailSide;
  *   // The row's permanent level (purchase `from`, equipped "current").
  *   readonly level: number;
  *   // Catalogue to read name/description/weaponId from.
@@ -44,10 +40,10 @@
  *   >;
  * }
  *
- * export function buildHangarWeaponTooltip(
+ * export function buildHangarWeaponDetail(
  *   row: { readonly id?: string; readonly key?: string } | null | undefined,
- *   options: HangarWeaponTooltipOptions,
- * ): HangarWeaponTooltip | null;
+ *   options: HangarWeaponDetailOptions,
+ * ): HangarWeaponDetail | null;
  * ```
  *
  * `row.id` is the catalogue entry id every weapon row already carries
@@ -139,10 +135,10 @@ import { buildHangarScreenModel } from './hangarScreen';
 // ── The pinned surface (declared here, implemented by the model slice) ──
 
 /** Which side of the hangar the row expresses. */
-type HangarWeaponTooltipSideContract = 'purchase' | 'equipped';
+type HangarWeaponDetailSideContract = 'purchase' | 'equipped';
 
-/** One structured tooltip line. */
-interface HangarWeaponTooltipLineContract {
+/** One structured detail line. */
+interface HangarWeaponDetailLineContract {
   /** Upgrade-spec label, capability name, or the raw variable name. */
   readonly label: string;
   /** Value before the step (purchase) or at the current level (equipped). */
@@ -151,14 +147,14 @@ interface HangarWeaponTooltipLineContract {
   readonly to?: number;
 }
 
-/** The structured tooltip the model must return for a weapon row. */
-interface HangarWeaponTooltipContract {
+/** The structured detail the model must return for a weapon row. */
+interface HangarWeaponDetailContract {
   /** Weapon display name from the catalogue. */
   readonly title: string;
   /** Catalogue one-line description. */
   readonly summary: string;
   /** Derivation-generated explanation lines. */
-  readonly lines: readonly HangarWeaponTooltipLineContract[];
+  readonly lines: readonly HangarWeaponDetailLineContract[];
 }
 
 /** The label table the model reads upgrade labels from. */
@@ -167,9 +163,9 @@ type UpgradeLabelTable = Readonly<
 >;
 
 /** Options the model receives beside the row. */
-interface HangarWeaponTooltipOptionsContract {
+interface HangarWeaponDetailOptionsContract {
   /** Which relationship to the weapon the row expresses. */
-  readonly side: HangarWeaponTooltipSideContract;
+  readonly side: HangarWeaponDetailSideContract;
   /** The row's permanent level (the purchase `from` level). */
   readonly level: number;
   /** Catalogue to resolve name/description/weaponId (defaults to shipped). */
@@ -179,21 +175,21 @@ interface HangarWeaponTooltipOptionsContract {
 }
 
 /**
- * The row shape the builder accepts; only a weapon entry has a tooltip.
+ * The row shape the builder accepts; only a weapon entry has a detail.
  * `key` is present on every row the hangar model builds, so a non-weapon row
  * (which has no `id`) is still structurally accepted and refused at runtime.
  */
-interface TooltipRowContract {
+interface WeaponDetailRowContract {
   readonly id?: string;
   readonly key?: string;
 }
 
 /** The module member this suite pins. */
-interface HangarScreenTooltipModule {
-  buildHangarWeaponTooltip(
-    row: TooltipRowContract | null | undefined,
-    options: HangarWeaponTooltipOptionsContract,
-  ): HangarWeaponTooltipContract | null;
+interface HangarScreenWeaponDetailModule {
+  buildHangarWeaponDetail(
+    row: WeaponDetailRowContract | null | undefined,
+    options: HangarWeaponDetailOptionsContract,
+  ): HangarWeaponDetailContract | null;
 }
 
 /**
@@ -202,17 +198,17 @@ interface HangarScreenTooltipModule {
  */
 const HANGAR_SCREEN_MODULE = './hangarScreen';
 
-let buildTooltip: HangarScreenTooltipModule['buildHangarWeaponTooltip'];
+let buildWeaponDetail: HangarScreenWeaponDetailModule['buildHangarWeaponDetail'];
 
 beforeAll(async () => {
   const module = (await import(
     HANGAR_SCREEN_MODULE
-  )) as unknown as Partial<HangarScreenTooltipModule>;
+  )) as unknown as Partial<HangarScreenWeaponDetailModule>;
   expect(
-    typeof module.buildHangarWeaponTooltip,
-    'buildHangarWeaponTooltip must be exported by hangarScreen.ts',
+    typeof module.buildHangarWeaponDetail,
+    'buildHangarWeaponDetail must be exported by hangarScreen.ts',
   ).toBe('function');
-  buildTooltip = module.buildHangarWeaponTooltip as HangarScreenTooltipModule['buildHangarWeaponTooltip'];
+  buildWeaponDetail = module.buildHangarWeaponDetail as HangarScreenWeaponDetailModule['buildHangarWeaponDetail'];
 });
 
 // ── Derivation helpers (the expected values come from the resolvers) ──
@@ -232,7 +228,7 @@ function weaponEntry(id: string): Extract<HangarEntry, { kind: 'weapon' }> {
 }
 
 /**
- * The variables the tooltip may claim: exactly those `resolveWeaponDefinition`
+ * The variables the detail may claim: exactly those `resolveWeaponDefinition`
  * consumes, in `UPGRADE_VARIABLES` order.
  */
 const OBSERVABLE_VARIABLES: readonly WeaponUpgradeVariable[] =
@@ -304,11 +300,11 @@ function expectedPurchaseLines(
   id: string,
   level: number,
   upgradeSpecs: UpgradeLabelTable = WEAPON_UPGRADE_SPECS,
-): HangarWeaponTooltipLineContract[] {
+): HangarWeaponDetailLineContract[] {
   const base = getWeaponById(weaponEntry(id).weaponId);
   const from = resolveWeaponAtLevel(base.id, level);
   const to = resolveWeaponAtLevel(base.id, level + 1);
-  const lines: HangarWeaponTooltipLineContract[] = [];
+  const lines: HangarWeaponDetailLineContract[] = [];
   for (const variable of OBSERVABLE_VARIABLES) {
     if (!variableApplies(variable, base, from, to)) continue;
     const before = displayValue(variable, from);
@@ -327,10 +323,10 @@ function expectedPurchaseLines(
 function expectedEquippedLines(
   id: string,
   level: number,
-): HangarWeaponTooltipLineContract[] {
+): HangarWeaponDetailLineContract[] {
   const weaponId = weaponEntry(id).weaponId;
   const definition = resolveWeaponDefinition(weaponId, level);
-  const lines: HangarWeaponTooltipLineContract[] = [
+  const lines: HangarWeaponDetailLineContract[] = [
     {
       label: 'Cadence',
       from: round2(
@@ -356,77 +352,77 @@ function expectedEquippedLines(
   return lines;
 }
 
-/** Builds a tooltip for a catalogue weapon entry id. */
-function tooltipFor(
+/** Builds a detail for a catalogue weapon entry id. */
+function weaponDetailFor(
   id: string,
-  side: HangarWeaponTooltipSideContract,
+  side: HangarWeaponDetailSideContract,
   level: number,
-  extra: Partial<HangarWeaponTooltipOptionsContract> = {},
-): HangarWeaponTooltipContract | null {
-  return buildTooltip({ id }, { side, level, ...extra });
+  extra: Partial<HangarWeaponDetailOptionsContract> = {},
+): HangarWeaponDetailContract | null {
+  return buildWeaponDetail({ id }, { side, level, ...extra });
 }
 
 // ── AC1 — structured shape, pure and derived ────────────────────────
 
-describe('buildHangarWeaponTooltip — structured tooltip (AC1)', () => {
+describe('buildHangarWeaponDetail — structured detail (AC1)', () => {
   it('returns title, summary and structured lines for a weapon row', () => {
-    const tooltip = tooltipFor('spread', 'purchase', 1);
+    const detail = weaponDetailFor('spread', 'purchase', 1);
 
-    expect(tooltip).not.toBeNull();
+    expect(detail).not.toBeNull();
     const entry = weaponEntry('spread');
-    expect(tooltip?.title).toBe(entry.name);
-    expect(tooltip?.summary).toBe(entry.description);
-    expect(Array.isArray(tooltip?.lines)).toBe(true);
-    expect(tooltip?.lines.length).toBeGreaterThan(0);
-    for (const line of tooltip?.lines ?? []) {
+    expect(detail?.title).toBe(entry.name);
+    expect(detail?.summary).toBe(entry.description);
+    expect(Array.isArray(detail?.lines)).toBe(true);
+    expect(detail?.lines.length).toBeGreaterThan(0);
+    for (const line of detail?.lines ?? []) {
       expect(typeof line.label).toBe('string');
       expect(line.label.length).toBeGreaterThan(0);
     }
   });
 
-  it('is pure and deterministic — the same input yields the same tooltip', () => {
-    const first = tooltipFor('cluster', 'purchase', 2);
-    const second = tooltipFor('cluster', 'purchase', 2);
+  it('is pure and deterministic — the same input yields the same detail', () => {
+    const first = weaponDetailFor('cluster', 'purchase', 2);
+    const second = weaponDetailFor('cluster', 'purchase', 2);
     expect(second).toEqual(first);
   });
 
   it('never mutates the catalogue it reads copy from', () => {
     const before = JSON.stringify(HANGAR_CATALOGUE);
-    tooltipFor('options', 'equipped', 3);
+    weaponDetailFor('options', 'equipped', 3);
     expect(JSON.stringify(HANGAR_CATALOGUE)).toBe(before);
   });
 
   it('returns null for a row with no catalogue entry', () => {
-    expect(tooltipFor('not-a-weapon', 'purchase', 1)).toBeNull();
+    expect(weaponDetailFor('not-a-weapon', 'purchase', 1)).toBeNull();
   });
 });
 
 // ── AC2 — purchase side: name, description, the real next-level delta ──
 
-describe('purchase-side tooltip (AC2, AC4, AC5)', () => {
+describe('purchase-side detail (AC2, AC4, AC5)', () => {
   it('lists exactly the upgrade variables that really change, derived from the resolver', () => {
     // `spread` at level 2 → 3 steps projectileCount 1 → 2 and moves the
     // generic multipliers: a representative non-trivial delta.
-    const tooltip = tooltipFor('spread', 'purchase', 2);
+    const detail = weaponDetailFor('spread', 'purchase', 2);
 
-    expect(tooltip).not.toBeNull();
-    expect(tooltip?.lines).toEqual(expectedPurchaseLines('spread', 2));
+    expect(detail).not.toBeNull();
+    expect(detail?.lines).toEqual(expectedPurchaseLines('spread', 2));
   });
 
   it('reads delta labels from WEAPON_UPGRADE_SPECS, not new weapon copy', () => {
-    const tooltip = tooltipFor('spread', 'purchase', 2);
+    const detail = weaponDetailFor('spread', 'purchase', 2);
     const knownLabels = new Set(
       Object.values(WEAPON_UPGRADE_SPECS).map((spec) => spec.label),
     );
-    for (const line of tooltip?.lines ?? []) {
+    for (const line of detail?.lines ?? []) {
       expect(knownLabels.has(line.label)).toBe(true);
     }
   });
 
   it('pairs every delta with from → to values that actually differ (AC5)', () => {
-    const tooltip = tooltipFor('spread', 'purchase', 2);
-    expect(tooltip?.lines.length).toBeGreaterThan(0);
-    for (const line of tooltip?.lines ?? []) {
+    const detail = weaponDetailFor('spread', 'purchase', 2);
+    expect(detail?.lines.length).toBeGreaterThan(0);
+    for (const line of detail?.lines ?? []) {
       expect(typeof line.from).toBe('number');
       expect(typeof line.to).toBe('number');
       // A no-op line would claim a change that is not real.
@@ -436,19 +432,19 @@ describe('purchase-side tooltip (AC2, AC4, AC5)', () => {
 
   it('never claims a plateau (level 3 → 4 adds no projectile)', () => {
     // `projectileCount` is flat at 3 → 4 for every weapon (rounded 2 → 2),
-    // so the tooltip must not list a Projectiles line.
-    const tooltip = tooltipFor('spread', 'purchase', 3);
+    // so the detail must not list a Projectiles line.
+    const detail = weaponDetailFor('spread', 'purchase', 3);
     expect(
-      (tooltip?.lines ?? []).some((line) => line.label === 'Projectiles'),
+      (detail?.lines ?? []).some((line) => line.label === 'Projectiles'),
     ).toBe(false);
-    expect(tooltip?.lines).toEqual(expectedPurchaseLines('spread', 3));
+    expect(detail?.lines).toEqual(expectedPurchaseLines('spread', 3));
   });
 
   it('derives the cadence line from resolveWeaponPattern', () => {
     // `spread` gains its second ladder rung on reaching level 5, so the
     // 4 → 5 step is a real cadence change (2 → 3 onsets per beat).
-    const tooltip = tooltipFor('spread', 'purchase', 4);
-    const cadence = (tooltip?.lines ?? []).find(
+    const detail = weaponDetailFor('spread', 'purchase', 4);
+    const cadence = (detail?.lines ?? []).find(
       (line) => line.label === 'Fire rate',
     );
 
@@ -465,18 +461,18 @@ describe('purchase-side tooltip (AC2, AC4, AC5)', () => {
   it('never claims a cadence change while the ladder is flat (AC5)', () => {
     // Levels 1 → 2 on `spread` leave the Euclidean rung unchanged, so no
     // Fire rate line may appear even though the raw multiplier moved.
-    const tooltip = tooltipFor('spread', 'purchase', 1);
+    const detail = weaponDetailFor('spread', 'purchase', 1);
 
     expect(
-      (tooltip?.lines ?? []).some((line) => line.label === 'Fire rate'),
+      (detail?.lines ?? []).some((line) => line.label === 'Fire rate'),
     ).toBe(false);
-    expect(tooltip?.lines).toEqual(expectedPurchaseLines('spread', 1));
+    expect(detail?.lines).toEqual(expectedPurchaseLines('spread', 1));
   });
 
   it('does not claim descriptor effects the weapon does not have', () => {
     // `spread` has no aoe / bounce / splits / hitscan descriptor.
-    const tooltip = tooltipFor('spread', 'purchase', 2);
-    const labels = (tooltip?.lines ?? []).map((line) => line.label);
+    const detail = weaponDetailFor('spread', 'purchase', 2);
+    const labels = (detail?.lines ?? []).map((line) => line.label);
     expect(labels).not.toContain('Area');
     expect(labels).not.toContain('Bounce');
     expect(labels).not.toContain('Split');
@@ -485,11 +481,11 @@ describe('purchase-side tooltip (AC2, AC4, AC5)', () => {
 
   it('lists the descriptor-gated variables a weapon really has', () => {
     // Wave Laser is the only hitscan weapon: `homing` is its accuracy lever.
-    const hitscan = tooltipFor('wave_laser', 'purchase', 1);
+    const hitscan = weaponDetailFor('wave_laser', 'purchase', 1);
     expect(hitscan?.lines).toEqual(expectedPurchaseLines('wave_laser', 1));
 
     // Ricochet carries a wall-bounce budget, so its `bounce` step is real.
-    const ricochet = tooltipFor('ricochet', 'purchase', 1);
+    const ricochet = weaponDetailFor('ricochet', 'purchase', 1);
     expect(ricochet?.lines).toEqual(expectedPurchaseLines('ricochet', 1));
     expect(
       (ricochet?.lines ?? []).some((line) => line.label === 'Bounce'),
@@ -497,9 +493,9 @@ describe('purchase-side tooltip (AC2, AC4, AC5)', () => {
   });
 
   it('states there is no further level instead of inventing a delta when capped', () => {
-    const tooltip = tooltipFor('spread', 'purchase', MAX_PERMANENT_LEVEL);
+    const detail = weaponDetailFor('spread', 'purchase', MAX_PERMANENT_LEVEL);
 
-    expect(tooltip?.lines).toEqual([{ label: 'No further level' }]);
+    expect(detail?.lines).toEqual([{ label: 'No further level' }]);
   });
 });
 
@@ -511,14 +507,14 @@ describe('honest labels and no-op suppression (AC5, AC8)', () => {
       ...WEAPON_UPGRADE_SPECS,
       projectileCount: undefined,
     };
-    const tooltip = tooltipFor('spread', 'purchase', 2, {
+    const detail = weaponDetailFor('spread', 'purchase', 2, {
       upgradeSpecs: specs,
     });
 
-    expect(tooltip?.lines).toEqual(
+    expect(detail?.lines).toEqual(
       expectedPurchaseLines('spread', 2, specs),
     );
-    const fallback = (tooltip?.lines ?? []).find(
+    const fallback = (detail?.lines ?? []).find(
       (line) => line.label === 'projectileCount',
     );
     // The changed variable is not dropped; it loses only its human label.
@@ -530,36 +526,36 @@ describe('honest labels and no-op suppression (AC5, AC8)', () => {
 
 // ── AC3 — equipped side: what the weapon does at its current level ──
 
-describe('equipped-side tooltip (AC3)', () => {
+describe('equipped-side detail (AC3)', () => {
   it('shows the catalogue copy and the current-level facts only', () => {
-    const tooltip = tooltipFor('wave_laser', 'equipped', 2);
+    const detail = weaponDetailFor('wave_laser', 'equipped', 2);
 
-    expect(tooltip).not.toBeNull();
+    expect(detail).not.toBeNull();
     const entry = weaponEntry('wave_laser');
-    expect(tooltip?.title).toBe(entry.name);
-    expect(tooltip?.summary).toBe(entry.description);
-    expect(tooltip?.lines).toEqual(expectedEquippedLines('wave_laser', 2));
+    expect(detail?.title).toBe(entry.name);
+    expect(detail?.summary).toBe(entry.description);
+    expect(detail?.lines).toEqual(expectedEquippedLines('wave_laser', 2));
   });
 
   it('contains no next-level delta and no price', () => {
-    const tooltip = tooltipFor('wave_laser', 'equipped', 3);
+    const detail = weaponDetailFor('wave_laser', 'equipped', 3);
 
-    for (const line of tooltip?.lines ?? []) {
+    for (const line of detail?.lines ?? []) {
       // `to` is the purchase-side "after the step" value; it is never set here.
       expect(line.to).toBeUndefined();
       expect(line.label).not.toBe('No further level');
       expect(line.label).not.toBe('UPGRADE');
     }
-    expect(JSON.stringify(tooltip?.lines)).not.toMatch(/price|priceLabel/i);
+    expect(JSON.stringify(detail?.lines)).not.toMatch(/price|priceLabel/i);
   });
 
   it('keeps showing current-level facts at the permanent cap', () => {
-    const tooltip = tooltipFor('ricochet', 'equipped', MAX_PERMANENT_LEVEL);
+    const detail = weaponDetailFor('ricochet', 'equipped', MAX_PERMANENT_LEVEL);
 
-    expect(tooltip?.lines).toEqual(
+    expect(detail?.lines).toEqual(
       expectedEquippedLines('ricochet', MAX_PERMANENT_LEVEL),
     );
-    expect(tooltip?.lines.length).toBeGreaterThan(1);
+    expect(detail?.lines.length).toBeGreaterThan(1);
   });
 
   it.each([
@@ -571,26 +567,26 @@ describe('equipped-side tooltip (AC3)', () => {
   ] as const)(
     'lists the %s capability flag as "%s" (AC10)',
     (id, expectedLabel) => {
-      const tooltip = tooltipFor(id, 'equipped', 1);
-      const labels = (tooltip?.lines ?? []).map((line) => line.label);
+      const detail = weaponDetailFor(id, 'equipped', 1);
+      const labels = (detail?.lines ?? []).map((line) => line.label);
 
       expect(labels[0]).toBe('Cadence');
       expect(labels).toContain(expectedLabel);
-      expect(tooltip?.lines).toEqual(expectedEquippedLines(id, 1));
+      expect(detail?.lines).toEqual(expectedEquippedLines(id, 1));
     },
   );
 
   it('lists capability flags in the fixed descriptor order', () => {
     // `options` is orbit-only: Cadence then Orbit pods.
     expect(
-      (tooltipFor('options', 'equipped', 2)?.lines ?? []).map(
+      (weaponDetailFor('options', 'equipped', 2)?.lines ?? []).map(
         (line) => line.label,
       ),
     ).toEqual(['Cadence', 'Orbit pods']);
 
     // `wave_laser` is hitscan-only: Cadence then Hitscan.
     expect(
-      (tooltipFor('wave_laser', 'equipped', 2)?.lines ?? []).map(
+      (weaponDetailFor('wave_laser', 'equipped', 2)?.lines ?? []).map(
         (line) => line.label,
       ),
     ).toEqual(['Cadence', 'Hitscan']);
@@ -598,21 +594,21 @@ describe('equipped-side tooltip (AC3)', () => {
 
   it('derives every capability value from the resolved definition', () => {
     const definition = resolveWeaponDefinition('cluster', 3);
-    const tooltip = tooltipFor('cluster', 'equipped', 3);
+    const detail = weaponDetailFor('cluster', 'equipped', 3);
 
     expect(definition.splits).toBeDefined();
     expect(
-      (tooltip?.lines ?? []).find((line) => line.label === 'Split')?.from,
+      (detail?.lines ?? []).find((line) => line.label === 'Split')?.from,
     ).toBe(definition.splits);
   });
 });
 
-// ── AC10 — non-weapon rows are unchanged: no tooltip ───────────────
+// ── AC10 — non-weapon rows are unchanged: no detail ───────────────
 
 describe('non-weapon rows return null (AC10/unweapon)', () => {
   it('returns null for every non-weapon kind and every non-row input', () => {
     const model = buildHangarScreenModel(VALID_HANGAR_WAR_PAYLOAD);
-    const nonWeaponRows: Array<readonly [string, TooltipRowContract]> = [
+    const nonWeaponRows: Array<readonly [string, WeaponDetailRowContract]> = [
       ['hull option', model.hullOptions[0]],
       ['modifier option', model.modifierOptions[0]],
       ['power-up option', { id: 'bomb' }],
@@ -622,12 +618,12 @@ describe('non-weapon rows return null (AC10/unweapon)', () => {
     ];
 
     for (const [kind, row] of nonWeaponRows) {
-      expect(buildTooltip(row, { side: 'purchase', level: 1 }), kind).toBeNull();
-      expect(buildTooltip(row, { side: 'equipped', level: 1 }), kind).toBeNull();
+      expect(buildWeaponDetail(row, { side: 'purchase', level: 1 }), kind).toBeNull();
+      expect(buildWeaponDetail(row, { side: 'equipped', level: 1 }), kind).toBeNull();
     }
 
-    expect(buildTooltip(undefined, { side: 'purchase', level: 1 })).toBeNull();
-    expect(buildTooltip(null, { side: 'equipped', level: 1 })).toBeNull();
-    expect(buildTooltip({}, { side: 'purchase', level: 1 })).toBeNull();
+    expect(buildWeaponDetail(undefined, { side: 'purchase', level: 1 })).toBeNull();
+    expect(buildWeaponDetail(null, { side: 'equipped', level: 1 })).toBeNull();
+    expect(buildWeaponDetail({}, { side: 'purchase', level: 1 })).toBeNull();
   });
 });

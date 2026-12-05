@@ -276,6 +276,8 @@ describe('hangar layout invariants on the rendered screen (AH-0MWW5JJLV000SK95)'
     expect(ricochet.lines.join('\n')).toContain(
       HANGAR_CATALOGUE.find((entry) => entry.id === 'ricochet')!.description,
     );
+    // The focused weapon row's purchase-side next-level delta is in the panel.
+    expect(ricochet.lines.some((line) => line.includes('→'))).toBe(true);
 
     expect(scene.focusRow('buy:hull-2')).toBe(true);
     const bulwark = scene.getDetail();
