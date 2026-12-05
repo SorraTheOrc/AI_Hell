@@ -4,14 +4,14 @@
       "id": "/skill:refactor",
       "prompt": "/skill:refactor",
       "intervalDays": 3,
-      "lastTriggeredAt": "2026-11-14T17:30:52.789Z"
+      "lastTriggeredAt": "2026-12-04T11:57:24.921Z"
     },
     {
       "id": "/skill:standup",
       "prompt": "/skill:standup",
       "intervalDays": 1,
       "time": "06:05",
-      "lastTriggeredAt": "2026-11-16T06:05:16.781Z"
+      "lastTriggeredAt": "2026-12-04T11:59:41.217Z"
     }
   ]
 }
