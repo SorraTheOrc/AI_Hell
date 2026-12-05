@@ -597,3 +597,31 @@ describe('computeActionIntensity — combined raw score R(t) (AC4)', () => {
     }
   });
 });
+
+describe('near-miss measure (AH-0MX5BJWVE008B7W1)', () => {
+  it('echoes a supplied near-miss count onto the sample', () => {
+    const sample = computeActionIntensity({
+      counts: counts({ enemies: 2 }),
+      nearMisses: 4,
+    });
+    expect(sample.nearMisses).toBe(4);
+  });
+
+  it('omits the measure when none is supplied (absent, never a fabricated zero)', () => {
+    const sample = computeActionIntensity({ counts: counts({ enemies: 2 }) });
+    expect(sample.nearMisses).toBeUndefined();
+    expect('nearMisses' in sample).toBe(false);
+  });
+
+  it('is additive: it never changes the intensity, raw score or breakdown', () => {
+    const base = computeActionIntensity({ counts: counts({ enemies: 3, drops: 1 }) });
+    const withNearMisses = computeActionIntensity({
+      counts: counts({ enemies: 3, drops: 1 }),
+      nearMisses: 9,
+    });
+    expect(withNearMisses.rawScore).toBe(base.rawScore);
+    expect(withNearMisses.intensity).toBe(base.intensity);
+    expect(withNearMisses.breakdown).toEqual(base.breakdown);
+    expect(ACTION_INTENSITY_CATEGORIES).not.toContain('nearMisses');
+  });
+});

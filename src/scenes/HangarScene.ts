@@ -121,9 +121,11 @@ import {
   applyHangarBuild,
   BUILDOUT_ROW_KEY,
   buildHangarScreenModel,
+  buildHangarSections,
   CYCLE_BUILD_ROW_KEY,
   deleteHangarBuild,
   equipHangarHull,
+  equipHangarWeapon,
   isCommitableNameEntry,
   isDefaultHangarLoadout,
   purchaseHangarEntry,
@@ -143,6 +145,8 @@ import {
   type HangarScreenModel,
   type HangarScreenRow,
   type HangarScreenView,
+  type HangarDetail,
+  type HangarSection,
 } from './hangarWar/hangarScreen';
 import { MAX_SAVED_BUILD_NAME_LENGTH } from '../core/hangarWar/hangarEconomy';
 import {
@@ -350,6 +354,7 @@ export class HangarScene extends Phaser.Scene {
       onUpgrade: (kindId) => this.upgrade(kindId),
       onEquipHull: (hullId) => this.equipHull(hullId),
       onToggleWeapon: (weaponId) => this.toggleWeapon(weaponId),
+      onEquipWeapon: (weaponId) => this.equipWeapon(weaponId),
       onTogglePowerUp: (powerUpId) => this.togglePowerUp(powerUpId),
       onToggleModifier: (modifierId) => this.toggleModifier(modifierId),
       onDeploy: (hexId) => this.deploy(hexId),
@@ -450,6 +455,23 @@ export class HangarScene extends Phaser.Scene {
       this.persist();
     }
     this.rebuildKeepingFocus(`weapon:${weaponId}`);
+    return result.ok;
+  }
+
+  /**
+   * Builds and fits a plan-owned weapon for the next sortie and persists it
+   * (the explicit priced `EQUIP` row). An unowned-plan or short-of-minerals
+   * equip spends nothing, so a stale UI can never charge the player for a build
+   * the economy refused.
+   */
+  equipWeapon(weaponId: string): boolean {
+    this.disarmRestart();
+    const result = equipHangarWeapon(this.payload, weaponId, this.catalogue);
+    if (result.ok) {
+      this.payload = result.payload;
+      this.persist();
+    }
+    this.rebuildKeepingFocus(`equip:${weaponId}`);
     return result.ok;
   }
 
@@ -878,6 +900,11 @@ export class HangarScene extends Phaser.Scene {
         this.scheduleDemoAdvance();
         return;
       }
+      if (action.kind === 're-equip') {
+        this.equipWeapon(action.weaponId);
+        this.scheduleDemoAdvance();
+        return;
+      }
       this.deploy();
     });
   }
@@ -912,6 +939,22 @@ export class HangarScene extends Phaser.Scene {
   /** Every rendered row, in reading order. */
   getRows(): readonly HangarScreenRow[] {
     return this.view?.rows ?? [];
+  }
+
+  /**
+   * The framed sections the shared renderer drew, in reading order — the same
+   * `{ key, heading, rect }` registry the gym publishes (AH-0MWW5JJLV000SK95).
+   */
+  getSections(): readonly HangarSection[] {
+    return this.view?.sections ?? buildHangarSections(this.getModel());
+  }
+
+  /**
+   * The centre detail panel's current content: the focused row's detail, or
+   * the deployment summary when nothing is focused (AH-0MWW5JJLV000SK95).
+   */
+  getDetail(): HangarDetail {
+    return this.view?.getDetail() ?? this.getModel().defaultDetail;
   }
 
   /** The focused row key, or `null` when no row is focusable. */

@@ -288,15 +288,15 @@ alias path is trimmed exactly once too.
 
 **Composed caller trims (verified):** the mini-boss death sweep's per-role
 volumes compose to 0.55 → **0.33**, 0.30 → **0.18**, 0.40 → **0.24**, 0.65 →
-**0.39**; the victory firework boom 0.55 → **0.33**; the player-death
-`volumeScale` argument carries through unchanged.
+**0.39**; the player-death `volumeScale` argument carries through unchanged.
+The victory explosion boom (0.55 → **0.33**) remains in the family because the
+shared mini-boss death sweep's finale bursts still use it.
 
 **Out of scope (unchanged):** enemy spawn, Diver dive-loop/dive-start, Boss
 spawn/phase-cue/phase-transition, thruster hum, the whole player-weapon fire and
 impact family, Force Field reflect, power-up/pickup cues, countdown tick,
-mineral tinkle, Mystery UFO cues, victory/defeat stingers and the non-explosive
-victory firework accents (`playVictoryCrackSound`, `playVictoryPopSound`,
-`playVictorySparkleSound`). The settings **volume-preview** feedback
+mineral tinkle, Mystery UFO cues, victory/defeat stingers and the (now-removed)
+non-explosive victory firework accents. The settings **volume-preview** feedback
 (`playVolumeFeedback`) also keeps its pre-trim behaviour: it is UI, not a
 gameplay explosion.
 

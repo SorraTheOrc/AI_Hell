@@ -112,6 +112,8 @@ export function applyCsvEditFile(
   spec: CsvEditSpec;
   previousValue: string;
   newValue: string;
+  /** True when the edit changed the value (`previousValue !== newValue`). */
+  changed: boolean;
   originalText: string;
   editedText: string;
 }>;

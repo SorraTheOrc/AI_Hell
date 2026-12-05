@@ -26,7 +26,7 @@
  * untouched.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LEVEL_TRANSITION_SECONDS, GAME_HEIGHT, GAME_WIDTH } from '../core/constants';
 import { MAX_LEVEL } from '../core/GameState';
@@ -46,6 +46,8 @@ import {
 } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import * as effectsModule from '../audio/effects';
+import * as endOfRunModule from '../vfx/endOfRunJuice';
 import { Boss } from '../entities/Boss';
 import {
   advanceGame,
@@ -127,6 +129,10 @@ function warPayload(aggression?: number): HangarWarPayload {
     ...createDefaultPayload(4242),
     ring: createRingState(1, HEX_RING_DEFINITIONS),
   };
+  // This suite drives bare deployments and explicitly owns the weapon it wants
+  // in each test (`ownAWeapon`), so clear the fresh war's auto-equipped drawn
+  // starter (an empty loadout stays legal, AH-0MVZJ6V1J001DA9D).
+  payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
   if (aggression !== undefined) {
     const hex = payload.ring.hexes.find((state) => state.id === TARGET_HEX);
     if (!hex) throw new Error(`fixture hex ${TARGET_HEX} missing from ring 1`);
@@ -433,6 +439,40 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
       // No next-level wave spawned behind the ended run.
       expect(wm.level).toBe(level);
       expect(scene.getAliveCount()).toBe(0);
+    },
+    30_000,
+  );
+
+  it(
+    'plays no victory celebration on a hex win and lands on the map immediately after the death sweep',
+    async () => {
+      const deployment = deploymentFor(3);
+      const scene = await bootPlay(deployment);
+      ownAWeapon(scene);
+      enterMiniBossWave(scene);
+
+      const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
+      const victorySpy = vi.spyOn(endOfRunModule, 'spawnVictoryJuice');
+
+      defeatMiniBoss(scene);
+      finishMiniBossSweep(scene);
+
+      // No fanfare, no flash/rings/confetti, no fireworks (AH-0MX5EBPGL0027CMH):
+      // a hex mini-boss kill matches a skirmish mini-boss kill.
+      expect(fanfareSpy).not.toHaveBeenCalled();
+      expect(victorySpy).not.toHaveBeenCalled();
+      expect(scene.getVictoryEffects()).toHaveLength(0);
+
+      // The map is active after a single frame — no hold is applied on the hex
+      // path (well below the 250 ms Skirmish celebration beat).
+      await advanceGame(scene.game, 50);
+      expect(
+        scene.game.scene.isActive(HEX_MAP_SCENE_KEY) ||
+          scene.game.scene.isPaused(HEX_MAP_SCENE_KEY),
+      ).toBe(true);
+
+      victorySpy.mockRestore();
+      fanfareSpy.mockRestore();
     },
     30_000,
   );

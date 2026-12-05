@@ -52,7 +52,7 @@ import {
 } from './hangarWarStore';
 import { createRingState } from './hexRing';
 
-/** Every weapon an authored hex awards by id (the five grant-only weapons). */
+/** Every weapon an authored hex awards by id. */
 const HEX_GRANTED_WEAPON_IDS = [
   'rapid',
   'arc',
@@ -139,13 +139,15 @@ describe('hex-granted weapons deploy inside the shared caps (arc residual risk)'
   it('fuses arc + ricochet into Chain Ricochet at the owned tier', () => {
     // `arc` is obtainable through the hex-r2-1 grant, so a player who captures
     // it can reach Chain Ricochet's owned tier once both halves are live at
-    // level ≥ OWNED_EVOLUTION_MIN_LEVEL.
+    // level ≥ OWNED_EVOLUTION_MIN_LEVEL — and the evolution is bought
+    // (AH-0MX4WTJVP009TPT5).
     const resolution = resolveWeaponEvolution({
       activeWeaponIds: ['cannon', 'ricochet', 'arc'],
       permanentWeaponLevels: [
         { id: 'ricochet', level: OWNED_EVOLUTION_MIN_LEVEL },
         { id: 'arc', level: OWNED_EVOLUTION_MIN_LEVEL },
       ],
+      purchasedEvolvedIds: ['chain_ricochet'],
     });
 
     expect(resolution.evolvedId).toBe('chain_ricochet');
@@ -204,6 +206,55 @@ describe('hex-granted weapons do not inflate player strength (no aggression-budg
       ringAggressionBudget(armedStrength, ring, DEFAULT_FRONTIER_TUNING),
     ).toBe(
       ringAggressionBudget(plainStrength, ring, DEFAULT_FRONTIER_TUNING),
+    );
+  });
+});
+
+describe('hex grants yield the plan plus one build (AH-0MX7OU865003DEJX AC8)', () => {
+  it('grants a weapon plan and one build in the same write', () => {
+    const grant = resolveHexGrant('rapid');
+    expect(grant).not.toBeNull();
+    const hangar = withGrantedEntry(createDefaultPayload(7).hangar, grant!);
+
+    // One build, ownable and deployable immediately…
+    expect(hangar.unlockedWeapons).toContain('rapid');
+    // …and the permanent plan that outlives the build a sortie spends.
+    expect(hangar.ownedPlans?.weapons).toContain('rapid');
+    // Deployable immediately: a loadout that names it resolves it (owned).
+    const fitted = {
+      ...hangar,
+      activeLoadout: { startingWeapons: ['rapid'], modifiers: [] },
+    };
+    expect(resolveActiveLoadout(fitted).startingWeapons).toContain('rapid');
+  });
+
+  it('is idempotent: re-granting the same weapon adds no duplicate plan or build', () => {
+    const grant = resolveHexGrant('rapid')!;
+    const once = withGrantedEntry(createDefaultPayload(7).hangar, grant);
+    const twice = withGrantedEntry(once, grant);
+
+    expect(twice.unlockedWeapons.filter((id) => id === 'rapid')).toHaveLength(1);
+    expect(
+      (twice.ownedPlans?.weapons ?? []).filter((id) => id === 'rapid'),
+    ).toHaveLength(1);
+  });
+
+  it('keeps hull and modifier grants unchanged (no plan is invented)', () => {
+    const hullGrant = resolveHexGrant('hull-4');
+    expect(hullGrant?.kind).toBe('hull');
+    const afterHull = withGrantedEntry(createDefaultPayload(7).hangar, hullGrant!);
+    expect(afterHull.unlockedHulls).toContain('hull-4');
+    expect(afterHull.ownedPlans?.weapons ?? []).not.toContain('hull-4');
+
+    const modifierGrant = resolveHexGrant('extra-life');
+    expect(modifierGrant?.kind).toBe('modifier');
+    const afterModifier = withGrantedEntry(
+      createDefaultPayload(7).hangar,
+      modifierGrant!,
+    );
+    expect(afterModifier.ownedModifiers).toContain(modifierGrant!.entryId);
+    expect(afterModifier.ownedPlans?.weapons ?? []).not.toContain(
+      modifierGrant!.entryId,
     );
   });
 });

@@ -46,13 +46,13 @@ import {
 import { POWER_UP_SLOT_CAP } from '../../core/constants';
 import {
   DEFAULT_HULL_ID,
-  DEFAULT_STARTING_WEAPON_ID,
   HANGAR_WAR_STORAGE_KEY,
   HANGAR_WAR_VERSION,
   createDefaultPayload,
   loadHangarWarPayload,
   saveHangarWarPayload,
 } from '../../core/hangarWar/hangarWarStore';
+import { drawStarterWeaponId } from '../../core/hangarWar/starterWeapon';
 import {
   bankSalvage,
   bankedSalvageFromHangar,
@@ -177,9 +177,11 @@ describe('Hangar slice — end to end (AH-0MVUXC2T0009Y42G)', () => {
     let payload = openWar(storage);
     expect(payload.version).toBe(HANGAR_WAR_VERSION);
     expect(payload.hangar.unlockedHulls).toEqual([DEFAULT_HULL_ID]);
-    expect(payload.hangar.unlockedWeapons).toEqual([
-      DEFAULT_STARTING_WEAPON_ID,
-    ]);
+    // A fresh war draws its starter from the seed and owns it (parent
+    // AH-0MWW69GDL002OQV6).
+    const drawn = drawStarterWeaponId(SLICE_SEED);
+    expect(payload.hangar.unlockedWeapons).toEqual([drawn]);
+    expect(payload.hangar.starterWeaponId).toBe(drawn);
     expect(payload.hangar.ownedModifiers).toEqual([]);
     expect(payload.hangar.bankedMinerals).toBe(0);
     expect(payload.hangar.bankedCores).toBe(0);
@@ -192,14 +194,14 @@ describe('Hangar slice — end to end (AH-0MVUXC2T0009Y42G)', () => {
       startLevel: 1,
       hullId: DEFAULT_HULL_ID,
       startingLives: DEFAULT_LIVES,
-      startingWeapons: [],
+      startingWeapons: [drawn],
       modifiers: [],
     });
-    // The run starts with only the ship's permanent cannon: no extra weapon is
-    // equipped (AH-0MVZJ6V1J001DA9D).
+    // The very first deployment flies the drawn starter (parent
+    // AH-0MWW69GDL002OQV6), at no cost.
     expect(applyDeployment(firstDeployment)).toEqual({
       lives: DEFAULT_LIVES,
-      equipped: [],
+      equipped: [{ id: drawn, permanent: true }],
     });
 
     // ── 3. Bank the salvage earned at the run's checkpoint moments ───────
@@ -267,10 +269,11 @@ describe('Hangar slice — end to end (AH-0MVUXC2T0009Y42G)', () => {
       bankedCores: 1,
     });
     expect(afterWeapon.payload.hangar.unlockedWeapons).toContain('wave_laser');
-    // A purchase arms the part immediately (parent AH-0MWL5PAP2001XYYF).
+    // A purchase arms the part immediately (parent AH-0MWL5PAP2001XYYF), so it
+    // joins the fresh war's already-equipped drawn starter.
     expect(
       afterWeapon.payload.hangar.activeLoadout.startingWeapons,
-    ).toEqual(['wave_laser']);
+    ).toEqual([drawn, 'wave_laser']);
     payload = afterWeapon.payload;
 
     const afterModifier = purchaseHangarEntry(payload, 'hardened_plating');
@@ -296,13 +299,16 @@ describe('Hangar slice — end to end (AH-0MVUXC2T0009Y42G)', () => {
     expect(reloaded).not.toBeNull();
     const secondDeployment = buildHangarDeployment(reloaded!);
     expect(secondDeployment.hullId).toBe(DEFAULT_HULL_ID);
-    expect(secondDeployment.startingWeapons).toEqual(['wave_laser']);
+    expect(secondDeployment.startingWeapons).toEqual([drawn, 'wave_laser']);
     expect(secondDeployment.modifiers).toEqual(['hardened_plating']);
     // The modifier's one extra life is a run stat, not a cosmetic unlock.
     expect(secondDeployment.startingLives).toBe(DEFAULT_LIVES + 1);
     expect(applyDeployment(secondDeployment)).toEqual({
       lives: DEFAULT_LIVES + 1,
-      equipped: [{ id: 'wave_laser', permanent: true }],
+      equipped: [
+        { id: drawn, permanent: true },
+        { id: 'wave_laser', permanent: true },
+      ],
     });
 
     // ── 7. A later run banks enough for the extra hull, then redeploys ───
@@ -336,7 +342,7 @@ describe('Hangar slice — end to end (AH-0MVUXC2T0009Y42G)', () => {
     expect(thirdDeployment.speedMultiplier).toBe(0.85);
     // Bulwark's four lives plus Hardened Plating, capped at the run's maximum.
     expect(thirdDeployment.startingLives).toBe(MAX_LIVES);
-    expect(thirdDeployment.startingWeapons).toEqual(['wave_laser']);
+    expect(thirdDeployment.startingWeapons).toEqual([drawn, 'wave_laser']);
     expect(thirdDeployment.modifiers).toEqual(['hardened_plating']);
 
     // One versioned key carries the whole slice — nothing else was written.

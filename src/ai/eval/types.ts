@@ -492,7 +492,8 @@ export interface ArenaConfig {
   readonly liveControlContext?: boolean;
   /**
    * **Opt-in** bot fire discipline (AH-0MWPOET5A002IPTP · fire-discipline
-   * remediation). When `true`, the arena:
+   * remediation, still the gate-on arm under AH-0MX5DHSYB004ZYXR). When
+   * `true`, the arena:
    *
    * - puts the ship's effective weapon reach on the bot snapshot it hands the
    *   brain (`BotPlayer.weaponRange`), so the aim/fire solve is range-aware; and
@@ -500,11 +501,14 @@ export interface ArenaConfig {
    *   live hostile inside that reach on the committed firing line, mirroring
    *   the scene's `botFireAllowed` gate.
    *
-   * Omitted/`false` keeps the historic unconditional auto-fire and the
-   * snapshot shape, so every recorded accuracy/oscillation baseline is
-   * byte-identical. Turning it on is a **behaviour** change (the modelling of
-   * the shipped gate), not an observation, and is meant for the explicit
-   * gate-on arm of the fire-discipline A/B.
+   * Omitted/`false` is now the **shipped default** (AH-0MX5DHSYB004ZYXR): the
+   * bot-tuning field `fireDisciplineEnabled` ships off, so the game's demo and
+   * the gym fire like a player. This flag (`false`) models that default and,
+   * as before, keeps the snapshot shape and every recorded
+   * accuracy/oscillation baseline byte-identical. Turning it on is a
+   * **behaviour** change (the modelling of the opt-in gate), not an
+   * observation, and is meant for the explicit gate-on arm of the
+   * fire-discipline A/B.
    */
   readonly botFireGate?: boolean;
   /**

@@ -111,6 +111,25 @@
  * helper. The gym owns no copy of the rule; `null`/omitted reproduces today's
  * behaviour and the one-hex fixture still ticks.
  *
+ * ## The pre-emptive counter-push (AH-0MWR34UFM00518F9, parent
+ * AH-0MWL7P5T50030229)
+ *
+ * A queued attack publishes the origin it would launch from
+ * (`HexPendingAttackIntel.originId` + `originAggression`) and the strike-or-hold
+ * trade in the shared map's `PENDING ATTACK` panel, so the player can weigh
+ * striking the attacker against reinforcing and holding. The gym renders that
+ * panel from `buildHexMapModel`, never a gym-local derivation, and can declare
+ * the deployment's **outcome** beside the attacking hex with
+ * `setDeploymentWon(won)` (or a launch-data `deploymentWon`). A **winning**
+ * deployment at a queued attack's natural origin then defuses the attack inside
+ * the **shipped** `runFrontierTick` (`FrontierTickRecord.defusals`), and the
+ * shared map draws the report's own `DEFUSED: struck first at <origin> — the
+ * attack on <hex> never launched` line in `LAST SORTIE`; a **loss** resolves the
+ * queue exactly as today (the fair-origin rule re-originates it) and draws no
+ * defusal line. The gym owns no origin derivation, defusal decision or report
+ * wording: every number and line comes from the shipped modules, and
+ * `false`/omitted reproduces today's behaviour byte-for-byte.
+ *
  * Discovered automatically by `GymIndex` via the `Gym<Name>.ts` convention and
  * watchable by the capture tooling (`WATCHABLE_GYM_SCENE_KEYS`).
  *
@@ -261,6 +280,17 @@ export interface GymHexWarData extends SceneSetupState {
    * today's behaviour.
    */
   failedAttackHexId?: string | null;
+  /**
+   * Whether the sortie now ending **won** its deployment at
+   * {@link playerAttackingHexId} (AH-0MWR34UFM00518F9, parent
+   * AH-0MWL7P5T50030229). Mirrors the game's transient
+   * `FrontierTickOptions.deploymentWon` exactly: a winning deployment at a
+   * queued attack's natural origin defuses that attack inside the shipped
+   * `runFrontierTick`, and the shared map draws the report's own `DEFUSED` line.
+   * A loss (`false`) or an omitted value resolves the queue exactly as today
+   * and draws no defusal line. Never persisted — control-surface input only.
+   */
+  deploymentWon?: boolean;
 }
 
 /** One applied frontier tick, as reported by the control surface. */
@@ -477,6 +507,17 @@ export class GymHexWar extends Phaser.Scene {
   private failedAttackHexId: string | null = null;
 
   /**
+   * Whether the sortie now ending **won** its deployment at
+   * {@link playerAttackingHexId}, or `false` when the harness has declared
+   * nothing (AH-0MWR34UFM00518F9, parent AH-0MWL7P5T50030229). Control-surface
+   * state only — never persisted; the shipped `runFrontierTick` consumes it as
+   * its transient `deploymentWon` option, so a winning declaration defuses the
+   * queued attack at the same origin and the shared map draws the report's own
+   * `DEFUSED` line. `false` reproduces today's behaviour byte-for-byte.
+   */
+  private deploymentWon = false;
+
+  /**
    * The shipped between-sortie record the current map view draws (the same
    * record the game carries after a deployment), or `null` before the first
    * render.
@@ -522,6 +563,7 @@ export class GymHexWar extends Phaser.Scene {
       data.failedAttackHexId !== ''
         ? data.failedAttackHexId
         : null;
+    this.deploymentWon = data?.deploymentWon === true;
   }
 
   create(): void {
@@ -596,6 +638,11 @@ export class GymHexWar extends Phaser.Scene {
       // hex one point below its attack-time aggression and publishes the
       // `HEX WEAKENED` line the shared map renders (AH-0MX2J41Z6007R2HR).
       failedAttackHexId: this.failedAttackHexId,
+      // A winning deployment at a queued attack's natural origin defuses that
+      // attack inside the shipped tick, whose record the shared map/report turn
+      // into the `DEFUSED` line (AH-0MWR34UFM00518F9, parent
+      // AH-0MWL7P5T50030229). The gym owns no defusal rule.
+      deploymentWon: this.deploymentWon,
     }).record;
   }
 
@@ -768,6 +815,27 @@ export class GymHexWar extends Phaser.Scene {
   /** The hex the player is currently attacking, or `null` (control-surface seam). */
   getPlayerAttackingHex(): string | null {
     return this.playerAttackingHexId;
+  }
+
+  /**
+   * Declares whether the sortie now ending **won** its deployment at the hex
+   * named by {@link setPlayerAttackingHex} (control surface: the deployment's
+   * outcome), mirroring the game's transient
+   * `FrontierTickOptions.deploymentWon` (AH-0MWR34UFM00518F9, parent
+   * AH-0MWL7P5T50030229). The shipped `runFrontierTick` then defuses a queued
+   * attack whose natural origin is that hex, and the shared map draws the
+   * report's own `DEFUSED` line — never a gym-local decision or wording. A loss
+   * (`false`) resolves the queue exactly as today. Re-renders so the rendered
+   * record and `LAST SORTIE` reflect the declaration.
+   */
+  setDeploymentWon(won: boolean): void {
+    this.deploymentWon = won === true;
+    this.renderMap();
+  }
+
+  /** Whether the declared deployment won, or `false` (control-surface seam). */
+  getDeploymentWon(): boolean {
+    return this.deploymentWon;
   }
 
   /**

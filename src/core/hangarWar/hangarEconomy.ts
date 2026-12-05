@@ -20,20 +20,40 @@
  * - **Already owned.** Ownership is per kind: hulls live in
  *   `hangar.unlockedHulls`, starting weapons in `hangar.unlockedWeapons`,
  *   modifiers in `hangar.ownedModifiers`, and power-ups in
- *   `hangar.unlockedPowerUps`. The starting kit is owned **by
- *   definition** (`entry.starter`), so a save that lost a starter id can never
- *   be forced to buy its own basic hull or weapon back.
+ *   `hangar.unlockedPowerUps`. The starting hull is owned **by definition**
+ *   (`entry.starter`), and the war's **drawn starter weapon** is owned by id
+ *   through `resolveStarterWeaponId` (parent AH-0MWW69GDL002OQV6), so a save
+ *   that lost either can never be forced to buy its own basic hull or free
+ *   starter weapon back.
+ * - **Plans.** A weapon or level-bearing power-up is bought **once** as a
+ *   **plan** — the permanent ability to build the kind — for the catalogue's
+ *   authored two-currency price, which includes its first unupgraded build. A
+ *   plan-eligible kind is refused `owned` while its plan is owned (even after
+ *   a sortie spent the build), so a plan is never bought twice; re-fitting a
+ *   spent build is the separate per-sortie equip action. Hulls, modifiers and
+ *   consumable power-ups are not plan kinds and keep built-kind ownership
+ *   (parent AH-0MX6S3ZQ1009CRMS AC2, {@link ownsPlan}).
  * - **Ring gating.** An entry is buyable only once the fleet has reached its
  *   `minRing`; the ring index is supplied by the caller (the payload's
  *   `ring.ringIndex`), never guessed here.
+ * - **Evolutions are bought, not switched on.** An `'evolution'` entry is
+ *   refused `prerequisite` until **both** of its halves are owned at level ≥
+ *   `EVOLUTION_MIN_HALF_LEVEL` — one pure predicate
+ *   ({@link evolutionEligibility}) read by the hangar row model and the bot
+ *   decision alike, with the unmet halves published on the refusal so a
+ *   disabled row can name them (AH-0MX4WTJVP009TPT5). A purchase records the
+ *   evolved id in `hangar.unlockedEvolutions`: the fusion itself is still
+ *   resolved output (never a catalogue weapon), so buying it arms nothing.
  * - **Precedence.** `owned` → `gated` → `unaffordable`, so the UI can show the
  *   most fundamental reason first.
  * - **Loadout.** The active hull and loadout resolve only from entries the
  *   fleet owns *and* the catalogue knows; an unknown id can never be equipped.
  *   An **empty** starting-weapon selection is a legal loadout: owning a starter
- *   weapon never equips it, so a deployment with no selection carries no extra
- *   weapon and the run starts with only the ship's permanent cannon
- *   (AH-0MVZJ6V1J001DA9D).
+ *   weapon never auto-equips it, so a deployment with no selection carries no
+ *   extra weapon and the run starts with only the ship's permanent cannon
+ *   (AH-0MVZJ6V1J001DA9D). A **fresh war** is the exception: its initial
+ *   loadout already carries the drawn starter, so the first deployment flies
+ *   it; the post-battle reset still empties the loadout.
  * - **Cheapest useful unlock.** The attract-bot answer: the lowest
  *   `purchaseWeight` among entries that are not owned, are ungated and are
  *   affordable, with catalogue order as the deterministic tie-break. `null`
@@ -79,8 +99,8 @@
 import {
   HANGAR_CATALOGUE,
   STARTER_HULL_ID,
-  STARTER_WEAPON_ID,
   isBotPurchaseCandidate,
+  type EvolutionUnlockDefinition,
   type HangarEntry,
   type HangarPrice,
   type HullUpgrades,
@@ -98,6 +118,12 @@ import type {
 // type-only seam held only while the tables below needed just the id unions.
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
+import {
+  EVOLUTION_MIN_HALF_LEVEL,
+  WEAPON_PAIRINGS,
+  type EvolvedWeaponId,
+} from '../../utils/weaponEvolutions';
+import { resolveStarterWeaponId } from './starterWeapon';
 
 /**
  * Minerals one banked mini-boss core is worth when comparing two prices.
@@ -395,7 +421,24 @@ export interface HangarPurchaseContext {
 }
 
 /** Why a purchase was refused, or `null` when it is allowed. */
-export type PurchaseRefusal = 'owned' | 'gated' | 'unaffordable';
+export type PurchaseRefusal = 'owned' | 'gated' | 'prerequisite' | 'unaffordable';
+
+/**
+ * One unmet evolution prerequisite: a half the fleet does not own, or owns
+ * below the required permanent level.
+ *
+ * The hangar row renders these as `NEED <id> LV <level>` so a disabled
+ * evolution row names **what** is missing instead of saying "locked"
+ * (AH-0MX4WTJVP009TPT5 AC2).
+ */
+export interface EvolutionPrerequisite {
+  /** The catalogue half id (a shipped weapon id). */
+  readonly id: WeaponId;
+  /** The permanent level this half must reach. */
+  readonly requiredLevel: number;
+  /** Whether the fleet already owns the half (false = buy it first). */
+  readonly owned: boolean;
+}
 
 /** The result of {@link canBuy}: allowed, or the first blocking reason. */
 export interface PurchaseCheck {
@@ -405,6 +448,11 @@ export interface PurchaseCheck {
   readonly reason: PurchaseRefusal | null;
   /** What the fleet is missing when `reason` is `'unaffordable'`. */
   readonly shortfall: HangarPrice;
+  /**
+   * The unmet prerequisites when `reason` is `'prerequisite'` (an evolution
+   * whose halves are unowned or below the level gate); empty otherwise.
+   */
+  readonly prerequisites: readonly EvolutionPrerequisite[];
 }
 
 /** The result of {@link buy}: the freshly owned hangar, or the refusal. */
@@ -458,6 +506,19 @@ function cloneHangar(hangar: HangarState): HangarState {
   if (hangar.unlockedPowerUps !== undefined) {
     next.unlockedPowerUps = [...hangar.unlockedPowerUps];
   }
+  // The bought evolutions follow the same presence-preserving rule: an absent
+  // set stays absent (a pre-purchase save round-trips byte-for-byte).
+  if (hangar.unlockedEvolutions !== undefined) {
+    next.unlockedEvolutions = [...hangar.unlockedEvolutions];
+  }
+  // Clone the owned plans only when present, for the same field-presence
+  // reason; an absent record stays absent.
+  if (hangar.ownedPlans !== undefined) {
+    next.ownedPlans = {
+      weapons: [...hangar.ownedPlans.weapons],
+      powerUps: [...hangar.ownedPlans.powerUps],
+    };
+  }
   return next;
 }
 
@@ -474,6 +535,10 @@ function ownedIds(hangar: HangarState, kind: HangarEntry['kind']): string[] {
       // The canonical ownership record (parent AH-0MWKT12BT001106T, Q2 =
       // (ii)). An absent set reads as "owns none".
       return hangar.unlockedPowerUps ?? [];
+    case 'evolution':
+      // The evolution purchase record (AH-0MX4WTJVP009TPT5 AC5). An absent
+      // set reads as "nothing evolved".
+      return hangar.unlockedEvolutions ?? [];
   }
 }
 
@@ -495,11 +560,124 @@ export function findHangarEntry(
  * Whether the fleet owns an entry.
  *
  * Starter entries count as owned even when a corrupt save dropped them from
- * the owned set: the basic kit is part of the fleet by definition.
+ * the owned set: the basic kit is part of the fleet by definition. The war's
+ * **randomised starter weapon** (parent AH-0MWW69GDL002OQV6) is owned by id
+ * through `resolveStarterWeaponId`, so a save that lost it from
+ * `unlockedWeapons` can never leave the fleet without its free weapon.
  */
 export function ownsEntry(hangar: HangarState, entry: HangarEntry): boolean {
   if (entry.starter) return true;
+  if (
+    entry.kind === 'weapon' &&
+    entry.id === resolveStarterWeaponId(hangar)
+  ) {
+    return true;
+  }
   return ownedIds(hangar, entry.kind).includes(entry.id);
+}
+
+/**
+ * The owned **plan** ids of one kind (weapons or level-bearing power-ups).
+ *
+ * A save written before plans landed has no `ownedPlans` record, so this reads
+ * an absent record as an empty list — and {@link ownsPlan} then grandfathers any
+ * kind the save already owns. Exposed so a presentation surface can render the
+ * plan shop without re-deriving the record's shape.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param kind — which plan list to read.
+ * @returns the plan ids (a detached copy; callers never alias the record).
+ */
+export function ownedPlanIds(
+  hangar: HangarState,
+  kind: 'weapon' | 'power-up',
+): string[] {
+  const plans = hangar.ownedPlans;
+  if (plans === undefined) return [];
+  return kind === 'weapon' ? [...plans.weapons] : [...plans.powerUps];
+}
+
+/**
+ * The one pure **plan-ownership** predicate (parent AH-0MX6S3ZQ1009CRMS AC1).
+ *
+ * A plan is the permanent ability to build a kind, separate from the built kind
+ * a sortie spends. This is the single source every other rule reads — the
+ * purchase rule (child AC2), the equip/build rule (AC3) and the upgrade rule
+ * (AC4) — so a scene or gym can never re-derive plan ownership and drift.
+ *
+ * Ownership is true when **any** of these hold:
+ *
+ * - the explicit `ownedPlans` record lists the id;
+ * - the kind is already owned in its owned set (`unlockedWeapons` /
+ *   `unlockedPowerUps`) — a pre-plan save, a hex grant, or a build fitted under
+ *   a plan all imply the ability to build it, so no existing unlock is lost;
+ * - a permanent level row exists for it — a stored row implies the kind was
+ *   bought, mirroring the upgrade rule's own row-implies-ownership reading;
+ * - it is the free starter weapon, which every fleet owns by definition.
+ *
+ * The union is deliberately one-way (owning plan ⊇ owning build): spending the
+ * build in a sortie removes it from the owned set but never from `ownedPlans`,
+ * so an owned plan whose build was consumed still reads as owned and can be
+ * re-fitted or upgraded (AC3/AC4).
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param id — a shipped weapon or level-bearing power-up id.
+ * @returns true when the fleet owns the kind's plan.
+ */
+export function ownsPlan(hangar: HangarState, id: string): boolean {
+  const kind = upgradeKind(id);
+  if (kind === null) return false;
+  if (kind === 'power-up' && isNonUpgradeablePowerUp(id)) return false;
+  if (kind === 'weapon' && id === resolveStarterWeaponId(hangar)) return true;
+  if (ownedPlanIds(hangar, kind).includes(id)) return true;
+  if (kind === 'weapon') {
+    if (hangar.unlockedWeapons.includes(id)) return true;
+    return (hangar.weaponLevels ?? []).some((row) => row.id === id);
+  }
+  if ((hangar.unlockedPowerUps ?? []).includes(id)) return true;
+  return (hangar.powerUpLevels ?? []).some((row) => row.id === id);
+}
+
+/**
+ * Whether an id is a **plan-eligible** kind: any shipped weapon, or a shipped
+ * **level-bearing** power-up (never a consumable or the field-pickup-only kind).
+ *
+ * The migration uses this to grandfather only real plans, so a corrupt/hand-
+ * built owned set can never write a non-plan id into the record.
+ *
+ * @param id — any candidate id.
+ * @returns true when a plan can exist for the id.
+ */
+export function isPlanEligibleKind(id: string): boolean {
+  const kind = upgradeKind(id);
+  if (kind === 'weapon') return true;
+  return kind === 'power-up' && !isNonUpgradeablePowerUp(id);
+}
+
+/**
+ * Records permanent plan ownership of `id` on a fresh hangar (mutates it).
+ *
+ * The write path behind a plan purchase (parent AH-0MX6S3ZQ1009CRMS AC2): it
+ * adds the id to its kind's plan list, preserving the other kind and any
+ * existing plans, and deduplicates so a second write can never duplicate an
+ * entry. The caller has already established the id is plan-eligible; the
+ * guards here make a corrupt/hand-built id a no-op rather than inventing a
+ * plan for a non-plan kind.
+ *
+ * An absent record is materialised here (a plan cannot be owned without one),
+ * while a hangar that never buys a plan keeps the field absent and round-trips
+ * byte-for-byte.
+ */
+function recordPlanOwnership(hangar: HangarState, id: string): void {
+  const kind = upgradeKind(id);
+  if (kind === null) return;
+  if (kind === 'power-up' && isNonUpgradeablePowerUp(id)) return;
+  const current = hangar.ownedPlans;
+  const weapons = current === undefined ? [] : [...current.weapons];
+  const powerUps = current === undefined ? [] : [...current.powerUps];
+  const list = kind === 'weapon' ? weapons : powerUps;
+  if (!list.includes(id)) list.push(id);
+  hangar.ownedPlans = { weapons, powerUps };
 }
 
 /**
@@ -525,30 +703,149 @@ function shortfallFor(hangar: HangarState, price: HangarPrice): HangarPrice {
 /**
  * Whether the fleet can buy `entry` right now, and why not when it cannot.
  *
- * Precedence is `owned` → `gated` → `unaffordable`: the most fundamental
- * reason wins, so the hangar can render one clear state per row.
+ * Precedence is `owned` → `gated` → `prerequisite` → `unaffordable`: the most
+ * fundamental reason wins, so the hangar can render one clear state per row.
+ *
+ * **An evolution is gated on its halves** (AH-0MX4WTJVP009TPT5 AC2/AC4): a
+ * `'evolution'` entry is refused `prerequisite` until both of its halves are
+ * owned at level ≥ {@link EVOLUTION_MIN_HALF_LEVEL}. That rule lives in exactly
+ * one pure function, {@link evolutionEligibility}, which the hangar row model
+ * and the bot decision both read — no scene derives a second copy. The gate is
+ * checked **before** affordability so a player who is also short of salvage is
+ * told what actually unlocks the row.
+ *
+ * **Plan-eligible kinds are bought as plans** (parent AH-0MX6S3ZQ1009CRMS
+ * AC2). A weapon or level-bearing power-up is refused `owned` when its
+ * **plan** is owned — not merely when its built kind is in the owned set — so
+ * a second plan purchase is refused even when the first plan's build was
+ * spent in a sortie. Re-fitting a spent build is the separate per-sortie equip
+ * action, never a second plan purchase (child AH-0MX7OU0OA002NAGQ). Hulls,
+ * modifiers and consumable power-ups keep the built-kind ownership rule (A6).
  *
  * @param hangar — the persistent hangar (read only).
  * @param entry — the catalogue entry to buy.
  * @param context — the ring the fleet has reached (ring gating).
- * @returns the check, including the exact shortfall when unaffordable.
+ * @param minHalfLevel — the evolution gate override (tests); defaults to
+ *   {@link EVOLUTION_MIN_HALF_LEVEL}.
+ * @returns the check, including the exact shortfall when unaffordable and the
+ *   unmet prerequisites when a gated evolution is refused.
  */
 export function canBuy(
   hangar: HangarState,
   entry: HangarEntry,
   context: HangarPurchaseContext,
+  minHalfLevel: number = EVOLUTION_MIN_HALF_LEVEL,
 ): PurchaseCheck {
-  if (ownsEntry(hangar, entry)) {
-    return { ok: false, reason: 'owned', shortfall: ZERO_PRICE };
+  const owned = isPlanEligibleKind(entry.id)
+    ? ownsPlan(hangar, entry.id)
+    : ownsEntry(hangar, entry);
+  if (owned) {
+    return {
+      ok: false,
+      reason: 'owned',
+      shortfall: ZERO_PRICE,
+      prerequisites: [],
+    };
   }
   if (toCount(context.ringIndex) < toCount(entry.minRing)) {
-    return { ok: false, reason: 'gated', shortfall: ZERO_PRICE };
+    return {
+      ok: false,
+      reason: 'gated',
+      shortfall: ZERO_PRICE,
+      prerequisites: [],
+    };
+  }
+  if (entry.kind === 'evolution') {
+    const unmet = evolutionPrerequisites(hangar, entry, minHalfLevel);
+    if (unmet.length > 0) {
+      return {
+        ok: false,
+        reason: 'prerequisite',
+        shortfall: ZERO_PRICE,
+        prerequisites: unmet,
+      };
+    }
   }
   const shortfall = shortfallFor(hangar, entry.price);
   if (shortfall.minerals > 0 || shortfall.cores > 0) {
-    return { ok: false, reason: 'unaffordable', shortfall };
+    return {
+      ok: false,
+      reason: 'unaffordable',
+      shortfall,
+      prerequisites: [],
+    };
   }
-  return { ok: true, reason: null, shortfall: ZERO_PRICE };
+  return {
+    ok: true,
+    reason: null,
+    shortfall: ZERO_PRICE,
+    prerequisites: [],
+  };
+}
+
+/**
+ * The **one** pure evolution-eligibility predicate (AH-0MX4WTJVP009TPT5 AC4).
+ *
+ * An evolution may be bought only when **both** of its halves are owned and
+ * each half's permanent level is at least `minHalfLevel`. Ownership is the
+ * economy's own plan-ownership rule ({@link ownsPlan}), which unions the built
+ * kind, the bought plan, a persisted level row and the free starter — the same
+ * "can the fleet field this half?" question the loadout asks, so a half spent
+ * by a sortie still counts (its plan outlives the build).
+ *
+ * The pairing is read from {@link WEAPON_PAIRINGS} — the **one** pairing table
+ * (AC7) — never from a second copy in the screen or a fixture.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param evolvedId — the evolution to test.
+ * @param minHalfLevel — the required permanent level (defaults to
+ *   {@link EVOLUTION_MIN_HALF_LEVEL}).
+ * @returns the unmet prerequisites, in pairing order; empty when eligible.
+ */
+export function evolutionEligibility(
+  hangar: HangarState,
+  evolvedId: EvolvedWeaponId,
+  minHalfLevel: number = EVOLUTION_MIN_HALF_LEVEL,
+): EvolutionPrerequisite[] {
+  const pairing = WEAPON_PAIRINGS.find(
+    (candidate) => candidate.evolvedId === evolvedId,
+  );
+  // An unknown evolved id is a programming error; it is simply ineligible
+  // rather than throwing into a rendering path.
+  if (pairing === undefined) return [];
+  return evolutionPrerequisitesForHalves(
+    hangar,
+    pairing.baseIds,
+    minHalfLevel,
+  );
+}
+
+/** The unmet prerequisites for each half of a pairing, in pairing order. */
+function evolutionPrerequisitesForHalves(
+  hangar: HangarState,
+  baseIds: readonly [WeaponId, WeaponId],
+  minHalfLevel: number,
+): EvolutionPrerequisite[] {
+  const required = Math.max(1, toCount(minHalfLevel));
+  const levels = hangarPermanentLevels(hangar);
+  const unmet: EvolutionPrerequisite[] = [];
+  for (const id of baseIds) {
+    const owned = ownsPlan(hangar, id);
+    const level = currentUpgradeLevel(levels, id);
+    if (!owned || level < required) {
+      unmet.push({ id, requiredLevel: required, owned });
+    }
+  }
+  return unmet;
+}
+
+/** The unmet prerequisites of one evolution catalogue row (see above). */
+function evolutionPrerequisites(
+  hangar: HangarState,
+  entry: EvolutionUnlockDefinition,
+  minHalfLevel: number,
+): EvolutionPrerequisite[] {
+  return evolutionPrerequisitesForHalves(hangar, entry.baseIds, minHalfLevel);
 }
 
 /**
@@ -585,6 +882,14 @@ export interface BuyOptions {
  * purchase immediately (parent AH-0MWL5PAP2001XYYF): a hull becomes the active
  * hull, a weapon joins the starting weapons, a modifier joins the active
  * modifiers. Refusals change neither ownership nor the loadout either way.
+ *
+ * **A plan-eligible purchase is a plan purchase** (parent
+ * AH-0MX6S3ZQ1009CRMS AC2): buying a weapon or level-bearing power-up spends
+ * the catalogue's authored plan price (both currencies) and records permanent
+ * **plan** ownership in the same hangar write as the first build, so the
+ * ability and the included first unupgraded build can never land separately.
+ * The first build is armed only when `equipOnPurchase` is set — the hangar
+ * screen's plan purchase does exactly that, with no separate 50 % equip charge.
  *
  * @param hangar — the persistent hangar (read only).
  * @param entry — the catalogue entry to buy.
@@ -625,9 +930,22 @@ export function buy(
           { id: entry.powerUpId, level: BASE_PERMANENT_LEVEL },
         ];
       }
+    } else if (entry.kind === 'evolution') {
+      // A bought evolution gets its own persisted record (an evolved id is not
+      // a catalogue weapon, so it cannot ride on `unlockedWeapons`); the spend
+      // and the unlock land in the same fresh hangar (AC5).
+      next.unlockedEvolutions = [...owned, entry.id];
     } else {
       owned.push(entry.id);
     }
+  }
+
+  // A plan-eligible purchase is a **plan purchase**: record permanent plan
+  // ownership beside the first build, in the same fresh hangar, so a sortie
+  // that spends the build can never spend the plan that can rebuild it
+  // (parent AH-0MX6S3ZQ1009CRMS AC2).
+  if (isPlanEligibleKind(entry.id)) {
+    recordPlanOwnership(next, entry.id);
   }
 
   if (options.equipOnPurchase === true) {
@@ -664,7 +982,176 @@ function equipPurchasedEntry(hangar: HangarState, entry: HangarEntry): void {
       // A power-up is a permanent passive upgrade, not a flown loadout slot:
       // buying it arms nothing, it just applies on every deployment.
       return;
+    case 'evolution':
+      // A bought evolution arms nothing on its own: the fused weapon is
+      // resolved output, live only while both halves are live in the run
+      // (AH-0MX4WTJVP009TPT5). Equipping is therefore a documented no-op.
+      return;
   }
+}
+
+// ── Per-sortie weapon equip rule (parent AH-0MX6S3ZQ1009CRMS AC3) ─────────
+//
+// Buying a **plan** is permanent; building/fitting a weapon for one sortie is
+// the separate, repeatable **equip** action. It spends minerals only, at 50%
+// (floored) of the plan's mineral price, because the plan already paid the
+// cores and the design cost. The fitted build is a sortie cost: a win leaves
+// the ship defending and a loss destroys it, so the same plan is re-fitted at
+// the same price every sortie (A2/A4).
+
+/** Why an equip was refused, or `null` when it is allowed. */
+export type EquipRefusal = 'unowned' | 'unaffordable' | 'already-fitted';
+
+/** The pure equip check: the per-sortie price of fitting a weapon. */
+export interface EquipCheck {
+  /** Whether the weapon can be fitted right now. */
+  readonly ok: boolean;
+  /** The first blocking reason (`null` when `ok`). */
+  readonly reason: EquipRefusal | null;
+  /** The per-sortie (minerals-only) price of fitting the weapon. */
+  readonly price: HangarPrice;
+  /** What the fleet is missing when `reason` is `'unaffordable'`. */
+  readonly shortfall: HangarPrice;
+}
+
+/** The pure equip result: the freshly fitted hangar, or the refusal. */
+export interface EquipResult {
+  /** Whether the weapon was fitted. */
+  readonly ok: boolean;
+  /** The first blocking reason (`null` when `ok`). */
+  readonly reason: EquipRefusal | null;
+  /** What was spent (zero on refusal). */
+  readonly spent: HangarPrice;
+  /** The hangar after the equip (a fresh object; the input is untouched). */
+  readonly hangar: HangarState;
+}
+
+/**
+ * The per-sortie price of building/fitting a weapon: **50% (floored)** of the
+ * plan's mineral price, with **no** core component (parent
+ * AH-0MX6S3ZQ1009CRMS A2). The cores were spent once, on the plan.
+ *
+ * The price is derived from the same authored catalogue plan price the plan
+ * purchase charges — never from the shipped weapon's tuning (authoring stays
+ * separate from tuning). A non-weapon entry has no equip price; the starter
+ * weapon's free plan therefore equips for zero.
+ *
+ * @param entry — the catalogue entry being fitted.
+ * @returns `floor(planMinerals / 2)` minerals and `0` cores.
+ */
+export function equipPrice(entry: HangarEntry): HangarPrice {
+  if (entry.kind !== 'weapon') return ZERO_PRICE;
+  const plan = normalisePrice(entry.price);
+  return { minerals: Math.floor(plan.minerals / 2), cores: 0 };
+}
+
+/**
+ * Whether the fleet can fit a weapon for the next sortie, and why not.
+ *
+ * A weapon can be fitted only when its **plan is owned** (the permanent
+ * ability to build it, AC1/AC3) and it is not already fitted. Precedence is
+ * `unowned` → `already-fitted` → `unaffordable`, the most fundamental first.
+ * Hulls, modifiers and power-ups are not per-sortie weapon builds, so they are
+ * refused `unowned` here (A3: power-ups install free and are never charged).
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param entry — the catalogue entry to fit.
+ * @param _context — the purchase context (parity with `buy`; ring gating
+ *   already applied at plan purchase).
+ * @returns the check, including the exact shortfall when unaffordable.
+ */
+export function canEquipWeapon(
+  hangar: HangarState,
+  entry: HangarEntry,
+  _context: HangarPurchaseContext,
+): EquipCheck {
+  if (entry.kind !== 'weapon' || !ownsPlan(hangar, entry.id)) {
+    return {
+      ok: false,
+      reason: 'unowned',
+      price: ZERO_PRICE,
+      shortfall: ZERO_PRICE,
+    };
+  }
+  if (hangar.activeLoadout.startingWeapons.includes(entry.id)) {
+    return {
+      ok: false,
+      reason: 'already-fitted',
+      price: ZERO_PRICE,
+      shortfall: ZERO_PRICE,
+    };
+  }
+  const price = equipPrice(entry);
+  const shortfall = shortfallFor(hangar, price);
+  if (shortfall.minerals > 0 || shortfall.cores > 0) {
+    return { ok: false, reason: 'unaffordable', price, shortfall };
+  }
+  return { ok: true, reason: null, price, shortfall: ZERO_PRICE };
+}
+
+/**
+ * Builds and fits a weapon for the next sortie, spending its per-sortie price.
+ *
+ * Pure and total: the input hangar is never mutated, a refused equip spends
+ * nothing and changes no loadout, and the plan (and its level) is never
+ * touched — only the built weapon joins the owned set and the sortie loadout.
+ * A win or loss later spends the build through {@link consumeDeployedShip},
+ * after which the surviving plan can be fitted again at the same price.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param entry — the weapon entry to fit.
+ * @param context — the purchase context (parity with {@link buy}).
+ * @returns the equip result, including the freshly fitted hangar.
+ */
+export function equipWeapon(
+  hangar: HangarState,
+  entry: HangarEntry,
+  context: HangarPurchaseContext,
+): EquipResult {
+  const check = canEquipWeapon(hangar, entry, context);
+  const next = cloneHangar(hangar);
+  if (!check.ok) {
+    return { ok: false, reason: check.reason, spent: ZERO_PRICE, hangar: next };
+  }
+  const price = normalisePrice(check.price);
+  next.bankedMinerals -= price.minerals;
+  next.bankedCores -= price.cores;
+  if (!next.unlockedWeapons.includes(entry.id)) {
+    next.unlockedWeapons.push(entry.id);
+  }
+  if (!next.activeLoadout.startingWeapons.includes(entry.id)) {
+    next.activeLoadout.startingWeapons.push(entry.id);
+  }
+  return { ok: true, reason: null, spent: price, hangar: next };
+}
+
+/**
+ * Removes a fitted weapon from the sortie loadout, refunding nothing.
+ *
+ * The build was paid for as a sortie cost, so unequipping discards it (the
+ * player cannot bank a free re-fit); the plan and its level survive. The free
+ * starter weapon stays owned by definition, so only its loadout slot is
+ * removed.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param id — the fitted weapon id.
+ * @returns a fresh hangar with the weapon unequipped.
+ */
+export function unequipWeapon(hangar: HangarState, id: string): HangarState {
+  const next = cloneHangar(hangar);
+  const weaponId = typeof id === 'string' ? id.trim() : '';
+  if (weaponId.length === 0) return next;
+  next.activeLoadout.startingWeapons = next.activeLoadout.startingWeapons.filter(
+    (weapon) => weapon !== weaponId,
+  );
+  // The war's starter is always owned by definition, so only its loadout
+  // slot is removed; every other fitted build is discarded with the fitting.
+  if (weaponId !== resolveStarterWeaponId(hangar)) {
+    next.unlockedWeapons = next.unlockedWeapons.filter(
+      (weapon) => weapon !== weaponId,
+    );
+  }
+  return next;
 }
 
 // ── Permanent upgrade rule (parent AH-0MWHW4ALS0039JFU) ──────────────────
@@ -816,9 +1303,14 @@ function isNonUpgradeablePowerUp(id: string): boolean {
 }
 
 /**
- * Whether the fleet owns a level-bearing kind: a hangar owned-set row for a
- * weapon or power-up (the power-up set is canonical, with a persisted
- * `powerUps` level row also implying ownership so no stored row is orphaned).
+ * Whether the fleet owns a level-bearing kind's **plan** — the permanent ability
+ * to build it (parent AH-0MX6S3ZQ1009CRMS AC4).
+ *
+ * Upgrades are admitted from plan ownership, not from a currently-built weapon:
+ * a build is spent by every sortie, but the plan (and its bought level) is
+ * permanent, so an owned plan whose build was consumed is still upgradable and
+ * can be re-fitted later. {@link ownsPlan} is the one predicate that encodes
+ * this (explicit plan record ∪ owned set ∪ level row ∪ the free starter).
  */
 function ownsUpgradeableKind(
   hangar: HangarState,
@@ -826,11 +1318,12 @@ function ownsUpgradeableKind(
   kind: 'weapon' | 'power-up',
   id: string,
 ): boolean {
-  if (kind === 'weapon') return hangar.unlockedWeapons.includes(id);
-  return (
-    (hangar.unlockedPowerUps ?? []).includes(id) ||
-    levels.powerUps.some((row) => row.id === id)
-  );
+  if (ownsPlan(hangar, id)) return true;
+  // A level snapshot row also implies the plan was bought, even when it has not
+  // been written back onto the hangar yet — the same row-implies-ownership rule
+  // the store's migration applies, so no stored row is orphaned.
+  const rows = kind === 'weapon' ? levels.weapons : levels.powerUps;
+  return rows.some((row) => row.id === id);
 }
 
 /** The current permanent level of a kind from its own row vocabulary (0 when absent/corrupt). */
@@ -1373,9 +1866,11 @@ export function equipLoadout(
  * removed from the owned sets. A battle spends **ownership only** — the
  * consumed ids' bought permanent level rows (`weaponLevels` / `powerUpLevels`)
  * are retained, so a re-buy comes back at the level the player paid for.
- * Everything the player did **not** fly survives, and the free starter kit
- * (`hull-1` plus `spread`) is never removed, so a battle can never soft-lock
- * the fleet (AH-0MVZJ6V1J001DA9D: an empty loadout is a legal deployment).
+ * Everything the player did **not** fly survives, and the free starter kit —
+ * `hull-1` plus the war's starter weapon (`resolveStarterWeaponId`, the legacy
+ * `spread` or this war's seed's draw) — is never removed, so a battle can never
+ * soft-lock the fleet (AH-0MVZJ6V1J001DA9D: an empty loadout is a legal
+ * deployment).
  *
  * The hangar is then reset to the starter kit — `activeHull` is the starter
  * hull and `activeLoadout` is empty — so the next deployment uses only the
@@ -1408,12 +1903,13 @@ export function consumeDeployedShip(
   if (hullId.length > 0 && hullId !== STARTER_HULL_ID) hullIds.add(hullId);
 
   const weaponIds = new Set<string>();
+  // The war's own starter (the legacy `spread` or the seed's draw) is the
+  // zero-cost floor of every fleet: it survives even when the player flew it.
+  const protectedStarter = resolveStarterWeaponId(hangar);
   for (const id of ship?.startingWeapons ?? []) {
     if (typeof id !== 'string') continue;
     const weaponId = id.trim();
-    // The starter weapon is the zero-cost floor of every fleet: it survives
-    // even when the player flew it.
-    if (weaponId.length > 0 && weaponId !== STARTER_WEAPON_ID) {
+    if (weaponId.length > 0 && weaponId !== protectedStarter) {
       weaponIds.add(weaponId);
     }
   }

@@ -331,9 +331,20 @@ shape is:
     "bossExplosions": 0,
     "playerExplosions": 0,
     "bosses": 0
-  }
+  },
+  "nearMisses": 3          // ADDITIVE OPTIONAL: near misses since the previous sample
 }
 ```
+
+**Near-miss measure (AH-0MX5BJWVE008B7W1).** The retired danger/graze
+multiplier's near-miss rule survives only as a **promo-recording signal**. Each
+sample may carry `nearMisses`, the number of near misses credited since the
+previous recorded sample. It is **additive and optional**: it is *not* one of
+the nine weighted categories, so it never changes `rawScore`, `intensity`, the
+`breakdown` shape or the header `categories` list. A series recorded before the
+field existed has no `nearMisses` key at all — a consumer must treat that as
+*absent data*, never as zero. The promo planner warns and skips a capture whose
+series has no near-miss samples rather than failing the whole arc.
 
 Because this lives inside the versioned telemetry envelope, the **schema
 version is already carried** by every record (`schemaVersion`, currently 1):
@@ -362,15 +373,18 @@ tolerant of partial runs and append-friendly:
 
 ```jsonc
 {"schemaVersion":1,"runSeed":123456789,"sampleRateHz":10,"categories":["playerBullets","enemyBullets","enemies","asteroids","drops","enemyExplosions","bossExplosions","playerExplosions","bosses"]}
-{"t":20,"tick":0,"rawScore":8.0,"intensity":0.21,"smoothed":0.21,"burstiness":0.0,"breakdown":{"playerBullets":3,"enemyBullets":0,"enemies":1,"asteroids":0,"drops":0,"enemyExplosions":0,"bossExplosions":0,"playerExplosions":0,"bosses":0}}
-{"t":1145,"tick":22,"rawScore":0.0,"intensity":0.31,"smoothed":0.24,"burstiness":0.07,"breakdown":{...}}
+{"t":20,"tick":0,"rawScore":8.0,"intensity":0.21,"smoothed":0.21,"burstiness":0.0,"breakdown":{"playerBullets":3,"enemyBullets":0,"enemies":1,"asteroids":0,"drops":0,"enemyExplosions":0,"bossExplosions":0,"playerExplosions":0,"bosses":0},"nearMisses":0}
+{"t":1145,"tick":22,"rawScore":0.0,"intensity":0.31,"smoothed":0.24,"burstiness":0.07,"breakdown":{...},"nearMisses":2}
 ```
 
 - **First line** is a self-describing header: `schemaVersion`, `runSeed`,
   `sampleRateHz`, and the ordered `categories` list (so a consumer can map
-  the breakdown without hard-coding it).
+  the breakdown without hard-coding it). The header is unchanged by the
+  near-miss field — the nine `categories` stay exactly as they were.
 - **Subsequent lines** are samples: `t` (ms since run start), `tick`
-  (zero-based simulation tick), the four scores, and the `breakdown`.
+  (zero-based simulation tick), the four scores, the `breakdown`, and — when
+  present — the additive optional `nearMisses` count (since the previous
+  sample).
 - **Schema version** is on the header **and** on every sample line, so a
   truncated file is still self-identifying.
 
@@ -485,34 +499,56 @@ The planner:
    the series' own cadence is treated as missing footage and breaks a run), so
    the planner's sample-index arithmetic and the fade quantisation below stay in
    real seconds (AH-0MX0Q680V00951NR);
-2. selects the **intensity arc** the promo is cut to — 10 s high → 7 s medium
-   → 7 s medium+ → 10 s very high — as the fewest non-overlapping windows that
-   reach each band's target, drawn longest-first across the pooled captures,
-   with every edge nudged (≤ 0.25 s) onto a local `smoothed` minimum so a cut
-   never lands mid-spike;
-3. compensates the inter-cut cross fade, so the **rendered** timeline reaches
-   the 34 s arc target rather than 34 s minus the overlaps; the compensation
-   is rounded **up** to the planner's sample grid (`sampleRateHz`, 10 Hz), so
-   an off-grid fade total renders at most one sample step (100 ms) longer than
-   34 s — never shorter; and
+2. selects the **intensity arc** the promo is cut to — 10 s high → 8 s medium
+   → 8 s medium+ → 10 s very high — as the fewest non-overlapping windows that
+   reach each band's target, with every edge nudged (≤ 0.25 s) onto a local
+   `smoothed` minimum so a cut never lands mid-spike. **Near misses drive the
+   choice** (AH-0MX5BJWVE008B7W1): a capture whose series has no near-miss
+   samples is warned about and skipped rather than failing the arc, and at
+   **each** window-selection opportunity a deterministic seeded bit picks one
+   of two strategies — **A** (the intensity band is authoritative and the
+   longest free run is taken; near-miss density only biases/tie-breaks) or
+   **C** (near-miss density decides inside the band, cutting the densest
+   slice). The seed is a fixed default (`DEFAULT_INTENSITY_ARC_CONFIG.seed`),
+   overridable with `--seed`, and recorded in the `.otio` metadata. The same
+   seed reproduces a byte-identical `.otio`; a different seed changes which
+   clips use A vs C. Each planned window records the strategy and its near-miss
+   density;
+3. joins consecutive cuts with a **dip-to-black** — 333 ms fade out, 250 ms
+   hold on pure black, 333 ms fade in (AH-0MX8097QJ005LUUV). `vidc` has no
+   native fade-to-black, so the document composes one from a pure-black filler
+   clip cross-faded on each side; the two fades overlap the filler, so the
+   junction consumes no gameplay footage (no fade compensation is applied) and
+   the holds extend the rendered timeline: 36 s of gameplay renders as ≈36.75 s,
+   within one 10 Hz sample step of the reported total; and
 4. writes the edit as an OpenTimelineIO 0.16.0 document,
    `<dir>/promo.otio`, which `vidc render --timeline` compiles.
 
 **Filling the arc from a fresh machine.** A corpus that cannot fill every band
 starts a **fill loop** (`fillIntensityArc` in `scripts/render-promo.mjs`)
-instead of failing outright: it records additional gameplay runs into `--dir`
-(programmatically through `scripts/capture-gameplay.mjs`'s exported
+instead of failing outright: it records additional **crafted promo scenarios**
+into `--dir` (programmatically through `scripts/capture-gameplay.mjs`'s exported
 `runCapture`, never by shelling out to `npm run capture`), re-plans after each
 batch of one run per missing band, and renders only once the arc is fillable.
+The loop records the hand-authored **promo catalogue** (dense fleets, high-tier
+tanks/phasers/raiders and spawned hordes, each flown by an aggressive curated
+bot preset) rather than the plain demo: a demo run starts on the weak
+early-game campaign and rarely sustains the arc's `very high` band, so the
+desired intensity seldom appears (the manual audit's finding). Rotating through
+the catalogue means dense scenes feed `high`/`very high` and the sparser
+movement showcases feed `medium`/`medium+`, covering the whole arc.
 A **missing or empty `--dir`** is treated the same way — every band short by its
 full target with no footage — so running `npm run capture:promo` on a fresh
 machine records instead of exiting with `Capture directory not found` or
 `No usable capture remains`. The first attempt's per-band lines read
 `needs 10s, longest available 0s` until footage arrives; the capture itself
 creates `--dir` and writes into it.
-The attempt is bounded by `--max-runs` (default 10) and `--max-wall-clock <ms>`
-(default 30 minutes); when either is spent the planner's own per-band
-`needs Xs, longest available Ys` error is printed and no render is spawned.
+The attempt is bounded by `--max-runs` (default 60) and `--max-wall-clock <ms>`
+(default 30 minutes); the run cap sits well above a normal fill so the earlier
+three-attempt exhaustion (a batch records one run per short band) cannot recur,
+and the wall-clock budget is the real guard. When either is spent the planner's
+own per-band `needs Xs, longest available Ys` error is printed and no render is
+spawned.
 Every attempt prints, per band, the required seconds, the longest available
 seconds and the deficit, taken verbatim from the shortfall entries. Recording is
 **additive** — each batch writes a fresh, collision-checked
@@ -527,7 +563,10 @@ tunes or disables it. The fill-loop flags bound *how much gameplay is recorded
 to reach* the arc; they do not select, tune or disable it. The bands,
 thresholds and targets live in one config
 object, `DEFAULT_INTENSITY_ARC_CONFIG` in `scripts/intensity-arc.mjs`, and are
-retuned by editing that object (a plain Node script, no rebuild).
+retuned by editing that object (a plain Node script, no rebuild). The retuned
+arc sets `minWindowSeconds` to `8` (no cut shorter than 8 s), the `medium` and
+`medium+` band targets to `8 s`, and the dip-to-black junction to `fadeSeconds`
+`0.333` / `holdSeconds` `0.25`.
 
 The artefacts and the join are unchanged; what matters here is that the series
 and anchor are **live inputs** again, not retained history. Two consequences
@@ -563,17 +602,23 @@ whole source and renders the file untrimmed; a zero in point has no other
 offline evidence of an edit, so the available range is also what keeps a window
 that starts at `t = 0` bounded.
 
-**Joins are declared `dissolve` transitions.** `vidc` does not consult
-`--fade-duration` for a document source, so a document that declares nothing —
-and worse, one that declares a zero-length `Cut` after each clip — renders hard
-cuts and discards the planner's fade compensation (the arc then overshoots by
-the compensation it added). The writer therefore emits one `dissolve` of
-`DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds` **between** consecutive clips, never
-after the last one (a trailing transition has no incoming clip and the reader
-rejects it), with `in_offset + out_offset` summing to the overlap the
-compensation assumes and any odd frame given to the incoming clip exactly as
-`vidc` splits it. A `fadeSeconds` of `0` emits no transitions at all, matching
-zero compensation.
+**Joins are a dip-to-black, declared in the document.** `vidc` does not
+consult `--fade-duration` for a document source, so a document that declares
+nothing — and worse, one that declares a zero-length `Cut` after each clip —
+renders hard cuts. The writer therefore emits, **between** consecutive clips,
+a `fade` of `DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds` (333 ms), a pure-black
+filler clip of `2 × fade + hold` frames, and a second `fade` (AH-0MX8097QJ005LUUV;
+structure proven by AH-0MX8091QB005Q5YC). The two fades overlap the filler,
+leaving `holdSeconds` (8 frames ≈ 267 ms at 30 fps) of untouched black on
+screen — the visible hold. Never after the last clip (a trailing transition has
+no incoming clip and the reader rejects it), and any odd fade frame goes to the
+incoming clip exactly as `vidc` splits it. The filler is trimmed from the
+packaged `public/assets/promo/black-filler.webm` (10 s, no audio), which
+`capture:promo` copies next to the document because every `.otio` `target_url`
+is a bare basename; the project owns no ffmpeg logic, so the asset is committed
+and regenerated only by hand (`public/assets/promo/README.md`). A
+`fadeSeconds` of `0` with `holdSeconds` of `0` emits no junction at all (a
+hard cut).
 
 **Validating the document with `vidc`.** `vidc inspect <file>.otio` and
 `vidc compile <file>.otio` report the clips, their bounded durations and the
@@ -583,6 +628,13 @@ command — it builds a document from a directory of clips — so it is not the
 validator.)
 
 ### 7.5.2 Acceptance record — the rendered arc (AH-0MWPD518W004Z24Q)
+
+> **Historical (pre-retune).** This section retains the 2026-12-02 measurement
+> of the earlier 10/7/7/10 s arc joined by a 300 ms cross-fade (34.3 s). The
+> current arc raised the cut floor to 8 s and replaced the cross-fade with the
+> dip-to-black (AH-0MX8094H3008GET6 / AH-0MX8097QJ005LUUV), so it is now
+> 10/8/8/10 s of gameplay rendering ≈36.75 s; the numbers below are kept as the
+> record of that superseded configuration.
 
 Measured on 2026-12-02 against the `capture-output/` corpus (91 raw clips, 35 of
 them with a series, 35 `.seekable.webm` remuxes) with `vidc` built from

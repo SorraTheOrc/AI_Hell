@@ -6,10 +6,12 @@
  * recorded action-intensity series, joins series time to video time through the
  * §7.5 anchor, owns the **single** band/target config object the promo arc is
  * planned from, and turns that corpus into the ordered, non-overlapping
- * footage windows of the arc (`planIntensityArc`) with the inter-window fade
- * overlap compensated — rounded up to the planner's sample grid — so the
- * **rendered** timeline delivers the 34 s arc (at most one sample step longer
- * for an off-grid fade).
+ * footage windows of the arc (`planIntensityArc`), and it owns the junction
+ * model the writer composes: a dip-to-black (fade out → hold pure black → fade
+ * in). The junction's two fades overlap the **black filler clip**, never the
+ * gameplay clips, so a fade consumes no gameplay footage; only the hold extends
+ * the rendered timeline. `planTotals` reports the timeline length the emitted
+ * document actually renders (AH-0MX8097QJ005LUUV).
  * `.otio` emission is the following slice; it consumes the plan and the totals
  * here (in particular `planTotals`) rather than re-deriving anything.
  *
@@ -83,7 +85,7 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
  * (`docs/dev/action-intensity.md` §6.6's knob-object pattern, extended to the
  * planner). Thresholds are calibrated from the 35 recorded series in
  * `capture-output` (parent item "Band definitions"), not guesses; the targets
- * are the 7/7/10/10 s arc.
+ * are the 10/8/8/10 s arc.
  *
  * **This object is the only place the arc is defined.** There is no CLI flag
  * or spec parser: retune by editing this object (a plain Node script, no
@@ -96,33 +98,46 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
  * | Band        | Threshold        | Target |
  * |-------------|------------------|--------|
  * | `high`      | `0.65 ≤ I < 0.75`| 10 s   |
- * | `medium`    | `0.40 ≤ I < 0.55`| 7 s    |
- * | `medium+`   | `0.55 ≤ I < 0.65`| 7 s    |
+ * | `medium`    | `0.40 ≤ I < 0.55`| 8 s    |
+ * | `medium+`   | `0.55 ≤ I < 0.65`| 8 s    |
  * | `very high` | `I ≥ 0.75`       | 10 s   |
  *
- * `fadeSeconds: 0.3` mirrors `vidc`'s `DEFAULT_FADE_DURATION_MS` (300 ms), the
- * only softening mechanism available today (document transitions are not
- * rendered yet: VC-0MWNW4SPX002J2SE / VC-0MWNW4T81005YFBJ). `sampleRateHz: 10`
- * matches the recorded series cadence (§6.5).
+ * `fadeSeconds: 0.333` and `holdSeconds: 0.25` describe one **dip-to-black**
+ * junction: a 333 ms fade out, a 250 ms hold on pure black and a 333 ms fade in
+ * (AH-0MX8097QJ005LUUV). `vidc` has no native dip-to-black, so `otio-write.mjs`
+ * composes it from a pure-black filler clip cross-faded on each side; the two
+ * fades overlap the filler, leaving the hold of untouched black on screen. A
+ * junction therefore *adds* its hold to the rendered timeline instead of
+ * consuming gameplay footage. `sampleRateHz: 10` matches the recorded series
+ * cadence (§6.5).
  *
  * `edgeNudgeSeconds: 0.25` bounds the cut-placement nudge: a window edge may
  * move at most this far (2.5 samples at 10 Hz) to land on a local `smoothed`
  * minimum instead of cutting mid-spike (parent item assumption 2). The bound
  * is small enough that a cut never strays into another band's footage.
  *
+ * `seed: 20261201` is the fixed default for the per-selection A/C strategy
+ * choice (AH-0MX5BJWVE008B7W1 Q3): at each window selection a deterministic
+ * seeded bit picks strategy **A** (intensity band authoritative, near-miss
+ * density biases/tie-breaks) or **C** (near-miss density decides inside the
+ * band). The seed is overridable (`render-promo --seed`) and recorded in the
+ * `.otio` metadata, so an edit is auditable and reproducible.
+ *
  * @type {IntensityArcConfig}
  */
 export const DEFAULT_INTENSITY_ARC_CONFIG = Object.freeze({
   bands: Object.freeze([
     Object.freeze({ name: 'high', min: 0.65, max: 0.75, targetSeconds: 10 }),
-    Object.freeze({ name: 'medium', min: 0.4, max: 0.55, targetSeconds: 7 }),
-    Object.freeze({ name: 'medium+', min: 0.55, max: 0.65, targetSeconds: 7 }),
+    Object.freeze({ name: 'medium', min: 0.4, max: 0.55, targetSeconds: 8 }),
+    Object.freeze({ name: 'medium+', min: 0.55, max: 0.65, targetSeconds: 8 }),
     Object.freeze({ name: 'very high', min: 0.75, max: null, targetSeconds: 10 }),
   ]),
-  minWindowSeconds: 1.0,
-  fadeSeconds: 0.3,
+  minWindowSeconds: 8,
+  fadeSeconds: 0.333,
+  holdSeconds: 0.25,
   sampleRateHz: 10,
   edgeNudgeSeconds: 0.25,
+  seed: 20261201,
 });
 
 /**
@@ -187,6 +202,34 @@ export function bandContains(band, intensity) {
 }
 
 /**
+ * The near-miss count carried by one recorded sample, or `undefined` when the
+ * series predates the field. Per-interval (since the previous sample), so a
+ * window's near-miss density is the sum over its samples
+ * (AH-0MX5BJWVE008B7W1).
+ *
+ * @param {{ nearMisses?: unknown }} sample
+ * @returns {number | undefined}
+ */
+export function sampleNearMisses(sample) {
+  const value = Number(sample?.nearMisses);
+  return Number.isFinite(value) ? Math.max(0, value) : undefined;
+}
+
+/**
+ * True when at least one sample carries a usable near-miss count. A series
+ * with none is reported as absent and skipped at ingest rather than treated
+ * as zero density (AH-0MX5BJWVE008B7W1).
+ *
+ * @param {ReadonlyArray<{ nearMisses?: unknown }>} samples
+ * @returns {boolean}
+ */
+export function hasNearMissSamples(samples) {
+  return (Array.isArray(samples) ? samples : []).some(
+    (sample) => sampleNearMisses(sample) !== undefined,
+  );
+}
+
+/**
  * Maps series time (`t`, ms since run start) onto the WebM playback timeline
  * exactly as `docs/dev/action-intensity.md` §7.5 documents:
  *
@@ -225,7 +268,7 @@ export function videoTimeMs(t, offsetMs) {
  *
  * - **unknown band name** — a name outside {@link INTENSITY_ARC_BAND_ORDER};
  * - **non-positive duration** — `targetSeconds`, `minWindowSeconds` or
- *   `sampleRateHz` ≤ 0 (or a negative `fadeSeconds`);
+ *   `sampleRateHz` ≤ 0 (or a negative `fadeSeconds` / `holdSeconds`);
  * - **unordered arc** — the bands are not in arc order, or their threshold
  *   ranges are not a contiguous partition of the intensity domain.
  *
@@ -235,10 +278,10 @@ export function videoTimeMs(t, offsetMs) {
 export function validateIntensityArcConfig(config) {
   if (!config || typeof config !== 'object') {
     throw new IntensityArcConfigError(
-      'Intensity arc config must be an object with `bands`, `minWindowSeconds`, `fadeSeconds` and `sampleRateHz`.',
+      'Intensity arc config must be an object with `bands`, `minWindowSeconds`, `fadeSeconds`, `holdSeconds` and `sampleRateHz`.',
     );
   }
-  const { bands, minWindowSeconds, fadeSeconds, sampleRateHz } =
+  const { bands, minWindowSeconds, fadeSeconds, holdSeconds, sampleRateHz } =
     /** @type {IntensityArcConfig} */ (config);
 
   if (!Array.isArray(bands) || bands.length !== INTENSITY_ARC_BAND_ORDER.length) {
@@ -327,6 +370,11 @@ export function validateIntensityArcConfig(config) {
       `Intensity arc config.fadeSeconds must be a non-negative, finite number (got ${JSON.stringify(fadeSeconds)}).`,
     );
   }
+  if (!Number.isFinite(holdSeconds) || holdSeconds < 0) {
+    throw new IntensityArcConfigError(
+      `Intensity arc config.holdSeconds must be a non-negative, finite number (got ${JSON.stringify(holdSeconds)}).`,
+    );
+  }
   if (!Number.isFinite(sampleRateHz) || sampleRateHz <= 0) {
     throw new IntensityArcConfigError(
       `Intensity arc config.sampleRateHz must be a positive, finite number (got ${JSON.stringify(sampleRateHz)}).`,
@@ -336,6 +384,12 @@ export function validateIntensityArcConfig(config) {
   if (!Number.isFinite(edgeNudgeSeconds) || edgeNudgeSeconds < 0) {
     throw new IntensityArcConfigError(
       `Intensity arc config.edgeNudgeSeconds must be a non-negative, finite number (got ${JSON.stringify(edgeNudgeSeconds)}).`,
+    );
+  }
+  const seed = /** @type {IntensityArcConfig} */ (config).seed;
+  if (!Number.isSafeInteger(seed)) {
+    throw new IntensityArcConfigError(
+      `Intensity arc config.seed must be a safe integer (got ${JSON.stringify(seed)}); it drives the deterministic per-selection A/C strategy choice.`,
     );
   }
 
@@ -424,9 +478,9 @@ function defaultWarn(message) {
  * point is emitted out of band (intensity 0) so a run still breaks rather than
  * inventing action across a hole.
  *
- * @param {ReadonlyArray<{ t: number, intensity: number, smoothed?: number }>} samples
+ * @param {ReadonlyArray<{ t: number, intensity: number, smoothed?: number, nearMisses?: number }>} samples
  * @param {number} sampleRateHz
- * @returns {Array<{ t: number, intensity: number, smoothed: number }>}
+ * @returns {Array<{ t: number, intensity: number, smoothed: number, nearMisses?: number }>}
  */
 function resampleSeries(samples, sampleRateHz) {
   const stepMs = 1000 / sampleRateHz;
@@ -442,6 +496,9 @@ function resampleSeries(samples, sampleRateHz) {
       smoothed: Number.isFinite(Number(sample?.smoothed))
         ? Number(sample.smoothed)
         : Number(sample.intensity),
+      nearMisses: Number.isFinite(Number(sample?.nearMisses))
+        ? Number(sample.nearMisses)
+        : undefined,
     }))
     .sort((left, right) => left.t - right.t);
   if (ordered.length === 0) return [];
@@ -452,7 +509,7 @@ function resampleSeries(samples, sampleRateHz) {
   const endT = ordered[ordered.length - 1].t;
   const count = Math.floor((endT - startT) / stepMs) + 1;
 
-  /** @type {Array<{ t: number, intensity: number, smoothed: number }>} */
+  /** @type {Array<{ t: number, intensity: number, smoothed: number, nearMisses?: number }>} */
   const grid = [];
   let index = 0;
   for (let step = 0; step < count; step += 1) {
@@ -466,10 +523,14 @@ function resampleSeries(samples, sampleRateHz) {
     }
     const span = right.t - left.t;
     const fraction = span > 0 ? (t - left.t) / span : 0;
+    // Near misses are a per-interval count, so they are carried from the
+    // nearest (lower) sample rather than interpolated; a missing value stays
+    // absent on the grid point.
     grid.push({
       t,
       intensity: left.intensity + (right.intensity - left.intensity) * fraction,
       smoothed: left.smoothed + (right.smoothed - left.smoothed) * fraction,
+      ...(left.nearMisses !== undefined ? { nearMisses: left.nearMisses } : {}),
     });
   }
   return grid;
@@ -556,6 +617,16 @@ export function loadIntensityCorpus(candidates, options = {}) {
     );
     if (samples.length === 0) {
       skip('sample-less', `series ${seriesFileName} has no sample with a usable intensity.`);
+      continue;
+    }
+    // Near misses are the promo editing signal: a capture recorded before the
+    // field existed cannot feed it, so warn and skip it rather than fail the
+    // whole arc (AH-0MX5BJWVE008B7W1).
+    if (!hasNearMissSamples(samples)) {
+      skip(
+        'missing-near-miss',
+        `series ${seriesFileName} has no near-miss samples (recorded before the near-miss signal); re-capture with current telemetry to use it in promo planning.`,
+      );
       continue;
     }
     const captureRate = Number.isFinite(parsed.header?.sampleRateHz)
@@ -814,7 +885,7 @@ function compareClipNaturalOrder(a, b) {
  * @param {IntensityArcCapture} capture
  * @param {IntensityArcBand} band
  * @param {number} sampleRateHz
- * @returns {Array<{ samples: Array<{ seconds: number, smoothed: number }>, durationSeconds: number }>}
+ * @returns {Array<{ samples: Array<{ seconds: number, smoothed: number, nearMisses: number }>, durationSeconds: number }>}
  */
 function captureBandRuns(capture, band, sampleRateHz) {
   const stepSeconds = 1 / sampleRateHz;
@@ -840,13 +911,14 @@ function captureBandRuns(capture, band, sampleRateHz) {
       smoothed: Number.isFinite(Number(sample?.smoothed))
         ? Number(sample?.smoothed)
         : Number(sample?.intensity),
+      nearMisses: sampleNearMisses(sample) ?? 0,
     }))
     .filter((sample) => Number.isFinite(sample.seriesMs))
     .sort((left, right) => left.seriesMs - right.seriesMs);
 
-  /** @type {Array<{ samples: Array<{ seconds: number, smoothed: number }>, durationSeconds: number }>} */
+  /** @type {Array<{ samples: Array<{ seconds: number, smoothed: number, nearMisses: number }>, durationSeconds: number }>} */
   const runs = [];
-  /** @type {Array<{ seconds: number, smoothed: number }>} */
+  /** @type {Array<{ seconds: number, smoothed: number, nearMisses: number }>} */
   let current = [];
 
   const closeRun = () => {
@@ -874,7 +946,7 @@ function captureBandRuns(capture, band, sampleRateHz) {
       // A gap between samples means the band was not continuously present.
       closeRun();
     }
-    current.push({ seconds, smoothed: sample.smoothed });
+    current.push({ seconds, smoothed: sample.smoothed, nearMisses: sample.nearMisses });
   }
   closeRun();
 
@@ -950,6 +1022,12 @@ function pickSmoothedMinimum(samples, indices, originalSeconds) {
  * `config.edgeNudgeSeconds`, keeping the window inside its own run piece and no
  * shorter than `config.minWindowSeconds`.
  *
+ * A window at the floor can still slide forward when its own run has room: the
+ * forward start bound is derived from the furthest end the nudge may reach
+ * (`maxEndIndex`), so the end can follow the start and the window stays at
+ * least the floor long. This keeps the cut-placement guard meaningful for a
+ * window whose target equals the floor (the `medium` / `medium+` bands).
+ *
  * The nudge is bounded to the same contiguous in-band run, so it can never
  * overlap another window, leave the band, or change the window's source clip.
  *
@@ -978,10 +1056,12 @@ function nudgeWindowEdges(window, config) {
   let endIndex = window.endIndex;
 
   const startCandidates = [];
+  // The furthest end this nudge may reach; a forward start is only legal when
+  // the end can follow it and still keep the window at least the floor long.
+  const maxEndIndex = Math.min(endIndex + nudgeSamples, window.pieceEndIndex);
   const latestStart = Math.min(
     startIndex + nudgeSamples,
-    endIndex - (minSamples - 1),
-    window.pieceEndIndex,
+    maxEndIndex - (minSamples - 1),
   );
   for (
     let index = Math.max(window.pieceStartIndex, startIndex - nudgeSamples);
@@ -1000,7 +1080,7 @@ function nudgeWindowEdges(window, config) {
     startIndex + (minSamples - 1),
     window.pieceStartIndex,
   );
-  const latestEnd = Math.min(endIndex + nudgeSamples, window.pieceEndIndex);
+  const latestEnd = maxEndIndex;
   for (let index = earliestEnd; index <= latestEnd; index += 1) {
     endCandidates.push(index);
   }
@@ -1012,9 +1092,93 @@ function nudgeWindowEdges(window, config) {
 }
 
 /**
- * Selects the footage windows for **one** band: the fewest windows reaching the
- * band's target, drawn from the longest free runs first, each window at least
- * `config.minWindowSeconds` long.
+ * The deterministic seeded strategy choice for one selection opportunity
+ * (AH-0MX5BJWVE008B7W1 Q3): **A** (intensity band authoritative, near-miss
+ * density biases/tie-breaks) or **C** (near-miss density decides inside the
+ * band). A pure 32-bit hash of `(seed, opportunity)` — no RNG state, no clock —
+ * so the same seed and opportunity always choose the same strategy and a
+ * double run is byte-identical.
+ *
+ * @param {number} seed
+ * @param {number} opportunity — zero-based window-selection index.
+ * @returns {'A' | 'C'}
+ */
+export function selectionStrategy(seed, opportunity) {
+  let x = (Math.trunc(seed) >>> 0) ^ Math.imul((opportunity + 1) >>> 0, 0x9e3779b1);
+  x = Math.imul(x ^ (x >>> 16), 0x21f0aaad);
+  x = Math.imul(x ^ (x >>> 15), 0x735a2d97);
+  x = (x ^ (x >>> 15)) >>> 0;
+  return (x & 1) === 1 ? 'C' : 'A';
+}
+
+/**
+ * The near-miss density of one run slice: total near misses per second across
+ * `[startIndex, endIndex]` inclusive (0 when the slice has no duration).
+ *
+ * @param {{ samples: ReadonlyArray<{ seconds: number, nearMisses?: number }> }} run
+ * @param {number} startIndex
+ * @param {number} endIndex
+ * @param {number} stepSeconds
+ * @returns {number}
+ */
+function sliceNearMissDensity(run, startIndex, endIndex, stepSeconds) {
+  let total = 0;
+  for (let index = startIndex; index <= endIndex; index += 1) {
+    total += run.samples[index].nearMisses ?? 0;
+  }
+  const spanSeconds =
+    run.samples[endIndex].seconds - run.samples[startIndex].seconds + stepSeconds;
+  return spanSeconds > 0 ? total / spanSeconds : 0;
+}
+
+/**
+ * The start index of the densest `takeSamples`-length slice inside
+ * `[pieceStartIndex, pieceEndIndex]` (ties resolve to the earliest). Strategy
+ * **C** uses this so near-miss density decides where the cut lands inside the
+ * intensity band (AH-0MX5BJWVE008B7W1).
+ *
+ * @param {{ samples: ReadonlyArray<{ nearMisses?: number }> }} run
+ * @param {number} pieceStartIndex
+ * @param {number} pieceEndIndex
+ * @param {number} takeSamples
+ * @returns {number}
+ */
+function densestStartIndex(run, pieceStartIndex, pieceEndIndex, takeSamples) {
+  const available = pieceEndIndex - pieceStartIndex + 1;
+  const take = Math.min(Math.max(1, takeSamples), available);
+  if (take >= available) return pieceStartIndex;
+
+  let bestSum = 0;
+  for (let index = pieceStartIndex; index < pieceStartIndex + take; index += 1) {
+    bestSum += run.samples[index].nearMisses ?? 0;
+  }
+  let bestStart = pieceStartIndex;
+  let windowSum = bestSum;
+  for (
+    let start = pieceStartIndex + 1;
+    start + take - 1 <= pieceEndIndex;
+    start += 1
+  ) {
+    windowSum -= run.samples[start - 1].nearMisses ?? 0;
+    windowSum += run.samples[start + take - 1].nearMisses ?? 0;
+    if (windowSum > bestSum + TIME_EPSILON) {
+      bestSum = windowSum;
+      bestStart = start;
+    }
+  }
+  return bestStart;
+}
+
+/**
+ * Selects the footage windows for **one** band, applying the per-selection A/C
+ * strategy choice (AH-0MX5BJWVE008B7W1).
+ *
+ * At each window-selection opportunity a seeded bit chooses:
+ *
+ * - **A** — the intensity band is authoritative: take the longest free piece
+ *   first (fewest windows), using near-miss density only to bias/tie-break;
+ * - **C** — near-miss density decides inside the band: pick the piece whose
+ *   best `takeSamples` slice is densest, and cut that densest slice.
  *
  * Runs come from every capture in the corpus (pooling), in clip natural order,
  * and whatever a window occupies is recorded in `consumedByKey`, so no later
@@ -1027,9 +1191,10 @@ function nudgeWindowEdges(window, config) {
  * @param {ReadonlyArray<{ key: string, capture: IntensityArcCapture }>} orderedCorpus
  * @param {Map<string, Array<[number, number]>>} consumedByKey — inclusive index pairs per capture key.
  * @param {IntensityArcConfig} config
+ * @param {{ opportunity: number }} selectionState — shared, mutable strategy counter.
  * @returns {{ windows: Array<any>, shortfall: BandAvailability | null }}
  */
-function selectBandWindows(band, orderedCorpus, consumedByKey, config) {
+function selectBandWindows(band, orderedCorpus, consumedByKey, config, selectionState) {
   const stepSeconds = 1 / config.sampleRateHz;
   const minSamples = Math.max(1, Math.round(config.minWindowSeconds * config.sampleRateHz));
 
@@ -1075,50 +1240,77 @@ function selectBandWindows(band, orderedCorpus, consumedByKey, config) {
     return { windows: [], shortfall };
   }
 
-  // Fewest windows: longest free piece first; ties by clip natural order then
-  // earliest start. `candidates` is built in natural order, so the index in
-  // that array is the deterministic tie-breaker.
-  const ordered = candidates
-    .map((candidate, order) => ({ candidate, order }))
-    .sort((left, right) => {
-      const delta = right.candidate.durationSeconds - left.candidate.durationSeconds;
-      if (Math.abs(delta) > TIME_EPSILON) return delta;
-      return left.order - right.order;
-    })
-    .map((entry) => entry.candidate);
+  // Candidate order in the build (clip natural order) is the deterministic
+  // final tie-breaker.
+  /** @type {Array<{ candidate: any, order: number }>} */
+  const remainingCandidates = candidates.map((candidate, order) => ({ candidate, order }));
 
   /** @type {Array<any>} */
   const windows = [];
   let remainingSeconds = band.targetSeconds;
-  for (const candidate of ordered) {
-    if (remainingSeconds <= TIME_EPSILON) break;
-    const availableSamples = candidate.pieceEndIndex - candidate.pieceStartIndex + 1;
+  while (remainingSeconds > TIME_EPSILON && remainingCandidates.length > 0) {
+    const opportunity = selectionState.opportunity;
+    selectionState.opportunity += 1;
+    const strategy = selectionStrategy(config.seed, opportunity);
+
     const wantedSamples = Math.max(1, Math.round(remainingSeconds * config.sampleRateHz));
-    let takeSamples = Math.min(availableSamples, wantedSamples);
-    if (takeSamples < minSamples) {
-      // A short remainder cannot stand alone: over-deliver to the minimum
-      // window length from this piece instead of emitting a stub window.
-      takeSamples = Math.min(availableSamples, minSamples);
-    }
-    const startIndex = candidate.pieceStartIndex;
-    const endIndex = startIndex + takeSamples - 1;
+    const annotated = remainingCandidates.map((entry) => {
+      const candidate = entry.candidate;
+      const availableSamples = candidate.pieceEndIndex - candidate.pieceStartIndex + 1;
+      let takeSamples = Math.min(availableSamples, wantedSamples);
+      if (takeSamples < minSamples) {
+        // A short remainder cannot stand alone: over-deliver to the minimum
+        // window length from this piece instead of emitting a stub window.
+        takeSamples = Math.min(availableSamples, minSamples);
+      }
+      // Strategy C cuts the densest slice; A cuts from the piece start.
+      const startIndex =
+        strategy === 'C'
+          ? densestStartIndex(candidate.run, candidate.pieceStartIndex, candidate.pieceEndIndex, takeSamples)
+          : candidate.pieceStartIndex;
+      const endIndex = startIndex + takeSamples - 1;
+      const density = sliceNearMissDensity(candidate.run, startIndex, endIndex, stepSeconds);
+      const durationSeconds = roundSeconds(
+        candidate.run.samples[endIndex].seconds - candidate.run.samples[startIndex].seconds + stepSeconds,
+      );
+      return { entry, candidate, startIndex, endIndex, density, durationSeconds };
+    });
+
+    annotated.sort((left, right) => {
+      if (strategy === 'C') {
+        const densityDelta = right.density - left.density;
+        if (Math.abs(densityDelta) > TIME_EPSILON) return densityDelta;
+      }
+      const durationDelta = right.durationSeconds - left.durationSeconds;
+      if (Math.abs(durationDelta) > TIME_EPSILON) return durationDelta;
+      if (strategy === 'A') {
+        const densityDelta = right.density - left.density;
+        if (Math.abs(densityDelta) > TIME_EPSILON) return densityDelta;
+      }
+      return left.entry.order - right.entry.order;
+    });
+
+    const chosen = annotated[0];
+    const chosenIndex = remainingCandidates.findIndex(
+      (entry) => entry.order === chosen.entry.order,
+    );
+    if (chosenIndex >= 0) remainingCandidates.splice(chosenIndex, 1);
+
     windows.push({
       band: band.name,
-      key: candidate.key,
-      capture: candidate.capture,
-      run: candidate.run,
-      pieceStartIndex: candidate.pieceStartIndex,
-      pieceEndIndex: candidate.pieceEndIndex,
-      startIndex,
-      endIndex,
+      key: chosen.candidate.key,
+      capture: chosen.candidate.capture,
+      run: chosen.candidate.run,
+      pieceStartIndex: chosen.candidate.pieceStartIndex,
+      pieceEndIndex: chosen.candidate.pieceEndIndex,
+      startIndex: chosen.startIndex,
+      endIndex: chosen.endIndex,
+      strategy,
     });
-    remainingSeconds -=
-      candidate.run.samples[endIndex].seconds -
-      candidate.run.samples[startIndex].seconds +
-      stepSeconds;
-    const consumedKey = `${candidate.key}|${band.name}`;
+    remainingSeconds -= chosen.durationSeconds;
+    const consumedKey = `${chosen.candidate.key}|${band.name}`;
     const consumed = consumedByKey.get(consumedKey) ?? [];
-    consumed.push([startIndex, endIndex]);
+    consumed.push([chosen.startIndex, chosen.endIndex]);
     consumedByKey.set(consumedKey, consumed);
   }
 
@@ -1168,127 +1360,60 @@ function captureFootageSeconds(capture) {
 }
 
 /**
- * Grows one window by up to `amountSeconds` of extra footage, **end edge
- * first**, staying inside its own run piece (so it can never overlap another
- * window or leave the band).
+ * One dip-to-black junction's structure, in seconds.
  *
- * @returns {number} the footage actually added, in seconds.
+ * A junction is `fadeSeconds` out → `holdSeconds` on pure black → `fadeSeconds`
+ * in. `vidc` has no native dip-to-black, so the writer realises it as a pure
+ * black filler clip whose two edge fades overlap the neighbouring transition
+ * regions; the filler's remaining, untouched span is the hold.
+ *
+ * The **net** effect on the rendered timeline is `+ holdSeconds` per junction:
+ * the two fades consume `2 × fadeSeconds` of the filler, and the filler is
+ * `2 × fadeSeconds + holdSeconds` long. The gameplay clips on either side are
+ * untouched, so a fade never eats footage the planner selected.
+ *
+ * @param {IntensityArcConfig} [config]
+ * @returns {{ fadeSeconds: number, holdSeconds: number, fillerSeconds: number }}
  */
-function growWindowBy(window, amountSeconds, sampleRateHz) {
-  const stepSeconds = 1 / sampleRateHz;
-  let remaining = amountSeconds;
-  let grew = 0;
-
-  const endRoomSamples = window.pieceEndIndex - window.endIndex;
-  if (endRoomSamples > 0 && remaining > TIME_EPSILON) {
-    const takeSamples = Math.min(
-      endRoomSamples,
-      Math.max(0, Math.floor((remaining + TIME_EPSILON) / stepSeconds)),
-    );
-    if (takeSamples > 0) {
-      const before = window.run.samples[window.endIndex].seconds;
-      window.endIndex += takeSamples;
-      const added = window.run.samples[window.endIndex].seconds - before;
-      grew += added;
-      remaining -= added;
-    }
-  }
-
-  const startRoomSamples = window.startIndex - window.pieceStartIndex;
-  if (startRoomSamples > 0 && remaining > TIME_EPSILON) {
-    const takeSamples = Math.min(
-      startRoomSamples,
-      Math.max(0, Math.floor((remaining + TIME_EPSILON) / stepSeconds)),
-    );
-    if (takeSamples > 0) {
-      const before = window.run.samples[window.startIndex].seconds;
-      window.startIndex -= takeSamples;
-      const added = before - window.run.samples[window.startIndex].seconds;
-      grew += added;
-      remaining -= added;
-    }
-  }
-
-  return grew;
+export function dipToBlackJunction(config = DEFAULT_INTENSITY_ARC_CONFIG) {
+  const fadeSeconds = Number(config.fadeSeconds) || 0;
+  const holdSeconds = Number(config.holdSeconds) || 0;
+  return {
+    fadeSeconds,
+    holdSeconds,
+    fillerSeconds: 2 * fadeSeconds + holdSeconds,
+  };
 }
 
 /**
- * Rounds a seconds value **up** to the nearest whole sample step.
+ * The rendered timeline length of `footageSeconds` cut into `windowCount`
+ * windows joined by dip-to-black junctions.
  *
- * The planner can only grow windows in whole samples, so a compensation demand
- * that is not a whole number of steps must be absorbed by rounding the demand
- * up — never by delivering a shorter arc (AH-0MWXJKONT0059CT6).  The epsilon
- * matters: an on-grid total such as 3 × 0.4 s evaluates to `1.2000000000000002`,
- * whose quotient would otherwise round up to 13 samples; subtracting the
- * module's time epsilon snaps it back to 12 while a genuine sub-step residual
- * still rounds up.
+ * `n` windows have `n − 1` junctions. Each contributes its black filler
+ * (`2 × fade + hold`) and loses its two fade overlaps (`2 × fade`), so the
+ * rendered timeline is the footage **plus** the holds:
  *
- * @param {number} seconds
- * @param {number} stepSeconds
- * @returns {number} the smallest whole number of sample steps that covers
- *   `seconds`.
+ *     rendered = footage + (n − 1) × holdSeconds
+ *
+ * There is deliberately no footage compensation: the junction no longer
+ * consumes gameplay footage, so growing the windows to compensate a fade would
+ * overshoot the arc (AH-0MX8097QJ005LUUV). The hold is not on the planner's
+ * 10 Hz sample grid, so the rendered total can sit up to one hold per junction
+ * off the band-target sum — well inside the one-sample-step acceptance
+ * tolerance.
+ *
+ * @param {number} footageSeconds
+ * @param {number} windowCount
+ * @param {IntensityArcConfig} [config]
+ * @returns {number}
  */
-function roundUpToSampleGrid(seconds, stepSeconds) {
-  const samples = Math.ceil((seconds - TIME_EPSILON) / stepSeconds);
-  return Math.max(seconds, samples * stepSeconds);
-}
-
-/**
- * Distributes the inter-window fade overlap across the planned windows so the
- * **rendered** timeline delivers the arc's targets.
- *
- * `vidc` cross-fades consecutive clips, so `n` windows render
- * `Σ durations − (n − 1) × fadeSeconds` seconds (parent item assumption 3).
- * The planner therefore adds *at least* `(n − 1) × fadeSeconds` of footage:
- * the compensation demand is quantised up to the nearest whole sample step
- * (derived from `config.sampleRateHz`), so a fade whose total overlap is off
- * the sample grid is rounded up to the next step — the planner never delivers
- * a quieter (shorter) arc.  The extra footage is shared evenly, in arc order,
- * by growing each window into the slack of its own contiguous in-band run
- * (end edge first).
- *
- * @returns {number} the extra footage the plan could not accommodate (0 when
- *   the compensation was applied in full).
- */
-function compensateFadeOverlap(windows, config) {
-  const extraSeconds = Math.max(0, (windows.length - 1) * config.fadeSeconds);
-  if (extraSeconds <= TIME_EPSILON) return 0;
-
-  const stepSeconds = 1 / config.sampleRateHz;
-  // Quantise the demand up to the sample grid so the loop never drops a
-  // sub-step remainder (AH-0MWXJKONT0059CT6).  The planner can only absorb
-  // whole sample steps, so any fractional remainder must be absorbed by
-  // rounding the *demand* up — never by delivering less than the target arc.
-  const roundedCompensation = roundUpToSampleGrid(extraSeconds, stepSeconds);
-  let remaining = roundedCompensation;
-  // One sample per window per pass, so the extra footage is shared evenly in
-  // arc order (an uneven remainder lands on the earlier bands). The pass bound
-  // is the sample count needed plus a window's worth of no-progress passes.
-  const maxPasses = Math.ceil(roundedCompensation / stepSeconds) + windows.length + 8;
-  let passes = 0;
-  while (remaining > TIME_EPSILON && passes < maxPasses) {
-    passes += 1;
-    let progressed = false;
-    for (const window of windows) {
-      if (remaining <= TIME_EPSILON) break;
-      const added = growWindowBy(
-        window,
-        Math.min(remaining, stepSeconds),
-        config.sampleRateHz,
-      );
-      if (added > TIME_EPSILON) {
-        remaining -= added;
-        progressed = true;
-      }
-    }
-    if (!progressed) break;
-  }
-  return remaining > TIME_EPSILON ? remaining : 0;
-}
-
-/** The arc's rendered total, in seconds: the sum of every band target. */
-function planTargetSeconds(config) {
-  return config.bands.reduce((total, band) => total + band.targetSeconds, 0);
+export function renderedTimelineSeconds(
+  footageSeconds,
+  windowCount,
+  config = DEFAULT_INTENSITY_ARC_CONFIG,
+) {
+  const junctions = Math.max(0, Number(windowCount) - 1);
+  return footageSeconds + junctions * dipToBlackJunction(config).holdSeconds;
 }
 
 /**
@@ -1303,14 +1428,9 @@ function roundSeconds(value) {
   return Math.round(Number(value) * 1e6) / 1e6;
 }
 
-/** Round-trip formatting used only in shortfall messages. */
-function formatSeconds(value) {
-  return `${Number(value).toFixed(3)}s`;
-}
-
 /**
  * Plans the promo's intensity arc: the ordered, non-overlapping footage windows
- * that deliver **10 s high → 7 s medium → 7 s medium+ → 10 s very high** on the
+ * that deliver **10 s high → 8 s medium → 8 s medium+ → 10 s very high** on the
  * rendered timeline.
  *
  * Selection rules (parent item AC3):
@@ -1318,16 +1438,20 @@ function formatSeconds(value) {
  * - arc order comes from `config.bands` (high → medium → medium+ → very high);
  * - windows are never reused and never overlap inside one source clip —
  *   consumption is tracked per capture as inclusive sample-index intervals;
- * - each band uses the **fewest** windows that reach its target, the longest
- *   free runs first, every window at least `config.minWindowSeconds`;
+ * - each band uses the **fewest** windows that reach its target, every window
+ *   at least `config.minWindowSeconds`;
+ * - each selection opportunity applies a seeded **A/C** strategy
+ *   (AH-0MX5BJWVE008B7W1 Q3): **A** takes the longest free run first and uses
+ *   near-miss density only to bias/tie-break; **C** lets near-miss density
+ *   decide, cutting the densest slice inside the band;
  * - footage is pooled across captures, but one window always comes from one
  *   capture (an `.otio` `source_range` is per clip);
  * - window edges are nudged to local `smoothed` minima within
  *   `config.edgeNudgeSeconds`;
- * - the fade overlap is compensated so the rendered total reaches the arc's
- *   34 s, not 34 s minus the overlaps; the compensation is quantised **up**
- *   to the sample grid, so an off-grid fade total renders within one sample
- *   step of the target rather than below it (AH-0MWXJKONT0059CT6);
+ * - no fade compensation is applied: the dip-to-black junction fades overlap
+ *   the black filler, not the gameplay clips, so the selected windows already
+ *   deliver the arc's gameplay seconds and the holds (`holdSeconds` per
+ *   junction) extend the rendered timeline (AH-0MX8097QJ005LUUV);
  * - ties resolve by clip natural order, then earliest `t`, so the plan is
  *   reproducible byte-for-byte from the same inputs.
  *
@@ -1361,9 +1485,20 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
   const chosen = [];
   /** @type {BandAvailability[]} */
   const shortfalls = [];
+  // One shared, increasing counter across every band, so the seeded A/C choice
+  // is defined per window-selection opportunity in arc order
+  // (AH-0MX5BJWVE008B7W1 Q3).
+  /** @type {{ opportunity: number }} */
+  const selectionState = { opportunity: 0 };
 
   for (const band of config.bands) {
-    const selection = selectBandWindows(band, orderedCorpus, consumedByKey, config);
+    const selection = selectBandWindows(
+      band,
+      orderedCorpus,
+      consumedByKey,
+      config,
+      selectionState,
+    );
     if (selection.shortfall !== null) {
       shortfalls.push(selection.shortfall);
       continue;
@@ -1385,38 +1520,17 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
     );
   }
 
-  // Nudge every cut onto a local smoothed minimum before any compensation
-  // growth: the nudge is inward-biased by the target window, and the fade
-  // compensation pass below tops the plan back up to the arc length.
+  // Nudge every cut onto a local smoothed minimum. There is no fade
+  // compensation pass: the dip-to-black's two fades overlap the black filler
+  // clip, never the gameplay clips, so the selected windows already deliver the
+  // arc's gameplay seconds and the holds extend the rendered timeline by
+  // design (AH-0MX8097QJ005LUUV, superseding the cross-fade compensation of
+  // AH-0MWPD4SGJ005LAPR / AH-0MWXJKONT0059CT6).
   const nudged = chosen.map((window) => ({
     ...window,
     ...nudgeWindowEdges(window, config),
   }));
-
-  const uncompensated = compensateFadeOverlap(nudged, config);
   const stepSeconds = 1 / config.sampleRateHz;
-  if (uncompensated > TIME_EPSILON) {
-    const footageSeconds = nudged.reduce(
-      (total, window) => total + windowDurationSeconds(window, stepSeconds),
-      0,
-    );
-    // The demand was already rounded up to the sample grid inside
-    // compensateFadeOverlap (AH-0MWXJKONT0059CT6), so any remainder here is a
-    // genuine footage shortage — the windows simply cannot grow enough even
-    // for the quantised demand.  Name the rounded demand and the step so the
-    // diagnosis points at the planner's quantisation, not at the footage.
-    const rawCompensation = Math.max(0, (nudged.length - 1) * config.fadeSeconds);
-    const roundedCompensation = roundUpToSampleGrid(rawCompensation, stepSeconds);
-    throw new IntensityArcShortfallError(
-      `Intensity arc cannot deliver the ${planTargetSeconds(config)}s rendered arc: ` +
-        `the selected windows leave only ${formatSeconds(footageSeconds)} of footage, ` +
-        `which cannot absorb the sample-step-quantised fade compensation of ` +
-        `${formatSeconds(roundedCompensation)} (rounded up to the ${config.sampleRateHz} Hz / ` +
-        `${formatSeconds(stepSeconds)} sample grid). ` +
-        'Re-capture longer runs of the arc bands, or lower DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds.',
-      [],
-    );
-  }
 
   return nudged.map((window) => {
     const startSeconds = roundSeconds(window.run.samples[window.startIndex].seconds);
@@ -1439,19 +1553,40 @@ export function planIntensityArc(captures, config = DEFAULT_INTENSITY_ARC_CONFIG
         roundSeconds(startSeconds + windowDurationSeconds(window, stepSeconds)),
         captureFootageSeconds(window.capture),
       ),
+      // Which seeded strategy selected this window (A/C) — recorded so a
+      // producer can audit the mix a promo applied (AH-0MX5BJWVE008B7W1 Q3).
+      strategy: /** @type {'A' | 'C'} */ (window.strategy),
+      // Near-miss density of the chosen slice (near misses per second), so the
+      // metadata shows why strategy C preferred it.
+      nearMissDensity: roundSeconds(
+        sliceNearMissDensity(
+          window.run,
+          window.startIndex,
+          window.endIndex,
+          stepSeconds,
+        ),
+      ),
     });
   });
 }
 
 /**
- * Summarises a plan: delivered footage, the rendered total (footage minus the
- * inter-window fade overlaps) and the per-band delivered seconds.
+ * Summarises a plan: delivered footage, the dip-to-black junction totals and
+ * the rendered timeline length, plus the per-band delivered seconds.
  *
- * When the fade overlap is off the planner's sample grid the compensation is
- * rounded **up**, so `renderedSeconds` may exceed the arc target by less than
- * one sample step (AH-0MWXJKONT0059CT6).  `footageSeconds` and `fadeSeconds`
- * stay individually truthful — only the rounded-up compensation shows up as
- * extra footage.
+ * The junctions are the **dip-to-black** joins the writer emits
+ * (AH-0MX8097QJ005LUUV): `windows − 1` junctions, each a fade out, a hold on
+ * pure black and a fade in. The two fades overlap the pure-black filler clip,
+ * so the gameplay footage is untouched and only the holds extend the rendered
+ * timeline:
+ *
+ *     renderedSeconds = footageSeconds + holdSeconds
+ *
+ * `fadeSeconds` (total time spent in both fades) and `fillerSeconds` (total
+ * black filler footage the document carries) are reported separately so the
+ * arithmetic is auditable. The hold is not on the planner's 10 Hz sample grid
+ * and the document snaps each one to whole frames, so `renderedSeconds` may
+ * differ from the delivered file by well under one sample step.
  *
  * The planner's own totals, not a re-derivation: the CLI's `--dry-run` output
  * and the `.otio` metadata both quote this, so the numbers a producer reads are
@@ -1474,12 +1609,22 @@ export function planTotals(plan, config = DEFAULT_INTENSITY_ARC_CONFIG) {
       byBand[window.band] = (byBand[window.band] ?? 0) + duration;
     }
   }
-  const fadeSeconds = windows.length > 0 ? (windows.length - 1) * config.fadeSeconds : 0;
+  const junctions = Math.max(0, windows.length - 1);
+  const junction = dipToBlackJunction(config);
+  // Both sides of every junction fade, so the total fade time is twice the
+  // per-side value; the filler adds the untouched hold on top of it.
+  const fadeSeconds = junctions * 2 * junction.fadeSeconds;
+  const holdSeconds = junctions * junction.holdSeconds;
+  const fillerSeconds = junctions * junction.fillerSeconds;
   return {
     windows: windows.length,
-    footageSeconds,
-    fadeSeconds,
-    renderedSeconds: footageSeconds - fadeSeconds,
+    footageSeconds: roundSeconds(footageSeconds),
+    fadeSeconds: roundSeconds(fadeSeconds),
+    holdSeconds: roundSeconds(holdSeconds),
+    fillerSeconds: roundSeconds(fillerSeconds),
+    renderedSeconds: roundSeconds(
+      footageSeconds - fadeSeconds + fillerSeconds,
+    ),
     byBand,
   };
 }

@@ -27,12 +27,9 @@ import { bootScene } from '../../test/gameHarness';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 import {
   MAX_PERMANENT_LEVEL,
-  buy,
   consumeDeployedShip,
-  findHangarEntry,
   resolveActiveLoadout,
 } from '../../core/hangarWar/hangarEconomy';
-import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 import {
   buyHangarUpgrade,
   createDefaultPayload,
@@ -71,6 +68,11 @@ describe('hangar deployment permanent levels — every purchase is effective (AH
     const payload = createDefaultPayload(11);
     payload.hangar.bankedMinerals = 5_000;
     payload.hangar.bankedCores = 20;
+    // Model the legacy `spread` starter explicitly (parent AH-0MWW69GDL002OQV6):
+    // `spread` is the war's starter and owned, so the level ladder below
+    // upgrades it from the base.
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.starterWeaponId = 'spread';
     payload.hangar.activeLoadout = {
       ...payload.hangar.activeLoadout,
       startingWeapons: ['spread'],
@@ -185,26 +187,38 @@ describe('hangar deployment permanent levels — every purchase is effective (AH
     return { ...payload, hangar: consumed };
   }
 
-  /** Re-buys `wave_laser` at its catalogue unlock price and re-equips it. */
-  function rebuyLaser(payload: HangarWarPayload): HangarWarPayload {
-    const laser = findHangarEntry('wave_laser', HANGAR_CATALOGUE);
-    if (laser === null) throw new Error('wave_laser is not in the catalogue');
-    const result = buy(
-      payload.hangar,
-      laser,
-      { ringIndex: 1 },
-      { equipOnPurchase: true },
-    );
-    expect(result.ok).toBe(true);
-    expect(result.spent).toEqual(laser.price);
-    return { ...payload, hangar: result.hangar };
+  /**
+   * Re-fits `wave_laser` for the next sortie. A plan is bought **once**; its
+   * build is re-fitted each sortie by the separate equip action (child
+   * AH-0MX7OU0OA002NAGQ). This fixture models that re-fit's **effect** — the
+   * surviving plan re-owns the build and flies it again at its retained level.
+   */
+  function refitLaser(payload: HangarWarPayload): HangarWarPayload {
+    const hangar = payload.hangar;
+    return {
+      ...payload,
+      hangar: {
+        ...hangar,
+        unlockedWeapons: hangar.unlockedWeapons.includes('wave_laser')
+          ? hangar.unlockedWeapons
+          : [...hangar.unlockedWeapons, 'wave_laser'],
+        activeLoadout: {
+          ...hangar.activeLoadout,
+          startingWeapons: hangar.activeLoadout.startingWeapons.includes(
+            'wave_laser',
+          )
+            ? hangar.activeLoadout.startingWeapons
+            : [...hangar.activeLoadout.startingWeapons, 'wave_laser'],
+        },
+      },
+    };
   }
 
-  it('deploys a re-bought weapon at its retained permanent level (AH-0MWWGH60O008WG8Y)', async () => {
-    const payload = rebuyLaser(lostLevelledLaser());
+  it('deploys a re-fitted weapon at its retained permanent level (AC2)', async () => {
+    const payload = refitLaser(lostLevelledLaser());
 
-    // Re-buying restored ownership only (the row was already kept), and the
-    // loadout resolves it again.
+    // Re-fitting re-owns the build (the plan is what survived the sortie), and
+    // the loadout resolves it again.
     expect(payload.hangar.unlockedWeapons).toContain('wave_laser');
     expect(resolveActiveLoadout(payload.hangar).startingWeapons).toContain(
       'wave_laser',

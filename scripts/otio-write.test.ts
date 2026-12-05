@@ -37,6 +37,8 @@ import type {
   IntensityArcPlanWindow,
 } from './intensity-arc.mjs';
 import {
+  BLACK_FILLER_BASENAME,
+  BLACK_FILLER_SOURCE_SECONDS,
   DEFAULT_OTIO_RATE,
   OTIO_GENERATOR,
   OTIO_SCHEMA_LABELS,
@@ -44,6 +46,7 @@ import {
   OtioWriteError,
   buildOtioDocument,
   defaultClipFileName,
+  dipToBlackGeometry,
   durationToFrames,
   isMediaBasename,
   renderOtioDocument,
@@ -59,7 +62,7 @@ import type {
 /** One half-open, constant-intensity stretch of a synthetic series. */
 type Plateau = { fromT: number; toT: number; intensity: number };
 
-/** One plateau per band, each comfortably above its 7/7/10/10 s target. */
+/** One plateau per band, each comfortably above its 10/8/8/10 s target. */
 const FULL_ARC_PLATEAUS: Plateau[] = [
   { fromT: 0, toT: 8000, intensity: 0.46 },
   { fromT: 8000, toT: 16000, intensity: 0.6 },
@@ -113,6 +116,21 @@ function clipsOf(document: OtioTimelineDocument): OtioClip[] {
   );
 }
 
+/** True when a clip is the pure-black dip-to-black filler. */
+function isBlackFiller(clip: OtioClip): boolean {
+  return (clip.metadata.vidc as { pure_black?: boolean } | undefined)?.pure_black === true;
+}
+
+/** The planned gameplay clips, in arc order (the black fillers removed). */
+function gameplayClipsOf(document: OtioTimelineDocument): OtioClip[] {
+  return clipsOf(document).filter((clip) => !isBlackFiller(clip));
+}
+
+/** The pure-black filler clips, in track order. */
+function blackClipsOf(document: OtioTimelineDocument): OtioClip[] {
+  return clipsOf(document).filter(isBlackFiller);
+}
+
 /** Every transition in the document, in track order. */
 function transitionsOf(document: OtioTimelineDocument): OtioTransition[] {
   return document.tracks.children.flatMap((track) =>
@@ -162,23 +180,29 @@ describe('.otio writer — document shape (AH-0MWPD4U3M003YG5M)', () => {
     expect(track.OTIO_SCHEMA).toBe(OTIO_SCHEMA_LABELS.track);
     expect(track.kind).toBe('Video');
     expect(track.enabled).toBe(true);
-    // One clip per window, in arc order, each join declared as a dissolve.
+    // One clip per window, in arc order, joined by a dip-to-black (two fades
+    // around a pure-black filler clip).
     const clips = clipsOf(document);
+    const gameplay = clips.filter(
+      (clip) => (clip.metadata.vidc as { pure_black?: boolean } | undefined)?.pure_black !== true,
+    );
     expect(
-      clips.map((clip) => (clip.metadata.vidc as { intensity_band?: string } | undefined)?.intensity_band),
+      gameplay.map(
+        (clip) => (clip.metadata.vidc as { intensity_band?: string } | undefined)?.intensity_band,
+      ),
     ).toEqual(plan.map((cut) => cut.band));
-    expect(clips).toHaveLength(plan.length);
+    expect(gameplay).toHaveLength(plan.length);
     const joins = transitionsOf(document);
-    expect(joins).toHaveLength(plan.length - 1);
+    expect(joins).toHaveLength((plan.length - 1) * 2);
     for (const transition of joins) {
-      expect(transition).toMatchObject({ transition_type: 'dissolve', enabled: true });
+      expect(transition).toMatchObject({ transition_type: 'fade', enabled: true });
     }
   });
 
   it('carries one clip per window with the planned in point and duration in frames', () => {
     const plan = plannedArc();
     const document = buildOtioDocument(plan);
-    const clips = clipsOf(document);
+    const clips = gameplayClipsOf(document);
 
     for (const [index, cut] of plan.entries()) {
       const range = clips[index]!.source_range;
@@ -194,7 +218,7 @@ describe('.otio writer — document shape (AH-0MWPD4U3M003YG5M)', () => {
 
   it('quantises every cut point to within one frame of the planned window', () => {
     const plan = plannedArc();
-    const clips = clipsOf(buildOtioDocument(plan));
+    const clips = gameplayClipsOf(buildOtioDocument(plan));
     const frame = 1 / DEFAULT_OTIO_RATE;
 
     for (const [index, cut] of plan.entries()) {
@@ -219,7 +243,7 @@ describe('.otio writer — document shape (AH-0MWPD4U3M003YG5M)', () => {
 describe('.otio writer — document-relative media (AH-0MWPD4U3M003YG5M)', () => {
   it('names every target_url as a bare basename', () => {
     const plan = plannedArc();
-    const clips = clipsOf(buildOtioDocument(plan));
+    const clips = gameplayClipsOf(buildOtioDocument(plan));
 
     for (const [index, clip] of clips.entries()) {
       expect(clip.media_reference.target_url).toBe(`${plan[index]!.sourceStem}.webm`);
@@ -235,21 +259,21 @@ describe('.otio writer — document-relative media (AH-0MWPD4U3M003YG5M)', () =>
       {
         stem: 'gameplay-2',
         plateaus: [
-          { fromT: 0, toT: 4000, intensity: 0.46 },
-          { fromT: 4000, toT: 15000, intensity: 0.7 },
+          { fromT: 0, toT: 10000, intensity: 0.46 },
+          { fromT: 10000, toT: 18000, intensity: 0.7 },
         ],
       },
       {
         stem: 'gameplay-10',
         plateaus: [
-          { fromT: 0, toT: 5000, intensity: 0.46 },
-          { fromT: 5000, toT: 13000, intensity: 0.6 },
-          { fromT: 13000, toT: 24000, intensity: 0.82 },
+          { fromT: 0, toT: 10000, intensity: 0.6 },
+          { fromT: 10000, toT: 19000, intensity: 0.7 },
+          { fromT: 19000, toT: 30000, intensity: 0.82 },
         ],
       },
     ]);
     const plan = planIntensityArc(captures);
-    const clips = clipsOf(buildOtioDocument(plan));
+    const clips = gameplayClipsOf(buildOtioDocument(plan));
 
     const urls = clips.map((clip) => clip.media_reference.target_url);
     expect(new Set(urls)).toEqual(new Set(['gameplay-2.webm', 'gameplay-10.webm']));
@@ -274,7 +298,7 @@ describe('.otio writer — document-relative media (AH-0MWPD4U3M003YG5M)', () =>
 describe('.otio writer — clip bounds reach vidc (AH-0MX6DN1KH003XTW6)', () => {
   it('describes the known media extent as the available range, never the window', () => {
     const plan = plannedArc();
-    const clips = clipsOf(buildOtioDocument(plan));
+    const clips = gameplayClipsOf(buildOtioDocument(plan));
 
     for (const [index, cut] of plan.entries()) {
       const range = clips[index]!.source_range;
@@ -303,7 +327,7 @@ describe('.otio writer — clip bounds reach vidc (AH-0MX6DN1KH003XTW6)', () => 
     // zero in point is the one window vidc cannot tell from an untrimmed clip.
     const zeroStart = plan.findIndex((cut) => cut.inSeconds === 0);
     expect(zeroStart).toBeGreaterThanOrEqual(0);
-    const clip = clipsOf(buildOtioDocument(plan))[zeroStart]!;
+    const clip = gameplayClipsOf(buildOtioDocument(plan))[zeroStart]!;
 
     expect(clip.source_range.start_time.value).toBe(0);
     expect(clip.media_reference.available_range!.duration.value).toBeGreaterThan(
@@ -311,56 +335,123 @@ describe('.otio writer — clip bounds reach vidc (AH-0MX6DN1KH003XTW6)', () => 
     );
   });
 
-  it('joins consecutive clips with one dissolve of the configured fade', () => {
+  it('joins consecutive clips with a dip-to-black: fade, black filler, fade', () => {
     const plan = plannedArc();
     const document = buildOtioDocument(plan);
-    const fadeFrames = Math.round(
-      DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds * DEFAULT_OTIO_RATE,
-    );
+    const geometry = dipToBlackGeometry();
 
-    // clip, dissolve, clip, … — never a trailing transition, which the reader
-    // rejects as a junction with no incoming clip.
+    // clip, fade, black, fade, clip, … — never a trailing transition, which
+    // the reader rejects as a junction with no incoming clip.
     const track = document.tracks.children[0]!;
-    expect(track.children).toHaveLength(plan.length * 2 - 1);
+    expect(track.children).toHaveLength(plan.length + 3 * (plan.length - 1));
     expect(track.children.at(-1)!.OTIO_SCHEMA).toBe(OTIO_SCHEMA_LABELS.clip);
+    // …and the last clip is gameplay, not a dangling black filler.
+    expect(isBlackFiller(track.children.at(-1) as OtioClip)).toBe(false);
 
-    const joins = transitionsOf(document);
-    expect(joins).toHaveLength(plan.length - 1);
-    for (const join of joins) {
-      expect(join.transition_type).toBe('dissolve');
-      expect(join.in_offset.value).toBe(Math.floor(fadeFrames / 2));
-      expect(join.out_offset.value).toBe(fadeFrames - Math.floor(fadeFrames / 2));
-      // A transition's length is the sum of its offsets: exactly the overlap
-      // the planner's fade compensation assumes.
-      expect(join.in_offset.value + join.out_offset.value).toBe(fadeFrames);
+    // One filler per junction, each exactly 2 × fade + hold frames long.
+    const blacks = blackClipsOf(document);
+    expect(blacks).toHaveLength(plan.length - 1);
+    for (const black of blacks) {
+      expect(black.name).toBe(BLACK_FILLER_BASENAME);
+      expect(black.media_reference.target_url).toBe(BLACK_FILLER_BASENAME);
+      expect(isMediaBasename(black.media_reference.target_url)).toBe(true);
+      expect(black.source_range.duration.value).toBe(geometry.fillerFrames);
+      expect(black.source_range.start_time.value).toBe(0);
+      // Trimmed from a longer black source so vidc carries explicit bounds.
+      expect(black.media_reference.available_range.duration.value).toBe(
+        geometry.blackSourceFrames,
+      );
+      expect(black.media_reference.available_range.duration.value).toBeGreaterThan(
+        black.source_range.duration.value,
+      );
+      // No audio: the soundtrack dips with the picture.
+      expect((black.metadata.vidc as { has_audio?: boolean }).has_audio).toBe(false);
+      expect((black.metadata.vidc as { pure_black?: boolean }).pure_black).toBe(true);
     }
+
+    // Two fades per junction, each `fadeSeconds` long (frame-snapped) and split
+    // exactly as vidc splits an odd frame.
+    const joins = transitionsOf(document);
+    expect(joins).toHaveLength((plan.length - 1) * 2);
+    for (const join of joins) {
+      expect(join.transition_type).toBe('fade');
+      expect(join.in_offset.value).toBe(Math.floor(geometry.fadeFrames / 2));
+      expect(join.out_offset.value).toBe(
+        geometry.fadeFrames - Math.floor(geometry.fadeFrames / 2),
+      );
+      expect(join.in_offset.value + join.out_offset.value).toBe(geometry.fadeFrames);
+    }
+    // The two fades leave exactly the hold visible between them.
+    expect(geometry.fillerFrames - 2 * geometry.fadeFrames).toBe(geometry.holdFrames);
   });
 
-  it('gives an odd frame to the incoming clip, as vidc does', () => {
+  it('keeps the junction geometry in sync with the planner config', () => {
+    const geometry = dipToBlackGeometry();
+    const config = DEFAULT_INTENSITY_ARC_CONFIG;
+
+    // 0.333 s and 0.25 s at 30 fps: 10 fade frames per side, 8 hold frames
+    // (250 ms rounds up to 8), 28 filler frames — the tracer-bullet numbers.
+    expect(geometry.fadeFrames).toBe(10);
+    expect(geometry.holdFrames).toBe(8);
+    expect(geometry.fillerFrames).toBe(28);
+    expect(geometry.blackSourceFrames).toBe(
+      Math.round(BLACK_FILLER_SOURCE_SECONDS * DEFAULT_OTIO_RATE),
+    );
+    expect(geometry.fadeSeconds).toBeCloseTo(config.fadeSeconds, 3);
+    expect(geometry.holdSeconds).toBeCloseTo(0.2667, 4);
+    expect(geometry.fillerSeconds).toBeCloseTo(0.9333, 4);
+  });
+
+  it('gives an odd fade frame to the incoming clip, as vidc does', () => {
     const plan = plannedArc();
     const config: IntensityArcConfig = { ...DEFAULT_INTENSITY_ARC_CONFIG, fadeSeconds: 0.5 };
     const joins = transitionsOf(buildOtioDocument(plan, { config }));
 
     // 0.5 s at 30 fps is 15 frames: 7 before the cut, 8 after it.
+    expect(joins.length).toBeGreaterThan(0);
     for (const join of joins) {
       expect(join.in_offset.value).toBe(7);
       expect(join.out_offset.value).toBe(8);
     }
   });
 
-  it('emits no transition for a single-window plan', () => {
+  it('emits no junction for a single-window plan', () => {
     const single = plannedArc().slice(0, 1);
     const document = buildOtioDocument(single);
 
     expect(transitionsOf(document)).toEqual([]);
+    expect(blackClipsOf(document)).toEqual([]);
     expect(document.tracks.children[0]!.children).toHaveLength(1);
   });
 
-  it('emits no transition when the configured fade is zero (hard cuts)', () => {
-    const config: IntensityArcConfig = { ...DEFAULT_INTENSITY_ARC_CONFIG, fadeSeconds: 0 };
+  it('emits no junction when fades and hold are zero (hard cuts)', () => {
+    const config: IntensityArcConfig = {
+      ...DEFAULT_INTENSITY_ARC_CONFIG,
+      fadeSeconds: 0,
+      holdSeconds: 0,
+    };
     const document = buildOtioDocument(plannedArc(), { config });
 
     expect(transitionsOf(document)).toEqual([]);
+    expect(blackClipsOf(document)).toEqual([]);
+    expect(document.tracks.children[0]!.children).toHaveLength(plannedArc().length);
+  });
+
+  it('emits a black clip but no fade when only the hold is configured', () => {
+    const config: IntensityArcConfig = {
+      ...DEFAULT_INTENSITY_ARC_CONFIG,
+      fadeSeconds: 0,
+      holdSeconds: 0.25,
+    };
+    const plan = plannedArc();
+    const document = buildOtioDocument(plan, { config });
+
+    // A hard cut to black, held, then a hard cut back.
+    expect(transitionsOf(document)).toEqual([]);
+    expect(blackClipsOf(document)).toHaveLength(plan.length - 1);
+    for (const black of blackClipsOf(document)) {
+      expect(black.source_range.duration.value).toBe(8);
+    }
   });
 });
 
@@ -380,8 +471,12 @@ describe('.otio writer — auditable planner metadata (AH-0MWPD4U3M003YG5M)', ()
     );
     expect(arc.min_window_seconds).toBe(config.minWindowSeconds);
     expect(arc.fade_seconds).toBe(config.fadeSeconds);
+    expect(arc.hold_seconds).toBe(config.holdSeconds);
     expect(arc.sample_rate_hz).toBe(config.sampleRateHz);
     expect(arc.edge_nudge_seconds).toBe(config.edgeNudgeSeconds);
+    // The seeded A/C strategy input is recorded for auditability
+    // (AH-0MX5BJWVE008B7W1).
+    expect(arc.seed).toBe(config.seed);
   });
 
   it('records the plan totals the planner computed, per band and overall', () => {
@@ -392,23 +487,56 @@ describe('.otio writer — auditable planner metadata (AH-0MWPD4U3M003YG5M)', ()
     expect(arc.achieved_seconds).toEqual(totals.byBand);
     expect(arc.footage_seconds).toBeCloseTo(totals.footageSeconds, 9);
     expect(arc.fade_overlap_seconds).toBeCloseTo(totals.fadeSeconds, 9);
+    expect(arc.hold_total_seconds).toBeCloseTo(totals.holdSeconds, 9);
+    expect(arc.black_filler_seconds).toBeCloseTo(totals.fillerSeconds, 9);
     expect(arc.rendered_seconds).toBeCloseTo(totals.renderedSeconds, 9);
+    // The recorded arithmetic closes: footage − both fades + the fillers
+    // (which carry the fades) = the rendered total.
+    expect(
+      arc.footage_seconds - arc.fade_overlap_seconds + arc.black_filler_seconds,
+    ).toBeCloseTo(arc.rendered_seconds, 9);
     expect(arc.windows).toEqual(
       plan.map((cut) => ({
         band: cut.band,
         source_stem: cut.sourceStem,
         in_seconds: cut.inSeconds,
         duration_seconds: cut.durationSeconds,
+        strategy: cut.strategy,
+        near_miss_density: cut.nearMissDensity,
       })),
     );
   });
 
+  it('records the dip-to-black junction geometry the document actually emits', () => {
+    const plan = plannedArc();
+    const dip = buildOtioDocument(plan).metadata.vidc.dip_to_black;
+    const geometry = dipToBlackGeometry();
+
+    expect(dip).toEqual({
+      fade_seconds: geometry.fadeSeconds,
+      hold_seconds: geometry.holdSeconds,
+      filler_seconds: geometry.fillerSeconds,
+      fade_frames: geometry.fadeFrames,
+      hold_frames: geometry.holdFrames,
+      filler_frames: geometry.fillerFrames,
+      black_source_frames: geometry.blackSourceFrames,
+      rate: DEFAULT_OTIO_RATE,
+      junctions: plan.length - 1,
+      black_clip: BLACK_FILLER_BASENAME,
+    });
+  });
+
   it('records a retuned config, never the default', () => {
     const plan = plannedArc();
-    const config: IntensityArcConfig = { ...DEFAULT_INTENSITY_ARC_CONFIG, fadeSeconds: 0.5 };
+    const config: IntensityArcConfig = {
+      ...DEFAULT_INTENSITY_ARC_CONFIG,
+      fadeSeconds: 0.5,
+      holdSeconds: 0.4,
+    };
     const arc = buildOtioDocument(plan, { config }).metadata.vidc.intensity_arc;
 
     expect(arc.fade_seconds).toBe(0.5);
+    expect(arc.hold_seconds).toBe(0.4);
     expect(arc.achieved_seconds).toEqual(planTotals(plan, config).byBand);
   });
 });

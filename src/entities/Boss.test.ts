@@ -1638,3 +1638,181 @@ describe('Boss — pulse-wave lifecycle and crisp ring render (AH-0MW80W5ER005E8
     expect(startRadius).toBeLessThan(maxRadius);
   });
 });
+
+// ── Opt-in lethal pulse-wave capability (AH-0MX35D7AI006ZMUA) ──────
+
+describe('Boss — opt-in pulse-wave capability (AH-0MX35D7AI006ZMUA)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    vi.clearAllMocks();
+  });
+
+  function makeBoss(pulseWave?: { spawn?: boolean; harmful?: boolean }): Boss {
+    return new Boss(booted!.scene, {
+      x: 480,
+      y: 270,
+      formationOffset: { row: 0, col: 0 },
+      shotProbability: 1,
+      rng: () => 0,
+      pulseWave,
+    });
+  }
+
+  /** Counts live pulse-wave rings currently on the scene display list. */
+  function waveCount(): number {
+    return booted!.scene.children.list.filter(
+      (child) => child.name === PULSE_WAVE_NAME,
+    ).length;
+  }
+
+  /** Fires one Pulse volley (wave + aimed shots) at time `now`. */
+  function firePulse(boss: Boss, now: number): void {
+    boss._simulateTelegraphElapsed();
+    boss.tryFirePulseBullets(now);
+  }
+
+  it('default-off — the shipped boss spawns a harmless ring', async () => {
+    booted = await bootScene([HarnessScene]);
+    const boss = makeBoss();
+
+    firePulse(boss, 1_000_000);
+
+    // A ring still spawns (today's shipped behaviour) …
+    expect(waveCount()).toBe(1);
+    // … but it is harmless by default.
+    expect(boss.isPulseWaveHarmful()).toBe(false);
+    const state = boss.getPulseWaveState();
+    expect(state).not.toBeNull();
+    expect(state!.harmful).toBe(false);
+  });
+
+  it('config — `{ spawn: false }` suppresses the ring while keeping aimed shots', async () => {
+    booted = await bootScene([HarnessScene]);
+    const boss = makeBoss({ spawn: false });
+
+    const bullets = boss.tryFirePulseBullets(1_000_000);
+
+    // No expanding ring is spawned.
+    expect(waveCount()).toBe(0);
+    expect(boss.getPulseWaveGraphics()).toBeNull();
+    expect(boss.getPulseWaveState()).toBeNull();
+    // The aimed shots still fire (Phase 3 keeps its aimed danger).
+    expect(bullets.some((b) => b.isPulseWave)).toBe(false);
+    expect(bullets.length).toBeGreaterThan(0);
+  });
+
+  it('config — `{ harmful: true }` publishes `harmful: true` and still spawns one ring', async () => {
+    booted = await bootScene([HarnessScene]);
+    const boss = makeBoss({ harmful: true });
+
+    firePulse(boss, 1_000_000);
+
+    // Exactly one ring (single-wave invariant preserved).
+    expect(waveCount()).toBe(1);
+    expect(boss.isPulseWaveHarmful()).toBe(true);
+    const state = boss.getPulseWaveState();
+    expect(state).not.toBeNull();
+    expect(state!.harmful).toBe(true);
+    // Geometry is published for the bot consumers.
+    expect(state!.radius).toBeGreaterThan(0);
+    expect(state!.speed).toBeGreaterThan(0);
+  });
+
+  it('default-off — the current Central AI boss never spawns the ring', async () => {
+    booted = await bootScene([HarnessScene]);
+    // PlayScene passes `pulseWave: { spawn: false }` for the current boss.
+    const boss = makeBoss({ spawn: false });
+
+    // The two ring-spawning volleys (Pulse and the combined desperation
+    // volley) must not spawn a ring when the design suppresses it.
+    boss._simulateTelegraphElapsed();
+    boss.tryFirePulseBullets(1_000_000);
+    expect(waveCount()).toBe(0);
+
+    boss._simulateTelegraphElapsed();
+    boss.tryFireDesperationBullets(2_000_000);
+    expect(waveCount()).toBe(0);
+  });
+
+  it('shouldPulseWaveHitPlayer — false for a harmless ring', async () => {
+    booted = await bootScene([HarnessScene]);
+    const boss = makeBoss({ harmful: false });
+    firePulse(boss, 1_000_000);
+
+    // Even standing exactly on the ring front does nothing for a harmless ring.
+    const state = boss.getPulseWaveState()!;
+    expect(
+      boss.shouldPulseWaveHitPlayer(state.x, state.y, 10, 960, 540),
+    ).toBe(false);
+  });
+
+  it('shouldPulseWaveHitPlayer — true when the ring front crosses the player, once per wave', async () => {
+    booted = await bootScene([HarnessScene]);
+    const boss = makeBoss({ harmful: true });
+    firePulse(boss, 1_000_000);
+
+    // Place the player exactly on the ring's current front.
+    const state = boss.getPulseWaveState()!;
+    const radius = state.radius;
+    // The ring is drawn from the boss's pinned centre; place the player
+    // straight right of the centre at the ring radius.
+    const playerX = state.x + radius;
+    const playerY = state.y;
+
+    // First crossing: hit.
+    expect(
+      boss.shouldPulseWaveHitPlayer(playerX, playerY, 8, 960, 540),
+    ).toBe(true);
+
+    // Debounced: the same wave cannot hit the same player twice, even when
+    // it stays inside the band for many frames.
+    for (let frame = 0; frame < 50; frame++) {
+      boss.advancePulseWave(0.01, 960, 540);
+      const live = boss.getPulseWaveState();
+      if (!live) break;
+      expect(
+        boss.shouldPulseWaveHitPlayer(
+          live.x + live.radius,
+          live.y,
+          8,
+          960,
+          540,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('shouldPulseWaveHitPlayer — false outside the ring band', async () => {
+    booted = await bootScene([HarnessScene]);
+    const boss = makeBoss({ harmful: true });
+    firePulse(boss, 1_000_000);
+
+    const state = boss.getPulseWaveState()!;
+    // Far inside the ring front (behind it) — no hit.
+    expect(
+      boss.shouldPulseWaveHitPlayer(state.x, state.y, 8, 960, 540),
+    ).toBe(false);
+    // Far outside the ring front — no hit.
+    expect(
+      boss.shouldPulseWaveHitPlayer(
+        state.x + state.radius + 1000,
+        state.y,
+        8,
+        960,
+        540,
+      ),
+    ).toBe(false);
+  });
+
+  it('shouldPulseWaveHitPlayer — false when no wave is in flight', async () => {
+    booted = await bootScene([HarnessScene]);
+    const boss = makeBoss({ harmful: true });
+    // Never fired a wave.
+    expect(
+      boss.shouldPulseWaveHitPlayer(480, 270, 8, 960, 540),
+    ).toBe(false);
+  });
+});

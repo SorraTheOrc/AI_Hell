@@ -51,7 +51,7 @@ export interface OtioClip {
   active_media_reference_key: string;
 }
 
-/** A zero-length cut transition. */
+/** A declared transition (the two `fade`s of a dip-to-black junction). */
 export interface OtioTransition {
   OTIO_SCHEMA: 'Transition.1';
   metadata: Record<string, unknown>;
@@ -59,7 +59,7 @@ export interface OtioTransition {
   effects: readonly unknown[];
   markers: readonly unknown[];
   enabled: true;
-  transition_type: 'Cut';
+  transition_type: 'fade';
   in_offset: OtioRationalTime;
   out_offset: OtioRationalTime;
 }
@@ -99,18 +99,44 @@ export interface OtioArcMetadata {
   }>;
   min_window_seconds: number;
   fade_seconds: number;
+  hold_seconds: number;
   sample_rate_hz: number;
   edge_nudge_seconds: number;
+  /** Seed for the per-selection A/C strategy choice (AH-0MX5BJWVE008B7W1). */
+  seed: number;
   achieved_seconds: Record<string, number>;
   footage_seconds: number;
+  /** Total time spent in fades (both sides of every junction). */
   fade_overlap_seconds: number;
+  /** Total pure-black hold across the junctions. */
+  hold_total_seconds: number;
+  /** Total pure-black filler footage the document carries. */
+  black_filler_seconds: number;
   rendered_seconds: number;
   windows: ReadonlyArray<{
     band: string;
     source_stem: string;
     in_seconds: number;
     duration_seconds: number;
+    /** Which seeded strategy chose the window (A/C), or null for a bare plan. */
+    strategy: 'A' | 'C' | null;
+    /** Near-miss density of the chosen slice, or null for a bare plan. */
+    near_miss_density: number | null;
   }>;
+}
+
+/** The auditable record of the composed dip-to-black junctions. */
+export interface OtioDipToBlackMetadata {
+  fade_seconds: number;
+  hold_seconds: number;
+  filler_seconds: number;
+  fade_frames: number;
+  hold_frames: number;
+  filler_frames: number;
+  black_source_frames: number;
+  rate: number;
+  junctions: number;
+  black_clip: string;
 }
 
 /** The root `.otio` document: an OTIO `Timeline.1` object. */
@@ -122,11 +148,24 @@ export interface OtioTimelineDocument {
       generator: string;
       clip_count: number;
       intensity_arc: OtioArcMetadata;
+      dip_to_black: OtioDipToBlackMetadata;
     };
   };
   name: string;
   global_start_time: null;
   tracks: OtioStack;
+}
+
+/** The frame-exact geometry of one dip-to-black junction. */
+export interface DipToBlackGeometry {
+  fadeFrames: number;
+  holdFrames: number;
+  fillerFrames: number;
+  blackSourceFrames: number;
+  fadeSeconds: number;
+  holdSeconds: number;
+  fillerSeconds: number;
+  blackSourceSeconds: number;
 }
 
 /** Options for `buildOtioDocument`. */
@@ -139,6 +178,8 @@ export interface BuildOtioDocumentOptions {
   name?: string;
   /** Maps a planned window to its document-relative media basename. */
   clipFileName?: (window: IntensityArcPlanWindow) => string;
+  /** The document-relative basename of the pure-black filler clip. */
+  blackClipFileName?: string;
 }
 
 /** The OpenTimelineIO release the labels are validated against. */
@@ -158,6 +199,10 @@ export const OTIO_SCHEMA_LABELS: Readonly<{
 }>;
 /** The producer recorded at `metadata.vidc.generator`. */
 export const OTIO_GENERATOR: string;
+/** The pure-black filler clip's document-relative basename. */
+export const BLACK_FILLER_BASENAME: string;
+/** The minimum black source length, in seconds (the filler is trimmed from it). */
+export const BLACK_FILLER_SOURCE_SECONDS: number;
 
 /** Thrown when a document cannot be built faithfully. */
 export class OtioWriteError extends Error {}
@@ -170,6 +215,12 @@ export function startToFrames(seconds: number, rate?: number): number;
 export function isMediaBasename(name: unknown): boolean;
 /** The default document-relative media name: `<sourceStem>.webm`. */
 export function defaultClipFileName(window: IntensityArcPlanWindow): string;
+
+/** The frame-exact geometry of one dip-to-black junction at `rate`. */
+export function dipToBlackGeometry(
+  config?: IntensityArcConfig,
+  rate?: number,
+): DipToBlackGeometry;
 
 /** Builds the OTIO document for a planned arc. */
 export function buildOtioDocument(

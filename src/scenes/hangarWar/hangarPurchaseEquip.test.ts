@@ -184,7 +184,11 @@ describe('the pure buy default stays non-equipping (A5/A6, AH-0MWL5PAP2001XYYF)'
     const weapon = buy(payload.hangar, entry('wave_laser'), context);
     expect(weapon.ok).toBe(true);
     expect(weapon.hangar.unlockedWeapons).toContain('wave_laser');
-    expect(weapon.hangar.activeLoadout.startingWeapons).toEqual([]);
+    // The pure buy keeps the loadout exactly as it was (a fresh war already
+    // carries its drawn starter; parent AH-0MWW69GDL002OQV6).
+    expect(weapon.hangar.activeLoadout.startingWeapons).toEqual(
+      payload.hangar.activeLoadout.startingWeapons,
+    );
 
     const modifier = buy(payload.hangar, entry('hardened_plating'), context);
     expect(modifier.ok).toBe(true);

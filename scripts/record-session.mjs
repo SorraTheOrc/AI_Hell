@@ -854,7 +854,10 @@ async function main(argv) {
           const devServer = await createServer({
             root: REPO_ROOT,
             logLevel: 'warn',
-            server: { port: options.port, strictPort: false, open: false },
+            // Bind IPv4 loopback explicitly: Vite's default `localhost` resolves
+            // to IPv6 `::1` first on Windows, but the returned URL dials
+            // `127.0.0.1`, which would otherwise be refused.
+            server: { host: '127.0.0.1', port: options.port, strictPort: false, open: false },
           });
           await devServer.listen();
           const address = devServer.httpServer?.address();

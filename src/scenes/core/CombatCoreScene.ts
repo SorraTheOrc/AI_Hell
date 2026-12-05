@@ -54,6 +54,8 @@
 import Phaser from 'phaser';
 
 import {
+  GAME_HEIGHT,
+  GAME_WIDTH,
   PLAYER_BULLET_RADIUS,
   PLAYER_BULLET_SPEED,
   PLAYER_RESPAWN_INVULNERABLE,
@@ -66,6 +68,7 @@ import {
   TELEPORT_TUNNEL_LABEL_TEXT,
   TELEPORT_TUNNEL_TRANSIT_START_SECONDS,
 } from '../../core/constants';
+import { hasFireLine } from '../../ai/framework/competent/fireLine';
 import { Player } from '../../entities/Player';
 import { PlayerBullet, createPlayerBullet } from '../../entities/PlayerBullet';
 import type { Mineral } from '../../entities/Mineral';
@@ -340,18 +343,19 @@ export class CombatCoreScene<
   protected playerBullets: PlayerBullet[] = [];
 
   /**
-   * The run-scoped graze band / danger multiplier state machine
-   * (AH-0MWL7ORK8007LXJI). Declared once here and fed by the shared collision
-   * pipeline in `CombatScene._resolveGrazePass`, so the game and every gym
-   * resolve the identical band, tiers and decay (gym↔game parity,
-   * AH-0MUGZDTFX004RBD1). Score-only: nothing else in a run reads it.
+   * The run-scoped near-miss (graze) band state machine (AH-0MX5BJWVE008B7W1;
+   * retained from AH-0MWL7ORK8007LXJI). Declared once here and fed by the
+   * shared collision pipeline in `CombatScene._resolveGrazePass`, so the game
+   * and every gym resolve the identical band and credit (gym↔game parity,
+   * AH-0MUGZDTFX004RBD1). Player-invisible: it feeds only the promo recording
+   * path, never score, HUD or audio.
    */
   protected readonly grazeTracker = new GrazeTracker();
 
   /**
-   * The shared graze / danger-multiplier tracker for this run. Exposed so a
-   * scene (the campaign HUD) and the parity tests can read the same state the
-   * shared pass writes — never a scene-local copy.
+   * The shared near-miss tracker for this run. Exposed so the recording seam
+   * and the parity tests can read the same state the shared pass writes —
+   * never a scene-local copy.
    */
   getGrazeTracker(): GrazeTracker {
     return this.grazeTracker;
@@ -1130,12 +1134,18 @@ export class CombatCoreScene<
 
   /**
    * Whether the demo/attract **bot** may auto-fire this frame
-   * (AH-0MWPOET5A002IPTP · fire-discipline remediation). Default `true` — a
-   * scene with no bot (and every human session) keeps firing exactly as
-   * before. A bot-bearing scene overrides this with the shared fire-line
-   * predicate (`hasFireLine`), so the ship only fires when a live target lies
-   * within the active weapon's reach on its firing line, and never "fires at
-   * nothing" while it collects, evades or repositions.
+   * (AH-0MWPOET5A002IPTP · fire-discipline remediation, reshaped by
+   * AH-0MX5DHSYB004ZYXR). Default `true` — a scene with no bot (and every
+   * human session) keeps firing exactly as before.
+   *
+   * The shipped bot fires **like a player**: the shared auto-fire runs
+   * unconditionally on the beat. The 2026-11-25 "never fire at nothing" gate
+   * now rides the bot-tuning field `fireDisciplineEnabled` (shipped off): when
+   * a bot scene resolves that field on it delegates to
+   * {@link CombatCoreScene.botFireAllowedByTuning}, which applies the shared
+   * {@link hasFireLine} predicate. When the field is off the bot fires
+   * unconditionally again, even into empty space while it collects, evades or
+   * repositions.
    *
    * This is deliberately a **separate** hook from
    * {@link CombatCoreScene.playerFireSuppressed}: that one models a finished
@@ -1145,12 +1155,50 @@ export class CombatCoreScene<
    * clock still advances so the beat-modulated hum and explosion grid do not
    * stall — so a held shot never desynchronises the beat.
    *
-   * Gym↔game parity: `PlayScene` (demo mode) and `GymBotTuning` override this
-   * with the **same** shared predicate, so the game and the bot gym cannot
-   * diverge. Scenes without a bot leave it at the default.
+   * Gym↔game parity: `PlayScene` (demo mode) and `GymBotTuning` both resolve
+   * their tuning field and call {@link CombatCoreScene.botFireAllowedByTuning},
+   * so the game and the bot gym cannot diverge. Scenes without a bot leave it
+   * at the default.
    */
   protected botFireAllowed(): boolean {
     return true;
+  }
+
+  /**
+   * Whether the bot's fire has a live target on its firing line — the one
+   * shared {@link hasFireLine} judgement (AH-0MX5DHSYB004ZYXR).
+   *
+   * Targets are the same set the shared hitscan path may intercept
+   * ({@link CombatCoreScene.getHitscanTargets}: enemies, asteroids, boss,
+   * mini-boss), measured on the torus the ship wraps on. A scene with no player
+   * reports `true` (never silence a weapon on missing information).
+   */
+  protected botHasFireLine(): boolean {
+    const player = this.getPlayer();
+    if (!player) return true;
+    return hasFireLine({
+      origin: { x: player.x, y: player.y },
+      heading: player.getHeading(),
+      weaponRange: player.getEffectiveWeaponRange(),
+      targets: this.getHitscanTargets(),
+      world: { width: GAME_WIDTH, height: GAME_HEIGHT },
+    });
+  }
+
+  /**
+   * The single bot fire-discipline decision (AH-0MX5DHSYB004ZYXR).
+   *
+   * `fireDisciplineEnabled` is the bot-tuning field's resolved value:
+   * - **on** → apply the 2026-11-25 discipline through
+   *   {@link CombatCoreScene.botHasFireLine} (the shared `hasFireLine` gate);
+   * - **off** (the shipped default) → fire like a player, unconditionally on
+   *   the shared beat.
+   *
+   * Both `PlayScene` (demo) and `GymBotTuning` call this with their resolved
+   * field, so the game, the promo capture and the bot gym apply one rule.
+   */
+  protected botFireAllowedByTuning(fireDisciplineEnabled: boolean): boolean {
+    return !fireDisciplineEnabled || this.botHasFireLine();
   }
 
   /**
@@ -1493,11 +1541,6 @@ export class CombatCoreScene<
     // 1× otherwise). The teleport sequence itself was advanced above at real
     // time, and the beat clock below stays real so audio/exposions do not stall.
     const wdt = dt * this.teleportTimeScale();
-    // Advance the danger-multiplier decay clock before anything else so the
-    // chain loses a tier exactly `GRAZE_DECAY_SECONDS` after the last graze —
-    // in the game and every gym, since this is the one shared player step
-    // (AH-0MWL7ORK8007LXJI AC4).
-    this.grazeTracker.update(wdt);
     const player = this.getPlayer();
     if (!player) {
       // Collector drones keep flying even while the ship is respawning: they
@@ -2763,8 +2806,8 @@ export class CombatCoreScene<
     // (AH-0MV01G4NL009JK92): game and gyms pulse identically, and the reset
     // re-anchors the hum's beat to the new run start.
     setThrusterBeatClock(this.beatClock);
-    // A run starts at ×1 with no grazes and no stale per-object credit
-    // (AH-0MWL7ORK8007LXJI AC4/AC7).
+    // A run starts with no near misses and no stale per-object credit
+    // (AH-0MX5BJWVE008B7W1).
     this.grazeTracker.reset();
     // Bind the registry to this scene's live player store, then reset both
     // the timing state and the level store together (AC6). The dynamic

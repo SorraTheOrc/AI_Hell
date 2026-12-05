@@ -30,6 +30,7 @@ import {
   type CombatDrop,
   type CombatEnemyBullet,
 } from './CombatCoreScene';
+import type { HitscanTarget } from './hitscanBeam';
 import * as muzzleFlashModule from '../../vfx/muzzleFlash';
 import * as hitscanBeamModule from '../../vfx/hitscanBeam';
 import {
@@ -1063,6 +1064,111 @@ describe('CombatCoreScene — shared base class', () => {
     scene.addPlayer({ x: 100, y: 100 });
     scene.runTickPlayer(0.5);
     expect(scene.getBeatClock().now()).toBeCloseTo(500, 5);
+  });
+
+  // ── Fire-discipline tuning field (AH-0MX5DHSYB004ZYXR) ───────────
+  //
+  // The 2026-11-25 fire-discipline gate (AH-0MWPOET5A002IPTP) now rides a
+  // bot-tuning field shipped **off**: with it off (the default) the bot fires
+  // on the same automatic beat as a player holding the trigger, even into
+  // empty space; switching it on restores the shared `hasFireLine` gate
+  // unchanged. Both postures run through the one shared
+  // `botFireAllowedByTuning` seam, which is exactly what `PlayScene` (demo)
+  // and `GymBotTuning` call with their resolved tuning field.
+
+  /** Runs the shared step with the bot wired to the tuning field. */
+  class TuningFireScene extends StubCoreScene {
+    fireDisciplineEnabled = false;
+    targets: HitscanTarget[] = [];
+
+    protected override getHitscanTargets(): readonly HitscanTarget[] {
+      return this.targets;
+    }
+
+    protected override botFireAllowed(): boolean {
+      return this.botFireAllowedByTuning(this.fireDisciplineEnabled);
+    }
+
+    /** Puts a live body dead ahead of `player`, inside its weapon reach. */
+    addOnLineTarget(player: Player): void {
+      const heading = player.getHeading();
+      const reach = player.getEffectiveWeaponRange();
+      const distance = reach > 0 ? Math.min(reach * 0.5, 120) : 120;
+      this.targets = [
+        {
+          x: player.x + Math.cos(heading) * distance,
+          y: player.y + Math.sin(heading) * distance,
+          alive: true,
+          getHitRadius: () => 4,
+        },
+      ];
+    }
+  }
+
+  it('AC1 — with the field off the bot auto-fires on the player cadence, even at nothing', async () => {
+    // Human baseline: the keyboard path (no bot input), default gate.
+    const human = await boot<StubCoreScene>(StubCoreScene);
+    human.addPlayer({ x: 100, y: 100 });
+    // Bot: the same stub with a live bot input and the tuning field off.
+    const bot = await boot<TuningFireScene>(TuningFireScene);
+    bot.fireDisciplineEnabled = false;
+    bot.botInput = { up: false, down: false, left: false, right: false };
+    bot.addPlayer({ x: 100, y: 100 });
+
+    // Neither scene has a target: every shot is into empty space.
+    for (let i = 0; i < 90; i += 1) {
+      human.runTickPlayer(1 / 60);
+      bot.runTickPlayer(1 / 60);
+    }
+
+    expect(bot.getPlayerBullets().length).toBeGreaterThan(0);
+    // AC1 — identical shot counts and beat phase to the human path.
+    expect(bot.getPlayerBullets().length).toBe(human.getPlayerBullets().length);
+    expect(bot.getBeatClock().now()).toBeCloseTo(human.getBeatClock().now(), 5);
+  });
+
+  it('AC1c — the field-off bot fires although no target is on its line', async () => {
+    const scene = await boot<TuningFireScene>(TuningFireScene);
+    scene.fireDisciplineEnabled = false;
+    scene.addPlayer({ x: 100, y: 100 });
+    scene.runTickPlayer(1);
+    expect(scene.getPlayerBullets().length).toBeGreaterThan(0);
+    expect(scene.hooks).toContain('onWeaponFired:cannon');
+  });
+
+  it('AC3 — with the field on the bot holds fire when no target is on the line', async () => {
+    const scene = await boot<TuningFireScene>(TuningFireScene);
+    scene.fireDisciplineEnabled = true;
+    scene.addPlayer({ x: 100, y: 100 });
+    scene.runTickPlayer(1);
+    expect(scene.getPlayerBullets()).toEqual([]);
+    expect(scene.hooks).not.toContain('onWeaponFired:cannon');
+    // AC5 — the shared beat clock keeps advancing while fire is withheld.
+    expect(scene.getBeatClock().now()).toBeCloseTo(1000, 5);
+  });
+
+  it('AC3 — with the field on the bot fires when a live body is on its line', async () => {
+    const scene = await boot<TuningFireScene>(TuningFireScene);
+    scene.fireDisciplineEnabled = true;
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    scene.addOnLineTarget(player);
+    scene.runTickPlayer(1);
+    expect(scene.getPlayerBullets().length).toBeGreaterThan(0);
+  });
+
+  it('AC5 — run-end suppression still wins even with the field off', async () => {
+    /** A finished run whose bot would otherwise fire like a player. */
+    class RunOverTuningOffScene extends TuningFireScene {
+      protected override playerFireSuppressed(): boolean {
+        return true;
+      }
+    }
+    const scene = await boot<RunOverTuningOffScene>(RunOverTuningOffScene);
+    scene.fireDisciplineEnabled = false;
+    scene.addPlayer({ x: 100, y: 100 });
+    scene.runTickPlayer(1);
+    expect(scene.getPlayerBullets()).toEqual([]);
+    expect(scene.getBeatClock().now()).toBeCloseTo(1000, 5);
   });
 
   // ── AC4 — drop collection ─────────────────────────────────────────

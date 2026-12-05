@@ -140,8 +140,6 @@ import {
 } from '../vfx/backgroundWarp';
 import { getExplosionVfxCounts } from '../vfx/explosionParticles';
 import {
-  ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS,
-  spawnVictoryFireworks,
   spawnVictoryJuice,
 } from '../vfx/endOfRunJuice';
 import { EffectsRegistry } from '../powerups/effects';
@@ -193,6 +191,7 @@ import {
   type HexBossProfile,
 } from '../core/hangarWar/hexBoss';
 import type { WeaponVerdictLookup } from '../core/hangarWar/hexMatchup';
+import type { BossMatchup } from '../core/hangarWar/weaponMatchup';
 import {
   frontierClockFor,
   runFrontierTick,
@@ -226,7 +225,6 @@ import {
 } from '../powerups/collectAnimation';
 import { type PowerUpSpawner } from '../powerups/spawner';
 import { HUD, type EvolutionBadgeState } from '../ui/HUD';
-import { DangerTacho, resolveDangerTacho } from '../ui/dangerTacho';
 import { combatHudOptions } from './core/hudWiring';
 import { type WeaponDefinition, type WeaponId } from '../utils/weapons';
 import type {
@@ -235,7 +233,7 @@ import type {
 } from '../utils/weaponEvolutions';
 import type { WasdKeysLike } from '../utils/input';
 import type { ControlInput } from '../utils/movementModel';
-import { createCompetentBotBrain, hasFireLine } from '../ai/framework';
+import { createCompetentBotBrain } from '../ai/framework';
 import { notifyAimHit } from '../ai/aimHit';
 import { buildBotSnapshot } from '../ai/botSnapshot';
 import {
@@ -532,20 +530,13 @@ const FORMATION_DRIFT_RANGE = GAME_WIDTH * 0.5;
 export { POWER_UP_DROP_CHANCE };
 
 /**
- * In-run hold (ms) after the victory celebration is triggered and before the
- * `GameOverScene` transition. Set to the sustained fireworks duration
- * ({@link ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS}, 3–5 s) so the whole
- * boss-position-anchored explosion/firework display plays before the screen
- * changes (AH-0MUWZ5HCV0034H44). Set to 0 to transition immediately.
+ * In-run hold (ms) after the Skirmish victory celebration is triggered and
+ * before the `GameOverScene` transition. A short beat lets the fanfare and
+ * flash/rings/confetti read before the screen changes; the historic
+ * pre-fireworks value is used because the sustained victory firework sequence
+ * was removed (AH-0MX5EBPGL0027CMH). Set to 0 to transition immediately.
  */
-export const VICTORY_TRANSITION_HOLD_MS = ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS;
-
-/**
- * Render depth of the in-run victory fireworks: above the gameplay layer
- * (depth 0) so the display reads at the boss's death position, but below the
- * HUD ({@link HUD_DEPTH} 1000) and the banner/score text (500).
- */
-export const VICTORY_FIREWORK_DEPTH = 300;
+export const VICTORY_TRANSITION_HOLD_MS = 250;
 
 /** Neon-cyan level/score text colour. */
 const HUD_TEXT_COLOR = '#00ffff';
@@ -755,6 +746,14 @@ export class PlayScene extends CombatScene<
   private appliedBotTuningName: string | null = null;
 
   /**
+   * The resolved fire-discipline field of the bot-tuning configuration the
+   * current demo run flies (AH-0MX5DHSYB004ZYXR). `false` (the shipped
+   * default) means fire like a player; `true` restores the 2026-11-25
+   * `hasFireLine` hold-fire gate. Always `false` outside demo mode.
+   */
+  private botFireDisciplineEnabled = false;
+
+  /**
    * The dev-gated **promo scenario** this run was started from
    * (AH-0MVSDM8SE0081WU7), or `null` for every other run — including every
    * production run, because the resolution is dev-gated.
@@ -807,13 +806,6 @@ export class PlayScene extends CombatScene<
    * is byte-for-byte unchanged).
    */
   private waveEliteAnnouncement: EliteWaveAnnouncement | null = null;
-
-  /**
-   * The `DANGER ×N` tacho (AH-0MWL7ORK8007LXJI AC5): the danger multiplier,
-   * a pip per tier and the drain of the decay window. Renders the shared
-   * tracker's state; owns no scoring rule of its own.
-   */
-  private dangerTacho: DangerTacho | null = null;
 
   private spawned: SpawnedEnemy[] = [];
   private enemyBullets: PlayEnemyBullet[] = [];
@@ -1860,11 +1852,6 @@ export class PlayScene extends CombatScene<
         color: HUD_TEXT_COLOR,
       })
       .setOrigin(0.5, 0);
-
-    // The danger tacho sits directly under the score read-out, right-anchored
-    // to it, so the multiplier the player is holding is always beside the
-    // score it multiplies (AH-0MWL7ORK8007LXJI AC5).
-    this.dangerTacho = new DangerTacho(this, GAME_WIDTH - 10, 32);
   }
 
   /**
@@ -1914,8 +1901,6 @@ export class PlayScene extends CombatScene<
     this.miniBoss = null;
     this.bannerText?.destroy();
     this.bannerText = null;
-    this.dangerTacho?.destroy();
-    this.dangerTacho = null;
     this.waveTimerBar?.destroy();
     this.waveTimerBar = null;
 
@@ -2078,7 +2063,6 @@ export class PlayScene extends CombatScene<
     this._updatePhaseShiftJuice(wdt);
     this._updateDrops(wdt);
     this._refreshHudText();
-    this._refreshDangerTacho(wdt);
     this._drawWaveTimer();
     // Per-tick telemetry last, so the recorded state matches the frame the
     // player actually saw (AH-0MUY08VVQ007HSSH). No-op when off.
@@ -3655,6 +3639,11 @@ export class PlayScene extends CombatScene<
               ),
             )
           : undefined,
+      // The current Central AI boss does not use the expanding pulse ring
+      // (AH-0MX35D7AI006ZMUA): the ring was visual-only (no collision path
+      // existed), so this removes a misleading visual with no gameplay change.
+      // Future bosses can enable the lethal capability via `harmful: true`.
+      pulseWave: { spawn: false },
     });
     this.add.existing(this.boss);
     this.runTelemetry.bossSpawn();
@@ -3902,9 +3891,7 @@ export class PlayScene extends CombatScene<
       const deathX = boss.x;
       const deathY = boss.y;
       // Boss destroyed — award the final phase's points, then win.
-      this.gameState.addScore(
-        this.resolveKillScore(BOSS_PHASE_SCORES[previousPhase] ?? 0),
-      );
+      this.gameState.addScore(BOSS_PHASE_SCORES[previousPhase] ?? 0);
       this.waveManager.onBossDefeated();
       this.runTelemetry.bossDefeated();
       // The body's death VFX is intentional, but the health-bar box must not
@@ -3932,9 +3919,7 @@ export class PlayScene extends CombatScene<
     // Phase depleted: award the destroyed phase's points (GDD §4.5) and
     // summon the next phase's minions. Partial-phase hits do neither.
     if (result.phaseAdvanced) {
-      this.gameState.addScore(
-        this.resolveKillScore(BOSS_PHASE_SCORES[previousPhase] ?? 0),
-      );
+      this.gameState.addScore(BOSS_PHASE_SCORES[previousPhase] ?? 0);
       this.runTelemetry.bossPhase(boss.getPhaseNumber());
       this._spawnMinions(boss.getPhaseNumber());
     }
@@ -4096,8 +4081,6 @@ export class PlayScene extends CombatScene<
           this._finaliseMiniBossDefeat(
             context,
             sweptSpawns.length,
-            deathX,
-            deathY,
           );
         },
       },
@@ -4114,8 +4097,6 @@ export class PlayScene extends CombatScene<
   private _finaliseMiniBossDefeat(
     context: MiniBossDefeatContext,
     sweptEscortCount: number,
-    deathX: number,
-    deathY: number,
   ): void {
     // Hangar War hex deployment (AH-0MWCOW4IQ003XST5): the mini-boss is the
     // encounter that takes the hex. Its defeat resolves the capture cycle and
@@ -4125,7 +4106,7 @@ export class PlayScene extends CombatScene<
     // reward wheel is not opened either: the hex reward is presented over the
     // paused map.
     if (this.isHangarWarRun()) {
-      this._finaliseHangarWarMiniBossVictory(deathX, deathY);
+      this._finaliseHangarWarMiniBossVictory();
       return;
     }
 
@@ -4165,16 +4146,14 @@ export class PlayScene extends CombatScene<
   /**
    * Ends a hex deployment on its mini-boss (AH-0MWCOW4IQ003XST5): resolves the
    * hex capture through the shared {@link resolveHexCapture} cycle, then ends
-   * the run as a victory through the shipped victory path (auto-fire off,
-   * celebration at the mini-boss death position, delayed map
-   * transition). Wave/level accounting is never advanced — the final boss can
-   * never be triggered from the hex map, including on the campaign's final
-   * level.
+   * the run as a victory that lands on the hex map immediately. A Hangar War
+   * win plays **no** victory celebration — no fanfare, flash/rings/confetti or
+   * fireworks — matching a skirmish mini-boss kill, which only plays the
+   * shared death sweep (AH-0MX5EBPGL0027CMH). Wave/level accounting is never
+   * advanced — the final boss can never be triggered from the hex map,
+   * including on the campaign's final level.
    */
-  private _finaliseHangarWarMiniBossVictory(
-    deathX: number,
-    deathY: number,
-  ): void {
+  private _finaliseHangarWarMiniBossVictory(): void {
     // The run is over: stop the ship's auto-fire from the next tick (the same
     // per-run gate the final-boss victory uses).
     this.runFinished = true;
@@ -4182,14 +4161,16 @@ export class PlayScene extends CombatScene<
     // hex this sortie just won is not a candidate for that same tick's attack
     // (the player would otherwise lose it before it is shown on the map).
     // `_finishRun` reuses this result instead of resolving a second tick.
-    this.pendingBetweenSortieTick = this._resolveBetweenSortieTick();
+    this.pendingBetweenSortieTick = this._resolveBetweenSortieTick(true);
     // Resolve the hex capture through the existing cycle; this banks the run's
     // salvage (already banked once at the checkpoint moment), marks the hex
     // held + boss-defeated, grants its authored entry and leaves the defending
     // hull behind.
     this._resolveHangarWarCapture();
-    this._triggerVictoryCelebration(deathX, deathY);
-    this._finishRunWithPurpose(true);
+    // Land on the hex map immediately: the map's sortie-results dialog is the
+    // post-battle surface, so no celebration or hold is added here (the death
+    // sweep has already finished animating).
+    this._finishRun(true);
   }
 
   /**
@@ -4720,18 +4701,24 @@ export class PlayScene extends CombatScene<
    * that hex either way. `hexId` is `null` for a `null` target, which is exactly
    * today's behaviour.
    *
-   * `failedAttackHexId` names the hex the **lost** sortie attacked
-   * (AH-0MX2J3XXQ006ZTSC): the tick then caps that hex at
+   * `won` is the sortie outcome, forwarded as `deploymentWon` so the pure tick
+   * can defuse a queued attack the deployment's target would have launched
+   * (AH-0MWR34TO90042KLR, parent AH-0MWL7P5T50030229). The defusal decision stays
+   * in the tick; the scene only forwards the outcome — a win passes `true`, a
+   * loss `false`, and only the tick's own rule decides whether an attack is
+   * cancelled.
+   *
+   * On a **loss** the attacked hex is also the `failedAttackHexId`
+   * (AH-0MX2J3XXQ006ZTSC): the tick caps it at
    * `max(0, attack-time aggression − 1)`, so the persisted war carries the
-   * weakened hex the map and the next deployment show. The win path and the
-   * arcade run pass nothing, keeping their ticks byte-identical to today.
+   * weakened hex the map and the next deployment show. A win (and the arcade
+   * run) passes `null`, keeping those ticks byte-identical to today.
    *
    * @returns the tick's payload/clock/record, or `null` for the arcade run.
    */
-  private _resolveBetweenSortieTick(
-    failedAttackHexId: string | null = null,
-  ): FrontierTickResult | null {
+  private _resolveBetweenSortieTick(won = false): FrontierTickResult | null {
     if (!this.hangarWarDeployment) return null;
+    const deploymentHexId = this.hangarWarDeployment?.hexId ?? null;
     const payload = this._hangarWarPayload();
     const result = runFrontierTick(payload, {
       // The payload carries its own frontier position, so a tick always resumes
@@ -4739,10 +4726,13 @@ export class PlayScene extends CombatScene<
       clock: frontierClockFor(payload),
       // An attacked hex defends, it does not attack: the hex this sortie is
       // attacking may not launch this tick's attack.
-      playerAttackingHexId: this.hangarWarDeployment?.hexId ?? null,
+      playerAttackingHexId: deploymentHexId,
       // A lost sortie weakens its target: the tick caps it one point below its
       // attack-time aggression. `null` on a win and the arcade run.
-      failedAttackHexId,
+      failedAttackHexId: won ? null : deploymentHexId,
+      // The sortie outcome, so the tick defuses a queued attack launched by the
+      // very hex this winning deployment struck (AH-0MWR34TO90042KLR).
+      deploymentWon: won,
     });
     this._saveHangarWarPayload(result.payload);
     // The tick banks the held-hex mineral income into the persistent balance
@@ -5011,25 +5001,21 @@ export class PlayScene extends CombatScene<
   }
 
   /**
-   * Fires the end-of-run victory treatment at the moment the boss dies
-   * (parent AH-0MUTV7632000ZWCB AC1/AC6; extended by
-   * AH-0MUWZ5HCV0034H44): the dedicated fanfare plays once, the shared
-   * `spawnVictoryJuice` celebration is spawned at `(x, y)`, and the sustained
-   * `spawnVictoryFireworks` sequence explodes around the same boss-death
-   * anchor for {@link ENDOFRUN_VICTORY_FIREWORKS_DURATION_MS}. The celebration
-   * then continues on `GameOverScene`, so the in-run transition waits
-   * {@link VICTORY_TRANSITION_HOLD_MS} for the display to play.
+   * Fires the end-of-run victory treatment at the moment the Skirmish boss
+   * dies (parent AH-0MUTV7632000ZWCB AC1/AC6): the dedicated fanfare plays
+   * once and the shared `spawnVictoryJuice` celebration is spawned at
+   * `(x, y)`. The celebration continues on `GameOverScene`, so the in-run
+   * transition waits {@link VICTORY_TRANSITION_HOLD_MS} for the display to
+   * play. The sustained victory fireworks sequence was removed in
+   * AH-0MX5EBPGL0027CMH; a Hangar War deployment does not call this at all —
+   * it lands on the hex map straight after the shared mini-boss death sweep.
    *
-   * @param x — boss death X (the firework anchor).
+   * @param x — boss death X (the celebration anchor).
    * @param y — boss death Y.
    */
   private _triggerVictoryCelebration(x: number, y: number): void {
     playVictoryFanfareSound();
     spawnVictoryJuice(this, { registry: this.victoryEffects, x, y });
-    spawnVictoryFireworks(this, x, y, {
-      registry: this.victoryEffects,
-      depth: VICTORY_FIREWORK_DEPTH,
-    });
   }
 
   /**
@@ -5061,29 +5047,23 @@ export class PlayScene extends CombatScene<
   }
 
   /**
-   * Fire discipline for the demo bot (AH-0MWPOET5A002IPTP · fire-discipline
-   * remediation). The shared auto-fire fires along the committed facing with
-   * no aim gate, so a bot that is collecting, evading or repositioning would
-   * keep shooting into empty space. The gate asks the **one** shared
-   * {@link hasFireLine} predicate whether a live target lies inside the active
-   * weapon's reach on the ship's firing line; only then may it fire.
+   * Fire discipline for the demo bot (AH-0MWPOET5A002IPTP, reshaped by
+   * AH-0MX5DHSYB004ZYXR). The tuning field the run flies
+   * (`fireDisciplineEnabled`) decides the posture through the one shared
+   * {@link CombatCoreScene.botFireAllowedByTuning} seam:
    *
-   * Targets are the same set the shared hitscan path may intercept
-   * ({@link getHitscanTargets}: enemies, asteroids, boss, mini-boss), measured
-   * on the torus the ship wraps on. Human sessions and non-demo runs return
-   * `true`, so the real-input game is byte-for-byte unchanged.
+   * - **off** (the shipped default) → fire like a player, unconditionally on
+   *   the shared beat, even into empty space while the bot collects, evades or
+   *   repositions;
+   * - **on** → the shared `hasFireLine` gate: fire only when a live target lies
+   *   inside the active weapon's reach on the ship's firing line.
+   *
+   * Human sessions and non-demo runs return `true`, so the real-input game is
+   * byte-for-byte unchanged.
    */
   protected override botFireAllowed(): boolean {
     if (!this.demoMode) return true;
-    const player = this.getPlayer();
-    if (!player) return true;
-    return hasFireLine({
-      origin: { x: player.x, y: player.y },
-      heading: player.getHeading(),
-      weaponRange: player.getEffectiveWeaponRange(),
-      targets: this.getHitscanTargets(),
-      world: { width: GAME_WIDTH, height: GAME_HEIGHT },
-    });
+    return this.botFireAllowedByTuning(this.botFireDisciplineEnabled);
   }
 
   /**
@@ -5115,6 +5095,7 @@ export class PlayScene extends CombatScene<
       : getCurrentBotTuningConfig();
     this.appliedBotTuningName = config.name;
     const values = coerceTuningValues(config.values);
+    this.botFireDisciplineEnabled = values.competent['fireDisciplineEnabled'] === true;
     this.botBrain = createCompetentBotBrain({ tunables: toCompetentOverrides(values) });
     this.botGovernor = new BotInputGovernor(toHumanOverrides(values));
   }
@@ -5125,6 +5106,17 @@ export class PlayScene extends CombatScene<
    */
   getBotTuningConfigName(): string | null {
     return this.appliedBotTuningName;
+  }
+
+  /**
+   * Whether the current demo run flies the fire-discipline gate
+   * (`fireDisciplineEnabled`, AH-0MX5DHSYB004ZYXR). `false` (the shipped
+   * default) means fire like a player. Always `false` outside demo mode —
+   * human sessions never read the tuning store. Exposed as a test/telemetry
+   * seam beside {@link getBotTuningConfigName}.
+   */
+  isDemoFireDisciplineEnabled(): boolean {
+    return this.demoMode && this.botFireDisciplineEnabled;
   }
 
   /** The live demo bot governor (test/telemetry seam, AH-0MV6MFDYG001E6PL). */
@@ -5562,15 +5554,15 @@ export class PlayScene extends CombatScene<
    * @param awardScore — false for collision kills (no points for ramming).
    */
   private _onEnemyKilled(s: SpawnedEnemy, awardScore = true): void {
-    // The danger multiplier is applied at this one shared kill/score seam
-    // (AH-0MWL7ORK8007LXJI AC3): kill score is multiplied by the current tier
-    // and rounded half up, and a graze never awards score on its own.
+    // Kill score is the plain base per-kill award (AH-0MX5BJWVE008B7W1): the
+    // retired danger/graze multiplier is gone, and a near miss never awards
+    // score on its own.
     if (s.enemyKey === 'asteroid') {
       // Asteroids: only the small tier awards points (50). Large and
       // medium asteroids award none (GDD §4.5 — E6 Asteroid).
       if (awardScore && (s.entity as Asteroid).getSizeTier() === 'small') {
         this.gameState.addScore(
-          this.resolveKillScore(SCORE_VALUES.asteroid ?? DEFAULT_SCORE_VALUE),
+          SCORE_VALUES.asteroid ?? DEFAULT_SCORE_VALUE,
         );
       }
       // A destroyed large/medium asteroid splits into two smaller rocks
@@ -5578,7 +5570,7 @@ export class PlayScene extends CombatScene<
       this._splitAsteroid(s);
     } else if (awardScore) {
       this.gameState.addScore(
-        this.resolveKillScore(SCORE_VALUES[s.enemyKey] ?? DEFAULT_SCORE_VALUE),
+        SCORE_VALUES[s.enemyKey] ?? DEFAULT_SCORE_VALUE,
       );
     }
     this.runTelemetry.enemyKilled(s.enemyKey, s.entity.x, s.entity.y);
@@ -6166,40 +6158,6 @@ export class PlayScene extends CombatScene<
     this.levelText?.setText(this._progressLabel());
   }
 
-  /**
-   * Paints the shared danger state into the tacho: the multiplier, its tier
-   * pips and the draining decay window (AH-0MWL7ORK8007LXJI AC5). Reads the
-   * one shared tracker, so the read-out can never disagree with the score the
-   * shared collision pass awards.
-   */
-  private _refreshDangerTacho(dt: number): void {
-    if (!this.dangerTacho) return;
-    const tracker = this.getGrazeTracker();
-    this.dangerTacho.updateState(
-      resolveDangerTacho(
-        tracker.multiplier,
-        tracker.tierIndex,
-        tracker.decayFraction,
-      ),
-      dt,
-    );
-  }
-
-  /**
-   * A graze landed: pop the tacho so the moment reads even when the tier does
-   * not change (AH-0MWL7ORK8007LXJI AC5). The spark and cue are dispatched by
-   * the shared graze pass; this only reflects it on the campaign HUD.
-   */
-  protected override onGrazeCredited(tierIndex: number): void {
-    void tierIndex;
-    this.dangerTacho?.confirmGraze();
-  }
-
-  /** The danger tacho read-out (null before create/after teardown). */
-  getDangerTacho(): DangerTacho | null {
-    return this.dangerTacho;
-  }
-
   /** Transitions to GameOverScene with the final score. */
   /**
    * Publishes the live run position to the dev-gated page handle
@@ -6245,14 +6203,13 @@ export class PlayScene extends CombatScene<
       this.pendingBetweenSortieTick = null;
       // A lost deployment weakens the hex it attacked (AH-0MX2J3XXQ006ZTSC):
       // the tick caps that hex one point below its attack-time aggression, so
-      // the persisted war the map shows carries the easier hex. A win already
-      // resolved its tick before the capture (`pendingTick`), and the arcade
-      // run has no deployment, so both pass nothing.
-      const tick =
-        pendingTick ??
-        this._resolveBetweenSortieTick(
-          won ? null : this.hangarWarDeployment.hexId,
-        );
+      // the persisted war the map shows carries the easier hex. The same
+      // outcome is forwarded so a won tick defuses a queued attack and a lost
+      // one resolves exactly as today (AH-0MWR34TO90042KLR). A win already
+      // resolved its tick before the capture (`pendingTick`) and reuses it here,
+      // so exactly one tick runs per sortie; the arcade run has no deployment
+      // and never reaches this block.
+      const tick = pendingTick ?? this._resolveBetweenSortieTick(won);
       const wasDemo = this.demoMode;
       if (wasDemo) {
         this.demoMode = false;
@@ -6548,6 +6505,26 @@ export class PlayScene extends CombatScene<
   /** Live power-up drops. */
   getDrops(): PlayDrop[] {
     return this.drops.slice();
+  }
+
+  /**
+   * A drop weapon's verdict against the current boss, for the bot's boss
+   * break-off whitelist (AH-0MX2HTNV3004IKEV · AC4).
+   *
+   * The verdict is read from the run's one hex matchup lookup
+   * (`hexBossProfile.matchup`, the same source the damage and hangar intel
+   * consume), never re-derived here: `effective` ⇒ the boss is weak against the
+   * weapon (`strong`), `resisted` ⇒ `weak`, anything else `neutral`. Absent (no
+   * fought hex / no live boss) so the bot never breaks off for a weapon whose
+   * matchup it cannot know.
+   */
+  getBossMatchupForDrop(dropId: string): BossMatchup | undefined {
+    const lookup = this.hexBossProfile?.matchup;
+    if (!lookup || !this.getBoss()) return undefined;
+    const verdict = lookup[dropId];
+    if (verdict === 'effective') return 'strong';
+    if (verdict === 'resisted') return 'weak';
+    return 'neutral';
   }
 
   /**
@@ -7385,6 +7362,9 @@ export class PlayScene extends CombatScene<
       enemyExplosions: explosions.enemy,
       bossExplosions: explosions.boss,
       playerExplosions: explosions.player,
+      // Near-miss credit feeds only the promo recording series
+      // (AH-0MX5BJWVE008B7W1): it never touches score, HUD or audio.
+      nearMisses: this.getGrazeCount(),
     };
   }
 

@@ -17,13 +17,19 @@
  *   {@link equipHangarHull}, {@link toggleHangarWeapon}), which return a fresh
  *   payload.
  * - **An owned level-bearing row is an upgrade row, not a dead `OWNED` one.**
- *   A weapon the fleet owns shows its current permanent level and the priced
- *   next-level action (`UPGRADE · 100 min`), visibly disabled with its price
- *   and shortfall when the fleet cannot pay and `MAX` at the shared
- *   `MAX_PERMANENT_LEVEL` ceiling. The price, cap and affordability verdicts
- *   are the economy's own pure upgrade rule (`costToUpgrade`/`buyUpgrade`,
- *   parent AH-0MWHW4ALS0039JFU — this item AH-0MWI5AK1E008HDHH); every
- *   non-upgradeable row (a hull, a modifier, a consumable, a field-pickup-only
+ *   A weapon the fleet owns shows the level the purchase would **reach**
+ *   (`LV <current + 1>/<max>`) and the priced next-level action
+ *   (`UPGRADE · 100 min`), visibly disabled with its price and shortfall when
+ *   the fleet cannot pay and `MAX` at the shared `MAX_PERMANENT_LEVEL` ceiling
+ *   (`LV <max>/<max> — MAX`, never a level above the cap —
+ *   AH-0MX2GVWG600317PY). The deployment selector's `LOADOUT` weapon rows, the
+ *   surface where a weapon is toggled in and out of the next deployment, carry
+ *   the weapon's **current** permanent level (`LOADOUT Spread LV 1 —
+ *   EQUIPPED`); both surfaces read the one economy lookup
+ *   (`currentUpgradeLevel`), never a second copy. The price, cap and
+ *   affordability verdicts are the economy's own pure upgrade rule
+ *   (`costToUpgrade`/`buyUpgrade`, parent AH-0MWHW4ALS0039JFU — this item
+ *   AH-0MWI5AK1E008HDHH); every non-upgradeable row (a hull, a modifier, a consumable, a field-pickup-only
  *   kind, and any row the fleet does not own) renders byte-identically to
  *   before. The renderer stays kind-agnostic, so a power-up level row renders
  *   the same affordance once one exists (power-up purchases seed it —
@@ -64,6 +70,18 @@
  *   part of that model, so the gym renders the identical `TARGET INTEL` block
  *   and `▲ EFFECTIVE` / `▼ RESISTED` marks read-only
  *   (AH-0MWMT4STK001PSK4).
+ * - **The screen is framed and self-describing (AH-0MWW5JJLV000SK95).** Every
+ *   group of information lives in a bounded, headed, hairline-framed panel from
+ *   the shared hex-map design language (`./sectionPanel`): `TARGET INTEL` and
+ *   the `UNLOCKS` tree left, the new `OPTION DETAIL` panel centre, the
+ *   `DEPLOYMENT SELECTOR` right, and the fixed buildout / restart / map /
+ *   deploy rows in one framed `ACTIONS` block. The rects are one table
+ *   ({@link HANGAR_SECTION_RECTS}) published on the view as a `sections`
+ *   registry. The centre panel follows the focused row (keyboard or pointer)
+ *   and shows its catalogue `description`, kind-specific facts and economy
+ *   verdict — or, with no row focused, the deployment summary — through the
+ *   pure {@link buildHangarDetail} builder, so the content is model data (the
+ *   gym renders the identical panel) and never a render-time rule.
  * - **Both columns scroll when the roster outgrows the screen.** The unlock
  *   tree (AH-0MWWI3ONJ004QRR9) and the right-hand hull/loadout/modifier/
  *   saved-build column (AH-0MWWRQ8PX0088NQR) share one window rule
@@ -80,6 +98,23 @@
  *   `⚡ APPLY SUGGESTED BUILDOUT` row (`buildHangarBuildoutRow`) is the one
  *   control that replaces it, on demand. The gym renders that same row
  *   read-only from the same model.
+ * - **A weapon row explains itself in the centre `OPTION DETAIL` panel**
+ *   (AH-0MX4WT5LB0015OZG). The panel's weapon lines come from the pure
+ *   {@link buildHangarWeaponDetail} model, split by
+ *   {@link HangarWeaponDetailSide}: the **purchase** side (the `BUY` and
+ *   `UPGRADE` rows) lists one line per upgrade variable whose displayed value
+ *   really changes on the next level (`from → to`), and a capped row states
+ *   there is no further level; the **equipped** side (the `LOADOUT` rows)
+ *   describes what the weapon does at its current permanent level (its cadence
+ *   plus its `bounce`/`splits`/`orbit`/`aoe`/`hitscan` capability
+ *   descriptors) and never pitches the next one. The summary is the catalogue
+ *   entry's `name`/`description` and every line is derived from the resolved
+ *   level maths, with `WEAPON_UPGRADE_SPECS` supplying the labels — **no new
+ *   hand-written weapon copy is introduced**. The detail is **presentation
+ *   only**: it changes no purchase rule, price, level or resolver, and the
+ *   read-only `GymHangar` reads the identical panel content from the same
+ *   model. There is **no tooltip overlay**: the centre panel is the single
+ *   surface, following the focused or hovered row.
  *
  * The screen's two navigation/state rows — `⌗ HEX MAP` and the destructive
  * `⟲ RESTART WAR` reset — are built here too. The restart row is a two-step
@@ -105,29 +140,38 @@ import {
   type HangarEntry,
   type HangarEntryKind,
   type HangarPrice,
+  type ModifierEffect,
 } from '../../data/hangarCatalogue';
 import {
   selectAutoLoadout,
   type AutoLoadoutSuggestion,
 } from '../../core/hangarWar/hangarAutoLoadout';
+import { resolveStarterWeaponId } from '../../core/hangarWar/starterWeapon';
+import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
 import {
   applySavedBuild,
   buy,
   canBuy,
+  canEquipWeapon,
   captureShipBuild,
   cheapestUsefulUnlock,
   costToUpgrade,
   currentUpgradeLevel,
   equipHull,
   equipLoadout,
+  equipPrice,
+  equipWeapon,
+  unequipWeapon,
   findHangarEntry,
   hangarPermanentLevels,
   MAX_PERMANENT_LEVEL,
   MAX_SAVED_BUILD_NAME_LENGTH,
   ownedLevelBearingPowerUpLevels,
   ownsEntry,
+  ownsPlan,
   resolveActiveHull,
   resolveActiveLoadout,
+  type EvolutionPrerequisite,
   type SavedBuildRefusalReason,
   type SavedBuildShortfall,
   type UpgradeRefusal,
@@ -163,6 +207,27 @@ import {
 } from '../../core/hangarWar/hexMatchup';
 import { capDropIdsToSlotPool } from '../../powerups/slots';
 import { POWER_UP_CATALOGUE } from '../../powerups/types';
+import {
+  diffWeaponLevelVariables,
+  euclideanOnsetsPerBeat,
+  resolveWeaponDefinition,
+  resolveWeaponPattern,
+  UPGRADE_VARIABLES,
+  WEAPON_UPGRADE_SPECS,
+  type WeaponLevelStats,
+  type WeaponUpgradeVariable,
+} from '../../utils/weaponLevels';
+import type { WeaponDefinition, WeaponId } from '../../utils/weapons';
+import {
+  drawSectionFrame,
+  drawSectionPanel,
+  sectionBodyHeight,
+  sectionBodyWidth,
+  sectionBodyX,
+  sectionBodyY,
+  wrappedLineCount,
+  type SectionRect,
+} from './sectionPanel';
 
 /** Title rendered by the hangar screen (asserted by tests). */
 export const HANGAR_SCREEN_TITLE = 'HANGAR WAR';
@@ -180,10 +245,16 @@ export const HANGAR_SCREEN_HINT =
  * permanent level and the price of the next one, and the same three-way
  * disabled vocabulary the purchase rows use — buyable (`upgradable`),
  * cannot-afford-it (`upgrade-unaffordable`) and no-further-level (`capped`).
+ *
+ * `'prerequisite'` is the evolution gate (AH-0MX4WTJVP009TPT5 AC2): a weapon
+ * fusion whose halves are unowned or below `EVOLUTION_MIN_HALF_LEVEL`. Its
+ * label names the missing half and level (`NEED ricochet LV 2`), not a generic
+ * "locked".
  */
 export type HangarUnlockState =
   | 'owned'
   | 'gated'
+  | 'prerequisite'
   | 'unaffordable'
   | 'buyable'
   | 'upgradable'
@@ -302,6 +373,14 @@ export interface HangarWeaponOption {
   name: string;
   /** Whether this weapon is in the active loadout. */
   equipped: boolean;
+  /**
+   * The weapon's **current** permanent level — what a deployment of it would
+   * fly. Read from the one economy lookup
+   * (`currentUpgradeLevel(hangarPermanentLevels(hangar), id)`), never
+   * re-derived here, and never `0` for a shipped weapon (the lookup floors an
+   * unupgraded kind at the base level `1`) — AH-0MX2GVWG600317PY.
+   */
+  level: number;
   /** Full row text as rendered. */
   label: string;
   /** True when toggling this weapon would change the loadout. */
@@ -326,6 +405,51 @@ export interface HangarWeaponOption {
    * (`resolveHexMatchup` over the hex's authored lookup), never re-derived.
    */
   matchupGlyph: MatchupGlyph;
+}
+
+/**
+ * The equip verdict of one weapon row in the right-hand equip shop
+ * (parent AH-0MX6S3ZQ1009CRMS AC5).
+ *
+ * - `equipped` — the build is fitted for the next sortie;
+ * - `equippable` — the plan is owned and the fleet can pay the 50 % price;
+ * - `unaffordable` — the plan is owned but the fleet is short of minerals;
+ * - `unowned` — the plan is not owned, so the weapon cannot be built yet.
+ */
+export type HangarEquipState =
+  | 'equipped'
+  | 'equippable'
+  | 'unaffordable'
+  | 'unowned';
+
+/**
+ * One weapon row in the right-hand **equip shop**: build/fit a plan-owned weapon
+ * for one sortie at 50 % of its plan price (parent AH-0MX6S3ZQ1009CRMS AC3/AC5).
+ *
+ * The left-hand plans shop sells the permanent plan; this row is the repeatable
+ * per-sortie build. The price and shortfall are derived from the one pure equip
+ * rule (`canEquipWeapon` / `equipPrice`), never re-priced here.
+ */
+export interface HangarEquipOption {
+  /** Row key (`equip:<weaponId>`), unique within the screen. */
+  key: string;
+  /** The catalogue weapon entry id. */
+  id: string;
+  /** Display name from the catalogue. */
+  name: string;
+  /** The economy's verdict for building this weapon right now. */
+  state: HangarEquipState;
+  /** Rendered per-sortie price (`60 min`, or `FREE` for the starter plan). */
+  priceLabel: string;
+  /**
+   * Rendered shortfall (`50 min`) when `state` is `unaffordable`; `null`
+   * otherwise, so a disabled row explains exactly what is missing.
+   */
+  shortfallLabel: string | null;
+  /** Full row text as rendered. */
+  label: string;
+  /** True only when the weapon can actually be built and fitted now. */
+  actionable: boolean;
 }
 
 /** One permanent-modifier option in the deployment selector. */
@@ -714,6 +838,11 @@ export interface HangarScreenModel {
   hullOptions: HangarHullOption[];
   /** Starting-weapon selector rows, in owned order. */
   weaponOptions: HangarWeaponOption[];
+  /**
+   * The right-hand **equip shop** rows — plan-owned weapons priced at 50 % of
+   * their plan price for one sortie (parent AH-0MX6S3ZQ1009CRMS AC5).
+   */
+  equipOptions: HangarEquipOption[];
   /** Permanent-modifier selector rows, in owned order. */
   modifierOptions: HangarModifierOption[];
   /**
@@ -761,6 +890,23 @@ export interface HangarScreenModel {
    * focusable, so keyboard navigation cannot reach them).
    */
   focusOrder: string[];
+  /**
+   * The centre detail panel's content, keyed by row key (AH-0MWW5JJLV000SK95).
+   *
+   * The detail content lives in the **model** (not the renderer), so the game
+   * and the read-only gym describe a row identically and the table can be
+   * tested without booting a scene. Every fact is sourced from the shipped
+   * catalogue or the pure economy verdicts already on the row — no new
+   * gameplay number is authored here.
+   */
+  detailByKey: Readonly<Record<string, HangarDetail>>;
+  /**
+   * The detail rendered while **no row is focused**: the deployment summary the
+   * `▶ DEPLOY` row would launch, built by the same pure deployment builder
+   * (`buildHangarDeployment`) the launch uses, so the panel can never describe
+   * a launch the screen does not perform.
+   */
+  defaultDetail: HangarDetail;
 }
 
 /** The attract bot's next hangar action (pure, never stalls). */
@@ -788,6 +934,11 @@ function clonePayload(payload: HangarWarPayload): HangarWarPayload {
       unlockedHulls: [...payload.hangar.unlockedHulls],
       unlockedWeapons: [...payload.hangar.unlockedWeapons],
       ownedModifiers: [...payload.hangar.ownedModifiers],
+      // The bought evolution set travels with the copy, so a purchase/save can
+      // never drop it (AH-0MX4WTJVP009TPT5).
+      ...(payload.hangar.unlockedEvolutions !== undefined
+        ? { unlockedEvolutions: [...payload.hangar.unlockedEvolutions] }
+        : {}),
       activeLoadout: {
         startingWeapons: [...payload.hangar.activeLoadout.startingWeapons],
         modifiers: [...payload.hangar.activeLoadout.modifiers],
@@ -827,9 +978,13 @@ function formatHangarPrice(price: HangarPrice): string {
   return cores > 0 ? `${minerals} min · ${cores} cores` : `${minerals} min`;
 }
 
-/** The price of an entry as rendered (`FREE` for the starting kit). */
+/** The price of an entry as rendered (`FREE` for a zero-cost entry). */
 function formatPrice(entry: HangarEntry): string {
-  if (entry.starter) return 'FREE';
+  // The free kit is keyed off the **price**, not the retired per-entry
+  // `starter` flag (parent AH-0MWW69GDL002OQV6): the war's starter is owned by
+  // id through `resolveStarterWeaponId`, and a zero-price entry always reads
+  // FREE.
+  if (entry.price.minerals <= 0 && entry.price.cores <= 0) return 'FREE';
   return formatHangarPrice(entry.price);
 }
 
@@ -854,12 +1009,15 @@ function actionLabelFor(
   entry: HangarEntry,
   state: HangarUnlockState,
   shortfall: { minerals: number; cores: number },
+  prerequisites: readonly EvolutionPrerequisite[] = [],
 ): string {
   switch (state) {
     case 'owned':
       return 'OWNED';
     case 'gated':
       return `RING ${toCount(entry.minRing)}`;
+    case 'prerequisite':
+      return `NEED ${prerequisiteLabel(prerequisites)}`;
     case 'unaffordable':
       return `NEED ${formatShortfall(shortfall)}`;
     case 'buyable':
@@ -871,6 +1029,20 @@ function actionLabelFor(
     case 'capped':
       return 'MAX';
   }
+}
+
+/**
+ * The missing evolution prerequisites as rendered (`ricochet LV 2 + arc LV 2`).
+ *
+ * One spelling shared by the row label and the tooltip, so a disabled fusion
+ * always names **which** half is short and the level it needs (AC2).
+ */
+export function prerequisiteLabel(
+  prerequisites: readonly EvolutionPrerequisite[],
+): string {
+  return prerequisites
+    .map((missing) => `${missing.id} LV ${missing.requiredLevel}`)
+    .join(' + ');
 }
 
 /**
@@ -917,7 +1089,8 @@ function buildUpgradeAffordance(
   }
 
   // The economy's one pricing-basis reader floors the level at the base the
-  // run already flies, so the row shows the level the next step raises from.
+  // run already flies: it is the level the purchase raises **from**, and the
+  // `+ 1` below is the level the purchase reaches (AC2).
   const level = currentUpgradeLevel(levels, entry.id);
   const state: HangarUnlockState =
     refusal === 'capped'
@@ -932,6 +1105,11 @@ function buildUpgradeAffordance(
       : state === 'upgradable'
         ? `UPGRADE · ${priceLabel}`
         : `UPGRADE · ${priceLabel} — NEED ${formatShortfall(check.shortfall)}`;
+  // The row advertises the level the purchase **reaches**, not the level held
+  // (AH-0MX2GVWG600317PY AC2). The clamp keeps a capped row at the ceiling
+  // (never `LV 6/5`); `capped` already means `level === MAX_PERMANENT_LEVEL`, so
+  // the clamp is a guard rather than a second rule.
+  const displayLevel = Math.min(level + 1, MAX_PERMANENT_LEVEL);
   return {
     state,
     actionable: state === 'upgradable',
@@ -939,7 +1117,7 @@ function buildUpgradeAffordance(
     maxLevel: MAX_PERMANENT_LEVEL,
     upgradePriceLabel: priceLabel,
     actionLabel,
-    label: `${entry.name} — LV ${level}/${MAX_PERMANENT_LEVEL} — ${actionLabel}`,
+    label: `${entry.name} — LV ${displayLevel}/${MAX_PERMANENT_LEVEL} — ${actionLabel}`,
   };
 }
 
@@ -954,11 +1132,12 @@ function buildUpgradeAffordance(
  * been granted it — where it reads as `OWNED` like any other reward.
  *
  * An **owned level-bearing kind** (a weapon or a power-up) is not a dead
- * `OWNED` row: it shows its current permanent level and the priced upgrade
- * action, decided by the pure {@link buildUpgradeAffordance} branch over the
- * economy's `costToUpgrade`. Every non-upgradeable row — a consumable, a
- * field-pickup-only kind, a hull, a modifier, and any row the fleet does not
- * own (gated/unaffordable) — renders byte-identically to before.
+ * `OWNED` row: it shows the level its next purchase **reaches**
+ * (`LV <current + 1>/<max>`, or `LV <max>/<max> — MAX` at the ceiling) and the
+ * priced upgrade action, decided by the pure {@link buildUpgradeAffordance}
+ * branch over the economy's `costToUpgrade`. Every non-upgradeable row — a
+ * consumable, a field-pickup-only kind, a hull, a modifier, and any row the
+ * fleet does not own (gated/unaffordable) — renders byte-identically to before.
  *
  * @param payload — the payload whose hangar and ring are shown.
  * @param catalogue — the tree to present (injectable for tests/fixtures).
@@ -984,7 +1163,7 @@ export function buildHangarUnlockRows(
       const upgrade =
         state === 'owned' ? buildUpgradeAffordance(payload, entry) : null;
       const actionLabel = upgrade?.actionLabel
-        ?? actionLabelFor(entry, state, check.shortfall);
+        ?? actionLabelFor(entry, state, check.shortfall, check.prerequisites);
       // Only a weapon row can be strong or weak against the boss; every other
       // kind keeps its existing rendering byte-for-byte (parent assumption A3).
       const matchup = entry.kind === 'weapon'
@@ -1052,6 +1231,7 @@ export function buildHangarWeaponOptions(
 ): HangarWeaponOption[] {
   const loadout = resolveActiveLoadout(payload.hangar);
   const equippedIds = new Set(loadout.startingWeapons);
+  const levels = hangarPermanentLevels(payload.hangar);
   // The verdict comes from the **one** matchup rule over the hex's authored
   // lookup — the selector never re-derives it (AH-0MWL8965R008K588).
   const lookup = target
@@ -1062,6 +1242,10 @@ export function buildHangarWeaponOptions(
     const entry = findHangarEntry(id, catalogue);
     if (entry === null || entry.kind !== 'weapon') continue;
     const equipped = equippedIds.has(id);
+    // The weapon's current permanent level, from the one economy lookup — the
+    // same number the deployment flies and the detail panel describes, never a
+    // second copy (AH-0MX2GVWG600317PY AC1).
+    const level = currentUpgradeLevel(levels, id);
     // Resolved from the shipped weapon id through the F1 rule, so the
     // ring-data (`waveLaser`) and catalogue (`wave_laser`) spellings agree.
     const verdict = resolveHexMatchup(entry.weaponId, lookup);
@@ -1076,8 +1260,14 @@ export function buildHangarWeaponOptions(
       id,
       name: entry.name,
       equipped,
+      level,
       label: withMatchupMarker(
-        `LOADOUT ${entry.name}${equipped ? ' — EQUIPPED' : ''}`,
+        // The level sits inline (`<name> LV <n>`) rather than after its own
+        // em-dash: the right column is 51 characters wide at the row font size,
+        // and the longest weapon name plus ` — LV 1 — EQUIPPED — ● NEUTRAL`
+        // overflows it (AH-0MX2GVWG600317PY, layout invariant pinned by
+        // `hangarScreen.layout.test.ts`). The `LV <n>` vocabulary is unchanged.
+        `LOADOUT ${entry.name} LV ${level}${equipped ? ' — EQUIPPED' : ''}`,
         matchup,
         true,
       ),
@@ -1090,6 +1280,79 @@ export function buildHangarWeaponOptions(
       // Every owned weapon is toggleable, so the matchup always applies here.
       matchupHighlighted: true,
       matchupGlyph: matchupGlyphFor(verdict),
+    });
+  }
+  return options;
+}
+
+/**
+ * Builds the right-hand **equip shop** rows (parent AH-0MX6S3ZQ1009CRMS AC3/AC5).
+ *
+ * One row per plan-owned weapon (including the free starter and any weapon
+ * currently built), priced at the pure `equipPrice` — 50 % (floored) of the
+ * plan's mineral price, no cores. The left-hand `unlockRows` shop sells the
+ * permanent plan; this shop is the repeatable per-sortie build. A weapon whose
+ * plan is not owned is never sold here (the plan is the prerequisite), and the
+ * row's own verdict (`canEquipWeapon`) decides affordability.
+ *
+ * Pure and total: no scene state, no pricing rule of its own.
+ *
+ * @param payload — the payload to present (never mutated).
+ * @param catalogue — the tree to resolve against (injectable for tests).
+ * @returns the equip rows, in catalogue order.
+ */
+export function buildHangarEquipOptions(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+): HangarEquipOption[] {
+  const context = { ringIndex: payload.ring.ringIndex };
+  const fitted = new Set(payload.hangar.activeLoadout.startingWeapons);
+  const built = new Set(payload.hangar.unlockedWeapons);
+  const starterId = resolveStarterWeaponId(payload.hangar);
+  const options: HangarEquipOption[] = [];
+  for (const entry of catalogue) {
+    if (entry.kind !== 'weapon') continue;
+    // The starter weapon is owned by definition and the loadout selector
+    // already toggles it for free, so it is not a paid build.
+    if (entry.id === starterId) continue;
+    // A weapon that is already built is toggled in the loadout selector for
+    // free; the equip shop exists to **re-build** a plan-owned weapon whose
+    // build a sortie spent (AC3).
+    if (built.has(entry.id)) continue;
+    // The plan is the prerequisite for building the weapon.
+    if (!ownsPlan(payload.hangar, entry.id)) continue;
+    const check = canEquipWeapon(payload.hangar, entry, context);
+    const state: HangarEquipState = fitted.has(entry.id)
+      ? 'equipped'
+      : check.ok
+        ? 'equippable'
+        : check.reason === 'unaffordable'
+          ? 'unaffordable'
+          : 'unowned';
+    const price = equipPrice(entry);
+    const priceLabel =
+      price.minerals <= 0 && price.cores <= 0
+        ? 'FREE'
+        : formatHangarPrice(price);
+    const shortfallLabel =
+      state === 'unaffordable' ? formatShortfall(check.shortfall) : null;
+    const suffix =
+      state === 'equipped'
+        ? ' — EQUIPPED'
+        : state === 'unaffordable'
+          ? ` — ${priceLabel} — NEED ${shortfallLabel}`
+          : state === 'unowned'
+            ? ' — BUY PLAN FIRST'
+            : ` — ${priceLabel}`;
+    options.push({
+      key: `equip:${entry.id}`,
+      id: entry.id,
+      name: entry.name,
+      state,
+      priceLabel,
+      shortfallLabel,
+      label: `EQUIP ${entry.name}${suffix}`,
+      actionable: state === 'equippable',
     });
   }
   return options;
@@ -1276,6 +1539,618 @@ export function formatSalvageLine(payload: HangarWarPayload): string {
   )} cores`;
 }
 
+/** Which side of the hangar a weapon row expresses. */
+export type HangarWeaponDetailSide = 'purchase' | 'equipped';
+
+/**
+ * One structured weapon-detail line.
+ *
+ * `from`/`to` are the **displayed** values resolved from the level maths; `to`
+ * exists only on the purchase side, which is what keeps an equipped detail
+ * free of a next-level pitch.
+ */
+export interface HangarWeaponDetailLine {
+  /** Upgrade-spec label, capability name, or the raw variable name. */
+  readonly label: string;
+  /** The value before the step (purchase) or at the current level (equipped). */
+  readonly from?: number;
+  /** The value after the step — purchase side only. */
+  readonly to?: number;
+}
+
+/**
+ * A weapon row's structured, fully derived explanation.
+ *
+ * Structured rather than one pre-formatted string so the renderer, the tests
+ * and any later consumer (help screen, deploy confirmation) read the same data
+ * without re-deriving a number (AH-0MX4YBW9Y003F4AS AC1).
+ */
+export interface HangarWeaponDetail {
+  /** Weapon display name from the catalogue. */
+  readonly title: string;
+  /** Catalogue one-line description. */
+  readonly summary: string;
+  /** Derivation-generated explanation lines, in display order. */
+  readonly lines: readonly HangarWeaponDetailLine[];
+}
+
+/**
+ * The upgrade-label table a weapon detail reads its line labels from
+ * ({@link WEAPON_UPGRADE_SPECS} by default). Injectable so a test can prove
+ * the raw-variable-name fallback without editing the shipped specs.
+ */
+export type HangarWeaponDetailUpgradeLabels = Readonly<
+  Partial<Record<WeaponUpgradeVariable, { readonly label: string }>>
+>;
+
+/** Everything {@link buildHangarWeaponDetail} needs beside the row. */
+export interface HangarWeaponDetailOptions {
+  /** Which relationship to the weapon the row expresses. */
+  readonly side: HangarWeaponDetailSide;
+  /** The row's permanent level (the purchase `from` level). */
+  readonly level: number;
+  /** Catalogue to read name/description/weaponId from. */
+  readonly catalogue?: readonly HangarEntry[];
+  /** Upgrade-spec label table (defaults to `WEAPON_UPGRADE_SPECS`). */
+  readonly upgradeSpecs?: HangarWeaponDetailUpgradeLabels;
+}
+
+/**
+ * The purchase-side variables a weapon detail may claim: exactly those the resolved
+ * `WeaponDefinition` actually consumes, in `UPGRADE_VARIABLES` order. A
+ * variable that moves the raw curve but not the resolved definition
+ * (`bulletspeed`, `damage`, `statusChance`, …) can never be claimed.
+ */
+const HANGAR_WEAPON_DETAIL_VARIABLES: readonly WeaponUpgradeVariable[] =
+  UPGRADE_VARIABLES.filter((variable) =>
+    (
+      [
+        'fireRate',
+        'projectileCount',
+        'spreadAngle',
+        'bulletSize',
+        'bulletLifetime',
+        'maxHitPoints',
+        'bounce',
+        'homing',
+        'aoeRadius',
+        'splitCount',
+      ] as readonly WeaponUpgradeVariable[]
+    ).includes(variable),
+  );
+
+/** Rounds a displayed detail number to the contract's two decimals. */
+function roundWeaponDetailValue(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * The displayed value of one upgrade variable at a resolved level — what the
+ * player would actually feel, so a step that rounds to no visible change
+ * (a flat projectile plateau, an unchanged Euclidean rung) costs no line.
+ */
+function displayedWeaponValue(
+  variable: WeaponUpgradeVariable,
+  stats: WeaponLevelStats,
+): number {
+  if (variable === 'fireRate') {
+    return roundWeaponDetailValue(
+      euclideanOnsetsPerBeat(
+        resolveWeaponPattern(stats.weaponId, stats.level),
+      ),
+    );
+  }
+  const raw = stats[variable];
+  return WEAPON_UPGRADE_SPECS[variable].discrete
+    ? Math.round(raw)
+    : roundWeaponDetailValue(raw);
+}
+
+/**
+ * Whether a purchase-side variable is observable for this weapon at the two
+ * compared levels — the "never claims a change that is not real" rule.
+ */
+function weaponDetailVariableApplies(
+  variable: WeaponUpgradeVariable,
+  from: WeaponLevelStats,
+  to: WeaponLevelStats,
+  definition: WeaponDefinition,
+): boolean {
+  switch (variable) {
+    case 'aoeRadius':
+      return definition.aoe !== undefined;
+    case 'homing':
+      return definition.hitscan !== undefined;
+    case 'bounce':
+      return definition.bounce !== undefined;
+    case 'splitCount':
+      return definition.splits !== undefined;
+    case 'maxHitPoints':
+      return definition.maxHitPoints !== undefined;
+    case 'spreadAngle':
+      // The fan only exists once extra projectiles are present.
+      return Math.round(from.projectileCount) > 0
+        || Math.round(to.projectileCount) > 0;
+    default:
+      return true;
+  }
+}
+
+/**
+ * The purchase-side lines: one per upgrade variable whose displayed value
+ * really changes on the next level. A capped weapon states that plainly
+ * instead of inventing an `n → n+1` delta (AC2, AC5).
+ */
+function buildPurchaseWeaponDetailLines(
+  weaponId: WeaponId,
+  level: number,
+  upgradeSpecs: HangarWeaponDetailUpgradeLabels,
+): HangarWeaponDetailLine[] {
+  if (level >= MAX_PERMANENT_LEVEL) {
+    return [{ label: 'No further level' }];
+  }
+  return diffWeaponLevelVariables(
+    weaponId,
+    level,
+    level + 1,
+    HANGAR_WEAPON_DETAIL_VARIABLES,
+    { projection: displayedWeaponValue, applies: weaponDetailVariableApplies },
+  ).map((change) => ({
+    // The upgrade spec supplies the human label; a ladder variable it does
+    // not name falls back to the raw variable name rather than losing a line.
+    label: upgradeSpecs[change.variable]?.label ?? change.variable,
+    from: change.from,
+    to: change.to,
+  }));
+}
+
+/**
+ * The equipped-side lines: what the weapon does at its current level — its
+ * cadence, then every capability descriptor group it actually has, in the
+ * fixed order `bounce`, `splits`, `orbitPods`, `aoe`, `hitscan`. No next-level
+ * delta and no price is ever produced here (AC3).
+ */
+function buildEquippedWeaponDetailLines(
+  weaponId: WeaponId,
+  level: number,
+): HangarWeaponDetailLine[] {
+  const definition = resolveWeaponDefinition(weaponId, level);
+  const lines: HangarWeaponDetailLine[] = [
+    {
+      label: 'Cadence',
+      from: roundWeaponDetailValue(
+        euclideanOnsetsPerBeat(resolveWeaponPattern(weaponId, level)),
+      ),
+    },
+  ];
+  if (definition.bounce !== undefined) {
+    lines.push({ label: 'Bounce', from: definition.bounce });
+  }
+  if (definition.splits !== undefined) {
+    lines.push({ label: 'Split', from: definition.splits });
+  }
+  if (definition.orbit !== undefined) {
+    lines.push({ label: 'Orbit pods', from: definition.orbit.pods });
+  }
+  if (definition.aoe !== undefined) {
+    lines.push({ label: 'Area', from: roundWeaponDetailValue(definition.aoe.radius) });
+  }
+  if (definition.hitscan !== undefined) {
+    lines.push({
+      label: 'Hitscan',
+      from: roundWeaponDetailValue(definition.hitscan.length),
+    });
+  }
+  return lines;
+}
+
+/**
+ * Builds a weapon row's structured detail (pure, derived, copy-free).
+ *
+ * The detail says what the weapon is and — on the **purchase** side only —
+ * exactly what the next level changes; the **equipped** side describes what
+ * the weapon does at its current level. Every number is resolved from the
+ * level maths and every label from `WEAPON_UPGRADE_SPECS`; no weapon copy is
+ * authored here (AH-0MX4YBW9Y003F4AS AC1–AC5).
+ *
+ * @param row — a row carrying the catalogue entry id; a non-weapon row (hull,
+ *   modifier, power-up, saved build, deploy, restart) or an unknown id yields
+ *   `null`.
+ * @param options — the side, the row's permanent level and the injectable
+ *   catalogue/label tables.
+ * @returns the structured detail, or `null` when the row is not a weapon.
+ */
+export function buildHangarWeaponDetail(
+  row: { readonly id?: string } | null | undefined,
+  options: HangarWeaponDetailOptions,
+): HangarWeaponDetail | null {
+  const id = row?.id;
+  if (id === undefined) return null;
+  const catalogue = options.catalogue ?? HANGAR_CATALOGUE;
+  const entry = catalogue.find((candidate) => candidate.id === id);
+  if (entry === undefined || entry.kind !== 'weapon') return null;
+  const level = Number.isFinite(options.level)
+    ? Math.max(0, Math.floor(options.level))
+    : 0;
+  const upgradeSpecs = options.upgradeSpecs ?? WEAPON_UPGRADE_SPECS;
+  return {
+    title: entry.name,
+    summary: entry.description,
+    lines: options.side === 'purchase'
+      ? buildPurchaseWeaponDetailLines(entry.weaponId, level, upgradeSpecs)
+      : buildEquippedWeaponDetailLines(entry.weaponId, level),
+  };
+}
+
+/**
+ * Formats one structured weapon-detail line as a detail-panel body line.
+ *
+ * A purchase line reads `Label: from → to`; an equipped line reads
+ * `Label: value`; the capped notice is the bare `No further level`. Colour is
+ * never the only signal, so the words carry the meaning (CVD policy).
+ *
+ * @param line — the structured line to format.
+ * @returns the rendered body line.
+ */
+export function formatHangarWeaponDetailLine(
+  line: HangarWeaponDetailLine,
+): string {
+  if (line.to !== undefined) return `${line.label}: ${line.from} → ${line.to}`;
+  if (line.from !== undefined) return `${line.label}: ${line.from}`;
+  return line.label;
+}
+
+/**
+ * The weapon detail lines the centre panel appends for one weapon row, in
+ * reading order (pure). The purchase side carries the next-level delta and the
+ * equipped side carries the current-level facts; both come from the one
+ * structured model, so the panel never authors a second copy of a number.
+ *
+ * @param entry — the catalogue weapon entry.
+ * @param side — which relationship to the weapon the row expresses.
+ * @param level — the row's current permanent level.
+ * @param catalogue — the catalogue the name/description are read from.
+ * @returns the rendered body lines (empty for a non-weapon entry).
+ */
+function hangarWeaponDetailLines(
+  entry: HangarEntry,
+  side: HangarWeaponDetailSide,
+  level: number,
+  catalogue: readonly HangarEntry[],
+): string[] {
+  const detail = buildHangarWeaponDetail(entry, { side, level, catalogue });
+  if (detail === null) return [];
+  return detail.lines.map(formatHangarWeaponDetailLine);
+}
+
+/**
+ * The centre detail panel's content for one row (or the no-focus fallback).
+ *
+ * Built by the model (AH-0MWW5JJLV000SK95), never by the renderer: the game
+ * and the read-only gym describe a row identically, and the table is testable
+ * without booting a scene. Every line is sourced from the shipped catalogue or
+ * the pure economy verdicts already on the row — the panel never authors a
+ * gameplay number.
+ */
+export interface HangarDetail {
+  /** The option this detail describes (the row's name / action). */
+  readonly heading: string;
+  /** The body lines, in reading order. */
+  readonly lines: readonly string[];
+}
+
+/** The heading the no-focus deployment fallback renders. */
+export const HANGAR_DEPLOYMENT_DETAIL_HEADING = 'DEPLOYMENT READY';
+
+/** A catalogue/power-up id as its display name, falling back to the id. */
+function hangarDisplayName(
+  id: string,
+  catalogue: readonly HangarEntry[],
+): string {
+  const entry = findHangarEntry(id, catalogue);
+  if (entry !== null) return entry.name;
+  const powerUp = (
+    POWER_UP_CATALOGUE as Readonly<Record<string, { readonly name: string }>>
+  )[id];
+  return powerUp?.name ?? id;
+}
+
+/** One modifier's effect in words (never a raw kind token). */
+function formatModifierEffect(effect: ModifierEffect): string {
+  switch (effect.kind) {
+    case 'extra-lives': {
+      const lives = toCount(effect.lives);
+      return `+${lives} starting life${lives === 1 ? '' : 'es'}`;
+    }
+    case 'defence':
+      return `+${toCount(effect.rating)} defence rating`;
+    case 'defence-skill':
+      return (
+        `${effect.skill.name} (+${toCount(effect.skill.bonus)}`
+        + ` vs ${effect.skill.bossType})`
+      );
+    case 'hull-upgrade':
+      return `hull training: ${effect.bucket} +${toCount(effect.level)}`;
+  }
+}
+
+/** The kind-specific fact lines for a catalogue entry (description excluded). */
+function hangarEntryFactLines(entry: HangarEntry): string[] {
+  switch (entry.kind) {
+    case 'hull': {
+      const lines = [
+        `Defence ${toCount(entry.baseDefence)} · Lives ${toCount(entry.runStats.startingLives)}`
+          + ` · Speed ×${entry.runStats.speedMultiplier}`,
+        `Upgrades: armour ${toCount(entry.upgrades.armour)}`
+          + ` · firepower ${toCount(entry.upgrades.firepower)}`
+          + ` · systems ${toCount(entry.upgrades.systems)}`,
+      ];
+      if (entry.skill !== undefined) {
+        lines.push(
+          `Bot skill: ${entry.skill.name} +${toCount(entry.skill.bonus)}`
+            + ` vs ${entry.skill.bossType}`,
+        );
+      }
+      return lines;
+    }
+    case 'weapon':
+      return [];
+    case 'modifier':
+      return [`Effect: ${formatModifierEffect(entry.effect)}`];
+    case 'power-up':
+      return [];
+    case 'evolution':
+      // The row already names both halves and the evolved description; the
+      // fact lines add the gate, so the detail panel explains what unlocks it.
+      return [
+        `Fuses: ${entry.baseIds.join(' + ')}`,
+        `Gate: both halves at LV ${EVOLUTION_MIN_HALF_LEVEL}+`,
+      ];
+  }
+}
+
+/** A matchup verdict with its non-colour marker (`▲ EFFECTIVE`). */
+function matchupWord(matchup: BossMatchup): string {
+  if (matchup === 'strong') return `${HANGAR_STRONG_MARKER} EFFECTIVE`;
+  if (matchup === 'weak') return `${HANGAR_WEAK_MARKER} RESISTED`;
+  return `${HANGAR_NEUTRAL_MARKER} NEUTRAL`;
+}
+
+/** The deployment the `▶ DEPLOY` row will launch, as summary lines. */
+function deploymentSummaryLines(
+  deployment: HangarWarDeployment,
+  catalogue: readonly HangarEntry[],
+): string[] {
+  const weapons = deployment.startingWeapons.map((id) =>
+    hangarDisplayName(id, catalogue));
+  const modifiers = deployment.modifiers.map((id) =>
+    hangarDisplayName(id, catalogue));
+  const powerUps = deployment.powerUpLevels.map(
+    (row) => `${hangarDisplayName(row.id, catalogue)} Lv ${row.level}`,
+  );
+  const target = deployment.hexId === null
+    ? 'no hex'
+    : `hex ${deployment.hexId}`;
+  return [
+    `Hull: ${hangarDisplayName(deployment.hullId, catalogue)}`,
+    `Starting weapons: ${weapons.length > 0 ? weapons.join(', ') : 'none'}`,
+    `Modifiers: ${modifiers.length > 0 ? modifiers.join(', ') : 'none'}`,
+    `Power-ups: ${powerUps.length > 0 ? powerUps.join(', ') : 'none'}`,
+    `Target: ${target} · aggression ${deployment.aggression}`
+      + ` · level ${deployment.startLevel}`,
+  ];
+}
+
+/** The row collections the detail map is built from. */
+interface HangarDetailRowsInput {
+  readonly unlockRows: readonly HangarUnlockRow[];
+  readonly hullOptions: readonly HangarHullOption[];
+  readonly weaponOptions: readonly HangarWeaponOption[];
+  readonly equipOptions: readonly HangarEquipOption[];
+  readonly powerUpOptions: readonly HangarPowerUpOption[];
+  readonly modifierOptions: readonly HangarModifierOption[];
+  readonly savedBuildRows: readonly HangarSavedBuildRow[];
+  readonly buildoutRow: HangarBuildoutRow;
+  readonly deployRow: HangarDeployRow;
+  readonly mapRow: HangarMapRow;
+  readonly restartRow: HangarRestartRow;
+  readonly suggestedLoadout: AutoLoadoutSuggestion;
+}
+
+/**
+ * Builds the centre detail panel's content for every row, plus the no-focus
+ * fallback (pure).
+ *
+ * Every fact comes from the shipped catalogue entry, the row's own economy
+ * verdict or the pure deployment payload — so the panel cannot disagree with
+ * the row it describes, and no second pricing/equip rule is invented here.
+ *
+ * @param payload — the payload the rows were built from (never mutated).
+ * @param catalogue — the tree the rows were resolved against.
+ * @param rows — the built row collections.
+ * @param deployment — the deployment the `▶ DEPLOY` row will launch.
+ * @returns the details keyed by row key, and the no-focus fallback.
+ */
+export function buildHangarDetailMap(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[],
+  rows: HangarDetailRowsInput,
+  deployment: HangarWarDeployment,
+): { byKey: Record<string, HangarDetail>; fallback: HangarDetail } {
+  const byKey: Record<string, HangarDetail> = {};
+  const levels = hangarPermanentLevels(payload.hangar);
+
+  for (const row of rows.unlockRows) {
+    const entry = findHangarEntry(row.id, catalogue);
+    const lines: string[] = [];
+    if (entry !== null) {
+      lines.push(entry.description);
+      lines.push(...hangarEntryFactLines(entry));
+    }
+    if (row.kind === 'weapon' && row.matchup !== null) {
+      lines.push(`Matchup: ${matchupWord(row.matchup)}`);
+    }
+    if (row.level !== null && row.maxLevel !== null) {
+      lines.push(`Permanent level ${row.level}/${row.maxLevel}`);
+    }
+    if (entry !== null && row.kind === 'weapon') {
+      lines.push(...hangarWeaponDetailLines(
+        entry,
+        'purchase',
+        row.level ?? 0,
+        catalogue,
+      ));
+    }
+    lines.push(`Purchase price: ${row.priceLabel}`);
+    if (row.upgradePriceLabel !== null) {
+      lines.push(`Next level: ${row.upgradePriceLabel}`);
+    }
+    lines.push(`State: ${row.actionLabel}`);
+    byKey[row.key] = { heading: row.name, lines };
+  }
+
+  for (const option of rows.hullOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const lines = entry !== null
+      ? [entry.description, ...hangarEntryFactLines(entry)]
+      : [];
+    lines.push(`State: ${option.equipped ? 'EQUIPPED' : 'AVAILABLE'}`);
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const option of rows.weaponOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const lines = entry !== null ? [entry.description] : [];
+    lines.push(`Matchup: ${matchupWord(option.matchup)}`);
+    const level = currentUpgradeLevel(levels, option.id);
+    lines.push(`Permanent level ${level}/${MAX_PERMANENT_LEVEL}`);
+    if (entry !== null) {
+      lines.push(...hangarWeaponDetailLines(entry, 'equipped', level, catalogue));
+    }
+    lines.push(`State: ${option.equipped ? 'EQUIPPED' : 'AVAILABLE'}`);
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const option of rows.equipOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const lines = entry !== null ? [entry.description] : [];
+    lines.push(`Per-sortie price: ${option.priceLabel}`);
+    if (option.shortfallLabel !== null) {
+      lines.push(`Missing: ${option.shortfallLabel}`);
+    }
+    lines.push(`State: ${option.state.toUpperCase()}`);
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const option of rows.modifierOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const lines = entry !== null
+      ? [entry.description, ...hangarEntryFactLines(entry)]
+      : [];
+    lines.push(`State: ${option.equipped ? 'ON' : 'OFF'}`);
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const option of rows.powerUpOptions) {
+    const entry = findHangarEntry(option.id, catalogue);
+    const description = entry?.description
+      ?? (POWER_UP_CATALOGUE as Readonly<Record<string, { readonly description: string }>>)
+        [option.id]?.description;
+    const lines = description !== undefined ? [description] : [];
+    lines.push(`Permanent level ${option.level}/${MAX_PERMANENT_LEVEL}`);
+    lines.push(
+      `State: ${option.blocked
+        ? 'BLOCKED (slots full)'
+        : option.equipped
+          ? 'INSTALLED'
+          : 'OFF'}`,
+    );
+    byKey[option.key] = { heading: option.name, lines };
+  }
+
+  for (const row of rows.savedBuildRows) {
+    const build = row.buildId === null
+      ? null
+      : payload.hangar.savedBuilds?.find((entry) => entry.id === row.buildId) ?? null;
+    const lines: string[] = [];
+    switch (row.verb) {
+      case 'save':
+        lines.push('Capture the currently equipped ship as a new saved build.');
+        break;
+      case 'cycle':
+        lines.push(`Selected build: ${row.name}`);
+        break;
+      case 'apply':
+        if (build !== null) {
+          lines.push(`Hull: ${hangarDisplayName(build.hullId, catalogue)}`);
+          lines.push(
+            `Starting weapons: ${build.startingWeapons.length > 0
+              ? build.startingWeapons.map((id) => hangarDisplayName(id, catalogue)).join(', ')
+              : 'none'}`,
+          );
+          lines.push(
+            `Modifiers: ${build.modifiers.length > 0
+              ? build.modifiers.map((id) => hangarDisplayName(id, catalogue)).join(', ')
+              : 'none'}`,
+          );
+        }
+        break;
+      case 'rename':
+        lines.push(`Rename “${row.name}”.`);
+        break;
+      case 'delete':
+        lines.push(`Delete “${row.name}”.`);
+        break;
+    }
+    byKey[row.key] = { heading: row.name, lines };
+  }
+
+  const deploymentLines = deploymentSummaryLines(deployment, catalogue);
+  byKey[rows.buildoutRow.key] = {
+    heading: 'APPLY SUGGESTED BUILDOUT',
+    lines: [
+      'Replace the loadout with the boss-aware suggestion.',
+      `Equips: ${rows.suggestedLoadout.startingWeapons.length > 0
+        ? rows.suggestedLoadout.startingWeapons
+          .map((id) => hangarDisplayName(id, catalogue))
+          .join(', ')
+        : 'none'}`,
+    ],
+  };
+  byKey[rows.deployRow.key] = { heading: 'DEPLOY', lines: deploymentLines };
+  byKey[rows.mapRow.key] = {
+    heading: 'HEX MAP',
+    lines: ['Open the ring map to inspect or choose a target hex.'],
+  };
+  byKey[rows.restartRow.key] = {
+    heading: 'RESTART WAR',
+    lines: [
+      'Resets the war to its starting position (best score kept).',
+      'Two-step confirm: activate the row twice.',
+    ],
+  };
+
+  return {
+    byKey,
+    fallback: {
+      heading: HANGAR_DEPLOYMENT_DETAIL_HEADING,
+      lines: deploymentLines,
+    },
+  };
+}
+
+/**
+ * The detail the centre panel shows for `key`, falling back to the deployment
+ * summary when nothing is focused (pure).
+ */
+export function buildHangarDetail(
+  model: Pick<HangarScreenModel, 'detailByKey' | 'defaultDetail'>,
+  key: string | null,
+): HangarDetail {
+  if (key === null) return model.defaultDetail;
+  return model.detailByKey[key] ?? model.defaultDetail;
+}
+
 /**
  * Builds the complete hangar-screen model (pure).
  *
@@ -1311,6 +2186,7 @@ export function buildHangarScreenModel(
   const unlockRows = buildHangarUnlockRows(payload, catalogue, target);
   const hullOptions = buildHangarHullOptions(payload, catalogue);
   const weaponOptions = buildHangarWeaponOptions(payload, catalogue, target);
+  const equipOptions = buildHangarEquipOptions(payload, catalogue);
   // The deployment the ▶ DEPLOY row describes, resolved once so the power-up
   // rows' installed/blocked split is read from exactly the launch the run
   // builds (`buildHangarDeployRow` resolves the same pure payload).
@@ -1339,6 +2215,7 @@ export function buildHangarScreenModel(
     ...unlockRows.filter((row) => row.actionable),
     ...hullOptions.filter((row) => row.actionable),
     ...weaponOptions.filter((row) => row.actionable),
+    ...equipOptions.filter((row) => row.actionable),
     ...powerUpOptions.filter((row) => row.actionable),
     ...modifierOptions.filter((row) => row.actionable),
     ...savedBuildRows.filter((row) => row.actionable),
@@ -1354,6 +2231,28 @@ export function buildHangarScreenModel(
     // last so a stray Enter never reaches it by accident.
     restartRow,
   ].map((row) => row.key);
+  // The centre detail panel's content is part of the model (not the renderer),
+  // so the game and the gym describe a row identically and the table is
+  // testable without a scene (AH-0MWW5JJLV000SK95).
+  const details = buildHangarDetailMap(
+    payload,
+    catalogue,
+    {
+      unlockRows,
+      hullOptions,
+      weaponOptions,
+      equipOptions,
+      powerUpOptions,
+      modifierOptions,
+      savedBuildRows,
+      buildoutRow,
+      deployRow,
+      mapRow,
+      restartRow,
+      suggestedLoadout,
+    },
+    deployment,
+  );
   return {
     title: HANGAR_SCREEN_TITLE,
     salvageLine: formatSalvageLine(payload),
@@ -1361,6 +2260,7 @@ export function buildHangarScreenModel(
     unlockRows,
     hullOptions,
     weaponOptions,
+    equipOptions,
     powerUpOptions,
     modifierOptions,
     deployRow,
@@ -1372,6 +2272,8 @@ export function buildHangarScreenModel(
     savedBuildRows,
     bossIntel,
     focusOrder,
+    detailByKey: details.byKey,
+    defaultDetail: details.fallback,
   };
 }
 
@@ -1406,7 +2308,13 @@ export interface HangarUpdateResult {
   /** Whether the update happened. */
   readonly ok: boolean;
   /** Why a purchase was refused (`null` when it happened / not a purchase). */
-  readonly reason: 'owned' | 'gated' | 'unaffordable' | 'unknown' | null;
+  readonly reason:
+    | 'owned'
+    | 'gated'
+    | 'prerequisite'
+    | 'unaffordable'
+    | 'unknown'
+    | null;
   /** The payload after the update (always fresh; the input is untouched). */
   readonly payload: HangarWarPayload;
 }
@@ -1502,6 +2410,77 @@ export function equipHangarHull(
   const next = clonePayload(payload);
   next.hangar = equipHull(payload.hangar, hullId);
   return { ok: next.hangar.activeHull === hullId, reason: null, payload: next };
+}
+
+/** The result of a priced per-sortie equip: a fresh payload, or the refusal. */
+export interface HangarEquipUpdateResult {
+  /** Whether the weapon was built and fitted. */
+  readonly ok: boolean;
+  /** The first blocking reason (`null` when it happened / not a weapon). */
+  readonly reason: 'unowned' | 'unaffordable' | 'already-fitted' | 'unknown' | null;
+  /** What was spent (the zero price on refusal). */
+  readonly spent: HangarPrice;
+  /** The payload after the equip (always fresh; the input is untouched). */
+  readonly payload: HangarWarPayload;
+}
+
+/**
+ * Builds and fits a plan-owned weapon for the next sortie and returns the updated
+ * payload (pure, priced).
+ *
+ * This is the explicit `EQUIP` action of the right-hand equip shop (parent
+ * AH-0MX6S3ZQ1009CRMS AC3/AC5). It delegates every rule to the economy's
+ * `equipWeapon` — plan ownership, the 50 % floored minerals-only price and the
+ * `unowned` / `unaffordable` / `already-fitted` refusals — so the screen can
+ * never re-price the build. Auto-fit, the suggested buildout and a saved-build
+ * apply never call it: only the player's explicit activation spends minerals.
+ *
+ * @param payload — the persistent war payload (never mutated).
+ * @param weaponId — the plan-owned weapon id to build and fit.
+ * @param catalogue — the tree to resolve against (injectable for tests).
+ * @returns the equip outcome and the payload to persist.
+ */
+export function equipHangarWeapon(
+  payload: HangarWarPayload,
+  weaponId: string,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+): HangarEquipUpdateResult {
+  const entry = findHangarEntry(weaponId, catalogue);
+  if (entry === null || entry.kind !== 'weapon') {
+    return {
+      ok: false,
+      reason: 'unknown',
+      spent: { minerals: 0, cores: 0 },
+      payload: clonePayload(payload),
+    };
+  }
+  const result = equipWeapon(payload.hangar, entry, {
+    ringIndex: payload.ring.ringIndex,
+  });
+  const next = clonePayload(payload);
+  next.hangar = result.hangar;
+  return {
+    ok: result.ok,
+    reason: result.reason,
+    spent: result.spent,
+    payload: next,
+  };
+}
+
+/**
+ * Removes a fitted weapon from the next sortie's loadout (pure, no refund).
+ *
+ * The build was a sortie cost, so unequipping discards it without returning
+ * minerals; the plan and its level survive. Delegates to the economy's
+ * `unequipWeapon` so the screen cannot invent a different discard rule.
+ */
+export function unequipHangarWeapon(
+  payload: HangarWarPayload,
+  weaponId: string,
+): HangarUpdateResult {
+  const next = clonePayload(payload);
+  next.hangar = unequipWeapon(payload.hangar, weaponId);
+  return { ok: true, reason: null, payload: next };
 }
 
 /** The result of applying the boss-aware suggestion: a fresh payload.
@@ -1694,10 +2673,11 @@ export function toggleHangarPowerUp(
  * Resets the war to its documented starting position (pure).
  *
  * Returns a **fresh** payload with the hangar back to its starting kit (the
- * basic hull and the starter weapon owned but **not equipped**, no modifiers,
- * zero salvage and an empty loadout), the ring back to `ringIndex` 1 with no
- * hexes, `pendingAttacks` empty and `frontierTick` 0. Two things are carried
- * across the reset:
+ * basic hull and a **randomised starter weapon** owned and auto-equipped, no
+ * modifiers, zero salvage), the ring back to `ringIndex` 1 with no hexes,
+ * `pendingAttacks` empty and `frontierTick` 0. Because `createDefaultPayload`
+ * draws the starter from the supplied seed, a restart re-draws it (parent
+ * AH-0MWW69GDL002OQV6). Two things are carried across the reset:
  *
  * - **`bestScore` is preserved** — the all-time hangar-war record survives the
  *   reset (operator decision Q2 = b), so a restart never erases the best score.
@@ -2018,6 +2998,11 @@ export interface HangarScreenHandlers {
   onEquipHull(hullId: string): void;
   /** Toggle an owned starting weapon in the loadout. */
   onToggleWeapon(weaponId: string): void;
+  /**
+   * Build and fit a plan-owned weapon for the next sortie (the priced EQUIP
+   * row). Explicit and priced: never called by auto-fit or a suggestion.
+   */
+  onEquipWeapon?(weaponId: string): void;
   /** Toggle an owned level-bearing power-up in the deployment selection. */
   onTogglePowerUp(powerUpId: string): void;
   /** Toggle an owned permanent modifier on the loadout. */
@@ -2105,10 +3090,25 @@ export interface HangarScreenRow {
   text: Phaser.GameObjects.Text;
 }
 
+/** An axis-aligned rectangle in screen pixels. */
+export interface HangarScreenRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** The handle returned by {@link renderHangarScreen}. */
 export interface HangarScreenView {
   /** The model rendered (detached from any caller state). */
   readonly model: HangarScreenModel;
+  /**
+   * The screen's framed sections in reading order — one `{ key, heading, rect }`
+   * per panel, from the single rect table ({@link HANGAR_SECTION_RECTS}).
+   */
+  readonly sections: readonly HangarSection[];
+  /** The centre detail panel's current content (focused row or fallback). */
+  getDetail(): HangarDetail;
   /** Every rendered row, in reading order. */
   readonly rows: readonly HangarScreenRow[];
   /** The focused row key, or `null` when no row is focusable. */
@@ -2159,6 +3159,11 @@ export interface HangarScreenView {
     readonly up: Phaser.GameObjects.Text;
     readonly down: Phaser.GameObjects.Text;
   };
+  /**
+   * The detail panel's content for `key` (the read-only seam the gym parity
+   * test reads: a weapon row's centre-panel body, without focusing it).
+   */
+  getDetailFor(key: string): HangarDetail;
   /** Destroys the rendered objects and detaches the keyboard listener. */
   destroy(): void;
 }
@@ -2199,28 +3204,132 @@ export const HANGAR_INTEL_NONE = 'none';
 /** The heading suffix when the war has no target hex (an empty ring). */
 export const HANGAR_INTEL_NO_HEX = 'no hex';
 
-/** Layout constants (single-source so the game and the gym match). */
-const LEFT_X = 60;
-const RIGHT_X = 520;
+/**
+ * ## The framed three-column layout (AH-0MWW5JJLV000SK95)
+ *
+ * The screen is grouped into bounded, headed, hairline-framed panels — the same
+ * design language the hex map draws ({@link ./sectionPanel}, extracted from
+ * `hexMap.ts` so the two screens cannot drift) — and the panels are one rect
+ * table ({@link HANGAR_SECTION_RECTS}) so the layout cannot drift between
+ * sections:
+ *
+ * | Key | Holds |
+ * |---|---|
+ * | `target-intel` | the target hex's authored boss intel |
+ * | `unlocks` | the purchase tree (scrollable) |
+ * | `detail` | the centre detail panel for the focused row (or the deployment) |
+ * | `selector` | hulls, loadout, modifiers and saved builds (scrollable) |
+ * | `actions` | the fixed buildout / restart / map / deploy rows |
+ *
+ * Left is the tree, centre the detail, right the deployment selector — the
+ * producer's stated arrangement. Every rect lies inside the 960×540 frame and
+ * no two overlap; the layout invariants are pinned by the tests.
+ */
+export type HangarSectionKey =
+  | 'target-intel'
+  | 'unlocks'
+  | 'detail'
+  | 'selector'
+  | 'actions';
+
+/** One rendered section: its identity, heading and bounded rect. */
+export interface HangarSection {
+  /** Section key. */
+  readonly key: HangarSectionKey;
+  /** The section's heading. */
+  readonly heading: string;
+  /** The bounded region the section draws inside. */
+  readonly rect: SectionRect;
+}
+
+/** The headings the framed panels render (single-sourced). */
+export const HANGAR_DETAIL_HEADING = 'OPTION DETAIL';
+export const HANGAR_SELECTOR_HEADING = 'DEPLOYMENT SELECTOR';
+export const HANGAR_UNLOCKS_PANEL_HEADING = 'UNLOCKS';
+export const HANGAR_ACTIONS_HEADING = 'ACTIONS';
+
+/**
+ * The section layout at 960×540 — one rect table, no rect overlapping another.
+ *
+ * The left column (366px) holds `target-intel` above `unlocks`; the centre
+ * (270px) is the detail panel; the right (292px) is the deployment selector;
+ * the footer band is the fixed actions block. Heights are derived from the
+ * model's row counts and pinned by the
+ * non-overlap / row-fit / in-frame tests.
+ */
+export const HANGAR_SECTION_RECTS: Readonly<
+  Record<HangarSectionKey, SectionRect>
+> = {
+  'target-intel': { x: 8, y: 108, width: 366, height: 78 },
+  unlocks: { x: 8, y: 192, width: 366, height: 214 },
+  detail: { x: 382, y: 108, width: 270, height: 298 },
+  selector: { x: 660, y: 108, width: 292, height: 298 },
+  actions: { x: 8, y: 410, width: 944, height: 106 },
+};
+
+/**
+ * The screen's sections in reading order (pure) — the registry published on
+ * {@link HangarScreenView.sections}, so the game, the gym and the tests share
+ * one source of truth for every panel's key, heading and rect.
+ */
+export function buildHangarSections(
+  model: Pick<HangarScreenModel, 'bossIntel'>,
+): HangarSection[] {
+  return [
+    {
+      key: 'target-intel',
+      heading: `${HANGAR_INTEL_HEADING} — ${model.bossIntel.hexId ?? HANGAR_INTEL_NO_HEX}`,
+      rect: HANGAR_SECTION_RECTS['target-intel'],
+    },
+    {
+      key: 'unlocks',
+      heading: HANGAR_UNLOCKS_PANEL_HEADING,
+      rect: HANGAR_SECTION_RECTS.unlocks,
+    },
+    {
+      key: 'detail',
+      heading: HANGAR_DETAIL_HEADING,
+      rect: HANGAR_SECTION_RECTS.detail,
+    },
+    {
+      key: 'selector',
+      heading: HANGAR_SELECTOR_HEADING,
+      rect: HANGAR_SECTION_RECTS.selector,
+    },
+    {
+      key: 'actions',
+      heading: HANGAR_ACTIONS_HEADING,
+      rect: HANGAR_SECTION_RECTS.actions,
+    },
+  ];
+}
+
+/** Layout constants (derived from the rect table so they cannot drift). */
+const LEFT_X = sectionBodyX(HANGAR_SECTION_RECTS.unlocks);
+const RIGHT_X = sectionBodyX(HANGAR_SECTION_RECTS.selector);
+const CENTRE_X = sectionBodyX(HANGAR_SECTION_RECTS.detail);
 const TITLE_Y = 34;
 const SALVAGE_Y = 70;
 const RING_Y = 90;
-const ROW_START_Y = 144;
 
 /** Vertical step between rows in either column. */
-export const HANGAR_ROW_STEP = 16;
+export const HANGAR_ROW_STEP = 14;
 
 /**
- * Y positions of the target-intel block (top-left, above the unlock tree).
+ * Y positions of the target-intel block (inside its `target-intel` panel).
  * Exported so the layout assertion pins the same geometry the renderer draws.
  */
-export const HANGAR_INTEL_HEADING_Y = 112;
-export const HANGAR_INTEL_FIRST_LINE_Y = 132;
+export const HANGAR_INTEL_HEADING_Y =
+  HANGAR_SECTION_RECTS['target-intel'].y + 6;
+export const HANGAR_INTEL_FIRST_LINE_Y =
+  sectionBodyY(HANGAR_SECTION_RECTS['target-intel']);
 export const HANGAR_INTEL_LINE_STEP = 18;
 
-/** Y of the `UNLOCKS` heading and of the first unlock-tree row beneath it. */
-export const HANGAR_UNLOCKS_HEADING_Y = 190;
-export const HANGAR_UNLOCK_ROW_START_Y = 210;
+/** Y of the `UNLOCKS` heading inside its panel and of the first tree row. */
+export const HANGAR_UNLOCKS_HEADING_Y =
+  HANGAR_SECTION_RECTS.unlocks.y + 6;
+export const HANGAR_UNLOCK_ROW_START_Y =
+  sectionBodyY(HANGAR_SECTION_RECTS.unlocks);
 
 /** The Y of unlock-tree row `index` (single-sourced with the renderer). */
 export function hangarUnlockRowY(index: number): number {
@@ -2233,11 +3342,11 @@ export function hangarUnlockRowY(index: number): number {
  * scrolls instead of colliding with the buildout/restart/map/deploy rows
  * (AH-0MWWI3ONJ004QRR9).
  *
- * The window holds 12 rows (12 × 16 px = 192 px), ending one row step above the
- * pointer scroll affordance and two steps above the top bottom-block slot
- * (`HANGAR_BUILDOUT_ROW_Y`). Every constant is single-sourced with the renderer
- * and the layout spec, so a future roster change cannot silently reintroduce
- * the collision.
+ * The window holds 12 rows (11 × 14 px = 154 px of row steps), ending one row
+ * step above the pointer scroll affordance and clear of the top bottom-block
+ * slot (`HANGAR_BUILDOUT_ROW_Y`). Every constant is single-sourced with the
+ * renderer and the layout spec, so a future roster change cannot silently
+ * reintroduce the collision.
  */
 export const HANGAR_UNLOCK_VISIBLE_ROWS = 12;
 
@@ -2356,13 +3465,14 @@ export interface HangarRightColumnLayout {
  *
  * The column is one **ordered entry list** (section headings included), so the
  * window is row-count-driven: a future roster change needs no new cap. The
- * window holds 17 entries (16 × 16 px = 256 px), ending one step above the
- * pointer scroll affordance and two steps above the top bottom-block slot.
+ * window holds 16 entries (15 × 14 px = 210 px), ending one step above the
+ * pointer scroll affordance and clear of the top bottom-block slot.
  */
-export const HANGAR_RIGHT_VISIBLE_ROWS = 17;
+export const HANGAR_RIGHT_VISIBLE_ROWS = 16;
 
 /** The Y of the first entry inside the right-column viewport (its top). */
-export const HANGAR_RIGHT_VIEWPORT_TOP_Y = ROW_START_Y;
+export const HANGAR_RIGHT_VIEWPORT_TOP_Y =
+  sectionBodyY(HANGAR_SECTION_RECTS.selector);
 
 /** The Y of the last entry that fits inside the right-column viewport. */
 export const HANGAR_RIGHT_VIEWPORT_BOTTOM_Y =
@@ -2393,6 +3503,7 @@ export interface HangarRightColumnEntry {
     | 'heading'
     | 'hull'
     | 'weapon'
+    | 'equip'
     | 'power-up'
     | 'modifier'
     | 'saved-build';
@@ -2428,7 +3539,12 @@ export interface HangarRightColumnEntry {
 export function buildHangarRightColumnEntries(
   model: Pick<
     HangarScreenModel,
-    'hullOptions' | 'weaponOptions' | 'powerUpOptions' | 'modifierOptions' | 'savedBuildRows'
+    | 'hullOptions'
+    | 'weaponOptions'
+    | 'equipOptions'
+    | 'powerUpOptions'
+    | 'modifierOptions'
+    | 'savedBuildRows'
   >,
 ): HangarRightColumnEntry[] {
   const entries: HangarRightColumnEntry[] = [];
@@ -2493,6 +3609,22 @@ export function buildHangarRightColumnEntries(
     });
   }
 
+  pushHeading('equip', 'EQUIP · 50%');
+  for (const option of model.equipOptions) {
+    entries.push({
+      key: option.key,
+      index: entries.length,
+      kind: 'equip',
+      label: option.label,
+      actionable: option.actionable,
+      matchup: null,
+      matchupHighlighted: false,
+      rowId: option.id,
+      savedBuildVerb: null,
+      savedBuildId: null,
+    });
+  }
+
   pushHeading('modifiers', 'MODIFIERS');
   for (const option of model.modifierOptions) {
     entries.push({
@@ -2541,17 +3673,22 @@ export function buildHangarRightColumnEntries(
 export function hangarRightColumnLayout(
   model: Pick<
     HangarScreenModel,
-    'hullOptions' | 'weaponOptions' | 'powerUpOptions' | 'modifierOptions' | 'savedBuildRows'
+    | 'hullOptions'
+    | 'weaponOptions'
+    | 'equipOptions'
+    | 'powerUpOptions'
+    | 'modifierOptions'
+    | 'savedBuildRows'
   >,
 ): HangarRightColumnLayout {
   const entries = buildHangarRightColumnEntries(model);
   const yOf = (entry: HangarRightColumnEntry): number =>
-    ROW_START_Y + entry.index * HANGAR_ROW_STEP;
+    HANGAR_RIGHT_VIEWPORT_TOP_Y + entry.index * HANGAR_ROW_STEP;
   const headingY = (section: string): number => {
     const found = entries.find(
       (entry) => entry.kind === 'heading' && entry.key === `heading:${section}`,
     );
-    return found === undefined ? ROW_START_Y : yOf(found);
+    return found === undefined ? HANGAR_RIGHT_VIEWPORT_TOP_Y : yOf(found);
   };
   const rowYs = (kind: HangarRightColumnEntry['kind']): number[] =>
     entries.filter((entry) => entry.kind === kind).map(yOf);
@@ -2576,7 +3713,12 @@ export function hangarRightColumnLayout(
 export function hangarRightMaxScroll(
   model: Pick<
     HangarScreenModel,
-    'hullOptions' | 'weaponOptions' | 'powerUpOptions' | 'modifierOptions' | 'savedBuildRows'
+    | 'hullOptions'
+    | 'weaponOptions'
+    | 'equipOptions'
+    | 'powerUpOptions'
+    | 'modifierOptions'
+    | 'savedBuildRows'
   >,
 ): number {
   return hangarWindowMax(
@@ -2657,22 +3799,73 @@ export const HANGAR_BUILDOUT_ROW_Y = GAME_HEIGHT - 118;
 
 /** Scene-level objects created by the renderer (destroyed together). */
 interface RenderedRows {
-  objects: Phaser.GameObjects.Text[];
+  objects: Phaser.GameObjects.GameObject[];
   rows: HangarScreenRow[];
   byKey: Map<string, HangarScreenRow>;
+}
+
+/**
+ * Row font size for the three-column layout (AH-0MWW5JJLV000SK95).
+ *
+ * Three columns at 960px cannot hold the existing row labels at 13px, so the
+ * rows use the same 9px floor the hex map already established (never below
+ * it). The unchanged label text is pinned to fit its column by the row-fit
+ * budget test ({@link wrappedLineCount}).
+ */
+export const HANGAR_ROW_FONT_SIZE_PX = 9;
+const HANGAR_ROW_FONT_SIZE = `${HANGAR_ROW_FONT_SIZE_PX}px`;
+
+/** Sub-heading size inside the selector column (HULLS / LOADOUT / …). */
+const HANGAR_SUBHEADING_FONT_SIZE = '10px';
+
+/** The centre detail panel's body font size and line spacing. */
+export const HANGAR_DETAIL_FONT_SIZE_PX = 10;
+const HANGAR_DETAIL_FONT_SIZE = `${HANGAR_DETAIL_FONT_SIZE_PX}px`;
+const HANGAR_DETAIL_LINE_SPACING = 2;
+
+/**
+ * Wraps a detail line to `columns` characters, greedily by word, so the panel
+ * can render deterministic hard lines that the height budget can measure.
+ */
+function wrapDetailLines(
+  lines: readonly string[],
+  columns: number,
+  maxLines: number,
+): string[] {
+  const width = Math.max(1, columns);
+  const wrapped: string[] = [];
+  for (const line of lines) {
+    let current = '';
+    for (const word of line.split(/\s+/).filter((part) => part.length > 0)) {
+      if (current.length === 0) {
+        current = word;
+      } else if (current.length + 1 + word.length <= width) {
+        current = `${current} ${word}`;
+      } else {
+        wrapped.push(current);
+        current = word;
+      }
+    }
+    if (current.length > 0) wrapped.push(current);
+    if (line.length === 0) wrapped.push('');
+  }
+  if (wrapped.length <= maxLines) return wrapped;
+  const shown = wrapped.slice(0, Math.max(1, maxLines - 1));
+  shown.push(`+${wrapped.length - shown.length} more`);
+  return shown;
 }
 
 /** Renders a heading text and returns it (the scrolled columns need the ref). */
 function heading(
   scene: Phaser.Scene,
-  objects: Phaser.GameObjects.Text[],
+  objects: Phaser.GameObjects.GameObject[],
   x: number,
   y: number,
   label: string,
 ): Phaser.GameObjects.Text {
   const text = scene.add.text(x, y, label, {
     fontFamily: 'monospace',
-    fontSize: '14px',
+    fontSize: HANGAR_SUBHEADING_FONT_SIZE,
     color: HEADING_COLOR,
   });
   objects.push(text);
@@ -2711,7 +3904,7 @@ function rowBackground(
 /** Renders one row and returns its text object. */
 function rowText(
   scene: Phaser.Scene,
-  objects: Phaser.GameObjects.Text[],
+  objects: Phaser.GameObjects.GameObject[],
   x: number,
   y: number,
   label: string,
@@ -2721,7 +3914,7 @@ function rowText(
 ): Phaser.GameObjects.Text {
   const style: Phaser.Types.GameObjects.Text.TextStyle = {
     fontFamily: 'monospace',
-    fontSize: '13px',
+    fontSize: HANGAR_ROW_FONT_SIZE,
     color: rowColour(actionable, matchup, matchupHighlighted),
   };
   const background = rowBackground(matchup, matchupHighlighted);
@@ -2771,7 +3964,7 @@ export function renderHangarScreen(
   handlers?: Partial<HangarScreenHandlers>,
   options?: HangarScreenRenderOptions,
 ): HangarScreenView {
-  const objects: Phaser.GameObjects.Text[] = [];
+  const objects: Phaser.GameObjects.GameObject[] = [];
   const rendered: RenderedRows = { objects, rows: [], byKey: new Map() };
   const focusManager = new FocusManager();
 
@@ -2799,14 +3992,33 @@ export function renderHangarScreen(
     }),
   );
 
-  // ── Target intel (top, above the tree; labelled and never colour-only) ──
-  heading(
-    scene,
-    objects,
-    LEFT_X,
-    HANGAR_INTEL_HEADING_Y,
-    `${HANGAR_INTEL_HEADING} — ${model.bossIntel.hexId ?? HANGAR_INTEL_NO_HEX}`,
-  );
+  // ── Framed panels (the hex map's design language, shared panel style) ──
+  // Every group of information lives in a bounded, headed, hairline-framed
+  // panel from the single rect table, so the tree, the centre detail and the
+  // selector cannot drift in look or position (AH-0MWW5JJLV000SK95). The same
+  // registry is published on the view (`sections`).
+  const sections = buildHangarSections(model);
+  for (const section of sections) {
+    if (section.key === 'actions') {
+      // The fixed actions block is framed but headed in its empty top-right
+      // corner, because its four labelled rows occupy the block's body.
+      drawSectionFrame(scene, objects, section.rect);
+      objects.push(
+        scene.add
+          .text(
+            section.rect.x + section.rect.width - 8,
+            section.rect.y + 6,
+            section.heading,
+            { fontFamily: 'monospace', fontSize: '10px', color: HEADING_COLOR },
+          )
+          .setOrigin(1, 0),
+      );
+      continue;
+    }
+    drawSectionPanel(scene, objects, section.rect, section.heading);
+  }
+
+  // ── Target intel (inside its panel; labelled and never colour-only) ──
   intelLines(model.bossIntel).forEach((line, index) => {
     objects.push(
       scene.add.text(
@@ -2815,12 +4027,65 @@ export function renderHangarScreen(
         line,
         {
           fontFamily: 'monospace',
-          fontSize: '13px',
+          fontSize: '11px',
           color: TEXT_COLOR,
         },
       ),
     );
   });
+
+  // ── Centre detail panel (the focused row, or the deployment summary) ──
+  // The content is model data (`detailByKey` / `defaultDetail`), so the game
+  // and the read-only gym describe a row identically and nothing rule-bearing
+  // is computed here. The panel is bounded: a detail that would overflow is
+  // wrapped and then capped with a `+N more` line, never clipped off-frame.
+  const detailRect = HANGAR_SECTION_RECTS.detail;
+  const detailBodyWidth = sectionBodyWidth(detailRect);
+  const detailBodyHeight = sectionBodyHeight(detailRect);
+  const detailColumns = Math.max(
+    1,
+    Math.floor(detailBodyWidth / (HANGAR_DETAIL_FONT_SIZE_PX * 0.6)),
+  );
+  const detailLineHeight =
+    HANGAR_DETAIL_FONT_SIZE_PX * 1.25 + HANGAR_DETAIL_LINE_SPACING;
+  const detailMaxLines = Math.max(
+    1,
+    Math.floor(detailBodyHeight / detailLineHeight),
+  );
+  const detailObjects: Phaser.GameObjects.Text[] = [];
+  let resolveFocusedKey: () => string | null = () => null;
+  let currentDetailKey: string | null = null;
+
+  const clearDetail = (): void => {
+    for (const object of detailObjects) object.destroy();
+    detailObjects.length = 0;
+  };
+
+  const showDetailForKey = (key: string | null): void => {
+    currentDetailKey = key;
+    const detail = buildHangarDetail(model, key);
+    clearDetail();
+    const lines = wrapDetailLines(
+      [detail.heading, ...detail.lines],
+      detailColumns,
+      detailMaxLines,
+    );
+    detailObjects.push(
+      scene.add.text(
+        CENTRE_X,
+        sectionBodyY(detailRect),
+        lines.join('\n'),
+        {
+          fontFamily: 'monospace',
+          fontSize: HANGAR_DETAIL_FONT_SIZE,
+          color: TEXT_COLOR,
+          lineSpacing: HANGAR_DETAIL_LINE_SPACING,
+        },
+      ),
+    );
+  };
+  // The no-focus fallback is the deployment summary the ▶ DEPLOY row launches.
+  showDetailForKey(null);
 
   const addRow = (
     x: number,
@@ -2860,6 +4125,12 @@ export function renderHangarScreen(
     };
     rendered.rows.push(row);
     rendered.byKey.set(key, row);
+    // The centre panel follows the hovered row, falling back to the focused
+    // row (or the deployment summary) when the pointer leaves. Attached to
+    // every row — including a read-only render's — so the deterministic `.emit`
+    // seam works without making a non-actionable row focusable (AC1).
+    text.on('pointerover', () => showDetailForKey(key));
+    text.on('pointerout', () => showDetailForKey(resolveFocusedKey()));
     if (!interactive || !action) return;
     text.setInteractive({ useHandCursor: true });
     text.on('pointerover', () => text.setStyle({ color: '#ffffff' }));
@@ -2874,10 +4145,10 @@ export function renderHangarScreen(
 
   // ── Unlock tree (left column, scrollable viewport) ──────────────
   // The full roster (23 rows) is taller than the space above the fixed bottom
-  // block, so the tree renders through a fixed 12-row window and scrolls. The
+  // block, so the tree renders through a fixed 11-row window and scrolls. The
   // window, keyboard focus auto-scroll and pointer affordances below share the
-  // one geometry in `hangarScreen` (AH-0MWWI3ONJ004QRR9).
-  heading(scene, objects, LEFT_X, HANGAR_UNLOCKS_HEADING_Y, 'UNLOCKS');
+  // one geometry in `hangarScreen` (AH-0MWWI3ONJ004QRR9). The panel heading
+  // (`UNLOCKS`) is drawn by the framed-panel pass above.
 
   // Pointer scroll affordances. They are deliberately **not** model rows and
   // not registered with the FocusManager, so the shipped keyboard focus order
@@ -3052,6 +4323,10 @@ export function renderHangarScreen(
         return handlers?.onToggleWeapon && entry.rowId
           ? () => handlers.onToggleWeapon!(entry.rowId!)
           : undefined;
+      case 'equip':
+        return handlers?.onEquipWeapon && entry.rowId
+          ? () => handlers.onEquipWeapon!(entry.rowId!)
+          : undefined;
       case 'power-up':
         return handlers?.onTogglePowerUp && entry.rowId
           ? () => handlers.onTogglePowerUp!(entry.rowId!)
@@ -3089,7 +4364,7 @@ export function renderHangarScreen(
   };
 
   for (const entry of rightEntries) {
-    const unscrolledY = ROW_START_Y + entry.index * HANGAR_ROW_STEP;
+    const unscrolledY = HANGAR_RIGHT_VIEWPORT_TOP_Y + entry.index * HANGAR_ROW_STEP;
     if (entry.kind === 'heading') {
       rightRefs.push(
         heading(scene, objects, RIGHT_X, unscrolledY, entry.label),
@@ -3214,6 +4489,8 @@ export function renderHangarScreen(
   scene.input?.on('wheel', onWheel);
 
   focusManager.attachKeyboard(scene);
+  // Let a hover-out revert to the focused row's detail (or the fallback).
+  resolveFocusedKey = focusedKey;
   // Always observe focus: a row that gains keyboard focus is scrolled back into
   // its column's window before the external listener reports it, so neither
   // grown column can hide the focused row from a keyboard-only player.
@@ -3221,15 +4498,23 @@ export function renderHangarScreen(
     const key = focusedKey();
     ensureUnlockVisible(key);
     ensureRightVisible(key);
+    // A focus move updates the centre detail panel to that row and replaces the
+    // previous row's detail (keyboard and pointer both arrive here).
+    showDetailForKey(key);
     options?.onFocusChange?.(key);
   });
   // Seed the windows: the default focus may be a row below the first page.
   ensureUnlockVisible(focusedKey());
   ensureRightVisible(focusedKey());
+  // Seed the detail panel with the initially focused row (the deployment
+  // summary stays until a row is focusable).
+  showDetailForKey(focusedKey());
 
   return {
     model,
     rows: rendered.rows,
+    sections,
+    getDetail: () => buildHangarDetail(model, currentDetailKey),
     getFocusedKey: focusedKey,
     focusRow(key: string): boolean {
       const focusable = rendered.rows.filter((row) => row.actionable);
@@ -3257,9 +4542,11 @@ export function renderHangarScreen(
       return index >= 0 && hangarRightEntryVisible(index, rightScroll);
     },
     rightScrollControls: { up: rightScrollUp, down: rightScrollDown },
+    getDetailFor: (key: string) => buildHangarDetail(model, key),
     destroy(): void {
       focusManager.shutdown();
       scene.input?.off('wheel', onWheel);
+      clearDetail();
       for (const object of rendered.objects) object.destroy();
       rendered.objects.length = 0;
       rendered.rows.length = 0;
@@ -3269,11 +4556,11 @@ export function renderHangarScreen(
 }
 
 /**
- * The starter weapon a fresh fleet owns (never auto-equipped).
+ * The **legacy** starter weapon id (`spread`) a pre-randomisation fleet owns.
  *
- * Kept as a named export for callers that need to point at the fleet's starter
- * in the loadout selector; emptying a loadout no longer falls back to it
- * (AH-0MVZJ6V1J001DA9D).
+ * Kept as a named export for callers that need the legacy fallback pointer. A
+ * fresh war's starter is now the seed's draw (`resolveStarterWeaponId`), and
+ * emptying a loadout no longer falls back to any starter (AH-0MVZJ6V1J001DA9D).
  */
 export const HANGAR_FALLBACK_WEAPON_ID = STARTER_WEAPON_ID;
 

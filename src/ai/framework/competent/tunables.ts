@@ -178,6 +178,39 @@ export interface CompetentBotTunables {
    * opportunistic.
    */
   diversionOpportunityWeight: number;
+  /**
+   * Opportunistic-collection radius (px): the wrapped distance from the ship
+   * inside which a pickup's diversion payoff starts rising as it gets closer.
+   * At the ship the proximity term is fully available; at this radius it is
+   * zero. This is what lets an ordinary power-up / weapon drop or a lone gold
+   * dot earn a diversion when it is genuinely cheap to take
+   * (AH-0MWXMI93200916Z7 · AC2).
+   */
+  opportunisticRange: number;
+  /**
+   * How much proximity alone can raise a pickup's diversion payoff, in
+   * `[0, 1]`. The proximity term is blended with the content worth so a
+   * nearby ordinary pickup can clear `diversionThreshold` while a strong drop
+   * still out-earns it. `0` is the kill switch: it reproduces the pre-change
+   * content-value-only payoff exactly (the A/B lever the measurement uses).
+   */
+  opportunisticProximityWeight: number;
+  /**
+   * No-U-turn guard, in `[0, 1]`: the fraction of the proximity term a pickup
+   * lying **behind** the ship's heading still earns. `0` means a pickup the
+   * bot would have to turn back for earns no proximity bonus, so proximity can
+   * never reward a U-turn (the churn guard the producer's earlier objection
+   * requires, AH-0MWJ1680Z001QYV2). `1` disables the heading guard.
+   */
+  opportunisticUTurnFactor: number;
+  /**
+   * Weight of the enemy threat-pressure signal in the `engage-enemy` urgency
+   * composition, in `[0, 1]`. The urgency is
+   * `clamp01(wavePressure + enemyThreatPressureWeight * threatPressure)`, so a
+   * threat-heavy screen focuses fire even while plenty of wave time remains.
+   * `0` reproduces the pre-change wave-pressure-only urgency.
+   */
+  enemyThreatPressureWeight: number;
 
   // ── Ranges (px) ─────────────────────────────────────────────────
   /** Radius within which a live Extra Life drop is pursued. */
@@ -430,6 +463,27 @@ export interface CompetentBotTunables {
    */
   holdFireLineRadiusPx: number;
 
+  // ── Fire discipline (AH-0MX5DHSYB004ZYXR) ─────────────────────
+  /**
+   * Whether the demo/attract bot holds its fire unless a live target is on its
+   * firing line — the 2026-11-25 "never fire at nothing" discipline
+   * (AH-0MWPOET5A002IPTP), now a tunable.
+   *
+   * Off (the shipped default): the bot fires on the same automatic beat a
+   * player holding the trigger gets, even while it collects, evades or
+   * repositions — shots into empty space are accepted. On: the shared
+   * `hasFireLine` gate suppresses the bot's auto-fire unless a live body is
+   * ahead of the muzzle, inside the active weapon's reach, and on the shot's
+   * line (reach-aware, torus-aware). The beat clock keeps advancing while
+   * fire is withheld either way.
+   *
+   * The scene reads this field through the single `botFireAllowed` seam
+   * (`CombatCoreScene.botFireAllowedByTuning`), so `PlayScene` (demo),
+   * `GymBotTuning` and the headless arena cannot diverge. The compiled factory
+   * default is off so the shipped behaviour is fire-like-a-player.
+   */
+  fireDisciplineEnabled: boolean;
+
   // ── Reverse thruster (AH-0MV1J0OHP0072XA5) ──────────────────────
   /** Whether the bot may use reverse thrust to brake (AC1). */
   reverseBrakeEnabled: boolean;
@@ -528,6 +582,10 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   mineralClusterRadius: 120,
   diversionRelaxEnemyCount: 3,
   diversionOpportunityWeight: 0.7,
+  opportunisticRange: 180,
+  opportunisticProximityWeight: 0.8,
+  opportunisticUTurnFactor: 0,
+  enemyThreatPressureWeight: 1,
 
   lifeSeekRange: 600,
   mineralSeekRange: 600,
@@ -602,6 +660,11 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   holdFireEnabled: false,
   holdFireHorizonSeconds: 1,
   holdFireLineRadiusPx: 14,
+
+  // Fire like a player by default (AH-0MX5DHSYB004ZYXR). The 2026-11-25
+  // fire-discipline gate is now opt-in; enabling it restores the
+  // `hasFireLine` hold-fire posture unchanged.
+  fireDisciplineEnabled: false,
 
   reverseBrakeEnabled: true,
   reverseImminentOvershootGap: 36, // 2 × collectArrivalRadius (18)

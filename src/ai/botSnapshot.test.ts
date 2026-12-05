@@ -711,3 +711,94 @@ describe('buildBotSnapshot — enemy movement class (AH-0MWM0C6OW006G5SE)', () =
   });
 
 });
+
+// ── Boss attack awareness exposure (AH-0MX2HTNV3004IKEV · AC1/AC3/AC4) ──
+
+describe('buildBotSnapshot — boss attack awareness (AH-0MX2HTNV3004IKEV)', () => {
+  const player = {
+    x: 480,
+    y: 270,
+    getMovementState: () => ({ x: 480, y: 270, vx: 0, vy: 0 }),
+  };
+
+  it('exposes the boss telegraph when the source tracks it (AC1)', () => {
+    const scene = makeScene({
+      getPlayer: () => player,
+      getBoss: () => ({
+        x: 680,
+        y: 270,
+        alive: true,
+        isTelegraphing: () => true,
+        getTelegraphRemainingMs: () => 420,
+      }),
+      getBossPhase: () => 2,
+    });
+    expect(buildBotSnapshot(scene).boss).toMatchObject({
+      x: 680,
+      y: 270,
+      alive: true,
+      phase: 2,
+      telegraph: { active: true, remainingMs: 420 },
+    });
+  });
+
+  it('exposes the pulse ring when the source carries one (AC3)', () => {
+    const scene = makeScene({
+      getPlayer: () => player,
+      getBoss: () => ({
+        x: 680,
+        y: 270,
+        alive: true,
+        getPulseWaveState: () => ({
+          radius: 120,
+          speed: 300,
+          harmful: false,
+        }),
+      }),
+    });
+    expect(buildBotSnapshot(scene).boss?.pulse).toEqual({
+      x: 680,
+      y: 270,
+      radius: 120,
+      speed: 300,
+      harmful: false,
+    });
+  });
+
+  it('omits the optional attack fields for a source that does not expose them (additive)', () => {
+    const scene = makeScene({
+      getBoss: () => ({ x: 680, y: 270, alive: true }),
+      getBossPhase: () => 1,
+    });
+    const bossSnapshot = buildBotSnapshot(scene).boss;
+    expect(bossSnapshot).toEqual({ x: 680, y: 270, alive: true, phase: 1 });
+    expect(bossSnapshot).not.toHaveProperty('telegraph');
+    expect(bossSnapshot).not.toHaveProperty('pulse');
+  });
+
+  it('carries the per-drop boss verdict when the scene resolves it (AC4)', () => {
+    const scene = makeScene({
+      getPlayer: () => player,
+      getDrops: () => [
+        { x: 500, y: 270, dropId: 'spread' },
+        { x: 520, y: 270, dropId: 'shield' },
+      ],
+      getBossMatchupForDrop: (dropId) =>
+        dropId === 'spread' ? 'strong' : 'neutral',
+    });
+    expect(buildBotSnapshot(scene).drops).toEqual([
+      { x: 500, y: 270, type: 'spread', bossMatchup: 'strong' },
+      { x: 520, y: 270, type: 'shield', bossMatchup: 'neutral' },
+    ]);
+  });
+
+  it('omits the drop verdict entirely when the scene cannot resolve a matchup', () => {
+    const scene = makeScene({
+      getPlayer: () => player,
+      getDrops: () => [{ x: 500, y: 270, dropId: 'spread' }],
+    });
+    const drop = buildBotSnapshot(scene).drops[0];
+    expect(drop).toEqual({ x: 500, y: 270, type: 'spread' });
+    expect(drop).not.toHaveProperty('bossMatchup');
+  });
+});

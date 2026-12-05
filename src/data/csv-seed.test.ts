@@ -344,3 +344,54 @@ describe('enemy-configs.csv wrapAware data (AH-0MVKXBPJI002UCC1, test-first)', (
     }
   });
 });
+
+/**
+ * Committed-row validation contract (AH-0MWVODVCX004KPGE).
+ *
+ * `src/data/enemy-configs.csv` is the runtime source of truth, so every
+ * shipped row must pass `validateEnemyConfig`. A row the validator rejects can
+ * still play (coercion silently falls back to the seed default), but the gym
+ * editor returns HTTP 400 when a designer re-saves that untouched row. The
+ * `scout` row carried an invalid `health` cell split across the `shotProbability`
+ * and `health` columns (`0.45` in each); this block pins the fix and keeps the
+ * intentionally authored shot-probability from being "corrected" into a
+ * gameplay change.
+ */
+describe('enemy-configs.csv committed rows validate (AH-0MWVODVCX004KPGE)', () => {
+  it('validateEnemyConfig accepts every committed row', async () => {
+    const m = await import('../core/csv');
+    const rows = parseCsvRows(readCsvFile('enemy-configs.csv'));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const result = m.validateEnemyConfig(row, DEFAULT_ENEMY_CONFIGS);
+      expect(result.ok, `${row.key}: ${result.errors.join('; ')}`).toBe(true);
+    }
+  });
+
+  it('scout health is a positive integer matching the seed default', async () => {
+    const m = await import('../core/csv');
+    const rows = parseCsvRows(readCsvFile('enemy-configs.csv'));
+    const scout = rows.find((row) => row.key === 'scout');
+    expect(scout, 'scout row').toBeDefined();
+
+    const health = scout?.health ?? '';
+    expect(health.trim(), 'health is an integer').toMatch(/^\d+$/);
+    expect(Number(health), 'health is positive').toBeGreaterThanOrEqual(1);
+
+    const coerced = m.coerceEnemyConfig(
+      scout as Record<string, string>,
+      DEFAULT_ENEMY_CONFIGS,
+    );
+    expect(coerced.health).toBe(DEFAULT_ENEMY_CONFIGS.scout.health);
+  });
+
+  it('keeps the scout shot-probability authored design (no gameplay change)', () => {
+    // AC3: the CSV authors `shotProbability=0.45` for the scout even though the
+    // seed default is `1.0`. That divergence is deliberate gameplay tuning and
+    // must survive this bug fix; only the `health` cell is corrected.
+    const rows = parseCsvRows(readCsvFile('enemy-configs.csv'));
+    const scout = rows.find((row) => row.key === 'scout');
+    expect(scout?.shotProbability).toBe('0.45');
+    expect(scout?.shotProbability).not.toBe(DEFAULT_ENEMY_CONFIGS.scout.shotProbability.toString());
+  });
+});

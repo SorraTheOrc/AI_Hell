@@ -1250,6 +1250,16 @@ removed by the fail-fast validation above rather than by the watchdog.
   rm src/data/enemy-configs.csv.tune-journal
   git diff --exit-code src/data/enemy-configs.csv   # empty == restored exactly
   ```
+- **Test-isolation data root (`EVAL_TUNE_DATA_ROOT`, AH-0MW22FTXP004Z4G5):**
+  when the `EVAL_TUNE_DATA_ROOT` environment variable is set, `--tune` writes
+  and reads the edit journal in that directory instead of `src/data`. This is
+  a **test-isolation seam only** — the bundled config store still reads the
+  shipped CSV via `?raw` Vite imports, so a value-changing `--set` against a
+  redirected root silently diverges from the sweep's config reads (the CLI
+  emits a `[tune] warning:` on stderr to flag this). The per-test harness
+  copies `src/data/enemy-configs.csv` into the temp directory and sets
+  `EVAL_TUNE_DATA_ROOT` so the test's digest and journal assertions never read
+  the shared `src/data` directory, removing the concurrent-run race window.
 - **Same-sweep guard:** the comparison refuses to diff two batches whose
   sweep configuration (`policies`, `seeds`, `ticks`, `dt`,
   `sampleEveryTicks`) differs — refused **before** any delta is computed.
@@ -1430,11 +1440,36 @@ balance report.
   shipped game's kill-drop mineral economy and its hostile mineral **absorption**
   (AH-0MWT5CRJ600382MS / AH-0MWT5CSF8003CFQF), the same measurement re-read
   **27.80 min** (26.45–29.03) for ring 1 grind and **60.33 min** (52.92–69.72)
-  for ring 2 grind. Ring 1 sits **within-tolerance** of its window (above its
-  24-minute tolerance floor) and ring 2 now reads **in-window** (0.3 min above
-  its 60-minute floor); the windows, tolerances and per-hex budget are untouched
-  — see *Mineral supply: the modelled kill-drop economy* above and
+  for ring 2 grind. The opportunistic-collection change then moved the
+  competent bot's default decisions (AH-0MWXMI93200916Z7) and the pair
+  re-measured to **25.85 min** (23.95–27.33) and **55.61 min** (54.16–57.09).
+  Both rings now sit **within-tolerance** of their windows (ring 1 above its
+  24-minute tolerance floor; ring 2 4.4 min below its 60-minute floor, inside
+  its 12-minute tolerance); the windows, tolerances and per-hex budget are
+  untouched — see *Mineral supply: the modelled kill-drop economy* above and
   `docs/dev/ring-timing-baseline.json`.
+
+  **Price ladder — re-baselined in place (AH-0MWWMIMI6000JZN7).** Promoting the
+  eleven derived weapon rows to purchasable (AH-0MWWMIKCA0068VOT) moves the
+  attract bot's **shopping** order, not a ring clear time: the harness's
+  deployment loadout is `ringEntryOwnership` — the starter kit plus each ring's
+  **authored hex grants** — so a price row is not an input, and the six
+  sourceless ids (`options`, `mortar`, `rear_guard`, `railgun`, `shard_swarm`,
+  `heavy_slug`) never fly in the measurement. Regenerating
+  `docs/dev/ring-timing-baseline.json` against the enlarged ladder reproduces
+  the committed artifact **byte-identically** (ring 1 grind **27.80 min**
+  `within-tolerance`, ring 2 grind **60.33 min** `in-window`, rush 10.18 /
+  22.08 min), so no window, tolerance or budget moved and no rebalancing item is
+  opened. What the ladder does move is the pace at which the bot can afford the
+  tree: `docs/dev/one-level-income-baseline.json` carries all **20** buyable
+  rings-1–2 rows, and the ring-1 sequence becomes `hardened_plating` (180) →
+  `dual` (200) → `wave_laser` (220) → `rear_guard` (230) → `shard_swarm` (240)
+  → `cluster` (260) → `ricochet` (290) → the new **310 tie**
+  (`anti_maw_plating` and `rapid`, both 110/2, ordered by the war seed in the
+  seeded demo replay — pinned in `src/ai/hangarWarTraversal.test.ts`) →
+  `heavy_slug` (350) → `hull-2` (520). `dual` pre-empting `wave_laser` as the
+  second purchase is the only re-ordering, and the pace itself stays inside the
+  documented 2–8-deployment band, so the producer's pace target holds.
 
 **Simplified (not modelled; treat the report as a directional signal).**
 
@@ -1474,6 +1509,79 @@ the finite tick budget. Balance conclusions drawn from a batch are a
 periodic human-experience validation before a tuning change ships. For
 pixel-accurate, full-stack verification use the browser capture path
 (`npm run capture`); both paths feed the same telemetry schema.
+
+## Hangar unlock price ladder (AH-0MWWGFDE1001FW4J)
+
+The hangar unlock tree already derives one weapon entry per
+`src/data/weapons.csv` row (bar the always-mounted `cannon`), but a derived
+entry is **grant-only** until a designer authors a row in
+`WEAPON_UNLOCK_ECONOMY` (`src/data/hangarCatalogue.ts`). The producer-approved
+price ladder (AH-0MWWMIKCA0068VOT) gives the eleven formerly grant-only ids an
+authored `minRing` and price, so **every** non-excluded weapon is now
+purchasable and the three authored weapon-evolution pairings become reachable:
+`options`, `mortar` and `arc` are the ring-2 halves, so each curated fusion
+opens in **ring 2** (with `OWNED_EVOLUTION_MIN_LEVEL` unchanged at 2).
+
+The `weight` column is **derived, never authored**:
+`purchaseWeight(price) = minerals + cores × CORE_MINERAL_EQUIVALENT`, with
+`CORE_MINERAL_EQUIVALENT = 100` in `src/core/hangarWar/hangarEconomy.ts`. It is
+the economy's single ranking scalar (a cheaper purchase is preferred), so the
+table below reports it rather than storing a fourth authored column.
+
+| Weapon id | minRing | Price (minerals / cores) | Derived weight |
+|---|---|---|---|
+| `dual` | 1 | 100 / 1 | 200 |
+| `rear_guard` | 1 | 130 / 1 | 230 |
+| `shard_swarm` | 1 | 140 / 1 | 240 |
+| `rapid` | 1 | 110 / 2 | 310 |
+| `heavy_slug` | 1 | 150 / 2 | 350 |
+| `options` | 2 | 200 / 2 | 400 |
+| `broadside` | 2 | 210 / 2 | 410 |
+| `mortar` | 2 | 220 / 2 | 420 |
+| `railgun` | 2 | 230 / 2 | 430 |
+| `nova` | 2 | 240 / 2 | 440 |
+| `arc` | 2 | 250 / 3 | 550 |
+
+The four already-shipped rows are unchanged byte-for-byte (`spread` free,
+`wave_laser` 120 / 1, `ricochet` 90 / 2, `cluster` 160 / 1). The prices are
+**authored data, never derived from `weapons.csv` tuning** — a designer
+retuning a weapon's fire rate, lifetime or hit points must not silently reprice
+the tree. Calibration is against the shipped anchors: every ring-1 row sits at
+or above `hardened_plating` (weight **180**) and every ring-2 row at or above
+`magnet` (weight **400**), while the most expensive weapon (`arc`, weight
+**550**) stays below the `hull-3` Juggernaut anchor (weight **720**), so no
+single weapon out-costs a hull. Adding rows moved the attract bot's shopping
+order (`hardened_plating` → `dual` → `wave_laser` → …), which is re-baselined in
+place in *Price ladder — re-baselined in place* (AH-0MWWMIMI6000JZN7) above,
+without moving any ring-timing window or budget.
+
+## Evolution unlock prices (AH-0MX4WTJVP009TPT5)
+
+An evolution is a **purchasable** hangar row of its own (a fifth `'evolution'`
+catalogue kind generated from `WEAPON_PAIRINGS`), gated on **both** halves being
+owned at `EVOLUTION_MIN_HALF_LEVEL` (displayed `LV 2` today; the one tunable
+gate value, expected to rise as the level ladder grows) and recorded in
+`hangar.unlockedEvolutions`. Its price is authored data in
+`EVOLUTION_UNLOCK_ECONOMY` (`src/data/hangarCatalogue.ts`) — never derived from
+the halves' tuning or their own price rows — in the same posture as
+`WEAPON_UNLOCK_ECONOMY` above.
+
+| Evolution id | Pairing | minRing | Price (minerals / cores) | Derived weight |
+|---|---|---|---|---|
+| `chain_ricochet` | `ricochet` + `arc` | 2 | 260 / 3 | 560 |
+| `cluster_barrage` | `cluster` + `mortar` | 2 | 240 / 2 | 440 |
+| `fan_escort` | `spread` + `options` | 2 | 200 / 2 | 400 |
+
+Calibration: every fusion costs at least the dearest half it consumes and never
+more than both halves together (`chain_ricochet` 560 sits between `arc`'s 550
+and the pair's 840; `cluster_barrage` 440 between `mortar`'s 420 and 680;
+`fan_escort` 400 matches `options` alone because its `spread` half is the free
+starter). All three are ring 2, the ring in which every pairing's second half
+becomes buyable, so a fusion is never offered before both halves can be owned.
+
+**Provisional:** these prices are an assumption pending producer confirmation
+(the work item carries `needsProducerReview`); changing them is a data-only
+edit that never touches the gate or the resolver.
 
 ## Testing
 
@@ -1614,12 +1722,18 @@ all on the streaming path. Both are covered by tests in
 `src/ai/eval/cli.test.ts` (one sink chunk per run, in sweep order; streamed
 chunks byte-identical to the in-memory `runs.jsonl` artifact).
 
-## Graze and danger multiplier — balance evidence (AH-0MWL7ORK8007LXJI)
+## Graze and danger multiplier — balance evidence (AH-0MWL7ORK8007LXJI; retired by AH-0MX5BJWVE008B7W1)
 
-The graze band and danger multiplier are **score-only**: grazes award no score
-of their own, and the multiplier only scales the existing kill awards at the
-shared kill/score seam (§4.5 of the GDD). Nothing else in a run reads it — not
-damage, movement, lives, drops, wave pacing or the bot's decisions — so the
+> **Retired.** The danger multiplier (and its tacho, spark fan and pitch cue)
+> has been removed; kill score is the plain base award again. The near-miss
+> band survives only as a promo-recording signal and touches no scoring or
+> gameplay state, so it too can move no experience metric. The evidence below
+> is retained as the historical record of the multiplier's score-only scope.
+
+The graze band and danger multiplier were **score-only**: grazes awarded no
+score of their own, and the multiplier only scaled the existing kill awards at
+the shared kill/score seam (§4.5 of the GDD). Nothing else in a run read it —
+not damage, movement, lives, drops, wave pacing or the bot's decisions — so the
 expected outcome is **no change** to any experience metric.
 
 Measured on a dev machine against the real balance CSVs, competent policy,
@@ -1640,9 +1754,9 @@ npm run validate-experience -- eval-output/balance-report.json
   execute the scene collision pipeline, so it cannot observe a graze at all:
   the batch is unchanged by construction as well as by measurement, which is
   the strongest available confirmation that the mechanic moved no baseline.
-- Determinism of the mechanic itself is covered separately (AC7): a fixed seed
-  and input trace produce the same graze count and score, and the rule consumes
-  no RNG (`src/core/graze.test.ts`, `src/scenes/core/graze.parity.test.ts`).
+- Determinism of the near-miss rule is covered separately: a fixed input trace
+  produces the same near-miss count, and the rule consumes no RNG
+  (`src/core/graze.test.ts`, `src/scenes/core/graze.parity.test.ts`).
 
 ## Weapon evolutions — balance evidence (AH-0MWL7OWPF003E4TP AC10)
 

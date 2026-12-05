@@ -464,6 +464,12 @@ export function fitBotUpgrade(
       // type narrowing.
       return refuse(entry.id, 'not-sendable');
     }
+    case 'evolution': {
+      // An evolution is a run fusion, not a weapon a defender can be sent
+      // (AH-0MX4WTJVP009TPT5): the bot-upgrade screen refuses it rather than
+      // charging for something the defender has no field to carry.
+      return refuse(entry.id, 'not-sendable');
+    }
   }
 }
 
@@ -583,7 +589,11 @@ export function botUpgradeRows(
   const rows: BotUpgradeRow[] = [];
   for (const entry of catalogue) {
     if (!isBotPurchaseCandidate(entry)) continue;
-    // Power-ups are excluded above; the cast documents the narrowed union.
+    // A bought evolution is a run fusion, never something a defender can be
+    // sent (AH-0MX4WTJVP009TPT5): it is refused by `fitBotUpgrade` and has no
+    // row here. Power-ups are excluded by the same documented gate; the cast
+    // documents the narrowed union.
+    if (entry.kind === 'evolution') continue;
     const kind = entry.kind as 'hull' | 'weapon' | 'modifier';
     const verdict = fitBotUpgrade(
       defender,

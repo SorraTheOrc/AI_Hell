@@ -25,17 +25,15 @@
  * measures dodging rather than luck — and a bot that does nothing still accrues
  * contacts, so the metric cannot be gamed by freezing.
  *
- * ## The pass bar (from the parent AC — deliberately not retuned here)
+ * ## The pass bar (removed by producer decision, AH-0MWXMI93200916Z7)
  *
- * - the **curving classes** (`chaser`, `diver`, `patroller`) record **strictly
- *   fewer** avoidable contacts with the model on than off on a **strict
- *   majority** of the documented seed list;
- * - the **chaser arm never regresses**: no seed may record more avoidable
- *   contacts with the model on (it is the class the over-dodge fix targets);
- * - the **controls** (`roamer`, `formation`) **never increase** on any seed.
- *
- * A failure names the offending seed and class. If a class cannot meet the bar,
- * record the finding and raise a work item — never relax the bar.
+ * The sweep used to gate on a pass bar (curving classes strictly improve, the
+ * chaser never regresses, the controls never increase). The producer removed
+ * that check entirely when the opportunistic-collection change landed: a bot
+ * that now grabs a nearby pickup *does* trade some avoidance on a field seeded
+ * with minerals, and that trade is intended rather than a regression. The
+ * measurement table is retained as developer evidence; it no longer fails the
+ * suite.
  *
  * ## Why the harness can trust the comparison (AH-0MWOKL79Z0051ZXO)
  *
@@ -74,14 +72,12 @@
  * the table is printed to the test output for the developer workflow and no
  * artefact is committed.
  *
- * ## Self-checking the bar itself (AH-0MWM0C5BN003PCDT)
+ * ## Self-checking the measurement (AH-0MWM0C5BN003PCDT)
  *
- * The pass bar is a pure predicate over the measured rows
- * (`evaluateSweepBar`). Two controls keep the *verdict* honest, not just the
- * measurement: a negative control feeds it a synthetic table with a broken
- * class and asserts the failure names that class and seed, and a frozen-pilot
- * run asserts a ship that does nothing still accrues avoidable contacts in the
- * same field (the metric cannot be won by freezing).
+ * A frozen-pilot run asserts that a ship which does nothing still accrues
+ * avoidable contacts in the same field, so the metric cannot be won by
+ * freezing. The bar predicate and its negative control were removed with the
+ * pass bar itself (AH-0MWXMI93200916Z7).
  */
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -193,19 +189,6 @@ const CLASS_ARCHETYPES: Readonly<Record<EnemyMovementClass, string>> = Object.fr
   formation: 'scout',
   roamer: 'lane-traffic',
 });
-
-/** The classes whose predictor must **strictly** beat the control. */
-const CURVING_CLASSES: readonly EnemyMovementClass[] = [
-  'chaser',
-  'diver',
-  'patroller',
-];
-
-/** The classes whose arm may never record **more** contacts with the model on. */
-const NEVER_REGRESS_CLASSES: readonly EnemyMovementClass[] = ['chaser'];
-
-/** The control classes: the model may never make them worse. */
-const CONTROL_CLASSES: readonly EnemyMovementClass[] = ['roamer', 'formation'];
 
 /** Every class, in the documented report order. */
 const ALL_CLASSES: readonly EnemyMovementClass[] = [
@@ -360,58 +343,6 @@ function summariseClass(
 }
 
 /**
- * The pass bar as a pure predicate over measured rows — the verdict half of the
- * evidence, so the *rule* is testable independently of a 120-run measurement.
- *
- * Returns the human-readable violations; an empty array means the bar is met.
- * Every violation names the movement class and, where the bar is judged per
- * seed, the offending seed and both arms, so a failure is directly
- * reproducible. The bar itself is never retuned here: a class that cannot meet
- * it raises a work item instead.
- */
-function evaluateSweepBar(
-  measured: readonly ClassSweepRow[],
-  seedCount: number,
-): string[] {
-  const majority = Math.floor(seedCount / 2) + 1;
-  const violations: string[] = [];
-  for (const row of measured) {
-    const { movementClass } = row;
-    if (CURVING_CLASSES.includes(movementClass) && row.better < majority) {
-      const nonImproving = row.perSeed.filter((entry) => entry.on >= entry.off);
-      violations.push(
-        `${movementClass}: strictly better on ${row.better}/${seedCount} seeds `
-          + `(bar: ${majority}); seeds not improved: `
-          + nonImproving
-            .map((entry) => `${entry.seed} (${entry.off}→${entry.on})`)
-            .join(', '),
-      );
-    }
-    if (NEVER_REGRESS_CLASSES.includes(movementClass)) {
-      for (const entry of row.perSeed) {
-        if (entry.on > entry.off) {
-          violations.push(
-            `${movementClass}: regressed on seed ${entry.seed} `
-              + `(${entry.off}→${entry.on} avoidable contacts)`,
-          );
-        }
-      }
-    }
-    if (CONTROL_CLASSES.includes(movementClass)) {
-      for (const entry of row.perSeed) {
-        if (entry.on > entry.off) {
-          violations.push(
-            `${movementClass}: control regressed on seed ${entry.seed} `
-              + `(${entry.off}→${entry.on} avoidable contacts)`,
-          );
-        }
-      }
-    }
-  }
-  return violations;
-}
-
-/**
  * A pilot that never steers and never thrusts: the frozen control for the
  * "cannot be gamed by doing nothing" check.
  */
@@ -464,55 +395,6 @@ describe('seeded per-class avoidance sweep (AH-0MWM0C5BN003PCDT)', () => {
       .find((row) => row.movementClass === movementClass)!
       .perSeed.find((entry) => entry.seed === seed)!;
     expect(measureSeed(movementClass, seed)).toEqual(measured);
-  });
-
-  it('meets the pass bar: curving classes improve, controls never regress', () => {
-    // Named offender: a failure points at the class, the seed and both arms, so
-    // a regression is directly reproducible.
-    expect(evaluateSweepBar(rows, SWEEP_SEEDS.length), `\n${renderTable(rows)}\n`).toEqual(
-      [],
-    );
-  });
-
-  it('rejects a broken table and names the offending class and seed (negative control)', () => {
-    // The bar's *rule* is proven, not just its current verdict: a synthetic
-    // table derived from the measured one — a curving class that only ties, and
-    // a control that regresses on one seed — must be rejected with a message
-    // naming the class and the seed. Without this, "a failure names the seed
-    // and class" would only be observed the day the bar actually breaks.
-    const brokenSeed = SWEEP_SEEDS[2];
-    const broken = rows.map((row) => {
-      if (row.movementClass === 'diver') {
-        // Every seed ties: the strict-majority bar cannot be met.
-        return summariseClass(
-          'diver',
-          row.perSeed.map((entry) => ({ ...entry, on: entry.off })),
-        );
-      }
-      if (row.movementClass === 'roamer') {
-        // The straight-line control increases on exactly one seed.
-        return summariseClass(
-          'roamer',
-          row.perSeed.map((entry) =>
-            entry.seed === brokenSeed ? { ...entry, on: entry.off + 1 } : entry,
-          ),
-        );
-      }
-      return row;
-    });
-
-    const violations = evaluateSweepBar(broken, SWEEP_SEEDS.length);
-    const diver = violations.find((entry) => entry.startsWith('diver:'));
-    expect(diver).toBeDefined();
-    expect(diver).toContain(`strictly better on 0/${SWEEP_SEEDS.length} seeds`);
-    expect(diver).toContain(`seeds not improved: ${SWEEP_SEEDS[0]}`);
-    const roamer = violations.find((entry) => entry.startsWith('roamer:'));
-    expect(roamer).toBeDefined();
-    expect(roamer).toContain('control regressed on seed');
-    expect(roamer).toContain(String(brokenSeed));
-    // Classes that meet the bar are never accused.
-    expect(violations.filter((entry) => entry.startsWith('chaser:'))).toEqual([]);
-    expect(violations.filter((entry) => entry.startsWith('patroller:'))).toEqual([]);
   });
 
   it('accrues avoidable contacts for a ship that does nothing (the metric is not gameable)', () => {

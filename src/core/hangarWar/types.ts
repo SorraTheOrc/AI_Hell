@@ -68,6 +68,30 @@ export interface HangarPowerUpLevelRow {
   readonly level: number;
 }
 
+/**
+ * The weapon and level-bearing power-up **plans** the fleet has bought
+ * (parent AH-0MX6S3ZQ1009CRMS).
+ *
+ * A plan is the permanent, one-off purchase of the *ability* to build a kind;
+ * building/equipping that kind for a sortie is a separate, repeatable, cheaper
+ * action (the hangar economy owns both prices). The record is keyed by kind
+ * because a weapon id and a power-up id are separate vocabularies and must never
+ * be confused.
+ *
+ * **Additive and optional on purpose:** a save written before plans landed has
+ * no such field, and absence reads as "owns no plan". The store migrates it by
+ * field presence without a schema-version bump and grandfathers any kind the
+ * save already owns (or holds a permanent level row for) into plan ownership, so
+ * no existing unlock is lost. The field is omitted on write when it carries
+ * nothing, so an old save round-trips byte-for-byte.
+ */
+export interface HangarOwnedPlans {
+  /** Owned weapon plans (shipped weapon ids). */
+  weapons: string[];
+  /** Owned level-bearing power-up plans (shipped power-up ids). */
+  powerUps: string[];
+}
+
 /** The starting loadout the fleet deploys with (resolved from unlocks). */
 export interface HangarLoadout {
   /** Starting weapon ids carried into a deployment. */
@@ -175,6 +199,22 @@ export interface HangarState {
   unlockedHulls: string[];
   /** Starting weapons unlocked in the hangar. */
   unlockedWeapons: string[];
+  /**
+   * The war's randomised starter weapon id (parent AH-0MWW69GDL002OQV6).
+   *
+   * A fresh war draws one purchasable ring-1 weapon from the seed
+   * (`drawStarterWeaponId`), records it here, owns it at no cost and
+   * auto-equips it in the initial loadout. It is protected from battle-end
+   * consumption and always resolves as owned (`resolveStarterWeaponId`).
+   *
+   * **Additive and optional on purpose:** a save written before the field
+   * landed has no such field, and absence reads as the legacy starter `spread`
+   * (the starter it already owns), so the store migrates it by field presence
+   * without a schema version bump — the same pattern as `weaponLevels` /
+   * `powerUpLevels` / `savedBuilds`. A legacy save is never re-rolled or
+   * back-filled, so an old war keeps its starter and loadout untouched.
+   */
+  starterWeaponId?: string;
   /** Permanent modifiers owned. */
   ownedModifiers: string[];
   /**
@@ -195,6 +235,27 @@ export interface HangarState {
    * empty array.
    */
   unlockedPowerUps?: string[];
+  /**
+   * Bought **weapon evolutions** — the canonical ownership record for the
+   * evolution unlock kind (AH-0MX4WTJVP009TPT5 AC5).
+   *
+   * The ids are the authored `EvolvedWeaponId`s (`chain_ricochet`,
+   * `cluster_barrage`, `fan_escort`) — deliberately **not** catalogue weapon
+   * ids: an evolved weapon is resolved output, never a droppable or
+   * level-upgradable catalogue row (`src/utils/weaponEvolutions.ts`), so the
+   * purchase needs its own set rather than a row in `unlockedWeapons`.
+   *
+   * A bought evolution is a **prerequisite** for the fusion, not the fusion
+   * itself: the resolver fuses it only while both halves are live, and the
+   * owned tier still decides how long that survives.
+   *
+   * **Additive and optional on purpose:** a save written before evolutions were
+   * purchasable has no such field, and absence reads as "nothing evolved" (every
+   * ownership read treats an absent set as empty), so the store migrates it by
+   * field presence without a schema version bump — the same pattern as
+   * `unlockedPowerUps`. A fresh payload carries an explicit empty array.
+   */
+  unlockedEvolutions?: string[];
   /** The hull currently equipped for deployments. */
   activeHull: string;
   /** The resolved loadout the active hull deploys with. */
@@ -226,6 +287,23 @@ export interface HangarState {
    * no stored row is orphaned, but the set is the authority — never the row.
    */
   powerUpLevels?: HangarPowerUpLevelRow[];
+  /**
+   * The weapon and level-bearing power-up **plans** the fleet has bought
+   * (parent AH-0MX6S3ZQ1009CRMS).
+   *
+   * The plan is the permanent ability to build a kind; the built kind itself
+   * lives in {@link unlockedWeapons} / {@link unlockedPowerUps} and is what a
+   * sortie spends. Ownership of the plan therefore survives a sortie while the
+   * build does not.
+   *
+   * **Additive and optional on purpose:** absence reads as "owns no plan" and a
+   * save that already owns a kind is grandfathered into plan ownership by the
+   * store, so the field migrates by presence with no schema-version bump and no
+   * existing unlock is lost. It is omitted on write when empty so a save
+   * round-trips byte-for-byte. Read it through `ownsPlan` in
+   * `hangarEconomy.ts` — never re-derive it in a scene or gym.
+   */
+  ownedPlans?: HangarOwnedPlans;
   /**
    * Named saved ship configurations the player can re-apply to purchase and
    * equip every part in one action (AH-0MWL8C6FE008G1E7).

@@ -54,8 +54,11 @@
  * threshold and the primary is not urgent, then hands control back to the
  * suspended primary. A lone gold mineral or ordinary power-up therefore never
  * disrupts the primary by presence alone. Mineral utility is value-aware
- * (red over yellow) via `mineralValueWeight`, and the mineral diversion payoff
- * is the value of the surrounding cluster (`mineralDiversionPayoff`).
+ * (red over yellow) via `mineralValueWeight`, and the mineral and power-up
+ * diversion payoffs share `opportunisticDiversionPayoff`, which blends content
+ * worth with how cheap the pickup is to take (wrapped distance, no-U-turn
+ * guard) so a nearby ordinary pickup can earn a diversion while the same
+ * pickup far away cannot (AH-0MWXMI93200916Z7 · AC2).
  *
  * ## Overshoot is accepted (AH-0MWJ1680Z001QYV2 audit rejection)
  *
@@ -82,6 +85,7 @@ import type { BotGoal, BotGoalView, GoalRegistry } from '../registry';
 import { createGoalRegistry } from '../registry';
 import type { BotWorld, BotWorldPoint } from '../worldModel';
 import { livesBelowCap } from '../../botSnapshot';
+import type { BossMatchup } from '../../../core/hangarWar/weaponMatchup';
 import type { BotContent } from '../content';
 import { createBotContent } from '../content';
 import { BOSS_ENEMY_ID, SECURE_LIFE_DROP_ID } from './content';
@@ -144,6 +148,13 @@ export interface ContentTarget extends BotWorldPoint {
    * Absent on non-mineral targets and on value-less sources (treated as `1`).
    */
   readonly value?: number;
+  /**
+   * A drop weapon's verdict against the current boss
+   * (AH-0MX2HTNV3004IKEV · AC4). Carried from the snapshot so the collect
+   * behaviour flies the **boss-strong** weapon when one is on screen rather
+   * than any skimmable drop.
+   */
+  readonly bossMatchup?: BossMatchup;
 }
 
 /** Clamps a number into `[0, 1]`. */
@@ -270,6 +281,11 @@ export function withoutOvershot<T extends BotWorldPoint>(
 /**
  * Urgency of the survival threat in `[0, 1]`: 1 when a shot is about to hit,
  * 0 when nothing threatening closes inside the urgency horizon.
+ *
+ * A **harmful** boss pulse front counts too (AH-0MX2HTNV3004IKEV · AC3): a
+ * front that will reach the ship soon is a survival threat and drives the
+ * evade behaviour. The shipped visual-only ring (`harmful: false`) never sets
+ * `threatens`, so this is a no-op until AH-0MX35D7AI006ZMUA makes it lethal.
  */
 export function survivalUrgency(
   world: BotWorld,
@@ -286,6 +302,14 @@ export function survivalUrgency(
       urgency,
       clamp01(timeFactor * 0.6 + distanceFactor * 0.4),
     );
+  }
+  const pulse = world.pulse;
+  if (pulse && pulse.threatens && Number.isFinite(pulse.timeToFront)) {
+    const factor =
+      pulse.timeToFront >= t.survivalUrgencyHorizon
+        ? 0
+        : 1 - pulse.timeToFront / t.survivalUrgencyHorizon;
+    urgency = Math.max(urgency, clamp01(factor));
   }
   return urgency;
 }
@@ -411,13 +435,84 @@ export function diversionOpportunity(
 }
 
 /**
- * The mineral diversion payoff in `[0, 1]`: the summed value of the cluster
- * around the nearest mineral, normalised by the deposit value. A red deposit
- * alone (or ~10 clustered gold) reaches `1`; a lone gold dot is `0.1`, well
- * below the diversion threshold so it never detours the bot
- * (AH-0MWJ1680Z001QYV2 · AC3/AC4). The payoff is then relaxed toward `1` by
- * {@link diversionOpportunity} so the bot sweeps up minerals once the screen
- * clears or the wave has plenty of time left (dynamic prioritisation).
+ * Whether a pickup lies **behind** the ship's heading, i.e. collecting it
+ * would need a turn back against the current course
+ * (AH-0MWXMI93200916Z7 · AC2 no-U-turn guard).
+ *
+ * A stationary ship (speed ~ 0) has no heading, so nothing is behind it and
+ * every pickup is reachable without a reversal. The comparison is on the
+ * wrapped delta, so a pickup across a seam is judged by the route the ship
+ * would actually fly.
+ */
+function isBehindHeading(
+  player: BotWorldPoint & { readonly vx?: number; readonly vy?: number },
+  target: BotWorldPoint,
+  world: WrapWorld,
+): boolean {
+  const vx = player.vx ?? 0;
+  const vy = player.vy ?? 0;
+  if (Math.hypot(vx, vy) <= 1e-6) return false;
+  const dx = wrappedAxisDelta(player.x, target.x, world.width);
+  const dy = wrappedAxisDelta(player.y, target.y, world.height);
+  // Positive when the target is ahead of the ship's velocity direction.
+  return dx * vx + dy * vy < 0;
+}
+
+/**
+ * The shared opportunistic diversion payoff in `[0, 1]`
+ * (AH-0MWXMI93200916Z7 · AC2).
+ *
+ * It blends the opportunity's **content worth** with a **proximity cheapness**
+ * term: `worth + (1 - worth) * cheapness * weight`. The proximity term is `1`
+ * at the ship, falls linearly to `0` at `opportunisticRange`, and is scaled by
+ * `opportunisticUTurnFactor` when the pickup is behind the ship's heading so a
+ * passed pickup never earns a proximity bonus that would reverse the ship. The
+ * result is then relaxed toward `1` by {@link diversionOpportunity} exactly as
+ * before, so a thinning screen still hands more weight to collecting.
+ *
+ * The blend is monotone in distance for any fixed worth and independent of
+ * content value in its proximity half, so an ordinary nearby pickup can clear
+ * `diversionThreshold` while the same pickup far away cannot, and a strong drop
+ * (worth `1`) still out-earns a nearby ordinary one. `opportunisticProximityWeight
+ * = 0` reproduces the pre-change content-value-only payoff.
+ *
+ * @param view — the goal view (player, world, snapshot).
+ * @param t — competent tunables.
+ * @param target — the opportunity's position, or `null` when there is none.
+ * @param worth — the opportunity's content worth in `[0, 1]`.
+ */
+export function opportunisticDiversionPayoff(
+  view: BotGoalView,
+  t: CompetentBotTunables,
+  target: BotWorldPoint | null,
+  worth: number,
+): number {
+  const player = view.world.player;
+  if (!player || !target) return 0;
+  const wrap = botWrapWorld(t);
+  const distance = wrappedDistance(player, target, wrap);
+  const forwardFactor = isBehindHeading(player, target, wrap)
+    ? clamp01(t.opportunisticUTurnFactor)
+    : 1;
+  const cheapness =
+    proximity(distance, t.opportunisticRange) * forwardFactor;
+  const worthTerm = clamp01(worth);
+  const proximityTerm =
+    (1 - worthTerm) * cheapness * clamp01(t.opportunisticProximityWeight);
+  const base = clamp01(worthTerm + proximityTerm);
+  const relax = diversionOpportunity(view, t);
+  return clamp01(base + (1 - base) * relax);
+}
+
+/**
+ * The mineral diversion payoff in `[0, 1]` (AH-0MWXMI93200916Z7 · AC2/AC3).
+ *
+ * The content worth is the summed value of the cluster around the nearest
+ * mineral, normalised by the deposit value, so a red deposit (value 10) stays
+ * stronger than a lone gold dot. That worth is then fed through the shared
+ * {@link opportunisticDiversionPayoff}, so a **nearby** lone gold dot can earn
+ * a diversion (it is cheap to take) while the same dot far away cannot, and a
+ * red deposit still out-earns a nearby gold dot.
  */
 export function mineralDiversionPayoff(
   view: BotGoalView,
@@ -434,9 +529,8 @@ export function mineralDiversionPayoff(
       cluster += mineralValue({ x: mineral.x, y: mineral.y, contentId: mineral.type, value: mineral.value });
     }
   }
-  const base = clamp01(cluster / t.mineralDepositValue);
-  const relax = diversionOpportunity(view, t);
-  return clamp01(base + (1 - base) * relax);
+  const worth = clamp01(cluster / t.mineralDepositValue);
+  return opportunisticDiversionPayoff(view, t, nearest.point, worth);
 }
 
 /**
@@ -480,6 +574,9 @@ interface GoalExtras {
   readonly hardPrimary?: boolean;
   urgency?: (view: BotGoalView) => number;
   diversionPayoff?: (view: BotGoalView) => number;
+  /** Boss break-off whitelist flags (AH-0MX2HTNV3004IKEV · AC4). */
+  readonly permitsBossBreakOff?: boolean;
+  isBossBreakOff?: (view: BotGoalView) => boolean;
 }
 
 /** A `survive` goal: valid only while a shot urgently threatens the ship. */
@@ -530,6 +627,21 @@ function secureLifeGoal(t: CompetentBotTunables): BotGoal {
 }
 
 /**
+ * The live drops whose weapon the current boss is **weak against**
+ * (`bossMatchup === 'strong'`), as content targets
+ * (AH-0MX2HTNV3004IKEV · AC4).
+ *
+ * Only meaningful while a live boss is present: with no boss the verdict is
+ * absent and the set is empty. The verdict is carried on the snapshot by the
+ * scene (`getBossMatchupForDrop`, backed by `resolveBossMatchup`), so this
+ * selector never hard-codes a weapon-id list.
+ */
+export function bossStrongWeaponTargets(world: BotWorld): readonly BotWorldPoint[] {
+  if (!world.boss) return [];
+  return world.drops.filter((drop) => drop.bossMatchup === 'strong');
+}
+
+/**
  * An `engage-boss` goal: valid only while a live boss is inside the enemy
  * seek range (AH-0MVBMESIE003YQ68 · AC2).
  *
@@ -548,6 +660,10 @@ function bossGoal(t: CompetentBotTunables): BotGoal {
     behaviourId: COMPETENT_BEHAVIOUR_IDS.engage,
     layer: 'primary',
     hardPrimary: true,
+    // The boss is the one hard primary that permits the narrow break-off
+    // whitelist (AH-0MX2HTNV3004IKEV · AC4): a boss-strong weapon may divert
+    // it; ordinary minerals/power-ups still never do.
+    permitsBossBreakOff: true,
     utility: (view: BotGoalView) =>
       weightedUtility(
         view,
@@ -655,22 +771,28 @@ export function createCompetentGoals(
   const dropValue = (target: ContentTarget): number =>
     content.resolveDrop(target.contentId).value;
 
-  // A power-up diversion payoff: only a drop clearly above the neutral value
-  // (a strong/rare drop) is worth interrupting the primary for. An ordinary
-  // power-up sits at or below the threshold (AC3). The Extra Life is a hard
-  // primary (secure-life) and is excluded here so a worthless at-cap pickup
-  // never diverts.
+  // A power-up diversion payoff (AH-0MWXMI93200916Z7 · AC2): a drop's content
+  // worth (strong/rare drops above neutral) is blended with the shared
+  // proximity cheapness, so a nearby ordinary weapon upgrade earns a
+  // diversion while the same drop across the arena does not, and a strong drop
+  // still wins. The Extra Life is a hard primary (secure-life) and is excluded
+  // here so a worthless at-cap pickup never diverts.
+  //
+  // While a boss-strong weapon is on screen the payoff is pinned to 1 and the
+  // goal is flagged `isBossBreakOff`, so the boss primary's narrow whitelist
+  // lets exactly that weapon divert the fight (AH-0MX2HTNV3004IKEV · AC4).
   const powerUpPayoff = (view: BotGoalView): number => {
     if (!view.world.player) return 0;
+    if (bossStrongWeaponTargets(view.world).length > 0) return 1;
     let best = 0;
     for (const drop of view.world.drops) {
       if (drop.type === SECURE_LIFE_DROP_ID) continue;
       const value = content.resolveDrop(drop.type).value;
-      if (value > best) best = value;
+      const worth = clamp01((value - 1) / 0.5);
+      const payoff = opportunisticDiversionPayoff(view, t, drop, worth);
+      if (payoff > best) best = payoff;
     }
-    const base = clamp01((best - 1) / 0.5);
-    const relax = diversionOpportunity(view, t);
-    return clamp01(base + (1 - base) * relax);
+    return best;
   };
 
   // An asteroid only diverts when it is close enough to threaten the ship —
@@ -742,6 +864,10 @@ export function createCompetentGoals(
       {
         layer: 'secondary',
         diversionPayoff: powerUpPayoff,
+        // The only secondary the boss hard primary lets through: a boss-strong
+        // weapon while a live boss is present (AH-0MX2HTNV3004IKEV · AC4).
+        isBossBreakOff: (view) =>
+          bossStrongWeaponTargets(view.world).length > 0,
       },
     ),
     engageGoal(
@@ -752,9 +878,17 @@ export function createCompetentGoals(
       enemyTargets,
       enemyThreat,
       {
-        // Wave pressure is the enemy band's own urgency: late in a timed wave
-        // the bot focuses fire instead of diverting (AC2/AC3).
-        urgency: (view) => view.world.wavePressure,
+        // Enemy-focus urgency composes the time-based wave pressure with the
+        // content-threat-weighted strength pressure, so a threat-heavy screen
+        // raises the diversion bar even with plenty of wave time left and a
+        // thinning screen hands back to the opportunistic relaxation
+        // (AH-0MWXMI93200916Z7 · AC3). `enemyThreatPressureWeight = 0`
+        // reproduces the pre-change wave-pressure-only urgency.
+        urgency: (view) =>
+          clamp01(
+            view.world.wavePressure +
+              clamp01(t.enemyThreatPressureWeight) * view.world.threatPressure,
+          ),
       },
     ),
     engageGoal(

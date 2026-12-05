@@ -56,7 +56,7 @@ export const FIXTURE_RUN_STARTED_AT_EPOCH_MS = 1736899200000;
 
 /** One half-open, constant-intensity plateau in series time (`t`, ms). */
 export const FIXTURE_PLATEAUS = Object.freeze({
-  /** All four bands, contiguous, each comfortably above its 7/7/10/10 s target. */
+  /** All four bands, contiguous, each at or above its 10/8/8/10 s target. */
   plateaus: Object.freeze([
     { fromT: 0, toT: 8000, intensity: 0.46 },
     { fromT: 8000, toT: 16000, intensity: 0.6 },
@@ -95,6 +95,23 @@ export const FIXTURE_PLATEAUS = Object.freeze({
     { fromT: 0, toT: 8000, intensity: 0.46 },
     { fromT: 8000, toT: 19000, intensity: 0.7 },
   ]),
+  /**
+   * All four bands, each split into a near-miss-**sparse** first half and a
+   * near-miss-**dense** second half (same intensity, so both halves stay in the
+   * same band). Strategy A cuts from the band start (sparse); strategy C cuts
+   * the densest slice (dense) — so A and C visibly diverge on this capture
+   * (AH-0MX5BJWVE008B7W1).
+   */
+  'nearmiss-mix': Object.freeze([
+    { fromT: 0, toT: 3500, intensity: 0.46, nearMisses: 0 },
+    { fromT: 3500, toT: 8000, intensity: 0.46, nearMisses: 4 },
+    { fromT: 8000, toT: 11500, intensity: 0.6, nearMisses: 0 },
+    { fromT: 11500, toT: 16000, intensity: 0.6, nearMisses: 4 },
+    { fromT: 16000, toT: 21500, intensity: 0.7, nearMisses: 0 },
+    { fromT: 21500, toT: 27000, intensity: 0.7, nearMisses: 4 },
+    { fromT: 27000, toT: 32000, intensity: 0.82, nearMisses: 0 },
+    { fromT: 32000, toT: 38000, intensity: 0.82, nearMisses: 4 },
+  ]),
 });
 
 /**
@@ -116,7 +133,10 @@ export const INTENSITY_ARC_FIXTURE_CASES = Object.freeze([
     plateaus: FIXTURE_PLATEAUS['short-band'],
     anchor: {
       runStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS,
-      captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 1500,
+      // Zero warm-up offset: the 8 s medium / medium+ plateaus are exactly at
+      // the cut floor, so trimming pre-capture samples would make them short
+      // too. Only the 5 s very-high band should be unsatisfiable here.
+      captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS,
     },
   },
   {
@@ -160,6 +180,17 @@ export const INTENSITY_ARC_FIXTURE_CASES = Object.freeze([
     anchor: {
       runStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 60000,
       captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 60000 + 3500,
+    },
+  },
+  {
+    name: 'nearmiss-mix',
+    plateaus: FIXTURE_PLATEAUS['nearmiss-mix'],
+    anchor: {
+      runStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 120000,
+      // Zero warm-up offset: every band's plateau is already at or above the
+      // 8 s floor, and trimming pre-capture samples would push the 8 s medium /
+      // medium+ plateaus below it.
+      captureStartedAtEpochMs: FIXTURE_RUN_STARTED_AT_EPOCH_MS + 120000,
     },
   },
 ]);
@@ -209,6 +240,14 @@ function assertPlateaus(plateaus) {
     if (plateau.intensity < 0 || plateau.intensity >= 1) {
       throw new TypeError(`${label}.intensity must be in [0, 1) (got ${plateau.intensity}).`);
     }
+    if (
+      plateau.nearMisses !== undefined &&
+      (!Number.isFinite(plateau.nearMisses) || plateau.nearMisses < 0)
+    ) {
+      throw new TypeError(
+        `${label}.nearMisses must be a non-negative finite number when present (got ${plateau.nearMisses}).`,
+      );
+    }
     previousTo = plateau.toT;
   });
 }
@@ -254,6 +293,9 @@ export function buildPlateauSamples(plateaus, options = {}) {
       smoothed: scores.smoothed,
       burstiness: scores.burstiness,
       breakdown: emptyBreakdown(),
+      // Every recorded sample carries a near-miss count (0 when the plateau
+      // has none): 0 is *present* near-miss data, distinct from absent.
+      nearMisses: Number(plateau.nearMisses ?? 0),
     };
     if (!omitIntensity) actionIntensity.intensity = scores.intensity;
     for (let index = 0; index < count; index += 1) {

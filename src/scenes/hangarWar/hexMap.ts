@@ -135,6 +135,32 @@ import {
   type HexMapModel,
 } from '../../core/hangarWar/hexIntel';
 import { FocusManager } from '../../utils/focusManager';
+import {
+  drawSectionPanel,
+  sectionBodyWidth,
+  sectionBodyX,
+  sectionBodyY,
+  sectionBudgetHeight,
+  SECTION_BODY_SIZE,
+  SECTION_FILL,
+  SECTION_HEADING_HEIGHT,
+  SECTION_HEADING_SIZE,
+  SECTION_LINE,
+  SECTION_PADDING,
+  type SectionLineBudget,
+  type SectionRect,
+} from './sectionPanel';
+
+// Re-exported so the map's existing importers and tests keep addressing the
+// shared panel helpers through `hexMap` (the extraction is a pure move).
+export {
+  sectionBodyHeight,
+  sectionBodyWidth,
+  sectionBodyX,
+  sectionBodyY,
+  sectionBudgetHeight,
+  wrappedLineCount,
+} from './sectionPanel';
 
 /**
  * Bottom hint line (the shared keyboard controls): arrows move spatially,
@@ -262,7 +288,7 @@ const TILE_BODY_OFFSET_Y = 15;
  * | Key | Holds |
  * |---|---|
  * | `war-status` | ring progress, frontier strength, hangar hull + banked resources |
- * | `last-sortie` | the transient run result, banked win bonus and assault outcome |
+ * | `last-sortie` | run result, banked win bonus/income, deployment and assault outcomes |
  * | `map` | the title, ring tiles, attack arrows and hangar marker |
  * | `selected-hex` | the focused hex's intel **and** its attack row |
  * | `controls` | the keyboard hint, the `READ THE MAP` legend and the hangar row |
@@ -282,12 +308,7 @@ export type HexMapSectionKey =
   | 'controls';
 
 /** A bounded screen region, in 960×540 frame coordinates. */
-export interface HexMapSectionRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
+export type HexMapSectionRect = SectionRect;
 
 /** One rendered section: its identity, heading and bounded rect. */
 export interface HexMapSection {
@@ -299,87 +320,8 @@ export interface HexMapSection {
   readonly rect: HexMapSectionRect;
 }
 
-/** Padding from a section's frame to its heading and body text. */
-const SECTION_PADDING = 8;
-
-/** Vertical space a section heading occupies above the body text. */
-const SECTION_HEADING_HEIGHT = 18;
-
-/** Section body font sizes: never below the map's existing 9px floor. */
-const SECTION_HEADING_SIZE = '10px';
-const SECTION_BODY_SIZE = '12px';
-
-/** Section frame fill/stroke: a faint tint and one hairline, colour-independent. */
-const SECTION_FILL = 0x03131c;
-const SECTION_LINE = 0x1f4a5a;
-
 /** Width of the map's left column (`war-status`, `last-sortie`). */
 const SECTION_COLUMN_WIDTH = 241;
-
-/**
- * Advance of the panels' monospace face, as a fraction of the font size
- * (0.6em — the metric a wrapped body line is budgeted with).
- *
- * The renderer itself lays text out from Phaser's measured metrics; this
- * constant exists so a panel's height can be budgeted from its worst-case
- * content without a live canvas (the test harness's canvas stub measures 0
- * width, so nothing ever wraps there — AH-0MWNEQRSI008DIY8).
- */
-const MONOSPACE_ADVANCE_EM = 0.6;
-
-/** Rendered line box of a body line, as a multiple of its font size. */
-const SECTION_LINE_HEIGHT_EM = 1.25;
-
-/**
- * One body block of a panel, as its height budget sees it: the visual lines it
- * may occupy, its type size and the spacing the layout puts around it.
- */
-export interface SectionLineBudget {
-  /** Visual lines the block may occupy at the panel's body width. */
-  readonly visualLines: number;
-  /** The block's font size in px. */
-  readonly fontSizePx: number;
-  /** Extra px between the block's own lines (`Text.lineSpacing`). */
-  readonly lineSpacing: number;
-  /** Extra px below the block (the layout's `gap`). */
-  readonly gap: number;
-}
-
-/**
- * Visual lines `text` wraps into inside `widthPx` at `fontSizePx`.
- *
- * A deterministic stand-in for the browser's text measurement, so a panel's
- * worst-case content can be budgeted (and tested) without a real canvas.
- */
-export function wrappedLineCount(
-  text: string,
-  widthPx: number,
-  fontSizePx: number,
-): number {
-  const columns = Math.max(
-    1,
-    Math.floor(widthPx / (fontSizePx * MONOSPACE_ADVANCE_EM)),
-  );
-  return text
-    .split('\n')
-    .reduce(
-      (lines, hardLine) => lines + Math.max(1, Math.ceil(hardLine.length / columns)),
-      0,
-    );
-}
-
-/** Height in px a panel's body blocks occupy at their budgeted line counts. */
-export function sectionBudgetHeight(
-  blocks: readonly SectionLineBudget[],
-): number {
-  return blocks.reduce(
-    (height, block) =>
-      height +
-      block.visualLines * (block.fontSizePx * SECTION_LINE_HEIGHT_EM + block.lineSpacing) +
-      block.gap,
-    0,
-  );
-}
 
 /**
  * The `last-sortie` panel's worst-case content budget (AH-0MWNEQRSI008DIY8).
@@ -387,19 +329,28 @@ export function sectionBudgetHeight(
  * A full win landing draws six blocks in the panel's 225px body column: the
  * deployment's run result (`RUN: VICTORY · score N`, up to two visual lines),
  * the banked win bonus (one), the banked held-hex income (up to two, its amount
- * can run wide — AH-0MWL8CDGN005878A), the failed-attack `HEX WEAKENED` line
- * (up to two, a wide hex id or a two-digit aggression can wrap —
- * AH-0MX2J3W6Z001X5NG), the `HANGAR ASSAULT` sub-heading (one) and the assault
- * body — headline, numbers and consequence as three hard lines that wrap to at
- * most seven visual lines. The panel is sized **from this budget**, so a longer
- * line or a shorter panel fails the budget test instead of bleeding out of the
- * frame.
+ * can run wide — AH-0MWL8CDGN005878A), the deployment-outcome announcement, the
+ * `HANGAR ASSAULT` sub-heading (one) and the assault body — headline, numbers
+ * and consequence as three hard lines that wrap to at most seven visual lines.
+ * The panel is sized **from this budget**, so a longer line or a shorter panel
+ * fails the budget test instead of bleeding out of the frame.
+ *
+ * The deployment-outcome block is **one slot with two possible lines**: the
+ * failed-attack `HEX WEAKENED` line (up to two visual lines — a wide hex id or
+ * a two-digit aggression can wrap, AH-0MX2J3W6Z001X5NG) and the defusal
+ * announcement (`DEFUSED: struck first at <origin> — the attack on <hex>
+ * never launched`, up to three — AH-0MWR34Q6R002JZPP). They are mutually
+ * exclusive by the shipped rules: a defusal needs a **winning** deployment and
+ * a weakened hex needs a **failed** one, and the tick withholds `weakenedHex`
+ * for a won deployment. The slot is budgeted to the longer of the two, so the
+ * panel's height does not grow for a line that can never share a landing with
+ * the other.
  */
 export const LAST_SORTIE_LINE_BUDGET: readonly SectionLineBudget[] = [
   { visualLines: 2, fontSizePx: 13, lineSpacing: 2, gap: 4 },
   { visualLines: 1, fontSizePx: 11, lineSpacing: 2, gap: 4 },
   { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 4 },
+  { visualLines: 3, fontSizePx: 11, lineSpacing: 2, gap: 4 },
   { visualLines: 1, fontSizePx: 10, lineSpacing: 2, gap: 2 },
   { visualLines: 7, fontSizePx: 11, lineSpacing: 2, gap: 0 },
 ];
@@ -439,60 +390,6 @@ export const HEX_MAP_SECTION_RECTS: Readonly<
   controls: { x: 8, y: 462, width: 944, height: 74 },
 };
 
-/** Left edge of a section's body text. */
-function sectionBodyX(rect: HexMapSectionRect): number {
-  return rect.x + SECTION_PADDING;
-}
-
-/** Top edge of a section's body text (below its heading). */
-function sectionBodyY(rect: HexMapSectionRect): number {
-  return rect.y + SECTION_PADDING + SECTION_HEADING_HEIGHT;
-}
-
-/** Word-wrap width of a section's body text. */
-export function sectionBodyWidth(rect: HexMapSectionRect): number {
-  return rect.width - SECTION_PADDING * 2;
-}
-
-/** Height available to a section's body text inside its rect. */
-export function sectionBodyHeight(rect: HexMapSectionRect): number {
-  return rect.height - SECTION_PADDING * 2 - SECTION_HEADING_HEIGHT;
-}
-
-/**
- * Draws one section's frame and heading, and returns the heading text object.
- *
- * One style for every section: a rounded, hairline-framed panel with a faint
- * fill and a monospace heading in the existing heading colour. The 20px map
- * title is the one exception — it is the map's own heading and stays centred
- * over the ring ({@link renderMapSection}).
- */
-function drawSectionPanel(
-  scene: Phaser.Scene,
-  objects: Phaser.GameObjects.GameObject[],
-  rect: HexMapSectionRect,
-  heading: string,
-): Phaser.GameObjects.Text {
-  const frame = scene.add.graphics();
-  frame.fillStyle(SECTION_FILL, 0.35);
-  frame.lineStyle(1, SECTION_LINE, 0.9);
-  frame.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, 4);
-  frame.strokeRoundedRect(rect.x, rect.y, rect.width, rect.height, 4);
-  objects.push(frame);
-
-  const text = scene.add.text(
-    sectionBodyX(rect),
-    rect.y + SECTION_PADDING - 2,
-    heading,
-    {
-      fontFamily: 'monospace',
-      fontSize: SECTION_HEADING_SIZE,
-      color: HEADING_COLOR,
-    },
-  );
-  objects.push(text);
-  return text;
-}
 
 /**
  * Draws the `map` section: its frame and the model's own title, centred over
@@ -959,8 +856,9 @@ interface TileLabelTexts {
 
 /**
  * Whether the landing carries any transient `last-sortie` news: a run result,
- * a banked win bonus or a hangar-assault outcome. When it carries none, the
- * section — and its registry entry — is absent.
+ * a banked win bonus, a banked held-hex income, a deployment-outcome
+ * announcement (a weakened hex or a defusal) or a hangar-assault outcome. When
+ * it carries none, the section — and its registry entry — is absent.
  */
 function hasLastSortieNews(
   model: HexMapModel,
@@ -971,6 +869,7 @@ function hasLastSortieNews(
     model.winBonusLine !== null ||
     model.hexIncomeLine !== null ||
     model.weakenedLine !== null ||
+    model.defusalLine !== null ||
     model.assaultLine !== null
   );
 }
@@ -979,18 +878,20 @@ function hasLastSortieNews(
  * Draws the `last-sortie` section: the transient "what just happened" news.
  *
  * The deployment's run result, the banked win bonus, the banked held-hex income,
- * the failed-attack weakening and the hangar-assault outcome are gathered here
- * instead of arriving in three corners of the screen. The section renders
- * **only** when the landing carries at least one of them, so a later entry
- * shows no empty headed box, and every string is the model's own
- * (`options.runLine`, `model.winBonusLine`, `model.hexIncomeLine`,
- * `model.weakenedLine`, `model.assaultLine`), copied verbatim.
+ * the deployment-outcome announcement (a weakened hex or a defused attack) and
+ * the hangar-assault outcome are gathered here instead of arriving in three
+ * corners of the screen. The section renders **only** when the landing carries
+ * at least one of them, so a later entry shows no empty headed box, and every
+ * string is the model's own (`options.runLine`, `model.winBonusLine`,
+ * `model.hexIncomeLine`, `model.weakenedLine`, `model.defusalLine`,
+ * `model.assaultLine`), copied verbatim.
  *
  * The panel's height comes from {@link LAST_SORTIE_LINE_BUDGET}
  * ({@link LAST_SORTIE_HEIGHT}), the worst case this function can draw — the
- * run result, the banked bonus, the banked income, the weakened-hex line and
- * the three hard-wrapped assault lines — so the full win path's text cannot
- * spill below its own frame (AH-0MWNEQRSI008DIY8). The gaps and the
+ * run result, the banked bonus, the banked income, one deployment-outcome line
+ * (weakened **or** defused — the two are mutually exclusive), the assault
+ * sub-heading and the three hard-wrapped assault lines — so the full win path's
+ * text cannot spill below its own frame (AH-0MWNEQRSI008DIY8). The gaps and the
  * `lineSpacing` below are the same numbers that budget uses.
  *
  * @returns the assault body text object (the `getAssaultText()` seam), or
@@ -1006,6 +907,7 @@ function renderLastSortieSection(
   const winBonusLine = model.winBonusLine;
   const hexIncomeLine = model.hexIncomeLine;
   const weakenedLine = model.weakenedLine;
+  const defusalLine = model.defusalLine;
   const assaultLine = model.assaultLine;
   if (!hasLastSortieNews(model, options)) {
     return null;
@@ -1039,6 +941,7 @@ function renderLastSortieSection(
   if (winBonusLine !== null) addLine(winBonusLine, '11px', WON_COLOR, 4);
   if (hexIncomeLine !== null) addLine(hexIncomeLine, '11px', WON_COLOR, 4);
   if (weakenedLine !== null) addLine(weakenedLine, '11px', WON_COLOR, 4);
+  if (defusalLine !== null) addLine(defusalLine, '11px', WON_COLOR, 4);
   if (assaultLine === null) return null;
 
   addLine(ASSAULT_BANNER_HEADING, SECTION_HEADING_SIZE, HEADING_COLOR, 2);

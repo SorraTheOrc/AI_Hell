@@ -27,6 +27,7 @@ import {
   DEFAULT_FRONTIER_TUNING,
   resolveHangarAssault,
   runFrontierTick,
+  type DefusalRecord,
   type FrontierTickRecord,
   type FrontierTuning,
   type HangarAssaultResolution,
@@ -942,5 +943,116 @@ describe('buildDefenceReport — the weakened hex announcement (AH-0MX2J3W6Z001X
     );
 
     expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 5 → 0');
+  });
+});
+
+/**
+ * The defusal announcement after a winning counter-push
+ * (AH-0MWR34Q6R002JZPP, parent AH-0MWL7P5T50030229).
+ *
+ * A defused attack must be reported, not silently dropped: the player should
+ * read that striking first worked. The tick records each cancellation on
+ * `FrontierTickRecord.defusals` (child AH-0MWR34PFI008LYGQ), and the report
+ * builds one `defusalLine` from those entries — the
+ * `hexIncomeLine`/`weakenedLine` precedent, not a renderer-local rule. A record
+ * with no defusal carries `null`, so every ordinary report stays unchanged.
+ *
+ * The contract these cases pin (authored red-first by AH-0MWR34J8G0023VTS and
+ * flipped to plain `it` here when the field landed):
+ *
+ * - `DefenceReportModel.defusalLine: string | null`.
+ * - One line names each defusal, `DEFUSED: struck first at <originId> — the
+ *   attack on <hexId> never launched`, joined by ` · ` for multiple entries.
+ * - Identical entries are de-duplicated, and the line is built from the
+ *   record, never re-derived from the payload.
+ * - `null` for a record with no defusal.
+ */
+
+/** A tick record carrying the given defusals. */
+function makeDefusalRecord(
+  defusals: readonly DefusalRecord[],
+  overrides: Partial<FrontierTickRecord> = {},
+): FrontierTickRecord {
+  return { ...makeRecord([], overrides), defusals };
+}
+
+describe('buildDefenceReport — the defusal announcement (AH-0MWR34Q6R002JZPP)', () => {
+  it('names the struck origin and the hex the attack never hit', () => {
+    const model = buildDefenceReport(
+      makePayload(),
+      makeDefusalRecord([
+        { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+      ]),
+    );
+
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+    );
+  });
+
+  it('carries no line for an ordinary record', () => {
+    const model = buildDefenceReport(makePayload(), makeRecord([]));
+
+    expect(model.defusalLine).toBeNull();
+  });
+
+  it('names every defusal in one line without duplicating a hex', () => {
+    const model = buildDefenceReport(
+      makePayload(),
+      makeDefusalRecord([
+        { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+        { hexId: 'hex-held-2', originId: 'hex-frontier-2', force: 6 },
+        // An identical repeat must not be announced twice.
+        { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+      ]),
+    );
+
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched · ' +
+        'struck first at hex-frontier-2 — the attack on hex-held-2 never launched',
+    );
+  });
+
+  it('builds the line from the record, not from the payload', () => {
+    // The payload's ids are deliberately different from the record's, so a
+    // line re-derived from the ring would fail loudly.
+    const model = buildDefenceReport(
+      makePayload({
+        ring: {
+          ringIndex: 1,
+          hexes: [
+            hex('hex-held', 1, 0, { held: true, aggression: 3 }),
+            hex('hex-frontier', 0, 1, { aggression: 2 }),
+          ],
+        },
+      }),
+      makeDefusalRecord([
+        { hexId: 'record-target', originId: 'record-origin', force: 11 },
+      ]),
+    );
+
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at record-origin — the attack on record-target never launched',
+    );
+  });
+
+  it('is total for malformed defusal entries', () => {
+    // A corrupt record must not throw: unusable entries are skipped, a
+    // non-array `defusals` carries no line, and the line is built only from
+    // what the record names.
+    const empty = buildDefenceReport(makePayload(), makeRecord([]));
+    expect(empty.defusalLine).toBeNull();
+
+    const partial = buildDefenceReport(makePayload(), {
+      ...makeRecord([]),
+      defusals: [
+        { hexId: 'hex-held', originId: '', force: 4 },
+        { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+        null,
+      ],
+    } as unknown as FrontierTickRecord);
+    expect(partial.defusalLine).toBe(
+      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+    );
   });
 });

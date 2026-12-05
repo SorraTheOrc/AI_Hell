@@ -183,7 +183,11 @@ async function waitForEvalArtifacts(recordingName, timeoutMs) {
 
 async function devPhase() {
   const result = { phase: 'dev', ok: false, checks: {} };
-  const server = startServer('npm', ['run', 'dev', '--', '--port', String(DEV_PORT), '--strictPort', '--open=false'], DEV_LOG);
+  const server = startServer(
+    'npm',
+    ['run', 'dev', '--', '--port', String(DEV_PORT), '--host', '127.0.0.1', '--strictPort', '--open=false'],
+    DEV_LOG,
+  );
   let browser;
   try {
     await waitForHttp(`http://127.0.0.1:${DEV_PORT}/`, 180_000);
@@ -294,7 +298,7 @@ async function prodPhase() {
     // 2. `vite preview` serves no upload endpoint.
     const server = startServer(
       'npx',
-      ['vite', 'preview', '--port', String(PREVIEW_PORT), '--strictPort'],
+      ['vite', 'preview', '--port', String(PREVIEW_PORT), '--host', '127.0.0.1', '--strictPort'],
       PREVIEW_LOG,
     );
     try {

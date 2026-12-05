@@ -147,6 +147,8 @@ export function resolveGoalCandidates(
       urgency?: number;
       diversionPayoff?: number;
       idle?: boolean;
+      permitsBossBreakOff?: boolean;
+      isBossBreakOff?: boolean;
     } = {
       goalId: goal.id,
       utility: Number.isFinite(utility) ? utility : Number.NEGATIVE_INFINITY,
@@ -165,6 +167,14 @@ export function resolveGoalCandidates(
     if (goal.diversionPayoff) {
       const payoff = goal.diversionPayoff(view);
       candidate.diversionPayoff = Number.isFinite(payoff) ? payoff : 0;
+    }
+    // Boss break-off whitelist flags (AH-0MX2HTNV3004IKEV · AC4): carried only
+    // when a goal declares them, so the flat/default path keeps its shape.
+    if (goal.permitsBossBreakOff !== undefined) {
+      candidate.permitsBossBreakOff = goal.permitsBossBreakOff;
+    }
+    if (goal.isBossBreakOff) {
+      candidate.isBossBreakOff = goal.isBossBreakOff(view) === true;
     }
     return candidate;
   });

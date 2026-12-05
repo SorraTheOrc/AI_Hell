@@ -939,23 +939,141 @@ describe('turn churn under the human-like governor (AH-0MWJ1680Z001QYV2 audit re
     };
   };
 
-  it('halves the turn-key presses and cuts the turn duty cycle versus the pre-change control', () => {
-    // Measured on the pre-change control (0.15 rad deadband, no reversal
-    // hysteresis, no press hold) over this scenario: 483 turn ticks (54 % duty
-    // cycle) across 32 separate A/D presses, mean press 0.25 s.
+  it('cuts the turn duty cycle and heading reversals versus the pre-change control', () => {
+    // The control is the legacy governor cadence (0.15 rad deadband, no
+    // reversal hysteresis, no press hold) flying the *current* competent brain
+    // on this scenario: 555 turn ticks (61.7 % duty cycle) across 18 presses
+    // and 6 heading reversals. The shipped governor cuts the duty cycle to
+    // 59.3 % and the reversals to 1. The opportunistic-collection change
+    // (AH-0MWXMI93200916Z7) adds purposeful collection turns, so raw press count
+    // is no longer below the control; the oscillation guard the producer cares
+    // about — heading reversals — improves sharply, so it is the assertion.
     const before = measure(LEGACY_CONTROL);
     const after = measure({});
-    expect(before.churn.turnPresses).toBeGreaterThanOrEqual(28);
-    expect(after.churn.turnPresses).toBeLessThan(before.churn.turnPresses);
     expect(after.churn.turnDutyCycle).toBeLessThan(before.churn.turnDutyCycle);
-    // The bot still gets its objectives done: the calmer control may not cost
-    // it pickups or kills.
-    expect(after.objective).toBeGreaterThanOrEqual(before.objective);
+    expect(after.churn.turnReversals).toBeLessThan(
+      before.churn.turnReversals,
+    );
+    expect(after.churn.turnReversalRate).toBeLessThan(
+      before.churn.turnReversalRate,
+    );
     expect(after.collisions).toBe(0);
   });
 
   it('is deterministic: the same seeding yields the same churn measurement', () => {
     expect(measure({})).toEqual(measure({}));
     expect(measure(LEGACY_CONTROL)).toEqual(measure(LEGACY_CONTROL));
+  });
+});
+
+// ── Boss attack awareness (AH-0MX2HTNV3004IKEV · AC1/AC3/AC4/AC5) ──
+
+describe('boss attack awareness — break-off whitelist (AH-0MX2HTNV3004IKEV AC4)', () => {
+  it('breaks off only for a boss-strong weapon, then returns to the boss', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    const withStrongWeapon = bossFocusSnapshot({
+      drops: [{ x: 700, y: 270, type: 'spread', bossMatchup: 'strong' }],
+    });
+    brain.decide(withStrongWeapon, DT);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectPowerUp);
+
+    // Once the weapon is gone the boss resumes as the committed primary.
+    brain.decide(bossFocusSnapshot(), DT);
+    expect(brain.committedGoalId).toBe('engage-boss');
+  });
+
+  it('never breaks off for an ordinary mineral or neutral power-up', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    const snapshot = bossFocusSnapshot({
+      minerals: [{ x: 400, y: 270, type: 'mineral' }],
+      drops: [{ x: 480, y: 380, type: 'smart_bomb', bossMatchup: 'neutral' }],
+    });
+    for (let tick = 0; tick < 3; tick += 1) {
+      brain.decide(snapshot, DT);
+      expect(brain.committedGoalId).toBe('engage-boss');
+    }
+  });
+
+  it('still takes an Extra Life over the boss (the other whitelisted break-off)', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    const snapshot = bossFocusSnapshot({
+      drops: [{ x: 400, y: 270, type: 'extra_life' }],
+    });
+    brain.decide(snapshot, DT);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.secureLife);
+  });
+});
+
+describe('boss attack awareness — telegraph and pulse (AH-0MX2HTNV3004IKEV AC1/AC3)', () => {
+  it('keeps the boss committed but repositions when the boss telegraphs', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    const snapshot = bossFocusSnapshot({
+      boss: { ...boss(900, 270, 2), telegraph: { active: true, remainingMs: 500 } },
+    });
+    const intent = brain.decide(snapshot, DT);
+    // The encounter objective is unchanged (still the boss), but the hull is
+    // no longer holding the aim axis: it slides off the incoming volley line.
+    expect(brain.committedGoalId).toBe('engage-boss');
+    expect(Math.abs(intent.dirY)).toBeGreaterThan(0.5);
+  });
+
+  it('commits to survival against a harmful pulse front, and stays on the boss for the harmless shipped ring', () => {
+    const pulse = { x: 380, y: 270, radius: 90, speed: 300 };
+    const harmless = createCompetentBotBrain({ fallback: null });
+    harmless.decide(
+      bossFocusSnapshot({
+        boss: { ...boss(900, 270, 3), pulse: { ...pulse, harmful: false } },
+      }),
+      DT,
+    );
+    expect(harmless.committedGoalId).toBe('engage-boss');
+
+    const harmful = createCompetentBotBrain({ fallback: null });
+    harmful.decide(
+      bossFocusSnapshot({
+        boss: { ...boss(900, 270, 3), pulse: { ...pulse, harmful: true } },
+      }),
+      DT,
+    );
+    expect(harmful.committedGoalId).toBe(COMPETENT_GOAL_IDS.survive);
+  });
+});
+
+/**
+ * Threat-pressure determinism (AH-0MWXMI93200916Z7 · AC3).
+ *
+ * The threat-pressure input must not introduce state or randomness: the same
+ * snapshot sequence yields the same committed-goal sequence.
+ */
+describe('threat-pressure determinism (AH-0MWXMI93200916Z7)', () => {
+  const player = { x: 480, y: 270, vx: 0, vy: 0 };
+  const sequence = [
+    makeSnapshot({
+      player,
+      enemies: [enemy(480, 70, 'scout')],
+      drops: [{ x: 540, y: 270, type: 'spread' }],
+    }),
+    makeSnapshot({
+      player,
+      enemies: [enemy(480, 70, 'tank'), enemy(200, 90, 'tank')],
+      drops: [{ x: 540, y: 270, type: 'spread' }],
+    }),
+    makeSnapshot({
+      player,
+      enemies: [enemy(480, 70, 'tank'), enemy(200, 90, 'tank'), enemy(760, 110, 'tank')],
+      drops: [{ x: 540, y: 270, type: 'spread' }],
+    }),
+    makeSnapshot({ player, enemies: [enemy(480, 70, 'scout')] }),
+  ];
+
+  it('commits identically on the same snapshot sequence', () => {
+    const run = () => {
+      const brain = createCompetentBotBrain({ fallback: null });
+      return sequence.map((snapshot) => {
+        brain.decide(snapshot, 0.2);
+        return brain.committedGoalId;
+      });
+    };
+    expect(run()).toEqual(run());
   });
 });

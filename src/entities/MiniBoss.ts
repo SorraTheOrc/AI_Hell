@@ -132,6 +132,13 @@ export interface MiniBossConfig {
   /** Optional starting phase (dev/testing shortcut, clamped to the phase count). */
   initialPhase?: number;
   /**
+   * Optional pulse-wave behaviour, forwarded to the shared `Boss` seam
+   * (AH-0MX35D7AI006ZMUA). Defaults to `{ spawn: true, harmful: false }` —
+   * every current mini-boss `pulse` phase keeps the harmless ring. A future
+   * design can enable the lethal capability with `{ harmful: true }`.
+   */
+  pulseWave?: { spawn?: boolean; harmful?: boolean };
+  /**
    * The fought hex's authored matchup verdict lookup, carried from the
    * `HexBossProfile` by `hexMiniBossConfigForLevel` (AH-0MWL88REU009MO5G).
    * The run reads this one value at its hit seam instead of re-deriving it;
@@ -157,6 +164,7 @@ export interface ResolvedMiniBossConfig {
   rng?: () => number;
   initialHp?: number;
   initialPhase?: number;
+  pulseWave?: { spawn?: boolean; harmful?: boolean };
   matchup?: WeaponVerdictLookup;
 }
 
@@ -256,6 +264,7 @@ export function resolveMiniBossConfig(
     rng: config.rng,
     initialHp: config.initialHp,
     initialPhase: config.initialPhase,
+    pulseWave: config.pulseWave,
     matchup: config.matchup,
   };
   assertValidResolvedConfig(resolved);
@@ -312,6 +321,7 @@ export class MiniBoss extends Boss {
       bodyColor: resolved.color,
       desperationColor: resolved.desperationColor,
       demonstratedWeapon: resolved.demonstratedWeapon,
+      pulseWave: resolved.pulseWave,
     });
     this.resolvedConfig = resolved;
     // Phase 1 summons its minion wave immediately, mirroring the shipped

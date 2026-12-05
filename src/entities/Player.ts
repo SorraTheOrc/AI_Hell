@@ -124,6 +124,7 @@ import {
   type EuclidPattern,
 } from '../utils/euclid';
 import {
+  EVOLVED_WEAPON_IDS,
   resolveEvolvedWeaponDefinition,
   resolveEvolvedWeaponPattern,
   resolveWeaponEvolution,
@@ -187,7 +188,7 @@ interface EvolutionSchedule {
   /** The two catalogue halves the evolved weapon replaces. */
   readonly baseIds: readonly WeaponId[];
   /** Why it is live: a timed field overlap or a permanently owned pair. */
-  readonly reason: Exclude<WeaponEvolutionReason, 'none'>;
+  readonly reason: Exclude<WeaponEvolutionReason, 'none' | 'not-purchased'>;
   /** Evolution level the cadence was resolved at. */
   readonly level: number;
   /** The evolved pattern on the live lattice. */
@@ -398,6 +399,13 @@ export class Player extends Phaser.GameObjects.Graphics {
 
   /** The evolution currently sounding (`null` when no pairing is live). */
   private _evolutionSounding: EvolutionSchedule | null = null;
+  /**
+   * Evolutions the fleet **bought** in the hangar and this run may fuse
+   * (AH-0MX4WTJVP009TPT5). Granted by the deployment
+   * ({@link grantPurchasedEvolutions}); empty means nothing evolved, so no
+   * pairing fires however high its halves' levels are.
+   */
+  private _purchasedEvolutions: Set<EvolvedWeaponId> = new Set();
   /** The sounding evolution's active pattern and precomputed onset tile. */
   private _evolutionActive: ActiveFirePattern | null = null;
   /** Absolute beat time (ms, an evolved onset tick) of the next evolved shot. */
@@ -1475,6 +1483,35 @@ export class Player extends Phaser.GameObjects.Graphics {
   // ── Weapon evolution observables (field tier) ───────────────────
 
   /**
+   * Grants the fleet's **bought** evolutions to this run
+   * (AH-0MX4WTJVP009TPT5).
+   *
+   * A purchased evolution is a permission, not a loadout entry: the one
+   * resolver fuses it only while both halves are live, and the owned/field tier
+   * still decides how long the fusion survives. Only authored evolved ids are
+   * accepted, so corrupt launch data can never invent a "purchased" fusion;
+   * repeated grants (a resumed deployment replaying the same payload) converge
+   * on the same set.
+   *
+   * @param ids — the evolved ids the hangar sold.
+   */
+  grantPurchasedEvolutions(ids: readonly EvolvedWeaponId[]): void {
+    for (const id of ids) {
+      if ((EVOLVED_WEAPON_IDS as readonly string[]).includes(id)) {
+        this._purchasedEvolutions.add(id);
+      }
+    }
+    // No schedule update is needed here: `_refreshEvolution` re-resolves the
+    // live evolution every frame, so a grant that opens a fusion (both halves
+    // already live) is adopted on the next frame exactly as a weapon grant is.
+  }
+
+  /** The bought evolutions this run may fuse, in authored order. */
+  getPurchasedEvolutions(): EvolvedWeaponId[] {
+    return EVOLVED_WEAPON_IDS.filter((id) => this._purchasedEvolutions.has(id));
+  }
+
+  /**
    * The evolution **currently sounding**: the evolved weapon the one resolver
    * reported live, the two catalogue halves it consumes and why it is live
    * (`'field'` overlap or `'owned'` pair). `null` when no pairing is live.
@@ -1486,7 +1523,7 @@ export class Player extends Phaser.GameObjects.Graphics {
   getActiveEvolution(): {
     evolvedId: EvolvedWeaponId;
     baseIds: WeaponId[];
-    reason: Exclude<WeaponEvolutionReason, 'none'>;
+    reason: Exclude<WeaponEvolutionReason, 'none' | 'not-purchased'>;
   } | null {
     const sounding = this._evolutionSounding;
     if (!sounding) return null;
@@ -1889,8 +1926,16 @@ export class Player extends Phaser.GameObjects.Graphics {
     const resolution = resolveWeaponEvolution({
       activeWeaponIds: this.getActiveWeapons(),
       permanentWeaponLevels: this.getWeaponLevels(),
+      purchasedEvolvedIds: [...this._purchasedEvolutions],
     });
-    if (!resolution.evolvedId || resolution.reason === 'none') return null;
+    // `not-purchased` reports *why* nothing fused; only a live `owned`/`field`
+    // resolution has an evolved id to sound.
+    if (
+      !resolution.evolvedId ||
+      (resolution.reason !== 'owned' && resolution.reason !== 'field')
+    ) {
+      return null;
+    }
     const level = this._evolutionLevelFor(resolution.baseIds);
     const authored = resolveEvolvedWeaponPattern(
       resolution.evolvedId,

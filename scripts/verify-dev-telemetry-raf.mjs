@@ -51,7 +51,7 @@ async function waitForHttp(url, timeoutMs) {
 }
 
 const out = createWriteStream(DEV_LOG, { flags: 'w' });
-const server = spawn('npm', ['run', 'dev', '--', '--port', String(DEV_PORT), '--strictPort', '--open=false'], {
+const server = spawn('npm', ['run', 'dev', '--', '--port', String(DEV_PORT), '--host', '127.0.0.1', '--strictPort', '--open=false'], {
   cwd: ROOT,
   env: envWithoutTelemetry(),
   stdio: ['ignore', 'pipe', 'pipe'],

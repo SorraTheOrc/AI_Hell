@@ -281,6 +281,12 @@ Crash safety:
   prints a warning. Manual repair: jq -r .originalBase64 <csv>.tune-journal |
   base64 -d > <csv> (see docs/BALANCING.md).
 
+Test isolation:
+  Setting the EVAL_TUNE_DATA_ROOT environment variable redirects the --tune
+  edit and journal to that directory (a test-only seam; the sweep still reads
+  the bundled config store, so a value-changing --set against a redirected
+  root warns on stderr).
+
 Concurrency:
   --tune holds an exclusive <csv>.tune-lock for the whole run, so two runs on
   the same CSV cannot interleave their edits or steal each other's journal. A
@@ -449,12 +455,22 @@ export function ensureWritableOutputDir(dir) {
  * Resolves the `--tune` CSV target from the shell's own root, so the fail-fast
  * validation and `executeTune` can never disagree about which file is edited.
  *
+ * Test isolation seam: when `EVAL_TUNE_DATA_ROOT` is set, the CSV data root
+ * (the directory that normally is `<repo>/src/data`, holding
+ * `enemy-configs.csv` and its journal) is redirected to that directory — a
+ * temp copy of `src/data` used by the per-test harness. The bundled config
+ * store still reads the shipped CSV via `?raw` Vite imports, so the override
+ * only affects the tune edit/journal path; a value-changing edit against a
+ * redirected root emits a stderr warning (see `executeTune`).
+ *
  * @param {{tuneFile?: string | null}} options
  * @returns {string}
  */
 export function resolveTuneCsvPath(options) {
-  const root = resolvePath(import.meta.dirname, '..');
-  return resolvePath(root, 'src/data', options.tuneFile ?? '');
+  const dataRoot = process.env.EVAL_TUNE_DATA_ROOT
+    ? resolvePath(process.env.EVAL_TUNE_DATA_ROOT)
+    : resolvePath(import.meta.dirname, '..', 'src/data');
+  return resolvePath(dataRoot, options.tuneFile ?? '');
 }
 
 /**
@@ -596,7 +612,8 @@ export async function loadCore() {
  * pure core, applies the pure editor, writes the edited text back and returns
  * the change record (previous/new value + both texts) the tune loop needs.
  * The caller retains `originalText` so it can restore byte-identical state
- * afterwards (see {@link restoreCsvFile}).
+ * afterwards (see {@link restoreCsvFile}). `changed` is the core's
+ * byte-level no-op flag (`previousValue === newValue`).
  *
  * @param {string} filePath
  * @param {string} assignment
@@ -617,6 +634,7 @@ export async function applyCsvEditFile(
     spec,
     previousValue: outcome.previousValue,
     newValue: outcome.newValue,
+    changed: outcome.changed,
     originalText,
     editedText: outcome.csv,
   };
@@ -739,6 +757,22 @@ export async function executeTune(options, io) {
         { applyCsvEdit: core.applyCsvEdit, parseEditSpec: core.parseEditSpec },
       );
       io.err.write(`[tune] edit applied: ${attempt.fileName} ${attempt.spec.rowKey ?? ''}${attempt.spec.rowKey ? '.' : ''}${attempt.spec.field} ${attempt.previousValue} -> ${attempt.newValue}\n`);
+      // When the data root is redirected (EVAL_TUNE_DATA_ROOT), the bundled
+      // config store still reads from the shipped CSV via `?raw` Vite imports,
+      // so a value-changing edit against the temp copy silently diverges from
+      // the sweep's config reads — warn the developer.
+      if (
+        process.env.EVAL_TUNE_DATA_ROOT
+        && attempt.changed
+      ) {
+        io.err.write(
+          `[tune] warning: --set edits a redirected data root ` +
+          `(EVAL_TUNE_DATA_ROOT=${process.env.EVAL_TUNE_DATA_ROOT}) ` +
+          `while the sweep reads the bundled config store; ` +
+          `the edit target (${attempt.fileName}) diverges from the ` +
+          `sweep's config source\n`,
+        );
+      }
       // The SSR config store reads the CSVs bundled at build/load time.
       // Invalidate the Vite module graph so the re-hydrate below re-reads
       // the just-edited CSV files (the re-run consumes the edited values

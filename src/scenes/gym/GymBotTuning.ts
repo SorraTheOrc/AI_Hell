@@ -62,10 +62,10 @@
 
 import { notifyAimHit } from '../../ai/aimHit';
 import { BotInputGovernor } from '../../ai/botHumanLike';
-import { buildBotSnapshot, type BotSnapshot, type BotSnapshotScene } from '../../ai/botSnapshot';
+import { buildBotSnapshot, type BotSnapshot, type BotSnapshotScene, type BotBossSource } from '../../ai/botSnapshot';
+import type { BossMatchup } from '../../core/hangarWar/weaponMatchup';
 import {
   createCompetentBotBrain,
-  hasFireLine,
   resolveCompetentTunables,
   type BotBrain,
   type CompetentBotTunables,
@@ -189,6 +189,19 @@ export class GymBotTuning extends GymLevel {
   private completionDwell = 0;
   /** Whether a completed level auto-restarts with a fresh random level. */
   private levelRestartEnabled = true;
+  /**
+   * Optional boss source the parity exercise can install
+   * (AH-0MX2HTNV3004IKEV · AC5). The tuning gym ships no boss of its own, so
+   * this is `null` by default and the snapshot reads `boss: null` exactly as
+   * before; a boss-capable gym (or a parity test) installs a source here and
+   * every shared competent-core rule — including boss attack awareness — runs
+   * unchanged on the gym's live state.
+   */
+  private botBossSource: BotBossSource | null = null;
+  /** The installed boss source's phase (0 when none). */
+  private botBossPhase = 0;
+  /** The installed boss's per-drop matchup verdict, when known. */
+  private botBossMatchupForDrop?: (dropId: string) => BossMatchup | undefined;
 
   constructor() {
     super(GYM_BOT_TUNING_SCENE_KEY);
@@ -239,21 +252,17 @@ export class GymBotTuning extends GymLevel {
   }
 
   /**
-   * Fire discipline for the tuning gym's bot (AH-0MWPOET5A002IPTP ·
-   * fire-discipline remediation): the **same** shared {@link hasFireLine}
-   * predicate and target set `PlayScene` uses, so the gym shows the shipped
-   * demo bot's weapon discipline and cannot diverge from the game.
+   * Fire discipline for the tuning gym's bot (AH-0MWPOET5A002IPTP, reshaped by
+   * AH-0MX5DHSYB004ZYXR): the **same** shared decision `PlayScene` (demo) uses,
+   * driven by the live panel's `fireDisciplineEnabled` field. Off (the shipped
+   * default) fires like a player; on restores the shared `hasFireLine` gate, so
+   * the gym shows the shipped demo bot's weapon discipline and cannot diverge
+   * from the game.
    */
   protected override botFireAllowed(): boolean {
-    const player = this.getPlayer();
-    if (!player) return true;
-    return hasFireLine({
-      origin: { x: player.x, y: player.y },
-      heading: player.getHeading(),
-      weaponRange: player.getEffectiveWeaponRange(),
-      targets: this.getHitscanTargets(),
-      world: { width: GAME_WIDTH, height: GAME_HEIGHT },
-    });
+    return this.botFireAllowedByTuning(
+      this.tuningValues.competent['fireDisciplineEnabled'] === true,
+    );
   }
 
   /**
@@ -331,8 +340,8 @@ export class GymBotTuning extends GymLevel {
   private _buildSnapshot(): BotSnapshot {
     const source: BotSnapshotScene = {
       getPlayer: () => this.getPlayer(),
-      getBoss: () => null,
-      getBossPhase: () => 0,
+      getBoss: () => this.botBossSource,
+      getBossPhase: () => this.botBossPhase,
       getEnemies: () => this.getEnemies(),
       getEnemyBullets: () => this.getEnemyBullets(),
       getPlayerBullets: () => this.getPlayerBullets(),
@@ -343,8 +352,31 @@ export class GymBotTuning extends GymLevel {
       getRunSeed: () => this.seed,
       getLives: () => BOT_TUNING_LIVES,
       getLivesCap: () => BOT_TUNING_LIVES_CAP,
+      ...(this.botBossMatchupForDrop !== undefined
+        ? {
+            getBossMatchupForDrop: (dropId: string) =>
+              this.botBossMatchupForDrop?.(dropId),
+          }
+        : {}),
     };
     return buildBotSnapshot(source);
+  }
+
+  /**
+   * Installs (or clears) the boss the gym's shared competent core should see
+   * (AH-0MX2HTNV3004IKEV · AC5). Passing `null` restores the shipped
+   * boss-less tuning gym. The source is read through the same structural
+   * `BotBossSource` seam `PlayScene` satisfies, so the gym and the game run
+   * identical snapshot-building and boss-awareness code.
+   */
+  setBotBossSource(
+    source: BotBossSource | null,
+    phase = 0,
+    matchupForDrop?: (dropId: string) => BossMatchup | undefined,
+  ): void {
+    this.botBossSource = source;
+    this.botBossPhase = phase;
+    this.botBossMatchupForDrop = matchupForDrop;
   }
 
   /**

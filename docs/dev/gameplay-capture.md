@@ -169,10 +169,14 @@ Every clip exports two artefacts alongside the WebM (basename-matched, e.g.
   ticks: a self-describing header (`schemaVersion`, `runSeed`,
   `sampleRateHz`, `categories`) plus one line per recorded action-intensity
   sample (`t` = real ms since run start, from each tick's own `recordedAt`
-  clock — see §7.2; `tick`, the four scores, the breakdown). It is
-  **byte-for-byte compatible** with
-  `src/scenes/core/actionIntensitySerialiser.ts` (the parity is asserted by
-  `scripts/capture-gameplay.test.ts`) — no format is forked.
+  clock — see §7.2; `tick`, the four scores, the breakdown, and — on new
+  captures — the additive optional **`nearMisses`** count since the previous
+  sample). The near-miss measure is the retired danger multiplier's surviving
+  signal: it is recorded for promo planning only and is never shown to the
+  player (AH-0MX5BJWVE008B7W1). A series recorded before the field existed has
+  no `nearMisses` key (absent, not zero). It is **byte-for-byte compatible**
+  with `src/scenes/core/actionIntensitySerialiser.ts` (the parity is asserted
+  by `scripts/capture-gameplay.test.ts`) — no format is forked.
 - **`<stem>.capture.json`** — the §7.5 join anchor:
   `{ schemaVersion, kind: 'capture-join-anchor', captureStartedAtEpochMs,
   runStartedAtEpochMs, offsetMs, approximate }`. `offsetMs =
@@ -222,8 +226,9 @@ node scripts/render-promo.mjs --help
 
 `capture:promo` does **not** concatenate every clip any more. It reads each
 capture's recorded action-intensity series (`<stem>.action.jsonl`) and its join
-anchor (`<stem>.capture.json`), plans an **intensity arc** — 10 s high → 7 s
-medium → 7 s medium+ → 10 s very high, a 34 s rendered promo — and writes that
+anchor (`<stem>.capture.json`), plans an **intensity arc** — 10 s high → 8 s
+medium → 8 s medium+ → 10 s very high of gameplay, ≈36.75 s rendered with the
+black holds — and writes that
 edit as an editable OpenTimelineIO document, `<dir>/promo.otio`
 (`scripts/intensity-arc.mjs` plans; `scripts/otio-write.mjs` emits). The
 document is then handed to `vidc render` as its **explicit** `--timeline`
@@ -241,21 +246,30 @@ calibration behind them are documented in
 | Band | Threshold | Target |
 |---|---|---|
 | `high` | `0.65 ≤ I < 0.75` | 10 s |
-| `medium` | `0.40 ≤ I < 0.55` | 7 s |
-| `medium+` | `0.55 ≤ I < 0.65` | 7 s |
+| `medium` | `0.40 ≤ I < 0.55` | 8 s |
+| `medium+` | `0.55 ≤ I < 0.65` | 8 s |
 | `very high` | `I ≥ 0.75` | 10 s |
 
-Because the windows are joined with `vidc`'s cross fade, the planner adds
-`(cuts − 1) × fade` of footage, rounded **up** to its 10 Hz sample grid, so the
-**rendered** timeline reaches 34 s — at most one sample step (100 ms) longer for
-a fade total that is off the grid, never shorter. The `--fade-duration` value
-forwarded to `vidc` is unchanged.
-Cuts land on local `smoothed` minima within 0.25 s of the planned edge, so a cut
-never falls mid-spike, and no footage is used twice.
+No cut is shorter than **8 s**: `DEFAULT_INTENSITY_ARC_CONFIG.minWindowSeconds`
+is `8`, so the planner never emits a window under 8 s and every cut shows at
+least 8 s of sustained gameplay (the `medium`/`medium+` targets are 8 s and the
+planner drops a short remainder rather than emit a sub-floor cut).
+
+Consecutive cuts are joined by a **dip-to-black**: a 333 ms fade out, a 250 ms
+hold on pure black and a 333 ms fade in (AH-0MX8097QJ005LUUV). `vidc` has no
+native fade-to-black, so the emitted `.otio` composes one from a pure-black
+filler clip cross-faded on each side; the two fades overlap the filler, leaving
+only the hold visible. The junction therefore consumes **no** gameplay footage —
+the planner applies no fade compensation — and the holds extend the rendered
+timeline, so the arc's 36 s of gameplay renders as ≈36.75 s (the 8-frame hold
+snaps to 0.267 s at 30 fps). Cuts land on local `smoothed` minima within 0.25 s
+of the planned edge, so a cut never falls mid-spike, and no footage is used
+twice.
 
 **What drops out.** Only captures with a usable series take part: a capture with
-no `<stem>.action.jsonl`, a header-only or sample-less series, or a missing or
-`approximate` `<stem>.capture.json` is skipped with **one warning** each. A run
+no `<stem>.action.jsonl`, a header-only or sample-less series, a series with **no
+near-miss samples** (recorded before the signal), or a missing or `approximate`
+`<stem>.capture.json` is skipped with **one warning** each. A run
 in which nothing usable remains fails with an actionable error, and a band the
 footage cannot fill (a shortfall) fails naming the band, the required seconds
 and the longest window available — never a silently shorter arc. Clip order is
@@ -265,17 +279,24 @@ footage by design.
 **Recording until the arc is fillable.** A corpus that is short of one or more
 bands no longer fails the command outright: `capture:promo` starts a **fill
 loop** (`fillIntensityArc` in `scripts/render-promo.mjs`). It records additional
-gameplay runs into `--dir` — programmatically through the exported `runCapture`
-from `scripts/capture-gameplay.mjs`, never by shelling out to `npm run capture`
-— re-plans after each batch of one run per missing band, and renders only once
-the arc is fillable. A **missing or empty `--dir`** is the same case with zero
-footage: a fresh machine records instead of exiting with `Capture directory not
-found` or `No usable capture remains`, and the capture creates the directory.
-Each attempt prints, per band, the required seconds, the
-longest available seconds and the deficit. `--max-runs` (default 10) and
-`--max-wall-clock <ms>` (default 30 minutes) bound the attempt; when either is
-spent the planner's per-band `needs Xs, longest available Ys` error is printed
-and no render is spawned. Recording is **additive**: every batch writes a fresh,
+**crafted promo scenarios** into `--dir` — programmatically through the exported
+`runCapture` from `scripts/capture-gameplay.mjs`, never by shelling out to
+`npm run capture` — re-plans after each batch of one run per missing band, and
+renders only once the arc is fillable. The fill loop records the hand-authored
+promo catalogue (dense fleets, high-tier tanks/phasers/raiders and spawned
+hordes, each flown by an aggressive curated bot preset) rather than the plain
+demo, because a demo run starts on the weak early-game campaign and rarely
+sustains the arc's `very high` band; the run rotates through the catalogue so
+dense and sparse showcases both feed the arc. A **missing or empty `--dir`** is
+the same case with zero footage: a fresh machine records instead of exiting with
+`Capture directory not found` or `No usable capture remains`, and the capture
+creates the directory. Each attempt prints, per band, the required seconds, the
+longest available seconds and the deficit. `--max-runs` (default 60) and
+`--max-wall-clock <ms>` (default 30 minutes) bound the attempt; the run cap is
+set well above a normal fill so the earlier three-attempt exhaustion cannot
+recur, and the wall-clock budget is the real guard. When either is spent the
+planner's per-band `needs Xs, longest available Ys` error is printed and no
+render is spawned. Recording is **additive**: every batch writes a fresh,
 collision-checked `promo-fill-…` stem into `--dir`, so pre-existing captures are
 never deleted or overwritten (a re-run of the same timestamped stem is bumped
 rather than clobbered). `--dry-run` reports the deficits and how many runs the
@@ -285,20 +306,23 @@ first batch would record, writing nothing, recording nothing and spawning no
 **Options.** `--dir` names the directory of captures to plan **from** and
 defaults to `capture-output/`; the output defaults to `<dir>/promo.mp4`; the
 clip pattern filters **which captures feed the arc** (default: every `.webm`
-except the salvage `<stem>.partial.webm`; where a seek-index
+except the salvage `<stem>.partial.webm` and the generated
+`promo-black.webm` filler; where a seek-index
 `<stem>.seekable.webm` remux exists it **wins** over the raw `<stem>.webm`,
 because the remux is the only duration-bearing, boundable input `vidc` can
-apply a `source_range` to — the raw MediaRecorder clip has no duration). `--fade-duration <ms>`
-(default 300 ms, derived from the planner's own `fadeSeconds`, which mirrors
-`vidc`'s default) is forwarded to `vidc` **and** used to compensate the arc, so
-the footage the planner adds matches the overlap the renderer applies; `vidc`
-applies that one duration to both the video dissolve (`xfade`) and the audio
-cross fade (`acrossfade`). `--format`, `--resolution`, `--fps`, `--overwrite`,
+apply a `source_range` to — the raw MediaRecorder clip has no duration).
+`--fade-duration <ms>` (default 333 ms) and `--hold-duration <ms>` (default
+250 ms) declare the dip-to-black in the `.otio`: one `fade` per side of the
+pure-black filler clip plus the filler's untouched middle. `--fade-duration` is
+still forwarded to `vidc`, but for a document source `vidc` renders the
+document's own transitions, so the document decides the geometry.
+`--format`, `--resolution`, `--fps`, `--overwrite`,
 `--json` and `--vidc` keep forwarding to `vidc render` (its README lists the full
 option set); `--max-runs` and `--max-wall-clock` bound the fill loop. `--dry-run`
 prints the fill report (short corpus) or the arc plan — per-band cuts with their
-in points and the achieved seconds — plus the `vidc` argv, writing nothing and
-spawning nothing, so it works on a machine without `vidc`. The `vidc` binary is
+in points, the achieved seconds and the dip-to-black junction geometry — plus the
+`vidc` argv, writing nothing and spawning nothing, so it works on a machine
+without `vidc`. The `vidc` binary is
 resolved from `PATH`, or from `--vidc` / `VIDC_BIN`, and a missing binary fails
 with an install hint (exit 127) rather than an `ENOENT` stack.
 
@@ -2048,7 +2072,13 @@ so a capture shows exactly what a player sees:
   bot → tick` through the documented deterministic harness double
   (`src/core/hangarWar/fakeFrontierClock.ts`) and re-renders the integrated view
   from the shipped record for the resulting payload, so a capture can show a
-  hold, a fall, and the arrows/panel without simulating a battle.
+  hold, a fall, and the arrows/panel without simulating a battle. It can also
+  declare the sortie's outcome (`setDeploymentWon(won)`, or launch-data
+  `deploymentWon`, beside `setPlayerAttackingHex`) so a capture can show a
+  **winning** deployment at a queued attack's natural origin **defusing** it —
+  the shared map copies the report's own `DEFUSED: struck first at <origin> —
+  the attack on <hex> never launched` line into `LAST SORTIE` (parent
+  AH-0MWL7P5T50030229), with no gym-local copy of the rule.
 
 Both scenes consume the shared capture `setup` seam as a documented no-op (they
 have no player) and use `setup.seed` for their deterministic sample payload; a
