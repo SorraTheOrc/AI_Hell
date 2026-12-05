@@ -2294,6 +2294,59 @@ describe('HexMapScene', () => {
       );
     });
 
+    it('draws the defusal announcement inside last-sortie', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({
+          attacks: [],
+          defusals: [
+            { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+          ],
+        }),
+        storage: null,
+      });
+
+      const defused = findTextStartingWith(scene, 'DEFUSED: struck first at');
+      // Copied verbatim from the record through the report and the map model,
+      // never recomputed by the renderer.
+      expect(defused.text).toBe(
+        'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+      );
+      expect(scene.getDefusalLine()).toBe(defused.text);
+      // The same section as the shipped win-bonus line, so the game and the
+      // gym show the announcement in one place.
+      expect(insideSection(defused, 'last-sortie')).toBe(true);
+      // …and the announcement fits the line budget the panel is sized from:
+      // it may wrap, but never past its three-line slot.
+      expect(
+        wrappedLineCount(
+          defused.text,
+          sectionBodyWidth(HEX_MAP_SECTION_RECTS['last-sortie']),
+          11,
+        ),
+      ).toBeLessThanOrEqual(3);
+    });
+
+    it('shows last-sortie when the only news is the defusal', async () => {
+      // A defused tick resolves no attacks and banks no income; the
+      // announcement is still news, so the section must appear.
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({
+          attacks: [],
+          defusals: [
+            { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
+          ],
+        }),
+        storage: null,
+      });
+
+      expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
+      expect(scene.getDefusalLine()).toBe(
+        'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+      );
+    });
+
     it('sizes the last-sortie panel from its worst-case content budget', async () => {
       const rect = HEX_MAP_SECTION_RECTS['last-sortie'];
 
@@ -2331,7 +2384,11 @@ describe('HexMapScene', () => {
 
       // Every block the renderer draws, with the budget slot it lands in
       // (`LAST_SORTIE_LINE_BUDGET` is in draw order: run result, win bonus,
-      // hex income, weakened hex, assault sub-heading, assault body).
+      // hex income, the deployment-outcome line, assault sub-heading, assault
+      // body). A defusal and a weakened hex share that one slot — they are
+      // mutually exclusive (a win defuses, a loss weakens) — so this win path
+      // exercises it with the weakened line and the defusal test below
+      // exercises the longer defusal wording.
       const drawn = [
         { label: 'run result', text: scene.getRunLine()!, fontSizePx: 13 },
         { label: 'win bonus', text: scene.getWinBonusLine()!, fontSizePx: 11 },

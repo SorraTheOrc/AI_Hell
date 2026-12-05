@@ -50,11 +50,58 @@ import {
 import {
   DEFENDER_UPGRADE_WEIGHTS,
   MAX_PERMANENT_LEVEL,
+  buy,
+  findHangarEntry,
   hangarPermanentLevels,
   resolvePlayerStrength,
 } from './hangarEconomy';
+import { frontierClockFor, runFrontierTick } from './hexDefence';
+import { HANGAR_CATALOGUE, type HangarEntry, type StartingWeaponDefinition } from '../../data/hangarCatalogue';
+import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
+import { resolveStarterWeaponId } from './starterWeapon';
 import { createInMemoryHangarWarStorage } from './storage';
 import type { HangarWarPayload, HangarWarStorage } from './types';
+
+/**
+ * The `src/core/hangarWar/starterWeapon.ts` surface the fresh-payload pins
+ * need (AH-0MWWM4YSH00078CI, test-first). The module does not exist yet; the
+ * dynamic import is non-literal so `tsc` skips it while it is absent.
+ */
+interface StarterWeaponContract {
+  starterWeaponPool(
+    catalogue?: readonly HangarEntry[],
+  ): readonly StartingWeaponDefinition[];
+  drawStarterWeaponId(
+    seed: number,
+    catalogue?: readonly HangarEntry[],
+  ): string;
+}
+
+const STARTER_WEAPON_MODULE = './starterWeapon';
+
+/** Loads the module under test; throws (⇒ expected red) on pre-change HEAD. */
+async function starterWeapon(): Promise<StarterWeaponContract> {
+  return (await import(STARTER_WEAPON_MODULE)) as StarterWeaponContract;
+}
+
+/** The additive per-war starter record the fresh payload gains (pinned test-first). */
+type FreshHangar = HangarWarPayload['hangar'] & {
+  readonly starterWeaponId?: string;
+};
+type FreshPayload = Omit<HangarWarPayload, 'hangar'> & {
+  readonly hangar: FreshHangar;
+};
+
+/** The first seed below *limit* whose property holds, or `null`. */
+function findSeed(
+  limit: number,
+  predicate: (seed: number) => boolean,
+): number | null {
+  for (let seed = 0; seed < limit; seed += 1) {
+    if (predicate(seed)) return seed;
+  }
+  return null;
+}
 
 /** Storage pre-seeded with raw text exactly as a browser would hand it back. */
 function storageWithRaw(raw: string) {
@@ -91,9 +138,11 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
     expect(HANGAR_WAR_VERSION).toBe(1);
   });
 
-  it('starts the fleet minimal, owning the starter weapon but equipping nothing', () => {
+  it('starts the fleet minimal with the seed-drawn starter owned and equipped', () => {
     const payload = createDefaultPayload(7);
+    const starterId = payload.hangar.starterWeaponId;
 
+    expect(starterId).toBeDefined();
     expect(payload).toEqual({
       version: HANGAR_WAR_VERSION,
       seed: 7,
@@ -101,12 +150,17 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
         bankedMinerals: 0,
         bankedCores: 0,
         unlockedHulls: [DEFAULT_HULL_ID],
-        unlockedWeapons: [DEFAULT_STARTING_WEAPON_ID],
+        unlockedWeapons: [starterId],
         ownedModifiers: [],
         // The canonical power-up owned set is empty on a fresh war.
         unlockedPowerUps: [],
+        // Nothing is evolved until an evolution is bought (AH-0MX4WTJVP009TPT5).
+        unlockedEvolutions: [],
+        starterWeaponId: starterId,
         activeHull: DEFAULT_HULL_ID,
-        activeLoadout: { startingWeapons: [], modifiers: [] },
+        // The fresh war auto-equips its starter so the first deployment flies
+        // it (parent AH-0MWW69GDL002OQV6); legacy saves keep their own loadout.
+        activeLoadout: { startingWeapons: [starterId], modifiers: [] },
       },
       ring: { ringIndex: DEFAULT_RING_INDEX, hexes: [] },
       pendingAttacks: [],
@@ -139,7 +193,11 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
 
     const second = createDefaultPayload(3);
     expect(second.hangar.unlockedHulls).toEqual([DEFAULT_HULL_ID]);
-    expect(second.hangar.activeLoadout.startingWeapons).toEqual([]);
+    // A fresh payload auto-equips the seed's waiter; the mutation above must not
+    // leak into a second, independent payload from the same seed.
+    expect(second.hangar.activeLoadout.startingWeapons).toEqual([
+      second.hangar.starterWeaponId,
+    ]);
     expect(second.ring.hexes).toEqual([]);
   });
 });
@@ -1315,6 +1373,11 @@ describe('hangar permanent levels through the store (AH-0MWI5AG1X0007XZH)', () =
     const payload = createDefaultPayload(11);
     payload.hangar.bankedMinerals = 1000;
     payload.hangar.bankedCores = 10;
+    // This suite exercises the upgrade path against the legacy `spread`
+    // starter, so model that save: `spread` is owned and is the war's starter
+    // (parent AH-0MWW69GDL002OQV6), hence upgradeable.
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.starterWeaponId = 'spread';
     return payload;
   }
 
@@ -1437,7 +1500,7 @@ describe('hangar permanent levels through the store (AH-0MWI5AG1X0007XZH)', () =
     payload.hangar.unlockedWeapons = [];
 
     const unknown = buyHangarUpgrade(payload, 'not-a-kind', { ringIndex: 1 });
-    const unowned = buyHangarUpgrade(payload, 'spread', { ringIndex: 1 });
+    const unowned = buyHangarUpgrade(payload, 'cluster', { ringIndex: 1 });
 
     expect(unknown.reason).toBe('unknown');
     expect(unowned.reason).toBe('unowned');
@@ -1577,5 +1640,349 @@ describe('hangar power-up ownership through the store (AH-0MWKT12BT001106T)', ()
     const nonList = validRecord();
     hangarRecord(nonList).unlockedPowerUps = 'bomb';
     expect(unlockedPowerUpsOf(parseHangarWarPayload(nonList)!)).toEqual([]);
+  });
+});
+
+/**
+ * Randomised starter weapon on the fresh payload
+ * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ *
+ * These pin the fresh-warpayload half of the contract the sibling
+ * implementation item **AH-0MWWM4ZQE0069NB5** must satisfy: a fresh war
+ * (`createDefaultPayload(seed)`) draws one starter from the seed, records it in
+ * the additive `hangar.starterWeaponId`, owns it in `unlockedWeapons`,
+ * auto-equips it in `activeLoadout.startingWeapons`, and spends **nothing** —
+ * even when the drawn entry's catalogue price is non-zero.
+ *
+ * Every new assertion is a `it.fails` red-first pin (the repo's
+ * red-before/green-after convention; see `starterWeapon.test.ts`) so the suite
+ * stays green on pre-change HEAD, where `createDefaultPayload` owns `spread`
+ * with an empty loadout and records no starter. The implementation item flips
+ * each `it.fails` back to a plain `it`; a leftover `it.fails` then fails the
+ * suite. The deep-equal determinism guard is a plain `it` because it already
+ * holds today and must keep holding.
+ */
+describe('createDefaultPayload — the randomised starter (test-first contract)', () => {
+  /** Seeds spanning the normalisation edges and ordinary values. */
+  const SEEDS = [0, 1, 7, 42, 1234];
+
+  it("records the seed's draw as the war's starter", async () => {
+    const { drawStarterWeaponId } = await starterWeapon();
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed) as FreshPayload;
+      expect(payload.hangar.starterWeaponId, `seed ${seed}`).toBe(
+        drawStarterWeaponId(seed),
+      );
+    }
+  });
+
+  it('owns the drawn starter', async () => {
+    const { drawStarterWeaponId } = await starterWeapon();
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed) as FreshPayload;
+      expect(payload.hangar.unlockedWeapons, `seed ${seed}`).toContain(
+        drawStarterWeaponId(seed),
+      );
+    }
+  });
+
+  it('auto-equips exactly the drawn starter', async () => {
+    const { drawStarterWeaponId } = await starterWeapon();
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed) as FreshPayload;
+      const starterId = drawStarterWeaponId(seed);
+      expect(payload.hangar.starterWeaponId, `seed ${seed}`).toBe(starterId);
+      expect(
+        payload.hangar.activeLoadout.startingWeapons,
+        `seed ${seed}`,
+      ).toEqual([starterId]);
+    }
+  });
+
+  it('spends nothing even when the drawn starter has a non-zero price', async () => {
+    const { drawStarterWeaponId, starterWeaponPool } = await starterWeapon();
+    const paidIds = new Set(
+      starterWeaponPool(HANGAR_CATALOGUE)
+        .filter((entry) => entry.price.minerals > 0 || entry.price.cores > 0)
+        .map((entry) => entry.id),
+    );
+    // The pool contains at least one paid weapon, so "free" is a real
+    // assertion rather than a vacuous one.
+    expect(paidIds.size).toBeGreaterThan(0);
+
+    const seed = findSeed(4096, (candidate) =>
+      paidIds.has(drawStarterWeaponId(candidate)),
+    );
+    expect(seed, 'a seed drawing a paid starter').not.toBeNull();
+
+    const payload = createDefaultPayload(seed!) as FreshPayload;
+    expect(payload.hangar.bankedMinerals).toBe(0);
+    expect(payload.hangar.bankedCores).toBe(0);
+  });
+
+  // Unchanged-behaviour guard: fresh-payload determinism held before this
+  // feature and must keep holding. A plain `it` because it is already true.
+  it('is deep-equal for two payloads from the same seed (unchanged-behaviour guard)', () => {
+    expect(createDefaultPayload(7)).toEqual(createDefaultPayload(7));
+  });
+});
+
+/**
+ * Legacy-save preservation for the randomised starter
+ * (parent AH-0MWW69GDL002OQV6, child AH-0MWWM51N6002BWL0).
+ *
+ * Field-presence migration: a save written before `hangar.starterWeaponId`
+ * landed keeps no such field, is **never re-rolled or back-filled**, and
+ * resolves to the legacy `spread`. A save that does carry the field round-trips
+ * it unchanged, with no schema version bump.
+ */
+describe('legacy starter preservation (AH-0MWWM51N6002BWL0)', () => {
+  it('loads a pre-field save without synthesising the starter field', () => {
+    const legacy = validRecord();
+    // Sanity: this fixture predates the field.
+    expect('starterWeaponId' in hangarRecord(legacy)).toBe(false);
+
+    const loaded = parseHangarWarPayload(legacy)!;
+    expect('starterWeaponId' in loaded.hangar).toBe(false);
+    // Legacy resolution is the fixed `spread`, exactly as before this change.
+    expect(resolveStarterWeaponId(loaded.hangar)).toBe('spread');
+    // No re-roll and no loadout back-fill: the stored shape is untouched.
+    expect(loaded.hangar.unlockedWeapons).toEqual(
+      (VALID_HANGAR_WAR_PAYLOAD.hangar.unlockedWeapons ?? []) as string[],
+    );
+    expect(loaded.hangar.activeLoadout).toEqual(
+      VALID_HANGAR_WAR_PAYLOAD.hangar.activeLoadout,
+    );
+  });
+
+  it('round-trips a drawn starter with no schema bump', () => {
+    const storage = createInMemoryHangarWarStorage();
+    const payload = createDefaultPayload(1234);
+    const drawn = payload.hangar.starterWeaponId!;
+    expect(drawn.length).toBeGreaterThan(0);
+
+    saveHangarWarPayload(payload, storage);
+    const reloaded = loadHangarWarPayload(storage)!;
+
+    expect(reloaded.version).toBe(HANGAR_WAR_VERSION);
+    expect(reloaded.hangar.starterWeaponId).toBe(drawn);
+    expect(resolveStarterWeaponId(reloaded.hangar)).toBe(drawn);
+    expect(reloaded.hangar.unlockedWeapons).toContain(drawn);
+  });
+});
+
+/**
+ * Old-save compatibility for the pre-emptive counter-push
+ * (AH-0MWR34LQH007M5HR, parent AH-0MWL7P5T50030229).
+ *
+ * The counter-push adds **no persisted field**: its decision inputs are the
+ * existing `HangarWarDeployment.hexId`, the existing `pendingAttacks` and a
+ * transient win/loss outcome. A save written before the change therefore loads
+ * and resolves exactly as it did — the store adds nothing, the schema version
+ * is unchanged, and the frontier tick resolves the queued attack from its
+ * stored natural origin while publishing no defusal field for an ordinary
+ * record.
+ *
+ * These are **unchanged-behaviour guards** (plain `it`), not red-first
+ * assertions: they must pass before *and* after the change, and a new persisted
+ * field, a dropped queue or a schema bump fails them loudly.
+ */
+describe('old-save compatibility for the counter-push (AH-0MWR34LQH007M5HR)', () => {
+  /**
+   * A save captured before the counter-push: a ring with a queued attack, the
+   * shipped fields only and no new persisted field.
+   *
+   * The three-hex geometry is deliberate: `hex-held`'s only neighbour is
+   * `hex-origin`, so the queued attack's stored natural origin is unambiguous
+   * (the same derivation the panel and the defusal rule use).
+   */
+  function preChangeSave(): HangarWarPayload {
+    const base = JSON.parse(
+      serialisePayload(VALID_HANGAR_WAR_PAYLOAD),
+    ) as HangarWarPayload;
+    return {
+      ...base,
+      seed: 424242,
+      ring: {
+        ringIndex: 1,
+        hexes: [
+          {
+            id: 'hex-held',
+            q: 1,
+            r: 0,
+            held: true,
+            aggression: 0,
+            defender: {
+              hullId: 'hull-1',
+              defenceRating: 0,
+              bankedMinerals: 0,
+            },
+            bossDefeated: true,
+            grantedWeapon: null,
+          },
+          {
+            id: 'hex-origin',
+            q: 0,
+            r: 1,
+            held: false,
+            aggression: 0,
+            defender: null,
+            bossDefeated: false,
+            grantedWeapon: null,
+          },
+          {
+            id: 'hex-far',
+            q: -1,
+            r: 1,
+            held: false,
+            aggression: 0,
+            defender: null,
+            bossDefeated: false,
+            grantedWeapon: null,
+          },
+        ],
+      },
+      pendingAttacks: [{ hexId: 'hex-held', force: 400 }],
+      bestScore: 0,
+      frontierTick: 0,
+    };
+  }
+
+  it('loads, re-saves and resolves a pre-change payload with no new field or schema bump', () => {
+    const payload = preChangeSave();
+    // The captured bytes: what a pre-change build wrote is what loads back.
+    const storage = storageWithRaw(serialisePayload(payload));
+
+    const loaded = loadHangarWarPayload(storage)!;
+    // Byte-identical structure: nothing dropped, nothing synthesised.
+    expect(loaded).toEqual(payload);
+    expect(Object.keys(loaded)).toEqual(Object.keys(payload));
+    expect('deploymentWon' in loaded).toBe(false);
+    expect('defusals' in loaded).toBe(false);
+    // No schema bump: this change is field-free by design.
+    expect(HANGAR_WAR_VERSION).toBe(1);
+    expect(loaded.version).toBe(payload.version);
+
+    // Writing the loaded save back reproduces the same structure.
+    saveHangarWarPayload(loaded, storage);
+    const rewritten = JSON.parse(
+      storage.getItem(HANGAR_WAR_STORAGE_KEY)!,
+    ) as HangarWarPayload;
+    expect(rewritten).toEqual(payload);
+    expect(rewritten.version).toBe(payload.version);
+
+    // The loaded queue still resolves from its stored natural origin …
+    const resolved = runFrontierTick(loaded, { clock: frontierClockFor(loaded) });
+    expect(resolved.record.attacks).toHaveLength(1);
+    expect(resolved.record.attacks[0].source).toBe('pending');
+    expect(resolved.record.attacks[0].hexId).toBe('hex-held');
+    expect(resolved.record.attacks[0].attackerOriginId).toBe('hex-origin');
+    expect(resolved.payload.pendingAttacks).toEqual([]);
+
+    // … and an ordinary record publishes no defusal field (absent when empty,
+    // the `weakenedHex` precedent), so an old save's tick keeps its exact
+    // shape — on the payload and on the record.
+    expect('defusals' in resolved.record).toBe(false);
+    expect(Object.keys(resolved.payload).sort()).toEqual(
+      Object.keys(payload).sort(),
+    );
+    expect(Object.keys(resolved.record).sort()).toEqual(
+      [
+        'aggressionBudget',
+        'attacks',
+        'beatableCeiling',
+        'deltas',
+        'fell',
+        'hexIncome',
+        'playerStrength',
+        'rose',
+        'tick',
+      ].sort(),
+    );
+  });
+});
+
+/**
+ * Bought weapon evolutions through the store (AH-0MX4WTJVP009TPT5 AC5).
+ *
+ * `unlockedEvolutions` is the third field-presence-migrated owned set: a fresh
+ * payload carries it empty, a purchase round-trips, and a pre-purchase save
+ * loads as "nothing evolved" with no schema bump.
+ */
+function unlockedEvolutionsOf(
+  payload: HangarWarPayload,
+): string[] | undefined {
+  return (payload.hangar as unknown as { unlockedEvolutions?: string[] })
+    .unlockedEvolutions;
+}
+
+describe('hangar evolution purchases through the store (AH-0MX4WTJVP009TPT5)', () => {
+  it('starts a fresh war with nothing evolved', () => {
+    expect(unlockedEvolutionsOf(createDefaultPayload(7))).toEqual([]);
+  });
+
+  it('round-trips a bought evolution', () => {
+    const storage = createInMemoryHangarWarStorage();
+    const payload: HangarWarPayload = {
+      ...createDefaultPayload(11),
+      hangar: {
+        ...createDefaultPayload(11).hangar,
+        unlockedEvolutions: ['chain_ricochet', 'fan_escort'],
+      },
+    };
+
+    saveHangarWarPayload(payload, storage);
+    const loaded = loadHangarWarPayload(storage)!;
+
+    expect(unlockedEvolutionsOf(loaded)).toEqual([
+      'chain_ricochet',
+      'fan_escort',
+    ]);
+  });
+
+  it('loads a pre-purchase save as nothing evolved, with no version bump (AC5)', () => {
+    const loaded = parseHangarWarPayload(validRecord());
+
+    expect(loaded).not.toBeNull();
+    expect('unlockedEvolutions' in loaded!.hangar).toBe(false);
+    expect(unlockedEvolutionsOf(loaded!) ?? []).toEqual([]);
+    expect(loaded!.version).toBe(HANGAR_WAR_VERSION);
+  });
+
+  it('collapses a corrupt evolution set exactly like the other owned sets (AC5)', () => {
+    const payload = validRecord();
+    hangarRecord(payload).unlockedEvolutions = [
+      'chain_ricochet',
+      'chain_ricochet',
+      '',
+      42,
+      null,
+      '  fan_escort  ',
+    ];
+    expect(unlockedEvolutionsOf(parseHangarWarPayload(payload)!)).toEqual([
+      'chain_ricochet',
+      'fan_escort',
+    ]);
+
+    const nonList = validRecord();
+    hangarRecord(nonList).unlockedEvolutions = 'chain_ricochet';
+    expect(unlockedEvolutionsOf(parseHangarWarPayload(nonList)!)).toEqual([]);
+  });
+
+  it('records a purchase in the same write as the spend (AC5)', () => {
+    const payload = createDefaultPayload(3);
+    payload.hangar.bankedMinerals = 10_000;
+    payload.hangar.bankedCores = 100;
+    payload.hangar.unlockedWeapons = ['ricochet', 'arc'];
+    payload.hangar.weaponLevels = [
+      { id: 'ricochet', level: EVOLUTION_MIN_HALF_LEVEL },
+      { id: 'arc', level: EVOLUTION_MIN_HALF_LEVEL },
+    ];
+    const evolution = findHangarEntry('chain_ricochet')!;
+    const result = buy(payload.hangar, evolution, { ringIndex: 2 });
+
+    expect(result.ok).toBe(true);
+    expect(result.hangar.unlockedEvolutions).toEqual(['chain_ricochet']);
+    expect(result.hangar.bankedMinerals).toBe(10_000 - evolution.price.minerals);
   });
 });

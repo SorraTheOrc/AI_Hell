@@ -37,6 +37,7 @@ import {
   validateWeaponEvolutionTable,
   type EvolvedWeaponDefinition,
   type EvolvedWeaponId,
+  type WeaponEvolutionInput,
   type WeaponEvolutionTable,
   type WeaponPairing,
 } from './weaponEvolutions';
@@ -52,6 +53,23 @@ import {
 
 /** A valid definition reused as the base for malformed-table tests. */
 const CHAIN_DEFINITION = getEvolvedWeaponDefinition('chain_ricochet');
+
+/**
+ * Calls the resolver with **every** authored evolution bought.
+ *
+ * The tier behaviour (owned / field / none) is only reachable for a bought
+ * pairing (AC1), so the pre-purchase tier tests read "as if the fleet owns the
+ * whole hangar". The purchase gate itself is tested separately below.
+ */
+function resolveBoughtEvolution(
+  input: WeaponEvolutionInput,
+  pairings?: readonly WeaponPairing[],
+) {
+  return resolveWeaponEvolution(
+    { purchasedEvolvedIds: EVOLVED_WEAPON_IDS, ...input },
+    pairings,
+  );
+}
 
 /** Builds a table with only the passed pairings, plus optional definitions. */
 function tableOf(
@@ -125,7 +143,7 @@ describe('shipped pairing table', () => {
 
 describe('resolveWeaponEvolution', () => {
   it('resolves none when nothing pairs', () => {
-    const resolution = resolveWeaponEvolution({ activeWeaponIds: ['cannon'] });
+    const resolution = resolveBoughtEvolution({ activeWeaponIds: ['cannon'] });
 
     expect(resolution).toEqual({
       evolvedId: null,
@@ -136,15 +154,15 @@ describe('resolveWeaponEvolution', () => {
 
   it('resolves none when only one half of a pairing is active', () => {
     expect(
-      resolveWeaponEvolution({ activeWeaponIds: ['cannon', 'ricochet'] }),
+      resolveBoughtEvolution({ activeWeaponIds: ['cannon', 'ricochet'] }),
     ).toEqual({ evolvedId: null, baseIds: [], reason: 'none' });
     expect(
-      resolveWeaponEvolution({ activeWeaponIds: ['cannon', 'arc'] }),
+      resolveBoughtEvolution({ activeWeaponIds: ['cannon', 'arc'] }),
     ).toEqual({ evolvedId: null, baseIds: [], reason: 'none' });
   });
 
   it('resolves the field tier when both halves overlap in the active set', () => {
-    const resolution = resolveWeaponEvolution({
+    const resolution = resolveBoughtEvolution({
       activeWeaponIds: ['cannon', 'ricochet', 'arc'],
     });
 
@@ -154,7 +172,7 @@ describe('resolveWeaponEvolution', () => {
   });
 
   it('resolves the owned tier once both halves are permanently owned at level 2', () => {
-    const resolution = resolveWeaponEvolution({
+    const resolution = resolveBoughtEvolution({
       activeWeaponIds: ['cannon', 'ricochet', 'arc'],
       permanentWeaponLevels: [
         owned('ricochet', OWNED_EVOLUTION_MIN_LEVEL),
@@ -176,13 +194,13 @@ describe('resolveWeaponEvolution', () => {
     const permanentWeaponLevels = [owned('ricochet', 2), owned('arc', 2)];
 
     expect(
-      resolveWeaponEvolution({ activeWeaponIds, permanentWeaponLevels })
+      resolveBoughtEvolution({ activeWeaponIds, permanentWeaponLevels })
         .reason,
     ).toBe('owned');
     // A field-only pair at the same levels would be `field`; the owned pair is
     // the stronger reason and must not be shadowed by it.
     expect(
-      resolveWeaponEvolution({
+      resolveBoughtEvolution({
         activeWeaponIds,
         permanentWeaponLevels: [owned('ricochet', 1), owned('arc', 1)],
       }).reason,
@@ -193,7 +211,7 @@ describe('resolveWeaponEvolution', () => {
     // `Player.resetWeapon()` (the Reset power-up) drops permanently granted
     // weapons from the active set while keeping their permanent levels, so a
     // fusion must never outlive the weapons it fuses.
-    const resolution = resolveWeaponEvolution({
+    const resolution = resolveBoughtEvolution({
       activeWeaponIds: ['cannon'],
       permanentWeaponLevels: [
         owned('cluster', 5),
@@ -205,7 +223,7 @@ describe('resolveWeaponEvolution', () => {
   });
 
   it('ends a level-1 pair once a half leaves the active set', () => {
-    const retired = resolveWeaponEvolution({
+    const retired = resolveBoughtEvolution({
       activeWeaponIds: ['cannon', 'cluster'],
       permanentWeaponLevels: [owned('cluster', 1), owned('mortar', 1)],
     });
@@ -217,7 +235,7 @@ describe('resolveWeaponEvolution', () => {
     // The hangar ladder tops out at `MAX_PERMANENT_LEVEL = 5` with base 1, so
     // an owned pairing bought to the cap must still resolve — the cap can
     // never hide a pairing or drop it below the owned threshold (epic AC4).
-    const atCap = resolveWeaponEvolution({
+    const atCap = resolveBoughtEvolution({
       activeWeaponIds: ['cannon', 'spread', 'options'],
       permanentWeaponLevels: [
         owned('spread', MAX_PERMANENT_LEVEL),
@@ -233,7 +251,7 @@ describe('resolveWeaponEvolution', () => {
 
     // A paired cap on one half and the threshold on the other still owns.
     expect(
-      resolveWeaponEvolution({
+      resolveBoughtEvolution({
         activeWeaponIds: ['cannon', 'spread', 'options'],
         permanentWeaponLevels: [
           owned('spread', MAX_PERMANENT_LEVEL),
@@ -248,14 +266,14 @@ describe('resolveWeaponEvolution', () => {
     const permanentWeaponLevels = [owned('spread', 1), owned('options', 1)];
 
     expect(
-      resolveWeaponEvolution({ activeWeaponIds, permanentWeaponLevels }),
+      resolveBoughtEvolution({ activeWeaponIds, permanentWeaponLevels }),
     ).toEqual({
       evolvedId: 'fan_escort',
       baseIds: ['spread', 'options'],
       reason: 'field',
     });
     expect(
-      resolveWeaponEvolution({
+      resolveBoughtEvolution({
         activeWeaponIds: ['cannon'],
         permanentWeaponLevels,
       }),
@@ -263,7 +281,7 @@ describe('resolveWeaponEvolution', () => {
   });
 
   it('reports owned ahead of field when both tiers could apply', () => {
-    const resolution = resolveWeaponEvolution({
+    const resolution = resolveBoughtEvolution({
       activeWeaponIds: ['cannon', 'spread', 'options'],
       permanentWeaponLevels: [owned('spread', 3), owned('options', 4)],
     });
@@ -281,12 +299,12 @@ describe('resolveWeaponEvolution', () => {
       'arc',
     ];
 
-    expect(resolveWeaponEvolution({ activeWeaponIds }).evolvedId).toBe(
+    expect(resolveBoughtEvolution({ activeWeaponIds }).evolvedId).toBe(
       'chain_ricochet',
     );
     // A later owned pair still wins over an earlier field-only pair.
     expect(
-      resolveWeaponEvolution({
+      resolveBoughtEvolution({
         activeWeaponIds,
         permanentWeaponLevels: [owned('spread', 2), owned('options', 2)],
       }).evolvedId,
@@ -295,8 +313,8 @@ describe('resolveWeaponEvolution', () => {
 
   it('is pure and deterministic across repeated calls', () => {
     const input = { activeWeaponIds: ['cannon', 'ricochet', 'arc'] as const };
-    const first = resolveWeaponEvolution({ activeWeaponIds: [...input.activeWeaponIds] });
-    const second = resolveWeaponEvolution({ activeWeaponIds: [...input.activeWeaponIds] });
+    const first = resolveBoughtEvolution({ activeWeaponIds: [...input.activeWeaponIds] });
+    const second = resolveBoughtEvolution({ activeWeaponIds: [...input.activeWeaponIds] });
 
     expect(second).toEqual(first);
     // The published base ids are a copy, so a caller cannot mutate the table.
@@ -305,7 +323,7 @@ describe('resolveWeaponEvolution', () => {
   });
 
   it('resolves none for a catalogue without pairing data', () => {
-    const resolution = resolveWeaponEvolution(
+    const resolution = resolveBoughtEvolution(
       {
         activeWeaponIds: ['cannon', 'ricochet', 'arc'],
         permanentWeaponLevels: [owned('ricochet', 5), owned('arc', 5)],
@@ -319,12 +337,106 @@ describe('resolveWeaponEvolution', () => {
       reason: 'none',
     });
   });
+
+  it('never fuses a pairing the fleet has not bought (AC1)', () => {
+    // Both halves are live and permanently owned at the cap — the strongest
+    // possible tier — and the pairing still does not fuse without a purchase.
+    const resolution = resolveWeaponEvolution({
+      activeWeaponIds: ['cannon', 'ricochet', 'arc'],
+      permanentWeaponLevels: [
+        owned('ricochet', MAX_PERMANENT_LEVEL),
+        owned('arc', MAX_PERMANENT_LEVEL),
+      ],
+    });
+
+    expect(resolution.evolvedId).toBeNull();
+    expect([...resolution.baseIds]).toEqual([]);
+    expect(resolution.reason).toBe('not-purchased');
+    expect(resolution.blockedEvolvedId).toBe('chain_ricochet');
+  });
+
+  it('fuses a bought pairing and reports nothing for an unbought one (AC8)', () => {
+    // Both pairings' halves are live; only Cluster Barrage is bought, so the
+    // resolution fuses that one — a purchase gates a pairing, not the resolver.
+    const resolution = resolveWeaponEvolution({
+      activeWeaponIds: ['cannon', 'ricochet', 'arc', 'cluster', 'mortar'],
+      purchasedEvolvedIds: ['cluster_barrage'],
+    });
+
+    expect(resolution.evolvedId).toBe('cluster_barrage');
+    expect(resolution.reason).toBe('field');
+    expect(resolution.blockedEvolvedId).toBeUndefined();
+  });
+
+  it('names the first live unbought pairing deterministically (AC8)', () => {
+    // Two unbought pairings are live at once: the first in authored table order
+    // is reported, so the blocked answer is deterministic.
+    const resolution = resolveWeaponEvolution({
+      activeWeaponIds: [
+        'cannon',
+        'cluster',
+        'mortar',
+        'ricochet',
+        'arc',
+      ],
+    });
+
+    expect(resolution.reason).toBe('not-purchased');
+    expect(resolution.blockedEvolvedId).toBe('chain_ricochet');
+  });
+
+  it('reports none when a bought pairing halves are no longer live (AC8)', () => {
+    // The purchase is not a licence to fuse retired halves: a Reset that drops
+    // a half resolves `none`, never `not-purchased`.
+    const resolution = resolveWeaponEvolution({
+      activeWeaponIds: ['cannon', 'ricochet'],
+      purchasedEvolvedIds: ['chain_ricochet'],
+    });
+
+    expect(resolution).toEqual({
+      evolvedId: null,
+      baseIds: [],
+      reason: 'none',
+    });
+  });
+});
+
+describe('per-pairing purchase gate (AH-0MX4WTJVP009TPT5 AC13)', () => {
+  it.each(WEAPON_PAIRINGS.map((pairing) => [pairing.evolvedId, pairing] as const))(
+    '%s fuses only once bought, at the owned tier',
+    (_evolvedId, pairing) => {
+      const activeWeaponIds: WeaponId[] = ['cannon', ...pairing.baseIds];
+      const permanentWeaponLevels = pairing.baseIds.map((id) => ({
+        id,
+        level: MAX_PERMANENT_LEVEL,
+      }));
+
+      // Unbought: live halves, no fusion, and the blocked pairing is named.
+      expect(
+        resolveWeaponEvolution({ activeWeaponIds, permanentWeaponLevels }),
+      ).toMatchObject({
+        evolvedId: null,
+        reason: 'not-purchased',
+        blockedEvolvedId: pairing.evolvedId,
+      });
+
+      // Bought: the strongest tier fuses, classifying as both halves.
+      const bought = resolveWeaponEvolution({
+        activeWeaponIds,
+        permanentWeaponLevels,
+        purchasedEvolvedIds: [pairing.evolvedId],
+      });
+      expect(bought.evolvedId).toBe(pairing.evolvedId);
+      expect(bought.reason).toBe('owned');
+      expect([...bought.baseIds]).toEqual([...pairing.baseIds]);
+    },
+  );
 });
 
 describe('base-id classification (epic AC11)', () => {
   it('republishes each pairing base ids so a fusion classifies as its halves', () => {
     for (const pairing of WEAPON_PAIRINGS) {
-      const resolution = resolveWeaponEvolution({
+      const resolution = resolveBoughtEvolution({
         activeWeaponIds: ['cannon', ...pairing.baseIds],
       });
 

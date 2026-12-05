@@ -354,6 +354,7 @@ import {
   type WeaponLevelStats,
 } from '../../utils/weaponLevels';
 import {
+  EVOLVED_WEAPON_IDS,
   OWNED_EVOLUTION_MIN_LEVEL,
   resolveEvolvedWeaponDefinition,
   resolveWeaponEvolution,
@@ -1586,6 +1587,12 @@ export interface ArenaEvolution {
  * cadence parity with the game's `Player` is the owned tier the run actually
  * reaches once both halves are upgraded.
  *
+ * The arena also models a war whose **hangar is fully unlocked**
+ * (AH-0MX4WTJVP009TPT5): every authored evolution is passed as bought, so this
+ * harness keeps measuring fusion cadence rather than the shop's purchase state.
+ * A real run carries only what the fleet bought (`HangarWarDeployment.evolutions`),
+ * and the resolver applies the identical purchase rule either way.
+ *
  * Pure and deterministic. Returns `null` when no pairing is live.
  *
  * @param loadout - The resolved fire loadout (cannon + permanent grants).
@@ -1603,6 +1610,9 @@ export function resolveArenaEvolution(
     permanentWeaponLevels: loadout
       .filter((weapon) => weapon.ownedLevel > 0)
       .map((weapon) => ({ id: weapon.id, level: weapon.ownedLevel })),
+    // The harness models a fully-unlocked hangar (see the doc comment), so the
+    // purchase gate never masks a cadence measurement here.
+    purchasedEvolvedIds: EVOLVED_WEAPON_IDS,
   });
   if (!resolution.evolvedId) return null;
   const halfLevels = resolution.baseIds.map(

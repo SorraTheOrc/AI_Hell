@@ -53,6 +53,17 @@
  * {@link validateHangarCatalogue} fails the build on a stale/typo'd economy key
  * rather than letting a promotion silently vanish.
  *
+ * ## Evolutions are generated rows (AH-0MX4WTJVP009TPT5)
+ *
+ * The fifth kind, `'evolution'`, is the one row family that is **generated**
+ * from another module's authored table: `deriveEvolutionEntry` reads
+ * `WEAPON_PAIRINGS` in `src/utils/weaponEvolutions.ts` and adds only the
+ * authored economy (`EVOLUTION_UNLOCK_ECONOMY` — price and ring gate). A
+ * hand-written evolution table is therefore impossible, and guard (f) in
+ * {@link validateHangarCatalogue} fails the build if a pairing loses its
+ * purchasable row, if a row's halves drift from the pairing, or if a row is
+ * grant-only.
+ *
  * ## Import direction (no cycle — AC12)
  *
  * This module is now a **runtime consumer** of `src/utils/weapons.ts`. The
@@ -81,6 +92,12 @@ import { HEX_RING_DEFINITIONS } from './hexRingDefinitions';
 import type { PowerUpId } from '../powerups/types';
 import { WEAPON_CATALOGUE } from '../utils/weapons';
 import type { WeaponDefinition, WeaponId } from '../utils/weapons';
+import {
+  WEAPON_PAIRINGS,
+  getEvolvedWeaponDefinition,
+  type EvolvedWeaponId,
+  type WeaponPairing,
+} from '../utils/weaponEvolutions';
 
 /**
  * What kind of thing an unlock is (and which owned set it joins).
@@ -89,8 +106,21 @@ import type { WeaponDefinition, WeaponId } from '../utils/weapons';
  * a power-up spends the two-currency price and records ownership in
  * `hangar.unlockedPowerUps`, which is what finally gives the buy-to-upgrade
  * rule a shipped source for a power-up's first permanent level row.
+ *
+ * `'evolution'` is the fifth kind (AH-0MX4WTJVP009TPT5): a **weapon fusion**
+ * bought once in the hangar and recorded in `hangar.unlockedEvolutions`. An
+ * evolved id is not a catalogue weapon (see
+ * `src/utils/weaponEvolutions.ts`), so it cannot ride on
+ * `hangar.unlockedWeapons`; the fifth kind gives the purchase its own owned
+ * set, its own price and its own gate (both halves upgraded to
+ * `EVOLUTION_MIN_HALF_LEVEL`).
  */
-export type HangarEntryKind = 'hull' | 'weapon' | 'modifier' | 'power-up';
+export type HangarEntryKind =
+  | 'hull'
+  | 'weapon'
+  | 'modifier'
+  | 'power-up'
+  | 'evolution';
 
 /** A two-currency salvage price: banked minerals and mini-boss cores. */
 export interface HangarPrice {
@@ -126,7 +156,17 @@ interface HangarEntryBase {
   readonly name: string;
   /** One-line description shown next to the price. */
   readonly description: string;
-  /** Salvage cost; the starting kit costs nothing. */
+  /**
+   * Salvage cost; the starting kit costs nothing.
+   *
+   * For a **plan-eligible** kind (a weapon or a level-bearing power-up) this is
+   * the **plan price**: the permanent, one-off cost of the ability to build the
+   * kind, including its first unupgraded build. It is the authored catalogue
+   * price and is never derived from the shipped weapon's tuning (authoring
+   * stays separate from tuning — parent AH-0MX6S3ZQ1009CRMS AC2). The
+   * per-sortie re-fit price is a separate derived value (child
+   * AH-0MX7OU0OA002NAGQ).
+   */
   readonly price: HangarPrice;
   /** Lowest ring index at which this entry may be bought (ring gating). */
   readonly minRing: number;
@@ -224,12 +264,41 @@ export type HangarEntry =
   | HullDefinition
   | StartingWeaponDefinition
   | ModifierDefinition
-  | PowerUpUnlockDefinition;
+  | PowerUpUnlockDefinition
+  | EvolutionUnlockDefinition;
+
+/**
+ * A bought **weapon evolution** (AH-0MX4WTJVP009TPT5).
+ *
+ * Buying one records the evolved id in `hangar.unlockedEvolutions`; it arms
+ * nothing on its own — the fused weapon is resolved output, never a catalogue
+ * row — and fuses only once both halves are live in a run. The row is
+ * **generated from {@link WEAPON_PAIRINGS}**, never hand-authored, so the
+ * halves, the evolved id and the resolver can never disagree (AC7).
+ */
+export interface EvolutionUnlockDefinition extends HangarEntryBase {
+  readonly kind: 'evolution';
+  /** The evolved weapon this row sells (also the row's `id`). */
+  readonly evolvedId: EvolvedWeaponId;
+  /** The two catalogue halves the evolved weapon consumes (from the pairing). */
+  readonly baseIds: readonly [WeaponId, WeaponId];
+}
 
 /** The basic hull every fleet owns from the first deployment. */
 export const STARTER_HULL_ID = 'hull-1';
 
-/** The starting weapon every fleet owns from its first deployment (never auto-equipped). */
+/**
+ * The **legacy** starting weapon (`spread`) — every fleet owned it from its
+ * first deployment before the starter was randomised (parent
+ * AH-0MWW69GDL002OQV6).
+ *
+ * It is no longer the war's starter by default: a fresh war draws its starter
+ * from every purchasable ring-1 weapon (`drawStarterWeaponId` in
+ * `core/hangarWar/starterWeapon`) and records it on the hangar. This constant
+ * survives as the **fallback** for a save written before the per-war field
+ * landed (and for a corrupt/unknown starter id), so `resolveStarterWeaponId`
+ * can always name the owned, free weapon an old war already has.
+ */
 export const STARTER_WEAPON_ID = 'spread';
 
 /**
@@ -271,11 +340,40 @@ export function isPurchasableEntry(entry: HangarEntry): boolean {
  * never drift; the unlock-pace *report* still measures power-up entries
  * (`deriveUnlockPace`) because it is not the bot's choice.
  *
+ * A **free** entry is never a bot choice either: after the starter was
+ * randomised its unpicked zero-price `spread` entry is unowned, so without the
+ * zero-price exclusion the bot would start buying it. Both exclusions are
+ * no-ops for the pre-randomisation catalogue, so the seeded stream is unchanged.
+ *
  * @param entry — a catalogue entry.
  * @returns true when the bot may buy the entry.
  */
 export function isBotPurchaseCandidate(entry: HangarEntry): boolean {
-  return entry.kind !== 'power-up';
+  // A power-up is a player choice, not a bot one (A1), and a **free** entry is
+  // owned or worthless to buy: after the starter was randomised, the unpicked
+  // zero-price `spread` is unowned, so without this guard the bot's
+  // cheapest-useful-unlock rule would start buying it and change the seeded
+  // demo/traversal stream. Excluding zero-price entries is a **no-op** for the
+  // pre-randomisation catalogue (the only free entry was starter-owned), so the
+  // pinned decisions and unlock pace stay byte-identical.
+  //
+  // **Evolution rows are candidates** (AH-0MX4WTJVP009TPT5 AC10): the economy's
+  // `canBuy` already refuses a gated/unaffordable/never-bought-able evolution,
+  // so `cheapestUsefulUnlock` never picks one while its halves are below
+  // `EVOLUTION_MIN_HALF_LEVEL`, and it *can* reach one once the gate opens.
+  return entry.kind !== 'power-up' && !isZeroPriceEntry(entry);
+}
+
+/**
+ * Whether an entry is free (a zero two-currency price).
+ *
+ * Shared by the bot candidate gate and the unlock-pace report so the two
+ * "nothing to buy here" exclusions can never drift. Grant-only entries are
+ * also zero-priced, but they are already excluded by `isPurchasableEntry` at
+ * those call sites.
+ */
+export function isZeroPriceEntry(entry: HangarEntry): boolean {
+  return entry.price.minerals <= 0 && entry.price.cores <= 0;
 }
 
 /**
@@ -572,21 +670,50 @@ export interface WeaponUnlockEconomyRow {
  * would be invisible"). A designer retuning a CSV `subdivisions`/`lifetime`
  * must not silently reprice the tree.
  *
- * This slice carries only the four shipped rows so their prices survive the
- * derivation byte-for-byte; the eleven newly derived weapons (`dual`, `rapid`,
- * `options`, `nova`, `mortar`, `arc`, `rear_guard`, `broadside`, `railgun`,
- * `shard_swarm`, `heavy_slug`) are deliberately absent and ship grant-only.
- * Their price ladder is AH-0MWWGFDE1001FW4J. Every key is validated at build
- * time by guard (c) in {@link validateHangarCatalogue}: a stale or typo'd row
- * fails closed rather than silently promoting nothing.
+ * **Every** derived weapon is sellable once it has a row here: the eleven
+ * formerly grant-only ids (`dual`, `rapid`, `options`, `nova`, `mortar`,
+ * `arc`, `rear_guard`, `broadside`, `railgun`, `shard_swarm`, `heavy_slug`)
+ * joined the original four (`spread`, `wave_laser`, `ricochet`, `cluster`)
+ * with the producer-approved price ladder of AH-0MWWGFDE1001FW4J
+ * (AH-0MWWMIKCA0068VOT), so no visible tree entry is left without a purchase
+ * path. Promoting the three **evolution halves** (`arc`, `mortar`,
+ * `options`) is what finally makes the authored owned-tier fusions
+ * (`src/utils/weaponEvolutions.ts`) reachable; all three sit at ring 2, so
+ * each fusion opens in ring 2. `cannon` stays excluded (see
+ * {@link HANGAR_EXCLUDED_WEAPON_IDS}), so it never gets a row.
+ *
+ * The four original prices are unchanged byte-for-byte; the eleven new rows
+ * are authored against the shipped anchors (every ring-1 row at or above
+ * `hardened_plating` 80/1, every ring-2 row at or above `magnet` 200/2).
+ * Every key is validated at build time by guard (c) in
+ * {@link validateHangarCatalogue}: a stale or typo'd row fails closed rather
+ * than silently promoting nothing.
  */
 export const WEAPON_UNLOCK_ECONOMY: Readonly<
   Partial<Record<WeaponId, WeaponUnlockEconomyRow>>
 > = {
-  spread: { price: { minerals: 0, cores: 0 }, minRing: 1, starter: true },
+  // These prices are **authored data**, calibrated against the shipped anchors
+  // above. Never derive a row from `weapons.csv` tuning (fire rate, lifetime,
+  // hit points): a rebalance must not reprice the unlock tree.
+  spread: { price: { minerals: 0, cores: 0 }, minRing: 1 },
   wave_laser: { price: { minerals: 120, cores: 1 }, minRing: 1 },
   ricochet: { price: { minerals: 90, cores: 2 }, minRing: 1 },
   cluster: { price: { minerals: 160, cores: 1 }, minRing: 1 },
+  // ring 1 — entry tier, each at or above the `hardened_plating` (180) anchor.
+  dual: { price: { minerals: 100, cores: 1 }, minRing: 1 },
+  rear_guard: { price: { minerals: 130, cores: 1 }, minRing: 1 },
+  shard_swarm: { price: { minerals: 140, cores: 1 }, minRing: 1 },
+  rapid: { price: { minerals: 110, cores: 2 }, minRing: 1 },
+  heavy_slug: { price: { minerals: 150, cores: 2 }, minRing: 1 },
+  // ring 2 — each at or above the `magnet` (400) ring-2 anchor. `options`,
+  // `mortar` and `arc` are the evolution halves that switch the three authored
+  // owned-tier fusions on (producer Q3 = a; `OWNED_EVOLUTION_MIN_LEVEL` = 2).
+  options: { price: { minerals: 200, cores: 2 }, minRing: 2 },
+  broadside: { price: { minerals: 210, cores: 2 }, minRing: 2 },
+  mortar: { price: { minerals: 220, cores: 2 }, minRing: 2 },
+  railgun: { price: { minerals: 230, cores: 2 }, minRing: 2 },
+  nova: { price: { minerals: 240, cores: 2 }, minRing: 2 },
+  arc: { price: { minerals: 250, cores: 3 }, minRing: 2 },
 };
 
 /**
@@ -633,17 +760,123 @@ export function deriveWeaponEntry(
  * @param exclusions — weapon ids deliberately not itemised (defaults to
  *   {@link HANGAR_EXCLUDED_WEAPON_IDS}).
  */
+/**
+ * One authored **evolution** economy row — a price and ring gate, never
+ * derived (AH-0MX4WTJVP009TPT5 AC6).
+ *
+ * The price is authored data in the same posture as
+ * {@link WeaponUnlockEconomyRow}: never derived from the halves' tuning or
+ * from their own catalogue prices, so a rebalance (or a re-price of a half)
+ * can never silently re-price a fusion.
+ */
+export interface EvolutionUnlockEconomyRow {
+  /** Salvage cost of the fusion unlock. */
+  readonly price: HangarPrice;
+  /** Lowest ring index at which the fusion may be bought. */
+  readonly minRing: number;
+}
+
+/**
+ * The authored evolution economy rows — **data, never derived**
+ * (AH-0MX4WTJVP009TPT5 AC6).
+ *
+ * Every authored pairing must carry a row (guard (f) in
+ * {@link validateHangarCatalogue} fails the build otherwise), so a new pairing
+ * can never ship as an unbuyable dead entry. The three prices are authored
+ * against the shipped anchors (`WEAPON_UNLOCK_ECONOMY`): each fusion sits
+ * **above the more expensive of its two halves** and **below the sum of both**,
+ * which is the calibration a fused weapon's convenience is worth, and all three
+ * are ring 2 — the ring in which every pairing's second half becomes buyable.
+ *
+ * These prices are an **assumption pending producer confirmation** (the work
+ * item's `needsProducerReview`): no producer-approved evolution price exists
+ * yet, and AH-0MWWGFDE1001FW4J settled the halves' ladder only. Changing a
+ * price here is a data-only edit and never touches the gate or the resolver.
+ */
+export const EVOLUTION_UNLOCK_ECONOMY: Readonly<
+  Partial<Record<EvolvedWeaponId, EvolutionUnlockEconomyRow>>
+> = {
+  // Halves' weights (purchaseWeight): ricochet 290 + arc 550.
+  chain_ricochet: { price: { minerals: 260, cores: 3 }, minRing: 2 },
+  // cluster 260 + mortar 420.
+  cluster_barrage: { price: { minerals: 240, cores: 2 }, minRing: 2 },
+  // spread (free starter) + options 400.
+  fan_escort: { price: { minerals: 200, cores: 2 }, minRing: 2 },
+};
+
+/**
+ * Derives the purchase row for one authored weapon pairing.
+ *
+ * The row is generated **from {@link WEAPON_PAIRINGS}** — the pairing is the
+ * single source of truth for the evolved id and its two halves — and only the
+ * economy (price, ring) is read from {@link EVOLUTION_UNLOCK_ECONOMY}. A
+ * pairing with no authored economy row is grant-only ({@link
+ * GRANT_ONLY_MIN_RING}), and guard (f) makes that a build failure rather than a
+ * silently unsellable evolution (AC7). `name`/`description` come from the
+ * evolved definition, so the shop copy can never drift from the resolver's
+ * output.
+ *
+ * @param pairing — one authored pairing.
+ * @param economy — the authored economy table (injectable for fixtures).
+ * @returns the single purchasable entry for that pairing.
+ */
+export function deriveEvolutionEntry(
+  pairing: (typeof WEAPON_PAIRINGS)[number],
+  economy: Readonly<
+    Partial<Record<EvolvedWeaponId, EvolutionUnlockEconomyRow>>
+  > = EVOLUTION_UNLOCK_ECONOMY,
+): EvolutionUnlockDefinition {
+  const definition = getEvolvedWeaponDefinition(pairing.evolvedId);
+  const row = economy[pairing.evolvedId];
+  return {
+    id: pairing.evolvedId,
+    kind: 'evolution',
+    evolvedId: pairing.evolvedId,
+    baseIds: [pairing.baseIds[0], pairing.baseIds[1]],
+    name: definition.name,
+    description: definition.description,
+    price: row?.price ?? { minerals: 0, cores: 0 },
+    minRing: row?.minRing ?? GRANT_ONLY_MIN_RING,
+    starter: false,
+  };
+}
+
+/**
+ * Builds the hangar catalogue from a weapon catalogue: every authored entry,
+ * one derived entry per non-excluded weapon, and one derived **evolution** row
+ * per authored pairing.
+ *
+ * Injectable so the derivation can be exercised over a fixture catalogue (a new
+ * row appears with no code change) and so the guards can check a broken
+ * fixture. `Object.values` preserves the runtime catalogue's insertion order,
+ * so the tree is deterministic; the evolution rows are appended in
+ * {@link WEAPON_PAIRINGS} order after the weapons, so the shop reads
+ * hulls/modifiers/power-ups, then weapons, then fusions.
+ *
+ * @param weapons — the runtime weapon catalogue (defaults to the shipped,
+ *   guarded `WEAPON_CATALOGUE`; the derivation never reads the raw CSV parse).
+ * @param exclusions — weapon ids deliberately not itemised (defaults to
+ *   {@link HANGAR_EXCLUDED_WEAPON_IDS}).
+ * @param evolutions — the authored evolution economy (defaults to
+ *   {@link EVOLUTION_UNLOCK_ECONOMY}).
+ */
 export function buildHangarCatalogue(
   weapons: Readonly<Record<string, WeaponDefinition>> = WEAPON_CATALOGUE as Readonly<
     Record<string, WeaponDefinition>
   >,
   exclusions: readonly string[] = HANGAR_EXCLUDED_WEAPON_IDS,
+  evolutions: Readonly<
+    Partial<Record<EvolvedWeaponId, EvolutionUnlockEconomyRow>>
+  > = EVOLUTION_UNLOCK_ECONOMY,
 ): readonly HangarEntry[] {
   const excluded = new Set(exclusions);
   const derived = Object.values(weapons)
     .filter((weapon) => !excluded.has(weapon.id))
     .map((weapon) => deriveWeaponEntry(weapon));
-  return [...AUTHORED_ENTRIES, ...derived];
+  const fusions = WEAPON_PAIRINGS.map((pairing) =>
+    deriveEvolutionEntry(pairing, evolutions),
+  );
+  return [...AUTHORED_ENTRIES, ...derived, ...fusions];
 }
 
 // ── Fail-closed catalogue-build guards (AC5) ────────────────────────
@@ -688,6 +921,21 @@ export interface HangarCatalogueGuardInput {
   >;
   /** Weapon ids deliberately not itemised; defaults to the shipped list. */
   readonly exclusions?: readonly string[];
+  /**
+   * The authored evolution economy; defaults to
+   * {@link EVOLUTION_UNLOCK_ECONOMY}.
+   *
+   * Typed over plain string keys so a fixture can inject a stale/typo'd row
+   * and prove guard (f) rejects it.
+   */
+  readonly evolutions?: Readonly<
+    Record<string, EvolutionUnlockEconomyRow | undefined>
+  >;
+  /**
+   * The authored pairings the evolution rows are generated from; defaults to
+   * {@link WEAPON_PAIRINGS}.
+   */
+  readonly pairings?: readonly WeaponPairing[];
   /**
    * Authored hex grant ids to check, **replacing** the shipped list. Defaults
    * to every `HEX_RING_DEFINITIONS` `grants` value, so a fixture can inject a
@@ -735,6 +983,13 @@ function hangarDiagnostic(
  *   guard that was missing: without it a hex could award an id the catalogue
  *   cannot display, leaving the player owning a weapon they can never see,
  *   equip or fly.
+ * - **(f) evolution rows mirror the pairing table** — every
+ *   {@link WEAPON_PAIRINGS} pairing has exactly one **purchasable** evolution
+ *   row whose id/base ids agree with it, no evolution row refers to a pairing
+ *   that does not exist, and every {@link EVOLUTION_UNLOCK_ECONOMY} key is an
+ *   authored evolved id (AH-0MX4WTJVP009TPT5 AC7). A pairing without a row (or
+ *   a row whose halves drift) fails the build rather than shipping a fusion the
+ *   player can never buy or a shop row that sells the wrong pairing.
  *
  * @param input — optional injected fixtures (defaults to the shipped data).
  */
@@ -871,6 +1126,94 @@ export function validateHangarCatalogue(
           `authored hex grant ${id} resolves to no hangar catalogue entry ` +
             `(looked for ${entryId}) — derive/add the entry, point the grant at ` +
             'an existing id, or add it to HEX_GRANT_EFFECT_FREE_ALLOWLIST with a reason',
+        ),
+      );
+    }
+  }
+
+  // (f) Evolution rows mirror the pairing table (AH-0MX4WTJVP009TPT5 AC7).
+  // The rows are generated from `WEAPON_PAIRINGS`, so this guard is the
+  // loud failure that says a pairing lost its purchasable row (or a row drifted
+  // from its pairing) rather than shipping a fusion the player can never buy.
+  const pairings = input.pairings ?? WEAPON_PAIRINGS;
+  const evolutions = input.evolutions ?? EVOLUTION_UNLOCK_ECONOMY;
+  const evolutionEntries = entries.filter(
+    (entry): entry is EvolutionUnlockDefinition => entry.kind === 'evolution',
+  );
+  for (const pairing of pairings) {
+    const matches = evolutionEntries.filter(
+      (entry) => entry.evolvedId === pairing.evolvedId,
+    );
+    if (matches.length === 0) {
+      diagnostics.push(
+        hangarDiagnostic(
+          [pairing.evolvedId],
+          'evolution',
+          `authored pairing ${pairing.evolvedId} has no purchasable evolution ` +
+            'row — every pairing must be generated into the catalogue',
+        ),
+      );
+      continue;
+    }
+    if (matches.length > 1) {
+      diagnostics.push(
+        hangarDiagnostic(
+          [pairing.evolvedId],
+          'evolution',
+          `authored pairing ${pairing.evolvedId} has ${matches.length} evolution ` +
+            'rows — exactly one is required',
+        ),
+      );
+    }
+    for (const entry of matches) {
+      const sameHalves =
+        entry.baseIds[0] === pairing.baseIds[0] &&
+        entry.baseIds[1] === pairing.baseIds[1];
+      if (entry.id !== pairing.evolvedId || !sameHalves) {
+        diagnostics.push(
+          hangarDiagnostic(
+            [entry.id],
+            'evolution',
+            `evolution row ${entry.id} does not agree with its pairing ` +
+              `(${pairing.baseIds.join(' + ')} -> ${pairing.evolvedId})`,
+          ),
+        );
+      }
+      if (!isPurchasableEntry(entry)) {
+        diagnostics.push(
+          hangarDiagnostic(
+            [entry.id],
+            'evolution',
+            `evolution row ${entry.id} is not purchasable (minRing ` +
+              `${entry.minRing}) — an evolution exists to be bought`,
+          ),
+        );
+      }
+    }
+  }
+  const pairingIds = new Set<string>(
+    pairings.map((pairing) => pairing.evolvedId),
+  );
+  for (const entry of evolutionEntries) {
+    if (!pairingIds.has(entry.evolvedId)) {
+      diagnostics.push(
+        hangarDiagnostic(
+          [entry.id],
+          'evolution',
+          `evolution row ${entry.id} has no authored pairing — remove the row ` +
+            'or add the pairing to WEAPON_PAIRINGS',
+        ),
+      );
+    }
+  }
+  for (const id of Object.keys(evolutions)) {
+    if (!pairingIds.has(id)) {
+      diagnostics.push(
+        hangarDiagnostic(
+          [id],
+          'evolution',
+          `EVOLUTION_UNLOCK_ECONOMY has a row for ${id}, which is not an ` +
+            'authored evolved weapon id — remove the stale row or fix the typo',
         ),
       );
     }

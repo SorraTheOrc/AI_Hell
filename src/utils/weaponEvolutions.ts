@@ -23,10 +23,34 @@
  *   loud. The shipped table is validated at module load and an invalid table
  *   throws, so a bad pairing can never ship silently (epic AC2).
  *
- * This child ships **data, the resolver and its tests only** — it has no
- * runtime firing effect. The field tier (timed overlap), the owned tier
- * (permanent persistence), feedback, the gym parity row and the cross-cutting
- * verification harness are sibling children.
+ * ## Reachable through play, not dead data
+ *
+ * All three pairings are now **reachable through play**, and each one is
+ * **bought** before it can fuse (AH-0MX4WTJVP009TPT5): the hangar unlock
+ * tree's price ladder (`WEAPON_UNLOCK_ECONOMY`, `src/data/hangarCatalogue.ts`)
+ * sells both halves of every pairing, the three ring-2 halves (`options`,
+ * `mortar`, `arc`) make each fusion open in ring 2, and the hangar's evolution
+ * rows (`EVOLUTION_UNLOCK_ECONOMY`) sell the fusions themselves once both
+ * halves are upgraded to {@link EVOLUTION_MIN_HALF_LEVEL}. A bought weapon
+ * arms at level 1, so one buy-to-upgrade (or a hold-full level) brings both
+ * halves to {@link OWNED_EVOLUTION_MIN_LEVEL} = 2 and the owned tier fires in
+ * a real run once the evolution is bought. The field tier still fires from any
+ * in-run overlap **once bought**; the owned tier persists, the feedback/HUD
+ * transitions and the gym parity row are shipped, and the cross-cutting
+ * verification harness pins them. The module is consumed by {@link Player}
+ * (`getActiveEvolution`) and demonstrated by `GymWeapons`.
+ *
+ * ## Bought first, then the two tiers
+ *
+ * An evolution is a **purchasable hangar unlock** (AH-0MX4WTJVP009TPT5): the
+ * resolver fuses a pairing only once the fleet has **bought** it
+ * ({@link WeaponEvolutionInput.purchasedEvolvedIds}). An unbought pairing whose
+ * halves are live resolves
+ * `reason: 'not-purchased'` with {@link WeaponEvolutionResolution.blockedEvolvedId}
+ * naming it, so a consumer can tell "you have not bought this" from "your
+ * halves are no longer live". The purchase is a **prerequisite**, not a
+ * replacement for the tier model: it decides *whether* the fusion can ever
+ * fire, the tier decides *how long* it survives.
  *
  * ## Two tiers, field ∈ owned ∈ none
  *
@@ -340,8 +364,20 @@ export function getEvolvedWeaponDefinition(
 
 // ── Resolver ────────────────────────────────────────────────────────
 
-/** Why an evolved weapon is live, or `'none'` when nothing fuses. */
-export type WeaponEvolutionReason = 'owned' | 'field' | 'none';
+/**
+ * Why an evolved weapon is live — or, for `'not-purchased'`, why a live pairing
+ * is not.
+ *
+ * - `'owned'` / `'field'` — a **bought** pairing is live (permanent or timed);
+ * - `'not-purchased'` — both halves are live but the fleet never bought the
+ *   evolution (`evolvedId` is `null`, `blockedEvolvedId` names the pairing);
+ * - `'none'` — no pairing's halves are live (or there is no pairing table).
+ */
+export type WeaponEvolutionReason =
+  | 'owned'
+  | 'field'
+  | 'not-purchased'
+  | 'none';
 
 /**
  * Permanent level **both** halves must own for the owned tier. The permanent
@@ -350,6 +386,24 @@ export type WeaponEvolutionReason = 'owned' | 'field' | 'none';
  * ownership source.
  */
 export const OWNED_EVOLUTION_MIN_LEVEL = 2;
+
+/**
+ * Permanent level **both** halves must reach before their evolution can be
+ * **bought** (AH-0MX4WTJVP009TPT5 AC3).
+ *
+ * The level ladder starts at displayed `LV 1` (a weapon the fleet owns but has
+ * never upgraded), so `2` means "upgraded at least once" — the same reading as
+ * {@link OWNED_EVOLUTION_MIN_LEVEL}. This is the **one** tunable gate value:
+ * the hangar economy (`evolutionEligibility` in
+ * `src/core/hangarWar/hangarEconomy.ts`) reads it, and the screen model and the
+ * bot decision both read the economy predicate, so raising this value closes
+ * the gate everywhere at once.
+ *
+ * **Expected to rise** as the game is fleshed out with more levels (it is a
+ * design dial, not a measured constant) — never inline a literal level in the
+ * economy, the screen or the resolver.
+ */
+export const EVOLUTION_MIN_HALF_LEVEL = 2;
 
 /** The active + permanently owned weapon sets the resolver reads. */
 export interface WeaponEvolutionInput {
@@ -366,6 +420,15 @@ export interface WeaponEvolutionInput {
     readonly id: WeaponId;
     readonly level: number;
   }>;
+  /**
+   * Evolutions the fleet has **bought** in the hangar
+   * (`HangarState.unlockedEvolutions`, carried by the deployment).
+   *
+   * Absent/empty means nothing is bought, so no pairing fuses however high its
+   * halves' levels are (AC1). An evolved id is not a catalogue weapon, so this
+   * is its own persisted set rather than a row in `unlockedWeapons`.
+   */
+  readonly purchasedEvolvedIds?: readonly EvolvedWeaponId[];
 }
 
 /**
@@ -384,6 +447,14 @@ export interface WeaponEvolutionResolution {
   readonly baseIds: readonly WeaponId[];
   /** Why the weapon is live: permanently owned pair, field overlap or none. */
   readonly reason: WeaponEvolutionReason;
+  /**
+   * The live-but-unbought pairing that made this resolution
+   * `'not-purchased'`; absent on every other reason.
+   *
+   * The halves are flying but the evolution is not in the fleet's purchased
+   * set, so this names **which** purchase would fuse them (AC8).
+   */
+  readonly blockedEvolvedId?: EvolvedWeaponId;
 }
 
 /**
@@ -396,16 +467,23 @@ export interface WeaponEvolutionResolution {
  *    not currently flying, so a Reset (which drops permanently granted
  *    weapons from the active set) clears the fusion exactly as it clears the
  *    weapons themselves (epic AC4).
- * 2. **Owned** — a live pairing whose halves are both permanently owned at
- *    level ≥ {@link OWNED_EVOLUTION_MIN_LEVEL}. No timed window can end a
- *    permanent grant, so the fusion survives the expiry of a timed overlap
- *    and persists for the rest of the run.
- * 3. **Field** — a live pairing that is not fully owned at level ≥
+ * 2. **Bought** — a live pairing fuses only when its evolved id is in
+ *    `input.purchasedEvolvedIds` (AC1). An unbought live pairing is recorded
+ *    as the blocked answer and never fuses, however high its halves' levels.
+ * 3. **Owned** — a bought, live pairing whose halves are both permanently
+ *    owned at level ≥ {@link OWNED_EVOLUTION_MIN_LEVEL}. No timed window can
+ *    end a permanent grant, so the fusion survives the expiry of a timed
+ *    overlap and persists for the rest of the run.
+ * 4. **Field** — a bought, live pairing that is not fully owned at level ≥
  *    {@link OWNED_EVOLUTION_MIN_LEVEL}. It lives only while the timed overlap
  *    does.
- * 4. **None** — no pairing is live: `evolvedId` is `null` and `baseIds` is
- *    empty. With no pairing table (or an empty one) this is always the answer
- *    and no behaviour changes (epic AC2).
+ * 5. **Not purchased** — both halves are live but the evolution was never
+ *    bought: `evolvedId` is `null`, `reason` is `'not-purchased'` and
+ *    `blockedEvolvedId` names the pairing (first in authored order when
+ *    several are unbought).
+ * 6. **None** — no pairing's halves are live: `evolvedId` is `null` and
+ *    `baseIds` is empty. With no pairing table (or an empty one) this is
+ *    always the answer and no behaviour changes (epic AC2).
  *
  * When several pairings are live at the same tier, the first in authored
  * table order wins, so the answer is deterministic.
@@ -427,7 +505,12 @@ export function resolveWeaponEvolution(
     if (Number.isFinite(level)) permanentLevels.set(id, level);
   }
 
+  const purchased = new Set<EvolvedWeaponId>(
+    input.purchasedEvolvedIds ?? [],
+  );
+
   let fieldResolution: WeaponEvolutionResolution | null = null;
+  let blockedEvolvedId: EvolvedWeaponId | null = null;
 
   for (const pairing of pairings) {
     const [firstBase, secondBase] = pairing.baseIds;
@@ -437,6 +520,14 @@ export function resolveWeaponEvolution(
     // drops the weapons from the active set, so this gate is what clears the
     // owned fusion with them (epic AC4).
     if (!active.has(firstBase) || !active.has(secondBase)) continue;
+
+    // A purchase is a prerequisite, not a side effect (AC1): an unbought
+    // pairing never fuses. Record the first unbought live pairing so the
+    // resolution can say *why* nothing fused (AC8).
+    if (!purchased.has(pairing.evolvedId)) {
+      if (blockedEvolvedId === null) blockedEvolvedId = pairing.evolvedId;
+      continue;
+    }
 
     // Owned tier before field: a permanently owned pair is always active too,
     // so the owned reason must win or it could never be reported (module
@@ -461,9 +552,16 @@ export function resolveWeaponEvolution(
     }
   }
 
-  return (
-    fieldResolution ?? { evolvedId: null, baseIds: [], reason: 'none' }
-  );
+  if (fieldResolution !== null) return fieldResolution;
+  if (blockedEvolvedId !== null) {
+    return {
+      evolvedId: null,
+      baseIds: [],
+      reason: 'not-purchased',
+      blockedEvolvedId,
+    };
+  }
+  return { evolvedId: null, baseIds: [], reason: 'none' };
 }
 
 // ── Evolved cadence ─────────────────────────────────────────────────

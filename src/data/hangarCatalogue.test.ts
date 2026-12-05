@@ -30,21 +30,34 @@ import { resolveHexGrant, withGrantedEntry } from '../core/hangarWar/captureCycl
 import { createRingState } from '../core/hangarWar/hexRing';
 import { DEFAULT_FRONTIER_TUNING, ringAggressionBudget } from '../core/hangarWar/hexDefence';
 import {
+  buy,
   canBuy,
+  cheapestUsefulUnlock,
   findHangarEntry,
   purchaseWeight,
   resolvePlayerStrength,
+  STARTING_WEAPON_STRENGTH_WEIGHT,
+  type HangarPurchaseContext,
 } from '../core/hangarWar/hangarEconomy';
 import { createDefaultPayload } from '../core/hangarWar/hangarWarStore';
+import type { HangarState } from '../core/hangarWar/types';
 import { HEX_RING_DEFINITIONS } from './hexRingDefinitions';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../utils/weapons';
 import * as hangarCatalogueModule from './hangarCatalogue';
 import {
+  EVOLVED_WEAPON_IDS,
+  WEAPON_PAIRINGS,
+  getEvolvedWeaponDefinition,
+} from '../utils/weaponEvolutions';
+import {
+  EVOLUTION_UNLOCK_ECONOMY,
   GRANT_ONLY_MIN_RING,
   HANGAR_CATALOGUE,
   HEX_GRANT_EFFECT_FREE_ALLOWLIST,
   STARTER_HULL_ID,
+  STARTER_WEAPON_ID,
+  isBotPurchaseCandidate,
   isPurchasableEntry,
   type HangarEntry,
   type HullDefinition,
@@ -668,17 +681,32 @@ describe('hangar catalogue — derived weapon coverage (parent AC2)', () => {
  * The authored `WEAPON_UNLOCK_ECONOMY` side table (AH-0MWWI3L3Z006LX3Z).
  *
  * Promotion to a purchasable unlock is an explicit authored decision, never a
- * derivation: the four shipped rows must survive byte-for-byte and every
- * newly derived weapon ships **grant-only** (absent from the table — the
- * `hull-4` posture). Landed: the table is exported and every key is validated
- * by guard (c) at catalogue build time.
+ * derivation: the four shipped anchors survive byte-for-byte and the eleven
+ * formerly grant-only weapons joined them through the producer-approved price
+ * ladder (AH-0MWWMIKCA0068VOT), so every non-excluded weapon now has a
+ * purchase path. Landed: the table is exported and every key is validated by
+ * guard (c) at catalogue build time.
  */
 describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
-  it('is authored data carrying only the four shipped rows', () => {
+  it('is authored data carrying every sellable weapon — the four anchors plus the eleven-row ladder', () => {
     const economy = weaponUnlockEconomy();
+    // Sorted so the pin is order-insensitive but exhaustive: 16 `weapons.csv`
+    // rows − the `cannon` exclusion = 15 sellable weapons
+    // (AH-0MWWMIKCA0068VOT).
     expect(Object.keys(economy).sort()).toEqual([
+      'arc',
+      'broadside',
       'cluster',
+      'dual',
+      'heavy_slug',
+      'mortar',
+      'nova',
+      'options',
+      'railgun',
+      'rapid',
+      'rear_guard',
       'ricochet',
+      'shard_swarm',
       'spread',
       'wave_laser',
     ]);
@@ -687,11 +715,13 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
   it('preserves the four shipped prices byte-for-byte', () => {
     const economy = weaponUnlockEconomy();
 
-    // `spread` is the starter: free and owned from the first deployment.
+    // `spread` is a purchasable ring-1 weapon and still in the economy table,
+    // but it is no longer the catalogue's `starter` (parent AH-0MWW69GDL002OQV6):
+    // the war draws its starter per seed and `spread` is only the legacy fallback.
     expect(economy.spread, 'WEAPON_UNLOCK_ECONOMY.spread').toBeDefined();
     expect(economy.spread!.price).toEqual({ minerals: 0, cores: 0 });
     expect(economy.spread!.minRing).toBe(1);
-    expect(economy.spread!.starter).toBe(true);
+    expect(economy.spread!.starter).toBeUndefined();
 
     expect(economy.wave_laser, 'WEAPON_UNLOCK_ECONOMY.wave_laser').toBeDefined();
     expect(economy.wave_laser!.price).toEqual({ minerals: 120, cores: 1 });
@@ -706,9 +736,9 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
     expect(economy.cluster!.minRing).toBe(1);
   });
 
-  it('ships every newly derived weapon grant-only (no economy row)', () => {
+  it('leaves no derived weapon grant-only — every non-excluded weapon is for sale', () => {
     const economy = weaponUnlockEconomy();
-    const grantOnly = [
+    const promoted = [
       'dual',
       'rapid',
       'options',
@@ -724,17 +754,25 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
     const itemised = HANGAR_CATALOGUE.filter(
       (entry): entry is StartingWeaponDefinition => entry.kind === 'weapon',
     );
-    for (const id of grantOnly) {
-      expect(economy[id], `${id} must be grant-only (no economy row)`).toBeUndefined();
-      // Absence from the table yields the `hull-4` grant-only posture on the
-      // derived entry itself: sentinel ring gate, zero price, never sold.
+    for (const id of promoted) {
+      // The authored row promotes the derived entry: a real price and a real
+      // ring gate, never the grant-only sentinel (AH-0MWWMIKCA0068VOT).
+      expect(economy[id], `${id} must have an authored economy row`).toBeDefined();
       const entry = itemised.find((candidate) => candidate.weaponId === id);
       expect(entry, `${id} must have a derived hangar entry`).toBeDefined();
-      expect(entry!.minRing, `${id} minRing`).toBe(GRANT_ONLY_MIN_RING);
-      expect(purchaseWeight(entry!.price), `${id} price`).toBe(0);
-      expect(isPurchasableEntry(entry!), `${id} purchasable`).toBe(false);
+      expect(entry!.price, `${id} price`).toEqual(economy[id]!.price);
+      expect(entry!.minRing, `${id} minRing`).toBe(economy[id]!.minRing);
+      expect(purchaseWeight(entry!.price), `${id} price`).toBeGreaterThan(0);
+      expect(isPurchasableEntry(entry!), `${id} purchasable`).toBe(true);
       expect(entry!.starter, `${id} starter`).toBe(false);
     }
+
+    // No weapon entry is left grant-only: the whole non-excluded roster has a
+    // purchase path, so a visible tree row can always be bought eventually.
+    const grantOnlyWeapons = itemised.filter(
+      (entry) => !isPurchasableEntry(entry),
+    );
+    expect(grantOnlyWeapons.map((entry) => entry.id)).toEqual([]);
   });
 });
 
@@ -972,5 +1010,586 @@ describe('hangar catalogue — retuning never reprices', () => {
     expect(after.weaponId).toBe('wave_laser');
     expect(after).not.toHaveProperty('fireRateMs');
     expect(after).not.toHaveProperty('bulletLifetime');
+  });
+});
+
+/**
+ * The producer-approved price/ring ladder for the eleven derived weapons that
+ * are promoted from grant-only to sellable (parent AH-0MWWGFDE1001FW4J, intake
+ * brief 2026-11-25 Q1 = a / Q2 amended / Q3 = a).
+ *
+ * The table is the shipped data contract: {@link WEAPON_UNLOCK_ECONOMY} carries
+ * every row and a repricing or ring move can never land silently. `weight` is
+ * deliberately not a fourth authored column: it is `purchaseWeight(price) =
+ * minerals + cores × CORE_MINERAL_EQUIVALENT` (`100`, `hangarEconomy.ts`), and
+ * the ring-band invariants below derive it from the authored price.
+ *
+ * GREEN since AH-0MWWMIKCA0068VOT added the eleven rows: these specs were the
+ * red-first witness on `dev` and now assert the shipped ladder.
+ */
+interface PromotedRow {
+  readonly id: WeaponId;
+  readonly minRing: 1 | 2;
+  readonly price: { readonly minerals: number; readonly cores: number };
+}
+
+const PRICE_LADDER: readonly PromotedRow[] = [
+  // ring 1 — entry tier, each at or above `hardened_plating` (180).
+  { id: 'dual', minRing: 1, price: { minerals: 100, cores: 1 } },
+  { id: 'rear_guard', minRing: 1, price: { minerals: 130, cores: 1 } },
+  { id: 'shard_swarm', minRing: 1, price: { minerals: 140, cores: 1 } },
+  { id: 'rapid', minRing: 1, price: { minerals: 110, cores: 2 } },
+  { id: 'heavy_slug', minRing: 1, price: { minerals: 150, cores: 2 } },
+  // ring 2 — each at or above the `magnet` ring-2 anchor (400).
+  { id: 'options', minRing: 2, price: { minerals: 200, cores: 2 } },
+  { id: 'broadside', minRing: 2, price: { minerals: 210, cores: 2 } },
+  { id: 'mortar', minRing: 2, price: { minerals: 220, cores: 2 } },
+  { id: 'railgun', minRing: 2, price: { minerals: 230, cores: 2 } },
+  { id: 'nova', minRing: 2, price: { minerals: 240, cores: 2 } },
+  { id: 'arc', minRing: 2, price: { minerals: 250, cores: 3 } },
+];
+
+/**
+ * The authored economy row and the derived catalogue entry for one promoted
+ * weapon. Fails clearly (never returns a partial) when the ladder row has not
+ * landed yet, so each red-first spec reads as one actionable assertion.
+ */
+function promotedWeapon(
+  id: WeaponId,
+): [WeaponUnlockEconomyRowView, StartingWeaponDefinition] {
+  const economy = weaponUnlockEconomy();
+  const authored = economy[id];
+  expect(authored, `WEAPON_UNLOCK_ECONOMY.${id} must be authored`).toBeDefined();
+
+  const entry = findHangarEntry(id, HANGAR_CATALOGUE);
+  expect(entry, `catalogue entry ${id}`).not.toBeNull();
+  expect(entry!.kind).toBe('weapon');
+  return [authored!, entry as StartingWeaponDefinition];
+}
+
+describe('hangar catalogue — the promoted weapon price ladder (parent AH-0MWWGFDE1001FW4J)', () => {
+  it('re-asserts the producer-approved price/ring table row for row', () => {
+    // All eleven promoted: five ring-1 entry-tier rows and six ring-2 rows.
+    expect(PRICE_LADDER).toHaveLength(11);
+    expect(PRICE_LADDER.filter((row) => row.minRing === 1)).toHaveLength(5);
+    expect(PRICE_LADDER.filter((row) => row.minRing === 2)).toHaveLength(6);
+
+    for (const row of PRICE_LADDER) {
+      const [authored, entry] = promotedWeapon(row.id);
+      // The authored row is exactly the approved table ...
+      expect(authored.price, `${row.id} price`).toEqual(row.price);
+      expect(authored.minRing, `${row.id} minRing`).toBe(row.minRing);
+      // ... never a starter row (every promoted weapon is bought).
+      expect(authored.starter ?? false, `${row.id} starter`).toBe(false);
+      // The derived entry carries the authored economy verbatim and is a real
+      // sale, not the grant-only posture.
+      expect(entry.price, `${row.id} entry price`).toEqual(row.price);
+      expect(entry.minRing, `${row.id} entry minRing`).toBe(row.minRing);
+      expect(isPurchasableEntry(entry), `${row.id} purchasable`).toBe(true);
+    }
+  });
+
+  it('never lets a CSV tuning field reprice a promoted row', () => {
+    for (const { id } of PRICE_LADDER) {
+      const [authored] = promotedWeapon(id);
+      const shipped = WEAPON_CATALOGUE[id];
+
+      // Retune every CSV-derived tuning field the runtime definition carries:
+      // `fireRateMs` is the derived `subdivisions` cadence, plus the range and
+      // pass-through hit-point budget cells.
+      const retuned = {
+        ...shipped,
+        fireRateMs: shipped.fireRateMs * 3,
+        bulletLifetime: shipped.bulletLifetime * 3,
+        maxHitPoints: (shipped.maxHitPoints ?? 0) + 5,
+      };
+      const before = deriveWeaponEntry(shipped) as StartingWeaponDefinition;
+      const after = deriveWeaponEntry(retuned) as StartingWeaponDefinition;
+
+      // The authored economy is the answer before and after tuning ...
+      expect(after.price, `${id} price after retune`).toEqual(authored.price);
+      expect(after.minRing, `${id} minRing after retune`).toBe(authored.minRing);
+      // ... and a designer's retune moves neither price nor ring gate.
+      expect(after.price).toEqual(before.price);
+      expect(after.minRing).toBe(before.minRing);
+
+      // No CSV tuning field is ever copied onto the hangar entry.
+      expect(after).not.toHaveProperty('fireRateMs');
+      expect(after).not.toHaveProperty('subdivisions');
+      expect(after).not.toHaveProperty('bulletLifetime');
+      expect(after).not.toHaveProperty('maxHitPoints');
+    }
+  });
+
+  it('keeps ring-1 rows at or above hardened_plating and ring-2 rows at or above the magnet anchor', () => {
+    const hardened = findHangarEntry('hardened_plating', HANGAR_CATALOGUE);
+    const magnet = findHangarEntry('magnet', HANGAR_CATALOGUE);
+    expect(hardened, 'hardened_plating anchor').not.toBeNull();
+    expect(magnet, 'magnet anchor').not.toBeNull();
+    const ringOneAnchor = purchaseWeight(hardened!.price);
+    const ringTwoAnchor = purchaseWeight(magnet!.price);
+    // The documented anchors: hardened_plating 80/1 (180) and magnet 200/2 (400).
+    expect(ringOneAnchor, 'hardened_plating weight').toBe(180);
+    expect(ringTwoAnchor, 'magnet weight').toBe(400);
+
+    for (const { id, minRing } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      const weight = purchaseWeight(entry.price);
+      if (minRing === 1) {
+        expect(
+          weight,
+          `${id} ring-1 weight ${weight} must be >= hardened_plating ${ringOneAnchor}`,
+        ).toBeGreaterThanOrEqual(ringOneAnchor);
+      } else {
+        expect(
+          weight,
+          `${id} ring-2 weight ${weight} must be >= magnet ${ringTwoAnchor}`,
+        ).toBeGreaterThanOrEqual(ringTwoAnchor);
+      }
+    }
+  });
+
+  it('keeps every promoted row a derived entry, never a hand-authored weapon', () => {
+    for (const { id } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      const shipped = WEAPON_CATALOGUE[id];
+
+      // The entry IS the derivation: same id, same weapon pointer and the
+      // shipped row's own display copy — no hand-authored weapon entry.
+      expect(entry.id, `${id} entry id`).toBe(id);
+      expect(entry.kind).toBe('weapon');
+      expect(entry.weaponId).toBe(id);
+      expect(entry.name, `${id} name from the derivation`).toBe(shipped.name);
+      expect(entry.description, `${id} description from the derivation`).toBe(
+        shipped.description,
+      );
+
+      // Exactly one entry for the weapon: a duplicate hand-authored row would
+      // fail the coverage guard and is never the promotion path.
+      const matches = HANGAR_CATALOGUE.filter(
+        (candidate): candidate is StartingWeaponDefinition =>
+          candidate.kind === 'weapon' && candidate.weaponId === id,
+      );
+      expect(matches, `${id} entry count`).toHaveLength(1);
+
+      // Tuning is never copied onto the entry.
+      expect(entry).not.toHaveProperty('fireRateMs');
+      expect(entry).not.toHaveProperty('bulletLifetime');
+      expect(entry).not.toHaveProperty('maxHitPoints');
+    }
+  });
+});
+
+/**
+ * A fresh fleet with exactly `price` banked, and the legacy starter pinned.
+ *
+ * The default payload's starter is drawn from **every purchasable ring-1
+ * weapon**, so once the ladder lands the draw could be a promoted id — which
+ * would make `owned` mask the gate/affordability check under test. The legacy
+ * `spread` starter is never one of the eleven promoted ids, so pinning it keeps
+ * ownership orthogonal to price and ring.
+ */
+function hangarBanking(price: {
+  readonly minerals: number;
+  readonly cores: number;
+}): HangarState {
+  const base = createDefaultPayload(11).hangar;
+  return {
+    ...base,
+    bankedMinerals: price.minerals,
+    bankedCores: price.cores,
+    starterWeaponId: STARTER_WEAPON_ID,
+    unlockedWeapons: [STARTER_WEAPON_ID],
+    activeLoadout: {
+      ...base.activeLoadout,
+      startingWeapons: [STARTER_WEAPON_ID],
+    },
+  };
+}
+
+/**
+ * The purchase context for a ring, read through the shipped ring-state fixture
+ * (`createRingState`) rather than a hand-built `{ ringIndex }`, so ring gating
+ * is exercised at the same seam the game reaches a ring through. Ring `0` is
+ * the pre-first-ring state — there is no ring to generate, only its index.
+ */
+function contextAtRing(ringIndex: number): HangarPurchaseContext {
+  if (ringIndex < 1) return { ringIndex };
+  return { ringIndex: createRingState(ringIndex, HEX_RING_DEFINITIONS).ringIndex };
+}
+
+/**
+ * The real purchase path for every promoted weapon (child AH-0MWWMIJNC004X8HK).
+ *
+ * `canBuy` is the one gate the hangar uses, so promoting a row is only
+ * meaningful if each is actually **buyable** once its ring gate is met and the
+ * fleet can afford it — and *only* once the gate is met, and *only* while it is
+ * unowned. The specs are keyed by {@link PRICE_LADDER}, so a future row
+ * addition inherits the gate check instead of needing a new hand-written case.
+ *
+ * GREEN since the sibling "Add sellable weapon ladder rows"
+ * (AH-0MWWMIKCA0068VOT) landed the eleven rows; each spec was the red-first
+ * witness before that and now exercises the real purchase path.
+ */
+describe('hangar catalogue — the promoted weapons are purchasable (child AH-0MWWMIJNC004X8HK)', () => {
+  it('gates every promoted weapon below its minRing (and from ring 0), never offering it as a purchase', () => {
+    for (const { id, minRing, price } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      // A fleet that could afford the row many times over: money can never
+      // mask the ring gate.
+      const rich = hangarBanking({
+        minerals: price.minerals * 10,
+        cores: price.cores * 10,
+      });
+
+      // A ring-1 row has `minRing - 1 === 0`, so the two probes coincide there.
+      for (const ringIndex of [0, minRing - 1]) {
+        const check = canBuy(rich, entry, contextAtRing(ringIndex));
+        expect(check.ok, `${id} must not be buyable at ring ${ringIndex}`).toBe(
+          false,
+        );
+        expect(check.reason, `${id} at ring ${ringIndex}`).toBe('gated');
+        expect(check.shortfall, `${id} at ring ${ringIndex} shortfall`).toEqual({
+          minerals: 0,
+          cores: 0,
+        });
+      }
+    }
+  });
+
+  it('is affordable at minRing with exactly the row price banked, and one mineral short is refused', () => {
+    for (const { id, minRing, price } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+
+      const exact = canBuy(hangarBanking(price), entry, contextAtRing(minRing));
+      expect(exact.ok, `${id} at ring ${minRing} with exactly its price`).toBe(
+        true,
+      );
+      expect(exact.reason, `${id} affordable reason`).toBeNull();
+      expect(exact.shortfall, `${id} affordable shortfall`).toEqual({
+        minerals: 0,
+        cores: 0,
+      });
+
+      const oneMineralShort = canBuy(
+        hangarBanking({ minerals: price.minerals - 1, cores: price.cores }),
+        entry,
+        contextAtRing(minRing),
+      );
+      expect(oneMineralShort.ok, `${id} one mineral short`).toBe(false);
+      expect(oneMineralShort.reason, `${id} one mineral short reason`).toBe(
+        'unaffordable',
+      );
+      expect(
+        oneMineralShort.shortfall,
+        `${id} one mineral short shortfall`,
+      ).toEqual({ minerals: 1, cores: 0 });
+    }
+  });
+
+  it('debits exactly the row price and records the weapon id in hangar.unlockedWeapons', () => {
+    for (const { id, minRing, price } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      const before = hangarBanking(price);
+
+      const result = buy(before, entry, contextAtRing(minRing));
+      expect(result.ok, `${id} purchase at ring ${minRing}`).toBe(true);
+      expect(result.reason, `${id} purchase reason`).toBeNull();
+      expect(result.spent, `${id} spent`).toEqual(price);
+      expect(result.hangar.unlockedWeapons, `${id} ownership`).toContain(id);
+      expect(result.hangar.bankedMinerals, `${id} minerals after`).toBe(0);
+      expect(result.hangar.bankedCores, `${id} cores after`).toBe(0);
+
+      // The rule is pure: the input hangar keeps its balances and ownership.
+      expect(before.unlockedWeapons, `${id} input ownership`).not.toContain(id);
+      expect(before.bankedMinerals, `${id} input minerals`).toBe(price.minerals);
+      expect(before.bankedCores, `${id} input cores`).toBe(price.cores);
+    }
+  });
+
+  it('never re-offers an owned promoted weapon as a purchase', () => {
+    for (const { id, minRing, price } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      const context = contextAtRing(minRing);
+
+      // Ownership through the real purchase path, then a second attempt with a
+      // full wallet: the owned state (not affordability) must refuse it.
+      const first = buy(hangarBanking(price), entry, context);
+      expect(first.ok, `${id} first purchase`).toBe(true);
+      const bought = first.hangar;
+      const refilled: HangarState = {
+        ...bought,
+        bankedMinerals: price.minerals,
+        bankedCores: price.cores,
+      };
+
+      const check = canBuy(refilled, entry, context);
+      expect(check.ok, `${id} re-offered`).toBe(false);
+      expect(check.reason, `${id} re-offered reason`).toBe('owned');
+
+      const again = buy(refilled, entry, context);
+      expect(again.ok, `${id} second purchase`).toBe(false);
+      expect(again.reason, `${id} second purchase reason`).toBe('owned');
+      expect(again.spent, `${id} second purchase spent`).toEqual({
+        minerals: 0,
+        cores: 0,
+      });
+      expect(
+        again.hangar.unlockedWeapons.filter((owned) => owned === id),
+        `${id} ownership count`,
+      ).toHaveLength(1);
+      expect(again.hangar.bankedMinerals, `${id} wallet untouched`).toBe(
+        price.minerals,
+      );
+      expect(again.hangar.bankedCores, `${id} cores untouched`).toBe(
+        price.cores,
+      );
+
+      // An id the save already owns (a hex grant, or a re-loaded save) is
+      // refused as owned too, without needing a purchase first.
+      const seeded: HangarState = {
+        ...hangarBanking(price),
+        unlockedWeapons: [STARTER_WEAPON_ID, id],
+      };
+      expect(canBuy(seeded, entry, context).reason, `${id} seeded owned`).toBe(
+        'owned',
+      );
+    }
+  });
+});
+
+/**
+ * Economy guards as the sellable fleet grows (child AH-0MWWMILTO0088JLD,
+ * parent AH-0MWWGFDE1001FW4J).
+ *
+ * The ladder adds eleven sellable rows, five of them at ring 1 with weights
+ * 200–350. `cheapestUsefulUnlock` minimises `purchaseWeight` among affordable
+ * `isBotPurchaseCandidate` entries, so a 200-weight `dual` now pre-empts
+ * `wave_laser` (220) as the fleet's second buy. These specs demonstrate — from
+ * shipped helpers, never hand-computed numbers — that the larger set cannot
+ * distort the salvage economy or the ring-aggression budget, and pin the bot's
+ * purchase order so a future price edit fails loudly.
+ */
+describe('hangar catalogue — economy guards with the expanded fleet (child AH-0MWWMILTO0088JLD)', () => {
+  /** Every purchasable weapon entry in the shipped tree (derived rows included). */
+  const purchasableWeaponIds: readonly string[] = HANGAR_CATALOGUE.filter(
+    (entry): entry is StartingWeaponDefinition =>
+      entry.kind === 'weapon' && isPurchasableEntry(entry),
+  ).map((entry) => entry.id);
+
+  /**
+   * A seeded ring-1 fleet that can afford the whole ring-1 ladder: a fresh war
+   * with the legacy starter pinned (so no seeded draw can mask the ranking) and
+   * a deliberately fat bank.
+   */
+  function seededRingOneFleet(): HangarState {
+    const base = createDefaultPayload(11).hangar;
+    return {
+      ...base,
+      bankedMinerals: 5000,
+      bankedCores: 50,
+      starterWeaponId: STARTER_WEAPON_ID,
+      unlockedWeapons: [STARTER_WEAPON_ID],
+      ownedModifiers: [],
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    };
+  }
+
+  it('owns every purchasable weapon yet resolves the same strength and ring budget as the baseline fleet', () => {
+    // The ladder promotes rows but adds no defence term: a fleet owning (and
+    // equipping) every sellable weapon must resolve exactly the baseline
+    // strength, and therefore exactly the baseline ring-aggression budget.
+    expect(purchasableWeaponIds.length).toBeGreaterThan(PRICE_LADDER.length);
+    expect(STARTING_WEAPON_STRENGTH_WEIGHT).toBe(0);
+
+    const baseline: HangarState = {
+      ...createDefaultPayload(7).hangar,
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    };
+    const maxWeaponFleet: HangarState = {
+      ...createDefaultPayload(7).hangar,
+      unlockedWeapons: [...purchasableWeaponIds],
+      activeLoadout: {
+        startingWeapons: [...purchasableWeaponIds],
+        modifiers: [],
+      },
+    };
+
+    const baselineStrength = resolvePlayerStrength(baseline);
+    const maxStrength = resolvePlayerStrength(maxWeaponFleet);
+    expect(maxStrength).toBe(baselineStrength);
+
+    // The budget is read through the shipped helpers only: for every ring, the
+    // max-ownership fleet carries exactly the baseline fleet's budget.
+    for (const ringIndex of [1, 2]) {
+      const ring = createRingState(ringIndex, HEX_RING_DEFINITIONS);
+      expect(
+        ringAggressionBudget(maxStrength, ring, DEFAULT_FRONTIER_TUNING),
+        `ring ${ringIndex} budget for a max-weapon-ownership fleet`,
+      ).toBe(
+        ringAggressionBudget(
+          baselineStrength,
+          ring,
+          DEFAULT_FRONTIER_TUNING,
+        ),
+      );
+    }
+  });
+
+  it("pins the attract bot's ring-1 purchase order over the whole ladder", () => {
+    // The pinned sequence, in salvage weight (minerals + cores × 100):
+    //   hardened_plating 180 → dual 200 → wave_laser 220 → rear_guard 230 →
+    //   shard_swarm 240 → cluster 260 → ricochet 290 → anti_maw_plating 310 →
+    //   rapid 310 (tie broken by catalogue order) → heavy_slug 350 → hull-2 520.
+    // `dual` (the ladder's ring-1 entry tier) really does pre-empt `wave_laser`.
+    const expectedOrder = [
+      'hardened_plating',
+      'dual',
+      'wave_laser',
+      'rear_guard',
+      'shard_swarm',
+      'cluster',
+      'ricochet',
+      'anti_maw_plating',
+      'rapid',
+      'heavy_slug',
+      'hull-2',
+    ];
+
+    let hangar = seededRingOneFleet();
+    const picks: string[] = [];
+    for (let i = 0; i < expectedOrder.length; i += 1) {
+      const next = cheapestUsefulUnlock(hangar, { ringIndex: 1 });
+      expect(next, `pick ${i + 1} of the ring-1 ladder`).not.toBeNull();
+      picks.push(next!.id);
+
+      // Buy through the real path, so the pinned order is the bot's actual
+      // sequence and the wallet is spent as it would be in a demo.
+      const bought = buy(hangar, next!, { ringIndex: 1 });
+      expect(bought.ok, `${next!.id} must be buyable at ring 1`).toBe(true);
+      hangar = bought.hangar;
+    }
+
+    expect(picks).toEqual(expectedOrder);
+
+    // The ring-1 ladder is exhausted: only power-ups (player choices), free
+    // entries and ring-2 rows remain, so the bot has nothing left to buy here.
+    expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 })).toBeNull();
+  });
+
+  it('makes every promoted ladder row a bot purchase candidate', () => {
+    // The one documented gate (`isBotPurchaseCandidate`) excludes power-ups and
+    // free entries. No ladder row is either, so none is silently dropped from
+    // the bot's choice — the enlarged set really is all shoppable.
+    for (const { id } of PRICE_LADDER) {
+      const [, entry] = promotedWeapon(id);
+      expect(isBotPurchaseCandidate(entry), `${id} must be a bot candidate`).toBe(
+        true,
+      );
+    }
+  });
+});
+
+/**
+ * Weapon evolutions as a fifth, purchasable unlock kind
+ * (AH-0MX4WTJVP009TPT5 AC6/AC7).
+ *
+ * The rows are **generated** from `WEAPON_PAIRINGS`, so these tests pin the
+ * generation, the authored economy and the load-time guard rather than a
+ * hand-written table.
+ */
+describe('evolution unlock rows are generated from the pairing table (AH-0MX4WTJVP009TPT5)', () => {
+  const evolutionEntries = (): readonly HangarEntry[] =>
+    HANGAR_CATALOGUE.filter((candidate) => candidate.kind === 'evolution');
+
+  it('carries exactly one evolution row per authored pairing', () => {
+    expect(evolutionEntries().map((row) => row.id).sort()).toEqual(
+      [...EVOLVED_WEAPON_IDS].sort(),
+    );
+  });
+
+  it('names the evolved weapon and both halves of its pairing', () => {
+    for (const pairing of WEAPON_PAIRINGS) {
+      const row = evolutionEntries().find(
+        (candidate) => candidate.id === pairing.evolvedId,
+      );
+      expect(row, pairing.evolvedId).toBeDefined();
+      const evolution = row as Extract<HangarEntry, { kind: 'evolution' }>;
+      expect(evolution.evolvedId).toBe(pairing.evolvedId);
+      expect([...evolution.baseIds]).toEqual([...pairing.baseIds]);
+      const definition = getEvolvedWeaponDefinition(pairing.evolvedId);
+      expect(evolution.name).toBe(definition.name);
+      expect(evolution.description).toBe(definition.description);
+    }
+  });
+
+  it('is purchasable with an authored price and ring, never grant-only', () => {
+    for (const row of evolutionEntries()) {
+      expect(isPurchasableEntry(row), row.id).toBe(true);
+      const authored =
+        EVOLUTION_UNLOCK_ECONOMY[row.id as keyof typeof EVOLUTION_UNLOCK_ECONOMY];
+      expect(authored, `EVOLUTION_UNLOCK_ECONOMY.${row.id}`).toBeDefined();
+      expect(row.price, row.id).toEqual(authored!.price);
+      expect(row.minRing, row.id).toBe(authored!.minRing);
+      expect(row.price.minerals, row.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('is a bot purchase candidate so the traversal can reach one (AC10)', () => {
+    for (const row of evolutionEntries()) {
+      expect(isBotPurchaseCandidate(row), row.id).toBe(true);
+    }
+  });
+
+  it('fails the catalogue guard when a pairing loses its purchasable row (AC7)', () => {
+    const entries = HANGAR_CATALOGUE.filter((row) => row.id !== 'fan_escort');
+    const validation = hangarCatalogueModule.validateHangarCatalogue({ entries });
+    expect(validation.ok).toBe(false);
+    expect(
+      validation.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('fan_escort')),
+    ).toBe(true);
+  });
+
+  it('fails the catalogue guard when an evolution row drifts from its pairing (AC7)', () => {
+    const entries = HANGAR_CATALOGUE.map((row) =>
+      row.id === 'chain_ricochet' && row.kind === 'evolution'
+        ? { ...row, baseIds: ['cluster', 'mortar'] as const }
+        : row,
+    );
+    const validation = hangarCatalogueModule.validateHangarCatalogue({ entries });
+    expect(validation.ok).toBe(false);
+    expect(
+      validation.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('does not agree with its pairing')),
+    ).toBe(true);
+  });
+
+  it('fails the catalogue guard when an evolution row is grant-only (AC7)', () => {
+    const entries = HANGAR_CATALOGUE.map((row) =>
+      row.id === 'cluster_barrage' && row.kind === 'evolution'
+        ? { ...row, minRing: GRANT_ONLY_MIN_RING }
+        : row,
+    );
+    const validation = hangarCatalogueModule.validateHangarCatalogue({ entries });
+    expect(validation.ok).toBe(false);
+    expect(
+      validation.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('not purchasable')),
+    ).toBe(true);
+  });
+
+  it('fails the catalogue guard on a stale evolution economy key (AC6)', () => {
+    const validation = hangarCatalogueModule.validateHangarCatalogue({
+      evolutions: {
+        ...EVOLUTION_UNLOCK_ECONOMY,
+        not_a_fusion: { price: { minerals: 1, cores: 0 }, minRing: 2 },
+      },
+    });
+    expect(validation.ok).toBe(false);
+    expect(
+      validation.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('not_a_fusion')),
+    ).toBe(true);
   });
 });

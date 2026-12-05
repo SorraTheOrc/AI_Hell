@@ -368,6 +368,34 @@ describe('GymBotTuning — AI bot tuning gym (AH-0MV4D7LAD009XYR0)', () => {
     expect(() => scene.tick(1 / 60)).not.toThrow();
   });
 
+  it('AC2/AC3 — the fire-discipline toggle drives the applied tunables (AH-0MX5DHSYB004ZYXR)', async () => {
+    const scene = await bootTuning({ seed: 7 });
+
+    // The shipped default is off: the bot fires like a player.
+    const initial = scene.getAppliedBotTunables();
+    expect(initial.fireDisciplineEnabled).toBe(false);
+
+    const toggle = document.querySelector<HTMLInputElement>(
+      `input[${BOT_TUNING_TOGGLE_ATTR}="fireDisciplineEnabled"]`,
+    );
+    expect(toggle, 'the gym must surface a fire-discipline toggle').not.toBeNull();
+    expect(toggle!.checked).toBe(false);
+
+    // Switching it on restores the 2026-11-25 discipline in the live brain.
+    toggle!.checked = true;
+    toggle!.dispatchEvent(new Event('change'));
+    expect(scene.getAppliedBotTunables().fireDisciplineEnabled).toBe(true);
+
+    // And switching it back off returns to fire-like-a-player.
+    toggle!.checked = false;
+    toggle!.dispatchEvent(new Event('change'));
+    expect(scene.getAppliedBotTunables().fireDisciplineEnabled).toBe(false);
+
+    // The scene keeps running after every live rebuild.
+    expect(scene.getShip()).not.toBeNull();
+    expect(() => scene.tick(1 / 60)).not.toThrow();
+  });
+
   it('Save As persists a named configuration and Load restores it', async () => {
     await bootTuning({ seed: 9 });
 
@@ -989,5 +1017,81 @@ describe('GymBotTuning — demo scenario parity (asteroids + timed waves, AH-0MV
     expect(gymBot.decide(gymSnapshot, dt)).toEqual(
       demoBot.decide(demoSnapshot, dt),
     );
+  });
+});
+
+// ── Boss-capable parity (AH-0MX2HTNV3004IKEV · AC5) ─────────────────
+
+describe('GymBotTuning — boss-capable parity (AH-0MX2HTNV3004IKEV AC5)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="game-container"></div>';
+    resetBotTuningStore();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  async function bootTuning(data?: GymBotTuningData): Promise<GymBotTuning> {
+    booted = await bootScene([GymBotTuning]);
+    booted.game.loop.stop();
+    const manager = booted.game.scene;
+    manager.start(GYM_BOT_TUNING_SCENE_KEY, data);
+    return manager.getScene(GYM_BOT_TUNING_SCENE_KEY) as GymBotTuning;
+  }
+
+  it('builds the same boss attack-awareness snapshot the game does', async () => {
+    const scene = await bootTuning({ seed: 909 });
+    // The same structural `BotBossSource` seam `PlayScene.getBoss()` satisfies:
+    // the gym runs the shared snapshot builder and shared competent core, so a
+    // boss-capable gym needs no divergent copy of the awareness logic.
+    scene.setBotBossSource(
+      {
+        x: 900,
+        y: 270,
+        alive: true,
+        isTelegraphing: () => true,
+        getTelegraphRemainingMs: () => 480,
+        getPulseWaveState: () => ({
+          radius: 90,
+          speed: 300,
+          harmful: false,
+        }),
+      },
+      2,
+    );
+
+    const snapshot = scene.getBotSnapshot();
+    expect(snapshot.boss).toMatchObject({
+      x: 900,
+      y: 270,
+      alive: true,
+      phase: 2,
+      telegraph: { active: true, remainingMs: 480 },
+      pulse: { radius: 90, speed: 300, harmful: false },
+    });
+
+    // The gym's snapshot drives the same shared brain to the same boss goal,
+    // and the boss telegraph repositions the hull exactly as in the game.
+    const brain = createCompetentBotBrain({ fallback: null });
+    const intent = brain.decide(snapshot, 1 / 60);
+    expect(brain.committedGoalId).toBe('engage-boss');
+    expect(Math.abs(intent.dirY)).toBeGreaterThan(0.5);
+  });
+
+  it('restores the shipped boss-less gym when the boss source is cleared', async () => {
+    const scene = await bootTuning({ seed: 910 });
+    scene.setBotBossSource({ x: 900, y: 270, alive: true }, 1);
+    expect(scene.getBotSnapshot().boss).not.toBeNull();
+    scene.setBotBossSource(null);
+    expect(scene.getBotSnapshot().boss).toBeNull();
   });
 });

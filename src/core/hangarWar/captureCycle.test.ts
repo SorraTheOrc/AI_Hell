@@ -19,6 +19,7 @@ import {
   findHangarEntry,
 } from './hangarEconomy';
 import * as hangarEconomyModule from './hangarEconomy';
+import { resolveStarterWeaponId } from './starterWeapon';
 import { buyHangarUpgrade, createDefaultPayload } from './hangarWarStore';
 import {
   HANGAR_WAR_VERSION,
@@ -627,9 +628,21 @@ describe('resolveDeploymentDefeat — the loss path', () => {
 
     // The run earns 60/1 and has banked nothing yet, so all of it is forfeit.
     expect(result.forfeited).toEqual({ minerals: 60, cores: 1 });
-    // A starter-kit fleet has no bought ship to spend, so the payload is
-    // unchanged (the ring and banked balances always survive a loss).
-    expect(result.payload).toEqual(before);
+    // A starter-kit fleet has no bought ship to spend, so the ring and banked
+    // balances survive and the drawn starter stays owned. The post-battle
+    // reset still empties the loadout (AH-0MVZJ6V1J001DA9D remains the rule for
+    // the reset, and the hangar auto-fit refills an empty loadout on open).
+    const starterId = resolveStarterWeaponId(before.hangar);
+    expect(result.payload.hangar.unlockedWeapons).toEqual([starterId]);
+    expect(result.payload.hangar.activeHull).toBe(before.hangar.activeHull);
+    expect(result.payload.ring).toEqual(before.ring);
+    expect(result.payload.hangar.bankedMinerals).toBe(
+      before.hangar.bankedMinerals,
+    );
+    expect(result.payload.hangar.activeLoadout).toEqual({
+      startingWeapons: [],
+      modifiers: [],
+    });
     expect(result.banked.minerals).toBe(0);
   });
 
@@ -1020,7 +1033,13 @@ describe('the capture-cycle assault gate', () => {
       expect(result.payload.hangar.bankedMinerals).toBe(0);
       expect(result.payload.hangar.bankedCores).toBe(0);
       expect(result.payload.hangar.unlockedHulls).toEqual(['hull-1']);
-      expect(result.payload.hangar.unlockedWeapons).toEqual(['spread']);
+      // A fresh reset draws its own starter from the reset seed (parent
+      // AH-0MWW69GDL002OQV6); it is owned and auto-equipped, matching
+      // `createDefaultPayload(campaignResetSeed(payload))` exactly.
+      const resetStarter = createDefaultPayload(
+        campaignResetSeed(payload),
+      ).hangar.starterWeaponId;
+      expect(result.payload.hangar.unlockedWeapons).toEqual([resetStarter]);
       expect(result.payload.hangar.ownedModifiers).toEqual([]);
       // ... the ring, its defenders/aggression and the queued attacks with it ...
       expect(result.payload.ring.hexes).toEqual([]);
@@ -1584,11 +1603,17 @@ describe('capture integration — upgraded permanent levels on the defender (AH-
   });
 
   it('keeps the no-upgrades baseline byte-for-byte today’s defender and rating', () => {
-    // A fresh fleet buys nothing and deploys no extra weapons, so its
-    // deployment carries no permanent-level rows at all.
+    // A fresh fleet buys no extra weapons, but its drawn starter flies, so the
+    // deployment carries one base-level (`1`) weapon row for it and no
+    // permanent-upgrade rows (parent AH-0MWW69GDL002OQV6).
     const war = ringPayload();
     const deployment = buildHangarDeployment(war);
-    expect(deployment.weaponLevels).toEqual([]);
+    expect(deployment.startingWeapons).toEqual([
+      resolveStarterWeaponId(war.hangar),
+    ]);
+    expect(deployment.weaponLevels).toEqual(
+      deployment.startingWeapons.map((id) => ({ id, level: 1 })),
+    );
     expect(deployment.powerUpLevels).toEqual([]);
 
     const captured = resolveHexCapture(war, {
@@ -1596,18 +1621,29 @@ describe('capture integration — upgraded permanent levels on the defender (AH-
       defenderHullId: 'hull-1',
       salvage: victorySalvage(10, 0),
       definitions: HEX_RING_DEFINITIONS,
-      // An empty snapshot normalises to nothing, exactly like the game's
-      // upgrade-free run (field-presence migration keeps today's payload).
       snapshot: victorySnapshot(deployment),
     });
     expect(captured.ok).toBe(true);
 
+    // The fresh war's first deployment flies its base-level starter, so the
+    // victory snapshot carries that one level-1 row (exactly as any deployment
+    // that flies an unupgraded weapon already did). The defender therefore
+    // carries a snapshot and its rating includes that single base contribution.
+    const baseSnapshot = {
+      weaponLevels: deployment.weaponLevels,
+      powerUpLevels: [],
+      consumablePools: [],
+    };
     const defender = hex(captured.payload, 'hex-r1-2').defender!;
-    expect('upgradeSnapshot' in defender).toBe(false);
+    expect(defender.upgradeSnapshot).toEqual(baseSnapshot);
     expect(defender).toEqual({
       hullId: 'hull-1',
-      defenceRating: deriveDefenderRating('hull-1'),
+      defenceRating: defenderRatingFromSnapshot(
+        deriveDefenderRating('hull-1'),
+        baseSnapshot,
+      ),
       bankedMinerals: 10,
+      upgradeSnapshot: baseSnapshot,
     });
   });
 });

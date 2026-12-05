@@ -96,6 +96,18 @@ export interface GoalCandidate {
    */
   readonly diversionPayoff?: number;
   /**
+   * Whether this hard primary permits a whitelisted break-off diversion
+   * (the boss lets exactly one through: a boss-strong weapon)
+   * (AH-0MX2HTNV3004IKEV · AC4).
+   */
+  readonly permitsBossBreakOff?: boolean;
+  /**
+   * Whether this secondary is the boss-strong-weapon break-off
+   * (AH-0MX2HTNV3004IKEV · AC4). Only honoured against a primary that permits
+   * it.
+   */
+  readonly isBossBreakOff?: boolean;
+  /**
    * Whether this primary is the **idle** fallback (reposition) — i.e. there is
    * no real objective. When the primary is idle, any available secondary is
    * worth collecting, so the payoff threshold does not gate the diversion.
@@ -255,6 +267,30 @@ function bestCandidate(
 }
 
 /**
+ * The highest-utility secondary that qualifies as the boss break-off: flagged
+ * `isBossBreakOff` and carrying a diversion payoff that clears the threshold
+ * (AH-0MX2HTNV3004IKEV · AC4). Returns `null` when no secondary qualifies.
+ *
+ * Selecting the break-off secondary **directly** (rather than reusing the
+ * ordinary best secondary) is what makes the whitelist exact: when a mineral
+ * and a boss-strong weapon are both on screen, the ordinary best secondary is
+ * the (higher-band) mineral, whose payoff must not divert a hard primary —
+ * only the flagged weapon may.
+ */
+function bestBreakOffSecondary(
+  secondaries: readonly GoalCandidate[],
+  tunables: TwoLayerTunables,
+): GoalCandidate | null {
+  let best: GoalCandidate | null = null;
+  for (const candidate of secondaries) {
+    if (candidate.isBossBreakOff !== true) continue;
+    if ((candidate.diversionPayoff ?? 0) < tunables.diversionThreshold) continue;
+    if (best === null || candidate.utility > best.utility) best = candidate;
+  }
+  return best;
+}
+
+/**
  * Extra tunables for the two-layer primary/secondary objective model
  * (AH-0MWJ1680Z001QYV2 · AC1–AC3).
  */
@@ -380,9 +416,26 @@ export function selectTwoLayerGoal(
   let targetLayer: GoalLayer;
 
   if (bestPrimary !== null && bestPrimary.hardPrimary === true) {
-    // Hard primaries always win and block diversion.
-    target = bestPrimary;
-    targetLayer = 'primary';
+    // A hard primary blocks every diversion — except the narrow boss break-off
+    // whitelist (AH-0MX2HTNV3004IKEV · AC4): the boss primary permits exactly a
+    // secondary that is flagged `isBossBreakOff` (a boss-strong weapon) and
+    // only while the primary is not urgent. The Extra Life is not a secondary;
+    // it outranks the boss on its own `secure-life` hard-primary band, so the
+    // full whitelist is {Extra Life, boss-strong weapon} and nothing else can
+    // divert the bot from the boss.
+    const breakOffSecondary = bestPrimary.permitsBossBreakOff === true
+      ? bestBreakOffSecondary(secondaries, tunables)
+      : null;
+    const breakOffAllowed =
+      breakOffSecondary !== null &&
+      (bestPrimary.urgency ?? 0) <= tunables.secondaryUrgencyCap;
+    if (breakOffAllowed) {
+      target = breakOffSecondary;
+      targetLayer = 'secondary';
+    } else {
+      target = bestPrimary;
+      targetLayer = 'primary';
+    }
   } else if (incumbent && incumbent.layer === 'secondary') {
     // A running secondary keeps control until achieved/invalid (already gone
     // from `eligible`) or its payoff falls below the threshold.

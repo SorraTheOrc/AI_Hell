@@ -103,6 +103,12 @@ import {
   WAVE_TIMEOUT_EXPLOSION_SCALE,
 } from './PlayScene';
 import { DEFAULT_CONFIG } from '../core/config';
+import {
+  getCurrentBotTuningConfig,
+  resetBotTuningStore,
+  saveBotTuningAs,
+} from '../core/botTuningStore';
+import { coerceTuningValues } from '../ai/tuningFields';
 import { DEFAULT_ENEMY_CONFIGS } from '../core/configDefaults';
 import { RUN_ENDED_EVENT } from '../core/runEndedSignal';
 import {
@@ -2677,7 +2683,7 @@ describe('PlayScene — boss encounter (AH-0MU730M3T008C7CQ)', () => {
     // Phases 1–4 all awarded (1000+2000+3000+5000).
     expect(scene.getGameState().score - scoreBefore).toBe(11000);
 
-    // The transition is delayed by the victory fireworks hold
+    // The transition is delayed by the short victory hold
     // (VICTORY_TRANSITION_HOLD_MS). Advance the Phaser clock deterministically
     // (stop the live loop and pump `game.step`) rather than awaiting a
     // wall-clock `setTimeout`, so the delayed `GameOverScene` transition is
@@ -5844,26 +5850,24 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     reachBoss(scene);
     const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
     const victorySpy = vi.spyOn(endOfRunModule, 'spawnVictoryJuice');
-    const fireworksSpy = vi.spyOn(endOfRunModule, 'spawnVictoryFireworks');
 
     defeatBoss(scene);
 
     expect(fanfareSpy).toHaveBeenCalledTimes(1);
     expect(victorySpy).toHaveBeenCalledTimes(1);
-    expect(fireworksSpy).toHaveBeenCalledTimes(1);
-    // The celebration is the shared F2 helper, owning the scene registry.
-    const options = victorySpy.mock.calls[0][1] as { registry?: unknown[] };
-    expect(options.registry).toBe(scene.getVictoryEffects());
-
-    // The fireworks are anchored at the boss's death position (AC3) and share
-    // the same scene-owned registry (AC4).
+    // The celebration is the shared F2 helper, owning the scene registry and
+    // anchored at the boss's death position (AC3/AC4).
     const boss = scene.getBoss()!;
-    const fireworksCall = fireworksSpy.mock.calls[0];
-    expect(fireworksCall[1]).toBe(boss.x);
-    expect(fireworksCall[2]).toBe(boss.y);
-    expect((fireworksCall[3] as { registry?: unknown[] }).registry).toBe(
-      scene.getVictoryEffects(),
-    );
+    const options = victorySpy.mock.calls[0][1] as {
+      registry?: unknown[];
+      x?: number;
+      y?: number;
+    };
+    expect(options.registry).toBe(scene.getVictoryEffects());
+    expect(options.x).toBe(boss.x);
+    expect(options.y).toBe(boss.y);
+    // The sustained victory fireworks sequence was removed
+    // (AH-0MX5EBPGL0027CMH): only the fanfare + shared juice remain.
     expect(scene.getVictoryEffects().length).toBeGreaterThan(0);
   });
 
@@ -5900,14 +5904,14 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     window.__aiHellScenario?.resume();
     expect(scene.isPaused()).toBe(false);
     const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
-    const fireworksSpy = vi.spyOn(endOfRunModule, 'spawnVictoryFireworks');
+    const victorySpy = vi.spyOn(endOfRunModule, 'spawnVictoryJuice');
     for (let hit = 0; hit < 4 && boss!.alive; hit++) {
       scene.spawnPlayerBullet(boss!.x, boss!.y, 0, 0);
       scene.tick(0.016);
     }
     expect(boss!.alive).toBe(false);
     expect(fanfareSpy).toHaveBeenCalledTimes(1);
-    expect(fireworksSpy).toHaveBeenCalledTimes(1);
+    expect(victorySpy).toHaveBeenCalledTimes(1);
   });
 
   it('AC1 — the fanfare and celebration fire exactly once even across extra ticks', async () => {
@@ -5947,8 +5951,8 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     const effects = scene.getVictoryEffects();
     expect(effects.length).toBeGreaterThan(0);
 
-    // Advance the Phaser clock deterministically past the victory fireworks
-    // hold; the `GameOverScene` transition then fires SHUTDOWN on PlayScene,
+    // Advance the Phaser clock deterministically past the short victory hold;
+    // the `GameOverScene` transition then fires SHUTDOWN on PlayScene,
     // tearing down the celebration. No wall-clock wait, so the assertion
     // cannot race the delayed transition under full-suite load
     // (AH-0MUYALJ9S0002XXZ).
@@ -5989,7 +5993,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     expect(scene.getPlayerBullets().length).toBeGreaterThan(0);
 
     const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
-    const fireworksSpy = vi.spyOn(endOfRunModule, 'spawnVictoryFireworks');
+    const victorySpy = vi.spyOn(endOfRunModule, 'spawnVictoryJuice');
 
     defeatBoss(scene);
 
@@ -5997,14 +6001,16 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     expect(scene.getBoss()!.alive).toBe(false);
     expect(fireSuppressed(scene)).toBe(true);
     expect(fanfareSpy).toHaveBeenCalledTimes(1);
-    expect(fireworksSpy).toHaveBeenCalledTimes(1);
+    expect(victorySpy).toHaveBeenCalledTimes(1);
 
     // From the next tick on: no new player bullets, muzzle flashes or shoot
-    // cues, all the way through the 5 s in-run victory hold (AC1).
+    // cues, all the way through the in-run victory hold (AC1). The hold is the
+    // short Skirmish celebration beat (250 ms) since the sustained firework
+    // sequence was removed (AH-0MX5EBPGL0027CMH).
     const spawnSpy = vi.spyOn(scene, 'spawnPlayerBullet');
     const cueSpy = vi.spyOn(effectsModule, 'playWeaponFireSound');
     const inFlightBefore = scene.getPlayerBullets().length;
-    tickFor(scene, VICTORY_TRANSITION_HOLD_MS / 1000 + 0.5);
+    tickFor(scene, Math.max(0, VICTORY_TRANSITION_HOLD_MS - 50) / 1000);
 
     expect(spawnSpy).not.toHaveBeenCalled();
     expect(cueSpy).not.toHaveBeenCalled();
@@ -6017,7 +6023,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     // ...and the celebration is still the dominant effect.
     expect(scene.getVictoryEffects().length).toBeGreaterThan(0);
     expect(fanfareSpy).toHaveBeenCalledTimes(1);
-    expect(fireworksSpy).toHaveBeenCalledTimes(1);
+    expect(victorySpy).toHaveBeenCalledTimes(1);
 
     spawnSpy.mockRestore();
     cueSpy.mockRestore();
@@ -6146,6 +6152,25 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
       expect(scene.isDemoMode()).toBe(true);
       scene.setDemoMode(false);
       expect(scene.isDemoMode()).toBe(false);
+    });
+
+    it('AC2 — the demo bot reads the fire-discipline field; the shipped Default is off (AH-0MX5DHSYB004ZYXR)', async () => {
+      resetBotTuningStore();
+      const scene = await bootDemoGame();
+      scene.scene.start('PlayScene', { demo: true });
+      await advanceGame(scene.game, 50);
+      expect(scene.isDemoMode()).toBe(true);
+      // Shipped Default: off -> fire like a player holding the trigger.
+      expect(scene.isDemoFireDisciplineEnabled()).toBe(false);
+
+      // Saving a preset with the field on makes the next demo run apply it.
+      const values = coerceTuningValues(getCurrentBotTuningConfig().values);
+      values.competent.fireDisciplineEnabled = true;
+      saveBotTuningAs('Gate On', values);
+      scene.scene.start('PlayScene', { demo: true });
+      await advanceGame(scene.game, 50);
+      expect(scene.isDemoFireDisciplineEnabled()).toBe(true);
+      resetBotTuningStore();
     });
   });
 

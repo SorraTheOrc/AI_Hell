@@ -21,7 +21,10 @@ import { createBeatClock, isOnGrid } from '../utils/beat';
 import { euclidPattern, isOnset } from '../utils/euclid';
 import { isOnBeatGrid, WEAPON_CATALOGUE, type WeaponId } from '../utils/weapons';
 import { resolveWeaponAtLevel } from '../utils/weaponLevels';
-import { resolveEvolvedWeaponPattern } from '../utils/weaponEvolutions';
+import {
+  EVOLVED_WEAPON_IDS,
+  resolveEvolvedWeaponPattern,
+} from '../utils/weaponEvolutions';
 import {
   HANGAR_WAR_DEPLOYMENT_KIND,
   applyHangarWarDeployment,
@@ -2381,8 +2384,16 @@ describe('Player — field-tier weapon evolution (AH-0MWU7BAXI003HBP3)', () => {
     document.body.innerHTML = '';
   });
 
-  /** Boots the player and re-anchors the shared beat clock at t = 0. */
-  async function bootEvolutionPlayer(): Promise<Player> {
+  /**
+   * Boots the player and re-anchors the shared beat clock at t = 0.
+   *
+   * Evolutions are a **purchase** now (AH-0MX4WTJVP009TPT5), so the tier tests
+   * seed a fully-unlocked hangar through the shared `Player` grant seam —
+   * `bought` overrides it for the purchase-gate tests.
+   */
+  async function bootEvolutionPlayer(
+    bought: readonly (typeof EVOLVED_WEAPON_IDS)[number][] = EVOLVED_WEAPON_IDS,
+  ): Promise<Player> {
     booted = await bootScene([GymPlayer]);
     await tick();
     const children = booted!.scene.sys.displayList.getChildren();
@@ -2392,6 +2403,7 @@ describe('Player — field-tier weapon evolution (AH-0MWU7BAXI003HBP3)', () => {
     expect(player).toBeDefined();
     player!.getBeatClock().reset();
     player!.setBeatClock(player!.getBeatClock());
+    player!.grantPurchasedEvolutions(bought);
     return player!;
   }
 
@@ -2412,6 +2424,56 @@ describe('Player — field-tier weapon evolution (AH-0MWU7BAXI003HBP3)', () => {
     const expected = resolveEvolvedWeaponPattern('chain_ricochet', 0, 80);
     expect(player.getEvolutionFirePattern()).toEqual(expected);
     expect(player.getEvolutionNextShotTime()).toBe(0);
+  });
+
+  it('never fuses an unbought pairing, even with both halves live (AC1)', async () => {
+    // A fresh war bought nothing: the halves fly as ordinary weapons and the
+    // shared resolver reports no live evolution (a purchase is a prerequisite).
+    const player = await bootEvolutionPlayer([]);
+    expect(player.getPurchasedEvolutions()).toEqual([]);
+
+    player.equipWeapon('ricochet');
+    player.equipWeapon('arc');
+
+    expect(player.getActiveEvolution()).toBeNull();
+    expect(player.getEvolutionFirePattern()).toBeUndefined();
+    let evolvedShots = 0;
+    for (let elapsed = 0; elapsed < 5000; elapsed += 100) {
+      player.tryFire(0.1);
+      if (player.getEvolutionFired()) evolvedShots += 1;
+    }
+    expect(evolvedShots).toBe(0);
+    // The halves keep firing their own cadences instead of the fused one.
+    const fired: string[] = [];
+    for (let step = 0; step < 40; step += 1) {
+      fired.push(...player.tryFire(0.1));
+    }
+    expect(fired).toContain('ricochet');
+    expect(fired).toContain('arc');
+    expect(player.getEvolutionFired()).toBeNull();
+  });
+
+  it('starts the fusion when the evolution is bought mid-run (AC1)', async () => {
+    const player = await bootEvolutionPlayer([]);
+    player.equipWeapon('ricochet');
+    player.equipWeapon('arc');
+    expect(player.getActiveEvolution()).toBeNull();
+
+    // The hangar purchase lands through the shared grant seam; the next frame
+    // resolves the field fusion the two live halves now permit.
+    player.grantPurchasedEvolutions(['chain_ricochet']);
+    expect(player.getPurchasedEvolutions()).toEqual(['chain_ricochet']);
+    player.tryFire(0.01);
+
+    expect(player.getActiveEvolution()).toEqual({
+      evolvedId: 'chain_ricochet',
+      baseIds: ['ricochet', 'arc'],
+      reason: 'field',
+    });
+
+    // Only authored evolved ids are ever recorded.
+    player.grantPurchasedEvolutions(['not_a_fusion' as never]);
+    expect(player.getPurchasedEvolutions()).toEqual(['chain_ricochet']);
   });
 
   it('fires the evolved weapon instead of the two halves', async () => {
@@ -2539,7 +2601,12 @@ describe('Player — owned-tier weapon evolution (AH-0MWU7BBLP0018UZ7)', () => {
     document.body.innerHTML = '';
   });
 
-  /** Boots the player and re-anchors the shared beat clock at t = 0. */
+  /**
+   * Boots the player and re-anchors the shared beat clock at t = 0.
+   *
+   * Like {@link bootEvolutionPlayer}, the owned-tier tests seed a fully-unlocked
+   * hangar: the fusion only fires once bought (AH-0MX4WTJVP009TPT5).
+   */
   async function bootOwnedPlayer(): Promise<Player> {
     booted = await bootScene([GymPlayer]);
     await tick();
@@ -2550,6 +2617,7 @@ describe('Player — owned-tier weapon evolution (AH-0MWU7BBLP0018UZ7)', () => {
     expect(player).toBeDefined();
     player!.getBeatClock().reset();
     player!.setBeatClock(player!.getBeatClock());
+    player!.grantPurchasedEvolutions(EVOLVED_WEAPON_IDS);
     return player!;
   }
 
@@ -2586,6 +2654,7 @@ describe('Player — owned-tier weapon evolution (AH-0MWU7BBLP0018UZ7)', () => {
       weaponLevels,
       powerUpLevels: [],
       modifiers: [],
+      evolutions: [],
     };
     return deployment;
   }

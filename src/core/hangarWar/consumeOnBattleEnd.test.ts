@@ -33,10 +33,14 @@ import {
   DEFAULT_FRONTIER_TUNING,
 } from './hexDefence';
 import { createRingState } from './hexRing';
+import { ownsPlan } from './hangarEconomy';
 import { campaignResetSeed, resolveDeploymentDefeat, resolveHexCapture } from './captureCycle';
+import { consumeDeployedShip } from './hangarEconomy';
+import { drawStarterWeaponId } from './starterWeapon';
 import { createDefaultPayload } from './hangarWarStore';
 import { createBankedSalvage, runSalvageFromRun } from './salvageBanking';
 import type { HangarWarPayload } from './types';
+import type { WeaponId } from '../../utils/weapons';
 
 /** The zero run snapshot — banking it leaves the balance unchanged. */
 function zeroSalvage(): ReturnType<typeof runSalvageFromRun> {
@@ -59,6 +63,10 @@ function stockedWar(): HangarWarPayload {
   };
   payload.hangar.bankedMinerals = 900;
   payload.hangar.bankedCores = 12;
+  // Model the legacy starter explicitly: the fixture's free starter is
+  // `spread`, so the war's per-war starter is `spread` (parent
+  // AH-0MWW69GDL002OQV6). A drawn starter would protect the drawn id instead.
+  payload.hangar.starterWeaponId = 'spread';
   // The starter kit plus bought parts, and parts the player did **not** fly.
   payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3'];
   payload.hangar.unlockedWeapons = ['spread', 'wave_laser', 'ricochet'];
@@ -80,6 +88,12 @@ function stockedWar(): HangarWarPayload {
     { id: 'shield', level: 2 },
     { id: 'magnet', level: 3 },
   ];
+  // Bought plans: a plan is the permanent ability to build a kind and must
+  // survive every sortie, win or loss (parent AH-0MX6S3ZQ1009CRMS AC2).
+  payload.hangar.ownedPlans = {
+    weapons: ['wave_laser', 'ricochet'],
+    powerUps: ['magnet'],
+  };
   return payload;
 }
 
@@ -161,6 +175,27 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         { id: 'shield', level: 2 },
         { id: 'magnet', level: 3 },
       ]);
+    });
+
+    it('keeps every bought plan across the win (a plan is not a sortie cost)', () => {
+      const payload = stockedWar();
+
+      const result = resolveHexCapture(payload, {
+        hexId: 'hex-r1-3',
+        defenderHullId: 'hull-2',
+        salvage: zeroSalvage(),
+        definitions: HEX_RING_DEFINITIONS,
+      });
+
+      const hangar = result.payload.hangar;
+      // The flown weapon's **build** is spent…
+      expect(hangar.unlockedWeapons).not.toContain('wave_laser');
+      // …but its plan survives, so it can be re-fitted or upgraded later.
+      expect(hangar.ownedPlans?.weapons).toContain('wave_laser');
+      expect(ownsPlan(hangar, 'wave_laser')).toBe(true);
+      // An un-flown weapon plan and a power-up plan survive too.
+      expect(ownsPlan(hangar, 'ricochet')).toBe(true);
+      expect(ownsPlan(hangar, 'magnet')).toBe(true);
     });
 
     it('resets the active ship to the starter hull with an empty loadout', () => {
@@ -275,6 +310,24 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
       ]);
     });
 
+    it('keeps every bought plan across the loss (a plan is not a sortie cost)', () => {
+      const payload = stockedWar();
+
+      const outcome = resolveDeploymentDefeat(payload, {
+        salvage: zeroSalvage(),
+        banked: createBankedSalvage(900, 12),
+      });
+
+      const hangar = outcome.payload.hangar;
+      // The destroyed ship's **build** is spent…
+      expect(hangar.unlockedWeapons).not.toContain('wave_laser');
+      // …but the plan the player owns survives the loss.
+      expect(hangar.ownedPlans?.weapons).toContain('wave_laser');
+      expect(ownsPlan(hangar, 'wave_laser')).toBe(true);
+      expect(ownsPlan(hangar, 'ricochet')).toBe(true);
+      expect(ownsPlan(hangar, 'magnet')).toBe(true);
+    });
+
     it('never changes the banked balances through consumption', () => {
       const payload = stockedWar();
 
@@ -368,5 +421,57 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         bestScore: payload.bestScore,
       });
     });
+  });
+});
+
+/**
+ * A **drawn** (non-`spread`) starter survives battle-end consumption
+ * (parent AH-0MWW69GDL002OQV6, child AH-0MWWM50OD001K3V9).
+ *
+ * `consumeDeployedShip` protects the war's own starter
+ * (`resolveStarterWeaponId`), not the fixed legacy constant, so a drawn starter
+ * that flew the battle stays owned on both a win and a loss. Both resolvers
+ * above route through the same reducer, so this pins the weapon-set rule
+ * directly for a drawn id.
+ */
+describe('a drawn starter survives consumption (AH-0MWWM50OD001K3V9)', () => {
+  /** The first seed whose draw is neither `spread` nor the bought `ricochet`. */
+  function drawnSeed(): { seed: number; drawn: string } {
+    for (let seed = 0; seed < 512; seed += 1) {
+      const drawn = drawStarterWeaponId(seed);
+      if (drawn !== 'spread' && drawn !== 'ricochet') return { seed, drawn };
+    }
+    throw new Error('no seed draws a distinct starter');
+  }
+
+  it('keeps the drawn starter and spends a bought weapon (win and loss path)', () => {
+    const bought = 'ricochet';
+    const { seed, drawn } = drawnSeed();
+    const payload = createDefaultPayload(seed);
+    payload.hangar.unlockedWeapons = [drawn, bought];
+    payload.hangar.weaponLevels = [
+      { id: drawn as WeaponId, level: 2 },
+      { id: bought, level: 3 },
+    ];
+    payload.hangar.activeLoadout = {
+      startingWeapons: [drawn, bought],
+      modifiers: [],
+    };
+
+    const consumed = consumeDeployedShip(payload.hangar, {
+      hullId: payload.hangar.activeHull,
+      startingWeapons: payload.hangar.activeLoadout.startingWeapons,
+      modifiers: payload.hangar.activeLoadout.modifiers,
+    });
+
+    // The war's drawn starter stays owned (never soft-locked), while the bought
+    // weapon is spent. The post-battle reset still empties the loadout.
+    expect(consumed.unlockedWeapons).toContain(drawn);
+    expect(consumed.unlockedWeapons).not.toContain(bought);
+    expect(consumed.activeLoadout).toEqual({ startingWeapons: [], modifiers: [] });
+    // Both level rows survive: a battle spends ownership only.
+    expect(rowIds(consumed.weaponLevels)).toEqual(
+      expect.arrayContaining([drawn, bought]),
+    );
   });
 });

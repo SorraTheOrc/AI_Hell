@@ -46,9 +46,11 @@ import {
 import {
   buildHangarScreenModel,
   renderHangarScreen,
+  type HangarDetail,
   type HangarScreenModel,
   type HangarScreenRow,
   type HangarScreenView,
+  type HangarSection,
 } from '../hangarWar/hangarScreen';
 
 /** Scene key (== class name, per the gym discovery convention). */
@@ -192,9 +194,38 @@ export class GymHangar extends Phaser.Scene {
     return this.view?.rows ?? [];
   }
 
+  /**
+   * The framed sections the shared renderer drew, in reading order — the same
+   * `{ key, heading, rect }` registry the game publishes, so the gym can never
+   * diverge in panel layout or headings (AH-0MWW5JJLV000SK95).
+   */
+  getSections(): readonly HangarSection[] {
+    return this.view?.sections ?? [];
+  }
+
+  /**
+   * The centre detail panel's current content (the deployment summary here, as
+   * no row is focusable in a read-only render). Delegates to the shared view,
+   * so the gym can only show the model's own detail.
+   */
+  getDetail(): HangarDetail | null {
+    return this.view?.getDetail() ?? null;
+  }
+
   /** The summary lines rendered on screen, in display order. */
   getSummaryLines(): string[] {
     return hangarSummaryLines(this.payload);
+  }
+
+  /**
+   * The detail panel's content for row `key` (a weapon row's centre-panel body,
+   * including its derived current-level facts or next-level delta). Delegates to
+   * the rendered `HangarScreenView` verbatim, so a parity test asserts the same
+   * text the game shows and the gym can never hold a scene-local copy
+   * (parent AH-0MX4WT5LB0015OZG AC8).
+   */
+  getDetailFor(key: string): HangarDetail | null {
+    return this.view?.getDetailFor(key) ?? null;
   }
 
   /** The first visible unlock row (the shared screen's scroll offset). */

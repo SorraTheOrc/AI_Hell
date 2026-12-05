@@ -628,21 +628,22 @@ describe('ring timing: budget verdicts', () => {
  * an accidental recalibration.
  *
  * Re-rated against the derived windows, the regenerated one-level sortie sits
- * ring 1 grind 27.8 min against 30–90 (`within-tolerance`) and ring 2 grind
- * 60.3 min against 60–180 (`in-window`): a window change is a producer ruling,
- * not a re-word of the measurement, so the per-hex pin stays authored and each
- * ruling is re-ruled by its linked rebalancing item (AH-0MWFDQ9EY004NO4X ring
- * 1, AH-0MWFDQCFV007BZE5 ring 2). The figures moved
- * from a retry-dominated 15.4/57.0 min to 23.7/51.7 min when the per-level
- * arena began honouring the wave `shootEnabled` gate and the ring's
+ * ring 1 grind 25.9 min against 30–90 (`within-tolerance`) and ring 2 grind
+ * 55.6 min against 60–180 (`within-tolerance`): a window change is a producer
+ * ruling, not a re-word of the measurement, so the per-hex pin stays authored
+ * and each ruling is re-ruled by its linked rebalancing item
+ * (AH-0MWFDQ9EY004NO4X ring 1, AH-0MWFDQCFV007BZE5 ring 2). The figures were
+ * re-measured to 25.9/55.6 min when the opportunistic-collection change moved
+ * the competent bot's default decisions (AH-0MWXMI93200916Z7); before that
+ * they moved from a retry-dominated 15.4/57.0 min to 23.7/51.7 min when the
+ * per-level arena began honouring the wave `shootEnabled` gate and the ring's
  * capture-progress aggression ramp landed (AH-0MWFDQ9EY004NO4X), ring 1
  * re-measured at 22.6 min when `hex-r1-1` dropped to aggression 1
  * (AH-0MWW28ET2002PNI8 — a mechanical re-measurement, not a budget ruling),
  * and the whole pair moved to 27.8/59.1 min when the arena began modelling the
- * shipped game's kill-drop mineral economy (AH-0MWT5CRJ600382MS: every wreck
- * now pays salvage, so the bot banks far more minerals and clears more of the
- * sortie), then ring 2 crossed into its window at 60.3 min once hostile
- * **absorption** began re-dropping the swallowed count (AH-0MWT5CSF8003CFQF);
+ * shipped game's kill-drop mineral economy (AH-0MWT5CRJ600382MS), then ring 2
+ * crossed into its window at 60.3 min once hostile **absorption** began
+ * re-dropping the swallowed count (AH-0MWT5CSF8003CFQF).
  * `docs/EVALUATION.md` records the regenerated measurements as the evidence.
  */
 describe('ring timing: the design windows are pinned literally', () => {
@@ -775,16 +776,18 @@ describe('ring timing: real arena evidence', () => {
     expect(first.summary.deploymentMinutes.mean).toBeGreaterThan(0);
   }, REAL_ARENA_TIMEOUT_MS);
 
-  it('the one-level MVP grind measures ~27.8 min and sits within-tolerance of the derived 30–90 window (AH-0MWFDQ9EY004NO4X)', () => {
+  it('the one-level MVP grind measures ~25.9 min and sits within-tolerance of the derived 30–90 window (AH-0MWFDQ9EY004NO4X)', () => {
     // One hex, one level, five-wave sortie: the levels 1–3 opening is a
     // no-fire sortie (the per-level arena honours the wave `shootEnabled`
-    // gate), so the weaker hexes are captured and the ring measures 27.8 min —
+    // gate), so the weaker hexes are captured and the ring measures 25.9 min —
     // above the 24-minute tolerance floor of the derived 30–90-minute window
     // (6 × 5–15 per hex), though still short of the window itself. The verdict
     // is pinned against the committed artifact and tracked as the rebalancing
     // item AH-0MWFDQ9EY004NO4X; previously `missed` at 22.6 min, then lifted by
     // the game-faithful kill-drop mineral economy (AH-0MWT5CRJ600382MS), which
-    // pays salvage for every wreck and shortens the wasted firing tail.
+    // pays salvage for every wreck and shortens the wasted firing tail. It was
+    // re-measured to ~25.9 min when the opportunistic-collection change moved
+    // the competent bot's default decisions (AH-0MWXMI93200916Z7).
     const report = simulateRingTiming({
       ringIndex: 1,
       strategy: 'grind',
@@ -798,10 +801,10 @@ describe('ring timing: real arena evidence', () => {
     expect(report.budget.verdict).toBe('within-tolerance');
     expect(report.budget.verdict).toBe(committed.budget.verdict);
     expect(report.budget.withinTolerance).toBe(true);
-    // The real arena still measures the regenerated artifact's numbers: 27.8 min
+    // The real arena still measures the regenerated artifact's numbers: 25.9 min
     // mean on seeds 1–3, still below the derived 30-minute window floor but
     // inside its 24-minute tolerance floor.
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(27.8022, 4);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(25.8548, 4);
     expect(report.summary.totalMinutes.mean).toBeCloseTo(
       committed.summary.totalMinutes.mean,
       6,
@@ -812,15 +815,15 @@ describe('ring timing: real arena evidence', () => {
     expect(report.budget.measuredMinutes).toBeGreaterThan(5);
   }, REAL_ARENA_TIMEOUT_MS);
 
-  it('the 12-hex one-level ring 2 grind measures ~60.3 min and now sits in its derived 60–180 window (AH-0MWFDQCFV007BZE5)', () => {
-    // The same one-level model, twelve hexes: measured ≈ 60.3 min mean (seeds
+  it('the 12-hex one-level ring 2 grind measures ~55.6 min and sits within-tolerance of its derived 60–180 window (AH-0MWFDQCFV007BZE5)', () => {
+    // The same one-level model, twelve hexes: measured ≈ 55.6 min mean (seeds
     // 1–3), the six level-3 hexes captured and the firing tail lost. Against
-    // the derived 60–180-minute window (12 × 5–15 per hex) the total now sits
-    // **inside** the window itself, so the verdict is `in-window` (it was
-    // `within-tolerance` at 59.1 min before hostile mineral absorption began
-    // re-dropping swallowed minerals, AH-0MWT5CSF8003CFQF). It is pinned
-    // against the committed artifact and tracked as the rebalancing item
-    // AH-0MWFDQCFV007BZE5.
+    // the derived 60–180-minute window (12 × 5–15 per hex) the total sits
+    // **below** the window floor but inside its 10 % tolerance, so the verdict
+    // is `within-tolerance` (it was `in-window` at 60.3 min before the
+    // opportunistic-collection change moved the competent bot's default
+    // decisions, AH-0MWXMI93200916Z7). It is pinned against the committed
+    // artifact and tracked as the rebalancing item AH-0MWFDQCFV007BZE5.
     const report = simulateRingTiming({
       ringIndex: 2,
       strategy: 'grind',
@@ -828,16 +831,16 @@ describe('ring timing: real arena evidence', () => {
     });
     const committed = committedGrindReport(2);
     expect(report.runs[0].deployments).toHaveLength(12);
-    expect(report.budget.verdict).toBe('in-window');
+    expect(report.budget.verdict).toBe('within-tolerance');
     expect(report.budget.verdict).toBe(committed.budget.verdict);
     expect(report.budget.withinTolerance).toBe(true);
-    expect(report.budget.withinWindow).toBe(true);
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(60.3336, 4);
+    expect(report.budget.withinWindow).toBe(false);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(55.6148, 4);
     expect(report.summary.totalMinutes.mean).toBeCloseTo(
       committed.summary.totalMinutes.mean,
       6,
     );
-    expect(report.budget.measuredMinutes).toBeGreaterThan(
+    expect(report.budget.measuredMinutes).toBeLessThan(
       RING_TIMING_TARGETS[2].minMinutes,
     );
     expect(report.budget.measuredMinutes).toBeLessThan(
@@ -1112,34 +1115,33 @@ describe('ring timing: committed baseline evidence', () => {
    * moving the verdicts, and each ruling is tracked as its own rebalancing
    * item.
    */
-  it('ring 1 grind: 27.8 min (26.5–29.0) sits within-tolerance of the derived 30–90 min window', () => {
+  it('ring 1 grind: 25.9 min (24.0–27.3) sits within-tolerance of the derived 30–90 min window', () => {
     // Ruled by AH-0MWFDQ9EY004NO4X: the producer refused a window re-word,
     // refused the allowance changes, and asked for the ring's aggression to
     // ramp with in-ring captures plus the wave `shootEnabled` gate to be
-    // honoured. Both landed (15.4 → 23.7 min), then `hex-r1-1` dropped to
-    // aggression 1 (AH-0MWW28ET2002PNI8 → 22.6 min), and the game-faithful
-    // kill-drop mineral economy (AH-0MWT5CRJ600382MS) added salvage for every
-    // wreck: the ring now measures 27.8 min, above the 24-minute tolerance
-    // floor, so the honest verdict is `within-tolerance` rather than `missed`.
-    // The remaining gap to the window floor is the per-hex budget itself (a
-    // measured deployment clears in ~13.6 min against a 5–15-minute authored
-    // unit). Hostile mineral absorption (AH-0MWT5CSF8003CFQF) re-dropped the
-    // swallowed count and narrowed the spread to 26.5–29.0 min.
+    // honoured. The game-faithful kill-drop mineral economy
+    // (AH-0MWT5CRJ600382MS) added salvage for every wreck. The ring measures
+    // 25.9 min, above the 24-minute tolerance floor, so the honest verdict is
+    // `within-tolerance` rather than `missed`; it was re-measured when the
+    // opportunistic-collection change moved the competent bot's default
+    // decisions (AH-0MWXMI93200916Z7). Hostile mineral absorption
+    // (AH-0MWT5CSF8003CFQF) re-dropped the swallowed count and narrowed the
+    // spread to 24.0–27.3 min.
     const report = committedGrindReport(1);
     expect(report.budget.verdict).toBe('within-tolerance');
     expect(report.budget.withinWindow).toBe(false);
     expect(report.budget.withinTolerance).toBe(true);
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(27.8022, 4);
-    expect(report.summary.totalMinutes.min).toBeCloseTo(26.4500, 4);
-    expect(report.summary.totalMinutes.max).toBeCloseTo(29.0283, 4);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(25.8548, 4);
+    expect(report.summary.totalMinutes.min).toBeCloseTo(23.9522, 4);
+    expect(report.summary.totalMinutes.max).toBeCloseTo(27.3278, 4);
     // The derived window (6 × 5–15) and its tolerance are computed, not pinned.
     expect(report.budget.target).toEqual(RING_TIMING_TARGETS[1]);
     expect(report.budget.toleranceMinutes).toBeCloseTo(6, 6);
-    // Δ to the window floor: 27.8022 − 30 = −2.1978 min, inside the 24-minute
+    // Δ to the window floor: 25.8548 − 30 = −4.1452 min, inside the 24-minute
     // tolerance floor.
     expect(
       report.summary.totalMinutes.mean - RING_TIMING_TARGETS[1].minMinutes,
-    ).toBeCloseTo(-2.1978, 4);
+    ).toBeCloseTo(-4.1452, 4);
     // Re-judged through the shipped budget rule, the artifact's measurement is
     // still `within-tolerance`: the verdict is not merely a stored string.
     expect(
@@ -1167,34 +1169,33 @@ describe('ring timing: committed baseline evidence', () => {
     }
   });
 
-  it('ring 2 grind: 60.3 min (52.9–69.7) is now in-window of the derived 60–180 min window', () => {
-    // Tracked for its own producer ruling by AH-0MWFDQCFV007BZE5. Re-measured
-    // with ring 1's ruling (the wave `shootEnabled` gate and the ring's
-    // capture-progress ramp): 57.0 → 51.7 min; then the game-faithful kill-drop
-    // mineral economy (AH-0MWT5CRJ600382MS) lifted it to 59.1 min — inside the
-    // window's 48-minute tolerance floor, still short of the window itself.
-    // Hostile mineral absorption (AH-0MWT5CSF8003CFQF) then re-dropped the
-    // swallowed count and pushed the ring to 60.3 min, just inside the
-    // 60-minute window floor.
+  it('ring 2 grind: 55.6 min (54.2–57.1) sits within-tolerance of the derived 60–180 min window', () => {
+    // Tracked for its own producer ruling by AH-0MWFDQCFV007BZE5. The
+    // game-faithful kill-drop mineral economy (AH-0MWT5CRJ600382MS) and
+    // hostile absorption (AH-0MWT5CSF8003CFQF) lifted the ring into its window
+    // at 60.3 min; the opportunistic-collection change
+    // (AH-0MWXMI93200916Z7) then moved the competent bot's default decisions
+    // and re-measured it to 55.6 min, below the 60-minute floor but inside the
+    // 12-minute tolerance.
     const report = committedGrindReport(2);
-    expect(report.budget.verdict).toBe('in-window');
-    expect(report.budget.withinWindow).toBe(true);
+    expect(report.budget.verdict).toBe('within-tolerance');
+    expect(report.budget.withinWindow).toBe(false);
     expect(report.budget.withinTolerance).toBe(true);
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(60.3336, 4);
-    expect(report.summary.totalMinutes.min).toBeCloseTo(52.9242, 4);
-    expect(report.summary.totalMinutes.max).toBeCloseTo(69.7222, 4);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(55.6148, 4);
+    expect(report.summary.totalMinutes.min).toBeCloseTo(54.1581, 4);
+    expect(report.summary.totalMinutes.max).toBeCloseTo(57.0919, 4);
     expect(report.budget.target).toEqual(RING_TIMING_TARGETS[2]);
     expect(report.budget.toleranceMinutes).toBeCloseTo(12, 6);
-    // Δ to the window floor: 60.3336 − 60 = +0.3336 min — now above the floor,
-    // so the total is `in-window` (computed from the producer's per-hex budget
-    // rather than authored).
+    // Δ to the window floor: 55.6148 − 60 = −4.3852 min — below the floor, so
+    // the total is `within-tolerance` (computed from the producer's per-hex
+    // budget rather than authored).
     expect(
       report.summary.totalMinutes.mean - RING_TIMING_TARGETS[2].minMinutes,
-    ).toBeCloseTo(0.3336, 4);
+    ).toBeCloseTo(-4.3852, 4);
     expect(
       evaluateRingTimingBudget(2, 'grind', report.summary.totalMinutes.mean)
         .verdict,
-    ).toBe('in-window');
+    ).toBe('within-tolerance');
     for (const run of report.runs) {
       expect(
         run.deploymentMinutes +
@@ -1216,12 +1217,11 @@ describe('ring timing: committed baseline evidence', () => {
     // The docs' "Per-deployment (mean)" column and § Session shape split are
     // restated from the artifact's measured deployment length; pin those means
     // here so a re-measurement that moves them fails the docs guard instead of
-    // letting prose silently drift. Ring 2 grind 28.6157 and ring 1 grind
-    // 13.5925 are the values whose 2-dp forms the docs quote (28.62 / 13.59);
-    // the rush lines quote 0.21 / 0.48. (The pair last moved with hostile
-    // mineral absorption, AH-0MWT5CSF8003CFQF.)
+    // letting prose silently drift. The values were re-measured when the
+    // opportunistic-collection change moved the competent bot's default
+    // decisions (AH-0MWXMI93200916Z7).
     expect(committedReport(1, 'grind').summary.deploymentMinutes.mean).toBeCloseTo(
-      13.5925,
+      12.5731,
       4,
     );
     expect(committedReport(1, 'rush').summary.deploymentMinutes.mean).toBeCloseTo(
@@ -1229,22 +1229,22 @@ describe('ring timing: committed baseline evidence', () => {
       4,
     );
     expect(committedReport(2, 'grind').summary.deploymentMinutes.mean).toBeCloseTo(
-      28.6157,
+      26.2490,
       4,
     );
     expect(committedReport(2, 'rush').summary.deploymentMinutes.mean).toBeCloseTo(
-      0.4823,
+      0.4281,
       4,
     );
     // Ring 2 grind's split, stated term by term, sums to the measured total:
-    // 28.6157 measured deployments + 24 modelled between-sortie visits +
-    // 7.7179 modelled retries + 0.0 re-capture = 60.3336 min. The retry term
+    // 26.2490 measured deployments + 24 modelled between-sortie visits +
+    // 5.3658 modelled retries + 0.0 re-capture = 55.6148 min. The retry term
     // is the lost half of the ring (six losses), not the whole set.
     const ring2 = committedReport(2, 'grind');
     const retryMean =
       ring2.runs.reduce((sum, run) => sum + run.retryMinutes, 0) /
       ring2.runs.length;
-    expect(retryMean).toBeCloseTo(7.7179, 4);
+    expect(retryMean).toBeCloseTo(5.3658, 4);
     expect(
       ring2.summary.deploymentMinutes.mean + retryMean + 24,
     ).toBeCloseTo(ring2.summary.totalMinutes.mean, 3);
@@ -1425,14 +1425,15 @@ describe('one-level income baseline evidence (AH-0MWCOWTOR00994NA)', () => {
     // The game-faithful kill-drop mineral economy (AH-0MWT5CRJ600382MS) lifted
     // per-deployment minerals past the parent's 9.0 / 6.0 target; hostile
     // mineral absorption (AH-0MWT5CSF8003CFQF) then re-dropped the swallowed
-    // count, so a captured sortie banks ~123–131 minerals at its mini-boss
-    // checkpoint (was 11.67 / 6.11 on the fixed 18-point field) and the grind
-    // line's mean is ~61–66 on both rings. The before-figures are 5.83 / 3.06
-    // per deployment.
-    expect(r1g.mineralsPerDeployment).toBeCloseTo(61.2778, 4);
-    expect(r2g.mineralsPerDeployment).toBeCloseTo(65.5556, 4);
-    expect(r1g.mineralsPerCapturedDeployment).toBeCloseTo(122.5556, 4);
-    expect(r2g.mineralsPerCapturedDeployment).toBeCloseTo(131.1111, 4);
+    // count. The opportunistic-collection change (AH-0MWXMI93200916Z7) moved
+    // the competent bot's default decisions again and re-measured the pair: a
+    // captured sortie banks ~126–127 minerals at its mini-boss checkpoint and
+    // the grind line's mean is ~63 on both rings. The before-figures are
+    // 5.83 / 3.06 per deployment.
+    expect(r1g.mineralsPerDeployment).toBeCloseTo(63.7222, 4);
+    expect(r2g.mineralsPerDeployment).toBeCloseTo(63.0833, 4);
+    expect(r1g.mineralsPerCapturedDeployment).toBeCloseTo(127.4444, 4);
+    expect(r2g.mineralsPerCapturedDeployment).toBeCloseTo(126.1667, 4);
     // The rush line (one weapon hex per ring) banks nothing: its sorties are
     // the ring's hardest and the bot loses them — recorded, not assumed.
     expect(line(1, 'rush').income.captured).toBe(0);
@@ -1495,6 +1496,137 @@ describe('ring timing: report rendering', () => {
     expect(report.runs[0].salvageBanked).toBe(3 * 18);
     expect(report.summary.salvageCores.mean).toBe(3);
     expect(formatRingTimingReport(report)).toContain('3.0 cores');
+  });
+
+  /**
+   * A fake runner whose riskiness differs **per seed**, so the same ring
+   * measures different retry totals across seeds 1–3 — the population whose
+   * aggregate the report must render (AH-0MWGVXB95002W7KI).
+   *
+   * Below `riskyFromBySeed[seed]` a deployment is a 300-second capture; at or
+   * above it a 30-second loss. Each loss is replayed at its own measured
+   * length, so `retryMinutes` is losses × 0.5 min, and `retakeMinutes` scales
+   * with the line's measured mean deployment.
+   */
+  function seedVaryingRunner(
+    riskyFromBySeed: Readonly<Record<number, number>>,
+  ): RingDeploymentRunner {
+    return (request) => {
+      const riskyFrom =
+        riskyFromBySeed[request.seed] ?? Number.POSITIVE_INFINITY;
+      return request.aggression >= riskyFrom
+        ? { seconds: 30, captured: false, minerals: 5, hits: 3 }
+        : { seconds: 300, captured: true, minerals: 18, hits: 0 };
+    };
+  }
+
+  /**
+   * **GREEN-AFTER (AH-0MWGVXB95002W7KI, fixed by AH-0MWGVXJ5V008QV50).**
+   * These cases pin the multi-seed population contract of
+   * `formatRingTimingReport`: every metric line describes the seed set, never
+   * `report.runs[0]` (seed 1). They were authored under Vitest's `it.fails`
+   * (the repo's red-before/green-after convention) while the three per-run
+   * lines still rendered from `report.runs[0]`; the implement sibling now
+   * reads the summary aggregates, so this describe block is plain `it`.
+   *
+   * The seed-varying runner makes each seed's retry total differ, which is
+   * what turns the population mixing back into a visible red assertion: on
+   * the grind line seed 1 loses one deployment (0.5 min retried), seed 2
+   * three (1.5 min) and seed 3 five (2.5 min) — the mean is 1.5 min while
+   * `runs[0]` holds 0.5 min.
+   */
+  it(
+    'renders the retries line from the seed-set mean, never seed 1’s sample',
+    () => {
+      const report = simulateRingTiming({
+        ringIndex: 1,
+        strategy: 'grind',
+        seeds: [1, 2, 3],
+        hexes: modelRing(),
+        runDeployment: seedVaryingRunner({ 1: 6, 2: 3, 3: 2 }),
+      });
+      // The seed-varying runner really made the retry totals differ:
+      // 0.5 / 1.5 / 2.5 min, mean 1.5 min — seed 1's 0.5 min is not the
+      // seed-set figure.
+      expect(report.runs.map((run) => run.retryMinutes)).toEqual([
+        0.5,
+        1.5,
+        2.5,
+      ]);
+      const text = formatRingTimingReport(report);
+      expect(text).toMatch(/retries\s+1\.5 min/);
+      expect(text).not.toMatch(/retries\s+0\.5 min/);
+    },
+  );
+
+  it(
+    'renders the exposed re-capture line from the seed-set mean, never seed 1’s sample',
+    () => {
+      const report = simulateRingTiming({
+        ringIndex: 1,
+        strategy: 'rush',
+        seeds: [1, 2, 3],
+        hexes: modelRing(),
+        retakeChancePercent: 50,
+        runDeployment: seedVaryingRunner({
+          1: 6,
+          2: Number.POSITIVE_INFINITY,
+          3: Number.POSITIVE_INFINITY,
+        }),
+      });
+      // The rush line plays only the weapon hex (aggression 6): seed 1 loses
+      // it (0.5-min measured deployment → 6.25 min re-capture), seeds 2–3
+      // capture it (5.0 min → 17.5 min); the mean is 13.75 min → renders
+      // "13.8 min", while runs[0] holds 6.25 min → "6.3 min".
+      expect(report.runs.map((run) => run.retakeMinutes)).toEqual([
+        6.25,
+        17.5,
+        17.5,
+      ]);
+      const text = formatRingTimingReport(report);
+      expect(text).toMatch(/exposed re-capture\s+13\.8 min/);
+      expect(text).not.toMatch(/exposed re-capture\s+6\.3 min/);
+    },
+  );
+
+  it('keeps the between-sorties line on the aggregate (a seed-invariant 12.0 min)', () => {
+    // The flat 2-minute visit per deployment is seed-invariant, so on this
+    // ring the multi-seed mean coincides with every seed's value — the line
+    // cannot distinguish populations, but it pins the aggregate contract:
+    // after the implement sibling the rendered value comes from the
+    // summary's betweenSortieMinutes mean, never `report.runs[0]`.
+    const report = simulateRingTiming({
+      ringIndex: 1,
+      strategy: 'grind',
+      seeds: [1, 2, 3],
+      hexes: modelRing(),
+      runDeployment: seedVaryingRunner({ 1: 6, 2: 3, 3: 2 }),
+    });
+    expect(report.runs.map((run) => run.betweenSortieMinutes)).toEqual([
+      12,
+      12,
+      12,
+    ]);
+    expect(formatRingTimingReport(report)).toMatch(
+      /between sorties\s+12\.0 min/,
+    );
+  });
+
+  it('a single-seed report still renders that seed’s sole figures under the `seed 1` header', () => {
+    // Single-seed means are the seed's own figures by identity: with the same
+    // seed-varying runner the retries line shows seed 1's 0.5 min (its only
+    // measurement), not an aggregate of several.
+    const report = simulateRingTiming({
+      ringIndex: 1,
+      strategy: 'grind',
+      seeds: [1],
+      hexes: modelRing(),
+      runDeployment: seedVaryingRunner({ 1: 6 }),
+    });
+    const text = formatRingTimingReport(report);
+    expect(text).toContain('Ring 1 · grind · seed 1');
+    expect(text).toMatch(/retries\s+0\.5 min/);
+    expect(text).toMatch(/between sorties\s+12\.0 min/);
   });
 });
 
@@ -1583,11 +1715,31 @@ describe('ring timing: the unlock pace (AH-0MWCOWTOR00994NA)', () => {
     // report measures every buyable entry, not the attract bot's choice.
     'bomb',
     'magnet',
-    // The purchasable weapon rows are derived and appended after the authored
-    // set (AH-0MWWI3KIO001DY5C); grant-only derived weapons are not buyable.
+    // The derived weapon rows (AH-0MWWI3KIO001DY5C) are appended after the
+    // authored set in `WEAPON_CATALOGUE` order. Every non-excluded weapon is
+    // buyable since the producer's price ladder (AH-0MWWMIKCA0068VOT); the free
+    // legacy starter `spread` is the only zero-price row and is never measured.
+    'dual',
+    'rapid',
     'wave_laser',
     'ricochet',
     'cluster',
+    'options',
+    'nova',
+    'mortar',
+    'arc',
+    'rear_guard',
+    'broadside',
+    'railgun',
+    'shard_swarm',
+    'heavy_slug',
+    // The three weapon-evolution unlocks (AH-0MX4WTJVP009TPT5) are appended
+    // after the weapon rows in `WEAPON_PAIRINGS` order. The pace report
+    // measures every buyable entry, so the fusions appear whether or not their
+    // half gate is met yet.
+    'chain_ricochet',
+    'cluster_barrage',
+    'fan_escort',
   ];
 
   it('derives deployments-to-afford from both currency bounds', () => {
@@ -1632,6 +1784,12 @@ describe('ring timing: the unlock pace (AH-0MWCOWTOR00994NA)', () => {
     expect(byId.get('bomb')!.price).toEqual({ minerals: 130, cores: 1 });
     expect(byId.get('magnet')!.deploymentsToAfford).toBe(23);
     expect(byId.get('magnet')!.minRing).toBe(2);
+    // The eleven promoted ladder rows (AH-0MWWMIKCA0068VOT) gain explicit
+    // rows: `dual` (100/1) → 100/9 → 12 deployments; `rapid` (110/2) → 13
+    // (cores are the cheaper bound: 4); `arc` (250/3) → 28 (cores: 6).
+    expect(byId.get('dual')!.deploymentsToAfford).toBe(12);
+    expect(byId.get('rapid')!.deploymentsToAfford).toBe(13);
+    expect(byId.get('arc')!.deploymentsToAfford).toBe(28);
   });
 
   it('reports an infinite pace for a line that banks nothing', () => {
@@ -1734,7 +1892,13 @@ describe('ring timing: the one-level deployment model', () => {
     'a per-level deployment measures its level_cleared tick — one tick exactly, never the run length or won',
     () => {
       const dt = DEFAULT_RING_TIMING_DT;
-      const ticks = RING_DEPLOYMENT_TICKS;
+      // This test pins the *event seam* (when `level_cleared` is emitted), not
+      // the deployment's duration, so it gets a generous window: the
+      // opportunistic-collection change made the bot spend longer clearing
+      // level 1 with no enemy fire (AH-0MWXMI93200916Z7), and 18 000 ticks was
+      // no longer enough. The ring-timing harness's own deployment budget is
+      // unchanged.
+      const ticks = RING_DEPLOYMENT_TICKS * 3;
       const seed = 11;
       const level = 1;
 
@@ -1758,8 +1922,9 @@ describe('ring timing: the one-level deployment model', () => {
       // (`level_cleared` with its tick) for a fixed seed instead of leaving it
       // hostage to the bot's survival. The armed ring-2 entry loadout (five
       // lives, three weapons) is what a measured deployment actually launches
-      // with (AH-0MW9QA2YC009PSF5). Measured: seed 11 clears level 1 at tick
-      // 12 334 inside the 18 000-tick window.
+      // with (AH-0MW9QA2YC009PSF5). The window is generous (three times the
+      // deployment budget) so the seam is pinned regardless of how long the
+      // opportunistic-collection bot takes to clear the no-fire sortie.
       const noFireBalance = {
         ...loadBalanceConfig(),
         enemies: loadBalanceConfig().enemies.map((enemy) => ({
@@ -1816,7 +1981,7 @@ describe('ring timing: the one-level deployment model', () => {
       expect(cleared!.tick).toBe(finalWaveCleared!.tick);
       expect(cleared!.tick).toBe(lastKill!.tick + 1);
       // The run keeps simulating past the clear to `config.ticks`, so the run
-      // length (here 300 s) is not the deployment's length.
+      // length (here 900 s) is not the deployment's length.
       expect(arena.ticksSimulated).toBeGreaterThan(cleared!.tick);
       expect(arena.ticksSimulated).toBe(ticks);
 
@@ -1831,12 +1996,13 @@ describe('ring timing: the one-level deployment model', () => {
         loadout: armedLoadout,
       });
       // A cleared sortie is captured, and its duration is the clear tick × dt:
-      // the deployment ends at the clear, not at the 300 s run window. (This
+      // the deployment ends at the clear, not at the 900 s run window. (This
       // pair was the red witness while the runner still played the campaign
       // slice; the one-level runner turns it green, AH-0MWCQ4FWN009J9DM.)
       expect(result.captured).toBe(true);
       expect(result.seconds).toBeLessThan(ticks * dt);
     },
+    REAL_ARENA_TIMEOUT_MS,
   );
 
   it(

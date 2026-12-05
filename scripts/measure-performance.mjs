@@ -224,6 +224,10 @@ export async function measurePerformance(options, deps = {}) {
       logLevel: 'warn',
       cacheDir,
       server: {
+        // Bind IPv4 loopback explicitly: Vite's default `localhost` resolves to
+        // IPv6 `::1` first on Windows, but `baseUrl` below dials `127.0.0.1`,
+        // which would otherwise be refused (ERR_CONNECTION_REFUSED).
+        host: '127.0.0.1',
         port: options.port,
         strictPort: false,
         open: false,

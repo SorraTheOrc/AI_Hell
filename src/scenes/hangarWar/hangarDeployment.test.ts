@@ -16,7 +16,8 @@ import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 import { MAX_PERMANENT_LEVEL } from '../../core/hangarWar/hangarEconomy';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
-import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
+import { drawStarterWeaponId } from '../../core/hangarWar/starterWeapon';
+import { HANGAR_CATALOGUE, type HangarEntry } from '../../data/hangarCatalogue';
 import { purchaseHangarEntry } from './hangarScreen';
 import {
   buyHangarUpgrade,
@@ -45,6 +46,25 @@ function clone(payload: HangarWarPayload): HangarWarPayload {
 }
 
 /**
+ * The `src/core/hangarWar/starterWeapon.ts` draw this deployment pin needs
+ * (AH-0MWWM4YSH00078CI, test-first). The module does not exist yet; the
+ * non-literal dynamic import keeps `tsc` from resolving it while absent.
+ */
+interface StarterWeaponContract {
+  drawStarterWeaponId(
+    seed: number,
+    catalogue?: readonly HangarEntry[],
+  ): string;
+}
+
+const STARTER_WEAPON_MODULE = '../../core/hangarWar/starterWeapon';
+
+/** Loads the module under test; throws (⇒ expected red) on pre-change HEAD. */
+async function starterWeapon(): Promise<StarterWeaponContract> {
+  return (await import(STARTER_WEAPON_MODULE)) as StarterWeaponContract;
+}
+
+/**
  * A war with a fielded fleet (hull-2 + plating, two starting weapons) and two
  * unheld hexes of different aggression, so every resolution rule is exercised.
  */
@@ -56,6 +76,8 @@ function fieldedPayload(): HangarWarPayload {
       ...payload.hangar,
       unlockedHulls: ['hull-1', 'hull-2'],
       unlockedWeapons: ['spread', 'wave_laser'],
+      // The bought wave laser's plan (parent AH-0MX6S3ZQ1009CRMS).
+      ownedPlans: { weapons: ['wave_laser'], powerUps: [] },
       ownedModifiers: ['hardened_plating'],
       activeHull: 'hull-2',
       activeLoadout: {
@@ -165,9 +187,9 @@ describe('buildHangarDeployment (AH-0MVUXC2DD003HN0I)', () => {
     expect(deployment.hullId).toBe('hull-1');
     expect(deployment.startingLives).toBe(3);
     expect(deployment.speedMultiplier).toBe(1);
-    // AH-0MVZJ6V1J001DA9D: the default loadout carries no extra weapon; the run
-    // starts with only the ship's permanent cannon.
-    expect(deployment.startingWeapons).toEqual([]);
+    // Parent AH-0MWW69GDL002OQV6: a fresh war auto-equips its seed-drawn
+    // starter, so the first deployment flies that ring-1 weapon at no cost.
+    expect(deployment.startingWeapons).toEqual([drawStarterWeaponId(7)]);
     expect(deployment.modifiers).toEqual([]);
   });
 
@@ -385,7 +407,11 @@ describe('applyHangarWarDeployment (AH-0MVUXC2DD003HN0I)', () => {
   });
 
   it('equips nothing for an empty loadout, so the run keeps only the cannon', () => {
-    const deployment = buildHangarDeployment(createDefaultPayload(7));
+    // Model the legacy / post-battle-reset state: the starter is owned but the
+    // loadout is empty, which stays a legal deployment (AH-0MVZJ6V1J001DA9D).
+    const payload = createDefaultPayload(7);
+    payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
+    const deployment = buildHangarDeployment(payload);
     const setStartingLives = vi.fn();
     const equipWeapon = vi.fn();
     const applyWeapon = vi.fn();
@@ -901,5 +927,112 @@ describe('hangar deployment — power-up ownership (AH-0MWKT12BT001106T, red-fir
       [powerUpId, true],
       [powerUpId, true],
     ]);
+  });
+});
+
+/**
+ * Randomised starter weapon — first-deployment pin
+ * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ *
+ * A fresh war auto-equips the seed's drawn starter (`createDefaultPayload`),
+ * so the very first deployment must carry it as a starting weapon. This pins
+ * the end-to-end seam the sibling implementation item
+ * **AH-0MWWM4ZQE0069NB5** must satisfy; `it.fails` keeps the suite green on
+ * pre-change HEAD (where a fresh payload's loadout is empty) and the
+ * implementation item flips it back to a plain `it`.
+ */
+describe('buildHangarDeployment — the randomised starter (test-first contract)', () => {
+  it("carries the fresh payload's drawn starter into the first deployment", async () => {
+    const { drawStarterWeaponId } = await starterWeapon();
+    for (const seed of [0, 7, 42, 1234]) {
+      const payload = createDefaultPayload(seed);
+      const starterId = drawStarterWeaponId(seed);
+      expect(
+        buildHangarDeployment(payload).startingWeapons,
+        `seed ${seed}`,
+      ).toEqual([starterId]);
+    }
+  });
+});
+
+/**
+ * Bought evolutions travel with the deployment (AH-0MX4WTJVP009TPT5 AC1).
+ *
+ * The hangar's `unlockedEvolutions` is the only source of the run's purchase
+ * permission: a deployment carries it, a launch payload without it grants
+ * nothing, and the player seam receives exactly the bought ids.
+ */
+describe('hangar deployment bought evolutions (AH-0MX4WTJVP009TPT5)', () => {
+  /** A payload with `unlockedEvolutions` overridden. */
+  function payloadBought(bought: string[] | undefined): HangarWarPayload {
+    const payload = fieldedPayload();
+    if (bought === undefined) {
+      delete (payload.hangar as { unlockedEvolutions?: string[] })
+        .unlockedEvolutions;
+    } else {
+      payload.hangar.unlockedEvolutions = bought;
+    }
+    return payload;
+  }
+
+  it('carries the bought set from the hangar into the deployment', () => {
+    const deployment = buildHangarDeployment(
+      payloadBought(['chain_ricochet', 'fan_escort']),
+    );
+    expect(deployment.evolutions).toEqual(['chain_ricochet', 'fan_escort']);
+  });
+
+  it('carries nothing for a save written before evolutions were purchasable', () => {
+    expect(buildHangarDeployment(payloadBought(undefined)).evolutions).toEqual(
+      [],
+    );
+    expect(buildHangarDeployment(payloadBought([])).evolutions).toEqual([]);
+  });
+
+  it('drops an unknown evolved id from launch data (defensive parsing)', () => {
+    const deployment = buildHangarDeployment(
+      payloadBought(['chain_ricochet', 'not_a_fusion']),
+    );
+    const read = readHangarWarDeployment(
+      JSON.parse(JSON.stringify(deployment)),
+    )!;
+    expect(read.evolutions).toEqual(['chain_ricochet']);
+
+    const forged = {
+      ...JSON.parse(JSON.stringify(deployment)),
+      evolutions: ['not_a_fusion', 42, null, '  '],
+    };
+    expect(readHangarWarDeployment(forged)!.evolutions).toEqual([]);
+    // A launch payload with no field at all reads as nothing bought.
+    const missing = { ...JSON.parse(JSON.stringify(deployment)) };
+    delete missing.evolutions;
+    expect(readHangarWarDeployment(missing)!.evolutions).toEqual([]);
+  });
+
+  it('grants the bought evolutions to the player through the shared seam', () => {
+    const deployment = buildHangarDeployment(
+      payloadBought(['chain_ricochet', 'fan_escort']),
+    );
+    const grantPurchasedEvolutions = vi.fn();
+    applyHangarWarDeployment(
+      {
+        getPlayer: () => ({
+          equipWeapon: vi.fn(),
+          grantPurchasedEvolutions,
+        }),
+      },
+      deployment,
+    );
+    expect(grantPurchasedEvolutions).toHaveBeenCalledWith([
+      'chain_ricochet',
+      'fan_escort',
+    ]);
+  });
+
+  it('stays total for a player without the evolution seam', () => {
+    const deployment = buildHangarDeployment(payloadBought(['chain_ricochet']));
+    expect(() =>
+      applyHangarWarDeployment({ getPlayer: () => ({ equipWeapon: vi.fn() }) }, deployment),
+    ).not.toThrow();
   });
 });

@@ -13,16 +13,20 @@ import {
   BOT_WORLD_TUNABLES,
   BotWorldModel,
   buildBotWorld,
+  buildPulseHazard,
+  computeThreatPressure,
   predictIncomingFire,
 } from './worldModel';
 import {
   bullet,
   enemy,
+  boss,
   makeSnapshot,
   makeThrusterSnapshot,
   DEFAULT_THRUSTER_CONFIG,
   mineral,
 } from './testFixtures';
+import { COMPETENT_BOT_CONTENT } from './competent/content';
 import { enemyHazardKey, trackHazardVelocities } from './hazardVelocity';
 import { createBotMemory } from './memory';
 
@@ -144,6 +148,111 @@ describe('buildBotWorld', () => {
     // No re-derivation: the decision layer receives the exact snapshot player.
     expect(world.player).toEqual(snapshot.player);
     expect(world.player!.thruster).toEqual(DEFAULT_THRUSTER_CONFIG);
+  });
+});
+
+/**
+ * Enemy threat pressure (AH-0MWXMI93200916Z7 · AC3).
+ *
+ * The signal is a content-`threat`-weighted count of the live screen (plus a
+ * boss term), independent of the wave clock. These cases pin the empty screen,
+ * neutral and strong archetypes, the boss term, saturation/monotonicity, the
+ * asteroid partition and wave independence.
+ */
+describe('threat pressure (AH-0MWXMI93200916Z7)', () => {
+  const player = { x: 480, y: 270, vx: 0, vy: 0 };
+  const content = COMPETENT_BOT_CONTENT;
+  const worldOf = (enemies = [] as ReturnType<typeof enemy>[], extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+    buildBotWorld(
+      makeSnapshot({ player, enemies, ...extra }),
+      undefined,
+      content,
+    );
+
+  it('is zero on an empty screen', () => {
+    expect(worldOf().threatPressure).toBe(0);
+  });
+
+  it('rises with neutral-threat enemies up to saturation', () => {
+    const one = worldOf([enemy(200, 200, 'scout')]).threatPressure;
+    const two = worldOf([
+      enemy(200, 200, 'scout'),
+      enemy(300, 200, 'scout'),
+    ]).threatPressure;
+    const four = worldOf([
+      enemy(200, 200, 'scout'),
+      enemy(300, 200, 'scout'),
+      enemy(400, 200, 'scout'),
+      enemy(500, 200, 'scout'),
+    ]).threatPressure;
+    expect(one).toBeCloseTo(1 / 6);
+    expect(two).toBeCloseTo(2 / 6);
+    expect(four).toBeCloseTo(4 / 6);
+    expect(one).toBeLessThan(two);
+    expect(two).toBeLessThan(four);
+  });
+
+  it('weighs strong archetypes above neutral ones at equal count', () => {
+    const scouts = worldOf([
+      enemy(200, 200, 'scout'),
+      enemy(300, 200, 'scout'),
+    ]).threatPressure;
+    const tanks = worldOf([
+      enemy(200, 200, 'tank'),
+      enemy(300, 200, 'tank'),
+    ]).threatPressure;
+    // tank threat 1.4, scout threat 1.0 (COMPETENT_BOT_CONTENT).
+    expect(tanks).toBeGreaterThan(scouts);
+  });
+
+  it('saturates rather than exceeding 1 for a heavy screen', () => {
+    const tanks = Array.from({ length: 10 }, (_, i) =>
+      enemy(100 + i * 20, 200, 'tank'),
+    );
+    expect(worldOf(tanks).threatPressure).toBe(1);
+  });
+
+  it('adds a live boss as its own term and ignores a dead one', () => {
+    const live = worldOf([], { boss: { x: 480, y: 100, alive: true, phase: 1 } });
+    const dead = worldOf([], { boss: { x: 480, y: 100, alive: false, phase: 1 } });
+    expect(live.threatPressure).toBe(1);
+    expect(dead.threatPressure).toBe(0);
+  });
+
+  it('excludes asteroids from the threat-weighted screen', () => {
+    const asteroids = Array.from({ length: 6 }, (_, i) =>
+      enemy(100 + i * 20, 200, 'asteroid'),
+    );
+    expect(worldOf(asteroids).threatPressure).toBe(0);
+  });
+
+  it('is independent of the wave clock', () => {
+    const enemies = [enemy(200, 200, 'scout'), enemy(300, 200, 'scout')];
+    const early = worldOf(enemies, {
+      wave: { active: true, timeRemaining: 100, timeLimit: 100 },
+    });
+    const late = worldOf(enemies, {
+      wave: { active: true, timeRemaining: 5, timeLimit: 100 },
+    });
+    expect(early.threatPressure).toBeCloseTo(late.threatPressure);
+    expect(late.wavePressure).toBeGreaterThan(early.wavePressure);
+  });
+
+  it('is a pure function of its inputs', () => {
+    const enemies = [enemy(200, 200, 'diver')];
+    const a = computeThreatPressure(
+      enemies,
+      null,
+      content,
+      BOT_WORLD_TUNABLES,
+    );
+    const b = computeThreatPressure(
+      enemies,
+      null,
+      content,
+      BOT_WORLD_TUNABLES,
+    );
+    expect(a).toBe(b);
   });
 });
 
@@ -399,5 +508,97 @@ describe('hazard curvature (AH-0MWM0C7ZR001YJRE · AC3)', () => {
       trackHazardVelocities(memory, snapshot, 1 / 60),
     );
     expect(stationary.hazards[0].curvature).toBe(0);
+  });
+});
+
+// ── Boss pulse-ring hazard (AH-0MX2HTNV3004IKEV · AC3) ─────────────
+
+describe('boss pulse-ring hazard (AH-0MX2HTNV3004IKEV AC3)', () => {
+  const PLAYER = { x: 480, y: 270, vx: 0, vy: 0 };
+  const HORIZON = BOT_WORLD_TUNABLES.horizon;
+
+  /** A snapshot with a live boss carrying the supplied pulse ring. */
+  function pulseSnapshot(pulse: {
+    x: number;
+    y: number;
+    radius: number;
+    speed: number;
+    harmful: boolean;
+  }, bossPhase = 3) {
+    return makeSnapshot({
+      player: PLAYER,
+      boss: { ...boss(pulse.x, pulse.y, bossPhase), pulse },
+    });
+  }
+
+  it('returns null when no pulse wave is in flight', () => {
+    const world = buildBotWorld(
+      makeSnapshot({ player: PLAYER, boss: boss(680, 270) }),
+    );
+    expect(world.pulse).toBeNull();
+  });
+
+  it('classifies a harmful ring crossing the ship as threatening', () => {
+    // Centre 100 px left of the ship, radius 90 growing at 300 px/s: the front
+    // reaches the ship in ~0.033 s, well inside the look-ahead horizon.
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 380, y: 270, radius: 90, speed: 300, harmful: true }),
+    );
+    expect(world.pulse).not.toBeNull();
+    expect(world.pulse!.outside).toBe(true);
+    expect(world.pulse!.threatens).toBe(true);
+    expect(world.pulse!.timeToFront).toBeCloseTo((100 - 90) / 300, 6);
+  });
+
+  it('classifies the same crossing ring as harmless when the flag is off (shipped visual-only ring)', () => {
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 380, y: 270, radius: 90, speed: 300, harmful: false }),
+    );
+    expect(world.pulse).not.toBeNull();
+    expect(world.pulse!.harmful).toBe(false);
+    expect(world.pulse!.threatens).toBe(false);
+  });
+
+  it('does not threaten a ring the ship is already inside', () => {
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 380, y: 270, radius: 150, speed: 300, harmful: true }),
+    );
+    expect(world.pulse!.outside).toBe(false);
+    expect(world.pulse!.threatens).toBe(false);
+  });
+
+  it('does not threaten a harmful front beyond the look-ahead horizon', () => {
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 10, y: 270, radius: 50, speed: 300, harmful: true }),
+    );
+    expect(world.pulse!.timeToFront).toBeGreaterThan(HORIZON);
+    expect(world.pulse!.threatens).toBe(false);
+  });
+
+  it('carries the centre, radius and growth on the classified hazard', () => {
+    const world = buildBotWorld(
+      pulseSnapshot({ x: 400, y: 250, radius: 60, speed: 220, harmful: true }),
+    );
+    expect(world.pulse).toMatchObject({
+      x: 400,
+      y: 250,
+      radius: 60,
+      speed: 220,
+      harmful: true,
+    });
+  });
+
+  it('is a pure function of the snapshot and tunables', () => {
+    const snapshot = pulseSnapshot({
+      x: 380,
+      y: 270,
+      radius: 90,
+      speed: 300,
+      harmful: true,
+    });
+    expect(buildPulseHazard(snapshot, BOT_WORLD_TUNABLES)).toEqual(
+      buildPulseHazard(snapshot, BOT_WORLD_TUNABLES),
+    );
+    expect(buildPulseHazard(makeSnapshot({ player: PLAYER }), BOT_WORLD_TUNABLES)).toBeNull();
   });
 });

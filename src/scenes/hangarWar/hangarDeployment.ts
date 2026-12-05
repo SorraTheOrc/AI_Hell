@@ -76,6 +76,10 @@ import {
   type HullDefinition,
 } from '../../data/hangarCatalogue';
 import type { WeaponId } from '../../utils/weapons';
+import {
+  EVOLVED_WEAPON_IDS,
+  type EvolvedWeaponId,
+} from '../../utils/weaponEvolutions';
 
 /** The launch-data tag a hangar-war deployment carries. */
 export const HANGAR_WAR_DEPLOYMENT_KIND = 'hangar-war';
@@ -182,6 +186,16 @@ export interface HangarWarDeployment {
   }[];
   /** Permanent modifier ids applied to this deployment. */
   readonly modifiers: readonly string[];
+  /**
+   * The **bought weapon evolutions** the deployment unlocks for the run
+   * (AH-0MX4WTJVP009TPT5 AC1/AC5).
+   *
+   * The purchased set travels with the loadout exactly like `weaponLevels`, so
+   * the run's one resolver fuses only what the fleet actually bought. Absent/
+   * empty means nothing evolved: an old launch payload (or an old save) fuses
+   * nothing rather than silently switching a fusion on.
+   */
+  readonly evolutions: readonly EvolvedWeaponId[];
   /**
    * The war payload the deployment was launched from (AH-0MVUXCBBK004EJIP).
    *
@@ -356,7 +370,10 @@ function carriedWeaponLevels(
  * the whole ring and bounded by the frontier ceiling
  * (AH-0MWFDQ9EY004NO4X). An empty loadout resolves
  * to `startingWeapons: []`: the run then starts with only the ship's permanent
- * cannon (AH-0MVZJ6V1J001DA9D).
+ * cannon (AH-0MVZJ6V1J001DA9D). A **fresh war** is not empty — its initial
+ * loadout carries the seed's drawn starter (parent AH-0MWW69GDL002OQV6), so
+ * the very first deployment flies that weapon, at no cost; later deployments
+ * follow the normal loadout/reset rules.
  *
  * The hangar's bought **permanent levels** (AH-0MWI5AG1X0007XZH) travel with
  * the loadout: `weaponLevels` names one row per carried weapon (base `1` when
@@ -422,6 +439,9 @@ export function buildHangarDeployment(
       level: powerUpLevelsById.get(id) ?? 1,
     })),
     modifiers: [...loadout.modifiers],
+    // The bought fusions travel with the loadout: the run's resolver fuses only
+    // what the fleet bought (AH-0MX4WTJVP009TPT5 AC1).
+    evolutions: toEvolvedIds(payload.hangar.unlockedEvolutions),
     // A detached copy: the run resolves captures/ticks against this war, and a
     // caller must never see its own payload mutated by a deployment.
     payload: JSON.parse(JSON.stringify(payload)) as HangarWarPayload,
@@ -433,6 +453,18 @@ function toStringList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
     (item): item is string => typeof item === 'string' && item.length > 0,
+  );
+}
+
+/**
+ * The authored evolved ids among `value` (defensive launch-data parsing).
+ *
+ * Only ids the shipped pairing table defines survive, so a stale/corrupt
+ * launch payload can never hand the run an unknown "purchased" evolution.
+ */
+function toEvolvedIds(value: unknown): EvolvedWeaponId[] {
+  return toStringList(value).filter((id): id is EvolvedWeaponId =>
+    (EVOLVED_WEAPON_IDS as readonly string[]).includes(id),
   );
 }
 
@@ -510,6 +542,7 @@ export function readHangarWarDeployment(
     weaponLevels: levels.weapons,
     powerUpLevels: levels.powerUps,
     modifiers: toStringList(raw.modifiers),
+    evolutions: toEvolvedIds(raw.evolutions),
     // The carried war payload is parsed with the store's own defensive parser,
     // so a corrupt one degrades to "no payload" (the run then falls back to the
     // stored war) rather than rejecting an otherwise usable deployment.
@@ -529,6 +562,14 @@ export interface HangarWarDeploymentPlayer {
    * supplies a registry, so this is never a silent gap in play.
    */
   collectPowerUp?(id: PowerUpId, permanent?: boolean): number;
+  /**
+   * Grants the bought weapon evolutions to the run (AH-0MX4WTJVP009TPT5).
+   *
+   * Optional so a pure/harness caller stays valid; the shipped `Player`
+   * implements it and hands the set to the one evolution resolver, so a run
+   * fuses only what the fleet bought.
+   */
+  grantPurchasedEvolutions?(ids: readonly EvolvedWeaponId[]): void;
 }
 
 /**
@@ -663,6 +704,10 @@ export function applyHangarWarDeployment(
   // grants follow only once the player exists.
   if (!player) return;
   const registry = seams.getEffectsRegistry?.() ?? null;
+  // A bought evolution arms nothing in the loadout; it is a permission the one
+  // resolver reads, so it is granted once, before any weapon/power-up grant can
+  // schedule a fusion (AH-0MX4WTJVP009TPT5 AC1).
+  player.grantPurchasedEvolutions?.(deployment.evolutions);
   // The power-up half of the seam is optional, so bind it once and hand the
   // shared grant helper a structural registry (no concrete scene type leaks
   // into this Phaser-free module).

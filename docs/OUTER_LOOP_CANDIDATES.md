@@ -779,6 +779,16 @@ shipping order this document recommends (B's shape first):
   the whole campaign**. The map's rolled-in report announces both outcomes;
   the rush line (capstone held, ring not fully held) still opens the next ring
   with no assault. Specification: GDD §8.2.
+- **The pre-emptive counter-push, shipped (AH-0MWL7P5T50030229):** a queued
+  frontier attack now publishes the **origin** it would launch from and that
+  origin's aggression beside the attack's force, rating and margin, so the map
+  states the **strike-or-hold trade** before a deployment; a **winning**
+  deployment at that natural origin **defuses** the queued attack, while a
+  **loss** leaves it intact. It builds on the shipped reinforce half
+  (**AH-0MWH48IEG00929GQ**) and fair-origin rule (**AH-0MWH3A87Z005LLOX**), and
+  is pure arithmetic over stored ids — no new persisted field and no seeded
+  draw. Specification: GDD §8.2; gym parity: `GymHexWar` via
+  `setDeploymentWon` (`docs/GYM_PARITY.md`).
 - **Gym coverage:** `GymHangar` and `GymHexWar` render the same model/renderer
   pairs the game does, with current rows in
   [`docs/GYM_PARITY.md`](./GYM_PARITY.md).
@@ -912,7 +922,7 @@ hangar survives — that is what winning this hell looks like.
 
 | System | What it does | Rough size |
 |--------|--------------|-----------|
-| **Hangar (Candidate B)** | Salvage spend, unlock tree (hulls, starting weapons, modifiers, **power-ups**), **buy-to-upgrade** of an owned level-bearing weapon **or power-up**, active loadout | Medium |
+| **Hangar (Candidate B)** | Salvage spend; the two-panel **plan → equip → upgrade** model: buy a weapon/power-up **plan** once (minerals + cores, includes its first build), **equip/build** a plan-owned weapon for each sortie at **50 % of the plan's mineral price**, and **upgrade** the plan permanently with minerals only; unlock tree (hulls, modifiers, power-ups) and active loadout | Medium |
 | **Salvage banking (Candidate B)** | Convert run rewards to a persistent balance at checkpoint moments; unbanked is lost on death | Small–Medium |
 | **Hex ring map** | A hex grid whose first **ring** (6 hexes) surrounds the hangar; ring-by-ring growth for later expansions | Small–Medium — data + a map screen + a ring generator |
 | **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
@@ -1069,16 +1079,18 @@ replace storage behind the same injectable interface (§6.6).
   sortie** (a captured hex's grant owned from the next deployment, ring 1's
   grants entering ring 2; AH-0MW9QA2YC009PSF5), each ring's deployments ramp in
   aggression as the ring's hexes are captured and the no-fire levels 1–3 play
-  as authored. The ring-2 grind is **60.3 minutes** — 28.6 of measured
-  deployments, 24 between sorties, 7.7 of modelled retries (the six lost
+  as authored. The ring-2 grind is **55.6 minutes** — 26.2 of measured
+  deployments, 24 between sorties, 5.4 of modelled retries (the six lost
   attempts replaying their own measured length) and 0.0 of re-capture
-  (28.6 + 24 + 7.7 + 0.0 = 60.3) — so ring 2 reads **in-window** of its
-  derived 60–180 window, 0.3 min above its floor, with its rebalancing ruling
-  live on AH-0MWFDQCFV007BZE5; ring 1 measures **27.8 minutes** (13.6 of
-  measured deployments + 12 between sorties + 2.2 of modelled retries + 0.0 of
-  re-capture) and sits **within-tolerance** of the derived 30–90 window, 2.2
-  minutes under its floor but above its 24-minute tolerance floor
-  (AH-0MWFDQ9EY004NO4X). Both figures were lifted by the game-faithful
+  (26.2 + 24 + 5.4 + 0.0 = 55.6) — so ring 2 reads **within-tolerance** of its
+  derived 60–180 window, 4.4 min under its floor but inside its 12-minute
+  tolerance, with its rebalancing ruling live on AH-0MWFDQCFV007BZE5; ring 1
+  measures **25.9 minutes** (12.6 of measured deployments + 12 between sorties
+  + 1.4 of modelled retries + 0.0 of re-capture) and sits **within-tolerance**
+  of the derived 30–90 window, 4.1 minutes under its floor but above its
+  24-minute tolerance floor (AH-0MWFDQ9EY004NO4X). The pair was re-measured
+  when the opportunistic-collection change moved the competent bot's default
+  decisions (AH-0MWXMI93200916Z7). Both figures were lifted by the game-faithful
   kill-drop mineral economy in the harness (AH-0MWT5CRJ600382MS: the arena now
   pays salvage for every wreck instead of a fixed 18-point field) and again by
   hostile mineral **absorption** (AH-0MWT5CSF8003CFQF: a wreck re-drops the
@@ -1249,6 +1261,13 @@ set of **strategic weapon grants** — "I need the weapon that is strong against
 the boss threatening my home hex, so I take *that* hex next" is a plan the player
 can form before spending a life — and the one-weapon hex becomes a real decision
 rather than a surprise.
+
+**Shipped tempo choice — the pre-emptive counter-push (AH-0MWL7P5T50030229).**
+The same information-first armoury now publishes the **origin** of a queued
+frontier attack and the **strike-or-hold trade** over the same salvage: strike
+the attacker at its aggression, or hold and absorb the attack. It adds a real
+choice about *when* to spend a sortie, not another box to tick — exactly the
+anti-checklist test. Specification: GDD §8.2.
 
 The intel is repeated where the player commits. The **target-aware config
 screen** sits between the map and the battle (`map → config → deployment`): it

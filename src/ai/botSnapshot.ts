@@ -38,6 +38,7 @@
  */
 
 import type { EnemyMovementClass } from '../core/configTypes';
+import type { BossMatchup } from '../core/hangarWar/weaponMatchup';
 import { resolveEnemyMovementClass } from './framework/enemyMovementClass';
 
 /** Discriminator stored on every snapshot mineral entry (AC1). */
@@ -180,6 +181,16 @@ export interface BotDrop {
   readonly y: number;
   /** Drop id, e.g. `'shield'`, `'spread'`. */
   readonly type: string;
+  /**
+   * The drop weapon's verdict against the current boss
+   * (AH-0MX2HTNV3004IKEV · AC4), supplied by the scene from the run's hex
+   * matchup (`resolveBossMatchup` / `WeaponVerdictLookup`) — never a
+   * bot-side weapon-id list. `'strong'` means the boss is weak against this
+   * weapon, which is the only weapon break-off the boss fight permits.
+   * Optional/absent on sources that cannot resolve a matchup (no hex, no
+   * boss), where the drop never diverts from the boss.
+   */
+  readonly bossMatchup?: BossMatchup;
 }
 
 /** A live mineral collectable. */
@@ -196,12 +207,56 @@ export interface BotMineral {
   readonly value?: number;
 }
 
-/** The Central AI boss and its current phase. */
+/**
+ * The boss's attack telegraph state (AH-0MX2HTNV3004IKEV · AC1): the ≥500 ms
+ * wind-up before a volley the boss entity already tracks. Exposed so the bot
+ * can break its hold-station posture and reposition before the shot lands.
+ */
+export interface BotBossTelegraph {
+  /** Whether the boss is currently winding up a volley. */
+  readonly active: boolean;
+  /** Remaining lead time (ms) before the volley fires; `0` when idle. */
+  readonly remainingMs: number;
+}
+
+/**
+ * The boss's Phase-3 expanding pulse ring (AH-0MX2HTNV3004IKEV · AC3).
+ *
+ * The shipped ring is **visual-only** today (it deals no damage and is filtered
+ * out of the enemy-bullet list by `CombatScene._advanceBoss`); the `harmful`
+ * flag therefore currently resolves `false`. The bot still models the ring as
+ * a hazard so the dodge capability activates the moment the discovered
+ * pulse-damage item (AH-0MX35D7AI006ZMUA) flips the flag.
+ */
+export interface BotBossPulse {
+  /** Ring centre (the boss position when the wave spawned). */
+  readonly x: number;
+  readonly y: number;
+  /** Current ring radius (px). */
+  readonly radius: number;
+  /** Outward growth speed (px/s). */
+  readonly speed: number;
+  /** Whether contact with the wave front deals damage (gates the dodge). */
+  readonly harmful: boolean;
+}
+
+/** The Central AI boss and its current phase, with optional attack state. */
 export interface BotBoss {
   readonly x: number;
   readonly y: number;
   readonly alive: boolean;
   readonly phase: number;
+  /**
+   * The boss's attack telegraph, when the source exposes it
+   * (AH-0MX2HTNV3004IKEV · AC1). Optional so older structural sources keep
+   * their existing shape and the bot simply never anticipates the volley.
+   */
+  readonly telegraph?: BotBossTelegraph;
+  /**
+   * The live pulse ring, when the source exposes one
+   * (AH-0MX2HTNV3004IKEV · AC3). Optional/additive for the same reason.
+   */
+  readonly pulse?: BotBossPulse;
 }
 
 /**
@@ -364,6 +419,13 @@ export interface BotDropSource {
   readonly dropId: string;
 }
 
+/** The pulse-ring state a boss source may expose (see {@link BotBossPulse}). */
+export interface BotBossPulseSource {
+  readonly radius: number;
+  readonly speed: number;
+  readonly harmful: boolean;
+}
+
 /** Minimal mineral source. */
 export interface BotMineralSource {
   readonly x: number;
@@ -382,6 +444,22 @@ export interface BotBossSource {
   readonly x: number;
   readonly y: number;
   readonly alive: boolean;
+  /**
+   * Whether the boss is telegraphing a volley (AH-0MX2HTNV3004IKEV · AC1).
+   * Optional so older structural sources remain valid; absent means the bot
+   * cannot anticipate the volley and simply behaves as before.
+   */
+  isTelegraphing?(): boolean;
+  /**
+   * Remaining telegraph lead time (ms) before the volley fires
+   * (AH-0MX2HTNV3004IKEV · AC1). Optional alongside {@link isTelegraphing}.
+   */
+  getTelegraphRemainingMs?(): number;
+  /**
+   * The live pulse-ring state, or `null` when no wave is in flight
+   * (AH-0MX2HTNV3004IKEV · AC3). Optional so older sources keep their shape.
+   */
+  getPulseWaveState?(): BotBossPulseSource | null;
 }
 
 /** Minimal wave-timer source (satisfied by `PlayScene.getWaveState`). */
@@ -413,6 +491,12 @@ export interface BotSnapshotScene {
   getLives(): number;
   /** The run's life cap (satisfied by `PlayScene.getLivesCap`). */
   getLivesCap(): number;
+  /**
+   * The boss-matchup verdict for a drop's weapon (AH-0MX2HTNV3004IKEV · AC4).
+   * Optional so older structural sources remain valid; an absent getter omits
+   * every drop's `bossMatchup`, so no weapon ever diverts from the boss.
+   */
+  getBossMatchupForDrop?(dropId: string): BossMatchup | undefined;
 }
 
 // ── Builder ──────────────────────────────────────────────────────────
@@ -479,14 +563,47 @@ export function buildBotSnapshot(
       }
     : null;
 
+  // Read the optional attack state once each, on the structural seam, so a
+  // stateful source is not polled twice for the same tick.
+  const telegraphActive = bossSource?.isTelegraphing?.();
+  const telegraphRemaining = bossSource?.getTelegraphRemainingMs?.();
+  const pulseSource = bossSource?.getPulseWaveState?.();
   const boss: BotBoss | null = bossSource
     ? {
         x: bossSource.x,
         y: bossSource.y,
         alive: bossSource.alive,
         phase: scene.getBossPhase(),
+        // Carry the telegraph only when the source exposes it, so snapshots
+        // from sources without it keep their existing shape (AC1).
+        ...(telegraphActive !== undefined
+          ? {
+              telegraph: {
+                active: telegraphActive === true,
+                remainingMs:
+                  typeof telegraphRemaining === 'number' &&
+                  Number.isFinite(telegraphRemaining)
+                    ? Math.max(0, telegraphRemaining)
+                    : 0,
+              },
+            }
+          : {}),
+        // Carry the pulse ring only when a wave is in flight (AC3).
+        ...(pulseSource !== null && pulseSource !== undefined
+          ? {
+              pulse: {
+                x: bossSource.x,
+                y: bossSource.y,
+                radius: pulseSource.radius,
+                speed: pulseSource.speed,
+                harmful: pulseSource.harmful === true,
+              },
+            }
+          : {}),
       }
     : null;
+
+  const bossMatchupForDrop = scene.getBossMatchupForDrop?.bind(scene);
 
   const snapshot = {
     player,
@@ -521,11 +638,18 @@ export function buildBotSnapshot(
       vx: bullet.vx,
       vy: bullet.vy,
     })),
-    drops: scene.getDrops().map((drop) => ({
-      x: drop.x,
-      y: drop.y,
-      type: drop.dropId,
-    })),
+    drops: scene.getDrops().map((drop) => {
+      // Resolve the drop's verdict against the current boss once, when the
+      // scene can (AC4). An absent verdict leaves the field off so the bot
+      // never diverts for that weapon.
+      const matchup = bossMatchupForDrop?.(drop.dropId);
+      return {
+        x: drop.x,
+        y: drop.y,
+        type: drop.dropId,
+        ...(matchup !== undefined ? { bossMatchup: matchup } : {}),
+      };
+    }),
     minerals: scene.getMinerals().map((mineral) => ({
       x: mineral.x,
       y: mineral.y,

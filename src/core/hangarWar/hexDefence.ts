@@ -185,6 +185,42 @@
  * Only the **defeat** path qualifies: a won deployment, a notional/AI attack
  * and an abandoned run pass nothing and stay byte-identical to today.
  *
+ * ## Striking first defuses a queued attack
+ *
+ * The pre-emptive counter-push (AH-0MWR34PFI008LYGQ, parent
+ * AH-0MWL7P5T50030229) makes the design's *strike first* promise mechanical: a
+ * **winning** deployment whose target is a queued attack's **natural
+ * pre-redistribution origin** cancels that attack inside the tick.
+ *
+ * - **Input.** {@link FrontierTickOptions.deploymentWon} is `true` only for a
+ *   **won** deployment, normalised with a `false` default. Like
+ *   `playerAttackingHexId` it is a transient per-tick argument derived from the
+ *   deployment, never persisted — no payload field is added and no schema
+ *   version is bumped, so a save written before this rule loads and resolves
+ *   exactly as today.
+ * - **Check.** For each queued attack the tick derives the origin the attack
+ *   **would** have launched from — from the **input** payload, before this
+ *   tick's redistribution, and with **no** origin exclusion — so the question is
+ *   literally "would this attack have originated at the hex I am attacking?".
+ *   Only when `deploymentWon` is `true` and that origin equals
+ *   `playerAttackingHexId` is the attack defused.
+ * - **Rule.** A defused attack is cancelled outright: no
+ *   {@link HexDefenceRecord}, the target's defence is **not** resolved, the
+ *   queue entry is still consumed as today, and the cancellation is published
+ *   on {@link FrontierTickRecord.defusals} (attacked hex, origin id, force).
+ *   Defusal wins over the fair-origin fallback, so a defused attack never
+ *   re-originates from another unheld neighbour and the announcement is true.
+ *   A **loss** (or `deploymentWon !== true`) resolves exactly as today, the
+ *   fair-origin rule intact.
+ * - **Determinism.** The check is pure arithmetic over stored ids and
+ *   aggression: it draws nothing from the seeded streams, so a defusal leaves
+ *   the jitter and the 70 % frontier-attack draw (order and value) unchanged.
+ * - **Accepted caveat** (intake Q3, producer-approved): the pre-redistribution
+ *   origin can differ from the origin the resolver would use after
+ *   redistribution, so a defusal may name an origin today's resolver would not
+ *   have attacked from. That is deliberate — the player struck the hex that was
+ *   about to hit them.
+ *
  * ## Determinism (replay)
  *
  * The payload carries one stored `seed`; the clock is injected
@@ -421,6 +457,26 @@ export interface HexDefenceRecord extends DefenceResolution {
   readonly source: 'pending' | 'frontier';
 }
 
+/**
+ * A queued attack the player defused by winning at its natural origin
+ * (AH-0MWR34PFI008LYGQ, parent AH-0MWL7P5T50030229).
+ *
+ * Striking first is mechanically real: a **winning** deployment whose target is
+ * the hex a queued attack would have launched from cancels that attack inside
+ * the tick. The record names the numbers the defusal used — the attacked hex,
+ * the origin the attack would have ridden from and the force that never
+ * launched — so the defence report announces the cancellation verbatim instead
+ * of re-deriving it.
+ */
+export interface DefusalRecord {
+  /** The hex the cancelled attack would have hit. */
+  readonly hexId: string;
+  /** Id of the unheld neighbouring hex the attack would have launched from. */
+  readonly originId: string;
+  /** The force that never launched. */
+  readonly force: number;
+}
+
 /** A hex the player's failed attack weakened on the tick that followed it. */
 export interface WeakenedHexRecord {
   /** The hex the lost sortie attacked. */
@@ -474,6 +530,16 @@ export interface FrontierTickRecord {
    * which keeps those ticks byte-identical to today.
    */
   readonly weakenedHex?: WeakenedHexRecord;
+  /**
+   * Every queued attack a **winning** deployment defused at its natural origin
+   * (AH-0MWR34PFI008LYGQ), in queue order; absent when nothing was defused.
+   *
+   * Additive and **omitted when empty** (the {@link weakenedHex} precedent), so
+   * an ordinary tick's record stays deep-equal to the pre-change behaviour. A
+   * defused attack produces no {@link HexDefenceRecord} — its target's defence
+   * is never resolved — and the queue entry is still consumed as today.
+   */
+  readonly defusals?: readonly DefusalRecord[];
   /** Every defence resolved this tick, weakest margin last (empty when quiet). */
   readonly attacks: readonly HexDefenceRecord[];
 }
@@ -534,6 +600,30 @@ export interface FrontierTickOptions {
    * no payload field is added and the seeded stream draws nothing extra.
    */
   readonly failedAttackHexId?: string | null;
+  /**
+   * `true` when the sortie that just ended **won** its deployment at
+   * {@link playerAttackingHexId}, or omitted/`false` for a loss, a notional/AI
+   * attack, an abandoned run or today's behaviour (AH-0MWR34PFI008LYGQ).
+   *
+   * A winning deployment at the natural pre-redistribution origin of a queued
+   * attack **defuses** that attack: it produces no {@link HexDefenceRecord}, the
+   * target's defence is not resolved on this tick, and the cancellation is
+   * published on {@link FrontierTickRecord.defusals}. Defusal wins over the
+   * shipped fair-origin fallback (a defused attack never re-originates from
+   * another unheld neighbour), because the origin is derived from the **input**
+   * payload with no exclusion — the check asks "would this attack have
+   * originated at the hex I am attacking?". A loss (or any
+   * `deploymentWon !== true`) resolves exactly as today, fair-origin rule
+   * intact.
+   *
+   * **Transient, never persisted.** Like {@link playerAttackingHexId} and
+   * {@link failedAttackHexId}, the caller derives it from the deployment, so no
+   * payload field is added, no schema version is bumped and a save written
+   * before this rule loads and resolves exactly as today. The check is pure
+   * arithmetic and consumes **no** seeded draw, so a defusal leaves the attack
+   * and jitter streams (and every draw after it) unchanged.
+   */
+  readonly deploymentWon?: boolean;
 }
 
 /** Multiplier applied to the attack per point of aggression (percent). */
@@ -1525,6 +1615,7 @@ export function runFrontierTick(
   const excludedOriginIds =
     playerAttackingHexId === null ? null : [playerAttackingHexId];
   const failedAttackHexId = optionHexId(options.failedAttackHexId);
+  const deploymentWon = options.deploymentWon === true;
 
   // The frontier is sized from the fleet that will actually deploy: strength
   // comes from the already-persisted hangar, so no call site threads a new
@@ -1609,8 +1700,45 @@ export function runFrontierTick(
   const fell = deltas.filter((delta) => delta.delta < 0).length;
 
   const attacks: HexDefenceRecord[] = [];
+  const defusals: DefusalRecord[] = [];
   const pending: readonly PendingAttack[] = next.pendingAttacks ?? [];
   for (const attack of pending) {
+    // Pre-emptive counter-push (AH-0MWR34PFI008LYGQ, parent AH-0MWL7P5T50030229):
+    // a **winning** deployment at a queued attack's natural origin defuses it
+    // outright. The origin is derived from the **input** payload (before this
+    // tick's redistribution) with **no** origin exclusion, so the check asks the
+    // literal question the design promises — "would this attack have launched
+    // from the hex I just won at?". Defusal wins over the fair-origin fallback:
+    // the attack is cancelled, never re-originated from another unheld
+    // neighbour, so the report's announcement is true.
+    //
+    // Accepted caveat (intake Q3, producer-approved): the pre-redistribution
+    // origin can differ from the origin the resolver would have used after
+    // redistribution, so a defusal may name an origin today's resolver would not
+    // have attacked from. That is deliberate — the player struck the hex that
+    // was about to hit them. The check is pure arithmetic over stored ids and
+    // aggression: it draws nothing from the seeded streams, so the 70 % frontier
+    // draw after it is unchanged.
+    const inputTarget =
+      deploymentWon && playerAttackingHexId !== null
+        ? payload.ring.hexes.find((hex) => hex.id === attack.hexId)
+        : undefined;
+    const naturalOrigin =
+      inputTarget?.held === true
+        ? attackingNeighbour(inputTarget, payload.ring.hexes)
+        : null;
+    if (
+      naturalOrigin !== null &&
+      naturalOrigin.id === playerAttackingHexId
+    ) {
+      defusals.push({
+        hexId: attack.hexId,
+        originId: naturalOrigin.id,
+        force: attack.force,
+      });
+      continue;
+    }
+
     const record = resolveAttack(
       next,
       attack.hexId,
@@ -1691,6 +1819,7 @@ export function runFrontierTick(
       fell,
       hexIncome: income,
       ...(weakenedHex === undefined ? {} : { weakenedHex }),
+      ...(defusals.length === 0 ? {} : { defusals }),
       attacks,
     },
   };

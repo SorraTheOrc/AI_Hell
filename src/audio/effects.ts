@@ -231,8 +231,8 @@ export const ENEMY_WEAPON_FIRE_VOLUME_SCALE = 0.6;
  * hit cue — so the family sits 40% lower than before (AH-0MVZVMZOQ00076QF).
  *
  * Composes multiplicatively with a caller-supplied `volume` (the mini-boss
- * death sweep's per-role trims, the victory firework volume and the player
- * death `volumeScale`), never replacing it.
+ * death sweep's per-role trims and the player death `volumeScale`), never
+ * replacing it.
  */
 export const EXPLOSION_VOLUME_SCALE = 0.6;
 
@@ -635,51 +635,6 @@ export function playMineralTinkleSound(): void {
  */
 export function playMineralCollectChimeSound(step = 0): void {
   playCue('playMineralCollectChimeSound', { rate: mineralChimeRate(step) });
-}
-
-// ── Graze / danger multiplier (AH-0MWL7ORK8007LXJI) ──────────────────
-//
-// A graze is a near miss worth points, so it needs a cue that is audible
-// against a dense firefight yet never louder than the player's own fire, and
-// one that rises with the danger tier so the chain is audible without looking
-// at the HUD. Like `playEnemyForceFieldBreakSound`, it is an **alias** of an
-// existing baked cue — it dispatches the power-up collect chime at a per-tier
-// playback rate — so it ships no ToneForge recipe of its own: the mix, the
-// checksum/amplitude guards and the baked assets are untouched, and the
-// asset→cue inverse used by the audio test doubles stays unambiguous.
-
-/**
- * Per-tier playback-rate ladder for {@link playGrazeSound}: one step per
- * danger tier, so the cue rises as the chain climbs (AC5). Retune here.
- */
-export const GRAZE_CUE_RATES: readonly number[] = [1, 1.12, 1.26, 1.42, 1.6];
-
-/**
- * Linear gain for the graze cue. Deliberately quiet: a graze is frequent and
- * must sit under weapon fire, never on top of it.
- */
-export const GRAZE_CUE_VOLUME_SCALE = 0.5;
-
-/**
- * Graze confirmation cue — a short bright tick, pitched by the danger tier
- * (AH-0MWL7ORK8007LXJI AC5). Played from the shared graze pass, so the game
- * and every gym sound identical.
- *
- * Respects the shared SFX volume/mute settings through the one cue funnel and
- * degrades to a silent no-op when there is no `AudioContext` (or no baked
- * asset), like every other cue here.
- *
- * @param tierIndex — the danger tier the graze reached (0 = `×1`).
- */
-export function playGrazeSound(tierIndex = 0): void {
-  const index = Math.max(
-    0,
-    Math.min(GRAZE_CUE_RATES.length - 1, Math.floor(tierIndex)),
-  );
-  playCue('playPowerUpCollectSound', {
-    rate: GRAZE_CUE_RATES[index],
-    volume: GRAZE_CUE_VOLUME_SCALE,
-  });
 }
 
 /** Deep resonant boom — Boss fire cue. */
@@ -1618,44 +1573,24 @@ export function playMiniBossSweepSound(
   }
 }
 
-// ── Victory firework cues (AH-0MUWZ5HCV0034H44) ────────────────────
+// ── Victory explosion cue (AH-0MUWZ5HCV0034H44) ─────────────────────
 //
-// The sustained victory celebration layers exploded/firework SFX on top of
-// the fanfare. Each cue is a baked asset with per-burst pitch-jitter variants
-// so a long sequence does not sound like one repeated sample. `options.delay`
-// (seconds) lets `spawnVictoryFireworks` schedule a cue to land with its
+// The shared mini-boss death sweep's finale bursts reuse this baked
+// explosion cue (see `MINI_BOSS_SWEEP_SFX_FINALE_CUE`), and it remains the
+// heavy victory boom cue. It is a baked asset with per-burst pitch-jitter
+// variants so a long cascade does not sound like one repeated sample.
+// `options.delay` (seconds) lets the sweep schedule a cue to land with its
 // matching visual burst without per-burst timers.
 
-/** Explosive boom — grand victory firework burst (multi-seed jitter). */
+/** Explosive boom — grand victory burst (multi-seed jitter). */
 export function playVictoryExplosionSound(
   options: SfxPlayOptions & { seed?: number } = {},
 ): void {
   playCue('playVictoryExplosionSound', {
     ...options,
-    // Compose the family trim with the caller's firework volume.
+    // Compose the family trim with the caller's volume.
     volume: (options.volume ?? 1) * EXPLOSION_VOLUME_SCALE,
   });
-}
-
-/** Sharp crack — mid-size victory firework (multi-seed jitter). */
-export function playVictoryCrackSound(
-  options: SfxPlayOptions & { seed?: number } = {},
-): void {
-  playCue('playVictoryCrackSound', options);
-}
-
-/** Soft pop — small victory firework / spark burst (multi-seed jitter). */
-export function playVictoryPopSound(
-  options: SfxPlayOptions & { seed?: number } = {},
-): void {
-  playCue('playVictoryPopSound', options);
-}
-
-/** Bright shimmer — victory sparkle / spark trail (multi-seed jitter). */
-export function playVictorySparkleSound(
-  options: SfxPlayOptions & { seed?: number } = {},
-): void {
-  playCue('playVictorySparkleSound', options);
 }
 
 // ── Boss cues (migrated from Boss.ts inline `blip` synthesis) ────────

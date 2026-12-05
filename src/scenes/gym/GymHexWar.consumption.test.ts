@@ -63,6 +63,9 @@ function equippedWar(): HangarWarPayload {
   payload.hangar.bankedCores = 12;
   payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3'];
   payload.hangar.unlockedWeapons = ['spread', 'wave_laser', 'ricochet'];
+  // Model the legacy `spread` starter explicitly (parent AH-0MWW69GDL002OQV6):
+  // the war's starter is `spread`, so it survives consumption when flown.
+  payload.hangar.starterWeaponId = 'spread';
   payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
   payload.hangar.activeHull = 'hull-2';
   payload.hangar.activeLoadout = {

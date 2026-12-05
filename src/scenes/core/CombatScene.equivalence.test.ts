@@ -2217,7 +2217,7 @@ describe('shared boss integration — advanced by one tick in both scenes (AH-0M
     }
   });
 
-  it('pulse wave expands at documented speed through _advanceBoss (AH-0MW9MN4ZO009GFKW)', async () => {
+  it('pulse wave expands at documented speed through _advanceBoss; the current boss suppresses the ring (AH-0MW9MN4ZO009GFKW · AH-0MX35D7AI006ZMUA)', async () => {
     // Regression: before the fix, _advanceBoss called boss.advancePulseWave
     // *after* boss.update() which already advanced the wave, causing a
     // double-advance (~600 px/s instead of 300 px/s).  This test fires a
@@ -2256,27 +2256,32 @@ describe('shared boss integration — advanced by one tick in both scenes (AH-0M
     })._pulseWaveSpeed;
     expect(pulseWaveSpeed).toBe(300);
 
-    // Fire a pulse volley in PlayScene.
+    // Fire a pulse volley in PlayScene: the current Central AI boss now
+    // suppresses the expanding ring (AH-0MX35D7AI006ZMUA) but still fires
+    // its Phase-3 aimed shots.
     (playBoss as unknown as { _simulateTelegraphElapsed: () => void })
       ._simulateTelegraphElapsed();
-    (playBoss as unknown as {
+    const playBullets = (playBoss as unknown as {
       tryFirePulseBullets: (now: number) => BossBullet[];
     }).tryFirePulseBullets(playScene.time.now);
+    expect(playBoss.getPulseWaveGraphics()).toBeNull();
+    expect(playBullets.some((b) => b.isPulseWave)).toBe(false);
+    expect(playBullets.length).toBeGreaterThan(0);
 
-    // Fire a pulse volley in GymBoss.
+    // Fire a pulse volley in GymBoss (default config still spawns the
+    // harmless ring — the capability is opt-in and default-off).
     (gymBoss as unknown as { _simulateTelegraphElapsed: () => void })
       ._simulateTelegraphElapsed();
     (gymBoss as unknown as {
       tryFirePulseBullets: (now: number) => BossBullet[];
     }).tryFirePulseBullets(gymScene.time.now);
 
-    // Verify the wave was spawned.
-    expect(playBoss.getPulseWaveGraphics()).not.toBeNull();
+    // Verify the gym's wave was spawned.
     expect(gymBoss.getPulseWaveGraphics()).not.toBeNull();
 
-    // Advance through _advanceBoss for 5 frames.
-    const playStartRadius =
-      (playBoss as unknown as { _pulseWaveRadius: number })._pulseWaveRadius;
+    // Advance the shared tick for 5 frames (the gym carries the expansion
+    // regression — the shared `_advanceBoss` path is identical in both
+    // scenes, so one exercise covers the double-advance bug).
     const gymStartRadius =
       (gymBoss as unknown as { _pulseWaveRadius: number })._pulseWaveRadius;
 
@@ -2286,16 +2291,11 @@ describe('shared boss integration — advanced by one tick in both scenes (AH-0M
     }
 
     // After 5 frames: delta should be 5 × pulseWaveSpeed × dt.
-    const playEndRadius =
-      (playBoss as unknown as { _pulseWaveRadius: number })._pulseWaveRadius;
     const gymEndRadius =
       (gymBoss as unknown as { _pulseWaveRadius: number })._pulseWaveRadius;
-
-    const playDelta = playEndRadius - playStartRadius;
     const gymDelta = gymEndRadius - gymStartRadius;
 
-    // If the double-advance bug existed, each delta would be ~2× expected.
-    expect(playDelta).toBeCloseTo(expectedDelta * 5, 1);
+    // If the double-advance bug existed, the delta would be ~2× expected.
     expect(gymDelta).toBeCloseTo(expectedDelta * 5, 1);
   });
 });
@@ -2871,15 +2871,13 @@ const EPIC_SHARED_HELPERS: ReadonlyArray<readonly [string, string]> = [
   ['stepBlockedDiscards', 'src/scenes/core/blockedDropDiscard.ts'],
   ['applyMineralScoop', 'src/powerups/mineralScoop.ts'],
   ['collectMinerals', 'src/scenes/core/mineralLayer.ts'],
-  // Graze band / danger multiplier (AH-0MWL7ORK8007LXJI AC1): the whole rule
-  // — band resolution, the nearest-band point the spark anchors on, and the
-  // rounded-half-up score multiplier — lives once in the pure
-  // `src/core/graze.ts`. A scene (or a gym) that re-introduces a copy of any
-  // of them fails this guard, so the game and every gym cannot drift.
+  // Near-miss (graze) band (AH-0MX5BJWVE008B7W1): band resolution lives once
+  // in the pure `src/core/graze.ts`. A scene (or a gym) that re-introduces a
+  // copy fails this guard, so the game and every gym cannot drift. The retired
+  // danger multiplier and its spark anchor are gone (deleted with the
+  // player-facing surface).
   ['resolveGrazeZone', 'src/core/graze.ts'],
   ['grazeRadiusFor', 'src/core/graze.ts'],
-  ['nearestGrazePoint', 'src/core/graze.ts'],
-  ['applyGrazeMultiplier', 'src/core/graze.ts'],
   // The hold-full reward moved to the Phaser-free `powerups/choiceReward`
   // so the headless eval arena shares one reward path without importing
   // Phaser (AH-0MVD1RIH2008YCNV); `mineralLayer` re-exports it for scenes.

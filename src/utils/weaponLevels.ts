@@ -1535,6 +1535,95 @@ export function resolveVariable(
   return resolveWeaponAtLevel(weaponId, level)[variable];
 }
 
+// ── Upgrade-change diff ─────────────────────────────────────────────
+
+/** One upgrade variable's value at two levels, as a caller projects it. */
+export interface WeaponLevelChange {
+  /** The variable whose (projected) value moved. */
+  readonly variable: WeaponUpgradeVariable;
+  /** The projected value at the "from" level. */
+  readonly from: number;
+  /** The projected value at the "to" level. */
+  readonly to: number;
+}
+
+/**
+ * Maps a resolved stats snapshot to the value a caller displays and compares
+ * (the raw curve value by default). A caller that shows a derived quantity —
+ * the tooltip's onsets-per-beat cadence, for example — projects it here so the
+ * diff never claims a change the player cannot see.
+ */
+export type WeaponLevelProjection = (
+  variable: WeaponUpgradeVariable,
+  stats: WeaponLevelStats,
+) => number;
+
+/**
+ * Decides whether one upgrade variable is observable for a weapon at the two
+ * compared levels — the per-weapon applicability rule (an AoE weapon alone
+ * really gains `aoeRadius`, a bullet fan exists only with extra projectiles,
+ * and so on).
+ */
+export type WeaponLevelApplicability = (
+  variable: WeaponUpgradeVariable,
+  from: WeaponLevelStats,
+  to: WeaponLevelStats,
+  definition: WeaponDefinition,
+) => boolean;
+
+/** Options for {@link diffWeaponLevelVariables}. */
+export interface WeaponLevelDiffOptions {
+  /** How a variable's value is read (defaults to the raw curve value). */
+  readonly projection?: WeaponLevelProjection;
+  /** Which variables count as observable for this weapon (defaults to all). */
+  readonly applies?: WeaponLevelApplicability;
+}
+
+/**
+ * Diffs a weapon's level-resolved stats between two levels — the **single**
+ * diff loop behind {@link summariseWeaponLevelChange} and the hangar weapon
+ * tooltip (AH-0MX4YBW9Y003F4AS AC4).
+ *
+ * A variable contributes a change only when its projected value differs
+ * between the two levels (never a no-op row), and only when `options.applies`
+ * accepts it for this weapon. Order is the caller's `variables` order, so both
+ * consumers keep a deterministic, catalogue-ordered listing.
+ *
+ * @param weaponId - The weapon to compare.
+ * @param fromLevel - The starting level.
+ * @param toLevel - The level to compare against.
+ * @param variables - The variables to consider, in display order.
+ * @param options - Optional projection and applicability overrides.
+ * @returns One structured change per variable whose value really moved.
+ */
+export function diffWeaponLevelVariables(
+  weaponId: WeaponId,
+  fromLevel: number,
+  toLevel: number,
+  variables: readonly WeaponUpgradeVariable[] = MVP_UPGRADE_VARIABLES,
+  options: WeaponLevelDiffOptions = {},
+): WeaponLevelChange[] {
+  const from = resolveWeaponAtLevel(weaponId, fromLevel);
+  const to = resolveWeaponAtLevel(weaponId, toLevel);
+  const definition = getWeaponById(weaponId);
+  const projection: WeaponLevelProjection =
+    options.projection ?? ((variable, stats) => stats[variable]);
+  const changes: WeaponLevelChange[] = [];
+  for (const variable of variables) {
+    if (options.applies !== undefined
+      && !options.applies(variable, from, to, definition)) {
+      continue;
+    }
+    const before = projection(variable, from);
+    const after = projection(variable, to);
+    if (Math.abs(after - before) < 1e-9) {
+      continue;
+    }
+    changes.push({ variable, from: before, to: after });
+  }
+  return changes;
+}
+
 // ── Upgrade-change summariser ───────────────────────────────────────
 
 /**
@@ -1578,27 +1667,36 @@ export function summariseWeaponLevelChange(
   fromLevel: number,
   toLevel: number,
 ): string {
-  const from = resolveWeaponAtLevel(weaponId, fromLevel);
-  const to = resolveWeaponAtLevel(weaponId, toLevel);
   // Applicability is a per-weapon property, so it is resolved once rather
   // than inside the per-variable loop.
   const definition = getWeaponById(weaponId);
   const hasAoe = definition.aoe !== undefined;
   const hasHitscan = definition.hitscan !== undefined;
 
+  const changes = diffWeaponLevelVariables(
+    weaponId,
+    fromLevel,
+    toLevel,
+    MVP_UPGRADE_VARIABLES,
+    {
+      applies: (variable) => {
+        // `aoeRadius` only changes the behaviour of weapons with an AoE
+        // descriptor; every other weapon would otherwise report a fictional
+        // "+N% Area" delta (AH-0MVL9P2SF009QFON AC2).
+        if (variable === 'aoeRadius') return hasAoe;
+        // `homing` is the Wave Laser's accuracy lever (AH-0MW10J31B0053E56),
+        // so it is only reported for weapons that actually consume the curve.
+        if (variable === 'homing') return hasHitscan;
+        return true;
+      },
+    },
+  );
+
   const parts: string[] = [];
-  for (const variable of MVP_UPGRADE_VARIABLES) {
-    // `aoeRadius` only changes the behaviour of weapons with an AoE
-    // descriptor; every other weapon would otherwise report a fictional
-    // "+N% Area" delta (AH-0MVL9P2SF009QFON AC2).
-    if (variable === 'aoeRadius' && !hasAoe) {
-      continue;
-    }
-    // `homing` is the Wave Laser's accuracy lever (AH-0MW10J31B0053E56), so
-    // it is reported as the observable aim-bias gain and only for weapons
-    // that actually consume the curve.
+  for (const { variable, from, to } of changes) {
+    // `homing` is reported as the observable aim-bias gain, not the raw curve
+    // value, because that is what the player sees in the beam's behaviour.
     if (variable === 'homing') {
-      if (!hasHitscan) continue;
       const fromBias =
         resolveWeaponDefinition(weaponId, fromLevel).hitscan?.aimBias ?? 0;
       const toBias =
@@ -1612,15 +1710,11 @@ export function summariseWeaponLevelChange(
       if (formatted) parts.push(formatted);
       continue;
     }
-    const delta = to[variable] - from[variable];
-    if (Math.abs(delta) < 1e-9) {
-      continue;
-    }
     const spec = WEAPON_UPGRADE_SPECS[variable];
     const formatted = formatDelta(
       spec.label,
-      delta,
-      from[variable],
+      to - from,
+      from,
       spec.discrete,
     );
     if (formatted) {

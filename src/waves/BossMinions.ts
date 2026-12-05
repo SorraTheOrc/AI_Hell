@@ -5,7 +5,9 @@
  *
  * - **Phase 1 — Scan:** formation enemies spawn on the sides.
  * - **Phase 2 — Firestorm:** enemies dive from the top and bottom.
- * - **Phase 3 — Pulse:** no minions (the screen-wide pulse is the threat).
+ * - **Phase 3 — Pulse:** no minions (the current boss's Phase-3 danger is its
+ *   aimed shots; the screen-wide pulse ring is a lethal capability retained
+ *   for future boss designs — AH-0MX35D7AI006ZMUA).
  * - **Phase 4 — Desperation:** a swarm cluster reinforces the boss.
  *
  * Pure data + planning — no Phaser dependency — so the minion logic is

@@ -51,10 +51,13 @@ import {
   deriveDefenderRating,
   equipHull,
   equipLoadout,
+  evolutionEligibility,
   findHangarEntry,
   hangarPermanentLevels,
   MINIMUM_PLAYER_STRENGTH,
   normalisePermanentLevels,
+  ownsEntry,
+  ownsPlan,
   purchaseWeight,
   resolveActiveHull,
   resolveActiveLoadout,
@@ -69,12 +72,17 @@ import {
   HANGAR_CATALOGUE,
   STARTER_HULL_ID,
   STARTER_WEAPON_ID,
+  WEAPON_UNLOCK_ECONOMY,
   isPurchasableEntry,
   type HangarEntry,
   type HangarPrice,
   type HullUpgrades,
   type StartingWeaponDefinition,
 } from '../../data/hangarCatalogue';
+import {
+  EVOLUTION_MIN_HALF_LEVEL,
+  WEAPON_PAIRINGS,
+} from '../../utils/weaponEvolutions';
 import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import {
   authoredRingBaseMass,
@@ -85,10 +93,19 @@ import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
 import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
+import { drawStarterWeaponId } from './starterWeapon';
 
 /** The minimal fleet every hangar starts from, with optional overrides. */
 function hangarWith(overrides: Partial<HangarState> = {}): HangarState {
-  return { ...createDefaultPayload(7).hangar, ...overrides };
+  // A fresh payload auto-equips its drawn starter (parent AH-0MWW69GDL002OQV6);
+  // these economy fixtures model the common post-battle reset state (starter
+  // still owned, loadout empty) so buying/equipping rules are exercised from a
+  // known empty selection.
+  return {
+    ...createDefaultPayload(7).hangar,
+    activeLoadout: { startingWeapons: [], modifiers: [] },
+    ...overrides,
+  };
 }
 
 /** The catalogue entry with `id`; fails loudly when the tree loses an entry. */
@@ -113,7 +130,7 @@ function gatedWeapon(minRing: number): StartingWeaponDefinition {
 }
 
 describe('hangar catalogue — the unlock tree is data of record', () => {
-  it('offers three extra hulls, three starting weapons and two modifiers', () => {
+  it('offers three extra hulls, fifteen purchasable starting weapons and two modifiers', () => {
     const buyable = HANGAR_CATALOGUE.filter((item) => !item.starter);
 
     // Three non-starter hulls: the ring-1 Bulwark, ring 2's extra-hit-points
@@ -122,14 +139,17 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     // MVP tree; the special rewards are the deliberate post-MVP additions, and
     // `hull-4` is never sold (it is a resolution target only).
     expect(buyable.filter((item) => item.kind === 'hull')).toHaveLength(3);
-    // Only the three shipped purchasable weapons: the eleven newly derived
-    // weapons are grant-only (minRing `GRANT_ONLY_MIN_RING`), so they are not
-    // for sale and must not inflate this pin (AH-0MWWI3KIO001DY5C).
+    // Every non-excluded shipped weapon is for sale since the producer's price
+    // ladder (AH-0MWWMIKCA0068VOT): the three shipped priced weapons plus the
+    // free legacy starter `spread` (now a non-starter, parent
+    // AH-0MWW69GDL002OQV6, but still a purchasable ring-1 weapon and part of
+    // the random draw pool) and the eleven promoted ids. `cannon` stays
+    // excluded, so 16 CSV rows − `cannon` = 15 sellable weapons.
     expect(
       buyable.filter(
         (item) => item.kind === 'weapon' && isPurchasableEntry(item),
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(15);
     // Two **purchasable** modifiers since AH-0MVWZYJ740037EZ1: the extra-life
     // kit and the defending-bot skill modifier (a different rewarded choice,
     // not a copy). The three ring-2 hull-training modifiers are grant-only
@@ -183,15 +203,17 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     expect(new Set(skillIds).size).toBe(skillIds.length);
   });
 
-  it('starts the fleet with one basic hull and one starting weapon', () => {
+  it('starts the fleet with one basic hull and a per-war starting weapon', () => {
+    // The catalogue's one remaining `starter` entry is the basic hull; the
+    // free weapon is now the **war's drawn starter** (parent
+    // AH-0MWW69GDL002OQV6), owned by id through `resolveStarterWeaponId`.
     const starters = HANGAR_CATALOGUE.filter((item) => item.starter);
 
-    expect(starters.map((item) => item.id).sort()).toEqual(
-      [STARTER_HULL_ID, STARTER_WEAPON_ID].sort(),
-    );
+    expect(starters.map((item) => item.id).sort()).toEqual([STARTER_HULL_ID]);
     // The catalogue and the versioned store agree on the basic kit; this pin
-    // is what keeps "what a fresh fleet owns" from drifting between them.
+    // keeps "what a fresh fleet owns" from drifting between them.
     expect(STARTER_HULL_ID).toBe(DEFAULT_HULL_ID);
+    // `spread` is the legacy fallback constant and still equals the store's.
     expect(STARTER_WEAPON_ID).toBe(DEFAULT_STARTING_WEAPON_ID);
   });
 
@@ -212,7 +234,13 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
         // The basic kit is owned from the first deployment, never bought.
         expect(item.price).toEqual({ minerals: 0, cores: 0 });
       } else if (isPurchasableEntry(item)) {
-        expect(purchaseWeight(item.price)).toBeGreaterThan(0);
+        if (item.id === STARTER_WEAPON_ID) {
+          // The legacy free starter is a zero-price purchasable ring-1 weapon
+          // (parent AH-0MWW69GDL002OQV6); every other purchasable entry costs.
+          expect(item.price).toEqual({ minerals: 0, cores: 0 });
+        } else {
+          expect(purchaseWeight(item.price)).toBeGreaterThan(0);
+        }
       } else {
         // A grant-only entry is a resolution target, never sold (`hull-4`
         // posture): the gate is the sentinel, so it has no purchase path.
@@ -407,14 +435,19 @@ describe('active loadout resolution — owned entries only', () => {
     });
   });
 
-  it('starts a fresh payload with an empty loadout', () => {
-    // AH-0MVZJ6V1J001DA9D: the default deployment carries no extra weapon; the
-    // starter stays owned (unlockedWeapons) and is the player's choice.
-    const hangar = createDefaultPayload(7).hangar;
+  it('starts a fresh payload with its seed-drawn starter auto-equipped', () => {
+    // Parent AH-0MWW69GDL002OQV6 supersedes the empty-loadout default for a
+    // **fresh** war: the seed draws the starter, it is owned, and the initial
+    // loadout carries it so the very first deployment flies it. The empty
+    // loadout remains legal for a legacy save and after a battle reset.
+    const payload = createDefaultPayload(7);
+    const hangar = payload.hangar;
+    const starterId = drawStarterWeaponId(payload.seed);
 
-    expect(hangar.unlockedWeapons).toEqual([DEFAULT_STARTING_WEAPON_ID]);
+    expect(hangar.starterWeaponId).toBe(starterId);
+    expect(hangar.unlockedWeapons).toEqual([starterId]);
     expect(resolveActiveLoadout(hangar)).toEqual({
-      startingWeapons: [],
+      startingWeapons: [starterId],
       modifiers: [],
       powerUps: [],
     });
@@ -502,7 +535,10 @@ describe('cheapestUsefulUnlock — the attract bot never stalls', () => {
       ownedModifiers: ['hardened_plating'],
     });
 
-    expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 })?.id).toBe('wave_laser');
+    // With `hardened_plating` owned, the next cheapest ring-1 useful unlock is
+    // the `dual` weapon (100/1 = weight 200) — the price ladder's entry tier
+    // (AH-0MWWMIKCA0068VOT), lighter than `wave_laser` (220).
+    expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 })?.id).toBe('dual');
     // A ring-1-only fleet cannot see the ring-2 grant.
     const gatedOnly = [gatedWeapon(2)];
     expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 }, gatedOnly)).toBeNull();
@@ -2214,29 +2250,34 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
     ]);
   });
 
-  it('a re-buy restores the retained level at the unlock price (AC-e)', () => {
+  it('a spent build keeps its plan, so the plan is not re-bought (AC2)', () => {
     const consumed = consumeDeployedShip(stockedHangar(), FLOWN_SHIP);
-    // Re-buying the spent weapon only restores ownership ...
+    // The retained level row implies plan ownership, so the wave_laser plan
+    // survives the sortie even without an explicit record. Re-buying the plan
+    // is refused `owned`; re-fitting the spent build is the separate
+    // per-sortie equip action (child AH-0MX7OU0OA002NAGQ).
     const rebought = buy(consumed, entry('wave_laser'), { ringIndex: 1 });
 
-    expect(rebought.ok).toBe(true);
-    expect(rebought.spent).toEqual(entry('wave_laser').price);
-    expect(rebought.hangar.unlockedWeapons).toContain('wave_laser');
-    // ... and the surviving row means it deploys at the bought level again.
+    expect(rebought.ok).toBe(false);
+    expect(rebought.reason).toBe('owned');
+    expect(rebought.spent).toEqual({ minerals: 0, cores: 0 });
+    // The plan — and the bought level that proves it — survives the refusal.
+    expect(ownsPlan(consumed, 'wave_laser')).toBe(true);
     expect(
-      currentUpgradeLevel(hangarPermanentLevels(rebought.hangar), 'wave_laser'),
+      currentUpgradeLevel(hangarPermanentLevels(consumed), 'wave_laser'),
     ).toBe(3);
   });
 
-  it('a retained level row never resurrects ownership (AC-f)', () => {
+  it('a retained level row keeps the plan upgradable while the build stays unowned (AC4)', () => {
     const consumed = consumeDeployedShip(stockedHangar(), FLOWN_SHIP);
 
     // The row survives the consumption ...
     expect(consumed.weaponLevels).toContainEqual({ id: 'wave_laser', level: 3 });
-    // ... yet the consumed id stays out of the owned set and every resolution
-    // path: ownership is the sole authority, a row is only a bought level.
+    // ... and the consumed id stays out of the built owned set and loadout ...
     expect(consumed.unlockedWeapons).not.toContain('wave_laser');
     expect(resolveActiveLoadout(consumed).startingWeapons).toEqual([]);
+    // ... but a level row implies the permanent **plan**, so the owned plan can
+    // still be upgraded (and later re-fitted) even though the build is gone.
     expect(
       costToUpgrade(
         consumed,
@@ -2244,7 +2285,7 @@ describe('consumeDeployedShip — a battle spends exactly the flown ship (AH-0MW
         hangarPermanentLevels(consumed),
         { ringIndex: 1 },
       ),
-    ).toMatchObject({ ok: false, reason: 'unowned' });
+    ).toMatchObject({ ok: true, reason: null });
   });
 
   it('a retained level row adds nothing to player strength (AC-f)', () => {
@@ -2588,6 +2629,354 @@ describe('power-up ownership — purchase and ownership (AH-0MWKT12BT001106T)', 
       expect(check, id).toMatchObject({ ok: false, reason: 'non-upgradeable' });
       expect(check.reason, id).not.toBe('unowned');
       expect(check.reason, id).not.toBe('capped');
+    }
+  });
+});
+
+/**
+ * Randomised starter weapon — ownership / no soft-lock pin
+ * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ *
+ * The war's starter is owned **by id**, not by the catalogue's retired
+ * `starter: true` flag, so a corrupt save that dropped it from
+ * `unlockedWeapons` can never leave the fleet without its free weapon. This
+ * pins the rule the sibling implementation item
+ * **AH-0MWWM4ZQE0069NB5** adds to `ownsEntry` (via
+ * `resolveStarterWeaponId`); `it.fails` keeps the suite green on pre-change
+ * HEAD, where only `entry.starter` entries count as owned, and the
+ * implementation item flips it back to a plain `it`.
+ */
+describe('ownsEntry — the war starter is always owned (test-first contract)', () => {
+  it('owns the recorded per-war starter even when a corrupt save dropped it from unlockedWeapons', () => {
+    const hangar: HangarState & { starterWeaponId?: string } = {
+      bankedMinerals: 0,
+      bankedCores: 0,
+      unlockedHulls: ['hull-1'],
+      // Corrupt save: the war's starter is missing from the owned set.
+      unlockedWeapons: [],
+      ownedModifiers: [],
+      activeHull: 'hull-1',
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+      starterWeaponId: 'wave_laser',
+    };
+
+    const waveLaser = findHangarEntry('wave_laser');
+    expect(waveLaser).not.toBeNull();
+    // `wave_laser` is a purchasable ring-1 weapon with `starter: false`, so
+    // only the per-war starter rule can make it owned here.
+    expect(waveLaser!.starter).toBe(false);
+
+    expect(ownsEntry(hangar, waveLaser!)).toBe(true);
+  });
+});
+
+/**
+ * Plan purchase — buy plan
+ * (parent AH-0MX6S3ZQ1009CRMS, child AH-0MX7OTWHV003VZTI).
+ *
+ * A weapon or level-bearing power-up is bought **once** as a **plan** for the
+ * catalogue's authored two-currency price. The purchase records permanent plan
+ * ownership and grants (and, on the hangar screen's opt-in, fits) the first
+ * unupgraded build — included in the plan price, with no separate equip charge.
+ * A second plan purchase is refused `owned` even after a sortie spent the
+ * build, because re-fitting is the separate per-sortie equip action.
+ */
+describe('plan purchase — buy plan (AH-0MX6S3ZQ1009CRMS AC2)', () => {
+  const RICH = { bankedMinerals: 1_000, bankedCores: 10 };
+  const CONTEXT: HangarPurchaseContext = { ringIndex: 1 };
+  const OPT_IN = { equipOnPurchase: true } as const;
+
+  it('charges the authored price and lands the plan plus its first build, fitted', () => {
+    const hangar = hangarWith({ ...RICH });
+    const weapon = entry('wave_laser');
+
+    const result = buy(hangar, weapon, CONTEXT, OPT_IN);
+
+    expect(result.ok).toBe(true);
+    expect(result.reason).toBeNull();
+    // The plan price is the catalogue's authored two-currency price.
+    expect(result.spent).toEqual(weapon.price);
+    expect(result.hangar.bankedMinerals).toBe(
+      RICH.bankedMinerals - weapon.price.minerals,
+    );
+    expect(result.hangar.bankedCores).toBe(RICH.bankedCores - weapon.price.cores);
+    // Plan ownership is permanent and first-class…
+    expect(result.hangar.ownedPlans?.weapons).toContain('wave_laser');
+    expect(ownsPlan(result.hangar, 'wave_laser')).toBe(true);
+    // …and the included first build is granted **and fitted** at its base level.
+    expect(result.hangar.unlockedWeapons).toContain('wave_laser');
+    expect(result.hangar.activeLoadout.startingWeapons).toContain('wave_laser');
+    expect(
+      currentUpgradeLevel(hangarPermanentLevels(result.hangar), 'wave_laser'),
+    ).toBe(1);
+    // No separate equip charge: the plan price is the whole spend.
+    expect(result.spent).toEqual(weapon.price);
+    // Pure: the input is never mutated and gains no plan.
+    expect(hangar.ownedPlans).toBeUndefined();
+  });
+
+  it('records the plan of a level-bearing power-up purchase', () => {
+    const unlock = firstPowerUpUnlock();
+    const powerUpId = powerUpIdOf(unlock);
+    const hangar = withOwnedPowerUps(hangarWith({ ...RICH }), []);
+
+    const result = buy(
+      hangar as unknown as HangarState,
+      unlock as unknown as HangarEntry,
+      CONTEXT,
+    );
+
+    expect(result.ok).toBe(true);
+    // The plan is recorded beside the seeded first, unupgraded build.
+    expect(result.hangar.ownedPlans?.powerUps).toContain(powerUpId);
+    expect(ownsPlan(result.hangar, powerUpId)).toBe(true);
+    expect(powerUpLevelRows(result.hangar)).toEqual([
+      { id: powerUpId, level: 1 },
+    ]);
+  });
+
+  it('refuses a second plan purchase of the same kind as owned', () => {
+    const weapon = entry('wave_laser');
+    const first = buy(hangarWith({ ...RICH }), weapon, CONTEXT, OPT_IN);
+    expect(first.ok).toBe(true);
+
+    const check = canBuy(first.hangar, weapon, CONTEXT);
+    const second = buy(first.hangar, weapon, CONTEXT, OPT_IN);
+
+    expect(check).toMatchObject({ ok: false, reason: 'owned' });
+    expect(second).toMatchObject({ ok: false, reason: 'owned' });
+    expect(second.spent).toEqual({ minerals: 0, cores: 0 });
+    expect(second.hangar.bankedMinerals).toBe(first.hangar.bankedMinerals);
+    // The refused second purchase never duplicates the plan row.
+    expect(
+      (second.hangar.ownedPlans?.weapons ?? []).filter(
+        (id) => id === 'wave_laser',
+      ),
+    ).toEqual(['wave_laser']);
+  });
+
+  it('refuses a plan purchase when the plan is owned but its build was spent', () => {
+    // A plan-owned kind whose build was consumed (only a retained level row
+    // here) still reads as plan-owned, so the plan is not bought a second
+    // time; re-fitting is the equip action, never a re-purchase.
+    const hangar = hangarWith({
+      ...RICH,
+      unlockedWeapons: ['spread'],
+      weaponLevels: [{ id: 'wave_laser', level: 3 }],
+    });
+
+    expect(canBuy(hangar, entry('wave_laser'), CONTEXT)).toMatchObject({
+      ok: false,
+      reason: 'owned',
+    });
+    expect(buy(hangar, entry('wave_laser'), CONTEXT).ok).toBe(false);
+  });
+
+  it('takes the plan price from the authored catalogue, not from weapon tuning', () => {
+    // Every purchasable weapon's plan price is its authored economy row…
+    for (const [id, row] of Object.entries(WEAPON_UNLOCK_ECONOMY)) {
+      if (row === undefined || row.starter === true) continue;
+      expect(entry(id).price, id).toEqual(row.price);
+    }
+    // …and buying one spends exactly that authored price, with no derivation.
+    const weapon = entry('cluster');
+    const result = buy(hangarWith({ ...RICH }), weapon, CONTEXT);
+    expect(result.spent).toEqual(weapon.price);
+    expect(result.spent).toEqual(WEAPON_UNLOCK_ECONOMY.cluster!.price);
+  });
+});
+
+/**
+ * Weapon evolutions as a **purchasable** hangar unlock (AH-0MX4WTJVP009TPT5).
+ *
+ * The gate is pure data + one economy predicate: both halves owned at
+ * `EVOLUTION_MIN_HALF_LEVEL`, then the authored price, then the persisted
+ * `unlockedEvolutions` record.
+ */
+describe('weapon evolutions are a purchasable unlock (AH-0MX4WTJVP009TPT5)', () => {
+  const CONTEXT_AT_RING_2: HangarPurchaseContext = { ringIndex: 2 };
+  const RICH_ENOUGH = {
+    bankedMinerals: 10_000,
+    bankedCores: 100,
+  } as const;
+
+  /** Halves of `chain_ricochet` (ricochet + arc), owned at the given levels. */
+  function withChainHalves(level: number, overrides: Partial<HangarState> = {}): HangarState {
+    return hangarWith({
+      ...RICH_ENOUGH,
+      unlockedWeapons: ['ricochet', 'arc'],
+      weaponLevels: [
+        { id: 'ricochet', level },
+        { id: 'arc', level },
+      ],
+      ...overrides,
+    });
+  }
+
+  it('is refused until both halves are owned at the authored threshold (AC2/AC4)', () => {
+    const evolution = entry('chain_ricochet');
+    expect(evolution.kind).toBe('evolution');
+
+    // One half missing and the other owned below the level gate: the refusal
+    // names both, with `owned` telling the player which one to buy.
+    const oneHalf = hangarWith({
+      ...RICH_ENOUGH,
+      unlockedWeapons: ['ricochet'],
+    });
+    const missing = canBuy(oneHalf, evolution, CONTEXT_AT_RING_2);
+    expect(missing).toMatchObject({ ok: false, reason: 'prerequisite' });
+    expect(missing.prerequisites.map((row) => row.id)).toEqual([
+      'ricochet',
+      'arc',
+    ]);
+    expect(missing.prerequisites.map((row) => row.owned)).toEqual([true, false]);
+    expect(missing.prerequisites[0]).toMatchObject({
+      requiredLevel: EVOLUTION_MIN_HALF_LEVEL,
+    });
+
+    // Both owned but below the threshold (base LV 1): both halves are named.
+    const tooLow = withChainHalves(1);
+    const gated = canBuy(tooLow, evolution, CONTEXT_AT_RING_2);
+    expect(gated).toMatchObject({ ok: false, reason: 'prerequisite' });
+    expect(gated.prerequisites.map((row) => row.id)).toEqual([
+      'ricochet',
+      'arc',
+    ]);
+    expect(buy(tooLow, evolution, CONTEXT_AT_RING_2).ok).toBe(false);
+  });
+
+  it('opens exactly at the threshold and buys the authored price (AC2/AC6)', () => {
+    const evolution = entry('chain_ricochet');
+    const atThreshold = withChainHalves(EVOLUTION_MIN_HALF_LEVEL);
+
+    const check = canBuy(atThreshold, evolution, CONTEXT_AT_RING_2);
+    expect(check).toMatchObject({ ok: true, reason: null, prerequisites: [] });
+
+    const result = buy(atThreshold, evolution, CONTEXT_AT_RING_2);
+    expect(result.ok).toBe(true);
+    expect(result.spent).toEqual(evolution.price);
+    expect(result.hangar.unlockedEvolutions).toEqual(['chain_ricochet']);
+    // The halves themselves are untouched: buying a fusion is not a purchase
+    // of its components.
+    expect(result.hangar.unlockedWeapons).toEqual(['ricochet', 'arc']);
+    // Input hangar untouched (pure).
+    expect(atThreshold.unlockedEvolutions).toEqual([]);
+
+    // A second purchase is refused `owned` like any other owned row.
+    expect(
+      canBuy(result.hangar, evolution, CONTEXT_AT_RING_2),
+    ).toMatchObject({ ok: false, reason: 'owned' });
+  });
+
+  it('keeps the ring gate ahead of the half gate (AC6)', () => {
+    const evolution = entry('chain_ricochet');
+    const hangar = withChainHalves(EVOLUTION_MIN_HALF_LEVEL);
+    expect(
+      canBuy(hangar, evolution, { ringIndex: evolution.minRing - 1 }),
+    ).toMatchObject({ ok: false, reason: 'gated' });
+  });
+
+  it('reports the half gate ahead of affordability, then the shortfall', () => {
+    const evolution = entry('chain_ricochet');
+    const poor = withChainHalves(1, { bankedMinerals: 0, bankedCores: 0 });
+    // Unmet prerequisite wins: the player is told what actually unlocks it.
+    expect(canBuy(poor, evolution, CONTEXT_AT_RING_2).reason).toBe(
+      'prerequisite',
+    );
+
+    const eligibleButPoor = withChainHalves(EVOLUTION_MIN_HALF_LEVEL, {
+      bankedMinerals: 0,
+      bankedCores: 0,
+    });
+    const short = canBuy(eligibleButPoor, evolution, CONTEXT_AT_RING_2);
+    expect(short.reason).toBe('unaffordable');
+    expect(short.shortfall).toEqual(evolution.price);
+  });
+
+  it('counts a half the fleet can still field as owned (plan ownership)', () => {
+    // A sortie spends the built weapon but never the plan: the half is still
+    // owned for gate purposes, and its bought level still counts (AC2).
+    const planOnly = hangarWith({
+      ...RICH_ENOUGH,
+      unlockedWeapons: [],
+      ownedPlans: { weapons: ['ricochet', 'arc'], powerUps: [] },
+      weaponLevels: [
+        { id: 'ricochet', level: EVOLUTION_MIN_HALF_LEVEL },
+        { id: 'arc', level: EVOLUTION_MIN_HALF_LEVEL },
+      ],
+    });
+    expect(
+      canBuy(planOnly, entry('chain_ricochet'), CONTEXT_AT_RING_2).ok,
+    ).toBe(true);
+  });
+
+  it('one tunable threshold moves the whole gate (AC3)', () => {
+    // Raising the threshold above every half's level re-closes an eligible row.
+    const evolution = entry('chain_ricochet');
+    const hangar = withChainHalves(EVOLUTION_MIN_HALF_LEVEL);
+    expect(canBuy(hangar, evolution, CONTEXT_AT_RING_2).ok).toBe(true);
+    expect(
+      evolutionEligibility(hangar, 'chain_ricochet', EVOLUTION_MIN_HALF_LEVEL + 1),
+    ).toHaveLength(2);
+    expect(
+      canBuy(
+        hangar,
+        evolution,
+        CONTEXT_AT_RING_2,
+        EVOLUTION_MIN_HALF_LEVEL + 1,
+      ),
+    ).toMatchObject({ ok: false, reason: 'prerequisite' });
+  });
+
+  it('is ineligible for an unknown evolved id and empty for a satisfied pair', () => {
+    expect(
+      evolutionEligibility(hangarWith(), 'chain_ricochet'),
+    ).toHaveLength(2);
+    expect(
+      evolutionEligibility(hangarWith(), 'not-an-evolution' as never),
+    ).toEqual([]);
+  });
+
+  it('never chooses a gated evolution in the bot purchase order, but can reach one (AC10)', () => {
+    // Gated: cheapestUsefulUnlock skips it (canBuy refuses `prerequisite`).
+    const gated = withChainHalves(1);
+    // Even with nothing else left to buy, a gated evolution is not chosen.
+    const gatedOnlyCatalogue = HANGAR_CATALOGUE.filter(
+      (candidate) => candidate.id === 'chain_ricochet',
+    );
+    expect(
+      cheapestUsefulUnlock(gated, CONTEXT_AT_RING_2, gatedOnlyCatalogue),
+    ).toBeNull();
+
+    // Eligible: the bot can buy it, and the purchase records the evolution.
+    const eligible = withChainHalves(EVOLUTION_MIN_HALF_LEVEL);
+    expect(
+      cheapestUsefulUnlock(eligible, CONTEXT_AT_RING_2, gatedOnlyCatalogue)?.id,
+    ).toBe('chain_ricochet');
+    expect(
+      buy(eligible, entry('chain_ricochet'), CONTEXT_AT_RING_2).hangar
+        .unlockedEvolutions,
+    ).toEqual(['chain_ricochet']);
+  });
+
+  it('authored prices sit between the halves and their sum, never derived (AC6)', () => {
+    // A calibration check over the authored table: each fusion never costs less
+    // than the dearest half it consumes and never more than both halves
+    // together. Equality is legitimate on either bound — Fan Escort's `spread`
+    // half is the free starter, so its price matches `options` alone.
+    for (const pairing of WEAPON_PAIRINGS) {
+      const evolution = entry(pairing.evolvedId);
+      const weights = pairing.baseIds.map((id) => {
+        const row = WEAPON_UNLOCK_ECONOMY[id];
+        return purchaseWeight(row?.price ?? { minerals: 0, cores: 0 });
+      });
+      const weight = purchaseWeight(evolution.price);
+      expect(weight, pairing.evolvedId).toBeGreaterThanOrEqual(
+        Math.max(...weights),
+      );
+      expect(weight, pairing.evolvedId).toBeLessThanOrEqual(
+        weights.reduce((sum, value) => sum + value, 0),
+      );
     }
   });
 });

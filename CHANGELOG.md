@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.4.0 (2026-12-05)
+> **Release focus:** This release focuses on refining the weapon economy and hangar experience, with one-time weapon plan purchases, cheaper re-fits, manual evolution buying, and clearer upgrade details and level previews. It also improves combat readability through incoming attack warnings and a cleaner boss presentation, while polishing promo capture and demo pilot behaviour.
+### Features
+- Promo capture now records gameplay automatically until enough footage exists. (AH-0MX2I9R9I003RJZB)
+- The danger multiplier is gone, so scores are simpler and clearer again. (AH-0MX5BJWVE008B7W1)
+- Weapons now need a one-time plan purchase, then a cheaper re-fit each sortie, so losing a ship costs less to re-arm. (AH-0MX6S3ZQ1009CRMS)
+- Buy weapon evolutions in the hangar once both halves are upgraded, instead of fusing automatically. (AH-0MX4WTJVP009TPT5)
+- The hangar's detail panel now explains what each weapon does and what an upgrade changes. (AH-0MX4WT5LB0015OZG)
+- Each new war now starts with a random free weapon, already equipped. (AH-0MWW69GDL002OQV6)
+- The demo pilot now visibly dodges the boss's attacks and body while still fighting back. (AH-0MX2HTNV3004IKEV)
+- Promo clips now show at least 8 seconds of gameplay with smooth fade-to-black transitions. (AH-0MX7YWZ1T002ZL6X)
+- Weapon levels now show in the hangar loadout list, and upgrades preview the level you'll reach. (AH-0MX2GVWG600317PY)
+- See what each hangar option actually does before you buy or deploy. (AH-0MWW5JJLV000SK95)
+- See incoming attacks and their source, then strike first to cancel them before they hit. (AH-0MWL7P5T50030229)
+### Bug Fixes
+- The demo bot now fires continuously on the same beat as your ship, just like real play. (AH-0MX5DHSYB004ZYXR)
+- Fixed a release check glitch so updates ship reliably; no gameplay changes. (AH-0MX6M1NA5000WWY9)
+- The final boss no longer shows a harmless ring that looked dangerous. (AH-0MX35D7AI006ZMUA)
+- Ring-timing reports now show consistent seed-set averages, so balance numbers can be trusted. (AH-0MWCB6021008L4YN)
+- Fixed a rare test failure that could make the build appear broken when it wasn't. (AH-0MW22FTXP004Z4G5)
+- Running a test suite with no matching tests now shows a clear message instead of crashing. (AH-0MWL3QLEK001UGM4)
+- Fixed a data error that blocked saving the scout enemy in the gym editor. (AH-0MWVODVCX004KPGE)
+> [Play the alpha release](https://sorratheorc.github.io/AI_Hell/). Provide feedback in [Discord](https://discord.gg/gUKQTFkzQ4)
+
 ## v0.3.0 (2026-12-02)
 > **Release focus:** This release focuses on refining progression and combat balance, making upgrades cheaper and failures less punishing while improving the feel of abilities like Teleport and Chrono Field. It also fixes numerous bugs across rewards, saves, audio, and the hangar so the intended pacing and feedback work reliably.
 ### Features

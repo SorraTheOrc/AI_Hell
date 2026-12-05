@@ -18,6 +18,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
   FIXTURE_RUN_STARTED_AT_EPOCH_MS,
@@ -31,25 +33,32 @@ import {
   IntensityArcShortfallError,
 } from './intensity-arc.mjs';
 import {
+  BLACK_FILLER_ASSET_RELATIVE_PATH,
   DEFAULT_CAPTURE_DIR,
   DEFAULT_FADE_DURATION,
+  DEFAULT_HOLD_DURATION,
   DEFAULT_PROMO_MAX_RUNS,
   DEFAULT_PROMO_MAX_WALL_CLOCK_MS,
   DEFAULT_PROMO_PATTERN,
+  PROMO_FILL_SCENARIOS,
   UsageError,
+  blackFillerAssetPath,
   buildVidcArgv,
+  copyBlackFiller,
   discoverCandidates,
   fillIntensityArc,
   formatArcPlan,
   main,
   parseArgs,
+  planFillCaptures,
   planPromo,
   resolveOutputPaths,
   runVidc,
   uniqueCaptureOutputBase,
 } from './render-promo.mjs';
+import { listCaptureScenarios } from './capture-scenarios.mjs';
 
-/** One plateau per band, each comfortably above its 7/7/10/10 s target. */
+/** One plateau per band, each comfortably above its 10/8/8/10 s target. */
 const FULL_ARC_PLATEAUS = [
   { fromT: 0, toT: 8000, intensity: 0.46 },
   { fromT: 8000, toT: 16000, intensity: 0.6 },
@@ -161,18 +170,24 @@ function capture() {
 }
 
 describe('capture:promo argument surface (AH-0MWPD4VV300828HE)', () => {
-  it('defaults to the capture directory, vidc on PATH and the planner fade', () => {
+  it('defaults to the capture directory, vidc on PATH and the dip-to-black geometry', () => {
     const options = parseArgs([]);
     expect(options.dir).toBe(DEFAULT_CAPTURE_DIR);
     expect(options.output).toBeNull();
     expect(options.pattern).toBeNull();
     expect(options.formats).toEqual([]);
     expect(options.fadeDuration).toBe(DEFAULT_FADE_DURATION);
-    // The default fade is the planner's own (300 ms), so the compensation the
-    // plan applies is exactly the overlap vidc renders.
+    expect(options.holdDuration).toBe(DEFAULT_HOLD_DURATION);
+    // The defaults are the planner's own, so the geometry the document declares
+    // is exactly the geometry the planner accounts for.
     expect(DEFAULT_FADE_DURATION).toBe(
       String(Math.round(DEFAULT_INTENSITY_ARC_CONFIG.fadeSeconds * 1000)),
     );
+    expect(DEFAULT_FADE_DURATION).toBe('333');
+    expect(DEFAULT_HOLD_DURATION).toBe(
+      String(Math.round(DEFAULT_INTENSITY_ARC_CONFIG.holdSeconds * 1000)),
+    );
+    expect(DEFAULT_HOLD_DURATION).toBe('250');
     expect(options.vidc).toBe(process.env.VIDC_BIN || 'vidc');
     expect(options.help).toBe(false);
     // The fill loop is bounded out of the box (AH-0MX2I9R9I003RJZB).
@@ -190,6 +205,7 @@ describe('capture:promo argument surface (AH-0MWPD4VV300828HE)', () => {
       '--resolution', '1280x720',
       '--fps', '60',
       '--fade-duration', '450',
+      '--hold-duration', '300',
       '--max-runs', '4',
       '--max-wall-clock', '900000',
       '--overwrite',
@@ -205,6 +221,7 @@ describe('capture:promo argument surface (AH-0MWPD4VV300828HE)', () => {
       resolution: '1280x720',
       fps: '60',
       fadeDuration: '450',
+      holdDuration: '300',
       maxRuns: 4,
       maxWallClockMs: 900000,
       overwrite: true,
@@ -230,6 +247,14 @@ describe('capture:promo argument surface (AH-0MWPD4VV300828HE)', () => {
     expect(() => parseArgs(['--pattern', '['])).toThrow(/Invalid --pattern/);
     expect(() => parseArgs(['--fade-duration', 'fast'])).toThrow(/Invalid --fade-duration/);
     expect(() => parseArgs(['--fade-duration', '-5'])).toThrow(/Invalid --fade-duration/);
+    expect(() => parseArgs(['--hold-duration', 'fast'])).toThrow(/Invalid --hold-duration/);
+    expect(() => parseArgs(['--hold-duration', '-1'])).toThrow(/Invalid --hold-duration/);
+    // A junction longer than the packaged black filler source is rejected.
+    expect(() => parseArgs(['--fade-duration', '6000'])).toThrow(
+      /does not fit inside the 300-frame/,
+    );
+    // Zero fades and zero hold are valid: a plain hard cut.
+    expect(parseArgs(['--fade-duration', '0', '--hold-duration', '0']).holdDuration).toBe('0');
     // The fill-loop budget must be a non-negative quantity.
     expect(() => parseArgs(['--max-runs', '-1'])).toThrow(/Invalid --max-runs/);
     expect(() => parseArgs(['--max-runs', 'many'])).toThrow(/Invalid --max-runs/);
@@ -344,7 +369,7 @@ describe('capture:promo vidc handoff (AH-0MWPD4VV300828HE)', () => {
 });
 
 describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
-  it('plans the 34 s arc and builds the document from the recorded series', () => {
+  it('plans the 36 s arc and builds a dip-to-black document from the recorded series', () => {
     const dir = fakeCaptureDir(['gameplay-1']);
     const planned = planPromo(parseArgs([]), dir.deps);
 
@@ -355,9 +380,15 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
       'medium+',
       'very high',
     ]);
-    expect(planned.totals.renderedSeconds).toBeCloseTo(34, 6);
+    // 36 s of gameplay plus one 250 ms black hold per junction (3 × 0.25 s).
+    expect(planned.totals.footageSeconds).toBeCloseTo(36, 6);
+    expect(planned.totals.renderedSeconds).toBeCloseTo(36.75, 6);
     expect(planned.document.OTIO_SCHEMA).toBe('Timeline.1');
-    expect(planned.document.metadata.vidc.intensity_arc.rendered_seconds).toBeCloseTo(34, 6);
+    expect(planned.document.metadata.vidc.intensity_arc.rendered_seconds).toBeCloseTo(
+      36.75,
+      6,
+    );
+    expect(planned.document.metadata.vidc.dip_to_black.junctions).toBe(3);
     // The document is what will be written, and it is stable.
     expect(planned.text).toBe(planPromo(parseArgs([]), dir.deps).text);
   });
@@ -372,27 +403,37 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
       expect(cut.sourceClip).toBe('gameplay-1.seekable.webm');
     }
     const document = planned.document as unknown as {
-      tracks: { children: Array<{ children: Array<{ OTIO_SCHEMA: string; media_reference: { target_url: string } }> }> };
+      tracks: { children: Array<{ children: Array<{ OTIO_SCHEMA: string; metadata: { vidc?: { intensity_band?: string } }; media_reference: { target_url: string } }> }> };
     };
     const clips = document.tracks.children
       .flatMap((track) => track.children)
-      .filter((child) => child.OTIO_SCHEMA === 'Clip.1');
+      .filter((child) => child.OTIO_SCHEMA === 'Clip.1')
+      .filter((child) => child.metadata.vidc?.intensity_band !== undefined);
     expect(clips.length).toBe(planned.plan.length);
     for (const clip of clips) {
       expect(clip.media_reference.target_url).toBe('gameplay-1.seekable.webm');
     }
   });
 
-  it('compensates the CLI fade it forwards to vidc', () => {
+  it('declares the CLI fade and hold it was given, without growing the footage', () => {
     const dir = fakeCaptureDir(['gameplay-1']);
-    const planned = planPromo(parseArgs(['--fade-duration', '500']), dir.deps);
+    const planned = planPromo(
+      parseArgs(['--fade-duration', '500', '--hold-duration', '400']),
+      dir.deps,
+    );
 
     expect(planned.config.fadeSeconds).toBe(0.5);
-    expect(planned.totals.renderedSeconds).toBeCloseTo(34, 6);
+    expect(planned.config.holdSeconds).toBe(0.4);
+    // The fades overlap the black filler, so a longer fade changes no footage —
+    // only the holds extend the rendered timeline (3 × 0.4 s).
+    expect(planned.totals.footageSeconds).toBeCloseTo(36, 6);
     expect(planned.totals.fadeSeconds).toBeCloseTo(
-      (planned.plan.length - 1) * 0.5,
+      (planned.plan.length - 1) * 2 * 0.5,
       9,
     );
+    expect(planned.totals.renderedSeconds).toBeCloseTo(37.2, 6);
+    expect(planned.document.metadata.vidc.dip_to_black.fade_frames).toBe(15);
+    expect(planned.document.metadata.vidc.dip_to_black.hold_frames).toBe(12);
   });
 
   it('fails with the ingest error when no capture has a usable series', () => {
@@ -460,6 +501,137 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
   });
 });
 
+describe('capture:promo black filler (AH-0MX8097QJ005LUUV)', () => {
+  it('ships the pure-black filler asset the document references', () => {
+    const assetPath = blackFillerAssetPath();
+    expect(assetPath.endsWith(join(...BLACK_FILLER_ASSET_RELATIVE_PATH.split('/')))).toBe(true);
+    expect(existsSync(assetPath)).toBe(true);
+    // A VP9 black frame is tiny; an empty or truncated asset would not decode.
+    expect(statSync(assetPath).size).toBeGreaterThan(1000);
+  });
+
+  it('copies the packaged filler next to the document, by bare basename', () => {
+    const copies: Array<[string, string]> = [];
+    const result = copyBlackFiller({
+      dir: 'capture-output',
+      windowCount: 4,
+      config: DEFAULT_INTENSITY_ARC_CONFIG,
+      rate: 30,
+      exists: () => true,
+      copyFile: (source, destination) => copies.push([source, destination]),
+    });
+
+    expect(result).toEqual({
+      path: "capture-output/promo-black.webm",
+      copied: true,
+      error: null,
+    });
+    expect(copies).toHaveLength(1);
+    expect(copies[0]![0]).toBe(blackFillerAssetPath());
+    expect(copies[0]![1]).toBe('capture-output/promo-black.webm');
+  });
+
+  it('copies nothing when there is no junction (single window or hard cuts)', () => {
+    const copyFile = () => {
+      throw new Error('must not copy');
+    };
+    expect(
+      copyBlackFiller({ dir: 'd', windowCount: 1, exists: () => true, copyFile }),
+    ).toEqual({ path: null, copied: false, error: null });
+    expect(
+      copyBlackFiller({
+        dir: 'd',
+        windowCount: 4,
+        config: { ...DEFAULT_INTENSITY_ARC_CONFIG, fadeSeconds: 0, holdSeconds: 0 },
+        exists: () => true,
+        copyFile,
+      }),
+    ).toEqual({ path: null, copied: false, error: null });
+  });
+
+  it('reports a missing packaged asset with actionable remediation', () => {
+    const result = copyBlackFiller({
+      dir: 'capture-output',
+      windowCount: 4,
+      exists: () => false,
+      copyFile: () => {
+        throw new Error('must not copy');
+      },
+    });
+
+    expect(result.copied).toBe(false);
+    expect(result.error).toMatch(/packaged pure-black filler is missing/);
+    expect(result.error).toMatch(/public\/assets\/promo\/black-filler\.webm/);
+  });
+
+  it('reports a failed copy instead of rendering against missing media', () => {
+    const result = copyBlackFiller({
+      dir: 'capture-output',
+      windowCount: 4,
+      exists: () => true,
+      copyFile: () => {
+        throw new Error('EACCES: permission denied');
+      },
+    });
+
+    expect(result.copied).toBe(false);
+    expect(result.error).toMatch(/Could not copy the pure-black filler/);
+    expect(result.error).toContain('EACCES');
+  });
+
+  it('fails the run (exit 1) when the filler cannot be staged', async () => {
+    const dir = fakeCaptureDir(['gameplay-1']);
+    const written: string[] = [];
+    const err = capture();
+    const code = await main([], {
+      ...dir.deps,
+      spawnSyncImpl: vi.fn(() => okResult(0)),
+      writeFile: (path) => written.push(path),
+      makeDir: () => {},
+      copyBlackFiller: () => ({
+        path: 'capture-output/promo-black.webm',
+        copied: false,
+        error: 'The packaged pure-black filler is missing.',
+      }),
+      stderr: err.stream,
+    });
+
+    expect(code).toBe(1);
+    expect(err.read()).toContain('packaged pure-black filler is missing');
+    // The document is not written and vidc never runs without its media.
+    expect(written).toEqual([]);
+  });
+
+  it('stages the filler for the planned junctions before writing the document', async () => {
+    const dir = fakeCaptureDir(['gameplay-1']);
+    const calls: unknown[] = [];
+    const order: string[] = [];
+    const code = await main([], {
+      ...dir.deps,
+      spawnSyncImpl: vi.fn(() => okResult(0)),
+      writeFile: (path) => order.push(`write:${path}`),
+      makeDir: () => {},
+      copyBlackFiller: (args) => {
+        calls.push(args);
+        order.push('copy-filler');
+        return { path: 'capture-output/promo-black.webm', copied: true, error: null };
+      },
+      stderr: capture().stream,
+    });
+
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      dir: 'capture-output',
+      windowCount: 4,
+      rate: 30,
+      config: expect.objectContaining({ fadeSeconds: 0.333, holdSeconds: 0.25 }),
+    });
+    // The media is in place before the document that references it is written.
+    expect(order).toEqual(['copy-filler', 'write:capture-output/promo.otio']);
+  });
+});
+
 describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
   it('prints usage and exits 0 for --help without planning or spawning vidc', async () => {
     const spawnSyncImpl = vi.fn();
@@ -472,11 +644,12 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(out.read()).toMatch(/intensity arc/i);
     expect(out.read()).not.toContain('--intensity-arc');
     expect(out.read()).not.toContain('--arc ');
-    // The fade help documents the sample-step quantisation of the
-    // compensation, while the forwarded value is unchanged (AH-0MWXJKONT0059CT6).
-    expect(out.read()).toMatch(/rounded up to the planner's 10 Hz\s+sample grid/i);
-    expect(out.read()).toContain('one sample step (100 ms)');
-    expect(out.read()).toMatch(/value forwarded to vidc is unchanged/i);
+    // The help documents the dip-to-black and both geometry flags.
+    expect(out.read()).toMatch(/dip-to-black/i);
+    expect(out.read()).toContain('--fade-duration <ms>');
+    expect(out.read()).toContain('--hold-duration <ms>');
+    expect(out.read()).toContain('333');
+    expect(out.read()).toContain('250');
   });
 
   it('prints the usage text and exits 2 for a rejected flag', async () => {
@@ -499,6 +672,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
       spawnSyncImpl,
       writeFile: (path, text) => written.push({ path, text }),
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: err.stream,
     });
 
@@ -525,6 +699,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
       spawnSyncImpl: vi.fn(() => okResult(0)),
       writeFile: (path, text) => written.push({ path, text }),
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: capture().stream,
     });
     // A pre-existing (stale) document on disk is simply replaced: the plan is
@@ -544,6 +719,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
       spawnSyncImpl,
       writeFile,
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stdout: out.stream,
       stderr: capture().stream,
     });
@@ -555,7 +731,8 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(text).toContain('Intensity arc plan');
     expect(text).toContain('high');
     expect(text).toContain('very high');
-    expect(text).toContain('rendered 34.00s');
+    expect(text).toContain('rendered 36.75s');
+    expect(text).toContain('dip-to-black');
     expect(text).toContain('"render"');
     expect(text).toContain('promo.otio');
   });
@@ -571,6 +748,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
       spawnSyncImpl,
       writeFile,
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: err.stream,
       now: () => 1736899200000,
     });
@@ -602,6 +780,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
       spawnSyncImpl,
       writeFile,
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: err.stream,
     });
 
@@ -622,6 +801,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
       spawnSyncImpl,
       writeFile: () => {},
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: err.stream,
     });
     expect(code).toBe(127);
@@ -773,6 +953,7 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       spawnSyncImpl,
       writeFile: () => {},
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: capture().stream,
       now: () => 1736899200000,
     });
@@ -795,6 +976,7 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       spawnSyncImpl,
       writeFile,
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: err.stream,
       now: () => 1736899200000,
     });
@@ -817,6 +999,7 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       spawnSyncImpl: vi.fn(),
       writeFile: vi.fn(),
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: err.stream,
       now: () => 1736899200000,
     });
@@ -836,6 +1019,7 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       spawnSyncImpl: vi.fn(),
       writeFile: vi.fn(),
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: err.stream,
       now: () => 1736899200000,
     });
@@ -858,6 +1042,7 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       spawnSyncImpl,
       writeFile,
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stdout: out.stream,
       stderr: capture().stream,
       now: () => 1736899200000,
@@ -893,6 +1078,7 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       spawnSyncImpl,
       writeFile: () => {},
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stderr: err.stream,
       now: () => 1736899200000,
     });
@@ -918,6 +1104,7 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       spawnSyncImpl,
       writeFile,
       makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
       stdout: out.stream,
       stderr: capture().stream,
     });
@@ -958,5 +1145,68 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
       resolveOutputPaths: (candidate) => batchPaths(candidate),
     });
     expect(batchPaths(uniqueBatch).some((path) => takenBatch.has(path))).toBe(false);
+  });
+
+  it('records the crafted promo scenarios, not the weak-start demo (audit fix)', () => {
+    // The manual audit found the demo never sustains the arc's very-high band,
+    // so the fill loop must record the hand-authored promo catalogue instead.
+    const promoScenarios = listCaptureScenarios()
+      .filter((scenario) => scenario.kind === 'promo')
+      .map((scenario) => scenario.name);
+    expect(promoScenarios.length).toBeGreaterThan(0);
+    expect([...PROMO_FILL_SCENARIOS]).toEqual(promoScenarios);
+    // Dense/high-tier showcases lead the rotation, so the first batch aims at
+    // the hardest bands first.
+    expect(PROMO_FILL_SCENARIOS[0]).toBe('promo-blitz-hook');
+  });
+
+  it('rotates the promo scenario catalogue across batches', () => {
+    const scenarios = ['a', 'b', 'c'];
+    expect(planFillCaptures(2, 0, scenarios)).toEqual(['a', 'b']);
+    // The next batch continues where the last one stopped rather than repeating.
+    expect(planFillCaptures(2, 2, scenarios)).toEqual(['c', 'a']);
+    // A negative/oversized offset is normalised, never an out-of-range index.
+    expect(planFillCaptures(2, -1, scenarios)).toEqual(['c', 'a']);
+    expect(planFillCaptures(2, 5, scenarios)).toEqual(['c', 'a']);
+    // Everything is cycled exactly: three runs cover the whole catalogue once.
+    expect(planFillCaptures(3, 0, scenarios)).toEqual(['a', 'b', 'c']);
+    // An empty catalogue (no promo build) falls back to the plain demo (null).
+    expect(planFillCaptures(2, 0, [])).toEqual([null, null]);
+    // Zero/negative counts plan nothing.
+    expect(planFillCaptures(0, 0, scenarios)).toEqual([]);
+    expect(planFillCaptures(-1, 0, scenarios)).toEqual([]);
+  });
+
+  it('advances scenarioOffset by the batch size so batches keep rotating', async () => {
+    const dir = shortVeryHighCorpus();
+    const calls: Array<{ count: number; scenarioOffset: number }> = [];
+    const recordRuns = vi.fn(async ({ count, scenarioOffset }: {
+      count: number;
+      scenarioOffset: number;
+    }) => {
+      calls.push({ count, scenarioOffset });
+      return count;
+    });
+
+    await fillIntensityArc(parseArgs(['--max-runs', '2']), {
+      ...dir.deps,
+      recordRuns,
+      stderr: capture().stream,
+      now: () => 1736899200000,
+    }).catch(() => {});
+
+    // One run per short band, and each batch starts where the previous ended.
+    expect(calls).toEqual([
+      { count: 1, scenarioOffset: 0 },
+      { count: 1, scenarioOffset: 1 },
+    ]);
+  });
+
+  it('bounds a fill attempt generously so it is not over after three attempts', () => {
+    // The manual audit found the earlier default (10 runs, one per short band)
+    // spent the budget in three attempts. The cap now sits well above a normal
+    // fill and the wall-clock budget is the real guard.
+    expect(DEFAULT_PROMO_MAX_RUNS).toBeGreaterThanOrEqual(40);
+    expect(DEFAULT_PROMO_MAX_WALL_CLOCK_MS).toBeGreaterThanOrEqual(30 * 60 * 1000);
   });
 });

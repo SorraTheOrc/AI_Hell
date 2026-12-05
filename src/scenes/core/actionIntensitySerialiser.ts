@@ -68,6 +68,13 @@ export interface ActionIntensitySeriesLine {
   readonly smoothed: number;
   readonly burstiness: number;
   readonly breakdown: ActionIntensityCounts;
+  /**
+   * Near misses credited since the previous recorded sample (the promo
+   * editing signal, AH-0MX5BJWVE008B7W1). Optional and additive: absent for a
+   * series recorded before the field existed, so a consumer can distinguish
+   * "no near-miss data" from "no near misses".
+   */
+  readonly nearMisses?: number;
 }
 
 /** A sampled tick to serialise: the run clock plus the computed sample. */
@@ -115,9 +122,9 @@ export function buildActionIntensitySeriesHeader(
 export function actionIntensitySeriesLine(
   sample: ActionIntensitySeriesSampleInput,
 ): ActionIntensitySeriesLine {
-  const { rawScore, intensity, smoothed, burstiness, breakdown } =
+  const { rawScore, intensity, smoothed, burstiness, breakdown, nearMisses } =
     sample.actionIntensity;
-  return {
+  const line: ActionIntensitySeriesLine = {
     schemaVersion: ACTION_INTENSITY_SERIES_SCHEMA_VERSION,
     t: sample.t,
     tick: sample.tick,
@@ -127,6 +134,12 @@ export function actionIntensitySeriesLine(
     burstiness,
     breakdown: { ...breakdown },
   };
+  // Additive optional field: only carried when the sample has it, so the
+  // recorded bytes for a near-miss-less capture are unchanged.
+  if (nearMisses !== undefined) {
+    return { ...line, nearMisses };
+  }
+  return line;
 }
 
 /**

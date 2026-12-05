@@ -593,17 +593,28 @@ export function hazardThreatensPlayer(
 
 /**
  * A hazard exempt from the **predictive** collision test
- * (AH-0MVI4QDN90037DIN · AC2).
+ * (AH-0MVI4QDN90037DIN · AC2; refined by AH-0MX2HTNV3004IKEV · AC2).
  *
  * The `engage` behaviour deliberately flies toward its target, so predicting a
- * collision with it would reject the aim bearing and break engagement. Such a
- * hazard keeps the positional `dangerMargin` rule (today's behaviour) but is
- * not avoided at its future position.
+ * collision with it would reject the aim bearing and break engagement **while
+ * the bearing aims through it**. On any other bearing the target's future body
+ * is a real obstacle and is avoided predictively like any moving hazard, so a
+ * figure-of-8 boss's path cannot be flown into. The positional
+ * `dangerMargin` rule applies on every bearing.
  */
 export interface HazardExemption {
   readonly x: number;
   readonly y: number;
   readonly id?: number;
+  /**
+   * Refine the exemption to only the bearings that aim **through** the hazard
+   * (AH-0MX2HTNV3004IKEV · AC2). When `true`, a bearing that does not aim
+   * through the exempt hazard loses the exemption, so the hazard's future body
+   * is avoided like any other moving body. Default/absent keeps the full
+   * exemption (the pre-change behaviour, still used for regular enemies, whose
+   * engagement exemption the hazard-motion sweep relies on).
+   */
+  readonly refineFutureWhenNotAimedThrough?: boolean;
 }
 
 /**
@@ -624,6 +635,37 @@ export function isHazardExempt(
       ? hazard.id === exempt.id
       : exempt.x === hazard.x && exempt.y === hazard.y,
   );
+}
+
+/**
+ * Whether the **predictive** collision test should be skipped for `hazard` on
+ * the current bearing.
+ *
+ * A matching exemption skips the test (the engagement target is deliberately
+ * flown at). An exemption that also sets `refineFutureWhenNotAimedThrough`
+ * skips it only when `aimedThrough` is true, so on every other bearing the
+ * target's future body is treated as an ordinary moving hazard
+ * (AH-0MX2HTNV3004IKEV · AC2). Exemptions are tried in order; the first match
+ * decides.
+ */
+function exemptionSkipsPredictive(
+  hazard: BotHazardPoint,
+  exemptions: readonly HazardExemption[] | undefined,
+  aimedThrough: boolean,
+): boolean {
+  if (!exemptions || exemptions.length === 0) return false;
+  for (const exempt of exemptions) {
+    const match =
+      hazard.id !== undefined && exempt.id !== undefined
+        ? hazard.id === exempt.id
+        : exempt.x === hazard.x && exempt.y === hazard.y;
+    if (!match) continue;
+    if (exempt.refineFutureWhenNotAimedThrough === true && !aimedThrough) {
+      return false;
+    }
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -716,10 +758,20 @@ export function evaluateDirection(
     }
     const hvx = hazard.vx ?? 0;
     const hvy = hazard.vy ?? 0;
+    // A matching exemption skips the predictive test (the engagement target is
+    // deliberately flown at). With `refineFutureWhenNotAimedThrough` it skips
+    // only bearings that aim through the target, so a figure-of-8 boss's future
+    // body cannot be flown into on any other bearing
+    // (AH-0MX2HTNV3004IKEV · AC2). The positional danger rule below still
+    // applies on all bearings.
     if (
       t.hazardPredictionEnabled &&
       (hvx !== 0 || hvy !== 0) &&
-      !isHazardExempt(hazard, exemptHazards)
+      !exemptionSkipsPredictive(
+        hazard,
+        exemptHazards,
+        hdx * dirX + hdy * dirY > 0,
+      )
     ) {
       // The one shared predictive test: the same call the kiting gate makes
       // through `hazardThreatensPlayer`. `hdx`/`hdy`/`d` are this tick's

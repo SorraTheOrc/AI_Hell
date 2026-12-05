@@ -77,10 +77,15 @@
  * ({@link HANGAR_CATALOGUE}, `resolveHexGrant`, {@link hexRingDefinitionsFor})
  * rather than a hardcoded item list:
  *
- * - **Entering ring 1** — the starter kit: hull `hull-1` and no equipped
- *   weapons. The starter `spread` is owned but **not selected**, so the run
- *   starts with the bare cannon, exactly like a fresh fleet
- *   (AH-0MVZJ6V1J001DA9D).
+ * - **Entering ring 1** — the harness models the documented **bare** start:
+ *   hull `hull-1` and no equipped weapons. The legacy starter `spread` is owned
+ *   but **not selected**, so the modelled run starts with the bare cannon
+ *   (AH-0MVZJ6V1J001DA9D). **Note:** the *shipped* fresh war now draws a
+ *   ring-1 starter and auto-equips it (parent AH-0MWW69GDL002OQV6); the
+ *   harness deliberately keeps the bare baseline so the measured ring timings
+ *   and this report stay comparable run to run (re-baselining is a separate
+ *   change), and it excludes the free drawn entry from the unlock pace exactly
+ *   as a zero-price entry.
  * - **Within a ring** — the line plays its hexes weakest-aggression first; a
  *   **captured** hex's grant is owned from the next deployment (weapons to the
  *   equipped set, hulls and upgrades through `resolveHexGrant`), so the later
@@ -214,6 +219,7 @@ import {
   HANGAR_CATALOGUE,
   STARTER_HULL_ID,
   isPurchasableEntry,
+  isZeroPriceEntry,
   type HangarEntry,
   type HangarPrice,
   type HullDefinition,
@@ -619,6 +625,14 @@ export interface RingTimingSummary {
   readonly totalMinutes: RingTimingStats;
   /** Measured deployment time, minutes. */
   readonly deploymentMinutes: RingTimingStats;
+  /** Modelled between-sortie time, minutes. */
+  readonly betweenSortieMinutes: RingTimingStats;
+  /** Modelled retry time for lost deployments, minutes. */
+  readonly retryMinutes: RingTimingStats;
+  /** Modelled expected re-capture work for exposed hexes, minutes. */
+  readonly retakeMinutes: RingTimingStats;
+  /** Expected retakes of exposed hexes (a modelled count). */
+  readonly expectedRetakes: RingTimingStats;
   /** Lost deployments (failed runs). */
   readonly losses: RingTimingStats;
   /** Expected losses (failed attempts plus expected retakes). */
@@ -757,9 +771,12 @@ function withOwnedId(list: readonly string[], id: string): string[] {
  * the ring before pushing on).
  *
  * Ring 1 therefore starts bare (the starter hull, no equipped weapon: the
- * starter `spread` is owned but never auto-equipped, AH-0MVZJ6V1J001DA9D), and
- * ring 2 starts with ring 1's six grants. A ring the MVP has not authored
- * contributes nothing.
+ * legacy `spread` is owned but not auto-equipped, AH-0MVZJ6V1J001DA9D). This is
+ * the harness's documented bare baseline — the shipped fresh war draws and
+ * auto-equips a ring-1 starter (parent AH-0MWW69GDL002OQV6), but re-baselining
+ * the measured timings is deliberately out of scope so the pace stays
+ * comparable. Ring 2 starts with ring 1's six grants. A ring the MVP has not
+ * authored contributes nothing.
  *
  * @param ringIndex — the ring the line is about to play.
  * @param catalogue — the unlock tree to resolve grants against (default shipped).
@@ -1372,6 +1389,10 @@ export function simulateRingTiming(
   const summary: RingTimingSummary = {
     totalMinutes: stats(runs.map((run) => run.totalMinutes)),
     deploymentMinutes: stats(runs.map((run) => run.deploymentMinutes)),
+    betweenSortieMinutes: stats(runs.map((run) => run.betweenSortieMinutes)),
+    retryMinutes: stats(runs.map((run) => run.retryMinutes)),
+    retakeMinutes: stats(runs.map((run) => run.retakeMinutes)),
+    expectedRetakes: stats(runs.map((run) => run.expectedRetakes)),
     losses: stats(runs.map((run) => run.losses)),
     expectedLosses: stats(runs.map((run) => run.expectedLosses)),
     salvageBanked: stats(runs.map((run) => run.salvageBanked)),
@@ -1417,9 +1438,9 @@ export function formatRingTimingReport(report: RingTimingReport): string {
     `Ring ${report.ringIndex} · ${report.strategy} · ${seedRange}`,
     `  deployments        ${oneDecimal(summary.captured.mean)} captured, ${oneDecimal(summary.losses.mean)} lost`,
     `  measured runs      ${oneDecimal(summary.deploymentMinutes.mean)} min`,
-    `  between sorties    ${oneDecimal(report.runs[0]?.betweenSortieMinutes ?? 0)} min`,
-    `  retries            ${oneDecimal(report.runs[0]?.retryMinutes ?? 0)} min`,
-    `  exposed re-capture ${oneDecimal(report.runs[0]?.retakeMinutes ?? 0)} min (${oneDecimal(report.runs[0]?.expectedRetakes ?? 0)} expected retakes)`,
+    `  between sorties    ${oneDecimal(summary.betweenSortieMinutes.mean)} min (min ${oneDecimal(summary.betweenSortieMinutes.min)}, max ${oneDecimal(summary.betweenSortieMinutes.max)})`,
+    `  retries            ${oneDecimal(summary.retryMinutes.mean)} min (min ${oneDecimal(summary.retryMinutes.min)}, max ${oneDecimal(summary.retryMinutes.max)})`,
+    `  exposed re-capture ${oneDecimal(summary.retakeMinutes.mean)} min (min ${oneDecimal(summary.retakeMinutes.min)}, max ${oneDecimal(summary.retakeMinutes.max)}) · ${oneDecimal(summary.expectedRetakes.mean)} expected retakes`,
     `  total              ${oneDecimal(summary.totalMinutes.mean)} min (min ${oneDecimal(summary.totalMinutes.min)}, max ${oneDecimal(summary.totalMinutes.max)})`,
     `  banked salvage     ${oneDecimal(summary.salvageBanked.mean)} minerals`,
     `  ring secured       ${summary.ringSecuredRuns}/${report.runs.length} runs`,
@@ -1550,7 +1571,12 @@ export function deriveUnlockPace(
 ): UnlockPaceEntry[] {
   const pace: UnlockPaceEntry[] = [];
   for (const entry of catalogue) {
-    if (entry.starter) continue;
+    // Starter entries are owned by definition and have nothing to "afford".
+    // A free (zero-price) entry is excluded the same way: after the starter was
+    // randomised, the unpicked zero-price `spread` is no longer `starter: true`,
+    // so the exclusion is keyed on the price too. Both are no-ops for the
+    // pre-randomisation catalogue, so the pinned pace rows are unchanged.
+    if (entry.starter || isZeroPriceEntry(entry)) continue;
     // A grant-only entry (a special-mission reward) has no unlock pace: the
     // mission pays it and the hangar never sells it, so it cannot be "afforded".
     if (!isPurchasableEntry(entry)) continue;

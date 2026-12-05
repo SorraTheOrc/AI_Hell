@@ -41,7 +41,6 @@ import {
   playBulletDestructionSound,
   playDestructionSound,
   playForceFieldReflectSound,
-  playGrazeSound,
   playMortarDetonationSound,
   playMortarImpactSound,
   playPhaseShiftSound,
@@ -70,8 +69,6 @@ import type { HitscanTarget } from './hitscanBeam';
 import type { PerformanceCounts } from '../../core/perfProbe';
 import { spawnPlayerDeathJuice } from '../../vfx/playerDeathJuice';
 import { resolveThornsAbsorb } from '../../vfx/thornsAbsorb';
-import { spawnGrazeSpark } from '../../vfx/grazeSpark';
-import { nearestGrazePoint } from '../../core/graze';
 import { EffectsRegistry } from '../../powerups/effects';
 import { isInDanger } from '../../powerups/dangerDetection';
 import {
@@ -196,14 +193,7 @@ export abstract class CombatScene<
   protected thornsAbsorbEffects: Phaser.GameObjects.Graphics[] = [];
 
   /**
-   * Live graze spark fans, tracked for observation and teardown on scene
-   * shutdown (AH-0MWL7ORK8007LXJI). Spawned by the shared graze pass, so the
-   * game and every gym fire the same cue.
-   */
-  protected grazeEffects: Phaser.GameObjects.Graphics[] = [];
-
-  /**
-   * Stable per-hostile ids for the graze credit (AH-0MWL7ORK8007LXJI AC2).
+   * Stable per-hostile ids for the near-miss credit (AH-0MX5BJWVE008B7W1).
    * A hostile's id never changes while it lives and is never reused, so a
    * credit record can never be inherited by a different object; the WeakMap
    * lets a destroyed hostile's id be collected with it.
@@ -512,6 +502,33 @@ export abstract class CombatScene<
       }
     }
     this.setEnemyBullets(live);
+
+    // Pulse-wave ring front collision (AH-0MX35D7AI006ZMUA): when the ring
+    // is harmful (opt-in per boss) and still in flight, the ring front
+    // damages the player at most once per wave. The hit is routed through
+    // the shared `_hitPlayer` seam so shield / Phase Shift / invulnerability
+    // behave identically to any other projectile. The invulnerability gate
+    // matches the enemy-bullet pass above: a ship inside the window dodges
+    // the ring front as it crosses.
+    if (
+      player &&
+      this.invulnerable <= 0 &&
+      boss.isPulseWaveHarmful() &&
+      boss.getPulseWaveGraphics()
+    ) {
+      const playerHull = SHIP_SIZE / 2;
+      if (
+        boss.shouldPulseWaveHitPlayer(
+          player.x,
+          player.y,
+          playerHull,
+          GAME_WIDTH,
+          GAME_HEIGHT,
+        )
+      ) {
+        this._hitPlayer();
+      }
+    }
 
     // Scene hook for boss-adjacent work (e.g. `GymBoss` minions).
     this.onBossAdvanced(dt);
@@ -1611,10 +1628,6 @@ export abstract class CombatScene<
     const player = this.getPlayer();
     if (!player) return;
     if (this.tryAbsorbPlayerHit(player)) return;
-    // A real hit ends the danger chain: the multiplier resets to ×1, so the
-    // reward is for *staying* clean (AH-0MWL7ORK8007LXJI AC4). An absorbed
-    // hit never reaches here, so a shield keeps the chain alive.
-    this.grazeTracker.onPlayerHit();
     this.onPlayerHit(player);
   }
 
@@ -2063,23 +2076,24 @@ export abstract class CombatScene<
       }
     }
 
-    // 5. Graze band / danger multiplier (AH-0MWL7ORK8007LXJI) — runs last so
-    //    a hostile that hit the player (and was consumed above) never pays a
-    //    graze, and only surviving hostiles are banded.
+    // 5. Near-miss (graze) pass (AH-0MX5BJWVE008B7W1) — runs last so a
+    //    hostile that hit the player (and was consumed above) never counts as
+    //    a near miss, and only surviving hostiles are banded. The signal is
+    //    player-invisible: it feeds only the promo recording path.
     this._resolveGrazePass(player, playerHull);
   }
 
   /**
-   * The shared graze pass (AH-0MWL7ORK8007LXJI AC1/AC2).
+   * The shared near-miss pass (AH-0MX5BJWVE008B7W1; retained from
+   * AH-0MWL7ORK8007LXJI AC1/AC2).
    *
    * Every live hostile — enemy bullets and enemy bodies alike, asteroids and
    * lane traffic included, because they can kill on contact — is observed
    * against the graze band: outside the contact distance the collision passes
-   * above use, inside `contactRadius + GRAZE_BAND`. The rule itself (credit,
-   * hysteresis, tiers, decay, multiplier) lives in the pure
-   * `src/core/graze.ts`; this method only feeds it and dispatches the cue, so
-   * the game and every gym resolve identical values (gym↔game parity,
-   * AH-0MUGZDTFX004RBD1).
+   * above use, inside `contactRadius + GRAZE_BAND`. The rule itself (band,
+   * credit, hysteresis) lives in the pure `src/core/graze.ts`; this method only
+   * feeds it, so the game and every gym resolve identical values (gym↔game
+   * parity, AH-0MUGZDTFX004RBD1). Nothing is drawn, sounded or scored.
    *
    * Judged on the shared collision centre and radii, never sprite bounds.
    */
@@ -2094,9 +2108,7 @@ export abstract class CombatScene<
       const radius = baseBulletRadius * bullet.graphics.scale;
       const distance = Math.hypot(player.x - x, player.y - y);
       const contactRadius = playerHull + radius;
-      if (tracker.observe(this._grazeIdOf(bullet), distance, contactRadius)) {
-        this._onGraze(x, y, radius);
-      }
+      tracker.observe(this._grazeIdOf(bullet), distance, contactRadius);
     }
 
     for (const enemy of this.getEnemyEntities()) {
@@ -2107,19 +2119,17 @@ export abstract class CombatScene<
       const radius = enemy.getHitRadius();
       const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
       const contactRadius = playerHull + radius;
-      if (tracker.observe(this._grazeIdOf(enemy), distance, contactRadius)) {
-        this._onGraze(enemy.x, enemy.y, radius);
-      }
+      tracker.observe(this._grazeIdOf(enemy), distance, contactRadius);
     }
 
     // Drop the credit of any hostile that is gone (destroyed, expired or
-    // removed) so a later object can never inherit it (AC2).
+    // removed) so a later object can never inherit it.
     tracker.endPass();
   }
 
   /**
-   * The stable per-hostile id the graze credit is keyed by: assigned once,
-   * never reused while the hostile lives (AC2).
+   * The stable per-hostile id the near-miss credit is keyed by: assigned once,
+   * never reused while the hostile lives.
    */
   private _grazeIdOf(target: object): number {
     const existing = this.grazeIds.get(target);
@@ -2131,57 +2141,11 @@ export abstract class CombatScene<
   }
 
   /**
-   * Shared graze feedback (AC5): a spark fan struck at the nearest point of
-   * the grazed hostile plus the tier-pitched cue. Both live here so the game
-   * and every gym read a graze identically.
+   * Near misses credited this run. The deterministic recording signal — fed to
+   * the promo action-intensity series and never shown to the player.
    */
-  protected _onGraze(x: number, y: number, radius: number): void {
-    const player = this.getPlayer();
-    const tierIndex = this.grazeTracker.tierIndex;
-    const point = player
-      ? nearestGrazePoint(player.x, player.y, x, y, radius)
-      : { x, y };
-    const angle = player ? Math.atan2(y - player.y, x - player.x) : 0;
-    playGrazeSound(tierIndex);
-    spawnGrazeSpark(this, point.x, point.y, {
-      registry: this.grazeEffects,
-      tierIndex,
-      angle,
-    });
-    this.onGrazeCredited(tierIndex);
-  }
-
-  /**
-   * Scene hook fired after a graze is credited, with the tier the chain has
-   * reached. The campaign uses it to pulse the HUD tacho; the default is a
-   * no-op (the spark and cue are already dispatched by the shared pass).
-   */
-  protected onGrazeCredited(tierIndex: number): void {
-    void tierIndex;
-  }
-
-  /**
-   * Applies the danger multiplier to a kill-score award, rounded half up
-   * (AH-0MWL7ORK8007LXJI AC3). Called at the shared kill/score seam so the
-   * game's award and any future scoring scene can never disagree.
-   */
-  protected resolveKillScore(base: number): number {
-    return this.grazeTracker.applyScore(base);
-  }
-
-  /** Live graze spark fans (copy) — observable without pixel assertions. */
-  getGrazeEffects(): Phaser.GameObjects.Graphics[] {
-    return [...this.grazeEffects];
-  }
-
-  /** Grazes credited this run (the deterministic count of AC7). */
   getGrazeCount(): number {
     return this.grazeTracker.grazeCount;
-  }
-
-  /** Current danger multiplier (`×1` … `×5`). */
-  getDangerMultiplier(): number {
-    return this.grazeTracker.multiplier;
   }
 
   /**
@@ -2641,7 +2605,6 @@ export abstract class CombatScene<
     this.aoeEffects = [];
     this.wormholeEffects = [];
     this.thornsAbsorbEffects = [];
-    this.grazeEffects = [];
     this.nextGrazeId = 1;
     this.matchupLedger = createMatchupLedger();
     this.matchupTargetIds = new WeakMap();
@@ -2673,8 +2636,6 @@ export abstract class CombatScene<
     this.wormholeEffects = [];
     for (const effect of this.thornsAbsorbEffects) effect.destroy();
     this.thornsAbsorbEffects = [];
-    for (const effect of this.grazeEffects) effect.destroy();
-    this.grazeEffects = [];
     this.invulnerable = 0;
     this.blinkPhase = 0;
     this.playerHitCount = 0;

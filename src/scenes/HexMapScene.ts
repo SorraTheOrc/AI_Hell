@@ -784,6 +784,25 @@ export class HexMapScene extends Phaser.Scene {
     );
   }
 
+  /**
+   * The defusal announcement this landing shows
+   * (`DEFUSED: struck first at <origin> — the attack on <hex> never launched`),
+   * or `null` when nothing was defused. Read from the tick record's own
+   * `defusals` through the map model (AH-0MWR34Q6R002JZPP), so the map and the
+   * report cannot drift: a cancelled attack reads as a win, not as an
+   * unexplained absence.
+   */
+  getDefusalLine(): string | null {
+    return (
+      buildHexMapModel(this.payload, {
+        definitions: this.definitions,
+        record: this.record,
+        assault: this.assault,
+        winBonusMinerals: this.displayWinBonus(),
+      }).defusalLine
+    );
+  }
+
   /** Every rendered row, in reading order. */
   getRows(): readonly HexMapRow[] {
     return this.view?.rows ?? [];

@@ -82,6 +82,7 @@
 
 import {
   findHangarEntry,
+  isPlanEligibleKind,
   ownsEntry,
   consumeDeployedShip,
   deriveDefenderRating,
@@ -195,6 +196,11 @@ function cloneHangar(hangar: HangarState): HangarState {
     unlockedHulls: [...hangar.unlockedHulls],
     unlockedWeapons: [...hangar.unlockedWeapons],
     ownedModifiers: [...hangar.ownedModifiers],
+    // The bought evolution set travels with the copy so a capture can never
+    // drop a purchase (AH-0MX4WTJVP009TPT5 AC5).
+    ...(hangar.unlockedEvolutions !== undefined
+      ? { unlockedEvolutions: [...hangar.unlockedEvolutions] }
+      : {}),
     activeLoadout: {
       startingWeapons: [...hangar.activeLoadout.startingWeapons],
       modifiers: [...hangar.activeLoadout.modifiers],
@@ -338,6 +344,10 @@ function ownedListFor(hangar: HangarState, kind: HangarEntryKind): string[] {
       // grants keep resolving to hulls/weapons/modifiers only; this case keeps
       // the reverse switch exhaustive so the compiler enforces the kind.
       return hangar.unlockedPowerUps ?? [];
+    case 'evolution':
+      // Bought evolutions have their own set (AH-0MX4WTJVP009TPT5); a hex never
+      // grants one, so this case only keeps the switch exhaustive.
+      return hangar.unlockedEvolutions ?? [];
   }
 }
 
@@ -346,6 +356,11 @@ function ownedListFor(hangar: HangarState, kind: HangarEntryKind): string[] {
  *
  * Idempotent: an entry the fleet already owns is not duplicated. The input is
  * never mutated.
+ *
+ * A granted **weapon** (or level-bearing power-up) also grants its **plan**
+ * (parent AH-0MX6S3ZQ1009CRMS A7): the captured kind stays owned and deployable
+ * immediately, and the plan outlives the build a sortie later spends. Hulls and
+ * modifiers keep their shipped grant semantics unchanged (A6).
  *
  * @param hangar — the persistent hangar (read only).
  * @param grant — the resolved grant to record.
@@ -358,6 +373,15 @@ export function withGrantedEntry(
   const next = cloneHangar(hangar);
   const owned = ownedListFor(next, grant.kind);
   if (!owned.includes(grant.entryId)) owned.push(grant.entryId);
+  // A weapon/power-up grant yields the plan plus one build (A7). Only
+  // plan-eligible kinds are recorded, so a hull/modifier grant keeps its
+  // shipped semantics (A6).
+  if (isPlanEligibleKind(grant.entryId)) {
+    const kind = grant.kind === 'power-up' ? 'powerUps' : 'weapons';
+    const plans = next.ownedPlans ?? { weapons: [], powerUps: [] };
+    if (!plans[kind].includes(grant.entryId)) plans[kind].push(grant.entryId);
+    next.ownedPlans = plans;
+  }
   return next;
 }
 
