@@ -36,6 +36,14 @@
  * - **Ring gating.** An entry is buyable only once the fleet has reached its
  *   `minRing`; the ring index is supplied by the caller (the payload's
  *   `ring.ringIndex`), never guessed here.
+ * - **Evolutions are bought, not switched on.** An `'evolution'` entry is
+ *   refused `prerequisite` until **both** of its halves are owned at level ≥
+ *   `EVOLUTION_MIN_HALF_LEVEL` — one pure predicate
+ *   ({@link evolutionEligibility}) read by the hangar row model and the bot
+ *   decision alike, with the unmet halves published on the refusal so a
+ *   disabled row can name them (AH-0MX4WTJVP009TPT5). A purchase records the
+ *   evolved id in `hangar.unlockedEvolutions`: the fusion itself is still
+ *   resolved output (never a catalogue weapon), so buying it arms nothing.
  * - **Precedence.** `owned` → `gated` → `unaffordable`, so the UI can show the
  *   most fundamental reason first.
  * - **Loadout.** The active hull and loadout resolve only from entries the
@@ -92,6 +100,7 @@ import {
   HANGAR_CATALOGUE,
   STARTER_HULL_ID,
   isBotPurchaseCandidate,
+  type EvolutionUnlockDefinition,
   type HangarEntry,
   type HangarPrice,
   type HullUpgrades,
@@ -109,6 +118,11 @@ import type {
 // type-only seam held only while the tables below needed just the id unions.
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
+import {
+  EVOLUTION_MIN_HALF_LEVEL,
+  WEAPON_PAIRINGS,
+  type EvolvedWeaponId,
+} from '../../utils/weaponEvolutions';
 import { resolveStarterWeaponId } from './starterWeapon';
 
 /**
@@ -407,7 +421,24 @@ export interface HangarPurchaseContext {
 }
 
 /** Why a purchase was refused, or `null` when it is allowed. */
-export type PurchaseRefusal = 'owned' | 'gated' | 'unaffordable';
+export type PurchaseRefusal = 'owned' | 'gated' | 'prerequisite' | 'unaffordable';
+
+/**
+ * One unmet evolution prerequisite: a half the fleet does not own, or owns
+ * below the required permanent level.
+ *
+ * The hangar row renders these as `NEED <id> LV <level>` so a disabled
+ * evolution row names **what** is missing instead of saying "locked"
+ * (AH-0MX4WTJVP009TPT5 AC2).
+ */
+export interface EvolutionPrerequisite {
+  /** The catalogue half id (a shipped weapon id). */
+  readonly id: WeaponId;
+  /** The permanent level this half must reach. */
+  readonly requiredLevel: number;
+  /** Whether the fleet already owns the half (false = buy it first). */
+  readonly owned: boolean;
+}
 
 /** The result of {@link canBuy}: allowed, or the first blocking reason. */
 export interface PurchaseCheck {
@@ -417,6 +448,11 @@ export interface PurchaseCheck {
   readonly reason: PurchaseRefusal | null;
   /** What the fleet is missing when `reason` is `'unaffordable'`. */
   readonly shortfall: HangarPrice;
+  /**
+   * The unmet prerequisites when `reason` is `'prerequisite'` (an evolution
+   * whose halves are unowned or below the level gate); empty otherwise.
+   */
+  readonly prerequisites: readonly EvolutionPrerequisite[];
 }
 
 /** The result of {@link buy}: the freshly owned hangar, or the refusal. */
@@ -470,6 +506,11 @@ function cloneHangar(hangar: HangarState): HangarState {
   if (hangar.unlockedPowerUps !== undefined) {
     next.unlockedPowerUps = [...hangar.unlockedPowerUps];
   }
+  // The bought evolutions follow the same presence-preserving rule: an absent
+  // set stays absent (a pre-purchase save round-trips byte-for-byte).
+  if (hangar.unlockedEvolutions !== undefined) {
+    next.unlockedEvolutions = [...hangar.unlockedEvolutions];
+  }
   // Clone the owned plans only when present, for the same field-presence
   // reason; an absent record stays absent.
   if (hangar.ownedPlans !== undefined) {
@@ -494,6 +535,10 @@ function ownedIds(hangar: HangarState, kind: HangarEntry['kind']): string[] {
       // The canonical ownership record (parent AH-0MWKT12BT001106T, Q2 =
       // (ii)). An absent set reads as "owns none".
       return hangar.unlockedPowerUps ?? [];
+    case 'evolution':
+      // The evolution purchase record (AH-0MX4WTJVP009TPT5 AC5). An absent
+      // set reads as "nothing evolved".
+      return hangar.unlockedEvolutions ?? [];
   }
 }
 
@@ -658,8 +703,16 @@ function shortfallFor(hangar: HangarState, price: HangarPrice): HangarPrice {
 /**
  * Whether the fleet can buy `entry` right now, and why not when it cannot.
  *
- * Precedence is `owned` → `gated` → `unaffordable`: the most fundamental
- * reason wins, so the hangar can render one clear state per row.
+ * Precedence is `owned` → `gated` → `prerequisite` → `unaffordable`: the most
+ * fundamental reason wins, so the hangar can render one clear state per row.
+ *
+ * **An evolution is gated on its halves** (AH-0MX4WTJVP009TPT5 AC2/AC4): a
+ * `'evolution'` entry is refused `prerequisite` until both of its halves are
+ * owned at level ≥ {@link EVOLUTION_MIN_HALF_LEVEL}. That rule lives in exactly
+ * one pure function, {@link evolutionEligibility}, which the hangar row model
+ * and the bot decision both read — no scene derives a second copy. The gate is
+ * checked **before** affordability so a player who is also short of salvage is
+ * told what actually unlocks the row.
  *
  * **Plan-eligible kinds are bought as plans** (parent AH-0MX6S3ZQ1009CRMS
  * AC2). A weapon or level-bearing power-up is refused `owned` when its
@@ -672,27 +725,127 @@ function shortfallFor(hangar: HangarState, price: HangarPrice): HangarPrice {
  * @param hangar — the persistent hangar (read only).
  * @param entry — the catalogue entry to buy.
  * @param context — the ring the fleet has reached (ring gating).
- * @returns the check, including the exact shortfall when unaffordable.
+ * @param minHalfLevel — the evolution gate override (tests); defaults to
+ *   {@link EVOLUTION_MIN_HALF_LEVEL}.
+ * @returns the check, including the exact shortfall when unaffordable and the
+ *   unmet prerequisites when a gated evolution is refused.
  */
 export function canBuy(
   hangar: HangarState,
   entry: HangarEntry,
   context: HangarPurchaseContext,
+  minHalfLevel: number = EVOLUTION_MIN_HALF_LEVEL,
 ): PurchaseCheck {
   const owned = isPlanEligibleKind(entry.id)
     ? ownsPlan(hangar, entry.id)
     : ownsEntry(hangar, entry);
   if (owned) {
-    return { ok: false, reason: 'owned', shortfall: ZERO_PRICE };
+    return {
+      ok: false,
+      reason: 'owned',
+      shortfall: ZERO_PRICE,
+      prerequisites: [],
+    };
   }
   if (toCount(context.ringIndex) < toCount(entry.minRing)) {
-    return { ok: false, reason: 'gated', shortfall: ZERO_PRICE };
+    return {
+      ok: false,
+      reason: 'gated',
+      shortfall: ZERO_PRICE,
+      prerequisites: [],
+    };
+  }
+  if (entry.kind === 'evolution') {
+    const unmet = evolutionPrerequisites(hangar, entry, minHalfLevel);
+    if (unmet.length > 0) {
+      return {
+        ok: false,
+        reason: 'prerequisite',
+        shortfall: ZERO_PRICE,
+        prerequisites: unmet,
+      };
+    }
   }
   const shortfall = shortfallFor(hangar, entry.price);
   if (shortfall.minerals > 0 || shortfall.cores > 0) {
-    return { ok: false, reason: 'unaffordable', shortfall };
+    return {
+      ok: false,
+      reason: 'unaffordable',
+      shortfall,
+      prerequisites: [],
+    };
   }
-  return { ok: true, reason: null, shortfall: ZERO_PRICE };
+  return {
+    ok: true,
+    reason: null,
+    shortfall: ZERO_PRICE,
+    prerequisites: [],
+  };
+}
+
+/**
+ * The **one** pure evolution-eligibility predicate (AH-0MX4WTJVP009TPT5 AC4).
+ *
+ * An evolution may be bought only when **both** of its halves are owned and
+ * each half's permanent level is at least `minHalfLevel`. Ownership is the
+ * economy's own plan-ownership rule ({@link ownsPlan}), which unions the built
+ * kind, the bought plan, a persisted level row and the free starter — the same
+ * "can the fleet field this half?" question the loadout asks, so a half spent
+ * by a sortie still counts (its plan outlives the build).
+ *
+ * The pairing is read from {@link WEAPON_PAIRINGS} — the **one** pairing table
+ * (AC7) — never from a second copy in the screen or a fixture.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param evolvedId — the evolution to test.
+ * @param minHalfLevel — the required permanent level (defaults to
+ *   {@link EVOLUTION_MIN_HALF_LEVEL}).
+ * @returns the unmet prerequisites, in pairing order; empty when eligible.
+ */
+export function evolutionEligibility(
+  hangar: HangarState,
+  evolvedId: EvolvedWeaponId,
+  minHalfLevel: number = EVOLUTION_MIN_HALF_LEVEL,
+): EvolutionPrerequisite[] {
+  const pairing = WEAPON_PAIRINGS.find(
+    (candidate) => candidate.evolvedId === evolvedId,
+  );
+  // An unknown evolved id is a programming error; it is simply ineligible
+  // rather than throwing into a rendering path.
+  if (pairing === undefined) return [];
+  return evolutionPrerequisitesForHalves(
+    hangar,
+    pairing.baseIds,
+    minHalfLevel,
+  );
+}
+
+/** The unmet prerequisites for each half of a pairing, in pairing order. */
+function evolutionPrerequisitesForHalves(
+  hangar: HangarState,
+  baseIds: readonly [WeaponId, WeaponId],
+  minHalfLevel: number,
+): EvolutionPrerequisite[] {
+  const required = Math.max(1, toCount(minHalfLevel));
+  const levels = hangarPermanentLevels(hangar);
+  const unmet: EvolutionPrerequisite[] = [];
+  for (const id of baseIds) {
+    const owned = ownsPlan(hangar, id);
+    const level = currentUpgradeLevel(levels, id);
+    if (!owned || level < required) {
+      unmet.push({ id, requiredLevel: required, owned });
+    }
+  }
+  return unmet;
+}
+
+/** The unmet prerequisites of one evolution catalogue row (see above). */
+function evolutionPrerequisites(
+  hangar: HangarState,
+  entry: EvolutionUnlockDefinition,
+  minHalfLevel: number,
+): EvolutionPrerequisite[] {
+  return evolutionPrerequisitesForHalves(hangar, entry.baseIds, minHalfLevel);
 }
 
 /**
@@ -777,6 +930,11 @@ export function buy(
           { id: entry.powerUpId, level: BASE_PERMANENT_LEVEL },
         ];
       }
+    } else if (entry.kind === 'evolution') {
+      // A bought evolution gets its own persisted record (an evolved id is not
+      // a catalogue weapon, so it cannot ride on `unlockedWeapons`); the spend
+      // and the unlock land in the same fresh hangar (AC5).
+      next.unlockedEvolutions = [...owned, entry.id];
     } else {
       owned.push(entry.id);
     }
@@ -823,6 +981,11 @@ function equipPurchasedEntry(hangar: HangarState, entry: HangarEntry): void {
     case 'power-up':
       // A power-up is a permanent passive upgrade, not a flown loadout slot:
       // buying it arms nothing, it just applies on every deployment.
+      return;
+    case 'evolution':
+      // A bought evolution arms nothing on its own: the fused weapon is
+      // resolved output, live only while both halves are live in the run
+      // (AH-0MX4WTJVP009TPT5). Equipping is therefore a documented no-op.
       return;
   }
 }

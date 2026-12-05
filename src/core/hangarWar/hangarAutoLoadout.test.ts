@@ -944,6 +944,7 @@ describe('evolution halves are genuinely purchasable (AH-0MWWMIL0Q003ZM7R)', () 
         ok: true,
         reason: null,
         shortfall: { minerals: 0, cores: 0 },
+        prerequisites: [],
       });
     }
   });

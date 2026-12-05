@@ -235,6 +235,27 @@ export interface HangarState {
    * empty array.
    */
   unlockedPowerUps?: string[];
+  /**
+   * Bought **weapon evolutions** — the canonical ownership record for the
+   * evolution unlock kind (AH-0MX4WTJVP009TPT5 AC5).
+   *
+   * The ids are the authored `EvolvedWeaponId`s (`chain_ricochet`,
+   * `cluster_barrage`, `fan_escort`) — deliberately **not** catalogue weapon
+   * ids: an evolved weapon is resolved output, never a droppable or
+   * level-upgradable catalogue row (`src/utils/weaponEvolutions.ts`), so the
+   * purchase needs its own set rather than a row in `unlockedWeapons`.
+   *
+   * A bought evolution is a **prerequisite** for the fusion, not the fusion
+   * itself: the resolver fuses it only while both halves are live, and the
+   * owned tier still decides how long that survives.
+   *
+   * **Additive and optional on purpose:** a save written before evolutions were
+   * purchasable has no such field, and absence reads as "nothing evolved" (every
+   * ownership read treats an absent set as empty), so the store migrates it by
+   * field presence without a schema version bump — the same pattern as
+   * `unlockedPowerUps`. A fresh payload carries an explicit empty array.
+   */
+  unlockedEvolutions?: string[];
   /** The hull currently equipped for deployments. */
   activeHull: string;
   /** The resolved loadout the active hull deploys with. */

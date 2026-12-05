@@ -1315,6 +1315,19 @@ on entry (AH-0MUJM746P000QAEO).
 > field tier still fires from any in-run overlap, so the pairings are reachable
 > on both paths; the price ladder and its derivation live in
 > `src/data/hangarCatalogue.ts` and `docs/BALANCING.md`.
+>
+> **An evolution must be bought before it can fuse (AH-0MX4WTJVP009TPT5).**
+> The three fusions are their own purchasable hangar rows — a fifth catalogue
+> row kind (`'evolution'`), generated from `WEAPON_PAIRINGS` and recorded in
+> `hangar.unlockedEvolutions`. A row is buyable only once **both halves are
+> owned at `EVOLUTION_MIN_HALF_LEVEL`** (displayed `LV 2` — upgraded at least
+> once; the one tunable gate value, expected to rise as the ladder grows), and
+> a disabled row names what is missing (`NEED ricochet LV 2`). The resolver
+> fuses only a bought pairing and reports `not-purchased` for a live but
+> unbought one, so the purchase decides *whether* a fusion can happen while
+> the field/owned tier still decides *how long* it survives. Prices and ring
+> gates are authored data in `EVOLUTION_UNLOCK_ECONOMY`, never derived from the
+> halves' tuning.
 
 The player collects power-ups dropped by destroyed enemies through the shared weighted-random drop pool (§6.4). There are **17 distinct types** — including the three **area-of-effect weapons** (Nova, Mortar, Arc) documented in the table below; the shipped defaults encode rarity as **relative weights** — standard power-ups (Shield–Teleport, Magnet, Mineral Scoop, Force Field) at **4**, **Extra Life** and the **Mystery UFO** at **3**, the **Smart Bomb**, the **Orbital Strike** and the **Mining Laser** at **2**, and each weapon drop at **2** (the `~15–20 %` / `~5 %` per-enemy figures below are conceptual guidance, not a directly coded per-enemy chance). Extra Life therefore takes ≈ **5.0 % of power-up draws** (weight 3 of the 60 total power-up weight) — still rarer than standard drops, and only from the **field** (it is a field-pickup-only kind, §4.4.1):
 
@@ -4513,6 +4526,14 @@ The unlock pace therefore
 | Railgun `railgun` (230 / 2) | — | **4** | 4 |
 | Shard Swarm `shard_swarm` (140 / 1) | — | **3** | 3 |
 | Heavy Slug `heavy_slug` (150 / 2) | — | **4** | 4 |
+| Chain Ricochet `chain_ricochet` (260 / 3) — evolution unlock, AH-0MX4WTJVP009TPT5 | — | **6** | 6 |
+| Cluster Barrage `cluster_barrage` (240 / 2) — evolution unlock, AH-0MX4WTJVP009TPT5 | — | **4** | 4 |
+| Fan Escort `fan_escort` (200 / 2) — evolution unlock, AH-0MX4WTJVP009TPT5 | — | **4** | 4 |
+
+The three **evolution** rows are the fusion unlocks themselves (bought once, on
+top of both halves; see §4.4). Their pace is listed even though a purchase also
+needs both halves owned at `EVOLUTION_MIN_HALF_LEVEL` — the report measures the
+salvage a row's authored price needs, not the state of its prerequisite gate.
 
 The ring-1 reward `hull-4` Vanguard Hull is **grant-only** (no purchase path),
 so it has no unlock-pace row: the special mission pays it and the hangar never

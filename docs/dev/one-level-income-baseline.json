@@ -280,6 +280,45 @@
           "mineralBoundDeployments": 3,
           "coreBoundDeployments": 4,
           "deploymentsToAfford": 4
+        },
+        {
+          "id": "chain_ricochet",
+          "name": "Chain Ricochet",
+          "kind": "evolution",
+          "price": {
+            "minerals": 260,
+            "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 6,
+          "deploymentsToAfford": 6
+        },
+        {
+          "id": "cluster_barrage",
+          "name": "Cluster Barrage",
+          "kind": "evolution",
+          "price": {
+            "minerals": 240,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "fan_escort",
+          "name": "Fan Escort",
+          "kind": "evolution",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
         }
       ]
     },
@@ -558,6 +597,45 @@
             "cores": 2
           },
           "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "chain_ricochet",
+          "name": "Chain Ricochet",
+          "kind": "evolution",
+          "price": {
+            "minerals": 260,
+            "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "cluster_barrage",
+          "name": "Cluster Barrage",
+          "kind": "evolution",
+          "price": {
+            "minerals": 240,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "fan_escort",
+          "name": "Fan Escort",
+          "kind": "evolution",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
           "mineralBoundDeployments": null,
           "coreBoundDeployments": null,
           "deploymentsToAfford": null
@@ -842,6 +920,45 @@
           "mineralBoundDeployments": 3,
           "coreBoundDeployments": 4,
           "deploymentsToAfford": 4
+        },
+        {
+          "id": "chain_ricochet",
+          "name": "Chain Ricochet",
+          "kind": "evolution",
+          "price": {
+            "minerals": 260,
+            "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 6,
+          "deploymentsToAfford": 6
+        },
+        {
+          "id": "cluster_barrage",
+          "name": "Cluster Barrage",
+          "kind": "evolution",
+          "price": {
+            "minerals": 240,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "fan_escort",
+          "name": "Fan Escort",
+          "kind": "evolution",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
         }
       ]
     },
@@ -1120,6 +1237,45 @@
             "cores": 2
           },
           "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "chain_ricochet",
+          "name": "Chain Ricochet",
+          "kind": "evolution",
+          "price": {
+            "minerals": 260,
+            "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "cluster_barrage",
+          "name": "Cluster Barrage",
+          "kind": "evolution",
+          "price": {
+            "minerals": 240,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "fan_escort",
+          "name": "Fan Escort",
+          "kind": "evolution",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
           "mineralBoundDeployments": null,
           "coreBoundDeployments": null,
           "deploymentsToAfford": null

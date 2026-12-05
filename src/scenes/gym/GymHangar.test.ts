@@ -164,7 +164,7 @@ describe('GymHangar', () => {
 
     const scene = await bootHangar({ payload, catalogue });
     const model = scene.getModel();
-    expect(model.unlockRows).toHaveLength(23);
+    expect(model.unlockRows).toHaveLength(26);
     // Read-only: the same rows, none actionable.
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
 
@@ -180,9 +180,14 @@ describe('GymHangar', () => {
     }
 
     // Scrolling the shared screen reaches the last row (pointer navigation).
-    expect(scene.scrollUnlockRows(HANGAR_UNLOCK_VISIBLE_ROWS)).toBe(
-      hangarUnlockMaxScroll(model),
-    );
+    // Two pages are needed at 26 rows (one page leaves the window short of the
+    // end), and the second clamps to the model's maximum.
+    const maxScroll = hangarUnlockMaxScroll(model);
+    let scroll = 0;
+    do {
+      scroll = scene.scrollUnlockRows(HANGAR_UNLOCK_VISIBLE_ROWS);
+    } while (scroll < maxScroll);
+    expect(scroll).toBe(maxScroll);
     const lastRow = unlockRows.at(-1)!;
     expect(lastRow.text.visible).toBe(true);
     expect(lastRow.text.y).toBeLessThanOrEqual(
@@ -1054,5 +1059,63 @@ describe('GymHangar plans/equip parity (parent AH-0MX6S3ZQ1009CRMS AC5/AC6)', ()
     // renderer, never its own plan or equip price.
     const source = readFileSync('src/scenes/gym/GymHangar.ts', 'utf-8');
     expect(source).not.toMatch(/equipPrice|canEquipWeapon|equipWeapon|planPrice/);
+  });
+});
+
+describe('GymHangar evolution rows parity (AH-0MX4WTJVP009TPT5 AC11)', () => {
+  let booted: BootedGame | null = null;
+
+  afterAll(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  /** A ring-2 payload with both Chain Ricochet halves owned at `level`. */
+  function chainPayload(level: number): HangarWarPayload {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.ring.ringIndex = 2;
+    payload.hangar.bankedMinerals = 10_000;
+    payload.hangar.bankedCores = 100;
+    payload.hangar.unlockedWeapons = ['ricochet', 'arc'];
+    payload.hangar.weaponLevels = [
+      { id: 'ricochet', level },
+      { id: 'arc', level },
+    ];
+    return payload;
+  }
+
+  it('renders the shared evolution rows and gate states read-only', async () => {
+    const gated = chainPayload(1);
+    booted = await reuse.boot([GymHangar]);
+    booted.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload: gated });
+    await advanceGame(booted.game, 200);
+    const scene = booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+    const shipped = buildHangarScreenModel(gated);
+
+    // The gym model is the game's model, evolution rows included.
+    expect(scene.getModel()).toEqual(shipped);
+    const row = scene.getModel().unlockRows.find(
+      (candidate) => candidate.id === 'chain_ricochet',
+    );
+    expect(row?.kind).toBe('evolution');
+    expect(row?.state).toBe('prerequisite');
+    expect(row?.actionLabel).toContain('NEED ricochet LV');
+    // Read-only: no row is actionable in the gym.
+    expect(scene.getRows().every((candidate) => !candidate.actionable)).toBe(
+      true,
+    );
+
+    // The same shared model publishes the eligible row as `buyable`; the gym
+    // adds no gate of its own (the read-only render is already asserted).
+    const eligible = buildHangarScreenModel(chainPayload(2));
+    expect(
+      eligible.unlockRows.find((candidate) => candidate.id === 'chain_ricochet')
+        ?.state,
+    ).toBe('buyable');
+  });
+
+  it('owns no divergent copy of the evolution gate', () => {
+    const source = readFileSync('src/scenes/gym/GymHangar.ts', 'utf-8');
+    expect(source).not.toMatch(/EVOLUTION_MIN_HALF_LEVEL|evolutionEligibility/);
   });
 });

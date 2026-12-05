@@ -46,6 +46,12 @@ import { POWER_UP_CATALOGUE, type PowerUpId } from '../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../utils/weapons';
 import * as hangarCatalogueModule from './hangarCatalogue';
 import {
+  EVOLVED_WEAPON_IDS,
+  WEAPON_PAIRINGS,
+  getEvolvedWeaponDefinition,
+} from '../utils/weaponEvolutions';
+import {
+  EVOLUTION_UNLOCK_ECONOMY,
   GRANT_ONLY_MIN_RING,
   HANGAR_CATALOGUE,
   HEX_GRANT_EFFECT_FREE_ALLOWLIST,
@@ -1481,5 +1487,109 @@ describe('hangar catalogue — economy guards with the expanded fleet (child AH-
         true,
       );
     }
+  });
+});
+
+/**
+ * Weapon evolutions as a fifth, purchasable unlock kind
+ * (AH-0MX4WTJVP009TPT5 AC6/AC7).
+ *
+ * The rows are **generated** from `WEAPON_PAIRINGS`, so these tests pin the
+ * generation, the authored economy and the load-time guard rather than a
+ * hand-written table.
+ */
+describe('evolution unlock rows are generated from the pairing table (AH-0MX4WTJVP009TPT5)', () => {
+  const evolutionEntries = (): readonly HangarEntry[] =>
+    HANGAR_CATALOGUE.filter((candidate) => candidate.kind === 'evolution');
+
+  it('carries exactly one evolution row per authored pairing', () => {
+    expect(evolutionEntries().map((row) => row.id).sort()).toEqual(
+      [...EVOLVED_WEAPON_IDS].sort(),
+    );
+  });
+
+  it('names the evolved weapon and both halves of its pairing', () => {
+    for (const pairing of WEAPON_PAIRINGS) {
+      const row = evolutionEntries().find(
+        (candidate) => candidate.id === pairing.evolvedId,
+      );
+      expect(row, pairing.evolvedId).toBeDefined();
+      const evolution = row as Extract<HangarEntry, { kind: 'evolution' }>;
+      expect(evolution.evolvedId).toBe(pairing.evolvedId);
+      expect([...evolution.baseIds]).toEqual([...pairing.baseIds]);
+      const definition = getEvolvedWeaponDefinition(pairing.evolvedId);
+      expect(evolution.name).toBe(definition.name);
+      expect(evolution.description).toBe(definition.description);
+    }
+  });
+
+  it('is purchasable with an authored price and ring, never grant-only', () => {
+    for (const row of evolutionEntries()) {
+      expect(isPurchasableEntry(row), row.id).toBe(true);
+      const authored =
+        EVOLUTION_UNLOCK_ECONOMY[row.id as keyof typeof EVOLUTION_UNLOCK_ECONOMY];
+      expect(authored, `EVOLUTION_UNLOCK_ECONOMY.${row.id}`).toBeDefined();
+      expect(row.price, row.id).toEqual(authored!.price);
+      expect(row.minRing, row.id).toBe(authored!.minRing);
+      expect(row.price.minerals, row.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('is a bot purchase candidate so the traversal can reach one (AC10)', () => {
+    for (const row of evolutionEntries()) {
+      expect(isBotPurchaseCandidate(row), row.id).toBe(true);
+    }
+  });
+
+  it('fails the catalogue guard when a pairing loses its purchasable row (AC7)', () => {
+    const entries = HANGAR_CATALOGUE.filter((row) => row.id !== 'fan_escort');
+    const validation = hangarCatalogueModule.validateHangarCatalogue({ entries });
+    expect(validation.ok).toBe(false);
+    expect(
+      validation.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('fan_escort')),
+    ).toBe(true);
+  });
+
+  it('fails the catalogue guard when an evolution row drifts from its pairing (AC7)', () => {
+    const entries = HANGAR_CATALOGUE.map((row) =>
+      row.id === 'chain_ricochet' && row.kind === 'evolution'
+        ? { ...row, baseIds: ['cluster', 'mortar'] as const }
+        : row,
+    );
+    const validation = hangarCatalogueModule.validateHangarCatalogue({ entries });
+    expect(validation.ok).toBe(false);
+    expect(
+      validation.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('does not agree with its pairing')),
+    ).toBe(true);
+  });
+
+  it('fails the catalogue guard when an evolution row is grant-only (AC7)', () => {
+    const entries = HANGAR_CATALOGUE.map((row) =>
+      row.id === 'cluster_barrage' && row.kind === 'evolution'
+        ? { ...row, minRing: GRANT_ONLY_MIN_RING }
+        : row,
+    );
+    const validation = hangarCatalogueModule.validateHangarCatalogue({ entries });
+    expect(validation.ok).toBe(false);
+    expect(
+      validation.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('not purchasable')),
+    ).toBe(true);
+  });
+
+  it('fails the catalogue guard on a stale evolution economy key (AC6)', () => {
+    const validation = hangarCatalogueModule.validateHangarCatalogue({
+      evolutions: {
+        ...EVOLUTION_UNLOCK_ECONOMY,
+        not_a_fusion: { price: { minerals: 1, cores: 0 }, minRing: 2 },
+      },
+    });
+    expect(validation.ok).toBe(false);
+    expect(
+      validation.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('not_a_fusion')),
+    ).toBe(true);
   });
 });

@@ -147,6 +147,7 @@ import {
   type AutoLoadoutSuggestion,
 } from '../../core/hangarWar/hangarAutoLoadout';
 import { resolveStarterWeaponId } from '../../core/hangarWar/starterWeapon';
+import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
 import {
   applySavedBuild,
   buy,
@@ -170,6 +171,7 @@ import {
   ownsPlan,
   resolveActiveHull,
   resolveActiveLoadout,
+  type EvolutionPrerequisite,
   type SavedBuildRefusalReason,
   type SavedBuildShortfall,
   type UpgradeRefusal,
@@ -243,10 +245,16 @@ export const HANGAR_SCREEN_HINT =
  * permanent level and the price of the next one, and the same three-way
  * disabled vocabulary the purchase rows use — buyable (`upgradable`),
  * cannot-afford-it (`upgrade-unaffordable`) and no-further-level (`capped`).
+ *
+ * `'prerequisite'` is the evolution gate (AH-0MX4WTJVP009TPT5 AC2): a weapon
+ * fusion whose halves are unowned or below `EVOLUTION_MIN_HALF_LEVEL`. Its
+ * label names the missing half and level (`NEED ricochet LV 2`), not a generic
+ * "locked".
  */
 export type HangarUnlockState =
   | 'owned'
   | 'gated'
+  | 'prerequisite'
   | 'unaffordable'
   | 'buyable'
   | 'upgradable'
@@ -926,6 +934,11 @@ function clonePayload(payload: HangarWarPayload): HangarWarPayload {
       unlockedHulls: [...payload.hangar.unlockedHulls],
       unlockedWeapons: [...payload.hangar.unlockedWeapons],
       ownedModifiers: [...payload.hangar.ownedModifiers],
+      // The bought evolution set travels with the copy, so a purchase/save can
+      // never drop it (AH-0MX4WTJVP009TPT5).
+      ...(payload.hangar.unlockedEvolutions !== undefined
+        ? { unlockedEvolutions: [...payload.hangar.unlockedEvolutions] }
+        : {}),
       activeLoadout: {
         startingWeapons: [...payload.hangar.activeLoadout.startingWeapons],
         modifiers: [...payload.hangar.activeLoadout.modifiers],
@@ -996,12 +1009,15 @@ function actionLabelFor(
   entry: HangarEntry,
   state: HangarUnlockState,
   shortfall: { minerals: number; cores: number },
+  prerequisites: readonly EvolutionPrerequisite[] = [],
 ): string {
   switch (state) {
     case 'owned':
       return 'OWNED';
     case 'gated':
       return `RING ${toCount(entry.minRing)}`;
+    case 'prerequisite':
+      return `NEED ${prerequisiteLabel(prerequisites)}`;
     case 'unaffordable':
       return `NEED ${formatShortfall(shortfall)}`;
     case 'buyable':
@@ -1013,6 +1029,20 @@ function actionLabelFor(
     case 'capped':
       return 'MAX';
   }
+}
+
+/**
+ * The missing evolution prerequisites as rendered (`ricochet LV 2 + arc LV 2`).
+ *
+ * One spelling shared by the row label and the tooltip, so a disabled fusion
+ * always names **which** half is short and the level it needs (AC2).
+ */
+export function prerequisiteLabel(
+  prerequisites: readonly EvolutionPrerequisite[],
+): string {
+  return prerequisites
+    .map((missing) => `${missing.id} LV ${missing.requiredLevel}`)
+    .join(' + ');
 }
 
 /**
@@ -1133,7 +1163,7 @@ export function buildHangarUnlockRows(
       const upgrade =
         state === 'owned' ? buildUpgradeAffordance(payload, entry) : null;
       const actionLabel = upgrade?.actionLabel
-        ?? actionLabelFor(entry, state, check.shortfall);
+        ?? actionLabelFor(entry, state, check.shortfall, check.prerequisites);
       // Only a weapon row can be strong or weak against the boss; every other
       // kind keeps its existing rendering byte-for-byte (parent assumption A3).
       const matchup = entry.kind === 'weapon'
@@ -1869,6 +1899,13 @@ function hangarEntryFactLines(entry: HangarEntry): string[] {
       return [`Effect: ${formatModifierEffect(entry.effect)}`];
     case 'power-up':
       return [];
+    case 'evolution':
+      // The row already names both halves and the evolved description; the
+      // fact lines add the gate, so the detail panel explains what unlocks it.
+      return [
+        `Fuses: ${entry.baseIds.join(' + ')}`,
+        `Gate: both halves at LV ${EVOLUTION_MIN_HALF_LEVEL}+`,
+      ];
   }
 }
 
@@ -2271,7 +2308,13 @@ export interface HangarUpdateResult {
   /** Whether the update happened. */
   readonly ok: boolean;
   /** Why a purchase was refused (`null` when it happened / not a purchase). */
-  readonly reason: 'owned' | 'gated' | 'unaffordable' | 'unknown' | null;
+  readonly reason:
+    | 'owned'
+    | 'gated'
+    | 'prerequisite'
+    | 'unaffordable'
+    | 'unknown'
+    | null;
   /** The payload after the update (always fresh; the input is untouched). */
   readonly payload: HangarWarPayload;
 }

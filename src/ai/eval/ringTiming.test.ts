@@ -1733,6 +1733,13 @@ describe('ring timing: the unlock pace (AH-0MWCOWTOR00994NA)', () => {
     'railgun',
     'shard_swarm',
     'heavy_slug',
+    // The three weapon-evolution unlocks (AH-0MX4WTJVP009TPT5) are appended
+    // after the weapon rows in `WEAPON_PAIRINGS` order. The pace report
+    // measures every buyable entry, so the fusions appear whether or not their
+    // half gate is met yet.
+    'chain_ricochet',
+    'cluster_barrage',
+    'fan_escort',
   ];
 
   it('derives deployments-to-afford from both currency bounds', () => {

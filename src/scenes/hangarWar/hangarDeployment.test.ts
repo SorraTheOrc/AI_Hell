@@ -954,3 +954,85 @@ describe('buildHangarDeployment — the randomised starter (test-first contract)
     }
   });
 });
+
+/**
+ * Bought evolutions travel with the deployment (AH-0MX4WTJVP009TPT5 AC1).
+ *
+ * The hangar's `unlockedEvolutions` is the only source of the run's purchase
+ * permission: a deployment carries it, a launch payload without it grants
+ * nothing, and the player seam receives exactly the bought ids.
+ */
+describe('hangar deployment bought evolutions (AH-0MX4WTJVP009TPT5)', () => {
+  /** A payload with `unlockedEvolutions` overridden. */
+  function payloadBought(bought: string[] | undefined): HangarWarPayload {
+    const payload = fieldedPayload();
+    if (bought === undefined) {
+      delete (payload.hangar as { unlockedEvolutions?: string[] })
+        .unlockedEvolutions;
+    } else {
+      payload.hangar.unlockedEvolutions = bought;
+    }
+    return payload;
+  }
+
+  it('carries the bought set from the hangar into the deployment', () => {
+    const deployment = buildHangarDeployment(
+      payloadBought(['chain_ricochet', 'fan_escort']),
+    );
+    expect(deployment.evolutions).toEqual(['chain_ricochet', 'fan_escort']);
+  });
+
+  it('carries nothing for a save written before evolutions were purchasable', () => {
+    expect(buildHangarDeployment(payloadBought(undefined)).evolutions).toEqual(
+      [],
+    );
+    expect(buildHangarDeployment(payloadBought([])).evolutions).toEqual([]);
+  });
+
+  it('drops an unknown evolved id from launch data (defensive parsing)', () => {
+    const deployment = buildHangarDeployment(
+      payloadBought(['chain_ricochet', 'not_a_fusion']),
+    );
+    const read = readHangarWarDeployment(
+      JSON.parse(JSON.stringify(deployment)),
+    )!;
+    expect(read.evolutions).toEqual(['chain_ricochet']);
+
+    const forged = {
+      ...JSON.parse(JSON.stringify(deployment)),
+      evolutions: ['not_a_fusion', 42, null, '  '],
+    };
+    expect(readHangarWarDeployment(forged)!.evolutions).toEqual([]);
+    // A launch payload with no field at all reads as nothing bought.
+    const missing = { ...JSON.parse(JSON.stringify(deployment)) };
+    delete missing.evolutions;
+    expect(readHangarWarDeployment(missing)!.evolutions).toEqual([]);
+  });
+
+  it('grants the bought evolutions to the player through the shared seam', () => {
+    const deployment = buildHangarDeployment(
+      payloadBought(['chain_ricochet', 'fan_escort']),
+    );
+    const grantPurchasedEvolutions = vi.fn();
+    applyHangarWarDeployment(
+      {
+        getPlayer: () => ({
+          equipWeapon: vi.fn(),
+          grantPurchasedEvolutions,
+        }),
+      },
+      deployment,
+    );
+    expect(grantPurchasedEvolutions).toHaveBeenCalledWith([
+      'chain_ricochet',
+      'fan_escort',
+    ]);
+  });
+
+  it('stays total for a player without the evolution seam', () => {
+    const deployment = buildHangarDeployment(payloadBought(['chain_ricochet']));
+    expect(() =>
+      applyHangarWarDeployment({ getPlayer: () => ({ equipWeapon: vi.fn() }) }, deployment),
+    ).not.toThrow();
+  });
+});

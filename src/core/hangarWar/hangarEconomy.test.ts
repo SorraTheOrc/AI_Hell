@@ -51,6 +51,7 @@ import {
   deriveDefenderRating,
   equipHull,
   equipLoadout,
+  evolutionEligibility,
   findHangarEntry,
   hangarPermanentLevels,
   MINIMUM_PLAYER_STRENGTH,
@@ -78,6 +79,10 @@ import {
   type HullUpgrades,
   type StartingWeaponDefinition,
 } from '../../data/hangarCatalogue';
+import {
+  EVOLUTION_MIN_HALF_LEVEL,
+  WEAPON_PAIRINGS,
+} from '../../utils/weaponEvolutions';
 import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import {
   authoredRingBaseMass,
@@ -2778,5 +2783,200 @@ describe('plan purchase — buy plan (AH-0MX6S3ZQ1009CRMS AC2)', () => {
     const result = buy(hangarWith({ ...RICH }), weapon, CONTEXT);
     expect(result.spent).toEqual(weapon.price);
     expect(result.spent).toEqual(WEAPON_UNLOCK_ECONOMY.cluster!.price);
+  });
+});
+
+/**
+ * Weapon evolutions as a **purchasable** hangar unlock (AH-0MX4WTJVP009TPT5).
+ *
+ * The gate is pure data + one economy predicate: both halves owned at
+ * `EVOLUTION_MIN_HALF_LEVEL`, then the authored price, then the persisted
+ * `unlockedEvolutions` record.
+ */
+describe('weapon evolutions are a purchasable unlock (AH-0MX4WTJVP009TPT5)', () => {
+  const CONTEXT_AT_RING_2: HangarPurchaseContext = { ringIndex: 2 };
+  const RICH_ENOUGH = {
+    bankedMinerals: 10_000,
+    bankedCores: 100,
+  } as const;
+
+  /** Halves of `chain_ricochet` (ricochet + arc), owned at the given levels. */
+  function withChainHalves(level: number, overrides: Partial<HangarState> = {}): HangarState {
+    return hangarWith({
+      ...RICH_ENOUGH,
+      unlockedWeapons: ['ricochet', 'arc'],
+      weaponLevels: [
+        { id: 'ricochet', level },
+        { id: 'arc', level },
+      ],
+      ...overrides,
+    });
+  }
+
+  it('is refused until both halves are owned at the authored threshold (AC2/AC4)', () => {
+    const evolution = entry('chain_ricochet');
+    expect(evolution.kind).toBe('evolution');
+
+    // One half missing and the other owned below the level gate: the refusal
+    // names both, with `owned` telling the player which one to buy.
+    const oneHalf = hangarWith({
+      ...RICH_ENOUGH,
+      unlockedWeapons: ['ricochet'],
+    });
+    const missing = canBuy(oneHalf, evolution, CONTEXT_AT_RING_2);
+    expect(missing).toMatchObject({ ok: false, reason: 'prerequisite' });
+    expect(missing.prerequisites.map((row) => row.id)).toEqual([
+      'ricochet',
+      'arc',
+    ]);
+    expect(missing.prerequisites.map((row) => row.owned)).toEqual([true, false]);
+    expect(missing.prerequisites[0]).toMatchObject({
+      requiredLevel: EVOLUTION_MIN_HALF_LEVEL,
+    });
+
+    // Both owned but below the threshold (base LV 1): both halves are named.
+    const tooLow = withChainHalves(1);
+    const gated = canBuy(tooLow, evolution, CONTEXT_AT_RING_2);
+    expect(gated).toMatchObject({ ok: false, reason: 'prerequisite' });
+    expect(gated.prerequisites.map((row) => row.id)).toEqual([
+      'ricochet',
+      'arc',
+    ]);
+    expect(buy(tooLow, evolution, CONTEXT_AT_RING_2).ok).toBe(false);
+  });
+
+  it('opens exactly at the threshold and buys the authored price (AC2/AC6)', () => {
+    const evolution = entry('chain_ricochet');
+    const atThreshold = withChainHalves(EVOLUTION_MIN_HALF_LEVEL);
+
+    const check = canBuy(atThreshold, evolution, CONTEXT_AT_RING_2);
+    expect(check).toMatchObject({ ok: true, reason: null, prerequisites: [] });
+
+    const result = buy(atThreshold, evolution, CONTEXT_AT_RING_2);
+    expect(result.ok).toBe(true);
+    expect(result.spent).toEqual(evolution.price);
+    expect(result.hangar.unlockedEvolutions).toEqual(['chain_ricochet']);
+    // The halves themselves are untouched: buying a fusion is not a purchase
+    // of its components.
+    expect(result.hangar.unlockedWeapons).toEqual(['ricochet', 'arc']);
+    // Input hangar untouched (pure).
+    expect(atThreshold.unlockedEvolutions).toEqual([]);
+
+    // A second purchase is refused `owned` like any other owned row.
+    expect(
+      canBuy(result.hangar, evolution, CONTEXT_AT_RING_2),
+    ).toMatchObject({ ok: false, reason: 'owned' });
+  });
+
+  it('keeps the ring gate ahead of the half gate (AC6)', () => {
+    const evolution = entry('chain_ricochet');
+    const hangar = withChainHalves(EVOLUTION_MIN_HALF_LEVEL);
+    expect(
+      canBuy(hangar, evolution, { ringIndex: evolution.minRing - 1 }),
+    ).toMatchObject({ ok: false, reason: 'gated' });
+  });
+
+  it('reports the half gate ahead of affordability, then the shortfall', () => {
+    const evolution = entry('chain_ricochet');
+    const poor = withChainHalves(1, { bankedMinerals: 0, bankedCores: 0 });
+    // Unmet prerequisite wins: the player is told what actually unlocks it.
+    expect(canBuy(poor, evolution, CONTEXT_AT_RING_2).reason).toBe(
+      'prerequisite',
+    );
+
+    const eligibleButPoor = withChainHalves(EVOLUTION_MIN_HALF_LEVEL, {
+      bankedMinerals: 0,
+      bankedCores: 0,
+    });
+    const short = canBuy(eligibleButPoor, evolution, CONTEXT_AT_RING_2);
+    expect(short.reason).toBe('unaffordable');
+    expect(short.shortfall).toEqual(evolution.price);
+  });
+
+  it('counts a half the fleet can still field as owned (plan ownership)', () => {
+    // A sortie spends the built weapon but never the plan: the half is still
+    // owned for gate purposes, and its bought level still counts (AC2).
+    const planOnly = hangarWith({
+      ...RICH_ENOUGH,
+      unlockedWeapons: [],
+      ownedPlans: { weapons: ['ricochet', 'arc'], powerUps: [] },
+      weaponLevels: [
+        { id: 'ricochet', level: EVOLUTION_MIN_HALF_LEVEL },
+        { id: 'arc', level: EVOLUTION_MIN_HALF_LEVEL },
+      ],
+    });
+    expect(
+      canBuy(planOnly, entry('chain_ricochet'), CONTEXT_AT_RING_2).ok,
+    ).toBe(true);
+  });
+
+  it('one tunable threshold moves the whole gate (AC3)', () => {
+    // Raising the threshold above every half's level re-closes an eligible row.
+    const evolution = entry('chain_ricochet');
+    const hangar = withChainHalves(EVOLUTION_MIN_HALF_LEVEL);
+    expect(canBuy(hangar, evolution, CONTEXT_AT_RING_2).ok).toBe(true);
+    expect(
+      evolutionEligibility(hangar, 'chain_ricochet', EVOLUTION_MIN_HALF_LEVEL + 1),
+    ).toHaveLength(2);
+    expect(
+      canBuy(
+        hangar,
+        evolution,
+        CONTEXT_AT_RING_2,
+        EVOLUTION_MIN_HALF_LEVEL + 1,
+      ),
+    ).toMatchObject({ ok: false, reason: 'prerequisite' });
+  });
+
+  it('is ineligible for an unknown evolved id and empty for a satisfied pair', () => {
+    expect(
+      evolutionEligibility(hangarWith(), 'chain_ricochet'),
+    ).toHaveLength(2);
+    expect(
+      evolutionEligibility(hangarWith(), 'not-an-evolution' as never),
+    ).toEqual([]);
+  });
+
+  it('never chooses a gated evolution in the bot purchase order, but can reach one (AC10)', () => {
+    // Gated: cheapestUsefulUnlock skips it (canBuy refuses `prerequisite`).
+    const gated = withChainHalves(1);
+    // Even with nothing else left to buy, a gated evolution is not chosen.
+    const gatedOnlyCatalogue = HANGAR_CATALOGUE.filter(
+      (candidate) => candidate.id === 'chain_ricochet',
+    );
+    expect(
+      cheapestUsefulUnlock(gated, CONTEXT_AT_RING_2, gatedOnlyCatalogue),
+    ).toBeNull();
+
+    // Eligible: the bot can buy it, and the purchase records the evolution.
+    const eligible = withChainHalves(EVOLUTION_MIN_HALF_LEVEL);
+    expect(
+      cheapestUsefulUnlock(eligible, CONTEXT_AT_RING_2, gatedOnlyCatalogue)?.id,
+    ).toBe('chain_ricochet');
+    expect(
+      buy(eligible, entry('chain_ricochet'), CONTEXT_AT_RING_2).hangar
+        .unlockedEvolutions,
+    ).toEqual(['chain_ricochet']);
+  });
+
+  it('authored prices sit between the halves and their sum, never derived (AC6)', () => {
+    // A calibration check over the authored table: each fusion never costs less
+    // than the dearest half it consumes and never more than both halves
+    // together. Equality is legitimate on either bound — Fan Escort's `spread`
+    // half is the free starter, so its price matches `options` alone.
+    for (const pairing of WEAPON_PAIRINGS) {
+      const evolution = entry(pairing.evolvedId);
+      const weights = pairing.baseIds.map((id) => {
+        const row = WEAPON_UNLOCK_ECONOMY[id];
+        return purchaseWeight(row?.price ?? { minerals: 0, cores: 0 });
+      });
+      const weight = purchaseWeight(evolution.price);
+      expect(weight, pairing.evolvedId).toBeGreaterThanOrEqual(
+        Math.max(...weights),
+      );
+      expect(weight, pairing.evolvedId).toBeLessThanOrEqual(
+        weights.reduce((sum, value) => sum + value, 0),
+      );
+    }
   });
 });

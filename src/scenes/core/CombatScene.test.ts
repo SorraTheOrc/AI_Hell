@@ -3426,6 +3426,8 @@ describe('CombatScene — field-tier evolution through the shared fire path (AH-
     const player = scene.addPlayer({ x: 100, y: 100 });
     scene.getBeatClock().reset();
     player.setBeatClock(scene.getBeatClock());
+    // A fusion only fires once the hangar sold it (AH-0MX4WTJVP009TPT5).
+    player.grantPurchasedEvolutions(['chain_ricochet']);
     player.equipWeapon('ricochet');
     player.equipWeapon('arc');
 

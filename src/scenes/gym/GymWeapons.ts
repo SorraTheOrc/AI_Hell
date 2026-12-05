@@ -524,11 +524,17 @@ export class GymWeapons extends CombatScene<
    * travels through exactly the `_autoFire` → `Player.tryFire` → evolved-shot
    * dispatch the game runs (epic AC8, gym↔game parity).
    *
+   * The evolution is **bought** as part of the demonstration
+   * (AH-0MX4WTJVP009TPT5): in the game a fusion only fires after the hangar
+   * sold it, so the gym grants the same purchase permission through the shared
+   * `Player` seam rather than bypassing it.
+   *
    * @param pairing - A shipped pairing from {@link WEAPON_PAIRINGS}.
    */
   equipPairing(pairing: WeaponPairing): void {
     const player = this.player;
     if (!player) return;
+    player.grantPurchasedEvolutions([pairing.evolvedId]);
     for (const baseId of pairing.baseIds) player.equipWeapon(baseId);
   }
 
@@ -544,6 +550,7 @@ export class GymWeapons extends CombatScene<
   equipOwnedPairing(pairing: WeaponPairing): void {
     const player = this.player;
     if (!player) return;
+    player.grantPurchasedEvolutions([pairing.evolvedId]);
     for (const baseId of pairing.baseIds) {
       for (let grant = 0; grant < OWNED_EVOLUTION_MIN_LEVEL; grant++) {
         player.equipWeapon(baseId, true);

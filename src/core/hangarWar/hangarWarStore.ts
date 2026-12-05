@@ -398,6 +398,20 @@ function parseHangar(raw: unknown): HangarState | null {
     hangar.unlockedPowerUps = toIdList(raw.unlockedPowerUps);
   }
 
+  // The bought evolutions (AH-0MX4WTJVP009TPT5 AC5) are another additive field
+  // family, migrated **by presence** exactly like `unlockedPowerUps`: a save
+  // written before evolutions were purchasable has no field and stays
+  // field-less (absence reads as "nothing evolved"), so the payload round-trips
+  // byte-for-byte and no schema version bump is needed. A present but corrupt
+  // value collapses to `[]` through the same `toIdList`. No structural break
+  // is possible: a save with no field costs nothing and fuses nothing.
+  if (
+    Object.prototype.hasOwnProperty.call(raw, 'unlockedEvolutions') &&
+    raw.unlockedEvolutions !== undefined
+  ) {
+    hangar.unlockedEvolutions = toIdList(raw.unlockedEvolutions);
+  }
+
   // The bought permanent levels (AH-0MWI5AG1X0007XZH) are the fourth additive
   // field family: a save written before buy-to-upgrade existed has none, so the
   // fields stay **absent** (never defaulted to `[]`) and absence reads as "no
@@ -775,6 +789,9 @@ export function createDefaultPayload(seed: number = 0): HangarWarPayload {
       // A fresh fleet owns no power-ups (parent AH-0MWKT12BT001106T): the
       // canonical set is empty, so the first power-up comes from a purchase.
       unlockedPowerUps: [],
+      // A fresh fleet has bought no weapon evolutions (AH-0MX4WTJVP009TPT5):
+      // nothing fuses until an evolution is bought in the hangar.
+      unlockedEvolutions: [],
       starterWeaponId,
       activeHull: DEFAULT_HULL_ID,
       activeLoadout: {

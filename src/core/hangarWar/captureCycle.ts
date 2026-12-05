@@ -196,6 +196,11 @@ function cloneHangar(hangar: HangarState): HangarState {
     unlockedHulls: [...hangar.unlockedHulls],
     unlockedWeapons: [...hangar.unlockedWeapons],
     ownedModifiers: [...hangar.ownedModifiers],
+    // The bought evolution set travels with the copy so a capture can never
+    // drop a purchase (AH-0MX4WTJVP009TPT5 AC5).
+    ...(hangar.unlockedEvolutions !== undefined
+      ? { unlockedEvolutions: [...hangar.unlockedEvolutions] }
+      : {}),
     activeLoadout: {
       startingWeapons: [...hangar.activeLoadout.startingWeapons],
       modifiers: [...hangar.activeLoadout.modifiers],
@@ -339,6 +344,10 @@ function ownedListFor(hangar: HangarState, kind: HangarEntryKind): string[] {
       // grants keep resolving to hulls/weapons/modifiers only; this case keeps
       // the reverse switch exhaustive so the compiler enforces the kind.
       return hangar.unlockedPowerUps ?? [];
+    case 'evolution':
+      // Bought evolutions have their own set (AH-0MX4WTJVP009TPT5); a hex never
+      // grants one, so this case only keeps the switch exhaustive.
+      return hangar.unlockedEvolutions ?? [];
   }
 }
 

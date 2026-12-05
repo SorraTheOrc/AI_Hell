@@ -117,6 +117,8 @@ describe('buildOwnedLoadout', () => {
       resolveWeaponEvolution({
         activeWeaponIds: weaponLevels.map((row) => row.id),
         permanentWeaponLevels: weaponLevels,
+        // A purchased evolution is a prerequisite (AH-0MX4WTJVP009TPT5).
+        purchasedEvolvedIds: ['chain_ricochet'],
       }),
     ).toMatchObject({ evolvedId: 'chain_ricochet', reason: 'owned' });
   });

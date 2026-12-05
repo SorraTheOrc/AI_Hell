@@ -212,6 +212,11 @@ describe('hangar screen model (pure)', () => {
       'railgun',
       'shard_swarm',
       'heavy_slug',
+      // The evolution unlock rows (AH-0MX4WTJVP009TPT5), generated from
+      // WEAPON_PAIRINGS and appended after the weapon rows.
+      'chain_ricochet',
+      'cluster_barrage',
+      'fan_escort',
     ]);
     // Owned by the payload's unlocked hull (even though it is affordable).
     const ownedHull = rows.find((row) => row.id === 'hull-2')!;
@@ -1355,14 +1360,14 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
     } as KeyboardEvent);
   }
 
-  it('fits the 23-row tree into a scrolling window above the fixed block', async () => {
+  it('fits the 26-row tree into a scrolling window above the fixed block', async () => {
     const payload = fullRosterPayload();
     const catalogue = fullRosterCatalogue();
     const model = buildHangarScreenModel(payload, catalogue, {
       targetHexId: 'hex-r1-6',
     });
 
-    expect(model.unlockRows).toHaveLength(23);
+    expect(model.unlockRows).toHaveLength(26);
     // The **unscrolled** geometry overflows — that is why the tree scrolls —
     // but the visible window, its pointer cue and the right column stay clear
     // of the fixed block.
@@ -1403,11 +1408,21 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
         HANGAR_BUILDOUT_ROW_Y,
       );
 
-      // A pointer click pages the window to the end, revealing the last row.
+      // Pointer clicks page the window to the end (two pages at 26 rows),
+      // revealing the last row; the final page clamps to the maximum.
       expect(view.scrollControls.up.visible).toBe(false);
       expect(view.scrollControls.down.visible).toBe(true);
-      view.scrollControls.down.emit('pointerdown');
-      expect(view.getUnlockScroll()).toBe(hangarUnlockMaxScroll(model));
+      const maxScroll = hangarUnlockMaxScroll(model);
+      let pages = 0;
+      do {
+        view.scrollControls.down.emit('pointerdown');
+        pages += 1;
+      } while (
+        view.getUnlockScroll() < maxScroll &&
+        pages < 10 &&
+        view.scrollControls.down.visible
+      );
+      expect(view.getUnlockScroll()).toBe(maxScroll);
       const lastRow = unlockRows.at(-1)!;
       expect(lastRow.text.visible).toBe(true);
       expect(lastRow.text.y).toBeGreaterThanOrEqual(
@@ -1419,8 +1434,14 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
       expect(view.scrollControls.up.visible).toBe(true);
       expect(view.scrollControls.down.visible).toBe(false);
 
-      // Scrolling back returns to the first row (no row is stranded).
-      view.scrollControls.up.emit('pointerdown');
+      // Scrolling back returns to the first row (no row is stranded). At 26
+      // rows the end offset is not a whole number of pages, so page up until
+      // the window is at the top.
+      let ups = 0;
+      do {
+        view.scrollControls.up.emit('pointerdown');
+        ups += 1;
+      } while (view.getUnlockScroll() > 0 && ups < 10);
       expect(view.getUnlockScroll()).toBe(0);
       expect(unlockRows[0].text.visible).toBe(true);
     } finally {
@@ -1431,7 +1452,7 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
   it('keeps every keyboard-focused unlock row inside the visible window', async () => {
     const scene = await bootWithRoster();
     const model = scene.getModel();
-    expect(model.unlockRows).toHaveLength(23);
+    expect(model.unlockRows).toHaveLength(26);
 
     const actionable = model.unlockRows.filter((row) => row.actionable);
     // More actionable rows than one page, so focus must actually scroll.
@@ -1827,6 +1848,8 @@ describe('restartHangarWar (pure)', () => {
       unlockedWeapons: [starterId],
       ownedModifiers: [],
       unlockedPowerUps: [],
+      // A restarted war has bought no evolutions (AH-0MX4WTJVP009TPT5).
+      unlockedEvolutions: [],
       starterWeaponId: starterId,
       activeHull: DEFAULT_HULL_ID,
       activeLoadout: { startingWeapons: [starterId], modifiers: [] },
@@ -2036,6 +2059,10 @@ describe('HangarScene', () => {
       'buy:railgun',
       'buy:shard_swarm',
       'buy:heavy_slug',
+      // The evolution unlocks (AH-0MX4WTJVP009TPT5).
+      'buy:chain_ricochet',
+      'buy:cluster_barrage',
+      'buy:fan_escort',
       'hull:hull-1',
       'hull:hull-2',
       'weapon:spread',
@@ -2533,6 +2560,8 @@ describe('HangarScene', () => {
         unlockedWeapons: [starterId],
         ownedModifiers: [],
         unlockedPowerUps: [],
+        // A restarted war has bought no evolutions (AH-0MX4WTJVP009TPT5).
+        unlockedEvolutions: [],
         starterWeaponId: starterId,
         activeHull: DEFAULT_HULL_ID,
         activeLoadout: { startingWeapons: [starterId], modifiers: [] },

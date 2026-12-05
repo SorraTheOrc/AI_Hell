@@ -139,13 +139,15 @@ describe('hex-granted weapons deploy inside the shared caps (arc residual risk)'
   it('fuses arc + ricochet into Chain Ricochet at the owned tier', () => {
     // `arc` is obtainable through the hex-r2-1 grant, so a player who captures
     // it can reach Chain Ricochet's owned tier once both halves are live at
-    // level ≥ OWNED_EVOLUTION_MIN_LEVEL.
+    // level ≥ OWNED_EVOLUTION_MIN_LEVEL — and the evolution is bought
+    // (AH-0MX4WTJVP009TPT5).
     const resolution = resolveWeaponEvolution({
       activeWeaponIds: ['cannon', 'ricochet', 'arc'],
       permanentWeaponLevels: [
         { id: 'ricochet', level: OWNED_EVOLUTION_MIN_LEVEL },
         { id: 'arc', level: OWNED_EVOLUTION_MIN_LEVEL },
       ],
+      purchasedEvolvedIds: ['chain_ricochet'],
     });
 
     expect(resolution.evolvedId).toBe('chain_ricochet');

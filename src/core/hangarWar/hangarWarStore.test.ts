@@ -50,11 +50,14 @@ import {
 import {
   DEFENDER_UPGRADE_WEIGHTS,
   MAX_PERMANENT_LEVEL,
+  buy,
+  findHangarEntry,
   hangarPermanentLevels,
   resolvePlayerStrength,
 } from './hangarEconomy';
 import { frontierClockFor, runFrontierTick } from './hexDefence';
 import { HANGAR_CATALOGUE, type HangarEntry, type StartingWeaponDefinition } from '../../data/hangarCatalogue';
+import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
 import { resolveStarterWeaponId } from './starterWeapon';
 import { createInMemoryHangarWarStorage } from './storage';
 import type { HangarWarPayload, HangarWarStorage } from './types';
@@ -151,6 +154,8 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
         ownedModifiers: [],
         // The canonical power-up owned set is empty on a fresh war.
         unlockedPowerUps: [],
+        // Nothing is evolved until an evolution is bought (AH-0MX4WTJVP009TPT5).
+        unlockedEvolutions: [],
         starterWeaponId: starterId,
         activeHull: DEFAULT_HULL_ID,
         // The fresh war auto-equips its starter so the first deployment flies
@@ -1894,5 +1899,90 @@ describe('old-save compatibility for the counter-push (AH-0MWR34LQH007M5HR)', ()
         'tick',
       ].sort(),
     );
+  });
+});
+
+/**
+ * Bought weapon evolutions through the store (AH-0MX4WTJVP009TPT5 AC5).
+ *
+ * `unlockedEvolutions` is the third field-presence-migrated owned set: a fresh
+ * payload carries it empty, a purchase round-trips, and a pre-purchase save
+ * loads as "nothing evolved" with no schema bump.
+ */
+function unlockedEvolutionsOf(
+  payload: HangarWarPayload,
+): string[] | undefined {
+  return (payload.hangar as unknown as { unlockedEvolutions?: string[] })
+    .unlockedEvolutions;
+}
+
+describe('hangar evolution purchases through the store (AH-0MX4WTJVP009TPT5)', () => {
+  it('starts a fresh war with nothing evolved', () => {
+    expect(unlockedEvolutionsOf(createDefaultPayload(7))).toEqual([]);
+  });
+
+  it('round-trips a bought evolution', () => {
+    const storage = createInMemoryHangarWarStorage();
+    const payload: HangarWarPayload = {
+      ...createDefaultPayload(11),
+      hangar: {
+        ...createDefaultPayload(11).hangar,
+        unlockedEvolutions: ['chain_ricochet', 'fan_escort'],
+      },
+    };
+
+    saveHangarWarPayload(payload, storage);
+    const loaded = loadHangarWarPayload(storage)!;
+
+    expect(unlockedEvolutionsOf(loaded)).toEqual([
+      'chain_ricochet',
+      'fan_escort',
+    ]);
+  });
+
+  it('loads a pre-purchase save as nothing evolved, with no version bump (AC5)', () => {
+    const loaded = parseHangarWarPayload(validRecord());
+
+    expect(loaded).not.toBeNull();
+    expect('unlockedEvolutions' in loaded!.hangar).toBe(false);
+    expect(unlockedEvolutionsOf(loaded!) ?? []).toEqual([]);
+    expect(loaded!.version).toBe(HANGAR_WAR_VERSION);
+  });
+
+  it('collapses a corrupt evolution set exactly like the other owned sets (AC5)', () => {
+    const payload = validRecord();
+    hangarRecord(payload).unlockedEvolutions = [
+      'chain_ricochet',
+      'chain_ricochet',
+      '',
+      42,
+      null,
+      '  fan_escort  ',
+    ];
+    expect(unlockedEvolutionsOf(parseHangarWarPayload(payload)!)).toEqual([
+      'chain_ricochet',
+      'fan_escort',
+    ]);
+
+    const nonList = validRecord();
+    hangarRecord(nonList).unlockedEvolutions = 'chain_ricochet';
+    expect(unlockedEvolutionsOf(parseHangarWarPayload(nonList)!)).toEqual([]);
+  });
+
+  it('records a purchase in the same write as the spend (AC5)', () => {
+    const payload = createDefaultPayload(3);
+    payload.hangar.bankedMinerals = 10_000;
+    payload.hangar.bankedCores = 100;
+    payload.hangar.unlockedWeapons = ['ricochet', 'arc'];
+    payload.hangar.weaponLevels = [
+      { id: 'ricochet', level: EVOLUTION_MIN_HALF_LEVEL },
+      { id: 'arc', level: EVOLUTION_MIN_HALF_LEVEL },
+    ];
+    const evolution = findHangarEntry('chain_ricochet')!;
+    const result = buy(payload.hangar, evolution, { ringIndex: 2 });
+
+    expect(result.ok).toBe(true);
+    expect(result.hangar.unlockedEvolutions).toEqual(['chain_ricochet']);
+    expect(result.hangar.bankedMinerals).toBe(10_000 - evolution.price.minerals);
   });
 });

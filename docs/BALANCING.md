@@ -1555,6 +1555,34 @@ order (`hardened_plating` → `dual` → `wave_laser` → …), which is re-base
 place in *Price ladder — re-baselined in place* (AH-0MWWMIMI6000JZN7) above,
 without moving any ring-timing window or budget.
 
+## Evolution unlock prices (AH-0MX4WTJVP009TPT5)
+
+An evolution is a **purchasable** hangar row of its own (a fifth `'evolution'`
+catalogue kind generated from `WEAPON_PAIRINGS`), gated on **both** halves being
+owned at `EVOLUTION_MIN_HALF_LEVEL` (displayed `LV 2` today; the one tunable
+gate value, expected to rise as the level ladder grows) and recorded in
+`hangar.unlockedEvolutions`. Its price is authored data in
+`EVOLUTION_UNLOCK_ECONOMY` (`src/data/hangarCatalogue.ts`) — never derived from
+the halves' tuning or their own price rows — in the same posture as
+`WEAPON_UNLOCK_ECONOMY` above.
+
+| Evolution id | Pairing | minRing | Price (minerals / cores) | Derived weight |
+|---|---|---|---|---|
+| `chain_ricochet` | `ricochet` + `arc` | 2 | 260 / 3 | 560 |
+| `cluster_barrage` | `cluster` + `mortar` | 2 | 240 / 2 | 440 |
+| `fan_escort` | `spread` + `options` | 2 | 200 / 2 | 400 |
+
+Calibration: every fusion costs at least the dearest half it consumes and never
+more than both halves together (`chain_ricochet` 560 sits between `arc`'s 550
+and the pair's 840; `cluster_barrage` 440 between `mortar`'s 420 and 680;
+`fan_escort` 400 matches `options` alone because its `spread` half is the free
+starter). All three are ring 2, the ring in which every pairing's second half
+becomes buyable, so a fusion is never offered before both halves can be owned.
+
+**Provisional:** these prices are an assumption pending producer confirmation
+(the work item carries `needsProducerReview`); changing them is a data-only
+edit that never touches the gate or the resolver.
+
 ## Testing
 
 - `src/ai/eval/balanceStats.test.ts` — extraction, aggregation (incl. median
