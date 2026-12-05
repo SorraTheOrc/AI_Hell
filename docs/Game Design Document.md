@@ -3318,10 +3318,14 @@ AH-0MX6S3ZQ1009CRMS):
 
 **Presentation.** The hangar screen presents the three steps as two columns:
 plan purchase and plan upgrade rows on the **left** (the `UNLOCKS` shop), and
-the ship's **equip/build** rows on the **right**, each carrying its 50 % price
-and, when unaffordable, its shortfall. Both panels are derived from the one
-shared pure model (`buildHangarScreenModel`), which `GymHangar` renders
-read-only, so the game and the gym cannot present different prices. Every
+the ship's **equip/build** rows on the **right**, under a plain `EQUIP` heading,
+each row carrying its 50 % price and, when unaffordable, its shortfall. When no
+plan-owned weapon is awaiting a build the `EQUIP` section shows one
+non-interactive `Nothing to equip — purchase plans on the left` hint instead of
+rendering as a bare heading, pointing the player at the left-hand plan shop.
+Both panels are derived from the one shared pure model (`buildHangarScreenModel`),
+which `GymHangar` renders read-only, so the game and the gym cannot present
+different headings, hints or prices. Every
 mineral spend is an explicit, priced player action: auto-fit, the suggested
 buildout and a saved-build apply equip only already-built weapons and never
 spend minerals implicitly.

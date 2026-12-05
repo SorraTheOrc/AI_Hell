@@ -2066,6 +2066,9 @@ describe('HangarScene', () => {
       'hull:hull-1',
       'hull:hull-2',
       'weapon:spread',
+      // No unbuilt plan in the fixture, so EQUIP renders its empty-state hint
+      // (AH-0MX95OM5F000I5HM).
+      'hint:equip',
       'save-build',
       'buildout',
       'deploy',

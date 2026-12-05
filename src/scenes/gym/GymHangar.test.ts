@@ -44,6 +44,7 @@ import {
   buildHangarScreenModel,
   buildHangarRightColumnEntries,
   buildHangarSections,
+  HANGAR_EQUIP_EMPTY_HINT,
   HANGAR_NEUTRAL_MARKER,
   HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
   HANGAR_RIGHT_VIEWPORT_TOP_Y,
@@ -125,6 +126,9 @@ describe('GymHangar', () => {
       ...shipped.hullOptions.map((option) => option.key),
       ...shipped.weaponOptions.map((option) => option.key),
       ...shipped.powerUpOptions.map((option) => option.key),
+      // The fixture owns no unbuilt plan, so the shared EQUIP section renders
+      // its empty-state hint (AH-0MX95OM5F000I5HM).
+      'hint:equip',
       ...shipped.modifierOptions.map((option) => option.key),
       ...shipped.savedBuildRows.map((row) => row.key),
       shipped.buildoutRow.key,
@@ -1052,6 +1056,62 @@ describe('GymHangar plans/equip parity (parent AH-0MX6S3ZQ1009CRMS AC5/AC6)', ()
 
     // Read-only: the gym renders every row non-actionable.
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
+  });
+
+  it('renders the same EQUIP heading and empty-state hint in the game and gym (AH-0MX95OM5F000I5HM)', async () => {
+    // The fixture owns no unbuilt plan, so the shared EQUIP section is empty
+    // and both renders must show the same plain heading and hint — the hint is
+    // neither actionable nor focusable in either scene.
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    expect(buildHangarScreenModel(payload).equipOptions).toHaveLength(0);
+
+    booted = await reuse.boot([GymHangar, HangarScene]);
+    booted.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    booted.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload });
+    await advanceGame(booted.game, 200);
+    const game = booted.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+    const gym = booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+
+    const texts = (scene: Phaser.Scene, label: string) =>
+      scene.children.list.filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text && child.text === label,
+      );
+
+    expect(texts(game, 'EQUIP')).toHaveLength(1);
+    expect(texts(gym, 'EQUIP')).toHaveLength(1);
+    expect(texts(game, HANGAR_EQUIP_EMPTY_HINT)).toHaveLength(1);
+    expect(texts(gym, HANGAR_EQUIP_EMPTY_HINT)).toHaveLength(1);
+
+    for (const scene of [game, gym]) {
+      // Never interactive: no pointer/keyboard handler on the hint text.
+      const hint = texts(scene, HANGAR_EQUIP_EMPTY_HINT)[0];
+      expect(hint.input).toBeNull();
+      const row = scene
+        .getRows()
+        .find((candidate) => candidate.key === 'hint:equip');
+      expect(row?.actionable).toBe(false);
+      // Never in the keyboard focus order.
+      expect(scene.getModel().focusOrder).not.toContain('hint:equip');
+    }
+  });
+
+  it('shows the EQUIP heading and no hint when an equip row exists', async () => {
+    const payload = planOnlyPayload();
+    expect(buildHangarScreenModel(payload).equipOptions.length).toBeGreaterThan(0);
+    const scene = await bootHangar({ payload });
+
+    const hint = scene.children.list.find(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text
+        && child.text === HANGAR_EQUIP_EMPTY_HINT,
+    );
+    expect(hint).toBeUndefined();
+    const heading = scene.children.list.find(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text && child.text === 'EQUIP',
+    );
+    expect(heading).toBeDefined();
   });
 
   it('owns no divergent copy of the plan/equip pricing rule', () => {

@@ -3487,7 +3487,20 @@ export const HANGAR_RIGHT_SCROLL_INDICATOR_Y =
   HANGAR_RIGHT_VIEWPORT_TOP_Y + HANGAR_RIGHT_VISIBLE_ROWS * HANGAR_ROW_STEP;
 
 /**
- * One renderable entry in the right-hand column: a section heading or a row.
+ * The non-interactive line shown beneath the `EQUIP` heading when no
+ * plan-owned weapon is currently awaiting a build (AH-0MX95OM5F000I5HM).
+ *
+ * It lives in the shared right-column entry list, so the game's `HangarScene`
+ * and `GymHangar` render the identical text. At 45 characters it fits one 9 px
+ * row line inside the 292 px selector column (the row-fit budget is 51
+ * characters).
+ */
+export const HANGAR_EQUIP_EMPTY_HINT =
+  'Nothing to equip — purchase plans on the left';
+
+/**
+ * One renderable entry in the right-hand column: a section heading, an
+ * informative hint or a row.
  *
  * Keeping headings in the same ordered list as the rows is what lets the
  * column scroll as one window: when a section's rows overflow, its heading
@@ -3498,9 +3511,10 @@ export interface HangarRightColumnEntry {
   readonly key: string;
   /** Position in the ordered list (0-based) — sets the unscrolled Y. */
   readonly index: number;
-  /** What the entry is; a heading is never actionable. */
+  /** What the entry is; a heading or hint is never actionable. */
   readonly kind:
     | 'heading'
+    | 'hint'
     | 'hull'
     | 'weapon'
     | 'equip'
@@ -3509,7 +3523,7 @@ export interface HangarRightColumnEntry {
     | 'saved-build';
   /** Rendered text. */
   readonly label: string;
-  /** Whether the row can be activated (always false for a heading). */
+  /** Whether the row can be activated (always false for a heading or hint). */
   readonly actionable: boolean;
   /** Matchup verdict for a weapon row; `null` everywhere else. */
   readonly matchup: BossMatchup | null;
@@ -3531,10 +3545,16 @@ export interface HangarRightColumnEntry {
  * The right-hand column as one ordered list of renderable entries (pure).
  *
  * Reading order is `HULLS` → hulls → `LOADOUT` → weapons → power-ups →
- * `MODIFIERS` → modifiers → `SAVED BUILDS` → saved-build rows. Power-ups share
- * the LOADOUT block (labelled `POWER-UP`) so the column needs no second
- * loadout heading. This is also the keyboard/pointer order, because the
- * renderer registers the rows in this order.
+ * `EQUIP` → equip rows (or the empty-state hint) → `MODIFIERS` → modifiers →
+ * `SAVED BUILDS` → saved-build rows. Power-ups share the LOADOUT block
+ * (labelled `POWER-UP`) so the column needs no second loadout heading. This is
+ * also the keyboard/pointer order, because the renderer registers the rows in
+ * this order.
+ *
+ * The `EQUIP` section is a plain noun matching its sibling headings
+ * (AH-0MX95OM5F000I5HM); each row already carries its exact 50 %-of-plan price.
+ * When no plan-owned weapon awaits a build, one non-interactive hint line
+ * explains the empty section and points at the left-hand `UNLOCKS` shop.
  */
 export function buildHangarRightColumnEntries(
   model: Pick<
@@ -3609,7 +3629,21 @@ export function buildHangarRightColumnEntries(
     });
   }
 
-  pushHeading('equip', 'EQUIP · 50%');
+  pushHeading('equip', 'EQUIP');
+  if (model.equipOptions.length === 0) {
+    entries.push({
+      key: 'hint:equip',
+      index: entries.length,
+      kind: 'hint',
+      label: HANGAR_EQUIP_EMPTY_HINT,
+      actionable: false,
+      matchup: null,
+      matchupHighlighted: false,
+      rowId: null,
+      savedBuildVerb: null,
+      savedBuildId: null,
+    });
+  }
   for (const option of model.equipOptions) {
     entries.push({
       key: option.key,
@@ -4314,6 +4348,7 @@ export function renderHangarScreen(
   ): (() => void) | undefined => {
     switch (entry.kind) {
       case 'heading':
+      case 'hint':
         return undefined;
       case 'hull':
         return handlers?.onEquipHull && entry.rowId
@@ -4369,6 +4404,34 @@ export function renderHangarScreen(
       rightRefs.push(
         heading(scene, objects, RIGHT_X, unscrolledY, entry.label),
       );
+      continue;
+    }
+    if (entry.kind === 'hint') {
+      // A non-interactive informative line: rendered in the row style so it
+      // fits the row budget, but it is never made interactive and never
+      // registered with the focus manager (AH-0MX95OM5F000I5HM). It is kept in
+      // the ordered entry list so it scrolls with the `EQUIP` heading.
+      const text = rowText(
+        scene,
+        objects,
+        RIGHT_X,
+        unscrolledY,
+        entry.label,
+        false,
+        null,
+        false,
+      );
+      const hintRow: HangarScreenRow = {
+        key: entry.key,
+        label: entry.label,
+        actionable: false,
+        matchup: null,
+        matchupHighlighted: false,
+        text,
+      };
+      rendered.rows.push(hintRow);
+      rendered.byKey.set(entry.key, hintRow);
+      rightRefs.push(text);
       continue;
     }
     addRow(
