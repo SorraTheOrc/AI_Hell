@@ -1679,7 +1679,16 @@ new MiniBoss(scene, {
 - **Optional minions live in the entity** — they spawn from the shared
   `planGroupSpawns()` planner, are built through `createEnemyFromConfig()`,
   and fire through the shared `fireForEnemy()` dispatcher on the same tick,
-  so the game and every gym run identical minion code.
+  so the game and every gym run identical minion code. The entity owns them
+  (`activeMinions`, torn down on phase advance/defeat); both consumers only
+  make them **reachable** to the shared damage passes through the same
+  `getEnemyEntities()` surface. `GymMiniBoss` returns
+  `[...entities, ...getMinions()]`; `PlayScene.getEnemyEntities()` appends them
+  through the allocation-free `MiniBoss.appendMinions()` (AH-0MXB3UT9W008012P)
+  so the game's per-bullet collision enumeration stays garbage-free and the
+  mini-boss's escorts are damageable by bullets, AOE and hitscan exactly as in
+  the gym. Without this append the game's minions lived only in the entity and
+  were permanently invulnerable.
 
 `GymMiniBoss` boots one `MiniBoss` through `GymFormationScene` and mirrors
 `GymBoss`: `getBoss()` feeds the shared tick, `getEnemyEntities()` includes the

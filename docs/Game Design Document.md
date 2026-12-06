@@ -819,6 +819,12 @@ escorts) are destroyed. Defeating it opens the **spin-the-wheel** reward
 (§4.4.4) and writes a **checkpoint** (§6.6). The gym scene `GymMiniBoss` cycles all ten
 designs through the same shared core.
 
+A mini-boss's summoned minions are ordinary enemies **owned by the encounter**
+(their `MiniBoss` clears them on a phase advance or defeat) and they are
+reachable by the shared damage passes: both `PlayScene` and `GymMiniBoss`
+publish them through the same `getEnemyEntities()` surface, so the player can
+shoot them down exactly like a wave escort (AH-0MXB3UT9W008012P).
+
 > **Net-new archetypes.** These ten named designs are the campaign's mini-boss
 > roster beyond the 17 regular enemy archetypes (§4.1). They are encounters,
 > not wave-filler enemies, and are exercised in `GymMiniBoss`.

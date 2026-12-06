@@ -5333,11 +5333,19 @@ export class PlayScene extends CombatScene<
    * `spawned` **at call time**, in spawn order, and a caller that needs to keep
    * it across a later call must copy it (every caller today consumes it
    * immediately, exactly as it did the old per-call array).
+   *
+   * The mini-boss's summoned minions are appended too, in the same order their
+   * owner returns them (AH-0MXB3UT9W008012P): they live in `MiniBoss.activeMinions`
+   * rather than `spawned`, so without this they were invisible to the shared
+   * bullet/AOE/hitscan passes and permanently invulnerable in the game. This is
+   * the game's counterpart to `GymMiniBoss.getEnemyEntities()`; ownership and
+   * teardown stay with the `MiniBoss` entity (no double-destroy).
    */
   protected override getEnemyEntities(): readonly EnemyEntity[] {
     const cache = this.enemyEntityCache;
     cache.length = 0;
     for (const spawn of this.spawned) cache.push(spawn.entity);
+    this.miniBoss?.appendMinions(cache);
     return cache;
   }
 

@@ -2578,6 +2578,40 @@ describe('PlayScene — boss encounter (AH-0MU730M3T008C7CQ)', () => {
     expect(scoutCount).toBeGreaterThan(0);
   });
 
+  it('AC1 — the final boss\'s own minions remain damageable (no regression from the mini-boss fix)', async () => {
+    const scene = await bootPlayAtBoss();
+    reachBoss(scene);
+    // Boss minions arrive through `_spawnEnemy()` and live in `spawned`; the
+    // mini-boss fix only appends the mini-boss's own minions, so this pins
+    // that the final boss's minions are still on the shared collision surface
+    // and still die to a player bullet (AH-0MXB3UT9W008012P).
+    finishSpawnSequence(scene);
+
+    const enemy = scene
+      .getEnemies()
+      .find((e) => e.alive && e.constructor.name === 'Scout')!;
+    expect(enemy).toBeDefined();
+
+    const hot = scene as unknown as {
+      getEnemyEntities(): readonly EnemyEntity[];
+      autoFireEnabled(): boolean;
+    };
+    expect(hot.getEnemyEntities()).toContain(enemy);
+
+    const originalAutoFire = hot.autoFireEnabled;
+    hot.autoFireEnabled = () => false;
+    scene.getPlayer()?.setPosition(20, 20);
+    try {
+      for (let guard = 0; guard < 12 && enemy.alive; guard++) {
+        scene.spawnPlayerBullet(enemy.x, enemy.y, 0, 0);
+        scene.tick(0);
+      }
+      expect(enemy.alive).toBe(false);
+    } finally {
+      hot.autoFireEnabled = originalAutoFire;
+    }
+  });
+
   it('AC2 — the 4-phase health bar depletes and advances the phase on hits', async () => {
     const scene = await bootPlayAtBoss();
     reachBoss(scene);
@@ -8131,6 +8165,104 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
     }
     expect(wm.miniBossActive).toBe(true);
   }
+
+  /**
+   * Walks the campaign to `targetLevel`'s mini-boss wave. Only levels 3, 5, 7,
+   * 9 and 10 configure summonable minions, so a minion-vulnerability test must
+   * reach level 3 (Shard Matron, phase-1 scout wave) — the smallest campaign
+   * that exercises them (AH-0MXB3UT9W008012P).
+   */
+  function advanceToMiniBossLevel(scene: PlayScene, targetLevel: number): void {
+    scene.getGameState().lives = 99;
+    for (let guard = 0; guard < 60; guard++) {
+      const wm = scene.getWaveManager();
+      if (wm.level === targetLevel && wm.miniBossActive) return;
+      if (wm.miniBossActive) {
+        // Defeat this level's encounter, then walk the next level's waves.
+        killMiniBoss(scene);
+        finishTransition(scene);
+      } else {
+        advanceToMiniBoss(scene);
+      }
+    }
+    throw new Error(`did not reach level ${targetLevel}'s mini-boss`);
+  }
+
+  describe('mini-boss minion vulnerability (AH-0MXB3UT9W008012P)', () => {
+    /** Fires player bullets at `target` (no movement) until it is destroyed. */
+    function destroyWithBullets(
+      scene: PlayScene,
+      target: { x: number; y: number; alive: boolean },
+    ): void {
+      for (let guard = 0; guard < 12 && target.alive; guard++) {
+        scene.spawnPlayerBullet(target.x, target.y, 0, 0);
+        // Zero-length step: the bullet resolves on the target's exact point
+        // without letting the formation drift move it away first.
+        scene.tick(0);
+      }
+    }
+
+    it('AC1 — live mini-boss minions join the shared collision surface and die to player bullets', async () => {
+      const scene = await bootMiniBossCampaign(3);
+      advanceToMiniBossLevel(scene, 3);
+
+      const miniBoss = scene.getMiniBoss()!;
+      const minions = miniBoss.getMinions();
+      expect(minions.length).toBeGreaterThan(0);
+
+      const hot = scene as unknown as {
+        getEnemyEntities(): readonly EnemyEntity[];
+        autoFireEnabled(): boolean;
+      };
+      // The regression: before the fix the minions were absent from the
+      // shared enumeration and every player-damage path passed through them.
+      expect(hot.getEnemyEntities()).toEqual(expect.arrayContaining(minions));
+
+      const originalAutoFire = hot.autoFireEnabled;
+      hot.autoFireEnabled = () => false;
+      scene.getPlayer()?.setPosition(20, 20);
+      try {
+        const minion = minions.find((candidate) => candidate.alive)!;
+        expect(minion).toBeDefined();
+        destroyWithBullets(scene, minion);
+        expect(minion.alive).toBe(false);
+        // The owner drops the destroyed minion on its next advance — the fix
+        // made them reachable, it did not add a second ownership path.
+        scene.tick(0);
+        expect(miniBoss.getMinions()).not.toContain(minion);
+      } finally {
+        hot.autoFireEnabled = originalAutoFire;
+      }
+    });
+
+    it('AC2 — damaging and killing a minion never damages or advances the mini-boss body', async () => {
+      const scene = await bootMiniBossCampaign(3);
+      advanceToMiniBossLevel(scene, 3);
+
+      const miniBoss = scene.getMiniBoss()!;
+      const minions = miniBoss.getMinions();
+      expect(minions.length).toBeGreaterThan(0);
+
+      const hot = scene as unknown as { autoFireEnabled(): boolean };
+      const originalAutoFire = hot.autoFireEnabled;
+      hot.autoFireEnabled = () => false;
+      scene.getPlayer()?.setPosition(20, 20);
+      try {
+        const phaseBefore = miniBoss.getPhaseNumber();
+        const hpBefore = miniBoss.getHpFraction();
+
+        const minion = minions.find((candidate) => candidate.alive)!;
+        destroyWithBullets(scene, minion);
+        expect(minion.alive).toBe(false);
+
+        expect(miniBoss.alive).toBe(true);
+        expect(miniBoss.getPhaseNumber()).toBe(phaseBefore);
+        expect(miniBoss.getHpFraction()).toBe(hpBefore);
+      } finally {
+        hot.autoFireEnabled = originalAutoFire;
+      }
+    });
+  });
 
   it('AC1 — the mini-boss wave spawns the active level\'s mini-boss config', async () => {
     const scene = await bootMiniBossCampaign();

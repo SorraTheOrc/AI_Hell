@@ -404,6 +404,19 @@ export class MiniBoss extends Boss {
     return this.activeMinions.map((minion) => minion.entity);
   }
 
+  /**
+   * Appends the currently owned minion entities to `target` in place, for a
+   * scene's per-call collision enumeration (AH-0MXB3UT9W008012P). A scene's
+   * `getEnemyEntities()` accessor is re-read once per bullet in the shared
+   * collision pass, so the game routes the minions through this append rather
+   * than the allocating {@link getMinions} — keeping that hot loop
+   * allocation-free (AH-0MVXV0F0Y004NENT). Ownership is unchanged: the
+   * minions are still torn down on phase advance/defeat by the entity itself.
+   */
+  appendMinions(target: EnemyEntity[]): void {
+    for (const minion of this.activeMinions) target.push(minion.entity);
+  }
+
   /** Remembers the player position for minion aim (spread stays forward). */
   override setAimTarget(x: number, y: number): void {
     super.setAimTarget(x, y);
