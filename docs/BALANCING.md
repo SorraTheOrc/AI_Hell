@@ -631,6 +631,16 @@ cap shapes what a run can become.
   ([`src/powerups/slots.ts`](../src/powerups/slots.ts)) before equipping them: a
   deployment starts within the same six-slot model as the arcade run and can
   never begin a run above `POWER_UP_SLOT_CAP` counted kinds.
+- **The hangar shows that trim, and the paid shop respects it
+  (AH-0MXB390SP003VGMN).** The deployment selector's `LOADOUT` weapon rows read
+  the same `admittedDeploymentDropIds` predicate, so a selected weapon the run
+  would trim renders **`BLOCKED (SLOTS FULL)`** and non-actionable (mirroring a
+  trimmed power-up row) rather than a false `EQUIPPED`; the free `LOADOUT`
+  toggle keeps its documented over-selection, but the **paid `EQUIP`** shop
+  refuses a build the trim would discard with the explicit `slots-full` reason
+  and spends no minerals — while a build that displaces a power-up and is still
+  admitted succeeds. Display therefore equals grant on both the weapon and
+  power-up halves of the shared pool.
 - **How a "> six equipped" report is triaged (AH-0MVVF0POV001JNKX).** Because
   rows are not slots, a report is classified from a recording, not a row count:
   capture the run (a stock `npm run dev` auto-records to

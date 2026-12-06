@@ -1178,4 +1178,63 @@ describe('GymHangar evolution rows parity (AH-0MX4WTJVP009TPT5 AC11)', () => {
     const source = readFileSync('src/scenes/gym/GymHangar.ts', 'utf-8');
     expect(source).not.toMatch(/EVOLUTION_MIN_HALF_LEVEL|evolutionEligibility/);
   });
+
+  it('renders the shared EQUIPPED / BLOCKED weapon rows under the six-slot trim (AH-0MXB390SP003VGMN)', async () => {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.starterWeaponId = 'spread';
+    const weapons = [
+      'spread',
+      'wave_laser',
+      'ricochet',
+      'cluster',
+      'dual',
+      'rear_guard',
+      'shard_swarm',
+    ];
+    payload.hangar.unlockedWeapons = weapons;
+    // An explicit empty power-up selection so the six slots are all weapons
+    // (an absent field would install every owned power-up and trim a weapon).
+    payload.hangar.activeLoadout = {
+      startingWeapons: weapons,
+      modifiers: [],
+      powerUps: [],
+    };
+
+    const scene = await (async (): Promise<GymHangar> => {
+      booted = await reuse.boot([GymHangar]);
+      booted.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload });
+      await advanceGame(booted.game, 200);
+      return booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+    })();
+    const shipped = buildHangarScreenModel(payload);
+
+    // The gym renders the game's model byte-for-byte — no divergent copy.
+    expect(scene.getModel()).toEqual(shipped);
+    expect(
+      shipped.weaponOptions.filter((option) => option.blocked).map((option) => option.id),
+    ).toEqual(['shard_swarm']);
+    expect(shipped.weaponOptions.filter((option) => option.equipped)).toHaveLength(6);
+
+    // Row-by-row: the rendered weapon label carries the same marker the game
+    // model publishes, so a trimmed weapon is visibly BLOCKED in the gym too.
+    for (const option of shipped.weaponOptions) {
+      const row = scene
+        .getRows()
+        .find((candidate: { key: string }) => candidate.key === option.key)!;
+      expect(row.label).toBe(option.label);
+      if (option.blocked) {
+        expect(row.label).toContain('BLOCKED (SLOTS FULL)');
+      }
+      if (option.equipped) {
+        expect(row.label).toContain('EQUIPPED');
+      }
+    }
+    // The blocked weapon is non-actionable in the game model too (the read-only
+    // gym cannot activate anything, so it is non-actionable there as well).
+    expect(
+      shipped.weaponOptions
+        .filter((option) => option.blocked)
+        .every((option) => option.actionable === false),
+    ).toBe(true);
+  });
 });

@@ -117,6 +117,7 @@ import type {
 // (unknown vs non-upgradeable) from the one authored catalogue — the previous
 // type-only seam held only while the tables below needed just the id unions.
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
+import { capDropIdsToSlotPool } from '../../powerups/slots';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
 import {
   EVOLUTION_MIN_HALF_LEVEL,
@@ -999,8 +1000,20 @@ function equipPurchasedEntry(hangar: HangarState, entry: HangarEntry): void {
 // the ship defending and a loss destroys it, so the same plan is re-fitted at
 // the same price every sortie (A2/A4).
 
-/** Why an equip was refused, or `null` when it is allowed. */
-export type EquipRefusal = 'unowned' | 'unaffordable' | 'already-fitted';
+/**
+ * Why an equip was refused, or `null` when it is allowed.
+ *
+ * `slots-full` is the paid-shop cap refusal (producer decision C,
+ * AH-0MXB390SP003VGMN): a build the shared six-slot trim would discard is
+ * refused rather than charged, because the plan already owns the weapon but
+ * the run cannot fly it. The free `LOADOUT` toggle keeps over-selecting and
+ * marks the excess `BLOCKED` instead.
+ */
+export type EquipRefusal =
+  | 'unowned'
+  | 'unaffordable'
+  | 'already-fitted'
+  | 'slots-full';
 
 /** The pure equip check: the per-sortie price of fitting a weapon. */
 export interface EquipCheck {
@@ -1049,10 +1062,20 @@ export function equipPrice(entry: HangarEntry): HangarPrice {
  * Whether the fleet can fit a weapon for the next sortie, and why not.
  *
  * A weapon can be fitted only when its **plan is owned** (the permanent
- * ability to build it, AC1/AC3) and it is not already fitted. Precedence is
- * `unowned` → `already-fitted` → `unaffordable`, the most fundamental first.
+ * ability to build it, AC1/AC3), it is not already fitted, and the shared
+ * six-slot trim would still admit it. Precedence is `unowned` →
+ * `already-fitted` → `slots-full` → `unaffordable`, the most fundamental first.
  * Hulls, modifiers and power-ups are not per-sortie weapon builds, so they are
  * refused `unowned` here (A3: power-ups install free and are never charged).
+ *
+ * **Cap refusal (producer decision C, AH-0MXB390SP003VGMN).** A paid build
+ * whose resulting weapon the shared six-slot trim would discard is refused
+ * `slots-full` and spends nothing: the plan already paid for the weapon, so
+ * charging 50 % minerals for a build the run immediately trims would waste
+ * them. The predicate is "would **this** build weapon be admitted", not a
+ * blanket "six weapons fitted": a build that displaces a power-up while still
+ * being admitted is allowed. Free `LOADOUT` toggles are deliberately not
+ * capped — they may over-select and render the excess `BLOCKED`.
  *
  * @param hangar — the persistent hangar (read only).
  * @param entry — the catalogue entry to fit.
@@ -1081,12 +1104,45 @@ export function canEquipWeapon(
       shortfall: ZERO_PRICE,
     };
   }
+  if (!wouldAdmitEquippedWeapon(hangar, entry)) {
+    return {
+      ok: false,
+      reason: 'slots-full',
+      price: ZERO_PRICE,
+      shortfall: ZERO_PRICE,
+    };
+  }
   const price = equipPrice(entry);
   const shortfall = shortfallFor(hangar, price);
   if (shortfall.minerals > 0 || shortfall.cores > 0) {
     return { ok: false, reason: 'unaffordable', price, shortfall };
   }
   return { ok: true, reason: null, price, shortfall: ZERO_PRICE };
+}
+
+/**
+ * Whether fitting `entry` would still be admitted by the shared six-slot trim
+ * (producer decision C, AH-0MXB390SP003VGMN).
+ *
+ * The proposed list mirrors the deployment's grant order — the resolved
+ * starting weapons, then the new weapon, then the selected power-ups — and is
+ * trimmed by the **one** shared predicate (`capDropIdsToSlotPool`, which
+ * `admittedDeploymentDropIds` wraps). So a build that merely displaces a
+ * power-up while still being admitted succeeds, while a build appended past
+ * the cap is refused. No scene-local cap arithmetic and no second constant.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param entry — the weapon entry being fitted.
+ * @returns true when the trimmed list still contains the fitted weapon id.
+ */
+function wouldAdmitEquippedWeapon(hangar: HangarState, entry: HangarEntry): boolean {
+  const loadout = resolveActiveLoadout(hangar);
+  const admitted = capDropIdsToSlotPool([
+    ...loadout.startingWeapons,
+    entry.id,
+    ...(loadout.powerUps ?? []),
+  ]);
+  return admitted.includes(entry.id);
 }
 
 /**

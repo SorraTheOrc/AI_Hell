@@ -371,8 +371,28 @@ export interface HangarWeaponOption {
   id: string;
   /** Display name from the catalogue. */
   name: string;
-  /** Whether this weapon is in the active loadout. */
+  /**
+   * Whether this weapon is in the player's raw selection
+   * (`activeLoadout.startingWeapons`).
+   *
+   * The free `LOADOUT` toggle may select **more** weapons than the six shared
+   * slots can hold (the documented hangar behaviour), so this is the selection
+   * fact, not the flown one.
+   */
+  selected: boolean;
+  /**
+   * Whether this weapon is in the loadout **and** survives the shared six-slot
+   * trim — exactly the set the deployment grants. `equipped` therefore equals
+   * "what the run flies", not merely "what the player selected"
+   * (AH-0MXB390SP003VGMN, assumption A3).
+   */
   equipped: boolean;
+  /**
+   * Selected but trimmed away by the shared six-slot cap, rendered as a
+   * non-actionable `BLOCKED (SLOTS FULL)` row so the display can never silently
+   * differ from the grant (mirrors `HangarPowerUpOption`).
+   */
+  blocked: boolean;
   /**
    * The weapon's **current** permanent level — what a deployment of it would
    * fly. Read from the one economy lookup
@@ -414,12 +434,16 @@ export interface HangarWeaponOption {
  * - `equipped` — the build is fitted for the next sortie;
  * - `equippable` — the plan is owned and the fleet can pay the 50 % price;
  * - `unaffordable` — the plan is owned but the fleet is short of minerals;
+ * - `slots-full` — the plan is owned, but the shared six-slot trim would discard
+ *   this build, so the paid shop refuses it rather than charge for it (producer
+ *   decision C, AH-0MXB390SP003VGMN);
  * - `unowned` — the plan is not owned, so the weapon cannot be built yet.
  */
 export type HangarEquipState =
   | 'equipped'
   | 'equippable'
   | 'unaffordable'
+  | 'slots-full'
   | 'unowned';
 
 /**
@@ -1223,15 +1247,46 @@ export function buildHangarHullOptions(
   return options;
 }
 
-/** The starting-weapon options for the deployment selector (owned only). */
+/**
+ * The starting-weapon options for the deployment selector (owned only).
+ *
+ * A weapon row reports three facts, mirroring `HangarPowerUpOption`
+ * (AH-0MXB390SP003VGMN AC1/AC3):
+ *
+ * - `selected` — the kind is in the raw `activeLoadout.startingWeapons`
+ *   selection (the free `LOADOUT` toggle may over-select);
+ * - `equipped` — the weapon survives the **shared six-slot trim**, i.e. the
+ *   exact set `applyHangarWarDeployment` grants; and
+ * - `blocked` — selected but trimmed away, rendered non-actionable with the
+ *   same `BLOCKED (SLOTS FULL)` marker power-ups use.
+ *
+ * The trim is read from the **one** deployment predicate
+ * ({@link admittedDeploymentDropIds}), never re-derived here, so display equals
+ * grant. With six or fewer selected counted kinds every selected weapon is
+ * admitted, so a below-cap row keeps today's label and actionability.
+ *
+ * @param payload — the payload to present (never mutated).
+ * @param catalogue — the tree to resolve against (injectable for tests).
+ * @param target — the target boss's authored lists, or `null` for no target.
+ * @param deployment — the resolved deployment (built once by the model);
+ *   defaults to building it from `payload` so the function is total.
+ * @returns the weapon selector rows, in owned order.
+ */
 export function buildHangarWeaponOptions(
   payload: HangarWarPayload,
   catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
   target: MatchupDefinition | null = null,
+  deployment?: HangarWarDeployment,
 ): HangarWeaponOption[] {
   const loadout = resolveActiveLoadout(payload.hangar);
-  const equippedIds = new Set(loadout.startingWeapons);
+  const selectedIds = new Set(loadout.startingWeapons);
   const levels = hangarPermanentLevels(payload.hangar);
+  // The one shared six-slot trim the deployment grant applies. A selected
+  // weapon absent from this set is trimmed and must render `BLOCKED`; this is
+  // the same predicate `buildHangarPowerUpOptions` reads (assumption A3).
+  const resolved = deployment
+    ?? buildHangarDeployment(payload, { catalogue });
+  const admitted = new Set(admittedDeploymentDropIds(resolved));
   // The verdict comes from the **one** matchup rule over the hex's authored
   // lookup — the selector never re-derives it (AH-0MWL8965R008K588).
   const lookup = target
@@ -1241,7 +1296,11 @@ export function buildHangarWeaponOptions(
   for (const id of payload.hangar.unlockedWeapons) {
     const entry = findHangarEntry(id, catalogue);
     if (entry === null || entry.kind !== 'weapon') continue;
-    const equipped = equippedIds.has(id);
+    const selected = selectedIds.has(id);
+    // `equipped` is the flown set: the admitted trim names the weapon's shipped
+    // id (`entry.weaponId`), so a catalogue row whose id differs still resolves.
+    const equipped = selected && admitted.has(entry.weaponId);
+    const blocked = selected && !equipped;
     // The weapon's current permanent level, from the one economy lookup — the
     // same number the deployment flies and the detail panel describes, never a
     // second copy (AH-0MX2GVWG600317PY AC1).
@@ -1255,11 +1314,18 @@ export function buildHangarWeaponOptions(
         : verdict === 'resisted'
           ? 'weak'
           : 'neutral';
+    const marker = blocked
+      ? ' — BLOCKED (SLOTS FULL)'
+      : equipped
+        ? ' — EQUIPPED'
+        : '';
     options.push({
       key: `weapon:${id}`,
       id,
       name: entry.name,
+      selected,
       equipped,
+      blocked,
       level,
       label: withMatchupMarker(
         // The level sits inline (`<name> LV <n>`) rather than after its own
@@ -1267,15 +1333,17 @@ export function buildHangarWeaponOptions(
         // and the longest weapon name plus ` — LV 1 — EQUIPPED — ● NEUTRAL`
         // overflows it (AH-0MX2GVWG600317PY, layout invariant pinned by
         // `hangarScreen.layout.test.ts`). The `LV <n>` vocabulary is unchanged.
-        `LOADOUT ${entry.name} LV ${level}${equipped ? ' — EQUIPPED' : ''}`,
+        `LOADOUT ${entry.name} LV ${level}${marker}`,
         matchup,
         true,
       ),
-      // Every owned weapon is toggleable, including the last equipped one:
-      // the player may deploy with no extra weapon at all, in which case the
-      // run starts with only the ship's permanent cannon
-      // (AH-0MVZJ6V1J001DA9D).
-      actionable: true,
+      // Every owned, admitted weapon is toggleable, including the last equipped
+      // one (the player may deploy with no extra weapon at all, in which case
+      // the run starts with only the ship's permanent cannon
+      // (AH-0MVZJ6V1J001DA9D)). A selected-but-trimmed weapon is non-actionable,
+      // exactly like a blocked power-up: it is not flying, so toggling it would
+      // change nothing in the run. Free toggles still allow over-selection.
+      actionable: !blocked,
       matchup,
       // Every owned weapon is toggleable, so the matchup always applies here.
       matchupHighlighted: true,
@@ -1328,7 +1396,9 @@ export function buildHangarEquipOptions(
         ? 'equippable'
         : check.reason === 'unaffordable'
           ? 'unaffordable'
-          : 'unowned';
+          : check.reason === 'slots-full'
+            ? 'slots-full'
+            : 'unowned';
     const price = equipPrice(entry);
     const priceLabel =
       price.minerals <= 0 && price.cores <= 0
@@ -1339,11 +1409,13 @@ export function buildHangarEquipOptions(
     const suffix =
       state === 'equipped'
         ? ' — EQUIPPED'
-        : state === 'unaffordable'
-          ? ` — ${priceLabel} — NEED ${shortfallLabel}`
-          : state === 'unowned'
-            ? ' — BUY PLAN FIRST'
-            : ` — ${priceLabel}`;
+        : state === 'slots-full'
+          ? ' — BLOCKED (SLOTS FULL)'
+          : state === 'unaffordable'
+            ? ` — ${priceLabel} — NEED ${shortfallLabel}`
+            : state === 'unowned'
+              ? ' — BUY PLAN FIRST'
+              : ` — ${priceLabel}`;
     options.push({
       key: `equip:${entry.id}`,
       id: entry.id,
@@ -1958,6 +2030,24 @@ interface HangarDetailRowsInput {
 }
 
 /**
+ * A weapon `LOADOUT` row's state word for the centre detail panel.
+ *
+ * Blocked weapons read `BLOCKED (SLOTS FULL)` (never `AVAILABLE`), so the
+ * detail panel agrees with the row marker: a trimmed weapon is not flying, and
+ * the panel must not imply it can be toggled into the run.
+ */
+function weaponOptionState(option: HangarWeaponOption): string {
+  if (option.blocked) return 'BLOCKED (SLOTS FULL)';
+  return option.equipped ? 'EQUIPPED' : 'AVAILABLE';
+}
+
+/** The state word of an equip-shop row (kebab-case reason, humanised). */
+function equipOptionState(state: HangarEquipState): string {
+  if (state === 'slots-full') return 'SLOTS FULL';
+  return state.toUpperCase();
+}
+
+/**
  * Builds the centre detail panel's content for every row, plus the no-focus
  * fallback (pure).
  *
@@ -2027,7 +2117,7 @@ export function buildHangarDetailMap(
     if (entry !== null) {
       lines.push(...hangarWeaponDetailLines(entry, 'equipped', level, catalogue));
     }
-    lines.push(`State: ${option.equipped ? 'EQUIPPED' : 'AVAILABLE'}`);
+    lines.push(`State: ${weaponOptionState(option)}`);
     byKey[option.key] = { heading: option.name, lines };
   }
 
@@ -2038,7 +2128,7 @@ export function buildHangarDetailMap(
     if (option.shortfallLabel !== null) {
       lines.push(`Missing: ${option.shortfallLabel}`);
     }
-    lines.push(`State: ${option.state.toUpperCase()}`);
+    lines.push(`State: ${equipOptionState(option.state)}`);
     byKey[option.key] = { heading: option.name, lines };
   }
 
@@ -2185,15 +2275,20 @@ export function buildHangarScreenModel(
   const bossIntel = buildHangarBossIntel(deployRow.hexId, definitions);
   const unlockRows = buildHangarUnlockRows(payload, catalogue, target);
   const hullOptions = buildHangarHullOptions(payload, catalogue);
-  const weaponOptions = buildHangarWeaponOptions(payload, catalogue, target);
-  const equipOptions = buildHangarEquipOptions(payload, catalogue);
-  // The deployment the ▶ DEPLOY row describes, resolved once so the power-up
-  // rows' installed/blocked split is read from exactly the launch the run
-  // builds (`buildHangarDeployRow` resolves the same pure payload).
+  // The deployment the ▶ DEPLOY row describes, resolved once so the weapon and
+  // power-up rows' installed/blocked split is read from exactly the launch the
+  // run builds (`buildHangarDeployRow` resolves the same pure payload).
   const deployment = buildHangarDeployment(payload, {
     catalogue,
     hexId: options.targetHexId ?? null,
   });
+  const weaponOptions = buildHangarWeaponOptions(
+    payload,
+    catalogue,
+    target,
+    deployment,
+  );
+  const equipOptions = buildHangarEquipOptions(payload, catalogue);
   const powerUpOptions = buildHangarPowerUpOptions(
     payload,
     catalogue,
@@ -2417,7 +2512,13 @@ export interface HangarEquipUpdateResult {
   /** Whether the weapon was built and fitted. */
   readonly ok: boolean;
   /** The first blocking reason (`null` when it happened / not a weapon). */
-  readonly reason: 'unowned' | 'unaffordable' | 'already-fitted' | 'unknown' | null;
+  readonly reason:
+    | 'unowned'
+    | 'unaffordable'
+    | 'already-fitted'
+    | 'slots-full'
+    | 'unknown'
+    | null;
   /** What was spent (the zero price on refusal). */
   readonly spent: HangarPrice;
   /** The payload after the equip (always fresh; the input is untouched). */
@@ -2431,8 +2532,10 @@ export interface HangarEquipUpdateResult {
  * This is the explicit `EQUIP` action of the right-hand equip shop (parent
  * AH-0MX6S3ZQ1009CRMS AC3/AC5). It delegates every rule to the economy's
  * `equipWeapon` — plan ownership, the 50 % floored minerals-only price and the
- * `unowned` / `unaffordable` / `already-fitted` refusals — so the screen can
- * never re-price the build. Auto-fit, the suggested buildout and a saved-build
+ * `unowned` / `unaffordable` / `already-fitted` / `slots-full` refusals — so the
+ * screen can never re-price the build, and a build the shared six-slot trim
+ * would discard is refused with no minerals spent (producer decision C,
+ * AH-0MXB390SP003VGMN). Auto-fit, the suggested buildout and a saved-build
  * apply never call it: only the player's explicit activation spends minerals.
  *
  * @param payload — the persistent war payload (never mutated).

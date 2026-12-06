@@ -1585,7 +1585,18 @@ semantics are recorded in [`docs/BALANCING.md`](./BALANCING.md).
   spend capacity, and a repeated kind does not open a second slot. A deployment
   therefore starts a normal `PlayScene` run within the same six-slot model as
   the arcade run — the pre-grant applier can never exceed the cap
-  (AH-0MVVF0POV001JNKX). Each admitted kind is granted through the **one shared
+  (AH-0MVVF0POV001JNKX). **The hangar screen shows the same trim
+  (`AH-0MXB390SP003VGMN`).** `buildHangarWeaponOptions` derives each `LOADOUT`
+  weapon row's `equipped` state from the same `admittedDeploymentDropIds`
+  predicate the grant uses, so a selected weapon the run would trim renders a
+  non-actionable **`BLOCKED (SLOTS FULL)`** row (exactly like a trimmed
+  power-up row) and the displayed loadout equals the flown one. The free
+  `LOADOUT` toggle still permits over-selection (the hangar may own/equip more
+  than a run can hold); only the **paid `EQUIP` shop** is hard-capped: a build
+  whose resulting weapon the trim would discard is refused with the explicit
+  `slots-full` reason and spends **no** minerals, while a build that displaces
+  a power-up but is still admitted succeeds. Each admitted kind is granted
+  through the **one shared
   permanent-grant seam** (`grantPermanentWeapon`,
   [`src/powerups/choiceReward.ts`](../src/powerups/choiceReward.ts)) rather than
   a player-only equip, so the deployment registers the weapon in the run's
