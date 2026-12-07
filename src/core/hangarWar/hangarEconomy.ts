@@ -108,6 +108,7 @@ import {
 import type {
   DeployedShip,
   HangarLoadout,
+  HangarPaidBuildRow,
   HangarState,
   DefenderUpgradeSnapshot,
   SavedShipBuild,
@@ -520,7 +521,49 @@ function cloneHangar(hangar: HangarState): HangarState {
       powerUps: [...hangar.ownedPlans.powerUps],
     };
   }
+  // The paid per-build prices follow the same presence-preserving rule.
+  if (hangar.paidBuilds !== undefined) {
+    next.paidBuilds = hangar.paidBuilds.map((row) => ({ ...row }));
+  }
   return next;
+}
+
+/**
+ * The minerals actually paid for a live weapon **build**, or `0` when the build
+ * was free (the starter, a plan-included first build or a hex grant).
+ *
+ * The one read of the paid-build record (parent AH-0MXB0G6V4002V0Z4 AC4), so a
+ * scene presenting the refund and the economy crediting it share one source.
+ *
+ * @param hangar — the persistent hangar (read only).
+ * @param id — a fitted weapon id.
+ * @returns the minerals paid for its current build; `0` when it was free.
+ */
+export function paidBuildMinerals(hangar: HangarState, id: string): number {
+  const weaponId = typeof id === 'string' ? id.trim() : '';
+  if (weaponId.length === 0) return 0;
+  const row = (hangar.paidBuilds ?? []).find((entry) => entry.id === weaponId);
+  return row === undefined ? 0 : toCount(row.minerals);
+}
+
+/**
+ * Records (or clears, with `minerals <= 0`) what a live build cost
+ * (mutates `hangar`).
+ *
+ * Field-presence safe: clearing the last row removes the field entirely, so a
+ * hangar with nothing paid round-trips without the empty list.
+ */
+function setPaidBuild(hangar: HangarState, id: string, minerals: number): void {
+  const weaponId = id.trim();
+  const rows = (hangar.paidBuilds ?? []).filter((row) => row.id !== weaponId);
+  if (minerals > 0) {
+    rows.push({ id: weaponId as HangarPaidBuildRow['id'], minerals });
+  }
+  if (rows.length > 0) {
+    hangar.paidBuilds = rows;
+  } else {
+    delete hangar.paidBuilds;
+  }
 }
 
 /** The owned-set field an entry of `kind` lives in. */
@@ -1172,6 +1215,9 @@ export function equipWeapon(
   const price = normalisePrice(check.price);
   next.bankedMinerals -= price.minerals;
   next.bankedCores -= price.cores;
+  // Remember what this build cost so unequipping can refund exactly that and
+  // never more (parent AH-0MXB0G6V4002V0Z4 AC4). A free build records nothing.
+  setPaidBuild(next, entry.id, price.minerals);
   if (!next.unlockedWeapons.includes(entry.id)) {
     next.unlockedWeapons.push(entry.id);
   }
@@ -1182,16 +1228,26 @@ export function equipWeapon(
 }
 
 /**
- * Removes a fitted weapon from the sortie loadout, refunding nothing.
+ * Scraps a fitted weapon's build, crediting exactly the price paid for it.
  *
- * The build was paid for as a sortie cost, so unequipping discards it (the
- * player cannot bank a free re-fit); the plan and its level survive. The free
- * starter weapon stays owned by definition, so only its loadout slot is
- * removed.
+ * Unequipping is a **scrap**: the build is removed from both the sortie
+ * loadout and `unlockedWeapons`, and the minerals the player actually paid for
+ * that build are returned (parent AH-0MXB0G6V4002V0Z4 AC4). The refund is the
+ * recorded `equipPrice`-derived build cost — **50 % (`equipPrice`) for an
+ * explicitly built weapon and `0` for a starter, plan-included or hex-granted
+ * build** — so an equip→unequip round trip never returns more than it cost (no
+ * money printing). The permanent plan and every bought level row are never
+ * touched; only the build is scrapped, so the weapon reappears in `BUILD` at
+ * its rebuild price. The free starter weapon is never scrapped: only its
+ * loadout slot is removed and it refunds `0`.
+ *
+ * Pure and total: the input hangar is never mutated, only the matching kind is
+ * touched, an unknown/blank id is a no-op, and the paid-build row is dropped
+ * with the build so a later free re-acquire can never refund it again.
  *
  * @param hangar — the persistent hangar (read only).
  * @param id — the fitted weapon id.
- * @returns a fresh hangar with the weapon unequipped.
+ * @returns a fresh hangar with the weapon scrapped and its paid price refunded.
  */
 export function unequipWeapon(hangar: HangarState, id: string): HangarState {
   const next = cloneHangar(hangar);
@@ -1201,11 +1257,15 @@ export function unequipWeapon(hangar: HangarState, id: string): HangarState {
     (weapon) => weapon !== weaponId,
   );
   // The war's starter is always owned by definition, so only its loadout
-  // slot is removed; every other fitted build is discarded with the fitting.
+  // slot is removed; every other fitted build is scrapped with the fitting.
   if (weaponId !== resolveStarterWeaponId(hangar)) {
     next.unlockedWeapons = next.unlockedWeapons.filter(
       (weapon) => weapon !== weaponId,
     );
+    // Credit exactly what this build cost (0 when it was free) and drop the
+    // paid-build row so the same price can never be refunded twice.
+    next.bankedMinerals += paidBuildMinerals(hangar, weaponId);
+    setPaidBuild(next, weaponId, 0);
   }
   return next;
 }
@@ -1980,6 +2040,9 @@ export function consumeDeployedShip(
   next.unlockedHulls = next.unlockedHulls.filter((id) => !hullIds.has(id));
   next.unlockedWeapons = next.unlockedWeapons.filter((id) => !weaponIds.has(id));
   next.ownedModifiers = next.ownedModifiers.filter((id) => !modifierIds.has(id));
+  // A spent build is gone, so its paid price must not linger and be refunded
+  // by a later free re-acquire (a hex grant or a plan re-buy).
+  for (const weaponId of weaponIds) setPaidBuild(next, weaponId, 0);
 
   // The bought permanent level rows are deliberately untouched: a battle spends
   // ownership, never the mineral investment, so a re-buy restores the level.

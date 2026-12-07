@@ -2794,11 +2794,15 @@ export function equipHangarWeapon(
 }
 
 /**
- * Removes a fitted weapon from the next sortie's loadout (pure, no refund).
+ * Scraps a fitted weapon's build for the next sortie (pure, refunding its paid
+ * price).
  *
- * The build was a sortie cost, so unequipping discards it without returning
- * minerals; the plan and its level survive. Delegates to the economy's
- * `unequipWeapon` so the screen cannot invent a different discard rule.
+ * Unequipping is a scrap: the build leaves both the loadout and the owned set,
+ * and the minerals actually paid for it are credited back (`0` for a starter,
+ * plan-included or hex-granted build). The permanent plan and its level
+ * survive. Delegates to the economy's `unequipWeapon` so the screen cannot
+ * invent a different scrap/refund rule
+ * (parent AH-0MXB0G6V4002V0Z4 AC4, child AH-0MXB2CA2A000E82Q).
  */
 export function unequipHangarWeapon(
   payload: HangarWarPayload,

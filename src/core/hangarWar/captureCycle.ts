@@ -201,6 +201,11 @@ function cloneHangar(hangar: HangarState): HangarState {
     ...(hangar.unlockedEvolutions !== undefined
       ? { unlockedEvolutions: [...hangar.unlockedEvolutions] }
       : {}),
+    // The paid per-build prices travel with the copy too, so a granted build
+    // can never alias a caller's record (parent AH-0MXB0G6V4002V0Z4 AC4).
+    ...(hangar.paidBuilds !== undefined
+      ? { paidBuilds: hangar.paidBuilds.map((row) => ({ ...row })) }
+      : {}),
     activeLoadout: {
       startingWeapons: [...hangar.activeLoadout.startingWeapons],
       modifiers: [...hangar.activeLoadout.modifiers],

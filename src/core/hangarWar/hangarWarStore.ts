@@ -69,7 +69,11 @@
  * fields. The hangar's **randomised starter weapon**
  * (`hangar.starterWeaponId`, parent AH-0MWW69GDL002OQV6) is the seventh such
  * field: absent reads as the legacy `spread`, a legacy save is never re-rolled
- * or back-filled, and a fresh payload always writes the seed's draw.
+ * or back-filled, and a fresh payload always writes the seed's draw. The
+ * hangar's **paid weapon-build prices** (`hangar.paidBuilds`, parent
+ * AH-0MXB0G6V4002V0Z4) are the eighth: absence reads as "no paid builds", an
+ * empty result is omitted on write, and a paid row is dropped when its build is
+ * scrapped or spent, so an old save round-trips byte-for-byte.
  *
  * @module src/core/hangarWar/hangarWarStore
  */
@@ -91,6 +95,7 @@ import type {
   DefenderUpgradeSnapshot,
   HangarLoadout,
   HangarOwnedPlans,
+  HangarPaidBuildRow,
   HangarState,
   HangarWarPayload,
   HangarWarStorage,
@@ -207,6 +212,34 @@ function parseLoadout(raw: unknown): HangarLoadout {
     loadout.powerUps = toIdList(value.powerUps);
   }
   return loadout;
+}
+
+/**
+ * Parses the paid-build record (parent AH-0MXB0G6V4002V0Z4 AC4), or an empty
+ * list when absent/corrupt.
+ *
+ * Another additive, presence-migrated field family: absence reads as "no paid
+ * builds" and an empty result is omitted on write, so a legacy save
+ * round-trips byte-for-byte with no schema-version bump. A row is only useful
+ * when it names a usable weapon id and a positive whole mineral amount (a
+ * free build never gets a row), so unusable rows are dropped and duplicates
+ * collapse to the first mention — the same salvage-not-drop policy as every
+ * other list in this parser.
+ */
+function parsePaidBuilds(raw: unknown): HangarPaidBuildRow[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const rows: HangarPaidBuildRow[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const id = toId(entry.id);
+    if (id === null || seen.has(id)) continue;
+    const minerals = toNonNegativeInteger(entry.minerals);
+    if (minerals <= 0) continue;
+    seen.add(id);
+    rows.push({ id: id as HangarPaidBuildRow['id'], minerals });
+  }
+  return rows;
 }
 
 /**
@@ -444,6 +477,15 @@ function parseHangar(raw: unknown): HangarState | null {
   const plans = grandfatheredPlans(parseOwnedPlans(raw.ownedPlans), hangar);
   if (plans.weapons.length > 0 || plans.powerUps.length > 0) {
     hangar.ownedPlans = plans;
+  }
+
+  // The mineral price paid for each live weapon build (parent
+  // AH-0MXB0G6V4002V0Z4 AC4) is another additive, presence-migrated field
+  // family: absence reads as "no paid builds" and an empty result stays absent
+  // on write, so an old save round-trips byte-for-byte with no schema bump.
+  const paidBuilds = parsePaidBuilds(raw.paidBuilds);
+  if (paidBuilds.length > 0) {
+    hangar.paidBuilds = paidBuilds;
   }
 
   // The saved-build list (AH-0MWL8C6FE008G1E7) is the fifth additive field
@@ -920,7 +962,8 @@ export function saveHangarWarPayload(
   // nothing saved round-trips byte-for-byte rather than gaining an empty array.
   // Omit an empty owned-plans record for the same reason (parent
   // AH-0MX6S3ZQ1009CRMS): absence reads as "owns no plan".
-  const { savedBuilds, ownedPlans, ...hangarWithoutEmptyFields } = payload.hangar;
+  const { savedBuilds, ownedPlans, paidBuilds, ...hangarWithoutEmptyFields } =
+    payload.hangar;
   const hangar = {
     ...hangarWithoutEmptyFields,
     ...(savedBuilds !== undefined && savedBuilds.length > 0
@@ -929,6 +972,11 @@ export function saveHangarWarPayload(
     ...(ownedPlans !== undefined &&
     (ownedPlans.weapons.length > 0 || ownedPlans.powerUps.length > 0)
       ? { ownedPlans }
+      : {}),
+    // The paid-build prices are omitted when nothing was paid, so a save with
+    // no explicit build round-trips byte-for-byte (parent AH-0MXB0G6V4002V0Z4).
+    ...(paidBuilds !== undefined && paidBuilds.length > 0
+      ? { paidBuilds }
       : {}),
   };
   try {
