@@ -1066,9 +1066,10 @@ function formatHangarPrice(price: HangarPrice): string {
 /** The price of an entry as rendered (`FREE` for a zero-cost entry). */
 function formatPrice(entry: HangarEntry): string {
   // The free kit is keyed off the **price**, not the retired per-entry
-  // `starter` flag (parent AH-0MWW69GDL002OQV6): the war's starter is owned by
-  // id through `resolveStarterWeaponId`, and a zero-price entry always reads
-  // FREE.
+  // `starter` flag (parent AH-0MWW69GDL002OQV6): the only free weapon is the
+  // always-mounted `cannon`, and a zero-price catalogue entry always reads
+  // FREE. The legacy `spread` fallback is no longer a free weapon
+  // (AH-0MXBCFMZE008TDVZ), so it is priced like any other entry.
   if (entry.price.minerals <= 0 && entry.price.cores <= 0) return 'FREE';
   return formatHangarPrice(entry.price);
 }
@@ -4983,8 +4984,10 @@ export function renderHangarScreen(
  * The **legacy** starter weapon id (`spread`) a pre-randomisation fleet owns.
  *
  * Kept as a named export for callers that need the legacy fallback pointer. A
- * fresh war's starter is now the seed's draw (`resolveStarterWeaponId`), and
- * emptying a loadout no longer falls back to any starter (AH-0MVZJ6V1J001DA9D).
+ * fresh war is granted no free slot weapon (AH-0MXBCFE36007SV9C), so this is
+ * **legacy-only**: it names an old save's fallback starter and never grants one
+ * to a fresh war. Emptying a loadout no longer falls back to any starter
+ * (AH-0MVZJ6V1J001DA9D).
  */
 export const HANGAR_FALLBACK_WEAPON_ID = STARTER_WEAPON_ID;
 

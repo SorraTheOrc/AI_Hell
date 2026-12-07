@@ -294,10 +294,11 @@ export const STARTER_HULL_ID = 'hull-1';
  *
  * It is no longer the war's starter by default — and since
  * AH-0MXBCFMZE008TDVZ it is a normal, priced catalogue weapon rather than a
- * free grant. This constant survives only as the **legacy fallback** for a save
- * written before the per-war `starterWeaponId` field landed (and for a
- * corrupt/unknown starter id), so `resolveStarterWeaponId` can name the weapon
- * an old war already owns.
+ * free grant. This constant is **legacy-only**: it survives solely as the
+ * **legacy fallback** for a save written before the per-war `starterWeaponId`
+ * field landed (and for a corrupt/unknown starter id), so
+ * `resolveStarterWeaponId` can name the weapon an old war already owns. It never
+ * grants a fresh war a weapon.
  */
 export const STARTER_WEAPON_ID = 'spread';
 

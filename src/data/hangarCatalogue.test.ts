@@ -1656,3 +1656,23 @@ describe('hangar catalogue — spread is priced like its siblings (AH-0MXBCENKY0
     ).toEqual([STARTER_HULL_ID]);
   });
 });
+
+/**
+ * The legacy starter constant stays `spread` (AH-0MXBCFW80003T5IQ AC3).
+ *
+ * Retiring the fresh-war free grant must not repoint the legacy fallback: a save
+ * written before `hangar.starterWeaponId` landed still resolves to the `spread`
+ * it already owns. Repointing the constant is a save-compatibility change, not a
+ * rename, so it is pinned directly — a hull or `cannon` value would silently
+ * break every legacy resolve while the looser `=== DEFAULT_STARTING_WEAPON_ID`
+ * pin could move with it.
+ */
+describe('hangar catalogue — STARTER_WEAPON_ID is the legacy spread fallback (AH-0MXBCFW80003T5IQ)', () => {
+  it('keeps the legacy constant at `spread` (AC3)', () => {
+    expect(STARTER_WEAPON_ID).toBe('spread');
+    // It is a real catalogue weapon an old save can field, not a bare string.
+    const spread = findHangarEntry(STARTER_WEAPON_ID);
+    expect(spread).not.toBeNull();
+    expect(spread!.kind).toBe('weapon');
+  });
+});

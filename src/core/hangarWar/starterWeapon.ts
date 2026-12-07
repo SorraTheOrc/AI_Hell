@@ -88,10 +88,14 @@ export function drawStarterWeaponId(
  * The war's starter weapon id: the recorded per-war starter when present and a
  * known catalogue weapon, else the legacy `STARTER_WEAPON_ID` (`spread`).
  *
- * Field-presence migration: a save written before `HangarState.starterWeaponId`
- * landed carries no field and resolves to `spread` (its stored starter), while
- * a corrupt/unknown value degrades to the same fallback rather than throwing —
- * so the fleet can never be left without a free, owned weapon.
+ * **Legacy read path only** (AH-0MXBCFW80003T5IQ). A fresh war is granted no
+ * free slot weapon (AH-0MXBCFE36007SV9C), so this resolves an *old* save rather
+ * than granting anything: a pre-field save — one written before
+ * `HangarState.starterWeaponId` landed — carries no field and resolves to
+ * `spread`, the starter it already owns, while a corrupt/unknown value degrades
+ * to the same fallback rather than throwing. Migration materialises a recorded
+ * starter into `unlockedWeapons`, so for a genuine legacy save the resolved id
+ * is a usable, owned weapon and the fleet is never left starter-less.
  *
  * @param hangar — the persistent hangar (read only).
  * @param catalogue — the unlock tree (defaults to the shipped catalogue).

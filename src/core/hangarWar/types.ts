@@ -223,13 +223,15 @@ export interface HangarState {
   /** Starting weapons unlocked in the hangar. */
   unlockedWeapons: string[];
   /**
-   * **Legacy** field: the war's starter weapon id (parent AH-0MWW69GDL002OQV6).
+   * **Legacy** field, kept for migration only: the war's starter weapon id
+   * (parent AH-0MWW69GDL002OQV6).
    *
    * Superseded by AH-0MXBCFE36007SV9C / AH-0MXBCFMZE008TDVZ: a fresh war is
    * granted no free slot weapon, so `createDefaultPayload` never writes this
-   * field. It is kept so an old save that recorded a starter still resolves it
-   * through `resolveStarterWeaponId`; ownership after migration comes from the
-   * ordinary `unlockedWeapons` / `ownedPlans` record, never from this field.
+   * field. It is read only by the legacy migration/resolve path
+   * (`resolveStarterWeaponId`) so an old save that recorded a starter still
+   * resolves it; ownership after migration comes from the ordinary
+   * `unlockedWeapons` / `ownedPlans` record, never from this field.
    *
    * **Additive and optional on purpose:** a save written before the field
    * landed has no such field, and absence reads as the legacy starter `spread`
