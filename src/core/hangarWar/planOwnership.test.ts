@@ -46,7 +46,9 @@ describe('owned-plans migration (AH-0MX6S3ZQ1009CRMS AC1)', () => {
     const parsed = parseHangarWarPayload(legacy);
     expect(parsed).not.toBeNull();
     expect(parsed!.hangar.ownedPlans?.weapons).toContain('wave_laser');
-    // The free starter weapon is owned by definition and is not stored.
+    // The legacy starter is owned through the owned set and is not written into
+    // the plan record, so a minimal save keeps `ownedPlans` absent and
+    // round-trips byte-for-byte (AH-0MXBCFMZE008TDVZ reads the owned set).
     expect(parsed!.hangar.ownedPlans?.weapons).not.toContain('spread');
     // No schema-version bump.
     expect(parsed!.version).toBe(1);
@@ -73,12 +75,13 @@ describe('owned-plans migration (AH-0MX6S3ZQ1009CRMS AC1)', () => {
   });
 
   it('reads an absent record as owning no plans and keeps it absent', () => {
-    const legacy = legacyPayload(); // minimal: only the starter weapon owned
+    const legacy = legacyPayload(); // minimal: nothing owned beyond the hull
 
     const parsed = parseHangarWarPayload(legacy);
     expect(parsed!.hangar.ownedPlans).toBeUndefined();
-    // The starter weapon is still a plan by definition through the predicate.
-    expect(ownsPlan(parsed!.hangar, 'spread')).toBe(true);
+    // No free weapon exists any more (AH-0MXBCFMZE008TDVZ), so the legacy
+    // fallback id is not plan-owned until it is bought or migrated.
+    expect(ownsPlan(parsed!.hangar, 'spread')).toBe(false);
   });
 
   it('round-trips a minimal save byte-for-byte without gaining the field', () => {
@@ -106,16 +109,21 @@ describe('owned-plans migration (AH-0MX6S3ZQ1009CRMS AC1)', () => {
 });
 
 describe('ownsPlan is the one plan-ownership source (AC1)', () => {
-  it('treats the war\'s drawn starter weapon as plan-owned', () => {
+  it('reads plan ownership from the bought record, not the resolved starter id', () => {
+    // AH-0MXBCFMZE008TDVZ removed the free-starter special case: the legacy
+    // resolve may still *name* an id, but it grants no plan on its own.
     const hangar = createDefaultPayload().hangar;
+    expect(ownsPlan(hangar, resolveStarterWeaponId(hangar))).toBe(false);
+
+    hangar.ownedPlans = { weapons: ['spread'], powerUps: [] };
     expect(ownsPlan(hangar, resolveStarterWeaponId(hangar))).toBe(true);
   });
 
-  it('falls back to the legacy spread starter when the field is absent', () => {
+  it('does not grant plan ownership from the legacy fallback id alone', () => {
     const hangar = createDefaultPayload().hangar;
     delete hangar.starterWeaponId;
     expect(resolveStarterWeaponId(hangar)).toBe('spread');
-    expect(ownsPlan(hangar, 'spread')).toBe(true);
+    expect(ownsPlan(hangar, 'spread')).toBe(false);
   });
 
   it('is true for a plan in the owned record', () => {

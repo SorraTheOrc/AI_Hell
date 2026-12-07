@@ -1505,9 +1505,11 @@ describe('capture integration — upgraded permanent levels on the defender (AH-
         ...payload.hangar,
         bankedMinerals: 5_000,
         bankedCores: 20,
+        // `spread` is a normal owned plan since AH-0MXBCFMZE008TDVZ, so the
+        // fixture records it in the owned set (a migrated legacy save).
+        unlockedWeapons: ['spread'],
         activeLoadout: {
           ...payload.hangar.activeLoadout,
-          // `spread` is the fresh save's unlocked starting weapon.
           startingWeapons: ['spread'],
         },
       },

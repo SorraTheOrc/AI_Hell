@@ -1471,9 +1471,11 @@ balance report.
   `within-tolerance`, ring 2 grind **60.33 min** `in-window`, rush 10.18 /
   22.08 min), so no window, tolerance or budget moved and no rebalancing item is
   opened. What the ladder does move is the pace at which the bot can afford the
-  tree: `docs/dev/one-level-income-baseline.json` carries all **20** buyable
-  rings-1–2 rows, and the ring-1 sequence becomes `hardened_plating` (180) →
-  `dual` (200) → `wave_laser` (220) → `rear_guard` (230) → `shard_swarm` (240)
+  tree: `docs/dev/one-level-income-baseline.json` carries all **21** buyable
+  rings-1–2 rows (the former free starter `spread` joined them when it was
+  priced like its siblings by AH-0MXBCFMZE008TDVZ), and the ring-1 sequence
+  becomes `hardened_plating` (180) → `spread` / `dual` (both 200, catalogue
+  order) → `wave_laser` (220) → `rear_guard` (230) → `shard_swarm` (240)
   → `cluster` (260) → `ricochet` (290) → the new **310 tie**
   (`anti_maw_plating` and `rapid`, both 110/2, ordered by the war seed in the
   seeded demo replay — pinned in `src/ai/hangarWarTraversal.test.ts`) →

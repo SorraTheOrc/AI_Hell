@@ -254,14 +254,12 @@ describe('weapons and power-ups share one trim, weapons first (AC5)', () => {
  * owned, and price that build at 50 % of the plan once it is. The assertions
  * read the model, never the renderer, so the game and the gym cannot drift.
  *
- * Red-first: pre-change HEAD resolves `spread` as the legacy free starter, so
- * the row reads `FREE`, the BUILD row appears without a plan purchase, and its
- * price is zero. Each behavioural pin is an `it.fails` red-first case (the
- * repo's red-before/green-after convention); the implementation item
- * AH-0MXBCFMZE008TDVZ flips them back to plain `it`s, and a leftover `it.fails`
- * then fails the suite.
+ * Flipped green by AH-0MXBCFMZE008TDVZ: pre-change HEAD resolved `spread` as
+ * the legacy free starter, so the row read `FREE`, the BUILD row appeared
+ * without a plan purchase and its price was zero. The pins were committed as
+ * `it.fails` red-first cases and are plain `it`s now.
  */
-describe('hangar screen — spread is priced like its siblings (AH-0MXBCENKY0086ZDE, red-first)', () => {
+describe('hangar screen — spread is priced like its siblings (AH-0MXBCENKY0086ZDE)', () => {
   /** A fresh, funded war with an empty selection, so BUILD rows can appear. */
   function fundedPayload(): HangarWarPayload {
     const payload = createDefaultPayload(7);
@@ -271,7 +269,7 @@ describe('hangar screen — spread is priced like its siblings (AH-0MXBCENKY0086
     return payload;
   }
 
-  it.fails('prices the spread plan in the unlock shop instead of FREE (AC2)', () => {
+  it('prices the spread plan in the unlock shop instead of FREE (AC2)', () => {
     const model = buildHangarScreenModel(fundedPayload());
     const row = model.unlockRows.find((candidate) => candidate.id === 'spread');
 
@@ -282,13 +280,13 @@ describe('hangar screen — spread is priced like its siblings (AH-0MXBCENKY0086
     expect(row!.actionable).toBe(true);
   });
 
-  it.fails('hides the per-sortie spread build until its plan is bought (AC3/AC4)', () => {
+  it('hides the per-sortie spread build until its plan is bought (AC3/AC4)', () => {
     const model = buildHangarScreenModel(fundedPayload());
     // The BUILD list is plan-owned only: an unbought plan never offers a build.
     expect(model.equipOptions.some((row) => row.id === 'spread')).toBe(false);
   });
 
-  it.fails('prices the per-sortie spread build at 50 % of its plan (AC5)', () => {
+  it('prices the per-sortie spread build at 50 % of its plan (AC5)', () => {
     const payload = fundedPayload();
     payload.hangar.ownedPlans = { weapons: ['spread'], powerUps: [] };
     payload.hangar.unlockedWeapons = ['spread'];

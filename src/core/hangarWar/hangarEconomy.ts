@@ -20,11 +20,10 @@
  * - **Already owned.** Ownership is per kind: hulls live in
  *   `hangar.unlockedHulls`, starting weapons in `hangar.unlockedWeapons`,
  *   modifiers in `hangar.ownedModifiers`, and power-ups in
- *   `hangar.unlockedPowerUps`. The starting hull is owned **by definition**
- *   (`entry.starter`), and the war's **drawn starter weapon** is owned by id
- *   through `resolveStarterWeaponId` (parent AH-0MWW69GDL002OQV6), so a save
- *   that lost either can never be forced to buy its own basic hull or free
- *   starter weapon back.
+ *   `hangar.unlockedPowerUps`. The basic hull is owned **by definition**
+ *   (`entry.starter`). No weapon is free any more (AH-0MXBCFMZE008TDVZ):
+ *   `spread` is bought like its siblings, so a weapon is owned only when its id
+ *   is in the owned set (or implied by a permanent level row / bought plan).
  * - **Plans.** A weapon or level-bearing power-up is bought **once** as a
  *   **plan** — the permanent ability to build the kind — for the catalogue's
  *   authored two-currency price, which includes its first unupgraded build. A
@@ -603,20 +602,15 @@ export function findHangarEntry(
 /**
  * Whether the fleet owns an entry.
  *
- * Starter entries count as owned even when a corrupt save dropped them from
- * the owned set: the basic kit is part of the fleet by definition. The war's
- * **randomised starter weapon** (parent AH-0MWW69GDL002OQV6) is owned by id
- * through `resolveStarterWeaponId`, so a save that lost it from
- * `unlockedWeapons` can never leave the fleet without its free weapon.
+ * Starter entries count as owned even when a corrupt save dropped them from the
+ * owned set: the basic kit is part of the fleet by definition. Ownership is the
+ * owner set only — there is **no** free weapon special case any more
+ * (AH-0MXBCFMZE008TDVZ): `spread` was the legacy free starter and is now priced
+ * like every other catalogue weapon, so a legacy war keeps it through
+ * `unlockedWeapons` (where an old fresh-war grant recorded it), never by id.
  */
 export function ownsEntry(hangar: HangarState, entry: HangarEntry): boolean {
   if (entry.starter) return true;
-  if (
-    entry.kind === 'weapon' &&
-    entry.id === resolveStarterWeaponId(hangar)
-  ) {
-    return true;
-  }
   return ownedIds(hangar, entry.kind).includes(entry.id);
 }
 
@@ -656,8 +650,11 @@ export function ownedPlanIds(
  *   `unlockedPowerUps`) — a pre-plan save, a hex grant, or a build fitted under
  *   a plan all imply the ability to build it, so no existing unlock is lost;
  * - a permanent level row exists for it — a stored row implies the kind was
- *   bought, mirroring the upgrade rule's own row-implies-ownership reading;
- * - it is the free starter weapon, which every fleet owns by definition.
+ *   bought, mirroring the upgrade rule's own row-implies-ownership reading.
+ *
+ * There is **no** free-starter special case (AH-0MXBCFMZE008TDVZ): `spread` is
+ * a normal priced weapon, so a legacy save keeps its plan through the owned set
+ * or a level row rather than by id.
  *
  * The union is deliberately one-way (owning plan ⊇ owning build): spending the
  * build in a sortie removes it from the owned set but never from `ownedPlans`,
@@ -672,7 +669,6 @@ export function ownsPlan(hangar: HangarState, id: string): boolean {
   const kind = upgradeKind(id);
   if (kind === null) return false;
   if (kind === 'power-up' && isNonUpgradeablePowerUp(id)) return false;
-  if (kind === 'weapon' && id === resolveStarterWeaponId(hangar)) return true;
   if (ownedPlanIds(hangar, kind).includes(id)) return true;
   if (kind === 'weapon') {
     if (hangar.unlockedWeapons.includes(id)) return true;
@@ -1089,8 +1085,9 @@ export interface EquipResult {
  *
  * The price is derived from the same authored catalogue plan price the plan
  * purchase charges — never from the shipped weapon's tuning (authoring stays
- * separate from tuning). A non-weapon entry has no equip price; the starter
- * weapon's free plan therefore equips for zero.
+ * separate from tuning). A non-weapon entry has no equip price. There is no
+ * free-weapon special case (AH-0MXBCFMZE008TDVZ): `spread` now costs its 50 %
+ * share like every other weapon.
  *
  * @param entry — the catalogue entry being fitted.
  * @returns `floor(planMinerals / 2)` minerals and `0` cores.

@@ -681,11 +681,12 @@ describe('hangar catalogue — derived weapon coverage (parent AC2)', () => {
  * The authored `WEAPON_UNLOCK_ECONOMY` side table (AH-0MWWI3L3Z006LX3Z).
  *
  * Promotion to a purchasable unlock is an explicit authored decision, never a
- * derivation: the four shipped anchors survive byte-for-byte and the eleven
- * formerly grant-only weapons joined them through the producer-approved price
- * ladder (AH-0MWWMIKCA0068VOT), so every non-excluded weapon now has a
- * purchase path. Landed: the table is exported and every key is validated by
- * guard (c) at catalogue build time.
+ * derivation: the shipped anchors survive byte-for-byte (except `spread`, which
+ * moved from the zero-price starter row to the entry tier, AH-0MXBCFMZE008TDVZ)
+ * and the eleven formerly grant-only weapons joined them through the
+ * producer-approved price ladder (AH-0MWWMIKCA0068VOT), so every non-excluded
+ * weapon now has a purchase path. Landed: the table is exported and every key
+ * is validated by guard (c) at catalogue build time.
  */
 describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
   it('is authored data carrying every sellable weapon — the four anchors plus the eleven-row ladder', () => {
@@ -712,14 +713,14 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
     ]);
   });
 
-  it('preserves the four shipped prices byte-for-byte', () => {
+  it('pins the authored prices, including spread’s entry-tier row', () => {
     const economy = weaponUnlockEconomy();
 
-    // `spread` is a purchasable ring-1 weapon and still in the economy table,
-    // but it is no longer the catalogue's `starter` (parent AH-0MWW69GDL002OQV6):
-    // the war draws its starter per seed and `spread` is only the legacy fallback.
+    // `spread` was the zero-price starter and is now a normal entry-tier weapon
+    // (AH-0MXBCFMZE008TDVZ): 100/1, matching `dual`, and never a `starter` row
+    // (no weapon is granted free any more).
     expect(economy.spread, 'WEAPON_UNLOCK_ECONOMY.spread').toBeDefined();
-    expect(economy.spread!.price).toEqual({ minerals: 0, cores: 0 });
+    expect(economy.spread!.price).toEqual({ minerals: 100, cores: 1 });
     expect(economy.spread!.minRing).toBe(1);
     expect(economy.spread!.starter).toBeUndefined();
 
@@ -1605,14 +1606,13 @@ describe('evolution unlock rows are generated from the pairing table (AH-0MX4WTJ
  * rules. The economy behaviour is pinned in `hangarEconomy.test.ts` and the
  * screen rows in `hangarScreen.test.ts`; this block pins the authored data.
  *
- * Red-first: on pre-change HEAD `spread` is `{ minerals: 0, cores: 0 }`, so the
- * price pins run under Vitest's `it.fails` (the repo's red-before/green-after
- * convention). The implementation item AH-0MXBCFMZE008TDVZ flips them back to
- * plain `it` and updates the older zero-price pins in this file; a leftover
- * `it.fails` then fails the suite.
+ * Flipped green by AH-0MXBCFMZE008TDVZ: on pre-change HEAD `spread` was
+ * `{ minerals: 0, cores: 0 }` and these pins were committed as `it.fails` (the
+ * repo's red-before/green-after convention); they are plain `it`s now that the
+ * authored row carries the entry-tier price.
  */
-describe('hangar catalogue — spread is priced like its siblings (AH-0MXBCENKY0086ZDE, red-first)', () => {
-  it.fails('authors the ring-1 entry-tier price for spread (AC2)', () => {
+describe('hangar catalogue — spread is priced like its siblings (AH-0MXBCENKY0086ZDE)', () => {
+  it('authors the ring-1 entry-tier price for spread (AC2)', () => {
     const economy = weaponUnlockEconomy();
     const row = economy.spread;
     expect(row, 'WEAPON_UNLOCK_ECONOMY.spread').toBeDefined();
@@ -1631,7 +1631,7 @@ describe('hangar catalogue — spread is priced like its siblings (AH-0MXBCENKY0
     expect(spread!.minRing).toBe(1);
   });
 
-  it.fails('leaves no purchasable ring-1 weapon free (AC2)', () => {
+  it('leaves no purchasable ring-1 weapon free (AC2)', () => {
     // Every ring-1 weapon the shop can sell must cost something; a zero-price
     // ring-1 weapon is exactly the free starter this item retires.
     const freeRingOneWeapons = HANGAR_CATALOGUE.filter(

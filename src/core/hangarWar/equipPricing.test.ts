@@ -12,11 +12,12 @@
  *    with the exact shortfall;
  * 3. a win or loss spends the build but never the plan or its level, so the
  *    same plan re-fits at the same price every sortie;
- * 4. a free plan equips for free, and unequipping **scraps** the build and
- *    credits exactly the price actually paid for it — the 50 % equip price for
- *    an explicitly built weapon, `0` for a starter/plan-included/hex-granted
- *    build — so an equip→unequip round trip never returns more than it cost
- *    (AH-0MXB2CA2A000E82Q, parent AH-0MXB0G6V4002V0Z4 AC4).
+ * 4. unequipping **scraps** the build and credits exactly the price actually
+ *    paid for it — the 50 % equip price for an explicitly built weapon, `0`
+ *    for a plan-included/hex-granted build — so an equip→unequip round trip
+ *    never returns more than it cost (AH-0MXB2CA2A000E82Q, parent
+ *    AH-0MXB0G6V4002V0Z4 AC4). No weapon is free by price any more: `spread`
+ *    is a normal plan since AH-0MXBCFMZE008TDVZ.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -87,8 +88,10 @@ describe('equipPrice — 50% floored, minerals only (AC3)', () => {
     expect(equipPrice(odd)).toEqual({ minerals: 60, cores: 0 });
   });
 
-  it('prices the free starter plan at zero', () => {
-    expect(equipPrice(weapon('spread'))).toEqual({ minerals: 0, cores: 0 });
+  it('prices the legacy spread weapon at 50 % of its plan price', () => {
+    // The former free starter is an ordinary 100/1 plan (AH-0MXBCFMZE008TDVZ).
+    expect(weapon('spread').price).toEqual({ minerals: 100, cores: 1 });
+    expect(equipPrice(weapon('spread'))).toEqual({ minerals: 50, cores: 0 });
   });
 
   it('has no price for a non-weapon entry', () => {
@@ -149,12 +152,14 @@ describe('equipWeapon — build and fit for one sortie (AC3)', () => {
     expect(second.hangar.bankedMinerals).toBe(first.hangar.bankedMinerals);
   });
 
-  it('fits the free starter weapon for free', () => {
+  it('fits a legacy-owned spread build at the shared 50 % price', () => {
+    // `baseHangar` owns spread through its owned set (a migrated legacy save),
+    // so the fit is a normal per-sortie build at half the plan price.
     const hangar = baseHangar();
-    hangar.bankedMinerals = 0;
+    hangar.bankedMinerals = 50;
     const result = equipWeapon(hangar, weapon('spread'), CONTEXT);
     expect(result.ok).toBe(true);
-    expect(result.spent).toEqual({ minerals: 0, cores: 0 });
+    expect(result.spent).toEqual({ minerals: 50, cores: 0 });
     expect(result.hangar.activeLoadout.startingWeapons).toContain('spread');
   });
 });

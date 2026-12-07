@@ -231,11 +231,13 @@ describe('hangar screen model (pure)', () => {
     expect(ownedHull.level).toBeNull();
     expect(ownedHull.upgradePriceLabel).toBeNull();
 
-    // The owned starter weapon is **level-bearing**, so its row is an upgrade
-    // affordance rather than a dead `OWNED` (this item AH-0MWI5AK1E008HDHH).
+    // The legacy starter weapon is **level-bearing**, so its row is an upgrade
+    // affordance rather than a dead `OWNED` (AH-0MWI5AK1E008HDHH). It is owned
+    // through the fixture's owned set, and since AH-0MXBCFMZE008TDVZ its plan
+    // carries a real price, so the reference label is no longer `FREE`.
     const starter = rows.find((row) => row.id === 'spread')!;
     expect(starter.state).toBe('upgradable');
-    expect(starter.priceLabel).toBe('FREE');
+    expect(starter.priceLabel).toBe('100 min · 1 cores');
     expect(starter.actionable).toBe(true);
 
     // Affordable, not owned → the only purchasable state, with its price.
@@ -447,11 +449,10 @@ describe('hangar screen model (pure)', () => {
   it('has only the deployment, the map and the restart row in the focus order when nothing can be activated', () => {
     const model = buildHangarScreenModel(UNARMED_PAYLOAD);
     // A fleet can always deploy, even with nothing affordable, and the map is
-    // always reachable. The restart row is always actionable too.
+    // always reachable. The restart row is always actionable too. No weapon is
+    // free any more (AH-0MXBCFMZE008TDVZ), so an unarmed, plan-less fleet has
+    // no `equip:` row at all.
     expect(model.focusOrder).toEqual([
-      // The always-owned starter plan is a free `BUILD` row even when the
-      // loadout is empty (AH-0MXB2BX8G005MFCC AC1/AC3).
-      'equip:spread',
       'save-build',
       'buildout',
       'deploy',
@@ -2297,20 +2298,14 @@ describe('HangarScene', () => {
 
   it('does nothing when no row is actionable (unaffordable tree)', async () => {
     const storage = memoryStorage(UNARMED_PAYLOAD);
-    // Explicit target: `hex-r1-2` (shroud-merchant) resists the always-owned
-    // starter `spread`, so opening the screen auto-fits nothing and the payload
-    // stays byte-identical. The ring-1 default (`hex-r1-1` since
-    // AH-0MWW28ET2002PNI8) does not resist it, so a default-target boot would
-    // legitimately fit `spread` and blur the "refused rows wrote nothing" claim.
+    // Explicit target: `hex-r1-2` (shroud-merchant). UNARMED owns no weapon, so
+    // opening the screen auto-fits nothing and the payload stays byte-identical.
     const scene = await bootHangar({ storage, targetHexId: 'hex-r1-2' });
 
     // Only the saved-build save row, the apply-suggested-buildout row, the
     // deployment, the map and the restart row are focusable; no
-    // purchase/equip row can be reached.
-    // The always-owned starter is a free `BUILD` row, so it is the first
-    // focusable row even though nothing is purchased.
-    expect(scene.getFocusedKey()).toBe('equip:spread');
-    pressKey(scene, { key: 'Tab' });
+    // purchase/equip row can be reached (no free starter since
+    // AH-0MXBCFMZE008TDVZ).
     expect(scene.getFocusedKey()).toBe(SAVE_BUILD_ROW_KEY);
     pressKey(scene, { key: 'Tab' });
     expect(scene.getFocusedKey()).toBe(BUILDOUT_ROW_KEY);
@@ -2321,7 +2316,7 @@ describe('HangarScene', () => {
     pressKey(scene, { key: 'Tab' });
     expect(scene.getFocusedKey()).toBe('restart');
     pressKey(scene, { key: 'Tab' });
-    expect(scene.getFocusedKey()).toBe('equip:spread');
+    expect(scene.getFocusedKey()).toBe(SAVE_BUILD_ROW_KEY);
 
     // An unaffordable row is neither focusable nor interactive.
     const ricochet = rowFor(scene, 'buy:ricochet');

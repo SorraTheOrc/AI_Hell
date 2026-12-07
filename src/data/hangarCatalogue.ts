@@ -292,12 +292,12 @@ export const STARTER_HULL_ID = 'hull-1';
  * first deployment before the starter was randomised (parent
  * AH-0MWW69GDL002OQV6).
  *
- * It is no longer the war's starter by default: a fresh war draws its starter
- * from every purchasable ring-1 weapon (`drawStarterWeaponId` in
- * `core/hangarWar/starterWeapon`) and records it on the hangar. This constant
- * survives as the **fallback** for a save written before the per-war field
- * landed (and for a corrupt/unknown starter id), so `resolveStarterWeaponId`
- * can always name the owned, free weapon an old war already has.
+ * It is no longer the war's starter by default — and since
+ * AH-0MXBCFMZE008TDVZ it is a normal, priced catalogue weapon rather than a
+ * free grant. This constant survives only as the **legacy fallback** for a save
+ * written before the per-war `starterWeaponId` field landed (and for a
+ * corrupt/unknown starter id), so `resolveStarterWeaponId` can name the weapon
+ * an old war already owns.
  */
 export const STARTER_WEAPON_ID = 'spread';
 
@@ -340,22 +340,21 @@ export function isPurchasableEntry(entry: HangarEntry): boolean {
  * never drift; the unlock-pace *report* still measures power-up entries
  * (`deriveUnlockPace`) because it is not the bot's choice.
  *
- * A **free** entry is never a bot choice either: after the starter was
- * randomised its unpicked zero-price `spread` entry is unowned, so without the
- * zero-price exclusion the bot would start buying it. Both exclusions are
- * no-ops for the pre-randomisation catalogue, so the seeded stream is unchanged.
+ * A **free** entry is never a bot choice either: a zero-price entry is either
+ * already owned (the starter hull) or a grant-only reward, so buying it is
+ * pointless. No purchasable ring-1 weapon is free any more — `spread` is priced
+ * like its siblings (AH-0MXBCFMZE008TDVZ) — so the exclusion is a defensive
+ * no-op for the shipped catalogue rather than a special case.
  *
  * @param entry — a catalogue entry.
  * @returns true when the bot may buy the entry.
  */
 export function isBotPurchaseCandidate(entry: HangarEntry): boolean {
   // A power-up is a player choice, not a bot one (A1), and a **free** entry is
-  // owned or worthless to buy: after the starter was randomised, the unpicked
-  // zero-price `spread` is unowned, so without this guard the bot's
-  // cheapest-useful-unlock rule would start buying it and change the seeded
-  // demo/traversal stream. Excluding zero-price entries is a **no-op** for the
-  // pre-randomisation catalogue (the only free entry was starter-owned), so the
-  // pinned decisions and unlock pace stay byte-identical.
+  // owned or worthless to buy: a zero-price entry is either already owned (the
+  // starter hull) or grant-only. Every purchasable weapon carries a real price
+  // (AH-0MXBCFMZE008TDVZ), so excluding zero-price entries is a defensive
+  // no-op that keeps the seeded demo/traversal stream pinned.
   //
   // **Evolution rows are candidates** (AH-0MX4WTJVP009TPT5 AC10): the economy's
   // `canBuy` already refuses a gated/unaffordable/never-bought-able evolution,
@@ -649,7 +648,13 @@ export interface WeaponUnlockEconomyRow {
   readonly price: HangarPrice;
   /** Lowest ring index at which the weapon may be bought. */
   readonly minRing: number;
-  /** Whether a fresh fleet already owns it (the starter weapon only). */
+  /**
+   * Whether a fresh fleet already owns it.
+   *
+   * Legacy weapon-row flag: no weapon is granted free any more
+   * (AH-0MXBCFMZE008TDVZ), so the shipped table never sets it. The hull kind
+   * keeps its own `starter` flag for the basic hull.
+   */
   readonly starter?: boolean;
 }
 
@@ -682,9 +687,11 @@ export interface WeaponUnlockEconomyRow {
  * each fusion opens in ring 2. `cannon` stays excluded (see
  * {@link HANGAR_EXCLUDED_WEAPON_IDS}), so it never gets a row.
  *
- * The four original prices are unchanged byte-for-byte; the eleven new rows
- * are authored against the shipped anchors (every ring-1 row at or above
- * `hardened_plating` 80/1, every ring-2 row at or above `magnet` 200/2).
+ * Three of the four original prices are unchanged byte-for-byte; `spread` was
+ * the free starter (`0/0`) and now carries the entry-tier 100/1 price
+ * (AH-0MXBCFMZE008TDVZ). The eleven new rows are authored against the shipped
+ * anchors (every ring-1 row at or above `hardened_plating` 80/1, every ring-2
+ * row at or above `magnet` 200/2).
  * Every key is validated at build time by guard (c) in
  * {@link validateHangarCatalogue}: a stale or typo'd row fails closed rather
  * than silently promoting nothing.
@@ -695,7 +702,9 @@ export const WEAPON_UNLOCK_ECONOMY: Readonly<
   // These prices are **authored data**, calibrated against the shipped anchors
   // above. Never derive a row from `weapons.csv` tuning (fire rate, lifetime,
   // hit points): a rebalance must not reprice the unlock tree.
-  spread: { price: { minerals: 0, cores: 0 }, minRing: 1 },
+  // `spread` is the former free starter, now a normal entry-tier weapon
+  // (AH-0MXBCFMZE008TDVZ): 100/1, matching the ring-1 entry tier (`dual`).
+  spread: { price: { minerals: 100, cores: 1 }, minRing: 1 },
   wave_laser: { price: { minerals: 120, cores: 1 }, minRing: 1 },
   ricochet: { price: { minerals: 90, cores: 2 }, minRing: 1 },
   cluster: { price: { minerals: 160, cores: 1 }, minRing: 1 },
@@ -800,7 +809,7 @@ export const EVOLUTION_UNLOCK_ECONOMY: Readonly<
   chain_ricochet: { price: { minerals: 260, cores: 3 }, minRing: 2 },
   // cluster 260 + mortar 420.
   cluster_barrage: { price: { minerals: 240, cores: 2 }, minRing: 2 },
-  // spread (free starter) + options 400.
+  // spread 100 + options 400.
   fan_escort: { price: { minerals: 200, cores: 2 }, minRing: 2 },
 };
 

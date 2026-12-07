@@ -3199,7 +3199,7 @@ AH-0MWWI3L3Z006LX3Z):
 | `hull-2` Bulwark Hull | hull | 220 / 3 | 4 lives, speed ×0.85, defence 14, defending-bot skill *Line-breaker* (+4 vs `the-dawnbreaker`) |
 | `hull-3` Juggernaut Hull | hull | 320 / 4 (`minRing: 2`) | 5 lives, speed ×0.8, defence 15 — the ring-2 special-mission reward (`hex-r2-3` grants it through `resolveHexGrant`), priced above the Bulwark for a fleet that never takes that hex (AH-0MWF0CUS3009M5SY) |
 | `hull-4` Vanguard Hull | hull | grant-only — never sold | 4 lives, speed ×0.9, defence 3 — the ring-1 special-mission reward (`hex-r1-5` grants it through `resolveHexGrant`): a survivability step over the Scrap Hull that stays clearly below the Bulwark, with no purchase path (AH-0MWJ51KUS005WQK6) |
-| `spread` Spread Cannon | weapon | 0 / 0 (purchasable; legacy starter) | `spread` starting weapon — the **legacy fallback**; a fresh war draws its own starter (which may be `spread`) and auto-equips it |
+| `spread` Spread Cannon | weapon | 100 / 1 | `spread` starting weapon — a three-bullet fan; the former free starter, now bought and fitted like its siblings (AH-0MXBCFMZE008TDVZ) |
 | `wave_laser` Wave Laser | weapon | 120 / 1 | `wave_laser` starting weapon |
 | `ricochet` Ricochet | weapon | 90 / 2 | `ricochet` starting weapon |
 | `cluster` Cluster Missile | weapon | 160 / 1 | `cluster` starting weapon |
@@ -4595,6 +4595,7 @@ The unlock pace therefore
 | Bomb Rack `bomb` (130 / 1) | — | **3** | 2 |
 | Salvage Magnet `magnet` (200 / 2) | — | **4** | 4 |
 | Dual `dual` (100 / 1) — added by the price ladder AH-0MWWMIKCA0068VOT | — | **2** | 2 |
+| Spread `spread` (100 / 1) — the former free starter, priced by AH-0MXBCFMZE008TDVZ | free | **2** | 2 |
 | Rapid `rapid` (110 / 2) | — | **4** | 4 |
 | Options `options` (200 / 2) | — | **4** | 4 |
 | Nova `nova` (240 / 2) | — | **4** | 4 |

@@ -286,9 +286,13 @@ function grandfatheredPlans(
 ): HangarOwnedPlans {
   const weapons = [...explicit.weapons];
   const powerUps = [...explicit.powerUps];
-  // The free starter weapon (legacy `spread` or the war's drawn starter) is
-  // owned by definition through `ownsEntry`, so it is omitted here — a minimal
-  // save keeps `ownedPlans` absent and round-trips byte-for-byte.
+  // A deliberately minimal save keeps `ownedPlans` absent: an owned kind is
+  // grandfathered, but the legacy starter weapon is **not** written into the
+  // record. Its ownership is already the owned set (or the battle-end resolve
+  // path that protects it), so recording it would make every legacy save grow
+  // the field and lose its byte-for-byte round-trip. Since
+  // AH-0MXBCFMZE008TDVZ no weapon is free by definition — the predicate reads
+  // the owned set like any other weapon — but that needs no extra row here.
   const starterId = resolveStarterWeaponId(hangar);
   const add = (list: string[], id: string): void => {
     if (
@@ -417,6 +421,21 @@ function parseHangar(raw: unknown): HangarState | null {
   const starterWeaponId = toId(raw.starterWeaponId);
   if (starterWeaponId !== null) {
     hangar.starterWeaponId = starterWeaponId;
+    // A recorded starter is **legacy ownership** (the fresh-war grant was
+    // superseded by AH-0MXBCFE36007SV9C). Now that the economy no longer
+    // special-cases the starter id (AH-0MXBCFMZE008TDVZ), migration
+    // materialises the recorded weapon into the owned set so the save keeps it
+    // without a free-ownership predicate. Only a **valid recorded** id is
+    // added: an absent field (a minimal save) falls back to the legacy
+    // `spread` at read time and is never back-filled, and a corrupt id degrades
+    // to that fallback instead of granting anything.
+    const resolved = resolveStarterWeaponId({ starterWeaponId });
+    if (
+      resolved === starterWeaponId &&
+      !hangar.unlockedWeapons.includes(resolved)
+    ) {
+      hangar.unlockedWeapons.push(resolved);
+    }
   }
 
   // The canonical power-up owned set (parent AH-0MWKT12BT001106T, Q2 = (ii))
