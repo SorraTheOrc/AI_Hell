@@ -49,8 +49,10 @@ import {
   defenderRatingFromUpgrades,
   defenderStatBuckets,
   deriveDefenderRating,
+  canEquipWeapon,
   equipHull,
   equipLoadout,
+  equipPrice,
   evolutionEligibility,
   findHangarEntry,
   hangarPermanentLevels,
@@ -2978,5 +2980,151 @@ describe('weapon evolutions are a purchasable unlock (AH-0MX4WTJVP009TPT5)', () 
         weights.reduce((sum, value) => sum + value, 0),
       );
     }
+  });
+});
+
+/**
+ * Spread is priced and gated like every other catalogue weapon
+ * (AH-0MXBCENKY0086ZDE, TEST-FIRST — parent AH-0MXB0RDN4003B82B AC2).
+ *
+ * The request supersedes the free-slot-weapon rule: `spread` must be bought as
+ * a plan before it can be fitted or upgraded, its per-sortie fit costs the
+ * shared 50 % of the plan price, and a fresh war owns **neither** its plan nor
+ * its build. Only the always-mounted `cannon` is free.
+ *
+ * Red-first: pre-change HEAD resolves `spread` as the legacy free starter inside
+ * `ownsEntry` / `ownsPlan`, so it reads as owned at zero price and can never be
+ * bought. Every behavioural pin is an `it.fails` red-first case (the repo's
+ * red-before/green-after convention) so the suite stays green on pre-change
+ * HEAD; the implementation item AH-0MXBCFMZE008TDVZ flips each back to a plain
+ * `it`, and a leftover `it.fails` then fails the suite. The sibling tests that
+ * already hold (upgrade pricing parity, the positive purchase control) are
+ * plain `it`s and must keep holding after the flip.
+ *
+ * AC3 note: a player who has **not** bought the plan is refused the purchase
+ * only by the ordinary `unaffordable` rule when they are broke — never by a
+ * phantom `owned`. With salvage banked, the plan is genuinely buyable; pinning
+ * `owned` here instead would make the plan unbuyable, contradicting AC1's
+ * "require the player to buy its plan".
+ */
+describe('spread is priced and gated normally (AH-0MXBCENKY0086ZDE, red-first)', () => {
+  const RICH = { bankedMinerals: 1_000, bankedCores: 100 };
+  const CONTEXT: HangarPurchaseContext = { ringIndex: 1 };
+
+  /** A spread plan the fleet has bought, with its first build owned but unfitted. */
+  function spreadPlanOwned(): HangarState {
+    return hangarWith({
+      ...RICH,
+      ownedPlans: { weapons: ['spread'], powerUps: [] },
+      unlockedWeapons: ['spread'],
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    });
+  }
+
+  it.fails('charges 50 minerals to fit spread — 50 % of its plan price (AC5)', () => {
+    const spread = entry('spread');
+    expect(spread.kind).toBe('weapon');
+    // The shared rule: floor(plan minerals / 2), no cores.
+    expect(equipPrice(spread)).toEqual({ minerals: 50, cores: 0 });
+
+    const check = canEquipWeapon(spreadPlanOwned(), spread, CONTEXT);
+    expect(check).toMatchObject({
+      ok: true,
+      reason: null,
+      price: { minerals: 50, cores: 0 },
+      shortfall: { minerals: 0, cores: 0 },
+    });
+  });
+
+  it.fails('refuses to fit an unowned spread plan (AC4)', () => {
+    const check = canEquipWeapon(
+      hangarWith({ ...RICH }),
+      entry('spread'),
+      CONTEXT,
+    );
+    expect(check.ok).toBe(false);
+    expect(check.reason).toBe('unowned');
+    // An unowned fit spends nothing and prices nothing.
+    expect(check.price).toEqual({ minerals: 0, cores: 0 });
+  });
+
+  it.fails('refuses to upgrade spread until its plan is bought (AC6)', () => {
+    const check = costToUpgrade(
+      hangarWith({ ...RICH }),
+      'spread',
+      levelsOf(),
+      CONTEXT,
+    );
+    expect(check).toMatchObject({ ok: false, reason: 'unowned' });
+    expect(check.price).toEqual({ minerals: 0, cores: 0 });
+  });
+
+  it('prices an owned spread upgrade exactly like a sibling ring-1 weapon (AC6)', () => {
+    // Upgrade pricing is level-based, never plan-price-based: an owned spread
+    // and its ring-1 sibling `dual` must price the same next level.
+    const hangar = hangarWith({
+      ...RICH,
+      ownedPlans: { weapons: ['spread', 'dual'], powerUps: [] },
+      unlockedWeapons: ['spread', 'dual'],
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    });
+    const levels = levelsOf();
+
+    const spread = costToUpgrade(hangar, 'spread', levels, CONTEXT);
+    const sibling = costToUpgrade(hangar, 'dual', levels, CONTEXT);
+
+    expect(spread.ok).toBe(true);
+    expect(sibling.ok).toBe(true);
+    expect(spread.price).toEqual(sibling.price);
+    // The upgrade step stays minerals-only.
+    expect(spread.price.cores).toBe(0);
+  });
+
+  it.fails('refuses the unbought spread plan as unaffordable, never as owned (AC3)', () => {
+    // The literal AC3 case: a player who has not bought the plan cannot buy it
+    // yet. The refusal must be the ordinary affordability rule — a phantom
+    // `owned` would make the plan permanently unbuyable.
+    const broke = hangarWith(); // fresh war: 0 minerals / 0 cores
+    const check = canBuy(broke, entry('spread'), CONTEXT);
+    expect(check.ok).toBe(false);
+    expect(check.reason).toBe('unaffordable');
+  });
+
+  it.fails('sells the unbought spread plan for its authored price once affordable (AC1/AC3)', () => {
+    const check = canBuy(hangarWith({ ...RICH }), entry('spread'), CONTEXT);
+    expect(check.ok).toBe(true);
+    expect(check.reason).not.toBe('owned');
+    expect(check.shortfall).toEqual({ minerals: 0, cores: 0 });
+  });
+
+  it.fails('reports spread unowned until the plan is bought, owned after (AC7)', () => {
+    const spread = entry('spread');
+    const fresh = hangarWith();
+    expect(ownsEntry(fresh, spread)).toBe(false);
+    expect(ownsPlan(fresh, 'spread')).toBe(false);
+
+    // Positive control through the real purchase path: the plan becomes
+    // permanently owned and both predicates then agree.
+    const bought = buy(hangarWith({ ...RICH }), spread, CONTEXT);
+    expect(bought.ok).toBe(true);
+    expect(bought.hangar.ownedPlans?.weapons).toContain('spread');
+    expect(bought.hangar.unlockedWeapons).toContain('spread');
+    expect(ownsEntry(bought.hangar, spread)).toBe(true);
+    expect(ownsPlan(bought.hangar, 'spread')).toBe(true);
+  });
+
+  it.fails('gates the whole buy → fit → upgrade path behind the plan (AC1/AC4/AC6)', () => {
+    const spread = entry('spread');
+    const bought = buy(hangarWith({ ...RICH }), spread, CONTEXT);
+    expect(bought.ok).toBe(true);
+
+    const equip = canEquipWeapon(bought.hangar, spread, CONTEXT);
+    expect(equip).toMatchObject({
+      ok: true,
+      price: { minerals: 50, cores: 0 },
+    });
+
+    const upgrade = costToUpgrade(bought.hangar, 'spread', levelsOf(), CONTEXT);
+    expect(upgrade.ok).toBe(true);
   });
 });

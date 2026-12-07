@@ -1593,3 +1593,66 @@ describe('evolution unlock rows are generated from the pairing table (AH-0MX4WTJ
     ).toBe(true);
   });
 });
+
+/**
+ * Spread is a normal purchasable weapon, not a free starter
+ * (AH-0MXBCENKY0086ZDE, TEST-FIRST — parent AH-0MXB0RDN4003B82B AC2).
+ *
+ * The request supersedes the free-slot-weapon rule: `spread` carries a real
+ * ring-1 authored price (the entry-tier **100 minerals / 1 core** balance
+ * decision recorded on AH-0MXBCFMZE008TDVZ) and is not a `starter` entry, so
+ * plan purchase, per-sortie equip and upgrades all follow the ordinary weapon
+ * rules. The economy behaviour is pinned in `hangarEconomy.test.ts` and the
+ * screen rows in `hangarScreen.test.ts`; this block pins the authored data.
+ *
+ * Red-first: on pre-change HEAD `spread` is `{ minerals: 0, cores: 0 }`, so the
+ * price pins run under Vitest's `it.fails` (the repo's red-before/green-after
+ * convention). The implementation item AH-0MXBCFMZE008TDVZ flips them back to
+ * plain `it` and updates the older zero-price pins in this file; a leftover
+ * `it.fails` then fails the suite.
+ */
+describe('hangar catalogue — spread is priced like its siblings (AH-0MXBCENKY0086ZDE, red-first)', () => {
+  it.fails('authors the ring-1 entry-tier price for spread (AC2)', () => {
+    const economy = weaponUnlockEconomy();
+    const row = economy.spread;
+    expect(row, 'WEAPON_UNLOCK_ECONOMY.spread').toBeDefined();
+    expect(row!.price).toEqual({ minerals: 100, cores: 1 });
+    expect(row!.minRing).toBe(1);
+    // Non-zero in **both** currencies, so a free price cannot creep back in.
+    expect(row!.price.minerals).toBeGreaterThan(0);
+    expect(row!.price.cores).toBeGreaterThan(0);
+
+    // The derived catalogue row reads the authored economy row — never a
+    // second, hand-authored price.
+    const spread = findHangarEntry('spread');
+    expect(spread).not.toBeNull();
+    expect(spread!.kind).toBe('weapon');
+    expect(spread!.price).toEqual(row!.price);
+    expect(spread!.minRing).toBe(1);
+  });
+
+  it.fails('leaves no purchasable ring-1 weapon free (AC2)', () => {
+    // Every ring-1 weapon the shop can sell must cost something; a zero-price
+    // ring-1 weapon is exactly the free starter this item retires.
+    const freeRingOneWeapons = HANGAR_CATALOGUE.filter(
+      (item) =>
+        item.kind === 'weapon' &&
+        isPurchasableEntry(item) &&
+        item.price.minerals <= 0 &&
+        item.price.cores <= 0,
+    );
+    expect(freeRingOneWeapons.map((item) => item.id)).toEqual([]);
+  });
+
+  it('is not a starter entry — the basic hull is the only free kit (AC2)', () => {
+    // The catalogue's only `starter` entry stays the basic hull; the always-
+    // mounted `cannon` is excluded from the tree entirely, and spread is a
+    // normal slot weapon that must be bought.
+    const spread = findHangarEntry('spread');
+    expect(spread).not.toBeNull();
+    expect(spread!.starter).toBe(false);
+    expect(
+      HANGAR_CATALOGUE.filter((item) => item.starter).map((item) => item.id),
+    ).toEqual([STARTER_HULL_ID]);
+  });
+});
