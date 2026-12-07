@@ -59,7 +59,7 @@ import {
 import { frontierClockFor, runFrontierTick } from './hexDefence';
 import { HANGAR_CATALOGUE, type HangarEntry, type StartingWeaponDefinition } from '../../data/hangarCatalogue';
 import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
-import { resolveStarterWeaponId } from './starterWeapon';
+import { drawStarterWeaponId, resolveStarterWeaponId } from './starterWeapon';
 import * as starterWeaponModule from './starterWeapon';
 import { createInMemoryHangarWarStorage } from './storage';
 import type { HangarWarPayload, HangarWarStorage } from './types';
@@ -2060,5 +2060,109 @@ describe('hangar evolution purchases through the store (AH-0MX4WTJVP009TPT5)', (
     expect(result.ok).toBe(true);
     expect(result.hangar.unlockedEvolutions).toEqual(['chain_ricochet']);
     expect(result.hangar.bankedMinerals).toBe(10_000 - evolution.price.minerals);
+  });
+});
+
+/**
+ * Legacy starter saves survive the free-starter removal
+ * (AH-0MXBCEW870030EKT, parent AH-0MXB0RDN4003B82B AC4 — unchanged-behaviour
+ * guards).
+ *
+ * Removing the fresh-war free starter must not touch a save that already had
+ * one. Migration is **field presence only**: a pre-field save keeps the
+ * `spread` it already owned, an old save that recorded a starter keeps that id,
+ * and neither is re-rolled, stripped or back-filled. These are plain `it`s
+ * (the repo's unchanged-behaviour guard) so the preservation promise must hold
+ * before *and* after the change; an implementation that re-rolled or stripped a
+ * legacy save fails them loudly.
+ */
+describe('legacy starter saves are preserved (AH-0MXBCEW870030EKT)', () => {
+  /** Storage pre-seeded with a full-payload record, exactly as a browser holds it. */
+  function storageFor(record: Record<string, unknown>) {
+    return storageWithRaw(serialisePayload(record));
+  }
+
+  it('keeps a pre-field save’s spread ownership and loadout, re-rolling nothing (AC1/AC2)', () => {
+    // A genuine pre-field save: spread owned and fitted, no `starterWeaponId`.
+    const record = validRecord();
+    const hangar = hangarRecord(record);
+    delete hangar.starterWeaponId;
+    hangar.unlockedWeapons = ['spread', 'wave_laser'];
+    hangar.activeLoadout = {
+      startingWeapons: ['spread', 'wave_laser'],
+      modifiers: [],
+    };
+    const storage = storageFor(record);
+
+    const loaded = loadHangarWarPayload(storage)!;
+
+    // Ownership and loadout are kept exactly as written …
+    expect(loaded.hangar.unlockedWeapons).toEqual(['spread', 'wave_laser']);
+    expect(loaded.hangar.activeLoadout).toEqual({
+      startingWeapons: ['spread', 'wave_laser'],
+      modifiers: [],
+    });
+    // … no starter field is synthesised (field-presence migration) and the
+    // legacy resolve still names a weapon the save already owns (no re-roll).
+    expect('starterWeaponId' in loaded.hangar).toBe(false);
+    expect(loaded.hangar.unlockedWeapons).toContain(
+      resolveStarterWeaponId(loaded.hangar),
+    );
+    expect(loaded.hangar.unlockedWeapons).toContain('spread');
+
+    // Writing the migrated save back strips nothing: the owned set, the
+    // loadout and the field-presence (no invented starter) all survive, and the
+    // schema version is unchanged. (The store may grandfather a derived
+    // `ownedPlans` record — an additive plan migration — but it never removes
+    // or re-rolls what the save already held.)
+    saveHangarWarPayload(loaded, storage);
+    const rewritten = JSON.parse(
+      storage.getItem(HANGAR_WAR_STORAGE_KEY)!,
+    ) as Record<string, unknown>;
+    const rewrittenHangar = hangarRecord(rewritten);
+    expect(rewrittenHangar.unlockedWeapons).toEqual(['spread', 'wave_laser']);
+    expect(rewrittenHangar.activeLoadout).toEqual({
+      startingWeapons: ['spread', 'wave_laser'],
+      modifiers: [],
+    });
+    expect('starterWeaponId' in rewrittenHangar).toBe(false);
+    expect(rewritten.version).toBe(HANGAR_WAR_VERSION);
+  });
+
+  it('keeps a recorded starter id and the ownership it implies (AC3)', () => {
+    const record = validRecord();
+    const hangar = hangarRecord(record);
+    hangar.starterWeaponId = 'spread';
+    hangar.unlockedWeapons = ['spread'];
+    hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+
+    const loaded = loadHangarWarPayload(storageFor(record))!;
+
+    expect(loaded.hangar.starterWeaponId).toBe('spread');
+    expect(resolveStarterWeaponId(loaded.hangar)).toBe('spread');
+    expect(loaded.hangar.unlockedWeapons).toContain('spread');
+    expect(loaded.hangar.activeLoadout.startingWeapons).toEqual(['spread']);
+  });
+
+  it('keeps a recorded non-spread ring-1 starter and never re-rolls it from the seed (AC4)', () => {
+    // Pick a recorded starter the seed’s fresh draw would *not* produce, so a
+    // migrating re-roll would be visible as a changed id.
+    const drawn = drawStarterWeaponId(VALID_HANGAR_WAR_PAYLOAD.seed);
+    const recorded = drawn === 'wave_laser' ? 'ricochet' : 'wave_laser';
+    const record = validRecord();
+    const hangar = hangarRecord(record);
+    hangar.starterWeaponId = recorded;
+    hangar.unlockedWeapons = [recorded];
+    hangar.activeLoadout = { startingWeapons: [recorded], modifiers: [] };
+
+    const loaded = loadHangarWarPayload(storageFor(record))!;
+
+    expect(loaded.hangar.starterWeaponId).toBe(recorded);
+    expect(resolveStarterWeaponId(loaded.hangar)).toBe(recorded);
+    // The seed’s fresh draw is not what a loaded old save resolves to.
+    expect(resolveStarterWeaponId(loaded.hangar)).not.toBe(drawn);
+    // That weapon’s ownership and its place in the loadout survive.
+    expect(loaded.hangar.unlockedWeapons).toContain(recorded);
+    expect(loaded.hangar.activeLoadout.startingWeapons).toEqual([recorded]);
   });
 });

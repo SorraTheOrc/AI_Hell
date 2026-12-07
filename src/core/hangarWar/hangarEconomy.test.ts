@@ -95,7 +95,7 @@ import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
 import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
-import { drawStarterWeaponId } from './starterWeapon';
+import { drawStarterWeaponId, resolveStarterWeaponId } from './starterWeapon';
 
 /** The minimal fleet every hangar starts from, with optional overrides. */
 function hangarWith(overrides: Partial<HangarState> = {}): HangarState {
@@ -3126,5 +3126,89 @@ describe('spread is priced and gated normally (AH-0MXBCENKY0086ZDE, red-first)',
 
     const upgrade = costToUpgrade(bought.hangar, 'spread', levelsOf(), CONTEXT);
     expect(upgrade.ok).toBe(true);
+  });
+});
+
+/**
+ * Legacy starter ownership survives the free-starter removal
+ * (AH-0MXBCEW870030EKT, parent AH-0MXB0RDN4003B82B AC4 — unchanged-behaviour
+ * guards).
+ *
+ * A save that already had a starter keeps it: the ownership predicates
+ * (`ownsEntry` / `ownsPlan`) must keep reading it as owned, whether the save
+ * recorded the id in its owned set or only carried the legacy
+ * `hangar.starterWeaponId`. Only a *fresh* war loses the free slot weapon (the
+ * sibling red-first pin AH-0MXBCENKY0086ZDE). These are plain `it`s because the
+ * promise holds before *and* after the change; an implementation that stripped
+ * a legacy starter fails them.
+ */
+describe('legacy starter ownership is preserved (AH-0MXBCEW870030EKT)', () => {
+  /**
+   * A clean legacy hangar base.
+   *
+   * Built from scratch rather than `hangarWith` so a fixture never inherits the
+   * *current* fresh-war shape (pre-change the shared base records a drawn
+   * starter; post-change it does not), which would blur what “legacy” means
+   * across the change this suite guards.
+   */
+  function legacyHangar(overrides: Partial<HangarState> = {}): HangarState {
+    return {
+      bankedMinerals: 120,
+      bankedCores: 2,
+      unlockedHulls: ['hull-1'],
+      unlockedWeapons: [],
+      ownedModifiers: [],
+      activeHull: 'hull-1',
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+      ...overrides,
+    };
+  }
+
+  it('keeps a pre-field save’s spread owned by both predicates (AC2/AC5)', () => {
+    const legacy = legacyHangar({
+      unlockedWeapons: ['spread', 'wave_laser'],
+      activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
+    });
+
+    expect(ownsEntry(legacy, entry('spread'))).toBe(true);
+    expect(ownsPlan(legacy, 'spread')).toBe(true);
+
+    // AC1: the legacy resolve names an id the fleet actually owns.
+    const resolved = resolveStarterWeaponId(legacy);
+    expect(ownsEntry(legacy, entry(resolved))).toBe(true);
+    expect(ownsPlan(legacy, resolved)).toBe(true);
+  });
+
+  it('grants a recorded spread starter free ownership for a legacy save (AC3/AC5)', () => {
+    // An old/corrupt save: the recorded starter is missing from
+    // `unlockedWeapons`, so only the legacy per-war record can keep it owned.
+    const legacy = legacyHangar({
+      starterWeaponId: 'spread',
+      unlockedWeapons: [],
+    });
+
+    expect(ownsEntry(legacy, entry('spread'))).toBe(true);
+    expect(ownsPlan(legacy, 'spread')).toBe(true);
+  });
+
+  it('keeps a recorded non-spread ring-1 starter owned and does not blanket-grant spread (AC4/AC5)', () => {
+    const legacy = legacyHangar({
+      starterWeaponId: 'wave_laser',
+      unlockedWeapons: [],
+    });
+
+    // `ownsEntry` for this corrupt-save shape already has a pin in the
+    // starter-weapon block; this adds the plan predicate and the resolve→own
+    // consistency for the same legacy save.
+    expect(ownsPlan(legacy, 'wave_laser')).toBe(true);
+    const resolved = resolveStarterWeaponId(legacy);
+    expect(resolved).toBe('wave_laser');
+    expect(ownsEntry(legacy, entry(resolved))).toBe(true);
+    expect(ownsPlan(legacy, resolved)).toBe(true);
+
+    // Free ownership follows the recorded starter, never a blanket free
+    // `spread`: a save that recorded `wave_laser` owns only that starter.
+    expect(ownsEntry(legacy, entry('spread'))).toBe(false);
+    expect(ownsPlan(legacy, 'spread')).toBe(false);
   });
 });
