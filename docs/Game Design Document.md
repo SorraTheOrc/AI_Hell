@@ -3046,8 +3046,8 @@ it early and push into the next ring, risking losses and an exposed rear, or
 **grind** the weaker hexes to secure the ring first. Strategists, grinders,
 completers and rushers each have a line, and no line is strictly dominant.
 - **The shipped run loadout is untouched.** The *fleet* starts minimal (one basic
-hull and a **randomly drawn ring-1 starter weapon**, auto-equipped for the
-war's first battle, no hangar modifiers), but a run keeps the shipped middle
+hull and **no free slot weapon** — the first deployment flies only the ship's
+always-mounted `cannon`, no hangar modifiers), but a run keeps the shipped middle
 loop in full — the **six** shared loadout slots plus the two slot-free kinds,
 **Extra Life** and **Mystery UFO**. The outer loop's scarcity lives in what the
 hangar owns between deployments, never in stripping the run.
@@ -3116,31 +3116,29 @@ back to the unchanged arcade path). The checkpoint *moment* still banks salvage
 
 #### Hangar economy and unlock tree
 
-The **fleet** starts minimal — one basic hull (`hull-1`, 3 lives) and a
-**randomly drawn starter weapon** auto-equipped for the war's first battle —
-while a **run** keeps the shipped middle loop in full (the six shared loadout
-slots plus the slot-free **Extra Life** and **Mystery UFO**). Scarcity lives in
-what the hangar owns between deployments, never in stripping the run.
+The **fleet** starts minimal — one basic hull (`hull-1`, 3 lives) and **no free
+slot weapon**: the first deployment flies only the ship's always-mounted
+`cannon` — while a **run** keeps the shipped middle loop in full (the six shared
+loadout slots plus the slot-free **Extra Life** and **Mystery UFO**). Scarcity
+lives in what the hangar owns between deployments, never in stripping the run.
 
-> **The fresh war draws and auto-equips its starter weapon** (parent
-> AH-0MWW69GDL002OQV6, producer answers Q1–Q3). A new war draws a **ring-1
-> weapon** from the catalogue — every purchasable ring-1 weapon, including
-> `spread` itself — records it as `hangar.starterWeaponId`, owns it at **no
-> cost** and writes it into `activeLoadout.startingWeapons`, so the very first
-> deployment flies it. The draw is deterministic for the war seed
-> (`drawStarterWeaponId`, the seeded hangar-war RNG — never `Math.random()`),
-> and `restartHangarWar` re-draws it from the fresh seed. The drawn starter is
-> owned and protected from battle-end consumption, so no battle outcome can
-> leave the fleet without a free weapon.
+> **The fresh war is granted no free slot weapon** (AH-0MXBCFE36007SV9C,
+> superseding the randomised-starter grant of parent AH-0MWW69GDL002OQV6). A new
+> war owns only the basic hull and the ship's always-mounted `cannon`; it
+> records no `hangar.starterWeaponId` and writes nothing into
+> `activeLoadout.startingWeapons`, so the very first deployment is cannon-only.
+> `spread`, like every other catalogue weapon, must be bought as a plan and
+> fitted like its siblings (AH-0MXBCFMZE008TDVZ); the only free weapon is the
+> always-mounted `cannon`, which takes no hangar slot.
 >
-> This **supersedes the empty default loadout and the starter-never-auto-equips
-> rule for a fresh war's first deployment only** (AH-0MVZJ6V1J001DA9D remains
-> the rule for the post-battle reset). An existing save is never re-rolled or
-> back-filled: a payload that predates `hangar.starterWeaponId` keeps its stored
-> starter (resolved to the legacy `spread`) and its loadout exactly as they are.
-> **After a battle** the post-battle reset still empties the loadout and the
-> hangar auto-fit fills an empty list on open (§ *The auto-fit loadout rule*
-> below), so an empty selection remains a legal deployment.
+> An existing save is never re-rolled or taken away (AH-0MXBCFW80003T5IQ): a
+> payload that already owns `spread` (or records a `hangar.starterWeaponId`)
+> keeps that ownership and loadout exactly as they are, and the legacy
+> `resolveStarterWeaponId` path protects it from battle-end consumption, so no
+> old war is left without a fieldable weapon. **After a battle** the post-battle
+> reset empties the loadout and the hangar auto-fit fills an empty list on open
+> (§ *The auto-fit loadout rule* below), so an empty selection is a legal
+> deployment.
 
 > **A *bought* part is auto-enabled** (parent AH-0MWL5PAP2001XYYF, producer
 > Q1 = C refined): a successful hangar purchase **auto-enables** the entry — a
@@ -3239,10 +3237,9 @@ silently replaced by `spread` when a payload is saved or resolved — and a
 deployment that carries one equips nothing, so a run launched from it begins
 with only the permanent cannon; the hangar screen's documented auto-fit rule
 (§ *The auto-fit loadout rule*) is the one place that fills an empty list, and
-it does so on open, never on resolve. A **fresh war** is the exception: its
-initial loadout already carries the seed's drawn starter (see *Hangar economy
-and unlock tree* above), so the very first deployment flies it; the post-battle
-reset empties the loadout again, leaving the empty-list rules intact. The attract bot's "cheapest useful
+it does so on open, never on resolve. A **fresh war** starts empty too (no free
+slot weapon, AH-0MXBCFE36007SV9C), so its first deployment is cannon-only; the
+post-battle reset keeps the empty-list rules intact. The attract bot's "cheapest useful
 unlock" rule (`purchaseWeight`,
 catalogue order as the deterministic tie-break) also lives here. It excludes
 the power-up kind through the one documented `isBotPurchaseCandidate` helper,
@@ -3325,16 +3322,17 @@ AH-0MX6S3ZQ1009CRMS):
    `unaffordable` (with the exact shortfall) when the fleet is short. A win
    leaves the ship defending and a loss destroys it, so either way the built
    weapon is spent — the plan is not — and the same plan re-fits at the same
-   price next sortie. The free starter weapon's plan equips for free.
+   price next sortie. A plan-included first build equips at no extra cost.
    **Unequipping a fitted weapon scraps its build and returns the price
    actually paid for it** (parent AH-0MXB0G6V4002V0Z4 AC4): the build leaves
    both the sortie loadout and `unlockedWeapons`, and the recorded build price
    is credited back — the 50 % `equipPrice` for an explicitly built weapon and
-   `0` for a starter, plan-included or hex-granted build — so an
+   `0` for a starter (legacy), plan-included or hex-granted build — so an
    equip→unequip round trip never returns more minerals than it cost. The
    permanent plan and every bought level survive untouched, the weapon
-   reappears in `BUILD` at its rebuild price, and the free starter weapon is
-   never scrapped (only its loadout slot is removed, refunding `0`).
+   reappears in `BUILD` at its rebuild price, and a legacy war's resolved
+   starter weapon is never scrapped (only its loadout slot is removed,
+   refunding `0`).
 3. **Upgrade plan (permanent).** `costToUpgrade`/`buyUpgrade` admit an upgrade
    from **plan ownership**, not from a currently-built weapon, and the price is
    **minerals only** (cores stay `0`). An owned plan whose build was consumed
@@ -3404,11 +3402,11 @@ This supersedes the bare "default-empty" reading of AH-0MVZJ6V1J001DA9D: the
 stored default is still empty and an empty selection remains a legal loadout,
 but the hangar screen no longer leaves the player with only the permanent
 cannon on open. The auto-fit only ever fills a genuinely **empty** list:
-**owning a starter never auto-equips it** — the auto-fit is an emptiness rule,
-never an ownership one. A **fresh war** starts non-empty — its drawn starter
-is auto-equipped (parent AH-0MWW69GDL002OQV6, § *Hangar economy and unlock
-tree*) — so the auto-fit does not run on it; after a battle the reset empties
-the loadout and the auto-fit refills it on the next open. Under `demo` nothing is
+**owning a starter weapon never auto-equips it** — the auto-fit is an emptiness
+rule, never an ownership one. A **fresh war** now starts empty too (it is
+granted no free slot weapon, AH-0MXBCFE36007SV9C), so the auto-fit may run on
+its first open; after a battle the reset empties the loadout and the auto-fit
+refills it on the next open. Under `demo` nothing is
 auto-fitted and the button is rendered non-actionable, so a demonstration can
 never overwrite the war.
 
@@ -3548,16 +3546,16 @@ row, so the two screens are one click apart in **both** directions
 DEPLOY and HEX MAP — resets the whole war to its documented starting position
 behind a **two-step confirm**: the first activation arms it
 (`⚠ PRESS AGAIN TO CONFIRM`), a second inside a 5 s window commits the reset.
-The reset returns the hangar to its starting kit (basic hull, the fresh seed's
-**drawn starter weapon** owned and **auto-equipped**, no modifiers, zero
-salvage), the ring
+The reset returns the hangar to its starting kit (basic hull, **no catalogue
+weapon** — the first deployment is cannon-only — no modifiers, zero salvage),
+the ring
 to ring 1 with no hexes, and clears queued attacks and the frontier clock — with
 a **fresh random seed**, **preserving `bestScore`**, persisted immediately through
 the `ai_hell_hangar_war` store (the arcade checkpoint, leaderboard and settings
 keys are untouched) (AH-0MW8F7NH1002PQE3). Because `restartHangarWar` rebuilds
-from `createDefaultPayload(freshSeed)`, the restart **re-draws** its starter
-(parent AH-0MWW69GDL002OQV6): two restarts with different seeds can open with
-different weapons, and each is deterministic for its seed. The armed state lives on the scene,
+from `createDefaultPayload(freshSeed)`, the restart starts with a fresh seed and
+an empty cannon-only loadout; it never re-draws a starter (AH-0MXBCFE36007SV9C)
+and leaves a legacy war's recorded starter untouched. The armed state lives on the scene,
 not the row: any focus move to another row, leaving the screen, or the window
 expiring disarms it, so a stray Enter only ever arms the control and never wipes
 the war. The attract demo renders the row non-actionable and never resets or
@@ -3988,8 +3986,9 @@ write:
    a loss, and a normal-price re-purchase of a consumed id restores it at the
    retained level (a row is not an owned item — it never resurrects ownership
    on its own). Every owned item the player **did not fly**
-   survives, and the free starter kit (`hull-1` + `spread`) is always owned, so
-   a battle can never soft-lock the fleet. The hangar then resets to the starter
+   survives, and the starter kit (`hull-1`, plus a legacy war's resolved starter
+   weapon) is always owned, so a battle can never soft-lock the fleet. The
+   hangar then resets to the starter
    kit — `activeHull` is the starter hull and `activeLoadout` is empty — so an
    unfitted deployment carries only the permanent cannon until the player
    refits; the next hangar open auto-fits a suggestion from the weapons the

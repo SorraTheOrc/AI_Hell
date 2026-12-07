@@ -43,11 +43,12 @@ import {
  * The draw pool: every **purchasable ring-1 weapon** in the catalogue, in
  * catalogue order.
  *
- * `spread` itself is eligible (it is a purchasable ring-1 weapon), so a fresh
- * war can still start with the Spread Cannon by chance; "randomised" does not
- * mean "never spread". Grant-only entries (`GRANT_ONLY_MIN_RING`) and every
- * non-weapon kind are excluded, so a special-mission reward or a hull/power-up
- * can never be drawn as the starter.
+ * `spread` itself is eligible (it is a purchasable ring-1 weapon), so a legacy
+ * draw could yield the Spread Cannon; "randomised" does not mean "never
+ * spread". The pool is retained for legacy resolution and tests only — a
+ * fresh war draws nothing (AH-0MXBCFE36007SV9C). Grant-only entries
+ * (`GRANT_ONLY_MIN_RING`) and every non-weapon kind are excluded, so a
+ * special-mission reward or a hull/power-up can never be drawn as the starter.
  *
  * @param catalogue — the unlock tree (defaults to the shipped catalogue).
  * @returns the eligible weapon entries, in catalogue order.

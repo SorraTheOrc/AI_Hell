@@ -78,14 +78,11 @@
  * rather than a hardcoded item list:
  *
  * - **Entering ring 1** — the harness models the documented **bare** start:
- *   hull `hull-1` and no equipped weapons. The legacy starter `spread` is owned
- *   but **not selected**, so the modelled run starts with the bare cannon
- *   (AH-0MVZJ6V1J001DA9D). **Note:** the *shipped* fresh war now draws a
- *   ring-1 starter and auto-equips it (parent AH-0MWW69GDL002OQV6); the
- *   harness deliberately keeps the bare baseline so the measured ring timings
- *   and this report stay comparable run to run (re-baselining is a separate
- *   change), and it excludes the free drawn entry from the unlock pace exactly
- *   as a zero-price entry.
+ *   hull `hull-1` and no equipped weapons. The fleet owns no catalogue weapon
+ *   (the only free weapon is the always-mounted `cannon`, AH-0MXBCFE36007SV9C),
+ *   so the modelled run starts with the bare cannon (AH-0MVZJ6V1J001DA9D). The
+ *   bare baseline now matches the *shipped* fresh war exactly, so the measured
+ *   ring timings and this report stay comparable run to run.
  * - **Within a ring** — the line plays its hexes weakest-aggression first; a
  *   **captured** hex's grant is owned from the next deployment (weapons to the
  *   equipped set, hulls and upgrades through `resolveHexGrant`), so the later
@@ -770,13 +767,12 @@ function withOwnedId(list: readonly string[], id: string): string[] {
  * (weakest aggression first — the grind's order, the one that actually secures
  * the ring before pushing on).
  *
- * Ring 1 therefore starts bare (the starter hull, no equipped weapon: the
- * legacy `spread` is owned but not auto-equipped, AH-0MVZJ6V1J001DA9D). This is
- * the harness's documented bare baseline — the shipped fresh war draws and
- * auto-equips a ring-1 starter (parent AH-0MWW69GDL002OQV6), but re-baselining
- * the measured timings is deliberately out of scope so the pace stays
- * comparable. Ring 2 starts with ring 1's six grants. A ring the MVP has not
- * authored contributes nothing.
+ * Ring 1 therefore starts bare (the starter hull, no equipped weapon and no
+ * owned catalogue weapon: the only free weapon is the always-mounted `cannon`,
+ * AH-0MVZJ6V1J001DA9D, AH-0MXBCFE36007SV9C). This is the harness's documented
+ * bare baseline and it matches the shipped fresh war, so the measured pace
+ * stays comparable. Ring 2 starts with ring 1's six grants. A ring the MVP has
+ * not authored contributes nothing.
  *
  * @param ringIndex — the ring the line is about to play.
  * @param catalogue — the unlock tree to resolve grants against (default shipped).

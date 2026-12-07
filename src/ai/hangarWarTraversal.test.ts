@@ -583,10 +583,11 @@ describe("power-ups never enter the bot's shopping", () => {
   });
 
   it('excludes free (zero-price) entries through the same helper', () => {
-    // After the starter was randomised (parent AH-0MWW69GDL002OQV6) the
-    // unpicked zero-price `spread` is unowned, so it must never become the
-    // bot's cheapest useful unlock. The exclusion is a no-op for the
-    // pre-randomisation catalogue (its only free entry was starter-owned).
+    // Since a fresh war is granted no free slot weapon (AH-0MXBCFE36007SV9C)
+    // and `spread` is priced like its siblings (AH-0MXBCFMZE008TDVZ), the
+    // remaining zero-price entries are starter/grant-only kinds. The helper
+    // must still exclude them, so a free entry can never become the bot's
+    // cheapest useful unlock.
     const freeEntries = HANGAR_CATALOGUE.filter(isZeroPriceEntry);
     expect(freeEntries.length).toBeGreaterThan(0);
     for (const entry of freeEntries) {

@@ -338,9 +338,8 @@ describe('ring timing: the measured + modelled play time', () => {
 describe('ring timing: the deployment loadout model (AH-0MW9QA2YC009PSF5)', () => {
   it('enters ring 1 with the starter kit and the bare cannon', () => {
     const ownership = ringEntryOwnership(1);
-    // The fleet owns the starter hull and the starter `spread` weapon, but the
-    // starter weapon is **not selected** — an empty loadout means the bare
-    // cannon (AH-0MVZJ6V1J001DA9D).
+    // The fleet owns the starter hull and no catalogue weapon, so the run
+    // starts with the bare cannon (AH-0MVZJ6V1J001DA9D, AH-0MXBCFE36007SV9C).
     expect(ownership.hulls).toEqual(['hull-1']);
     expect(ownership.weapons).toEqual([]);
     expect(ownership.modifiers).toEqual([]);

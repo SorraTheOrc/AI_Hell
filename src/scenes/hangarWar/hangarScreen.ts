@@ -3006,11 +3006,12 @@ export function toggleHangarPowerUp(
  * Resets the war to its documented starting position (pure).
  *
  * Returns a **fresh** payload with the hangar back to its starting kit (the
- * basic hull and a **randomised starter weapon** owned and auto-equipped, no
- * modifiers, zero salvage), the ring back to `ringIndex` 1 with no hexes,
- * `pendingAttacks` empty and `frontierTick` 0. Because `createDefaultPayload`
- * draws the starter from the supplied seed, a restart re-draws it (parent
- * AH-0MWW69GDL002OQV6). Two things are carried across the reset:
+ * basic hull and **no catalogue weapon** — the first deployment is cannon-only
+ * — no modifiers, zero salvage), the ring back to `ringIndex` 1 with no hexes,
+ * `pendingAttacks` empty and `frontierTick` 0. `createDefaultPayload` draws no
+ * starter (AH-0MXBCFE36007SV9C), so a restart never re-draws one; a legacy
+ * war's recorded starter is left untouched. Two things are carried across the
+ * reset:
  *
  * - **`bestScore` is preserved** — the all-time hangar-war record survives the
  *   reset (operator decision Q2 = b), so a restart never erases the best score.
@@ -3332,8 +3333,8 @@ export interface HangarScreenHandlers {
   /**
    * Scrap a fitted weapon (the `LOADOUT` row): removes its build from both the
    * loadout and the owned set and credits the price actually paid for it, so
-   * the row moves to `BUILD` at its rebuild price. A free starter entry keeps
-   * its ownership and refunds `0`.
+   * the row moves to `BUILD` at its rebuild price. A legacy war's resolved
+   * starter entry keeps its ownership and refunds `0`.
    */
   onUnequipWeapon(weaponId: string): void;
   /**

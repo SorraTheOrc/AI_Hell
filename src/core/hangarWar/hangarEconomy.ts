@@ -47,12 +47,12 @@
  *   most fundamental reason first.
  * - **Loadout.** The active hull and loadout resolve only from entries the
  *   fleet owns *and* the catalogue knows; an unknown id can never be equipped.
- *   An **empty** starting-weapon selection is a legal loadout: owning a starter
- *   weapon never auto-equips it, so a deployment with no selection carries no
- *   extra weapon and the run starts with only the ship's permanent cannon
- *   (AH-0MVZJ6V1J001DA9D). A **fresh war** is the exception: its initial
- *   loadout already carries the drawn starter, so the first deployment flies
- *   it; the post-battle reset still empties the loadout.
+ *   An **empty** starting-weapon selection is a legal loadout: owning a
+ *   catalogue weapon never auto-equips it, so a deployment with no selection
+ *   carries no extra weapon and the run starts with only the ship's permanent
+ *   cannon (AH-0MVZJ6V1J001DA9D). A **fresh war** starts empty (no free slot
+ *   weapon, AH-0MXBCFE36007SV9C), so its first deployment is cannon-only; a
+ *   legacy save keeps the starter it already owns.
  * - **Cheapest useful unlock.** The attract-bot answer: the lowest
  *   `purchaseWeight` among entries that are not owned, are ungated and are
  *   affordable, with catalogue order as the deterministic tie-break. `null`
@@ -529,7 +529,7 @@ function cloneHangar(hangar: HangarState): HangarState {
 
 /**
  * The minerals actually paid for a live weapon **build**, or `0` when the build
- * was free (the starter, a plan-included first build or a hex grant).
+ * was free (a plan-included first build, a hex grant or a legacy starter).
  *
  * The one read of the paid-build record (parent AH-0MXB0G6V4002V0Z4 AC4), so a
  * scene presenting the refund and the economy crediting it share one source.
@@ -829,7 +829,7 @@ export function canBuy(
  * An evolution may be bought only when **both** of its halves are owned and
  * each half's permanent level is at least `minHalfLevel`. Ownership is the
  * economy's own plan-ownership rule ({@link ownsPlan}), which unions the built
- * kind, the bought plan, a persisted level row and the free starter — the same
+ * kind, the bought plan and a persisted level row — the same
  * "can the fleet field this half?" question the loadout asks, so a half spent
  * by a sortie still counts (its plan outlives the build).
  *
@@ -1000,8 +1000,8 @@ export function buy(
  *
  * Deduplicates the loadout entries: a corrupt save that already lists the id
  * cannot gain a duplicate slot. The starter kit is unaffected — a fresh save
- * owns `hull-1`/`spread` but does not equip the starter weapon, which stays a
- * deliberate player choice (AH-0MVZJ6V1J001DA9D).
+ * owns `hull-1` and no catalogue weapon, so nothing is auto-equipped and
+ * equipping stays a deliberate player choice (AH-0MVZJ6V1J001DA9D).
  */
 function equipPurchasedEntry(hangar: HangarState, entry: HangarEntry): void {
   switch (entry.kind) {
@@ -1235,8 +1235,8 @@ export function equipWeapon(
  * build** — so an equip→unequip round trip never returns more than it cost (no
  * money printing). The permanent plan and every bought level row are never
  * touched; only the build is scrapped, so the weapon reappears in `BUILD` at
- * its rebuild price. The free starter weapon is never scrapped: only its
- * loadout slot is removed and it refunds `0`.
+ * its rebuild price. A legacy war's resolved starter weapon is never scrapped:
+ * only its loadout slot is removed and it refunds `0`.
  *
  * Pure and total: the input hangar is never mutated, only the matching kind is
  * touched, an unknown/blank id is a no-op, and the paid-build row is dropped
@@ -1253,8 +1253,9 @@ export function unequipWeapon(hangar: HangarState, id: string): HangarState {
   next.activeLoadout.startingWeapons = next.activeLoadout.startingWeapons.filter(
     (weapon) => weapon !== weaponId,
   );
-  // The war's starter is always owned by definition, so only its loadout
-  // slot is removed; every other fitted build is scrapped with the fitting.
+  // A legacy war's resolved starter is always owned by definition, so only its
+  // loadout slot is removed; every other fitted build is scrapped with the
+  // fitting.
   if (weaponId !== resolveStarterWeaponId(hangar)) {
     next.unlockedWeapons = next.unlockedWeapons.filter(
       (weapon) => weapon !== weaponId,
@@ -1423,7 +1424,7 @@ function isNonUpgradeablePowerUp(id: string): boolean {
  * a build is spent by every sortie, but the plan (and its bought level) is
  * permanent, so an owned plan whose build was consumed is still upgradable and
  * can be re-fitted later. {@link ownsPlan} is the one predicate that encodes
- * this (explicit plan record ∪ owned set ∪ level row ∪ the free starter).
+ * this (explicit plan record ∪ owned set ∪ level row).
  */
 function ownsUpgradeableKind(
   hangar: HangarState,
@@ -1859,7 +1860,7 @@ function ownedEntriesOf(
  * The loadout the fleet deploys with, resolved from what it owns.
  *
  * Only unlocked, catalogue-known entries survive. An empty starting-weapon
- * selection stays empty — owning a starter weapon never equips it, so a
+ * selection stays empty — owning a catalogue weapon never auto-equips it, so a
  * deployment without a selection starts with only the ship's permanent cannon
  * (AH-0MVZJ6V1J001DA9D).
  *
@@ -1979,9 +1980,9 @@ export function equipLoadout(
  * removed from the owned sets. A battle spends **ownership only** — the
  * consumed ids' bought permanent level rows (`weaponLevels` / `powerUpLevels`)
  * are retained, so a re-buy comes back at the level the player paid for.
- * Everything the player did **not** fly survives, and the free starter kit —
- * `hull-1` plus the war's starter weapon (`resolveStarterWeaponId`, the legacy
- * `spread` or this war's seed's draw) — is never removed, so a battle can never
+ * Everything the player did **not** fly survives, and the starter kit —
+ * `hull-1`, plus a legacy war's resolved starter weapon
+ * (`resolveStarterWeaponId`) — is never removed, so a battle can never
  * soft-lock the fleet (AH-0MVZJ6V1J001DA9D: an empty loadout is a legal
  * deployment).
  *
@@ -2016,8 +2017,9 @@ export function consumeDeployedShip(
   if (hullId.length > 0 && hullId !== STARTER_HULL_ID) hullIds.add(hullId);
 
   const weaponIds = new Set<string>();
-  // The war's own starter (the legacy `spread` or the seed's draw) is the
-  // zero-cost floor of every fleet: it survives even when the player flew it.
+  // A legacy war's recorded starter (resolved through `resolveStarterWeaponId`)
+  // is the zero-cost floor of the fleet: it survives even when the player flew
+  // it. A fresh war owns no catalogue weapon, so this is inert for one.
   const protectedStarter = resolveStarterWeaponId(hangar);
   for (const id of ship?.startingWeapons ?? []) {
     if (typeof id !== 'string') continue;
@@ -2044,7 +2046,8 @@ export function consumeDeployedShip(
   // The bought permanent level rows are deliberately untouched: a battle spends
   // ownership, never the mineral investment, so a re-buy restores the level.
 
-  // The next sortie starts from the free starter kit until the player refits.
+  // The next sortie starts from the starter kit (basic hull, empty loadout)
+  // until the player refits.
   next.activeHull = STARTER_HULL_ID;
   next.activeLoadout = { startingWeapons: [], modifiers: [] };
   return next;

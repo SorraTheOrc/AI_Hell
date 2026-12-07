@@ -78,9 +78,9 @@ export interface HangarPowerUpLevelRow {
  * same amount and an equip→unequip round trip is price-neutral (no money
  * printing).
  *
- * Only **explicitly paid** builds appear here. The free starter, a
- * plan-included first build and a hex-granted build cost nothing, so they get
- * no row and unequipping them refunds `0`. A paid row is dropped when its
+ * Only **explicitly paid** builds appear here. A plan-included first build and
+ * a hex-granted build cost nothing, so they get no row and unequipping them
+ * refunds `0` (a legacy starter likewise refunds `0`). A paid row is dropped when its
  * build is scrapped (`unequipWeapon`) or spent (`consumeDeployedShip`), so the
  * list only ever describes builds the fleet still owns.
  */
@@ -192,8 +192,8 @@ export interface SavedShipBuild {
  * with, so it is also what consumption removes on win or loss. It is a
  * structural record (not a class) because it crosses the pure core/scene seam:
  * `PlayScene`, the gym's `captureHex` and the capture cycle all pass the same
- * shape. The free starter hull and starter weapon are always owned and are
- * never removed, however they appear here.
+ * shape. The starter hull is always owned, and a legacy war's resolved starter
+ * weapon is protected, so neither is ever removed however it appears here.
  */
 export interface DeployedShip {
   /** The hull that flew (the hangar's resolved `activeHull`). */
