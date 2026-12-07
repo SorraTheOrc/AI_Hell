@@ -160,6 +160,7 @@ import {
   runFrontierTick,
   type FrontierTickRecord,
   type HangarAssaultResolution,
+  type ReinforcedHexRecord,
   type WeakenedHexRecord,
 } from '../../core/hangarWar/hexDefence';
 import {
@@ -307,6 +308,14 @@ export interface GymTickResult {
    * value. The figures are the shipped `weakenedAggression` rule's own.
    */
   readonly weakenedHex?: WeakenedHexRecord;
+  /**
+   * The enemy hex the failed-attack transfer reinforced this tick
+   * (AH-0MXCHFD8W008IS7A), or absent when no failed attack was declared or no
+   * eligible unheld receiver could accept the point. The receiver is chosen by
+   * the shipped `selectReinforcedHex` helper, so the control surface matches
+   * the game's own rule.
+   */
+  readonly reinforcedHex?: ReinforcedHexRecord;
 }
 
 /** Detached copy, so rendering/control-surface work never mutates caller data. */
@@ -703,6 +712,17 @@ export class GymHexWar extends Phaser.Scene {
   }
 
   /**
+   * The failed-attack reinforcement announcement the current view carries
+   * (`HEX REINFORCED: <hex> AGG <from> → <to>`), or `null` when no transfer
+   * fired (AH-0MXCHFD8W008IS7A). Read from the shipped tick record's own
+   * `reinforcedHex` through the shared map model, so the gym and the game draw
+   * the same line from the same figures.
+   */
+  getReinforcedLine(): string | null {
+    return this.view?.model.reinforcedLine ?? null;
+  }
+
+  /**
    * The resolved ring-end hangar assault the current view announces (a
    * detached copy), or `null` for an ordinary ring landing. Never persisted.
    */
@@ -1002,6 +1022,9 @@ export class GymHexWar extends Phaser.Scene {
         ...(applied.weakenedHex === undefined
           ? {}
           : { weakenedHex: applied.weakenedHex }),
+        ...(applied.reinforcedHex === undefined
+          ? {}
+          : { reinforcedHex: applied.reinforcedHex }),
       });
     }
 

@@ -808,6 +808,50 @@ describe('GymHexWar', () => {
     expect(scene.getMapModel()!.weakenedLine).toBeNull();
   });
 
+  it('renders the shipped HEX REINFORCED line and reports the reinforced hex (AH-0MXCHFD8W008IS7A)', async () => {
+    const scene = await bootHexWar();
+    scene.setFailedAttackHex('hex-r1-1');
+
+    // The rendered record is the shipped tick's own record for the declaration.
+    const direct = runFrontierTick(scene.getPayload(), {
+      clock: frontierClockFor(scene.getPayload()),
+      failedAttackHexId: 'hex-r1-1',
+    });
+    const reinforced = direct.record.reinforcedHex;
+    expect(reinforced).toBeDefined();
+    expect(scene.getTickRecord()).toEqual(direct.record);
+
+    const line = `HEX REINFORCED: ${reinforced!.hexId} AGG ${reinforced!.from} → ${reinforced!.to}`;
+    expect(scene.getReinforcedLine()).toBe(line);
+    expect(scene.getMapModel()!.reinforcedLine).toBe(line);
+    expect(scene.getDefenceReport().reinforcedLine).toBe(line);
+    // … and the shared renderer draws the copied line in LAST SORTIE.
+    expect(
+      scene.children.list.some(
+        (child) =>
+          child instanceof Phaser.GameObjects.Text && child.text === line,
+      ),
+    ).toBe(true);
+
+    // Clearing the declaration removes the line (previous behaviour).
+    scene.setFailedAttackHex(null);
+    expect(scene.getMapModel()!.reinforcedLine).toBeNull();
+
+    // The control surface's harness tick applies the same shipped selection
+    // helper: the receiver is an unheld hex other than the attacked one. This
+    // boots a fresh scene, so it must come after the first scene's assertions.
+    const declared = await bootHexWar();
+    declared.setFailedAttackHex('hex-r1-1');
+    const [result] = declared.tick(1);
+    expect(result.reinforcedHex).toBeDefined();
+    expect(result.reinforcedHex!.hexId).not.toBe('hex-r1-1');
+    expect(
+      declared.getPayload().ring.hexes.find(
+        (hex) => hex.id === result.reinforcedHex!.hexId,
+      )!.held,
+    ).toBe(false);
+  });
+
   it('caps the declared hex on the tick() double through the shipped rule (AH-0MX2J41Z6007R2HR)', async () => {
     const payload = oneHexPayload({
       ...UNHELD_HEX,

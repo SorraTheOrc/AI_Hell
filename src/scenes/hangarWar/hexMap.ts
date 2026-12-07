@@ -335,22 +335,26 @@ const SECTION_COLUMN_WIDTH = 241;
  * The panel is sized **from this budget**, so a longer line or a shorter panel
  * fails the budget test instead of bleeding out of the frame.
  *
- * The deployment-outcome block is **one slot with two possible lines**: the
- * failed-attack `HEX WEAKENED` line (up to two visual lines — a wide hex id or
- * a two-digit aggression can wrap, AH-0MX2J3W6Z001X5NG) and the defusal
+ * The deployment-outcome block is **one slot with up to two loss lines or one
+ * win line**: the failed-attack `HEX WEAKENED` line (up to two visual lines — a
+ * wide hex id or a two-digit aggression can wrap, AH-0MX2J3W6Z001X5NG), its
+ * sibling `HEX REINFORCED` line (the point the loss moved onto the strategic
+ * enemy hex, also up to two — AH-0MXCHFD8W008IS7A) and the defusal
  * announcement (`DEFUSED: struck first at <origin> — the attack on <hex>
- * never launched`, up to three — AH-0MWR34Q6R002JZPP). They are mutually
- * exclusive by the shipped rules: a defusal needs a **winning** deployment and
- * a weakened hex needs a **failed** one, and the tick withholds `weakenedHex`
- * for a won deployment. The slot is budgeted to the longer of the two, so the
- * panel's height does not grow for a line that can never share a landing with
- * the other.
+ * never launched`, up to three — AH-0MWR34Q6R002JZPP). A **loss** can draw the
+ * weakened and reinforced lines together (both describe the same failed
+ * sortie); a **win** draws the defusal line alone. They are mutually exclusive
+ * across the win/loss boundary by the shipped rules: a defusal needs a
+ * **winning** deployment, while a weakened/reinforced hex needs a **failed**
+ * one. The slot is budgeted to the larger of `2 + 2` (loss) and `3` (win), so
+ * the panel's height covers every landing without growing for a line that can
+ * never share it.
  */
 export const LAST_SORTIE_LINE_BUDGET: readonly SectionLineBudget[] = [
   { visualLines: 2, fontSizePx: 13, lineSpacing: 2, gap: 4 },
   { visualLines: 1, fontSizePx: 11, lineSpacing: 2, gap: 4 },
   { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 3, fontSizePx: 11, lineSpacing: 2, gap: 4 },
+  { visualLines: 4, fontSizePx: 11, lineSpacing: 2, gap: 4 },
   { visualLines: 1, fontSizePx: 10, lineSpacing: 2, gap: 2 },
   { visualLines: 7, fontSizePx: 11, lineSpacing: 2, gap: 0 },
 ];
@@ -378,10 +382,10 @@ export const LAST_SORTIE_HEIGHT = Math.ceil(
 export const HEX_MAP_SECTION_RECTS: Readonly<
   Record<HexMapSectionKey, HexMapSectionRect>
 > = {
-  'war-status': { x: 8, y: 8, width: SECTION_COLUMN_WIDTH, height: 140 },
+  'war-status': { x: 8, y: 8, width: SECTION_COLUMN_WIDTH, height: 128 },
   'last-sortie': {
     x: 8,
-    y: 154,
+    y: 138,
     width: SECTION_COLUMN_WIDTH,
     height: LAST_SORTIE_HEIGHT,
   },
@@ -869,6 +873,7 @@ function hasLastSortieNews(
     model.winBonusLine !== null ||
     model.hexIncomeLine !== null ||
     model.weakenedLine !== null ||
+    model.reinforcedLine !== null ||
     model.defusalLine !== null ||
     model.assaultLine !== null
   );
@@ -878,13 +883,14 @@ function hasLastSortieNews(
  * Draws the `last-sortie` section: the transient "what just happened" news.
  *
  * The deployment's run result, the banked win bonus, the banked held-hex income,
- * the deployment-outcome announcement (a weakened hex or a defused attack) and
- * the hangar-assault outcome are gathered here instead of arriving in three
+ * the deployment-outcome announcements (a weakened hex and the reinforced hex
+ * the loss strengthened, or a defused attack) and the hangar-assault outcome are
+ * gathered here instead of arriving in three
  * corners of the screen. The section renders **only** when the landing carries
  * at least one of them, so a later entry shows no empty headed box, and every
  * string is the model's own (`options.runLine`, `model.winBonusLine`,
- * `model.hexIncomeLine`, `model.weakenedLine`, `model.defusalLine`,
- * `model.assaultLine`), copied verbatim.
+ * `model.hexIncomeLine`, `model.weakenedLine`, `model.reinforcedLine`,
+ * `model.defusalLine`, `model.assaultLine`), copied verbatim.
  *
  * The panel's height comes from {@link LAST_SORTIE_LINE_BUDGET}
  * ({@link LAST_SORTIE_HEIGHT}), the worst case this function can draw — the
@@ -907,6 +913,7 @@ function renderLastSortieSection(
   const winBonusLine = model.winBonusLine;
   const hexIncomeLine = model.hexIncomeLine;
   const weakenedLine = model.weakenedLine;
+  const reinforcedLine = model.reinforcedLine;
   const defusalLine = model.defusalLine;
   const assaultLine = model.assaultLine;
   if (!hasLastSortieNews(model, options)) {
@@ -941,6 +948,7 @@ function renderLastSortieSection(
   if (winBonusLine !== null) addLine(winBonusLine, '11px', WON_COLOR, 4);
   if (hexIncomeLine !== null) addLine(hexIncomeLine, '11px', WON_COLOR, 4);
   if (weakenedLine !== null) addLine(weakenedLine, '11px', WON_COLOR, 4);
+  if (reinforcedLine !== null) addLine(reinforcedLine, '11px', WON_COLOR, 4);
   if (defusalLine !== null) addLine(defusalLine, '11px', WON_COLOR, 4);
   if (assaultLine === null) return null;
 

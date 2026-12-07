@@ -250,8 +250,15 @@ describe('applyFakeFrontierTick — failed-attack weakening (AH-0MX2J41Z6007R2HR
       attackTimeAggression: 5,
       aggression: weakenedAggression(5),
     });
-    // The cap is local: the other hex is exactly what the rise made it.
-    expect(c.aggression).toBe(2 + applied.event.aggressionRise);
+    // The lost point is moved onto the only unheld hex, chosen by the shipped
+    // `selectReinforcedHex` helper (AH-0MXCHFD8W008IS7A).
+    const before = 2 + applied.event.aggressionRise;
+    expect(c.aggression).toBe(before + 1);
+    expect(applied.reinforcedHex).toEqual({
+      hexId: 'c',
+      from: before,
+      to: before + 1,
+    });
   });
 
   it('leaves a hex already at aggression 0 at 0 and publishes nothing', () => {
@@ -264,6 +271,8 @@ describe('applyFakeFrontierTick — failed-attack weakening (AH-0MX2J41Z6007R2HR
 
     expect(applied.payload.ring.hexes[0].aggression).toBe(0);
     expect(applied.weakenedHex).toBeUndefined();
+    // No unheld hex remains to receive the point, so nothing is reinforced.
+    expect(applied.reinforcedHex).toBeUndefined();
   });
 
   it('is byte-identical to the previous behaviour for an omitted, null, empty or unknown id', () => {
@@ -282,6 +291,29 @@ describe('applyFakeFrontierTick — failed-attack weakening (AH-0MX2J41Z6007R2HR
       expect(applied.payload).toEqual(baseline.payload);
       expect(applied.event).toEqual(baseline.event);
       expect(applied.weakenedHex).toBeUndefined();
+      expect(applied.reinforcedHex).toBeUndefined();
     }
+  });
+
+  it('selects the receiver with the shipped helper, not a gym-local copy', () => {
+    // Three unheld hexes at identical (0,0) coordinates: every border count is
+    // 0, so the shipped tie-breaks pick the most aggressive, then the lowest id.
+    const input = makePayload([
+      heldHex('a', 99, 5),
+      lostHex('b', 3),
+      lostHex('c', 7),
+      lostHex('d', 7),
+    ]);
+    const applied = applyFakeFrontierTick(
+      input,
+      createFakeFrontierClock(0x9999),
+      { failedAttackHexId: 'a' },
+    );
+
+    // 'c' and 'd' tie on aggression; 'c' wins on ascending id.
+    expect(applied.reinforcedHex?.hexId).toBe('c');
+    expect(applied.reinforcedHex?.to).toBe(
+      applied.payload.ring.hexes.find((hex) => hex.id === 'c')!.aggression,
+    );
   });
 });

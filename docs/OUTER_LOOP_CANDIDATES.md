@@ -909,10 +909,17 @@ hangar survives — that is what winning this hell looks like.
   a lost sortie caps the hex it attacked at `max(0, attackTimeAggression − 1)`
   for the following tick — never below the campaign-level floor `0`, because a
   hex already at `0` cannot be weakened — and the landing map announces it as
-  `HEX WEAKENED: <hex> AGG <from> → <to>`. It is a next-tick reading, not
-  persisted attrition: the cap rebalances no other hex, so that one tick's ring
-  total sits below the strength-derived budget by the cap's drop, and the next
-  redistribution restores the ring's strength-derived budget.
+  `HEX WEAKENED: <hex> AGG <from> → <to>`. The lost point is then **moved, not
+  lost** (AH-0MXCHFD8W008IS7A): it goes onto the unheld enemy hex with the most
+  edges bordering player-held hexes (ties by highest aggression, then ascending
+  hex id, through the shared `selectReinforcedHex` helper — exactly one point,
+  no RNG draw and no wall clock), and the map announces it beside the weakening
+  as `HEX REINFORCED: <hex> AGG <from> → <to>`. Above the floor the transfer
+  conserves the ring's total; a hex already at the floor `0` still reinforces
+  the receiver, so that one tick's ring total rises by one, and the next
+  redistribution restores the ring's strength-derived budget. It is a next-tick
+  reading, not persisted attrition — a won deployment, a notional attack, an
+  abandoned run and no eligible receiver all carry no transfer.
 - **Regression is possible and intended:** the frontier can **retake** a hex
   between runs, unless the player goes to the attacking neighbour and defeats
   it. Progress can therefore go backwards — the risk the ring creates — but the
@@ -925,7 +932,7 @@ hangar survives — that is what winning this hell looks like.
 | **Hangar (Candidate B)** | Salvage spend; the two-panel **plan → equip → upgrade** model: buy a weapon/power-up **plan** once (minerals + cores, includes its first build), **equip/build** a plan-owned weapon for each sortie at **50 % of the plan's mineral price**, and **upgrade** the plan permanently with minerals only; unlock tree (hulls, modifiers, power-ups) and active loadout | Medium |
 | **Salvage banking (Candidate B)** | Convert run rewards to a persistent balance at checkpoint moments; unbanked is lost on death | Small–Medium |
 | **Hex ring map** | A hex grid whose first **ring** (6 hexes) surrounds the hangar; ring-by-ring growth for later expansions | Small–Medium — data + a map screen + a ring generator |
-| **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
+| **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` — and **moves the lost point onto the unheld enemy hex with the most edges bordering player-held hexes** (ties by highest aggression then ascending id, exactly one point, no RNG), announced as `HEX REINFORCED: <hex> AGG <from> → <to>` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
 | **Defending bot assignment** | Leave a hull plus a **bot** in a hex; its **defence rating** carries the run's permanent upgrades at capture time — the hull rating plus the snapshot's contribution under the one formula `3 × armour + 2 × firepower + 2 × systems` (shipped weights) — never from a live battle | Small |
 | **Algorithmic defence resolution** | A taken hex falls or holds by comparing stored numbers (defender rating vs. attacking force × aggression) — **no simulated battle** | Small — a pure resolver |
 | **Ring-end hangar assault** | Capturing a ring's final hex resolves the AI's massed counter-attack from stored numbers (held-ring defender sum vs. the ring's aggression mass scaled by the same multiplier and jitter); a repel wins the ring, a fall resets the campaign — **no simulated battle** | Small — a second pure resolver over the same stored numbers |

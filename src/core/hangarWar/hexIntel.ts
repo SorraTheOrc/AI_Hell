@@ -678,6 +678,17 @@ export interface HexMapModel {
    */
   readonly weakenedLine: string | null;
   /**
+   * The failed-attack reinforcement announcement
+   * (`HEX REINFORCED: <hex> AGG <from> → <to>`) this landing carries, copied
+   * straight from the report model's own `reinforcedLine`; `null` when no
+   * transfer fired. The sibling of {@link weakenedLine} (AH-0MXCHFD8W008IS7A):
+   * the point a lost sortie takes off the attacked hex is moved onto the unheld
+   * enemy hex bordering the most player-held hexes, selected by the shared
+   * `selectReinforcedHex` helper — no RNG draw and no wall-clock read, so the
+   * seeded stream and every replay are unchanged.
+   */
+  readonly reinforcedLine: string | null;
+  /**
    * The defusal announcement (`DEFUSED: struck first at <originId> — the
    * attack on <hexId> never launched`) this landing carries, copied straight
    * from the report model's own `defusalLine`; `null` when nothing was defused.
@@ -815,6 +826,7 @@ interface HexMapAttackOverlay {
   readonly winBonusLine: string | null;
   readonly hexIncomeLine: string | null;
   readonly weakenedLine: string | null;
+  readonly reinforcedLine: string | null;
   readonly defusalLine: string | null;
 }
 
@@ -877,6 +889,7 @@ function buildAttackOverlay(
     winBonusLine: report.winBonusLine,
     hexIncomeLine: report.hexIncomeLine,
     weakenedLine: report.weakenedLine,
+    reinforcedLine: report.reinforcedLine,
     defusalLine: report.defusalLine,
   };
 }
@@ -1432,6 +1445,7 @@ export function buildHexMapModel(
     winBonusLine,
     hexIncomeLine,
     weakenedLine,
+    reinforcedLine,
     defusalLine,
   } = buildAttackOverlay(
     payload,
@@ -1475,6 +1489,7 @@ export function buildHexMapModel(
     winBonusLine,
     hexIncomeLine,
     weakenedLine,
+    reinforcedLine,
     defusalLine,
     specialOffer,
     ringWon,

@@ -1188,6 +1188,36 @@ describe('hex map model — the weakened hex line (AH-0MX2J3W6Z001X5NG)', () => 
   });
 });
 
+describe('hex map model — the reinforced hex line (AH-0MXCHFD8W008IS7A)', () => {
+  it("copies the report's reinforced line onto the map model verbatim", () => {
+    const model = buildAttackModel(
+      attackPayload(),
+      recordWith([recordAttack()], {
+        reinforcedHex: { hexId: 'hex-frontier', from: 4, to: 5 },
+      }),
+    );
+
+    expect(model.reinforcedLine).toBe(
+      'HEX REINFORCED: hex-frontier AGG 4 → 5',
+    );
+  });
+
+  it('carries no line when no transfer fired', () => {
+    const model = buildAttackModel(
+      attackPayload(),
+      recordWith([recordAttack()]),
+    );
+
+    expect(model.reinforcedLine).toBeNull();
+  });
+
+  it('is absent on a map entered without a tick record', () => {
+    const model = buildAttackModel(attackPayload());
+
+    expect(model.reinforcedLine).toBeNull();
+  });
+});
+
 describe('hex map model — the defusal announcement (AH-0MWR34Q6R002JZPP)', () => {
   it("copies the report's defusal line onto the map model verbatim", () => {
     const model = buildAttackModel(

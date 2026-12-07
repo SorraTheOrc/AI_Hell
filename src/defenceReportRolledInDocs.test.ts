@@ -224,6 +224,50 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(GYM_PARITY).toContain('HEX WEAKENED: <hex> AGG <from> → <to>');
   });
 
+  it('README lists the strategic reinforcement line in the LAST SORTIE news', () => {
+    expect(README).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+  });
+
+  it('GDD §8.2 records the strategic reinforcement rule (selection, transfer, floor)', () => {
+    const section = gddFrontierTickSection();
+    expect(section.trim().length).toBeGreaterThan(0);
+    // The receiver rule: most player-facing borders, tie-breaks by aggression/id.
+    expect(section).toMatch(/most edges bordering player-held hexes/i);
+    expect(section).toMatch(/highest aggression/i);
+    expect(section).toMatch(/ascending hex id/i);
+    // The shared helper, the fixed one-point transfer and the Q3 = B floor case.
+    expect(section).toContain('selectReinforcedHex');
+    expect(section).toMatch(/exactly one point/i);
+    expect(section).toMatch(/receiver still gains one/i);
+    // No RNG / wall clock keeps the seeded stream and every replay exact.
+    expect(section).toMatch(/no RNG/i);
+    expect(section).toMatch(/no wall clock/i);
+    // The announcement line is named.
+    expect(section).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+  });
+
+  it('GDD §8.2 documents the HEX REINFORCED news line on the rolled-in report', () => {
+    const section = gddDefenceReportSection();
+    expect(section).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+  });
+
+  it('OUTER_LOOP Candidate D *States* records the shipped reinforcement rule', () => {
+    const states = candidateDStatesSection();
+    expect(states.trim().length).toBeGreaterThan(0);
+    expect(states).toContain('selectReinforcedHex');
+    expect(states).toMatch(/most\s+edges bordering player-held hexes/i);
+    expect(states).toMatch(/exactly one point/i);
+    expect(states).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+    expect(states).toMatch(/restores the ring's strength-derived budget/i);
+  });
+
+  it('GYM_PARITY records the strategic reinforcement rule and line', () => {
+    expect(GYM_PARITY).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+    expect(GYM_PARITY).toContain('selectReinforcedHex');
+    expect(GYM_PARITY).toMatch(/most edges bordering player-held hexes/i);
+    expect(GYM_PARITY).toMatch(/exactly one point/i);
+  });
+
   it('gameplay-capture documents two Hangar War capture targets and the map landing', () => {
     expect(GAMEPLAY_CAPTURE).toMatch(/The two screens are registered in/);
     // The map is named as the post-deployment capture surface.

@@ -18,6 +18,20 @@
  * **exactly one** violation record naming the rule and every offending hex, so
  * a test can assert on the rule rather than a formatted string.
  *
+ * ## The failed-attack departure (AH-0MXCHFD8W008IS7A)
+ *
+ * A tick told that a **lost** sortie attacked a hex moves the point that loss
+ * takes off that hex onto another enemy hex (the strategic reinforcement).
+ * Above the floor that transfer conserves the ring's total, but at the
+ * campaign-level floor (`0`) nothing can be taken off the attacked hex while
+ * the receiver still gains one (producer answer Q3 = B), so for that single tick
+ * the ring's total is **one above** its strength-derived budget. That is a
+ * deliberate, recorded departure, not an invariant violation: tests scope the
+ * `conservation` check to ticks with no failed attack (or assert the `budget + 1`
+ * total explicitly) and rely on the next tick's redistribution restoring the
+ * budget. The checker itself stays strict — it is the caller's rules that are
+ * scoped.
+ *
  * Purity: the checker never throws, never mutates and reads no clock or
  * storage — corrupt input is reported, never coerced silently.
  *

@@ -52,6 +52,7 @@ import {
   resolveHangarAssault,
   ringAggressionBudget,
   runFrontierTick,
+  selectReinforcedHex,
   weakenedAggression,
   type FrontierTickOptions,
   type FrontierTickRecord,
@@ -2039,9 +2040,23 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
       attackTimeAggression: attackTime,
       aggression: attackTime - 1,
     });
-    // Every other hex is exactly what the clock shipped: the cap is local.
+    // The lost point is **moved** onto the strategic enemy hex, never lost: the
+    // attacked hex ends at its cap and exactly one other hex gains the point.
+    const receiver = selectReinforcedHex(
+      baseline.payload.ring.hexes,
+      target!.id,
+    );
+    expect(receiver).not.toBeNull();
+    expect(hexOf(next, receiver!.id).aggression).toBe(receiver!.aggression + 1);
+    expect(record.reinforcedHex).toEqual({
+      hexId: receiver!.id,
+      from: receiver!.aggression,
+      to: receiver!.aggression + 1,
+    });
+    // Every other hex is exactly what the clock shipped: only the attacked and
+    // reinforced hexes move because of the failed-attack rule.
     for (const hex of baseline.payload.ring.hexes) {
-      if (hex.id === target!.id) continue;
+      if (hex.id === target!.id || hex.id === receiver!.id) continue;
       expect(hexOf(next, hex.id).aggression).toBe(hex.aggression);
     }
     // The published delta spans the whole pre-tick → post-tick movement, so the
@@ -2052,11 +2067,16 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
       to: attackTime - 1,
       delta: -1,
     });
-    expect(record.rose).toBe(baseline.record.rose);
-    expect(record.fell).toBe(baseline.record.fell + 1);
-    // The ring sits exactly one point under the budget for this one tick ...
+    expect(record.rose).toBe(
+      record.deltas.filter((delta) => delta.delta > 0).length,
+    );
+    expect(record.fell).toBe(
+      record.deltas.filter((delta) => delta.delta < 0).length,
+    );
+    // The transfer conserves the ring's total above the floor: the cap's point
+    // is the reinforced hex's gain.
     expect(ringAggressionTotal(aggressionMapOf(next))).toBe(
-      ringAggressionTotal(aggressionMapOf(baseline.payload)) - 1,
+      ringAggressionTotal(aggressionMapOf(baseline.payload)),
     );
     expect(baseline.record.aggressionBudget).toBe(
       ringAggressionTotal(aggressionMapOf(baseline.payload)),
@@ -2104,34 +2124,63 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
       attackTimeAggression: attackTimeOf(raised!.id),
       aggression: cappedValue,
     });
-    // ... and no other hex moves because of the cap.
+    // ... and one other hex — the strategic receiver — gains the lost point.
+    const raisedReceiver = selectReinforcedHex(
+      baseline.payload.ring.hexes,
+      raised!.id,
+    );
+    expect(raisedReceiver).not.toBeNull();
     for (const hex of baseline.payload.ring.hexes) {
-      if (hex.id === raised!.id) continue;
+      if (hex.id === raised!.id || hex.id === raisedReceiver!.id) continue;
       expect(hexOf(capped.payload, hex.id).aggression).toBe(postOf(hex.id));
     }
+    expect(hexOf(capped.payload, raisedReceiver!.id).aggression).toBe(
+      raisedReceiver!.aggression + 1,
+    );
 
-    // The cap rebalances nobody, so the ring ends this tick below the
-    // strength-derived budget by exactly its drop — one point plus every point
-    // the redistribution had just moved onto the hex, hence more than one here.
+    // The cap's drop is greater than one when the clock had raised the hex; the
+    // transfer moves exactly one point, so the ring ends `lost − 1` below the
+    // budget this tick (the accepted failed-attack departure).
     const lost = postOf(raised!.id) - cappedValue;
     expect(lost).toBeGreaterThanOrEqual(2);
     const cappedTotal = ringAggressionTotal(aggressionMapOf(capped.payload));
     expect(cappedTotal).toBe(
-      ringAggressionTotal(aggressionMapOf(baseline.payload)) - lost,
+      ringAggressionTotal(aggressionMapOf(baseline.payload)) - lost + 1,
     );
     expect(cappedTotal).toBeLessThanOrEqual(capped.record.aggressionBudget);
 
-    // A hex the clock already took further down is never raised back up.
+    // A hex the clock already took further down is never raised back up, but the
+    // loss still reinforces the strategic receiver (the trade-off rule).
     expect(postOf(lowered!.id)).toBeLessThanOrEqual(
       Math.max(0, attackTimeOf(lowered!.id) - 1),
+    );
+    const loweredReceiver = selectReinforcedHex(
+      baseline.payload.ring.hexes,
+      lowered!.id,
     );
     const untouched = runFrontierTick(payload, {
       clock,
       tuning,
       failedAttackHexId: lowered!.id,
     });
-    expect(untouched.payload).toEqual(baseline.payload);
-    expect(untouched.record).toEqual(baseline.record);
+    expect(hexOf(untouched.payload, lowered!.id).aggression).toBe(
+      postOf(lowered!.id),
+    );
+    expect(untouched.record.weakenedHex).toBeUndefined();
+    if (loweredReceiver !== null) {
+      expect(hexOf(untouched.payload, loweredReceiver.id).aggression).toBe(
+        loweredReceiver.aggression + 1,
+      );
+      expect(untouched.record.reinforcedHex).toEqual({
+        hexId: loweredReceiver.id,
+        from: loweredReceiver.aggression,
+        to: loweredReceiver.aggression + 1,
+      });
+    }
+    for (const hex of baseline.payload.ring.hexes) {
+      if (hex.id === lowered!.id || hex.id === loweredReceiver?.id) continue;
+      expect(hexOf(untouched.payload, hex.id).aggression).toBe(postOf(hex.id));
+    }
 
     // ... and the following tick's redistribution restores the budget as shipped.
     const restored = runFrontierTick(capped.payload, {
@@ -2166,8 +2215,23 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
     expect(record.weakenedHex).toBeUndefined();
     // Net zero movement: no delta entry (so no `fall` for the floor hex).
     expect(record.deltas.some((delta) => delta.hexId === zeroId)).toBe(false);
+    // The floor hex could not be weakened, yet the loss still reinforces the
+    // strategic receiver (producer answer Q3 = B).
+    const receiver = selectReinforcedHex(
+      baseline.payload.ring.hexes,
+      zeroId,
+    );
+    expect(receiver).not.toBeNull();
+    expect(record.reinforcedHex).toEqual({
+      hexId: receiver!.id,
+      from: receiver!.aggression,
+      to: receiver!.aggression + 1,
+    });
+    expect(hexOf(next, receiver!.id).aggression).toBe(
+      receiver!.aggression + 1,
+    );
     for (const hex of baseline.payload.ring.hexes) {
-      if (hex.id === zeroId) continue;
+      if (hex.id === zeroId || hex.id === receiver!.id) continue;
       expect(hexOf(next, hex.id).aggression).toBe(hex.aggression);
     }
   });
@@ -2204,9 +2268,13 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
 
     const baseline = runFrontierTick(payload, { clock, tuning });
     expect(baseline.record.attacks).toHaveLength(1);
-    // Weakening the hex the AI did not attack leaves every seeded draw intact:
-    // same target, same origin, same jitter, same force and same outcome.
-    const attackedId = baseline.record.attacks[0].hexId;
+    // Weakening the hex the AI did not attack adds no seeded draw: the same
+    // target is picked from the same stream and the same jitter is applied. The
+    // origin/force may differ only because the transfer moved aggression onto an
+    // unheld neighbour, which the deterministic origin selection legitimately
+    // reads — no extra draw was consumed to make that choice.
+    const baseAttack = baseline.record.attacks[0];
+    const attackedId = baseAttack.hexId;
     const otherId = heldIds.find((id) => id !== attackedId)!;
     const weakened = runFrontierTick(payload, {
       clock,
@@ -2214,7 +2282,11 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
       failedAttackHexId: otherId,
     });
 
-    expect(weakened.record.attacks).toEqual(baseline.record.attacks);
+    expect(weakened.record.attacks).toHaveLength(1);
+    expect(weakened.record.attacks[0].hexId).toBe(baseAttack.hexId);
+    expect(weakened.record.attacks[0].jitterPercent).toBe(
+      baseAttack.jitterPercent,
+    );
     expect(weakened.record.weakenedHex?.hexId).toBe(otherId);
     expect(hexOf(weakened.payload, otherId).aggression).toBe(
       hexOf(baseline.payload, otherId).aggression - 1,
@@ -2236,6 +2308,288 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
     const before = JSON.stringify(payload);
     runFrontierTick(payload, { failedAttackHexId: RING_ONE_IDS[5] });
     expect(JSON.stringify(payload)).toBe(before);
+  });
+});
+
+/**
+ * Strategic failed-attack reinforcement (AH-0MXCHFD8W008IS7A).
+ *
+ * A lost sortie no longer just weakens a hex: the aggression it takes off the
+ * attacked hex is **moved** onto the enemy hex that most directly threatens the
+ * player's holdings (producer Q1: most player-facing borders, ties by highest
+ * aggression then ascending id). The selection is a pure, exported helper so
+ * the game, the report and the `GymHexWar` harness double apply one rule.
+ * Ring 1's hexes form a six-hex cycle, so a hex has exactly two same-ring
+ * neighbours — the geometry the held-border counts below rely on.
+ */
+describe('selectReinforcedHex — the strategic receiver (AH-0MXCHFD8W008IS7A)', () => {
+  /** Marks `id` held (the player's territory). */
+  function holdHex(hexes: HexState[], id: string): void {
+    const hex = hexes.find((candidate) => candidate.id === id);
+    if (!hex) throw new Error(`no hex ${id}`);
+    hex.held = true;
+  }
+
+  it('chooses the unheld hex bordering the most player-held hexes', () => {
+    const hexes = ringOne();
+    // hex-r1-1 and hex-r1-3 are held, so only hex-r1-2 touches two player
+    // hexes — even though it is the ring's least aggressive hex.
+    holdHex(hexes, RING_ONE_IDS[0]);
+    holdHex(hexes, RING_ONE_IDS[2]);
+    const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[3]);
+    expect(receiver?.id).toBe(RING_ONE_IDS[1]);
+  });
+
+  it('breaks a border tie by highest aggression', () => {
+    const hexes = ringOne();
+    holdHex(hexes, RING_ONE_IDS[0]);
+    // Attacking hex-r1-3 leaves hex-r1-2 and hex-r1-6 each bordering one held
+    // hex; hex-r1-6 is the more aggressive, so it wins.
+    const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[2]);
+    expect(receiver?.id).toBe(RING_ONE_IDS[5]);
+  });
+
+  it('breaks a full tie by ascending hex id', () => {
+    const hexes = ringOne();
+    holdHex(hexes, RING_ONE_IDS[0]);
+    // Give the two one-border candidates the same aggression: the lower id wins.
+    setAggression(hexes, RING_ONE_IDS[1], 5);
+    setAggression(hexes, RING_ONE_IDS[5], 5);
+    const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[2]);
+    expect(receiver?.id).toBe(RING_ONE_IDS[1]);
+  });
+
+  it('never selects the attacked hex', () => {
+    const hexes = ringOne();
+    // hex-r1-6 is the most aggressive hex; excluding it must pick the next one.
+    const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[5]);
+    expect(receiver?.id).not.toBe(RING_ONE_IDS[5]);
+    expect(receiver?.id).toBe(RING_ONE_IDS[4]);
+  });
+
+  it('only ever reinforces an unheld hex', () => {
+    const hexes = ringOne();
+    for (const id of RING_ONE_IDS.slice(0, 4)) holdHex(hexes, id);
+    // Only hex-r1-5 and hex-r1-6 are unheld; attacking r1-5 must reinforce r1-6.
+    const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[4]);
+    expect(receiver?.id).toBe(RING_ONE_IDS[5]);
+    expect(receiver?.held).not.toBe(true);
+  });
+
+  it('skips a receiver already at maxAggression', () => {
+    const hexes = ringOne();
+    holdHex(hexes, RING_ONE_IDS[0]);
+    holdHex(hexes, RING_ONE_IDS[2]);
+    // The two-border hex cannot accept the point, so the next-best wins.
+    setAggression(hexes, RING_ONE_IDS[1], DEFAULT_FRONTIER_TUNING.maxAggression);
+    const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[4]);
+    expect(receiver?.id).toBe(RING_ONE_IDS[5]);
+  });
+
+  it('returns null when no eligible receiver can accept the point', () => {
+    const hexes = ringOne();
+    for (const hex of hexes) {
+      hex.aggression = DEFAULT_FRONTIER_TUNING.maxAggression;
+    }
+    expect(selectReinforcedHex(hexes, RING_ONE_IDS[0])).toBeNull();
+
+    // Every other hex held likewise leaves no unheld candidate.
+    const allHeld = ringOne();
+    for (const id of RING_ONE_IDS.slice(1)) {
+      const hex = allHeld.find((candidate) => candidate.id === id)!;
+      hex.held = true;
+    }
+    expect(selectReinforcedHex(allHeld, RING_ONE_IDS[0])).toBeNull();
+  });
+
+  it('is deterministic for a reordered ring (no RNG, no wall clock)', () => {
+    const hexes = ringOne();
+    holdHex(hexes, RING_ONE_IDS[0]);
+    setAggression(hexes, RING_ONE_IDS[1], 5);
+    setAggression(hexes, RING_ONE_IDS[5], 5);
+    const first = selectReinforcedHex(hexes, RING_ONE_IDS[2]);
+    const reordered = selectReinforcedHex(
+      [...hexes].reverse(),
+      RING_ONE_IDS[2],
+    );
+    expect(first?.id).toBe(reordered?.id);
+    expect(selectReinforcedHex(hexes, RING_ONE_IDS[2])?.id).toBe(first?.id);
+  });
+});
+
+describe('runFrontierTick — the failed-attack transfer (AH-0MXCHFD8W008IS7A)', () => {
+  /** No AI attack, no redistribution cap: only the failed-attack rule moves. */
+  const STILL_TUNING: FrontierTuning = Object.freeze({
+    ...DEFAULT_FRONTIER_TUNING,
+    attackChancePercent: 0,
+    redistributionCap: 0,
+  });
+
+  /** `options` that keep the authored ring exactly at its base budget. */
+  const atBaseBudget = (payload: HangarWarPayload) => ({
+    clock: createFrontierClock(payload.seed, 0),
+    tuning: STILL_TUNING,
+    playerStrength: MINIMUM_PLAYER_STRENGTH,
+    beatableCeiling: DEFAULT_FRONTIER_TUNING.maxAggression,
+  });
+
+  it('moves the lost point onto the strategic hex and conserves the ring total', () => {
+    const payload = payloadWith(ringOne());
+    const options = atBaseBudget(payload);
+    const baseline = runFrontierTick(payload, options);
+    // The authored ring sits exactly at its base budget, so the clock moves
+    // nothing and the only movement is the failed-attack rule.
+    for (const hex of payload.ring.hexes) {
+      expect(hexOf(baseline.payload, hex.id).aggression).toBe(hex.aggression);
+    }
+
+    const attackedId = RING_ONE_IDS[2];
+    const attackTime = hexOf(payload, attackedId).aggression;
+    const { payload: next, record } = runFrontierTick(payload, {
+      ...options,
+      failedAttackHexId: attackedId,
+    });
+
+    expect(hexOf(next, attackedId).aggression).toBe(attackTime - 1);
+    const receiver = selectReinforcedHex(
+      baseline.payload.ring.hexes,
+      attackedId,
+    )!;
+    expect(record.reinforcedHex).toEqual({
+      hexId: receiver.id,
+      from: receiver.aggression,
+      to: receiver.aggression + 1,
+    });
+    expect(hexOf(next, receiver.id).aggression).toBe(receiver.aggression + 1);
+    expect(ringAggressionTotal(aggressionMapOf(next))).toBe(
+      ringAggressionTotal(aggressionMapOf(payload)),
+    );
+    // Both movements are truthful in `deltas`.
+    expect(record.deltas.find((delta) => delta.hexId === attackedId)).toEqual({
+      hexId: attackedId,
+      from: attackTime,
+      to: attackTime - 1,
+      delta: -1,
+    });
+    expect(
+      record.deltas.find((delta) => delta.hexId === receiver.id),
+    ).toEqual({
+      hexId: receiver.id,
+      from: receiver.aggression,
+      to: receiver.aggression + 1,
+      delta: 1,
+    });
+  });
+
+  it('reinforces the receiver even when the attacked hex is at the floor (Q3 = B)', () => {
+    const hexes = ringOne();
+    const attackedId = RING_ONE_IDS[2];
+    setAggression(hexes, attackedId, 0);
+    // Keep the authored budget exactly: the 3 points taken off the attacked hex
+    // are placed on hex-r1-6 (6 -> 9), so the clock still moves nothing.
+    setAggression(hexes, RING_ONE_IDS[5], DEFAULT_FRONTIER_TUNING.maxAggression);
+    const payload = payloadWith(hexes);
+    const options = atBaseBudget(payload);
+    const baseline = runFrontierTick(payload, options);
+
+    const { payload: next, record } = runFrontierTick(payload, {
+      ...options,
+      failedAttackHexId: attackedId,
+    });
+
+    // Nothing can be taken off a hex already at `0` ...
+    expect(hexOf(next, attackedId).aggression).toBe(0);
+    expect(record.weakenedHex).toBeUndefined();
+    // ... yet the loss still reinforces the most strategic eligible hex, and the
+    // ring total rises by exactly one for this tick.
+    const receiver = selectReinforcedHex(
+      baseline.payload.ring.hexes,
+      attackedId,
+    )!;
+    expect(record.reinforcedHex).toEqual({
+      hexId: receiver.id,
+      from: receiver.aggression,
+      to: receiver.aggression + 1,
+    });
+    expect(ringAggressionTotal(aggressionMapOf(next))).toBe(
+      ringAggressionTotal(aggressionMapOf(payload)) + 1,
+    );
+    expect(ringAggressionTotal(aggressionMapOf(next))).toBe(
+      baseline.record.aggressionBudget + 1,
+    );
+
+    // The next tick's redistribution restores the strength-derived budget.
+    const restored = runFrontierTick(next, {
+      ...options,
+      clock: advanceClock(options.clock, 1),
+    });
+    expect(ringAggressionTotal(aggressionMapOf(restored.payload))).toBe(
+      restored.record.aggressionBudget,
+    );
+  });
+
+  it('transfers nothing when no eligible receiver can accept the point', () => {
+    const hexes = ringOne();
+    for (const hex of hexes) {
+      hex.aggression = DEFAULT_FRONTIER_TUNING.maxAggression;
+    }
+    const payload = payloadWith(hexes);
+    // Size the budget to the maxed ring so the clock moves nothing.
+    const strength =
+      MINIMUM_PLAYER_STRENGTH +
+      (DEFAULT_FRONTIER_TUNING.maxAggression * hexes.length -
+        authoredRingBaseMass({ ringIndex: 1, hexes }));
+    const options = {
+      clock: createFrontierClock(payload.seed, 0),
+      tuning: STILL_TUNING,
+      playerStrength: strength,
+      beatableCeiling: DEFAULT_FRONTIER_TUNING.maxAggression,
+    };
+    const attackedId = RING_ONE_IDS[0];
+    const { payload: next, record } = runFrontierTick(payload, {
+      ...options,
+      failedAttackHexId: attackedId,
+    });
+
+    expect(record.reinforcedHex).toBeUndefined();
+    // The weakening itself still ships (the cap at one below attack time).
+    expect(record.weakenedHex).toEqual({
+      hexId: attackedId,
+      attackTimeAggression: DEFAULT_FRONTIER_TUNING.maxAggression,
+      aggression: DEFAULT_FRONTIER_TUNING.maxAggression - 1,
+    });
+    for (const hex of hexes) {
+      if (hex.id === attackedId) continue;
+      expect(hexOf(next, hex.id).aggression).toBe(hex.aggression);
+    }
+  });
+
+  it('omits the reinforcement record for an omitted, null, empty or unknown input', () => {
+    const payload = aggressionScenario(1);
+    const clock = createFrontierClock(payload.seed, 4);
+    const baseline = runFrontierTick(payload, { clock });
+
+    for (const value of [undefined, null, '', 'hex-r1-not-a-hex']) {
+      const tick = runFrontierTick(payload, {
+        clock,
+        failedAttackHexId: value as never,
+      });
+      expect(tick.payload).toEqual(baseline.payload);
+      expect(tick.record).toEqual(baseline.record);
+      expect(tick.record.reinforcedHex).toBeUndefined();
+    }
+  });
+
+  it('replays identically for the same payload, clock and failed-attack hex', () => {
+    const payload = aggressionScenario(1);
+    const clock = createFrontierClock(payload.seed, 5);
+    const options = {
+      clock,
+      failedAttackHexId: payload.ring.hexes[3].id,
+    } as const;
+    const first = runFrontierTick(payload, options);
+    expect(first.record.reinforcedHex).toBeDefined();
+    expect(runFrontierTick(payload, options)).toEqual(first);
   });
 });
 

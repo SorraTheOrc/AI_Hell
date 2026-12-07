@@ -4295,16 +4295,35 @@ a hex already at `0` stays at `0` and announces nothing, and the cap never
 a cap, not an assignment). The input is one more **transient per-tick
 argument** derived from the deployment (`failedAttackHexId`), consumed and never
 persisted, so there is **no new persistence-schema change**; `null`, omitted and
-an unknown id all reproduce today's payload and record byte-for-byte. No other
-hex moves — the cap rebalances nothing, so for that one tick the ring's total
-sits below its strength-derived budget by the cap's drop: one point, plus
-whatever points the redistribution had just moved onto the attacked hex — and
-**no RNG is drawn and no wall clock is read**, so the seeded stream (and every
-attack around it) is unchanged and a replay is exact. **Accepted approximation (assumption A1):** the weakening is a **next-tick reading**, not
-persisted attrition — a second tick with no failed sortie carries no cap, and
-the next redistribution restores the ring's strength-derived budget ("the
-defenders you killed are replaced"). Only the **defeat** path qualifies: a won
-deployment, a notional/AI attack and an abandoned run pass nothing.
+an unknown id all reproduce today's payload and record byte-for-byte. The cap
+itself rebalances nothing — it is the transfer below that deliberately moves the
+point — and **no RNG is drawn and no wall clock is read**, so the seeded stream
+(and every attack around it) is unchanged and a replay is exact.
+**Accepted approximation (assumption A1):** the weakening is a **next-tick
+reading**, not persisted attrition — a second tick with no failed sortie
+carries no cap, and the next redistribution
+restores the ring's strength-derived budget ("the defenders you killed are
+replaced"). Only the **defeat** path qualifies: a won deployment, a notional/AI
+attack and an abandoned run pass nothing.
+
+**The lost point is moved, not lost** (AH-0MXCHFD8W008IS7A) — a failed attack is
+a **trade-off**, not a free weakening. The point the cap takes off the attacked
+hex is moved onto **one other enemy hex in the same ring**, the one that most
+directly threatens the player's holdings: the unheld hex (never the attacked
+hex) with the **most edges bordering player-held hexes**, ties broken by
+**highest aggression** then **ascending hex id**. The choice is pure arithmetic
+over stored ids/aggression/held/coordinates through the shared
+`selectReinforcedHex` helper — **no RNG draw and no wall clock** — so the seeded
+stream and every replay are unchanged, and the game and the `GymHexWar` harness
+double call the same helper. **Exactly one point** moves (no tuning knob makes it
+variable), a receiver already at `maxAggression` is skipped, and when no eligible
+unheld hex can accept the point nothing is transferred (today's behaviour).
+Above the floor the cap's point is the transferred point, so a failure conserves
+the ring's total; at the floor `0` nothing can be taken off the attacked hex yet
+the receiver still gains one (producer answer Q3 = B), so that one tick's total
+rises by one and the next tick's redistribution restores the strength-derived
+budget. The map announces the gain as
+`HEX REINFORCED: <hex> AGG <from> → <to>` beside the weakened line.
 
 An attack is always launched from an **unheld neighbouring hex of the same
 ring**, and the record names it: that is the design's answerability rule, since
@@ -4384,6 +4403,13 @@ map renders it on its one integrated view without re-deriving a single figure:
   post-tick figures, so the player sees the retry is cheaper. A hex already at
   the floor `0` is never weakened and announces no `0 → 0` line, and the line
   appears only when the cap actually lowered the hex.
+- **The strategic reinforcement** (AH-0MXCHFD8W008IS7A): the point the loss took
+  off that hex is moved onto the unheld enemy hex bordering the most player-held
+  hexes, announced beside it as
+  `HEX REINFORCED: <hex> AGG <from> → <to>` from the tick's own figures. The line
+  is absent when no transfer fired (a win, a notional attack or no eligible
+  receiver), so a lost sortie reads as a trade-off — one target weaker, the most
+  dangerous frontier hex harder.
 - A **quiet tick** (a secured ring) draws no arrows and shows an explicit "no
   hex was attacked" line in the panel rather than an empty map beat, so the
   attract demo can never stall on it.

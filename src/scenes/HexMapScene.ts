@@ -785,6 +785,24 @@ export class HexMapScene extends Phaser.Scene {
   }
 
   /**
+   * The failed-attack reinforcement announcement this landing shows
+   * (`HEX REINFORCED: <hex> AGG <from> → <to>`), or `null` when no transfer
+   * fired. Read from the tick record's own `reinforcedHex` through the map
+   * model (AH-0MXCHFD8W008IS7A), so the map and the report cannot drift: a lost
+   * sortie reads as a strategic trade-off, not just a weaker target.
+   */
+  getReinforcedLine(): string | null {
+    return (
+      buildHexMapModel(this.payload, {
+        definitions: this.definitions,
+        record: this.record,
+        assault: this.assault,
+        winBonusMinerals: this.displayWinBonus(),
+      }).reinforcedLine
+    );
+  }
+
+  /**
    * The defusal announcement this landing shows
    * (`DEFUSED: struck first at <origin> — the attack on <hex> never launched`),
    * or `null` when nothing was defused. Read from the tick record's own

@@ -45,6 +45,16 @@
  * (or nothing when the cap changed no stored value). `null`/omitted/unknown ids
  * keep today's payload and event byte-for-byte.
  *
+ * ## The strategic reinforcement (AH-0MXCHFD8W008IS7A)
+ *
+ * The point a failed attack takes off the attacked hex is **moved** onto the
+ * enemy hex that most directly threatens the player's holdings. This double
+ * selects the receiver with the **shipped** `selectReinforcedHex` helper (never
+ * a gym-local copy) and publishes the applied result on `reinforcedHex` (or
+ * nothing when no eligible unheld receiver exists). The harness tick's rise is
+ * its own stand-in, but the selection rule, the tie-breaks, the excluded
+ * attacked hex and the `maxAggression` ceiling are the game's.
+ *
  * ## What is deterministic
  *
  * - **The clock** is `{ seed, tick }`; `advanceTicks(clock, n)` only increments
@@ -62,7 +72,9 @@ import { normaliseSeed } from '../rng';
 import { createHangarWarRng } from './rng';
 import {
   attackingNeighbour,
+  selectReinforcedHex,
   weakenedAggression,
+  type ReinforcedHexRecord,
   type WeakenedHexRecord,
 } from './hexDefence';
 import type { HangarWarPayload, HexState } from './types';
@@ -216,6 +228,14 @@ export interface AppliedFrontierTick {
    * {@link weakenedAggression} rule's own.
    */
   readonly weakenedHex?: WeakenedHexRecord;
+  /**
+   * The enemy hex the failed-attack transfer reinforced this tick, or absent
+   * when no {@link FakeFrontierTickOptions.failedAttackHexId} was supplied or
+   * no eligible unheld receiver could accept the point (AH-0MXCHFD8W008IS7A).
+   * The receiver is chosen by the **shipped** `selectReinforcedHex` helper, so
+   * the harness double owns no copy of the selection rule.
+   */
+  readonly reinforcedHex?: ReinforcedHexRecord;
 }
 
 /** Detached copy, so applying a tick can never mutate the caller's payload. */
@@ -261,6 +281,7 @@ export function applyFakeFrontierTick(
       ? options.failedAttackHexId
       : null;
   let weakenedHex: WeakenedHexRecord | undefined;
+  let reinforcedHex: ReinforcedHexRecord | undefined;
   if (failedAttackHexId !== null) {
     const attacked = next.ring.hexes.find(
       (hex) => hex.id === failedAttackHexId,
@@ -287,6 +308,22 @@ export function applyFakeFrontierTick(
           };
         }
       }
+
+      // The lost point is moved onto the strategic enemy hex (AH-0MXCHFD8W008IS7A):
+      // the receiver is chosen by the **shipped** `selectReinforcedHex` helper,
+      // never a gym-local copy, so the harness double and the game cannot drift.
+      const receiver = selectReinforcedHex(
+        next.ring.hexes,
+        attacked.id,
+      );
+      if (receiver !== null) {
+        const before = Number.isFinite(receiver.aggression)
+          ? Math.max(0, Math.trunc(receiver.aggression))
+          : 0;
+        const after = before + 1;
+        receiver.aggression = after;
+        reinforcedHex = { hexId: receiver.id, from: before, to: after };
+      }
     }
   }
 
@@ -309,5 +346,6 @@ export function applyFakeFrontierTick(
     clock: advanceTicks(clock, 1),
     event,
     ...(weakenedHex === undefined ? {} : { weakenedHex }),
+    ...(reinforcedHex === undefined ? {} : { reinforcedHex }),
   };
 }

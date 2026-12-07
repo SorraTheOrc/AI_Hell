@@ -326,6 +326,23 @@ export interface DefenceReportModel {
    */
   readonly weakenedLine: string | null;
   /**
+   * The failed-attack reinforcement announcement this tick publishes
+   * (`HEX REINFORCED: <hex> AGG <from> → <to>`), or `null` when no transfer
+   * fired.
+   *
+   * Built from the record's own {@link FrontierTickRecord.reinforcedHex}
+   * (AH-0MXCHFD8W008IS7A), so the map and the report cannot drift and no
+   * surface re-derives a figure — sibling to {@link weakenedLine}. The rule is
+   * the shared `selectReinforcedHex` transfer: the point a lost sortie takes off
+   * the attacked hex is moved onto the unheld enemy hex bordering the most
+   * player-held hexes (ties by highest aggression, then ascending id; exactly
+   * one point; floor-0 still reinforces, producer Q3 = B). Absent for a won
+   * deployment, a notional/AI attack, an unknown hex id, an omitted input and a
+   * tick with no eligible receiver, which keeps those ticks byte-identical to
+   * today.
+   */
+  readonly reinforcedLine: string | null;
+  /**
    * The defusal announcement this tick publishes
    * (`DEFUSED: struck first at <originId> — the attack on <hexId> never
    * launched`), or `null` when nothing was defused.
@@ -634,6 +651,17 @@ export function buildDefenceReport(
         weakened.attackTimeAggression,
       )} → ${toCount(weakened.aggression)}`
     : null;
+  // The failed-attack reinforcement (AH-0MXCHFD8W008IS7A): read straight from
+  // the record's own `reinforcedHex`, so the map and the report cannot drift and
+  // no surface re-derives the transfer. A record with no transfer carries no
+  // line, keeping a quiet tick, a win landing and a tick with no eligible
+  // receiver byte-identical.
+  const reinforced = record?.reinforcedHex;
+  const reinforcedLine = reinforced
+    ? `HEX REINFORCED: ${reinforced.hexId} AGG ${toCount(
+        reinforced.from,
+      )} → ${toCount(reinforced.to)}`
+    : null;
   // The pre-emptive counter-push (AH-0MWR34Q6R002JZPP, parent
   // AH-0MWL7P5T50030229): read straight from the record's own `defusals`, so a
   // cancelled attack is announced rather than silently dropped and no surface
@@ -740,6 +768,7 @@ export function buildDefenceReport(
     winBonusLine,
     hexIncomeLine,
     weakenedLine,
+    reinforcedLine,
     defusalLine,
     continueKey: DEFENCE_REPORT_CONTINUE_KEY,
     continueLabel: options.continueLabel ?? DEFENCE_REPORT_CONTINUE_LABEL,

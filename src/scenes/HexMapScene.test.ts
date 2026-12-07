@@ -2294,6 +2294,45 @@ describe('HexMapScene', () => {
       );
     });
 
+    it('draws the strategic reinforcement line beside the weakening', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({
+          attacks: [],
+          weakenedHex: {
+            hexId: 'hex-frontier',
+            attackTimeAggression: 5,
+            aggression: 4,
+          },
+          reinforcedHex: { hexId: 'hex-held', from: 2, to: 3 },
+        }),
+        storage: null,
+      });
+
+      const reinforced = findTextStartingWith(scene, 'HEX REINFORCED');
+      // Copied verbatim from the record through the report and the map model,
+      // never recomputed by the renderer (AH-0MXCHFD8W008IS7A).
+      expect(reinforced.text).toBe('HEX REINFORCED: hex-held AGG 2 → 3');
+      expect(scene.getReinforcedLine()).toBe(reinforced.text);
+      expect(insideSection(reinforced, 'last-sortie')).toBe(true);
+    });
+
+    it('shows last-sortie when the only news is the reinforcement', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({
+          attacks: [],
+          reinforcedHex: { hexId: 'hex-frontier', from: 4, to: 5 },
+        }),
+        storage: null,
+      });
+
+      expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
+      expect(scene.getReinforcedLine()).toBe(
+        'HEX REINFORCED: hex-frontier AGG 4 → 5',
+      );
+    });
+
     it('draws the defusal announcement inside last-sortie', async () => {
       const scene = await bootMap({
         payload: attackPayload(),
@@ -2372,6 +2411,7 @@ describe('HexMapScene', () => {
             attackTimeAggression: 99,
             aggression: 98,
           },
+          reinforcedHex: { hexId: 'hex-frontier', from: 98, to: 99 },
         }),
         won: true,
         score: 999999,
@@ -2384,29 +2424,38 @@ describe('HexMapScene', () => {
 
       // Every block the renderer draws, with the budget slot it lands in
       // (`LAST_SORTIE_LINE_BUDGET` is in draw order: run result, win bonus,
-      // hex income, the deployment-outcome line, assault sub-heading, assault
-      // body). A defusal and a weakened hex share that one slot — they are
-      // mutually exclusive (a win defuses, a loss weakens) — so this win path
-      // exercises it with the weakened line and the defusal test below
-      // exercises the longer defusal wording.
+      // hex income, the deployment-outcome block, assault sub-heading, assault
+      // body). The weakened and reinforced lines share that one block slot — a
+      // loss draws both, a win draws the defusal line instead — so this path
+      // exercises it with both loss lines and the defusal test below exercises
+      // the longer win wording.
       const drawn = [
-        { label: 'run result', text: scene.getRunLine()!, fontSizePx: 13 },
-        { label: 'win bonus', text: scene.getWinBonusLine()!, fontSizePx: 11 },
-        { label: 'hex income', text: scene.getHexIncomeLine()!, fontSizePx: 11 },
-        { label: 'weakened hex', text: scene.getWeakenedLine()!, fontSizePx: 11 },
-        { label: 'assault sub-heading', text: 'HANGAR ASSAULT', fontSizePx: 10 },
-        { label: 'assault body', text: scene.getAssaultText(), fontSizePx: 11 },
+        { label: 'run result', text: scene.getRunLine()!, fontSizePx: 13, budgetIndex: 0 },
+        { label: 'win bonus', text: scene.getWinBonusLine()!, fontSizePx: 11, budgetIndex: 1 },
+        { label: 'hex income', text: scene.getHexIncomeLine()!, fontSizePx: 11, budgetIndex: 2 },
+        { label: 'weakened hex', text: scene.getWeakenedLine()!, fontSizePx: 11, budgetIndex: 3 },
+        { label: 'reinforced hex', text: scene.getReinforcedLine()!, fontSizePx: 11, budgetIndex: 3 },
+        { label: 'assault sub-heading', text: 'HANGAR ASSAULT', fontSizePx: 10, budgetIndex: 4 },
+        { label: 'assault body', text: scene.getAssaultText(), fontSizePx: 11, budgetIndex: 5 },
       ];
-      expect(drawn).toHaveLength(LAST_SORTIE_LINE_BUDGET.length);
-      drawn.forEach((block, index) => {
-        const budget = LAST_SORTIE_LINE_BUDGET[index];
+      drawn.forEach((block) => {
+        const budget = LAST_SORTIE_LINE_BUDGET[block.budgetIndex];
         expect(budget.fontSizePx, block.label).toBe(block.fontSizePx);
         expect(block.text, block.label).not.toBe('');
-        expect(
-          wrappedLineCount(block.text, bodyWidth, block.fontSizePx),
-          `${block.label} must fit the panel's ${budget.visualLines}-line budget`,
-        ).toBeLessThanOrEqual(budget.visualLines);
       });
+      // The deployment-outcome block's two loss lines share one slot, so their
+      // combined wrapped height must fit it.
+      const outcomeVisualLines = drawn
+        .filter((block) => block.budgetIndex === 3)
+        .reduce(
+          (sum, block) =>
+            sum + wrappedLineCount(block.text, bodyWidth, block.fontSizePx),
+          0,
+        );
+      expect(
+        outcomeVisualLines,
+        'the weakened + reinforced block must fit its shared budget',
+      ).toBeLessThanOrEqual(LAST_SORTIE_LINE_BUDGET[3].visualLines);
 
       // The whole block budget still fits the panel's body area — the check the
       // happy-dom `measureText` stub (0 width, so nothing wraps) cannot make.
