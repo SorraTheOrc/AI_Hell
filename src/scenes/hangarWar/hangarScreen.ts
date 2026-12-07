@@ -427,7 +427,7 @@ export interface HangarWeaponOption {
 }
 
 /**
- * The equip verdict of one weapon row in the right-hand equip shop
+ * The equip verdict of one weapon row in the right-hand `BUILD` list
  * (parent AH-0MX6S3ZQ1009CRMS AC5).
  *
  * - `equipped` — the build is fitted for the next sortie;

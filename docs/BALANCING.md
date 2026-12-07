@@ -636,7 +636,7 @@ cap shapes what a run can become.
   the same `admittedDeploymentDropIds` predicate, so a selected weapon the run
   would trim renders **`BLOCKED (SLOTS FULL)`** and non-actionable (mirroring a
   trimmed power-up row) rather than a false `EQUIPPED`; the free `LOADOUT`
-  toggle keeps its documented over-selection, but the **paid `EQUIP`** shop
+  toggle keeps its documented over-selection, but the **paid `BUILD`** shop
   refuses a build the trim would discard with the explicit `slots-full` reason
   and spends no minerals — while a build that displaces a power-up and is still
   admitted succeeds. Display therefore equals grant on both the weapon and

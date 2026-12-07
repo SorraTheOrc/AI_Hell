@@ -1,10 +1,10 @@
 /**
- * Hangar paid `EQUIP` shop: a would-be-trimmed build is refused
+ * Hangar paid `BUILD` shop: a would-be-trimmed build is refused
  * (AH-0MXB390SP003VGMN, child AH-0MXC2Q3W2005YK3Q).
  *
  * Producer decision C (recorded on the parent): the free `LOADOUT` toggle keeps
  * over-selecting beyond the six shared slots and renders the excess `BLOCKED`,
- * but the **paid** `EQUIP` shop must refuse a build the shared six-slot trim
+ * but the **paid** `BUILD` shop must refuse a build the shared six-slot trim
  * would discard — charging 50 % minerals for a weapon the run immediately
  * trims would waste the player's minerals.
  *

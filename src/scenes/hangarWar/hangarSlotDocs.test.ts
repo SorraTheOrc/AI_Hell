@@ -1,11 +1,13 @@
 /**
- * Docs guard for the hangar's shared six-slot trim and the paid `EQUIP`
- * refusal (AH-0MXB390SP003VGMN, AC8; docs child AH-0MXC2S719006EYWG).
+ * Docs guard for the hangar's shared six-slot trim and the paid `BUILD`
+ * refusal (AH-0MXB390SP003VGMN, AC8; docs child AH-0MXC2S719006EYWG; the shop
+ * was renamed from `EQUIP` to `BUILD` by parent AH-0MXB0G6V4002V0Z4).
  *
  * The grant path has always trimmed a Hangar War deployment to the six shared
  * loadout slots (`admittedDeploymentDropIds` / `capDropIdsToSlotPool`), but the
- * hangar screen labelled every selected weapon `EQUIPPED` and the paid `EQUIP`
- * shop charged for a build the trim would immediately discard. The fix makes
+ * hangar screen labelled every selected weapon `EQUIPPED` and the paid shop
+ * (then `EQUIP`, now `BUILD`) charged for a build the trim would immediately
+ * discard. The fix makes
  * the display equal the grant — a trimmed weapon renders a non-actionable
  * `BLOCKED (SLOTS FULL)` row (exactly like a trimmed power-up) and a paid build
  * the trim would discard is refused with the explicit `slots-full` reason and
@@ -72,7 +74,7 @@ function gymParityHangarRow(parity: string): string {
   return parity.slice(start, end === -1 ? undefined : end);
 }
 
-describe('the hangar six-slot trim and paid EQUIP refusal are documented (AH-0MXB390SP003VGMN)', () => {
+describe('the hangar six-slot trim and paid BUILD refusal are documented (AH-0MXB390SP003VGMN)', () => {
   const readme = read(README_PATH);
   const gdd = read(GDD_PATH);
   const balancing = read(BALANCING_PATH);
@@ -85,7 +87,8 @@ describe('the hangar six-slot trim and paid EQUIP refusal are documented (AH-0MX
     expect(bullet).toContain('BLOCKED (SLOTS FULL)');
     // Decided behaviour: only the paid shop is hard-capped (producer decision
     // C) — the free LOADOUT toggle keeps over-selecting.
-    expect(bullet).toMatch(/paid\s+(`EQUIP`|EQUIP)/i);
+    // The shop heading is `BUILD` since parent AH-0MXB0G6V4002V0Z4 renamed it.
+    expect(bullet).toMatch(/paid\s+(`BUILD`|BUILD)/i);
     expect(bullet).toContain('slots-full');
     // The display-equals-grant promise, so the bullet cannot drift back to a
     // story where the screen and the flown loadout disagree.

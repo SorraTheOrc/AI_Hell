@@ -1592,7 +1592,7 @@ semantics are recorded in [`docs/BALANCING.md`](./BALANCING.md).
   non-actionable **`BLOCKED (SLOTS FULL)`** row (exactly like a trimmed
   power-up row) and the displayed loadout equals the flown one. The free
   `LOADOUT` toggle still permits over-selection (the hangar may own/equip more
-  than a run can hold); only the **paid `EQUIP` shop** is hard-capped: a build
+  than a run can hold); only the **paid `BUILD` shop** is hard-capped: a build
   whose resulting weapon the trim would discard is refused with the explicit
   `slots-full` reason and spends **no** minerals, while a build that displaces
   a power-up but is still admitted succeeds. Each admitted kind is granted
@@ -3325,20 +3325,37 @@ AH-0MX6S3ZQ1009CRMS):
    `unaffordable` (with the exact shortfall) when the fleet is short. A win
    leaves the ship defending and a loss destroys it, so either way the built
    weapon is spent — the plan is not — and the same plan re-fits at the same
-   price next sortie. The free starter weapon's plan equips for free, and
-   unequipping a build refunds nothing.
+   price next sortie. The free starter weapon's plan equips for free.
+   **Unequipping a fitted weapon scraps its build and returns the price
+   actually paid for it** (parent AH-0MXB0G6V4002V0Z4 AC4): the build leaves
+   both the sortie loadout and `unlockedWeapons`, and the recorded build price
+   is credited back — the 50 % `equipPrice` for an explicitly built weapon and
+   `0` for a starter, plan-included or hex-granted build — so an
+   equip→unequip round trip never returns more minerals than it cost. The
+   permanent plan and every bought level survive untouched, the weapon
+   reappears in `BUILD` at its rebuild price, and the free starter weapon is
+   never scrapped (only its loadout slot is removed, refunding `0`).
 3. **Upgrade plan (permanent).** `costToUpgrade`/`buyUpgrade` admit an upgrade
    from **plan ownership**, not from a currently-built weapon, and the price is
    **minerals only** (cores stay `0`). An owned plan whose build was consumed
    can therefore still be upgraded and later re-fitted; the shipped `1 → 5`
    level curve is unchanged.
 
-**Presentation.** The hangar screen presents the three steps as two columns:
-plan purchase and plan upgrade rows on the **left** (the `UNLOCKS` shop), and
-the ship's **equip/build** rows on the **right**, under a plain `EQUIP` heading,
-each row carrying its 50 % price and, when unaffordable, its shortfall. When no
-plan-owned weapon is awaiting a build the `EQUIP` section shows one
-non-interactive `Nothing to equip — purchase plans on the left` hint instead of
+**Presentation — two complementary lists (parent AH-0MXB0G6V4002V0Z4).** The
+hangar screen presents the three steps as two columns: plan purchase and plan
+upgrade rows on the **left** (the `UNLOCKS` shop), and the deployment selector
+on the **right** as two complementary lists over all four equipment kinds
+(hulls, starting weapons, power-ups and modifiers). The **`LOADOUT`** list holds
+only the items that will fly — the equipped hull and every equipped weapon,
+power-up and modifier — and the **`BUILD`** list holds exactly the
+owned-but-unequipped items of those same kinds, under the plain `BUILD`
+heading, each weapon row carrying its 50 % price and, when unaffordable, its
+shortfall. Every owned item appears in exactly one list and no item appears in
+both, so the screen never shows an unmarked row whose membership the player has
+to remember. Equipping moves a row from `BUILD` to `LOADOUT`; unequipping moves
+it back, and the hull's single slot still de-selects any previously equipped
+hull into `BUILD`. When nothing is left to fit the `BUILD` section shows one
+non-interactive `Nothing to build — purchase plans on the left` hint instead of
 rendering as a bare heading, pointing the player at the left-hand plan shop. The
 modifier rows the deployment lists likewise show one non-interactive
 `Nothing to own — purchase modifiers on the left` hint when the fleet owns no
@@ -3731,6 +3748,16 @@ slice deferred:
 - **Ring gating.** Every catalogue entry carries a `minRing`; a purchase is
   refused as `owned` → `gated` → `unaffordable`, in that precedence order, so a
   ring-2 hull can never be bought before ring 2 opens.
+- **Two complementary lists and the weapon scrap refund.** The right-hand
+  deployment selector's `LOADOUT` list (equipped) and `BUILD` list
+  (owned-but-unequipped), the plain `BUILD` heading and its
+  `Nothing to build — purchase plans on the left` hint are all produced by the
+  one shared pure model (§8.1), so the ring screens present the same membership,
+  labels and prices. Unequipping a fitted weapon is a **scrap** that credits the
+  price actually paid for that build and keeps the permanent plan and its level
+  (§8.1); a build granted by a hex capture — or included with the plan — has no
+  paid record and therefore refunds `0`, so a grant can never be turned into
+  free minerals by scrapping it (parent AH-0MXB0G6V4002V0Z4 AC4).
 - **Granted entries.** A hex's authored `grants` id is resolved into the hangar's
   owned sets by one alias/catalogue mapping (`waveLaser` → `wave_laser`,
   `extra-life` → `hardened_plating`, shipped weapon ids, `hull-…` ids, and any

@@ -470,7 +470,7 @@ export class HangarScene extends Phaser.Scene {
 
   /**
    * Builds and fits a plan-owned weapon for the next sortie and persists it
-   * (the explicit priced `EQUIP` row). An unowned-plan or short-of-minerals
+   * (the explicit priced `BUILD` row). An unowned-plan or short-of-minerals
    * equip spends nothing, so a stale UI can never charge the player for a build
    * the economy refused.
    */
