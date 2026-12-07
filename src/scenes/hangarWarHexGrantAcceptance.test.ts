@@ -51,6 +51,7 @@ import { MenuScene } from './MenuScene';
 import { PlayScene } from './PlayScene';
 import { buildHangarDeployment } from './hangarWar/hangarDeployment';
 import {
+  buildHangarBuildOptions,
   buildHangarUnlockRows,
   buildHangarWeaponOptions,
   toggleHangarWeapon,
@@ -159,12 +160,18 @@ describe('hex-awarded weapons are owned, shown, selectable and fired', () => {
       // describe the same weapon (no divergent copy).
       expect(row!.name).toBe(WEAPON_CATALOGUE[weaponId].name);
 
-      // AC3 — the weapon selector offers it and it is toggleable.
-      const option = buildHangarWeaponOptions(stored!).find(
-        (entry) => entry.id === weaponId,
+      // AC3 — the weapon is owned but not yet equipped, so it is offered as a
+      // `BUILD` row; toggling it moves it into `LOADOUT`
+      // (AH-0MXB2BX8G005MFCC AC1/AC2).
+      expect(
+        buildHangarWeaponOptions(stored!).some(
+          (entry) => entry.id === weaponId,
+        ),
+      ).toBe(false);
+      const option = buildHangarBuildOptions(stored!).find(
+        (entry) => entry.kind === 'weapon' && entry.id === weaponId,
       );
-      expect(option, `a weapon option for ${weaponId}`).toBeDefined();
-      expect(option!.actionable).toBe(true);
+      expect(option, `a build row for ${weaponId}`).toBeDefined();
 
       const toggled = toggleHangarWeapon(stored!, weaponId);
       expect(toggled.ok).toBe(true);
@@ -239,20 +246,28 @@ describe('hex-awarded weapons are owned, shown, selectable and fired', () => {
     expect(restored!.version).toBe(existing.version);
 
     const rows = buildHangarUnlockRows(restored!);
-    const options = buildHangarWeaponOptions(restored!);
+    const loadout = buildHangarWeaponOptions(restored!);
+    const build = buildHangarBuildOptions(restored!);
     for (const weaponId of HEX_GRANTED_WEAPON_IDS) {
       const row = rows.find((entry) => entry.id === weaponId);
       expect(row, `an owned row for ${weaponId}`).toBeDefined();
       expect(OWNED_WEAPON_ROW_STATES).toContain(row!.state);
 
-      const option = options.find((entry) => entry.id === weaponId);
-      expect(option, `a selector option for ${weaponId}`).toBeDefined();
-      expect(option!.actionable).toBe(true);
+      // Every owned weapon appears in exactly one list: an equipped one is a
+      // `LOADOUT` row, an unequipped one is a `BUILD` row
+      // (AH-0MXB2BX8G005MFCC AC1). The seed's starter draw is the equipped one.
+      const inLoadout = loadout.some((entry) => entry.id === weaponId);
+      const inBuild = build.some(
+        (entry) => entry.kind === 'weapon' && entry.id === weaponId,
+      );
+      expect(inLoadout || inBuild, `a list row for ${weaponId}`).toBe(true);
+      expect(inLoadout && inBuild, `no duplicate ${weaponId}`).toBe(false);
     }
 
     // The pre-existing payload renders identically after the round-trip, so
     // loading it needed no migration step.
     expect(rows).toEqual(buildHangarUnlockRows(existing));
-    expect(options).toEqual(buildHangarWeaponOptions(existing));
+    expect(loadout).toEqual(buildHangarWeaponOptions(existing));
+    expect(build).toEqual(buildHangarBuildOptions(existing));
   });
 });

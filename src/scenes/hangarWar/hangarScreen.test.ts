@@ -34,6 +34,7 @@ import {
 } from './hangarDeployment';
 import {
   buildHangarPowerUpOptions,
+  buildHangarScreenModel,
   buildHangarWeaponOptions,
 } from './hangarScreen';
 
@@ -123,38 +124,37 @@ describe('weapon LOADOUT rows obey the shared six-slot trim (AC1/AC2/AC3)', () =
     );
   });
 
-  it('marks at most six weapon rows EQUIPPED and the excess BLOCKED (AC3)', () => {
+  it('keeps six equipped weapons in LOADOUT and moves the trimmed excess to BUILD (AC3)', () => {
     const payload = fleet(SEVEN_WEAPONS);
     const rows = weaponRows(payload);
 
-    expect(rows).toHaveLength(SEVEN_WEAPONS.length);
-
-    // AC3: at most `POWER_UP_SLOT_CAP` rows report `equipped: true`.
-    const equipped = rows.filter((row) => row.equipped);
-    expect(equipped).toHaveLength(POWER_UP_SLOT_CAP);
-    expect(equipped.map((row) => row.id)).toEqual(
+    // `LOADOUT` carries only the equipped (flying) weapons, so the trimmed
+    // seventh no longer renders an unmarked `LOADOUT` row (AH-0MXB2BX8G005MFCC).
+    expect(rows).toHaveLength(POWER_UP_SLOT_CAP);
+    expect(rows.map((row) => row.id)).toEqual(
       SEVEN_WEAPONS.slice(0, POWER_UP_SLOT_CAP),
     );
 
-    // The seventh trimmed row is explicitly blocked, non-actionable and says
-    // why — the same marker the power-up rows already carry.
-    const trimmed = rows.find((row) => row.id === SEVEN_WEAPONS[POWER_UP_SLOT_CAP]);
-    expect(trimmed).toBeDefined();
-    expect(trimmed!.blocked).toBe(true);
-    expect(trimmed!.equipped).toBe(false);
-    expect(trimmed!.actionable).toBe(false);
-    expect(trimmed!.label).toContain('BLOCKED (SLOTS FULL)');
-
-    // No other row reports `blocked`, and the equipped rows stay actionable.
-    expect(rows.filter((row) => row.blocked).map((row) => row.id)).toEqual([
-      SEVEN_WEAPONS[POWER_UP_SLOT_CAP],
-    ]);
-    for (const row of equipped) {
+    // AC3: every `LOADOUT` row reports `equipped: true`, actionable and
+    // blocked-free (it is exactly what the run flies).
+    for (const row of rows) {
+      expect(row.equipped).toBe(true);
       expect(row.blocked).toBe(false);
       expect(row.actionable).toBe(true);
       expect(row.label).toContain('EQUIPPED');
       expect(row.label).not.toContain('BLOCKED');
     }
+
+    // The seventh trimmed weapon moves to `BUILD`, where it says why it cannot
+    // be fitted — the same marker the power-up rows already carry.
+    const model = buildHangarScreenModel(payload);
+    const trimmed = model.equipOptions.find(
+      (row) => row.id === SEVEN_WEAPONS[POWER_UP_SLOT_CAP],
+    );
+    expect(trimmed).toBeDefined();
+    expect(trimmed!.state).toBe('slots-full');
+    expect(trimmed!.actionable).toBe(false);
+    expect(trimmed!.label).toContain('BLOCKED (SLOTS FULL)');
   });
 
   it('agrees with the grant: equipped weapon ids are the admitted weapon half', () => {
@@ -167,11 +167,11 @@ describe('weapon LOADOUT rows obey the shared six-slot trim (AC1/AC2/AC3)', () =
     const equippedIds = rows.filter((row) => row.equipped).map((row) => row.id);
     const admittedWeaponIds = SEVEN_WEAPONS.filter((id) => admitted.has(id));
 
-    // Display equals grant: the screen shows exactly the weapons the run flies.
+    // Display equals grant: the `LOADOUT` rows are exactly the weapons the run
+    // flies, so the trimmed weapon is absent here and present in `BUILD`.
     expect(equippedIds).toEqual([...admittedWeaponIds]);
+    expect(rows.map((row) => row.id)).toEqual([...admittedWeaponIds]);
     expect(equippedIds.length).toBeLessThanOrEqual(POWER_UP_SLOT_CAP);
-    // The catalogue-backed rows cover every fixture weapon (no silent drop).
-    expect(rows.map((row) => row.id)).toEqual([...SEVEN_WEAPONS]);
     expect(HANGAR_CATALOGUE.some((entry) => entry.id === 'spread')).toBe(true);
   });
 });
@@ -225,19 +225,20 @@ describe('weapons and power-ups share one trim, weapons first (AC5)', () => {
     expect(weapons.every((row) => row.equipped)).toBe(true);
     expect(weapons.filter((row) => row.blocked === true)).toEqual([]);
 
-    // The fourth power-up is the trimmed kind: equipped for the first three,
-    // blocked (and non-actionable) for the last one.
+    // The fourth power-up is the trimmed kind: the first three are installed in
+    // `LOADOUT`, the last one moves to `BUILD` as a non-actionable blocked row.
     const powerUps = buildHangarPowerUpOptions(payload);
-    expect(powerUps.map((row) => row.id)).toEqual([...FOUR_POWER_UPS]);
-    const equippedPowerUps = powerUps.filter((row) => row.equipped);
-    const blockedPowerUps = powerUps.filter((row) => row.blocked);
-    expect(equippedPowerUps.map((row) => row.id)).toEqual(
+    expect(powerUps.map((row) => row.id)).toEqual(
       FOUR_POWER_UPS.slice(0, POWER_UP_SLOT_CAP - THREE_WEAPONS.length),
     );
-    expect(blockedPowerUps.map((row) => row.id)).toEqual([
+    expect(powerUps.every((row) => row.equipped)).toBe(true);
+    const buildPowerUps = buildHangarScreenModel(payload).buildOptions.filter(
+      (row) => row.kind === 'power-up',
+    );
+    expect(buildPowerUps.map((row) => row.id)).toEqual([
       FOUR_POWER_UPS[FOUR_POWER_UPS.length - 1],
     ]);
-    for (const row of blockedPowerUps) {
+    for (const row of buildPowerUps) {
       expect(row.actionable).toBe(false);
       expect(row.label).toContain('BLOCKED (SLOTS FULL)');
     }

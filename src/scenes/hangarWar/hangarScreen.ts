@@ -146,7 +146,6 @@ import {
   selectAutoLoadout,
   type AutoLoadoutSuggestion,
 } from '../../core/hangarWar/hangarAutoLoadout';
-import { resolveStarterWeaponId } from '../../core/hangarWar/starterWeapon';
 import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
 import {
   applySavedBuild,
@@ -447,11 +446,12 @@ export type HangarEquipState =
   | 'unowned';
 
 /**
- * One weapon row in the right-hand **equip shop**: build/fit a plan-owned weapon
- * for one sortie at 50 % of its plan price (parent AH-0MX6S3ZQ1009CRMS AC3/AC5).
+ * One weapon row in the right-hand **`BUILD`** list: build/fit a plan-owned
+ * weapon for one sortie at 50 % of its plan price (parent AH-0MX6S3ZQ1009CRMS
+ * AC3/AC5, parent AH-0MXB0G6V4002V0Z4 AC1).
  *
  * The left-hand plans shop sells the permanent plan; this row is the repeatable
- * per-sortie build. The price and shortfall are derived from the one pure equip
+ * per-sortie build, and it appears only while the weapon is not in `LOADOUT`. The price and shortfall are derived from the one pure equip
  * rule (`canEquipWeapon` / `equipPrice`), never re-priced here.
  */
 export interface HangarEquipOption {
@@ -526,6 +526,58 @@ export interface HangarPowerUpOption {
   label: string;
   /** True when toggling this power-up would change the deployed build. */
   actionable: boolean;
+}
+
+/** The four equipment kinds that move between the `LOADOUT` and `BUILD` lists. */
+export type HangarBuildKind = 'hull' | 'weapon' | 'power-up' | 'modifier';
+
+/**
+ * One row of the right-hand **`BUILD`** list: an owned item that is **not** in
+ * the resolved loadout.
+ *
+ * The `LOADOUT` list (the `hullOptions` / `weaponOptions` / `powerUpOptions` /
+ * `modifierOptions` fields) carries only what will actually fly; this list
+ * carries everything else the player owns and could still fit, so the two lists
+ * are complementary and no owned item appears in both (parent
+ * AH-0MXB0G6V4002V0Z4 AC1). The wrapped `option` keeps the per-kind shape the
+ * renderer and detail panel already understand, so a build row never invents a
+ * third presentation rule for its kind.
+ *
+ * Membership is read once, by {@link buildHangarBuildOptions}: a hull, modifier
+ * or power-up row is an owned kind that is not equipped; a weapon row is a
+ * **plan-owned** kind that is not equipped, so a plan the player does not own
+ * never appears in `BUILD`.
+ */
+export type HangarBuildOption =
+  | (HangarBuildOptionBase & {
+      readonly kind: 'hull';
+      readonly option: HangarHullOption;
+    })
+  | (HangarBuildOptionBase & {
+      readonly kind: 'weapon';
+      readonly option: HangarEquipOption;
+    })
+  | (HangarBuildOptionBase & {
+      readonly kind: 'power-up';
+      readonly option: HangarPowerUpOption;
+    })
+  | (HangarBuildOptionBase & {
+      readonly kind: 'modifier';
+      readonly option: HangarModifierOption;
+    });
+
+/** The fields every `BUILD` row carries, whatever its kind. */
+interface HangarBuildOptionBase {
+  /** Row key (`build:<kind>:<id>`), unique within the screen. */
+  readonly key: string;
+  /** The catalogue entry id of the fitted item. */
+  readonly id: string;
+  /** Display name from the catalogue (or the shipped power-up name). */
+  readonly name: string;
+  /** Full row text as rendered. */
+  readonly label: string;
+  /** True when fitting this row would change the loadout. */
+  readonly actionable: boolean;
 }
 
 /**
@@ -858,22 +910,31 @@ export interface HangarScreenModel {
   ringLine: string;
   /** Unlock-tree rows, in catalogue order. */
   unlockRows: HangarUnlockRow[];
-  /** Hull selector rows, in owned order. */
+  /** Hull selector rows for the `LOADOUT` list (the equipped hull only). */
   hullOptions: HangarHullOption[];
-  /** Starting-weapon selector rows, in owned order. */
+  /** Starting-weapon selector rows for the `LOADOUT` list (equipped only). */
   weaponOptions: HangarWeaponOption[];
   /**
-   * The right-hand **equip shop** rows — plan-owned weapons priced at 50 % of
-   * their plan price for one sortie (parent AH-0MX6S3ZQ1009CRMS AC5).
+   * The right-hand **`BUILD`** weapon rows — plan-owned weapons not in the
+   * resolved `LOADOUT`, priced at 50 % of their plan price for one sortie
+   * (parent AH-0MX6S3ZQ1009CRMS AC5, parent AH-0MXB0G6V4002V0Z4 AC1/AC3).
    */
   equipOptions: HangarEquipOption[];
-  /** Permanent-modifier selector rows, in owned order. */
+  /** Permanent-modifier selector rows for the `LOADOUT` list (equipped only). */
   modifierOptions: HangarModifierOption[];
   /**
-   * Installed level-bearing power-up selector rows, in owned order (the
-   * weapon/modifier-style toggle list for the permanent power-up kinds).
+   * Installed level-bearing power-up selector rows for the `LOADOUT` list
+   * (equipped only; the weapon/modifier-style toggle list for the permanent
+   * power-up kinds).
    */
   powerUpOptions: HangarPowerUpOption[];
+  /**
+   * The right-hand **`BUILD`** list: every owned-but-unequipped item across all
+   * four kinds, in the same kind order as the `LOADOUT` list
+   * (parent AH-0MXB0G6V4002V0Z4 AC1/AC3). `LOADOUT` and `BUILD` are
+   * complementary: no owned item appears in both.
+   */
+  buildOptions: HangarBuildOption[];
   /** The ▶ DEPLOY row (the deployment this loadout launches). */
   deployRow: HangarDeployRow;
   /**
@@ -1224,10 +1285,18 @@ export function buildHangarUnlockRows(
     });
 }
 
-/** The hull options for the deployment selector (owned hulls only). */
-export function buildHangarHullOptions(
+/**
+ * The hull options for the deployment selector, split by list membership.
+ *
+ * `LOADOUT` keeps only the equipped (active) hull; `BUILD` keeps every other
+ * owned hull. A hull is a single-slot kind, so the two sets are always exactly
+ * one equipped hull and the remaining owned hulls (parent AH-0MXB0G6V4002V0Z4
+ * AC1/AC2).
+ */
+function hangarHullOptionsFor(
   payload: HangarWarPayload,
-  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+  catalogue: readonly HangarEntry[],
+  membership: 'equipped' | 'build',
 ): HangarHullOption[] {
   const activeHull = resolveActiveHull(payload.hangar);
   const options: HangarHullOption[] = [];
@@ -1235,16 +1304,25 @@ export function buildHangarHullOptions(
     const entry = findHangarEntry(id, catalogue);
     if (entry === null || entry.kind !== 'hull') continue;
     const equipped = id === activeHull;
+    if (membership === 'equipped' ? !equipped : equipped) continue;
     options.push({
-      key: `hull:${id}`,
+      key: membership === 'build' ? `build:hull:${id}` : `hull:${id}`,
       id,
       name: entry.name,
       equipped,
-      label: `HULL ${entry.name}${equipped ? ' — EQUIPPED' : ''}`,
+      label: `HULL ${entry.name}${equipped ? ' — EQUIPPED' : ' — AVAILABLE'}`,
       actionable: !equipped,
     });
   }
   return options;
+}
+
+/** The equipped hull rows for the `LOADOUT` list (owned hulls only). */
+export function buildHangarHullOptions(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+): HangarHullOption[] {
+  return hangarHullOptionsFor(payload, catalogue, 'equipped');
 }
 
 /**
@@ -1300,7 +1378,12 @@ export function buildHangarWeaponOptions(
     // `equipped` is the flown set: the admitted trim names the weapon's shipped
     // id (`entry.weaponId`), so a catalogue row whose id differs still resolves.
     const equipped = selected && admitted.has(entry.weaponId);
-    const blocked = selected && !equipped;
+    // The `LOADOUT` list carries only the equipped (flying) weapons; every
+    // owned-but-unequipped weapon belongs to `BUILD` (parent AH-0MXB0G6V4002V0Z4
+    // AC1/AC2). A selected-but-trimmed weapon is *not* flying, so it moves to
+    // `BUILD` instead of rendering an unmarked `LOADOUT` row.
+    if (!equipped) continue;
+    const blocked = false;
     // The weapon's current permanent level, from the one economy lookup — the
     // same number the deployment flies and the detail panel describes, never a
     // second copy (AH-0MX2GVWG600317PY AC1).
@@ -1354,44 +1437,53 @@ export function buildHangarWeaponOptions(
 }
 
 /**
- * Builds the right-hand **equip shop** rows (parent AH-0MX6S3ZQ1009CRMS AC3/AC5).
+ * Builds the right-hand **`BUILD`** weapon rows: one row per plan-owned weapon
+ * that is not in the resolved `LOADOUT` (parent AH-0MX6S3ZQ1009CRMS AC3/AC5,
+ * parent AH-0MXB0G6V4002V0Z4 AC1/AC3).
  *
- * One row per plan-owned weapon (including the free starter and any weapon
- * currently built), priced at the pure `equipPrice` — 50 % (floored) of the
- * plan's mineral price, no cores. The left-hand `unlockRows` shop sells the
- * permanent plan; this shop is the repeatable per-sortie build. A weapon whose
- * plan is not owned is never sold here (the plan is the prerequisite), and the
- * row's own verdict (`canEquipWeapon`) decides affordability.
+ * Membership is **plan ownership** (`ownsPlan`), so a weapon whose plan the
+ * player does not own never appears — the prerequisite for building it. A weapon
+ * that is already built but no longer fitted (a legacy toggle, a trimmed grant)
+ * also belongs here: the lists must partition every owned weapon, so it shows at
+ * its rebuild price rather than vanishing (AC1). The row is priced at the pure
+ * `equipPrice` — 50 % (floored) of the plan's mineral price, no cores — and its
+ * own `canEquipWeapon` verdict decides affordability and the slots-full refusal.
  *
  * Pure and total: no scene state, no pricing rule of its own.
  *
  * @param payload — the payload to present (never mutated).
  * @param catalogue — the tree to resolve against (injectable for tests).
- * @returns the equip rows, in catalogue order.
+ * @param deployment — the resolved deployment (built once by the model);
+ *   defaults to building it from `payload` so the function is total.
+ * @returns the build rows, in catalogue order.
  */
 export function buildHangarEquipOptions(
   payload: HangarWarPayload,
   catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+  deployment?: HangarWarDeployment,
 ): HangarEquipOption[] {
   const context = { ringIndex: payload.ring.ringIndex };
-  const fitted = new Set(payload.hangar.activeLoadout.startingWeapons);
-  const built = new Set(payload.hangar.unlockedWeapons);
-  const starterId = resolveStarterWeaponId(payload.hangar);
+  const resolved = deployment
+    ?? buildHangarDeployment(payload, { catalogue });
+  const admitted = new Set(admittedDeploymentDropIds(resolved));
+  const selected = new Set(payload.hangar.activeLoadout.startingWeapons);
   const options: HangarEquipOption[] = [];
   for (const entry of catalogue) {
     if (entry.kind !== 'weapon') continue;
-    // The starter weapon is owned by definition and the loadout selector
-    // already toggles it for free, so it is not a paid build.
-    if (entry.id === starterId) continue;
-    // A weapon that is already built is toggled in the loadout selector for
-    // free; the equip shop exists to **re-build** a plan-owned weapon whose
-    // build a sortie spent (AC3).
-    if (built.has(entry.id)) continue;
-    // The plan is the prerequisite for building the weapon.
+    // The plan is the prerequisite for building the weapon; an unowned plan is
+    // never offered (AC3).
     if (!ownsPlan(payload.hangar, entry.id)) continue;
+    // The `LOADOUT` list already carries every equipped weapon, so a weapon
+    // that is flying is not repeated here (AC1: no item in both lists).
+    const equipped = admitted.has(entry.weaponId);
+    if (equipped) continue;
+    // Selected but trimmed by the shared six-slot cap: the weapon is owned but
+    // not flying, so it belongs in `BUILD` as a non-actionable blocked row
+    // rather than silently disappearing from both lists.
+    const blocked = selected.has(entry.id);
     const check = canEquipWeapon(payload.hangar, entry, context);
-    const state: HangarEquipState = fitted.has(entry.id)
-      ? 'equipped'
+    const state: HangarEquipState = blocked
+      ? 'slots-full'
       : check.ok
         ? 'equippable'
         : check.reason === 'unaffordable'
@@ -1407,15 +1499,13 @@ export function buildHangarEquipOptions(
     const shortfallLabel =
       state === 'unaffordable' ? formatShortfall(check.shortfall) : null;
     const suffix =
-      state === 'equipped'
-        ? ' — EQUIPPED'
-        : state === 'slots-full'
-          ? ' — BLOCKED (SLOTS FULL)'
-          : state === 'unaffordable'
-            ? ` — ${priceLabel} — NEED ${shortfallLabel}`
-            : state === 'unowned'
-              ? ' — BUY PLAN FIRST'
-              : ` — ${priceLabel}`;
+      state === 'slots-full'
+        ? ' — BLOCKED (SLOTS FULL)'
+        : state === 'unaffordable'
+          ? ` — ${priceLabel} — NEED ${shortfallLabel}`
+          : state === 'unowned'
+            ? ' — BUY PLAN FIRST'
+            : ` — ${priceLabel}`;
     options.push({
       key: `equip:${entry.id}`,
       id: entry.id,
@@ -1423,17 +1513,18 @@ export function buildHangarEquipOptions(
       state,
       priceLabel,
       shortfallLabel,
-      label: `EQUIP ${entry.name}${suffix}`,
+      label: `BUILD ${entry.name}${suffix}`,
       actionable: state === 'equippable',
     });
   }
   return options;
 }
 
-/** The permanent-modifier options for the deployment selector (owned only). */
-export function buildHangarModifierOptions(
+/** The permanent-modifier options, split by list membership. */
+function hangarModifierOptionsFor(
   payload: HangarWarPayload,
-  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+  catalogue: readonly HangarEntry[],
+  membership: 'equipped' | 'build',
 ): HangarModifierOption[] {
   const equippedIds = new Set(
     resolveActiveLoadout(payload.hangar).modifiers,
@@ -1443,8 +1534,9 @@ export function buildHangarModifierOptions(
     const entry = findHangarEntry(id, catalogue);
     if (entry === null || entry.kind !== 'modifier') continue;
     const equipped = equippedIds.has(id);
+    if (membership === 'equipped' ? !equipped : equipped) continue;
     options.push({
-      key: `modifier:${id}`,
+      key: membership === 'build' ? `build:modifier:${id}` : `modifier:${id}`,
       id,
       name: entry.name,
       equipped,
@@ -1455,27 +1547,35 @@ export function buildHangarModifierOptions(
   return options;
 }
 
+/** The equipped permanent-modifier rows for the `LOADOUT` list (owned only). */
+export function buildHangarModifierOptions(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+): HangarModifierOption[] {
+  return hangarModifierOptionsFor(payload, catalogue, 'equipped');
+}
+
 /**
- * Builds the power-up rows for the deployment selector (owned, level-bearing
- * kinds only), marking each as installed, off or blocked by the shared cap.
+ * Builds the power-up rows for one list of the deployment selector (owned,
+ * level-bearing kinds only), marking each as installed, off or blocked by the
+ * shared cap.
+ *
+ * The `LOADOUT` list keeps only the installed kinds; `BUILD` keeps the owned
+ * kinds that are not installed, so the two lists partition every owned power-up
+ * (parent AH-0MXB0G6V4002V0Z4 AC1/AC2).
  *
  * The displayed loadout must equal the granted one (assumption A3), so the
  * installed/blocked split is read from **the same** deployment the run builds:
  * `deployment.powerUpLevels` is the resolved selection and
  * {@link admittedDeploymentDropIds} is the one six-slot trim the grant applies.
  * An unselected kind that would not be admitted anyway is rendered
- * non-actionable, so the player is never offered a toggle that changes
- * nothing in the run.
- *
- * @param payload — the payload to present (never mutated).
- * @param catalogue — the tree to resolve against (injectable for tests).
- * @param deployment — the resolved deployment (built once by the model);
- *   defaults to building it from `payload` so the function is total.
- * @returns the power-up selector rows, in install order.
+ * non-actionable, so the player is never offered a toggle that changes nothing
+ * in the run.
  */
-export function buildHangarPowerUpOptions(
+function hangarPowerUpOptionsFor(
   payload: HangarWarPayload,
-  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+  catalogue: readonly HangarEntry[],
+  membership: 'equipped' | 'build',
   deployment?: HangarWarDeployment,
 ): HangarPowerUpOption[] {
   const owned = ownedLevelBearingPowerUpLevels(payload.hangar);
@@ -1490,7 +1590,8 @@ export function buildHangarPowerUpOptions(
     ...resolved.powerUpLevels.map((row) => row.id),
   ];
 
-  return owned.map((row) => {
+  const options: HangarPowerUpOption[] = [];
+  for (const row of owned) {
     const entry = findHangarEntry(row.id, catalogue);
     // The hangar catalogue supplies the nicer display name for a sold kind; a
     // hex-granted power-up falls back to its shipped catalogue name.
@@ -1500,6 +1601,7 @@ export function buildHangarPowerUpOptions(
       ?? row.id;
     const isSelected = selected.has(row.id);
     const equipped = admitted.has(row.id);
+    if (membership === 'equipped' ? !equipped : equipped) continue;
     const blocked = isSelected && !equipped;
     // An unselected kind is selectable only when adding it would actually be
     // admitted; otherwise the toggle would change nothing in the run.
@@ -1513,8 +1615,10 @@ export function buildHangarPowerUpOptions(
       : equipped
         ? ' — EQUIPPED'
         : ' — OFF';
-    return {
-      key: `power-up:${row.id}`,
+    options.push({
+      key: membership === 'build'
+        ? `build:power-up:${row.id}`
+        : `power-up:${row.id}`,
       id: row.id,
       name,
       level: row.level,
@@ -1523,13 +1627,102 @@ export function buildHangarPowerUpOptions(
       blocked,
       label: `POWER-UP ${name}${marker}`,
       actionable,
-    };
-  });
+    });
+  }
+  return options;
+}
+
+/** The installed power-up rows for the `LOADOUT` list, in install order. */
+export function buildHangarPowerUpOptions(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+  deployment?: HangarWarDeployment,
+): HangarPowerUpOption[] {
+  return hangarPowerUpOptionsFor(payload, catalogue, 'equipped', deployment);
 }
 
 /** The admitted set when `id` is appended to `ids` (one shared cap rule). */
 function admittedSetWith(ids: readonly string[], id: string): Set<string> {
   return new Set(capDropIdsToSlotPool([...ids, id]));
+}
+
+/**
+ * Builds the right-hand **`BUILD`** list: every owned item that is not in the
+ * resolved `LOADOUT`, across all four equipment kinds (parent
+ * AH-0MXB0G6V4002V0Z4 AC1/AC3).
+ *
+ * This is the **one** membership path for the list: it reads equipped state from
+ * the resolved loadout (`resolveActiveLoadout` + the shared six-slot trim) and
+ * never re-derives a second rule. It composes the per-kind `BUILD` rows in the
+ * same hull → weapon → power-up → modifier order as the `LOADOUT` list, so the
+ * two lists read as one build and a row can move between them without reordering
+ * unrelated rows. A weapon row is a plan-owned weapon that is not equipped, so an
+ * unowned plan never appears.
+ *
+ * Pure and total: the input payload is never mutated.
+ *
+ * @param payload — the payload to present (never mutated).
+ * @param catalogue — the tree to resolve against (injectable for tests).
+ * @param deployment — the resolved deployment (built once by the model);
+ *   defaults to building it from `payload` so the function is total.
+ * @returns the `BUILD` rows, in the `LOADOUT` kind order.
+ */
+export function buildHangarBuildOptions(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+  deployment?: HangarWarDeployment,
+): HangarBuildOption[] {
+  const options: HangarBuildOption[] = [];
+  for (const option of hangarHullOptionsFor(payload, catalogue, 'build')) {
+    options.push({
+      key: option.key,
+      id: option.id,
+      kind: 'hull',
+      name: option.name,
+      label: option.label,
+      actionable: option.actionable,
+      option,
+    });
+  }
+  for (const option of buildHangarEquipOptions(payload, catalogue, deployment)) {
+    options.push({
+      key: option.key,
+      id: option.id,
+      kind: 'weapon',
+      name: option.name,
+      label: option.label,
+      actionable: option.actionable,
+      option,
+    });
+  }
+  for (const option of hangarPowerUpOptionsFor(
+    payload,
+    catalogue,
+    'build',
+    deployment,
+  )) {
+    options.push({
+      key: option.key,
+      id: option.id,
+      kind: 'power-up',
+      name: option.name,
+      label: option.label,
+      actionable: option.actionable,
+      option,
+    });
+  }
+  for (const option of hangarModifierOptionsFor(payload, catalogue, 'build')) {
+    options.push({
+      key: option.key,
+      id: option.id,
+      kind: 'modifier',
+      name: option.name,
+      label: option.label,
+      actionable: option.actionable,
+      option,
+    });
+  }
+  return options;
 }
 export interface BuildHangarDeployRowOptions {
   /**
@@ -2021,6 +2214,7 @@ interface HangarDetailRowsInput {
   readonly equipOptions: readonly HangarEquipOption[];
   readonly powerUpOptions: readonly HangarPowerUpOption[];
   readonly modifierOptions: readonly HangarModifierOption[];
+  readonly buildOptions: readonly HangarBuildOption[];
   readonly savedBuildRows: readonly HangarSavedBuildRow[];
   readonly buildoutRow: HangarBuildoutRow;
   readonly deployRow: HangarDeployRow;
@@ -2130,6 +2324,27 @@ export function buildHangarDetailMap(
     }
     lines.push(`State: ${equipOptionState(option.state)}`);
     byKey[option.key] = { heading: option.name, lines };
+  }
+
+  // The non-weapon `BUILD` rows are the complement of the equipped rows above;
+  // their detail reuses the same catalogue facts and state word as their kind,
+  // so a row moving between `LOADOUT` and `BUILD` keeps one description. Weapon
+  // rows are already described by the `equipOptions` loop (same key).
+  for (const build of rows.buildOptions) {
+    if (build.kind === 'weapon') continue;
+    const entry = findHangarEntry(build.id, catalogue);
+    const lines = entry !== null
+      ? [entry.description, ...hangarEntryFactLines(entry)]
+      : [];
+    if (build.kind === 'power-up') {
+      lines.push(`Permanent level ${build.option.level}/${MAX_PERMANENT_LEVEL}`);
+      lines.push(`State: ${build.option.blocked ? 'BLOCKED (slots full)' : 'OFF'}`);
+    } else if (build.kind === 'modifier') {
+      lines.push('State: OFF');
+    } else {
+      lines.push('State: AVAILABLE');
+    }
+    byKey[build.key] = { heading: build.name, lines };
   }
 
   for (const option of rows.modifierOptions) {
@@ -2244,9 +2459,9 @@ export function buildHangarDetail(
 /**
  * Builds the complete hangar-screen model (pure).
  *
- * Reading order is the focus order: the unlock tree first, then hulls, the
- * starting-weapon loadout (weapons then the installable `POWER-UP` rows), the
- * modifiers and the saved builds, then the
+ * Reading order is the focus order: the unlock tree first, then the `LOADOUT`
+ * rows (the equipped hull, starting weapons, power-ups and modifiers), then the
+ * `BUILD` rows (every owned-but-unequipped item), the saved builds, then the
  * `⚡ APPLY SUGGESTED BUILDOUT` row, the deployment, the map and the restart
  * rows. Only actionable rows enter the focus order (the buildout row always
  * is).
@@ -2288,12 +2503,16 @@ export function buildHangarScreenModel(
     target,
     deployment,
   );
-  const equipOptions = buildHangarEquipOptions(payload, catalogue);
+  const equipOptions = buildHangarEquipOptions(payload, catalogue, deployment);
   const powerUpOptions = buildHangarPowerUpOptions(
     payload,
     catalogue,
     deployment,
   );
+  // The `BUILD` list is the complement of the `LOADOUT` rows across all four
+  // kinds, built from the same resolved deployment so the two lists cannot
+  // disagree about what is equipped (parent AH-0MXB0G6V4002V0Z4 AC1/AC2).
+  const buildOptions = buildHangarBuildOptions(payload, catalogue, deployment);
   // The suggestion is fitted against exactly the intel the screen publishes
   // (`bossIntel`), never a second target resolution, so the row's count and
   // the deployed loadout agree with the TARGET INTEL block above them.
@@ -2307,25 +2526,27 @@ export function buildHangarScreenModel(
     options.savedBuildIndex ?? 0,
   );
   const focusOrder = [
-    ...unlockRows.filter((row) => row.actionable),
-    ...hullOptions.filter((row) => row.actionable),
-    ...weaponOptions.filter((row) => row.actionable),
-    ...equipOptions.filter((row) => row.actionable),
-    ...powerUpOptions.filter((row) => row.actionable),
-    ...modifierOptions.filter((row) => row.actionable),
-    ...savedBuildRows.filter((row) => row.actionable),
+    ...unlockRows.filter((row) => row.actionable).map((row) => row.key),
+    ...hullOptions.filter((row) => row.actionable).map((row) => row.key),
+    ...weaponOptions.filter((row) => row.actionable).map((row) => row.key),
+    ...powerUpOptions.filter((row) => row.actionable).map((row) => row.key),
+    ...modifierOptions.filter((row) => row.actionable).map((row) => row.key),
+    // The `BUILD` rows follow the `LOADOUT` rows they complement, in the same
+    // reading order the right column renders (parent AH-0MXB0G6V4002V0Z4 AC1).
+    ...buildOptions.filter((row) => row.actionable).map((row) => row.key),
+    ...savedBuildRows.filter((row) => row.actionable).map((row) => row.key),
     // The apply-suggested-buildout row sits with the loadout it replaces and
     // immediately before the deployment it feeds, so keyboard reach matches
     // the screen's reading order (AH-0MWOWEF3Q008BO5J).
-    buildoutRow,
-    deployRow,
+    buildoutRow.key,
+    deployRow.key,
     // The navigation row follows the primary action, mirroring `HexMapScene`'s
     // convention of placing its own navigation row last in the focus order.
-    mapRow,
+    mapRow.key,
     // The restart row is the last row on screen — a destructive action sits
     // last so a stray Enter never reaches it by accident.
-    restartRow,
-  ].map((row) => row.key);
+    restartRow.key,
+  ];
   // The centre detail panel's content is part of the model (not the renderer),
   // so the game and the gym describe a row identically and the table is
   // testable without a scene (AH-0MWW5JJLV000SK95).
@@ -2339,6 +2560,7 @@ export function buildHangarScreenModel(
       equipOptions,
       powerUpOptions,
       modifierOptions,
+      buildOptions,
       savedBuildRows,
       buildoutRow,
       deployRow,
@@ -2358,6 +2580,7 @@ export function buildHangarScreenModel(
     equipOptions,
     powerUpOptions,
     modifierOptions,
+    buildOptions,
     deployRow,
     suggestedLoadout,
     buildoutRow,
@@ -2529,7 +2752,7 @@ export interface HangarEquipUpdateResult {
  * Builds and fits a plan-owned weapon for the next sortie and returns the updated
  * payload (pure, priced).
  *
- * This is the explicit `EQUIP` action of the right-hand equip shop (parent
+ * This is the explicit `BUILD` action of the right-hand build list (parent
  * AH-0MX6S3ZQ1009CRMS AC3/AC5). It delegates every rule to the economy's
  * `equipWeapon` — plan ownership, the 50 % floored minerals-only price and the
  * `unowned` / `unaffordable` / `already-fitted` / `slots-full` refusals — so the
@@ -3102,7 +3325,7 @@ export interface HangarScreenHandlers {
   /** Toggle an owned starting weapon in the loadout. */
   onToggleWeapon(weaponId: string): void;
   /**
-   * Build and fit a plan-owned weapon for the next sortie (the priced EQUIP
+   * Build and fit a plan-owned weapon for the next sortie (the priced BUILD
    * row). Explicit and priced: never called by auto-fit or a suggestion.
    */
   onEquipWeapon?(weaponId: string): void;
@@ -3547,14 +3770,20 @@ export function hangarUnlockRowVisible(
 
 /** The right-hand column's section and row geometry (single-sourced). */
 export interface HangarRightColumnLayout {
+  /** Y of each hull row (the equipped one, then any `BUILD` hull). */
   readonly hullRowY: readonly number[];
   readonly loadoutHeadingY: number;
+  /** Y of each equipped (`LOADOUT`) weapon row. */
   readonly weaponRowY: readonly number[];
   /** Y of each installed power-up row (in the LOADOUT block, after weapons). */
   readonly powerUpRowY: readonly number[];
-  readonly modifierHeadingY: number;
+  /** Y of each modifier row (equipped, then any `BUILD` modifier). */
   readonly modifierRowY: readonly number[];
-  /** Y of the `SAVED BUILDS` heading (below the modifiers). */
+  /** Y of the `BUILD` heading (below the `LOADOUT` rows). */
+  readonly buildHeadingY: number;
+  /** Y of each priced `BUILD` weapon row. */
+  readonly equipRowY: readonly number[];
+  /** Y of the `SAVED BUILDS` heading (below the `BUILD` rows). */
   readonly savedBuildHeadingY: number;
   /** Y of each saved-build row (below the heading). */
   readonly savedBuildRowY: readonly number[];
@@ -3590,16 +3819,17 @@ export const HANGAR_RIGHT_SCROLL_INDICATOR_Y =
   HANGAR_RIGHT_VIEWPORT_TOP_Y + HANGAR_RIGHT_VISIBLE_ROWS * HANGAR_ROW_STEP;
 
 /**
- * The non-interactive line shown beneath the `EQUIP` heading when no
- * plan-owned weapon is currently awaiting a build (AH-0MX95OM5F000I5HM).
+ * The non-interactive line shown beneath the `BUILD` heading when the player
+ * owns nothing that is waiting to be fitted (AH-0MX95OM5F000I5HM, parent
+ * AH-0MXB0G6V4002V0Z4 AC4).
  *
  * It lives in the shared right-column entry list, so the game's `HangarScene`
- * and `GymHangar` render the identical text. At 45 characters it fits one 9 px
+ * and `GymHangar` render the identical text. At 44 characters it fits one 9 px
  * row line inside the 292 px selector column (the row-fit budget is 51
  * characters).
  */
-export const HANGAR_EQUIP_EMPTY_HINT =
-  'Nothing to equip — purchase plans on the left';
+export const HANGAR_BUILD_EMPTY_HINT =
+  'Nothing to build — purchase plans on the left';
 
 /**
  * One renderable entry in the right-hand column: a section heading, an
@@ -3647,26 +3877,28 @@ export interface HangarRightColumnEntry {
 /**
  * The right-hand column as one ordered list of renderable entries (pure).
  *
- * Reading order is `HULLS` → hulls → `LOADOUT` → weapons → power-ups →
- * `EQUIP` → equip rows (or the empty-state hint) → `MODIFIERS` → modifiers →
- * `SAVED BUILDS` → saved-build rows. Power-ups share the LOADOUT block
- * (labelled `POWER-UP`) so the column needs no second loadout heading. This is
- * also the keyboard/pointer order, because the renderer registers the rows in
- * this order.
+ * Reading order is the two complementary lists the parent defines
+ * (AH-0MXB0G6V4002V0Z4 AC1): `LOADOUT` → the equipped hull, starting weapons,
+ * power-ups and modifiers → `BUILD` → every owned-but-unequipped item (or the
+ * empty-state hint) → `SAVED BUILDS` → saved-build rows. A single `LOADOUT`
+ * heading (no separate `HULLS` / `MODIFIERS` blocks) is what lets the two lists
+ * read as "what will fly" versus "what I can still fit", and it is also the
+ * keyboard/pointer order because the renderer registers rows in this order.
  *
- * The `EQUIP` section is a plain noun matching its sibling headings
- * (AH-0MX95OM5F000I5HM); each row already carries its exact 50 %-of-plan price.
- * When no plan-owned weapon awaits a build, one non-interactive hint line
- * explains the empty section and points at the left-hand `UNLOCKS` shop.
+ * The `BUILD` heading is uppercase to match its sibling headings (`LOADOUT`,
+ * `SAVED BUILDS`), and each row already carries its own exact price or state
+ * (AC4). When the player owns nothing waiting to be fitted, one non-interactive
+ * hint line explains the empty section and points at the left-hand `UNLOCKS`
+ * shop.
  */
 export function buildHangarRightColumnEntries(
   model: Pick<
     HangarScreenModel,
     | 'hullOptions'
     | 'weaponOptions'
-    | 'equipOptions'
     | 'powerUpOptions'
     | 'modifierOptions'
+    | 'buildOptions'
     | 'savedBuildRows'
   >,
 ): HangarRightColumnEntry[] {
@@ -3685,97 +3917,79 @@ export function buildHangarRightColumnEntries(
       savedBuildId: null,
     });
   };
-
-  pushHeading('hulls', 'HULLS');
-  for (const option of model.hullOptions) {
+  const pushRow = (
+    key: string,
+    kind: HangarRightColumnEntry['kind'],
+    label: string,
+    actionable: boolean,
+    matchup: BossMatchup | null,
+    matchupHighlighted: boolean,
+    rowId: string | null,
+  ): void => {
     entries.push({
-      key: option.key,
+      key,
       index: entries.length,
-      kind: 'hull',
-      label: option.label,
-      actionable: option.actionable,
-      matchup: null,
-      matchupHighlighted: false,
-      rowId: option.id,
+      kind,
+      label,
+      actionable,
+      matchup,
+      matchupHighlighted,
+      rowId,
       savedBuildVerb: null,
       savedBuildId: null,
     });
-  }
+  };
 
+  // ── LOADOUT: exactly the equipped items, one kind order for both lists ──
   pushHeading('loadout', 'LOADOUT');
+  for (const option of model.hullOptions) {
+    pushRow(option.key, 'hull', option.label, option.actionable, null, false, option.id);
+  }
   for (const option of model.weaponOptions) {
-    entries.push({
-      key: option.key,
-      index: entries.length,
-      kind: 'weapon',
-      label: option.label,
-      actionable: option.actionable,
-      matchup: option.matchup,
-      matchupHighlighted: option.matchupHighlighted,
-      rowId: option.id,
-      savedBuildVerb: null,
-      savedBuildId: null,
-    });
+    pushRow(
+      option.key,
+      'weapon',
+      option.label,
+      option.actionable,
+      option.matchup,
+      option.matchupHighlighted,
+      option.id,
+    );
   }
   for (const option of model.powerUpOptions) {
-    entries.push({
-      key: option.key,
-      index: entries.length,
-      kind: 'power-up',
-      label: option.label,
-      actionable: option.actionable,
-      matchup: null,
-      matchupHighlighted: false,
-      rowId: option.id,
-      savedBuildVerb: null,
-      savedBuildId: null,
-    });
+    pushRow(
+      option.key,
+      'power-up',
+      option.label,
+      option.actionable,
+      null,
+      false,
+      option.id,
+    );
   }
-
-  pushHeading('equip', 'EQUIP');
-  if (model.equipOptions.length === 0) {
-    entries.push({
-      key: 'hint:equip',
-      index: entries.length,
-      kind: 'hint',
-      label: HANGAR_EQUIP_EMPTY_HINT,
-      actionable: false,
-      matchup: null,
-      matchupHighlighted: false,
-      rowId: null,
-      savedBuildVerb: null,
-      savedBuildId: null,
-    });
-  }
-  for (const option of model.equipOptions) {
-    entries.push({
-      key: option.key,
-      index: entries.length,
-      kind: 'equip',
-      label: option.label,
-      actionable: option.actionable,
-      matchup: null,
-      matchupHighlighted: false,
-      rowId: option.id,
-      savedBuildVerb: null,
-      savedBuildId: null,
-    });
-  }
-
-  pushHeading('modifiers', 'MODIFIERS');
   for (const option of model.modifierOptions) {
-    entries.push({
-      key: option.key,
-      index: entries.length,
-      kind: 'modifier',
-      label: option.label,
-      actionable: option.actionable,
-      matchup: null,
-      matchupHighlighted: false,
-      rowId: option.id,
-      savedBuildVerb: null,
-      savedBuildId: null,
-    });
+    pushRow(option.key, 'modifier', option.label, option.actionable, null, false, option.id);
+  }
+
+  // ── BUILD: every owned-but-unequipped item, or one explanatory hint ──
+  pushHeading('build', 'BUILD');
+  if (model.buildOptions.length === 0) {
+    pushRow('hint:build', 'hint', HANGAR_BUILD_EMPTY_HINT, false, null, false, null);
+  }
+  for (const option of model.buildOptions) {
+    // A weapon `BUILD` row keeps the `equip` entry kind so the renderer's
+    // existing paid-build handler stays the one action for it (AC3).
+    const kind: HangarRightColumnEntry['kind'] =
+      option.kind === 'weapon' ? 'equip' : option.kind;
+    pushRow(
+      option.key,
+      kind,
+      option.label,
+      option.actionable,
+      null,
+      false,
+      option.id,
+    );
   }
 
   pushHeading('saved-builds', 'SAVED BUILDS');
@@ -3812,9 +4026,9 @@ export function hangarRightColumnLayout(
     HangarScreenModel,
     | 'hullOptions'
     | 'weaponOptions'
-    | 'equipOptions'
     | 'powerUpOptions'
     | 'modifierOptions'
+    | 'buildOptions'
     | 'savedBuildRows'
   >,
 ): HangarRightColumnLayout {
@@ -3835,8 +4049,9 @@ export function hangarRightColumnLayout(
     loadoutHeadingY: headingY('loadout'),
     weaponRowY: rowYs('weapon'),
     powerUpRowY: rowYs('power-up'),
-    modifierHeadingY: headingY('modifiers'),
     modifierRowY: rowYs('modifier'),
+    buildHeadingY: headingY('build'),
+    equipRowY: rowYs('equip'),
     savedBuildHeadingY: headingY('saved-builds'),
     savedBuildRowY: rowYs('saved-build'),
   };
@@ -3852,9 +4067,9 @@ export function hangarRightMaxScroll(
     HangarScreenModel,
     | 'hullOptions'
     | 'weaponOptions'
-    | 'equipOptions'
     | 'powerUpOptions'
     | 'modifierOptions'
+    | 'buildOptions'
     | 'savedBuildRows'
   >,
 ): number {
@@ -3907,6 +4122,7 @@ export function hangarLowestRowY(model: HangarScreenModel): number {
     ...right.weaponRowY,
     ...right.powerUpRowY,
     ...right.modifierRowY,
+    ...right.equipRowY,
     ...right.savedBuildRowY,
   ];
   return ys.length === 0 ? 0 : Math.max(...ys);
@@ -4513,7 +4729,7 @@ export function renderHangarScreen(
       // A non-interactive informative line: rendered in the row style so it
       // fits the row budget, but it is never made interactive and never
       // registered with the focus manager (AH-0MX95OM5F000I5HM). It is kept in
-      // the ordered entry list so it scrolls with the `EQUIP` heading.
+      // the ordered entry list so it scrolls with the `BUILD` heading.
       const text = rowText(
         scene,
         objects,

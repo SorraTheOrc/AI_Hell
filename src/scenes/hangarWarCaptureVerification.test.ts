@@ -64,6 +64,7 @@ import { MenuScene } from './MenuScene';
 import { PlayScene } from './PlayScene';
 import { buildHangarDeployment } from './hangarWar/hangarDeployment';
 import {
+  buildHangarBuildOptions,
   buildHangarUnlockRows,
   buildHangarWeaponOptions,
   toggleHangarWeapon,
@@ -185,12 +186,19 @@ describe('hex-r1-3 end-to-end capture verification (AH-0MWWI3P85002GO2G)', () =>
       HANGAR_CATALOGUE.find((entry) => entry.id === GRANTED_WEAPON)!,
     )).toBe(true);
 
-    const option = buildHangarWeaponOptions(stored).find(
-      (entry) => entry.id === GRANTED_WEAPON,
+    // The granted weapon is owned but not yet equipped, so it is a `BUILD`
+    // row (AH-0MXB2BX8G005MFCC AC1); the free `LOADOUT` toggle is where an
+    // equipped weapon lives.
+    expect(
+      buildHangarWeaponOptions(stored).some(
+        (entry) => entry.id === GRANTED_WEAPON,
+      ),
+    ).toBe(false);
+    const option = buildHangarBuildOptions(stored).find(
+      (entry) => entry.kind === 'weapon' && entry.id === GRANTED_WEAPON,
     );
-    expect(option, `a weapon option for ${GRANTED_WEAPON}`).toBeDefined();
+    expect(option, `a build row for ${GRANTED_WEAPON}`).toBeDefined();
     expect(option!.name.trim().length).toBeGreaterThan(0);
-    expect(option!.actionable).toBe(true);
   });
 
   it('equips rapid and it survives resolveActiveLoadout', async () => {

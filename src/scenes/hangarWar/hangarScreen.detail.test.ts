@@ -196,7 +196,12 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
   it('describes a weapon with its description, matchup, permanent level and equipped facts', () => {
     const payload = basePayload();
     payload.hangar.unlockedWeapons = ['spread', 'wave_laser', 'ricochet'];
-    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    // Equip the whole owned set: unequipped weapons are priced `BUILD` rows,
+    // while the equipped-side armoury facts belong to `LOADOUT` rows.
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread', 'wave_laser', 'ricochet'],
+      modifiers: [],
+    };
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
       targetHexId: 'hex-r1-2',
     });
@@ -218,7 +223,7 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     expect(strong.lines.join('\n')).toContain(
       `Matchup: ${HANGAR_STRONG_MARKER} EFFECTIVE`,
     );
-    expect(strong.lines.join('\n')).toContain('State: AVAILABLE');
+    expect(strong.lines.join('\n')).toContain('State: EQUIPPED');
 
     const neutral = buildHangarDetail(model, 'weapon:ricochet');
     expect(neutral.lines.join('\n')).toContain(
@@ -266,7 +271,7 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     payload.hangar.ownedModifiers = ['hardened_plating'];
     const model = buildHangarScreenModel(payload);
 
-    const detail = buildHangarDetail(model, 'modifier:hardened_plating');
+    const detail = buildHangarDetail(model, 'build:modifier:hardened_plating');
     const text = detail.lines.join('\n');
     expect(text).toContain(entryFor('hardened_plating').description);
     expect(text).toContain('Effect: +1 starting life');
@@ -297,7 +302,9 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     const payload = blockedPowerUpPayload();
     const model = buildHangarScreenModel(payload, wideCatalogue());
 
-    const blocked = model.powerUpOptions.find((option) => option.blocked);
+    const blocked = model.buildOptions.find(
+      (option) => option.kind === 'power-up' && option.option.blocked,
+    );
     expect(blocked, 'a blocked power-up row').toBeDefined();
     const detail = buildHangarDetail(model, blocked!.key);
     expect(detail.lines.join('\n')).toContain('State: BLOCKED (slots full)');
@@ -383,7 +390,7 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     const bulwark = entryFor('hull-2');
     if (bulwark.kind !== 'hull') throw new Error('hull-2 is not a hull');
 
-    const text = buildHangarDetail(model, 'hull:hull-2').lines.join('\n');
+    const text = buildHangarDetail(model, 'build:hull:hull-2').lines.join('\n');
     expect(text).toContain(`Defence ${bulwark.baseDefence}`);
     expect(text).toContain(`Lives ${bulwark.runStats.startingLives}`);
     expect(text).toContain(

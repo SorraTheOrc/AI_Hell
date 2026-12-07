@@ -269,13 +269,19 @@ describe('a hand-picked loadout is never silently replaced by the model', () => 
     expect(model.suggestedLoadout.startingWeapons).not.toContain('spread');
     // The equipped list still reflects the hand-picked loadout, not the
     // suggestion.
-    expect(
-      model.weaponOptions.find((option) => option.id === 'spread')?.equipped,
-    ).toBe(true);
+    expect(model.weaponOptions.some((option) => option.id === 'spread')).toBe(
+      true,
+    );
+    // A weapon the suggestion would equip but the hand-picked loadout does not
+    // is owned-but-unequipped, so it lives in `BUILD` and never in `LOADOUT`
+    // (AH-0MXB2BX8G005MFCC AC1).
     for (const id of model.suggestedLoadout.startingWeapons) {
+      expect(model.weaponOptions.some((option) => option.id === id)).toBe(false);
       expect(
-        model.weaponOptions.find((option) => option.id === id)?.equipped,
-      ).toBe(false);
+        model.buildOptions.some(
+          (option) => option.kind === 'weapon' && option.id === id,
+        ),
+      ).toBe(true);
     }
     // Building the model is pure: the persisted payload is unchanged.
     expect(payload).toEqual(before);

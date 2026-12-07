@@ -35,7 +35,7 @@ import { createDefaultPayload } from '../../core/hangarWar/hangarWarStore';
 import { HANGAR_SCENE_KEY, HangarScene } from '../HangarScene';
 import {
   HANGAR_BUILDOUT_ROW_Y,
-  HANGAR_EQUIP_EMPTY_HINT,
+  HANGAR_BUILD_EMPTY_HINT,
   HANGAR_ROW_FONT_SIZE_PX,
   HANGAR_SECTION_RECTS,
   HANGAR_UNLOCK_VISIBLE_ROWS,
@@ -209,7 +209,7 @@ describe('hangar framed three-column layout (AH-0MWW5JJLV000SK95)', () => {
   });
 });
 
-describe('hangar equip heading and empty-state hint (AH-0MX95OM5F000I5HM)', () => {
+describe('hangar BUILD heading and empty-state hint (AH-0MX95OM5F000I5HM, AH-0MXB2BX8G005MFCC)', () => {
   /** A payload owning a plan whose weapon is not currently built. */
   function planOwnedNotBuiltPayload(): HangarWarPayload {
     const payload = brokeAuthoredPayload();
@@ -219,19 +219,19 @@ describe('hangar equip heading and empty-state hint (AH-0MX95OM5F000I5HM)', () =
     return payload;
   }
 
-  it('renders the plain EQUIP heading and a one-line hint when the equip list is empty', () => {
+  it('renders the plain BUILD heading and a one-line hint when the build list is empty', () => {
     const model = buildHangarScreenModel(brokeAuthoredPayload());
     expect(model.equipOptions).toHaveLength(0);
 
     const entries = buildHangarRightColumnEntries(model);
-    const headingEntry = entries.find((entry) => entry.key === 'heading:equip');
-    expect(headingEntry?.label).toBe('EQUIP');
+    const headingEntry = entries.find((entry) => entry.key === 'heading:build');
+    expect(headingEntry?.label).toBe('BUILD');
     expect(headingEntry?.label).not.toContain('50%');
 
-    const hint = entries.find((entry) => entry.key === 'hint:equip');
-    expect(hint, 'empty equip section renders a hint').toBeDefined();
+    const hint = entries.find((entry) => entry.key === 'hint:build');
+    expect(hint, 'empty build section renders a hint').toBeDefined();
     expect(hint?.kind).toBe('hint');
-    expect(hint?.label).toBe(HANGAR_EQUIP_EMPTY_HINT);
+    expect(hint?.label).toBe(HANGAR_BUILD_EMPTY_HINT);
     expect(hint?.actionable).toBe(false);
     expect(hint?.rowId).toBeNull();
 
@@ -245,13 +245,13 @@ describe('hangar equip heading and empty-state hint (AH-0MX95OM5F000I5HM)', () =
     ).toBe(1);
   });
 
-  it('keeps the EQUIP heading and shows no hint when equip rows exist', () => {
+  it('keeps the BUILD heading and shows no hint when build rows exist', () => {
     const model = buildHangarScreenModel(planOwnedNotBuiltPayload());
     expect(model.equipOptions.length).toBeGreaterThan(0);
 
     const entries = buildHangarRightColumnEntries(model);
-    const headingEntry = entries.find((entry) => entry.key === 'heading:equip');
-    expect(headingEntry?.label).toBe('EQUIP');
+    const headingEntry = entries.find((entry) => entry.key === 'heading:build');
+    expect(headingEntry?.label).toBe('BUILD');
     expect(entries.some((entry) => entry.kind === 'hint')).toBe(false);
 
     // Each row keeps its exact 50 %-of-plan price and shortfall label.
