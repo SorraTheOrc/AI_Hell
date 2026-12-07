@@ -7,7 +7,9 @@
  * (`src/scenes/hangarWar/hangarScreen.ts`) against an **injected** hangar-war
  * payload (`HangarWarPayload`, `src/core/hangarWar/`), read-only: banked
  * salvage, the unlock tree with its cost/owned/gated states and the
- * hull/loadout selector. It deliberately contains **no economy, banking or
+ * complementary `LOADOUT` / `BUILD` deployment lists (equipped items and
+ * owned-but-unequipped items, from the one shared model — parent
+ * AH-0MXB0G6V4002V0Z4, AH-0MXB2CCUT0072B0L). It deliberately contains **no economy, banking or
  * resolver behaviour** and no purchase handlers, so every rule shown here runs
  * the code the game runs (AGENTS.md gym↔game parity; `docs/GYM_PARITY.md`).
  *
