@@ -1420,12 +1420,14 @@ export function buildHangarWeaponOptions(
         matchup,
         true,
       ),
-      // Every owned, admitted weapon is toggleable, including the last equipped
-      // one (the player may deploy with no extra weapon at all, in which case
-      // the run starts with only the ship's permanent cannon
-      // (AH-0MVZJ6V1J001DA9D)). A selected-but-trimmed weapon is non-actionable,
-      // exactly like a blocked power-up: it is not flying, so toggling it would
-      // change nothing in the run. Free toggles still allow over-selection.
+      // Every owned, admitted weapon is un-equippable, including the last
+      // equipped one (the player may deploy with no extra weapon at all, in
+      // which case the run starts with only the ship's permanent cannon
+      // (AH-0MVZJ6V1J001DA9D)). Activating the row is the explicit scrap: the
+      // build is removed and its paid price refunded, and the row moves to
+      // `BUILD` (parent AH-0MXB0G6V4002V0Z4 AC4). A blocker is non-actionable,
+      // exactly like a blocked power-up, so the row can never present an action
+      // the run would not honour.
       actionable: !blocked,
       matchup,
       // Every owned weapon is toggleable, so the matchup always applies here.
@@ -3326,8 +3328,13 @@ export interface HangarScreenHandlers {
   onUpgrade(kindId: string): void;
   /** Equip an owned hull. */
   onEquipHull(hullId: string): void;
-  /** Toggle an owned starting weapon in the loadout. */
-  onToggleWeapon(weaponId: string): void;
+  /**
+   * Scrap a fitted weapon (the `LOADOUT` row): removes its build from both the
+   * loadout and the owned set and credits the price actually paid for it, so
+   * the row moves to `BUILD` at its rebuild price. A free starter entry keeps
+   * its ownership and refunds `0`.
+   */
+  onUnequipWeapon(weaponId: string): void;
   /**
    * Build and fit a plan-owned weapon for the next sortie (the priced BUILD
    * row). Explicit and priced: never called by auto-fit or a suggestion.
@@ -4678,8 +4685,8 @@ export function renderHangarScreen(
           ? () => handlers.onEquipHull!(entry.rowId!)
           : undefined;
       case 'weapon':
-        return handlers?.onToggleWeapon && entry.rowId
-          ? () => handlers.onToggleWeapon!(entry.rowId!)
+        return handlers?.onUnequipWeapon && entry.rowId
+          ? () => handlers.onUnequipWeapon!(entry.rowId!)
           : undefined;
       case 'equip':
         return handlers?.onEquipWeapon && entry.rowId

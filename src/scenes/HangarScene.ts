@@ -14,7 +14,7 @@
  * {@link renderHangarScreen} (the same renderer `GymHangar` uses read-only) and
  * applies every change with a pure updater from `./hangarScreen`
  * ({@link purchaseHangarEntry}, {@link upgradeHangarKind},
- * {@link equipHangarHull}, {@link toggleHangarWeapon},
+ * {@link equipHangarHull}, {@link unequipHangarWeapon},
  * {@link toggleHangarPowerUp}, {@link toggleHangarModifier}); it then persists
  * the payload through `hangarWarStore.saveHangarWarPayload`. No purchase rule,
  * price or loadout decision lives in this file.
@@ -137,7 +137,7 @@ import {
   SAVE_BUILD_ROW_KEY,
   toggleHangarModifier,
   toggleHangarPowerUp,
-  toggleHangarWeapon,
+  unequipHangarWeapon,
   upgradeHangarKind,
   RESTART_CONFIRM_TIMEOUT_MS,
   RESTART_ROW_KEY,
@@ -353,7 +353,7 @@ export class HangarScene extends Phaser.Scene {
       onBuy: (entryId) => this.buy(entryId),
       onUpgrade: (kindId) => this.upgrade(kindId),
       onEquipHull: (hullId) => this.equipHull(hullId),
-      onToggleWeapon: (weaponId) => this.toggleWeapon(weaponId),
+      onUnequipWeapon: (weaponId) => this.unequipWeapon(weaponId),
       onEquipWeapon: (weaponId) => this.equipWeapon(weaponId),
       onTogglePowerUp: (powerUpId) => this.togglePowerUp(powerUpId),
       onToggleModifier: (modifierId) => this.toggleModifier(modifierId),
@@ -446,15 +446,25 @@ export class HangarScene extends Phaser.Scene {
     return result.ok;
   }
 
-  /** Toggles an owned starting weapon in the loadout and persists it. */
-  toggleWeapon(weaponId: string): boolean {
+  /**
+   * Scraps a fitted weapon's build and persists it (the `LOADOUT` row).
+   *
+   * Unequipping is a scrap: `unequipHangarWeapon` delegates to the economy's
+   * `unequipWeapon`, which removes the build from the loadout and the owned set
+   * and credits exactly the price paid for it (`0` for a starter, plan-included
+   * or hex-granted build), while the permanent plan and its level survive. The
+   * row then reappears in `BUILD` at its rebuild price, so focus moves to the
+   * `equip:<id>` row rather than the row that just vanished
+   * (parent AH-0MXB0G6V4002V0Z4 AC4).
+   */
+  unequipWeapon(weaponId: string): boolean {
     this.disarmRestart();
-    const result = toggleHangarWeapon(this.payload, weaponId);
+    const result = unequipHangarWeapon(this.payload, weaponId);
     if (result.ok) {
       this.payload = result.payload;
       this.persist();
     }
-    this.rebuildKeepingFocus(`weapon:${weaponId}`);
+    this.rebuildKeepingFocus(`equip:${weaponId}`);
     return result.ok;
   }
 

@@ -158,6 +158,9 @@ const TWO_WEAPON_PAYLOAD: HangarWarPayload = {
     unlockedHulls: ['hull-1'],
     unlockedWeapons: ['spread', 'ricochet'],
     ownedModifiers: [],
+    // `ricochet`'s permanent plan outlives a scrap, so the weapon reappears in
+    // `BUILD` after unequipping (parent AH-0MXB0G6V4002V0Z4 AC4).
+    ownedPlans: { weapons: ['ricochet'], powerUps: [] },
     activeHull: 'hull-1',
     activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
   },
@@ -2243,6 +2246,15 @@ describe('HangarScene', () => {
     expect(scene.focusRow('weapon:ricochet')).toBe(true);
     pressKey(scene, { key: 'Enter' });
     expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toEqual([]);
+    // Unequipping is a scrap: the build leaves the owned set while the
+    // permanent plan survives, so the weapon can be built again
+    // (parent AH-0MXB0G6V4002V0Z4 AC4).
+    expect(scene.getPayload().hangar.unlockedWeapons).not.toContain(
+      'ricochet',
+    );
+    expect(scene.getPayload().hangar.ownedPlans?.weapons).toContain(
+      'ricochet',
+    );
 
     // The emptied row becomes an interactive `BUILD` row, so the player can
     // build and fit it again.
