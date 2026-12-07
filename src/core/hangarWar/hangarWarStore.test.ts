@@ -23,7 +23,7 @@
  * the fixtures (and later the gym and the game) are written against.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { normaliseSeed } from '../rng';
 import {
@@ -53,12 +53,14 @@ import {
   buy,
   findHangarEntry,
   hangarPermanentLevels,
+  resolveActiveLoadout,
   resolvePlayerStrength,
 } from './hangarEconomy';
 import { frontierClockFor, runFrontierTick } from './hexDefence';
 import { HANGAR_CATALOGUE, type HangarEntry, type StartingWeaponDefinition } from '../../data/hangarCatalogue';
 import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
 import { resolveStarterWeaponId } from './starterWeapon';
+import * as starterWeaponModule from './starterWeapon';
 import { createInMemoryHangarWarStorage } from './storage';
 import type { HangarWarPayload, HangarWarStorage } from './types';
 
@@ -1724,6 +1726,80 @@ describe('createDefaultPayload — the randomised starter (test-first contract)'
   // feature and must keep holding. A plain `it` because it is already true.
   it('is deep-equal for two payloads from the same seed (unchanged-behaviour guard)', () => {
     expect(createDefaultPayload(7)).toEqual(createDefaultPayload(7));
+  });
+});
+
+/**
+ * Fresh war grants no free starter weapon (AH-0MXBC3GKK007EBWE, TEST-FIRST).
+ *
+ * This pins the reversal requested by parent AH-0MXB0RDN4003B82B: a fresh
+ * Hangar War no longer draws, owns or auto-equips any catalogue slot weapon.
+ * The only free weapon is the ship's always-mounted `cannon`, so the first
+ * deployment resolves an **empty** starting-weapon list and flies cannon-only.
+ *
+ * Every behavioural pin below is an `it.fails` red-first case (the repo's
+ * red-before/green-after convention; see `starterWeapon.test.ts`) so the suite
+ * stays green on pre-change HEAD, where `createDefaultPayload` still draws,
+ * owns and equips a free starter. The implementation item AH-0MXBCFE36007SV9C
+ * flips each `it.fails` back to a plain `it`; a leftover `it.fails` then fails
+ * the suite. The "legacy surface remains exported" pin is a plain `it` because
+ * it already holds and must keep holding.
+ */
+describe('createDefaultPayload — no free starter weapon (AH-0MXBC3GKK007EBWE, red-first)', () => {
+  /** Seeds spanning the normalisation edges and ordinary values. */
+  const SEEDS = [0, 1, 7, 42, 1234];
+
+  it.fails('grants no free catalogue weapon (AC2)', () => {
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed);
+      expect(payload.hangar.unlockedWeapons, `seed ${seed}`).toEqual([]);
+    }
+  });
+
+  it.fails('records no starter weapon (AC3)', () => {
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed);
+      // `undefined` or `null` — never a recorded catalogue id.
+      expect(payload.hangar.starterWeaponId ?? null, `seed ${seed}`).toBeNull();
+    }
+  });
+
+  it.fails('auto-equips no starting weapon, so the first sortie is cannon-only (AC1, AC4)', () => {
+    for (const seed of SEEDS) {
+      const payload = createDefaultPayload(seed);
+      expect(
+        payload.hangar.activeLoadout.startingWeapons,
+        `seed ${seed}`,
+      ).toEqual([]);
+      // The deployment resolves the empty selection as-is; the run itself
+      // mounts the permanent `cannon`, so an empty selection is cannon-only
+      // (AH-0MVZJ6V1J001DA9D).
+      expect(
+        resolveActiveLoadout(payload.hangar).startingWeapons,
+        `seed ${seed}`,
+      ).toEqual([]);
+    }
+  });
+
+  it.fails('no longer invokes the randomised starter draw (AC5)', () => {
+    const drawSpy = vi.spyOn(starterWeaponModule, 'drawStarterWeaponId');
+    try {
+      for (const seed of SEEDS) {
+        createDefaultPayload(seed);
+      }
+      expect(drawSpy).not.toHaveBeenCalled();
+    } finally {
+      drawSpy.mockRestore();
+    }
+  });
+
+  it('keeps the draw and pool exported for the legacy resolve path (AC5)', () => {
+    // The randomised draw and its pool stay in the module (legacy saves and
+    // `resolveStarterWeaponId` still rely on the resolve path); only
+    // `createDefaultPayload` stops calling the draw.
+    expect(typeof starterWeaponModule.drawStarterWeaponId).toBe('function');
+    expect(typeof starterWeaponModule.starterWeaponPool).toBe('function');
+    expect(starterWeaponModule.starterWeaponPool().length).toBeGreaterThan(0);
   });
 });
 
