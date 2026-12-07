@@ -31,7 +31,6 @@ import type {
 } from '../core/hangarWar/types';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../core/hangarWar/fixtures';
 import { createRingState } from '../core/hangarWar/hexRing';
-import { drawStarterWeaponId } from '../core/hangarWar/starterWeapon';
 import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import type { HangarEntry } from '../data/hangarCatalogue';
 import { HANGAR_CATALOGUE } from '../data/hangarCatalogue';
@@ -1883,22 +1882,19 @@ describe('restartHangarWar (pure)', () => {
     expect(before.bestScore).toBe(18200);
     expect(reset.bestScore).toBe(18200);
 
-    // The hangar is back to its starting kit: basic hull, the seed's drawn
-    // starter weapon owned AND equipped (parent AH-0MWW69GDL002OQV6), no
-    // modifiers, zero salvage.
-    const starterId = drawStarterWeaponId(reset.seed);
+    // The hangar is back to its starting kit: basic hull, no free slot weapon
+    // owned or equipped (AH-0MXBCFE36007SV9C), no modifiers, zero salvage.
     expect(reset.hangar).toEqual({
       bankedMinerals: 0,
       bankedCores: 0,
       unlockedHulls: [DEFAULT_HULL_ID],
-      unlockedWeapons: [starterId],
+      unlockedWeapons: [],
       ownedModifiers: [],
       unlockedPowerUps: [],
       // A restarted war has bought no evolutions (AH-0MX4WTJVP009TPT5).
       unlockedEvolutions: [],
-      starterWeaponId: starterId,
       activeHull: DEFAULT_HULL_ID,
-      activeLoadout: { startingWeapons: [starterId], modifiers: [] },
+      activeLoadout: { startingWeapons: [], modifiers: [] },
     });
 
     // The ring is back to ring 1 with no hexes, no queued attacks and the
@@ -2634,22 +2630,20 @@ describe('HangarScene', () => {
       rowFor(scene, RESTART_ROW_KEY).text.emit('pointerdown'); // confirm
 
       const reset = scene.getPayload();
-      // Starting kit: basic hull plus the fresh seed's drawn starter, owned and
-      // auto-equipped (parent AH-0MWW69GDL002OQV6).
+      // Starting kit: basic hull with no free slot weapon owned or equipped
+      // (AH-0MXBCFE36007SV9C).
       const expectedSeed = Math.floor(0.5 * 0x100000000) >>> 0;
-      const starterId = drawStarterWeaponId(expectedSeed);
       expect(reset.hangar).toEqual({
         bankedMinerals: 0,
         bankedCores: 0,
         unlockedHulls: [DEFAULT_HULL_ID],
-        unlockedWeapons: [starterId],
+        unlockedWeapons: [],
         ownedModifiers: [],
         unlockedPowerUps: [],
         // A restarted war has bought no evolutions (AH-0MX4WTJVP009TPT5).
         unlockedEvolutions: [],
-        starterWeaponId: starterId,
         activeHull: DEFAULT_HULL_ID,
-        activeLoadout: { startingWeapons: [starterId], modifiers: [] },
+        activeLoadout: { startingWeapons: [], modifiers: [] },
       });
       // Ring, attacks and the frontier clock are back to the start. A restarted
       // war is a fresh war whose ring is materialised from the authored

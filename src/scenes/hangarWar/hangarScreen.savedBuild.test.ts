@@ -11,7 +11,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDefaultPayload } from '../../core/hangarWar/hangarWarStore';
-import { drawStarterWeaponId } from '../../core/hangarWar/starterWeapon';
 import { MAX_SAVED_BUILD_NAME_LENGTH } from '../../core/hangarWar/hangarEconomy';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 import {
@@ -246,13 +245,12 @@ describe('restartHangarWar keeps saved builds (AH-0MWLE90B30013MPZ)', () => {
     // War progress resets to the starter position.
     expect(fresh.hangar.unlockedHulls).toEqual(['hull-1']);
     expect(fresh.hangar.activeHull).toBe('hull-1');
-    // The restart re-draws its starter from the fresh seed and auto-equips it
-    // (parent AH-0MWW69GDL002OQV6).
-    const drawn = drawStarterWeaponId(99);
-    expect(fresh.hangar.starterWeaponId).toBe(drawn);
-    expect(fresh.hangar.unlockedWeapons).toEqual([drawn]);
+    // A restarted war owns and equips no free slot weapon (AH-0MXBCFE36007SV9C):
+    // the only free weapon is the always-mounted cannon.
+    expect(fresh.hangar.starterWeaponId).toBeUndefined();
+    expect(fresh.hangar.unlockedWeapons).toEqual([]);
     expect(fresh.hangar.activeLoadout).toEqual({
-      startingWeapons: [drawn],
+      startingWeapons: [],
       modifiers: [],
     });
     expect(fresh.hangar.weaponLevels).toBeUndefined();

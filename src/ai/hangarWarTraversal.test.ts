@@ -265,7 +265,18 @@ describe('decideHangarAction — cheapest useful unlock, seeded', () => {
   });
 
   it('accepts the active loadout and deploys when nothing is buyable', () => {
-    const broke = createDefaultPayload(123456789);
+    // A legacy starter-kit save (owns and equips `spread`) with no salvage. A
+    // fresh war (AH-0MXBCFE36007SV9C) has an empty loadout, which the bot
+    // would refit first; this test pins the deploy branch once a loadout exists.
+    const broke: HangarWarPayload = {
+      ...createDefaultPayload(123456789),
+      hangar: {
+        ...createDefaultPayload(123456789).hangar,
+        unlockedWeapons: ['spread'],
+        starterWeaponId: 'spread',
+        activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
+      },
+    };
     const action = decideHangarAction(broke);
     expect(action.kind).toBe('deployFromHangar');
     if (action.kind !== 'deployFromHangar') return;
@@ -326,6 +337,9 @@ describe('decideHangarAction — cheapest useful unlock, seeded', () => {
           'heavy_slug',
         ],
         ownedModifiers: ['hardened_plating', 'anti_maw_plating'],
+        // A fitted weapon keeps the bot on the deploy branch rather than trying
+        // to refit an empty loadout (AH-0MXBCFE36007SV9C).
+        activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
       },
     };
     expect(cheapestSeededUnlock(owned)).toBeNull();
@@ -475,7 +489,18 @@ describe('the between-sortie report decision is removed (AH-0MWEXHODJ0067PSJ)', 
 });
 
 describe('decideTraversalAction — one dispatch, no stalling', () => {
-  const payload = ringOnePayload();
+  // A legacy starter-kit war owns and equips `spread`, so the hangar branch
+  // deploys rather than refitting an empty loadout (AH-0MXBCFE36007SV9C).
+  const base = ringOnePayload();
+  const payload: HangarWarPayload = {
+    ...base,
+    hangar: {
+      ...base.hangar,
+      unlockedWeapons: ['spread'],
+      starterWeaponId: 'spread',
+      activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
+    },
+  };
   const actionable: ReadonlyArray<HangarWarTraversalAction['kind']> = [
     'openMap',
     'deploy',

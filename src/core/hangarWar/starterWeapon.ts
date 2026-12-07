@@ -1,16 +1,13 @@
 /**
  * Randomised per-war starter weapon (AH-0MWWM4ZQE0069NB5, parent
- * AH-0MWW69GDL002OQV6).
+ * AH-0MWW69GDL002OQV6) — **superseded as a fresh-war grant**.
  *
- * A fresh Hangar War no longer always opens with the Spread Cannon. Instead the
- * war's seed **draws** one starter from every purchasable ring-1 weapon in the
- * hangar catalogue, records it on the hangar (`HangarState.starterWeaponId`),
- * owns it at no cost and auto-equips it in the fresh payload's initial loadout,
- * so the very first deployment flies it (producer answers Q1–Q3, 2026-11-25).
- *
- * This module is the **one** home of the draw, the pool and the resolution
- * rule, so the fresh-payload, ownership, consumption and screen paths cannot
- * each re-derive "what is the war's starter" and drift:
+ * A fresh Hangar War no longer receives a free slot weapon (AH-0MXBCFE36007SV9C):
+ * the only free weapon is the ship's always-mounted `cannon`, and catalogued
+ * weapons such as Spread must be bought and equipped like any other. So
+ * `createDefaultPayload` no longer draws, owns or auto-equips a starter. This
+ * module survives as the **legacy read path** so an old save keeps the starter
+ * it already has:
  *
  * - {@link starterWeaponPool} — the eligible catalogue entries: a `weapon`
  *   entry that is ring-1 (`minRing <= 1`) and purchasable (never grant-only).
@@ -19,11 +16,13 @@
  * - {@link drawStarterWeaponId} — the seeded draw over that pool, through the
  *   war's existing `createHangarWarRng` stream (`./rng`). Same seed ⇒ same
  *   starter, which keeps replays, traversal tests and the gym-parity harness
- *   deterministic; there is deliberately no `Math.random()`.
+ *   deterministic; there is deliberately no `Math.random()`. It is **no longer
+ *   called by `createDefaultPayload`** — it is retained for legacy resolution
+ *   and tests, not to grant a fresh war a free weapon.
  * - {@link resolveStarterWeaponId} — the war's recorded starter, falling back to
  *   the legacy `STARTER_WEAPON_ID` (`spread`) for a save written before the
  *   field landed (or a corrupt/unknown id). Pure and non-throwing, so a bad
- *   save can never leave the fleet without a free weapon.
+ *   save can never leave the fleet without a usable owned weapon.
  *
  * Everything here is pure: no storage access, no scene state, no run code.
  *

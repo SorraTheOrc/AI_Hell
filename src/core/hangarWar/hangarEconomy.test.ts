@@ -95,7 +95,7 @@ import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
 import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
-import { drawStarterWeaponId, resolveStarterWeaponId } from './starterWeapon';
+import { resolveStarterWeaponId } from './starterWeapon';
 
 /** The minimal fleet every hangar starts from, with optional overrides. */
 function hangarWith(overrides: Partial<HangarState> = {}): HangarState {
@@ -437,19 +437,19 @@ describe('active loadout resolution — owned entries only', () => {
     });
   });
 
-  it('starts a fresh payload with its seed-drawn starter auto-equipped', () => {
-    // Parent AH-0MWW69GDL002OQV6 supersedes the empty-loadout default for a
-    // **fresh** war: the seed draws the starter, it is owned, and the initial
-    // loadout carries it so the very first deployment flies it. The empty
-    // loadout remains legal for a legacy save and after a battle reset.
+  it('starts a fresh payload with no auto-equipped slot weapon (cannon only)', () => {
+    // AH-0MXBCFE36007SV9C supersedes the free-starter grant (parent
+    // AH-0MWW69GDL002OQV6): a fresh war owns no catalogue weapon and
+    // auto-equips nothing, so the very first deployment flies only the
+    // always-mounted `cannon`. The empty loadout remains legal for a legacy
+    // save and after a battle reset.
     const payload = createDefaultPayload(7);
     const hangar = payload.hangar;
-    const starterId = drawStarterWeaponId(payload.seed);
 
-    expect(hangar.starterWeaponId).toBe(starterId);
-    expect(hangar.unlockedWeapons).toEqual([starterId]);
+    expect(hangar.starterWeaponId).toBeUndefined();
+    expect(hangar.unlockedWeapons).toEqual([]);
     expect(resolveActiveLoadout(hangar)).toEqual({
-      startingWeapons: [starterId],
+      startingWeapons: [],
       modifiers: [],
       powerUps: [],
     });
