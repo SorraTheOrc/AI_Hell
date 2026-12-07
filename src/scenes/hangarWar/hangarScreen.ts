@@ -3843,6 +3843,18 @@ export const HANGAR_BUILD_EMPTY_HINT =
   'Nothing to build — purchase plans on the left';
 
 /**
+ * The non-interactive line shown when the fleet owns no modifiers
+ * (AH-0MXB0H6P8004811Y).
+ *
+ * It lives in the shared right-column entry list, so the game's `HangarScene`
+ * and `GymHangar` render the identical text. At 47 characters it fits one 9 px
+ * row line inside the 292 px selector column (the row-fit budget is 51
+ * characters).
+ */
+export const HANGAR_MODIFIERS_EMPTY_HINT =
+  'Nothing to own — purchase modifiers on the left';
+
+/**
  * One renderable entry in the right-hand column: a section heading, an
  * informative hint or a row.
  *
@@ -3900,7 +3912,9 @@ export interface HangarRightColumnEntry {
  * `SAVED BUILDS`), and each row already carries its own exact price or state
  * (AC4). When the player owns nothing waiting to be fitted, one non-interactive
  * hint line explains the empty section and points at the left-hand `UNLOCKS`
- * shop.
+ * shop. The modifier rows carry their own ON/OFF state; when the fleet owns
+ * no modifiers at all, one non-interactive hint line replaces the missing rows
+ * and also points at the `UNLOCKS` shop.
  */
 export function buildHangarRightColumnEntries(
   model: Pick<
@@ -3980,6 +3994,23 @@ export function buildHangarRightColumnEntries(
   }
   for (const option of model.modifierOptions) {
     pushRow(option.key, 'modifier', option.label, option.actionable, null, false, option.id);
+  }
+  // The fleet owns no displayable modifier at all: equipped modifiers render in
+  // `LOADOUT` and owned-but-unequipped ones render in `BUILD`, so the section is
+  // empty only when neither list carries a modifier row (AH-0MXB0H6P8004811Y).
+  const ownsModifier =
+    model.modifierOptions.length > 0
+    || model.buildOptions.some((option) => option.kind === 'modifier');
+  if (!ownsModifier) {
+    pushRow(
+      'hint:modifiers',
+      'hint',
+      HANGAR_MODIFIERS_EMPTY_HINT,
+      false,
+      null,
+      false,
+      null,
+    );
   }
 
   // ── BUILD: every owned-but-unequipped item, or one explanatory hint ──

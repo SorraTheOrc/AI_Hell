@@ -2112,6 +2112,8 @@ describe('HangarScene', () => {
       // LOADOUT: exactly the equipped kit.
       'hull:hull-1',
       'weapon:spread',
+      // MODIFIERS: empty — extra-life has no catalogue entry (AH-0MXB0H6P8004811Y).
+      'hint:modifiers',
       // BUILD: the owned-but-unequipped second hull (AH-0MXB2BX8G005MFCC).
       'build:hull:hull-2',
       'save-build',

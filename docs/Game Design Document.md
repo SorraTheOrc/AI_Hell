@@ -3339,7 +3339,12 @@ the ship's **equip/build** rows on the **right**, under a plain `EQUIP` heading,
 each row carrying its 50 % price and, when unaffordable, its shortfall. When no
 plan-owned weapon is awaiting a build the `EQUIP` section shows one
 non-interactive `Nothing to equip — purchase plans on the left` hint instead of
-rendering as a bare heading, pointing the player at the left-hand plan shop.
+rendering as a bare heading, pointing the player at the left-hand plan shop. The
+modifier rows the deployment lists likewise show one non-interactive
+`Nothing to own — purchase modifiers on the left` hint when the fleet owns no
+displayable modifier at all (none equipped and none owned-but-unequipped), so a
+fresh war's empty modifier area explains itself and points at the same left-hand
+`UNLOCKS` shop (AH-0MXB0H6P8004811Y).
 Both panels are derived from the one shared pure model (`buildHangarScreenModel`),
 which `GymHangar` renders read-only, so the game and the gym cannot present
 different headings, hints or prices. Every
