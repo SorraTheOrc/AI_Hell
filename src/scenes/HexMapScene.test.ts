@@ -102,6 +102,7 @@ import {
   DEFAULT_FRONTIER_TUNING,
   attackingNeighbour,
   resolveHangarAssault,
+  runFrontierTick,
 } from '../core/hangarWar/hexDefence';
 import type {
   HangarWarPayload,
@@ -2750,11 +2751,7 @@ describe('HexMapScene', () => {
 
     /** The model's incoming-arrow list this item pins. */
     interface IncomingArrowModel extends HexMapModel {
-      readonly incomingArrows?: readonly {
-        readonly hexId: string;
-        readonly attackerOriginId: string;
-        readonly attackerOrigin: { readonly q: number; readonly r: number };
-      }[];
+      readonly incomingArrows: HexMapModel['incomingArrows'];
     }
 
     /** Phaser Graphics command ids (src/gameobjects/graphics/Commands.js). */
@@ -2955,7 +2952,7 @@ describe('HexMapScene', () => {
       });
     }
 
-    it.fails(
+    it(
       'exports distinct red (resolved) and green (incoming) arrow colours',
       async () => {
         const { ATTACK_RESOLVED_COLOR, ATTACK_INCOMING_COLOR } =
@@ -2975,7 +2972,7 @@ describe('HexMapScene', () => {
       },
     );
 
-    it.fails(
+    it(
       'draws resolved arrows red and incoming arrows green, each with a distinct glyph, between the tile fills and labels',
       async () => {
         const { ATTACK_RESOLVED_COLOR, ATTACK_INCOMING_COLOR } =
@@ -3051,7 +3048,7 @@ describe('HexMapScene', () => {
       },
     );
 
-    it.fails(
+    it(
       'adds the two-tone key to the controls footer and keeps the section registry unchanged',
       async () => {
         const payload = twoTonePayload();
@@ -3258,7 +3255,7 @@ describe('HexMapScene', () => {
       });
     }
 
-    it.fails(
+    it(
       "shows a resolved arrow's own numbers and its aggression delta in a hover tooltip",
       async () => {
         const payload = attackPayload();
@@ -3300,7 +3297,7 @@ describe('HexMapScene', () => {
       },
     );
 
-    it.fails(
+    it(
       'omits the aggression-change line when the record carries no delta for the arrow',
       async () => {
         const payload = attackPayload();
@@ -3324,7 +3321,7 @@ describe('HexMapScene', () => {
       },
     );
 
-    it.fails(
+    it(
       "shows an incoming arrow's own preview numbers in a hover tooltip",
       async () => {
         const payload = incomingArrowPayload();
@@ -3367,7 +3364,7 @@ describe('HexMapScene', () => {
       },
     );
 
-    it.fails(
+    it(
       'keeps the tooltip inside the 960x540 frame when an arrow sits at the map edge',
       async () => {
         const payload = edgePayload();
@@ -3417,7 +3414,7 @@ describe('HexMapScene', () => {
       },
     );
 
-    it.fails(
+    it(
       'keeps the arrow hit area hover-only so a tile click still activates the tile',
       async () => {
         const payload = attackPayload();
@@ -3632,6 +3629,155 @@ describe('HexMapScene', () => {
       }
       // The hangar marker is drawn with the same inset.
       expect(hexPoints.get('hangar'), 'no inset hangar marker drawn').toBeDefined();
+    });
+  });
+
+  /**
+   * Incoming-arrow accessors, the transient/queue-driven split and the
+   * no-war-change rule (AH-0MXCJEVRJ0049KFB, parent AH-0MXCHSUB60010V8J).
+   *
+   * Pins the scene seams the shared renderer already publishes: `getArrows()`
+   * still returns the resolved (red, record-driven) arrows, a sibling
+   * `getIncomingArrows()` returns the incoming (green, queue-driven) arrows,
+   * the record-driven resolved arrows stay transient while the green arrows
+   * follow the persisted `pendingAttacks` queue, and the war's resolver/tick
+   * stays byte-identical (this is a presentation change only).
+   */
+  describe('incoming-arrow accessors and transient-arrow rules (AH-0MXCJEVRJ0049KFB)', () => {
+    /** A ring-1 payload with a held, defended hex under a queued attack. */
+    function queuedPayload(): HangarWarPayload {
+      const payload = ringPayload(1);
+      for (const hex of payload.ring.hexes) hex.aggression = 0;
+      const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+      target.held = true;
+      target.bossDefeated = true;
+      target.aggression = 3;
+      target.defender = {
+        hullId: 'hull-1',
+        defenceRating: 20,
+        bankedMinerals: 0,
+      };
+      const origin = attackingNeighbour(target, payload.ring.hexes);
+      if (!origin) throw new Error('no unheld neighbour for the queue');
+      origin.aggression = 9;
+      payload.pendingAttacks = [{ hexId: target.id, force: 5 }];
+      return payload;
+    }
+
+    it('keeps getArrows() returning the resolved arrows in the record order', async () => {
+      const payload = attackPayload();
+      const record = attackRecord();
+      const scene = await bootMap({ payload, record, storage: null });
+
+      const resolved = scene.getArrows().filter((a) => a.kind === 'resolved');
+      expect(
+        resolved.map((arrow) => [arrow.hexId, arrow.attackerOriginId]),
+      ).toEqual(
+        record.attacks.map((attack) => [
+          attack.hexId,
+          attack.attackerOriginId,
+        ]),
+      );
+    });
+
+    it('publishes the queued attacks through getIncomingArrows()', async () => {
+      const payload = queuedPayload();
+      const scene = await bootMap({ payload, storage: null });
+      const model = scene.getModel();
+
+      expect(model.incomingArrows.length).toBe(1);
+      const incoming = scene.getIncomingArrows();
+      expect(incoming).toHaveLength(1);
+      expect(incoming[0].kind).toBe('incoming');
+      expect(incoming[0].key).toBe(model.incomingArrows[0].key);
+      expect(incoming[0].hexId).toBe('hex-r1-1');
+    });
+
+    it('returns no incoming arrows for an empty queue', async () => {
+      const payload = attackPayload();
+      payload.pendingAttacks = [];
+      const scene = await bootMap({ payload, storage: null });
+      expect(scene.getIncomingArrows()).toEqual([]);
+    });
+
+    it('draws no resolved arrows for a landing with no record', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        storage: null,
+      });
+      expect(scene.getArrows().filter((a) => a.kind === 'resolved')).toEqual(
+        [],
+      );
+    });
+
+    /** A tick record attacking the queued payload's held target from its origin. */
+    function queuedRecord(payload: HangarWarPayload): FrontierTickRecord {
+      const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+      const origin = attackingNeighbour(target, payload.ring.hexes)!;
+      return attackRecord({
+        attacks: [
+          recordAttack({
+            hexId: target.id,
+            attackerOriginId: origin.id,
+            attackerOrigin: { q: origin.q, r: origin.r },
+          }),
+        ],
+      });
+    }
+
+    it(
+      'keeps the resolved arrows transient while the incoming arrows follow the queue',
+      async () => {
+        const payload = queuedPayload();
+        const scene = await bootMap({
+          payload,
+          record: queuedRecord(payload),
+          storage: null,
+        });
+        expect(scene.getArrows().some((a) => a.kind === 'resolved')).toBe(true);
+        expect(scene.getIncomingArrows().length).toBeGreaterThan(0);
+
+        // Re-entering without a record: the red arrows (transient launch data)
+        // are gone, the green arrows (the persisted queue) remain.
+        booted!.game.scene.start(HEX_MAP_SCENE_KEY, { payload, storage: null });
+        await advanceGame(booted!.game, 200);
+        const reentered = booted!.game.scene.getScene(
+          HEX_MAP_SCENE_KEY,
+        ) as HexMapScene;
+        expect(
+          reentered.getArrows().filter((a) => a.kind === 'resolved'),
+        ).toEqual([]);
+        expect(reentered.getIncomingArrows().length).toBeGreaterThan(0);
+
+        // Re-entering with an emptied queue: the green arrows are gone too.
+        const emptied = queuedPayload();
+        emptied.pendingAttacks = [];
+        booted!.game.scene.start(HEX_MAP_SCENE_KEY, {
+          payload: emptied,
+          storage: null,
+        });
+        await advanceGame(booted!.game, 200);
+        const noQueue = booted!.game.scene.getScene(
+          HEX_MAP_SCENE_KEY,
+        ) as HexMapScene;
+        expect(noQueue.getIncomingArrows()).toEqual([]);
+      },
+    );
+
+    it('leaves the war unchanged: an identical input yields an identical tick and payload', () => {
+      const payload = queuedPayload();
+      const snapshot = JSON.parse(JSON.stringify(payload));
+      const first = runFrontierTick(payload);
+      const second = runFrontierTick(
+        JSON.parse(JSON.stringify(payload)) as HangarWarPayload,
+      );
+
+      // No resolver/tick/persistence change: same input, same result…
+      expect(second).toEqual(first);
+      // …and the map model derivation never mutates the stored payload.
+      expect(payload).toEqual(snapshot);
+      buildHexMapModel(payload);
+      expect(payload).toEqual(snapshot);
     });
   });
 });
