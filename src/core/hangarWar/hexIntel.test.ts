@@ -44,6 +44,7 @@ import {
   isHexDisplayed,
   pickAttractHex,
   type BuildHexMapOptions,
+  type HexMapAttackArrow,
   type HexMapModel,
   type HexPendingAttackIntel,
 } from './hexIntel';
@@ -135,6 +136,49 @@ function secured(payload: HangarWarPayload): HangarWarPayload {
     };
   }
   return next;
+}
+
+/** The target's first ring-1 neighbour in generation order (stable). */
+function neighbourOf(payload: HangarWarPayload, targetId: string): string {
+  const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+  const neighbour = payload.ring.hexes.find(
+    (hex) => hex.id !== targetId && areNeighbours(target, hex),
+  );
+  if (!neighbour) throw new Error(`no ring neighbour for ${targetId}`);
+  return neighbour.id;
+}
+
+/**
+ * A ring-1 payload with `targetId` held (rating 2, aggression 3), one
+ * neighbour at aggression 9 (the natural origin) and every other hex at 0,
+ * plus a queued force of 9 against the target.
+ *
+ * Shared with the incoming-arrow suite (AH-0MXCJETEV004865X), which publishes
+ * the same scenario as a green ring descriptor.
+ */
+function originScenario(targetId = 'hex-r1-1'): {
+  payload: HangarWarPayload;
+  targetId: string;
+  originId: string;
+  originAggression: number;
+} {
+  const payload = clone(ringPayload(1));
+  const originId = neighbourOf(payload, targetId);
+  const originAggression = 9;
+  for (const hex of payload.ring.hexes) hex.aggression = 0;
+  const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+  target.aggression = 3;
+  target.held = true;
+  target.bossDefeated = true;
+  target.defender = {
+    hullId: DEFAULT_HULL_ID,
+    defenceRating: 2,
+    bankedMinerals: 0,
+  };
+  payload.ring.hexes.find((hex) => hex.id === originId)!.aggression =
+    originAggression;
+  payload.pendingAttacks = [{ hexId: targetId, force: 9 }];
+  return { payload, targetId, originId, originAggression };
 }
 
 describe('hex map model — adjacency-only reveal (AC1)', () => {
@@ -503,7 +547,7 @@ describe('hex map model — tile label (AC3)', () => {
     });
   });
 
-  it('joins held state, the defending bot and summed pending attacks (label unchanged)', () => {
+  it.fails('joins held state, the defending bot and summed pending attacks (label unchanged)', () => {
     const payload = withHex(ringPayload(1), 'hex-r1-2', {
       held: true,
       bossDefeated: true,
@@ -546,7 +590,11 @@ describe('hex map model — tile label (AC3)', () => {
     expect(held.label).toContain('STATE: HELD');
     expect(held.label).toContain('AGGRESSION: 1 · !9');
     expect(held.label).toContain('DEFENDER: hull-1 (2)');
-    expect(held.label).toContain('PENDING ATTACK: 10 vs 2 · FALLS');
+    // The queued attack's text block is gone (AH-0MXCJETEV004865X): its
+    // information rides the green arrow and its tooltip now, while the intel
+    // below still publishes the preview.
+    expect(held.label).not.toContain('PENDING ATTACK:');
+    expect(held.pendingAttack?.resolution?.outcome).toBe('fell');
 
     // A queued attack on an unheld (undefended) hex is shown as a force only:
     // there is nothing to resolve until a bot holds it.
@@ -972,7 +1020,7 @@ function recordWith(
 }
 
 describe('hex map model — attack arrows from the tick record', () => {
-  it(
+  it.fails(
     'publishes one arrow per resolved attack, from the record\'s origin to its target',
     () => {
       const model = buildAttackModel(
@@ -987,6 +1035,8 @@ describe('hex map model — attack arrows from the tick record', () => {
         attackerOriginId: 'hex-frontier',
         // Copied from the record's own axial coordinates, never re-derived.
         attackerOrigin: { q: 0, r: 1 },
+        // The red tooltip's publisher: no aggression delta on this record.
+        aggressionDelta: null,
       });
     },
   );
@@ -1041,6 +1091,256 @@ describe('hex map model — attack arrows from the tick record', () => {
     expect(model.arrows).toEqual([]);
     expect(model.attackDetails?.size).toBe(0);
   });
+});
+
+/**
+ * One incoming (queued) attack arrow, as this test-first item pins it
+ * (AH-0MXCJETEV004865X, parent AH-0MXCHSUB60010V8J).
+ *
+ * A read-model copy of `HexPendingAttackIntel` and its jitter-free
+ * `previewDefence` resolution: the green ring's descriptor. Nothing is
+ * re-derived — the model child copies the already-published numbers.
+ */
+interface IncomingArrowShape {
+  /** Descriptor key (`incoming:<hexId>`), unique within the map. */
+  readonly key: string;
+  /** The attacked hex (the arrow's head). */
+  readonly hexId: string;
+  /** The unheld neighbour the queued attack would launch from. */
+  readonly attackerOriginId: string;
+  /** That neighbour's axial coordinate (looked up by id, never invented). */
+  readonly attackerOrigin: { readonly q: number; readonly r: number };
+  /** Summed queued force against the hex. */
+  readonly force: number;
+  /** The origin's stored aggression (the green tooltip's strike trade). */
+  readonly originAggression: number;
+  /** The jitter-free preview's attack strength. */
+  readonly attackStrength: number;
+  /** The defender rating the preview compared against. */
+  readonly defenderRating: number;
+  /** The preview's margin (`defenderRating − attackStrength`). */
+  readonly margin: number;
+  /** The preview's outcome (`held` / `fell`). */
+  readonly outcome: string;
+}
+
+/** The model with the incoming-arrow list this test-first item pins. */
+type IncomingAwareHexMapModel = HexMapModel & {
+  readonly incomingArrows?: readonly IncomingArrowShape[];
+};
+
+/** Builds the map and exposes the not-yet-shipped `incomingArrows` field. */
+function incomingModel(payload: HangarWarPayload): IncomingAwareHexMapModel {
+  return buildHexMapModel(payload) as IncomingAwareHexMapModel;
+}
+
+/**
+ * Two arrow kinds on the ring: resolved (red) arrows from the tick record and
+ * incoming (green) arrows from the queued attacks
+ * (AH-0MXCJETEV004865X, parent AH-0MXCHSUB60010V8J).
+ *
+ * **TEST-FIRST.** `HexMapModel` gains `incomingArrows`, one descriptor per
+ * displayed, held hex whose queued attack has a non-null origin and a
+ * jitter-free resolution. Every number is a copy of an already-published value
+ * (`HexPendingAttackIntel` / `previewDefence`); nothing is re-derived and the
+ * derivation is pure and total.
+ *
+ * Authored under `it.fails` (the repo's red-before/green-after convention);
+ * the model child (AH-0MXCJEWHV0033KFD) flips them back to `it`.
+ *
+ * ## Pinned contract
+ *
+ * - `HexMapIncomingArrow` = `{ key: 'incoming:<hexId>', hexId,
+ *   attackerOriginId, attackerOrigin: { q, r }, force, originAggression,
+ *   attackStrength, defenderRating, margin, outcome }`.
+ * - `HexMapModel.incomingArrows: readonly HexMapIncomingArrow[]` — one entry
+ *   per published green ring descriptor, in the hex order.
+ * - Empty for no/absent `pendingAttacks`, a null origin, a hidden attacked hex
+ *   and an unknown attacked hex id — never a throw.
+ */
+describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () => {
+  it.fails(
+    'publishes one descriptor per queued attack, copied from the pending intel',
+    () => {
+      const { payload, targetId, originId, originAggression } =
+        originScenario();
+      const model = incomingModel(payload);
+      const target = model.hexes.find((hex) => hex.id === targetId)!;
+      const pending = target.pendingAttack!;
+      const origin = payload.ring.hexes.find((hex) => hex.id === originId)!;
+
+      expect(model.incomingArrows).toHaveLength(1);
+      expect(model.incomingArrows![0]).toEqual({
+        key: `incoming:${targetId}`,
+        hexId: targetId,
+        attackerOriginId: originId,
+        attackerOrigin: { q: origin.q, r: origin.r },
+        // Copied verbatim from the publishers — never re-derived.
+        force: pending.force,
+        originAggression,
+        attackStrength: pending.resolution!.attackStrength,
+        defenderRating: pending.resolution!.defenderRating,
+        margin: pending.resolution!.margin,
+        outcome: pending.resolution!.outcome,
+      });
+    },
+  );
+
+  it.fails('is empty when no attack is queued', () => {
+    const payload = clone(ringPayload(1));
+    payload.pendingAttacks = [];
+    expect(incomingModel(payload).incomingArrows).toEqual([]);
+  });
+
+  it.fails('is total: an absent pendingAttacks publishes an empty list', () => {
+    const payload = clone(ringPayload(1));
+    delete (payload as { pendingAttacks?: PendingAttack[] }).pendingAttacks;
+    expect(incomingModel(payload).incomingArrows).toEqual([]);
+  });
+
+  it.fails(
+    'publishes no arrow when the queued attack has no unheld origin',
+    () => {
+      const payload = secured(ringPayload(1));
+      payload.pendingAttacks = [{ hexId: 'hex-r1-1', force: 9 }];
+      const model = incomingModel(payload);
+      const target = model.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+
+      // The intel still names the (absent) trade...
+      expect(target.pendingAttack?.originId).toBeNull();
+      // ... but there is no ring geometry to draw a green arrow across.
+      expect(model.incomingArrows).toEqual([]);
+    },
+  );
+
+  it.fails('publishes no arrow for a hidden (undisplayed) attacked hex', () => {
+    const payload = clone(ringPayload(2));
+    const hidden = payload.ring.hexes.find(
+      (hex) => !isHexDisplayed(hex, []),
+    )!;
+    hidden.held = true;
+    hidden.bossDefeated = true;
+    hidden.defender = {
+      hullId: DEFAULT_HULL_ID,
+      defenceRating: 2,
+      bankedMinerals: 0,
+    };
+    payload.pendingAttacks = [{ hexId: hidden.id, force: 9 }];
+
+    const model = incomingModel(payload);
+    const target = model.hexes.find((hex) => hex.id === hidden.id)!;
+
+    // The intel is complete (a held defender and a natural origin exist)...
+    expect(target.displayed).toBe(false);
+    expect(target.pendingAttack?.originId).not.toBeNull();
+    expect(target.pendingAttack?.resolution).not.toBeNull();
+    // ... but a hex the map never draws cannot carry an arrow.
+    expect(model.incomingArrows).toEqual([]);
+  });
+
+  it.fails(
+    'publishes no arrow for an attacked hex the map does not render',
+    () => {
+      const payload = clone(ringPayload(1));
+      payload.pendingAttacks = [{ hexId: 'hex-not-on-the-map', force: 9 }];
+      // Total: an unknown id contributes nothing and never throws.
+      expect(incomingModel(payload).incomingArrows).toEqual([]);
+    },
+  );
+
+  it.fails(
+    'derives the list purely: no seeded draw and no payload mutation',
+    () => {
+      const { payload, targetId } = originScenario();
+      const snapshot = clone(payload);
+      const first = incomingModel(payload);
+      const second = incomingModel(payload);
+
+      expect(payload).toEqual(snapshot);
+      expect(second.incomingArrows).toEqual(first.incomingArrows);
+      expect(first.incomingArrows!.map((arrow) => arrow.hexId)).toEqual([
+        targetId,
+      ]);
+    },
+  );
+});
+
+/** The resolved arrow with the aggression delta this test-first item pins. */
+type DeltaAwareAttackArrow = HexMapAttackArrow & {
+  readonly aggressionDelta?: {
+    readonly from: number;
+    readonly to: number;
+    readonly delta: number;
+  } | null;
+};
+
+/**
+ * The resolved (red) arrow's aggression delta
+ * (AH-0MXCJETEV004865X, parent AH-0MXCHSUB60010V8J).
+ *
+ * **TEST-FIRST.** The red tooltip shows how far the attacked hex's aggression
+ * moved this tick. `HexMapAttackArrow` gains
+ * `aggressionDelta: { from, to, delta } | null`, copied from the record's own
+ * `deltas` by attacked hex id — never recomputed from the payload — leaving
+ * the arrow's order and coordinates untouched.
+ *
+ * Authored under `it.fails`; the model child (AH-0MXCJEWHV0033KFD) flips it.
+ */
+describe('hex map model — resolved arrow aggression delta (AH-0MXCJETEV004865X)', () => {
+  it.fails('carries the record delta for the attacked hex', () => {
+    const delta = { hexId: 'hex-held', from: 5, to: 2, delta: -3 };
+    const record = recordWith([recordAttack()], { deltas: [delta] });
+    const model = buildAttackModel(attackPayload(), record);
+    const arrow = (model.arrows as readonly DeltaAwareAttackArrow[])[0];
+
+    expect(arrow.aggressionDelta).toEqual({ from: 5, to: 2, delta: -3 });
+  });
+
+  it.fails(
+    'publishes null when the record has no delta for the attacked hex',
+    () => {
+      const other = { hexId: 'hex-elsewhere', from: 5, to: 2, delta: -3 };
+      const record = recordWith([recordAttack()], { deltas: [other] });
+      const model = buildAttackModel(attackPayload(), record);
+      const arrow = (model.arrows as readonly DeltaAwareAttackArrow[])[0];
+
+      expect(arrow.aggressionDelta).toBeNull();
+    },
+  );
+
+  it.fails('publishes null when the record carries no deltas at all', () => {
+    const record = recordWith([recordAttack()], { deltas: [] });
+    const model = buildAttackModel(attackPayload(), record);
+    const arrow = (model.arrows as readonly DeltaAwareAttackArrow[])[0];
+
+    expect(arrow.aggressionDelta).toBeNull();
+  });
+});
+
+/**
+ * The `PENDING ATTACK` text block's removal
+ * (AH-0MXCJETEV004865X, parent AH-0MXCHSUB60010V8J).
+ *
+ * **TEST-FIRST.** `hexLabel` stops emitting `PENDING ATTACK:` and the
+ * `STRIKE FIRST AT …` trade line, and the `HEX_PENDING_ATTACK_PANEL_TITLE`
+ * constant is deleted. The removed block's information now rides the green
+ * arrow and its tooltip.
+ *
+ * Authored under `it.fails`; the model child (AH-0MXCJEWHV0033KFD) flips it.
+ */
+describe('hex map model — the PENDING ATTACK text block is gone (AH-0MXCJETEV004865X)', () => {
+  it.fails(
+    'deletes the panel-title constant and its trade string from the module',
+    () => {
+      const source = readFileSync(
+        new URL('./hexIntel.ts', import.meta.url),
+        'utf8',
+      );
+
+      expect(source).not.toContain('HEX_PENDING_ATTACK_PANEL_TITLE');
+      expect(source).not.toContain('STRIKE FIRST AT');
+    },
+  );
 });
 
 describe('hex map model — per-attack details keyed by hex id', () => {
@@ -1621,46 +1921,6 @@ type PendingAttackIntelWithOrigin = HexPendingAttackIntel & {
 };
 
 describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G0023VTS)', () => {
-  /** The target's first ring-1 neighbour in generation order (stable). */
-  function neighbourOf(payload: HangarWarPayload, targetId: string): string {
-    const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
-    const neighbour = payload.ring.hexes.find(
-      (hex) => hex.id !== targetId && areNeighbours(target, hex),
-    );
-    if (!neighbour) throw new Error(`no ring neighbour for ${targetId}`);
-    return neighbour.id;
-  }
-
-  /**
-   * A ring-1 payload with `targetId` held (rating 2, aggression 3), one
-   * neighbour at aggression 9 (the natural origin) and every other hex at 0,
-   * plus a queued force of 9 against the target.
-   */
-  function originScenario(targetId = 'hex-r1-1'): {
-    payload: HangarWarPayload;
-    targetId: string;
-    originId: string;
-    originAggression: number;
-  } {
-    const payload = clone(ringPayload(1));
-    const originId = neighbourOf(payload, targetId);
-    const originAggression = 9;
-    for (const hex of payload.ring.hexes) hex.aggression = 0;
-    const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
-    target.aggression = 3;
-    target.held = true;
-    target.bossDefeated = true;
-    target.defender = {
-      hullId: DEFAULT_HULL_ID,
-      defenceRating: 2,
-      bankedMinerals: 0,
-    };
-    payload.ring.hexes.find((hex) => hex.id === originId)!.aggression =
-      originAggression;
-    payload.pendingAttacks = [{ hexId: targetId, force: 9 }];
-    return { payload, targetId, originId, originAggression };
-  }
-
   /** The published pending-attack intel for `targetId`. */
   function pendingOf(
     payload: HangarWarPayload,
@@ -1702,26 +1962,22 @@ describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G002
     expect(pending?.originAggression).toBeNull();
   });
 
-  it('publishes the full PENDING ATTACK panel: origin, aggression, force, rating and margin', () => {
+  it.fails('publishes the intel the green arrow reads, with the text block gone', () => {
     const { payload, targetId, originId, originAggression } = originScenario();
     const intel = buildHexMapModel(payload).hexes.find(
       (hex) => hex.id === targetId,
     )!;
     const pending = intel.pendingAttack as PendingAttackIntelWithOrigin | null;
-    const resolution = pending!.resolution!;
-    const lines = intel.label.split('\n');
 
-    // The shipped line stays: the preview's attack strength, the defender
-    // rating it faced and the outcome.
-    expect(lines).toContain(
-      `PENDING ATTACK: ${resolution.attackStrength} vs ${
-        resolution.defenderRating
-      } · ${resolution.outcome === 'held' ? 'HOLDS' : 'FALLS'}`,
-    );
-    // ... and one trade line follows it, naming every published number.
-    expect(lines).toContain(
-      `STRIKE FIRST AT ${originId} (AGG ${originAggression}) — OR HOLD ${targetId} · FORCE ${pending!.force} · MARGIN ${resolution.margin}`,
-    );
+    // The detail panel no longer prints the queued attack as a paragraph...
+    expect(intel.label).not.toContain('PENDING ATTACK:');
+    expect(intel.label).not.toContain('STRIKE FIRST AT');
+    // ... but every number stays published: they drive the green arrow and its
+    // tooltip (force, resolution, origin id and origin aggression).
+    expect(pending?.force).toBe(9);
+    expect(pending?.originId).toBe(originId);
+    expect(pending?.originAggression).toBe(originAggression);
+    expect(pending?.resolution).not.toBeNull();
   });
 
   it('derives the origin without consuming a seeded draw and stays deterministic', () => {
