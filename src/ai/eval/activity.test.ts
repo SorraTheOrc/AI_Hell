@@ -33,6 +33,7 @@ import {
   ACTIVITY_KINDS,
   ACTIVITY_SEEDS,
   ACTIVITY_TICKS,
+  IDLE_REACTION_WINDOW_SECONDS,
   classifyActivity,
   drivesIntent,
   foldActivitySummaries,
@@ -349,6 +350,28 @@ describe('activity baseline (AH-0MX8U1SF10071ZEF)', () => {
     expect(report.pooled.counts['engage-enemy']).toBeGreaterThan(0);
     expect(report.pooled.counts['survive-evade']).toBeGreaterThan(0);
     expect(report.pooled.holdStationTicks).toBeGreaterThan(0);
+  });
+
+  it('never idles while a target is actionable (AH-0MX8U1T4T006UYOG · AC1)', () => {
+    // The later invariant the baseline exists to guard: whenever an enemy,
+    // mineral or power-up was reachable the committed goal was an active one,
+    // so the idle-while-actionable count is zero on every documented seed and
+    // the longest such streak is bounded by the reaction window (in fact 0).
+    for (const run of report.runs) {
+      expect(run.idleWhileActionableTicks).toBe(0);
+      expect(run.longestIdleWhileActionableStreakSeconds).toBe(0);
+      expect(run.longestIdleWhileActionableStreakSeconds).toBeLessThanOrEqual(
+        IDLE_REACTION_WINDOW_SECONDS,
+      );
+      // The sweep may legitimately be the committed goal on an empty screen;
+      // on this matrix something is always actionable, so even the plain idle
+      // streak stays inside the reaction window.
+      expect(run.longestIdleStreakSeconds).toBeLessThanOrEqual(
+        IDLE_REACTION_WINDOW_SECONDS,
+      );
+    }
+    expect(report.pooled.idleWhileActionableTicks).toBe(0);
+    expect(report.pooled.longestIdleWhileActionableStreakSeconds).toBe(0);
   });
 
   it('records the baseline in the framework document', () => {

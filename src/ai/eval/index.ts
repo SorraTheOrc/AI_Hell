@@ -46,6 +46,7 @@ export {
   ACTIVITY_KINDS,
   ACTIVITY_SEEDS,
   ACTIVITY_TICKS,
+  IDLE_REACTION_WINDOW_SECONDS,
   classifyActivity,
   drivesIntent,
   foldActivitySummaries,

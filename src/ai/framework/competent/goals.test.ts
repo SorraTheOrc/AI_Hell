@@ -18,6 +18,7 @@ import {
   COMPETENT_GOAL_IDS,
   bestWeightedTarget,
   createCompetentGoals,
+  hasActionableTarget,
   isOvershot,
   mineralDiversionPayoff,
   nearestTarget,
@@ -113,6 +114,87 @@ describe('utility bands (AC1 priority order)', () => {
   it('invalidates survival when nothing threatens', () => {
     const view = viewOf(makeSnapshot({ player: PLAYER }));
     expect(goal(COMPETENT_GOAL_IDS.survive).isValid!(view)).toBe(false);
+  });
+});
+
+describe('never idle while a target is actionable (AH-0MX8U1T4T006UYOG · AC1)', () => {
+  const goals = createCompetentGoals(T);
+  const sweep = () => goals.require(COMPETENT_GOAL_IDS.reposition);
+
+  it('invalidates the sweep fallback while any actionable target is on screen', () => {
+    const empty = viewOf(makeSnapshot({ player: PLAYER }));
+    expect(hasActionableTarget(empty.world)).toBe(false);
+    expect(sweep().isValid!(empty)).toBe(true);
+    expect(sweep().isAchieved!(empty)).toBe(false);
+
+    // Every colour of actionable target — a live enemy, a live asteroid, a
+    // mineral and a power-up — makes the idle bands invalid, so the
+    // commitment cannot keep the sweep while something is worth doing.
+    const fields: ReadonlyArray<{
+      label: string;
+      field: Parameters<typeof makeSnapshot>[0];
+    }> = [
+      { label: 'enemy', field: { enemies: [enemy(700, 270, 'scout')] } },
+      { label: 'asteroid', field: { enemies: [enemy(700, 270, 'asteroid')] } },
+      { label: 'mineral', field: { minerals: [mineral(700, 270)] } },
+      { label: 'power-up', field: { drops: [drop(700, 270)] } },
+    ];
+    for (const { label, field } of fields) {
+      const view = viewOf(makeSnapshot({ player: PLAYER, ...field }));
+      expect(hasActionableTarget(view.world), label).toBe(true);
+      expect(sweep().isValid!(view), label).toBe(false);
+      expect(sweep().isAchieved!(view), label).toBe(true);
+    }
+  });
+
+  it('keeps the sweep invalid even when its utility is raised above every band', () => {
+    // The never-idle guarantee is structural (validity), not a utility-luck
+    // ordering: a designer who lifts repositionBase cannot resurrect idling.
+    const raised = createCompetentGoals(
+      resolveCompetentTunables({ repositionBase: 99 }),
+    );
+    const view = viewOf(
+      makeSnapshot({ player: PLAYER, minerals: [mineral(700, 270)] }),
+    );
+    expect(raised.require(COMPETENT_GOAL_IDS.reposition).isValid!(view)).toBe(
+      false,
+    );
+    // Sanity: the raised band would otherwise outscore everything on screen.
+    expect(raised.require(COMPETENT_GOAL_IDS.reposition).utility(view)).toBe(99);
+  });
+
+  it('releases a committed sweep on the tick a target appears, without a hold', () => {
+    // The two-layer primary holds for primaryMinHoldSeconds (0.6 s): the idle
+    // incumbent must not be pinned by it (the committed-idle defect).
+    const brain = createCompetentBotBrain({ fallback: null });
+    brain.decide(makeSnapshot({ player: PLAYER }), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.reposition);
+
+    brain.decide(
+      makeSnapshot({ player: PLAYER, minerals: [mineral(680, 270)] }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectMineral);
+
+    // Back to an empty screen, then an enemy: still no soak.
+    brain.decide(makeSnapshot({ player: PLAYER }), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.reposition);
+    brain.decide(
+      makeSnapshot({ player: PLAYER, enemies: [enemy(500, 120, 'scout')] }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
+  });
+
+  it('commits the sweep again the moment the screen empties', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    brain.decide(
+      makeSnapshot({ player: PLAYER, enemies: [enemy(500, 120, 'scout')] }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
+    brain.decide(makeSnapshot({ player: PLAYER }), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.reposition);
   });
 });
 

@@ -20,6 +20,14 @@
  * the next state. It never reads a wall clock, so a decision sequence is
  * reproducible bit-for-bit given the same inputs.
  *
+ * ## The idle fallback is never soaked (AH-0MX8U1T4T006UYOG · AC1)
+ *
+ * An **idle** candidate (`idle: true`, the `reposition` sweep band) is
+ * released to any real contender on the tick it appears: the minimum hold,
+ * switch margin and challenger persistence exist to protect a *course*, and
+ * "do nothing" is not one. A hold that outlived the appearance of a target
+ * would leave the bot drifting with something worth doing on screen.
+ *
  * @module src/ai/framework/commitment
  */
 
@@ -204,6 +212,14 @@ export function selectCommittedGoal(
 
   // The incumbent no longer applies (invalidated or achieved) — release now.
   if (!incumbent || !incumbent.valid || incumbent.achieved) {
+    return commit(best.goalId);
+  }
+
+  // The idle fallback is never worth soaking (AH-0MX8U1T4T006UYOG · AC1):
+  // "drift with no purpose" has no course to protect, so a real objective
+  // takes over on the very tick it appears, without waiting out
+  // `minCommitSeconds`, the margin or the challenger persistence window.
+  if (incumbent.idle === true && best.goalId !== current.goalId) {
     return commit(best.goalId);
   }
 
@@ -489,6 +505,24 @@ export function selectTwoLayerGoal(
   }
 
   const incumbentLayer: GoalLayer = current.layer ?? 'primary';
+
+  // The idle fallback is never worth soaking (AH-0MX8U1T4T006UYOG · AC1/
+  // AC4): the user-visible defect was `primaryMinHoldSeconds` pinning a
+  // committed `reposition` after an enemy/mineral appeared, so the bot sat
+  // still with something to do. An idle incumbent has no course to protect,
+  // so any real objective takes over immediately and the hold is reset.
+  if (incumbent.idle === true) {
+    return commitTwoLayer(
+      target,
+      targetLayer,
+      // A suspended "primary" that was the idle fallback is not a course worth
+      // resuming: a diversion entered from the idle posture returns to whatever
+      // the live objective set then offers.
+      targetLayer === 'secondary' && bestPrimary !== null && bestPrimary.idle !== true
+        ? bestPrimary.goalId
+        : null,
+    );
+  }
 
   const heldLongEnough =
     current.heldSeconds >=

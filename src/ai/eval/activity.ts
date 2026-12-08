@@ -189,6 +189,21 @@ export const ACTIVITY_TICKS = AIM_ACCURACY_TICKS;
 /** Fixed simulation step (seconds): 60 Hz, the arena's default. */
 export const ACTIVITY_DT = AIM_ACCURACY_DT;
 
+/**
+ * The documented reaction window (seconds) for the never-idle invariant
+ * (AH-0MX8U1T4T006UYOG · AC2).
+ *
+ * A committed idle posture is allowed to survive at most one human reaction
+ * (`reactionTimeMs = 250`, the arena/harness control cadence) when a target is
+ * actionable: the bot commits to an active goal essentially immediately, so
+ * `idleWhileActionableTicks` is `0` and the longest
+ * idle-while-actionable streak is bounded by this window. Idle time while
+ * *nothing* is actionable (an empty screen between waves) is the legitimate
+ * case and may legitimately be longer; the invariant only bounds the
+ * actionable case.
+ */
+export const IDLE_REACTION_WINDOW_SECONDS = 0.25;
+
 /** Reported precision: 4 decimal places, the harness convention. */
 const REPORT_PRECISION = 1e4;
 

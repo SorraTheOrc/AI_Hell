@@ -35,6 +35,12 @@
  * | asteroids     | 1.0 – 1.5       | `engage-asteroid`  |
  * | reposition    | 0.1             | `reposition`       |
  *
+ * The `reposition` band is the **sweep** fallback and is only valid while
+ * nothing is actionable (no live enemy, asteroid, mineral or power-up on
+ * screen), so a reachable target always outranks it and the bot never idles
+ * with something worth doing (AH-0MX8U1T4T006UYOG · AC1). While it is valid
+ * the behaviour patrols rather than freezing (AC2).
+ *
  * A nearer target scores higher *within* its band, but the span
  * (`prioritySpan`) is smaller than the gap between bands, so a closer
  * lower-priority target can never outrank a higher-priority one. Survival is
@@ -379,6 +385,34 @@ export function asteroidTargets(world: BotWorld): ContentTarget[] {
     contentId: enemy.archetype,
     ...(enemy.id !== undefined ? { id: enemy.id } : {}),
   }));
+}
+
+/**
+ * Whether at least one **actionable** target is on screen: a live enemy, a
+ * live asteroid, a mineral or a power-up drop (AH-0MX8U1T4T006UYOG · AC1).
+ *
+ * This is the derived-world form of the activity harness's
+ * `isActionableTargetReachable` (`src/ai/eval/activity.ts`), so the idle
+ * fallback's validity and the measured invariant cannot drift apart. The
+ * playfield is a closed torus, so any live body is reachable given the run's
+ * time: an empty screen — between waves, during a spawn — is the only window
+ * in which none of the collect/engage activities is possible.
+ *
+ * A pickup the ship has deliberately let go (inside `collectOvershootMargin`
+ * and behind its velocity vector, see {@link withoutOvershot}) still counts by
+ * presence, mirroring the metric: letting go of a passed pickup is a sweep
+ * decision, never an idle licence. `collectOvershootMargin` ships at `0`, so
+ * this cannot arise in the shipped configuration.
+ *
+ * @param world — the derived world view.
+ */
+export function hasActionableTarget(world: BotWorld): boolean {
+  return (
+    world.liveEnemies.length > 0 ||
+    world.liveAsteroids.length > 0 ||
+    world.minerals.length > 0 ||
+    world.drops.length > 0
+  );
 }
 
 /**
@@ -742,7 +776,19 @@ function engageGoal(
   };
 }
 
-/** The reposition/idle fallback: always valid, always lowest scored. */
+/**
+ * The sweep/patrol fallback (AH-0MX8U1T4T006UYOG).
+ *
+ * It is only **valid** while nothing is actionable: a reachable enemy,
+ * asteroid, mineral or power-up makes the idle band invalid, so the
+ * commitment releases it on the very tick a real objective appears (the idle
+ * posture is also `isAchieved` then). That is what makes "never idle while a
+ * target is actionable" structural rather than a utility accident.
+ *
+ * While it *is* committed (an empty screen) the behaviour sweeps/patrols, so
+ * the ship keeps a purpose instead of freezing (AC2). It stays the lowest
+ * scored band, registered last.
+ */
 function repositionGoal(t: CompetentBotTunables): BotGoal {
   return {
     id: COMPETENT_GOAL_IDS.reposition,
@@ -750,6 +796,9 @@ function repositionGoal(t: CompetentBotTunables): BotGoal {
     layer: 'primary',
     idle: true,
     utility: () => t.repositionBase,
+    isValid: (view) =>
+      view.world.player !== null && !hasActionableTarget(view.world),
+    isAchieved: (view) => hasActionableTarget(view.world),
   };
 }
 

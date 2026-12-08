@@ -171,6 +171,12 @@ Defaults live in `BOT_COMMITMENT_TUNABLES`:
 `challengerPersistenceSeconds` defaults to `0` (switch as soon as the hold and
 margin are satisfied); raise it to debounce a one-tick utility spike.
 
+One extra release rule, for the **idle** fallback only: an `idle` candidate
+(the `reposition` sweep band) is never *soaked* — a real contender takes over
+on the tick it appears, ignoring the minimum hold, the switch margin and the
+persistence window. The hold rules exist to protect a *course*, and "drift
+with no purpose" is not one (AH-0MX8U1T4T006UYOG · AC1).
+
 ## 5. Brain / policy
 
 `BotBrain` implements the framework's policy seam:
@@ -303,7 +309,7 @@ lower-priority target can never outrank a higher-priority one):
 | power-ups | `collect-powerup` | `collect` |
 | enemies | `engage-enemy` | `engage` |
 | asteroids | `engage-asteroid` | `engage` |
-| reposition | `reposition` | `reposition` |
+| reposition (sweep) | `reposition` | `reposition` |
 
 The `engage-boss` band (AH-0MVBMESIE003YQ68 · AC2) sits directly below
 `secure-life` and above every collection band. It is only valid while a live
@@ -321,6 +327,24 @@ releases immediately when the threat clears; collection/engagement goals are
 released when their target type is gone. The hysteresis (hold, margin,
 challenger persistence) is the framework's commitment mechanism from
 [section 4](#4-commitment--hysteresis).
+
+#### Never idle while a target is actionable (AH-0MX8U1T4T006UYOG)
+
+The `reposition` band is the **sweep** fallback and is only **valid** while
+nothing is actionable — no live enemy, live asteroid, mineral or power-up on
+screen (`hasActionableTarget`, the derived-world form of the activity
+harness's reachability predicate). The moment any of those exists the idle
+band is invalid (and achieved), so the commitment releases it on that tick and
+the bot commits to an active goal instead. The guarantee is structural, not a
+utility accident: raising `repositionBase` above every band still cannot
+resurrect idling (AC1). A committed idle goal is also never *soaked* —
+`primaryMinHoldSeconds`/`secondaryMinHoldSeconds` protect a course, and "drift
+with no purpose" is not one, so a target takes over immediately rather than
+after the hold.
+
+The reachability predicate is deliberately the same shape as the measured
+`idleWhileActionableTicks` (`src/ai/eval/activity.ts`), so the invariant and
+the behaviour cannot drift apart.
 
 The `secure-life` band sits directly below survival and above minerals: while
 the ship is below its life cap and a live **Extra Life** drop is on screen,
@@ -419,7 +443,16 @@ purposefulness **baseline** the AC5 metric compares against.
 - **`evade`**: head away from the weighted centroid of the shots that
   threaten the ship (predictive path-around, AC2), not merely direction
   rejection.
-- **`reposition`**: drift back toward the playfield centre when idle.
+- **`reposition`** (the **sweep** fallback): while nothing is actionable the
+  ship patrols an orbit around the playfield centre — `patrolRadius` (px) wide,
+  advancing at `patrolAngularSpeed` (rad/s) — steering at the moving orbit
+  point through the usual safety fan, so it never freezes with a zero intent
+  (AH-0MX8U1T4T006UYOG · AC2). `repositionRadius` is the arrival tolerance: the
+  ship stops thrusting inside it instead of micro-positioning onto the exact
+  orbit point (AH-0MWJ1680Z001QYV2 audit rejection). There is no idle branch:
+  when the ship is already on the orbit point it follows the orbit's tangent.
+  The goal is only valid while nothing is actionable
+  ([section 9.1](#91-goals-and-priorities)).
 
 ### 9.3 Survival is a hard constraint (AC4)
 
@@ -1283,6 +1316,17 @@ baseline is as a **before/after reference**: the later invariant and its
 regression guard compare against these numbers, so a change that introduces an
 idle posture fails on the metric rather than on a reviewer's memory.
 
+**The invariant (AH-0MX8U1T4T006UYOG).** The baseline is now a pass/fail
+guard rather than an observation: `idleWhileActionableTicks` must be `0` on
+every documented seed, and the longest idle-while-actionable streak must stay
+inside the documented reaction window (`IDLE_REACTION_WINDOW_SECONDS`, 0.25 s
+— one human reaction). The sweep fallback (`reposition`) is only valid while
+nothing is actionable ([section 9.1](#91-goals-and-priorities)) and patrols
+instead of returning a zero intent ([section 9.2](#92-behaviours)), so idle
+time on this matrix can only be a *committed* idle posture, which no longer
+exists while a target is reachable. A test in `activity.test.ts` asserts both
+on the shipped matrix.
+
 ## 10. Testing
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
@@ -1508,7 +1552,10 @@ and adjust its parameters in real time.
   model, the human-input reaction/press cadence (including the smooth-turning
   knobs `alignmentToleranceRad` / `turnHysteresisRad` / `turnPressMinMs`),
   collection's `collectReverseBrake` toggle and `collectOvershootMargin`
-  slider, the rotation-skill knobs `skill` / `maxAimErrorRad` /
+  slider, the idle-time sweep `patrolRadius` / `patrolAngularSpeed` sliders
+  (with `repositionRadius` as the sweep's arrival tolerance —
+  AH-0MX8U1T4T006UYOG, [section 9.1](#91-goals-and-priorities)), the
+  rotation-skill knobs `skill` / `maxAimErrorRad` /
   `aimErrorRad` / `aimErrorDecay` / `aimErrorResetDistance` /
   `aimLeadAlignSeconds` / `aimLeadIterations` (`aimLeadEnabled` toggle), and
   the hold-station posture `holdFireEnabled` (toggle) /

@@ -18,6 +18,7 @@ import { createAimTargetMotion, createCompetentBehaviours, resolveAimTargetMotio
 import type { ContentTarget } from './goals';
 import type { BotHazardPoint } from '../worldModel';
 import { COMPETENT_GOAL_IDS, createCompetentGoals } from './goals';
+import { isIdleSteeringIntent as isIdleIntent } from '../../eval/activity';
 import { evaluateDirection } from './steering';
 import { COMPETENT_BOT_TUNABLES, deriveTurnAlignSeconds, resolveAimAlignSeconds, resolveCompetentTunables, resolveShotSpeed, type CompetentBotTunables } from './tunables';
 import { PLAYER_BULLET_SPEED } from '../../../core/constants';
@@ -226,51 +227,91 @@ describe('evade behaviour (AC2/AC4)', () => {
   });
 });
 
-describe('reposition behaviour (AC2)', () => {
-  it('drifts back toward the playfield centre when off-centre', () => {
-    const intent = reposition.run(
-      context(
-        makeSnapshot({ player: { x: 80, y: 60, vx: 0, vy: 0 } }),
-        COMPETENT_GOAL_IDS.reposition,
-      ),
-    );
-    expect(intent!.dirX).toBeGreaterThan(0);
-    expect(intent!.dirY).toBeGreaterThan(0);
+describe('reposition/sweep behaviour (AC2, AH-0MX8U1T4T006UYOG)', () => {
+  /**
+   * One sweep tick on a shared memory (the orbit phase is run state).
+   * Rebuilding the context per tick keeps every tick of a sequence on the same
+   * memory, which is how the brain drives the real behaviour.
+   */
+  function sweepTick(
+    position: { x: number; y: number; vx?: number; vy?: number },
+    memory = createBotMemory(),
+  ) {
+    const snapshot = makeSnapshot({
+      player: { vx: 0, vy: 0, ...position },
+    });
+    const goal = createCompetentGoals(T).require(COMPETENT_GOAL_IDS.reposition);
+    const intent = reposition.run({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory,
+      dt: 0.1,
+      goal,
+    })!;
+    return { intent, memory };
+  }
+
+  it('sweeps instead of idling when already at the centre', () => {
+    const { intent } = sweepTick({ x: T.playfieldWidth / 2, y: T.playfieldHeight / 2 });
+    expect(intent).not.toBeNull();
+    expect(Math.hypot(intent.dirX, intent.dirY)).toBeGreaterThan(0.5);
   });
 
-  it('idles when already central', () => {
-    const intent = reposition.run(
-      context(
-        makeSnapshot({ player: { x: 480, y: 270, vx: 0, vy: 0 } }),
-        COMPETENT_GOAL_IDS.reposition,
-      ),
-    );
-    expect(intent).toMatchObject({ dirX: 0, dirY: 0, thrust: false });
+  it('never returns the all-false idle intent, at the centre, on the orbit or at a corner', () => {
+    const memory = createBotMemory();
+    const positions = [
+      { x: T.playfieldWidth / 2, y: T.playfieldHeight / 2 },
+      { x: T.playfieldWidth / 2 + T.patrolRadius, y: T.playfieldHeight / 2 },
+      { x: 0, y: 0 },
+      { x: T.playfieldWidth - 1, y: T.playfieldHeight - 1 },
+      { x: 30, y: T.playfieldHeight / 2 },
+    ];
+    for (let tick = 0; tick < 30; tick += 1) {
+      for (const position of positions) {
+        const { intent } = sweepTick(position, memory);
+        expect(isIdleIntent(intent)).toBe(false);
+      }
+    }
   });
 
-  it('coasts to a stop at the edge of the idle band instead of thrusting to the exact centre (AH-0MWJ1680Z001QYV2 audit rejection)', () => {
-    // 40 px from the centre, inside the 90 px idle band: no steering at all.
-    const intent = reposition.run(
-      context(
-        makeSnapshot({ player: { x: 440, y: 270, vx: 0, vy: 0 } }),
-        COMPETENT_GOAL_IDS.reposition,
-      ),
+  it('advances the orbit over time (a patrol, not a fixed station)', () => {
+    const memory = createBotMemory();
+    const centre = { x: T.playfieldWidth / 2, y: T.playfieldHeight / 2 };
+    const first = sweepTick(centre, memory).intent;
+    // Advance a quarter of the orbit (2π rad ≈ 105 ticks at 0.06 rad/tick).
+    let latest = first;
+    const quarterTicks = Math.round(
+      (Math.PI / 2) / (T.patrolAngularSpeed * 0.1),
     );
-    expect(intent).toMatchObject({ dirX: 0, dirY: 0, thrust: false });
+    for (let tick = 0; tick < quarterTicks; tick += 1) {
+      latest = sweepTick(centre, memory).intent;
+    }
+    // The first tick heads along +x, a quarter-orbit later along +y.
+    expect(first.dirX).toBeGreaterThan(0.5);
+    expect(latest.dirY).toBeGreaterThan(0.5);
+  });
 
-    // 130 px from the centre, i.e. 40 px outside the band, moving at 175 px/s:
-    // the friction stopping distance (153 px) far exceeds the gap to the band
-    // edge, so the ship coasts. Thrusting here would carry it past the centre
-    // and make it drift back — the back-and-forth the producer rejected.
-    const coasting = reposition.run(
-      context(
-        makeSnapshot({ player: { x: 350, y: 270, vx: 175, vy: 0 } }),
-        COMPETENT_GOAL_IDS.reposition,
-      ),
-    );
-    expect(coasting).not.toBeNull();
-    expect(coasting!.thrust).toBe(false);
-    expect(coasting!.dirX).toBeCloseTo(1, 3);
+  it('is deterministic: the same tick sequence reproduces the same intents', () => {
+    const run = () => {
+      const memory = createBotMemory();
+      return Array.from({ length: 12 }, (_, tick) =>
+        sweepTick(
+          { x: 300 + tick * 5, y: 220 + tick * 3 },
+          memory,
+        ).intent,
+      );
+    };
+    expect(run()).toEqual(run());
+  });
+
+  it('coasts (no thrust) but still steers when the forward model would overshoot the sweep point', () => {
+    // At the centre moving at full speed toward the first orbit point: the
+    // friction stopping distance far exceeds the gap to the arrival band, so
+    // the ship coasts — but it still points at the sweep point, never idle.
+    const { intent } = sweepTick({ x: T.playfieldWidth / 2, y: T.playfieldHeight / 2, vx: 175 }, createBotMemory());
+    expect(intent.thrust).toBe(false);
+    expect(intent.dirX).toBeGreaterThan(0.5);
+    expect(isIdleIntent(intent)).toBe(false);
   });
 });
 

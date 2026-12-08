@@ -498,3 +498,27 @@ describe('fire-discipline tuning field (AH-0MX5DHSYB004ZYXR)', () => {
     expect(coerced.competent.fireDisciplineEnabled).toBe(false);
   });
 });
+
+describe('sweep/patrol knobs in the bundled baseline (AH-0MX8U1T4T006UYOG)', () => {
+  it('authors the sweep knobs at the compiled defaults, so gym and game agree', () => {
+    // The idle-time sweep replaced the old idle-at-centre fallback. The gym
+    // seeds its sliders from `defaultBotTuningValues()` (the compiled
+    // tunables) while the game flies the bundled `Default` preset, so the
+    // authored preset must carry the same values — otherwise the two surfaces
+    // would silently diverge on how wide/fast the patrol is (AC4).
+    const def = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    expect(def).toBeDefined();
+    const authored = (def!.values as { competent: Record<string, unknown> })
+      .competent;
+    for (const key of ['patrolRadius', 'patrolAngularSpeed'] as const) {
+      expect(authored[key], `Default must author ${key}`).toBe(
+        COMPETENT_BOT_TUNABLES[key],
+      );
+    }
+    // The shipped sweep is real motion, not a disguised idle posture.
+    expect(COMPETENT_BOT_TUNABLES.patrolRadius).toBeGreaterThan(0);
+    expect(COMPETENT_BOT_TUNABLES.patrolAngularSpeed).toBeGreaterThan(0);
+  });
+});

@@ -44,10 +44,12 @@
  * - `evade`: predictive path away from the threats (away from the weighted
  *   centroid of threatening shots), with the steering fan pathing around
  *   anything else in the way (AC2).
- * - `reposition`: drift back toward the playfield centre when idle, coasting
- *   to a stop at the edge of the idle band (`repositionRadius`) rather than
- *   thrusting to the exact centre and overshooting past it
- *   (AH-0MWJ1680Z001QYV2 audit rejection).
+ * - `reposition`: the **sweep** fallback. While nothing is actionable (an
+ *   empty screen, between waves) the ship patrols an orbit around the
+ *   playfield centre instead of returning a zero intent, so it never freezes
+ *   with nothing to do (AH-0MX8U1T4T006UYOG · AC2). The goal is only valid
+ *   when nothing is actionable, so the sweep can never outrank a real
+ *   objective (AC1).
  *
  * @module src/ai/framework/competent/behaviours
  */
@@ -779,30 +781,73 @@ function evadeBehaviour(t: CompetentBotTunables): BotBehaviour {
   };
 }
 
-/** Drifts back toward the playfield centre when idle. */
+/**
+ * The idle-time sweep (AH-0MX8U1T4T006UYOG · AC2).
+ *
+ * Kept on the run's {@link BotBehaviourContext.memory} (not in a closure) so a
+ * run restart resets the orbit with every other piece of bot memory, and so
+ * the sweep phase is a pure function of the injected `dt` (no wall clock).
+ */
+interface PatrolScratch {
+  /** Current orbit angle (radians) around the playfield centre. */
+  radians: number;
+}
+
+/** Resolves the sweep orbit scratch, creating it on first use. */
+function patrolScratch(view: BotBehaviourContext, key: string): PatrolScratch {
+  const scratchKey = `${key}:patrol`;
+  const existing = view.memory.scratch[scratchKey] as PatrolScratch | undefined;
+  if (existing) return existing;
+  const created: PatrolScratch = { radians: 0 };
+  view.memory.scratch[scratchKey] = created;
+  return created;
+}
+
+/**
+ * Sweeps/patrols a circle around the playfield centre while nothing is
+ * actionable (AH-0MX8U1T4T006UYOG · AC2): the target outcome is that the ship
+ * never freezes, so the fallback always returns a purposeful motion.
+ *
+ * The orbit point advances by `patrolAngularSpeed · dt` each decision tick and
+ * the behaviour steers at it through the shared safety fan, so the sweep is
+ * hazard-aware exactly like every other course. `patrolRadius` sets the circle
+ * and `repositionRadius` the arrival tolerance (the old idle band).
+ *
+ * There is deliberately **no idle branch**: when the ship is already on the
+ * orbit point it steers along the orbit's tangent instead, so the all-false
+ * idle intent can never come out of this behaviour, whatever the tunables say.
+ */
 function repositionBehaviour(t: CompetentBotTunables): BotBehaviour {
   return {
     id: COMPETENT_BEHAVIOUR_IDS.reposition,
     run: (view: BotBehaviourContext) => {
       const player = view.world.player;
       if (!player) return null;
-      const objective = {
-        x: t.playfieldWidth / 2 - player.x,
-        y: t.playfieldHeight / 2 - player.y,
+      const scratch = patrolScratch(view, COMPETENT_BEHAVIOUR_IDS.reposition);
+      const step = Number.isFinite(view.dt) && view.dt > 0 ? view.dt : 0;
+      const radians =
+        (scratch.radians + t.patrolAngularSpeed * step) % (Math.PI * 2);
+      scratch.radians = radians;
+
+      const radius = Math.max(0, t.patrolRadius);
+      const orbit = {
+        x: t.playfieldWidth / 2 + Math.cos(radians) * radius,
+        y: t.playfieldHeight / 2 + Math.sin(radians) * radius,
       };
+      const wrapWorld = botWrapWorld(t);
+      let objective = wrappedDelta(player, orbit, wrapWorld);
       const distance = Math.hypot(objective.x, objective.y);
-      if (distance <= t.repositionRadius) return idleIntent();
-      // Coast to a stop at the **edge** of the idle band rather than thrusting
-      // to the exact centre (AH-0MWJ1680Z001QYV2 audit rejection): the forward
+      if (distance < 1e-6) {
+        // Already on the orbit point: follow the orbit's tangent so the sweep
+        // keeps moving instead of producing the all-false idle intent.
+        objective = { x: -Math.sin(radians), y: Math.cos(radians) };
+      }
+      // Coast to a stop at the edge of the arrival band rather than thrusting
+      // to the exact point (AH-0MWJ1680Z001QYV2 audit rejection): the forward
       // model treats the band radius as the arrival radius, so the ship stops
-      // inside the band instead of overshooting the centre and drifting back.
+      // inside it instead of overshooting the orbit point.
       return planSteering(objective, view.world, t, {
-        thrust: mayThrust(
-          view.snapshot,
-          t,
-          distance,
-          t.repositionRadius,
-        ),
+        thrust: mayThrust(view.snapshot, t, distance, t.repositionRadius),
         longTravel: distance >= t.longTravelDistance,
       });
     },

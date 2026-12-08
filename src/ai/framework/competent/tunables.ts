@@ -274,8 +274,30 @@ export interface CompetentBotTunables {
   threatRadius: number;
   /** Distance (px) beyond which the steer objective is a long-travel leg. */
   longTravelDistance: number;
-  /** Distance (px) from the playfield centre within which reposition idles. */
+  /**
+   * Arrival radius (px) of the idle-time sweep: the ship stops thrusting once
+   * it is within this distance of the moving patrol point. It is the old
+   * "idle band" radius, kept as the sweep's stopping tolerance
+   * (AH-0MX8U1T4T006UYOG).
+   */
   repositionRadius: number;
+  /**
+   * Radius (px) of the idle-time sweep orbit around the playfield centre
+   * (AH-0MX8U1T4T006UYOG · AC2). While nothing is actionable the reposition
+   * fallback patrols this circle instead of returning a zero intent, so the
+   * ship always has a purpose on screen. `0` collapses the orbit onto the
+   * centre (the old idle-at-centre posture) and is the documented sweep kill
+   * switch.
+   */
+  patrolRadius: number;
+  /**
+   * Angular speed (rad/s) of the idle-time sweep orbit
+   * (AH-0MX8U1T4T006UYOG · AC2). The patrol point advances this fast around
+   * the centre, so the ship circles the arena rather than freezing on station.
+   * `0` stops the orbit from advancing (the sweep becomes a fixed station); it
+   * is only useful together with a non-zero {@link patrolRadius}.
+   */
+  patrolAngularSpeed: number;
 
   // ── Motion / prediction ─────────────────────────────────────────
   /**
@@ -604,6 +626,8 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   threatRadius: 55,
   longTravelDistance: 250,
   repositionRadius: 90,
+  patrolRadius: 160,
+  patrolAngularSpeed: 0.6,
 
   playerSpeed: 175,
   // The ship's primary travelling shot flies at PLAYER_BULLET_SPEED; imported

@@ -64,6 +64,19 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toContain(WORK_ITEM_ID);
   });
 
+  it('documents the never-idle sweep invariant (AH-0MX8U1T4T006UYOG)', () => {
+    // The idle fallback's validity tightening and the sweep/patrol behaviour
+    // are documented where the bands and behaviours live, and the two sweep
+    // knobs are named on the tuning surface (AC1/AC2/AC4).
+    expect(doc).toContain('AH-0MX8U1T4T006UYOG');
+    expect(doc).toMatch(/Never idle while a target is actionable/i);
+    expect(doc).toContain('hasActionableTarget');
+    expect(doc).toContain('IDLE_REACTION_WINDOW_SECONDS');
+    expect(doc).toContain('patrolRadius');
+    expect(doc).toContain('patrolAngularSpeed');
+    expect(doc).toMatch(/sweep fallback/i);
+  });
+
   it('documents the shared class-shaped hazard prediction (AH-0MWLUIOH9001XBJ3)', () => {
     // The competent bot's prediction half lives in section 9.10; the epic's
     // motion model must stay documented there, including its disabled path.

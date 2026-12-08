@@ -31,6 +31,8 @@
           "threatRadius": 85,
           "longTravelDistance": 550,
           "repositionRadius": 90,
+          "patrolRadius": 160,
+          "patrolAngularSpeed": 0.6,
           "playerSpeed": 175,
           "shotSpeed": 350,
           "firePredictionHorizon": 1.35,
