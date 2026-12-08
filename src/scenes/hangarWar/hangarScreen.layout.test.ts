@@ -36,7 +36,6 @@ import { HANGAR_SCENE_KEY, HangarScene } from '../HangarScene';
 import {
   HANGAR_BUILDOUT_ROW_Y,
   HANGAR_BUILD_EMPTY_HINT,
-  HANGAR_MODIFIERS_EMPTY_HINT,
   HANGAR_ROW_FONT_SIZE_PX,
   HANGAR_SECTION_RECTS,
   HANGAR_UNLOCK_VISIBLE_ROWS,
@@ -254,9 +253,8 @@ describe('hangar BUILD heading and empty-state hint (AH-0MX95OM5F000I5HM, AH-0MX
     const headingEntry = entries.find((entry) => entry.key === 'heading:build');
     expect(headingEntry?.label).toBe('BUILD');
     // `planOwnedNotBuiltPayload` inherits no modifiers from brokeAuthoredPayload,
-    // so the modifiers hint is present (AH-0MXB0H6P8004811Y) but no build hint.
+    // so there is no build hint.
     expect(entries.some((e) => e.key === 'hint:build')).toBe(false);
-    expect(entries.some((e) => e.key === 'hint:modifiers')).toBe(true);
 
     // Each row keeps its exact 50 %-of-plan price and shortfall label.
     for (const option of model.equipOptions) {
@@ -267,37 +265,11 @@ describe('hangar BUILD heading and empty-state hint (AH-0MX95OM5F000I5HM, AH-0MX
     }
   });
 
-  it('renders a one-line hint when no modifiers are owned', () => {
-    const model = buildHangarScreenModel(brokeAuthoredPayload());
-    expect(model.modifierOptions).toHaveLength(0);
-
-    const entries = buildHangarRightColumnEntries(model);
-    const modifierRows = entries.filter((e) => e.kind === 'modifier');
-    expect(modifierRows).toHaveLength(0);
-
-    const hint = entries.find((entry) => entry.key === 'hint:modifiers');
-    expect(hint, 'empty modifiers section renders a hint').toBeDefined();
-    expect(hint?.kind).toBe('hint');
-    expect(hint?.label).toBe(HANGAR_MODIFIERS_EMPTY_HINT);
-    expect(hint?.actionable).toBe(false);
-    expect(hint?.rowId).toBeNull();
-
-    // The hint is one row line inside the selector column (AH-0MXB0H6P8004811Y).
-    expect(
-      wrappedLineCount(
-        hint!.label,
-        sectionBodyWidth(HANGAR_SECTION_RECTS.selector),
-        HANGAR_ROW_FONT_SIZE_PX,
-      ),
-    ).toBe(1);
-  });
-
-  it('shows no hint when modifier rows exist', () => {
+  it('shows modifier rows keep their ON/OFF labels when present', () => {
     const model = buildHangarScreenModel(veteranPayload());
     expect(model.modifierOptions.length).toBeGreaterThan(0);
 
     const entries = buildHangarRightColumnEntries(model);
-    expect(entries.some((e) => e.key === 'hint:modifiers')).toBe(false);
 
     // Modifier rows keep their ON/OFF labels.
     for (const option of model.modifierOptions) {
@@ -307,10 +279,7 @@ describe('hangar BUILD heading and empty-state hint (AH-0MX95OM5F000I5HM, AH-0MX
     }
   });
 
-  it('shows no hint when a modifier is owned but not equipped', () => {
-    // The fleet owns a displayable modifier but has not equipped it, so it
-    // renders as a `BUILD` row and the empty-state hint must be absent
-    // (AH-0MXB0H6P8004811Y: the empty state is none owned, not none equipped).
+  it('shows owned-but-not-equipped modifier as a BUILD row', () => {
     const payload = brokeAuthoredPayload();
     payload.hangar.ownedModifiers = ['hardened_plating'];
     const model = buildHangarScreenModel(payload);
@@ -318,7 +287,6 @@ describe('hangar BUILD heading and empty-state hint (AH-0MX95OM5F000I5HM, AH-0MX
     expect(model.buildOptions.some((o) => o.kind === 'modifier')).toBe(true);
 
     const entries = buildHangarRightColumnEntries(model);
-    expect(entries.some((e) => e.key === 'hint:modifiers')).toBe(false);
     expect(entries.some((e) => e.key === 'build:modifier:hardened_plating')).toBe(
       true,
     );
