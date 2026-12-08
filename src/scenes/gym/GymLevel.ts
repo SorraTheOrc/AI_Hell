@@ -2294,11 +2294,20 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
    * `PlayScene.getWaveState()` and the bot snapshot's `wave` field, so the
    * gym reports real wave pressure instead of a hard-coded inactive state.
    */
-  getWaveState(): { active: boolean; timeRemaining: number; timeLimit: number } {
+  getWaveState(): {
+    active: boolean;
+    timeRemaining: number;
+    timeLimit: number;
+    spawning: boolean;
+  } {
     return {
       active: this.isWaveTimeoutActive(),
       timeRemaining: this.getWaveTimeoutRemaining(),
       timeLimit: this.getWaveTimeoutDuration(),
+      // The spawn window (AH-0MX8U1UHA008Y0OQ), from the live spawn animation
+      // exactly as `PlayScene.getWaveState()` reports it, so the gym and the
+      // game drive the lifecycle posture from the same snapshot data.
+      spawning: this.spawned.some((spawn) => spawn.entity.isSpawning),
     };
   }
 

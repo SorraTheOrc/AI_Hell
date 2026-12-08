@@ -47,6 +47,8 @@ export {
   ACTIVITY_SEEDS,
   ACTIVITY_TICKS,
   IDLE_REACTION_WINDOW_SECONDS,
+  INTER_WAVE_SCENARIO,
+  INTER_WAVE_TICKS,
   classifyActivity,
   drivesIntent,
   foldActivitySummaries,
@@ -54,6 +56,7 @@ export {
   isActionableTargetReachable,
   isIdleSteeringIntent,
   runActivity,
+  runInterWaveActivity,
   summariseActivity,
   type ActivityCounts,
   type ActivityKind,
@@ -61,6 +64,7 @@ export {
   type ActivityRunReport,
   type ActivitySample,
   type ActivitySummary,
+  type InterWaveActivityReport,
 } from './activity';
 export {
   ENGAGEMENT_COMBAT_GOALS,

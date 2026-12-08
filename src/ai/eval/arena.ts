@@ -1310,6 +1310,7 @@ function snapshotOf(
     readonly weaponRange?: number;
   },
   liveReverseEnabled = false,
+  wave: BotSnapshot['wave'] = null,
 ): BotSnapshot {
   return {
     player: {
@@ -1374,7 +1375,7 @@ function snapshotOf(
     })),
     boss: null,
     aliveCount: enemies.filter((hostile) => hostile.alive).length,
-    wave: null,
+    wave,
     runSeed: seed,
     lives: world.lives,
     livesCap: MAX_LIVES,
@@ -2804,6 +2805,10 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
       // (AH-0MWT4BBYO0085CN8 · RAC3).
       config.liveControlContext === true &&
         shipAsteroids.reverseEnabled === true,
+      // The run-lifecycle wave state (AH-0MX8U1UHA008Y0OQ): a scenario seam
+      // only, so an omitted `config.wave` keeps the historic `wave: null`
+      // snapshot byte-identical.
+      config.wave ?? null,
     );
     const intent = policy.decide(snapshot, dt);
     if (measureActivity) {

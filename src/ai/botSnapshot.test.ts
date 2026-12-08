@@ -238,6 +238,40 @@ describe('buildBotSnapshot — field mapping (AC1–AC3)', () => {
     });
   });
 
+  it('carries the spawn/growth flag additively (AH-0MX8U1UHA008Y0OQ)', () => {
+    // A source that reports the spawn window produces it on the snapshot; a
+    // source that does not keeps exactly the pre-change shape (asserted by the
+    // two `toEqual` cases above, which omit the field).
+    const spawning = makeScene({
+      getWaveState: () => ({
+        active: true,
+        timeRemaining: 28,
+        timeLimit: 30,
+        spawning: true,
+      }),
+    });
+    expect(buildBotSnapshot(spawning).wave).toEqual({
+      active: true,
+      timeRemaining: 28,
+      timeLimit: 30,
+      spawning: true,
+    });
+    const idle = makeScene({
+      getWaveState: () => ({
+        active: false,
+        timeRemaining: 0,
+        timeLimit: 30,
+        spawning: false,
+      }),
+    });
+    expect(buildBotSnapshot(idle).wave).toEqual({
+      active: false,
+      timeRemaining: 0,
+      timeLimit: 30,
+      spawning: false,
+    });
+  });
+
   it('maps the ship life count and cap (AH-0MV03GXZQ00801T4)', () => {
     const scene = makeScene({ getLives: () => 2, getLivesCap: () => 5 });
     const snapshot = buildBotSnapshot(scene);

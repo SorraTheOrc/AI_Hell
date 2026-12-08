@@ -298,6 +298,25 @@ export interface CompetentBotTunables {
    * is only useful together with a non-zero {@link patrolRadius}.
    */
   patrolAngularSpeed: number;
+  /**
+   * Whether the idle posture is a **lifecycle patrol** instead of the centre
+   * drift (AH-0MX8U1UHA008Y0OQ).
+   *
+   * On, while nothing is actionable *and* the snapshot reports a run-lifecycle
+   * gap (`wave.active` false — between waves, the transition pause — or
+   * `wave.spawning` — the wormhole spawn window), the bot commits the
+   * `patrol` goal and sweeps the **next spawn region** (the quadrant farthest
+   * from the ship, the max-clearance rule `placeWavePortal` uses) instead of
+   * the centre orbit. That is the documented precedence: leftover pickups are
+   * still swept first by the collection goals, then the spawn-region patrol,
+   * then the centre drift.
+   *
+   * Off in the compiled factory defaults, so every pre-change measurement
+   * (activity, aim-accuracy, engagement, oscillation and gym parity fixtures)
+   * stays byte-for-byte unchanged; the shipped `Default` preset turns it on,
+   * so the game and every gym fly the lifecycle posture.
+   */
+  lifecyclePatrolEnabled: boolean;
 
   // ── Motion / prediction ─────────────────────────────────────────
   /**
@@ -659,6 +678,10 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   repositionRadius: 90,
   patrolRadius: 160,
   patrolAngularSpeed: 0.6,
+  // Off in the compiled defaults so every pre-change measurement stays
+  // byte-identical; the shipped `Default` preset turns the lifecycle patrol on
+  // (AH-0MX8U1UHA008Y0OQ).
+  lifecyclePatrolEnabled: false,
 
   playerSpeed: 175,
   // The ship's primary travelling shot flies at PLAYER_BULLET_SPEED; imported

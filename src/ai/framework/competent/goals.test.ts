@@ -23,6 +23,7 @@ import {
   mineralDiversionPayoff,
   nearestTarget,
   opportunisticDiversionPayoff,
+  resolveLifecyclePosture,
   survivalUrgency,
   withoutOvershot,
 } from './goals';
@@ -1080,5 +1081,130 @@ describe('two-layer gating under screen strength (AH-0MWXMI93200916Z7)', () => {
       });
     };
     expect(run()).toEqual(run());
+  });
+});
+
+describe('lifecycle posture precedence (AH-0MX8U1UHA008Y0OQ)', () => {
+  const patrolTunables = resolveCompetentTunables({
+    lifecyclePatrolEnabled: true,
+  });
+  const goals = createCompetentGoals(patrolTunables);
+  const patrol = () => goals.require(COMPETENT_GOAL_IDS.patrol);
+  const drift = () => goals.require(COMPETENT_GOAL_IDS.reposition);
+  /** The stopped wave clock of the inter-wave gap. */
+  const GAP_WAVE = { active: false, timeRemaining: 0, timeLimit: 30 } as const;
+  /** The spawn window: the clock runs while the enemies are still growing. */
+  const SPAWN_WAVE = {
+    active: true,
+    timeRemaining: 25,
+    timeLimit: 30,
+    spawning: true,
+  } as const;
+  /** An ordinary running wave (not a lifecycle gap). */
+  const RUNNING_WAVE = { active: true, timeRemaining: 20, timeLimit: 30 } as const;
+
+  it('sweeps leftovers first: any actionable target outranks both fallbacks', () => {
+    // A leftover mineral during the inter-wave gap: the collection goal owns
+    // the tick, so neither fallback is valid (precedence step 1).
+    const view = viewOf(
+      makeSnapshot({ player: PLAYER, wave: GAP_WAVE, minerals: [mineral(700, 270)] }),
+    );
+    expect(resolveLifecyclePosture(view, patrolTunables)).toBe('sweep');
+    expect(patrol().isValid!(view)).toBe(false);
+    expect(drift().isValid!(view)).toBe(false);
+    expect(
+      goals.require(COMPETENT_GOAL_IDS.collectMineral).isValid!(view),
+    ).toBe(true);
+    // A leftover power-up and a live enemy do the same.
+    for (const field of [
+      { drops: [drop(700, 270)] },
+      { enemies: [enemy(700, 270, 'scout')] },
+      { enemies: [enemy(700, 270, 'asteroid')] },
+    ]) {
+      const other = viewOf(makeSnapshot({ player: PLAYER, wave: GAP_WAVE, ...field }));
+      expect(resolveLifecyclePosture(other, patrolTunables)).toBe('sweep');
+      expect(patrol().isValid!(other)).toBe(false);
+      expect(drift().isValid!(other)).toBe(false);
+    }
+  });
+
+  it('patrols toward the next spawn region on an empty screen in a lifecycle gap', () => {
+    for (const wave of [GAP_WAVE, SPAWN_WAVE]) {
+      const view = viewOf(makeSnapshot({ player: PLAYER, wave }));
+      expect(resolveLifecyclePosture(view, patrolTunables)).toBe('patrol');
+      expect(patrol().isValid!(view)).toBe(true);
+      expect(patrol().isAchieved!(view)).toBe(false);
+      // The two fallbacks are mutually exclusive, so the precedence is
+      // structural rather than a tie-break accident.
+      expect(drift().isValid!(view)).toBe(false);
+      expect(drift().isAchieved!(view)).toBe(true);
+    }
+  });
+
+  it('falls back to the centre drift when there is no lifecycle signal', () => {
+    // No wave reported (the headless skirmish) and an ordinary running wave
+    // both keep the pre-change drift posture.
+    for (const wave of [null, RUNNING_WAVE]) {
+      const view = viewOf(makeSnapshot({ player: PLAYER, wave }));
+      expect(resolveLifecyclePosture(view, patrolTunables)).toBe('drift');
+      expect(drift().isValid!(view)).toBe(true);
+      expect(patrol().isValid!(view)).toBe(false);
+    }
+  });
+
+  it('keeps the compiled default off, so every pre-change posture is unchanged', () => {
+    // `lifecyclePatrolEnabled` ships off (the kill switch): a gap collapses to
+    // the pre-change centre drift, which is what every pre-change measurement
+    // flies.
+    const shipped = createCompetentGoals(T);
+    const view = viewOf(makeSnapshot({ player: PLAYER, wave: GAP_WAVE }));
+    expect(T.lifecyclePatrolEnabled).toBe(false);
+    expect(resolveLifecyclePosture(view, T)).toBe('drift');
+    expect(
+      shipped.require(COMPETENT_GOAL_IDS.patrol).isValid!(view),
+    ).toBe(false);
+    expect(
+      shipped.require(COMPETENT_GOAL_IDS.reposition).isValid!(view),
+    ).toBe(true);
+  });
+
+  it('is an idle-band goal: it never outranks an objective and releases at once', () => {
+    // Both fallbacks sit on the shared repositionBase band and are flagged
+    // idle, so the commitment never soaks them.
+    expect(patrol().utility(viewOf(makeSnapshot({ player: PLAYER, wave: GAP_WAVE }))))
+      .toBe(patrolTunables.repositionBase);
+    expect(patrol().idle).toBe(true);
+    // A designer who lifts the band cannot make the patrol outrank a target:
+    // validity, not utility, gate the never-idle guarantee.
+    const raised = createCompetentGoals(
+      resolveCompetentTunables({ lifecyclePatrolEnabled: true, repositionBase: 99 }),
+    );
+    const withMineral = viewOf(
+      makeSnapshot({ player: PLAYER, wave: GAP_WAVE, minerals: [mineral(700, 270)] }),
+    );
+    expect(raised.require(COMPETENT_GOAL_IDS.patrol).isValid!(withMineral)).toBe(
+      false,
+    );
+  });
+
+  it('is committed in a gap and released the tick a leftover appears', () => {
+    const brain = createCompetentBotBrain({
+      fallback: null,
+      tunables: { lifecyclePatrolEnabled: true },
+    });
+    brain.decide(makeSnapshot({ player: PLAYER, wave: GAP_WAVE }), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.patrol);
+    brain.decide(
+      makeSnapshot({
+        player: PLAYER,
+        wave: GAP_WAVE,
+        minerals: [mineral(680, 270)],
+      }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectMineral);
+    // A running wave with an empty screen is the centre drift again.
+    brain.decide(makeSnapshot({ player: PLAYER, wave: RUNNING_WAVE }), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.reposition);
   });
 });

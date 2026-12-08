@@ -522,3 +522,38 @@ describe('sweep/patrol knobs in the bundled baseline (AH-0MX8U1T4T006UYOG)', () 
     expect(COMPETENT_BOT_TUNABLES.patrolAngularSpeed).toBeGreaterThan(0);
   });
 });
+
+describe('lifecycle patrol in the bundled baseline (AH-0MX8U1UHA008Y0OQ)', () => {
+  it('ships the patrol off in the compiled defaults and on in Default', () => {
+    // The compiled factory defaults stay off so every pre-change measurement
+    // (activity, aim-accuracy, engagement, oscillation, gym parity) is
+    // byte-identical; the shipped gameplay preset turns the posture on, so the
+    // game and the gym fly the lifecycle patrol.
+    const defaults = defaultBotTuningValues();
+    expect(defaults.competent['lifecyclePatrolEnabled']).toBe(false);
+    expect(COMPETENT_BOT_TUNABLES.lifecyclePatrolEnabled).toBe(false);
+
+    const def = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    expect(def).toBeDefined();
+    const authored = (def!.values as { competent: Record<string, unknown> })
+      .competent;
+    expect(authored['lifecyclePatrolEnabled']).toBe(true);
+  });
+
+  it('coerces the toggle for every preset and round-trips it through Export', () => {
+    const exported = parseBotTuningStateBlob(freshExportBlob());
+    expect(exported).not.toBeNull();
+    for (const config of exported!.configs) {
+      expect(
+        typeof config.values.competent.lifecyclePatrolEnabled,
+        `${config.name} must export the lifecycle toggle`,
+      ).toBe('boolean');
+    }
+    const def = exported!.configs.find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    )!;
+    expect(def.values.competent.lifecyclePatrolEnabled).toBe(true);
+  });
+});

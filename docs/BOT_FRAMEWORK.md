@@ -1288,8 +1288,10 @@ happened while a target *was* there to act on.
 **Activity buckets.** `ACTIVITY_KINDS` fixes the report order and the shares
 sum to ~1: `collect-mineral`, `collect-power-up` (which includes the Extra
 Life `secure-life` goal), `engage-enemy`, `engage-boss`, `engage-asteroid`,
-`survive-evade`, `reposition` (the idle fallback) and `other` (uncommitted or
-unknown goal ids). The summary also reports `ticks`, `idleTicks`, `idleShare`,
+`survive-evade`, `reposition` (the idle centre-drift fallback), `patrol` (the
+lifecycle spawn-region posture, an active bucket — [section
+9.18](#918-no-dead-time-between-waves-and-during-spawns-ah-0mx8u1uha008y0oq))
+and `other` (uncommitted or unknown goal ids). The summary also reports `ticks`, `idleTicks`, `idleShare`,
 `holdStationTicks`, the raw `counts`, and `longestIdleStreakSeconds` /
 `longestIdleWhileActionableStreakSeconds` computed from the **injected**
 tick duration.
@@ -1451,6 +1453,115 @@ off, authored `true` in the shipped `Default` preset, exactly like
 `src/ai/framework/competent/behaviours.ts` `engage` behaviour — so
 `PlayScene`, the promo capture and every gym fly the one rule (gym↔game
 parity, [section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)).
+
+### 9.18 No dead time between waves and during spawns (AH-0MX8U1UHA008Y0OQ)
+
+> "The AI bot is spending a lot of time doing nothing, not collecting
+> minerals, not collecting pickups, not shooting enemies." — seed, producer
+
+The activity measurement ([section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
+made the empty screen explicit: between waves, during the wave/level
+transition pause and while a wave's enemies are still growing in the wormhole
+none of the three activities is possible, so the idle fallback is the only
+posture left. On the old centre drift that was several seconds of visible dead
+time per wave. This section defines what the bot does instead.
+
+**The lifecycle posture, in precedence order.** While no enemy, mineral or
+power-up is actionable, `resolveLifecyclePosture` in
+`src/ai/framework/competent/goals.ts` states the posture once:
+
+1. **Leftover sweep** — a leftover mineral or power-up is still on the field,
+   so the ordinary collection goals own the tick: the bot flies to the nearest
+   leftover *wherever it is*. Nothing new is needed for this step; it is the
+   documented collection priority doing its job, and it outranks both fallbacks
+   structurally (they are only valid while nothing is actionable).
+2. **Spawn-region patrol** (`patrol`) — the screen is empty and the snapshot
+   reports a **lifecycle gap**, so the bot sweeps around the *next spawn
+   region* instead of the centre. The region is the quadrant centre with the
+   greatest clearance from the ship (`farthestSpawnRegion` in
+   `src/ai/framework/worldModel.ts`), which mirrors the scene's own portal
+   rule: `placeWavePortal` opens each wave's wormhole at the in-bounds point
+   with the maximum clearance from the ship and its projected trajectory. As
+   the ship crosses the halfway line the estimated region flips, so the patrol
+   keeps covering the arena rather than parking in a corner. It reuses the
+   existing sweep knobs (`patrolRadius`, `patrolAngularSpeed`,
+   `repositionRadius`) — no new slider — and the same hazard-aware `planSteering`
+   fan as every other course, and it advances its orbit phase by
+   `patrolAngularSpeed · dt`, so it is deterministic (the seeded governor
+   jitter is the only randomness, exactly as before).
+3. **Centre drift** (`reposition`) — neither applies (a source that reports no
+   wave at all, e.g. the headless skirmish), so the pre-change patrol around
+   the playfield centre stands, unchanged.
+
+The two fallbacks are **mutually exclusive goals** (`patrol` and `reposition`,
+both on the `repositionBase` band and both flagged `idle`), so the precedence
+cannot drift from the documentation: `reposition` is valid only for posture
+`drift` and `patrol` only for `patrol`. The commitment treats both as the idle
+band, so any real objective releases them on the tick it appears — the
+never-idle guarantee of [section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef)
+is untouched.
+
+**Snapshot data only.** The lifecycle phase is derived, never reached for:
+`BotWorld.lifecycle` (`resolveLifecycleState`) is a pure function of the
+snapshot's `wave` — `wave.active` (is the timed wave running?), `wave
+.timeRemaining` and `wave.spawning` (are the wave's enemies still emerging?).
+`wave.spawning` is an **additive optional** snapshot field that `PlayScene` and
+`GymLevel` fill from the live spawn animation (`isSpawning`) in
+`getWaveState()`, so the AI layer never reads a scene field. A source that
+omits it behaves exactly as before.
+
+**Which windows are gaps.** No wave reported (`wave === null`, the seeded
+skirmish) is not a gap — the centre drift stays. A stopped clock (inter-wave,
+the wave/level transition pause) is a gap. A running clock with `spawning:
+true` is a gap too: the wave exists but its enemies are not on the field yet,
+which is the wormhole spawn window.
+
+**Idle vs active in the metric.** `patrol` is its own activity bucket
+(`ACTIVITY_KINDS`) and is **not** idle: it is purposeful motion on an empty
+screen. Only `reposition` (the centre drift) is idle. That makes the
+inter-wave window measurable instead of a matter of opinion.
+
+**The documented inter-wave scenario (AC3).** `INTER_WAVE_SCENARIO` in
+`src/ai/eval/activity.ts` is an **empty field** (no enemy, asteroid, mineral or
+power-up) with the **wave clock stopped**, over the documented seed list,
+600 ticks (ten simulated seconds — several times the shipped 1.5 s transition
+pause) at 60 Hz. `runInterWaveActivity()` flies the shipped posture; the
+control arm (`runInterWaveActivity({ lifecyclePatrol: false })`) flies the
+compiled default. The measured result (reproduced by `activity.test.ts`):
+
+| arm | idle ticks | idle share | longest idle streak | patrol ticks |
+|-----|-----------|-----------|---------------------|--------------|
+| shipped (`patrol`) | **0** | **0** | **0 s** | every tick |
+| control (centre drift) | every tick | 100 % | the whole gap | 0 |
+
+So the documented inter-wave scenario has **zero idle ticks** and the longest
+idle streak (0 s) is inside the documented reaction window
+(`IDLE_REACTION_WINDOW_SECONDS`, 0.25 s) — the dead time the producer saw is
+the gap between those two rows.
+
+**Every other scenario stays byte-identical (AC3).** The toggle ships **off in
+the compiled factory defaults**, so every pre-change measurement (the activity
+baseline, aim-accuracy, engagement, oscillation and gym-parity fixtures) flies
+the pre-change posture unchanged; the seeded skirmish reports no wave at all,
+so even the shipped arm's telemetry is byte-identical with the posture on and
+off (asserted in `activity.test.ts`).
+
+**The documented exceptions are untouched (AC4).** The patrol only **steers**:
+it never sets `aim`, never carries a target id and never asks to fire, so the
+run-end fire suppression (`playerFireSuppressed`, `VICTORY_TRANSITION_HOLD_MS`)
+and the wave/level transition hold keep exactly their behaviour. The
+transition pause is the one window where the bot is explicitly in full control,
+so patrolling through it is the intended posture, not a fight with the pause.
+
+**Where it lives.** `lifecyclePatrolEnabled` in `COMPETENT_BOT_TUNABLES`
+(toggle in `BOT_TUNING_TOGGLES`, factory default `false`, authored `true` in
+the shipped `Default` preset), consumed by the shared competent core
+(`goals.ts` posture + fallback goals, `behaviours.ts` orbit sweep,
+`worldModel.ts` lifecycle state and spawn-region estimate). `PlayScene`, the
+promo capture and the bot-tuning gym therefore fly the one rule (gym↔game
+parity, [section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)); the toggle is
+the designer-facing knob, and off reproduces the pre-change centre drift
+exactly.
 
 ## 10. Testing
 

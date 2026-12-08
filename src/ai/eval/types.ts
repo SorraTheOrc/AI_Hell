@@ -17,6 +17,7 @@
  */
 
 import type { BotHumanInputTunables } from '../botHumanLike';
+import type { BotWave } from '../botSnapshot';
 import type { ActivitySample } from './activity';
 import type { EngagementSample } from './engagement';
 import type {
@@ -554,6 +555,20 @@ export interface ArenaConfig {
    * as the harness always resolves them.
    */
   readonly hostileArchetypes?: readonly string[];
+  /**
+   * Explicit **run-lifecycle wave state** for the snapshot the policy reads
+   * (AH-0MX8U1UHA008Y0OQ). Absent or `null` keeps the historic
+   * `wave: null` snapshot, which is what every existing scenario flies.
+   *
+   * This is a scenario seam, not a measurement flag: the arena's seeded
+   * skirmish has no wave clock, so the inter-wave lifecycle posture can only
+   * be exercised by declaring the phase. The documented inter-wave scenario
+   * ({@link import('./activity').INTER_WAVE_SCENARIO}) supplies an inactive
+   * wave on an empty field, and a spawn-window scenario supplies
+   * `active: true, spawning: true`. The simulation itself is untouched — a
+   * caller that passes nothing gets byte-identical runs.
+   */
+  readonly wave?: BotWave | null;
 }
 
 /** The shaped result of one headless arena run. */

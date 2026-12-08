@@ -28,6 +28,9 @@ import { BOT_HUMAN_INPUT_TUNABLES } from './botHumanLike';
 import { BOT_WORLD_TUNABLES } from './framework/worldModel';
 import { PLAYER_BULLET_SPEED } from '../core/constants';
 
+/** The compiled-default lifecycle-patrol toggle (AH-0MX8U1UHA008Y0OQ). */
+const COMPILED_DEFAULT_LIFECYCLE = COMPETENT_BOT_TUNABLES.lifecyclePatrolEnabled;
+
 /** Looks a spec up by its flat key. */
 function numericField(key: string) {
   const field = BOT_TUNING_NUMERIC_FIELDS.find((entry) => entry.key === key);
@@ -487,5 +490,46 @@ describe('sweep/patrol knobs (AH-0MX8U1T4T006UYOG AC4)', () => {
     // Both say what 0 means: the sweep's kill switch / a fixed station.
     expect(radius.description).toMatch(/0 .*(kill switch|idle-at-centre)/i);
     expect(speed.description).toMatch(/0 /i);
+  });
+});
+
+/**
+ * The lifecycle-patrol toggle (AH-0MX8U1UHA008Y0OQ · AC4).
+ *
+ * The empty-screen posture is designer-facing: the toggle must be on the gym
+ * surface, seeded from the shipped tunable (off in the compiled defaults, on
+ * in the shipped preset), round-trip into the brain overrides, and say what
+ * off restores.
+ */
+describe('lifecycle patrol toggle (AH-0MX8U1UHA008Y0OQ)', () => {
+  const toggle = () =>
+    BOT_TUNING_TOGGLES.find((entry) => entry.key === 'lifecyclePatrolEnabled');
+
+  it('exposes the toggle with the compiled default off', () => {
+    const values = defaultBotTuningValues();
+    expect(toggle()).toBeDefined();
+    expect(toggle()!.group).toBe('competent');
+    expect(COMPILED_DEFAULT_LIFECYCLE).toBe(false);
+    expect(readTuningBoolean(values, toggle()!)).toBe(
+      COMPILED_DEFAULT_LIFECYCLE,
+    );
+  });
+
+  it('round-trips the toggle into the competent overrides', () => {
+    const values = defaultBotTuningValues();
+    writeTuningBoolean(values, toggle()!, true);
+    expect(toCompetentOverrides(values).lifecyclePatrolEnabled).toBe(true);
+    // The resolved brain arms the patrol from that override.
+    const resolved = resolveCompetentTunables(
+      toCompetentOverrides(values),
+    );
+    expect(resolved.lifecyclePatrolEnabled).toBe(true);
+  });
+
+  it('documents what off restores (the pre-change centre drift)', () => {
+    const description = toggle()!.description;
+    expect(description).toMatch(/centre/i);
+    expect(description).toMatch(/spawn/i);
+    expect(description).toMatch(/byte-identical/i);
   });
 });

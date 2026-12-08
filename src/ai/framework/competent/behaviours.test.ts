@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createBotMemory } from '../memory';
 import type { BotBehaviourContext } from '../registry';
-import { buildBotWorld } from '../worldModel';
+import { buildBotWorld, farthestSpawnRegion } from '../worldModel';
 import { enemyHazardKey } from '../hazardVelocity';
 import { boss, bullet, drop, enemy, makeSnapshot, mineral } from '../testFixtures';
 import { createAimTargetMotion, createCompetentBehaviours, resolveAimTargetMotion } from './behaviours';
@@ -21,6 +21,7 @@ import { COMPETENT_GOAL_IDS, createCompetentGoals } from './goals';
 import { COMPETENT_BOT_CONTENT } from './content';
 import { isIdleSteeringIntent as isIdleIntent } from '../../eval/activity';
 import { evaluateDirection } from './steering';
+import { botWrapWorld, wrappedDelta } from '../wrapGeometry';
 import { COMPETENT_BOT_TUNABLES, deriveTurnAlignSeconds, resolveAimAlignSeconds, resolveCompetentTunables, resolveShotSpeed, type CompetentBotTunables } from './tunables';
 import { PLAYER_BULLET_SPEED } from '../../../core/constants';
 
@@ -47,6 +48,7 @@ const collect = behaviours.require('collect');
 const engage = behaviours.require('engage');
 const evade = behaviours.require('evade');
 const reposition = behaviours.require('reposition');
+const patrol = behaviours.require('patrol');
 
 describe('collect behaviour (AC2)', () => {
   it('approaches a mineral and thrusts toward it', () => {
@@ -313,6 +315,103 @@ describe('reposition/sweep behaviour (AC2, AH-0MX8U1T4T006UYOG)', () => {
     expect(intent.thrust).toBe(false);
     expect(intent.dirX).toBeGreaterThan(0.5);
     expect(isIdleIntent(intent)).toBe(false);
+  });
+});
+
+describe('lifecycle patrol behaviour (AH-0MX8U1UHA008Y0OQ)', () => {
+  /**
+   * One patrol tick on a shared memory (the orbit phase is run state), for a
+   * ship at `position` and an optional snapshot override.
+   */
+  function patrolTick(
+    position: { x: number; y: number; vx?: number; vy?: number },
+    memory = createBotMemory(),
+    overrides: Parameters<typeof makeSnapshot>[0] = {},
+  ) {
+    const snapshot = makeSnapshot({
+      player: { vx: 0, vy: 0, ...position },
+      wave: { active: false, timeRemaining: 0, timeLimit: 30 },
+      ...overrides,
+    });
+    const goal = createCompetentGoals(T).require(COMPETENT_GOAL_IDS.patrol);
+    const intent = patrol.run({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory,
+      dt: 0.1,
+      goal,
+    })!;
+    return { intent, memory };
+  }
+
+  it('never returns the all-false idle intent on an empty screen', () => {
+    const memory = createBotMemory();
+    const positions = [
+      { x: T.playfieldWidth / 2, y: T.playfieldHeight / 2 },
+      { x: 0, y: 0 },
+      { x: T.playfieldWidth - 1, y: T.playfieldHeight - 1 },
+      { x: T.playfieldWidth / 4, y: T.playfieldHeight / 4 },
+      { x: (T.playfieldWidth * 3) / 4, y: (T.playfieldHeight * 3) / 4 },
+    ];
+    for (let tick = 0; tick < 30; tick += 1) {
+      for (const position of positions) {
+        expect(isIdleIntent(patrolTick(position, memory).intent)).toBe(false);
+      }
+    }
+  });
+
+  it('heads for the next spawn region (the far quadrant), not the centre', () => {
+    // A ship parked in the top-left quadrant: the next wave's portal opens in
+    // the region with the greatest clearance, which is the bottom-right
+    // quadrant. On the torus the shortest route there leaves across the
+    // top-left seam, so the patrol heads up-left — and that is provably the
+    // route to the region, not a drift away from it.
+    const player = { x: T.playfieldWidth / 4, y: T.playfieldHeight / 4 };
+    const region = farthestSpawnRegion(player, {
+      width: T.playfieldWidth,
+      height: T.playfieldHeight,
+    });
+    expect(region).toEqual({ x: 720, y: 405 });
+
+    // The sweep orbits the region by `patrolRadius` (its phase advances by
+    // `patrolAngularSpeed · dt`), so the objective is that orbit point — and
+    // on the torus the shortest route to it leaves across the top-left seam.
+    const radians = T.patrolAngularSpeed * 0.1;
+    const orbit = {
+      x: region.x + Math.cos(radians) * T.patrolRadius,
+      y: region.y + Math.sin(radians) * T.patrolRadius,
+    };
+    const bearing = wrappedDelta(player, orbit, botWrapWorld(T));
+    const length = Math.hypot(bearing.x, bearing.y);
+    expect(bearing.x).toBeLessThan(0);
+    expect(bearing.y).toBeLessThan(0);
+
+    // The safety fan may bias the bearing for room before an edge, so the
+    // claim is "flying at the spawn region", not "an exact heading".
+    const { intent } = patrolTick(player, createBotMemory());
+    const alignment =
+      intent.dirX * (bearing.x / length) + intent.dirY * (bearing.y / length);
+    expect(alignment).toBeGreaterThan(0.9);
+  });
+
+  it('does not fight the run-end fire suppression or the victory hold', () => {
+    // The posture only steers: it never asks to aim (the weapon axis is the
+    // hull heading) and never requests fire, so `playerFireSuppressed` and the
+    // transition/victory holds keep exactly their behaviour.
+    const { intent } = patrolTick({ x: 100, y: 100 });
+    expect(intent.aim).not.toBe(true);
+    expect(intent.targetId).toBeUndefined();
+    expect(isIdleIntent(intent)).toBe(false);
+  });
+
+  it('is deterministic: the same tick sequence reproduces the same intents', () => {
+    const run = () => {
+      const memory = createBotMemory();
+      return Array.from({ length: 12 }, (_, tick) =>
+        patrolTick({ x: 200 + tick * 4, y: 260 + tick * 2 }, memory).intent,
+      );
+    };
+    expect(run()).toEqual(run());
   });
 });
 

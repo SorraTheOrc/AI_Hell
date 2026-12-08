@@ -77,6 +77,28 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toMatch(/sweep fallback/i);
   });
 
+  it('documents the lifecycle posture (AH-0MX8U1UHA008Y0OQ)', () => {
+    // The documented precedence, the snapshot-only inputs, the inter-wave
+    // measurement and the designer-facing toggle must all be on the page, so
+    // a later edit cannot quietly drop one of them.
+    expect(doc).toContain('AH-0MX8U1UHA008Y0OQ');
+    expect(doc).toMatch(/No dead time between waves and during spawns/i);
+    expect(doc).toContain('resolveLifecyclePosture');
+    expect(doc).toContain('farthestSpawnRegion');
+    expect(doc).toContain('lifecyclePatrolEnabled');
+    expect(doc).toContain('INTER_WAVE_SCENARIO');
+    expect(doc).toContain('runInterWaveActivity');
+    expect(doc).toContain('wave.spawning');
+    // The precedence is stated in order: leftover sweep, then patrol, then
+    // the centre drift.
+    const sweep = doc.indexOf('Leftover sweep');
+    const patrol = doc.indexOf('Spawn-region patrol');
+    const drift = doc.indexOf('Centre drift');
+    expect(sweep).toBeGreaterThan(-1);
+    expect(patrol).toBeGreaterThan(sweep);
+    expect(drift).toBeGreaterThan(patrol);
+  });
+
   it('documents the shared class-shaped hazard prediction (AH-0MWLUIOH9001XBJ3)', () => {
     // The competent bot's prediction half lives in section 9.10; the epic's
     // motion model must stay documented there, including its disabled path.

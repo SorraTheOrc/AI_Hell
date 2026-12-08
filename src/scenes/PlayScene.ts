@@ -6492,11 +6492,21 @@ export class PlayScene extends CombatScene<
    * demo bot so it can prioritise clearing the wave before the time limit
    * carries survivors over.
    */
-  getWaveState(): { active: boolean; timeRemaining: number; timeLimit: number } {
+  getWaveState(): {
+    active: boolean;
+    timeRemaining: number;
+    timeLimit: number;
+    spawning: boolean;
+  } {
     return {
       active: this.waveTimerActive,
       timeRemaining: this.waveTimer,
       timeLimit: WAVE_TIME_LIMIT_SECONDS,
+      // The spawn window (AH-0MX8U1UHA008Y0OQ): the wave clock can be running
+      // while the wave's enemies are still growing in the wormhole, so the bot
+      // needs the growth state to recognise a lifecycle gap with an empty
+      // screen. Read from the live spawn animation, never a bot-side guess.
+      spawning: this.spawned.some((spawn) => spawn.entity.isSpawning),
     };
   }
 

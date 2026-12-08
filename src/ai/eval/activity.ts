@@ -25,11 +25,14 @@
  *
  * ## Idle
  *
- * A tick is **idle** when the committed goal is the idle fallback
+ * A tick is **idle** when the committed goal is the centre-drift fallback
  * (`reposition`) or the intent is an all-false idle intent. That is the
  * parent's documented definition: a hold-station tick that aims and fires at a
  * target is **active** ("shooting at enemies"), while drifting with no purpose
- * is not.
+ * is not. The **lifecycle patrol** (`patrol`, AH-0MX8U1UHA008Y0OQ) is active
+ * too: on an empty screen inside a lifecycle gap it closes on the next spawn
+ * region, which is the documented "still doing something" posture for that
+ * window — only the centre drift is idle.
  *
  * ## Reachability
  *
@@ -40,6 +43,18 @@
  * complement this predicate exposes. `idleWhileActionableTicks` is therefore
  * the count of ticks the bot drifted while it could have been collecting or
  * fighting.
+ *
+ * ## The inter-wave scenario (AH-0MX8U1UHA008Y0OQ)
+ *
+ * The seeded skirmish always has something on screen, so it cannot measure the
+ * lifecycle gaps. {@link runInterWaveActivity} therefore runs the *documented
+ * inter-wave scenario*: an empty field (no enemy, asteroid, mineral or
+ * power-up) with the scene's wave clock stopped, which is exactly the window
+ * in which none of the three activities is possible. The shipped arm flies the
+ * lifecycle patrol (`lifecyclePatrolEnabled`), and the report must show
+ * `idleTicks = 0` with the longest idle streak inside the documented reaction
+ * window; the control arm (the compiled default, centre drift) shows the dead
+ * time the posture removes.
  *
  * ## Determinism
  *
@@ -57,7 +72,9 @@ import {
   AIM_ACCURACY_SEEDS,
   AIM_ACCURACY_TICKS,
 } from './aimAccuracy';
+import type { BotWave } from '../botSnapshot';
 import { runArena } from './arena';
+import type { ArenaSpawns } from './types';
 
 /** The activity buckets the summary splits ticks into. */
 export type ActivityKind =
@@ -68,6 +85,7 @@ export type ActivityKind =
   | 'engage-asteroid'
   | 'survive-evade'
   | 'reposition'
+  | 'patrol'
   | 'other';
 
 /**
@@ -83,6 +101,7 @@ export const ACTIVITY_KINDS: readonly ActivityKind[] = Object.freeze([
   'engage-asteroid',
   'survive-evade',
   'reposition',
+  'patrol',
   'other',
 ]);
 
@@ -93,6 +112,12 @@ export const ACTIVITY_KINDS: readonly ActivityKind[] = Object.freeze([
  *
  * `secure-life` — the Extra Life pickup — is a power-up collection: it is the
  * same "collect a pickup" activity, not a separate posture.
+ *
+ * `patrol` is the **lifecycle posture** (AH-0MX8U1UHA008Y0OQ): an empty screen
+ * inside a reported lifecycle gap (between waves, the transition pause, or the
+ * wormhole spawn window) still has a purpose — closing on the next spawn
+ * region — so it is its own bucket and is **not** idle. Only the centre-drift
+ * fallback (`reposition`) counts as idle.
  */
 const GOAL_ACTIVITY: Readonly<Record<string, ActivityKind>> = Object.freeze({
   'collect-mineral': 'collect-mineral',
@@ -103,6 +128,7 @@ const GOAL_ACTIVITY: Readonly<Record<string, ActivityKind>> = Object.freeze({
   'engage-asteroid': 'engage-asteroid',
   survive: 'survive-evade',
   reposition: 'reposition',
+  patrol: 'patrol',
 });
 
 /** One per-decision-tick activity sample. */
@@ -420,6 +446,125 @@ export function runActivity(): ActivityReport {
     seeds: [...ACTIVITY_SEEDS],
     ticks: ACTIVITY_TICKS,
     dt: ACTIVITY_DT,
+    runs,
+    pooled: foldActivitySummaries(runs),
+  };
+}
+
+/**
+ * Ticks per {@link INTER_WAVE_SCENARIO} run: 600 ticks — ten simulated seconds
+ * at 60 Hz.
+ *
+ * Ten seconds is several times the shipped wave/level transition pause
+ * (1.5 s) and longer than any spawn window, so the scenario covers a real
+ * inter-wave gap rather than a single frame of it.
+ */
+export const INTER_WAVE_TICKS = 600;
+
+/**
+ * The documented **inter-wave scenario** (AH-0MX8U1UHA008Y0OQ · AC3).
+ *
+ * An empty field with the run's wave clock stopped: no enemy, asteroid,
+ * mineral or power-up is reachable, and the snapshot reports an inactive wave
+ * — the lifecycle gap the bot used to spend drifting near the centre. The
+ * field is otherwise the documented playfield (the arena defaults for size and
+ * step), so the only difference from the recorded skirmish baseline is the
+ * lifecycle phase being measured.
+ *
+ * The wave is declared through the arena's {@link import('./types').ArenaConfig.wave}
+ * scenario seam; the arena's simulation is untouched.
+ */
+export const INTER_WAVE_SCENARIO: {
+  readonly seeds: readonly number[];
+  readonly ticks: number;
+  readonly dt: number;
+  readonly wave: BotWave;
+  readonly spawns: ArenaSpawns;
+} = Object.freeze({
+  /** The documented seed list, shared with the activity matrix. */
+  seeds: ACTIVITY_SEEDS,
+  /** Ticks per run (see {@link INTER_WAVE_TICKS}). */
+  ticks: INTER_WAVE_TICKS,
+  /** Fixed simulation step (seconds). */
+  dt: ACTIVITY_DT,
+  /** The stopped wave clock of the gap (no timed wave, nothing spawning). */
+  wave: Object.freeze({
+    active: false,
+    timeRemaining: 0,
+    timeLimit: 0,
+    spawning: false,
+  }),
+  /** An empty field: nothing actionable anywhere on it. */
+  spawns: Object.freeze({
+    enemies: 0,
+    asteroids: 0,
+    minerals: 0,
+    powerUps: 0,
+  }),
+});
+
+/** The inter-wave report: the documented scenario plus one summary per seed. */
+export interface InterWaveActivityReport {
+  /** The documented seed list the report was measured over. */
+  readonly seeds: readonly number[];
+  /** Ticks per run. */
+  readonly ticks: number;
+  /** Fixed simulation step, seconds. */
+  readonly dt: number;
+  /** The lifecycle wave state the scenario declares. */
+  readonly wave: BotWave;
+  /** The empty-field spawn counts the scenario declares. */
+  readonly spawns: ArenaSpawns;
+  /** Whether the measured arm flew the lifecycle patrol. */
+  readonly lifecyclePatrol: boolean;
+  /** One summary per documented seed, in seed order. */
+  readonly runs: readonly ActivityRunReport[];
+  /** Every run folded into one summary. */
+  readonly pooled: ActivitySummary;
+}
+
+/**
+ * Runs the documented inter-wave scenario and folds each run's activity trace
+ * into the report the lifecycle guard asserts on (AH-0MX8U1UHA008Y0OQ · AC3).
+ *
+ * @param options — `lifecyclePatrol: false` flies the **control arm**: the
+ *   compiled default (`lifecyclePatrolEnabled: false`, the centre drift),
+ *   which is the pre-change posture and shows the dead time. Omitted/`true`
+ *   flies the shipped posture explicitly (the compiled defaults keep the knob
+ *   off so every pre-change measurement stays byte-identical, while the
+ *   shipped `Default` preset turns it on).
+ */
+export function runInterWaveActivity(
+  options: { readonly lifecyclePatrol?: boolean } = {},
+): InterWaveActivityReport {
+  const lifecyclePatrol = options.lifecyclePatrol !== false;
+  const runs: ActivityRunReport[] = [];
+  for (const seed of INTER_WAVE_SCENARIO.seeds) {
+    const brain = lifecyclePatrol
+      ? createCompetentBotBrain({
+          tunables: { lifecyclePatrolEnabled: true },
+        })
+      : createCompetentBotBrain();
+    const arena = runArena(brain, {
+      seed,
+      ticks: INTER_WAVE_SCENARIO.ticks,
+      dt: INTER_WAVE_SCENARIO.dt,
+      spawns: INTER_WAVE_SCENARIO.spawns,
+      wave: INTER_WAVE_SCENARIO.wave,
+      measureActivity: true,
+    });
+    runs.push({
+      seed,
+      ...summariseActivity(arena.activitySamples ?? [], INTER_WAVE_SCENARIO.dt),
+    });
+  }
+  return {
+    seeds: [...INTER_WAVE_SCENARIO.seeds],
+    ticks: INTER_WAVE_SCENARIO.ticks,
+    dt: INTER_WAVE_SCENARIO.dt,
+    wave: { ...INTER_WAVE_SCENARIO.wave },
+    spawns: { ...INTER_WAVE_SCENARIO.spawns },
+    lifecyclePatrol,
     runs,
     pooled: foldActivitySummaries(runs),
   };

@@ -969,6 +969,18 @@ describe('GymLevel — scheduled asteroid hazard + timed waves (AH-0MV9AWR7A0084
     );
   });
 
+  it('reports the wormhole spawn window in the wave state (AH-0MX8U1UHA008Y0OQ)', async () => {
+    // The lifecycle posture needs the growth state from the snapshot, not the
+    // scene: the gym reports it from the live spawn animation exactly as
+    // PlayScene does.
+    const scene = await bootSeeded({
+      level: makeLevel('Spawn window', [scoutWave(2)]),
+    });
+    expect(scene.getWaveState().spawning).toBe(true);
+    scene.finishSpawnAnimations();
+    expect(scene.getWaveState().spawning).toBe(false);
+  });
+
   it('AC2 — the wave clock times out with carry-over survivors and a fresh wave', async () => {
     const scene = await bootSeeded({
       level: makeLevel('Timed', [scoutWave(2), scoutWave(2)]),

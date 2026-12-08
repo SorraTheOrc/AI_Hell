@@ -44,12 +44,21 @@
  * - `evade`: predictive path away from the threats (away from the weighted
  *   centroid of threatening shots), with the steering fan pathing around
  *   anything else in the way (AC2).
- * - `reposition`: the **sweep** fallback. While nothing is actionable (an
- *   empty screen, between waves) the ship patrols an orbit around the
- *   playfield centre instead of returning a zero intent, so it never freezes
- *   with nothing to do (AH-0MX8U1T4T006UYOG · AC2). The goal is only valid
- *   when nothing is actionable, so the sweep can never outrank a real
- *   objective (AC1).
+ * - `reposition`: the **centre-drift** fallback. While nothing is actionable
+ *   and the snapshot reports no run-lifecycle gap (a source with no wave, e.g.
+ *   the headless skirmish) the ship patrols an orbit around the playfield
+ *   centre instead of returning a zero intent, so it never freezes with
+ *   nothing to do (AH-0MX8U1T4T006UYOG · AC2). The goal is only valid when
+ *   nothing is actionable, so the sweep can never outrank a real objective
+ *   (AC1).
+ * - `patrol`: the **lifecycle patrol** fallback (AH-0MX8U1UHA008Y0OQ). While
+ *   nothing is actionable *and* the run is in a lifecycle gap — between waves,
+ *   the wave/level transition pause, or the wormhole spawn window — the ship
+ *   sweeps around the **next spawn region** (the quadrant farthest from the
+ *   ship, the max-clearance rule the scene's portal placement uses) instead of
+ *   drifting near the centre, so the run has no dead time. Both idle
+ *   behaviours are mutually exclusive, so a leftover pickup is still swept
+ *   first by the collection goals.
  *
  * @module src/ai/framework/competent/behaviours
  */
@@ -87,6 +96,7 @@ import {
 import type { BotSteeringIntent } from '../../botDecision';
 import { resolveAimAlignSeconds, resolveShotSpeed, type CompetentBotTunables } from './tunables';
 import { botWrapWorld, wrappedAxisDelta, wrappedDelta, wrappedDistance } from '../wrapGeometry';
+import { farthestSpawnRegion } from '../worldModel';
 import type { WrapWorld } from '../wrapGeometry';
 
 /**
@@ -820,14 +830,15 @@ function evadeBehaviour(t: CompetentBotTunables): BotBehaviour {
 }
 
 /**
- * The idle-time sweep (AH-0MX8U1T4T006UYOG · AC2).
+ * The idle-time sweep (AH-0MX8U1T4T006UYOG · AC2; lifecycle patrol in
+ * AH-0MX8U1UHA008Y0OQ).
  *
  * Kept on the run's {@link BotBehaviourContext.memory} (not in a closure) so a
  * run restart resets the orbit with every other piece of bot memory, and so
  * the sweep phase is a pure function of the injected `dt` (no wall clock).
  */
 interface PatrolScratch {
-  /** Current orbit angle (radians) around the playfield centre. */
+  /** Current orbit angle (radians) around the sweep's centre. */
   radians: number;
 }
 
@@ -842,26 +853,53 @@ function patrolScratch(view: BotBehaviourContext, key: string): PatrolScratch {
 }
 
 /**
- * Sweeps/patrols a circle around the playfield centre while nothing is
- * actionable (AH-0MX8U1T4T006UYOG · AC2): the target outcome is that the ship
- * never freezes, so the fallback always returns a purposeful motion.
+ * Resolves the centre of the sweep orbit: the playfield centre for the centre
+ * drift, the next spawn region for the lifecycle patrol
+ * (AH-0MX8U1UHA008Y0OQ). Returning `null` declines the tick.
+ *
+ * Re-resolved every tick, so the patrol centre follows the ship: as the ship
+ * closes on one region the estimated next spawn region moves to the far side
+ * of the field, which is what makes the patrol cross the arena instead of
+ * parking in a corner.
+ */
+type SweepCentreResolver = (
+  view: BotBehaviourContext,
+  t: CompetentBotTunables,
+) => BotWorldPoint | null;
+
+/**
+ * Sweeps/patrols a circle while nothing is actionable (AH-0MX8U1T4T006UYOG ·
+ * AC2, lifecycle posture AH-0MX8U1UHA008Y0OQ · AC1/AC2): the target outcome is
+ * that the ship never freezes, so the fallback always returns a purposeful
+ * motion.
  *
  * The orbit point advances by `patrolAngularSpeed · dt` each decision tick and
  * the behaviour steers at it through the shared safety fan, so the sweep is
  * hazard-aware exactly like every other course. `patrolRadius` sets the circle
- * and `repositionRadius` the arrival tolerance (the old idle band).
+ * around the resolved centre and `repositionRadius` the arrival tolerance (the
+ * old idle band).
  *
  * There is deliberately **no idle branch**: when the ship is already on the
  * orbit point it steers along the orbit's tangent instead, so the all-false
  * idle intent can never come out of this behaviour, whatever the tunables say.
+ *
+ * The sweep only ever **steers**: it never aims and never fires, so the
+ * run-end fire suppression (`playerFireSuppressed`) and the victory/transition
+ * holds keep their behaviour unchanged — the posture cannot fight them.
  */
-function repositionBehaviour(t: CompetentBotTunables): BotBehaviour {
+function orbitSweepBehaviour(
+  t: CompetentBotTunables,
+  id: string,
+  resolveCentre: SweepCentreResolver,
+): BotBehaviour {
   return {
-    id: COMPETENT_BEHAVIOUR_IDS.reposition,
+    id,
     run: (view: BotBehaviourContext) => {
       const player = view.world.player;
       if (!player) return null;
-      const scratch = patrolScratch(view, COMPETENT_BEHAVIOUR_IDS.reposition);
+      const centre = resolveCentre(view, t);
+      if (!centre) return null;
+      const scratch = patrolScratch(view, id);
       const step = Number.isFinite(view.dt) && view.dt > 0 ? view.dt : 0;
       const radians =
         (scratch.radians + t.patrolAngularSpeed * step) % (Math.PI * 2);
@@ -869,8 +907,8 @@ function repositionBehaviour(t: CompetentBotTunables): BotBehaviour {
 
       const radius = Math.max(0, t.patrolRadius);
       const orbit = {
-        x: t.playfieldWidth / 2 + Math.cos(radians) * radius,
-        y: t.playfieldHeight / 2 + Math.sin(radians) * radius,
+        x: centre.x + Math.cos(radians) * radius,
+        y: centre.y + Math.sin(radians) * radius,
       };
       const wrapWorld = botWrapWorld(t);
       let objective = wrappedDelta(player, orbit, wrapWorld);
@@ -892,6 +930,68 @@ function repositionBehaviour(t: CompetentBotTunables): BotBehaviour {
   };
 }
 
+/** The playfield centre: the pre-change idle posture (centre drift). */
+function playfieldCentre(
+  _view: BotBehaviourContext,
+  t: CompetentBotTunables,
+): BotWorldPoint {
+  return { x: t.playfieldWidth / 2, y: t.playfieldHeight / 2 };
+}
+
+/**
+ * The next spawn region: the quadrant centre farthest from the ship
+ * (AH-0MX8U1UHA008Y0OQ). Derived from snapshot data only — the ship position
+ * and the playfield size already on the tunables — so the AI layer never reads
+ * a scene field.
+ *
+ * This mirrors the scene's portal rule: `placeWavePortal` opens the next
+ * wave's wormhole at the in-bounds point with the greatest clearance from the
+ * ship, so the region it is most likely to appear in is the far side of the
+ * field. A ship closer than half a field is left with a stable target; once it
+ * crosses the halfway line the estimated region flips, so the patrol keeps
+ * covering the arena rather than parking.
+ */
+function spawnRegionCentre(
+  view: BotBehaviourContext,
+  t: CompetentBotTunables,
+): BotWorldPoint | null {
+  const player = view.world.player;
+  if (!player) return null;
+  const wrapWorld = botWrapWorld(t);
+  return farthestSpawnRegion(player, {
+    width: wrapWorld.width,
+    height: wrapWorld.height,
+  });
+}
+
+/**
+ * The centre-drift fallback (AH-0MX8U1T4T006UYOG · AC2): sweeps a circle
+ * around the playfield centre. Committed only when the lifecycle posture is
+ * `drift` (nothing actionable, no reported lifecycle gap), so a reported
+ * inter-wave/spawn window is the patrol's instead.
+ */
+function repositionBehaviour(t: CompetentBotTunables): BotBehaviour {
+  return orbitSweepBehaviour(
+    t,
+    COMPETENT_BEHAVIOUR_IDS.reposition,
+    playfieldCentre,
+  );
+}
+
+/**
+ * The lifecycle patrol fallback (AH-0MX8U1UHA008Y0OQ · AC1/AC2): while the
+ * screen is empty and the run is in a lifecycle gap — between waves, during
+ * the wave/level transition pause, or while the wave's enemies are still
+ * growing in the wormhole — the ship sweeps around the next spawn region
+ * instead of drifting near the centre, so the run has no dead time.
+ *
+ * The collection goals still own a leftover pickup (they outrank this band),
+ * so "sweep leftovers first, then patrol" is the structural precedence.
+ */
+function patrolBehaviour(t: CompetentBotTunables): BotBehaviour {
+  return orbitSweepBehaviour(t, COMPETENT_BEHAVIOUR_IDS.patrol, spawnRegionCentre);
+}
+
 /**
  * Builds the competent behaviour set.
  *
@@ -908,6 +1008,7 @@ export function createCompetentBehaviours(
     engageBehaviour(t, content),
     evadeBehaviour(t),
     repositionBehaviour(t),
+    patrolBehaviour(t),
   ]);
 }
 

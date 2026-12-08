@@ -34,6 +34,8 @@ import {
   ACTIVITY_SEEDS,
   ACTIVITY_TICKS,
   IDLE_REACTION_WINDOW_SECONDS,
+  INTER_WAVE_SCENARIO,
+  INTER_WAVE_TICKS,
   classifyActivity,
   drivesIntent,
   foldActivitySummaries,
@@ -41,11 +43,13 @@ import {
   isActionableTargetReachable,
   isIdleSteeringIntent,
   runActivity,
+  runInterWaveActivity,
   summariseActivity,
   type ActivityKind,
   type ActivitySample,
   type ActivitySummary,
 } from './activity';
+import { createCompetentBotBrain } from '../framework/competent';
 import { runArena } from './arena';
 import { runEvaluation } from './engine';
 import { resolvePolicyFactory } from './policies';
@@ -101,6 +105,7 @@ describe('activity bucket mapping', () => {
       'engage-asteroid': 'engage-asteroid',
       survive: 'survive-evade',
       reposition: 'reposition',
+      patrol: 'patrol',
     };
     for (const [goal, kind] of Object.entries(expected)) {
       expect(classifyActivity(goal)).toBe(kind);
@@ -171,6 +176,7 @@ describe('summariseActivity', () => {
       'engage-asteroid': 1,
       'survive-evade': 1,
       reposition: 1,
+      patrol: 0,
       other: 1,
     });
     // Shares are fractions of every tick and sum to 1 (within rounding).
@@ -205,6 +211,21 @@ describe('summariseActivity', () => {
     expect(summary.counts.reposition).toBe(2);
     expect(summary.idleTicks).toBe(2);
     expect(summary.idleShare).toBe(0.6667);
+  });
+
+  it('counts the lifecycle patrol as an active posture, not idle', () => {
+    // The inter-wave/spawn posture (AH-0MX8U1UHA008Y0OQ) is purposeful
+    // motion: closing on the next spawn region. Only the centre drift
+    // (`reposition`) is idle, so an empty-screen run does not read as
+    // "doing nothing".
+    const summary = summariseActivity(
+      trace(['patrol', 'patrol', 'engage-enemy'], { thrust: true }),
+      DT,
+    );
+    expect(summary.counts.patrol).toBe(2);
+    expect(summary.idleTicks).toBe(0);
+    expect(summary.idleShare).toBe(0);
+    expect(summary.longestIdleStreakSeconds).toBe(0);
   });
 
   it('never counts a hold-station aim as idle', () => {
@@ -477,5 +498,91 @@ describe('engine activity seam', () => {
     // The activity seam does not change the run's telemetry or report.
     expect(on.runs[0].records).toEqual(off.runs[0].records);
     expect(on.report).toEqual(off.report);
+  });
+});
+
+describe('inter-wave lifecycle scenario (AH-0MX8U1UHA008Y0OQ · AC3)', () => {
+  /** The shipped posture and the pre-change control arm, measured once. */
+  let shipped: ReturnType<typeof runInterWaveActivity>;
+  let control: ReturnType<typeof runInterWaveActivity>;
+
+  beforeAll(() => {
+    shipped = runInterWaveActivity();
+    control = runInterWaveActivity({ lifecyclePatrol: false });
+  });
+
+  it('documents an empty field with the wave clock stopped', () => {
+    // The scenario is the lifecycle gap: nothing actionable anywhere, and the
+    // snapshot reports an inactive wave.
+    expect(INTER_WAVE_SCENARIO.seeds).toEqual([...ACTIVITY_SEEDS]);
+    expect(INTER_WAVE_SCENARIO.ticks).toBe(INTER_WAVE_TICKS);
+    expect(INTER_WAVE_SCENARIO.dt).toBe(ACTIVITY_DT);
+    expect(INTER_WAVE_SCENARIO.wave.active).toBe(false);
+    expect(INTER_WAVE_SCENARIO.wave.spawning).toBe(false);
+    for (const count of Object.values(INTER_WAVE_SCENARIO.spawns)) {
+      expect(count).toBe(0);
+    }
+    expect(shipped.wave).toEqual(INTER_WAVE_SCENARIO.wave);
+    expect(shipped.spawns).toEqual(INTER_WAVE_SCENARIO.spawns);
+  });
+
+  it('shows zero idle ticks on the shipped posture, inside the reaction window', () => {
+    expect(shipped.lifecyclePatrol).toBe(true);
+    expect(shipped.runs.map((run) => run.seed)).toEqual([...ACTIVITY_SEEDS]);
+    for (const run of shipped.runs) {
+      expect(run.ticks).toBe(INTER_WAVE_TICKS);
+      // Nothing is actionable on an empty field, so every tick is the
+      // lifecycle patrol and none of them is idle: the run has no dead time.
+      expect(run.idleTicks).toBe(0);
+      expect(run.idleShare).toBe(0);
+      expect(run.counts.patrol).toBe(INTER_WAVE_TICKS);
+      expect(run.longestIdleStreakSeconds).toBe(0);
+      expect(run.longestIdleStreakSeconds).toBeLessThanOrEqual(
+        IDLE_REACTION_WINDOW_SECONDS,
+      );
+    }
+    expect(shipped.pooled.idleTicks).toBe(0);
+    expect(shipped.pooled.counts.patrol).toBe(
+      INTER_WAVE_TICKS * ACTIVITY_SEEDS.length,
+    );
+    expect(shipped.pooled.longestIdleStreakSeconds).toBeLessThanOrEqual(
+      IDLE_REACTION_WINDOW_SECONDS,
+    );
+  });
+
+  it('is deterministic: the same scenario reproduces the same report', () => {
+    expect(JSON.stringify(runInterWaveActivity())).toBe(
+      JSON.stringify(shipped),
+    );
+  });
+
+  it('removes the dead time: the control arm idles for the whole gap', () => {
+    // The pre-change posture drifts near the centre for every tick of the
+    // gap, which is exactly the "doing nothing" window this item closes.
+    expect(control.lifecyclePatrol).toBe(false);
+    expect(control.pooled.idleTicks).toBe(
+      control.pooled.ticks,
+    );
+    expect(control.pooled.counts.reposition).toBe(control.pooled.ticks);
+    expect(control.pooled.counts.patrol).toBe(0);
+    expect(shipped.pooled.idleTicks).toBeLessThan(control.pooled.idleTicks);
+  });
+
+  it('leaves every other arena scenario byte-identical', () => {
+    // The toggle only changes the empty-screen lifecycle posture, and the
+    // seeded skirmish reports no wave at all, so its telemetry is unchanged
+    // with the posture on: the pinned activity baseline still reproduces.
+    const run = (lifecyclePatrol: boolean) =>
+      runArena(
+        createCompetentBotBrain({
+          ...(lifecyclePatrol
+            ? { tunables: { lifecyclePatrolEnabled: true } }
+            : {}),
+        }),
+        { seed: ACTIVITY_SEEDS[0], ticks: 180 },
+      );
+    expect(JSON.stringify(run(true).records)).toBe(
+      JSON.stringify(run(false).records),
+    );
   });
 });

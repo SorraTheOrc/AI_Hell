@@ -33,13 +33,34 @@
  * | power-ups     | 3.0 – 3.75      | `collect-powerup`  |
  * | enemies       | 2.0 – 2.75      | `engage-enemy`     |
  * | asteroids     | 1.0 – 1.5       | `engage-asteroid`  |
- * | reposition    | 0.1             | `reposition`       |
+ * | patrol        | 0.1             | `patrol`           |
+ * | drift         | 0.1             | `reposition`       |
  *
- * The `reposition` band is the **sweep** fallback and is only valid while
- * nothing is actionable (no live enemy, asteroid, mineral or power-up on
- * screen), so a reachable target always outranks it and the bot never idles
- * with something worth doing (AH-0MX8U1T4T006UYOG · AC1). While it is valid
- * the behaviour patrols rather than freezing (AC2).
+ * The `patrol` and `reposition` bands are the two **idle fallbacks** and are
+ * mutually exclusive: `reposition` is the **centre drift** and is only valid
+ * while nothing is actionable and the snapshot reports no run-lifecycle gap;
+ * `patrol` is the **spawn-region sweep** and is valid only while nothing is
+ * actionable *and* the run is in a lifecycle gap (between waves, the
+ * transition pause, or the wormhole spawn window)
+ * (AH-0MX8U1UHA008Y0OQ). So a reachable target always outranks both and the
+ * bot never idles with something worth doing (AH-0MX8U1T4T006UYOG · AC1),
+ * while an empty screen inside a lifecycle gap still has a purpose: close on
+ * the next spawn region (AC1/AC2).
+ *
+ * ## Lifecycle posture precedence (AH-0MX8U1UHA008Y0OQ)
+ *
+ * While no enemy, mineral or power-up is actionable, {@link
+ * resolveLifecyclePosture} states the posture once, in this order:
+ *
+ * 1. **sweep** — a leftover pickup (or any objective) is still on the field,
+ *    so the collection goals own the tick and the bot flies to the nearest
+ *    leftover mineral or power-up wherever it is;
+ * 2. **patrol** — the screen is empty and the snapshot reports a lifecycle gap
+ *    (`wave.active` false, or `wave.spawning`), so the bot sweeps toward the
+ *    next spawn region (the quadrant with the greatest clearance from the
+ *    ship — the rule the scene's `placeWavePortal` uses);
+ * 3. **drift** — neither applies (e.g. a source that reports no wave at all,
+ *    such as the headless skirmish), so the pre-change centre drift stands.
  *
  * A nearer target scores higher *within* its band, but the span
  * (`prioritySpan`) is smaller than the gap between bands, so a closer
@@ -109,6 +130,7 @@ export const COMPETENT_BEHAVIOUR_IDS = {
   collect: 'collect',
   engage: 'engage',
   reposition: 'reposition',
+  patrol: 'patrol',
 } as const;
 
 /** Stable goal ids (also the deterministic tie-break keys). */
@@ -120,6 +142,7 @@ export const COMPETENT_GOAL_IDS = {
   collectPowerUp: 'collect-powerup',
   engageEnemy: 'engage-enemy',
   engageAsteroid: 'engage-asteroid',
+  patrol: 'patrol',
   reposition: 'reposition',
 } as const;
 
@@ -777,7 +800,74 @@ function engageGoal(
 }
 
 /**
- * The sweep/patrol fallback (AH-0MX8U1T4T006UYOG).
+ * The posture the bot takes while **nothing is actionable**
+ * (AH-0MX8U1UHA008Y0OQ).
+ *
+ * Documented precedence (stated once, here):
+ *
+ * 1. `sweep` — an objective is on screen (a leftover mineral, a power-up, an
+ *    enemy, an asteroid); the collection/engagement goals own the tick and the
+ *    bot flies to the nearest leftover wherever it is.
+ * 2. `patrol` — the screen is empty and the snapshot reports a lifecycle gap
+ *    (no wave clock running, or enemies still growing in the wormhole), so the
+ *    bot closes on the next spawn region instead of holding still.
+ * 3. `drift` — nothing actionable and no lifecycle signal at all (a source
+ *    that reports no wave, e.g. the headless skirmish), so the pre-change
+ *    centre drift stands.
+ */
+export type LifecyclePosture = 'sweep' | 'patrol' | 'drift';
+
+/**
+ * Resolves the lifecycle posture from the derived world view and tunables
+ * (see {@link LifecyclePosture} for the precedence).
+ *
+ * Pure and snapshot-driven: the peer-state input is
+ * {@link BotWorld.lifecycle}, which {@link buildBotWorld} derives from
+ * `wave.active` / `wave.timeRemaining` / `wave.spawning` alone — the AI layer
+ * never reads a scene field.
+ *
+ * `lifecyclePatrolEnabled` is the kill switch: off (the compiled factory
+ * default) collapses the posture to the pre-change `sweep`/`drift` pair, so
+ * every pre-change measurement is byte-identical.
+ *
+ * @param view — the goal view (snapshot + derived world).
+ * @param t — competent tunables.
+ */
+export function resolveLifecyclePosture(
+  view: BotGoalView,
+  t: CompetentBotTunables,
+): LifecyclePosture {
+  if (hasActionableTarget(view.world)) return 'sweep';
+  if (t.lifecyclePatrolEnabled && view.world.lifecycle.gap) return 'patrol';
+  return 'drift';
+}
+
+/**
+ * The spawn-region patrol fallback (AH-0MX8U1UHA008Y0OQ · AC1/AC2).
+ *
+ * Valid only while the resolved posture is `patrol`: nothing is actionable and
+ * the snapshot reports a lifecycle gap. It is `idle: true` like the centre
+ * drift, so any real objective releases it on the tick it appears, and it
+ * shares the `repositionBase` band (the two fallbacks are mutually exclusive,
+ * so their ordering cannot matter).
+ */
+function patrolGoal(t: CompetentBotTunables): BotGoal {
+  return {
+    id: COMPETENT_GOAL_IDS.patrol,
+    behaviourId: COMPETENT_BEHAVIOUR_IDS.patrol,
+    layer: 'primary',
+    idle: true,
+    utility: () => t.repositionBase,
+    isValid: (view) =>
+      view.world.player !== null &&
+      resolveLifecyclePosture(view, t) === 'patrol',
+    isAchieved: (view) => resolveLifecyclePosture(view, t) !== 'patrol',
+  };
+}
+
+/**
+ * The sweep/patrol fallback (AH-0MX8U1T4T006UYOG, lifecycle-limited by
+ * AH-0MX8U1UHA008Y0OQ).
  *
  * It is only **valid** while nothing is actionable: a reachable enemy,
  * asteroid, mineral or power-up makes the idle band invalid, so the
@@ -785,9 +875,15 @@ function engageGoal(
  * posture is also `isAchieved` then). That is what makes "never idle while a
  * target is actionable" structural rather than a utility accident.
  *
- * While it *is* committed (an empty screen) the behaviour sweeps/patrols, so
- * the ship keeps a purpose instead of freezing (AC2). It stays the lowest
- * scored band, registered last.
+ * Since the lifecycle posture landed it is the **centre-drift** fallback only
+ * (posture `drift`): an empty screen inside a reported lifecycle gap is the
+ * {@link patrolGoal}'s, so the two never compete and the precedence lives in
+ * {@link resolveLifecyclePosture} alone.
+ *
+ * While it *is* committed (an empty screen with no lifecycle signal) the
+ * behaviour sweeps/patrols, so the ship keeps a purpose instead of freezing
+ * (AC2). It stays the lowest scored band, registered after the patrol
+ * fallback.
  */
 function repositionGoal(t: CompetentBotTunables): BotGoal {
   return {
@@ -797,8 +893,9 @@ function repositionGoal(t: CompetentBotTunables): BotGoal {
     idle: true,
     utility: () => t.repositionBase,
     isValid: (view) =>
-      view.world.player !== null && !hasActionableTarget(view.world),
-    isAchieved: (view) => hasActionableTarget(view.world),
+      view.world.player !== null &&
+      resolveLifecyclePosture(view, t) === 'drift',
+    isAchieved: (view) => resolveLifecyclePosture(view, t) !== 'drift',
   };
 }
 
@@ -952,6 +1049,7 @@ export function createCompetentGoals(
         diversionPayoff: asteroidPayoff,
       },
     ),
+    patrolGoal(t),
     repositionGoal(t),
   ]);
 }
