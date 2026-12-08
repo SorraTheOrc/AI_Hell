@@ -51,9 +51,11 @@
  * - **Titled detail panel.** The full `label` block (`hexLabel`) is the
  *   right-hand detail panel's overview and labels **every** line with an
  *   explicit capitalised title (`ID:`, `STATE:`, `AGGRESSION:`, `BOSS:`,
- *   `STRENGTHS:`, `WEAKNESSES:`, `GRANT:`, `DEFENDER:`, `SKILL:`,
- *   `PENDING ATTACK:`), so the player never has to decode an abbreviation
- *   (AH-0MWJ0XHWW009GTKK). The already-headed variety sections (SPECIAL
+ *   `STRENGTHS:`, `WEAKNESSES:`, `GRANT:`, `DEFENDER:`, `SKILL:`), so the
+ *   player never has to decode an abbreviation (AH-0MWJ0XHWW009GTKK). The
+ *   queued attack is **not** a detail-panel paragraph: it rides the green
+ *   incoming arrow and its tooltip (AH-0MXCHSUB60010V8J). The already-headed
+ *   variety sections (SPECIAL
  *   MISSION, REWARD, PERSONALITY, MECHANIC, LANDMARK, CONTRACT, BONUS) keep
  *   their titles. The tile label is untouched.
  * - **Full-ring progress.** `ringLine` counts the whole stored/generated ring
@@ -84,7 +86,15 @@
  *
  * - `arrows` — one {@link HexMapAttackArrow} per `record.attacks[]` entry, in
  *   the record's order, carrying the attacker-origin axial coordinates the
- *   record itself stores (`attackerOrigin`, never re-derived);
+ *   record itself stores (`attackerOrigin`, never re-derived) and the attacked
+ *   hex's own aggression delta (`aggressionDelta`, copied from `record.deltas`
+ *   or `null`) for the red tooltip (AH-0MXCHSUB60010V8J);
+ * - `incomingArrows` — one {@link HexMapIncomingArrow} per displayed, held hex
+ *   whose queued attack names an unheld origin and carries a jitter-free
+ *   resolution, copied from {@link HexIntel.pendingAttack} and its preview, in
+ *   the map's hex order — the green ring descriptor. Empty for no/absent
+ *   `pendingAttacks`, a null origin, a hidden or unknown attacked hex, never a
+ *   throw (AH-0MXCHSUB60010V8J);
  * - `attackDetails` — the report model's own {@link DefenceReportRow} keyed by
  *   the attacked hex id **and** by the attacker-origin hex id, so either arrow
  *   endpoint resolves the same attack's numbers. The rows come straight from
@@ -289,7 +299,6 @@ export const HEX_WEAKNESSES_PANEL_TITLE = 'WEAKNESSES';
 export const HEX_GRANT_PANEL_TITLE = 'GRANT';
 export const HEX_DEFENDER_PANEL_TITLE = 'DEFENDER';
 export const HEX_SKILL_PANEL_TITLE = 'SKILL';
-export const HEX_PENDING_ATTACK_PANEL_TITLE = 'PENDING ATTACK';
 
 /**
  * One hex's authored **contract**, as the known-ahead intel publishes it
@@ -573,6 +582,53 @@ export interface HexMapAttackArrow {
   readonly attackerOriginId: string;
   /** That neighbour's axial coordinate, copied from the record. */
   readonly attackerOrigin: AxialCoordinate;
+  /**
+   * The attacked hex's aggression change this tick, copied from the record's
+   * own `deltas[]` by attacked hex id (`from → to (±n)`), or `null` when the
+   * record carries no delta for that hex. The red arrow's tooltip reads this —
+   * the renderer never recomputes the change from the payload
+   * (parent AH-0MXCHSUB60010V8J, AH-0MXCJETEV004865X).
+   */
+  readonly aggressionDelta: {
+    readonly from: number;
+    readonly to: number;
+    readonly delta: number;
+  } | null;
+}
+
+/**
+ * One incoming (queued) attack arrow: the unheld neighbour a queued attack
+ * would launch from to the held hex it is aimed at.
+ *
+ * A pure read-model copy of the already-published `HexPendingAttackIntel` and
+ * its jitter-free `previewDefence` resolution — the green ring descriptor. No
+ * number is re-derived here; the model child copies `force`, `originAggression`
+ * and the preview (`attackStrength`, `defenderRating`, `margin`, `outcome`) so
+ * the green arrow's tooltip publishes exactly what the pending intel and the
+ * resolver preview already state (parent AH-0MXCHSUB60010V8J,
+ * AH-0MXCJETEV004865X).
+ */
+export interface HexMapIncomingArrow {
+  /** Descriptor key (`incoming:<hexId>`), unique within the map. */
+  readonly key: string;
+  /** The attacked hex (the arrow's head). */
+  readonly hexId: string;
+  /** The unheld neighbour the queued attack would launch from (the tail). */
+  readonly attackerOriginId: string;
+  /** That neighbour's axial coordinate (looked up by id, never invented). */
+  readonly attackerOrigin: AxialCoordinate;
+  /** Summed queued force against the hex. */
+  readonly force: number;
+  /** The origin's stored aggression (the green tooltip's strike trade). */
+  readonly originAggression: number;
+  /** The jitter-free preview's attack strength. */
+  readonly attackStrength: number;
+  /** The defender rating the preview compared against. */
+  readonly defenderRating: number;
+  /** The preview's margin (`defenderRating − attackStrength`). */
+  readonly margin: number;
+  /** The preview's outcome (`held` / `fell`). */
+  readonly outcome: DefenceResolution['outcome'];
 }
 
 /** One focusable row of the map (the hangar action). */
@@ -631,6 +687,14 @@ export interface HexMapModel {
    * launch data, never persisted) or a quiet tick.
    */
   readonly arrows: readonly HexMapAttackArrow[];
+  /**
+   * One incoming (green) arrow per displayed, held hex whose queued attack has
+   * a non-null origin and a jitter-free resolution, in the map's hex order.
+   * Empty for no/absent `pendingAttacks`, a null origin, a hidden attacked hex
+   * and an unknown attacked hex id — the derivation is pure and total, never a
+   * throw (parent AH-0MXCHSUB60010V8J, AH-0MXCJETEV004865X).
+   */
+  readonly incomingArrows: readonly HexMapIncomingArrow[];
   /**
    * The report model's row for every resolved attack, keyed by the attacked
    * hex id **and** by the attacker-origin hex id (both arrow endpoints). When
@@ -859,15 +923,27 @@ function buildAttackOverlay(
     winBonusMinerals,
   });
   const attacks = Array.isArray(record?.attacks) ? record.attacks : [];
-  const arrows = attacks.map((attack): HexMapAttackArrow => ({
-    key: `arrow:${attack.hexId}`,
-    hexId: attack.hexId,
-    attackerOriginId: attack.attackerOriginId,
-    attackerOrigin: {
-      q: attack.attackerOrigin.q,
-      r: attack.attackerOrigin.r,
-    },
-  }));
+  // The red tooltip's aggression-change line reads the record's own `deltas[]`
+  // by attacked hex id — never recomputed here (AH-0MXCJETEV004865X).
+  const deltas = Array.isArray(record?.deltas) ? record.deltas : [];
+  const deltaById = new Map(
+    deltas.map((delta) => [delta.hexId, delta] as const),
+  );
+  const arrows = attacks.map((attack): HexMapAttackArrow => {
+    const delta = deltaById.get(attack.hexId);
+    return {
+      key: `arrow:${attack.hexId}`,
+      hexId: attack.hexId,
+      attackerOriginId: attack.attackerOriginId,
+      attackerOrigin: {
+        q: attack.attackerOrigin.q,
+        r: attack.attackerOrigin.r,
+      },
+      aggressionDelta: delta
+        ? { from: delta.from, to: delta.to, delta: delta.delta }
+        : null,
+    };
+  });
 
   const attackDetails = new Map<string, DefenceReportRow>();
   // Attacked endpoints first, so the attacked entry wins when a hex is both
@@ -982,11 +1058,12 @@ function displayHexStates(
   }
 }
 
-/** Summed queued force per attacked hex id. */
+/** Summed queued force per attacked hex id (total: absent/!array → empty). */
 function pendingForces(
-  attacks: readonly PendingAttack[],
+  attacks: readonly PendingAttack[] | undefined,
 ): Map<string, number> {
   const forces = new Map<string, number>();
+  if (!Array.isArray(attacks)) return forces;
   for (const attack of attacks) {
     if (typeof attack?.hexId !== 'string' || attack.hexId === '') continue;
     const force = toCount(attack.force);
@@ -1176,23 +1253,6 @@ function hexLabel(
       );
     }
   }
-  if (pending?.resolution) {
-    lines.push(
-      `${HEX_PENDING_ATTACK_PANEL_TITLE}: ${pending.resolution.attackStrength} vs ${
-        pending.resolution.defenderRating
-      } · ${pending.resolution.outcome === 'held' ? 'HOLDS' : 'FALLS'}`,
-    );
-    // The strike-or-hold trade: the shipped line above states the arithmetic,
-    // this line names the hex to strike first and the held hex that stands to
-    // be hit, with every number copied from the published preview (parent
-    // AH-0MWL7P5T50030229).
-    if (pending.originId !== null && pending.originAggression !== null) {
-      lines.push(
-        `STRIKE FIRST AT ${pending.originId} (AGG ${pending.originAggression}) — OR HOLD ${state.id} · FORCE ${pending.force} · MARGIN ${pending.resolution.margin}`,
-      );
-    }
-  }
-
   if (specialMission !== null) {
     lines.push(
       `${SPECIAL_MISSION_PANEL_HEADING} — ${
@@ -1374,6 +1434,53 @@ export function pickAttractHex(
 }
 
 /**
+ * The map's incoming (green) arrows: one per displayed, held hex whose queued
+ * attack names an unheld origin and carries a jitter-free resolution.
+ *
+ * Pure and total: every number is copied from the already-published
+ * {@link HexIntel.pendingAttack} and its preview, the origin's axial coordinate
+ * is looked up by id (never invented), and a hex that is not displayed, has no
+ * origin or has no resolution publishes nothing rather than throwing
+ * (parent AH-0MXCHSUB60010V8J, AH-0MXCJETEV004865X).
+ *
+ * @param hexes — the model's intel (displayed flags and pending attacks set).
+ * @param states — the stored ring states the origin coordinate is read from.
+ * @returns the incoming arrows, in the map's hex order.
+ */
+function buildIncomingArrows(
+  hexes: readonly HexIntel[],
+  states: readonly HexState[],
+): HexMapIncomingArrow[] {
+  const stateById = new Map(
+    states.map((state) => [state.id, state] as const),
+  );
+  const arrows: HexMapIncomingArrow[] = [];
+  for (const hex of hexes) {
+    if (!hex.displayed) continue;
+    const pending = hex.pendingAttack;
+    if (pending === null || pending.resolution === null) continue;
+    if (pending.originId === null || pending.originAggression === null) {
+      continue;
+    }
+    const origin = stateById.get(pending.originId);
+    if (origin === undefined) continue;
+    arrows.push({
+      key: `incoming:${hex.id}`,
+      hexId: hex.id,
+      attackerOriginId: pending.originId,
+      attackerOrigin: { q: origin.q, r: origin.r },
+      force: pending.force,
+      originAggression: pending.originAggression,
+      attackStrength: pending.resolution.attackStrength,
+      defenderRating: pending.resolution.defenderRating,
+      margin: pending.resolution.margin,
+      outcome: pending.resolution.outcome,
+    });
+  }
+  return arrows;
+}
+
+/**
  * Builds the map's read model from the stored payload and the authored ring
  * definitions.
  *
@@ -1457,6 +1564,7 @@ export function buildHexMapModel(
     attractHexId !== null
       ? `${HEX_MAP_HEX_ROW_PREFIX}${attractHexId}`
       : (focusOrder[0] ?? null);
+  const incomingArrows = buildIncomingArrows(hexes, states);
 
   return {
     title: options.title ?? HEX_MAP_TITLE,
@@ -1483,6 +1591,7 @@ export function buildHexMapModel(
     attractHexId,
     gridColumns,
     arrows,
+    incomingArrows,
     attackDetails,
     assault,
     assaultLine,

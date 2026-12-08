@@ -547,7 +547,7 @@ describe('hex map model — tile label (AC3)', () => {
     });
   });
 
-  it.fails('joins held state, the defending bot and summed pending attacks (label unchanged)', () => {
+  it('joins held state, the defending bot and summed pending attacks (label unchanged)', () => {
     const payload = withHex(ringPayload(1), 'hex-r1-2', {
       held: true,
       bossDefeated: true,
@@ -1020,7 +1020,7 @@ function recordWith(
 }
 
 describe('hex map model — attack arrows from the tick record', () => {
-  it.fails(
+  it(
     'publishes one arrow per resolved attack, from the record\'s origin to its target',
     () => {
       const model = buildAttackModel(
@@ -1159,7 +1159,7 @@ function incomingModel(payload: HangarWarPayload): IncomingAwareHexMapModel {
  *   and an unknown attacked hex id — never a throw.
  */
 describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () => {
-  it.fails(
+  it(
     'publishes one descriptor per queued attack, copied from the pending intel',
     () => {
       const { payload, targetId, originId, originAggression } =
@@ -1186,19 +1186,19 @@ describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () =>
     },
   );
 
-  it.fails('is empty when no attack is queued', () => {
+  it('is empty when no attack is queued', () => {
     const payload = clone(ringPayload(1));
     payload.pendingAttacks = [];
     expect(incomingModel(payload).incomingArrows).toEqual([]);
   });
 
-  it.fails('is total: an absent pendingAttacks publishes an empty list', () => {
+  it('is total: an absent pendingAttacks publishes an empty list', () => {
     const payload = clone(ringPayload(1));
     delete (payload as { pendingAttacks?: PendingAttack[] }).pendingAttacks;
     expect(incomingModel(payload).incomingArrows).toEqual([]);
   });
 
-  it.fails(
+  it(
     'publishes no arrow when the queued attack has no unheld origin',
     () => {
       const payload = secured(ringPayload(1));
@@ -1213,7 +1213,7 @@ describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () =>
     },
   );
 
-  it.fails('publishes no arrow for a hidden (undisplayed) attacked hex', () => {
+  it('publishes no arrow for a hidden (undisplayed) attacked hex', () => {
     const payload = clone(ringPayload(2));
     const hidden = payload.ring.hexes.find(
       (hex) => !isHexDisplayed(hex, []),
@@ -1238,7 +1238,7 @@ describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () =>
     expect(model.incomingArrows).toEqual([]);
   });
 
-  it.fails(
+  it(
     'publishes no arrow for an attacked hex the map does not render',
     () => {
       const payload = clone(ringPayload(1));
@@ -1248,7 +1248,7 @@ describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () =>
     },
   );
 
-  it.fails(
+  it(
     'derives the list purely: no seeded draw and no payload mutation',
     () => {
       const { payload, targetId } = originScenario();
@@ -1287,7 +1287,7 @@ type DeltaAwareAttackArrow = HexMapAttackArrow & {
  * Authored under `it.fails`; the model child (AH-0MXCJEWHV0033KFD) flips it.
  */
 describe('hex map model — resolved arrow aggression delta (AH-0MXCJETEV004865X)', () => {
-  it.fails('carries the record delta for the attacked hex', () => {
+  it('carries the record delta for the attacked hex', () => {
     const delta = { hexId: 'hex-held', from: 5, to: 2, delta: -3 };
     const record = recordWith([recordAttack()], { deltas: [delta] });
     const model = buildAttackModel(attackPayload(), record);
@@ -1296,7 +1296,7 @@ describe('hex map model — resolved arrow aggression delta (AH-0MXCJETEV004865X
     expect(arrow.aggressionDelta).toEqual({ from: 5, to: 2, delta: -3 });
   });
 
-  it.fails(
+  it(
     'publishes null when the record has no delta for the attacked hex',
     () => {
       const other = { hexId: 'hex-elsewhere', from: 5, to: 2, delta: -3 };
@@ -1308,7 +1308,7 @@ describe('hex map model — resolved arrow aggression delta (AH-0MXCJETEV004865X
     },
   );
 
-  it.fails('publishes null when the record carries no deltas at all', () => {
+  it('publishes null when the record carries no deltas at all', () => {
     const record = recordWith([recordAttack()], { deltas: [] });
     const model = buildAttackModel(attackPayload(), record);
     const arrow = (model.arrows as readonly DeltaAwareAttackArrow[])[0];
@@ -1329,7 +1329,7 @@ describe('hex map model — resolved arrow aggression delta (AH-0MXCJETEV004865X
  * Authored under `it.fails`; the model child (AH-0MXCJEWHV0033KFD) flips it.
  */
 describe('hex map model — the PENDING ATTACK text block is gone (AH-0MXCJETEV004865X)', () => {
-  it.fails(
+  it(
     'deletes the panel-title constant and its trade string from the module',
     () => {
       const source = readFileSync(
@@ -1962,7 +1962,7 @@ describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G002
     expect(pending?.originAggression).toBeNull();
   });
 
-  it.fails('publishes the intel the green arrow reads, with the text block gone', () => {
+  it('publishes the intel the green arrow reads, with the text block gone', () => {
     const { payload, targetId, originId, originAggression } = originScenario();
     const intel = buildHexMapModel(payload).hexes.find(
       (hex) => hex.id === targetId,
