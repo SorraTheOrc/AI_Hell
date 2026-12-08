@@ -100,6 +100,7 @@ import type {
 } from '../core/hangarWar/hexDefence';
 import {
   DEFAULT_FRONTIER_TUNING,
+  attackingNeighbour,
   resolveHangarAssault,
 } from '../core/hangarWar/hexDefence';
 import type {
@@ -2091,11 +2092,13 @@ describe('HexMapScene', () => {
 
     it('moves the READ THE MAP legend into the controls footer', async () => {
       const scene = await bootMap({ payload: ringPayload(1), storage: null });
+      // The keyboard-navigation line is deliberately not pinned here: the
+      // two-tone key (AH-0MXCJEU90001Z95C) rewords it, and the dedicated
+      // legend-key assertions below own that wording.
       const legendPrefixes = [
         'READ THE MAP',
         'blue ● — held',
         '(q,r) — coordinates',
-        'arrows — spatial',
         'enter/space — inspect or deploy',
         'detail panel — full intel',
       ];
@@ -2685,6 +2688,428 @@ describe('HexMapScene', () => {
         ).toBe(false);
       }
     });
+  });
+
+  /**
+   * Two-tone attack arrows, the non-colour discriminator and the legend key
+   * (AH-0MXCJEU90001Z95C, parent AH-0MXCHSUB60010V8J).
+   *
+   * **TEST-FIRST.** The shared renderer must draw a resolved (last-sortie)
+   * arrow red and an incoming (queued) arrow green, give each kind a redundant
+   * non-colour discriminator (`PAST` / `INCOMING`), and add an explicit key to
+   * the `CONTROLS` footer. These assertions are authored under `it.fails` (the
+   * repo's red-before/green-after convention) and the two-tone renderer child
+   * (AH-0MXCJEX7T0055XDN) flips them back to `it`; a leftover `it.fails` then
+   * fails loudly.
+   *
+   * ## Pinned contract
+   *
+   * - `hexMap.ts` exports `ATTACK_RESOLVED_COLOR` (red) and
+   *   `ATTACK_INCOMING_COLOR` (green), distinct numbers.
+   * - `HexMapArrow` gains `kind: 'resolved' | 'incoming'` and
+   *   `discriminator: 'PAST' | 'INCOMING'`; `HexMapView.arrows` carries both
+   *   kinds (resolved from `model.arrows`, incoming from
+   *   `model.incomingArrows`).
+   * - Both kinds are drawn at the arrow depth — above the tile fills (depth 0)
+   *   and below the tile labels — and their inline discriminator glyphs sit at
+   *   that same depth.
+   * - The `CONTROLS` legend carries two arrow-key lines: one names the red /
+   *   green colours and their tense, the other names the `PAST` / `INCOMING`
+   *   glyphs and the incoming (queued) meaning; the keyboard line stops using
+   *   the bare word "arrows".
+   */
+  describe('two-tone attack arrows and legend key (AH-0MXCJEU90001Z95C)', () => {
+    /** The renderer exports this suite pins (not shipped on pre-change HEAD). */
+    interface TwoToneRendererContract {
+      readonly ATTACK_RESOLVED_COLOR: number;
+      readonly ATTACK_INCOMING_COLOR: number;
+    }
+
+    /**
+     * Non-literal specifier so TypeScript does not resolve the renderer's
+     * (not yet exported) names at type-check time. Vitest still resolves it at
+     * runtime — the same technique `src/core/enemyForceField.test.ts` uses.
+     */
+    const TWO_TONE_RENDERER_MODULE = './hangarWar/hexMap';
+
+    async function twoToneRenderer(): Promise<TwoToneRendererContract> {
+      return (await import(
+        TWO_TONE_RENDERER_MODULE
+      )) as TwoToneRendererContract;
+    }
+
+    /** One drawn arrow, as the two-tone view contract publishes it. */
+    interface TwoToneArrow {
+      readonly hexId: string;
+      readonly attackerOriginId: string;
+      readonly from: { readonly x: number; readonly y: number };
+      readonly to: { readonly x: number; readonly y: number };
+      readonly kind: 'resolved' | 'incoming';
+      readonly discriminator: 'PAST' | 'INCOMING';
+    }
+
+    /** The model's incoming-arrow list this item pins. */
+    interface IncomingArrowModel extends HexMapModel {
+      readonly incomingArrows?: readonly {
+        readonly hexId: string;
+        readonly attackerOriginId: string;
+        readonly attackerOrigin: { readonly q: number; readonly r: number };
+      }[];
+    }
+
+    /** Phaser Graphics command ids (src/gameobjects/graphics/Commands.js). */
+    const LINE_STYLE = 6;
+    const MOVE_TO = 5;
+    const LINE_TO = 4;
+    const FILL_STYLE = 7;
+    const ARC = 0;
+    const FILL_RECT = 3;
+    const FILL_TRIANGLE = 10;
+    const STROKE_TRIANGLE = 11;
+    const GRADIENT_FILL_STYLE = 21;
+    const GRADIENT_LINE_STYLE = 22;
+
+    /** A drawn point with the line colour active when it was drawn. */
+    interface ColouredPoint {
+      readonly x: number;
+      readonly y: number;
+      readonly colour: number | null;
+    }
+
+    /** The RGB channels of a packed renderer colour. */
+    function channels(colour: number): { r: number; g: number; b: number } {
+      return {
+        r: (colour >> 16) & 0xff,
+        g: (colour >> 8) & 0xff,
+        b: colour & 0xff,
+      };
+    }
+
+    /** Every point a graphics command buffer moves/lines to, with its colour. */
+    function colouredPoints(
+      graphics: Phaser.GameObjects.Graphics,
+    ): ColouredPoint[] {
+      const buf = graphics.commandBuffer as number[];
+      const points: ColouredPoint[] = [];
+      let colour: number | null = null;
+      for (let i = 0; i < buf.length; ) {
+        const command = buf[i];
+        if (command === LINE_STYLE) {
+          colour = buf[i + 2];
+          i += 4;
+        } else if (command === GRADIENT_LINE_STYLE) {
+          colour = null;
+          i += 4;
+        } else if (command === MOVE_TO || command === LINE_TO) {
+          points.push({ x: buf[i + 1], y: buf[i + 2], colour });
+          i += 3;
+        } else if (
+          command === FILL_STYLE ||
+          command === GRADIENT_FILL_STYLE
+        ) {
+          i += 3;
+        } else if (command === ARC) {
+          i += 8;
+        } else if (command === FILL_RECT) {
+          i += 5;
+        } else if (
+          command === FILL_TRIANGLE ||
+          command === STROKE_TRIANGLE
+        ) {
+          i += 7;
+        } else {
+          i += 1;
+        }
+      }
+      return points;
+    }
+
+    /** Perpendicular distance from `p` to the `a → b` segment (∞ off it). */
+    function distanceToSegment(
+      p: { readonly x: number; readonly y: number },
+      a: { readonly x: number; readonly y: number },
+      b: { readonly x: number; readonly y: number },
+    ): number {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const lengthSquared = dx * dx + dy * dy;
+      if (lengthSquared === 0) return Infinity;
+      const t =
+        ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared;
+      // Only the shaft's interior counts: the tile centres are its endpoints
+      // and no hexagon corner lies on it.
+      if (t <= 0.05 || t >= 0.95) return Infinity;
+      return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+    }
+
+    /** The graphics objects that draw a stroke on the `from → to` shaft. */
+    function graphicsOnSegment(
+      scene: Phaser.Scene,
+      from: { readonly x: number; readonly y: number },
+      to: { readonly x: number; readonly y: number },
+    ): Phaser.GameObjects.Graphics[] {
+      return scene.children.list.filter(
+        (child): child is Phaser.GameObjects.Graphics =>
+          child instanceof Phaser.GameObjects.Graphics &&
+          colouredPoints(child).some(
+            (point) =>
+              point.colour !== null &&
+              distanceToSegment(point, from, to) < 1.5,
+          ),
+      );
+    }
+
+    /** The distinct line colours drawn on the `from → to` shaft. */
+    function lineColoursOnSegment(
+      scene: Phaser.Scene,
+      from: { readonly x: number; readonly y: number },
+      to: { readonly x: number; readonly y: number },
+    ): number[] {
+      const colours = new Set<number>();
+      for (const graphics of graphicsOnSegment(scene, from, to)) {
+        for (const point of colouredPoints(graphics)) {
+          if (
+            point.colour !== null &&
+            distanceToSegment(point, from, to) < 1.5
+          ) {
+            colours.add(point.colour);
+          }
+        }
+      }
+      return [...colours];
+    }
+
+    /** Whether `text` is wholly inside a section rect. */
+    function insideRect(
+      text: Phaser.GameObjects.Text,
+      rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+    ): boolean {
+      const bounds = text.getBounds();
+      return (
+        bounds.x >= rect.x &&
+        bounds.y >= rect.y &&
+        bounds.right <= rect.x + rect.width &&
+        bounds.bottom <= rect.y + rect.height
+      );
+    }
+
+    /** Texts whose content is exactly `value` and that sit inside `rect`. */
+    function textsInside(
+      scene: Phaser.Scene,
+      rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+      value?: string,
+    ): Phaser.GameObjects.Text[] {
+      return scene.children.list.filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text &&
+          (value === undefined || child.text === value) &&
+          insideRect(child, rect),
+      );
+    }
+
+    /** The tile labels' shared depth (the arrow must stay below it). */
+    function tileLabelDepth(scene: HexMapScene): number {
+      const depths = scene
+        .getRows()
+        .filter((row) => row.key.startsWith('hex:'))
+        .map((row) => row.text.depth);
+      expect(depths.length).toBeGreaterThan(0);
+      return Math.min(...depths);
+    }
+
+    /**
+     * A ring-1 payload with a held hex under a queued attack: the target's
+     * natural unheld neighbour carries the queue's origin aggression.
+     */
+    function twoTonePayload(): HangarWarPayload {
+      const payload = ringPayload(1);
+      for (const hex of payload.ring.hexes) hex.aggression = 0;
+      const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+      target.held = true;
+      target.bossDefeated = true;
+      target.aggression = 3;
+      target.defender = {
+        hullId: 'hull-1',
+        defenceRating: 20,
+        bankedMinerals: 0,
+      };
+      const origin = attackingNeighbour(target, payload.ring.hexes);
+      if (!origin) throw new Error('no unheld neighbour for the queue');
+      origin.aggression = 9;
+      payload.pendingAttacks = [{ hexId: target.id, force: 9 }];
+      return payload;
+    }
+
+    /** A record with one resolved attack on a displayed ring-1 hex. */
+    function twoToneRecord(payload: HangarWarPayload): FrontierTickRecord {
+      const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-3')!;
+      const origin = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-4')!;
+      return attackRecord({
+        attacks: [
+          recordAttack({
+            hexId: target.id,
+            attackerOriginId: origin.id,
+            attackerOrigin: { q: origin.q, r: origin.r },
+          }),
+        ],
+      });
+    }
+
+    it.fails(
+      'exports distinct red (resolved) and green (incoming) arrow colours',
+      async () => {
+        const { ATTACK_RESOLVED_COLOR, ATTACK_INCOMING_COLOR } =
+          await twoToneRenderer();
+
+        expect(typeof ATTACK_RESOLVED_COLOR).toBe('number');
+        expect(typeof ATTACK_INCOMING_COLOR).toBe('number');
+        expect(ATTACK_RESOLVED_COLOR).not.toBe(ATTACK_INCOMING_COLOR);
+
+        // Red reads as "damage taken", green as "incoming threat".
+        const resolved = channels(ATTACK_RESOLVED_COLOR);
+        const incoming = channels(ATTACK_INCOMING_COLOR);
+        expect(resolved.r).toBeGreaterThan(resolved.g);
+        expect(resolved.r).toBeGreaterThan(resolved.b);
+        expect(incoming.g).toBeGreaterThan(incoming.r);
+        expect(incoming.g).toBeGreaterThan(incoming.b);
+      },
+    );
+
+    it.fails(
+      'draws resolved arrows red and incoming arrows green, each with a distinct glyph, between the tile fills and labels',
+      async () => {
+        const { ATTACK_RESOLVED_COLOR, ATTACK_INCOMING_COLOR } =
+          await twoToneRenderer();
+        const payload = twoTonePayload();
+        const scene = await bootMap({
+          payload,
+          record: twoToneRecord(payload),
+          storage: null,
+        });
+        const model = scene.getModel() as IncomingArrowModel;
+
+        // The resolved (last-sortie) arrows carry the resolved kind and glyph.
+        const arrows = scene.getArrows() as unknown as readonly TwoToneArrow[];
+        const resolvedArrows = arrows.filter(
+          (arrow) => arrow.kind === 'resolved',
+        );
+        expect(resolvedArrows.length).toBeGreaterThan(0);
+        expect(
+          resolvedArrows.every((arrow) => arrow.discriminator === 'PAST'),
+        ).toBe(true);
+
+        // The queued attack publishes the incoming (green) arrow on the model.
+        expect(model.incomingArrows?.length ?? 0).toBeGreaterThan(0);
+        const incoming = model.incomingArrows![0];
+        const targetIntel = model.hexes.find(
+          (hex) => hex.id === incoming.hexId,
+        )!;
+        const incomingFrom = axialToPixel(
+          incoming.attackerOrigin.q,
+          incoming.attackerOrigin.r,
+        );
+        const incomingTo = axialToPixel(targetIntel.q, targetIntel.r);
+
+        // Each kind's drawn shaft uses that kind's own exported colour.
+        const resolvedFrom = resolvedArrows[0].from;
+        const resolvedTo = resolvedArrows[0].to;
+        expect(
+          lineColoursOnSegment(scene, resolvedFrom, resolvedTo),
+        ).toContain(ATTACK_RESOLVED_COLOR);
+        expect(
+          lineColoursOnSegment(scene, incomingFrom, incomingTo),
+        ).toContain(ATTACK_INCOMING_COLOR);
+        expect(
+          lineColoursOnSegment(scene, incomingFrom, incomingTo),
+        ).not.toContain(ATTACK_RESOLVED_COLOR);
+
+        // The redundant non-colour discriminator is drawn on the map itself
+        // (not only in the legend), below the tile labels so it never covers
+        // a tile's text.
+        const mapRect = HEX_MAP_SECTION_RECTS.map;
+        const pastGlyphs = textsInside(scene, mapRect, 'PAST');
+        const incomingGlyphs = textsInside(scene, mapRect, 'INCOMING');
+        expect(pastGlyphs.length).toBeGreaterThan(0);
+        expect(incomingGlyphs.length).toBeGreaterThan(0);
+
+        // Both kinds sit between the tile fills (depth 0) and the tile labels.
+        const labelDepth = tileLabelDepth(scene);
+        expect(labelDepth).toBeGreaterThan(0);
+        const arrowGraphics = [
+          ...graphicsOnSegment(scene, resolvedFrom, resolvedTo),
+          ...graphicsOnSegment(scene, incomingFrom, incomingTo),
+        ];
+        expect(arrowGraphics.length).toBeGreaterThan(0);
+        for (const graphics of arrowGraphics) {
+          expect(graphics.depth).toBeGreaterThan(0);
+          expect(graphics.depth).toBeLessThan(labelDepth);
+        }
+        for (const glyph of [...pastGlyphs, ...incomingGlyphs]) {
+          expect(glyph.depth).toBeGreaterThan(0);
+          expect(glyph.depth).toBeLessThan(labelDepth);
+        }
+      },
+    );
+
+    it.fails(
+      'adds the two-tone key to the controls footer and keeps the section registry unchanged',
+      async () => {
+        const payload = twoTonePayload();
+        const scene = await bootMap({
+          payload,
+          record: twoToneRecord(payload),
+          storage: null,
+        });
+        const controlsRect = HEX_MAP_SECTION_RECTS.controls;
+        const controlsTexts = textsInside(scene, controlsRect);
+
+        // Two explicit key lines: colours + tense, then glyphs + meaning.
+        const keyLines = controlsTexts.filter(
+          (text) =>
+            /attack arrows/i.test(text.text) ||
+            (/PAST/.test(text.text) && /INCOMING/.test(text.text)),
+        );
+        expect(keyLines).toHaveLength(2);
+        const colourKey = keyLines.find((text) => /red/i.test(text.text));
+        const glyphKey = keyLines.find(
+          (text) => /PAST/.test(text.text) && /INCOMING/.test(text.text),
+        );
+        expect(colourKey).toBeDefined();
+        expect(glyphKey).toBeDefined();
+        expect(colourKey!.text).toMatch(/red/i);
+        expect(colourKey!.text).toMatch(/green/i);
+        expect(colourKey!.text).toMatch(/last sortie|past/i);
+        expect(glyphKey!.text).toMatch(/PAST/);
+        expect(glyphKey!.text).toMatch(/INCOMING/);
+        expect(glyphKey!.text).toMatch(/queued/i);
+
+        // The keyboard-navigation line now names keys, never "arrows".
+        const keyboard = controlsTexts.find(
+          (text) => /spatial/i.test(text.text) && /linear/i.test(text.text),
+        );
+        expect(keyboard).toBeDefined();
+        expect(keyboard!.text).toMatch(/keys?/i);
+        expect(keyboard!.text).not.toMatch(/\barrows\b/i);
+        expect(controlsTexts.map((text) => text.text)).not.toContain(
+          'arrows — spatial · tab — linear',
+        );
+
+        // Every key line and the hint stay inside the reflowed footer.
+        for (const text of [...keyLines, keyboard!]) {
+          expect(insideRect(text, controlsRect)).toBe(true);
+        }
+        const hint = findTextStartingWith(scene, HEX_MAP_HINT);
+        expect(insideRect(hint, controlsRect)).toBe(true);
+
+        // The key adds no section: the registry is the base four plus footer.
+        expect(scene.getSections().map((section) => section.key)).toEqual([
+          'war-status',
+          'map',
+          'selected-hex',
+          'controls',
+        ]);
+      },
+    );
   });
 
   /**

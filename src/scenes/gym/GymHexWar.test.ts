@@ -57,6 +57,7 @@ import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
 import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import {
   DEFAULT_FRONTIER_TUNING,
+  attackingNeighbour,
   frontierClockFor,
   resolveHangarAssault,
   runFrontierTick,
@@ -2109,6 +2110,321 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
       expect(scene.getPlayerAttackingHex()).toBe(originId);
       expect(surface.getDeploymentWon!()).toBe(true);
       expect(defusalsOf(scene.getTickRecord())).toHaveLength(1);
+    },
+  );
+});
+
+/**
+ * Two-tone attack arrows on the gym's shared map
+ * (AH-0MXCJEU90001Z95C, parent AH-0MXCHSUB60010V8J).
+ *
+ * **TEST-FIRST.** The gym renders the game's map through the one shared
+ * `renderHexMap`, so it must draw the same red resolved / green incoming
+ * arrows, the same `PAST` / `INCOMING` discriminators and the same `CONTROLS`
+ * key the game shows (AGENTS.md gym↔game parity). Authored under `it.fails`;
+ * the two-tone renderer child (AH-0MXCJEX7T0055XDN) flips it back to `it`.
+ *
+ * ## Pinned contract
+ *
+ * - `HexMapArrow` carries `kind: 'resolved' | 'incoming'` and
+ *   `discriminator: 'PAST' | 'INCOMING'`; the gym's `getMapArrows()` (the
+ *   shared view's `arrows`) reports both kinds for the same payload.
+ * - The renderer exports `ATTACK_RESOLVED_COLOR` / `ATTACK_INCOMING_COLOR` and
+ *   strokes each kind's shaft in its own colour.
+ * - The `CONTROLS` footer carries the same two-tone key lines as the game and
+ *   the section registry is unchanged. The read-only render still passes no
+ *   handler, so no row is actionable and `isUpgradeVisible()` stays `false`.
+ */
+describe('GymHexWar — two-tone attack arrows and legend key (AH-0MXCJEU90001Z95C)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHexWar(data?: object): Promise<GymHexWar> {
+    booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
+    stepGameUntil(
+      booted.game,
+      'GymHexWar renders its map model',
+      () =>
+        (booted!.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar)
+          .getMapModel() !== null,
+    );
+    await advanceGame(booted.game, 50);
+    return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+  }
+
+  afterAll(() => {
+    // The file-level `reuse.dispose()` owns the shared game shell.
+    booted = null;
+  });
+
+  /** The renderer exports this suite pins (not shipped on pre-change HEAD). */
+  interface TwoToneRendererContract {
+    readonly ATTACK_RESOLVED_COLOR: number;
+    readonly ATTACK_INCOMING_COLOR: number;
+  }
+
+  /**
+   * Non-literal specifier so TypeScript does not resolve the renderer's (not
+   * yet exported) names at type-check time; Vitest still resolves it at
+   * runtime (the `src/core/enemyForceField.test.ts` technique).
+   */
+  const TWO_TONE_RENDERER_MODULE = '../hangarWar/hexMap';
+
+  async function twoToneRenderer(): Promise<TwoToneRendererContract> {
+    return (await import(
+      TWO_TONE_RENDERER_MODULE
+    )) as TwoToneRendererContract;
+  }
+
+  /** One drawn arrow, as the two-tone view contract publishes it. */
+  interface TwoToneArrow {
+    readonly from: { readonly x: number; readonly y: number };
+    readonly to: { readonly x: number; readonly y: number };
+    readonly kind: 'resolved' | 'incoming';
+    readonly discriminator: 'PAST' | 'INCOMING';
+  }
+
+  /** Phaser Graphics command ids (src/gameobjects/graphics/Commands.js). */
+  const LINE_STYLE = 6;
+  const MOVE_TO = 5;
+  const LINE_TO = 4;
+  const FILL_STYLE = 7;
+  const ARC = 0;
+  const FILL_RECT = 3;
+  const FILL_TRIANGLE = 10;
+  const STROKE_TRIANGLE = 11;
+  const GRADIENT_FILL_STYLE = 21;
+  const GRADIENT_LINE_STYLE = 22;
+
+  /** A drawn point with the line colour active when it was drawn. */
+  interface ColouredPoint {
+    readonly x: number;
+    readonly y: number;
+    readonly colour: number | null;
+  }
+
+  /** Every point a graphics command buffer moves/lines to, with its colour. */
+  function colouredPoints(
+    graphics: Phaser.GameObjects.Graphics,
+  ): ColouredPoint[] {
+    const buf = graphics.commandBuffer as number[];
+    const points: ColouredPoint[] = [];
+    let colour: number | null = null;
+    for (let i = 0; i < buf.length; ) {
+      const command = buf[i];
+      if (command === LINE_STYLE) {
+        colour = buf[i + 2];
+        i += 4;
+      } else if (command === GRADIENT_LINE_STYLE) {
+        colour = null;
+        i += 4;
+      } else if (command === MOVE_TO || command === LINE_TO) {
+        points.push({ x: buf[i + 1], y: buf[i + 2], colour });
+        i += 3;
+      } else if (command === FILL_STYLE || command === GRADIENT_FILL_STYLE) {
+        i += 3;
+      } else if (command === ARC) {
+        i += 8;
+      } else if (command === FILL_RECT) {
+        i += 5;
+      } else if (
+        command === FILL_TRIANGLE ||
+        command === STROKE_TRIANGLE
+      ) {
+        i += 7;
+      } else {
+        i += 1;
+      }
+    }
+    return points;
+  }
+
+  /** Perpendicular distance from `p` to the `a → b` segment (∞ off it). */
+  function distanceToSegment(
+    p: { readonly x: number; readonly y: number },
+    a: { readonly x: number; readonly y: number },
+    b: { readonly x: number; readonly y: number },
+  ): number {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSquared = dx * dx + dy * dy;
+    if (lengthSquared === 0) return Infinity;
+    const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared;
+    if (t <= 0.05 || t >= 0.95) return Infinity;
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  }
+
+  /** The line colours drawn on the `from → to` shaft. */
+  function lineColoursOnSegment(
+    scene: Phaser.Scene,
+    from: { readonly x: number; readonly y: number },
+    to: { readonly x: number; readonly y: number },
+  ): number[] {
+    const colours = new Set<number>();
+    for (const child of scene.children.list) {
+      if (!(child instanceof Phaser.GameObjects.Graphics)) continue;
+      for (const point of colouredPoints(child)) {
+        if (
+          point.colour !== null &&
+          distanceToSegment(point, from, to) < 1.5
+        ) {
+          colours.add(point.colour);
+        }
+      }
+    }
+    return [...colours];
+  }
+
+  /** Whether `text` is wholly inside a section rect. */
+  function insideRect(
+    text: Phaser.GameObjects.Text,
+    rect: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+    },
+  ): boolean {
+    const bounds = text.getBounds();
+    return (
+      bounds.x >= rect.x &&
+      bounds.y >= rect.y &&
+      bounds.right <= rect.x + rect.width &&
+      bounds.bottom <= rect.y + rect.height
+    );
+  }
+
+  /** Every text object inside `rect`. */
+  function textsInside(
+    scene: Phaser.Scene,
+    rect: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+    },
+  ): Phaser.GameObjects.Text[] {
+    return scene.children.list.filter(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text &&
+        insideRect(child, rect),
+    );
+  }
+
+  /**
+   * A ring-1 payload with a held hex under a queued attack: the target's
+   * natural unheld neighbour carries the queue's origin aggression, so the
+   * shipped tick resolves an attack while the queue itself stays published.
+   */
+  function twoTonePayload(): HangarWarPayload {
+    const payload = sixHexPayload();
+    for (const hex of payload.ring.hexes) hex.aggression = 0;
+    const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+    target.held = true;
+    target.bossDefeated = true;
+    target.aggression = 3;
+    target.defender = {
+      hullId: 'hull-1',
+      defenceRating: 20,
+      bankedMinerals: 0,
+    };
+    const origin = attackingNeighbour(target, payload.ring.hexes);
+    if (!origin) throw new Error('no unheld neighbour for the queue');
+    origin.aggression = 9;
+    payload.pendingAttacks = [{ hexId: target.id, force: 9 }];
+    return payload;
+  }
+
+  it.fails(
+    'draws both arrow kinds with distinct colour-blind-safe discriminators',
+    async () => {
+      const { ATTACK_RESOLVED_COLOR, ATTACK_INCOMING_COLOR } =
+        await twoToneRenderer();
+      const scene = await bootHexWar({ payload: twoTonePayload() });
+      const arrows = scene.getMapArrows() as unknown as readonly TwoToneArrow[];
+
+      const resolved = arrows.filter((arrow) => arrow.kind === 'resolved');
+      const incoming = arrows.filter((arrow) => arrow.kind === 'incoming');
+      // The shipped tick resolves the queued attack, and the same queue is the
+      // incoming descriptor: the shared view publishes both kinds.
+      expect(resolved.length).toBeGreaterThan(0);
+      expect(incoming.length).toBeGreaterThan(0);
+
+      // Colour is never the only encoding: the discriminator differs even if a
+      // viewer cannot tell red from green.
+      expect(
+        resolved.every((arrow) => arrow.discriminator === 'PAST'),
+      ).toBe(true);
+      expect(
+        incoming.every((arrow) => arrow.discriminator === 'INCOMING'),
+      ).toBe(true);
+      expect(
+        new Set([resolved[0].discriminator, incoming[0].discriminator]),
+      ).toEqual(new Set(['PAST', 'INCOMING']));
+
+      // The shared renderer strokes each kind in its own exported colour.
+      expect(ATTACK_RESOLVED_COLOR).not.toBe(ATTACK_INCOMING_COLOR);
+      for (const arrow of resolved) {
+        expect(
+          lineColoursOnSegment(scene, arrow.from, arrow.to),
+        ).toContain(ATTACK_RESOLVED_COLOR);
+      }
+      for (const arrow of incoming) {
+        expect(
+          lineColoursOnSegment(scene, arrow.from, arrow.to),
+        ).toContain(ATTACK_INCOMING_COLOR);
+      }
+
+      // Read-only by construction: no handler, so no upgrade action.
+      expect(scene.getMapRows().every((row) => !row.actionable)).toBe(true);
+      expect(scene.isUpgradeVisible()).toBe(false);
+    },
+  );
+
+  it.fails(
+    'renders the same two-tone legend key and section registry as the game',
+    async () => {
+      const scene = await bootHexWar({ payload: ringTwoPayload() });
+      const controlsRect = HEX_MAP_SECTION_RECTS.controls;
+      const controlsTexts = textsInside(scene, controlsRect);
+
+      const keyLines = controlsTexts.filter(
+        (text) =>
+          /attack arrows/i.test(text.text) ||
+          (/PAST/.test(text.text) && /INCOMING/.test(text.text)),
+      );
+      expect(keyLines).toHaveLength(2);
+      const colourKey = keyLines.find((text) => /red/i.test(text.text));
+      const glyphKey = keyLines.find(
+        (text) => /PAST/.test(text.text) && /INCOMING/.test(text.text),
+      );
+      expect(colourKey).toBeDefined();
+      expect(glyphKey).toBeDefined();
+      expect(colourKey!.text).toMatch(/red/i);
+      expect(colourKey!.text).toMatch(/green/i);
+      expect(colourKey!.text).toMatch(/last sortie|past/i);
+      expect(glyphKey!.text).toMatch(/PAST/);
+      expect(glyphKey!.text).toMatch(/INCOMING/);
+      expect(glyphKey!.text).toMatch(/queued/i);
+
+      const keyboard = controlsTexts.find(
+        (text) => /spatial/i.test(text.text) && /linear/i.test(text.text),
+      );
+      expect(keyboard).toBeDefined();
+      expect(keyboard!.text).toMatch(/keys?/i);
+      expect(keyboard!.text).not.toMatch(/\barrows\b/i);
+
+      for (const text of [...keyLines, keyboard!]) {
+        expect(insideRect(text, controlsRect)).toBe(true);
+      }
+
+      // The key adds no section: the shared registry is unchanged.
+      expect(scene.getMapSections().map((section) => section.key)).toEqual([
+        'war-status',
+        'map',
+        'selected-hex',
+        'controls',
+      ]);
     },
   );
 });
