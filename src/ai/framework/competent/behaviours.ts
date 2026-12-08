@@ -353,24 +353,37 @@ function planSteeringWithTarget(
 }
 
 /**
- * Picks the target to engage under the hold-station posture
- * (AH-0MWW2PFU8001J0PM · RAC4).
+ * Picks the engagement target under the standing engagement posture
+ * (AH-0MX8U1TT60084LW7 · AC1/AC2; the hold-station refinement is
+ * AH-0MWW2PFU8001J0PM · RAC4).
  *
- * The producer's rule is that the bot "should not necessarily aim at the
- * nearest item": a shot that sweeps a line of bodies, or a target that is
- * about to drift into the line of fire, is worth more than a nearer body the
- * ship cannot hit. So the weighted choice is replaced — only when at least one
- * candidate is actually hittable — by the hittable candidate whose shot line
- * covers the most other hazards, then by the usual weighted score.
+ * The one rule is **hittable first**: a candidate is judged with the shared
+ * fire-solution solve — the same `resolveFireSolution` the hold-station
+ * posture uses — so a target beyond the weapon's reach, or behind the turn the
+ * ship has to make, is not engaged while another candidate can be hit from
+ * where the ship is. The scan is **seam-aware** (the solve runs on the torus,
+ * so a target across an edge is judged on the route the shot would fly) and
+ * **reach-aware** (the live `weaponRange` from the snapshot).
+ *
+ * Among hittable candidates the ordering is:
+ *
+ * 1. **Line-of-fire preference** when `preferLineSweep` is on (the
+ *    hold-station posture, RAC4): the shot line that also sweeps other bodies
+ *    wins over a merely nearer body, then the usual weighted score.
+ * 2. Otherwise the **nearest** hittable candidate (wrapped distance), then the
+ *    goal's content weight as a tie-break — the standing posture's rule.
+ *
+ * No new targeting rule is introduced: this is the same candidate screen and
+ * the same `countShotLineTargets` line count the posture already used, with the
+ * hittability filter always applied and one of two documented orderings.
+ *
+ * Returns `null` when no candidate is hittable inside the posture horizon, so
+ * the caller keeps the ordinary weighted choice and closes the distance.
  *
  * The screen is cheap on purpose: each candidate is judged with the **legacy
  * constant-velocity lead** (`classSampling: false`), so a scan over the whole
  * target set costs one bounded intercept each (no per-class sampling). The
  * committed target's class-aware solve still runs once, in `engage` itself.
- *
- * Returns `null` when no candidate is hittable inside the posture horizon, so
- * the caller keeps the ordinary weighted choice and simply closes the distance
- * (RAC3).
  *
  * @param targets — the goal's candidate set.
  * @param player — the firing ship.
@@ -379,10 +392,13 @@ function planSteeringWithTarget(
  * @param t — competent tunables.
  * @param shotSpeed — the ship's live projectile speed.
  * @param alignSeconds — the ship's live turn time.
+ * @param weaponRange — the firing weapon's effective reach (px, `0` unknown).
+ * @param preferLineSweep — whether the hold-station line-of-fire preference
+ *   orders the hittable candidates (RAC4).
  * @param motion — reused tracker-estimate record (never retains state).
  * @param probe — reused fire-target record (never retains state).
  */
-function preferHittableTarget(
+function resolveHittableTarget(
   targets: readonly ContentTarget[],
   player: BotWorldPoint,
   weight: (target: ContentTarget) => number,
@@ -391,6 +407,7 @@ function preferHittableTarget(
   shotSpeed: number,
   alignSeconds: number,
   weaponRange: number,
+  preferLineSweep: boolean,
   motion: AimTargetMotion,
   probe: FireTarget,
 ): NearestTarget<ContentTarget> | null {
@@ -399,6 +416,7 @@ function preferHittableTarget(
   let best: NearestTarget<ContentTarget> | null = null;
   let bestLineHits = -1;
   let bestScore = Number.NEGATIVE_INFINITY;
+  let bestNearest = Number.POSITIVE_INFINITY;
   for (const candidate of targets) {
     const tracked = resolveAimTargetMotion(
       candidate,
@@ -423,19 +441,35 @@ function preferHittableTarget(
       classSampling: false,
     });
     if (!solution.hit) continue;
-    const lineHits = countShotLineTargets(
-      player,
-      solution.point,
-      hazards,
-      t.holdFireLineRadiusPx,
-      wrapWorld,
-      candidate.id,
-    );
     const distance = wrappedDistance(player, candidate, wrapWorld);
     const score = weight(candidate) / (1 + distance);
-    if (lineHits > bestLineHits || (lineHits === bestLineHits && score > bestScore)) {
+    if (preferLineSweep) {
+      const lineHits = countShotLineTargets(
+        player,
+        solution.point,
+        hazards,
+        t.holdFireLineRadiusPx,
+        wrapWorld,
+        candidate.id,
+      );
+      if (
+        lineHits > bestLineHits ||
+        (lineHits === bestLineHits && score > bestScore)
+      ) {
+        best = { point: candidate, distance };
+        bestLineHits = lineHits;
+        bestScore = score;
+      }
+      continue;
+    }
+    // The standing posture's ordering: nearest hittable wins, the content
+    // weight only breaking a distance tie.
+    if (
+      distance < bestNearest ||
+      (distance === bestNearest && score > bestScore)
+    ) {
       best = { point: candidate, distance };
-      bestLineHits = lineHits;
+      bestNearest = distance;
       bestScore = score;
     }
   }
@@ -489,26 +523,30 @@ function engageBehaviour(
       const weaponRange = player.weaponRange ?? 0;
       const threatWeight = (target: ContentTarget): number =>
         content.resolveEnemy(target.contentId).threat;
-      // Line-of-fire preference (AH-0MWW2PFU8001J0PM · RAC4): when the
-      // posture is enabled, prefer a target the ship can actually hit — and,
-      // among those, the shot line that also sweeps other bodies — over the
-      // merely nearest one. With no hittable candidate the ordinary weighted
-      // choice stands and the bot closes the distance (RAC3).
-      const hittable =
-        t.holdFireEnabled && targets.length > 1
-          ? preferHittableTarget(
-              targets,
-              player,
-              threatWeight,
-              view,
-              t,
-              shotSpeed,
-              alignSeconds,
-              weaponRange,
-              scanMotion,
-              scanProbe,
-            )
-          : null;
+      // Standing engagement posture (AH-0MX8U1TT60084LW7 · AC1/AC2): screen
+      // the candidates with the shared fire solution and hold the firing line
+      // on a hittable target, whichever posture the goal is in. With
+      // `holdFireEnabled` the hold-station line-of-fire preference orders the
+      // hittable candidates (RAC4); otherwise the nearest hittable one wins.
+      // With no hittable candidate the ordinary weighted choice stands and the
+      // bot closes the distance (RAC3). The screen runs for either posture —
+      // the hold-station posture needs it for its own line-of-fire preference —
+      // and both switched off is the pre-change control arm.
+      const hittable = t.engagementPostureEnabled || t.holdFireEnabled
+        ? resolveHittableTarget(
+            targets,
+            player,
+            threatWeight,
+            view,
+            t,
+            shotSpeed,
+            alignSeconds,
+            weaponRange,
+            t.holdFireEnabled,
+            scanMotion,
+            scanProbe,
+          )
+        : null;
       const best =
         hittable ??
         bestWeightedTarget(targets, player, threatWeight, wrapWorld);

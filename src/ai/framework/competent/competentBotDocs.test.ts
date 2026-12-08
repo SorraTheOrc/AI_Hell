@@ -85,4 +85,17 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toContain('predictMinimumSeparation');
     expect(doc).toMatch(/disabled-path guarantee/i);
   });
+
+  it('documents the standing engagement posture (AH-0MX8U1TT60084LW7)', () => {
+    // The bot shoots at enemies as its standing posture: the target choice, the
+    // posture toggle and the recorded engagement baseline must stay documented
+    // with their measured numbers (AC1/AC2/AC3).
+    expect(doc).toContain('### 9.17 Shoot at enemies: engagement posture and aim');
+    expect(doc).toContain('engagementPostureEnabled');
+    expect(doc).toContain('src/ai/eval/engagement.ts');
+    expect(doc).toContain('engagement.baseline.json');
+    expect(doc).toMatch(/nearest hittable/i);
+    expect(doc).toMatch(/engaged share/i);
+    expect(doc).toContain('57.57');
+  });
 });

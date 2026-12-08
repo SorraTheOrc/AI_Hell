@@ -396,6 +396,20 @@ export function runAimAccuracyScenario(
      */
     readonly botFireGate?: boolean;
     /**
+     * Opt into the engagement-posture trace (AH-0MX8U1TT60084LW7): the arena
+     * records one {@link EngagementSample} per decision tick. Observation only
+     * — it is handed to the harness, never to the brain.
+     */
+    readonly measureEngagement?: boolean;
+    /**
+     * Flies the **pre-change engagement target choice** (AH-0MX8U1TT60084LW7):
+     * `engagementPostureEnabled: false`, the weighted nearest/threat pick with
+     * the line-of-fire preference only under `holdFireEnabled`. This is the
+     * control arm the pinned engagement baseline was recorded from, exactly
+     * like `aimLeadFromTracker: false` for the accuracy baseline.
+     */
+    readonly preFixEngagement?: boolean;
+    /**
      * Explicit tunable overrides for an experimental arm
      * (AH-0MWT4BBYO0085CN8). Applied **after** the documented controls, so a
      * probe can vary one knob while everything else stays shipped. Not used by
@@ -447,6 +461,13 @@ export function runAimAccuracyScenario(
       // shipped `Default` preset's `holdFireEnabled: true` would redefine the
       // recorded baselines.
       competenceOverrides.holdFireEnabled = false;
+      // The standing engagement posture (AH-0MX8U1TT60084LW7) also post-dates
+      // both pinned fixtures: the pre-fix arms fly the pre-change target choice
+      // so their recorded numbers stay byte-identical.
+      competenceOverrides.engagementPostureEnabled = false;
+    }
+    if (options.preFixEngagement === true) {
+      competenceOverrides.engagementPostureEnabled = false;
     }
     Object.assign(competenceOverrides, options.overrides?.competent);
     const brain =
@@ -505,6 +526,9 @@ export function runAimAccuracyScenario(
       ...(options.botFireGate === true ? { botFireGate: true } : {}),
       ...(options.measureControlInputs === true
         ? { measureControlInputs: true }
+        : {}),
+      ...(options.measureEngagement === true
+        ? { measureEngagement: true }
         : {}),
       ...(options.liveControlContext === true
         ? { liveControlContext: true }

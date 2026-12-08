@@ -387,6 +387,7 @@ import {
   isIdleSteeringIntent,
   type ActivitySample,
 } from './activity';
+import type { EngagementSample } from './engagement';
 import type { BotPolicy } from '../framework/botBrain';
 import { hasFireLine } from '../framework/competent/fireLine';
 import { resolveEnemyMovementClass } from '../framework/enemyMovementClass';
@@ -2537,6 +2538,14 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
   const activitySamples: ActivitySample[] = [];
 
   /**
+   * Opt-in engagement-posture trace (AH-0MX8U1TT60084LW7). Off unless the
+   * caller asked for it, so the default run neither samples nor allocates and
+   * its telemetry is byte-identical to a pre-change baseline.
+   */
+  const measureEngagement = config.measureEngagement === true;
+  const engagementSamples: EngagementSample[] = [];
+
+  /**
    * Attributes one freshly spawned projectile to the body it was aimed at and
    * starts tracking its miss distance. A shot with no live body ahead of the
    * muzzle is left untracked: it has no target it could honestly be measured
@@ -2764,7 +2773,7 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     // from the same shared loadout the fire step uses, so the range-aware aim
     // solve and the fire gate agree. Only the opt-in arms compute it, so the
     // default per-tick path is untouched.
-    if (fireGate || measureAimShots) {
+    if (fireGate || measureAimShots || measureEngagement) {
       botFireRange = 0;
       for (const weapon of resolveWeaponLoadout(
         holdChoice.getWeaponLevels(),
@@ -2930,6 +2939,30 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
           avoidable,
         });
       }
+    }
+
+    // 1c. Engagement-posture sample (AH-0MX8U1TT60084LW7). Observation only:
+    // it reads the tick's committed goal, its intent and the ship's **resolved**
+    // facing (the same heading the auto-fire below uses), and the shared
+    // fire-line predicate decides whether that line meets a live enemy inside
+    // the ship's reach. Nothing here is handed back to the brain, so the run is
+    // byte-identical with the option on and off.
+    if (measureEngagement) {
+      const facing = world.player.facing;
+      const firingLineOnEnemy = hasFireLine({
+        origin: { x: world.player.x, y: world.player.y },
+        heading: facing,
+        weaponRange: botFireRange,
+        targets: world.hostiles,
+        world: { width, height },
+      });
+      engagementSamples.push({
+        committedGoalId: readCommittedGoalId(policy),
+        aim: intent.aim === true,
+        enemyReachable: world.hostiles.some((hostile) => hostile.alive),
+        firingLineOnEnemy,
+        holdStation: holdsStationIntent(intent),
+      });
     }
 
     // 2. Auto-fire every owned weapon along the facing (AH-0MW5DV9I6001D4HN,
@@ -3254,5 +3287,6 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     ...(measureAimShots ? { shotsAtNothing } : {}),
     ...(measureControlInputs ? { controlInputs } : {}),
     ...(measureActivity ? { activitySamples } : {}),
+    ...(measureEngagement ? { engagementSamples } : {}),
   };
 }

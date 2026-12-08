@@ -443,6 +443,37 @@ export interface CompetentBotTunables {
   /** Iteration count for the intercept solve (AC2); ≥1. */
   aimLeadIterations: number;
 
+  // ── Engagement posture (AH-0MX8U1TT60084LW7) ────────────────────
+  /**
+   * Whether the engage behaviour holds its firing line on the **nearest
+   * hittable** target, whatever posture it is in (AH-0MX8U1TT60084LW7 · AC1/
+   * AC2).
+   *
+   * On (the default), `engage` screens its candidate set with the shared
+   * fire-solution solve — reach-aware (the live weapon range from the snapshot)
+   * and seam-aware (the torus route) — and targets a hittable body in
+   * preference to one it cannot hit from where it is, so the nose is never held
+   * on an unhittable enemy while a hittable one exists. Among hittable
+   * candidates the ordering is the usual weighted proximity choice, refined by
+   * the hold-station line-of-fire preference when {@link holdFireEnabled} is on
+   * (RAC4). With no hittable candidate the ordinary weighted choice stands and
+   * the ship closes the distance.
+   *
+   * Off reproduces the pre-change target choice exactly (the weighted
+   * nearest/threat pick, with the line-of-fire preference only under
+   * `holdFireEnabled`), which is the control arm the engagement baseline was
+   * recorded from. It is a posture switch, not a second targeting rule: the
+   * hittability judgement is the one shared `resolveFireSolution` solve the
+   * hold-station posture already uses.
+   *
+   * Off in the compiled factory defaults — like {@link holdFireEnabled} — so
+   * every pre-change measurement (aim-accuracy, oscillation, activity,
+   * ring-timing and gym parity fixtures) stays byte-for-byte unchanged; the
+   * shipped `Default` preset turns it on, so the game and every gym fly the
+   * standing posture.
+   */
+  engagementPostureEnabled: boolean;
+
   // ── Hold-station posture (AH-0MWW2PFU8001J0PM · RAC2–RAC4) ───────
   /**
    * Whether the engage behaviour holds station while it has a firing solution
@@ -677,6 +708,12 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   aimLeadFromTracker: true,
   aimLeadAlignSeconds: 0.25,
   aimLeadIterations: 3,
+
+  // Off in the compiled defaults so every pre-existing baseline stays
+  // byte-identical (the ring-timing/activity/accuracy fixtures all fly this
+  // brain); the shipped `Default` preset turns the standing engagement posture
+  // on (AH-0MX8U1TT60084LW7).
+  engagementPostureEnabled: false,
 
   // Off in the compiled defaults so every pre-change measurement stays
   // byte-identical; the shipped `Default` preset enables the posture

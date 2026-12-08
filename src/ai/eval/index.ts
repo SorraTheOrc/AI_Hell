@@ -63,6 +63,20 @@ export {
   type ActivitySummary,
 } from './activity';
 export {
+  ENGAGEMENT_COMBAT_GOALS,
+  countEngagement,
+  foldEngagement,
+  isCombatGoal,
+  isEngagedSample,
+  runEngagement,
+  type EngagementClassRow,
+  type EngagementCounts,
+  type EngagementReport,
+  type EngagementRunRow,
+  type EngagementSample,
+  type EngagementTally,
+} from './engagement';
+export {
   hydrateBalanceConfig,
   loadBalanceConfig,
 } from './balanceConfig';

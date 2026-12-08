@@ -18,6 +18,7 @@
 
 import type { BotHumanInputTunables } from '../botHumanLike';
 import type { ActivitySample } from './activity';
+import type { EngagementSample } from './engagement';
 import type {
   DifficultyCurveRow,
   EnemyConfig,
@@ -489,6 +490,20 @@ export interface ArenaConfig {
    */
   readonly measureActivity?: boolean;
   /**
+   * **Opt-in** engagement-posture trace (AH-0MX8U1TT60084LW7). When `true`,
+   * the run records one {@link EngagementSample} per **decision tick** — the
+   * committed goal id, whether the aim axis was held, whether an enemy was
+   * reachable and whether the resolved firing line met an enemy inside the
+   * ship's reach — and reports them on
+   * {@link ArenaRunResult.engagementSamples}.
+   *
+   * Like {@link ArenaConfig.measureAimShots} this is **observation only**: the
+   * sample is taken from the tick's own decision and resolved facing and is
+   * never handed back to the brain, so the same seed + config + policy
+   * produces byte-identical telemetry with the option on and off.
+   */
+  readonly measureEngagement?: boolean;
+  /**
    * **Opt-in** live control context (AH-0MWT4BBYO0085CN8 · RAC3). When `true`,
    * the governor is handed the same ship context the live game and the gyms
    * hand it — the ship's signed angular velocity and live rotation model, its
@@ -600,6 +615,13 @@ export interface ArenaRunResult {
    * and every existing baseline stay unchanged.
    */
   readonly activitySamples?: readonly ActivitySample[];
+  /**
+   * One engagement sample per **decision tick**, in tick order
+   * (AH-0MX8U1TT60084LW7). Present **only** when
+   * {@link ArenaConfig.measureEngagement} is `true`, so the default result
+   * shape and every existing baseline stay unchanged.
+   */
+  readonly engagementSamples?: readonly EngagementSample[];
 }
 
 /**

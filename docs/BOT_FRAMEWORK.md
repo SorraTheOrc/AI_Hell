@@ -1327,6 +1327,131 @@ time on this matrix can only be a *committed* idle posture, which no longer
 exists while a target is reachable. A test in `activity.test.ts` asserts both
 on the shipped matrix.
 
+### 9.17 Shoot at enemies: engagement posture and aim (AH-0MX8U1TT60084LW7)
+
+> "The AI bot is spending a lot of time doing nothing, not collecting
+> minerals, not collecting pickups, not shooting enemies." — seed, producer
+
+The third activity from the parent plan is the one the producer named last:
+**shooting at enemies**. The trigger was never missing — the demo bot fires on
+the same automatic beat a player holding the trigger gets
+([section 9.14](#914-fire-discipline-a-tunable-shipped-off-fire-like-a-player-ah-0mx5dhsyb004zyxr))
+— so "not shooting" is a **posture** problem. The weapon fires along the hull
+heading, and the heading follows the committed goal's objective, so the nose is
+only on an enemy while the bot is *engaged*: the `engage` behaviour holds the
+aim axis, while a collection run or the sweep points the nose at the pickup or
+the orbit and the shots go along the travel bearing.
+
+**The standing engagement posture.** Engagement is the standing posture
+whenever enemies are reachable: while at least one enemy is on screen and no
+collection diversion clears `diversionThreshold`
+([section 9.1](#91-goals-and-priorities)) the committed goal is a combat band
+(`engage-enemy`, or `engage-boss`/`engage-asteroid` when those are the valid
+combat band) and `engage` holds the firing line on the enemy. The priority
+order is untouched — a diversification that genuinely pays still wins — this
+feature fixes the posture *when engagement wins*.
+
+**Nearest hittable, not merely nearest.** The target choice now screens the
+candidate set with the **one** fire-solution solve the hold-station posture
+already used (`resolveFireSolution` — no second targeting rule) and only
+engages a target the ship can actually hit from where it is:
+
+- **reach-aware** — a candidate beyond the live weapon's reach (`weaponRange`
+  from the snapshot, AH-0MWPOET5A002IPTP) is not engaged while another
+  candidate is hittable;
+- **seam-aware** — the solve runs on the torus, so a target across an edge is
+  judged on the route the shot would fly;
+- **aim-aware** — a target whose solved lead does not fit the turn-plus-flight
+  horizon is not engaged either.
+
+Among hittable candidates the ordering is the ordinary weighted proximity
+choice, refined by the hold-station **line-of-fire preference** (the shot that
+sweeps more bodies, RAC4,
+[section 9.13](#913-hold-station-posture-stay-still-and-shoot-ah-0mww2pfu8001j0pm))
+when `holdFireEnabled` is on. With no hittable candidate the weighted choice
+stands and the ship closes the distance. The rule is the
+`engagementPostureEnabled` toggle (on the gym surface). Like the hold-station
+posture it ships **off in the compiled factory defaults** — so the
+ring-timing, activity and aim-accuracy fixtures that fly the compiled brain
+stay byte-identical — and **on in the shipped `Default` preset**, which is what
+`PlayScene`, the promo capture and every gym fly. Off reproduces the pre-change
+weighted target choice exactly and is the control arm the engagement baseline
+was recorded from.
+
+**Measuring "the nose is on an enemy".** The activity harness
+([section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
+says *which* activity the bot is in; it cannot see whether the weapon line is
+actually on a body. `src/ai/eval/engagement.ts` folds the arena's opt-in
+engagement trace into that number on the documented aim-accuracy matrix
+(5 movement classes × seeds 1/7/42, 1 800 ticks at 60 Hz), reusing the shared
+`hasFireLine` predicate:
+
+- **combat tick** — a decision tick on which an enemy was reachable (every tick
+  of a duel matrix);
+- **engaged tick** — a combat tick committed to a combat band, with the aim
+  axis held **and** the resolved firing line meeting an enemy inside the
+  weapon's reach (the "shooting at enemies" tick);
+- **engaged share** — `engagedTicks / combatTicks`;
+- **aimed share** — combat ticks whose intent held the aim axis;
+- plus the accuracy harness's own `shotsFired` / `shotsHit` / `hitRate` and
+  `shotsAtNothing`, so a posture change cannot appear to improve by missing;
+- plus `holdStationTicks` / `holdStationEngagedTicks` — the stay-still-and-shoot
+  posture is **shooting**, never idle (AC4, [section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef)).
+
+The trace is observation only: it is off by default, is never handed back to
+the brain, and leaves the run's telemetry byte-identical.
+
+**The recorded baseline.** `src/ai/eval/engagement.baseline.json` pins the
+**pre-change posture** (`preFixEngagement`, i.e.
+`engagementPostureEnabled: false`) on the matrix; `engagement.test.ts`
+reproduces it exactly, so later features cannot redefine "baseline":
+
+| matrix | engaged share | aimed share | hit rate | shots at nothing | hold-station ticks (engaged) |
+|--------|---------------|-------------|----------|------------------|------------------------------|
+| chaser | 50.35 % | 100 % | 37.33 % | 13 | 5 167 (2 591) |
+| diver | 58.22 % | 100 % | 43.44 % | 8 | 4 619 (2 440) |
+| patroller | 49.96 % | 100 % | 35.48 % | 19 | 4 887 (2 495) |
+| formation | 67.81 % | 100 % | 76.67 % | 81 | 3 683 (3 040) |
+| roamer | 61.48 % | 100 % | 64.76 % | 87 | 2 829 (2 181) |
+| **pooled** | **57.57 %** | **100 %** | **51.26 %** | **208** | **21 185 (12 747)** |
+
+**Root-cause reading of the numbers.** On this matrix the aim axis is held on
+**every** combat tick (`aimedShare` = 100 %): the bot is engaged, not pudding
+about. The 42.4 % of combat ticks that are not *engaged* ticks are the honest
+turn-and-lead transient — the shared fire line is judged on the hull's
+**resolved** facing against the body's **current** position, so while the nose
+is still rotating onto the solved lead point (or while the shot is led ahead of
+a crossing body) the current line does not sweep the current position. That is
+also the number the pose cannot fake: a regression that lets the nose drift off
+a reachable enemy, or that drops out of the combat band, lowers the engaged
+share. Off the duel matrix (the seeded skirmish,
+[section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
+the pre-change nose was on a mineral for 48.00 % of sampled ticks — the
+documented, payoff-gated combination of minerals > enemies — and the engaged
+ticks were 47.41 % of the run.
+
+**The guard (AC3).** `engagement.test.ts` asserts, per class and pooled, that
+the shipped posture never falls below the baseline floor: engaged share and
+aimed share do not fall, `shotsAtNothing` does not rise, and `hitRate` does not
+regress — neither against the engagement fixture nor against the recorded
+aim-accuracy baseline (`aimAccuracy.baseline.json`, pooled hit rate 0.5099).
+The shipped posture measures **57.57 % engaged / 100 % aimed / 0.5126 hit rate
+/ 208 shots at nothing** — a **hold** on every guarded number, because the
+duel matrix fields one archetype at a time (the weighted choice is already the
+nearest, and both bodies are hittable), so the hittability screen can only
+replace an unhittable pick with a hittable one. The posture's effect is pinned
+where it bites, at the behaviour seam: a nearer target whose solved lead
+misses the horizon is passed over for a farther one it can hit, a target beyond
+the live weapon reach is passed over, and the pre-change arm still chases both.
+
+**Where it lives.** `engagementPostureEnabled` in
+`COMPETENT_BOT_TUNABLES` (toggle in `BOT_TUNING_TOGGLES`, factory default
+off, authored `true` in the shipped `Default` preset, exactly like
+`holdFireEnabled`), consumed by the shared
+`src/ai/framework/competent/behaviours.ts` `engage` behaviour — so
+`PlayScene`, the promo capture and every gym fly the one rule (gym↔game
+parity, [section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)).
+
 ## 10. Testing
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
@@ -1559,7 +1684,10 @@ and adjust its parameters in real time.
   `aimErrorRad` / `aimErrorDecay` / `aimErrorResetDistance` /
   `aimLeadAlignSeconds` / `aimLeadIterations` (`aimLeadEnabled` toggle), and
   the hold-station posture `holdFireEnabled` (toggle) /
-  `holdFireHorizonSeconds` / `holdFireLineRadiusPx` (sliders)
+  `holdFireHorizonSeconds` / `holdFireLineRadiusPx` (sliders) and the standing
+  engagement posture `engagementPostureEnabled` (toggle,
+  AH-0MX8U1TT60084LW7,
+  [section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7))
   (AH-0MV1DUSM2005HL98 · AC4; posture: AH-0MWW2PFU8001J0PM,
   [section 9.13](#913-hold-station-posture-stay-still-and-shoot-ah-0mww2pfu8001j0pm);
   smooth turning:

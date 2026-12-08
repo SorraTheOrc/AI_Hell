@@ -18,6 +18,7 @@ import { createAimTargetMotion, createCompetentBehaviours, resolveAimTargetMotio
 import type { ContentTarget } from './goals';
 import type { BotHazardPoint } from '../worldModel';
 import { COMPETENT_GOAL_IDS, createCompetentGoals } from './goals';
+import { COMPETENT_BOT_CONTENT } from './content';
 import { isIdleSteeringIntent as isIdleIntent } from '../../eval/activity';
 import { evaluateDirection } from './steering';
 import { COMPETENT_BOT_TUNABLES, deriveTurnAlignSeconds, resolveAimAlignSeconds, resolveCompetentTunables, resolveShotSpeed, type CompetentBotTunables } from './tunables';
@@ -1471,6 +1472,172 @@ describe('engage behaviour — hold-station posture (AH-0MWW2PFU8001J0PM)', () =
     expect(intent).not.toBeNull();
     expect(intent!.dirX).toBeCloseTo(1, 3);
     expect(intent!.dirY).toBeCloseTo(0, 3);
+  });
+});
+
+// ── Standing engagement posture (AH-0MX8U1TT60084LW7) ──────────────
+
+/**
+ * The standing posture: the bot shoots at enemies whenever they are reachable,
+ * holding its firing line on the **nearest hittable** one (AC1/AC2).
+ *
+ * These tests pin the target choice at the behaviour's public seam with the
+ * hold-station posture **off**, so the only rule under test is the engagement
+ * posture itself — the hittability screen runs in every posture, not just
+ * while holding station.
+ */
+describe('engage behaviour — standing engagement posture (AH-0MX8U1TT60084LW7)', () => {
+  /** The shipped standing posture, without the hold-station refinement. */
+  const POSTURE = resolveCompetentTunables({
+    holdFireEnabled: false,
+    engagementPostureEnabled: true,
+  });
+
+  /** The pre-change control arm (the engagement baseline's own control). */
+  const PRE_FIX = resolveCompetentTunables({
+    holdFireEnabled: false,
+    engagementPostureEnabled: false,
+  });
+
+  /** Runs engage for a snapshot under `tunables` and returns its intent. */
+  function intentFor(
+    snapshot: ReturnType<typeof makeSnapshot>,
+    tunables: CompetentBotTunables,
+    velocities?: Map<string, { x: number; y: number }>,
+  ) {
+    // The shipped content profiles, so an archetype's registered threat weight
+    // (e.g. the tank's 1.4) drives the weighted choice under test.
+    const goal = createCompetentGoals(tunables, COMPETENT_BOT_CONTENT).require(
+      COMPETENT_GOAL_IDS.engageEnemy,
+    );
+    const intent = createCompetentBehaviours(tunables, COMPETENT_BOT_CONTENT)
+      .require('engage')
+      .run({
+        snapshot,
+        world: buildBotWorld(snapshot, undefined, undefined, velocities),
+        memory: createBotMemory(),
+        dt: 0.1,
+        goal,
+      });
+    expect(intent).not.toBeNull();
+    return intent!;
+  }
+
+  it('engages the nearest hittable enemy instead of an unhittable weighted one', () => {
+    // The near scout (100 px) crosses at 300 px/s, so its solved lead lands
+    // ~0.97 s out; the farther scout (143 px) is a clean 0.66 s shot. With a
+    // 0.8 s horizon the near target cannot be hit in time, so the standing
+    // posture engages the one it can actually hit — without any hold-station
+    // posture being on.
+    const shortHorizon = resolveCompetentTunables({
+      holdFireEnabled: false,
+      engagementPostureEnabled: true,
+      holdFireHorizonSeconds: 0.8,
+    });
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      enemies: [
+        { ...enemy(580, 270, 'scout'), id: 1 },
+        { ...enemy(620, 300, 'scout'), id: 2 },
+      ],
+    });
+    const estimates = new Map([[enemyHazardKey(1), { x: 0, y: -300 }]]);
+
+    const engaged = intentFor(snapshot, shortHorizon, estimates);
+    expect(engaged.aim).toBe(true);
+    expect(engaged.targetId).toBe(2);
+
+    // The pre-change control chases the nearer crossing target (id 1), whose
+    // solved lead points away from the body's current position: that is the
+    // shot that misses.
+    const preFix = intentFor(snapshot, PRE_FIX, estimates);
+    expect(preFix.targetId).toBe(1);
+    expect(preFix.dirY).not.toBeCloseTo(engaged.dirY, 2);
+  });
+
+  it('judges hittability on the live weapon reach (reach-aware)', () => {
+    // A tank (threat 1.4) at 320 px wins the weighted choice over a scout at
+    // 280 px, but the ship's active weapon only reaches 300 px: the tank can
+    // never be hit from where the ship is, so the standing posture engages the
+    // scout. The horizon is wide enough that only reach separates them.
+    const longHorizon = resolveCompetentTunables({
+      holdFireEnabled: false,
+      engagementPostureEnabled: true,
+      holdFireHorizonSeconds: 5,
+    });
+    const snapshot = makeSnapshot({
+      player: { ...PLAYER, weaponRange: 300 },
+      enemies: [
+        { ...enemy(800, 270, 'tank'), id: 1 },
+        { ...enemy(760, 270, 'scout'), id: 2 },
+      ],
+    });
+    expect(intentFor(snapshot, longHorizon).targetId).toBe(2);
+    // Without the posture the threat-weighted tank wins, as it always did.
+    const preFix = resolveCompetentTunables({
+      holdFireEnabled: false,
+      engagementPostureEnabled: false,
+      holdFireHorizonSeconds: 5,
+    });
+    expect(intentFor(snapshot, preFix).targetId).toBe(1);
+  });
+
+  it('is seam-aware: a target across the edge is judged by the wrapped route', () => {
+    // The enemy is 760 px away on the raw geometry but 200 px away through the
+    // torus seam, inside a 400 px weapon reach and outside the keep-away
+    // margin; with a 1.5 s horizon only the wrapped route is a firing solution,
+    // so the ship holds station on it and aims through the seam (+x) rather
+    // than closing the raw distance.
+    const holding = resolveCompetentTunables({
+      holdFireEnabled: true,
+      engagementPostureEnabled: true,
+      holdFireHorizonSeconds: 1.5,
+    });
+    const snapshot = makeSnapshot({
+      player: { x: 940, y: 270, vx: 0, vy: 0, weaponRange: 400 },
+      enemies: [enemy(180, 270, 'scout')],
+    });
+    const held = intentFor(snapshot, holding);
+    expect(held.aim).toBe(true);
+    expect(held.thrust).toBe(false);
+    expect(held.reverse).toBe(false);
+    expect(held.dirX).toBeCloseTo(1, 3);
+    expect(held.dirY).toBeCloseTo(0, 3);
+  });
+
+  it('keeps the hold-station line-of-fire preference when that posture is on', () => {
+    // Three stationary scouts: A is nearest, B is farther but sits on a line
+    // that also sweeps C. The hold-station posture still takes the shot that
+    // covers two bodies — the standing posture does not override it.
+    const holding = resolveCompetentTunables({
+      holdFireEnabled: true,
+      engagementPostureEnabled: true,
+    });
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      enemies: [
+        { ...enemy(620, 270, 'scout'), id: 1 }, // A — nearest
+        { ...enemy(700, 330, 'scout'), id: 2 }, // B — the line target
+        { ...enemy(640, 314, 'scout'), id: 3 }, // C — on B's line
+      ],
+    });
+    expect(intentFor(snapshot, holding).targetId).toBe(2);
+    expect(intentFor(snapshot, POSTURE).targetId).toBe(1);
+  });
+
+  it('falls back to the weighted choice when nothing is hittable', () => {
+    // Both bodies are far outside the 1 s horizon, so there is no hittable
+    // candidate: the weighted choice stands and the ship closes the distance.
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      enemies: [
+        { ...enemy(900, 270, 'scout'), id: 1 },
+        { ...enemy(880, 270, 'tank'), id: 2 },
+      ],
+    });
+    const engaged = intentFor(snapshot, POSTURE);
+    expect(engaged.targetId).toBe(2);
+    expect(engaged.thrust).toBe(true);
   });
 });
 

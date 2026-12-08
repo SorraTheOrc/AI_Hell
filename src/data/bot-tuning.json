@@ -80,6 +80,7 @@
           "holdFireEnabled": true,
           "holdFireHorizonSeconds": 1,
           "holdFireLineRadiusPx": 14,
+          "engagementPostureEnabled": true,
           "fireDisciplineEnabled": false
         },
         "human": {
