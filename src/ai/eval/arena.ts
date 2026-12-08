@@ -380,6 +380,13 @@ import type {
   RotatingMovementState,
 } from '../../utils/movementModel';
 import type { BotRotationConfig, BotSnapshot } from '../botSnapshot';
+import {
+  drivesIntent,
+  holdsStationIntent,
+  isActionableTargetReachable,
+  isIdleSteeringIntent,
+  type ActivitySample,
+} from './activity';
 import type { BotPolicy } from '../framework/botBrain';
 import { hasFireLine } from '../framework/competent/fireLine';
 import { resolveEnemyMovementClass } from '../framework/enemyMovementClass';
@@ -1814,6 +1821,18 @@ export function absorbOverlappingMinerals<
 }
 
 /**
+ * Reads a policy's committed goal id when it exposes one
+ * (AH-0MX8U1SF10071ZEF). `BotBrain` carries the getter; a policy without it
+ * (the legacy ladder, a test double) reports `null`, which the activity
+ * summariser records as an uncommitted tick.
+ */
+function readCommittedGoalId(policy: BotPolicy): string | null {
+  const candidate = (policy as { readonly committedGoalId?: unknown })
+    .committedGoalId;
+  return typeof candidate === 'string' ? candidate : null;
+}
+
+/**
  * Runs one headless arena run for `policy` (AC1).
  *
  * The returned {@link ArenaRunResult.records} are telemetry-shaped and can be
@@ -2510,6 +2529,14 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
   const controlInputs: ArenaControlSample[] = [];
 
   /**
+   * Opt-in bot-activity trace (AH-0MX8U1SF10071ZEF). Off unless the caller
+   * asked for it, so the default run neither samples nor allocates and its
+   * telemetry is byte-identical to a pre-change baseline.
+   */
+  const measureActivity = config.measureActivity === true;
+  const activitySamples: ActivitySample[] = [];
+
+  /**
    * Attributes one freshly spawned projectile to the body it was aimed at and
    * starts tracking its miss distance. A shot with no live body ahead of the
    * muzzle is left untracked: it has no target it could honestly be measured
@@ -2770,6 +2797,22 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
         shipAsteroids.reverseEnabled === true,
     );
     const intent = policy.decide(snapshot, dt);
+    if (measureActivity) {
+      // Observation only: the sample is taken from the tick's own decision and
+      // snapshot, before the governor or the simulation consume them, so the
+      // trace can never move a position, a draw or a record.
+      activitySamples.push({
+        committedGoalId: readCommittedGoalId(policy),
+        thrust: drivesIntent(intent),
+        holdStation: holdsStationIntent(intent),
+        idleIntent: isIdleSteeringIntent(intent),
+        actionableTargetReachable: isActionableTargetReachable({
+          enemies: snapshot.enemies.length,
+          minerals: snapshot.minerals.length,
+          powerUps: snapshot.drops.length,
+        }),
+      });
+    }
     const liveContext = config.liveControlContext === true;
     const input = governor.update(intent, dt, {
       scheme: 'asteroids',
@@ -3210,5 +3253,6 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     ...(measureAimShots ? { aimShots } : {}),
     ...(measureAimShots ? { shotsAtNothing } : {}),
     ...(measureControlInputs ? { controlInputs } : {}),
+    ...(measureActivity ? { activitySamples } : {}),
   };
 }

@@ -1217,9 +1217,75 @@ The 2026-11-25 fix is now the **opt-in** `fireDisciplineEnabled` field:
   reports `true` when the reach is unknown so an older snapshot or fixture can
   never be silently silenced.
 
+### 9.15 Measure bot activity and idle share (AH-0MX8U1SF10071ZEF)
+
+> "The AI bot is spending a lot of time doing nothing, not collecting
+> minerals, not collecting pickups, not shooting enemies." — seed, producer
+
+Survival, minerals, power-ups, kills, hit rate and shots-at-nothing were all
+measured, but never "was the bot doing anything useful this tick?". The
+activity measurement turns that complaint into a number: every decision tick
+is classified into one activity bucket, and the run reports the idle share and
+the longest idle streaks beside it.
+
+**Measurement only.** The trace is an observation seam on the headless arena
+(`measureActivity`) and the engine (`runEvaluation({ measureActivity: true })`).
+It changes no position, draw, decision or telemetry record, it is off by
+default, and it is a pure fold of the trace (`src/ai/eval/activity.ts`), so the
+same seed produces a byte-identical report.
+
+**The trace.** One {@link ActivitySample} per decision tick carries:
+
+- the committed goal id (`BotBrain.committedGoalId`);
+- the resulting intent's **drive** flag (forward or reverse thrust), its
+  **hold-station** flag (aim on a target while not driving) and whether it is
+  the all-false **idle intent**;
+- whether an actionable target (a live enemy, asteroid, mineral or power-up)
+  was reachable.
+
+**Idle.** A tick is idle when the committed goal is the idle fallback
+(`reposition`) or the intent is the all-false idle intent. The hold-station
+posture that aims and fires from a standstill (§9.13) is **active**: it is
+"shooting at enemies". The playfield is a closed torus, so any live body is
+reachable given the run's time; an **empty screen** — between waves, during a
+spawn — is the only window in which none of the three activities is possible.
+That is exactly what `idleWhileActionableTicks` separates out: idle ticks that
+happened while a target *was* there to act on.
+
+**Activity buckets.** `ACTIVITY_KINDS` fixes the report order and the shares
+sum to ~1: `collect-mineral`, `collect-power-up` (which includes the Extra
+Life `secure-life` goal), `engage-enemy`, `engage-boss`, `engage-asteroid`,
+`survive-evade`, `reposition` (the idle fallback) and `other` (uncommitted or
+unknown goal ids). The summary also reports `ticks`, `idleTicks`, `idleShare`,
+`holdStationTicks`, the raw `counts`, and `longestIdleStreakSeconds` /
+`longestIdleWhileActionableStreakSeconds` computed from the **injected**
+tick duration.
+
+**The recorded baseline.** `src/ai/eval/activity.baseline.json` pins the
+shipped **compiled-default** competent brain (`createCompetentBotBrain()` —
+deliberately not the live designer preset, so editing a preset cannot silently
+redefine the baseline) on the seeded skirmish over the documented matrix:
+**seeds 1/7/42 × 1 800 ticks at 60 Hz**, default mineral/power-up/enemy/
+asteroid density. The fixture is reproduced exactly by
+`src/ai/eval/activity.test.ts`:
+
+| matrix | collect mineral | collect power-up | engage enemy | evade | idle | hold-station ticks |
+|--------|-----------------|------------------|--------------|-------|------|--------------------|
+| seed 1 | 73.44 % | 0 % | 26.39 % | 0.17 % | 0 % | 154 |
+| seed 7 | 44.50 % | 0 % | 51.67 % | 3.83 % | 0 % | 76 |
+| seed 42 | 26.06 % | 0 % | 64.17 % | 9.78 % | 0 % | 42 |
+| **pooled** | **48.00 %** | **0 %** | **47.41 %** | **4.59 %** | **0 %** | **272** |
+
+The recorded observation is that the shipped bot is engaged on every sampled
+tick of this matrix — `idleTicks`, `idleShare` and `idleWhileActionableTicks`
+are all `0`, and the pooled `longestIdleStreakSeconds` is `0`. The value of the
+baseline is as a **before/after reference**: the later invariant and its
+regression guard compare against these numbers, so a change that introduces an
+idle posture fails on the metric rather than on a reviewer's memory.
+
 ## 10. Testing
 
-### 9.15 Boss attack awareness (AH-0MX2HTNV3004IKEV)
+### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 
 A live boss is already the bot's engagement target (`engage-boss`, §9.1). This
 section covers the bot's awareness of the boss's **attacks and movement** on

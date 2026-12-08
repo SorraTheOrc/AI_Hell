@@ -17,6 +17,7 @@
  */
 
 import type { BotHumanInputTunables } from '../botHumanLike';
+import type { ActivitySample } from './activity';
 import type {
   DifficultyCurveRow,
   EnemyConfig,
@@ -474,6 +475,20 @@ export interface ArenaConfig {
    */
   readonly measureControlInputs?: boolean;
   /**
+   * **Opt-in** bot-activity trace (AH-0MX8U1SF10071ZEF). When `true`, the run
+   * records one {@link ActivitySample} per **decision tick** — the committed
+   * goal id, the resulting intent's drive/hold/idle flags and whether an
+   * actionable target was reachable — and reports them on
+   * {@link ArenaRunResult.activitySamples}.
+   *
+   * Like {@link ArenaConfig.measureAimShots} this is **observation only**: it
+   * changes no position, draw, decision or telemetry record, so the same seed +
+   * config + policy produces byte-identical telemetry with the option on and
+   * off. Omitted/`false` keeps the historic result shape and adds no per-tick
+   * work.
+   */
+  readonly measureActivity?: boolean;
+  /**
    * **Opt-in** live control context (AH-0MWT4BBYO0085CN8 · RAC3). When `true`,
    * the governor is handed the same ship context the live game and the gyms
    * hand it — the ship's signed angular velocity and live rotation model, its
@@ -578,6 +593,13 @@ export interface ArenaRunResult {
    * so the default result shape and every existing baseline stay unchanged.
    */
   readonly controlInputs?: readonly ArenaControlSample[];
+  /**
+   * One activity sample per **decision tick**, in tick order
+   * (AH-0MX8U1SF10071ZEF). Present **only** when
+   * {@link ArenaConfig.measureActivity} is `true`, so the default result shape
+   * and every existing baseline stay unchanged.
+   */
+  readonly activitySamples?: readonly ActivitySample[];
 }
 
 /**

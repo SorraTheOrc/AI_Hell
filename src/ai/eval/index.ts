@@ -42,6 +42,26 @@ export {
   campaignFromLevel,
 } from './arena';
 export {
+  ACTIVITY_DT,
+  ACTIVITY_KINDS,
+  ACTIVITY_SEEDS,
+  ACTIVITY_TICKS,
+  classifyActivity,
+  drivesIntent,
+  foldActivitySummaries,
+  holdsStationIntent,
+  isActionableTargetReachable,
+  isIdleSteeringIntent,
+  runActivity,
+  summariseActivity,
+  type ActivityCounts,
+  type ActivityKind,
+  type ActivityReport,
+  type ActivityRunReport,
+  type ActivitySample,
+  type ActivitySummary,
+} from './activity';
+export {
   hydrateBalanceConfig,
   loadBalanceConfig,
 } from './balanceConfig';

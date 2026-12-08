@@ -1,0 +1,130 @@
+{
+  "seeds": [
+    1,
+    7,
+    42
+  ],
+  "ticks": 1800,
+  "dt": 0.016666666666666666,
+  "runs": [
+    {
+      "seed": 1,
+      "ticks": 1800,
+      "idleTicks": 0,
+      "idleShare": 0,
+      "idleWhileActionableTicks": 0,
+      "holdStationTicks": 154,
+      "counts": {
+        "collect-mineral": 1322,
+        "collect-power-up": 0,
+        "engage-enemy": 475,
+        "engage-boss": 0,
+        "engage-asteroid": 0,
+        "survive-evade": 3,
+        "reposition": 0,
+        "other": 0
+      },
+      "activeShare": {
+        "collect-mineral": 0.7344,
+        "collect-power-up": 0,
+        "engage-enemy": 0.2639,
+        "engage-boss": 0,
+        "engage-asteroid": 0,
+        "survive-evade": 0.0017,
+        "reposition": 0,
+        "other": 0
+      },
+      "longestIdleStreakSeconds": 0,
+      "longestIdleWhileActionableStreakSeconds": 0
+    },
+    {
+      "seed": 7,
+      "ticks": 1800,
+      "idleTicks": 0,
+      "idleShare": 0,
+      "idleWhileActionableTicks": 0,
+      "holdStationTicks": 76,
+      "counts": {
+        "collect-mineral": 801,
+        "collect-power-up": 0,
+        "engage-enemy": 930,
+        "engage-boss": 0,
+        "engage-asteroid": 0,
+        "survive-evade": 69,
+        "reposition": 0,
+        "other": 0
+      },
+      "activeShare": {
+        "collect-mineral": 0.445,
+        "collect-power-up": 0,
+        "engage-enemy": 0.5167,
+        "engage-boss": 0,
+        "engage-asteroid": 0,
+        "survive-evade": 0.0383,
+        "reposition": 0,
+        "other": 0
+      },
+      "longestIdleStreakSeconds": 0,
+      "longestIdleWhileActionableStreakSeconds": 0
+    },
+    {
+      "seed": 42,
+      "ticks": 1800,
+      "idleTicks": 0,
+      "idleShare": 0,
+      "idleWhileActionableTicks": 0,
+      "holdStationTicks": 42,
+      "counts": {
+        "collect-mineral": 469,
+        "collect-power-up": 0,
+        "engage-enemy": 1155,
+        "engage-boss": 0,
+        "engage-asteroid": 0,
+        "survive-evade": 176,
+        "reposition": 0,
+        "other": 0
+      },
+      "activeShare": {
+        "collect-mineral": 0.2606,
+        "collect-power-up": 0,
+        "engage-enemy": 0.6417,
+        "engage-boss": 0,
+        "engage-asteroid": 0,
+        "survive-evade": 0.0978,
+        "reposition": 0,
+        "other": 0
+      },
+      "longestIdleStreakSeconds": 0,
+      "longestIdleWhileActionableStreakSeconds": 0
+    }
+  ],
+  "pooled": {
+    "ticks": 5400,
+    "idleTicks": 0,
+    "idleShare": 0,
+    "idleWhileActionableTicks": 0,
+    "holdStationTicks": 272,
+    "counts": {
+      "collect-mineral": 2592,
+      "collect-power-up": 0,
+      "engage-enemy": 2560,
+      "engage-boss": 0,
+      "engage-asteroid": 0,
+      "survive-evade": 248,
+      "reposition": 0,
+      "other": 0
+    },
+    "activeShare": {
+      "collect-mineral": 0.48,
+      "collect-power-up": 0,
+      "engage-enemy": 0.4741,
+      "engage-boss": 0,
+      "engage-asteroid": 0,
+      "survive-evade": 0.0459,
+      "reposition": 0,
+      "other": 0
+    },
+    "longestIdleStreakSeconds": 0,
+    "longestIdleWhileActionableStreakSeconds": 0
+  }
+}
