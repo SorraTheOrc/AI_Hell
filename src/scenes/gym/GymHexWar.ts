@@ -116,9 +116,11 @@
  *
  * A queued attack publishes the origin it would launch from
  * (`HexPendingAttackIntel.originId` + `originAggression`) and the strike-or-hold
- * trade in the shared map's `PENDING ATTACK` panel, so the player can weigh
- * striking the attacker against reinforcing and holding. The gym renders that
- * panel from `buildHexMapModel`, never a gym-local derivation, and can declare
+ * trade on the ring's green incoming arrow and its hover tooltip (the old
+ * `PENDING ATTACK` text block is gone; AH-0MXCHSUB60010V8J), so the player can
+ * weigh striking the attacker against reinforcing and holding. The gym renders
+ * that arrow from `buildHexMapModel`, never a gym-local derivation, and can
+ * declare
  * the deployment's **outcome** beside the attacking hex with
  * `setDeploymentWon(won)` (or a launch-data `deploymentWon`). A **winning**
  * deployment at a queued attack's natural origin then defuses the attack inside
@@ -696,6 +698,29 @@ export class GymHexWar extends Phaser.Scene {
   /** Every drawn attack arrow (one per carried-attack entry), or none. */
   getMapArrows(): readonly HexMapArrow[] {
     return this.view?.arrows ?? [];
+  }
+
+  /**
+   * Every drawn **incoming** (green) attack arrow — the green siblings of
+   * {@link getMapArrows}' resolved arrows, read straight from the shared
+   * renderer (no gym-local rule). Sibling seam to the game's
+   * `HexMapScene.getIncomingArrows()`, so a caller can pin parity
+   * (parent AH-0MXCHSUB60010V8J, AH-0MXCJEVRJ0049KFB).
+   */
+  getMapIncomingArrows(): readonly HexMapArrow[] {
+    return (this.view?.arrows ?? []).filter(
+      (arrow) => arrow.kind === 'incoming',
+    );
+  }
+
+  /** The read-only render's hover tooltip text (same shared renderer as the game). */
+  getTooltipText(): string {
+    return this.view?.getTooltipText() ?? '';
+  }
+
+  /** Whether the read-only render's arrow hover tooltip is showing. */
+  isTooltipVisible(): boolean {
+    return this.view?.isTooltipVisible() ?? false;
   }
 
   /**

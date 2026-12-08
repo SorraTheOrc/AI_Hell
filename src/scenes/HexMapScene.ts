@@ -832,6 +832,28 @@ export class HexMapScene extends Phaser.Scene {
   }
 
   /**
+   * Every drawn **incoming** (green) attack arrow — one per queued attack with
+   * an unheld origin and a jitter-free resolution — or none. Sibling of
+   * {@link getArrows} (the resolved red arrows), so a caller can query both
+   * kinds (parent AH-0MXCHSUB60010V8J, AH-0MXCJEVRJ0049KFB).
+   */
+  getIncomingArrows(): readonly HexMapArrow[] {
+    return (this.view?.arrows ?? []).filter(
+      (arrow) => arrow.kind === 'incoming',
+    );
+  }
+
+  /** The hover tooltip's current text, or `''` before any hover. */
+  getTooltipText(): string {
+    return this.view?.getTooltipText() ?? '';
+  }
+
+  /** Whether the arrow hover tooltip is showing. */
+  isTooltipVisible(): boolean {
+    return this.view?.isTooltipVisible() ?? false;
+  }
+
+  /**
    * The rendered section registry: one `{ key, heading, rect }` per section,
    * in reading order (`last-sortie` only when the landing carries news).
    *
