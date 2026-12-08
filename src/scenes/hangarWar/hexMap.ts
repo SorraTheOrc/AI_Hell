@@ -92,11 +92,18 @@
  * When the map carries a between-sortie tick record, this renderer also draws
  * the report the record describes:
  *
- * - **Attack arrows** — one per `model.arrows` entry, from the attacker-origin
- *   hex to the attacked hex, both positioned with the map's own
- *   {@link axialToPixel} layout (the record only supplies the origin's axial
- *   coordinates; the target's come from its rendered tile, so the renderer
- *   never invents geometry for a hex the map does not show).
+ * - **Two kinds of attack arrows** — resolved (red, `PAST`) arrows, one per
+ *   `model.arrows` entry, from the attacker-origin hex to the attacked hex;
+ *   and incoming (green, `INCOMING`) arrows, one per `model.incomingArrows`
+ *   entry, from a queued attack's unheld origin to the held hex it targets.
+ *   Both are positioned with the map's own {@link axialToPixel} layout (the
+ *   record/descriptor supplies the origin's axial coordinates; the target's
+ *   come from its rendered tile, so the renderer never invents geometry for a
+ *   hex the map does not show). Each kind also draws its inline
+ *   `PAST`/`INCOMING` glyph at the shaft's mid-point, so the two kinds differ
+ *   by more than colour (AC3), and each arrow's thin hover-only hit area
+ *   opens a tooltip with that attack's own numbers (`from`/`preview` figures
+ *   copied verbatim), clamped inside the frame at the map's edges (AC4/AC5).
  * - **Attack row of the `selected-hex` section** — the report model's own row
  *   for the focused hex whenever it is **either** arrow endpoint (the attacked
  *   hex *or* its attacker-origin hex), and hidden otherwise. It sits under that
@@ -104,8 +111,11 @@
  *   text verbatim, so the map can never publish a second, drifting set of
  *   numbers (AGENTS.md gym↔game parity).
  *
- * Both are driven by the shipped model (`arrows` / `attackDetails`), never by
- * a scene-local rule, and both disappear when the transient record does.
+ * All of it is driven by the shipped model (`arrows` / `incomingArrows` /
+ * `attackDetails`), never by a scene-local rule. The resolved arrows disappear
+ * when the transient record does; the green incoming arrows follow the
+ * persisted `pendingAttacks` queue and disappear as it empties
+ * (AH-0MXCHSUB60010V8J).
  *
  * ## The hangar assault announcement (`AH-0MWEZZA4E0081NJ5`)
  *
@@ -124,7 +134,7 @@
 
 import Phaser from 'phaser';
 
-import { GAME_WIDTH } from '../../core/constants';
+import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import {
   CONTROLS_HEADING,
   HEX_MAP_HANGAR_ROW_KEY,
@@ -132,8 +142,11 @@ import {
   SELECTED_HEX_HEADING,
   WAR_STATUS_HEADING,
   type HexIntel,
+  type HexMapAttackArrow,
+  type HexMapIncomingArrow,
   type HexMapModel,
 } from '../../core/hangarWar/hexIntel';
+import type { DefenceReportRow } from '../../core/hangarWar/defenceReport';
 import { FocusManager } from '../../utils/focusManager';
 import {
   drawSectionPanel,
@@ -163,12 +176,13 @@ export {
 } from './sectionPanel';
 
 /**
- * Bottom hint line (the shared keyboard controls): arrows move spatially,
+ * Bottom hint line (the shared keyboard controls): keys move spatially,
  * Tab/Shift+Tab cycle linearly, and Enter/Space activates (deploy on an unheld
- * hex, inspect on a held one).
+ * hex, inspect on a held one). Deliberately says "keys" rather than "arrows"
+ * so it cannot be read as the drawn attack arrows (AH-0MXCHSUB60010V8J).
  */
 export const HEX_MAP_HINT =
-  'arrows move spatially · tab cycles linearly · enter/space deploys or inspects · ESC menu';
+  'keys move spatially · tab cycles linearly · enter/space deploys or inspects · ESC menu';
 
 /** Tile edge length in pixels (ring 2 fits around the centre at this size). */
 export const HEX_SIZE = 50;
@@ -490,17 +504,45 @@ export const UPGRADE_DEFENCES_LABEL = '▲ UPGRADE DEFENCES';
  */
 const ASSAULT_BANNER_HEADING = 'HANGAR ASSAULT';
 
-/** Attack-arrow styling (drawn between the tile fills and the tile labels). */
-const ARROW_COLOR = 0xffb347;
+/**
+ * Attack-arrow styling (drawn between the tile fills and the tile labels).
+ *
+ * Two kinds share the one arrow layer: **red** is a resolved attack from the
+ * last sortie, **green** is an incoming attack queued against a held hex
+ * (parent AH-0MXCHSUB60010V8J). The colours are exported as named constants so
+ * the game and the parity gym pin the same palette, and every kind also carries
+ * a redundant non-colour glyph ({@link HexMapArrowDiscriminator}) so the
+ * past/incoming split survives colour-vision deficiency and greyscale — colour
+ * is never the only encoding (docs/GYM_PARITY.md section-framing rule).
+ */
+export const ATTACK_RESOLVED_COLOR = 0xff3b3b;
+export const ATTACK_INCOMING_COLOR = 0x33ff66;
 const ARROW_WIDTH = 3;
 const ARROW_HEAD = 12;
 
 /**
  * Display depths: the arrow line sits above the tile fills but below the tile
- * labels, so an arrow never hides the `AGG n` text it points between.
+ * labels, so an arrow never hides the `AGG n` text it points between. The
+ * inline discriminator glyph sits just above the line and still below the
+ * labels; the hover tooltip floats above everything.
  */
 const ARROW_DEPTH = 0.5;
+const ARROW_GLYPH_DEPTH = 0.6;
 const TILE_LABEL_DEPTH = 1;
+const TOOLTIP_DEPTH = 10;
+
+/** Half the height of an arrow's hover hit area (a hit target wider than 3px). */
+const ARROW_HIT_HALF_HEIGHT = 8;
+
+/** The two arrow kinds: a resolved (past) attack or an incoming (queued) one. */
+export type HexMapArrowKind = 'resolved' | 'incoming';
+
+/**
+ * The non-colour discriminator drawn at each arrow's mid-point, so the two
+ * kinds differ by shape/word as well as colour (AC3): `PAST` for a resolved
+ * attack, `INCOMING` for a queued one.
+ */
+export type HexMapArrowDiscriminator = 'PAST' | 'INCOMING';
 
 /** NS = north/south; pointy-top corner angle offset from the x axis. */
 const CORNER_ANGLES = [30, 90, 150, 210, 270, 330].map(
@@ -554,7 +596,7 @@ export interface HexMapRow {
  * — the drawn line is inset from both so it does not bury the tile labels.
  */
 export interface HexMapArrow {
-  /** Arrow key (`arrow:<hexId>`, from the model). */
+  /** Arrow key (`arrow:<hexId>` / `incoming:<hexId>`, from the model). */
   readonly key: string;
   /** The attacked hex (the arrow's head). */
   readonly hexId: string;
@@ -564,6 +606,17 @@ export interface HexMapArrow {
   readonly from: { readonly x: number; readonly y: number };
   /** The attacked tile's pixel centre. */
   readonly to: { readonly x: number; readonly y: number };
+  /** Whether this is a resolved (red/PAST) or incoming (green/INCOMING) arrow. */
+  readonly kind: HexMapArrowKind;
+  /** The redundant non-colour discriminator drawn at the shaft's mid-point. */
+  readonly discriminator: HexMapArrowDiscriminator;
+  /**
+   * The arrow's hover hit area — interactive for `pointerover` / `pointerout`
+   * **only**. It registers no `pointerdown`, so it can never swallow a tile's
+   * activation (AC5). Emitting `pointerover` on it opens the tooltip;
+   * `pointerout` hides it.
+   */
+  readonly hitArea: Phaser.GameObjects.Zone;
 }
 
 /** The handle returned by {@link renderHexMap}. */
@@ -583,8 +636,16 @@ export interface HexMapView {
   readonly sections: readonly HexMapSection[];
   /** Every rendered row (deployable hexes clockwise, then the hangar). */
   readonly rows: readonly HexMapRow[];
-  /** Every attack arrow drawn (one per rendered `model.arrows` entry). */
+  /** Every attack arrow drawn (one per rendered `model.arrows` / `model.incomingArrows` entry). */
   readonly arrows: readonly HexMapArrow[];
+  /**
+   * The hover tooltip's current text (the last-hovered attack's own numbers),
+   * or `''` before any hover. Pointer-only: keyboard users read the same
+   * figures in the `selected-hex` attack row (AC4/AC5).
+   */
+  getTooltipText(): string;
+  /** Whether the arrow hover tooltip is showing. */
+  isTooltipVisible(): boolean;
   /** The focused row key, or `null` when nothing is focusable. */
   getFocusedKey(): string | null;
   /** The hex the detail panel currently shows, or `null` when the map has no hexes. */
@@ -676,16 +737,19 @@ function drawHexagon(
 }
 
 /**
- * Draws one attack arrow from `from` to `to` into `graphics`.
+ * Draws one attack arrow from `from` to `to` into `graphics`, in `colour`.
  *
  * The line is inset from both tile centres (a short chord between adjacent
  * hexes) and finished with a two-stroke head, so the arrow reads as a
- * direction without overdrawing the tiles' labels.
+ * direction without overdrawing the tiles' labels. The kind is carried by the
+ * colour here **and** by the caller's inline discriminator glyph, so colour is
+ * never the only encoding (AC3).
  */
 function drawAttackArrow(
   graphics: Phaser.GameObjects.Graphics,
   from: { readonly x: number; readonly y: number },
   to: { readonly x: number; readonly y: number },
+  colour: number,
 ): void {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -700,7 +764,7 @@ function drawAttackArrow(
   const tail = { x: from.x + ux * inset, y: from.y + uy * inset };
   const tip = { x: to.x - ux * inset, y: to.y - uy * inset };
 
-  graphics.lineStyle(ARROW_WIDTH, ARROW_COLOR, 1);
+  graphics.lineStyle(ARROW_WIDTH, colour, 1);
   graphics.beginPath();
   graphics.moveTo(tail.x, tail.y);
   graphics.lineTo(tip.x, tip.y);
@@ -722,40 +786,210 @@ function drawAttackArrow(
 }
 
 /**
- * Draws one arrow per `model.arrows` entry and returns the drawn descriptors.
+ * The resolved (red) arrow's tooltip: the report row's own numbers, copied
+ * verbatim, plus the attacked hex's aggression change when the record carries
+ * one. Nothing is re-derived (AC4).
+ */
+function resolvedArrowTooltip(
+  row: DefenceReportRow | undefined,
+  delta: HexMapAttackArrow['aggressionDelta'],
+): string {
+  if (row === undefined) return 'resolved attack';
+  const lines = [
+    `atk ${row.attackingForce} × AGG ${row.aggression} (${row.aggressionMultiplierPercent}%, jitter ${
+      row.jitterPercent > 0 ? '+' : ''
+    }${row.jitterPercent}%) = ${row.attackStrength} vs bot ${row.defenderRating}`,
+    `margin ${row.margin} · ${row.outcome === 'held' ? 'HELD' : 'FELL'}`,
+  ];
+  if (delta !== null) {
+    lines.push(
+      `AGG ${delta.from} → ${delta.to} (${delta.delta > 0 ? '+' : ''}${
+        delta.delta
+      })`,
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * The incoming (green) arrow's tooltip: the queued attack's own force, origin
+ * and aggression, and the jitter-free preview's numbers, copied verbatim
+ * (AC4).
+ */
+function incomingArrowTooltip(incoming: HexMapIncomingArrow): string {
+  return [
+    `force ${incoming.force} · ${incoming.attackerOriginId} AGG ${incoming.originAggression}`,
+    `${incoming.attackStrength} vs bot ${incoming.defenderRating} · margin ${
+      incoming.margin
+    } · ${incoming.outcome === 'held' ? 'HOLDS' : 'FALLS'}`,
+  ].join('\n');
+}
+
+/** The arrow layer returned to the view: the drawn arrows and the one tooltip. */
+interface RenderedArrows {
+  readonly arrows: HexMapArrow[];
+  getTooltipText(): string;
+  isTooltipVisible(): boolean;
+}
+
+/**
+ * Draws the ring's two kinds of attack arrow and wires each one's hover
+ * tooltip.
  *
- * The attacker-origin pixel comes from the record's axial coordinates; the
- * target's from its rendered tile. A record naming a hex the map does not
- * render has no geometry to draw from, so that entry is skipped rather than
- * guessed at.
+ * - **resolved (red, `PAST`)** — one per `model.arrows` entry, from the
+ *   record's attacker-origin axial coordinate to the attacked tile;
+ * - **incoming (green, `INCOMING`)** — one per `model.incomingArrows` entry,
+ *   from the queued attack's origin to the affected held tile.
+ *
+ * Every arrow also draws its inline discriminator glyph at the shaft's
+ * mid-point (between the tile fills and the labels) and gets a thin,
+ * **hover-only** hit area that opens the one shared tooltip on `pointerover`
+ * and hides it on `pointerout`; it registers no `pointerdown`, so tile
+ * activation is unaffected (AC3/AC4/AC5). A record/descriptor naming a hex the
+ * map does not render is skipped rather than guessed at.
  */
 function renderAttackArrows(
   scene: Phaser.Scene,
   objects: Phaser.GameObjects.GameObject[],
   model: HexMapModel,
-): HexMapArrow[] {
-  if (model.arrows.length === 0) return [];
+): RenderedArrows {
+  // Start inside the `map` section (not at 0,0) so the empty, hidden tooltip
+  // still belongs to exactly one section for the layout invariant; it is
+  // repositioned and clamped on hover.
+  const tooltip = scene.add
+    .text(HEX_MAP_SECTION_RECTS.map.x + 4, HEX_MAP_SECTION_RECTS.map.y + 4, '', {
+      fontFamily: 'monospace',
+      fontSize: '9px',
+      color: TEXT_COLOR,
+      backgroundColor: '#000a14',
+      padding: { x: 4, y: 3 },
+      wordWrap: { width: 320 },
+    })
+    .setDepth(TOOLTIP_DEPTH)
+    .setVisible(false);
+  objects.push(tooltip);
 
+  const showTooltip = (text: string, anchor: { x: number; y: number }): void => {
+    tooltip.setText(text);
+    tooltip.setVisible(true);
+    // Clamp inside the 960×540 frame at the map's edges (AC5).
+    const x = Phaser.Math.Clamp(anchor.x, 4, GAME_WIDTH - tooltip.width - 4);
+    const y = Phaser.Math.Clamp(anchor.y, 4, GAME_HEIGHT - tooltip.height - 4);
+    tooltip.setPosition(x, y);
+  };
+  const hideTooltip = (): void => {
+    tooltip.setVisible(false);
+  };
+
+  const arrows: HexMapArrow[] = [];
   const tileById = new Map(model.hexes.map((hex) => [hex.id, hex] as const));
+
+  if (model.arrows.length === 0 && model.incomingArrows.length === 0) {
+    return {
+      arrows,
+      getTooltipText: () => tooltip.text,
+      isTooltipVisible: () => tooltip.visible && tooltip.text !== '',
+    };
+  }
+
   const graphics = scene.add.graphics().setDepth(ARROW_DEPTH);
   objects.push(graphics);
 
-  const arrows: HexMapArrow[] = [];
+  const drawArrow = (
+    key: string,
+    hexId: string,
+    attackerOriginId: string,
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    kind: HexMapArrowKind,
+    discriminator: HexMapArrowDiscriminator,
+    colour: number,
+    glyphColour: string,
+    tooltipText: string,
+  ): void => {
+    drawAttackArrow(graphics, from, to, colour);
+    const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    // The inline discriminator glyph: the non-colour half of the encoding.
+    const glyph = scene.add
+      .text(mid.x, mid.y, discriminator, {
+        fontFamily: 'monospace',
+        fontSize: '8px',
+        color: glyphColour,
+      })
+      .setOrigin(0.5, 0.5)
+      .setDepth(ARROW_GLYPH_DEPTH);
+    objects.push(glyph);
+    // A thin hover-only hit area (wider than the 3px shaft) that registers
+    // `pointerover`/`pointerout` and no `pointerdown` (AC5).
+    const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    const hitArea = scene.add
+      .zone(mid.x, mid.y, Math.max(length, 12), ARROW_HIT_HALF_HEIGHT * 2)
+      .setDepth(ARROW_DEPTH)
+      .setInteractive({ useHandCursor: false });
+    hitArea.on('pointerover', () => showTooltip(tooltipText, mid));
+    hitArea.on('pointerout', hideTooltip);
+    objects.push(hitArea);
+    arrows.push({
+      key,
+      hexId,
+      attackerOriginId,
+      from,
+      to,
+      kind,
+      discriminator,
+      hitArea,
+    });
+  };
+
   for (const arrow of model.arrows) {
     const target = tileById.get(arrow.hexId);
     if (!target) continue;
     const from = axialToPixel(arrow.attackerOrigin.q, arrow.attackerOrigin.r);
     const to = axialToPixel(target.q, target.r);
-    drawAttackArrow(graphics, from, to);
-    arrows.push({
-      key: arrow.key,
-      hexId: arrow.hexId,
-      attackerOriginId: arrow.attackerOriginId,
+    drawArrow(
+      arrow.key,
+      arrow.hexId,
+      arrow.attackerOriginId,
       from,
       to,
-    });
+      'resolved',
+      'PAST',
+      ATTACK_RESOLVED_COLOR,
+      '#ff8080',
+      resolvedArrowTooltip(
+        model.attackDetails.get(arrow.hexId),
+        arrow.aggressionDelta,
+      ),
+    );
   }
-  return arrows;
+
+  for (const incoming of model.incomingArrows) {
+    const target = tileById.get(incoming.hexId);
+    if (!target) continue;
+    const from = axialToPixel(
+      incoming.attackerOrigin.q,
+      incoming.attackerOrigin.r,
+    );
+    const to = axialToPixel(target.q, target.r);
+    drawArrow(
+      incoming.key,
+      incoming.hexId,
+      incoming.attackerOriginId,
+      from,
+      to,
+      'incoming',
+      'INCOMING',
+      ATTACK_INCOMING_COLOR,
+      '#80ffaa',
+      incomingArrowTooltip(incoming),
+    );
+  }
+
+  return {
+    arrows,
+    getTooltipText: () => tooltip.text,
+    isTooltipVisible: () => tooltip.visible && tooltip.text !== '',
+  };
 }
 
 /** Renders the hangar at the centre of the map. */
@@ -788,10 +1022,17 @@ function renderHangarMarker(
 }
 
 /**
- * Draws the `controls` footer: the `READ THE MAP` legend and the keyboard hint
- * line, inside the footer panel. The legend keeps every line it had, laid out
- * in two columns so it fits the band; help no longer competes with the
- * selected-hex intel for the right-hand column.
+ * Draws the `controls` footer: the `READ THE MAP` legend, the two-tone
+ * attack-arrow key and the keyboard hint line, inside the footer panel. The
+ * legend reflows to three columns so the larger key (ownership, coordinates,
+ * the red/green arrow key, the PAST/INCOMING glyph key, keyboard navigation '
+ * and activation) still fits the 74px band and its hint line
+ * (AH-0MXCHSUB60010V8J).
+ *
+ * The key names **both** arrow kinds' colour (red — last sortie, green —
+ * incoming) **and** their redundant `PAST` / `INCOMING` glyphs, so the key is
+ * readable without colour. The keyboard line says `keys` (never the bare word
+ * "arrows") so it cannot be read as the drawn attack arrows (AC6).
  */
 function renderControlsSection(
   scene: Phaser.Scene,
@@ -805,14 +1046,17 @@ function renderControlsSection(
     'READ THE MAP',
     'blue ● — held · orange ○ — unheld',
     '(q,r) — coordinates · AGG n — aggression',
-    'arrows — spatial · tab — linear',
+    'attack arrows: red — past · green — incoming',
+    'arrow glyphs: PAST — resolved · INCOMING — queued',
+    'keys — spatial · tab — linear',
     'enter/space — inspect or deploy',
     'detail panel — full intel',
   ];
-  const columnWidth = rect.width / 4;
+  const columns = 3;
+  const columnWidth = rect.width / columns;
   lines.forEach((line, index) => {
-    const column = index % 2;
-    const row = Math.floor(index / 2);
+    const column = index % columns;
+    const row = Math.floor(index / columns);
     objects.push(
       scene.add.text(
         sectionBodyX(rect) + column * columnWidth,
@@ -1094,7 +1338,9 @@ export function renderHexMap(
 
   // Arrows sit above the tile fills but below the tile labels (depths set in
   // `renderAttackArrows` / `renderHexTile`), so they never hide a tile's text.
-  const arrows = renderAttackArrows(scene, objects, model);
+  // The same call draws both arrow kinds and owns the one hover tooltip.
+  const arrowRender = renderAttackArrows(scene, objects, model);
+  const arrows = arrowRender.arrows;
 
   // Reveal filter (AC1): only displayed hexes get a tile, a click zone or a
   // focusable row. The rule itself is the pure model's (`displayed`).
@@ -1426,6 +1672,12 @@ export function renderHexMap(
     sections,
     rows,
     arrows,
+    getTooltipText(): string {
+      return arrowRender.getTooltipText();
+    },
+    isTooltipVisible(): boolean {
+      return arrowRender.isTooltipVisible();
+    },
     getFocusedKey(): string | null {
       return focusedKey();
     },
