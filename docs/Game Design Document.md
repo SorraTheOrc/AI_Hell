@@ -3587,8 +3587,9 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   weak against**, the weapon or upgrade the hex grants, the defending hull and
   any queued attack (AH-0MW3VG6WJ004HRI9). Every line of that overview carries
 an explicit capitalised title (`ID:`, `STATE:`, `AGGRESSION:`, `BOSS:`,
-`STRENGTHS:`, `WEAKNESSES:`, `GRANT:`, `DEFENDER:`, `SKILL:`,
-`PENDING ATTACK:`) so the player never decodes an abbreviation. Each listed
+`STRENGTHS:`, `WEAKNESSES:`, `GRANT:`, `DEFENDER:`, `SKILL:`) so the player never decodes an abbreviation. A queued
+attack is **not** a detail-panel paragraph: it rides the **green incoming
+arrow** on the ring and its hover tooltip (AH-0MXCHSUB60010V8J). Each listed
 weapon also carries the **combat glyph** it will show when it connects
 (`▲ EFFECTIVE` on the `WEAKNESSES:` line, `▼ RESISTED` on the `STRENGTHS:`
 line — one vocabulary, shape first, never colour alone; AH-0MWL5376H001WJFZ),
@@ -3597,9 +3598,14 @@ already-headed SPECIAL MISSION / REWARD / PERSONALITY / MECHANIC / LANDMARK /
 CONTRACT / BONUS sections keep their titles (AH-0MWJ0XHWW009GTKK). It is also
 the **post-deployment surface**: a finished sortie hands over its frontier-tick
 record and the map
-draws the between-sortie report on the same view — one attack arrow per attack
-on the ring, plus that attack's numbers as the attack row of the `SELECTED HEX`
-section (there is no separate report screen). Activating an
+draws the between-sortie report on the same view — one **red `PAST` attack
+arrow** per resolved attack, and one **green `INCOMING` attack arrow** per
+queued attack on a held hex (both with an inline `PAST`/`INCOMING` non-colour
+glyph so the two kinds survive greyscale or colour-vision deficiency), each
+arrow's own numbers in a hover tooltip — plus that resolved attack's numbers as
+the attack row of the `SELECTED HEX` section, and a `CONTROLS` key naming the
+red/green arrow kinds and their glyphs (there is no separate report screen and
+no `PENDING ATTACK` text block; AH-0MXCHSUB60010V8J). Activating an
 **unheld** hex opens the **ship-config (hangar) screen pre-targeted at that
 hex** — its `▶ DEPLOY` row names the hex and launches the deployment there, so
 every hex battle is reached through the target-aware config screen
@@ -4221,8 +4227,9 @@ margin               = defenderSum − attackStrength
 A queued attack publishes the **origin** it would launch from — the unheld
 neighbour the shipped `attackingNeighbour` selection names over the stored
 pre-redistribution ring — and that origin's **aggression**, beside the attack's
-force, defender rating and margin, in the `PENDING ATTACK` panel of the
-`SELECTED HEX` section, so the player can weigh the **strike-or-hold trade**
+force, defender rating and margin, on the ring's **green incoming arrow** and
+its hover tooltip (the `PENDING ATTACK` text block is gone; AH-0MXCHSUB60010V8J),
+so the player can weigh the **strike-or-hold trade**
 before committing a deployment: **strike** the origin at its stated aggression,
 or **hold** the attacked hex under the attack's force and margin. A **winning**
 deployment whose target is that natural origin **defuses** the queued attack
@@ -4740,7 +4747,9 @@ and its gym (AGENTS.md gym↔game parity):
   special) and the between-sortie rotation
   (`specialMissionOfferFor`), all through the game's own code. It also renders
   the **pre-emptive counter-push**: the queued attack's origin and the
-  strike-or-hold trade in the `PENDING ATTACK` panel, and — through the
+  strike-or-hold trade on the ring's **green incoming arrow** and its hover
+  tooltip (the `PENDING ATTACK` panel is gone; AH-0MXCHSUB60010V8J), and —
+  through the
   `setDeploymentWon(won)` control surface (or `deploymentWon` launch data) — the
   defusal of a queued attack by a winning deployment at its origin, with the
   shared map copying the report's own `DEFUSED: …` line into `LAST SORTIE`
