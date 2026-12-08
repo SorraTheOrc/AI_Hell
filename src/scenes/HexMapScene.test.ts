@@ -3113,6 +3113,345 @@ describe('HexMapScene', () => {
   });
 
   /**
+   * Arrow tooltips, pointer safety and clamped placement
+   * (AH-0MXCJEV0H001R2GA, parent AH-0MXCHSUB60010V8J).
+   *
+   * **TEST-FIRST.** Each drawn two-tone arrow must reveal that attack's own
+   * numbers on hover, without stealing a tile's activation, and the tooltip
+   * must stay inside the 960×540 frame at the map's edges. These assertions
+   * are authored under `it.fails` (the repo's red-before/green-after
+   * convention, see `src/core/levelScaling.test.ts`) so this suite stays green
+   * on pre-change HEAD while pinning the post-change contract; the tooltip
+   * renderer child (AH-0MXCJEY1Z008F3ND) flips them back to `it`, and a
+   * leftover `it.fails` then fails loudly.
+   *
+   * ## Pinned contract
+   *
+   * - `HexMapArrow` gains `hitArea` — an interactive **hover-only** object over
+   *   the arrow's shaft. It registers `pointerover` / `pointerout` and **no**
+   *   `pointerdown`, so it can never swallow a tile's activation.
+   * - `HexMapView` (and the scene) gains `getTooltipText()` and
+   *   `isTooltipVisible()`. Hovering an arrow's hit area fills and shows the
+   *   tooltip; pointer-out hides it.
+   * - The tooltip is clamped inside the 960×540 frame after it is filled.
+   * - Resolved (red) text copies the report row's own numbers — attacking
+   *   force, `AGG` value, aggression multiplier, jitter, defender rating,
+   *   margin and `HELD`/`FELL` — plus the attacked hex's record aggression
+   *   delta (`from → to (±n)`) when one exists, and no delta line when it does
+   *   not.
+   * - Incoming (green) text copies the model's `incomingArrows` preview —
+   *   force, origin id, origin aggression, attack strength vs defender rating,
+   *   margin and `HOLDS`/`FALLS`.
+   */
+  describe('arrow tooltips and pointer safety (AH-0MXCJEV0H001R2GA)', () => {
+    /** The interactive hover-only object a drawn arrow exposes. */
+    interface TooltipHitArea {
+      emit(event: string, ...args: unknown[]): unknown;
+      listenerCount?(event: string): number;
+    }
+
+    /** One drawn arrow, as the tooltip view contract publishes it. */
+    interface TooltipArrow {
+      readonly key: string;
+      readonly hexId: string;
+      readonly attackerOriginId: string;
+      readonly from: { readonly x: number; readonly y: number };
+      readonly to: { readonly x: number; readonly y: number };
+      readonly hitArea: TooltipHitArea;
+    }
+
+    /** The view/scene seams this item pins (not shipped on pre-change HEAD). */
+    interface TooltipView {
+      getTooltipText(): string;
+      isTooltipVisible(): boolean;
+    }
+
+    /** The model's incoming-arrow list (pinned by the sibling model item). */
+    interface IncomingArrowModel {
+      readonly incomingArrows?: readonly {
+        readonly key: string;
+        readonly hexId: string;
+        readonly attackerOriginId: string;
+        readonly force: number;
+        readonly originAggression: number;
+        readonly attackStrength: number;
+        readonly defenderRating: number;
+        readonly margin: number;
+        readonly outcome: 'held' | 'fell';
+      }[];
+    }
+
+    const drawnArrows = (scene: HexMapScene): readonly TooltipArrow[] =>
+      scene.getArrows() as unknown as readonly TooltipArrow[];
+
+    const tooltipView = (scene: HexMapScene): TooltipView =>
+      scene as unknown as TooltipView;
+
+    /** Every visible text object carrying `value` (the tooltip's own text). */
+    function visibleTextsWith(
+      scene: Phaser.Scene,
+      value: string,
+    ): Phaser.GameObjects.Text[] {
+      return scene.children.list.filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text &&
+          child.visible &&
+          child.text === value,
+      );
+    }
+
+    /**
+     * A ring-1 payload with a held, defended hex under a queued attack: the
+     * shipped model publishes an incoming (green) arrow from the target's
+     * natural unheld neighbour.
+     */
+    function incomingArrowPayload(): HangarWarPayload {
+      const payload = ringPayload(1);
+      for (const hex of payload.ring.hexes) hex.aggression = 0;
+      const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+      target.held = true;
+      target.bossDefeated = true;
+      target.aggression = 3;
+      target.defender = {
+        hullId: 'hull-1',
+        defenceRating: 20,
+        bankedMinerals: 0,
+      };
+      const origin = attackingNeighbour(target, payload.ring.hexes);
+      if (!origin) throw new Error('no unheld neighbour for the queue');
+      origin.aggression = 9;
+      payload.pendingAttacks = [{ hexId: target.id, force: 5 }];
+      return payload;
+    }
+
+    /** A ring-2 payload with every hex held, so the outermost tiles are drawn. */
+    function edgePayload(): HangarWarPayload {
+      const payload = ringPayload(2);
+      for (const hex of payload.ring.hexes) {
+        hex.held = true;
+        hex.bossDefeated = true;
+        hex.defender = {
+          hullId: 'hull-1',
+          defenceRating: 5,
+          bankedMinerals: 0,
+        };
+      }
+      return payload;
+    }
+
+    /** A record attacking the ring's rightmost and bottom-most tiles. */
+    function edgeRecord(payload: HangarWarPayload): FrontierTickRecord {
+      const attack = (targetId: string, originId: string) => {
+        const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+        const origin = payload.ring.hexes.find((hex) => hex.id === originId)!;
+        return recordAttack({
+          hexId: target.id,
+          attackerOriginId: origin.id,
+          attackerOrigin: { q: origin.q, r: origin.r },
+        });
+      };
+      return attackRecord({
+        attacks: [
+          attack('hex-r2-12', 'hex-r2-11'),
+          attack('hex-r2-7', 'hex-r2-9'),
+        ],
+      });
+    }
+
+    it.fails(
+      "shows a resolved arrow's own numbers and its aggression delta in a hover tooltip",
+      async () => {
+        const payload = attackPayload();
+        const delta = { hexId: 'hex-held', from: 3, to: 1, delta: -2 };
+        const record = attackRecord({ deltas: [delta] });
+        const scene = await bootMap({ payload, record, storage: null });
+        const row = buildDefenceReport(payload, record).rows[0];
+        const arrow = drawnArrows(scene).find(
+          (entry) => entry.key === `arrow:${row.hexId}`,
+        );
+        expect(arrow, 'no drawn arrow for the attacked hex').toBeDefined();
+
+        const view = tooltipView(scene);
+        expect(view.isTooltipVisible()).toBe(false);
+        arrow!.hitArea.emit('pointerover');
+
+        expect(view.isTooltipVisible()).toBe(true);
+        const text = view.getTooltipText();
+        // Every figure is the report row's own value (no re-derivation):
+        // `atk 4 × AGG 3 (145%, jitter +6%) = 6 vs bot 2` and `margin -4`.
+        expect(text).toContain(`atk ${row.attackingForce}`);
+        expect(text).toContain(`AGG ${row.aggression}`);
+        expect(text).toContain(`${row.aggressionMultiplierPercent}%`);
+        expect(text).toContain(
+          `${row.jitterPercent > 0 ? '+' : ''}${row.jitterPercent}%`,
+        );
+        expect(text).toContain(`bot ${row.defenderRating}`);
+        expect(text).toContain(`margin ${row.margin}`);
+        expect(text).toContain('FELL');
+        // The record's own delta (`from → to (±n)`).
+        expect(text).toMatch(
+          new RegExp(`${delta.from}\\s*→\\s*${delta.to}`),
+        );
+        expect(text).toContain(`${delta.delta}`);
+
+        // Pointer-out hides the tooltip.
+        arrow!.hitArea.emit('pointerout');
+        expect(view.isTooltipVisible()).toBe(false);
+      },
+    );
+
+    it.fails(
+      'omits the aggression-change line when the record carries no delta for the arrow',
+      async () => {
+        const payload = attackPayload();
+        const record = attackRecord({ deltas: [] });
+        const scene = await bootMap({ payload, record, storage: null });
+        const row = buildDefenceReport(payload, record).rows[0];
+        const arrow = drawnArrows(scene).find(
+          (entry) => entry.key === `arrow:${row.hexId}`,
+        );
+        expect(arrow).toBeDefined();
+
+        const view = tooltipView(scene);
+        arrow!.hitArea.emit('pointerover');
+        const text = view.getTooltipText();
+
+        // The row's own arithmetic is still shown…
+        expect(text).toContain(`atk ${row.attackingForce}`);
+        expect(text).toContain(`AGG ${row.aggression}`);
+        // …but no aggression transition is invented.
+        expect(text).not.toMatch(/\d+\s*→\s*\d+/);
+      },
+    );
+
+    it.fails(
+      "shows an incoming arrow's own preview numbers in a hover tooltip",
+      async () => {
+        const payload = incomingArrowPayload();
+        const scene = await bootMap({ payload, storage: null });
+        const model = scene.getModel() as unknown as IncomingArrowModel;
+        const incoming = model.incomingArrows?.[0];
+        expect(incoming, 'the model publishes no incoming arrow').toBeDefined();
+        const arrow = drawnArrows(scene).find(
+          (entry) => entry.key === incoming!.key,
+        );
+        expect(arrow, 'no drawn arrow for the incoming attack').toBeDefined();
+
+        const view = tooltipView(scene);
+        arrow!.hitArea.emit('pointerover');
+        expect(view.isTooltipVisible()).toBe(true);
+        const text = view.getTooltipText();
+
+        // Every figure is the incoming descriptor's own value.
+        expect(text).toMatch(
+          new RegExp(`(?:force|atk)\\s*:?\\s*${incoming!.force}\\b`, 'i'),
+        );
+        expect(text).toContain(incoming!.attackerOriginId);
+        expect(text).toMatch(
+          new RegExp(`AGG\\s*${incoming!.originAggression}\\b`),
+        );
+        expect(text).toMatch(
+          new RegExp(
+            `\\b${incoming!.attackStrength}\\b[^\\n]*\\b${incoming!.defenderRating}\\b`,
+          ),
+        );
+        expect(text).toContain(
+          incoming!.outcome === 'held' ? 'HOLDS' : 'FALLS',
+        );
+        expect(text).toMatch(
+          new RegExp(`margin\\s*:?\\s*\\+?${incoming!.margin}\\b`),
+        );
+
+        arrow!.hitArea.emit('pointerout');
+        expect(view.isTooltipVisible()).toBe(false);
+      },
+    );
+
+    it.fails(
+      'keeps the tooltip inside the 960x540 frame when an arrow sits at the map edge',
+      async () => {
+        const payload = edgePayload();
+        const scene = await bootMap({
+          payload,
+          record: edgeRecord(payload),
+          storage: null,
+        });
+        const arrows = drawnArrows(scene);
+        expect(arrows.length).toBeGreaterThan(0);
+        const view = tooltipView(scene);
+
+        let sawEdgeArrow = false;
+        for (const arrow of arrows) {
+          arrow.hitArea.emit('pointerover');
+          expect(view.isTooltipVisible()).toBe(true);
+          const text = view.getTooltipText();
+          const tooltipTexts = visibleTextsWith(scene, text);
+          expect(tooltipTexts.length).toBeGreaterThan(0);
+          for (const tooltip of tooltipTexts) {
+            const bounds = tooltip.getBounds();
+            expect(bounds.x, 'tooltip escapes the left edge').toBeGreaterThanOrEqual(0);
+            expect(bounds.y, 'tooltip escapes the top edge').toBeGreaterThanOrEqual(0);
+            expect(
+              bounds.right,
+              'tooltip escapes the right edge',
+            ).toBeLessThanOrEqual(GAME_WIDTH);
+            expect(
+              bounds.bottom,
+              'tooltip escapes the bottom edge',
+            ).toBeLessThanOrEqual(GAME_HEIGHT);
+          }
+          // The arrow really does sit at the map's edge (right or bottom).
+          if (
+            arrow.to.x > 600 ||
+            arrow.to.y > 380 ||
+            arrow.from.x > 600 ||
+            arrow.from.y > 380
+          ) {
+            sawEdgeArrow = true;
+          }
+          arrow.hitArea.emit('pointerout');
+        }
+        expect(sawEdgeArrow, 'no arrow at the map edge was hovered').toBe(
+          true,
+        );
+      },
+    );
+
+    it.fails(
+      'keeps the arrow hit area hover-only so a tile click still activates the tile',
+      async () => {
+        const payload = attackPayload();
+        const record = attackRecord();
+        const scene = await bootMap({ payload, record, storage: null });
+        const arrow = drawnArrows(scene).find(
+          (entry) => entry.key === 'arrow:hex-held',
+        );
+        expect(arrow, 'no drawn arrow for hex-held').toBeDefined();
+
+        // Hover-only: the hit area registers no click handler…
+        expect(arrow!.hitArea.listenerCount?.('pointerdown') ?? 0).toBe(0);
+        // …so a pointer-down on the arrow activates nothing.
+        arrow!.hitArea.emit('pointerdown');
+        await advanceGame(booted!.game, 350);
+        expect(booted!.game.scene.isActive(HANGAR_SCENE_KEY)).toBe(false);
+        expect(booted!.game.scene.isActive('PlayScene')).toBe(false);
+
+        // A click on the tile the arrow points at still deploys/inspects it.
+        const row = scene
+          .getRows()
+          .find((entry) => entry.key === 'hex:hex-held')!;
+        row.text.emit('pointerdown');
+        await advanceGame(booted!.game, 350);
+        expect(booted!.game.scene.isActive(HANGAR_SCENE_KEY)).toBe(true);
+        const hangar = booted!.game.scene.getScene(
+          HANGAR_SCENE_KEY,
+        ) as HangarScene;
+        expect(hangar.getModel().deployRow.hexId).toBe('hex-held');
+      },
+    );
+  });
+
+  /**
    * The ~1px hex gap (AH-0MWPO52IE008DDO2).
    *
    * Adjacent hexes are drawn edge-to-edge, so a 2px border on the shared

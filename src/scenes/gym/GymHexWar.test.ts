@@ -2428,3 +2428,109 @@ describe('GymHexWar — two-tone attack arrows and legend key (AH-0MXCJEU90001Z9
     },
   );
 });
+
+describe('GymHexWar — arrow tooltips (AH-0MXCJEV0H001R2GA)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHexWar(data?: object): Promise<GymHexWar> {
+    booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
+    stepGameUntil(
+      booted.game,
+      'GymHexWar renders its map model',
+      () =>
+        (booted!.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar)
+          .getMapModel() !== null,
+    );
+    await advanceGame(booted.game, 50);
+    return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+  }
+
+  afterAll(() => {
+    // The file-level `reuse.dispose()` owns the shared game shell.
+    booted = null;
+  });
+
+  /** The interactive hover-only object a drawn arrow exposes. */
+  interface TooltipHitArea {
+    emit(event: string, ...args: unknown[]): unknown;
+  }
+
+  /** One drawn arrow, as the tooltip view contract publishes it. */
+  interface TooltipArrow {
+    readonly key: string;
+    readonly hexId: string;
+    readonly hitArea: TooltipHitArea;
+  }
+
+  /** The gym's read-only tooltip seams (not shipped on pre-change HEAD). */
+  interface TooltipGym {
+    getTooltipText(): string;
+    isTooltipVisible(): boolean;
+  }
+
+  const drawnArrows = (scene: GymHexWar): readonly TooltipArrow[] =>
+    scene.getMapArrows() as unknown as readonly TooltipArrow[];
+
+  const tooltipGym = (scene: GymHexWar): TooltipGym =>
+    scene as unknown as TooltipGym;
+
+  /**
+   * A ring-1 payload with a held, defended hex under a queued attack: the
+   * shipped tick resolves the queued attack, so the gym draws the red arrow the
+   * shared renderer's tooltip describes.
+   */
+  function tooltipPayload(): HangarWarPayload {
+    const payload = sixHexPayload();
+    for (const hex of payload.ring.hexes) hex.aggression = 0;
+    const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+    target.held = true;
+    target.bossDefeated = true;
+    target.aggression = 3;
+    target.defender = {
+      hullId: 'hull-1',
+      defenceRating: 20,
+      bankedMinerals: 0,
+    };
+    const origin = attackingNeighbour(target, payload.ring.hexes);
+    if (!origin) throw new Error('no unheld neighbour for the queue');
+    origin.aggression = 9;
+    payload.pendingAttacks = [{ hexId: target.id, force: 5 }];
+    return payload;
+  }
+
+  it.fails(
+    'shows the same resolved arrow tooltip figures on the read-only gym render',
+    async () => {
+      const scene = await bootHexWar({ payload: tooltipPayload() });
+      const model = scene.getMapModel()!;
+      expect(model.attackDetails.size).toBeGreaterThan(0);
+
+      const arrows = drawnArrows(scene);
+      // The shipped tick draws the resolved (red) arrow on the shared renderer.
+      const resolved = arrows.find((arrow) => arrow.key.startsWith('arrow:'));
+      expect(resolved, 'the gym draws no resolved arrow').toBeDefined();
+      const detail = model.attackDetails.get(resolved!.hexId);
+      expect(detail, 'no report row for the gym arrow').toBeDefined();
+
+      resolved!.hitArea.emit('pointerover');
+      const gym = tooltipGym(scene);
+      expect(gym.isTooltipVisible()).toBe(true);
+      const text = gym.getTooltipText();
+
+      // The same publisher figures the game's tooltip shows — no gym copy.
+      expect(text).toContain(`atk ${detail!.attackingForce}`);
+      expect(text).toContain(`AGG ${detail!.aggression}`);
+      expect(text).toContain(`${detail!.aggressionMultiplierPercent}%`);
+      expect(text).toContain(`bot ${detail!.defenderRating}`);
+      expect(text).toContain(`margin ${detail!.margin}`);
+      expect(text).toContain(detail!.outcome === 'held' ? 'HELD' : 'FELL');
+
+      // Pointer-out hides it, and the render is read-only by construction.
+      resolved!.hitArea.emit('pointerout');
+      expect(gym.isTooltipVisible()).toBe(false);
+      expect(scene.getMapRows().every((row) => !row.actionable)).toBe(true);
+      expect(scene.isUpgradeVisible()).toBe(false);
+    },
+  );
+});
