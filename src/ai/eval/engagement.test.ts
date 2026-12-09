@@ -300,11 +300,13 @@ describe('engagement measurement is observation only', () => {
  */
 describe('shipped-preset skirmish engagement (AH-0MX8QSRT8000GPL8)', () => {
   // Producer-agreed targets: engaged share measured over ticks with an enemy
-  // **inside the weapon's reach** (the fair "it could shoot now" window), and
-  // a lowered hit-rate floor (95 % is unreachable while the fixed-forward gun
-  // sprays on every beat; the fire-discipline gate is what makes it honest).
+  // **inside the weapon's reach** (the fair "it could shoot now" window), and a
+  // lowered hit-rate floor. Firing stays "like a player" — the bot shoots on
+  // the continuous beat and is not gated on alignment — so a large share of
+  // shots is expected to leave while the nose is travelling; 15 % is the
+  // recorded floor for that posture.
   const ENGAGED_SHARE_IN_REACH_TARGET = 0.85;
-  const HIT_RATE_TARGET = 0.6;
+  const HIT_RATE_TARGET = 0.15;
 
   const control = runShippedSkirmishEngagement({ aimLock: false });
   const shipped = runShippedSkirmishEngagement();
@@ -332,11 +334,11 @@ describe('shipped-preset skirmish engagement (AH-0MX8QSRT8000GPL8)', () => {
     );
   });
 
-  it('meets the lowered hit-rate target and never fires at nothing', () => {
+  it('meets the lowered hit-rate target with fire-like-a-player kept on', () => {
     expect(shipped.pooled.hitRate).toBeGreaterThanOrEqual(HIT_RATE_TARGET);
-    // Fire discipline (shipped on): every shot leaves with a live body on the
-    // line, so a shot at nothing is a guard failure, not a statistic.
-    expect(shipped.pooled.shotsAtNothing).toBe(0);
+    // Fire-like-a-player is deliberate: the bot fires on the shared beat, so
+    // shots at nothing are the expected posture, not a regression.
+    expect(shipped.pooled.shotsAtNothing).toBeGreaterThan(0);
     expect(shipped.pooled.playerDeaths).toBeLessThanOrEqual(
       control.pooled.playerDeaths,
     );

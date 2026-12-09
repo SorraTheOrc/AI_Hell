@@ -1742,11 +1742,16 @@ the range cannot be aiming at an enemy yet:
 | target | value |
 |---|---|
 | engaged share, over ticks with an enemy inside weapon reach | **≥ 85 %** |
-| hit rate (lowered from 95 %, which the fixed-forward gun cannot reach) | **≥ 60 %** |
-| shots at nothing | **0** (fire discipline on) |
+| hit rate (lowered from 95 %, which the fixed-forward gun cannot reach) | **≥ 15 %** |
 
-The posture that meets them is a small package, all gated so the compiled
-defaults (and every recorded fixture) stay byte-identical:
+**Fire-like-a-player is kept.** The bot still fires on the shared beat whether
+or not the nose is aligned (`fireDisciplineEnabled` stays off), so most shots
+leave while the hull is turning and a large share lands nowhere. The hit-rate
+target is lowered to reflect that posture; gating fire on alignment was
+explicitly rejected by the producer.
+
+The posture that meets the engaged-share target is a small package, all gated
+so the compiled defaults (and every recorded fixture) stay byte-identical:
 
 - **`aimLockEnabled`** — an aim plan's bearing **is** the weapon axis: the
   intent bearing is exactly the aim objective instead of the safety fan's
@@ -1765,25 +1770,23 @@ defaults (and every recorded fixture) stay byte-identical:
   rather than on the 260 ms reaction cadence (a target change otherwise leaves
   the guns on the *previous* target), and a reverse/brake press never rotates
   the nose 180° away to line up a reverse run.
-- **`survivalUrgencyHorizon: 0.5`** and **`fireDisciplineEnabled: true`** in the
-  shipped preset — evade only what is genuinely about to hit, and fire only
-  when a live body is on the line (the 95 % hit target is unreachable while the
-  gun sprays every beat; the gate makes every shot count).
+- **`survivalUrgencyHorizon: 0.4`** in the shipped preset — evade only what is
+  genuinely about to hit, so the aim posture is not broken by loose fire.
 
 **The measured effect** (`runShippedSkirmishEngagement()`, seeds 1/7/42,
 1 800 ticks at 60 Hz, live governor context):
 
 | pooled metric | aim posture off | shipped | target |
 |---|---|---|---|
-| engaged share, enemy in weapon reach | 13.41 % | **85.81 %** | ≥ 85 % |
-| strict engaged share (any enemy alive) | 12.67 % | **53.40 %** | — |
-| hit rate | 66.67 % (27 shots) | **61.22 %** (49 shots) | ≥ 60 % |
-| shots at nothing | 0 | **0** | 0 |
-| hull strikes / deaths | 0 / 0 | 1 / 0 | — |
+| engaged share, enemy in weapon reach | 10.74 % | **87.33 %** | ≥ 85 % |
+| strict engaged share (any enemy alive) | 10.04 % | **56.36 %** | — |
+| hit rate (fire-like-a-player) | 8.65 % | **18.23 %** | ≥ 15 % |
+| shots at nothing | 198 | 169 | — (fire on the beat) |
+| hull strikes / deaths | 0 / 0 | 3 / 0 | — |
 
 The guard (`engagement.test.ts`) reproduces the control arm exactly and asserts
-the two producer targets plus zero shots at nothing, so a later change cannot
-quietly take the guns off the target again.
+the two producer targets, so a later change cannot quietly take the guns off
+the target again.
 
 **Metric fix that made this measurable.** The engagement trace's
 `enemyReachable` counted **asteroids** as enemies, inflating the denominator
@@ -1791,9 +1794,10 @@ with ticks that had no enemy at all; it now excludes them, and a new
 `enemyInReach` sample/`engagedShareInReach` fold supplies the agreed
 denominator.
 
-**What is not attempted.** A fixed-forward gun cannot aim while dodging, and
-the 95 % hit rate was rejected by the producer in favour of the lowered floor;
-an independent turret is explicitly out of scope.
+**What is not attempted.** A fixed-forward gun cannot aim while dodging, and an
+independent turret is explicitly out of scope. Fire discipline (fire only when
+aligned) is deliberately not enabled: the demo bot must fire on the player's
+rhythm.
 
 ## 10. Testing
 

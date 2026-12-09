@@ -44,7 +44,7 @@
           "hazardClassHorizonScale.roamer": 1,
           "assumedBulletSpeed": 200,
           "frictionDeceleration": 75,
-          "survivalUrgencyHorizon": 0.5,
+          "survivalUrgencyHorizon": 0.4,
           "aimLeadAlignSeconds": 0.25,
           "aimLeadIterations": 6,
           "reverseImminentOvershootGap": 186,
@@ -84,7 +84,7 @@
           "aimLockEnabled": true,
           "engagementPriorityEnabled": true,
           "lifecyclePatrolEnabled": true,
-          "fireDisciplineEnabled": true
+          "fireDisciplineEnabled": false
         },
         "human": {
           "reactionTimeMs": 260,

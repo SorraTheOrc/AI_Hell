@@ -371,16 +371,15 @@ describe('GymBotTuning — AI bot tuning gym (AH-0MV4D7LAD009XYR0)', () => {
   it('AC2/AC3 — the fire-discipline toggle drives the applied tunables (AH-0MX5DHSYB004ZYXR)', async () => {
     const scene = await bootTuning({ seed: 7 });
 
-    // The shipped Default now gates fire on a live body on the line
-    // (AH-0MX8QSRT8000GPL8).
+    // The shipped default is off: the bot fires like a player.
     const initial = scene.getAppliedBotTunables();
-    expect(initial.fireDisciplineEnabled).toBe(true);
+    expect(initial.fireDisciplineEnabled).toBe(false);
 
     const toggle = document.querySelector<HTMLInputElement>(
       `input[${BOT_TUNING_TOGGLE_ATTR}="fireDisciplineEnabled"]`,
     );
     expect(toggle, 'the gym must surface a fire-discipline toggle').not.toBeNull();
-    expect(toggle!.checked).toBe(true);
+    expect(toggle!.checked).toBe(false);
 
     // Switching it on restores the 2026-11-25 discipline in the live brain.
     toggle!.checked = true;

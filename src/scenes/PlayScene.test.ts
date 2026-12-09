@@ -6188,14 +6188,14 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
       expect(scene.isDemoMode()).toBe(false);
     });
 
-    it('AC2 — the demo bot reads the fire-discipline field; the shipped Default is on (AH-0MX8QSRT8000GPL8)', async () => {
+    it('AC2 — the demo bot reads the fire-discipline field; the shipped Default is off (AH-0MX5DHSYB004ZYXR)', async () => {
       resetBotTuningStore();
       const scene = await bootDemoGame();
       scene.scene.start('PlayScene', { demo: true });
       await advanceGame(scene.game, 50);
       expect(scene.isDemoMode()).toBe(true);
-      // Shipped Default: on -> fire only with a live body on the line.
-      expect(scene.isDemoFireDisciplineEnabled()).toBe(true);
+      // Shipped Default: off -> fire like a player holding the trigger.
+      expect(scene.isDemoFireDisciplineEnabled()).toBe(false);
 
       // Saving a preset with the field on makes the next demo run apply it.
       const values = coerceTuningValues(getCurrentBotTuningConfig().values);
