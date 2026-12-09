@@ -297,6 +297,11 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
     play.setDemoMode(true);
     const governor = (play as unknown as { botGovernor: BotInputGovernor })
       .botGovernor;
+    // Aim intents re-sample every tick when aim tracking is on
+    // (AH-0MX8QSRT8000GPL8); this AC is about the *held* course, so the
+    // cadence is measured with aim tracking off.
+    (governor as unknown as { tunables: { aimTrackingEnabled: boolean } })
+      .tunables.aimTrackingEnabled = false;
     const steering = (): unknown => {
       const {
         thrust: _thrust,

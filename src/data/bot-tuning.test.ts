@@ -463,20 +463,21 @@ describe('oscillation-damping knobs in the bundled baseline (AH-0MWT4BBYO0085CN8
 });
 
 describe('fire-discipline tuning field (AH-0MX5DHSYB004ZYXR)', () => {
-  it('ships the discipline off in every preset (fire like a player)', () => {
-    // Export coerces every preset fully, so the resolved field must be a
-    // defined boolean for all of them, and it must be off (the shipped
-    // default) in all of them.
+  it('ships the discipline on for the Default demo preset (AH-0MX8QSRT8000GPL8)', () => {
+    // The producer lowered the hit-rate target rather than accept a bot that
+    // sprays every beat, so the shipped Default preset now fires only when a
+    // live body is on the line. Every other preset keeps the fire-like-a-player
+    // default until it is explicitly retuned.
     const exported = parseBotTuningStateBlob(freshExportBlob());
     expect(exported).not.toBeNull();
     for (const config of exported!.configs) {
       expect(
         config.values.competent.fireDisciplineEnabled,
-        `${config.name} must ship the fire discipline off`,
-      ).toBe(false);
+        `${config.name} fire-discipline field`,
+      ).toBe(config.name === DEFAULT_BOT_TUNING_NAME);
     }
 
-    // The committed Default baseline authors the field explicitly as false.
+    // The committed Default baseline authors the field explicitly as true.
     const committedDefault = rawConfigs().find(
       (config) => config.name === DEFAULT_BOT_TUNING_NAME,
     )!;
@@ -484,7 +485,7 @@ describe('fire-discipline tuning field (AH-0MX5DHSYB004ZYXR)', () => {
       (committedDefault.values as { competent: Record<string, unknown> }).competent[
         'fireDisciplineEnabled'
       ],
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('falls absent field back to off (corrupt-safe for older stores)', () => {

@@ -101,25 +101,29 @@ describe('planSteering aim lock (AH-0MX8QSRT8000GPL8)', () => {
     expect(deflected.x).toBeLessThan(0.99);
   });
 
-  it('still runs the ordinary fan when a driving aim bearing is genuinely unsafe', () => {
+  it('keeps the aim bearing even when it is unsafe: the survive goal owns dodging', () => {
+    // With the aim lock on the weapon axis is authoritative; the fan no longer
+    // takes the guns off a target because a hazard is in front of it. Dodging
+    // is the `survive` goal's job (it pre-empts engagement with a non-aim
+    // intent), not a silent consequence of the travel planner.
     const snapshot = makeSnapshot({
       player: PLAYER,
       enemies: [enemy(520, 270, 'scout')],
     });
     const world = buildBotWorld(snapshot);
     const objective = { x: 1, y: 0 };
-    const options: SteerPlanOptions = {
+    expect(
+      evaluateDirection(objective.x, objective.y, world, T).safe,
+    ).toBe(false);
+
+    const intent = planSteering(objective, world, T, {
       thrust: true,
       longTravel: false,
       aim: true,
       aimLock: true,
       exemptHazards: [{ x: 520, y: 270 }],
-    };
-
-    const intent = planSteering(objective, world, T, options);
-    const fan = chooseSteeringDirection(objective, world, T, options.exemptHazards);
-    expect(direction(intent).x).toBeCloseTo(fan.x, 10);
-    expect(direction(intent).y).toBeCloseTo(fan.y, 10);
+    });
+    expect(direction(intent)).toEqual(objective);
   });
 
   it('is a no-op with the lock off, for hold and driving plans alike', () => {

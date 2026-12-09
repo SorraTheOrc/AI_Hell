@@ -44,7 +44,7 @@
           "hazardClassHorizonScale.roamer": 1,
           "assumedBulletSpeed": 200,
           "frictionDeceleration": 75,
-          "survivalUrgencyHorizon": 0.9,
+          "survivalUrgencyHorizon": 0.5,
           "aimLeadAlignSeconds": 0.25,
           "aimLeadIterations": 6,
           "reverseImminentOvershootGap": 186,
@@ -82,8 +82,9 @@
           "holdFireLineRadiusPx": 14,
           "engagementPostureEnabled": true,
           "aimLockEnabled": true,
+          "engagementPriorityEnabled": true,
           "lifecyclePatrolEnabled": true,
-          "fireDisciplineEnabled": false
+          "fireDisciplineEnabled": true
         },
         "human": {
           "reactionTimeMs": 260,
@@ -92,6 +93,7 @@
           "turnHysteresisRad": 0.25,
           "turnPressMinMs": 30,
           "aimDampingEnabled": true,
+          "aimTrackingEnabled": true,
           "aimTurnHoldMs": 300,
           "skill": 1,
           "maxAimErrorRad": 0.07,

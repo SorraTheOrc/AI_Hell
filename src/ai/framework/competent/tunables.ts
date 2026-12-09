@@ -523,6 +523,19 @@ export interface CompetentBotTunables {
    * the game, the promo capture and every gym hold the firing line.
    */
   aimLockEnabled: boolean;
+  /**
+   * Whether an enemy on screen is the **undivertable** primary
+   * (AH-0MX8QSRT8000GPL8): while `engage-enemy` is valid, a mineral, power-up
+   * or asteroid secondary may not interrupt it. The producer's target is that
+   * the demo bot is aiming at an enemy on the overwhelming majority of the
+   * ticks an enemy is on screen; a payoff-gated diversion is by definition a
+   * tick spent not shooting, so the fight wins until the screen is clear of
+   * enemies (collection then resumes on the leftover pickups).
+   *
+   * Off in the compiled factory defaults so every pre-change fixture stays
+   * byte-identical; the shipped `Default` preset turns it on.
+   */
+  engagementPriorityEnabled: boolean;
 
   // ── Hold-station posture (AH-0MWW2PFU8001J0PM · RAC2–RAC4) ───────
   /**
@@ -773,6 +786,7 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   // byte-identical; the shipped `Default` preset holds the firing line on the
   // committed target (AH-0MX8QSRT8000GPL8 audit rejection).
   aimLockEnabled: false,
+  engagementPriorityEnabled: false,
 
   // Off in the compiled defaults so every pre-change measurement stays
   // byte-identical; the shipped `Default` preset enables the posture

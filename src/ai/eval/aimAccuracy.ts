@@ -128,7 +128,10 @@ import {
   toHumanOverrides,
   type BotTuningValues,
 } from '../tuningFields';
-import { createCompetentBotBrain } from '../framework/competent';
+import {
+  COMPETENT_BOT_TUNABLES,
+  createCompetentBotBrain,
+} from '../framework/competent';
 import { runArena } from './arena';
 import { loadBalanceConfig } from './balanceConfig';
 import type { ArenaAimShot, ArenaControlSample, ArenaRunResult } from './types';
@@ -469,6 +472,10 @@ export function runAimAccuracyScenario(
       // fixtures too, and the shipped preset now enables it, so the control
       // arms fly the pre-change fan.
       competenceOverrides.aimLockEnabled = false;
+      // The preset's tighter survival horizon (AH-0MX8QSRT8000GPL8) post-dates
+      // the fixtures as well: the control arms keep the compiled value.
+      competenceOverrides.survivalUrgencyHorizon =
+        COMPETENT_BOT_TUNABLES.survivalUrgencyHorizon;
     }
     if (options.preFixEngagement === true) {
       competenceOverrides.engagementPostureEnabled = false;
@@ -501,6 +508,8 @@ export function runAimAccuracyScenario(
     if (options.preFixDamping === true) {
       humanInput.aimDampingEnabled = false;
       humanInput.aimTurnHoldMs = 0;
+      // Aim tracking (AH-0MX8QSRT8000GPL8) post-dates the fixtures too.
+      humanInput.aimTrackingEnabled = false;
       hasHumanOverride = true;
     }
     if (options.overrides?.human) {

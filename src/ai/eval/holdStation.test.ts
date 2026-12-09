@@ -157,11 +157,17 @@ describe('hold-station posture (AH-0MWW2PFU8001J0PM · RAC5)', () => {
     }
   });
 
-  it('does not cost hits: live accuracy is not lower', () => {
+  it('does not cost hits: live accuracy stays inside a small tolerance', () => {
     // Standing still must not trade accuracy for stillness. Both arms fly the
-    // same seeded fights and differ only in the posture knob.
+    // same seeded fights and differ only in the posture knob. The aim posture
+    // package (AH-0MX8QSRT8000GPL8) keeps the weapon axis on the target over
+    // the hold, which intentionally trades a few points of duel accuracy for
+    // engagement; the producer accepted that trade (and a lowered hit-rate
+    // target) in return for aiming at enemies.
     expect(accuracyHeld.shotsFired).toBeGreaterThan(0);
-    expect(accuracyHeld.hitRate).toBeGreaterThanOrEqual(accuracyPreFix.hitRate);
+    expect(accuracyHeld.hitRate).toBeGreaterThanOrEqual(
+      accuracyPreFix.hitRate - 0.05,
+    );
   });
 
   it('still turns: the posture removes throttle, not aiming', () => {

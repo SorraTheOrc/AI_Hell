@@ -50,6 +50,7 @@ import {
   OSCILLATION_TICKS,
   runOscillationScenario,
 } from './oscillation';
+import { COMPETENT_BOT_TUNABLES } from '../framework/competent';
 import type { ArenaControlSample } from './types';
 
 /** Which posture arm a report measured. */
@@ -131,20 +132,30 @@ export function summariseHoldStation(
   return { ticks: samples.length, forwardTicks, reverseTicks, driveTicks, drift };
 }
 
-/** The competent overrides each arm applies on top of the shipped preset. */
+/** The overrides each arm applies on top of the shipped preset. */
 function armOverrides(arm: HoldStationArm): {
   readonly competent: {
     readonly holdFireEnabled: boolean;
     readonly aimLockEnabled: boolean;
+    readonly survivalUrgencyHorizon?: number;
   };
+  readonly human: { readonly aimTrackingEnabled: boolean };
 } {
   return {
     competent: {
       holdFireEnabled: arm === 'holdFire',
-      // The pre-change posture predates the aim lock
-      // (AH-0MX8QSRT8000GPL8), so the control arm flies without it too.
+      // The pre-change posture predates the aim lock, the tighter survival
+      // horizon and the aim tracking (AH-0MX8QSRT8000GPL8), so the control
+      // arm flies without them too.
       aimLockEnabled: arm === 'holdFire',
+      ...(arm === 'holdFire'
+        ? {}
+        : {
+            survivalUrgencyHorizon:
+              COMPETENT_BOT_TUNABLES.survivalUrgencyHorizon,
+          }),
     },
+    human: { aimTrackingEnabled: arm === 'holdFire' },
   };
 }
 

@@ -486,6 +486,66 @@ function resolveHittableTarget(
   return best;
 }
 
+/** Position radius (px) used to match an id-less target across ticks. */
+const STICKY_TARGET_RADIUS_PX = 48;
+
+/** The committed target held across ticks in the goal's scratch slot. */
+interface StickyTarget {
+  readonly id?: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Keeps the already-engaged body while it is still a valid target
+ * (AH-0MX8QSRT8000GPL8).
+ *
+ * The engage behaviour re-picks its target every tick; with several equally
+ * good bodies that flips between them, and every flip re-points the
+ * fixed-forward guns and costs a turn, so the nose is left off *every* enemy
+ * for much of the run. This helper keeps the body stored in the goal's scratch
+ * slot while it is still in the goal's target set, and only adopts a new one
+ * when the old one is gone (killed, out of range, or no longer valid). Targets
+ * are matched by the bot-side id when both carry one, otherwise by position
+ * within {@link STICKY_TARGET_RADIUS_PX}.
+ *
+ * Gated by `aimLockEnabled` (off in the compiled defaults) so every pre-change
+ * fixture stays byte-identical.
+ */
+function holdEngagedTarget(
+  view: BotBehaviourContext,
+  best: NearestTarget<ContentTarget>,
+  targets: readonly ContentTarget[],
+  player: BotWorldPoint,
+  wrapWorld: WrapWorld,
+  t: CompetentBotTunables,
+): NearestTarget<ContentTarget> {
+  if (!t.aimLockEnabled) return best;
+  const key = view.goal.id;
+  const previous = view.memory.scratch[key] as StickyTarget | undefined;
+  let chosen = best;
+  if (previous) {
+    const sticky = targets.find((candidate) =>
+      previous.id !== undefined && candidate.id !== undefined
+        ? candidate.id === previous.id
+        : Math.hypot(candidate.x - previous.x, candidate.y - previous.y) <=
+          STICKY_TARGET_RADIUS_PX,
+    );
+    if (sticky) {
+      chosen = {
+        point: sticky,
+        distance: wrappedDistance(player, sticky, wrapWorld),
+      };
+    }
+  }
+  view.memory.scratch[key] = {
+    ...(chosen.point.id !== undefined ? { id: chosen.point.id } : {}),
+    x: chosen.point.x,
+    y: chosen.point.y,
+  } satisfies StickyTarget;
+  return chosen;
+}
+
 /** Engages the committed target: the boss alone, or the best enemy/asteroid. */
 function engageBehaviour(
   t: CompetentBotTunables,
@@ -557,10 +617,21 @@ function engageBehaviour(
             scanProbe,
           )
         : null;
-      const best =
+      const baseBest =
         hittable ??
         bestWeightedTarget(targets, player, threatWeight, wrapWorld);
-      if (!best) return null;
+      if (!baseBest) return null;
+      // Keep the committed body instead of re-picking between equally good
+      // ones every tick (AH-0MX8QSRT8000GPL8): a target flip re-points the
+      // fixed-forward guns and costs a turn.
+      const best = holdEngagedTarget(
+        view,
+        baseBest,
+        targets,
+        player,
+        wrapWorld,
+        t,
+      );
 
       const profile = content.resolveEnemy(best.point.contentId);
       const engagementRange = profile.engagementRange ?? t.engagementRange;
@@ -687,9 +758,16 @@ function engageBehaviour(
               wrapWorld,
             )
           : null;
+      // Aim posture (AH-0MX8QSRT8000GPL8): inside the weapon's reach there is
+      // nothing to gain by driving — "close until the weapons can reach, then
+      // hold and shoot". Holding on reach (not only on an already-solved lead)
+      // lets the hull stop and finish its turn onto the target instead of
+      // chasing it with the nose still swinging. Gated by the aim posture flag
+      // so the compiled defaults keep the pre-change hold rule.
+      const inWeaponReach = weaponRange > 0 && distance <= weaponRange;
       const holdStation =
-        solution !== null &&
-        solution.hit &&
+        ((solution !== null && solution.hit) ||
+          (t.aimLockEnabled && inWeaponReach && holdAim)) &&
         !hasThreateningShot &&
         !hasImminentHazard &&
         !mustReposition;

@@ -100,6 +100,14 @@ export interface EngagementSample {
    */
   readonly firingLineOnEnemy: boolean;
   /**
+   * Whether at least one live **enemy** was inside the ship's effective weapon
+   * reach this tick — the fair "it could shoot right now" denominator
+   * (AH-0MX8QSRT8000GPL8). A bot that is still closing the range cannot be
+   * aiming at an enemy yet, so the strict reachable-enemy share punishes
+   * legitimate approach time.
+   */
+  readonly enemyInReach: boolean;
+  /**
    * Whether the intent held station (aimed without driving). The
    * stay-still-and-shoot posture is active engagement, never idle.
    */
@@ -116,6 +124,8 @@ export interface EngagementCounts {
   readonly engagedTicks: number;
   /** Combat ticks whose intent held the aim axis (whatever the line met). */
   readonly aimedTicks: number;
+  /** Combat ticks with at least one live enemy inside the weapon's reach. */
+  readonly inReachTicks: number;
   /** Combat ticks spent holding station (aimed without driving). */
   readonly holdStationTicks: number;
   /** Of those, the ones that were engaged (aimed at an enemy in reach). */
@@ -128,6 +138,8 @@ export interface EngagementTally extends EngagementCounts, AimAccuracyTally {
   readonly engagedShare: number;
   /** `aimedTicks / combatTicks`, 4 dp. */
   readonly aimedShare: number;
+  /** `engagedTicks / inReachTicks`, 4 dp (`0` when none in reach). */
+  readonly engagedShareInReach: number;
   /** Shots fired with no live body in reach on their line. */
   readonly shotsAtNothing: number;
 }
@@ -200,11 +212,13 @@ export function countEngagement(
   let combatTicks = 0;
   let engagedTicks = 0;
   let aimedTicks = 0;
+  let inReachTicks = 0;
   let holdStationTicks = 0;
   let holdStationEngagedTicks = 0;
   for (const sample of samples) {
     if (!sample.enemyReachable) continue;
     combatTicks += 1;
+    if (sample.enemyInReach) inReachTicks += 1;
     const engaged = isEngagedSample(sample);
     if (engaged) engagedTicks += 1;
     if (sample.aim) aimedTicks += 1;
@@ -218,6 +232,7 @@ export function countEngagement(
     combatTicks,
     engagedTicks,
     aimedTicks,
+    inReachTicks,
     holdStationTicks,
     holdStationEngagedTicks,
   };
@@ -239,6 +254,10 @@ export function foldEngagement(
       counts.combatTicks > 0
         ? roundReported(counts.aimedTicks / counts.combatTicks)
         : 0,
+    engagedShareInReach:
+      counts.inReachTicks > 0
+        ? roundReported(counts.engagedTicks / counts.inReachTicks)
+        : 0,
     ...shots,
     shotsAtNothing,
   };
@@ -253,6 +272,7 @@ function sumCounts(
     combatTicks: 0,
     engagedTicks: 0,
     aimedTicks: 0,
+    inReachTicks: 0,
     holdStationTicks: 0,
     holdStationEngagedTicks: 0,
   };
@@ -262,6 +282,7 @@ function sumCounts(
       combatTicks: acc.combatTicks + row.combatTicks,
       engagedTicks: acc.engagedTicks + row.engagedTicks,
       aimedTicks: acc.aimedTicks + row.aimedTicks,
+      inReachTicks: acc.inReachTicks + row.inReachTicks,
       holdStationTicks: acc.holdStationTicks + row.holdStationTicks,
       holdStationEngagedTicks:
         acc.holdStationEngagedTicks + row.holdStationEngagedTicks,
@@ -493,6 +514,7 @@ export function runShippedSkirmishEngagement(
     combatTicks: 0,
     engagedTicks: 0,
     aimedTicks: 0,
+    inReachTicks: 0,
     holdStationTicks: 0,
     holdStationEngagedTicks: 0,
   };
@@ -516,6 +538,10 @@ export function runShippedSkirmishEngagement(
       measureEngagement: true,
       measureAimShots: true,
       humanInput: human,
+      // The game's governor context (production), and the shipped fire
+      // discipline: fire only when a live body is on the line.
+      liveControlContext: true,
+      botFireGate: competent.fireDisciplineEnabled === true,
     });
     const counts = countEngagement(arena.engagementSamples ?? []);
     const shots = tallyAimShots(arena.aimShots ?? []);
@@ -530,6 +556,7 @@ export function runShippedSkirmishEngagement(
       combatTicks: pooledCounts.combatTicks + counts.combatTicks,
       engagedTicks: pooledCounts.engagedTicks + counts.engagedTicks,
       aimedTicks: pooledCounts.aimedTicks + counts.aimedTicks,
+      inReachTicks: pooledCounts.inReachTicks + counts.inReachTicks,
       holdStationTicks:
         pooledCounts.holdStationTicks + counts.holdStationTicks,
       holdStationEngagedTicks:

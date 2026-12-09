@@ -2961,11 +2961,27 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
         targets: world.hostiles,
         world: { width, height },
       });
+      // The fair "it could shoot right now" denominator
+      // (AH-0MX8QSRT8000GPL8): at least one live enemy inside the effective
+      // weapon reach on the torus. Asteroids are obstacles, not combat targets.
+      const enemyInReach = world.hostiles.some((hostile) => {
+        if (!hostile.alive || hostile.isAsteroid) return false;
+        const dx = wrappedAxisDelta(world.player.x, hostile.x, width);
+        const dy = wrappedAxisDelta(world.player.y, hostile.y, height);
+        const reach =
+          botFireRange > 0
+            ? botFireRange + (hostile.radius ?? 0)
+            : Number.POSITIVE_INFINITY;
+        return Math.hypot(dx, dy) <= reach;
+      });
       engagementSamples.push({
         committedGoalId: readCommittedGoalId(policy),
         aim: intent.aim === true,
-        enemyReachable: world.hostiles.some((hostile) => hostile.alive),
+        enemyReachable: world.hostiles.some(
+          (hostile) => hostile.alive && !hostile.isAsteroid,
+        ),
         firingLineOnEnemy,
+        enemyInReach,
         holdStation: holdsStationIntent(intent),
       });
     }

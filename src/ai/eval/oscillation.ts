@@ -51,6 +51,7 @@ import { BotInputGovernor, type BotHumanInputTunables } from '../botHumanLike';
 import { createCompetentBotBrain } from '../framework/competent';
 import { COMPETENT_BOT_CONTENT } from '../framework/competent/content';
 import type { CompetentBotTunables } from '../framework/competent/tunables';
+import { COMPETENT_BOT_TUNABLES } from '../framework/competent';
 import { toCompetentOverrides, toHumanOverrides } from '../tuningFields';
 import { AsteroidsModel, type AsteroidsInput } from '../../utils/movementModel';
 import {
@@ -215,6 +216,10 @@ function armTunables(
     // without that too.
     competent.holdFireEnabled = false;
     competent.aimLockEnabled = false;
+    // The preset's tighter survival horizon and aim tracking
+    // (AH-0MX8QSRT8000GPL8) post-date the fixture too.
+    competent.survivalUrgencyHorizon = COMPETENT_BOT_TUNABLES.survivalUrgencyHorizon;
+    human.aimTrackingEnabled = false;
     human.aimDampingEnabled = false;
     human.aimTurnHoldMs = 0;
   }

@@ -1062,60 +1062,7 @@ export function chooseSteeringDirection(
   return objectiveUnit ?? { x: 0, y: 0 };
 }
 
-/**
- * Resolves a **driving aim** plan's bearing (AH-0MX8QSRT8000GPL8 audit
- * rejection).
- *
- * The guns are fixed forward, so an aim plan's bearing is the weapon axis. The
- * ordinary fan ({@link chooseSteeringDirection}) scores every safe bearing as
- * `progressWeight × progress + clearanceWeight × clearance`, which can hand the
- * nose to a bearing 40–80° off the target purely because it offers more
- * clearance, and rejects any bearing a hazard is predicted to cross. Both
- * silently take the guns off the enemy the bot committed to shoot: on the
- * shipped configuration the committed goal reads `engage-enemy` with `aim` set
- * on ~99 % of ticks while the firing line meets an enemy on ~8 % of them.
- *
- * This resolver keeps the objective bearing whenever it is safe under the
- * ordinary hazard/incoming-fire test, so the soft clearance preference never
- * outvotes the aim; when the bearing is genuinely unsafe the ordinary fan still
- * runs, so a real path-around still happens.
- *
- * The **hold-station** posture deliberately does not use this resolver: on the
- * recorded per-class accuracy matrix, locking a held aim onto the solved lead
- * point cost diver/patroller hits (the lead solve and the path-around interact
- * there). See docs/BOT_FRAMEWORK.md §9.21.
- *
- * @param objectiveUnit — the aim bearing (unit vector).
- * @param world — the derived world view.
- * @param t — competent tunables.
- * @param exemptHazards — the engagement target's predictive exemption.
- * @param derived — optional pre-built per-tick geometry.
- */
-export function chooseAimDirection(
-  objectiveUnit: BotWorldPoint,
-  world: BotWorld,
-  t: CompetentBotTunables,
-  exemptHazards: readonly HazardExemption[] | undefined,
-  derived?: SteeringDerived,
-): BotWorldPoint {
-  const geometry = derived ?? buildSteeringDerived(world, t);
-  const direct = evaluateDirection(
-    objectiveUnit.x,
-    objectiveUnit.y,
-    world,
-    t,
-    exemptHazards,
-    geometry,
-  );
-  if (direct.safe) return objectiveUnit;
-  return chooseSteeringDirection(
-    objectiveUnit,
-    world,
-    t,
-    exemptHazards,
-    geometry,
-  );
-}
+
 
 /**
  * Forward-model thrust decision (mirrors the legacy AC10 behaviour): the ship
@@ -1247,12 +1194,13 @@ export interface SteerPlanOptions {
    */
   readonly hold?: boolean;
   /**
-   * Whether a **driving aim** plan's bearing is authoritative for the firing
-   * axis (AH-0MX8QSRT8000GPL8 audit rejection). Gated at the call site by
+   * Whether an **aim** plan's bearing is authoritative for the firing axis
+   * (AH-0MX8QSRT8000GPL8 audit rejection). Gated at the call site by
    * `CompetentBotTunables.aimLockEnabled`, so the compiled defaults keep their
-   * pre-change behaviour. When on, {@link aim} is true and the plan is not
-   * holding station, the bearing resolves through {@link chooseAimDirection}
-   * instead of the ordinary fan; a hold-station plan keeps the fan.
+   * pre-change behaviour. When on and {@link aim} is true, the intent's
+   * bearing is exactly the aim objective instead of the fan's travel bearing,
+   * so the fixed-forward guns stay on the target while the ship drives or
+   * holds station.
    */
   readonly aimLock?: boolean;
 }
@@ -1274,14 +1222,14 @@ export function planSteering(
   const objectiveUnit = normalise(objective.x, objective.y);
   if (objectiveUnit.x === 0 && objectiveUnit.y === 0) return idleIntent();
 
-  // The lock is a **driving** rule: the hold-station posture keeps the
-  // ordinary fan (docs/BOT_FRAMEWORK.md §9.21 records why).
-  const aimLock =
-    options.aim === true &&
-    options.aimLock === true &&
-    options.hold !== true;
+  // An aim plan's bearing IS the weapon axis: when the aim lock is on, the
+  // objective bearing is authoritative and the safety fan (a travel planner)
+  // cannot take the guns off the target (AH-0MX8QSRT8000GPL8). The behaviour
+  // only requests the lock while it has a live target and is not repositioning
+  // for a boss attack, so a genuine emergency still runs the fan.
+  const aimLock = options.aim === true && options.aimLock === true;
   const chosen = aimLock
-    ? chooseAimDirection(objectiveUnit, world, t, options.exemptHazards)
+    ? objectiveUnit
     : chooseSteeringDirection(
         objectiveUnit,
         world,

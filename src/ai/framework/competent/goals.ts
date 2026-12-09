@@ -1024,6 +1024,11 @@ export function createCompetentGoals(
       enemyTargets,
       enemyThreat,
       {
+        // A live enemy is the undivertable primary while this is on
+        // (AH-0MX8QSRT8000GPL8): no collection diversion may interrupt the
+        // fight. Off by default so the recorded flat-order fixtures are
+        // byte-identical; the shipped preset turns it on.
+        hardPrimary: t.engagementPriorityEnabled === true,
         // Enemy-focus urgency composes the time-based wave pressure with the
         // content-threat-weighted strength pressure, so a threat-heavy screen
         // raises the diversion bar even with plenty of wave time left and a

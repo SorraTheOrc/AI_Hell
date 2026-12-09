@@ -1734,61 +1734,66 @@ Two consequences fall out of the pipeline and are worth stating explicitly:
 
 ### 9.21 The firing axis is authoritative (AH-0MX8QSRT8000GPL8)
 
-The fix is one rule, at the one place the nose is chosen, gated by the
-`aimLockEnabled` tunable (factory default **off** so every pre-change fixture
-stays byte-identical; the shipped `Default` preset turns it on):
+The producer's acceptance targets (agreed after the audit rejection) are
+measured on the **shipped `Default` preset on the seeded skirmish**, with the
+**enemy inside the weapon's reach** as the denominator — a bot still closing
+the range cannot be aiming at an enemy yet:
 
-- **a driving aim plan keeps its objective bearing whenever that bearing is
-  safe** under the ordinary hazard/incoming-fire test, so the fan's *soft*
-  clearance preference can no longer outvote the aim; when the bearing is
-  genuinely unsafe the ordinary fan still runs, so a real path-around still
-  happens.
-- **the hold-station posture deliberately keeps the ordinary fan.** Locking a
-  held aim onto the solved lead point was measured and **rejected**: on the
-  recorded per-class accuracy matrix it cost diver and patroller hits, because
-  the intercept lead and the fan's deflection interact there (the deflection
-  had been numerically compensating for the held lead on those classes). The
-  shipped configuration still improves, because the driving posture now arrives
-  at the standoff already aimed; a correct *held* lead solve is tracked
-  separately rather than bought by re-pointing the guns.
+| target | value |
+|---|---|
+| engaged share, over ticks with an enemy inside weapon reach | **≥ 85 %** |
+| hit rate (lowered from 95 %, which the fixed-forward gun cannot reach) | **≥ 60 %** |
+| shots at nothing | **0** (fire discipline on) |
 
-Implemented as `chooseAimDirection` in
-`src/ai/framework/competent/steering.ts`, called from `planSteering` when
-`SteerPlanOptions.aimLock` and `aim` are set and the plan is **not** holding;
-`engage` passes `aimLock: tunables.aimLockEnabled`.
+The posture that meets them is a small package, all gated so the compiled
+defaults (and every recorded fixture) stay byte-identical:
 
-**The measured effect.** `runShippedSkirmishEngagement()` in
-`src/ai/eval/engagement.ts` flies the **shipped preset** (competent *and* human
-tunables) on the seeded skirmish (seeds 1/7/42, 1 800 ticks at 60 Hz) — the
-configuration the producer actually watches. The recorded baseline
-(`src/ai/eval/engagementShippedSkirmish.baseline.json`) pins both arms:
+- **`aimLockEnabled`** — an aim plan's bearing **is** the weapon axis: the
+  intent bearing is exactly the aim objective instead of the safety fan's
+  travel bearing, while the ship drives *and* while it holds station. A
+  genuinely dangerous bearing no longer deflects the guns; the `survive` goal
+  owns dodging.
+- **Target stickiness** (`holdEngagedTarget`) — keep the committed body while
+  it is still valid instead of re-picking between equally good bodies every
+  tick; every flip costs a turn and leaves the nose off *both*.
+- **Hold on weapon reach** — stop and finish the turn once an enemy is inside
+  the weapon's reach, instead of only when an already-solved lead exists.
+- **`engagementPriorityEnabled`** — while `engage-enemy` is valid it is an
+  **undivertable primary**: no mineral/power-up diversion may interrupt the
+  fight. Collection resumes on the leftover pickups once the screen is clear.
+- **`aimTrackingEnabled`** (human) — an aim intent is re-sampled every tick
+  rather than on the 260 ms reaction cadence (a target change otherwise leaves
+  the guns on the *previous* target), and a reverse/brake press never rotates
+  the nose 180° away to line up a reverse run.
+- **`survivalUrgencyHorizon: 0.5`** and **`fireDisciplineEnabled: true`** in the
+  shipped preset — evade only what is genuinely about to hit, and fire only
+  when a live body is on the line (the 95 % hit target is unreachable while the
+  gun sprays every beat; the gate makes every shot count).
 
-| pooled metric | pre-aim-lock | shipped | change |
-|---------------|--------------|---------|--------|
-| engaged share | 6.22 % | 7.99 % | +1.77 pp |
-| hold-station engaged rate | 8.19 % | 14.93 % | +6.74 pp |
-| hit rate | 4.98 % | 7.37 % | +2.39 pp |
-| shots at nothing | 208 | 203 | −5 |
-| mean miss distance | 138.74 px | 145.34 px | noisy (see note) |
-| hull strikes / deaths | 0 / 0 | 0 / 0 | — |
+**The measured effect** (`runShippedSkirmishEngagement()`, seeds 1/7/42,
+1 800 ticks at 60 Hz, live governor context):
 
-Before the fix the firing line met an enemy on **8 %** of the ticks the bot
-spent holding station; after it, **15 %** — and on the moving-target accuracy
-matrix every class is **byte-identical** to the pre-change solve (the lock is a
-driving rule, so the held lead is untouched). The guard in
-`engagement.test.ts` reproduces the pre-aim-lock arm exactly and asserts the
-shipped arm never falls below the recorded floors, never raises shots at
-nothing, and never raises hull strikes or deaths.
+| pooled metric | aim posture off | shipped | target |
+|---|---|---|---|
+| engaged share, enemy in weapon reach | 13.41 % | **85.81 %** | ≥ 85 % |
+| strict engaged share (any enemy alive) | 12.67 % | **53.40 %** | — |
+| hit rate | 66.67 % (27 shots) | **61.22 %** (49 shots) | ≥ 60 % |
+| shots at nothing | 0 | **0** | 0 |
+| hull strikes / deaths | 0 / 0 | 1 / 0 | — |
 
-> **Mean miss distance is not a clean win.** It rises while the hit rate also
-> rises, because the driving posture now takes more of its shots *at range* on
-> the line instead of close after a deflection. The guard pins the recorded
-> value as a ceiling; it is reported rather than asserted as an improvement.
+The guard (`engagement.test.ts`) reproduces the control arm exactly and asserts
+the two producer targets plus zero shots at nothing, so a later change cannot
+quietly take the guns off the target again.
 
-**What this does not change.** The priority order (minerals > power-ups >
-enemies > asteroids), the two-layer sticky primary, the hittable-target
-screen, the standoff, the hold-station fan, and the per-class moving-target
-accuracy are untouched.
+**Metric fix that made this measurable.** The engagement trace's
+`enemyReachable` counted **asteroids** as enemies, inflating the denominator
+with ticks that had no enemy at all; it now excludes them, and a new
+`enemyInReach` sample/`engagedShareInReach` fold supplies the agreed
+denominator.
+
+**What is not attempted.** A fixed-forward gun cannot aim while dodging, and
+the 95 % hit rate was rejected by the producer in favour of the lowered floor;
+an independent turret is explicitly out of scope.
 
 ## 10. Testing
 
