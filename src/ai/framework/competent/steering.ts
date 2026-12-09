@@ -1007,6 +1007,7 @@ export function chooseSteeringDirection(
   world: BotWorld,
   t: CompetentBotTunables,
   exemptHazards?: readonly HazardExemption[],
+  prebuiltDerived?: SteeringDerived,
 ): BotWorldPoint {
   const player = world.player;
   if (!player) return { x: 0, y: 0 };
@@ -1021,7 +1022,7 @@ export function chooseSteeringDirection(
     null;
 
   // Direction-independent geometry is the same for every bearing: build it once.
-  const derived = buildSteeringDerived(world, t);
+  const derived = prebuiltDerived ?? buildSteeringDerived(world, t);
 
   for (const offsetDeg of t.fanDegrees) {
     const angle = baseAngle + (offsetDeg * Math.PI) / 180;
@@ -1059,6 +1060,61 @@ export function chooseSteeringDirection(
   if (bestSafe) return bestSafe.dir;
   if (bestLeastBad) return bestLeastBad.dir;
   return objectiveUnit ?? { x: 0, y: 0 };
+}
+
+/**
+ * Resolves a **driving aim** plan's bearing (AH-0MX8QSRT8000GPL8 audit
+ * rejection).
+ *
+ * The guns are fixed forward, so an aim plan's bearing is the weapon axis. The
+ * ordinary fan ({@link chooseSteeringDirection}) scores every safe bearing as
+ * `progressWeight × progress + clearanceWeight × clearance`, which can hand the
+ * nose to a bearing 40–80° off the target purely because it offers more
+ * clearance, and rejects any bearing a hazard is predicted to cross. Both
+ * silently take the guns off the enemy the bot committed to shoot: on the
+ * shipped configuration the committed goal reads `engage-enemy` with `aim` set
+ * on ~99 % of ticks while the firing line meets an enemy on ~8 % of them.
+ *
+ * This resolver keeps the objective bearing whenever it is safe under the
+ * ordinary hazard/incoming-fire test, so the soft clearance preference never
+ * outvotes the aim; when the bearing is genuinely unsafe the ordinary fan still
+ * runs, so a real path-around still happens.
+ *
+ * The **hold-station** posture deliberately does not use this resolver: on the
+ * recorded per-class accuracy matrix, locking a held aim onto the solved lead
+ * point cost diver/patroller hits (the lead solve and the path-around interact
+ * there). See docs/BOT_FRAMEWORK.md §9.21.
+ *
+ * @param objectiveUnit — the aim bearing (unit vector).
+ * @param world — the derived world view.
+ * @param t — competent tunables.
+ * @param exemptHazards — the engagement target's predictive exemption.
+ * @param derived — optional pre-built per-tick geometry.
+ */
+export function chooseAimDirection(
+  objectiveUnit: BotWorldPoint,
+  world: BotWorld,
+  t: CompetentBotTunables,
+  exemptHazards: readonly HazardExemption[] | undefined,
+  derived?: SteeringDerived,
+): BotWorldPoint {
+  const geometry = derived ?? buildSteeringDerived(world, t);
+  const direct = evaluateDirection(
+    objectiveUnit.x,
+    objectiveUnit.y,
+    world,
+    t,
+    exemptHazards,
+    geometry,
+  );
+  if (direct.safe) return objectiveUnit;
+  return chooseSteeringDirection(
+    objectiveUnit,
+    world,
+    t,
+    exemptHazards,
+    geometry,
+  );
 }
 
 /**
@@ -1190,6 +1246,15 @@ export interface SteerPlanOptions {
    * `false` (the pre-posture rule).
    */
   readonly hold?: boolean;
+  /**
+   * Whether a **driving aim** plan's bearing is authoritative for the firing
+   * axis (AH-0MX8QSRT8000GPL8 audit rejection). Gated at the call site by
+   * `CompetentBotTunables.aimLockEnabled`, so the compiled defaults keep their
+   * pre-change behaviour. When on, {@link aim} is true and the plan is not
+   * holding station, the bearing resolves through {@link chooseAimDirection}
+   * instead of the ordinary fan; a hold-station plan keeps the fan.
+   */
+  readonly aimLock?: boolean;
 }
 
 /**
@@ -1209,12 +1274,20 @@ export function planSteering(
   const objectiveUnit = normalise(objective.x, objective.y);
   if (objectiveUnit.x === 0 && objectiveUnit.y === 0) return idleIntent();
 
-  const chosen = chooseSteeringDirection(
-    objectiveUnit,
-    world,
-    t,
-    options.exemptHazards,
-  );
+  // The lock is a **driving** rule: the hold-station posture keeps the
+  // ordinary fan (docs/BOT_FRAMEWORK.md §9.21 records why).
+  const aimLock =
+    options.aim === true &&
+    options.aimLock === true &&
+    options.hold !== true;
+  const chosen = aimLock
+    ? chooseAimDirection(objectiveUnit, world, t, options.exemptHazards)
+    : chooseSteeringDirection(
+        objectiveUnit,
+        world,
+        t,
+        options.exemptHazards,
+      );
   const aligned =
     chosen.x * objectiveUnit.x + chosen.y * objectiveUnit.y >= 0.98;
   // A holding ship never presses a throttle, even when the safety fan offsets

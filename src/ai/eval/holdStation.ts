@@ -133,10 +133,18 @@ export function summariseHoldStation(
 
 /** The competent overrides each arm applies on top of the shipped preset. */
 function armOverrides(arm: HoldStationArm): {
-  readonly competent: { readonly holdFireEnabled: boolean };
+  readonly competent: {
+    readonly holdFireEnabled: boolean;
+    readonly aimLockEnabled: boolean;
+  };
 } {
   return {
-    competent: { holdFireEnabled: arm === 'holdFire' },
+    competent: {
+      holdFireEnabled: arm === 'holdFire',
+      // The pre-change posture predates the aim lock
+      // (AH-0MX8QSRT8000GPL8), so the control arm flies without it too.
+      aimLockEnabled: arm === 'holdFire',
+    },
   };
 }
 

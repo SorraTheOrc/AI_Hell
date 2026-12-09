@@ -29,6 +29,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import pinnedAccuracyBaseline from './aimAccuracy.baseline.json';
 import pinnedEngagementBaseline from './engagement.baseline.json';
+import pinnedShippedSkirmishBaseline from './engagementShippedSkirmish.baseline.json';
 import { runArena } from './arena';
 import { resolvePolicyFactory } from './policies';
 import {
@@ -44,6 +45,7 @@ import {
   isCombatGoal,
   isEngagedSample,
   runEngagement,
+  runShippedSkirmishEngagement,
   type EngagementSample,
 } from './engagement';
 
@@ -260,5 +262,66 @@ describe('engagement measurement is observation only', () => {
         }).engagementSamples ?? [],
       );
     expect(JSON.stringify(measure())).toBe(JSON.stringify(measure()));
+  });
+});
+
+/**
+ * The shipped-configuration guard (AH-0MX8QSRT8000GPL8 audit rejection).
+ *
+ * The duel-matrix guard above flies the compiled defaults; the producer watches
+ * the game, which flies the `Default` preset on the seeded skirmish. That gap
+ * hid a real defect: on the shipped configuration the bot held `engage-enemy`
+ * with `aim` set on ~95 % of ticks while the firing line met an enemy on ~6 %
+ * of them, because the safety fan traded the firing axis away. This block pins
+ * the shipped baseline and asserts the aim lock keeps the firing axis on the
+ * target without making the pilot more reckless (hull strikes must not rise)
+ * or worse at hitting (hit rate and mean miss distance must not regress).
+ */
+describe('shipped-preset skirmish engagement (AH-0MX8QSRT8000GPL8)', () => {
+  const control = runShippedSkirmishEngagement({ aimLock: false });
+  const shipped = runShippedSkirmishEngagement();
+
+  it('reproduces the recorded pre-aim-lock control exactly', () => {
+    expect(control).toEqual(pinnedShippedSkirmishBaseline.control);
+  });
+
+  it('keeps the firing line on an enemy materially more often', () => {
+    expect(shipped.pooled.engagedShare).toBeGreaterThanOrEqual(
+      pinnedShippedSkirmishBaseline.shipped.pooled.engagedShare,
+    );
+    expect(shipped.pooled.engagedShare).toBeGreaterThan(
+      control.pooled.engagedShare,
+    );
+    // The defect was most visible while holding station: the nose was aimed
+    // away from the target it had committed to shoot.
+    expect(shipped.pooled.holdStationEngagedRate).toBeGreaterThanOrEqual(
+      pinnedShippedSkirmishBaseline.shipped.pooled.holdStationEngagedRate,
+    );
+    expect(shipped.pooled.holdStationEngagedRate).toBeGreaterThan(
+      control.pooled.holdStationEngagedRate,
+    );
+  });
+
+  it('does not regress the accuracy or the safety envelope', () => {
+    expect(shipped.pooled.hitRate).toBeGreaterThanOrEqual(
+      pinnedShippedSkirmishBaseline.shipped.pooled.hitRate,
+    );
+    expect(shipped.pooled.hitRate).toBeGreaterThan(control.pooled.hitRate);
+    expect(shipped.pooled.meanMissDistance).toBeLessThanOrEqual(
+      pinnedShippedSkirmishBaseline.shipped.pooled.meanMissDistance,
+    );
+    // The shipped arm is the recorded posture, not merely "not the control":
+    // the aim lock is the driving rule (§9.21), so the hold-station plan keeps
+    // the ordinary fan and the guard must not assume a held-aim improvement.
+    expect(shipped.pooled.holdStationTicks).toBeGreaterThan(0);
+    expect(shipped.pooled.shotsAtNothing).toBeLessThanOrEqual(
+      control.pooled.shotsAtNothing,
+    );
+    expect(shipped.pooled.playerHits).toBeLessThanOrEqual(
+      control.pooled.playerHits,
+    );
+    expect(shipped.pooled.playerDeaths).toBeLessThanOrEqual(
+      control.pooled.playerDeaths,
+    );
   });
 });

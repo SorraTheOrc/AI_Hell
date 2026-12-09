@@ -210,8 +210,11 @@ function armTunables(
     competent.engagementRangeHysteresis = 0;
     // The pinned pre-fix fixture predates the hold-station posture
     // (AH-0MWW2PFU8001J0PM) as well, and the shipped preset now enables it, so
-    // the control arm flies without it.
+    // the control arm flies without it. It predates the aim lock
+    // (AH-0MX8QSRT8000GPL8) for the same reason, so the control arm flies
+    // without that too.
     competent.holdFireEnabled = false;
+    competent.aimLockEnabled = false;
     human.aimDampingEnabled = false;
     human.aimTurnHoldMs = 0;
   }

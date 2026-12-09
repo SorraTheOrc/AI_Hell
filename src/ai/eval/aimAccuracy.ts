@@ -465,6 +465,10 @@ export function runAimAccuracyScenario(
       // both pinned fixtures: the pre-fix arms fly the pre-change target choice
       // so their recorded numbers stay byte-identical.
       competenceOverrides.engagementPostureEnabled = false;
+      // The firing-axis aim lock (AH-0MX8QSRT8000GPL8) post-dates both pinned
+      // fixtures too, and the shipped preset now enables it, so the control
+      // arms fly the pre-change fan.
+      competenceOverrides.aimLockEnabled = false;
     }
     if (options.preFixEngagement === true) {
       competenceOverrides.engagementPostureEnabled = false;

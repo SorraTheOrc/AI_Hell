@@ -62,11 +62,16 @@ import {
   AIM_ACCURACY_DT,
   AIM_ACCURACY_SEEDS,
   AIM_ACCURACY_TICKS,
+  AIM_OSCILLATION_TUNING,
   runAimAccuracyScenario,
   tallyAimShots,
   type AimAccuracyTally,
 } from './aimAccuracy';
 import type { EnemyMovementClass } from '../../core/configTypes';
+import { runArena } from './arena';
+import type { TelemetryRecord } from './types';
+import { createCompetentBotBrain } from '../framework/competent';
+import { toCompetentOverrides, toHumanOverrides } from '../tuningFields';
 
 /** The combat goal ids a "shooting at enemies" tick may be committed to. */
 export const ENGAGEMENT_COMBAT_GOALS: readonly string[] = Object.freeze([
@@ -368,5 +373,186 @@ function sumShots(tallies: readonly AimAccuracyTally[]): AimAccuracyTally {
     shotsHit,
     hitRate: shotsFired > 0 ? roundReported(shotsHit / shotsFired) : 0,
     meanMissDistance: missCount > 0 ? roundReported(missTotal / missCount) : 0,
+  };
+}
+
+/**
+ * The **shipped-configuration** engagement harness
+ * (AH-0MX8QSRT8000GPL8 audit rejection).
+ *
+ * The duel-matrix harness above deliberately flies the *compiled defaults*
+ * (the pinned baseline is a property of the code, not of a designer preset).
+ * The producer, however, watches the game, which flies the `Default` preset on
+ * the seeded skirmish. Measuring only the compiled defaults hid a real defect:
+ * on the shipped configuration the bot held `engage-enemy` with `aim` set on
+ * ~99 % of ticks while the firing line met an enemy on ~6 % of them, because
+ * the safety fan traded the firing axis away for clearance and dodges. This
+ * harness measures the configuration the producer actually sees, on the same
+ * documented seeded matrix as the activity harness.
+ *
+ * It is the same observation-only seam (`measureEngagement` +
+ * `measureAimShots`), with the shipped preset's competent **and** human
+ * tunables applied — the ship is flown by the same governor the game uses.
+ */
+
+/** The documented seeds, shared with the activity harness. */
+export const SHIPPED_SKIRMISH_SEEDS: readonly number[] = Object.freeze([
+  1, 7, 42,
+]);
+
+/** Ticks per run: 30 simulated seconds at 60 Hz (the eval window). */
+export const SHIPPED_SKIRMISH_TICKS = 1_800;
+
+/** Fixed simulation step (seconds). */
+export const SHIPPED_SKIRMISH_DT = 1 / 60;
+
+/** One measured window's shipped-configuration tally. */
+export interface ShippedSkirmishTally extends EngagementTally {
+  /** Share of hold-station ticks whose firing line met an enemy, 4 dp. */
+  readonly holdStationEngagedRate: number;
+  /** `player_hit` events: how many times the hull was struck. */
+  readonly playerHits: number;
+  /** `player_death` events. */
+  readonly playerDeaths: number;
+  /** Whether the measured arm flew the aim lock (`aimLockEnabled`). */
+  readonly aimLock: boolean;
+}
+
+/** One seed's row. */
+export interface ShippedSkirmishRunRow extends ShippedSkirmishTally {
+  readonly seed: number;
+}
+
+/** The whole shipped-configuration report. */
+export interface ShippedSkirmishReport {
+  readonly seeds: readonly number[];
+  readonly ticks: number;
+  readonly dt: number;
+  /** True for the shipped arm, false for the pre-aim-lock control arm. */
+  readonly aimLock: boolean;
+  readonly runs: readonly ShippedSkirmishRunRow[];
+  readonly pooled: ShippedSkirmishTally;
+}
+
+/** Counts the hull-strike and death events in a run's telemetry. */
+function countPlayerHits(records: readonly TelemetryRecord[]): {
+  hits: number;
+  deaths: number;
+} {
+  let hits = 0;
+  let deaths = 0;
+  for (const record of records) {
+    if (record.kind !== 'event') continue;
+    if (record.event === 'player_hit') hits += 1;
+    else if (record.event === 'player_death') deaths += 1;
+  }
+  return { hits, deaths };
+}
+
+/** Folds raw shipped-skirmish counts into the reported tally. */
+function foldShippedSkirmish(
+  counts: EngagementCounts,
+  shots: AimAccuracyTally,
+  shotsAtNothing: number,
+  playerHits: number,
+  playerDeaths: number,
+  aimLock: boolean,
+): ShippedSkirmishTally {
+  return {
+    ...foldEngagement(counts, shots, shotsAtNothing),
+    holdStationEngagedRate:
+      counts.holdStationTicks > 0
+        ? roundReported(
+            counts.holdStationEngagedTicks / counts.holdStationTicks,
+          )
+        : 0,
+    playerHits,
+    playerDeaths,
+    aimLock,
+  };
+}
+
+/**
+ * Runs the shipped configuration on the seeded skirmish and reports the
+ * engagement posture the producer sees.
+ *
+ * @param options — `aimLock: false` flies the **pre-aim-lock control arm**
+ *   (the same preset with `aimLockEnabled` off), which is the posture the
+ *   recorded control fixture was measured from. Omitted/`true` flies the
+ *   shipped posture.
+ */
+export function runShippedSkirmishEngagement(
+  options: { readonly aimLock?: boolean } = {},
+): ShippedSkirmishReport {
+  const aimLock = options.aimLock !== false;
+  const competent = toCompetentOverrides(AIM_OSCILLATION_TUNING);
+  const human = toHumanOverrides(AIM_OSCILLATION_TUNING);
+  const runs: ShippedSkirmishRunRow[] = [];
+  let pooledCounts: EngagementCounts = {
+    ticks: 0,
+    combatTicks: 0,
+    engagedTicks: 0,
+    aimedTicks: 0,
+    holdStationTicks: 0,
+    holdStationEngagedTicks: 0,
+  };
+  let pooledShots: AimAccuracyTally = {
+    shotsFired: 0,
+    shotsHit: 0,
+    hitRate: 0,
+    meanMissDistance: 0,
+  };
+  let pooledNothing = 0;
+  let pooledHits = 0;
+  let pooledDeaths = 0;
+  for (const seed of SHIPPED_SKIRMISH_SEEDS) {
+    const brain = createCompetentBotBrain({
+      tunables: { ...competent, aimLockEnabled: aimLock },
+    });
+    const arena = runArena(brain, {
+      seed,
+      ticks: SHIPPED_SKIRMISH_TICKS,
+      dt: SHIPPED_SKIRMISH_DT,
+      measureEngagement: true,
+      measureAimShots: true,
+      humanInput: human,
+    });
+    const counts = countEngagement(arena.engagementSamples ?? []);
+    const shots = tallyAimShots(arena.aimShots ?? []);
+    const nothing = arena.shotsAtNothing ?? 0;
+    const { hits, deaths } = countPlayerHits(arena.records);
+    runs.push({
+      seed,
+      ...foldShippedSkirmish(counts, shots, nothing, hits, deaths, aimLock),
+    });
+    pooledCounts = {
+      ticks: pooledCounts.ticks + counts.ticks,
+      combatTicks: pooledCounts.combatTicks + counts.combatTicks,
+      engagedTicks: pooledCounts.engagedTicks + counts.engagedTicks,
+      aimedTicks: pooledCounts.aimedTicks + counts.aimedTicks,
+      holdStationTicks:
+        pooledCounts.holdStationTicks + counts.holdStationTicks,
+      holdStationEngagedTicks:
+        pooledCounts.holdStationEngagedTicks + counts.holdStationEngagedTicks,
+    };
+    pooledShots = sumShots([pooledShots, shots]);
+    pooledNothing += nothing;
+    pooledHits += hits;
+    pooledDeaths += deaths;
+  }
+  return {
+    seeds: [...SHIPPED_SKIRMISH_SEEDS],
+    ticks: SHIPPED_SKIRMISH_TICKS,
+    dt: SHIPPED_SKIRMISH_DT,
+    aimLock,
+    runs,
+    pooled: foldShippedSkirmish(
+      pooledCounts,
+      pooledShots,
+      pooledNothing,
+      pooledHits,
+      pooledDeaths,
+      aimLock,
+    ),
   };
 }

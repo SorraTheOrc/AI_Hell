@@ -492,6 +492,37 @@ export interface CompetentBotTunables {
    * standing posture.
    */
   engagementPostureEnabled: boolean;
+  /**
+   * Whether a **driving AIM plan's** bearing is authoritative for the firing
+   * axis (AH-0MX8QSRT8000GPL8 audit rejection).
+   *
+   * The ship's guns are fixed forward, so the nose is both the travel bearing
+   * and the weapon axis. The steering fan normally re-points the nose to dodge
+   * hazards, incoming fire and to maximise clearance — which, for an engaged
+   * bot, silently takes the guns **off the enemy** it committed to shoot: the
+   * committed goal stays `engage-enemy` while the nose spends most of the run
+   * 40–80° away from any enemy, so `aim` reads true but the shots leave along
+   * a dodge bearing.
+   *
+   * On, a driving aim plan keeps its objective bearing whenever that bearing
+   * is safe under the ordinary hazard/incoming-fire test; the fan's *soft*
+   * clearance preference can no longer outvote it. When the bearing is
+   * genuinely unsafe the ordinary fan still runs, so a real path-around still
+   * happens.
+   *
+   * The **hold-station** posture deliberately keeps the ordinary fan: the
+   * recorded per-class accuracy matrix showed that locking a held aim onto the
+   * solved lead point cost diver/patroller hits (the lead solve and the
+   * path-around interact there), while the shipped-preset skirmish still
+   * improves because the driving posture arrives already aimed. See
+   * docs/BOT_FRAMEWORK.md §9.21 for the measured evidence.
+   *
+   * Off in the compiled factory defaults so every pre-change measurement
+   * (aim-accuracy, oscillation, activity, ring-timing and gym parity fixtures)
+   * stays byte-for-byte unchanged; the shipped `Default` preset turns it on, so
+   * the game, the promo capture and every gym hold the firing line.
+   */
+  aimLockEnabled: boolean;
 
   // ── Hold-station posture (AH-0MWW2PFU8001J0PM · RAC2–RAC4) ───────
   /**
@@ -737,6 +768,11 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   // brain); the shipped `Default` preset turns the standing engagement posture
   // on (AH-0MX8U1TT60084LW7).
   engagementPostureEnabled: false,
+
+  // Off in the compiled defaults so every pre-existing baseline stays
+  // byte-identical; the shipped `Default` preset holds the firing line on the
+  // committed target (AH-0MX8QSRT8000GPL8 audit rejection).
+  aimLockEnabled: false,
 
   // Off in the compiled defaults so every pre-change measurement stays
   // byte-identical; the shipped `Default` preset enables the posture

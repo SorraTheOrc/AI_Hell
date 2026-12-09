@@ -1454,6 +1454,17 @@ off, authored `true` in the shipped `Default` preset, exactly like
 `PlayScene`, the promo capture and every gym fly the one rule (gym↔game
 parity, [section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)).
 
+> **Audit rejection (AH-0MX8QSRT8000GPL8).** The numbers above are the
+> **compiled-default** posture on the **duel** matrix; the producer watched the
+> **shipped preset** on the **skirmish**, which is not the same configuration.
+> On the shipped preset the bot held `engage-enemy` with `aim` set on ~99 % of
+> ticks while its firing line met an enemy on only ~6 % of them. The posture was
+> right; the safety fan re-pointed the nose — and with it the fixed-forward guns
+> — away from the target. See
+> [section 9.20](#920-how-the-bot-makes-its-decisions-pseudocode) for the
+> pipeline and [section 9.21](#921-the-firing-axis-is-authoritative-ah-0mx8qsrt8000gpl8)
+> for the fix and the shipped-configuration measurement.
+
 ### 9.18 No dead time between waves and during spawns (AH-0MX8U1UHA008Y0OQ)
 
 > "The AI bot is spending a lot of time doing nothing, not collecting
@@ -1632,6 +1643,152 @@ once in the shared competent core (`src/ai/framework/competent/goals.ts`,
 `behaviours.ts`, `worldModel.ts`), which `PlayScene`, the promo capture and
 every gym fly; the guard reads the shared harness. `docs/GYM_PARITY.md` records
 the inherited, no-divergence position for the bot-tuning gym.
+
+### 9.20 How the bot makes its decisions (pseudocode)
+
+> "Explain, in pseudocode, how the bot makes its decisions. Let's see if we can
+> work out what is going on and fix this properly." — audit rejection,
+> AH-0MX8QSRT8000GPL8
+
+The short answer to "why is the bot not shooting at enemies?" was that it
+**was** deciding to shoot: on the shipped `Default` preset it committed
+`engage-enemy` with `aim` set on ~99 % of ticks on the seeded skirmish, while
+its firing line actually met an enemy on only ~6 % of them. The decision was
+right; the *steering* took the guns off the target. This section states the
+whole pipeline once, because the bug lived in the seam between two pieces that
+each looked correct in isolation.
+
+```
+# ── Every tick (60 Hz), PlayScene._advanceDemoBot(dt) ────────────────────
+snapshot        ← buildBotSnapshot(scene)          # read-only game view
+intent          ← botBrain.decide(snapshot, dt)     # pure: no wall clock
+input           ← botGovernor.update(intent, dt, liveShipContext)
+player.applyInput(input)                            # abbreviations/scheme
+
+# ── botBrain.decide: which goal, then which behaviour ────────────────────
+world      ← buildBotWorld(snapshot)     # partition hazards, predict fire
+candidates ← [ { goal.id, goal.utility(world), valid, achieved,
+                 layer, hardPrimary, urgency, diversionPayoff } ]   # all goals
+committedGoal ← selectTwoLayerGoal(candidates, memory.commitment, dt)
+                 # hard primaries (survive/secure-life/boss) win outright;
+                 # a secondary (mineral/power-up/asteroid) may divert from a
+                 # non-hard primary only when diversionPayoff ≥ diversionThreshold
+                 # AND primary urgency ≤ secondaryUrgencyCap;
+                 # the running goal is sticky (min-hold + challenger persistence).
+behaviour  ← behaviours.get(committedGoal.behaviourId)
+intent     ← behaviour.run(world, goal, tunables)   # engage | collect | evade
+                 # …or the legacy fallback policy when no goal/behaviour applies
+
+# ── engage behaviour: pick a target, solve the aim, plan the steering ────
+targets    ← enemyTargets(world)          # engage-enemy owns the enemy set only
+if engagementPostureEnabled or holdFireEnabled:
+    hittable ← resolveHittableTarget(targets)   # same solve as hold-station:
+                 # reach-aware (live weaponRange), seam-aware, aim-aware
+target     ← hittable ?? bestWeightedTarget(targets, threat / (1 + distance))
+aimPoint   ← interceptPointClassAware(player, target, trackedVelocity, …)
+             # or the target's current position when aimLeadEnabled is off
+objective  ← wrappedDelta(player, aimPoint)        # direction to aim along
+inRange    ← distance ≤ engagementRange (+ hysteresis band)
+solution   ← evaluateFireSolution(player, aimPoint, horizon=1 s, weaponRange)
+holdStation← holdFireEnabled ∧ solution.hit ∧ no threatening shot
+             ∧ no imminent collision ∧ not mustReposition
+thrust     ← holdStation ? false : …               # hold = aim only, never drive
+aim        ← holdAim ∧ ¬mustReposition
+intent     ← planSteering(objective, world, tunables,
+                          { thrust, aim, hold: holdStation, aimLock })
+
+# ── planSteering: where does the NOSE point? ─────────────────────────────
+# The guns are fixed forward, so this bearing is also the weapon axis.
+if aim ∧ aimLock:
+    chosen ← chooseAimDirection(objective, hold)
+             # hold: keep the objective exactly (not thrusting ⇒ no collision
+             #       risk from rotating)                            §9.21
+             # drive: keep the objective when it is safe; otherwise fan
+else:
+    chosen ← chooseSteeringDirection(objective)
+             # 17-bearing fan scored progress·progressWeight
+             #                    + clearance·clearanceWeight
+             # rejects bearings a hazard or loose shot is predicted to cross;
+             # picks a clearance-preserving offset when the direct is unsafe
+intent ← buildIntent(chosen, thrust ∧ aligned-or-paying-around, reverse, aim)
+
+# ── governor: human-like input, then the ship's own scheme ───────────────
+intent is re-sampled every reactionTimeMs (260 ms); between samples the
+committed intent is re-resolved against the ship's CURRENT facing, so the
+aim turn is closed-loop. Aim intents use the tight aimAlignmentToleranceRad
+(0.05 rad) with inertia-aware release; travel intents use alignmentTolerance
+plus turn hysteresis. The governor then maps (bearing, thrust) onto the
+asteroids scheme (W + A/D turn) or four-directional keys.
+```
+
+Two consequences fall out of the pipeline and are worth stating explicitly:
+
+- **A collection or travel goal points the nose at the pickup, not at an
+  enemy.** With fire-like-a-player auto-fire the weapon still fires, but along
+  the travel bearing. "Shooting at enemies" therefore requires the committed
+  goal to be a combat band *and* the nose to stay on the target.
+- **The safety fan is a travel planner.** It exists to keep the hull out of
+  bodies and to spend as little as possible on dodges. Applying it unchanged to
+  an **aim** plan silently re-points the weapon axis, which is what made the
+  bot look passive while its committed goal said `engage-enemy`.
+
+### 9.21 The firing axis is authoritative (AH-0MX8QSRT8000GPL8)
+
+The fix is one rule, at the one place the nose is chosen, gated by the
+`aimLockEnabled` tunable (factory default **off** so every pre-change fixture
+stays byte-identical; the shipped `Default` preset turns it on):
+
+- **a driving aim plan keeps its objective bearing whenever that bearing is
+  safe** under the ordinary hazard/incoming-fire test, so the fan's *soft*
+  clearance preference can no longer outvote the aim; when the bearing is
+  genuinely unsafe the ordinary fan still runs, so a real path-around still
+  happens.
+- **the hold-station posture deliberately keeps the ordinary fan.** Locking a
+  held aim onto the solved lead point was measured and **rejected**: on the
+  recorded per-class accuracy matrix it cost diver and patroller hits, because
+  the intercept lead and the fan's deflection interact there (the deflection
+  had been numerically compensating for the held lead on those classes). The
+  shipped configuration still improves, because the driving posture now arrives
+  at the standoff already aimed; a correct *held* lead solve is tracked
+  separately rather than bought by re-pointing the guns.
+
+Implemented as `chooseAimDirection` in
+`src/ai/framework/competent/steering.ts`, called from `planSteering` when
+`SteerPlanOptions.aimLock` and `aim` are set and the plan is **not** holding;
+`engage` passes `aimLock: tunables.aimLockEnabled`.
+
+**The measured effect.** `runShippedSkirmishEngagement()` in
+`src/ai/eval/engagement.ts` flies the **shipped preset** (competent *and* human
+tunables) on the seeded skirmish (seeds 1/7/42, 1 800 ticks at 60 Hz) — the
+configuration the producer actually watches. The recorded baseline
+(`src/ai/eval/engagementShippedSkirmish.baseline.json`) pins both arms:
+
+| pooled metric | pre-aim-lock | shipped | change |
+|---------------|--------------|---------|--------|
+| engaged share | 6.22 % | 7.99 % | +1.77 pp |
+| hold-station engaged rate | 8.19 % | 14.93 % | +6.74 pp |
+| hit rate | 4.98 % | 7.37 % | +2.39 pp |
+| shots at nothing | 208 | 203 | −5 |
+| mean miss distance | 138.74 px | 145.34 px | noisy (see note) |
+| hull strikes / deaths | 0 / 0 | 0 / 0 | — |
+
+Before the fix the firing line met an enemy on **8 %** of the ticks the bot
+spent holding station; after it, **15 %** — and on the moving-target accuracy
+matrix every class is **byte-identical** to the pre-change solve (the lock is a
+driving rule, so the held lead is untouched). The guard in
+`engagement.test.ts` reproduces the pre-aim-lock arm exactly and asserts the
+shipped arm never falls below the recorded floors, never raises shots at
+nothing, and never raises hull strikes or deaths.
+
+> **Mean miss distance is not a clean win.** It rises while the hit rate also
+> rises, because the driving posture now takes more of its shots *at range* on
+> the line instead of close after a deflection. The guard pins the recorded
+> value as a ceiling; it is reported rather than asserted as an improvement.
+
+**What this does not change.** The priority order (minerals > power-ups >
+enemies > asteroids), the two-layer sticky primary, the hittable-target
+screen, the standoff, the hold-station fan, and the per-class moving-target
+accuracy are untouched.
 
 ## 10. Testing
 

@@ -754,6 +754,17 @@ function engageBehaviour(
           // safety fan chooses (AH-0MWW2PFU8001J0PM · RAC2). The hull only
           // rotates onto the solved aim bearing.
           hold: holdStation,
+          // The firing axis is authoritative for a **driving** aim plan
+          // (AH-0MX8QSRT8000GPL8 audit rejection): the safety fan must not
+          // trade the weapon axis away for clearance or for loose incoming
+          // fire. The hold-station posture keeps the ordinary fan: on the
+          // recorded per-class accuracy matrix locking a held aim onto the
+          // solved lead point cost diver/patroller hits, because the lead
+          // solve and the path-around interact there — measured evidence is in
+          // docs/BOT_FRAMEWORK.md §9.21. Off in the compiled defaults so
+          // pre-change fixtures are byte-identical; the shipped preset turns
+          // it on.
+          aimLock: t.aimLockEnabled,
         },
         // The engaged target's bot-side identity, so the governor can decay the
         // adaptive aim error on confirmed hits and re-arm it on a target
