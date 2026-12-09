@@ -1563,6 +1563,76 @@ parity, [section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)); the toggle is
 the designer-facing knob, and off reproduces the pre-change centre drift
 exactly.
 
+### 9.19 Activity model and the activity invariant guard (AH-0MX8U1V56001IOD6)
+
+The activity measurement ([section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef)),
+the standing engagement posture ([section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7))
+and the lifecycle posture ([section 9.18](#918-no-dead-time-between-waves-and-during-spawns-ah-0mx8u1uha008y0oq))
+add up to one model. This section states it once and names the guard that keeps
+it from silently regressing.
+
+**The three purposeful activities.** Every decision tick should be doing one
+of: **collecting minerals**, **collecting pickups** (power-ups, including the
+Extra Life `secure-life` goal) or **shooting at enemies** (the `engage-enemy`,
+`engage-boss` and `engage-asteroid` combat bands). Evading (`survive`) is the
+hard-constraint survival posture rather than a fourth objective, and the
+lifecycle patrol (`patrol`) is the purposeful posture for an empty screen. A
+tick is **idle** when the committed goal is the centre-drift fallback
+(`reposition`) or the resulting intent is the all-false idle intent — never
+because the hold still or the nose is off the travel bearing.
+
+**Hold-station is shooting, not idling.** A tick that aims and fires from a
+standstill (`aim` held, no forward or reverse thrust) is an active engagement
+([section 9.13](#913-hold-station-posture-stay-still-and-shoot-ah-0mww2pfu8001j0pm)),
+so the idle definition excludes it. Likewise the lifecycle patrol is an active
+bucket: on an empty screen it closes on the next spawn region instead of
+drifting at the centre. Only the centre drift is idle.
+
+**The tuning surface.** The model's knobs are all live in the bot-tuning gym
+([section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)): `patrolRadius` /
+`patrolAngularSpeed` (the sweep), `lifecyclePatrolEnabled` (the lifecycle
+posture), `engagementPostureEnabled` (the standing engagement posture) and the
+hold-station `holdFireEnabled` / `holdFireHorizonSeconds` /
+`holdFireLineRadiusPx`. Moving one rebuilds the live brain; off restores the
+pre-change posture exactly.
+
+**The regression guard.** `src/ai/eval/activityGuard.ts`, exercised by
+`src/ai/eval/activityGuard.test.ts`, folds the **existing** deterministic
+harness reports into pass/fail. It adds no scenario sweep: it reuses the
+seeded skirmish (seeds 1/7/42 × 1 800 ticks, `runActivity`), the documented
+inter-wave scenario (`runInterWaveActivity`) and the aim-accuracy matrix
+(5 classes × seeds 1/7/42, `runEngagement`). Four families are guarded, each
+with a stated tolerance beside the recorded baseline:
+
+- **Never idle while actionable** — `idleWhileActionableTicks` must be `0` on
+every documented seed. This is a hard invariant with no tolerance.
+- **No dead time on an empty screen** — the shipped inter-wave run's idle
+share must stay at or below `NOTHING_ACTIONABLE_IDLE_SHARE_MAX` (2.5 %,
+derived as one `IDLE_REACTION_WINDOW_SECONDS` across the ten-second gap, never
+copied from a run) and its longest idle streak inside
+`IDLE_REACTION_WINDOW_SECONDS` (0.25 s).
+- **The engaged share floor** — the shipped posture's engaged share of combat
+ticks may not fall more than `ENGAGED_SHARE_TOLERANCE` (1 percentage point)
+below the recorded pre-change floor (`engagement.baseline.json`), per class and
+seed and pooled.
+- **No aim-accuracy regression** — `hitRate` may not fall more than
+`HIT_RATE_TOLERANCE` (1 percentage point) below either the engagement baseline
+or the recorded aim-accuracy baseline (`aimAccuracy.baseline.json`), and
+`shotsAtNothing` may not rise above `SHOTS_AT_NOTHING_TOLERANCE_RATIO` (10 %)
+over the recorded count.
+
+A failure names the scenario, the movement class (where it applies), the seed
+(or `pooled`), the metric and the measured value, so a regression is
+diagnosable from the message alone. The guard is a pure function of the
+reports and their pinned baselines — no wall clock, no random source — so the
+same seed reproduces the same verdict.
+
+**Parity.** The activities, the idle definition and the lifecycle posture live
+once in the shared competent core (`src/ai/framework/competent/goals.ts`,
+`behaviours.ts`, `worldModel.ts`), which `PlayScene`, the promo capture and
+every gym fly; the guard reads the shared harness. `docs/GYM_PARITY.md` records
+the inherited, no-divergence position for the bot-tuning gym.
+
 ## 10. Testing
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
@@ -1795,7 +1865,10 @@ and adjust its parameters in real time.
   `aimErrorRad` / `aimErrorDecay` / `aimErrorResetDistance` /
   `aimLeadAlignSeconds` / `aimLeadIterations` (`aimLeadEnabled` toggle), and
   the hold-station posture `holdFireEnabled` (toggle) /
-  `holdFireHorizonSeconds` / `holdFireLineRadiusPx` (sliders) and the standing
+  `holdFireHorizonSeconds` / `holdFireLineRadiusPx` (sliders), the lifecycle
+  posture `lifecyclePatrolEnabled` (toggle, AH-0MX8U1UHA008Y0OQ,
+  [section 9.18](#918-no-dead-time-between-waves-and-during-spawns-ah-0mx8u1uha008y0oq))
+  and the standing
   engagement posture `engagementPostureEnabled` (toggle,
   AH-0MX8U1TT60084LW7,
   [section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7))

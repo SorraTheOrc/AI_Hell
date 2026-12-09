@@ -210,4 +210,34 @@ describe('Bot framework is documented (AH-0MUY08WKB002N1N6)', () => {
     expect(doc).toMatch(/shipped `Default` preset/i);
     expect(doc).toMatch(/factory defaults\s+stay off/i);
   });
+
+  it('documents the activity model and its regression guard (AH-0MX8U1V56001IOD6)', () => {
+    // The three activities, the idle definition, the hold-station exclusion
+    // and the lifecycle posture are stated once, and the guard that locks the
+    // invariant in is named with its baselines and tolerances (AC3/AC4).
+    expect(doc).toContain(
+      '### 9.19 Activity model and the activity invariant guard (AH-0MX8U1V56001IOD6)',
+    );
+    for (const text of [
+      'collecting minerals',
+      'collecting pickups',
+      'shooting at enemies',
+      'Hold-station',
+      'src/ai/eval/activityGuard.ts',
+      'src/ai/eval/activityGuard.test.ts',
+      'idleWhileActionableTicks',
+      'IDLE_REACTION_WINDOW_SECONDS',
+      'NOTHING_ACTIONABLE_IDLE_SHARE_MAX',
+      'ENGAGED_SHARE_TOLERANCE',
+      'HIT_RATE_TOLERANCE',
+      'SHOTS_AT_NOTHING_TOLERANCE_RATIO',
+      'runActivity',
+      'runInterWaveActivity',
+      'runEngagement',
+      'lifecyclePatrolEnabled',
+      'engagementPostureEnabled',
+    ]) {
+      expect(doc).toContain(text);
+    }
+  });
 });

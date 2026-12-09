@@ -120,4 +120,20 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toMatch(/engaged share/i);
     expect(doc).toContain('57.57');
   });
+
+  it('documents the activity model and its regression guard (AH-0MX8U1V56001IOD6)', () => {
+    // The competent bot's activity model (the three activities, idle
+    // definition, hold-station exclusion and lifecycle posture) and the guard
+    // that locks it in are documented in section 9.19 (parent AC5/AC6).
+    expect(doc).toContain(
+      '### 9.19 Activity model and the activity invariant guard (AH-0MX8U1V56001IOD6)',
+    );
+    expect(doc).toContain('src/ai/eval/activityGuard.test.ts');
+    expect(doc).toContain('idleWhileActionableTicks');
+    expect(doc).toContain('lifecyclePatrolEnabled');
+    expect(doc).toContain('engagementPostureEnabled');
+    expect(doc).toMatch(/collecting minerals/i);
+    expect(doc).toMatch(/collecting pickups/i);
+    expect(doc).toMatch(/shooting at enemies/i);
+  });
 });

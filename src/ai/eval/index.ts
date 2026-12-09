@@ -67,6 +67,21 @@ export {
   type InterWaveActivityReport,
 } from './activity';
 export {
+  ENGAGED_SHARE_TOLERANCE,
+  HIT_RATE_TOLERANCE,
+  NOTHING_ACTIONABLE_IDLE_SHARE_MAX,
+  SHOTS_AT_NOTHING_TOLERANCE_RATIO,
+  checkActivityInvariant,
+  type ActivityGuardActivityRow,
+  type ActivityGuardEngagementRow,
+  type ActivityGuardEngagementTally,
+  type ActivityGuardInput,
+  type ActivityGuardInterWaveRow,
+  type ActivityGuardMetric,
+  type ActivityGuardScenario,
+  type ActivityGuardViolation,
+} from './activityGuard';
+export {
   ENGAGEMENT_COMBAT_GOALS,
   countEngagement,
   foldEngagement,
