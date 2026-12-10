@@ -3079,6 +3079,9 @@ describe('HexMapScene', () => {
         expect(glyphKey!.text).toMatch(/PAST/);
         expect(glyphKey!.text).toMatch(/INCOMING/);
         expect(glyphKey!.text).toMatch(/queued/i);
+        // AC6: the key names the incoming arrow's meaning — an attack queued
+        // on a held hex — not just the tense.
+        expect(glyphKey!.text).toMatch(/held hex/i);
 
         // The keyboard-navigation line now names keys, never "arrows".
         const keyboard = controlsTexts.find(
@@ -3124,9 +3127,11 @@ describe('HexMapScene', () => {
    *
    * ## Pinned contract
    *
-   * - `HexMapArrow` gains `hitArea` — an interactive **hover-only** object over
-   *   the arrow's shaft. It registers `pointerover` / `pointerout` and **no**
-   *   `pointerdown`, so it can never swallow a tile's activation.
+   * - `HexMapArrow` gains `hitArea` — a **hover-only, pointer-transparent**
+   *   band over the arrow's shaft. It registers `pointerover` / `pointerout`
+   *   and **no** `pointerdown`, is never input-enabled, and the hover itself is
+   *   resolved by one scene-level `pointermove` pass, so the band can never sit
+   *   above a tile's click zone and swallow its activation.
    * - `HexMapView` (and the scene) gains `getTooltipText()` and
    *   `isTooltipVisible()`. Hovering an arrow's hit area fills and shows the
    *   tooltip; pointer-out hides it.
@@ -3141,10 +3146,12 @@ describe('HexMapScene', () => {
    *   margin and `HOLDS`/`FALLS`.
    */
   describe('arrow tooltips and pointer safety (AH-0MXCJEV0H001R2GA)', () => {
-    /** The interactive hover-only object a drawn arrow exposes. */
+    /** The hover-only object a drawn arrow exposes. */
     interface TooltipHitArea {
       emit(event: string, ...args: unknown[]): unknown;
       listenerCount?(event: string): number;
+      /** Phaser's per-object input record; `null` when not input-enabled. */
+      readonly input?: unknown;
     }
 
     /** One drawn arrow, as the tooltip view contract publishes it. */
@@ -3415,7 +3422,7 @@ describe('HexMapScene', () => {
     );
 
     it(
-      'keeps the arrow hit area hover-only so a tile click still activates the tile',
+      'keeps the arrow hit area hover-only and pointer-transparent so a tile click still activates the tile',
       async () => {
         const payload = attackPayload();
         const record = attackRecord();
@@ -3425,8 +3432,29 @@ describe('HexMapScene', () => {
         );
         expect(arrow, 'no drawn arrow for hex-held').toBeDefined();
 
+        // Pointer-transparent: the hover band is never an input-enabled game
+        // object, so it cannot sit above a tile's click zone and swallow its
+        // `pointerdown` (Phaser dispatches only the top-most object —
+        // `InputPlugin.topOnly` defaults to true).
+        expect(
+          (arrow!.hitArea as { readonly input?: unknown }).input ?? null,
+        ).toBeNull();
+
         // Hover-only: the hit area registers no click handler…
         expect(arrow!.hitArea.listenerCount?.('pointerdown') ?? 0).toBe(0);
+
+        // …and the hover is resolved by one scene-level pointer pass, so a
+        // real pointer over the shaft still opens that arrow's tooltip.
+        const view = tooltipView(scene);
+        scene.input.emit('pointermove', {
+          worldX: (arrow!.from.x + arrow!.to.x) / 2,
+          worldY: (arrow!.from.y + arrow!.to.y) / 2,
+        });
+        expect(view.isTooltipVisible()).toBe(true);
+        // A pointer clear of every shaft closes the tooltip again.
+        scene.input.emit('pointermove', { worldX: 2, worldY: 2 });
+        expect(view.isTooltipVisible()).toBe(false);
+
         // …so a pointer-down on the arrow activates nothing.
         arrow!.hitArea.emit('pointerdown');
         await advanceGame(booted!.game, 350);

@@ -830,6 +830,41 @@ interface RenderedArrows {
   readonly arrows: HexMapArrow[];
   getTooltipText(): string;
   isTooltipVisible(): boolean;
+  /** Detaches the one scene-level hover listener this layer registered. */
+  detach(): void;
+}
+
+/** One arrow's hover band: the shaft it covers and the object that opens it. */
+interface ArrowHoverBand {
+  readonly from: { readonly x: number; readonly y: number };
+  readonly to: { readonly x: number; readonly y: number };
+  readonly hitArea: Phaser.GameObjects.Zone;
+}
+
+/**
+ * The shortest distance from a point to a line segment — the hover band's test
+ * for "is the pointer on this arrow's shaft".
+ */
+function distanceToSegment(
+  point: { readonly x: number; readonly y: number },
+  from: { readonly x: number; readonly y: number },
+  to: { readonly x: number; readonly y: number },
+): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return Math.hypot(point.x - from.x, point.y - from.y);
+  const t = Math.max(
+    0,
+    Math.min(
+      1,
+      ((point.x - from.x) * dx + (point.y - from.y) * dy) / lengthSq,
+    ),
+  );
+  return Math.hypot(
+    point.x - (from.x + t * dx),
+    point.y - (from.y + t * dy),
+  );
 }
 
 /**
@@ -843,10 +878,13 @@ interface RenderedArrows {
  *
  * Every arrow also draws its inline discriminator glyph at the shaft's
  * mid-point (between the tile fills and the labels) and gets a thin,
- * **hover-only** hit area that opens the one shared tooltip on `pointerover`
- * and hides it on `pointerout`; it registers no `pointerdown`, so tile
- * activation is unaffected (AC3/AC4/AC5). A record/descriptor naming a hex the
- * map does not render is skipped rather than guessed at.
+ * **hover-only, pointer-transparent** band along its shaft. The band is never
+ * input-enabled: one scene-level `pointermove` listener resolves the hover, so
+ * the band can never sit above a tile's click zone and swallow its
+ * `pointerdown` (Phaser dispatches only the top-most object — `topOnly`
+ * defaults to `true`, so an interactive band over the tile would block the
+ * tile's activation, AC5). A record/descriptor naming a hex the map does not
+ * render is skipped rather than guessed at.
  */
 function renderAttackArrows(
   scene: Phaser.Scene,
@@ -882,6 +920,7 @@ function renderAttackArrows(
   };
 
   const arrows: HexMapArrow[] = [];
+  const hoverBands: ArrowHoverBand[] = [];
   const tileById = new Map(model.hexes.map((hex) => [hex.id, hex] as const));
 
   if (model.arrows.length === 0 && model.incomingArrows.length === 0) {
@@ -889,6 +928,7 @@ function renderAttackArrows(
       arrows,
       getTooltipText: () => tooltip.text,
       isTooltipVisible: () => tooltip.visible && tooltip.text !== '',
+      detach: () => undefined,
     };
   }
 
@@ -919,16 +959,18 @@ function renderAttackArrows(
       .setOrigin(0.5, 0.5)
       .setDepth(ARROW_GLYPH_DEPTH);
     objects.push(glyph);
-    // A thin hover-only hit area (wider than the 3px shaft) that registers
-    // `pointerover`/`pointerout` and no `pointerdown` (AC5).
+    // A thin hover band along the shaft (wider than the 3px line). It is a
+    // plain — never input-enabled — object: the hover is resolved by the one
+    // `pointermove` listener below, so it cannot swallow a tile's
+    // `pointerdown` (AC5).
     const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     const hitArea = scene.add
       .zone(mid.x, mid.y, Math.max(length, 12), ARROW_HIT_HALF_HEIGHT * 2)
-      .setDepth(ARROW_DEPTH)
-      .setInteractive({ useHandCursor: false });
+      .setDepth(ARROW_DEPTH);
     hitArea.on('pointerover', () => showTooltip(tooltipText, mid));
     hitArea.on('pointerout', hideTooltip);
     objects.push(hitArea);
+    hoverBands.push({ from, to, hitArea });
     arrows.push({
       key,
       hexId,
@@ -985,10 +1027,44 @@ function renderAttackArrows(
     );
   }
 
+  /**
+   * Resolves which arrow — if any — the pointer is currently over and drives
+   * that band's `pointerover` / `pointerout`, so the hover path is the same one
+   * the band advertises. One listener for the whole layer keeps every band out
+   * of Phaser's input list, so tiles keep receiving their own `pointerdown`
+   * even where a shaft crosses a tile (AC5).
+   */
+  let hovered: Phaser.GameObjects.Zone | null = null;
+  const onPointerMove = (pointer: {
+    readonly x?: number;
+    readonly y?: number;
+    readonly worldX?: number;
+    readonly worldY?: number;
+  }): void => {
+    const x = pointer.worldX ?? pointer.x;
+    const y = pointer.worldY ?? pointer.y;
+    if (typeof x !== 'number' || typeof y !== 'number') return;
+    const band = hoverBands.find(
+      (entry) =>
+        distanceToSegment({ x, y }, entry.from, entry.to) <=
+        ARROW_HIT_HALF_HEIGHT,
+    );
+    const next = band?.hitArea ?? null;
+    if (next === hovered) return;
+    if (hovered !== null) hovered.emit('pointerout');
+    hovered = next;
+    if (hovered !== null) hovered.emit('pointerover');
+  };
+  scene.input.on('pointermove', onPointerMove);
+  const detach = (): void => {
+    scene.input.off('pointermove', onPointerMove);
+  };
+
   return {
     arrows,
     getTooltipText: () => tooltip.text,
     isTooltipVisible: () => tooltip.visible && tooltip.text !== '',
+    detach,
   };
 }
 
@@ -1030,7 +1106,8 @@ function renderHangarMarker(
  * (AH-0MXCHSUB60010V8J).
  *
  * The key names **both** arrow kinds' colour (red — last sortie, green —
- * incoming) **and** their redundant `PAST` / `INCOMING` glyphs, so the key is
+ * incoming) **and** their redundant `PAST` / `INCOMING` glyphs with the
+ * incoming arrow's meaning (an attack queued on a held hex), so the key is
  * readable without colour. The keyboard line says `keys` (never the bare word
  * "arrows") so it cannot be read as the drawn attack arrows (AC6).
  */
@@ -1047,7 +1124,7 @@ function renderControlsSection(
     'blue ● — held · orange ○ — unheld',
     '(q,r) — coordinates · AGG n — aggression',
     'attack arrows: red — past · green — incoming',
-    'arrow glyphs: PAST — resolved · INCOMING — queued',
+    'glyphs: PAST — resolved · INCOMING — queued on a held hex',
     'keys — spatial · tab — linear',
     'enter/space — inspect or deploy',
     'detail panel — full intel',
@@ -1714,6 +1791,9 @@ export function renderHexMap(
       return assaultBody !== null && assaultBody.visible;
     },
     destroy(): void {
+      // Detach the arrow layer's one hover listener before its objects go, so
+      // a re-render cannot leave a stale `pointermove` handler behind.
+      arrowRender.detach();
       focusManager.shutdown();
       for (const object of objects) object.destroy();
       objects.length = 0;

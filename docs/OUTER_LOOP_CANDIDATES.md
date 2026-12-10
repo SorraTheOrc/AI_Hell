@@ -1158,7 +1158,8 @@ trade has to stay live; see *Effort and risk*).
   separate screen): the map draws a **red `PAST` attack arrow** per resolved
   attack and a **green `INCOMING` attack arrow** per queued attack on a held
   hex (with a redundant non-colour glyph and a `CONTROLS` key), each carrying
-  its own numbers in a hover tooltip, plus a **left-hand attack panel** with
+  its own numbers in a hover tooltip — never a `PENDING ATTACK:` text block in
+  the detail panel — plus a **left-hand attack panel** with
   that resolved attack's numbers — which hexes were attacked, which held,
   which fell, and what it would take to retake them — from the
   frontier-tick record the finished deployment hands over (AH-0MXCHSUB60010V8J).

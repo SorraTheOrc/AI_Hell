@@ -4391,9 +4391,25 @@ standalone report scene. Every tick produces a structured record; a deployment
 that ends hands that record to `HexMapScene` as transient launch data, and the
 map renders it on its one integrated view without re-deriving a single figure:
 
-- **Attack arrows on the ring**: one arrow per attack in the record, drawn
-  between the origin hex and the hex it struck, so the shape of the tick reads
-  at a glance.
+- **Two-tone attack arrows on the ring** (AH-0MXCHSUB60010V8J): every attack in
+  the record is drawn between the origin hex and the hex it struck, so the
+  shape of the tick reads at a glance — as one **red `PAST` arrow** per
+  **resolved** attack, and one **green `INCOMING` arrow** per attack **queued
+  against a held hex** (derived from the payload's own `pendingAttacks`). Each
+  arrow carries a redundant non-colour discriminator — its `PAST` /
+  `INCOMING` glyph at the shaft's mid-point — so the two kinds stay apart on a
+  greyscale screen or with colour-vision deficiency, and the `CONTROLS`
+  footer's `READ THE MAP` legend names both the colour and the glyph. Hovering
+  an arrow's shaft opens a tooltip holding **that attack's own numbers**
+  (force, aggression and multiplier, jitter, attack strength, defender rating,
+  margin, `HELD`/`FELL` or `HOLDS`/`FALLS`, and the attacked hex's aggression
+  change when the record carries one), copied from the report row / pending
+  intel **verbatim** — the renderer never re-derives a figure. The hover band
+  is pointer-transparent, so a click on a tile under an arrow still activates
+  that tile, and the tooltip is clamped inside the screen frame at the map's
+  edges. A queued attack is therefore **no longer printed as a
+  `PENDING ATTACK:` text block** (or a `STRIKE FIRST AT …` line) in the
+  `SELECTED HEX` panel: the green arrow and its tooltip carry that information.
 - **The `SELECTED HEX` section's attack row** for the inspected arrow endpoint
   (drawn in the same panel as that hex's intel). It names which
   hexes were attacked, whether each **held or fell**, and the numbers that

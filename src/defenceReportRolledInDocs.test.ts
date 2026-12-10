@@ -124,6 +124,32 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(section).toMatch(/no battle was\s+simulated/i);
   });
 
+  it('GDD §8.2 documents the two-tone arrows, the tooltips and the legend key', () => {
+    // One arrow per attack is not enough any more: the section must name both
+    // kinds, their non-colour discriminator, the hover tooltip carrying the
+    // attack's own numbers and the `CONTROLS` legend key
+    // (AH-0MXCHSUB60010V8J).
+    const section = gddDefenceReportSection();
+    expect(section).toMatch(/red `PAST` arrow/i);
+    expect(section).toMatch(/green `INCOMING` arrow/i);
+    expect(section).toMatch(/queued\s+against a held hex/i);
+    // Colour is never the only encoding: the glyph discriminator is named.
+    expect(section).toMatch(/(non-colour|redundant) discriminator/i);
+    expect(section).toMatch(/glyph/i);
+    // Each arrow's own numbers arrive in a hover tooltip, copied verbatim.
+    expect(section).toMatch(/tooltip/i);
+    expect(section).toMatch(/verbatim/i);
+    // The `CONTROLS` footer's `READ THE MAP` legend carries the key.
+    expect(section).toMatch(/`CONTROLS`/);
+    expect(section).toMatch(/`READ THE MAP` legend/i);
+    // The hover band never steals a tile's activation.
+    expect(section).toMatch(/pointer-transparent/i);
+    // The `PENDING ATTACK:` text block is gone: the section says so.
+    expect(section).toMatch(
+      /no longer printed as a\s+`PENDING ATTACK:` text block/i,
+    );
+  });
+
   it('GDD lists two Hangar War screens and lands the report on the map', () => {
     expect(GDD).toMatch(/runs\nthrough two screens/);
     expect(GDD).not.toMatch(/`DefenceReportScene`/);
@@ -145,6 +171,13 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(surface).toMatch(/rolled into the hex ring map/i);
     expect(surface).toMatch(/attack arrow/i);
     expect(surface).toMatch(/left-hand attack panel/i);
+    // The two-tone arrows, their tooltips and the removed `PENDING ATTACK:`
+    // text block are part of the candidate's surface (AH-0MXCHSUB60010V8J).
+    expect(surface).toMatch(/red `PAST` attack arrow/i);
+    expect(surface).toMatch(/green `INCOMING` attack arrow/i);
+    expect(surface).toMatch(/tooltip/i);
+    expect(surface).toMatch(/`CONTROLS` key/i);
+    expect(surface).toMatch(/never a\s+`PENDING ATTACK:` text block/i);
     // The attract bot has no report step to auto-advance.
     expect(OUTER_LOOP).toMatch(/no report step to auto-advance/i);
   });

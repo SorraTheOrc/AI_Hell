@@ -2421,6 +2421,9 @@ describe('GymHexWar — two-tone attack arrows and legend key (AH-0MXCJEU90001Z9
       expect(glyphKey!.text).toMatch(/PAST/);
       expect(glyphKey!.text).toMatch(/INCOMING/);
       expect(glyphKey!.text).toMatch(/queued/i);
+      // AC6: the key names the incoming arrow's meaning — an attack queued on
+      // a held hex — not just the tense.
+      expect(glyphKey!.text).toMatch(/held hex/i);
 
       const keyboard = controlsTexts.find(
         (text) => /spatial/i.test(text.text) && /linear/i.test(text.text),
