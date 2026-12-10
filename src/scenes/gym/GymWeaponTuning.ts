@@ -22,6 +22,11 @@
  *   dummy target run the **shared** combat core (`_tickPlayer` auto-fire,
  *   shared AOE dispatch/VFX and impact feedback), so the preview cannot drift
  *   from the game.
+ * - Flies the preview ship with the same arrow-key + WASD bindings every
+ *   player-bearing gym binds (AH-0MXD0VZ6X0099T8P): the keys populate the
+ *   inherited `cursors`/`wasd` fields and the shared `_tickPlayer` step moves
+ *   the ship, so a weapon can be judged in motion. `setDefaultHeading(-π/2)`
+ *   keeps a never-moved ship aimed up the screen at the dummy target.
  * - **Save** writes through the dev-only CSV plugin and then **re-reads** the
  *   file (`saveWeaponDefinition`), so the running catalogue is exactly the
  *   file just saved. **Save As** is refused unless a code fallback definition
@@ -113,6 +118,7 @@ import { addHelpButton, type GymHelpHandle } from '../../utils/gymHelp';
 import { makeCollapsible } from '../../utils/gymPanel';
 import { attachTooltip } from '../../utils/gymTooltip';
 import { colorToHex, hexToColor } from './GymPlayer';
+import type { WasdKeysLike } from '../../utils/input';
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 
 /** Scene key — also the class name so the gym-index glob discovers it. */
@@ -729,9 +735,20 @@ export class GymWeaponTuning extends CombatScene<
       y: GAME_HEIGHT * 0.62,
     });
     this.add.existing(this.player);
-    // A captured/gym ship takes no steering input; aim it up the screen at the
-    // dummy target so every preview shot is visible.
+    // An untouched ship aims up the screen at the dummy target so every preview
+    // shot is visible; once the designer steers, the shared movement model
+    // takes over from this never-moved fallback.
     this.player.setDefaultHeading(-Math.PI / 2);
+
+    // ── Input keys ─────────────────────────────────────────────────
+    // cursor keys (arrows) + WASD via a comma-separated key string, per the
+    // Phaser KeyboardPlugin API. The shared `_readPlayerInput` step reads them
+    // through the shared scheme→input helper, so the preview ship flies the
+    // same code path as the game (AH-0MXD0VZ6X0099T8P).
+    this.cursors = this.input.keyboard?.createCursorKeys();
+    this.wasd = this.input.keyboard?.addKeys(
+      'W,A,S,D',
+    ) as WasdKeysLike | undefined;
 
     // Scripted-scene setup (AH-0MVRMHYJR000Y9H8): the shared applier makes a
     // supplied loadout/seed live before the first frame. The tuning panel then
@@ -785,6 +802,9 @@ export class GymWeaponTuning extends CombatScene<
     this.selectedWeapon = 'cannon';
     this.previewLevel = 0;
     this.rhythmDraft = describeEditableWeaponRhythm('cannon');
+    // Drop the keyboard bindings so a stop/restart leaks no stale input.
+    this.cursors = undefined;
+    this.wasd = undefined;
   }
 
   /** Destroys the scene-owned objects on shutdown. */
@@ -797,6 +817,8 @@ export class GymWeaponTuning extends CombatScene<
     this.target?.destroy();
     this.target = null;
     this.helpHandle = null;
+    this.cursors = undefined;
+    this.wasd = undefined;
   }
 
   /** Phaser per-frame hook — delegates to the deterministic `tick`. */
@@ -877,6 +899,16 @@ export class GymWeaponTuning extends CombatScene<
   /** In-flight preview bullets (test seam). */
   getBullets(): PlayerBullet[] {
     return [...this.playerBullets];
+  }
+
+  /** Arrow-key bindings (test seam; mirrors `GymPlayer`). */
+  getCursors(): Phaser.Types.Input.Keyboard.CursorKeys | undefined {
+    return this.cursors;
+  }
+
+  /** WASD key bindings (test seam; mirrors `GymPlayer`). */
+  getWasd(): WasdKeysLike | undefined {
+    return this.wasd;
   }
 
   /** The dummy target (test seam). */
