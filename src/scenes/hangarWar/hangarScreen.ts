@@ -4190,10 +4190,15 @@ const HANGAR_DETAIL_FONT_SIZE = `${HANGAR_DETAIL_FONT_SIZE_PX}px`;
 const HANGAR_DETAIL_LINE_SPACING = 2;
 
 /**
- * Wraps a detail line to `columns` characters, greedily by word, so the panel
- * can render deterministic hard lines that the height budget can measure.
+ * Wraps detail lines to `columns` characters, greedily by word, so a detail
+ * panel can render deterministic hard lines that the height budget can
+ * measure.
+ *
+ * Exported so another bounded detail panel (the bot-upgrade screen's
+ * `OPTION DETAIL`, AH-0MXGI0R120045NLG) wraps its content with the **same**
+ * rule instead of carrying a second copy.
  */
-function wrapDetailLines(
+export function wrapDetailLines(
   lines: readonly string[],
   columns: number,
   maxLines: number,

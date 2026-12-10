@@ -23,6 +23,9 @@
  * The screen never re-derives a verdict: each row carries its `fit`, `reason`
  * and price from `botUpgradeRows`, and the rendered label is the core's own
  * `botUpgradeRowLabel`. Only presentation (colours, focus, layout) lives here.
+ * The `OPTION DETAIL` panel (`buildBotUpgradeDetail`) is built from those same
+ * row fields, so its verdict line is the core's label verbatim — a refusal is
+ * shown in the core's own words, never a screen-local paraphrase.
  *
  * ## No second window rule
  *
@@ -48,7 +51,7 @@
  * |---|---|
  * | `hex-intel` | the screen title, the hex identity, the bot's hull/rating/loadout and the banked salvage |
  * | `send` | the `SEND AN UPGRADE` catalogue rows |
- * | `detail` | the focused row's detail panel (populated by AH-0MXGI0R120045NLG) |
+ * | `detail` | the focused row's `OPTION DETAIL` panel (name, kind, description, level step, price and the core's fit verdict or refusal reason — `buildBotUpgradeDetail`) |
  * | `actions` | the `◀ HEX MAP` row, the footer hint and the transient purchase message |
  *
  * Every font size, body band and wrap width is taken from `sectionPanel.ts`:
@@ -63,6 +66,7 @@ import Phaser from 'phaser';
 import { FocusManager } from '../../utils/focusManager';
 import {
   botLoadoutRows,
+  botPriceLabel,
   botUpgradeRowLabel,
   botUpgradeRows,
   botSlotLabel,
@@ -71,6 +75,7 @@ import {
 import type { HangarWarPayload, HexDefender } from '../../core/hangarWar/types';
 import type { HangarEntry } from '../../data/hangarCatalogue';
 import {
+  MONOSPACE_ADVANCE_EM,
   SECTION_BODY_SIZE,
   SECTION_HEADING_COLOR,
   SECTION_HEADING_SIZE,
@@ -78,6 +83,7 @@ import {
   SECTION_PADDING,
   drawSectionPanel,
   sectionBodyHeight,
+  sectionBodyWidth,
   sectionBodyX,
   sectionBodyY,
   type SectionRect,
@@ -86,6 +92,7 @@ import {
   hangarWindowMax,
   hangarWindowRowVisible,
   hangarWindowScrollForFocus,
+  wrapDetailLines,
 } from './hangarScreen';
 
 /** The screen title. */
@@ -249,6 +256,12 @@ export interface BotUpgradeScreenView {
   readonly sections: readonly BotUpgradeSection[];
   /** The focused row key, or `null` when nothing is focusable. */
   getFocusedKey(): string | null;
+  /**
+   * The detail the `OPTION DETAIL` panel currently shows — the focused (or
+   * hovered) row's {@link buildBotUpgradeDetail} content, or the documented
+   * default summary when no row is focused.
+   */
+  getDetail(): BotUpgradeDetail;
   /** Moves focus to `key` when it is focusable. */
   focusRow(key: string): boolean;
   /** Activates the focused row (what Enter/Space does). */
@@ -360,6 +373,127 @@ export function buildBotUpgradeSections(
   ];
 }
 
+/** The detail the `OPTION DETAIL` panel renders for one focused row. */
+export interface BotUpgradeDetail {
+  /** The detail's own heading (the option's name, or a summary title). */
+  readonly heading: string;
+  /** The detail body lines, in reading order (model data only). */
+  readonly lines: readonly string[];
+}
+
+/** The no-focus summary's heading (`OPTION DETAIL` shows this until focus lands). */
+export const BOT_UPGRADE_DETAIL_DEFAULT_HEADING = 'DEFENCE SUMMARY';
+
+/** The no-focus summary's closing prompt (the documented default's last line). */
+export const BOT_UPGRADE_DETAIL_DEFAULT_HINT =
+  'Focus a catalogue row to read what it sends.';
+
+/** The `◀ HEX MAP` row's detail heading. */
+export const BOT_UPGRADE_DETAIL_BACK_HEADING = 'HEX MAP';
+
+/** The screen-model fields the detail builder reads (pure, no scene state). */
+export type BotUpgradeDetailModel = Pick<
+  BotUpgradeScreenModel,
+  'rows' | 'hexLine' | 'botLine' | 'ratingLine' | 'loadoutLine' | 'salvageLine'
+>;
+
+/** The readable kind word a detail line shows for a row kind. */
+function detailKindWord(kind: BotUpgradeRow['kind']): string {
+  switch (kind) {
+    case 'hull':
+      return 'HULL';
+    case 'weapon':
+      return 'WEAPON';
+    case 'modifier':
+      return 'MODIFIER';
+  }
+}
+
+/**
+ * The detail's `Level:` value — the step the row's own verdict describes
+ * (`currentLevel → nextLevel`), read straight off the row and never derived.
+ */
+function detailLevelText(row: BotUpgradeRow): string {
+  const { currentLevel, nextLevel } = row;
+  if (currentLevel !== null && nextLevel !== null) {
+    return `${currentLevel} → ${nextLevel}`;
+  }
+  if (currentLevel !== null) return `${currentLevel}`;
+  if (nextLevel !== null) return `${nextLevel}`;
+  return '—';
+}
+
+/**
+ * The detail's `Price:` value: the core's own price label for the row, or `—`
+ * for a refused row (whose verdict carries no charge — never a misleading
+ * `FREE`).
+ */
+function detailPriceText(row: BotUpgradeRow): string {
+  const free = row.price.minerals === 0 && row.price.cores === 0;
+  if (free && !row.actionable) return '—';
+  return botPriceLabel(row.price);
+}
+
+/** The documented no-focus summary, built only from model fields. */
+function defaultDetail(model: BotUpgradeDetailModel): BotUpgradeDetail {
+  return {
+    heading: BOT_UPGRADE_DETAIL_DEFAULT_HEADING,
+    lines: [
+      model.hexLine,
+      model.botLine,
+      model.ratingLine,
+      model.loadoutLine,
+      model.salvageLine,
+      BOT_UPGRADE_DETAIL_DEFAULT_HINT,
+    ],
+  };
+}
+
+/**
+ * Builds the `OPTION DETAIL` panel's content for `key` (pure).
+ *
+ * Every line comes from the row's own model data — its catalogue
+ * `description`/`kind`/`name`, its `currentLevel`/`nextLevel`, its price and
+ * the core's own `botUpgradeRowLabel` verdict (which carries the fit marker or
+ * the authored refusal reason verbatim) — so the panel cannot disagree with
+ * the row it describes and the renderer derives no fit, price or level.
+ *
+ * `null` (nothing focused) shows the documented {@link defaultDetail} summary;
+ * an unknown key falls back to the same summary, and the `◀ HEX MAP` row gets
+ * its own one-line explanation.
+ *
+ * Mirrors the hangar screen's `buildHangarDetail` / `buildHangarDetailMap`
+ * pair (one pure builder per panel, never render-time content).
+ *
+ * @param model — the screen model (read only).
+ * @param key — the focused row key, or `null` when nothing is focused.
+ * @returns the heading and body lines the panel renders.
+ */
+export function buildBotUpgradeDetail(
+  model: BotUpgradeDetailModel,
+  key: string | null,
+): BotUpgradeDetail {
+  if (key === null) return defaultDetail(model);
+  if (key === BOT_UPGRADE_BACK_KEY) {
+    return {
+      heading: BOT_UPGRADE_DETAIL_BACK_HEADING,
+      lines: ['Return to the ring map to inspect or choose another hex.'],
+    };
+  }
+  const row = model.rows.find((candidate) => candidate.key === key);
+  if (row === undefined) return defaultDetail(model);
+  return {
+    heading: row.name,
+    lines: [
+      row.description,
+      `Kind: ${detailKindWord(row.kind)}`,
+      `Level: ${detailLevelText(row)}`,
+      `Price: ${detailPriceText(row)}`,
+      `Verdict: ${botUpgradeRowLabel(row)}`,
+    ],
+  };
+}
+
 /** Neon colours reused across rows (GDD §7.1, shared with `hangarScreen`). */
 const ROW_COLOR = '#00ff88';
 const DISABLED_COLOR = '#555555';
@@ -393,6 +527,44 @@ export const BOT_UPGRADE_VISIBLE_ROWS = Math.max(
       - BOT_UPGRADE_ROW_FONT_SIZE_PX * SECTION_LINE_HEIGHT_EM)
       / BOT_UPGRADE_ROW_STEP,
   ) + 1,
+);
+
+/**
+ * The `OPTION DETAIL` panel's body font size — the **shared** body size, so
+ * the detail and the catalogue rows cannot pick different type.
+ */
+export const BOT_UPGRADE_DETAIL_FONT_SIZE_PX = Number.parseInt(
+  SECTION_BODY_SIZE,
+  10,
+);
+
+/** The line box a detail line occupies (`fontSize × SECTION_LINE_HEIGHT_EM`). */
+export const BOT_UPGRADE_DETAIL_LINE_HEIGHT_PX =
+  BOT_UPGRADE_DETAIL_FONT_SIZE_PX * SECTION_LINE_HEIGHT_EM;
+
+/**
+ * The columns a detail line may occupy inside the `detail` panel body — the
+ * canvas-free `wrappedLineCount` budget's own wrap width, derived from the
+ * shared body width and monospace advance (never a screen-local number).
+ */
+export const BOT_UPGRADE_DETAIL_COLUMNS = Math.max(
+  1,
+  Math.floor(
+    sectionBodyWidth(BOT_UPGRADE_SECTION_RECTS.detail)
+      / (BOT_UPGRADE_DETAIL_FONT_SIZE_PX * MONOSPACE_ADVANCE_EM),
+  ),
+);
+
+/**
+ * The most visual lines the `detail` panel body can hold — the height budget
+ * the detail content is wrapped and capped against.
+ */
+export const BOT_UPGRADE_DETAIL_MAX_LINES = Math.max(
+  1,
+  Math.floor(
+    sectionBodyHeight(BOT_UPGRADE_SECTION_RECTS.detail)
+      / BOT_UPGRADE_DETAIL_LINE_HEIGHT_PX,
+  ),
 );
 
 /** The Y of the `◀ HEX MAP` row: the first body line of the `actions` panel. */
@@ -469,7 +641,10 @@ export const BOT_UPGRADE_SCROLL_DOWN_Y = botUpgradeRowY(
  * `send` panel's body band (AH-0MXGI0QGL0079Y47): the rows that fit
  * {@link BOT_UPGRADE_VISIBLE_ROWS} render, the keyboard scrolls the window to
  * follow focus and the `▲ MORE` / `▼ MORE` markers scroll the same offset, so
- * no row can ever fall behind the `actions` panel.
+ * no row can ever fall behind the `actions` panel. The `OPTION DETAIL` panel
+ * follows the focused (or hovered) row through the pure
+ * {@link buildBotUpgradeDetail} builder and shows its documented summary when
+ * nothing is focused (AH-0MXGI0R120045NLG).
  *
  * @param scene — the scene that owns the rendered objects.
  * @param model — the model to render.
@@ -529,6 +704,43 @@ export function renderBotUpgradeScreen(
     );
   });
 
+  // ── Option detail (the focused row, or the documented summary) ──────
+  // The panel's content is model data (`buildBotUpgradeDetail`), so the
+  // game and any parity surface describe a row identically and nothing
+  // rule-bearing is computed here. The body is bounded: the lines are
+  // wrapped to the panel's column count and capped at its line budget.
+  const detailRect = BOT_UPGRADE_SECTION_RECTS.detail;
+  const detailObjects: Phaser.GameObjects.Text[] = [];
+  let currentDetailKey: string | null = null;
+  let resolveFocusedKey: () => string | null = () => null;
+
+  const clearDetail = (): void => {
+    for (const object of detailObjects) object.destroy();
+    detailObjects.length = 0;
+  };
+
+  const showDetailForKey = (key: string | null): void => {
+    currentDetailKey = key;
+    const detail = buildBotUpgradeDetail(model, key);
+    clearDetail();
+    detailObjects.push(
+      scene.add.text(
+        sectionBodyX(detailRect),
+        sectionBodyY(detailRect),
+        wrapDetailLines(
+          [detail.heading, ...detail.lines],
+          BOT_UPGRADE_DETAIL_COLUMNS,
+          BOT_UPGRADE_DETAIL_MAX_LINES,
+        ).join('\n'),
+        {
+          fontFamily: 'monospace',
+          fontSize: SECTION_BODY_SIZE,
+          color: TEXT_COLOR,
+        },
+      ),
+    );
+  };
+
   // ── Catalogue rows (inside the `send` panel body) ──────────────────
   const addRow = (
     x: number,
@@ -546,6 +758,12 @@ export function renderBotUpgradeScreen(
     });
     objects.push(text);
     rows.push({ key, label, actionable: interactive, text });
+    // The detail panel follows the hovered row and reverts to the focused row
+    // when the pointer leaves — attached to every rendered row (including a
+    // read-only render's) so the deterministic `.emit` seam works without
+    // making a non-actionable row focusable.
+    text.on('pointerover', () => showDetailForKey(key));
+    text.on('pointerout', () => showDetailForKey(resolveFocusedKey()));
     if (!interactive || !action) return;
     text.setInteractive({ useHandCursor: true });
     text.on('pointerover', () => text.setStyle({ color: '#ffffff' }));
@@ -693,11 +911,22 @@ export function renderBotUpgradeScreen(
     focusManager.setFocusedIndex(index);
     return true;
   };
-  focusManager.setFocusChangeListener(() => ensureRowInWindow(focusedKey()));
+  // Let a hover-out revert to the focused row's detail (or the fallback).
+  resolveFocusedKey = focusedKey;
+  focusManager.setFocusChangeListener(() => {
+    const key = focusedKey();
+    ensureRowInWindow(key);
+    // A focus move (keyboard or pointer) repaints the detail panel to that
+    // row and replaces the previous row's detail.
+    showDetailForKey(key);
+  });
   focusManager.attachKeyboard(scene);
   focusManager.setFocusedIndex(0);
   // Seed the window (and the pointer markers) even when nothing is focusable.
   applyScroll();
+  // Seed the detail panel with the initially focused row (the documented
+  // summary stays when nothing is focusable).
+  showDetailForKey(focusedKey());
 
   return {
     model,
@@ -705,6 +934,7 @@ export function renderBotUpgradeScreen(
     sections,
     scrollControls: { up: scrollUp, down: scrollDown },
     getFocusedKey: focusedKey,
+    getDetail: () => buildBotUpgradeDetail(model, currentDetailKey),
     focusRow,
     activateFocused(): void {
       focusManager.activateFocused();
@@ -717,6 +947,7 @@ export function renderBotUpgradeScreen(
     },
     destroy(): void {
       focusManager.shutdown();
+      clearDetail();
       for (const object of objects) object.destroy();
       objects.length = 0;
     },

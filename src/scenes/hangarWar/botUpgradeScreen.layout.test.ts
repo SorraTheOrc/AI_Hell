@@ -33,14 +33,26 @@ import {
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
-import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
+import { HANGAR_CATALOGUE, type HangarEntry } from '../../data/hangarCatalogue';
+import {
+  botPriceLabel,
+  botUpgradeRowKey,
+  botUpgradeRowLabel,
+} from '../../core/hangarWar/botUpgrade';
 import { BOT_UPGRADE_SCENE_KEY, BotUpgradeScene } from '../BotUpgradeScene';
 import { HexMapScene } from '../HexMapScene';
 import {
   BOT_UPGRADE_ACTIONS_HEADING,
   BOT_UPGRADE_BACK_KEY,
   BOT_UPGRADE_BACK_ROW_Y,
+  BOT_UPGRADE_DETAIL_BACK_HEADING,
+  BOT_UPGRADE_DETAIL_COLUMNS,
+  BOT_UPGRADE_DETAIL_DEFAULT_HEADING,
+  BOT_UPGRADE_DETAIL_DEFAULT_HINT,
+  BOT_UPGRADE_DETAIL_FONT_SIZE_PX,
   BOT_UPGRADE_DETAIL_HEADING,
+  BOT_UPGRADE_DETAIL_LINE_HEIGHT_PX,
+  BOT_UPGRADE_DETAIL_MAX_LINES,
   BOT_UPGRADE_INTEL_HEADING,
   BOT_UPGRADE_ROW_FONT_SIZE_PX,
   BOT_UPGRADE_ROW_STEP,
@@ -48,12 +60,14 @@ import {
   BOT_UPGRADE_SECTION_RECTS,
   BOT_UPGRADE_SEND_HEADING,
   BOT_UPGRADE_VISIBLE_ROWS,
+  buildBotUpgradeDetail,
   buildBotUpgradeScreenModel,
   buildBotUpgradeSections,
   botUpgradeRowVisible,
   botUpgradeRowY,
   botUpgradeScrollForFocus,
   botUpgradeWindowMax,
+  renderBotUpgradeScreen,
   type BotUpgradeSectionKey,
   type BotUpgradeScreenModel,
 } from './botUpgradeScreen';
@@ -61,13 +75,16 @@ import {
   hangarWindowMax,
   hangarWindowRowVisible,
   hangarWindowScrollForFocus,
+  wrapDetailLines,
 } from './hangarScreen';
 import {
+  MONOSPACE_ADVANCE_EM,
   SECTION_BODY_SIZE,
   SECTION_HEADING_SIZE,
   SECTION_LINE_HEIGHT_EM,
   sectionBodyHeight,
   sectionBodyWidth,
+  sectionBodyX,
   sectionBodyY,
   wrappedLineCount,
   type SectionRect,
@@ -626,5 +643,321 @@ describe('bot-upgrade rendered layout (AH-0MXGI0PV80087LHK)', () => {
     smallView.scrollRows(BOT_UPGRADE_VISIBLE_ROWS);
     expect(smallView.getScrollRows()).toBe(0);
     assertFixedFooter(smallView, hintFor(smallScene));
+  });
+});
+
+// ── Focused-row option detail panel (AH-0MXGI0R120045NLG) ───────────────
+
+/** The shipped catalogue's `spread` weapon — the level-step fixture row. */
+const SPREAD_ONLY = HANGAR_CATALOGUE.filter((entry) => entry.id === 'spread');
+
+/** The shipped catalogue's `hull-2` hull — the refusal fixture row. */
+const HULL_2_ONLY = HANGAR_CATALOGUE.filter((entry) => entry.id === 'hull-2');
+
+/** The held hex's defender (the fixture hex must carry one). */
+function defenderOf(payload: HangarWarPayload): NonNullable<
+  HangarWarPayload['ring']['hexes'][number]['defender']
+> {
+  const defender = payload.ring.hexes.find(
+    (hex) => hex.id === HELD_HEX_ID,
+  )?.defender;
+  if (defender === null || defender === undefined) {
+    throw new Error('the fixture held hex must carry a defender');
+  }
+  return defender;
+}
+
+/**
+ * The screen model for `HELD_HEX_ID` over `catalogue`, after `mutate` adjusted
+ * the detached payload (the level-step and refusal fixtures).
+ */
+function modelOver(
+  catalogue: readonly HangarEntry[],
+  mutate: (payload: HangarWarPayload) => void = () => {},
+): BotUpgradeScreenModel {
+  const payload = heldPayload();
+  mutate(payload);
+  const model = buildBotUpgradeScreenModel(payload, HELD_HEX_ID, { catalogue });
+  if (model === null) throw new Error('the fixture hex must be held');
+  return model;
+}
+
+/** The one body text object the `OPTION DETAIL` panel draws. */
+function detailText(scene: Phaser.Scene): Phaser.GameObjects.Text {
+  const rect = BOT_UPGRADE_SECTION_RECTS.detail;
+  const detail = scene.children.list.find(
+    (object): object is Phaser.GameObjects.Text =>
+      object instanceof Phaser.GameObjects.Text
+      && object.style.fontSize === SECTION_BODY_SIZE
+      && object.x === sectionBodyX(rect)
+      && object.y === sectionBodyY(rect),
+  );
+  if (detail === undefined) throw new Error('the detail panel must render');
+  return detail;
+}
+
+describe('bot-upgrade option detail model (AH-0MXGI0R120045NLG)', () => {
+  it('describes a level-step row from model data only', () => {
+    const model = modelOver(SPREAD_ONLY, (payload) => {
+      const defender = defenderOf(payload);
+      defender.upgradeSnapshot = {
+        weaponLevels: [{ id: 'spread', level: 1 }],
+        powerUpLevels: [],
+        consumablePools: [],
+      };
+    });
+    const key = botUpgradeRowKey('spread');
+    const row = model.rows.find((candidate) => candidate.key === key);
+    if (row === undefined) throw new Error('spread must be offered');
+    expect(row.fit).toBe('upgrade-existing');
+    expect([row.currentLevel, row.nextLevel]).toEqual([1, 2]);
+
+    const detail = buildBotUpgradeDetail(model, key);
+    expect(detail.heading).toBe(row.name);
+    // Description, kind, level step and price are the row's own fields; the
+    // verdict line is the core's own label (never a screen-authored verdict).
+    expect(detail.lines).toEqual([
+      row.description,
+      'Kind: WEAPON',
+      'Level: 1 → 2',
+      `Price: ${botPriceLabel(row.price)}`,
+      `Verdict: ${botUpgradeRowLabel(row)}`,
+    ]);
+    expect(detail.lines).toContain('Price: 45 MIN');
+  });
+
+  it('reaches the panel with the refusal reason verbatim', () => {
+    // The bot already flies the Bulwark Hull, so the catalogue's Bulwark row
+    // is refused `already-equipped` by the core.
+    const model = modelOver(HULL_2_ONLY, (payload) => {
+      defenderOf(payload).hullId = 'hull-2';
+    });
+    const key = botUpgradeRowKey('hull-2');
+    const row = model.rows.find((candidate) => candidate.key === key);
+    if (row === undefined) throw new Error('hull-2 must be offered');
+    expect(row.reason).toBe('already-equipped');
+
+    const detail = buildBotUpgradeDetail(model, key);
+    // The *whole* core-authored verdict is one detail line: the refusal wording
+    // is neither re-authored nor paraphrased by the screen.
+    expect(detail.lines).toContain(`Verdict: ${botUpgradeRowLabel(row)}`);
+    expect(botUpgradeRowLabel(row)).toContain('ALREADY CARRIED');
+    expect(detail.lines.join('\n')).toContain('ALREADY CARRIED');
+    // A refused row is never priced: no misleading `FREE`.
+    expect(detail.lines).toContain('Price: —');
+  });
+
+  it('shows the documented summary when nothing is focused', () => {
+    const model = modelFor();
+    const detail = buildBotUpgradeDetail(model, null);
+    expect(detail.heading).toBe(BOT_UPGRADE_DETAIL_DEFAULT_HEADING);
+    expect(detail.lines).toEqual([
+      model.hexLine,
+      model.botLine,
+      model.ratingLine,
+      model.loadoutLine,
+      model.salvageLine,
+      BOT_UPGRADE_DETAIL_DEFAULT_HINT,
+    ]);
+    // An unknown key is the same documented summary, never a blank panel.
+    expect(buildBotUpgradeDetail(model, 'not-a-row')).toEqual(detail);
+  });
+
+  it('explains the back row instead of falling back to the summary', () => {
+    const model = modelFor();
+    const detail = buildBotUpgradeDetail(model, BOT_UPGRADE_BACK_KEY);
+    expect(detail.heading).toBe(BOT_UPGRADE_DETAIL_BACK_HEADING);
+    expect(detail.lines.join('\n')).toContain('ring map');
+  });
+
+  it('carries the promised fields for every catalogue row', () => {
+    const model = modelFor();
+    expect(model.rows.length).toBeGreaterThan(0);
+    for (const row of model.rows) {
+      const detail = buildBotUpgradeDetail(model, row.key);
+      expect(detail.heading, row.key).toBe(row.name);
+      expect(detail.lines[0], row.key).toBe(row.description);
+      expect(detail.lines, row.key).toContain(`Kind: ${row.kind.toUpperCase()}`);
+      expect(
+        detail.lines.some((line) => line.startsWith('Level: ')),
+        `${row.key} level line`,
+      ).toBe(true);
+      expect(detail.lines, row.key).toContain(
+        `Verdict: ${botUpgradeRowLabel(row)}`,
+      );
+    }
+  });
+
+  it('budgets every detail inside the detail panel body (canvas-free)', () => {
+    const rect = BOT_UPGRADE_SECTION_RECTS.detail;
+    const bodyWidth = sectionBodyWidth(rect);
+    const bodyHeight = sectionBodyHeight(rect);
+    // The published constants are the shared panel's own budget, not a
+    // hand-picked number: the shared body size, advance and line height.
+    expect(BOT_UPGRADE_DETAIL_FONT_SIZE_PX).toBe(
+      Number.parseInt(SECTION_BODY_SIZE, 10),
+    );
+    expect(BOT_UPGRADE_DETAIL_LINE_HEIGHT_PX).toBe(
+      BOT_UPGRADE_DETAIL_FONT_SIZE_PX * SECTION_LINE_HEIGHT_EM,
+    );
+    expect(BOT_UPGRADE_DETAIL_COLUMNS).toBe(
+      Math.max(
+        1,
+        Math.floor(
+          bodyWidth
+            / (BOT_UPGRADE_DETAIL_FONT_SIZE_PX * MONOSPACE_ADVANCE_EM),
+        ),
+      ),
+    );
+    expect(BOT_UPGRADE_DETAIL_MAX_LINES).toBe(
+      Math.floor(bodyHeight / BOT_UPGRADE_DETAIL_LINE_HEIGHT_PX),
+    );
+
+    for (const model of [modelFor(SMALL_CATALOGUE), modelFor()]) {
+      const keys: Array<string | null> = [
+        null,
+        BOT_UPGRADE_BACK_KEY,
+        ...model.rows.map((row) => row.key),
+      ];
+      for (const key of keys) {
+        const detail = buildBotUpgradeDetail(model, key);
+        const visualLines = [detail.heading, ...detail.lines].reduce(
+          (lines, line) =>
+            lines
+            + wrappedLineCount(
+              line,
+              bodyWidth,
+              BOT_UPGRADE_DETAIL_FONT_SIZE_PX,
+            ),
+          0,
+        );
+        expect(
+          visualLines,
+          `${key ?? 'no-focus'} detail overflows the detail panel body`,
+        ).toBeLessThanOrEqual(BOT_UPGRADE_DETAIL_MAX_LINES);
+      }
+    }
+  });
+});
+
+describe('bot-upgrade option detail panel (AH-0MXGI0R120045NLG)', () => {
+  const reuse = createReusableBoot();
+  afterAll(() => reuse.dispose());
+
+  let booted: BootedGame | null = null;
+
+  /** Boots the screen through the map's own payload-injection path. */
+  async function bootScreen(
+    catalogue?: readonly HangarEntry[],
+  ): Promise<BotUpgradeScene> {
+    booted = await reuse.boot([HexMapScene, BotUpgradeScene]);
+    booted.game.scene.start(BOT_UPGRADE_SCENE_KEY, {
+      payload: heldPayload(),
+      storage: null,
+      hexId: HELD_HEX_ID,
+      ...(catalogue === undefined ? {} : { catalogue }),
+    });
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(BOT_UPGRADE_SCENE_KEY) as BotUpgradeScene;
+  }
+
+  it('seeds the panel from the focused row and repaints it when focus moves', async () => {
+    const scene = await bootScreen();
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+
+    // The panel is seeded with the initially focused row's own detail.
+    const first = view.getFocusedKey();
+    expect(first).not.toBeNull();
+    expect(view.getDetail()).toEqual(buildBotUpgradeDetail(view.model, first));
+    const before = detailText(scene).text;
+    expect(before).toContain(view.getDetail().heading);
+
+    // A focus move (the keyboard path) repaints the panel to that row.
+    const other = view.model.focusOrder.find((key) => key !== first);
+    if (other === undefined) throw new Error('the model needs two focusable rows');
+    expect(view.focusRow(other)).toBe(true);
+    expect(view.getFocusedKey()).toBe(other);
+    const detail = buildBotUpgradeDetail(view.model, other);
+    expect(view.getDetail()).toEqual(detail);
+
+    // The renderer draws exactly the builder's content — no render-time text.
+    const after = detailText(scene).text;
+    expect(after).not.toBe(before);
+    expect(after).toBe(
+      wrapDetailLines(
+        [detail.heading, ...detail.lines],
+        BOT_UPGRADE_DETAIL_COLUMNS,
+        BOT_UPGRADE_DETAIL_MAX_LINES,
+      ).join('\n'),
+    );
+  });
+
+  it('repaints the panel from the pointer, matching the keyboard', async () => {
+    const scene = await bootScreen();
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+
+    const row = view.rows.find(
+      (candidate) => candidate.actionable
+        && candidate.key !== BOT_UPGRADE_BACK_KEY
+        && candidate.key !== view.getFocusedKey(),
+    );
+    if (row === undefined) throw new Error('the model needs a second row');
+    const focused = view.getFocusedKey();
+
+    // Hovering a row shows that row's detail (pointer parity)…
+    row.text.emit('pointerover');
+    expect(view.getDetail()).toEqual(buildBotUpgradeDetail(view.model, row.key));
+    // …and leaving reverts to the focused row, not a blank panel.
+    row.text.emit('pointerout');
+    expect(view.getDetail()).toEqual(buildBotUpgradeDetail(view.model, focused));
+    // A keyboard focus of the same row reads the identical detail.
+    expect(view.focusRow(row.key)).toBe(true);
+    expect(view.getDetail()).toEqual(buildBotUpgradeDetail(view.model, row.key));
+  });
+
+  it('renders the detail inside the detail body at the shared body size', async () => {
+    const rect = BOT_UPGRADE_SECTION_RECTS.detail;
+    const scene = await bootScreen();
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+
+    const text = detailText(scene);
+    expect(text.style.fontSize).toBe(SECTION_BODY_SIZE);
+    expect(text.x).toBe(sectionBodyX(rect));
+    expect(text.y).toBe(sectionBodyY(rect));
+    const lineCount = text.text.split('\n').length;
+    expect(lineCount).toBeLessThanOrEqual(BOT_UPGRADE_DETAIL_MAX_LINES);
+    expect(
+      text.y + lineCount * BOT_UPGRADE_DETAIL_LINE_HEIGHT_PX,
+    ).toBeLessThanOrEqual(sectionBodyY(rect) + sectionBodyHeight(rect));
+  });
+
+  it('shows the documented summary when no row is focusable (read-only render)', async () => {
+    const scene = await bootScreen();
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+
+    // A read-only render registers nothing with the focus manager, so no row is
+    // focused and the panel shows the documented summary.
+    const readOnly = renderBotUpgradeScreen(scene, view.model);
+    try {
+      expect(readOnly.getFocusedKey()).toBeNull();
+      expect(readOnly.getDetail()).toEqual(
+        buildBotUpgradeDetail(view.model, null),
+      );
+      const rendered = scene.children.list.filter(
+        (object): object is Phaser.GameObjects.Text =>
+          object instanceof Phaser.GameObjects.Text,
+      );
+      expect(
+        rendered.some((text) =>
+          text.text.includes(BOT_UPGRADE_DETAIL_DEFAULT_HEADING),
+        ),
+      ).toBe(true);
+    } finally {
+      readOnly.destroy();
+    }
   });
 });
