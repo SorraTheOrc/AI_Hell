@@ -137,12 +137,19 @@ describe('activity invariant guard (AH-0MX8U1V56001IOD6)', () => {
   let engagement: EngagementReport;
   let input: ActivityGuardInput;
 
+  // This hook runs three full seeded simulation sweeps (activity, inter-wave
+  // and engagement), not one representative pass, so it blows through Vitest's
+  // 10 s default hook budget on a contended host — the whole suite then fails
+  // before an assertion runs (AH-0MXHLKWLI007VJ9G). The explicit budget keeps
+  // ~6x headroom over the observed contended worst case while still failing a
+  // genuine hang, matching the load-robust reasoning of the engine,
+  // evaluation and sinks suites.
   beforeAll(() => {
     activity = runActivity();
     interWave = runInterWaveActivity();
     engagement = runEngagement();
     input = inputFromReports(activity, interWave, engagement);
-  });
+  }, 180_000);
 
   it('passes on the shipped behaviour on every documented matrix', () => {
     expect(checkActivityInvariant(input)).toEqual([]);

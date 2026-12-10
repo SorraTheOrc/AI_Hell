@@ -12,10 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * 100 seeds x 30 ticks of deterministic play — so they sit far above the 5 s
  * default even when idle, and measured 5.5–6.5 s on a loaded shared host, where
  * they failed on Vitest's timeout rather than on an assertion
- * (AH-0MVPJETJF009E0S8, AH-0MVR8QM89004OQZQ). 30 s keeps ~5x headroom over the
- * observed worst case while still failing a genuine hang.
+ * (AH-0MVPJETJF009E0S8, AH-0MVR8QM89004OQZQ). The shared host now routinely runs
+ * many concurrent agent sessions, so the budget is load-robust rather than
+ * tuned to the old quiet-host measurement (AH-0MXHLKWLI007VJ9G): 60 s keeps
+ * ~10x headroom over the idle worst case, and the campaign-editing tests below
+ * opt into a further 120 s.
  */
-vi.setConfig({ testTimeout: 30000 });
+vi.setConfig({ testTimeout: 60000 });
 
 import { parseRecording } from '../../../scripts/recording.mjs';
 import { coerceEnemyConfig, parseCsvRows } from '../../core/csv';
@@ -500,7 +503,7 @@ describe('runBatch consumes the shared config store (AC2)', () => {
  * here the *whole batch* (report + raw records + hashes) is replayed.
  */
 describe('campaign-path replay determinism (AH-0MVD1RLGZ002LT7B AC1)', () => {
-  it('replays the shipped campaign byte-identically and keeps recordsHash stable', { timeout: 20_000 }, () => {
+  it('replays the shipped campaign byte-identically and keeps recordsHash stable', { timeout: 120_000 }, () => {
     const config: BatchConfig = {
       seeds: [31, 32],
       ticks: 3_000,
@@ -555,7 +558,7 @@ describe('difficulty-curve edit shifts the campaign report (AH-0MVD1RLGZ002LT7B 
   beforeEach(() => resetConfigStore());
   afterEach(() => resetConfigStore());
 
-  it('raising a wave targetDifficulty measurably lowers waveReached/levelReached', { timeout: 20_000 }, () => {
+  it('raising a wave targetDifficulty measurably lowers waveReached/levelReached', { timeout: 120_000 }, () => {
     const shipped = loadDifficultyCurves();
     const baseline = runCampaign();
 
@@ -585,7 +588,7 @@ describe('difficulty-curve edit shifts the campaign report (AH-0MVD1RLGZ002LT7B 
     );
   });
 
-  it('lowering the onboarding targets lets the same seeds reach further', { timeout: 20_000 }, () => {
+  it('lowering the onboarding targets lets the same seeds reach further', { timeout: 120_000 }, () => {
     const shipped = loadDifficultyCurves();
     const baseline = runCampaign();
 
@@ -639,7 +642,7 @@ describe('upgrade-definition edit shifts upgradesSelected (AH-0MVD1RLGZ002LT7B A
       0,
     );
 
-  it('restricting the upgrade-definition set changes the per-id distribution', { timeout: 20_000 }, () => {
+  it('restricting the upgrade-definition set changes the per-id distribution', { timeout: 120_000 }, () => {
     const baseline = runChoices();
     // A real upgrade-definition edit: the hold-full flow now offers only a
     // reduced definition set.
