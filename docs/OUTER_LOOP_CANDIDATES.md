@@ -1385,6 +1385,15 @@ shipped build:
   opens `BotUpgradeScene`, a hangar-screen-style surface whose pure model and one
   renderer live in `src/scenes/hangarWar/botUpgradeScreen.ts` — the same
   model/renderer split as the hangar screen.
+- **One layout, one registry.** The screen is built from the single
+  `BOT_UPGRADE_SECTION_RECTS` table and publishes `buildBotUpgradeSections` as
+  its `sections` registry: four bounded, headed panels — `HEX INTEL` (hex
+  identity, bot hull, defence rating, banked salvage), the scrollable `SEND AN
+  UPGRADE` catalogue, the `OPTION DETAIL` panel for the focused row and the
+  fixed `ACTIONS` block (the `◀ HEX MAP` row, the hint and the purchase
+  message). Every frame, heading size and body band comes from the shared
+  `sectionPanel.ts` helpers, so no screen-local layout and no second renderer
+  exists (AH-0MXGI0S79008N6ZO).
 - **One pure fit rule.** `src/core/hangarWar/botUpgrade.ts` answers, per catalogue
   entry and per defender: `upgrade-existing` (the bot already carries the weapon
   → raise its level), `add-to-empty-slot` (a weapon kind it does not carry →
@@ -1401,16 +1410,27 @@ shipped build:
   `botUpgradeWindowMax` / `botUpgradeScrollForFocus` / `botUpgradeRowVisible`) —
   no row is unreachable and the `◀ HEX MAP` footer never scrolls away
   (AH-0MXGI0QGL0079Y47).
+- **One detail panel.** The focused row — by keyboard or pointer — fills
+  `OPTION DETAIL` from the pure `buildBotUpgradeDetail`: name, kind,
+  description, the `currentLevel → nextLevel` step, price and the core's fit
+  verdict or refusal reason verbatim; with nothing focused the panel shows the
+  documented `DEFENCE SUMMARY`. Nothing is derived at render time
+  (AH-0MXGI0R120045NLG).
+- **One fixed feedback region.** The transient `SENT …` / `CANCELLED …`
+  purchase message renders on the reserved `BOT_UPGRADE_MESSAGE_RECT` line
+  inside the `ACTIONS` block, drawn whether or not it is empty, so confirming
+  or refusing a purchase never moves a catalogue row (AH-0MXGI0RM5003HUKD).
 - **Two prices, one table.** A new weapon kind pays the catalogue's purchase price
   and enters at level 1; an already-carried weapon rises one level for the
   separate, authored **per-level** upgrade price (`BOT_WEAPON_UPGRADE_PRICES`,
   producer Q9 = B), so the two prices tune independently. The per-level rows are
   **minerals-only** (cores stay the first-acquisition price); spending is
   otherwise from the hangar wallet.
-- **Spend from the hangar wallet, never the fleet.** A purchase spends exactly
-  the displayed price from `HangarState.bankedMinerals`/`bankedCores`; the
-  bot gets the entry, the fleet does not (no owned-set change, no active
-  hull/loadout change).
+- **Spend from the hangar wallet, never the fleet.** A purchase goes through
+  `buyBotUpgrade`, spends exactly the displayed price from
+  `HangarState.bankedMinerals`/`bankedCores` and persists through the versioned
+  `ai_hell_hangar_war` payload; the bot gets the entry, the fleet does not (no
+  owned-set change, no active hull/loadout change).
 - **One rating formula.** The purchase recomputes the defender's stored
   `defenceRating` through `defenderRatingFromSnapshot` / `UPGRADE_STAT_BUCKETS` —
   never a second derivation.

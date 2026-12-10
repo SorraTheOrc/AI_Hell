@@ -16,7 +16,9 @@
  * rows into a screen model (`buildBotUpgradeScreenModel`) and draws it
  * (`renderBotUpgradeScreen`). The game's `BotUpgradeScene` renders the same
  * pair, so a gym (or a future surface) cannot drift from it — the same
- * model/renderer split as `hangarScreen.ts` (`AGENTS.md` gym↔game parity).
+ * model/renderer split as `hangarScreen.ts` (`AGENTS.md` gym↔game parity). A
+ * purchase itself is the core's `buyBotUpgrade`, which `BotUpgradeScene`
+ * persists through the versioned `ai_hell_hangar_war` payload.
  *
  * ## No second fit rule
  *
@@ -34,7 +36,8 @@
  * the pointer (`▲ MORE` / `▼ MORE`) drive the same scroll offset through the
  * shipped hangar window rule ({@link botUpgradeWindowMax},
  * {@link botUpgradeScrollForFocus}, {@link botUpgradeRowVisible} — thin
- * wrappers over `hangarWindow*` in `hangarScreen.ts`), so no row is ever
+ * wrappers over `hangarWindowMax` / `hangarWindowScrollForFocus` /
+ * `hangarWindowRowVisible` in `hangarScreen.ts`), so no row is ever
  * unreachable and no second window arithmetic exists.
  *
  * ## One rect table, one section registry
@@ -47,16 +50,26 @@
  * the game, any parity surface and the layout tests share one source of truth
  * for every panel.
  *
- * | Key | Holds |
- * |---|---|
- * | `hex-intel` | the screen title, the hex identity, the bot's hull/rating/loadout and the banked salvage |
- * | `send` | the `SEND AN UPGRADE` catalogue rows |
- * | `detail` | the focused row's `OPTION DETAIL` panel (name, kind, description, level step, price and the core's fit verdict or refusal reason — `buildBotUpgradeDetail`) |
- * | `actions` | the `◀ HEX MAP` row, the footer hint and the transient purchase message |
+ * | Key | Heading | Holds |
+ * |---|---|---|
+ * | `hex-intel` | `HEX INTEL` | the screen title, the hex identity, the bot's hull/rating/loadout and the banked salvage |
+ * | `send` | `SEND AN UPGRADE` | the catalogue rows inside the scroll window |
+ * | `detail` | `OPTION DETAIL` | the focused row's detail (name, kind, description, level step, price and the core's fit verdict or refusal reason — `buildBotUpgradeDetail`) |
+ * | `actions` | `ACTIONS` | the `◀ HEX MAP` row, the footer hint and the transient purchase message |
  *
  * Every font size, body band and wrap width is taken from `sectionPanel.ts`:
  * a catalogue row's Y is derived from `sectionBodyY(BOT_UPGRADE_SECTION_RECTS.send)`,
  * so no screen-local font or frame constant exists to drift.
+ *
+ * ## One fixed feedback region
+ *
+ * The transient purchase message (`SENT …` or `CANCELLED …`) renders on the
+ * reserved {@link BOT_UPGRADE_MESSAGE_RECT} line inside the `actions` panel,
+ * directly below the `◀ HEX MAP` row. The line is drawn **unconditionally** at
+ * its stable rect — an empty message leaves the identical geometry as a present
+ * one — so confirming or refusing a purchase never moves a catalogue row or the
+ * back row (AH-0MXGI0RM5003HUKD). It is not a catalogue-row slot and is never
+ * registered with the `FocusManager`.
  *
  * @module src/scenes/hangarWar/botUpgradeScreen
  */
