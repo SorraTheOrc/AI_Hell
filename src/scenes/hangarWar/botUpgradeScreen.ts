@@ -24,12 +24,32 @@
  * and price from `botUpgradeRows`, and the rendered label is the core's own
  * `botUpgradeRowLabel`. Only presentation (colours, focus, layout) lives here.
  *
+ * ## One rect table, one section registry
+ *
+ * The screen is grouped into bounded, headed, hairline-framed panels drawn with
+ * the shared {@link ./sectionPanel} design language — the same panels the hex
+ * map and the hangar screen draw — and every panel's geometry comes from one
+ * rect table ({@link BOT_UPGRADE_SECTION_RECTS}). The registry built from it
+ * ({@link buildBotUpgradeSections}) is published on the view as `sections`, so
+ * the game, any parity surface and the layout tests share one source of truth
+ * for every panel.
+ *
+ * | Key | Holds |
+ * |---|---|
+ * | `hex-intel` | the screen title, the hex identity, the bot's hull/rating/loadout and the banked salvage |
+ * | `send` | the `SEND AN UPGRADE` catalogue rows |
+ * | `detail` | the focused row's detail panel (populated by AH-0MXGI0R120045NLG) |
+ * | `actions` | the `◀ HEX MAP` row, the footer hint and the transient purchase message |
+ *
+ * Every font size, body band and wrap width is taken from `sectionPanel.ts`:
+ * a catalogue row's Y is derived from `sectionBodyY(BOT_UPGRADE_SECTION_RECTS.send)`,
+ * so no screen-local font or frame constant exists to drift.
+ *
  * @module src/scenes/hangarWar/botUpgradeScreen
  */
 
 import Phaser from 'phaser';
 
-import { GAME_WIDTH } from '../../core/constants';
 import { FocusManager } from '../../utils/focusManager';
 import {
   botLoadoutRows,
@@ -40,6 +60,16 @@ import {
 } from '../../core/hangarWar/botUpgrade';
 import type { HangarWarPayload, HexDefender } from '../../core/hangarWar/types';
 import type { HangarEntry } from '../../data/hangarCatalogue';
+import {
+  SECTION_BODY_SIZE,
+  SECTION_HEADING_COLOR,
+  SECTION_LINE_HEIGHT_EM,
+  drawSectionPanel,
+  sectionBodyHeight,
+  sectionBodyX,
+  sectionBodyY,
+  type SectionRect,
+} from './sectionPanel';
 
 /** The screen title. */
 export const BOT_UPGRADE_SCREEN_TITLE = 'UPGRADE DEFENCES';
@@ -55,6 +85,8 @@ export const BOT_UPGRADE_BACK_KEY = 'back';
 export interface BotUpgradeScreenModel {
   /** The screen title. */
   readonly title: string;
+  /** The held hex's id (`hex-r1-1`) — the intel panel's heading identity. */
+  readonly hexId: string;
   /** The focused hex's identity line (`HEX hex-r1-1 · HELD`). */
   readonly hexLine: string;
   /** The bot's hull and slot usage line (`BOT hull-2 · SLOTS 2/6`). */
@@ -154,6 +186,7 @@ export function buildBotUpgradeScreenModel(
   ];
   return {
     title: BOT_UPGRADE_SCREEN_TITLE,
+    hexId,
     hexLine: `HEX ${hexId.toUpperCase()} · HELD`,
     botLine: `BOT ${defender.hullId} · SLOTS ${botSlotLabel(defender)}`,
     ratingLine: `DEFENCE RATING ${toCount(defender.defenceRating)}`,
@@ -190,8 +223,13 @@ export interface BotUpgradeScreenRow {
 export interface BotUpgradeScreenView {
   /** The model rendered. */
   readonly model: BotUpgradeScreenModel;
-  /** Every rendered row, in reading order. */
+  /** Every rendered row, in reading order (catalogue rows, then the back row). */
   readonly rows: readonly BotUpgradeScreenRow[];
+  /**
+   * The screen's sections in reading order — the registry built from
+   * {@link BOT_UPGRADE_SECTION_RECTS} (never a second copy of the layout).
+   */
+  readonly sections: readonly BotUpgradeSection[];
   /** The focused row key, or `null` when nothing is focusable. */
   getFocusedKey(): string | null;
   /** Moves focus to `key` when it is focusable. */
@@ -202,29 +240,154 @@ export interface BotUpgradeScreenView {
   destroy(): void;
 }
 
+/**
+ * ## The framed panel layout (AH-0MXGI0PV80087LHK)
+ *
+ * The screen is grouped into four bounded, headed, hairline-framed panels taken
+ * from the shared `sectionPanel` design language, and the panels are **one**
+ * rect table ({@link BOT_UPGRADE_SECTION_RECTS}) so the layout cannot drift
+ * between sections:
+ *
+ * - `hex-intel` sits above `send` in the left column;
+ * - `send` holds the catalogue rows below it;
+ * - `detail` fills the right column beside both;
+ * - `actions` runs across the footer.
+ *
+ * Every rect lies inside the 960×540 frame and no two overlap; the invariants
+ * are pinned by `botUpgradeScreen.layout.test.ts`.
+ */
+export type BotUpgradeSectionKey =
+  | 'hex-intel'
+  | 'send'
+  | 'detail'
+  | 'actions';
+
+/** One rendered section: its identity, heading and bounded rect. */
+export interface BotUpgradeSection {
+  /** Section key. */
+  readonly key: BotUpgradeSectionKey;
+  /** The section's heading. */
+  readonly heading: string;
+  /** The bounded region the section draws inside. */
+  readonly rect: SectionRect;
+}
+
+/** The headings the framed panels render (single-sourced). */
+export const BOT_UPGRADE_INTEL_HEADING = 'HEX INTEL';
+export const BOT_UPGRADE_SEND_HEADING = 'SEND AN UPGRADE';
+export const BOT_UPGRADE_DETAIL_HEADING = 'OPTION DETAIL';
+export const BOT_UPGRADE_ACTIONS_HEADING = 'ACTIONS';
+
+/**
+ * The section layout at 960×540 — one rect table, no rect overlapping another.
+ *
+ * The left column (460px) holds `hex-intel` above `send`; the right column
+ * (476px) is the detail panel; the footer band is the fixed actions block.
+ * Every body band, font size and wrap width comes from `sectionPanel.ts`.
+ */
+export const BOT_UPGRADE_SECTION_RECTS: Readonly<
+  Record<BotUpgradeSectionKey, SectionRect>
+> = {
+  'hex-intel': { x: 8, y: 16, width: 460, height: 130 },
+  send: { x: 8, y: 152, width: 460, height: 272 },
+  detail: { x: 476, y: 16, width: 476, height: 408 },
+  actions: { x: 8, y: 432, width: 944, height: 100 },
+};
+
+/**
+ * The screen's sections in reading order (pure) — the registry published on
+ * {@link BotUpgradeScreenView.sections}, so the game, any parity surface and
+ * the tests share one source of truth for every panel's key, heading and rect.
+ */
+export function buildBotUpgradeSections(
+  model: BotUpgradeScreenModel,
+): BotUpgradeSection[] {
+  return [
+    {
+      key: 'hex-intel',
+      heading: `${BOT_UPGRADE_INTEL_HEADING} — ${model.hexId.toUpperCase()}`,
+      rect: BOT_UPGRADE_SECTION_RECTS['hex-intel'],
+    },
+    {
+      key: 'send',
+      heading: BOT_UPGRADE_SEND_HEADING,
+      rect: BOT_UPGRADE_SECTION_RECTS.send,
+    },
+    {
+      key: 'detail',
+      heading: BOT_UPGRADE_DETAIL_HEADING,
+      rect: BOT_UPGRADE_SECTION_RECTS.detail,
+    },
+    {
+      key: 'actions',
+      heading: BOT_UPGRADE_ACTIONS_HEADING,
+      rect: BOT_UPGRADE_SECTION_RECTS.actions,
+    },
+  ];
+}
+
 /** Neon colours reused across rows (GDD §7.1, shared with `hangarScreen`). */
 const ROW_COLOR = '#00ff88';
 const DISABLED_COLOR = '#555555';
-const HEADING_COLOR = '#00ffff';
 const TEXT_COLOR = '#88ffff';
 
-/** Layout constants (single-source so the game and any parity surface match). */
-const LEFT_X = 60;
-const TITLE_Y = 30;
-const LINE_STEP = 20;
-const LINE_START_Y = 72;
-const ROW_START_Y = 196;
-const ROW_STEP = 18;
-export const BOT_UPGRADE_ROW_STEP = ROW_STEP;
+/**
+ * Catalogue row font size in px — the **shared** body size, parsed once so the
+ * row geometry and its tests cannot pick a screen-local font.
+ */
+export const BOT_UPGRADE_ROW_FONT_SIZE_PX = Number.parseInt(
+  SECTION_BODY_SIZE,
+  10,
+);
 
-/** The Y of catalogue row `index` (single-sourced with the renderer). */
+/**
+ * Vertical step between catalogue rows: the shared body line box
+ * (`fontSize × SECTION_LINE_HEIGHT_EM`) plus a 1px gap.
+ */
+export const BOT_UPGRADE_ROW_STEP =
+  Math.ceil(BOT_UPGRADE_ROW_FONT_SIZE_PX * SECTION_LINE_HEIGHT_EM) + 1;
+
+/**
+ * Catalogue rows that fit the `send` panel body without leaving it (derived, so
+ * the panel and the window cannot drift — AH-0MXGI0QGL0079Y47 extends this into
+ * the scroll window).
+ */
+export const BOT_UPGRADE_VISIBLE_ROWS = Math.max(
+  1,
+  Math.floor(
+    (sectionBodyHeight(BOT_UPGRADE_SECTION_RECTS.send)
+      - BOT_UPGRADE_ROW_FONT_SIZE_PX * SECTION_LINE_HEIGHT_EM)
+      / BOT_UPGRADE_ROW_STEP,
+  ) + 1,
+);
+
+/** The Y of the `◀ HEX MAP` row: the first body line of the `actions` panel. */
+export const BOT_UPGRADE_BACK_ROW_Y = sectionBodyY(
+  BOT_UPGRADE_SECTION_RECTS.actions,
+);
+
+/** The Y of the reserved purchase-message line (never shifts the rows). */
+export const BOT_UPGRADE_MESSAGE_ROW_Y =
+  BOT_UPGRADE_BACK_ROW_Y + BOT_UPGRADE_ROW_STEP;
+
+/**
+ * The Y of catalogue row `index` — derived from the `send` panel's body band
+ * (single-sourced with the renderer and the layout tests).
+ */
 export function botUpgradeRowY(index: number): number {
-  return ROW_START_Y + index * ROW_STEP;
+  return sectionBodyY(BOT_UPGRADE_SECTION_RECTS.send)
+    + index * BOT_UPGRADE_ROW_STEP;
 }
 
 /**
  * Renders the bot-upgrade screen model and wires its actionable rows to the
  * shared `FocusManager`.
+ *
+ * Every panel is drawn with the shared {@link drawSectionPanel} helper, and the
+ * catalogue rows are drawn inside the `send` panel's body band: the rows that
+ * fit `BOT_UPGRADE_VISIBLE_ROWS` render, and the rest stay hidden until the
+ * scroll window makes them reachable (AH-0MXGI0QGL0079Y47), so no row can ever
+ * fall behind the `actions` panel.
  *
  * @param scene — the scene that owns the rendered objects.
  * @param model — the model to render.
@@ -236,62 +399,71 @@ export function renderBotUpgradeScreen(
   model: BotUpgradeScreenModel,
   handlers?: Partial<BotUpgradeScreenHandlers>,
 ): BotUpgradeScreenView {
-  const objects: Phaser.GameObjects.Text[] = [];
+  const objects: Phaser.GameObjects.GameObject[] = [];
   const rows: BotUpgradeScreenRow[] = [];
   const focusable: Array<{ key: string; action: () => void }> = [];
   const focusManager = new FocusManager();
+  const sections = buildBotUpgradeSections(model);
 
   const add = (
     x: number,
     y: number,
     text: string,
-    size: string,
     color: string,
   ): Phaser.GameObjects.Text => {
     const object = scene.add.text(x, y, text, {
       fontFamily: 'monospace',
-      fontSize: size,
+      fontSize: SECTION_BODY_SIZE,
       color,
     });
     objects.push(object);
     return object;
   };
 
-  add(GAME_WIDTH / 2, TITLE_Y, model.title, '22px', HEADING_COLOR).setOrigin(
-    0.5,
-    0,
-  );
-  let line = LINE_START_Y;
-  for (const text of [
+  // ── Framed panels (the shared design language, one rect table) ──────
+  for (const section of sections) {
+    drawSectionPanel(scene, objects, section.rect, section.heading);
+  }
+
+  const intelRect = BOT_UPGRADE_SECTION_RECTS['hex-intel'];
+  const sendRect = BOT_UPGRADE_SECTION_RECTS.send;
+  const actionsRect = BOT_UPGRADE_SECTION_RECTS.actions;
+
+  // ── Hex intel (inside its panel; the screen title leads the block) ──
+  const intelLines: readonly string[] = [
+    model.title,
     model.hexLine,
     model.botLine,
     model.ratingLine,
     model.loadoutLine,
     model.salvageLine,
-  ]) {
-    add(LEFT_X, line, text, '14px', TEXT_COLOR);
-    line += LINE_STEP;
-  }
-  if (model.message !== null && model.message !== '') {
-    add(LEFT_X, line, model.message, '14px', HEADING_COLOR);
-    line += LINE_STEP;
-  }
+  ];
+  intelLines.forEach((text, index) => {
+    add(
+      sectionBodyX(intelRect),
+      sectionBodyY(intelRect) + index * BOT_UPGRADE_ROW_STEP,
+      text,
+      index === 0 ? SECTION_HEADING_COLOR : TEXT_COLOR,
+    );
+  });
 
-  add(LEFT_X, ROW_START_Y - 6, 'SEND AN UPGRADE', '14px', HEADING_COLOR);
-
+  // ── Catalogue rows (inside the `send` panel body) ──────────────────
   const addRow = (
+    x: number,
     y: number,
     key: string,
     label: string,
     actionable: boolean,
     action: (() => void) | undefined,
+    visible: boolean,
   ): void => {
     const interactive = actionable && action !== undefined;
-    const text = scene.add.text(LEFT_X, y, label, {
+    const text = scene.add.text(x, y, label, {
       fontFamily: 'monospace',
-      fontSize: '13px',
+      fontSize: SECTION_BODY_SIZE,
       color: interactive ? ROW_COLOR : DISABLED_COLOR,
     });
+    text.setVisible(visible);
     objects.push(text);
     rows.push({ key, label, actionable: interactive, text });
     if (!interactive || !action) return;
@@ -309,25 +481,47 @@ export function renderBotUpgradeScreen(
         ? () => handlers.onPurchase!(row.entryId)
         : undefined;
     addRow(
+      sectionBodyX(sendRect),
       botUpgradeRowY(index),
       row.key,
       botUpgradeRowLabel(row),
       row.actionable,
       action,
+      index < BOT_UPGRADE_VISIBLE_ROWS,
     );
   });
 
-  const backY = botUpgradeRowY(model.rows.length) + 10;
+  // ── Actions (the back row, the hint and the reserved message line) ──
   const backAction = handlers?.onBack
     ? () => handlers.onBack!()
     : undefined;
   addRow(
-    backY,
+    sectionBodyX(actionsRect),
+    BOT_UPGRADE_BACK_ROW_Y,
     BOT_UPGRADE_BACK_KEY,
     model.backRow.label,
     model.backRow.actionable,
     backAction,
+    true,
   );
+
+  add(
+    actionsRect.x + actionsRect.width - 8,
+    BOT_UPGRADE_BACK_ROW_Y,
+    BOT_UPGRADE_SCREEN_HINT,
+    SECTION_HEADING_COLOR,
+  ).setOrigin(1, 0);
+
+  if (model.message !== null && model.message !== '') {
+    // A reserved line inside the footer panel: a purchase message never moves
+    // a catalogue row (AH-0MXGI0RM5003HUKD reserves it fully).
+    add(
+      sectionBodyX(actionsRect),
+      BOT_UPGRADE_MESSAGE_ROW_Y,
+      model.message,
+      SECTION_HEADING_COLOR,
+    );
+  }
 
   const focusedKey = (): string | null =>
     focusable[focusManager.getFocusedIndex()]?.key ?? null;
@@ -343,6 +537,7 @@ export function renderBotUpgradeScreen(
   return {
     model,
     rows,
+    sections,
     getFocusedKey: focusedKey,
     focusRow,
     activateFocused(): void {
