@@ -179,14 +179,21 @@ interface ShotObservation {
   readonly color: number | undefined;
 }
 
-/** A real multi-hit enemy that can be injected into the game's live list. */
+/** A real enemy that can be injected into the game's or the gym's live list. */
 class ParityTarget extends BaseEnemy {
-  constructor(scene: Phaser.Scene, x: number, y: number, health = 40) {
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    health = 40,
+    forceFieldHits?: number,
+  ) {
     const config: BaseEnemyConfig = {
       formationOffset: OFFSET,
       size: 16,
       color: 0x00ff00,
       health,
+      forceFieldHits,
     };
     super(scene, x, y, config);
   }
@@ -306,18 +313,58 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
     return scene;
   }
 
-  /** Injects a multi-hit regular target into the game's live enemy list. */
-  function addGameTarget(scene: PlayScene): ParityTarget {
-    const target = new ParityTarget(scene, 120, 120, 40);
+  /** Injects a target (chaff, multi-hit or force-fielded) into the game's list. */
+  function addGameTarget(
+    scene: PlayScene,
+    x = 120,
+    y = 120,
+    health = 40,
+    forceFieldHits?: number,
+  ): ParityTarget {
+    const target = new ParityTarget(scene, x, y, health, forceFieldHits);
     (scene as unknown as { spawned: SpawnedEntry[] }).spawned.push({
       entity: target,
       enemyKey: 'parity-target',
-      startX: 120,
-      startY: 120,
+      startX: x,
+      startY: y,
       spacingX: 0,
       spacingY: 0,
     });
     return target;
+  }
+
+  /**
+   * Injects the same target into the gym's live entity list. The gym's
+   * `getEnemyEntities()` covers `entities` plus the mini-boss's minions, so the
+   * injected hull runs the shared collision pass exactly as the game's does.
+   */
+  function addGymTarget(
+    scene: GymMiniBoss,
+    x = 120,
+    y = 120,
+    health = 40,
+    forceFieldHits?: number,
+  ): ParityTarget {
+    const target = new ParityTarget(scene, x, y, health, forceFieldHits);
+    (scene as unknown as { entities: ParityTarget[] }).entities.push(target);
+    return target;
+  }
+
+  /**
+   * Fires `weaponId` at `target` until it dies (or `maxShots`), one observation
+   * per connected shot.
+   */
+  function fireUntilDead(
+    scene: MatchupShotScene,
+    target: ParityTarget,
+    weaponId: WeaponId,
+    maxShots = 12,
+  ): ShotObservation[] {
+    const observations: ShotObservation[] = [];
+    for (let shot = 0; shot < maxShots && target.alive; shot += 1) {
+      observations.push(fireShot(scene, target, weaponId));
+    }
+    return observations;
   }
 
   /** Boots the gym's deployed (HEX) mini-boss encounter. */
@@ -427,6 +474,88 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
     },
   );
 
+  // ── AC6 — chaff and force-fielded enemies run the same rule in both paths ──
+  // ──────────────────────────────────────────────────────────────────
+
+  it(
+    'AC6 — chaff and a force-fielded enemy honour the three verdicts identically in the game and the gym',
+    async () => {
+      const hexId = MINI_BOSS_GYM_HEX_ID;
+      // Authored on hex-r1-6: spread effective, cannon neutral, arc resisted.
+      const weapons = ['spread', 'cannon', 'arc'] as const;
+      const fieldHits = 3;
+
+      interface ScenarioObservations {
+        chaff: ShotObservation[];
+        shielded: ShotObservation[];
+      }
+
+      /** Runs the chaff + force-field scenario for one weapon on one path. */
+      const observe = (
+        scene: MatchupShotScene,
+        addTarget: (
+          x: number,
+          y: number,
+          health: number,
+          forceFieldHits?: number,
+        ) => ParityTarget,
+        weaponId: WeaponId,
+      ): ScenarioObservations => {
+        // One-hit chaff: resisted survives the first shot, the others kill it.
+        const chaff = addTarget(120, 120, 1);
+        const chaffShots = fireUntilDead(scene, chaff, weaponId);
+        // Force field in front of a one-hit hull: the charge spends one
+        // `takeDamage()` per hit point, so it strips the barrier first.
+        const shielded = addTarget(400, 120, 1, fieldHits);
+        const shieldedShots = fireUntilDead(scene, shielded, weaponId, 12);
+        return { chaff: chaffShots, shielded: shieldedShots };
+      };
+
+      const game = await bootGame(hexId);
+      const gameObserved: Record<string, ScenarioObservations> = {};
+      for (const weaponId of weapons) {
+        gameObserved[weaponId] = observe(
+          game as unknown as MatchupShotScene,
+          (x, y, health, forceField) =>
+            addGameTarget(game, x, y, health, forceField),
+          weaponId,
+        );
+      }
+
+      const gym = await bootGym();
+      const gymObserved: Record<string, ScenarioObservations> = {};
+      for (const weaponId of weapons) {
+        gymObserved[weaponId] = observe(
+          gym as unknown as MatchupShotScene,
+          (x, y, health, forceField) =>
+            addGymTarget(gym, x, y, health, forceField),
+          weaponId,
+        );
+      }
+
+      for (const weaponId of weapons) {
+        // Field-for-field parity: the same widened scope in both paths.
+        expect(
+          gymObserved[weaponId],
+          `${weaponId} (chaff / force field) drifted between the game and the gym`,
+        ).toEqual(gameObserved[weaponId]);
+      }
+
+      // And the shared observations are the rule's, so the two paths cannot be
+      // identically wrong: effective and neutral kill chaff on one shot, while
+      // a resisted shot is shrugged off before the second one kills.
+      expect(gameObserved.spread.chaff.map((shot) => shot.hits)).toEqual([1]);
+      expect(gameObserved.cannon.chaff.map((shot) => shot.hits)).toEqual([1]);
+      expect(gameObserved.arc.chaff.map((shot) => shot.hits)).toEqual([0, 1]);
+
+      // The barrier costs the same charge as the hull: field + hull hit points
+      // at 2/1/0.5 per connected shot.
+      expect(gameObserved.spread.shielded.length).toBe(2);
+      expect(gameObserved.cannon.shielded.length).toBe(fieldHits + 1);
+      expect(gameObserved.arc.shielded.length).toBe((fieldHits + 1) * 2);
+    },
+  );
+
   // Scope guard, not a red-first claim: both scenes already inherit the
   // shared seam on HEAD, and this pins that the toggle cannot be landed by
   // copying the charge/cue/spec code into the gym.
@@ -434,7 +563,6 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
     'AC11 — neither path defines its own copy of the shared matchup seam',
     () => {
       const seamMethods = [
-        'isMatchupEligible',
         'resolveMatchupImpactState',
         'resolveHitCharge',
         'resolveWeaponImpactFx',

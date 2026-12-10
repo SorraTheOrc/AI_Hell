@@ -243,10 +243,13 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
 
   /**
    * The configured hit pool this hull spawned with (`config.health`, default
-   * `1`). Read-only after construction, unlike {@link _health}: the hex
-   * matchup charge uses it to tell a multi-hit elite from chaff, so a
-   * resisted weapon still kills a one-hit chaff on its first shot (Q2 scope
-   * guard). Never decremented.
+   * `1`). Read-only after construction, unlike {@link _health}: consumers read
+   * it as the hull's authored size (a one-hit chaff versus a multi-hit elite).
+   * It no longer gates the hex matchup charge — every enemy in a hex honours
+   * the strength/weakness rule, chaff included (AH-0MXB0M3JA008X1X2, which
+   * supersedes the AH-0MWL5376H001WJFZ Q2 scope guard). Never decremented:
+   * the remaining hull is {@link _health} and the remaining barrier is
+   * {@link _forceFieldHits}.
    */
   protected readonly _maxHealth: number;
 

@@ -453,7 +453,7 @@ The following rules govern how enemy entities interact with each other and with 
 
 - **Bullet–enemy interaction**: A player bullet is **consumed** (destroyed) when it hits an enemy. The first enemy hit by a bullet takes the hit; the bullet does not pass through. There is no multi-hit bullet and no piercing behaviour. A 1-HP enemy is destroyed by the bullet; a multi-hit enemy (E7 Harvester) loses one hit point per bullet and the **fifth** hit destroys it (see also §4.1 for enemy health).
 
-- **Enemy force fields (deeper levels only)**: From campaign level 2 onwards, some enemy archetypes spawn behind a **force field** — a visible bubble that sits **in front of the hull** (barrier first, hull second). The field absorbs a data-driven number of player hits **before** `health` is touched; every absorbed hit still consumes the bullet and plays the normal impact feedback, but the enemy's hull is undamaged until the field breaks. Only after the field is down does the enemy's normal `health` apply (a 1-HP enemy dies on the next hit; the 5-HP Harvester still needs five). Field strength per archetype per level, the formula, and the tuning table are in §4.1; level 1 never spawns a shielded enemy. Every player damage source (normal bullet, piercing, AOE weapons, Smart Bomb, Orbital Strike, Frenzy bonus hits) depletes the field through the shared `takeDamage()` seam — there is no parallel damage path.
+- **Enemy force fields (deeper levels only)**: From campaign level 2 onwards, some enemy archetypes spawn behind a **force field** — a visible bubble that sits **in front of the hull** (barrier first, hull second). The field absorbs a data-driven number of player hits **before** `health` is touched; every absorbed hit still consumes the bullet and plays the normal impact feedback, but the enemy's hull is undamaged until the field breaks. Only after the field is down does the enemy's normal `health` apply (a 1-HP enemy dies on the next hit; the 5-HP Harvester still needs five). Field strength per archetype per level, the formula, and the tuning table are in §4.1; level 1 never spawns a shielded enemy. Every player damage source (normal bullet, piercing, AOE weapons, Smart Bomb, Orbital Strike, Frenzy bonus hits) depletes the field through the shared `takeDamage()` seam — there is no parallel damage path. **The hex strength/weakness charge spends field hits exactly as it spends hull hits** (AH-0MXB0M3JA008X1X2): in a fought hex a resisted weapon needs twice the connected shots to strip a barrier and an effective weapon strips it twice as fast, because the charge is paid to each `takeDamage()` call and that seam absorbs the barrier first (§8.2).
 
 - **Ram/contact vs. a shielded enemy**: when the player **crashes into** a shielded enemy, the field absorbs the ram — exactly **one** field hit is consumed, the enemy survives and the player survives the collision (a short shared re-arm prevents the field draining frame-by-frame during sustained overlap). Once the field is down the original contact rule applies unchanged: contact destroys **both** the player and the enemy.
 
@@ -3040,6 +3040,14 @@ listed weapon with the glyph it will show in combat (`▲ EFFECTIVE` /
 `▼ RESISTED`), and the in-run feedback carries the same vocabulary: an effective
 hit flashes a bright shard burst with a pitched-up cue and a boss flinch, while a
 resisted hit clangs off the armour rim as a dull spall ring with no flinch.
+**The rule covers every enemy in the hex, not just the boss** (AH-0MXB0M3JA008X1X2):
+since the whole deployment shares the boss's strengths and weaknesses, the same
+charge applies to the regular waves — one-hit chaff killed by a resisted weapon
+needs **two** connected shots (and an effective weapon still kills it in one,
+capped by its single hit point) — and a **force-fielded** enemy spends the
+charge on the barrier before the hull, so a resisted weapon needs twice the hits
+to strip the field. Outside a fought hex (the arcade run, default gyms) there is
+no authored pair, so every weapon is neutral and every enemy takes today's damage.
 - **Different playstyles are all viable.** Every hex has a boss, but **only one of
 the six grants the ring's new weapon and it is the hardest hex**: players may take
 it early and push into the next ring, risking losses and an exposed rear, or

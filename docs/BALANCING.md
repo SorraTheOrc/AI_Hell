@@ -1459,6 +1459,27 @@ balance report.
   untouched — see *Mineral supply: the modelled kill-drop economy* above and
   `docs/dev/ring-timing-baseline.json`.
 
+  **Scope widened to every enemy in the hex (AH-0MXB0M3JA008X1X2).** The
+  `maxHealth > 1` eligibility guard — the Q2 chaff exclusion this rule shipped
+  with (AH-0MWL5376H001WJFZ) — is removed, so the charge reaches the regular
+  waves: a resisted weapon needs **two** connected shots per one-hit chaff,
+  an effective one still kills it on the first shot (capped by the single hit
+  point), and the charge spends force-field hits exactly as hull hits (a
+  resisted loadout needs twice the connected shots to strip a barrier). Ring
+  timing re-measured through `npm run ring-timing` after the widening (seeds
+  1–3, the committed evidence set): ring 1 grind **25.85 min**
+  (23.95–27.33, `within-tolerance`) and ring 2 grind **55.61 min**
+  (54.16–57.09, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
+  reproducing byte-identically before and after. **Fidelity note:** the
+  headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
+  to a hostile's `health` (barrier first) and models **no** hex matchup
+  multiplier (`src/ai/eval/arena.ts`), so the harness cannot isolate this
+  rule's contribution; the identical figures are its unchanged fidelity
+  boundary, not evidence of no effect. The behaviour is therefore pinned by
+  the seam tests (`src/scenes/core/hexMatchupDamageSources.test.ts`,
+  `src/scenes/gym/gymMatchupParity.test.ts`) and extending the arena to model
+  the matchup is filed as a follow-up item.
+
   **Price ladder — re-baselined in place (AH-0MWWMIMI6000JZN7).** Promoting the
   eleven derived weapon rows to purchasable (AH-0MWWMIKCA0068VOT) moves the
   attract bot's **shopping** order, not a ring clear time: the harness's
