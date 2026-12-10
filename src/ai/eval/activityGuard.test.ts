@@ -16,7 +16,11 @@
  *    metric, the seed (or `pooled`) and the measured value.
  *
  * The live harness exercise runs the documented matrices once, so the file
- * carries an explicit timing budget to fail a hang, not a busy host.
+ * carries an explicit timing budget to fail a hang, not a busy host — the
+ * budget covers **both** the `beforeAll` hook (which runs the matrices) and
+ * the cases that assert on them (AH-0MXHEAP59004F8U9: the hook kept Vitest's
+ * 10 s default and timed out on a loaded host while the same work passed the
+ * 900 s case budget).
  */
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -49,8 +53,16 @@ import {
   type ActivityGuardInput,
 } from './activityGuard';
 
-/** Explicit timing budget for the live matrix runs in this file. */
-vi.setConfig({ testTimeout: 900_000 });
+/**
+ * Explicit timing budget for the live matrix runs in this file.
+ *
+ * `hookTimeout` is set alongside `testTimeout` because the matrices run in a
+ * `beforeAll` hook: leaving it at Vitest's 10 s default makes the suite fail on
+ * a busy host even though the same work is allowed 900 s once a case is
+ * running (AH-0MXHEAP59004F8U9 — observed as
+ * `Error: Hook timed out in 10000ms` at load average ≈ 39 on 16 cores).
+ */
+vi.setConfig({ testTimeout: 900_000, hookTimeout: 900_000 });
 
 /** Builds the guard's input from the live reports and the pinned baselines. */
 function inputFromReports(
