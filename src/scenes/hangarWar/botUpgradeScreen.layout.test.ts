@@ -40,7 +40,7 @@ import {
   botUpgradeRowLabel,
 } from '../../core/hangarWar/botUpgrade';
 import { BOT_UPGRADE_SCENE_KEY, BotUpgradeScene } from '../BotUpgradeScene';
-import { HexMapScene } from '../HexMapScene';
+import { HEX_MAP_SCENE_KEY, HexMapScene } from '../HexMapScene';
 import {
   BOT_UPGRADE_ACTIONS_HEADING,
   BOT_UPGRADE_BACK_KEY,
@@ -54,6 +54,8 @@ import {
   BOT_UPGRADE_DETAIL_LINE_HEIGHT_PX,
   BOT_UPGRADE_DETAIL_MAX_LINES,
   BOT_UPGRADE_INTEL_HEADING,
+  BOT_UPGRADE_MESSAGE_RECT,
+  BOT_UPGRADE_MESSAGE_ROW_Y,
   BOT_UPGRADE_ROW_FONT_SIZE_PX,
   BOT_UPGRADE_ROW_STEP,
   BOT_UPGRADE_SCREEN_HINT,
@@ -959,5 +961,185 @@ describe('bot-upgrade option detail panel (AH-0MXGI0R120045NLG)', () => {
     } finally {
       readOnly.destroy();
     }
+  });
+});
+
+// ── Reserved purchase-message region (AH-0MXGI0RM5003HUKD) ──────────────
+
+/**
+ * The ring-2 `hull-3` — the shipped catalogue's ring-gated fixture row: at the
+ * fixture's ring 1 the core refuses it `gated`, so the purchase cannot land.
+ */
+const GATED_HULL_ID = 'hull-3';
+
+/** The shipped catalogue's `wave_laser` — the affordable success fixture row. */
+const WAVE_LASER = HANGAR_CATALOGUE.find((entry) => entry.id === 'wave_laser')!;
+
+describe('bot-upgrade reserved purchase-message region (AH-0MXGI0RM5003HUKD)', () => {
+  const reuse = createReusableBoot();
+  afterAll(() => reuse.dispose());
+
+  let booted: BootedGame | null = null;
+
+  /** Boots the screen through the map's own payload-injection path. */
+  async function bootScreen(
+    message?: string | null,
+  ): Promise<BotUpgradeScene> {
+    booted = await reuse.boot([HexMapScene, BotUpgradeScene]);
+    booted.game.scene.start(BOT_UPGRADE_SCENE_KEY, {
+      payload: heldPayload(),
+      storage: null,
+      hexId: HELD_HEX_ID,
+      message: message ?? null,
+    });
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(BOT_UPGRADE_SCENE_KEY) as BotUpgradeScene;
+  }
+
+  /** Every rendered row's Y and visibility — the "no row moved" snapshot. */
+  function rowGeometry(
+    view: NonNullable<ReturnType<BotUpgradeScene['getView']>>,
+  ): Array<{ key: string; y: number; visible: boolean }> {
+    return view.rows.map((row) => ({
+      key: row.key,
+      y: row.text.y,
+      visible: row.text.visible,
+    }));
+  }
+
+  it('publishes one stable reserved rect inside the ACTIONS panel', () => {
+    const actions = BOT_UPGRADE_SECTION_RECTS.actions;
+    const rect = BOT_UPGRADE_MESSAGE_RECT;
+
+    // One dedicated body line, derived from the shared panel body — not a
+    // hand-picked number and not a catalogue-row slot.
+    expect(rect.x).toBe(sectionBodyX(actions));
+    expect(rect.width).toBe(sectionBodyWidth(actions));
+    expect(rect.y).toBe(BOT_UPGRADE_MESSAGE_ROW_Y);
+    expect(rect.y).toBe(BOT_UPGRADE_BACK_ROW_Y + BOT_UPGRADE_ROW_STEP);
+    expect(rect.height).toBe(BOT_UPGRADE_ROW_STEP);
+    // Below the back row, still inside the framed footer panel.
+    expect(rect.y).toBeGreaterThanOrEqual(BOT_UPGRADE_BACK_ROW_Y + ROW_LINE_HEIGHT);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(
+      actions.y + actions.height,
+    );
+    // Above the `send` window: a message can never occupy a catalogue slot.
+    expect(rect.y).toBeGreaterThanOrEqual(
+      BOT_UPGRADE_SECTION_RECTS.send.y + BOT_UPGRADE_SECTION_RECTS.send.height,
+    );
+  });
+
+  it('keeps the region present and every row fixed with and without a message', async () => {
+    const emptyScene = await bootScreen(null);
+    const emptyView = emptyScene.getView();
+    if (emptyView === null) throw new Error('the screen must render for a held hex');
+    const emptyGeometry = rowGeometry(emptyView);
+    const emptyX = emptyView.messageText.x;
+    const emptyY = emptyView.messageText.y;
+
+    // The reserved line exists even with no message: an empty string, drawn at
+    // the reserved rect, never a missing object.
+    expect(emptyView.getMessage()).toBeNull();
+    expect(emptyView.messageText.text).toBe('');
+    expect(emptyView.messageText.visible).toBe(true);
+    expect(emptyX).toBe(BOT_UPGRADE_MESSAGE_RECT.x);
+    expect(emptyY).toBe(BOT_UPGRADE_MESSAGE_ROW_Y);
+
+    const message = 'SENT WAVE LASER · 120 MIN + 1 CORE · DEFENCE 9';
+    const messageScene = await bootScreen(message);
+    const messageView = messageScene.getView();
+    if (messageView === null) throw new Error('the screen must render for a held hex');
+
+    expect(messageView.getMessage()).toBe(message);
+    expect(messageView.messageText.text).toBe(message);
+    // The identical reserved rect, and every row in the identical place: a
+    // present message buys no extra Y anywhere else.
+    expect(messageView.messageText.x).toBe(emptyX);
+    expect(messageView.messageText.y).toBe(emptyY);
+    expect(rowGeometry(messageView)).toEqual(emptyGeometry);
+  });
+
+  it('renders a refused purchase into the reserved region without moving a row', async () => {
+    const scene = await bootScreen();
+    const before = scene.getView();
+    if (before === null) throw new Error('the screen must render for a held hex');
+    const geometry = rowGeometry(before);
+    const payloadBefore = JSON.parse(
+      JSON.stringify(scene.getPayload()),
+    ) as HangarWarPayload;
+    const focusBefore = [...before.model.focusOrder];
+
+    // `hull-3` is ring-gated at the fixture's ring 1: the core refuses it.
+    expect(scene.purchase(GATED_HULL_ID)).toBe(false);
+
+    const after = scene.getView();
+    if (after === null) {
+      throw new Error('the screen must rebuild after a purchase');
+    }
+    expect(after).not.toBe(before);
+    // The exact `CANCELLED · …` wording renders verbatim in the reserved line.
+    expect(after.getMessage()).toBe('CANCELLED · GATED');
+    expect(after.messageText.text).toBe('CANCELLED · GATED');
+    expect(after.messageText.x).toBe(BOT_UPGRADE_MESSAGE_RECT.x);
+    expect(after.messageText.y).toBe(BOT_UPGRADE_MESSAGE_ROW_Y);
+    // Zero layout shift, and a refusal persists nothing.
+    expect(rowGeometry(after)).toEqual(geometry);
+    expect(scene.getPayload()).toEqual(payloadBefore);
+    // The message is never a catalogue row and never a focus-order entry.
+    expect(after.model.focusOrder).toEqual(focusBefore);
+    expect(after.rows.map((row) => row.key)).toEqual(
+      before.rows.map((row) => row.key),
+    );
+    expect(after.rows.some((row) => row.text === after.messageText)).toBe(false);
+  });
+
+  it('renders a successful purchase into the reserved region, persists and routes back unchanged', async () => {
+    const scene = await bootScreen();
+    const before = scene.getView();
+    if (before === null) throw new Error('the screen must render for a held hex');
+    const geometry = rowGeometry(before);
+    const walletBefore = scene.getPayload().hangar;
+    const entry = WAVE_LASER;
+
+    expect(scene.purchase(entry.id)).toBe(true);
+
+    const after = scene.getView();
+    if (after === null) {
+      throw new Error('the screen must rebuild after a purchase');
+    }
+    expect(after).not.toBe(before);
+    // The exact `SENT … · DEFENCE n` wording renders verbatim in the reserved
+    // line, built from the scene's own persisted result.
+    const persisted = scene.getPayload();
+    const defender = persisted.ring.hexes.find(
+      (hex) => hex.id === HELD_HEX_ID,
+    )!.defender!;
+    const expected =
+      `SENT ${entry.name.toUpperCase()} · ${botPriceLabel(entry.price)}`
+      + ` · DEFENCE ${defender.defenceRating}`;
+    expect(after.getMessage()).toBe(expected);
+    expect(after.messageText.text).toBe(expected);
+    expect(after.messageText.x).toBe(BOT_UPGRADE_MESSAGE_RECT.x);
+    expect(after.messageText.y).toBe(BOT_UPGRADE_MESSAGE_ROW_Y);
+    // Zero layout shift: a confirmation never shoves the rows around.
+    expect(rowGeometry(after)).toEqual(geometry);
+
+    // Persistence is untouched: the wallet and the defender carry the core's
+    // one result.
+    expect(persisted.hangar.bankedMinerals).toBe(
+      walletBefore.bankedMinerals - entry.price.minerals,
+    );
+    expect(persisted.hangar.bankedCores).toBe(
+      walletBefore.bankedCores - entry.price.cores,
+    );
+    expect(defender.upgradeSnapshot?.weaponLevels).toEqual([
+      { id: entry.id, level: 1 },
+    ]);
+
+    // Route-back behaviour is untouched: the map receives the same payload.
+    scene.openMap();
+    await advanceGame(booted!.game, 200);
+    const map = booted!.game.scene.getScene(HEX_MAP_SCENE_KEY) as HexMapScene;
+    expect(map.getPayload()).toEqual(persisted);
   });
 });

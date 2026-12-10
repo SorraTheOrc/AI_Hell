@@ -266,6 +266,15 @@ export interface BotUpgradeScreenView {
   focusRow(key: string): boolean;
   /** Activates the focused row (what Enter/Space does). */
   activateFocused(): void;
+  /**
+   * The reserved purchase-message line — one body line inside the `actions`
+   * panel. It always exists (empty text when no message is shown), so a
+   * confirmation or refusal never changes the surrounding geometry
+   * (AH-0MXGI0RM5003HUKD).
+   */
+  readonly messageText: Phaser.GameObjects.Text;
+  /** The transient purchase message showing in the reserved line, or `null`. */
+  getMessage(): string | null;
   /** The catalogue window's current scroll offset, in rows. */
   getScrollRows(): number;
   /**
@@ -572,9 +581,25 @@ export const BOT_UPGRADE_BACK_ROW_Y = sectionBodyY(
   BOT_UPGRADE_SECTION_RECTS.actions,
 );
 
+/**
+ * The reserved purchase-message region: one dedicated body line inside the
+ * `actions` panel, directly below the `◀ HEX MAP` row.
+ *
+ * It is a **stable rect** derived from the shared panel body and the row step:
+ * it exists whether or not a message is present, so a `SENT …` confirmation or
+ * a `CANCELLED …` refusal never moves a catalogue row or the back row
+ * (AH-0MXGI0RM5003HUKD). The line is not a catalogue-row slot and is never
+ * registered with the `FocusManager`.
+ */
+export const BOT_UPGRADE_MESSAGE_RECT: SectionRect = {
+  x: sectionBodyX(BOT_UPGRADE_SECTION_RECTS.actions),
+  y: BOT_UPGRADE_BACK_ROW_Y + BOT_UPGRADE_ROW_STEP,
+  width: sectionBodyWidth(BOT_UPGRADE_SECTION_RECTS.actions),
+  height: BOT_UPGRADE_ROW_STEP,
+};
+
 /** The Y of the reserved purchase-message line (never shifts the rows). */
-export const BOT_UPGRADE_MESSAGE_ROW_Y =
-  BOT_UPGRADE_BACK_ROW_Y + BOT_UPGRADE_ROW_STEP;
+export const BOT_UPGRADE_MESSAGE_ROW_Y = BOT_UPGRADE_MESSAGE_RECT.y;
 
 /**
  * The Y of catalogue row `index` — derived from the `send` panel's body band
@@ -871,16 +896,15 @@ export function renderBotUpgradeScreen(
     SECTION_HEADING_COLOR,
   ).setOrigin(1, 0);
 
-  if (model.message !== null && model.message !== '') {
-    // A reserved line inside the footer panel: a purchase message never moves
-    // a catalogue row (AH-0MXGI0RM5003HUKD reserves it fully).
-    add(
-      sectionBodyX(actionsRect),
-      BOT_UPGRADE_MESSAGE_ROW_Y,
-      model.message,
-      SECTION_HEADING_COLOR,
-    );
-  }
+  // The reserved message line is drawn **unconditionally** at its stable rect:
+  // an empty message leaves the identical geometry as a present one, and a
+  // purchase confirmation or refusal never moves a row (AH-0MXGI0RM5003HUKD).
+  const messageText = add(
+    BOT_UPGRADE_MESSAGE_RECT.x,
+    BOT_UPGRADE_MESSAGE_RECT.y,
+    model.message ?? '',
+    SECTION_HEADING_COLOR,
+  );
 
   scrollUp.on('pointerdown', () => {
     scrollRows(-BOT_UPGRADE_VISIBLE_ROWS);
@@ -932,6 +956,8 @@ export function renderBotUpgradeScreen(
     model,
     rows,
     sections,
+    messageText,
+    getMessage: () => model.message,
     scrollControls: { up: scrollUp, down: scrollDown },
     getFocusedKey: focusedKey,
     getDetail: () => buildBotUpgradeDetail(model, currentDetailKey),
