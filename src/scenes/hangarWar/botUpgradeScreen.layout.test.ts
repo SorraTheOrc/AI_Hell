@@ -44,15 +44,24 @@ import {
   BOT_UPGRADE_INTEL_HEADING,
   BOT_UPGRADE_ROW_FONT_SIZE_PX,
   BOT_UPGRADE_ROW_STEP,
+  BOT_UPGRADE_SCREEN_HINT,
   BOT_UPGRADE_SECTION_RECTS,
   BOT_UPGRADE_SEND_HEADING,
   BOT_UPGRADE_VISIBLE_ROWS,
   buildBotUpgradeScreenModel,
   buildBotUpgradeSections,
+  botUpgradeRowVisible,
   botUpgradeRowY,
+  botUpgradeScrollForFocus,
+  botUpgradeWindowMax,
   type BotUpgradeSectionKey,
   type BotUpgradeScreenModel,
 } from './botUpgradeScreen';
+import {
+  hangarWindowMax,
+  hangarWindowRowVisible,
+  hangarWindowScrollForFocus,
+} from './hangarScreen';
 import {
   SECTION_BODY_SIZE,
   SECTION_HEADING_SIZE,
@@ -206,8 +215,8 @@ describe('bot-upgrade catalogue rows inside the send panel (AH-0MXGI0PV80087LHK)
   it('keeps every visible row inside the send panel body for the full catalogue', () => {
     const model = modelFor();
     // The shipped catalogue is longer than the panel, so the window matters:
-    // the slice renders only the rows that fit and the scroll window that
-    // reaches the rest arrives with AH-0MXGI0QGL0079Y47.
+    // the slice renders only the rows that fit and AH-0MXGI0QGL0079Y47's
+    // scroll window reaches the rest (asserted below).
     expect(model.rows.length).toBeGreaterThan(BOT_UPGRADE_VISIBLE_ROWS);
 
     const send = BOT_UPGRADE_SECTION_RECTS.send;
@@ -262,6 +271,133 @@ describe('bot-upgrade catalogue rows inside the send panel (AH-0MXGI0PV80087LHK)
     );
     expect(BOT_UPGRADE_BACK_ROW_Y).toBeGreaterThanOrEqual(sectionBodyY(actions));
     expect(sectionBodyHeight(actions)).toBeGreaterThanOrEqual(ROW_LINE_HEIGHT);
+  });
+});
+
+describe('bot-upgrade scroll window (AH-0MXGI0QGL0079Y47)', () => {
+  it('derives the visible-row count from the send rect height, not a hand-picked number', () => {
+    const send = BOT_UPGRADE_SECTION_RECTS.send;
+    const derived =
+      Math.max(
+        1,
+        Math.floor(
+          (sectionBodyHeight(send)
+            - BOT_UPGRADE_ROW_FONT_SIZE_PX * SECTION_LINE_HEIGHT_EM)
+            / BOT_UPGRADE_ROW_STEP,
+        ) + 1,
+      );
+    expect(BOT_UPGRADE_VISIBLE_ROWS).toBe(derived);
+    // It is exactly the largest count that fits the body band: the last visible
+    // row is inside it and the first hidden row is not.
+    expect(
+      botUpgradeRowY(BOT_UPGRADE_VISIBLE_ROWS - 1) + ROW_LINE_HEIGHT,
+    ).toBeLessThanOrEqual(sendBodyBottomY());
+    expect(
+      botUpgradeRowY(BOT_UPGRADE_VISIBLE_ROWS) + ROW_LINE_HEIGHT,
+    ).toBeGreaterThan(sendBodyBottomY());
+  });
+
+  it('delegates the window arithmetic to the shipped hangar rule', () => {
+    const model = modelFor();
+    expect(botUpgradeWindowMax(model)).toBe(
+      hangarWindowMax(model.rows.length, BOT_UPGRADE_VISIBLE_ROWS),
+    );
+    expect(botUpgradeWindowMax(model)).toBe(
+      model.rows.length - BOT_UPGRADE_VISIBLE_ROWS,
+    );
+    // A catalogue that fits never scrolls, so short and long lists differ only
+    // in `botUpgradeWindowMax`, never in the window rule itself.
+    expect(botUpgradeWindowMax(modelFor(SMALL_CATALOGUE))).toBe(0);
+
+    const cases: ReadonlyArray<readonly [number, number]> = [
+      [0, 0],
+      [5, 0],
+      [BOT_UPGRADE_VISIBLE_ROWS - 1, 0],
+      [BOT_UPGRADE_VISIBLE_ROWS, 0],
+      [model.rows.length - 1, 0],
+      [0, 3],
+      [3, 3],
+      [model.rows.length - 1, 3],
+      [0, botUpgradeWindowMax(model)],
+      [model.rows.length - 1, botUpgradeWindowMax(model)],
+    ];
+    for (const [index, scroll] of cases) {
+      expect(
+        botUpgradeScrollForFocus(index, scroll),
+        `scroll-for-focus(${index}, ${scroll})`,
+      ).toBe(
+        hangarWindowScrollForFocus(
+          index,
+          scroll,
+          BOT_UPGRADE_VISIBLE_ROWS,
+        ),
+      );
+      expect(
+        botUpgradeRowVisible(index, scroll),
+        `row-visible(${index}, ${scroll})`,
+      ).toBe(
+        hangarWindowRowVisible(index, scroll, BOT_UPGRADE_VISIBLE_ROWS),
+      );
+    }
+  });
+
+  it('makes the last row reachable and the first row recoverable', () => {
+    const model = modelFor();
+    const max = botUpgradeWindowMax(model);
+    expect(max).toBeGreaterThan(0);
+
+    // Walk focus down the whole catalogue: every row stays inside the window,
+    // so the last row is reachable through the keyboard alone.
+    let scroll = 0;
+    for (let index = 0; index < model.rows.length; index += 1) {
+      scroll = Math.min(
+        Math.max(0, botUpgradeScrollForFocus(index, scroll)),
+        max,
+      );
+      expect(botUpgradeRowVisible(index, scroll), `row ${index}`).toBe(true);
+    }
+    expect(scroll).toBe(max);
+    expect(scroll).toBeGreaterThan(0);
+    expect(botUpgradeRowVisible(model.rows.length - 1, scroll)).toBe(true);
+
+    // Walking focus back up recovers the first row and returns to the top.
+    for (let index = model.rows.length - 1; index >= 0; index -= 1) {
+      scroll = Math.min(
+        Math.max(0, botUpgradeScrollForFocus(index, scroll)),
+        max,
+      );
+      expect(botUpgradeRowVisible(index, scroll), `row ${index}`).toBe(true);
+    }
+    expect(scroll).toBe(0);
+    expect(botUpgradeRowVisible(0, scroll)).toBe(true);
+  });
+
+  it('keeps every rendered row inside the send rect at every offset (canvas-free)', () => {
+    const model = modelFor();
+    const max = botUpgradeWindowMax(model);
+    const send = BOT_UPGRADE_SECTION_RECTS.send;
+    const actions = BOT_UPGRADE_SECTION_RECTS.actions;
+    expect(max).toBeGreaterThan(0);
+
+    for (let scroll = 0; scroll <= max; scroll += 1) {
+      let visible = 0;
+      for (let index = 0; index < model.rows.length; index += 1) {
+        if (!botUpgradeRowVisible(index, scroll)) continue;
+        visible += 1;
+        // A visible row is drawn one window-page up from its catalogue slot.
+        const y = botUpgradeRowY(index - scroll);
+        expect(y, `row ${index} at scroll ${scroll}`).toBeGreaterThanOrEqual(
+          sectionBodyY(send),
+        );
+        expect(
+          y + ROW_LINE_HEIGHT,
+          `row ${index} at scroll ${scroll} spills into ACTIONS`,
+        ).toBeLessThanOrEqual(sendBodyBottomY());
+        expect(y).toBeLessThan(actions.y);
+      }
+      // The window is always full, so no scroll offset renders a blank slot.
+      expect(visible).toBe(BOT_UPGRADE_VISIBLE_ROWS);
+    }
   });
 });
 
@@ -348,5 +484,147 @@ describe('bot-upgrade rendered layout (AH-0MXGI0PV80087LHK)', () => {
         SECTION_HEADING_SIZE,
       );
     }
+  });
+
+  it('scrolls the same window from focus and the pointer (AH-0MXGI0QGL0079Y47)', async () => {
+    const scene = await bootScreen();
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+
+    const model = view.model;
+    const max = botUpgradeWindowMax(model);
+    expect(max).toBeGreaterThan(0);
+
+    const rowFor = (key: string) =>
+      view.rows.find((candidate) => candidate.key === key)!;
+    const indexes = model.rows.map((row, index) => ({ row, index }));
+    const firstActionable = indexes.find(({ row }) => row.actionable)!;
+    const lastActionable = [...indexes]
+      .reverse()
+      .find(({ row }) => row.actionable)!;
+    // The published focus order is unchanged by the window: every catalogue
+    // row keeps its slot, plus the back row.
+    expect(model.focusOrder).toEqual([
+      ...model.rows.filter((row) => row.actionable).map((row) => row.key),
+      BOT_UPGRADE_BACK_KEY,
+    ]);
+
+    // The window starts at the top: the first row renders, the rest below the
+    // fold do not.
+    expect(view.getScrollRows()).toBe(0);
+    expect(rowFor(model.rows[0].key).text.visible).toBe(true);
+    expect(view.scrollControls.up.visible).toBe(false);
+    expect(view.scrollControls.down.visible).toBe(true);
+    expect(view.scrollControls.down.text).toBe('▼ MORE');
+
+    // Keyboard: focusing a row past the first page scrolls the window after it.
+    expect(lastActionable.index).toBeGreaterThanOrEqual(
+      BOT_UPGRADE_VISIBLE_ROWS,
+    );
+    expect(view.focusRow(lastActionable.row.key)).toBe(true);
+    const keyboardOffset = Math.min(
+      max,
+      botUpgradeScrollForFocus(lastActionable.index, 0),
+    );
+    expect(view.getScrollRows()).toBe(keyboardOffset);
+    expect(view.isRowVisible(lastActionable.row.key)).toBe(true);
+    const focusedText = rowFor(lastActionable.row.key).text;
+    expect(focusedText.visible).toBe(true);
+    expect(focusedText.y).toBe(
+      botUpgradeRowY(lastActionable.index - keyboardOffset),
+    );
+    expect(focusedText.y + ROW_LINE_HEIGHT).toBeLessThanOrEqual(
+      sendBodyBottomY(),
+    );
+    expect(focusedText.y).toBeLessThan(BOT_UPGRADE_SECTION_RECTS.actions.y);
+    // The first row left the window as focus moved past it.
+    expect(view.isRowVisible(model.rows[0].key)).toBe(false);
+
+    // Pointer: the ▼ marker drives the **same** offset the keyboard reached…
+    view.scrollControls.down.emit('pointerdown');
+    expect(view.getScrollRows()).toBe(max);
+    expect(view.scrollControls.up.visible).toBe(true);
+    expect(view.scrollControls.up.text).toBe('▲ MORE');
+    expect(view.scrollControls.down.visible).toBe(false);
+    const lastText = rowFor(model.rows[model.rows.length - 1].key).text;
+    expect(lastText.visible).toBe(true);
+    expect(lastText.y).toBe(botUpgradeRowY(model.rows.length - 1 - max));
+    expect(lastText.y + ROW_LINE_HEIGHT).toBeLessThanOrEqual(sendBodyBottomY());
+
+    // …and scrolling back up the same window recovers the first row.
+    view.scrollRows(-max);
+    expect(view.getScrollRows()).toBe(0);
+    expect(view.isRowVisible(model.rows[0].key)).toBe(true);
+    expect(rowFor(model.rows[0].key).text.y).toBe(botUpgradeRowY(0));
+    // Focusing the first actionable row keeps it inside the window.
+    expect(view.focusRow(firstActionable.row.key)).toBe(true);
+    const topOffset = Math.min(
+      max,
+      botUpgradeScrollForFocus(firstActionable.index, 0),
+    );
+    expect(view.getScrollRows()).toBe(topOffset);
+    expect(view.isRowVisible(firstActionable.row.key)).toBe(true);
+    expect(rowFor(firstActionable.row.key).text.y).toBe(
+      botUpgradeRowY(firstActionable.index - topOffset),
+    );
+
+    // A pointer scroll and the keyboard land on the identical row geometry.
+    view.scrollRows(-topOffset);
+    expect(view.getScrollRows()).toBe(0);
+    expect(view.focusRow(lastActionable.row.key)).toBe(true);
+    expect(view.getScrollRows()).toBe(keyboardOffset);
+    view.scrollRows(-keyboardOffset);
+    view.scrollRows(keyboardOffset);
+    expect(view.getScrollRows()).toBe(keyboardOffset);
+    expect(rowFor(lastActionable.row.key).text.y).toBe(
+      botUpgradeRowY(lastActionable.index - keyboardOffset),
+    );
+  });
+
+  it('keeps the back row and the footer hint inside ACTIONS at every offset (AH-0MXGI0QGL0079Y47)', async () => {
+    const actions = BOT_UPGRADE_SECTION_RECTS.actions;
+    const hintFor = (scene: Phaser.Scene): Phaser.GameObjects.Text => {
+      const hint = scene.children.list.find(
+        (object): object is Phaser.GameObjects.Text =>
+          object instanceof Phaser.GameObjects.Text
+          && object.text === BOT_UPGRADE_SCREEN_HINT,
+      );
+      if (hint === undefined) throw new Error('the footer hint must render');
+      return hint;
+    };
+    const assertFixedFooter = (view: NonNullable<ReturnType<BotUpgradeScene['getView']>>, hint: Phaser.GameObjects.Text): void => {
+      const back = view.rows.find((row) => row.key === BOT_UPGRADE_BACK_KEY)!;
+      expect(back.text.visible).toBe(true);
+      expect(back.text.y).toBe(BOT_UPGRADE_BACK_ROW_Y);
+      expect(back.text.y).toBeGreaterThanOrEqual(sectionBodyY(actions));
+      for (const object of [back.text, hint]) {
+        expect(object.y + ROW_LINE_HEIGHT).toBeLessThanOrEqual(
+          actions.y + actions.height,
+        );
+        expect(object.x).toBeGreaterThanOrEqual(actions.x);
+        expect(object.x).toBeLessThanOrEqual(actions.x + actions.width);
+      }
+    };
+
+    // The long catalogue scrolls through every offset; the footer never moves.
+    const scene = await bootScreen();
+    const hint = hintFor(scene);
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+    const max = botUpgradeWindowMax(view.model);
+    for (const offset of [0, 1, Math.floor(max / 2), max]) {
+      view.scrollRows(offset - view.getScrollRows());
+      expect(view.getScrollRows()).toBe(offset);
+      assertFixedFooter(view, hint);
+    }
+
+    // A short catalogue cannot scroll at all, and the footer is unmoved.
+    const smallScene = await bootScreen(SMALL_CATALOGUE);
+    const smallView = smallScene.getView();
+    if (smallView === null) throw new Error('the small catalogue must render');
+    expect(botUpgradeWindowMax(smallView.model)).toBe(0);
+    smallView.scrollRows(BOT_UPGRADE_VISIBLE_ROWS);
+    expect(smallView.getScrollRows()).toBe(0);
+    assertFixedFooter(smallView, hintFor(smallScene));
   });
 });

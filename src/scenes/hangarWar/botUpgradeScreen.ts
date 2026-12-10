@@ -24,6 +24,16 @@
  * and price from `botUpgradeRows`, and the rendered label is the core's own
  * `botUpgradeRowLabel`. Only presentation (colours, focus, layout) lives here.
  *
+ * ## No second window rule
+ *
+ * The `send` panel is a fixed-height **viewport** (AH-0MXGI0QGL0079Y47): when
+ * the catalogue is longer than the panel, the keyboard (focus following) and
+ * the pointer (`▲ MORE` / `▼ MORE`) drive the same scroll offset through the
+ * shipped hangar window rule ({@link botUpgradeWindowMax},
+ * {@link botUpgradeScrollForFocus}, {@link botUpgradeRowVisible} — thin
+ * wrappers over `hangarWindow*` in `hangarScreen.ts`), so no row is ever
+ * unreachable and no second window arithmetic exists.
+ *
  * ## One rect table, one section registry
  *
  * The screen is grouped into bounded, headed, hairline-framed panels drawn with
@@ -63,13 +73,20 @@ import type { HangarEntry } from '../../data/hangarCatalogue';
 import {
   SECTION_BODY_SIZE,
   SECTION_HEADING_COLOR,
+  SECTION_HEADING_SIZE,
   SECTION_LINE_HEIGHT_EM,
+  SECTION_PADDING,
   drawSectionPanel,
   sectionBodyHeight,
   sectionBodyX,
   sectionBodyY,
   type SectionRect,
 } from './sectionPanel';
+import {
+  hangarWindowMax,
+  hangarWindowRowVisible,
+  hangarWindowScrollForFocus,
+} from './hangarScreen';
 
 /** The screen title. */
 export const BOT_UPGRADE_SCREEN_TITLE = 'UPGRADE DEFENCES';
@@ -236,6 +253,23 @@ export interface BotUpgradeScreenView {
   focusRow(key: string): boolean;
   /** Activates the focused row (what Enter/Space does). */
   activateFocused(): void;
+  /** The catalogue window's current scroll offset, in rows. */
+  getScrollRows(): number;
+  /**
+   * Scrolls the catalogue window by `delta` rows (clamped) and returns the new
+   * offset — the one operation both pointer affordances and the tests drive.
+   */
+  scrollRows(delta: number): number;
+  /** Whether catalogue row `key` is inside the window at the current offset. */
+  isRowVisible(key: string): boolean;
+  /**
+   * The `▲ MORE` / `▼ MORE` pointer affordances (never registered with the
+   * `FocusManager`, so the keyboard focus order is unchanged).
+   */
+  readonly scrollControls: {
+    readonly up: Phaser.GameObjects.Text;
+    readonly down: Phaser.GameObjects.Text;
+  };
   /** Destroys the rendered objects and detaches the keyboard listener. */
   destroy(): void;
 }
@@ -380,14 +414,62 @@ export function botUpgradeRowY(index: number): number {
 }
 
 /**
+ * The largest scroll offset (in rows) the `send` window allows for `model`'s
+ * catalogue (`0` when everything fits). Delegates to the shipped hangar rule
+ * ({@link hangarWindowMax}), so the bot-upgrade screen and the hangar scroll
+ * identically — one window rule, never a screen-local copy.
+ */
+export function botUpgradeWindowMax(
+  model: Pick<BotUpgradeScreenModel, 'rows'>,
+): number {
+  return hangarWindowMax(model.rows.length, BOT_UPGRADE_VISIBLE_ROWS);
+}
+
+/**
+ * The scroll offset that keeps catalogue row `index` inside the window — the
+ * shipped {@link hangarWindowScrollForFocus} rule for this screen's window
+ * size. The caller clamps the result against {@link botUpgradeWindowMax}.
+ */
+export function botUpgradeScrollForFocus(
+  index: number,
+  scroll: number,
+): number {
+  return hangarWindowScrollForFocus(index, scroll, BOT_UPGRADE_VISIBLE_ROWS);
+}
+
+/** Whether catalogue row `index` is inside the window at offset `scroll`. */
+export function botUpgradeRowVisible(
+  index: number,
+  scroll: number,
+): boolean {
+  return hangarWindowRowVisible(index, scroll, BOT_UPGRADE_VISIBLE_ROWS);
+}
+
+/**
+ * The Y of the `▲ MORE` pointer affordance: the `send` panel's heading line
+ * (outside the row window, so it never collides with a catalogue row).
+ */
+export const BOT_UPGRADE_SCROLL_UP_Y =
+  BOT_UPGRADE_SECTION_RECTS.send.y + SECTION_PADDING - 2;
+
+/**
+ * The Y of the `▼ MORE` pointer affordance: the slot directly beneath the
+ * window, still inside the `send` panel and above the `ACTIONS` block.
+ */
+export const BOT_UPGRADE_SCROLL_DOWN_Y = botUpgradeRowY(
+  BOT_UPGRADE_VISIBLE_ROWS,
+);
+
+/**
  * Renders the bot-upgrade screen model and wires its actionable rows to the
  * shared `FocusManager`.
  *
  * Every panel is drawn with the shared {@link drawSectionPanel} helper, and the
- * catalogue rows are drawn inside the `send` panel's body band: the rows that
- * fit `BOT_UPGRADE_VISIBLE_ROWS` render, and the rest stay hidden until the
- * scroll window makes them reachable (AH-0MXGI0QGL0079Y47), so no row can ever
- * fall behind the `actions` panel.
+ * catalogue rows are drawn through a fixed-height scroll window inside the
+ * `send` panel's body band (AH-0MXGI0QGL0079Y47): the rows that fit
+ * {@link BOT_UPGRADE_VISIBLE_ROWS} render, the keyboard scrolls the window to
+ * follow focus and the `▲ MORE` / `▼ MORE` markers scroll the same offset, so
+ * no row can ever fall behind the `actions` panel.
  *
  * @param scene — the scene that owns the rendered objects.
  * @param model — the model to render.
@@ -455,7 +537,6 @@ export function renderBotUpgradeScreen(
     label: string,
     actionable: boolean,
     action: (() => void) | undefined,
-    visible: boolean,
   ): void => {
     const interactive = actionable && action !== undefined;
     const text = scene.add.text(x, y, label, {
@@ -463,7 +544,6 @@ export function renderBotUpgradeScreen(
       fontSize: SECTION_BODY_SIZE,
       color: interactive ? ROW_COLOR : DISABLED_COLOR,
     });
-    text.setVisible(visible);
     objects.push(text);
     rows.push({ key, label, actionable: interactive, text });
     if (!interactive || !action) return;
@@ -473,6 +553,69 @@ export function renderBotUpgradeScreen(
     text.on('pointerdown', action);
     focusManager.register(text, action);
     focusable.push({ key, action });
+  };
+
+  // ── Pointer scroll affordances (the same window the keyboard drives) ─
+  // The markers are not model rows, so they are never registered with the
+  // `FocusManager` and the shipped keyboard focus order is unchanged.
+  const scrollUp = scene.add
+    .text(
+      sendRect.x + sendRect.width - SECTION_PADDING,
+      BOT_UPGRADE_SCROLL_UP_Y,
+      '',
+      {
+        fontFamily: 'monospace',
+        fontSize: SECTION_HEADING_SIZE,
+        color: SECTION_HEADING_COLOR,
+      },
+    )
+    .setOrigin(1, 0)
+    .setInteractive({ useHandCursor: true });
+  const scrollDown = scene.add
+    .text(
+      sendRect.x + sendRect.width - SECTION_PADDING,
+      BOT_UPGRADE_SCROLL_DOWN_Y,
+      '',
+      {
+        fontFamily: 'monospace',
+        fontSize: SECTION_HEADING_SIZE,
+        color: SECTION_HEADING_COLOR,
+      },
+    )
+    .setOrigin(1, 0)
+    .setInteractive({ useHandCursor: true });
+  objects.push(scrollUp, scrollDown);
+
+  const catalogueIndexFor = (key: string): number =>
+    model.rows.findIndex((row) => row.key === key);
+  const maxScroll = (): number => botUpgradeWindowMax(model);
+  const clampScroll = (value: number): number =>
+    Math.min(Math.max(0, value), maxScroll());
+  let scrollOffset = 0;
+  /**
+   * Draws the current window: the visible rows take the window's slots (the
+   * window's first slot is the `send` body's first line), the rest are hidden,
+   * and the `▲`/`▼` markers report whether the window has more in that
+   * direction. The `◀ HEX MAP` row lives in `actions` and is never touched.
+   */
+  const applyScroll = (): void => {
+    scrollOffset = clampScroll(scrollOffset);
+    for (const row of rows) {
+      const index = catalogueIndexFor(row.key);
+      if (index < 0) continue;
+      const visible = botUpgradeRowVisible(index, scrollOffset);
+      row.text.setVisible(visible);
+      row.text.y = botUpgradeRowY(index - scrollOffset);
+    }
+    const moreAbove = scrollOffset > 0;
+    const moreBelow = scrollOffset < maxScroll();
+    scrollUp.setText(moreAbove ? '▲ MORE' : '').setVisible(moreAbove);
+    scrollDown.setText(moreBelow ? '▼ MORE' : '').setVisible(moreBelow);
+  };
+  const scrollRows = (delta: number): number => {
+    scrollOffset = clampScroll(scrollOffset + delta);
+    applyScroll();
+    return scrollOffset;
   };
 
   model.rows.forEach((row, index) => {
@@ -487,7 +630,6 @@ export function renderBotUpgradeScreen(
       botUpgradeRowLabel(row),
       row.actionable,
       action,
-      index < BOT_UPGRADE_VISIBLE_ROWS,
     );
   });
 
@@ -502,7 +644,6 @@ export function renderBotUpgradeScreen(
     model.backRow.label,
     model.backRow.actionable,
     backAction,
-    true,
   );
 
   add(
@@ -523,25 +664,56 @@ export function renderBotUpgradeScreen(
     );
   }
 
+  scrollUp.on('pointerdown', () => {
+    scrollRows(-BOT_UPGRADE_VISIBLE_ROWS);
+  });
+  scrollDown.on('pointerdown', () => {
+    scrollRows(BOT_UPGRADE_VISIBLE_ROWS);
+  });
+
   const focusedKey = (): string | null =>
     focusable[focusManager.getFocusedIndex()]?.key ?? null;
+  /**
+   * Keeps the focused catalogue row inside the window — the keyboard half of
+   * the one scroll offset. The `◀ HEX MAP` row lives in `actions`, so focusing
+   * it never scrolls the catalogue window.
+   */
+  const ensureRowInWindow = (key: string | null): void => {
+    if (key === null) return;
+    const index = catalogueIndexFor(key);
+    if (index < 0) return;
+    scrollOffset = clampScroll(
+      botUpgradeScrollForFocus(index, scrollOffset),
+    );
+    applyScroll();
+  };
   const focusRow = (key: string): boolean => {
     const index = focusable.findIndex((row) => row.key === key);
     if (index < 0) return false;
     focusManager.setFocusedIndex(index);
     return true;
   };
+  focusManager.setFocusChangeListener(() => ensureRowInWindow(focusedKey()));
   focusManager.attachKeyboard(scene);
   focusManager.setFocusedIndex(0);
+  // Seed the window (and the pointer markers) even when nothing is focusable.
+  applyScroll();
 
   return {
     model,
     rows,
     sections,
+    scrollControls: { up: scrollUp, down: scrollDown },
     getFocusedKey: focusedKey,
     focusRow,
     activateFocused(): void {
       focusManager.activateFocused();
+    },
+    getScrollRows: () => scrollOffset,
+    scrollRows,
+    isRowVisible(key: string): boolean {
+      const index = catalogueIndexFor(key);
+      return index >= 0 && botUpgradeRowVisible(index, scrollOffset);
     },
     destroy(): void {
       focusManager.shutdown();

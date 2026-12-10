@@ -1393,6 +1393,13 @@ shipped build:
   `capped`, `already-equipped`, `unaffordable`). The bot's slot occupancy is
   **derived** from its stored permanent kinds against the shared
   `POWER_UP_SLOT_CAP`; no second counter or fit copy exists.
+- **One scroll window.** The `SEND AN UPGRADE` panel is a fixed-height viewport:
+  a catalogue longer than the panel scrolls, and the keyboard (focus following)
+  and the pointer (`▲ MORE` / `▼ MORE`) drive the **same** offset through the
+  shipped hangar window rule (`hangarWindowMax` and friends, wrapped as
+  `botUpgradeWindowMax` / `botUpgradeScrollForFocus` / `botUpgradeRowVisible`) —
+  no row is unreachable and the `◀ HEX MAP` footer never scrolls away
+  (AH-0MXGI0QGL0079Y47).
 - **Two prices, one table.** A new weapon kind pays the catalogue's purchase price
   and enters at level 1; an already-carried weapon rises one level for the
   separate, authored **per-level** upgrade price (`BOT_WEAPON_UPGRADE_PRICES`,
