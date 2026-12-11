@@ -399,7 +399,7 @@ describe('competent bot objective advantage across seeds (AC2/AC3)', () => {
     // Bullets are removed so chaotic collision luck cannot distort the
     // comparison, and no single seed is the sole determinant.
     expect(wins * 2).toBeGreaterThanOrEqual(SWEEP_SEEDS.length);
-  }, 60_000); // a seeded sweep: an explicit budget, not the 5 s default
+  });
 });
 
 describe('survival hard constraint over a seeded run (AC4)', () => {

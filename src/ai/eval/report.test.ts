@@ -192,7 +192,7 @@ describe('buildBalanceReport (AH-0MV81YY2T0069W19: versioned, deterministic)', (
       stdDev: 0,
     });
     expect(skirmish.aggregate.levelReached.max).toBe(0);
-  }, 60_000); // two campaign batches: an explicit budget, not the 5 s default
+  });
 });
 
 describe('formatBalanceReport (AH-0MV81YY2T0069W19: human-readable summary)', () => {

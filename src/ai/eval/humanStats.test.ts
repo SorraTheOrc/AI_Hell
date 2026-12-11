@@ -268,7 +268,7 @@ describe('cross-path equivalence with the bot batch path (no divergent copy)', (
     // Identical schema shape: the balance loop can diff the two paths
     // field-by-field (bot batch vs recorded human game).
     expect(Object.keys(botStats).sort()).toEqual(Object.keys(humanStats).sort());
-  }, 60_000); // a 6 000-tick campaign run: an explicit budget, not the 5 s default
+  });
 });
 
 describe('human balance collection is dev-tooling only (AC3)', () => {

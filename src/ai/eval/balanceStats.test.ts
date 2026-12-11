@@ -165,7 +165,7 @@ describe('extractBalanceStats', () => {
     expect(Object.keys(stats.upgradesSelected).length).toBeGreaterThan(0);
     // Same extractor, same schema: the campaign path is not a special case.
     expect(stats.schemaVersion).toBe(BALANCE_STATISTICS_SCHEMA_VERSION);
-  }, 60_000); // a 6 000-tick campaign run: an explicit budget, not the 5 s default
+  });
 
   it('returns zeroed run stats for an empty stream', () => {
     const stats = extractBalanceStats([]);
