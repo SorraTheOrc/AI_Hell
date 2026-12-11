@@ -218,8 +218,8 @@ export const WEAPON_UPGRADE_SPECS: Record<
 > = {
   fireRate: {
     variable: 'fireRate',
-    label: 'Fire rate',
-    description: 'Fires more often (shots-per-second multiplier).',
+    label: 'Beats',
+    description: 'Adds beats to the weapon\'s firing pattern.',
     rationale:
       'Cadence is the most feel-sensitive variable. The retuned ceiling is ' +
       '2.2× (was 3×) with k=0.12 (was 0.18): level 1 is a step, not a spike ' +

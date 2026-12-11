@@ -182,6 +182,120 @@ describe('upgrade variable catalogue (AC2)', () => {
   test('re-exports the base weapon catalogue', () => {
     expect(BASE_WEAPON_DEFINITIONS).toBe(WEAPON_CATALOGUE);
   });
+
+  test('the fireRate copy names beats, not fire rate (AH-0MXHFLEH6000X3G3)', () => {
+    const spec = WEAPON_UPGRADE_SPECS.fireRate;
+    // Copy only: the player reads beats, while the internal identifier and
+    // the curve it drives are deliberately unchanged (Q3 answer A).
+    expect(spec.label).toBe('Beats');
+    expect(spec.description).toBe(
+      "Adds beats to the weapon's firing pattern.",
+    );
+    expect(spec.variable).toBe('fireRate');
+    expect(spec.curve).toBe('exponential-saturation');
+    expect(spec.base).toBe(1);
+    expect(spec.cap).toBe(2.2);
+    expect(spec.k).toBe(0.12);
+    expect(spec.discrete).toBe(false);
+    expect(spec.tier).toBe('mvp');
+  });
+
+  test('the level-up change summary reads the Beats label', () => {
+    // The hold-full choice overlay and the mini-boss reward both render this
+    // summary, so the level-up copy follows the spec label rather than a
+    // second hand-written string.
+    const summary = summariseWeaponLevelChange('spread', 0, 1);
+    expect(summary).toContain('Beats');
+    expect(summary).not.toMatch(/fire rate|fires more often/i);
+  });
+
+  test('no upgrade copy still promises a higher fire rate', () => {
+    for (const variable of UPGRADE_VARIABLES) {
+      const spec = WEAPON_UPGRADE_SPECS[variable];
+      expect(`${spec.label} ${spec.description}`).not.toMatch(
+        /fire rate|fires more often/i,
+      );
+    }
+  });
+
+  test('every other variable keeps its label and description', () => {
+    // AC3: the beat rewrite touches only `fireRate`. Any other copy change
+    // must be a deliberate edit of this pin.
+    const unchanged: Record<
+      Exclude<WeaponUpgradeVariable, 'fireRate'>,
+      { label: string; description: string }
+    > = {
+      projectileCount: {
+        label: 'Projectiles',
+        description: 'Adds projectiles to every shot.',
+      },
+      spreadAngle: { label: 'Spread', description: 'Widens the shot fan.' },
+      bulletSize: {
+        label: 'Bullet size',
+        description: 'Increases bullet radius.',
+      },
+      bulletSpeed: {
+        label: 'Bullet speed',
+        description: 'Bullets travel faster.',
+      },
+      bulletLifetime: {
+        label: 'Range',
+        description: 'Bullets live longer (longer effective range).',
+      },
+      damage: {
+        label: 'Damage',
+        description: 'Each bullet deals more damage.',
+      },
+      maxHitPoints: {
+        label: 'Max Hit Points',
+        description: 'Beams deal more total damage before being consumed.',
+      },
+      bounce: {
+        label: 'Bounce',
+        description: 'Bullets bounce off walls/enemies more often.',
+      },
+      homing: {
+        label: 'Homing',
+        description: 'Bullets curve toward nearby enemies (0–1).',
+      },
+      aoeRadius: {
+        label: 'Area',
+        description: 'Increases area-of-effect radius.',
+      },
+      statusChance: {
+        label: 'Status',
+        description: 'Chance to apply a status effect (0–1).',
+      },
+      chainCount: {
+        label: 'Chain',
+        description: 'Additional target jumps for chaining weapons.',
+      },
+      critChance: {
+        label: 'Crit',
+        description: 'Chance for a critical hit (0–1).',
+      },
+      splitCount: {
+        label: 'Split',
+        description: 'Extra fragments spawned on hit/expiry.',
+      },
+      knockback: {
+        label: 'Knockback',
+        description: 'Pushes enemies back harder.',
+      },
+    };
+
+    expect(Object.keys(unchanged).sort()).toEqual(
+      UPGRADE_VARIABLES.filter((variable) => variable !== 'fireRate').sort(),
+    );
+    for (const [variable, copy] of Object.entries(unchanged) as Array<
+      [Exclude<WeaponUpgradeVariable, 'fireRate'>, { label: string; description: string }]
+    >) {
+      expect(WEAPON_UPGRADE_SPECS[variable].label).toBe(copy.label);
+      expect(WEAPON_UPGRADE_SPECS[variable].description).toBe(
+        copy.description,
+      );
+    }
+  });
 });
 
 describe('curveValue (AC3 — diminishing returns with a finite cap)', () => {

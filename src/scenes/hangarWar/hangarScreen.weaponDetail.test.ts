@@ -445,7 +445,7 @@ describe('purchase-side detail (AC2, AC4, AC5)', () => {
     // 4 → 5 step is a real cadence change (2 → 3 onsets per beat).
     const detail = weaponDetailFor('spread', 'purchase', 4);
     const cadence = (detail?.lines ?? []).find(
-      (line) => line.label === 'Fire rate',
+      (line) => line.label === 'Beats',
     );
 
     expect(cadence).toBeDefined();
@@ -460,11 +460,11 @@ describe('purchase-side detail (AC2, AC4, AC5)', () => {
 
   it('never claims a cadence change while the ladder is flat (AC5)', () => {
     // Levels 1 → 2 on `spread` leave the Euclidean rung unchanged, so no
-    // Fire rate line may appear even though the raw multiplier moved.
+    // Beats line may appear even though the raw multiplier moved.
     const detail = weaponDetailFor('spread', 'purchase', 1);
 
     expect(
-      (detail?.lines ?? []).some((line) => line.label === 'Fire rate'),
+      (detail?.lines ?? []).some((line) => line.label === 'Beats'),
     ).toBe(false);
     expect(detail?.lines).toEqual(expectedPurchaseLines('spread', 1));
   });
