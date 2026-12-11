@@ -216,7 +216,7 @@ class MiningFireScene extends CombatScene<
     const frames = Math.round(seconds / dt);
     for (let i = 0; i < frames; i += 1) {
       this.beatClock.advance(dt * 1000);
-      this._updateMiningLaser(dt);
+      this._updateMiningLaser();
     }
   }
   /**
@@ -226,7 +226,7 @@ class MiningFireScene extends CombatScene<
    */
   stepClock(ms: number): void {
     this.beatClock.advance(ms);
-    this._updateMiningLaser(ms / 1000);
+    this._updateMiningLaser();
   }
   /** Clock times (ms) of the shots that resolved so far, in order. */
   shotTimesMs(): number[] {
@@ -409,7 +409,7 @@ describe('Mining Laser cadence is frame-rate independent (parent AC)', () => {
     return target.hits;
   }
 
-  it.fails(
+  it(
     'lands on the shared sixteenth-note lattice at the level-0 beat rung',
     async () => {
       const scene = await boot();
@@ -640,7 +640,7 @@ describe('Mining Laser fires on the shared beat clock (AH-0MXHFL1KD00648J7)', ()
     return booted.scene as MiningFireScene;
   }
 
-  it.fails(
+  it(
     'fires only on the onsets of the denser rung, never on its rests',
     async () => {
       const scene = await boot();
@@ -664,7 +664,7 @@ describe('Mining Laser fires on the shared beat clock (AH-0MXHFL1KD00648J7)', ()
     },
   );
 
-  it.fails(
+  it(
     'banks no shot when an onset is skipped for lack of an asteroid',
     async () => {
       const scene = await boot();

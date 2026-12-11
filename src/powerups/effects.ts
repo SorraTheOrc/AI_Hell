@@ -119,7 +119,11 @@ import {
   type PowerUpLevelStats,
 } from './powerUpLevels';
 import { DEFAULT_BPM } from '../utils/beat';
-import { euclidStepMs, type EuclidPattern } from '../utils/euclid';
+import {
+  euclidStepMs,
+  nextOnsetTick,
+  type EuclidPattern,
+} from '../utils/euclid';
 import type { AoEDescriptor, WeaponId } from '../utils/weapons';
 import {
   resolveCountdownSweep,
@@ -479,25 +483,23 @@ export class EffectsRegistry {
 
   // ── Mining Laser cadence state (AH-0MW9QMNYP006ZO6T) ───────────────
   /**
-   * Seconds until the next Mining Laser shot is due.
+   * Beat-clock time (ms) of the next Mining Laser onset that is due, or
+   * `null` while the **opening shot** is owed.
    *
    * The Mining Laser has **no** latch and no permanent flag: whether it is
    * active is derived from the shared level store's effective level (a
    * permanent grant or a live temporary window), so there is no second
-   * source of truth to drift. This clock is only the cadence timer the shared
-   * combat core advances through {@link updateMiningLaser}; it waits out the
-   * resolved onset gap, never a free-running interval. A pickup (or refresh)
-   * sets it to `0` so the first shot is due immediately; at the temporary
-   * window's expiry it resets and fire stops.
+   * source of truth to drift. There is no frame timer either: the cursor is
+   * an absolute tick of the **shared beat clock** resolved from the live
+   * rung's onsets ({@link nextOnsetTick}) every time the shared core advances
+   * the laser ({@link updateMiningLaser}), so shots land on the same lattice
+   * every weapon plays (AH-0MXHFLAWN00146NF).
+   *
+   * A pickup (or refresh) sets it to `null` so the first shot is due
+   * immediately — wherever in the beat the grant lands; at the temporary
+   * window's expiry it returns to `null` (parked) and fire stops.
    */
-  private _miningLaserCadenceTimer = 0;
-  /**
-   * Index of the onset most recently due in the resolved rung's tile — the
-   * cursor {@link _nextMiningLaserOnsetGapSec} advances through the rung, so
-   * the timer plays the rung's own (possibly uneven) onset gaps rather than a
-   * single interval. Reset with the timer whenever the level changes.
-   */
-  private _miningLaserOnsetIndex = 0;
+  private _miningLaserNextOnsetMs: number | null = null;
 
   // ── Single run-scoped level store (AC1) ──────────────────────────
   /** Private fallback store for standalone use/tests (no scene wiring). */
@@ -879,8 +881,7 @@ export class EffectsRegistry {
         // cadence it bought) reverts at the TTL; a hold-full grant opens no
         // window. There is deliberately **no latch**: an onset with no
         // asteroid is simply skipped by the shared core, so nothing is banked.
-        this._miningLaserCadenceTimer = 0;
-        this._miningLaserOnsetIndex = 0;
+        this._miningLaserNextOnsetMs = null;
         if (!permanent) this._openInstantWindow(id);
         break;
       case 'phase_shift':
@@ -1692,24 +1693,27 @@ export class EffectsRegistry {
   }
 
   /**
-   * Advances the onset cursor and returns the gap, in seconds, from the onset
-   * just played to the next onset of `pattern` (the tile wraps cyclically).
+   * The first onset tick of `pattern` **strictly after** `timeMs` on the
+   * shared lattice (`anchorMs` + whole `stepMs` steps).
    *
-   * Onset gaps are whole lattice steps of the default-tempo shared grid, so
-   * the wait never leaves the lattice; an empty pattern has no next onset and
-   * reports `Infinity`, which is never due.
+   * {@link nextOnsetTick} is "at or after" and its epsilon snap can return the
+   * onset the clock is already standing on (or a hair before it), so a tick
+   * that is not strictly later is advanced by one lattice step first. A shot
+   * can therefore never fire twice on the same onset, and a skipped onset is
+   * dropped rather than replayed as a catch-up volley.
+   *
+   * An empty pattern has no next onset and reports `Infinity`, which is never
+   * due (no shot fires on a `NaN`/negative comparison).
    */
-  private _nextMiningLaserOnsetGapSec(pattern: EuclidPattern): number {
-    const { onsets, n } = pattern;
-    if (onsets.length === 0) return Number.POSITIVE_INFINITY;
-    const index = this._miningLaserOnsetIndex % onsets.length;
-    const nextIndex = (index + 1) % onsets.length;
-    const steps =
-      nextIndex === 0
-        ? n - onsets[index] + onsets[0]
-        : onsets[nextIndex] - onsets[index];
-    this._miningLaserOnsetIndex = nextIndex;
-    return (steps * euclidStepMs(DEFAULT_BPM)) / 1000;
+  private _nextMiningLaserOnsetStrictlyAfter(
+    timeMs: number,
+    pattern: EuclidPattern,
+    stepMs: number,
+    anchorMs: number,
+  ): number {
+    const tick = nextOnsetTick(timeMs, pattern, stepMs, anchorMs);
+    if (tick > timeMs) return tick;
+    return nextOnsetTick(tick + stepMs, pattern, stepMs, anchorMs);
   }
 
   /**
@@ -1727,45 +1731,75 @@ export class EffectsRegistry {
   }
 
   /**
-   * Advances the Mining Laser cadence by `dt` seconds and reports whether a
-   * shot is due this frame.
+   * Reports whether a Mining Laser shot is due at the shared beat clock's
+   * `nowMs`, and arms the next due onset when it is.
    *
    * - A field pickup starts rapid fire for its temporary window; a hold-full
    *   grant fires immediately and keeps firing for the rest of the run. Both
-   *   set the first shot due at collection time (the opening onset).
+   *   set the first shot due at collection time (the opening shot, wherever in
+   *   the beat the grant lands).
    * - Re-collecting refreshes the window **and** the level, so the cadence
    *   moves to the new rung's onsets while the window restarts.
    * - At the temporary window's expiry (when no permanent grant remains) the
    *   store's level reverts to unowned and this returns `false` — fire stops.
    * - Unlike the Orbital Strike there is **no latch and no banked shot**: a
-   *   due onset is reported once and the timer waits out the rung's next onset
-   *   gap, so an onset with no asteroid is simply skipped by the shared core
-   *   (silence, not retention). The clock is not advanced while inactive, so a
-   *   re-collect starts clean on the rung's first onset.
+   *   due onset is reported once and the cursor jumps to the first onset
+   *   strictly after the clock, so an onset with no asteroid is simply skipped
+   *   by the shared core (silence, not retention) and a long gap never becomes
+   *   a catch-up volley. The clock is not advanced while inactive, so a
+   *   re-collect starts clean with an immediate shot.
+   *
+   * Scheduling is beaten on the **shared beat clock**: the shared core passes
+   * its own clock's `now()`, `anchorMs` and live `bpm`, and the due tick is
+   * resolved through the shared Euclidean helpers, so the laser plays the same
+   * sixteenth-note lattice as every weapon — in the game and in every gym.
+   * There is no frame timer: the same clock time always yields the same shot.
    *
    * The registry owns the decision; the shared combat core selects the nearest
    * live asteroid, resolves the damage through the shared kill seam and draws
    * the beam (it alone knows the ship and the asteroid field), so the game and
    * every gym run identical code.
    *
-   * @param dt - Frame delta in seconds.
-   * @returns True when a shot is due this frame.
+   * @param nowMs - The shared beat clock's current time in milliseconds.
+   * @param anchorMs - The beat clock's lattice origin in milliseconds.
+   * @param bpm - The beat clock's live tempo.
+   * @returns True when a shot is due at this clock time.
    */
-  updateMiningLaser(dt: number): boolean {
+  updateMiningLaser(
+    nowMs: number,
+    anchorMs = 0,
+    bpm = DEFAULT_BPM,
+  ): boolean {
     if (!this.isMiningLaserActive()) {
-      // No permanent grant and no live window: fire is silent and the clock
+      // No permanent grant and no live window: fire is silent and the cursor
       // is parked so a re-collect always starts with an immediate shot.
-      this._miningLaserCadenceTimer = 0;
-      this._miningLaserOnsetIndex = 0;
+      this._miningLaserNextOnsetMs = null;
       return false;
     }
     const pattern = this.miningLaserOnsetPattern();
     if (pattern.onsets.length === 0) return false;
-    this._miningLaserCadenceTimer -= dt;
-    if (this._miningLaserCadenceTimer > 0) return false;
-    // Reset to the rung's next onset gap (its own rhythm, never a banked
-    // volley across a long gap).
-    this._miningLaserCadenceTimer = this._nextMiningLaserOnsetGapSec(pattern);
+    const stepMs = euclidStepMs(bpm);
+    const due = this._miningLaserNextOnsetMs;
+    if (due === null) {
+      // The opening shot is due wherever in the beat the grant landed; the
+      // cursor then jumps to the rung's next onset strictly after it.
+      this._miningLaserNextOnsetMs = this._nextMiningLaserOnsetStrictlyAfter(
+        nowMs,
+        pattern,
+        stepMs,
+        anchorMs,
+      );
+      return true;
+    }
+    if (nowMs < due) return false;
+    // Advance past the onset that just fired — never a banked volley across a
+    // long gap, and never a second shot on the same onset.
+    this._miningLaserNextOnsetMs = this._nextMiningLaserOnsetStrictlyAfter(
+      nowMs,
+      pattern,
+      stepMs,
+      anchorMs,
+    );
     return true;
   }
 
@@ -2402,8 +2436,7 @@ export class EffectsRegistry {
     // (AH-0MVS2T2DJ0069C0Y).
     this._strikeLatched = false;
     this._strikeLatchedDamage = null;
-    this._miningLaserCadenceTimer = 0;
-    this._miningLaserOnsetIndex = 0;
+    this._miningLaserNextOnsetMs = null;
     this._levelStore.reset();
   }
 }

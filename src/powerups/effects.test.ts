@@ -3287,9 +3287,9 @@ describe('weapon window fraction derivation (AC4)', () => {
 // The registry owns only the cadence clock and the level-resolved data; the
 // shared combat core (F3) selects the nearest live asteroid and resolves the
 // shot. These tests pin the registry half: active/unowned, the onset-rung
-// cadence (never an interval) and damage resolution, frame-rate independence,
-// field-window expiry, permanent ownership, refresh on re-collect and the
-// no-banking rule.
+// cadence (never an interval) and damage resolution, sampling-rate
+// independence on the shared beat clock, field-window expiry, permanent
+// ownership, refresh on re-collect and the no-banking rule.
 
 describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
   /** One sixteenth-note step of the shared 80 BPM lattice (187.5 ms). */
@@ -3328,39 +3328,38 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
     expect(registry.isMiningLaserActive()).toBe(true);
     expect(registry.miningLaserOnsetPattern().onsets).toEqual([0, 4, 8, 12]);
 
-    // The first shot is due immediately, then one per resolved onset gap.
-    expect(registry.updateMiningLaser(1 / 60)).toBe(true);
-    expect(registry.updateMiningLaser(1 / 60)).toBe(false);
-    expect(registry.updateMiningLaser(0.75)).toBe(true);
+    // The first shot is due immediately, then one per shared beat onset.
+    expect(registry.updateMiningLaser(10)).toBe(true);
+    expect(registry.updateMiningLaser(400)).toBe(false);
+    expect(registry.updateMiningLaser(750)).toBe(true);
   });
 
-  it('is frame-rate independent: the same elapsed time yields the same shots', () => {
-    function countShots(step: number, total: number): number {
+  it('is sampling-rate independent: the same clock time yields the same shots', () => {
+    function countShots(sampleMs: number, totalMs: number): number {
       const { registry } = createEffectRegistry();
       registry.applyCollect('mining_laser');
       let shots = 0;
-      let elapsed = 0;
-      while (elapsed + step <= total + 1e-9) {
-        if (registry.updateMiningLaser(step)) shots += 1;
-        elapsed += step;
+      for (let nowMs = sampleMs; nowMs <= totalMs; nowMs += sampleMs) {
+        if (registry.updateMiningLaser(nowMs)) shots += 1;
       }
       return shots;
     }
 
-    // 7.5 s at level 0 (0.75 s cadence) is ten intervals after the immediate
-    // opening shot. Small and large frames must agree within one boundary
-    // frame — the cadence is driven by elapsed time, never by frame count.
-    const small = countShots(1 / 120, 7.5);
-    const large = countShots(1 / 30, 7.5);
-    expect(Math.abs(small - large)).toBeLessThanOrEqual(1);
-    expect(small).toBeGreaterThanOrEqual(10);
-    expect(small).toBeLessThanOrEqual(12);
+    // 7.5 s at level 0 (one onset per beat) is the immediate opening shot plus
+    // ten beat onsets. The cadence is driven by the shared beat clock, never by
+    // the sampling rate, so a fine and a coarse reading of the same timeline
+    // agree exactly — not merely within one boundary frame. The window ends a
+    // hair past the last onset so sampling granularity cannot drop it.
+    const fine = countShots(1, 7_510);
+    const coarse = countShots(7, 7_510);
+    expect(fine).toBe(11);
+    expect(coarse).toBe(fine);
   });
 
   it('field-window expiry stops fire', () => {
     const { registry, store } = createEffectRegistry();
     registry.applyCollect('mining_laser');
-    expect(registry.updateMiningLaser(1 / 60)).toBe(true);
+    expect(registry.updateMiningLaser(16)).toBe(true);
 
     // Advance the shared window clock past the 10 s per-upgrade TTL.
     registry.tick(10.1);
@@ -3369,23 +3368,25 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
     expect(registry.isMiningLaserActive()).toBe(false);
     // A long gap after expiry fires nothing.
     expect(registry.updateMiningLaser(100)).toBe(false);
-    expect(registry.updateMiningLaser(1 / 60)).toBe(false);
+    expect(registry.updateMiningLaser(116)).toBe(false);
   });
 
   it('permanent ownership keeps firing for the rest of the run', () => {
     const { registry } = createEffectRegistry();
     registry.applyCollect('mining_laser', true);
 
-    // A hold-full grant fires immediately.
-    expect(registry.updateMiningLaser(1 / 60)).toBe(true);
-    const interval = 4 * stepSeconds; // level 0: one onset per beat
+    // A hold-full grant fires immediately (the opening shot).
+    let nowMs = 16;
+    expect(registry.updateMiningLaser(nowMs)).toBe(true);
+    const beatMs = 4 * stepSeconds * 1000; // level 0: one onset per beat
 
     // Sixty seconds of play: the permanent kind never expires and keeps its
-    // level-resolved cadence.
-    for (let elapsed = 0; elapsed < 60; elapsed += interval) {
-      registry.tick(interval);
+    // level-resolved cadence, so every beat onset lands a shot.
+    for (let i = 0; i < 80; i += 1) {
+      nowMs += beatMs;
+      registry.tick(beatMs / 1000);
       expect(registry.isMiningLaserActive()).toBe(true);
-      expect(registry.updateMiningLaser(interval)).toBe(true);
+      expect(registry.updateMiningLaser(nowMs)).toBe(true);
     }
   });
 
@@ -3423,10 +3424,10 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
     const { registry } = createEffectRegistry();
     registry.applyCollect('mining_laser', true);
 
-    expect(registry.updateMiningLaser(1 / 60)).toBe(true);
+    expect(registry.updateMiningLaser(16)).toBe(true);
     // A ten-second gap resolves exactly one due shot — never a volley.
-    expect(registry.updateMiningLaser(10)).toBe(true);
-    expect(registry.updateMiningLaser(1 / 60)).toBe(false);
+    expect(registry.updateMiningLaser(10_000)).toBe(true);
+    expect(registry.updateMiningLaser(10_016)).toBe(false);
   });
 
   it('resolves the level-resolved damage (whole hits, minimum 1)', () => {
@@ -3465,7 +3466,7 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
 // `src/scenes/core/miningLaserFire.test.ts`.
 describe('Mining Laser onset-gated fire step (AH-0MXHFL1KD00648J7)', () => {
   /**
-   * The F4 fire step: the shared beat-clock timestamp in milliseconds replaces
+   * The fire step: the shared beat-clock timestamp in milliseconds replaces
    * the frame delta, with the lattice anchor and the live tempo optional.
    */
   const fireStep = (
@@ -3473,11 +3474,9 @@ describe('Mining Laser onset-gated fire step (AH-0MXHFL1KD00648J7)', () => {
     nowMs: number,
     anchorMs = 0,
     bpm = DEFAULT_BPM,
-  ): boolean =>
-    // @ts-expect-error — updateMiningLaser(nowMs, anchorMs, bpm) lands in F4.
-    registry.updateMiningLaser(nowMs, anchorMs, bpm);
+  ): boolean => registry.updateMiningLaser(nowMs, anchorMs, bpm);
 
-  it.fails('fires only on the resolved onset ticks, at most once per tick', () => {
+  it('fires only on the resolved onset ticks, at most once per tick', () => {
     const { registry } = createEffectRegistry();
     // Level 0 rung: one onset per beat (750 ms) on the shared lattice.
     registry.applyCollect('mining_laser', true);
@@ -3498,7 +3497,7 @@ describe('Mining Laser onset-gated fire step (AH-0MXHFL1KD00648J7)', () => {
     expect(fireStep(registry, 1_500)).toBe(true);
   });
 
-  it.fails('fires on the onsets of the denser rung, never on its rests', () => {
+  it('fires on the onsets of the denser rung, never on its rests', () => {
     const { registry } = createEffectRegistry();
     // Three field pickups: upgrade level 2 → the E(12, 16) rung — three onsets
     // then a breath (steps 3, 7, 11 and 15 rest).
@@ -3519,7 +3518,7 @@ describe('Mining Laser onset-gated fire step (AH-0MXHFL1KD00648J7)', () => {
     ]);
   });
 
-  it.fails('banks no volley across a long gap', () => {
+  it('banks no volley across a long gap', () => {
     const { registry } = createEffectRegistry();
     registry.applyCollect('mining_laser', true);
 
@@ -3530,7 +3529,7 @@ describe('Mining Laser onset-gated fire step (AH-0MXHFL1KD00648J7)', () => {
     expect(fireStep(registry, 10_500)).toBe(true); // the next onset
   });
 
-  it.fails(
+  it(
     'fires the opening shot immediately on collection and on a hold-full grant',
     () => {
       // A field pickup mid-beat: the first shot never waits for an onset.
@@ -3550,7 +3549,7 @@ describe('Mining Laser onset-gated fire step (AH-0MXHFL1KD00648J7)', () => {
     },
   );
 
-  it.fails('scales the onset grid with the shared tempo', () => {
+  it('scales the onset grid with the shared tempo', () => {
     const { registry } = createEffectRegistry();
     registry.applyCollect('mining_laser', true);
 

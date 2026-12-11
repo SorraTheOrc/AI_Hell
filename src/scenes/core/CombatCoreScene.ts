@@ -1615,7 +1615,7 @@ export class CombatCoreScene<
     // cadence. Detection lives in this shared step, the target rule in the
     // shared `selectMiningLaserTarget`, and application behind one hook, so
     // the game and every gym cannot diverge (parent AH-0MW81181P007BDRU).
-    this._updateMiningLaser(wdt);
+    this._updateMiningLaser();
     // Collector drones (Mystery UFO reward) run after physics so they track
     // the ship's current position on their return leg; minerals vacuumed
     // this step are cleaned up by the same frame's later mineral pass
@@ -2625,22 +2625,36 @@ export class CombatCoreScene<
    * and every gym inherit the same targeting and cadence (AGENTS.md §
    * Gym↔game parity).
    *
+   * The cadence is beaten on **this scene's shared beat clock**: the registry
+   * is handed the clock's `now()`, `anchorMs` and live `bpm`, so a shot can
+   * only land on an onset of the resolved rung's sixteenth-note lattice — the
+   * same lattice every weapon plays, at the same phase, in the game and in
+   * every gym (AH-0MXHFLAWN00146NF).
+   *
    * A shot is resolved **only** when a live asteroid exists: with no eligible
    * rock in the field the step returns without calling the hook, so there is
    * no empty-space or forward-fallback fire. The registry never banks a shot,
-   * so a due tick with no asteroid is simply skipped and the next shot waits
-   * one full interval (parent AC).
+   * so a due onset with no asteroid is simply skipped and the next shot waits
+   * for the rung's next onset (parent AC).
    *
    * The selection is asteroid-only ({@link selectMiningLaserTarget}), so a
    * nearer scout, harvester, boss or other non-asteroid body is never
    * selected — the deliberate inverse of the Orbital Strike's asteroid-skip
    * rule (parent AC).
-   *
-   * @param dt - Frame delta in seconds.
    */
-  protected _updateMiningLaser(dt: number): void {
+  protected _updateMiningLaser(): void {
     const registry = this.getEffectsRegistry();
-    if (!registry.updateMiningLaser(dt)) return;
+    // The scene's single shared beat clock is the laser's cadence source, so
+    // the shot lands on the same lattice and phase as every weapon shot.
+    if (
+      !registry.updateMiningLaser(
+        this.beatClock.now(),
+        this.beatClock.anchorMs,
+        this.beatClock.bpm,
+      )
+    ) {
+      return;
+    }
     const player = this.getPlayer();
     if (!player) return;
     const target = selectMiningLaserTarget(
