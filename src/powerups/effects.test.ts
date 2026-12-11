@@ -3443,6 +3443,129 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
   });
 });
 
+// ── Mining Laser onset-gated fire step (AH-0MXHFL1KD00648J7) ─────────
+//
+// **TEST-FIRST.** The onset-gated assertions below are authored red under
+// Vitest's `it.fails` (the repo's red-before/green-after convention — see
+// `src/core/levelScaling.test.ts`), then flipped to `it` by F4
+// (AH-0MXHFLAWN00146NF) when the fire step takes the shared beat-clock
+// timestamp. A leftover `it.fails` fails the suite, so the flip is deliberate.
+//
+// After the immediate opening shot the laser may only fire on an onset of the
+// rung its live level resolves to, never twice on the same tick and never as a
+// banked catch-up volley. The rung itself is pinned in
+// `src/powerups/powerUpLevels.test.ts`; the shared core is pinned in
+// `src/scenes/core/miningLaserFire.test.ts`.
+describe('Mining Laser onset-gated fire step (AH-0MXHFL1KD00648J7)', () => {
+  /**
+   * The F4 fire step: the shared beat-clock timestamp in milliseconds replaces
+   * the frame delta, with the lattice anchor and the live tempo optional.
+   */
+  const fireStep = (
+    registry: EffectsRegistry,
+    nowMs: number,
+    anchorMs = 0,
+    bpm = DEFAULT_BPM,
+  ): boolean =>
+    // @ts-expect-error — updateMiningLaser(nowMs, anchorMs, bpm) lands in F4.
+    registry.updateMiningLaser(nowMs, anchorMs, bpm);
+
+  it.fails('fires only on the resolved onset ticks, at most once per tick', () => {
+    const { registry } = createEffectRegistry();
+    // Level 0 rung: one onset per beat (750 ms) on the shared lattice.
+    registry.applyCollect('mining_laser', true);
+
+    // The opening shot is immediate, wherever the collection falls.
+    expect(fireStep(registry, 100)).toBe(true);
+    // Nothing may fire between the opening shot and the next beat onset.
+    for (const nowMs of [116, 400, 749]) {
+      expect(fireStep(registry, nowMs)).toBe(false);
+    }
+    // 750 ms is the first onset after the opening shot.
+    expect(fireStep(registry, 750)).toBe(true);
+    // At most one shot per tick, whatever the frame rate.
+    expect(fireStep(registry, 750)).toBe(false);
+    for (const nowMs of [800, 991, 1_499]) {
+      expect(fireStep(registry, nowMs)).toBe(false);
+    }
+    expect(fireStep(registry, 1_500)).toBe(true);
+  });
+
+  it.fails('fires on the onsets of the denser rung, never on its rests', () => {
+    const { registry } = createEffectRegistry();
+    // Three field pickups: upgrade level 2 → the E(12, 16) rung — three onsets
+    // then a breath (steps 3, 7, 11 and 15 rest).
+    registry.applyCollect('mining_laser');
+    registry.applyCollect('mining_laser');
+    registry.applyCollect('mining_laser');
+
+    const shots: number[] = [];
+    for (let nowMs = 0; nowMs <= 3_000; nowMs += 1) {
+      if (fireStep(registry, nowMs)) shots.push(nowMs);
+    }
+
+    // The opening shot on tick 0 plus every onset tick in the 3 s sweep. The
+    // rest steps (562.5, 1 312.5, 2 062.5 and 2 812.5 ms) stay silent.
+    expect(shots).toEqual([
+      0, 188, 375, 750, 938, 1_125, 1_500, 1_688, 1_875, 2_250, 2_438, 2_625,
+      3_000,
+    ]);
+  });
+
+  it.fails('banks no volley across a long gap', () => {
+    const { registry } = createEffectRegistry();
+    registry.applyCollect('mining_laser', true);
+
+    expect(fireStep(registry, 1)).toBe(true); // opening shot
+    expect(fireStep(registry, 10_000)).toBe(true); // exactly one due shot
+    expect(fireStep(registry, 10_001)).toBe(false); // nothing banked
+    expect(fireStep(registry, 10_250)).toBe(false);
+    expect(fireStep(registry, 10_500)).toBe(true); // the next onset
+  });
+
+  it.fails(
+    'fires the opening shot immediately on collection and on a hold-full grant',
+    () => {
+      // A field pickup mid-beat: the first shot never waits for an onset.
+      const field = createEffectRegistry();
+      field.registry.applyCollect('mining_laser');
+      expect(fireStep(field.registry, 410)).toBe(true);
+      // The next shot is the next beat onset, not a second off-grid shot.
+      expect(fireStep(field.registry, 500)).toBe(false);
+      expect(fireStep(field.registry, 750)).toBe(true);
+
+      // The hold-full grant keeps the same immediate opening shot.
+      const holdFull = createEffectRegistry();
+      holdFull.registry.applyCollect('mining_laser', true);
+      expect(fireStep(holdFull.registry, 410)).toBe(true);
+      // The damage axis is untouched by the cadence change.
+      expect(holdFull.registry.miningLaserDamage()).toBe(1);
+    },
+  );
+
+  it.fails('scales the onset grid with the shared tempo', () => {
+    const { registry } = createEffectRegistry();
+    registry.applyCollect('mining_laser', true);
+
+    expect(fireStep(registry, 100, 0, 160)).toBe(true); // opening shot
+    expect(fireStep(registry, 300, 0, 160)).toBe(false); // half a beat
+    expect(fireStep(registry, 374, 0, 160)).toBe(false);
+    // At 160 BPM the beat is 375 ms: the rung's onsets scale with the tempo,
+    // the rung shape does not, so the step is never hard-coded.
+    expect(fireStep(registry, 375, 0, 160)).toBe(true);
+  });
+
+  it('stays silent and unarmed while the laser is unowned', () => {
+    const { registry } = createEffectRegistry();
+
+    expect(fireStep(registry, 100)).toBe(false);
+    expect(fireStep(registry, 1_000_000)).toBe(false);
+    // A later grant still arms the immediate opening shot.
+    registry.applyCollect('mining_laser', true);
+    expect(fireStep(registry, 1_000_001)).toBe(true);
+  });
+});
+
 // ── Chrono Field: halved slow + level-scaled field radius (AH-0MWWDSA6P003RILE) ──
 
 describe('Chrono Field — halved slow and level-scaled field radius', () => {

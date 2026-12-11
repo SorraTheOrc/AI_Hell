@@ -34,7 +34,11 @@ import { BaseEnemy, type BaseEnemyConfig } from '../../entities/BaseEnemy';
 import { Player } from '../../entities/Player';
 import { EffectsRegistry } from '../../powerups/effects';
 import { PowerUp } from '../../powerups/PowerUp';
-import { beatPeriodMs, SIXTEENTH_NOTE_SUBDIVISIONS } from '../../utils/beat';
+import {
+  beatPeriodMs,
+  DEFAULT_BPM,
+  SIXTEENTH_NOTE_SUBDIVISIONS,
+} from '../../utils/beat';
 import type { FormationOffset } from '../../utils/formations';
 import {
   CombatScene,
@@ -49,6 +53,15 @@ beforeEach(() => {
 });
 
 const OFFSET: FormationOffset = { row: 0, col: 0 };
+
+/**
+ * One beat (750 ms) and one sixteenth-note step (187.5 ms) of the shared
+ * 80 BPM lattice. The Mining Laser's level-0 rung is **one onset per beat**, so
+ * these are the cadence constants the fire-step tests measure against — never
+ * a level-resolved interval (AH-0MXHFL1KD00648J7).
+ */
+const BEAT_SECONDS = beatPeriodMs(DEFAULT_BPM) / 1000;
+const STEP_SECONDS = BEAT_SECONDS / SIXTEENTH_NOTE_SUBDIVISIONS;
 
 /**
  * A live body whose archetype is configurable, counting every hull hit it takes
@@ -137,6 +150,8 @@ class MiningFireScene extends CombatScene<
   effects = new EffectsRegistry();
   /** Enemies whose kill was finalised through the shared kill seam. */
   destroyed: MiningTarget[] = [];
+  /** Shared beat-clock times (ms) at which shots resolved, in order. */
+  shotTimes: number[] = [];
 
   constructor() {
     super({ key: 'MiningFireScene' });
@@ -166,6 +181,14 @@ class MiningFireScene extends CombatScene<
   protected override onEnemyDestroyed(enemy: MiningTarget): void {
     this.destroyed.push(enemy);
   }
+  /**
+   * Records the shared clock time each shot resolved at, then delegates to the
+   * shipped hook so beam/damage coverage still runs through the real seam.
+   */
+  protected override onMiningLaserFire(target: MiningTarget): void {
+    this.shotTimes.push(this.beatClock.now());
+    super.onMiningLaserFire(target);
+  }
 
   // ── Public wrappers for the protected template methods ───────────
   addPlayer(at: { x: number; y: number }): Player {
@@ -186,11 +209,28 @@ class MiningFireScene extends CombatScene<
   }
   /**
    * Runs the shared mining-laser step for `seconds` of frame time (fixed dt),
-   * the same seam `_tickPlayer` drives each frame.
+   * the same seam `_tickPlayer` drives each frame. The shared beat clock is
+   * advanced by the same delta, so onset scheduling sees real game time.
    */
   runMiningFrames(seconds: number, dt = 1 / 60): void {
     const frames = Math.round(seconds / dt);
-    for (let i = 0; i < frames; i += 1) this._updateMiningLaser(dt);
+    for (let i = 0; i < frames; i += 1) {
+      this.beatClock.advance(dt * 1000);
+      this._updateMiningLaser(dt);
+    }
+  }
+  /**
+   * Advances the shared beat clock by `ms` and runs exactly one shared fire
+   * step, so a test can land the clock on a chosen instant (a lattice onset or
+   * the moment between two of them).
+   */
+  stepClock(ms: number): void {
+    this.beatClock.advance(ms);
+    this._updateMiningLaser(ms / 1000);
+  }
+  /** Clock times (ms) of the shots that resolved so far, in order. */
+  shotTimesMs(): number[] {
+    return [...this.shotTimes];
   }
   /** Runs the full shared `_tickPlayer` step (proves the call-site wiring). */
   runTickPlayer(dt: number): void {
@@ -298,7 +338,6 @@ describe('Mining Laser retargets on the next shot (parent AC)', () => {
   it('retargets to the next nearest asteroid after a kill, with no wasted shot', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 480, y: 270 });
-    const interval = scene.effects.miningLaserInterval();
     scene.effects.applyCollect('mining_laser', true);
     const damage = scene.effects.miningLaserDamage();
 
@@ -315,7 +354,7 @@ describe('Mining Laser retargets on the next shot (parent AC)', () => {
 
     // Next due shot: the laser retargets to the surviving rock (no banked
     // shot, no wasted tick).
-    scene.runMiningFrames(interval + 0.05, 1 / 120);
+    scene.runMiningFrames(BEAT_SECONDS + 0.05, 1 / 120);
     expect(far.hits).toBe(damage);
     expect(scene.destroyed).toEqual([near]);
   });
@@ -323,7 +362,6 @@ describe('Mining Laser retargets on the next shot (parent AC)', () => {
   it('retargets to a nearer split child that spawns after the target dies', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 480, y: 270 });
-    const interval = scene.effects.miningLaserInterval();
     scene.effects.applyCollect('mining_laser', true);
 
     const parent = scene.addAsteroid(player.x + 40, player.y, 1);
@@ -337,7 +375,7 @@ describe('Mining Laser retargets on the next shot (parent AC)', () => {
     const child = scene.addAsteroid(player.x + 80, player.y, 50);
 
     // The next shot targets the child, not the once-next-nearest rock.
-    scene.runMiningFrames(interval + 0.05, 1 / 120);
+    scene.runMiningFrames(BEAT_SECONDS + 0.05, 1 / 120);
     expect(child.hits).toBeGreaterThan(0);
     expect(far.hits).toBe(0);
   });
@@ -371,25 +409,37 @@ describe('Mining Laser cadence is frame-rate independent (parent AC)', () => {
     return target.hits;
   }
 
-  it('lands on the shared sixteenth-note lattice', async () => {
-    const scene = await boot();
-    scene.addPlayer({ x: 480, y: 270 });
-    scene.effects.applyCollect('mining_laser', true);
+  it.fails(
+    'lands on the shared sixteenth-note lattice at the level-0 beat rung',
+    async () => {
+      const scene = await boot();
+      const player = scene.addPlayer({ x: 480, y: 270 });
+      scene.effects.applyCollect('mining_laser', true);
+      scene.addAsteroid(player.x + 80, player.y, 100_000);
 
-    const interval = scene.effects.miningLaserInterval();
-    const step = beatPeriodMs() / 1000 / SIXTEENTH_NOTE_SUBDIVISIONS;
-    // Every shot must sit on the same lattice the rest of the mix uses.
-    expect(interval / step).toBeCloseTo(Math.round(interval / step), 12);
-  });
+      // Step the shared clock one millisecond at a time; every step runs the
+      // shared fire step, so the recorded times are its own output.
+      for (let i = 0; i < 3_000; i += 1) scene.stepClock(1);
+
+      // Opening shot on the first tick after the grant (the immediate first
+      // shot), then one per beat: steps 0, 4, 8, 12 of the 16-step tile are
+      // the level-0 rung's onsets, so every 750 ms.
+      expect(scene.shotTimesMs()).toEqual([1, 750, 1_500, 2_250, 3_000]);
+      // Every shot after the opening one sits on a whole sixteenth-note step.
+      for (const shot of scene.shotTimesMs().slice(1)) {
+        const steps = shot / (STEP_SECONDS * 1_000);
+        expect(steps).toBeCloseTo(Math.round(steps), 9);
+      }
+    },
+  );
 
   it('produces the same number of shots for the same elapsed time at different dt', async () => {
-    // Five intervals plus a margin: the opening shot at once, then one per
-    // interval — six shots in total, whichever way the frame clock is stepped.
+    // Five beats plus a margin: the opening shot at once, then one per beat —
+    // six shots in total, whichever way the frame clock is stepped.
     const fine = await boot();
     fine.addPlayer({ x: 480, y: 270 });
     fine.effects.applyCollect('mining_laser', true);
-    const interval = fine.effects.miningLaserInterval();
-    const elapsed = interval * 5 + 0.3;
+    const elapsed = BEAT_SECONDS * 5 + 0.3;
     const expected = 6;
     const fineRock = fine.addAsteroid(600, 270, 1000);
     const fineShots = countShots(fine, fineRock, elapsed, 1 / 120);
@@ -407,18 +457,17 @@ describe('Mining Laser cadence is frame-rate independent (parent AC)', () => {
     expect(fineShots).toBe(coarseShots);
   });
 
-  it('fires the first shot immediately and then one per interval', async () => {
+  it('fires the first shot immediately and then one per beat', async () => {
     const scene = await boot();
     scene.addPlayer({ x: 480, y: 270 });
     scene.effects.applyCollect('mining_laser', true);
-    const interval = scene.effects.miningLaserInterval();
     const rock = scene.addAsteroid(600, 270, 1000);
 
     scene.runMiningFrames(1 / 60);
     expect(rock.hits).toBe(1);
 
-    scene.runMiningFrames(interval * 2 + 0.1, 1 / 120);
-    // Two more shots land over the next two intervals (opening + 2 = 3).
+    scene.runMiningFrames(BEAT_SECONDS * 2 + 0.1, 1 / 120);
+    // Two more shots land over the next two beats (opening + 2 = 3).
     expect(rock.hits).toBe(3);
   });
 });
@@ -439,23 +488,21 @@ describe('Mining Laser resolves damage exactly once per shot (parent AC)', () =>
   it('applies one hull hit per shot, never a doubled kill', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 480, y: 270 });
-    const interval = scene.effects.miningLaserInterval();
     scene.effects.applyCollect('mining_laser', true);
     const rock = scene.addAsteroid(player.x + 80, player.y, 1000);
 
     scene.runMiningFrames(1 / 60);
     expect(rock.hits).toBe(1);
 
-    // Two more cadence windows: exactly two more hull hits — the shot's
-    // damage is not applied twice and the kill seam is not double-counted.
-    scene.runMiningFrames(interval * 2 + 0.1, 1 / 120);
+    // Two more beats: exactly two more hull hits — the shot's damage is not
+    // applied twice and the kill seam is not double-counted.
+    scene.runMiningFrames(BEAT_SECONDS * 2 + 0.1, 1 / 120);
     expect(rock.hits).toBe(3);
   });
 
   it('finalises a kill exactly once and never re-finalises the dead rock', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 480, y: 270 });
-    const interval = scene.effects.miningLaserInterval();
     scene.effects.applyCollect('mining_laser', true);
     const rock = scene.addAsteroid(player.x + 80, player.y, 1);
 
@@ -466,7 +513,7 @@ describe('Mining Laser resolves damage exactly once per shot (parent AC)', () =>
 
     // Further cadence ticks must not re-finalise the already-dead rock (no
     // live asteroid remains, so the step stays silent).
-    scene.runMiningFrames(interval * 2 + 0.1, 1 / 120);
+    scene.runMiningFrames(BEAT_SECONDS * 2 + 0.1, 1 / 120);
     expect(scene.destroyed).toEqual([rock]);
     expect(rock.hits).toBe(1);
   });
@@ -564,6 +611,109 @@ describe('Mining Laser shot shows the shared beam and cue (AH-0MW9QMQ7B005WFH9)'
     expectPoint(drawnSource(beam), { x: 160, y: 300 });
     expectPoint(drawnDestination(beam), { x: 340, y: 270 });
     // Tracking is visual only — the shot still lands exactly one hull hit.
+    expect(rock.hits).toBe(1);
+  });
+});
+
+// ── Mining Laser fires on the shared beat clock's onsets (AH-0MXHFL1KD00648J7)
+//
+// **TEST-FIRST.** Authored red under Vitest's `it.fails` (the repo's
+// red-before/green-after convention — see `src/core/levelScaling.test.ts`),
+// then flipped to `it` by F4 (AH-0MXHFLAWN00146NF) once the fire step takes
+// the shared beat-clock timestamp. A leftover `it.fails` fails the suite, so
+// the flip is deliberate.
+//
+// The registry half of the contract lives in `src/powerups/effects.test.ts`;
+// these drive the *real* shared `CombatCoreScene._updateMiningLaser` through
+// the scene's own beat clock, proving the shared core passes its clock down so
+// `PlayScene` and every gym inherit onset-gated fire — never a scene-local copy.
+describe('Mining Laser fires on the shared beat clock (AH-0MXHFL1KD00648J7)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  async function boot(): Promise<MiningFireScene> {
+    booted = await bootScene([MiningFireScene]);
+    return booted.scene as MiningFireScene;
+  }
+
+  it.fails(
+    'fires only on the onsets of the denser rung, never on its rests',
+    async () => {
+      const scene = await boot();
+      const player = scene.addPlayer({ x: 480, y: 270 });
+      // Three field pickups: upgrade level 2 → the E(12, 16) rung — three
+      // onsets then a breath (steps 3, 7, 11 and 15 rest).
+      scene.effects.applyCollect('mining_laser');
+      scene.effects.applyCollect('mining_laser');
+      scene.effects.applyCollect('mining_laser');
+      scene.addAsteroid(player.x + 80, player.y, 100_000);
+
+      for (let i = 0; i < 3_000; i += 1) scene.stepClock(1);
+
+      // The opening shot on the first tick, then every onset tick of the 3 s
+      // sweep. The rest steps (562.5, 1 312.5, 2 062.5 and 2 812.5 ms) stay
+      // silent, so a denser level adds beats without shortening the step.
+      expect(scene.shotTimesMs()).toEqual([
+        1, 188, 375, 750, 938, 1_125, 1_500, 1_688, 1_875, 2_250, 2_438,
+        2_625, 3_000,
+      ]);
+    },
+  );
+
+  it.fails(
+    'banks no shot when an onset is skipped for lack of an asteroid',
+    async () => {
+      const scene = await boot();
+      const player = scene.addPlayer({ x: 480, y: 270 });
+      scene.effects.applyCollect('mining_laser', true);
+
+      // The opening shot and the 750 ms onset pass with an empty field: the
+      // laser is silent and nothing is queued.
+      for (let i = 0; i < 800; i += 1) scene.stepClock(1);
+      expect(scene.shotTimesMs()).toEqual([]);
+
+      // The rock arrives mid-beat at 800 ms; the next shot is the next onset
+      // (1 500 ms), never an immediate catch-up volley.
+      const rock = scene.addAsteroid(player.x + 80, player.y, 1_000);
+      for (let i = 0; i < 699; i += 1) scene.stepClock(1); // clock reaches 1 499
+      expect(scene.shotTimesMs()).toEqual([]);
+      expect(rock.hits).toBe(0);
+
+      scene.stepClock(1); // 1 500 ms — the next beat onset
+      expect(scene.shotTimesMs()).toEqual([1_500]);
+      expect(rock.hits).toBe(1);
+    },
+  );
+
+  it('fires the opening shot immediately on a field pickup, not on the next onset', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 480, y: 270 });
+    const rock = scene.addAsteroid(player.x + 80, player.y, 1_000);
+
+    // The collection lands mid-beat: 301 ms is not a lattice onset, yet the
+    // first shot must not wait for one.
+    for (let i = 0; i < 300; i += 1) scene.stepClock(1);
+    scene.effects.applyCollect('mining_laser');
+    scene.stepClock(1);
+
+    expect(scene.shotTimesMs()).toEqual([301]);
+    expect(rock.hits).toBe(1);
+  });
+
+  it('fires the opening shot immediately on a hold-full grant', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 480, y: 270 });
+    const rock = scene.addAsteroid(player.x + 80, player.y, 1_000);
+
+    for (let i = 0; i < 300; i += 1) scene.stepClock(1);
+    scene.effects.applyCollect('mining_laser', true);
+    scene.stepClock(1);
+
+    expect(scene.shotTimesMs()).toEqual([301]);
     expect(rock.hits).toBe(1);
   });
 });

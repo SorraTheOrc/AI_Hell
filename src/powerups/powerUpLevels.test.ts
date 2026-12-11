@@ -40,6 +40,12 @@ import {
   summarisePowerUpLevelChange,
   isPowerUpAtDiscreteCap,
 } from './powerUpLevels';
+// The F3 rung-resolver seam, authored test-first (see the onset-rung suite at
+// the end of this file). `@ts-expect-error` keeps the build green until F3
+// lands the export; it becomes an unused-directive error then, which forces the
+// seam to be referenced directly.
+// @ts-expect-error — `resolveMiningLaserOnsetPattern` lands in AH-0MXHFL5SG006EXCF.
+import { resolveMiningLaserOnsetPattern } from './powerUpLevels';
 import { curveValue } from '../utils/curve';
 import { DEFAULT_BPM, beatPeriodMs } from '../utils/beat';
 import {
@@ -3014,3 +3020,80 @@ describe('isPowerUpAtDiscreteCap (AH-0MW82M3LB007OQG6 AC5)', () => {
   });
 });
 
+
+// ── Mining Laser onset rungs (AH-0MXHFL1KD00648J7) ───────────────────
+//
+// **TEST-FIRST.** Authored red under Vitest's `it.fails` (the repo's
+// red-before/green-after convention — see `src/core/levelScaling.test.ts`),
+// then flipped to `it` by F3 (AH-0MXHFL5SG006EXCF) when
+// `resolveMiningLaserOnsetPattern` lands. A leftover `it.fails` fails the
+// suite, so the flip is deliberate.
+//
+// The Mining Laser's levelled cadence is an **onset ladder on the shared
+// 16-step tile**, never an interval: level 0 plays one onset per beat and each
+// level adds onsets until saturation is every sixteenth. A level therefore
+// adds beats to the rhythm the laser already plays and can never speed it up —
+// no onset may be closer than one step.
+describe('Mining Laser onset rungs (AH-0MXHFL1KD00648J7)', () => {
+  /** Onset steps of the rung resolved for `level` (0 = first grant). */
+  function onsetsAt(level: number): number[] {
+    return [...resolveMiningLaserOnsetPattern(level).onsets];
+  }
+
+  /** Every sixteenth-note step of the 16-step tile, in order. */
+  const ALL_STEPS = Array.from({ length: 16 }, (_, step) => step);
+
+  it.fails('tiles every rung on the shared 16-step lattice', () => {
+    for (let level = 0; level <= 20; level += 1) {
+      const pattern = resolveMiningLaserOnsetPattern(level);
+      // One tile is exactly one bar of the shared sixteenth-note lattice, so
+      // every rung repeats on the pulse the rest of the mix is quantised to.
+      expect(pattern.n).toBe(16);
+      // A rhythm roots on the downbeat: no rung opens with a rest.
+      expect(pattern.onsets[0]).toBe(0);
+    }
+  });
+
+  it.fails('starts at one onset per beat and saturates on every step', () => {
+    // Level 0 keeps the shipped one-shot-per-beat feel: steps 0, 4, 8 and 12.
+    expect(onsetsAt(0)).toEqual([0, 4, 8, 12]);
+    // Saturation is the old 1-step floor re-expressed as all onsets.
+    expect(onsetsAt(3)).toEqual(ALL_STEPS);
+    // Saturation is reached where the shipped cadence ended (three upgrades
+    // after the first grant) and holds for every higher level.
+    expect(onsetsAt(4)).toEqual(ALL_STEPS);
+    expect(onsetsAt(50)).toEqual(ALL_STEPS);
+  });
+
+  it.fails('adds onsets monotonically as the level rises', () => {
+    // Four rungs, +4 onsets each: one per beat → every other step → three
+    // onsets then a breath → every step.
+    expect([0, 1, 2, 3].map((level) => onsetsAt(level).length)).toEqual([
+      4, 8, 12, 16,
+    ]);
+    // Every intermediate rung is a maximally even Euclidean tile.
+    expect(onsetsAt(1)).toEqual([0, 2, 4, 6, 8, 10, 12, 14]);
+    expect(onsetsAt(2)).toEqual([0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14]);
+
+    let previous = 0;
+    for (let level = 0; level <= 20; level += 1) {
+      const count = resolveMiningLaserOnsetPattern(level).onsets.length;
+      expect(count).toBeGreaterThanOrEqual(previous);
+      previous = count;
+    }
+  });
+
+  it.fails('never places two onsets closer than one sixteenth-note step', () => {
+    for (let level = 0; level <= 20; level += 1) {
+      const pattern = resolveMiningLaserOnsetPattern(level);
+      const onsets: number[] = [...pattern.onsets];
+      // `k` onsets means `k` distinct steps: the resolver never collapses two
+      // onsets onto one tick (which would be a sub-grid rate).
+      expect(onsets.length).toBe(pattern.k);
+      expect(new Set(onsets).size).toBe(pattern.k);
+      for (let i = 1; i < onsets.length; i += 1) {
+        expect(onsets[i] - onsets[i - 1]).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+});
