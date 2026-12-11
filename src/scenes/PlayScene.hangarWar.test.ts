@@ -802,6 +802,26 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
   }
 
   /**
+   * The shipped loss tick for a given attacked hex, run against the exact
+   * post-defeat payload the scene will tick. The options mirror
+   * `PlayScene._resolveBetweenSortieTick(won = false)` so the expected record
+   * is the game's own result, not a hand-copied expectation.
+   */
+  function lossTick(
+    payload: HangarWarPayload,
+    deployment: HangarWarDeployment,
+    hexId: string,
+  ): ReturnType<typeof runFrontierTick> {
+    const postDefeat = postDefeatPayload(payload, deployment);
+    return runFrontierTick(postDefeat, {
+      clock: frontierClockFor(postDefeat),
+      playerAttackingHexId: hexId,
+      failedAttackHexId: hexId,
+      deploymentWon: false,
+    });
+  }
+
+  /**
    * A ring hex the post-defeat tick's failed-attack cap actually lowers: the
    * redistribution must leave it above `attack-time aggression − 1`, or the
    * cap is a no-op and nothing is published.
@@ -812,12 +832,8 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
   ): string | null {
     const postDefeat = postDefeatPayload(payload, deployment);
     for (const hex of postDefeat.ring.hexes) {
-      const tick = runFrontierTick(postDefeat, {
-        clock: frontierClockFor(postDefeat),
-        playerAttackingHexId: hex.id,
-        failedAttackHexId: hex.id,
-      });
-      if (tick.record.weakenedHex !== undefined) return hex.id;
+      if (lossTick(payload, deployment, hex.id).record.weakenedHex !== undefined)
+        return hex.id;
     }
     return null;
   }
@@ -869,6 +885,24 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
         `HEX WEAKENED: ${targetHexId} AGG ${record!.weakenedHex!.attackTimeAggression} → ${record!.weakenedHex!.aggression}`,
       );
 
+      // The loss is a trade-off, not a one-way weakening: the point the cap
+      // removed is moved onto the enemy hex that most borders the player's
+      // holdings (AH-0MXCHFD8W008IS7A). This pins that the shipped
+      // `resolveDeploymentDefeat` path supplies `failedAttackHexId`, so the
+      // transfer fires from the real game path and not only from the gym.
+      const expectedReinforced = lossTick(payload, deployment, targetHexId!)
+        .record.reinforcedHex;
+      expect(
+        record!.reinforcedHex,
+        'the loss tick must publish the reinforcement',
+      ).toBeDefined();
+      expect(record!.reinforcedHex).toEqual(expectedReinforced);
+      expect(record!.reinforcedHex!.hexId).not.toBe(targetHexId);
+      expect(record!.reinforcedHex!.to).toBe(record!.reinforcedHex!.from + 1);
+      expect(map!.getReinforcedLine()).toBe(
+        `HEX REINFORCED: ${record!.reinforcedHex!.hexId} AGG ${record!.reinforcedHex!.from} → ${record!.reinforcedHex!.to}`,
+      );
+
       // The persisted war carries the weakened hex the map shows.
       const stored = loadHangarWarPayload();
       expect(stored).not.toBeNull();
@@ -876,6 +910,14 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
         (hex) => hex.id === targetHexId,
       )!;
       expect(storedHex.aggression).toBe(record!.weakenedHex!.aggression);
+
+      // …and the receiver really gained the point the tick published.
+      const storedReceiver = stored!.ring.hexes.find(
+        (hex) => hex.id === record!.reinforcedHex!.hexId,
+      );
+      expect(storedReceiver, 'the receiver is a ring hex').toBeDefined();
+      expect(storedReceiver!.held, 'the receiver is unheld').toBe(false);
+      expect(storedReceiver!.aggression).toBe(record!.reinforcedHex!.to);
     },
     30_000,
   );
