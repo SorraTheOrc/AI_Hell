@@ -2152,6 +2152,8 @@ a `n = 16` tile spans one 4-beat bar. At another tempo the step scales with
 pure resolver is `resolveWeaponPattern(weaponId, level)` in
 `src/utils/weaponLevels.ts`; the catalogue is `WEAPON_EUCLIDEAN_LADDERS`.
 
+**The rule — onsets, never speed (AH-0MXEI2YRQ0040YY1, AH-0MXHFLJ0Q0028JK5).** No level increases a weapon's rate of fire: a level adds onsets to the rhythm, it never shortens the step. A rung authors only `(k, n, rotation)` and every rung steps on the shared 16th-note lattice, so a level can change the groove's shape or phase but never its speed. The one deliberate exemption is Speed Boost: it is a timed power-up, not a weapon upgrade, so its timed lattice-step acceleration (the fire-rate multiplier, ×1.5 → ×2.5 for 10 s) stays. The rule is pinned catalogue-wide by `src/utils/weaponLevels.test.ts` (AH-0MXHFKX2A007EH17) and stated verbatim in GDD §4.4.2.
+
 ### Where the ladders are authored — `src/data/weapon-levels.json`
 
 **AH-0MW0Q1TQV009M8AO.** The authored rungs are **data**, not TypeScript.
@@ -2429,6 +2431,29 @@ Notes on individual ladders:
   the top of their ladders (`E(4,16) → E(4,8)`, `E(8,16) → E(4,8)` and
   `E(4,16) → E(2,8)`), so the density repeats twice per bar exactly as the
   cannon's `E(16,16) → E(8,8)` does.
+
+### The Mining Laser onset ledger (AH-0MXHFLJ0Q0028JK5)
+
+The **Mining Laser** is the one levelled **power-up** cadence, and it obeys the
+same rule: its permanent cadence is an onset-rung ledger on the shared 16-step
+tile (`MINING_LASER_ONSET_RUNGS` in `src/core/constants.ts`), resolved by
+`resolveMiningLaserOnsetPattern(level)` in `src/powerups/powerUpLevels.ts`
+through the one Euclidean generator. No step duration is authored, so a level
+adds onsets and can never shorten the step: one onset per beat at level 0 →
+every sixteenth at saturation (+4 onsets per level, holding above level 3).
+
+<!-- mining-laser-ladder:start -->
+| Level | k | n | Rotation | Step (ms) | Onsets/beat | Onsets/min |
+|-------|---|---|----------|-----------|-------------|------------|
+| 0 | 4 | 16 | 0 | 187.5 | 1 | 80 |
+| 1 | 8 | 16 | 0 | 187.5 | 2 | 160 |
+| 2 | 12 | 16 | 0 | 187.5 | 3 | 240 |
+| 3 | 16 | 16 | 0 | 187.5 | 4 | 320 |
+
+The table is compared row-for-row against `MINING_LASER_ONSET_RUNGS` and
+`resolveMiningLaserOnsetPattern` by `src/weaponCadenceInvariantDocs.test.ts`,
+so a rung edit that is not mirrored here fails the suite (and vice versa).
+<!-- mining-laser-ladder:end -->
 
 ## Weapon 40 % trim / flattened curve — measured before/after gate (AH-0MVRENEME004FS8T)
 
