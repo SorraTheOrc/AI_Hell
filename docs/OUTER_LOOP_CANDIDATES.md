@@ -914,10 +914,15 @@ hangar survives — that is what winning this hell looks like.
   edges bordering player-held hexes (ties by highest aggression, then ascending
   hex id, through the shared `selectReinforcedHex` helper — exactly one point,
   no RNG draw and no wall clock), and the map announces it beside the weakening
-  as `HEX REINFORCED: <hex> AGG <from> → <to>`. Above the floor the transfer
-  conserves the ring's total; a hex already at the floor `0` still reinforces
-  the receiver, so that one tick's ring total rises by one, and the next
-  redistribution restores the ring's strength-derived budget. It is a next-tick
+  as `HEX REINFORCED: <hex> AGG <from> → <to>`. The transfer fires only when
+  the failure actually removed a point, so a one-point loss above the floor
+  conserves the ring's total; an attacked hex already at the floor `0` still
+  reinforces the receiver (that tick's ring total rises by one). A hex the
+  clock already took to or below its cap above the floor loses nothing and
+  transfers nothing; a raised hex is capped by more than one point, so the
+  fixed one-point transfer leaves the ring `removed − 1` below the budget, and
+  the next redistribution restores the ring's strength-derived budget. It is a
+  next-tick
   reading, not persisted attrition — a won deployment, a notional attack, an
   abandoned run and no eligible receiver all carry no transfer.
 - **Regression is possible and intended:** the frontier can **retake** a hex

@@ -183,16 +183,20 @@
  *   holdings, selected by {@link selectReinforcedHex} — the unheld hex (never
  *   the attacked one) with the most edges bordering player-held hexes, ties by
  *   highest aggression then ascending id. The attacked hex still ends at its
- *   {@link weakenedAggression} cap; above the floor that cap's point is the
- *   transferred point, so a failure above the floor conserves the ring's total.
- *   At the floor (`0`) nothing can be taken off the attacked hex, yet the
- *   receiver still gains one (producer answer Q3 = B), so that one tick's total
- *   rises by one. A receiver already at `maxAggression` is skipped, and when no
- *   eligible unheld hex remains the point is not transferred (today's
- *   behaviour). Pure arithmetic over stored ids/aggression/held/coordinates —
- *   no RNG draw and no wall-clock read — so the seeded stream and every replay
- *   are unchanged, and the game and the `GymHexWar` harness double call the
- *   same helper.
+ *   {@link weakenedAggression} cap only when the cap actually removed a point:
+ *   a hex the redistribution had already taken to or below its cap (above the
+ *   floor) loses nothing, so nothing is transferred for it and the ring total
+ *   stays at the baseline. When the clock had **raised** the attacked hex the
+ *   cap removes more than one point while the fixed one-point transfer returns
+ *   only one, so the ring ends `removed − 1` below the budget for that tick (the
+ *   accepted departure documented in `aggressionInvariants`). At the floor (`0`)
+ *   nothing can be taken off the attacked hex, yet the receiver still gains one
+ *   (producer answer Q3 = B), so that one tick's total rises by one. A receiver
+ *   already at `maxAggression` is skipped, and when no eligible unheld hex
+ *   remains the point is not transferred (today's behaviour). Pure arithmetic
+ *   over stored ids/aggression/held/coordinates — no RNG draw and no wall-clock
+ *   read — so the seeded stream and every replay are unchanged, and the game
+ *   and the `GymHexWar` harness double call the same helper.
  * - **Record.** When the cap actually lowered the hex, the tick publishes
  *   {@link FrontierTickRecord.weakenedHex} (hex id, attack-time aggression,
  *   post-tick aggression) so the defence report and the hex map announce the
@@ -646,9 +650,10 @@ export interface FrontierTickOptions {
    * {@link FrontierTickRecord.weakenedHex}. The point the loss takes off the hex
    * is then **moved** onto the enemy hex that most directly threatens the
    * player's holdings ({@link selectReinforcedHex}), published on
-   * {@link FrontierTickRecord.reinforcedHex} (AH-0MXCHFD8W008IS7A): above the
-   * floor the transfer conserves the ring's total, and even a hex at the floor
-   * `0` still reinforces the receiver (producer answer Q3 = B). Normalised
+   * {@link FrontierTickRecord.reinforcedHex} (AH-0MXCHFD8W008IS7A) only when
+   * the cap actually removed a point or the attacked hex sits at the floor `0`,
+   * where no point can be taken yet the receiver still gains one (producer
+   * answer Q3 = B). Normalised
    * exactly like {@link playerAttackingHexId}: a non-string, an empty string or
    * an id that the ring does not know leaves every aggression byte-identical to
    * today's behaviour. Never persisted — the caller derives it from the
@@ -1727,14 +1732,20 @@ function withAggressionDelta(
  * player's holdings — {@link selectReinforcedHex}: the unheld hex (never the
  * attacked one) bordering the most player-held hexes, ties by highest
  * aggression then ascending id — and publishes it on
- * {@link FrontierTickRecord.reinforcedHex}. Above the floor the cap's point is
- * the transferred point, so the ring's total is conserved; at the floor (`0`)
- * nothing can be taken off the attacked hex yet the receiver still gains one
- * (producer answer Q3 = B), so that one tick's total rises by one. A maxed
- * receiver is skipped and, when no eligible receiver remains, nothing is
- * transferred. Pure arithmetic — no RNG draw, no wall clock — so the seeded
- * stream and every replay are unchanged; the next tick's redistribution
- * restores the strength-derived budget.
+ * {@link FrontierTickRecord.reinforcedHex}. The transfer fires only when the cap
+ * actually removed a point (so the cap's point is the transferred point and a
+ * one-point failure above the floor conserves the ring's total) or when the
+ * attacked hex sits at the floor (`0`), where nothing can be taken yet the
+ * receiver still gains one (producer answer Q3 = B), so that one tick's total
+ * rises by one. A hex the redistribution had already taken to or below its cap
+ * above the floor loses nothing and transfers nothing (the ring total stays at
+ * the baseline), while a hex the clock had **raised** is capped by more than one
+ * point and the fixed one-point transfer returns only one, so the ring ends
+ * `removed − 1` below the budget for that tick. A maxed receiver is skipped and,
+ * when no eligible receiver remains, nothing is transferred. Pure arithmetic —
+ * no RNG draw, no wall clock — so the seeded stream and every replay are
+ * unchanged; the next tick's redistribution restores the strength-derived
+ * budget.
  *
  * @param payload — the ring state to advance.
  * @param options — the injected clock and optional balance overrides.
@@ -1820,7 +1831,12 @@ export function runFrontierTick(
         toCount(stored.aggression),
       );
       const capped = weakenedAggression(attackTimeAggression);
-      if (attacked.aggression > capped) {
+      // The failure removed a point only when the cap actually pulls the hex
+      // below where the redistribution left it. A hex the clock had already
+      // taken to or below its cap (above the floor) loses nothing, so the
+      // transfer below must not fire for it (AH-0MXCK2QGQ003P2E1, parent AC2).
+      const capRemoved = attacked.aggression > capped;
+      if (capRemoved) {
         attacked.aggression = capped;
         deltas = withAggressionDelta(
           deltas,
@@ -1845,37 +1861,46 @@ export function runFrontierTick(
       // threatens the player's holdings, selected by the shared
       // {@link selectReinforcedHex} helper (the same helper the harness double
       // calls, so the game and the gym cannot drift). The attacked hex ends at
-      // its cap as shipped: above the floor the cap's point is the transferred
-      // point, so the ring's total is conserved; at the floor (`0`) nothing can
-      // be taken off the attacked hex, yet the receiver still gains one (Q3 = B)
-      // so the ring total rises by one for that tick. Pure arithmetic — no RNG
-      // draw and no wall-clock read — so the seeded stream is unchanged.
-      const receiver = selectReinforcedHex(
-        next.ring.hexes,
-        attacked.id,
-        tuning.maxAggression,
-      );
-      if (receiver !== null) {
-        const before = toCount(receiver.aggression);
-        const after = Math.min(tuning.maxAggression, before + 1);
-        receiver.aggression = after;
-        // The receiver's pre-tick figure comes from the unmutated input payload,
-        // so its delta spans the whole tick (redistribution + transfer) and the
-        // two movements stay truthful in `deltas`.
-        const storedReceiver = payload.ring.hexes.find(
-          (hex) => hex.id === receiver.id,
-        );
-        const receiverPreTick = Math.min(
+      // its cap as shipped. The transfer fires only when the cap actually
+      // removed a point — so a one-point failure above the floor conserves the
+      // ring's total — or when the attacked hex sits at the campaign floor
+      // (`0`), where nothing can be taken yet the receiver still gains one
+      // (Q3 = B), so the ring total rises by one for that tick. A hex the clock
+      // had raised is capped by more than one point and the fixed one-point
+      // transfer returns only one, so the ring ends `removed − 1` below the
+      // budget for that tick (the accepted departure documented in
+      // `aggressionInvariants`); a hex the clock had already taken to or below
+      // its cap above the floor has no source point, so nothing is transferred.
+      // Pure arithmetic — no RNG draw and no wall-clock read — so the seeded
+      // stream is unchanged.
+      if (capRemoved || capped === 0) {
+        const receiver = selectReinforcedHex(
+          next.ring.hexes,
+          attacked.id,
           tuning.maxAggression,
-          toCount(storedReceiver?.aggression),
         );
-        deltas = withAggressionDelta(
-          deltas,
-          receiver.id,
-          receiverPreTick,
-          after,
-        );
-        reinforcedHex = { hexId: receiver.id, from: before, to: after };
+        if (receiver !== null) {
+          const before = toCount(receiver.aggression);
+          const after = Math.min(tuning.maxAggression, before + 1);
+          receiver.aggression = after;
+          // The receiver's pre-tick figure comes from the unmutated input payload,
+          // so its delta spans the whole tick (redistribution + transfer) and the
+          // two movements stay truthful in `deltas`.
+          const storedReceiver = payload.ring.hexes.find(
+            (hex) => hex.id === receiver.id,
+          );
+          const receiverPreTick = Math.min(
+            tuning.maxAggression,
+            toCount(storedReceiver?.aggression),
+          );
+          deltas = withAggressionDelta(
+            deltas,
+            receiver.id,
+            receiverPreTick,
+            after,
+          );
+          reinforcedHex = { hexId: receiver.id, from: before, to: after };
+        }
       }
     }
   }

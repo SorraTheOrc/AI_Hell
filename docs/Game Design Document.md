@@ -4335,11 +4335,16 @@ stream and every replay are unchanged, and the game and the `GymHexWar` harness
 double call the same helper. **Exactly one point** moves (no tuning knob makes it
 variable), a receiver already at `maxAggression` is skipped, and when no eligible
 unheld hex can accept the point nothing is transferred (today's behaviour).
-Above the floor the cap's point is the transferred point, so a failure conserves
-the ring's total; at the floor `0` nothing can be taken off the attacked hex yet
-the receiver still gains one (producer answer Q3 = B), so that one tick's total
-rises by one and the next tick's redistribution restores the strength-derived
-budget. The map announces the gain as
+The transfer fires only when the failure **actually removed a point** (so a
+one-point failure conserves the ring's total) or when the attacked hex sits at
+the floor `0`, where nothing can be taken yet the receiver still gains one
+(producer answer Q3 = B) — that one tick's total rises by one. A hex the clock
+had already taken to or below its cap above the floor loses nothing, so nothing
+is transferred; a hex the clock had **raised** is capped by more than one point
+and the fixed one-point transfer returns only one, so the ring ends
+`removed − 1` below the budget for that tick. Either way the next tick's
+redistribution restores the strength-derived budget. The map announces the gain
+as
 `HEX REINFORCED: <hex> AGG <from> → <to>` beside the weakened line.
 
 An attack is always launched from an **unheld neighbouring hex of the same

@@ -272,6 +272,9 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(section).toContain('selectReinforcedHex');
     expect(section).toMatch(/exactly one point/i);
     expect(section).toMatch(/receiver still gains one/i);
+    // The transfer is gated on the cap actually removing a point (parent AC2):
+    // a hex the clock already took to or below its cap transfers nothing.
+    expect(section).toMatch(/actually removed a point/i);
     // No RNG / wall clock keeps the seeded stream and every replay exact.
     expect(section).toMatch(/no RNG/i);
     expect(section).toMatch(/no wall clock/i);
@@ -292,6 +295,8 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(states).toMatch(/exactly one point/i);
     expect(states).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
     expect(states).toMatch(/restores the ring's strength-derived budget/i);
+    // The gate: no transfer when the loss removed no point (parent AC2).
+    expect(states).toMatch(/actually removed a point/i);
   });
 
   it('GYM_PARITY records the strategic reinforcement rule and line', () => {

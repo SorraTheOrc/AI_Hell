@@ -296,7 +296,11 @@ export function applyFakeFrontierTick(
         ? Math.max(0, Math.trunc(stored.aggression))
         : 0;
       const capped = weakenedAggression(attackTimeAggression);
-      if (attacked.aggression > capped) {
+      // The failure removed a point only when the cap pulls the hex below what
+      // the tick left it at; a hex already at or below its cap (above the
+      // floor) is not weakened (AH-0MXCK2QGQ003P2E1).
+      const capRemoved = attacked.aggression > capped;
+      if (capRemoved) {
         attacked.aggression = capped;
         // A hex already at the campaign-level floor (`0`) stays at 0 and
         // publishes nothing, exactly like the shipped tick.
@@ -312,17 +316,22 @@ export function applyFakeFrontierTick(
       // The lost point is moved onto the strategic enemy hex (AH-0MXCHFD8W008IS7A):
       // the receiver is chosen by the **shipped** `selectReinforcedHex` helper,
       // never a gym-local copy, so the harness double and the game cannot drift.
-      const receiver = selectReinforcedHex(
-        next.ring.hexes,
-        attacked.id,
-      );
-      if (receiver !== null) {
-        const before = Number.isFinite(receiver.aggression)
-          ? Math.max(0, Math.trunc(receiver.aggression))
-          : 0;
-        const after = before + 1;
-        receiver.aggression = after;
-        reinforcedHex = { hexId: receiver.id, from: before, to: after };
+      // Mirror the shipped gate (AH-0MXCK2QGQ003P2E1): transfer only when the cap
+      // actually removed a point, or when the attacked hex sits at the floor `0`
+      // where nothing can be taken yet the receiver still gains one (Q3 = B).
+      if (capRemoved || capped === 0) {
+        const receiver = selectReinforcedHex(
+          next.ring.hexes,
+          attacked.id,
+        );
+        if (receiver !== null) {
+          const before = Number.isFinite(receiver.aggression)
+            ? Math.max(0, Math.trunc(receiver.aggression))
+            : 0;
+          const after = before + 1;
+          receiver.aggression = after;
+          reinforcedHex = { hexId: receiver.id, from: before, to: after };
+        }
       }
     }
   }

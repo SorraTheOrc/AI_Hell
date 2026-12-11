@@ -21,13 +21,24 @@
  * ## The failed-attack departure (AH-0MXCHFD8W008IS7A)
  *
  * A tick told that a **lost** sortie attacked a hex moves the point that loss
- * takes off that hex onto another enemy hex (the strategic reinforcement).
- * Above the floor that transfer conserves the ring's total, but at the
- * campaign-level floor (`0`) nothing can be taken off the attacked hex while
- * the receiver still gains one (producer answer Q3 = B), so for that single tick
- * the ring's total is **one above** its strength-derived budget. That is a
- * deliberate, recorded departure, not an invariant violation: tests scope the
- * `conservation` check to ticks with no failed attack (or assert the `budget + 1`
+ * takes off that hex onto another enemy hex (the strategic reinforcement). Two
+ * scoped departures from strict conservation are accepted, never more:
+ *
+ * - **`budget + 1` at the campaign floor.** At the floor (`0`) nothing can be
+ *   taken off the attacked hex while the receiver still gains one (producer
+ *   answer Q3 = B), so for that single tick the ring's total is **one above**
+ *   its strength-derived budget.
+ * - **Below the budget when the clock had raised the attacked hex.** The cap
+ *   removes every point the redistribution had just moved onto the hex plus the
+ *   one the loss takes; the fixed one-point transfer (producer answer Q2 = A)
+ *   returns only one, so the ring ends `removed − 1` below the budget for that
+ *   tick.
+ *
+ * Both departures are deliberate and recorded, not invariant violations. A
+ * failure that removed exactly one point conserves the total, and a hex the
+ * clock had already taken to or below its cap above the floor loses nothing, so
+ * nothing is transferred. Tests scope the `conservation` check to ticks with no
+ * failed attack (or assert the exact `budget + 1` / `budget − (removed − 1)`
  * total explicitly) and rely on the next tick's redistribution restoring the
  * budget. The checker itself stays strict — it is the caller's rules that are
  * scoped.
