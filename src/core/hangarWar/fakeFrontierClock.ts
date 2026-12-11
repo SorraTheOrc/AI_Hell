@@ -53,7 +53,9 @@
  * a gym-local copy) and publishes the applied result on `reinforcedHex` (or
  * nothing when no eligible unheld receiver exists). The harness tick's rise is
  * its own stand-in, but the selection rule, the tie-breaks, the excluded
- * attacked hex and the `maxAggression` ceiling are the game's.
+ * attacked hex and the `maxAggression` ceiling are the game's — and an injected
+ * `tuning` is threaded to the same helper and cap the shipped tick uses, so a
+ * gym and the game running one tuning reinforce identically.
  *
  * ## What is deterministic
  *
@@ -71,9 +73,11 @@
 import { normaliseSeed } from '../rng';
 import { createHangarWarRng } from './rng';
 import {
+  DEFAULT_FRONTIER_TUNING,
   attackingNeighbour,
   selectReinforcedHex,
   weakenedAggression,
+  type FrontierTuning,
   type ReinforcedHexRecord,
   type WeakenedHexRecord,
 } from './hexDefence';
@@ -164,6 +168,15 @@ export interface FakeFrontierTickOptions {
    * byte-for-byte.
    */
   readonly failedAttackHexId?: string | null;
+  /**
+   * Balance knobs for the failed-attack rules, or the shipped tuning.
+   *
+   * The same `tuning.maxAggression` the shipped `runFrontierTick` passes to
+   * `selectReinforcedHex` and uses to cap the receiver, so a gym and the game
+   * running the same tuning reinforce the same hex by the same amount. Omitted
+   * reproduces the shipped defaults exactly.
+   */
+  readonly tuning?: FrontierTuning;
 }
 
 /**
@@ -266,6 +279,12 @@ export function applyFakeFrontierTick(
 ): AppliedFrontierTick {
   const event = frontierTickEvent(clock, payload.ring.hexes, options);
   const next = clonePayload(payload);
+  // The same ceiling the shipped tick passes to `selectReinforcedHex` and uses
+  // to cap the receiver (AH-0MXCK2VGY008EQIF), so the harness and the game
+  // cannot pick or overshoot a different receiver under an injected tuning.
+  const maxAggression = (
+    options.tuning ?? DEFAULT_FRONTIER_TUNING
+  ).maxAggression;
 
   for (const hex of next.ring.hexes) {
     hex.aggression = Math.max(0, hex.aggression + event.aggressionRise);
@@ -290,10 +309,14 @@ export function applyFakeFrontierTick(
       (hex) => hex.id === failedAttackHexId,
     );
     if (attacked !== undefined && stored !== undefined) {
-      // Mirror the shipped `toCount` normalisation so a corrupt stored value
-      // cannot publish a NaN attack-time figure.
+      // Mirror the shipped `toCount` + ceiling normalisation so a corrupt or
+      // above-ceiling stored value cannot publish a different attack-time
+      // figure than `runFrontierTick`.
       const attackTimeAggression = Number.isFinite(stored.aggression)
-        ? Math.max(0, Math.trunc(stored.aggression))
+        ? Math.min(
+            maxAggression,
+            Math.max(0, Math.trunc(stored.aggression)),
+          )
         : 0;
       const capped = weakenedAggression(attackTimeAggression);
       // The failure removed a point only when the cap pulls the hex below what
@@ -323,12 +346,13 @@ export function applyFakeFrontierTick(
         const receiver = selectReinforcedHex(
           next.ring.hexes,
           attacked.id,
+          maxAggression,
         );
         if (receiver !== null) {
           const before = Number.isFinite(receiver.aggression)
             ? Math.max(0, Math.trunc(receiver.aggression))
             : 0;
-          const after = before + 1;
+          const after = Math.min(maxAggression, before + 1);
           receiver.aggression = after;
           reinforcedHex = { hexId: receiver.id, from: before, to: after };
         }

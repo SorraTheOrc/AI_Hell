@@ -22,7 +22,12 @@ import {
   frontierTickEvent,
   type FakeFrontierClock,
 } from './fakeFrontierClock';
-import { weakenedAggression } from './hexDefence';
+import {
+  DEFAULT_FRONTIER_TUNING,
+  runFrontierTick,
+  weakenedAggression,
+} from './hexDefence';
+import { buildDefenceReport } from './defenceReport';
 
 /** A held hex with an explicit defending-bot rating. */
 function heldHex(
@@ -315,5 +320,82 @@ describe('applyFakeFrontierTick — failed-attack weakening (AH-0MX2J41Z6007R2HR
     expect(applied.reinforcedHex?.to).toBe(
       applied.payload.ring.hexes.find((hex) => hex.id === 'c')!.aggression,
     );
+  });
+});
+
+describe('applyFakeFrontierTick — reinforcement parity with runFrontierTick (AH-0MXCK2VGY008EQIF)', () => {
+  /**
+   * A zero-budget ring: this synthetic four-hex ring does not match ring 1's
+   * six authored definitions, so `authoredRingBaseMass` falls back to the
+   * current total (`0`), and a minimum-strength hangar adds no gain. The
+   * shipped tick's redistribution is therefore the identity, which is the
+   * controlled case where the harness's stand-in advance and the shipped tick
+   * share an aggression baseline and their records can be compared verbatim.
+   */
+  function zeroBudgetPayload(): HangarWarPayload {
+    return makePayload([
+      lostHex('a'),
+      lostHex('b'),
+      lostHex('c'),
+      lostHex('d'),
+    ]);
+  }
+
+  it('selects the same receiver and publishes the same record and HEX REINFORCED line', () => {
+    // Seed 7 draws `aggressionRise = 0` at tick 0, so the harness's own rise
+    // leaves the zero-budget ring at the same aggressions the shipped identity
+    // redistribution produces.
+    const clock = createFakeFrontierClock(7);
+    const input = zeroBudgetPayload();
+    expect(frontierTickEvent(clock, input.ring.hexes).aggressionRise).toBe(0);
+
+    const applied = applyFakeFrontierTick(input, clock, {
+      failedAttackHexId: 'a',
+    });
+    const shipped = runFrontierTick(input, {
+      clock,
+      failedAttackHexId: 'a',
+    });
+
+    // Same receiver, same figures — never a gym-local re-derivation.
+    expect(shipped.record.reinforcedHex).toEqual({ hexId: 'b', from: 0, to: 1 });
+    expect(applied.reinforcedHex).toEqual(shipped.record.reinforcedHex);
+
+    // The announcement line is built once from the record's own figures, so
+    // identical records are the same `HEX REINFORCED` line in the game and the
+    // gym.
+    const harnessLine = buildDefenceReport(applied.payload, {
+      ...shipped.record,
+      reinforcedHex: applied.reinforcedHex,
+    }).reinforcedLine;
+    const shippedLine = buildDefenceReport(
+      shipped.payload,
+      shipped.record,
+    ).reinforcedLine;
+    expect(harnessLine).toBe('HEX REINFORCED: b AGG 0 → 1');
+    expect(harnessLine).toBe(shippedLine);
+  });
+
+  it('threads an injected tuning ceiling to the receiver selection', () => {
+    // Receivers already at aggression 8 are legal under the shipped ceiling
+    // (9) but not under an injected ceiling of 8, where nothing can accept
+    // the point — the same `maxAggression` rule `runFrontierTick` applies.
+    const input = makePayload([
+      lostHex('a', 0),
+      lostHex('b', 8),
+      lostHex('c', 8),
+    ]);
+    const clock = createFakeFrontierClock(7);
+
+    const defaulted = applyFakeFrontierTick(input, clock, {
+      failedAttackHexId: 'a',
+    });
+    expect(defaulted.reinforcedHex).toEqual({ hexId: 'b', from: 8, to: 9 });
+
+    const capped = applyFakeFrontierTick(input, clock, {
+      failedAttackHexId: 'a',
+      tuning: { ...DEFAULT_FRONTIER_TUNING, maxAggression: 8 },
+    });
+    expect(capped.reinforcedHex).toBeUndefined();
   });
 });

@@ -837,20 +837,49 @@ describe('GymHexWar', () => {
     // Clearing the declaration removes the line (previous behaviour).
     scene.setFailedAttackHex(null);
     expect(scene.getMapModel()!.reinforcedLine).toBeNull();
+  });
 
-    // The control surface's harness tick applies the same shipped selection
-    // helper: the receiver is an unheld hex other than the attacked one. This
-    // boots a fresh scene, so it must come after the first scene's assertions.
-    const declared = await bootHexWar();
-    declared.setFailedAttackHex('hex-r1-1');
+  it('selects the same receiver and draws the same HEX REINFORCED line through runFrontierTick and the tick() double (AH-0MXCK2VGY008EQIF)', async () => {
+    // A zero-budget, rise-0 ring: this four-hex synthetic ring does not match
+    // ring 1's six authored definitions, so `authoredRingBaseMass` falls back to
+    // the current total (`0`), and the minimum-strength starter hangar adds no
+    // gain — the shipped tick's redistribution is the identity. Seed 7 draws
+    // `aggressionRise = 0` at tick 0, so the harness's own rise shares that
+    // baseline and the two records are directly comparable.
+    const hexes: HexState[] = [
+      { ...UNHELD_HEX, id: 'a' },
+      { ...UNHELD_HEX, id: 'b' },
+      { ...UNHELD_HEX, id: 'c' },
+      { ...UNHELD_HEX, id: 'd' },
+    ];
+    const payload = { ...oneHexPayload(hexes[0]), seed: 7 };
+    payload.ring.hexes = hexes;
+
+    // The shipped tick the gym renders names the receiver and the line …
+    const rendered = await bootHexWar({ payload });
+    rendered.setFailedAttackHex('a');
+    const shipped = runFrontierTick(rendered.getPayload(), {
+      clock: frontierClockFor(rendered.getPayload()),
+      failedAttackHexId: 'a',
+    });
+    expect(shipped.record.reinforcedHex).toEqual({
+      hexId: 'b',
+      from: 0,
+      to: 1,
+    });
+    expect(rendered.getReinforcedLine()).toBe(
+      'HEX REINFORCED: b AGG 0 → 1',
+    );
+
+    // … and the tick() harness double publishes the same receiver record, so
+    // the gym owns no divergent copy of the selection or announcement rule.
+    const declared = await bootHexWar({ payload });
+    declared.setFailedAttackHex('a');
     const [result] = declared.tick(1);
-    expect(result.reinforcedHex).toBeDefined();
-    expect(result.reinforcedHex!.hexId).not.toBe('hex-r1-1');
-    expect(
-      declared.getPayload().ring.hexes.find(
-        (hex) => hex.id === result.reinforcedHex!.hexId,
-      )!.held,
-    ).toBe(false);
+    expect(result.reinforcedHex).toEqual(shipped.record.reinforcedHex);
+    expect(result.reinforcedHex!.hexId).toBe(
+      shipped.record.reinforcedHex!.hexId,
+    );
   });
 
   it('caps the declared hex on the tick() double through the shipped rule (AH-0MX2J41Z6007R2HR)', async () => {
