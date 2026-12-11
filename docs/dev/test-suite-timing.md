@@ -439,6 +439,7 @@ assertion message while the 16-core host ran at load average 30–48:
 | `src/ai/eval/cli.test.ts` | 18,000-tick campaign batch + 100-game sweep (file budget) | 120 s (was 30 s, AH-0MXIKSAQC005Z5CD) |
 | `src/ai/framework/competent/competentBot.integration.test.ts` | 32-seed objective sweep: 64 closed-loop micro-simulations (per test) | 120 s (AH-0MXI26XNZ0046SLA) |
 | `src/scenes/hangarWarCaptureVerification.test.ts` | Phaser boot + shipped `hex-r1-3` victory harness (file budget) | 120 s (AH-0MXIKST2H00792FY) |
+| `src/scenes/hangarWarHexGrantAcceptance.test.ts` | Phaser boot + live hex-grant deployment wins per `it.each` case (file budget) | 120 s (AH-0MXITKPN3005RO5Z) |
 | `src/telemetry/devStreamProtocol.test.ts` | ~302 MiB backlog tiled into bounded windows (per test) | 120 s, was 15 s (AH-0MXIKTDK3005H162) |
 
 A budget raised this far is still a *bound*: at 5–10x headroom over an idle

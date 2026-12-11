@@ -25,7 +25,21 @@
  * through `src/test/hangarWarWinHarness.ts`, exactly as the in-game sortie is.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * Explicit timing budget for this file (AH-0MXITKPN3005RO5Z).
+ *
+ * Every test here boots a real Phaser game through `gameHarness` and wins a
+ * live deployment through the shipped victory harness, i.e. seconds of
+ * scene-graph boot plus simulated stepping rather than milliseconds — the
+ * same shape as `hangarWarCaptureVerification.test.ts` (AH-0MXIKST2H00792FY).
+ * With no budget declared it was killed at Vitest's 5 s default under
+ * full-suite parallel host load with no assertion failure, so the budget is a
+ * load-robust bound: it stops a slow-but-correct run being reported as a
+ * hang and never relaxes the player-visible assertions.
+ */
+vi.setConfig({ testTimeout: 120000 });
 
 import { createRingState } from '../core/hangarWar/hexRing';
 import {
