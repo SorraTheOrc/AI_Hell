@@ -23,6 +23,7 @@ import { POWER_UP_LIFECYCLE_TOTAL_LIFETIME } from '../../powerups/PowerUp';
 import { MINERAL_REDROP_SCATTER_RADIUS, TELEPORT_TUNNEL_DURATION_SECONDS } from '../../core/constants';
 import { RULES_SCHEMA_VERSION, RULES_STORAGE_KEY } from '../../core/rules';
 import { WAVE_TIME_LIMIT_SECONDS } from '../core/waveTimeout';
+import { DEFAULT_BPM, beatPeriodMs } from '../../utils/beat';
 
 /**
  * One Phaser game shell per file, rebooted into a fresh scene instance per
@@ -765,7 +766,10 @@ describe('GymMinerals — Mining Laser coverage (AH-0MW9QMSI7005UU9P)', () => {
       'the collection frame must not fire: the shared cadence starts at zero',
     ).not.toHaveBeenCalled();
 
-    const interval = registry.miningLaserInterval();
+    // The level-0 rung plays one onset per beat (E(4, 16)), so the first
+    // onset gap after the opening shot is one beat of the shared lattice.
+    expect(registry.miningLaserOnsetPattern().onsets).toEqual([0, 4, 8, 12]);
+    const interval = beatPeriodMs(DEFAULT_BPM) / 1000;
     expect(Number.isFinite(interval)).toBe(true);
     expect(interval).toBeGreaterThan(0);
 

@@ -573,9 +573,10 @@ export const POWER_UP_CATALOGUE: Record<PowerUpId, PowerUpEntry> = {
       'Auto-fires rapid laser shots at the nearest asteroid — never at enemies, and silent when no rock is in the field.',
     // A field pickup has no timed effect of its own; this catalogue `duration`
     // is only the generic drop guardrail. The permanent fire cadence lives in
-    // `POWER_UP_LEVEL_SPECS.mining_laser` (whole sixteenth-note steps of the
-    // shared 80 BPM lattice: 0.75 s → 0.1875 s), and the field pickup's
-    // temporary *level* window is `temporaryWindow` below.
+    // `POWER_UP_LEVEL_SPECS.mining_laser` as an onset-rung ledger (one onset
+    // per beat at level 0 → every sixteenth at saturation on the shared
+    // 16-step lattice; never an interval, AH-0MXHFL5SG006EXCF), and the field
+    // pickup's temporary *level* window is `temporaryWindow` below.
     duration: 10,
     // Balance tuning: 10 s weapon-style window for the temporary level a
     // field pickup grants, mirroring the Orbital Strike (AH-0MVUGI3Q4009MW6A).

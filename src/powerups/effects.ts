@@ -113,10 +113,13 @@ import {
   POWER_UP_LIVES_START,
   PowerUpLevelStore,
   isConsumablePowerUpId,
+  resolveMiningLaserOnsetPattern,
   resolvePowerUpAtLevel,
   resolveTemporaryWindow,
   type PowerUpLevelStats,
 } from './powerUpLevels';
+import { DEFAULT_BPM } from '../utils/beat';
+import { euclidStepMs, type EuclidPattern } from '../utils/euclid';
 import type { AoEDescriptor, WeaponId } from '../utils/weapons';
 import {
   resolveCountdownSweep,
@@ -482,11 +485,19 @@ export class EffectsRegistry {
    * active is derived from the shared level store's effective level (a
    * permanent grant or a live temporary window), so there is no second
    * source of truth to drift. This clock is only the cadence timer the shared
-   * combat core advances through {@link updateMiningLaser}. A pickup (or
-   * refresh) sets it to `0` so the first shot is due immediately; at the
-   * temporary window's expiry it resets and fire stops.
+   * combat core advances through {@link updateMiningLaser}; it waits out the
+   * resolved onset gap, never a free-running interval. A pickup (or refresh)
+   * sets it to `0` so the first shot is due immediately; at the temporary
+   * window's expiry it resets and fire stops.
    */
   private _miningLaserCadenceTimer = 0;
+  /**
+   * Index of the onset most recently due in the resolved rung's tile — the
+   * cursor {@link _nextMiningLaserOnsetGapSec} advances through the rung, so
+   * the timer plays the rung's own (possibly uneven) onset gaps rather than a
+   * single interval. Reset with the timer whenever the level changes.
+   */
+  private _miningLaserOnsetIndex = 0;
 
   // ── Single run-scoped level store (AC1) ──────────────────────────
   /** Private fallback store for standalone use/tests (no scene wiring). */
@@ -866,9 +877,10 @@ export class EffectsRegistry {
         // Both make the first shot due immediately. A field pickup also opens
         // its per-upgrade level window, so the temporary level (and any
         // cadence it bought) reverts at the TTL; a hold-full grant opens no
-        // window. There is deliberately **no latch**: a cadence tick with no
+        // window. There is deliberately **no latch**: an onset with no
         // asteroid is simply skipped by the shared core, so nothing is banked.
         this._miningLaserCadenceTimer = 0;
+        this._miningLaserOnsetIndex = 0;
         if (!permanent) this._openInstantWindow(id);
         break;
       case 'phase_shift':
@@ -1662,23 +1674,42 @@ export class EffectsRegistry {
   }
 
   /**
-   * The level-resolved interval (seconds) between Mining Laser shots.
+   * The level-resolved **onset rung** the Mining Laser plays: the shared
+   * {@link EuclidPattern} for the current resolver level — one onset per beat
+   * at level 0 (`E(4, 16)`), rising monotonically to every sixteenth at
+   * saturation, holding there above it.
    *
-   * A whole sixteenth-note step of the shared 80 BPM lattice: **4 steps = one
-   * beat = 750 ms** on the first grant, one step (187.5 ms) sooner per level,
-   * floored at **1 step = 187.5 ms**. Returns
-   * {@link Number.POSITIVE_INFINITY} when no finite interval resolves (an
-   * unknown/unstable store), so consumers can treat it as "never due" rather
-   * than firing every frame. The seconds themselves live in
-   * `POWER_UP_LEVEL_SPECS.mining_laser`; the step constants in
-   * `src/core/constants.ts` state the same cadence in lattice steps.
+   * No interval is exposed: the step is always the shared sixteenth-note
+   * lattice (`euclidStepMs`) and a level only adds onsets to the pattern
+   * (AH-0MXHFL5SG006EXCF). The ledger itself lives in
+   * `POWER_UP_LEVEL_SPECS.mining_laser` with its values in
+   * `src/core/constants.ts`, so this accessor never invents a cadence.
    */
-  miningLaserInterval(): number {
-    const interval =
-      this._levelStore.stats('mining_laser').miningLaserInterval;
-    return interval !== undefined && Number.isFinite(interval) && interval > 0
-      ? interval
-      : Number.POSITIVE_INFINITY;
+  miningLaserOnsetPattern(): EuclidPattern {
+    return resolveMiningLaserOnsetPattern(
+      this._levelStore.getUpgradeLevel('mining_laser'),
+    );
+  }
+
+  /**
+   * Advances the onset cursor and returns the gap, in seconds, from the onset
+   * just played to the next onset of `pattern` (the tile wraps cyclically).
+   *
+   * Onset gaps are whole lattice steps of the default-tempo shared grid, so
+   * the wait never leaves the lattice; an empty pattern has no next onset and
+   * reports `Infinity`, which is never due.
+   */
+  private _nextMiningLaserOnsetGapSec(pattern: EuclidPattern): number {
+    const { onsets, n } = pattern;
+    if (onsets.length === 0) return Number.POSITIVE_INFINITY;
+    const index = this._miningLaserOnsetIndex % onsets.length;
+    const nextIndex = (index + 1) % onsets.length;
+    const steps =
+      nextIndex === 0
+        ? n - onsets[index] + onsets[0]
+        : onsets[nextIndex] - onsets[index];
+    this._miningLaserOnsetIndex = nextIndex;
+    return (steps * euclidStepMs(DEFAULT_BPM)) / 1000;
   }
 
   /**
@@ -1701,15 +1732,16 @@ export class EffectsRegistry {
    *
    * - A field pickup starts rapid fire for its temporary window; a hold-full
    *   grant fires immediately and keeps firing for the rest of the run. Both
-   *   set the first shot due at collection time.
+   *   set the first shot due at collection time (the opening onset).
    * - Re-collecting refreshes the window **and** the level, so the cadence
-   *   shortens with the new level while the window restarts.
+   *   moves to the new rung's onsets while the window restarts.
    * - At the temporary window's expiry (when no permanent grant remains) the
    *   store's level reverts to unowned and this returns `false` — fire stops.
    * - Unlike the Orbital Strike there is **no latch and no banked shot**: a
-   *   due tick is reported once and the timer resets, so a beat with no
-   *   asteroid is simply skipped by the shared core (silence, not retention).
-   *   The clock is not advanced while inactive, so a re-collect starts clean.
+   *   due onset is reported once and the timer waits out the rung's next onset
+   *   gap, so an onset with no asteroid is simply skipped by the shared core
+   *   (silence, not retention). The clock is not advanced while inactive, so a
+   *   re-collect starts clean on the rung's first onset.
    *
    * The registry owns the decision; the shared combat core selects the nearest
    * live asteroid, resolves the damage through the shared kill seam and draws
@@ -1724,15 +1756,16 @@ export class EffectsRegistry {
       // No permanent grant and no live window: fire is silent and the clock
       // is parked so a re-collect always starts with an immediate shot.
       this._miningLaserCadenceTimer = 0;
+      this._miningLaserOnsetIndex = 0;
       return false;
     }
-    const interval = this.miningLaserInterval();
-    if (!Number.isFinite(interval) || interval <= 0) return false;
+    const pattern = this.miningLaserOnsetPattern();
+    if (pattern.onsets.length === 0) return false;
     this._miningLaserCadenceTimer -= dt;
     if (this._miningLaserCadenceTimer > 0) return false;
-    // Reset to the (possibly newly levelled) interval — one shot per cadence
-    // tick, never a banked volley across a long gap.
-    this._miningLaserCadenceTimer = interval;
+    // Reset to the rung's next onset gap (its own rhythm, never a banked
+    // volley across a long gap).
+    this._miningLaserCadenceTimer = this._nextMiningLaserOnsetGapSec(pattern);
     return true;
   }
 
@@ -2370,6 +2403,7 @@ export class EffectsRegistry {
     this._strikeLatched = false;
     this._strikeLatchedDamage = null;
     this._miningLaserCadenceTimer = 0;
+    this._miningLaserOnsetIndex = 0;
     this._levelStore.reset();
   }
 }

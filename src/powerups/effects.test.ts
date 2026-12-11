@@ -3286,32 +3286,36 @@ describe('weapon window fraction derivation (AC4)', () => {
 //
 // The registry owns only the cadence clock and the level-resolved data; the
 // shared combat core (F3) selects the nearest live asteroid and resolves the
-// shot. These tests pin the registry half: active/unowned, interval/damage
-// resolution, frame-rate independence, field-window expiry, permanent
-// ownership, refresh on re-collect and the no-banking rule.
+// shot. These tests pin the registry half: active/unowned, the onset-rung
+// cadence (never an interval) and damage resolution, frame-rate independence,
+// field-window expiry, permanent ownership, refresh on re-collect and the
+// no-banking rule.
 
 describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
   /** One sixteenth-note step of the shared 80 BPM lattice (187.5 ms). */
   const stepSeconds = beatPeriodMs(DEFAULT_BPM) / 1000 / 4;
 
-  it('is inactive until collected and resolves the catalogue cadence/damage', () => {
+  it('is inactive until collected and resolves the catalogue rung/damage', () => {
     const { registry } = createEffectRegistry();
     expect(registry.isMiningLaserActive()).toBe(false);
     expect(registry.updateMiningLaser(1)).toBe(false);
-    // The level-resolved defaults are still readable (base cadence, 1 hit).
-    expect(registry.miningLaserInterval()).toBeCloseTo(4 * stepSeconds, 12);
-    expect(registry.miningLaserInterval()).toBeCloseTo(0.75, 12);
+    // The level-resolved defaults are still readable (level-0 rung, 1 hit).
+    const pattern = registry.miningLaserOnsetPattern();
+    // Level 0 is one onset per beat: four onsets over the 16-step tile.
+    expect(pattern.n).toBe(16);
+    expect(pattern.onsets).toEqual([0, 4, 8, 12]);
     expect(registry.miningLaserDamage()).toBe(1);
   });
 
-  it('reports an unresolved cadence as POSITIVE_INFINITY (never a fire-every-frame value)', () => {
+  it('reads the cadence from the catalogue ledger, not a store stat', () => {
     const store = new PowerUpLevelStore();
     const originalStats = store.stats;
-    // Simulate an unstable/unknown store: the resolved stats carry no interval.
+    // Even an unstable/unknown store cannot lose the rung: the cadence is
+    // pure catalogue data, so there is no interval stat to fall back on.
     store.stats = (() => ({})) as unknown as typeof store.stats;
     try {
       const registry = new EffectsRegistry(store);
-      expect(registry.miningLaserInterval()).toBe(Number.POSITIVE_INFINITY);
+      expect(registry.miningLaserOnsetPattern().onsets).toEqual([0, 4, 8, 12]);
     } finally {
       store.stats = originalStats;
     }
@@ -3322,9 +3326,9 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
     registry.applyCollect('mining_laser');
 
     expect(registry.isMiningLaserActive()).toBe(true);
-    expect(registry.miningLaserInterval()).toBeCloseTo(4 * stepSeconds, 12);
+    expect(registry.miningLaserOnsetPattern().onsets).toEqual([0, 4, 8, 12]);
 
-    // The first shot is due immediately, then one per resolved interval.
+    // The first shot is due immediately, then one per resolved onset gap.
     expect(registry.updateMiningLaser(1 / 60)).toBe(true);
     expect(registry.updateMiningLaser(1 / 60)).toBe(false);
     expect(registry.updateMiningLaser(0.75)).toBe(true);
@@ -3374,7 +3378,7 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
 
     // A hold-full grant fires immediately.
     expect(registry.updateMiningLaser(1 / 60)).toBe(true);
-    const interval = registry.miningLaserInterval();
+    const interval = 4 * stepSeconds; // level 0: one onset per beat
 
     // Sixty seconds of play: the permanent kind never expires and keeps its
     // level-resolved cadence.
@@ -3388,7 +3392,8 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
   it('re-collecting refreshes the window and the level', () => {
     const { registry, store } = createEffectRegistry();
     registry.applyCollect('mining_laser');
-    const baseInterval = registry.miningLaserInterval();
+    const baseOnsets = registry.miningLaserOnsetPattern().onsets.length;
+    expect(baseOnsets).toBe(4);
     expect(store.getEffectiveLevel('mining_laser')).toBe(1);
 
     // Advance most of the way through the window.
@@ -3396,11 +3401,13 @@ describe('Mining Laser cadence state (AH-0MW9QMNYP006ZO6T)', () => {
     expect(registry.isMiningLaserActive()).toBe(true);
 
     // Re-collect: the window refreshes to its full TTL and the level rises,
-    // so the cadence shortens (4 → 3 steps at upgrade level 1).
+    // so the cadence moves to the next rung (4 → 8 onsets per tile).
     registry.applyCollect('mining_laser');
     expect(store.getEffectiveLevel('mining_laser')).toBe(2);
-    expect(registry.miningLaserInterval()).toBeLessThan(baseInterval);
-    expect(registry.miningLaserInterval()).toBeCloseTo(3 * stepSeconds, 12);
+    const pattern = registry.miningLaserOnsetPattern();
+    expect(pattern.k).toBe(8);
+    expect(pattern.onsets.length).toBeGreaterThan(baseOnsets);
+    expect(pattern.onsets).toEqual([0, 2, 4, 6, 8, 10, 12, 14]);
 
     // Past the ORIGINAL window but inside the refreshed one.
     registry.tick(2);

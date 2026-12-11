@@ -10,7 +10,9 @@
  *   power-up Shield–Mineral Scoop. The specs reuse the shared
  *   exponential-saturation and linear-clamped curves from `src/utils/curve.ts`
  *   so there is exactly **one** curve implementation for weapons and
- *   power-ups (AC1/AC4).
+ *   power-ups (AC1/AC4). The Mining Laser's cadence is the one exception: an
+ *   **onset-rung ledger** rather than a curve, so its levels add beats to the
+ *   rhythm instead of shortening the step (AH-0MXHFL5SG006EXCF).
  * - {@link resolvePowerUpAtLevel} — the **pure** resolver mapping
  *   `(powerUpId, level)` to a {@link PowerUpLevelStats} snapshot. Pure,
  *   deterministic, monotonic non-decreasing and clamped to each variable's
@@ -186,12 +188,12 @@ import {
   STRIKE_INTERVAL_BEATS_BASE,
   STRIKE_INTERVAL_BEATS_FLOOR,
   STRIKE_INTERVAL_BEATS_PER_LEVEL,
-  MINING_LASER_INTERVAL_STEPS_BASE,
-  MINING_LASER_INTERVAL_STEPS_FLOOR,
-  MINING_LASER_INTERVAL_STEPS_PER_LEVEL,
+  MINING_LASER_ONSET_RUNGS,
+  type MiningLaserOnsetRung,
   WEAPON_TIMEOUT_MS,
 } from '../core/constants';
-import { DEFAULT_BPM, SIXTEENTH_NOTE_SUBDIVISIONS, beatPeriodMs } from '../utils/beat';
+import { DEFAULT_BPM, beatPeriodMs } from '../utils/beat';
+import { euclidPattern, type EuclidPattern } from '../utils/euclid';
 // The **one** countdown-fraction seam (pure, dependency-free leaf module). The
 // store does not duplicate the ratio arithmetic: `consumableRechargeProgress`
 // hands its captured `{ remaining, duration }` pair to this shared helper, so
@@ -205,14 +207,6 @@ import { resolveCountdownFraction } from '../ui/hudCountdown';
  * the beat module so the grid stays the single source of truth.
  */
 const STRIKE_BEAT_SECONDS = beatPeriodMs(DEFAULT_BPM) / 1000;
-
-/**
- * One sixteenth-note step of the shared 80 BPM lattice in seconds (0.1875 s).
- * Derived from the beat module so the lattice stays the single source of
- * truth; one beat is {@link SIXTEENTH_NOTE_SUBDIVISIONS} steps (750 ms / 4).
- */
-const MINING_LASER_STEP_SECONDS =
-  STRIKE_BEAT_SECONDS / SIXTEENTH_NOTE_SUBDIVISIONS;
 
 // ── Level variables ─────────────────────────────────────────────────
 
@@ -306,10 +300,11 @@ export type PowerUpLevelVariable =
   /** Orbital Strike — hit points the bolt deals. */
   | 'strikeDamage'
   /**
-   * Mining Laser — seconds between beams (descends in whole sixteenth-note
-   * steps of the shared 80 BPM lattice: 0.75 s → 0.1875 s).
+   * Mining Laser — onsets the beam plays over one 16-step tile of the shared
+   * sixteenth-note lattice (an onset rung: 4 → 8 → 12 → 16, never an
+   * interval — see {@link resolveMiningLaserOnsetPattern}).
    */
-  | 'miningLaserInterval'
+  | 'miningLaserOnsets'
   /** Mining Laser — hit points each beam deals. */
   | 'miningLaserDamage';
 /** Every level variable, in catalogue order (iterate this, not `Object.keys`). */
@@ -349,7 +344,7 @@ export const POWER_UP_LEVEL_VARIABLES: readonly PowerUpLevelVariable[] = [
   'salvageDuration',
   'strikeInterval',
   'strikeDamage',
-  'miningLaserInterval',
+  'miningLaserOnsets',
   'miningLaserDamage',
 ];
 
@@ -378,6 +373,8 @@ export const DEFERRED_POWER_UP_LEVEL_VARIABLES: ReadonlySet<PowerUpLevelVariable
  * identically to a weapon variable (single curve implementation).
  */
 export interface PowerUpLevelSpec extends CurveSpec {
+  /** Discriminant: a numeric curve axis (the default kind). */
+  readonly kind?: 'curve';
   /** The variable this spec describes. */
   variable: PowerUpLevelVariable;
   /** The power-up this variable belongs to. */
@@ -396,6 +393,62 @@ export interface PowerUpLevelSpec extends CurveSpec {
 }
 
 /**
+ * Metadata for one **onset-rung cadence axis**: a levelled rhythm expressed as
+ * an ordered ledger of Euclidean onset rungs (AH-0MXHFL5SG006EXCF), with no
+ * curve and — deliberately — **no interval or step field**. The step is always
+ * the shared sixteenth-note lattice, so the only levers a level may pull are
+ * the rung's `k`, `n` and `rotation`.
+ */
+export interface PowerUpOnsetCadenceSpec {
+  /** Discriminant: an onset-rung cadence axis, not a numeric curve. */
+  readonly kind: 'onset-rungs';
+  /** The variable this cadence axis describes. */
+  variable: PowerUpLevelVariable;
+  /** The power-up this cadence axis belongs to. */
+  powerUpId: PowerUpId;
+  /** Short human-readable label (for the hold-full choice summary). */
+  label: string;
+  /** Display unit (a count, so usually `''`). */
+  unit: string;
+  /** One-line description of what the cadence axis does. */
+  description: string;
+  /** Why this rung ledger was chosen — the tuning rationale. */
+  rationale: string;
+  /**
+   * The authored rung ledger, ascending by `level` (which rung is active from
+   * that resolver level onward). Rung values live in `src/core/constants.ts`.
+   */
+  rungs: readonly MiningLaserOnsetRung[];
+}
+
+/** One entry in the power-up level catalogue. */
+export type PowerUpCatalogueEntry =
+  | PowerUpLevelSpec
+  | PowerUpOnsetCadenceSpec;
+
+/**
+ * True when `entry` is an onset-rung cadence axis rather than a numeric curve
+ * axis. Narrowing helper for every generic catalogue consumer.
+ */
+export function isOnsetCadenceSpec(
+  entry: PowerUpCatalogueEntry,
+): entry is PowerUpOnsetCadenceSpec {
+  return entry.kind === 'onset-rungs';
+}
+
+/**
+ * The per-power-up level catalogue: one entry per levelled variable. Every
+ * kind is a list of numeric curve axes except `mining_laser`, whose cadence
+ * axis is an onset-rung ledger (AH-0MXHFL5SG006EXCF) — narrowed by
+ * {@link isOnsetCadenceSpec} wherever the catalogue is iterated generically.
+ */
+export type PowerUpLevelCatalogue = {
+  [Id in PowerUpId]: Id extends 'mining_laser'
+    ? PowerUpCatalogueEntry[]
+    : PowerUpLevelSpec[];
+};
+
+/**
  * The per-power-up level catalogue — one entry per power-up Shield–Mineral Scoop, each
  * holding that power-up's levelable variables.
  *
@@ -403,7 +456,7 @@ export interface PowerUpLevelSpec extends CurveSpec {
  * (shield, phase, lives), which are more balance-sensitive than weapon
  * damage (AC1, producer risk note).
  */
-export const POWER_UP_LEVEL_SPECS: Record<PowerUpId, PowerUpLevelSpec[]> = {
+export const POWER_UP_LEVEL_SPECS: PowerUpLevelCatalogue = {
   // Shield — a charge pool: one absorbed hit per charge (base 1, cap 3),
   // regenerating on the level-derived shieldRecharge interval. The former
   // level-scaled bubble-window axis was retired with the absorbed-hit pickup
@@ -1145,38 +1198,30 @@ export const POWER_UP_LEVEL_SPECS: Record<PowerUpId, PowerUpLevelSpec[]> = {
   ],
 
   // Mining Laser — periodic auto-targeting beam at the nearest asteroid
-  // (AH-0MW9QMNYP006ZO6T). The cadence is the whole sixteenth-note step of
-  // the shared 80 BPM lattice (187.5 ms), so a levelled laser fires faster in
-  // musically exact increments; damage is a whole-hit axis for catalogue
-  // consistency (every asteroid tier is 1 HP today).
+  // (AH-0MW9QMNYP006ZO6T). The cadence is an **onset ladder** on the shared
+  // 16-step tile (AH-0MXHFL5SG006EXCF): a level adds onsets to the rhythm the
+  // laser already plays and can never shorten the step between shots. Damage
+  // is a whole-hit axis for catalogue consistency (every asteroid tier is
+  // 1 HP today).
   mining_laser: [
     {
-      variable: 'miningLaserInterval',
+      kind: 'onset-rungs',
+      variable: 'miningLaserOnsets',
       powerUpId: 'mining_laser',
-      label: 'Laser interval',
-      unit: 's',
-      description: 'Seconds between laser shots at the nearest asteroid.',
-      curve: 'linear-clamped',
-      // Descending interval expressed in whole sixteenth-note steps of the
-      // shared 80 BPM lattice (one beat = 4 steps = 750 ms, so a step is
-      // 187.5 ms): 4 steps (750 ms, one beat) on the first grant, one step
-      // sooner per level, floored at 1 step (187.5 ms). Fractional seconds are
-      // required to stay on the lattice, so this axis is NOT discrete. The
-      // derived shots/second inverse stays monotonic non-decreasing.
-      base: MINING_LASER_INTERVAL_STEPS_BASE * MINING_LASER_STEP_SECONDS,
-      cap: MINING_LASER_INTERVAL_STEPS_FLOOR * MINING_LASER_STEP_SECONDS,
-      k: -MINING_LASER_INTERVAL_STEPS_PER_LEVEL * MINING_LASER_STEP_SECONDS,
-      discrete: false,
+      label: 'Laser onsets',
+      unit: '',
+      description:
+        'Onsets the laser plays over the shared 16-step lattice tile.',
+      rungs: MINING_LASER_ONSET_RUNGS,
       rationale:
-        'A mining laser is a rapid-fire tool, so its cadence starts at one ' +
-        'beat (4 sixteenth-note steps = 750 ms) and sheds one step per level ' +
-        'to a 1-step floor (187.5 ms). Expressing it in steps of the shared ' +
-        '80 BPM lattice means every shot lands on the same pulse the rest of ' +
-        'the game\'s cues are quantised to (mirroring the Orbital Strike\'s ' +
-        'beat cadence), so rapid fire reads as part of the mix rather than a ' +
-        'free-running timer. The floor caps the rate before it becomes a ' +
-        'continuous beam; the interval descends monotonically and clamps at ' +
-        'the 1-step floor.', 
+        'A levelled cadence must add beats to the groove, never play it ' +
+        'faster (parent AH-0MXEI2YRQ0040YY1). The rungs are the maximally ' +
+        'even Euclidean tiles for 4, 8, 12 and 16 onsets over the shared ' +
+        '16-step bar, so level 0 keeps the shipped one-shot-per-beat feel ' +
+        '(steps 0, 4, 8, 12) and the shipped saturation level plays every ' +
+        'sixteenth — the old one-step interval floor expressed as all ' +
+        'onsets. No step duration is authored, so no level can shorten the ' +
+        'lattice step.',
     },
     {
       variable: 'miningLaserDamage',
@@ -1223,6 +1268,80 @@ export const POWER_UP_LEVEL_IDS: readonly PowerUpId[] = [
   'strike',
   'mining_laser',
 ];
+
+// ── Mining Laser onset rungs (AH-0MXHFL5SG006EXCF) ──────────────────
+
+/**
+ * The rung active at `level`: the last ledger entry whose `level` is at or
+ * below it. The first entry therefore also covers every level below its own
+ * `level`, so the ledger is total for every level >= 0 (and clamping above
+ * the last entry is the saturation hold).
+ *
+ * Pure: the ledger is read, never sorted or mutated, so the authored order is
+ * part of the contract.
+ */
+function activeOnsetRung(
+  rungs: readonly MiningLaserOnsetRung[],
+  level: number,
+): MiningLaserOnsetRung {
+  let active = rungs[0];
+  if (!active) {
+    throw new Error('Mining Laser onset ledger is empty');
+  }
+  for (const rung of rungs) {
+    if (rung.level > level) break;
+    active = rung;
+  }
+  return active;
+}
+
+/**
+ * Resolves a rung ledger into the shared {@link EuclidPattern} for `level`.
+ *
+ * Pure and deterministic: the pattern is generated by the one shared
+ * Euclidean implementation (`src/utils/euclid.ts`), so a gym and the game
+ * resolve the same onsets. The step is **not** part of the pattern — it is
+ * always the shared sixteenth-note lattice, scaled only by the live tempo.
+ */
+function onsetPatternAt(
+  rungs: readonly MiningLaserOnsetRung[],
+  level: number,
+): EuclidPattern {
+  const rung = activeOnsetRung(rungs, level);
+  return euclidPattern(rung.k, rung.n, rung.rotation);
+}
+
+/**
+ * The Mining Laser cadence entry from the catalogue — the one tuning surface
+ * the rung ledger is edited in.
+ */
+function miningLaserCadenceSpec(): PowerUpOnsetCadenceSpec {
+  const spec = POWER_UP_LEVEL_SPECS.mining_laser.find(isOnsetCadenceSpec);
+  if (!spec) {
+    throw new Error('mining_laser has no onset-rung cadence spec');
+  }
+  return spec;
+}
+
+/**
+ * Resolves the Mining Laser's levelled cadence as an **onset pattern** on the
+ * shared 16-step tile: one onset per beat at level 0 (`E(4, 16)`), rising
+ * monotonically to every onset at saturation (`E(16, 16)`, the resolver level
+ * where the shipped interval floor used to sit) and holding there.
+ *
+ * Pure and shared: the fire step and its tests both read this one resolver,
+ * and no interval, `stepMs` or frame-timer value is involved — a level can
+ * only add onsets to the rhythm the laser already plays.
+ *
+ * @param level - The **resolver** level (`0` = first grant, i.e.
+ *   `PowerUpLevelStore.getUpgradeLevel`).
+ * @returns The resolved {@link EuclidPattern} (`k`, `n`, `rotation` and the
+ *   onset step indices; deliberately no step duration).
+ */
+export function resolveMiningLaserOnsetPattern(level: number): EuclidPattern {
+  const safeLevel = Number.isFinite(level) ? Math.max(0, Math.floor(level)) : 0;
+  return onsetPatternAt(miningLaserCadenceSpec().rungs, safeLevel);
+}
 
 
 // ── Resolved stats ──────────────────────────────────────────────────
@@ -1367,10 +1486,11 @@ export interface PowerUpLevelStats {
    */
   strikeFrequency?: number;
   /**
-   * Mining Laser — seconds between shots (descending in whole sixteenth-note
-   * steps of the shared 80 BPM lattice: 0.75 s → 0.1875 s).
+   * Mining Laser — onsets the beam plays over one 16-step tile of the shared
+   * sixteenth-note lattice (4 → 8 → 12 → 16). The tile itself is the shared
+   * lattice; no interval is stored.
    */
-  miningLaserInterval?: number;
+  miningLaserOnsets?: number;
   /** Mining Laser — hit points each shot deals (whole hits, minimum 1). */
   miningLaserDamage?: number;
 }
@@ -1401,6 +1521,12 @@ export function resolvePowerUpAtLevel(
   const stats: PowerUpLevelStats = { powerUpId, level: safeLevel };
   const bucket = stats as unknown as Record<string, number>;
   for (const spec of POWER_UP_LEVEL_SPECS[powerUpId]) {
+    if (isOnsetCadenceSpec(spec)) {
+      // A cadence axis resolves to its onset count (its rung's `k`); the
+      // pattern itself is resolved by resolveMiningLaserOnsetPattern.
+      bucket[spec.variable] = onsetPatternAt(spec.rungs, safeLevel).k;
+      continue;
+    }
     bucket[spec.variable] = curveValue(spec, safeLevel);
   }
   // The Smart Bomb interval is stored descending (linear-clamped); the
@@ -1620,7 +1746,10 @@ export function summarisePowerUpLevelChange(
     if (Math.abs(delta) < 1e-9) {
       continue;
     }
-    const formatted = formatDelta(spec.label, delta, before, spec.discrete);
+    // An onset-rung cadence axis is always a whole count of onsets per tile;
+    // a numeric curve axis carries its own discreteness.
+    const discrete = isOnsetCadenceSpec(spec) ? true : spec.discrete;
+    const formatted = formatDelta(spec.label, delta, before, discrete);
     if (formatted) {
       parts.push(formatted);
     }
@@ -1835,7 +1964,11 @@ export function isPowerUpAtDiscreteCap(
   id: PowerUpId,
   upgradeLevel: number,
 ): boolean {
-  const discrete = POWER_UP_LEVEL_SPECS[id].filter((spec) => spec.discrete);
+  const entries: readonly PowerUpCatalogueEntry[] = POWER_UP_LEVEL_SPECS[id];
+  const discrete = entries.filter(
+    (spec): spec is PowerUpLevelSpec =>
+      !isOnsetCadenceSpec(spec) && spec.discrete,
+  );
   if (discrete.length === 0) return false;
   return discrete.every((spec) => {
     const value = curveValue(spec, upgradeLevel);

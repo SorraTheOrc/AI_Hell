@@ -83,6 +83,7 @@ import {
   POWER_UP_LEVEL_IDS,
   POWER_UP_LEVEL_SPECS,
   isConsumablePowerUpId,
+  isOnsetCadenceSpec,
   isPowerUpAtDiscreteCap,
   resolvePowerUpAtLevel,
   type PowerUpLevelStats,
@@ -226,7 +227,10 @@ function formatLevelStats(stats: PowerUpLevelStats): string {
   return POWER_UP_LEVEL_SPECS[stats.powerUpId]
     .map((spec) => {
       const value = bucket[spec.variable];
-      const shown = spec.discrete
+      // An onset-rung cadence axis is a whole count of onsets; a numeric curve
+      // axis carries its own discreteness.
+      const discrete = isOnsetCadenceSpec(spec) || spec.discrete;
+      const shown = discrete
         ? String(Math.round(value ?? 0))
         : (value ?? 0).toFixed(1);
       return `${spec.label} ${shown}${spec.unit}`;
