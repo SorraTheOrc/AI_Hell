@@ -81,6 +81,24 @@ describe('two-panel model (AC5)', () => {
     expect(equip?.label).toContain('NEED 50 min');
   });
 
+  it('shows the bought plan level on the equip row (AH-0MXB1JDJH006S9YM AC1)', () => {
+    // A plan raised to level 2 must read its current level inline, beside the
+    // price, so it is distinguishable from a never-upgraded plan before the
+    // player pays to fit it.
+    const payload = payloadWith();
+    payload.hangar.weaponLevels = [{ id: 'wave_laser', level: 2 }];
+    const model = buildHangarScreenModel(payload);
+
+    const equip = model.equipOptions.find((row) => row.id === 'wave_laser')!;
+    expect(equip.level).toBe(2);
+    expect(equip.state).toBe('equippable');
+    expect(equip.label).toBe('BUILD Wave Laser LV 2 — 60 min');
+    // The price/verdict fields are unchanged by the level display.
+    expect(equip.priceLabel).toBe('60 min');
+    expect(equip.shortfallLabel).toBeNull();
+    expect(equip.actionable).toBe(true);
+  });
+
   it('never lists a weapon whose plan is not owned in the equip shop', () => {
     const model = buildHangarScreenModel(payloadWith(1_000, false));
     expect(model.equipOptions.some((row) => row.id === 'wave_laser')).toBe(false);

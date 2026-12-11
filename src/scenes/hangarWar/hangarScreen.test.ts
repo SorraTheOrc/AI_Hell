@@ -33,10 +33,17 @@ import {
   buildHangarDeployment,
 } from './hangarDeployment';
 import {
+  buildHangarDetail,
+  buildHangarEquipOptions,
   buildHangarPowerUpOptions,
   buildHangarScreenModel,
   buildHangarWeaponOptions,
 } from './hangarScreen';
+import {
+  MAX_PERMANENT_LEVEL,
+  currentUpgradeLevel,
+  hangarPermanentLevels,
+} from '../../core/hangarWar/hangarEconomy';
 
 /** Seven owned weapons, in the order the fixture selects them. */
 const SEVEN_WEAPONS = [
@@ -299,5 +306,88 @@ describe('hangar screen — spread is priced like its siblings (AH-0MXBCENKY0086
     expect(row!.state).toBe('equippable');
     expect(row!.actionable).toBe(true);
     expect(row!.label).toContain('50 min');
+  });
+});
+
+// ── The BUILD row carries the plan's bought level (AH-0MXB1JDJH006S9YM) ──────
+//
+// The right-hand `BUILD` list is where a player re-fits a plan-owned weapon for
+// the next sortie. Before this item a row carried only its per-sortie price, so
+// a level-5 plan and a level-1 one looked identical before the minerals were
+// spent. The level is one model field read from the economy lookup
+// (`currentUpgradeLevel(hangarPermanentLevels(...), id)` — never a second copy),
+// rendered inline in the `LOADOUT` `LV <n>` vocabulary and mirrored by the
+// centre panel's `Permanent level <n>/<max>` line.
+describe('hangar BUILD rows show the bought plan level (AH-0MXB1JDJH006S9YM)', () => {
+  /** A funded war that owns `weapons`' plans and fits none of them. */
+  function planOwnedPayload(
+    weapons: readonly string[] = ['wave_laser'],
+    minerals = 1_000,
+  ): HangarWarPayload {
+    const payload = createDefaultPayload(7);
+    payload.hangar.unlockedWeapons = [];
+    payload.hangar.ownedPlans = { weapons: [...weapons], powerUps: [] };
+    payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
+    payload.hangar.bankedMinerals = minerals;
+    payload.hangar.bankedCores = 100;
+    return payload;
+  }
+
+  it('reads the level from the one economy lookup and shows LV 1 by default (AC1)', () => {
+    const payload = planOwnedPayload();
+    const row = buildHangarEquipOptions(payload).find(
+      (candidate) => candidate.id === 'wave_laser',
+    );
+    expect(row).toBeDefined();
+
+    // The model field is the economy's verdict, never a screen-side copy, and a
+    // never-upgraded plan reads the base level 1 (never `LV 0`).
+    const levels = hangarPermanentLevels(payload.hangar);
+    expect(row!.level).toBe(currentUpgradeLevel(levels, 'wave_laser'));
+    expect(row!.level).toBe(1);
+    expect(row!.label).toBe('BUILD Wave Laser LV 1 — 60 min');
+  });
+
+  it('shows a raised bought level in the label and the detail panel (AC1/AC2)', () => {
+    const payload = planOwnedPayload();
+    payload.hangar.weaponLevels = [{ id: 'wave_laser', level: 3 }];
+    const model = buildHangarScreenModel(payload);
+    const row = model.equipOptions.find((candidate) => candidate.id === 'wave_laser')!;
+
+    expect(row.state).toBe('equippable');
+    expect(row.level).toBe(3);
+    expect(row.label).toBe('BUILD Wave Laser LV 3 — 60 min');
+
+    // The centre panel mirrors the row's own variable in the `LOADOUT` wording.
+    const lines = buildHangarDetail(model, row.key).lines;
+    expect(lines).toContain(`Permanent level 3/${MAX_PERMANENT_LEVEL}`);
+  });
+
+  it('keeps the level on an unaffordable row beside the exact shortfall (AC1)', () => {
+    const payload = planOwnedPayload(['wave_laser'], 10);
+    payload.hangar.weaponLevels = [{ id: 'wave_laser', level: 2 }];
+    const row = buildHangarEquipOptions(payload).find(
+      (candidate) => candidate.id === 'wave_laser',
+    )!;
+
+    expect(row.state).toBe('unaffordable');
+    expect(row.actionable).toBe(false);
+    expect(row.level).toBe(2);
+    expect(row.label).toBe('BUILD Wave Laser LV 2 — 60 min — NEED 50 min');
+  });
+
+  it('keeps the level on a slots-full row (AC1)', () => {
+    // The seventh selected weapon is trimmed by the shared six-slot cap, so it
+    // is a non-actionable `BUILD` row; it still reports the plan's bought level.
+    const payload = fleet(SEVEN_WEAPONS);
+    payload.hangar.weaponLevels = [{ id: 'shard_swarm', level: 4 }];
+    const row = buildHangarEquipOptions(payload).find(
+      (candidate) => candidate.id === 'shard_swarm',
+    )!;
+
+    expect(row.state).toBe('slots-full');
+    expect(row.actionable).toBe(false);
+    expect(row.level).toBe(4);
+    expect(row.label).toBe('BUILD Shard Swarm LV 4 — BLOCKED (SLOTS FULL)');
   });
 });

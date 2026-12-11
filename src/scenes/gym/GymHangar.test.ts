@@ -1086,6 +1086,29 @@ describe('GymHangar plans/equip parity (parent AH-0MX6S3ZQ1009CRMS AC5/AC6)', ()
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
   });
 
+  it('renders the identical levelled BUILD label and detail (AH-0MXB1JDJH006S9YM AC3)', async () => {
+    const payload = planOnlyPayload();
+    payload.hangar.weaponLevels = [{ id: 'ricochet', level: 2 }];
+    const scene = await bootHangar({ payload });
+
+    // One shared model: the bought level is on the row and in the panel, and the
+    // gym formats nothing scene-locally.
+    const equip = scene
+      .getModel()
+      .equipOptions.find((row) => row.id === 'ricochet')!;
+    expect(equip.level).toBe(2);
+    expect(equip.label).toBe('BUILD Ricochet LV 2 — 45 min');
+
+    const rendered = scene.getRows().find((row) => row.key === 'equip:ricochet')!;
+    expect(rendered.label).toBe(equip.label);
+    expect(rendered.actionable).toBe(false);
+    expect(rendered.text.input).toBeNull();
+
+    expect(scene.getDetailFor('equip:ricochet')!.lines).toContain(
+      'Permanent level 2/5',
+    );
+  });
+
   it('renders the same BUILD heading and empty-state hint in the game and gym (AH-0MX95OM5F000I5HM)', async () => {
     // A fixture that owns exactly the equipped kit, so the shared BUILD section
     // is empty and both renders must show the same plain heading and hint — the

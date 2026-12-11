@@ -3355,8 +3355,12 @@ on the **right** as two complementary lists over all four equipment kinds
 only the items that will fly — the equipped hull and every equipped weapon,
 power-up and modifier — and the **`BUILD`** list holds exactly the
 owned-but-unequipped items of those same kinds, under the plain `BUILD`
-heading, each weapon row carrying its 50 % price and, when unaffordable, its
-shortfall. Every owned item appears in exactly one list and no item appears in
+heading, each weapon row carrying its 50 % price, when unaffordable its
+shortfall, and the plan's **current permanent level** inline
+(`BUILD Cluster Missile LV 1 — 80 min`, the `LOADOUT` rows' own `LV <n>`
+vocabulary, so a level-5 plan is distinguishable from a level-1 one before the
+player spends minerals to fit it — AH-0MXB1JDJH006S9YM). Every owned item appears
+in exactly one list and no item appears in
 both, so the screen never shows an unmarked row whose membership the player has
 to remember. Equipping moves a row from `BUILD` to `LOADOUT`; unequipping moves
 it back, and the hull's single slot still de-selects any previously equipped

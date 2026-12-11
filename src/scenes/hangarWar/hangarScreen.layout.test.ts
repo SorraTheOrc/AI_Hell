@@ -100,6 +100,24 @@ function veteranPayload(): HangarWarPayload {
   return payload;
 }
 
+/**
+ * Every weapon plan owned, none fitted, no salvage: the widest `BUILD` labels
+ * (`BUILD <name> LV <n> — <price> — NEED <shortfall>`), including the longest
+ * catalogue weapon name at the shared maximum level
+ * (AH-0MXB1JDJH006S9YM AC4 — the inline ` LV <n>` must still fit one line).
+ */
+function planOwnedBrokeEquipPayload(): HangarWarPayload {
+  const payload = brokeAuthoredPayload();
+  payload.hangar.unlockedWeapons = [];
+  payload.hangar.ownedPlans = {
+    weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+    powerUps: [],
+  };
+  payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
+  payload.hangar.weaponLevels = [{ id: 'cluster', level: 5 }];
+  return payload;
+}
+
 /** Whether two axis-aligned rects share any interior pixel. */
 function rectsOverlap(a: HangarScreenRect, b: HangarScreenRect): boolean {
   return (
@@ -179,9 +197,19 @@ describe('hangar framed three-column layout (AH-0MWW5JJLV000SK95)', () => {
   });
 
   it('fits every row label into its own column at the row font size', () => {
+    const equipPayload = planOwnedBrokeEquipPayload();
+    // The fixture really exercises the levelled equip rows, so the loop below
+    // is not vacuously green (AH-0MXB1JDJH006S9YM AC4).
+    const equipModel = buildHangarScreenModel(equipPayload);
+    expect(equipModel.equipOptions.length).toBeGreaterThan(0);
+    expect(equipModel.equipOptions.some((row) => row.state === 'unaffordable')).toBe(
+      true,
+    );
+
     const models = [
       buildHangarScreenModel(brokeAuthoredPayload()),
       buildHangarScreenModel(veteranPayload()),
+      equipModel,
     ];
     for (const model of models) {
       const rows = [

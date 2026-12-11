@@ -2264,6 +2264,25 @@ describe('HangarScene', () => {
     );
   });
 
+  it('shows the bought plan level on a BUILD weapon row and its detail (AH-0MXB1JDJH006S9YM)', async () => {
+    const payload = clonePayload(TWO_WEAPON_PAYLOAD);
+    payload.hangar.bankedMinerals = 1_000;
+    payload.hangar.weaponLevels = [{ id: 'ricochet', level: 3 }];
+    const scene = await bootHangar({ payload, storage: null });
+
+    // The right-hand BUILD row names the current permanent level beside its
+    // per-sortie price, in the same `LV <n>` vocabulary as the LOADOUT rows.
+    const row = rowFor(scene, 'equip:ricochet');
+    expect(row.label).toBe('BUILD Ricochet LV 3 — 45 min');
+    expect(row.actionable).toBe(true);
+
+    // The centre detail panel mirrors the row's level (AC2).
+    expect(scene.focusRow('equip:ricochet')).toBe(true);
+    expect(scene.getDetail().lines).toContain(
+      `Permanent level 3/${MAX_PERMANENT_LEVEL}`,
+    );
+  });
+
   it('toggles the permanent modifier on the deployment loadout', async () => {
     const storage = memoryStorage(MODIFIER_PAYLOAD);
     const scene = await bootHangar({ storage });

@@ -231,6 +231,30 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     );
   });
 
+  it('describes a BUILD equip row with its bought level, price and state (AH-0MXB1JDJH006S9YM)', () => {
+    const payload = basePayload();
+    // Plan-owned but not fitted: the row lives in the right-hand BUILD list.
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.ownedPlans = { weapons: ['wave_laser'], powerUps: [] };
+    payload.hangar.weaponLevels = [{ id: 'wave_laser', level: 4 }];
+    payload.hangar.bankedMinerals = 1_000;
+    payload.hangar.bankedCores = 0;
+    const model = buildHangarScreenModel(payload);
+
+    const row = model.equipOptions.find((option) => option.id === 'wave_laser');
+    expect(row, 'the plan-owned unbuilt weapon is a BUILD row').toBeDefined();
+
+    const detail = buildHangarDetail(model, row!.key);
+    const text = detail.lines.join('\n');
+    expect(detail.heading).toBe('Wave Laser');
+    expect(text).toContain(entryFor('wave_laser').description);
+    // The same model field the row label uses, in the LOADOUT wording, so the
+    // panel can never disagree with the row it describes (AC2).
+    expect(detail.lines).toContain(`Permanent level 4/${MAX_PERMANENT_LEVEL}`);
+    expect(text).toContain(`Per-sortie price: ${row!.priceLabel}`);
+    expect(text).toContain('State: EQUIPPABLE');
+  });
+
   it('adds the purchase-side next-level delta to a weapon unlock row', () => {
     const payload = basePayload();
     payload.hangar.unlockedWeapons = ['spread'];

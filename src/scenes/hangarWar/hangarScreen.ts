@@ -25,9 +25,12 @@
  *   AH-0MX2GVWG600317PY). The deployment selector's `LOADOUT` weapon rows, the
  *   surface where a weapon is toggled in and out of the next deployment, carry
  *   the weapon's **current** permanent level (`LOADOUT Spread LV 1 —
- *   EQUIPPED`); both surfaces read the one economy lookup
- *   (`currentUpgradeLevel`), never a second copy. The price, cap and
- *   affordability verdicts are the economy's own pure upgrade rule
+ *   EQUIPPED`); the right-hand `BUILD` list's plan-owned weapon rows carry the
+ *   same bought level beside their per-sortie price (`BUILD Cluster Missile LV
+ *   1 — 80 min`, AH-0MXB1JDJH006S9YM); both surfaces read the one economy
+ *   lookup (`currentUpgradeLevel`), never a second copy, and their centre
+ *   detail lines state the identical `Permanent level <n>/<max>`. The price,
+ *   cap and affordability verdicts are the economy's own pure upgrade rule
  *   (`costToUpgrade`/`buyUpgrade`, parent AH-0MWHW4ALS0039JFU — this item
  *   AH-0MWI5AK1E008HDHH); every non-upgradeable row (a hull, a modifier, a consumable, a field-pickup-only
  *   kind, and any row the fleet does not own) renders byte-identically to
@@ -470,6 +473,14 @@ export interface HangarEquipOption {
    * otherwise, so a disabled row explains exactly what is missing.
    */
   shortfallLabel: string | null;
+  /**
+   * The weapon plan's **current** permanent level — the level the player has
+   * already bought for it. Read from the one economy lookup
+   * (`currentUpgradeLevel(hangarPermanentLevels(hangar), id)`), never
+   * re-derived here, and never `0` for a shipped plan (the lookup floors an
+   * unupgraded kind at the base level `1`) — AH-0MXB1JDJH006S9YM.
+   */
+  level: number;
   /** Full row text as rendered. */
   label: string;
   /** True only when the weapon can actually be built and fitted now. */
@@ -1470,6 +1481,9 @@ export function buildHangarEquipOptions(
     ?? buildHangarDeployment(payload, { catalogue });
   const admitted = new Set(admittedDeploymentDropIds(resolved));
   const selected = new Set(payload.hangar.activeLoadout.startingWeapons);
+  // One economy lookup for every row's permanent level, never a screen-side
+  // copy (the `LOADOUT` rows read the same helper — AH-0MX2GVWG600317PY).
+  const levels = hangarPermanentLevels(payload.hangar);
   const options: HangarEquipOption[] = [];
   for (const entry of catalogue) {
     if (entry.kind !== 'weapon') continue;
@@ -1501,6 +1515,10 @@ export function buildHangarEquipOptions(
         : formatHangarPrice(price);
     const shortfallLabel =
       state === 'unaffordable' ? formatShortfall(check.shortfall) : null;
+    // The plan's bought level, shown inline in the row so a level-5 plan is
+    // distinguishable from a level-1 one before the player spends minerals to
+    // fit it (AH-0MXB1JDJH006S9YM).
+    const level = currentUpgradeLevel(levels, entry.id);
     const suffix =
       state === 'slots-full'
         ? ' — BLOCKED (SLOTS FULL)'
@@ -1516,7 +1534,12 @@ export function buildHangarEquipOptions(
       state,
       priceLabel,
       shortfallLabel,
-      label: `BUILD ${entry.name}${suffix}`,
+      level,
+      // The level sits inline (`<name> LV <n>`) in the same vocabulary as the
+      // `LOADOUT` rows, so the row still fits one line in the 51-character
+      // selector column (AH-0MXB1JDJH006S9YM, layout invariant pinned by
+      // `hangarScreen.layout.test.ts`).
+      label: `BUILD ${entry.name} LV ${level}${suffix}`,
       actionable: state === 'equippable',
     });
   }
@@ -2321,6 +2344,10 @@ export function buildHangarDetailMap(
   for (const option of rows.equipOptions) {
     const entry = findHangarEntry(option.id, catalogue);
     const lines = entry !== null ? [entry.description] : [];
+    // The plan's current permanent level, from the same model field the row
+    // label uses, in the wording the `LOADOUT` weapon detail already carries
+    // (AH-0MXB1JDJH006S9YM AC2) — the panel can never disagree with its row.
+    lines.push(`Permanent level ${option.level}/${MAX_PERMANENT_LEVEL}`);
     lines.push(`Per-sortie price: ${option.priceLabel}`);
     if (option.shortfallLabel !== null) {
       lines.push(`Missing: ${option.shortfallLabel}`);
