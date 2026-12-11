@@ -33,6 +33,20 @@ import {
   type BatchedRunSummary,
 } from './index';
 
+/**
+ * Per-test timing budget for the real campaign batch run below
+ * (AH-0MXHV4JAB004G48D, following AH-0MXHLKWLI007VJ9G).
+ *
+ * The AC2 test runs a 6,000-tick campaign batch through the shared wave/level
+ * sequencer, which is seconds of real simulation — Vitest's 5 s default turned
+ * shared-host contention into a red full-suite gate with no assertion failure
+ * (`Test timed out in 5000ms`). The budget is a load-robust bound, not a
+ * wall-clock claim, and matches the 120 s campaign budget in `engine.test.ts`
+ * (AH-0MXHLKWLI007VJ9G); the pure serialisation/hashing tests in this file keep
+ * the tight default.
+ */
+const CAMPAIGN_RUN_TIMEOUT_MS = 120_000;
+
 describe('stableStringify', () => {
   it('recursively sorts object keys so serialisation is byte-stable', () => {
     const a = { b: 1, a: { d: 2, c: [3, { f: 4, e: 5 }] } };
@@ -152,7 +166,7 @@ describe('buildBalanceReport (AH-0MV81YY2T0069W19: versioned, deterministic)', (
     expect(JSON.parse(serialiseReport(human)).config.campaign).toBeUndefined();
   });
 
-  it('reports populated campaign and empty skirmish distributions (AC2)', () => {
+  it('reports populated campaign and empty skirmish distributions (AC2)', { timeout: CAMPAIGN_RUN_TIMEOUT_MS }, () => {
     // The two batch modes have deliberately distinct report shapes: the
     // campaign default carries real progression evidence, while the explicit
     // skirmish opt-out keeps the historic zero wave/level distributions.

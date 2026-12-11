@@ -16,10 +16,14 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
  * runs every seed against the arena. Vitest's 5 s default is a budget for
  * unit-scale tests, not for these; on a loaded shared host the campaign test
  * measured 5.5–6.5 s and failed on the timeout rather than on an assertion
- * (AH-0MVPJETJF009E0S8, AH-0MVR8QM89004OQZQ). 30 s keeps ~5x headroom over the
- * observed worst case while still failing a genuine hang.
+ * (AH-0MVPJETJF009E0S8, AH-0MVR8QM89004OQZQ). 120 s is the load-robust bound
+ * shared with the campaign tests in `engine.test.ts` (AH-0MXHLKWLI007VJ9G): at
+ * load average ~48 on 16 cores the 30 s bound this file previously carried was
+ * exceeded with no assertion failure (AH-0MXIKSAQC005Z5CD), because a 100-game
+ * sweep and an 18 000-tick campaign take many times longer when dozens of agent
+ * suites compete. The budget still fails a genuine hang.
  */
-vi.setConfig({ testTimeout: 30000 });
+vi.setConfig({ testTimeout: 120000 });
 
 import { runEvaluation } from './engine';
 import { resetConfigStore, seedConfigStore } from '../../core/configStore';

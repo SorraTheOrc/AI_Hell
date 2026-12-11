@@ -392,6 +392,60 @@ of wall clock when run on its own. File-level budget `30_000`: the traversal's
 own bounds (`STEP_FRAMES`, the `until` helper) remain the behavioural contract,
 so the budget only stops a *slow* run being reported as a hang.
 
+### Per-test campaign budgets in `src/ai/eval`
+
+A suite whose tests are *mixed* — cheap pure assertions next to one or two real
+campaign runs — declares the budget **per test** instead of per file, so the
+pure tests keep the tight 5 s default:
+
+```ts
+it('extracts non-zero campaign statistics', { timeout: CAMPAIGN_RUN_TIMEOUT_MS }, () => {
+```
+
+The campaign budget is `120_000` (the `engine.test.ts` campaign precedent,
+AH-0MXHLKWLI007VJ9G) and carries an inline rationale comment saying it is a
+load-robust *bound*, never a wall-clock claim. Current inventory (sweep
+AH-0MXHV4JAB004G48D, which closed the two load-induced `Test timed out in
+5000ms` reds in `balanceStats` and `humanStats` and budgeted the sibling
+campaign suites):
+
+| File | Heavy test | Work | Budget |
+|---|---|---|---|
+| `balanceStats.test.ts` | AC3 campaign statistics | 6,000 ticks, `campaign: true` | 120 s |
+| `humanStats.test.ts` | AC4 bot/human comparability | 6,000 ticks, `campaign: true` | 120 s |
+| `report.test.ts` | AC2 campaign vs skirmish shapes | 6,000 ticks campaign + 600 skirmish | 120 s |
+| `arenaMineralKillDrops.test.ts` | seeded-field sealed cap | 6,000 ticks | 120 s |
+| `ringTiming.test.ts` | real-arena evidence runs | up to 18,000 ticks | 300 s (`REAL_ARENA_TIMEOUT_MS`, AH-0MW0M42H1003J8HW) |
+
+`experienceTargets.test.ts` needs none: its `ticks: 18_000` / `campaign: true`
+values are *baseline provenance metadata* on a fixture, and no test in that file
+drives an arena.
+
+`experienceTargets.test.ts` needs none: its `ticks: 18_000` / `campaign: true`
+values are *baseline provenance metadata* on a fixture, and no test in that file
+drives an arena.
+
+### Load-robust budgets outside the campaign suites
+
+The same reasoning applies to any test whose assertions are seconds of real
+computation, wherever it lives. These were the remaining unbudgeted
+heavy-simulation reds of the 2026-12-11 saturated-host window
+(AH-0MXHV4JAB004G48D follow-up), each failing with `Test timed out in …ms` and no
+assertion message while the 16-core host ran at load average 30–48:
+
+| File | Heavy test / scope | Budget |
+|---|---|---|
+| `src/ai/eval/arena.test.ts` | four 600-tick per-level campaign runs + full record-stream stringify (file budget) | 120 s (was 30 s, AH-0MXIKPYDC0012AA5) |
+| `src/ai/eval/cli.test.ts` | 18,000-tick campaign batch + 100-game sweep (file budget) | 120 s (was 30 s, AH-0MXIKSAQC005Z5CD) |
+| `src/ai/framework/competent/competentBot.integration.test.ts` | 32-seed objective sweep: 64 closed-loop micro-simulations (per test) | 120 s (AH-0MXI26XNZ0046SLA) |
+| `src/scenes/hangarWarCaptureVerification.test.ts` | Phaser boot + shipped `hex-r1-3` victory harness (file budget) | 120 s (AH-0MXIKST2H00792FY) |
+| `src/telemetry/devStreamProtocol.test.ts` | ~302 MiB backlog tiled into bounded windows (per test) | 120 s, was 15 s (AH-0MXIKTDK3005H162) |
+
+A budget raised this far is still a *bound*: at 5–10x headroom over an idle
+measurement it fails a genuine hang, and the anti-pattern stays the same — never
+lower it to "make the suite fast", never shrink the work the test is asserting,
+and never raise the global default.
+
 ### Subprocess-spawn tests
 
 The same reasoning applies to tests whose work is a **real child process**

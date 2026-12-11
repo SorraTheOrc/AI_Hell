@@ -75,6 +75,16 @@ function aggregate(overrides: Partial<BalanceAggregate> = {}): BalanceAggregate 
   };
 }
 
+/**
+ * Baseline provenance for the derived-targets fixture.
+ *
+ * `ticks: 18_000` / `campaign: true` are *metadata* copied from the baseline
+ * run that would produce these aggregates — no test in this file drives an
+ * arena. Every aggregate here is a synthetic `distribution` fixture, so the
+ * suite stays well inside Vitest's 5 s default and deliberately declares no
+ * timing budget (the campaign-driving eval suites that do are listed in
+ * `docs/dev/test-suite-timing.md`; sweep AH-0MXHV4JAB004G48D).
+ */
 const BOT_SOURCE: ExperienceBaselineSource = {
   kind: 'bot-baseline',
   policy: 'competent',

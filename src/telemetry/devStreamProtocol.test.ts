@@ -495,6 +495,21 @@ describe('nextPartRange — bounded windows for a large backlog (AH-0MWDGPYDW006
   /** One window's record ceiling. */
   const WINDOW_RECORDS = 4096;
 
+  /**
+   * Per-test budget for the ~302 MiB backlog contract test below
+   * (AH-0MXIKTDK3005H162).
+   *
+   * The test asserts the *shape* of the streamed windows, not wall-clock speed:
+   * it materialises 384k lines (~302 MiB) and tiles them into ~150 bounded
+   * joins, so its runtime is pure allocation and join cost. That is seconds on
+   * an idle host and outgrew the original 15 s cap on a saturated one
+   * (`Test timed out in 15000ms`, no assertion failure). 120 s is a load-robust
+   * bound with the same headroom reasoning as the eval campaign budgets
+   * (AH-0MXHLKWLI007VJ9G) and matches them, while every other test in this file
+   * keeps the tight 5 s default.
+   */
+  const HEAVY_BACKLOG_TIMEOUT_MS = 120_000;
+
   /** A pending range of `count` NDJSON lines of exactly `bytes` ASCII chars. */
   function backlog(count: number, bytes: number): string[] {
     const lines: string[] = [];
@@ -569,8 +584,13 @@ describe('nextPartRange — bounded windows for a large backlog (AH-0MWDGPYDW006
     },
     // Heavy by design: it materialises a ~302 MiB backlog as 384k lines and
     // tiles it into ~150 bounded windows, so the default 5 s test timeout is
-    // too tight for a legitimately long contract test.
-    15_000,
+    // too tight for a legitimately long contract test. The allocation alone is
+    // seconds of work, and under host contention it outgrew the original 15 s
+    // cap as well (AH-0MXHI8X1A009Y1NI, then AH-0MXIKTDK3005H162 with
+    // `Test timed out in 15000ms` on a loaded 16-core host), so the budget is a
+    // load-robust bound rather than a tuned timing: it never widens the cheap
+    // window-shape tests above, and it still fails a genuine hang.
+    HEAVY_BACKLOG_TIMEOUT_MS,
   );
 
   it('cuts a window at the record ceiling even when the bytes are slack', () => {

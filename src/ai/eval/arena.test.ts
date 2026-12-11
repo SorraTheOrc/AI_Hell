@@ -20,11 +20,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * record stream. Under a saturated shared host that drifts past Vitest's 5 s
  * default and fails on the timeout rather than on an assertion
  * (`Test timed out in 5000ms`, AH-0MVSGJ5N6005U7P6 — the eval-arena member of
- * the environmental-saturation flake family AH-0MVSBEIVK003XAFB). 30 s keeps
- * ~5x headroom over the observed worst case while still failing a genuine
- * hang; the assertion work is unchanged.
+ * the environmental-saturation flake family AH-0MVSBEIVK003XAFB). 120 s keeps
+ * the same load-robust headroom as the campaign budgets in `engine.test.ts`
+ * (AH-0MXHLKWLI007VJ9G): the 30 s bound this file used to carry was exceeded
+ * with no assertion failure once the shared host ran at load average ~48 on 16
+ * cores (AH-0MXIKPYDC0012AA5), because the same four simulations take many
+ * times longer when dozens of agent suites compete. The budget still fails a
+ * genuine hang and the assertion work is unchanged.
  */
-vi.setConfig({ testTimeout: 30000 });
+vi.setConfig({ testTimeout: 120000 });
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';

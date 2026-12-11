@@ -39,6 +39,19 @@ import {
   type TelemetryRecord,
 } from './types';
 
+/**
+ * Per-test timing budget for the real bot campaign run below
+ * (AH-0MXHV4JAB004G48D, following AH-0MXHLKWLI007VJ9G).
+ *
+ * The AC4 test's only heavy step is a 6,000-tick campaign run through the
+ * shared wave/level sequencer — seconds of real simulation against Vitest's 5 s
+ * default, which turned shared-host contention into a red full-suite gate with
+ * no assertion failure (`Test timed out in 5000ms`). The budget is a load-robust
+ * bound, not a wall-clock claim, and matches the 120 s campaign budget in
+ * `engine.test.ts` (AH-0MXHLKWLI007VJ9G).
+ */
+const CAMPAIGN_RUN_TIMEOUT_MS = 120_000;
+
 /** Builds a synthetic human record stream (one or more runs). */
 function syntheticRecording(runs: number): readonly TelemetryRecord[] {
   const event = (
@@ -233,7 +246,7 @@ describe('cross-path equivalence with the bot batch path (no divergent copy)', (
     expect(human.aggregate).toEqual(aggregateBalanceStats(botPathStats));
   });
 
-  it('makes bot and human campaign runs directly comparable (AC4)', () => {
+  it('makes bot and human campaign runs directly comparable (AC4)', { timeout: CAMPAIGN_RUN_TIMEOUT_MS }, () => {
     // The bot batch's campaign path (the batch default) plays the shipped
     // campaign through the shared sequencer…
     const bot = runArena(createCompetentBotBrain(), {
