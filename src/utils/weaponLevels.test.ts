@@ -54,7 +54,14 @@ import {
   OPTIONS_MAX_PODS,
   type WeaponId,
 } from './weapons';
-import { beatPeriodMs, beatSubdivisionMs, createBeatClock, isOnGrid } from './beat';
+import {
+  DEFAULT_BPM,
+  SIXTEENTH_NOTE_SUBDIVISIONS,
+  beatPeriodMs,
+  beatSubdivisionMs,
+  createBeatClock,
+  isOnGrid,
+} from './beat';
 import { WEAPON_STRENGTH_BUDGET, weaponStrength } from './weaponStrength';
 import { GAME_WIDTH } from '../core/constants';
 
@@ -1617,6 +1624,83 @@ describe('canonical fixture and documented ledger', () => {
         resolveWeaponPattern('not_a_weapon' as WeaponId, 0),
       ).toThrow(/Unknown weapon/);
     });
+  });
+});
+
+// ── Lattice step invariance (AH-0MXHFKX2A007EH17) ──────────────────
+
+/**
+ * The parent invariant (AH-0MXEI2YRQ0040YY1, AC1): **a level changes onsets,
+ * never the step.** An upgrade may add beats to the rhythm the weapon already
+ * plays; it may never shorten the interval between steps.
+ *
+ * These guards sweep the **whole catalogue over the whole level range** (level
+ * 0 through every rung threshold, a margin beyond saturation and the far
+ * plateau), so a level-dependent `stepMs` cannot land silently. The authored
+ * data path rejects one too — see `src/core/weaponLevelsSchema.ts` — and the
+ * frozen-snapshot pin is extended in `src/data/weaponLevelsParity.test.ts`.
+ */
+describe('lattice step invariance (AH-0MXHFKX2A007EH17)', () => {
+  /** Levels beyond the top rung at which the plateau is sampled. */
+  const LEVELS_BEYOND_SATURATION = [100, 500] as const;
+
+  /** The highest `minLevel` at which any authored rung activates. */
+  const SATURATION_LEVEL = Math.max(
+    ...WEAPON_IDS.map((weaponId) => {
+      const ladder = WEAPON_EUCLIDEAN_LADDERS[weaponId];
+      return ladder[ladder.length - 1].minLevel;
+    }),
+  );
+
+  /** Every level 0..saturation, a margin beyond it, then the far plateau. */
+  const ALL_LEVELS = [
+    ...Array.from({ length: SATURATION_LEVEL + 1 }, (_, level) => level),
+    ...Array.from(
+      { length: 11 },
+      (_, index) => SATURATION_LEVEL + 1 + index,
+    ),
+    ...LEVELS_BEYOND_SATURATION,
+  ];
+
+  /** The authored data, read from the committed JSON (no `?raw` bundle). */
+  const AUTHORED_LADDERS = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, '../data/weapon-levels.json'),
+      'utf8',
+    ),
+  ) as Record<string, Array<Record<string, unknown>>>;
+
+  test('the resolved step is the shared 16th-note lattice step at every level', () => {
+    const expectedStepMs =
+      beatPeriodMs(DEFAULT_BPM) / SIXTEENTH_NOTE_SUBDIVISIONS;
+    // The exported constant **is** that lattice step (187.5 ms at 80 BPM).
+    expect(SIXTEENTH_NOTE_STEP_MS).toBeCloseTo(expectedStepMs, 9);
+    // The sweep has to reach real upgrade rungs, or it proves nothing.
+    expect(SATURATION_LEVEL).toBeGreaterThan(0);
+
+    for (const weaponId of WEAPON_IDS) {
+      for (const level of ALL_LEVELS) {
+        const { stepMs } = resolveWeaponPattern(weaponId, level);
+        const where = `${weaponId} @ level ${level}`;
+        expect(stepMs, where).toBe(SIXTEENTH_NOTE_STEP_MS);
+        expect(stepMs, where).toBeCloseTo(expectedStepMs, 9);
+      }
+    }
+  });
+
+  test('every authored rung carries exactly k, n and rotation — no step override', () => {
+    expect(Object.keys(AUTHORED_LADDERS).sort()).toStrictEqual(
+      [...WEAPON_IDS].sort(),
+    );
+    for (const weaponId of WEAPON_IDS) {
+      const rungs = AUTHORED_LADDERS[weaponId];
+      expect(Array.isArray(rungs), weaponId).toBe(true);
+      rungs.forEach((rung, index) => {
+        expect(Object.keys(rung).sort(), `${weaponId}[${index}]`).toStrictEqual(
+          ['k', 'n', 'rotation'],
+        );
+      });
+    }
   });
 });
 

@@ -541,6 +541,12 @@ export function quantiseFireRateMs(
  * `k`, `n` and `rotation` are whole numbers of steps; `stepMs` is the step
  * duration in milliseconds. Patterns carry no RNG or wall-clock input, so the
  * same `(weapon, level)` always resolves the same rhythm.
+ *
+ * **Level invariant:** a level changes onsets, never the step. `k`, `n` and
+ * `rotation` are the only level levers — `stepMs` is the shared 16th-note
+ * lattice step for every weapon at every level (scaled only by the live
+ * tempo), so a weapon upgrade adds beats to the rhythm it already plays and
+ * never speeds it up (AH-0MXHFKX2A007EH17).
  */
 export interface EuclideanPattern {
   /** Onsets per tile (`1 <= k <= n`). */
@@ -1223,6 +1229,14 @@ export function resetWeaponLevelsToBundled(): WeaponLevelsLoadReport {
  * Onsets per minute are **monotonic non-decreasing** in level for every
  * weapon because rung densities never decrease and thresholds are derived
  * from the monotonic `fireRate` curve.
+ *
+ * **Level invariant:** a level changes onsets, never the step. Every resolved
+ * pattern carries the shared 16th-note lattice step
+ * ({@link SIXTEENTH_NOTE_STEP_MS}, 187.5 ms at 80 BPM) whatever the weapon and
+ * whatever the level, so no level can make a weapon fire on a shorter
+ * interval; only the onset pattern changes
+ * (`src/utils/weaponLevels.test.ts` sweeps the whole catalogue and level range,
+ * and the authored-data parsers reject a `stepMs` override).
  *
  * @param weaponId - The weapon to resolve (must be in the catalogue).
  * @param level - The weapon's level (0 = un-upgraded; negative/fractional
