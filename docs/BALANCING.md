@@ -1552,8 +1552,12 @@ entry is **grant-only** until a designer authors a row in
 price ladder (AH-0MWWMIKCA0068VOT) gives the eleven formerly grant-only ids an
 authored `minRing` and price, so **every** non-excluded weapon is now
 purchasable and the three authored weapon-evolution pairings become reachable:
-`options`, `mortar` and `arc` are the ring-2 halves, so each curated fusion
-opens in **ring 2** (with `OWNED_EVOLUTION_MIN_LEVEL` unchanged at 2).
+`options`, `mortar` and `arc` are the ring-2 halves, so each fusion's own
+unlock row (`EVOLUTION_UNLOCK_ECONOMY`) is **buyable** in ring 2 once both
+halves are owned at `EVOLUTION_MIN_HALF_LEVEL` — a fusion is bought, never
+switched on by owning its halves, and a purchase is recorded in
+`hangar.unlockedEvolutions` (AH-0MX4WTJVP009TPT5) — with
+`OWNED_EVOLUTION_MIN_LEVEL` unchanged at 2.
 
 The `weight` column is **derived, never authored**:
 `purchaseWeight(price) = minerals + cores × CORE_MINERAL_EQUIVALENT`, with

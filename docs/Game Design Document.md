@@ -1314,12 +1314,14 @@ on entry (AH-0MUJM746P000QAEO).
 > the hangar's price ladder sells both halves of every pairing, with the three
 > ring-2 halves `options`, `mortar` and `arc` purchasable from the unlock tree
 > once the fleet reaches ring 2 (and the ring-1 halves `spread`, `ricochet` and
-> `cluster` purchasable at ring 1). A fleet that buys both halves and raises
-> them to the owned tier therefore fuses them in a real run, with
-> `OWNED_EVOLUTION_MIN_LEVEL` **unchanged at 2** — a purchase arms the weapon at
-> level 1, and one buy-to-upgrade (or a hold-full level) reaches level 2. The
-> field tier still fires from any in-run overlap, so the pairings are reachable
-> on both paths; the price ladder and its derivation live in
+> `cluster` purchasable at ring 1). Buying both halves and raising them to the
+> owned tier is the **prerequisite** for the fusion, not the fusion itself:
+> each pairing is its own purchased unlock (next note), so owning the halves
+> only makes that row buyable, with `OWNED_EVOLUTION_MIN_LEVEL` **unchanged at 2**
+> — a purchase arms the weapon at level 1, and one buy-to-upgrade (or a
+> hold-full level) reaches level 2. Once the evolution is bought, the field
+> tier fires from any in-run overlap and the owned tier persists, so both tiers
+> are reachable; the price ladder and its derivation live in
 > `src/data/hangarCatalogue.ts` and `docs/BALANCING.md`.
 >
 > **An evolution must be bought before it can fuse (AH-0MX4WTJVP009TPT5).**

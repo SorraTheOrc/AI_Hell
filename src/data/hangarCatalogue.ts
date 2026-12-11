@@ -669,6 +669,8 @@ export interface WeaponUnlockEconomyRow {
  * already expresses the posture. Promotion is therefore an explicit authored
  * decision, never a derivation: adding a CSV row makes a weapon *ownable*, but
  * it is never *sellable* until a designer authors an economy row here.
+ * (Weapon-evolution fusions are not rows in this table — the halves are; the
+ * fusion itself is its own purchased unlock in `EVOLUTION_UNLOCK_ECONOMY`.)
  *
  * Prices are authored deliberately, never derived from shipped tuning:
  * `src/utils/weapons.ts` rules that out ("Baselines are frozen history — they
@@ -683,9 +685,13 @@ export interface WeaponUnlockEconomyRow {
  * with the producer-approved price ladder of AH-0MWWGFDE1001FW4J
  * (AH-0MWWMIKCA0068VOT), so no visible tree entry is left without a purchase
  * path. Promoting the three **evolution halves** (`arc`, `mortar`,
- * `options`) is what finally makes the authored owned-tier fusions
- * (`src/utils/weaponEvolutions.ts`) reachable; all three sit at ring 2, so
- * each fusion opens in ring 2. `cannon` stays excluded (see
+ * `options`) is what finally makes the authored fusions
+ * (`src/utils/weaponEvolutions.ts`) reachable: all three sit at ring 2, so
+ * each fusion's own unlock row (`EVOLUTION_UNLOCK_ECONOMY`) becomes eligible
+ * in ring 2 once both halves are owned at `EVOLUTION_MIN_HALF_LEVEL`. Selling
+ * a half never switches a fusion on by itself — the fusion is bought, and a
+ * purchase is recorded in `hangar.unlockedEvolutions` (AH-0MX4WTJVP009TPT5).
+ * `cannon` stays excluded (see
  * {@link HANGAR_EXCLUDED_WEAPON_IDS}), so it never gets a row.
  *
  * Three of the four original prices are unchanged byte-for-byte; `spread` was
@@ -716,8 +722,11 @@ export const WEAPON_UNLOCK_ECONOMY: Readonly<
   rapid: { price: { minerals: 110, cores: 2 }, minRing: 1 },
   heavy_slug: { price: { minerals: 150, cores: 2 }, minRing: 1 },
   // ring 2 — each at or above the `magnet` (400) ring-2 anchor. `options`,
-  // `mortar` and `arc` are the evolution halves that switch the three authored
-  // owned-tier fusions on (producer Q3 = a; `OWNED_EVOLUTION_MIN_LEVEL` = 2).
+  // `mortar` and `arc` are the ring-2 evolution halves: selling them makes
+  // each authored fusion **buyable** (`EVOLUTION_UNLOCK_ECONOMY`), never
+  // switched on — the fusion is its own purchased unlock, recorded in
+  // `hangar.unlockedEvolutions` once both halves reach
+  // `EVOLUTION_MIN_HALF_LEVEL` (AH-0MX4WTJVP009TPT5).
   options: { price: { minerals: 200, cores: 2 }, minRing: 2 },
   broadside: { price: { minerals: 210, cores: 2 }, minRing: 2 },
   mortar: { price: { minerals: 220, cores: 2 }, minRing: 2 },

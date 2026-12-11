@@ -145,3 +145,49 @@ describe('the weaponEvolutions module header describes reachable, not dead, fusi
     expect(header).toMatch(/hangar|purchase/i);
   });
 });
+
+/**
+ * Selling the halves makes a fusion **buyable**, never switched on: the
+ * resolver fuses only a pairing whose own row was purchased
+ * (`hangar.unlockedEvolutions`, AH-0MX4WTJVP009TPT5), so a surface that
+ * promises a half-pair fuses on its own contradicts the shipped gate and
+ * sends a player looking for a fusion the resolver answers with
+ * `not-purchased`.
+ *
+ * The ladder paragraph is the one place each document explains *why* the
+ * halves matter, so it is where the promise can go stale: this guard requires
+ * every surface to name the purchased-evolution state and forbids the
+ * auto-fuse wording this item shipped before the supersession
+ * (AH-0MWWGFDE1001FW4J AC7, audit rejection 2026-12-05).
+ */
+describe('the ladder docs sell the fusions instead of switching them on (AH-0MWWGFDE1001FW4J AC7)', () => {
+  const CATALOGUE = read('src/data/hangarCatalogue.ts');
+
+  const SURFACES: ReadonlyArray<readonly [string, string]> = [
+    ['README.md', README],
+    ['docs/BALANCING.md', BALANCING],
+    ['docs/Game Design Document.md', GDD],
+    ['src/data/hangarCatalogue.ts', CATALOGUE],
+  ];
+
+  it.each(SURFACES)('%s names the purchased-evolution state', (_label, doc) => {
+    expect(doc).toContain('unlockedEvolutions');
+  });
+
+  it.each(SURFACES)('%s never claims a half-pair fuses without buying it', (_label, doc) => {
+    // The three stale phrasings this item shipped before AH-0MX4WTJVP009TPT5.
+    expect(doc).not.toMatch(/purchased-and-upgraded pair now fuses/i);
+    expect(doc).not.toMatch(/therefore fuses them in a real run/i);
+    expect(doc).not.toMatch(
+      /halves that switch the (?:three )?(?:authored )?(?:owned-tier )?fusions on/i,
+    );
+  });
+
+  it.each([
+    ['README.md', README],
+    ['docs/BALANCING.md', BALANCING],
+  ])('%s states the halves only make the fusion buyable', (_label, doc) => {
+    expect(doc).toMatch(/buyable/i);
+    expect(doc).toMatch(/EVOLUTION_MIN_HALF_LEVEL/);
+  });
+});
