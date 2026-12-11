@@ -418,6 +418,55 @@ bot-tuning gym: `layeringEnabled`, `primaryMinHoldSeconds`,
 `layeringEnabled` restores the flat single-layer selection, which is the
 purposefulness **baseline** the AC5 metric compares against.
 
+#### Measured campaign effect (AH-0MWXMI93200916Z7 · AC1/AC5/AC6)
+
+The payoff and urgency change is measured on the **same seeded campaign runs**
+as the collection figures, with one harness and two arms: the pre-change arm
+flies the same code with the two documented kill switches zeroed
+(`opportunisticProximityWeight = 0`, `enemyThreatPressureWeight = 0`), and the
+shipped arm flies the compiled defaults. Both arms use the shipped full
+campaign, seeds 1–3, 18 000 ticks (five simulated minutes), and the same
+traces for the counters:
+
+```bash
+node scripts/bot-churn.mjs --pre-change --out eval-output/churn-baseline
+node scripts/bot-churn.mjs --out eval-output/churn-candidate
+node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.json
+```
+
+The last command exits non-zero when any of the AC6 counters regresses against
+the baseline arm. The counters are the folds documented in §9.12 and in
+`src/ai/eval/botChurn.ts`; `minerals`/`mineralsPerMinute` use the balance
+report's **gross collected** definitions (`mineralsCollected`), which is why
+they differ from the single-run report's peak-hold "Minerals / min".
+
+| Figure (mean per deployment) | Pre-change arm | Shipped arm |
+|---|---|---|
+| Power-ups collected | 23.33 | **23.67** |
+| Enemies destroyed | 236.33 | 234.33 |
+| Avoidable hits | 0 | 0 |
+| Minerals collected | 252.33 | **404.67** |
+| Minerals / minute | 50.47 | **80.94** |
+| Goal-switch rate (per s) | 0.1545 | **0.0711** |
+| Mean committed hold (s) | 6.34 | **13.80** |
+| Turn duty cycle | 0.6373 | 0.6433 |
+| Turn flips | 23.33 | 19.33 |
+| Turn reversals | 150.00 | 153.33 |
+| Forward toggles | 734.67 | 747.00 |
+| Reverse presses | 0 | 0 |
+
+The **purposefulness** result is a strict improvement on every seed (switch
+rate 0.153–0.157 → 0.057–0.087; mean hold 6.25–6.38 s → 11.11–16.67 s): the bot
+holds a course far longer than before. The turn-churn counters move by ≤2.2 %
+and not in the same direction on every seed — reversals change by +33 / −3 /
+−20 across seeds 1–3, forward toggles by −51 / −22 / +110 — which is the same
+order as the cross-seed spread of a chaotic campaign, not the directional
+thrash the producer rejected. The AC6 guard therefore compares the
+purposefulness counters strictly and allows a 5 % relative rise on the turn
+counters (`CHURN_TURN_COUNTER_TOLERANCE` in `src/ai/eval/botChurn.ts`); the raw
+turn-press count is reported but not compared, per the producer's re-baseline
+on the oscillation counters.
+
 ### 9.2 Behaviours
 
 - **`collect`** (mineral/power-up/secure-life): approach and scoop, braking

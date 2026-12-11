@@ -35,6 +35,19 @@ describe('Bot framework is documented (AH-0MUY08WKB002N1N6)', () => {
     expect(tuning).not.toMatch(/wallMargin/i);
   });
 
+  it('documents the measured opportunistic-collection effect and its harness (AH-0MWXMI93200916Z7)', () => {
+    expect(doc).toContain(
+      '#### Measured campaign effect (AH-0MWXMI93200916Z7 · AC1/AC5/AC6)',
+    );
+    expect(doc).toContain('node scripts/bot-churn.mjs --pre-change');
+    expect(doc).toContain('node scripts/bot-churn.mjs --compare');
+    expect(doc).toContain('CHURN_TURN_COUNTER_TOLERANCE');
+    // The before/after figures stay recorded rather than being restated.
+    expect(doc).toContain('| Power-ups collected | 23.33 | **23.67** |');
+    expect(doc).toContain('| Goal-switch rate (per s) | 0.1545 | **0.0711** |');
+    expect(doc).toContain('| Mean committed hold (s) | 6.34 | **13.80** |');
+  });
+
   it('documents the wrap-aware (torus) model (AH-0MVMISF0Q00314LG)', () => {
     expect(doc).toContain('### 9.11 Wrap-aware (torus) model');
     expect(doc).toContain('src/utils/wrapGeometry.ts');

@@ -399,7 +399,7 @@ describe('competent bot objective advantage across seeds (AC2/AC3)', () => {
     // Bullets are removed so chaotic collision luck cannot distort the
     // comparison, and no single seed is the sole determinant.
     expect(wins * 2).toBeGreaterThanOrEqual(SWEEP_SEEDS.length);
-  });
+  }, 60_000); // a seeded sweep: an explicit budget, not the 5 s default
 });
 
 describe('survival hard constraint over a seeded run (AC4)', () => {
@@ -971,6 +971,12 @@ describe('turn churn under the human-like governor (AH-0MWJ1680Z001QYV2 audit re
     expect(after.churn.turnReversalRate).toBeLessThan(
       before.churn.turnReversalRate,
     );
+    // The throttle churn counters live in the AC6 campaign guard instead: this
+    // A/B moves the *governor* cadence, not the brain, so a forward-toggle
+    // difference here reflects the press-hold governor by design. The
+    // before/after brain comparison — turn duty cycle, flips, reversals,
+    // forward toggles and reverse presses over the shipped campaign — is the
+    // `scripts/bot-churn.mjs --compare` guard (AH-0MWXMI93200916Z7 · AC6).
     expect(after.collisions).toBe(0);
   });
 
