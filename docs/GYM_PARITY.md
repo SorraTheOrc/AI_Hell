@@ -86,7 +86,11 @@ The next sweep is cheap because most of the matrix is guarded mechanically.
   (`GymLevel.getDropSpawnInterval()`) as well as its timed effect, and the
   `GymBotTuning` probe suppresses that scene's completion-driven random-level
   restart (which legitimately re-resolves the cadence for the fresh level) so
-  the timed window measures the level-10 cadence only (AH-0MVWOERDM000YZN0),
+  the timed window measures the level-10 cadence only (AH-0MVWOERDM000YZN0).
+  The timed effect is measured in **world** time: the supply timer runs on the
+  scene's world delta, so a teleport grow beat (¼ speed for 1.8 s,
+  AH-0MWWDJCPS0005UQB) stretches raw tick time by ~1.5 s without changing the
+  cadence; a dedicated regression case pins both halves (AH-0MXKRKIOW001WXM0),
   [`src/scenes/gym/backgroundParity.test.ts`](../src/scenes/gym/backgroundParity.test.ts)
   (shared layer adoption + identical depth/dim/non-interactive invariants, the
   fixed level-1 backdrop and the absent level-change warp — divergence 11),

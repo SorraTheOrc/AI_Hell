@@ -48,6 +48,17 @@
  * cadence from the fresh level's curve, so the probe suppresses the restart
  * (`setLevelRestartEnabled(false)`) for the timed window.
  *
+ * ## World-time cadence (AH-0MXKRKIOW001WXM0)
+ *
+ * The supply cadence is a **world-time** quantity: `GymLevel.tick` runs every
+ * world consumer (the supply layer included) at `dt × teleportTimeScale()`,
+ * and the shared teleport grow beat holds that factor at ¼ for 1.8 s
+ * (AH-0MWWDJCPS0005UQB). A cadence probe that counts raw `dt` therefore reads
+ * one grow beat as 1.5 s of extra cadence (8 × 0.25 s ticks at ¼ speed) even
+ * though the world-time cadence is unchanged. The probes accumulate world
+ * time, and the dedicated teleport-beat regression case pins both halves: the
+ * raw tick measurement is late, the world-time cadence is not.
+ *
  * ## Formation-gym divergence (documented)
  *
  * The formation gyms (`GymFormationScene` and its scenes) have no campaign
@@ -132,18 +143,35 @@ function expectedCadenceInterval(levelNumber: number): number {
   );
 }
 
+/** One cadence-probe observation: world time (the cadence) and raw tick time. */
+interface CadenceObservation {
+  /** World seconds simulated at the second spawn — the cadence quantity. */
+  worldSeconds: number;
+  /** Raw summed `dt` (tick seconds): longer than {@link worldSeconds} under slow motion. */
+  tickSeconds: number;
+}
+
 /**
- * Simulates the scene (loop stopped) and returns the cumulative simulated
- * seconds at which the **second** supply drop spawns — the first spawn
- * event after the boot-time drop.
+ * Simulates the scene (loop stopped) and reports when the **second** supply
+ * drop spawns — the first spawn event after the boot-time drop.
  *
  * The level gym keeps one drop on the field at a time and only refills
  * once the field is empty, so a level-lengthened cadence shows up as a
  * longer empty-field window before the refill (the boot drop's own
  * 12.5 s lifecycle never satisfies the empty-field gate by itself when the
  * cadence is longer than the lifecycle).
+ *
+ * The reported cadence is measured in **world** time: the supply timer is
+ * advanced by `GymLevel.tick`'s world delta (`dt × teleportTimeScale()`), so a
+ * teleport grow beat (¼ speed, AH-0MWWDJCPS0005UQB) stretches the wall-clock
+ * window without changing the cadence (AH-0MXKRKIOW001WXM0). The raw tick
+ * total is reported alongside it so a slow-motion case can prove the beat was
+ * really active rather than silently absent.
  */
-function secondsUntilSecondDrop(scene: GymLevel, maxSeconds = 100): number {
+function secondsUntilSecondDrop(
+  scene: GymLevel,
+  maxSeconds = 100,
+): CadenceObservation {
   const bootDrop = scene.getDrops()[0];
   expect(bootDrop, 'boot-time supply drop missing').toBeDefined();
   // The probe must observe a *single* cadence: a mid-window re-derivation
@@ -153,20 +181,32 @@ function secondsUntilSecondDrop(scene: GymLevel, maxSeconds = 100): number {
   // (AH-0MVWOERDM000YZN0).
   const intervalAtStart = scene.getDropSpawnInterval();
   let previous: CombatDrop | undefined = bootDrop;
-  let elapsed = 0;
-  while (elapsed < maxSeconds) {
+  let world = 0;
+  let ticks = 0;
+  // The world-time bound is the primary limit; the raw-tick bound keeps a
+  // permanently slowed world from spinning forever.
+  while (world < maxSeconds && ticks < maxSeconds * 40) {
+    // Read the world scale for the tick about to run (the same factor
+    // `GymLevel.tick` applies to its world delta), then accumulate world time
+    // — never the raw `dt` (AH-0MXKRKIOW001WXM0).
+    const timeScale = scene.teleportTimeScale();
     scene.tick(0.25);
-    elapsed += 0.25;
+    ticks += 1;
+    world += 0.25 * timeScale;
     expect(
       scene.getDropSpawnInterval(),
-      `supply cadence re-derived mid-window (${intervalAtStart}s → ${scene.getDropSpawnInterval()}s) at ${elapsed}s`,
+      `supply cadence re-derived mid-window (${intervalAtStart}s → ${scene.getDropSpawnInterval()}s) at ${world}s of world time`,
     ).toBe(intervalAtStart);
     const live = scene.getDrops()[0];
     // A new graphics identity means a fresh spawn event.
-    if (live && live !== previous) return elapsed;
+    if (live && live !== previous) {
+      return { worldSeconds: world, tickSeconds: ticks * 0.25 };
+    }
     if (live) previous = live;
   }
-  throw new Error(`second supply drop never appeared within ${maxSeconds}s`);
+  throw new Error(
+    `second supply drop never appeared within ${maxSeconds}s of world time`,
+  );
 }
 
 /**
@@ -204,9 +244,16 @@ function expectShippedCadenceRules(): void {
   }
 }
 
-/** Asserts the drop cadence matches `expected` within the 0.25 s sampling. */
-function expectCadenceAround(scene: GymLevel, expected: number): void {
-  const measured = secondsUntilSecondDrop(scene);
+/**
+ * Asserts the world-time drop cadence matches `expected` within the 0.25 s
+ * sampling, returning the observation (world and raw-tick times).
+ */
+function expectCadenceAround(
+  scene: GymLevel,
+  expected: number,
+): CadenceObservation {
+  const observed = secondsUntilSecondDrop(scene);
+  const measured = observed.worldSeconds;
   // Failure diagnostics (AH-0MVWOERDM000YZN0): a cadence miss used to read as
   // a bare timing difference, hiding *which* input moved. Report the cadence
   // the scene itself resolved and the rules state it resolved it from, so a
@@ -214,13 +261,15 @@ function expectCadenceAround(scene: GymLevel, expected: number): void {
   const resolved = scene.getDropSpawnInterval();
   const rules = loadRules();
   const detail =
-    `measured ${measured}s against an expected ${expected}s; the scene resolved ` +
+    `measured ${measured}s of world time (${observed.tickSeconds}s of raw tick time) ` +
+    `against an expected ${expected}s; the scene resolved ` +
     `${resolved}s from rules {powerUpSpawnInterval: ${rules.powerUpSpawnInterval}, ` +
     `powerUpDropChanceAtLevel1: ${rules.powerUpDropChanceAtLevel1}, ` +
     `powerUpDropChanceAtMaxLevel: ${rules.powerUpDropChanceAtMaxLevel}, ` +
     `levelScalingMaxLevel: ${rules.levelScalingMaxLevel}}`;
   expect(measured, detail).toBeGreaterThanOrEqual(expected - 0.5);
   expect(measured, detail).toBeLessThanOrEqual(expected + 0.5);
+  return observed;
 }
 
 // ── GymLevel — level-scaled enemy counts ────────────────────────────
@@ -376,6 +425,32 @@ describe('GymLevel — level-resolved supply cadence (AH-0MVLJF6ZD00164MG)', () 
     async () => {
       const scene = await bootCadenceProbe(10);
       expectCadenceAround(scene, expectedCadenceInterval(10));
+    },
+  );
+
+  it(
+    'AC2 — a teleport grow beat stretches raw tick time, not the world-time cadence',
+    async () => {
+      const expected = expectedCadenceInterval(10);
+      const scene = await bootCadenceProbe(10);
+
+      // Start the shared teleport sequence: its 1.8 s grow phase runs every
+      // world consumer at ¼ speed (AH-0MWWDJCPS0005UQB), so the supply timer
+      // — and therefore this cadence window — takes ~1.5 s longer in raw tick
+      // time while its world-time length is unchanged
+      // (AH-0MXKRKIOW001WXM0: the recorded 46.5 s miss).
+      scene.getEffectsRegistry().applyCollect('teleport');
+      expect(scene.triggerTeleport(), 'teleport sequence started').toBe(true);
+      expect(scene.teleportTimeScale(), 'grow beat active').toBe(0.25);
+
+      const observed = expectCadenceAround(scene, expected);
+      // The beat really is inside the measured window: the raw tick
+      // measurement is late by at least half a sampling step ...
+      expect(
+        observed.tickSeconds,
+        `raw tick time ${observed.tickSeconds}s should be stretched by the grow beat`,
+      ).toBeGreaterThanOrEqual(expected + 0.5);
+      // ... while the world-time cadence (asserted above) is exact.
     },
   );
 });
