@@ -1652,7 +1652,12 @@ edit that never touches the gate or the resolver.
 - `scripts/evaluate-failfast.test.ts` — the up-front `--out` / `--tune` CSV
   probes, the CLI exit codes for each failure path, and the proof that the
   validation runs **before** the SSR core boots (a mocked `vite` boot is never
-  attempted) (AH-0MVSE18XX006ZG5I).
+  attempted) (AH-0MVSE18XX006ZG5I). The contract it asserts is **structural**,
+  not wall-clock: exit code `2`, the documented diagnostic and an untouched
+  balance-CSV digest, with only a generous hang guard around a spawned child,
+  so a busy host cannot report a correct implementation as a regression. Every
+  `--tune` run there points `EVAL_TUNE_DATA_ROOT` at a per-test temp data root
+  (AH-0MXJ8BXWD003D89U).
 - `scripts/csvEditJournal.test.ts` — the crash-safe journal: atomic write,
   restore-from-journal, `--keep-edit` clear, the unreadable-journal refusal, a
   real `SIGKILL`ed editing child whose CSV is restored byte-identically, the

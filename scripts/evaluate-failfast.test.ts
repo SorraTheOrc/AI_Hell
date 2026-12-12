@@ -30,10 +30,9 @@
  *    (`EACCES`, `ENOTDIR`, …). It creates a missing directory, leaves no probe
  *    file behind and is safe to run before the sweeps boot (slice 2,
  *    AH-0MVSE18XX006ZG5I).
- * 2. The CLI validates `--out` up front, so an unwritable directory fails in
- *    well under a second with exit code `2` and the diagnostic on stderr — no
- *    sweeps, no CSV edit (parent AC1, and the exit code recorded as a planning
- *    assumption on AH-0MVIKLOOJ0058Z9B).
+ * 2. The CLI validates `--out` up front, so an unwritable directory exits `2`
+ *    with the diagnostic on stderr — no sweeps, no CSV edit (parent AC1, and
+ *    the exit code recorded as a planning assumption on AH-0MVIKLOOJ0058Z9B).
  * 3. The happy path is untouched: a writable `--out` still runs
  *    baseline → edit → re-run → compare → restore and exits 0 with all four
  *    artifacts (parent AC2 — this case is green today and must stay green).
@@ -47,6 +46,29 @@
  * run as ordinary `it` cases, so no edit to this file is needed and a broken
  * implementation is reported as a failure. The gated happy-path case always
  * runs normally.
+ *
+ * ## The contract is structural, not wall-clock (AH-0MXJ8BXWD003D89U)
+ *
+ * Host load is deliberately **not** part of this contract. No case asserts a
+ * 2 s-scale elapsed bound around a *spawned* process: measuring `spawnSync`
+ * measures process startup plus host scheduling, so a saturated host made a
+ * correct implementation red (the `expect(run.elapsedMs).toBeLessThan(2_000)`
+ * flake this item fixes). The fail-fast proof is structural — exit code `2`,
+ * the documented diagnostic and an untouched balance-CSV digest, plus
+ * `bootAttempts === 0` in process — and the only remaining spawn-level time
+ * check is a `>= 30 s` hang guard that distinguishes a hang from an exit. The
+ * single elapsed bound left in the file is **in-process** (`main()` only, no
+ * process spawn), with orders of magnitude of headroom.
+ *
+ * ## Test isolation (`EVAL_TUNE_DATA_ROOT`)
+ *
+ * Every `--tune` run in this file — spawned *and* in-process — points
+ * `EVAL_TUNE_DATA_ROOT` at a per-test temp data root holding a copy of the
+ * shipped balance CSV, the same seam `scripts/evaluate-tune-progress.test.ts`
+ * uses (AH-0MW22FTXP004Z4G5). Without it a sibling worker holding the shared
+ * `<csv>.tune-lock` (waits up to 30 s) or reconciling a journal could delay
+ * these cases; the cross-suite coupling is removed instead of being masked by
+ * a longer timeout.
  *
  * ## No `/proc` paths in automated tests
  *
@@ -62,7 +84,15 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,6 +119,26 @@ const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../..');
 const CLI = resolve(REPO_ROOT, 'scripts/evaluate.mjs');
 const CSV = resolve(REPO_ROOT, 'src/data/enemy-configs.csv');
 
+/**
+ * Generous hang guard for a case that spawns a CLI — **not** a timing target
+ * (AH-0MXJ8BXWD003D89U AC3). A correct fail-fast exit lands in tens of
+ * milliseconds; this bound only separates "the child exited" from "the child
+ * hung", so a loaded host cannot trip it while a regression still fails as a
+ * killed child (`signal !== null`) rather than a silent pass.
+ */
+const SPAWN_HANG_GUARD_MS = 30_000;
+
+/**
+ * In-process elapsed budget for `main()` — **no process is spawned**, so the
+ * measurement excludes process startup and vitest worker scheduling. A
+ * correct fail-fast probe costs a few filesystem system calls (measured single
+ * digits of milliseconds); 10 s is roughly three orders of magnitude of
+ * headroom, and any regression that let the sweeps run first would also boot
+ * the SSR core (`10 games × 2000 ticks` measured at ~4.3 s), which the
+ * mocked `vite` below records as `bootAttempts > 0`.
+ */
+const IN_PROCESS_BUDGET_MS = 10_000;
+
 /** The four artifacts a successful tune run writes (parent AC1/AC2). */
 const TUNE_ARTIFACTS = [
   'tune-baseline-report.json',
@@ -101,17 +151,58 @@ const TUNE_ARTIFACTS = [
 const NOOP_SET = ['--set', 'enemy-configs.csv', 'boss.health=1'];
 
 /**
- * A no-op `--set` keeps the tracked CSV byte-identical for the whole run, so
- * these spawns never expose another test to a partially edited balance CSV
- * (the reason `scripts/tune-verify.e2e.test.ts` is gated): the CLI still
- * exercises the write/restore seam, but the bytes never differ.
+ * Per-test data root holding a copy of the shipped balance CSV (the seam from
+ * `scripts/evaluate-tune-progress.test.ts`). `EVAL_TUNE_DATA_ROOT` redirects
+ * the `--tune` edit, journal and lock to this directory, so no other suite can
+ * delay or fail these cases through the shared CSV (AC5). The shipped
+ * `boss.health=1` no-op keeps the copy byte-identical to `src/data`.
  */
-function runCli(args: string[], timeoutMs = 180_000) {
+function makeTempDataRoot(): string {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'evaluate-failfast-data-'));
+  copyFileSync(CSV, join(dataRoot, 'enemy-configs.csv'));
+  return dataRoot;
+}
+
+/** md5 of the balance CSV inside a {@link makeTempDataRoot} directory. */
+function csvDigest(dataRoot: string): string {
+  return createHash('md5')
+    .update(readFileSync(join(dataRoot, 'enemy-configs.csv')))
+    .digest('hex');
+}
+
+/**
+ * Runs `fn` with `EVAL_TUNE_DATA_ROOT` pointed at `dataRoot`, restoring the
+ * previous value afterwards, so the in-process cases share the isolation seam
+ * of the spawned ones.
+ */
+async function withTempDataRoot<T>(dataRoot: string, fn: () => Promise<T>): Promise<T> {
+  const previous = process.env.EVAL_TUNE_DATA_ROOT;
+  process.env.EVAL_TUNE_DATA_ROOT = dataRoot;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env.EVAL_TUNE_DATA_ROOT;
+    else process.env.EVAL_TUNE_DATA_ROOT = previous;
+  }
+}
+
+/**
+ * Runs the real CLI against a per-test data root and captures both streams.
+ *
+ * A no-op `--set` keeps the CSV byte-identical for the whole run, so these
+ * spawns never expose another test to a partially edited balance CSV (the
+ * reason `scripts/tune-verify.e2e.test.ts` is gated): the CLI still exercises
+ * the write/restore seam, but the bytes never differ.
+ *
+ * `timeoutMs` is only ever the generous {@link SPAWN_HANG_GUARD_MS} — never a
+ * behavioural wall-clock bound.
+ */
+function runCli(args: string[], dataRoot: string, timeoutMs = 180_000) {
   const started = performance.now();
   const result = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
     timeout: timeoutMs,
-    env: cliSpawnEnv(),
+    env: cliSpawnEnv({ EVAL_TUNE_DATA_ROOT: dataRoot }),
   });
   return {
     status: result.status,
@@ -133,11 +224,6 @@ function makeReadOnlyDir(prefix = 'evaluate-failfast-ro-'): string {
 function removeReadOnlyDir(dir: string): void {
   chmodSync(dir, 0o700);
   rmSync(dir, { recursive: true, force: true });
-}
-
-/** md5 of a file, so a failure message names the two digests. */
-function md5(filePath: string): string {
-  return createHash('md5').update(readFileSync(filePath)).digest('hex');
 }
 
 type ProbeResult = { ok: true } | { ok: false; reason: string };
@@ -240,58 +326,81 @@ describe('ensureWritableOutputDir — up-front --out probe (parent AC1)', () => 
 });
 
 describe('CLI fail-fast on an unwritable --out (parent AC1)', () => {
+  // The name states the contract, not a wall-clock target: measuring a spawned
+  // process measures the host (AH-0MXJ8BXWD003D89U). The fail-fast proof is
+  // exit 2 + the documented diagnostic + an untouched balance CSV.
   eaccesIt(
-    'fails fast (< 2 s) with the "output directory not writable" diagnostic and exit 2',
+    'exits 2 with the "output directory not writable" EACCES diagnostic',
     () => {
       const dir = makeReadOnlyDir();
+      const dataRoot = makeTempDataRoot();
       try {
-        const before = md5(CSV);
-        // 10 games × 2000 ticks keeps both sweeps well above the 2 s ceiling
-        // while the defect is present (measured: ~4.3 s), and validation
-        // before the sweeps must then bring the failure back under it.
-        const run = runCli([
-          '--tune',
-          ...NOOP_SET,
-          '--games',
-          '10',
-          '--ticks',
-          '2000',
-          '--out',
-          join(dir, 'artifacts'),
-        ]);
+        const before = csvDigest(dataRoot);
+        // 10 games × 2000 ticks keeps both sweeps far above the fail-fast path
+        // (measured: ~4.3 s) while the defect is present, so a regression that
+        // validates only at artifact-write time still fails this case on the
+        // exit code and the raw errno — without a timing assertion.
+        const run = runCli(
+          [
+            '--tune',
+            ...NOOP_SET,
+            '--games',
+            '10',
+            '--ticks',
+            '2000',
+            '--out',
+            join(dir, 'artifacts'),
+          ],
+          dataRoot,
+          SPAWN_HANG_GUARD_MS,
+        );
+        // A hard kill (the hang guard) leaves `status` null — name it first so
+        // a regression reads as a hang instead of a puzzling assertion diff.
+        expect(run.signal, `child was killed (${run.signal}); stderr: ${run.stderr}`).toBeNull();
         expect(run.status, run.stderr).toBe(2);
         expect(run.stderr).toMatch(/output directory not writable/i);
-        expect(run.elapsedMs).toBeLessThan(2_000);
-        // No sweeps ran, so the balance CSV was never touched.
-        expect(md5(CSV)).toBe(before);
+        expect(run.stderr).toMatch(/EACCES|permission denied/i);
+        // No sweeps ran, so this run's balance CSV was never touched.
+        expect(csvDigest(dataRoot)).toBe(before);
       } finally {
         removeReadOnlyDir(dir);
+        rmSync(dataRoot, { recursive: true, force: true });
       }
     },
-    300_000,
+    60_000,
   );
 
   fixedBehaviourIt(
     'fails with exit 2 and the same diagnostic for an ENOTDIR --out',
     () => {
-      const before = md5(CSV);
-      const run = runCli([
-        '--tune',
-        ...NOOP_SET,
-        '--games',
-        '2',
-        '--ticks',
-        '200',
-        '--out',
-        '/dev/null/evaluate-failfast-out',
-      ]);
-      expect(run.status, run.stderr).toBe(2);
-      expect(run.stderr).toMatch(/output directory not writable/i);
-      expect(run.stderr).toMatch(/ENOTDIR|not a directory/i);
-      expect(run.stderr).toContain('/dev/null/evaluate-failfast-out');
-      expect(md5(CSV)).toBe(before);
+      const dataRoot = makeTempDataRoot();
+      try {
+        const before = csvDigest(dataRoot);
+        const run = runCli(
+          [
+            '--tune',
+            ...NOOP_SET,
+            '--games',
+            '2',
+            '--ticks',
+            '200',
+            '--out',
+            '/dev/null/evaluate-failfast-out',
+          ],
+          dataRoot,
+          SPAWN_HANG_GUARD_MS,
+        );
+        expect(run.signal, `child was killed (${run.signal}); stderr: ${run.stderr}`).toBeNull();
+        expect(run.status, run.stderr).toBe(2);
+        expect(run.stderr).toMatch(/output directory not writable/i);
+        expect(run.stderr).toMatch(/ENOTDIR|not a directory/i);
+        expect(run.stderr).toContain('/dev/null/evaluate-failfast-out');
+        expect(csvDigest(dataRoot)).toBe(before);
+      } finally {
+        rmSync(dataRoot, { recursive: true, force: true });
+      }
     },
-    300_000,
+    60_000,
   );
 
   // Green today and must stay green: fail-fast validation must never disturb
@@ -300,24 +409,29 @@ describe('CLI fail-fast on an unwritable --out (parent AC1)', () => {
     'keeps the happy path: a writable --out completes the tune loop and exits 0',
     () => {
       const outDir = mkdtempSync(join(tmpdir(), 'evaluate-failfast-happy-'));
+      const dataRoot = makeTempDataRoot();
       try {
-        const before = md5(CSV);
-        const run = runCli([
-          '--tune',
-          ...NOOP_SET,
-          '--games',
-          '2',
-          '--ticks',
-          '200',
-          '--out',
-          outDir,
-        ]);
+        const before = csvDigest(dataRoot);
+        const run = runCli(
+          [
+            '--tune',
+            ...NOOP_SET,
+            '--games',
+            '2',
+            '--ticks',
+            '200',
+            '--out',
+            outDir,
+          ],
+          dataRoot,
+        );
         expect(run.status, run.stderr).toBe(0);
         expect(readdirSync(outDir).sort()).toEqual(TUNE_ARTIFACTS);
         // Baseline → edit → re-run → compare → restore left the CSV untouched.
-        expect(md5(CSV)).toBe(before);
+        expect(csvDigest(dataRoot)).toBe(before);
       } finally {
         rmSync(outDir, { recursive: true, force: true });
+        rmSync(dataRoot, { recursive: true, force: true });
       }
     },
     300_000,
@@ -364,44 +478,58 @@ async function runMainInProcess(
 describe('fail-fast validation precedes the SSR core boot (parent AC1/AC2)', () => {
   eaccesIt('rejects an unwritable --out with exit 2 and boots no SSR core', async () => {
     const dir = makeReadOnlyDir();
+    const dataRoot = makeTempDataRoot();
     try {
-      const before = md5(CSV);
-      const run = await runMainInProcess([
-        '--tune',
-        ...NOOP_SET,
-        '--games',
-        '10',
-        '--ticks',
-        '2000',
-        '--out',
-        join(dir, 'artifacts'),
-      ]);
+      const before = csvDigest(dataRoot);
+      const started = performance.now();
+      const run = await withTempDataRoot(dataRoot, () =>
+        runMainInProcess([
+          '--tune',
+          ...NOOP_SET,
+          '--games',
+          '10',
+          '--ticks',
+          '2000',
+          '--out',
+          join(dir, 'artifacts'),
+        ]),
+      );
+      const elapsedMs = performance.now() - started;
       expect(run.code).toBe(2);
       expect(run.err).toMatch(/output directory not writable/i);
       expect(run.err).toMatch(/EACCES|permission denied/i);
-      // No sweep can have run: the core never booted and the CSV is untouched.
+      // Ordering proof: no sweep can have run, because the core never booted.
       expect(run.bootAttempts).toBe(0);
-      expect(md5(CSV)).toBe(before);
+      expect(csvDigest(dataRoot)).toBe(before);
+      // In-process elapsed bound (AC4): no process spawn is measured here, so
+      // 10 s is pure headroom against a loaded host, not a timing target.
+      expect(elapsedMs, `in-process fail-fast took ${elapsedMs.toFixed(0)} ms`).toBeLessThan(
+        IN_PROCESS_BUDGET_MS,
+      );
     } finally {
       removeReadOnlyDir(dir);
+      rmSync(dataRoot, { recursive: true, force: true });
     }
   });
 
   it('rejects an unreadable --tune CSV before the baseline sweep (parent AC1)', async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'evaluate-failfast-csv-'));
+    const dataRoot = makeTempDataRoot();
     try {
-      const run = await runMainInProcess([
-        '--tune',
-        '--set',
-        'no-such-balance-file.csv',
-        'boss.health=7',
-        '--games',
-        '2',
-        '--ticks',
-        '200',
-        '--out',
-        outDir,
-      ]);
+      const run = await withTempDataRoot(dataRoot, () =>
+        runMainInProcess([
+          '--tune',
+          '--set',
+          'no-such-balance-file.csv',
+          'boss.health=7',
+          '--games',
+          '2',
+          '--ticks',
+          '200',
+          '--out',
+          outDir,
+        ]),
+      );
       expect(run.code).toBe(2);
       expect(run.err).toMatch(/tune CSV not readable/i);
       expect(run.err).toMatch(/ENOENT|no such file/i);
@@ -409,6 +537,7 @@ describe('fail-fast validation precedes the SSR core boot (parent AC1/AC2)', () 
       expect(run.bootAttempts).toBe(0);
     } finally {
       rmSync(outDir, { recursive: true, force: true });
+      rmSync(dataRoot, { recursive: true, force: true });
     }
   });
 
@@ -509,35 +638,26 @@ describe('pseudo-filesystem guard for --out (AH-0MVWLQQKB0075A1U)', () => {
     }
   });
 
-  it('fails the documented /proc/nope/x probe in under 2 s with a clear diagnostic', () => {
-    const before = md5(CSV);
-    const started = performance.now();
-    const result = spawnSync(
-      process.execPath,
-      [
-        CLI,
-        '--tune',
-        ...NOOP_SET,
-        '--games',
-        '2',
-        '--ticks',
-        '200',
-        '--out',
-        '/proc/nope/x',
-      ],
-      { encoding: 'utf8', timeout: 10_000, env: cliSpawnEnv() },
-    );
-    const elapsedMs = performance.now() - started;
-    const stderr = result.stderr ?? '';
-    // A hard kill (timeout) leaves `status` null — name it explicitly.
-    expect(result.signal, `child was killed (${result.signal}); stderr: ${stderr}`).toBeNull();
-    expect(result.status, stderr).toBe(2);
-    expect(stderr).toMatch(/output directory not writable/i);
-    expect(stderr).toMatch(/unsupported filesystem type 0x9fa0/i);
-    expect(elapsedMs).toBeLessThan(2_000);
-    // Nothing was swept and the CSV was never touched.
-    expect(md5(CSV)).toBe(before);
-  }, 30_000);
+  it('fails the documented /proc/nope/x probe with a clear diagnostic and exit 2', () => {
+    const dataRoot = makeTempDataRoot();
+    try {
+      const before = csvDigest(dataRoot);
+      const run = runCli(
+        ['--tune', ...NOOP_SET, '--games', '2', '--ticks', '200', '--out', '/proc/nope/x'],
+        dataRoot,
+        SPAWN_HANG_GUARD_MS,
+      );
+      // A hard kill (the 30 s hang guard) leaves `status` null — name it.
+      expect(run.signal, `child was killed (${run.signal}); stderr: ${run.stderr}`).toBeNull();
+      expect(run.status, run.stderr).toBe(2);
+      expect(run.stderr).toMatch(/output directory not writable/i);
+      expect(run.stderr).toMatch(/unsupported filesystem type 0x9fa0/i);
+      // Nothing was swept and this run's CSV was never touched.
+      expect(csvDigest(dataRoot)).toBe(before);
+    } finally {
+      rmSync(dataRoot, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it('documents the pseudo-filesystem guard in --help', () => {
     const usage = evaluateModule.EVALUATE_USAGE ?? '';
