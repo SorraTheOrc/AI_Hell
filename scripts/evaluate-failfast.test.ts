@@ -58,7 +58,10 @@
  * `bootAttempts === 0` in process — and the only remaining spawn-level time
  * check is a `>= 30 s` hang guard that distinguishes a hang from an exit. The
  * single elapsed bound left in the file is **in-process** (`main()` only, no
- * process spawn), with orders of magnitude of headroom.
+ * process spawn), with orders of magnitude of headroom. The rule behind that
+ * shape is written down once for the suite in
+ * `docs/dev/test-suite-timing.md` § *A behavioural timing claim is never an
+ * absolute wall-clock bound around a spawn*.
  *
  * ## Test isolation (`EVAL_TUNE_DATA_ROOT`)
  *

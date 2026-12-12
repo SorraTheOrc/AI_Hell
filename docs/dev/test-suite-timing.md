@@ -479,6 +479,41 @@ config child exits in ~1.1 s, so the budget costs nothing in the normal case.
 Do not reduce the per-test timeout to "make it fast", and keep the child
 bound (30 s) small enough that a genuine hang still fails.
 
+### A behavioural timing claim is never an absolute wall-clock bound around a spawn
+
+The rules above make a slow-but-correct run *survive* the suite: a per-file or
+per-test budget is a hang bound, and the spawned-CLI budgets stop a slow module
+load being reported as a hang. Neither licenses the opposite mistake — asserting
+the **behaviour** as an absolute wall-clock bound around a **spawned process**.
+Process startup and host scheduling are not the behaviour under test, so on a
+saturated host a correct implementation goes red: the `evaluate-failfast`
+incident (AH-0MXJ77I4S001SY8D) asserted
+`expect(run.elapsedMs).toBeLessThan(2_000)` around a fail-fast CLI spawn whose
+probe costs a few filesystem system calls. Five standalone runs measured
+283–343 ms, but one automated run measured **2 401 ms** while a sibling suite
+was firing `Test timed out` on the same host — the implementation was already
+correct; only the measurement was wrong.
+
+Prove the behaviour structurally instead, and keep one generous time bound that
+separates "exited" from "hung":
+
+- the **exit code** the contract names (`2`) and the **diagnostic** on the
+  stream it names;
+- the **side effect that must not happen** — an untouched balance-CSV digest,
+  and `bootAttempts === 0` for the Vite SSR boot a mocked `vite` records;
+- an elapsed bound only where **no process is spawned** (in-process `main()`),
+  with orders of magnitude of headroom;
+- a hang guard (`>= 30 s`) around the spawn, asserted as `signal === null`, so a
+  regression fails as a killed child rather than a timing diff.
+
+`scripts/evaluate-failfast.test.ts` is the worked example: the spawn-level cases
+assert exit `2`, the `output directory not writable` diagnostic and an untouched
+digest under `SPAWN_HANG_GUARD_MS`, and the one elapsed assertion left is
+in-process (`IN_PROCESS_BUDGET_MS`, no spawn). The two rules are complements,
+not alternatives — the budget answers *how long may this take before it is a
+hang?*, structural assertions answer *did it do the right thing?*. A wall-clock
+ceiling must never be the answer to the second.
+
 ## Flake lineage — SceneNavigation AC4 boss-victory transition
 
 `src/scenes/SceneNavigation.test.ts` › *Scene navigation — Menu → Play →
