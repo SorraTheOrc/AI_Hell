@@ -266,3 +266,22 @@ npx vitest run --project unit scripts/recording.test.ts scripts/recording-analys
 `scripts/recording-cli.test.ts` spawns real subprocesses and lives in the
 `integration` project. The audit-accepted full suite is `npm --silent test`
 (`/skill:test --type full`), which runs `unit` + `integration`.
+
+### Settling the dev streaming pipeline in tests
+
+Dev streaming is fire-and-forget, so a part (or the bounded retry ladder of a
+failed one) can outlive the test that started it. A test that enables dev
+recording must settle the pipeline **before** it tears the scene down and
+restores `fetch`:
+
+```ts
+const play = game.scene.getScene('PlayScene') as PlayScene;
+await play.settleTelemetry(); // recorder flush → run-end delivery → parts idle
+```
+
+`settleTelemetry()` flushes the recorder, awaits the in-flight run-end delivery
+and then waits for every queued part, so nothing is still in flight when the
+test hands over. Without it a previous test's pending part is delivered into
+the **next** test's `fetch` stub — `PlaySceneTelemetry.test.ts` sees two runs'
+records in one spy and fails on the "records tile the run exactly once"
+assertion (AH-0MXM1TDCA007CLBE).
