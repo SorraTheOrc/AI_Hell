@@ -46,6 +46,7 @@ Governing rule: [`AGENTS.md` § Game Architecture Conventions](../AGENTS.md#game
 | Hangar price ladder checked by | AH-0MWWMIN6L009TKDX (the producer's eleven-row `WEAPON_UNLOCK_ECONOMY` price ladder makes every non-excluded weapon sellable and the ring-2 `arc`/`mortar`/`options` halves reachable, activating the three owned-tier fusions): this is a **data-only** change to the unlock economy, so `GymHangar` keeps rendering the same derived `BUY` rows through the shipped `buildHangarScreenModel`/`renderHangarScreen` pair (no gym-local price or gate) and `GymWeapons` already demonstrates all three pairings through the shared `Player.tryFire` path — **no new parity row and no gameplay-code change is required**, so this is a recorded no-op |
 | Evolution purchase gate recorded by | AH-0MX4WTJVP009TPT5 (a weapon evolution is a **purchasable** hangar unlock: a fifth `'evolution'` row kind generated from `WEAPON_PAIRINGS`, gated on both halves at `EVOLUTION_MIN_HALF_LEVEL`, recorded in `hangar.unlockedEvolutions` and carried to the run by `HangarWarDeployment.evolutions`): `GymHangar` renders the evolution rows and their `prerequisite`/`gated`/`buyable`/`owned` states read-only through the **unchanged** `buildHangarScreenModel`/`renderHangarScreen` pair (no gym-local gate), `GymWeapons` buys each demonstrated pairing through the shared `Player.grantPurchasedEvolutions` seam so the fusion still runs the shipped resolver, and `GymHangar.test.ts` asserts the gym model equals the game's including the evolution rows — no divergence |
 | Mini-boss minion vulnerability fixed by | AH-0MXB3UT9W008012P (the game's mini-boss escorts are damageable, matching the gym): `PlayScene.getEnemyEntities()` returned only `spawned`, so `MiniBoss.activeMinions` were absent from the shared bullet/AOE/hitscan passes and permanently invulnerable — `GymMiniBoss.getEnemyEntities()` was the correct reference. The game now appends them through the allocation-free `MiniBoss.appendMinions()` (keeping the hot loop garbage-free, AH-0MVXV0F0Y004NENT) while ownership/teardown stays with the entity; the `GymMiniBoss` row now records the parity and `PlayScene.test.ts` pins minion destruction, the unchanged body/phase and the untouched final-boss minions |
+| Formation movement components surveyed by | AH-0MXCF2UUN005QUAQ (every formation archetype's motion is a swappable `MovementComponent` registered in the one `ENEMY_MOVEMENT_REGISTRY`, and every scene spawns through the shared factory): this matrix now records the registry seam for every affected gym — [Formation movement components](#formation-movement-components-ah-0mxcf2uun005quaq) — and the class survey plus the factory-only spawn path are guarded by `src/entities/movementComponentSurvey.test.ts`, so a gym cannot acquire a divergent movement registry |
 | Scope | every production scene under `src/scenes/gym/` (21) plus the generic base `src/scenes/gym/core/GymFormationScene.ts` |
 | Automated guard | [`src/scenes/core/gymParityDocs.test.ts`](../src/scenes/core/gymParityDocs.test.ts) fails if a gym scene has no row here, if a row loses its verdict or evidence, or if this file contains a Git merge-conflict marker (`<<<<<<<`, `=======`, `>>>>>>>`) |
 
@@ -983,6 +984,38 @@ on the same shared seam, and the game and every gym gain the bounded,
 one-hit-per-wave ring-front damage automatically. The ring render/lifecycle
 (single live wave, constant-stroke, fade-out) is unchanged from
 `AH-0MW80W5ER005E884`.
+
+## Formation movement components (AH-0MXCF2UUN005QUAQ)
+
+Enemy formation motion is a swappable `MovementComponent` registered with the
+one `ENEMY_MOVEMENT_REGISTRY` (`src/scenes/core/enemyMovement.ts`). The seam
+sits **below every scene**: a scene spawns through the shared
+`createEnemyFromConfig` factory, the entity class registers with the shared
+singleton, and `BaseEnemy.applyFormationPosition` is the only body that steps
+it. No scene touches the registry and none constructs one, so the game and
+every gym that spawns a wired archetype (Scout `scout-wiggle`, Tank
+`tank-hold-move`, Phaser `phaser-orbit`, Swarm `swarm-cluster-drift`, Diver
+`diver-state-machine`) run the same motion code — parity by construction.
+
+| Scene | Registry consumption path | Verdict |
+|-------|---------------------------|---------|
+| PlayScene | shared `createEnemyFromConfig` factory → archetype entity → `ENEMY_MOVEMENT_REGISTRY` | `parity` |
+| GymFormationScene (and every subclass that spawns a config-driven archetype: `GymFodderEnemies`, `GymPerformance`, `GymAsteroidStress`, `GymMinerals`) | inherited formation spawn / shared `createEnemyFromConfig` factory → the same singleton; a gym whose only enemies are documented exceptions (`GymMinerals` — `Asteroid`) then runs that exception's own seam | `parity` |
+| GymBoss | shared `createEnemyFromConfig` factory for its phase-minion wave → the same singleton | `parity` |
+| GymLevel / GymBotTuning | shared `createEnemyFromConfig` factory for every campaign wave → the same singleton (`GymBotTuning` inherits the spawn path) | `parity` |
+| GymMiniBoss | `MiniBoss`'s shared minion planner/factory → the same singleton | `parity` |
+| GymPowerUpsCombat | shared `createEnemyFromConfig` factory for its Scout threats → the same singleton | `parity` |
+| GymRechargeTuning | shared `createEnemyFromConfig` factory; its enemies are `Raider`s, a documented exception that computes its patrol through `scenes/core/raiderPatrol.ts` — no registry entry, no divergent copy | `parity` |
+| GymCentipede | `Centipede` chain segments, a documented exception (`scenes/core/centipedeChain.ts`) — no registry entry, no divergent copy | `parity` |
+
+Enforced by `src/entities/movementComponentSurvey.test.ts`: the registry is
+constructed exactly once, `ENEMY_MOVEMENT_REGISTRY` has one production
+consumer (`BaseEnemy`), no production scene constructs a wired archetype
+directly (the factory is the only spawn path), and the class survey matches
+the intentional-exception table in
+[`docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` §2.8](./ENEMY_DESIGN_AND_IMPLEMENTATION.md#28-formation-movement-components-ah-0mxcf2q1f0054ncu-survey-ah-0mxcf2uun005quaq).
+The swap-in/swap-out behaviour of every component is pinned on a live enemy in
+`src/entities/enemyMovementWiring.test.ts`.
 
 ## Maintenance contract
 

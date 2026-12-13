@@ -1620,12 +1620,15 @@ resolver (`startSpawnAnimation`'s `destFn`):
   boss-minion case (in-place growth + protection, matching the game) and
   asserts the Boss itself is **not** shrunk to the 1 px starting scale.
 
-### 2.8 Formation movement components (AH-0MXCF2Q1F0054NCU)
+### 2.8 Formation movement components (AH-0MXCF2Q1F0054NCU, survey AH-0MXCF2UUN005QUAQ)
 
 An enemy's movement is a **swappable component**, not a method body. The
 contract (`MovementComponent`: a pure, seeded `step(state, dt) → { x, y }`
-plus an id), the `MovementComponentRegistry` and the archetype → component map
-live in `src/scenes/core/` (`movementComponent.ts`, `enemyMovement.ts`).
+plus an id) lives in `src/scenes/core/movementComponent.ts`; the archetype →
+component map and the one shared registry, `ENEMY_MOVEMENT_REGISTRY`, live in
+`src/scenes/core/enemyMovement.ts`. Because every entity registers with that
+singleton and every scene spawns through the shared factory, gym↔game parity
+is structural — a scene owns no movement registry of its own (§2.8.1).
 
 **One seam.** `BaseEnemy.applyFormationPosition` is the only formation-body
 seam: it writes the frame's live inputs into the component state, steps the
@@ -1650,27 +1653,57 @@ optional `movementId` field (on every formation archetype's config) selects a
 component at construction instead of the archetype default. Entities release
 their registry entry on `destroy()`, so long runs do not accumulate state.
 
-**Intentional exceptions.** The following entities still override
-`applyFormationPosition`, because their motion is not a formation-slot policy;
-documenting them here is part of the convention (do not silently fork a
-formation archetype):
-
-| Entity | Why it keeps its own seam |
-|--------|---------------------------|
-| `Asteroid` | No-op: asteroids move independently (roaming physics) |
-| `Boss` | Anchor only: boss movement is driven by its own `update()` phases |
-| `Capturer` | Formation slot plus its own steal-beam phase |
-| `Centipede` | Chain-driven (`chain.tick`); autonomous positioning |
-| `Ghost` | Own wander steering (`stepGhost`) |
-| `Grunt` | Own steering (`stepGrunt`) |
-| `Harvester` | No-op: seeks minerals independently |
-| `LaneTraffic` | No-op: lane movement is independent |
-| `OrbitalStrike` | Targets its own strike target (uninitialised strikes sit on the slot for gym parity) |
-| `Raider` | Patrol steering (`stepRaider`); autonomous positioning |
-
 When adding a new formation archetype, register a component in
 `scenes/core/enemyMovement.ts` and let `BaseEnemy` drive it — do not add a new
 `applyFormationPosition` body.
+
+**Intentional exceptions (the complete survey).** Every entity class that
+still overrides `applyFormationPosition` is listed here with the reason and,
+where it delegates, the shared module that owns its arithmetic. The survey is
+complete over `src/entities/` — the only other definition is the
+`BaseEnemy` seam above — and `src/entities/movementComponentSurvey.test.ts`
+fails if a class is added, removed or left undocumented, or if a wired
+archetype reintroduces a local body. Documenting an exception here is part of
+the convention: do not silently fork a formation archetype.
+
+| Entity | Why it keeps its own seam | Shared module it delegates to |
+|--------|---------------------------|-------------------------------|
+| `Asteroid` | No-op: asteroids move independently (roaming physics) | — |
+| `Boss` | Anchor only: boss movement is driven by its own `update()` phases | — |
+| `Capturer` | Formation slot plus its own steal-beam phase | — |
+| `Centipede` | Chain-driven; autonomous positioning | `scenes/core/centipedeChain.ts` |
+| `Ghost` | Own wander steering | `scenes/core/ghostSteering.ts` |
+| `Grunt` | Own homing steering | `scenes/core/gruntSteering.ts` |
+| `Harvester` | No-op: seeks minerals independently | — |
+| `LaneTraffic` | No-op: lane movement is independent | — |
+| `OrbitalStrike` | Targets its own strike target (uninitialised strikes sit on the slot for gym parity) | — |
+| `Raider` | Patrol steering; autonomous positioning | `scenes/core/raiderPatrol.ts` |
+
+`Grunt`, `Ghost`, `Centipede` and `Raider` therefore keep their own seam but
+still compute their motion through the shared pure module — the exception is
+the *seam*, never a private copy of the steering arithmetic.
+
+#### 2.8.1 Gym↔game registry parity
+
+The registry is a **seam below every scene**: `PlayScene` and every gym spawn
+formation enemies through the shared `createEnemyFromConfig` factory, each
+entity registers with the one `ENEMY_MOVEMENT_REGISTRY`, and
+`BaseEnemy.applyFormationPosition` steps that registration. No scene touches
+the registry, and none constructs one — so the same component drives an
+archetype in a gym and in the game by construction (AGENTS.md § Game
+Architecture Conventions). `GymBotTuning` inherits the seam through
+`GymLevel`; gyms whose only enemies are documented exceptions (`GymMinerals`
+— `Asteroid`, `GymCentipede` — `Centipede`, `GymRechargeTuning` — `Raider`)
+run their own seam as recorded above. The per-gym record lives in
+[`docs/GYM_PARITY.md` § Formation movement components](./GYM_PARITY.md#formation-movement-components-ah-0mxcf2uun005quaq).
+
+The automated proof is `src/scenes/core/movementComponent.test.ts` (contract
+and registry, including swap-state reset),
+`src/entities/enemyMovementWiring.test.ts` (a swap-in/swap-out case for every
+ordered pair of registered components on a live enemy) and
+`src/entities/movementComponentSurvey.test.ts` (the §2.8 survey, the single
+registry construction/consumer, and the factory-only spawn path).
+
 
 ### 3.2 Existing scenes (reference implementations)
 

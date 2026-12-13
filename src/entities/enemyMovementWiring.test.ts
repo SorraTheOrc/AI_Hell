@@ -32,6 +32,7 @@ import { Scout } from './Scout';
 import { Swarm } from './Swarm';
 import { Tank } from './Tank';
 import {
+  createEnemyMovementRegistry,
   ENEMY_MOVEMENT_REGISTRY,
   movementComponentIdForArchetype,
 } from '../scenes/core/enemyMovement';
@@ -233,4 +234,103 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
       9,
     );
   });
+});
+
+// ── Per-component swap-in / swap-out ────────────────────────────────
+
+/**
+ * Every registered formation component (AH-0MXCF2UUN005QUAQ AC4).
+ *
+ * A constant rng makes every draw identical, so a re-seeded state is
+ * reproducible whatever the draw order: the entity being swapped and the
+ * fresh reference handle below seed the new component from the same values.
+ */
+const SWAP_RNG = (): number => 0.25;
+
+const SWAP_COMPONENT_IDS = [
+  SCOUT_WIGGLE_ID,
+  TANK_HOLD_MOVE_ID,
+  PHASER_ORBIT_ID,
+  SWARM_CLUSTER_DRIFT_ID,
+  DIVER_STATE_MACHINE_ID,
+] as const;
+
+/**
+ * The offset a freshly created `componentId` handle produces after `ticks`
+ * steps. Used as the reference trajectory for a swapped entity: equality
+ * proves the new component started from a freshly seeded state, inequality
+ * against the old component's continuation proves the motion changed.
+ */
+function freshTrajectory(
+  componentId: string,
+  ticks: number,
+  dt: number,
+): { x: number; y: number } {
+  const registry = createEnemyMovementRegistry();
+  const handle = registry.create(componentId, SWAP_RNG);
+  let offset = { x: 0, y: 0 };
+  for (let i = 0; i < ticks; i++) offset = handle.step(dt);
+  return offset;
+}
+
+describe('Per-component swap-in / swap-out (AH-0MXCF2UUN005QUAQ AC4)', () => {
+  let swapBooted: BootedGame | null = null;
+
+  afterEach(() => {
+    swapBooted?.game.destroy(true);
+    swapBooted = null;
+  });
+
+  const SWAP_DT = 0.3;
+  const WARMUP_TICKS = 4;
+  const BASE = 100;
+
+  /** Every ordered pair of distinct components — 20 swap-in / swap-out cases. */
+  const pairs = SWAP_COMPONENT_IDS.flatMap((source) =>
+    SWAP_COMPONENT_IDS.filter((target) => target !== source).map((target) => ({
+      source,
+      target,
+    })),
+  );
+
+  it.each(pairs)(
+    'a live enemy swapped from $source to $target matches a fresh $target mount',
+    async ({ source, target }) => {
+      swapBooted = await bootScene([HarnessScene]);
+      const enemy = new Scout(swapBooted.scene, {
+        x: BASE,
+        y: BASE,
+        formationOffset: OFFSET,
+        movementId: source,
+        rng: SWAP_RNG,
+      });
+
+      // Warm the source component up so its phase/timers are well past
+      // their seeded values — stale state would then be visible below.
+      for (let i = 0; i < WARMUP_TICKS; i++) {
+        enemy.applyFormationPosition(BASE, BASE, SWAP_DT, 0, 0);
+      }
+      expect(enemy.movementId).toBe(source);
+
+      enemy.movementId = target;
+      expect(enemy.movementId).toBe(target);
+      enemy.applyFormationPosition(BASE, BASE, SWAP_DT, 0, 0);
+
+      // Swap-in: the first tick under the new component is exactly a fresh
+      // mount's first tick — the registry replaced the state and re-seeded
+      // it, so no phase/timer leaked across the switch.
+      const fresh = freshTrajectory(target, 1, SWAP_DT);
+      expect(enemy.x).toBeCloseTo(BASE + fresh.x, 9);
+      expect(enemy.y).toBeCloseTo(BASE + fresh.y, 9);
+
+      // Swap-out: the enemy is no longer on the source component's path.
+      const continued = freshTrajectory(source, WARMUP_TICKS + 1, SWAP_DT);
+      const distance =
+        Math.abs(enemy.x - (BASE + continued.x)) +
+        Math.abs(enemy.y - (BASE + continued.y));
+      expect(distance).toBeGreaterThan(1e-6);
+
+      enemy.destroy();
+    },
+  );
 });
