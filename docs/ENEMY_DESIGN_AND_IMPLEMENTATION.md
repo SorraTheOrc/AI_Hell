@@ -1620,6 +1620,58 @@ resolver (`startSpawnAnimation`'s `destFn`):
   boss-minion case (in-place growth + protection, matching the game) and
   asserts the Boss itself is **not** shrunk to the 1 px starting scale.
 
+### 2.8 Formation movement components (AH-0MXCF2Q1F0054NCU)
+
+An enemy's movement is a **swappable component**, not a method body. The
+contract (`MovementComponent`: a pure, seeded `step(state, dt) → { x, y }`
+plus an id), the `MovementComponentRegistry` and the archetype → component map
+live in `src/scenes/core/` (`movementComponent.ts`, `enemyMovement.ts`).
+
+**One seam.** `BaseEnemy.applyFormationPosition` is the only formation-body
+seam: it writes the frame's live inputs into the component state, steps the
+registered component, adds the returned offset to
+`movementOrigin(...)` and calls `setPosition`. Archetypes customise it through
+three hooks — `prepareMovementState` (per-frame inputs), `movementOrigin`
+(what the offset is applied to) and `afterMovement` (non-movement side effects
+the old bodies also did: dive audio, the Swarm's tilt, the Phaser's tell).
+
+| Archetype | Component id | Notes |
+|-----------|--------------|-------|
+| Scout | `scout-wiggle` | x-only sine wiggle |
+| Tank | `tank-hold-move` | hold/move cadence + idle bob |
+| Phaser | `phaser-orbit` | orbital slot around the formation centre; the initial phase comes from the formation offset as a pre-seed (no extra rng draw), and `formationSlot()` reads the same component phase |
+| Swarm | `swarm-cluster-drift` | spacing is written into the component state each tick; the cluster index is a pre-seed |
+| Diver | `diver-state-machine` | returns absolute world coordinates (its dive arc runs from an absolute slot to an absolute target), so it anchors at the origin; audio and the re-anchor latch run from the component's state transitions in `afterMovement` |
+
+**Runtime switching.** `enemy.movementId = '<registered-id>'` swaps the
+component on a live enemy; the registry replaces the state and re-seeds it, so
+the new motion starts on the next tick with no stale phase. A config's
+optional `movementId` field (on every formation archetype's config) selects a
+component at construction instead of the archetype default. Entities release
+their registry entry on `destroy()`, so long runs do not accumulate state.
+
+**Intentional exceptions.** The following entities still override
+`applyFormationPosition`, because their motion is not a formation-slot policy;
+documenting them here is part of the convention (do not silently fork a
+formation archetype):
+
+| Entity | Why it keeps its own seam |
+|--------|---------------------------|
+| `Asteroid` | No-op: asteroids move independently (roaming physics) |
+| `Boss` | Anchor only: boss movement is driven by its own `update()` phases |
+| `Capturer` | Formation slot plus its own steal-beam phase |
+| `Centipede` | Chain-driven (`chain.tick`); autonomous positioning |
+| `Ghost` | Own wander steering (`stepGhost`) |
+| `Grunt` | Own steering (`stepGrunt`) |
+| `Harvester` | No-op: seeks minerals independently |
+| `LaneTraffic` | No-op: lane movement is independent |
+| `OrbitalStrike` | Targets its own strike target (uninitialised strikes sit on the slot for gym parity) |
+| `Raider` | Patrol steering (`stepRaider`); autonomous positioning |
+
+When adding a new formation archetype, register a component in
+`scenes/core/enemyMovement.ts` and let `BaseEnemy` drive it — do not add a new
+`applyFormationPosition` body.
+
 ### 3.2 Existing scenes (reference implementations)
 
 | Scene | Entity | Formation | Fire pattern | Audio |
@@ -1837,17 +1889,16 @@ base's `formationEntities`) so tests never reach into privates.
 
 ### 4.4 Keep the scene thin
 
-If a new enemy needs movement that does not fit
-`applyFormationPosition()` / the configuration contract (e.g. E4 orbital
-paths, E5 clusters, Boss phases), extend the entity's
-`applyFormationPosition` or add periodic per-frame hooks **in the entity**,
-not by copying the scene boilerplate. If the base class genuinely needs a
-new seam, that belongs in `src/scenes/gym/core/GymFormationScene.ts` (plus
-its tests) — see §5. The E4 Phaser's orbital slot is computed by the shared
-pure helpers in `src/utils/formations.ts` (`computeOrbitalSlot`,
-`orbitalPhaseAngle`) and exposed through the entity's `formationSlot()`
-seam, so the wormhole-transit resolver reuses the same geometry rather than
-duplicating it (AH-0MVEXVME1004SIIS).
+If a new enemy needs movement that does not fit the registered formation
+components, add a `MovementComponent` in `src/scenes/core/` and register it in
+`enemyMovement.ts` (see §2.8) — do not grow a new `applyFormationPosition`
+body. If the base class genuinely needs a new seam, that belongs in
+`src/scenes/gym/core/GymFormationScene.ts` (plus its tests) — see §5. The E4
+Phaser's orbital slot is computed by the shared pure helpers in
+`src/utils/formations.ts` (`computeOrbitalSlot`, `orbitalPhaseAngle`) and
+exposed through the entity's `formationSlot()` seam, so the wormhole-transit
+resolver reuses the same geometry rather than duplicating it
+(AH-0MVEXVME1004SIIS).
 
 ---
 

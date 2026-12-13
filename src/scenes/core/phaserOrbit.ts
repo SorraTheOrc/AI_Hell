@@ -130,12 +130,26 @@ export function step(state: PhaserOrbitState, dt: number): PhaserOrbitStepResult
  * writes the pure step's advanced `phase` back into it — the only mutation
  * in the module, and the one place the {@link MovementComponent} contract
  * permits it.
+ *
+ * The shipped Phaser's start angle is derived from its formation offset
+ * (`orbitalPhaseAngle`), not from chance, so the owning entity passes that
+ * angle as the registry's pre-seed context (`{ initialPhase }`). When it is
+ * present the adapter uses it verbatim and draws **nothing** from the rng —
+ * wiring the component therefore cannot shift the gameplay rng sequence.
+ * On a runtime swap there is no pre-seed context, so the new orbit starts
+ * from a seeded angle like every other component.
  */
 export const phaserOrbit: MovementComponent = {
   id: PHASER_ORBIT_ID,
 
   seedState(entityState, rng) {
-    Object.assign(entityState, seedPhaserOrbit(rng));
+    const initialPhase = entityState['initialPhase'];
+    const phase =
+      typeof initialPhase === 'number'
+        ? initialPhase
+        : seedPhaserOrbit(rng).phase;
+    delete entityState['initialPhase'];
+    entityState['phase'] = phase;
   },
 
   step(entityState, dt) {

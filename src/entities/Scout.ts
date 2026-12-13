@@ -115,6 +115,12 @@ export interface ScoutConfig {
    */
   wrapAware?: boolean;
   rng?: () => number;
+  /**
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
+   * Scout's mapped `scout-wiggle` component; any registered component id may
+   * be attached instead.
+   */
+  movementId?: string;
 }
 
 /**
@@ -146,9 +152,6 @@ export class Scout extends BaseEnemy {
 
   private _tellStartTime = 0;
   private _isTelling = false;
-  // Seeded: `_rng` is initialised by the `super()` call before this field
-  // initialiser runs (AH-0MUY08V6W001SJJN).
-  private _wigglePhase = this._rng() * Math.PI * 2;
   /** Current aim target. */
   protected readonly target: Phaser.Math.Vector2;
 
@@ -172,7 +175,10 @@ export class Scout extends BaseEnemy {
       wrapAware: config.wrapAware,
       rng: config.rng,
     };
-    super(scene, config.x, config.y, baseConfig);
+    super(scene, config.x, config.y, baseConfig, {
+      archetype: 'scout',
+      id: config.movementId,
+    });
 
     this.target = new Phaser.Math.Vector2(
       scene.scale.width / 2,
@@ -382,27 +388,6 @@ export class Scout extends BaseEnemy {
       lifetime: this._bulletLifetime,
       elapsed: 0,
     };
-  }
-
-  /**
-   * Applies the formation translation for this frame: the V-formation
-   * geometry (offset relative to the formation base) plus a subtle
-   * side-to-side wiggle for visual life.
-   */
-  applyFormationPosition(
-    baseX: number,
-    baseY: number,
-    dt: number,
-    spacingX: number,
-    spacingY: number,
-  ): void {
-    if (!this._alive) return;
-
-    this._wigglePhase += dt * 2;
-    const wiggle = Math.sin(this._wigglePhase) * 2;
-
-    const base = this.computeFormationPosition(baseX, baseY, spacingX, spacingY);
-    this.setPosition(base.x + wiggle, base.y);
   }
 }
 

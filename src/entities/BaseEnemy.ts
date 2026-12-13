@@ -41,6 +41,15 @@ import {
   enemyBodyExtent,
 } from '../utils/enemyBodyTextures';
 import { Mineral, scatterDoubledMineralDrops } from './Mineral';
+import {
+  ENEMY_MOVEMENT_REGISTRY,
+  movementComponentIdForArchetype,
+} from '../scenes/core/enemyMovement';
+import type {
+  MovementHandle,
+  MovementState,
+  MovementVector,
+} from '../scenes/core/movementComponent';
 
 /**
  * Ring count of the elite's aura + rim treatment
@@ -155,6 +164,35 @@ export interface BaseEnemyConfig {
   wrapAware?: boolean;
   /** Random-number generator (defaults to `Math.random`). */
   rng?: () => number;
+}
+
+/**
+ * Movement-component wiring supplied by a concrete archetype
+ * (AH-0MXCF2Q1F0054NCU).
+ *
+ * Passed as the optional fifth `super()` argument rather than through
+ * `BaseEnemyConfig` because the pre-seed context can reference
+ * archetype-only constructor arguments (the Swarm's cluster index) that no
+ * shared config field carries.
+ */
+export interface EnemyMovementSetup {
+  /**
+   * Archetype key used to resolve the default component from the shared
+   * {@link ARCHETYPE_MOVEMENT_IDS} map (e.g. `'scout'`).
+   */
+  archetype: string;
+  /**
+   * Explicit component id (from the archetype's `movementId` config field)
+   * overriding the archetype default.
+   */
+  id?: string;
+  /**
+   * Deterministic pre-seed context merged into the component state before
+   * it seeds — the values only this entity knows (a Phaser's offset-derived
+   * orbit phase, a Diver's configured pause/dive tuning, a Swarm's cluster
+   * index). It lets the component stay faithful without an extra rng draw.
+   */
+  seed?: MovementState;
 }
 
 /**
@@ -294,6 +332,13 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   protected readonly _rng: () => number;
 
   /**
+   * Live view of this enemy's registered movement component, or `null` for
+   * archetypes that keep their own `applyFormationPosition` override
+   * (AH-0MXCF2Q1F0054NCU).
+   */
+  private _movementHandle: MovementHandle | null = null;
+
+  /**
    * Resolved seam-awareness flag (AH-0MV9G3DZ9003P7P8): `true` unless the
    * config explicitly opts out. This is the one value scenes read through the
    * {@link wrapAware} accessor — no duplicated parsing anywhere else.
@@ -353,12 +398,15 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
    * @param x — initial x position
    * @param y — initial y position
    * @param config — shared config fields (type-specific fields are subclass-only)
+   * @param movement — optional movement-component wiring; omit for archetypes
+   *   that keep their own formation seam
    */
   constructor(
     scene: Phaser.Scene,
     x: number,
     y: number,
     config: BaseEnemyConfig,
+    movement?: EnemyMovementSetup,
   ) {
     super(scene, x, y);
 
@@ -377,6 +425,24 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     this._forceFieldMaxHits = this._forceFieldHits;
     this._wrapAware = config.wrapAware ?? true;
     this._rng = config.rng ?? Math.random;
+
+    // Movement-component seam (AH-0MXCF2Q1F0054NCU): resolve the archetype's
+    // component (an explicit config override wins) and create its per-entity
+    // registration now, so the subclass's own construction draws stay in the
+    // same order they always were.
+    if (movement) {
+      const id = movement.id ?? movementComponentIdForArchetype(movement.archetype);
+      if (!id) {
+        throw new Error(
+          `BaseEnemy: no movement component registered for archetype "${movement.archetype}"`,
+        );
+      }
+      this._movementHandle = ENEMY_MOVEMENT_REGISTRY.create(
+        id,
+        this._rng,
+        movement.seed,
+      );
+    }
 
     // Shared graphics — created here but NOT added to the container.
     // Each subclass adds them in the correct render order (body first,
@@ -1005,6 +1071,12 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     this._eliteTag = null;
     for (const handle of this.explosionHandles) handle.destroy();
     this.explosionHandles.length = 0;
+    // Drop the movement registration so a long run does not accumulate one
+    // entry per enemy that ever existed (AH-0MXCF2Q1F0054NCU).
+    if (this._movementHandle) {
+      ENEMY_MOVEMENT_REGISTRY.release(this._movementHandle.entityId);
+      this._movementHandle = null;
+    }
     super.destroy(fromScene);
   }
 
@@ -1019,6 +1091,122 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   }
 
   // ── Formation position ─────────────────────────────────────────────
+
+  /**
+   * The registry id of the movement component currently driving this enemy,
+   * or `null` for archetypes that keep their own formation seam.
+   */
+  get movementId(): string | null {
+    return this._movementHandle?.componentId ?? null;
+  }
+
+  /**
+   * Swaps this enemy's live movement component at runtime
+   * (AH-0MXCF2Q1F0054NCU AC4). The registry replaces the component state and
+   * seeds it afresh, so the new motion starts on the next tick with no stale
+   * phase from the previous component.
+   *
+   * @throws Error when this enemy has no movement registration or `id` is not
+   *   registered.
+   */
+  set movementId(id: string) {
+    const handle = this._movementHandle;
+    if (!handle) {
+      throw new Error('BaseEnemy.movementId: this enemy has no movement component');
+    }
+    ENEMY_MOVEMENT_REGISTRY.swap(handle.entityId, id);
+  }
+
+  /** This enemy's live component state, or `null` when unwired. */
+  protected get movementState(): MovementState | null {
+    return this._movementHandle?.state ?? null;
+  }
+
+  /**
+   * The single formation-position seam every wired archetype shares
+   * (AH-0MXCF2Q1F0054NCU AC1).
+   *
+   * Per frame it writes the live inputs the component needs into its state,
+   * advances the registered component by `dt`, applies the returned offset to
+   * {@link movementOrigin} and calls `setPosition`. Archetypes customise the
+   * seam through {@link prepareMovementState}, {@link movementOrigin} and
+   * {@link afterMovement} — never by overriding this method.
+   *
+   * An unwired entity (no `movement` setup) keeps the pre-component default:
+   * it sits exactly on its formation slot.
+   */
+  applyFormationPosition(
+    baseX: number,
+    baseY: number,
+    dt: number,
+    spacingX: number,
+    spacingY: number,
+  ): void {
+    if (!this._alive) return;
+
+    const handle = this._movementHandle;
+    if (!handle) {
+      const base = this.computeFormationPosition(baseX, baseY, spacingX, spacingY);
+      this.setPosition(base.x, base.y);
+      return;
+    }
+
+    this.prepareMovementState(handle.state, baseX, baseY, spacingX, spacingY);
+    const offset = handle.step(dt);
+    const origin = this.movementOrigin(baseX, baseY, spacingX, spacingY);
+    this.setPosition(origin.x + offset.x, origin.y + offset.y);
+    this.afterMovement(offset, dt, baseX, baseY, spacingX, spacingY);
+  }
+
+  /**
+   * Writes this frame's live inputs (formation base, spacing, aim target,
+   * externally-mutated rotation) into the movement component state. The
+   * component contract's `step(state, dt)` carries no extra arguments, so
+   * per-frame inputs live in the state object. Default: no inputs needed.
+   */
+  protected prepareMovementState(
+    _state: MovementState,
+    _baseX: number,
+    _baseY: number,
+    _spacingX: number,
+    _spacingY: number,
+  ): void {
+    // No-op by default: most components only need `dt` and their own state.
+  }
+
+  /**
+   * The point the component's offset is applied to. Defaults to this enemy's
+   * formation slot; a component that returns absolute coordinates (the
+   * Diver's dive path) anchors at the origin instead, and a component that
+   * returns an orbit around the formation centre (the Phaser) anchors at the
+   * raw formation base.
+   */
+  protected movementOrigin(
+    baseX: number,
+    baseY: number,
+    spacingX: number,
+    spacingY: number,
+  ): MovementVector {
+    return this.computeFormationPosition(baseX, baseY, spacingX, spacingY);
+  }
+
+  /**
+   * Per-frame hook for archetype behaviour that is not movement itself —
+   * audio played on a state-machine transition, a rotation derived from the
+   * drift direction, the firing tell drawn after positioning. Runs after the
+   * position has been applied, exactly where the old per-class overrides ran
+   * their extra logic.
+   */
+  protected afterMovement(
+    _offset: MovementVector,
+    _dt: number,
+    _baseX: number,
+    _baseY: number,
+    _spacingX: number,
+    _spacingY: number,
+  ): void {
+    // No-op by default.
+  }
 
   /**
    * Compute the base formation position for this enemy.

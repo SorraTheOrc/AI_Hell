@@ -22,6 +22,7 @@ import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
 import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { FormationOffset } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
+import type { MovementState, MovementVector } from '../scenes/core/movementComponent';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -49,12 +50,6 @@ export const SWARM_BURST_INTERVAL = 900;
 
 /** How many distinct clusters to divide a swarm into. */
 export const SWARM_CLUSTER_COUNT = 3;
-
-/** Maximum cluster-drift bias in formation slots (controls spread). */
-const CLUSTER_MAX_SPREAD = 1.25;
-
-/** Cluster-direction-change frequency (radians per second on the phase). */
-const CLUSTER_PHASE_SPEED = 0.7;
 
 export interface SwarmConfig {
   x: number;
@@ -96,6 +91,12 @@ export interface SwarmConfig {
    */
   wrapAware?: boolean;
   rng?: () => number;
+  /**
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
+   * Swarm's mapped `swarm-cluster-drift` component; any registered component
+   * id may be attached instead.
+   */
+  movementId?: string;
 }
 
 /**
@@ -126,18 +127,6 @@ export class Swarm extends BaseEnemy {
   /** Which cluster this member belongs to (0..SWARM_CLUSTER_COUNT-1). */
   private readonly clusterIdx: number;
 
-  // Per-cluster phase — each cluster drifts with a different angular phase
-  // so members weave around each other naturally.
-  private readonly clusterPhase: number;
-  // Randomised direction-change bias so clusters split/rejoin organically.
-  private clusterBias: number;
-  private clusterDriftPhase = 0;
-  // When this member's cluster will next split/rejoin (seconds).
-  // Seeded: `_rng` is initialised by the `super()` call before this field
-  // initialiser runs, so a seeded run reproduces each swarm's split timing
-  // (AH-0MUY08V6W001SJJN).
-  private nextSplitTime = 1 + this._rng() * 2;
-
   // ── Construction ─────────────────────────────────────────────────
 
   constructor(
@@ -160,14 +149,16 @@ export class Swarm extends BaseEnemy {
       wrapAware: config.wrapAware,
       rng: config.rng,
     };
-    super(scene, config.x, config.y, baseConfig);
+    super(scene, config.x, config.y, baseConfig, {
+      archetype: 'swarm',
+      id: config.movementId,
+      // The drift component seeds the split timer, cluster phase and bias
+      // from the rng in exactly the order this constructor always did; the
+      // cluster index is entity knowledge, passed as the pre-seed context.
+      seed: { clusterIndex },
+    });
 
     this.clusterIdx = clusterIndex;
-
-    // Each cluster gets a unique angular phase so they weave differently.
-    const phaseStep = (Math.PI * 2) / SWARM_CLUSTER_COUNT;
-    this.clusterPhase = this.clusterIdx * phaseStep + this._rng() * 0.3;
-    this.clusterBias = (this._rng() - 0.5) * CLUSTER_MAX_SPREAD;
 
     // Aim target is bottom-centre (simulated player position).
     this.target = new Phaser.Math.Vector2(
@@ -331,58 +322,27 @@ export class Swarm extends BaseEnemy {
   }
 
   /**
-   * Applies the formation translation for this frame. Each swarm member
-   * adds its cluster-specific drift on top of the base formation position.
-   *
-   * Cluster movement: members in the same cluster share a similar phase so
-   * they move together, but the phase drifts over time causing the cluster
-   * to split and rejoin. The result is a tight, fast-moving, unpredictable
-   * cluster that stays together but can split and rejoin — per GDD §4.1.
+   * Writes the per-frame formation spacing into the drift component state —
+   * the cluster-drift amplitudes are fractions of the slot spacing, which the
+   * contract's `step(state, dt)` cannot receive directly.
    */
-  applyFormationPosition(
-    baseX: number,
-    baseY: number,
-    dt: number,
+  protected override prepareMovementState(
+    state: MovementState,
+    _baseX: number,
+    _baseY: number,
     spacingX: number,
     spacingY: number,
   ): void {
-    if (!this._alive) return;
+    state['spacingX'] = spacingX;
+    state['spacingY'] = spacingY;
+  }
 
-    // Base formation position from the scene.
-
-    // ── Cluster drift ─────────────────────────────────────────────
-    // Phase advances each frame; the sine wave produces smooth
-    // oscillation that causes the cluster to weave back and forth.
-    this.clusterDriftPhase += dt * CLUSTER_PHASE_SPEED;
-    // Split/rejoin: every so often the cluster "decides" to drift
-    // further from or closer to its neighbours.
-    if (this.nextSplitTime <= 0) {
-      // Flip bias direction (toward or away from cluster centre).
-      this.clusterBias = this.clusterBias * (-0.7 + this._rng() * 0.4); // decay toward 0
-      this.nextSplitTime = 1.5 + this._rng() * 3;
-    }
-    this.nextSplitTime -= dt;
-
-    // Sinusoidal drift: x and y oscillate at slightly different
-    // frequencies to produce chaotic-looking (but deterministic) paths.
-    // Amplitudes are a fraction of the slot spacing so members stay a
-    // tight pack while still visibly weaving (GDD §4.1 "tight, fast-moving
-    // clusters").
-    const driftX =
-      Math.sin(this.clusterDriftPhase + this.clusterPhase) *
-        spacingX *
-        0.3 +
-      this.clusterBias * spacingX * 0.2;
-    const driftY =
-      Math.cos(this.clusterDriftPhase * 1.37 + this.clusterPhase) *
-      spacingY *
-      0.25;
-
-    // ── Final position ────────────────────────────────────────────
-    const base = this.computeFormationPosition(baseX, baseY, spacingX, spacingY);
-    this.setPosition(base.x + driftX, base.y + driftY);
-
-    // Diamond rotation: slight tilt based on movement direction.
-    this.bodyGraphics.rotation = Math.atan2(driftY, driftX) * 0.15;
+  /**
+   * Tilts the diamond along the drift direction, exactly as the old
+   * `applyFormationPosition` tail did — a visual read of the motion, not the
+   * motion itself.
+   */
+  protected override afterMovement(offset: MovementVector): void {
+    this.bodyGraphics.rotation = Math.atan2(offset.y, offset.x) * 0.15;
   }
 }

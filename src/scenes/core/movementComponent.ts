@@ -16,6 +16,17 @@
  *   entity's *current* component, so a `swap` takes effect on the next
  *   tick without re-plumbing the caller.
  *
+ * ## Entity wiring (AH-0MXCF2Q1F0054NCU)
+ *
+ * `BaseEnemy` consumes the registry: it resolves its component id from the
+ * archetype map in `scenes/core/enemyMovement`, `create`s a handle with the
+ * entity's seeded rng and releases the registration when the entity is
+ * destroyed. An entity can pass a **pre-seed context** to `create` (see
+ * {@link MovementComponentRegistry.create}) with the deterministic initial
+ * values only that entity knows — e.g. the Phaser's offset-derived orbit
+ * phase or the Swarm's cluster index — so wiring a component does not change
+ * the number or order of gameplay rng draws.
+ *
  * ## Determinism
  *
  * A component must never call `Math.random()`: the only randomness it may
@@ -179,9 +190,17 @@ export class MovementComponentRegistry {
    * component's optional {@link MovementComponent.seedState} hook using
    * `rng`. The rng is retained for a later {@link swap}.
    *
+   * `seed` is an optional **pre-seed context** merged into the fresh state
+   * *before* `seedState` runs. It carries the deterministic initial values
+   * only the owning entity knows (e.g. the Phaser's offset-derived orbit
+   * phase, the Swarm's cluster index or the Diver's configured pause/dive
+   * tuning) so a component can honour them **without drawing an extra value
+   * from `rng`** — wiring an entity therefore never perturbs the gameplay
+   * rng sequence.
+   *
    * @throws Error if `id` is not registered or `rng` is not a function.
    */
-  create(id: string, rng: MovementRng): MovementHandle {
+  create(id: string, rng: MovementRng, seed?: MovementState): MovementHandle {
     const component = this.components.get(id);
     if (!component) {
       throw new Error(`MovementComponentRegistry.create: component "${id}" is not registered`);
@@ -193,11 +212,27 @@ export class MovementComponentRegistry {
       entityId: `movement-${++this.nextEntityOrdinal}`,
       component,
       rng,
-      state: {},
+      state: { ...(seed ?? {}) },
     };
     component.seedState?.(entry.state, rng);
     this.entities.set(entry.entityId, entry);
     return new RegisteredMovementHandle(entry);
+  }
+
+  /**
+   * Removes an entity's registration and frees its component state.
+   *
+   * Called by `BaseEnemy.destroy()` so a long run does not accumulate one
+   * entry per enemy that ever existed. Idempotent: releasing an unknown
+   * entity is a no-op (a double teardown must not throw).
+   */
+  release(entityId: string): void {
+    this.entities.delete(entityId);
+  }
+
+  /** Number of live entity registrations (telemetry and tests). */
+  get size(): number {
+    return this.entities.size;
   }
 
   /**
@@ -207,6 +242,10 @@ export class MovementComponentRegistry {
    * rng retained at creation, so no phase/counter from the previous
    * component can survive. Handles held by the caller see the new component
    * on their next `step`.
+   *
+   * A swap has no pre-seed context (the previous entity's initial values
+   * belonged to the old component), so the new component starts from its
+   * rng-derived initial state — exactly the "no stale phase" contract.
    *
    * @throws Error if the entity or component id is unknown.
    */

@@ -32,22 +32,27 @@
  * identical motion, including every split/rejoin. There is no module-level
  * mutable state.
  *
- * ## Why there is no registry adapter
+ * ## Registry adapter
  *
- * A {@link MovementComponent}'s `step(state, dt)` carries neither an rng
- * nor the formation slot spacing, both of which this motion needs on every
- * frame (the spacing arrives from the scene's formation geometry). The
- * component is therefore composed by calling {@link step} directly from the
- * owning entity's formation hook — the same shape as the other pure motion
- * steppers in this module family — rather than registering it with
- * {@link MovementComponentRegistry}. {@link seedSwarmClusterDrift} is the
- * registry-compatible seeding hook should a future wiring item decide to
- * adapt it.
+ * {@link swarmClusterDrift} wraps the pure step as the
+ * `"swarm-cluster-drift"` {@link MovementComponent}. The registry owns each
+ * entity's mutable state object, so the adapter writes the advanced values
+ * back into it — the only mutation in the module, and the one place the
+ * {@link MovementComponent} contract permits it. The contract's `step(state,
+ * dt)` carries neither the formation spacing nor an rng, so the owning
+ * entity writes the per-frame `spacingX`/`spacingY` into the same state
+ * object each tick (see `BaseEnemy.prepareMovementState`) and the adapter
+ * retains the seeded `rng` there at seeding time. The cluster index is
+ * supplied as the registry's pre-seed context, so construction draws the
+ * same three values in the same order the entity always did.
  *
  * @module scenes/core/swarmClusterDrift
  */
 
-import type { MovementRng } from './movementComponent';
+import type { MovementComponent, MovementRng } from './movementComponent';
+
+/** Registry id of the Swarm cluster-drift component. */
+export const SWARM_CLUSTER_DRIFT_ID = 'swarm-cluster-drift';
 
 /** How many distinct clusters a swarm is divided into (matches `Swarm`). */
 export const SWARM_CLUSTER_COUNT = 3;
@@ -225,3 +230,68 @@ export function step(
     y,
   };
 }
+
+/** Pure drift fields read back out of the registry-owned state object. */
+function readPureState(entityState: Record<string, unknown>): SwarmClusterDriftState {
+  return {
+    clusterDriftPhase: Number(entityState['clusterDriftPhase']),
+    clusterBias: Number(entityState['clusterBias']),
+    clusterPhase: Number(entityState['clusterPhase']),
+    nextSplitTime: Number(entityState['nextSplitTime']),
+  };
+}
+
+/**
+ * The Swarm cluster drift as a registry-registerable
+ * {@link MovementComponent}.
+ *
+ * The registry owns each entity's mutable state object, so this adapter
+ * writes the pure step's advanced values back into it — the only mutation
+ * in the module, and the one place the {@link MovementComponent} contract
+ * permits it.
+ *
+ * The contract's `step(state, dt)` carries neither the formation spacing nor
+ * an rng, so the owning entity writes `spacingX`/`spacingY` into the state
+ * each tick and the adapter retains the seeded `rng` there. The cluster
+ * index arrives as the registry's pre-seed context (`{ clusterIndex }`), so
+ * seeding draws exactly the three values (split timer, phase jitter, bias)
+ * the entity's constructor always drew — in the same order.
+ */
+export const swarmClusterDrift: MovementComponent = {
+  id: SWARM_CLUSTER_DRIFT_ID,
+
+  seedState(entityState, rng) {
+    const clusterIndex = Number(entityState['clusterIndex'] ?? 0);
+    const clusterCount = Number(entityState['clusterCount'] ?? SWARM_CLUSTER_COUNT);
+    Object.assign(entityState, seedSwarmClusterDrift(rng, clusterIndex, clusterCount), {
+      clusterIndex,
+      clusterCount,
+      spacingX: 0,
+      spacingY: 0,
+      rng,
+    });
+  },
+
+  step(entityState, dt) {
+    const rng = entityState['rng'];
+    if (typeof rng !== 'function') {
+      throw new Error(
+        'swarmClusterDrift: entity state has no seeded rng — use registry.create()',
+      );
+    }
+    const next = step(
+      readPureState(entityState),
+      dt,
+      Number(entityState['spacingX'] ?? 0),
+      Number(entityState['spacingY'] ?? 0),
+      rng as MovementRng,
+    );
+    Object.assign(entityState, {
+      clusterDriftPhase: next.clusterDriftPhase,
+      clusterBias: next.clusterBias,
+      clusterPhase: next.clusterPhase,
+      nextSplitTime: next.nextSplitTime,
+    });
+    return { x: next.x, y: next.y };
+  },
+};

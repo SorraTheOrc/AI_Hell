@@ -1,0 +1,236 @@
+/**
+ * `BaseEnemy` movement-component wiring tests (AH-0MXCF2Q1F0054NCU).
+ *
+ * Proves the entity-side refactor:
+ *
+ * - Scout, Tank, Phaser, Swarm and Diver no longer override
+ *   `applyFormationPosition`; the single `BaseEnemy` seam consumes a
+ *   registered `MovementComponent` instead.
+ * - Each archetype resolves its component id from the shared archetype map,
+ *   with an explicit `movementId` config override.
+ * - A live enemy's `movementId` can be reassigned: the new component takes
+ *   effect on the next tick with fresh (re-seeded) state, so no phase leaks
+ *   across the swap.
+ * - A destroyed enemy releases its registry entry (no unbounded growth).
+ * - The Swarm's wired motion is tick-for-tick identical to the extracted
+ *   pure drift component.
+ *
+ * The archetype suites themselves (`Scout.test.ts`, `Tank.test.ts`,
+ * `Phaser.test.ts`, `Swarm.test.ts`, `Diver.test.ts`) stay unchanged and are
+ * the behaviour-preservation proof.
+ */
+
+import { afterEach, describe, expect, it } from 'vitest';
+import Phaser from 'phaser';
+
+import { bootScene, BootedGame } from '../test/gameHarness';
+import { createSeededRng } from '../core/rng';
+import { BaseEnemy } from './BaseEnemy';
+import { Diver } from './Diver';
+import { PhaserEntity } from './Phaser';
+import { Scout } from './Scout';
+import { Swarm } from './Swarm';
+import { Tank } from './Tank';
+import {
+  ENEMY_MOVEMENT_REGISTRY,
+  movementComponentIdForArchetype,
+} from '../scenes/core/enemyMovement';
+import {
+  SCOUT_WIGGLE_ID,
+  SCOUT_WIGGLE_RATE_RAD_PER_SECOND,
+} from '../scenes/core/scoutWiggle';
+import {
+  TANK_BOB_AMPLITUDE_PX,
+  TANK_BOB_FREQUENCY,
+  TANK_DRIFT_PHASE_RATE,
+  TANK_DRIFT_SPEED_FACTOR,
+  TANK_FORMATION_DRIFT_SPEED,
+  TANK_HOLD_MOVE_ID,
+} from '../scenes/core/tankHoldMove';
+import { PHASER_ORBIT_ID } from '../scenes/core/phaserOrbit';
+import {
+  SWARM_CLUSTER_DRIFT_ID,
+  seedSwarmClusterDrift,
+  step as stepSwarmClusterDrift,
+  type SwarmClusterDriftStepResult,
+} from '../scenes/core/swarmClusterDrift';
+import { DIVER_STATE_MACHINE_ID } from '../scenes/core/diverStateMachine';
+
+/** Minimal scene that only constructs the archetypes under test. */
+class HarnessScene extends Phaser.Scene {
+  constructor() {
+    super('HarnessScene');
+  }
+}
+
+const OFFSET = { row: 0, col: 0 };
+
+describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  /** Ticks one Scout through the base seam. */
+  function makeScout(config: Partial<ConstructorParameters<typeof Scout>[1]> = {}): Scout {
+    return new Scout(booted!.scene, {
+      x: 100,
+      y: 100,
+      formationOffset: OFFSET,
+      ...config,
+    });
+  }
+
+  it('declares the single seam on BaseEnemy, not on the archetypes', () => {
+    expect(typeof BaseEnemy.prototype.applyFormationPosition).toBe('function');
+    for (const cls of [Scout, Tank, PhaserEntity, Swarm, Diver]) {
+      expect(
+        Object.prototype.hasOwnProperty.call(cls.prototype, 'applyFormationPosition'),
+      ).toBe(false);
+    }
+  });
+
+  it('resolves each archetype to its mapped component id', async () => {
+    booted = await bootScene([HarnessScene]);
+    const scene = booted.scene;
+
+    const scout = makeScout();
+    const tank = new Tank(scene, { x: 0, y: 0, formationOffset: OFFSET });
+    const phaser = new PhaserEntity(scene, { x: 0, y: 0, formationOffset: OFFSET });
+    const swarm = new Swarm(scene, { x: 0, y: 0, formationOffset: OFFSET }, 0);
+    const diver = new Diver(scene, { x: 0, y: 0, formationOffset: OFFSET });
+
+    expect(scout.movementId).toBe(SCOUT_WIGGLE_ID);
+    expect(tank.movementId).toBe(TANK_HOLD_MOVE_ID);
+    expect(phaser.movementId).toBe(PHASER_ORBIT_ID);
+    expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
+    expect(diver.movementId).toBe(DIVER_STATE_MACHINE_ID);
+
+    for (const archetype of ['scout', 'tank', 'phaser', 'swarm', 'diver']) {
+      expect(movementComponentIdForArchetype(archetype)).toBeDefined();
+    }
+  });
+
+  it('honours a config movementId override and drives the entity with it', async () => {
+    booted = await bootScene([HarnessScene]);
+    const dt = 0.5;
+    const scout = makeScout({ movementId: TANK_HOLD_MOVE_ID, rng: () => 0.5 });
+
+    expect(scout.movementId).toBe(TANK_HOLD_MOVE_ID);
+
+    scout.applyFormationPosition(100, 100, dt, 0, 0);
+
+    // Fresh Tank state: driftPhase = 0.5 * dt, holdTimer = dt (no switch
+    // yet), so the offset is the idle bob plus the initial +x drift.
+    const bob =
+      Math.cos(TANK_DRIFT_PHASE_RATE * dt * TANK_BOB_FREQUENCY) *
+      TANK_BOB_AMPLITUDE_PX;
+    const drift = TANK_FORMATION_DRIFT_SPEED * TANK_DRIFT_SPEED_FACTOR * dt;
+    expect(scout.x).toBeCloseTo(100 + bob + drift, 9);
+    expect(scout.y).toBe(100);
+  });
+
+  it('switches components at runtime with a freshly seeded state', async () => {
+    booted = await bootScene([HarnessScene]);
+    const scout = makeScout({ rng: () => 0.25 });
+
+    // First Scout tick: seeded phase pi/2, advanced by dt * 2 rad.
+    scout.applyFormationPosition(100, 100, 0.5, 0, 0);
+    const phase = (Math.PI / 2) + SCOUT_WIGGLE_RATE_RAD_PER_SECOND * 0.5;
+    expect(scout.x).toBeCloseTo(100 + Math.sin(phase) * 2, 9);
+
+    // Swap to the Tank motion — the fresh Tank state starts its bob at
+    // phase 0 (cos 0 = 1 → +2 px), not from the Scout's advanced phase.
+    scout.movementId = TANK_HOLD_MOVE_ID;
+    expect(scout.movementId).toBe(TANK_HOLD_MOVE_ID);
+    scout.applyFormationPosition(100, 100, 0, 0, 0);
+    expect(scout.x).toBeCloseTo(100 + TANK_BOB_AMPLITUDE_PX, 9);
+
+    // Swap back: the Scout phase is re-seeded from the rng (pi/2), not the
+    // stale pi/2 + 1 rad it had reached before the first swap.
+    scout.movementId = SCOUT_WIGGLE_ID;
+    scout.applyFormationPosition(100, 100, 0, 0, 0);
+    expect(scout.x).toBeCloseTo(100 + Math.sin(Math.PI / 2) * 2, 9);
+  });
+
+  it('releases its registry entry on destroy()', async () => {
+    booted = await bootScene([HarnessScene]);
+
+    const before = ENEMY_MOVEMENT_REGISTRY.size;
+    const scout = makeScout();
+    expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + 1);
+
+    scout.destroy();
+
+    expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before);
+  });
+
+  it('Swarm motion is tick-for-tick the registered drift component', async () => {
+    booted = await bootScene([HarnessScene]);
+    const spacingX = 28;
+    const spacingY = 24;
+    const baseX = 100;
+    const baseY = 100;
+    const dt = 0.05;
+
+    const entityRng = createSeededRng(77);
+    const swarm = new Swarm(
+      booted.scene,
+      { x: 0, y: 0, formationOffset: { row: 0, col: 1 }, rng: entityRng },
+      1,
+    );
+
+    // The entity's component seeded from a fresh stream with the same seed
+    // and cluster index, then consumes that same stream for the splits.
+    const pureRng = createSeededRng(77);
+    let pure: SwarmClusterDriftStepResult = {
+      ...seedSwarmClusterDrift(pureRng, 1),
+      x: 0,
+      y: 0,
+    };
+
+    let switched = false;
+    for (let i = 0; i < 160; i++) {
+      pure = stepSwarmClusterDrift(pure, dt, spacingX, spacingY, pureRng);
+      if (!switched && pure.nextSplitTime < 1) switched = true;
+      swarm.applyFormationPosition(baseX, baseY, dt, spacingX, spacingY);
+      expect(swarm.x).toBeCloseTo(baseX + spacingX + pure.x, 9);
+      expect(swarm.y).toBeCloseTo(baseY + pure.y, 9);
+    }
+    // The run crossed at least one split (proving the rng wiring too).
+    expect(switched).toBe(true);
+  });
+
+  it('Swarm rotation follows the drift direction through the base seam', async () => {
+    booted = await bootScene([HarnessScene]);
+    const spacingX = 28;
+    const spacingY = 24;
+    const baseX = 100;
+    const baseY = 100;
+    const dt = 0.05;
+
+    const entityRng = createSeededRng(11);
+    const swarm = new Swarm(
+      booted.scene,
+      { x: 0, y: 0, formationOffset: OFFSET, rng: entityRng },
+      0,
+    );
+
+    const pureRng = createSeededRng(11);
+    let pure: SwarmClusterDriftStepResult = {
+      ...seedSwarmClusterDrift(pureRng, 0),
+      x: 0,
+      y: 0,
+    };
+    pure = stepSwarmClusterDrift(pure, dt, spacingX, spacingY, pureRng);
+
+    swarm.applyFormationPosition(baseX, baseY, dt, spacingX, spacingY);
+
+    expect(swarm.bodyLayers[0].rotation).toBeCloseTo(
+      Math.atan2(pure.y, pure.x) * 0.15,
+      9,
+    );
+  });
+});

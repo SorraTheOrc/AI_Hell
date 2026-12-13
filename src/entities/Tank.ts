@@ -99,6 +99,12 @@ export interface TankConfig {
    */
   wrapAware?: boolean;
   rng?: () => number;
+  /**
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
+   * Tank's mapped `tank-hold-move` component; any registered component id
+   * may be attached instead.
+   */
+  movementId?: string;
 }
 
 /**
@@ -125,10 +131,6 @@ export interface TankBullet {
 export class Tank extends BaseEnemy {
   // ── Tank-specific fields ─────────────────────────────────────────
 
-  private _holdTimer = 0;
-  private _moveInterval = TANK_HOLD_POSITION_SECONDS;
-  private _driftPhase = 0;
-  private _directionX = 1;
   private readonly _burstCount: number;
 
   // ── Construction ─────────────────────────────────────────────────
@@ -149,7 +151,10 @@ export class Tank extends BaseEnemy {
       wrapAware: config.wrapAware,
       rng: config.rng,
     };
-    super(scene, config.x, config.y, baseConfig);
+    super(scene, config.x, config.y, baseConfig, {
+      archetype: 'tank',
+      id: config.movementId,
+    });
 
     this._burstCount = config.burstCount ?? TANK_BURST_COUNT;
 
@@ -298,43 +303,5 @@ export class Tank extends BaseEnemy {
       });
     }
     return bullets;
-  }
-
-  /**
-   * Applies slow, deliberate formation movement with extended hold position.
-   * Tanks hold their position longer (2–3 s) before transitioning to a new
-   * direction, and drift more slowly overall than lighter enemies.
-   */
-  applyFormationPosition(
-    baseX: number,
-    baseY: number,
-    dt: number,
-    spacingX: number,
-    spacingY: number,
-  ): void {
-    if (!this._alive) return;
-
-    this._holdTimer += dt;
-
-    // Subtle idle bob (slower than Scout's wiggle). X-only like Scout.
-    this._driftPhase += dt * 0.5;
-    const bobX = Math.cos(this._driftPhase * 0.7) * 2;
-
-    // Periodically change direction (hold position for configured interval).
-    if (this._holdTimer >= this._moveInterval) {
-      this._holdTimer = 0;
-      // Pick a new random slow direction (horizontal only — Y is
-      // purely grid-based to keep formation geometry verifiable).
-      // Seeded so a seeded run reproduces the tank's drift pattern
-      // (AH-0MUY08V6W001SJJN).
-      this._directionX = this._rng() < 0.5 ? -1 : 1;
-      // Re-randomise interval within the 2–3 s range.
-      this._moveInterval = 2 + this._rng();
-    }
-
-    const slowX = this._directionX * TANK_FORMATION_DRIFT_SPEED * 0.3 * dt;
-
-    const base = this.computeFormationPosition(baseX, baseY, spacingX, spacingY);
-    this.setPosition(base.x + bobX + slowX, base.y);
   }
 }

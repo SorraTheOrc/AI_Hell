@@ -52,7 +52,7 @@
  */
 
 import { GAME_HEIGHT } from '../../core/constants';
-import type { MovementComponent, MovementRng } from './movementComponent';
+import type { MovementComponent, MovementRng, MovementState } from './movementComponent';
 
 /** Registry id of the Diver formation/dive/pause component. */
 export const DIVER_STATE_MACHINE_ID = 'diver-state-machine';
@@ -490,6 +490,41 @@ export function takePendingReanchor(
 }
 
 /**
+ * Reads the entity-specific configuration a caller supplied as the
+ * registry's pre-seed context.
+ *
+ * The owning entity passes these values before seeding (its formation
+ * offset, pause duration, dive speed and playfield height) so a wired Diver
+ * keeps exactly the tuning it had before the movement component existed —
+ * and so a runtime swap into the diver component falls back to the shipped
+ * defaults rather than inheriting another archetype's values.
+ */
+function readSeedConfig(entityState: MovementState): DiverStateMachineConfig {
+  const config: DiverStateMachineConfig = {};
+  const offset = entityState['_formationOffset'];
+  if (
+    typeof offset === 'object' && offset !== null &&
+    typeof (offset as DiverFormationOffset).row === 'number' &&
+    typeof (offset as DiverFormationOffset).col === 'number'
+  ) {
+    config.formationOffset = { ...(offset as DiverFormationOffset) };
+  }
+  const pauseSeconds = entityState['_pauseDuration'];
+  if (typeof pauseSeconds === 'number') {
+    config.pauseDuration = pauseSeconds * 1000;
+  }
+  const diveSpeed = entityState['_diveSpeed'];
+  if (typeof diveSpeed === 'number') config.diveSpeed = diveSpeed;
+  const playfieldHeight = entityState['_playfieldHeight'];
+  if (typeof playfieldHeight === 'number') config.playfieldHeight = playfieldHeight;
+  const x = entityState['x'];
+  if (typeof x === 'number') config.x = x;
+  const y = entityState['y'];
+  if (typeof y === 'number') config.y = y;
+  return config;
+}
+
+/**
  * The Diver formation/dive/pause motion as a registry-registerable
  * {@link MovementComponent}.
  *
@@ -505,7 +540,7 @@ export const diverStateMachine: MovementComponent = {
   id: DIVER_STATE_MACHINE_ID,
 
   seedState(entityState, rng) {
-    Object.assign(entityState, seedDiverState(undefined, rng));
+    Object.assign(entityState, seedDiverState(readSeedConfig(entityState), rng));
   },
 
   step(entityState, dt) {
