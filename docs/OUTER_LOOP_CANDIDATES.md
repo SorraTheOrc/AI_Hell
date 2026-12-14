@@ -1393,15 +1393,20 @@ shipped build:
   opens `BotUpgradeScene`, a hangar-screen-style surface whose pure model and one
   renderer live in `src/scenes/hangarWar/botUpgradeScreen.ts` — the same
   model/renderer split as the hangar screen.
-- **One layout, one registry.** The screen is built from the single
-  `BOT_UPGRADE_SECTION_RECTS` table and publishes `buildBotUpgradeSections` as
-  its `sections` registry: four bounded, headed panels — `HEX INTEL` (hex
-  identity, bot hull, defence rating, banked salvage), the scrollable `SEND AN
-  UPGRADE` catalogue, the `OPTION DETAIL` panel for the focused row and the
-  fixed `ACTIONS` block (the `◀ HEX MAP` row, the hint and the purchase
-  message). Every frame, heading size and body band comes from the shared
-  `sectionPanel.ts` helpers, so no screen-local layout and no second renderer
-  exists (AH-0MXGI0S79008N6ZO).
+- **One layout, one registry.** The screen looks like the hangar screen
+  (AH-0MXNPC4MD004OS5S): a centred title / banked-salvage / hex-context
+  masthead above the hangar's own three-column rects, built from the single
+  `BOT_UPGRADE_SECTION_RECTS` table (mirroring `HANGAR_SECTION_RECTS`) and
+  published through `buildBotUpgradeSections` as the `sections` registry —
+  `HEX INTEL` (the bot hull/slot line and defence rating) above the scrollable
+  `SEND AN UPGRADE` catalogue on the left, the `OPTION DETAIL` panel for the
+  focused row in the centre, the **read-only** `SHIP LOADOUT` panel on the
+  right (the equipped bot's hull, carried weapons and power-ups with levels,
+  skills and slot usage — no new technology can be bought and nothing can be
+  equipped there) and the fixed `ACTIONS` block (the `◀ HEX MAP` row, the hint
+  and the purchase message). Every frame, heading size and body band comes from
+  the shared `sectionPanel.ts` helpers, so no screen-local layout and no second
+  renderer exists (AH-0MXGI0S79008N6ZO).
 - **One pure fit rule.** `src/core/hangarWar/botUpgrade.ts` answers, per catalogue
   entry and per defender: `upgrade-existing` (the bot already carries the weapon
   → raise its level), `add-to-empty-slot` (a weapon kind it does not carry →

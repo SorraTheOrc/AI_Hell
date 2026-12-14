@@ -54,6 +54,12 @@ import {
   BOT_UPGRADE_DETAIL_LINE_HEIGHT_PX,
   BOT_UPGRADE_DETAIL_MAX_LINES,
   BOT_UPGRADE_INTEL_HEADING,
+  BOT_UPGRADE_MASTHEAD_CONTEXT_Y,
+  BOT_UPGRADE_MASTHEAD_LINE_SIZE,
+  BOT_UPGRADE_MASTHEAD_SALVAGE_Y,
+  BOT_UPGRADE_MASTHEAD_TITLE_SIZE,
+  BOT_UPGRADE_MASTHEAD_TITLE_Y,
+  BOT_UPGRADE_MASTHEAD_X,
   BOT_UPGRADE_MESSAGE_RECT,
   BOT_UPGRADE_MESSAGE_ROW_Y,
   BOT_UPGRADE_ROW_FONT_SIZE_PX,
@@ -61,19 +67,25 @@ import {
   BOT_UPGRADE_SCREEN_HINT,
   BOT_UPGRADE_SECTION_RECTS,
   BOT_UPGRADE_SEND_HEADING,
+  BOT_UPGRADE_SHIP_HEADING,
+  BOT_UPGRADE_SHIP_VISIBLE_LINES,
   BOT_UPGRADE_VISIBLE_ROWS,
-  buildBotUpgradeDetail,
-  buildBotUpgradeScreenModel,
-  buildBotUpgradeSections,
   botUpgradeRowVisible,
   botUpgradeRowY,
   botUpgradeScrollForFocus,
+  botUpgradeShipLineY,
   botUpgradeWindowMax,
+  buildBotUpgradeDetail,
+  buildBotUpgradeScreenModel,
+  buildBotUpgradeSections,
+  buildBotUpgradeShipLines,
   renderBotUpgradeScreen,
   type BotUpgradeSectionKey,
   type BotUpgradeScreenModel,
 } from './botUpgradeScreen';
 import {
+  HANGAR_ROW_FONT_SIZE_PX,
+  HANGAR_SECTION_RECTS,
   hangarWindowMax,
   hangarWindowRowVisible,
   hangarWindowScrollForFocus,
@@ -105,11 +117,12 @@ const SMALL_CATALOGUE = HANGAR_CATALOGUE.filter(
   (entry) => entry.id === 'wave_laser' || entry.id === 'hull-2',
 );
 
-/** The four panel keys, in reading order. */
+/** The five panel keys, in reading order. */
 const SECTION_KEYS: BotUpgradeSectionKey[] = [
   'hex-intel',
   'send',
   'detail',
+  'ship',
   'actions',
 ];
 
@@ -180,27 +193,53 @@ describe('bot-upgrade framed panel layout (AH-0MXGI0PV80087LHK)', () => {
       `${BOT_UPGRADE_INTEL_HEADING} — ${HELD_HEX_ID.toUpperCase()}`,
       BOT_UPGRADE_SEND_HEADING,
       BOT_UPGRADE_DETAIL_HEADING,
+      BOT_UPGRADE_SHIP_HEADING,
       BOT_UPGRADE_ACTIONS_HEADING,
     ]);
     for (const section of sections) {
       expect(section.rect).toBe(BOT_UPGRADE_SECTION_RECTS[section.key]);
     }
 
-    // `hex-intel` above `send` in the left column, `detail` to their right and
-    // `actions` across the footer.
+    // `hex-intel` above `send` in the left column, `detail` beside them in the
+    // centre, `ship` in the right column and `actions` across the footer —
+    // the hangar screen's three-column arrangement.
     const intel = BOT_UPGRADE_SECTION_RECTS['hex-intel'];
     const send = BOT_UPGRADE_SECTION_RECTS.send;
     const detail = BOT_UPGRADE_SECTION_RECTS.detail;
+    const ship = BOT_UPGRADE_SECTION_RECTS.ship;
     const actions = BOT_UPGRADE_SECTION_RECTS.actions;
     expect(intel.x).toBe(send.x);
     expect(intel.y + intel.height).toBeLessThan(send.y);
     expect(detail.x).toBeGreaterThanOrEqual(intel.x + intel.width);
     expect(detail.x).toBeGreaterThanOrEqual(send.x + send.width);
+    expect(ship.x).toBeGreaterThanOrEqual(detail.x + detail.width);
     expect(actions.y).toBeGreaterThanOrEqual(send.y + send.height);
     expect(actions.y).toBeGreaterThanOrEqual(detail.y + detail.height);
+    expect(actions.y).toBeGreaterThanOrEqual(ship.y + ship.height);
     expect(actions.x).toBeLessThanOrEqual(intel.x);
     expect(actions.x + actions.width).toBeGreaterThanOrEqual(
-      detail.x + detail.width,
+      ship.x + ship.width,
+    );
+  });
+
+  it('mirrors the hangar screen rect table exactly (AH-0MXNPC4MD004OS5S)', () => {
+    // "It should look the same as the hangar": every panel occupies the same
+    // bounded region as its hangar counterpart, so the two screens cannot
+    // drift apart in layout.
+    expect(BOT_UPGRADE_SECTION_RECTS['hex-intel']).toEqual(
+      HANGAR_SECTION_RECTS['target-intel'],
+    );
+    expect(BOT_UPGRADE_SECTION_RECTS.send).toEqual(
+      HANGAR_SECTION_RECTS.unlocks,
+    );
+    expect(BOT_UPGRADE_SECTION_RECTS.detail).toEqual(
+      HANGAR_SECTION_RECTS.detail,
+    );
+    expect(BOT_UPGRADE_SECTION_RECTS.ship).toEqual(
+      HANGAR_SECTION_RECTS.selector,
+    );
+    expect(BOT_UPGRADE_SECTION_RECTS.actions).toEqual(
+      HANGAR_SECTION_RECTS.actions,
     );
   });
 });
@@ -276,10 +315,9 @@ describe('bot-upgrade catalogue rows inside the send panel (AH-0MXGI0PV80087LHK)
         ).toBe(1);
       }
     }
-    // The body size is the shared one, never a screen-local shrunken font.
-    expect(BOT_UPGRADE_ROW_FONT_SIZE_PX).toBe(
-      Number.parseInt(SECTION_BODY_SIZE, 10),
-    );
+    // The row font is the hangar's shared three-column row size, never a
+    // screen-local font (AH-0MXNPC4MD004OS5S).
+    expect(BOT_UPGRADE_ROW_FONT_SIZE_PX).toBe(HANGAR_ROW_FONT_SIZE_PX);
   });
 
   it('renders the back row inside the ACTIONS panel', () => {
@@ -468,9 +506,9 @@ describe('bot-upgrade rendered layout (AH-0MXGI0PV80087LHK)', () => {
         row.text.y + ROW_LINE_HEIGHT,
         `${row.key} below the send body`,
       ).toBeLessThanOrEqual(sendBodyBottomY());
-      // The shared body font size, never a screen-local one.
+      // The hangar's shared three-column row font, never a screen-local one.
       expect(row.text.style.fontSize, `${row.key} font size`).toBe(
-        SECTION_BODY_SIZE,
+        `${BOT_UPGRADE_ROW_FONT_SIZE_PX}px`,
       );
     }
 
@@ -645,6 +683,199 @@ describe('bot-upgrade rendered layout (AH-0MXGI0PV80087LHK)', () => {
     smallView.scrollRows(BOT_UPGRADE_VISIBLE_ROWS);
     expect(smallView.getScrollRows()).toBe(0);
     assertFixedFooter(smallView, hintFor(smallScene));
+  });
+});
+
+// ── Hangar-layout parity: masthead, intel and read-only ship loadout ────
+// (AH-0MXNPC4MD004OS5S)
+
+describe('bot-upgrade hangar-layout parity (AH-0MXNPC4MD004OS5S)', () => {
+  const reuse = createReusableBoot();
+  afterAll(() => reuse.dispose());
+
+  let booted: BootedGame | null = null;
+
+  /** A payload whose held hex carries a hull, two weapons, a power-up and a skill. */
+  function loadedPayload(): HangarWarPayload {
+    const payload = heldPayload();
+    const defender = defenderOf(payload);
+    defender.hullId = 'hull-2';
+    defender.upgradeSnapshot = {
+      weaponLevels: [
+        { id: 'spread', level: 2 },
+        { id: 'wave_laser', level: 1 },
+      ],
+      powerUpLevels: [{ id: 'shield', level: 1 }],
+      consumablePools: [],
+    };
+    defender.skills = [
+      { id: 'shielded', name: 'Shielded', bossType: 'tank', bonus: 2 },
+    ];
+    return payload;
+  }
+
+  async function bootScreen(
+    payload: HangarWarPayload = loadedPayload(),
+  ): Promise<BotUpgradeScene> {
+    booted = await reuse.boot([HexMapScene, BotUpgradeScene]);
+    booted.game.scene.start(BOT_UPGRADE_SCENE_KEY, {
+      payload,
+      storage: null,
+      hexId: HELD_HEX_ID,
+    });
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(BOT_UPGRADE_SCENE_KEY) as BotUpgradeScene;
+  }
+
+  const textsIn = (scene: Phaser.Scene): Phaser.GameObjects.Text[] =>
+    scene.children.list.filter(
+      (object): object is Phaser.GameObjects.Text =>
+        object instanceof Phaser.GameObjects.Text,
+    );
+
+  it('builds the ship loadout lines from the defender model only', () => {
+    const payload = loadedPayload();
+    const defender = defenderOf(payload);
+    const model = buildBotUpgradeScreenModel(payload, HELD_HEX_ID);
+    if (model === null) throw new Error('the fixture hex must be held');
+    expect(model.shipLines).toEqual(buildBotUpgradeShipLines(defender));
+    expect(model.shipLines.map((line) => line.label)).toEqual([
+      'HULL hull-2',
+      'WEAPONS',
+      'spread LV2',
+      'wave_laser LV1',
+      'POWER-UPS',
+      'shield LV1',
+      'SKILLS',
+      'Shielded',
+      'SLOTS 3/6',
+    ]);
+  });
+
+  it('shows the empty-loadout line and slot counter for a bare defender', () => {
+    const model = modelFor();
+    expect(model.shipLines.map((line) => line.label)).toEqual([
+      'HULL hull-1',
+      'NO LOADOUT',
+      'SLOTS 0/6',
+    ]);
+  });
+
+  it('keeps every ship-loadout line inside the right-hand ship panel body', () => {
+    const payload = heldPayload();
+    const defender = defenderOf(payload);
+    // A full six-slot loadout is the widest ship panel the model can carry.
+    defender.upgradeSnapshot = {
+      weaponLevels: [
+        { id: 'spread', level: 1 },
+        { id: 'wave_laser', level: 2 },
+        { id: 'dual', level: 1 },
+        { id: 'ricochet', level: 1 },
+        { id: 'cluster', level: 1 },
+        { id: 'nova', level: 1 },
+      ],
+      powerUpLevels: [],
+      consumablePools: [],
+    };
+    const model = buildBotUpgradeScreenModel(payload, HELD_HEX_ID);
+    if (model === null) throw new Error('the fixture hex must be held');
+    expect(model.shipLines.length).toBeLessThanOrEqual(
+      BOT_UPGRADE_SHIP_VISIBLE_LINES,
+    );
+    const ship = BOT_UPGRADE_SECTION_RECTS.ship;
+    model.shipLines.forEach((line, index) => {
+      const y = botUpgradeShipLineY(index);
+      expect(y, `${line.key} above the ship body`).toBeGreaterThanOrEqual(
+        sectionBodyY(ship),
+      );
+      expect(y + ROW_LINE_HEIGHT, `${line.key} below the ship body`).toBeLessThanOrEqual(
+        sectionBodyY(ship) + sectionBodyHeight(ship),
+      );
+      expect(
+        wrappedLineCount(
+          line.label,
+          sectionBodyWidth(ship),
+          BOT_UPGRADE_ROW_FONT_SIZE_PX,
+        ),
+        `${line.key} label "${line.label}" overflows the ship panel`,
+      ).toBe(1);
+    });
+  });
+
+  it('renders the masthead at the hangar coordinates above the panels', async () => {
+    const scene = await bootScreen();
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+    const texts = textsIn(scene);
+    const title = texts.find((object) => object.text === view.model.title);
+    const salvage = texts.find(
+      (object) => object.text === view.model.salvageLine,
+    );
+    const context = texts.find((object) => object.text === view.model.hexLine);
+    expect(title, 'title').toBeDefined();
+    expect(salvage, 'salvage line').toBeDefined();
+    expect(context, 'hex context line').toBeDefined();
+
+    expect(title!.x).toBe(GAME_WIDTH / 2);
+    expect(title!.y).toBe(BOT_UPGRADE_MASTHEAD_TITLE_Y);
+    expect(title!.style.fontSize).toBe(BOT_UPGRADE_MASTHEAD_TITLE_SIZE);
+    expect(salvage!.x).toBe(BOT_UPGRADE_MASTHEAD_X);
+    expect(salvage!.y).toBe(BOT_UPGRADE_MASTHEAD_SALVAGE_Y);
+    expect(salvage!.style.fontSize).toBe(BOT_UPGRADE_MASTHEAD_LINE_SIZE);
+    expect(context!.x).toBe(BOT_UPGRADE_MASTHEAD_X);
+    expect(context!.y).toBe(BOT_UPGRADE_MASTHEAD_CONTEXT_Y);
+    expect(context!.style.fontSize).toBe(BOT_UPGRADE_MASTHEAD_LINE_SIZE);
+
+    const topPanelY = Math.min(
+      ...Object.values(BOT_UPGRADE_SECTION_RECTS).map((rect) => rect.y),
+    );
+    expect(title!.y).toBeLessThan(topPanelY);
+    expect(salvage!.y).toBeLessThan(topPanelY);
+    expect(context!.y).toBeLessThan(topPanelY);
+  });
+
+  it('keeps the hex intel lines inside the intel panel body', async () => {
+    const scene = await bootScreen();
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+    const texts = textsIn(scene);
+    const intel = BOT_UPGRADE_SECTION_RECTS['hex-intel'];
+    for (const line of [view.model.botLine, view.model.ratingLine]) {
+      const text = texts.find((object) => object.text === line);
+      expect(text, line).toBeDefined();
+      expect(text!.x).toBe(sectionBodyX(intel));
+      expect(text!.y).toBeGreaterThanOrEqual(sectionBodyY(intel));
+      expect(text!.y + ROW_LINE_HEIGHT).toBeLessThanOrEqual(
+        sectionBodyY(intel) + sectionBodyHeight(intel),
+      );
+      expect(text!.style.fontSize).toBe(SECTION_BODY_SIZE);
+    }
+  });
+
+  it('renders the read-only ship loadout in the right panel and never makes it focusable', async () => {
+    const scene = await bootScreen();
+    const view = scene.getView();
+    if (view === null) throw new Error('the screen must render for a held hex');
+    const ship = BOT_UPGRADE_SECTION_RECTS.ship;
+
+    expect(view.shipLines.map((line) => line.label)).toEqual(
+      view.model.shipLines.map((line) => line.label),
+    );
+    expect(view.shipLines.length).toBeGreaterThan(0);
+    view.shipLines.forEach((line, index) => {
+      expect(line.text.x, line.key).toBe(sectionBodyX(ship));
+      expect(line.text.y, line.key).toBe(botUpgradeShipLineY(index));
+      expect(line.text.style.fontSize, line.key).toBe(SECTION_BODY_SIZE);
+      expect(
+        line.text.y + ROW_LINE_HEIGHT,
+        `${line.key} below the ship body`,
+      ).toBeLessThanOrEqual(sectionBodyY(ship) + sectionBodyHeight(ship));
+      // Read-only: not interactive, not a row and never focusable.
+      expect(line.text.input ?? null).toBeNull();
+      expect(view.focusRow(line.key)).toBe(false);
+      expect(view.model.focusOrder).not.toContain(line.key);
+      expect(view.rows.some((row) => row.key === line.key)).toBe(false);
+    });
   });
 });
 

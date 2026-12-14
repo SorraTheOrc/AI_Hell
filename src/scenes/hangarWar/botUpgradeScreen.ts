@@ -50,12 +50,23 @@
  * the game, any parity surface and the layout tests share one source of truth
  * for every panel.
  *
+ * The layout mirrors the hangar screen (`hangarScreen.ts`, AH-0MXNPC4MD004OS5S):
+ * a centred title / banked-salvage / hex-context masthead above the hangar's
+ * own three-column rects (`HANGAR_SECTION_RECTS`), scoped to the hex's
+ * defending bot ship.
+ *
  * | Key | Heading | Holds |
  * |---|---|---|
- * | `hex-intel` | `HEX INTEL` | the screen title, the hex identity, the bot's hull/rating/loadout and the banked salvage |
+ * | `hex-intel` | `HEX INTEL` | the bot hull/slot line and the defence rating |
  * | `send` | `SEND AN UPGRADE` | the catalogue rows inside the scroll window |
  * | `detail` | `OPTION DETAIL` | the focused row's detail (name, kind, description, level step, price and the core's fit verdict or refusal reason — `buildBotUpgradeDetail`) |
+ * | `ship` | `SHIP LOADOUT` | the equipped bot ship's read-only loadout (hull, weapons, power-ups, skills, slots) from `buildBotUpgradeShipLines` |
  * | `actions` | `ACTIONS` | the `◀ HEX MAP` row, the footer hint and the transient purchase message |
+ *
+ * The right-hand `SHIP LOADOUT` panel is **read-only**: it describes what the
+ * defending bot already carries and is never focusable or purchasable, so no
+ * new technology can be bought and nothing can be equipped or toggled here —
+ * the only purchases are the equipped ship's upgrade rows in `send`.
  *
  * Every font size, body band and wrap width is taken from `sectionPanel.ts`:
  * a catalogue row's Y is derived from `sectionBodyY(BOT_UPGRADE_SECTION_RECTS.send)`,
@@ -77,6 +88,7 @@
 import Phaser from 'phaser';
 
 import { FocusManager } from '../../utils/focusManager';
+import { GAME_WIDTH } from '../../core/constants';
 import {
   botLoadoutRows,
   botPriceLabel,
@@ -94,6 +106,7 @@ import {
   SECTION_HEADING_SIZE,
   SECTION_LINE_HEIGHT_EM,
   SECTION_PADDING,
+  drawSectionFrame,
   drawSectionPanel,
   sectionBodyHeight,
   sectionBodyWidth,
@@ -102,6 +115,7 @@ import {
   type SectionRect,
 } from './sectionPanel';
 import {
+  HANGAR_ROW_FONT_SIZE_PX,
   hangarWindowMax,
   hangarWindowRowVisible,
   hangarWindowScrollForFocus,
@@ -134,6 +148,12 @@ export interface BotUpgradeScreenModel {
   readonly loadoutLine: string;
   /** The fleet's banked salvage line (`BANKED 240 MIN + 3 CORES`). */
   readonly salvageLine: string;
+  /**
+   * The equipped bot ship's read-only loadout lines (hull, weapons with
+   * levels, power-ups with levels, skills and slot usage) for the
+   * `SHIP LOADOUT` panel, built from the core model data only.
+   */
+  readonly shipLines: readonly BotUpgradeShipLine[];
   /** The offered catalogue rows, in catalogue order. */
   readonly rows: readonly BotUpgradeRow[];
   /** The `◀ HEX MAP` back row. */
@@ -142,6 +162,16 @@ export interface BotUpgradeScreenModel {
   readonly focusOrder: readonly string[];
   /** A transient purchase message (a send confirmation or a refusal). */
   readonly message: string | null;
+}
+
+/** One read-only line of the bot's `SHIP LOADOUT` panel. */
+export interface BotUpgradeShipLine {
+  /** Stable key (`ship:<kind>` or `ship:<group>:<id>`). */
+  readonly key: string;
+  /** Rendered text. */
+  readonly label: string;
+  /** A group heading inside the ship panel, or one read-only entry line. */
+  readonly kind: 'heading' | 'entry';
 }
 
 /** The back row shape. */
@@ -187,6 +217,80 @@ function loadoutLine(defender: HexDefender): string {
   return parts.length === 0 ? 'LOADOUT none' : `LOADOUT ${parts.join(', ')}`;
 }
 
+/**
+ * Builds the `SHIP LOADOUT` panel's read-only lines from the core's own view of
+ * the defending bot (pure, model data only).
+ *
+ * Every line is a display of stored data — the hull id, the carried weapon and
+ * power-up levels from `botLoadoutRows`, the skill names from the defender's
+ * stored skills and the slot counter from `botSlotLabel`. Nothing is derived at
+ * render time and no line is purchasable: no new technology can be bought and
+ * nothing can be equipped or toggled from this panel.
+ *
+ * @param defender — the defending bot.
+ * @returns the ordered heading/entry lines for the ship panel.
+ */
+export function buildBotUpgradeShipLines(
+  defender: HexDefender,
+): BotUpgradeShipLine[] {
+  const lines: BotUpgradeShipLine[] = [
+    { key: 'ship:hull', kind: 'entry', label: `HULL ${defender.hullId}` },
+  ];
+  const rows = botLoadoutRows(defender);
+  const group = (
+    group: string,
+    heading: string,
+    entries: ReadonlyArray<{ key: string; label: string }>,
+  ): void => {
+    if (entries.length === 0) return;
+    lines.push({ key: `ship:${group}:heading`, kind: 'heading', label: heading });
+    for (const entry of entries) {
+      lines.push({
+        key: `ship:${group}:${entry.key}`,
+        kind: 'entry',
+        label: entry.label,
+      });
+    }
+  };
+  group(
+    'weapons',
+    'WEAPONS',
+    rows.weapons.map((row) => ({
+      key: row.id,
+      label: `${row.id} LV${row.level}`,
+    })),
+  );
+  group(
+    'power-ups',
+    'POWER-UPS',
+    rows.powerUps.map((row) => ({
+      key: row.id,
+      label: `${row.id} LV${row.level}`,
+    })),
+  );
+  group(
+    'skills',
+    'SKILLS',
+    (defender.skills ?? []).map((skill) => ({
+      key: skill.id,
+      label: `${skill.name}`,
+    })),
+  );
+  if (
+    rows.weapons.length === 0
+    && rows.powerUps.length === 0
+    && (defender.skills ?? []).length === 0
+  ) {
+    lines.push({ key: 'ship:empty', kind: 'entry', label: 'NO LOADOUT' });
+  }
+  lines.push({
+    key: 'ship:slots',
+    kind: 'entry',
+    label: `SLOTS ${botSlotLabel(defender)}`,
+  });
+  return lines;
+}
+
 /** A readable two-currency wallet line. */
 function salvageLine(payload: HangarWarPayload): string {
   return `BANKED ${toCount(payload.hangar.bankedMinerals)} MIN + ${toCount(
@@ -229,6 +333,7 @@ export function buildBotUpgradeScreenModel(
     ratingLine: `DEFENCE RATING ${toCount(defender.defenceRating)}`,
     loadoutLine: loadoutLine(defender),
     salvageLine: salvageLine(payload),
+    shipLines: buildBotUpgradeShipLines(defender),
     rows,
     backRow,
     focusOrder,
@@ -256,12 +361,29 @@ export interface BotUpgradeScreenRow {
   readonly text: Phaser.GameObjects.Text;
 }
 
+/** One rendered line of the read-only `SHIP LOADOUT` panel. */
+export interface BotUpgradeShipLineView {
+  /** Line key (matches a {@link BotUpgradeShipLine.key}). */
+  readonly key: string;
+  /** Rendered text. */
+  readonly label: string;
+  /** A group heading or one read-only entry line. */
+  readonly kind: BotUpgradeShipLine['kind'];
+  /** The Phaser text object rendering the line. */
+  readonly text: Phaser.GameObjects.Text;
+}
+
 /** The handle returned by {@link renderBotUpgradeScreen}. */
 export interface BotUpgradeScreenView {
   /** The model rendered. */
   readonly model: BotUpgradeScreenModel;
   /** Every rendered row, in reading order (catalogue rows, then the back row). */
   readonly rows: readonly BotUpgradeScreenRow[];
+  /**
+   * The read-only lines of the `SHIP LOADOUT` panel, in model order. They are
+   * never focusable and never registered with the `FocusManager`.
+   */
+  readonly shipLines: readonly BotUpgradeShipLineView[];
   /**
    * The screen's sections in reading order — the registry built from
    * {@link BOT_UPGRADE_SECTION_RECTS} (never a second copy of the layout).
@@ -312,14 +434,17 @@ export interface BotUpgradeScreenView {
 /**
  * ## The framed panel layout (AH-0MXGI0PV80087LHK)
  *
- * The screen is grouped into four bounded, headed, hairline-framed panels taken
- * from the shared `sectionPanel` design language, and the panels are **one**
- * rect table ({@link BOT_UPGRADE_SECTION_RECTS}) so the layout cannot drift
- * between sections:
+ * The screen is grouped into bounded, headed, hairline-framed panels taken from
+ * the shared `sectionPanel` design language, and the panels are **one** rect
+ * table ({@link BOT_UPGRADE_SECTION_RECTS}) that mirrors the hangar screen's
+ * own rects (AH-0MXNPC4MD004OS5S) so the two screens cannot drift:
  *
- * - `hex-intel` sits above `send` in the left column;
+ * - `hex-intel` sits above `send` in the left column (the hangar's
+ *   `target-intel` + `unlocks` geometry);
  * - `send` holds the catalogue rows below it;
- * - `detail` fills the right column beside both;
+ * - `detail` fills the centre column (the hangar's `detail` geometry);
+ * - `ship` fills the right column (the hangar's `selector` geometry) with
+ *   the bot ship's read-only loadout;
  * - `actions` runs across the footer.
  *
  * Every rect lies inside the 960×540 frame and no two overlap; the invariants
@@ -329,6 +454,7 @@ export type BotUpgradeSectionKey =
   | 'hex-intel'
   | 'send'
   | 'detail'
+  | 'ship'
   | 'actions';
 
 /** One rendered section: its identity, heading and bounded rect. */
@@ -345,23 +471,40 @@ export interface BotUpgradeSection {
 export const BOT_UPGRADE_INTEL_HEADING = 'HEX INTEL';
 export const BOT_UPGRADE_SEND_HEADING = 'SEND AN UPGRADE';
 export const BOT_UPGRADE_DETAIL_HEADING = 'OPTION DETAIL';
+export const BOT_UPGRADE_SHIP_HEADING = 'SHIP LOADOUT';
 export const BOT_UPGRADE_ACTIONS_HEADING = 'ACTIONS';
 
 /**
- * The section layout at 960×540 — one rect table, no rect overlapping another.
- *
- * The left column (460px) holds `hex-intel` above `send`; the right column
- * (476px) is the detail panel; the footer band is the fixed actions block.
+ * The section layout at 960×540 — one rect table, no rect overlapping another,
+ * mirroring the hangar screen's `HANGAR_SECTION_RECTS` geometry exactly
+ * (AH-0MXNPC4MD004OS5S): the left column (366px) holds `hex-intel` above
+ * `send`; the centre (270px) is the detail panel; the right (292px) is the
+ * read-only `ship` loadout panel; the footer band is the fixed actions block.
  * Every body band, font size and wrap width comes from `sectionPanel.ts`.
  */
 export const BOT_UPGRADE_SECTION_RECTS: Readonly<
   Record<BotUpgradeSectionKey, SectionRect>
 > = {
-  'hex-intel': { x: 8, y: 16, width: 460, height: 130 },
-  send: { x: 8, y: 152, width: 460, height: 272 },
-  detail: { x: 476, y: 16, width: 476, height: 408 },
-  actions: { x: 8, y: 432, width: 944, height: 100 },
+  'hex-intel': { x: 8, y: 108, width: 366, height: 78 },
+  send: { x: 8, y: 192, width: 366, height: 214 },
+  detail: { x: 382, y: 108, width: 270, height: 298 },
+  ship: { x: 660, y: 108, width: 292, height: 298 },
+  actions: { x: 8, y: 410, width: 944, height: 106 },
 };
+
+/**
+ * The masthead geometry above the panels — the hangar screen's own coordinates
+ * (title centred at y 34, salvage line at y 70, context line at y 90,
+ * left-aligned to the column body), so the two screens read as one family.
+ */
+export const BOT_UPGRADE_MASTHEAD_TITLE_Y = 34;
+export const BOT_UPGRADE_MASTHEAD_TITLE_SIZE = '22px';
+export const BOT_UPGRADE_MASTHEAD_SALVAGE_Y = 70;
+export const BOT_UPGRADE_MASTHEAD_CONTEXT_Y = 90;
+export const BOT_UPGRADE_MASTHEAD_LINE_SIZE = '14px';
+export const BOT_UPGRADE_MASTHEAD_X = sectionBodyX(
+  BOT_UPGRADE_SECTION_RECTS.send,
+);
 
 /**
  * The screen's sections in reading order (pure) — the registry published on
@@ -386,6 +529,11 @@ export function buildBotUpgradeSections(
       key: 'detail',
       heading: BOT_UPGRADE_DETAIL_HEADING,
       rect: BOT_UPGRADE_SECTION_RECTS.detail,
+    },
+    {
+      key: 'ship',
+      heading: BOT_UPGRADE_SHIP_HEADING,
+      rect: BOT_UPGRADE_SECTION_RECTS.ship,
     },
     {
       key: 'actions',
@@ -522,20 +670,26 @@ const DISABLED_COLOR = '#555555';
 const TEXT_COLOR = '#88ffff';
 
 /**
- * Catalogue row font size in px — the **shared** body size, parsed once so the
- * row geometry and its tests cannot pick a screen-local font.
+ * Catalogue row font size in px — the **hangar screen's** own three-column row
+ * size ({@link HANGAR_ROW_FONT_SIZE_PX}, the shared 9px floor). Three columns
+ * at 960px cannot hold the existing row labels at the 12px body size (the
+ * hangar screen made the same documented choice, AH-0MWW5JJLV000SK95), so the
+ * catalogue rows share the hangar's row font rather than picking a
+ * screen-local font.
  */
-export const BOT_UPGRADE_ROW_FONT_SIZE_PX = Number.parseInt(
-  SECTION_BODY_SIZE,
-  10,
-);
+export const BOT_UPGRADE_ROW_FONT_SIZE_PX = HANGAR_ROW_FONT_SIZE_PX;
+const BOT_UPGRADE_ROW_FONT_SIZE = `${BOT_UPGRADE_ROW_FONT_SIZE_PX}px`;
 
 /**
- * Vertical step between catalogue rows: the shared body line box
- * (`fontSize × SECTION_LINE_HEIGHT_EM`) plus a 1px gap.
+ * Vertical step between catalogue rows: the shared body line box at the
+ * section body size (`SECTION_BODY_SIZE × SECTION_LINE_HEIGHT_EM`) plus a 1px
+ * gap, so the rows keep stable slots at the body rate even though the row font
+ * is the hangar's smaller row size.
  */
 export const BOT_UPGRADE_ROW_STEP =
-  Math.ceil(BOT_UPGRADE_ROW_FONT_SIZE_PX * SECTION_LINE_HEIGHT_EM) + 1;
+  Math.ceil(
+    Number.parseInt(SECTION_BODY_SIZE, 10) * SECTION_LINE_HEIGHT_EM,
+  ) + 1;
 
 /**
  * Catalogue rows that fit the `send` panel body without leaving it (derived, so
@@ -671,18 +825,38 @@ export const BOT_UPGRADE_SCROLL_DOWN_Y = botUpgradeRowY(
 );
 
 /**
+ * The `SHIP LOADOUT` lines that fit the right-hand panel body without leaving
+ * it (derived from the shared rect table, never a hand-picked number).
+ */
+export const BOT_UPGRADE_SHIP_VISIBLE_LINES = Math.max(
+  1,
+  Math.floor(
+    sectionBodyHeight(BOT_UPGRADE_SECTION_RECTS.ship) / BOT_UPGRADE_ROW_STEP,
+  ),
+);
+
+/** The Y of ship-loadout line `index` — derived from the `ship` panel body. */
+export function botUpgradeShipLineY(index: number): number {
+  return sectionBodyY(BOT_UPGRADE_SECTION_RECTS.ship)
+    + index * BOT_UPGRADE_ROW_STEP;
+}
+
+/**
  * Renders the bot-upgrade screen model and wires its actionable rows to the
  * shared `FocusManager`.
  *
- * Every panel is drawn with the shared {@link drawSectionPanel} helper, and the
- * catalogue rows are drawn through a fixed-height scroll window inside the
- * `send` panel's body band (AH-0MXGI0QGL0079Y47): the rows that fit
+ * Every panel is drawn with the shared {@link drawSectionPanel} helper (the
+ * fixed `ACTIONS` block uses the hangar's right-aligned heading on its frame),
+ * and the catalogue rows are drawn through a fixed-height scroll window inside
+ * the `send` panel's body band (AH-0MXGI0QGL0079Y47): the rows that fit
  * {@link BOT_UPGRADE_VISIBLE_ROWS} render, the keyboard scrolls the window to
  * follow focus and the `▲ MORE` / `▼ MORE` markers scroll the same offset, so
  * no row can ever fall behind the `actions` panel. The `OPTION DETAIL` panel
  * follows the focused (or hovered) row through the pure
  * {@link buildBotUpgradeDetail} builder and shows its documented summary when
- * nothing is focused (AH-0MXGI0R120045NLG).
+ * nothing is focused (AH-0MXGI0R120045NLG). The masthead and the right-hand
+ * read-only `SHIP LOADOUT` panel mirror the hangar screen's geometry
+ * (AH-0MXNPC4MD004OS5S).
  *
  * @param scene — the scene that owns the rendered objects.
  * @param model — the model to render.
@@ -696,6 +870,7 @@ export function renderBotUpgradeScreen(
 ): BotUpgradeScreenView {
   const objects: Phaser.GameObjects.GameObject[] = [];
   const rows: BotUpgradeScreenRow[] = [];
+  const shipLineViews: BotUpgradeShipLineView[] = [];
   const focusable: Array<{ key: string; action: () => void }> = [];
   const focusManager = new FocusManager();
   const sections = buildBotUpgradeSections(model);
@@ -715,32 +890,91 @@ export function renderBotUpgradeScreen(
     return object;
   };
 
+  // ── Masthead (the hangar's own coordinates, above the panels) ───────
+  const title = scene.add
+    .text(GAME_WIDTH / 2, BOT_UPGRADE_MASTHEAD_TITLE_Y, model.title, {
+      fontFamily: 'monospace',
+      fontSize: BOT_UPGRADE_MASTHEAD_TITLE_SIZE,
+      color: SECTION_HEADING_COLOR,
+    })
+    .setOrigin(0.5, 0);
+  const salvage = scene.add.text(
+    BOT_UPGRADE_MASTHEAD_X,
+    BOT_UPGRADE_MASTHEAD_SALVAGE_Y,
+    model.salvageLine,
+    {
+      fontFamily: 'monospace',
+      fontSize: BOT_UPGRADE_MASTHEAD_LINE_SIZE,
+      color: TEXT_COLOR,
+    },
+  );
+  const contextLine = scene.add.text(
+    BOT_UPGRADE_MASTHEAD_X,
+    BOT_UPGRADE_MASTHEAD_CONTEXT_Y,
+    model.hexLine,
+    {
+      fontFamily: 'monospace',
+      fontSize: BOT_UPGRADE_MASTHEAD_LINE_SIZE,
+      color: TEXT_COLOR,
+    },
+  );
+  objects.push(title, salvage, contextLine);
+
   // ── Framed panels (the shared design language, one rect table) ──────
   for (const section of sections) {
+    if (section.key === 'actions') {
+      // Like the hangar's fixed actions block: framed but headed in its
+      // top-right corner, because its labelled rows occupy the body.
+      drawSectionFrame(scene, objects, section.rect);
+      const heading = scene.add
+        .text(
+          section.rect.x + section.rect.width - 8,
+          section.rect.y + 6,
+          section.heading,
+          {
+            fontFamily: 'monospace',
+            fontSize: SECTION_HEADING_SIZE,
+            color: SECTION_HEADING_COLOR,
+          },
+        )
+        .setOrigin(1, 0);
+      objects.push(heading);
+      continue;
+    }
     drawSectionPanel(scene, objects, section.rect, section.heading);
   }
 
   const intelRect = BOT_UPGRADE_SECTION_RECTS['hex-intel'];
   const sendRect = BOT_UPGRADE_SECTION_RECTS.send;
+  const shipRect = BOT_UPGRADE_SECTION_RECTS.ship;
   const actionsRect = BOT_UPGRADE_SECTION_RECTS.actions;
 
-  // ── Hex intel (inside its panel; the screen title leads the block) ──
-  const intelLines: readonly string[] = [
-    model.title,
-    model.hexLine,
-    model.botLine,
-    model.ratingLine,
-    model.loadoutLine,
-    model.salvageLine,
-  ];
+  // ── Hex intel (inside its panel; bot identity and defence rating) ──
+  const intelLines: readonly string[] = [model.botLine, model.ratingLine];
   intelLines.forEach((text, index) => {
     add(
       sectionBodyX(intelRect),
       sectionBodyY(intelRect) + index * BOT_UPGRADE_ROW_STEP,
       text,
-      index === 0 ? SECTION_HEADING_COLOR : TEXT_COLOR,
+      TEXT_COLOR,
     );
   });
+
+  // ── Ship loadout (right column, read-only, the hangar's ship panel) ─
+  // Every line is model data (`buildBotUpgradeShipLines`); none is made
+  // interactive or registered with the `FocusManager`, so no new technology
+  // can be bought and nothing can be equipped from this panel.
+  model.shipLines
+    .slice(0, BOT_UPGRADE_SHIP_VISIBLE_LINES)
+    .forEach((line, index) => {
+      const text = add(
+        sectionBodyX(shipRect),
+        botUpgradeShipLineY(index),
+        line.label,
+        line.kind === 'heading' ? SECTION_HEADING_COLOR : TEXT_COLOR,
+      );
+      shipLineViews.push({ key: line.key, label: line.label, kind: line.kind, text });
+    });
 
   // ── Option detail (the focused row, or the documented summary) ──────
   // The panel's content is model data (`buildBotUpgradeDetail`), so the
@@ -791,7 +1025,7 @@ export function renderBotUpgradeScreen(
     const interactive = actionable && action !== undefined;
     const text = scene.add.text(x, y, label, {
       fontFamily: 'monospace',
-      fontSize: SECTION_BODY_SIZE,
+      fontSize: BOT_UPGRADE_ROW_FONT_SIZE,
       color: interactive ? ROW_COLOR : DISABLED_COLOR,
     });
     objects.push(text);
@@ -968,6 +1202,7 @@ export function renderBotUpgradeScreen(
   return {
     model,
     rows,
+    shipLines: shipLineViews,
     sections,
     messageText,
     getMessage: () => model.message,

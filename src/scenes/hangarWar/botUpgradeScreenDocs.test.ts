@@ -32,6 +32,7 @@ import {
   BOT_UPGRADE_INTEL_HEADING,
   BOT_UPGRADE_SECTION_RECTS,
   BOT_UPGRADE_SEND_HEADING,
+  BOT_UPGRADE_SHIP_HEADING,
 } from './botUpgradeScreen';
 
 const read = (relativePath: string): string =>
@@ -75,11 +76,12 @@ function candidateDSection(text: string): string {
   return next < 0 ? text.slice(start) : text.slice(start, next);
 }
 
-/** The four headings the shipped registry renders, in reading order. */
+/** The five headings the shipped registry renders, in reading order. */
 const SHIPPED_HEADINGS = [
   BOT_UPGRADE_INTEL_HEADING,
   BOT_UPGRADE_SEND_HEADING,
   BOT_UPGRADE_DETAIL_HEADING,
+  BOT_UPGRADE_SHIP_HEADING,
   BOT_UPGRADE_ACTIONS_HEADING,
 ];
 
@@ -91,23 +93,27 @@ function expectLayoutPassage(passage: string): void {
   expect(passage).toContain('BOT_UPGRADE_SECTION_RECTS');
   expect(passage).toContain('sectionPanel');
   expect(passage).toContain('hangarWindowMax');
+  expect(passage).toMatch(/read-only/i);
+  expect(passage).toContain('HANGAR_SECTION_RECTS');
 }
 
 describe('the shipped constants are the documented section set (AH-0MXGI0S79008N6ZO)', () => {
-  it('renders the four documented headings, in reading order', () => {
+  it('renders the five documented headings, in reading order', () => {
     expect(SHIPPED_HEADINGS).toEqual([
       'HEX INTEL',
       'SEND AN UPGRADE',
       'OPTION DETAIL',
+      'SHIP LOADOUT',
       'ACTIONS',
     ]);
   });
 
-  it('publishes exactly those four rect-table keys', () => {
+  it('publishes exactly those five rect-table keys', () => {
     expect(Object.keys(BOT_UPGRADE_SECTION_RECTS)).toEqual([
       'hex-intel',
       'send',
       'detail',
+      'ship',
       'actions',
     ]);
   });
