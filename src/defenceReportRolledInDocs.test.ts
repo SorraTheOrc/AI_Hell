@@ -319,3 +319,52 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(GAMEPLAY_CAPTURE).not.toMatch(/`HangarScene`\/`HexMapScene`\/`DefenceReportScene`/);
   });
 });
+
+/**
+ * Docs guard for the strategic AI target-selection rule (AH-0MXCHFD8W008IS7A,
+ * producer clarification 2026-12-14): a telegraphed frontier wave attacks the
+ * most strategic held hex — fewest player-held borders, then weakest defender,
+ * then ascending id — through the shared `rankAttackTargets` helper, not a
+ * uniform random draw. The rule is pinned in GDD §8.2, Candidate D,
+ * `docs/GYM_PARITY.md` and the README so the docs cannot drift from the tick.
+ */
+describe('docs: strategic AI target selection is documented (AH-0MXCHFD8W008IS7A)', () => {
+  it('GDD §8.2 documents the rankAttackTargets target-selection rule', () => {
+    const section = gddFrontierTickSection();
+    expect(section.trim().length).toBeGreaterThan(0);
+    expect(section).toContain('rankAttackTargets');
+    expect(section).toMatch(/fewest edges bordering other\s+player-held hexes/i);
+    expect(section).toMatch(/weakest defending bot/i);
+    expect(section).toMatch(/ascending hex id/i);
+    expect(section).toMatch(/no RNG draw/i);
+  });
+
+  it('OUTER_LOOP Candidate D *States* records the strategic targeting rule', () => {
+    const states = candidateDStatesSection();
+    expect(states.trim().length).toBeGreaterThan(0);
+    expect(states).toContain('rankAttackTargets');
+    expect(states).toMatch(/fewest edges bordering other player-held hexes/i);
+    expect(states).toMatch(/weakest defending bot/i);
+    expect(states).toMatch(/ascending hex id/i);
+    expect(states).toMatch(/no RNG draw/i);
+  });
+
+  it('OUTER_LOOP Candidate D names strategic targeting in the frontier clock row', () => {
+    expect(OUTER_LOOP).toMatch(
+      /\| \*\*Frontier aggression clock\*\* \|[^\n]*strategically[^\n]*rankAttackTargets/,
+    );
+  });
+
+  it('GYM_PARITY records the strategic target-selection parity', () => {
+    expect(GYM_PARITY).toContain('rankAttackTargets');
+    expect(GYM_PARITY).toMatch(/fewest edges bordering other player-held hexes/i);
+    expect(GYM_PARITY).toMatch(/weakest defending bot/i);
+  });
+
+  it('README announces the strategic AI targeting rule', () => {
+    expect(README).toContain('rankAttackTargets');
+    expect(README).toMatch(/fewest edges bordering other player-held hexes/i);
+    expect(README).toMatch(/weakest defending bot/i);
+    expect(README).toMatch(/no RNG draw/i);
+  });
+});

@@ -4306,7 +4306,14 @@ One **between-sortie frontier tick** runs when a deployment ends:
    queued path. The wave's size scales with the player's holdings —
    `1 + floor(heldHexes / 3)` attacks (a floor of one, capped at the attackable
    held hexes) — targeting distinct held hexes and, where the ring allows,
-   distinct origins. Every passing tick opens a wave (no longer gated on "nothing
+   distinct origins. **The targets are chosen strategically** (AH-0MXCHFD8W008IS7A,
+   producer clarification 2026-12-14): the shared `rankAttackTargets` helper
+   orders the attackable held hexes by **fewest edges bordering other
+   player-held hexes first** (an isolated foothold is the softest target), then
+   by the **weakest defending bot** (lowest stored `defenceRating`), then by
+   **ascending hex id** — pure arithmetic with **no RNG draw and no wall clock**,
+   so the seeded stream is untouched and the wave attacks the top-ranked targets.
+   Every passing tick opens a wave (no longer gated on "nothing
    was queued"), so a tick that resolved the previous wave (the red `PAST`
    arrows) also telegraphs the next one (the green `INCOMING` arrows).
 
@@ -4369,8 +4376,9 @@ per-tick input, never persisted, so afterwards the hex behaves as before. A
 **secured ring has no unheld neighbour, so it draws no attacks** — the win state
 is quiet by construction. The transition is pure (the caller's payload is never
 mutated), the clock is **injected** (`seed` + `tick`, persisted as the payload's
-additive `frontierTick`), and ties between equally aggressive neighbours are
-settled by sorted id, so a reordered payload replays identically.
+additive `frontierTick`), ties between equally aggressive neighbours are settled
+by sorted id, and the target the wave attacks is the top-ranked strategic hex,
+so a reordered payload replays identically.
 
 #### Defending-bot skills
 

@@ -57,6 +57,15 @@
  * `tuning` is threaded to the same helper and cap the shipped tick uses, so a
  * gym and the game running one tuning reinforce identically.
  *
+ * ## Strategic target selection (AH-0MXCHFD8W008IS7A)
+ *
+ * The shipped tick picks which held hex a telegraphed wave attacks with the
+ * **shipped** `rankAttackTargets` helper (fewest player-held borders first,
+ * then weakest defender, then ascending hex id — pure arithmetic, no RNG
+ * draw). This double selects its own single attack target with that same
+ * helper over its candidate list (never a gym-local copy of the rule), so the
+ * gym and the game can never disagree on which hex is the strategic target.
+ *
  * ## What is deterministic
  *
  * - **The clock** is `{ seed, tick }`; `advanceTicks(clock, n)` only increments
@@ -76,6 +85,7 @@ import {
   DEFAULT_FRONTIER_TUNING,
   attackingNeighbour,
   selectReinforcedHex,
+  rankAttackTargets,
   weakenedAggression,
   type FrontierTuning,
   type ReinforcedHexRecord,
@@ -218,9 +228,17 @@ export function frontierTickEvent(
         );
   let attack: FrontierAttackProposal | null = null;
   if (candidates.length > 0 && rng.next() < FAKE_ATTACK_CHANCE) {
-    const target = rng.pick(candidates)!;
-    // Bounded by the hex's stored aggression, so a harder frontier hits harder.
-    attack = { hexId: target.id, force: 1 + rng.nextInt(target.aggression + 2) };
+    // The shipped strategic target-selection rule (AH-0MXCHFD8W008IS7A): the
+    // same `rankAttackTargets` helper the game's frontier draw calls, so the
+    // gym owns no copy of the ranking.
+    const target = rankAttackTargets(candidates, hexes)[0];
+    if (target !== undefined) {
+      // Bounded by the hex's stored aggression, so a harder frontier hits harder.
+      attack = {
+        hexId: target.id,
+        force: 1 + rng.nextInt(target.aggression + 2),
+      };
+    }
   }
 
   return { tick: clock.tick, aggressionRise, attack };

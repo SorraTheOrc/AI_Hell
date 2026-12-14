@@ -24,6 +24,7 @@ import {
 } from './fakeFrontierClock';
 import {
   DEFAULT_FRONTIER_TUNING,
+  rankAttackTargets,
   runFrontierTick,
   weakenedAggression,
 } from './hexDefence';
@@ -235,6 +236,67 @@ describe('applyFakeFrontierTick', () => {
     expect(hex.held).toBe(true);
     expect(hex.defender).not.toBeNull();
     expect(hex.defender!.defenceRating).toBe(99);
+  });
+});
+
+describe('frontierTickEvent — strategic target selection (AH-0MXCHFD8W008IS7A)', () => {
+  /** A held hex at explicit axial coordinates. */
+  function heldAt(
+    id: string,
+    q: number,
+    r: number,
+    defenceRating: number,
+  ): HexState {
+    return {
+      id,
+      q,
+      r,
+      held: true,
+      aggression: 0,
+      defender: { hullId: 'hull-1', defenceRating, bankedMinerals: 0 },
+      bossDefeated: true,
+      grantedWeapon: null,
+    };
+  }
+
+  /** A ring of seven hexes: two adjacent held hexes and one isolated held hex. */
+  function threeHeldHexes(): HexState[] {
+    return [
+      // 'a' and 'b' are adjacent (1 held border each); 'c' is isolated (0).
+      heldAt('a', 1, 0, 1),
+      heldAt('b', 1, -1, 99),
+      heldAt('c', -1, 1, 50),
+      lostHex('d'),
+    ];
+  }
+
+  it('attacks the strategically ranked target, not a uniform random draw', () => {
+    const hexes = threeHeldHexes();
+    const candidates = hexes.filter((hex) => hex.held);
+    const expected = rankAttackTargets(candidates, hexes)[0];
+    expect(expected?.id).toBe('c');
+
+    for (let tick = 0; tick < 50; tick += 1) {
+      const event = frontierTickEvent(
+        advanceTicks(createFakeFrontierClock(0x2468), tick),
+        hexes,
+      );
+      if (event.attack === null) continue;
+      // The harness applies the shipped ranking helper (no gym-local copy):
+      // the isolated hex 'c' wins even though 'a' has the weakest defender.
+      expect(event.attack.hexId).toBe(expected!.id);
+    }
+  });
+
+  it('picks the shipped top-ranked candidate for the ring it is given', () => {
+    const hexes = threeHeldHexes();
+    const candidates = hexes.filter((hex) => hex.held);
+    const ranked = rankAttackTargets(candidates, hexes);
+    // Deterministic and order-free: the helper's top rank is stable.
+    expect(rankAttackTargets([...candidates].reverse(), hexes)[0]?.id).toBe(
+      ranked[0]?.id,
+    );
+    expect(ranked.map((hex) => hex.id)).toEqual(['c', 'a', 'b']);
   });
 });
 

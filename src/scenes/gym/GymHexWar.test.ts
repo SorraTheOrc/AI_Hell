@@ -886,6 +886,49 @@ describe('GymHexWar', () => {
     );
   });
 
+  it('attacks the same strategic target through runFrontierTick and the tick() double (AH-0MXCHFD8W008IS7A)', async () => {
+    // Three held hexes: hex-r1-1 and hex-r1-2 border each other (1 held border
+    // each); hex-r1-4 is isolated (0 held borders) and therefore the strategic
+    // target even though its defender is the strongest. Among the bordered
+    // pair, hex-r1-2 is the weaker garrison (rating 1 vs 9).
+    const payload = sixHexPayload();
+    const holdHex = (id: string, defenceRating: number): void => {
+      const hex = payload.ring.hexes.find((candidate) => candidate.id === id)!;
+      hex.held = true;
+      hex.bossDefeated = true;
+      hex.defender = {
+        hullId: 'hull-1',
+        defenceRating,
+        bankedMinerals: 0,
+      };
+    };
+    holdHex('hex-r1-1', 9);
+    holdHex('hex-r1-2', 1);
+    holdHex('hex-r1-4', 99);
+
+    // The shipped tick the gym renders queues the top-ranked target first …
+    const shipped = runFrontierTick(payload, {
+      clock: frontierClockFor(payload),
+      tuning: {
+        ...DEFAULT_FRONTIER_TUNING,
+        attackChancePercent: 100,
+        aggressionRiseMin: 0,
+        aggressionRiseMax: 0,
+      },
+    });
+    expect(shipped.payload.pendingAttacks[0]?.hexId).toBe('hex-r1-4');
+
+    // … and the tick() harness double attacks that same ranked target, so the
+    // gym owns no divergent copy of the strategic target-selection rule.
+    const scene = await bootHexWar({ payload });
+    const results = scene.tick(50);
+    const attackedIds = results
+      .map((result) => result.attackedHexId)
+      .filter((id): id is string => id !== null);
+    expect(attackedIds.length).toBeGreaterThan(0);
+    expect(attackedIds.every((id) => id === 'hex-r1-4')).toBe(true);
+  });
+
   it('caps the declared hex on the tick() double through the shipped rule (AH-0MX2J41Z6007R2HR)', async () => {
     const payload = oneHexPayload({
       ...UNHELD_HEX,

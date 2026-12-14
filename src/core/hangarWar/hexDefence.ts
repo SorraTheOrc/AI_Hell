@@ -147,9 +147,33 @@
  *   arithmetic, not the trigger.
  * - The attacking force comes from the **origin's** aggression, and the
  *   **target's** aggression multiplies it, so both ends of the border matter.
- * - Ties between equally aggressive neighbours, and the choice of which held
- *   hex is attacked, are settled by sorted id rather than by array order, so a
- *   reordered payload replays identically.
+ * - Ties between equally aggressive neighbours are settled by sorted id rather
+ *   than by array order, so a reordered payload replays identically.
+ *
+ * ## The AI picks strategic targets
+ *
+ * Which held hex a telegraphed wave attacks is a **strategic** choice, not a
+ * uniform draw (AH-0MXCHFD8W008IS7A, producer clarification 2026-12-14). The
+ * shared {@link rankAttackTargets} helper orders the attackable held hexes
+ * most-strategic-first, deterministically:
+ *
+ * 1. **Fewest player-held borders first.** A held hex's borders are its
+ *    adjacent held hexes (one-step axial adjacency, the same
+ *    {@link areNeighbours} geometry the rest of the ring uses). A hex the
+ *    player has not surrounded (an isolated foothold) is the softest target,
+ *    so a hex bordered by two other held hexes is attacked only when the softer
+ *    ones are out of reach.
+ * 2. **Weakest defender first.** Among equally bordered targets the defending
+ *    bot's stored `defenceRating` wins ascending — the AI strikes the weakest
+ *    garrison before the strongest. A missing defender counts as `0` (the
+ *    weakest possible garrison).
+ * 3. **Ascending hex id** settles every remaining tie — pure arithmetic over
+ *    stored ids/held/coordinates/defenceRating, so no array order can change
+ *    the choice and the seeded stream is left untouched by the ranking.
+ *
+ * The frontier wave takes the top ranked targets (still preferring a fresh
+ * origin per attack); the `GymHexWar` harness tick double calls the same helper
+ * (no gym-local copy), so the game and the gym cannot drift.
  *
  * ## A failed attack weakens the hex
  *
@@ -1289,6 +1313,52 @@ export function selectReinforcedHex(
  *   tick (no unheld neighbour in the ring — e.g. a fully secured ring — or every
  *   such neighbour is excluded).
  */
+/**
+ * A held target hex's defensive strength: its defending bot's stored
+ * `defenceRating` (a missing defender counts as `0`, the weakest garrison).
+ */
+function attackTargetStrength(hex: HexState): number {
+  return toCount(hex.defender?.defenceRating ?? 0);
+}
+
+/**
+ * Rank attackable held hexes most-strategic-first — the single shared AI
+ * target-selection rule (AH-0MXCHFD8W008IS7A, producer clarification
+ * 2026-12-14).
+ *
+ * The producer's rule, stated once here so the game, the frontier tick and the
+ * `GymHexWar` harness double cannot drift:
+ *
+ * 1. **Fewest player-held borders first** — borders are the candidate's
+ *    adjacent held hexes ({@link heldBorderCount}, one-step axial adjacency),
+ *    so a hex the player has not surrounded is attacked before one embedded in
+ *    the player's holdings.
+ * 2. **Weakest defender first** — lowest stored `defenceRating` ascending
+ *    ({@link attackTargetStrength}); a missing defender counts as `0`.
+ * 3. **Ascending hex id** breaks every remaining tie.
+ *
+ * Deterministic and order-free: the input is never mutated and the result does
+ * not depend on array order. No RNG draw and no wall-clock read — the ranking
+ * is pure arithmetic over stored ids/held/coordinates/defenceRating, so the
+ * seeded frontier stream is untouched and every replay is exact.
+ *
+ * @param candidates — the attackable held hexes (the caller's eligible pool).
+ * @param hexes — the ring's hexes, used to count each candidate's held borders.
+ * @returns a new array, most strategic target first.
+ */
+export function rankAttackTargets(
+  candidates: readonly HexState[],
+  hexes: readonly HexState[],
+): HexState[] {
+  return [...candidates].sort((a, b) => {
+    const borderDiff = heldBorderCount(a, hexes) - heldBorderCount(b, hexes);
+    if (borderDiff !== 0) return borderDiff;
+    const strengthDiff = attackTargetStrength(a) - attackTargetStrength(b);
+    if (strengthDiff !== 0) return strengthDiff;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
+
 export function attackingNeighbour(
   hex: HexState,
   hexes: readonly HexState[],
@@ -2012,22 +2082,27 @@ export function runFrontierTick(
   // telegraphs the next one (green `INCOMING` arrows). The wave's size scales
   // with the player's holdings (`1 + floor(heldHexes /
   // heldHexesPerExtraAttack)`), so a larger ring is pressed from more sides.
-  // Targets are distinct held hexes picked without replacement from the sorted
-  // attackable list; each attack prefers an origin not already used by the
-  // wave, so the pressure spreads around the border where the ring allows it.
+  // Targets are distinct held hexes picked without replacement from the
+  // strategically ranked attackable list (`rankAttackTargets`: fewest
+  // player-held borders, then weakest defender, then ascending id); each attack
+  // prefers an origin not already used by the wave, so the pressure spreads
+  // around the border where the ring allows it. The target choice draws no RNG
+  // — only the wave's attack-chance roll above does — so the rank is
+  // deterministic and every replay is exact.
   // The queued force is frozen from the origin's aggression at queue time —
   // the same figure the pending intel and the green tooltip publish.
   if (tickRng.nextInt(100) < tuning.attackChancePercent) {
     const heldCount = next.ring.hexes.filter((hex) => hex.held).length;
     const attackCount =
       1 + Math.floor(heldCount / tuning.heldHexesPerExtraAttack);
-    const attackable = next.ring.hexes
-      .filter(
+    const attackable = rankAttackTargets(
+      next.ring.hexes.filter(
         (hex) =>
           hex.held &&
           attackingNeighbour(hex, next.ring.hexes, excludedOriginIds) !== null,
-      )
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      ),
+      next.ring.hexes,
+    );
 
     const queued: PendingAttack[] = [];
     const usedOriginIds: string[] = [...(excludedOriginIds ?? [])];
@@ -2037,7 +2112,7 @@ export function runFrontierTick(
       index < attackCount && remaining.length > 0;
       index += 1
     ) {
-      const target = tickRng.pick(remaining);
+      const target = remaining[0];
       if (target === undefined) break;
       remaining = remaining.filter((hex) => hex.id !== target.id);
       // Prefer a fresh origin so the wave spreads; fall back to the fairness

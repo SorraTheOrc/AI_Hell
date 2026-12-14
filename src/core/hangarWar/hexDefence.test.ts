@@ -52,6 +52,7 @@ import {
   resolveHangarAssault,
   ringAggressionBudget,
   runFrontierTick,
+  rankAttackTargets,
   selectReinforcedHex,
   weakenedAggression,
   type FrontierTickOptions,
@@ -2516,6 +2517,138 @@ describe('selectReinforcedHex — the strategic receiver (AH-0MXCHFD8W008IS7A)',
     );
     expect(first?.id).toBe(reordered?.id);
     expect(selectReinforcedHex(hexes, RING_ONE_IDS[2])?.id).toBe(first?.id);
+  });
+});
+
+/**
+ * Strategic AI attack target selection (AH-0MXCHFD8W008IS7A, producer
+ * clarification 2026-12-14: the manual-review rejection was about the AI's
+ * **selection of strategic targets**, not attack frequency).
+ *
+ * A telegraphed frontier wave now attacks the most strategic held hex instead
+ * of a uniform random draw: fewest player-held borders first (an isolated
+ * foothold is the softest target), then the weakest defending bot, then
+ * ascending hex id — deterministic arithmetic with no RNG draw, so the seeded
+ * frontier stream is untouched and the game and the gym apply one helper.
+ *
+ * Ring 1's hexes form a six-hex cycle, so with held hexes in ring order the
+ * border counts below are their held neighbours on that cycle.
+ */
+describe('rankAttackTargets — the AI picks strategic targets (AH-0MXCHFD8W008IS7A)', () => {
+  it('attacks the held hex with the fewest player-held borders first', () => {
+    const hexes = ringOne();
+    // r1-1 and r1-2 border each other (1 held border each); r1-4 is isolated (0).
+    hold(hexes, RING_ONE_IDS[0], 0);
+    hold(hexes, RING_ONE_IDS[1], 0);
+    hold(hexes, RING_ONE_IDS[3], 99);
+    const ranked = rankAttackTargets(
+      hexes.filter((hex) => hex.held),
+      hexes,
+    );
+    // Border count outranks defender strength: the isolated hex wins even
+    // though its defender is the strongest on the ring.
+    expect(ranked.map((hex) => hex.id)).toEqual([
+      RING_ONE_IDS[3],
+      RING_ONE_IDS[0],
+      RING_ONE_IDS[1],
+    ]);
+  });
+
+  it('breaks a border tie by the weakest defending bot first', () => {
+    const hexes = ringOne();
+    hold(hexes, RING_ONE_IDS[0], 8);
+    hold(hexes, RING_ONE_IDS[1], 2);
+    const ranked = rankAttackTargets(
+      hexes.filter((hex) => hex.held),
+      hexes,
+    );
+    expect(ranked.map((hex) => hex.id)).toEqual([
+      RING_ONE_IDS[1],
+      RING_ONE_IDS[0],
+    ]);
+  });
+
+  it('breaks a full tie by ascending hex id (order-free, deterministic)', () => {
+    const hexes = ringOne();
+    // Non-adjacent held hexes: each has 0 held borders and rating 5.
+    hold(hexes, RING_ONE_IDS[0], 5);
+    hold(hexes, RING_ONE_IDS[2], 5);
+    const forward = rankAttackTargets(
+      hexes.filter((hex) => hex.held),
+      hexes,
+    );
+    const reversed = rankAttackTargets(
+      hexes.filter((hex) => hex.held).reverse(),
+      hexes,
+    );
+    expect(forward.map((hex) => hex.id)).toEqual([
+      RING_ONE_IDS[0],
+      RING_ONE_IDS[2],
+    ]);
+    expect(reversed.map((hex) => hex.id)).toEqual(forward.map((hex) => hex.id));
+    // Pure: the caller's candidates array is never mutated by the ranking.
+    const candidates = hexes.filter((hex) => hex.held).reverse();
+    const before = candidates.map((hex) => hex.id);
+    rankAttackTargets(candidates, hexes);
+    expect(candidates.map((hex) => hex.id)).toEqual(before);
+  });
+
+  it('counts a held hex with no defender as the weakest possible garrison', () => {
+    const hexes = ringOne();
+    for (const id of [RING_ONE_IDS[0], RING_ONE_IDS[2]]) {
+      const hex = hexes.find((candidate) => candidate.id === id)!;
+      hex.held = true;
+      hex.defender = null;
+    }
+    hold(hexes, RING_ONE_IDS[4], 7);
+    const ranked = rankAttackTargets(
+      hexes.filter((hex) => hex.held),
+      hexes,
+    );
+    // The two undefended hexes (rating 0) come before the rated one; the id
+    // tie-break keeps their relative order deterministic.
+    expect(ranked.map((hex) => hex.id)).toEqual([
+      RING_ONE_IDS[0],
+      RING_ONE_IDS[2],
+      RING_ONE_IDS[4],
+    ]);
+  });
+
+  it('makes the frontier wave queue the ranked targets (not a random draw)', () => {
+    const hexes = ringOne();
+    // r1-1 and r1-2 border each other (1 held border each); r1-4 is isolated.
+    hold(hexes, RING_ONE_IDS[0], 9);
+    hold(hexes, RING_ONE_IDS[1], 1);
+    hold(hexes, RING_ONE_IDS[3], 99);
+    const payload = payloadWith(hexes);
+    // Seed 7's tick-0 chance draw passes; the target choice draws no RNG.
+    const clock = createFrontierClock(payload.seed, 0);
+    const { payload: next } = runFrontierTick(payload, {
+      clock,
+      tuning: QUIET_RISE,
+    });
+    expect(next.pendingAttacks.length).toBeGreaterThanOrEqual(1);
+    // Top rank = isolated r1-4; second = the weaker of the bordered pair r1-2.
+    expect(next.pendingAttacks[0].hexId).toBe(RING_ONE_IDS[3]);
+    if (next.pendingAttacks.length > 1) {
+      expect(next.pendingAttacks[1].hexId).toBe(RING_ONE_IDS[1]);
+    }
+  });
+
+  it('picks the same target for different seeds (the rank draws no RNG)', () => {
+    const make = (seed: number): HangarWarPayload => {
+      const hexes = ringOne();
+      hold(hexes, RING_ONE_IDS[0], 9);
+      hold(hexes, RING_ONE_IDS[1], 1);
+      return payloadWith(hexes, { seed });
+    };
+    const first = runFrontierTick(make(11), { tuning: QUIET_RISE });
+    const second = runFrontierTick(make(999983), { tuning: QUIET_RISE });
+    expect(first.payload.pendingAttacks).toHaveLength(1);
+    expect(first.payload.pendingAttacks[0].hexId).toBe(RING_ONE_IDS[1]);
+    expect(second.payload.pendingAttacks[0].hexId).toBe(
+      first.payload.pendingAttacks[0].hexId,
+    );
   });
 });
 

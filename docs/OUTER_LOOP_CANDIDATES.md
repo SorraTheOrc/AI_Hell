@@ -929,6 +929,14 @@ hangar survives — that is what winning this hell looks like.
   between runs, unless the player goes to the attacking neighbour and defeats
   it. Progress can therefore go backwards — the risk the ring creates — but the
   hangar never does.
+- **Strategic AI targeting:** which held hex the AI's telegraphed wave attacks
+  is a strategic choice, not a uniform draw (AH-0MXCHFD8W008IS7A, producer
+  clarification 2026-12-14). The shared `rankAttackTargets` helper orders the
+  attackable held hexes by **fewest edges bordering other player-held hexes
+  first**, then the **weakest defending bot** (lowest stored `defenceRating`),
+  then **ascending hex id** — pure arithmetic with no RNG draw and no wall
+  clock, so the seeded stream and every replay are unchanged and the game and
+  the `GymHexWar` harness double pick the same target.
 
 ### New systems required
 
@@ -937,7 +945,7 @@ hangar survives — that is what winning this hell looks like.
 | **Hangar (Candidate B)** | Salvage spend; the two-panel **plan → equip → upgrade** model: buy a weapon/power-up **plan** once (minerals + cores, includes its first build), **equip/build** a plan-owned weapon for each sortie at **50 % of the plan's mineral price**, and **upgrade** the plan permanently with minerals only; unlock tree (hulls, modifiers, power-ups) and active loadout | Medium |
 | **Salvage banking (Candidate B)** | Convert run rewards to a persistent balance at checkpoint moments; unbanked is lost on death | Small–Medium |
 | **Hex ring map** | A hex grid whose first **ring** (6 hexes) surrounds the hangar; ring-by-ring growth for later expansions | Small–Medium — data + a map screen + a ring generator |
-| **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` — and **moves the lost point onto the unheld enemy hex with the most edges bordering player-held hexes** (ties by highest aggression then ascending id, exactly one point, no RNG), announced as `HEX REINFORCED: <hex> AGG <from> → <to>` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
+| **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. Targets are chosen **strategically** (`rankAttackTargets`, AH-0MXCHFD8W008IS7A): fewest player-held borders first, then the weakest defending bot, then ascending hex id (no RNG draw). A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` — and **moves the lost point onto the unheld enemy hex with the most edges bordering player-held hexes** (ties by highest aggression then ascending id, exactly one point, no RNG), announced as `HEX REINFORCED: <hex> AGG <from> → <to>` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
 | **Defending bot assignment** | Leave a hull plus a **bot** in a hex; its **defence rating** carries the run's permanent upgrades at capture time — the hull rating plus the snapshot's contribution under the one formula `3 × armour + 2 × firepower + 2 × systems` (shipped weights) — never from a live battle | Small |
 | **Algorithmic defence resolution** | A taken hex falls or holds by comparing stored numbers (defender rating vs. attacking force × aggression) — **no simulated battle** | Small — a pure resolver |
 | **Ring-end hangar assault** | Capturing a ring's final hex resolves the AI's massed counter-attack from stored numbers (held-ring defender sum vs. the ring's aggression mass scaled by the same multiplier and jitter); a repel wins the ring, a fall resets the campaign — **no simulated battle** | Small — a second pure resolver over the same stored numbers |
