@@ -4253,8 +4253,9 @@ halves it leaned on, both shipped: the *reinforce* half
 (**AH-0MWH48IEG00929GQ**, the held-hex `UPGRADE DEFENCES` screen) and the
 *fairness* half (**AH-0MWH3A87Z005LLOX**, an attacked hex defends rather than
 attacks). The defusal is pure arithmetic over the stored ids and aggression —
-no new persisted field, no seeded draw, and the attack's jitter and the 70 %
-frontier draw are unchanged, so a replay is identical — and it wins over the
+no new persisted field, no seeded draw, and the attack's jitter and the
+frontier-attack draw are unchanged by the defusal rule, so a defusal replays
+identically — and it wins over the
 fair-origin fallback, so a defused attack never re-originates from another
 neighbour. Because the published origin is the **pre-redistribution** neighbour,
 a defusal may name an origin the resolver would not have used after
@@ -4298,9 +4299,16 @@ One **between-sortie frontier tick** runs when a deployment ends:
 2. **Queued attacks resolve first** against the redistributed aggression and are
    consumed; an attack whose hex is no longer held, or that has no answerable
    neighbour, is dropped rather than retried (the queue cannot deadlock).
-3. **The frontier may open a new front** only when nothing was queued and the
-   seeded draw passes the **70 % attack chance** — one held, attackable hex is
-   attacked.
+3. **The frontier opens a new front by telegraphing it** (AH-0MXCHSUB60010V8J,
+   producer answers 2026-12-14) — when the seeded draw passes the **85 % attack
+   chance**, a wave of attacks is **queued** into `pendingAttacks` rather than
+   resolved in the same tick, so the queued attack lands on the **next** tick's
+   queued path. The wave's size scales with the player's holdings —
+   `1 + floor(heldHexes / 3)` attacks (a floor of one, capped at the attackable
+   held hexes) — targeting distinct held hexes and, where the ring allows,
+   distinct origins. Every passing tick opens a wave (no longer gated on "nothing
+   was queued"), so a tick that resolved the previous wave (the red `PAST`
+   arrows) also telegraphs the next one (the green `INCOMING` arrows).
 
 **A lost sortie weakens the hex it attacked** (AH-0MX2J3RET00715E5) — the
 partial-progress promise that now ships. A tick told that the just-ended sortie
@@ -4411,7 +4419,10 @@ map renders it on its one integrated view without re-deriving a single figure:
   `INCOMING` glyph at the shaft's mid-point — so the two kinds stay apart on a
   greyscale screen or with colour-vision deficiency, and the `CONTROLS`
   footer's `READ THE MAP` legend names both the colour and the glyph. Hovering
-  an arrow's shaft opens a tooltip holding **that attack's own numbers**
+  The frontier tick **telegraphs** the attacks it opens into `pendingAttacks`
+  (see the frontier-tick steps above), so a landing after a passing draw carries
+  the green `INCOMING` wave beside the red resolved record.
+  An arrow's shaft opens a tooltip holding **that attack's own numbers**
   (force, aggression and multiplier, jitter, attack strength, defender rating,
   margin, `HELD`/`FELL` or `HOLDS`/`FALLS`, and the attacked hex's aggression
   change when the record carries one), copied from the report row / pending
@@ -4492,7 +4503,7 @@ allowances: **2 minutes between sorties** (hangar, salvage banking, map,
 defence report), a **loss charged the replayed deployment's measured length**
 (a lost sortie is replayed at its own measured duration, never a fixed retry
 window), and, on the rush line only, a **re-capture charged the measured mean
-deployment + the 2-minute visit** at the shipped **70 % frontier attack
+deployment + the 2-minute visit** at the shipped **85 % frontier attack
 chance** for every hex left unheld.
 
 Measured baseline (seeds 1–3, competent bot; artifact

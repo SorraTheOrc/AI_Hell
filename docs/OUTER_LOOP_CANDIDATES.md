@@ -1164,7 +1164,10 @@ trade has to stay live; see *Effort and risk*).
   attack and a **green `INCOMING` attack arrow** per queued attack on a held
   hex (with a redundant non-colour glyph and a `CONTROLS` key), each carrying
   its own numbers in a hover tooltip — never a `PENDING ATTACK:` text block in
-  the detail panel — plus a **left-hand attack panel** with
+  the detail panel. The frontier tick **telegraphs** the attacks it opens by
+  queuing them into `pendingAttacks`, so the green arrows are a real
+  pre-deployment threat (the wave grows with the player's held hexes and the
+  attack chance is raised) plus a **left-hand attack panel** with
   that resolved attack's numbers — which hexes were attacked, which held,
   which fell, and what it would take to retake them — from the
   frontier-tick record the finished deployment hands over (AH-0MXCHSUB60010V8J).

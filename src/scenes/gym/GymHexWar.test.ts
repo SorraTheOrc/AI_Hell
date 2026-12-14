@@ -573,6 +573,9 @@ describe('GymHexWar', () => {
           },
         ],
       },
+      // The frontier tick resolves its queued attacks: seed the queue so the
+      // shipped record carries the attack whose skill check this test pins.
+      pendingAttacks: [{ hexId: target.id, force: 10 }],
     });
 
     // Boot (and read) the untrained run first: the reusable boot hands back the
@@ -665,23 +668,14 @@ describe('GymHexWar', () => {
     target.held = true;
     target.bossDefeated = true;
     target.defender = { hullId: 'hull-1', defenceRating: 0, bankedMinerals: 0 };
+    // The frontier tick resolves its queue: seed a queued attack so the shipped
+    // record carries a resolved attack whose origin the declaration must bar.
+    const origin = attackingNeighbour(target, base.ring.hexes);
+    expect(origin).not.toBeNull();
+    const originId = origin!.id;
+    base.pendingAttacks = [{ hexId: target.id, force: 100 }];
 
-    // Pick the tick index whose shipped record attacks (deterministic).
-    let payload: HangarWarPayload = base;
-    let originId: string | null = null;
-    for (let tick = 0; tick < 64 && originId === null; tick += 1) {
-      const candidate = { ...base, frontierTick: tick };
-      const record = runFrontierTick(candidate, {
-        clock: frontierClockFor(candidate),
-      }).record;
-      if (record.attacks.length > 0) {
-        payload = candidate;
-        originId = record.attacks[0].attackerOriginId;
-      }
-    }
-    expect(originId).not.toBeNull();
-
-    const scene = await bootHexWar({ payload });
+    const scene = await bootHexWar({ payload: base });
     // Before the declaration the rendered shipped record names that origin …
     expect(
       scene
@@ -689,11 +683,20 @@ describe('GymHexWar', () => {
         .attacks.some((attack) => attack.attackerOriginId === originId),
     ).toBe(true);
     expect(
-      scene.getMapArrows().some((arrow) => arrow.attackerOriginId === originId),
+      scene
+        .getMapArrows()
+        .some(
+          (arrow) =>
+            arrow.kind === 'resolved' &&
+            arrow.attackerOriginId === originId,
+        ),
     ).toBe(true);
 
     // … and declaring it as the attacked hex excludes it from the shipped
-    // record and the arrows the shared renderer draws — no gym-local rule.
+    // record and the resolved arrows the shared renderer draws — no gym-local
+    // rule. (The green incoming arrow is a preview of the pending attack's
+    // natural origin from the stored payload, which the transient declaration
+    // does not rewrite.)
     scene.setPlayerAttackingHex(originId);
     expect(scene.getPlayerAttackingHex()).toBe(originId);
     const record = scene.getTickRecord()!;
@@ -704,6 +707,7 @@ describe('GymHexWar', () => {
     expect(
       scene
         .getMapArrows()
+        .filter((arrow) => arrow.kind === 'resolved')
         .every((arrow) => arrow.attackerOriginId !== originId),
     ).toBe(true);
   });
@@ -1078,6 +1082,9 @@ describe('GymHexWar', () => {
           },
         ],
       },
+      // The frontier tick resolves its queue: seed a queued attack so the
+      // shipped record (and so the rolled-in report) carries a resolved attack.
+      pendingAttacks: [{ hexId: held.id, force: 100 }],
     };
     const scene = await bootHexWar({ payload });
 
@@ -1114,9 +1121,13 @@ describe('GymHexWar', () => {
 
     // The record the gym's map view carries is the shipped tick's own record.
     expect(scene.getTickRecord()).toEqual(tick.record);
-    // One drawn arrow per recorded attack, from the attacker-origin tile to the
-    // attacked tile (both positioned by the map's own axial layout).
-    const arrows = scene.getMapArrows();
+    // One drawn resolved arrow per recorded attack, from the attacker-origin
+    // tile to the attacked tile (both positioned by the map's own axial
+    // layout). The seeded queued attack also draws its green incoming preview,
+    // so the resolved kind is selected.
+    const arrows = scene
+      .getMapArrows()
+      .filter((arrow) => arrow.kind === 'resolved');
     expect(
       arrows.map((arrow) => [arrow.hexId, arrow.attackerOriginId]),
     ).toEqual(
@@ -1247,6 +1258,9 @@ describe('GymHexWar', () => {
           },
         ],
       },
+      // The frontier tick resolves its queue: seed a queued attack so the
+      // shipped record (and so the drawn arrows) carries a resolved attack.
+      pendingAttacks: [{ hexId: held.id, force: 100 }],
     };
 
     const scene = await bootHexWar({ payload });
@@ -2675,6 +2689,29 @@ describe('GymHexWar — arrow accessors and legend parity (AH-0MXCJEVRJ0049KFB)'
     const incoming = scene.getMapIncomingArrows();
     expect(incoming.length).toBeGreaterThan(0);
     expect(incoming.every((arrow) => arrow.kind === 'incoming')).toBe(true);
+  });
+
+  it('renders the green incoming arrows a telegraphed frontier tick produces (AH-0MXCHSUB60010V8J)', async () => {
+    // One held hex: the shipped frontier tick telegraphs its opened wave into
+    // `pendingAttacks` (nothing resolves this tick), so the gym's shared map
+    // must publish the green INCOMING arrow for that queued attack.
+    const payload = sixHexPayload();
+    for (const hex of payload.ring.hexes) hex.aggression = 0;
+    const held = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+    held.held = true;
+    held.bossDefeated = true;
+    held.defender = { hullId: 'hull-1', defenceRating: 0, bankedMinerals: 0 };
+    const tick = runFrontierTick(payload, {
+      tuning: { ...DEFAULT_FRONTIER_TUNING, attackChancePercent: 100 },
+    });
+    expect(tick.record.attacks).toEqual([]);
+    expect(tick.payload.pendingAttacks).toHaveLength(1);
+
+    const scene = await bootHexWar({ payload: tick.payload });
+    const incoming = scene.getMapIncomingArrows();
+    expect(incoming.length).toBeGreaterThan(0);
+    expect(incoming[0].hexId).toBe('hex-r1-1');
+    expect(incoming[0].discriminator).toBe('INCOMING');
   });
 
   it('carries the same two-tone key in the controls footer as the game', async () => {

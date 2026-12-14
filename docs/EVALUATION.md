@@ -493,7 +493,7 @@ with every allowance an explicit, documented default:
 |---|---|---|
 | Between-sortie time | 2 min | Hangar shopping, salvage banking, the map and the defence report between runs. |
 | Retry per lost deployment | the lost sortie's own measured length (× `retriesPerLoss`) | A deployment that ends before its level cleared (the player died) is a **loss**; a real player replays it, so the retry replays the same deployment at its measured length — never the retired flat 5-minute window. |
-| Exposed-hex re-capture | frontier attack chance (70 %) | The **rush** line pushes into the next ring with the current one partly held, so each unheld hex costs its expected re-capture work — the line's **measured mean deployment** plus the 2-minute visit (producer ruling Q4 = a). The chance is the shipped frontier clock's `attackChancePercent`. |
+| Exposed-hex re-capture | frontier attack chance (85 %) | The **rush** line pushes into the next ring with the current one partly held, so each unheld hex costs its expected re-capture work — the line's **measured mean deployment** plus the 2-minute visit (producer ruling Q4 = a). The chance is the shipped frontier clock's `attackChancePercent`. |
 
 ### The two playstyle lines
 
@@ -576,7 +576,7 @@ secures it. Neither line dominates.
 not retried, so a ring's total is its measured deployment time plus the
 between-sortie visits plus the replay of the *lost* half (three of six on ring
 1, six of twelve on ring 2). The rush line adds the exposed-hex re-capture bill
-(measured mean deployment + the 2-minute visit) at the shipped 70 % frontier
+(measured mean deployment + the 2-minute visit) at the shipped 85 % frontier
 attack chance.
 
 ### Confidence and fidelity boundary

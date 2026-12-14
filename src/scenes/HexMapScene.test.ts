@@ -2953,6 +2953,57 @@ describe('HexMapScene', () => {
     }
 
     it(
+      'draws the green incoming arrow from a telegraphed frontier tick (AH-0MXCHSUB60010V8J)',
+      async () => {
+        const { ATTACK_INCOMING_COLOR } = await twoToneRenderer();
+        // A ring-1 payload with one held hex: a passing frontier draw now
+        // QUEUES the attack (telegraph) instead of resolving it, so the map the
+        // player lands on carries a pending attack — and the renderer draws its
+        // green INCOMING arrow.
+        const base = ringPayload(1);
+        for (const hex of base.ring.hexes) hex.aggression = 0;
+        const held = base.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+        held.held = true;
+        held.bossDefeated = true;
+        held.defender = {
+          hullId: 'hull-1',
+          defenceRating: 0,
+          bankedMinerals: 0,
+        };
+        const tick = runFrontierTick(base, {
+          tuning: { ...DEFAULT_FRONTIER_TUNING, attackChancePercent: 100 },
+        });
+        expect(tick.record.attacks).toEqual([]);
+        expect(tick.payload.pendingAttacks).toHaveLength(1);
+
+        const scene = await bootMap({
+          payload: tick.payload,
+          record: tick.record,
+          storage: null,
+        });
+        const model = scene.getModel() as IncomingArrowModel;
+        expect(model.incomingArrows.length).toBeGreaterThan(0);
+        const incoming = model.incomingArrows[0];
+        expect(incoming.hexId).toBe('hex-r1-1');
+
+        const targetIntel = model.hexes.find(
+          (hex) => hex.id === incoming.hexId,
+        )!;
+        const from = axialToPixel(
+          incoming.attackerOrigin.q,
+          incoming.attackerOrigin.r,
+        );
+        const to = axialToPixel(targetIntel.q, targetIntel.r);
+        expect(lineColoursOnSegment(scene, from, to)).toContain(
+          ATTACK_INCOMING_COLOR,
+        );
+        expect(
+          textsInside(scene, HEX_MAP_SECTION_RECTS.map, 'INCOMING').length,
+        ).toBeGreaterThan(0);
+      },
+    );
+
+    it(
       'exports distinct red (resolved) and green (incoming) arrow colours',
       async () => {
         const { ATTACK_RESOLVED_COLOR, ATTACK_INCOMING_COLOR } =

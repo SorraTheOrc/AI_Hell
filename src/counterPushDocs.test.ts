@@ -103,6 +103,10 @@ describe('GDD §8.2 promotes the pre-emptive counter-push to normative prose (AH
     expect(counterPushSection).toMatch(/green incoming\s+arrow/i);
     expect(counterPushSection).toMatch(/tooltip/i);
     expect(counterPushSection).not.toMatch(/PENDING ATTACK:/);
+    // The frontier tick telegraphs the wave into the queue, so the green arrow
+    // renders in real play (producer answers 2026-12-14).
+    expect(counterPushSection).toMatch(/telegraph/i);
+    expect(counterPushSection).toMatch(/heldHexes/);
   });
 
   it('documents the defusal on a win and the loss path (AC1)', () => {

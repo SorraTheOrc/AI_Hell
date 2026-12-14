@@ -407,6 +407,9 @@ describe('docs/GYM_PARITY.md carries current Hangar War rows (AH-0MVUXCC5J0028OG
     expect(cells[3]).toContain('green `INCOMING` arrow');
     expect(cells[3]).toMatch(/hover tooltip/i);
     expect(cells[3]).toContain('CONTROLS');
+    // The row records the shipped telegraph that makes the green incoming
+    // arrows reachable in real play (AH-0MXCHSUB60010V8J).
+    expect(cells[3]).toMatch(/telegraph/i);
     expect(cells[3]).toMatch(/attack row of the same `SELECTED HEX` section/i);
     expect(cells[3]).not.toContain('renderDefenceReport');
     expect(cells[7]).toContain('HexMapScene');

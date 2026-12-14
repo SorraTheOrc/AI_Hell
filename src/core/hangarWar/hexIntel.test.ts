@@ -1263,6 +1263,58 @@ describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () =>
       ]);
     },
   );
+
+  it('publishes the green arrows raised by a telegraphed frontier tick (AH-0MXCHSUB60010V8J)', () => {
+    // One held hex: a passing frontier draw now TELEGRAPHS its attack instead
+    // of resolving it, so the payload the map renders carries a queued attack —
+    // and the model must publish that green incoming arrow (the producer's
+    // "no green arrows" rejection fix).
+    const heldId = 'hex-r1-1';
+    const payload = clone(ringPayload(1));
+    const held = payload.ring.hexes.find((hex) => hex.id === heldId)!;
+    held.held = true;
+    held.bossDefeated = true;
+    held.aggression = 0;
+    held.defender = {
+      hullId: DEFAULT_HULL_ID,
+      defenceRating: 0,
+      bankedMinerals: 0,
+    };
+
+    const tuning: FrontierTuning = {
+      ...DEFAULT_FRONTIER_TUNING,
+      attackChancePercent: 100,
+      jitterPercent: 0,
+    };
+    const tick = runFrontierTick(payload, { tuning });
+    // Nothing resolved this tick: the attack is queued for the next one.
+    expect(tick.record.attacks).toEqual([]);
+    expect(tick.payload.pendingAttacks).toHaveLength(1);
+    expect(tick.payload.pendingAttacks[0].hexId).toBe(heldId);
+
+    const model = incomingModel(tick.payload);
+    expect(model.arrows).toEqual([]);
+    expect(model.incomingArrows).toHaveLength(1);
+    const arrow = model.incomingArrows![0];
+    expect(arrow.hexId).toBe(heldId);
+    const origin = tick.payload.ring.hexes.find(
+      (hex) => hex.id === arrow.attackerOriginId,
+    )!;
+    expect(origin.held).toBe(false);
+    expect(areNeighbours(held, origin)).toBe(true);
+
+    // The next tick resolves it (the red PAST arrow) unless the player defuses.
+    const resolved = runFrontierTick(tick.payload, {
+      clock: tick.clock,
+      tuning: { ...tuning, attackChancePercent: 0 },
+    });
+    expect(resolved.record.attacks).toHaveLength(1);
+    const resolvedModel = buildHexMapModel(resolved.payload, {
+      record: resolved.record,
+    });
+    expect(resolvedModel.arrows).toHaveLength(1);
+    expect(resolvedModel.arrows![0].hexId).toBe(heldId);
+  });
 });
 
 /** The resolved arrow with the aggression delta this test-first item pins. */

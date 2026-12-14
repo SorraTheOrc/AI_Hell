@@ -96,6 +96,9 @@
  *   `model.arrows` entry, from the attacker-origin hex to the attacked hex;
  *   and incoming (green, `INCOMING`) arrows, one per `model.incomingArrows`
  *   entry, from a queued attack's unheld origin to the held hex it targets.
+ *   The frontier tick telegraphs its opened waves into `pendingAttacks`
+ *   (`runFrontierTick`), so the green arrows show the attack queued against a
+ *   held hex before the player commits a deployment (AH-0MXCHSUB60010V8J).
  *   Both are positioned with the map's own {@link axialToPixel} layout (the
  *   record/descriptor supplies the origin's axial coordinates; the target's
  *   come from its rendered tile, so the renderer never invents geometry for a
@@ -508,8 +511,8 @@ const ASSAULT_BANNER_HEADING = 'HANGAR ASSAULT';
  * Attack-arrow styling (drawn between the tile fills and the tile labels).
  *
  * Two kinds share the one arrow layer: **red** is a resolved attack from the
- * last sortie, **green** is an incoming attack queued against a held hex
- * (parent AH-0MXCHSUB60010V8J). The colours are exported as named constants so
+ * last sortie, **green** is an incoming attack the frontier tick telegraphed
+ * into `pendingAttacks` against a held hex (parent AH-0MXCHSUB60010V8J). The colours are exported as named constants so
  * the game and the parity gym pin the same palette, and every kind also carries
  * a redundant non-colour glyph ({@link HexMapArrowDiscriminator}) so the
  * past/incoming split survives colour-vision deficiency and greyscale — colour

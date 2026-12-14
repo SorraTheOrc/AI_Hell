@@ -148,6 +148,11 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(section).toMatch(
       /no longer printed as a\s+`PENDING ATTACK:` text block/i,
     );
+    // The frontier tick telegraphs its opened attacks into `pendingAttacks`,
+    // so the green arrows are reachable in real play (producer answers
+    // 2026-12-14; AH-0MXCHSUB60010V8J).
+    expect(section).toMatch(/telegraph/i);
+    expect(section).toMatch(/pendingAttacks/);
   });
 
   it('GDD lists two Hangar War screens and lands the report on the map', () => {

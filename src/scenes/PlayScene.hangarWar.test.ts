@@ -1152,10 +1152,20 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
         { hexId: targetId, originId, force },
       ]);
 
-      // The queue is consumed and the target keeps its defender untouched.
+      // The queue is consumed — the defused attack is never re-queued — and
+      // the target keeps its defender untouched. The same tick may telegraph a
+      // fresh wave (the frontier opens a new front on every passing tick), so
+      // the pure tick's payload is the reference for what remains queued.
       const stored = loadHangarWarPayload();
       expect(stored).not.toBeNull();
-      expect(stored!.pendingAttacks).toEqual([]);
+      const expectedResult = runDeploymentTick(before, {
+        clock: frontierClockFor(before),
+        playerAttackingHexId: originId,
+        deploymentWon: true,
+      });
+      expect(stored!.pendingAttacks).toEqual(
+        expectedResult.payload.pendingAttacks,
+      );
       const target = stored!.ring.hexes.find((hex) => hex.id === targetId)!;
       expect(target.held).toBe(true);
       expect(target.defender).not.toBeNull();
@@ -1163,11 +1173,7 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
       // The map's record is **exactly** the pure tick's own output for the two
       // inputs the scene supplies — the deployment's hex id and a won outcome.
       // Nothing else is forwarded and no part of the rule is decided here.
-      const expected = runDeploymentTick(before, {
-        clock: frontierClockFor(before),
-        playerAttackingHexId: originId,
-        deploymentWon: true,
-      }).record;
+      const expected = expectedResult.record;
       expect(record).toEqual(expected);
       expect(defusalsOf(expected)).toHaveLength(1);
 

@@ -92,9 +92,13 @@
  * - `incomingArrows` — one {@link HexMapIncomingArrow} per displayed, held hex
  *   whose queued attack names an unheld origin and carries a jitter-free
  *   resolution, copied from {@link HexIntel.pendingAttack} and its preview, in
- *   the map's hex order — the green ring descriptor. Empty for no/absent
- *   `pendingAttacks`, a null origin, a hidden or unknown attacked hex, never a
- *   throw (AH-0MXCHSUB60010V8J);
+ *   the map's hex order — the green ring descriptor. The shipped
+ *   `runFrontierTick` **telegraphs** each opened frontier wave into
+ *   `pendingAttacks` (the wave scales with the player's held hexes and the
+ *   attack chance is raised), so these arrows render in real play and the
+ *   strike-first trade is decided before deployment (AH-0MXCHSUB60010V8J).
+ *   Empty for no/absent `pendingAttacks`, a null origin, a hidden or unknown
+ *   attacked hex, never a throw;
  * - `attackDetails` — the report model's own {@link DefenceReportRow} keyed by
  *   the attacked hex id **and** by the attacker-origin hex id, so either arrow
  *   endpoint resolves the same attack's numbers. The rows come straight from
@@ -690,9 +694,12 @@ export interface HexMapModel {
   /**
    * One incoming (green) arrow per displayed, held hex whose queued attack has
    * a non-null origin and a jitter-free resolution, in the map's hex order.
-   * Empty for no/absent `pendingAttacks`, a null origin, a hidden attacked hex
-   * and an unknown attacked hex id — the derivation is pure and total, never a
-   * throw (parent AH-0MXCHSUB60010V8J, AH-0MXCJETEV004865X).
+   * Populated in real play by the frontier tick's telegraph (it queues each
+   * opened wave into `pendingAttacks`), so the green arrows show the attack
+   * that lands on the next tick. Empty for no/absent `pendingAttacks`, a null
+   * origin, a hidden attacked hex and an unknown attacked hex id — the
+   * derivation is pure and total, never a throw (parent AH-0MXCHSUB60010V8J,
+   * AH-0MXCJETEV004865X).
    */
   readonly incomingArrows: readonly HexMapIncomingArrow[];
   /**

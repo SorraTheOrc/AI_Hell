@@ -925,15 +925,20 @@ describe('runFrontierTick', () => {
     hold(hexes, RING_ONE_IDS[0], 0);
     const payload = payloadWith(hexes);
 
-    const { payload: next, record } = runFrontierTick(payload, {
-      tuning: QUIET_RISE,
+    // The frontier telegraphs the attack; the next tick resolves it.
+    const queued = runFrontierTick(payload, { tuning: QUIET_RISE });
+    expect(queued.record.attacks).toEqual([]);
+    expect(queued.payload.pendingAttacks).toHaveLength(1);
+
+    const { payload: next, record } = runFrontierTick(queued.payload, {
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
     });
 
     expect(record.attacks).toHaveLength(1);
     const [attack] = record.attacks;
     expect(attack.hexId).toBe(RING_ONE_IDS[0]);
     expect(attack.outcome).toBe('fell');
-    expect(attack.source).toBe('frontier');
+    expect(attack.source).toBe('pending');
     expect(attack.defenderRating).toBe(0);
     expect(attack.attackStrength).toBeGreaterThan(0);
     expect(attack.margin).toBeLessThan(0);
@@ -953,10 +958,12 @@ describe('runFrontierTick', () => {
   it('holds the line when the defending bot beats the attack', () => {
     const hexes = ringOne();
     hold(hexes, RING_ONE_IDS[0], 99);
-    const payload = payloadWith(hexes);
+    const payload = payloadWith(hexes, {
+      pendingAttacks: [{ hexId: RING_ONE_IDS[0], force: 2 }],
+    });
 
     const { payload: next, record } = runFrontierTick(payload, {
-      tuning: QUIET_RISE,
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
     });
 
     expect(record.attacks).toHaveLength(1);
@@ -973,10 +980,12 @@ describe('runFrontierTick', () => {
   it("records the hex's aggression as the multiplier the attack faced", () => {
     const hexes = ringOne();
     hold(hexes, RING_ONE_IDS[0], 0);
-    const payload = payloadWith(hexes);
+    const payload = payloadWith(hexes, {
+      pendingAttacks: [{ hexId: RING_ONE_IDS[0], force: 4 }],
+    });
 
     const { payload: next, record } = runFrontierTick(payload, {
-      tuning: ALWAYS_ATTACK,
+      tuning: { ...ALWAYS_ATTACK, attackChancePercent: 0 },
     });
 
     const [attack] = record.attacks;
@@ -1087,11 +1096,17 @@ describe('runFrontierTick', () => {
   it('is driven by a different seed when the injected clock says so', () => {
     const hexes = ringOne();
     hold(hexes, RING_ONE_IDS[0], 0);
-    const payload = payloadWith(hexes);
+    const payload = payloadWith(hexes, {
+      pendingAttacks: [{ hexId: RING_ONE_IDS[0], force: 4 }],
+    });
+    const tuning: FrontierTuning = {
+      ...SEEDED_JITTER,
+      attackChancePercent: 0,
+    };
 
     const withStoredSeed = runFrontierTick(payload, {
       clock: createFrontierClock(payload.seed),
-      tuning: SEEDED_JITTER,
+      tuning,
     });
     const storedJitter = withStoredSeed.record.attacks[0].jitterPercent;
 
@@ -1103,7 +1118,7 @@ describe('runFrontierTick', () => {
     ).some((seed) => {
       const tick = runFrontierTick(payload, {
         clock: createFrontierClock(seed),
-        tuning: SEEDED_JITTER,
+        tuning,
       });
       return tick.record.attacks[0].jitterPercent !== storedJitter;
     });
@@ -1167,9 +1182,12 @@ describe('runFrontierTick — defending-bot skills (AH-0MVWZYJ740037EZ1)', () =>
   it("derives the attacker type from the origin hex's authored boss", () => {
     const hexes = ringOne();
     hold(hexes, RING_ONE_IDS[0], 0);
+    const payload = payloadWith(hexes, {
+      pendingAttacks: [{ hexId: RING_ONE_IDS[0], force: 4 }],
+    });
 
-    const { record } = runFrontierTick(payloadWith(hexes), {
-      tuning: QUIET_RISE,
+    const { record } = runFrontierTick(payload, {
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
     });
 
     const [attack] = record.attacks;
@@ -1183,11 +1201,17 @@ describe('runFrontierTick — defending-bot skills (AH-0MVWZYJ740037EZ1)', () =>
   it('threads the defender’s skills through so a trained bot keeps a hex a plain one loses', () => {
     // Both payloads hold the same hex with the same stored rating; only the
     // skills differ, so the difference in the outcome is the skill's effect.
+    const pending: PendingAttack[] = [{ hexId: RING_ONE_IDS[0], force: 4 }];
+    const resolving: FrontierTuning = {
+      ...QUIET_RISE,
+      attackChancePercent: 0,
+    };
     const plainHexes = ringOne();
     hold(plainHexes, RING_ONE_IDS[0], 0);
-    const plainTick = runFrontierTick(payloadWith(plainHexes), {
-      tuning: QUIET_RISE,
-    });
+    const plainTick = runFrontierTick(
+      payloadWith(plainHexes, { pendingAttacks: pending }),
+      { tuning: resolving },
+    );
     const plainAttack = plainTick.record.attacks[0];
     const boss = plainAttack.attackerType as string;
     expect(plainAttack.outcome).toBe('fell');
@@ -1200,9 +1224,10 @@ describe('runFrontierTick — defending-bot skills (AH-0MVWZYJ740037EZ1)', () =>
       0,
       [skill(boss, plainAttack.attackStrength)],
     );
-    const skilledTick = runFrontierTick(payloadWith(skilledHexes), {
-      tuning: QUIET_RISE,
-    });
+    const skilledTick = runFrontierTick(
+      payloadWith(skilledHexes, { pendingAttacks: pending }),
+      { tuning: resolving },
+    );
     const skilledAttack = skilledTick.record.attacks[0];
 
     expect(skilledAttack.attackerType).toBe(boss);
@@ -1223,9 +1248,12 @@ describe('runFrontierTick — defending-bot skills (AH-0MVWZYJ740037EZ1)', () =>
   it('leaves a bot with no skills resolving exactly as it did before', () => {
     const hexes = ringOne();
     hold(hexes, RING_ONE_IDS[0], 4);
+    const payload = payloadWith(hexes, {
+      pendingAttacks: [{ hexId: RING_ONE_IDS[0], force: 4 }],
+    });
 
-    const [attack] = runFrontierTick(payloadWith(hexes), {
-      tuning: QUIET_RISE,
+    const [attack] = runFrontierTick(payload, {
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
     }).record.attacks;
 
     expect(attack.skillBonusTotal).toBe(0);
@@ -1242,9 +1270,12 @@ describe('runFrontierTick — defending-bot skills (AH-0MVWZYJ740037EZ1)', () =>
       consumablePools: [{ id: 'shield', charges: 1 }],
     };
     holdWithUpgrades(hexes, RING_ONE_IDS[0], 15, snapshot);
+    const payload = payloadWith(hexes, {
+      pendingAttacks: [{ hexId: RING_ONE_IDS[0], force: 100 }],
+    });
 
-    const { payload: next, record } = runFrontierTick(payloadWith(hexes), {
-      tuning: QUIET_RISE,
+    const { payload: next, record } = runFrontierTick(payload, {
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
     });
     const [attack] = record.attacks;
     expect(attack.upgradeSnapshot).toEqual(snapshot);
@@ -1260,9 +1291,12 @@ describe('runFrontierTick — defending-bot skills (AH-0MVWZYJ740037EZ1)', () =>
   it('omits the snapshot field on a record for an un-upgraded defender (byte-identical)', () => {
     const hexes = ringOne();
     hold(hexes, RING_ONE_IDS[0], 4);
+    const payload = payloadWith(hexes, {
+      pendingAttacks: [{ hexId: RING_ONE_IDS[0], force: 4 }],
+    });
 
-    const [attack] = runFrontierTick(payloadWith(hexes), {
-      tuning: QUIET_RISE,
+    const [attack] = runFrontierTick(payload, {
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
     }).record.attacks;
 
     expect('upgradeSnapshot' in attack).toBe(false);
@@ -1691,6 +1725,13 @@ describe('shipped frontier tuning (AH-0MWBBUBZ90066H68)', () => {
       beatableCeilingSlack: 0,
     });
   });
+
+  it('raises the attack chance and scales the wave with held hexes (AH-0MXCHSUB60010V8J)', () => {
+    // Producer answers 2026-12-14: raise the chance above the old 70 % and
+    // grow the number of attacks as the player's held-hex count grows.
+    expect(DEFAULT_FRONTIER_TUNING.attackChancePercent).toBe(85);
+    expect(DEFAULT_FRONTIER_TUNING.heldHexesPerExtraAttack).toBe(3);
+  });
 });
 
 describe('attackingNeighbour — origin exclusion (AH-0MWH3A87Z005LLOX)', () => {
@@ -1752,20 +1793,48 @@ describe('runFrontierTick — the attacked hex defends (AH-0MWH3A87Z005LLOX)', (
     const payload = weakTargetPayload();
     const clock = createFrontierClock(payload.seed, 7);
 
-    // The unexcluded tick names an origin the player can answer.
+    // The frontier telegraphs its attack; resolve it on the next tick to read
+    // the origin the unexcluded draw named.
     const baseline = runFrontierTick(payload, { clock, tuning: QUIET_RISE });
-    expect(baseline.record.attacks).toHaveLength(1);
-    const excludedOriginId = baseline.record.attacks[0].attackerOriginId;
+    expect(baseline.payload.pendingAttacks).toHaveLength(1);
+    const resolvedBaseline = runFrontierTick(baseline.payload, {
+      clock: baseline.clock,
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
+    });
+    expect(resolvedBaseline.record.attacks).toHaveLength(1);
+    const excludedOriginId =
+      resolvedBaseline.record.attacks[0].attackerOriginId;
     // The excluded hex is still unheld at tick time: it qualifies today.
     expect(hexOf(baseline.payload, excludedOriginId).held).toBe(false);
 
-    const { record } = runFrontierTick(payload, {
+    const excluded = runFrontierTick(payload, {
       clock,
       tuning: QUIET_RISE,
       playerAttackingHexId: excludedOriginId,
     });
+    // The telegraphed wave's force is the next neighbour's, never the excluded
+    // hex's own.
+    const [queued] = excluded.payload.pendingAttacks;
+    expect(queued).toBeDefined();
+    const legalOrigin = attackingNeighbour(
+      hexOf(excluded.payload, queued.hexId),
+      excluded.payload.ring.hexes,
+      [excludedOriginId],
+    );
+    expect(legalOrigin).not.toBeNull();
+    expect(queued.force).toBe(
+      QUIET_RISE.baseAttackingForce +
+        legalOrigin!.aggression * QUIET_RISE.forcePerOriginAggression,
+    );
 
-    for (const attack of record.attacks) {
+    // And on resolution that excluded hex is never named as an origin.
+    const resolvedExcluded = runFrontierTick(excluded.payload, {
+      clock: excluded.clock,
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
+      playerAttackingHexId: excludedOriginId,
+    });
+    expect(resolvedExcluded.record.attacks).toHaveLength(1);
+    for (const attack of resolvedExcluded.record.attacks) {
       expect(attack.attackerOriginId).not.toBe(excludedOriginId);
     }
   });
@@ -1774,36 +1843,58 @@ describe('runFrontierTick — the attacked hex defends (AH-0MWH3A87Z005LLOX)', (
     const payload = weakTargetPayload();
     const clock = createFrontierClock(payload.seed, 7);
     const baseline = runFrontierTick(payload, { clock, tuning: QUIET_RISE });
-    const excludedOriginId = baseline.record.attacks[0].attackerOriginId;
+    const baselineResolved = runFrontierTick(baseline.payload, {
+      clock: baseline.clock,
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
+    });
+    const excludedOriginId =
+      baselineResolved.record.attacks[0].attackerOriginId;
 
-    const { payload: next, record } = runFrontierTick(payload, {
+    // The telegraph tick queues the attack from the neighbour the selection
+    // order names next: its force is that neighbour's own.
+    const excluded = runFrontierTick(payload, {
       clock,
       tuning: QUIET_RISE,
+      playerAttackingHexId: excludedOriginId,
+    });
+    const [queued] = excluded.payload.pendingAttacks;
+    expect(queued).toBeDefined();
+    const queuedTarget = hexOf(excluded.payload, queued.hexId);
+    const expectedOrigin = attackingNeighbour(
+      queuedTarget,
+      excluded.payload.ring.hexes,
+      [excludedOriginId],
+    );
+    expect(expectedOrigin).not.toBeNull();
+    expect(queued.force).toBe(
+      QUIET_RISE.baseAttackingForce +
+        expectedOrigin!.aggression * QUIET_RISE.forcePerOriginAggression,
+    );
+
+    // The next tick resolves that queued attack from the next neighbour, with
+    // its queued force, type, strength and margin.
+    const { payload: next, record } = runFrontierTick(excluded.payload, {
+      clock: excluded.clock,
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
       playerAttackingHexId: excludedOriginId,
     });
 
     expect(record.attacks).toHaveLength(1);
     const [attack] = record.attacks;
-    // The attack still happens: it rides from the neighbour the existing
-    // selection order names next (same redistributed aggression).
-    const expectedOrigin = attackingNeighbour(
+    const resolvedOrigin = attackingNeighbour(
       hexOf(next, attack.hexId),
       next.ring.hexes,
       [excludedOriginId],
     );
-    expect(expectedOrigin).not.toBeNull();
-    expect(attack.attackerOriginId).toBe(expectedOrigin!.id);
+    expect(resolvedOrigin).not.toBeNull();
+    expect(attack.attackerOriginId).toBe(resolvedOrigin!.id);
     expect(attack.attackerOrigin).toEqual({
-      q: expectedOrigin!.q,
-      r: expectedOrigin!.r,
+      q: resolvedOrigin!.q,
+      r: resolvedOrigin!.r,
     });
-    // Every recorded figure is the one that neighbour produces.
-    expect(attack.attackingForce).toBe(
-      QUIET_RISE.baseAttackingForce +
-        expectedOrigin!.aggression * QUIET_RISE.forcePerOriginAggression,
-    );
+    expect(attack.attackingForce).toBe(queued.force);
     expect(attack.attackerType).toBe(
-      findHexRingDefinition(expectedOrigin!.id)?.boss ?? null,
+      findHexRingDefinition(resolvedOrigin!.id)?.boss ?? null,
     );
     // The strength/margin are the ones that force produces under the (jitter-free)
     // tuning the test pins.
@@ -1876,8 +1967,11 @@ describe('runFrontierTick — the attacked hex defends (AH-0MWH3A87Z005LLOX)', (
   it('replays identically for the same payload, clock and attacking hex', () => {
     const payload = weakTargetPayload();
     const clock = createFrontierClock(payload.seed, 7);
-    const attacking = runFrontierTick(payload, { clock, tuning: QUIET_RISE })
-      .record.attacks[0].attackerOriginId;
+    const baseline = runFrontierTick(payload, { clock, tuning: QUIET_RISE });
+    const attacking = runFrontierTick(baseline.payload, {
+      clock: baseline.clock,
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
+    }).record.attacks[0].attackerOriginId;
 
     expect(
       runFrontierTick(payload, {
@@ -2259,13 +2353,23 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
     });
 
     const baseline = runFrontierTick(payload, { clock, tuning });
-    expect(baseline.record.attacks).toHaveLength(1);
+    expect(baseline.payload.pendingAttacks).toHaveLength(1);
+    // Resolve the telegraphed wave to read the target and jitter it chose.
+    const resolvedTuning: FrontierTuning = {
+      ...tuning,
+      attackChancePercent: 0,
+    };
+    const resolvedBaseline = runFrontierTick(baseline.payload, {
+      clock: baseline.clock,
+      tuning: resolvedTuning,
+    });
+    expect(resolvedBaseline.record.attacks).toHaveLength(1);
     // Weakening the hex the AI did not attack adds no seeded draw: the same
     // target is picked from the same stream and the same jitter is applied. The
     // origin/force may differ only because the transfer moved aggression onto an
     // unheld neighbour, which the deterministic origin selection legitimately
     // reads — no extra draw was consumed to make that choice.
-    const baseAttack = baseline.record.attacks[0];
+    const baseAttack = resolvedBaseline.record.attacks[0];
     const attackedId = baseAttack.hexId;
     const otherId = heldIds.find((id) => id !== attackedId)!;
     const weakened = runFrontierTick(payload, {
@@ -2274,9 +2378,15 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
       failedAttackHexId: otherId,
     });
 
-    expect(weakened.record.attacks).toHaveLength(1);
-    expect(weakened.record.attacks[0].hexId).toBe(baseAttack.hexId);
-    expect(weakened.record.attacks[0].jitterPercent).toBe(
+    expect(weakened.payload.pendingAttacks).toHaveLength(1);
+    expect(weakened.payload.pendingAttacks[0].hexId).toBe(baseAttack.hexId);
+    const resolvedWeakened = runFrontierTick(weakened.payload, {
+      clock: weakened.clock,
+      tuning: resolvedTuning,
+    });
+    expect(resolvedWeakened.record.attacks).toHaveLength(1);
+    expect(resolvedWeakened.record.attacks[0].hexId).toBe(baseAttack.hexId);
+    expect(resolvedWeakened.record.attacks[0].jitterPercent).toBe(
       baseAttack.jitterPercent,
     );
     expect(weakened.record.weakenedHex?.hexId).toBe(otherId);
@@ -2839,8 +2949,8 @@ describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J
     const { payload, deploymentId } = queuedAttackRing(targetId);
     // The control is the same ring with the queue removed, ticked with the same
     // transient options. Both ticks end with no resolved attack, so both reach
-    // the shipped 70 % frontier draw with the same RNG state and the same
-    // origin exclusion — unless the defusal check consumed a draw.
+    // the frontier draw with the same RNG state and the same origin exclusion —
+    // unless the defusal check consumed a draw.
     const control: HangarWarPayload = { ...payload, pendingAttacks: [] };
 
     let chosen: {
@@ -2855,12 +2965,12 @@ describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J
         playerAttackingHexId: deploymentId,
         deploymentWon: true,
       });
-      if (result.record.attacks.length > 0) {
+      if (result.payload.pendingAttacks.length > 0) {
         chosen = { clock, result };
         break;
       }
     }
-    // The chosen tick proves the frontier draw passed (an attack was opened).
+    // The chosen tick proves the frontier draw passed (a wave was telegraphed).
     expect(chosen).not.toBeNull();
 
     const defused = runDeploymentTick(payload, {
@@ -2872,10 +2982,12 @@ describe('runFrontierTick — defusing a queued attack at its origin (AH-0MWR34J
 
     expect(defusalsOf(defused.record)).toHaveLength(1);
     // The draw after the defusal is the draw without it: same payload, clock
-    // and frontier attack.
+    // and telegraphed wave.
     expect(defused.payload).toEqual(chosen!.result.payload);
     expect(defused.clock).toEqual(chosen!.result.clock);
-    expect(defused.record.attacks).toEqual(chosen!.result.record.attacks);
+    expect(defused.payload.pendingAttacks).toEqual(
+      chosen!.result.payload.pendingAttacks,
+    );
   });
 });
 
@@ -3008,8 +3120,12 @@ describe('runFrontierTick — replay sweep over mixed defusing/non-defusing tick
     const resolvedPending = first.flatMap((tick) =>
       tick.result.record.attacks.filter((attack) => attack.source === 'pending'),
     );
-    expect(resolvedPending).toHaveLength(1);
-    expect(resolvedPending[0].hexId).toBe(RING_ONE_IDS[2]);
+    // Every queued attack that resolved travelled the `pending` path; the
+    // scripted `resolve` step's forced attack on hex-r1-3 is among them.
+    expect(resolvedPending.length).toBeGreaterThanOrEqual(1);
+    expect(
+      resolvedPending.some((attack) => attack.hexId === RING_ONE_IDS[2]),
+    ).toBe(true);
   });
 
   it("leaves a later tick's draws unchanged after a defusal", () => {
@@ -3034,8 +3150,8 @@ describe('runFrontierTick — replay sweep over mixed defusing/non-defusing tick
         playerAttackingHexId: deploymentId,
         deploymentWon: true,
       });
-      // Only a tick whose frontier draw opened an attack proves the draw ran.
-      if (controlResult.record.attacks.length === 0) continue;
+      // Only a tick whose frontier draw telegraphed a wave proves the draw ran.
+      if (controlResult.payload.pendingAttacks.length === 0) continue;
       chosen = {
         control: controlResult,
         defused: runDeploymentTick(payload, {
@@ -3051,14 +3167,14 @@ describe('runFrontierTick — replay sweep over mixed defusing/non-defusing tick
     expect(defusalsOf(chosen!.defused.record)).toHaveLength(1);
 
     // Defusal consumed no draw: the defusing tick and the queue-removed control
-    // converge on the same payload and clock, and open the *same* frontier attack
-    // (the control's `attacks` are frontier-only, so this is the draw the defusal
-    // must not have shifted). The control opened an attack by construction.
-    expect(chosen!.control.record.attacks.length).toBeGreaterThan(0);
+    // converge on the same payload and clock, and telegraph the *same* wave
+    // (the control's queue was empty, so this is the draw the defusal must not
+    // have shifted). The control telegraphed a wave by construction.
+    expect(chosen!.control.payload.pendingAttacks.length).toBeGreaterThan(0);
     expect(chosen!.defused.payload).toEqual(chosen!.control.payload);
     expect(chosen!.defused.clock).toEqual(chosen!.control.clock);
-    expect(chosen!.defused.record.attacks).toEqual(
-      chosen!.control.record.attacks,
+    expect(chosen!.defused.payload.pendingAttacks).toEqual(
+      chosen!.control.payload.pendingAttacks,
     );
 
     // So the *next* tick draws exactly the same numbers with and without the
@@ -3078,19 +3194,20 @@ describe('runFrontierTick — replay sweep over mixed defusing/non-defusing tick
 });
 
 /**
- * The pre-change tick snapshot (captured from `dev` before this item, so the
- * regression is self-contained and independent of the authored ring data).
+ * The telegraphed-tick regression snapshot (re-captured for
+ * AH-0MXCHSUB60010V8J: the frontier draw now queues its attack rather than
+ * resolving it, and the shipped attack chance is raised above the old 70 %).
  *
  * The synthetic three-hex ring is deliberately literal: a held `hex-a` at
  * aggression 3, an unheld `hex-b` at 2 (its only neighbour, so the frontier's
  * attack origin) and an unheld `hex-c` at 1. The default tuning is used, so
- * the snapshot exercises the seeded redistribution, the 70 % attack-chance
- * draw, the frontier target pick and the bounded jitter — every stream whose
- * order a defusal must not disturb.
+ * the snapshot exercises the seeded redistribution, the raised attack-chance
+ * draw, the frontier target pick and the teleported wave's queued force —
+ * every stream whose order a defusal must not disturb.
  *
  * `RECORD` carries **no** `defusals` key: the field is additive and omitted
  * when empty (the `weakenedHex` precedent), so an ordinary tick stays
- * byte-identical to today.
+ * byte-identical to today's telegraphed tick.
  */
 const REGRESSION_INPUT: HangarWarPayload = {
   version: 1,
@@ -3149,7 +3266,7 @@ const REGRESSION_PAYLOAD: HangarWarPayload = {
   version: 1,
   seed: 424242,
   hangar: {
-    bankedMinerals: 120,
+    bankedMinerals: 160,
     bankedCores: 1,
     unlockedHulls: ['hull-1'],
     unlockedWeapons: ['spread'],
@@ -3164,9 +3281,9 @@ const REGRESSION_PAYLOAD: HangarWarPayload = {
         id: 'hex-a',
         q: 1,
         r: 0,
-        held: false,
+        held: true,
         aggression: 2,
-        defender: null,
+        defender: { hullId: 'hull-1', defenceRating: 2, bankedMinerals: 5 },
         bossDefeated: true,
         grantedWeapon: null,
       },
@@ -3192,7 +3309,7 @@ const REGRESSION_PAYLOAD: HangarWarPayload = {
       },
     ],
   },
-  pendingAttacks: [],
+  pendingAttacks: [{ hexId: 'hex-a', force: 4 }],
   bestScore: 0,
   frontierTick: 1,
 };
@@ -3208,27 +3325,8 @@ const REGRESSION_RECORD = {
   ],
   rose: 1,
   fell: 1,
-  hexIncome: 0,
-  attacks: [
-    {
-      outcome: 'fell',
-      defenderRating: 2,
-      effectiveDefenderRating: 2,
-      skillBonusTotal: 0,
-      appliedSkills: [],
-      attackingForce: 4,
-      aggression: 2,
-      aggressionMultiplierPercent: 130,
-      jitterPercent: -9,
-      attackStrength: 5,
-      margin: -3,
-      hexId: 'hex-a',
-      attackerOriginId: 'hex-b',
-      attackerOrigin: { q: 0, r: 1 },
-      attackerType: null,
-      source: 'frontier',
-    },
-  ],
+  hexIncome: 40,
+  attacks: [],
 };
 
 describe('runFrontierTick — byte-identical no-change regression (AH-0MWR34J8G0023VTS)', () => {
@@ -3260,5 +3358,133 @@ describe('runFrontierTick — byte-identical no-change regression (AH-0MWR34J8G0
     expect(
       runDeploymentTick(REGRESSION_INPUT, { clock, deploymentWon: false }),
     ).toEqual(baseline);
+  });
+});
+
+describe('telegraphed frontier attacks and scaled waves (AH-0MXCHSUB60010V8J)', () => {
+  /** Ring 1 with `heldCount` hexes held (defence `rating`), the rest unheld. */
+  function heldRing(heldCount: number, rating = 0): HexState[] {
+    const hexes = ringOne();
+    for (const id of RING_ONE_IDS.slice(0, heldCount)) hold(hexes, id, rating);
+    return hexes;
+  }
+
+  it('queues a passing frontier draw instead of resolving it in the same tick', () => {
+    const payload = payloadWith(heldRing(1, 0));
+    const { payload: next, record } = runFrontierTick(payload, {
+      tuning: QUIET_RISE,
+    });
+
+    // The attack is telegraphed, not resolved: no record, no defence applied.
+    expect(record.attacks).toEqual([]);
+    expect(next.pendingAttacks).toHaveLength(1);
+    const [queued] = next.pendingAttacks;
+    expect(queued.hexId).toBe(RING_ONE_IDS[0]);
+    // The queued force is the origin's own: base + origin aggression × 1.
+    const origin = attackingNeighbour(hexOf(next, queued.hexId), next.ring.hexes);
+    expect(origin).not.toBeNull();
+    expect(queued.force).toBe(
+      DEFAULT_FRONTIER_TUNING.baseAttackingForce +
+        origin!.aggression * DEFAULT_FRONTIER_TUNING.forcePerOriginAggression,
+    );
+    // The hex is untouched this tick — the attack has not landed.
+    expect(hexOf(next, RING_ONE_IDS[0]).held).toBe(true);
+
+    // The NEXT tick resolves it through the pending path (red PAST arrow).
+    const resolved = runFrontierTick(next, {
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
+    });
+    expect(resolved.record.attacks).toHaveLength(1);
+    expect(resolved.record.attacks[0].hexId).toBe(RING_ONE_IDS[0]);
+    expect(resolved.record.attacks[0].source).toBe('pending');
+    expect(resolved.payload.pendingAttacks).toEqual([]);
+  });
+
+  it('opens a new wave on every passing tick, even when a queued wave resolved', () => {
+    const payload = payloadWith(heldRing(3, 4), {
+      pendingAttacks: [{ hexId: RING_ONE_IDS[0], force: 100 }],
+    });
+    const { payload: next, record } = runFrontierTick(payload, {
+      tuning: QUIET_RISE,
+    });
+
+    // The queued wave resolved (and took the hex) ...
+    expect(record.attacks).toHaveLength(1);
+    expect(record.attacks[0].source).toBe('pending');
+    // ... and the same tick still opens the next telegraphed wave.
+    expect(next.pendingAttacks.length).toBeGreaterThan(0);
+  });
+
+  it('scales the wave size with the number of held hexes', () => {
+    const one = runFrontierTick(payloadWith(heldRing(1, 0)), {
+      tuning: QUIET_RISE,
+    });
+    // Five held hexes leaves two attackable border hexes (hex-r1-1, hex-r1-6).
+    const five = runFrontierTick(payloadWith(heldRing(5, 0)), {
+      tuning: QUIET_RISE,
+    });
+
+    // Default heldHexesPerExtraAttack = 3: 1 held → 1 attack, 5 held → 2.
+    expect(one.payload.pendingAttacks).toHaveLength(1);
+    expect(five.payload.pendingAttacks).toHaveLength(2);
+    // The wave hits distinct held hexes.
+    const ids = five.payload.pendingAttacks.map((attack) => attack.hexId);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('honours an injected heldHexesPerExtraAttack divisor', () => {
+    // Alternating held/unheld ring 1: three held, three attackable.
+    const hexes = ringOne();
+    hold(hexes, RING_ONE_IDS[0], 0);
+    hold(hexes, RING_ONE_IDS[2], 0);
+    hold(hexes, RING_ONE_IDS[4], 0);
+
+    const byDefault = runFrontierTick(payloadWith(hexes), {
+      tuning: QUIET_RISE,
+    });
+    const byKnob = runFrontierTick(payloadWith(hexes), {
+      tuning: { ...QUIET_RISE, heldHexesPerExtraAttack: 1 },
+    });
+
+    // Default divisor 3: 1 + floor(3 / 3) = 2 attacks. With divisor 1 the
+    // wave grows to 1 + 3 = 4, capped at the three attackable held hexes.
+    expect(byDefault.payload.pendingAttacks).toHaveLength(2);
+    expect(byKnob.payload.pendingAttacks).toHaveLength(3);
+  });
+
+  it('prefers distinct origins across the wave where the ring offers them', () => {
+    const hexes = ringOne();
+    hold(hexes, RING_ONE_IDS[0], 0);
+    hold(hexes, RING_ONE_IDS[2], 0);
+    hold(hexes, RING_ONE_IDS[4], 0);
+    const result = runFrontierTick(payloadWith(hexes), {
+      tuning: { ...QUIET_RISE, heldHexesPerExtraAttack: 1 },
+    });
+    expect(result.payload.pendingAttacks).toHaveLength(3);
+
+    // Re-derive each queued origin the way the queueing rule did: the shipped
+    // neighbour selection, refusing origins already taken by the wave.
+    const used: string[] = [];
+    for (const attack of result.payload.pendingAttacks) {
+      const target = hexOf(result.payload, attack.hexId);
+      const origin =
+        attackingNeighbour(target, result.payload.ring.hexes, used) ??
+        attackingNeighbour(target, result.payload.ring.hexes);
+      expect(origin).not.toBeNull();
+      expect(
+        DEFAULT_FRONTIER_TUNING.baseAttackingForce +
+          origin!.aggression * DEFAULT_FRONTIER_TUNING.forcePerOriginAggression,
+      ).toBe(attack.force);
+      used.push(origin!.id);
+    }
+    expect(new Set(used).size).toBe(3);
+  });
+
+  it('replays identically from the same payload and seed', () => {
+    const payload = payloadWith(heldRing(4, 0));
+    const clock = createFrontierClock(payload.seed, 7);
+    expect(runFrontierTick(payload, { clock, tuning: QUIET_RISE })).toEqual(
+      runFrontierTick(payload, { clock, tuning: QUIET_RISE }),
+    );
   });
 });

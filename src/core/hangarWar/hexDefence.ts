@@ -107,9 +107,14 @@
  *    aggression and consumed. A queued attack whose hex is no longer held, or
  *    that has no answerable neighbour, is dropped rather than retried, so the
  *    queue can never deadlock.
- * 3. **The frontier may open a new front** — only when nothing was queued and
- *    the seeded draw passes the tuning's attack chance, one held, attackable
- *    hex is attacked.
+ * 3. **The frontier opens a new front by telegraphing it** (AH-0MXCHSUB60010V8J,
+ *    producer answers 2026-12-14) — when the seeded draw passes the tuning's
+ *    attack chance, a wave of attacks is **queued** into `pendingAttacks`
+ *    rather than resolved in this tick, so the map's green `INCOMING` arrows
+ *    show the threat before the player commits a deployment. The wave's size
+ *    scales with the number of player-held hexes (`1 + floor(heldHexes /
+ *    heldHexesPerExtraAttack)`), and a tick that resolved a queued wave also
+ *    opens the next one.
  *
  * ## Who attacks, and where from
  *
@@ -236,7 +241,7 @@
  *   fair-origin rule intact.
  * - **Determinism.** The check is pure arithmetic over stored ids and
  *   aggression: it draws nothing from the seeded streams, so a defusal leaves
- *   the jitter and the 70 % frontier-attack draw (order and value) unchanged.
+ *   the jitter and the frontier-attack draw (order and value) unchanged.
  * - **Accepted caveat** (intake Q3, producer-approved): the pre-redistribution
  *   origin can differ from the origin the resolver would use after
  *   redistribution, so a defusal may name an origin today's resolver would not
@@ -382,7 +387,10 @@ export interface FrontierTuning {
   readonly aggressionPercentPerPoint: number;
   /** Bounded seeded jitter applied to the attack, in percent (0 disables). */
   readonly jitterPercent: number;
-  /** Chance a tick opens a new front, in percent (100 = always). */
+  /**
+   * Chance a tick opens a new front, in percent (100 = always). The shipped
+   * default is raised above the original 70 % (AH-0MXCHSUB60010V8J).
+   */
   readonly attackChancePercent: number;
   /** Force of an attack launched from a zero-aggression neighbour. */
   readonly baseAttackingForce: number;
@@ -404,6 +412,13 @@ export interface FrontierTuning {
    * reservation allows, so the mover always has room to leave one beatable hex.
    */
   readonly beatableCeilingSlack?: number;
+  /**
+   * Every this many player-held hexes adds one attack to a tick's telegraphed
+   * frontier wave: the wave opens `1 + floor(heldHexes / heldHexesPerExtraAttack)`
+   * attacks (a floor of one), capped at the number of attackable held hexes.
+   * `1` makes the wave as large as the held-hex count. Defaults to `3`.
+   */
+  readonly heldHexesPerExtraAttack?: number;
 }
 
 /**
@@ -423,12 +438,13 @@ export const DEFAULT_FRONTIER_TUNING: FrontierTuning = Object.freeze({
   maxAggression: 9,
   aggressionPercentPerPoint: 15,
   jitterPercent: 10,
-  attackChancePercent: 70,
+  attackChancePercent: 85,
   baseAttackingForce: 2,
   forcePerOriginAggression: 1,
   gainPerStrengthPoint: 1,
   redistributionCap: 2,
   beatableCeilingSlack: 0,
+  heldHexesPerExtraAttack: 3,
 });
 
 /**
@@ -475,7 +491,12 @@ export interface HexDefenceRecord extends DefenceResolution {
    * derives a bucket or a rating here (AC5 no-divergent-copy).
    */
   readonly upgradeSnapshot?: DefenderUpgradeSnapshot;
-  /** Whether the attack was queued in the payload or opened by this tick. */
+  /**
+   * Whether the attack was queued in the payload (`'pending'`) or opened by
+   * this tick (`'frontier'`). Frontier draws now queue their waves, so every
+   * shipped resolution travels the `'pending'` path; `'frontier'` is retained
+   * for the record's existing consumers.
+   */
   readonly source: 'pending' | 'frontier';
 }
 
@@ -742,7 +763,7 @@ function optionHexId(value: unknown): string | null {
 }
 
 /** Normalises a tuning so a partial/hostile override cannot invert the rules. */
-function normaliseTuning(tuning: FrontierTuning): FrontierTuning {
+function normaliseTuning(tuning: FrontierTuning): Required<FrontierTuning> {
   const riseMin = toCount(tuning.aggressionRiseMin);
   const riseMax = Math.max(riseMin, toCount(tuning.aggressionRiseMax));
   return {
@@ -762,6 +783,13 @@ function normaliseTuning(tuning: FrontierTuning): FrontierTuning {
     ),
     beatableCeilingSlack: toCount(
       tuning.beatableCeilingSlack ?? DEFAULT_FRONTIER_TUNING.beatableCeilingSlack,
+    ),
+    heldHexesPerExtraAttack: Math.max(
+      1,
+      toCount(
+        tuning.heldHexesPerExtraAttack ??
+          DEFAULT_FRONTIER_TUNING.heldHexesPerExtraAttack,
+      ),
     ),
   };
 }
@@ -1747,6 +1775,15 @@ function withAggressionDelta(
  * unchanged; the next tick's redistribution restores the strength-derived
  * budget.
  *
+ * **The frontier telegraphs its attacks** (AH-0MXCHSUB60010V8J). A passing
+ * frontier draw no longer resolves its attack in the same tick: it queues the
+ * wave into `pendingAttacks`, so the attack lands on the next tick's `pending`
+ * path and the map's green `INCOMING` arrow + tooltip (and the pre-emptive
+ * counter-push) publish the threat before the player commits a deployment. The
+ * wave's size scales with the player's holdings (`1 + floor(heldHexes /
+ * heldHexesPerExtraAttack)`, default 3), and the shipped attack chance is
+ * raised above 70 % (default 85).
+ *
  * @param payload — the ring state to advance.
  * @param options — the injected clock and optional balance overrides.
  * @returns the next payload, the next clock and the tick's record.
@@ -1964,7 +2001,26 @@ export function runFrontierTick(
   // resolved: a queue entry is due once, and a stale one must not persist.
   next.pendingAttacks = [];
 
-  if (attacks.length === 0 && tickRng.nextInt(100) < tuning.attackChancePercent) {
+  // Telegraphing (AH-0MXCHSUB60010V8J, producer answers 2026-12-14): a passing
+  // frontier draw **queues** its attacks into `pendingAttacks` instead of
+  // resolving them in the same tick. They land on the next tick's `pending`
+  // path, so the map's green `INCOMING` arrow and its hover tooltip show the
+  // threat — and its origin — before the player spends a deployment, and the
+  // pre-emptive counter-push (a win at the natural origin) can defuse it. No
+  // longer gated on "nothing was queued": every passing tick opens a new wave,
+  // so a tick that resolves the previous wave (red `PAST` arrows) also
+  // telegraphs the next one (green `INCOMING` arrows). The wave's size scales
+  // with the player's holdings (`1 + floor(heldHexes /
+  // heldHexesPerExtraAttack)`), so a larger ring is pressed from more sides.
+  // Targets are distinct held hexes picked without replacement from the sorted
+  // attackable list; each attack prefers an origin not already used by the
+  // wave, so the pressure spreads around the border where the ring allows it.
+  // The queued force is frozen from the origin's aggression at queue time —
+  // the same figure the pending intel and the green tooltip publish.
+  if (tickRng.nextInt(100) < tuning.attackChancePercent) {
+    const heldCount = next.ring.hexes.filter((hex) => hex.held).length;
+    const attackCount =
+      1 + Math.floor(heldCount / tuning.heldHexesPerExtraAttack);
     const attackable = next.ring.hexes
       .filter(
         (hex) =>
@@ -1972,31 +2028,33 @@ export function runFrontierTick(
           attackingNeighbour(hex, next.ring.hexes, excludedOriginIds) !== null,
       )
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const target = tickRng.pick(attackable);
-    if (target) {
-      const origin = attackingNeighbour(
-        target,
-        next.ring.hexes,
-        excludedOriginIds,
-      );
-      const force = origin
-        ? tuning.baseAttackingForce +
-          toCount(origin.aggression) * tuning.forcePerOriginAggression
-        : tuning.baseAttackingForce;
-      const record = resolveAttack(
-        next,
-        target.id,
-        force,
-        'frontier',
-        clock,
-        tuning,
-        excludedOriginIds,
-      );
-      if (record !== null) {
-        attacks.push(record);
-        applyDefence(next, record);
-      }
+
+    const queued: PendingAttack[] = [];
+    const usedOriginIds: string[] = [...(excludedOriginIds ?? [])];
+    let remaining = [...attackable];
+    for (
+      let index = 0;
+      index < attackCount && remaining.length > 0;
+      index += 1
+    ) {
+      const target = tickRng.pick(remaining);
+      if (target === undefined) break;
+      remaining = remaining.filter((hex) => hex.id !== target.id);
+      // Prefer a fresh origin so the wave spreads; fall back to the fairness
+      // exclusion alone when no other unheld neighbour remains.
+      const origin =
+        attackingNeighbour(target, next.ring.hexes, usedOriginIds) ??
+        attackingNeighbour(target, next.ring.hexes, excludedOriginIds);
+      if (origin === null) continue;
+      queued.push({
+        hexId: target.id,
+        force:
+          tuning.baseAttackingForce +
+          toCount(origin.aggression) * tuning.forcePerOriginAggression,
+      });
+      usedOriginIds.push(origin.id);
     }
+    next.pendingAttacks = queued;
   }
 
   // The tick advances the payload's own frontier clock position, so the next
