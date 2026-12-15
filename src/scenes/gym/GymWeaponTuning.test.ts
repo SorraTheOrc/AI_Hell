@@ -108,6 +108,87 @@ describe('GymWeaponTuning — scene and panel', () => {
     expect(panel!.querySelector('.gym-panel-toggle')).not.toBeNull();
   });
 
+  it('binds arrow/WASD keys so the preview ship can move (gym parity)', async () => {
+    const scene = await bootTuning();
+    const player = scene.getPlayer();
+    expect(player).not.toBeNull();
+
+    // Every player-bearing gym binds both key sets. Without them the shared
+    // `_readPlayerInput()` returns null and the preview ship is frozen.
+    expect(scene.getCursors(), 'arrow keys not bound').toBeDefined();
+    expect(scene.getWasd(), 'WASD keys not bound').toBeDefined();
+
+    // An untouched ship keeps the retained default heading, aimed up the
+    // screen at the dummy target (the accessor normalises to [0, 2π)).
+    const heading = player!.getHeading();
+    expect(Math.atan2(Math.sin(heading), Math.cos(heading))).toBeCloseTo(
+      -Math.PI / 2,
+      5,
+    );
+
+    // fourDirectional: the arrow set and the WASD set each steer the shared
+    // `_tickPlayer` step — hold Right / D and the ship moves right.
+    player!.setScheme('fourDirectional');
+    let before = { x: player!.x, y: player!.y };
+    scene.getCursors()!.right.isDown = true;
+    scene.tick(0.25);
+    scene.getCursors()!.right.isDown = false;
+    expect(player!.x).toBeGreaterThan(before.x);
+
+    before = { x: player!.x, y: player!.y };
+    scene.getWasd()!.D.isDown = true;
+    scene.tick(0.25);
+    scene.getWasd()!.D.isDown = false;
+    expect(player!.x).toBeGreaterThan(before.x);
+
+    // asteroids: Up / W = forward thrust in the ship's facing direction.
+    // `setScheme` resets the facing, so both halves start from the same pose.
+    const resetToAsteroids = (): void => {
+      player!.setScheme('fourDirectional');
+      player!.setScheme('asteroids');
+    };
+
+    resetToAsteroids();
+    before = { x: player!.x, y: player!.y };
+    scene.getCursors()!.up.isDown = true;
+    scene.tick(0.25);
+    scene.getCursors()!.up.isDown = false;
+    expect(
+      Math.hypot(player!.x - before.x, player!.y - before.y),
+    ).toBeGreaterThan(0);
+
+    resetToAsteroids();
+    before = { x: player!.x, y: player!.y };
+    scene.getWasd()!.W.isDown = true;
+    scene.tick(0.25);
+    scene.getWasd()!.W.isDown = false;
+    expect(
+      Math.hypot(player!.x - before.x, player!.y - before.y),
+    ).toBeGreaterThan(0);
+  });
+
+  it('clears the key bindings in resetRunState so a restart leaks no stale input', async () => {
+    const scene = await bootTuning();
+    expect(scene.getCursors()).toBeDefined();
+    expect(scene.getWasd()).toBeDefined();
+
+    (scene as unknown as { resetRunState(): void }).resetRunState();
+
+    expect(scene.getCursors()).toBeUndefined();
+    expect(scene.getWasd()).toBeUndefined();
+  });
+
+  it('clears the key bindings on teardown so a restart leaks no stale input', async () => {
+    const scene = await bootTuning();
+    expect(scene.getCursors()).toBeDefined();
+    expect(scene.getWasd()).toBeDefined();
+
+    (scene as unknown as { teardownRunState(): void }).teardownRunState();
+
+    expect(scene.getCursors()).toBeUndefined();
+    expect(scene.getWasd()).toBeUndefined();
+  });
+
   it('lists every catalogue weapon in the selector and defaults to cannon', async () => {
     const scene = await bootTuning();
     const select = document.getElementById(

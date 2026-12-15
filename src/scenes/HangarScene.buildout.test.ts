@@ -254,20 +254,31 @@ describe('HangarScene auto-fit on open and apply-suggested-buildout (AH-0MWOWEPO
   });
 
   it('keeps manual weapon toggles working after an auto-fit', async () => {
-    const storage = memoryStorage(ownedPayload([]));
+    const payload = ownedPayload([]);
+    // Fund the paid `BUILD` path so a manually unequipped weapon can be fitted
+    // again (AH-0MXB2BX8G005MFCC: unequipped weapons live in `BUILD`).
+    payload.hangar.bankedMinerals = 1_000;
+    payload.hangar.bankedCores = 10;
+    const storage = memoryStorage(payload);
     const scene = await bootHangar({ storage });
     const fitted = scene.getPayload().hangar.activeLoadout.startingWeapons;
     const weapon = fitted[fitted.length - 1];
 
-    // Toggle an auto-fitted weapon off through the existing toggle path.
+    // Equipped weapons are `LOADOUT` rows: toggling one off moves it to BUILD.
     expect(scene.focusRow(`weapon:${weapon}`)).toBe(true);
     pressKey(scene, { key: 'Enter' });
     expect(scene.getPayload().hangar.activeLoadout.startingWeapons).not.toContain(
       weapon,
     );
+    expect(
+      scene.getModel().buildOptions.some(
+        (option) => option.kind === 'weapon' && option.id === weapon,
+      ),
+    ).toBe(true);
 
-    // And straight back on: manual control survives the automatic fit.
-    expect(scene.focusRow(`weapon:${weapon}`)).toBe(true);
+    // And straight back on through the explicit priced build: manual control
+    // survives the automatic fit.
+    expect(scene.focusRow(`equip:${weapon}`)).toBe(true);
     pressKey(scene, { key: 'Enter' });
     expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toEqual(
       fitted,

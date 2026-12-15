@@ -453,7 +453,7 @@ The following rules govern how enemy entities interact with each other and with 
 
 - **Bullet–enemy interaction**: A player bullet is **consumed** (destroyed) when it hits an enemy. The first enemy hit by a bullet takes the hit; the bullet does not pass through. There is no multi-hit bullet and no piercing behaviour. A 1-HP enemy is destroyed by the bullet; a multi-hit enemy (E7 Harvester) loses one hit point per bullet and the **fifth** hit destroys it (see also §4.1 for enemy health).
 
-- **Enemy force fields (deeper levels only)**: From campaign level 2 onwards, some enemy archetypes spawn behind a **force field** — a visible bubble that sits **in front of the hull** (barrier first, hull second). The field absorbs a data-driven number of player hits **before** `health` is touched; every absorbed hit still consumes the bullet and plays the normal impact feedback, but the enemy's hull is undamaged until the field breaks. Only after the field is down does the enemy's normal `health` apply (a 1-HP enemy dies on the next hit; the 5-HP Harvester still needs five). Field strength per archetype per level, the formula, and the tuning table are in §4.1; level 1 never spawns a shielded enemy. Every player damage source (normal bullet, piercing, AOE weapons, Smart Bomb, Orbital Strike, Frenzy bonus hits) depletes the field through the shared `takeDamage()` seam — there is no parallel damage path.
+- **Enemy force fields (deeper levels only)**: From campaign level 2 onwards, some enemy archetypes spawn behind a **force field** — a visible bubble that sits **in front of the hull** (barrier first, hull second). The field absorbs a data-driven number of player hits **before** `health` is touched; every absorbed hit still consumes the bullet and plays the normal impact feedback, but the enemy's hull is undamaged until the field breaks. Only after the field is down does the enemy's normal `health` apply (a 1-HP enemy dies on the next hit; the 5-HP Harvester still needs five). Field strength per archetype per level, the formula, and the tuning table are in §4.1; level 1 never spawns a shielded enemy. Every player damage source (normal bullet, piercing, AOE weapons, Smart Bomb, Orbital Strike, Frenzy bonus hits) depletes the field through the shared `takeDamage()` seam — there is no parallel damage path. **The hex strength/weakness charge spends field hits exactly as it spends hull hits** (AH-0MXB0M3JA008X1X2): in a fought hex a resisted weapon needs twice the connected shots to strip a barrier and an effective weapon strips it twice as fast, because the charge is paid to each `takeDamage()` call and that seam absorbs the barrier first (§8.2).
 
 - **Ram/contact vs. a shielded enemy**: when the player **crashes into** a shielded enemy, the field absorbs the ram — exactly **one** field hit is consumed, the enemy survives and the player survives the collision (a short shared re-arm prevents the field draining frame-by-frame during sustained overlap). Once the field is down the original contact rule applies unchanged: contact destroys **both** the player and the enemy.
 
@@ -818,6 +818,12 @@ has **no time limit** — the level only completes when the mini-boss (and its
 escorts) are destroyed. Defeating it opens the **spin-the-wheel** reward
 (§4.4.4) and writes a **checkpoint** (§6.6). The gym scene `GymMiniBoss` cycles all ten
 designs through the same shared core.
+
+A mini-boss's summoned minions are ordinary enemies **owned by the encounter**
+(their `MiniBoss` clears them on a phase advance or defeat) and they are
+reachable by the shared damage passes: both `PlayScene` and `GymMiniBoss`
+publish them through the same `getEnemyEntities()` surface, so the player can
+shoot them down exactly like a wave escort (AH-0MXB3UT9W008012P).
 
 > **Net-new archetypes.** These ten named designs are the campaign's mini-boss
 > roster beyond the 17 regular enemy archetypes (§4.1). They are encounters,
@@ -1308,12 +1314,14 @@ on entry (AH-0MUJM746P000QAEO).
 > the hangar's price ladder sells both halves of every pairing, with the three
 > ring-2 halves `options`, `mortar` and `arc` purchasable from the unlock tree
 > once the fleet reaches ring 2 (and the ring-1 halves `spread`, `ricochet` and
-> `cluster` purchasable at ring 1). A fleet that buys both halves and raises
-> them to the owned tier therefore fuses them in a real run, with
-> `OWNED_EVOLUTION_MIN_LEVEL` **unchanged at 2** — a purchase arms the weapon at
-> level 1, and one buy-to-upgrade (or a hold-full level) reaches level 2. The
-> field tier still fires from any in-run overlap, so the pairings are reachable
-> on both paths; the price ladder and its derivation live in
+> `cluster` purchasable at ring 1). Buying both halves and raising them to the
+> owned tier is the **prerequisite** for the fusion, not the fusion itself:
+> each pairing is its own purchased unlock (next note), so owning the halves
+> only makes that row buyable, with `OWNED_EVOLUTION_MIN_LEVEL` **unchanged at 2**
+> — a purchase arms the weapon at level 1, and one buy-to-upgrade (or a
+> hold-full level) reaches level 2. Once the evolution is bought, the field
+> tier fires from any in-run overlap and the owned tier persists, so both tiers
+> are reachable; the price ladder and its derivation live in
 > `src/data/hangarCatalogue.ts` and `docs/BALANCING.md`.
 >
 > **An evolution must be bought before it can fuse (AH-0MX4WTJVP009TPT5).**
@@ -1395,7 +1403,7 @@ The player collects power-ups dropped by destroyed enemies through the shared we
 | smart_bomb | **Smart Bomb** *(stored)* | Fires a **ship-centred pulse** (Defender/Robotron homage, AH-0MV1BIWP9003EHRQ, weight **2**): it damages **every enemy within the pulse radius once** and clears **every enemy bullet in range**. A field pickup fires **one** pulse; the hold-full reward makes the pulse **permanent**, repeating on a level-resolved interval. It is deliberately sharper than the **Bomb** (bullets only) but only chips multi-hit enemies (one damage instance), so the Harvester and boss survive — the pulse resolves through the shared `AoEDescriptor` area seam, not a parallel implementation. Level variables: **Pulse radius** (`aoeRadius`, 200 → 400 px), **Pulse damage** (1 → 3 HP) and **Pulse interval** (`smartBombInterval`, 30 → 10 s, permanent only). | Neon starburst inside a pulse ring |
 | force_field | **Force Field** | A Gradius-homage **reflect bubble** (AH-0MV1BIX1W006XF95, weight **4**): a field pickup grants **one charge** into the shared consumable pool and opens no effect window — the bubble is **armed while a charge is held** and pops on the last spend. While armed, an enemy bullet that enters the bubble is bounced **back along its incoming direction** as a **player-owned bullet** that damages enemies through the same shared path as the cannon, and every reflection flashes at the bounce point with the dedicated baked `playForceFieldReflectSound` cue. One reflected bullet spends **one charge**; at zero an **unowned** bubble pops (a spent field reads as inactive) while an **owned** bubble stays up but **dims** — never vanishing — so a spent field still reads as up but inert (Q1 = b). A hold-full (permanent) reward makes it a **charge pool**, never an endless bubble: the pool holds up to the `forceFieldReflects` cap (3 → 10) and each spent charge regenerates on the level-derived `forceFieldRecharge` (45 s at level 0 → 20 s floor, −5 s/level; §4.4.3), with the HUD row showing the reflect count and a live **`next in Ns`** regeneration countdown. A **pickup-only charge never regenerates** (Q-A1=b): one drop buys exactly one reflected bullet, then the field is inert until a hold-full reward owns it. It is distinct from **Shield** (silent absorption) and **Bomb** (clears bullets): it turns incoming fire into offence. Level variables: **Field reflects** and **Field recharge**. | Hexagonal neon bubble with inward arrows |
 | mystery_ufo | **Mystery UFO** *(visible collector drone, rare)* | A Space Invaders-homage **visible collector drone** (AH-0MV1BIXFO006Z1I7 → AH-0MV9G113S009B37I, weight **3**): a field pickup spawns **exactly one** small, code-drawn copy of the player ship. The drone seeks the nearest live mineral, vacuums any whose centre enters its **collector radius**, flies back to the ship and pays the held minerals into the hold when its hold is full **or** its lifetime expires (whichever comes first), then disappears. A full-hull (permanent) reward makes it a **charge pool**, never a permanently-spawning drone: one drone spawn spends **one charge**, the pool holds up to the level-derived `mysteryUfoChargeCap` (1 at level 0 → 3) and each spent charge regenerates on the spawn interval (`mysteryUfoSpawnInterval`, 30 s at level 0 → 12 s; §4.4.3) — a field pickup keeps its queued one-shot drone and spends no charge. **Enemy bullets and enemy bodies destroy the drone**, spilling its held minerals plus a **2 × level** bonus at the crash site as collectable minerals; the **player's own fire passes through**. The retired instant mineral/score bounty no longer exists. Deliberately rarer than a standard drop, it is purely economic and cannot trivialise combat. Level variables (AH-0MVBMPZ2C0008VAE): **Drone lifetime** (5 → 8 s), **Drone capacity** (10 → 20), **Collector radius** (20 → 40 px), **Spawn interval** (30 → 12 s, permanent only) and **UFO charges** (1 → 3). | Neon flying saucer with a domed cockpit |
-| mining_laser | **Mining Laser** *(normal, slot-occupying kind; rare)* | An auto-firing mineral laser (parent AH-0MW81181P007BDRU, weight **2**, catalogue TTL **10 s**): a field pickup grants a **10 s** temporary level and reverts on expiry, while a hold-full reward owns it permanently for the rest of the run. Either way the ship fires a rapid **instant beam** at the **nearest live asteroid** on a level-derived beat-grid cadence — **never** at a non-asteroid enemy, and **silent** (no shot, no cue, no empty-space fallback) when no rock is in the field. It does not replace the cannon, so the player keeps firing at enemies while minerals are farmed passively. Nearness is **wrapped** distance, so a rock just across a screen seam — even one currently off-screen across it — is a valid target, and when the current target is destroyed the next shot retargets the new nearest rock, including split children. It occupies one of the six loadout slots like every other counted kind and is not slot-exempt. Level variables: **Laser interval** (`miningLaserInterval`, 4 → 1 sixteenth-note steps of the shared 80 BPM grid = 0.75 s → 0.1875 s, permanent only) and **Laser damage** (`miningLaserDamage`, 1 → 2 HP, inert today because every asteroid tier is 1 HP). | Amber cutting beam / pickaxe spark |
+| mining_laser | **Mining Laser** *(normal, slot-occupying kind; rare)* | An auto-firing mineral laser (parent AH-0MW81181P007BDRU, weight **2**, catalogue TTL **10 s**): a field pickup grants a **10 s** temporary level and reverts on expiry, while a hold-full reward owns it permanently for the rest of the run. Either way the ship fires a rapid **instant beam** at the **nearest live asteroid** on a level-derived beat-grid cadence — **never** at a non-asteroid enemy, and **silent** (no shot, no cue, no empty-space fallback) when no rock is in the field. It does not replace the cannon, so the player keeps firing at enemies while minerals are farmed passively. Nearness is **wrapped** distance, so a rock just across a screen seam — even one currently off-screen across it — is a valid target, and when the current target is destroyed the next shot retargets the new nearest rock, including split children. It occupies one of the six loadout slots like every other counted kind and is not slot-exempt. Level variables: **Laser onsets** (`miningLaserOnsets`: an onset-rung ladder on the shared 16-step sixteenth-note tile — one onset per beat (`k = 4, n = 16`) at level 0 rising to every onset (`k = 16, n = 16`) at saturation, +4 onsets per level, permanent only; a level adds beats to the rhythm and can never shorten the step) and **Laser damage** (`miningLaserDamage`, 1 → 2 HP, inert today because every asteroid tier is 1 HP). | Amber cutting beam / pickaxe spark |
 | salvage | **Salvage** *(timed)* | A timed **mineral bounty** (parent AH-0MVH80ZJ7009W18Z, weight **4**): while the window is active every destroyed **enemy ship** additionally scatters its level-resolved bonus minerals (**1 → 4**, k=0.35) at the wreck. The bonus drops render **orange** (`MINERAL_SALVAGE_COLOR`, AH-0MVJ72I8O0009T09) so the payout is visible on the field, while every ordinary mineral (asteroid drop, enemy re-drop, seeded gym field, collector-drone spill) stays **gold** (`MINERAL_COLOR`) — the bounty is legible without reading the HUD. Non-blocking hazards (asteroids, lane traffic) are **not** bounty targets, and an orange mineral is still worth exactly one mineral. | Orange mineral shower at the wreck |
 
 > **Salvage — orange mineral bounty (parent AH-0MVH80ZJ7009W18Z, colour AH-0MVJ72I8O0009T09):** A field pickup opens a timed window (`salvageDuration`, base **10 s** → cap **20 s**) during which every destroyed **enemy ship** additionally drops its level-resolved **bonus minerals** (`salvageMinerals`, base **1** → cap **4**) at the wreck — added through the same shared kill seam that re-drops an enemy's absorbed minerals (`PlayScene` and `GymFormationScene`), and gated so asteroid and lane-traffic hazards never pay out. The bonus dots are **orange** (`MINERAL_SALVAGE_COLOR`), decided once in the shared seam `scatterSalvageMineralDrops` (`src/scenes/core/mineralKillDrops.ts`) on top of the shared scatter maths in `src/entities/Mineral.ts`, so the game and every gym cannot drift in colour or position; ordinary minerals keep the gold default. The payout is **purely cosmetic in colour**: each orange dot is still worth exactly one mineral, the scatter consumes the same two RNG draws per drop in the same order, and the HUD already shows the active Salvage window with its level. Since AH-0MVJ79739008396I the bounty also **counts toward the red-deposit threshold**: a wreck whose absorbed total plus bounty reaches 10 pays only the red deposit and no orange scatter (one payout per wreck). Coverage: `src/entities/__tests__/Mineral.test.ts`, `src/scenes/core/mineralKillDrops.test.ts`, `src/scenes/PlayScene.test.ts` (`AH-0MVJ72I8O0009T09 — Salvage bonus minerals render orange while ordinary drops stay gold`), `src/scenes/gym/core/GymFormationScene.test.ts` and the repo-wide defined-once guard in `src/scenes/core/CombatScene.equivalence.test.ts`.
@@ -1579,7 +1587,18 @@ semantics are recorded in [`docs/BALANCING.md`](./BALANCING.md).
   spend capacity, and a repeated kind does not open a second slot. A deployment
   therefore starts a normal `PlayScene` run within the same six-slot model as
   the arcade run — the pre-grant applier can never exceed the cap
-  (AH-0MVVF0POV001JNKX). Each admitted kind is granted through the **one shared
+  (AH-0MVVF0POV001JNKX). **The hangar screen shows the same trim
+  (`AH-0MXB390SP003VGMN`).** `buildHangarWeaponOptions` derives each `LOADOUT`
+  weapon row's `equipped` state from the same `admittedDeploymentDropIds`
+  predicate the grant uses, so a selected weapon the run would trim renders a
+  non-actionable **`BLOCKED (SLOTS FULL)`** row (exactly like a trimmed
+  power-up row) and the displayed loadout equals the flown one. The free
+  `LOADOUT` toggle still permits over-selection (the hangar may own/equip more
+  than a run can hold); only the **paid `BUILD` shop** is hard-capped: a build
+  whose resulting weapon the trim would discard is refused with the explicit
+  `slots-full` reason and spends **no** minerals, while a build that displaces
+  a power-up but is still admitted succeeds. Each admitted kind is granted
+  through the **one shared
   permanent-grant seam** (`grantPermanentWeapon`,
   [`src/powerups/choiceReward.ts`](../src/powerups/choiceReward.ts)) rather than
   a player-only equip, so the deployment registers the weapon in the run's
@@ -1723,11 +1742,11 @@ effective(level) = cap − (cap − base) × e^(−k × level)
 - `k` is the saturation rate; larger `k` reaches the cap sooner.
 - Integer counts (projectiles, maxHitPoints, bounce, chain, split) are rounded to whole numbers and clamped to their cap.
 
-**Catalogue (16 variables).** The four **MVP** variables — **Fire rate**, **Projectiles**, **Bullet size** and **Area** — are implemented in this epic; the remainder are fully specified here and shipped by follow-up items. `Level-1` is the resolved value at level 1 (the first pickup), shown to make the per-level gain concrete.
+**Catalogue (16 variables).** The four **MVP** variables — **Beats**, **Projectiles**, **Bullet size** and **Area** — are implemented in this epic; the remainder are fully specified here and shipped by follow-up items. `Level-1` is the resolved value at level 1 (the first pickup), shown to make the per-level gain concrete.
 
 | Variable | Base (L0) | Cap | k | Level-1 | Tier |
 |----------|-----------|-----|---|---------|------|
-| **Fire rate** (shots/s multiplier) | 1 | 2.2 | 0.12 | ≈1.14 | MVP |
+| **Beats** (shots/s multiplier) | 1 | 2.2 | 0.12 | ≈1.14 | MVP |
 | **Projectiles** (extra per shot) | 0 | 4 | 0.18 | 1 | MVP |
 | Spread (extra fan half-angle, °) | 0 | 45 | 0.20 | ≈8.16 | planned |
 | **Bullet size** (radius multiplier) | 1 | 2 | 0.12 | ≈1.11 | MVP |
@@ -1744,7 +1763,7 @@ effective(level) = cap − (cap − base) × e^(−k × level)
 | Split (extra fragments) | 0 | 3 | 0.20 | 1 | planned |
 | Knockback (force multiplier) | 1 | 3 | 0.18 | ≈1.33 | planned |
 
-**Rationale for each cap/rate.** Fire rate is the most feel-sensitive variable, so the ceiling was flattened from 3× to **2.2×** with `k=0.12` (was 0.18): level 1 is a ≈1.14× step that mostly quantises to no extra beat step, and the saturated cadence stops at 2.2× instead of 3× (AH-0MVWAVL6R001UI60). Extra projectiles multiply total damage, so the cap is deliberately small (4 extra, was 8) and `k=0.18` lands exactly one extra bullet at level 1 (`round(4·(1−e^−0.18)) = 1`) rather than the old +2 spike. Spread is a coverage/readability tool: 45° is the widest fan that still reads as aimed fire. Bullet size improves hit probability; 2.0× (was 2.5×) keeps bullets legible against the neon background and `k=0.12` (was 0.16) makes level 1 a step, not a spike. Bullet speed trades readability for reach (1.8× is the fastest still-trackable bullet), and range extends reach without filling the screen with wrapped bullets (2.2×, a slow `k=0.12`). Damage is the strongest scalar, so it saturates late and high (4×) — meaningful but never an instant win. The damage budget (`maxHitPoints`) and bounce are very strong in crowds, so both keep their caps of 5/4 but `k=0.10`/`k=0.13` (was 0.25) move the first extra step to level 2, so the +1-projectile step cannot compound into a > 2.5× level-1 jump on the pierce (railgun) and bounce (ricochet) families (the budget's weapon-level clamp is removed, so only the shared curve bounds it). Homing changes aiming feel (0.9 is strong but imperfect, a late-game payoff) and since AH-0MW10J31B0053E56 it is also the **Wave Laser's accuracy lever** — the beam's `aimBias` blends with this curve (`base + (1 − base) × homing`), so the same late-game payoff governs how often a chaotic shot is aimed rather than how hard a bullet curves; it is therefore an MVP variable (it changes observable behaviour now). Area-of-effect radius is the AOE family's identity (2.0×, was 2.5×, is a large but bounded blast, `k=0.12`). Status, crit and split stay bonuses rather than primary damage, so their ceilings are modest (60 % / 50 % / 3 extra fragments). Chain scales with enemy density (4 extra jumps), and knockback is a control tool (3× is enough to push enemies clear). Every rationale is kept beside its numbers in `WEAPON_UPGRADE_SPECS` (`rationale` field), so balance intent cannot drift from the values.
+**Rationale for each cap/rate.** The **Beats** upgrade (the `fireRate` shots-per-second curve) is the most feel-sensitive variable, so the ceiling was flattened from 3× to **2.2×** with `k=0.12` (was 0.18): level 1 is a ≈1.14× step that mostly quantises to no extra beat step, and the saturated cadence stops at 2.2× instead of 3× (AH-0MVWAVL6R001UI60). Extra projectiles multiply total damage, so the cap is deliberately small (4 extra, was 8) and `k=0.18` lands exactly one extra bullet at level 1 (`round(4·(1−e^−0.18)) = 1`) rather than the old +2 spike. Spread is a coverage/readability tool: 45° is the widest fan that still reads as aimed fire. Bullet size improves hit probability; 2.0× (was 2.5×) keeps bullets legible against the neon background and `k=0.12` (was 0.16) makes level 1 a step, not a spike. Bullet speed trades readability for reach (1.8× is the fastest still-trackable bullet), and range extends reach without filling the screen with wrapped bullets (2.2×, a slow `k=0.12`). Damage is the strongest scalar, so it saturates late and high (4×) — meaningful but never an instant win. The damage budget (`maxHitPoints`) and bounce are very strong in crowds, so both keep their caps of 5/4 but `k=0.10`/`k=0.13` (was 0.25) move the first extra step to level 2, so the +1-projectile step cannot compound into a > 2.5× level-1 jump on the pierce (railgun) and bounce (ricochet) families (the budget's weapon-level clamp is removed, so only the shared curve bounds it). Homing changes aiming feel (0.9 is strong but imperfect, a late-game payoff) and since AH-0MW10J31B0053E56 it is also the **Wave Laser's accuracy lever** — the beam's `aimBias` blends with this curve (`base + (1 − base) × homing`), so the same late-game payoff governs how often a chaotic shot is aimed rather than how hard a bullet curves; it is therefore an MVP variable (it changes observable behaviour now). Area-of-effect radius is the AOE family's identity (2.0×, was 2.5×, is a large but bounded blast, `k=0.12`). Status, crit and split stay bonuses rather than primary damage, so their ceilings are modest (60 % / 50 % / 3 extra fragments). Chain scales with enemy density (4 extra jumps), and knockback is a control tool (3× is enough to push enemies clear). Every rationale is kept beside its numbers in `WEAPON_UPGRADE_SPECS` (`rationale` field), so balance intent cannot drift from the values.
 
 **Weapon strength budget (parent AH-0MVRENEME004FS8T, AC1/AC2; published values AH-0MVWAVKS0005P9VN / AH-0MVWAVL6R001UI60).** "40 % weaker at level 0" and "flatter levels" are only checkable if **output** exists as committed numbers, so the budget is recorded here and in code. The executable measure is `src/utils/weaponStrength.ts` (family + level-N output), the ceilings are `WEAPON_STRENGTH_BUDGET`, the frozen level-0 baselines and the post-change table sit beside the catalogue in `src/utils/weapons.ts`, and the bounds are pinned table-driven by `src/utils/weapons.test.ts` (level 0) and `src/utils/weaponLevels.test.ts` (level 1 / level cap). The measured batch evidence is in [`docs/BALANCING.md`](./BALANCING.md) — since AH-0MW1OLFM20060MOE the batch harness **does** model player weapon fire output (resolved cadence, pattern, lifetime, size, damage and AOE; see its §Fidelity boundary) — while the numeric bounds below stay the binding acceptance gate for the trim.
 
@@ -1797,13 +1816,13 @@ effective(level) = cap − (cap − base) × e^(−k × level)
 
 **Worked example (cannon pattern, level-0 rung `E(9,16)` = 2.25 onsets/beat = 3.00 hits/s).** With the flattened specs the same single-shot pattern resolves through the live ladder: level 1 → +1 projectile (`round(4·(1−e^−0.18)) = 1`) on the `E(10,16)` rung (2.5 onsets/beat) = **6.67 hits/s, 2.2× level 0** (was 4.5×); level 3 → still 2 bullets on the same rung; level 4 → the `E(13,16)` rung (3.25 onsets/beat) = **8.67 hits/s, 2.9×**; level 9 → 4 bullets on the `E(16,16)` rung = **21.33 hits/s, 7.1×**; level cap → 5 bullets on the `E(8,8)` bar-halving morph = **26.67 hits/s, 8.9× level 0** — 37 % of the recorded pre-change cap (72 hits/s). No weapon exceeds the ceilings above; `rapid` comes closest to the 1.5× cannon cap at 1.44×, still inside it.
 
-**Beat-grid invariant.** A fire-rate upgrade must not produce an off-grid interval: fire-rate levels map to the nearest valid beat subdivision so every shot stays on the shared 80 BPM grid (AH-0MUAYB8EH005RJ8B). Coverage: `src/utils/weaponLevels.test.ts` (monotonicity, caps, curve, catalogue completeness) and the fire-rate beat-grid work item.
+**Beat-grid invariant.** No level increases a weapon's rate of fire: a level adds onsets to the rhythm, it never shortens the step. That onsets-never-speed rule (AH-0MXEI2YRQ0040YY1, AH-0MXHFLJ0Q0028JK5) is enforced by every rung: it may change only its `(k, n, rotation)` shape and phase, and the resolved step is always the shared 16th-note lattice step (187.5 ms at the default 80 BPM, scaled only by the live tempo), so a level enriches the groove — onset density is monotonic non-decreasing — and can never move a shot off the grid or place two onsets closer than one step. The same rule governs the levelled power-up cadence: the **Mining Laser** walks `k = 4 → 8 → 12 → 16` over `n = 16` at resolver levels 0–3 (`resolveMiningLaserOnsetPattern` over `MINING_LASER_ONSET_RUNGS`) — one onset per beat at level 0 rising to every sixteenth at saturation, so a level adds beats to the laser's rhythm rather than driving it faster. The one deliberate exemption is Speed Boost: it is a timed power-up, not a weapon upgrade, so its timed lattice-step acceleration (the fire-rate multiplier, ×1.5 → ×2.5 for 10 s) stays. A tempo change (`beatBpm`) is likewise not a morph: it scales the step and re-anchors immediately. Coverage: `src/utils/weaponLevels.test.ts` (monotonicity, caps, curve, catalogue completeness, and the catalogue-wide fixed-step guard, AH-0MXHFKX2A007EH17), `src/powerups/powerUpLevels.test.ts` (the Mining Laser onset rungs and density monotonicity) and the docs guard `src/weaponCadenceInvariantDocs.test.ts` (AH-0MUAYB8EH005RJ8B).
 
 **Euclidean cadence ladder (AH-0MVYA291J000CK64).** Fire-rate upgrades also morph the **rhythm** itself: each weapon plays a deterministic Euclidean pattern `E(k, n)` — `k` onsets spread as evenly as possible over `n` steps of the shared 16th-note lattice, phase-shifted by `rotation` — and levels walk a per-weapon ladder of `(k, n, rotation)` rungs. The pure resolver is `resolveWeaponPattern(weaponId, level)` in `src/utils/weaponLevels.ts` (the epic's `patternFor(weaponId, level)`), with the catalogue `WEAPON_EUCLIDEAN_LADDERS` built from the authored rungs in `src/data/weapon-levels.json` (the in-code ladders are the malformed-data fallback); `quantiseEuclidean` maps an arbitrary desired onsets-per-beat rate onto a lattice pattern, and `straightEuclidean` reproduces every legacy `quantiseSubdivision` cadence exactly as a degenerate all-onsets pattern. Rungs activate at the first level the existing `fireRate` curve (base 1×, cap 2.2×, `k = 0.12`) supports their density, so **onsets-per-minute are monotonic non-decreasing in level for every weapon** while the rhythm's shape and phase can change: the cannon walks `E(9,16) → E(10,16) → E(13,16) → E(16,16) → E(8,8)` (the last a bar-halving shape morph at unchanged density), and `dual`/`arc` each carry a rotation-only morph (identical `k`, `n` and density, different phase). At level 0 the canonical six-weapon superposition — `heavy_slug E(1,16)`, `railgun E(2,16)`, `cannon E(9,16)`, `arc E(4,16 rot 4)`, `rapid E(13,16)`, `shard_swarm E(2,16)` — totals **31 onsets per bar**; the level-0 cadence retime (AH-0MW23FEDK006BRHK) took the trim that had only reached the catalogue's nominal `subdivisions` all the way into the live ladder, scaling each affected weapon's whole ladder so the `2.5×` level-1 and `50 %` level-cap ceilings are unchanged. The `≤ 60 %` level-0 budget forces the arc off the `E(9,16)` superposition onto a straight `E(4,16)` rung, so the canon's uneven tiles are now the cannon's and rapid's alone. The full rung ledger is documented in the machine-verified table in [`docs/BALANCING.md`](../docs/BALANCING.md) and pinned by `src/utils/weaponLevels.test.ts`. The pure generator lives in `src/utils/euclid.ts` (AH-0MVYA1VHT004L2O0): `euclidPattern(k, n, rotation)` resolves a `(k, n, rotation)` tile into its ascending onset steps — Bjorklund's maximally even set, rooted so rotation 0 starts on step 0, with canonical `E(3,8) = x..x..x.`, `E(5,8) = x.xx.xx.` (the published `x.xx.x.x` rotated by five steps) and `E(2,5) = x.x..` — and `stepIndexAt` / `isOnset` / `nextOnsetTick` / `nextOnsetDelayMs` answer the scheduling questions on that same lattice through `src/utils/beat.ts` (`euclidStepMs()` is the shared 16th-note step, 187.5 ms at 80 BPM, so every returned time is an exact grid tick). Patterns are pure data (no RNG, no wall-clock reads); the fire scheduler (AH-0MVYA1V8Z009SHMR) consumes them. The **Rhythm gym** (`src/scenes/gym/GymRhythm.ts`, key `GymRhythm`) auditions the canonical six-voice superposition through that same scheduler: it carries `heavy_slug E(1,16)`, `railgun E(2,16)`, `shard_swarm E(2,16)`, `arc E(4,16 rot 4)`, `cannon E(9,16)` and `rapid E(13,16)` at their level-0 rungs and renders the live onset stack with the pure generator, so a bar of sixteen steps auditions slow + medium + fast voices and 31 onsets without re-implementing any cadence code (pinned by `src/scenes/gym/GymRhythm.test.ts` and rowed in `docs/GYM_PARITY.md`).
 
 **Fire scheduler — onset scheduling (AH-0MVYA1V8Z009SHMR).** `Player.tryFire` schedules each active weapon on the next **onset tick** of its resolved pattern (`nextOnsetTick` in `src/utils/euclid.ts`), not on an interval: `_weaponNextShot` holds an exact lattice tick, a shot is attributed to the onset it was due on (`getLastShotTime`), and the following onset is scheduled from the current time so a dropped frame never double-fires or emits a catch-up burst. The shot schedule is a pure function of `(weapon, level)` and driven game time — no RNG and no wall-clock reads — so identical time-driven input produces a byte-identical shot sequence (pinned by test). `CombatCoreScene._autoFire` is unchanged: because it dispatches the bullet spawn, the muzzle flash and the `onWeaponFired` cue from the same `tryFire` return, fire VFX and SFX are in sync by construction. **Upgrade morphs land on a bar downbeat:** a level change that alters `(k, n, rotation)` is queued in `_weaponPendingPatterns` with the next bar-downbeat tick (16 lattice steps from the clock anchor) as its `effectiveAtMs`, and the old pattern keeps sounding until that tick — so a pattern never changes shape mid-bar (`getFirePattern` / `getPendingFirePattern` expose the active and queued patterns). The shared tempo (`beatBpm`) and the live fire-rate multiplier scale `stepMs` instead of changing the shape, and a grid change re-anchors immediately (a tempo change is not a morph). Coverage: `src/entities/Player.test.ts` (onset-only firing, exact lattice ticks, per-bar onset count = `k`, mid-bar collection, determinism, bar-boundary morph, shared-lattice phase lock) plus the shared-core sync test in `src/scenes/core/CombatCoreScene.test.ts`.
 
-**Level-change summary (AH-0MVL9P2SF009QFON).** Every offered level-up — in the hold-full choice §4.5 **and** the mini-boss reward §4.4.4 — carries a level-accurate `changeSummary` derived from `summariseWeaponLevelChange` / `summarisePowerUpLevelChange`, so the option text states the real delta between the current and the offered level (e.g. `+1 Projectiles, +17% Fire rate`). The summary lists implemented (MVP) variables only, and `aoeRadius` appears **only** for weapons that declare an `aoe` descriptor (Nova, Mortar, Arc) — a non-AoE weapon never promises an `Area` gain it cannot deliver. Both surfaces build their level-up options through the single shared `buildOwnedLevelUpOptions` path in `src/powerups/choice.ts`, so the copy can never drift between the game and the gyms (gym↔game parity).
+**Level-change summary (AH-0MVL9P2SF009QFON).** Every offered level-up — in the hold-full choice §4.5 **and** the mini-boss reward §4.4.4 — carries a level-accurate `changeSummary` derived from `weaponLevelChangeCopy` (weapon offers) / `summarisePowerUpLevelChange` (power-up offers), so the option text states the real delta between the current and the offered level (e.g. `+1 Projectiles, +17% Beats`). For weapon offers `weaponLevelChangeCopy` extends the `summariseWeaponLevelChange` delta with the changed upgrade variables' `WEAPON_UPGRADE_SPECS` descriptions (e.g. `+14% Beats, +1 Projectiles — Adds beats to the weapon's firing pattern. Adds projectiles to every shot.`), so the level-up copy names the Beats upgrade by its label **and** explains it, from the same single spec source the hangar weapon detail renders (AH-0MXHFLEH6000X3G3). The summary lists implemented (MVP) variables only, and `aoeRadius` appears **only** for weapons that declare an `aoe` descriptor (Nova, Mortar, Arc) — a non-AoE weapon never promises an `Area` gain it cannot deliver. Both surfaces build their level-up options through the single shared `buildOwnedLevelUpOptions` path in `src/powerups/choice.ts`, so the copy can never drift between the game and the gyms (gym↔game parity).
 
 #### 4.4.3 Power-Up Leveling (AH-0MUU2QJE2007JNR6)
 
@@ -1864,7 +1883,7 @@ Power-ups are **constantly upgradable**, exactly like weapons: every power-up ca
 | **Thorn Field** | Thorn rams (2 → 6 absorbs, k=0.35); Thorn recharge (12 s → 5 s, −1 s/level) |
 | **Salvage** | Salvage minerals (1 → 4 bonus minerals, k=0.35); Salvage time (10 s → 20 s, k=0.12) |
 | **Orbital Strike** | Strike interval (9 → 3 beats of the shared 80 BPM grid = 6.75 s → 2.25 s, −1 beat/level, permanent only; AH-0MVRE6N08001TE4V); Strike damage (1 → 3 HP, k=0.3) |
-| **Mining Laser** | Laser interval (4 → 1 sixteenth-note steps of the shared 80 BPM grid = 0.75 s → 0.1875 s, −1 step/level, permanent only; AH-0MW9QMNYP006ZO6T); Laser damage (1 → 2 HP, k=0.5 — inert today because every asteroid tier is 1 HP) |
+| **Mining Laser** | Laser onsets (an onset-rung ladder on the shared 16-step tile: `k = 4 → 8 → 12 → 16` over `n = 16` at levels 0–3, permanent only; a level adds beats and never shortens the step; AH-0MXHFL5SG006EXCF); Laser damage (1 → 2 HP, k=0.5 — inert today because every asteroid tier is 1 HP) |
 
 Every cap/rate is recorded with a written rationale beside it in `POWER_UP_LEVEL_SPECS` so balance intent cannot drift from the numbers. The **Smart Bomb** was re-balanced in AH-0MV8GPGBL009M0D8: its pulse radius (**200 → 400 px**) and permanent pulse interval (**30 → 10 s**) resolve through the **linear/clamped** curve family (damage per pulse is unchanged, 1 → 3 HP), so a permanent smart bomb is a rare, modest panic-button clear rather than a continuous screen wipe. **Status:** the **design + catalogue + pure resolver + integration contract** is shipped, the hold-full choice integration (the launcher supplies `ChoiceContext.powerUpLevels` and a chosen `power-up-level` offer is applied through the shared `applyMineralChoiceReward` path — parent AH-0MUV5CLVO002ZHS9) is shipped, and the resolver/store is **wired into `EffectsRegistry`** and the shared effect path in `PlayScene` and every gym (AH-0MUV5CLW6005VF7K). The Shield multi-hit absorption and the Bomb ranged periodic bomb are wired by **AH-0MUVM9RAO004Y3LB**; the **recharge-time axes** (Phase recharge / Teleport recharge), the **single-use Phase Shift / Teleport readiness model** and the **per-charge recharging pools** of the four pool-backed kinds (`PowerUpLevelStore.tickRecharge`, AH-0MV82I7TX0009JMT) and the **HUD grey-out for empty pools** (AH-0MV82I97Y007MB6M) are wired by AH-0MV82I7TX0009JMT / AH-0MV82I8IL0012RXY; and the **power-up leveling gym** **`GymPowerUpLeveling`** (`src/scenes/gym/GymPowerUpLeveling.ts`, key `GymPowerUpLeveling`, label `PowerUpLeveling` — the power-up counterpart of the weapon-leveling gym, AH-0MUV5CLVQ006V9HR) ships as the canonical place to observe the curve: a threat-free gallery where the operator collects each power-up repeatedly (field drops) and takes hold-full permanent rewards, with the shared HUD showing each owned power-up's effective level and a gym-local `.gym-panel` readout listing every levelled power-up's run-scoped level plus its resolver-derived stats. Its periodic mineral supply mixes in **red 10-value deposits**: a deterministic red/gold rotation (`RED_MINERAL_SHARE`, ≥ **30 %**, one red in every three spawns) builds every third spawn through the shared `createMineralDeposit` seam, and a pickup credits the mineral's own `Mineral.value` (**10** red, **1** gold) instead of a flat amount — so the hold still fills at a usable pace as its capacity doubles on each permanent level-up (AH-0MW6OGSJP007K9W6). The rotation consumes no content-RNG draw, so a seeded capture reproduces the same red/gold sequence and random placement. The readout panel also carries a **gym-only per-row Assign button** (AH-0MW82M3LB007OQG6) so a maintainer can drive any power-up to any level without collecting drops: a click routes through the shared `grantPermanentPowerUp` seam (a non-consumable gains a permanent level; a consumable follows the hold-full rule and banks one clamped charge, never a level), and when the six-slot loadout is full it first removes one random slot-counted power-up — drawn only from the slot-counted kinds (exempt Extra Life / Mystery UFO are never victims) via the seeded `sceneRng()` — through the whole-kind clear `PowerUpLevelStore.remove` / `Player.removePowerUp`, so the kind's permanent level, temporary stacks and charge pool all go and its slot genuinely frees. The button is disabled at the kind's cap (every discrete curve axis at its `cap`; a power-up with no discrete axis is never disabled, because its continuous axes only asymptote; a consumable disables on a full charge pool or, for a single-use kind, while its ready activation is held). The shipped `PlayScene` gains no manual control, and every read still comes from `PowerUpLevelStore` with no second counter. It reads levels and stats only through `PowerUpLevelStore` / `resolvePowerUpAtLevel` / the shared `EffectsRegistry` — no duplicated curve, catalogue or arithmetic — and is covered by its integration suite (`src/scenes/gym/GymPowerUpLeveling.test.ts`) and the game↔gym parity sweep in `src/scenes/core/powerUpLeveling.parity.test.ts` (see the README). Coverage: `src/powerups/powerUpLevels.test.ts`, `src/utils/curve.test.ts`, the power-up choice tests, `src/powerups/effects.test.ts`, `src/scenes/__tests__/PlayScene.powerUpLevels.test.ts`, `src/scenes/gym/GymPowerUpLeveling.test.ts`, `src/scenes/core/powerUpLeveling.parity.test.ts`, `src/scenes/core/CombatScene.equivalence.test.ts` and `src/entities/Player.test.ts`.
 
@@ -3023,14 +3042,22 @@ listed weapon with the glyph it will show in combat (`▲ EFFECTIVE` /
 `▼ RESISTED`), and the in-run feedback carries the same vocabulary: an effective
 hit flashes a bright shard burst with a pitched-up cue and a boss flinch, while a
 resisted hit clangs off the armour rim as a dull spall ring with no flinch.
+**The rule covers every enemy in the hex, not just the boss** (AH-0MXB0M3JA008X1X2):
+since the whole deployment shares the boss's strengths and weaknesses, the same
+charge applies to the regular waves — one-hit chaff killed by a resisted weapon
+needs **two** connected shots (and an effective weapon still kills it in one,
+capped by its single hit point) — and a **force-fielded** enemy spends the
+charge on the barrier before the hull, so a resisted weapon needs twice the hits
+to strip the field. Outside a fought hex (the arcade run, default gyms) there is
+no authored pair, so every weapon is neutral and every enemy takes today's damage.
 - **Different playstyles are all viable.** Every hex has a boss, but **only one of
 the six grants the ring's new weapon and it is the hardest hex**: players may take
 it early and push into the next ring, risking losses and an exposed rear, or
 **grind** the weaker hexes to secure the ring first. Strategists, grinders,
 completers and rushers each have a line, and no line is strictly dominant.
 - **The shipped run loadout is untouched.** The *fleet* starts minimal (one basic
-hull and a **randomly drawn ring-1 starter weapon**, auto-equipped for the
-war's first battle, no hangar modifiers), but a run keeps the shipped middle
+hull and **no free slot weapon** — the first deployment flies only the ship's
+always-mounted `cannon`, no hangar modifiers), but a run keeps the shipped middle
 loop in full — the **six** shared loadout slots plus the two slot-free kinds,
 **Extra Life** and **Mystery UFO**. The outer loop's scarcity lives in what the
 hangar owns between deployments, never in stripping the run.
@@ -3099,31 +3126,29 @@ back to the unchanged arcade path). The checkpoint *moment* still banks salvage
 
 #### Hangar economy and unlock tree
 
-The **fleet** starts minimal — one basic hull (`hull-1`, 3 lives) and a
-**randomly drawn starter weapon** auto-equipped for the war's first battle —
-while a **run** keeps the shipped middle loop in full (the six shared loadout
-slots plus the slot-free **Extra Life** and **Mystery UFO**). Scarcity lives in
-what the hangar owns between deployments, never in stripping the run.
+The **fleet** starts minimal — one basic hull (`hull-1`, 3 lives) and **no free
+slot weapon**: the first deployment flies only the ship's always-mounted
+`cannon` — while a **run** keeps the shipped middle loop in full (the six shared
+loadout slots plus the slot-free **Extra Life** and **Mystery UFO**). Scarcity
+lives in what the hangar owns between deployments, never in stripping the run.
 
-> **The fresh war draws and auto-equips its starter weapon** (parent
-> AH-0MWW69GDL002OQV6, producer answers Q1–Q3). A new war draws a **ring-1
-> weapon** from the catalogue — every purchasable ring-1 weapon, including
-> `spread` itself — records it as `hangar.starterWeaponId`, owns it at **no
-> cost** and writes it into `activeLoadout.startingWeapons`, so the very first
-> deployment flies it. The draw is deterministic for the war seed
-> (`drawStarterWeaponId`, the seeded hangar-war RNG — never `Math.random()`),
-> and `restartHangarWar` re-draws it from the fresh seed. The drawn starter is
-> owned and protected from battle-end consumption, so no battle outcome can
-> leave the fleet without a free weapon.
+> **The fresh war is granted no free slot weapon** (AH-0MXBCFE36007SV9C,
+> superseding the randomised-starter grant of parent AH-0MWW69GDL002OQV6). A new
+> war owns only the basic hull and the ship's always-mounted `cannon`; it
+> records no `hangar.starterWeaponId` and writes nothing into
+> `activeLoadout.startingWeapons`, so the very first deployment is cannon-only.
+> `spread`, like every other catalogue weapon, must be bought as a plan and
+> fitted like its siblings (AH-0MXBCFMZE008TDVZ); the only free weapon is the
+> always-mounted `cannon`, which takes no hangar slot.
 >
-> This **supersedes the empty default loadout and the starter-never-auto-equips
-> rule for a fresh war's first deployment only** (AH-0MVZJ6V1J001DA9D remains
-> the rule for the post-battle reset). An existing save is never re-rolled or
-> back-filled: a payload that predates `hangar.starterWeaponId` keeps its stored
-> starter (resolved to the legacy `spread`) and its loadout exactly as they are.
-> **After a battle** the post-battle reset still empties the loadout and the
-> hangar auto-fit fills an empty list on open (§ *The auto-fit loadout rule*
-> below), so an empty selection remains a legal deployment.
+> An existing save is never re-rolled or taken away (AH-0MXBCFW80003T5IQ): a
+> payload that already owns `spread` (or records a `hangar.starterWeaponId`)
+> keeps that ownership and loadout exactly as they are, and the legacy
+> `resolveStarterWeaponId` path protects it from battle-end consumption, so no
+> old war is left without a fieldable weapon. **After a battle** the post-battle
+> reset empties the loadout and the hangar auto-fit fills an empty list on open
+> (§ *The auto-fit loadout rule* below), so an empty selection is a legal
+> deployment.
 
 > **A *bought* part is auto-enabled** (parent AH-0MWL5PAP2001XYYF, producer
 > Q1 = C refined): a successful hangar purchase **auto-enables** the entry — a
@@ -3182,7 +3207,7 @@ AH-0MWWI3L3Z006LX3Z):
 | `hull-2` Bulwark Hull | hull | 220 / 3 | 4 lives, speed ×0.85, defence 14, defending-bot skill *Line-breaker* (+4 vs `the-dawnbreaker`) |
 | `hull-3` Juggernaut Hull | hull | 320 / 4 (`minRing: 2`) | 5 lives, speed ×0.8, defence 15 — the ring-2 special-mission reward (`hex-r2-3` grants it through `resolveHexGrant`), priced above the Bulwark for a fleet that never takes that hex (AH-0MWF0CUS3009M5SY) |
 | `hull-4` Vanguard Hull | hull | grant-only — never sold | 4 lives, speed ×0.9, defence 3 — the ring-1 special-mission reward (`hex-r1-5` grants it through `resolveHexGrant`): a survivability step over the Scrap Hull that stays clearly below the Bulwark, with no purchase path (AH-0MWJ51KUS005WQK6) |
-| `spread` Spread Cannon | weapon | 0 / 0 (purchasable; legacy starter) | `spread` starting weapon — the **legacy fallback**; a fresh war draws its own starter (which may be `spread`) and auto-equips it |
+| `spread` Spread Cannon | weapon | 100 / 1 | `spread` starting weapon — a three-bullet fan; the former free starter, now bought and fitted like its siblings (AH-0MXBCFMZE008TDVZ) |
 | `wave_laser` Wave Laser | weapon | 120 / 1 | `wave_laser` starting weapon |
 | `ricochet` Ricochet | weapon | 90 / 2 | `ricochet` starting weapon |
 | `cluster` Cluster Missile | weapon | 160 / 1 | `cluster` starting weapon |
@@ -3222,10 +3247,9 @@ silently replaced by `spread` when a payload is saved or resolved — and a
 deployment that carries one equips nothing, so a run launched from it begins
 with only the permanent cannon; the hangar screen's documented auto-fit rule
 (§ *The auto-fit loadout rule*) is the one place that fills an empty list, and
-it does so on open, never on resolve. A **fresh war** is the exception: its
-initial loadout already carries the seed's drawn starter (see *Hangar economy
-and unlock tree* above), so the very first deployment flies it; the post-battle
-reset empties the loadout again, leaving the empty-list rules intact. The attract bot's "cheapest useful
+it does so on open, never on resolve. A **fresh war** starts empty too (no free
+slot weapon, AH-0MXBCFE36007SV9C), so its first deployment is cannon-only; the
+post-battle reset keeps the empty-list rules intact. The attract bot's "cheapest useful
 unlock" rule (`purchaseWeight`,
 catalogue order as the deterministic tie-break) also lives here. It excludes
 the power-up kind through the one documented `isBotPurchaseCandidate` helper,
@@ -3308,20 +3332,48 @@ AH-0MX6S3ZQ1009CRMS):
    `unaffordable` (with the exact shortfall) when the fleet is short. A win
    leaves the ship defending and a loss destroys it, so either way the built
    weapon is spent — the plan is not — and the same plan re-fits at the same
-   price next sortie. The free starter weapon's plan equips for free, and
-   unequipping a build refunds nothing.
+   price next sortie. A plan-included first build equips at no extra cost.
+   **Unequipping a fitted weapon scraps its build and returns the price
+   actually paid for it** (parent AH-0MXB0G6V4002V0Z4 AC4): the build leaves
+   both the sortie loadout and `unlockedWeapons`, and the recorded build price
+   is credited back — the 50 % `equipPrice` for an explicitly built weapon and
+   `0` for a starter (legacy), plan-included or hex-granted build — so an
+   equip→unequip round trip never returns more minerals than it cost. The
+   permanent plan and every bought level survive untouched, the weapon
+   reappears in `BUILD` at its rebuild price, and a legacy war's resolved
+   starter weapon is never scrapped (only its loadout slot is removed,
+   refunding `0`).
 3. **Upgrade plan (permanent).** `costToUpgrade`/`buyUpgrade` admit an upgrade
    from **plan ownership**, not from a currently-built weapon, and the price is
    **minerals only** (cores stay `0`). An owned plan whose build was consumed
    can therefore still be upgraded and later re-fitted; the shipped `1 → 5`
    level curve is unchanged.
 
-**Presentation.** The hangar screen presents the three steps as two columns:
-plan purchase and plan upgrade rows on the **left** (the `UNLOCKS` shop), and
-the ship's **equip/build** rows on the **right**, each carrying its 50 % price
-and, when unaffordable, its shortfall. Both panels are derived from the one
-shared pure model (`buildHangarScreenModel`), which `GymHangar` renders
-read-only, so the game and the gym cannot present different prices. Every
+**Presentation — two complementary lists (parent AH-0MXB0G6V4002V0Z4).** The
+hangar screen presents the three steps as two columns: plan purchase and plan
+upgrade rows on the **left** (the `UNLOCKS` shop), and the deployment selector
+on the **right** as two complementary lists over all four equipment kinds
+(hulls, starting weapons, power-ups and modifiers). The **`LOADOUT`** list holds
+only the items that will fly — the equipped hull and every equipped weapon,
+power-up and modifier — and the **`BUILD`** list holds exactly the
+owned-but-unequipped items of those same kinds, under the plain `BUILD`
+heading, each weapon row carrying its 50 % price, when unaffordable its
+shortfall, and the plan's **current permanent level** inline
+(`BUILD Cluster Missile LV 1 — 80 min`, the `LOADOUT` rows' own `LV <n>`
+vocabulary, so a level-5 plan is distinguishable from a level-1 one before the
+player spends minerals to fit it — AH-0MXB1JDJH006S9YM). Every owned item appears
+in exactly one list and no item appears in
+both, so the screen never shows an unmarked row whose membership the player has
+to remember. Equipping moves a row from `BUILD` to `LOADOUT`; unequipping moves
+it back, and the hull's single slot still de-selects any previously equipped
+hull into `BUILD`. When nothing is left to fit the `BUILD` section shows one
+non-interactive `Nothing to build — purchase plans on the left` hint instead of
+rendering as a bare heading, pointing the player at the left-hand plan shop. The
+modifier rows the deployment lists are plain when the fleet owns no
+displayable modifier at all (none equipped and none owned-but-unequipped).
+Both panels are derived from the one shared pure model (`buildHangarScreenModel`),
+which `GymHangar` renders read-only, so the game and the gym cannot present
+different headings, hints or prices. Every
 mineral spend is an explicit, priced player action: auto-fit, the suggested
 buildout and a saved-build apply equip only already-built weapons and never
 spend minerals implicitly.
@@ -3361,11 +3413,11 @@ This supersedes the bare "default-empty" reading of AH-0MVZJ6V1J001DA9D: the
 stored default is still empty and an empty selection remains a legal loadout,
 but the hangar screen no longer leaves the player with only the permanent
 cannon on open. The auto-fit only ever fills a genuinely **empty** list:
-**owning a starter never auto-equips it** — the auto-fit is an emptiness rule,
-never an ownership one. A **fresh war** starts non-empty — its drawn starter
-is auto-equipped (parent AH-0MWW69GDL002OQV6, § *Hangar economy and unlock
-tree*) — so the auto-fit does not run on it; after a battle the reset empties
-the loadout and the auto-fit refills it on the next open. Under `demo` nothing is
+**owning a starter weapon never auto-equips it** — the auto-fit is an emptiness
+rule, never an ownership one. A **fresh war** now starts empty too (it is
+granted no free slot weapon, AH-0MXBCFE36007SV9C), so the auto-fit may run on
+its first open; after a battle the reset empties the loadout and the auto-fit
+refills it on the next open. Under `demo` nothing is
 auto-fitted and the button is rendered non-actionable, so a demonstration can
 never overwrite the war.
 
@@ -3505,16 +3557,16 @@ row, so the two screens are one click apart in **both** directions
 DEPLOY and HEX MAP — resets the whole war to its documented starting position
 behind a **two-step confirm**: the first activation arms it
 (`⚠ PRESS AGAIN TO CONFIRM`), a second inside a 5 s window commits the reset.
-The reset returns the hangar to its starting kit (basic hull, the fresh seed's
-**drawn starter weapon** owned and **auto-equipped**, no modifiers, zero
-salvage), the ring
+The reset returns the hangar to its starting kit (basic hull, **no catalogue
+weapon** — the first deployment is cannon-only — no modifiers, zero salvage),
+the ring
 to ring 1 with no hexes, and clears queued attacks and the frontier clock — with
 a **fresh random seed**, **preserving `bestScore`**, persisted immediately through
 the `ai_hell_hangar_war` store (the arcade checkpoint, leaderboard and settings
 keys are untouched) (AH-0MW8F7NH1002PQE3). Because `restartHangarWar` rebuilds
-from `createDefaultPayload(freshSeed)`, the restart **re-draws** its starter
-(parent AH-0MWW69GDL002OQV6): two restarts with different seeds can open with
-different weapons, and each is deterministic for its seed. The armed state lives on the scene,
+from `createDefaultPayload(freshSeed)`, the restart starts with a fresh seed and
+an empty cannon-only loadout; it never re-draws a starter (AH-0MXBCFE36007SV9C)
+and leaves a legacy war's recorded starter untouched. The armed state lives on the scene,
 not the row: any focus move to another row, leaving the screen, or the window
 expiring disarms it, so a stray Enter only ever arms the control and never wipes
 the war. The attract demo renders the row non-actionable and never resets or
@@ -3549,8 +3601,9 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   weak against**, the weapon or upgrade the hex grants, the defending hull and
   any queued attack (AH-0MW3VG6WJ004HRI9). Every line of that overview carries
 an explicit capitalised title (`ID:`, `STATE:`, `AGGRESSION:`, `BOSS:`,
-`STRENGTHS:`, `WEAKNESSES:`, `GRANT:`, `DEFENDER:`, `SKILL:`,
-`PENDING ATTACK:`) so the player never decodes an abbreviation. Each listed
+`STRENGTHS:`, `WEAKNESSES:`, `GRANT:`, `DEFENDER:`, `SKILL:`) so the player never decodes an abbreviation. A queued
+attack is **not** a detail-panel paragraph: it rides the **green incoming
+arrow** on the ring and its hover tooltip (AH-0MXCHSUB60010V8J). Each listed
 weapon also carries the **combat glyph** it will show when it connects
 (`▲ EFFECTIVE` on the `WEAKNESSES:` line, `▼ RESISTED` on the `STRENGTHS:`
 line — one vocabulary, shape first, never colour alone; AH-0MWL5376H001WJFZ),
@@ -3559,9 +3612,14 @@ already-headed SPECIAL MISSION / REWARD / PERSONALITY / MECHANIC / LANDMARK /
 CONTRACT / BONUS sections keep their titles (AH-0MWJ0XHWW009GTKK). It is also
 the **post-deployment surface**: a finished sortie hands over its frontier-tick
 record and the map
-draws the between-sortie report on the same view — one attack arrow per attack
-on the ring, plus that attack's numbers as the attack row of the `SELECTED HEX`
-section (there is no separate report screen). Activating an
+draws the between-sortie report on the same view — one **red `PAST` attack
+arrow** per resolved attack, and one **green `INCOMING` attack arrow** per
+queued attack on a held hex (both with an inline `PAST`/`INCOMING` non-colour
+glyph so the two kinds survive greyscale or colour-vision deficiency), each
+arrow's own numbers in a hover tooltip — plus that resolved attack's numbers as
+the attack row of the `SELECTED HEX` section, and a `CONTROLS` key naming the
+red/green arrow kinds and their glyphs (there is no separate report screen and
+no `PENDING ATTACK` text block; AH-0MXCHSUB60010V8J). Activating an
 **unheld** hex opens the **ship-config (hangar) screen pre-targeted at that
 hex** — its `▶ DEPLOY` row names the hex and launches the deployment there, so
 every hex battle is reached through the target-aware config screen
@@ -3705,6 +3763,16 @@ slice deferred:
 - **Ring gating.** Every catalogue entry carries a `minRing`; a purchase is
   refused as `owned` → `gated` → `unaffordable`, in that precedence order, so a
   ring-2 hull can never be bought before ring 2 opens.
+- **Two complementary lists and the weapon scrap refund.** The right-hand
+  deployment selector's `LOADOUT` list (equipped) and `BUILD` list
+  (owned-but-unequipped), the plain `BUILD` heading and its
+  `Nothing to build — purchase plans on the left` hint are all produced by the
+  one shared pure model (§8.1), so the ring screens present the same membership,
+  labels and prices. Unequipping a fitted weapon is a **scrap** that credits the
+  price actually paid for that build and keeps the permanent plan and its level
+  (§8.1); a build granted by a hex capture — or included with the plan — has no
+  paid record and therefore refunds `0`, so a grant can never be turned into
+  free minerals by scrapping it (parent AH-0MXB0G6V4002V0Z4 AC4).
 - **Granted entries.** A hex's authored `grants` id is resolved into the hangar's
   owned sets by one alias/catalogue mapping (`waveLaser` → `wave_laser`,
   `extra-life` → `hardened_plating`, shipped weapon ids, `hull-…` ids, and any
@@ -3935,8 +4003,9 @@ write:
    a loss, and a normal-price re-purchase of a consumed id restores it at the
    retained level (a row is not an owned item — it never resurrects ownership
    on its own). Every owned item the player **did not fly**
-   survives, and the free starter kit (`hull-1` + `spread`) is always owned, so
-   a battle can never soft-lock the fleet. The hangar then resets to the starter
+   survives, and the starter kit (`hull-1`, plus a legacy war's resolved starter
+   weapon) is always owned, so a battle can never soft-lock the fleet. The
+   hangar then resets to the starter
    kit — `activeHull` is the starter hull and `activeLoadout` is empty — so an
    unfitted deployment carries only the permanent cannon until the player
    refits; the next hangar open auto-fits a suggestion from the weapons the
@@ -4172,8 +4241,9 @@ margin               = defenderSum − attackStrength
 A queued attack publishes the **origin** it would launch from — the unheld
 neighbour the shipped `attackingNeighbour` selection names over the stored
 pre-redistribution ring — and that origin's **aggression**, beside the attack's
-force, defender rating and margin, in the `PENDING ATTACK` panel of the
-`SELECTED HEX` section, so the player can weigh the **strike-or-hold trade**
+force, defender rating and margin, on the ring's **green incoming arrow** and
+its hover tooltip (the `PENDING ATTACK` text block is gone; AH-0MXCHSUB60010V8J),
+so the player can weigh the **strike-or-hold trade**
 before committing a deployment: **strike** the origin at its stated aggression,
 or **hold** the attacked hex under the attack's force and margin. A **winning**
 deployment whose target is that natural origin **defuses** the queued attack
@@ -4183,8 +4253,9 @@ halves it leaned on, both shipped: the *reinforce* half
 (**AH-0MWH48IEG00929GQ**, the held-hex `UPGRADE DEFENCES` screen) and the
 *fairness* half (**AH-0MWH3A87Z005LLOX**, an attacked hex defends rather than
 attacks). The defusal is pure arithmetic over the stored ids and aggression —
-no new persisted field, no seeded draw, and the attack's jitter and the 70 %
-frontier draw are unchanged, so a replay is identical — and it wins over the
+no new persisted field, no seeded draw, and the attack's jitter and the
+frontier-attack draw are unchanged by the defusal rule, so a defusal replays
+identically — and it wins over the
 fair-origin fallback, so a defused attack never re-originates from another
 neighbour. Because the published origin is the **pre-redistribution** neighbour,
 a defusal may name an origin the resolver would not have used after
@@ -4228,9 +4299,23 @@ One **between-sortie frontier tick** runs when a deployment ends:
 2. **Queued attacks resolve first** against the redistributed aggression and are
    consumed; an attack whose hex is no longer held, or that has no answerable
    neighbour, is dropped rather than retried (the queue cannot deadlock).
-3. **The frontier may open a new front** only when nothing was queued and the
-   seeded draw passes the **70 % attack chance** — one held, attackable hex is
-   attacked.
+3. **The frontier opens a new front by telegraphing it** (AH-0MXCHSUB60010V8J,
+   producer answers 2026-12-14) — when the seeded draw passes the **85 % attack
+   chance**, a wave of attacks is **queued** into `pendingAttacks` rather than
+   resolved in the same tick, so the queued attack lands on the **next** tick's
+   queued path. The wave's size scales with the player's holdings —
+   `1 + floor(heldHexes / 3)` attacks (a floor of one, capped at the attackable
+   held hexes) — targeting distinct held hexes and, where the ring allows,
+   distinct origins. **The targets are chosen strategically** (AH-0MXCHFD8W008IS7A,
+   producer clarification 2026-12-14): the shared `rankAttackTargets` helper
+   orders the attackable held hexes by **fewest edges bordering other
+   player-held hexes first** (an isolated foothold is the softest target), then
+   by the **weakest defending bot** (lowest stored `defenceRating`), then by
+   **ascending hex id** — pure arithmetic with **no RNG draw and no wall clock**,
+   so the seeded stream is untouched and the wave attacks the top-ranked targets.
+   Every passing tick opens a wave (no longer gated on "nothing
+   was queued"), so a tick that resolved the previous wave (the red `PAST`
+   arrows) also telegraphs the next one (the green `INCOMING` arrows).
 
 **A lost sortie weakens the hex it attacked** (AH-0MX2J3RET00715E5) — the
 partial-progress promise that now ships. A tick told that the just-ended sortie
@@ -4242,16 +4327,40 @@ a hex already at `0` stays at `0` and announces nothing, and the cap never
 a cap, not an assignment). The input is one more **transient per-tick
 argument** derived from the deployment (`failedAttackHexId`), consumed and never
 persisted, so there is **no new persistence-schema change**; `null`, omitted and
-an unknown id all reproduce today's payload and record byte-for-byte. No other
-hex moves — the cap rebalances nothing, so for that one tick the ring's total
-sits below its strength-derived budget by the cap's drop: one point, plus
-whatever points the redistribution had just moved onto the attacked hex — and
-**no RNG is drawn and no wall clock is read**, so the seeded stream (and every
-attack around it) is unchanged and a replay is exact. **Accepted approximation (assumption A1):** the weakening is a **next-tick reading**, not
-persisted attrition — a second tick with no failed sortie carries no cap, and
-the next redistribution restores the ring's strength-derived budget ("the
-defenders you killed are replaced"). Only the **defeat** path qualifies: a won
-deployment, a notional/AI attack and an abandoned run pass nothing.
+an unknown id all reproduce today's payload and record byte-for-byte. The cap
+itself rebalances nothing — it is the transfer below that deliberately moves the
+point — and **no RNG is drawn and no wall clock is read**, so the seeded stream
+(and every attack around it) is unchanged and a replay is exact.
+**Accepted approximation (assumption A1):** the weakening is a **next-tick
+reading**, not persisted attrition — a second tick with no failed sortie
+carries no cap, and the next redistribution
+restores the ring's strength-derived budget ("the defenders you killed are
+replaced"). Only the **defeat** path qualifies: a won deployment, a notional/AI
+attack and an abandoned run pass nothing.
+
+**The lost point is moved, not lost** (AH-0MXCHFD8W008IS7A) — a failed attack is
+a **trade-off**, not a free weakening. The point the cap takes off the attacked
+hex is moved onto **one other enemy hex in the same ring**, the one that most
+directly threatens the player's holdings: the unheld hex (never the attacked
+hex) with the **most edges bordering player-held hexes**, ties broken by
+**highest aggression** then **ascending hex id**. The choice is pure arithmetic
+over stored ids/aggression/held/coordinates through the shared
+`selectReinforcedHex` helper — **no RNG draw and no wall clock** — so the seeded
+stream and every replay are unchanged, and the game and the `GymHexWar` harness
+double call the same helper. **Exactly one point** moves (no tuning knob makes it
+variable), a receiver already at `maxAggression` is skipped, and when no eligible
+unheld hex can accept the point nothing is transferred (today's behaviour).
+The transfer fires only when the failure **actually removed a point** (so a
+one-point failure conserves the ring's total) or when the attacked hex sits at
+the floor `0`, where nothing can be taken yet the receiver still gains one
+(producer answer Q3 = B) — that one tick's total rises by one. A hex the clock
+had already taken to or below its cap above the floor loses nothing, so nothing
+is transferred; a hex the clock had **raised** is capped by more than one point
+and the fixed one-point transfer returns only one, so the ring ends
+`removed − 1` below the budget for that tick. Either way the next tick's
+redistribution restores the strength-derived budget. The map announces the gain
+as
+`HEX REINFORCED: <hex> AGG <from> → <to>` beside the weakened line.
 
 An attack is always launched from an **unheld neighbouring hex of the same
 ring**, and the record names it: that is the design's answerability rule, since
@@ -4267,8 +4376,9 @@ per-tick input, never persisted, so afterwards the hex behaves as before. A
 **secured ring has no unheld neighbour, so it draws no attacks** — the win state
 is quiet by construction. The transition is pure (the caller's payload is never
 mutated), the clock is **injected** (`seed` + `tick`, persisted as the payload's
-additive `frontierTick`), and ties between equally aggressive neighbours are
-settled by sorted id, so a reordered payload replays identically.
+additive `frontierTick`), ties between equally aggressive neighbours are settled
+by sorted id, and the target the wave attacks is the top-ranked strategic hex,
+so a reordered payload replays identically.
 
 #### Defending-bot skills
 
@@ -4308,9 +4418,28 @@ standalone report scene. Every tick produces a structured record; a deployment
 that ends hands that record to `HexMapScene` as transient launch data, and the
 map renders it on its one integrated view without re-deriving a single figure:
 
-- **Attack arrows on the ring**: one arrow per attack in the record, drawn
-  between the origin hex and the hex it struck, so the shape of the tick reads
-  at a glance.
+- **Two-tone attack arrows on the ring** (AH-0MXCHSUB60010V8J): every attack in
+  the record is drawn between the origin hex and the hex it struck, so the
+  shape of the tick reads at a glance — as one **red `PAST` arrow** per
+  **resolved** attack, and one **green `INCOMING` arrow** per attack **queued
+  against a held hex** (derived from the payload's own `pendingAttacks`). Each
+  arrow carries a redundant non-colour discriminator — its `PAST` /
+  `INCOMING` glyph at the shaft's mid-point — so the two kinds stay apart on a
+  greyscale screen or with colour-vision deficiency, and the `CONTROLS`
+  footer's `READ THE MAP` legend names both the colour and the glyph. Hovering
+  The frontier tick **telegraphs** the attacks it opens into `pendingAttacks`
+  (see the frontier-tick steps above), so a landing after a passing draw carries
+  the green `INCOMING` wave beside the red resolved record.
+  An arrow's shaft opens a tooltip holding **that attack's own numbers**
+  (force, aggression and multiplier, jitter, attack strength, defender rating,
+  margin, `HELD`/`FELL` or `HOLDS`/`FALLS`, and the attacked hex's aggression
+  change when the record carries one), copied from the report row / pending
+  intel **verbatim** — the renderer never re-derives a figure. The hover band
+  is pointer-transparent, so a click on a tile under an arrow still activates
+  that tile, and the tooltip is clamped inside the screen frame at the map's
+  edges. A queued attack is therefore **no longer printed as a
+  `PENDING ATTACK:` text block** (or a `STRIKE FIRST AT …` line) in the
+  `SELECTED HEX` panel: the green arrow and its tooltip carry that information.
 - **The `SELECTED HEX` section's attack row** for the inspected arrow endpoint
   (drawn in the same panel as that hex's intel). It names which
   hexes were attacked, whether each **held or fell**, and the numbers that
@@ -4331,6 +4460,13 @@ map renders it on its one integrated view without re-deriving a single figure:
   post-tick figures, so the player sees the retry is cheaper. A hex already at
   the floor `0` is never weakened and announces no `0 → 0` line, and the line
   appears only when the cap actually lowered the hex.
+- **The strategic reinforcement** (AH-0MXCHFD8W008IS7A): the point the loss took
+  off that hex is moved onto the unheld enemy hex bordering the most player-held
+  hexes, announced beside it as
+  `HEX REINFORCED: <hex> AGG <from> → <to>` from the tick's own figures. The line
+  is absent when no transfer fired (a win, a notional attack or no eligible
+  receiver), so a lost sortie reads as a trade-off — one target weaker, the most
+  dangerous frontier hex harder.
 - A **quiet tick** (a secured ring) draws no arrows and shows an explicit "no
   hex was attacked" line in the panel rather than an empty map beat, so the
   attract demo can never stall on it.
@@ -4375,7 +4511,7 @@ allowances: **2 minutes between sorties** (hangar, salvage banking, map,
 defence report), a **loss charged the replayed deployment's measured length**
 (a lost sortie is replayed at its own measured duration, never a fixed retry
 window), and, on the rush line only, a **re-capture charged the measured mean
-deployment + the 2-minute visit** at the shipped **70 % frontier attack
+deployment + the 2-minute visit** at the shipped **85 % frontier attack
 chance** for every hex left unheld.
 
 Measured baseline (seeds 1–3, competent bot; artifact
@@ -4516,6 +4652,7 @@ The unlock pace therefore
 | Bomb Rack `bomb` (130 / 1) | — | **3** | 2 |
 | Salvage Magnet `magnet` (200 / 2) | — | **4** | 4 |
 | Dual `dual` (100 / 1) — added by the price ladder AH-0MWWMIKCA0068VOT | — | **2** | 2 |
+| Spread `spread` (100 / 1) — the former free starter, priced by AH-0MXBCFMZE008TDVZ | free | **2** | 2 |
 | Rapid `rapid` (110 / 2) | — | **4** | 4 |
 | Options `options` (200 / 2) | — | **4** | 4 |
 | Nova `nova` (240 / 2) | — | **4** | 4 |
@@ -4664,7 +4801,9 @@ and its gym (AGENTS.md gym↔game parity):
   special) and the between-sortie rotation
   (`specialMissionOfferFor`), all through the game's own code. It also renders
   the **pre-emptive counter-push**: the queued attack's origin and the
-  strike-or-hold trade in the `PENDING ATTACK` panel, and — through the
+  strike-or-hold trade on the ring's **green incoming arrow** and its hover
+  tooltip (the `PENDING ATTACK` panel is gone; AH-0MXCHSUB60010V8J), and —
+  through the
   `setDeploymentWon(won)` control surface (or `deploymentWon` launch data) — the
   defusal of a queued attack by a winning deployment at its origin, with the
   shared map copying the report's own `DEFUSED: …` line into `LAST SORTIE`

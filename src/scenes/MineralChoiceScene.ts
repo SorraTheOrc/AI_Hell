@@ -477,11 +477,19 @@ export class MineralChoiceScene extends Phaser.Scene {
       const detailText = option.changeSummary ?? '';
       if (detailText) {
         const detailTop = cursorTop + CHOICE_BLOCK_GAP;
+        // The change summary can carry the upgrade spec descriptions
+        // (AH-0MXHFLEH6000X3G3 AC2), so it wraps on the same character
+        // budget as the description block instead of overflowing the playfield.
         const detail = this.add
           .text(GAME_WIDTH / 2, detailTop, detailText, {
             fontFamily: 'monospace',
             fontSize: '14px',
             color: CHOICE_DETAIL_COLOR,
+            align: 'center',
+            wordWrap: {
+              width: CHOICE_DESCRIPTION_WRAP_WIDTH,
+              useAdvancedWrap: true,
+            },
           })
           .setOrigin(0.5, 0);
         const detailHeight = Math.max(

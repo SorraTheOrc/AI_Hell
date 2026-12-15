@@ -380,6 +380,14 @@ import type {
   RotatingMovementState,
 } from '../../utils/movementModel';
 import type { BotRotationConfig, BotSnapshot } from '../botSnapshot';
+import {
+  drivesIntent,
+  holdsStationIntent,
+  isActionableTargetReachable,
+  isIdleSteeringIntent,
+  type ActivitySample,
+} from './activity';
+import type { EngagementSample } from './engagement';
 import type { BotPolicy } from '../framework/botBrain';
 import { hasFireLine } from '../framework/competent/fireLine';
 import { resolveEnemyMovementClass } from '../framework/enemyMovementClass';
@@ -1302,6 +1310,7 @@ function snapshotOf(
     readonly weaponRange?: number;
   },
   liveReverseEnabled = false,
+  wave: BotSnapshot['wave'] = null,
 ): BotSnapshot {
   return {
     player: {
@@ -1366,7 +1375,7 @@ function snapshotOf(
     })),
     boss: null,
     aliveCount: enemies.filter((hostile) => hostile.alive).length,
-    wave: null,
+    wave,
     runSeed: seed,
     lives: world.lives,
     livesCap: MAX_LIVES,
@@ -1811,6 +1820,18 @@ export function absorbOverlappingMinerals<
   }
 
   return { kept, absorbed };
+}
+
+/**
+ * Reads a policy's committed goal id when it exposes one
+ * (AH-0MX8U1SF10071ZEF). `BotBrain` carries the getter; a policy without it
+ * (the legacy ladder, a test double) reports `null`, which the activity
+ * summariser records as an uncommitted tick.
+ */
+function readCommittedGoalId(policy: BotPolicy): string | null {
+  const candidate = (policy as { readonly committedGoalId?: unknown })
+    .committedGoalId;
+  return typeof candidate === 'string' ? candidate : null;
 }
 
 /**
@@ -2510,6 +2531,22 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
   const controlInputs: ArenaControlSample[] = [];
 
   /**
+   * Opt-in bot-activity trace (AH-0MX8U1SF10071ZEF). Off unless the caller
+   * asked for it, so the default run neither samples nor allocates and its
+   * telemetry is byte-identical to a pre-change baseline.
+   */
+  const measureActivity = config.measureActivity === true;
+  const activitySamples: ActivitySample[] = [];
+
+  /**
+   * Opt-in engagement-posture trace (AH-0MX8U1TT60084LW7). Off unless the
+   * caller asked for it, so the default run neither samples nor allocates and
+   * its telemetry is byte-identical to a pre-change baseline.
+   */
+  const measureEngagement = config.measureEngagement === true;
+  const engagementSamples: EngagementSample[] = [];
+
+  /**
    * Attributes one freshly spawned projectile to the body it was aimed at and
    * starts tracking its miss distance. A shot with no live body ahead of the
    * muzzle is left untracked: it has no target it could honestly be measured
@@ -2737,7 +2774,7 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     // from the same shared loadout the fire step uses, so the range-aware aim
     // solve and the fire gate agree. Only the opt-in arms compute it, so the
     // default per-tick path is untouched.
-    if (fireGate || measureAimShots) {
+    if (fireGate || measureAimShots || measureEngagement) {
       botFireRange = 0;
       for (const weapon of resolveWeaponLoadout(
         holdChoice.getWeaponLevels(),
@@ -2768,8 +2805,28 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
       // (AH-0MWT4BBYO0085CN8 · RAC3).
       config.liveControlContext === true &&
         shipAsteroids.reverseEnabled === true,
+      // The run-lifecycle wave state (AH-0MX8U1UHA008Y0OQ): a scenario seam
+      // only, so an omitted `config.wave` keeps the historic `wave: null`
+      // snapshot byte-identical.
+      config.wave ?? null,
     );
     const intent = policy.decide(snapshot, dt);
+    if (measureActivity) {
+      // Observation only: the sample is taken from the tick's own decision and
+      // snapshot, before the governor or the simulation consume them, so the
+      // trace can never move a position, a draw or a record.
+      activitySamples.push({
+        committedGoalId: readCommittedGoalId(policy),
+        thrust: drivesIntent(intent),
+        holdStation: holdsStationIntent(intent),
+        idleIntent: isIdleSteeringIntent(intent),
+        actionableTargetReachable: isActionableTargetReachable({
+          enemies: snapshot.enemies.length,
+          minerals: snapshot.minerals.length,
+          powerUps: snapshot.drops.length,
+        }),
+      });
+    }
     const liveContext = config.liveControlContext === true;
     const input = governor.update(intent, dt, {
       scheme: 'asteroids',
@@ -2887,6 +2944,46 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
           avoidable,
         });
       }
+    }
+
+    // 1c. Engagement-posture sample (AH-0MX8U1TT60084LW7). Observation only:
+    // it reads the tick's committed goal, its intent and the ship's **resolved**
+    // facing (the same heading the auto-fire below uses), and the shared
+    // fire-line predicate decides whether that line meets a live enemy inside
+    // the ship's reach. Nothing here is handed back to the brain, so the run is
+    // byte-identical with the option on and off.
+    if (measureEngagement) {
+      const facing = world.player.facing;
+      const firingLineOnEnemy = hasFireLine({
+        origin: { x: world.player.x, y: world.player.y },
+        heading: facing,
+        weaponRange: botFireRange,
+        targets: world.hostiles,
+        world: { width, height },
+      });
+      // The fair "it could shoot right now" denominator
+      // (AH-0MX8QSRT8000GPL8): at least one live enemy inside the effective
+      // weapon reach on the torus. Asteroids are obstacles, not combat targets.
+      const enemyInReach = world.hostiles.some((hostile) => {
+        if (!hostile.alive || hostile.isAsteroid) return false;
+        const dx = wrappedAxisDelta(world.player.x, hostile.x, width);
+        const dy = wrappedAxisDelta(world.player.y, hostile.y, height);
+        const reach =
+          botFireRange > 0
+            ? botFireRange + (hostile.radius ?? 0)
+            : Number.POSITIVE_INFINITY;
+        return Math.hypot(dx, dy) <= reach;
+      });
+      engagementSamples.push({
+        committedGoalId: readCommittedGoalId(policy),
+        aim: intent.aim === true,
+        enemyReachable: world.hostiles.some(
+          (hostile) => hostile.alive && !hostile.isAsteroid,
+        ),
+        firingLineOnEnemy,
+        enemyInReach,
+        holdStation: holdsStationIntent(intent),
+      });
     }
 
     // 2. Auto-fire every owned weapon along the facing (AH-0MW5DV9I6001D4HN,
@@ -3210,5 +3307,7 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     ...(measureAimShots ? { aimShots } : {}),
     ...(measureAimShots ? { shotsAtNothing } : {}),
     ...(measureControlInputs ? { controlInputs } : {}),
+    ...(measureActivity ? { activitySamples } : {}),
+    ...(measureEngagement ? { engagementSamples } : {}),
   };
 }

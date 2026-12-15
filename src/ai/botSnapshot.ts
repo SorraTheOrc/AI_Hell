@@ -273,6 +273,21 @@ export interface BotWave {
   readonly timeRemaining: number;
   /** The full wave time limit (seconds). */
   readonly timeLimit: number;
+  /**
+   * Whether the wave's enemies are still emerging from the wormhole (the
+   * transit/growth spawn animation is still running), when the source exposes
+   * it (AH-0MX8U1UHA008Y0OQ).
+   *
+   * This is the run's **spawn window**: the wave clock may already be running
+   * while the enemies are not yet on the field. The lifecycle posture treats
+   * it as a lifecycle gap, so the bot patrols toward the spawn region instead
+   * of holding still while the wormhole opens.
+   *
+   * Optional/additive: a source that does not expose it omits the field, and
+   * the posture then falls back to the wave clock alone (`wave.active`), so
+   * every pre-change source behaves exactly as before.
+   */
+  readonly spawning?: boolean;
 }
 
 /**
@@ -467,6 +482,12 @@ export interface BotWaveSource {
   readonly active: boolean;
   readonly timeRemaining: number;
   readonly timeLimit: number;
+  /**
+   * Whether the wave's enemies are still emerging from the wormhole
+   * (AH-0MX8U1UHA008Y0OQ). Optional so older sources keep their shape; absent
+   * means "not spawning", which is the pre-change behaviour.
+   */
+  readonly spawning?: boolean;
 }
 
 /**
@@ -715,6 +736,11 @@ function copyWave(source: BotWaveSource): BotWave {
     active: source.active,
     timeRemaining: source.timeRemaining,
     timeLimit: source.timeLimit,
+    // The spawn/growth flag is additive (AH-0MX8U1UHA008Y0OQ): a source that
+    // does not expose it produces exactly the pre-change snapshot shape.
+    ...(typeof source.spawning === 'boolean'
+      ? { spawning: source.spawning }
+      : {}),
   };
 }
 

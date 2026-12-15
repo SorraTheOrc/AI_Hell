@@ -11,14 +11,17 @@ import { describe, expect, it } from 'vitest';
 
 import { createBotMemory } from '../memory';
 import type { BotBehaviourContext } from '../registry';
-import { buildBotWorld } from '../worldModel';
+import { buildBotWorld, farthestSpawnRegion } from '../worldModel';
 import { enemyHazardKey } from '../hazardVelocity';
 import { boss, bullet, drop, enemy, makeSnapshot, mineral } from '../testFixtures';
 import { createAimTargetMotion, createCompetentBehaviours, resolveAimTargetMotion } from './behaviours';
 import type { ContentTarget } from './goals';
 import type { BotHazardPoint } from '../worldModel';
 import { COMPETENT_GOAL_IDS, createCompetentGoals } from './goals';
+import { COMPETENT_BOT_CONTENT } from './content';
+import { isIdleSteeringIntent as isIdleIntent } from '../../eval/activity';
 import { evaluateDirection } from './steering';
+import { botWrapWorld, wrappedDelta } from '../wrapGeometry';
 import { COMPETENT_BOT_TUNABLES, deriveTurnAlignSeconds, resolveAimAlignSeconds, resolveCompetentTunables, resolveShotSpeed, type CompetentBotTunables } from './tunables';
 import { PLAYER_BULLET_SPEED } from '../../../core/constants';
 
@@ -45,6 +48,7 @@ const collect = behaviours.require('collect');
 const engage = behaviours.require('engage');
 const evade = behaviours.require('evade');
 const reposition = behaviours.require('reposition');
+const patrol = behaviours.require('patrol');
 
 describe('collect behaviour (AC2)', () => {
   it('approaches a mineral and thrusts toward it', () => {
@@ -226,51 +230,188 @@ describe('evade behaviour (AC2/AC4)', () => {
   });
 });
 
-describe('reposition behaviour (AC2)', () => {
-  it('drifts back toward the playfield centre when off-centre', () => {
-    const intent = reposition.run(
-      context(
-        makeSnapshot({ player: { x: 80, y: 60, vx: 0, vy: 0 } }),
-        COMPETENT_GOAL_IDS.reposition,
-      ),
-    );
-    expect(intent!.dirX).toBeGreaterThan(0);
-    expect(intent!.dirY).toBeGreaterThan(0);
+describe('reposition/sweep behaviour (AC2, AH-0MX8U1T4T006UYOG)', () => {
+  /**
+   * One sweep tick on a shared memory (the orbit phase is run state).
+   * Rebuilding the context per tick keeps every tick of a sequence on the same
+   * memory, which is how the brain drives the real behaviour.
+   */
+  function sweepTick(
+    position: { x: number; y: number; vx?: number; vy?: number },
+    memory = createBotMemory(),
+  ) {
+    const snapshot = makeSnapshot({
+      player: { vx: 0, vy: 0, ...position },
+    });
+    const goal = createCompetentGoals(T).require(COMPETENT_GOAL_IDS.reposition);
+    const intent = reposition.run({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory,
+      dt: 0.1,
+      goal,
+    })!;
+    return { intent, memory };
+  }
+
+  it('sweeps instead of idling when already at the centre', () => {
+    const { intent } = sweepTick({ x: T.playfieldWidth / 2, y: T.playfieldHeight / 2 });
+    expect(intent).not.toBeNull();
+    expect(Math.hypot(intent.dirX, intent.dirY)).toBeGreaterThan(0.5);
   });
 
-  it('idles when already central', () => {
-    const intent = reposition.run(
-      context(
-        makeSnapshot({ player: { x: 480, y: 270, vx: 0, vy: 0 } }),
-        COMPETENT_GOAL_IDS.reposition,
-      ),
-    );
-    expect(intent).toMatchObject({ dirX: 0, dirY: 0, thrust: false });
+  it('never returns the all-false idle intent, at the centre, on the orbit or at a corner', () => {
+    const memory = createBotMemory();
+    const positions = [
+      { x: T.playfieldWidth / 2, y: T.playfieldHeight / 2 },
+      { x: T.playfieldWidth / 2 + T.patrolRadius, y: T.playfieldHeight / 2 },
+      { x: 0, y: 0 },
+      { x: T.playfieldWidth - 1, y: T.playfieldHeight - 1 },
+      { x: 30, y: T.playfieldHeight / 2 },
+    ];
+    for (let tick = 0; tick < 30; tick += 1) {
+      for (const position of positions) {
+        const { intent } = sweepTick(position, memory);
+        expect(isIdleIntent(intent)).toBe(false);
+      }
+    }
   });
 
-  it('coasts to a stop at the edge of the idle band instead of thrusting to the exact centre (AH-0MWJ1680Z001QYV2 audit rejection)', () => {
-    // 40 px from the centre, inside the 90 px idle band: no steering at all.
-    const intent = reposition.run(
-      context(
-        makeSnapshot({ player: { x: 440, y: 270, vx: 0, vy: 0 } }),
-        COMPETENT_GOAL_IDS.reposition,
-      ),
+  it('advances the orbit over time (a patrol, not a fixed station)', () => {
+    const memory = createBotMemory();
+    const centre = { x: T.playfieldWidth / 2, y: T.playfieldHeight / 2 };
+    const first = sweepTick(centre, memory).intent;
+    // Advance a quarter of the orbit (2π rad ≈ 105 ticks at 0.06 rad/tick).
+    let latest = first;
+    const quarterTicks = Math.round(
+      (Math.PI / 2) / (T.patrolAngularSpeed * 0.1),
     );
-    expect(intent).toMatchObject({ dirX: 0, dirY: 0, thrust: false });
+    for (let tick = 0; tick < quarterTicks; tick += 1) {
+      latest = sweepTick(centre, memory).intent;
+    }
+    // The first tick heads along +x, a quarter-orbit later along +y.
+    expect(first.dirX).toBeGreaterThan(0.5);
+    expect(latest.dirY).toBeGreaterThan(0.5);
+  });
 
-    // 130 px from the centre, i.e. 40 px outside the band, moving at 175 px/s:
-    // the friction stopping distance (153 px) far exceeds the gap to the band
-    // edge, so the ship coasts. Thrusting here would carry it past the centre
-    // and make it drift back — the back-and-forth the producer rejected.
-    const coasting = reposition.run(
-      context(
-        makeSnapshot({ player: { x: 350, y: 270, vx: 175, vy: 0 } }),
-        COMPETENT_GOAL_IDS.reposition,
-      ),
-    );
-    expect(coasting).not.toBeNull();
-    expect(coasting!.thrust).toBe(false);
-    expect(coasting!.dirX).toBeCloseTo(1, 3);
+  it('is deterministic: the same tick sequence reproduces the same intents', () => {
+    const run = () => {
+      const memory = createBotMemory();
+      return Array.from({ length: 12 }, (_, tick) =>
+        sweepTick(
+          { x: 300 + tick * 5, y: 220 + tick * 3 },
+          memory,
+        ).intent,
+      );
+    };
+    expect(run()).toEqual(run());
+  });
+
+  it('coasts (no thrust) but still steers when the forward model would overshoot the sweep point', () => {
+    // At the centre moving at full speed toward the first orbit point: the
+    // friction stopping distance far exceeds the gap to the arrival band, so
+    // the ship coasts — but it still points at the sweep point, never idle.
+    const { intent } = sweepTick({ x: T.playfieldWidth / 2, y: T.playfieldHeight / 2, vx: 175 }, createBotMemory());
+    expect(intent.thrust).toBe(false);
+    expect(intent.dirX).toBeGreaterThan(0.5);
+    expect(isIdleIntent(intent)).toBe(false);
+  });
+});
+
+describe('lifecycle patrol behaviour (AH-0MX8U1UHA008Y0OQ)', () => {
+  /**
+   * One patrol tick on a shared memory (the orbit phase is run state), for a
+   * ship at `position` and an optional snapshot override.
+   */
+  function patrolTick(
+    position: { x: number; y: number; vx?: number; vy?: number },
+    memory = createBotMemory(),
+    overrides: Parameters<typeof makeSnapshot>[0] = {},
+  ) {
+    const snapshot = makeSnapshot({
+      player: { vx: 0, vy: 0, ...position },
+      wave: { active: false, timeRemaining: 0, timeLimit: 30 },
+      ...overrides,
+    });
+    const goal = createCompetentGoals(T).require(COMPETENT_GOAL_IDS.patrol);
+    const intent = patrol.run({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory,
+      dt: 0.1,
+      goal,
+    })!;
+    return { intent, memory };
+  }
+
+  it('never returns the all-false idle intent on an empty screen', () => {
+    const memory = createBotMemory();
+    const positions = [
+      { x: T.playfieldWidth / 2, y: T.playfieldHeight / 2 },
+      { x: 0, y: 0 },
+      { x: T.playfieldWidth - 1, y: T.playfieldHeight - 1 },
+      { x: T.playfieldWidth / 4, y: T.playfieldHeight / 4 },
+      { x: (T.playfieldWidth * 3) / 4, y: (T.playfieldHeight * 3) / 4 },
+    ];
+    for (let tick = 0; tick < 30; tick += 1) {
+      for (const position of positions) {
+        expect(isIdleIntent(patrolTick(position, memory).intent)).toBe(false);
+      }
+    }
+  });
+
+  it('heads for the next spawn region (the far quadrant), not the centre', () => {
+    // A ship parked in the top-left quadrant: the next wave's portal opens in
+    // the region with the greatest clearance, which is the bottom-right
+    // quadrant. On the torus the shortest route there leaves across the
+    // top-left seam, so the patrol heads up-left — and that is provably the
+    // route to the region, not a drift away from it.
+    const player = { x: T.playfieldWidth / 4, y: T.playfieldHeight / 4 };
+    const region = farthestSpawnRegion(player, {
+      width: T.playfieldWidth,
+      height: T.playfieldHeight,
+    });
+    expect(region).toEqual({ x: 720, y: 405 });
+
+    // The sweep orbits the region by `patrolRadius` (its phase advances by
+    // `patrolAngularSpeed · dt`), so the objective is that orbit point — and
+    // on the torus the shortest route to it leaves across the top-left seam.
+    const radians = T.patrolAngularSpeed * 0.1;
+    const orbit = {
+      x: region.x + Math.cos(radians) * T.patrolRadius,
+      y: region.y + Math.sin(radians) * T.patrolRadius,
+    };
+    const bearing = wrappedDelta(player, orbit, botWrapWorld(T));
+    const length = Math.hypot(bearing.x, bearing.y);
+    expect(bearing.x).toBeLessThan(0);
+    expect(bearing.y).toBeLessThan(0);
+
+    // The safety fan may bias the bearing for room before an edge, so the
+    // claim is "flying at the spawn region", not "an exact heading".
+    const { intent } = patrolTick(player, createBotMemory());
+    const alignment =
+      intent.dirX * (bearing.x / length) + intent.dirY * (bearing.y / length);
+    expect(alignment).toBeGreaterThan(0.9);
+  });
+
+  it('does not fight the run-end fire suppression or the victory hold', () => {
+    // The posture only steers: it never asks to aim (the weapon axis is the
+    // hull heading) and never requests fire, so `playerFireSuppressed` and the
+    // transition/victory holds keep exactly their behaviour.
+    const { intent } = patrolTick({ x: 100, y: 100 });
+    expect(intent.aim).not.toBe(true);
+    expect(intent.targetId).toBeUndefined();
+    expect(isIdleIntent(intent)).toBe(false);
+  });
+
+  it('is deterministic: the same tick sequence reproduces the same intents', () => {
+    const run = () => {
+      const memory = createBotMemory();
+      return Array.from({ length: 12 }, (_, tick) =>
+        patrolTick({ x: 200 + tick * 4, y: 260 + tick * 2 }, memory).intent,
+      );
+    };
+    expect(run()).toEqual(run());
   });
 });
 
@@ -1430,6 +1571,172 @@ describe('engage behaviour — hold-station posture (AH-0MWW2PFU8001J0PM)', () =
     expect(intent).not.toBeNull();
     expect(intent!.dirX).toBeCloseTo(1, 3);
     expect(intent!.dirY).toBeCloseTo(0, 3);
+  });
+});
+
+// ── Standing engagement posture (AH-0MX8U1TT60084LW7) ──────────────
+
+/**
+ * The standing posture: the bot shoots at enemies whenever they are reachable,
+ * holding its firing line on the **nearest hittable** one (AC1/AC2).
+ *
+ * These tests pin the target choice at the behaviour's public seam with the
+ * hold-station posture **off**, so the only rule under test is the engagement
+ * posture itself — the hittability screen runs in every posture, not just
+ * while holding station.
+ */
+describe('engage behaviour — standing engagement posture (AH-0MX8U1TT60084LW7)', () => {
+  /** The shipped standing posture, without the hold-station refinement. */
+  const POSTURE = resolveCompetentTunables({
+    holdFireEnabled: false,
+    engagementPostureEnabled: true,
+  });
+
+  /** The pre-change control arm (the engagement baseline's own control). */
+  const PRE_FIX = resolveCompetentTunables({
+    holdFireEnabled: false,
+    engagementPostureEnabled: false,
+  });
+
+  /** Runs engage for a snapshot under `tunables` and returns its intent. */
+  function intentFor(
+    snapshot: ReturnType<typeof makeSnapshot>,
+    tunables: CompetentBotTunables,
+    velocities?: Map<string, { x: number; y: number }>,
+  ) {
+    // The shipped content profiles, so an archetype's registered threat weight
+    // (e.g. the tank's 1.4) drives the weighted choice under test.
+    const goal = createCompetentGoals(tunables, COMPETENT_BOT_CONTENT).require(
+      COMPETENT_GOAL_IDS.engageEnemy,
+    );
+    const intent = createCompetentBehaviours(tunables, COMPETENT_BOT_CONTENT)
+      .require('engage')
+      .run({
+        snapshot,
+        world: buildBotWorld(snapshot, undefined, undefined, velocities),
+        memory: createBotMemory(),
+        dt: 0.1,
+        goal,
+      });
+    expect(intent).not.toBeNull();
+    return intent!;
+  }
+
+  it('engages the nearest hittable enemy instead of an unhittable weighted one', () => {
+    // The near scout (100 px) crosses at 300 px/s, so its solved lead lands
+    // ~0.97 s out; the farther scout (143 px) is a clean 0.66 s shot. With a
+    // 0.8 s horizon the near target cannot be hit in time, so the standing
+    // posture engages the one it can actually hit — without any hold-station
+    // posture being on.
+    const shortHorizon = resolveCompetentTunables({
+      holdFireEnabled: false,
+      engagementPostureEnabled: true,
+      holdFireHorizonSeconds: 0.8,
+    });
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      enemies: [
+        { ...enemy(580, 270, 'scout'), id: 1 },
+        { ...enemy(620, 300, 'scout'), id: 2 },
+      ],
+    });
+    const estimates = new Map([[enemyHazardKey(1), { x: 0, y: -300 }]]);
+
+    const engaged = intentFor(snapshot, shortHorizon, estimates);
+    expect(engaged.aim).toBe(true);
+    expect(engaged.targetId).toBe(2);
+
+    // The pre-change control chases the nearer crossing target (id 1), whose
+    // solved lead points away from the body's current position: that is the
+    // shot that misses.
+    const preFix = intentFor(snapshot, PRE_FIX, estimates);
+    expect(preFix.targetId).toBe(1);
+    expect(preFix.dirY).not.toBeCloseTo(engaged.dirY, 2);
+  });
+
+  it('judges hittability on the live weapon reach (reach-aware)', () => {
+    // A tank (threat 1.4) at 320 px wins the weighted choice over a scout at
+    // 280 px, but the ship's active weapon only reaches 300 px: the tank can
+    // never be hit from where the ship is, so the standing posture engages the
+    // scout. The horizon is wide enough that only reach separates them.
+    const longHorizon = resolveCompetentTunables({
+      holdFireEnabled: false,
+      engagementPostureEnabled: true,
+      holdFireHorizonSeconds: 5,
+    });
+    const snapshot = makeSnapshot({
+      player: { ...PLAYER, weaponRange: 300 },
+      enemies: [
+        { ...enemy(800, 270, 'tank'), id: 1 },
+        { ...enemy(760, 270, 'scout'), id: 2 },
+      ],
+    });
+    expect(intentFor(snapshot, longHorizon).targetId).toBe(2);
+    // Without the posture the threat-weighted tank wins, as it always did.
+    const preFix = resolveCompetentTunables({
+      holdFireEnabled: false,
+      engagementPostureEnabled: false,
+      holdFireHorizonSeconds: 5,
+    });
+    expect(intentFor(snapshot, preFix).targetId).toBe(1);
+  });
+
+  it('is seam-aware: a target across the edge is judged by the wrapped route', () => {
+    // The enemy is 760 px away on the raw geometry but 200 px away through the
+    // torus seam, inside a 400 px weapon reach and outside the keep-away
+    // margin; with a 1.5 s horizon only the wrapped route is a firing solution,
+    // so the ship holds station on it and aims through the seam (+x) rather
+    // than closing the raw distance.
+    const holding = resolveCompetentTunables({
+      holdFireEnabled: true,
+      engagementPostureEnabled: true,
+      holdFireHorizonSeconds: 1.5,
+    });
+    const snapshot = makeSnapshot({
+      player: { x: 940, y: 270, vx: 0, vy: 0, weaponRange: 400 },
+      enemies: [enemy(180, 270, 'scout')],
+    });
+    const held = intentFor(snapshot, holding);
+    expect(held.aim).toBe(true);
+    expect(held.thrust).toBe(false);
+    expect(held.reverse).toBe(false);
+    expect(held.dirX).toBeCloseTo(1, 3);
+    expect(held.dirY).toBeCloseTo(0, 3);
+  });
+
+  it('keeps the hold-station line-of-fire preference when that posture is on', () => {
+    // Three stationary scouts: A is nearest, B is farther but sits on a line
+    // that also sweeps C. The hold-station posture still takes the shot that
+    // covers two bodies — the standing posture does not override it.
+    const holding = resolveCompetentTunables({
+      holdFireEnabled: true,
+      engagementPostureEnabled: true,
+    });
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      enemies: [
+        { ...enemy(620, 270, 'scout'), id: 1 }, // A — nearest
+        { ...enemy(700, 330, 'scout'), id: 2 }, // B — the line target
+        { ...enemy(640, 314, 'scout'), id: 3 }, // C — on B's line
+      ],
+    });
+    expect(intentFor(snapshot, holding).targetId).toBe(2);
+    expect(intentFor(snapshot, POSTURE).targetId).toBe(1);
+  });
+
+  it('falls back to the weighted choice when nothing is hittable', () => {
+    // Both bodies are far outside the 1 s horizon, so there is no hittable
+    // candidate: the weighted choice stands and the ship closes the distance.
+    const snapshot = makeSnapshot({
+      player: PLAYER,
+      enemies: [
+        { ...enemy(900, 270, 'scout'), id: 1 },
+        { ...enemy(880, 270, 'tank'), id: 2 },
+      ],
+    });
+    const engaged = intentFor(snapshot, POSTURE);
+    expect(engaged.targetId).toBe(2);
+    expect(engaged.thrust).toBe(true);
   });
 });
 

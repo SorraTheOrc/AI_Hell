@@ -85,7 +85,13 @@ describe('PlayScene telemetry instrumentation (AH-0MUY08VVQ007HSSH)', () => {
     );
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Settle the run's telemetry pipeline *before* the scene is torn down and
+    // `fetch` is unstubbed: a part (or a bounded retry of one) that outlives
+    // the test would otherwise be delivered into the next test's `fetch` spy
+    // and break its assertions (AH-0MXM1TDCA007CLBE).
+    const play = booted?.game.scene.getScene('PlayScene') as PlayScene | undefined;
+    await play?.settleTelemetry();
     booted?.game.destroy(true);
     booted = null;
     localStorage.clear();
@@ -454,13 +460,26 @@ describe('PlayScene dev upload at run end (AH-0MVBMRK6X0069QDI)', () => {
   let booted: BootedGame | null = null;
 
   beforeEach(() => {
+    // Hermetic by default, mirroring the instrumentation suite above: a scene
+    // whose dev streamer is active must never POST to (and back off against) a
+    // real dev server. The upload tests below stub `fetch` with their own spy,
+    // which replaces this one.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, status: 200 })),
+    );
     localStorage.setItem(
       RULES_STORAGE_KEY,
       JSON.stringify({ sequencedWavesEnabled: false }),
     );
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Settle the run's telemetry pipeline before teardown and unstubbing, so
+    // no part — including a bounded retry — lands in the next test's spy
+    // (AH-0MXM1TDCA007CLBE).
+    const play = booted?.game.scene.getScene('PlayScene') as PlayScene | undefined;
+    await play?.settleTelemetry();
     booted?.game.destroy(true);
     booted = null;
     localStorage.clear();
@@ -694,6 +713,26 @@ describe('PlayScene dev upload at run end (AH-0MVBMRK6X0069QDI)', () => {
     expect(records.filter((record) => record.kind === 'run_header')).toHaveLength(1);
     expect(records.filter((record) => record.kind === 'tick').length).toBeGreaterThan(16);
     expect(partRecords(window.__aiHellTelemetry!.read()!)).toEqual(records);
+  });
+
+  it('settleTelemetry drains the run-end delivery before it resolves', async () => {
+    const play = await bootWithMemoryBuffer(true);
+    const uploadFetch = uploadFetchSpy();
+    vi.stubGlobal('fetch', uploadFetch);
+
+    endRun(play);
+    stepUntil('GameOverScene active', () => booted!.game.scene.isActive('GameOverScene'));
+
+    // The run-end delivery is fire-and-forget: a test that ended here would let
+    // the part (or a retry of it) land in the next test's `fetch` stub
+    // (AH-0MXM1TDCA007CLBE). Settling waits for it, so the `final` part has
+    // already arrived when it resolves — no timer, no polling.
+    await play.settleTelemetry();
+
+    const finals = streamedParts(uploadFetch).filter(
+      (part) => part.headers['x-telemetry-final'] === '1',
+    );
+    expect(finals).toHaveLength(1);
   });
 
   it('a new run gets a fresh run key and an empty buffer (no cross-run mixing)', async () => {

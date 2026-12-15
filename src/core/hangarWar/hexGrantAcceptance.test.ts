@@ -17,9 +17,10 @@
  *   suite they shipped grant-only (zero price, the `GRANT_ONLY_MIN_RING` gate
  *   and no economy row). The producer's price ladder (AH-0MWWMIKCA0068VOT)
  *   later promotes every derived weapon to a sale, so the grant is now one of
- *   two ownership paths; the four pre-ladder prices stay byte-identical and
- *   player strength / the ring aggression budget are unchanged by the weapon
- *   grants (`STARTING_WEAPON_STRENGTH_WEIGHT = 0`).
+ *   two ownership paths; the pre-ladder prices stay pinned (with `spread`
+ *   repriced to the entry tier by AH-0MXBCFMZE008TDVZ) and player strength /
+ *   the ring aggression budget are unchanged by the weapon grants
+ *   (`STARTING_WEAPON_STRENGTH_WEIGHT = 0`).
  * - AC7/AC8 — no committed documentation describes a swallowed weapon grant as
  *   intended behaviour any more: the "effect-free `core-bank`" statement, the
  *   un-itemised-`rapid` examples and the capture cycle's "has not itemised yet"
@@ -201,13 +202,12 @@ describe('making the reward usable changes no balance (AC6)', () => {
     }
   });
 
-  it('leaves the four pre-ladder prices byte-identical', () => {
-    // The four prices that shipped before the price ladder are untouched; the
-    // eleven promoted rows are added around them (AH-0MWWMIKCA0068VOT).
+  it('keeps the authored prices pinned, including the repriced legacy starter', () => {
+    // Three of the four pre-ladder prices are untouched; the eleven promoted
+    // rows are added around them (AH-0MWWMIKCA0068VOT). `spread` moved from the
+    // free starter row to the entry tier (AH-0MXBCFMZE008TDVZ).
     expect(WEAPON_UNLOCK_ECONOMY.spread).toEqual({
-      // `spread` keeps its price and ring gate but is no longer the catalogue's
-      // `starter` (parent AH-0MWW69GDL002OQV6): the war draws its starter per seed.
-      price: { minerals: 0, cores: 0 },
+      price: { minerals: 100, cores: 1 },
       minRing: 1,
     });
     expect(WEAPON_UNLOCK_ECONOMY.wave_laser).toEqual({

@@ -392,6 +392,61 @@ of wall clock when run on its own. File-level budget `30_000`: the traversal's
 own bounds (`STEP_FRAMES`, the `until` helper) remain the behavioural contract,
 so the budget only stops a *slow* run being reported as a hang.
 
+### Per-test campaign budgets in `src/ai/eval`
+
+A suite whose tests are *mixed* — cheap pure assertions next to one or two real
+campaign runs — declares the budget **per test** instead of per file, so the
+pure tests keep the tight 5 s default:
+
+```ts
+it('extracts non-zero campaign statistics', { timeout: CAMPAIGN_RUN_TIMEOUT_MS }, () => {
+```
+
+The campaign budget is `120_000` (the `engine.test.ts` campaign precedent,
+AH-0MXHLKWLI007VJ9G) and carries an inline rationale comment saying it is a
+load-robust *bound*, never a wall-clock claim. Current inventory (sweep
+AH-0MXHV4JAB004G48D, which closed the two load-induced `Test timed out in
+5000ms` reds in `balanceStats` and `humanStats` and budgeted the sibling
+campaign suites):
+
+| File | Heavy test | Work | Budget |
+|---|---|---|---|
+| `balanceStats.test.ts` | AC3 campaign statistics | 6,000 ticks, `campaign: true` | 120 s |
+| `humanStats.test.ts` | AC4 bot/human comparability | 6,000 ticks, `campaign: true` | 120 s |
+| `report.test.ts` | AC2 campaign vs skirmish shapes | 6,000 ticks campaign + 600 skirmish | 120 s |
+| `arenaMineralKillDrops.test.ts` | seeded-field sealed cap | 6,000 ticks | 120 s |
+| `ringTiming.test.ts` | real-arena evidence runs | up to 18,000 ticks | 300 s (`REAL_ARENA_TIMEOUT_MS`, AH-0MW0M42H1003J8HW) |
+
+`experienceTargets.test.ts` needs none: its `ticks: 18_000` / `campaign: true`
+values are *baseline provenance metadata* on a fixture, and no test in that file
+drives an arena.
+
+`experienceTargets.test.ts` needs none: its `ticks: 18_000` / `campaign: true`
+values are *baseline provenance metadata* on a fixture, and no test in that file
+drives an arena.
+
+### Load-robust budgets outside the campaign suites
+
+The same reasoning applies to any test whose assertions are seconds of real
+computation, wherever it lives. These were the remaining unbudgeted
+heavy-simulation reds of the 2026-12-11 saturated-host window
+(AH-0MXHV4JAB004G48D follow-up), each failing with `Test timed out in …ms` and no
+assertion message while the 16-core host ran at load average 30–48:
+
+| File | Heavy test / scope | Budget |
+|---|---|---|
+| `src/ai/eval/arena.test.ts` | four 600-tick per-level campaign runs + full record-stream stringify (file budget) | 120 s (was 30 s, AH-0MXIKPYDC0012AA5) |
+| `src/ai/eval/cli.test.ts` | 18,000-tick campaign batch + 100-game sweep (file budget) | 120 s (was 30 s, AH-0MXIKSAQC005Z5CD) |
+| `src/ai/framework/competent/competentBot.integration.test.ts` | 32-seed objective sweep: 64 closed-loop micro-simulations (per test) | 120 s (AH-0MXI26XNZ0046SLA) |
+| `src/scenes/hangarWarCaptureVerification.test.ts` | Phaser boot + shipped `hex-r1-3` victory harness (file budget) | 120 s (AH-0MXIKST2H00792FY) |
+| `src/scenes/hangarWarHexGrantAcceptance.test.ts` | Phaser boot + live hex-grant deployment wins per `it.each` case (file budget) | 120 s (AH-0MXITKPN3005RO5Z) |
+| `src/telemetry/devStreamProtocol.test.ts` | ~302 MiB backlog tiled into bounded windows (per test) | 120 s, was 15 s (AH-0MXIKTDK3005H162) |
+
+A budget raised this far is still a *bound*: at 5–10x headroom over an idle
+measurement it fails a genuine hang, and the anti-pattern stays the same — never
+lower it to "make the suite fast", never shrink the work the test is asserting,
+and never raise the global default.
+
 ### Subprocess-spawn tests
 
 The same reasoning applies to tests whose work is a **real child process**
@@ -423,6 +478,41 @@ real-entry-point spawns declare `15_000` per test. On an idle host the bad
 config child exits in ~1.1 s, so the budget costs nothing in the normal case.
 Do not reduce the per-test timeout to "make it fast", and keep the child
 bound (30 s) small enough that a genuine hang still fails.
+
+### A behavioural timing claim is never an absolute wall-clock bound around a spawn
+
+The rules above make a slow-but-correct run *survive* the suite: a per-file or
+per-test budget is a hang bound, and the spawned-CLI budgets stop a slow module
+load being reported as a hang. Neither licenses the opposite mistake — asserting
+the **behaviour** as an absolute wall-clock bound around a **spawned process**.
+Process startup and host scheduling are not the behaviour under test, so on a
+saturated host a correct implementation goes red: the `evaluate-failfast`
+incident (AH-0MXJ77I4S001SY8D) asserted
+`expect(run.elapsedMs).toBeLessThan(2_000)` around a fail-fast CLI spawn whose
+probe costs a few filesystem system calls. Five standalone runs measured
+283–343 ms, but one automated run measured **2 401 ms** while a sibling suite
+was firing `Test timed out` on the same host — the implementation was already
+correct; only the measurement was wrong.
+
+Prove the behaviour structurally instead, and keep one generous time bound that
+separates "exited" from "hung":
+
+- the **exit code** the contract names (`2`) and the **diagnostic** on the
+  stream it names;
+- the **side effect that must not happen** — an untouched balance-CSV digest,
+  and `bootAttempts === 0` for the Vite SSR boot a mocked `vite` records;
+- an elapsed bound only where **no process is spawned** (in-process `main()`),
+  with orders of magnitude of headroom;
+- a hang guard (`>= 30 s`) around the spawn, asserted as `signal === null`, so a
+  regression fails as a killed child rather than a timing diff.
+
+`scripts/evaluate-failfast.test.ts` is the worked example: the spawn-level cases
+assert exit `2`, the `output directory not writable` diagnostic and an untouched
+digest under `SPAWN_HANG_GUARD_MS`, and the one elapsed assertion left is
+in-process (`IN_PROCESS_BUDGET_MS`, no spawn). The two rules are complements,
+not alternatives — the budget answers *how long may this take before it is a
+hang?*, structural assertions answer *did it do the right thing?*. A wall-clock
+ceiling must never be the answer to the second.
 
 ## Flake lineage — SceneNavigation AC4 boss-victory transition
 

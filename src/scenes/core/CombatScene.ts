@@ -557,23 +557,6 @@ export abstract class CombatScene<
     return null;
   }
 
-  /**
-   * Whether `target` is a multi-hit hull the matchup charge applies to.
-   *
-   * The Q2 scope guard: the rule serves elites and bosses, and chaff
-   * (`health` = 1) must take exactly today's damage under every verdict — a
-   * resisted weapon still kills a one-hit chaff on its first shot. Boss-style
-   * encounters (below the generic enemy list) are always multi-hit.
-   */
-  protected isMatchupEligible(target: object): boolean {
-    const pool = (target as { maxHealth?: unknown }).maxHealth;
-    if (typeof pool === 'number' && Number.isFinite(pool)) return pool > 1;
-    return (
-      typeof (target as { getHitPointsPerPhase?: unknown })
-        .getHitPointsPerPhase === 'function'
-    );
-  }
-
   /** The stable per-target id the matchup ledger is keyed by. */
   private matchupTargetIdOf(target: object): string {
     const existing = this.matchupTargetIds.get(target);
@@ -590,10 +573,21 @@ export abstract class CombatScene<
    * The single verdict lookup shared by the hit charge
    * ({@link resolveHitCharge}) and the presentation seams (impact FX for a
    * bullet / hitscan, and the boss flinch reaction), so damage and feedback
-   * can never disagree about the state (AH-0MWL88YYO0053DWH). Chaff
-   * (`health` = 1) is never charged, so it resolves `'neutral'` by design.
+   * can never disagree about the state (AH-0MWL88YYO0053DWH).
    *
-   * @param target — the target the shot connected with.
+   * **Every enemy in the hex is charged** — the multi-hit elites, the
+   * mini-boss and the final boss, one-hit chaff (`health` = 1) and
+   * force-fielded enemies alike (AH-0MXB0M3JA008X1X2). There is deliberately
+   * no eligibility guard: gating the rule on `maxHealth > 1` (the retired
+   * AH-0MWL5376H001WJFZ Q2 scope) left most of a hex's enemies outside the
+   * strength/weakness rule, and the guard read the hull pool, so a force
+   * field could not make an enemy eligible either. A charge is paid to each
+   * `takeDamage()` call the shot earns, and that seam spends the barrier
+   * before the hull, so field hits cost the same charge as hull hits.
+   *
+   * @param target — the target the shot connected with (ledger identity and
+   *   the presentation seam's shared subject; the verdict itself is the
+   *   weapon's).
    * @param weaponId — the shot's weapon id, or `null`/`undefined` (neutral).
    * @param baseIds — an evolved shot's base ids (both halves), or
    *   `null`/`undefined`/empty for a non-evolved shot (single-id path)
@@ -604,7 +598,10 @@ export abstract class CombatScene<
     weaponId: string | null | undefined,
     baseIds?: readonly string[] | null,
   ): HexMatchupVerdict {
-    if (!this.isMatchupEligible(target)) return 'neutral';
+    // The target is accepted (and ignored) so the charge and presentation
+    // seams keep one signature: the verdict is the weapon's, and every enemy
+    // carries it.
+    void target;
     return resolveHexMatchup(weaponId, this.getMatchupLookup(), baseIds);
   }
 
@@ -618,7 +615,9 @@ export abstract class CombatScene<
    * `effective` doubles the offered hit points, `resisted` pays one hit point
    * per **two** connected shots through the per-target, per-weapon ledger, and
    * `neutral` (including an unauthored hex or a blank weapon id) leaves them
-   * unchanged. Chaff (`health` = 1) is never charged.
+   * unchanged. Every enemy is charged — one-hit chaff and force-fielded
+   * enemies included (AH-0MXB0M3JA008X1X2), so a resisted loadout needs two
+   * shots per chaff and twice the hits to strip a force field.
    *
    * Deterministic and RNG-free: the ledger is a toggle, so a replay of the
    * same payload/seed lands the same hits (AC: no new randomness).
@@ -797,11 +796,15 @@ export abstract class CombatScene<
         });
       }
     } else {
-      enemy.destroySelf();
-      // A single-hit entity counts as 1 HP regardless of the offered damage.
+      // A single-hit entity with no hit-point model is destroyed by the first
+      // hit point the charge actually pays, so the verdict still governs it:
+      // a resisted shot is shrugged off and needs its ledger pair to land.
       applied = charged > 0 ? 1 : 0;
-      if (applied > 0) this.reportPlayerDamageApplied(enemy);
-      this.finaliseEnemyKill(enemy);
+      if (applied > 0) {
+        enemy.destroySelf();
+        this.reportPlayerDamageApplied(enemy);
+        this.finaliseEnemyKill(enemy);
+      }
     }
     // Per-weapon hit feedback (cannon's distinct flash + hit cue) plays on
     // every connect through the shared impact seam — including the lethal
@@ -1009,6 +1012,15 @@ export abstract class CombatScene<
       }
       if (!enemy.alive) this.finaliseEnemyKill(enemy);
     } else {
+      // A single-hit entity with no hit-point model is destroyed by the first
+      // hit point the charge actually pays (see `damageEnemyWithBullet`), so a
+      // resisted detonation is shrugged off rather than bypassing the rule.
+      const hits = this.resolveHitCharge(
+        enemy,
+        weaponId,
+        Math.max(1, Math.floor(damage)),
+      );
+      if (hits === 0) return;
       enemy.destroySelf();
       this.reportPlayerDamageApplied(enemy);
       this.finaliseEnemyKill(enemy);

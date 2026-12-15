@@ -464,9 +464,9 @@ describe('oscillation-damping knobs in the bundled baseline (AH-0MWT4BBYO0085CN8
 
 describe('fire-discipline tuning field (AH-0MX5DHSYB004ZYXR)', () => {
   it('ships the discipline off in every preset (fire like a player)', () => {
-    // Export coerces every preset fully, so the resolved field must be a
-    // defined boolean for all of them, and it must be off (the shipped
-    // default) in all of them.
+    // The producer requires the demo bot to fire on the same beat a player
+    // holding the trigger gets (AH-0MX5DHSYB004ZYXR), so the discipline stays
+    // off everywhere — the hit-rate target was lowered instead.
     const exported = parseBotTuningStateBlob(freshExportBlob());
     expect(exported).not.toBeNull();
     for (const config of exported!.configs) {
@@ -496,5 +496,64 @@ describe('fire-discipline tuning field (AH-0MX5DHSYB004ZYXR)', () => {
       human: {},
     });
     expect(coerced.competent.fireDisciplineEnabled).toBe(false);
+  });
+});
+
+describe('sweep/patrol knobs in the bundled baseline (AH-0MX8U1T4T006UYOG)', () => {
+  it('authors the sweep knobs at the compiled defaults, so gym and game agree', () => {
+    // The idle-time sweep replaced the old idle-at-centre fallback. The gym
+    // seeds its sliders from `defaultBotTuningValues()` (the compiled
+    // tunables) while the game flies the bundled `Default` preset, so the
+    // authored preset must carry the same values — otherwise the two surfaces
+    // would silently diverge on how wide/fast the patrol is (AC4).
+    const def = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    expect(def).toBeDefined();
+    const authored = (def!.values as { competent: Record<string, unknown> })
+      .competent;
+    for (const key of ['patrolRadius', 'patrolAngularSpeed'] as const) {
+      expect(authored[key], `Default must author ${key}`).toBe(
+        COMPETENT_BOT_TUNABLES[key],
+      );
+    }
+    // The shipped sweep is real motion, not a disguised idle posture.
+    expect(COMPETENT_BOT_TUNABLES.patrolRadius).toBeGreaterThan(0);
+    expect(COMPETENT_BOT_TUNABLES.patrolAngularSpeed).toBeGreaterThan(0);
+  });
+});
+
+describe('lifecycle patrol in the bundled baseline (AH-0MX8U1UHA008Y0OQ)', () => {
+  it('ships the patrol off in the compiled defaults and on in Default', () => {
+    // The compiled factory defaults stay off so every pre-change measurement
+    // (activity, aim-accuracy, engagement, oscillation, gym parity) is
+    // byte-identical; the shipped gameplay preset turns the posture on, so the
+    // game and the gym fly the lifecycle patrol.
+    const defaults = defaultBotTuningValues();
+    expect(defaults.competent['lifecyclePatrolEnabled']).toBe(false);
+    expect(COMPETENT_BOT_TUNABLES.lifecyclePatrolEnabled).toBe(false);
+
+    const def = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    expect(def).toBeDefined();
+    const authored = (def!.values as { competent: Record<string, unknown> })
+      .competent;
+    expect(authored['lifecyclePatrolEnabled']).toBe(true);
+  });
+
+  it('coerces the toggle for every preset and round-trips it through Export', () => {
+    const exported = parseBotTuningStateBlob(freshExportBlob());
+    expect(exported).not.toBeNull();
+    for (const config of exported!.configs) {
+      expect(
+        typeof config.values.competent.lifecyclePatrolEnabled,
+        `${config.name} must export the lifecycle toggle`,
+      ).toBe('boolean');
+    }
+    const def = exported!.configs.find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    )!;
+    expect(def.values.competent.lifecyclePatrolEnabled).toBe(true);
   });
 });

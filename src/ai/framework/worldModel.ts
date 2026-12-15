@@ -39,7 +39,7 @@ import type { EnemyMovementClass } from '../../core/configTypes';
 import type { BotContent } from './content';
 import { resolveEnemyMovementClass } from './enemyMovementClass';
 import { BOSS_HAZARD_KEY, enemyHazardKey } from './hazardVelocity';
-import { wrappedAxisDelta } from '../../utils/wrapGeometry';
+import { wrappedAxisDelta, wrappedDistance } from '../../utils/wrapGeometry';
 
 /** A plain 2-D point used by the derived world view. */
 export interface BotWorldPoint {
@@ -193,6 +193,42 @@ export interface IncomingFireThreat {
 }
 
 /**
+ * The run's lifecycle phase, derived from the snapshot's wave state
+ * (AH-0MX8U1UHA008Y0OQ).
+ *
+ * The activity work established that an empty screen — between waves, during
+ * the transition pause, while the wave's enemies are still growing in the
+ * wormhole — is the only window in which none of the three activities
+ * (collect minerals, collect power-ups, shoot enemies) is possible. The bot is
+ * still expected to *do something* there, and which something it does depends
+ * on where the run is in its lifecycle. This state is that phase.
+ *
+ * It is a pure function of snapshot fields only (`wave.active`,
+ * `wave.timeRemaining`, `wave.spawning`), so no scene-only data is reached
+ * into from the AI layer; a source that reports no wave at all (the headless
+ * skirmish, older gym fixtures) is simply *not reported*, which keeps the
+ * pre-change centre drift.
+ */
+export interface BotLifecycleState {
+  /** Whether the snapshot reports a run lifecycle at all (`wave !== null`). */
+  readonly reported: boolean;
+  /** Whether the timed wave clock is running (`wave.active`). */
+  readonly waveActive: boolean;
+  /** Seconds left on the wave clock (0 when no timed wave). */
+  readonly waveTimeRemaining: number;
+  /** Whether the wave's enemies are still emerging from the wormhole. */
+  readonly spawning: boolean;
+  /**
+   * Whether the run is in a **lifecycle gap**: a wave is reported, and either
+   * its clock is not running (inter-wave / the wave-and-level transition
+   * pause) or its enemies are still growing in the wormhole (the spawn
+   * window). Nothing being actionable is the caller's check — this is purely
+   * the phase.
+   */
+  readonly gap: boolean;
+}
+
+/**
  * The derived, decision-oriented world view. Built once per decision tick by
  * {@link buildBotWorld} and handed to goals/behaviours read-only.
  */
@@ -234,6 +270,11 @@ export interface BotWorld {
    * Behaviours use it to gate reverse-thrust intents (AC4).
    */
   readonly reverseEnabled: boolean;
+  /**
+   * The run's lifecycle phase, derived from the snapshot's wave state
+   * (AH-0MX8U1UHA008Y0OQ). The idle posture reads this, never the raw scene.
+   */
+  readonly lifecycle: BotLifecycleState;
 }
 
 /**
@@ -361,6 +402,7 @@ export function buildBotWorld(
         )
       : Number.POSITIVE_INFINITY,
     wavePressure: computeWavePressure(snapshot),
+    lifecycle: resolveLifecycleState(snapshot),
     threatPressure: computeThreatPressure(
       liveEnemies,
       boss,
@@ -578,6 +620,105 @@ function computeWavePressure(snapshot: BotSnapshot): number {
   if (!wave || !wave.active || wave.timeLimit <= 0) return 0;
   const pressure = 1 - wave.timeRemaining / wave.timeLimit;
   return pressure < 0 ? 0 : pressure > 1 ? 1 : pressure;
+}
+
+/**
+ * Derives the run's lifecycle phase from the snapshot's wave state
+ * (AH-0MX8U1UHA008Y0OQ). Pure: the same snapshot always yields the same state.
+ *
+ * - **no wave reported** (`snapshot.wave === null`, e.g. the headless skirmish)
+ *   → `reported: false`, no gap. The idle posture keeps the pre-change centre
+ *   drift, so nothing that predates the lifecycle work changes behaviour.
+ * - **wave clock not running** (inter-wave, the wave/level transition pause,
+ *   the boss transition) → a gap.
+ * - **wave clock running while enemies are still growing in the wormhole**
+ *   (`wave.spawning`, the spawn window) → a gap as well: the wave exists but
+ *   its enemies are not on the field yet.
+ * - **wave clock running, nothing spawning** → the normal wave, no gap.
+ */
+export function resolveLifecycleState(
+  snapshot: BotSnapshot,
+): BotLifecycleState {
+  const wave = snapshot.wave;
+  if (!wave) {
+    return {
+      reported: false,
+      waveActive: false,
+      waveTimeRemaining: 0,
+      spawning: false,
+      gap: false,
+    };
+  }
+  const waveActive = wave.active === true;
+  const spawning = wave.spawning === true;
+  return {
+    reported: true,
+    waveActive,
+    waveTimeRemaining: Number.isFinite(wave.timeRemaining)
+      ? wave.timeRemaining
+      : 0,
+    spawning,
+    // A spawn window counts even while the clock runs: the enemies are not on
+    // the field yet, so the screen can be genuinely empty.
+    gap: spawning || !waveActive,
+  };
+}
+
+/**
+ * The four quadrant centres of the playfield — the deterministic candidates
+ * for the region the next wave will spawn in (AH-0MX8U1UHA008Y0OQ).
+ *
+ * The scene's `placeWavePortal` opens each wave's wormhole at the in-bounds
+ * point with the **greatest clearance** from the ship and its projected
+ * trajectory, so the region the next wave most plausibly appears in is the one
+ * farthest from the ship. Sampling the four quadrant centres (a fixed lattice,
+ * so the estimate is reproducible) gives the AI layer a spawn-region estimate
+ * that needs no scene-only data: the snapshot's player position and the
+ * playfield size already in the tunables are enough.
+ *
+ * The order is fixed (NW, NE, SW, SE) so an exact tie always resolves the same
+ * way.
+ */
+export function spawnRegionCandidates(
+  width: number,
+  height: number,
+): readonly BotWorldPoint[] {
+  const quarters: readonly BotWorldPoint[] = [
+    { x: width * 0.25, y: height * 0.25 },
+    { x: width * 0.75, y: height * 0.25 },
+    { x: width * 0.25, y: height * 0.75 },
+    { x: width * 0.75, y: height * 0.75 },
+  ];
+  return quarters;
+}
+
+/**
+ * The next spawn region: the quadrant centre farthest (wrapped) from the ship
+ * (AH-0MX8U1UHA008Y0OQ). See {@link spawnRegionCandidates} for why "farthest"
+ * is the estimate and for the max-clearance rule it mirrors.
+ *
+ * Deterministic: a fixed candidate order, and the first candidate wins a tie,
+ * so the same snapshot always names the same region.
+ *
+ * @param player — the ship position (snapshot data).
+ * @param field — the playfield size (already on the bot tunables).
+ */
+export function farthestSpawnRegion(
+  player: BotWorldPoint,
+  field: { readonly width: number; readonly height: number },
+): BotWorldPoint {
+  const candidates = spawnRegionCandidates(field.width, field.height);
+  const wrapWorld = { width: field.width, height: field.height };
+  let best = candidates[0];
+  let bestDistance = wrappedDistance(player, best, wrapWorld);
+  for (const candidate of candidates.slice(1)) {
+    const distance = wrappedDistance(player, candidate, wrapWorld);
+    if (distance > bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 /**

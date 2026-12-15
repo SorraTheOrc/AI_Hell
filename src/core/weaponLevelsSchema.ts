@@ -16,8 +16,11 @@
  * here and re-exports it for its existing callers.
  *
  * Accepted file shape: a JSON object keyed by weapon id, each value a
- * non-empty array of `{ k, n, rotation }` rungs (`stepMs` is deliberately not
- * authored — it is injected at load time from the shared 16th-note lattice).
+ * non-empty array of `{ k, n, rotation }` rungs. `stepMs` is deliberately not
+ * authored — it is injected at load time from the shared 16th-note lattice —
+ * so a step override is **rejected** with a named diagnostic rather than being
+ * silently dropped: a level changes onsets, never the step
+ * (AH-0MXHFKX2A007EH17).
  *
  * @module src/core/weaponLevelsSchema
  */
@@ -67,6 +70,57 @@ const SHIPPED_WEAPON_ID_SET: ReadonlySet<string> = new Set(SHIPPED_WEAPON_IDS);
 /** Difference below which two densities are treated as identical. */
 export const DENSITY_EPSILON = 1e-9;
 
+/**
+ * The only fields an authored rung may carry: onsets (`k`), tile length (`n`)
+ * and phase (`rotation`). Everything else — most importantly a `stepMs`
+ * override — is rejected.
+ */
+export const AUTHORED_RUNG_FIELDS = ['k', 'n', 'rotation'] as const;
+
+/**
+ * The invariant every unknown-field diagnostic carries, from the parent
+ * (AH-0MXEI2YRQ0040YY1, AC1): a weapon level may add beats to the rhythm the
+ * weapon already plays; it may never change the step between those beats.
+ */
+export const RUNG_STEP_INVARIANT = 'a level changes onsets, never the step';
+
+/** Set form of {@link AUTHORED_RUNG_FIELDS} for fast lookup. */
+const AUTHORED_RUNG_FIELD_SET: ReadonlySet<string> = new Set(
+  AUTHORED_RUNG_FIELDS,
+);
+
+/**
+ * Rejects any authored rung field outside `k`, `n` and `rotation`.
+ *
+ * The step is injected at load time from the shared 16th-note lattice, so an
+ * authored `stepMs` (or any other unknown field) has never had an effect — it
+ * used to be silently dropped, which let a level-dependent interval look
+ * authored. It is now a named diagnostic in both parsers: *a level changes
+ * onsets, never the step*.
+ *
+ * @param rung - The rung object, already known to be a non-array object.
+ * @param where - Diagnostic prefix (`<weapon>[<index>]`).
+ * @param errors - Destination for the diagnostic.
+ * @returns `true` when every authored field is known.
+ */
+function checkAuthoredRungFields(
+  rung: Record<string, unknown>,
+  where: string,
+  errors: string[],
+): boolean {
+  const unknown = Object.keys(rung).filter(
+    (field) => !AUTHORED_RUNG_FIELD_SET.has(field),
+  );
+  if (unknown.length === 0) return true;
+  const named = unknown.map((field) => `'${field}'`).join(', ');
+  errors.push(
+    `${where}: unknown rung field${unknown.length === 1 ? '' : 's'} ${named} — ` +
+      `${RUNG_STEP_INVARIANT}; an authored rung carries only k, n and rotation ` +
+      '(stepMs is injected from the shared 16th-note lattice)',
+  );
+  return false;
+}
+
 /** True for a finite positive whole number. */
 export function isPositiveWhole(value: unknown): boolean {
   return (
@@ -114,13 +168,15 @@ export type WeaponLevelsRecord = Partial<
  * array of `{ k, n, rotation }` rungs. The three rung fields are validated
  * here — not only at ladder build time — so a data typo is reported against
  * the file a designer edited: `k`/`n` are positive whole numbers with
- * `k <= n`, `rotation` is a whole number with `0 <= rotation < n`, and the
- * rung densities (`k / n`) must not decrease along the ladder. Every rung
- * shares the runtime 16th-note step, so `stepMs` is deliberately **not**
- * authored.
+ * `k <= n`, `rotation` is a whole number with `0 <= rotation < n`, the rung
+ * densities (`k / n`) must not decrease along the ladder, and no rung may
+ * carry a field outside `k`, `n` and `rotation`. Every rung shares the runtime
+ * 16th-note step, so `stepMs` is deliberately **not** authored: an authored
+ * `stepMs` is a named error, because *a level changes onsets, never the step*.
  *
- * The density check is the semantic invariant that would otherwise throw from
- * the ladder builder at module load: validating it here keeps a well-formed
+ * The density and unknown-field checks are the semantic invariants that would
+ * otherwise be silently dropped (unknown fields) or throw from the ladder
+ * builder at module load (density): validating them here keeps a well-formed
  * but wrong data edit on the code-fallback path instead of crashing the boot.
  *
  * @param raw - The JSON text (typically the committed file's contents).
@@ -185,7 +241,12 @@ export function parseWeaponLevels(
         valid = false;
         return;
       }
-      const { k, n, rotation } = rung as Record<string, unknown>;
+      const rungRecord = rung as Record<string, unknown>;
+      if (!checkAuthoredRungFields(rungRecord, where, errors)) {
+        valid = false;
+        return;
+      }
+      const { k, n, rotation } = rungRecord;
       if (!isPositiveWhole(k) || !isPositiveWhole(n)) {
         errors.push(`${where}: k and n must be positive whole numbers`);
         valid = false;
@@ -246,7 +307,13 @@ export type WeaponLevelsWriteValidation =
   | { readonly ok: true; readonly payload: WeaponLevelsWritePayload }
   | { readonly ok: false; readonly errors: readonly string[] };
 
-/** Validates a single rung, pushing diagnostics naming weapon/index/field. */
+/**
+ * Validates a single rung, pushing diagnostics naming weapon/index/field.
+ *
+ * Rejects an authored `stepMs` (or any other field outside `k`, `n` and
+ * `rotation`) exactly like {@link parseWeaponLevels}: *a level changes onsets,
+ * never the step*.
+ */
 function validateRung(
   weaponId: string,
   rung: unknown,
@@ -258,7 +325,9 @@ function validateRung(
     errors.push(`${where}: expected { k, n, rotation }`);
     return null;
   }
-  const { k, n, rotation } = rung as Record<string, unknown>;
+  const rungRecord = rung as Record<string, unknown>;
+  if (!checkAuthoredRungFields(rungRecord, where, errors)) return null;
+  const { k, n, rotation } = rungRecord;
   if (!isPositiveWhole(k) || !isPositiveWhole(n)) {
     errors.push(`${where}: k and n must be positive whole numbers`);
     return null;

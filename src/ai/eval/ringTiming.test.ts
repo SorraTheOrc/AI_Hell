@@ -338,9 +338,8 @@ describe('ring timing: the measured + modelled play time', () => {
 describe('ring timing: the deployment loadout model (AH-0MW9QA2YC009PSF5)', () => {
   it('enters ring 1 with the starter kit and the bare cannon', () => {
     const ownership = ringEntryOwnership(1);
-    // The fleet owns the starter hull and the starter `spread` weapon, but the
-    // starter weapon is **not selected** — an empty loadout means the bare
-    // cannon (AH-0MVZJ6V1J001DA9D).
+    // The fleet owns the starter hull and no catalogue weapon, so the run
+    // starts with the bare cannon (AH-0MVZJ6V1J001DA9D, AH-0MXBCFE36007SV9C).
     expect(ownership.hulls).toEqual(['hull-1']);
     expect(ownership.weapons).toEqual([]);
     expect(ownership.modifiers).toEqual([]);
@@ -1717,8 +1716,10 @@ describe('ring timing: the unlock pace (AH-0MWCOWTOR00994NA)', () => {
     'magnet',
     // The derived weapon rows (AH-0MWWI3KIO001DY5C) are appended after the
     // authored set in `WEAPON_CATALOGUE` order. Every non-excluded weapon is
-    // buyable since the producer's price ladder (AH-0MWWMIKCA0068VOT); the free
-    // legacy starter `spread` is the only zero-price row and is never measured.
+    // buyable since the producer's price ladder (AH-0MWWMIKCA0068VOT); the
+    // legacy starter `spread` joined the measured set when it was priced like
+    // its siblings (AH-0MXBCFMZE008TDVZ), so no zero-price weapon is skipped.
+    'spread',
     'dual',
     'rapid',
     'wave_laser',
@@ -1771,6 +1772,9 @@ describe('ring timing: the unlock pace (AH-0MWCOWTOR00994NA)', () => {
     expect(byId.get('hull-3')!.price).toEqual({ minerals: 320, cores: 4 });
     // ricochet (90 minerals / 2 cores): 90/9 = 10 ≶ 2/0.5 = 4 → minerals.
     expect(byId.get('ricochet')!.deploymentsToAfford).toBe(10);
+    // spread (100/1): 100/9 → 12 deployments (cores: 2), the entry tier.
+    expect(byId.get('spread')!.deploymentsToAfford).toBe(12);
+    expect(byId.get('spread')!.price).toEqual({ minerals: 100, cores: 1 });
     // hardened_plating (80/1): 80/9 → 9 deployments.
     expect(byId.get('hardened_plating')!.deploymentsToAfford).toBe(9);
     // wave_laser (120/1): 120/9 → 14.

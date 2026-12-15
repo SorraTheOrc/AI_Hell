@@ -289,30 +289,57 @@ export const STRIKE_INTERVAL_BEATS_PER_LEVEL = 1;
  */
 export const STRIKE_INTERVAL_BEATS_FLOOR = 3;
 
-// ── Mining Laser (AH-0MW9QMNYP006ZO6T) ────────────────────────────────
+// ── Mining Laser onset rungs (AH-0MW9QMNYP006ZO6T, AH-0MXHFL5SG006EXCF) ──
 //
-// The permanent Mining Laser's fire cadence is expressed in whole
-// **sixteenth-note steps** of the shared 80 BPM lattice
-// (`SIXTEENTH_NOTE_SUBDIVISIONS` in `src/utils/beat.ts`): one beat is four
-// steps (750 ms), so a step is 187.5 ms. Expressing the cadence in steps keeps
-// every shot on the same lattice the rest of the game's cues are quantised to
-// (mirroring `STRIKE_INTERVAL_BEATS_*`).
+// The permanent Mining Laser's levelled cadence is an **onset ladder** on the
+// shared 16-step tile of the 80 BPM lattice, never an interval: a level adds
+// onsets to the rhythm the laser already plays, so it can enrich the groove
+// but can never shorten the step between shots. The tile is one bar of
+// sixteenth notes (`SIXTEENTH_NOTE_SUBDIVISIONS` in `src/utils/beat.ts` is 4
+// per beat, so 4 beats × 4 = 16 steps). `E(k, n)` is the maximally even
+// Euclidean rhythm of `k` onsets over the `n`-step tile
+// (`src/utils/euclid.ts`), phase-shifted by `rotation` steps.
 
 /**
- * Mining Laser interval at level 0, in sixteenth-note steps of the shared
- * 80 BPM grid: **4 steps = one beat = 750 ms** between shots on the first
- * grant.
+ * One authored onset rung: the resolver level (`0` = first grant) at which
+ * the rung becomes active, and the `(k, n, rotation)` shape it plays from
+ * then on. No step duration is authored — the step is always the shared
+ * sixteenth-note lattice, scaled only by the live tempo.
  */
-export const MINING_LASER_INTERVAL_STEPS_BASE = 4;
-
-/** Mining Laser interval shortening per level, in steps (−1 step = −187.5 ms). */
-export const MINING_LASER_INTERVAL_STEPS_PER_LEVEL = 1;
+export interface MiningLaserOnsetRung {
+  /** Resolver level this rung becomes active at (`0` = first grant). */
+  readonly level: number;
+  /** Onsets per tile (`0 <= k <= n`). */
+  readonly k: number;
+  /** Steps per tile — the shared 16-step (one bar) lattice. */
+  readonly n: number;
+  /** Phase shift in steps (`0 <= rotation < n`). */
+  readonly rotation: number;
+}
 
 /**
- * Mining Laser interval floor, in steps: never faster than once per
- * **1 step (187.5 ms)**, reached three upgrades after the first grant.
+ * Steps in one onset tile: **16** — one bar of the shared sixteenth-note
+ * lattice (four beats × four steps).
  */
-export const MINING_LASER_INTERVAL_STEPS_FLOOR = 1;
+export const MINING_LASER_ONSET_TILE_STEPS = 16;
+
+/**
+ * The Mining Laser's onset ledger: **`k = 4 → 8 → 12 → 16` over `n = 16`** at
+ * resolver levels `0, 1, 2, 3` (the shipped saturation level), i.e. +4 onsets
+ * per upgrade, holding at the all-onsets rung above level 3.
+ *
+ * Level 0 keeps the shipped one-shot-per-beat feel (`E(4, 16)` fires on steps
+ * 0, 4, 8 and 12) and level 3 re-expresses the old one-step interval floor as
+ * **every** onset of the tile. Each intermediate rung is the maximally even
+ * Euclidean tile for its onset count, so a level adds beats to the groove
+ * rather than firing faster.
+ */
+export const MINING_LASER_ONSET_RUNGS: readonly MiningLaserOnsetRung[] = [
+  { level: 0, k: 4, n: MINING_LASER_ONSET_TILE_STEPS, rotation: 0 },
+  { level: 1, k: 8, n: MINING_LASER_ONSET_TILE_STEPS, rotation: 0 },
+  { level: 2, k: 12, n: MINING_LASER_ONSET_TILE_STEPS, rotation: 0 },
+  { level: 3, k: 16, n: MINING_LASER_ONSET_TILE_STEPS, rotation: 0 },
+];
 
 // ── UI ───────────────────────────────────────────────────────────────
 

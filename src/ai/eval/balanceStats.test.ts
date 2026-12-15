@@ -32,6 +32,21 @@ import {
   type TelemetryRecord,
 } from './types';
 
+/**
+ * Per-test timing budget for the real campaign run below
+ * (AH-0MXHV4JAB004G48D, following AH-0MXHLKWLI007VJ9G).
+ *
+ * The AC3 test plays a 6,000-tick campaign through the shared wave/level
+ * sequencer and the upgrade-choice flow — seconds of real simulation, not
+ * milliseconds — so the 5 s Vitest default turned shared-host contention into
+ * a red full-suite gate (`Test timed out in 5000ms`, no assertion failure).
+ * The budget is a *bound*, not a target: it is load-robust headroom over the
+ * contended worst case, mirroring the 120 s campaign budget in
+ * `engine.test.ts` (AH-0MXHLKWLI007VJ9G), and it never widens the pure
+ * synthetic-record tests in this file, which keep the tight default.
+ */
+const CAMPAIGN_RUN_TIMEOUT_MS = 120_000;
+
 /** Builds a synthetic telemetry record stream exercising every event. */
 function synthRecords(): readonly TelemetryRecord[] {
   const event = (tick: number, name: string, payload: Record<string, unknown>): TelemetryEventRecord => ({
@@ -134,7 +149,7 @@ describe('extractBalanceStats', () => {
     expect(stats.levelReached).toBe(0);
   });
 
-  it('extracts non-zero wave/level/upgrade statistics from a campaign run (AC3)', () => {
+  it('extracts non-zero wave/level/upgrade statistics from a campaign run (AC3)', { timeout: CAMPAIGN_RUN_TIMEOUT_MS }, () => {
     // The campaign path (the batch default) plays the shipped waves through the
     // shared sequencer and resolves hold-full choices, so the previously-empty
     // fields are now meaningful.

@@ -32,6 +32,7 @@ import {
   orbitalPhaseIndex,
 } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
+import type { MovementVector } from '../scenes/core/movementComponent';
 
 // ── Visual / behaviour tuning (per GDD §4.1) ────────────────────────
 
@@ -135,6 +136,12 @@ export interface PhaserConfig {
    */
   wrapAware?: boolean;
   rng?: () => number;
+  /**
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
+   * Phaser's mapped `phaser-orbit` component; any registered component id
+   * may be attached instead.
+   */
+  movementId?: string;
 }
 
 /**
@@ -173,18 +180,13 @@ export class PhaserEntity extends BaseEnemy {
   /** Seconds (local phase) when the tell (warning) animation started. */
   private _tellStartTime = 0;
   private _isTelling = false;
-  private _orbitalPhase: number;
   /**
-   * Number of Phasers in this group's orbital formation — drives the even
-   * phase distribution. Defaults to 4 when the group count is unknown
-   * (AH-0MVEXVME1004SIIS).
+   * Local phase accumulator for the firing tell (seconds, dt-driven;
+   * replaces `scene.time.now`). The orbital angle itself lives in the
+   * registered movement component; this accumulator only measures the tell's
+   * elapsed time without needing a `scene` ref (required for correctness when
+   * the entity is stale after a scene restart).
    */
-  private readonly _formationCount: number;
-  /** Local phase accumulator for orbital rotation (seconds, dt-driven;
-   *  replaces `scene.time.now`).  Allows the entity to compute its orbital
-   *  position without a `scene` ref, which is required for correctness when
-   *  the entity is stale after a scene restart (its `this.scene` is
-   *  undefined). */
   private _localPhase = 0;
   /** Aim point for the radial pattern — the fixed bottom-centre stand-in by default. */
   private readonly target: Phaser.Math.Vector2;
@@ -209,16 +211,24 @@ export class PhaserEntity extends BaseEnemy {
       wrapAware: config.wrapAware,
       rng: config.rng,
     };
-    super(scene, config.x, config.y, baseConfig);
+    super(scene, config.x, config.y, baseConfig, {
+      archetype: 'phaser',
+      id: config.movementId,
+      // Each Phaser gets a unique orbital phase evenly distributed across the
+      // group's actual size (`phase_i = i × 2π / count`), so a group of any
+      // count occupies distinct orbital slots (AH-0MVEXVME1004SIIS). The
+      // phase derives from the formation offset, not from chance, so it is
+      // passed as the component's pre-seed context (no extra rng draw).
+      seed: {
+        initialPhase: orbitalPhaseAngle(
+          orbitalPhaseIndex(config.formationOffset),
+          config.formationCount ??
+            config.formationOffset.phaseCount ??
+            PHASER_FORMATION_COUNT,
+        ),
+      },
+    });
 
-    // Each Phaser gets a unique orbital phase evenly distributed across the
-    // group's actual size (`phase_i = i × 2π / count`), so a group of any
-    // count occupies distinct orbital slots (AH-0MVEXVME1004SIIS).
-    this._formationCount =
-      config.formationCount ??
-      config.formationOffset.phaseCount ??
-      PHASER_FORMATION_COUNT;
-    this._orbitalPhase = this._computeOrbitalPhase(config.formationOffset);
     this._colorNumber = config.color ?? PHASER_COLOR_NUMBER;
     this._burstCount = config.burstCount ?? 8;
     // Aim point defaults to the bottom-centre stand-in (simulated player).
@@ -260,16 +270,6 @@ export class PhaserEntity extends BaseEnemy {
 
   protected getExplosionPatternName(): string {
     return 'phaser';
-  }
-
-  /**
-   * Computes the orbital phase for this Phaser based on its formation
-   * offset and the group's actual count. Phases are evenly distributed
-   * across the full turn, so a group of `N` Phasers occupies `N` distinct
-   * slots (AH-0MVEXVME1004SIIS).
-   */
-  private _computeOrbitalPhase(offset: FormationOffset): number {
-    return orbitalPhaseAngle(orbitalPhaseIndex(offset), this._formationCount);
   }
 
   // ── Drawing ──────────────────────────────────────────────────────
@@ -477,8 +477,8 @@ export class PhaserEntity extends BaseEnemy {
       return [];
     }
     this._isTelling = true;
-    // Store the local phase (in seconds) so applyFormationPosition can
-    // compute tell elapsed without accessing scene.time.now.
+    // Store the local phase (in seconds) so the movement seam can compute
+    // tell elapsed without accessing scene.time.now.
     this._tellStartTime = this._localPhase;
     // The actual firing happens on the next call after the tell duration.
     return [];
@@ -490,40 +490,43 @@ export class PhaserEntity extends BaseEnemy {
    * scenes' wormhole-transit destination resolvers, so a spawning Phaser
    * travels straight to the point it will orbit on — no line-then-snap.
    * Re-evaluated every frame, so it tracks the advancing orbit.
+   *
+   * Reads the orbital phase from the registered movement component, so the
+   * seam and the entity's drawn position cannot diverge.
    */
   formationSlot(baseX: number, baseY: number): FormationPosition {
+    const phase = this.movementState?.['phase'];
     return computeOrbitalSlot(
       baseX,
       baseY,
-      this._orbitalPhase,
+      typeof phase === 'number' ? phase : 0,
       PHASER_ORBITAL_RADIUS,
-      this._localPhase * PHASER_ORBITAL_SPEED,
     );
   }
 
   /**
-   * Applies the orbital movement for this frame. Instead of a flat
-   * grid translation, each Phaser orbits around the formation centre
-   * at its assigned phase offset.
+   * The orbital component returns an offset around the formation centre, not
+   * around this Phaser's grid slot: anchor at the raw formation base.
    */
-  applyFormationPosition(
+  protected override movementOrigin(
     baseX: number,
     baseY: number,
-    dt: number,
-    _spacingX: number,
-    _spacingY: number,
-  ): void {
-    if (!this._alive) return;
+  ): MovementVector {
+    return { x: baseX, y: baseY };
+  }
 
-    // Advance the orbital angle using a local phase accumulator instead of
-    // `scene.time.now` so the entity does not crash when its `scene` is
-    // undefined (stale after a scene restart — the SHUTDOWN teardown
-    // destroys it first). The position comes from the shared orbital-slot
-    // helper, the same one the transit-destination resolver consumes through
-    // `formationSlot` (AH-0MVEXVME1004SIIS).
+  /**
+   * Per-frame behaviour after the orbit is applied
+   * (AH-0MXCF2Q1F0054NCU): advance the tell clock and draw/announce the
+   * firing tell. This used to live at the tail of `applyFormationPosition`;
+   * it is firing feedback, not movement, so it moves to the shared post-tick
+   * hook while the orbit itself is resolved by the registry.
+   */
+  protected override afterMovement(_offset: MovementVector, dt: number): void {
+    // Advance the local tell clock instead of reading `scene.time.now` so the
+    // entity does not crash when its `scene` is undefined (stale after a
+    // scene restart — the SHUTDOWN teardown destroys it first).
     this._localPhase += dt;
-    const slot = this.formationSlot(baseX, baseY);
-    this.setPosition(slot.x, slot.y);
 
     // Handle tell animation if firing is enabled.
     if (this._shootEnabled && this._isTelling) {

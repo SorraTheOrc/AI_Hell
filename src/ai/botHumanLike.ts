@@ -244,6 +244,22 @@ export interface BotHumanInputTunables {
    */
   aimTurnHoldMs: number;
   /**
+   * Whether an **aim** intent is tracked every tick instead of on the human
+   * reaction cadence (AH-0MX8QSRT8000GPL8).
+   *
+   * The reaction window is what makes a held course read as human, but it is
+   * wrong for the weapon axis: when the target changes the committed bearing
+   * waits out the window, so the fixed-forward guns keep pointing where the
+   * previous target was until the next sample. On, an aim intent is
+   * re-committed every tick (the ship still turns under the same rate/hold
+   * limits), and a reverse request keeps aiming along the travel bearing
+   * rather than rotating the nose 180° away to line up a reverse run.
+   *
+   * Off in the compiled defaults so every pre-change fixture is byte-identical;
+   * the shipped `Default` preset turns it on.
+   */
+  aimTrackingEnabled: boolean;
+  /**
    * Minimum duration (ms) of a turn-key press (AH-0MWJ1680Z001QYV2 audit
    * rejection). Mirroring the forward/reverse press cadence, an established
    * turn is held for at least this long instead of toggling on and off within
@@ -353,6 +369,9 @@ export const BOT_HUMAN_INPUT_TUNABLES: BotHumanInputTunables = {
   // compiled defaults stay byte-identical while the game gets the damping.
   aimDampingEnabled: false,
   aimTurnHoldMs: 300,
+  // Factory default off; the shipped `Default` preset tracks the aim axis every
+  // tick (AH-0MX8QSRT8000GPL8).
+  aimTrackingEnabled: false,
   turnPressMinMs: 30,
   thrustPressMinMs: 200,
   thrustPressMaxMs: 225,
@@ -521,6 +540,14 @@ export interface TurnReleaseOptions {
   readonly turnDirection?: -1 | 0 | 1;
   /** Extra heading error (radians) required to reverse an established turn. */
   readonly hysteresisRad?: number;
+  /**
+   * Whether an aim intent keeps its weapon axis while reversing
+   * (AH-0MX8QSRT8000GPL8). Off, a reverse request with the nose off the travel
+   * bearing rotates the hull 180° away so it can reverse toward it. On, an aim
+   * intent always turns onto the aim bearing and only presses S once aligned,
+   * so the guns never leave the target.
+   */
+  readonly aimTracking?: boolean;
 }
 
 /**
@@ -605,6 +632,18 @@ export function toAsteroidsInput(
         turnLeft: false,
         turnRight: false,
         reverse: true,
+      };
+    }
+    // An **aim** intent never turns the guns away from its target to line up a
+    // reverse run (AH-0MX8QSRT8000GPL8): reverse is a decelerate/back-away
+    // control, so the hull keeps turning onto the aim bearing and only presses
+    // S once it is aligned.
+    if (intent.aim === true && options.aimTracking === true) {
+      return {
+        forward: false,
+        turnLeft: error < 0,
+        turnRight: error > 0,
+        reverse: false,
       };
     }
     // Travel bearing is behind the nose: align the nose opposite the bearing
@@ -957,7 +996,13 @@ export class BotInputGovernor {
     // has repositioned far enough from its last-hit position (AH-0MWR057Q8004PBOD · AC4).
     this.observeShipPosition(context);
     this.sinceCommitMs += dtMs;
-    if (this.sinceCommitMs >= this.tunables.reactionTimeMs) {
+    // Aim intents track the target every tick when enabled: a target change
+    // that waits out the human reaction window leaves the guns pointing where
+    // the previous target was (AH-0MX8QSRT8000GPL8). Non-aim intents keep the
+    // reaction cadence.
+    const aimResample =
+      this.tunables.aimTrackingEnabled === true && decision.aim === true;
+    if (aimResample || this.sinceCommitMs >= this.tunables.reactionTimeMs) {
       this.rearmAimErrorOnTargetChange(decision);
       this.committed = this.applyAimError(decision);
       this.sinceCommitMs = 0;
@@ -1357,6 +1402,7 @@ export class BotInputGovernor {
           // aim intents is the flip hold in `applyTurnHold`
           // (AH-0MWT4BBYO0085CN8 · RAC1).
           hysteresisRad: decision.aim === true ? 0 : this.tunables.turnHysteresisRad,
+          aimTracking: this.tunables.aimTrackingEnabled === true,
         },
       );
     }

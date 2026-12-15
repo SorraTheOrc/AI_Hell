@@ -123,7 +123,7 @@ upgrade onward (AH-0MVY0A23A009MRK3).
   helper and applies the hit through the shared damage seam in `CombatScene`, so
   the game and every gym (including `GymWeapons`, the scene that demonstrates
   it) run the identical beam. No `AoEDescriptor` is used.
-- `weaponLevels.ts` variables: **Fire rate** (`fireRate`, MVP), **Bullet size**
+- `weaponLevels.ts` variables: **Beats** (`fireRate`, MVP), **Bullet size**
   (`bulletSize`, MVP — beam thickness), **Beam Extent** (`bulletLifetime`) and
   **Aim accuracy** (`homing`, MVP — the `aimBias` blend). The **Max Hit Points**
   budget is retired: damage is fixed at 1.
@@ -183,7 +183,7 @@ field.
   `bounce` field on `WeaponDefinition`. No `AoEDescriptor`; the seam lives in
   shared core so game and gyms bounce identically.
 - `weaponLevels.ts` variables: **Bounce** (`bounce`, 0 → 4, k=0.13 — the
-  planned variable this weapon exercises), **Fire rate** (`fireRate`, MVP),
+  planned variable this weapon exercises), **Beats** (`fireRate`, MVP),
   **Bullet size** (`bulletSize`, MVP) and **Damage** (`damage`).
 
 **Balance / coverage:** Bank shots reward positioning and are hard to aim, so
@@ -246,7 +246,7 @@ legible and audible in flight and on contact, with no behaviour change.
 - `weaponLevels.ts` variables: **Split** (`splitCount`, base 0 → cap 3,
   k=0.20 — the planned variable this weapon exercises, growing the effective
   warhead count from the base 2 toward the cap — always divided **evenly**
-  around the full 360° circle with a constant +90° phase offset), **Fire rate** (`fireRate`,
+  around the full 360° circle with a constant +90° phase offset), **Beats** (`fireRate`,
   MVP) and **Damage** (`damage`).
 
 **Balance / coverage:** Spreads damage rather than concentrating it, so a
@@ -310,7 +310,7 @@ flash through the shared impact seam — with no behaviour change.
   `AoEDescriptor`. Living in shared core means `PlayScene` and every gym render
   and fire identical pods.
 - `weaponLevels.ts` variables: **Projectiles** (`projectileCount`, MVP; extra
-  pods beyond the base two, capped to keep the orbit legible), **Fire rate**
+  pods beyond the base two, capped to keep the orbit legible), **Beats**
   (`fireRate`, MVP), **Bullet size** (`bulletSize`, MVP) and **Homing**
   (`homing`, late-game curve of the pod shots).
 

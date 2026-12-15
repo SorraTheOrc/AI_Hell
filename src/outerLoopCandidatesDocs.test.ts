@@ -710,10 +710,15 @@ describe('The ring is specified as a playable mode in the GDD (AH-0MVUXCC5J0028O
     expect(spec).toMatch(/budget/i);
     expect(spec).toMatch(/beatable ceiling/i);
     expect(spec).toMatch(/\b9\b/);
-    // +15 % per point of aggression, ±10 % seeded jitter, 70 % attack chance.
+    // +15 % per point of aggression, ±10 % seeded jitter, 85 % attack chance
+    // (raised above the old 70 %; the frontier tick telegraphs the wave and
+    // scales it with the player's held hexes — AH-0MXCHSUB60010V8J).
     expect(spec).toMatch(/15\s*%/);
     expect(spec).toMatch(/±\s*10\s*%/);
-    expect(spec).toMatch(/70\s*%/);
+    expect(spec).toMatch(/85\s*%/);
+    expect(spec).not.toMatch(/70\s*%\s*attack chance/i);
+    expect(spec).toMatch(/telegraph/i);
+    expect(spec).toMatch(/heldHexes/);
     // Attack force 2 + the origin neighbour's aggression.
     expect(spec).toMatch(/force\s*\*{0,2}2\*{0,2}/i);
     expect(spec).toMatch(/neighbour'?s aggression/i);

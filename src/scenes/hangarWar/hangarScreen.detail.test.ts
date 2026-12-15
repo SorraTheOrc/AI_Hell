@@ -196,7 +196,12 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
   it('describes a weapon with its description, matchup, permanent level and equipped facts', () => {
     const payload = basePayload();
     payload.hangar.unlockedWeapons = ['spread', 'wave_laser', 'ricochet'];
-    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    // Equip the whole owned set: unequipped weapons are priced `BUILD` rows,
+    // while the equipped-side armoury facts belong to `LOADOUT` rows.
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread', 'wave_laser', 'ricochet'],
+      modifiers: [],
+    };
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
       targetHexId: 'hex-r1-2',
     });
@@ -218,12 +223,36 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     expect(strong.lines.join('\n')).toContain(
       `Matchup: ${HANGAR_STRONG_MARKER} EFFECTIVE`,
     );
-    expect(strong.lines.join('\n')).toContain('State: AVAILABLE');
+    expect(strong.lines.join('\n')).toContain('State: EQUIPPED');
 
     const neutral = buildHangarDetail(model, 'weapon:ricochet');
     expect(neutral.lines.join('\n')).toContain(
       `Matchup: ${HANGAR_NEUTRAL_MARKER} NEUTRAL`,
     );
+  });
+
+  it('describes a BUILD equip row with its bought level, price and state (AH-0MXB1JDJH006S9YM)', () => {
+    const payload = basePayload();
+    // Plan-owned but not fitted: the row lives in the right-hand BUILD list.
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.ownedPlans = { weapons: ['wave_laser'], powerUps: [] };
+    payload.hangar.weaponLevels = [{ id: 'wave_laser', level: 4 }];
+    payload.hangar.bankedMinerals = 1_000;
+    payload.hangar.bankedCores = 0;
+    const model = buildHangarScreenModel(payload);
+
+    const row = model.equipOptions.find((option) => option.id === 'wave_laser');
+    expect(row, 'the plan-owned unbuilt weapon is a BUILD row').toBeDefined();
+
+    const detail = buildHangarDetail(model, row!.key);
+    const text = detail.lines.join('\n');
+    expect(detail.heading).toBe('Wave Laser');
+    expect(text).toContain(entryFor('wave_laser').description);
+    // The same model field the row label uses, in the LOADOUT wording, so the
+    // panel can never disagree with the row it describes (AC2).
+    expect(detail.lines).toContain(`Permanent level 4/${MAX_PERMANENT_LEVEL}`);
+    expect(text).toContain(`Per-sortie price: ${row!.priceLabel}`);
+    expect(text).toContain('State: EQUIPPABLE');
   });
 
   it('adds the purchase-side next-level delta to a weapon unlock row', () => {
@@ -266,7 +295,7 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     payload.hangar.ownedModifiers = ['hardened_plating'];
     const model = buildHangarScreenModel(payload);
 
-    const detail = buildHangarDetail(model, 'modifier:hardened_plating');
+    const detail = buildHangarDetail(model, 'build:modifier:hardened_plating');
     const text = detail.lines.join('\n');
     expect(text).toContain(entryFor('hardened_plating').description);
     expect(text).toContain('Effect: +1 starting life');
@@ -297,7 +326,9 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     const payload = blockedPowerUpPayload();
     const model = buildHangarScreenModel(payload, wideCatalogue());
 
-    const blocked = model.powerUpOptions.find((option) => option.blocked);
+    const blocked = model.buildOptions.find(
+      (option) => option.kind === 'power-up' && option.option.blocked,
+    );
     expect(blocked, 'a blocked power-up row').toBeDefined();
     const detail = buildHangarDetail(model, blocked!.key);
     expect(detail.lines.join('\n')).toContain('State: BLOCKED (slots full)');
@@ -383,7 +414,7 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     const bulwark = entryFor('hull-2');
     if (bulwark.kind !== 'hull') throw new Error('hull-2 is not a hull');
 
-    const text = buildHangarDetail(model, 'hull:hull-2').lines.join('\n');
+    const text = buildHangarDetail(model, 'build:hull:hull-2').lines.join('\n');
     expect(text).toContain(`Defence ${bulwark.baseDefence}`);
     expect(text).toContain(`Lives ${bulwark.runStats.startingLives}`);
     expect(text).toContain(

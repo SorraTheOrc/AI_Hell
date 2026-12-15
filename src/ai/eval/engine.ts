@@ -25,6 +25,7 @@ import {
   type RecordingRun,
 } from '../../../scripts/recording.mjs';
 import type { BotPolicy } from '../framework/botBrain';
+import { summariseActivity, type ActivitySummary } from './activity';
 import { runArena } from './arena';
 import {
   abEvaluate,
@@ -84,6 +85,13 @@ export interface EvaluationRunConfig {
   readonly sampleEveryTicks?: number;
   readonly spawns?: Partial<ArenaSpawns>;
   readonly build?: EvalBuild;
+  /**
+   * Opt into the per-run bot-activity trace (AH-0MX8U1SF10071ZEF): each run's
+   * {@link SeedRunOutput.activity} then carries the sampled activity mix.
+   * Observation only — the run's telemetry is byte-identical with it on or
+   * off. Omitted → no trace, no per-tick work and the historic output shape.
+   */
+  readonly measureActivity?: boolean;
   /** Explicit campaign level (1–10); forwarded to the arena (per-level mode). */
   readonly level?: number;
   /** Level-scaling curves for per-level mode; `false` → level-1 baseline. */
@@ -115,6 +123,12 @@ export interface SeedRunOutput {
   readonly run: RecordingRun;
   readonly point: MetricPoint;
   readonly report: RunReport;
+  /**
+   * The run's activity mix, present only when
+   * {@link EvaluationRunConfig.measureActivity} is `true`
+   * (AH-0MX8U1SF10071ZEF).
+   */
+  readonly activity?: ActivitySummary;
 }
 
 /** The result of a single-policy evaluation. */
@@ -453,10 +467,25 @@ function runSeed(
     forceFields: config.forceFields,
     eliteWaveChance: config.eliteWaveChance,
     campaign: config.campaign,
+    ...(config.measureActivity === true ? { measureActivity: true } : {}),
   });
   const run = recordingRunFromRecords(arena.records, 0);
   const analysis = analyseRecording(run);
   const point = extractMetricPoint(run, analysis);
   const report = buildRunReport(seed, arena.records, point, analysis);
-  return { seed, records: arena.records, run, point, report };
+  return {
+    seed,
+    records: arena.records,
+    run,
+    point,
+    report,
+    ...(config.measureActivity === true
+      ? {
+          activity: summariseActivity(
+            arena.activitySamples ?? [],
+            config.dt ?? 1 / 60,
+          ),
+        }
+      : {}),
+  };
 }

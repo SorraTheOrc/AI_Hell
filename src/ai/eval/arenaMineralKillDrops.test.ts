@@ -24,6 +24,20 @@ import type { TelemetryRecord } from './types';
 
 const BUILD = { appVersion: 'arena-mineral-kill-drops', commit: 'test' };
 
+/**
+ * Per-test timing budget for the long integrated run below
+ * (AH-0MXHV4JAB004G48D, following AH-0MXHLKWLI007VJ9G).
+ *
+ * The seeded-field test simulates 6,000 real arena ticks so the legacy ladder
+ * drains its whole reservoir — seconds of simulation, not milliseconds — and
+ * Vitest's 5 s default therefore converted shared-host contention into a red
+ * full-suite gate with no assertion failure (`Test timed out in 5000ms`). The
+ * budget is a load-robust bound, not a wall-clock claim, and matches the 120 s
+ * campaign budget in `engine.test.ts` (AH-0MXHLKWLI007VJ9G); the pure payout
+ * tests and the short integrated runs in this file keep the tight default.
+ */
+const LONG_RUN_TIMEOUT_MS = 120_000;
+
 /** A one-wave, non-firing level definition: one scout, so exactly one kill. */
 const ONE_SCOUT_LEVEL: LevelDefinition = {
   level: 1,
@@ -243,7 +257,7 @@ describe('real-supply mode mineral supply (AH-0MWT5CRJ600382MS)', () => {
 });
 
 describe('seeded skirmish mineral field is unchanged (AH-0MWT5CRJ600382MS)', () => {
-  it('still opens with its fixed seeded field and its hard 18-point cap', () => {
+  it('still opens with its fixed seeded field and its hard 18-point cap', { timeout: LONG_RUN_TIMEOUT_MS }, () => {
     const result = runArena(createLegacyBotPolicy(), {
       seed: 11,
       // Long enough for the legacy ladder to drain the whole reservoir and for

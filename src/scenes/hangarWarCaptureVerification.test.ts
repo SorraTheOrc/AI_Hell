@@ -25,7 +25,21 @@
  * fails here.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * Explicit timing budget for this file (AH-0MXIKST2H00792FY).
+ *
+ * Every test here boots a real Phaser game through `gameHarness` and wins the
+ * shipped `hex-r1-3` deployment through the mini-boss victory harness, i.e.
+ * seconds of scene-graph boot plus simulated stepping rather than
+ * milliseconds — the same shape as `hangarWarTraversal.integration.test.ts`
+ * (AH-0MWMNFAHM006UOYF). With no budget declared it was killed at Vitest's 5 s
+ * default under full-suite parallel load with no assertion failure, so the
+ * budget is a load-robust bound: it stops a slow-but-correct run being reported
+ * as a hang and never relaxes the player-visible assertions.
+ */
+vi.setConfig({ testTimeout: 120000 });
 
 import {
   DEFAULT_FRONTIER_TUNING,
@@ -64,6 +78,7 @@ import { MenuScene } from './MenuScene';
 import { PlayScene } from './PlayScene';
 import { buildHangarDeployment } from './hangarWar/hangarDeployment';
 import {
+  buildHangarBuildOptions,
   buildHangarUnlockRows,
   buildHangarWeaponOptions,
   toggleHangarWeapon,
@@ -185,12 +200,19 @@ describe('hex-r1-3 end-to-end capture verification (AH-0MWWI3P85002GO2G)', () =>
       HANGAR_CATALOGUE.find((entry) => entry.id === GRANTED_WEAPON)!,
     )).toBe(true);
 
-    const option = buildHangarWeaponOptions(stored).find(
-      (entry) => entry.id === GRANTED_WEAPON,
+    // The granted weapon is owned but not yet equipped, so it is a `BUILD`
+    // row (AH-0MXB2BX8G005MFCC AC1); the free `LOADOUT` toggle is where an
+    // equipped weapon lives.
+    expect(
+      buildHangarWeaponOptions(stored).some(
+        (entry) => entry.id === GRANTED_WEAPON,
+      ),
+    ).toBe(false);
+    const option = buildHangarBuildOptions(stored).find(
+      (entry) => entry.kind === 'weapon' && entry.id === GRANTED_WEAPON,
     );
-    expect(option, `a weapon option for ${GRANTED_WEAPON}`).toBeDefined();
+    expect(option, `a build row for ${GRANTED_WEAPON}`).toBeDefined();
     expect(option!.name.trim().length).toBeGreaterThan(0);
-    expect(option!.actionable).toBe(true);
   });
 
   it('equips rapid and it survives resolveActiveLoadout', async () => {

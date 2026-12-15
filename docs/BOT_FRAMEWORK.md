@@ -171,6 +171,12 @@ Defaults live in `BOT_COMMITMENT_TUNABLES`:
 `challengerPersistenceSeconds` defaults to `0` (switch as soon as the hold and
 margin are satisfied); raise it to debounce a one-tick utility spike.
 
+One extra release rule, for the **idle** fallback only: an `idle` candidate
+(the `reposition` sweep band) is never *soaked* — a real contender takes over
+on the tick it appears, ignoring the minimum hold, the switch margin and the
+persistence window. The hold rules exist to protect a *course*, and "drift
+with no purpose" is not one (AH-0MX8U1T4T006UYOG · AC1).
+
 ## 5. Brain / policy
 
 `BotBrain` implements the framework's policy seam:
@@ -303,7 +309,7 @@ lower-priority target can never outrank a higher-priority one):
 | power-ups | `collect-powerup` | `collect` |
 | enemies | `engage-enemy` | `engage` |
 | asteroids | `engage-asteroid` | `engage` |
-| reposition | `reposition` | `reposition` |
+| reposition (sweep) | `reposition` | `reposition` |
 
 The `engage-boss` band (AH-0MVBMESIE003YQ68 · AC2) sits directly below
 `secure-life` and above every collection band. It is only valid while a live
@@ -321,6 +327,24 @@ releases immediately when the threat clears; collection/engagement goals are
 released when their target type is gone. The hysteresis (hold, margin,
 challenger persistence) is the framework's commitment mechanism from
 [section 4](#4-commitment--hysteresis).
+
+#### Never idle while a target is actionable (AH-0MX8U1T4T006UYOG)
+
+The `reposition` band is the **sweep** fallback and is only **valid** while
+nothing is actionable — no live enemy, live asteroid, mineral or power-up on
+screen (`hasActionableTarget`, the derived-world form of the activity
+harness's reachability predicate). The moment any of those exists the idle
+band is invalid (and achieved), so the commitment releases it on that tick and
+the bot commits to an active goal instead. The guarantee is structural, not a
+utility accident: raising `repositionBase` above every band still cannot
+resurrect idling (AC1). A committed idle goal is also never *soaked* —
+`primaryMinHoldSeconds`/`secondaryMinHoldSeconds` protect a course, and "drift
+with no purpose" is not one, so a target takes over immediately rather than
+after the hold.
+
+The reachability predicate is deliberately the same shape as the measured
+`idleWhileActionableTicks` (`src/ai/eval/activity.ts`), so the invariant and
+the behaviour cannot drift apart.
 
 The `secure-life` band sits directly below survival and above minerals: while
 the ship is below its life cap and a live **Extra Life** drop is on screen,
@@ -394,6 +418,55 @@ bot-tuning gym: `layeringEnabled`, `primaryMinHoldSeconds`,
 `layeringEnabled` restores the flat single-layer selection, which is the
 purposefulness **baseline** the AC5 metric compares against.
 
+#### Measured campaign effect (AH-0MWXMI93200916Z7 · AC1/AC5/AC6)
+
+The payoff and urgency change is measured on the **same seeded campaign runs**
+as the collection figures, with one harness and two arms: the pre-change arm
+flies the same code with the two documented kill switches zeroed
+(`opportunisticProximityWeight = 0`, `enemyThreatPressureWeight = 0`), and the
+shipped arm flies the compiled defaults. Both arms use the shipped full
+campaign, seeds 1–3, 18 000 ticks (five simulated minutes), and the same
+traces for the counters:
+
+```bash
+node scripts/bot-churn.mjs --pre-change --out eval-output/churn-baseline
+node scripts/bot-churn.mjs --out eval-output/churn-candidate
+node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.json
+```
+
+The last command exits non-zero when any of the AC6 counters regresses against
+the baseline arm. The counters are the folds documented in §9.12 and in
+`src/ai/eval/botChurn.ts`; `minerals`/`mineralsPerMinute` use the balance
+report's **gross collected** definitions (`mineralsCollected`), which is why
+they differ from the single-run report's peak-hold "Minerals / min".
+
+| Figure (mean per deployment) | Pre-change arm | Shipped arm |
+|---|---|---|
+| Power-ups collected | 23.33 | **23.67** |
+| Enemies destroyed | 236.33 | 234.33 |
+| Avoidable hits | 0 | 0 |
+| Minerals collected | 252.33 | **404.67** |
+| Minerals / minute | 50.47 | **80.94** |
+| Goal-switch rate (per s) | 0.1545 | **0.0711** |
+| Mean committed hold (s) | 6.34 | **13.80** |
+| Turn duty cycle | 0.6373 | 0.6433 |
+| Turn flips | 23.33 | 19.33 |
+| Turn reversals | 150.00 | 153.33 |
+| Forward toggles | 734.67 | 747.00 |
+| Reverse presses | 0 | 0 |
+
+The **purposefulness** result is a strict improvement on every seed (switch
+rate 0.153–0.157 → 0.057–0.087; mean hold 6.25–6.38 s → 11.11–16.67 s): the bot
+holds a course far longer than before. The turn-churn counters move by ≤2.2 %
+and not in the same direction on every seed — reversals change by +33 / −3 /
+−20 across seeds 1–3, forward toggles by −51 / −22 / +110 — which is the same
+order as the cross-seed spread of a chaotic campaign, not the directional
+thrash the producer rejected. The AC6 guard therefore compares the
+purposefulness counters strictly and allows a 5 % relative rise on the turn
+counters (`CHURN_TURN_COUNTER_TOLERANCE` in `src/ai/eval/botChurn.ts`); the raw
+turn-press count is reported but not compared, per the producer's re-baseline
+on the oscillation counters.
+
 ### 9.2 Behaviours
 
 - **`collect`** (mineral/power-up/secure-life): approach and scoop, braking
@@ -419,7 +492,16 @@ purposefulness **baseline** the AC5 metric compares against.
 - **`evade`**: head away from the weighted centroid of the shots that
   threaten the ship (predictive path-around, AC2), not merely direction
   rejection.
-- **`reposition`**: drift back toward the playfield centre when idle.
+- **`reposition`** (the **sweep** fallback): while nothing is actionable the
+  ship patrols an orbit around the playfield centre — `patrolRadius` (px) wide,
+  advancing at `patrolAngularSpeed` (rad/s) — steering at the moving orbit
+  point through the usual safety fan, so it never freezes with a zero intent
+  (AH-0MX8U1T4T006UYOG · AC2). `repositionRadius` is the arrival tolerance: the
+  ship stops thrusting inside it instead of micro-positioning onto the exact
+  orbit point (AH-0MWJ1680Z001QYV2 audit rejection). There is no idle branch:
+  when the ship is already on the orbit point it follows the orbit's tangent.
+  The goal is only valid while nothing is actionable
+  ([section 9.1](#91-goals-and-priorities)).
 
 ### 9.3 Survival is a hard constraint (AC4)
 
@@ -1217,9 +1299,558 @@ The 2026-11-25 fix is now the **opt-in** `fireDisciplineEnabled` field:
   reports `true` when the reach is unknown so an older snapshot or fixture can
   never be silently silenced.
 
+### 9.15 Measure bot activity and idle share (AH-0MX8U1SF10071ZEF)
+
+> "The AI bot is spending a lot of time doing nothing, not collecting
+> minerals, not collecting pickups, not shooting enemies." — seed, producer
+
+Survival, minerals, power-ups, kills, hit rate and shots-at-nothing were all
+measured, but never "was the bot doing anything useful this tick?". The
+activity measurement turns that complaint into a number: every decision tick
+is classified into one activity bucket, and the run reports the idle share and
+the longest idle streaks beside it.
+
+**Measurement only.** The trace is an observation seam on the headless arena
+(`measureActivity`) and the engine (`runEvaluation({ measureActivity: true })`).
+It changes no position, draw, decision or telemetry record, it is off by
+default, and it is a pure fold of the trace (`src/ai/eval/activity.ts`), so the
+same seed produces a byte-identical report.
+
+**The trace.** One {@link ActivitySample} per decision tick carries:
+
+- the committed goal id (`BotBrain.committedGoalId`);
+- the resulting intent's **drive** flag (forward or reverse thrust), its
+  **hold-station** flag (aim on a target while not driving) and whether it is
+  the all-false **idle intent**;
+- whether an actionable target (a live enemy, asteroid, mineral or power-up)
+  was reachable.
+
+**Idle.** A tick is idle when the committed goal is the idle fallback
+(`reposition`) or the intent is the all-false idle intent. The hold-station
+posture that aims and fires from a standstill (§9.13) is **active**: it is
+"shooting at enemies". The playfield is a closed torus, so any live body is
+reachable given the run's time; an **empty screen** — between waves, during a
+spawn — is the only window in which none of the three activities is possible.
+That is exactly what `idleWhileActionableTicks` separates out: idle ticks that
+happened while a target *was* there to act on.
+
+**Activity buckets.** `ACTIVITY_KINDS` fixes the report order and the shares
+sum to ~1: `collect-mineral`, `collect-power-up` (which includes the Extra
+Life `secure-life` goal), `engage-enemy`, `engage-boss`, `engage-asteroid`,
+`survive-evade`, `reposition` (the idle centre-drift fallback), `patrol` (the
+lifecycle spawn-region posture, an active bucket — [section
+9.18](#918-no-dead-time-between-waves-and-during-spawns-ah-0mx8u1uha008y0oq))
+and `other` (uncommitted or unknown goal ids). The summary also reports `ticks`, `idleTicks`, `idleShare`,
+`holdStationTicks`, the raw `counts`, and `longestIdleStreakSeconds` /
+`longestIdleWhileActionableStreakSeconds` computed from the **injected**
+tick duration.
+
+**The recorded baseline.** `src/ai/eval/activity.baseline.json` pins the
+shipped **compiled-default** competent brain (`createCompetentBotBrain()` —
+deliberately not the live designer preset, so editing a preset cannot silently
+redefine the baseline) on the seeded skirmish over the documented matrix:
+**seeds 1/7/42 × 1 800 ticks at 60 Hz**, default mineral/power-up/enemy/
+asteroid density. The fixture is reproduced exactly by
+`src/ai/eval/activity.test.ts`:
+
+| matrix | collect mineral | collect power-up | engage enemy | evade | idle | hold-station ticks |
+|--------|-----------------|------------------|--------------|-------|------|--------------------|
+| seed 1 | 73.44 % | 0 % | 26.39 % | 0.17 % | 0 % | 154 |
+| seed 7 | 44.50 % | 0 % | 51.67 % | 3.83 % | 0 % | 76 |
+| seed 42 | 26.06 % | 0 % | 64.17 % | 9.78 % | 0 % | 42 |
+| **pooled** | **48.00 %** | **0 %** | **47.41 %** | **4.59 %** | **0 %** | **272** |
+
+The recorded observation is that the shipped bot is engaged on every sampled
+tick of this matrix — `idleTicks`, `idleShare` and `idleWhileActionableTicks`
+are all `0`, and the pooled `longestIdleStreakSeconds` is `0`. The value of the
+baseline is as a **before/after reference**: the later invariant and its
+regression guard compare against these numbers, so a change that introduces an
+idle posture fails on the metric rather than on a reviewer's memory.
+
+**The invariant (AH-0MX8U1T4T006UYOG).** The baseline is now a pass/fail
+guard rather than an observation: `idleWhileActionableTicks` must be `0` on
+every documented seed, and the longest idle-while-actionable streak must stay
+inside the documented reaction window (`IDLE_REACTION_WINDOW_SECONDS`, 0.25 s
+— one human reaction). The sweep fallback (`reposition`) is only valid while
+nothing is actionable ([section 9.1](#91-goals-and-priorities)) and patrols
+instead of returning a zero intent ([section 9.2](#92-behaviours)), so idle
+time on this matrix can only be a *committed* idle posture, which no longer
+exists while a target is reachable. A test in `activity.test.ts` asserts both
+on the shipped matrix.
+
+### 9.17 Shoot at enemies: engagement posture and aim (AH-0MX8U1TT60084LW7)
+
+> "The AI bot is spending a lot of time doing nothing, not collecting
+> minerals, not collecting pickups, not shooting enemies." — seed, producer
+
+The third activity from the parent plan is the one the producer named last:
+**shooting at enemies**. The trigger was never missing — the demo bot fires on
+the same automatic beat a player holding the trigger gets
+([section 9.14](#914-fire-discipline-a-tunable-shipped-off-fire-like-a-player-ah-0mx5dhsyb004zyxr))
+— so "not shooting" is a **posture** problem. The weapon fires along the hull
+heading, and the heading follows the committed goal's objective, so the nose is
+only on an enemy while the bot is *engaged*: the `engage` behaviour holds the
+aim axis, while a collection run or the sweep points the nose at the pickup or
+the orbit and the shots go along the travel bearing.
+
+**The standing engagement posture.** Engagement is the standing posture
+whenever enemies are reachable: while at least one enemy is on screen and no
+collection diversion clears `diversionThreshold`
+([section 9.1](#91-goals-and-priorities)) the committed goal is a combat band
+(`engage-enemy`, or `engage-boss`/`engage-asteroid` when those are the valid
+combat band) and `engage` holds the firing line on the enemy. The priority
+order is untouched — a diversification that genuinely pays still wins — this
+feature fixes the posture *when engagement wins*.
+
+**Nearest hittable, not merely nearest.** The target choice now screens the
+candidate set with the **one** fire-solution solve the hold-station posture
+already used (`resolveFireSolution` — no second targeting rule) and only
+engages a target the ship can actually hit from where it is:
+
+- **reach-aware** — a candidate beyond the live weapon's reach (`weaponRange`
+  from the snapshot, AH-0MWPOET5A002IPTP) is not engaged while another
+  candidate is hittable;
+- **seam-aware** — the solve runs on the torus, so a target across an edge is
+  judged on the route the shot would fly;
+- **aim-aware** — a target whose solved lead does not fit the turn-plus-flight
+  horizon is not engaged either.
+
+Among hittable candidates the ordering is the ordinary weighted proximity
+choice, refined by the hold-station **line-of-fire preference** (the shot that
+sweeps more bodies, RAC4,
+[section 9.13](#913-hold-station-posture-stay-still-and-shoot-ah-0mww2pfu8001j0pm))
+when `holdFireEnabled` is on. With no hittable candidate the weighted choice
+stands and the ship closes the distance. The rule is the
+`engagementPostureEnabled` toggle (on the gym surface). Like the hold-station
+posture it ships **off in the compiled factory defaults** — so the
+ring-timing, activity and aim-accuracy fixtures that fly the compiled brain
+stay byte-identical — and **on in the shipped `Default` preset**, which is what
+`PlayScene`, the promo capture and every gym fly. Off reproduces the pre-change
+weighted target choice exactly and is the control arm the engagement baseline
+was recorded from.
+
+**Measuring "the nose is on an enemy".** The activity harness
+([section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
+says *which* activity the bot is in; it cannot see whether the weapon line is
+actually on a body. `src/ai/eval/engagement.ts` folds the arena's opt-in
+engagement trace into that number on the documented aim-accuracy matrix
+(5 movement classes × seeds 1/7/42, 1 800 ticks at 60 Hz), reusing the shared
+`hasFireLine` predicate:
+
+- **combat tick** — a decision tick on which an enemy was reachable (every tick
+  of a duel matrix);
+- **engaged tick** — a combat tick committed to a combat band, with the aim
+  axis held **and** the resolved firing line meeting an enemy inside the
+  weapon's reach (the "shooting at enemies" tick);
+- **engaged share** — `engagedTicks / combatTicks`;
+- **aimed share** — combat ticks whose intent held the aim axis;
+- plus the accuracy harness's own `shotsFired` / `shotsHit` / `hitRate` and
+  `shotsAtNothing`, so a posture change cannot appear to improve by missing;
+- plus `holdStationTicks` / `holdStationEngagedTicks` — the stay-still-and-shoot
+  posture is **shooting**, never idle (AC4, [section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef)).
+
+The trace is observation only: it is off by default, is never handed back to
+the brain, and leaves the run's telemetry byte-identical.
+
+**The recorded baseline.** `src/ai/eval/engagement.baseline.json` pins the
+**pre-change posture** (`preFixEngagement`, i.e.
+`engagementPostureEnabled: false`) on the matrix; `engagement.test.ts`
+reproduces it exactly, so later features cannot redefine "baseline":
+
+| matrix | engaged share | aimed share | hit rate | shots at nothing | hold-station ticks (engaged) |
+|--------|---------------|-------------|----------|------------------|------------------------------|
+| chaser | 50.35 % | 100 % | 37.33 % | 13 | 5 167 (2 591) |
+| diver | 58.22 % | 100 % | 43.44 % | 8 | 4 619 (2 440) |
+| patroller | 49.96 % | 100 % | 35.48 % | 19 | 4 887 (2 495) |
+| formation | 67.81 % | 100 % | 76.67 % | 81 | 3 683 (3 040) |
+| roamer | 61.48 % | 100 % | 64.76 % | 87 | 2 829 (2 181) |
+| **pooled** | **57.57 %** | **100 %** | **51.26 %** | **208** | **21 185 (12 747)** |
+
+**Root-cause reading of the numbers.** On this matrix the aim axis is held on
+**every** combat tick (`aimedShare` = 100 %): the bot is engaged, not pudding
+about. The 42.4 % of combat ticks that are not *engaged* ticks are the honest
+turn-and-lead transient — the shared fire line is judged on the hull's
+**resolved** facing against the body's **current** position, so while the nose
+is still rotating onto the solved lead point (or while the shot is led ahead of
+a crossing body) the current line does not sweep the current position. That is
+also the number the pose cannot fake: a regression that lets the nose drift off
+a reachable enemy, or that drops out of the combat band, lowers the engaged
+share. Off the duel matrix (the seeded skirmish,
+[section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
+the pre-change nose was on a mineral for 48.00 % of sampled ticks — the
+documented, payoff-gated combination of minerals > enemies — and the engaged
+ticks were 47.41 % of the run.
+
+**The guard (AC3).** `engagement.test.ts` asserts, per class and pooled, that
+the shipped posture never falls below the baseline floor: engaged share and
+aimed share do not fall, `shotsAtNothing` does not rise, and `hitRate` does not
+regress — neither against the engagement fixture nor against the recorded
+aim-accuracy baseline (`aimAccuracy.baseline.json`, pooled hit rate 0.5099).
+The shipped posture measures **57.57 % engaged / 100 % aimed / 0.5126 hit rate
+/ 208 shots at nothing** — a **hold** on every guarded number, because the
+duel matrix fields one archetype at a time (the weighted choice is already the
+nearest, and both bodies are hittable), so the hittability screen can only
+replace an unhittable pick with a hittable one. The posture's effect is pinned
+where it bites, at the behaviour seam: a nearer target whose solved lead
+misses the horizon is passed over for a farther one it can hit, a target beyond
+the live weapon reach is passed over, and the pre-change arm still chases both.
+
+**Where it lives.** `engagementPostureEnabled` in
+`COMPETENT_BOT_TUNABLES` (toggle in `BOT_TUNING_TOGGLES`, factory default
+off, authored `true` in the shipped `Default` preset, exactly like
+`holdFireEnabled`), consumed by the shared
+`src/ai/framework/competent/behaviours.ts` `engage` behaviour — so
+`PlayScene`, the promo capture and every gym fly the one rule (gym↔game
+parity, [section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)).
+
+> **Audit rejection (AH-0MX8QSRT8000GPL8).** The numbers above are the
+> **compiled-default** posture on the **duel** matrix; the producer watched the
+> **shipped preset** on the **skirmish**, which is not the same configuration.
+> On the shipped preset the bot held `engage-enemy` with `aim` set on ~99 % of
+> ticks while its firing line met an enemy on only ~6 % of them. The posture was
+> right; the safety fan re-pointed the nose — and with it the fixed-forward guns
+> — away from the target. See
+> [section 9.20](#920-how-the-bot-makes-its-decisions-pseudocode) for the
+> pipeline and [section 9.21](#921-the-firing-axis-is-authoritative-ah-0mx8qsrt8000gpl8)
+> for the fix and the shipped-configuration measurement.
+
+### 9.18 No dead time between waves and during spawns (AH-0MX8U1UHA008Y0OQ)
+
+> "The AI bot is spending a lot of time doing nothing, not collecting
+> minerals, not collecting pickups, not shooting enemies." — seed, producer
+
+The activity measurement ([section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
+made the empty screen explicit: between waves, during the wave/level
+transition pause and while a wave's enemies are still growing in the wormhole
+none of the three activities is possible, so the idle fallback is the only
+posture left. On the old centre drift that was several seconds of visible dead
+time per wave. This section defines what the bot does instead.
+
+**The lifecycle posture, in precedence order.** While no enemy, mineral or
+power-up is actionable, `resolveLifecyclePosture` in
+`src/ai/framework/competent/goals.ts` states the posture once:
+
+1. **Leftover sweep** — a leftover mineral or power-up is still on the field,
+   so the ordinary collection goals own the tick: the bot flies to the nearest
+   leftover *wherever it is*. Nothing new is needed for this step; it is the
+   documented collection priority doing its job, and it outranks both fallbacks
+   structurally (they are only valid while nothing is actionable).
+2. **Spawn-region patrol** (`patrol`) — the screen is empty and the snapshot
+   reports a **lifecycle gap**, so the bot sweeps around the *next spawn
+   region* instead of the centre. The region is the quadrant centre with the
+   greatest clearance from the ship (`farthestSpawnRegion` in
+   `src/ai/framework/worldModel.ts`), which mirrors the scene's own portal
+   rule: `placeWavePortal` opens each wave's wormhole at the in-bounds point
+   with the maximum clearance from the ship and its projected trajectory. As
+   the ship crosses the halfway line the estimated region flips, so the patrol
+   keeps covering the arena rather than parking in a corner. It reuses the
+   existing sweep knobs (`patrolRadius`, `patrolAngularSpeed`,
+   `repositionRadius`) — no new slider — and the same hazard-aware `planSteering`
+   fan as every other course, and it advances its orbit phase by
+   `patrolAngularSpeed · dt`, so it is deterministic (the seeded governor
+   jitter is the only randomness, exactly as before).
+3. **Centre drift** (`reposition`) — neither applies (a source that reports no
+   wave at all, e.g. the headless skirmish), so the pre-change patrol around
+   the playfield centre stands, unchanged.
+
+The two fallbacks are **mutually exclusive goals** (`patrol` and `reposition`,
+both on the `repositionBase` band and both flagged `idle`), so the precedence
+cannot drift from the documentation: `reposition` is valid only for posture
+`drift` and `patrol` only for `patrol`. The commitment treats both as the idle
+band, so any real objective releases them on the tick it appears — the
+never-idle guarantee of [section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef)
+is untouched.
+
+**Snapshot data only.** The lifecycle phase is derived, never reached for:
+`BotWorld.lifecycle` (`resolveLifecycleState`) is a pure function of the
+snapshot's `wave` — `wave.active` (is the timed wave running?), `wave
+.timeRemaining` and `wave.spawning` (are the wave's enemies still emerging?).
+`wave.spawning` is an **additive optional** snapshot field that `PlayScene` and
+`GymLevel` fill from the live spawn animation (`isSpawning`) in
+`getWaveState()`, so the AI layer never reads a scene field. A source that
+omits it behaves exactly as before.
+
+**Which windows are gaps.** No wave reported (`wave === null`, the seeded
+skirmish) is not a gap — the centre drift stays. A stopped clock (inter-wave,
+the wave/level transition pause) is a gap. A running clock with `spawning:
+true` is a gap too: the wave exists but its enemies are not on the field yet,
+which is the wormhole spawn window.
+
+**Idle vs active in the metric.** `patrol` is its own activity bucket
+(`ACTIVITY_KINDS`) and is **not** idle: it is purposeful motion on an empty
+screen. Only `reposition` (the centre drift) is idle. That makes the
+inter-wave window measurable instead of a matter of opinion.
+
+**The documented inter-wave scenario (AC3).** `INTER_WAVE_SCENARIO` in
+`src/ai/eval/activity.ts` is an **empty field** (no enemy, asteroid, mineral or
+power-up) with the **wave clock stopped**, over the documented seed list,
+600 ticks (ten simulated seconds — several times the shipped 1.5 s transition
+pause) at 60 Hz. `runInterWaveActivity()` flies the shipped posture; the
+control arm (`runInterWaveActivity({ lifecyclePatrol: false })`) flies the
+compiled default. The measured result (reproduced by `activity.test.ts`):
+
+| arm | idle ticks | idle share | longest idle streak | patrol ticks |
+|-----|-----------|-----------|---------------------|--------------|
+| shipped (`patrol`) | **0** | **0** | **0 s** | every tick |
+| control (centre drift) | every tick | 100 % | the whole gap | 0 |
+
+So the documented inter-wave scenario has **zero idle ticks** and the longest
+idle streak (0 s) is inside the documented reaction window
+(`IDLE_REACTION_WINDOW_SECONDS`, 0.25 s) — the dead time the producer saw is
+the gap between those two rows.
+
+**Every other scenario stays byte-identical (AC3).** The toggle ships **off in
+the compiled factory defaults**, so every pre-change measurement (the activity
+baseline, aim-accuracy, engagement, oscillation and gym-parity fixtures) flies
+the pre-change posture unchanged; the seeded skirmish reports no wave at all,
+so even the shipped arm's telemetry is byte-identical with the posture on and
+off (asserted in `activity.test.ts`).
+
+**The documented exceptions are untouched (AC4).** The patrol only **steers**:
+it never sets `aim`, never carries a target id and never asks to fire, so the
+run-end fire suppression (`playerFireSuppressed`, `VICTORY_TRANSITION_HOLD_MS`)
+and the wave/level transition hold keep exactly their behaviour. The
+transition pause is the one window where the bot is explicitly in full control,
+so patrolling through it is the intended posture, not a fight with the pause.
+
+**Where it lives.** `lifecyclePatrolEnabled` in `COMPETENT_BOT_TUNABLES`
+(toggle in `BOT_TUNING_TOGGLES`, factory default `false`, authored `true` in
+the shipped `Default` preset), consumed by the shared competent core
+(`goals.ts` posture + fallback goals, `behaviours.ts` orbit sweep,
+`worldModel.ts` lifecycle state and spawn-region estimate). `PlayScene`, the
+promo capture and the bot-tuning gym therefore fly the one rule (gym↔game
+parity, [section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)); the toggle is
+the designer-facing knob, and off reproduces the pre-change centre drift
+exactly.
+
+### 9.19 Activity model and the activity invariant guard (AH-0MX8U1V56001IOD6)
+
+The activity measurement ([section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef)),
+the standing engagement posture ([section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7))
+and the lifecycle posture ([section 9.18](#918-no-dead-time-between-waves-and-during-spawns-ah-0mx8u1uha008y0oq))
+add up to one model. This section states it once and names the guard that keeps
+it from silently regressing.
+
+**The three purposeful activities.** Every decision tick should be doing one
+of: **collecting minerals**, **collecting pickups** (power-ups, including the
+Extra Life `secure-life` goal) or **shooting at enemies** (the `engage-enemy`,
+`engage-boss` and `engage-asteroid` combat bands). Evading (`survive`) is the
+hard-constraint survival posture rather than a fourth objective, and the
+lifecycle patrol (`patrol`) is the purposeful posture for an empty screen. A
+tick is **idle** when the committed goal is the centre-drift fallback
+(`reposition`) or the resulting intent is the all-false idle intent — never
+because the hold still or the nose is off the travel bearing.
+
+**Hold-station is shooting, not idling.** A tick that aims and fires from a
+standstill (`aim` held, no forward or reverse thrust) is an active engagement
+([section 9.13](#913-hold-station-posture-stay-still-and-shoot-ah-0mww2pfu8001j0pm)),
+so the idle definition excludes it. Likewise the lifecycle patrol is an active
+bucket: on an empty screen it closes on the next spawn region instead of
+drifting at the centre. Only the centre drift is idle.
+
+**The tuning surface.** The model's knobs are all live in the bot-tuning gym
+([section 12](#12-tuning-the-bot-live-the-bot-tuning-gym)): `patrolRadius` /
+`patrolAngularSpeed` (the sweep), `lifecyclePatrolEnabled` (the lifecycle
+posture), `engagementPostureEnabled` (the standing engagement posture) and the
+hold-station `holdFireEnabled` / `holdFireHorizonSeconds` /
+`holdFireLineRadiusPx`. Moving one rebuilds the live brain; off restores the
+pre-change posture exactly.
+
+**The regression guard.** `src/ai/eval/activityGuard.ts`, exercised by
+`src/ai/eval/activityGuard.test.ts`, folds the **existing** deterministic
+harness reports into pass/fail. It adds no scenario sweep: it reuses the
+seeded skirmish (seeds 1/7/42 × 1 800 ticks, `runActivity`), the documented
+inter-wave scenario (`runInterWaveActivity`) and the aim-accuracy matrix
+(5 classes × seeds 1/7/42, `runEngagement`). Four families are guarded, each
+with a stated tolerance beside the recorded baseline:
+
+- **Never idle while actionable** — `idleWhileActionableTicks` must be `0` on
+every documented seed. This is a hard invariant with no tolerance.
+- **No dead time on an empty screen** — the shipped inter-wave run's idle
+share must stay at or below `NOTHING_ACTIONABLE_IDLE_SHARE_MAX` (2.5 %,
+derived as one `IDLE_REACTION_WINDOW_SECONDS` across the ten-second gap, never
+copied from a run) and its longest idle streak inside
+`IDLE_REACTION_WINDOW_SECONDS` (0.25 s).
+- **The engaged share floor** — the shipped posture's engaged share of combat
+ticks may not fall more than `ENGAGED_SHARE_TOLERANCE` (1 percentage point)
+below the recorded pre-change floor (`engagement.baseline.json`), per class and
+seed and pooled.
+- **No aim-accuracy regression** — `hitRate` may not fall more than
+`HIT_RATE_TOLERANCE` (1 percentage point) below either the engagement baseline
+or the recorded aim-accuracy baseline (`aimAccuracy.baseline.json`), and
+`shotsAtNothing` may not rise above `SHOTS_AT_NOTHING_TOLERANCE_RATIO` (10 %)
+over the recorded count.
+
+A failure names the scenario, the movement class (where it applies), the seed
+(or `pooled`), the metric and the measured value, so a regression is
+diagnosable from the message alone. The guard is a pure function of the
+reports and their pinned baselines — no wall clock, no random source — so the
+same seed reproduces the same verdict.
+
+**Parity.** The activities, the idle definition and the lifecycle posture live
+once in the shared competent core (`src/ai/framework/competent/goals.ts`,
+`behaviours.ts`, `worldModel.ts`), which `PlayScene`, the promo capture and
+every gym fly; the guard reads the shared harness. `docs/GYM_PARITY.md` records
+the inherited, no-divergence position for the bot-tuning gym.
+
+### 9.20 How the bot makes its decisions (pseudocode)
+
+> "Explain, in pseudocode, how the bot makes its decisions. Let's see if we can
+> work out what is going on and fix this properly." — audit rejection,
+> AH-0MX8QSRT8000GPL8
+
+The short answer to "why is the bot not shooting at enemies?" was that it
+**was** deciding to shoot: on the shipped `Default` preset it committed
+`engage-enemy` with `aim` set on ~99 % of ticks on the seeded skirmish, while
+its firing line actually met an enemy on only ~6 % of them. The decision was
+right; the *steering* took the guns off the target. This section states the
+whole pipeline once, because the bug lived in the seam between two pieces that
+each looked correct in isolation.
+
+```
+# ── Every tick (60 Hz), PlayScene._advanceDemoBot(dt) ────────────────────
+snapshot        ← buildBotSnapshot(scene)          # read-only game view
+intent          ← botBrain.decide(snapshot, dt)     # pure: no wall clock
+input           ← botGovernor.update(intent, dt, liveShipContext)
+player.applyInput(input)                            # abbreviations/scheme
+
+# ── botBrain.decide: which goal, then which behaviour ────────────────────
+world      ← buildBotWorld(snapshot)     # partition hazards, predict fire
+candidates ← [ { goal.id, goal.utility(world), valid, achieved,
+                 layer, hardPrimary, urgency, diversionPayoff } ]   # all goals
+committedGoal ← selectTwoLayerGoal(candidates, memory.commitment, dt)
+                 # hard primaries (survive/secure-life/boss) win outright;
+                 # a secondary (mineral/power-up/asteroid) may divert from a
+                 # non-hard primary only when diversionPayoff ≥ diversionThreshold
+                 # AND primary urgency ≤ secondaryUrgencyCap;
+                 # the running goal is sticky (min-hold + challenger persistence).
+behaviour  ← behaviours.get(committedGoal.behaviourId)
+intent     ← behaviour.run(world, goal, tunables)   # engage | collect | evade
+                 # …or the legacy fallback policy when no goal/behaviour applies
+
+# ── engage behaviour: pick a target, solve the aim, plan the steering ────
+targets    ← enemyTargets(world)          # engage-enemy owns the enemy set only
+if engagementPostureEnabled or holdFireEnabled:
+    hittable ← resolveHittableTarget(targets)   # same solve as hold-station:
+                 # reach-aware (live weaponRange), seam-aware, aim-aware
+target     ← hittable ?? bestWeightedTarget(targets, threat / (1 + distance))
+aimPoint   ← interceptPointClassAware(player, target, trackedVelocity, …)
+             # or the target's current position when aimLeadEnabled is off
+objective  ← wrappedDelta(player, aimPoint)        # direction to aim along
+inRange    ← distance ≤ engagementRange (+ hysteresis band)
+solution   ← evaluateFireSolution(player, aimPoint, horizon=1 s, weaponRange)
+holdStation← holdFireEnabled ∧ solution.hit ∧ no threatening shot
+             ∧ no imminent collision ∧ not mustReposition
+thrust     ← holdStation ? false : …               # hold = aim only, never drive
+aim        ← holdAim ∧ ¬mustReposition
+intent     ← planSteering(objective, world, tunables,
+                          { thrust, aim, hold: holdStation, aimLock })
+
+# ── planSteering: where does the NOSE point? ─────────────────────────────
+# The guns are fixed forward, so this bearing is also the weapon axis.
+if aim ∧ aimLock:
+    chosen ← chooseAimDirection(objective, hold)
+             # hold: keep the objective exactly (not thrusting ⇒ no collision
+             #       risk from rotating)                            §9.21
+             # drive: keep the objective when it is safe; otherwise fan
+else:
+    chosen ← chooseSteeringDirection(objective)
+             # 17-bearing fan scored progress·progressWeight
+             #                    + clearance·clearanceWeight
+             # rejects bearings a hazard or loose shot is predicted to cross;
+             # picks a clearance-preserving offset when the direct is unsafe
+intent ← buildIntent(chosen, thrust ∧ aligned-or-paying-around, reverse, aim)
+
+# ── governor: human-like input, then the ship's own scheme ───────────────
+intent is re-sampled every reactionTimeMs (260 ms); between samples the
+committed intent is re-resolved against the ship's CURRENT facing, so the
+aim turn is closed-loop. Aim intents use the tight aimAlignmentToleranceRad
+(0.05 rad) with inertia-aware release; travel intents use alignmentTolerance
+plus turn hysteresis. The governor then maps (bearing, thrust) onto the
+asteroids scheme (W + A/D turn) or four-directional keys.
+```
+
+Two consequences fall out of the pipeline and are worth stating explicitly:
+
+- **A collection or travel goal points the nose at the pickup, not at an
+  enemy.** With fire-like-a-player auto-fire the weapon still fires, but along
+  the travel bearing. "Shooting at enemies" therefore requires the committed
+  goal to be a combat band *and* the nose to stay on the target.
+- **The safety fan is a travel planner.** It exists to keep the hull out of
+  bodies and to spend as little as possible on dodges. Applying it unchanged to
+  an **aim** plan silently re-points the weapon axis, which is what made the
+  bot look passive while its committed goal said `engage-enemy`.
+
+### 9.21 The firing axis is authoritative (AH-0MX8QSRT8000GPL8)
+
+The producer's acceptance targets (agreed after the audit rejection) are
+measured on the **shipped `Default` preset on the seeded skirmish**, with the
+**enemy inside the weapon's reach** as the denominator — a bot still closing
+the range cannot be aiming at an enemy yet:
+
+| target | value |
+|---|---|
+| engaged share, over ticks with an enemy inside weapon reach | **≥ 85 %** |
+| hit rate (lowered from 95 %, which the fixed-forward gun cannot reach) | **≥ 15 %** |
+
+**Fire-like-a-player is kept.** The bot still fires on the shared beat whether
+or not the nose is aligned (`fireDisciplineEnabled` stays off), so most shots
+leave while the hull is turning and a large share lands nowhere. The hit-rate
+target is lowered to reflect that posture; gating fire on alignment was
+explicitly rejected by the producer.
+
+The posture that meets the engaged-share target is a small package, all gated
+so the compiled defaults (and every recorded fixture) stay byte-identical:
+
+- **`aimLockEnabled`** — an aim plan's bearing **is** the weapon axis: the
+  intent bearing is exactly the aim objective instead of the safety fan's
+  travel bearing, while the ship drives *and* while it holds station. A
+  genuinely dangerous bearing no longer deflects the guns; the `survive` goal
+  owns dodging.
+- **Target stickiness** (`holdEngagedTarget`) — keep the committed body while
+  it is still valid instead of re-picking between equally good bodies every
+  tick; every flip costs a turn and leaves the nose off *both*.
+- **Hold on weapon reach** — stop and finish the turn once an enemy is inside
+  the weapon's reach, instead of only when an already-solved lead exists.
+- **`engagementPriorityEnabled`** — while `engage-enemy` is valid it is an
+  **undivertable primary**: no mineral/power-up diversion may interrupt the
+  fight. Collection resumes on the leftover pickups once the screen is clear.
+- **`aimTrackingEnabled`** (human) — an aim intent is re-sampled every tick
+  rather than on the 260 ms reaction cadence (a target change otherwise leaves
+  the guns on the *previous* target), and a reverse/brake press never rotates
+  the nose 180° away to line up a reverse run.
+- **`survivalUrgencyHorizon: 0.4`** in the shipped preset — evade only what is
+  genuinely about to hit, so the aim posture is not broken by loose fire.
+
+**The measured effect** (`runShippedSkirmishEngagement()`, seeds 1/7/42,
+1 800 ticks at 60 Hz, live governor context):
+
+| pooled metric | aim posture off | shipped | target |
+|---|---|---|---|
+| engaged share, enemy in weapon reach | 10.74 % | **87.33 %** | ≥ 85 % |
+| strict engaged share (any enemy alive) | 10.04 % | **56.36 %** | — |
+| hit rate (fire-like-a-player) | 8.65 % | **18.23 %** | ≥ 15 % |
+| shots at nothing | 198 | 169 | — (fire on the beat) |
+| hull strikes / deaths | 0 / 0 | 3 / 0 | — |
+
+The guard (`engagement.test.ts`) reproduces the control arm exactly and asserts
+the two producer targets, so a later change cannot quietly take the guns off
+the target again.
+
+**Metric fix that made this measurable.** The engagement trace's
+`enemyReachable` counted **asteroids** as enemies, inflating the denominator
+with ticks that had no enemy at all; it now excludes them, and a new
+`enemyInReach` sample/`engagedShareInReach` fold supplies the agreed
+denominator.
+
+**What is not attempted.** A fixed-forward gun cannot aim while dodging, and an
+independent turret is explicitly out of scope. Fire discipline (fire only when
+aligned) is deliberately not enabled: the demo bot must fire on the player's
+rhythm.
+
 ## 10. Testing
 
-### 9.15 Boss attack awareness (AH-0MX2HTNV3004IKEV)
+### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 
 A live boss is already the bot's engagement target (`engage-boss`, §9.1). This
 section covers the bot's awareness of the boss's **attacks and movement** on
@@ -1442,11 +2073,20 @@ and adjust its parameters in real time.
   model, the human-input reaction/press cadence (including the smooth-turning
   knobs `alignmentToleranceRad` / `turnHysteresisRad` / `turnPressMinMs`),
   collection's `collectReverseBrake` toggle and `collectOvershootMargin`
-  slider, the rotation-skill knobs `skill` / `maxAimErrorRad` /
+  slider, the idle-time sweep `patrolRadius` / `patrolAngularSpeed` sliders
+  (with `repositionRadius` as the sweep's arrival tolerance —
+  AH-0MX8U1T4T006UYOG, [section 9.1](#91-goals-and-priorities)), the
+  rotation-skill knobs `skill` / `maxAimErrorRad` /
   `aimErrorRad` / `aimErrorDecay` / `aimErrorResetDistance` /
   `aimLeadAlignSeconds` / `aimLeadIterations` (`aimLeadEnabled` toggle), and
   the hold-station posture `holdFireEnabled` (toggle) /
-  `holdFireHorizonSeconds` / `holdFireLineRadiusPx` (sliders)
+  `holdFireHorizonSeconds` / `holdFireLineRadiusPx` (sliders), the lifecycle
+  posture `lifecyclePatrolEnabled` (toggle, AH-0MX8U1UHA008Y0OQ,
+  [section 9.18](#918-no-dead-time-between-waves-and-during-spawns-ah-0mx8u1uha008y0oq))
+  and the standing
+  engagement posture `engagementPostureEnabled` (toggle,
+  AH-0MX8U1TT60084LW7,
+  [section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7))
   (AH-0MV1DUSM2005HL98 · AC4; posture: AH-0MWW2PFU8001J0PM,
   [section 9.13](#913-hold-station-posture-stay-still-and-shoot-ah-0mww2pfu8001j0pm);
   smooth turning:

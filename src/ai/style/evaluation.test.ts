@@ -188,8 +188,13 @@ describe('evaluateStyleMatch seed-sweep stability (AC1/AC3)', () => {
     expect(regressedCount).toBeLessThanOrEqual(19);
     // The sweep is heavier than one representative run (~5 s for 32 seeds:
     // each seed fits over 8 synthetic-human iterations plus two evaluations),
-    // so it opts out of the default 5 s timeout.
-  }, 30_000);
+    // so it opts out of the default 5 s timeout. The budget is load-robust
+    // rather than tuned to the idle measurement: the shared host runs many
+    // concurrent agent sessions, and under that contention the sweep exceeded
+    // 30 s and failed on the timeout rather than on an assertion
+    // (AH-0MXHLKWLI007VJ9G). 180 s keeps ~6x headroom over the observed
+    // contended worst case while still failing a genuine hang.
+  }, 180_000);
 });
 
 describe('formatStyleMatchReport', () => {

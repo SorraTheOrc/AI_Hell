@@ -242,6 +242,47 @@ rule means one seed flipping cannot fail the suite.
 The single-seed demonstrations remain as readable representative cases; they
 are no longer the sole determinant of the assertion.
 
+## Campaign churn measurement
+
+`node scripts/evaluate.mjs --batch` reports the collection and combat figures;
+the bot's **movement** quality — how often it changes its mind and how much it
+dithers at the controls — needs the per-tick traces, so it has its own shell:
+
+```bash
+# shipped brain
+node scripts/bot-churn.mjs --seeds 3 --out eval-output/churn-candidate
+
+# pre-change arm: the same code with the payoff/urgency kill switches zeroed
+node scripts/bot-churn.mjs --seeds 3 --pre-change --out eval-output/churn-baseline
+
+# fail when an AC6 counter regressed in the candidate arm
+node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.json
+```
+
+The default window is the batch campaign's (`campaign: true`, 18 000 ticks, 60
+Hz), so the churn figures and the balance figures describe the same runs. Each
+run writes `churn-report.json`; the table prints:
+
+| Group | Counters |
+|---|---|
+| Collection | `powerUps`, `enemiesDestroyed`, `avoidableHits`, `minerals` (gross collected), `mineralsPerMinute` |
+| Purposefulness | `goalSwitchRate`, `meanHoldSeconds` (and the raw `goalSwitches`) |
+| Turn churn | `turnDutyCycle`, `turnFlips`, `turnReversals`, `forwardToggles`, `reversePresses` |
+
+The counters are the pure folds in `src/ai/eval/purposefulness.ts` and
+`src/ai/eval/turnChurn.ts`; `minerals`/`mineralsPerMinute` use the balance
+report's gross-collected definitions, not the peak-hold "Minerals / min" of the
+single-run report. Observation only: the arena's trace modes leave the run's
+telemetry byte-identical, so the same seed produces the same run.
+
+`--compare` refuses a sweep that differs from the saved baseline (seeds, ticks
+or step) and then checks every counter: the purposefulness metrics strictly
+(a shorter committed hold or a higher switch rate fails) and the turn-churn
+counters with a 5 % relative rise allowance for campaign noise
+(`CHURN_TURN_COUNTER_TOLERANCE`). The measured before/after table for the
+opportunistic-collection change is recorded in
+[BOT_FRAMEWORK §9.1](./BOT_FRAMEWORK.md#measured-campaign-effect-ah-0mwxmi93200916z7-ac1ac5ac6).
+
 ## Same-seed human comparison
 
 `--human recordings/human.jsonl` loads a recording produced by the existing
@@ -452,7 +493,7 @@ with every allowance an explicit, documented default:
 |---|---|---|
 | Between-sortie time | 2 min | Hangar shopping, salvage banking, the map and the defence report between runs. |
 | Retry per lost deployment | the lost sortie's own measured length (× `retriesPerLoss`) | A deployment that ends before its level cleared (the player died) is a **loss**; a real player replays it, so the retry replays the same deployment at its measured length — never the retired flat 5-minute window. |
-| Exposed-hex re-capture | frontier attack chance (70 %) | The **rush** line pushes into the next ring with the current one partly held, so each unheld hex costs its expected re-capture work — the line's **measured mean deployment** plus the 2-minute visit (producer ruling Q4 = a). The chance is the shipped frontier clock's `attackChancePercent`. |
+| Exposed-hex re-capture | frontier attack chance (85 %) | The **rush** line pushes into the next ring with the current one partly held, so each unheld hex costs its expected re-capture work — the line's **measured mean deployment** plus the 2-minute visit (producer ruling Q4 = a). The chance is the shipped frontier clock's `attackChancePercent`. |
 
 ### The two playstyle lines
 
@@ -535,7 +576,7 @@ secures it. Neither line dominates.
 not retried, so a ring's total is its measured deployment time plus the
 between-sortie visits plus the replay of the *lost* half (three of six on ring
 1, six of twelve on ring 2). The rush line adds the exposed-hex re-capture bill
-(measured mean deployment + the 2-minute visit) at the shipped 70 % frontier
+(measured mean deployment + the 2-minute visit) at the shipped 85 % frontier
 attack chance.
 
 ### Confidence and fidelity boundary

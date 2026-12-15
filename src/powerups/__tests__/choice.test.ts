@@ -25,7 +25,10 @@ import {
   type ChoiceContext,
 } from '../choice';
 import { SLOTS_FULL_EXEMPT_IDS } from '../slots';
-import { summariseWeaponLevelChange } from '../../utils/weaponLevels';
+import {
+  WEAPON_UPGRADE_SPECS,
+  weaponLevelChangeCopy,
+} from '../../utils/weaponLevels';
 import {
   PowerUpLevelStore,
   resolveConsumableRechargeTime,
@@ -149,7 +152,7 @@ describe('power-up choice strategy', () => {
         expect(offers[0].kind, id).toBe('weapon-level');
         expect(offers[0].level, id).toBe(2);
         expect(offers[0].changeSummary, id).toBe(
-          summariseWeaponLevelChange(id, 1, 2),
+          weaponLevelChangeCopy(id, 1, 2),
         );
         expect(offers[0].changeSummary!.length, id).toBeGreaterThan(0);
       }
@@ -322,9 +325,14 @@ describe('power-up choice strategy', () => {
       expect(levelUp).toBeDefined();
       expect(levelUp!.changeSummary).toBeDefined();
       expect(levelUp!.changeSummary!.length).toBeGreaterThan(0);
-      // The summary is derived from the shared resolver.
+      // The copy is derived from the shared resolver and spec source: the
+      // numeric delta plus the changed variables' descriptions (AC2,
+      // AH-0MXHFLEH6000X3G3).
       expect(levelUp!.changeSummary).toBe(
-        summariseWeaponLevelChange('spread', 2, 3),
+        weaponLevelChangeCopy('spread', 2, 3),
+      );
+      expect(levelUp!.changeSummary).toContain(
+        WEAPON_UPGRADE_SPECS.fireRate.description,
       );
     });
 
@@ -1373,7 +1381,7 @@ describe('power-up choice strategy', () => {
           kind: 'weapon-level',
           level: 2,
           name: 'Spread Shot Lv.2',
-          changeSummary: summariseWeaponLevelChange('spread', 1, 2),
+          changeSummary: weaponLevelChangeCopy('spread', 1, 2),
           description: WEAPON_CATALOGUE.spread.description,
         },
         {

@@ -681,11 +681,12 @@ describe('hangar catalogue — derived weapon coverage (parent AC2)', () => {
  * The authored `WEAPON_UNLOCK_ECONOMY` side table (AH-0MWWI3L3Z006LX3Z).
  *
  * Promotion to a purchasable unlock is an explicit authored decision, never a
- * derivation: the four shipped anchors survive byte-for-byte and the eleven
- * formerly grant-only weapons joined them through the producer-approved price
- * ladder (AH-0MWWMIKCA0068VOT), so every non-excluded weapon now has a
- * purchase path. Landed: the table is exported and every key is validated by
- * guard (c) at catalogue build time.
+ * derivation: the shipped anchors survive byte-for-byte (except `spread`, which
+ * moved from the zero-price starter row to the entry tier, AH-0MXBCFMZE008TDVZ)
+ * and the eleven formerly grant-only weapons joined them through the
+ * producer-approved price ladder (AH-0MWWMIKCA0068VOT), so every non-excluded
+ * weapon now has a purchase path. Landed: the table is exported and every key
+ * is validated by guard (c) at catalogue build time.
  */
 describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
   it('is authored data carrying every sellable weapon — the four anchors plus the eleven-row ladder', () => {
@@ -712,14 +713,14 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
     ]);
   });
 
-  it('preserves the four shipped prices byte-for-byte', () => {
+  it('pins the authored prices, including spread’s entry-tier row', () => {
     const economy = weaponUnlockEconomy();
 
-    // `spread` is a purchasable ring-1 weapon and still in the economy table,
-    // but it is no longer the catalogue's `starter` (parent AH-0MWW69GDL002OQV6):
-    // the war draws its starter per seed and `spread` is only the legacy fallback.
+    // `spread` was the zero-price starter and is now a normal entry-tier weapon
+    // (AH-0MXBCFMZE008TDVZ): 100/1, matching `dual`, and never a `starter` row
+    // (no weapon is granted free any more).
     expect(economy.spread, 'WEAPON_UNLOCK_ECONOMY.spread').toBeDefined();
-    expect(economy.spread!.price).toEqual({ minerals: 0, cores: 0 });
+    expect(economy.spread!.price).toEqual({ minerals: 100, cores: 1 });
     expect(economy.spread!.minRing).toBe(1);
     expect(economy.spread!.starter).toBeUndefined();
 
@@ -1591,5 +1592,87 @@ describe('evolution unlock rows are generated from the pairing table (AH-0MX4WTJ
       validation.diagnostics.some((diagnostic) =>
         diagnostic.message.includes('not_a_fusion')),
     ).toBe(true);
+  });
+});
+
+/**
+ * Spread is a normal purchasable weapon, not a free starter
+ * (AH-0MXBCENKY0086ZDE, TEST-FIRST — parent AH-0MXB0RDN4003B82B AC2).
+ *
+ * The request supersedes the free-slot-weapon rule: `spread` carries a real
+ * ring-1 authored price (the entry-tier **100 minerals / 1 core** balance
+ * decision recorded on AH-0MXBCFMZE008TDVZ) and is not a `starter` entry, so
+ * plan purchase, per-sortie equip and upgrades all follow the ordinary weapon
+ * rules. The economy behaviour is pinned in `hangarEconomy.test.ts` and the
+ * screen rows in `hangarScreen.test.ts`; this block pins the authored data.
+ *
+ * Flipped green by AH-0MXBCFMZE008TDVZ: on pre-change HEAD `spread` was
+ * `{ minerals: 0, cores: 0 }` and these pins were committed as `it.fails` (the
+ * repo's red-before/green-after convention); they are plain `it`s now that the
+ * authored row carries the entry-tier price.
+ */
+describe('hangar catalogue — spread is priced like its siblings (AH-0MXBCENKY0086ZDE)', () => {
+  it('authors the ring-1 entry-tier price for spread (AC2)', () => {
+    const economy = weaponUnlockEconomy();
+    const row = economy.spread;
+    expect(row, 'WEAPON_UNLOCK_ECONOMY.spread').toBeDefined();
+    expect(row!.price).toEqual({ minerals: 100, cores: 1 });
+    expect(row!.minRing).toBe(1);
+    // Non-zero in **both** currencies, so a free price cannot creep back in.
+    expect(row!.price.minerals).toBeGreaterThan(0);
+    expect(row!.price.cores).toBeGreaterThan(0);
+
+    // The derived catalogue row reads the authored economy row — never a
+    // second, hand-authored price.
+    const spread = findHangarEntry('spread');
+    expect(spread).not.toBeNull();
+    expect(spread!.kind).toBe('weapon');
+    expect(spread!.price).toEqual(row!.price);
+    expect(spread!.minRing).toBe(1);
+  });
+
+  it('leaves no purchasable ring-1 weapon free (AC2)', () => {
+    // Every ring-1 weapon the shop can sell must cost something; a zero-price
+    // ring-1 weapon is exactly the free starter this item retires.
+    const freeRingOneWeapons = HANGAR_CATALOGUE.filter(
+      (item) =>
+        item.kind === 'weapon' &&
+        isPurchasableEntry(item) &&
+        item.price.minerals <= 0 &&
+        item.price.cores <= 0,
+    );
+    expect(freeRingOneWeapons.map((item) => item.id)).toEqual([]);
+  });
+
+  it('is not a starter entry — the basic hull is the only free kit (AC2)', () => {
+    // The catalogue's only `starter` entry stays the basic hull; the always-
+    // mounted `cannon` is excluded from the tree entirely, and spread is a
+    // normal slot weapon that must be bought.
+    const spread = findHangarEntry('spread');
+    expect(spread).not.toBeNull();
+    expect(spread!.starter).toBe(false);
+    expect(
+      HANGAR_CATALOGUE.filter((item) => item.starter).map((item) => item.id),
+    ).toEqual([STARTER_HULL_ID]);
+  });
+});
+
+/**
+ * The legacy starter constant stays `spread` (AH-0MXBCFW80003T5IQ AC3).
+ *
+ * Retiring the fresh-war free grant must not repoint the legacy fallback: a save
+ * written before `hangar.starterWeaponId` landed still resolves to the `spread`
+ * it already owns. Repointing the constant is a save-compatibility change, not a
+ * rename, so it is pinned directly — a hull or `cannon` value would silently
+ * break every legacy resolve while the looser `=== DEFAULT_STARTING_WEAPON_ID`
+ * pin could move with it.
+ */
+describe('hangar catalogue — STARTER_WEAPON_ID is the legacy spread fallback (AH-0MXBCFW80003T5IQ)', () => {
+  it('keeps the legacy constant at `spread` (AC3)', () => {
+    expect(STARTER_WEAPON_ID).toBe('spread');
+    // It is a real catalogue weapon an old save can field, not a bare string.
+    const spread = findHangarEntry(STARTER_WEAPON_ID);
+    expect(spread).not.toBeNull();
+    expect(spread!.kind).toBe('weapon');
   });
 });

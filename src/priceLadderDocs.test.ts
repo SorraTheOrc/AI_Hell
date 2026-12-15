@@ -145,3 +145,91 @@ describe('the weaponEvolutions module header describes reachable, not dead, fusi
     expect(header).toMatch(/hangar|purchase/i);
   });
 });
+
+/**
+ * Selling the halves makes a fusion **buyable**, never switched on: the
+ * resolver fuses only a pairing whose own row was purchased
+ * (`hangar.unlockedEvolutions`, AH-0MX4WTJVP009TPT5), so a surface that
+ * promises a half-pair fuses on its own contradicts the shipped gate and
+ * sends a player looking for a fusion the resolver answers with
+ * `not-purchased`.
+ *
+ * The ladder paragraph is the one place each document explains *why* the
+ * halves matter, so it is where the promise can go stale: this guard requires
+ * every surface to name the purchased-evolution state and forbids the
+ * auto-fuse wording this item shipped before the supersession
+ * (AH-0MWWGFDE1001FW4J AC7, audit rejection 2026-12-05).
+ */
+/**
+ * `spread` is the one original row whose price *moved*: it shipped free as
+ * the legacy starter and was priced 100 / 1 beside its siblings
+ * (AH-0MXBCFMZE008TDVZ) before this ladder extended the tree. A surface that
+ * still frames it as a *current* free row contradicts the catalogue, and the
+ * fan_escort calibration argument depends on its price too.
+ *
+ * Deliberately stricter than the ladder-table guard above: that table is read
+ * cell-by-cell from the shipped economy, while this catches the surrounding
+ * prose, which is where this item's audit rejection (2026-12-15) found the
+ * stale "unchanged byte-for-byte (`spread` free, …)" claim.
+ */
+describe('the ladder docs keep the original four rows in step with the catalogue (AH-0MWWGFDE1001FW4J AC7)', () => {
+  const ORIGINAL_IDS: readonly WeaponId[] = [
+    'spread',
+    'wave_laser',
+    'ricochet',
+    'cluster',
+  ];
+
+  it('prices every original row in docs/BALANCING.md exactly as the catalogue does', () => {
+    for (const id of ORIGINAL_IDS) {
+      const row = ladderRow(id);
+      expect(BALANCING, `${id} price in docs/BALANCING.md`).toContain(
+        `\`${id}\` ${row.minerals} / ${row.cores}`,
+      );
+    }
+  });
+
+  it.each([
+    ['README.md', README],
+    ['docs/BALANCING.md', BALANCING],
+    ['docs/Game Design Document.md', GDD],
+  ])('%s never presents `spread` as a currently free row', (_label, doc) => {
+    // The stale BALANCING phrasings this item shipped before the fix: the
+    // "unchanged byte-for-byte (`spread` free, …)" sentence and the
+    // fan_escort paragraph's "`spread` half is the free starter".
+    expect(doc).not.toMatch(/`spread`\s+free\b/i);
+    expect(doc).not.toMatch(/`spread`\s+half is the free\b/i);
+  });
+});
+
+describe('the ladder docs sell the fusions instead of switching them on (AH-0MWWGFDE1001FW4J AC7)', () => {
+  const CATALOGUE = read('src/data/hangarCatalogue.ts');
+
+  const SURFACES: ReadonlyArray<readonly [string, string]> = [
+    ['README.md', README],
+    ['docs/BALANCING.md', BALANCING],
+    ['docs/Game Design Document.md', GDD],
+    ['src/data/hangarCatalogue.ts', CATALOGUE],
+  ];
+
+  it.each(SURFACES)('%s names the purchased-evolution state', (_label, doc) => {
+    expect(doc).toContain('unlockedEvolutions');
+  });
+
+  it.each(SURFACES)('%s never claims a half-pair fuses without buying it', (_label, doc) => {
+    // The three stale phrasings this item shipped before AH-0MX4WTJVP009TPT5.
+    expect(doc).not.toMatch(/purchased-and-upgraded pair now fuses/i);
+    expect(doc).not.toMatch(/therefore fuses them in a real run/i);
+    expect(doc).not.toMatch(
+      /halves that switch the (?:three )?(?:authored )?(?:owned-tier )?fusions on/i,
+    );
+  });
+
+  it.each([
+    ['README.md', README],
+    ['docs/BALANCING.md', BALANCING],
+  ])('%s states the halves only make the fusion buyable', (_label, doc) => {
+    expect(doc).toMatch(/buyable/i);
+    expect(doc).toMatch(/EVOLUTION_MIN_HALF_LEVEL/);
+  });
+});

@@ -31,7 +31,6 @@ import type {
 } from '../core/hangarWar/types';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../core/hangarWar/fixtures';
 import { createRingState } from '../core/hangarWar/hexRing';
-import { drawStarterWeaponId } from '../core/hangarWar/starterWeapon';
 import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import type { HangarEntry } from '../data/hangarCatalogue';
 import { HANGAR_CATALOGUE } from '../data/hangarCatalogue';
@@ -75,6 +74,7 @@ import {
   RESTART_ROW_KEY,
   SAVE_BUILD_ROW_KEY,
   advanceRestartConfirm,
+  buildHangarEquipOptions,
   buildHangarModifierOptions,
   buildHangarRestartRow,
   buildHangarRightColumnEntries,
@@ -157,6 +157,9 @@ const TWO_WEAPON_PAYLOAD: HangarWarPayload = {
     unlockedHulls: ['hull-1'],
     unlockedWeapons: ['spread', 'ricochet'],
     ownedModifiers: [],
+    // `ricochet`'s permanent plan outlives a scrap, so the weapon reappears in
+    // `BUILD` after unequipping (parent AH-0MXB0G6V4002V0Z4 AC4).
+    ownedPlans: { weapons: ['ricochet'], powerUps: [] },
     activeHull: 'hull-1',
     activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
   },
@@ -228,11 +231,13 @@ describe('hangar screen model (pure)', () => {
     expect(ownedHull.level).toBeNull();
     expect(ownedHull.upgradePriceLabel).toBeNull();
 
-    // The owned starter weapon is **level-bearing**, so its row is an upgrade
-    // affordance rather than a dead `OWNED` (this item AH-0MWI5AK1E008HDHH).
+    // The legacy starter weapon is **level-bearing**, so its row is an upgrade
+    // affordance rather than a dead `OWNED` (AH-0MWI5AK1E008HDHH). It is owned
+    // through the fixture's owned set, and since AH-0MXBCFMZE008TDVZ its plan
+    // carries a real price, so the reference label is no longer `FREE`.
     const starter = rows.find((row) => row.id === 'spread')!;
     expect(starter.state).toBe('upgradable');
-    expect(starter.priceLabel).toBe('FREE');
+    expect(starter.priceLabel).toBe('100 min · 1 cores');
     expect(starter.actionable).toBe(true);
 
     // Affordable, not owned → the only purchasable state, with its price.
@@ -379,13 +384,15 @@ describe('hangar screen model (pure)', () => {
     expect(model.ringLine).toBe(
       formatRingLine(VALID_HANGAR_WAR_PAYLOAD.ring),
     );
-    // Owned hull: only the un-equipped one is actionable.
-    expect(model.hullOptions.map((option) => option.id)).toEqual([
-      'hull-1',
-      'hull-2',
-    ]);
+    // LOADOUT carries only the equipped hull; the owned second hull is the
+    // one actionable `BUILD` row (AH-0MXB2BX8G005MFCC AC1).
+    expect(model.hullOptions.map((option) => option.id)).toEqual(['hull-1']);
     expect(model.hullOptions[0].actionable).toBe(false);
-    expect(model.hullOptions[1].actionable).toBe(true);
+    expect(
+      model.buildOptions
+        .filter((option) => option.kind === 'hull')
+        .map((option) => option.id),
+    ).toEqual(['hull-2']);
     // One owned, equipped weapon: every owned weapon row is toggleable, so the
     // player can unequip the last one and deploy with only the cannon.
     expect(model.weaponOptions.map((option) => option.id)).toEqual(['spread']);
@@ -413,8 +420,8 @@ describe('hangar screen model (pure)', () => {
       'buy:rear_guard',
       'buy:shard_swarm',
       'buy:heavy_slug',
-      'hull:hull-2',
       'weapon:spread',
+      'build:hull:hull-2',
       'save-build',
       // The apply-suggested-buildout row sits directly above the deployment
       // it feeds (AH-0MWOWEF3Q008BO5J).
@@ -442,7 +449,9 @@ describe('hangar screen model (pure)', () => {
   it('has only the deployment, the map and the restart row in the focus order when nothing can be activated', () => {
     const model = buildHangarScreenModel(UNARMED_PAYLOAD);
     // A fleet can always deploy, even with nothing affordable, and the map is
-    // always reachable. The restart row is always actionable too.
+    // always reachable. The restart row is always actionable too. No weapon is
+    // free any more (AH-0MXBCFMZE008TDVZ), so an unarmed, plan-less fleet has
+    // no `equip:` row at all.
     expect(model.focusOrder).toEqual([
       'save-build',
       'buildout',
@@ -476,22 +485,25 @@ describe('hangar screen model (pure)', () => {
   it('lists owned modifiers in the deployment selector', () => {
     const model = buildHangarScreenModel(MODIFIER_PAYLOAD);
 
-    expect(model.modifierOptions).toEqual([
-      {
-        key: 'modifier:hardened_plating',
-        id: 'hardened_plating',
-        name: 'Hardened Plating',
-        equipped: false,
-        label: 'MODIFIER Hardened Plating — OFF',
-        actionable: true,
-      },
-    ]);
+    // The modifier is owned but not equipped, so it is a `BUILD` row rather
+    // than a `LOADOUT` row (AH-0MXB2BX8G005MFCC AC1).
+    expect(model.modifierOptions).toEqual([]);
+    const buildModifier = model.buildOptions.find(
+      (option) => option.kind === 'modifier',
+    );
+    expect(buildModifier).toMatchObject({
+      key: 'build:modifier:hardened_plating',
+      id: 'hardened_plating',
+      name: 'Hardened Plating',
+      label: 'MODIFIER Hardened Plating — OFF',
+      actionable: true,
+    });
     // Nothing else is affordable, so the equipped weapon, the modifier and the
     // deployment are the focusable rows (every owned weapon is toggleable and a
     // deployment is always possible).
     expect(model.focusOrder).toEqual([
       'weapon:spread',
-      'modifier:hardened_plating',
+      'build:modifier:hardened_plating',
       'save-build',
       'buildout',
       'deploy',
@@ -575,13 +587,17 @@ describe('hex-granted weapons appear in the hangar (AH-0MWWI3O2S0015GHM)', () =>
     }
   });
 
-  it('offers every hex-granted weapon as a loadout slot', () => {
-    const options = buildHangarWeaponOptions(payloadHoldingHexWeapons());
+  it('offers every hex-granted weapon as a BUILD row', () => {
+    const payload = payloadHoldingHexWeapons();
+    // Owned-but-unequipped weapons live in `BUILD`, not `LOADOUT`
+    // (AH-0MXB2BX8G005MFCC AC1).
+    expect(buildHangarWeaponOptions(payload)).toHaveLength(1);
+    const build = buildHangarEquipOptions(payload);
     for (const id of HEX_GRANTED_WEAPON_IDS) {
-      const option = options.find((candidate) => candidate.id === id);
-      expect(option, `weapon option for ${id}`).toBeDefined();
+      const option = build.find((candidate) => candidate.id === id);
+      expect(option, `build row for ${id}`).toBeDefined();
       expect(option!.name.trim().length).toBeGreaterThan(0);
-      expect(option!.actionable).toBe(true);
+      expect(option!.label).toContain(option!.name);
     }
   });
 
@@ -750,6 +766,12 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
 
   it('marks every weapon row, normalising the ring-data waveLaser alias', () => {
     const payload = authoredRingPayload();
+    // Equip the whole owned set so every weapon is a `LOADOUT` row whose
+    // matchup is displayed (an unequipped weapon is a priced `BUILD` row).
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      modifiers: [],
+    };
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
       targetHexId: 'hex-r1-2',
     });
@@ -771,7 +793,9 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       (option) => option.id === 'ricochet',
     )!;
     expect(ricochet.matchup).toBe('neutral');
-    expect(ricochet.label).toBe(`LOADOUT Ricochet LV 1 — ${HANGAR_NEUTRAL_MARKER}`);
+    expect(ricochet.label).toBe(
+      `LOADOUT Ricochet LV 1 — EQUIPPED — ${HANGAR_NEUTRAL_MARKER}`,
+    );
     expect(ricochet.matchupGlyph.glyph).toBe('●');
 
     // The unlock tree's weapon entries carry the same verdicts, including the
@@ -804,6 +828,10 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
         : definition,
     );
     const payload = authoredRingPayload();
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread', 'wave_laser'],
+      modifiers: [],
+    };
 
     const fromAuthoredList = buildHangarScreenModel(
       payload,
@@ -881,6 +909,10 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
 
   it('renders the intel section, the glyph tags and the matchup colours', async () => {
     const payload = authoredRingPayload();
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      modifiers: [],
+    };
     const scene = await bootHangarForRender(payload);
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
       targetHexId: 'hex-r1-2',
@@ -1225,10 +1257,13 @@ describe('matchup highlight follows affordability (AH-0MWOQSV7P002IC5Y)', () => 
   });
 
   it('always highlights the LOADOUT column, whatever the vault holds', () => {
-    // `LOADOUT` rows are owned weapons (built from `unlockedWeapons` only), so
-    // equipping or unequipping one is always available — an empty vault must not
-    // mute the column.
-    const model = buildHangarScreenModel(brokePayload(), HANGAR_CATALOGUE, TARGET);
+    // `LOADOUT` rows are the equipped weapons, so equipping or unequipping one
+    // is always available — an empty vault must not mute the column.
+    const model = buildHangarScreenModel(
+      brokePayload({ activeLoadout: { startingWeapons: [...ALL_WEAPONS], modifiers: [] } }),
+      HANGAR_CATALOGUE,
+      TARGET,
+    );
 
     expect(model.weaponOptions.map((option) => option.matchup)).toEqual([
       'weak',
@@ -1562,8 +1597,10 @@ describe('hangar right column scrolling (AH-0MWWRQ8PX0088NQR)', () => {
         modifiers: [],
       },
     ];
-    payload.hangar.bankedMinerals = 0;
-    payload.hangar.bankedCores = 0;
+    // Fund the `BUILD` rows so each owned-but-unequipped weapon is an
+    // actionable paid build (the scroll specs care about row count, not funds).
+    payload.hangar.bankedMinerals = 10_000;
+    payload.hangar.bankedCores = 100;
     return payload;
   }
 
@@ -1598,7 +1635,12 @@ describe('hangar right column scrolling (AH-0MWWRQ8PX0088NQR)', () => {
     for (const weaponCount of [9, 15]) {
       const payload = worstCasePayload(weaponCount);
       const model = buildHangarScreenModel(payload);
-      expect(model.weaponOptions).toHaveLength(weaponCount);
+      // `LOADOUT` holds the equipped starter; the rest are `BUILD` rows, so the
+      // column still grows with the owned roster (AH-0MXB2BX8G005MFCC AC1).
+      expect(model.weaponOptions).toHaveLength(1);
+      expect(
+        model.buildOptions.filter((option) => option.kind === 'weapon'),
+      ).toHaveLength(weaponCount - 1);
 
       // The **unscrolled** column overflows the fixed block — this is the
       // latent collision the item fixes (it is why the column scrolls).
@@ -1684,7 +1726,11 @@ describe('hangar right column scrolling (AH-0MWWRQ8PX0088NQR)', () => {
     let scrolled = false;
     for (let step = 0; step < model.focusOrder.length + 2; step += 1) {
       const key = scene.getFocusedKey();
-      if (key?.startsWith('weapon:') || key?.startsWith('build:')) {
+      if (
+        key?.startsWith('weapon:')
+        || key?.startsWith('equip:')
+        || key?.startsWith('build:')
+      ) {
         const rendered = scene
           .getRows()
           .find((candidate) => candidate.key === key)!;
@@ -1837,22 +1883,19 @@ describe('restartHangarWar (pure)', () => {
     expect(before.bestScore).toBe(18200);
     expect(reset.bestScore).toBe(18200);
 
-    // The hangar is back to its starting kit: basic hull, the seed's drawn
-    // starter weapon owned AND equipped (parent AH-0MWW69GDL002OQV6), no
-    // modifiers, zero salvage.
-    const starterId = drawStarterWeaponId(reset.seed);
+    // The hangar is back to its starting kit: basic hull, no free slot weapon
+    // owned or equipped (AH-0MXBCFE36007SV9C), no modifiers, zero salvage.
     expect(reset.hangar).toEqual({
       bankedMinerals: 0,
       bankedCores: 0,
       unlockedHulls: [DEFAULT_HULL_ID],
-      unlockedWeapons: [starterId],
+      unlockedWeapons: [],
       ownedModifiers: [],
       unlockedPowerUps: [],
       // A restarted war has bought no evolutions (AH-0MX4WTJVP009TPT5).
       unlockedEvolutions: [],
-      starterWeaponId: starterId,
       activeHull: DEFAULT_HULL_ID,
-      activeLoadout: { startingWeapons: [starterId], modifiers: [] },
+      activeLoadout: { startingWeapons: [], modifiers: [] },
     });
 
     // The ring is back to ring 1 with no hexes, no queued attacks and the
@@ -2063,9 +2106,11 @@ describe('HangarScene', () => {
       'buy:chain_ricochet',
       'buy:cluster_barrage',
       'buy:fan_escort',
+      // LOADOUT: exactly the equipped kit.
       'hull:hull-1',
-      'hull:hull-2',
       'weapon:spread',
+      // BUILD: the owned-but-unequipped second hull (AH-0MXB2BX8G005MFCC).
+      'build:hull:hull-2',
       'save-build',
       'buildout',
       'deploy',
@@ -2147,60 +2192,107 @@ describe('HangarScene', () => {
     const scene = await bootHangar({ storage });
     expect(scene.getPayload().hangar.activeHull).toBe('hull-1');
 
-    expect(scene.focusRow('hull:hull-2')).toBe(true);
+    // The unequipped owned hull is a `BUILD` row.
+    expect(scene.focusRow('build:hull:hull-2')).toBe(true);
     pressKey(scene, { key: ' ' });
 
     expect(scene.getPayload().hangar.activeHull).toBe('hull-2');
     expect(storage.entries.get(HANGAR_WAR_STORAGE_KEY)).toContain(
       '"activeHull":"hull-2"',
     );
+    // Equipping moves the row into `LOADOUT`; the previously equipped hull
+    // moves to `BUILD` and is the actionable one (AH-0MXB2BX8G005MFCC AC1).
     expect(rowFor(scene, 'hull:hull-2').label).toContain('EQUIPPED');
-    // The previously equipped hull is now the actionable one.
-    expect(rowFor(scene, 'hull:hull-1').actionable).toBe(true);
+    expect(rowFor(scene, 'build:hull:hull-1').actionable).toBe(true);
   });
 
-  it('toggles owned weapons and lets the player unequip the last one', async () => {
-    const scene = await bootHangar({ payload: TWO_WEAPON_PAYLOAD, storage: null });
+  it('moves weapons between LOADOUT and BUILD as they are fitted', async () => {
+    const funded: HangarWarPayload = {
+      ...clonePayload(TWO_WEAPON_PAYLOAD),
+      hangar: {
+        ...clonePayload(TWO_WEAPON_PAYLOAD).hangar,
+        bankedMinerals: 1_000,
+        bankedCores: 10,
+      },
+    };
+    const scene = await bootHangar({ payload: funded, storage: null });
     expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toEqual([
       'spread',
     ]);
 
-    expect(scene.focusRow('weapon:ricochet')).toBe(true);
+    // The owned-but-unequipped ricochet is a priced `BUILD` row; fitting it
+    // moves it into `LOADOUT` (AH-0MXB2BX8G005MFCC AC1/AC2).
+    expect(scene.focusRow('equip:ricochet')).toBe(true);
     pressKey(scene, { key: 'Enter' });
     expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toEqual([
       'spread',
       'ricochet',
     ]);
+    expect(rowFor(scene, 'weapon:ricochet').label).toContain('EQUIPPED');
 
-    // Removing the now-unneeded spread leaves ricochet carrying the run.
+    // Unequipping spread moves it back to `BUILD`.
     expect(scene.focusRow('weapon:spread')).toBe(true);
     pressKey(scene, { key: 'Enter' });
     expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toEqual([
       'ricochet',
     ]);
+    expect(rowFor(scene, 'equip:spread').actionable).toBe(true);
 
     // The last equipped weapon is removable: the loadout empties and the run
     // starts with only the ship's permanent cannon (AH-0MVZJ6V1J001DA9D).
     expect(scene.focusRow('weapon:ricochet')).toBe(true);
     pressKey(scene, { key: 'Enter' });
     expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toEqual([]);
-
-    // The emptied row stays interactive, so the player can put a weapon back.
-    expect(rowFor(scene, 'weapon:ricochet').actionable).toBe(true);
-    expect(rowFor(scene, 'weapon:ricochet').text.input).not.toBeNull();
-    rowFor(scene, 'weapon:ricochet').text.emit('pointerdown');
-    expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toEqual([
+    // Unequipping is a scrap: the build leaves the owned set while the
+    // permanent plan survives, so the weapon can be built again
+    // (parent AH-0MXB0G6V4002V0Z4 AC4).
+    expect(scene.getPayload().hangar.unlockedWeapons).not.toContain(
       'ricochet',
-    ]);
+    );
+    expect(scene.getPayload().hangar.ownedPlans?.weapons).toContain(
+      'ricochet',
+    );
+
+    // The emptied row becomes an interactive `BUILD` row, so the player can
+    // build and fit it again.
+    const buildRow = rowFor(scene, 'equip:ricochet');
+    expect(buildRow.actionable).toBe(true);
+    expect(buildRow.text.input).not.toBeNull();
+    buildRow.text.emit('pointerdown');
+    expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toContain(
+      'ricochet',
+    );
+  });
+
+  it('shows the bought plan level on a BUILD weapon row and its detail (AH-0MXB1JDJH006S9YM)', async () => {
+    const payload = clonePayload(TWO_WEAPON_PAYLOAD);
+    payload.hangar.bankedMinerals = 1_000;
+    payload.hangar.weaponLevels = [{ id: 'ricochet', level: 3 }];
+    const scene = await bootHangar({ payload, storage: null });
+
+    // The right-hand BUILD row names the current permanent level beside its
+    // per-sortie price, in the same `LV <n>` vocabulary as the LOADOUT rows.
+    const row = rowFor(scene, 'equip:ricochet');
+    expect(row.label).toBe('BUILD Ricochet LV 3 — 45 min');
+    expect(row.actionable).toBe(true);
+
+    // The centre detail panel mirrors the row's level (AC2).
+    expect(scene.focusRow('equip:ricochet')).toBe(true);
+    expect(scene.getDetail().lines).toContain(
+      `Permanent level 3/${MAX_PERMANENT_LEVEL}`,
+    );
   });
 
   it('toggles the permanent modifier on the deployment loadout', async () => {
     const storage = memoryStorage(MODIFIER_PAYLOAD);
     const scene = await bootHangar({ storage });
     expect(scene.getPayload().hangar.activeLoadout.modifiers).toEqual([]);
-    expect(rowFor(scene, 'modifier:hardened_plating').label).toContain('OFF');
+    // The owned-but-unequipped modifier is a `BUILD` row.
+    expect(
+      rowFor(scene, 'build:modifier:hardened_plating').label,
+    ).toContain('OFF');
 
-    expect(scene.focusRow('modifier:hardened_plating')).toBe(true);
+    expect(scene.focusRow('build:modifier:hardened_plating')).toBe(true);
     pressKey(scene, { key: 'Enter' });
 
     expect(scene.getPayload().hangar.activeLoadout.modifiers).toEqual([
@@ -2215,21 +2307,22 @@ describe('HangarScene', () => {
     expect(scene.getFocusedKey()).toBe('modifier:hardened_plating');
     pressKey(scene, { key: 'Enter' });
     expect(scene.getPayload().hangar.activeLoadout.modifiers).toEqual([]);
-    expect(rowFor(scene, 'modifier:hardened_plating').label).toContain('OFF');
+    // Switching it off moves it back to `BUILD`.
+    expect(
+      rowFor(scene, 'build:modifier:hardened_plating').label,
+    ).toContain('OFF');
   });
 
   it('does nothing when no row is actionable (unaffordable tree)', async () => {
     const storage = memoryStorage(UNARMED_PAYLOAD);
-    // Explicit target: `hex-r1-2` (shroud-merchant) resists the always-owned
-    // starter `spread`, so opening the screen auto-fits nothing and the payload
-    // stays byte-identical. The ring-1 default (`hex-r1-1` since
-    // AH-0MWW28ET2002PNI8) does not resist it, so a default-target boot would
-    // legitimately fit `spread` and blur the "refused rows wrote nothing" claim.
+    // Explicit target: `hex-r1-2` (shroud-merchant). UNARMED owns no weapon, so
+    // opening the screen auto-fits nothing and the payload stays byte-identical.
     const scene = await bootHangar({ storage, targetHexId: 'hex-r1-2' });
 
     // Only the saved-build save row, the apply-suggested-buildout row, the
     // deployment, the map and the restart row are focusable; no
-    // purchase/equip row can be reached.
+    // purchase/equip row can be reached (no free starter since
+    // AH-0MXBCFMZE008TDVZ).
     expect(scene.getFocusedKey()).toBe(SAVE_BUILD_ROW_KEY);
     pressKey(scene, { key: 'Tab' });
     expect(scene.getFocusedKey()).toBe(BUILDOUT_ROW_KEY);
@@ -2549,22 +2642,20 @@ describe('HangarScene', () => {
       rowFor(scene, RESTART_ROW_KEY).text.emit('pointerdown'); // confirm
 
       const reset = scene.getPayload();
-      // Starting kit: basic hull plus the fresh seed's drawn starter, owned and
-      // auto-equipped (parent AH-0MWW69GDL002OQV6).
+      // Starting kit: basic hull with no free slot weapon owned or equipped
+      // (AH-0MXBCFE36007SV9C).
       const expectedSeed = Math.floor(0.5 * 0x100000000) >>> 0;
-      const starterId = drawStarterWeaponId(expectedSeed);
       expect(reset.hangar).toEqual({
         bankedMinerals: 0,
         bankedCores: 0,
         unlockedHulls: [DEFAULT_HULL_ID],
-        unlockedWeapons: [starterId],
+        unlockedWeapons: [],
         ownedModifiers: [],
         unlockedPowerUps: [],
         // A restarted war has bought no evolutions (AH-0MX4WTJVP009TPT5).
         unlockedEvolutions: [],
-        starterWeaponId: starterId,
         activeHull: DEFAULT_HULL_ID,
-        activeLoadout: { startingWeapons: [starterId], modifiers: [] },
+        activeLoadout: { startingWeapons: [], modifiers: [] },
       });
       // Ring, attacks and the frontier clock are back to the start. A restarted
       // war is a fresh war whose ring is materialised from the authored
@@ -3059,22 +3150,24 @@ describe('hangar LOADOUT rows show the weapon level (AH-0MX2GVWG600317PY)', () =
     const payload = payloadWithLevels(3);
     const options = buildHangarWeaponOptions(payload);
     const equipped = options.find((option) => option.id === 'spread')!;
-    const unequipped = options.find((option) => option.id === 'ricochet')!;
 
     // The model field is the one economy lookup, never a screen-side copy.
     const levels = hangarPermanentLevels(payload.hangar);
     expect(equipped.level).toBe(currentUpgradeLevel(levels, 'spread'));
     expect(equipped.level).toBe(3);
-    expect(unequipped.level).toBe(currentUpgradeLevel(levels, 'ricochet'));
-    // A never-upgraded weapon shows the base level 1, never `LV 0`.
-    expect(unequipped.level).toBe(1);
 
     expect(equipped.label).toBe(
       `LOADOUT Spread LV 3 — EQUIPPED — ${HANGAR_NEUTRAL_MARKER}`,
     );
-    expect(unequipped.label).toBe(
-      `LOADOUT Ricochet LV 1 — ${HANGAR_NEUTRAL_MARKER}`,
-    );
+
+    // The owned-but-unequipped ricochet is a `BUILD` row, not a `LOADOUT` row
+    // (AH-0MXB2BX8G005MFCC AC1: LOADOUT carries only equipped items).
+    expect(options.some((option) => option.id === 'ricochet')).toBe(false);
+    expect(
+      buildHangarScreenModel(payload).buildOptions.some(
+        (option) => option.kind === 'weapon' && option.id === 'ricochet',
+      ),
+    ).toBe(true);
   });
 
   it('keeps the matchup marker on a levelled LOADOUT row (AC3)', () => {

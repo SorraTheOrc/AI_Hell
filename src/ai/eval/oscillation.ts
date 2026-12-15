@@ -51,6 +51,7 @@ import { BotInputGovernor, type BotHumanInputTunables } from '../botHumanLike';
 import { createCompetentBotBrain } from '../framework/competent';
 import { COMPETENT_BOT_CONTENT } from '../framework/competent/content';
 import type { CompetentBotTunables } from '../framework/competent/tunables';
+import { COMPETENT_BOT_TUNABLES } from '../framework/competent';
 import { toCompetentOverrides, toHumanOverrides } from '../tuningFields';
 import { AsteroidsModel, type AsteroidsInput } from '../../utils/movementModel';
 import {
@@ -210,8 +211,15 @@ function armTunables(
     competent.engagementRangeHysteresis = 0;
     // The pinned pre-fix fixture predates the hold-station posture
     // (AH-0MWW2PFU8001J0PM) as well, and the shipped preset now enables it, so
-    // the control arm flies without it.
+    // the control arm flies without it. It predates the aim lock
+    // (AH-0MX8QSRT8000GPL8) for the same reason, so the control arm flies
+    // without that too.
     competent.holdFireEnabled = false;
+    competent.aimLockEnabled = false;
+    // The preset's tighter survival horizon and aim tracking
+    // (AH-0MX8QSRT8000GPL8) post-date the fixture too.
+    competent.survivalUrgencyHorizon = COMPETENT_BOT_TUNABLES.survivalUrgencyHorizon;
+    human.aimTrackingEnabled = false;
     human.aimDampingEnabled = false;
     human.aimTurnHoldMs = 0;
   }

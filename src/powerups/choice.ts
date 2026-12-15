@@ -36,7 +36,7 @@ import {
   type WeaponDropId,
 } from './types';
 import type { WeaponId } from '../utils/weapons';
-import { summariseWeaponLevelChange } from '../utils/weaponLevels';
+import { weaponLevelChangeCopy } from '../utils/weaponLevels';
 import { summarisePowerUpLevelChange, isConsumablePowerUpId, resolveConsumableRechargeTime } from './powerUpLevels';
 import { getDropDescription } from './dropDescriptions';
 import { isWithinSlotPool, resolveSlotState } from './slots';
@@ -118,7 +118,9 @@ export interface ChoiceOption {
   level?: number;
   /**
    * Optional change summary describing what improves at this level
-   * (e.g. `"+1 Projectiles, +15% Bullet size"`). Populated for
+   * (e.g. `"+1 Projectiles, +15% Bullet size"`), followed by the changed
+   * upgrade variables' spec descriptions for weapon-level offers
+   * (AH-0MXHFLEH6000X3G3). Populated for
    * weapon-level, power-up-level and owned base-pool offers, and for the
    * consumable charge offer, where it states the granted charge and its
    * level-derived regeneration interval (AH-0MVUXH35J002WSAB AC2).
@@ -368,7 +370,7 @@ export function buildLevelUpOption(
       kind: 'weapon-level',
       level: level + 1,
       description: getDropDescription(id),
-      changeSummary: summariseWeaponLevelChange(
+      changeSummary: weaponLevelChangeCopy(
         id as WeaponId,
         level,
         level + 1,

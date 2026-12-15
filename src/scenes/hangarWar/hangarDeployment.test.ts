@@ -16,8 +16,7 @@ import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 import { MAX_PERMANENT_LEVEL } from '../../core/hangarWar/hangarEconomy';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
-import { drawStarterWeaponId } from '../../core/hangarWar/starterWeapon';
-import { HANGAR_CATALOGUE, type HangarEntry } from '../../data/hangarCatalogue';
+import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 import { purchaseHangarEntry } from './hangarScreen';
 import {
   buyHangarUpgrade,
@@ -43,25 +42,6 @@ import { buildSequencedLevels } from '../../waves/sequencedLevels';
 /** Deep, detached copy of a fixture payload. */
 function clone(payload: HangarWarPayload): HangarWarPayload {
   return JSON.parse(JSON.stringify(payload)) as HangarWarPayload;
-}
-
-/**
- * The `src/core/hangarWar/starterWeapon.ts` draw this deployment pin needs
- * (AH-0MWWM4YSH00078CI, test-first). The module does not exist yet; the
- * non-literal dynamic import keeps `tsc` from resolving it while absent.
- */
-interface StarterWeaponContract {
-  drawStarterWeaponId(
-    seed: number,
-    catalogue?: readonly HangarEntry[],
-  ): string;
-}
-
-const STARTER_WEAPON_MODULE = '../../core/hangarWar/starterWeapon';
-
-/** Loads the module under test; throws (⇒ expected red) on pre-change HEAD. */
-async function starterWeapon(): Promise<StarterWeaponContract> {
-  return (await import(STARTER_WEAPON_MODULE)) as StarterWeaponContract;
 }
 
 /**
@@ -187,9 +167,10 @@ describe('buildHangarDeployment (AH-0MVUXC2DD003HN0I)', () => {
     expect(deployment.hullId).toBe('hull-1');
     expect(deployment.startingLives).toBe(3);
     expect(deployment.speedMultiplier).toBe(1);
-    // Parent AH-0MWW69GDL002OQV6: a fresh war auto-equips its seed-drawn
-    // starter, so the first deployment flies that ring-1 weapon at no cost.
-    expect(deployment.startingWeapons).toEqual([drawStarterWeaponId(7)]);
+    // A fresh war is granted no free slot weapon (AH-0MXBCFE36007SV9C): the
+    // first deployment flies only the always-mounted cannon, so the starting
+    // loadout is empty.
+    expect(deployment.startingWeapons).toEqual([]);
     expect(deployment.modifiers).toEqual([]);
   });
 
@@ -931,26 +912,22 @@ describe('hangar deployment — power-up ownership (AH-0MWKT12BT001106T, red-fir
 });
 
 /**
- * Randomised starter weapon — first-deployment pin
- * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ * No free starter weapon — first-deployment contract
+ * (AH-0MXBCFE36007SV9C, superseding AH-0MWWM4YSH00078CI).
  *
- * A fresh war auto-equips the seed's drawn starter (`createDefaultPayload`),
- * so the very first deployment must carry it as a starting weapon. This pins
- * the end-to-end seam the sibling implementation item
- * **AH-0MWWM4ZQE0069NB5** must satisfy; `it.fails` keeps the suite green on
- * pre-change HEAD (where a fresh payload's loadout is empty) and the
- * implementation item flips it back to a plain `it`.
+ * A fresh war is granted no free slot weapon, so every seed's first deployment
+ * must carry an empty starting loadout and fly only the always-mounted
+ * `cannon`. This pins the end-to-end seam from `createDefaultPayload` through
+ * `buildHangarDeployment`.
  */
-describe('buildHangarDeployment — the randomised starter (test-first contract)', () => {
-  it("carries the fresh payload's drawn starter into the first deployment", async () => {
-    const { drawStarterWeaponId } = await starterWeapon();
+describe('buildHangarDeployment — no free starter weapon (AH-0MXBCFE36007SV9C)', () => {
+  it('deploys a fresh war with no slot weapon for every seed', () => {
     for (const seed of [0, 7, 42, 1234]) {
       const payload = createDefaultPayload(seed);
-      const starterId = drawStarterWeaponId(seed);
       expect(
         buildHangarDeployment(payload).startingWeapons,
         `seed ${seed}`,
-      ).toEqual([starterId]);
+      ).toEqual([]);
     }
   });
 });

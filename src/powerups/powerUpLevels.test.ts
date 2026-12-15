@@ -33,8 +33,12 @@ import {
   POWER_UP_LIVES_START,
   PowerUpLevelStore,
   type PowerUpLevelVariable,
+  type PowerUpLevelSpec,
+  type PowerUpCatalogueEntry,
   type ConsumablePoolSnapshot,
+  isOnsetCadenceSpec,
   resolveConsumableChargeCap,
+  resolveMiningLaserOnsetPattern,
   resolvePowerUpAtLevel,
   resolveTemporaryWindow,
   summarisePowerUpLevelChange,
@@ -46,12 +50,22 @@ import {
   SHIP_SIZE,
   STRIKE_INTERVAL_BEATS_BASE,
   STRIKE_INTERVAL_BEATS_FLOOR,
-  MINING_LASER_INTERVAL_STEPS_BASE,
-  MINING_LASER_INTERVAL_STEPS_FLOOR,
-  MINING_LASER_INTERVAL_STEPS_PER_LEVEL,
+  MINING_LASER_ONSET_RUNGS,
+  MINING_LASER_ONSET_TILE_STEPS,
 } from '../core/constants';
 
 const idsInCatalogue = Object.keys(POWER_UP_CATALOGUE) as PowerUpId[];
+
+/**
+ * The numeric curve axes of `id` — the catalogue without any onset-rung
+ * cadence entry (which carries a rung ledger instead of a curve).
+ */
+function curveSpecs(id: PowerUpId): PowerUpLevelSpec[] {
+  const entries: PowerUpCatalogueEntry[] = POWER_UP_LEVEL_SPECS[id];
+  return entries.filter(
+    (spec): spec is PowerUpLevelSpec => !isOnsetCadenceSpec(spec),
+  );
+}
 
 /** Reads a resolved stat by variable name (typed via the index signature). */
 function statAt(
@@ -86,6 +100,14 @@ describe('POWER_UP_LEVEL_SPECS (AC1 — data-driven catalogue)', () => {
       for (const spec of POWER_UP_LEVEL_SPECS[id]) {
         expect(spec.powerUpId).toBe(id);
         expect(POWER_UP_LEVEL_VARIABLES).toContain(spec.variable);
+        expect(spec.label.length).toBeGreaterThan(0);
+        expect(spec.rationale.length).toBeGreaterThan(0);
+        // Onset-rung cadence axes carry no curve (and no interval/`stepMs`):
+        // their rung ledger is pinned by the Mining Laser suite below.
+        if (isOnsetCadenceSpec(spec)) {
+          expect(spec.rungs.length).toBeGreaterThan(0);
+          continue;
+        }
         expect(Number.isFinite(spec.cap)).toBe(true);
         expect(Number.isFinite(spec.k)).toBe(true);
         if (spec.curve === 'exponential-saturation') {
@@ -99,8 +121,6 @@ describe('POWER_UP_LEVEL_SPECS (AC1 — data-driven catalogue)', () => {
           expect(spec.k).not.toBe(0);
           expect(spec.cap).not.toBe(spec.base);
         }
-        expect(spec.label.length).toBeGreaterThan(0);
-        expect(spec.rationale.length).toBeGreaterThan(0);
       }
     }
   });
@@ -114,9 +134,15 @@ describe('POWER_UP_LEVEL_SPECS (AC1 — data-driven catalogue)', () => {
 
   it('gives every power-up at least one meaningful (growing) axis (AC5)', () => {
     for (const id of idsInCatalogue) {
-      const grows = POWER_UP_LEVEL_SPECS[id].some(
-        (spec) => curveValue(spec, 1_000) > spec.base,
-      );
+      const grows = POWER_UP_LEVEL_SPECS[id].some((spec) => {
+        if (isOnsetCadenceSpec(spec)) {
+          // An onset rung grows by definition: saturation adds onsets to the
+          // level-0 tile.
+          return resolveMiningLaserOnsetPattern(1_000).k >
+            resolveMiningLaserOnsetPattern(0).k;
+        }
+        return curveValue(spec, 1_000) > spec.base;
+      });
       expect(grows, `${id} has no meaningful level axis`).toBe(true);
     }
   });
@@ -437,6 +463,13 @@ describe('resolvePowerUpAtLevel (AC4 — pure shared resolver)', () => {
   it('returns the catalogue base value at level 0', () => {
     for (const id of idsInCatalogue) {
       for (const spec of POWER_UP_LEVEL_SPECS[id]) {
+        if (isOnsetCadenceSpec(spec)) {
+          // A cadence axis resolves to its first rung's onset count.
+          expect(statAt(id, spec.variable, 0)).toBe(
+            resolveMiningLaserOnsetPattern(0).k,
+          );
+          continue;
+        }
         expect(statAt(id, spec.variable, 0)).toBe(spec.base);
       }
     }
@@ -445,6 +478,19 @@ describe('resolvePowerUpAtLevel (AC4 — pure shared resolver)', () => {
   it('stays monotonic toward its cap and clamps there (curve-aware)', () => {
     for (const id of idsInCatalogue) {
       for (const spec of POWER_UP_LEVEL_SPECS[id]) {
+        if (isOnsetCadenceSpec(spec)) {
+          // An onset ledger only ever adds onsets and holds at saturation.
+          let previous = statAt(id, spec.variable, 0);
+          for (let level = 1; level <= 40; level++) {
+            const current = statAt(id, spec.variable, level);
+            expect(current).toBeGreaterThanOrEqual(previous);
+            previous = current;
+          }
+          expect(statAt(id, spec.variable, 1_000_000)).toBe(
+            resolveMiningLaserOnsetPattern(1_000_000).k,
+          );
+          continue;
+        }
         // linear-clamped with a negative slope descends toward its cap (the
         // Smart Bomb pulse interval): it must shrink, never grow, and stay
         // >= the cap (the floor). Every other variable grows toward the cap.
@@ -468,7 +514,9 @@ describe('resolvePowerUpAtLevel (AC4 — pure shared resolver)', () => {
 
   it('returns whole numbers for discrete variables', () => {
     for (const id of idsInCatalogue) {
-      for (const spec of POWER_UP_LEVEL_SPECS[id].filter((s) => s.discrete)) {
+      for (const spec of POWER_UP_LEVEL_SPECS[id].filter(
+        (s) => !isOnsetCadenceSpec(s) && s.discrete,
+      )) {
         for (let level = 0; level <= 12; level++) {
           expect(Number.isInteger(statAt(id, spec.variable, level))).toBe(true);
         }
@@ -1706,9 +1754,7 @@ describe('consumable charge axes (AH-0MVUXFDFN009QK84 AC3/AC4)', () => {
 
   it('registers the recharge intervals as descending linear-clamped axes at 45 s on level 0', () => {
     for (const { id, variable, label } of RECHARGE_AXES) {
-      const spec = POWER_UP_LEVEL_SPECS[id].find(
-        (s) => s.variable === variable,
-      );
+      const spec = curveSpecs(id).find((s) => s.variable === variable);
       expect(spec, `${id}.${variable} spec missing`).toBeDefined();
       expect(spec!.curve).toBe('linear-clamped');
       expect(spec!.base).toBe(45);
@@ -2863,30 +2909,32 @@ describe('Chrono Field level axes (AH-0MWWDSA6P003RILE — halved slow + radius)
 // ── Mining Laser level curve (AH-0MW9QMNYP006ZO6T) ──────────────────
 
 describe('Mining Laser level curve (AH-0MW9QMNYP006ZO6T)', () => {
-  // One sixteenth-note step of the shared 80 BPM lattice: 750 ms / 4.
-  const stepSeconds = beatPeriodMs(DEFAULT_BPM) / 1000 / 4;
-
-  it('declares the two named cadence/power axes with rationale', () => {
+  it('declares an onset-rung cadence axis plus the damage curve', () => {
     const specs = Object.fromEntries(
       POWER_UP_LEVEL_SPECS.mining_laser.map((s) => [s.variable, s]),
     ) as Record<string, (typeof POWER_UP_LEVEL_SPECS.mining_laser)[number]>;
 
+    // The interval axis is gone: the cadence is an onset ledger only.
     expect(Object.keys(specs).sort()).toEqual(
-      ['miningLaserDamage', 'miningLaserInterval'].sort(),
+      ['miningLaserDamage', 'miningLaserOnsets'].sort(),
     );
 
-    // Cadence: whole 16th-note steps, descending, level-free rounding off.
-    const interval = specs.miningLaserInterval;
-    expect(interval.curve).toBe('linear-clamped');
-    expect(interval.discrete).toBe(false);
-    expect(interval.unit).toBe('s');
-    expect(interval.base).toBeCloseTo(MINING_LASER_INTERVAL_STEPS_BASE * stepSeconds, 12);
-    expect(interval.cap).toBeCloseTo(MINING_LASER_INTERVAL_STEPS_FLOOR * stepSeconds, 12);
-    expect(interval.k).toBeCloseTo(-MINING_LASER_INTERVAL_STEPS_PER_LEVEL * stepSeconds, 12);
-    expect(interval.rationale.length).toBeGreaterThan(0);
+    const cadence = specs.miningLaserOnsets;
+    expect(isOnsetCadenceSpec(cadence)).toBe(true);
+    if (!isOnsetCadenceSpec(cadence)) throw new Error('cadence spec missing');
+    expect(cadence.unit).toBe('');
+    expect(cadence.rungs).toBe(MINING_LASER_ONSET_RUNGS);
+    expect(cadence.rationale.length).toBeGreaterThan(0);
+    // No interval/step field is authored: the rung shape is the whole axis.
+    expect(cadence).not.toHaveProperty('stepMs');
+    expect(cadence).not.toHaveProperty('interval');
+    expect(Object.keys(cadence.rungs[0]).sort()).toEqual(
+      ['k', 'level', 'n', 'rotation'].sort(),
+    );
 
-    // Damage: whole hits on the shared exponential curve.
+    // Damage: whole hits on the shared exponential curve (untouched).
     const damage = specs.miningLaserDamage;
+    if (isOnsetCadenceSpec(damage)) throw new Error('damage spec is a curve');
     expect(damage.curve).toBe('exponential-saturation');
     expect(damage.discrete).toBe(true);
     expect(damage.base).toBe(1);
@@ -2895,29 +2943,30 @@ describe('Mining Laser level curve (AH-0MW9QMNYP006ZO6T)', () => {
     expect(damage.rationale).toMatch(/1 HP/);
   });
 
-  it('resolves the cadence in whole 16th-note steps: 4 → 1 steps', () => {
-    const intervalAt = (level: number) =>
-      resolvePowerUpAtLevel('mining_laser', level).miningLaserInterval!;
+  it('resolves the cadence as an onset ledger: 4 → 8 → 12 → 16 onsets', () => {
+    const onsetsAt = (level: number) =>
+      resolvePowerUpAtLevel('mining_laser', level).miningLaserOnsets!;
 
-    // First grant: one beat (4 steps = 750 ms).
-    expect(intervalAt(0)).toBeCloseTo(4 * stepSeconds, 12);
-    expect(intervalAt(0)).toBeCloseTo(0.75, 12);
-    // One step (187.5 ms) sooner per level, floored at one step.
-    expect(intervalAt(1)).toBeCloseTo(3 * stepSeconds, 12);
-    expect(intervalAt(2)).toBeCloseTo(2 * stepSeconds, 12);
-    expect(intervalAt(3)).toBeCloseTo(1 * stepSeconds, 12);
-    expect(intervalAt(50)).toBeCloseTo(1 * stepSeconds, 12);
+    // The ledger holds exactly the shipped rungs at levels 0–3 and clamps
+    // at the all-onsets rung above them.
+    expect(MINING_LASER_ONSET_RUNGS.map((rung) => [rung.level, rung.k])).toEqual([
+      [0, 4],
+      [1, 8],
+      [2, 12],
+      [3, 16],
+    ]);
+    expect(onsetsAt(0)).toBe(4);
+    expect(onsetsAt(1)).toBe(8);
+    expect(onsetsAt(2)).toBe(12);
+    expect(onsetsAt(3)).toBe(16);
+    expect(onsetsAt(50)).toBe(16);
 
-    // Every level is on a whole number of 16th-note steps, monotonic and
-    // clamped: the cadence can never step off the shared lattice.
-    let previous = Infinity;
+    // The resolved count is the rung resolver's own `k` at every level, so
+    // the ledger is the one source for both.
     for (let level = 0; level <= 20; level++) {
-      const interval = intervalAt(level);
-      const steps = interval / stepSeconds;
-      expect(Math.abs(steps - Math.round(steps))).toBeLessThan(1e-9);
-      expect(interval).toBeLessThanOrEqual(previous);
-      expect(interval).toBeGreaterThanOrEqual(stepSeconds - 1e-12);
-      previous = interval;
+      expect(onsetsAt(level)).toBe(
+        resolveMiningLaserOnsetPattern(level).k,
+      );
     }
   });
 
@@ -2937,9 +2986,10 @@ describe('Mining Laser level curve (AH-0MW9QMNYP006ZO6T)', () => {
   });
 
   it('describes the cadence change in the hold-full summary', () => {
-    // A shorter interval is an improvement, so the summary reports it.
+    // More onsets is an improvement, so the summary reports the added beats.
     const summary = summarisePowerUpLevelChange('mining_laser', 0, 1);
-    expect(summary).toContain('Laser interval');
+    expect(summary).toContain('Laser onsets');
+    expect(summary).toContain('+4');
     // The damage axis only changes at the second upgrade.
     expect(summarisePowerUpLevelChange('mining_laser', 0, 1)).not.toContain(
       'Laser damage',
@@ -2947,6 +2997,8 @@ describe('Mining Laser level curve (AH-0MW9QMNYP006ZO6T)', () => {
     expect(summarisePowerUpLevelChange('mining_laser', 1, 2)).toContain(
       'Laser damage',
     );
+    // At saturation the cadence axis flattens out of the summary.
+    expect(summarisePowerUpLevelChange('mining_laser', 3, 4)).toBe('');
   });
 });
 
@@ -3014,3 +3066,102 @@ describe('isPowerUpAtDiscreteCap (AH-0MW82M3LB007OQG6 AC5)', () => {
   });
 });
 
+
+// ── Mining Laser onset rungs (AH-0MXHFL1KD00648J7) ───────────────────
+//
+// **TEST-FIRST.** Authored red under Vitest's `it.fails` by the cadence-test
+// item and flipped to `it` here (F3, AH-0MXHFL5SG006EXCF) when
+// `resolveMiningLaserOnsetPattern` landed. A leftover `it.fails` fails the
+// suite, so the flip is deliberate.
+//
+// The Mining Laser's levelled cadence is an **onset ladder on the shared
+// 16-step tile**, never an interval: level 0 plays one onset per beat and each
+// level adds onsets until saturation is every sixteenth. A level therefore
+// adds beats to the rhythm the laser already plays and can never speed it up —
+// no onset may be closer than one step.
+describe('Mining Laser onset rungs (AH-0MXHFL1KD00648J7)', () => {
+  /** Onset steps of the rung resolved for `level` (0 = first grant). */
+  function onsetsAt(level: number): number[] {
+    return [...resolveMiningLaserOnsetPattern(level).onsets];
+  }
+
+  /** Every sixteenth-note step of the 16-step tile, in order. */
+  const ALL_STEPS = Array.from(
+    { length: MINING_LASER_ONSET_TILE_STEPS },
+    (_, step) => step,
+  );
+
+  it('authors the rung ledger with the level each rung becomes active at', () => {
+    // The ledger is the tuning data: the active level plus the rung's
+    // (k, n, rotation) — never a step or interval.
+    expect(
+      MINING_LASER_ONSET_RUNGS.map(
+        (rung) => [rung.level, rung.k, rung.n, rung.rotation] as const,
+      ),
+    ).toEqual([
+      [0, 4, MINING_LASER_ONSET_TILE_STEPS, 0],
+      [1, 8, MINING_LASER_ONSET_TILE_STEPS, 0],
+      [2, 12, MINING_LASER_ONSET_TILE_STEPS, 0],
+      [3, 16, MINING_LASER_ONSET_TILE_STEPS, 0],
+    ]);
+    for (const rung of MINING_LASER_ONSET_RUNGS) {
+      expect(Object.keys(rung).sort()).toEqual(['k', 'level', 'n', 'rotation']);
+      expect(rung).not.toHaveProperty('stepMs');
+      expect(rung).not.toHaveProperty('interval');
+    }
+  });
+
+  it('tiles every rung on the shared 16-step lattice', () => {
+    for (let level = 0; level <= 20; level += 1) {
+      const pattern = resolveMiningLaserOnsetPattern(level);
+      // One tile is exactly one bar of the shared sixteenth-note lattice, so
+      // every rung repeats on the pulse the rest of the mix is quantised to.
+      expect(pattern.n).toBe(16);
+      // A rhythm roots on the downbeat: no rung opens with a rest.
+      expect(pattern.onsets[0]).toBe(0);
+    }
+  });
+
+  it('starts at one onset per beat and saturates on every step', () => {
+    // Level 0 keeps the shipped one-shot-per-beat feel: steps 0, 4, 8 and 12.
+    expect(onsetsAt(0)).toEqual([0, 4, 8, 12]);
+    // Saturation is the old 1-step floor re-expressed as all onsets.
+    expect(onsetsAt(3)).toEqual(ALL_STEPS);
+    // Saturation is reached where the shipped cadence ended (three upgrades
+    // after the first grant) and holds for every higher level.
+    expect(onsetsAt(4)).toEqual(ALL_STEPS);
+    expect(onsetsAt(50)).toEqual(ALL_STEPS);
+  });
+
+  it('adds onsets monotonically as the level rises', () => {
+    // Four rungs, +4 onsets each: one per beat → every other step → three
+    // onsets then a breath → every step.
+    expect([0, 1, 2, 3].map((level) => onsetsAt(level).length)).toEqual([
+      4, 8, 12, 16,
+    ]);
+    // Every intermediate rung is a maximally even Euclidean tile.
+    expect(onsetsAt(1)).toEqual([0, 2, 4, 6, 8, 10, 12, 14]);
+    expect(onsetsAt(2)).toEqual([0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14]);
+
+    let previous = 0;
+    for (let level = 0; level <= 20; level += 1) {
+      const count = resolveMiningLaserOnsetPattern(level).onsets.length;
+      expect(count).toBeGreaterThanOrEqual(previous);
+      previous = count;
+    }
+  });
+
+  it('never places two onsets closer than one sixteenth-note step', () => {
+    for (let level = 0; level <= 20; level += 1) {
+      const pattern = resolveMiningLaserOnsetPattern(level);
+      const onsets: number[] = [...pattern.onsets];
+      // `k` onsets means `k` distinct steps: the resolver never collapses two
+      // onsets onto one tick (which would be a sub-grid rate).
+      expect(onsets.length).toBe(pattern.k);
+      expect(new Set(onsets).size).toBe(pattern.k);
+      for (let i = 1; i < onsets.length; i += 1) {
+        expect(onsets[i] - onsets[i - 1]).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+});

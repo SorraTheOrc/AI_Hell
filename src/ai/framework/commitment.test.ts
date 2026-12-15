@@ -480,3 +480,69 @@ describe('selectTwoLayerGoal — boss break-off whitelist (AH-0MX2HTNV3004IKEV A
     expect(decision.goalId).toBe('engage-boss');
   });
 });
+
+/**
+ * The idle fallback is never soaked (AH-0MX8U1T4T006UYOG · AC1).
+ *
+ * The hold/margin/persistence rules exist to protect a *course*; "drift with
+ * no purpose" is not one. A committed idle candidate must be released to a
+ * real contender on the tick it appears, in both selectors — otherwise
+ * `primaryMinHoldSeconds` pins the bot in the idle posture after a target
+ * shows up (the committed-idle defect).
+ */
+describe('idle fallback release (AH-0MX8U1T4T006UYOG)', () => {
+  const idlePrimary = (extra: Partial<GoalCandidate> = {}): GoalCandidate => ({
+    goalId: 'reposition',
+    utility: 0.1,
+    valid: true,
+    achieved: false,
+    layer: 'primary',
+    idle: true,
+    ...extra,
+  });
+
+  it('releases a flat idle incumbent immediately, ignoring the minimum hold', () => {
+    const decision = selectCommittedGoal(
+      [idlePrimary({ layer: undefined }), candidate('collect-mineral', 4.2)],
+      committed('reposition', 0),
+      0.016,
+      { minCommitSeconds: 5, switchMargin: 5, challengerPersistenceSeconds: 5 },
+    );
+    expect(decision.goalId).toBe('collect-mineral');
+    expect(decision.switched).toBe(true);
+  });
+
+  it('releases a two-layer idle primary immediately, ignoring primaryMinHoldSeconds', () => {
+    const decision = selectTwoLayerGoal(
+      [
+        idlePrimary(),
+        { ...candidate('engage-enemy', 2.5), layer: 'primary' },
+      ],
+      committed('reposition', 0),
+      0.016,
+      { ...BOT_TWO_LAYER_TUNABLES, primaryMinHoldSeconds: 5, switchMargin: 5 },
+    );
+    expect(decision.goalId).toBe('engage-enemy');
+    expect(decision.switched).toBe(true);
+    expect(decision.layer).toBe('primary');
+  });
+
+  it('returns from an idle-posture diversion without suspending the idle goal', () => {
+    const mineral: GoalCandidate = {
+      ...candidate('collect-mineral', 4.2),
+      layer: 'secondary',
+      diversionPayoff: 1,
+    };
+    const entered = selectTwoLayerGoal(
+      [idlePrimary(), mineral],
+      committed('reposition', 0),
+      0.016,
+      { ...BOT_TWO_LAYER_TUNABLES, primaryMinHoldSeconds: 5 },
+    );
+    expect(entered.goalId).toBe('collect-mineral');
+    expect(entered.layer).toBe('secondary');
+    // Nothing worth resuming: the idle posture is not a course, so there is no
+    // suspended primary to return to.
+    expect(entered.suspendedPrimaryId ?? null).toBeNull();
+  });
+});

@@ -909,14 +909,34 @@ hangar survives — that is what winning this hell looks like.
   a lost sortie caps the hex it attacked at `max(0, attackTimeAggression − 1)`
   for the following tick — never below the campaign-level floor `0`, because a
   hex already at `0` cannot be weakened — and the landing map announces it as
-  `HEX WEAKENED: <hex> AGG <from> → <to>`. It is a next-tick reading, not
-  persisted attrition: the cap rebalances no other hex, so that one tick's ring
-  total sits below the strength-derived budget by the cap's drop, and the next
-  redistribution restores the ring's strength-derived budget.
+  `HEX WEAKENED: <hex> AGG <from> → <to>`. The lost point is then **moved, not
+  lost** (AH-0MXCHFD8W008IS7A): it goes onto the unheld enemy hex with the most
+  edges bordering player-held hexes (ties by highest aggression, then ascending
+  hex id, through the shared `selectReinforcedHex` helper — exactly one point,
+  no RNG draw and no wall clock), and the map announces it beside the weakening
+  as `HEX REINFORCED: <hex> AGG <from> → <to>`. The transfer fires only when
+  the failure actually removed a point, so a one-point loss above the floor
+  conserves the ring's total; an attacked hex already at the floor `0` still
+  reinforces the receiver (that tick's ring total rises by one). A hex the
+  clock already took to or below its cap above the floor loses nothing and
+  transfers nothing; a raised hex is capped by more than one point, so the
+  fixed one-point transfer leaves the ring `removed − 1` below the budget, and
+  the next redistribution restores the ring's strength-derived budget. It is a
+  next-tick
+  reading, not persisted attrition — a won deployment, a notional attack, an
+  abandoned run and no eligible receiver all carry no transfer.
 - **Regression is possible and intended:** the frontier can **retake** a hex
   between runs, unless the player goes to the attacking neighbour and defeats
   it. Progress can therefore go backwards — the risk the ring creates — but the
   hangar never does.
+- **Strategic AI targeting:** which held hex the AI's telegraphed wave attacks
+  is a strategic choice, not a uniform draw (AH-0MXCHFD8W008IS7A, producer
+  clarification 2026-12-14). The shared `rankAttackTargets` helper orders the
+  attackable held hexes by **fewest edges bordering other player-held hexes
+  first**, then the **weakest defending bot** (lowest stored `defenceRating`),
+  then **ascending hex id** — pure arithmetic with no RNG draw and no wall
+  clock, so the seeded stream and every replay are unchanged and the game and
+  the `GymHexWar` harness double pick the same target.
 
 ### New systems required
 
@@ -925,7 +945,7 @@ hangar survives — that is what winning this hell looks like.
 | **Hangar (Candidate B)** | Salvage spend; the two-panel **plan → equip → upgrade** model: buy a weapon/power-up **plan** once (minerals + cores, includes its first build), **equip/build** a plan-owned weapon for each sortie at **50 % of the plan's mineral price**, and **upgrade** the plan permanently with minerals only; unlock tree (hulls, modifiers, power-ups) and active loadout | Medium |
 | **Salvage banking (Candidate B)** | Convert run rewards to a persistent balance at checkpoint moments; unbanked is lost on death | Small–Medium |
 | **Hex ring map** | A hex grid whose first **ring** (6 hexes) surrounds the hangar; ring-by-ring growth for later expansions | Small–Medium — data + a map screen + a ring generator |
-| **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
+| **Frontier aggression clock** | Each between-run tick **redistributes** the ring's aggression inside a budget sized from the player's fleet (a rise on one hex is paid for by a fall on another), guarantees at least one beatable hex, and lets the AI **attack a held hex**, retaking it unless the player defeats the attacking neighbour first. Targets are chosen **strategically** (`rankAttackTargets`, AH-0MXCHFD8W008IS7A): fewest player-held borders first, then the weakest defending bot, then ascending hex id (no RNG draw). A lost sortie also **weakens the hex it attacked** — the failed-attack weakening caps it at `max(0, attackTimeAggression − 1)` for the following tick, never below the floor `0` — and **moves the lost point onto the unheld enemy hex with the most edges bordering player-held hexes** (ties by highest aggression then ascending id, exactly one point, no RNG), announced as `HEX REINFORCED: <hex> AGG <from> → <to>` | Small–Medium — a deterministic per-tick rule over the pure strength/budget resolvers |
 | **Defending bot assignment** | Leave a hull plus a **bot** in a hex; its **defence rating** carries the run's permanent upgrades at capture time — the hull rating plus the snapshot's contribution under the one formula `3 × armour + 2 × firepower + 2 × systems` (shipped weights) — never from a live battle | Small |
 | **Algorithmic defence resolution** | A taken hex falls or holds by comparing stored numbers (defender rating vs. attacking force × aggression) — **no simulated battle** | Small — a pure resolver |
 | **Ring-end hangar assault** | Capturing a ring's final hex resolves the AI's massed counter-attack from stored numbers (held-ring defender sum vs. the ring's aggression mass scaled by the same multiplier and jitter); a repel wins the ring, a fall resets the campaign — **no simulated battle** | Small — a second pure resolver over the same stored numbers |
@@ -1148,10 +1168,17 @@ trade has to stay live; see *Effort and risk*).
   boss and its authored strengths/weaknesses, and its `▶ DEPLOY` row launches
   at that same hex (AH-0MWMT4S5U001EGDF, AH-0MWMT4STK001PSK4).
 - A **between-sortie defence report, rolled into the hex ring map** (no
-  separate screen): the map draws one **attack arrow per attack** on the ring
-  and a **left-hand attack panel** with that attack's numbers — which hexes
-  were attacked, which held, which fell, and what it would take to retake them
-  — from the frontier-tick record the finished deployment hands over.
+  separate screen): the map draws a **red `PAST` attack arrow** per resolved
+  attack and a **green `INCOMING` attack arrow** per queued attack on a held
+  hex (with a redundant non-colour glyph and a `CONTROLS` key), each carrying
+  its own numbers in a hover tooltip — never a `PENDING ATTACK:` text block in
+  the detail panel. The frontier tick **telegraphs** the attacks it opens by
+  queuing them into `pendingAttacks`, so the green arrows are a real
+  pre-deployment threat (the wave grows with the player's held hexes and the
+  attack chance is raised) plus a **left-hand attack panel** with
+  that resolved attack's numbers — which hexes were attacked, which held,
+  which fell, and what it would take to retake them — from the
+  frontier-tick record the finished deployment hands over (AH-0MXCHSUB60010V8J).
 - A **post-battle results dialog** over the paused map on every deployment
   landing (parent AH-0MWMFGXD6005WTMN): it names the outcome in sentence case
   (`Victory`/`Defeat`) and the run's final score and, on a victory, itemises
@@ -1374,6 +1401,20 @@ shipped build:
   opens `BotUpgradeScene`, a hangar-screen-style surface whose pure model and one
   renderer live in `src/scenes/hangarWar/botUpgradeScreen.ts` — the same
   model/renderer split as the hangar screen.
+- **One layout, one registry.** The screen looks like the hangar screen
+  (AH-0MXNPC4MD004OS5S): a centred title / banked-salvage / hex-context
+  masthead above the hangar's own three-column rects, built from the single
+  `BOT_UPGRADE_SECTION_RECTS` table (mirroring `HANGAR_SECTION_RECTS`) and
+  published through `buildBotUpgradeSections` as the `sections` registry —
+  `HEX INTEL` (the bot hull/slot line and defence rating) above the scrollable
+  `SEND AN UPGRADE` catalogue on the left, the `OPTION DETAIL` panel for the
+  focused row in the centre, the **read-only** `SHIP LOADOUT` panel on the
+  right (the equipped bot's hull, carried weapons and power-ups with levels,
+  skills and slot usage — no new technology can be bought and nothing can be
+  equipped there) and the fixed `ACTIONS` block (the `◀ HEX MAP` row, the hint
+  and the purchase message). Every frame, heading size and body band comes from
+  the shared `sectionPanel.ts` helpers, so no screen-local layout and no second
+  renderer exists (AH-0MXGI0S79008N6ZO).
 - **One pure fit rule.** `src/core/hangarWar/botUpgrade.ts` answers, per catalogue
   entry and per defender: `upgrade-existing` (the bot already carries the weapon
   → raise its level), `add-to-empty-slot` (a weapon kind it does not carry →
@@ -1383,16 +1424,34 @@ shipped build:
   `capped`, `already-equipped`, `unaffordable`). The bot's slot occupancy is
   **derived** from its stored permanent kinds against the shared
   `POWER_UP_SLOT_CAP`; no second counter or fit copy exists.
+- **One scroll window.** The `SEND AN UPGRADE` panel is a fixed-height viewport:
+  a catalogue longer than the panel scrolls, and the keyboard (focus following)
+  and the pointer (`▲ MORE` / `▼ MORE`) drive the **same** offset through the
+  shipped hangar window rule (`hangarWindowMax` and friends, wrapped as
+  `botUpgradeWindowMax` / `botUpgradeScrollForFocus` / `botUpgradeRowVisible`) —
+  no row is unreachable and the `◀ HEX MAP` footer never scrolls away
+  (AH-0MXGI0QGL0079Y47).
+- **One detail panel.** The focused row — by keyboard or pointer — fills
+  `OPTION DETAIL` from the pure `buildBotUpgradeDetail`: name, kind,
+  description, the `currentLevel → nextLevel` step, price and the core's fit
+  verdict or refusal reason verbatim; with nothing focused the panel shows the
+  documented `DEFENCE SUMMARY`. Nothing is derived at render time
+  (AH-0MXGI0R120045NLG).
+- **One fixed feedback region.** The transient `SENT …` / `CANCELLED …`
+  purchase message renders on the reserved `BOT_UPGRADE_MESSAGE_RECT` line
+  inside the `ACTIONS` block, drawn whether or not it is empty, so confirming
+  or refusing a purchase never moves a catalogue row (AH-0MXGI0RM5003HUKD).
 - **Two prices, one table.** A new weapon kind pays the catalogue's purchase price
   and enters at level 1; an already-carried weapon rises one level for the
   separate, authored **per-level** upgrade price (`BOT_WEAPON_UPGRADE_PRICES`,
   producer Q9 = B), so the two prices tune independently. The per-level rows are
   **minerals-only** (cores stay the first-acquisition price); spending is
   otherwise from the hangar wallet.
-- **Spend from the hangar wallet, never the fleet.** A purchase spends exactly
-  the displayed price from `HangarState.bankedMinerals`/`bankedCores`; the
-  bot gets the entry, the fleet does not (no owned-set change, no active
-  hull/loadout change).
+- **Spend from the hangar wallet, never the fleet.** A purchase goes through
+  `buyBotUpgrade`, spends exactly the displayed price from
+  `HangarState.bankedMinerals`/`bankedCores` and persists through the versioned
+  `ai_hell_hangar_war` payload; the bot gets the entry, the fleet does not (no
+  owned-set change, no active hull/loadout change).
 - **One rating formula.** The purchase recomputes the defender's stored
   `defenceRating` through `defenderRatingFromSnapshot` / `UPGRADE_STAT_BUCKETS` —
   never a second derivation.
