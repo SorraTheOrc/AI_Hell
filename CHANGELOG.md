@@ -1,5 +1,46 @@
 # Changelog
 
+## v0.5.0 (2026-12-15)
+> **Release focus:** This release focuses on making the hangar and weapon economy clearer and more functional, with all weapons now purchasable, fusions reachable, equipped items moving between Loadout and Build lists, and better upgrade and shop guidance. It also improves combat feedback and balance, including hex strengths and weaknesses affecting all enemies, clearer attack arrows, smarter enemy wave targeting, and shootable mini-boss escorts. Alongside this, telemetry, bot behavior, and test reliability were hardened so checks and uploads hold up under heavy load.
+### Features
+- Telemetry memory retention is now faster and more reliable, so large logs won't slow things down. (AH-0MXHINKIX007NA7Q)
+- The demo bot now always stays busy—collecting, shooting enemies, and patrolling between waves. (AH-0MX8QSRT8000GPL8)
+- Hex strengths and weaknesses now affect every enemy, not just bosses. (AH-0MXB0M3JA008X1X2)
+- Enemy movement is now modular, making it easier to add and vary enemy paths without changing gameplay. (AH-0MXC431Z1001FLG6)
+- Attack arrows now show red for past attacks and green for incoming ones, with tooltips and a legend. (AH-0MXCHSUB60010V8J)
+- Failed attacks now shift enemy strength to the frontier hex that threatens you most, and enemy waves target your weakest, most isolated hexes. (AH-0MXCHFD8W008IS7A)
+- The hex upgrade screen now matches the hangar layout, with a scrollable list and details before you buy. (AH-0MXG6O7RE0003O0V)
+- Equipped items now move between Loadout and Build lists, and scrapping a weapon refunds what you paid. (AH-0MXB0G6V4002V0Z4)
+- All hangar weapons can now be bought, and the three weapon fusions are finally reachable. (AH-0MWWGFDE1001FW4J)
+- The equip section is now clearly labeled and explains itself when empty, pointing you to buy plans on the left. (AH-0MX95OM5F000I5HM)
+- The bot now grabs nearby pickups and focuses harder on strong enemy waves. (AH-0MWXMI93200916Z7)
+- The equip list now shows each weapon's current level, so you can compare plans before spending minerals. (AH-0MXB1JDJH006S9YM)
+### Bug Fixes
+- You can now shoot down the escorts summoned by mini-bosses instead of bullets passing through them. (AH-0MXB3UT9W008012P)
+- The hangar now shows exactly which weapons will fly, and the shop won't charge for builds that won't fit. (AH-0MXB390SP003VGMN)
+- The hangar no longer shows an empty modifiers section; a clear hint now points you to the shop. (AH-0MXB0H6P8004811Y)
+- Balance reports now stay reliable under heavy load instead of timing out. (AH-0MXITK2RJ0025T2U)
+- Bot skill checks no longer fail under heavy load, keeping bot balance verification reliable. (AH-0MXI26XNZ0046SLA)
+- Difficulty-curve tests are now more reliable, so real balance issues won't be missed. (AH-0MXHINWIQ0072IEM)
+- Activity checks now run reliably on busy machines, so real issues are caught instead of false timeouts. (AH-0MXHEAP59004F8U9)
+- Campaign level tests no longer flake on busy machines, keeping development moving smoothly. (AH-0MXIKPYDC0012AA5)
+- Large backlogs now stream reliably without crashing, even under heavy load. (AH-0MXIKTDK3005H162)
+- Style-matched bot behavior stays unchanged; the style check no longer fails on busy machines. (AH-0MXHIO7WL008YIDU)
+- Hex weapon rewards now reliably appear and stay usable in the hangar, even on busy machines. (AH-0MXITKPN3005RO5Z)
+- Batch tick budget tests no longer fail under heavy load, keeping updates reliable. (AH-0MXIKSAQC005Z5CD)
+- Bot and human campaign results stay directly comparable, with no false test failures on busy machines. (AH-0MXHXI9CZ003YZIV)
+- New Hangar Wars now start with only your ship's basic phaser; Spread must be bought like any other weapon. (AH-0MXB0RDN4003B82B)
+- Fixed a flaky test that could falsely block updates to hangar war capture verification. (AH-0MXIKST2H00792FY)
+- Fixed a flaky test so the fail-fast check no longer fails under heavy load. (AH-0MXJ77I4S001SY8D)
+- Heavy simulation checks no longer time out on busy machines, so updates ship without false failures. (AH-0MXHLKWLI007VJ9G)
+- Run data uploads now send each run exactly once instead of duplicating it. (AH-0MXM1TDCA007CLBE)
+- Balance and bot-vs-human comparison checks no longer fail on busy machines, so test failures now mean real bugs. (AH-0MXHV4JAB004G48D)
+- Confirmed a reported test failure was a one-off flake, not a real bug—no gameplay impact. (AH-0MXNSL8ZC008UI3J)
+- Weapon upgrades now add extra beats to the rhythm instead of speeding up fire, and the upgrade panel says so. (AH-0MXEI2YRQ0040YY1)
+- Windows contributors can now run capture, perf, recording, and telemetry scripts without connection errors. (AH-0MX855SIQ009JNQR)
+- You can now fly the preview ship in the weapon tuning gym to test weapons in motion. (AH-0MXD0VZ6X0099T8P)
+> [Play the alpha release](https://sorratheorc.github.io/AI_Hell/). Provide feedback in [Discord](https://discord.gg/gUKQTFkzQ4)
+
 ## v0.4.0 (2026-12-05)
 > **Release focus:** This release focuses on refining the weapon economy and hangar experience, with one-time weapon plan purchases, cheaper re-fits, manual evolution buying, and clearer upgrade details and level previews. It also improves combat readability through incoming attack warnings and a cleaner boss presentation, while polishing promo capture and demo pilot behaviour.
 ### Features
