@@ -20,6 +20,8 @@
  *   readonly label: string;
  *   readonly from?: number; // before the step (purchase) / current (equipped)
  *   readonly to?: number;   // after the step — purchase side only
+ *   // The upgrade spec's description — purchase lines only (AC2, AH-0MXHFLEH6000X3G3).
+ *   readonly description?: string;
  * }
  *
  * export interface HangarWeaponDetail {
@@ -34,9 +36,12 @@
  *   readonly level: number;
  *   // Catalogue to read name/description/weaponId from.
  *   readonly catalogue?: readonly HangarEntry[];
- *   // Upgrade-spec label table (`WEAPON_UPGRADE_SPECS` by default).
+ *   // Upgrade-spec label/description table (`WEAPON_UPGRADE_SPECS` by default).
  *   readonly upgradeSpecs?: Readonly<
- *     Record<string, { readonly label: string } | undefined>
+ *     Record<
+ *       string,
+ *       { readonly label: string; readonly description?: string } | undefined
+ *     >
  *   >;
  * }
  *
@@ -130,7 +135,10 @@ import {
   getWeaponById,
   type WeaponDefinition,
 } from '../../utils/weapons';
-import { buildHangarScreenModel } from './hangarScreen';
+import {
+  buildHangarScreenModel,
+  formatHangarWeaponDetailLine,
+} from './hangarScreen';
 
 // ── The pinned surface (declared here, implemented by the model slice) ──
 
@@ -145,6 +153,8 @@ interface HangarWeaponDetailLineContract {
   readonly from?: number;
   /** Value after the step — purchase side only. */
   readonly to?: number;
+  /** The upgrade spec's description — purchase lines only. */
+  readonly description?: string;
 }
 
 /** The structured detail the model must return for a weapon row. */
@@ -157,9 +167,12 @@ interface HangarWeaponDetailContract {
   readonly lines: readonly HangarWeaponDetailLineContract[];
 }
 
-/** The label table the model reads upgrade labels from. */
+/** The label/description table the model reads upgrade copy from. */
 type UpgradeLabelTable = Readonly<
-  Record<string, { readonly label: string } | undefined>
+  Record<
+    string,
+    { readonly label: string; readonly description?: string } | undefined
+  >
 >;
 
 /** Options the model receives beside the row. */
@@ -314,6 +327,7 @@ function expectedPurchaseLines(
       label: upgradeSpecs[variable]?.label ?? variable,
       from: before,
       to: after,
+      description: upgradeSpecs[variable]?.description,
     });
   }
   return lines;
@@ -419,6 +433,16 @@ describe('purchase-side detail (AC2, AC4, AC5)', () => {
     }
   });
 
+  it('reads delta descriptions from WEAPON_UPGRADE_SPECS, not new weapon copy', () => {
+    const detail = weaponDetailFor('spread', 'purchase', 2);
+    const knownDescriptions = new Set(
+      Object.values(WEAPON_UPGRADE_SPECS).map((spec) => spec.description),
+    );
+    for (const line of detail?.lines ?? []) {
+      expect(knownDescriptions.has(line.description ?? '')).toBe(true);
+    }
+  });
+
   it('pairs every delta with from → to values that actually differ (AC5)', () => {
     const detail = weaponDetailFor('spread', 'purchase', 2);
     expect(detail?.lines.length).toBeGreaterThan(0);
@@ -456,6 +480,23 @@ describe('purchase-side detail (AC2, AC4, AC5)', () => {
       round2(euclideanOnsetsPerBeat(resolveWeaponPattern('spread', 5))),
     );
     expect(cadence?.from).not.toBe(cadence?.to);
+  });
+
+  it('carries the Beats description on the cadence line (AH-0MXHFLEH6000X3G3 AC2)', () => {
+    // AC2: the hangar weapon detail renders the label **and** the description
+    // from the single WEAPON_UPGRADE_SPECS source.
+    const detail = weaponDetailFor('spread', 'purchase', 4);
+    const cadence = (detail?.lines ?? []).find(
+      (line) => line.label === 'Beats',
+    );
+
+    expect(cadence?.description).toBe(
+      "Adds beats to the weapon's firing pattern.",
+    );
+    // The rendered detail line carries both the delta and the description.
+    const rendered = formatHangarWeaponDetailLine(cadence!);
+    expect(rendered).toContain('Beats:');
+    expect(rendered).toContain("Adds beats to the weapon's firing pattern.");
   });
 
   it('never claims a cadence change while the ladder is flat (AC5)', () => {

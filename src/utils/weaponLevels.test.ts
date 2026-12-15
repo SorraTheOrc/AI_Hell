@@ -43,6 +43,7 @@ import {
   resolveWeaponPattern,
   straightEuclidean,
   summariseWeaponLevelChange,
+  weaponLevelChangeCopy,
   weaponPatternDesiredOnsetsPerBeat,
   type WeaponLevelStats,
   type WeaponUpgradeVariable,
@@ -207,6 +208,42 @@ describe('upgrade variable catalogue (AC2)', () => {
     const summary = summariseWeaponLevelChange('spread', 0, 1);
     expect(summary).toContain('Beats');
     expect(summary).not.toMatch(/fire rate|fires more often/i);
+  });
+
+  test('the level-up copy renders the Beats description (AH-0MXHFLEH6000X3G3 AC2)', () => {
+    // AC2: the level-up surface renders the label **and** the description,
+    // both read from the single WEAPON_UPGRADE_SPECS source. The numeric
+    // delta leads; the spec description explains it.
+    const summary = summariseWeaponLevelChange('spread', 0, 1);
+    const copy = weaponLevelChangeCopy('spread', 0, 1);
+    expect(summary).toContain('Beats');
+    expect(copy.startsWith(summary)).toBe(true);
+    expect(copy).toContain('Beats');
+    expect(copy).toContain("Adds beats to the weapon's firing pattern.");
+    expect(copy).not.toMatch(/fire rate|fires more often/i);
+  });
+
+  test('the level-up copy explains only the variables that actually changed', () => {
+    // Spread has no AoE or hitscan descriptor, so its level-up copy must not
+    // explain Area or Homing gains it cannot deliver (the same applicability
+    // rule as the numeric summary).
+    const spreadCopy = weaponLevelChangeCopy('spread', 1, 2);
+    expect(spreadCopy).toContain(WEAPON_UPGRADE_SPECS.fireRate.description);
+    expect(spreadCopy).not.toContain(
+      WEAPON_UPGRADE_SPECS.aoeRadius.description,
+    );
+    expect(spreadCopy).not.toContain(
+      WEAPON_UPGRADE_SPECS.homing.description,
+    );
+
+    // The Wave Laser's homing curve is its accuracy lever, so the homing
+    // description is part of its level-up copy.
+    const laserCopy = weaponLevelChangeCopy('wave_laser', 1, 2);
+    expect(laserCopy).toContain(WEAPON_UPGRADE_SPECS.homing.description);
+  });
+
+  test('the level-up copy is empty when nothing applicable changes', () => {
+    expect(weaponLevelChangeCopy('spread', 0, 0)).toBe('');
   });
 
   test('no upgrade copy still promises a higher fire rate', () => {

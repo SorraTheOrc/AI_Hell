@@ -1665,10 +1665,12 @@ export function diffWeaponLevelVariables(
  * When no applicable MVP variable changes (the curve has flattened at the
  * cap) the result is the empty string.
  *
- * This is the single source of truth for the hold-full choice overlay
+ * This is the numeric delta behind the hold-full choice overlay
  * (AH-0MUU1GOAU007RFVR) **and** the mini-boss reward options
- * (AH-0MVL9P2SF009QFON). The game and every gym consume the same function
- * so the displayed numbers can never drift from the level maths.
+ * (AH-0MVL9P2SF009QFON); the level-up surface renders it through
+ * {@link weaponLevelChangeCopy}, which appends the changed variables' spec
+ * descriptions. The game and every gym consume the same functions so the
+ * displayed numbers can never drift from the level maths.
  *
  * @param weaponId - The weapon to compare.
  * @param fromLevel - The current (pre-upgrade) level.
@@ -1681,6 +1683,34 @@ export function summariseWeaponLevelChange(
   fromLevel: number,
   toLevel: number,
 ): string {
+  return weaponLevelChangeFragments(weaponId, fromLevel, toLevel)
+    .filter((fragment) => fragment.text !== '')
+    .map((fragment) => fragment.text)
+    .join(', ');
+}
+
+/**
+ * One rendered fragment of a weapon level-change summary — the numeric delta
+ * for a single upgrade variable that really changed.
+ */
+interface WeaponLevelChangeFragment {
+  /** The upgrade variable the fragment describes. */
+  readonly variable: WeaponUpgradeVariable;
+  /** The rendered fragment text (empty when the delta is imperceptible). */
+  readonly text: string;
+}
+
+/**
+ * The per-variable fragments behind {@link summariseWeaponLevelChange} and
+ * {@link weaponLevelChangeCopy}. Computed once so both read the same
+ * applicability rules and the same rendered deltas — the copy can never list
+ * a variable the summary does not, or vice versa.
+ */
+function weaponLevelChangeFragments(
+  weaponId: WeaponId,
+  fromLevel: number,
+  toLevel: number,
+): WeaponLevelChangeFragment[] {
   // Applicability is a per-weapon property, so it is resolved once rather
   // than inside the per-variable loop.
   const definition = getWeaponById(weaponId);
@@ -1706,7 +1736,7 @@ export function summariseWeaponLevelChange(
     },
   );
 
-  const parts: string[] = [];
+  const fragments: WeaponLevelChangeFragment[] = [];
   for (const { variable, from, to } of changes) {
     // `homing` is reported as the observable aim-bias gain, not the raw curve
     // value, because that is what the player sees in the beam's behaviour.
@@ -1715,28 +1745,76 @@ export function summariseWeaponLevelChange(
         resolveWeaponDefinition(weaponId, fromLevel).hitscan?.aimBias ?? 0;
       const toBias =
         resolveWeaponDefinition(weaponId, toLevel).hitscan?.aimBias ?? 0;
-      const formatted = formatDelta(
-        'Aim accuracy',
-        toBias - fromBias,
-        fromBias,
-        false,
-      );
-      if (formatted) parts.push(formatted);
+      fragments.push({
+        variable,
+        text: formatDelta(
+          'Aim accuracy',
+          toBias - fromBias,
+          fromBias,
+          false,
+        ),
+      });
       continue;
     }
     const spec = WEAPON_UPGRADE_SPECS[variable];
-    const formatted = formatDelta(
-      spec.label,
-      to - from,
-      from,
-      spec.discrete,
-    );
-    if (formatted) {
-      parts.push(formatted);
+    fragments.push({
+      variable,
+      text: formatDelta(
+        spec.label,
+        to - from,
+        from,
+        spec.discrete,
+      ),
+    });
+  }
+  return fragments;
+}
+
+/**
+ * The full player-facing copy for one weapon level-up: the numeric delta
+ * summary ({@link summariseWeaponLevelChange}) followed by the upgrade-spec
+ * descriptions ({@link WEAPON_UPGRADE_SPECS}[variable].description) of exactly
+ * the variables that changed, joined with spaces and separated from the
+ * summary by an em dash.
+ *
+ * This is the copy the level-up surface renders — the hold-full choice overlay
+ * and the mini-boss reward both offer weapon-level options through
+ * `buildLevelUpOption` — so the label *and* its description come from
+ * the single spec source rather than a second hand-written string
+ * (AH-0MXHFLEH6000X3G3 AC2).
+ *
+ * @param weaponId - The weapon to compare.
+ * @param fromLevel - The current (pre-upgrade) level.
+ * @param toLevel   - The next (post-upgrade) level.
+ * @returns e.g. `"+14% Beats, +1 Projectiles — Adds beats to the weapon's
+ *   firing pattern. Adds projectiles to every shot."`, or `""` when nothing
+ *   applicable changes.
+ */
+export function weaponLevelChangeCopy(
+  weaponId: WeaponId,
+  fromLevel: number,
+  toLevel: number,
+): string {
+  const fragments = weaponLevelChangeFragments(
+    weaponId,
+    fromLevel,
+    toLevel,
+  ).filter((fragment) => fragment.text !== '');
+  const summary = fragments.map((fragment) => fragment.text).join(', ');
+
+  // One description per changed variable, in summary order and deduplicated
+  // so a shared description is never repeated.
+  const descriptions: string[] = [];
+  for (const { variable } of fragments) {
+    const description = WEAPON_UPGRADE_SPECS[variable].description;
+    if (description !== '' && !descriptions.includes(description)) {
+      descriptions.push(description);
     }
   }
-
-  return parts.join(', ');
+  const explanation = descriptions.join(' ');
+  if (summary === '') return explanation;
+  if (explanation === '') return summary;
+  return `${summary} — ${explanation}`;
 }
 
 /**

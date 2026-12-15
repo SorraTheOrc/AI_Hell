@@ -1847,6 +1847,12 @@ export interface HangarWeaponDetailLine {
   readonly from?: number;
   /** The value after the step — purchase side only. */
   readonly to?: number;
+  /**
+   * The upgrade spec's description for a purchase delta line — the same
+   * `WEAPON_UPGRADE_SPECS` copy the level-up surface renders, so the hangar
+   * and the level-up HUD explain an upgrade identically (AH-0MXHFLEH6000X3G3).
+   */
+  readonly description?: string;
 }
 
 /**
@@ -1871,7 +1877,12 @@ export interface HangarWeaponDetail {
  * the raw-variable-name fallback without editing the shipped specs.
  */
 export type HangarWeaponDetailUpgradeLabels = Readonly<
-  Partial<Record<WeaponUpgradeVariable, { readonly label: string }>>
+  Partial<
+    Record<
+      WeaponUpgradeVariable,
+      { readonly label: string; readonly description?: string }
+    >
+  >
 >;
 
 /** Everything {@link buildHangarWeaponDetail} needs beside the row. */
@@ -1882,7 +1893,7 @@ export interface HangarWeaponDetailOptions {
   readonly level: number;
   /** Catalogue to read name/description/weaponId from. */
   readonly catalogue?: readonly HangarEntry[];
-  /** Upgrade-spec label table (defaults to `WEAPON_UPGRADE_SPECS`). */
+  /** Upgrade-spec label/description table (defaults to `WEAPON_UPGRADE_SPECS`). */
   readonly upgradeSpecs?: HangarWeaponDetailUpgradeLabels;
 }
 
@@ -1987,11 +1998,13 @@ function buildPurchaseWeaponDetailLines(
     HANGAR_WEAPON_DETAIL_VARIABLES,
     { projection: displayedWeaponValue, applies: weaponDetailVariableApplies },
   ).map((change) => ({
-    // The upgrade spec supplies the human label; a ladder variable it does
-    // not name falls back to the raw variable name rather than losing a line.
+    // The upgrade spec supplies the human label and description; a ladder
+    // variable it does not name falls back to the raw variable name rather
+    // than losing a line.
     label: upgradeSpecs[change.variable]?.label ?? change.variable,
     from: change.from,
     to: change.to,
+    description: upgradeSpecs[change.variable]?.description,
   }));
 }
 
@@ -2076,9 +2089,11 @@ export function buildHangarWeaponDetail(
 /**
  * Formats one structured weapon-detail line as a detail-panel body line.
  *
- * A purchase line reads `Label: from → to`; an equipped line reads
- * `Label: value`; the capped notice is the bare `No further level`. Colour is
- * never the only signal, so the words carry the meaning (CVD policy).
+ * A purchase line reads `Label: from → to — description` (the description is
+ * the upgrade spec's copy, omitted when the line has none); an equipped line
+ * reads `Label: value`; the capped notice is the bare `No further level`.
+ * Colour is never the only signal, so the words carry the meaning (CVD
+ * policy).
  *
  * @param line — the structured line to format.
  * @returns the rendered body line.
@@ -2086,7 +2101,10 @@ export function buildHangarWeaponDetail(
 export function formatHangarWeaponDetailLine(
   line: HangarWeaponDetailLine,
 ): string {
-  if (line.to !== undefined) return `${line.label}: ${line.from} → ${line.to}`;
+  if (line.to !== undefined) {
+    const delta = `${line.label}: ${line.from} → ${line.to}`;
+    return line.description ? `${delta} — ${line.description}` : delta;
+  }
   if (line.from !== undefined) return `${line.label}: ${line.from}`;
   return line.label;
 }
