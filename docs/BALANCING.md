@@ -1579,8 +1579,10 @@ table below reports it rather than storing a fourth authored column.
 | `nova` | 2 | 240 / 2 | 440 |
 | `arc` | 2 | 250 / 3 | 550 |
 
-The four already-shipped rows are unchanged byte-for-byte (`spread` free,
-`wave_laser` 120 / 1, `ricochet` 90 / 2, `cluster` 160 / 1). The prices are
+Of the four already-shipped rows, three are unchanged byte-for-byte
+(`wave_laser` 120 / 1, `ricochet` 90 / 2, `cluster` 160 / 1); the fourth,
+`spread` 100 / 1, is the former free starter now priced like its siblings
+(AH-0MXBCFMZE008TDVZ). The prices are
 **authored data, never derived from `weapons.csv` tuning** — a designer
 retuning a weapon's fire rate, lifetime or hit points must not silently reprice
 the tree. Calibration is against the shipped anchors: every ring-1 row sits at
@@ -1612,8 +1614,9 @@ the halves' tuning or their own price rows — in the same posture as
 Calibration: every fusion costs at least the dearest half it consumes and never
 more than both halves together (`chain_ricochet` 560 sits between `arc`'s 550
 and the pair's 840; `cluster_barrage` 440 between `mortar`'s 420 and 680;
-`fan_escort` 400 matches `options` alone because its `spread` half is the free
-starter). All three are ring 2, the ring in which every pairing's second half
+`fan_escort` 400 matches `options` alone because its `spread` half is the
+entry-tier 100 / 1 former starter (the pair costs 500, so the fusion is still
+cheaper than both halves). All three are ring 2, the ring in which every pairing's second half
 becomes buyable, so a fusion is never offered before both halves can be owned.
 
 **Provisional:** these prices are an assumption pending producer confirmation

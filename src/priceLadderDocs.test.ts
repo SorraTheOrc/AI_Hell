@@ -160,6 +160,48 @@ describe('the weaponEvolutions module header describes reachable, not dead, fusi
  * auto-fuse wording this item shipped before the supersession
  * (AH-0MWWGFDE1001FW4J AC7, audit rejection 2026-12-05).
  */
+/**
+ * `spread` is the one original row whose price *moved*: it shipped free as
+ * the legacy starter and was priced 100 / 1 beside its siblings
+ * (AH-0MXBCFMZE008TDVZ) before this ladder extended the tree. A surface that
+ * still frames it as a *current* free row contradicts the catalogue, and the
+ * fan_escort calibration argument depends on its price too.
+ *
+ * Deliberately stricter than the ladder-table guard above: that table is read
+ * cell-by-cell from the shipped economy, while this catches the surrounding
+ * prose, which is where this item's audit rejection (2026-12-15) found the
+ * stale "unchanged byte-for-byte (`spread` free, …)" claim.
+ */
+describe('the ladder docs keep the original four rows in step with the catalogue (AH-0MWWGFDE1001FW4J AC7)', () => {
+  const ORIGINAL_IDS: readonly WeaponId[] = [
+    'spread',
+    'wave_laser',
+    'ricochet',
+    'cluster',
+  ];
+
+  it('prices every original row in docs/BALANCING.md exactly as the catalogue does', () => {
+    for (const id of ORIGINAL_IDS) {
+      const row = ladderRow(id);
+      expect(BALANCING, `${id} price in docs/BALANCING.md`).toContain(
+        `\`${id}\` ${row.minerals} / ${row.cores}`,
+      );
+    }
+  });
+
+  it.each([
+    ['README.md', README],
+    ['docs/BALANCING.md', BALANCING],
+    ['docs/Game Design Document.md', GDD],
+  ])('%s never presents `spread` as a currently free row', (_label, doc) => {
+    // The stale BALANCING phrasings this item shipped before the fix: the
+    // "unchanged byte-for-byte (`spread` free, …)" sentence and the
+    // fan_escort paragraph's "`spread` half is the free starter".
+    expect(doc).not.toMatch(/`spread`\s+free\b/i);
+    expect(doc).not.toMatch(/`spread`\s+half is the free\b/i);
+  });
+});
+
 describe('the ladder docs sell the fusions instead of switching them on (AH-0MWWGFDE1001FW4J AC7)', () => {
   const CATALOGUE = read('src/data/hangarCatalogue.ts');
 
