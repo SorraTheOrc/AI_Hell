@@ -17,6 +17,9 @@
  */
 
 import type { BotHumanInputTunables } from '../botHumanLike';
+import type { BotWave } from '../botSnapshot';
+import type { ActivitySample } from './activity';
+import type { EngagementSample } from './engagement';
 import type {
   DifficultyCurveRow,
   EnemyConfig,
@@ -474,6 +477,34 @@ export interface ArenaConfig {
    */
   readonly measureControlInputs?: boolean;
   /**
+   * **Opt-in** bot-activity trace (AH-0MX8U1SF10071ZEF). When `true`, the run
+   * records one {@link ActivitySample} per **decision tick** — the committed
+   * goal id, the resulting intent's drive/hold/idle flags and whether an
+   * actionable target was reachable — and reports them on
+   * {@link ArenaRunResult.activitySamples}.
+   *
+   * Like {@link ArenaConfig.measureAimShots} this is **observation only**: it
+   * changes no position, draw, decision or telemetry record, so the same seed +
+   * config + policy produces byte-identical telemetry with the option on and
+   * off. Omitted/`false` keeps the historic result shape and adds no per-tick
+   * work.
+   */
+  readonly measureActivity?: boolean;
+  /**
+   * **Opt-in** engagement-posture trace (AH-0MX8U1TT60084LW7). When `true`,
+   * the run records one {@link EngagementSample} per **decision tick** — the
+   * committed goal id, whether the aim axis was held, whether an enemy was
+   * reachable and whether the resolved firing line met an enemy inside the
+   * ship's reach — and reports them on
+   * {@link ArenaRunResult.engagementSamples}.
+   *
+   * Like {@link ArenaConfig.measureAimShots} this is **observation only**: the
+   * sample is taken from the tick's own decision and resolved facing and is
+   * never handed back to the brain, so the same seed + config + policy
+   * produces byte-identical telemetry with the option on and off.
+   */
+  readonly measureEngagement?: boolean;
+  /**
    * **Opt-in** live control context (AH-0MWT4BBYO0085CN8 · RAC3). When `true`,
    * the governor is handed the same ship context the live game and the gyms
    * hand it — the ship's signed angular velocity and live rotation model, its
@@ -524,6 +555,20 @@ export interface ArenaConfig {
    * as the harness always resolves them.
    */
   readonly hostileArchetypes?: readonly string[];
+  /**
+   * Explicit **run-lifecycle wave state** for the snapshot the policy reads
+   * (AH-0MX8U1UHA008Y0OQ). Absent or `null` keeps the historic
+   * `wave: null` snapshot, which is what every existing scenario flies.
+   *
+   * This is a scenario seam, not a measurement flag: the arena's seeded
+   * skirmish has no wave clock, so the inter-wave lifecycle posture can only
+   * be exercised by declaring the phase. The documented inter-wave scenario
+   * ({@link import('./activity').INTER_WAVE_SCENARIO}) supplies an inactive
+   * wave on an empty field, and a spawn-window scenario supplies
+   * `active: true, spawning: true`. The simulation itself is untouched — a
+   * caller that passes nothing gets byte-identical runs.
+   */
+  readonly wave?: BotWave | null;
 }
 
 /** The shaped result of one headless arena run. */
@@ -578,6 +623,20 @@ export interface ArenaRunResult {
    * so the default result shape and every existing baseline stay unchanged.
    */
   readonly controlInputs?: readonly ArenaControlSample[];
+  /**
+   * One activity sample per **decision tick**, in tick order
+   * (AH-0MX8U1SF10071ZEF). Present **only** when
+   * {@link ArenaConfig.measureActivity} is `true`, so the default result shape
+   * and every existing baseline stay unchanged.
+   */
+  readonly activitySamples?: readonly ActivitySample[];
+  /**
+   * One engagement sample per **decision tick**, in tick order
+   * (AH-0MX8U1TT60084LW7). Present **only** when
+   * {@link ArenaConfig.measureEngagement} is `true`, so the default result
+   * shape and every existing baseline stay unchanged.
+   */
+  readonly engagementSamples?: readonly EngagementSample[];
 }
 
 /**

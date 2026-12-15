@@ -300,33 +300,25 @@ describe('display equals grant under the shared six-slot cap (AC3, A3)', () => {
     const admitted = new Set(admittedDeploymentDropIds(deployment));
     const options = buildHangarPowerUpOptions(payload, catalogue, deployment);
 
-    const equipped = options.filter((option) => option.equipped);
-    const blocked = options.filter((option) => option.blocked);
-    // The installed set is exactly the admitted selection.
-    expect(equipped.map((option) => option.id)).toEqual(['bomb']);
-    expect(blocked.map((option) => option.id)).toEqual(['magnet']);
-    for (const option of blocked) {
-      expect(admitted.has(option.id)).toBe(false);
-      expect(option.actionable).toBe(false);
-      expect(option.label).toContain('BLOCKED');
-    }
-    for (const option of equipped) {
+    // `LOADOUT` carries only the installed kinds; the trimmed one moves to
+    // `BUILD` as a non-actionable blocked row (AH-0MXB2BX8G005MFCC).
+    expect(options.map((option) => option.id)).toEqual(['bomb']);
+    for (const option of options) {
+      expect(option.equipped).toBe(true);
+      expect(option.blocked).toBe(false);
       expect(admitted.has(option.id)).toBe(true);
       expect(option.label).toContain('EQUIPPED');
     }
 
-    // The whole screen model publishes the same rows the grant resolves.
     const model = buildHangarScreenModel(payload, catalogue);
-    expect(model.powerUpOptions.map((option) => option.id)).toEqual([
-      'bomb',
-      'magnet',
-    ]);
-    expect(
-      model.powerUpOptions
-        .filter((option) => option.equipped)
-        .map((option) => option.id),
-    ).toEqual(admittedDeploymentDropIds(buildHangarDeployment(payload, { catalogue }))
-      .filter((id) => id === 'bomb' || id === 'magnet'));
+    expect(model.powerUpOptions.map((option) => option.id)).toEqual(['bomb']);
+    const blocked = model.buildOptions.filter((row) => row.kind === 'power-up');
+    expect(blocked.map((row) => row.id)).toEqual(['magnet']);
+    for (const row of blocked) {
+      expect(admitted.has(row.id)).toBe(false);
+      expect(row.actionable).toBe(false);
+      expect(row.label).toContain('BLOCKED');
+    }
   });
 });
 

@@ -453,7 +453,12 @@ describe('memory line writer — bounded retention and windowed read/drain (AH-0
     expect(writer.baseRecord).toBeGreaterThan(0);
     // Heavy by design: it writes ~24 MiB across 120k lines and evicts via an
     // O(n) `shift`, so the default 5 s test timeout is too tight under load.
-  }, 20_000);
+    // The shared host runs many concurrent agent sessions, and under that
+    // contention the write took longer than 20 s and failed on the timeout
+    // rather than on an assertion (AH-0MXHLKWLI007VJ9G); 120 s keeps ~6x
+    // headroom over the observed contended worst case while still failing a
+    // genuine hang.
+  }, 120_000);
 
   it('exposes the drain seam through the JSONL sink for its retained writer', () => {
     // One EVENT line is ~88 bytes, so a 100-byte cap retains exactly one.

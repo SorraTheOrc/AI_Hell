@@ -631,6 +631,16 @@ cap shapes what a run can become.
   ([`src/powerups/slots.ts`](../src/powerups/slots.ts)) before equipping them: a
   deployment starts within the same six-slot model as the arcade run and can
   never begin a run above `POWER_UP_SLOT_CAP` counted kinds.
+- **The hangar shows that trim, and the paid shop respects it
+  (AH-0MXB390SP003VGMN).** The deployment selector's `LOADOUT` weapon rows read
+  the same `admittedDeploymentDropIds` predicate, so a selected weapon the run
+  would trim renders **`BLOCKED (SLOTS FULL)`** and non-actionable (mirroring a
+  trimmed power-up row) rather than a false `EQUIPPED`; the free `LOADOUT`
+  toggle keeps its documented over-selection, but the **paid `BUILD`** shop
+  refuses a build the trim would discard with the explicit `slots-full` reason
+  and spends no minerals — while a build that displaces a power-up and is still
+  admitted succeeds. Display therefore equals grant on both the weapon and
+  power-up halves of the shared pool.
 - **How a "> six equipped" report is triaged (AH-0MVVF0POV001JNKX).** Because
   rows are not slots, a report is classified from a recording, not a row count:
   capture the run (a stock `npm run dev` auto-records to
@@ -715,7 +725,7 @@ families share the rule:
 | Bomb | 10 | Mirrors the established 10 s weapon window (`WEAPON_TIMEOUT_MS`). |
 | Smart Bomb | 10 | As Bomb — a one-shot screen pulse with the weapon-style window. |
 | Orbital Strike | 10 | As Bomb — a one-shot bolt with the weapon-style window. |
-| Mining Laser | 10 | As Bomb — the auto-firing beam's drop is a rare weight **2** field find, and its temporary level uses the weapon-style 10 s window; the permanent fire cadence is a separate level axis (0.75 s → 0.1875 s on the beat grid). |
+| Mining Laser | 10 | As Bomb — the auto-firing beam's drop is a rare weight **2** field find, and its temporary level uses the weapon-style 10 s window; the permanent fire cadence is a separate onset-rung level axis (one onset per beat at level 0 → every sixteenth at saturation, on the shared 16-step beat grid; AH-0MXHFL5SG006EXCF). |
 | Phase Shift | 15 | Defensive kind: the shield-style 15 s window. |
 | Teleport | 15 | Defensive kind: the shield-style 15 s window. |
 | Extra Life | 10 | Weapon-style 10 s window; the **life itself is kept** when the level reverts. |
@@ -1449,6 +1459,27 @@ balance report.
   untouched — see *Mineral supply: the modelled kill-drop economy* above and
   `docs/dev/ring-timing-baseline.json`.
 
+  **Scope widened to every enemy in the hex (AH-0MXB0M3JA008X1X2).** The
+  `maxHealth > 1` eligibility guard — the Q2 chaff exclusion this rule shipped
+  with (AH-0MWL5376H001WJFZ) — is removed, so the charge reaches the regular
+  waves: a resisted weapon needs **two** connected shots per one-hit chaff,
+  an effective one still kills it on the first shot (capped by the single hit
+  point), and the charge spends force-field hits exactly as hull hits (a
+  resisted loadout needs twice the connected shots to strip a barrier). Ring
+  timing re-measured through `npm run ring-timing` after the widening (seeds
+  1–3, the committed evidence set): ring 1 grind **25.85 min**
+  (23.95–27.33, `within-tolerance`) and ring 2 grind **55.61 min**
+  (54.16–57.09, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
+  reproducing byte-identically before and after. **Fidelity note:** the
+  headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
+  to a hostile's `health` (barrier first) and models **no** hex matchup
+  multiplier (`src/ai/eval/arena.ts`), so the harness cannot isolate this
+  rule's contribution; the identical figures are its unchanged fidelity
+  boundary, not evidence of no effect. The behaviour is therefore pinned by
+  the seam tests (`src/scenes/core/hexMatchupDamageSources.test.ts`,
+  `src/scenes/gym/gymMatchupParity.test.ts`) and extending the arena to model
+  the matchup is filed as a follow-up item.
+
   **Price ladder — re-baselined in place (AH-0MWWMIMI6000JZN7).** Promoting the
   eleven derived weapon rows to purchasable (AH-0MWWMIKCA0068VOT) moves the
   attract bot's **shopping** order, not a ring clear time: the harness's
@@ -1461,9 +1492,11 @@ balance report.
   `within-tolerance`, ring 2 grind **60.33 min** `in-window`, rush 10.18 /
   22.08 min), so no window, tolerance or budget moved and no rebalancing item is
   opened. What the ladder does move is the pace at which the bot can afford the
-  tree: `docs/dev/one-level-income-baseline.json` carries all **20** buyable
-  rings-1–2 rows, and the ring-1 sequence becomes `hardened_plating` (180) →
-  `dual` (200) → `wave_laser` (220) → `rear_guard` (230) → `shard_swarm` (240)
+  tree: `docs/dev/one-level-income-baseline.json` carries all **21** buyable
+  rings-1–2 rows (the former free starter `spread` joined them when it was
+  priced like its siblings by AH-0MXBCFMZE008TDVZ), and the ring-1 sequence
+  becomes `hardened_plating` (180) → `spread` / `dual` (both 200, catalogue
+  order) → `wave_laser` (220) → `rear_guard` (230) → `shard_swarm` (240)
   → `cluster` (260) → `ricochet` (290) → the new **310 tie**
   (`anti_maw_plating` and `rapid`, both 110/2, ordered by the war seed in the
   seeded demo replay — pinned in `src/ai/hangarWarTraversal.test.ts`) →
@@ -1519,8 +1552,12 @@ entry is **grant-only** until a designer authors a row in
 price ladder (AH-0MWWMIKCA0068VOT) gives the eleven formerly grant-only ids an
 authored `minRing` and price, so **every** non-excluded weapon is now
 purchasable and the three authored weapon-evolution pairings become reachable:
-`options`, `mortar` and `arc` are the ring-2 halves, so each curated fusion
-opens in **ring 2** (with `OWNED_EVOLUTION_MIN_LEVEL` unchanged at 2).
+`options`, `mortar` and `arc` are the ring-2 halves, so each fusion's own
+unlock row (`EVOLUTION_UNLOCK_ECONOMY`) is **buyable** in ring 2 once both
+halves are owned at `EVOLUTION_MIN_HALF_LEVEL` — a fusion is bought, never
+switched on by owning its halves, and a purchase is recorded in
+`hangar.unlockedEvolutions` (AH-0MX4WTJVP009TPT5) — with
+`OWNED_EVOLUTION_MIN_LEVEL` unchanged at 2.
 
 The `weight` column is **derived, never authored**:
 `purchaseWeight(price) = minerals + cores × CORE_MINERAL_EQUIVALENT`, with
@@ -1542,8 +1579,10 @@ table below reports it rather than storing a fourth authored column.
 | `nova` | 2 | 240 / 2 | 440 |
 | `arc` | 2 | 250 / 3 | 550 |
 
-The four already-shipped rows are unchanged byte-for-byte (`spread` free,
-`wave_laser` 120 / 1, `ricochet` 90 / 2, `cluster` 160 / 1). The prices are
+Of the four already-shipped rows, three are unchanged byte-for-byte
+(`wave_laser` 120 / 1, `ricochet` 90 / 2, `cluster` 160 / 1); the fourth,
+`spread` 100 / 1, is the former free starter now priced like its siblings
+(AH-0MXBCFMZE008TDVZ). The prices are
 **authored data, never derived from `weapons.csv` tuning** — a designer
 retuning a weapon's fire rate, lifetime or hit points must not silently reprice
 the tree. Calibration is against the shipped anchors: every ring-1 row sits at
@@ -1575,8 +1614,9 @@ the halves' tuning or their own price rows — in the same posture as
 Calibration: every fusion costs at least the dearest half it consumes and never
 more than both halves together (`chain_ricochet` 560 sits between `arc`'s 550
 and the pair's 840; `cluster_barrage` 440 between `mortar`'s 420 and 680;
-`fan_escort` 400 matches `options` alone because its `spread` half is the free
-starter). All three are ring 2, the ring in which every pairing's second half
+`fan_escort` 400 matches `options` alone because its `spread` half is the
+entry-tier 100 / 1 former starter (the pair costs 500, so the fusion is still
+cheaper than both halves). All three are ring 2, the ring in which every pairing's second half
 becomes buyable, so a fusion is never offered before both halves can be owned.
 
 **Provisional:** these prices are an assumption pending producer confirmation
@@ -1615,7 +1655,12 @@ edit that never touches the gate or the resolver.
 - `scripts/evaluate-failfast.test.ts` — the up-front `--out` / `--tune` CSV
   probes, the CLI exit codes for each failure path, and the proof that the
   validation runs **before** the SSR core boots (a mocked `vite` boot is never
-  attempted) (AH-0MVSE18XX006ZG5I).
+  attempted) (AH-0MVSE18XX006ZG5I). The contract it asserts is **structural**,
+  not wall-clock: exit code `2`, the documented diagnostic and an untouched
+  balance-CSV digest, with only a generous hang guard around a spawned child,
+  so a busy host cannot report a correct implementation as a regression. Every
+  `--tune` run there points `EVAL_TUNE_DATA_ROOT` at a per-test temp data root
+  (AH-0MXJ8BXWD003D89U).
 - `scripts/csvEditJournal.test.ts` — the crash-safe journal: atomic write,
   restore-from-journal, `--keep-edit` clear, the unreadable-journal refusal, a
   real `SIGKILL`ed editing child whose CSV is restored byte-identically, the
@@ -2115,6 +2160,8 @@ a `n = 16` tile spans one 4-beat bar. At another tempo the step scales with
 pure resolver is `resolveWeaponPattern(weaponId, level)` in
 `src/utils/weaponLevels.ts`; the catalogue is `WEAPON_EUCLIDEAN_LADDERS`.
 
+**The rule — onsets, never speed (AH-0MXEI2YRQ0040YY1, AH-0MXHFLJ0Q0028JK5).** No level increases a weapon's rate of fire: a level adds onsets to the rhythm, it never shortens the step. A rung authors only `(k, n, rotation)` and every rung steps on the shared 16th-note lattice, so a level can change the groove's shape or phase but never its speed. The one deliberate exemption is Speed Boost: it is a timed power-up, not a weapon upgrade, so its timed lattice-step acceleration (the fire-rate multiplier, ×1.5 → ×2.5 for 10 s) stays. The rule is pinned catalogue-wide by `src/utils/weaponLevels.test.ts` (AH-0MXHFKX2A007EH17) and stated verbatim in GDD §4.4.2.
+
 ### Where the ladders are authored — `src/data/weapon-levels.json`
 
 **AH-0MW0Q1TQV009M8AO.** The authored rungs are **data**, not TypeScript.
@@ -2392,6 +2439,29 @@ Notes on individual ladders:
   the top of their ladders (`E(4,16) → E(4,8)`, `E(8,16) → E(4,8)` and
   `E(4,16) → E(2,8)`), so the density repeats twice per bar exactly as the
   cannon's `E(16,16) → E(8,8)` does.
+
+### The Mining Laser onset ledger (AH-0MXHFLJ0Q0028JK5)
+
+The **Mining Laser** is the one levelled **power-up** cadence, and it obeys the
+same rule: its permanent cadence is an onset-rung ledger on the shared 16-step
+tile (`MINING_LASER_ONSET_RUNGS` in `src/core/constants.ts`), resolved by
+`resolveMiningLaserOnsetPattern(level)` in `src/powerups/powerUpLevels.ts`
+through the one Euclidean generator. No step duration is authored, so a level
+adds onsets and can never shorten the step: one onset per beat at level 0 →
+every sixteenth at saturation (+4 onsets per level, holding above level 3).
+
+<!-- mining-laser-ladder:start -->
+| Level | k | n | Rotation | Step (ms) | Onsets/beat | Onsets/min |
+|-------|---|---|----------|-----------|-------------|------------|
+| 0 | 4 | 16 | 0 | 187.5 | 1 | 80 |
+| 1 | 8 | 16 | 0 | 187.5 | 2 | 160 |
+| 2 | 12 | 16 | 0 | 187.5 | 3 | 240 |
+| 3 | 16 | 16 | 0 | 187.5 | 4 | 320 |
+
+The table is compared row-for-row against `MINING_LASER_ONSET_RUNGS` and
+`resolveMiningLaserOnsetPattern` by `src/weaponCadenceInvariantDocs.test.ts`,
+so a rung edit that is not mirrored here fails the suite (and vice versa).
+<!-- mining-laser-ladder:end -->
 
 ## Weapon 40 % trim / flattened curve — measured before/after gate (AH-0MVRENEME004FS8T)
 

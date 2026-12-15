@@ -59,6 +59,25 @@ describe('frozen Euclidean ladder parity fixture (AH-0MW0Q1TQV009M8AO AC2)', () 
     }
   });
 
+  it('the live ladder keeps that step at every snapshot level (AH-0MXHFKX2A007EH17)', () => {
+    // Extends the frozen pin rather than duplicating it: the frozen rungs are
+    // the historical reference, and this asserts the *resolved* pattern on the
+    // same grid keeps the shared step (a level changes onsets, never the
+    // step). The catalogue-wide sweep over every level lives in
+    // `src/utils/weaponLevels.test.ts`.
+    for (const weaponId of WEAPON_IDS) {
+      FROZEN.levels.forEach((level, index) => {
+        const where = `${weaponId} @ level ${level}`;
+        expect(FROZEN.weapons[weaponId][index].stepMs, where).toBe(
+          SIXTEENTH_NOTE_STEP_MS,
+        );
+        expect(resolveWeaponPattern(weaponId, level).stepMs, where).toBe(
+          SIXTEENTH_NOTE_STEP_MS,
+        );
+      });
+    }
+  });
+
   it('resolveWeaponPattern reproduces the frozen pattern for every weapon and level', () => {
     for (const weaponId of WEAPON_IDS) {
       FROZEN.levels.forEach((level, index) => {

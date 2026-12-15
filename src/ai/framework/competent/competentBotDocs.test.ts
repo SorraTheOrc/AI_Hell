@@ -64,6 +64,41 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toContain(WORK_ITEM_ID);
   });
 
+  it('documents the never-idle sweep invariant (AH-0MX8U1T4T006UYOG)', () => {
+    // The idle fallback's validity tightening and the sweep/patrol behaviour
+    // are documented where the bands and behaviours live, and the two sweep
+    // knobs are named on the tuning surface (AC1/AC2/AC4).
+    expect(doc).toContain('AH-0MX8U1T4T006UYOG');
+    expect(doc).toMatch(/Never idle while a target is actionable/i);
+    expect(doc).toContain('hasActionableTarget');
+    expect(doc).toContain('IDLE_REACTION_WINDOW_SECONDS');
+    expect(doc).toContain('patrolRadius');
+    expect(doc).toContain('patrolAngularSpeed');
+    expect(doc).toMatch(/sweep fallback/i);
+  });
+
+  it('documents the lifecycle posture (AH-0MX8U1UHA008Y0OQ)', () => {
+    // The documented precedence, the snapshot-only inputs, the inter-wave
+    // measurement and the designer-facing toggle must all be on the page, so
+    // a later edit cannot quietly drop one of them.
+    expect(doc).toContain('AH-0MX8U1UHA008Y0OQ');
+    expect(doc).toMatch(/No dead time between waves and during spawns/i);
+    expect(doc).toContain('resolveLifecyclePosture');
+    expect(doc).toContain('farthestSpawnRegion');
+    expect(doc).toContain('lifecyclePatrolEnabled');
+    expect(doc).toContain('INTER_WAVE_SCENARIO');
+    expect(doc).toContain('runInterWaveActivity');
+    expect(doc).toContain('wave.spawning');
+    // The precedence is stated in order: leftover sweep, then patrol, then
+    // the centre drift.
+    const sweep = doc.indexOf('Leftover sweep');
+    const patrol = doc.indexOf('Spawn-region patrol');
+    const drift = doc.indexOf('Centre drift');
+    expect(sweep).toBeGreaterThan(-1);
+    expect(patrol).toBeGreaterThan(sweep);
+    expect(drift).toBeGreaterThan(patrol);
+  });
+
   it('documents the shared class-shaped hazard prediction (AH-0MWLUIOH9001XBJ3)', () => {
     // The competent bot's prediction half lives in section 9.10; the epic's
     // motion model must stay documented there, including its disabled path.
@@ -71,5 +106,34 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toContain('advanceHazardMotion');
     expect(doc).toContain('predictMinimumSeparation');
     expect(doc).toMatch(/disabled-path guarantee/i);
+  });
+
+  it('documents the standing engagement posture (AH-0MX8U1TT60084LW7)', () => {
+    // The bot shoots at enemies as its standing posture: the target choice, the
+    // posture toggle and the recorded engagement baseline must stay documented
+    // with their measured numbers (AC1/AC2/AC3).
+    expect(doc).toContain('### 9.17 Shoot at enemies: engagement posture and aim');
+    expect(doc).toContain('engagementPostureEnabled');
+    expect(doc).toContain('src/ai/eval/engagement.ts');
+    expect(doc).toContain('engagement.baseline.json');
+    expect(doc).toMatch(/nearest hittable/i);
+    expect(doc).toMatch(/engaged share/i);
+    expect(doc).toContain('57.57');
+  });
+
+  it('documents the activity model and its regression guard (AH-0MX8U1V56001IOD6)', () => {
+    // The competent bot's activity model (the three activities, idle
+    // definition, hold-station exclusion and lifecycle posture) and the guard
+    // that locks it in are documented in section 9.19 (parent AC5/AC6).
+    expect(doc).toContain(
+      '### 9.19 Activity model and the activity invariant guard (AH-0MX8U1V56001IOD6)',
+    );
+    expect(doc).toContain('src/ai/eval/activityGuard.test.ts');
+    expect(doc).toContain('idleWhileActionableTicks');
+    expect(doc).toContain('lifecyclePatrolEnabled');
+    expect(doc).toContain('engagementPostureEnabled');
+    expect(doc).toMatch(/collecting minerals/i);
+    expect(doc).toMatch(/collecting pickups/i);
+    expect(doc).toMatch(/shooting at enemies/i);
   });
 });

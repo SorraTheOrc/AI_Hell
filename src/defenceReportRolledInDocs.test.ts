@@ -124,6 +124,37 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(section).toMatch(/no battle was\s+simulated/i);
   });
 
+  it('GDD §8.2 documents the two-tone arrows, the tooltips and the legend key', () => {
+    // One arrow per attack is not enough any more: the section must name both
+    // kinds, their non-colour discriminator, the hover tooltip carrying the
+    // attack's own numbers and the `CONTROLS` legend key
+    // (AH-0MXCHSUB60010V8J).
+    const section = gddDefenceReportSection();
+    expect(section).toMatch(/red `PAST` arrow/i);
+    expect(section).toMatch(/green `INCOMING` arrow/i);
+    expect(section).toMatch(/queued\s+against a held hex/i);
+    // Colour is never the only encoding: the glyph discriminator is named.
+    expect(section).toMatch(/(non-colour|redundant) discriminator/i);
+    expect(section).toMatch(/glyph/i);
+    // Each arrow's own numbers arrive in a hover tooltip, copied verbatim.
+    expect(section).toMatch(/tooltip/i);
+    expect(section).toMatch(/verbatim/i);
+    // The `CONTROLS` footer's `READ THE MAP` legend carries the key.
+    expect(section).toMatch(/`CONTROLS`/);
+    expect(section).toMatch(/`READ THE MAP` legend/i);
+    // The hover band never steals a tile's activation.
+    expect(section).toMatch(/pointer-transparent/i);
+    // The `PENDING ATTACK:` text block is gone: the section says so.
+    expect(section).toMatch(
+      /no longer printed as a\s+`PENDING ATTACK:` text block/i,
+    );
+    // The frontier tick telegraphs its opened attacks into `pendingAttacks`,
+    // so the green arrows are reachable in real play (producer answers
+    // 2026-12-14; AH-0MXCHSUB60010V8J).
+    expect(section).toMatch(/telegraph/i);
+    expect(section).toMatch(/pendingAttacks/);
+  });
+
   it('GDD lists two Hangar War screens and lands the report on the map', () => {
     expect(GDD).toMatch(/runs\nthrough two screens/);
     expect(GDD).not.toMatch(/`DefenceReportScene`/);
@@ -145,6 +176,13 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(surface).toMatch(/rolled into the hex ring map/i);
     expect(surface).toMatch(/attack arrow/i);
     expect(surface).toMatch(/left-hand attack panel/i);
+    // The two-tone arrows, their tooltips and the removed `PENDING ATTACK:`
+    // text block are part of the candidate's surface (AH-0MXCHSUB60010V8J).
+    expect(surface).toMatch(/red `PAST` attack arrow/i);
+    expect(surface).toMatch(/green `INCOMING` attack arrow/i);
+    expect(surface).toMatch(/tooltip/i);
+    expect(surface).toMatch(/`CONTROLS` key/i);
+    expect(surface).toMatch(/never a\s+`PENDING ATTACK:` text block/i);
     // The attract bot has no report step to auto-advance.
     expect(OUTER_LOOP).toMatch(/no report step to auto-advance/i);
   });
@@ -224,11 +262,109 @@ describe('the between-sortie report is documented as rolled into the map (AH-0MW
     expect(GYM_PARITY).toContain('HEX WEAKENED: <hex> AGG <from> → <to>');
   });
 
+  it('README lists the strategic reinforcement line in the LAST SORTIE news', () => {
+    expect(README).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+  });
+
+  it('GDD §8.2 records the strategic reinforcement rule (selection, transfer, floor)', () => {
+    const section = gddFrontierTickSection();
+    expect(section.trim().length).toBeGreaterThan(0);
+    // The receiver rule: most player-facing borders, tie-breaks by aggression/id.
+    expect(section).toMatch(/most edges bordering player-held hexes/i);
+    expect(section).toMatch(/highest aggression/i);
+    expect(section).toMatch(/ascending hex id/i);
+    // The shared helper, the fixed one-point transfer and the Q3 = B floor case.
+    expect(section).toContain('selectReinforcedHex');
+    expect(section).toMatch(/exactly one point/i);
+    expect(section).toMatch(/receiver still gains one/i);
+    // The transfer is gated on the cap actually removing a point (parent AC2):
+    // a hex the clock already took to or below its cap transfers nothing.
+    expect(section).toMatch(/actually removed a point/i);
+    // No RNG / wall clock keeps the seeded stream and every replay exact.
+    expect(section).toMatch(/no RNG/i);
+    expect(section).toMatch(/no wall clock/i);
+    // The announcement line is named.
+    expect(section).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+  });
+
+  it('GDD §8.2 documents the HEX REINFORCED news line on the rolled-in report', () => {
+    const section = gddDefenceReportSection();
+    expect(section).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+  });
+
+  it('OUTER_LOOP Candidate D *States* records the shipped reinforcement rule', () => {
+    const states = candidateDStatesSection();
+    expect(states.trim().length).toBeGreaterThan(0);
+    expect(states).toContain('selectReinforcedHex');
+    expect(states).toMatch(/most\s+edges bordering player-held hexes/i);
+    expect(states).toMatch(/exactly one point/i);
+    expect(states).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+    expect(states).toMatch(/restores the ring's strength-derived budget/i);
+    // The gate: no transfer when the loss removed no point (parent AC2).
+    expect(states).toMatch(/actually removed a point/i);
+  });
+
+  it('GYM_PARITY records the strategic reinforcement rule and line', () => {
+    expect(GYM_PARITY).toContain('HEX REINFORCED: <hex> AGG <from> → <to>');
+    expect(GYM_PARITY).toContain('selectReinforcedHex');
+    expect(GYM_PARITY).toMatch(/most edges bordering player-held hexes/i);
+    expect(GYM_PARITY).toMatch(/exactly one point/i);
+  });
+
   it('gameplay-capture documents two Hangar War capture targets and the map landing', () => {
     expect(GAMEPLAY_CAPTURE).toMatch(/The two screens are registered in/);
     // The map is named as the post-deployment capture surface.
     expect(GAMEPLAY_CAPTURE).toMatch(/lands on `HexMapScene`/);
     // The old three-screen list is gone.
     expect(GAMEPLAY_CAPTURE).not.toMatch(/`HangarScene`\/`HexMapScene`\/`DefenceReportScene`/);
+  });
+});
+
+/**
+ * Docs guard for the strategic AI target-selection rule (AH-0MXCHFD8W008IS7A,
+ * producer clarification 2026-12-14): a telegraphed frontier wave attacks the
+ * most strategic held hex — fewest player-held borders, then weakest defender,
+ * then ascending id — through the shared `rankAttackTargets` helper, not a
+ * uniform random draw. The rule is pinned in GDD §8.2, Candidate D,
+ * `docs/GYM_PARITY.md` and the README so the docs cannot drift from the tick.
+ */
+describe('docs: strategic AI target selection is documented (AH-0MXCHFD8W008IS7A)', () => {
+  it('GDD §8.2 documents the rankAttackTargets target-selection rule', () => {
+    const section = gddFrontierTickSection();
+    expect(section.trim().length).toBeGreaterThan(0);
+    expect(section).toContain('rankAttackTargets');
+    expect(section).toMatch(/fewest edges bordering other\s+player-held hexes/i);
+    expect(section).toMatch(/weakest defending bot/i);
+    expect(section).toMatch(/ascending hex id/i);
+    expect(section).toMatch(/no RNG draw/i);
+  });
+
+  it('OUTER_LOOP Candidate D *States* records the strategic targeting rule', () => {
+    const states = candidateDStatesSection();
+    expect(states.trim().length).toBeGreaterThan(0);
+    expect(states).toContain('rankAttackTargets');
+    expect(states).toMatch(/fewest edges bordering other player-held hexes/i);
+    expect(states).toMatch(/weakest defending bot/i);
+    expect(states).toMatch(/ascending hex id/i);
+    expect(states).toMatch(/no RNG draw/i);
+  });
+
+  it('OUTER_LOOP Candidate D names strategic targeting in the frontier clock row', () => {
+    expect(OUTER_LOOP).toMatch(
+      /\| \*\*Frontier aggression clock\*\* \|[^\n]*strategically[^\n]*rankAttackTargets/,
+    );
+  });
+
+  it('GYM_PARITY records the strategic target-selection parity', () => {
+    expect(GYM_PARITY).toContain('rankAttackTargets');
+    expect(GYM_PARITY).toMatch(/fewest edges bordering other player-held hexes/i);
+    expect(GYM_PARITY).toMatch(/weakest defending bot/i);
+  });
+
+  it('README announces the strategic AI targeting rule', () => {
+    expect(README).toContain('rankAttackTargets');
+    expect(README).toMatch(/fewest edges bordering other player-held hexes/i);
+    expect(README).toMatch(/weakest defending bot/i);
+    expect(README).toMatch(/no RNG draw/i);
   });
 });

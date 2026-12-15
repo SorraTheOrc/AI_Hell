@@ -1187,6 +1187,15 @@ export class PlayScene extends CombatScene<
   private devTelemetryStreamerReady: Promise<void> = Promise.resolve();
 
   /**
+   * The in-flight run-end dev upload ({@link flushAndUploadDevTelemetry}), or
+   * a resolved promise when the run has not ended.
+   *
+   * Kept as a handle so {@link settleTelemetry} can await the delivery that the
+   * fire-and-forget run-end path started, instead of racing it.
+   */
+  private devTelemetryUploadDone: Promise<void> = Promise.resolve();
+
+  /**
    * Set when a batch was flushed before the dev streamer finished loading.
    *
    * A boolean, not a queue: the streamer reads the in-memory buffer, so one
@@ -5333,11 +5342,19 @@ export class PlayScene extends CombatScene<
    * `spawned` **at call time**, in spawn order, and a caller that needs to keep
    * it across a later call must copy it (every caller today consumes it
    * immediately, exactly as it did the old per-call array).
+   *
+   * The mini-boss's summoned minions are appended too, in the same order their
+   * owner returns them (AH-0MXB3UT9W008012P): they live in `MiniBoss.activeMinions`
+   * rather than `spawned`, so without this they were invisible to the shared
+   * bullet/AOE/hitscan passes and permanently invulnerable in the game. This is
+   * the game's counterpart to `GymMiniBoss.getEnemyEntities()`; ownership and
+   * teardown stay with the `MiniBoss` entity (no double-destroy).
    */
   protected override getEnemyEntities(): readonly EnemyEntity[] {
     const cache = this.enemyEntityCache;
     cache.length = 0;
     for (const spawn of this.spawned) cache.push(spawn.entity);
+    this.miniBoss?.appendMinions(cache);
     return cache;
   }
 
@@ -6190,7 +6207,7 @@ export class PlayScene extends CombatScene<
     // Dev-gated auto-upload of the accumulated local sink (AH-0MVBMRK6X0069QDI).
     // Fire-and-forget: the flush + POST must never block or crash run end, so
     // the scene transitions below happen regardless of its outcome.
-    void this.flushAndUploadDevTelemetry();
+    this.devTelemetryUploadDone = this.flushAndUploadDevTelemetry();
     if (this.hangarWarDeployment) {
       // A hex deployment ends on the **hex map** (AH-0MWDC3L9I008INDP): run the
       // frontier tick — one tick of risen aggression and a purely algorithmic
@@ -6484,11 +6501,21 @@ export class PlayScene extends CombatScene<
    * demo bot so it can prioritise clearing the wave before the time limit
    * carries survivors over.
    */
-  getWaveState(): { active: boolean; timeRemaining: number; timeLimit: number } {
+  getWaveState(): {
+    active: boolean;
+    timeRemaining: number;
+    timeLimit: number;
+    spawning: boolean;
+  } {
     return {
       active: this.waveTimerActive,
       timeRemaining: this.waveTimer,
       timeLimit: WAVE_TIME_LIMIT_SECONDS,
+      // The spawn window (AH-0MX8U1UHA008Y0OQ): the wave clock can be running
+      // while the wave's enemies are still growing in the wormhole, so the bot
+      // needs the growth state to recognise a lifecycle gap with an empty
+      // screen. Read from the live spawn animation, never a bot-side guess.
+      spawning: this.spawned.some((spawn) => spawn.entity.isSpawning),
     };
   }
 
@@ -7203,6 +7230,30 @@ export class PlayScene extends CombatScene<
   /** Whether live run recording is enabled (test/inspection seam). */
   isTelemetryEnabled(): boolean {
     return this.runTelemetry.enabled;
+  }
+
+  /**
+   * Test/headless seam: settles this run's whole telemetry pipeline.
+   *
+   * Flushes the recorder (so the last batch reaches the dev sink and its
+   * post-flush trigger fires), awaits the run-end delivery when the run has
+   * ended, then waits for every queued part to settle.
+   *
+   * A test that enables dev recording awaits this **before** it tears the scene
+   * down (and before it unstubs `fetch`), so no part — and no retry that
+   * outlives the test — is delivered into whatever `fetch` the *next* test
+   * installs. Without it, a previous test's pending part lands in the next
+   * test's spy and breaks its assertions (AH-0MXM1TDCA007CLBE).
+   */
+  async settleTelemetry(): Promise<void> {
+    try {
+      await this.runTelemetry.flush();
+    } catch (error) {
+      reportDevTelemetryFailure(error);
+    }
+    await this.devTelemetryUploadDone;
+    await this.devTelemetryStreamerReady;
+    await this.devTelemetryStreamer?.whenIdle();
   }
 
   /**

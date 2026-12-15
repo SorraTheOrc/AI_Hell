@@ -69,6 +69,29 @@ export interface HangarPowerUpLevelRow {
 }
 
 /**
+ * The mineral price actually paid for one **currently built** weapon
+ * (parent AH-0MXB0G6V4002V0Z4 AC4).
+ *
+ * A weapon build is the repeatable per-sortie `equipWeapon` purchase — 50 %
+ * (floored) of the plan's mineral price, with no core component. A row
+ * records what that live build cost so `unequipWeapon` can credit exactly the
+ * same amount and an equip→unequip round trip is price-neutral (no money
+ * printing).
+ *
+ * Only **explicitly paid** builds appear here. A plan-included first build and
+ * a hex-granted build cost nothing, so they get no row and unequipping them
+ * refunds `0` (a legacy starter likewise refunds `0`). A paid row is dropped when its
+ * build is scrapped (`unequipWeapon`) or spent (`consumeDeployedShip`), so the
+ * list only ever describes builds the fleet still owns.
+ */
+export interface HangarPaidBuildRow {
+  /** The shipped weapon whose build was paid for. */
+  readonly id: WeaponId;
+  /** The minerals actually paid for this build (`equipPrice`, never cores). */
+  readonly minerals: number;
+}
+
+/**
  * The weapon and level-bearing power-up **plans** the fleet has bought
  * (parent AH-0MX6S3ZQ1009CRMS).
  *
@@ -169,8 +192,8 @@ export interface SavedShipBuild {
  * with, so it is also what consumption removes on win or loss. It is a
  * structural record (not a class) because it crosses the pure core/scene seam:
  * `PlayScene`, the gym's `captureHex` and the capture cycle all pass the same
- * shape. The free starter hull and starter weapon are always owned and are
- * never removed, however they appear here.
+ * shape. The starter hull is always owned, and a legacy war's resolved starter
+ * weapon is protected, so neither is ever removed however it appears here.
  */
 export interface DeployedShip {
   /** The hull that flew (the hangar's resolved `activeHull`). */
@@ -200,12 +223,15 @@ export interface HangarState {
   /** Starting weapons unlocked in the hangar. */
   unlockedWeapons: string[];
   /**
-   * The war's randomised starter weapon id (parent AH-0MWW69GDL002OQV6).
+   * **Legacy** field, kept for migration only: the war's starter weapon id
+   * (parent AH-0MWW69GDL002OQV6).
    *
-   * A fresh war draws one purchasable ring-1 weapon from the seed
-   * (`drawStarterWeaponId`), records it here, owns it at no cost and
-   * auto-equips it in the initial loadout. It is protected from battle-end
-   * consumption and always resolves as owned (`resolveStarterWeaponId`).
+   * Superseded by AH-0MXBCFE36007SV9C / AH-0MXBCFMZE008TDVZ: a fresh war is
+   * granted no free slot weapon, so `createDefaultPayload` never writes this
+   * field. It is read only by the legacy migration/resolve path
+   * (`resolveStarterWeaponId`) so an old save that recorded a starter still
+   * resolves it; ownership after migration comes from the ordinary
+   * `unlockedWeapons` / `ownedPlans` record, never from this field.
    *
    * **Additive and optional on purpose:** a save written before the field
    * landed has no such field, and absence reads as the legacy starter `spread`
@@ -287,6 +313,21 @@ export interface HangarState {
    * no stored row is orphaned, but the set is the authority — never the row.
    */
   powerUpLevels?: HangarPowerUpLevelRow[];
+  /**
+   * The mineral price actually paid for each live weapon **build**, keyed by
+   * weapon id (parent AH-0MXB0G6V4002V0Z4 AC4).
+   *
+   * A weapon build is a repeatable per-sortie purchase, so the fleet must
+   * remember what each one cost to refund it exactly on unequip. Only
+   * explicitly paid builds appear: the starter, plan-included and hex-granted
+   * builds are free and refund `0`.
+   *
+   * **Additive and optional on purpose:** absence reads as "no paid builds",
+   * the field is migrated by presence and it is omitted on write when empty,
+   * so a pre-feature save round-trips byte-for-byte with no schema-version
+   * bump — the same pattern as `weaponLevels` / `ownedPlans`.
+   */
+  paidBuilds?: HangarPaidBuildRow[];
   /**
    * The weapon and level-bearing power-up **plans** the fleet has bought
    * (parent AH-0MX6S3ZQ1009CRMS).

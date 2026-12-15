@@ -370,10 +370,9 @@ function carriedWeaponLevels(
  * the whole ring and bounded by the frontier ceiling
  * (AH-0MWFDQ9EY004NO4X). An empty loadout resolves
  * to `startingWeapons: []`: the run then starts with only the ship's permanent
- * cannon (AH-0MVZJ6V1J001DA9D). A **fresh war** is not empty — its initial
- * loadout carries the seed's drawn starter (parent AH-0MWW69GDL002OQV6), so
- * the very first deployment flies that weapon, at no cost; later deployments
- * follow the normal loadout/reset rules.
+ * cannon (AH-0MVZJ6V1J001DA9D). A **fresh war** is empty too — since
+ * AH-0MXBCFE36007SV9C it is granted no free slot weapon, so the very first
+ * deployment is cannon-only; a legacy save keeps the recorded starter it flew.
  *
  * The hangar's bought **permanent levels** (AH-0MWI5AG1X0007XZH) travel with
  * the loadout: `weaponLevels` names one row per carried weapon (base `1` when

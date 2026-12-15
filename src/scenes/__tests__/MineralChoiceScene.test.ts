@@ -22,6 +22,10 @@ import { BOT_MINERAL_CHOICE_DELAY_MS } from '../../ai/botHumanLike';
 import { RecordingSfxProvider } from '../../test/audioTestDouble';
 import type { ChoiceOption } from '../../powerups/choice';
 import { buildOwnedLoadout, type OwnedLoadoutRow } from '../../powerups/ownedLoadout';
+import {
+  WEAPON_UPGRADE_SPECS,
+  weaponLevelChangeCopy,
+} from '../../utils/weaponLevels';
 import { MineralChoiceScene } from '../MineralChoiceScene';
 
 /** Minimal scene used as the boot target for isolated overlay tests. */
@@ -189,6 +193,41 @@ describe('MineralChoiceScene', () => {
       expect(details[0]).toBe('+1 Projectiles');
       // Primary label is unchanged.
       expect(scene.getOptionLabels()[0]).toContain('Spread Shot Lv.3');
+    });
+
+    it('renders the level-up label and description, wrapped inside the playfield (AH-0MXHFLEH6000X3G3 AC2)', async () => {
+      booted = await bootScene([HarnessScene, MineralChoiceScene]);
+      const copy = weaponLevelChangeCopy('spread', 1, 2);
+      booted.game.scene.start('MineralChoiceScene', {
+        options: [
+          {
+            id: 'spread',
+            name: 'Spread Shot Lv.2',
+            kind: 'weapon-level',
+            level: 2,
+            description: 'Adds a 3-bullet fan (\u221230\u00b0/0\u00b0/+30\u00b0).',
+            changeSummary: copy,
+          },
+        ],
+      });
+      await advanceGame(booted!.game, 50);
+
+      const scene = booted.game.scene.getScene(
+        'MineralChoiceScene',
+      ) as MineralChoiceScene;
+      // AC2: the level-up surface renders the Beats label and its spec
+      // description from the single WEAPON_UPGRADE_SPECS source.
+      expect(copy).toContain('Beats');
+      expect(copy).toContain(WEAPON_UPGRADE_SPECS.fireRate.description);
+      expect(scene.getDetailLines()).toEqual([copy]);
+
+      // Composed copy wraps rather than overflowing the 960 px playfield.
+      const [row] = scene.getRowLayout();
+      expect(row.detail).not.toBeNull();
+      expect(row.description!.bottom).toBeLessThanOrEqual(row.detail!.top);
+      expect(row.detail!.left).toBeGreaterThanOrEqual(0);
+      expect(row.detail!.right).toBeLessThanOrEqual(GAME_WIDTH);
+      expect(row.bottom).toBeLessThanOrEqual(GAME_HEIGHT);
     });
 
     it('renders a "New" badge for options marked isNew (now on the title line)', async () => {

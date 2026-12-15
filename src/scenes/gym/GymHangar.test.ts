@@ -44,6 +44,7 @@ import {
   buildHangarScreenModel,
   buildHangarRightColumnEntries,
   buildHangarSections,
+  HANGAR_BUILD_EMPTY_HINT,
   HANGAR_NEUTRAL_MARKER,
   HANGAR_RIGHT_VIEWPORT_BOTTOM_Y,
   HANGAR_RIGHT_VIEWPORT_TOP_Y,
@@ -64,6 +65,7 @@ import {
   type HangarEntry,
 } from '../../data/hangarCatalogue';
 import { createRingState } from '../../core/hangarWar/hexRing';
+import { createDefaultPayload } from '../../core/hangarWar/hangarWarStore';
 import { resolveHexCapture } from '../../core/hangarWar/captureCycle';
 import { bankedSalvageFromHangar, runSalvageFromRun } from '../../core/hangarWar/salvageBanking';
 import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
@@ -120,12 +122,16 @@ describe('GymHangar', () => {
     const shipped = buildHangarScreenModel(VALID_HANGAR_WAR_PAYLOAD);
 
     expect(scene.getModel()).toEqual(shipped);
+
     expect(scene.getRows().map((row) => row.key)).toEqual([
       ...shipped.unlockRows.map((row) => row.key),
       ...shipped.hullOptions.map((option) => option.key),
       ...shipped.weaponOptions.map((option) => option.key),
       ...shipped.powerUpOptions.map((option) => option.key),
       ...shipped.modifierOptions.map((option) => option.key),
+      // The two complementary lists: the fixture owns an unequipped second
+      // hull, so it renders in `BUILD` (AH-0MXB2BX8G005MFCC).
+      ...shipped.buildOptions.map((option) => option.key),
       ...shipped.savedBuildRows.map((row) => row.key),
       shipped.buildoutRow.key,
       shipped.deployRow.key,
@@ -241,7 +247,12 @@ describe('GymHangar', () => {
 
     // One shared code path: the gym's model is the game's model.
     expect(model).toEqual(buildHangarScreenModel(payload));
-    expect(model.weaponOptions).toHaveLength(15);
+    // LOADOUT holds the equipped starter; the other owned weapons are BUILD
+    // rows, so the column still grows with the roster (AH-0MXB2BX8G005MFCC).
+    expect(model.weaponOptions).toHaveLength(1);
+    expect(
+      model.buildOptions.filter((option) => option.kind === 'weapon'),
+    ).toHaveLength(14);
     expect(hangarRightMaxScroll(model)).toBeGreaterThan(0);
     // Read-only: the same rows, none actionable.
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
@@ -620,13 +631,19 @@ describe('GymHangar', () => {
     expect(equipped.label).toBe(
       `LOADOUT Spread LV 4 — EQUIPPED — ${HANGAR_NEUTRAL_MARKER}`,
     );
-    const unequipped = scene
-      .getModel()
-      .weaponOptions.find((candidate) => candidate.id === 'ricochet')!;
-    expect(unequipped.level).toBe(1);
-    expect(unequipped.label).toBe(
-      `LOADOUT Ricochet LV 1 — ${HANGAR_NEUTRAL_MARKER}`,
-    );
+    // The owned-but-unequipped ricochet is a BUILD row, not a LOADOUT row.
+    expect(
+      scene
+        .getModel()
+        .weaponOptions.some((candidate) => candidate.id === 'ricochet'),
+    ).toBe(false);
+    expect(
+      scene
+        .getModel()
+        .buildOptions.some(
+          (option) => option.kind === 'weapon' && option.id === 'ricochet',
+        ),
+    ).toBe(true);
 
     const rendered = scene.getRows().find((row) => row.key === 'weapon:spread')!;
     expect(rendered.label).toBe(equipped.label);
@@ -766,9 +783,14 @@ describe('GymHangar — the special-mission reward (AH-0MWF0CXR4004C9CN)', () =>
     // Owned, not buyable: the reward arrives through the capture, not the shop.
     expect(row!.actionLabel).toBe('OWNED');
     expect(row!.actionable).toBe(false);
-    // The reward is also a deployable hull option (it is a real ship).
+    // The reward is also a deployable hull option (owned but not equipped, so
+    // it is a BUILD row until the player selects it).
     expect(
-      scene.getModel().hullOptions.some((option) => option.id === 'hull-3'),
+      scene
+        .getModel()
+        .buildOptions.some(
+          (option) => option.kind === 'hull' && option.id === 'hull-3',
+        ),
     ).toBe(true);
   });
 
@@ -789,6 +811,11 @@ describe('GymHangar — the special-mission reward (AH-0MWF0CXR4004C9CN)', () =>
     ).toBe(false);
     expect(
       scene.getModel().hullOptions.some((option) => option.id === 'hull-4'),
+    ).toBe(false);
+    expect(
+      scene
+        .getModel()
+        .buildOptions.some((option) => option.id === 'hull-4'),
     ).toBe(false);
   });
 
@@ -825,9 +852,14 @@ describe('GymHangar — the special-mission reward (AH-0MWF0CXR4004C9CN)', () =>
     // Owned, not buyable: it arrived through the special mission.
     expect(row!.actionLabel).toBe('OWNED');
     expect(row!.actionable).toBe(false);
-    // The reward is also a deployable hull option (it is a real ship).
+    // The reward is also a deployable hull option (owned but not equipped, so
+    // it is a BUILD row until the player selects it).
     expect(
-      scene.getModel().hullOptions.some((option) => option.id === 'hull-4'),
+      scene
+        .getModel()
+        .buildOptions.some(
+          (option) => option.kind === 'hull' && option.id === 'hull-4',
+        ),
     ).toBe(true);
   });
 
@@ -1054,6 +1086,90 @@ describe('GymHangar plans/equip parity (parent AH-0MX6S3ZQ1009CRMS AC5/AC6)', ()
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
   });
 
+  it('renders the identical levelled BUILD label and detail (AH-0MXB1JDJH006S9YM AC3)', async () => {
+    const payload = planOnlyPayload();
+    payload.hangar.weaponLevels = [{ id: 'ricochet', level: 2 }];
+    const scene = await bootHangar({ payload });
+
+    // One shared model: the bought level is on the row and in the panel, and the
+    // gym formats nothing scene-locally.
+    const equip = scene
+      .getModel()
+      .equipOptions.find((row) => row.id === 'ricochet')!;
+    expect(equip.level).toBe(2);
+    expect(equip.label).toBe('BUILD Ricochet LV 2 — 45 min');
+
+    const rendered = scene.getRows().find((row) => row.key === 'equip:ricochet')!;
+    expect(rendered.label).toBe(equip.label);
+    expect(rendered.actionable).toBe(false);
+    expect(rendered.text.input).toBeNull();
+
+    expect(scene.getDetailFor('equip:ricochet')!.lines).toContain(
+      'Permanent level 2/5',
+    );
+  });
+
+  it('renders the same BUILD heading and empty-state hint in the game and gym (AH-0MX95OM5F000I5HM)', async () => {
+    // A fixture that owns exactly the equipped kit, so the shared BUILD section
+    // is empty and both renders must show the same plain heading and hint — the
+    // hint is neither actionable nor focusable in either scene.
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.unlockedHulls = ['hull-1'];
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.ownedModifiers = [];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    expect(buildHangarScreenModel(payload).buildOptions).toHaveLength(0);
+
+    booted = await reuse.boot([GymHangar, HangarScene]);
+    booted.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    booted.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload });
+    await advanceGame(booted.game, 200);
+    const game = booted.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+    const gym = booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+
+    const texts = (scene: Phaser.Scene, label: string) =>
+      scene.children.list.filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text && child.text === label,
+      );
+
+    expect(texts(game, 'BUILD')).toHaveLength(1);
+    expect(texts(gym, 'BUILD')).toHaveLength(1);
+    expect(texts(game, HANGAR_BUILD_EMPTY_HINT)).toHaveLength(1);
+    expect(texts(gym, HANGAR_BUILD_EMPTY_HINT)).toHaveLength(1);
+
+    for (const scene of [game, gym]) {
+      // Never interactive: no pointer/keyboard handler on the hint text.
+      const hint = texts(scene, HANGAR_BUILD_EMPTY_HINT)[0];
+      expect(hint.input).toBeNull();
+      const row = scene
+        .getRows()
+        .find((candidate) => candidate.key === 'hint:build');
+      expect(row?.actionable).toBe(false);
+      // Never in the keyboard focus order.
+      expect(scene.getModel().focusOrder).not.toContain('hint:build');
+    }
+  });
+
+  it('shows the BUILD heading and no hint when a build row exists', async () => {
+    const payload = planOnlyPayload();
+    expect(buildHangarScreenModel(payload).buildOptions.length).toBeGreaterThan(0);
+    const scene = await bootHangar({ payload });
+
+    const hint = scene.children.list.find(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text
+        && child.text === HANGAR_BUILD_EMPTY_HINT,
+    );
+    expect(hint).toBeUndefined();
+    const heading = scene.children.list.find(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text && child.text === 'BUILD',
+    );
+    expect(heading).toBeDefined();
+  });
+
   it('owns no divergent copy of the plan/equip pricing rule', () => {
     // Parity by construction: the gym calls the shared model builder and
     // renderer, never its own plan or equip price.
@@ -1063,12 +1179,9 @@ describe('GymHangar plans/equip parity (parent AH-0MX6S3ZQ1009CRMS AC5/AC6)', ()
 });
 
 describe('GymHangar evolution rows parity (AH-0MX4WTJVP009TPT5 AC11)', () => {
+  // The shared reusable game shell is disposed by the file-level `afterAll`,
+  // so the suites below this one keep booting it.
   let booted: BootedGame | null = null;
-
-  afterAll(() => {
-    booted?.game.destroy(true);
-    booted = null;
-  });
 
   /** A ring-2 payload with both Chain Ricochet halves owned at `level`. */
   function chainPayload(level: number): HangarWarPayload {
@@ -1117,5 +1230,242 @@ describe('GymHangar evolution rows parity (AH-0MX4WTJVP009TPT5 AC11)', () => {
   it('owns no divergent copy of the evolution gate', () => {
     const source = readFileSync('src/scenes/gym/GymHangar.ts', 'utf-8');
     expect(source).not.toMatch(/EVOLUTION_MIN_HALF_LEVEL|evolutionEligibility/);
+  });
+
+  it('renders the shared EQUIPPED / BLOCKED weapon rows under the six-slot trim (AH-0MXB390SP003VGMN)', async () => {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.starterWeaponId = 'spread';
+    const weapons = [
+      'spread',
+      'wave_laser',
+      'ricochet',
+      'cluster',
+      'dual',
+      'rear_guard',
+      'shard_swarm',
+    ];
+    payload.hangar.unlockedWeapons = weapons;
+    // An explicit empty power-up selection so the six slots are all weapons
+    // (an absent field would install every owned power-up and trim a weapon).
+    payload.hangar.activeLoadout = {
+      startingWeapons: weapons,
+      modifiers: [],
+      powerUps: [],
+    };
+
+    const scene = await (async (): Promise<GymHangar> => {
+      booted = await reuse.boot([GymHangar]);
+      booted.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload });
+      await advanceGame(booted.game, 200);
+      return booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+    })();
+    const shipped = buildHangarScreenModel(payload);
+
+    // The gym renders the game's model byte-for-byte — no divergent copy.
+    expect(scene.getModel()).toEqual(shipped);
+    // `LOADOUT` carries the six equipped weapons; the trimmed seventh moves to
+    // `BUILD` as a non-actionable blocked row (AH-0MXB2BX8G005MFCC AC1).
+    expect(
+      shipped.weaponOptions.filter((option) => option.blocked),
+    ).toEqual([]);
+    expect(shipped.weaponOptions.filter((option) => option.equipped)).toHaveLength(6);
+    expect(
+      shipped.buildOptions
+        .filter((option) => option.kind === 'weapon' && option.label.includes('BLOCKED'))
+        .map((option) => option.id),
+    ).toEqual(['shard_swarm']);
+
+    // Row-by-row: the rendered weapon label carries the same marker the game
+    // model publishes, so a trimmed weapon is visibly BLOCKED in the gym too.
+    for (const option of shipped.weaponOptions) {
+      const row = scene
+        .getRows()
+        .find((candidate: { key: string }) => candidate.key === option.key)!;
+      expect(row.label).toBe(option.label);
+      if (option.blocked) {
+        expect(row.label).toContain('BLOCKED (SLOTS FULL)');
+      }
+      if (option.equipped) {
+        expect(row.label).toContain('EQUIPPED');
+      }
+    }
+    // The blocked weapon is non-actionable in the game model too (the read-only
+    // gym cannot activate anything, so it is non-actionable there as well).
+    expect(
+      shipped.weaponOptions
+        .filter((option) => option.blocked)
+        .every((option) => option.actionable === false),
+    ).toBe(true);
+  });
+});
+
+describe('GymHangar LOADOUT / BUILD two-list parity (AH-0MXB2CCUT0072B0L)', () => {
+  let booted: BootedGame | null = null;
+
+  /** A fleet owning exactly one equipped and one unequipped item of every kind. */
+  function twoOfEachPayload(): HangarWarPayload {
+    const payload = createDefaultPayload(7);
+    payload.hangar.unlockedHulls = ['hull-1', 'hull-2'];
+    payload.hangar.activeHull = 'hull-1';
+    payload.hangar.unlockedWeapons = ['spread', 'wave_laser'];
+    payload.hangar.unlockedPowerUps = ['bomb', 'magnet'];
+    payload.hangar.powerUpLevels = [
+      { id: 'bomb', level: 1 },
+      { id: 'magnet', level: 1 },
+    ];
+    payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread'],
+      modifiers: ['hardened_plating'],
+      powerUps: ['bomb'],
+    };
+    payload.hangar.bankedMinerals = 1_000;
+    payload.hangar.bankedCores = 10;
+    return payload;
+  }
+
+  /** Every text object rendering exactly `label` (a duplicate-heading guard). */
+  function texts(scene: Phaser.Scene, label: string): Phaser.GameObjects.Text[] {
+    return scene.children.list.filter(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text && child.text === label,
+    );
+  }
+
+  it('renders the same LOADOUT and BUILD lists the game does, row by row', async () => {
+    const payload = twoOfEachPayload();
+    const shipped = buildHangarScreenModel(payload);
+
+    booted = await reuse.boot([GymHangar, HangarScene]);
+    booted.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    booted.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload });
+    await advanceGame(booted.game, 200);
+    const game = booted.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+    const gym = booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+
+    // One shared model: the game's and the gym's models are the shipped model,
+    // so neither can hold a divergent membership, price or label.
+    expect(game.getModel()).toEqual(shipped);
+    expect(gym.getModel()).toEqual(shipped);
+
+    // Membership: LOADOUT is exactly the equipped item of each kind, BUILD is
+    // exactly the owned-but-unequipped one, and the two partition every owned
+    // item (parent AH-0MXB0G6V4002V0Z4 AC1).
+    const loadoutIds = [
+      ...shipped.hullOptions.map((row) => row.id),
+      ...shipped.weaponOptions.map((row) => row.id),
+      ...shipped.powerUpOptions.map((row) => row.id),
+      ...shipped.modifierOptions.map((row) => row.id),
+    ];
+    const buildIds = shipped.buildOptions.map((row) => row.id);
+    expect([...loadoutIds].sort()).toEqual([
+      'bomb',
+      'hardened_plating',
+      'hull-1',
+      'spread',
+    ]);
+    expect([...buildIds].sort()).toEqual([
+      'anti_maw_plating',
+      'hull-2',
+      'magnet',
+      'wave_laser',
+    ]);
+    for (const id of buildIds) expect(loadoutIds).not.toContain(id);
+    const owned = new Set([
+      ...payload.hangar.unlockedHulls,
+      ...payload.hangar.unlockedWeapons,
+      ...(payload.hangar.unlockedPowerUps ?? []),
+      ...payload.hangar.ownedModifiers,
+    ]);
+    expect(new Set([...loadoutIds, ...buildIds])).toEqual(owned);
+
+    // The shared entry list publishes the `LOADOUT` heading before its rows and
+    // the `BUILD` heading before its rows, so both scenes draw two sections.
+    const entries = buildHangarRightColumnEntries(shipped);
+    const loadoutHeading = entries.find(
+      (entry) => entry.key === 'heading:loadout',
+    )!;
+    const buildHeading = entries.find((entry) => entry.key === 'heading:build')!;
+    expect(loadoutHeading.label).toBe('LOADOUT');
+    expect(buildHeading.label).toBe('BUILD');
+    expect(loadoutHeading.index).toBeLessThan(buildHeading.index);
+    for (const option of [
+      ...shipped.hullOptions,
+      ...shipped.weaponOptions,
+      ...shipped.powerUpOptions,
+      ...shipped.modifierOptions,
+    ]) {
+      const entry = entries.find((candidate) => candidate.key === option.key)!;
+      expect(entry.index).toBeGreaterThan(loadoutHeading.index);
+      expect(entry.index).toBeLessThan(buildHeading.index);
+    }
+    for (const option of shipped.buildOptions) {
+      const entry = entries.find((candidate) => candidate.key === option.key)!;
+      expect(entry.index).toBeGreaterThan(buildHeading.index);
+    }
+
+    // Row by row: every shared right-column row is rendered by the game and
+    // by the gym with the same label (membership, prices and markers), and the
+    // game keeps the model's actionability. The gym reports every row
+    // non-actionable with no pointer handler — the documented read-only
+    // divergence, never a second rule. Headings are drawn as section labels
+    // (not row entries), asserted below.
+    for (const entry of entries.filter(
+      (candidate) => candidate.kind !== 'heading',
+    )) {
+      const gameRow = game.getRows().find((row) => row.key === entry.key);
+      const gymRow = gym.getRows().find((row) => row.key === entry.key);
+      expect(gameRow, `game row ${entry.key}`).toBeDefined();
+      expect(gymRow, `gym row ${entry.key}`).toBeDefined();
+      expect(gymRow!.label).toBe(gameRow!.label);
+      expect(gameRow!.label).toBe(entry.label);
+      expect(gameRow!.actionable).toBe(entry.actionable);
+      expect(gymRow!.actionable).toBe(false);
+      expect(gymRow!.text.input).toBeNull();
+    }
+
+    // The two headings are drawn exactly once in both scenes, so the gym can
+    // neither add a second heading nor keep a stale `EQUIP` section.
+    for (const scene of [game, gym]) {
+      expect(texts(scene, 'LOADOUT')).toHaveLength(1);
+      expect(texts(scene, 'BUILD')).toHaveLength(1);
+      expect(texts(scene, 'EQUIP')).toHaveLength(0);
+    }
+  });
+
+  it('renders the same BUILD heading and empty hint the game does', async () => {
+    // Every owned item is equipped, so the shared `BUILD` section is empty and
+    // both renders must show the same heading and reworded hint (which is
+    // never actionable or focusable in either scene).
+    const payload = twoOfEachPayload();
+    payload.hangar.unlockedHulls = ['hull-1'];
+    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.unlockedPowerUps = [];
+    payload.hangar.powerUpLevels = [];
+    payload.hangar.ownedModifiers = [];
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread'],
+      modifiers: [],
+      powerUps: [],
+    };
+    expect(buildHangarScreenModel(payload).buildOptions).toHaveLength(0);
+
+    booted = await reuse.boot([GymHangar, HangarScene]);
+    booted.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
+    booted.game.scene.start(GYM_HANGAR_SCENE_KEY, { payload });
+    await advanceGame(booted.game, 200);
+    const game = booted.game.scene.getScene(HANGAR_SCENE_KEY) as HangarScene;
+    const gym = booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+
+    for (const scene of [game, gym]) {
+      expect(texts(scene, 'BUILD')).toHaveLength(1);
+      expect(texts(scene, HANGAR_BUILD_EMPTY_HINT)).toHaveLength(1);
+      const hint = texts(scene, HANGAR_BUILD_EMPTY_HINT)[0];
+      expect(hint.input).toBeNull();
+      expect(
+        scene.getRows().find((row) => row.key === 'hint:build')?.actionable,
+      ).toBe(false);
+    }
+    expect(gym.getModel()).toEqual(buildHangarScreenModel(payload));
   });
 });

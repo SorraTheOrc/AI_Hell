@@ -66,16 +66,21 @@
  * resolve — so an old save round-trips byte-for-byte (absent stays absent) and
  * no schema version bump is needed. All six are omitted on write when they carry nothing, so a save round-trips byte-for-byte rather than
  * gaining empty
- * fields. The hangar's **randomised starter weapon**
+ * fields. The hangar's **legacy starter weapon**
  * (`hangar.starterWeaponId`, parent AH-0MWW69GDL002OQV6) is the seventh such
  * field: absent reads as the legacy `spread`, a legacy save is never re-rolled
- * or back-filled, and a fresh payload always writes the seed's draw.
+ * or back-filled, and a fresh payload records no starter at all
+ * (AH-0MXBCFE36007SV9C: a fresh war is granted no free slot weapon). The
+ * hangar's **paid weapon-build prices** (`hangar.paidBuilds`, parent
+ * AH-0MXB0G6V4002V0Z4) are the eighth: absence reads as "no paid builds", an
+ * empty result is omitted on write, and a paid row is dropped when its build is
+ * scrapped or spent, so an old save round-trips byte-for-byte.
  *
  * @module src/core/hangarWar/hangarWarStore
  */
 
 import { normaliseSeed } from '../rng';
-import { drawStarterWeaponId, resolveStarterWeaponId } from './starterWeapon';
+import { resolveStarterWeaponId } from './starterWeapon';
 import {
   buyUpgrade,
   hangarPermanentLevels,
@@ -91,6 +96,7 @@ import type {
   DefenderUpgradeSnapshot,
   HangarLoadout,
   HangarOwnedPlans,
+  HangarPaidBuildRow,
   HangarState,
   HangarWarPayload,
   HangarWarStorage,
@@ -117,11 +123,12 @@ export const DEFAULT_HULL_ID = 'hull-1';
 /**
  * The **legacy** starting weapon id (`spread`).
  *
- * A fresh war now draws its starter per seed (parent AH-0MWW69GDL002OQV6) —
- * `createDefaultPayload` records the draw in `hangar.starterWeaponId`, owns it
- * and auto-equips it. This constant survives as the fallback for a save
- * written before the per-war field landed, and it is no longer seeded into
- * `unlockedWeapons` by {@link createDefaultPayload}.
+ * A fresh war is granted **no** free slot weapon (AH-0MXBCFE36007SV9C): the only
+ * free weapon is the ship's always-mounted `cannon`, so
+ * {@link createDefaultPayload} neither draws, owns nor equips a catalogue
+ * weapon. This constant survives purely as the read-time fallback for a save
+ * written before per-war starters (or one that recorded no starter), so an old
+ * war keeps a usable owned starter; it is never seeded into a fresh payload.
  */
 export const DEFAULT_STARTING_WEAPON_ID = 'spread';
 
@@ -210,6 +217,34 @@ function parseLoadout(raw: unknown): HangarLoadout {
 }
 
 /**
+ * Parses the paid-build record (parent AH-0MXB0G6V4002V0Z4 AC4), or an empty
+ * list when absent/corrupt.
+ *
+ * Another additive, presence-migrated field family: absence reads as "no paid
+ * builds" and an empty result is omitted on write, so a legacy save
+ * round-trips byte-for-byte with no schema-version bump. A row is only useful
+ * when it names a usable weapon id and a positive whole mineral amount (a
+ * free build never gets a row), so unusable rows are dropped and duplicates
+ * collapse to the first mention — the same salvage-not-drop policy as every
+ * other list in this parser.
+ */
+function parsePaidBuilds(raw: unknown): HangarPaidBuildRow[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const rows: HangarPaidBuildRow[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const id = toId(entry.id);
+    if (id === null || seen.has(id)) continue;
+    const minerals = toNonNegativeInteger(entry.minerals);
+    if (minerals <= 0) continue;
+    seen.add(id);
+    rows.push({ id: id as HangarPaidBuildRow['id'], minerals });
+  }
+  return rows;
+}
+
+/**
  * Parses the owned-plans record, or an empty record when absent/corrupt.
  *
  * The record is the sixth additive, presence-migrated field family: a save
@@ -251,9 +286,13 @@ function grandfatheredPlans(
 ): HangarOwnedPlans {
   const weapons = [...explicit.weapons];
   const powerUps = [...explicit.powerUps];
-  // The free starter weapon (legacy `spread` or the war's drawn starter) is
-  // owned by definition through `ownsEntry`, so it is omitted here — a minimal
-  // save keeps `ownedPlans` absent and round-trips byte-for-byte.
+  // A deliberately minimal save keeps `ownedPlans` absent: an owned kind is
+  // grandfathered, but the legacy starter weapon is **not** written into the
+  // record. Its ownership is already the owned set (or the battle-end resolve
+  // path that protects it), so recording it would make every legacy save grow
+  // the field and lose its byte-for-byte round-trip. Since
+  // AH-0MXBCFMZE008TDVZ no weapon is free by definition — the predicate reads
+  // the owned set like any other weapon — but that needs no extra row here.
   const starterId = resolveStarterWeaponId(hangar);
   const add = (list: string[], id: string): void => {
     if (
@@ -382,6 +421,21 @@ function parseHangar(raw: unknown): HangarState | null {
   const starterWeaponId = toId(raw.starterWeaponId);
   if (starterWeaponId !== null) {
     hangar.starterWeaponId = starterWeaponId;
+    // A recorded starter is **legacy ownership** (the fresh-war grant was
+    // superseded by AH-0MXBCFE36007SV9C). Now that the economy no longer
+    // special-cases the starter id (AH-0MXBCFMZE008TDVZ), migration
+    // materialises the recorded weapon into the owned set so the save keeps it
+    // without a free-ownership predicate. Only a **valid recorded** id is
+    // added: an absent field (a minimal save) falls back to the legacy
+    // `spread` at read time and is never back-filled, and a corrupt id degrades
+    // to that fallback instead of granting anything.
+    const resolved = resolveStarterWeaponId({ starterWeaponId });
+    if (
+      resolved === starterWeaponId &&
+      !hangar.unlockedWeapons.includes(resolved)
+    ) {
+      hangar.unlockedWeapons.push(resolved);
+    }
   }
 
   // The canonical power-up owned set (parent AH-0MWKT12BT001106T, Q2 = (ii))
@@ -444,6 +498,15 @@ function parseHangar(raw: unknown): HangarState | null {
   const plans = grandfatheredPlans(parseOwnedPlans(raw.ownedPlans), hangar);
   if (plans.weapons.length > 0 || plans.powerUps.length > 0) {
     hangar.ownedPlans = plans;
+  }
+
+  // The mineral price paid for each live weapon build (parent
+  // AH-0MXB0G6V4002V0Z4 AC4) is another additive, presence-migrated field
+  // family: absence reads as "no paid builds" and an empty result stays absent
+  // on write, so an old save round-trips byte-for-byte with no schema bump.
+  const paidBuilds = parsePaidBuilds(raw.paidBuilds);
+  if (paidBuilds.length > 0) {
+    hangar.paidBuilds = paidBuilds;
   }
 
   // The saved-build list (AH-0MWL8C6FE008G1E7) is the fifth additive field
@@ -763,20 +826,21 @@ export function parseHangarWarPayload(raw: unknown): HangarWarPayload | null {
 /**
  * Builds the payload a brand-new hangar war starts from.
  *
- * The fleet starts minimal — one basic hull and a **randomised starter weapon**
- * (parent AH-0MWW69GDL002OQV6): the war seed draws one purchasable ring-1
- * weapon ({@link drawStarterWeaponId}), which is recorded as
- * `hangar.starterWeaponId`, owned at no cost, and auto-equipped in the initial
- * loadout so the very first deployment flies it. No minerals or cores are
- * spent on the draw. The ring is empty at {@link DEFAULT_RING_INDEX} (its hexes
- * are generated by the ring model, AH-0MVUXC9KG008G80Y, not invented here).
+ * The fleet starts minimal — **one basic hull and no slot weapon**
+ * (AH-0MXBCFE36007SV9C, superseding the randomised-starter grant of parent
+ * AH-0MWW69GDL002OQV6). A fresh war owns no catalogue weapon, records no
+ * starter and auto-equips nothing: the very first deployment flies only the
+ * ship's always-mounted `cannon`, and `spread` (like every other catalogue
+ * weapon) must be bought and equipped like any other. The seed still normalises
+ * like every seeded stream so replays stay deterministic, but no starter is
+ * drawn from it. The ring is empty at {@link DEFAULT_RING_INDEX} (its hexes are
+ * generated by the ring model, AH-0MVUXC9KG008G80Y, not invented here).
  *
  * @param seed — any finite number; normalised like every seeded stream.
  * @returns a fresh payload (safe for the caller to mutate).
  */
 export function createDefaultPayload(seed: number = 0): HangarWarPayload {
   const normalised = normaliseSeed(seed);
-  const starterWeaponId = drawStarterWeaponId(normalised);
   return {
     version: HANGAR_WAR_VERSION,
     seed: normalised,
@@ -784,7 +848,10 @@ export function createDefaultPayload(seed: number = 0): HangarWarPayload {
       bankedMinerals: 0,
       bankedCores: 0,
       unlockedHulls: [DEFAULT_HULL_ID],
-      unlockedWeapons: [starterWeaponId],
+      // No free slot weapon: a fresh war owns no catalogue weapon
+      // (AH-0MXBCFE36007SV9C); the only free weapon is the always-mounted
+      // `cannon`, which consumes no hangar slot.
+      unlockedWeapons: [],
       ownedModifiers: [],
       // A fresh fleet owns no power-ups (parent AH-0MWKT12BT001106T): the
       // canonical set is empty, so the first power-up comes from a purchase.
@@ -792,10 +859,12 @@ export function createDefaultPayload(seed: number = 0): HangarWarPayload {
       // A fresh fleet has bought no weapon evolutions (AH-0MX4WTJVP009TPT5):
       // nothing fuses until an evolution is bought in the hangar.
       unlockedEvolutions: [],
-      starterWeaponId,
+      // No starter weapon is recorded: a fresh war is granted no free slot
+      // weapon (AH-0MXBCFE36007SV9C), so `starterWeaponId` stays absent.
       activeHull: DEFAULT_HULL_ID,
       activeLoadout: {
-        startingWeapons: [starterWeaponId],
+        // Nothing is auto-equipped, so the first sortie is cannon-only.
+        startingWeapons: [],
         modifiers: [],
       },
     },
@@ -920,7 +989,8 @@ export function saveHangarWarPayload(
   // nothing saved round-trips byte-for-byte rather than gaining an empty array.
   // Omit an empty owned-plans record for the same reason (parent
   // AH-0MX6S3ZQ1009CRMS): absence reads as "owns no plan".
-  const { savedBuilds, ownedPlans, ...hangarWithoutEmptyFields } = payload.hangar;
+  const { savedBuilds, ownedPlans, paidBuilds, ...hangarWithoutEmptyFields } =
+    payload.hangar;
   const hangar = {
     ...hangarWithoutEmptyFields,
     ...(savedBuilds !== undefined && savedBuilds.length > 0
@@ -929,6 +999,11 @@ export function saveHangarWarPayload(
     ...(ownedPlans !== undefined &&
     (ownedPlans.weapons.length > 0 || ownedPlans.powerUps.length > 0)
       ? { ownedPlans }
+      : {}),
+    // The paid-build prices are omitted when nothing was paid, so a save with
+    // no explicit build round-trips byte-for-byte (parent AH-0MXB0G6V4002V0Z4).
+    ...(paidBuilds !== undefined && paidBuilds.length > 0
+      ? { paidBuilds }
       : {}),
   };
   try {

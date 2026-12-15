@@ -97,8 +97,16 @@ describe('GDD §8.2 promotes the pre-emptive counter-push to normative prose (AH
     expect(counterPushSection).toMatch(/aggression/i);
     expect(counterPushSection).toMatch(/strike/i);
     expect(counterPushSection).toMatch(/hold/i);
-    // The published panel is the map's PENDING ATTACK intel row.
-    expect(counterPushSection).toContain('PENDING ATTACK');
+    // The queued attack's origin and the strike-or-hold trade now ride the
+    // ring's green incoming arrow and its hover tooltip — the `PENDING ATTACK`
+    // text block is gone (AH-0MXCHSUB60010V8J).
+    expect(counterPushSection).toMatch(/green incoming\s+arrow/i);
+    expect(counterPushSection).toMatch(/tooltip/i);
+    expect(counterPushSection).not.toMatch(/PENDING ATTACK:/);
+    // The frontier tick telegraphs the wave into the queue, so the green arrow
+    // renders in real play (producer answers 2026-12-14).
+    expect(counterPushSection).toMatch(/telegraph/i);
+    expect(counterPushSection).toMatch(/heldHexes/);
   });
 
   it('documents the defusal on a win and the loss path (AC1)', () => {

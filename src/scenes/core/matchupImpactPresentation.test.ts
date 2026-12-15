@@ -40,20 +40,41 @@ import {
   type CombatEnemyEntity,
 } from './CombatScene';
 
-/** Multi-hit enemy: eligible for the matchup charge (chaff is neutral). */
+/**
+ * A minimal matchup target: its `maxHealth` and any force field decide how the
+ * charge lands, exactly as a real `BaseEnemy` does (barrier first, hull
+ * second).
+ */
 class MultiHitEnemy
   extends Phaser.GameObjects.Container
   implements CombatEnemyEntity
 {
   alive = true;
-  readonly maxHealth = 20;
-  health = 20;
+  readonly maxHealth: number;
+  health: number;
+  fieldHits: number;
+  lastHitAbsorbed = false;
 
-  constructor(scene: Phaser.Scene, x: number, y: number) {
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    options: { maxHealth?: number; forceFieldHits?: number } = {},
+  ) {
     super(scene, x, y);
+    this.maxHealth = options.maxHealth ?? 20;
+    this.health = this.maxHealth;
+    this.fieldHits = options.forceFieldHits ?? 0;
   }
 
   takeDamage(): number {
+    if (this.fieldHits > 0) {
+      // Barrier first: the absorbed hit leaves the hull untouched.
+      this.fieldHits -= 1;
+      this.lastHitAbsorbed = true;
+      return this.health;
+    }
+    this.lastHitAbsorbed = false;
     this.health -= 1;
     if (this.health <= 0) {
       this.health = 0;
@@ -138,8 +159,7 @@ describe('matchup impact presentation through the shared seam (AC8)', () => {
       weaponId?: keyof typeof WEAPON_CATALOGUE;
       baseIds?: readonly string[];
     } = {},
-  ): PlayerBullet {
-    const weaponId = options.weaponId ?? 'cannon';
+  ): PlayerBullet {    const weaponId = options.weaponId ?? 'cannon';
     const bullet = scene.spawnPlayerBullet(enemy.x, enemy.y, 0, 0);
     bullet.weaponId = weaponId;
     bullet.baseIds = options.baseIds;
@@ -271,6 +291,89 @@ describe('matchup impact presentation through the shared seam (AC8)', () => {
     connect(scene, enemy, { weaponId: 'ricochet', baseIds: ['ricochet', 'arc'] });
 
     expect(enemy.health).toBe(19);
+  });
+
+  it('a resisted connect on one-hit chaff still plays the resisted feedback (AH-0MXB0M3JA008X1X2)', async () => {
+    const scene = await boot();
+    scene.lookup = { cannon: 'resisted' };
+    const chaff = new MultiHitEnemy(scene, 40, 40, { maxHealth: 1 });
+    scene.entities.push(chaff);
+    const cue = vi.spyOn(effectsModule, 'playWeaponImpactCue');
+    const impact = vi.spyOn(bulletImpactModule, 'spawnBulletImpact');
+
+    connect(scene, chaff);
+
+    // The presentation agrees with the charge: a shrugged-off shot is still a
+    // resisted hit, so it reads as one even though no hit point landed.
+    expect(cue).toHaveBeenCalledWith(
+      effectsModule.MATCHUP_IMPACT_STATE_CUES.resisted.cue,
+    );
+    expect(impact).toHaveBeenCalledWith(
+      scene,
+      expect.any(Number),
+      expect.any(Number),
+      expect.objectContaining({
+        color: MATCHUP_RESISTED_IMPACT_FX.color,
+        shape: 'spall',
+      }),
+    );
+    expect(chaff.health).toBe(1);
+    expect(chaff.alive).toBe(true);
+  });
+
+  it('an effective connect on one-hit chaff kills it and plays the effective feedback', async () => {
+    const scene = await boot();
+    scene.lookup = { cannon: 'effective' };
+    const chaff = new MultiHitEnemy(scene, 40, 40, { maxHealth: 1 });
+    scene.entities.push(chaff);
+    const cue = vi.spyOn(effectsModule, 'playWeaponImpactCue');
+
+    connect(scene, chaff);
+
+    expect(cue).toHaveBeenCalledWith(
+      effectsModule.MATCHUP_IMPACT_STATE_CUES.effective.cue,
+    );
+    // Double damage is capped by the one-hit hull: the chaff still dies here.
+    expect(chaff.alive).toBe(false);
+  });
+
+  it('a force-fielded connect shows the matchup feedback on the hit the field absorbs', async () => {
+    const scene = await boot();
+    scene.lookup = { cannon: 'effective' };
+    const shielded = new MultiHitEnemy(scene, 40, 40, { forceFieldHits: 3 });
+    scene.entities.push(shielded);
+    const cue = vi.spyOn(effectsModule, 'playWeaponImpactCue');
+
+    connect(scene, shielded);
+
+    expect(cue).toHaveBeenCalledWith(
+      effectsModule.MATCHUP_IMPACT_STATE_CUES.effective.cue,
+    );
+    // The charge paid two hit points and the barrier absorbed both, so the
+    // field is stripped twice as fast on the same verdict the feedback showed.
+    expect(shielded.fieldHits).toBe(1);
+    expect(shielded.health).toBe(20);
+  });
+
+  it('with no hex lookup one-hit chaff takes exactly today’s damage under every weapon', async () => {
+    // The arcade run and every default gym publish `null`, so every enemy is
+    // neutral and a chaff still dies on its first shot (AH-0MXB0M3JA008X1X2
+    // AC5: no multiplier may appear outside a fought hex).
+    for (const weaponId of ['cannon', 'spread'] as const) {
+      const scene = await boot();
+      scene.lookup = null;
+      const chaff = new MultiHitEnemy(scene, 40, 40, { maxHealth: 1 });
+      scene.entities.push(chaff);
+      const cue = vi.spyOn(effectsModule, 'playWeaponImpactCue');
+
+      connect(scene, chaff, { weaponId });
+
+      expect(cue, `${weaponId} cue`).toHaveBeenCalledWith(
+        WEAPON_CATALOGUE[weaponId].impactFx!.cue,
+      );
+      expect(chaff.alive, `${weaponId} kills the chaff`).toBe(false);
+      vi.restoreAllMocks();
+    }
   });
 
   it('keeps the spec cue and the state → cue mapping in agreement', () => {

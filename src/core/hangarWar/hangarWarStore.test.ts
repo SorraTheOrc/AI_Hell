@@ -23,7 +23,7 @@
  * the fixtures (and later the gym and the game) are written against.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { normaliseSeed } from '../rng';
 import {
@@ -53,55 +53,15 @@ import {
   buy,
   findHangarEntry,
   hangarPermanentLevels,
+  resolveActiveLoadout,
   resolvePlayerStrength,
 } from './hangarEconomy';
 import { frontierClockFor, runFrontierTick } from './hexDefence';
-import { HANGAR_CATALOGUE, type HangarEntry, type StartingWeaponDefinition } from '../../data/hangarCatalogue';
 import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
-import { resolveStarterWeaponId } from './starterWeapon';
+import { drawStarterWeaponId, resolveStarterWeaponId } from './starterWeapon';
+import * as starterWeaponModule from './starterWeapon';
 import { createInMemoryHangarWarStorage } from './storage';
 import type { HangarWarPayload, HangarWarStorage } from './types';
-
-/**
- * The `src/core/hangarWar/starterWeapon.ts` surface the fresh-payload pins
- * need (AH-0MWWM4YSH00078CI, test-first). The module does not exist yet; the
- * dynamic import is non-literal so `tsc` skips it while it is absent.
- */
-interface StarterWeaponContract {
-  starterWeaponPool(
-    catalogue?: readonly HangarEntry[],
-  ): readonly StartingWeaponDefinition[];
-  drawStarterWeaponId(
-    seed: number,
-    catalogue?: readonly HangarEntry[],
-  ): string;
-}
-
-const STARTER_WEAPON_MODULE = './starterWeapon';
-
-/** Loads the module under test; throws (⇒ expected red) on pre-change HEAD. */
-async function starterWeapon(): Promise<StarterWeaponContract> {
-  return (await import(STARTER_WEAPON_MODULE)) as StarterWeaponContract;
-}
-
-/** The additive per-war starter record the fresh payload gains (pinned test-first). */
-type FreshHangar = HangarWarPayload['hangar'] & {
-  readonly starterWeaponId?: string;
-};
-type FreshPayload = Omit<HangarWarPayload, 'hangar'> & {
-  readonly hangar: FreshHangar;
-};
-
-/** The first seed below *limit* whose property holds, or `null`. */
-function findSeed(
-  limit: number,
-  predicate: (seed: number) => boolean,
-): number | null {
-  for (let seed = 0; seed < limit; seed += 1) {
-    if (predicate(seed)) return seed;
-  }
-  return null;
-}
 
 /** Storage pre-seeded with raw text exactly as a browser would hand it back. */
 function storageWithRaw(raw: string) {
@@ -138,11 +98,12 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
     expect(HANGAR_WAR_VERSION).toBe(1);
   });
 
-  it('starts the fleet minimal with the seed-drawn starter owned and equipped', () => {
+  it('starts the fleet minimal with no free slot weapon (cannon only)', () => {
     const payload = createDefaultPayload(7);
-    const starterId = payload.hangar.starterWeaponId;
 
-    expect(starterId).toBeDefined();
+    // No starter is recorded: a fresh war is granted no free slot weapon
+    // (AH-0MXBCFE36007SV9C).
+    expect(payload.hangar.starterWeaponId).toBeUndefined();
     expect(payload).toEqual({
       version: HANGAR_WAR_VERSION,
       seed: 7,
@@ -150,17 +111,17 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
         bankedMinerals: 0,
         bankedCores: 0,
         unlockedHulls: [DEFAULT_HULL_ID],
-        unlockedWeapons: [starterId],
+        // The only free weapon is the always-mounted `cannon`, which takes no
+        // hangar slot, so no catalogue weapon is owned on a fresh war.
+        unlockedWeapons: [],
         ownedModifiers: [],
         // The canonical power-up owned set is empty on a fresh war.
         unlockedPowerUps: [],
         // Nothing is evolved until an evolution is bought (AH-0MX4WTJVP009TPT5).
         unlockedEvolutions: [],
-        starterWeaponId: starterId,
         activeHull: DEFAULT_HULL_ID,
-        // The fresh war auto-equips its starter so the first deployment flies
-        // it (parent AH-0MWW69GDL002OQV6); legacy saves keep their own loadout.
-        activeLoadout: { startingWeapons: [starterId], modifiers: [] },
+        // Nothing is auto-equipped, so the first deployment is cannon-only.
+        activeLoadout: { startingWeapons: [], modifiers: [] },
       },
       ring: { ringIndex: DEFAULT_RING_INDEX, hexes: [] },
       pendingAttacks: [],
@@ -193,11 +154,9 @@ describe('hangar-war store surface (AH-0MVUXC0M5007LCGV)', () => {
 
     const second = createDefaultPayload(3);
     expect(second.hangar.unlockedHulls).toEqual([DEFAULT_HULL_ID]);
-    // A fresh payload auto-equips the seed's waiter; the mutation above must not
-    // leak into a second, independent payload from the same seed.
-    expect(second.hangar.activeLoadout.startingWeapons).toEqual([
-      second.hangar.starterWeaponId,
-    ]);
+    // A fresh payload auto-equips nothing; the mutation above must not leak
+    // into a second, independent payload from the same seed.
+    expect(second.hangar.activeLoadout.startingWeapons).toEqual([]);
     expect(second.ring.hexes).toEqual([]);
   });
 });
@@ -1644,86 +1603,75 @@ describe('hangar power-up ownership through the store (AH-0MWKT12BT001106T)', ()
 });
 
 /**
- * Randomised starter weapon on the fresh payload
- * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ * Fresh war grants no free starter weapon (AH-0MXBC3GKK007EBWE, implemented by
+ * AH-0MXBCFE36007SV9C).
  *
- * These pin the fresh-warpayload half of the contract the sibling
- * implementation item **AH-0MWWM4ZQE0069NB5** must satisfy: a fresh war
- * (`createDefaultPayload(seed)`) draws one starter from the seed, records it in
- * the additive `hangar.starterWeaponId`, owns it in `unlockedWeapons`,
- * auto-equips it in `activeLoadout.startingWeapons`, and spends **nothing** —
- * even when the drawn entry's catalogue price is non-zero.
+ * A fresh Hangar War no longer draws, owns or auto-equips any catalogue slot
+ * weapon. The only free weapon is the ship's always-mounted `cannon`, so the
+ * first deployment resolves an **empty** starting-weapon list and flies
+ * cannon-only.
  *
- * Every new assertion is a `it.fails` red-first pin (the repo's
- * red-before/green-after convention; see `starterWeapon.test.ts`) so the suite
- * stays green on pre-change HEAD, where `createDefaultPayload` owns `spread`
- * with an empty loadout and records no starter. The implementation item flips
- * each `it.fails` back to a plain `it`; a leftover `it.fails` then fails the
- * suite. The deep-equal determinism guard is a plain `it` because it already
- * holds today and must keep holding.
+ * These were `it.fails` red-first pins before AH-0MXBCFE36007SV9C; the
+ * implementation flipped them to plain `it` cases that must now pass. A
+ * regression that re-grants a free starter fails them loudly, and the "legacy
+ * surface remains exported" pin keeps the draw and pool available for legacy
+ * resolution.
  */
-describe('createDefaultPayload — the randomised starter (test-first contract)', () => {
+describe('createDefaultPayload — no free starter weapon (AH-0MXBC3GKK007EBWE)', () => {
   /** Seeds spanning the normalisation edges and ordinary values. */
   const SEEDS = [0, 1, 7, 42, 1234];
 
-  it("records the seed's draw as the war's starter", async () => {
-    const { drawStarterWeaponId } = await starterWeapon();
+  it('grants no free catalogue weapon (AC2)', () => {
     for (const seed of SEEDS) {
-      const payload = createDefaultPayload(seed) as FreshPayload;
-      expect(payload.hangar.starterWeaponId, `seed ${seed}`).toBe(
-        drawStarterWeaponId(seed),
-      );
+      const payload = createDefaultPayload(seed);
+      expect(payload.hangar.unlockedWeapons, `seed ${seed}`).toEqual([]);
     }
   });
 
-  it('owns the drawn starter', async () => {
-    const { drawStarterWeaponId } = await starterWeapon();
+  it('records no starter weapon (AC3)', () => {
     for (const seed of SEEDS) {
-      const payload = createDefaultPayload(seed) as FreshPayload;
-      expect(payload.hangar.unlockedWeapons, `seed ${seed}`).toContain(
-        drawStarterWeaponId(seed),
-      );
+      const payload = createDefaultPayload(seed);
+      // `undefined` or `null` — never a recorded catalogue id.
+      expect(payload.hangar.starterWeaponId ?? null, `seed ${seed}`).toBeNull();
     }
   });
 
-  it('auto-equips exactly the drawn starter', async () => {
-    const { drawStarterWeaponId } = await starterWeapon();
+  it('auto-equips no starting weapon, so the first sortie is cannon-only (AC1, AC4)', () => {
     for (const seed of SEEDS) {
-      const payload = createDefaultPayload(seed) as FreshPayload;
-      const starterId = drawStarterWeaponId(seed);
-      expect(payload.hangar.starterWeaponId, `seed ${seed}`).toBe(starterId);
+      const payload = createDefaultPayload(seed);
       expect(
         payload.hangar.activeLoadout.startingWeapons,
         `seed ${seed}`,
-      ).toEqual([starterId]);
+      ).toEqual([]);
+      // The deployment resolves the empty selection as-is; the run itself
+      // mounts the permanent `cannon`, so an empty selection is cannon-only
+      // (AH-0MVZJ6V1J001DA9D).
+      expect(
+        resolveActiveLoadout(payload.hangar).startingWeapons,
+        `seed ${seed}`,
+      ).toEqual([]);
     }
   });
 
-  it('spends nothing even when the drawn starter has a non-zero price', async () => {
-    const { drawStarterWeaponId, starterWeaponPool } = await starterWeapon();
-    const paidIds = new Set(
-      starterWeaponPool(HANGAR_CATALOGUE)
-        .filter((entry) => entry.price.minerals > 0 || entry.price.cores > 0)
-        .map((entry) => entry.id),
-    );
-    // The pool contains at least one paid weapon, so "free" is a real
-    // assertion rather than a vacuous one.
-    expect(paidIds.size).toBeGreaterThan(0);
-
-    const seed = findSeed(4096, (candidate) =>
-      paidIds.has(drawStarterWeaponId(candidate)),
-    );
-    expect(seed, 'a seed drawing a paid starter').not.toBeNull();
-
-    const payload = createDefaultPayload(seed!) as FreshPayload;
-    expect(payload.hangar.bankedMinerals).toBe(0);
-    expect(payload.hangar.bankedCores).toBe(0);
+  it('no longer invokes the randomised starter draw (AC5)', () => {
+    const drawSpy = vi.spyOn(starterWeaponModule, 'drawStarterWeaponId');
+    try {
+      for (const seed of SEEDS) {
+        createDefaultPayload(seed);
+      }
+      expect(drawSpy).not.toHaveBeenCalled();
+    } finally {
+      drawSpy.mockRestore();
+    }
   });
 
-  // Unchanged-behaviour guard: fresh-payload determinism held before this
-  // feature and must keep holding. A plain `it` because it is already true.
-  it('is deep-equal for two payloads from the same seed (unchanged-behaviour guard)', () => {
-    expect(createDefaultPayload(7)).toEqual(createDefaultPayload(7));
+  it('keeps the draw and pool exported for the legacy resolve path (AC5)', () => {
+    // The randomised draw and its pool stay in the module (legacy saves and
+    // `resolveStarterWeaponId` still rely on the resolve path); only
+    // `createDefaultPayload` stops calling the draw.
+    expect(typeof starterWeaponModule.drawStarterWeaponId).toBe('function');
+    expect(typeof starterWeaponModule.starterWeaponPool).toBe('function');
+    expect(starterWeaponModule.starterWeaponPool().length).toBeGreaterThan(0);
   });
 });
 
@@ -1755,10 +1703,22 @@ describe('legacy starter preservation (AH-0MWWM51N6002BWL0)', () => {
     );
   });
 
-  it('round-trips a drawn starter with no schema bump', () => {
+  it('round-trips a recorded starter with no schema bump', () => {
     const storage = createInMemoryHangarWarStorage();
-    const payload = createDefaultPayload(1234);
-    const drawn = payload.hangar.starterWeaponId!;
+    // A save written before the free grant was removed (AH-0MXBCFE36007SV9C)
+    // recorded a per-war starter; it must round-trip untouched rather than be
+    // synthesised by a fresh payload.
+    const drawn = drawStarterWeaponId(1234);
+    const base = createDefaultPayload(1234);
+    const payload: HangarWarPayload = {
+      ...base,
+      hangar: {
+        ...base.hangar,
+        starterWeaponId: drawn,
+        unlockedWeapons: [drawn],
+        activeLoadout: { startingWeapons: [drawn], modifiers: [] },
+      },
+    };
     expect(drawn.length).toBeGreaterThan(0);
 
     saveHangarWarPayload(payload, storage);
@@ -1984,5 +1944,109 @@ describe('hangar evolution purchases through the store (AH-0MX4WTJVP009TPT5)', (
     expect(result.ok).toBe(true);
     expect(result.hangar.unlockedEvolutions).toEqual(['chain_ricochet']);
     expect(result.hangar.bankedMinerals).toBe(10_000 - evolution.price.minerals);
+  });
+});
+
+/**
+ * Legacy starter saves survive the free-starter removal
+ * (AH-0MXBCEW870030EKT, parent AH-0MXB0RDN4003B82B AC4 — unchanged-behaviour
+ * guards).
+ *
+ * Removing the fresh-war free starter must not touch a save that already had
+ * one. Migration is **field presence only**: a pre-field save keeps the
+ * `spread` it already owned, an old save that recorded a starter keeps that id,
+ * and neither is re-rolled, stripped or back-filled. These are plain `it`s
+ * (the repo's unchanged-behaviour guard) so the preservation promise must hold
+ * before *and* after the change; an implementation that re-rolled or stripped a
+ * legacy save fails them loudly.
+ */
+describe('legacy starter saves are preserved (AH-0MXBCEW870030EKT)', () => {
+  /** Storage pre-seeded with a full-payload record, exactly as a browser holds it. */
+  function storageFor(record: Record<string, unknown>) {
+    return storageWithRaw(serialisePayload(record));
+  }
+
+  it('keeps a pre-field save’s spread ownership and loadout, re-rolling nothing (AC1/AC2)', () => {
+    // A genuine pre-field save: spread owned and fitted, no `starterWeaponId`.
+    const record = validRecord();
+    const hangar = hangarRecord(record);
+    delete hangar.starterWeaponId;
+    hangar.unlockedWeapons = ['spread', 'wave_laser'];
+    hangar.activeLoadout = {
+      startingWeapons: ['spread', 'wave_laser'],
+      modifiers: [],
+    };
+    const storage = storageFor(record);
+
+    const loaded = loadHangarWarPayload(storage)!;
+
+    // Ownership and loadout are kept exactly as written …
+    expect(loaded.hangar.unlockedWeapons).toEqual(['spread', 'wave_laser']);
+    expect(loaded.hangar.activeLoadout).toEqual({
+      startingWeapons: ['spread', 'wave_laser'],
+      modifiers: [],
+    });
+    // … no starter field is synthesised (field-presence migration) and the
+    // legacy resolve still names a weapon the save already owns (no re-roll).
+    expect('starterWeaponId' in loaded.hangar).toBe(false);
+    expect(loaded.hangar.unlockedWeapons).toContain(
+      resolveStarterWeaponId(loaded.hangar),
+    );
+    expect(loaded.hangar.unlockedWeapons).toContain('spread');
+
+    // Writing the migrated save back strips nothing: the owned set, the
+    // loadout and the field-presence (no invented starter) all survive, and the
+    // schema version is unchanged. (The store may grandfather a derived
+    // `ownedPlans` record — an additive plan migration — but it never removes
+    // or re-rolls what the save already held.)
+    saveHangarWarPayload(loaded, storage);
+    const rewritten = JSON.parse(
+      storage.getItem(HANGAR_WAR_STORAGE_KEY)!,
+    ) as Record<string, unknown>;
+    const rewrittenHangar = hangarRecord(rewritten);
+    expect(rewrittenHangar.unlockedWeapons).toEqual(['spread', 'wave_laser']);
+    expect(rewrittenHangar.activeLoadout).toEqual({
+      startingWeapons: ['spread', 'wave_laser'],
+      modifiers: [],
+    });
+    expect('starterWeaponId' in rewrittenHangar).toBe(false);
+    expect(rewritten.version).toBe(HANGAR_WAR_VERSION);
+  });
+
+  it('keeps a recorded starter id and the ownership it implies (AC3)', () => {
+    const record = validRecord();
+    const hangar = hangarRecord(record);
+    hangar.starterWeaponId = 'spread';
+    hangar.unlockedWeapons = ['spread'];
+    hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+
+    const loaded = loadHangarWarPayload(storageFor(record))!;
+
+    expect(loaded.hangar.starterWeaponId).toBe('spread');
+    expect(resolveStarterWeaponId(loaded.hangar)).toBe('spread');
+    expect(loaded.hangar.unlockedWeapons).toContain('spread');
+    expect(loaded.hangar.activeLoadout.startingWeapons).toEqual(['spread']);
+  });
+
+  it('keeps a recorded non-spread ring-1 starter and never re-rolls it from the seed (AC4)', () => {
+    // Pick a recorded starter the seed’s fresh draw would *not* produce, so a
+    // migrating re-roll would be visible as a changed id.
+    const drawn = drawStarterWeaponId(VALID_HANGAR_WAR_PAYLOAD.seed);
+    const recorded = drawn === 'wave_laser' ? 'ricochet' : 'wave_laser';
+    const record = validRecord();
+    const hangar = hangarRecord(record);
+    hangar.starterWeaponId = recorded;
+    hangar.unlockedWeapons = [recorded];
+    hangar.activeLoadout = { startingWeapons: [recorded], modifiers: [] };
+
+    const loaded = loadHangarWarPayload(storageFor(record))!;
+
+    expect(loaded.hangar.starterWeaponId).toBe(recorded);
+    expect(resolveStarterWeaponId(loaded.hangar)).toBe(recorded);
+    // The seed’s fresh draw is not what a loaded old save resolves to.
+    expect(resolveStarterWeaponId(loaded.hangar)).not.toBe(drawn);
+    // That weapon’s ownership and its place in the loadout survive.
+    expect(loaded.hangar.unlockedWeapons).toContain(recorded);
+    expect(loaded.hangar.activeLoadout.startingWeapons).toEqual([recorded]);
   });
 });

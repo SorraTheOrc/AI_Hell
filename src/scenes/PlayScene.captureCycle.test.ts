@@ -18,10 +18,7 @@ import { scaledEncounterHp } from '../core/difficultyScaling';
 import { deriveDefenderRating } from '../core/hangarWar/hangarEconomy';
 import { createRingState } from '../core/hangarWar/hexRing';
 import { campaignResetSeed } from '../core/hangarWar/captureCycle';
-import {
-  frontierClockFor,
-  runFrontierTick,
-} from '../core/hangarWar/hexDefence';
+import { attackingNeighbour } from '../core/hangarWar/hexDefence';
 import {
   createDefaultPayload,
   loadHangarWarPayload,
@@ -101,16 +98,15 @@ function attackingTickPayload(): {
   target.held = true;
   target.bossDefeated = true;
   target.defender = { hullId: 'hull-1', defenceRating: 0, bankedMinerals: 0 };
-  for (let tick = 0; tick < 64; tick += 1) {
-    const candidate = { ...payload, frontierTick: tick };
-    const record = runFrontierTick(candidate, {
-      clock: frontierClockFor(candidate),
-    }).record;
-    if (record.attacks.length > 0) {
-      return { payload: candidate, originId: record.attacks[0].attackerOriginId };
-    }
-  }
-  throw new Error('the frontier never attacked within 64 ticks');
+  // The frontier tick telegraphs opened attacks into `pendingAttacks` and
+  // resolves the queue as it arrives: seed the queue with an attack whose
+  // natural origin is the hex the deployment will strike, so the tick's
+  // excluded-origin rule is observable on both the winning (defuse) and losing
+  // (fair-origin re-origin) paths (AH-0MWH3A87Z005LLOX).
+  const origin = attackingNeighbour(target, payload.ring.hexes);
+  if (!origin) throw new Error('the held hex has no unheld neighbour');
+  payload.pendingAttacks = [{ hexId: target.id, force: 100 }];
+  return { payload, originId: origin.id };
 }
 
 describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
@@ -366,8 +362,8 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
     expect(map, 'the winning deployment must land on the hex map').not.toBeNull();
     const record = map!.getRecord();
     expect(record).not.toBeNull();
-    // The attack still happens — only its origin is suppressed — and it never
-    // names the hex this sortie is attacking.
+    // The queued attack resolves on the winning tick — only its origin is
+    // suppressed — and it never names the hex this sortie is attacking.
     expect(record!.attacks.length).toBeGreaterThan(0);
     for (const attack of record!.attacks) {
       expect(attack.attackerOriginId).not.toBe(originId);
@@ -395,6 +391,9 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
     expect(map, 'the losing deployment must land on the hex map').not.toBeNull();
     const record = map!.getRecord();
     expect(record).not.toBeNull();
+    // A loss resolves the queued attack under the fair-origin rule: the hex
+    // this sortie attacked is barred, so the attack still happens from the
+    // next neighbour — never from the excluded origin.
     expect(record!.attacks.length).toBeGreaterThan(0);
     for (const attack of record!.attacks) {
       expect(attack.attackerOriginId).not.toBe(originId);

@@ -28,6 +28,7 @@ import type {
   WeaponLadderParseResult,
   WeaponLadderRung,
 } from './weaponLevels';
+import { validateWeaponLevelsWriteBlob } from '../core/weaponLevelsSchema';
 
 const WEAPON_LEVELS_JSON = readFileSync(
   resolve(__dirname, '../data/weapon-levels.json'),
@@ -320,5 +321,107 @@ describe('parseWeaponLevels validation', () => {
     const result = await parse(WEAPON_LEVELS_JSON);
     expect(result.errors).toStrictEqual([]);
     expect(result.ladders).toStrictEqual(committedLadders());
+  });
+});
+
+// ── Authored step override rejection (AH-0MXHFKX2A007EH17) ──────────
+
+/**
+ * The parent invariant (AH-0MXEI2YRQ0040YY1, AC1): **a level changes onsets,
+ * never the step.** An authored rung may therefore carry exactly `k`, `n` and
+ * `rotation`; a `stepMs` (or any other unknown field) is an error rather than
+ * a silently dropped field, in **both** parsers — the bundled-file reader
+ * ({@link parseWeaponLevels}) and the dev write path
+ * ({@link validateWeaponLevelsWriteBlob}).
+ */
+describe('authored rungs reject a step override (AH-0MXHFKX2A007EH17)', () => {
+  /** The invariant wording both diagnostics must carry. */
+  const INVARIANT = 'a level changes onsets, never the step';
+
+  /** Parses a raw blob through the shipped (unmocked) file parser. */
+  async function parse(
+    raw: string | null | undefined,
+  ): Promise<WeaponLadderParseResult> {
+    const levels = await loadCommittedLevels();
+    return levels.parseWeaponLevels(raw);
+  }
+
+  /** A committed record with one weapon's first rung replaced. */
+  function withCannonRung(rung: unknown): string {
+    const data = committedLadders() as Record<string, unknown>;
+    (data.cannon as unknown[])[0] = rung;
+    return JSON.stringify(data);
+  }
+
+  it('parseWeaponLevels rejects an authored stepMs and names the field', async () => {
+    const result = await parse(
+      withCannonRung({ k: 9, n: 16, rotation: 0, stepMs: 90 }),
+    );
+
+    expect(result.ladders.cannon).toBeUndefined();
+    const report = result.errors.join('\n');
+    expect(report).toContain('cannon[0]');
+    expect(report).toContain("'stepMs'");
+    expect(report).toContain(INVARIANT);
+    // The other weapons still parse, so the diagnostic is local to the rung.
+    expect(result.ladders.rapid).toStrictEqual(committedLadders().rapid);
+  });
+
+  it('parseWeaponLevels rejects any other unknown rung field', async () => {
+    const result = await parse(
+      withCannonRung({ k: 9, n: 16, rotation: 0, intervalMs: 187.5 }),
+    );
+
+    expect(result.ladders.cannon).toBeUndefined();
+    const report = result.errors.join('\n');
+    expect(report).toContain('cannon[0]');
+    expect(report).toContain("'intervalMs'");
+    expect(report).toContain(INVARIANT);
+  });
+
+  it('validateWeaponLevelsWriteBlob rejects an authored stepMs and names it', () => {
+    const result = validateWeaponLevelsWriteBlob(
+      JSON.stringify({
+        weaponId: 'cannon',
+        rungs: [{ k: 9, n: 16, rotation: 0, stepMs: 90 }],
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected the write payload to be rejected');
+    const report = result.errors.join('\n');
+    expect(report).toContain('cannon[0]');
+    expect(report).toContain("'stepMs'");
+    expect(report).toContain(INVARIANT);
+  });
+
+  it('validateWeaponLevelsWriteBlob rejects any other unknown rung field', () => {
+    const result = validateWeaponLevelsWriteBlob(
+      JSON.stringify({
+        weaponId: 'cannon',
+        rungs: [{ k: 9, n: 16, rotation: 0, intervalMs: 187.5 }],
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected the write payload to be rejected');
+    const report = result.errors.join('\n');
+    expect(report).toContain('cannon[0]');
+    expect(report).toContain("'intervalMs'");
+    expect(report).toContain(INVARIANT);
+  });
+
+  it('both parsers still accept the committed rungs (k, n, rotation only)', async () => {
+    const committed = committedLadders();
+    // File parser: already covered above (no diagnostics), re-asserted here so
+    // this block proves acceptance alongside the rejections.
+    expect((await parse(WEAPON_LEVELS_JSON)).errors).toStrictEqual([]);
+
+    for (const weaponId of Object.keys(committed) as WeaponId[]) {
+      const result = validateWeaponLevelsWriteBlob(
+        JSON.stringify({ weaponId, rungs: committed[weaponId] }),
+      );
+      expect(result.ok, `${weaponId}: ${JSON.stringify(result)}`).toBe(true);
+    }
   });
 });

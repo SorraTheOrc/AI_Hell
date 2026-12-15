@@ -44,10 +44,21 @@
  * - `evade`: predictive path away from the threats (away from the weighted
  *   centroid of threatening shots), with the steering fan pathing around
  *   anything else in the way (AC2).
- * - `reposition`: drift back toward the playfield centre when idle, coasting
- *   to a stop at the edge of the idle band (`repositionRadius`) rather than
- *   thrusting to the exact centre and overshooting past it
- *   (AH-0MWJ1680Z001QYV2 audit rejection).
+ * - `reposition`: the **centre-drift** fallback. While nothing is actionable
+ *   and the snapshot reports no run-lifecycle gap (a source with no wave, e.g.
+ *   the headless skirmish) the ship patrols an orbit around the playfield
+ *   centre instead of returning a zero intent, so it never freezes with
+ *   nothing to do (AH-0MX8U1T4T006UYOG · AC2). The goal is only valid when
+ *   nothing is actionable, so the sweep can never outrank a real objective
+ *   (AC1).
+ * - `patrol`: the **lifecycle patrol** fallback (AH-0MX8U1UHA008Y0OQ). While
+ *   nothing is actionable *and* the run is in a lifecycle gap — between waves,
+ *   the wave/level transition pause, or the wormhole spawn window — the ship
+ *   sweeps around the **next spawn region** (the quadrant farthest from the
+ *   ship, the max-clearance rule the scene's portal placement uses) instead of
+ *   drifting near the centre, so the run has no dead time. Both idle
+ *   behaviours are mutually exclusive, so a leftover pickup is still swept
+ *   first by the collection goals.
  *
  * @module src/ai/framework/competent/behaviours
  */
@@ -85,6 +96,7 @@ import {
 import type { BotSteeringIntent } from '../../botDecision';
 import { resolveAimAlignSeconds, resolveShotSpeed, type CompetentBotTunables } from './tunables';
 import { botWrapWorld, wrappedAxisDelta, wrappedDelta, wrappedDistance } from '../wrapGeometry';
+import { farthestSpawnRegion } from '../worldModel';
 import type { WrapWorld } from '../wrapGeometry';
 
 /**
@@ -351,24 +363,37 @@ function planSteeringWithTarget(
 }
 
 /**
- * Picks the target to engage under the hold-station posture
- * (AH-0MWW2PFU8001J0PM · RAC4).
+ * Picks the engagement target under the standing engagement posture
+ * (AH-0MX8U1TT60084LW7 · AC1/AC2; the hold-station refinement is
+ * AH-0MWW2PFU8001J0PM · RAC4).
  *
- * The producer's rule is that the bot "should not necessarily aim at the
- * nearest item": a shot that sweeps a line of bodies, or a target that is
- * about to drift into the line of fire, is worth more than a nearer body the
- * ship cannot hit. So the weighted choice is replaced — only when at least one
- * candidate is actually hittable — by the hittable candidate whose shot line
- * covers the most other hazards, then by the usual weighted score.
+ * The one rule is **hittable first**: a candidate is judged with the shared
+ * fire-solution solve — the same `resolveFireSolution` the hold-station
+ * posture uses — so a target beyond the weapon's reach, or behind the turn the
+ * ship has to make, is not engaged while another candidate can be hit from
+ * where the ship is. The scan is **seam-aware** (the solve runs on the torus,
+ * so a target across an edge is judged on the route the shot would fly) and
+ * **reach-aware** (the live `weaponRange` from the snapshot).
+ *
+ * Among hittable candidates the ordering is:
+ *
+ * 1. **Line-of-fire preference** when `preferLineSweep` is on (the
+ *    hold-station posture, RAC4): the shot line that also sweeps other bodies
+ *    wins over a merely nearer body, then the usual weighted score.
+ * 2. Otherwise the **nearest** hittable candidate (wrapped distance), then the
+ *    goal's content weight as a tie-break — the standing posture's rule.
+ *
+ * No new targeting rule is introduced: this is the same candidate screen and
+ * the same `countShotLineTargets` line count the posture already used, with the
+ * hittability filter always applied and one of two documented orderings.
+ *
+ * Returns `null` when no candidate is hittable inside the posture horizon, so
+ * the caller keeps the ordinary weighted choice and closes the distance.
  *
  * The screen is cheap on purpose: each candidate is judged with the **legacy
  * constant-velocity lead** (`classSampling: false`), so a scan over the whole
  * target set costs one bounded intercept each (no per-class sampling). The
  * committed target's class-aware solve still runs once, in `engage` itself.
- *
- * Returns `null` when no candidate is hittable inside the posture horizon, so
- * the caller keeps the ordinary weighted choice and simply closes the distance
- * (RAC3).
  *
  * @param targets — the goal's candidate set.
  * @param player — the firing ship.
@@ -377,10 +402,13 @@ function planSteeringWithTarget(
  * @param t — competent tunables.
  * @param shotSpeed — the ship's live projectile speed.
  * @param alignSeconds — the ship's live turn time.
+ * @param weaponRange — the firing weapon's effective reach (px, `0` unknown).
+ * @param preferLineSweep — whether the hold-station line-of-fire preference
+ *   orders the hittable candidates (RAC4).
  * @param motion — reused tracker-estimate record (never retains state).
  * @param probe — reused fire-target record (never retains state).
  */
-function preferHittableTarget(
+function resolveHittableTarget(
   targets: readonly ContentTarget[],
   player: BotWorldPoint,
   weight: (target: ContentTarget) => number,
@@ -389,6 +417,7 @@ function preferHittableTarget(
   shotSpeed: number,
   alignSeconds: number,
   weaponRange: number,
+  preferLineSweep: boolean,
   motion: AimTargetMotion,
   probe: FireTarget,
 ): NearestTarget<ContentTarget> | null {
@@ -397,6 +426,7 @@ function preferHittableTarget(
   let best: NearestTarget<ContentTarget> | null = null;
   let bestLineHits = -1;
   let bestScore = Number.NEGATIVE_INFINITY;
+  let bestNearest = Number.POSITIVE_INFINITY;
   for (const candidate of targets) {
     const tracked = resolveAimTargetMotion(
       candidate,
@@ -421,23 +451,99 @@ function preferHittableTarget(
       classSampling: false,
     });
     if (!solution.hit) continue;
-    const lineHits = countShotLineTargets(
-      player,
-      solution.point,
-      hazards,
-      t.holdFireLineRadiusPx,
-      wrapWorld,
-      candidate.id,
-    );
     const distance = wrappedDistance(player, candidate, wrapWorld);
     const score = weight(candidate) / (1 + distance);
-    if (lineHits > bestLineHits || (lineHits === bestLineHits && score > bestScore)) {
+    if (preferLineSweep) {
+      const lineHits = countShotLineTargets(
+        player,
+        solution.point,
+        hazards,
+        t.holdFireLineRadiusPx,
+        wrapWorld,
+        candidate.id,
+      );
+      if (
+        lineHits > bestLineHits ||
+        (lineHits === bestLineHits && score > bestScore)
+      ) {
+        best = { point: candidate, distance };
+        bestLineHits = lineHits;
+        bestScore = score;
+      }
+      continue;
+    }
+    // The standing posture's ordering: nearest hittable wins, the content
+    // weight only breaking a distance tie.
+    if (
+      distance < bestNearest ||
+      (distance === bestNearest && score > bestScore)
+    ) {
       best = { point: candidate, distance };
-      bestLineHits = lineHits;
+      bestNearest = distance;
       bestScore = score;
     }
   }
   return best;
+}
+
+/** Position radius (px) used to match an id-less target across ticks. */
+const STICKY_TARGET_RADIUS_PX = 48;
+
+/** The committed target held across ticks in the goal's scratch slot. */
+interface StickyTarget {
+  readonly id?: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Keeps the already-engaged body while it is still a valid target
+ * (AH-0MX8QSRT8000GPL8).
+ *
+ * The engage behaviour re-picks its target every tick; with several equally
+ * good bodies that flips between them, and every flip re-points the
+ * fixed-forward guns and costs a turn, so the nose is left off *every* enemy
+ * for much of the run. This helper keeps the body stored in the goal's scratch
+ * slot while it is still in the goal's target set, and only adopts a new one
+ * when the old one is gone (killed, out of range, or no longer valid). Targets
+ * are matched by the bot-side id when both carry one, otherwise by position
+ * within {@link STICKY_TARGET_RADIUS_PX}.
+ *
+ * Gated by `aimLockEnabled` (off in the compiled defaults) so every pre-change
+ * fixture stays byte-identical.
+ */
+function holdEngagedTarget(
+  view: BotBehaviourContext,
+  best: NearestTarget<ContentTarget>,
+  targets: readonly ContentTarget[],
+  player: BotWorldPoint,
+  wrapWorld: WrapWorld,
+  t: CompetentBotTunables,
+): NearestTarget<ContentTarget> {
+  if (!t.aimLockEnabled) return best;
+  const key = view.goal.id;
+  const previous = view.memory.scratch[key] as StickyTarget | undefined;
+  let chosen = best;
+  if (previous) {
+    const sticky = targets.find((candidate) =>
+      previous.id !== undefined && candidate.id !== undefined
+        ? candidate.id === previous.id
+        : Math.hypot(candidate.x - previous.x, candidate.y - previous.y) <=
+          STICKY_TARGET_RADIUS_PX,
+    );
+    if (sticky) {
+      chosen = {
+        point: sticky,
+        distance: wrappedDistance(player, sticky, wrapWorld),
+      };
+    }
+  }
+  view.memory.scratch[key] = {
+    ...(chosen.point.id !== undefined ? { id: chosen.point.id } : {}),
+    x: chosen.point.x,
+    y: chosen.point.y,
+  } satisfies StickyTarget;
+  return chosen;
 }
 
 /** Engages the committed target: the boss alone, or the best enemy/asteroid. */
@@ -487,30 +593,45 @@ function engageBehaviour(
       const weaponRange = player.weaponRange ?? 0;
       const threatWeight = (target: ContentTarget): number =>
         content.resolveEnemy(target.contentId).threat;
-      // Line-of-fire preference (AH-0MWW2PFU8001J0PM · RAC4): when the
-      // posture is enabled, prefer a target the ship can actually hit — and,
-      // among those, the shot line that also sweeps other bodies — over the
-      // merely nearest one. With no hittable candidate the ordinary weighted
-      // choice stands and the bot closes the distance (RAC3).
-      const hittable =
-        t.holdFireEnabled && targets.length > 1
-          ? preferHittableTarget(
-              targets,
-              player,
-              threatWeight,
-              view,
-              t,
-              shotSpeed,
-              alignSeconds,
-              weaponRange,
-              scanMotion,
-              scanProbe,
-            )
-          : null;
-      const best =
+      // Standing engagement posture (AH-0MX8U1TT60084LW7 · AC1/AC2): screen
+      // the candidates with the shared fire solution and hold the firing line
+      // on a hittable target, whichever posture the goal is in. With
+      // `holdFireEnabled` the hold-station line-of-fire preference orders the
+      // hittable candidates (RAC4); otherwise the nearest hittable one wins.
+      // With no hittable candidate the ordinary weighted choice stands and the
+      // bot closes the distance (RAC3). The screen runs for either posture —
+      // the hold-station posture needs it for its own line-of-fire preference —
+      // and both switched off is the pre-change control arm.
+      const hittable = t.engagementPostureEnabled || t.holdFireEnabled
+        ? resolveHittableTarget(
+            targets,
+            player,
+            threatWeight,
+            view,
+            t,
+            shotSpeed,
+            alignSeconds,
+            weaponRange,
+            t.holdFireEnabled,
+            scanMotion,
+            scanProbe,
+          )
+        : null;
+      const baseBest =
         hittable ??
         bestWeightedTarget(targets, player, threatWeight, wrapWorld);
-      if (!best) return null;
+      if (!baseBest) return null;
+      // Keep the committed body instead of re-picking between equally good
+      // ones every tick (AH-0MX8QSRT8000GPL8): a target flip re-points the
+      // fixed-forward guns and costs a turn.
+      const best = holdEngagedTarget(
+        view,
+        baseBest,
+        targets,
+        player,
+        wrapWorld,
+        t,
+      );
 
       const profile = content.resolveEnemy(best.point.contentId);
       const engagementRange = profile.engagementRange ?? t.engagementRange;
@@ -637,9 +758,16 @@ function engageBehaviour(
               wrapWorld,
             )
           : null;
+      // Aim posture (AH-0MX8QSRT8000GPL8): inside the weapon's reach there is
+      // nothing to gain by driving — "close until the weapons can reach, then
+      // hold and shoot". Holding on reach (not only on an already-solved lead)
+      // lets the hull stop and finish its turn onto the target instead of
+      // chasing it with the nose still swinging. Gated by the aim posture flag
+      // so the compiled defaults keep the pre-change hold rule.
+      const inWeaponReach = weaponRange > 0 && distance <= weaponRange;
       const holdStation =
-        solution !== null &&
-        solution.hit &&
+        ((solution !== null && solution.hit) ||
+          (t.aimLockEnabled && inWeaponReach && holdAim)) &&
         !hasThreateningShot &&
         !hasImminentHazard &&
         !mustReposition;
@@ -704,6 +832,17 @@ function engageBehaviour(
           // safety fan chooses (AH-0MWW2PFU8001J0PM · RAC2). The hull only
           // rotates onto the solved aim bearing.
           hold: holdStation,
+          // The firing axis is authoritative for a **driving** aim plan
+          // (AH-0MX8QSRT8000GPL8 audit rejection): the safety fan must not
+          // trade the weapon axis away for clearance or for loose incoming
+          // fire. The hold-station posture keeps the ordinary fan: on the
+          // recorded per-class accuracy matrix locking a held aim onto the
+          // solved lead point cost diver/patroller hits, because the lead
+          // solve and the path-around interact there — measured evidence is in
+          // docs/BOT_FRAMEWORK.md §9.21. Off in the compiled defaults so
+          // pre-change fixtures are byte-identical; the shipped preset turns
+          // it on.
+          aimLock: t.aimLockEnabled,
         },
         // The engaged target's bot-side identity, so the governor can decay the
         // adaptive aim error on confirmed hits and re-arm it on a target
@@ -779,34 +918,167 @@ function evadeBehaviour(t: CompetentBotTunables): BotBehaviour {
   };
 }
 
-/** Drifts back toward the playfield centre when idle. */
-function repositionBehaviour(t: CompetentBotTunables): BotBehaviour {
+/**
+ * The idle-time sweep (AH-0MX8U1T4T006UYOG · AC2; lifecycle patrol in
+ * AH-0MX8U1UHA008Y0OQ).
+ *
+ * Kept on the run's {@link BotBehaviourContext.memory} (not in a closure) so a
+ * run restart resets the orbit with every other piece of bot memory, and so
+ * the sweep phase is a pure function of the injected `dt` (no wall clock).
+ */
+interface PatrolScratch {
+  /** Current orbit angle (radians) around the sweep's centre. */
+  radians: number;
+}
+
+/** Resolves the sweep orbit scratch, creating it on first use. */
+function patrolScratch(view: BotBehaviourContext, key: string): PatrolScratch {
+  const scratchKey = `${key}:patrol`;
+  const existing = view.memory.scratch[scratchKey] as PatrolScratch | undefined;
+  if (existing) return existing;
+  const created: PatrolScratch = { radians: 0 };
+  view.memory.scratch[scratchKey] = created;
+  return created;
+}
+
+/**
+ * Resolves the centre of the sweep orbit: the playfield centre for the centre
+ * drift, the next spawn region for the lifecycle patrol
+ * (AH-0MX8U1UHA008Y0OQ). Returning `null` declines the tick.
+ *
+ * Re-resolved every tick, so the patrol centre follows the ship: as the ship
+ * closes on one region the estimated next spawn region moves to the far side
+ * of the field, which is what makes the patrol cross the arena instead of
+ * parking in a corner.
+ */
+type SweepCentreResolver = (
+  view: BotBehaviourContext,
+  t: CompetentBotTunables,
+) => BotWorldPoint | null;
+
+/**
+ * Sweeps/patrols a circle while nothing is actionable (AH-0MX8U1T4T006UYOG ·
+ * AC2, lifecycle posture AH-0MX8U1UHA008Y0OQ · AC1/AC2): the target outcome is
+ * that the ship never freezes, so the fallback always returns a purposeful
+ * motion.
+ *
+ * The orbit point advances by `patrolAngularSpeed · dt` each decision tick and
+ * the behaviour steers at it through the shared safety fan, so the sweep is
+ * hazard-aware exactly like every other course. `patrolRadius` sets the circle
+ * around the resolved centre and `repositionRadius` the arrival tolerance (the
+ * old idle band).
+ *
+ * There is deliberately **no idle branch**: when the ship is already on the
+ * orbit point it steers along the orbit's tangent instead, so the all-false
+ * idle intent can never come out of this behaviour, whatever the tunables say.
+ *
+ * The sweep only ever **steers**: it never aims and never fires, so the
+ * run-end fire suppression (`playerFireSuppressed`) and the victory/transition
+ * holds keep their behaviour unchanged — the posture cannot fight them.
+ */
+function orbitSweepBehaviour(
+  t: CompetentBotTunables,
+  id: string,
+  resolveCentre: SweepCentreResolver,
+): BotBehaviour {
   return {
-    id: COMPETENT_BEHAVIOUR_IDS.reposition,
+    id,
     run: (view: BotBehaviourContext) => {
       const player = view.world.player;
       if (!player) return null;
-      const objective = {
-        x: t.playfieldWidth / 2 - player.x,
-        y: t.playfieldHeight / 2 - player.y,
+      const centre = resolveCentre(view, t);
+      if (!centre) return null;
+      const scratch = patrolScratch(view, id);
+      const step = Number.isFinite(view.dt) && view.dt > 0 ? view.dt : 0;
+      const radians =
+        (scratch.radians + t.patrolAngularSpeed * step) % (Math.PI * 2);
+      scratch.radians = radians;
+
+      const radius = Math.max(0, t.patrolRadius);
+      const orbit = {
+        x: centre.x + Math.cos(radians) * radius,
+        y: centre.y + Math.sin(radians) * radius,
       };
+      const wrapWorld = botWrapWorld(t);
+      let objective = wrappedDelta(player, orbit, wrapWorld);
       const distance = Math.hypot(objective.x, objective.y);
-      if (distance <= t.repositionRadius) return idleIntent();
-      // Coast to a stop at the **edge** of the idle band rather than thrusting
-      // to the exact centre (AH-0MWJ1680Z001QYV2 audit rejection): the forward
+      if (distance < 1e-6) {
+        // Already on the orbit point: follow the orbit's tangent so the sweep
+        // keeps moving instead of producing the all-false idle intent.
+        objective = { x: -Math.sin(radians), y: Math.cos(radians) };
+      }
+      // Coast to a stop at the edge of the arrival band rather than thrusting
+      // to the exact point (AH-0MWJ1680Z001QYV2 audit rejection): the forward
       // model treats the band radius as the arrival radius, so the ship stops
-      // inside the band instead of overshooting the centre and drifting back.
+      // inside it instead of overshooting the orbit point.
       return planSteering(objective, view.world, t, {
-        thrust: mayThrust(
-          view.snapshot,
-          t,
-          distance,
-          t.repositionRadius,
-        ),
+        thrust: mayThrust(view.snapshot, t, distance, t.repositionRadius),
         longTravel: distance >= t.longTravelDistance,
       });
     },
   };
+}
+
+/** The playfield centre: the pre-change idle posture (centre drift). */
+function playfieldCentre(
+  _view: BotBehaviourContext,
+  t: CompetentBotTunables,
+): BotWorldPoint {
+  return { x: t.playfieldWidth / 2, y: t.playfieldHeight / 2 };
+}
+
+/**
+ * The next spawn region: the quadrant centre farthest from the ship
+ * (AH-0MX8U1UHA008Y0OQ). Derived from snapshot data only — the ship position
+ * and the playfield size already on the tunables — so the AI layer never reads
+ * a scene field.
+ *
+ * This mirrors the scene's portal rule: `placeWavePortal` opens the next
+ * wave's wormhole at the in-bounds point with the greatest clearance from the
+ * ship, so the region it is most likely to appear in is the far side of the
+ * field. A ship closer than half a field is left with a stable target; once it
+ * crosses the halfway line the estimated region flips, so the patrol keeps
+ * covering the arena rather than parking.
+ */
+function spawnRegionCentre(
+  view: BotBehaviourContext,
+  t: CompetentBotTunables,
+): BotWorldPoint | null {
+  const player = view.world.player;
+  if (!player) return null;
+  const wrapWorld = botWrapWorld(t);
+  return farthestSpawnRegion(player, {
+    width: wrapWorld.width,
+    height: wrapWorld.height,
+  });
+}
+
+/**
+ * The centre-drift fallback (AH-0MX8U1T4T006UYOG · AC2): sweeps a circle
+ * around the playfield centre. Committed only when the lifecycle posture is
+ * `drift` (nothing actionable, no reported lifecycle gap), so a reported
+ * inter-wave/spawn window is the patrol's instead.
+ */
+function repositionBehaviour(t: CompetentBotTunables): BotBehaviour {
+  return orbitSweepBehaviour(
+    t,
+    COMPETENT_BEHAVIOUR_IDS.reposition,
+    playfieldCentre,
+  );
+}
+
+/**
+ * The lifecycle patrol fallback (AH-0MX8U1UHA008Y0OQ · AC1/AC2): while the
+ * screen is empty and the run is in a lifecycle gap — between waves, during
+ * the wave/level transition pause, or while the wave's enemies are still
+ * growing in the wormhole — the ship sweeps around the next spawn region
+ * instead of drifting near the centre, so the run has no dead time.
+ *
+ * The collection goals still own a leftover pickup (they outrank this band),
+ * so "sweep leftovers first, then patrol" is the structural precedence.
+ */
+function patrolBehaviour(t: CompetentBotTunables): BotBehaviour {
+  return orbitSweepBehaviour(t, COMPETENT_BEHAVIOUR_IDS.patrol, spawnRegionCentre);
 }
 
 /**
@@ -825,6 +1097,7 @@ export function createCompetentBehaviours(
     engageBehaviour(t, content),
     evadeBehaviour(t),
     repositionBehaviour(t),
+    patrolBehaviour(t),
   ]);
 }
 

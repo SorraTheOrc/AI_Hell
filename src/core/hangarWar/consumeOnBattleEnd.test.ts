@@ -449,6 +449,10 @@ describe('a drawn starter survives consumption (AH-0MWWM50OD001K3V9)', () => {
     const { seed, drawn } = drawnSeed();
     const payload = createDefaultPayload(seed);
     payload.hangar.unlockedWeapons = [drawn, bought];
+    // Record the drawn starter as a legacy save would (AH-0MXBCFE36007SV9C no
+    // longer records one on a fresh payload), so `resolveStarterWeaponId`
+    // protects it from consumption rather than falling back to `spread`.
+    payload.hangar.starterWeaponId = drawn;
     payload.hangar.weaponLevels = [
       { id: drawn as WeaponId, level: 2 },
       { id: bought, level: 3 },

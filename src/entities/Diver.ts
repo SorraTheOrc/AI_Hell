@@ -42,10 +42,33 @@ import {
   type FormationReanchorRequest,
 } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
+import {
+  computeDiveArcLength as computeDiveArcLengthPure,
+  computeDivePoint as computeDivePointPure,
+  computeFacingRotation as computeFacingRotationPure,
+  diveDurationForPath as diveDurationForPathPure,
+  DIVER_DIVE_SPEED,
+  DIVER_PAUSE_DURATION_MS,
+  DiverState,
+  type DiverStateMachineState,
+} from '../scenes/core/diverStateMachine';
+import type { MovementState } from '../scenes/core/movementComponent';
 
 export type { FormationOffset } from '../utils/formations';
 
 export { buildDiverFormationOffsets } from '../utils/formations';
+
+// The formation/dive/pause tuning and enum live in the movement component
+// module (their single source of truth); re-exported here so the entity's
+// public API is unchanged (AH-0MXCF2Q1F0054NCU).
+export {
+  DIVER_DIVE_APEX_FRACTION,
+  DIVER_DIVE_SPEED,
+  DIVER_HOLD_FORMATION_SECONDS,
+  DIVER_PAUSE_DURATION_MS as DIVER_PAUSE_DURATION,
+  DiverState,
+  MIN_DIVE_DURATION,
+} from '../scenes/core/diverStateMachine';
 
 // ── Visual / behaviour tuning (per GDD §4.1 + §4.2) ─────────────────
 
@@ -73,31 +96,8 @@ export const DIVER_BURST_SPREAD_ANGLE = Math.PI / 6; // 30° total spread
 /** Milliseconds between spread bursts — faster than Tank. */
 export const DIVER_FIRE_INTERVAL = 1000;
 
-/** Seconds the Diver holds formation before diving. */
-export const DIVER_HOLD_FORMATION_SECONDS = 3;
-
-/**
- * Fixed dive speed (px/s) applied when `DiverConfig.diveSpeed` is omitted
- * (AH-0MW0TY1AY003TDFC AC3). Matches the Raider `attackSpeed` baseline and
- * makes a close dive (arc ≈ 130 px) complete in ≈ 0.41 s.
- */
-export const DIVER_DIVE_SPEED = 320;
-
-/**
- * Minimum per-dive duration (s). A dive whose path length would complete in
- * less than this (a Diver overlapping the player) clamps to this floor so it
- * never becomes an instantaneous/teleport or single-frame skip.
- */
-export const MIN_DIVE_DURATION = 0.15;
-
-/** Dive apex height (fraction of screen height) — how far the dive arcs. */
-export const DIVER_DIVE_APEX_FRACTION = 0.3;
-
 /** Formation drift speed — slightly faster than Tank. */
 export const DIVER_FORMATION_DRIFT_SPEED = 30;
-
-/** Duration (ms) the Diver pauses at the bottom of the dive arc before re-forming. */
-export const DIVER_PAUSE_DURATION = 500;
 
 
 export interface DiverConfig {
@@ -151,6 +151,12 @@ export interface DiverConfig {
    */
   wrapAware?: boolean;
   rng?: () => number;
+  /**
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
+   * Diver's mapped `diver-state-machine` component; any registered component
+   * id may be attached instead.
+   */
+  movementId?: string;
 }
 
 /**
@@ -179,23 +185,19 @@ export interface DiverBullet {
 }
 
 /**
- * State machine for the Diver's behaviour: FORMATION → DIVING → PAUSING →
- * FORMATION. The former RETURNING state (and its glide back to a formation
- * slot) was removed — the unit re-anchors to the attack end instead.
- */
-export enum DiverState {
-  FORMATION = 'formation',
-  DIVING = 'diving',
-  PAUSING = 'pausing',
-}
-
-/**
  * Diver (GDD §4.1 E2): breaks formation and dives along a quadratic-bezier
  * parabolic arc toward the player's position snapshotted at dive start, then
  * pauses at the attack end and re-anchors the Diver group.
  *
+ * Movement is resolved by the registered `diver-state-machine` component
+ * (`scenes/core/diverStateMachine`, AH-0MXCF2Q1F0054NCU): the base
+ * `applyFormationPosition` seam steps it, and this entity's
+ * `prepareMovementState`/`afterMovement` hooks supply the live formation/aim
+ * inputs and run the non-movement side effects (dive audio and the re-anchor
+ * latch) on the component's state transitions.
+ *
  * Dive timing is **fixed-speed and distance-proportional**
- * (AH-0MW0TY1AY003TDFC): at dive start `_startDive` measures the bezier
+ * (AH-0MW0TY1AY003TDFC): at dive start the component measures the bezier
  * **arc length** (`computeDiveArcLength`, 32 numerically sampled chords —
  * counted rather than the straight start→target distance so the apex
  * excursion is not undercounted) and sets
@@ -212,44 +214,55 @@ export class Diver extends BaseEnemy {
   // ── Diver-specific fields ────────────────────────────────────────
 
   private readonly target: Phaser.Math.Vector2;
+  /**
+   * Mirror of the movement component's `_state`, kept on the entity so
+   * `behaviourState`, the audio transitions and destroy-time teardown read a
+   * plain field. The component state remains the source of truth.
+   */
   private _state = DiverState.FORMATION;
-  private _holdTimer = 0;
-  private _divePhase = 0;
-  private _diveStartX = 0;
-  private _diveStartY = 0;
-  private _diveTargetX = 0;
-  private _diveTargetY = 0;
-  private _diveApexX = 0;
-  private _diveApexY = 0;
   /**
    * Latched when the pause elapses: the owning scene consumes this to re-base
    * the whole unit so this Diver's slot coincides with its attack end. While
    * un-consumed the Diver holds itself at the attack-end position.
    */
   private _pendingReanchor: FormationReanchorRequest | null = null;
-  /** Tracks whether a sustained dive sound is active (for no-leak on destroy). */
+  /**
+   * Tracks whether a sustained dive sound is active (for no-leak on destroy).
+   */
   private _diveSoundActive = false;
-  /** Local phase accumulator for the idle wiggle (replaces `scene.time.now`.
-   *  Allows the entity to compute its wiggle offset without a `scene` ref,
-   *  which is required for correctness when the entity is stale after a
-   *  scene restart (its `this.scene` is undefined). */
-  private _localPhase = 0;
-  /** Timer for the pause phase (accumulates dt in seconds). */
-  private _pauseTimer = 0;
+  /**
+   * Mirror of the component's formation-hold timer (seconds). Kept on the
+   * entity and written back into the state each tick so scene-side code can
+   * force an immediate dive (the gym↔game live-aim equivalence guard sets
+   * this field directly), exactly as it could before the component seam.
+   */
+  private _holdTimer = 0;
+  /**
+   * Mirror of the component's snapshotted dive target. Kept as entity fields
+   * because the gym↔game live-aim equivalence guard
+   * (`CombatScene.equivalence.test.ts`) reads them directly to prove both
+   * scenes snapshot the same player position.
+   */
+  private _diveTargetX = 0;
+  private _diveTargetY = 0;
   /** Pause duration in seconds (configured or default). */
-  private _pauseDuration = DIVER_PAUSE_DURATION / 1000;
+  private readonly _pauseDuration: number;
   /**
    * Resolved dive speed (px/s): the configured `diveSpeed`, or the
    * `DIVER_DIVE_SPEED` (320 px/s) code default when omitted.
    */
   private readonly _diveSpeed: number;
-  /** Per-dive duration (s) computed at dive start from the path length. */
-  private _diveDuration = 0;
   private readonly _burstCount: number;
 
   // ── Construction ─────────────────────────────────────────────────
 
   constructor(scene: Phaser.Scene, config: DiverConfig) {
+    const pauseDurationSeconds =
+      (config.pauseDuration ?? DIVER_PAUSE_DURATION_MS) / 1000;
+    // Fixed dive speed (AH-0MW0TY1AY003TDFC AC3): apply the 320 px/s code
+    // default when the config omits it, so an absent CSV cell / gym slider
+    // degrades to the shipped tuning.
+    const diveSpeed = config.diveSpeed ?? DIVER_DIVE_SPEED;
     const baseConfig: BaseEnemyConfig = {
       formationOffset: config.formationOffset,
       size: config.size ?? DIVER_SIZE,
@@ -265,15 +278,25 @@ export class Diver extends BaseEnemy {
       wrapAware: config.wrapAware,
       rng: config.rng,
     };
-    super(scene, config.x, config.y, baseConfig);
+    super(scene, config.x, config.y, baseConfig, {
+      archetype: 'diver',
+      id: config.movementId,
+      // The dive state machine needs this entity's formation slot, tuning and
+      // spawn position to seed the same lifecycle it always had. Passing them
+      // as the pre-seed context keeps the ship's rng draw count unchanged.
+      seed: {
+        _formationOffset: { ...config.formationOffset },
+        _pauseDuration: pauseDurationSeconds,
+        _diveSpeed: diveSpeed,
+        _playfieldHeight: GAME_HEIGHT,
+        x: config.x,
+        y: config.y,
+      },
+    });
 
     this._burstCount = config.burstCount ?? DIVER_BURST_COUNT;
-    this._pauseDuration =
-      (config.pauseDuration ?? DIVER_PAUSE_DURATION) / 1000;
-    // Fixed dive speed (AH-0MW0TY1AY003TDFC AC3): apply the 320 px/s code
-    // default when the config omits it, so an absent CSV cell / gym slider
-    // degrades to the shipped tuning.
-    this._diveSpeed = config.diveSpeed ?? DIVER_DIVE_SPEED;
+    this._pauseDuration = pauseDurationSeconds;
+    this._diveSpeed = diveSpeed;
     this.target = new Phaser.Math.Vector2(
       scene.scale.width / 2,
       scene.scale.height - 40,
@@ -377,6 +400,14 @@ export class Diver extends BaseEnemy {
   }
 
   /**
+   * The player position snapshotted at the current dive's start (read-only).
+   * An in-flight dive keeps this target even if the aim moves.
+   */
+  get diveTarget(): { x: number; y: number } {
+    return { x: this._diveTargetX, y: this._diveTargetY };
+  }
+
+  /**
    * Computes the container rotation that points the diver's nose (local
    * -y / up) toward the target position. Exposed for tests and
    * observability. 0 = up, PI/2 = right, PI = down.
@@ -387,15 +418,13 @@ export class Diver extends BaseEnemy {
     toX: number,
     toY: number,
   ): number {
-    const dx = toX - fromX;
-    const dy = toY - fromY;
-    return Math.atan2(dx, -dy);
+    return computeFacingRotationPure(fromX, fromY, toX, toY);
   }
 
   /**
    * Live aim tracking: retargets the dive to the player's current position.
-   * The dive snapshots this position at dive start (`_startDive`), so aim
-   * changes mid-dive do not alter an in-flight dive.
+   * The dive snapshots this position at dive start, so aim changes mid-dive
+   * do not alter an in-flight dive.
    */
   setAimTarget(x: number, y: number): void {
     this.target.set(x, y);
@@ -536,7 +565,8 @@ export class Diver extends BaseEnemy {
   /**
    * Computes the parabolic dive trajectory point at a given progress (0–1).
    * The curve starts at (startX, startY), peaks at (apexX, apexY), and
-   * ends at (targetX, targetY).
+   * ends at (targetX, targetY). Delegates to the movement component module
+   * so the entity and the component share one arc definition.
    */
   static computeDivePoint(
     startX: number,
@@ -547,23 +577,17 @@ export class Diver extends BaseEnemy {
     targetY: number,
     progress: number,
   ): Phaser.Math.Vector2 {
-    // Quadratic bezier: P(t) = (1-t)²·P0 + 2(1-t)t·P1 + t²·P2
-    const t = progress;
-    const oneMinusT = 1 - t;
-    const x = oneMinusT * oneMinusT * startX + 2 * oneMinusT * t * apexX + t * t * targetX;
-    const y = oneMinusT * oneMinusT * startY + 2 * oneMinusT * t * apexY + t * t * targetY;
-    return new Phaser.Math.Vector2(x, y);
+    const point = computeDivePointPure(
+      startX, startY, apexX, apexY, targetX, targetY, progress,
+    );
+    return new Phaser.Math.Vector2(point.x, point.y);
   }
 
   /**
    * Approximates the arc length (px) of the dive's quadratic-bezier path by
-   * numerically sampling `computeDivePoint` at 32 equal-parameter steps and
-   * summing the chord lengths. Chosen over the simpler straight-line
-   * start→target distance (parent Assumption 2 permits either) so the apex
-   * excursion is counted — a straight-line fallback would undercount the
-   * apex lift and speed the dive up. The 32-step sample is accurate to well
-   * under 1 px for the dive arc scale and costs ~32 evaluations at dive
-   * start only.
+   * numerically sampling it at 32 equal-parameter steps and summing the
+   * chord lengths — the apex excursion is counted rather than under-counted
+   * by a straight start→target distance. Delegates to the component module.
    */
   static computeDiveArcLength(
     startX: number,
@@ -573,219 +597,106 @@ export class Diver extends BaseEnemy {
     targetX: number,
     targetY: number,
   ): number {
-    const SAMPLES = 32;
-    let length = 0;
-    let prev = Diver.computeDivePoint(startX, startY, apexX, apexY, targetX, targetY, 0);
-    for (let i = 1; i <= SAMPLES; i++) {
-      const point = Diver.computeDivePoint(
-        startX, startY, apexX, apexY, targetX, targetY, i / SAMPLES,
-      );
-      length += Math.sqrt((point.x - prev.x) ** 2 + (point.y - prev.y) ** 2);
-      prev = point;
-    }
-    return length;
+    return computeDiveArcLengthPure(
+      startX, startY, apexX, apexY, targetX, targetY,
+    );
   }
 
   /**
    * Per-dive duration (s) for a path of the given arc length at a fixed
    * speed: `max(pathLength / diveSpeed, MIN_DIVE_DURATION)`. The floor
    * guarantees a diver overlapping the player never teleports in a single
-   * frame.
+   * frame. Delegates to the component module.
    */
   static diveDurationForPath(pathLength: number, diveSpeed: number): number {
-    return Math.max(pathLength / diveSpeed, MIN_DIVE_DURATION);
+    return diveDurationForPathPure(pathLength, diveSpeed);
   }
 
+  // ── Movement seam hooks ──────────────────────────────────────────
+
   /**
-   * Updates the diver's position based on its current state.
-   * Handles formation positioning (with smooth rotation toward player),
-   * diving (diagonal parabolic arc toward the snapshotted player position),
-   * and the attack-end pause (which latches the unit re-anchor request).
+   * Writes this frame's live inputs into the dive state machine: the formation
+   * base and spacing, the live aim target, the entity's static tuning and its
+   * externally-mutated rotation (tests and teardown may reset it between
+   * ticks). The component's `step(state, dt)` carries no arguments, so these
+   * values travel through the shared state object.
    */
-  applyFormationPosition(
+  protected override prepareMovementState(
+    state: MovementState,
     baseX: number,
     baseY: number,
-    dt: number,
     spacingX: number,
     spacingY: number,
   ): void {
-    if (!this._alive) return;
-
-    // Idle-wiggle phase advances every frame while alive (dt-driven
-    // replacement for the old `scene.time.now` wall-clock wiggle, kept
-    // ticking across dive/return so re-entering FORMATION has no phase
-    // jump). Never dereferences `this.scene`.
-    this._localPhase += dt;
-
-    const formationPos = this.getFormationPosition(baseX, baseY, spacingX, spacingY);
-
-    switch (this._state) {
-      case DiverState.FORMATION:
-        this._handleFormation(formationPos, dt);
-        break;
-
-      case DiverState.DIVING:
-        this._handleDive(dt);
-        break;
-
-      case DiverState.PAUSING:
-        this._handlePause(dt);
-        break;
-    }
+    state['_baseX'] = baseX;
+    state['_baseY'] = baseY;
+    state['_spacingX'] = spacingX;
+    state['_spacingY'] = spacingY;
+    state['_targetX'] = this.target.x;
+    state['_targetY'] = this.target.y;
+    state['_formationOffset'] = { ...this.formationOffset };
+    state['_pauseDuration'] = this._pauseDuration;
+    state['_diveSpeed'] = this._diveSpeed;
+    state['_playfieldHeight'] = GAME_HEIGHT;
+    state['rotation'] = this.rotation;
+    state['_holdTimer'] = this._holdTimer;
   }
-
-  // ── State machine handlers ───────────────────────────────────────
 
   /**
-   * Update the diver's rotation to face the player.
-   *
-   * Uses the same exponential-smoothing pattern in every state so the
-   * diver always visually tracks the player regardless of behaviour.
+   * The dive component returns absolute world coordinates (its arc runs from
+   * an absolute formation slot to an absolute dive target), so the offset is
+   * applied to the origin.
    */
-  private _updateFacingRotation(dt: number): void {
-    const desired = Diver.computeFacingRotation(
-      this.x, this.y, this.target.x, this.target.y,
-    );
-    // Shortest angular difference, wrapped to (-PI, PI].
-    let diff = desired - this.rotation;
-    if (Phaser.Math.Angle && typeof Phaser.Math.Angle.Wrap === 'function') {
-      diff = Phaser.Math.Angle.Wrap(diff);
-    } else {
-      diff = ((diff + Math.PI) % (2 * Math.PI)) - Math.PI;
-      if (diff < -Math.PI) diff += 2 * Math.PI;
-    }
-    const lerpFactor = 1 - Math.exp(-5 * dt);
-    this.rotation += diff * lerpFactor;
+  protected override movementOrigin(): { x: number; y: number } {
+    return { x: 0, y: 0 };
   }
 
-  private _handleFormation(
-    formationPos: Phaser.Math.Vector2,
-    dt: number,
-  ): void {
-    // Subtle idle wiggle (similar to Scout).
-    // Uses the local phase accumulator instead of `scene.time.now` so the
-    // entity does not crash when its `scene` is undefined (stale after
-    // a scene restart — the SHUTDOWN teardown destroys it first).
-    const phase = (this.formationOffset.row + this.formationOffset.col) * 0.7;
-    const wiggle = Math.sin(this._localPhase + phase) * 1.5;
+  /**
+   * Runs the dive lifecycle's non-movement side effects after the component
+   * has advanced: the FORMATION→DIVING audio pair, the DIVING→PAUSING sound
+   * stop, the attack-end re-anchor latch and the component-owned facing
+   * rotation. This is exactly the logic the old state-machine handlers ran,
+   * driven now by the component's state transitions.
+   */
+  protected override afterMovement(): void {
+    const state = this.movementState as Partial<DiverStateMachineState> | null;
+    // Only the dive component carries the diver lifecycle fields; a runtime
+    // swap to a different movement component leaves them absent.
+    if (!state || typeof state._state !== 'string') return;
+    const diverState = state as DiverStateMachineState;
 
-    this.setPosition(
-      formationPos.x + wiggle,
-      formationPos.y,
-    );
+    const previous = this._state;
+    const next = diverState._state;
+    this._state = next;
+    // The component owns the smoothed nose-toward-player rotation, the dive
+    // target snapshot and the hold timer; mirror them onto the entity.
+    this.rotation = diverState.rotation;
+    this._diveTargetX = diverState._diveTargetX;
+    this._diveTargetY = diverState._diveTargetY;
+    this._holdTimer = diverState._holdTimer;
 
-    // Always face the player during formation positioning.
-    this._updateFacingRotation(dt);
-
-    // After hold timer reaches threshold, initiate a dive.
-    this._holdTimer += dt;
-    if (this._holdTimer >= DIVER_HOLD_FORMATION_SECONDS) {
-      this._startDive(formationPos);
-    }
-  }
-
-  private _startDive(
-    formationPos: Phaser.Math.Vector2,
-  ): void {
-    this._state = DiverState.DIVING;
-    this._holdTimer = 0;
-    this._divePhase = 0;
-
-    // Play the dive-start cue exactly once at the FORMATION→DIVING transition.
-    playDiverDiveStartSound();
-
-    // Start the sustained dive sound — plays for the full dive duration.
-    playDiveSound();
-    this._diveSoundActive = true;
-
-    this._diveStartX = formationPos.x;
-    this._diveStartY = formationPos.y;
-
-    // Target is the player position (snapshotted at dive start).
-    this._diveTargetX = this.target.x;
-    this._diveTargetY = this.target.y;
-
-    // Apex: midway between start and target horizontally, high on screen.
-    this._diveApexX = (this._diveStartX + this._diveTargetX) / 2;
-    this._diveApexY = GAME_HEIGHT * DIVER_DIVE_APEX_FRACTION;
-
-    // Fixed-speed, distance-proportional dive (AH-0MW0TY1AY003TDFC AC1):
-    // the per-dive duration scales with the bezier arc length so a close
-    // dive completes at the same speed as a full-height dive (no more
-    // creeping ≈ 65 px/s close-to-player dives).
-    const pathLength = Diver.computeDiveArcLength(
-      this._diveStartX,
-      this._diveStartY,
-      this._diveApexX,
-      this._diveApexY,
-      this._diveTargetX,
-      this._diveTargetY,
-    );
-    this._diveDuration = Diver.diveDurationForPath(pathLength, this._diveSpeed);
-  }
-
-  private _handleDive(dt: number): void {
-    this._divePhase += dt / this._diveDuration;
-    if (this._divePhase >= 1) {
-      this._divePhase = 1;
-      // Hold position through the 500 ms pause before re-forming.
-      this._state = DiverState.PAUSING;
-      this._pauseTimer = 0;
+    if (previous === DiverState.FORMATION && next === DiverState.DIVING) {
+      // Dive-start cue exactly once at the transition, then the sustained
+      // dive sound for the full dive duration.
+      playDiverDiveStartSound();
+      playDiveSound();
+      this._diveSoundActive = true;
+    } else if (previous === DiverState.DIVING && next === DiverState.PAUSING) {
       // Stop the sustained dive sound when the dive ends.
       stopDiveSound();
       this._diveSoundActive = false;
-      return;
     }
 
-    const point = Diver.computeDivePoint(
-      this._diveStartX,
-      this._diveStartY,
-      this._diveApexX,
-      this._diveApexY,
-      this._diveTargetX,
-      this._diveTargetY,
-      this._divePhase,
-    );
-    // Diagonal parabolic dive — both x and y follow the bezier from the
-    // formation slot to the snapshotted player position.
-    this.setPosition(point.x, point.y);
-
-    // Always face the player during the dive.
-    this._updateFacingRotation(dt);
-
-    // Fire spread shots during the dive if shoot mode is enabled.
-    if (this._shootEnabled) {
-      // Fire at roughly the midpoint of the dive for best visual effect.
-      if (this._divePhase > 0.3 && this._divePhase < 0.7) {
-        // Already handled by tryFireSpreadBurst via fire interval.
-      }
-    }
-  }
-
-  /**
-   * Handles the pause phase: holds position while facing the player, then —
-   * once the pause elapses — re-enters FORMATION and latches a re-anchor
-   * request at the current (attack-end) position, so the owning scene can
-   * re-base the whole unit. The Diver does not reposition on this frame, which
-   * keeps it exactly where the attack finished until the scene consumes the
-   * request on the next tick.
-   */
-  private _handlePause(dt: number): void {
-    this._pauseTimer += dt;
-
-    // Always face the player during the pause.
-    this._updateFacingRotation(dt);
-
-    // If the pause has elapsed the attack is over: re-enter FORMATION and
-    // request a unit re-anchor at the attack-end position.
-    if (this._pauseTimer >= this._pauseDuration) {
-      this._state = DiverState.FORMATION;
-      this._holdTimer = 0;
+    const request = diverState.pendingReanchor;
+    if (request) {
+      // Latch the scene-facing request once; the component state is cleared
+      // so the request cannot fire twice.
       this._pendingReanchor = {
-        offset: { ...this.formationOffset },
-        x: this.x,
-        y: this.y,
+        offset: { ...request.offset },
+        x: request.x,
+        y: request.y,
       };
+      diverState.pendingReanchor = null;
     }
   }
 

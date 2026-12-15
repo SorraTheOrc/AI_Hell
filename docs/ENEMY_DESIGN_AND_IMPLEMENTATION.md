@@ -1620,6 +1620,91 @@ resolver (`startSpawnAnimation`'s `destFn`):
   boss-minion case (in-place growth + protection, matching the game) and
   asserts the Boss itself is **not** shrunk to the 1 px starting scale.
 
+### 2.8 Formation movement components (AH-0MXCF2Q1F0054NCU, survey AH-0MXCF2UUN005QUAQ)
+
+An enemy's movement is a **swappable component**, not a method body. The
+contract (`MovementComponent`: a pure, seeded `step(state, dt) → { x, y }`
+plus an id) lives in `src/scenes/core/movementComponent.ts`; the archetype →
+component map and the one shared registry, `ENEMY_MOVEMENT_REGISTRY`, live in
+`src/scenes/core/enemyMovement.ts`. Because every entity registers with that
+singleton and every scene spawns through the shared factory, gym↔game parity
+is structural — a scene owns no movement registry of its own (§2.8.1).
+
+**One seam.** `BaseEnemy.applyFormationPosition` is the only formation-body
+seam: it writes the frame's live inputs into the component state, steps the
+registered component, adds the returned offset to
+`movementOrigin(...)` and calls `setPosition`. Archetypes customise it through
+three hooks — `prepareMovementState` (per-frame inputs), `movementOrigin`
+(what the offset is applied to) and `afterMovement` (non-movement side effects
+the old bodies also did: dive audio, the Swarm's tilt, the Phaser's tell).
+
+| Archetype | Component id | Notes |
+|-----------|--------------|-------|
+| Scout | `scout-wiggle` | x-only sine wiggle |
+| Tank | `tank-hold-move` | hold/move cadence + idle bob |
+| Phaser | `phaser-orbit` | orbital slot around the formation centre; the initial phase comes from the formation offset as a pre-seed (no extra rng draw), and `formationSlot()` reads the same component phase |
+| Swarm | `swarm-cluster-drift` | spacing is written into the component state each tick; the cluster index is a pre-seed |
+| Diver | `diver-state-machine` | returns absolute world coordinates (its dive arc runs from an absolute slot to an absolute target), so it anchors at the origin; audio and the re-anchor latch run from the component's state transitions in `afterMovement` |
+
+**Runtime switching.** `enemy.movementId = '<registered-id>'` swaps the
+component on a live enemy; the registry replaces the state and re-seeds it, so
+the new motion starts on the next tick with no stale phase. A config's
+optional `movementId` field (on every formation archetype's config) selects a
+component at construction instead of the archetype default. Entities release
+their registry entry on `destroy()`, so long runs do not accumulate state.
+
+When adding a new formation archetype, register a component in
+`scenes/core/enemyMovement.ts` and let `BaseEnemy` drive it — do not add a new
+`applyFormationPosition` body.
+
+**Intentional exceptions (the complete survey).** Every entity class that
+still overrides `applyFormationPosition` is listed here with the reason and,
+where it delegates, the shared module that owns its arithmetic. The survey is
+complete over `src/entities/` — the only other definition is the
+`BaseEnemy` seam above — and `src/entities/movementComponentSurvey.test.ts`
+fails if a class is added, removed or left undocumented, or if a wired
+archetype reintroduces a local body. Documenting an exception here is part of
+the convention: do not silently fork a formation archetype.
+
+| Entity | Why it keeps its own seam | Shared module it delegates to |
+|--------|---------------------------|-------------------------------|
+| `Asteroid` | No-op: asteroids move independently (roaming physics) | — |
+| `Boss` | Anchor only: boss movement is driven by its own `update()` phases | — |
+| `Capturer` | Formation slot plus its own steal-beam phase | — |
+| `Centipede` | Chain-driven; autonomous positioning | `scenes/core/centipedeChain.ts` |
+| `Ghost` | Own wander steering | `scenes/core/ghostSteering.ts` |
+| `Grunt` | Own homing steering | `scenes/core/gruntSteering.ts` |
+| `Harvester` | No-op: seeks minerals independently | — |
+| `LaneTraffic` | No-op: lane movement is independent | — |
+| `OrbitalStrike` | Targets its own strike target (uninitialised strikes sit on the slot for gym parity) | — |
+| `Raider` | Patrol steering; autonomous positioning | `scenes/core/raiderPatrol.ts` |
+
+`Grunt`, `Ghost`, `Centipede` and `Raider` therefore keep their own seam but
+still compute their motion through the shared pure module — the exception is
+the *seam*, never a private copy of the steering arithmetic.
+
+#### 2.8.1 Gym↔game registry parity
+
+The registry is a **seam below every scene**: `PlayScene` and every gym spawn
+formation enemies through the shared `createEnemyFromConfig` factory, each
+entity registers with the one `ENEMY_MOVEMENT_REGISTRY`, and
+`BaseEnemy.applyFormationPosition` steps that registration. No scene touches
+the registry, and none constructs one — so the same component drives an
+archetype in a gym and in the game by construction (AGENTS.md § Game
+Architecture Conventions). `GymBotTuning` inherits the seam through
+`GymLevel`; gyms whose only enemies are documented exceptions (`GymMinerals`
+— `Asteroid`, `GymCentipede` — `Centipede`, `GymRechargeTuning` — `Raider`)
+run their own seam as recorded above. The per-gym record lives in
+[`docs/GYM_PARITY.md` § Formation movement components](./GYM_PARITY.md#formation-movement-components-ah-0mxcf2uun005quaq).
+
+The automated proof is `src/scenes/core/movementComponent.test.ts` (contract
+and registry, including swap-state reset),
+`src/entities/enemyMovementWiring.test.ts` (a swap-in/swap-out case for every
+ordered pair of registered components on a live enemy) and
+`src/entities/movementComponentSurvey.test.ts` (the §2.8 survey, the single
+registry construction/consumer, and the factory-only spawn path).
+
+
 ### 3.2 Existing scenes (reference implementations)
 
 | Scene | Entity | Formation | Fire pattern | Audio |
@@ -1679,7 +1764,16 @@ new MiniBoss(scene, {
 - **Optional minions live in the entity** — they spawn from the shared
   `planGroupSpawns()` planner, are built through `createEnemyFromConfig()`,
   and fire through the shared `fireForEnemy()` dispatcher on the same tick,
-  so the game and every gym run identical minion code.
+  so the game and every gym run identical minion code. The entity owns them
+  (`activeMinions`, torn down on phase advance/defeat); both consumers only
+  make them **reachable** to the shared damage passes through the same
+  `getEnemyEntities()` surface. `GymMiniBoss` returns
+  `[...entities, ...getMinions()]`; `PlayScene.getEnemyEntities()` appends them
+  through the allocation-free `MiniBoss.appendMinions()` (AH-0MXB3UT9W008012P)
+  so the game's per-bullet collision enumeration stays garbage-free and the
+  mini-boss's escorts are damageable by bullets, AOE and hitscan exactly as in
+  the gym. Without this append the game's minions lived only in the entity and
+  were permanently invulnerable.
 
 `GymMiniBoss` boots one `MiniBoss` through `GymFormationScene` and mirrors
 `GymBoss`: `getBoss()` feeds the shared tick, `getEnemyEntities()` includes the
@@ -1828,17 +1922,16 @@ base's `formationEntities`) so tests never reach into privates.
 
 ### 4.4 Keep the scene thin
 
-If a new enemy needs movement that does not fit
-`applyFormationPosition()` / the configuration contract (e.g. E4 orbital
-paths, E5 clusters, Boss phases), extend the entity's
-`applyFormationPosition` or add periodic per-frame hooks **in the entity**,
-not by copying the scene boilerplate. If the base class genuinely needs a
-new seam, that belongs in `src/scenes/gym/core/GymFormationScene.ts` (plus
-its tests) — see §5. The E4 Phaser's orbital slot is computed by the shared
-pure helpers in `src/utils/formations.ts` (`computeOrbitalSlot`,
-`orbitalPhaseAngle`) and exposed through the entity's `formationSlot()`
-seam, so the wormhole-transit resolver reuses the same geometry rather than
-duplicating it (AH-0MVEXVME1004SIIS).
+If a new enemy needs movement that does not fit the registered formation
+components, add a `MovementComponent` in `src/scenes/core/` and register it in
+`enemyMovement.ts` (see §2.8) — do not grow a new `applyFormationPosition`
+body. If the base class genuinely needs a new seam, that belongs in
+`src/scenes/gym/core/GymFormationScene.ts` (plus its tests) — see §5. The E4
+Phaser's orbital slot is computed by the shared pure helpers in
+`src/utils/formations.ts` (`computeOrbitalSlot`, `orbitalPhaseAngle`) and
+exposed through the entity's `formationSlot()` seam, so the wormhole-transit
+resolver reuses the same geometry rather than duplicating it
+(AH-0MVEXVME1004SIIS).
 
 ---
 

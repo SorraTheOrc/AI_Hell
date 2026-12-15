@@ -100,6 +100,19 @@
           "deploymentsToAfford": 4
         },
         {
+          "id": "spread",
+          "name": "Spread",
+          "kind": "weapon",
+          "price": {
+            "minerals": 100,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 2,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 2
+        },
+        {
           "id": "dual",
           "name": "Dual",
           "kind": "weapon",
@@ -415,6 +428,19 @@
             "cores": 2
           },
           "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "spread",
+          "name": "Spread",
+          "kind": "weapon",
+          "price": {
+            "minerals": 100,
+            "cores": 1
+          },
+          "minRing": 1,
           "mineralBoundDeployments": null,
           "coreBoundDeployments": null,
           "deploymentsToAfford": null
@@ -740,6 +766,19 @@
           "deploymentsToAfford": 4
         },
         {
+          "id": "spread",
+          "name": "Spread",
+          "kind": "weapon",
+          "price": {
+            "minerals": 100,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 2,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 2
+        },
+        {
           "id": "dual",
           "name": "Dual",
           "kind": "weapon",
@@ -1055,6 +1094,19 @@
             "cores": 2
           },
           "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "spread",
+          "name": "Spread",
+          "kind": "weapon",
+          "price": {
+            "minerals": 100,
+            "cores": 1
+          },
+          "minRing": 1,
           "mineralBoundDeployments": null,
           "coreBoundDeployments": null,
           "deploymentsToAfford": null

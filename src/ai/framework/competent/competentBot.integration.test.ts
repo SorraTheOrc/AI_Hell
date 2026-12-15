@@ -354,11 +354,25 @@ describe('competent bot beats the legacy ladder (AC6)', () => {
 // fail it).
 const SWEEP_SEEDS = Array.from({ length: 32 }, (_, i) => 0x0b10 + i);
 
+/**
+ * Per-test budget for the 32-seed objective sweep below (AH-0MXI26XNZ0046SLA).
+ *
+ * The sweep runs the closed-loop micro-simulation twice per seed (64 runs of
+ * the real policy, governor and movement model in one test), so its runtime is
+ * pure simulation cost — seconds on an idle host, and it exceeded Vitest's 5 s
+ * default with no assertion failure once the shared host was saturated
+ * (`Test timed out in 5000ms`). 120 s is a load-robust bound matching the eval
+ * campaign budgets (AH-0MXHLKWLI007VJ9G); it is a bound, not a target, and the
+ * majority assertion is untouched. Every other test in this file keeps the
+ * tight default.
+ */
+const SWEEP_TIMEOUT_MS = 120_000;
+
 /** The representative scenario without bullets: objective comparison only. */
 const OBJECTIVE_SCENARIO: SimScenario = { ...REPRESENTATIVE, bullets: [] };
 
 describe('competent bot objective advantage across seeds (AC2/AC3)', () => {
-  it('wins on the objective sub-score over a majority of seeds', () => {
+  it('wins on the objective sub-score over a majority of seeds', { timeout: SWEEP_TIMEOUT_MS }, () => {
     const rows = SWEEP_SEEDS.map((seed) => {
       const legacy = simulate(
         createLegacyBotPolicy(),
@@ -957,6 +971,12 @@ describe('turn churn under the human-like governor (AH-0MWJ1680Z001QYV2 audit re
     expect(after.churn.turnReversalRate).toBeLessThan(
       before.churn.turnReversalRate,
     );
+    // The throttle churn counters live in the AC6 campaign guard instead: this
+    // A/B moves the *governor* cadence, not the brain, so a forward-toggle
+    // difference here reflects the press-hold governor by design. The
+    // before/after brain comparison — turn duty cycle, flips, reversals,
+    // forward toggles and reverse presses over the shipped campaign — is the
+    // `scripts/bot-churn.mjs --compare` guard (AH-0MWXMI93200916Z7 · AC6).
     expect(after.collisions).toBe(0);
   });
 

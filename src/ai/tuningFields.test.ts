@@ -28,6 +28,9 @@ import { BOT_HUMAN_INPUT_TUNABLES } from './botHumanLike';
 import { BOT_WORLD_TUNABLES } from './framework/worldModel';
 import { PLAYER_BULLET_SPEED } from '../core/constants';
 
+/** The compiled-default lifecycle-patrol toggle (AH-0MX8U1UHA008Y0OQ). */
+const COMPILED_DEFAULT_LIFECYCLE = COMPETENT_BOT_TUNABLES.lifecyclePatrolEnabled;
+
 /** Looks a spec up by its flat key. */
 function numericField(key: string) {
   const field = BOT_TUNING_NUMERIC_FIELDS.find((entry) => entry.key === key);
@@ -438,5 +441,95 @@ describe('motion-model knobs (AH-0MWM0CCJE000AANE)', () => {
       expect(description).toMatch(/hazardMotionModelEnabled/);
       expect(description).toMatch(/defaults? to/i);
     }
+  });
+});
+
+/**
+ * The idle-time sweep knobs (AH-0MX8U1T4T006UYOG · AC4).
+ *
+ * The reposition fallback patrols instead of idling, so the sweep radius and
+ * speed are designer-facing: they must be on the gym surface, seeded from the
+ * shipped tunables (the same default the game flies), inside sensible bounds,
+ * and say what 0 does.
+ */
+describe('sweep/patrol knobs (AH-0MX8U1T4T006UYOG AC4)', () => {
+  it('exposes the sweep radius and speed with the shipped defaults', () => {
+    const values = defaultBotTuningValues();
+    expect(readTuningNumber(values, numericField('patrolRadius'))).toBe(
+      COMPETENT_BOT_TUNABLES.patrolRadius,
+    );
+    expect(readTuningNumber(values, numericField('patrolAngularSpeed'))).toBe(
+      COMPETENT_BOT_TUNABLES.patrolAngularSpeed,
+    );
+    // The shipped sweep is real motion: a non-empty orbit that advances.
+    expect(COMPETENT_BOT_TUNABLES.patrolRadius).toBeGreaterThan(0);
+    expect(COMPETENT_BOT_TUNABLES.patrolAngularSpeed).toBeGreaterThan(0);
+  });
+
+  it('round-trips the sweep knobs into the competent overrides', () => {
+    const values = defaultBotTuningValues();
+    values.competent['patrolRadius'] = 240;
+    values.competent['patrolAngularSpeed'] = 1.2;
+    const overrides = toCompetentOverrides(values);
+    expect(overrides.patrolRadius).toBe(240);
+    expect(overrides.patrolAngularSpeed).toBe(1.2);
+  });
+
+  it('keeps the sweep knobs inside declared bounds and documents the kill switches', () => {
+    const radius = numericField('patrolRadius');
+    const speed = numericField('patrolAngularSpeed');
+    for (const [field, shipped] of [
+      [radius, COMPETENT_BOT_TUNABLES.patrolRadius],
+      [speed, COMPETENT_BOT_TUNABLES.patrolAngularSpeed],
+    ] as const) {
+      expect(field.min).toBe(0);
+      expect(field.step).toBeGreaterThan(0);
+      expect(shipped).toBeGreaterThanOrEqual(field.min);
+      expect(shipped).toBeLessThanOrEqual(field.max);
+    }
+    // Both say what 0 means: the sweep's kill switch / a fixed station.
+    expect(radius.description).toMatch(/0 .*(kill switch|idle-at-centre)/i);
+    expect(speed.description).toMatch(/0 /i);
+  });
+});
+
+/**
+ * The lifecycle-patrol toggle (AH-0MX8U1UHA008Y0OQ · AC4).
+ *
+ * The empty-screen posture is designer-facing: the toggle must be on the gym
+ * surface, seeded from the shipped tunable (off in the compiled defaults, on
+ * in the shipped preset), round-trip into the brain overrides, and say what
+ * off restores.
+ */
+describe('lifecycle patrol toggle (AH-0MX8U1UHA008Y0OQ)', () => {
+  const toggle = () =>
+    BOT_TUNING_TOGGLES.find((entry) => entry.key === 'lifecyclePatrolEnabled');
+
+  it('exposes the toggle with the compiled default off', () => {
+    const values = defaultBotTuningValues();
+    expect(toggle()).toBeDefined();
+    expect(toggle()!.group).toBe('competent');
+    expect(COMPILED_DEFAULT_LIFECYCLE).toBe(false);
+    expect(readTuningBoolean(values, toggle()!)).toBe(
+      COMPILED_DEFAULT_LIFECYCLE,
+    );
+  });
+
+  it('round-trips the toggle into the competent overrides', () => {
+    const values = defaultBotTuningValues();
+    writeTuningBoolean(values, toggle()!, true);
+    expect(toCompetentOverrides(values).lifecyclePatrolEnabled).toBe(true);
+    // The resolved brain arms the patrol from that override.
+    const resolved = resolveCompetentTunables(
+      toCompetentOverrides(values),
+    );
+    expect(resolved.lifecyclePatrolEnabled).toBe(true);
+  });
+
+  it('documents what off restores (the pre-change centre drift)', () => {
+    const description = toggle()!.description;
+    expect(description).toMatch(/centre/i);
+    expect(description).toMatch(/spawn/i);
+    expect(description).toMatch(/byte-identical/i);
   });
 });

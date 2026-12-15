@@ -107,9 +107,14 @@
  *    aggression and consumed. A queued attack whose hex is no longer held, or
  *    that has no answerable neighbour, is dropped rather than retried, so the
  *    queue can never deadlock.
- * 3. **The frontier may open a new front** — only when nothing was queued and
- *    the seeded draw passes the tuning's attack chance, one held, attackable
- *    hex is attacked.
+ * 3. **The frontier opens a new front by telegraphing it** (AH-0MXCHSUB60010V8J,
+ *    producer answers 2026-12-14) — when the seeded draw passes the tuning's
+ *    attack chance, a wave of attacks is **queued** into `pendingAttacks`
+ *    rather than resolved in this tick, so the map's green `INCOMING` arrows
+ *    show the threat before the player commits a deployment. The wave's size
+ *    scales with the number of player-held hexes (`1 + floor(heldHexes /
+ *    heldHexesPerExtraAttack)`), and a tick that resolved a queued wave also
+ *    opens the next one.
  *
  * ## Who attacks, and where from
  *
@@ -142,9 +147,33 @@
  *   arithmetic, not the trigger.
  * - The attacking force comes from the **origin's** aggression, and the
  *   **target's** aggression multiplies it, so both ends of the border matter.
- * - Ties between equally aggressive neighbours, and the choice of which held
- *   hex is attacked, are settled by sorted id rather than by array order, so a
- *   reordered payload replays identically.
+ * - Ties between equally aggressive neighbours are settled by sorted id rather
+ *   than by array order, so a reordered payload replays identically.
+ *
+ * ## The AI picks strategic targets
+ *
+ * Which held hex a telegraphed wave attacks is a **strategic** choice, not a
+ * uniform draw (AH-0MXCHFD8W008IS7A, producer clarification 2026-12-14). The
+ * shared {@link rankAttackTargets} helper orders the attackable held hexes
+ * most-strategic-first, deterministically:
+ *
+ * 1. **Fewest player-held borders first.** A held hex's borders are its
+ *    adjacent held hexes (one-step axial adjacency, the same
+ *    {@link areNeighbours} geometry the rest of the ring uses). A hex the
+ *    player has not surrounded (an isolated foothold) is the softest target,
+ *    so a hex bordered by two other held hexes is attacked only when the softer
+ *    ones are out of reach.
+ * 2. **Weakest defender first.** Among equally bordered targets the defending
+ *    bot's stored `defenceRating` wins ascending — the AI strikes the weakest
+ *    garrison before the strongest. A missing defender counts as `0` (the
+ *    weakest possible garrison).
+ * 3. **Ascending hex id** settles every remaining tie — pure arithmetic over
+ *    stored ids/held/coordinates/defenceRating, so no array order can change
+ *    the choice and the seeded stream is left untouched by the ranking.
+ *
+ * The frontier wave takes the top ranked targets (still preferring a fresh
+ * origin per attack); the `GymHexWar` harness tick double calls the same helper
+ * (no gym-local copy), so the game and the gym cannot drift.
  *
  * ## A failed attack weakens the hex
  *
@@ -164,23 +193,45 @@
  *   drop zeroable, a hex already at aggression `0` (campaign level 1) stays at
  *   `0`, and the cap never **raises** a hex the redistribution already took
  *   further down — it is a cap, not an assignment.
- * - **Composition.** No other hex moves because of the cap (it rebalances
- *   nothing), no RNG is drawn and no wall clock is read, so the seeded stream
- *   (and every attack around it) is unchanged. The hex's published
- *   {@link AggressionDelta} spans its whole pre-tick → post-tick movement, so a
- *   capped fall counts in `fell`. Because the cap is a local, post-redistribution
- *   subtraction, the ring's total is never **above** its strength-derived budget
- *   and sits below it for that single tick by exactly the cap's drop: one point
- *   when the clock left the hex at its attack-time aggression, and one point
- *   plus every point the redistribution had just moved onto that hex (at most
+ * - **Composition.** The cap rebalances no other hex, no RNG is drawn and no
+ *   wall clock is read, so the seeded stream (and every attack around it) is
+ *   unchanged. The hex's published {@link AggressionDelta} spans its whole
+ *   pre-tick → post-tick movement, so a capped fall counts in `fell`. Because
+ *   the cap is a local, post-redistribution subtraction, the ring's total is
+ *   never **above** its strength-derived budget and sits below it for that
+ *   single tick by exactly the cap's drop: one point when the clock left the
+ *   hex at its attack-time aggression, and one point plus every point the
+ *   redistribution had just moved onto that hex (at most
  *   `redistributionCap + 1`) when it had raised it. The next tick's
  *   redistribution restores the budget as shipped ("the defenders you killed
  *   are replaced"), so the departure never outlives the tick, and lowering a
  *   hex can only improve the beatable-hex guarantee.
+ * - **The lost point is moved, not lost** (AH-0MXCHFD8W008IS7A). A failed
+ *   attack is a **trade-off**: the point the loss takes off the attacked hex is
+ *   moved onto the enemy hex that most directly threatens the player's
+ *   holdings, selected by {@link selectReinforcedHex} — the unheld hex (never
+ *   the attacked one) with the most edges bordering player-held hexes, ties by
+ *   highest aggression then ascending id. The attacked hex still ends at its
+ *   {@link weakenedAggression} cap only when the cap actually removed a point:
+ *   a hex the redistribution had already taken to or below its cap (above the
+ *   floor) loses nothing, so nothing is transferred for it and the ring total
+ *   stays at the baseline. When the clock had **raised** the attacked hex the
+ *   cap removes more than one point while the fixed one-point transfer returns
+ *   only one, so the ring ends `removed − 1` below the budget for that tick (the
+ *   accepted departure documented in `aggressionInvariants`). At the floor (`0`)
+ *   nothing can be taken off the attacked hex, yet the receiver still gains one
+ *   (producer answer Q3 = B), so that one tick's total rises by one. A receiver
+ *   already at `maxAggression` is skipped, and when no eligible unheld hex
+ *   remains the point is not transferred (today's behaviour). Pure arithmetic
+ *   over stored ids/aggression/held/coordinates — no RNG draw and no wall-clock
+ *   read — so the seeded stream and every replay are unchanged, and the game
+ *   and the `GymHexWar` harness double call the same helper.
  * - **Record.** When the cap actually lowered the hex, the tick publishes
  *   {@link FrontierTickRecord.weakenedHex} (hex id, attack-time aggression,
  *   post-tick aggression) so the defence report and the hex map announce the
- *   game's own figures instead of re-deriving one.
+ *   game's own figures instead of re-deriving one. When the transfer fired it
+ *   publishes {@link FrontierTickRecord.reinforcedHex} (receiver id, aggression
+ *   before and after) for the report's `HEX REINFORCED` line.
  *
  * Only the **defeat** path qualifies: a won deployment, a notional/AI attack
  * and an abandoned run pass nothing and stay byte-identical to today.
@@ -214,7 +265,7 @@
  *   fair-origin rule intact.
  * - **Determinism.** The check is pure arithmetic over stored ids and
  *   aggression: it draws nothing from the seeded streams, so a defusal leaves
- *   the jitter and the 70 % frontier-attack draw (order and value) unchanged.
+ *   the jitter and the frontier-attack draw (order and value) unchanged.
  * - **Accepted caveat** (intake Q3, producer-approved): the pre-redistribution
  *   origin can differ from the origin the resolver would use after
  *   redistribution, so a defusal may name an origin today's resolver would not
@@ -360,7 +411,10 @@ export interface FrontierTuning {
   readonly aggressionPercentPerPoint: number;
   /** Bounded seeded jitter applied to the attack, in percent (0 disables). */
   readonly jitterPercent: number;
-  /** Chance a tick opens a new front, in percent (100 = always). */
+  /**
+   * Chance a tick opens a new front, in percent (100 = always). The shipped
+   * default is raised above the original 70 % (AH-0MXCHSUB60010V8J).
+   */
   readonly attackChancePercent: number;
   /** Force of an attack launched from a zero-aggression neighbour. */
   readonly baseAttackingForce: number;
@@ -382,6 +436,13 @@ export interface FrontierTuning {
    * reservation allows, so the mover always has room to leave one beatable hex.
    */
   readonly beatableCeilingSlack?: number;
+  /**
+   * Every this many player-held hexes adds one attack to a tick's telegraphed
+   * frontier wave: the wave opens `1 + floor(heldHexes / heldHexesPerExtraAttack)`
+   * attacks (a floor of one), capped at the number of attackable held hexes.
+   * `1` makes the wave as large as the held-hex count. Defaults to `3`.
+   */
+  readonly heldHexesPerExtraAttack?: number;
 }
 
 /**
@@ -401,12 +462,13 @@ export const DEFAULT_FRONTIER_TUNING: FrontierTuning = Object.freeze({
   maxAggression: 9,
   aggressionPercentPerPoint: 15,
   jitterPercent: 10,
-  attackChancePercent: 70,
+  attackChancePercent: 85,
   baseAttackingForce: 2,
   forcePerOriginAggression: 1,
   gainPerStrengthPoint: 1,
   redistributionCap: 2,
   beatableCeilingSlack: 0,
+  heldHexesPerExtraAttack: 3,
 });
 
 /**
@@ -453,7 +515,12 @@ export interface HexDefenceRecord extends DefenceResolution {
    * derives a bucket or a rating here (AC5 no-divergent-copy).
    */
   readonly upgradeSnapshot?: DefenderUpgradeSnapshot;
-  /** Whether the attack was queued in the payload or opened by this tick. */
+  /**
+   * Whether the attack was queued in the payload (`'pending'`) or opened by
+   * this tick (`'frontier'`). Frontier draws now queue their waves, so every
+   * shipped resolution travels the `'pending'` path; `'frontier'` is retained
+   * for the record's existing consumers.
+   */
   readonly source: 'pending' | 'frontier';
 }
 
@@ -475,6 +542,26 @@ export interface DefusalRecord {
   readonly originId: string;
   /** The force that never launched. */
   readonly force: number;
+}
+
+/**
+ * A hex the enemy reinforced with the point a failed attack took off its target
+ * (AH-0MXCHFD8W008IS7A).
+ *
+ * The transfer makes a lost sortie a real trade-off: the aggression that leaves
+ * the attacked hex is not lost to the ring but moved onto the enemy hex that
+ * most directly threatens the player's holdings (see
+ * {@link selectReinforcedHex}). Published so the defence report's
+ * `HEX REINFORCED` line and the map copy the tick's own figures instead of
+ * re-deriving the rule.
+ */
+export interface ReinforcedHexRecord {
+  /** The unheld hex that received the point. */
+  readonly hexId: string;
+  /** The receiver's aggression just before the transfer. */
+  readonly from: number;
+  /** The receiver's aggression just after the transfer. */
+  readonly to: number;
 }
 
 /** A hex the player's failed attack weakened on the tick that followed it. */
@@ -530,6 +617,18 @@ export interface FrontierTickRecord {
    * which keeps those ticks byte-identical to today.
    */
   readonly weakenedHex?: WeakenedHexRecord;
+  /**
+   * The enemy hex a failed attack reinforced with the point its loss took off
+   * the attacked hex (AH-0MXCHFD8W008IS7A), or absent when no transfer fired.
+   *
+   * Published additively (the {@link weakenedHex} precedent) so the defence
+   * report's `HEX REINFORCED: <hex> AGG <from> → <to>` line and the hex map
+   * copy the tick's own figures instead of re-deriving the rule. Omitted when
+   * no failed attack was declared, no eligible unheld receiver could accept the
+   * point, or the attacked hex is unknown — which keeps those ticks
+   * byte-identical to today.
+   */
+  readonly reinforcedHex?: ReinforcedHexRecord;
   /**
    * Every queued attack a **winning** deployment defused at its natural origin
    * (AH-0MWR34PFI008LYGQ), in queue order; absent when nothing was defused.
@@ -593,11 +692,18 @@ export interface FrontierTickOptions {
    * tick caps this hex at {@link weakenedAggression} of its attack-time
    * aggression (`max(0, attackTimeAggression − 1)`), so the next attempt faces
    * a weaker defender, and publishes the result on
-   * {@link FrontierTickRecord.weakenedHex}. Normalised exactly like
-   * {@link playerAttackingHexId}: a non-string, an empty string or an id that
-   * the ring does not know leaves every aggression byte-identical to today's
-   * behaviour. Never persisted — the caller derives it from the deployment, so
-   * no payload field is added and the seeded stream draws nothing extra.
+   * {@link FrontierTickRecord.weakenedHex}. The point the loss takes off the hex
+   * is then **moved** onto the enemy hex that most directly threatens the
+   * player's holdings ({@link selectReinforcedHex}), published on
+   * {@link FrontierTickRecord.reinforcedHex} (AH-0MXCHFD8W008IS7A) only when
+   * the cap actually removed a point or the attacked hex sits at the floor `0`,
+   * where no point can be taken yet the receiver still gains one (producer
+   * answer Q3 = B). Normalised
+   * exactly like {@link playerAttackingHexId}: a non-string, an empty string or
+   * an id that the ring does not know leaves every aggression byte-identical to
+   * today's behaviour. Never persisted — the caller derives it from the
+   * deployment, so no payload field is added and the seeded stream draws nothing
+   * extra.
    */
   readonly failedAttackHexId?: string | null;
   /**
@@ -681,7 +787,7 @@ function optionHexId(value: unknown): string | null {
 }
 
 /** Normalises a tuning so a partial/hostile override cannot invert the rules. */
-function normaliseTuning(tuning: FrontierTuning): FrontierTuning {
+function normaliseTuning(tuning: FrontierTuning): Required<FrontierTuning> {
   const riseMin = toCount(tuning.aggressionRiseMin);
   const riseMax = Math.max(riseMin, toCount(tuning.aggressionRiseMax));
   return {
@@ -701,6 +807,13 @@ function normaliseTuning(tuning: FrontierTuning): FrontierTuning {
     ),
     beatableCeilingSlack: toCount(
       tuning.beatableCeilingSlack ?? DEFAULT_FRONTIER_TUNING.beatableCeilingSlack,
+    ),
+    heldHexesPerExtraAttack: Math.max(
+      1,
+      toCount(
+        tuning.heldHexesPerExtraAttack ??
+          DEFAULT_FRONTIER_TUNING.heldHexesPerExtraAttack,
+      ),
     ),
   };
 }
@@ -1100,6 +1213,82 @@ export function weakenedAggression(attackTimeAggression: number): number {
   return Math.max(0, toCount(attackTimeAggression) - 1);
 }
 
+/** The held hexes of `hexes` that share an edge with `hex`, excluding itself. */
+function heldBorderCount(hex: HexState, hexes: readonly HexState[]): number {
+  let count = 0;
+  for (const other of hexes) {
+    if (other.id === hex.id || other.held !== true) continue;
+    if (areNeighbours(hex, other)) count += 1;
+  }
+  return count;
+}
+
+/**
+ * The enemy hex a failed attack reinforces — the single shared selection rule
+ * (AH-0MXCHFD8W008IS7A, producer answer Q1).
+ *
+ * A lost sortie's aggression is **moved**, not evaporated: the point that
+ * leaves the attacked hex is given to the enemy hex that most directly
+ * threatens the player's holdings. The producer's rule, stated once here so the
+ * game, the report and the `GymHexWar` harness double cannot drift:
+ *
+ * 1. **Unheld only.** Reinforcing a held hex would make the mechanic
+ *    unreadable, and a held hex cannot be the threatened frontier hex the rule
+ *    describes. Ties in any later step never reach a held candidate.
+ * 2. **Never the attacked hex.** The hex the player just lost against is the
+ *    one that got weaker; it is excluded from the pool.
+ * 3. **Most player-facing borders wins.** Borders are counted with the shared
+ *    {@link areNeighbours} one-step axial adjacency over the same ring's held
+ *    hexes, so no new geometry is introduced and the count is exactly "how many
+ *    of my hexes does this enemy hex touch".
+ * 4. **Ties break by highest aggression, then ascending hex id** — deterministic
+ *    arithmetic over stored ids/aggression/held/coordinates. No RNG draw and no
+ *    wall-clock read, so the seeded frontier stream and every replay are
+ *    unchanged.
+ * 5. **A receiver must be able to accept the point.** A hex already at
+ *    `maxAggression` is skipped; when no eligible unheld hex remains the helper
+ *    returns `null` and the caller transfers nothing (the tick keeps today's
+ *    behaviour).
+ *
+ * Pure and total: the input is never mutated, and a corrupt/absent aggression
+ * collapses to `0` (never throws).
+ *
+ * @param hexes — the ring's hexes (held, unheld and the attacked hex).
+ * @param attackedHexId — the hex the player's lost sortie attacked.
+ * @param maxAggression — the per-hex aggression ceiling (defaults to shipped).
+ * @returns the hex to reinforce, or `null` when no eligible receiver exists.
+ */
+export function selectReinforcedHex(
+  hexes: readonly HexState[],
+  attackedHexId: string,
+  maxAggression: number = DEFAULT_FRONTIER_TUNING.maxAggression,
+): HexState | null {
+  const max = toCount(maxAggression);
+  let best: HexState | null = null;
+  let bestBorders = -1;
+  let bestAggression = -1;
+  for (const candidate of hexes) {
+    if (candidate.id === attackedHexId) continue;
+    if (candidate.held === true) continue;
+    const aggression = toCount(candidate.aggression);
+    if (aggression >= max) continue;
+    const borders = heldBorderCount(candidate, hexes);
+    const wins =
+      best === null ||
+      borders > bestBorders ||
+      (borders === bestBorders && aggression > bestAggression) ||
+      (borders === bestBorders &&
+        aggression === bestAggression &&
+        candidate.id < best.id);
+    if (wins) {
+      best = candidate;
+      bestBorders = borders;
+      bestAggression = aggression;
+    }
+  }
+  return best;
+}
+
 /**
  * The unheld neighbouring hex an attack on `hex` would be launched from.
  *
@@ -1124,6 +1313,52 @@ export function weakenedAggression(attackTimeAggression: number): number {
  *   tick (no unheld neighbour in the ring — e.g. a fully secured ring — or every
  *   such neighbour is excluded).
  */
+/**
+ * A held target hex's defensive strength: its defending bot's stored
+ * `defenceRating` (a missing defender counts as `0`, the weakest garrison).
+ */
+function attackTargetStrength(hex: HexState): number {
+  return toCount(hex.defender?.defenceRating ?? 0);
+}
+
+/**
+ * Rank attackable held hexes most-strategic-first — the single shared AI
+ * target-selection rule (AH-0MXCHFD8W008IS7A, producer clarification
+ * 2026-12-14).
+ *
+ * The producer's rule, stated once here so the game, the frontier tick and the
+ * `GymHexWar` harness double cannot drift:
+ *
+ * 1. **Fewest player-held borders first** — borders are the candidate's
+ *    adjacent held hexes ({@link heldBorderCount}, one-step axial adjacency),
+ *    so a hex the player has not surrounded is attacked before one embedded in
+ *    the player's holdings.
+ * 2. **Weakest defender first** — lowest stored `defenceRating` ascending
+ *    ({@link attackTargetStrength}); a missing defender counts as `0`.
+ * 3. **Ascending hex id** breaks every remaining tie.
+ *
+ * Deterministic and order-free: the input is never mutated and the result does
+ * not depend on array order. No RNG draw and no wall-clock read — the ranking
+ * is pure arithmetic over stored ids/held/coordinates/defenceRating, so the
+ * seeded frontier stream is untouched and every replay is exact.
+ *
+ * @param candidates — the attackable held hexes (the caller's eligible pool).
+ * @param hexes — the ring's hexes, used to count each candidate's held borders.
+ * @returns a new array, most strategic target first.
+ */
+export function rankAttackTargets(
+  candidates: readonly HexState[],
+  hexes: readonly HexState[],
+): HexState[] {
+  return [...candidates].sort((a, b) => {
+    const borderDiff = heldBorderCount(a, hexes) - heldBorderCount(b, hexes);
+    if (borderDiff !== 0) return borderDiff;
+    const strengthDiff = attackTargetStrength(a) - attackTargetStrength(b);
+    if (strengthDiff !== 0) return strengthDiff;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
+
 export function attackingNeighbour(
   hex: HexState,
   hexes: readonly HexState[],
@@ -1537,22 +1772,21 @@ function applyDefence(
 }
 
 /**
- * Merges the failed-attack cap into the redistribution's per-hex deltas, so the
- * published {@link AggressionDelta} spans the hex's full pre-tick → post-tick
- * movement (a capped fall therefore counts in `fell`).
+ * Merges one hex's full pre-tick → post-tick movement into the tick's deltas.
  *
- * The result stays sorted by hex id, like the mover's own delta list, so a
- * record with a capped hex is as deterministic as one without. A cap that puts
- * the hex back on its attack-time value (the `0 → 0` floor) removes the mover's
- * entry instead of publishing a zero-length move.
+ * Replaces any mover entry for the same hex, omits a zero-length move (so a
+ * `0 → 0` floor never publishes a phantom fall) and re-sorts by hex id, so a
+ * record carrying a capped or reinforced hex is as deterministic as one without.
+ * Used for the failed-attack cap (the attacked hex) and the transfer (the
+ * reinforced hex), so both movements are truthful in `deltas`.
  *
  * @param deltas — the mover's deltas (never mutated).
- * @param hexId — the capped hex.
+ * @param hexId — the hex whose movement is being merged.
  * @param from — the hex's pre-tick aggression.
- * @param to — the hex's post-cap aggression.
+ * @param to — the hex's post-tick aggression.
  * @returns the merged, id-sorted deltas.
  */
-function withWeakenedDelta(
+function withAggressionDelta(
   deltas: readonly AggressionDelta[],
   hexId: string,
   from: number,
@@ -1589,10 +1823,36 @@ function withWeakenedDelta(
  * {@link weakenedAggression} of its attack-time aggression, after the
  * conserving redistribution and before any attack resolves. The input is
  * transient like `playerAttackingHexId`: `null`, omitted and an unknown id all
- * leave the payload and record byte-identical to today. The cap rebalances no
- * other hex, so the ring's total can end that one tick up to
- * `redistributionCap + 1` points under its strength-derived budget (by exactly
- * the cap's drop); the next tick's redistribution restores it.
+ * leave the payload and record byte-identical to today.
+ *
+ * **The lost point is moved, not lost** (AH-0MXCHFD8W008IS7A). After the cap the
+ * tick moves the lost point onto the enemy hex that most directly threatens the
+ * player's holdings — {@link selectReinforcedHex}: the unheld hex (never the
+ * attacked one) bordering the most player-held hexes, ties by highest
+ * aggression then ascending id — and publishes it on
+ * {@link FrontierTickRecord.reinforcedHex}. The transfer fires only when the cap
+ * actually removed a point (so the cap's point is the transferred point and a
+ * one-point failure above the floor conserves the ring's total) or when the
+ * attacked hex sits at the floor (`0`), where nothing can be taken yet the
+ * receiver still gains one (producer answer Q3 = B), so that one tick's total
+ * rises by one. A hex the redistribution had already taken to or below its cap
+ * above the floor loses nothing and transfers nothing (the ring total stays at
+ * the baseline), while a hex the clock had **raised** is capped by more than one
+ * point and the fixed one-point transfer returns only one, so the ring ends
+ * `removed − 1` below the budget for that tick. A maxed receiver is skipped and,
+ * when no eligible receiver remains, nothing is transferred. Pure arithmetic —
+ * no RNG draw, no wall clock — so the seeded stream and every replay are
+ * unchanged; the next tick's redistribution restores the strength-derived
+ * budget.
+ *
+ * **The frontier telegraphs its attacks** (AH-0MXCHSUB60010V8J). A passing
+ * frontier draw no longer resolves its attack in the same tick: it queues the
+ * wave into `pendingAttacks`, so the attack lands on the next tick's `pending`
+ * path and the map's green `INCOMING` arrow + tooltip (and the pre-emptive
+ * counter-push) publish the threat before the player commits a deployment. The
+ * wave's size scales with the player's holdings (`1 + floor(heldHexes /
+ * heldHexesPerExtraAttack)`, default 3), and the shipped attack chance is
+ * raised above 70 % (default 85).
  *
  * @param payload — the ring state to advance.
  * @param options — the injected clock and optional balance overrides.
@@ -1654,14 +1914,16 @@ export function runFrontierTick(
   // transient input names the lost sortie's target; the tick caps that hex at
   // `max(0, attack-time aggression − 1)` **after** the conserving redistribution
   // and before attacks resolve/income banks. It is a cap, never an assignment:
-  // a hex the clock already took further down is left there, no other hex moves
-  // and nothing is drawn from the seeded streams. Omitted/null/unknown ids leave
-  // the deltas and aggressions byte-identical to today's behaviour. Because the
-  // cap moves no other hex, the ring total ends this one tick below the budget
-  // by exactly the cap's drop (one point, plus any the redistribution had just
-  // moved onto the hex); the next tick's redistribution restores the budget.
+  // a hex the clock already took further down is left there and nothing is
+  // drawn from the seeded streams. Omitted/null/unknown ids leave the deltas and
+  // aggressions byte-identical to today's behaviour. The point the cap takes off
+  // the attacked hex is then **moved** onto the enemy hex that most threatens
+  // the player's holdings (AH-0MXCHFD8W008IS7A, `selectReinforcedHex`), so above
+  // the floor the ring total is conserved and at the floor it rises by one
+  // (producer Q3 = B); the next tick's redistribution restores the budget.
   let deltas: readonly AggressionDelta[] = redistribution.deltas;
   let weakenedHex: WeakenedHexRecord | undefined;
+  let reinforcedHex: ReinforcedHexRecord | undefined;
   if (failedAttackHexId !== null) {
     const attacked = next.ring.hexes.find((hex) => hex.id === failedAttackHexId);
     const stored = payload.ring.hexes.find(
@@ -1676,9 +1938,14 @@ export function runFrontierTick(
         toCount(stored.aggression),
       );
       const capped = weakenedAggression(attackTimeAggression);
-      if (attacked.aggression > capped) {
+      // The failure removed a point only when the cap actually pulls the hex
+      // below where the redistribution left it. A hex the clock had already
+      // taken to or below its cap (above the floor) loses nothing, so the
+      // transfer below must not fire for it (AH-0MXCK2QGQ003P2E1, parent AC2).
+      const capRemoved = attacked.aggression > capped;
+      if (capRemoved) {
         attacked.aggression = capped;
-        deltas = withWeakenedDelta(
+        deltas = withAggressionDelta(
           deltas,
           attacked.id,
           attackTimeAggression,
@@ -1692,6 +1959,54 @@ export function runFrontierTick(
             attackTimeAggression,
             aggression: capped,
           };
+        }
+      }
+
+      // A failed attack is a **trade-off**, not a one-way weakening
+      // (AH-0MXCHFD8W008IS7A, producer Q1/Q2/Q3). The point the loss takes off
+      // the attacked hex is moved onto the enemy hex that most directly
+      // threatens the player's holdings, selected by the shared
+      // {@link selectReinforcedHex} helper (the same helper the harness double
+      // calls, so the game and the gym cannot drift). The attacked hex ends at
+      // its cap as shipped. The transfer fires only when the cap actually
+      // removed a point — so a one-point failure above the floor conserves the
+      // ring's total — or when the attacked hex sits at the campaign floor
+      // (`0`), where nothing can be taken yet the receiver still gains one
+      // (Q3 = B), so the ring total rises by one for that tick. A hex the clock
+      // had raised is capped by more than one point and the fixed one-point
+      // transfer returns only one, so the ring ends `removed − 1` below the
+      // budget for that tick (the accepted departure documented in
+      // `aggressionInvariants`); a hex the clock had already taken to or below
+      // its cap above the floor has no source point, so nothing is transferred.
+      // Pure arithmetic — no RNG draw and no wall-clock read — so the seeded
+      // stream is unchanged.
+      if (capRemoved || capped === 0) {
+        const receiver = selectReinforcedHex(
+          next.ring.hexes,
+          attacked.id,
+          tuning.maxAggression,
+        );
+        if (receiver !== null) {
+          const before = toCount(receiver.aggression);
+          const after = Math.min(tuning.maxAggression, before + 1);
+          receiver.aggression = after;
+          // The receiver's pre-tick figure comes from the unmutated input payload,
+          // so its delta spans the whole tick (redistribution + transfer) and the
+          // two movements stay truthful in `deltas`.
+          const storedReceiver = payload.ring.hexes.find(
+            (hex) => hex.id === receiver.id,
+          );
+          const receiverPreTick = Math.min(
+            tuning.maxAggression,
+            toCount(storedReceiver?.aggression),
+          );
+          deltas = withAggressionDelta(
+            deltas,
+            receiver.id,
+            receiverPreTick,
+            after,
+          );
+          reinforcedHex = { hexId: receiver.id, from: before, to: after };
         }
       }
     }
@@ -1756,39 +2071,65 @@ export function runFrontierTick(
   // resolved: a queue entry is due once, and a stale one must not persist.
   next.pendingAttacks = [];
 
-  if (attacks.length === 0 && tickRng.nextInt(100) < tuning.attackChancePercent) {
-    const attackable = next.ring.hexes
-      .filter(
+  // Telegraphing (AH-0MXCHSUB60010V8J, producer answers 2026-12-14): a passing
+  // frontier draw **queues** its attacks into `pendingAttacks` instead of
+  // resolving them in the same tick. They land on the next tick's `pending`
+  // path, so the map's green `INCOMING` arrow and its hover tooltip show the
+  // threat — and its origin — before the player spends a deployment, and the
+  // pre-emptive counter-push (a win at the natural origin) can defuse it. No
+  // longer gated on "nothing was queued": every passing tick opens a new wave,
+  // so a tick that resolves the previous wave (red `PAST` arrows) also
+  // telegraphs the next one (green `INCOMING` arrows). The wave's size scales
+  // with the player's holdings (`1 + floor(heldHexes /
+  // heldHexesPerExtraAttack)`), so a larger ring is pressed from more sides.
+  // Targets are distinct held hexes picked without replacement from the
+  // strategically ranked attackable list (`rankAttackTargets`: fewest
+  // player-held borders, then weakest defender, then ascending id); each attack
+  // prefers an origin not already used by the wave, so the pressure spreads
+  // around the border where the ring allows it. The target choice draws no RNG
+  // — only the wave's attack-chance roll above does — so the rank is
+  // deterministic and every replay is exact.
+  // The queued force is frozen from the origin's aggression at queue time —
+  // the same figure the pending intel and the green tooltip publish.
+  if (tickRng.nextInt(100) < tuning.attackChancePercent) {
+    const heldCount = next.ring.hexes.filter((hex) => hex.held).length;
+    const attackCount =
+      1 + Math.floor(heldCount / tuning.heldHexesPerExtraAttack);
+    const attackable = rankAttackTargets(
+      next.ring.hexes.filter(
         (hex) =>
           hex.held &&
           attackingNeighbour(hex, next.ring.hexes, excludedOriginIds) !== null,
-      )
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const target = tickRng.pick(attackable);
-    if (target) {
-      const origin = attackingNeighbour(
-        target,
-        next.ring.hexes,
-        excludedOriginIds,
-      );
-      const force = origin
-        ? tuning.baseAttackingForce +
-          toCount(origin.aggression) * tuning.forcePerOriginAggression
-        : tuning.baseAttackingForce;
-      const record = resolveAttack(
-        next,
-        target.id,
-        force,
-        'frontier',
-        clock,
-        tuning,
-        excludedOriginIds,
-      );
-      if (record !== null) {
-        attacks.push(record);
-        applyDefence(next, record);
-      }
+      ),
+      next.ring.hexes,
+    );
+
+    const queued: PendingAttack[] = [];
+    const usedOriginIds: string[] = [...(excludedOriginIds ?? [])];
+    let remaining = [...attackable];
+    for (
+      let index = 0;
+      index < attackCount && remaining.length > 0;
+      index += 1
+    ) {
+      const target = remaining[0];
+      if (target === undefined) break;
+      remaining = remaining.filter((hex) => hex.id !== target.id);
+      // Prefer a fresh origin so the wave spreads; fall back to the fairness
+      // exclusion alone when no other unheld neighbour remains.
+      const origin =
+        attackingNeighbour(target, next.ring.hexes, usedOriginIds) ??
+        attackingNeighbour(target, next.ring.hexes, excludedOriginIds);
+      if (origin === null) continue;
+      queued.push({
+        hexId: target.id,
+        force:
+          tuning.baseAttackingForce +
+          toCount(origin.aggression) * tuning.forcePerOriginAggression,
+      });
+      usedOriginIds.push(origin.id);
     }
+    next.pendingAttacks = queued;
   }
 
   // The tick advances the payload's own frontier clock position, so the next
@@ -1819,6 +2160,7 @@ export function runFrontierTick(
       fell,
       hexIncome: income,
       ...(weakenedHex === undefined ? {} : { weakenedHex }),
+      ...(reinforcedHex === undefined ? {} : { reinforcedHex }),
       ...(defusals.length === 0 ? {} : { defusals }),
       attacks,
     },

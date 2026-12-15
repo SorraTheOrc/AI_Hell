@@ -45,6 +45,27 @@
  * (or nothing when the cap changed no stored value). `null`/omitted/unknown ids
  * keep today's payload and event byte-for-byte.
  *
+ * ## The strategic reinforcement (AH-0MXCHFD8W008IS7A)
+ *
+ * The point a failed attack takes off the attacked hex is **moved** onto the
+ * enemy hex that most directly threatens the player's holdings. This double
+ * selects the receiver with the **shipped** `selectReinforcedHex` helper (never
+ * a gym-local copy) and publishes the applied result on `reinforcedHex` (or
+ * nothing when no eligible unheld receiver exists). The harness tick's rise is
+ * its own stand-in, but the selection rule, the tie-breaks, the excluded
+ * attacked hex and the `maxAggression` ceiling are the game's — and an injected
+ * `tuning` is threaded to the same helper and cap the shipped tick uses, so a
+ * gym and the game running one tuning reinforce identically.
+ *
+ * ## Strategic target selection (AH-0MXCHFD8W008IS7A)
+ *
+ * The shipped tick picks which held hex a telegraphed wave attacks with the
+ * **shipped** `rankAttackTargets` helper (fewest player-held borders first,
+ * then weakest defender, then ascending hex id — pure arithmetic, no RNG
+ * draw). This double selects its own single attack target with that same
+ * helper over its candidate list (never a gym-local copy of the rule), so the
+ * gym and the game can never disagree on which hex is the strategic target.
+ *
  * ## What is deterministic
  *
  * - **The clock** is `{ seed, tick }`; `advanceTicks(clock, n)` only increments
@@ -61,8 +82,13 @@
 import { normaliseSeed } from '../rng';
 import { createHangarWarRng } from './rng';
 import {
+  DEFAULT_FRONTIER_TUNING,
   attackingNeighbour,
+  selectReinforcedHex,
+  rankAttackTargets,
   weakenedAggression,
+  type FrontierTuning,
+  type ReinforcedHexRecord,
   type WeakenedHexRecord,
 } from './hexDefence';
 import type { HangarWarPayload, HexState } from './types';
@@ -152,6 +178,15 @@ export interface FakeFrontierTickOptions {
    * byte-for-byte.
    */
   readonly failedAttackHexId?: string | null;
+  /**
+   * Balance knobs for the failed-attack rules, or the shipped tuning.
+   *
+   * The same `tuning.maxAggression` the shipped `runFrontierTick` passes to
+   * `selectReinforcedHex` and uses to cap the receiver, so a gym and the game
+   * running the same tuning reinforce the same hex by the same amount. Omitted
+   * reproduces the shipped defaults exactly.
+   */
+  readonly tuning?: FrontierTuning;
 }
 
 /**
@@ -193,9 +228,17 @@ export function frontierTickEvent(
         );
   let attack: FrontierAttackProposal | null = null;
   if (candidates.length > 0 && rng.next() < FAKE_ATTACK_CHANCE) {
-    const target = rng.pick(candidates)!;
-    // Bounded by the hex's stored aggression, so a harder frontier hits harder.
-    attack = { hexId: target.id, force: 1 + rng.nextInt(target.aggression + 2) };
+    // The shipped strategic target-selection rule (AH-0MXCHFD8W008IS7A): the
+    // same `rankAttackTargets` helper the game's frontier draw calls, so the
+    // gym owns no copy of the ranking.
+    const target = rankAttackTargets(candidates, hexes)[0];
+    if (target !== undefined) {
+      // Bounded by the hex's stored aggression, so a harder frontier hits harder.
+      attack = {
+        hexId: target.id,
+        force: 1 + rng.nextInt(target.aggression + 2),
+      };
+    }
   }
 
   return { tick: clock.tick, aggressionRise, attack };
@@ -216,6 +259,14 @@ export interface AppliedFrontierTick {
    * {@link weakenedAggression} rule's own.
    */
   readonly weakenedHex?: WeakenedHexRecord;
+  /**
+   * The enemy hex the failed-attack transfer reinforced this tick, or absent
+   * when no {@link FakeFrontierTickOptions.failedAttackHexId} was supplied or
+   * no eligible unheld receiver could accept the point (AH-0MXCHFD8W008IS7A).
+   * The receiver is chosen by the **shipped** `selectReinforcedHex` helper, so
+   * the harness double owns no copy of the selection rule.
+   */
+  readonly reinforcedHex?: ReinforcedHexRecord;
 }
 
 /** Detached copy, so applying a tick can never mutate the caller's payload. */
@@ -246,6 +297,12 @@ export function applyFakeFrontierTick(
 ): AppliedFrontierTick {
   const event = frontierTickEvent(clock, payload.ring.hexes, options);
   const next = clonePayload(payload);
+  // The same ceiling the shipped tick passes to `selectReinforcedHex` and uses
+  // to cap the receiver (AH-0MXCK2VGY008EQIF), so the harness and the game
+  // cannot pick or overshoot a different receiver under an injected tuning.
+  const maxAggression = (
+    options.tuning ?? DEFAULT_FRONTIER_TUNING
+  ).maxAggression;
 
   for (const hex of next.ring.hexes) {
     hex.aggression = Math.max(0, hex.aggression + event.aggressionRise);
@@ -261,6 +318,7 @@ export function applyFakeFrontierTick(
       ? options.failedAttackHexId
       : null;
   let weakenedHex: WeakenedHexRecord | undefined;
+  let reinforcedHex: ReinforcedHexRecord | undefined;
   if (failedAttackHexId !== null) {
     const attacked = next.ring.hexes.find(
       (hex) => hex.id === failedAttackHexId,
@@ -269,13 +327,21 @@ export function applyFakeFrontierTick(
       (hex) => hex.id === failedAttackHexId,
     );
     if (attacked !== undefined && stored !== undefined) {
-      // Mirror the shipped `toCount` normalisation so a corrupt stored value
-      // cannot publish a NaN attack-time figure.
+      // Mirror the shipped `toCount` + ceiling normalisation so a corrupt or
+      // above-ceiling stored value cannot publish a different attack-time
+      // figure than `runFrontierTick`.
       const attackTimeAggression = Number.isFinite(stored.aggression)
-        ? Math.max(0, Math.trunc(stored.aggression))
+        ? Math.min(
+            maxAggression,
+            Math.max(0, Math.trunc(stored.aggression)),
+          )
         : 0;
       const capped = weakenedAggression(attackTimeAggression);
-      if (attacked.aggression > capped) {
+      // The failure removed a point only when the cap pulls the hex below what
+      // the tick left it at; a hex already at or below its cap (above the
+      // floor) is not weakened (AH-0MXCK2QGQ003P2E1).
+      const capRemoved = attacked.aggression > capped;
+      if (capRemoved) {
         attacked.aggression = capped;
         // A hex already at the campaign-level floor (`0`) stays at 0 and
         // publishes nothing, exactly like the shipped tick.
@@ -285,6 +351,28 @@ export function applyFakeFrontierTick(
             attackTimeAggression,
             aggression: capped,
           };
+        }
+      }
+
+      // The lost point is moved onto the strategic enemy hex (AH-0MXCHFD8W008IS7A):
+      // the receiver is chosen by the **shipped** `selectReinforcedHex` helper,
+      // never a gym-local copy, so the harness double and the game cannot drift.
+      // Mirror the shipped gate (AH-0MXCK2QGQ003P2E1): transfer only when the cap
+      // actually removed a point, or when the attacked hex sits at the floor `0`
+      // where nothing can be taken yet the receiver still gains one (Q3 = B).
+      if (capRemoved || capped === 0) {
+        const receiver = selectReinforcedHex(
+          next.ring.hexes,
+          attacked.id,
+          maxAggression,
+        );
+        if (receiver !== null) {
+          const before = Number.isFinite(receiver.aggression)
+            ? Math.max(0, Math.trunc(receiver.aggression))
+            : 0;
+          const after = Math.min(maxAggression, before + 1);
+          receiver.aggression = after;
+          reinforcedHex = { hexId: receiver.id, from: before, to: after };
         }
       }
     }
@@ -309,5 +397,6 @@ export function applyFakeFrontierTick(
     clock: advanceTicks(clock, 1),
     event,
     ...(weakenedHex === undefined ? {} : { weakenedHex }),
+    ...(reinforcedHex === undefined ? {} : { reinforcedHex }),
   };
 }

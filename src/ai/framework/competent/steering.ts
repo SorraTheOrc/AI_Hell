@@ -1007,6 +1007,7 @@ export function chooseSteeringDirection(
   world: BotWorld,
   t: CompetentBotTunables,
   exemptHazards?: readonly HazardExemption[],
+  prebuiltDerived?: SteeringDerived,
 ): BotWorldPoint {
   const player = world.player;
   if (!player) return { x: 0, y: 0 };
@@ -1021,7 +1022,7 @@ export function chooseSteeringDirection(
     null;
 
   // Direction-independent geometry is the same for every bearing: build it once.
-  const derived = buildSteeringDerived(world, t);
+  const derived = prebuiltDerived ?? buildSteeringDerived(world, t);
 
   for (const offsetDeg of t.fanDegrees) {
     const angle = baseAngle + (offsetDeg * Math.PI) / 180;
@@ -1060,6 +1061,8 @@ export function chooseSteeringDirection(
   if (bestLeastBad) return bestLeastBad.dir;
   return objectiveUnit ?? { x: 0, y: 0 };
 }
+
+
 
 /**
  * Forward-model thrust decision (mirrors the legacy AC10 behaviour): the ship
@@ -1190,6 +1193,16 @@ export interface SteerPlanOptions {
    * `false` (the pre-posture rule).
    */
   readonly hold?: boolean;
+  /**
+   * Whether an **aim** plan's bearing is authoritative for the firing axis
+   * (AH-0MX8QSRT8000GPL8 audit rejection). Gated at the call site by
+   * `CompetentBotTunables.aimLockEnabled`, so the compiled defaults keep their
+   * pre-change behaviour. When on and {@link aim} is true, the intent's
+   * bearing is exactly the aim objective instead of the fan's travel bearing,
+   * so the fixed-forward guns stay on the target while the ship drives or
+   * holds station.
+   */
+  readonly aimLock?: boolean;
 }
 
 /**
@@ -1209,12 +1222,20 @@ export function planSteering(
   const objectiveUnit = normalise(objective.x, objective.y);
   if (objectiveUnit.x === 0 && objectiveUnit.y === 0) return idleIntent();
 
-  const chosen = chooseSteeringDirection(
-    objectiveUnit,
-    world,
-    t,
-    options.exemptHazards,
-  );
+  // An aim plan's bearing IS the weapon axis: when the aim lock is on, the
+  // objective bearing is authoritative and the safety fan (a travel planner)
+  // cannot take the guns off the target (AH-0MX8QSRT8000GPL8). The behaviour
+  // only requests the lock while it has a live target and is not repositioning
+  // for a boss attack, so a genuine emergency still runs the fan.
+  const aimLock = options.aim === true && options.aimLock === true;
+  const chosen = aimLock
+    ? objectiveUnit
+    : chooseSteeringDirection(
+        objectiveUnit,
+        world,
+        t,
+        options.exemptHazards,
+      );
   const aligned =
     chosen.x * objectiveUnit.x + chosen.y * objectiveUnit.y >= 0.98;
   // A holding ship never presses a throttle, even when the safety fan offsets

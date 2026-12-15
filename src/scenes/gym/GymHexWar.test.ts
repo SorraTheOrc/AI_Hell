@@ -57,6 +57,7 @@ import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
 import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import {
   DEFAULT_FRONTIER_TUNING,
+  attackingNeighbour,
   frontierClockFor,
   resolveHangarAssault,
   runFrontierTick,
@@ -572,6 +573,9 @@ describe('GymHexWar', () => {
           },
         ],
       },
+      // The frontier tick resolves its queued attacks: seed the queue so the
+      // shipped record carries the attack whose skill check this test pins.
+      pendingAttacks: [{ hexId: target.id, force: 10 }],
     });
 
     // Boot (and read) the untrained run first: the reusable boot hands back the
@@ -664,23 +668,14 @@ describe('GymHexWar', () => {
     target.held = true;
     target.bossDefeated = true;
     target.defender = { hullId: 'hull-1', defenceRating: 0, bankedMinerals: 0 };
+    // The frontier tick resolves its queue: seed a queued attack so the shipped
+    // record carries a resolved attack whose origin the declaration must bar.
+    const origin = attackingNeighbour(target, base.ring.hexes);
+    expect(origin).not.toBeNull();
+    const originId = origin!.id;
+    base.pendingAttacks = [{ hexId: target.id, force: 100 }];
 
-    // Pick the tick index whose shipped record attacks (deterministic).
-    let payload: HangarWarPayload = base;
-    let originId: string | null = null;
-    for (let tick = 0; tick < 64 && originId === null; tick += 1) {
-      const candidate = { ...base, frontierTick: tick };
-      const record = runFrontierTick(candidate, {
-        clock: frontierClockFor(candidate),
-      }).record;
-      if (record.attacks.length > 0) {
-        payload = candidate;
-        originId = record.attacks[0].attackerOriginId;
-      }
-    }
-    expect(originId).not.toBeNull();
-
-    const scene = await bootHexWar({ payload });
+    const scene = await bootHexWar({ payload: base });
     // Before the declaration the rendered shipped record names that origin …
     expect(
       scene
@@ -688,11 +683,20 @@ describe('GymHexWar', () => {
         .attacks.some((attack) => attack.attackerOriginId === originId),
     ).toBe(true);
     expect(
-      scene.getMapArrows().some((arrow) => arrow.attackerOriginId === originId),
+      scene
+        .getMapArrows()
+        .some(
+          (arrow) =>
+            arrow.kind === 'resolved' &&
+            arrow.attackerOriginId === originId,
+        ),
     ).toBe(true);
 
     // … and declaring it as the attacked hex excludes it from the shipped
-    // record and the arrows the shared renderer draws — no gym-local rule.
+    // record and the resolved arrows the shared renderer draws — no gym-local
+    // rule. (The green incoming arrow is a preview of the pending attack's
+    // natural origin from the stored payload, which the transient declaration
+    // does not rewrite.)
     scene.setPlayerAttackingHex(originId);
     expect(scene.getPlayerAttackingHex()).toBe(originId);
     const record = scene.getTickRecord()!;
@@ -703,6 +707,7 @@ describe('GymHexWar', () => {
     expect(
       scene
         .getMapArrows()
+        .filter((arrow) => arrow.kind === 'resolved')
         .every((arrow) => arrow.attackerOriginId !== originId),
     ).toBe(true);
   });
@@ -806,6 +811,122 @@ describe('GymHexWar', () => {
     // Clearing the declaration removes the line (previous behaviour).
     scene.setFailedAttackHex(null);
     expect(scene.getMapModel()!.weakenedLine).toBeNull();
+  });
+
+  it('renders the shipped HEX REINFORCED line and reports the reinforced hex (AH-0MXCHFD8W008IS7A)', async () => {
+    const scene = await bootHexWar();
+    scene.setFailedAttackHex('hex-r1-1');
+
+    // The rendered record is the shipped tick's own record for the declaration.
+    const direct = runFrontierTick(scene.getPayload(), {
+      clock: frontierClockFor(scene.getPayload()),
+      failedAttackHexId: 'hex-r1-1',
+    });
+    const reinforced = direct.record.reinforcedHex;
+    expect(reinforced).toBeDefined();
+    expect(scene.getTickRecord()).toEqual(direct.record);
+
+    const line = `HEX REINFORCED: ${reinforced!.hexId} AGG ${reinforced!.from} → ${reinforced!.to}`;
+    expect(scene.getReinforcedLine()).toBe(line);
+    expect(scene.getMapModel()!.reinforcedLine).toBe(line);
+    expect(scene.getDefenceReport().reinforcedLine).toBe(line);
+    // … and the shared renderer draws the copied line in LAST SORTIE.
+    expect(
+      scene.children.list.some(
+        (child) =>
+          child instanceof Phaser.GameObjects.Text && child.text === line,
+      ),
+    ).toBe(true);
+
+    // Clearing the declaration removes the line (previous behaviour).
+    scene.setFailedAttackHex(null);
+    expect(scene.getMapModel()!.reinforcedLine).toBeNull();
+  });
+
+  it('selects the same receiver and draws the same HEX REINFORCED line through runFrontierTick and the tick() double (AH-0MXCK2VGY008EQIF)', async () => {
+    // A zero-budget, rise-0 ring: this four-hex synthetic ring does not match
+    // ring 1's six authored definitions, so `authoredRingBaseMass` falls back to
+    // the current total (`0`), and the minimum-strength starter hangar adds no
+    // gain — the shipped tick's redistribution is the identity. Seed 7 draws
+    // `aggressionRise = 0` at tick 0, so the harness's own rise shares that
+    // baseline and the two records are directly comparable.
+    const hexes: HexState[] = [
+      { ...UNHELD_HEX, id: 'a' },
+      { ...UNHELD_HEX, id: 'b' },
+      { ...UNHELD_HEX, id: 'c' },
+      { ...UNHELD_HEX, id: 'd' },
+    ];
+    const payload = { ...oneHexPayload(hexes[0]), seed: 7 };
+    payload.ring.hexes = hexes;
+
+    // The shipped tick the gym renders names the receiver and the line …
+    const rendered = await bootHexWar({ payload });
+    rendered.setFailedAttackHex('a');
+    const shipped = runFrontierTick(rendered.getPayload(), {
+      clock: frontierClockFor(rendered.getPayload()),
+      failedAttackHexId: 'a',
+    });
+    expect(shipped.record.reinforcedHex).toEqual({
+      hexId: 'b',
+      from: 0,
+      to: 1,
+    });
+    expect(rendered.getReinforcedLine()).toBe(
+      'HEX REINFORCED: b AGG 0 → 1',
+    );
+
+    // … and the tick() harness double publishes the same receiver record, so
+    // the gym owns no divergent copy of the selection or announcement rule.
+    const declared = await bootHexWar({ payload });
+    declared.setFailedAttackHex('a');
+    const [result] = declared.tick(1);
+    expect(result.reinforcedHex).toEqual(shipped.record.reinforcedHex);
+    expect(result.reinforcedHex!.hexId).toBe(
+      shipped.record.reinforcedHex!.hexId,
+    );
+  });
+
+  it('attacks the same strategic target through runFrontierTick and the tick() double (AH-0MXCHFD8W008IS7A)', async () => {
+    // Three held hexes: hex-r1-1 and hex-r1-2 border each other (1 held border
+    // each); hex-r1-4 is isolated (0 held borders) and therefore the strategic
+    // target even though its defender is the strongest. Among the bordered
+    // pair, hex-r1-2 is the weaker garrison (rating 1 vs 9).
+    const payload = sixHexPayload();
+    const holdHex = (id: string, defenceRating: number): void => {
+      const hex = payload.ring.hexes.find((candidate) => candidate.id === id)!;
+      hex.held = true;
+      hex.bossDefeated = true;
+      hex.defender = {
+        hullId: 'hull-1',
+        defenceRating,
+        bankedMinerals: 0,
+      };
+    };
+    holdHex('hex-r1-1', 9);
+    holdHex('hex-r1-2', 1);
+    holdHex('hex-r1-4', 99);
+
+    // The shipped tick the gym renders queues the top-ranked target first …
+    const shipped = runFrontierTick(payload, {
+      clock: frontierClockFor(payload),
+      tuning: {
+        ...DEFAULT_FRONTIER_TUNING,
+        attackChancePercent: 100,
+        aggressionRiseMin: 0,
+        aggressionRiseMax: 0,
+      },
+    });
+    expect(shipped.payload.pendingAttacks[0]?.hexId).toBe('hex-r1-4');
+
+    // … and the tick() harness double attacks that same ranked target, so the
+    // gym owns no divergent copy of the strategic target-selection rule.
+    const scene = await bootHexWar({ payload });
+    const results = scene.tick(50);
+    const attackedIds = results
+      .map((result) => result.attackedHexId)
+      .filter((id): id is string => id !== null);
+    expect(attackedIds.length).toBeGreaterThan(0);
+    expect(attackedIds.every((id) => id === 'hex-r1-4')).toBe(true);
   });
 
   it('caps the declared hex on the tick() double through the shipped rule (AH-0MX2J41Z6007R2HR)', async () => {
@@ -1004,6 +1125,9 @@ describe('GymHexWar', () => {
           },
         ],
       },
+      // The frontier tick resolves its queue: seed a queued attack so the
+      // shipped record (and so the rolled-in report) carries a resolved attack.
+      pendingAttacks: [{ hexId: held.id, force: 100 }],
     };
     const scene = await bootHexWar({ payload });
 
@@ -1040,9 +1164,13 @@ describe('GymHexWar', () => {
 
     // The record the gym's map view carries is the shipped tick's own record.
     expect(scene.getTickRecord()).toEqual(tick.record);
-    // One drawn arrow per recorded attack, from the attacker-origin tile to the
-    // attacked tile (both positioned by the map's own axial layout).
-    const arrows = scene.getMapArrows();
+    // One drawn resolved arrow per recorded attack, from the attacker-origin
+    // tile to the attacked tile (both positioned by the map's own axial
+    // layout). The seeded queued attack also draws its green incoming preview,
+    // so the resolved kind is selected.
+    const arrows = scene
+      .getMapArrows()
+      .filter((arrow) => arrow.kind === 'resolved');
     expect(
       arrows.map((arrow) => [arrow.hexId, arrow.attackerOriginId]),
     ).toEqual(
@@ -1173,6 +1301,9 @@ describe('GymHexWar', () => {
           },
         ],
       },
+      // The frontier tick resolves its queue: seed a queued attack so the
+      // shipped record (and so the drawn arrows) carries a resolved attack.
+      pendingAttacks: [{ hexId: held.id, force: 100 }],
     };
 
     const scene = await bootHexWar({ payload });
@@ -1959,13 +2090,28 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
       expect(pending!.originId).toBe(originId);
       expect(pending!.originAggression).toBe(originAggression);
 
+      // The information the old text block carried now rides the green
+      // incoming arrow and its tooltip (AH-0MXCHSUB60010V8J): the model
+      // publishes the queued attack's force, origin and preview verbatim.
+      const incoming = scene
+        .getMapModel()!
+        .incomingArrows.find((arrow) => arrow.hexId === targetId);
+      expect(
+        incoming,
+        'the green incoming arrow must carry the queued attack',
+      ).toBeDefined();
+      expect(incoming!.attackerOriginId).toBe(originId);
+      expect(incoming!.originAggression).toBe(originAggression);
+      expect(incoming!.force).toBe(force);
+      expect(incoming!.margin).toBe(pending!.resolution!.margin);
+
+      // The `PENDING ATTACK:` / `STRIKE FIRST AT …` text block is gone from the
+      // detail panel; the green arrow is the queued attack's map surface now.
       const lines = intel.label.split('\n');
       expect(
         lines.some((line) => line.startsWith('PENDING ATTACK: ')),
-      ).toBe(true);
-      expect(lines).toContain(
-        `STRIKE FIRST AT ${originId} (AGG ${originAggression}) — OR HOLD ${targetId} · FORCE ${force} · MARGIN ${pending!.resolution!.margin}`,
-      );
+      ).toBe(false);
+      expect(intel.label).not.toContain('STRIKE FIRST AT');
     },
   );
 
@@ -2067,4 +2213,579 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
       expect(defusalsOf(scene.getTickRecord())).toHaveLength(1);
     },
   );
+});
+
+/**
+ * Two-tone attack arrows on the gym's shared map
+ * (AH-0MXCJEU90001Z95C, parent AH-0MXCHSUB60010V8J).
+ *
+ * **TEST-FIRST.** The gym renders the game's map through the one shared
+ * `renderHexMap`, so it must draw the same red resolved / green incoming
+ * arrows, the same `PAST` / `INCOMING` discriminators and the same `CONTROLS`
+ * key the game shows (AGENTS.md gym↔game parity). Authored under `it.fails`;
+ * the two-tone renderer child (AH-0MXCJEX7T0055XDN) flips it back to `it`.
+ *
+ * ## Pinned contract
+ *
+ * - `HexMapArrow` carries `kind: 'resolved' | 'incoming'` and
+ *   `discriminator: 'PAST' | 'INCOMING'`; the gym's `getMapArrows()` (the
+ *   shared view's `arrows`) reports both kinds for the same payload.
+ * - The renderer exports `ATTACK_RESOLVED_COLOR` / `ATTACK_INCOMING_COLOR` and
+ *   strokes each kind's shaft in its own colour.
+ * - The `CONTROLS` footer carries the same two-tone key lines as the game and
+ *   the section registry is unchanged. The read-only render still passes no
+ *   handler, so no row is actionable and `isUpgradeVisible()` stays `false`.
+ */
+describe('GymHexWar — two-tone attack arrows and legend key (AH-0MXCJEU90001Z95C)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHexWar(data?: object): Promise<GymHexWar> {
+    booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
+    stepGameUntil(
+      booted.game,
+      'GymHexWar renders its map model',
+      () =>
+        (booted!.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar)
+          .getMapModel() !== null,
+    );
+    await advanceGame(booted.game, 50);
+    return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+  }
+
+  afterAll(() => {
+    // The file-level `reuse.dispose()` owns the shared game shell.
+    booted = null;
+  });
+
+  /** The renderer exports this suite pins (not shipped on pre-change HEAD). */
+  interface TwoToneRendererContract {
+    readonly ATTACK_RESOLVED_COLOR: number;
+    readonly ATTACK_INCOMING_COLOR: number;
+  }
+
+  /**
+   * Non-literal specifier so TypeScript does not resolve the renderer's (not
+   * yet exported) names at type-check time; Vitest still resolves it at
+   * runtime (the `src/core/enemyForceField.test.ts` technique).
+   */
+  const TWO_TONE_RENDERER_MODULE = '../hangarWar/hexMap';
+
+  async function twoToneRenderer(): Promise<TwoToneRendererContract> {
+    return (await import(
+      TWO_TONE_RENDERER_MODULE
+    )) as TwoToneRendererContract;
+  }
+
+  /** One drawn arrow, as the two-tone view contract publishes it. */
+  interface TwoToneArrow {
+    readonly from: { readonly x: number; readonly y: number };
+    readonly to: { readonly x: number; readonly y: number };
+    readonly kind: 'resolved' | 'incoming';
+    readonly discriminator: 'PAST' | 'INCOMING';
+  }
+
+  /** Phaser Graphics command ids (src/gameobjects/graphics/Commands.js). */
+  const LINE_STYLE = 6;
+  const MOVE_TO = 5;
+  const LINE_TO = 4;
+  const FILL_STYLE = 7;
+  const ARC = 0;
+  const FILL_RECT = 3;
+  const FILL_TRIANGLE = 10;
+  const STROKE_TRIANGLE = 11;
+  const GRADIENT_FILL_STYLE = 21;
+  const GRADIENT_LINE_STYLE = 22;
+
+  /** A drawn point with the line colour active when it was drawn. */
+  interface ColouredPoint {
+    readonly x: number;
+    readonly y: number;
+    readonly colour: number | null;
+  }
+
+  /** Every point a graphics command buffer moves/lines to, with its colour. */
+  function colouredPoints(
+    graphics: Phaser.GameObjects.Graphics,
+  ): ColouredPoint[] {
+    const buf = graphics.commandBuffer as number[];
+    const points: ColouredPoint[] = [];
+    let colour: number | null = null;
+    for (let i = 0; i < buf.length; ) {
+      const command = buf[i];
+      if (command === LINE_STYLE) {
+        colour = buf[i + 2];
+        i += 4;
+      } else if (command === GRADIENT_LINE_STYLE) {
+        colour = null;
+        i += 4;
+      } else if (command === MOVE_TO || command === LINE_TO) {
+        points.push({ x: buf[i + 1], y: buf[i + 2], colour });
+        i += 3;
+      } else if (command === FILL_STYLE || command === GRADIENT_FILL_STYLE) {
+        i += 3;
+      } else if (command === ARC) {
+        i += 8;
+      } else if (command === FILL_RECT) {
+        i += 5;
+      } else if (
+        command === FILL_TRIANGLE ||
+        command === STROKE_TRIANGLE
+      ) {
+        i += 7;
+      } else {
+        i += 1;
+      }
+    }
+    return points;
+  }
+
+  /** Perpendicular distance from `p` to the `a → b` segment (∞ off it). */
+  function distanceToSegment(
+    p: { readonly x: number; readonly y: number },
+    a: { readonly x: number; readonly y: number },
+    b: { readonly x: number; readonly y: number },
+  ): number {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSquared = dx * dx + dy * dy;
+    if (lengthSquared === 0) return Infinity;
+    const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared;
+    if (t <= 0.05 || t >= 0.95) return Infinity;
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  }
+
+  /** The line colours drawn on the `from → to` shaft. */
+  function lineColoursOnSegment(
+    scene: Phaser.Scene,
+    from: { readonly x: number; readonly y: number },
+    to: { readonly x: number; readonly y: number },
+  ): number[] {
+    const colours = new Set<number>();
+    for (const child of scene.children.list) {
+      if (!(child instanceof Phaser.GameObjects.Graphics)) continue;
+      for (const point of colouredPoints(child)) {
+        if (
+          point.colour !== null &&
+          distanceToSegment(point, from, to) < 1.5
+        ) {
+          colours.add(point.colour);
+        }
+      }
+    }
+    return [...colours];
+  }
+
+  /** Whether `text` is wholly inside a section rect. */
+  function insideRect(
+    text: Phaser.GameObjects.Text,
+    rect: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+    },
+  ): boolean {
+    const bounds = text.getBounds();
+    return (
+      bounds.x >= rect.x &&
+      bounds.y >= rect.y &&
+      bounds.right <= rect.x + rect.width &&
+      bounds.bottom <= rect.y + rect.height
+    );
+  }
+
+  /** Every text object inside `rect`. */
+  function textsInside(
+    scene: Phaser.Scene,
+    rect: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+    },
+  ): Phaser.GameObjects.Text[] {
+    return scene.children.list.filter(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text &&
+        insideRect(child, rect),
+    );
+  }
+
+  /**
+   * A ring-1 payload with a held hex under a queued attack: the target's
+   * natural unheld neighbour carries the queue's origin aggression, so the
+   * shipped tick resolves an attack while the queue itself stays published.
+   */
+  function twoTonePayload(): HangarWarPayload {
+    const payload = sixHexPayload();
+    for (const hex of payload.ring.hexes) hex.aggression = 0;
+    const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+    target.held = true;
+    target.bossDefeated = true;
+    target.aggression = 3;
+    target.defender = {
+      hullId: 'hull-1',
+      defenceRating: 20,
+      bankedMinerals: 0,
+    };
+    const origin = attackingNeighbour(target, payload.ring.hexes);
+    if (!origin) throw new Error('no unheld neighbour for the queue');
+    origin.aggression = 9;
+    payload.pendingAttacks = [{ hexId: target.id, force: 9 }];
+    return payload;
+  }
+
+  it(
+    'draws both arrow kinds with distinct colour-blind-safe discriminators',
+    async () => {
+      const { ATTACK_RESOLVED_COLOR, ATTACK_INCOMING_COLOR } =
+        await twoToneRenderer();
+      const scene = await bootHexWar({ payload: twoTonePayload() });
+      const arrows = scene.getMapArrows() as unknown as readonly TwoToneArrow[];
+
+      const resolved = arrows.filter((arrow) => arrow.kind === 'resolved');
+      const incoming = arrows.filter((arrow) => arrow.kind === 'incoming');
+      // The shipped tick resolves the queued attack, and the same queue is the
+      // incoming descriptor: the shared view publishes both kinds.
+      expect(resolved.length).toBeGreaterThan(0);
+      expect(incoming.length).toBeGreaterThan(0);
+
+      // Colour is never the only encoding: the discriminator differs even if a
+      // viewer cannot tell red from green.
+      expect(
+        resolved.every((arrow) => arrow.discriminator === 'PAST'),
+      ).toBe(true);
+      expect(
+        incoming.every((arrow) => arrow.discriminator === 'INCOMING'),
+      ).toBe(true);
+      expect(
+        new Set([resolved[0].discriminator, incoming[0].discriminator]),
+      ).toEqual(new Set(['PAST', 'INCOMING']));
+
+      // The shared renderer strokes each kind in its own exported colour.
+      expect(ATTACK_RESOLVED_COLOR).not.toBe(ATTACK_INCOMING_COLOR);
+      for (const arrow of resolved) {
+        expect(
+          lineColoursOnSegment(scene, arrow.from, arrow.to),
+        ).toContain(ATTACK_RESOLVED_COLOR);
+      }
+      for (const arrow of incoming) {
+        expect(
+          lineColoursOnSegment(scene, arrow.from, arrow.to),
+        ).toContain(ATTACK_INCOMING_COLOR);
+      }
+
+      // Read-only by construction: no handler, so no upgrade action.
+      expect(scene.getMapRows().every((row) => !row.actionable)).toBe(true);
+      expect(scene.isUpgradeVisible()).toBe(false);
+    },
+  );
+
+  it(
+    'renders the same two-tone legend key and section registry as the game',
+    async () => {
+      const scene = await bootHexWar({ payload: ringTwoPayload() });
+      const controlsRect = HEX_MAP_SECTION_RECTS.controls;
+      const controlsTexts = textsInside(scene, controlsRect);
+
+      const keyLines = controlsTexts.filter(
+        (text) =>
+          /attack arrows/i.test(text.text) ||
+          (/PAST/.test(text.text) && /INCOMING/.test(text.text)),
+      );
+      expect(keyLines).toHaveLength(2);
+      const colourKey = keyLines.find((text) => /red/i.test(text.text));
+      const glyphKey = keyLines.find(
+        (text) => /PAST/.test(text.text) && /INCOMING/.test(text.text),
+      );
+      expect(colourKey).toBeDefined();
+      expect(glyphKey).toBeDefined();
+      expect(colourKey!.text).toMatch(/red/i);
+      expect(colourKey!.text).toMatch(/green/i);
+      expect(colourKey!.text).toMatch(/last sortie|past/i);
+      expect(glyphKey!.text).toMatch(/PAST/);
+      expect(glyphKey!.text).toMatch(/INCOMING/);
+      expect(glyphKey!.text).toMatch(/queued/i);
+      // AC6: the key names the incoming arrow's meaning — an attack queued on
+      // a held hex — not just the tense.
+      expect(glyphKey!.text).toMatch(/held hex/i);
+
+      const keyboard = controlsTexts.find(
+        (text) => /spatial/i.test(text.text) && /linear/i.test(text.text),
+      );
+      expect(keyboard).toBeDefined();
+      expect(keyboard!.text).toMatch(/keys?/i);
+      expect(keyboard!.text).not.toMatch(/\barrows\b/i);
+
+      for (const text of [...keyLines, keyboard!]) {
+        expect(insideRect(text, controlsRect)).toBe(true);
+      }
+
+      // The key adds no section: the shared registry is unchanged.
+      expect(scene.getMapSections().map((section) => section.key)).toEqual([
+        'war-status',
+        'map',
+        'selected-hex',
+        'controls',
+      ]);
+    },
+  );
+});
+
+describe('GymHexWar — arrow tooltips (AH-0MXCJEV0H001R2GA)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHexWar(data?: object): Promise<GymHexWar> {
+    booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
+    stepGameUntil(
+      booted.game,
+      'GymHexWar renders its map model',
+      () =>
+        (booted!.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar)
+          .getMapModel() !== null,
+    );
+    await advanceGame(booted.game, 50);
+    return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+  }
+
+  afterAll(() => {
+    // The file-level `reuse.dispose()` owns the shared game shell.
+    booted = null;
+  });
+
+  /** The interactive hover-only object a drawn arrow exposes. */
+  interface TooltipHitArea {
+    emit(event: string, ...args: unknown[]): unknown;
+  }
+
+  /** One drawn arrow, as the tooltip view contract publishes it. */
+  interface TooltipArrow {
+    readonly key: string;
+    readonly hexId: string;
+    readonly hitArea: TooltipHitArea;
+  }
+
+  /** The gym's read-only tooltip seams (not shipped on pre-change HEAD). */
+  interface TooltipGym {
+    getTooltipText(): string;
+    isTooltipVisible(): boolean;
+  }
+
+  const drawnArrows = (scene: GymHexWar): readonly TooltipArrow[] =>
+    scene.getMapArrows() as unknown as readonly TooltipArrow[];
+
+  const tooltipGym = (scene: GymHexWar): TooltipGym =>
+    scene as unknown as TooltipGym;
+
+  /**
+   * A ring-1 payload with a held, defended hex under a queued attack: the
+   * shipped tick resolves the queued attack, so the gym draws the red arrow the
+   * shared renderer's tooltip describes.
+   */
+  function tooltipPayload(): HangarWarPayload {
+    const payload = sixHexPayload();
+    for (const hex of payload.ring.hexes) hex.aggression = 0;
+    const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+    target.held = true;
+    target.bossDefeated = true;
+    target.aggression = 3;
+    target.defender = {
+      hullId: 'hull-1',
+      defenceRating: 20,
+      bankedMinerals: 0,
+    };
+    const origin = attackingNeighbour(target, payload.ring.hexes);
+    if (!origin) throw new Error('no unheld neighbour for the queue');
+    origin.aggression = 9;
+    payload.pendingAttacks = [{ hexId: target.id, force: 5 }];
+    return payload;
+  }
+
+  it(
+    'shows the same resolved arrow tooltip figures on the read-only gym render',
+    async () => {
+      const scene = await bootHexWar({ payload: tooltipPayload() });
+      const model = scene.getMapModel()!;
+      expect(model.attackDetails.size).toBeGreaterThan(0);
+
+      const arrows = drawnArrows(scene);
+      // The shipped tick draws the resolved (red) arrow on the shared renderer.
+      const resolved = arrows.find((arrow) => arrow.key.startsWith('arrow:'));
+      expect(resolved, 'the gym draws no resolved arrow').toBeDefined();
+      const detail = model.attackDetails.get(resolved!.hexId);
+      expect(detail, 'no report row for the gym arrow').toBeDefined();
+
+      resolved!.hitArea.emit('pointerover');
+      const gym = tooltipGym(scene);
+      expect(gym.isTooltipVisible()).toBe(true);
+      const text = gym.getTooltipText();
+
+      // The same publisher figures the game's tooltip shows — no gym copy.
+      expect(text).toContain(`atk ${detail!.attackingForce}`);
+      expect(text).toContain(`AGG ${detail!.aggression}`);
+      expect(text).toContain(`${detail!.aggressionMultiplierPercent}%`);
+      expect(text).toContain(`bot ${detail!.defenderRating}`);
+      expect(text).toContain(`margin ${detail!.margin}`);
+      expect(text).toContain(detail!.outcome === 'held' ? 'HELD' : 'FELL');
+
+      // Pointer-out hides it, and the render is read-only by construction.
+      resolved!.hitArea.emit('pointerout');
+      expect(gym.isTooltipVisible()).toBe(false);
+      expect(scene.getMapRows().every((row) => !row.actionable)).toBe(true);
+      expect(scene.isUpgradeVisible()).toBe(false);
+    },
+  );
+});
+
+/**
+ * Arrow accessors and the two-tone legend on the gym's read-only render
+ * (AH-0MXCJEVRJ0049KFB, parent AH-0MXCHSUB60010V8J).
+ *
+ * The gym draws the game's map through the one shared `renderHexMap`, so it
+ * must expose both arrow kinds and the same `CONTROLS` key, and stay
+ * handler-free (`isUpgradeVisible()` false, no actionable row). The war's tick
+ * stays byte-identical for an identical payload (this is a presentation
+ * change only).
+ */
+describe('GymHexWar — arrow accessors and legend parity (AH-0MXCJEVRJ0049KFB)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHexWar(data?: object): Promise<GymHexWar> {
+    booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
+    stepGameUntil(
+      booted.game,
+      'GymHexWar renders its map model',
+      () =>
+        (booted!.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar)
+          .getMapModel() !== null,
+    );
+    await advanceGame(booted.game, 50);
+    return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+  }
+
+  afterAll(() => {
+    booted = null;
+  });
+
+  /** A ring-1 payload with a held, defended hex under a queued attack. */
+  function queuedPayload(): HangarWarPayload {
+    const payload = sixHexPayload();
+    for (const hex of payload.ring.hexes) hex.aggression = 0;
+    const target = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+    target.held = true;
+    target.bossDefeated = true;
+    target.aggression = 3;
+    target.defender = {
+      hullId: 'hull-1',
+      defenceRating: 20,
+      bankedMinerals: 0,
+    };
+    const origin = attackingNeighbour(target, payload.ring.hexes);
+    if (!origin) throw new Error('no unheld neighbour for the queue');
+    origin.aggression = 9;
+    payload.pendingAttacks = [{ hexId: target.id, force: 5 }];
+    return payload;
+  }
+
+  /** The distinct legend lines whose content matches `pattern`. */
+  function legendLines(
+    scene: Phaser.Scene,
+    rect: { x: number; y: number; width: number; height: number },
+    pattern: RegExp,
+  ): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text &&
+          child.visible &&
+          pattern.test(child.text) &&
+          child.getBounds().x >= rect.x &&
+          child.getBounds().right <= rect.x + rect.width,
+      )
+      .map((text) => text.text);
+  }
+
+  it('exposes both arrow kinds through the shared renderer', async () => {
+    const scene = await bootHexWar({ payload: queuedPayload() });
+    const arrows = scene.getMapArrows();
+
+    // Both kinds are drawn from the shared view: the resolved (red) arrow the
+    // shipped tick records and the incoming (green) arrow from the persisted
+    // queue.
+    expect(arrows.some((arrow) => arrow.kind === 'resolved')).toBe(true);
+    expect(arrows.some((arrow) => arrow.kind === 'incoming')).toBe(true);
+    expect(
+      arrows
+        .filter((arrow) => arrow.kind === 'resolved')
+        .every((arrow) => arrow.discriminator === 'PAST'),
+    ).toBe(true);
+    expect(
+      arrows
+        .filter((arrow) => arrow.kind === 'incoming')
+        .every((arrow) => arrow.discriminator === 'INCOMING'),
+    ).toBe(true);
+
+    // The sibling accessor resolves the green kind only.
+    const incoming = scene.getMapIncomingArrows();
+    expect(incoming.length).toBeGreaterThan(0);
+    expect(incoming.every((arrow) => arrow.kind === 'incoming')).toBe(true);
+  });
+
+  it('renders the green incoming arrows a telegraphed frontier tick produces (AH-0MXCHSUB60010V8J)', async () => {
+    // One held hex: the shipped frontier tick telegraphs its opened wave into
+    // `pendingAttacks` (nothing resolves this tick), so the gym's shared map
+    // must publish the green INCOMING arrow for that queued attack.
+    const payload = sixHexPayload();
+    for (const hex of payload.ring.hexes) hex.aggression = 0;
+    const held = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
+    held.held = true;
+    held.bossDefeated = true;
+    held.defender = { hullId: 'hull-1', defenceRating: 0, bankedMinerals: 0 };
+    const tick = runFrontierTick(payload, {
+      tuning: { ...DEFAULT_FRONTIER_TUNING, attackChancePercent: 100 },
+    });
+    expect(tick.record.attacks).toEqual([]);
+    expect(tick.payload.pendingAttacks).toHaveLength(1);
+
+    const scene = await bootHexWar({ payload: tick.payload });
+    const incoming = scene.getMapIncomingArrows();
+    expect(incoming.length).toBeGreaterThan(0);
+    expect(incoming[0].hexId).toBe('hex-r1-1');
+    expect(incoming[0].discriminator).toBe('INCOMING');
+  });
+
+  it('carries the same two-tone key in the controls footer as the game', async () => {
+    const scene = await bootHexWar({ payload: queuedPayload() });
+    const controls = HEX_MAP_SECTION_RECTS.controls;
+
+    // The colour key names red/green and their tense…
+    const colourKey = legendLines(scene, controls, /attack arrows/i);
+    expect(colourKey.some((line) => /red/i.test(line) && /green/i.test(line))).toBe(
+      true,
+    );
+    expect(colourKey.some((line) => /last sortie|past/i.test(line))).toBe(true);
+    // …and the glyph key names both non-colour discriminators.
+    const glyphKey = legendLines(scene, controls, /PAST/);
+    expect(glyphKey.some((line) => /INCOMING/.test(line))).toBe(true);
+  });
+
+  it('keeps the read-only render handler-free (no actionable row, no upgrade)', async () => {
+    const scene = await bootHexWar({ payload: queuedPayload() });
+    expect(scene.getMapRows().every((row) => !row.actionable)).toBe(true);
+    expect(scene.isUpgradeVisible()).toBe(false);
+    // The tooltip is a pointer affordance the read-only render still shares.
+    expect(scene.isTooltipVisible()).toBe(false);
+    expect(scene.getTooltipText()).toBe('');
+  });
+
+  it('leaves the war tick byte-identical for an identical payload', async () => {
+    const payload = queuedPayload();
+    const first = await bootHexWar({ payload });
+    const firstRecord = first.getTickRecord();
+    const second = await bootHexWar({ payload: queuedPayload() });
+    expect(second.getTickRecord()).toEqual(firstRecord);
+  });
 });

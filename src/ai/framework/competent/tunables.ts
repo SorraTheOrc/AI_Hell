@@ -274,8 +274,49 @@ export interface CompetentBotTunables {
   threatRadius: number;
   /** Distance (px) beyond which the steer objective is a long-travel leg. */
   longTravelDistance: number;
-  /** Distance (px) from the playfield centre within which reposition idles. */
+  /**
+   * Arrival radius (px) of the idle-time sweep: the ship stops thrusting once
+   * it is within this distance of the moving patrol point. It is the old
+   * "idle band" radius, kept as the sweep's stopping tolerance
+   * (AH-0MX8U1T4T006UYOG).
+   */
   repositionRadius: number;
+  /**
+   * Radius (px) of the idle-time sweep orbit around the playfield centre
+   * (AH-0MX8U1T4T006UYOG · AC2). While nothing is actionable the reposition
+   * fallback patrols this circle instead of returning a zero intent, so the
+   * ship always has a purpose on screen. `0` collapses the orbit onto the
+   * centre (the old idle-at-centre posture) and is the documented sweep kill
+   * switch.
+   */
+  patrolRadius: number;
+  /**
+   * Angular speed (rad/s) of the idle-time sweep orbit
+   * (AH-0MX8U1T4T006UYOG · AC2). The patrol point advances this fast around
+   * the centre, so the ship circles the arena rather than freezing on station.
+   * `0` stops the orbit from advancing (the sweep becomes a fixed station); it
+   * is only useful together with a non-zero {@link patrolRadius}.
+   */
+  patrolAngularSpeed: number;
+  /**
+   * Whether the idle posture is a **lifecycle patrol** instead of the centre
+   * drift (AH-0MX8U1UHA008Y0OQ).
+   *
+   * On, while nothing is actionable *and* the snapshot reports a run-lifecycle
+   * gap (`wave.active` false — between waves, the transition pause — or
+   * `wave.spawning` — the wormhole spawn window), the bot commits the
+   * `patrol` goal and sweeps the **next spawn region** (the quadrant farthest
+   * from the ship, the max-clearance rule `placeWavePortal` uses) instead of
+   * the centre orbit. That is the documented precedence: leftover pickups are
+   * still swept first by the collection goals, then the spawn-region patrol,
+   * then the centre drift.
+   *
+   * Off in the compiled factory defaults, so every pre-change measurement
+   * (activity, aim-accuracy, engagement, oscillation and gym parity fixtures)
+   * stays byte-for-byte unchanged; the shipped `Default` preset turns it on,
+   * so the game and every gym fly the lifecycle posture.
+   */
+  lifecyclePatrolEnabled: boolean;
 
   // ── Motion / prediction ─────────────────────────────────────────
   /**
@@ -420,6 +461,81 @@ export interface CompetentBotTunables {
   aimLeadAlignSeconds: number;
   /** Iteration count for the intercept solve (AC2); ≥1. */
   aimLeadIterations: number;
+
+  // ── Engagement posture (AH-0MX8U1TT60084LW7) ────────────────────
+  /**
+   * Whether the engage behaviour holds its firing line on the **nearest
+   * hittable** target, whatever posture it is in (AH-0MX8U1TT60084LW7 · AC1/
+   * AC2).
+   *
+   * On (the default), `engage` screens its candidate set with the shared
+   * fire-solution solve — reach-aware (the live weapon range from the snapshot)
+   * and seam-aware (the torus route) — and targets a hittable body in
+   * preference to one it cannot hit from where it is, so the nose is never held
+   * on an unhittable enemy while a hittable one exists. Among hittable
+   * candidates the ordering is the usual weighted proximity choice, refined by
+   * the hold-station line-of-fire preference when {@link holdFireEnabled} is on
+   * (RAC4). With no hittable candidate the ordinary weighted choice stands and
+   * the ship closes the distance.
+   *
+   * Off reproduces the pre-change target choice exactly (the weighted
+   * nearest/threat pick, with the line-of-fire preference only under
+   * `holdFireEnabled`), which is the control arm the engagement baseline was
+   * recorded from. It is a posture switch, not a second targeting rule: the
+   * hittability judgement is the one shared `resolveFireSolution` solve the
+   * hold-station posture already uses.
+   *
+   * Off in the compiled factory defaults — like {@link holdFireEnabled} — so
+   * every pre-change measurement (aim-accuracy, oscillation, activity,
+   * ring-timing and gym parity fixtures) stays byte-for-byte unchanged; the
+   * shipped `Default` preset turns it on, so the game and every gym fly the
+   * standing posture.
+   */
+  engagementPostureEnabled: boolean;
+  /**
+   * Whether a **driving AIM plan's** bearing is authoritative for the firing
+   * axis (AH-0MX8QSRT8000GPL8 audit rejection).
+   *
+   * The ship's guns are fixed forward, so the nose is both the travel bearing
+   * and the weapon axis. The steering fan normally re-points the nose to dodge
+   * hazards, incoming fire and to maximise clearance — which, for an engaged
+   * bot, silently takes the guns **off the enemy** it committed to shoot: the
+   * committed goal stays `engage-enemy` while the nose spends most of the run
+   * 40–80° away from any enemy, so `aim` reads true but the shots leave along
+   * a dodge bearing.
+   *
+   * On, a driving aim plan keeps its objective bearing whenever that bearing
+   * is safe under the ordinary hazard/incoming-fire test; the fan's *soft*
+   * clearance preference can no longer outvote it. When the bearing is
+   * genuinely unsafe the ordinary fan still runs, so a real path-around still
+   * happens.
+   *
+   * The **hold-station** posture deliberately keeps the ordinary fan: the
+   * recorded per-class accuracy matrix showed that locking a held aim onto the
+   * solved lead point cost diver/patroller hits (the lead solve and the
+   * path-around interact there), while the shipped-preset skirmish still
+   * improves because the driving posture arrives already aimed. See
+   * docs/BOT_FRAMEWORK.md §9.21 for the measured evidence.
+   *
+   * Off in the compiled factory defaults so every pre-change measurement
+   * (aim-accuracy, oscillation, activity, ring-timing and gym parity fixtures)
+   * stays byte-for-byte unchanged; the shipped `Default` preset turns it on, so
+   * the game, the promo capture and every gym hold the firing line.
+   */
+  aimLockEnabled: boolean;
+  /**
+   * Whether an enemy on screen is the **undivertable** primary
+   * (AH-0MX8QSRT8000GPL8): while `engage-enemy` is valid, a mineral, power-up
+   * or asteroid secondary may not interrupt it. The producer's target is that
+   * the demo bot is aiming at an enemy on the overwhelming majority of the
+   * ticks an enemy is on screen; a payoff-gated diversion is by definition a
+   * tick spent not shooting, so the fight wins until the screen is clear of
+   * enemies (collection then resumes on the leftover pickups).
+   *
+   * Off in the compiled factory defaults so every pre-change fixture stays
+   * byte-identical; the shipped `Default` preset turns it on.
+   */
+  engagementPriorityEnabled: boolean;
 
   // ── Hold-station posture (AH-0MWW2PFU8001J0PM · RAC2–RAC4) ───────
   /**
@@ -604,6 +720,12 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   threatRadius: 55,
   longTravelDistance: 250,
   repositionRadius: 90,
+  patrolRadius: 160,
+  patrolAngularSpeed: 0.6,
+  // Off in the compiled defaults so every pre-change measurement stays
+  // byte-identical; the shipped `Default` preset turns the lifecycle patrol on
+  // (AH-0MX8U1UHA008Y0OQ).
+  lifecyclePatrolEnabled: false,
 
   playerSpeed: 175,
   // The ship's primary travelling shot flies at PLAYER_BULLET_SPEED; imported
@@ -653,6 +775,18 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   aimLeadFromTracker: true,
   aimLeadAlignSeconds: 0.25,
   aimLeadIterations: 3,
+
+  // Off in the compiled defaults so every pre-existing baseline stays
+  // byte-identical (the ring-timing/activity/accuracy fixtures all fly this
+  // brain); the shipped `Default` preset turns the standing engagement posture
+  // on (AH-0MX8U1TT60084LW7).
+  engagementPostureEnabled: false,
+
+  // Off in the compiled defaults so every pre-existing baseline stays
+  // byte-identical; the shipped `Default` preset holds the firing line on the
+  // committed target (AH-0MX8QSRT8000GPL8 audit rejection).
+  aimLockEnabled: false,
+  engagementPriorityEnabled: false,
 
   // Off in the compiled defaults so every pre-change measurement stays
   // byte-identical; the shipped `Default` preset enables the posture

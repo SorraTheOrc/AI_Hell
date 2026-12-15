@@ -116,9 +116,11 @@
  *
  * A queued attack publishes the origin it would launch from
  * (`HexPendingAttackIntel.originId` + `originAggression`) and the strike-or-hold
- * trade in the shared map's `PENDING ATTACK` panel, so the player can weigh
- * striking the attacker against reinforcing and holding. The gym renders that
- * panel from `buildHexMapModel`, never a gym-local derivation, and can declare
+ * trade on the ring's green incoming arrow and its hover tooltip (the old
+ * `PENDING ATTACK` text block is gone; AH-0MXCHSUB60010V8J), so the player can
+ * weigh striking the attacker against reinforcing and holding. The gym renders
+ * that arrow from `buildHexMapModel`, never a gym-local derivation, and can
+ * declare
  * the deployment's **outcome** beside the attacking hex with
  * `setDeploymentWon(won)` (or a launch-data `deploymentWon`). A **winning**
  * deployment at a queued attack's natural origin then defuses the attack inside
@@ -160,6 +162,7 @@ import {
   runFrontierTick,
   type FrontierTickRecord,
   type HangarAssaultResolution,
+  type ReinforcedHexRecord,
   type WeakenedHexRecord,
 } from '../../core/hangarWar/hexDefence';
 import {
@@ -307,6 +310,14 @@ export interface GymTickResult {
    * value. The figures are the shipped `weakenedAggression` rule's own.
    */
   readonly weakenedHex?: WeakenedHexRecord;
+  /**
+   * The enemy hex the failed-attack transfer reinforced this tick
+   * (AH-0MXCHFD8W008IS7A), or absent when no failed attack was declared or no
+   * eligible unheld receiver could accept the point. The receiver is chosen by
+   * the shipped `selectReinforcedHex` helper, so the control surface matches
+   * the game's own rule.
+   */
+  readonly reinforcedHex?: ReinforcedHexRecord;
 }
 
 /** Detached copy, so rendering/control-surface work never mutates caller data. */
@@ -690,6 +701,29 @@ export class GymHexWar extends Phaser.Scene {
   }
 
   /**
+   * Every drawn **incoming** (green) attack arrow — the green siblings of
+   * {@link getMapArrows}' resolved arrows, read straight from the shared
+   * renderer (no gym-local rule). Sibling seam to the game's
+   * `HexMapScene.getIncomingArrows()`, so a caller can pin parity
+   * (parent AH-0MXCHSUB60010V8J, AH-0MXCJEVRJ0049KFB).
+   */
+  getMapIncomingArrows(): readonly HexMapArrow[] {
+    return (this.view?.arrows ?? []).filter(
+      (arrow) => arrow.kind === 'incoming',
+    );
+  }
+
+  /** The read-only render's hover tooltip text (same shared renderer as the game). */
+  getTooltipText(): string {
+    return this.view?.getTooltipText() ?? '';
+  }
+
+  /** Whether the read-only render's arrow hover tooltip is showing. */
+  isTooltipVisible(): boolean {
+    return this.view?.isTooltipVisible() ?? false;
+  }
+
+  /**
    * The defence report model the integrated view is built from: the **shipped**
    * frontier tick's record over this payload, read through the shipped report
    * model. The model's `attackDetails` rows are what the left panel renders.
@@ -700,6 +734,17 @@ export class GymHexWar extends Phaser.Scene {
       this.record ?? this.shippedTickRecord(),
       { assault: this.assault },
     );
+  }
+
+  /**
+   * The failed-attack reinforcement announcement the current view carries
+   * (`HEX REINFORCED: <hex> AGG <from> → <to>`), or `null` when no transfer
+   * fired (AH-0MXCHFD8W008IS7A). Read from the shipped tick record's own
+   * `reinforcedHex` through the shared map model, so the gym and the game draw
+   * the same line from the same figures.
+   */
+  getReinforcedLine(): string | null {
+    return this.view?.model.reinforcedLine ?? null;
   }
 
   /**
@@ -1002,6 +1047,9 @@ export class GymHexWar extends Phaser.Scene {
         ...(applied.weakenedHex === undefined
           ? {}
           : { weakenedHex: applied.weakenedHex }),
+        ...(applied.reinforcedHex === undefined
+          ? {}
+          : { reinforcedHex: applied.reinforcedHex }),
       });
     }
 

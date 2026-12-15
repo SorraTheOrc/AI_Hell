@@ -300,3 +300,71 @@ describe('resolveStarterWeaponId — per-war record with legacy fallback (AH-0MW
     ).toBe(STARTER_WEAPON_ID);
   });
 });
+
+/**
+ * Legacy-save resolve — a usable, owned id for old saves
+ * (AH-0MXBCEW870030EKT, parent AH-0MXB0RDN4003B82B AC4 — unchanged-behaviour
+ * guards).
+ *
+ * Removing the fresh-war free starter keeps `resolveStarterWeaponId` as the
+ * legacy read: an old save must still resolve to a weapon it actually owns, so
+ * the fleet is never left without a fieldable starter. These are plain `it`s
+ * because the promise holds before *and* after the change; a resolve that
+ * re-rolled the seed or named an unowned id fails them.
+ *
+ * The existing `resolveStarterWeaponId` block above pins the *return value* for
+ * a bare hangar; these pin the preservation property for a genuine old save —
+ * the resolved id is a real catalogue weapon the save owns.
+ */
+describe('resolveStarterWeaponId — old saves resolve to an owned, usable id (AH-0MXBCEW870030EKT)', () => {
+  /** Every catalogue weapon id, to assert a resolved id is fieldable. */
+  const weaponIds = new Set(
+    HANGAR_CATALOGUE.filter((item) => item.kind === 'weapon').map(
+      (item) => item.id,
+    ),
+  );
+
+  it('resolves a pre-field save to the spread it already owns (AC1/AC2)', async () => {
+    const { resolveStarterWeaponId } = await starterWeapon();
+    const legacy = hangar({
+      unlockedWeapons: ['spread', 'wave_laser'],
+      activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
+    });
+
+    const resolved = resolveStarterWeaponId(legacy, HANGAR_CATALOGUE);
+
+    expect(resolved).toBe(STARTER_WEAPON_ID);
+    // Usable and owned: the resolved id is a real catalogue weapon the save
+    // can field, so an old war is never left starter-less.
+    expect(weaponIds.has(resolved)).toBe(true);
+    expect(legacy.unlockedWeapons).toContain(resolved);
+  });
+
+  it('resolves a recorded spread starter to that same owned id (AC3)', async () => {
+    const { resolveStarterWeaponId } = await starterWeapon();
+    const legacy = hangar({
+      starterWeaponId: 'spread',
+      unlockedWeapons: ['spread'],
+    });
+
+    const resolved = resolveStarterWeaponId(legacy, HANGAR_CATALOGUE);
+
+    expect(resolved).toBe('spread');
+    expect(weaponIds.has(resolved)).toBe(true);
+    expect(legacy.unlockedWeapons).toContain(resolved);
+  });
+
+  it('resolves a recorded different ring-1 starter and keeps it owned (AC4)', async () => {
+    const { resolveStarterWeaponId } = await starterWeapon();
+    const legacy = hangar({
+      starterWeaponId: 'wave_laser',
+      unlockedWeapons: ['wave_laser'],
+    });
+
+    const resolved = resolveStarterWeaponId(legacy, HANGAR_CATALOGUE);
+
+    expect(resolved).toBe('wave_laser');
+    expect(weaponIds.has(resolved)).toBe(true);
+    expect(legacy.unlockedWeapons).toContain(resolved);
+  });
+});

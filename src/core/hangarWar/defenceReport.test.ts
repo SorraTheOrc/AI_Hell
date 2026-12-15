@@ -947,6 +947,91 @@ describe('buildDefenceReport — the weakened hex announcement (AH-0MX2J3W6Z001X
 });
 
 /**
+ * The reinforcement announcement after a failed attack (AH-0MXCHFD8W008IS7A).
+ *
+ * The shipped tick publishes the strategic transfer additively on its record
+ * (`FrontierTickRecord.reinforcedHex`), so the report builds the game's own
+ * `HEX REINFORCED: <hex> AGG <from> → <to>` line straight from those figures —
+ * no build option, no re-derivation (the `weakenedLine` precedent). A record
+ * that carries no transfer publishes no line, so a quiet tick, a win landing
+ * and a tick with no eligible receiver stay byte-identical to today.
+ */
+describe('buildDefenceReport — the reinforced hex announcement (AH-0MXCHFD8W008IS7A)', () => {
+  it("announces the reinforcement from the record's own figures", () => {
+    const model = buildDefenceReport(
+      makePayload(),
+      makeRecord([], {
+        reinforcedHex: { hexId: 'hex-frontier', from: 4, to: 5 },
+      }),
+    );
+
+    expect(model.reinforcedLine).toBe(
+      'HEX REINFORCED: hex-frontier AGG 4 → 5',
+    );
+  });
+
+  it('carries no line when the record reinforced nothing', () => {
+    const model = buildDefenceReport(makePayload(), makeRecord([]));
+    expect(model.reinforcedLine).toBeNull();
+  });
+
+  it('copies the record figures instead of re-deriving them from the payload', () => {
+    // The payload's aggression is deliberately different from the record's, so
+    // a line built from the ring instead of the record would fail loudly.
+    const model = buildDefenceReport(
+      makePayload({
+        ring: {
+          ringIndex: 1,
+          hexes: [
+            hex('hex-held', 1, 0, { held: true, aggression: 0 }),
+            hex('hex-frontier', 0, 1, { aggression: 2 }),
+          ],
+        },
+      }),
+      makeRecord([], {
+        reinforcedHex: { hexId: 'hex-frontier', from: 8, to: 9 },
+      }),
+    );
+
+    expect(model.reinforcedLine).toBe(
+      'HEX REINFORCED: hex-frontier AGG 8 → 9',
+    );
+  });
+
+  it('sits beside the weakened line on the same failed sortie', () => {
+    const model = buildDefenceReport(
+      makePayload(),
+      makeRecord([], {
+        weakenedHex: {
+          hexId: 'hex-held',
+          attackTimeAggression: 3,
+          aggression: 2,
+        },
+        reinforcedHex: { hexId: 'hex-frontier', from: 4, to: 5 },
+      }),
+    );
+
+    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-held AGG 3 → 2');
+    expect(model.reinforcedLine).toBe(
+      'HEX REINFORCED: hex-frontier AGG 4 → 5',
+    );
+  });
+
+  it('normalises hostile record figures to non-negative integers', () => {
+    const model = buildDefenceReport(
+      makePayload(),
+      makeRecord([], {
+        reinforcedHex: { hexId: 'hex-frontier', from: 5.9, to: -1 },
+      }),
+    );
+
+    expect(model.reinforcedLine).toBe(
+      'HEX REINFORCED: hex-frontier AGG 5 → 0',
+    );
+  });
+});
+
+/**
  * The defusal announcement after a winning counter-push
  * (AH-0MWR34Q6R002JZPP, parent AH-0MWL7P5T50030229).
  *

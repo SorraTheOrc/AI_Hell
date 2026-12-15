@@ -28,25 +28,22 @@
  * dispatches to `_damageBoss` instead of `_damageMiniBoss`), so the boss AOE
  * case is covered explicitly as well — the deliverables ask for it.
  *
+ * ## Scope
+ *
+ * The rule applies to **every enemy in the hex** — multi-hit elites, the
+ * mini-boss and the final boss, **and one-hit chaff** (`health` = 1) and
+ * **force-fielded** enemies (AH-0MXB0M3JA008X1X2, superseding the chaff scope
+ * guard of AH-0MWL5376H001WJFZ Q2). A resisted chaff therefore needs two
+ * connected shots to kill and a resisted force field twice as many hits to
+ * strip; an effective weapon is still capped by the one-hit hull, so it kills
+ * chaff on its first shot exactly as before.
+ *
  * ## Red-before / green-after
  *
- * Every behavioural case below is authored red against pre-change HEAD (the
- * charge is not wired anywhere yet, so every weapon deals exactly one hit
- * point per connected hit) and is wrapped in Vitest's `it.fails` — the repo's
- * red-first convention (see `src/vfx/orbitalStrike.test.ts`). The
- * implementation item (AH-0MWL88REU009MO5G) **flips every `it.fails` back to a
- * plain `it`** once the charge lands; a leftover `it.fails` then fails the
- * suite, so this is a real target rather than a permanent exemption.
- *
- * Two cases are **scope guards** rather than red-first claims:
- *
- * - **chaff** (`health` = 1) must take exactly today's damage under every
- *   verdict — a plain `it` because it is already correct on HEAD by
- *   construction (there is no charge to over-apply) and must stay green after
- *   the charge lands;
- * - the **determinism** replay must stay identical. Its resisted-rate
- *   assertion is red now, so the case is `it.fails`; the replay equality is
- *   the guard.
+ * Historically every behavioural case below was authored red against
+ * pre-change HEAD and wrapped in Vitest's `it.fails`; the implementation item
+ * (AH-0MWL88REU009MO5G) flipped them back to plain `it` tests when the charge
+ * landed, so a re-introduced `it.fails` fails the suite.
  *
  * ## How the observable is read
  *
@@ -106,12 +103,19 @@ type WeaponCarrier = { weaponId?: string };
 class ChargeTarget extends BaseEnemy {
   hits = 0;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, health = 40) {
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    health = 40,
+    options: { forceFieldHits?: number } = {},
+  ) {
     const config: BaseEnemyConfig = {
       formationOffset: OFFSET,
       size: 16,
       color: 0x00ff00,
       health,
+      forceFieldHits: options.forceFieldHits,
     };
     super(scene, x, y, config);
   }
@@ -261,14 +265,15 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
     return scene;
   }
 
-  /** Injects a multi-hit regular target into the scene's live enemy list. */
+  /** Injects a regular target into the scene's live enemy list. */
   function addTarget(
     scene: PlayScene,
     x: number,
     y: number,
     health = 40,
+    options: { forceFieldHits?: number } = {},
   ): ChargeTarget {
-    const target = new ChargeTarget(scene, x, y, health);
+    const target = new ChargeTarget(scene, x, y, health, options);
     (scene as unknown as SceneSeams).spawned.push({
       entity: target,
       enemyKey: 'charge-target',
@@ -573,25 +578,96 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
   );
 
   // ──────────────────────────────────────────────────────────────────
-  // Q2 scope guard — chaff is untouched by the charge
+  // Every enemy in the hex honours the rule (AH-0MXB0M3JA008X1X2)
   // ──────────────────────────────────────────────────────────────────
 
   it(
-    'scope guard — chaff (health = 1) dies in exactly one shot under every verdict',
+    'all enemies — ordinary bullet: resisted chaff survives the first shot and dies on the second',
     async () => {
-      for (const [hexId, weaponId] of [
-        [HEXES.bulletEffective, 'ricochet'],
-        [HEXES.bulletNeutral, 'spread'],
-        [HEXES.bulletResisted, 'cannon'],
-      ] as const) {
+      const scene = await bootIsolated(HEXES.bulletResisted);
+      const chaff = addTarget(scene, 200, 200, 1);
+      fireBullet(scene, chaff.x, chaff.y, 'cannon');
+      // A resisted one-hit chaff is shrugged off: the ledger pays one hit
+      // point per two connected shots, so the first shot lands nothing.
+      expect(chaff.hits).toBe(0);
+      expect(chaff.alive).toBe(true);
+      fireBullet(scene, chaff.x, chaff.y, 'cannon');
+      expect(chaff.hits).toBe(1);
+      expect(chaff.alive).toBe(false);
+    },
+  );
+
+  it(
+    'all enemies — ordinary bullet: effective and neutral chaff still die on the first shot',
+    async () => {
+      const effective = await bootIsolated(HEXES.bulletEffective);
+      const effectiveChaff = addTarget(effective, 200, 200, 1);
+      fireBullet(effective, effectiveChaff.x, effectiveChaff.y, 'ricochet');
+      // Double damage is capped by the one-hit hull, so the kill is unchanged.
+      expect(effectiveChaff.hits).toBe(1);
+      expect(effectiveChaff.alive).toBe(false);
+
+      const neutral = await bootIsolated(HEXES.bulletNeutral);
+      const neutralChaff = addTarget(neutral, 200, 200, 1);
+      fireBullet(neutral, neutralChaff.x, neutralChaff.y, 'spread');
+      expect(neutralChaff.hits).toBe(1);
+      expect(neutralChaff.alive).toBe(false);
+    },
+  );
+
+  it(
+    'all enemies — AOE: resisted chaff survives one detonation and dies on the second',
+    async () => {
+      const resisted = await bootIsolated(HEXES.aoeResisted);
+      const resistedChaff = addTarget(resisted, 200, 200, 1);
+      detonateAoe(resisted, resistedChaff.x, resistedChaff.y, 'mortar');
+      expect(resistedChaff.hits).toBe(0);
+      expect(resistedChaff.alive).toBe(true);
+      detonateAoe(resisted, resistedChaff.x, resistedChaff.y, 'mortar');
+      expect(resistedChaff.hits).toBe(1);
+      expect(resistedChaff.alive).toBe(false);
+
+      const effective = await bootIsolated(HEXES.aoeEffective);
+      const effectiveChaff = addTarget(effective, 200, 200, 1);
+      detonateAoe(effective, effectiveChaff.x, effectiveChaff.y, 'nova');
+      expect(effectiveChaff.hits).toBe(1);
+      expect(effectiveChaff.alive).toBe(false);
+    },
+  );
+
+  it(
+    'all enemies — a force-fielded enemy charges its field hits on the same terms as its hull',
+    async () => {
+      const fieldHits = 3;
+
+      /** Fires `weaponId` at a force-fielded 1-HP enemy until it dies. */
+      const shotsToKill = async (
+        hexId: string,
+        weaponId: WeaponId,
+      ): Promise<number> => {
         const scene = await bootIsolated(hexId);
-        const chaff = addTarget(scene, 200, 200, 1);
-        fireBullet(scene, chaff.x, chaff.y, weaponId);
-        // A resisted chaff must still die on its first shot: the charge only
-        // applies to multi-hit hulls (the Q2 scope guard).
-        expect(chaff.hits).toBe(1);
-        expect(chaff.alive).toBe(false);
-      }
+        const target = addTarget(scene, 200, 200, 1, {
+          forceFieldHits: fieldHits,
+        });
+        expect(target.forceFieldHits).toBe(fieldHits);
+        let shots = 0;
+        for (let guard = 0; guard < 20 && target.alive; guard += 1) {
+          fireBullet(scene, target.x, target.y, weaponId);
+          shots += 1;
+        }
+        return shots;
+      };
+
+      // The charge is applied to each `takeDamage()` the shot pays, so it
+      // strips the barrier exactly as it damages the hull: effective halves
+      // the shots, neutral keeps today's count and resisted doubles it.
+      expect(await shotsToKill(HEXES.bulletEffective, 'ricochet')).toBe(2);
+      expect(await shotsToKill(HEXES.bulletNeutral, 'spread')).toBe(
+        fieldHits + 1,
+      );
+      expect(await shotsToKill(HEXES.bulletResisted, 'cannon')).toBe(
+        (fieldHits + 1) * 2,
+      );
     },
   );
 

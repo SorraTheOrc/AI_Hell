@@ -31,6 +31,7 @@ import {
   DEFAULT_STARTING_WEAPON_ID,
   DEFAULT_RING_INDEX,
   createDefaultPayload,
+  parseHangarWarPayload,
 } from './hangarWarStore';
 import * as hangarEconomyModule from './hangarEconomy';
 import type { DeployedShip, HangarState, SavedShipBuild } from './types';
@@ -49,8 +50,10 @@ import {
   defenderRatingFromUpgrades,
   defenderStatBuckets,
   deriveDefenderRating,
+  canEquipWeapon,
   equipHull,
   equipLoadout,
+  equipPrice,
   evolutionEligibility,
   findHangarEntry,
   hangarPermanentLevels,
@@ -93,7 +96,7 @@ import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
 import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
-import { drawStarterWeaponId } from './starterWeapon';
+import { resolveStarterWeaponId } from './starterWeapon';
 
 /** The minimal fleet every hangar starts from, with optional overrides. */
 function hangarWith(overrides: Partial<HangarState> = {}): HangarState {
@@ -234,13 +237,9 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
         // The basic kit is owned from the first deployment, never bought.
         expect(item.price).toEqual({ minerals: 0, cores: 0 });
       } else if (isPurchasableEntry(item)) {
-        if (item.id === STARTER_WEAPON_ID) {
-          // The legacy free starter is a zero-price purchasable ring-1 weapon
-          // (parent AH-0MWW69GDL002OQV6); every other purchasable entry costs.
-          expect(item.price).toEqual({ minerals: 0, cores: 0 });
-        } else {
-          expect(purchaseWeight(item.price)).toBeGreaterThan(0);
-        }
+        // No purchasable weapon is free any more (AH-0MXBCFMZE008TDVZ): the
+        // former zero-price `spread` starter now costs like its siblings.
+        expect(purchaseWeight(item.price)).toBeGreaterThan(0);
       } else {
         // A grant-only entry is a resolution target, never sold (`hull-4`
         // posture): the gate is the sentinel, so it has no purchase path.
@@ -353,18 +352,25 @@ describe('purchase rules — canBuy and buy', () => {
     expect(second.hangar.unlockedHulls).toEqual([DEFAULT_HULL_ID, 'hull-2']);
   });
 
-  it('treats the starter kit as owned by definition', () => {
-    // Even a save that lost the starter ids cannot buy them back.
+  it('treats only the basic hull as owned by definition', () => {
+    // Even a save that lost the basic hull cannot buy it back.
     const hangar = hangarWith({ unlockedWeapons: [], unlockedHulls: [] });
 
-    expect(canBuy(hangar, entry(STARTER_WEAPON_ID), { ringIndex: 1 })).toMatchObject({
-      ok: false,
-      reason: 'owned',
-    });
     expect(canBuy(hangar, entry(STARTER_HULL_ID), { ringIndex: 1 })).toMatchObject({
       ok: false,
       reason: 'owned',
     });
+    // No weapon is free any more (AH-0MXBCFMZE008TDVZ): the legacy `spread`
+    // starter is an ordinary purchasable plan, not owned by definition.
+    expect(ownsEntry(hangar, entry(STARTER_WEAPON_ID))).toBe(false);
+    const funded = hangarWith({
+      unlockedWeapons: [],
+      bankedMinerals: 100,
+      bankedCores: 1,
+    });
+    expect(canBuy(funded, entry(STARTER_WEAPON_ID), { ringIndex: 1 }).ok).toBe(
+      true,
+    );
   });
 
   it('gates an entry until the ring that grants it is reached', () => {
@@ -435,19 +441,19 @@ describe('active loadout resolution — owned entries only', () => {
     });
   });
 
-  it('starts a fresh payload with its seed-drawn starter auto-equipped', () => {
-    // Parent AH-0MWW69GDL002OQV6 supersedes the empty-loadout default for a
-    // **fresh** war: the seed draws the starter, it is owned, and the initial
-    // loadout carries it so the very first deployment flies it. The empty
-    // loadout remains legal for a legacy save and after a battle reset.
+  it('starts a fresh payload with no auto-equipped slot weapon (cannon only)', () => {
+    // AH-0MXBCFE36007SV9C supersedes the free-starter grant (parent
+    // AH-0MWW69GDL002OQV6): a fresh war owns no catalogue weapon and
+    // auto-equips nothing, so the very first deployment flies only the
+    // always-mounted `cannon`. The empty loadout remains legal for a legacy
+    // save and after a battle reset.
     const payload = createDefaultPayload(7);
     const hangar = payload.hangar;
-    const starterId = drawStarterWeaponId(payload.seed);
 
-    expect(hangar.starterWeaponId).toBe(starterId);
-    expect(hangar.unlockedWeapons).toEqual([starterId]);
+    expect(hangar.starterWeaponId).toBeUndefined();
+    expect(hangar.unlockedWeapons).toEqual([]);
     expect(resolveActiveLoadout(hangar)).toEqual({
-      startingWeapons: [starterId],
+      startingWeapons: [],
       modifiers: [],
       powerUps: [],
     });
@@ -536,9 +542,11 @@ describe('cheapestUsefulUnlock — the attract bot never stalls', () => {
     });
 
     // With `hardened_plating` owned, the next cheapest ring-1 useful unlock is
-    // the `dual` weapon (100/1 = weight 200) — the price ladder's entry tier
-    // (AH-0MWWMIKCA0068VOT), lighter than `wave_laser` (220).
-    expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 })?.id).toBe('dual');
+    // the entry-tier `spread` (100/1 = weight 200), which precedes `dual`
+    // (also 200) in catalogue order — the price ladder's entry tier
+    // (AH-0MWWMIKCA0068VOT). Since AH-0MXBCFMZE008TDVZ spread is no longer free,
+    // so it is a genuine bot choice and the earliest of the tied rows wins.
+    expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 })?.id).toBe('spread');
     // A ring-1-only fleet cannot see the ring-2 grant.
     const gatedOnly = [gatedWeapon(2)];
     expect(cheapestUsefulUnlock(hangar, { ringIndex: 1 }, gatedOnly)).toBeNull();
@@ -1563,7 +1571,13 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
   it('prices the first purchase of an unupgraded kind from the base the run already flies (AC2)', () => {
     const costToUpgrade = pendingUpgradeRuleContract.costToUpgrade;
     expect(costToUpgrade).toBeDefined();
-    const hangar = hangarWith({ ...RICH });
+    // `spread` is a normal plan since AH-0MXBCFMZE008TDVZ; the fleet owns it
+    // here (a legacy save), which is what the upgrade rule requires.
+    const hangar = hangarWith({
+      ...RICH,
+      unlockedWeapons: ['spread'],
+      ownedPlans: { weapons: ['spread'], powerUps: [] },
+    });
 
     // No bought row still deploys and captures at base level 1, so the first
     // priced step must be *above* it — the curve's base step, never a free
@@ -1586,7 +1600,12 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     expect(costToUpgrade).toBeDefined();
     expect(buyUpgrade).toBeDefined();
     const ceiling = pendingUpgradeRuleContract.MAX_PERMANENT_LEVEL!;
-    const hangar = hangarWith({ ...RICH });
+    // Owned spread plan (a legacy save), so the upgrade rule can price a step.
+    const hangar = hangarWith({
+      ...RICH,
+      unlockedWeapons: ['spread'],
+      ownedPlans: { weapons: ['spread'], powerUps: [] },
+    });
 
     // The first purchase records base + 1, so the deployment's grant (one per
     // recorded level) rises by exactly one above the unupgraded base.
@@ -1747,7 +1766,11 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     // Every part is already owned, so the build needs only the captured level
     // top-ups. The planner's shortfall must be minerals-only: cores are
     // required only for the build's first-acquisition purchases.
-    const hangar = hangarWith({ bankedMinerals: 0, bankedCores: 0 });
+    const hangar = hangarWith({
+      bankedMinerals: 0,
+      bankedCores: 0,
+      unlockedWeapons: [DEFAULT_STARTING_WEAPON_ID],
+    });
     const build: SavedShipBuild = {
       id: 'top-up-only',
       name: 'Top-up only',
@@ -2424,7 +2447,7 @@ describe('buy — equipOnPurchase (AH-0MWL5PAP2001XYYF)', () => {
       ['gated', richHangar()],
       ['unaffordable', richHangar({ bankedMinerals: 0, bankedCores: 0 })],
     ];
-    const ids = ['spread', 'hull-3', 'hull-2'];
+    const ids = ['hull-1', 'hull-3', 'hull-2'];
 
     cases.forEach(([reason, hangar], index) => {
       const before = JSON.parse(JSON.stringify(hangar)) as HangarState;
@@ -2634,20 +2657,18 @@ describe('power-up ownership — purchase and ownership (AH-0MWKT12BT001106T)', 
 });
 
 /**
- * Randomised starter weapon — ownership / no soft-lock pin
- * (AH-0MWWM4YSH00078CI, **TEST-FIRST**).
+ * Legacy starter weapon — ownership comes from migration, not a predicate
+ * special case (superseded contract: AH-0MWWM4YSH00078CI, AH-0MWWM4ZQE0069NB5
+ * are superseded by AH-0MXBCFMZE008TDVZ).
  *
- * The war's starter is owned **by id**, not by the catalogue's retired
- * `starter: true` flag, so a corrupt save that dropped it from
- * `unlockedWeapons` can never leave the fleet without its free weapon. This
- * pins the rule the sibling implementation item
- * **AH-0MWWM4ZQE0069NB5** adds to `ownsEntry` (via
- * `resolveStarterWeaponId`); `it.fails` keeps the suite green on pre-change
- * HEAD, where only `entry.starter` entries count as owned, and the
- * implementation item flips it back to a plain `it`.
+ * `ownsEntry` no longer reads `resolveStarterWeaponId` (this item's AC5): it
+ * checks the `starter` flag and the owned set only. A legacy save that recorded
+ * a starter is kept whole by the **store migration**, which materialises the
+ * recorded id into `unlockedWeapons`; a raw/unmigrated corrupt hangar is no
+ * longer granted a weapon it does not own.
  */
-describe('ownsEntry — the war starter is always owned (test-first contract)', () => {
-  it('owns the recorded per-war starter even when a corrupt save dropped it from unlockedWeapons', () => {
+describe('ownsEntry — legacy starter ownership is a migration guarantee', () => {
+  it('owns the recorded per-war starter once the save has migrated', () => {
     const hangar: HangarState & { starterWeaponId?: string } = {
       bankedMinerals: 0,
       bankedCores: 0,
@@ -2663,10 +2684,25 @@ describe('ownsEntry — the war starter is always owned (test-first contract)', 
     const waveLaser = findHangarEntry('wave_laser');
     expect(waveLaser).not.toBeNull();
     // `wave_laser` is a purchasable ring-1 weapon with `starter: false`, so
-    // only the per-war starter rule can make it owned here.
+    // only the owned set can make it owned here.
     expect(waveLaser!.starter).toBe(false);
 
-    expect(ownsEntry(hangar, waveLaser!)).toBe(true);
+    // The raw, unmigrated hangar grants nothing by id (AC5).
+    expect(ownsEntry(hangar, waveLaser!)).toBe(false);
+
+    // Migration materialises the recorded starter into the owned set, so the
+    // legacy save keeps it end-to-end without a predicate special case.
+    const parsed = parseHangarWarPayload({
+      version: 1,
+      seed: 0,
+      hangar,
+      ring: { ringIndex: 1, hexes: [] },
+      pendingAttacks: [],
+      bestScore: 0,
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed!.hangar.unlockedWeapons).toContain('wave_laser');
+    expect(ownsEntry(parsed!.hangar, waveLaser!)).toBe(true);
   });
 });
 
@@ -2978,5 +3014,252 @@ describe('weapon evolutions are a purchasable unlock (AH-0MX4WTJVP009TPT5)', () 
         weights.reduce((sum, value) => sum + value, 0),
       );
     }
+  });
+});
+
+/**
+ * Spread is priced and gated like every other catalogue weapon
+ * (AH-0MXBCENKY0086ZDE, TEST-FIRST — parent AH-0MXB0RDN4003B82B AC2).
+ *
+ * The request supersedes the free-slot-weapon rule: `spread` must be bought as
+ * a plan before it can be fitted or upgraded, its per-sortie fit costs the
+ * shared 50 % of the plan price, and a fresh war owns **neither** its plan nor
+ * its build. Only the always-mounted `cannon` is free.
+ *
+ * Flipped green by AH-0MXBCFMZE008TDVZ: pre-change HEAD resolved `spread` as
+ * the legacy free starter inside `ownsEntry` / `ownsPlan`, so it read as owned
+ * at zero price and could never be bought. The pins were committed as
+ * `it.fails` red-first cases; the implementation removed the special cases and
+ * they are plain `it`s now. The sibling tests that already held (upgrade
+ * pricing parity, the positive purchase control) keep holding.
+ *
+ * AC3 note: a player who has **not** bought the plan is refused the purchase
+ * only by the ordinary `unaffordable` rule when they are broke — never by a
+ * phantom `owned`. With salvage banked, the plan is genuinely buyable; pinning
+ * `owned` here instead would make the plan unbuyable, contradicting AC1's
+ * "require the player to buy its plan".
+ */
+describe('spread is priced and gated normally (AH-0MXBCENKY0086ZDE)', () => {
+  const RICH = { bankedMinerals: 1_000, bankedCores: 100 };
+  const CONTEXT: HangarPurchaseContext = { ringIndex: 1 };
+
+  /** A spread plan the fleet has bought, with its first build owned but unfitted. */
+  function spreadPlanOwned(): HangarState {
+    return hangarWith({
+      ...RICH,
+      ownedPlans: { weapons: ['spread'], powerUps: [] },
+      unlockedWeapons: ['spread'],
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    });
+  }
+
+  it('charges 50 minerals to fit spread — 50 % of its plan price (AC5)', () => {
+    const spread = entry('spread');
+    expect(spread.kind).toBe('weapon');
+    // The shared rule: floor(plan minerals / 2), no cores.
+    expect(equipPrice(spread)).toEqual({ minerals: 50, cores: 0 });
+
+    const check = canEquipWeapon(spreadPlanOwned(), spread, CONTEXT);
+    expect(check).toMatchObject({
+      ok: true,
+      reason: null,
+      price: { minerals: 50, cores: 0 },
+      shortfall: { minerals: 0, cores: 0 },
+    });
+  });
+
+  it('refuses to fit an unowned spread plan (AC4)', () => {
+    const check = canEquipWeapon(
+      hangarWith({ ...RICH }),
+      entry('spread'),
+      CONTEXT,
+    );
+    expect(check.ok).toBe(false);
+    expect(check.reason).toBe('unowned');
+    // An unowned fit spends nothing and prices nothing.
+    expect(check.price).toEqual({ minerals: 0, cores: 0 });
+  });
+
+  it('refuses to upgrade spread until its plan is bought (AC6)', () => {
+    const check = costToUpgrade(
+      hangarWith({ ...RICH }),
+      'spread',
+      levelsOf(),
+      CONTEXT,
+    );
+    expect(check).toMatchObject({ ok: false, reason: 'unowned' });
+    expect(check.price).toEqual({ minerals: 0, cores: 0 });
+  });
+
+  it('prices an owned spread upgrade exactly like a sibling ring-1 weapon (AC6)', () => {
+    // Upgrade pricing is level-based, never plan-price-based: an owned spread
+    // and its ring-1 sibling `dual` must price the same next level.
+    const hangar = hangarWith({
+      ...RICH,
+      ownedPlans: { weapons: ['spread', 'dual'], powerUps: [] },
+      unlockedWeapons: ['spread', 'dual'],
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+    });
+    const levels = levelsOf();
+
+    const spread = costToUpgrade(hangar, 'spread', levels, CONTEXT);
+    const sibling = costToUpgrade(hangar, 'dual', levels, CONTEXT);
+
+    expect(spread.ok).toBe(true);
+    expect(sibling.ok).toBe(true);
+    expect(spread.price).toEqual(sibling.price);
+    // The upgrade step stays minerals-only.
+    expect(spread.price.cores).toBe(0);
+  });
+
+  it('refuses the unbought spread plan as unaffordable, never as owned (AC3)', () => {
+    // The literal AC3 case: a player who has not bought the plan cannot buy it
+    // yet. The refusal must be the ordinary affordability rule — a phantom
+    // `owned` would make the plan permanently unbuyable.
+    const broke = hangarWith(); // fresh war: 0 minerals / 0 cores
+    const check = canBuy(broke, entry('spread'), CONTEXT);
+    expect(check.ok).toBe(false);
+    expect(check.reason).toBe('unaffordable');
+  });
+
+  it('sells the unbought spread plan for its authored price once affordable (AC1/AC3)', () => {
+    const check = canBuy(hangarWith({ ...RICH }), entry('spread'), CONTEXT);
+    expect(check.ok).toBe(true);
+    expect(check.reason).not.toBe('owned');
+    expect(check.shortfall).toEqual({ minerals: 0, cores: 0 });
+  });
+
+  it('reports spread unowned until the plan is bought, owned after (AC7)', () => {
+    const spread = entry('spread');
+    const fresh = hangarWith();
+    expect(ownsEntry(fresh, spread)).toBe(false);
+    expect(ownsPlan(fresh, 'spread')).toBe(false);
+
+    // Positive control through the real purchase path: the plan becomes
+    // permanently owned and both predicates then agree.
+    const bought = buy(hangarWith({ ...RICH }), spread, CONTEXT);
+    expect(bought.ok).toBe(true);
+    expect(bought.hangar.ownedPlans?.weapons).toContain('spread');
+    expect(bought.hangar.unlockedWeapons).toContain('spread');
+    expect(ownsEntry(bought.hangar, spread)).toBe(true);
+    expect(ownsPlan(bought.hangar, 'spread')).toBe(true);
+  });
+
+  it('gates the whole buy → fit → upgrade path behind the plan (AC1/AC4/AC6)', () => {
+    const spread = entry('spread');
+    const bought = buy(hangarWith({ ...RICH }), spread, CONTEXT);
+    expect(bought.ok).toBe(true);
+
+    const equip = canEquipWeapon(bought.hangar, spread, CONTEXT);
+    expect(equip).toMatchObject({
+      ok: true,
+      price: { minerals: 50, cores: 0 },
+    });
+
+    const upgrade = costToUpgrade(bought.hangar, 'spread', levelsOf(), CONTEXT);
+    expect(upgrade.ok).toBe(true);
+  });
+});
+
+/**
+ * Legacy starter ownership survives the free-starter removal
+ * (AH-0MXBCEW870030EKT, parent AH-0MXB0RDN4003B82B AC4 — unchanged-behaviour
+ * guards).
+ *
+ * A save that already had a starter keeps it: migration materialises a
+ * recorded `hangar.starterWeaponId` into the owned set (AH-0MXBCFMZE008TDVZ),
+ * so the special-case-free ownership predicates (`ownsEntry` / `ownsPlan`) keep
+ * reading it as owned. Only a *fresh* war loses the free slot weapon (the
+ * sibling pin AH-0MXBCENKY0086ZDE). These are plain `it`s because the promise
+ * holds before *and* after the change; an implementation that stripped a
+ * legacy starter fails them.
+ */
+describe('legacy starter ownership is preserved (AH-0MXBCEW870030EKT)', () => {
+  /**
+   * A clean legacy hangar base.
+   *
+   * Built from scratch rather than `hangarWith` so a fixture never inherits the
+   * *current* fresh-war shape (pre-change the shared base records a drawn
+   * starter; post-change it does not), which would blur what “legacy” means
+   * across the change this suite guards.
+   */
+  function legacyHangar(overrides: Partial<HangarState> = {}): HangarState {
+    return {
+      bankedMinerals: 120,
+      bankedCores: 2,
+      unlockedHulls: ['hull-1'],
+      unlockedWeapons: [],
+      ownedModifiers: [],
+      activeHull: 'hull-1',
+      activeLoadout: { startingWeapons: [], modifiers: [] },
+      ...overrides,
+    };
+  }
+
+  /** Runs a legacy hangar through the store migration, as a real load would. */
+  function migrate(hangar: HangarState): HangarState {
+    const parsed = parseHangarWarPayload({
+      version: 1,
+      seed: 0,
+      hangar,
+      ring: { ringIndex: 1, hexes: [] },
+      pendingAttacks: [],
+      bestScore: 0,
+    });
+    if (parsed === null) throw new Error('legacy payload failed to parse');
+    return parsed.hangar;
+  }
+
+  it('keeps a pre-field save’s spread owned by both predicates (AC2/AC5)', () => {
+    const legacy = legacyHangar({
+      unlockedWeapons: ['spread', 'wave_laser'],
+      activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
+    });
+
+    expect(ownsEntry(legacy, entry('spread'))).toBe(true);
+    expect(ownsPlan(legacy, 'spread')).toBe(true);
+
+    // AC1: the legacy resolve names an id the fleet actually owns.
+    const resolved = resolveStarterWeaponId(legacy);
+    expect(ownsEntry(legacy, entry(resolved))).toBe(true);
+    expect(ownsPlan(legacy, resolved)).toBe(true);
+  });
+
+  it('keeps a recorded spread starter owned after migration (AC3/AC5)', () => {
+    // An old/corrupt save: the recorded starter is missing from
+    // `unlockedWeapons`; migration materialises it, so ownership no longer
+    // needs a free-starter special case in the predicates.
+    const migrated = migrate(
+      legacyHangar({
+        starterWeaponId: 'spread',
+        unlockedWeapons: [],
+      }),
+    );
+
+    expect(migrated.unlockedWeapons).toContain('spread');
+    expect(ownsEntry(migrated, entry('spread'))).toBe(true);
+    expect(ownsPlan(migrated, 'spread')).toBe(true);
+  });
+
+  it('keeps a recorded non-spread ring-1 starter owned and does not blanket-grant spread (AC4/AC5)', () => {
+    const migrated = migrate(
+      legacyHangar({
+        starterWeaponId: 'wave_laser',
+        unlockedWeapons: [],
+      }),
+    );
+
+    // The recorded id — and only it — is materialised by migration.
+    expect(migrated.unlockedWeapons).toEqual(['wave_laser']);
+    expect(ownsPlan(migrated, 'wave_laser')).toBe(true);
+    const resolved = resolveStarterWeaponId(migrated);
+    expect(resolved).toBe('wave_laser');
+    expect(ownsEntry(migrated, entry(resolved))).toBe(true);
+    expect(ownsPlan(migrated, resolved)).toBe(true);
+
+    // Free ownership follows the recorded starter, never a blanket free
+    // `spread`: a save that recorded `wave_laser` owns only that starter.
+    expect(ownsEntry(migrated, entry('spread'))).toBe(false);
+    expect(ownsPlan(migrated, 'spread')).toBe(false);
   });
 });

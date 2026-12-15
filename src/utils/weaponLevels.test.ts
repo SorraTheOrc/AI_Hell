@@ -43,6 +43,7 @@ import {
   resolveWeaponPattern,
   straightEuclidean,
   summariseWeaponLevelChange,
+  weaponLevelChangeCopy,
   weaponPatternDesiredOnsetsPerBeat,
   type WeaponLevelStats,
   type WeaponUpgradeVariable,
@@ -54,7 +55,14 @@ import {
   OPTIONS_MAX_PODS,
   type WeaponId,
 } from './weapons';
-import { beatPeriodMs, beatSubdivisionMs, createBeatClock, isOnGrid } from './beat';
+import {
+  DEFAULT_BPM,
+  SIXTEENTH_NOTE_SUBDIVISIONS,
+  beatPeriodMs,
+  beatSubdivisionMs,
+  createBeatClock,
+  isOnGrid,
+} from './beat';
 import { WEAPON_STRENGTH_BUDGET, weaponStrength } from './weaponStrength';
 import { GAME_WIDTH } from '../core/constants';
 
@@ -174,6 +182,156 @@ describe('upgrade variable catalogue (AC2)', () => {
 
   test('re-exports the base weapon catalogue', () => {
     expect(BASE_WEAPON_DEFINITIONS).toBe(WEAPON_CATALOGUE);
+  });
+
+  test('the fireRate copy names beats, not fire rate (AH-0MXHFLEH6000X3G3)', () => {
+    const spec = WEAPON_UPGRADE_SPECS.fireRate;
+    // Copy only: the player reads beats, while the internal identifier and
+    // the curve it drives are deliberately unchanged (Q3 answer A).
+    expect(spec.label).toBe('Beats');
+    expect(spec.description).toBe(
+      "Adds beats to the weapon's firing pattern.",
+    );
+    expect(spec.variable).toBe('fireRate');
+    expect(spec.curve).toBe('exponential-saturation');
+    expect(spec.base).toBe(1);
+    expect(spec.cap).toBe(2.2);
+    expect(spec.k).toBe(0.12);
+    expect(spec.discrete).toBe(false);
+    expect(spec.tier).toBe('mvp');
+  });
+
+  test('the level-up change summary reads the Beats label', () => {
+    // The hold-full choice overlay and the mini-boss reward both render this
+    // summary, so the level-up copy follows the spec label rather than a
+    // second hand-written string.
+    const summary = summariseWeaponLevelChange('spread', 0, 1);
+    expect(summary).toContain('Beats');
+    expect(summary).not.toMatch(/fire rate|fires more often/i);
+  });
+
+  test('the level-up copy renders the Beats description (AH-0MXHFLEH6000X3G3 AC2)', () => {
+    // AC2: the level-up surface renders the label **and** the description,
+    // both read from the single WEAPON_UPGRADE_SPECS source. The numeric
+    // delta leads; the spec description explains it.
+    const summary = summariseWeaponLevelChange('spread', 0, 1);
+    const copy = weaponLevelChangeCopy('spread', 0, 1);
+    expect(summary).toContain('Beats');
+    expect(copy.startsWith(summary)).toBe(true);
+    expect(copy).toContain('Beats');
+    expect(copy).toContain("Adds beats to the weapon's firing pattern.");
+    expect(copy).not.toMatch(/fire rate|fires more often/i);
+  });
+
+  test('the level-up copy explains only the variables that actually changed', () => {
+    // Spread has no AoE or hitscan descriptor, so its level-up copy must not
+    // explain Area or Homing gains it cannot deliver (the same applicability
+    // rule as the numeric summary).
+    const spreadCopy = weaponLevelChangeCopy('spread', 1, 2);
+    expect(spreadCopy).toContain(WEAPON_UPGRADE_SPECS.fireRate.description);
+    expect(spreadCopy).not.toContain(
+      WEAPON_UPGRADE_SPECS.aoeRadius.description,
+    );
+    expect(spreadCopy).not.toContain(
+      WEAPON_UPGRADE_SPECS.homing.description,
+    );
+
+    // The Wave Laser's homing curve is its accuracy lever, so the homing
+    // description is part of its level-up copy.
+    const laserCopy = weaponLevelChangeCopy('wave_laser', 1, 2);
+    expect(laserCopy).toContain(WEAPON_UPGRADE_SPECS.homing.description);
+  });
+
+  test('the level-up copy is empty when nothing applicable changes', () => {
+    expect(weaponLevelChangeCopy('spread', 0, 0)).toBe('');
+  });
+
+  test('no upgrade copy still promises a higher fire rate', () => {
+    for (const variable of UPGRADE_VARIABLES) {
+      const spec = WEAPON_UPGRADE_SPECS[variable];
+      expect(`${spec.label} ${spec.description}`).not.toMatch(
+        /fire rate|fires more often/i,
+      );
+    }
+  });
+
+  test('every other variable keeps its label and description', () => {
+    // AC3: the beat rewrite touches only `fireRate`. Any other copy change
+    // must be a deliberate edit of this pin.
+    const unchanged: Record<
+      Exclude<WeaponUpgradeVariable, 'fireRate'>,
+      { label: string; description: string }
+    > = {
+      projectileCount: {
+        label: 'Projectiles',
+        description: 'Adds projectiles to every shot.',
+      },
+      spreadAngle: { label: 'Spread', description: 'Widens the shot fan.' },
+      bulletSize: {
+        label: 'Bullet size',
+        description: 'Increases bullet radius.',
+      },
+      bulletSpeed: {
+        label: 'Bullet speed',
+        description: 'Bullets travel faster.',
+      },
+      bulletLifetime: {
+        label: 'Range',
+        description: 'Bullets live longer (longer effective range).',
+      },
+      damage: {
+        label: 'Damage',
+        description: 'Each bullet deals more damage.',
+      },
+      maxHitPoints: {
+        label: 'Max Hit Points',
+        description: 'Beams deal more total damage before being consumed.',
+      },
+      bounce: {
+        label: 'Bounce',
+        description: 'Bullets bounce off walls/enemies more often.',
+      },
+      homing: {
+        label: 'Homing',
+        description: 'Bullets curve toward nearby enemies (0–1).',
+      },
+      aoeRadius: {
+        label: 'Area',
+        description: 'Increases area-of-effect radius.',
+      },
+      statusChance: {
+        label: 'Status',
+        description: 'Chance to apply a status effect (0–1).',
+      },
+      chainCount: {
+        label: 'Chain',
+        description: 'Additional target jumps for chaining weapons.',
+      },
+      critChance: {
+        label: 'Crit',
+        description: 'Chance for a critical hit (0–1).',
+      },
+      splitCount: {
+        label: 'Split',
+        description: 'Extra fragments spawned on hit/expiry.',
+      },
+      knockback: {
+        label: 'Knockback',
+        description: 'Pushes enemies back harder.',
+      },
+    };
+
+    expect(Object.keys(unchanged).sort()).toEqual(
+      UPGRADE_VARIABLES.filter((variable) => variable !== 'fireRate').sort(),
+    );
+    for (const [variable, copy] of Object.entries(unchanged) as Array<
+      [Exclude<WeaponUpgradeVariable, 'fireRate'>, { label: string; description: string }]
+    >) {
+      expect(WEAPON_UPGRADE_SPECS[variable].label).toBe(copy.label);
+      expect(WEAPON_UPGRADE_SPECS[variable].description).toBe(
+        copy.description,
+      );
+    }
   });
 });
 
@@ -1617,6 +1775,83 @@ describe('canonical fixture and documented ledger', () => {
         resolveWeaponPattern('not_a_weapon' as WeaponId, 0),
       ).toThrow(/Unknown weapon/);
     });
+  });
+});
+
+// ── Lattice step invariance (AH-0MXHFKX2A007EH17) ──────────────────
+
+/**
+ * The parent invariant (AH-0MXEI2YRQ0040YY1, AC1): **a level changes onsets,
+ * never the step.** An upgrade may add beats to the rhythm the weapon already
+ * plays; it may never shorten the interval between steps.
+ *
+ * These guards sweep the **whole catalogue over the whole level range** (level
+ * 0 through every rung threshold, a margin beyond saturation and the far
+ * plateau), so a level-dependent `stepMs` cannot land silently. The authored
+ * data path rejects one too — see `src/core/weaponLevelsSchema.ts` — and the
+ * frozen-snapshot pin is extended in `src/data/weaponLevelsParity.test.ts`.
+ */
+describe('lattice step invariance (AH-0MXHFKX2A007EH17)', () => {
+  /** Levels beyond the top rung at which the plateau is sampled. */
+  const LEVELS_BEYOND_SATURATION = [100, 500] as const;
+
+  /** The highest `minLevel` at which any authored rung activates. */
+  const SATURATION_LEVEL = Math.max(
+    ...WEAPON_IDS.map((weaponId) => {
+      const ladder = WEAPON_EUCLIDEAN_LADDERS[weaponId];
+      return ladder[ladder.length - 1].minLevel;
+    }),
+  );
+
+  /** Every level 0..saturation, a margin beyond it, then the far plateau. */
+  const ALL_LEVELS = [
+    ...Array.from({ length: SATURATION_LEVEL + 1 }, (_, level) => level),
+    ...Array.from(
+      { length: 11 },
+      (_, index) => SATURATION_LEVEL + 1 + index,
+    ),
+    ...LEVELS_BEYOND_SATURATION,
+  ];
+
+  /** The authored data, read from the committed JSON (no `?raw` bundle). */
+  const AUTHORED_LADDERS = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, '../data/weapon-levels.json'),
+      'utf8',
+    ),
+  ) as Record<string, Array<Record<string, unknown>>>;
+
+  test('the resolved step is the shared 16th-note lattice step at every level', () => {
+    const expectedStepMs =
+      beatPeriodMs(DEFAULT_BPM) / SIXTEENTH_NOTE_SUBDIVISIONS;
+    // The exported constant **is** that lattice step (187.5 ms at 80 BPM).
+    expect(SIXTEENTH_NOTE_STEP_MS).toBeCloseTo(expectedStepMs, 9);
+    // The sweep has to reach real upgrade rungs, or it proves nothing.
+    expect(SATURATION_LEVEL).toBeGreaterThan(0);
+
+    for (const weaponId of WEAPON_IDS) {
+      for (const level of ALL_LEVELS) {
+        const { stepMs } = resolveWeaponPattern(weaponId, level);
+        const where = `${weaponId} @ level ${level}`;
+        expect(stepMs, where).toBe(SIXTEENTH_NOTE_STEP_MS);
+        expect(stepMs, where).toBeCloseTo(expectedStepMs, 9);
+      }
+    }
+  });
+
+  test('every authored rung carries exactly k, n and rotation — no step override', () => {
+    expect(Object.keys(AUTHORED_LADDERS).sort()).toStrictEqual(
+      [...WEAPON_IDS].sort(),
+    );
+    for (const weaponId of WEAPON_IDS) {
+      const rungs = AUTHORED_LADDERS[weaponId];
+      expect(Array.isArray(rungs), weaponId).toBe(true);
+      rungs.forEach((rung, index) => {
+        expect(Object.keys(rung).sort(), `${weaponId}[${index}]`).toStrictEqual(
+          ['k', 'n', 'rotation'],
+        );
+      });
+    }
   });
 });
 

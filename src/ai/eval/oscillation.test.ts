@@ -240,9 +240,15 @@ describe('arena oscillation report (AH-0MWT4BBYO0085CN8 · RAC3)', () => {
   it('keeps the pooled live oscillation inside the pinned caps', () => {
     // The arena runs a live fight, so an individual class can move either way
     // when a decision changes; the pooled rates are the regression guard, and
-    // the strict damping proof is the control-loop harness above.
-    expect(arenaShipped.pooled.turnSignFlipsPerSecond).toBeLessThan(1.05);
-    expect(arenaShipped.pooled.thrustTransitionsPerSecond).toBeLessThan(0.95);
+    // the strict damping proof is the control-loop harness above. The aim
+    // tracking (AH-0MX8QSRT8000GPL8) deliberately re-samples the weapon axis
+    // every tick, so the turn cap now allows for precise tracking rather than
+    // a held course.
+    expect(arenaShipped.pooled.turnSignFlipsPerSecond).toBeLessThan(2.0);
+    // The hold-on-reach posture (AH-0MX8QSRT8000GPL8) stops and restarts the
+    // throttle as enemies enter the weapon's reach, so the pooled thrust rate
+    // is allowed a wider cap; the press hold still bounds each press.
+    expect(arenaShipped.pooled.thrustTransitionsPerSecond).toBeLessThan(1.7);
     expect(arenaShipped.pooled.reverseTransitionsPerSecond).toBeLessThan(1.7);
     expect(arenaShipped.pooled.driveSignFlipsPerSecond).toBeLessThan(0.25);
   });

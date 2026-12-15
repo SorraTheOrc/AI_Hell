@@ -138,7 +138,8 @@ describe('a refused hangar purchase changes nothing (AH-0MWL5PAP2001XYYF)', () =
     const payload = shoppingWar();
     const before = clone(payload);
 
-    const result = purchaseHangarEntry(payload, 'spread');
+    // `hull-1` is owned from the first deployment (the only free entry).
+    const result = purchaseHangarEntry(payload, 'hull-1');
 
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('owned');

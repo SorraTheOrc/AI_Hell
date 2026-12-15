@@ -35,6 +35,7 @@ import { createDefaultPayload } from '../../core/hangarWar/hangarWarStore';
 import { HANGAR_SCENE_KEY, HangarScene } from '../HangarScene';
 import {
   HANGAR_BUILDOUT_ROW_Y,
+  HANGAR_BUILD_EMPTY_HINT,
   HANGAR_ROW_FONT_SIZE_PX,
   HANGAR_SECTION_RECTS,
   HANGAR_UNLOCK_VISIBLE_ROWS,
@@ -99,6 +100,24 @@ function veteranPayload(): HangarWarPayload {
   return payload;
 }
 
+/**
+ * Every weapon plan owned, none fitted, no salvage: the widest `BUILD` labels
+ * (`BUILD <name> LV <n> — <price> — NEED <shortfall>`), including the longest
+ * catalogue weapon name at the shared maximum level
+ * (AH-0MXB1JDJH006S9YM AC4 — the inline ` LV <n>` must still fit one line).
+ */
+function planOwnedBrokeEquipPayload(): HangarWarPayload {
+  const payload = brokeAuthoredPayload();
+  payload.hangar.unlockedWeapons = [];
+  payload.hangar.ownedPlans = {
+    weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+    powerUps: [],
+  };
+  payload.hangar.activeLoadout = { startingWeapons: [], modifiers: [] };
+  payload.hangar.weaponLevels = [{ id: 'cluster', level: 5 }];
+  return payload;
+}
+
 /** Whether two axis-aligned rects share any interior pixel. */
 function rectsOverlap(a: HangarScreenRect, b: HangarScreenRect): boolean {
   return (
@@ -116,6 +135,7 @@ function sectionKeyForRow(key: string): HangarSectionKey {
     key.startsWith('hull:')
     || key.startsWith('weapon:')
     || key.startsWith('equip:')
+    || key.startsWith('hint:')
     || key.startsWith('power-up:')
     || key.startsWith('modifier:')
     || key.startsWith('build:')
@@ -177,9 +197,19 @@ describe('hangar framed three-column layout (AH-0MWW5JJLV000SK95)', () => {
   });
 
   it('fits every row label into its own column at the row font size', () => {
+    const equipPayload = planOwnedBrokeEquipPayload();
+    // The fixture really exercises the levelled equip rows, so the loop below
+    // is not vacuously green (AH-0MXB1JDJH006S9YM AC4).
+    const equipModel = buildHangarScreenModel(equipPayload);
+    expect(equipModel.equipOptions.length).toBeGreaterThan(0);
+    expect(equipModel.equipOptions.some((row) => row.state === 'unaffordable')).toBe(
+      true,
+    );
+
     const models = [
       buildHangarScreenModel(brokeAuthoredPayload()),
       buildHangarScreenModel(veteranPayload()),
+      equipModel,
     ];
     for (const model of models) {
       const rows = [
@@ -204,6 +234,90 @@ describe('hangar framed three-column layout (AH-0MWW5JJLV000SK95)', () => {
         expect(lines, `${row.key} label "${row.label}" overflows`).toBe(1);
       }
     }
+  });
+});
+
+describe('hangar BUILD heading and empty-state hint (AH-0MX95OM5F000I5HM, AH-0MXB2BX8G005MFCC)', () => {
+  /** A payload owning a plan whose weapon is not currently built. */
+  function planOwnedNotBuiltPayload(): HangarWarPayload {
+    const payload = brokeAuthoredPayload();
+    payload.hangar.ownedPlans = { weapons: ['wave_laser'], powerUps: [] };
+    payload.hangar.bankedMinerals = 5000;
+    payload.hangar.bankedCores = 50;
+    return payload;
+  }
+
+  it('renders the plain BUILD heading and a one-line hint when the build list is empty', () => {
+    const model = buildHangarScreenModel(brokeAuthoredPayload());
+    expect(model.equipOptions).toHaveLength(0);
+
+    const entries = buildHangarRightColumnEntries(model);
+    const headingEntry = entries.find((entry) => entry.key === 'heading:build');
+    expect(headingEntry?.label).toBe('BUILD');
+    expect(headingEntry?.label).not.toContain('50%');
+
+    const hint = entries.find((entry) => entry.key === 'hint:build');
+    expect(hint, 'empty build section renders a hint').toBeDefined();
+    expect(hint?.kind).toBe('hint');
+    expect(hint?.label).toBe(HANGAR_BUILD_EMPTY_HINT);
+    expect(hint?.actionable).toBe(false);
+    expect(hint?.rowId).toBeNull();
+
+    // The hint is one row line inside the selector column (AH-0MX95OM5F000I5HM).
+    expect(
+      wrappedLineCount(
+        hint!.label,
+        sectionBodyWidth(HANGAR_SECTION_RECTS.selector),
+        HANGAR_ROW_FONT_SIZE_PX,
+      ),
+    ).toBe(1);
+  });
+
+  it('keeps the BUILD heading and shows no build hint when build rows exist', () => {
+    const model = buildHangarScreenModel(planOwnedNotBuiltPayload());
+    expect(model.equipOptions.length).toBeGreaterThan(0);
+
+    const entries = buildHangarRightColumnEntries(model);
+    const headingEntry = entries.find((entry) => entry.key === 'heading:build');
+    expect(headingEntry?.label).toBe('BUILD');
+    // `planOwnedNotBuiltPayload` inherits no modifiers from brokeAuthoredPayload,
+    // so there is no build hint.
+    expect(entries.some((e) => e.key === 'hint:build')).toBe(false);
+
+    // Each row keeps its exact 50 %-of-plan price and shortfall label.
+    for (const option of model.equipOptions) {
+      const row = entries.find((entry) => entry.key === option.key);
+      expect(row?.kind).toBe('equip');
+      expect(row?.label).toBe(option.label);
+      expect(row?.label).toContain(option.priceLabel);
+    }
+  });
+
+  it('shows modifier rows keep their ON/OFF labels when present', () => {
+    const model = buildHangarScreenModel(veteranPayload());
+    expect(model.modifierOptions.length).toBeGreaterThan(0);
+
+    const entries = buildHangarRightColumnEntries(model);
+
+    // Modifier rows keep their ON/OFF labels.
+    for (const option of model.modifierOptions) {
+      const row = entries.find((e) => e.key === option.key);
+      expect(row?.kind).toBe('modifier');
+      expect(row?.label).toBe(option.label);
+    }
+  });
+
+  it('shows owned-but-not-equipped modifier as a BUILD row', () => {
+    const payload = brokeAuthoredPayload();
+    payload.hangar.ownedModifiers = ['hardened_plating'];
+    const model = buildHangarScreenModel(payload);
+    expect(model.modifierOptions).toHaveLength(0);
+    expect(model.buildOptions.some((o) => o.kind === 'modifier')).toBe(true);
+
+    const entries = buildHangarRightColumnEntries(model);
+    expect(entries.some((e) => e.key === 'build:modifier:hardened_plating')).toBe(
+      true,
+    );
   });
 });
 

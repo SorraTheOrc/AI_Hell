@@ -15,7 +15,10 @@ import {
   buildBotWorld,
   buildPulseHazard,
   computeThreatPressure,
+  farthestSpawnRegion,
   predictIncomingFire,
+  resolveLifecycleState,
+  spawnRegionCandidates,
 } from './worldModel';
 import {
   bullet,
@@ -600,5 +603,98 @@ describe('boss pulse-ring hazard (AH-0MX2HTNV3004IKEV AC3)', () => {
       buildPulseHazard(snapshot, BOT_WORLD_TUNABLES),
     );
     expect(buildPulseHazard(makeSnapshot({ player: PLAYER }), BOT_WORLD_TUNABLES)).toBeNull();
+  });
+});
+
+describe('run-lifecycle state (AH-0MX8U1UHA008Y0OQ)', () => {
+  it('reports no lifecycle when the source has no wave at all', () => {
+    // The headless skirmish and older gym fixtures report `wave: null`; the
+    // posture must keep the pre-change centre drift there.
+    const state = resolveLifecycleState(makeSnapshot({ wave: null }));
+    expect(state).toEqual({
+      reported: false,
+      waveActive: false,
+      waveTimeRemaining: 0,
+      spawning: false,
+      gap: false,
+    });
+  });
+
+  it('flags the inter-wave / transition gap when the wave clock is stopped', () => {
+    const state = resolveLifecycleState(
+      makeSnapshot({
+        wave: { active: false, timeRemaining: 0, timeLimit: 30 },
+      }),
+    );
+    expect(state.reported).toBe(true);
+    expect(state.waveActive).toBe(false);
+    expect(state.gap).toBe(true);
+  });
+
+  it('flags the spawn window while the wave is running but enemies are growing', () => {
+    const state = resolveLifecycleState(
+      makeSnapshot({
+        wave: {
+          active: true,
+          timeRemaining: 25,
+          timeLimit: 30,
+          spawning: true,
+        },
+      }),
+    );
+    expect(state.spawning).toBe(true);
+    expect(state.waveTimeRemaining).toBe(25);
+    expect(state.gap).toBe(true);
+  });
+
+  it('is not a gap during an ordinary running wave', () => {
+    const world = buildBotWorld(
+      makeSnapshot({
+        wave: { active: true, timeRemaining: 20, timeLimit: 30 },
+      }),
+    );
+    expect(world.lifecycle).toEqual({
+      reported: true,
+      waveActive: true,
+      waveTimeRemaining: 20,
+      spawning: false,
+      gap: false,
+    });
+  });
+});
+
+describe('next spawn region estimate (AH-0MX8U1UHA008Y0OQ)', () => {
+  it('samples the four quadrant centres in a fixed order', () => {
+    expect(spawnRegionCandidates(960, 540)).toEqual([
+      { x: 240, y: 135 },
+      { x: 720, y: 135 },
+      { x: 240, y: 405 },
+      { x: 720, y: 405 },
+    ]);
+  });
+
+  it('picks the quadrant with the greatest clearance from the ship', () => {
+    // Ship in the top-left quadrant: the portal rule puts the next wave in the
+    // farthest region, which is the bottom-right quadrant centre.
+    expect(farthestSpawnRegion({ x: 240, y: 135 }, { width: 960, height: 540 }))
+      .toEqual({ x: 720, y: 405 });
+    expect(farthestSpawnRegion({ x: 720, y: 405 }, { width: 960, height: 540 }))
+      .toEqual({ x: 240, y: 135 });
+  });
+
+  it('is deterministic and seam-aware (ties resolve to the first candidate)', () => {
+    // Dead centre: every quadrant centre is equally wrapped-distant, so the
+    // fixed candidate order decides.
+    const centre = farthestSpawnRegion({ x: 480, y: 270 }, { width: 960, height: 540 });
+    expect(centre).toEqual({ x: 240, y: 135 });
+    expect(
+      farthestSpawnRegion({ x: 480, y: 270 }, { width: 960, height: 540 }),
+    ).toEqual(centre);
+    // A ship hugging the left seam is farthest from the right-hand quadrants.
+    const acrossSeam = farthestSpawnRegion(
+      { x: 5, y: 250 },
+      { width: 960, height: 540 },
+    );
+    expect(acrossSeam.x).toBe(720);
   });
 });

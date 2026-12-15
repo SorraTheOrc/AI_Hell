@@ -52,6 +52,26 @@ export { hydrateBalanceConfig } from './balanceConfig';
 // stable serialisation at the eval-core surface (AH-0MV7WVEWL005XEMN).
 export { extractHumanBalanceStats, HUMAN_BALANCE_POLICY } from './humanStats';
 export { serialiseReport, serialiseTuneComparison } from './report';
+// The campaign churn/purposefulness harness (AH-0MWXMI93200916Z7 · AC1/AC6):
+// the shell's `scripts/bot-churn.mjs` drives both arms through this surface.
+export {
+  BOT_CHURN_DT,
+  BOT_CHURN_SEEDS,
+  BOT_CHURN_TICKS,
+  PRE_CHANGE_KILL_SWITCHES,
+  churnRegressions,
+  measureBotChurn,
+  poolBotChurnRows,
+  summariseBotChurnRun,
+  turnSamplesFromControl,
+  type BotChurnCollection,
+  type BotChurnOptions,
+  type BotChurnPooled,
+  type BotChurnPurposefulness,
+  type BotChurnRegression,
+  type BotChurnReport,
+  type BotChurnRunRow,
+} from './botChurn';
 // The tune loop's declarative CSV edit surface (AH-0MVBNISWE009QFBL): pure
 // parse/apply helpers re-exported so the Node shell can drive edits via the
 // SSR-loaded core without a second, divergent CSV editor.
