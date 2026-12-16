@@ -1211,7 +1211,7 @@ describe('weapon-aware engagement — closed loop (AH-0MXLUFNVX005R7PN test-firs
     return reaches.filter((reach) => distance <= reach).length;
   }
 
-  it.fails(
+  it(
     'settles closer with a mixed loadout, covering strictly more active weapons than the max-reach standoff',
     () => {
       const single = steadyDistance(
@@ -1249,7 +1249,7 @@ describe('weapon-aware engagement — closed loop (AH-0MXLUFNVX005R7PN test-firs
     expect(baseline).toBeLessThan(160);
   });
 
-  it.fails('re-evaluates the engagement distance after a weapon pickup', () => {
+  it('re-evaluates the engagement distance after a weapon pickup', () => {
     const trace = flyEngagement(
       (tick) =>
         tick < 450
@@ -1263,7 +1263,7 @@ describe('weapon-aware engagement — closed loop (AH-0MXLUFNVX005R7PN test-firs
     expect(after).toBeLessThan(100);
   });
 
-  it.fails('re-evaluates the engagement distance when a timed weapon expires', () => {
+  it('re-evaluates the engagement distance when a timed weapon expires', () => {
     const snapshotFor = (reaches: readonly number[]) =>
       makeSnapshot({
         player: {

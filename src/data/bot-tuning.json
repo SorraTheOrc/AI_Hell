@@ -61,6 +61,7 @@
           "world.threatPressureEnemyCount": 6,
           "world.threatPressureBossPort": 1,
           "reverseBrakeEnabled": true,
+          "weaponAwareEngagementEnabled": true,
           "aimLeadEnabled": true,
           "hazardPredictionEnabled": true,
           "hazardMotionModelEnabled": true,

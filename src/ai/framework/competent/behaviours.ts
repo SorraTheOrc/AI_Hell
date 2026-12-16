@@ -148,6 +148,49 @@ function lateralStrafe(
   return { x: -dy / len, y: dx / len };
 }
 
+/**
+ * Derives the engage standoff from the ship's per-weapon reaches
+ * (AH-0MXLUFS5T001G8DJ).
+ *
+ * The coverage-count rule: choose the candidate distance that maximises how
+ * many active weapons are in range there, breaking ties toward the longer
+ * reach, and clamp the result against the content-profile/tunable `ceiling`.
+ * Because every candidate is clamped to `ceiling`, the bot never opens the
+ * standoff beyond today's `engagementRange`. A single-weapon loadout, an empty
+ * or absent per-weapon list, or the disabled tunable all return `ceiling`
+ * unchanged, preserving today's behaviour exactly.
+ */
+function weaponAwareStandoff(
+  reaches: readonly number[] | undefined,
+  ceiling: number,
+  enabled: boolean,
+): number {
+  if (!enabled || ceiling <= 0) return ceiling;
+  // One weapon (or none) has no coverage trade-off: keep the existing standoff.
+  if (!reaches || reaches.length <= 1) return ceiling;
+  const usable = reaches.filter(
+    (reach) => typeof reach === 'number' && Number.isFinite(reach) && reach > 0,
+  );
+  if (usable.length <= 1) return ceiling;
+  let best = ceiling;
+  let bestCoverage = -1;
+  for (const reach of usable) {
+    const candidate = Math.min(reach, ceiling);
+    let coverage = 0;
+    for (const other of usable) {
+      if (other >= candidate) coverage += 1;
+    }
+    if (
+      coverage > bestCoverage ||
+      (coverage === bestCoverage && candidate > best)
+    ) {
+      bestCoverage = coverage;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 /** The collect targets for a goal: minerals or power-ups as content targets. */
 function collectTargets(
   world: BotWorld,
@@ -635,6 +678,15 @@ function engageBehaviour(
 
       const profile = content.resolveEnemy(best.point.contentId);
       const engagementRange = profile.engagementRange ?? t.engagementRange;
+      // Weapon-aware standoff (AH-0MXLUFS5T001G8DJ): close to a distance that
+      // covers more of the active loadout (coverage-count rule, clamped by the
+      // profile/tunable ceiling). Falls back to `engagementRange` when the
+      // snapshot carries no per-weapon reaches or the rule is switched off.
+      const standoffDistance = weaponAwareStandoff(
+        player.weaponReaches,
+        engagementRange,
+        t.weaponAwareEngagementEnabled,
+      );
       const distance = best.distance;
       // Standoff hysteresis (AH-0MWT4BBYO0085CN8 · RAC2): the in/out decision
       // is sticky, so crossing the engagement-range boundary once does not
@@ -648,8 +700,8 @@ function engageBehaviour(
       const standoff = standoffScratch(view, COMPETENT_BEHAVIOUR_IDS.engage);
       const inRange =
         standoff.inStandoff === true
-          ? distance <= engagementRange + band
-          : distance <= engagementRange;
+          ? distance <= standoffDistance + band
+          : distance <= standoffDistance;
       standoff.inStandoff = inRange;
       const holdAim = profile.aim !== 'none';
       // Lead prediction (AC2): aim at where a moving target will be when the
@@ -784,7 +836,7 @@ function engageBehaviour(
           ? true
           : inRange && holdAim
             ? false
-            : mayThrust(view.snapshot, t, distance, engagementRange);
+            : mayThrust(view.snapshot, t, distance, standoffDistance);
       // Brake-assist (AC1) while closing when forward thrust would overshoot.
       // Only **outside** the standoff band: inside it the ship holds the
       // standoff and coasts, so the retro thruster never fires back-and-forth
@@ -796,7 +848,7 @@ function engageBehaviour(
         !thrust &&
         !kite &&
         view.world.reverseEnabled &&
-        mayReverse(view.snapshot, t, distance, engagementRange);
+        mayReverse(view.snapshot, t, distance, standoffDistance);
       return planSteeringWithTarget(
         movementObjective,
         view.world,

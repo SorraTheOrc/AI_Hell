@@ -1452,7 +1452,7 @@ describe('engage behaviour — weapon-aware standoff (AH-0MXLUFNVX005R7PN test-f
     });
   }
 
-  it.fails(
+  it(
     'closes past the max-reach standoff to bring a short-range weapon into range (coverage-count derivation)',
     () => {
       // A 400 px long gun + 80 px short gun: at 110 px the current 140 px
@@ -1482,7 +1482,7 @@ describe('engage behaviour — weapon-aware standoff (AH-0MXLUFNVX005R7PN test-f
     expect(runEngage(scoutAt(145, player))!.thrust).toBe(true);
   });
 
-  it.fails('preserves the standoff hysteresis band around the weapon-aware distance', () => {
+  it('preserves the standoff hysteresis band around the weapon-aware distance', () => {
     const banded = resolveCompetentTunables({ engagementRangeHysteresis: 40 });
     const player = playerWithReaches([400, 80], { weaponRange: 400 });
     // Standoff 80 px, band 40 px: the sticky state holds inside until 120 px.
@@ -1563,6 +1563,21 @@ describe('engage behaviour — weapon-aware standoff (AH-0MXLUFNVX005R7PN test-f
     expect(evadeMixed.dirX).toBeCloseTo(evadeControl.dirX, 6);
     expect(evadeMixed.dirY).toBeCloseTo(evadeControl.dirY, 6);
     expect(evadeMixed.thrust).toBe(evadeControl.thrust);
+  });
+
+  it('restores the fixed engagement ceiling when the coverage tunable is off', () => {
+    // Cheap reversal (AH-0MXLUFS5T001G8DJ): switching the rule off returns the
+    // mixed loadout to today's 140 px ceiling, so the 110 px reading holds.
+    const fixed = resolveCompetentTunables({
+      weaponAwareEngagementEnabled: false,
+    });
+    const player = playerWithReaches([400, 80], { weaponRange: 400 });
+    expect(runEngage(scoutAt(110, player), createBotMemory(), fixed)!.thrust).toBe(
+      false,
+    );
+    expect(runEngage(scoutAt(150, player), createBotMemory(), fixed)!.thrust).toBe(
+      true,
+    );
   });
 });
 

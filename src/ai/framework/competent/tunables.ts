@@ -240,6 +240,18 @@ export interface CompetentBotTunables {
    * producer saw.
    */
   engagementRangeHysteresis: number;
+  /**
+   * Whether the engage standoff is derived from the ship's per-weapon reaches
+   * (AH-0MXLUFS5T001G8DJ).
+   *
+   * On (default), the standoff maximises how many active weapons are in range
+   * at the engagement distance (ties broken toward the longer reach), clamped
+   * against `engagementRange` (or the content profile's override). A
+   * single-weapon loadout, a snapshot without `weaponReaches`, and the off
+   * switch all use the `engagementRange` ceiling unchanged, so the behaviour is
+   * cheaply reversible and the coverage rule is one documented toggle.
+   */
+  weaponAwareEngagementEnabled: boolean;
   /** Distance within which a collection target counts as reached. */
   collectArrivalRadius: number;
   /**
@@ -713,6 +725,10 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   // (AH-0MWT4BBYO0085CN8), so pre-existing arena/harness baselines that fly the
   // compiled defaults stay byte-identical while the game gets the damping.
   engagementRangeHysteresis: 0,
+  // On by default: the bot closes to a distance that covers as much of its
+  // active loadout as possible, clamped by `engagementRange`
+  // (AH-0MXLUFS5T001G8DJ). Turn off to restore the fixed max-reach standoff.
+  weaponAwareEngagementEnabled: true,
   collectArrivalRadius: 18,
   collectReverseBrake: false,
   collectOvershootMargin: 0,
