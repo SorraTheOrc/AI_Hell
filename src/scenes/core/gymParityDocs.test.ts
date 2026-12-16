@@ -734,6 +734,58 @@ describe('docs/GYM_PARITY.md is free of merge-conflict markers (AH-0MWFKE1IX0097
   });
 });
 
+// ── Weapon-aware engagement standoff (AH-0MXLUFUAU0085UMF) ────────
+//
+// The weapon-aware engage standoff (AH-0MXLUFS5T001G8DJ) is shared competent
+// core: the bot gyms fly the same `engage` rule and only edit its toggle, so
+// the matrix must record it as shared code (a section plus the GymBotTuning
+// row), not as a per-gym divergence.
+
+describe('docs/GYM_PARITY.md records the shared weapon-aware engagement standoff (AH-0MXLUFUAU0085UMF)', () => {
+  const matrix = fs.readFileSync(GYM_PARITY_MATRIX, 'utf8');
+  const SECTION = '## Shared weapon-aware engagement standoff (AH-0MXLUFS5T001G8DJ)';
+  const sectionBody = (heading: string): string => {
+    const start = matrix.indexOf(heading);
+    if (start === -1) return '';
+    const rest = matrix.slice(start + heading.length);
+    const next = rest.search(/\n## /);
+    return next === -1 ? rest : rest.slice(0, next);
+  };
+
+  it('has a non-empty shared-standoff section (AC1)', () => {
+    expect(matrix).toContain(SECTION);
+    expect(sectionBody(SECTION).replace(/\s+/g, ' ').trim().length).toBeGreaterThan(0);
+  });
+
+  it('names the shared seam, the snapshot field and the no-divergence position (AC1)', () => {
+    const section = sectionBody(SECTION).replace(/\s+/g, ' ');
+    expect(section).toContain('weaponAwareStandoff');
+    expect(section).toContain('src/ai/framework/competent/behaviours.ts');
+    expect(section).toContain('weaponReaches');
+    expect(section).toContain('weaponAwareEngagementEnabled');
+    expect(section).toContain('GymBotTuning');
+    expect(section).toMatch(/no row above records a divergence|not a divergence/i);
+  });
+
+  it('records the toggle on the GymBotTuning row (AC2)', () => {
+    const cells =
+      matrixRows(matrix).find((row) => row[1].trim() === '`GymBotTuning`') ?? [];
+    expect(cells.length).toBeGreaterThan(7);
+    expect(cells[7]).toContain('weaponAwareEngagementEnabled');
+    expect(cells[7]).toContain('AH-0MXLUFS5T001G8DJ');
+  });
+
+  it('notes the player-flown weapon gyms are unaffected (AC2)', () => {
+    // GymWeaponTuning flies no bot, so the standoff rule never runs there;
+    // the matrix must say so rather than leave the row silent.
+    const cells =
+      matrixRows(matrix).find((row) => row[1].trim() === '`GymWeaponTuning`') ?? [];
+    expect(cells.length).toBeGreaterThan(7);
+    expect(cells[7]).toContain('AH-0MXLUFS5T001G8DJ');
+    expect(cells[7]).toMatch(/no competent-bot|flies no bot|player-flown/i);
+  });
+});
+
 // ── Elite (anomaly) parity row (AH-0MWU6673N008FO1D) ──────────────
 //
 // The gym must exercise every elite behaviour through the same shared code the

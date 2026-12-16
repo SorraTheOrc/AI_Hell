@@ -792,7 +792,10 @@ bot-tuning gym fly identically.
   `engagementRange + band` away, and outside it keeps closing until it is back
   inside. The same state gates the reverse brake, so thrust and reverse cannot
   chase each other across the boundary. A `0` band is the pre-change
-  single-boundary rule.
+  single-boundary rule. With the **weapon-aware engagement** rule on
+  ([section 9.22](#922-weapon-aware-engagement-distance-ah-0mxlufs5t001g8dj),
+  AH-0MXLUFS5T001G8DJ) the derived standoff replaces `engagementRange` as the
+  band's centre; the stickiness is unchanged.
 - **Oscillation measurement (RAC3).** Two deterministic harnesses, both
   folded by the same `countControlOscillation` rule (turn sign flips,
   thrust/reverse on↔off transitions, and forward↔reverse **drive sign flips**
@@ -1848,6 +1851,57 @@ independent turret is explicitly out of scope. Fire discipline (fire only when
 aligned) is deliberately not enabled: the demo bot must fire on the player's
 rhythm.
 
+### 9.22 Weapon-aware engagement distance (AH-0MXLUFS5T001G8DJ)
+
+The engage standoff used to be **weapon-agnostic**: `engage` held at
+`engagementRange` (default **140 px**, overridable per enemy content profile)
+— the **maximum** reach across the whole loadout (`getEffectiveWeaponRange()`
+returns the largest of hitscan length / AOE reach / `bulletSpeed ×
+bulletLifetime`) — so a ship carrying a long-range cannon **and** a
+short-range spread parked where only the longest weapon could fire.
+
+**The per-weapon-reach seam.** `Player.getWeaponReaches()` exposes every
+active weapon's own reach, and the snapshot builder carries it as
+`BotPlayer.weaponReaches` beside the existing scalar `weaponRange` (the
+structural getter `getWeaponReaches?()`): a player source without the getter
+omits the field and the bot falls back to the old rule, so the seam is
+additive.
+
+**The coverage-count rule.** `weaponAwareStandoff` in
+`src/ai/framework/competent/behaviours.ts` chooses the candidate distance
+that maximises how many active weapons are in range **there** (ties broken
+toward the longer reach), **clamped** against the `engagementRange` ceiling
+(the content profile's override when it sets one). Every candidate is
+clamped, so the bot never opens the standoff beyond today's range, and the
+hysteresis band ([section 9.8](#98-rotation-skills-ah-0mv1dusm2005hl98))
+applies around the derived distance exactly as it applied around
+`engagementRange`.
+
+**Degenerate cases are byte-identical.** A single-weapon loadout, an empty or
+absent `weaponReaches`, non-finite reaches and the disabled toggle all return
+the `engagementRange` ceiling unchanged — the no-regression guarantee for
+single-weapon loadouts holds with the rule on.
+
+**The toggle.** `weaponAwareEngagementEnabled` (`COMPETENT_BOT_TUNABLES`,
+toggle in `BOT_TUNING_TOGGLES`) — **on by default** in the compiled factory
+defaults and authored `true` in the shipped `Default` preset, so the rule is
+one documented switch that is cheaply reversible; off reproduces the fixed
+max-reach standoff exactly.
+
+**Gym↔game parity.** The rule lives once in the shared competent core, so
+`PlayScene`'s demo run and the bot-tuning gym fly the same standoff; the gym
+only edits the toggle live — recorded in
+[`docs/GYM_PARITY.md`](../GYM_PARITY.md) (Shared weapon-aware engagement
+standoff). `GymWeaponTuning` is player-flown and runs no competent-bot code,
+so the standoff rule never runs there — absence of the bot is not a
+divergence.
+
+**Tests.** `src/entities/Player.test.ts` (the per-weapon reaches),
+`src/ai/botSnapshot.test.ts` (the seam and its omission),
+`src/ai/framework/competent/behaviours.test.ts` and
+`competentBot.integration.test.ts` (the coverage-count rule, the clamp and
+the degenerate cases).
+
 ## 10. Testing
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
@@ -2086,7 +2140,10 @@ and adjust its parameters in real time.
   and the standing
   engagement posture `engagementPostureEnabled` (toggle,
   AH-0MX8U1TT60084LW7,
-  [section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7))
+  [section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7)),
+  and the weapon-aware engagement standoff
+  `weaponAwareEngagementEnabled` (toggle, AH-0MXLUFS5T001G8DJ,
+  [section 9.22](#922-weapon-aware-engagement-distance-ah-0mxlufs5t001g8dj))
   (AH-0MV1DUSM2005HL98 · AC4; posture: AH-0MWW2PFU8001J0PM,
   [section 9.13](#913-hold-station-posture-stay-still-and-shoot-ah-0mww2pfu8001j0pm);
   smooth turning:
