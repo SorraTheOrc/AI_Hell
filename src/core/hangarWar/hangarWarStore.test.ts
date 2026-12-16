@@ -56,7 +56,12 @@ import {
   resolveActiveLoadout,
   resolvePlayerStrength,
 } from './hangarEconomy';
-import { frontierClockFor, runFrontierTick } from './hexDefence';
+import {
+  defenderHasPersistedUpgrades,
+  frontierClockFor,
+  hexAggressionEligibleToReceive,
+  runFrontierTick,
+} from './hexDefence';
 import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
 import { drawStarterWeaponId, resolveStarterWeaponId } from './starterWeapon';
 import * as starterWeaponModule from './starterWeapon';
@@ -1215,6 +1220,23 @@ describe('hangar-war store — defender upgrade snapshot is additive (AH-0MWHF6X
       expect(payload).not.toBeNull();
       expect('upgradeSnapshot' in payload!.ring.hexes[0].defender!).toBe(false);
     }
+  });
+
+  it('reads an old save as un-upgraded and round-trips it byte-for-byte (AH-0MXDWODBK009GAV3 AC5)', () => {
+    // The pay-to-grow rule adds **no** persisted field: a save written before
+    // it existed loads exactly as it was written, reads as "no upgrades" in
+    // the shared eligibility predicate, and is stored back unchanged.
+    const raw = serialisePayload(VALID_HANGAR_WAR_PAYLOAD);
+    const storage = storageWithRaw(raw);
+
+    const loaded = loadHangarWarPayload(storage);
+    expect(loaded).not.toBeNull();
+    expect('upgradeSnapshot' in loaded!.ring.hexes[0].defender!).toBe(false);
+    expect(defenderHasPersistedUpgrades(loaded!.ring.hexes[0].defender?.upgradeSnapshot)).toBe(false);
+    expect(hexAggressionEligibleToReceive(loaded!.ring.hexes[0])).toBe(false);
+
+    saveHangarWarPayload(loaded!, storage);
+    expect(storage.snapshot()[HANGAR_WAR_STORAGE_KEY]).toBe(raw);
   });
 
   /** The hex-1 defender of a loaded payload as a plain record. */

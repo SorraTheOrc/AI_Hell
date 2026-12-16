@@ -42,7 +42,9 @@ import {
   advanceClock,
   attackingNeighbour,
   createFrontierClock,
+  defenderHasPersistedUpgrades,
   frontierClockFor,
+  hexAggressionEligibleToReceive,
   authoredRingBaseMass,
   heldRingDefenderSum,
   hexIncome,
@@ -72,6 +74,7 @@ import type {
   DefenceSkill,
   DefenderUpgradeSnapshot,
   HangarWarPayload,
+  HexDefender,
   HexState,
   PendingAttack,
 } from './types';
@@ -1622,6 +1625,344 @@ describe('redistributeAggression — the conserving ring mover', () => {
     for (const delta of result.deltas) {
       expect(delta.to - delta.from).toBe(delta.delta);
     }
+  });
+});
+
+describe('pay to grow — owned hexes only rise when upgraded (AH-0MXDWODBK009GAV3)', () => {
+  const MAX = DEFAULT_FRONTIER_TUNING.maxAggression;
+  const CEILING = 2;
+
+  /** A held defender carrying no upgrade snapshot (an un-upgraded defender). */
+  const plainDefender = (): HexDefender => ({
+    hullId: 'hull-1',
+    defenceRating: 4,
+    bankedMinerals: 0,
+  });
+
+  const EMPTY_SNAPSHOT: DefenderUpgradeSnapshot = {
+    weaponLevels: [],
+    powerUpLevels: [],
+    consumablePools: [],
+  };
+
+  describe('hexAggressionEligibleToReceive — the one eligibility rule (AC1/AC2/AC3/AC5)', () => {
+    it('allows every unheld hex, whatever its defender state (AC3)', () => {
+      expect(hexAggressionEligibleToReceive({ held: false })).toBe(true);
+      expect(
+        hexAggressionEligibleToReceive({ held: false, defender: null }),
+      ).toBe(true);
+    });
+
+    it('is total over a hex carrying no held flag at all', () => {
+      // A hand-built fixture without `held` reads as unheld (today's rule).
+      expect(hexAggressionEligibleToReceive({})).toBe(true);
+    });
+
+    it('refuses a held hex with no defender, no snapshot or an all-empty snapshot (AC1/AC5)', () => {
+      expect(hexAggressionEligibleToReceive({ held: true })).toBe(false);
+      expect(
+        hexAggressionEligibleToReceive({ held: true, defender: null }),
+      ).toBe(false);
+      expect(
+        hexAggressionEligibleToReceive({ held: true, defender: plainDefender() }),
+      ).toBe(false);
+      expect(
+        hexAggressionEligibleToReceive({
+          held: true,
+          defender: { ...plainDefender(), upgradeSnapshot: EMPTY_SNAPSHOT },
+        }),
+      ).toBe(false);
+    });
+
+    it('allows a held hex carrying a non-empty snapshot in any one row list (AC2)', () => {
+      const snapshots: DefenderUpgradeSnapshot[] = [
+        { ...EMPTY_SNAPSHOT, weaponLevels: [{ id: 'spread', level: 1 }] },
+        { ...EMPTY_SNAPSHOT, powerUpLevels: [{ id: 'shield', level: 1 }] },
+        { ...EMPTY_SNAPSHOT, consumablePools: [{ id: 'shield', charges: 1 }] },
+      ];
+      for (const upgradeSnapshot of snapshots) {
+        expect(
+          hexAggressionEligibleToReceive({
+            held: true,
+            defender: { ...plainDefender(), upgradeSnapshot },
+          }),
+        ).toBe(true);
+      }
+    });
+
+    it('shares the emptiness definition with the capture cycle (AC5)', () => {
+      expect(defenderHasPersistedUpgrades(undefined)).toBe(false);
+      expect(defenderHasPersistedUpgrades(null)).toBe(false);
+      expect(defenderHasPersistedUpgrades(EMPTY_SNAPSHOT)).toBe(false);
+      expect(
+        defenderHasPersistedUpgrades({
+          ...EMPTY_SNAPSHOT,
+          consumablePools: [{ id: 'shield', charges: 1 }],
+        }),
+      ).toBe(true);
+    });
+  });
+
+  describe('redistributeAggression — sink eligibility (AC1/AC2/AC4)', () => {
+    it('never tops up an un-upgraded held hex across repeated ticks below budget (AC1)', () => {
+      let hexes: {
+        id: string;
+        aggression: number;
+        eligibleToReceive: boolean;
+      }[] = [
+        { id: 'owned', aggression: 0, eligibleToReceive: false },
+        { id: 'a', aggression: 4, eligibleToReceive: true },
+        { id: 'b', aggression: 4, eligibleToReceive: true },
+      ];
+      for (let tick = 0; tick < 12; tick += 1) {
+        const result = redistributeAggression({
+          hexes,
+          budget: MAX * 2,
+          beatableCeiling: CEILING,
+          seed: 42,
+          tick,
+        });
+        expect(result.aggressions.get('owned')).toBe(0);
+        hexes = [...result.aggressions].map(([id, aggression]) => ({
+          id,
+          aggression,
+          eligibleToReceive: id !== 'owned',
+        }));
+      }
+      // The eligible sinks did absorb the shortfall (the budget is still met).
+      expect(hexes.reduce((sum, hex) => sum + hex.aggression, 0)).toBeGreaterThan(8);
+    });
+
+    it('never trades aggression into an un-upgraded held hex at budget (AC1)', () => {
+      // The owned hex is the least aggressive, so the pre-eligibility mover
+      // would have picked it as the trade sink; the eligible hexes trade
+      // between themselves instead.
+      let hexes: {
+        id: string;
+        aggression: number;
+        eligibleToReceive: boolean;
+      }[] = [
+        { id: 'owned', aggression: 2, eligibleToReceive: false },
+        { id: 'high', aggression: 8, eligibleToReceive: true },
+        { id: 'mid', aggression: 5, eligibleToReceive: true },
+      ];
+      let moved = false;
+      for (let tick = 0; tick < 10; tick += 1) {
+        const result = redistributeAggression({
+          hexes,
+          budget: 15,
+          beatableCeiling: CEILING,
+          seed: 7,
+          tick,
+        });
+        expect(result.aggressions.get('owned')).toBe(2);
+        if (result.deltas.length > 0) moved = true;
+        hexes = [...result.aggressions].map(([id, aggression]) => ({
+          id,
+          aggression,
+          eligibleToReceive: id !== 'owned',
+        }));
+      }
+      expect(moved).toBe(true);
+    });
+
+    it('leaves the total short of budget when every eligible sink is full — the top-up has no override (Q4)', () => {
+      const result = redistributeAggression({
+        hexes: [
+          { id: 'owned', aggression: 1, eligibleToReceive: false },
+          { id: 'enemy', aggression: MAX, eligibleToReceive: true },
+        ],
+        budget: 11,
+        beatableCeiling: CEILING,
+        seed: 1,
+        tick: 0,
+      });
+      expect(result.aggressions.get('owned')).toBe(1);
+      expect(result.aggressions.get('enemy')).toBe(MAX);
+    });
+
+    it('still lets an eligible (upgraded) held hex rise as a sink (AC2)', () => {
+      const result = redistributeAggression({
+        hexes: [
+          { id: 'upgraded-owned', aggression: 0, eligibleToReceive: true },
+          { id: 'enemy', aggression: 3, eligibleToReceive: true },
+        ],
+        budget: 6,
+        beatableCeiling: CEILING,
+        seed: 3,
+        tick: 0,
+      });
+      expect(result.aggressions.get('upgraded-owned')).toBeGreaterThan(0);
+      expect(
+        result.deltas.some(
+          (delta) => delta.hexId === 'upgraded-owned' && delta.delta > 0,
+        ),
+      ).toBe(true);
+    });
+
+    it('derives nothing when the caller omits eligibility — absent reads as eligible', () => {
+      const withField = redistributeAggression({
+        hexes: [
+          { id: 'a', aggression: 0, eligibleToReceive: true },
+          { id: 'b', aggression: 4, eligibleToReceive: true },
+        ],
+        budget: 8,
+        beatableCeiling: CEILING,
+        seed: 5,
+        tick: 2,
+      });
+      const withoutField = redistributeAggression({
+        hexes: [
+          { id: 'a', aggression: 0 },
+          { id: 'b', aggression: 4 },
+        ],
+        budget: 8,
+        beatableCeiling: CEILING,
+        seed: 5,
+        tick: 2,
+      });
+      expect([...withoutField.aggressions]).toEqual([...withField.aggressions]);
+    });
+
+    it('lets the beatable guarantee raise an ineligible hex as a last resort (AC4 / Q4)', () => {
+      const result = redistributeAggression({
+        hexes: [
+          { id: 'a', aggression: 4, eligibleToReceive: false },
+          { id: 'b', aggression: 4, eligibleToReceive: false },
+        ],
+        budget: 8,
+        beatableCeiling: CEILING,
+        seed: 1,
+        tick: 0,
+      });
+      expect(
+        [...result.aggressions.values()].some((value) => value <= CEILING),
+      ).toBe(true);
+      // One ineligible hex had to rise: the guarantee wins over eligibility.
+      expect(Math.max(...result.aggressions.values())).toBeGreaterThan(4);
+    });
+
+    it('overrides to an ineligible sink when the eligible hexes are all at maxAggression (AC4 / Q4)', () => {
+      const result = redistributeAggression({
+        hexes: [
+          { id: 'a', aggression: 3, eligibleToReceive: false },
+          { id: 'b', aggression: 3, eligibleToReceive: false },
+          { id: 'c', aggression: MAX, eligibleToReceive: true },
+        ],
+        budget: 3 + 3 + MAX,
+        beatableCeiling: CEILING,
+        seed: 1,
+        tick: 0,
+      });
+      expect(
+        [...result.aggressions.values()].some((value) => value <= CEILING),
+      ).toBe(true);
+    });
+
+    it('keeps paying the guarantee to an eligible sink when one exists (AC4)', () => {
+      const result = redistributeAggression({
+        hexes: [
+          { id: 'owned', aggression: 3, eligibleToReceive: false },
+          { id: 'enemy', aggression: 8, eligibleToReceive: true },
+          { id: 'enemy-2', aggression: 8, eligibleToReceive: true },
+        ],
+        budget: 19,
+        beatableCeiling: CEILING,
+        seed: 4,
+        tick: 1,
+      });
+      expect(
+        [...result.aggressions.values()].some((value) => value <= CEILING),
+      ).toBe(true);
+      // An eligible sink existed (the enemy hexes), so the ineligible one was
+      // never used as a sink: it can only have stayed level or fallen.
+      expect(result.aggressions.get('owned')).toBeLessThanOrEqual(3);
+    });
+  });
+
+  describe('runFrontierTick — the mixed-owned ring (AC1–AC4)', () => {
+    it('never raises an un-upgraded held hex while up/upgraded/unheld hexes share the frontier', () => {
+      const base = aggressionScenario(1);
+      const hexes = base.ring.hexes;
+      const upgradedId = hexes[0].id;
+      const unUpgradedId = hexes[1].id;
+      const unheldIds = hexes.slice(2).map((hex) => hex.id);
+      holdWithUpgrades(hexes, upgradedId, 15, {
+        weaponLevels: [{ id: 'spread', level: 1 }],
+        powerUpLevels: [],
+        consumablePools: [],
+      });
+      hold(hexes, unUpgradedId, 15);
+      setAggression(hexes, upgradedId, 0);
+      setAggression(hexes, unUpgradedId, 1);
+      for (const id of unheldIds) setAggression(hexes, id, 5);
+
+      // A stronger fleet raises the budget above the stored mass, so the tick
+      // has shortfall points to hand out (the below-budget top-up path).
+      const payload: HangarWarPayload = {
+        ...base,
+        hangar: {
+          ...base.hangar,
+          unlockedHulls: [...base.hangar.unlockedHulls, 'hull-2'],
+          activeHull: 'hull-2',
+        },
+      };
+      const quiet: FrontierTuning = {
+        ...DEFAULT_FRONTIER_TUNING,
+        attackChancePercent: 0,
+      };
+
+      let current = payload;
+      let clock = createFrontierClock(payload.seed, 0);
+      let sawUnheldRise = false;
+      for (let tick = 0; tick < 16; tick += 1) {
+        const result = runFrontierTick(current, { clock, tuning: quiet });
+        expect(result.record.attacks).toHaveLength(0);
+        const nextHexes = result.payload.ring.hexes;
+        expect(hexOf(result.payload, unUpgradedId).held).toBe(true);
+        expect(hexOf(result.payload, unUpgradedId).aggression).toBeLessThanOrEqual(1);
+        expect(
+          nextHexes.some(
+            (hex) => hex.aggression <= result.record.beatableCeiling,
+          ),
+        ).toBe(true);
+        const total = nextHexes.reduce((sum, hex) => sum + hex.aggression, 0);
+        expect(total).toBeLessThanOrEqual(result.record.aggressionBudget);
+        if (
+          nextHexes.some(
+            (hex) =>
+              !hex.held && hex.aggression > 5,
+          )
+        ) {
+          sawUnheldRise = true;
+        }
+        current = result.payload;
+        clock = advanceClock(clock, 1);
+      }
+      // The enemy side still took the aggression the owned hex was denied.
+      expect(sawUnheldRise).toBe(true);
+      // The upgraded held hex was eligible to receive all along.
+      expect(hexAggressionEligibleToReceive(hexOf(current, upgradedId))).toBe(true);
+      expect(hexAggressionEligibleToReceive(hexOf(current, unUpgradedId))).toBe(false);
+    });
+
+    it('leaves the unheld reinforcement transfer untouched by eligibility (AC3)', () => {
+      const hexes = ringOne();
+      holdWithUpgrades(hexes, RING_ONE_IDS[0], 15, {
+        weaponLevels: [{ id: 'spread', level: 1 }],
+        powerUpLevels: [],
+        consumablePools: [],
+      });
+      hold(hexes, RING_ONE_IDS[1], 15);
+      // Every held hex is skipped: only an unheld hex may be reinforced.
+      const reinforced = selectReinforcedHex(
+        hexes,
+        RING_ONE_IDS[0],
+        MAX,
+      );
+      expect(reinforced).not.toBeNull();
+      expect(reinforced?.held).not.toBe(true);
+    });
   });
 });
 

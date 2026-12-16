@@ -96,6 +96,13 @@
  *    (`gainPerStrengthPoint`, `redistributionCap`, `beatableCeilingSlack`)
  *    live in {@link DEFAULT_FRONTIER_TUNING}.
  *
+ *    **Pay to grow (AH-0MXDWODBK009GAV3).** Only an *eligible* hex may be a
+ *    redistribution **sink** ({@link hexAggressionEligibleToReceive}): an
+ *    unheld hex, or a held hex whose defender carries a persisted upgrade
+ *    ({@link defenderHasPersistedUpgrades}). An owned, un-upgraded hex may
+ *    still fall (it is a source) but never rises on its own; the beatable-hex
+ *    guarantee overrides that as a last resort when no eligible sink exists.
+ *
  *    Immediately after that redistribution the tick enforces the
  *    **failed-attack weakening** ({@link FrontierTickOptions.failedAttackHexId}):
  *    a tick told that the sortie which just ended attacked a hex and **lost**
@@ -971,12 +978,80 @@ export function ringAggressionBudget(
   return Math.max(0, Math.min(absoluteCap, capacityWithBeatable, raw));
 }
 
+/**
+ * Whether a defender carries any persisted upgrade — the canonical emptiness
+ * check of {@link HexDefender.upgradeSnapshot} (AH-0MXDWODBK009GAV3, AC5).
+ *
+ * `null`, `undefined` and a snapshot whose three row lists are all empty all
+ * read as "no upgrades"; a present non-empty row list in `weaponLevels`,
+ * `powerUpLevels` or `consumablePools` reads as "upgraded". Total and pure
+ * over absent or partial snapshots, so a save written before the snapshot
+ * landed can never throw here. The same predicate gates the capture cycle's
+ * storage of the snapshot (`captureCycle.ts`) and the redistribution sink
+ * eligibility below, so "has upgrades" has one definition.
+ *
+ * @param snapshot — the defender's persisted upgrade snapshot (may be absent).
+ * @returns `true` when the snapshot carries at least one non-empty row list.
+ */
+export function defenderHasPersistedUpgrades(
+  snapshot: DefenderUpgradeSnapshot | null | undefined,
+): boolean {
+  if (snapshot === null || snapshot === undefined) return false;
+  const nonEmpty = (rows: readonly unknown[] | undefined): boolean =>
+    Array.isArray(rows) && rows.length > 0;
+  return (
+    nonEmpty(snapshot.weaponLevels) ||
+    nonEmpty(snapshot.powerUpLevels) ||
+    nonEmpty(snapshot.consumablePools)
+  );
+}
+
+/**
+ * Whether a hex may **receive** aggression in the conserving frontier clock —
+ * the single pay-to-grow rule (AH-0MXDWODBK009GAV3), consumed by the game and
+ * every gym through {@link redistributeAggression}.
+ *
+ * - An **unheld** hex is always eligible (AC3 — the enemy frontier's
+ *   redistribution is unchanged).
+ * - A **held** hex is eligible only when its defender carries a persisted
+ *   upgrade ({@link defenderHasPersistedUpgrades}): an owned, un-upgraded hex
+ *   never grows on its own (AC1). The player pays for growth by upgrading the
+ *   defender, which writes `HexDefender.upgradeSnapshot`.
+ *
+ * The rule reads the already-persisted `HexState.held` / `HexDefender.upgradeSnapshot`,
+ * so no new payload field and no schema bump is needed and a save written
+ * before the rule reads as "un-upgraded" (AC5). Total and pure: a hex with an
+ * absent held flag or defender is treated as unheld / un-upgraded respectively.
+ *
+ * **Richness extension point (producer Q3, 2026-12-15):** the promise is "an
+ * owned hex rises only when it is upgraded, or when its region's mineral
+ * richness raises it". When AH-0MXDY2SPZ000MM62 lands, a held hex whose
+ * richness band shifts/ramps its aggression joins the eligible cases here —
+ * no scene re-derives the rule.
+ *
+ * @param hex — the persisted hex state (`held` plus optional `defender`).
+ * @returns `true` when the hex may be a redistribution sink this tick.
+ */
+export function hexAggressionEligibleToReceive(
+  hex: Partial<Pick<HexState, 'held' | 'defender'>>,
+): boolean {
+  if (hex.held !== true) return true;
+  return defenderHasPersistedUpgrades(hex.defender?.upgradeSnapshot);
+}
+
 /** One hex's aggression before a redistribution. */
 export interface AggressionHex {
   /** Stable hex id. */
   readonly id: string;
   /** The hex's current aggression. */
   readonly aggression: number;
+  /**
+   * Whether this hex may be selected as a **sink** (receive aggression points)
+   * — {@link hexAggressionEligibleToReceive}. Absence reads as `true`, so
+   * hand-built inputs and fixtures keep the pre-eligibility behaviour; the
+   * frontier tick always passes the real per-hex state.
+   */
+  readonly eligibleToReceive?: boolean;
 }
 
 /** One hex's change in a redistribution (so a report can render what moved). */
@@ -1024,14 +1099,24 @@ export interface RedistributedAggression {
  * - **At budget** points are **moved**, never created: up to the tuning's
  *   `redistributionCap` points travel from the most aggressive hex to the least
  *   aggressive, so a rise on one hex always costs another hex of the same ring.
- * - **Below budget** the shortfall is added to the least aggressive hexes;
- *   **above budget** the excess is removed from the most aggressive hexes.
+ * - **Below budget** the shortfall is added to the least aggressive hexes that
+ *   are **eligible sinks**; **above budget** the excess is removed from the most
+ *   aggressive hexes (eligibility does not shield a hex from losing points).
  *   Neither ever crosses `[0, maxAggression]`.
+ * - **Sink eligibility (pay to grow, AH-0MXDWODBK009GAV3).** A hex with
+ *   `eligibleToReceive === false` — an owned hex whose defender carries no
+ *   persisted upgrade ({@link hexAggressionEligibleToReceive}) — is never
+ *   chosen as a below-budget recipient or an at-budget trade sink; it may
+ *   still be a source. The below-budget top-up has **no** override: an
+ *   undershooting total is acceptable, since the budget is a target not a floor.
  * - **Beatable guarantee** afterwards: while no hex is at or below the beatable
  *   ceiling, the mover keeps trading points from the lowest hex to a hex with
  *   room, so the runtime result always leaves a deployment the current fleet
  *   can clear. (The applied budget is clamped to a capacity that makes this
  *   feasible — with `n` hexes at most `maxAggression × (n − 1) + ceiling`.)
+ *   **Last-resort override (producer Q4, 2026-12-15):** the guarantee wins —
+ *   when no eligible hex can take the point, the trade falls back to an
+ *   ineligible sink rather than leaving every hex above the ceiling.
  *
  * The input is never mutated; every choice is derived from the existing seeded
  * stream (`tickSeed` mixed with each hex id), so reordering the input yields the
@@ -1048,10 +1133,14 @@ export function redistributeAggression(
   const cap = rules.redistributionCap ?? 0;
 
   const byId = new Map<string, number>();
+  const eligibility = new Map<string, boolean>();
   for (const hex of input.hexes) {
     if (byId.has(hex.id)) continue;
     byId.set(hex.id, Math.min(max, Math.max(0, toCount(hex.aggression))));
+    // Absent eligibility reads as `true`: hand-built inputs keep today's rule.
+    eligibility.set(hex.id, hex.eligibleToReceive !== false);
   }
+  const canReceive = (id: string): boolean => eligibility.get(id) !== false;
   const ids = [...byId.keys()].sort();
   const count = ids.length;
   const initial = new Map(byId);
@@ -1124,7 +1213,11 @@ export function redistributeAggression(
   if (total < target) {
     let need = target - total;
     while (need > 0) {
-      const recipients = ids.filter((id) => (values.get(id) as number) < max);
+      // Only eligible sinks may be topped up; no override here (producer Q4:
+      // the last-resort override belongs to the beatable guarantee alone).
+      const recipients = ids.filter(
+        (id) => (values.get(id) as number) < max && canReceive(id),
+      );
       if (recipients.length === 0) break;
       const recipient = extreme(recipients, -1) as string;
       values.set(recipient, (values.get(recipient) as number) + 1);
@@ -1145,7 +1238,9 @@ export function redistributeAggression(
     // At budget: trade points from the most aggressive hex to the least.
     for (let moved = 0; moved < cap; moved += 1) {
       const sources = ids.filter((id) => (values.get(id) as number) > 0);
-      const sinks = ids.filter((id) => (values.get(id) as number) < max);
+      const sinks = ids.filter(
+        (id) => (values.get(id) as number) < max && canReceive(id),
+      );
       if (sources.length === 0 || sinks.length === 0) break;
       const source = extreme(sources, 1) as string;
       const sinkCandidates = sinks.filter((id) => id !== source);
@@ -1163,9 +1258,13 @@ export function redistributeAggression(
     const sources = ids.filter((id) => (values.get(id) as number) > 0);
     if (sources.length === 0) break;
     const source = extreme(sources, -1) as string;
-    const sinkCandidates = ids.filter(
+    const sinkPool = ids.filter(
       (id) => id !== source && (values.get(id) as number) < max,
     );
+    const eligibleSinks = sinkPool.filter(canReceive);
+    // Last-resort override (producer Q4): the beatable guarantee wins, so an
+    // ineligible sink is used only when no eligible hex can take the point.
+    const sinkCandidates = eligibleSinks.length > 0 ? eligibleSinks : sinkPool;
     if (sinkCandidates.length === 0) break;
     const sink = extreme(sinkCandidates, 1) as string;
     applyMove(source, sink);
@@ -1899,6 +1998,9 @@ export function runFrontierTick(
     hexes: next.ring.hexes.map((hex) => ({
       id: hex.id,
       aggression: hex.aggression,
+      // Pay to grow (AH-0MXDWODBK009GAV3): an owned, un-upgraded hex is never a
+      // sink; the single rule lives in `hexAggressionEligibleToReceive`.
+      eligibleToReceive: hexAggressionEligibleToReceive(hex),
     })),
     budget: aggressionBudget,
     beatableCeiling,

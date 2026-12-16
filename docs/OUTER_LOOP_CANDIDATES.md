@@ -206,11 +206,30 @@ The clock is **strength-budgeted and conserving** (AH-0MWB9V9Q3004HD2P):
   `redistributionCap` points a tick from the most aggressive hex to the least,
   so a rise on one hex always costs another hex of the same ring. Every
   aggression stays a whole number in `[0, 9]`.
+- **Pay to grow (AH-0MXDWODBK009GAV3).** A hex may only **receive** aggression
+  when it is an eligible sink (`hexAggressionEligibleToReceive`): an unheld
+  hex, or a held hex whose defender carries a persisted upgrade
+  (`defenderHasPersistedUpgrades`, the same emptiness rule the capture cycle
+  uses to store `HexDefender.upgradeSnapshot`). An owned, un-upgraded hex may
+  still fall — it is a source — but never rises on its own: growth of owned
+  ground is a direct consequence of what the player bought (weapons,
+  power-ups, consumables), so a battle won today stays winnable tomorrow until
+  the player chooses to strengthen the defence. The rule reads only the
+  already-persisted payload (no new field, no schema bump), so a save written
+  before the rule reads as "un-upgraded". **Producer Q3 (2026-12-15):** the
+  promise is "an owned hex rises only when it is upgraded, or when its region's
+  mineral richness raises it" — the richness band shift/ramp of
+  AH-0MXDY2SPZ000MM62 joins the eligible cases in the same predicate when that
+  epic lands; no scene re-derives the rule.
 - **Guaranteed beatable hex.** `beatableAggressionCeiling(strength)` inverts the
   existing `hexAggressionLevel` mapping, and the mover keeps trading points
   until at least one hex is at or below it. The budget is clamped to leave room
   for that hex, so the invariant is a runtime guarantee, not a harness-only
-  observation.
+  observation. **Last-resort override (producer Q4):** the guarantee wins over
+  sink eligibility — when no eligible sink exists, the guarantee trade may
+  raise an un-upgraded held hex rather than leave every hex above the ceiling.
+  The below-budget top-up has **no** override: an undershooting total is
+  acceptable, because the budget is a target, not a floor.
 
 The knobs live in `DEFAULT_FRONTIER_TUNING` (`gainPerStrengthPoint: 1`,
 `redistributionCap: 2`, `beatableCeilingSlack: 0`) and are pinned by a test, so

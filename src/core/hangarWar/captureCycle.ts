@@ -106,6 +106,7 @@ import {
 } from './specialMission';
 import {
   DEFAULT_FRONTIER_TUNING,
+  defenderHasPersistedUpgrades,
   heldRingDefenderSum,
   massedAssaultBase,
   resolveHangarAssault,
@@ -505,13 +506,11 @@ export function leaveDefender(
   const skills = defenderSkillsFor(hangar, id, catalogue);
   if (skills.length > 0) defender.skills = skills;
   // An upgrade-free snapshot normalises to empty lists; the field is then
-  // omitted (field-presence migration), exactly like `skills` above.
-  if (
-    upgradeSnapshot &&
-    (upgradeSnapshot.weaponLevels.length > 0 ||
-      upgradeSnapshot.powerUpLevels.length > 0 ||
-      upgradeSnapshot.consumablePools.length > 0)
-  ) {
+  // omitted (field-presence migration), exactly like `skills` above. The
+  // emptiness check is the shared `defenderHasPersistedUpgrades` (AH-0MXDWODBK009GAV3,
+  // AC5) so "has upgrades" has one definition — the same predicate the
+  // frontier clock's pay-to-grow sink eligibility reads.
+  if (upgradeSnapshot && defenderHasPersistedUpgrades(upgradeSnapshot)) {
     defender.upgradeSnapshot = upgradeSnapshot;
   }
   return defender;

@@ -4306,6 +4306,12 @@ One **between-sortie frontier tick** runs when a deployment ends:
    for by a fall on another, every aggression stays a whole number in
    `[0, 9]`, and at least one hex remains at or below the beatable ceiling. A
    fleet that does not grow does not see the ring's aggression mass grow.
+   **Pay to grow** (AH-0MXDWODBK009GAV3): a hex may only *receive* aggression
+   when it is unheld, or held with a defender carrying a persisted upgrade — an
+   owned, un-upgraded hex can fall but never rises on its own, so the map's
+   aggression reflects what the player actually bought. The beatable-hex
+   guarantee overrides that as a last resort, only when no eligible hex can
+   take the point (producer Q4).
 2. **Queued attacks resolve first** against the redistributed aggression and are
    consumed; an attack whose hex is no longer held, or that has no answerable
    neighbour, is dropped rather than retried (the queue cannot deadlock).
