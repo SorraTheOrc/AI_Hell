@@ -494,7 +494,7 @@ describe('HexMapScene', () => {
       .find((row) => row.key === 'hex:hex-r1-1')!;
     expect(easiest.label).toBe(`AGG 1 ${UNHELD_TILE_MARKER}\n(1,0)`);
     expect(panel).toContain('the-dawnbreaker');
-    expect(panel).toContain('WEAKNESSES: nova');
+    expect(panel).toContain('WEAKNESSES: rapid');
     expect(panel).toContain('GRANT: hull-2');
     // The other aggression-1 hex keeps its authored badge too.
     const otherEasiest = scene
@@ -1754,7 +1754,7 @@ describe('HexMapScene', () => {
         expect(text).toContain('score 42');
         // The authored `HEX_RING_DEFINITIONS` row for the target hex.
         expect(text).toContain('Strong against: rapid');
-        expect(text).toContain('Weak against: mortar');
+        expect(text).toContain('Weak against: dual');
         // The unclaimed grant and forfeited salvage rows are gone.
         expect(text).not.toContain('GRANT NOT CLAIMED');
         expect(text).not.toContain('SALVAGE FORFEITED');

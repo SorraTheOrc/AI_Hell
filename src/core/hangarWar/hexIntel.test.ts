@@ -26,7 +26,8 @@ import {
   buildDefenceReport,
 } from './defenceReport';
 import { areNeighbours, createRingState, generateRing } from './hexRing';
-import { MATCHUP_GLYPHS } from './hexMatchup';
+import { MATCHUP_GLYPHS, normaliseMatchupWeaponId } from './hexMatchup';
+import { availableWeaponIdsAtRing } from './weaponAvailability';
 import {
   CONTROLS_HEADING,
   HELD_TILE_MARKER,
@@ -2054,5 +2055,38 @@ describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G002
     expect(
       (intel.pendingAttack as PendingAttackIntelWithOrigin | null)?.originId,
     ).toBe(originId);
+  });
+});
+
+describe('hex map model — authored matchup intel names only ring-available weapons (AH-0MXC4LAS70023RD3)', () => {
+  it('publishes only weapons the player can field at the hex ring, for every authored hex', () => {
+    for (const definition of HEX_RING_DEFINITIONS) {
+      const state: HexState = {
+        id: definition.id,
+        q: definition.q,
+        r: definition.r,
+        held: false,
+        aggression: definition.baseAggression,
+        defender: null,
+        bossDefeated: false,
+        grantedWeapon: null,
+      };
+      const intel = buildHexIntel(state, definition);
+      const available = availableWeaponIdsAtRing(definition.ringIndex);
+      const published = [
+        ...intel.strengths,
+        ...intel.weaknesses,
+        ...intel.matchups.map((row) => row.weaponId),
+      ];
+      expect(published.length).toBeGreaterThan(0);
+      for (const weapon of published) {
+        const id = normaliseMatchupWeaponId(weapon);
+        expect(id, `${definition.id} publishes a resolvable weapon`).not.toBeNull();
+        expect(
+          available.has(id as string),
+          `${definition.id} publishes ${weapon} (${String(id)}), not available at ring ${String(definition.ringIndex)}`,
+        ).toBe(true);
+      }
+    }
   });
 });

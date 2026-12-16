@@ -43,6 +43,7 @@
 
 import { findHangarEntry } from './hangarEconomy';
 import { normaliseMatchupWeaponId } from './hexMatchup';
+import { weaponAvailabilityAtRing } from './weaponAvailability';
 import type { HexRingState, HexState } from './types';
 import { WEAPON_IDS } from '../../utils/weapons';
 
@@ -218,6 +219,7 @@ export type RingValidationIssueKind =
   | 'landmark-weapon-hex'
   | 'duplicate-landmark'
   | 'unknown-matchup-weapon'
+  | 'matchup-weapon-not-available'
   | 'overlapping-matchup-weapon';
 
 /** One problem found in a ring's authored definitions. */
@@ -627,14 +629,20 @@ function isCatalogueWeapon(id: string): boolean {
  *   shared `waveLaser` → `wave_laser` normalisation) is reported as
  *   `unknown-matchup-weapon` — the rule could never match it, so the intel
  *   would promise a matchup that does not exist;
+ * - an entry naming a weapon the player **cannot field at the hex's ring**
+ *   (not the always-mounted `cannon` and not a purchasable catalogue weapon
+ *   whose `minRing` is at or below the hex's `ringIndex`) is reported as
+ *   `matchup-weapon-not-available` (AH-0MXC4LAS70023RD3) — the known-ahead
+ *   intel would otherwise promise a counter the player cannot buy yet;
  * - a weapon named in **both** lists of the **same** hex is reported as
  *   `overlapping-matchup-weapon` — the rule cannot say unambiguously whether
  *   the boss resists or is weak to it.
  *
  * Every message names the hex id **and** the offending entry, so a bad edit is
- * actionable without re-reading the data. Entries are compared after
- * normalisation, so `waveLaser` and `wave_laser` in opposite lists still count
- * as one weapon.
+ * actionable without re-reading the data. An unavailable entry's message also
+ * names the ring it becomes purchasable at (or that it is never sold). Entries
+ * are compared after normalisation, so `waveLaser` and `wave_laser` in opposite
+ * lists still count as one weapon.
  *
  * @param definition — one authored hex definition.
  * @returns the matchup-list issues found (empty when the lists are sound).
@@ -660,6 +668,26 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
           message: `${definition.id} lists ${entry} in ${field}, which resolves to no catalogue weapon id`,
         });
         continue;
+      }
+      // The matchup lists are known-ahead intel for THIS hex's ring: a weapon
+      // the player cannot field at that ring is a locked door, not a counter
+      // (AH-0MXC4LAS70023RD3). The availability rule has one home
+      // (`weaponAvailability.ts`), derived from the shop's own data.
+      const availability = weaponAvailabilityAtRing(
+        weapon,
+        definition.ringIndex,
+      );
+      if (!availability.available) {
+        const reason =
+          availability.unlockRing === null
+            ? 'is not purchasable at any ring'
+            : `becomes purchasable at ring ${availability.unlockRing}, beyond this hex's ring ${definition.ringIndex}`;
+        issues.push({
+          kind: 'matchup-weapon-not-available',
+          hexId: definition.id,
+          coordinate,
+          message: `${definition.id} lists ${entry} in ${field}, but ${weapon} ${reason}`,
+        });
       }
       const seen = firstList.get(weapon);
       if (seen === undefined) {
@@ -700,10 +728,14 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
  *   objective and pays something, no cache landmark on the weapon hex, and at
  *   most one set-piece of each kind per ring,
  * - every authored **matchup** entry (`strengths`/`weaknesses`) resolves
- *   through the shared alias to a **catalogue weapon id**, and no weapon is
- *   named in both lists of the same hex (AH-0MWL88JJM004ORZS, Q5) — the
- *   `unknown-matchup-weapon`/`overlapping-matchup-weapon` kinds, since the
- *   matchup rule makes those lists mechanically load-bearing.
+ *   through the shared alias to a **catalogue weapon id**, names a weapon the
+ *   player can field at the hex's ring (the always-mounted `cannon`, or a
+ *   purchasable weapon unlocked at or below that ring), and no weapon is
+ *   named in both lists of the same hex (AH-0MWL88JJM004ORZS, Q5;
+ *   AH-0MXC4LAS70023RD3) — the
+ *   `unknown-matchup-weapon`/`matchup-weapon-not-available`/
+ *   `overlapping-matchup-weapon` kinds, since the matchup rule makes those
+ *   lists mechanically load-bearing.
  *
  * @param ringIndex — the ring to validate (1 = the first ring).
  * @param definitions — the authored definitions (all rings, or just this one).

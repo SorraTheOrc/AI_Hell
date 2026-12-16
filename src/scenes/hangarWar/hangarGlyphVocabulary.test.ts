@@ -184,7 +184,7 @@ describe('deployment-selector matchup glyphs (AH-0MWL893J6006IFU9)', () => {
         (option) => option.id === 'spread',
       )!;
       const onNeutral = weaponOptionsFor('hex-r1-1').find(
-        // hex-r1-1 authors cannon/dual strengths and nova/arc weaknesses.
+        // hex-r1-1 authors cannon/dual strengths and a rapid weakness.
         (option) => option.id === 'spread',
       )!;
 

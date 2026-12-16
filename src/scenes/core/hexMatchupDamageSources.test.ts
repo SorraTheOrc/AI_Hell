@@ -197,8 +197,10 @@ function deploymentFor(hexId: string): HangarWarDeployment {
  * The authored facts this suite relies on, pinned so a ring re-authoring that
  * changes them fails loudly rather than silently weakening the test:
  *
- * - `hex-r1-1` weaknesses `nova` (effective), `hex-r1-6` strengths `mortar`
- *   (resisted), `hex-r1-4` neither (neutral) for the AOE paths;
+ * - `hex-r2-2` weaknesses `nova` (effective), `hex-r2-1` strengths `mortar`
+ *   (resisted), `hex-r1-4` neither (neutral) for the AOE paths — ring-2 hexes
+ *   because ring-1's matchup names are limited to ring-1 weapons
+ *   (AH-0MXC4LAS70023RD3);
  * - `hex-r1-4` weaknesses `ricochet` (effective) / strengths `cannon`
  *   (resisted), `spread` neutral for the ordinary-bullet and mini-boss-bullet
  *   paths;
@@ -208,8 +210,8 @@ function deploymentFor(hexId: string): HangarWarDeployment {
  *   ledger case needs.
  */
 const HEXES = {
-  aoeEffective: 'hex-r1-1',
-  aoeResisted: 'hex-r1-6',
+  aoeEffective: 'hex-r2-2',
+  aoeResisted: 'hex-r2-1',
   aoeNeutral: 'hex-r1-4',
   bulletEffective: 'hex-r1-4',
   bulletResisted: 'hex-r1-4',

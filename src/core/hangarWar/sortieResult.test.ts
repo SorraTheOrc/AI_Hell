@@ -327,7 +327,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
     expect(rowKeys(view)).toEqual(['outcome', 'strengths', 'weaknesses']);
     // The authored `HEX_RING_DEFINITIONS` row for `hex-r1-3`.
     expect(rowText(view, 'strengths')).toBe('Strong against: rapid');
-    expect(rowText(view, 'weaknesses')).toBe('Weak against: mortar');
+    expect(rowText(view, 'weaknesses')).toBe('Weak against: dual');
     // The removed claim/forfeit rows are gone, not merely reworded.
     expect(rowKeys(view)).not.toContain('grant-missed');
     expect(rowKeys(view)).not.toContain('forfeited');

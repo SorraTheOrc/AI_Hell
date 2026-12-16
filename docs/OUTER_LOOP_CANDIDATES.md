@@ -1310,6 +1310,15 @@ highlighted, while a row the player cannot act on now (`NEED … min`, `RING n`,
 `MAX`) keeps its `▲`/`▼` tag and price/shortfall but renders as an ordinary row —
 so the intel never promises a purchase the player cannot make.
 
+**Every listed counter is buyable or fieldable at that ring**
+(AH-0MXC4LAS70023RD3). The authored `strengths`/`weaknesses` names are
+constrained to the weapons available to the player at the hex's ring — the
+always-mounted `cannon`, or a purchasable weapon unlocked at or below that ring
+(derived from the shop catalogue, never a second weapon list) — and the rule is
+validated at load (`matchup-weapon-not-available`), so a `WEAKNESSES:` line is
+a real route to beating the hex rather than a ring-gated weapon the player
+cannot buy yet.
+
 Going **beyond** strategic weapon grants is **out of scope for the MVP**. The
 ideas below are recorded so the loop has room to grow; one mitigation
 (**defending-bot skills**, AH-0MVWZYJ740037EZ1) has since been **implemented** as

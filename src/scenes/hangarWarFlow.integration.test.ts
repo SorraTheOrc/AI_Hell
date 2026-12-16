@@ -693,7 +693,7 @@ function dismissResults(): void {
       'a lost deployment presents the boss intel without the unclaimed grant or forfeited salvage',
       async () => {
         // Target the authored `hex-r1-3` (iron-crusher: strong against `rapid`,
-        // weak against `mortar`, grants `rapid`) so the intel rows are exact.
+        // weak against `dual`, grants `rapid`) so the intel rows are exact.
         const menu = await bootShippedConfig();
         hangarWarControl(menu).emit('pointerdown');
         until('the hangar is shown', () => active(HANGAR_SCENE_KEY));
@@ -728,7 +728,7 @@ function dismissResults(): void {
         const text = dialogText();
         expect(text).toMatch(/^Defeat · score \d+$/m);
         expect(text).toContain('Strong against: rapid');
-        expect(text).toContain('Weak against: mortar');
+        expect(text).toContain('Weak against: dual');
         expect(text).not.toContain('GRANT NOT CLAIMED');
         expect(text).not.toContain('SALVAGE FORFEITED');
 

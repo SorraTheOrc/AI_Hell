@@ -50,6 +50,17 @@
  *   as its strict maximum (AH-0MWW28ET2002PNI8).
  * - **Ring 2 is the harder frontier**: its hardest hex outranks ring 1's, and
  *   its aggression floor is above the opening ring's.
+ * - **Every matchup name must be available at the hex's ring**
+ *   (AH-0MXC4LAS70023RD3): an entry in `strengths`/`weaknesses` must resolve
+ *   (through the shared `normaliseMatchupWeaponId` alias) to the always-mounted
+ *   `cannon` or a **purchasable** catalogue weapon whose authored `minRing` is
+ *   at or below the hex's `ringIndex`. The rule lives once in
+ *   `src/core/hangarWar/weaponAvailability.ts` (derived from the shop's own
+ *   data, never a second weapon list), and `validateRingDefinitions` rejects a
+ *   violating entry as `matchup-weapon-not-available`, so a hex's known-ahead
+ *   intel can never promise a counter the player cannot buy yet. Rings 1 and 2
+ *   comply: every ring-1 matchup entry names a ring-1 weapon (plus `cannon`),
+ *   and ring 2's rows name only weapons unlocked by ring 2.
  * - **Authorship order is pinned** by the harness fixtures
  *   (`src/core/hangarWar/__fixtures__/ringFixtures.ts`, which derives its
  *   sample ring from this table), so row order here is an authoring detail and
@@ -80,7 +91,12 @@ export const HEX_RING_DEFINITIONS = Object.freeze([
     ringIndex: 1,
     boss: 'the-dawnbreaker',
     strengths: Object.freeze(['cannon', 'dual']),
-    weaknesses: Object.freeze(['nova', 'arc']),
+    // Ring-1-available re-authoring (AH-0MXC4LAS70023RD3): the counter intent
+    // is kept with ring-1 weapons the player can buy at this ring. `rapid` also
+    // keeps the marked purchase-row label inside the hangar's row budget at
+    // zero salvage (see `hangarScreen.layout.test.ts`); `dual` is already a
+    // strength of this hex.
+    weaknesses: Object.freeze(['rapid']),
     grants: 'hull-2',
     weaponHex: false,
     isSpecialMission: false,
@@ -111,7 +127,11 @@ export const HEX_RING_DEFINITIONS = Object.freeze([
     ringIndex: 1,
     boss: 'iron-crusher',
     strengths: Object.freeze(['rapid']),
-    weaknesses: Object.freeze(['mortar']),
+    // Ring-1-available re-authoring (AH-0MXC4LAS70023RD3): the armour-counter
+    // intent (`mortar`) is kept with a ring-1 weapon whose marked purchase-row
+    // label fits the hangar's row budget (`hangarScreen.layout.test.ts`);
+    // `rapid` is this hex's strength.
+    weaknesses: Object.freeze(['dual']),
     grants: 'rapid',
     weaponHex: false,
     isSpecialMission: false,
@@ -145,7 +165,10 @@ export const HEX_RING_DEFINITIONS = Object.freeze([
     r: 1,
     ringIndex: 1,
     boss: 'the-hollow-judge',
-    strengths: Object.freeze(['nova']),
+    // Ring-1-available re-authoring (AH-0MXC4LAS70023RD3): the judge resists
+    // ring-1 firepower instead of the ring-2-only `nova`, keeping the marked
+    // purchase-row label inside the hangar's row budget.
+    strengths: Object.freeze(['ricochet']),
     weaknesses: Object.freeze(['waveLaser']),
     grants: 'hull-4',
     weaponHex: false,
@@ -168,7 +191,10 @@ export const HEX_RING_DEFINITIONS = Object.freeze([
     r: 1,
     ringIndex: 1,
     boss: 'maw-of-ashes',
-    strengths: Object.freeze(['mortar', 'arc']),
+    // Ring-1-available re-authoring (AH-0MXC4LAS70023RD3): the resistance
+    // intent (`mortar`, `arc`) is kept with ring-1 weapons the player can buy
+    // at this ring, whose marked purchase-row labels fit the hangar's budget.
+    strengths: Object.freeze(['ricochet', 'rapid']),
     weaknesses: Object.freeze(['spread', 'dual']),
     grants: 'waveLaser',
     weaponHex: true,

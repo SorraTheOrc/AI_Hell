@@ -10,6 +10,11 @@
 #   boss            — identity of the boss holding the hex.
 #   strengths       — what the boss is strong against, `|`-separated.
 #   weaknesses      — what the boss is weak against (the strategy signal).
+#                     Every matchup entry must be a weapon the player can
+#                     field at the hex's ring (AH-0MXC4LAS70023RD3): the
+#                     always-mounted `cannon` or a purchasable weapon whose
+#                     `minRing` is at or below `ringIndex` — enforced at load
+#                     by `validateRingDefinitions` (`matchup-weapon-not-available`).
 #   grants          — weapon or upgrade id granted once the boss is beaten.
 #   weaponHex       — true for the single hex granting the ring's new weapon;
 #                     that hex must be the ring's highest baseAggression.
@@ -35,9 +40,9 @@
 # both lead rows carry `baseAggression` 1. No ring-1 hex authors a personality,
 # so the opening ring stays inside its aggression band.
 id,q,r,ringIndex,boss,strengths,weaknesses,grants,weaponHex,isSpecialMission,baseAggression,personality,contractObjective,contractBonusSalvage,contractBonusCores,landmark
-hex-r1-1,1,0,1,the-dawnbreaker,cannon|dual,nova|arc,hull-2,false,false,1,,,,,
+hex-r1-1,1,0,1,the-dawnbreaker,cannon|dual,rapid,hull-2,false,false,1,,,,,
 hex-r1-2,1,-1,1,shroud-merchant,spread,waveLaser,extra-life,false,false,1,,,,,
-hex-r1-3,0,-1,1,iron-crusher,rapid,mortar,rapid,false,false,3,,,,,
+hex-r1-3,0,-1,1,iron-crusher,rapid,dual,rapid,false,false,3,,,,,
 hex-r1-4,-1,0,1,ember-reaver,cannon,ricochet,ricochet,false,false,2,,Crack the ember nest and hold the hex,60,1,
-hex-r1-5,-1,1,1,the-hollow-judge,nova,waveLaser,hull-4,false,true,4,,,,,fortress
-hex-r1-6,0,1,1,maw-of-ashes,mortar|arc,spread|dual,waveLaser,true,false,6,,,,,
+hex-r1-5,-1,1,1,the-hollow-judge,ricochet,waveLaser,hull-4,false,true,4,,,,,fortress
+hex-r1-6,0,1,1,maw-of-ashes,ricochet|rapid,spread|dual,waveLaser,true,false,6,,,,,

@@ -3050,6 +3050,13 @@ capped by its single hit point) — and a **force-fielded** enemy spends the
 charge on the barrier before the hull, so a resisted weapon needs twice the hits
 to strip the field. Outside a fought hex (the arcade run, default gyms) there is
 no authored pair, so every weapon is neutral and every enemy takes today's damage.
+The lists are **limited to the weapons in the player's reach at that ring**
+(AH-0MXC4LAS70023RD3): every authored entry resolves to either the always-mounted
+`cannon` or a **purchasable** weapon whose unlock ring (`minRing`) is at or below
+the hex's ring, enforced at load (`validateRingDefinitions` reports
+`matchup-weapon-not-available` and `generateRing` refuses the ring) — so a listed
+counter is always a weapon the player can buy or already field, never a locked
+door the hangar would reveal only afterwards.
 - **Different playstyles are all viable.** Every hex has a boss, but **only one of
 the six grants the ring's new weapon and it is the hardest hex**: players may take
 it early and push into the next ring, risking losses and an exposed rear, or
@@ -4126,7 +4133,10 @@ known-ahead intel **before** the player commits a life.
   that pays nothing), a cache on the weapon hex, a second set-piece of the
   same kind on one ring, and (AH-0MWL5376H001WJFZ) a `strengths`/
   `weaknesses` entry that resolves to no catalogue weapon id or a weapon named
-  in both lists of one hex — mirroring `HexRingDefinitionError`.
+  in both lists of one hex, and (AH-0MXC4LAS70023RD3) a matchup entry naming a
+  weapon unavailable to the player at that hex's ring (not the always-mounted
+  `cannon` and not a purchasable weapon unlocked at or below that ring —
+  `matchup-weapon-not-available`) — mirroring `HexRingDefinitionError`.
 - **One payload, field presence.** `contractFulfilled` and `capturePasses` are
   optional fields parsed by presence, so a save written before the axes landed
   loads safely with no version bump and no second storage key.

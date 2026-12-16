@@ -51,7 +51,7 @@
  * fails loudly rather than silently weakening the test:
  *
  * - `spread` is a weakness of `hex-r1-6` → **effective**;
- * - `arc` is a strength of `hex-r1-6` → **resisted** (it carries an `impactFx`
+ * - `rapid` is a strength of `hex-r1-6` → **resisted** (it carries an `impactFx`
  *   like the other two, so the neutral/state spec comparison is meaningful);
  * - `cannon` is neither → **neutral**.
  *
@@ -388,7 +388,7 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
       // The authored verdicts this case relies on, pinned loudly.
       const expected = {
         spread: 'effective',
-        arc: 'resisted',
+        rapid: 'resisted',
         cannon: 'neutral',
       } as const;
       const lookup = MINI_BOSS_GYM_HEX_PROFILE.matchup;
@@ -457,7 +457,7 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
         color: MATCHUP_EFFECTIVE_IMPACT_FX.color,
       });
       // Resisted pays one hit point per two connected shots (the ledger).
-      expect(gameShots.arc).toEqual([
+      expect(gameShots.rapid).toEqual([
         {
           hits: 0,
           cue: effectsModule.MATCHUP_IMPACT_STATE_CUES.resisted.cue,
@@ -481,8 +481,8 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
     'AC6 — chaff and a force-fielded enemy honour the three verdicts identically in the game and the gym',
     async () => {
       const hexId = MINI_BOSS_GYM_HEX_ID;
-      // Authored on hex-r1-6: spread effective, cannon neutral, arc resisted.
-      const weapons = ['spread', 'cannon', 'arc'] as const;
+      // Authored on hex-r1-6: spread effective, cannon neutral, rapid resisted.
+      const weapons = ['spread', 'cannon', 'rapid'] as const;
       const fieldHits = 3;
 
       interface ScenarioObservations {
@@ -546,13 +546,13 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
       // a resisted shot is shrugged off before the second one kills.
       expect(gameObserved.spread.chaff.map((shot) => shot.hits)).toEqual([1]);
       expect(gameObserved.cannon.chaff.map((shot) => shot.hits)).toEqual([1]);
-      expect(gameObserved.arc.chaff.map((shot) => shot.hits)).toEqual([0, 1]);
+      expect(gameObserved.rapid.chaff.map((shot) => shot.hits)).toEqual([0, 1]);
 
       // The barrier costs the same charge as the hull: field + hull hit points
       // at 2/1/0.5 per connected shot.
       expect(gameObserved.spread.shielded.length).toBe(2);
       expect(gameObserved.cannon.shielded.length).toBe(fieldHits + 1);
-      expect(gameObserved.arc.shielded.length).toBe((fieldHits + 1) * 2);
+      expect(gameObserved.rapid.shielded.length).toBe((fieldHits + 1) * 2);
     },
   );
 

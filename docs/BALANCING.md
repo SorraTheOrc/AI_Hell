@@ -1419,7 +1419,10 @@ balance report.
   hex (`resolveHexMatchup`) and applied at the single shared player-damage
   seam (`resolveHitCharge`), so every source shares it. The magnitudes are
   **not** scene constants and no per-hex override exists; tuning them is a
-  follow-up. Ring timing re-measured through `npm run ring-timing` (seeds
+  follow-up. Every authored matchup name is also limited to a weapon the
+  player can field at that hex's ring — the always-mounted `cannon` or a
+  purchasable weapon unlocked at or below the hex's ring (AH-0MXC4LAS70023RD3)
+  — so the intel never names a ring-gated weapon the player cannot buy yet. Ring timing re-measured through `npm run ring-timing` (seeds
   1–3, grind line, five-wave one-level deployment) **with the rule live**:
 
   | line | before (no matchup) | after (matchup live) | window | verdict |

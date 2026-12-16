@@ -63,6 +63,7 @@ import { runSalvageFromRun } from '../core/hangarWar/salvageBanking';
 import { NEBULA_PROJECTILE_DRAG } from '../scenes/core/hexPersonalityMechanics';
 import { hexAggressionLevel } from '../core/hangarWar/hexDifficulty';
 import { findHangarEntry } from '../core/hangarWar/hangarEconomy';
+import { availableWeaponIdsAtRing } from '../core/hangarWar/weaponAvailability';
 import {
   HEX_RING_DEFINITIONS,
   findHexRingDefinition,
@@ -387,6 +388,31 @@ describe('shipped matchup data normalises and validates clean (TEST-FIRST)', () 
         ok: true,
         issues: [],
       });
+    },
+  );
+
+  it(
+    'names only weapons available at the hex ring in every authored matchup list',
+    async () => {
+      // AH-0MXC4LAS70023RD3: the known-ahead intel promises counters the
+      // player must be able to field, so every authored matchup entry
+      // resolves (through the shared alias) to the always-mounted cannon or
+      // a purchasable weapon unlocked at or below the hex's ring. Data-driven
+      // over every shipped row — the available set is derived from the shop
+      // catalogue, never a second hard-coded weapon list.
+      const { normaliseMatchupWeaponId } = await loadNormaliser();
+
+      for (const hex of HEX_RING_DEFINITIONS) {
+        const available = availableWeaponIdsAtRing(hex.ringIndex);
+        for (const entry of [...hex.strengths, ...hex.weaknesses]) {
+          const id = normaliseMatchupWeaponId(entry);
+          expect(id, `${hex.id} entry ${entry}`).not.toBeNull();
+          expect(
+            available.has(id as string),
+            `${hex.id} lists ${entry} (${String(id)}), which is not available to the player at ring ${String(hex.ringIndex)}`,
+          ).toBe(true);
+        }
+      }
     },
   );
 });

@@ -57,7 +57,7 @@ function definitionsFor(ringIndex: number): HexRingDefinition[] {
       ringIndex,
       boss: `boss-r${ringIndex}-${index + 1}`,
       strengths: ['cannon'],
-      weaknesses: ['nova'],
+      weaknesses: ['spread'],
       grants: `grant-r${ringIndex}-${index + 1}`,
       weaponHex,
       baseAggression: weaponHex ? 9 : 1 + (index % 5),
@@ -389,16 +389,17 @@ describe('matchup-list validation (AH-0MWL88F1G0025IQ1, TEST-FIRST)', () => {
   it(
     'rejects a weapon authored in both lists of the same hex, naming the hex id and entry',
     () => {
-      const definitions = definitionsFor(1);
-      const offender = definitions[0].id;
-      // `nova` is a real catalogue weapon, so only the same-hex overlap (not
-      // the unknown-id rule) can reject this ring.
-      const bad = withDefinition(definitions, 0, {
+      // `nova` is a real, ring-2 catalogue weapon, so on a ring-2 hex only the
+      // same-hex overlap (not the unknown-id or ring-availability rule) can
+      // reject this ring.
+      const ringTwo = definitionsFor(2);
+      const offender = ringTwo[0].id;
+      const bad = withDefinition(ringTwo, 0, {
         strengths: ['nova'],
         weaknesses: ['nova'],
       });
 
-      const { ok, issues } = validateRingDefinitions(1, bad);
+      const { ok, issues } = validateRingDefinitions(2, bad);
 
       expect(ok).toBe(false);
       const issue = issueForHex(issues, offender);
@@ -407,10 +408,85 @@ describe('matchup-list validation (AH-0MWL88F1G0025IQ1, TEST-FIRST)', () => {
       expect(issue!.message).toContain('nova');
       // Fails loudly at load: generating the ring throws, naming both the hex
       // id and the offending entry in the error message.
-      expect(() => generateRing(1, bad)).toThrow(offender);
-      expect(() => generateRing(1, bad)).toThrow('nova');
+      expect(() => generateRing(2, bad)).toThrow(offender);
+      expect(() => generateRing(2, bad)).toThrow('nova');
     },
   );
+});
+
+/**
+ * Matchup weapon availability (AH-0MXC4LAS70023RD3).
+ *
+ * A boss's authored strength/weakness names are only actionable when the
+ * player can field them at that hex's ring, so `validateRingDefinitions`
+ * rejects a matchup entry naming a weapon that is not available at the hex's
+ * ring (always-mounted `cannon`, or a purchasable weapon unlocked at or below
+ * that ring).
+ */
+describe('matchup weapon availability (AH-0MXC4LAS70023RD3)', () => {
+  it('rejects a ring-1 hex naming a ring-2-only weapon, naming the hex, entry and unlock ring', () => {
+    const definitions = withDefinition(definitionsFor(1), 0, {
+      weaknesses: ['nova'],
+    });
+    const offender = definitions[0];
+
+    const { ok, issues } = validateRingDefinitions(1, definitions);
+
+    expect(ok).toBe(false);
+    const issue = issues.find(
+      (candidate) =>
+        candidate.kind === 'matchup-weapon-not-available' &&
+        candidate.hexId === offender.id,
+    );
+    expect(issue).toBeDefined();
+    expect(issue!.message).toContain(offender.id);
+    expect(issue!.message).toContain('nova');
+    // The message also names the ring the weapon becomes available at.
+    expect(issue!.message).toContain('ring 2');
+    // Fails loudly at load.
+    expect(() => generateRing(1, definitions)).toThrow(HexRingDefinitionError);
+    expect(() => generateRing(1, definitions)).toThrow('nova');
+  });
+
+  it('rejects a ring-2-only weapon in either list of a ring-1 hex', () => {
+    for (const [field, weapon] of [
+      ['strengths', 'arc'],
+      ['weaknesses', 'mortar'],
+    ] as const) {
+      const definitions = withDefinition(definitionsFor(1), 2, {
+        [field]: [weapon],
+      });
+      const issue = validateRingDefinitions(1, definitions).issues.find(
+        (candidate) =>
+          candidate.kind === 'matchup-weapon-not-available' &&
+          candidate.hexId === definitions[2].id,
+      );
+      expect(issue, `${field}: ${weapon}`).toBeDefined();
+      expect(issue!.message).toContain(weapon);
+    }
+  });
+
+  it('accepts a ring-2 hex naming a ring-1 weapon', () => {
+    const definitions = withDefinition(definitionsFor(2), 0, {
+      weaknesses: ['spread'],
+    });
+    expect(validateRingDefinitions(2, definitions)).toEqual({
+      ok: true,
+      issues: [],
+    });
+  });
+
+  it('accepts the always-mounted cannon at every ring', () => {
+    for (const ringIndex of [1, 2, 3]) {
+      const definitions = withDefinition(definitionsFor(ringIndex), 0, {
+        strengths: ['cannon'],
+      });
+      expect(
+        validateRingDefinitions(ringIndex, definitions),
+        `ring ${ringIndex}`,
+      ).toEqual({ ok: true, issues: [] });
+    }
+  });
 });
 
 describe('hex variety vocabulary (AH-0MVWZYQN8007SXIG)', () => {
