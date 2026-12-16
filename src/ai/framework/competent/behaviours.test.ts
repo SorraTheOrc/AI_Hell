@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import type { BotPlayer } from '../../botSnapshot';
 import { createBotMemory } from '../memory';
 import type { BotBehaviourContext } from '../registry';
 import { buildBotWorld, farthestSpawnRegion } from '../worldModel';
@@ -1387,6 +1388,181 @@ describe('engage standoff hysteresis (AH-0MWT4BBYO0085CN8 RAC2)', () => {
     // above is about the hysteresis rather than a geometry that never fired.
     const unbandedIntent = unbanded.run(ctx(closing, createBotMemory()))!;
     expect(unbandedIntent.reverse).toBe(true);
+  });
+});
+
+// ── Weapon-aware standoff (AH-0MXLUFNVX005R7PN · TEST-FIRST) ─────────
+
+/**
+ * **TEST-FIRST.** Authored red under Vitest's `it.fails` (the repo's
+ * red-before/green-after convention — see `src/core/levelScaling.test.ts`)
+ * before the per-weapon snapshot seam (AH-0MXLUFQ5C005ZID4) and the
+ * weapon-aware standoff rule (AH-0MXLUFS5T001G8DJ) land. The implementation
+ * items flip each `it.fails` back to a plain `it`; a leftover `it.fails` then
+ * fails the suite, so the flip is deliberate.
+ *
+ * The planned seam is a `weaponReaches: readonly number[]` on the snapshot
+ * player (the per-weapon analogue of the scalar `weaponRange`), carrying the
+ * reach of every active weapon. The rule derives the standoff as the distance
+ * that maximises how many active weapons are in range (ties broken toward the
+ * longer reach), clamped against the content-profile/tunable
+ * `engagementRange`, with the existing sticky hysteresis band preserved.
+ */
+describe('engage behaviour — weapon-aware standoff (AH-0MXLUFNVX005R7PN test-first)', () => {
+  /** Player snapshot carrying per-weapon reaches through the planned seam. */
+  function playerWithReaches(
+    reaches: readonly number[],
+    base: Partial<BotPlayer> = {},
+  ): BotPlayer {
+    return {
+      ...PLAYER,
+      ...base,
+      weaponReaches: reaches,
+    } as unknown as BotPlayer;
+  }
+
+  /** Runs the engage behaviour on a shared memory (hysteresis tests need it). */
+  function runEngage(
+    snapshot: ReturnType<typeof makeSnapshot>,
+    memory = createBotMemory(),
+    tunables: CompetentBotTunables = T,
+  ) {
+    const goal = createCompetentGoals(tunables).require(
+      COMPETENT_GOAL_IDS.engageEnemy,
+    );
+    return createCompetentBehaviours(tunables)
+      .require('engage')
+      .run({
+        snapshot,
+        world: buildBotWorld(snapshot),
+        memory,
+        dt: 0.1,
+        goal,
+      });
+  }
+
+  /** A scout standoff snapshot at `distance` px from the ship. */
+  function scoutAt(
+    distance: number,
+    player: BotPlayer = PLAYER as BotPlayer,
+  ) {
+    return makeSnapshot({
+      player,
+      enemies: [enemy(480 + distance, 270, 'scout')],
+    });
+  }
+
+  it.fails(
+    'closes past the max-reach standoff to bring a short-range weapon into range (coverage-count derivation)',
+    () => {
+      // A 400 px long gun + 80 px short gun: at 110 px the current 140 px
+      // standoff covers only the long gun, while the weapon-aware rule closes
+      // to <= 80 px so both weapons are in range.
+      const closing = runEngage(
+        scoutAt(110, playerWithReaches([400, 80], { weaponRange: 400 })),
+      );
+      expect(closing).not.toBeNull();
+      expect(closing!.thrust).toBe(true);
+
+      // At 70 px both weapons are covered, so the bot holds instead of closing
+      // further.
+      const holding = runEngage(
+        scoutAt(70, playerWithReaches([400, 80], { weaponRange: 400 })),
+      );
+      expect(holding!.thrust).toBe(false);
+    },
+  );
+
+  it('clamps the weapon-aware distance against the engagementRange ceiling', () => {
+    // Both weapons out-reach the 140 px scout ceiling: the derived distance
+    // clamps to 140, so 135 px holds and 145 px closes. The bot never opens
+    // the standoff beyond the existing tunable/profile value.
+    const player = playerWithReaches([400, 300], { weaponRange: 400 });
+    expect(runEngage(scoutAt(135, player))!.thrust).toBe(false);
+    expect(runEngage(scoutAt(145, player))!.thrust).toBe(true);
+  });
+
+  it.fails('preserves the standoff hysteresis band around the weapon-aware distance', () => {
+    const banded = resolveCompetentTunables({ engagementRangeHysteresis: 40 });
+    const player = playerWithReaches([400, 80], { weaponRange: 400 });
+    // Standoff 80 px, band 40 px: the sticky state holds inside until 120 px.
+    const memory = createBotMemory();
+    expect(runEngage(scoutAt(70, player), memory, banded)!.thrust).toBe(false);
+    // 110 px is outside the 80 px standoff but inside the 120 px band.
+    expect(runEngage(scoutAt(110, player), memory, banded)!.thrust).toBe(false);
+    // 130 px is beyond the outer band, so the bot closes again.
+    expect(runEngage(scoutAt(130, player), memory, banded)!.thrust).toBe(true);
+  });
+
+  it('breaks coverage ties toward the longer reach at the clamped ceiling', () => {
+    // Two reaches 400/300 both exceed the 140 px ceiling: every covered
+    // candidate is clamped to 140 and the longer reach wins the tie, so the
+    // standoff is the ceiling rather than a shorter invented distance.
+    const player = playerWithReaches([400, 300], { weaponRange: 400 });
+    expect(runEngage(scoutAt(130, player))!.thrust).toBe(false);
+    expect(runEngage(scoutAt(150, player))!.thrust).toBe(true);
+  });
+
+  it('leaves a single-weapon loadout engagement identical to today', () => {
+    const single = playerWithReaches([400], { weaponRange: 400 });
+    const baseline = { ...PLAYER, weaponRange: 400 } as BotPlayer;
+    for (const distance of [120, 130, 150, 170]) {
+      const withReach = runEngage(scoutAt(distance, single))!;
+      const control = runEngage(scoutAt(distance, baseline))!;
+      expect(withReach.thrust).toBe(control.thrust);
+      expect(withReach.reverse).toBe(control.reverse);
+      expect(withReach.dirX).toBeCloseTo(control.dirX, 6);
+      expect(withReach.dirY).toBeCloseTo(control.dirY, 6);
+    }
+    // And the single-weapon standoff is still the 140 px ceiling.
+    expect(runEngage(scoutAt(130, single))!.thrust).toBe(false);
+    expect(runEngage(scoutAt(150, single))!.thrust).toBe(true);
+  });
+
+  it('leaves dodge, avoidance and retreat outcomes unchanged when closing is unsafe', () => {
+    // Threatening incoming shot inside the 90 px retreat band: kiting must be
+    // identical whether or not a mixed loadout would otherwise pull the bot in.
+    const threatened = (player: BotPlayer) =>
+      makeSnapshot({
+        player,
+        enemies: [enemy(560, 270, 'scout')],
+        enemyBullets: [bullet(480, 150, 0, 100)],
+        reverseEnabled: true,
+      });
+    const mixed = runEngage(
+      threatened(playerWithReaches([400, 80], { weaponRange: 400 })),
+    )!;
+    const control = runEngage(
+      threatened({ ...PLAYER, weaponRange: 400 } as BotPlayer),
+    )!;
+    expect(mixed.reverse).toBe(true);
+    expect(mixed.thrust).toBe(false);
+    expect(mixed.reverse).toBe(control.reverse);
+    expect(mixed.thrust).toBe(control.thrust);
+    expect(mixed.dirX).toBeCloseTo(control.dirX, 6);
+    expect(mixed.dirY).toBeCloseTo(control.dirY, 6);
+
+    // The evade behaviour's dodge bearing is unchanged by the loadout too.
+    const evadeSnapshot = (player: BotPlayer) =>
+      makeSnapshot({
+        player,
+        enemyBullets: [bullet(600, 270, -100, 0)],
+      });
+    const evadeMixed = evade.run(
+      context(
+        evadeSnapshot(playerWithReaches([400, 80], { weaponRange: 400 })),
+        COMPETENT_GOAL_IDS.survive,
+      ),
+    )!;
+    const evadeControl = evade.run(
+      context(
+        evadeSnapshot({ ...PLAYER, weaponRange: 400 } as BotPlayer),
+        COMPETENT_GOAL_IDS.survive,
+      ),
+    )!;
+    expect(evadeMixed.dirX).toBeCloseTo(evadeControl.dirX, 6);
+    expect(evadeMixed.dirY).toBeCloseTo(evadeControl.dirY, 6);
+    expect(evadeMixed.thrust).toBe(evadeControl.thrust);
   });
 });
 

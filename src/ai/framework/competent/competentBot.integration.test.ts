@@ -20,7 +20,7 @@ import type { BotPolicy } from '../botBrain';
 import { createLegacyBotPolicy } from '../legacyPolicy';
 import { createBotMemory } from '../memory';
 import { buildBotWorld } from '../worldModel';
-import { boss, enemy, makeSnapshot, mineral } from '../testFixtures';
+import { boss, bullet, enemy, makeSnapshot, mineral } from '../testFixtures';
 import { summariseCommitments } from '../../eval/purposefulness';
 import { summariseTurnChurn } from '../../eval/turnChurn';
 import { COMPETENT_GOAL_IDS, createCompetentGoals, enemyTargets } from './goals';
@@ -1095,5 +1095,233 @@ describe('threat-pressure determinism (AH-0MWXMI93200916Z7)', () => {
       });
     };
     expect(run()).toEqual(run());
+  });
+});
+
+// ── Weapon-aware engagement (AH-0MXLUFNVX005R7PN · TEST-FIRST) ────────
+
+/**
+ * **TEST-FIRST.** Authored red under Vitest's `it.fails` (the repo's
+ * red-before/green-after convention — see `src/core/levelScaling.test.ts`)
+ * before the per-weapon snapshot seam (AH-0MXLUFQ5C005ZID4) and the
+ * weapon-aware standoff rule (AH-0MXLUFS5T001G8DJ) land. The implementation
+ * items flip each `it.fails` back to a plain `it`; a leftover `it.fails` then
+ * fails the suite, so the flip is deliberate.
+ *
+ * The closed loop wires the real brain, governor and `AsteroidsModel` against
+ * a stationary scout, carrying the planned `weaponReaches: readonly number[]`
+ * on the snapshot player (the per-weapon analogue of `weaponRange`).
+ */
+describe('weapon-aware engagement — closed loop (AH-0MXLUFNVX005R7PN test-first)', () => {
+  /** The live loadout fields carried on the snapshot player for a tick. */
+  interface SnapshotLoadout {
+    readonly weaponRange?: number;
+    readonly weaponReaches?: readonly number[];
+  }
+
+  /**
+   * Flies the closed loop with a static scout 300 px to the right of the
+   * start, feeding a per-tick loadout, and returns the distance trace.
+   */
+  function flyEngagement(
+    loadoutForTick: (tick: number) => SnapshotLoadout,
+    ticks: number,
+  ): number[] {
+    // Zero human-like press hold: the steady-state standoff measurement is
+    // about the engage decision (where the bot chooses to hold), not the demo
+    // governor's thrust-press overshoot.
+    const governor = new BotInputGovernor({
+      thrustPressMinMs: 0,
+      thrustPressMaxMs: 0,
+      thrustPressMaxMsLong: 0,
+      thrustPressGentleMinPct: 0,
+      thrustPressGentleMaxPct: 0,
+    });
+    governor.seed(RUN_SEED);
+    const brain = createCompetentBotBrain({ fallback: null });
+    // Start just outside the 140 px standoff so the approach does not build
+    // enough speed to overshoot deep inside it before friction stops the hull.
+    let state = {
+      x: 638,
+      y: 270,
+      vx: 0,
+      vy: 0,
+      facing: 0,
+      angularVelocity: 0,
+    };
+    const targetX = 780;
+    const targetY = 270;
+    const trace: number[] = [];
+    for (let tick = 0; tick < ticks; tick += 1) {
+      const loadout = loadoutForTick(tick);
+      const snapshotPlayer = {
+        x: state.x,
+        y: state.y,
+        vx: state.vx,
+        vy: state.vy,
+        ...(loadout.weaponRange !== undefined
+          ? { weaponRange: loadout.weaponRange }
+          : {}),
+        ...(loadout.weaponReaches !== undefined
+          ? { weaponReaches: loadout.weaponReaches }
+          : {}),
+      } as unknown as NonNullable<BotSnapshot['player']>;
+      const snapshot: BotSnapshot = {
+        player: snapshotPlayer,
+        enemies: [{ x: targetX, y: targetY, alive: true, archetype: 'scout' }],
+        enemyBullets: [],
+        playerBullets: [],
+        drops: [],
+        minerals: [],
+        boss: null,
+        aliveCount: 1,
+        wave: null,
+        runSeed: RUN_SEED,
+        lives: 3,
+        livesCap: 5,
+        reverseEnabled: false,
+      };
+      const intent = brain.decide(snapshot, DT);
+      const committed = governor.update(intent, DT, {
+        scheme: 'asteroids',
+        facing: state.facing,
+        reverseEnabled: false,
+      }) as AsteroidsInput;
+      state = model.tick(
+        state,
+        committed,
+        DT,
+        WIDTH,
+        HEIGHT,
+        SHIP_CONFIG,
+      ) as typeof state;
+      trace.push(Math.hypot(targetX - state.x, targetY - state.y));
+    }
+    return trace;
+  }
+
+  /** Mean of the trailing window: the settled steady-state distance. */
+  function steadyDistance(trace: number[], window = 180): number {
+    const tail = trace.slice(-window);
+    return tail.reduce((sum, d) => sum + d, 0) / tail.length;
+  }
+
+  /** Count of active weapons whose reach covers `distance`. */
+  function coveredAt(reaches: readonly number[], distance: number): number {
+    return reaches.filter((reach) => distance <= reach).length;
+  }
+
+  it.fails(
+    'settles closer with a mixed loadout, covering strictly more active weapons than the max-reach standoff',
+    () => {
+      const single = steadyDistance(
+        flyEngagement(() => ({ weaponRange: 400, weaponReaches: [400] }), 900),
+      );
+      const mixed = steadyDistance(
+        flyEngagement(
+          () => ({ weaponRange: 400, weaponReaches: [400, 80] }),
+          900,
+        ),
+      );
+      // Control: the single-weapon behaviour is today's ~140 px standoff.
+      expect(single).toBeGreaterThan(120);
+      expect(single).toBeLessThan(160);
+      // Mixed: the bot closes to the short weapon's reach (~80 px)...
+      expect(mixed).toBeLessThan(100);
+      // ...covering strictly more of the active loadout than the max-reach
+      // standoff did (parent AC1).
+      expect(coveredAt([400, 80], mixed)).toBeGreaterThan(
+        coveredAt([400, 80], single),
+      );
+    },
+  );
+
+  it('keeps a single-weapon loadout steady-state distance unchanged', () => {
+    const baseline = steadyDistance(
+      flyEngagement(() => ({ weaponRange: 400 }), 900),
+    );
+    const withReach = steadyDistance(
+      flyEngagement(() => ({ weaponRange: 400, weaponReaches: [400] }), 900),
+    );
+    // The seam must not shift the single-weapon standoff (parent AC2).
+    expect(Math.abs(withReach - baseline)).toBeLessThan(2);
+    expect(baseline).toBeGreaterThan(120);
+    expect(baseline).toBeLessThan(160);
+  });
+
+  it.fails('re-evaluates the engagement distance after a weapon pickup', () => {
+    const trace = flyEngagement(
+      (tick) =>
+        tick < 450
+          ? { weaponRange: 400, weaponReaches: [400] }
+          : { weaponRange: 400, weaponReaches: [400, 80] },
+      900,
+    );
+    const before = steadyDistance(trace.slice(0, 450));
+    const after = steadyDistance(trace.slice(-180));
+    expect(before).toBeGreaterThan(120);
+    expect(after).toBeLessThan(100);
+  });
+
+  it.fails('re-evaluates the engagement distance when a timed weapon expires', () => {
+    const snapshotFor = (reaches: readonly number[]) =>
+      makeSnapshot({
+        player: {
+          x: 480,
+          y: 270,
+          vx: 0,
+          vy: 0,
+          weaponRange: 400,
+          weaponReaches: reaches,
+        } as unknown as NonNullable<BotSnapshot['player']>,
+        // 120 px: outside the ~80 px mixed standoff, inside the 140 px ceiling.
+        enemies: [enemy(600, 270, 'scout')],
+      });
+
+    const activeBrain = createCompetentBotBrain({ fallback: null });
+    const activeIntent = activeBrain.decide(snapshotFor([400, 80]), DT);
+    expect(activeBrain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
+    // While the timed short weapon is active, 120 px is outside the standoff.
+    expect(activeIntent.thrust).toBe(true);
+
+    const expiredBrain = createCompetentBotBrain({ fallback: null });
+    const expiredIntent = expiredBrain.decide(snapshotFor([400]), DT);
+    expect(expiredBrain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
+    // When it expires the standoff is the 140 px ceiling again: 120 px holds.
+    expect(expiredIntent.thrust).toBe(false);
+  });
+
+  it('leaves survival decisions unchanged under a mixed loadout', () => {
+    const threatened = (loadout: SnapshotLoadout) =>
+      makeSnapshot({
+        player: {
+          x: 480,
+          y: 270,
+          vx: 0,
+          vy: 0,
+          ...loadout,
+        } as unknown as NonNullable<BotSnapshot['player']>,
+        enemies: [enemy(600, 270, 'scout')],
+        // A shot closing on the ship from above: an urgent survival threat.
+        enemyBullets: [bullet(480, 240, 0, 100)],
+        reverseEnabled: true,
+      });
+    const mixedBrain = createCompetentBotBrain({ fallback: null });
+    const controlBrain = createCompetentBotBrain({ fallback: null });
+    const mixed = mixedBrain.decide(
+      threatened({ weaponRange: 400, weaponReaches: [400, 80] }),
+      DT,
+    );
+    const control = controlBrain.decide(
+      threatened({ weaponRange: 400 }),
+      DT,
+    );
+    // Survival keeps priority: the dodge outcome is identical (parent AC3).
+    expect(mixedBrain.committedGoalId).toBe(COMPETENT_GOAL_IDS.survive);
+    expect(controlBrain.committedGoalId).toBe(COMPETENT_GOAL_IDS.survive);
+    expect(mixed.dirX).toBeCloseTo(control.dirX, 6);
+    expect(mixed.dirY).toBeCloseTo(control.dirY, 6);
+    expect(mixed.thrust).toBe(control.thrust);
+    expect(mixed.reverse).toBe(control.reverse);
   });
 });
