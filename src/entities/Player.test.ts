@@ -503,6 +503,75 @@ describe('Player ship entity', () => {
     );
   });
 
+  // ── Per-weapon reach seam (AH-0MXLUFQ5C005ZID4) ──────────────────
+
+  it('getWeaponReaches reports the reach of every active weapon in active order', async () => {
+    const player = await freshPlayer();
+    player.equipWeapon('spread');
+    player.equipWeapon('railgun', true);
+    const active = player.getActiveWeapons();
+    const reaches = player.getWeaponReaches();
+
+    // Permanent weapons (cannon, railgun) precede the timed weapon.
+    expect(active).toEqual(['cannon', 'railgun', 'spread']);
+    expect(reaches).toHaveLength(active.length);
+    active.forEach((weaponId, index) => {
+      const def = player.getWeaponDef(weaponId);
+      const expected = def.hitscan
+        ? def.hitscan.length
+        : def.aoe
+          ? def.aoe.trigger === 'onRandom'
+            ? (def.aoe.projectileSpeed ?? PLAYER_BULLET_SPEED) *
+              def.bulletLifetime
+            : def.aoe.radius
+          : PLAYER_BULLET_SPEED * def.bulletLifetime;
+      expect(reaches[index]).toBeCloseTo(expected, 6);
+    });
+    // The scalar getter still returns the maximum reach unchanged.
+    expect(player.getEffectiveWeaponRange()).toBeCloseTo(Math.max(...reaches), 6);
+  });
+
+  it('getWeaponReaches returns an empty array for an empty loadout', async () => {
+    const player = await freshPlayer();
+    vi.spyOn(player, 'getActiveWeapons').mockReturnValue([]);
+
+    expect(player.getWeaponReaches()).toEqual([]);
+    expect(player.getEffectiveWeaponRange()).toBe(0);
+  });
+
+  it('getWeaponReaches reflects bulletLifetime upgrades', async () => {
+    const player = await freshPlayer();
+    player.equipWeapon('spread');
+    const before = player.getWeaponReaches();
+    const baseSpread = player.getWeaponDef('spread');
+    expect(before[1]).toBeCloseTo(
+      PLAYER_BULLET_SPEED * baseSpread.bulletLifetime,
+      6,
+    );
+
+    // A second collection raises the weapon's level, applying the
+    // bulletLifetime multiplier through getWeaponDef.
+    player.equipWeapon('spread');
+    const after = player.getWeaponReaches();
+    const upgradedSpread = player.getWeaponDef('spread');
+    expect(upgradedSpread.bulletLifetime).toBeGreaterThan(
+      baseSpread.bulletLifetime,
+    );
+    expect(after[1]).toBeGreaterThan(before[1] as number);
+    expect(after[1]).toBeCloseTo(
+      PLAYER_BULLET_SPEED * upgradedSpread.bulletLifetime,
+      6,
+    );
+  });
+
+  it('getWeaponReaches returns a fresh array copy on each call', async () => {
+    const player = await freshPlayer();
+    const first = player.getWeaponReaches();
+    const second = player.getWeaponReaches();
+    expect(first).not.toBe(second);
+    expect(first).toEqual(second);
+  });
+
   // ── Thrust flame animation ───────────────────────────────────────
 
   it('starts with no flame (length 0), and idle frames do not animate it', async () => {

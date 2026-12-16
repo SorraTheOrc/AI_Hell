@@ -928,6 +928,27 @@ export class Player extends Phaser.GameObjects.Graphics {
    */
   getEffectiveWeaponRange(): number {
     let reach = 0;
+    for (const weaponReach of this.getWeaponReaches()) {
+      if (weaponReach > reach) {
+        reach = weaponReach;
+      }
+    }
+    return reach;
+  }
+
+  /**
+   * The **per-weapon reach** (px) of every active weapon, in
+   * {@link getActiveWeapons} order (AH-0MXLUFQ5C005ZID4). Uses the same
+   * per-weapon reach rules as {@link getEffectiveWeaponRange} (travelling
+   * shots, hitscan beams, random-detonation AOE and instant AOE) and the same
+   * level-resolved {@link getWeaponDef}, so a `bulletLifetime` upgrade moves
+   * the affected entries. Non-finite reaches are omitted; an empty active
+   * loadout returns an empty array. The scalar getter remains the maximum
+   * over this list, and the bot layer reads it only through the structural
+   * snapshot seam.
+   */
+  getWeaponReaches(): number[] {
+    const reaches: number[] = [];
     for (const weaponId of this.getActiveWeapons()) {
       const def = this.getWeaponDef(weaponId);
       const weaponReach = def.hitscan
@@ -938,11 +959,11 @@ export class Player extends Phaser.GameObjects.Graphics {
               def.bulletLifetime
             : def.aoe.radius
           : PLAYER_BULLET_SPEED * def.bulletLifetime;
-      if (Number.isFinite(weaponReach) && weaponReach > reach) {
-        reach = weaponReach;
+      if (Number.isFinite(weaponReach)) {
+        reaches.push(weaponReach);
       }
     }
-    return reach;
+    return reaches;
   }
 
   /**

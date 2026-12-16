@@ -126,6 +126,15 @@ export interface BotPlayer {
    * where the range gate is disabled (today's behaviour exactly).
    */
   readonly weaponRange?: number;
+  /**
+   * The reach (px) of **each** active weapon, in active-weapon order,
+   * sourced through the same structural seam (AH-0MXLUFQ5C005ZID4). The
+   * scalar `weaponRange` stays the max across this list for the fire solve;
+   * this per-weapon view lets the bot reason about weapon coverage. Absent
+   * on snapshots whose source does not expose the getter, keeping the
+   * snapshot shape backwards compatible.
+   */
+  readonly weaponReaches?: readonly number[];
 }
 
 /** A single enemy (or asteroid) and its threat-relevant state. */
@@ -378,6 +387,13 @@ export interface BotPlayerSource {
    * field, leaving the range gate disabled (the pre-change behaviour).
    */
   getEffectiveWeaponRange?(): number;
+  /**
+   * The ship's per-weapon reach (px) for every active weapon
+   * (AH-0MXLUFQ5C005ZID4). Optional so older structural sources remain valid;
+   * an absent getter omits the `weaponReaches` field, preserving the existing
+   * snapshot shape and scalar-only behaviour.
+   */
+  getWeaponReaches?(): readonly number[];
 }
 
 /** Minimal enemy source (a `BaseEnemy`/`EnemyEntity` satisfies this). */
@@ -553,6 +569,8 @@ export function buildBotSnapshot(
   const liveShotSpeed = playerSource?.getProjectileSpeed?.();
   // Read the live weapon reach once, on the same structural seam.
   const liveWeaponRange = playerSource?.getEffectiveWeaponRange?.();
+  // Read the per-weapon reaches once too (AH-0MXLUFQ5C005ZID4).
+  const liveWeaponReaches = playerSource?.getWeaponReaches?.();
 
   const player: BotPlayer | null = playerSource
     ? {
@@ -580,6 +598,16 @@ export function buildBotSnapshot(
         ...(typeof liveWeaponRange === 'number' &&
         Number.isFinite(liveWeaponRange)
           ? { weaponRange: liveWeaponRange }
+          : {}),
+        // The per-weapon reach seam (AH-0MXLUFQ5C005ZID4): carried only when
+        // the source exposes the getter, as a fresh array of finite reaches
+        // so the snapshot is immutable without freezing the source's array.
+        ...(Array.isArray(liveWeaponReaches)
+          ? {
+              weaponReaches: liveWeaponReaches.filter(
+                (reach) => typeof reach === 'number' && Number.isFinite(reach),
+              ),
+            }
           : {}),
       }
     : null;
