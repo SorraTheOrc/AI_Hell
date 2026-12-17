@@ -413,6 +413,23 @@
       }
     },
     {
+      "target": "GymSineWaver",
+      "playMs": 1500,
+      "captureMs": 5000,
+      "label": "Gym family \u2014 R-Type-style sine waver on the shared weave path",
+      "setup": {
+        "player": {
+          "weapons": [
+            "spread",
+            "dual"
+          ],
+          "timedWeapons": []
+        },
+        "powerUps": {},
+        "seed": 8094
+      }
+    },
+    {
       "target": "GymSwooper",
       "playMs": 1500,
       "captureMs": 5000,

@@ -61,6 +61,11 @@ export const ENEMY_FIRE_METHODS = {
   // aimed-shot seam (two-phase tell + shared pellet visual); its signature
   // difference is the shared `swoop` movement path, not a new fire rule.
   swooper: 'tryFireAimedBullet',
+  // Net-new R-Type-style sine waver (AH-0MXCE2GWZ005P5T5) shares the Scout's
+  // aimed-shot seam (two-phase tell + shared pellet visual); its signature
+  // difference is the pronounced shared `weave` movement path, not a new fire
+  // rule.
+  'sine-waver': 'tryFireAimedBullet',
   // Missile Command orbital strike (AH-0MV01ENX00055CG1) never fires bullets
   // — its threat is the telegraphed falling projectile that detonates in a
   // radial burst. An explicit non-firing entry keeps it out of the aimed-shot

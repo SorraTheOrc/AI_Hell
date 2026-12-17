@@ -20,6 +20,7 @@ import { OrbitalStrike } from './OrbitalStrike';
 import { PhaserEntity } from './Phaser';
 import { Raider } from './Raider';
 import { Scout } from './Scout';
+import { SineWaver } from './SineWaver';
 import { Swooper } from './Swooper';
 import { Swarm } from './Swarm';
 import { Tank } from './Tank';
@@ -277,6 +278,10 @@ function buildEnemyEntity(
     // `swoop` path as its signature behaviour and its own distinct body.
     case 'swooper':
       return new Swooper(scene, { x, y, formationOffset: offset, ...opts });
+    // Net-new R-Type-style sine waver (AH-0MXCE2GWZ005P5T5): owns the shared
+    // `weave` path at a pronounced lateral amplitude and its own dart body.
+    case 'sine-waver':
+      return new SineWaver(scene, { x, y, formationOffset: offset, ...opts });
     case 'scout':
       return new Scout(scene, { x, y, formationOffset: offset, ...opts });
     // Space Invaders marching block (AH-0MV01EDZS0005R20) reuses the Scout

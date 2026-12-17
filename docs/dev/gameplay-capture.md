@@ -1592,7 +1592,7 @@ setup is validated before boot and forwarded to the scene as its launch data.
 | `powerUps` | `{ id: level }` | all setup-capable gyms | `{}` | power-up id → permanent level |
 | `mineralReward` | hold-full reward id | `GymLevel`, `GymBotTuning` | — (random) | forces the reward a full mineral hold resolves to, instead of the gym's random choice |
 | `bossHitsRemaining` | positive integer | `GymBoss`, `GymMiniBoss` | — (full pool) | hits the spawned boss/mini-boss has left when the scene starts, via the entity's existing `initialHp` seam; bounded by the target's total hit pool (`SCENE_SETUP_BOSS_TOTAL_HITS`: 200 for `GymBoss`, 10 for `GymMiniBoss`) |
-| `shootEnabled` | boolean | `GymBoss`, `GymFodderEnemies`, `GymMiniBoss`, `GymPowerUpsCombat`, `GymSwooper` | `false` (formation family) / `true` (`GymPowerUpsCombat`) | initial state of the HUD SHOOT toggle; every spawned entity inherits it. Not accepted on `GymCentipede`/`GymMinerals`, whose entities never fire |
+| `shootEnabled` | boolean | `GymBoss`, `GymFodderEnemies`, `GymMiniBoss`, `GymPowerUpsCombat`, `GymSwooper`, `GymSineWaver` | `false` (formation family) / `true` (`GymPowerUpsCombat`) | initial state of the HUD SHOOT toggle; every spawned entity inherits it. Not accepted on `GymCentipede`/`GymMinerals`, whose entities never fire |
 | `obstacles` | boolean | `GymPlayer` | `true` | `false` records a clean-flight capture with no obstacle course |
 | `practiceTargets` | boolean | `GymWeapons` | `true` | `false` omits the inert AOE practice-target tripod |
 | `threatCount` | integer `1`–`12` | `GymPowerUpsCombat` | `3` | size of the scout threat wave (`SCENE_SETUP_SCENARIO_COUNT_BOUNDS.threatCount`) |
@@ -2031,7 +2031,7 @@ that cannot start without a caller-supplied parameter:
 `GymHexWar`, `GymMinerals`, `GymMiniBoss`, `GymPerformance`, `GymPlayer`,
 `GymPowerUpLeveling`,
 `GymPowerUpsCombat`, `GymPowerUpsUtility`, `GymRechargeTuning`, `GymRhythm`,
-`GymSwooper`, `GymWeaponLeveling`, `GymWeapons`, `GymWeaponTuning`.
+`GymSineWaver`, `GymSwooper`, `GymWeaponLeveling`, `GymWeapons`, `GymWeaponTuning`.
 
 `GymFodderEnemies` (needs an `enemy` setup) and `GymLevel` (needs a `level`
 setup) are **rejected** with `unsupported-target` when no setup is supplied;

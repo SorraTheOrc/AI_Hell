@@ -69,6 +69,7 @@ export const WATCHABLE_GYM_SCENE_KEYS = Object.freeze([
   'GymPowerUpsUtility',
   'GymRechargeTuning',
   'GymRhythm',
+  'GymSineWaver',
   'GymSwooper',
   'GymWeaponLeveling',
   'GymWeaponTuning',
@@ -285,6 +286,7 @@ export const SCENE_SETUP_ENEMY_KEYS = Object.freeze([
   'lane-traffic',
   'orbital-strike',
   'swooper',
+  'sine-waver',
 ]);
 
 /**
@@ -554,6 +556,10 @@ export const SCENE_SETUP_TARGET_EXTRA_FIELDS = Object.freeze({
   // its Swooper entities fire aimed shots, so the formation-family SHOOT
   // toggle is a valid scenario parameter.
   GymSwooper: Object.freeze(['shootEnabled']),
+  // Dedicated formation gym for the net-new sine waver (AH-0MXCE2GWZ005P5T5):
+  // its SineWaver entities fire aimed shots, so the formation-family SHOOT
+  // toggle is a valid scenario parameter.
+  GymSineWaver: Object.freeze(['shootEnabled']),
   // The player gym's obstacle course is an optional scenario layer.
   GymPlayer: Object.freeze(['obstacles']),
   // The weapon gym's inert AOE practice targets are an optional layer, and

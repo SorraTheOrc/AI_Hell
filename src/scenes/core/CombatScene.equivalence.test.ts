@@ -58,6 +58,7 @@ import { GymLevel, type LevelSpawn } from '../gym/GymLevel';
 import { Harvester } from '../../entities/Harvester';
 import { Tank } from '../../entities/Tank';
 import { Scout } from '../../entities/Scout';
+import { SineWaver } from '../../entities/SineWaver';
 import { Swooper } from '../../entities/Swooper';
 import { PhaserEntity } from '../../entities/Phaser';
 import { Swarm } from '../../entities/Swarm';
@@ -3357,6 +3358,115 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
       );
     }
     // The Swooper really moved off the drift base on the shared swoop path.
+    expect(maxOffset).toBeGreaterThan(1);
+  });
+
+  it('the SineWaver itself runs the shared weave path identically in the game and the level gym (AH-0MXCE2GWZ005P5T5)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'sine-waver-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'sine-waver-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'SineWaver Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'sine-waver',
+              formation: 'rect',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // A full weave cycle at the SineWaver's frequency (2 rad/s) is π s, so
+    // 200 frames (≈ 3.33 s) covers a full lateral sweep and return.
+    const FRAMES = 200;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real SineWavers: one carrying the class's default shared weave path,
+    // and a zero-path SineWaver beside it to subtract the shared drift base
+    // per frame.
+    const playSineWaver = new SineWaver(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new SineWaver(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playSineWaver as never, 'sine-waver');
+    play.registerEnemy(playDrift as never, 'sine-waver');
+
+    const gymSineWaver = new SineWaver(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new SineWaver(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymSineWaver, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'sine-waver',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffset = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playSineWaver.x - playDrift.x;
+      const playOffsetY = playSineWaver.y - playDrift.y;
+      const gymOffsetX = gymSineWaver.x - gymDrift.x;
+      const gymOffsetY = gymSineWaver.y - gymDrift.y;
+      expect(gymOffsetX, `SineWaver x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `SineWaver y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffset = Math.max(
+        maxOffset,
+        Math.abs(playOffsetX),
+        Math.abs(playOffsetY),
+      );
+    }
+    // The SineWaver really moved off the drift base on the shared weave path.
     expect(maxOffset).toBeGreaterThan(1);
   });
 

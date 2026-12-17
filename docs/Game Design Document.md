@@ -1075,6 +1075,15 @@ behaviour (gym↔game parity via `src/scenes/core/movementPaths.ts`):
   exercised by the dedicated `GymSwooper` scene and the
   `CombatScene.equivalence.test.ts` game↔level-gym parity test.
 
+- **Sine Waver** (`sine-waver`, AH-0MXCE2GWZ005P5T5) — the R-Type-style sine
+  waver. A `rect` formation whose signature behaviour is the shared **`weave`**
+  movement path alone at a pronounced lateral amplitude (80 px at 2 rad/s, ten
+  times the Scout's subtle weave) that stays bounded by its amplitude. It has
+  a distinct forward-dart violet body (`src/entities/SineWaver.ts`), fires
+  aimed shots at Level 4+ through the shared Scout tell seam, and is exercised
+  by the dedicated `GymSineWaver` scene and the
+  `CombatScene.equivalence.test.ts` game↔level-gym parity test.
+
 #### Elite (anomaly) variants (AH-0MWL7P1AO003LKXT)
 
 An **elite** is not a new archetype: it is **one ordinary, counted spawn** of an

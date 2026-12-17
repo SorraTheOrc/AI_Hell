@@ -152,6 +152,7 @@ describe('GymIndex — gym entry scene (AC2-AC4)', () => {
       'PowerUpsUtility',
       'RechargeTuning',
       'Rhythm',
+      'SineWaver',
       'Swooper',
       'WeaponLeveling',
       'Weapons',
@@ -171,6 +172,7 @@ describe('GymIndex — gym entry scene (AC2-AC4)', () => {
       'GymPowerUpsUtility',
       'GymRechargeTuning',
       'GymRhythm',
+      'GymSineWaver',
       'GymSwooper',
       'GymWeaponLeveling',
       'GymWeapons',
@@ -562,7 +564,7 @@ describe('GymIndex — collapsible groups (AH-0MW6OIQAA001YVGA, AC1-AC5)', () =>
     pressKey(scene, { key: 'Enter' });
     expect(scene.getExpandedGroup('scenes')).toBe('playerAndCombat');
     expect(scene.getFocusedLabel()).toBe(groupHeaderLabel('Player & Combat', true));
-    expect(scene.getColumnRows('scenes').filter((r) => r.kind === 'member')).toHaveLength(5);
+    expect(scene.getColumnRows('scenes').filter((r) => r.kind === 'member')).toHaveLength(6);
 
     pressKey(scene, { key: ' ' });
     expect(scene.getExpandedGroup('scenes')).toBeNull();

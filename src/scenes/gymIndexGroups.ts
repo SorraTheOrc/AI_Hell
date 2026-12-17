@@ -75,7 +75,7 @@ export const GYM_INDEX_GROUP_DEFINITIONS: readonly GymIndexGroupDefinition[] = [
   {
     id: 'playerAndCombat',
     title: 'Player & Combat',
-    keys: ['GymPlayer', 'GymRhythm', 'GymPerformance', 'GymAsteroidStress', 'GymSwooper'],
+    keys: ['GymPlayer', 'GymRhythm', 'GymPerformance', 'GymAsteroidStress', 'GymSineWaver', 'GymSwooper'],
   },
   {
     id: 'worlds',

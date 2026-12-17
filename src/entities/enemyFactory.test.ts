@@ -17,6 +17,7 @@ import { BaseEnemy } from './BaseEnemy';
 import { Diver } from './Diver';
 import { PhaserEntity } from './Phaser';
 import { Scout } from './Scout';
+import { SineWaver } from './SineWaver';
 import { Swooper } from './Swooper';
 import { Swarm } from './Swarm';
 import { Tank } from './Tank';
@@ -298,6 +299,33 @@ describe('Config-aware entity seam', () => {
       'swoop',
     ]);
     swooper.destroy(true);
+  });
+
+  it('wires the net-new SineWaver key to its own entity on the shared weave path (AH-0MXCE2GWZ005P5T5)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+    const cfg = {
+      ...DEFAULT_ENEMY_CONFIGS['sine-waver'],
+      color: 0x123456,
+      size: 26,
+      fireInterval: 777,
+    };
+
+    const sineWaver = createEnemyFromConfig(
+      scene,
+      cfg,
+      10,
+      10,
+      { row: 0, col: 0 },
+    ) as unknown as SineWaver;
+    expect(sineWaver instanceof SineWaver).toBe(true);
+    expect(sineWaver.archetype).toBe('sine-waver');
+    expect(sineWaver.effectiveColor).toBe(0x123456);
+    expect(sineWaver.effectiveSize).toBe(26);
+    expect(sineWaver.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'weave',
+    ]);
+    sineWaver.destroy(true);
   });
 
   it('applies the Tank slow strafe movement path on the tank key (AH-0MXCE2EP9003COUD)', async () => {

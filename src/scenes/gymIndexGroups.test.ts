@@ -29,7 +29,7 @@ import {
   groupIdForScene,
 } from './gymIndexGroups';
 
-/** The 17 plain scenes discovered today, alphabetically by label (as discovery returns them). */
+/** The 18 plain scenes discovered today, alphabetically by label (as discovery returns them). */
 const DISCOVERED_KEYS = [
   'GymAsteroidStress',
   'GymBotTuning',
@@ -44,6 +44,7 @@ const DISCOVERED_KEYS = [
   'GymPowerUpsUtility',
   'GymRechargeTuning',
   'GymRhythm',
+  'GymSineWaver',
   'GymSwooper',
   'GymWeaponLeveling',
   'GymWeapons',
@@ -89,6 +90,7 @@ describe('gymIndexGroups — category map (AC2)', () => {
     expect(groupIdForScene('GymRhythm')).toBe('playerAndCombat');
     expect(groupIdForScene('GymPerformance')).toBe('playerAndCombat');
     expect(groupIdForScene('GymAsteroidStress')).toBe('playerAndCombat');
+    expect(groupIdForScene('GymSineWaver')).toBe('playerAndCombat');
     expect(groupIdForScene('GymSwooper')).toBe('playerAndCombat');
     expect(groupIdForScene('GymLevel')).toBe('worlds');
     expect(groupIdForScene('GymHexWar')).toBe('worlds');
@@ -139,6 +141,7 @@ describe('gymIndexGroups — grouping (AC2)', () => {
       'Performance',
       'Player',
       'Rhythm',
+      'SineWaver',
       'Swooper',
     ]);
   });
@@ -274,9 +277,9 @@ describe('gymIndexGroups — vertical fit (AC1)', () => {
     expect(columnRowY(2, 3) - columnRowY(1, 3)).toBe(columnRowPitch(3));
   });
 
-  it('fits the largest expanded group (6 headers + 5 members) inside the band', () => {
+  it('fits the largest expanded group (6 headers + 6 members) inside the band', () => {
     const { rows } = buildColumnRows(discoveredEntries(), { expandedGroupId: 'playerAndCombat' });
-    expect(rows).toHaveLength(11);
+    expect(rows).toHaveLength(12);
 
     const halfRow = GYM_INDEX_ROW_HEIGHT / 2;
     const hintTop = GAME_HEIGHT - 16 - 7;
