@@ -57,6 +57,7 @@ import { GymBoss } from '../gym/GymBoss';
 import { GymLevel, type LevelSpawn } from '../gym/GymLevel';
 import { Harvester } from '../../entities/Harvester';
 import { Tank } from '../../entities/Tank';
+import { Scout } from '../../entities/Scout';
 import { Mineral } from '../../entities/Mineral';
 import {
   DIVER_HOLD_FORMATION_SECONDS,
@@ -3139,6 +3140,112 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     }
     // The composite really moved on both axes.
     expect(Math.abs(probe.y - drift.y)).toBeGreaterThan(0);
+  });
+
+  it('the Scout itself runs the shared weave + swoop path identically in the game and the level gym (AH-0MXCE2E58004JS1U)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'scout-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'scout-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Scout Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'scout',
+              formation: 'v',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    const FRAMES = 90;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real Scouts: one carrying the class's default weave + swoop path, and a
+    // zero-path Scout beside it to subtract the shared drift base per frame.
+    const playScout = new Scout(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new Scout(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playScout as never, 'scout');
+    play.registerEnemy(playDrift as never, 'scout');
+
+    const gymScout = new Scout(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new Scout(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymScout, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'scout',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffset = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playScout.x - playDrift.x;
+      const playOffsetY = playScout.y - playDrift.y;
+      const gymOffsetX = gymScout.x - gymDrift.x;
+      const gymOffsetY = gymScout.y - gymDrift.y;
+      expect(gymOffsetX, `Scout x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `Scout y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffset = Math.max(
+        maxOffset,
+        Math.abs(playOffsetX),
+        Math.abs(playOffsetY),
+      );
+    }
+    // The Scout really moved off the drift base on the shared path.
+    expect(maxOffset).toBeGreaterThan(1);
   });
 });
 

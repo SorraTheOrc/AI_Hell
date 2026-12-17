@@ -1028,9 +1028,11 @@ sits **below every scene**: a scene spawns through the shared
 `createEnemyFromConfig` factory, the entity class registers with the shared
 singleton, and `BaseEnemy.applyFormationPosition` is the only body that steps
 it. No scene touches the registry and none constructs one, so the game and
-every gym that spawns a wired archetype (Scout `scout-wiggle`, Tank
+every gym that spawns a component-wired archetype (Tank
 `tank-hold-move`, Phaser `phaser-orbit`, Swarm `swarm-cluster-drift`, Diver
-`diver-state-machine`) run the same motion code — parity by construction.
+`diver-state-machine`) run the same motion code — parity by construction. (The
+Scout's motion is the shared movement path below, not a component:
+AH-0MXCE2E58004JS1U.)
 
 | Scene | Registry consumption path | Verdict |
 |-------|---------------------------|---------|
@@ -1067,7 +1069,11 @@ the same seed replays identically.
 
 **Consumers — the same code in the game and every gym.** Each scene's
 positioning loop calls `advanceMovementPath(entity.movementPathRun, dt)` and
-adds the returned offset to its base:
+adds the returned offset to its base. The first archetype upgrade
+(AH-0MXCE2E58004JS1U) is the **Scout**: its class default `movementPath` is a
+subtle `weave` + periodic `swoop` sortie (replacing its old local 2 px
+`scout-wiggle` component), so the Scout traces the same path in the game and
+every gym through the seam below.
 
 | Scene | Consumption path | Verdict |
 |-------|------------------|---------|

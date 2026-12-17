@@ -376,9 +376,11 @@ describe('GymFodderEnemies — single reusable enemy gym', () => {
       return;
     }
 
-    // For non-orbital/swarm kinds, each entity sits on its slot (Scout wiggles ±2px).
-    // Phaser orbits around the base (spacing unused) and Swarm weaves (±30% spacing),
-    // so only assert slot fidelity for v/diver/rect/single.
+    // For non-orbital/swarm kinds, each entity sits on its slot plus its own
+    // motion layer (a Scout rides the shared weave + swoop movement path,
+    // AH-0MXCE2E58004JS1U, subtracted below). Phaser orbits around the base
+    // (spacing unused) and Swarm weaves (±30% spacing), so only assert slot
+    // fidelity for v/diver/rect/single.
     // (AH-0MV8BSMXC0097KLW) The fresh formation is mid-transit from the
     // wormhole, so complete the spawn animation first — slot fidelity is
     // asserted at the post-transit resting position, then a settle tick lets
@@ -388,8 +390,18 @@ describe('GymFodderEnemies — single reusable enemy gym', () => {
     if (cfg.formationKind === 'v' || cfg.formationKind === 'diver' || cfg.formationKind === 'rect' || cfg.formationKind === 'single') {
       for (const e of scene.formationEntities) {
         const { row, col } = (e as unknown as { offset: { row: number; col: number } }).offset;
-        expect(Math.abs(e.x - (scene.formationX + col * cfg.spacingX))).toBeLessThanOrEqual(3);
-        expect(e.y).toBeCloseTo(scene.formationY + row * cfg.spacingY, 0);
+        // Motion layers on top of the slot: a Scout rides the shared weave +
+        // swoop movement path (AH-0MXCE2E58004JS1U), so subtract its live
+        // path offset before checking the underlying formation slot.
+        const path = (e as unknown as {
+          movementPathRun?: { x: number; y: number };
+        }).movementPathRun;
+        const pathX = path?.x ?? 0;
+        const pathY = path?.y ?? 0;
+        expect(
+          Math.abs(e.x - pathX - (scene.formationX + col * cfg.spacingX)),
+        ).toBeLessThanOrEqual(3);
+        expect(e.y - pathY).toBeCloseTo(scene.formationY + row * cfg.spacingY, 0);
       }
     } else {
       // Orbital/swarm: just confirm entities are near the formation (within a screen-width band)
@@ -2358,8 +2370,8 @@ describe('GymFodderEnemies — wormhole spawn animation parity (AH-0MURBER4L0082
     });
 
     // Completing the spawn animation and settling on the live base lands
-    // every entity on its configured slot (parity with the placement test
-    // above; scout wiggle is ±2 px).
+    // every entity on its configured slot, plus its live shared movement-path
+    // offset (the Scout's weave + swoop, AH-0MXCE2E58004JS1U).
     scene.finishSpawnAnimations();
     scene.tick(0.016);
     const cfg = DEFAULT_ENEMY_CONFIGS.scout;
@@ -2367,15 +2379,22 @@ describe('GymFodderEnemies — wormhole spawn animation parity (AH-0MURBER4L0082
       const { row, col } = (entity as unknown as {
         offset: { row: number; col: number };
       }).offset;
+      const path = (entity as unknown as {
+        movementPathRun?: { x: number; y: number };
+      }).movementPathRun;
+      const pathX = path?.x ?? 0;
+      const pathY = path?.y ?? 0;
       expect(
         Math.abs(
           (entity as unknown as { x: number }).x -
+            pathX -
             (scene.formationX + col * cfg.spacingX),
         ),
       ).toBeLessThanOrEqual(3);
       expect(
         Math.abs(
           (entity as unknown as { y: number }).y -
+            pathY -
             (scene.formationY + row * cfg.spacingY),
         ),
       ).toBeLessThanOrEqual(3);

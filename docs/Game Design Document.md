@@ -934,7 +934,7 @@ reward overlay (§4.4.4) appears.
 ### 4.1 Enemy Types
 
 #### E1 — Scout (Basic Formation)
-- **Behavior**: Flies in a standard V-formation or line across the screen.
+- **Behavior**: Flies in a standard V-formation or line across the screen, tracing a subtle sine weave with periodic Galaxian-style swoop sorties that break away and rejoin the slot (the shared movement-path seam; AH-0MXCE2E58004JS1U).
 - **Appearance**: Small, angular neon shape (e.g., triangle or chevron).
 - **Health**: 1 HP — destroyed by a single player bullet.
 - **Threat level**: Low (early levels only).

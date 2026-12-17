@@ -32,6 +32,7 @@ import type { EnemyBulletArchetype } from '../utils/bulletVisuals';
 import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { playScoutAdvanceCue, playScoutFireSound } from '../audio/effects';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
+import type { MovementPathSpec } from '../scenes/core/movementPaths';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -56,6 +57,44 @@ export const SCOUT_BULLET_SPEED = 100;
 
 /** Milliseconds a scout waits between aimed shots. */
 export const SCOUT_FIRE_INTERVAL = 1200;
+
+// ── Shared movement path (AH-0MXCE2E58004JS1U) ──────────────────────
+//
+// The Scout flies on the shared movement-path seam
+// (`src/scenes/core/movementPaths.ts`, AH-0MXCE29Y80029ADH) instead of its
+// old local 2 px `scout-wiggle` component: a subtle lateral `weave` with an
+// occasional Galaxian-style `swoop` sortie that leaves the slot and eases
+// back to it. The path is attached through `config.movementPath`, so the
+// game (`PlayScene`) and every gym position the Scout through the one
+// `advanceMovementPath` call and run identical code.
+
+/**
+ * Subtle lateral weave amplitude (px). The deep sine travel is the shared
+ * `weave` step, not an archetype-local wiggle: noticeably wider than the
+ * old ±2 px wiggle, while staying well inside one formation column so the
+ * V-formation still reads as a V.
+ */
+export const SCOUT_WEAVE_AMPLITUDE_X_PX = 8;
+
+/** Weave angular frequency (rad/s); a gentle drift like the old wiggle rate. */
+export const SCOUT_WEAVE_FREQUENCY_RAD_PER_SECOND = 2.0;
+
+/**
+ * The Scout's default shared movement-path spec: the subtle `weave` plus a
+ * periodic `swoop` sortie (default 0.9 s arc, 4–8 s seeded gap, 60 px / 24 px
+ * peaks — wide enough to read as a break-away, returning exactly to the
+ * slot). Seeded once per entity from the entity's own `rng`.
+ */
+export const SCOUT_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
+  {
+    id: 'weave',
+    params: {
+      amplitudeX: SCOUT_WEAVE_AMPLITUDE_X_PX,
+      frequency: SCOUT_WEAVE_FREQUENCY_RAD_PER_SECOND,
+    },
+  },
+  { id: 'swoop' },
+]);
 
 /**
  * The playfield wrap model consumed by the shared aim maths — the same
@@ -116,11 +155,18 @@ export interface ScoutConfig {
   wrapAware?: boolean;
   rng?: () => number;
   /**
-   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
-   * Scout's mapped `scout-wiggle` component; any registered component id may
-   * be attached instead.
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). The Scout has no
+   * default component any more — its motion is the shared movement path
+   * (`movementPath`, weave + swoop, AH-0MXCE2E58004JS1U) — so this attaches
+   * any registered component id (e.g. `scout-wiggle`) when set.
    */
   movementId?: string;
+  /**
+   * Shared movement-path layer (AH-0MXCE29Y80029ADH). Defaults to
+   * {@link SCOUT_MOVEMENT_PATH} (weave + periodic swoop); pass an explicit
+   * spec or `[]` to override (e.g. a zero-offset reference probe in tests).
+   */
+  movementPath?: MovementPathSpec | readonly MovementPathSpec[];
 }
 
 /**
@@ -174,11 +220,19 @@ export class Scout extends BaseEnemy {
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
       rng: config.rng,
+      movementPath: config.movementPath ?? SCOUT_MOVEMENT_PATH,
     };
-    super(scene, config.x, config.y, baseConfig, {
-      archetype: 'scout',
-      id: config.movementId,
-    });
+    // The Scout no longer registers a local movement component by default
+    // (AH-0MXCE2E58004JS1U): its default motion is the shared weave + swoop
+    // path above. An explicit `movementId` still attaches a registered
+    // component (AH-0MXCF2Q1F0054NCU).
+    super(
+      scene,
+      config.x,
+      config.y,
+      baseConfig,
+      config.movementId ? { archetype: 'scout', id: config.movementId } : undefined,
+    );
 
     this.target = new Phaser.Math.Vector2(
       scene.scale.width / 2,

@@ -49,11 +49,14 @@ import {
 
 describe('enemy movement — archetype resolution', () => {
   it('maps every formation archetype to its registered component id', () => {
-    expect(movementComponentIdForArchetype('scout')).toBe(SCOUT_WIGGLE_ID);
     expect(movementComponentIdForArchetype('tank')).toBe(TANK_HOLD_MOVE_ID);
     expect(movementComponentIdForArchetype('phaser')).toBe(PHASER_ORBIT_ID);
     expect(movementComponentIdForArchetype('swarm')).toBe(SWARM_CLUSTER_DRIFT_ID);
     expect(movementComponentIdForArchetype('diver')).toBe(DIVER_STATE_MACHINE_ID);
+  });
+
+  it('gives the Scout no default component — it rides the shared movement path (AH-0MXCE2E58004JS1U)', () => {
+    expect(movementComponentIdForArchetype('scout')).toBeUndefined();
   });
 
   it('returns undefined for an archetype with no movement component', () => {

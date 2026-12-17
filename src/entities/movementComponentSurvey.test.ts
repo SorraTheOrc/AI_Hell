@@ -73,7 +73,7 @@ const DOCUMENTED_EXCEPTIONS: Readonly<Record<string, string | null>> = {
   Raider: '../scenes/core/raiderPatrol',
 };
 
-/** The archetypes whose motion the registry drives (no local seam). */
+/** The archetypes whose motion the shared seams drive (no local seam). */
 const WIRED_ARCHETYPE_CLASSES = ['Scout', 'Tank', 'Phaser', 'Swarm', 'Diver'] as const;
 
 /** Entity source files (production only). */
@@ -132,7 +132,7 @@ describe('Movement-component class survey (AH-0MXCF2UUN005QUAQ AC1)', () => {
     expect(definers).toEqual(Object.keys(DOCUMENTED_EXCEPTIONS).sort());
   });
 
-  it('the five registry-wired archetypes define no applyFormationPosition of their own', () => {
+  it('the five shared-seam archetypes define no applyFormationPosition of their own', () => {
     for (const name of WIRED_ARCHETYPE_CLASSES) {
       const source = fs.readFileSync(path.join(ENTITIES_DIR, `${name}.ts`), 'utf8');
       expect(
@@ -269,7 +269,7 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
     booted = null;
   });
 
-  it('the five wired archetypes built by the shared factory register with ENEMY_MOVEMENT_REGISTRY', async () => {
+  it('the shared factory throws every archetype into the one seam — four register with ENEMY_MOVEMENT_REGISTRY, the Scout rides the shared movement path', async () => {
     class SurveyScene extends Phaser.Scene {
       constructor() {
         super('MovementSurveyScene');
@@ -279,25 +279,35 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
     const scene = booted.scene;
 
     const before = ENEMY_MOVEMENT_REGISTRY.size;
-    const built = [
-      ['scout', SCOUT_WIGGLE_ID],
+    const registryWired = [
       ['tank', TANK_HOLD_MOVE_ID],
       ['phaser', PHASER_ORBIT_ID],
       ['swarm', SWARM_CLUSTER_DRIFT_ID],
       ['diver', DIVER_STATE_MACHINE_ID],
     ] as const;
 
-    const entities = built.map(([key]) =>
-      createEnemyFromConfig(scene, loadEnemyConfig(key), 100, 100, { row: 0, col: 0 }),
-    );
+    const entities = [
+      ...registryWired.map(([key]) =>
+        createEnemyFromConfig(scene, loadEnemyConfig(key), 100, 100, { row: 0, col: 0 }),
+      ),
+      createEnemyFromConfig(scene, loadEnemyConfig('scout'), 100, 100, { row: 0, col: 0 }),
+    ];
+    const scout = entities[entities.length - 1];
 
-    // One registration per entity, in the shared singleton the game and every
-    // gym use — the factory does not create a registry of its own.
-    expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + built.length);
-    for (const [index, [key, id]] of built.entries()) {
+    // One registration per component-wired entity, in the shared singleton
+    // the game and every gym use — the factory does not create a registry of
+    // its own. The Scout (AH-0MXCE2E58004JS1U) registers nothing: its motion
+    // is the shared movement path, attached as the seeded `movementPathRun`.
+    expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + registryWired.length);
+    for (const [index, [key, id]] of registryWired.entries()) {
       expect(entities[index].movementId).toBe(id);
       expect(movementComponentIdForArchetype(key)).toBe(id);
     }
+    expect(scout.movementId).toBe(null);
+    expect(scout.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'weave',
+      'swoop',
+    ]);
 
     // Hooks used by the runtime case above are the factory's own entries.
     for (const entity of entities) entity.destroy();

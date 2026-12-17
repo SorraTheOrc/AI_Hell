@@ -273,15 +273,25 @@ function buildEnemyEntity(
       return new Swarm(scene, { x, y, formationOffset: offset, ...opts }, clusterIndex);
     }
     case 'scout':
+      return new Scout(scene, { x, y, formationOffset: offset, ...opts });
     // Space Invaders marching block (AH-0MV01EDZS0005R20) reuses the Scout
     // body; its distinct behaviour is the shared `march` movement policy, not
-    // a new entity class.
+    // a new entity class. Unknown keys fall back to Scout — deterministic
+    // behaviour for Save As custom enemies without a dedicated entity class.
+    // Neither carries the Scout's default weave + swoop movement path
+    // (AH-0MXCE2E58004JS1U): march keeps its bounded stepping descent and a
+    // custom fallback keeps the pre-path behaviour (an empty path spec instead
+    // of the Scout class default).
     case 'march':
     default: {
-      // Unknown keys fall back to Scout — deterministic behaviour for
-      // Save As custom enemies without a dedicated entity class.
       // Custom visuals/bullet tunings are still applied via opts.
-      return new Scout(scene, { x, y, formationOffset: offset, ...opts });
+      return new Scout(scene, {
+        x,
+        y,
+        formationOffset: offset,
+        ...opts,
+        movementPath: [],
+      });
     }
   }
 }

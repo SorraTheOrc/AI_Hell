@@ -15,7 +15,7 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 
 | ID | Name | Movement | Attack | GDD | Behaviour | Appearance | Fires (L1–3 → L4+) |
 |----|------|----------|--------|-----|-----------|------------|---------------------|
-| E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight, subtle wiggle | Small angular chevron, neon green | none → aimed shot |
+| E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight on a subtle sine **weave** (8 px) with a periodic Galaxian-style **swoop** sortie that returns to the slot — the shared movement path (AH-0MXCE2E58004JS1U), replacing the old local 2 px wiggle | Small angular chevron, neon green | none → aimed shot |
 | E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor shard (`shard` primitive: high-contrast two-pass spine + sweeping glint), neon yellow | none → short-burst spread (3–5) |
 | E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation, long hold positions | Large hexagonal/blocky, neon | none → radial burst (10 shots) |
 | E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS) | Circular ring with central core | yes — patterned, telegraphed (≥ 500 ms lead) |
@@ -1640,7 +1640,7 @@ the old bodies also did: dive audio, the Swarm's tilt, the Phaser's tell).
 
 | Archetype | Component id | Notes |
 |-----------|--------------|-------|
-| Scout | `scout-wiggle` | x-only sine wiggle |
+| Scout | `scout-wiggle` (explicit only) | No default component (AH-0MXCE2E58004JS1U): its motion is the shared movement path — a subtle `weave` + periodic `swoop` sortie (§2.9). `scout-wiggle` stays registered so an explicit `movementId` still attaches it |
 | Tank | `tank-hold-move` | hold/move cadence + idle bob |
 | Phaser | `phaser-orbit` | orbital slot around the formation centre; the initial phase comes from the formation offset as a pre-seed (no extra rng draw), and `formationSlot()` reads the same component phase |
 | Swarm | `swarm-cluster-drift` | spacing is written into the component state each tick; the cluster index is a pre-seed |
@@ -1746,10 +1746,21 @@ drift alone puts it. A run composes several paths in spec order (e.g. a
 `weave` with a periodic `swoop`).
 
 **Relation to §2.8.** The movement components drive an archetype's *local body
-motion* (the Scout wiggle, the Phaser orbit, …); a movement path is the
-*formation-layer flight path* added on top of the base drift. Archetype
-upgrades and the net-new path owners attach their path through
-`config.movementPath` (items F2–F8 of the epic) without a per-scene copy.
+motion* (the Phaser orbit, …); a movement path is the *formation-layer flight
+path* added on top of the base drift. Archetype upgrades and the net-new path
+owners attach their path through `config.movementPath` (items F2–F8 of the
+epic) without a per-scene copy.
+
+**Adopted archetypes.** The **Scout** is the first upgrade
+(AH-0MXCE2E58004JS1U): its default `movementPath` is
+`SCOUT_MOVEMENT_PATH` — a subtle `weave` (`amplitudeX` 8 px, `frequency`
+2 rad/s) plus a periodic `swoop` sortie (0.9 s arc, 4–8 s seeded gap, 60 px /
+24 px peaks that return exactly to the slot) — replacing its old local 2 px
+`scout-wiggle` component (kept registered for an explicit `movementId`).
+`Scout.test.ts` pins the trajectory against the shared weave + swoop steps and
+fails if the path is replaced by plain `driftX` (or a weave-only path), and
+`CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+Scout identically on that path.
 
 The automated proof is `src/scenes/core/movementPaths.test.ts` (the six-path
 vocabulary, geometry, determinism and the allocation-free run stepper), the

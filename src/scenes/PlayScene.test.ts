@@ -67,7 +67,7 @@ import { Raider } from '../entities/Raider';
 import { LaneTraffic } from '../entities/LaneTraffic';
 import { Harvester } from '../entities/Harvester';
 import { Diver, DiverState } from '../entities/Diver';
-import { Scout } from '../entities/Scout';
+import { Scout, SCOUT_WEAVE_AMPLITUDE_X_PX } from '../entities/Scout';
 import { Tank } from '../entities/Tank';
 import { BOSS_HIT_POINTS_PER_PHASE, BOSS_PHASE_COUNT } from '../entities/Boss';
 import { MINI_BOSS_DEFAULT_HP_PER_PHASE, MiniBoss, type MiniBossConfig } from '../entities/MiniBoss';
@@ -4858,7 +4858,9 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     const scoutX = scout.x;
 
     // Two ticks while the Diver dives: the Scout keeps drifting right at
-    // FORMATION_DRIFT_SPEED (28 px/s → ~14 px) plus a bounded ±2 px wiggle.
+    // FORMATION_DRIFT_SPEED (28 px/s → ~14 px), while its shared weave can
+    // swing at most 2 × SCOUT_WEAVE_AMPLITUDE_X_PX over this window
+    // (AH-0MXCE2E58004JS1U; ~7.7 px here).
     scene.tick(0.25);
     scene.tick(0.25);
     expect(diver.behaviourState).not.toBe(DiverState.FORMATION);
@@ -4887,6 +4889,7 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     tickUntil(scene, () => diver.behaviourState === DiverState.FORMATION);
     const attackEnd = { x: diver.x, y: diver.y };
     const scoutBefore = { x: scout.x, y: scout.y };
+    const scoutPathBefore = scout.movementPathRun?.y ?? 0;
 
     scene.tick(0.25);
 
@@ -4895,10 +4898,16 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     expect(diver.y).toBeCloseTo(attackEnd.y, 5);
     expect(Math.abs(diver.x - attackEnd.x)).toBeLessThanOrEqual(1.5 + 1e-6);
 
-    // A non-Diver enemy (Scout) is not part of the Diver group, so it keeps
-    // exactly its own Y — the re-anchor delta does not touch it (producer
-    // review: "Only the divers should move").
-    expect(scout.y).toBeCloseTo(scoutBefore.y, 5);
+    // A non-Diver enemy (Scout) is not part of the Diver group: its position
+    // follows only its own formation base plus the shared movement-path
+    // offset (the swoop arc moves it on its own schedule,
+    // AH-0MXCE2E58004JS1U), never the re-anchor delta (producer review:
+    // "Only the divers should move").
+    const scoutPathAfter = scout.movementPathRun?.y ?? 0;
+    expect(scout.y).toBeCloseTo(
+      scoutBefore.y + (scoutPathAfter - scoutPathBefore),
+      5,
+    );
 
     // The Diver glides: it is in FORMATION and easing onto its slot.
     expect(diver.behaviourState).toBe(DiverState.FORMATION);
@@ -4914,6 +4923,7 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
 
     const scoutBefore = { x: scout.x, y: scout.y };
     const diverBefore = { x: diver.x, y: diver.y };
+    const scoutPathBefore = scout.movementPathRun?.y ?? 0;
 
     // The re-anchor shifts only the Diver group's origin so the Diver's slot
     // lands at its attack end. A non-Diver (Scout) is not part of that group.
@@ -4929,8 +4939,14 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     expect(reanchor.isGliding).toBe(true);
     expect(reanchor.glideStates.size).toBe(1); // only the Diver
 
-    // The Scout stayed where it was (no vertical shift).
-    expect(scout.y).toBeCloseTo(scoutBefore.y, 5);
+    // The Scout kept its own motion only — the re-anchor delta did not shift
+    // it vertically (its shared weave + swoop path's own step is the only y
+    // change; AH-0MXCE2E58004JS1U).
+    const scoutPathAfter = scout.movementPathRun?.y ?? 0;
+    expect(scout.y).toBeCloseTo(
+      scoutBefore.y + (scoutPathAfter - scoutPathBefore),
+      5,
+    );
 
     // Finish the glide and verify the Diver is at its slot (no residual).
     for (let i = 0; i < 20; i++) scene.tick(0.05);
@@ -6724,11 +6740,12 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
     const firstWaveX = scene.getEnemies()[0].x;
 
     // Advance the drift so the carry-over has a non-zero shared base to
-    // preserve (28 px/s → ~28 px after one second).
+    // preserve (28 px/s → ~28 px after one second, less up to
+    // 2 × SCOUT_WEAVE_AMPLITUDE_X_PX of shared weave travel).
     scene.tick(1.0);
     const survivor = scene.getEnemies()[0];
     const xBefore = survivor.x;
-    expect(xBefore).toBeGreaterThan(firstWaveX + 20);
+    expect(xBefore).toBeGreaterThan(firstWaveX + 12);
 
     // Time out the wave → transition pause → next wave spawns with the
     // surviving formation enemies carried over.
@@ -6742,12 +6759,13 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
     // No snap: the survivor kept drifting through the transition AND the
     // wave-2 spawn. The ~1.5 s transition tick (drift keeps advancing in the
     // pause, AH-0MUNS3ZQ1002DJ9S AC3) plus the 0.001 s spawn tick advance
-    // the drift by ~42 px; a spawn-time reset would snap it back below the
+    // the drift by ~42 px (within 2 × SCOUT_WEAVE_AMPLITUDE_X_PX of shared
+    // weave travel); a spawn-time reset would snap it back below the
     // pre-timeout position instead.
     const xAfter = survivor.x;
     expect(xAfter).toBeGreaterThan(xBefore);
-    expect(xAfter - xMid).toBeGreaterThan(30);
-    expect(xAfter - xMid).toBeLessThan(55);
+    expect(xAfter - xMid).toBeGreaterThan(20);
+    expect(xAfter - xMid).toBeLessThan(64);
   });
 
   it('AC3 — a clean wipe (no survivors) still starts the next wave at its configured positions', async () => {
@@ -6757,11 +6775,12 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
 
     // Deliberately advance the drift so the clean wipe has a non-zero base
     // to erase: a leaked carry-over base would show up as an offset here
-    // (28 px/s × 2 s ≈ 56 px of drift).
+    // (28 px/s × 2 s ≈ 56 px of drift, minus up to
+    // 2 × SCOUT_WEAVE_AMPLITUDE_X_PX of shared weave travel).
     scene.tick(2.0);
     const driftedX = scene.getEnemies().filter((e) => e.alive).map((e) => e.x);
     for (let i = 0; i < firstWaveX.length; i += 1) {
-      expect(driftedX[i]).toBeGreaterThan(firstWaveX[i] + 45);
+      expect(driftedX[i]).toBeGreaterThan(firstWaveX[i] + 38);
     }
 
     // Wipe wave 1 with no survivors → transition → wave 2.
@@ -6772,12 +6791,15 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
     const secondWaveX = scene.getEnemies().filter((e) => e.alive).map((e) => e.x);
     expect(secondWaveX.length).toBe(firstWaveX.length);
     // A clean start re-places the fresh wave at its configured startX — near
-    // where wave 1 began (bounded ±2 px wiggle each side, plus boot jitter),
-    // and nowhere near its drifted positions (a leaked carry-over base would
-    // keep the ~56+ px drift offset instead of erasing it).
+    // where wave 1 began (bounded by two shared weave amplitudes,
+    // ±SCOUT_WEAVE_AMPLITUDE_X_PX each, plus boot jitter), and nowhere near
+    // its drifted positions (a leaked carry-over base would keep the ~56+ px
+    // drift offset instead of erasing it).
     for (let i = 0; i < firstWaveX.length; i += 1) {
-      expect(Math.abs(secondWaveX[i] - firstWaveX[i])).toBeLessThanOrEqual(12);
-      expect(secondWaveX[i]).toBeLessThan(driftedX[i] - 40);
+      expect(Math.abs(secondWaveX[i] - firstWaveX[i])).toBeLessThanOrEqual(
+        2 * SCOUT_WEAVE_AMPLITUDE_X_PX + 4,
+      );
+      expect(secondWaveX[i]).toBeLessThan(driftedX[i] - 30);
     }
   });
 
@@ -9257,6 +9279,15 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
       () => false;
     scene.finishSpawnAnimations();
     const player = scene.getPlayer()!;
+    const liveEnemies = [...scene.getEnemies()].filter((e) => e.alive);
+    expect(liveEnemies.length).toBeGreaterThan(0);
+    // The Scouts weave and swoop on the shared movement path
+    // (AH-0MXCE2E58004JS1U), so two otherwise near-equidistant formation
+    // members can swap which is nearest during the tick that resolves the
+    // bolt. Park the ship close beneath one live enemy so the nearest is
+    // unambiguous while the bolt still resolves through the real target rule.
+    const anchor = liveEnemies[0];
+    player.setPosition(anchor.x, anchor.y + 40);
     const nearest = [...scene.getEnemies()]
       .filter((e) => e.alive)
       .sort(

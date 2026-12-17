@@ -234,6 +234,44 @@ describe('Config-aware entity seam', () => {
     scout.destroy(true);
   });
 
+  it('applies the Scout weave + swoop movement path only to the Scout key (march and custom fallback keep the pre-path slot, AH-0MXCE2E58004JS1U)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+
+    const scout = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.scout,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Scout;
+    expect(scout.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'weave',
+      'swoop',
+    ]);
+
+    // Space Invaders march reuses the Scout body but keeps its own bounded
+    // stepping descent — no Scout weave + swoop path layered on top.
+    const march = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.march,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Scout;
+    expect(march.movementPathRun?.entries ?? []).toEqual([]);
+
+    // An unknown/custom key falls back to the Scout body, likewise without the
+    // Scout class default path.
+    const custom = createEnemyFromConfig(
+      scene,
+      { ...DEFAULT_ENEMY_CONFIGS.scout, key: 'custom-fallback' },
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Scout;
+    expect(custom instanceof Scout).toBe(true);
+    expect(custom.movementPathRun?.entries ?? []).toEqual([]);
+
+    scout.destroy(true);
+    march.destroy(true);
+    custom.destroy(true);
+  });
+
   it("createEnemyFromConfig('asteroid') returns an Asteroid with large-tier defaults", async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;
