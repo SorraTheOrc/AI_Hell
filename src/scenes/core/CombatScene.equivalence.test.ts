@@ -58,6 +58,7 @@ import { GymLevel, type LevelSpawn } from '../gym/GymLevel';
 import { Harvester } from '../../entities/Harvester';
 import { Tank } from '../../entities/Tank';
 import { Scout } from '../../entities/Scout';
+import { Swooper } from '../../entities/Swooper';
 import { PhaserEntity } from '../../entities/Phaser';
 import { Swarm } from '../../entities/Swarm';
 import { Mineral } from '../../entities/Mineral';
@@ -3247,6 +3248,115 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
       );
     }
     // The Scout really moved off the drift base on the shared path.
+    expect(maxOffset).toBeGreaterThan(1);
+  });
+
+  it('the Swooper itself runs the shared swoop path identically in the game and the level gym (AH-0MXCE2GCY007CE69)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'swooper-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'swooper-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Swooper Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'swooper',
+              formation: 'rect',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // The Swooper idles 2.2 s before its first sortie, so run past the idle gap
+    // and well into the 1.1 s arc (200 frames ≈ 3.33 s).
+    const FRAMES = 200;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real Swoopers: one carrying the class's default shared swoop path, and
+    // a zero-path Swooper beside it to subtract the shared drift base per
+    // frame.
+    const playSwooper = new Swooper(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new Swooper(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playSwooper as never, 'swooper');
+    play.registerEnemy(playDrift as never, 'swooper');
+
+    const gymSwooper = new Swooper(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new Swooper(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymSwooper, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'swooper',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffset = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playSwooper.x - playDrift.x;
+      const playOffsetY = playSwooper.y - playDrift.y;
+      const gymOffsetX = gymSwooper.x - gymDrift.x;
+      const gymOffsetY = gymSwooper.y - gymDrift.y;
+      expect(gymOffsetX, `Swooper x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `Swooper y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffset = Math.max(
+        maxOffset,
+        Math.abs(playOffsetX),
+        Math.abs(playOffsetY),
+      );
+    }
+    // The Swooper really moved off the drift base on the shared swoop path.
     expect(maxOffset).toBeGreaterThan(1);
   });
 

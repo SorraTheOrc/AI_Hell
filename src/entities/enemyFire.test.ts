@@ -132,6 +132,7 @@ describe('shared enemy-fire dispatcher — archetype mapping (AC1/AC3)', () => {
       'raider',
       'scout',
       'swarm',
+      'swooper',
       'tank',
     ]);
   });

@@ -1059,6 +1059,22 @@ reward overlay (§4.4.4) appears.
 - **Fires**: **Never** — `shootEnabled` is a no-op and its effective shot
   pattern is `none`.
 
+#### Net-new movement-path archetypes (epic AH-0MXBYRJ1G005YWRW)
+
+Alongside the E1–E7 and classic-arcade rosters, the movement-variety epic adds
+net-new archetypes that each own one shared flight path as their signature
+behaviour (gym↔game parity via `src/scenes/core/movementPaths.ts`):
+
+- **Swooper** (`swooper`, AH-0MXCE2GCY007CE69) — the Galaxian-style swooper.
+  A `rect` formation whose signature behaviour is the shared **`swoop`**
+  movement path alone: every 2.2 s idle gap each member breaks away on a wide
+  1.1 s curved sortie (90 px lateral / 36 px vertical peaks), returning
+  exactly to its formation slot and mirroring sides on the next sortie. It
+  has a distinct swept-wing turquoise body (`src/entities/Swooper.ts`), fires
+  aimed shots at Level 4+ through the shared Scout tell seam, and is
+  exercised by the dedicated `GymSwooper` scene and the
+  `CombatScene.equivalence.test.ts` game↔level-gym parity test.
+
 #### Elite (anomaly) variants (AH-0MWL7P1AO003LKXT)
 
 An **elite** is not a new archetype: it is **one ordinary, counted spawn** of an

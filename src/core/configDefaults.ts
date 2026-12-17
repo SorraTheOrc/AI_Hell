@@ -658,6 +658,43 @@ export const DEFAULT_ENEMY_CONFIGS: Record<string, EnemyConfig> = {
     burstCount: 1,
     shotProbability: 0,
   },
+  // Net-new Galaxian-style swooper (epic AH-0MXBYRJ1G005YWRW, item
+  // AH-0MXCE2GCY007CE69): a formation enemy whose signature behaviour is the
+  // shared `swoop` movement path (owned by the `Swooper` entity). Its
+  // `rect` Galaxian-style formation drifts and every member breaks away on a
+  // wide curved sortie that returns exactly to the slot.
+  swooper: {
+    key: 'swooper',
+    displayName: 'Swooper',
+    movementClass: 'formation',
+    attackClass: 'projectile',
+    wrapAware: true,
+    formationKind: 'rect',
+    count: 6,
+    spacingX: 34,
+    spacingY: 26,
+    driftSpeed: 32,
+    startX: GAME_WIDTH * 0.25,
+    startY: GAME_HEIGHT * 0.45,
+    startXMin: GAME_WIDTH * 0.25,
+    startXMax: GAME_WIDTH * 0.25,
+    startYMin: GAME_HEIGHT * 0.45,
+    startYMax: GAME_HEIGHT * 0.45,
+    size: 18,
+    health: 1,
+    forceFieldStartLevel: 3,
+    forceFieldStartHits: 1,
+    forceFieldMaxHits: 2,
+    color: 0x00e5c0,
+    bulletColor: 0xff66cc,
+    bulletSize: 3,
+    shotPattern: 'aimed',
+    fireInterval: 1400,
+    bulletSpeed: 95,
+    bulletLifetime: 1.5,
+    burstCount: 1,
+    shotProbability: 0.7,
+  },
 };
 
 export const DEFAULT_ENEMY_KEYS = Object.keys(DEFAULT_ENEMY_CONFIGS);

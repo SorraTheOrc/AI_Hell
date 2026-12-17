@@ -220,6 +220,7 @@ describe('Multi-scene capture is documented (AH-0MVFC748B00472MB)', () => {
       'GymPowerUpsCombat',
       'GymPowerUpsUtility',
       'GymRhythm',
+      'GymSwooper',
       'GymWeaponLeveling',
       'GymWeaponTuning',
       'GymWeapons',

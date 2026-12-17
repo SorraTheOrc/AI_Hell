@@ -38,7 +38,7 @@ export const DEFAULT_BOT_ENEMY_MOVEMENT_CLASS: EnemyMovementClass = 'roamer';
 
 /**
  * Frozen `archetype → EnemyMovementClass` mirror of the `movementClass`
- * column in `src/data/enemy-configs.csv` (all 18 shipped archetypes).
+ * column in `src/data/enemy-configs.csv` (all 19 shipped archetypes).
  */
 export const ENEMY_MOVEMENT_CLASS_BY_ARCHETYPE: Readonly<
   Record<string, EnemyMovementClass>
@@ -61,6 +61,7 @@ export const ENEMY_MOVEMENT_CLASS_BY_ARCHETYPE: Readonly<
   raider: 'patroller',
   'lane-traffic': 'roamer',
   'orbital-strike': 'roamer',
+  swooper: 'formation',
 });
 
 /**

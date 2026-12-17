@@ -413,6 +413,23 @@
       }
     },
     {
+      "target": "GymSwooper",
+      "playMs": 1500,
+      "captureMs": 5000,
+      "label": "Gym family \u2014 Galaxian-style swooper on the shared swoop path",
+      "setup": {
+        "player": {
+          "weapons": [
+            "spread",
+            "dual"
+          ],
+          "timedWeapons": []
+        },
+        "powerUps": {},
+        "seed": 8093
+      }
+    },
+    {
       "target": "GymWeaponLeveling",
       "playMs": 1500,
       "captureMs": 5000,

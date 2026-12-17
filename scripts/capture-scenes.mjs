@@ -69,6 +69,7 @@ export const WATCHABLE_GYM_SCENE_KEYS = Object.freeze([
   'GymPowerUpsUtility',
   'GymRechargeTuning',
   'GymRhythm',
+  'GymSwooper',
   'GymWeaponLeveling',
   'GymWeaponTuning',
   'GymWeapons',
@@ -283,6 +284,7 @@ export const SCENE_SETUP_ENEMY_KEYS = Object.freeze([
   'raider',
   'lane-traffic',
   'orbital-strike',
+  'swooper',
 ]);
 
 /**
@@ -546,6 +548,10 @@ export const SCENE_SETUP_TARGET_EXTRA_FIELDS = Object.freeze({
   // The combat power-up gym owns both its SHOOT toggle and the size of the
   // scout threat wave that makes the defensive power-ups meaningful.
   GymPowerUpsCombat: Object.freeze(['shootEnabled', 'threatCount']),
+  // Dedicated formation gym for the net-new swooper (AH-0MXCE2GCY007CE69):
+  // its Swooper entities fire aimed shots, so the formation-family SHOOT
+  // toggle is a valid scenario parameter.
+  GymSwooper: Object.freeze(['shootEnabled']),
   // The player gym's obstacle course is an optional scenario layer.
   GymPlayer: Object.freeze(['obstacles']),
   // The weapon gym's inert AOE practice targets are an optional layer, and

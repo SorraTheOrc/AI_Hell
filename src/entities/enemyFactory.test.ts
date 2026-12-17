@@ -17,6 +17,7 @@ import { BaseEnemy } from './BaseEnemy';
 import { Diver } from './Diver';
 import { PhaserEntity } from './Phaser';
 import { Scout } from './Scout';
+import { Swooper } from './Swooper';
 import { Swarm } from './Swarm';
 import { Tank } from './Tank';
 import { createEnemyFromConfig, type EnemyEntity } from './enemyFactory';
@@ -270,6 +271,33 @@ describe('Config-aware entity seam', () => {
     scout.destroy(true);
     march.destroy(true);
     custom.destroy(true);
+  });
+
+  it('wires the net-new Swooper key to its own entity on the shared swoop path (AH-0MXCE2GCY007CE69)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+    const cfg = {
+      ...DEFAULT_ENEMY_CONFIGS.swooper,
+      color: 0x123456,
+      size: 26,
+      fireInterval: 777,
+    };
+
+    const swooper = createEnemyFromConfig(
+      scene,
+      cfg,
+      10,
+      10,
+      { row: 0, col: 0 },
+    ) as unknown as Swooper;
+    expect(swooper instanceof Swooper).toBe(true);
+    expect(swooper.archetype).toBe('swooper');
+    expect(swooper.effectiveColor).toBe(0x123456);
+    expect(swooper.effectiveSize).toBe(26);
+    expect(swooper.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'swoop',
+    ]);
+    swooper.destroy(true);
   });
 
   it('applies the Tank slow strafe movement path on the tank key (AH-0MXCE2EP9003COUD)', async () => {

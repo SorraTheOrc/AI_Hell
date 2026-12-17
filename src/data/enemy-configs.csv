@@ -91,3 +91,4 @@ grunt,Grunt Horde,swarm,16,30,26,110,480,189,480,480,189,189,12,0xff00aa,0xfffff
 raider,Raider,single,1,0,0,140,480,135,480,480,135,135,18,0xff4433,0xffddaa,3,aimed,1100,110,1.4,1,0.6,2,3,1,3,,,,,,,320,260,,,,patroller,projectile,true,volatile,2
 lane-traffic,Lane Traffic,rect,4,140,0,180,480,270,480,480,270,270,22,0xffb020,0xffffff,3,none,1000,50,1.5,1,0,1,0,1,1,,,,,,,,,,2,120,roamer,contact,true,,
 orbital-strike,Orbital Strike,single,1,0,0,0,480,135,480,480,135,135,20,0x8800cc,0xff4444,4,none,1000,50,1.5,6,1,1,4,2,4,,,,,,,,,,,,roamer,area,true,,
+swooper,Swooper,rect,6,34,26,32,240,243,240,240,243,243,18,0x00e5c0,0xff66cc,3,aimed,1400,95,1.5,1,0.7,1,3,1,2,,,,,,,,,,,,formation,projectile,true,,

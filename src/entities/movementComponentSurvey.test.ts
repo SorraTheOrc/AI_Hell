@@ -240,6 +240,7 @@ describe('Gym↔game registry parity (AH-0MXCF2UUN005QUAQ AC2)', () => {
       'GymPerformance',
       'GymPowerUpsCombat',
       'GymRechargeTuning',
+      'GymSwooper',
       'PlayScene',
     ]);
 

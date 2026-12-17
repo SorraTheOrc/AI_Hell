@@ -20,6 +20,7 @@ import { OrbitalStrike } from './OrbitalStrike';
 import { PhaserEntity } from './Phaser';
 import { Raider } from './Raider';
 import { Scout } from './Scout';
+import { Swooper } from './Swooper';
 import { Swarm } from './Swarm';
 import { Tank } from './Tank';
 import type {
@@ -272,6 +273,10 @@ function buildEnemyEntity(
       );
       return new Swarm(scene, { x, y, formationOffset: offset, ...opts }, clusterIndex);
     }
+    // Net-new Galaxian-style swooper (AH-0MXCE2GCY007CE69): owns the shared
+    // `swoop` path as its signature behaviour and its own distinct body.
+    case 'swooper':
+      return new Swooper(scene, { x, y, formationOffset: offset, ...opts });
     case 'scout':
       return new Scout(scene, { x, y, formationOffset: offset, ...opts });
     // Space Invaders marching block (AH-0MV01EDZS0005R20) reuses the Scout
