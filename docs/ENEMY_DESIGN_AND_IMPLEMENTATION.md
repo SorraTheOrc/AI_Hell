@@ -1704,6 +1704,60 @@ ordered pair of registered components on a live enemy) and
 `src/entities/movementComponentSurvey.test.ts` (the §2.8 survey, the single
 registry construction/consumer, and the factory-only spawn path).
 
+### 2.9 Shared movement-path vocabulary (AH-0MXCE29Y80029ADH)
+
+The formation enemies used to ride one global horizontal oscillation (`driftX`
+in `PlayScene` / `GymLevel`), so every archetype traced the same path. The
+shared, pure, seeded **movement-path vocabulary** in
+[`src/scenes/core/movementPaths.ts`](../src/scenes/core/movementPaths.ts)
+(epic AH-0MXBYRJ1G005YWRW, foundation item AH-0MXCE29Y80029ADH) defines the six
+confirmed flight paths as pure step functions:
+
+| Path | Character | Pure step |
+|------|-----------|-----------|
+| `weave` | lateral sinusoidal travel (configurable amplitude / frequency) | `stepWeave` |
+| `swoop` | periodic curved break-away sortie that rejoins the slot | `stepSwoop` |
+| `loop` | figure-eight excursion that returns to the slot | `stepLoop` |
+| `strafe` | descend a fixed distance, traverse, then hold | `stepStrafe` |
+| `bounce` | curved bank in from an edge that settles on the slot | `stepBounce` |
+| `slot-swap` | ease over to a partner slot and back, over time | `stepSlotSwap` |
+
+**Layering, not replacement.** A path returns an **offset** (px) relative to
+the formation slot the scene's positioning pass already derives from the
+retained `driftX` base (or the live march state). The base drift is never
+replaced, so march/centipede and the roamers are untouched. `BaseEnemy` owns
+the per-entity run (`movementPathRun`, built once from `config.movementPath`
+via `createMovementPathRun` with the entity's existing seeded `rng`), so two
+seeded runs replay identically.
+
+**One seam, consumed by every scene.** The scene positioning loops call
+`advanceMovementPath(entity.movementPathRun, dt)` and add the returned offset
+to the base they already pass to `applyFormationPosition`:
+
+- `PlayScene._moveEnemies` — the game;
+- `GymFormationScene.tick` — every formation gym (inherited by
+  `GymFodderEnemies`, `GymPerformance`, …);
+- `GymLevel._moveEnemies` — the level/launch gym.
+
+`advanceMovementPath` returns the run object itself (or the frozen
+`ZERO_PATH_OFFSET` when the entity carries no path), so the hot loop allocates
+nothing per frame and an entity without a path stays byte-for-byte where the
+drift alone puts it. A run composes several paths in spec order (e.g. a
+`weave` with a periodic `swoop`).
+
+**Relation to §2.8.** The movement components drive an archetype's *local body
+motion* (the Scout wiggle, the Phaser orbit, …); a movement path is the
+*formation-layer flight path* added on top of the base drift. Archetype
+upgrades and the net-new path owners attach their path through
+`config.movementPath` (items F2–F8 of the epic) without a per-scene copy.
+
+The automated proof is `src/scenes/core/movementPaths.test.ts` (the six-path
+vocabulary, geometry, determinism and the allocation-free run stepper), the
+`EPIC_SHARED_HELPERS` registration of the path step functions and
+`advanceMovementPath` in `src/scenes/core/CombatScene.equivalence.test.ts`, and
+the parity test in the same file (a seam-driven path differs from plain
+`driftX` identically in `PlayScene` and `GymLevel`). The per-gym record lives
+in [`docs/GYM_PARITY.md` § Shared movement-path seam](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
 
 ### 3.2 Existing scenes (reference implementations)
 
@@ -1957,6 +2011,7 @@ Every shared behaviour therefore lives once: the core template methods and
 hooks (§2.1), the pure helpers under `src/scenes/core/`
 (`bulletLifecycle`, `dropLayer`, `mineralLayer`, `mineralKillDrops`,
 `asteroidKillDrops`, `asteroidSplit`, `enemyTargeting`, `enemyWrap`,
+`movementPaths` — the shared formation flight-path vocabulary of §2.9 —
 `miniBossDeathSweep` — the mini-boss defeat cascade shared by `PlayScene` and
 `GymMiniBoss`, §3.3 — whose anchored/finale bursts are deliberately huge
 (scale 1.8/2.4, particles 32/40) while the swept-enemy/scatter bursts stay

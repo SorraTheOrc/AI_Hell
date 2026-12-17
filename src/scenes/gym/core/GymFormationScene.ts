@@ -65,6 +65,10 @@ import {
   type FormationReanchorCandidate,
 } from '../../../scenes/core/formationReanchor';
 import {
+  advanceMovementPath,
+  type MovementPathRun,
+} from '../../../scenes/core/movementPaths';
+import {
   applyPhaseGhost,
   CHRONO_RING_DEPTH,
   drawChronoFieldRing,
@@ -237,6 +241,14 @@ export interface FormationSceneEntity extends Phaser.GameObjects.GameObject {
    * arcade exclusions (`march`, `centipede`) carry `false`.
    */
   readonly wrapAware?: boolean;
+  /**
+   * Optional: this entity's shared movement-path run (AH-0MXCE29Y80029ADH).
+   * Every `BaseEnemy` exposes it (a getter returning `undefined` when the
+   * entity carries no path); the positioning loop adds
+   * `advanceMovementPath(entity.movementPathRun, dt)` to the formation base,
+   * the same seam `PlayScene` and `GymLevel` run.
+   */
+  readonly movementPathRun?: MovementPathRun;
   /**
    * Optional: advances a non-formation (roaming) enemy's own motion for
    * this frame (e.g. Asteroid straight-line drift + four-edge wrap +
@@ -1869,9 +1881,20 @@ export class GymFormationScene<
       // the geometry; the offset is added to the slot the pass already
       // derives, so no archetype needs a burst-aware movement path.
       const burst = stepEliteSplitBurst(entity.eliteSplitBurst, wdt);
+      // Shared movement-path layer (AH-0MXCE29Y80029ADH): stepped by the one
+      // shared seam and layered on top of the formation base, exactly as
+      // `PlayScene._moveEnemies` and `GymLevel._moveEnemies` do. No path →
+      // the frozen zero offset (byte-for-byte today's behaviour).
+      const pathOffset = advanceMovementPath(entity.movementPathRun, wdt);
       entity.applyFormationPosition(
-        this.formationBaseX + (isDiver ? this.reanchor.anchorX : 0) + burst.x,
-        this.formationBaseY + (isDiver ? this.reanchor.anchorY : 0) + burst.y,
+        this.formationBaseX +
+          (isDiver ? this.reanchor.anchorX : 0) +
+          burst.x +
+          pathOffset.x,
+        this.formationBaseY +
+          (isDiver ? this.reanchor.anchorY : 0) +
+          burst.y +
+          pathOffset.y,
         wdt,
         config.spacingX,
         config.spacingY,

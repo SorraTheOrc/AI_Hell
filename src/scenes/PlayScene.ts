@@ -101,6 +101,7 @@ import {
   FormationReanchorController,
   type FormationReanchorCandidate,
 } from './core/formationReanchor';
+import { advanceMovementPath } from './core/movementPaths';
 import {
   resolveSpawnTransitTarget,
   type SpawnTransitEntity,
@@ -3227,9 +3228,16 @@ export class PlayScene extends CombatScene<
       // the geometry; the offset is added to the slot derived above, so no
       // archetype needs a burst-aware movement path.
       const burst = stepEliteSplitBurst(s.entity.eliteSplitBurst, dt);
+      // Shared movement-path layer (AH-0MXCE29Y80029ADH): the entity's path
+      // run is stepped by the one shared seam and layered on top of the
+      // formation base it already derived. `advanceMovementPath` returns the
+      // run object itself (or the frozen zero offset when there is no path),
+      // so the hot loop allocates nothing and an entity without a path stays
+      // byte-for-byte where the drift alone puts it.
+      const pathOffset = advanceMovementPath(s.entity.movementPathRun, dt);
       s.entity.applyFormationPosition(
-        baseX + (isDiver ? this.reanchor.anchorX : 0) + burst.x,
-        baseY + (isDiver ? this.reanchor.anchorY : 0) + burst.y,
+        baseX + (isDiver ? this.reanchor.anchorX : 0) + burst.x + pathOffset.x,
+        baseY + (isDiver ? this.reanchor.anchorY : 0) + burst.y + pathOffset.y,
         dt,
         s.spacingX,
         s.spacingY,

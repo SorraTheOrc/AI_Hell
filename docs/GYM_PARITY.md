@@ -1052,6 +1052,44 @@ the intentional-exception table in
 The swap-in/swap-out behaviour of every component is pinned on a live enemy in
 `src/entities/enemyMovementWiring.test.ts`.
 
+## Shared movement-path seam (AH-0MXCE29Y80029ADH)
+
+The formation-layer **movement-path vocabulary** — the six confirmed flight
+paths `weave`, `swoop`, `loop`, `strafe`, `bounce` and `slot-swap` — lives
+once, pure and seeded, in
+[`src/scenes/core/movementPaths.ts`](../src/scenes/core/movementPaths.ts)
+(AH-0MXCE29Y80029ADH, epic AH-0MXBYRJ1G005YWRW). The paths layer on top of the
+retained global `driftX` base (and the live march state): a path returns an
+offset (px) that the scene adds to the formation base it already passes to
+`applyFormationPosition`. `BaseEnemy` owns the per-entity run
+(`movementPathRun`), seeded once from the entity's existing seeded `rng`, so
+the same seed replays identically.
+
+**Consumers — the same code in the game and every gym.** Each scene's
+positioning loop calls `advanceMovementPath(entity.movementPathRun, dt)` and
+adds the returned offset to its base:
+
+| Scene | Consumption path | Verdict |
+|-------|------------------|---------|
+| PlayScene | `_moveEnemies` → `advanceMovementPath(entity.movementPathRun, dt)` added to the drift/march base | `parity` |
+| GymFormationScene (and every subclass: `GymFodderEnemies`, `GymPerformance`, `GymAsteroidStress`, …) | `tick` positioning loop → the same `advanceMovementPath(entity.movementPathRun, wdt)` call added to `formationBaseX/Y` | `parity` |
+| GymLevel / GymBotTuning | `_moveEnemies` → the same `advanceMovementPath(entity.movementPathRun, dt)` call added to the drift/march base (`GymBotTuning` inherits it) | `parity` |
+
+No matrix row above records a divergence for movement paths: this is **shared
+core, not a scene divergence**. An entity with no path has `movementPathRun ===
+undefined`, for which `advanceMovementPath` returns the frozen `ZERO_PATH_OFFSET`
+— the entity stays exactly on the drift base and the hot loop allocates
+nothing per frame.
+
+**Automated guards.** `src/scenes/core/movementPaths.test.ts` pins the six-path
+vocabulary, each path's pure geometry (`stepWeave`, `stepSwoop`, `stepLoop`,
+`stepStrafe`, `stepBounce`, `stepSlotSwap`), seeded determinism and the
+allocation-free run stepper. `src/scenes/core/CombatScene.equivalence.test.ts`
+registers the path helpers in `EPIC_SHARED_HELPERS` (the duplicate-body guard)
+and proves, with a real `PlayScene` and `GymLevel`, that a seam-driven path
+differs from plain `driftX` identically in the game and the gym. The §2.9
+documentation guard lives in `src/scenes/core/gymParityDocs.test.ts`.
+
 ## Maintenance contract
 
 - A row's **verdict** must be exactly one of `parity`,

@@ -818,3 +818,114 @@ describe('docs/GYM_PARITY.md records elite (anomaly) parity (AH-0MWU6673N008FO1D
     expect(matrix).toContain('GymFodderEnemies` → `elite`');
   });
 });
+
+// ── Shared movement-path seam docs guard (AH-0MXCE29Y80029ADH) ────
+//
+// The shared movement-path vocabulary (`src/scenes/core/movementPaths.ts`) is
+// layered on the retained `driftX` base by `PlayScene`, `GymFormationScene`
+// and `GymLevel`. The parity matrix and the enemy design doc must name the
+// same module, the same six paths and the same consumers, and must not record
+// the seam as a per-scene divergence.
+
+const MOVEMENT_PATH_SECTION = '## Shared movement-path seam (AH-0MXCE29Y80029ADH)';
+const ENEMY_MOVEMENT_PATH_SECTION =
+  '### 2.9 Shared movement-path vocabulary (AH-0MXCE29Y80029ADH)';
+
+/** Body of `heading` up to the first match of `nextHeading` (or EOF). */
+function headingBody(source: string, heading: string, nextHeading: RegExp): string {
+  const start = source.indexOf(heading);
+  if (start === -1) return '';
+  const rest = source.slice(start + heading.length);
+  const next = rest.search(nextHeading);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+/** Requirements (by label) that `source` does not state. */
+function unmetPathDoc(
+  source: string,
+  requirements: ReadonlyArray<{ label: string; pattern: RegExp }>,
+): string[] {
+  const text = source.replace(/\s+/g, ' ');
+  return requirements
+    .filter((requirement) => !requirement.pattern.test(text))
+    .map((requirement) => requirement.label);
+}
+
+const MOVEMENT_PATH_DOC_REQUIREMENTS = [
+  { label: 'the shared module', pattern: /src\/scenes\/core\/movementPaths\.ts/ },
+  { label: 'the weave path', pattern: /weave/ },
+  { label: 'the swoop path', pattern: /swoop/ },
+  { label: 'the loop path', pattern: /loop/ },
+  { label: 'the strafe path', pattern: /strafe/ },
+  { label: 'the bounce path', pattern: /bounce/ },
+  { label: 'the slot-swap path', pattern: /slot-swap/ },
+  { label: 'the shared stepper', pattern: /advanceMovementPath/ },
+  { label: 'the PlayScene consumer', pattern: /PlayScene/ },
+  { label: 'the GymFormationScene consumer', pattern: /GymFormationScene/ },
+  { label: 'the GymLevel consumer', pattern: /GymLevel/ },
+] as const;
+
+const ENEMY_MOVEMENT_PATH_DOC_REQUIREMENTS = [
+  ...MOVEMENT_PATH_DOC_REQUIREMENTS,
+  { label: 'the retained driftX base', pattern: /driftX/ },
+  { label: 'seeded determinism', pattern: /seeded/ },
+] as const;
+
+describe('docs record the shared movement-path seam (AH-0MXCE29Y80029ADH)', () => {
+  const matrix = fs.readFileSync(GYM_PARITY_MATRIX, 'utf8');
+  const enemyDoc = fs.readFileSync(ENEMY_DESIGN_MD, 'utf8');
+  const matrixSection = headingBody(matrix, MOVEMENT_PATH_SECTION, /\n## /);
+  const enemySection = headingBody(
+    enemyDoc,
+    ENEMY_MOVEMENT_PATH_SECTION,
+    /\n#{2,3} /,
+  );
+
+  it('has a non-empty matrix section (AC docs)', () => {
+    expect(matrix).toContain(MOVEMENT_PATH_SECTION);
+    expect(matrixSection.replace(/\s+/g, ' ').trim().length).toBeGreaterThan(0);
+  });
+
+  it('names the module, the six paths and the three consumers in the matrix', () => {
+    expect(unmetPathDoc(matrixSection, MOVEMENT_PATH_DOC_REQUIREMENTS)).toEqual(
+      [],
+    );
+  });
+
+  it('records the seam as shared core, not a per-scene divergence', () => {
+    const section = matrixSection.replace(/\s+/g, ' ');
+    expect(section).toMatch(/not a scene divergence|shared core, not/i);
+    expect(section).toContain('movementPaths.test.ts');
+    expect(section).toContain('CombatScene.equivalence.test.ts');
+    expect(section).toContain('gymParityDocs.test.ts');
+  });
+
+  it('fails when the shared module or a consumer is dropped from the matrix (red-before)', () => {
+    const withoutModule = matrixSection.replace(
+      /src\/scenes\/core\/movementPaths\.ts/g,
+      '',
+    );
+    expect(unmetPathDoc(withoutModule, MOVEMENT_PATH_DOC_REQUIREMENTS)).toContain(
+      'the shared module',
+    );
+    const withoutGymLevel = matrixSection.replace(/GymLevel/g, 'a gym');
+    expect(
+      unmetPathDoc(withoutGymLevel, MOVEMENT_PATH_DOC_REQUIREMENTS),
+    ).toContain('the GymLevel consumer');
+  });
+
+  it('documents §2.9 of the enemy design doc with the same module, paths and consumers', () => {
+    expect(enemyDoc).toContain(ENEMY_MOVEMENT_PATH_SECTION);
+    expect(enemySection.replace(/\s+/g, ' ').trim().length).toBeGreaterThan(0);
+    expect(
+      unmetPathDoc(enemySection, ENEMY_MOVEMENT_PATH_DOC_REQUIREMENTS),
+    ).toEqual([]);
+  });
+
+  it('fails when §2.9 loses the retained-drift statement (red-before)', () => {
+    const stale = enemySection.replace(/driftX/g, 'the base');
+    expect(
+      unmetPathDoc(stale, ENEMY_MOVEMENT_PATH_DOC_REQUIREMENTS),
+    ).toContain('the retained driftX base');
+  });
+});

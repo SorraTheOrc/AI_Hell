@@ -45,6 +45,11 @@ import {
   ENEMY_MOVEMENT_REGISTRY,
   movementComponentIdForArchetype,
 } from '../scenes/core/enemyMovement';
+import {
+  createMovementPathRun,
+  type MovementPathRun,
+  type MovementPathSpec,
+} from '../scenes/core/movementPaths';
 import type {
   MovementHandle,
   MovementState,
@@ -164,6 +169,15 @@ export interface BaseEnemyConfig {
   wrapAware?: boolean;
   /** Random-number generator (defaults to `Math.random`). */
   rng?: () => number;
+  /**
+   * Shared movement-path layer (AH-0MXCE29Y80029ADH): one path, or a list of
+   * paths, from the shared movement-path vocabulary
+   * (`src/scenes/core/movementPaths.ts`). Every formation-positioning scene
+   * adds the path offset on top of the base drift via `advanceMovementPath`,
+   * and the per-entity run is seeded once here from {@link rng}. Absent = no
+   * path layer (today's behaviour byte-for-byte).
+   */
+  movementPath?: MovementPathSpec | readonly MovementPathSpec[];
 }
 
 /**
@@ -339,6 +353,13 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   private _movementHandle: MovementHandle | null = null;
 
   /**
+   * This entity's shared movement-path run (AH-0MXCE29Y80029ADH), seeded once
+   * from `config.movementPath` through the seeded rng, or `undefined` when
+   * the entity carries no path.
+   */
+  private readonly _movementPathRun?: MovementPathRun;
+
+  /**
    * Resolved seam-awareness flag (AH-0MV9G3DZ9003P7P8): `true` unless the
    * config explicitly opts out. This is the one value scenes read through the
    * {@link wrapAware} accessor — no duplicated parsing anywhere else.
@@ -425,6 +446,13 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     this._forceFieldMaxHits = this._forceFieldHits;
     this._wrapAware = config.wrapAware ?? true;
     this._rng = config.rng ?? Math.random;
+
+    // Shared movement-path layer (AH-0MXCE29Y80029ADH): seeded once from the
+    // entity's own seeded rng in spec order, so two seeded runs replay
+    // identically and an entity with no path draws nothing.
+    this._movementPathRun = config.movementPath
+      ? createMovementPathRun(config.movementPath, this._rng)
+      : undefined;
 
     // Movement-component seam (AH-0MXCF2Q1F0054NCU): resolve the archetype's
     // component (an explicit config override wins) and create its per-entity
@@ -768,6 +796,15 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
    */
   get wrapAware(): boolean {
     return this._wrapAware;
+  }
+
+  /**
+   * This entity's shared movement-path run (AH-0MXCE29Y80029ADH), or
+   * `undefined` when it carries no path. Scenes read it in their positioning
+   * pass and add `advanceMovementPath(run, dt)` to the formation base.
+   */
+  get movementPathRun(): MovementPathRun | undefined {
+    return this._movementPathRun;
   }
 
   /** Remaining hit points before destruction. */
