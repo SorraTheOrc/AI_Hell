@@ -288,6 +288,23 @@ describe('Config-aware entity seam', () => {
     tank.destroy(true);
   });
 
+  it('applies the Phaser periodic loop movement path on the phaser key while keeping its orbit component (AH-0MXCE2F92004P1H0)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+
+    const phaser = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.phaser,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as PhaserEntity;
+    // The orbital ring stays; the shared periodic loop path layers on top.
+    expect(phaser.movementId).toBe('phaser-orbit');
+    expect(phaser.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'loop',
+    ]);
+    phaser.destroy(true);
+  });
+
   it("createEnemyFromConfig('asteroid') returns an Asteroid with large-tier defaults", async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;

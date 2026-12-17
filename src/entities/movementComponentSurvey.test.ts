@@ -269,7 +269,7 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
     booted = null;
   });
 
-  it('the shared factory throws every archetype into the one seam — three register with ENEMY_MOVEMENT_REGISTRY, Scout and Tank ride the shared movement path', async () => {
+  it('the shared factory throws every archetype into the one seam — three register with ENEMY_MOVEMENT_REGISTRY, every formation archetype rides the shared movement path', async () => {
     class SurveyScene extends Phaser.Scene {
       constructor() {
         super('MovementSurveyScene');
@@ -292,6 +292,7 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
       createEnemyFromConfig(scene, loadEnemyConfig('tank'), 100, 100, { row: 0, col: 0 }),
       createEnemyFromConfig(scene, loadEnemyConfig('scout'), 100, 100, { row: 0, col: 0 }),
     ];
+    const phaser = entities[0];
     const tank = entities[entities.length - 2];
     const scout = entities[entities.length - 1];
 
@@ -299,12 +300,17 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
     // the game and every gym use — the factory does not create a registry of
     // its own. Scout (AH-0MXCE2E58004JS1U) and Tank (AH-0MXCE2EP9003COUD)
     // register nothing: their motion is the shared movement path, attached as
-    // the seeded `movementPathRun`.
+    // the seeded `movementPathRun`; the Phaser keeps its `phaser-orbit`
+    // registration and layers the shared periodic `loop` path on top
+    // (AH-0MXCE2F92004P1H0).
     expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + registryWired.length);
     for (const [index, [key, id]] of registryWired.entries()) {
       expect(entities[index].movementId).toBe(id);
       expect(movementComponentIdForArchetype(key)).toBe(id);
     }
+    expect(phaser.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'loop',
+    ]);
     expect(tank.movementId).toBe(null);
     expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
       'strafe',

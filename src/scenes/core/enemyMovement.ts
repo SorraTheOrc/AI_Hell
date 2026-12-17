@@ -24,7 +24,9 @@
  * AH-0MXCE2E58004JS1U; Tank: slow `strafe` descend → traverse → hold,
  * AH-0MXCE2EP9003COUD) attached through `config.movementPath`;
  * `scout-wiggle` and `tank-hold-move` stay registered so an explicit
- * `movementId` can still attach them. Archetypes with no entry here
+ * `movementId` can still attach them. The Phaser keeps its `phaser-orbit`
+ * entry and layers the shared periodic `loop` path on top through
+ * `config.movementPath` (AH-0MXCE2F92004P1H0). Archetypes with no entry here
  * (`scout`, `tank`, `boss`, `asteroid`, `grunt`, `ghost`, `centipede`, …)
  * either keep their own formation seam, ride the shared movement path or
  * are documented intentional exceptions — see

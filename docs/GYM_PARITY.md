@@ -1033,7 +1033,9 @@ Swarm `swarm-cluster-drift`, Diver `diver-state-machine`) run the same motion
 code — parity by construction. (The Scout's motion is the shared movement path
 — weave + swoop — and the Tank's is the shared movement path — slow strafe;
 `scout-wiggle` and `tank-hold-move` stay registered for an explicit
-`movementId`; AH-0MXCE2E58004JS1U, AH-0MXCE2EP9003COUD.)
+`movementId`. The Phaser keeps `phaser-orbit` and layers the shared periodic
+`loop` path on top; AH-0MXCE2E58004JS1U, AH-0MXCE2EP9003COUD,
+AH-0MXCE2F92004P1H0.)
 
 | Scene | Registry consumption path | Verdict |
 |-------|---------------------------|---------|
@@ -1076,7 +1078,11 @@ subtle `weave` + periodic `swoop` sortie (replacing its old local 2 px
 `scout-wiggle` component). The second (AH-0MXCE2EP9003COUD) is the **Tank**:
 its class default `movementPath` is a slow `strafe` (descend 40 px, traverse
 60 px in a seeded direction, then hold), replacing its old local
-`tank-hold-move` default. Both trace the same path in the game and every gym
+`tank-hold-move` default. The third (AH-0MXCE2F92004P1H0) is the **Phaser**:
+it keeps its `phaser-orbit` ring and layers a periodic shared `loop`
+excursion on the orbit centre (a 2.4 s figure-eight every 4 s idle gap,
+bounded and returning to the slot; `PHASER_MOVEMENT_PATH`), so `formationSlot`
+tracks the live ring. All three trace the same path in the game and every gym
 through the seam below.
 
 | Scene | Consumption path | Verdict |

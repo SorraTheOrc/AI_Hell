@@ -18,7 +18,7 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 | E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight on a subtle sine **weave** (8 px) with a periodic Galaxian-style **swoop** sortie that returns to the slot — the shared movement path (AH-0MXCE2E58004JS1U), replacing the old local 2 px wiggle | Small angular chevron, neon green | none → aimed shot |
 | E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor shard (`shard` primitive: high-contrast two-pass spine + sweeping glint), neon yellow | none → short-burst spread (3–5) |
 | E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation on the shared **`strafe`** path — descends 40 px at 14 px/s, traverses 60 px at 20 px/s in a seeded direction, then holds that offset (the R-Type-inspired descend-and-hold, AH-0MXCE2EP9003COUD), replacing the old local `tank-hold-move` default (kept registered for an explicit `movementId`) | Large hexagonal/blocky, neon | none → radial burst (10 shots) |
-| E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS) | Circular ring with central core | yes — patterned, telegraphed (≥ 500 ms lead) |
+| E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core | yes — patterned, telegraphed (≥ 500 ms lead) |
 | E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters, sudden direction changes | Small diamonds, groups | none → coordinated burst |
 | E6 | Asteroid | `roamer` | `contact` | §4.1 | Free-roaming straight-line drift (screen wrap), continuous rotation, splits into two smaller rocks when shot | Jagged procedural neon polygon (grey), 3 size tiers | **never fires** |
 | E7 | Harvester | `roamer` | `contact` | §4.1 | Large, slow roaming mineral-seeker: always steers to the nearest live mineral and absorbs it on overlap; holds station with no mineral; **5 HP**; rare Levels 4–5 roaming spawn (wave-accounted) | Large violet hexagonal "collector" | **never fires** |
@@ -1642,7 +1642,7 @@ the old bodies also did: dive audio, the Swarm's tilt, the Phaser's tell).
 |-----------|--------------|-------|
 | Scout | `scout-wiggle` (explicit only) | No default component (AH-0MXCE2E58004JS1U): its motion is the shared movement path — a subtle `weave` + periodic `swoop` sortie (§2.9). `scout-wiggle` stays registered so an explicit `movementId` still attaches it |
 | Tank | `tank-hold-move` (explicit only) | No default component (AH-0MXCE2EP9003COUD): its motion is the shared movement path — a slow `strafe` (descend → traverse → hold, §2.9). `tank-hold-move` stays registered so an explicit `movementId` still attaches it |
-| Phaser | `phaser-orbit` | orbital slot around the formation centre; the initial phase comes from the formation offset as a pre-seed (no extra rng draw), and `formationSlot()` reads the same component phase |
+| Phaser | `phaser-orbit` | orbital slot around the formation centre; the initial phase comes from the formation offset as a pre-seed (no extra rng draw), and `formationSlot()` reads the same component phase. Keeps this component and layers the shared periodic `loop` movement path on top (AH-0MXCE2F92004P1H0, §2.9) |
 | Swarm | `swarm-cluster-drift` | spacing is written into the component state each tick; the cluster index is a pre-seed |
 | Diver | `diver-state-machine` | returns absolute world coordinates (its dive arc runs from an absolute slot to an absolute target), so it anchors at the origin; audio and the re-anchor latch run from the component's state transitions in `afterMovement` |
 
@@ -1770,6 +1770,19 @@ direction, then hold that offset forever) — replacing its old local
 `Tank.test.ts` pins the trajectory against the shared strafe step and fails if
 the path is replaced by plain `driftX`, and `CombatScene.equivalence.test.ts`
 proves the game and `GymLevel` position a Tank identically on that path.
+
+The **Phaser** is the third upgrade (AH-0MXCE2F92004P1H0): it keeps its
+`phaser-orbit` ring component and layers `PHASER_MOVEMENT_PATH` — the shared
+`loop` step with a 2.4 s figure-eight excursion every 4 s idle gap (36 px
+lateral / 22 px vertical loop radii, bounded and returning exactly to the
+slot) — through `config.movementPath`. The loop shifts the orbit centre, so
+the Phaser traces orbit + loop rather than a bare ring; the idle gap outlasts
+the 2.5 s spawn window so the orbital spawn transit still lands on the ring,
+and `formationSlot()` includes the live loop offset. `Phaser.test.ts` pins
+the loop against the shared step, the retained orbit and the bounded path
+(failing if reduced to plain `driftX`), and
+`CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+Phaser identically on orbit + loop.
 
 The automated proof is `src/scenes/core/movementPaths.test.ts` (the six-path
 vocabulary, geometry, determinism and the allocation-free run stepper), the
@@ -2005,7 +2018,10 @@ Phaser's orbital slot is computed by the shared pure helpers in
 `src/utils/formations.ts` (`computeOrbitalSlot`, `orbitalPhaseAngle`) and
 exposed through the entity's `formationSlot()` seam, so the wormhole-transit
 resolver reuses the same geometry rather than duplicating it
-(AH-0MVEXVME1004SIIS).
+(AH-0MVEXVME1004SIIS). The Phaser keeps that orbital component and layers the
+shared periodic `loop` movement path on top (AH-0MXCE2F92004P1H0, §2.9);
+`formationSlot()` also adds the live loop offset so the transit destination
+stays the point the orbit will occupy.
 
 ---
 

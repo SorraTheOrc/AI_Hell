@@ -58,6 +58,7 @@ import { GymLevel, type LevelSpawn } from '../gym/GymLevel';
 import { Harvester } from '../../entities/Harvester';
 import { Tank } from '../../entities/Tank';
 import { Scout } from '../../entities/Scout';
+import { PhaserEntity } from '../../entities/Phaser';
 import { Mineral } from '../../entities/Mineral';
 import {
   DIVER_HOLD_FORMATION_SECONDS,
@@ -3353,6 +3354,116 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     // and began traversing (plain driftX would leave both offsets at zero).
     expect(maxOffsetY).toBeGreaterThan(1);
     expect(maxOffsetX).toBeGreaterThan(1);
+  });
+
+  it('the Phaser itself runs the shared loop excursion + orbit identically in the game and the level gym (AH-0MXCE2F92004P1H0)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'phaser-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'phaser-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Phaser Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'phaser',
+              formation: 'orbital',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // Long enough to cross the 4 s idle gap, the whole 2.4 s figure-eight
+    // loop excursion and the return to the slot.
+    const FRAMES = 450;
+    const START_X = GAME_WIDTH / 2;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Each scene gets a default Phaser (orbit + shared loop path) beside an
+    // orbit-only Phaser (`movementPath: []`) so the difference isolates the
+    // shared loop excursion; the orbit cancels and stays in both.
+    const playPhaser = new PhaserEntity(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playOrbitOnly = new PhaserEntity(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playPhaser as never, 'phaser');
+    play.registerEnemy(playOrbitOnly as never, 'phaser');
+
+    const gymPhaser = new PhaserEntity(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymOrbitOnly = new PhaserEntity(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymPhaser, gymOrbitOnly]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'phaser',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxLoopX = 0;
+    let maxLoopY = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playLoopX = playPhaser.x - playOrbitOnly.x;
+      const playLoopY = playPhaser.y - playOrbitOnly.y;
+      const gymLoopX = gymPhaser.x - gymOrbitOnly.x;
+      const gymLoopY = gymPhaser.y - gymOrbitOnly.y;
+      expect(gymLoopX, `Phaser loop x frame ${frame}`).toBeCloseTo(playLoopX, 8);
+      expect(gymLoopY, `Phaser loop y frame ${frame}`).toBeCloseTo(playLoopY, 8);
+      maxLoopX = Math.max(maxLoopX, Math.abs(playLoopX));
+      maxLoopY = Math.max(maxLoopY, Math.abs(playLoopY));
+    }
+    // The shared loop excursion really moved the Phaser off the bare orbit on
+    // both axes, identically in the game and the gym (plain driftX would
+    // leave both offsets at zero).
+    expect(maxLoopX).toBeGreaterThan(1);
+    expect(maxLoopY).toBeGreaterThan(1);
   });
 });
 

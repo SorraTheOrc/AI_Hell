@@ -111,6 +111,9 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
       'strafe',
     ]);
     expect(phaser.movementId).toBe(PHASER_ORBIT_ID);
+    expect(
+      phaser.movementPathRun?.entries.map((entry) => entry.id),
+    ).toEqual(['loop']);
     expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
     expect(diver.movementId).toBe(DIVER_STATE_MACHINE_ID);
 
