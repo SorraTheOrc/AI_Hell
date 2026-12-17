@@ -748,6 +748,17 @@ export function playNovaImpactSound(): void {
   playCue('playNovaImpactSound');
 }
 
+/**
+ * Low ground-wave boom — Quake shockwave connects (F3, parent
+ * AH-0MXEIDMD40018VSV). Plays through the shared onFire AOE VFX seam
+ * (`CombatScene.spawnAoeEffectVfx`) the instant the Quake ring expands, so the
+ * game and every gym sound the identical ground wave. Baked via the ToneForge
+ * pipeline (`aihell-quake-impact`, seed 32298).
+ */
+export function playQuakeImpactSound(): void {
+  playCue('playQuakeImpactSound');
+}
+
 /** Soft warm amber hit — Spread bullet connects (AH-0MV8229B9009DQGA). */
 export function playSpreadImpactSound(): void {
   playCue('playSpreadImpactSound');
@@ -952,6 +963,7 @@ export const PLAYER_WEAPON_IMPACT_CUES: Readonly<Record<string, () => void>> = {
   playRearGuardImpactSound,
   playBroadsideImpactSound,
   playHeavySlugImpactSound,
+  playQuakeImpactSound,
   playMatchupEffectiveImpactSound,
   playMatchupResistedImpactSound,
 };
@@ -1066,6 +1078,17 @@ export function playHeavySlugFireSound(): void {
 /** Deep expanding thump + rising ring — Nova fire. */
 export function playNovaFireSound(): void {
   playCue('playNovaFireSound');
+}
+
+/**
+ * Low bass-drum ground thump — Quake fire (F3, parent AH-0MXEIDMD40018VSV).
+ * Routed through the one shared player-fire dispatcher
+ * ({@link playWeaponFireSound}) so live fire, the reduced-volume hold-full
+ * metronome and every gym fire sound identical. Baked via the ToneForge
+ * pipeline (`aihell-quake-fire`, seed 32297).
+ */
+export function playQuakeFireSound(): void {
+  playCue('playQuakeFireSound');
 }
 
 /** Muffled launch thump — Mortar fire. */
@@ -1274,6 +1297,9 @@ export function playWeaponFireSound(
       break;
     case 'arc':
       playCue('playArcFireSound', options);
+      break;
+    case 'quake':
+      playCue('playQuakeFireSound', options);
       break;
     case 'wave_laser':
       // The wave laser carries its own level on top of any caller volume

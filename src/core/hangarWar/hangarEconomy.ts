@@ -262,6 +262,7 @@ export const UPGRADE_STAT_BUCKETS: Readonly<Record<string, UpgradeStatBucket>> =
     nova: 'firepower',
     mortar: 'firepower',
     arc: 'firepower',
+    quake: 'firepower',
     rear_guard: 'firepower',
     broadside: 'firepower',
     railgun: 'firepower',

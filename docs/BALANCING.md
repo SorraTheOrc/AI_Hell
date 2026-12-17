@@ -1455,9 +1455,11 @@ balance report.
   **27.80 min** (26.45–29.03) for ring 1 grind and **60.33 min** (52.92–69.72)
   for ring 2 grind. The opportunistic-collection change then moved the
   competent bot's default decisions (AH-0MWXMI93200916Z7) and the pair
-  re-measured to **25.85 min** (23.95–27.33) and **55.61 min** (54.16–57.09).
-  Both rings now sit **within-tolerance** of their windows (ring 1 above its
-  24-minute tolerance floor; ring 2 4.4 min below its 60-minute floor, inside
+  re-measured to **27.11 min** (22.13–32.91) and **56.94 min** (56.14–57.62)
+  after the area weapon Quake joined the drop pool (F3, AH-0MXF0K0ND0049VAG).
+  Both rings now sit **within-tolerance** of their windows (ring 1 2.9 min below
+  its 30-minute floor and above its 24-minute tolerance floor; ring 2 3.1 min
+  below its 60-minute floor, inside
   its 12-minute tolerance); the windows, tolerances and per-hex budget are
   untouched — see *Mineral supply: the modelled kill-drop economy* above and
   `docs/dev/ring-timing-baseline.json`.
@@ -1470,9 +1472,9 @@ balance report.
   point), and the charge spends force-field hits exactly as hull hits (a
   resisted loadout needs twice the connected shots to strip a barrier). Ring
   timing re-measured through `npm run ring-timing` after the widening (seeds
-  1–3, the committed evidence set): ring 1 grind **25.85 min**
-  (23.95–27.33, `within-tolerance`) and ring 2 grind **55.61 min**
-  (54.16–57.09, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
+  1–3, the committed evidence set): ring 1 grind **27.11 min**
+  (22.13–32.91, `within-tolerance`) and ring 2 grind **56.94 min**
+  (56.14–57.62, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
   reproducing byte-identically before and after. **Fidelity note:** the
   headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
   to a hostile's `health` (barrier first) and models **no** hex matchup
@@ -1854,7 +1856,7 @@ npm run ring-timing -- --json --out /tmp/ring-timing-new.json
 
 ## Weapon tuning CSV (AH-0MW0Q01VM004EPY7)
 
-The player-weapon catalogue is **data**. Every tunable value for the sixteen
+The player-weapon catalogue is **data**. Every tunable value for the seventeen
 weapons lives in committed files that are parsed once at module load
 (`src/utils/weapons.ts` → `parseWeaponCatalogue` in `src/core/csv.ts`), checked
 by runtime invariants (`src/utils/weaponCatalogue.ts`) and bundled into the
@@ -1870,9 +1872,10 @@ blast radius needs no TypeScript edit.
 | [`src/data/weapon-patterns.csv`](../src/data/weapon-patterns.csv) | long format, one row per pattern bullet | the heading-relative shot angles (`angleDeg`) and the perpendicular side offsets (`sideOffsetPx`) |
 | [`src/data/weapon-levels.json`](../src/data/weapon-levels.json) | `weaponId` → ordered rungs of `{ k, n, rotation }` | the **live fire cadence** — the Euclidean ladder documented in [Weapon Euclidean upgrade ladder](#weapon-euclidean-upgrade-ladder-ah-0mvya291j000ck64) |
 
-The sixteen catalogue ids, in catalogue order, are `cannon`, `spread`, `dual`,
+The seventeen catalogue ids, in catalogue order, are `cannon`, `spread`, `dual`,
 `rapid`, `wave_laser`, `ricochet`, `cluster`, `options`, `nova`, `mortar`,
-`arc`, `rear_guard`, `broadside`, `railgun`, `shard_swarm` and `heavy_slug`.
+`arc`, `quake`, `rear_guard`, `broadside`, `railgun`, `shard_swarm` and
+`heavy_slug`.
 Every file lists them in that order, and an `id` cell must be one of them.
 
 ### `weapons.csv` columns
@@ -1883,7 +1886,7 @@ cell must be non-blank on every row; "optional" means a blank cell is legal
 
 | Column | Meaning | Units and legal values |
 |---|---|---|
-| `id` | Weapon id — the row's key. | One of the sixteen ids listed above. Required. |
+| `id` | Weapon id — the row's key. | One of the seventeen ids listed above. Required. |
 | `name` | Display name (weapon HUD, help overlay, choice offer). | Free text; quote it if it contains a comma. Required. |
 | `description` | One-line player-facing effect description. | Free text; quote it if it contains a comma. Required. |
 | `category` | First-class weapon family used by the category-aware selection, rhythm and SFX features. | One of `rapid`, `long`, `area` or `exempt`. Required; an unknown or blank value is a diagnostic, never a default. |
@@ -1941,7 +1944,7 @@ One row per pattern bullet, grouped by weapon; `index` must be a contiguous
 
 | Column | Meaning | Units and legal values |
 |---|---|---|
-| `weaponId` | Weapon the row belongs to. | One of the sixteen catalogue ids. Required. |
+| `weaponId` | Weapon the row belongs to. | One of the seventeen catalogue ids. Required. |
 | `index` | Bullet position within the pattern. | Non-negative whole number, 0-based. Required. |
 | `angleDeg` | Angle relative to the ship's heading. | **Degrees**, negative = anticlockwise. Required; converted to radians on parse. |
 | `sideOffsetPx` | Perpendicular positional offset (e.g. Dual's two parallel bullets). | px, may be negative. Optional; a blank cell means centred. |
@@ -2082,7 +2085,7 @@ visible instead of silently ignored.
 
 | Surface | Cannot | Follow-up |
 |---|---|---|
-| `src/data/weapons.csv` | **Add a weapon.** A row whose `id` is not one of the sixteen is rejected; a new weapon needs the `WeaponId` union, an icon arm in `src/powerups/icons.ts`, an audio cue arm in `src/audio/effects.ts`, and a code fallback definition (which is exactly what **Save As** checks for). | Create a work item for the new weapon; the CSV can then tune it. |
+| `src/data/weapons.csv` | **Add a weapon.** A row whose `id` is not one of the seventeen is rejected; a new weapon needs the `WeaponId` union, an icon arm in `src/powerups/icons.ts`, an audio cue arm in `src/audio/effects.ts`, and a code fallback definition (which is exactly what **Save As** checks for). | Create a work item for the new weapon; the CSV can then tune it. |
 | `src/data/weapons.csv` | **Cannot change the fire cadence.** `subdivisions` is the legacy nominal value only. | Edit the rung in `src/data/weapon-levels.json`. |
 | `src/data/weapons.csv` | **Change the level ladder** (rungs, rotations, threshold curve). | Same file: `src/data/weapon-levels.json`; the `fireRate` curve lives in `WEAPON_UPGRADE_SPECS` (`src/utils/weaponLevels.ts`). |
 | `src/data/weapon-levels.json` | **Add a weapon.** A weapon with no entry (or a malformed one) falls back to its in-code ladder, and the catalogue still has no row for it. | The new-weapon path above. |
@@ -2138,10 +2141,10 @@ The suite is the tripwire, and each guard answers a different question:
 |---|---|
 | `src/data/weaponsCsvSeed.test.ts` | the committed files parse with zero diagnostics, deep-equal the resolved catalogue, keep every column documented in the `#` block, and are **byte-identical** to `npm run generate:weapon-csv-seed` |
 | `src/data/weaponCatalogueParity.test.ts` | the resolved catalogue is deep-equal to the frozen snapshot `src/data/weapon-catalogue-parity.json` |
-| `src/data/weaponLevelsParity.test.ts` | `resolveWeaponPattern(weaponId, level)` for all sixteen weapons at levels 0–10 equals `src/data/weapon-levels-parity.json` |
+| `src/data/weaponLevelsParity.test.ts` | `resolveWeaponPattern(weaponId, level)` for all seventeen weapons at levels 0–10 equals `src/data/weapon-levels-parity.json` |
 | `src/utils/weaponLevels.test.ts` | the machine-verified ladder ledger in this document, row for row against the resolved ladders |
 | `src/weaponDataRetuningDocs.test.ts` | this guide: every column, enum value and workflow claim above |
-| `src/utils/weaponsCatalogueLoad.test.ts` | the runtime roster covers all sixteen ids and the load report names what fell back |
+| `src/utils/weaponsCatalogueLoad.test.ts` | the runtime roster covers all seventeen ids and the load report names what fell back |
 
 The two parity fixtures are **frozen snapshots**, not comparisons against the
 current fallback: they are the safety net that makes a typo a failing test
@@ -2181,7 +2184,7 @@ pure resolver is `resolveWeaponPattern(weaponId, level)` in
 }
 ```
 
-- **Key:** `weaponId` — all sixteen shipped weapons must be present.
+- **Key:** `weaponId` — all seventeen shipped weapons must be present.
 - **Rung:** `{ k, n, rotation }`. `k` onsets are distributed as evenly as
   possible over a tile of `n` steps, phase-shifted by `rotation` whole steps;
   `1 <= k <= n` and `0 <= rotation < n` (all three are whole numbers).
@@ -2216,7 +2219,7 @@ in `src/utils/weaponLevels.ts`:
 module load) and the new rhythm is live — no TypeScript edit and no source
 rebuild. The machine-verifiable ledger below reflects the result on the next
 test run. `src/data/weapon-levels-parity.json` freezes
-`resolveWeaponPattern(weaponId, level)` for all sixteen weapons at levels 0–10
+`resolveWeaponPattern(weaponId, level)` for all seventeen weapons at levels 0–10
 and `src/data/weaponLevelsParity.test.ts` asserts it, so an accidental retune
 while editing data fails the suite: regenerate the fixture only as part of a
 deliberate balance change.
@@ -2392,6 +2395,8 @@ mirrored here fails the suite (and vice versa).
 | `arc` | 5 | 6 | 16 | 6 | 187.5 | 1.5 | 120 |
 | `arc` | 15 | 8 | 16 | 0 | 187.5 | 2 | 160 |
 | `arc` | 16 | 4 | 8 | 0 | 187.5 | 2 | 160 |
+| `quake` | 0 | 1 | 16 | 0 | 187.5 | 0.25 | 20 |
+| `quake` | 15 | 2 | 16 | 0 | 187.5 | 0.5 | 40 |
 | `rear_guard` | 0 | 4 | 16 | 0 | 187.5 | 1 | 80 |
 | `rear_guard` | 2 | 5 | 16 | 0 | 187.5 | 1.25 | 100 |
 | `rear_guard` | 5 | 6 | 16 | 0 | 187.5 | 1.5 | 120 |

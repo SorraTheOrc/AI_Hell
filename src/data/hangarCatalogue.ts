@@ -733,6 +733,10 @@ export const WEAPON_UNLOCK_ECONOMY: Readonly<
   railgun: { price: { minerals: 230, cores: 2 }, minRing: 2 },
   nova: { price: { minerals: 240, cores: 2 }, minRing: 2 },
   arc: { price: { minerals: 250, cores: 3 }, minRing: 2 },
+  // Quake (F3, parent AH-0MXEIDMD40018VSV): the new area weapon joins the
+  // ring-2 tier between nova and arc in weight, so every sellable weapon has
+  // a purchase path and the priciest weapon stays below the hull-3 anchor.
+  quake: { price: { minerals: 245, cores: 2 }, minRing: 2 },
 };
 
 /**

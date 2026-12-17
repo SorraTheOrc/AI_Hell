@@ -338,6 +338,22 @@
       ]
     },
     {
+      "cue": "playQuakeFireSound",
+      "recipe": "aihell-quake-fire",
+      "delivery": "baked",
+      "seeds": [
+        32297
+      ]
+    },
+    {
+      "cue": "playQuakeImpactSound",
+      "recipe": "aihell-quake-impact",
+      "delivery": "baked",
+      "seeds": [
+        32298
+      ]
+    },
+    {
       "cue": "playMortarFireSound",
       "recipe": "aihell-mortar-fire",
       "delivery": "baked",

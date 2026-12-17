@@ -793,7 +793,7 @@ describe('a retained level row is not ownership (AH-0MWWGH60O008WG8Y)', () => {
 
 /**
  * Every sellable catalogue weapon: the derived entries of the shipped tree,
- * which is 16 CSV rows minus the excluded `cannon` = fifteen. Derived from the
+ * which is 17 CSV rows minus the excluded `cannon` = sixteen. Derived from the
  * tree (never a hand-typed list) so a future CSV row or exclusion flows into
  * these guards automatically.
  */
@@ -808,10 +808,10 @@ describe('enlarged fleet — six-slot cap survives full ownership', () => {
     const { selectAutoLoadout } = await autoLoadout();
     const weapons = everyCatalogueWeapon();
     // The full sellable ladder: every non-excluded shipped weapon.
-    expect(weapons.map((entry) => entry.id)).toHaveLength(15);
+    expect(weapons.map((entry) => entry.id)).toHaveLength(16);
 
     // The whole catalogue is owned and no power-ups are: an ownership-blind
-    // selector could present fifteen weapons across six slots.
+    // selector could present sixteen weapons across six slots.
     const suggestion = selectAutoLoadout(
       payloadOf({ weapons: weapons.map((entry) => entry.id) }),
       null,

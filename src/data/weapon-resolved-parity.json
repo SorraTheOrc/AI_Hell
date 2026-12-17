@@ -691,6 +691,61 @@
         "levelBulletSize": 1.302323673928969
       }
     ],
+    "quake": [
+      {
+        "id": "quake",
+        "name": "Quake",
+        "description": "AOE: an expanding ground-wave ring around the ship damages every enemy and clears bullets within its larger radius.",
+        "category": "area",
+        "offsets": [
+          0
+        ],
+        "fireRateMs": 3000,
+        "bulletColor": 14527061,
+        "bulletShape": "pulse-ring",
+        "bulletSize": 1.3,
+        "bulletLifetime": 0.25,
+        "aoe": {
+          "trigger": "onFire",
+          "radius": 40,
+          "damagesEnemies": true,
+          "clearsEnemyBullets": true
+        },
+        "muzzleFlash": {
+          "color": 14527061,
+          "radius": 11,
+          "duration": 0.16
+        }
+      },
+      {
+        "id": "quake",
+        "name": "Quake",
+        "description": "AOE: an expanding ground-wave ring around the ship damages every enemy and clears bullets within its larger radius.",
+        "category": "area",
+        "offsets": [
+          -0.3543625123580512,
+          0,
+          0.3543625123580512
+        ],
+        "fireRateMs": 2250,
+        "bulletColor": 14527061,
+        "bulletShape": "pulse-ring",
+        "bulletSize": 1.3,
+        "bulletLifetime": 0.3406971021786907,
+        "aoe": {
+          "trigger": "onFire",
+          "radius": 52.09294695715876,
+          "damagesEnemies": true,
+          "clearsEnemyBullets": true
+        },
+        "muzzleFlash": {
+          "color": 14527061,
+          "radius": 11,
+          "duration": 0.16
+        },
+        "levelBulletSize": 1.302323673928969
+      }
+    ],
     "rear_guard": [
       {
         "id": "rear_guard",

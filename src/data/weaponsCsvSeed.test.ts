@@ -156,6 +156,7 @@ describe('weapon category metadata (AH-0MXF0JVBR00755C7)', () => {
     nova: 'area',
     mortar: 'area',
     arc: 'area',
+    quake: 'area',
     cannon: 'exempt',
     rear_guard: 'exempt',
     broadside: 'exempt',

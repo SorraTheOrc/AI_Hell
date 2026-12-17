@@ -133,7 +133,7 @@ function gatedWeapon(minRing: number): StartingWeaponDefinition {
 }
 
 describe('hangar catalogue — the unlock tree is data of record', () => {
-  it('offers three extra hulls, fifteen purchasable starting weapons and two modifiers', () => {
+  it('offers three extra hulls, sixteen purchasable starting weapons and two modifiers', () => {
     const buyable = HANGAR_CATALOGUE.filter((item) => !item.starter);
 
     // Three non-starter hulls: the ring-1 Bulwark, ring 2's extra-hit-points
@@ -147,12 +147,12 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     // free legacy starter `spread` (now a non-starter, parent
     // AH-0MWW69GDL002OQV6, but still a purchasable ring-1 weapon and part of
     // the random draw pool) and the eleven promoted ids. `cannon` stays
-    // excluded, so 16 CSV rows − `cannon` = 15 sellable weapons.
+    // excluded, so 17 CSV rows − `cannon` = 16 sellable weapons.
     expect(
       buyable.filter(
         (item) => item.kind === 'weapon' && isPurchasableEntry(item),
       ),
-    ).toHaveLength(15);
+    ).toHaveLength(16);
     // Two **purchasable** modifiers since AH-0MVWZYJ740037EZ1: the extra-life
     // kit and the defending-bot skill modifier (a different rewarded choice,
     // not a copy). The three ring-2 hull-training modifiers are grant-only

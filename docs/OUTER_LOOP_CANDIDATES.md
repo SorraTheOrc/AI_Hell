@@ -1118,17 +1118,18 @@ replace storage behind the same injectable interface (§6.6).
   sortie** (a captured hex's grant owned from the next deployment, ring 1's
   grants entering ring 2; AH-0MW9QA2YC009PSF5), each ring's deployments ramp in
   aggression as the ring's hexes are captured and the no-fire levels 1–3 play
-  as authored. The ring-2 grind is **55.6 minutes** — 26.2 of measured
+  as authored. The ring-2 grind is **56.9 minutes** — 27.6 of measured
   deployments, 24 between sorties, 5.4 of modelled retries (the six lost
   attempts replaying their own measured length) and 0.0 of re-capture
-  (26.2 + 24 + 5.4 + 0.0 = 55.6) — so ring 2 reads **within-tolerance** of its
-  derived 60–180 window, 4.4 min under its floor but inside its 12-minute
+  (27.6 + 24 + 5.4 + 0.0 = 56.9) — so ring 2 reads **within-tolerance** of its
+  derived 60–180 window, 3.1 min under its floor but inside its 12-minute
   tolerance, with its rebalancing ruling live on AH-0MWFDQCFV007BZE5; ring 1
-  measures **25.9 minutes** (12.6 of measured deployments + 12 between sorties
-  + 1.4 of modelled retries + 0.0 of re-capture) and sits **within-tolerance**
-  of the derived 30–90 window, 4.1 minutes under its floor but above its
+  measures **27.1 minutes** (12.2 of measured deployments + 12 between sorties
+  + 2.9 of modelled retries + 0.0 of re-capture) and sits **within-tolerance**
+  of the derived 30–90 window, 2.9 minutes under its floor but above its
   24-minute tolerance floor (AH-0MWFDQ9EY004NO4X). The pair was re-measured
-  when the opportunistic-collection change moved the competent bot's default
+  when the area weapon Quake joined the drop pool (F3, AH-0MXF0K0ND0049VAG) and
+  the opportunistic-collection change moved the competent bot's default
   decisions (AH-0MWXMI93200916Z7). Both figures were lifted by the game-faithful
   kill-drop mineral economy in the harness (AH-0MWT5CRJ600382MS: the arena now
   pays salvage for every wreck instead of a fixed 18-point field) and again by

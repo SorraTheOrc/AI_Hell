@@ -46,12 +46,13 @@ import {
   playPhaseShiftSound,
   playWeaponImpactCue,
   playNovaImpactSound,
+  playQuakeImpactSound,
 } from '../../audio/effects';
 import { Boss } from '../../entities/Boss';
 import { Player } from '../../entities/Player';
 import type { PlayerBullet } from '../../entities/PlayerBullet';
 import { resolveBulletVsBulletImpact, spawnBulletImpact } from '../../vfx/bulletImpact';
-import { spawnMortarBurst, spawnNovaRing, spawnArcChain, type ArcChainPoint } from '../../vfx/aoeEffect';
+import { spawnMortarBurst, spawnNovaRing, spawnQuakeRing, spawnArcChain, type ArcChainPoint } from '../../vfx/aoeEffect';
 import { spawnMiningLaserBeam } from '../../vfx/miningLaserBeam';
 import { spawnOrbitalStrike } from '../../vfx/orbitalStrike';
 import { selectOrbitalStrikeTarget } from './strikeTargeting';
@@ -1367,6 +1368,12 @@ export abstract class CombatScene<
       // so the game and every gym sound the identical nova impact — mirroring
       // the Mortar detonation cue in `spawnAoeDetonationVfx`.
       playNovaImpactSound();
+    } else if (def.id === 'quake' && def.aoe) {
+      // Quake (F3, parent AH-0MXEIDMD40018VSV): the shared onFire seam draws
+      // its expanding ground-wave ring and plays the low ground thump, so the
+      // game and every gym resolve the ring through identical core code.
+      spawnQuakeRing(this, x, y, def.aoe.radius, { registry: this.aoeEffects });
+      playQuakeImpactSound();
     }
   }
 

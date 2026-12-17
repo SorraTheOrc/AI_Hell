@@ -794,6 +794,7 @@ describe('playWeaponFireSound — shared player-fire path', () => {
       ['nova', 'playNovaFireSound'],
       ['mortar', 'playMortarFireSound'],
       ['arc', 'playArcFireSound'],
+      ['quake', 'playQuakeFireSound'],
       ['wave_laser', 'playWaveLaserFireSound'],
       ['ricochet', 'playRicochetFireSound'],
       ['cluster', 'playClusterFireSound'],
@@ -967,6 +968,30 @@ describe('playWeaponFireSound — shared player-fire path', () => {
     expect(recording.plays).toHaveLength(4);
     expect(recording.plays[1].url).not.toBe(recording.plays[0].url);
     expect(recording.plays[3].url).not.toBe(recording.plays[2].url);
+  });
+
+  it('plays the baked quake fire and impact cues (F3)', () => {
+    effects.playWeaponFireSound('quake');
+    expect(recording.plays).toHaveLength(1);
+    expect(recording.plays[0].url).toBe(
+      'audio/sfx/aihell-quake-fire.32297.wav',
+    );
+
+    recording.plays.length = 0;
+    effects.playWeaponImpactCue('playQuakeImpactSound');
+    expect(recording.plays).toHaveLength(1);
+    expect(recording.plays[0].url).toBe(
+      'audio/sfx/aihell-quake-impact.32298.wav',
+    );
+  });
+
+  it('routes the quake metronome ghost fire at the reduced volume (F3)', () => {
+    effects.playWeaponFireSound('quake', { volume: 0.3 });
+    expect(recording.plays).toHaveLength(1);
+    expect(recording.plays[0].url).toBe(
+      'audio/sfx/aihell-quake-fire.32297.wav',
+    );
+    expect(recording.plays[0].volume).toBe(0.3);
   });
 
   it('plays the baked heavy slug fire cue (AH-0MVV0WO4M001KEDG)', () => {

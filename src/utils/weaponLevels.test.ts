@@ -749,6 +749,8 @@ describe('range halved at every level (AH-0MUU131PU006O7ZD AC3)', () => {
     nova: 0.5,
     mortar: 2.0,
     arc: 0.5,
+    // Quake (F3): the halved base lifetime is 0.25 s, so the pre-change is 0.5 s.
+    quake: 0.5,
     // Net-new weapons (AH-0MVCRC52P001YIPW): the catalogue-wide halving
     // invariant applies to them too, so their pre-change value is 2x the
     // shipped base lifetime.
@@ -1562,6 +1564,25 @@ describe('canonical fixture and documented ledger', () => {
       );
     });
 
+    test('quake walks the low, spaced area ladder authored in weapon-levels.json', () => {
+      const ladders = JSON.parse(
+        fs.readFileSync(
+          path.resolve(process.cwd(), 'src/data/weapon-levels.json'),
+          'utf8',
+        ),
+      ) as Record<string, Array<{ k: number; n: number; rotation: number }>>;
+      expect(ladders.quake).toEqual([
+        { k: 1, n: 16, rotation: 0 },
+        { k: 2, n: 16, rotation: 0 },
+      ]);
+      expect(resolveWeaponPattern('quake', 0)).toEqual(
+        latticeEuclidean(1, 16),
+      );
+      expect(resolveWeaponPattern('quake', 15)).toEqual(
+        latticeEuclidean(2, 16),
+      );
+    });
+
     test('docs/BALANCING.md carries the machine-verifiable rung ledger', () => {
       const balancing = fs.readFileSync(
         path.resolve(process.cwd(), 'docs/BALANCING.md'),
@@ -1894,6 +1915,8 @@ const LEVEL_CAP_OUTPUT_PRE_CHANGE: Readonly<Record<WeaponId, number>> = {
   mortar: 10208.3333333333,
   // 150 px radius² × 4 shots/s.
   arc: 90000,
+  // 130 px radius² × 1.33 shots/s (pre-change 52 px radius × 2.5 cap).
+  quake: 22533.3333333333,
   // 9 bullets × 8 shots/s.
   rear_guard: 72,
   // 10 bullets × 1.33 shots/s.

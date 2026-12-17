@@ -864,6 +864,9 @@ export const CODE_WEAPON_EUCLIDEAN_LADDER_SPECS: Record<
     latticeEuclidean(8, 16),
     latticeEuclidean(4, 8), // bar-halving shape morph at equal density
   ],
+  // Low, spaced onsets matching the trimmed nominal 0.25/beat (once every four
+  // beats): one onset per bar, doubling at the top of the ladder.
+  quake: [latticeEuclidean(1, 16), latticeEuclidean(2, 16)],
   rear_guard: [
     latticeEuclidean(4, 16),
     latticeEuclidean(5, 16),

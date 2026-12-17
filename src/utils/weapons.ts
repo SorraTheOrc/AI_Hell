@@ -110,6 +110,10 @@ export type WeaponId =
   | 'nova'
   | 'mortar'
   | 'arc'
+  // New area weapon (F3, parent AH-0MXEIDMD40018VSV): an onFire expanding
+  // ground-wave ring with a larger radius than Nova for the same low 1-hit
+  // damage.
+  | 'quake'
   // Net-new (epic AH-0MVCC8XSS007P01Z, AH-0MVCRC52P001YIPW): ordinary
   // catalogue weapons spread across the campaign's later levels.
   | 'rear_guard'
@@ -130,7 +134,7 @@ export type WeaponId =
  *   shard_swarm, options).
  * - `'long'` — single-target, range-dominant weapons (wave_laser, ricochet,
  *   cluster, railgun, heavy_slug).
- * - `'area'` — area-of-effect weapons (nova, mortar, arc).
+ * - `'area'` — area-of-effect weapons (nova, mortar, arc, quake).
  * - `'exempt'` — weapons deliberately outside the three families (cannon,
  *   rear_guard, broadside): the classification exists so the omission is
  *   explicit, never accidental.
@@ -223,7 +227,7 @@ export interface AoEDescriptor {
  * The AOE weapon ids, in catalogue order. Exposed so dispatch and tests can
  * iterate the family without hard-coding the membership list.
  */
-export const AOE_WEAPON_IDS: readonly WeaponId[] = ['nova', 'mortar', 'arc'];
+export const AOE_WEAPON_IDS: readonly WeaponId[] = ['nova', 'mortar', 'arc', 'quake'];
 
 /** Returns true when `id` is an AOE weapon (carries an {@link AoEDescriptor}). */
 export function isAoeWeapon(id: WeaponId): boolean {
@@ -304,6 +308,9 @@ export const CODE_WEAPON_SUBDIVISIONS: WeaponSubdivisions = {
   nova: 0.25,
   mortar: 0.5,
   arc: 1,
+  // Quake fires once every four beats (0.25), matching Nova's spaced
+  // low-register area cadence so its larger radius stays inside the budget.
+  quake: 0.25,
   // 2/beat → 1/beat: 50 %.
   rear_guard: 1,
   // 0.5/beat → 0.25/beat: 50 %.
@@ -365,6 +372,8 @@ export const WEAPON_NOVA_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.nova;
 export const WEAPON_MORTAR_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.mortar;
 /** Default Arc subdivision (once per beat → 750 ms at 80 BPM) — code fallback value. */
 export const WEAPON_ARC_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.arc;
+/** Default Quake subdivision (once every 4 beats → 3000 ms at 80 BPM) — code fallback value. */
+export const WEAPON_QUAKE_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.quake;
 /** Default Rear Guard subdivision (1 shot per beat → 750 ms at 80 BPM) — code fallback value. */
 export const WEAPON_REAR_GUARD_SUBDIVISION =
   CODE_WEAPON_SUBDIVISIONS.rear_guard;
@@ -476,6 +485,11 @@ export const WEAPON_MORTAR_FIRE_RATE = beatSubdivisionMs(WEAPON_MORTAR_SUBDIVISI
  * the default 80 BPM), the fastest AOE cadence.
  */
 export const WEAPON_ARC_FIRE_RATE = beatSubdivisionMs(WEAPON_ARC_SUBDIVISION);
+/**
+ * Fire rate interval for the Quake AOE weapon (ms) — 1 shot every 4 beats
+ * (3000 ms at the default 80 BPM). A spaced low-register ground wave.
+ */
+export const WEAPON_QUAKE_FIRE_RATE = beatSubdivisionMs(WEAPON_QUAKE_SUBDIVISION);
 /** Fire rate interval for the Rear Guard (ms) — 2 shots per beat (375 ms). */
 export const WEAPON_REAR_GUARD_FIRE_RATE = beatSubdivisionMs(
   WEAPON_REAR_GUARD_SUBDIVISION,
@@ -555,6 +569,8 @@ export const WEAPON_BULLET_LIFETIME = {
   mortar: 1.0,
   /** Arc — the bolt resolves instantly; no travelling bullet. */
   arc: 0.25,
+  /** Quake — the ground-wave ring resolves instantly; no travelling bullet. */
+  quake: 0.25,
   /**
    * Rear Guard — matches the cannon's reach (~262 px); its identity is the
    * backward coverage, not range.
@@ -609,6 +625,8 @@ export const BULLET_COLORS = {
   mortar: 0xff6600,
   /** Arc chaining bolt — electric purple. */
   arc: 0xcc66ff,
+  /** Quake ground wave — warm earth amber, distinct from every other weapon. */
+  quake: 0xddaa55,
   /** Rear Guard — warm rose, matching its backward-covering shot. */
   rear_guard: 0xff5599,
   /** Broadside — bright teal, matching its perpendicular pair. */
@@ -641,6 +659,8 @@ export const AOE_RADII = {
   mortar: 27,
   /** Arc chaining reach — the longest AOE, spanning nearby targets (58.8 % of 60 px). */
   arc: 46,
+  /** Quake ground-wave radius — larger than Nova's defensive pulse (40 px). */
+  quake: 40,
 } as const;
 
 // ── Cluster/MIRV split tuning ───────────────────────────────────────
@@ -1644,6 +1664,37 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
       damagesEnemies: true,
       clearsEnemyBullets: true,
       chains: 2,
+    },
+  },
+  // ── New area weapon (F3, parent AH-0MXEIDMD40018VSV) ─────────────
+  //
+  // An `onFire` expanding ground-wave ring centred on the ship: a larger
+  // radius than Nova for the same low 1-hit damage, so it trades pinpoint
+  // coverage for area denial. Low-register bass-drum feel.
+  quake: {
+    id: 'quake',
+    name: 'Quake',
+    description:
+      'AOE: an expanding ground-wave ring around the ship damages every enemy and clears bullets within its larger radius.',
+    category: 'area',
+    // The onFire ring resolves at the ship; no travelling bullet is spawned.
+    offsets: [0],
+    fireRateMs: WEAPON_QUAKE_FIRE_RATE,
+    bulletColor: BULLET_COLORS.quake,
+    // In-flight identity: the shared `pulse-ring` primitive (a slow wide
+    // pulse ring) reads as a ground wave rather than Nova's plain `ring`.
+    bulletShape: 'pulse-ring',
+    // Low-register launch flash at the ship when the ground wave expands —
+    // the shared combat-core muzzle-flash path drives it from this metadata,
+    // so the game and every gym show the same launch flash.
+    muzzleFlash: { color: BULLET_COLORS.quake, radius: 11, duration: 0.16 },
+    bulletSize: 1.3,
+    bulletLifetime: WEAPON_BULLET_LIFETIME.quake,
+    aoe: {
+      trigger: 'onFire',
+      radius: AOE_RADII.quake,
+      damagesEnemies: true,
+      clearsEnemyBullets: true,
     },
   },
   // ── Net-new weapons (epic AH-0MVCC8XSS007P01Z) ────────────────────

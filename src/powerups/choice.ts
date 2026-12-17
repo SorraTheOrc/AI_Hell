@@ -188,6 +188,7 @@ const LEVELABLE_WEAPON_IDS: readonly WeaponDropId[] = [
   'nova',
   'mortar',
   'arc',
+  'quake',
   // Net-new weapons are upgradable like every other weapon.
   'rear_guard',
   'broadside',
@@ -208,6 +209,7 @@ const WEAPON_NAMES: Record<WeaponDropId, string> = {
   nova: 'Nova',
   mortar: 'Mortar',
   arc: 'Arc',
+  quake: 'Quake',
   reset: 'Reset',
   rear_guard: 'Rear Guard',
   broadside: 'Broadside',

@@ -141,6 +141,8 @@ derived from the render seed).
 | `aihell-mortar-fire.yaml` | `playMortarFireSound` | Muffled triangle 220→90 Hz + barrel tick | 32215 |
 | `aihell-mortar-detonation.yaml` | `playMortarDetonationSound` | Heavy saw 180→40 Hz + LP noise wash | 32216 |
 | `aihell-arc-fire.yaml` | `playArcFireSound` | Square zap 1400→500→1120 Hz + HP crackle | 32217 |
+| `aihell-quake-fire.yaml` | `playQuakeFireSound` | Low bass-drum ground thump 95→42 Hz + 180 Hz LP noise shudder, ~0.34 s (F3, AH-0MXF0K0ND0049VAG) | 32297 |
+| `aihell-quake-impact.yaml` | `playQuakeImpactSound` | Low ground-wave thud 110→48 Hz + 260 Hz LP noise rumble, ~0.18 s (F3, AH-0MXF0K0ND0049VAG) | 32298 |
 | `aihell-railgun-fire.yaml` | `playRailgunFireSound` | Heavy electromagnetic discharge: saw slam 220→55 Hz + square snap + HP noise crack (AH-0MVMIGVCE004VSNA) | 32277 |
 | `aihell-railgun-impact.yaml` | `playRailgunImpactSound` | Short metallic crack 1400→240 Hz + brief 1760 Hz ring + HP noise tick, ~0.14 s (AH-0MVMIGVCE004VSNA) | 32278 |
 | `aihell-shard-swarm-fire.yaml` | `playShardSwarmFireSound` | Tight multi-shard chk burst: three HP noise ticks (0 / 0.03 / 0.06 s) + glassy triangle 2600→1700 Hz + brittle square edge (AH-0MVV0WMTE0007NGS) | 32279 |

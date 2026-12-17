@@ -189,6 +189,7 @@ describe('weapon icon geometry (AH-0MUAYB5UK0052P1D)', () => {
       'nova',
       'mortar',
       'arc',
+      'quake',
       'reset',
     ];
     const profiles: Array<{
@@ -416,6 +417,7 @@ describe('drop visuals (AH-0MTG5MGPZ00986B4): glowing bubble', () => {
       'nova',
       'mortar',
       'arc',
+      'quake',
       'reset',
     ];
     for (const id of ids) {
@@ -541,6 +543,14 @@ describe('AOE weapon icons (F5 AC4)', () => {
     const g = scene.add.graphics();
     drawWeaponIcon(g, 'mortar', 0, 0, 32);
     expect(countArcCommands(g.commandBuffer as number[])).toBeGreaterThanOrEqual(1);
+    expect(countLineSegments(g.commandBuffer as number[])).toBeGreaterThanOrEqual(4);
+  });
+
+  it('Quake draws concentric ground-wave rings plus radiating ground cracks', async () => {
+    const scene = await bootBare();
+    const g = scene.add.graphics();
+    drawWeaponIcon(g, 'quake', 0, 0, 32);
+    expect(countArcCommands(g.commandBuffer as number[])).toBeGreaterThanOrEqual(2);
     expect(countLineSegments(g.commandBuffer as number[])).toBeGreaterThanOrEqual(4);
   });
 

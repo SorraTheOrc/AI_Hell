@@ -8216,7 +8216,11 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
       scene: PlayScene,
       target: { x: number; y: number; alive: boolean },
     ): void {
-      for (let guard = 0; guard < 12 && target.alive; guard++) {
+      for (let guard = 0; guard < 24 && target.alive; guard++) {
+        // A deferred hold-full choice opens on the first free tick and
+        // pauses the scene (tick() no-ops while paused); resolve it as a
+        // player would — the same guard `hitMiniBossUntilDead` carries.
+        if (resolveMineralChoiceIfOpen(scene)) continue;
         scene.spawnPlayerBullet(target.x, target.y, 0, 0);
         // Zero-length step: the bullet resolves on the target's exact point
         // without letting the formation drift move it away first.

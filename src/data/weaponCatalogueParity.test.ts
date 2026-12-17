@@ -54,7 +54,7 @@ import { weaponCodec, weaponCodecReady } from '../test/weaponCsvCodecContract';
 
 const DATA_DIR = resolve(__dirname);
 
-/** The frozen pre-migration catalogue: 16 weapons, every data field. */
+/** The frozen pre-migration catalogue: 17 weapons, every data field. */
 const FROZEN: Record<WeaponId, WeaponDefinition> = JSON.parse(
   readFileSync(resolve(DATA_DIR, 'weapon-catalogue-parity.json'), 'utf8'),
 ) as Record<WeaponId, WeaponDefinition>;
@@ -105,9 +105,9 @@ function fixtureFieldUnion(): string[] {
 }
 
 describe('frozen weapon-catalogue parity fixture', () => {
-  it('covers all sixteen shipped weapons', () => {
+  it('covers all seventeen shipped weapons', () => {
     expect(FROZEN_IDS).toStrictEqual(Object.keys(WEAPON_CATALOGUE).sort());
-    expect(FROZEN_IDS).toHaveLength(16);
+    expect(FROZEN_IDS).toHaveLength(17);
   });
 
   it('stays deep-equal to the catalogue the game actually ships', () => {

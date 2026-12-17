@@ -574,6 +574,43 @@ describe('AOE weapons — shared dispatch and effect resolution (F1)', () => {
     expect(cue).toHaveBeenCalledTimes(1);
   });
 
+  it('F3 — firing Quake spawns its ground-wave ring and plays the baked impact cue through the shared seam', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    player.equipWeapon('quake');
+    const cue = vi.spyOn(effectsModule, 'playQuakeImpactSound');
+
+    scene.getBeatClock().reset();
+    player.setBeatClock(scene.getBeatClock());
+    scene.runAutoFire(3.0);
+
+    expect(scene.getAoeEffects()).toHaveLength(1);
+    const ring = scene.getAoeEffects()[0];
+    expect(ring.x).toBe(100);
+    expect(ring.y).toBe(100);
+    expect(cue).toHaveBeenCalledTimes(1);
+    // Quake spawns no travelling projectile of its own colour.
+    expect(
+      scene
+        .getPlayerBullets()
+        .some((b) => b.color === WEAPON_CATALOGUE.quake.bulletColor),
+    ).toBe(false);
+  });
+
+  it('F3 — Quake reaches an enemy outside Nova’s radius, damaging it once for low 1-hit damage', async () => {
+    const scene = await boot();
+    // 37 px from the ring centre with a zero-radius hit circle: outside Nova's
+    // 34 px ring, inside Quake's 40 px ground wave.
+    const outsideNova = new StubEnemy(scene, 137, 100, 0);
+    scene.entities.push(outsideNova);
+
+    scene.runApplyAoe(WEAPON_CATALOGUE.nova, 100, 100);
+    expect(outsideNova.destroyed).toBe(false);
+
+    scene.runApplyAoe(WEAPON_CATALOGUE.quake, 100, 100);
+    expect(outsideNova.destroyed).toBe(true);
+  });
+
   it('F2 AC3 — the Nova launch flash is spawned through the shared combat-core fire-VFX path (AH-0MV822BPT002GF17)', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 100, y: 100 });

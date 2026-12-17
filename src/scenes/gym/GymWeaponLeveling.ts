@@ -90,6 +90,7 @@ const LEVELING_DROP_ORDER: readonly WeaponDropId[] = [
   'nova',
   'mortar',
   'arc',
+  'quake',
   'rear_guard',
   'broadside',
   'railgun',

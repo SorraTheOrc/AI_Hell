@@ -118,6 +118,7 @@ const ROUND_ROBIN_ORDER: readonly DropType[] = [
   'nova',
   'mortar',
   'arc',
+  'quake',
   'rear_guard',
   'broadside',
   'railgun',

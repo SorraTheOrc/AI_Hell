@@ -80,6 +80,7 @@ const WEAPON_ICON_COLORS: Record<WeaponId, number> = {
   nova: 0x66ffff, // pale cyan — expanding ring
   mortar: 0xff6600, // deep orange — shell/blast
   arc: 0xcc66ff, // electric purple — chaining bolt
+  quake: 0xddaa55, // warm earth amber — ground-wave ring
   // Net-new weapons (AH-0MVCRC52P001YIPW) — ordinary catalogue entries.
   rear_guard: 0xff5599, // warm rose — backward-covering shot
   broadside: 0x44ffdd, // bright teal — perpendicular pair
@@ -1045,6 +1046,10 @@ function _drawWeaponIcon(
     case 'arc':
       drawArcIcon(graphics, x, y, size);
       break;
+    // New area weapon (F3, parent AH-0MXEIDMD40018VSV): a ground-wave ring.
+    case 'quake':
+      drawQuakeIcon(graphics, x, y, size);
+      break;
     // Net-new weapons (AH-0MVCRC52P001YIPW): each glyph hints at
     // the weapon's firing geometry so the drop reads at a glance.
     case 'rear_guard':
@@ -1371,6 +1376,32 @@ function drawArcIcon(
   g.lineTo(x + s * 0.05, y - s * 0.05);
   g.closePath();
   g.strokePath();
+}
+
+/**
+ * Quake icon — two wide concentric ground-wave rings with radiating ground
+ * cracks, hinting at the larger area-denial onFire ring centred on the ship
+ * (F3, parent AH-0MXEIDMD40018VSV).
+ */
+function drawQuakeIcon(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  s: number,
+): void {
+  g.beginPath();
+  g.arc(x, y, s * 0.9, 0, Math.PI * 2);
+  g.strokePath();
+  g.beginPath();
+  g.arc(x, y, s * 0.42, 0, Math.PI * 2);
+  g.strokePath();
+  // Ground cracks radiating out past the inner ring.
+  for (const angle of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) {
+    g.beginPath();
+    g.moveTo(x + Math.cos(angle) * s * 0.55, y + Math.sin(angle) * s * 0.55);
+    g.lineTo(x + Math.cos(angle) * s * 0.78, y + Math.sin(angle) * s * 0.78);
+    g.strokePath();
+  }
 }
 
 /**
