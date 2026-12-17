@@ -69,6 +69,7 @@ const DATA_FIELDS: Record<keyof Omit<WeaponDefinition, 'levelBulletSize'>, true>
   id: true,
   name: true,
   description: true,
+  category: true,
   offsets: true,
   sideOffsets: true,
   fireRateMs: true,

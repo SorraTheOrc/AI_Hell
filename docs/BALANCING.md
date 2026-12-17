@@ -1886,6 +1886,7 @@ cell must be non-blank on every row; "optional" means a blank cell is legal
 | `id` | Weapon id — the row's key. | One of the sixteen ids listed above. Required. |
 | `name` | Display name (weapon HUD, help overlay, choice offer). | Free text; quote it if it contains a comma. Required. |
 | `description` | One-line player-facing effect description. | Free text; quote it if it contains a comma. Required. |
+| `category` | First-class weapon family used by the category-aware selection, rhythm and SFX features. | One of `rapid`, `long`, `area` or `exempt`. Required; an unknown or blank value is a diagnostic, never a default. |
 | `subdivisions` | Shots per beat on the 80 BPM grid (`2` = double time, `0.5` = half time). | Positive and an exact subdivision or multiple of the 750 ms beat period (`0.25`, `0.5`, `1`, `2`, `3`, `4`, …). Required. This is the **legacy nominal** cadence, not the live one. |
 | `bulletColor` | Bullet colour. | `0xrrggbb` (six hex digits, lower case in the committed file). Required. |
 | `bulletShape` | Bullet visual shape. | A `BulletShape` enum value (full list below). Required. |

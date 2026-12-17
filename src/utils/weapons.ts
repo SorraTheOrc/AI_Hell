@@ -118,6 +118,36 @@ export type WeaponId =
   | 'shard_swarm'
   | 'heavy_slug';
 
+// ── Weapon category ─────────────────────────────────────────────────
+
+/**
+ * First-class weapon **category** metadata (F1, parent AH-0MXEIDMD40018VSV):
+ * every catalogue weapon carries exactly one, so later features can reason
+ * about the rapid / long / area families without hard-coding membership
+ * lists.
+ *
+ * - `'rapid'` — high-cadence bullet-stream weapons (spread, dual, rapid,
+ *   shard_swarm, options).
+ * - `'long'` — single-target, range-dominant weapons (wave_laser, ricochet,
+ *   cluster, railgun, heavy_slug).
+ * - `'area'` — area-of-effect weapons (nova, mortar, arc).
+ * - `'exempt'` — weapons deliberately outside the three families (cannon,
+ *   rear_guard, broadside): the classification exists so the omission is
+ *   explicit, never accidental.
+ *
+ * Authored as data (`category` in `src/data/weapons.csv`); the confirmed
+ * classification is pinned by `src/data/weaponsCsvSeed.test.ts`.
+ */
+export type WeaponCategory = 'rapid' | 'long' | 'area' | 'exempt';
+
+/** Every weapon category, in a stable display order. */
+export const WEAPON_CATEGORY_IDS: readonly WeaponCategory[] = [
+  'rapid',
+  'long',
+  'area',
+  'exempt',
+];
+
 // ── AOE descriptors ─────────────────────────────────────────────────
 
 /**
@@ -818,6 +848,13 @@ export interface WeaponDefinition {
    * gym help overlay so help copy cannot drift from the catalogue.
    */
   description: string;
+  /**
+   * First-class weapon **category** (F1, parent AH-0MXEIDMD40018VSV): the
+   * family the weapon belongs to. Exactly one per weapon — never absent and
+   * never two — so a feature can never mistake an unclassified weapon for an
+   * exempt one. Authored as `category` in `src/data/weapons.csv`.
+   */
+  category: WeaponCategory;
   /** Relative angle offsets in radians — each fires at `heading + offset`. */
   offsets: ReadonlyArray<number>;
   /**
@@ -1200,6 +1237,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'cannon',
     name: 'Cannon',
     description: 'Permanent default weapon — one bullet straight ahead.',
+    category: 'exempt',
     offsets: [0],
     fireRateMs: WEAPON_CANNON_FIRE_RATE,
     bulletColor: BULLET_COLORS.cannon,
@@ -1230,6 +1268,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'spread',
     name: 'Spread',
     description: 'Adds a 3-bullet fan (−30°/0°/+30°).',
+    category: 'rapid',
     offsets: [(-30 * Math.PI) / 180, 0, (30 * Math.PI) / 180],
     fireRateMs: WEAPON_SPREAD_FIRE_RATE,
     bulletColor: BULLET_COLORS.spread,
@@ -1264,6 +1303,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'dual',
     name: 'Dual',
     description: 'Adds two side-by-side bullets.',
+    category: 'rapid',
     // Two parallel bullets, side-by-side across the direction of travel:
     // both fly at heading + 0° but are launched offset perpendicular to
     // the heading by ±DUAL_SIDE_OFFSET px.
@@ -1301,6 +1341,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'rapid',
     name: 'Rapid',
     description: 'Adds single bullets at a much higher fire rate.',
+    category: 'rapid',
     offsets: [0],
     fireRateMs: WEAPON_RAPID_FIRE_RATE,
     bulletColor: BULLET_COLORS.rapid,
@@ -1340,6 +1381,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Wave Laser',
     description:
       'Adds a short red laser beam that fires in a random direction biased toward the nearest enemy and deals 1 damage to the first enemy it hits.',
+    category: 'long',
     // A single beam per shot, never a fan or a pair (AC1). Its direction is
     // drawn per shot from the scene RNG, biased toward the nearest enemy,
     // rather than always following the ship's heading (AH-0MW10J31B0053E56).
@@ -1388,6 +1430,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Ricochet',
     description:
       'Adds edge-bouncing shots that ricochet off the arena walls.',
+    category: 'long',
     // A single aimed pellet along the ship's heading; it reflects at the edges.
     offsets: [0],
     fireRateMs: WEAPON_RICOCHET_FIRE_RATE,
@@ -1421,6 +1464,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Cluster Missile',
     description:
       'Adds a missile that splits into a radial cluster of warheads.',
+    category: 'long',
     // A single aimed missile along the ship's heading; it splits once.
     offsets: [0],
     fireRateMs: WEAPON_CLUSTER_FIRE_RATE,
@@ -1459,6 +1503,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Options',
     description:
       'Adds orbiting satellite pods that each fire radially outward, in the direction of the orb.',
+    category: 'rapid',
     // The orbit descriptor drives pod firing; the single `[0]` offset is a
     // harmless fallback (the shared core never reads the pattern for an
     // orbit weapon).
@@ -1505,6 +1550,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Nova',
     description:
       'AOE: an expanding ring around the ship damages every enemy and clears bullets within its radius.',
+    category: 'area',
     // The onFire ring resolves at the ship; no travelling bullet is spawned.
     offsets: [0],
     fireRateMs: WEAPON_NOVA_FIRE_RATE,
@@ -1532,6 +1578,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Mortar',
     description:
       'AOE: detonates at a random point within range, damaging enemies and clearing bullets in a blast.',
+    category: 'area',
     offsets: [0],
     fireRateMs: WEAPON_MORTAR_FIRE_RATE,
     bulletColor: BULLET_COLORS.mortar,
@@ -1565,6 +1612,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Arc',
     description:
       'AOE: a chaining bolt strikes the nearest enemy and arcs to nearby targets, clearing bullets along the path.',
+    category: 'area',
     // The onFire chain resolves immediately; no travelling bullet.
     offsets: [0],
     fireRateMs: WEAPON_ARC_FIRE_RATE,
@@ -1611,6 +1659,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'rear_guard',
     name: 'Rear Guard',
     description: 'Adds a backward shot that covers the ship\u2019s tail.',
+    category: 'exempt',
     // A single shot directly behind the heading — the catalogue's only
     // rearward weapon, complementing the forward-facing cannon family.
     offsets: [Math.PI],
@@ -1651,6 +1700,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'broadside',
     name: 'Broadside',
     description: 'Adds two shots perpendicular to the heading (left and right).',
+    category: 'exempt',
     // A perpendicular pair — no forward shot at all, so the weapon is a
     // distinct tactical trade (wide coverage, no nose coverage).
     offsets: [(-90 * Math.PI) / 180, (90 * Math.PI) / 180],
@@ -1696,6 +1746,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Railgun',
     description:
       'Adds a slow, long-range tracer that pierces a line once it is upgraded.',
+    category: 'long',
     // A single aimed shot along the heading, the slowest and heaviest cadence
     // in the catalogue; the shared damage-budget curve is what grows it from a
     // heavy single shot into a line piercer.
@@ -1739,6 +1790,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'shard_swarm',
     name: 'Shard Swarm',
     description: 'Adds a tight five-shard fan (±15°).',
+    category: 'rapid',
     // A narrow five-way fan: denser than spread but with a much tighter arc,
     // so it reads as a shotgun burst rather than a broad fan.
     offsets: [
@@ -1785,6 +1837,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'heavy_slug',
     name: 'Heavy Slug',
     description: 'Adds one huge, slow, long-range slug per shot.',
+    category: 'long',
     offsets: [0],
     fireRateMs: WEAPON_HEAVY_SLUG_FIRE_RATE,
     bulletColor: BULLET_COLORS.heavy_slug,
@@ -1907,6 +1960,41 @@ export const WEAPON_CATALOGUE_INVARIANT_REPORT: WeaponCatalogueInvariantReport =
  */
 export const WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> =
   WEAPON_CATALOGUE_BUILD.catalogue;
+
+/**
+ * The weapon ids in each category, in catalogue order (F1, parent
+ * AH-0MXEIDMD40018VSV). Derived from the runtime {@link WEAPON_CATALOGUE} so a
+ * designer's CSV edit or a guard fallback cannot leave these lists stale, and
+ * because the `Record<WeaponCategory, …>` type makes every category exhaustive.
+ *
+ * The lists partition {@link WEAPON_IDS}: every weapon appears in exactly one
+ * category (`src/data/weaponsCsvSeed.test.ts` pins the partition).
+ */
+export const WEAPON_CATEGORY_WEAPONS: Readonly<
+  Record<WeaponCategory, readonly WeaponId[]>
+> = {
+  rapid: WEAPON_IDS.filter(
+    (id) => WEAPON_CATALOGUE[id].category === 'rapid',
+  ),
+  long: WEAPON_IDS.filter(
+    (id) => WEAPON_CATALOGUE[id].category === 'long',
+  ),
+  area: WEAPON_IDS.filter(
+    (id) => WEAPON_CATALOGUE[id].category === 'area',
+  ),
+  exempt: WEAPON_IDS.filter(
+    (id) => WEAPON_CATALOGUE[id].category === 'exempt',
+  ),
+};
+
+/**
+ * Returns the {@link WeaponCategory} of a catalogue weapon. The single accessor
+ * for callers that need a weapon's category (a later feature's dispatch seam),
+ * read from the runtime catalogue so it always reflects the shipped CSV.
+ */
+export function weaponCategory(id: WeaponId): WeaponCategory {
+  return WEAPON_CATALOGUE[id].category;
+}
 
 /**
  * Default shots-per-beat for each weapon, **derived from the parsed

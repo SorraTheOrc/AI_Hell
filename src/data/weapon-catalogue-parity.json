@@ -3,6 +3,7 @@
     "id": "cannon",
     "name": "Cannon",
     "description": "Permanent default weapon — one bullet straight ahead.",
+    "category": "exempt",
     "offsets": [
       0
     ],
@@ -29,6 +30,7 @@
     "id": "spread",
     "name": "Spread",
     "description": "Adds a 3-bullet fan (−30°/0°/+30°).",
+    "category": "rapid",
     "offsets": [
       -0.5235987755982988,
       0,
@@ -57,6 +59,7 @@
     "id": "dual",
     "name": "Dual",
     "description": "Adds two side-by-side bullets.",
+    "category": "rapid",
     "offsets": [
       0,
       0
@@ -89,6 +92,7 @@
     "id": "rapid",
     "name": "Rapid",
     "description": "Adds single bullets at a much higher fire rate.",
+    "category": "rapid",
     "offsets": [
       0
     ],
@@ -115,6 +119,7 @@
     "id": "wave_laser",
     "name": "Wave Laser",
     "description": "Adds a short red laser beam that fires in a random direction biased toward the nearest enemy and deals 1 damage to the first enemy it hits.",
+    "category": "long",
     "offsets": [
       0
     ],
@@ -147,6 +152,7 @@
     "id": "ricochet",
     "name": "Ricochet",
     "description": "Adds edge-bouncing shots that ricochet off the arena walls.",
+    "category": "long",
     "offsets": [
       0
     ],
@@ -174,6 +180,7 @@
     "id": "cluster",
     "name": "Cluster Missile",
     "description": "Adds a missile that splits into a radial cluster of warheads.",
+    "category": "long",
     "offsets": [
       0
     ],
@@ -202,6 +209,7 @@
     "id": "options",
     "name": "Options",
     "description": "Adds orbiting satellite pods that each fire radially outward, in the direction of the orb.",
+    "category": "rapid",
     "offsets": [
       0
     ],
@@ -232,6 +240,7 @@
     "id": "nova",
     "name": "Nova",
     "description": "AOE: an expanding ring around the ship damages every enemy and clears bullets within its radius.",
+    "category": "area",
     "offsets": [
       0
     ],
@@ -256,6 +265,7 @@
     "id": "mortar",
     "name": "Mortar",
     "description": "AOE: detonates at a random point within range, damaging enemies and clearing bullets in a blast.",
+    "category": "area",
     "offsets": [
       0
     ],
@@ -281,6 +291,7 @@
     "id": "arc",
     "name": "Arc",
     "description": "AOE: a chaining bolt strikes the nearest enemy and arcs to nearby targets, clearing bullets along the path.",
+    "category": "area",
     "offsets": [
       0
     ],
@@ -312,6 +323,7 @@
     "id": "rear_guard",
     "name": "Rear Guard",
     "description": "Adds a backward shot that covers the ship’s tail.",
+    "category": "exempt",
     "offsets": [
       3.141592653589793
     ],
@@ -338,6 +350,7 @@
     "id": "broadside",
     "name": "Broadside",
     "description": "Adds two shots perpendicular to the heading (left and right).",
+    "category": "exempt",
     "offsets": [
       -1.5707963267948966,
       1.5707963267948966
@@ -366,6 +379,7 @@
     "id": "railgun",
     "name": "Railgun",
     "description": "Adds a slow, long-range tracer that pierces a line once it is upgraded.",
+    "category": "long",
     "offsets": [
       0
     ],
@@ -395,6 +409,7 @@
     "id": "shard_swarm",
     "name": "Shard Swarm",
     "description": "Adds a tight five-shard fan (±15°).",
+    "category": "rapid",
     "offsets": [
       -0.2617993877991494,
       -0.1308996938995747,
@@ -425,6 +440,7 @@
     "id": "heavy_slug",
     "name": "Heavy Slug",
     "description": "Adds one huge, slow, long-range slug per shot.",
+    "category": "long",
     "offsets": [
       0
     ],
