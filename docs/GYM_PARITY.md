@@ -1034,8 +1034,9 @@ code — parity by construction. (The Scout's motion is the shared movement path
 — weave + swoop — and the Tank's is the shared movement path — slow strafe;
 `scout-wiggle` and `tank-hold-move` stay registered for an explicit
 `movementId`. The Phaser keeps `phaser-orbit` and layers the shared periodic
-`loop` path on top; AH-0MXCE2E58004JS1U, AH-0MXCE2EP9003COUD,
-AH-0MXCE2F92004P1H0.)
+`loop` path on top; the Swarm keeps `swarm-cluster-drift` and layers the shared
+`bounce` cluster entry + `slot-swap` churn on top; AH-0MXCE2E58004JS1U,
+AH-0MXCE2EP9003COUD, AH-0MXCE2F92004P1H0, AH-0MXCE2FSZ0020NUF.)
 
 | Scene | Registry consumption path | Verdict |
 |-------|---------------------------|---------|
@@ -1082,8 +1083,12 @@ its class default `movementPath` is a slow `strafe` (descend 40 px, traverse
 it keeps its `phaser-orbit` ring and layers a periodic shared `loop`
 excursion on the orbit centre (a 2.4 s figure-eight every 4 s idle gap,
 bounded and returning to the slot; `PHASER_MOVEMENT_PATH`), so `formationSlot`
-tracks the live ring. All three trace the same path in the game and every gym
-through the seam below.
+tracks the live ring. The fourth (AH-0MXCE2FSZ0020NUF) is the **Swarm**: it
+keeps its `swarm-cluster-drift` cluster weave and layers a Galaxian-style
+`bounce` cluster entry (delayed past the spawn window so the 0.8 s bank plays
+into view) plus Galaga-style `slot-swap` churn (one formation column over and
+back on a 2.5 s cycle; `SWARM_MOVEMENT_PATH`). All four trace the same path in
+the game and every gym through the seam below.
 
 | Scene | Consumption path | Verdict |
 |-------|------------------|---------|

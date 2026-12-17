@@ -115,6 +115,10 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
       phaser.movementPathRun?.entries.map((entry) => entry.id),
     ).toEqual(['loop']);
     expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
+    expect(
+      swarm.movementPathRun?.entries.map((entry) => entry.id),
+      'Swarm layers the shared bounce + slot-swap path on its cluster drift',
+    ).toEqual(['bounce', 'slot-swap']);
     expect(diver.movementId).toBe(DIVER_STATE_MACHINE_ID);
 
     for (const archetype of ['phaser', 'swarm', 'diver']) {

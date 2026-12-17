@@ -59,6 +59,7 @@ import { Harvester } from '../../entities/Harvester';
 import { Tank } from '../../entities/Tank';
 import { Scout } from '../../entities/Scout';
 import { PhaserEntity } from '../../entities/Phaser';
+import { Swarm } from '../../entities/Swarm';
 import { Mineral } from '../../entities/Mineral';
 import {
   DIVER_HOLD_FORMATION_SECONDS,
@@ -3464,6 +3465,133 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     // leave both offsets at zero).
     expect(maxLoopX).toBeGreaterThan(1);
     expect(maxLoopY).toBeGreaterThan(1);
+  });
+
+  it('the Swarm itself runs the shared bounce + slot-swap path identically in the game and the level gym (AH-0MXCE2FSZ0020NUF)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'swarm-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'swarm-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Swarm Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'swarm',
+              formation: 'swarm',
+              count: 1,
+              spacingX: 28,
+              spacingY: 24,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // Long enough to cross the bounce entry delay + bank and a full slot-swap
+    // cycle, then keep churning.
+    const FRAMES = 480;
+    const START_X = 200;
+    const START_Y = 150;
+    const SEED = 4242;
+
+    // Each scene gets a default Swarm (cluster drift + shared bounce +
+    // slot-swap path) beside a cluster-only Swarm (`movementPath: []`) so the
+    // difference isolates the shared path; the retained cluster drift stays in
+    // both.
+    const playSwarm = new Swarm(
+      play,
+      {
+        x: START_X,
+        y: START_Y,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(SEED),
+      },
+      0,
+    );
+    const playClusterOnly = new Swarm(
+      play,
+      {
+        x: START_X,
+        y: START_Y,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(SEED),
+        movementPath: [],
+      },
+      0,
+    );
+    play.registerEnemy(playSwarm as never, 'swarm');
+    play.registerEnemy(playClusterOnly as never, 'swarm');
+
+    const gymSwarm = new Swarm(
+      gym,
+      {
+        x: START_X,
+        y: START_Y,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(SEED),
+      },
+      0,
+    );
+    const gymClusterOnly = new Swarm(
+      gym,
+      {
+        x: START_X,
+        y: START_Y,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(SEED),
+        movementPath: [],
+      },
+      0,
+    );
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymSwarm, gymClusterOnly]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'swarm',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 28,
+        spacingY: 24,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxPathX = 0;
+    let maxPathY = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playPathX = playSwarm.x - playClusterOnly.x;
+      const playPathY = playSwarm.y - playClusterOnly.y;
+      const gymPathX = gymSwarm.x - gymClusterOnly.x;
+      const gymPathY = gymSwarm.y - gymClusterOnly.y;
+      expect(gymPathX, `Swarm path x frame ${frame}`).toBeCloseTo(playPathX, 8);
+      expect(gymPathY, `Swarm path y frame ${frame}`).toBeCloseTo(playPathY, 8);
+      maxPathX = Math.max(maxPathX, Math.abs(playPathX));
+      maxPathY = Math.max(maxPathY, Math.abs(playPathY));
+    }
+    // The shared bounce + slot-swap path really moved the Swarm off the bare
+    // cluster drift on both axes, identically in the game and the gym (plain
+    // driftX would leave both offsets at zero).
+    expect(maxPathX).toBeGreaterThan(1);
+    expect(maxPathY).toBeGreaterThan(1);
   });
 });
 

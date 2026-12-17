@@ -305,6 +305,25 @@ describe('Config-aware entity seam', () => {
     phaser.destroy(true);
   });
 
+  it('layers the Swarm bounce + slot-swap path on the swarm key while keeping its cluster-drift component (AH-0MXCE2FSZ0020NUF)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+
+    const swarm = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.swarm,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Swarm;
+    // The cluster-drift component stays; the shared bounce + slot-swap path
+    // layers on top.
+    expect(swarm.movementId).toBe('swarm-cluster-drift');
+    expect(swarm.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'bounce',
+      'slot-swap',
+    ]);
+    swarm.destroy(true);
+  });
+
   it("createEnemyFromConfig('asteroid') returns an Asteroid with large-tier defaults", async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;

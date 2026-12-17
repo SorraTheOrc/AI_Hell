@@ -415,6 +415,8 @@ export const BOUNCE_DISTANCE_Y_PX = 22;
 
 /** Data-driven bounce tuning. */
 export interface BounceParams {
+  /** Seconds to hold on the slot before the bank begins (default 0). */
+  delaySeconds?: number;
   durationSeconds?: number;
   distanceX?: number;
   distanceY?: number;
@@ -425,6 +427,8 @@ export interface BounceParams {
 /** Per-entity bounce state. */
 export interface BounceState {
   elapsed: number;
+  /** Idle hold before the bank begins (seconds). */
+  delay: number;
   duration: number;
   distanceX: number;
   distanceY: number;
@@ -437,6 +441,7 @@ export interface BounceState {
 export function seedBounce(rng: MovementRng, params: BounceParams = {}): BounceState {
   return {
     elapsed: 0,
+    delay: params.delaySeconds ?? 0,
     duration: params.durationSeconds ?? BOUNCE_DURATION_SECONDS,
     distanceX: params.distanceX ?? BOUNCE_DISTANCE_X_PX,
     distanceY: params.distanceY ?? BOUNCE_DISTANCE_Y_PX,
@@ -449,10 +454,11 @@ export function seedBounce(rng: MovementRng, params: BounceParams = {}): BounceS
 /**
  * Advances a bounce by `dt` and writes the offset into `out`.
  *
- * One curved bank: `x = dirX·dx·sin(πp)` goes out and back while
- * `y = (dirY·dy/2)·sin(2πp)` curves one way then the other, returning to the
- * slot and **settling** there at `progress = 1`. Once settled no trig runs
- * again.
+ * Holds at the slot for `delay` seconds (an entry can wait out a spawn
+ * transit), then one curved bank: `x = dirX·dx·sin(πp)` goes out and back
+ * while `y = (dirY·dy/2)·sin(2πp)` curves one way then the other, returning
+ * to the slot and **settling** there at `progress = 1`. Once settled no trig
+ * runs again.
  */
 export function stepBounce(
   state: BounceState,
@@ -463,7 +469,9 @@ export function stepBounce(
   out.y = 0;
   if (state.settled) return;
   state.elapsed += frameStep(dt);
-  const progress = state.duration > 0 ? state.elapsed / state.duration : 1;
+  if (state.elapsed < state.delay) return;
+  const bankElapsed = state.elapsed - state.delay;
+  const progress = state.duration > 0 ? bankElapsed / state.duration : 1;
   if (progress >= 1) {
     state.settled = true;
     return;

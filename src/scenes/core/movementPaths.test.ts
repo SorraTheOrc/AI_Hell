@@ -385,6 +385,23 @@ describe('movementPaths — bounce geometry', () => {
     stepBounce(state, 1, out); // no residual motion after settling
     expect({ x: out.x, y: out.y }).toEqual({ x: 0, y: 0 });
   });
+
+  it('holds on the slot for delaySeconds before banking (default 0 unchanged)', () => {
+    const state = seedBounce(createSeededRng(1), { ...params, delaySeconds: 1 });
+    const out = sink();
+
+    stepBounce(state, 0.5, out); // still inside the idle delay
+    expect({ x: out.x, y: out.y }).toEqual({ x: 0, y: 0 });
+    expect(state.settled).toBe(false);
+
+    stepBounce(state, 0.5, out); // delay elapsed; the bank begins at progress 0
+    expect(out.x).toBeCloseTo(0, 10);
+    expect(out.y).toBeCloseTo(0, 10);
+
+    stepBounce(state, 0.25, out); // p = 0.25 of the bank
+    expect(out.x).toBeCloseTo(50 * Math.sin(Math.PI / 4), 10);
+    expect(out.y).toBeCloseTo((20 * Math.sin(Math.PI / 2)) / 2, 10);
+  });
 });
 
 describe('movementPaths — slot-swap geometry', () => {

@@ -320,6 +320,12 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
       'weave',
       'swoop',
     ]);
+    const swarm = entities[1];
+    expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
+    expect(swarm.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'bounce',
+      'slot-swap',
+    ]);
 
     // Hooks used by the runtime case above are the factory's own entries.
     for (const entity of entities) entity.destroy();

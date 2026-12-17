@@ -19,7 +19,7 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 | E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor shard (`shard` primitive: high-contrast two-pass spine + sweeping glint), neon yellow | none → short-burst spread (3–5) |
 | E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation on the shared **`strafe`** path — descends 40 px at 14 px/s, traverses 60 px at 20 px/s in a seeded direction, then holds that offset (the R-Type-inspired descend-and-hold, AH-0MXCE2EP9003COUD), replacing the old local `tank-hold-move` default (kept registered for an explicit `movementId`) | Large hexagonal/blocky, neon | none → radial burst (10 shots) |
 | E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core | yes — patterned, telegraphed (≥ 500 ms lead) |
-| E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters, sudden direction changes | Small diamonds, groups | none → coordinated burst |
+| E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters on the retained `swarm-cluster-drift` weave, layered through the shared movement path with a Galaxian-style **`bounce`** cluster entry (delayed past the spawn window) and Galaga-style **`slot-swap`** churn one formation column over and back, sudden direction changes (AH-0MXCE2FSZ0020NUF) | Small diamonds, groups | none → coordinated burst |
 | E6 | Asteroid | `roamer` | `contact` | §4.1 | Free-roaming straight-line drift (screen wrap), continuous rotation, splits into two smaller rocks when shot | Jagged procedural neon polygon (grey), 3 size tiers | **never fires** |
 | E7 | Harvester | `roamer` | `contact` | §4.1 | Large, slow roaming mineral-seeker: always steers to the nearest live mineral and absorbs it on overlap; holds station with no mineral; **5 HP**; rare Levels 4–5 roaming spawn (wave-accounted) | Large violet hexagonal "collector" | **never fires** |
 | Boss | The Central AI | `formation` | `projectile` | §4.3 | 4 attack phases, 50 hits per phase (200 total; 4-phase screen-fixed bar), figure-of-eight movement, per-hit SFX/VFX | Large neon geometric structure with core | complex patterns per phase |
@@ -1643,7 +1643,7 @@ the old bodies also did: dive audio, the Swarm's tilt, the Phaser's tell).
 | Scout | `scout-wiggle` (explicit only) | No default component (AH-0MXCE2E58004JS1U): its motion is the shared movement path — a subtle `weave` + periodic `swoop` sortie (§2.9). `scout-wiggle` stays registered so an explicit `movementId` still attaches it |
 | Tank | `tank-hold-move` (explicit only) | No default component (AH-0MXCE2EP9003COUD): its motion is the shared movement path — a slow `strafe` (descend → traverse → hold, §2.9). `tank-hold-move` stays registered so an explicit `movementId` still attaches it |
 | Phaser | `phaser-orbit` | orbital slot around the formation centre; the initial phase comes from the formation offset as a pre-seed (no extra rng draw), and `formationSlot()` reads the same component phase. Keeps this component and layers the shared periodic `loop` movement path on top (AH-0MXCE2F92004P1H0, §2.9) |
-| Swarm | `swarm-cluster-drift` | spacing is written into the component state each tick; the cluster index is a pre-seed |
+| Swarm | `swarm-cluster-drift` | spacing is written into the component state each tick; the cluster index is a pre-seed. Keeps this component and layers the shared `bounce` cluster entry + `slot-swap` churn movement path on top (AH-0MXCE2FSZ0020NUF, §2.9) |
 | Diver | `diver-state-machine` | returns absolute world coordinates (its dive arc runs from an absolute slot to an absolute target), so it anchors at the origin; audio and the re-anchor latch run from the component's state transitions in `afterMovement` |
 
 **Runtime switching.** `enemy.movementId = '<registered-id>'` swaps the
@@ -1783,6 +1783,19 @@ the loop against the shared step, the retained orbit and the bounded path
 (failing if reduced to plain `driftX`), and
 `CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
 Phaser identically on orbit + loop.
+
+The **Swarm** is the fourth upgrade (AH-0MXCE2FSZ0020NUF): it keeps its
+`swarm-cluster-drift` component and layers `SWARM_MOVEMENT_PATH` — the shared
+`bounce` step (a 0.8 s curved bank, 54 px lateral / 22 px vertical, held for
+the 2.5 s wormhole spawn window so the entry banks into view, then settled on
+the slot) followed by the shared `slot-swap` step (a 1.25 s one-way easing to
+the partner slot one formation column — 28 px — away and back, a 2.5 s cycle)
+— through `config.movementPath`. Every parameter is explicit (no rng draws) so
+the Swarm's existing seeded cluster-drift draw order is unchanged. `Swarm.test.ts`
+pins the path against the shared bounce + slot-swap steps, the retained
+cluster drift and the bounded excursion (failing if reduced to plain `driftX`),
+and `CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+Swarm identically on cluster drift + bounce + slot-swap.
 
 The automated proof is `src/scenes/core/movementPaths.test.ts` (the six-path
 vocabulary, geometry, determinism and the allocation-free run stepper), the

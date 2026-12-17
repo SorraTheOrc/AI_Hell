@@ -191,7 +191,12 @@ const AUTHORED_SCENARIOS = [
     // (AH-0MWR04X10002VNDG) moved the bot run to a 9.3 s wave-1 defeat on that
     // seed (`1005` is the nearest seed that keeps the same authored waves over
     // the target).
-    seed: 1005,
+    //
+    // Re-rolled from 1005 when the Swarm's shared bounce + slot-swap movement
+    // path shifted this scenario's deterministic bot run to a 12.4 s wave-1
+    // defeat (AH-0MXCE2FSZ0020NUF); `1006` is the nearest seed that keeps the
+    // same authored waves over the ≥45 s target.
+    seed: 1006,
   },
   {
     name: 'promo-boss-prelude',
@@ -214,7 +219,12 @@ const AUTHORED_SCENARIOS = [
     // drop-stream draw cost this busiest scenario its opening (11.5 s, wave-1
     // defeat) against the ≥45 s target. Same authored waves, re-rolled onto a
     // surviving seed — the showcase (widest coverage) is unchanged.
-    seed: 1028,
+    //
+    // Re-rolled again from 1028 when the Swarm's shared bounce + slot-swap
+    // movement path shifted this scenario's deterministic bot run to a 5.8 s
+    // wave-1 defeat (AH-0MXCE2FSZ0020NUF); `1029` is the nearest seed that
+    // keeps the same authored waves over the ≥45 s target.
+    seed: 1029,
   },
   {
     name: 'boss',

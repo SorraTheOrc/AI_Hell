@@ -23,6 +23,7 @@ import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { FormationOffset } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
 import type { MovementState, MovementVector } from '../scenes/core/movementComponent';
+import type { MovementPathSpec } from '../scenes/core/movementPaths';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -50,6 +51,75 @@ export const SWARM_BURST_INTERVAL = 900;
 
 /** How many distinct clusters to divide a swarm into. */
 export const SWARM_CLUSTER_COUNT = 3;
+
+// ── Shared movement path: bounce entry + slot-swap churn (AH-0MXCE2FSZ0020NUF) ──
+//
+// The Swarm keeps its `swarm-cluster-drift` component (the retained tight
+// cluster weave) and layers the shared Galaxian-style `bounce` cluster entry
+// and Galaga-style `slot-swap` churn from
+// `src/scenes/core/movementPaths.ts` through `config.movementPath`. The game
+// (`PlayScene`) and every gym position a Swarm through the one
+// `advanceMovementPath` call and run identical code, so parity is structural.
+
+/**
+ * Idle before the bounce entry begins (seconds) — the wormhole spawn window
+ * (1 s open + 1.5 s growth) so the bank lands with the swarm rather than
+ * playing out invisibly during transit.
+ */
+export const SWARM_BOUNCE_ENTRY_DELAY_SECONDS = 2.5;
+
+/** Duration of one bounce entry (seconds). */
+export const SWARM_BOUNCE_DURATION_SECONDS = 0.8;
+
+/** Lateral depth of the bounce entry bank (px). */
+export const SWARM_BOUNCE_DISTANCE_X_PX = 54;
+
+/** Vertical curve of the bounce entry bank (px); the shared step traces ±half. */
+export const SWARM_BOUNCE_DISTANCE_Y_PX = 22;
+
+/**
+ * One-way slot-swap time (seconds). A full swap cycle is 2× this = 2.5 s,
+ * matching the spawn window so the churn starts cleanly on landing.
+ */
+export const SWARM_SLOT_SWAP_SECONDS = 1.25;
+
+/** Partner-slot delta on x (px) — one Swarm formation column (28 px spacing). */
+export const SWARM_SLOT_SWAP_PARTNER_X_PX = 28;
+
+/** Partner-slot delta on y (px) — same row. */
+export const SWARM_SLOT_SWAP_PARTNER_Y_PX = 0;
+
+/**
+ * The Swarm's default shared movement-path spec: a bounce cluster entry plus
+ * slot-swap churn layered on the retained cluster drift. Every parameter is
+ * explicit (no rng draws) so the entity's existing seeded cluster-drift draw
+ * order — and therefore its coordinated-burst firing rolls — is unchanged;
+ * the run is still created through the seeded `createMovementPathRun` seam.
+ * The slot-swap starts at phase 0 and the bounce waits out the spawn window,
+ * so neither path snaps the swarm on landing.
+ */
+export const SWARM_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
+  {
+    id: 'bounce',
+    params: {
+      delaySeconds: SWARM_BOUNCE_ENTRY_DELAY_SECONDS,
+      durationSeconds: SWARM_BOUNCE_DURATION_SECONDS,
+      distanceX: SWARM_BOUNCE_DISTANCE_X_PX,
+      distanceY: SWARM_BOUNCE_DISTANCE_Y_PX,
+      directionX: 1,
+      directionY: 1,
+    },
+  },
+  {
+    id: 'slot-swap',
+    params: {
+      swapSeconds: SWARM_SLOT_SWAP_SECONDS,
+      partnerX: SWARM_SLOT_SWAP_PARTNER_X_PX,
+      partnerY: SWARM_SLOT_SWAP_PARTNER_Y_PX,
+      phaseSeconds: 0,
+    },
+  },
+]);
 
 export interface SwarmConfig {
   x: number;
@@ -97,6 +167,13 @@ export interface SwarmConfig {
    * id may be attached instead.
    */
   movementId?: string;
+  /**
+   * Shared movement-path layer (AH-0MXCE29Y80029ADH). Defaults to
+   * {@link SWARM_MOVEMENT_PATH} (bounce entry + slot-swap churn layered on the
+   * retained cluster drift, AH-0MXCE2FSZ0020NUF); pass an explicit spec or `[]`
+   * to override (e.g. a cluster-drift-only reference probe in tests).
+   */
+  movementPath?: MovementPathSpec | readonly MovementPathSpec[];
 }
 
 /**
@@ -148,6 +225,7 @@ export class Swarm extends BaseEnemy {
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
       rng: config.rng,
+      movementPath: config.movementPath ?? SWARM_MOVEMENT_PATH,
     };
     super(scene, config.x, config.y, baseConfig, {
       archetype: 'swarm',
