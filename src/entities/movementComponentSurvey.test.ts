@@ -269,7 +269,7 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
     booted = null;
   });
 
-  it('the shared factory throws every archetype into the one seam — four register with ENEMY_MOVEMENT_REGISTRY, the Scout rides the shared movement path', async () => {
+  it('the shared factory throws every archetype into the one seam — three register with ENEMY_MOVEMENT_REGISTRY, Scout and Tank ride the shared movement path', async () => {
     class SurveyScene extends Phaser.Scene {
       constructor() {
         super('MovementSurveyScene');
@@ -280,7 +280,6 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
 
     const before = ENEMY_MOVEMENT_REGISTRY.size;
     const registryWired = [
-      ['tank', TANK_HOLD_MOVE_ID],
       ['phaser', PHASER_ORBIT_ID],
       ['swarm', SWARM_CLUSTER_DRIFT_ID],
       ['diver', DIVER_STATE_MACHINE_ID],
@@ -290,19 +289,26 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
       ...registryWired.map(([key]) =>
         createEnemyFromConfig(scene, loadEnemyConfig(key), 100, 100, { row: 0, col: 0 }),
       ),
+      createEnemyFromConfig(scene, loadEnemyConfig('tank'), 100, 100, { row: 0, col: 0 }),
       createEnemyFromConfig(scene, loadEnemyConfig('scout'), 100, 100, { row: 0, col: 0 }),
     ];
+    const tank = entities[entities.length - 2];
     const scout = entities[entities.length - 1];
 
     // One registration per component-wired entity, in the shared singleton
     // the game and every gym use — the factory does not create a registry of
-    // its own. The Scout (AH-0MXCE2E58004JS1U) registers nothing: its motion
-    // is the shared movement path, attached as the seeded `movementPathRun`.
+    // its own. Scout (AH-0MXCE2E58004JS1U) and Tank (AH-0MXCE2EP9003COUD)
+    // register nothing: their motion is the shared movement path, attached as
+    // the seeded `movementPathRun`.
     expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + registryWired.length);
     for (const [index, [key, id]] of registryWired.entries()) {
       expect(entities[index].movementId).toBe(id);
       expect(movementComponentIdForArchetype(key)).toBe(id);
     }
+    expect(tank.movementId).toBe(null);
+    expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'strafe',
+    ]);
     expect(scout.movementId).toBe(null);
     expect(scout.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
       'weave',

@@ -15,10 +15,20 @@ import {
   TANK_BURST_COUNT,
   TANK_COLOR,
   TANK_FIRE_INTERVAL,
+  TANK_MOVEMENT_PATH,
   TANK_SIZE,
+  TANK_STRAFE_DESCEND_PX,
+  TANK_STRAFE_TRAVERSE_PX,
   Tank,
-  FormationOffset,
+  type TankConfig,
+  type FormationOffset,
 } from './Tank';
+import {
+  advanceMovementPath,
+  createMovementPathRun,
+} from '../scenes/core/movementPaths';
+import { ENEMY_MOVEMENT_REGISTRY } from '../scenes/core/enemyMovement';
+import { createSeededRng } from '../core/rng';
 
 /** Minimal scene that only constructs Tank entities (no scene logic needed). */
 class HarnessScene extends Phaser.Scene {
@@ -364,5 +374,119 @@ describe('Tank SFX wiring (AH-0MU3VPIA900697E8)', () => {
     expect(bullets).toHaveLength(0);
     expect(advanceSpy).not.toHaveBeenCalled();
     expect(fireSpy).not.toHaveBeenCalled();
+  });
+});
+
+// ── Shared movement path: strafe descend-and-hold (AH-0MXCE2EP9003COUD) ──
+
+describe('Tank shared movement path — slow strafe descend → traverse → hold (AH-0MXCE2EP9003COUD)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  /** A Tank seeded identically so its path is reproducible. */
+  function seededTank(
+    seed: number,
+    extra: Partial<TankConfig> = {},
+  ): Tank {
+    return new Tank(booted!.scene, {
+      x: 100,
+      y: 100,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(seed),
+      ...extra,
+    });
+  }
+
+  it('rides the shared movement path, not a local movement component', async () => {
+    booted = await bootScene([HarnessScene]);
+    const before = ENEMY_MOVEMENT_REGISTRY.size;
+
+    const tank = seededTank(7);
+
+    // No local component registration (the old tank-hold-move default is
+    // gone) and no formation-seam override: the motion is the shared path run.
+    expect(tank.movementId).toBe(null);
+    expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before);
+    expect(
+      Object.prototype.hasOwnProperty.call(Tank.prototype, 'applyFormationPosition'),
+    ).toBe(false);
+    expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'strafe',
+    ]);
+    tank.destroy();
+  });
+
+  it('matches the shared strafe step function tick-for-tick (no divergent copy)', async () => {
+    booted = await bootScene([HarnessScene]);
+    const DT = 0.05;
+
+    const tank = seededTank(21);
+    // The reference run is built from the same seeded stream through the
+    // shared vocabulary — the Tank's motion may only come from that seam.
+    const reference = createMovementPathRun(
+      TANK_MOVEMENT_PATH,
+      createSeededRng(21),
+    );
+
+    for (let frame = 0; frame < 400; frame++) {
+      const got = advanceMovementPath(tank.movementPathRun, DT);
+      const expected = advanceMovementPath(reference, DT);
+      expect(got.x, `x frame ${frame}`).toBeCloseTo(expected.x, 10);
+      expect(got.y, `y frame ${frame}`).toBeCloseTo(expected.y, 10);
+    }
+    tank.destroy();
+  });
+
+  it('traces a visibly distinct path from plain driftX: descend, traverse, then hold', async () => {
+    booted = await bootScene([HarnessScene]);
+    const tank = seededTank(3);
+    const run = tank.movementPathRun!;
+    const DT = 1 / 60;
+    // 12 s covers the slow descend (~2.9 s) + traverse (~3 s) and leaves a
+    // long post-settle window to prove the hold.
+    const frames = Math.round(12 / DT);
+
+    let maxAbsX = 0;
+    let maxAbsY = 0;
+    let previousY = 0;
+    let descendedMonotonically = true;
+    let heldAfterSettle = true;
+    let settled: { x: number; y: number } | null = null;
+    for (let frame = 0; frame < frames; frame++) {
+      const off = advanceMovementPath(run, DT);
+      maxAbsX = Math.max(maxAbsX, Math.abs(off.x));
+      maxAbsY = Math.max(maxAbsY, Math.abs(off.y));
+      if (off.y < previousY - 1e-9) descendedMonotonically = false;
+      previousY = off.y;
+      if (settled) {
+        // Once settled the Tank holds its offset forever.
+        if (
+          Math.abs(off.x - settled.x) > 1e-9 ||
+          Math.abs(off.y - settled.y) > 1e-9
+        ) {
+          heldAfterSettle = false;
+        }
+      } else if (
+        Math.abs(off.y - TANK_STRAFE_DESCEND_PX) < 1e-9 &&
+        Math.abs(off.x - (off.x >= 0 ? TANK_STRAFE_TRAVERSE_PX : -TANK_STRAFE_TRAVERSE_PX)) < 1e-9
+      ) {
+        settled = { x: off.x, y: off.y };
+      }
+    }
+
+    // Plain driftX would leave the whole path offset at zero: the Tank
+    // descends (y) and traverses (x) on the shared strafe step instead.
+    expect(maxAbsY).toBeGreaterThan(TANK_STRAFE_DESCEND_PX * 0.9);
+    expect(maxAbsX).toBeGreaterThan(TANK_STRAFE_TRAVERSE_PX * 0.9);
+    expect(descendedMonotonically).toBe(true);
+    // It never overshoots the bounded descend distance.
+    expect(maxAbsY).toBeLessThanOrEqual(TANK_STRAFE_DESCEND_PX + 1e-6);
+    expect(settled).not.toBeNull();
+    expect(heldAfterSettle).toBe(true);
+    tank.destroy();
   });
 });

@@ -1028,11 +1028,12 @@ sits **below every scene**: a scene spawns through the shared
 `createEnemyFromConfig` factory, the entity class registers with the shared
 singleton, and `BaseEnemy.applyFormationPosition` is the only body that steps
 it. No scene touches the registry and none constructs one, so the game and
-every gym that spawns a component-wired archetype (Tank
-`tank-hold-move`, Phaser `phaser-orbit`, Swarm `swarm-cluster-drift`, Diver
-`diver-state-machine`) run the same motion code — parity by construction. (The
-Scout's motion is the shared movement path below, not a component:
-AH-0MXCE2E58004JS1U.)
+every gym that spawns a component-wired archetype (Phaser `phaser-orbit`,
+Swarm `swarm-cluster-drift`, Diver `diver-state-machine`) run the same motion
+code — parity by construction. (The Scout's motion is the shared movement path
+— weave + swoop — and the Tank's is the shared movement path — slow strafe;
+`scout-wiggle` and `tank-hold-move` stay registered for an explicit
+`movementId`; AH-0MXCE2E58004JS1U, AH-0MXCE2EP9003COUD.)
 
 | Scene | Registry consumption path | Verdict |
 |-------|---------------------------|---------|
@@ -1072,8 +1073,11 @@ positioning loop calls `advanceMovementPath(entity.movementPathRun, dt)` and
 adds the returned offset to its base. The first archetype upgrade
 (AH-0MXCE2E58004JS1U) is the **Scout**: its class default `movementPath` is a
 subtle `weave` + periodic `swoop` sortie (replacing its old local 2 px
-`scout-wiggle` component), so the Scout traces the same path in the game and
-every gym through the seam below.
+`scout-wiggle` component). The second (AH-0MXCE2EP9003COUD) is the **Tank**:
+its class default `movementPath` is a slow `strafe` (descend 40 px, traverse
+60 px in a seeded direction, then hold), replacing its old local
+`tank-hold-move` default. Both trace the same path in the game and every gym
+through the seam below.
 
 | Scene | Consumption path | Verdict |
 |-------|------------------|---------|

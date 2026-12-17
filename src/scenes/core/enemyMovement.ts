@@ -19,11 +19,13 @@
  * the game and in every gym consumes this one registry, gym↔game parity is
  * preserved by construction (AGENTS.md).
  *
- * The Scout has no default component entry: its default motion is the
- * shared movement path (`weave` + periodic `swoop`, AH-0MXCE2E58004JS1U)
- * attached through `config.movementPath`; `scout-wiggle` stays registered so
- * an explicit `movementId` can still attach it. Archetypes with no entry
- * here (`scout`, `boss`, `asteroid`, `grunt`, `ghost`, `centipede`, …)
+ * Scout and Tank have no default component entry: their default motion is
+ * the shared movement path (Scout: `weave` + periodic `swoop`,
+ * AH-0MXCE2E58004JS1U; Tank: slow `strafe` descend → traverse → hold,
+ * AH-0MXCE2EP9003COUD) attached through `config.movementPath`;
+ * `scout-wiggle` and `tank-hold-move` stay registered so an explicit
+ * `movementId` can still attach them. Archetypes with no entry here
+ * (`scout`, `tank`, `boss`, `asteroid`, `grunt`, `ghost`, `centipede`, …)
  * either keep their own formation seam, ride the shared movement path or
  * are documented intentional exceptions — see
  * `docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md`.
@@ -36,7 +38,7 @@ import { MovementComponentRegistry } from './movementComponent';
 import { phaserOrbit, PHASER_ORBIT_ID } from './phaserOrbit';
 import { scoutWiggle } from './scoutWiggle';
 import { swarmClusterDrift, SWARM_CLUSTER_DRIFT_ID } from './swarmClusterDrift';
-import { tankHoldMove, TANK_HOLD_MOVE_ID } from './tankHoldMove';
+import { tankHoldMove } from './tankHoldMove';
 
 /**
  * Default movement component for each formation archetype.
@@ -46,7 +48,6 @@ import { tankHoldMove, TANK_HOLD_MOVE_ID } from './tankHoldMove';
  * {@link ENEMY_MOVEMENT_REGISTRY}.
  */
 export const ARCHETYPE_MOVEMENT_IDS = {
-  tank: TANK_HOLD_MOVE_ID,
   phaser: PHASER_ORBIT_ID,
   swarm: SWARM_CLUSTER_DRIFT_ID,
   diver: DIVER_STATE_MACHINE_ID,

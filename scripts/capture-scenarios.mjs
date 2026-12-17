@@ -139,7 +139,12 @@ const AUTHORED_SCENARIOS = [
     preset: 'evasive',
     promoLevel: 'promo-ghost-hunt',
     categories: ['enemies'],
-    seed: 1006,
+    // Seed re-rolled from 1006 when the Tank's shared strafe movement path
+    // shifted this scenario's deterministic bot run to a 34.1 s wave-2 defeat
+    // — below the ≥45 s sustained-action target (AH-0MXCE2EP9003COUD). The
+    // same authored waves fly safely on the re-rolled seed; the showcase
+    // (Pac-Man pursuers between escorts) is unchanged.
+    seed: 1000,
   },
   {
     name: 'promo-horde-siege',

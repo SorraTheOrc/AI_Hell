@@ -1,9 +1,12 @@
 /**
  * Tank enemy entity (GDD §4.1 — E3 Tank).
  *
- * Renders as a larger, hexagonal/blocky neon-orange shape. Moves slowly
- * in formation and holds position longer than other enemy types (2–3 s
- * between movements). Acts as an immovable obstacle / formation anchor.
+ * Renders as a larger, hexagonal/blocky neon-orange shape. Flies the shared
+ * `strafe` movement path (AH-0MXCE2EP9003COUD): it slowly descends a fixed
+ * distance, slowly traverses sideways in a seeded direction, then holds that
+ * offset for the rest of the wave — an R-Type-inspired descend-and-hold that
+ * reads as deliberate and anchoring rather than a sideways slide. Acts as an
+ * immovable obstacle / formation anchor.
  *
  * 1 HP — destroyed by a single bullet, plays an explosion animation, and
  * is removed. Tanks never collide with each other (GDD §2.6).
@@ -25,6 +28,7 @@ import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
 import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { FormationOffset } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
+import type { MovementPathSpec } from '../scenes/core/movementPaths';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -57,6 +61,46 @@ export const TANK_HOLD_POSITION_SECONDS = 2.5;
 
 /** Formation drift speed — slower than Scout (40 px/s). */
 export const TANK_FORMATION_DRIFT_SPEED = 18;
+
+// ── Shared movement path: strafe descend-and-hold (AH-0MXCE2EP9003COUD) ──
+//
+// The Tank flies on the shared movement-path seam
+// (`src/scenes/core/movementPaths.ts`) instead of its old local
+// `tank-hold-move` component: it descends a fixed distance, traverses
+// sideways, then holds. The speeds are deliberately slow (slower than the
+// generic strafe defaults) to retain the Tank's anchoring cadence. The path
+// is attached through `config.movementPath`, so the game (`PlayScene`) and
+// every gym position the Tank through the one `advanceMovementPath` call and
+// run identical code.
+
+/** Fixed descend distance (px, toward the bottom of the playfield). */
+export const TANK_STRAFE_DESCEND_PX = 40;
+
+/** Fixed lateral traverse distance (px). */
+export const TANK_STRAFE_TRAVERSE_PX = 60;
+
+/** Slow descend speed (px/s): ~2.9 s for the full descend. */
+export const TANK_STRAFE_DESCEND_SPEED_PX_PER_SECOND = 14;
+
+/** Slow lateral traverse speed (px/s): ~3 s for the full traverse. */
+export const TANK_STRAFE_TRAVERSE_SPEED_PX_PER_SECOND = 20;
+
+/**
+ * The Tank's default shared movement-path spec: the slow `strafe`
+ * descend → traverse → hold path. The lateral direction is seeded once per
+ * entity from the entity's own `rng` (params omit `direction`).
+ */
+export const TANK_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
+  {
+    id: 'strafe',
+    params: {
+      descendPx: TANK_STRAFE_DESCEND_PX,
+      traversePx: TANK_STRAFE_TRAVERSE_PX,
+      descendSpeed: TANK_STRAFE_DESCEND_SPEED_PX_PER_SECOND,
+      traverseSpeed: TANK_STRAFE_TRAVERSE_SPEED_PX_PER_SECOND,
+    },
+  },
+]);
 
 export interface TankConfig {
   x: number;
@@ -100,11 +144,19 @@ export interface TankConfig {
   wrapAware?: boolean;
   rng?: () => number;
   /**
-   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
-   * Tank's mapped `tank-hold-move` component; any registered component id
-   * may be attached instead.
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). The Tank has no
+   * default component any more — its motion is the shared movement path
+   * (`movementPath`, slow strafe, AH-0MXCE2EP9003COUD) — so this attaches
+   * any registered component id (e.g. `tank-hold-move`) when set.
    */
   movementId?: string;
+  /**
+   * Shared movement-path layer (AH-0MXCE29Y80029ADH). Defaults to
+   * {@link TANK_MOVEMENT_PATH} (slow descend → traverse → hold); pass an
+   * explicit spec or `[]` to override (e.g. a zero-offset reference probe
+   * in tests).
+   */
+  movementPath?: MovementPathSpec | readonly MovementPathSpec[];
 }
 
 /**
@@ -150,11 +202,19 @@ export class Tank extends BaseEnemy {
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
       rng: config.rng,
+      movementPath: config.movementPath ?? TANK_MOVEMENT_PATH,
     };
-    super(scene, config.x, config.y, baseConfig, {
-      archetype: 'tank',
-      id: config.movementId,
-    });
+    // The Tank no longer registers a local movement component by default
+    // (AH-0MXCE2EP9003COUD): its default motion is the shared strafe path
+    // above. An explicit `movementId` still attaches a registered component
+    // (AH-0MXCF2Q1F0054NCU).
+    super(
+      scene,
+      config.x,
+      config.y,
+      baseConfig,
+      config.movementId ? { archetype: 'tank', id: config.movementId } : undefined,
+    );
 
     this._burstCount = config.burstCount ?? TANK_BURST_COUNT;
 
@@ -228,7 +288,8 @@ export class Tank extends BaseEnemy {
     if (!value) this._lastFireTime = 0;
   }
 
-  /** Speed at which this tank's formation drifts (px/s). */
+  /** Legacy formation drift speed (px/s); retained for the explicit
+   * `tank-hold-move` component parity. */
   get driftSpeed(): number {
     return TANK_FORMATION_DRIFT_SPEED;
   }

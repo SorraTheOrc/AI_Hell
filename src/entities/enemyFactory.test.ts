@@ -272,6 +272,22 @@ describe('Config-aware entity seam', () => {
     custom.destroy(true);
   });
 
+  it('applies the Tank slow strafe movement path on the tank key (AH-0MXCE2EP9003COUD)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+
+    const tank = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.tank,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Tank;
+    expect(tank.movementId).toBe(null);
+    expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'strafe',
+    ]);
+    tank.destroy(true);
+  });
+
   it("createEnemyFromConfig('asteroid') returns an Asteroid with large-tier defaults", async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;

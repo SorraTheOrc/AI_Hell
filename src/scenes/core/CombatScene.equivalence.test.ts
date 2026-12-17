@@ -3247,6 +3247,113 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     // The Scout really moved off the drift base on the shared path.
     expect(maxOffset).toBeGreaterThan(1);
   });
+
+  it('the Tank itself runs the shared strafe path identically in the game and the level gym (AH-0MXCE2EP9003COUD)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'tank-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'tank-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Tank Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'tank',
+              formation: 'rect',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // Long enough to cross the slow descend (~2.9 s) and begin the traverse.
+    const FRAMES = 240;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real Tanks: one carrying the class's default slow strafe path, and a
+    // zero-path Tank beside it to subtract the shared drift base per frame.
+    const playTank = new Tank(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new Tank(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playTank as never, 'tank');
+    play.registerEnemy(playDrift as never, 'tank');
+
+    const gymTank = new Tank(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new Tank(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymTank, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'tank',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffsetX = 0;
+    let maxOffsetY = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playTank.x - playDrift.x;
+      const playOffsetY = playTank.y - playDrift.y;
+      const gymOffsetX = gymTank.x - gymDrift.x;
+      const gymOffsetY = gymTank.y - gymDrift.y;
+      expect(gymOffsetX, `Tank x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `Tank y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffsetX = Math.max(maxOffsetX, Math.abs(playOffsetX));
+      maxOffsetY = Math.max(maxOffsetY, Math.abs(playOffsetY));
+    }
+    // The Tank really moved off the drift base on both axes: it descended
+    // and began traversing (plain driftX would leave both offsets at zero).
+    expect(maxOffsetY).toBeGreaterThan(1);
+    expect(maxOffsetX).toBeGreaterThan(1);
+  });
 });
 
 // ── Consolidated epic parity guard (AH-0MUII3GOO001XEBB, AC1) ───────

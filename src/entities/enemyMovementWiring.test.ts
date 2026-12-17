@@ -105,16 +105,21 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
 
     expect(scout.movementId).toBe(null);
     expect(scout.movementPathRun, 'Scout rides the shared movement path').toBeDefined();
-    expect(tank.movementId).toBe(TANK_HOLD_MOVE_ID);
+    expect(tank.movementId).toBe(null);
+    expect(tank.movementPathRun, 'Tank rides the shared movement path').toBeDefined();
+    expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'strafe',
+    ]);
     expect(phaser.movementId).toBe(PHASER_ORBIT_ID);
     expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
     expect(diver.movementId).toBe(DIVER_STATE_MACHINE_ID);
 
-    for (const archetype of ['tank', 'phaser', 'swarm', 'diver']) {
+    for (const archetype of ['phaser', 'swarm', 'diver']) {
       expect(movementComponentIdForArchetype(archetype)).toBeDefined();
     }
-    // The Scout's default motion is the shared movement path, not a component.
+    // The Scout and Tank default to the shared movement path, not a component.
     expect(movementComponentIdForArchetype('scout')).toBeUndefined();
+    expect(movementComponentIdForArchetype('tank')).toBeUndefined();
   });
 
   it('honours a config movementId override and drives the entity with it', async () => {
