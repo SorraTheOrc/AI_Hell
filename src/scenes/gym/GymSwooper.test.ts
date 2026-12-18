@@ -65,16 +65,25 @@ describe('GymSwooper — dedicated Galaxian-style swooper gym parity', () => {
     const entities = scene.formationEntities as Swooper[];
     const startY = entities.map((entity) => entity.y);
 
-    for (let i = 0; i < 150; i++) scene.tick(0.05);
+    // Sample the excursion over the whole window (not just the final frame):
+    // the swoop idles for 2.2 s between 1.1 s arcs, so whether any member is
+    // off its slot at a single sampling instant depends on which phase the
+    // last tick lands in. Tracking the peak across the full simulated window
+    // makes the assertion independent of that phase and host load.
+    let maxVertical = 0;
+    for (let i = 0; i < 150; i++) {
+      scene.tick(0.05);
+      for (const [index, entity] of entities.entries()) {
+        maxVertical = Math.max(
+          maxVertical,
+          Math.abs(entity.y - startY[index]),
+        );
+      }
+    }
 
     // The shared swoop arc lifts the formation members off the slot on y
     // while never leaving the configured peak bound; plain driftX would keep
     // every entity at its start row.
-    const maxVertical = Math.max(
-      ...entities.map((entity, index) =>
-        Math.abs(entity.y - startY[index]),
-      ),
-    );
     expect(maxVertical).toBeGreaterThan(SWOOPER_SWOOP_PEAK_Y_PX * 0.25);
     expect(maxVertical).toBeLessThanOrEqual(SWOOPER_SWOOP_PEAK_Y_PX + 1e-6);
   });
