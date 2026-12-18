@@ -45,6 +45,7 @@ describe('parseBotChurnArgs', () => {
       seeds: 3,
       ticks: null,
       preChange: false,
+      tunables: {},
       compare: null,
       out: null,
       json: false,
@@ -58,6 +59,7 @@ describe('parseBotChurnArgs', () => {
         '--seeds', '5',
         '--ticks', '900',
         '--pre-change',
+        '--tunable', 'onRouteDiversionWeight=0',
         '--out', 'eval-output/churn',
         '--json',
       ]),
@@ -65,6 +67,7 @@ describe('parseBotChurnArgs', () => {
       seeds: 5,
       ticks: 900,
       preChange: true,
+      tunables: { onRouteDiversionWeight: 0 },
       out: 'eval-output/churn',
       json: true,
     });
@@ -78,6 +81,11 @@ describe('parseBotChurnArgs', () => {
     expect(() => parseBotChurnArgs(['--ticks', '1.5'])).toThrow('--ticks');
     expect(() => parseBotChurnArgs(['--unknown'])).toThrow('Unknown option');
     expect(() => parseBotChurnArgs(['--seeds'])).toThrow('requires a value');
+    expect(() => parseBotChurnArgs(['--tunable', 'onRouteDiversionWeight'])).toThrow(
+      '--tunable',
+    );
+    expect(() => parseBotChurnArgs(['--tunable', '=1'])).toThrow('--tunable');
+    expect(() => parseBotChurnArgs(['--tunable', 'x=abc'])).toThrow('--tunable');
   });
 });
 

@@ -18,6 +18,7 @@ import {
   COMPETENT_GOAL_IDS,
   bestWeightedTarget,
   createCompetentGoals,
+  engagedEnemyTarget,
   hasActionableTarget,
   isOvershot,
   mineralDiversionPayoff,
@@ -1206,5 +1207,235 @@ describe('lifecycle posture precedence (AH-0MX8U1UHA008Y0OQ)', () => {
     // A running wave with an empty screen is the centre drift again.
     brain.decide(makeSnapshot({ player: PLAYER, wave: RUNNING_WAVE }), 0.1);
     expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.reposition);
+  });
+});
+
+/**
+ * On-route diversion bonus (AH-0MXLSW8A6009B3KE · AC1–AC4/AC7).
+ *
+ * A pickup between the ship and the enemy it is engaging is cheap to collect
+ * because the bot is already flying that way — so the payoff gains an
+ * on-route alignment term not limited by `opportunisticRange`. These tests pin
+ * the alignment geometry (on-line vs off-line, monotone in lateral offset and
+ * along-route coverage, wrap-aware across a seam), the no-U-turn guard, the
+ * hard-primary block, and the `onRouteDiversionWeight = 0` kill switch.
+ */
+describe('on-route diversion bonus (AH-0MXLSW8A6009B3KE)', () => {
+  const SHIP = { x: 100, y: 100, vx: 0, vy: 0 };
+
+  /**
+   * Three scouts: the route enemy is the nearest at (500, 100) — 400 px east
+   * (inside the 480 px half-width, so the route does not wrap). The others
+   * are farther so `bestWeightedTarget` picks the route enemy, and three live
+   * enemies switch the opportunistic relaxation off
+   * (`diversionRelaxEnemyCount = 3`).
+   */
+  const ROAD_SCREEN = [
+    enemy(500, 100, 'scout'),
+    enemy(520, 300, 'scout'),
+    enemy(560, 100, 'scout'),
+  ];
+  const screen = (extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+    viewOf(makeSnapshot({ player: SHIP, enemies: ROAD_SCREEN, ...extra }));
+
+  /** The shared payoff at a fixed worth for a pickup at (x, y). */
+  const payoffAt = (
+    view: ReturnType<typeof viewOf>,
+    x: number,
+    y: number,
+    worth = 0.2,
+  ) => opportunisticDiversionPayoff(view, T, { x, y }, worth, COMPETENT_BOT_CONTENT);
+
+  it('scores a pickup on the route to the engaged enemy strictly above an off-route one at the same distance', () => {
+    // Both points are 300 px from the ship, inside the 400 px route.
+    const onRoute = payoffAt(screen(), 400, 100);
+    const offRoute = payoffAt(screen(), 359.8, 250); // 30° off the route line
+
+    expect(onRoute).toBeGreaterThan(offRoute);
+    // 300 px is beyond opportunisticRange (180), yet the on-route pickup clears
+    // the diversion threshold while the off-route one does not (AC2).
+    expect(onRoute).toBeGreaterThanOrEqual(T.diversionThreshold);
+    expect(offRoute).toBeLessThan(T.diversionThreshold);
+  });
+
+  it('gives the mineral payoff the same on-route edge (AC1)', () => {
+    const onRoute = mineralDiversionPayoff(
+      screen({ minerals: [mineral(400, 100)] }),
+      T,
+      COMPETENT_BOT_CONTENT,
+    );
+    const offRoute = mineralDiversionPayoff(
+      screen({ minerals: [mineral(359.8, 250)] }),
+      T,
+      COMPETENT_BOT_CONTENT,
+    );
+    expect(onRoute).toBeGreaterThan(offRoute);
+    expect(onRoute).toBeGreaterThanOrEqual(T.diversionThreshold);
+    expect(offRoute).toBeLessThan(T.diversionThreshold);
+  });
+
+  it('decreases monotonically as the lateral (cross-track) offset grows', () => {
+    const view = screen();
+    // Keep the 300 px distance from the ship, sweep 0°/10°/20° off the route.
+    const aligned = payoffAt(view, 400, 100); // lateral 0
+    const offset10 = payoffAt(view, 395.4, 152.1); // lateral ≈ 52 px
+    const offset20 = payoffAt(view, 381.9, 202.6); // lateral ≈ 103 px (outside the corridor)
+
+    expect(aligned).toBeGreaterThan(offset10);
+    expect(offset10).toBeGreaterThan(offset20);
+  });
+
+  it('increases monotonically with along-route coverage of the ship→enemy segment', () => {
+    const view = screen();
+    // On-line points at 200/300/380 px along the 400 px route (all beyond
+    // opportunisticRange, so the ranking is the on-route term alone).
+    const early = payoffAt(view, 300, 100);
+    const mid = payoffAt(view, 400, 100);
+    const late = payoffAt(view, 480, 100);
+
+    expect(late).toBeGreaterThan(mid);
+    expect(mid).toBeGreaterThan(early);
+  });
+
+  it('grants the on-route term to a power-up through the shared payoff (AC2)', () => {
+    const onRoute = payoffAt(screen(), 400, 100, 0);
+    const offRoute = payoffAt(screen(), 359.8, 250, 0);
+    expect(onRoute).toBeGreaterThan(offRoute);
+  });
+
+  it('is judged on the wrapped path across a torus seam', () => {
+    // Seam view: ship x=940 → enemy x=40 eastwards through the seam (60 px),
+    // pickup x=0 sits 20 px along that wrapped route.
+    const seam = viewOf(
+      makeSnapshot({
+        player: { x: 940, y: 100, vx: 0, vy: 0 },
+        enemies: [
+          enemy(40, 100, 'scout'),
+          enemy(140, 100, 'scout'),
+          enemy(200, 300, 'scout'),
+        ],
+      }),
+    );
+    // Plain mirror: ship x=400 → enemy x=460 (60 px), pickup x=420 (20 px).
+    const plain = viewOf(
+      makeSnapshot({
+        player: { x: 400, y: 100, vx: 0, vy: 0 },
+        enemies: [
+          enemy(460, 100, 'scout'),
+          enemy(560, 100, 'scout'),
+          enemy(660, 300, 'scout'),
+        ],
+      }),
+    );
+    expect(payoffAt(seam, 0, 100)).toBeCloseTo(payoffAt(plain, 420, 100), 9);
+    expect(payoffAt(seam, 0, 100)).toBeGreaterThan(0.2);
+  });
+
+  it('never rewards a pickup behind the ship heading (no-U-turn guard stands)', () => {
+    // The ship is flying west, away from the route enemy to the east, so the
+    // on-route pickup is behind its heading.
+    const retreating = screen({ player: { x: 100, y: 100, vx: -150, vy: 0 } });
+    const behind = payoffAt(retreating, 400, 100);
+    // The on-route bonus is killed by the heading guard, leaving the bare
+    // worth term (0.2) — no divert.
+    expect(behind).toBeCloseTo(0.2, 9);
+    expect(behind).toBeLessThan(T.diversionThreshold);
+
+    // Opening the guard knob admits the term again.
+    const unguarded = resolveCompetentTunables({ opportunisticUTurnFactor: 1 });
+    const admitted = opportunisticDiversionPayoff(
+      retreating,
+      unguarded,
+      { x: 400, y: 100 },
+      0.2,
+      COMPETENT_BOT_CONTENT,
+    );
+    expect(admitted).toBeGreaterThan(behind);
+  });
+
+  it('reproduces the pre-change payoff when onRouteDiversionWeight is 0 (kill switch)', () => {
+    const legacy = resolveCompetentTunables({ onRouteDiversionWeight: 0 });
+    const view = screen();
+    const onRoute = opportunisticDiversionPayoff(
+      view,
+      legacy,
+      { x: 400, y: 100 },
+      0.2,
+      COMPETENT_BOT_CONTENT,
+    );
+    const offRoute = opportunisticDiversionPayoff(
+      view,
+      legacy,
+      { x: 359.8, y: 250 },
+      0.2,
+      COMPETENT_BOT_CONTENT,
+    );
+    // Without the on-route term both positions earn only the content worth.
+    expect(onRoute).toBe(offRoute);
+    expect(onRoute).toBeCloseTo(0.2, 9);
+
+    // A nearby pickup is untouched even with the term on: the blend only adds.
+    const nearby = screen();
+    expect(
+      opportunisticDiversionPayoff(
+        nearby,
+        T,
+        { x: 160, y: 100 },
+        0.2,
+        COMPETENT_BOT_CONTENT,
+      ),
+    ).toBe(
+      opportunisticDiversionPayoff(
+        nearby,
+        legacy,
+        { x: 160, y: 100 },
+        0.2,
+        COMPETENT_BOT_CONTENT,
+      ),
+    );
+  });
+
+  it('picks the engaged enemy by threat weighting, not just the nearest (route reference)', () => {
+    const view = viewOf(
+      makeSnapshot({
+        player: SHIP,
+        enemies: [enemy(500, 100, 'scout'), enemy(520, 100, 'tank')],
+      }),
+    );
+    // Scout is 400 px away, tank 420 px: the tank's higher threat still wins.
+    expect(engagedEnemyTarget(view, T, COMPETENT_BOT_CONTENT)).toEqual({
+      x: 520,
+      y: 100,
+      contentId: 'tank',
+    });
+    // With no live non-asteroid enemy there is no route reference.
+    expect(
+      engagedEnemyTarget(
+        viewOf(makeSnapshot({ player: SHIP })),
+        T,
+        COMPETENT_BOT_CONTENT,
+      ),
+    ).toBeNull();
+  });
+
+  it('never diverts to an on-route mineral while a hard primary is valid (AC3)', () => {
+    // Boss hard primary with a live on-route mineral 200 px away (the payoff
+    // would clear the threshold on a relaxed screen if the block were absent).
+    const brain = createCompetentBotBrain({ fallback: null });
+    brain.decide(
+      makeSnapshot({
+        player: SHIP,
+        boss: boss(500, 100),
+        enemies: [enemy(520, 300, 'scout'), enemy(560, 100, 'scout')],
+        minerals: [mineral(300, 100)],
+      }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageBoss);
+  });
+
+  it('is deterministic: the same view yields the same on-route payoff', () => {
+    const view = screen();
+    expect(payoffAt(view, 400, 100)).toBe(payoffAt(view, 400, 100));
   });
 });

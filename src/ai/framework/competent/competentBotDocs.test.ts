@@ -136,6 +136,19 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toMatch(/single-weapon loadout/i);
   });
 
+  it('documents the on-route diversion bonus (AH-0MXLSW8A6009B3KE)', () => {
+    // A pickup on the ship→engaged-enemy route earns a diversion not capped by
+    // opportunisticRange: the route reference, the alignment corridor, the
+    // kill switch and the measured figure must stay documented in §9.1/§9.20.
+    expect(doc).toContain('AH-0MXLSW8A6009B3KE');
+    expect(doc).toContain('engagedEnemyTarget');
+    expect(doc).toContain('onRouteAlignmentFactor');
+    expect(doc).toContain('onRouteDiversionWeight');
+    expect(doc).toContain('onRouteCorridorWidth');
+    expect(doc).toContain('onRouteBeyondEnemyWindow');
+    expect(doc).toMatch(/on-route/i);
+  });
+
   it('documents the activity model and its regression guard (AH-0MX8U1V56001IOD6)', () => {
     // The competent bot's activity model (the three activities, idle
     // definition, hold-station exclusion and lifecycle posture) and the guard

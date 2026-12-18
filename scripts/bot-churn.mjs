@@ -15,11 +15,12 @@
  * # shipped brain (the candidate)
  * node scripts/bot-churn.mjs --out eval-output/churn-candidate
  *
- * # pre-change brain: the same code with the opportunistic payoff and the
- * # threat-pressure urgency zeroed (the documented kill switches)
+ * # pre-change brain: the same code with the opportunistic payoff, the
+ * # threat-pressure urgency and the on-route diversion zeroed (the documented
+ * # kill switches)
  * node scripts/bot-churn.mjs --pre-change --out eval-output/churn-baseline
  *
- * # fail when any AC6 counter rose in the candidate arm
+ * # fail when any AC5/AC6 counter regressed in the candidate arm
  * node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.json
  * ```
  *
@@ -43,10 +44,14 @@ and turn-churn counters (AH-0MWXMI93200916Z7 AC1/AC6).
 Options:
   --seeds <count>     Seeds 1..count (default 3)
   --ticks <count>     Ticks per run (default 18000, the batch campaign window)
-  --pre-change        Fly the pre-change arm (opportunistic payoff and
-                      threat-pressure urgency zeroed kill switches)
+  --pre-change        Fly the pre-change arm (opportunistic payoff,
+                      threat-pressure urgency and on-route diversion zeroed
+                      kill switches)
+  --tunable <k>=<v>   Override one competent tunable for the arm (repeatable),
+                      e.g. --tunable onRouteDiversionWeight=0 for the
+                      isolated on-route pre-change arm
   --compare <path>    Compare against a previously written churn-report.json and
-                      exit 1 when any AC6 counter rose (no new run)
+                      exit 1 when any counter regressed (no new run)
   --out <dir>         Write churn-report.json into this directory
   --json              Print the report JSON instead of the table
   --help              Show this help
@@ -58,6 +63,7 @@ export function parseBotChurnArgs(argv) {
     seeds: 3,
     ticks: null,
     preChange: false,
+    tunables: {},
     compare: null,
     out: null,
     json: false,
@@ -80,6 +86,20 @@ export function parseBotChurnArgs(argv) {
       case '--pre-change':
         options.preChange = true;
         break;
+      case '--tunable': {
+        const spec = next();
+        const index = spec.indexOf('=');
+        if (index <= 0 || index === spec.length - 1) {
+          throw new Error('--tunable must be <key>=<value>');
+        }
+        const key = spec.slice(0, index).trim();
+        const value = Number(spec.slice(index + 1));
+        if (!key || !Number.isFinite(value)) {
+          throw new Error(`--tunable must be <key>=<number>: ${spec}`);
+        }
+        options.tunables[key] = value;
+        break;
+      }
       case '--compare':
         options.compare = next();
         break;
@@ -178,7 +198,7 @@ export async function main(argv) {
     );
     const { regressions } = compareBotChurnReports(baseline, candidate, core.churnRegressions);
     if (regressions.length > 0) {
-      process.stderr.write('AC6 churn regression(s) — these counters rose:\n');
+      process.stderr.write('AC5/AC6 churn regression(s) — these counters regressed:\n');
       for (const row of regressions) {
         process.stderr.write(
           `  ${row.group}.${row.key}: ${row.baseline} → ${row.candidate}\n`,
@@ -186,15 +206,19 @@ export async function main(argv) {
       }
       return 1;
     }
-    process.stdout.write('AC6 churn counters: no regression against the baseline arm\n');
+    process.stdout.write('AC5/AC6 churn counters: no regression against the baseline arm\n');
     return 0;
   }
 
   await core.hydrateBalanceConfig();
+  const tunables = {
+    ...(options.preChange ? core.PRE_CHANGE_KILL_SWITCHES : {}),
+    ...options.tunables,
+  };
   const report = core.measureBotChurn({
     seeds: Array.from({ length: options.seeds }, (_, index) => index + 1),
     ...(options.ticks !== null ? { ticks: options.ticks } : {}),
-    ...(options.preChange ? { tunables: core.PRE_CHANGE_KILL_SWITCHES } : {}),
+    ...(Object.keys(tunables).length > 0 ? { tunables } : {}),
   });
   const armLabel = options.preChange ? 'pre-change (kill switches)' : 'shipped';
   const json = `${JSON.stringify(report, null, 2)}\n`;

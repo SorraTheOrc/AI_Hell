@@ -21,6 +21,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BOT_CHURN_DT,
+  CHURN_AVOIDABLE_HIT_ALLOWANCE,
+  CHURN_COMBAT_COUNTER_TOLERANCE,
   CHURN_TURN_COUNTER_TOLERANCE,
   BOT_CHURN_PURPOSEFULNESS_COUNTERS,
   BOT_CHURN_TURN_COUNTERS,
@@ -209,20 +211,65 @@ describe('poolBotChurnRows (AH-0MWXMI93200916Z7 · AC1)', () => {
   });
 });
 
-describe('churnRegressions (AH-0MWXMI93200916Z7 · AC6)', () => {
+describe('churnRegressions (AH-0MWXMI93200916Z7 · AC6; AH-0MXLSW8A6009B3KE · AC5)', () => {
   const baseline: BotChurnPooled = {
     collection: { powerUps: 20, enemiesDestroyed: 100, avoidableHits: 0, minerals: 400, mineralsPerMinute: 80 },
     purposefulness: { goalSwitchRate: 0.5, meanHoldSeconds: 2, goalSwitches: 150 },
     turnChurn: { turnDutyCycle: 0.6, turnFlips: 20, turnReversals: 100, forwardToggles: 700, reversePresses: 0 },
   };
+  /** A candidate whose only collection difference is a small mineral drop. */
+  const slightlyFewerMinerals = { ...baseline.collection, minerals: 384 };
 
-  it('reports nothing when the purposefulness metrics improve and the turn counters stay balanced', () => {
+  it('reports nothing when the purposefulness metrics improve and the collection and turn counters hold', () => {
     const candidate: BotChurnPooled = {
       ...baseline,
       purposefulness: { ...baseline.purposefulness, goalSwitchRate: 0.25, meanHoldSeconds: 4 },
       turnChurn: { ...baseline.turnChurn, turnDutyCycle: 0.62, turnReversals: 102 },
     };
     expect(churnRegressions(baseline, candidate)).toEqual([]);
+  });
+
+  it('accepts an equal mineral draw and treats a mineral drop as a regression (AC5, producer-waived strict rise)', () => {
+    // The AC5 strict-inequality clause was waived by the producer on
+    // AH-0MXLSW8A6009B3KE (2026-12-18): minerals are a non-regression counter.
+    const equal: BotChurnPooled = {
+      ...baseline,
+      purposefulness: { ...baseline.purposefulness, goalSwitchRate: 0.25, meanHoldSeconds: 4 },
+      turnChurn: { ...baseline.turnChurn, turnDutyCycle: 0.62, turnReversals: 102 },
+    };
+    expect(churnRegressions(baseline, equal)).toEqual([]);
+    // 5 % of 400 is 20: a 16-point drop passes, a 40-point drop fails.
+    const inside: BotChurnPooled = {
+      ...equal,
+      collection: slightlyFewerMinerals,
+    };
+    expect(churnRegressions(baseline, inside)).toEqual([]);
+    const outside: BotChurnPooled = {
+      ...equal,
+      collection: { ...baseline.collection, minerals: 360 },
+    };
+    expect(churnRegressions(baseline, outside)).toEqual([
+      { group: 'collection', key: 'minerals', baseline: 400, candidate: 360 },
+    ]);
+  });
+
+  it('keeps enemies destroyed within the combat tolerance and gives avoidable hits a zero-baseline allowance (AC5)', () => {
+    expect(CHURN_COMBAT_COUNTER_TOLERANCE).toBe(0.05);
+    expect(CHURN_AVOIDABLE_HIT_ALLOWANCE).toBe(1);
+    // 5 % of 100 kills is 5: a 4-point drop passes, a 6-point drop fails.
+    const inside: BotChurnPooled = {
+      ...baseline,
+      collection: { ...baseline.collection, enemiesDestroyed: 96, avoidableHits: 1 },
+    };
+    expect(churnRegressions(baseline, inside)).toEqual([]);
+    const outside: BotChurnPooled = {
+      ...baseline,
+      collection: { ...baseline.collection, enemiesDestroyed: 94, avoidableHits: 2 },
+    };
+    expect(churnRegressions(baseline, outside)).toEqual([
+      { group: 'collection', key: 'enemiesDestroyed', baseline: 100, candidate: 94 },
+      { group: 'collection', key: 'avoidableHits', baseline: 0, candidate: 2 },
+    ]);
   });
 
   it('treats a shorter mean hold as a regression and a longer one as an improvement', () => {
@@ -321,6 +368,7 @@ describe('measureBotChurn (AH-0MWXMI93200916Z7 · AC1/AC6)', () => {
     expect(PRE_CHANGE_KILL_SWITCHES).toEqual({
       opportunisticProximityWeight: 0,
       enemyThreatPressureWeight: 0,
+      onRouteDiversionWeight: 0,
     });
   });
 });

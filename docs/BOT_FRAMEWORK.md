@@ -395,6 +395,29 @@ the pre-change content-value-only payoff. The blend is then relaxed toward `1`
 by `diversionOpportunity` exactly as before, so a thinning screen still hands
 more weight to collecting.
 
+**On-route diversion (AH-0MXLSW8A6009B3KE).** A pickup lying between the ship
+and the enemy the bot is **engaging** is cheap because the bot is already
+flying that way — its cost is the detour from the current route, not its
+isolation distance. Cheapness is therefore the **larger** of the proximity
+term and an on-route alignment term:
+`max(proximity, onRoute × onRouteDiversionWeight)`. The route reference is
+`engagedEnemyTarget` — the same `bestWeightedTarget` over `enemyTargets` with
+the content threat weighting that the `engage` behaviour makes, wrap-aware,
+or `null` when no live non-asteroid enemy exists. The alignment
+(`onRouteAlignmentFactor`) is the product of a lateral corridor and an
+along-route window: full on the wrapped ship→enemy line, falling linearly to
+`0` at `onRouteCorridorWidth` px of cross-track offset; zero behind the ship,
+rising with along-route coverage of the ship→enemy segment, and falling to `0`
+across `onRouteBeyondEnemyWindow` px beyond the enemy. Because the blend takes
+the maximum, the bonus is **not** capped by `opportunisticRange`: a mineral or
+power-up on the way to the enemy beyond 180 px can still clear
+`diversionThreshold`, and both pickups inherit the term through the shared
+payoff so the band order is untouched. The heading guard still scales the
+whole cheapness, so an on-route pickup behind the ship's heading earns
+nothing, and the hard primaries (`survive`, `secure-life`, `engage-boss`) keep
+blocking diversions. `onRouteDiversionWeight = 0` is the kill switch that
+reproduces the pre-change payoff bit-for-bit.
+
 Mineral utility is **value-aware** (`mineralValueWeight`): a red deposit is
 weighted fully and an ordinary gold dot a tenth, so a red deposit outranks a
 closer gold dot within the mineral band (**red over yellow**) without ever
@@ -412,9 +435,11 @@ All layering thresholds are `CompetentBotTunables` and surfaced in the
 bot-tuning gym: `layeringEnabled`, `primaryMinHoldSeconds`,
 `secondaryMinHoldSeconds`, `diversionThreshold`, `secondaryUrgencyCap`,
 `mineralDepositValue`, `mineralClusterRadius`, `opportunisticRange`,
-`opportunisticProximityWeight`, `opportunisticUTurnFactor` and
-`enemyThreatPressureWeight` (plus the `world.threatPressureEnemyCount` /
-`world.threatPressureBossPort` world-model overrides). Disabling
+`opportunisticProximityWeight`, `opportunisticUTurnFactor`,
+`onRouteDiversionWeight`, `onRouteCorridorWidth`,
+`onRouteBeyondEnemyWindow` and `enemyThreatPressureWeight` (plus the
+`world.threatPressureEnemyCount` / `world.threatPressureBossPort` world-model
+overrides). Disabling
 `layeringEnabled` restores the flat single-layer selection, which is the
 purposefulness **baseline** the AC5 metric compares against.
 
@@ -434,8 +459,8 @@ node scripts/bot-churn.mjs --out eval-output/churn-candidate
 node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.json
 ```
 
-The last command exits non-zero when any of the AC6 counters regresses against
-the baseline arm. The counters are the folds documented in §9.12 and in
+The last command exits non-zero when any of the AC5/AC6 counters regresses
+against the baseline arm. The counters are the folds documented in §9.12 and in
 `src/ai/eval/botChurn.ts`; `minerals`/`mineralsPerMinute` use the balance
 report's **gross collected** definitions (`mineralsCollected`), which is why
 they differ from the single-run report's peak-hold "Minerals / min".
@@ -466,6 +491,62 @@ purposefulness counters strictly and allows a 5 % relative rise on the turn
 counters (`CHURN_TURN_COUNTER_TOLERANCE` in `src/ai/eval/botChurn.ts`); the raw
 turn-press count is reported but not compared, per the producer's re-baseline
 on the oscillation counters.
+
+#### Measured campaign effect — on-route diversion (AH-0MXLSW8A6009B3KE · AC5)
+
+The on-route diversion bonus was measured on the same configuration: shipped
+campaign, seeds 1–3, 18 000 ticks. Three arms were flown: the harness
+`--pre-change` arm (the three documented kill switches zeroed), the isolated
+on-route pre-change arm (`--tunable onRouteDiversionWeight=0`, all else
+shipped), and the shipped compiled defaults (`onRouteDiversionWeight = 0.8`,
+`onRouteCorridorWidth = 90`, `onRouteBeyondEnemyWindow = 150`).
+
+```bash
+node scripts/bot-churn.mjs --pre-change --out eval-output/churn-onroute-baseline
+node scripts/bot-churn.mjs --tunable onRouteDiversionWeight=0 --out eval-output/churn-onroute-isolated
+node scripts/bot-churn.mjs --out eval-output/churn-onroute-shipped
+node scripts/bot-churn.mjs --compare eval-output/churn-onroute-baseline/churn-report.json --out eval-output/churn-onroute-shipped
+```
+
+| Figure (mean per deployment) | `--pre-change` | On-route off | Shipped default |
+|---|---|---|---|
+| Minerals collected | 414.00 | 431.00 | 431.00 |
+| Minerals / minute | 82.80 | 86.20 | 86.20 |
+| Power-ups collected | 23.33 | 25.67 | 25.67 |
+| Enemies destroyed | 224.67 | 237.67 | 237.67 |
+| Avoidable hits | 0 | 0.33 | 0.33 |
+| Goal-switch rate (per s) | 0.1367 | 0.1122 | 0.1122 |
+| Mean committed hold (s) | 7.14 | 9.77 | 9.77 |
+| Turn duty cycle | 0.6577 | 0.6400 | 0.6400 |
+| Turn flips | 26.67 | 17.67 | 17.67 |
+| Turn reversals | 150.67 | 156.33 | 156.33 |
+| Forward toggles | 743.00 | 705.33 | 705.33 |
+| Reverse presses | 0 | 0 | 0 |
+
+The shipped default is bit-identical to the isolated on-route-off arm on the
+three seeded campaigns: the term never changes a decision there, because the
+competent bot already commits `collect-mineral` on ~91 % of ticks and mineral
+income is kill-supply limited (wreck drops), so extra diversions cost kills.
+Every setting that does activate it on these seeds *lowers* the pooled figures
+(weight 1.0 / corridor 90, and weight 1.0 corridors 65–120, all land on the
+same trajectory: 412.00 minerals, 225.33 enemies destroyed — −5.2 %). On a
+single-level sortie the term does fire: the seed-1 ring-1 probe measures
+80.93 s / 95 minerals with the on-route switch off versus 69.9 s / 88 minerals
+at the default, which is why the ring-timing and income artifacts were
+re-recorded (§9.1 above, `docs/dev/ring-timing-baseline.json`,
+`docs/dev/one-level-income-baseline.json`).
+
+**Producer ruling (2026-12-18, `AH-0MXLSW8A6009B3KE`):** option (a) — ship at
+the compiled default (`onRouteDiversionWeight = 0.8`) and **waive AC5's
+strict-inequality clause** for the three-seed campaign; the figures above are
+the recorded evidence. The production-guard consequences are in
+`src/ai/eval/botChurn.ts`: `minerals` and `enemiesDestroyed` are
+non-regression counters with `CHURN_COMBAT_COUNTER_TOLERANCE` (5 %, so an
+equal draw passes and only a drop regresses), and `avoidableHits` gets an
+absolute zero-baseline allowance of `CHURN_AVOIDABLE_HIT_ALLOWANCE` (1 hit per
+run) on top of the relative tolerance, so a single stray hit in a three-seed
+campaign (the shipped arm's one hit in seed 3 is pre-existing, present with
+the on-route switch off) is not a regression.
 
 ### 9.2 Behaviours
 
@@ -1727,6 +1808,18 @@ committedGoal ← selectTwoLayerGoal(candidates, memory.commitment, dt)
                  # non-hard primary only when diversionPayoff ≥ diversionThreshold
                  # AND primary urgency ≤ secondaryUrgencyCap;
                  # the running goal is sticky (min-hold + challenger persistence).
+
+# diversionPayoff for a mineral / power-up (opportunisticDiversionPayoff):
+#   worth      ← content worth (mineral cluster / drop value, normalised 0–1)
+#   onRoute    ← lateral(d, engagedEnemyTarget) × alongRoute(projection)
+#                # wrapped ship→engaged-enemy route (bestWeightedTarget over
+#                # enemyTargets, threat-weighted); 0 behind the ship, past the
+#                # enemy window, or off the onRouteCorridorWidth corridor
+#   cheapness  ← max(proximity(d, opportunisticRange),
+#                    onRoute × onRouteDiversionWeight) × headingGuard
+#   payoff     ← clamp01(worth + (1-worth)·cheapness·opportunisticProximityWeight)
+#                then relaxed toward 1 by diversionOpportunity(world)
+#                # onRouteDiversionWeight = 0 reproduces the pre-change payoff
 behaviour  ← behaviours.get(committedGoal.behaviourId)
 intent     ← behaviour.run(world, goal, tunables)   # engage | collect | evade
                  # …or the legacy fallback policy when no goal/behaviour applies

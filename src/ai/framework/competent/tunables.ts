@@ -204,6 +204,33 @@ export interface CompetentBotTunables {
    */
   opportunisticUTurnFactor: number;
   /**
+   * How much lying **on the route** to the engaged enemy can raise a pickup's
+   * diversion payoff, in `[0, 1]` (AH-0MXLSW8A6009B3KE · AC1/AC4). The
+   * on-route alignment (`1` on the ship→enemy line, falling to `0` across
+   * `onRouteCorridorWidth` px laterally) is scaled by this weight and blended
+   * as `cheapness = max(proximity, onRoute * weight)`, so the term can only
+   * add willingness — a pickup between the ship and the enemy it is engaging
+   * is cheap because the bot is already flying that way, not because it is
+   * near. `0` is the kill switch that reproduces the pre-change payoff
+   * bit-for-bit.
+   */
+  onRouteDiversionWeight: number;
+  /**
+   * Half-width (px) of the on-route corridor around the ship→engaged-enemy
+   * line: a pickup sitting on the line earns full lateral alignment, falling
+   * linearly to `0` at this cross-track distance (AH-0MXLSW8A6009B3KE · AC1).
+   * `0` disables the lateral window (only an exactly on-line pickup aligns).
+   */
+  onRouteCorridorWidth: number;
+  /**
+   * Along-route window (px) **beyond the engaged enemy** over which the
+   * on-route bonus falls to `0` (AH-0MXLSW8A6009B3KE · AC1). In front of the
+   * enemy the bonus rises with along-route coverage of the ship→enemy
+   * segment; behind the ship it is zero (`0` here means nothing beyond the
+   * enemy earns the bonus).
+   */
+  onRouteBeyondEnemyWindow: number;
+  /**
    * Weight of the enemy threat-pressure signal in the `engage-enemy` urgency
    * composition, in `[0, 1]`. The urgency is
    * `clamp01(wavePressure + enemyThreatPressureWeight * threatPressure)`, so a
@@ -713,6 +740,9 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   opportunisticRange: 180,
   opportunisticProximityWeight: 0.8,
   opportunisticUTurnFactor: 0,
+  onRouteDiversionWeight: 0.8,
+  onRouteCorridorWidth: 90,
+  onRouteBeyondEnemyWindow: 150,
   enemyThreatPressureWeight: 1,
 
   lifeSeekRange: 600,

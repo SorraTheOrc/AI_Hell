@@ -256,6 +256,39 @@ export function bestWeightedTarget<T extends ContentTarget>(
 }
 
 /**
+ * The enemy the bot is **engaging** — the route reference for the on-route
+ * diversion bonus (AH-0MXLSW8A6009B3KE · AC1).
+ *
+ * Uses the same selection the `engage` behaviour makes for the enemy target
+ * set: `bestWeightedTarget(enemyTargets(world), player, threatWeight)`,
+ * wrap-aware, with the content threat weighting, or `null` when no live
+ * non-asteroid enemy exists. Deriving the reference from the same helper and
+ * weighting keeps the payoff and the engagement from drifting apart; it is a
+ * pure function of the view (per-tick, no memory) so seeded replays stay
+ * deterministic.
+ *
+ * @param view — the goal view.
+ * @param t — competent tunables (playfield wrap).
+ * @param content — content registry for the threat weights (neutral default
+ *   when omitted).
+ */
+export function engagedEnemyTarget(
+  view: BotGoalView,
+  t: CompetentBotTunables,
+  content?: BotContent,
+): ContentTarget | null {
+  const player = view.world.player;
+  if (!player) return null;
+  const targets = enemyTargets(view.world);
+  if (targets.length === 0) return null;
+  const registry = content ?? createBotContent();
+  const threatWeight = (target: ContentTarget): number =>
+    registry.resolveEnemy(target.contentId).threat;
+  const best = bestWeightedTarget(targets, player, threatWeight, botWrapWorld(t));
+  return best ? best.point : null;
+}
+
+/**
  * Whether a collectable has just been **passed**
  * (AH-0MWJ1680Z001QYV2 audit rejection).
  *
@@ -516,33 +549,109 @@ function isBehindHeading(
 }
 
 /**
- * The shared opportunistic diversion payoff in `[0, 1]`
- * (AH-0MWXMI93200916Z7 · AC2).
+ * On-route alignment factor in `[0, 1]` for a pickup against the ship→enemy
+ * route (AH-0MXLSW8A6009B3KE · AC1/AC2).
  *
- * It blends the opportunity's **content worth** with a **proximity cheapness**
- * term: `worth + (1 - worth) * cheapness * weight`. The proximity term is `1`
- * at the ship, falls linearly to `0` at `opportunisticRange`, and is scaled by
- * `opportunisticUTurnFactor` when the pickup is behind the ship's heading so a
- * passed pickup never earns a proximity bonus that would reverse the ship. The
- * result is then relaxed toward `1` by {@link diversionOpportunity} exactly as
+ * The route is the wrapped straight line from the ship to the engaged enemy
+ * (`routeEnemy`): a pickup on that line is cheap to take because the bot is
+ * already flying there. The factor is the product of two wrapped-delta terms:
+ *
+ * - **lateral** — `1` on the line, falling linearly to `0` at
+ *   `onRouteCorridorWidth` px of cross-track offset;
+ * - **along-route** — `0` behind the ship (projection ≤ 0), rising linearly
+ *   with along-route coverage of the ship→enemy segment, and falling from `1`
+ *   to `0` across `onRouteBeyondEnemyWindow` px beyond the enemy (so a pickup
+ *   well past the enemy earns nothing).
+ *
+ * Wrapped deltas mean a route across a torus seam is judged by the path the
+ * ship actually flies.
+ */
+export function onRouteAlignmentFactor(
+  player: BotWorldPoint,
+  target: BotWorldPoint,
+  routeEnemy: BotWorldPoint,
+  t: CompetentBotTunables,
+  wrap: WrapWorld,
+): number {
+  const ex = wrappedAxisDelta(player.x, routeEnemy.x, wrap.width);
+  const ey = wrappedAxisDelta(player.y, routeEnemy.y, wrap.height);
+  const routeLength = Math.hypot(ex, ey);
+  if (routeLength <= 1e-6) return 0;
+  const qx = wrappedAxisDelta(player.x, target.x, wrap.width);
+  const qy = wrappedAxisDelta(player.y, target.y, wrap.height);
+  const along = (qx * ex + qy * ey) / routeLength;
+  if (along <= 0) return 0;
+  const lateral = Math.abs(ex * qy - ey * qx) / routeLength;
+  const corridor = t.onRouteCorridorWidth;
+  const lateralFactor =
+    lateral <= 0 ? 1 : corridor > 0 ? clamp01(1 - lateral / corridor) : 0;
+  let alongFactor: number;
+  if (along <= routeLength) {
+    alongFactor = clamp01(along / routeLength);
+  } else {
+    const beyondWindow = t.onRouteBeyondEnemyWindow;
+    alongFactor =
+      beyondWindow > 0
+        ? clamp01(1 - (along - routeLength) / beyondWindow)
+        : 0;
+  }
+  return clamp01(lateralFactor * alongFactor);
+}
+
+/**
+ * The shared opportunistic diversion payoff in `[0, 1]`
+ * (AH-0MWXMI93200916Z7 · AC2; extended by AH-0MXLSW8A6009B3KE · AC1–AC4).
+ *
+ * It blends the opportunity's **content worth** with a **cheapness** term:
+ * `worth + (1 - worth) * cheapness * weight`. Cheapness is the larger of the
+ * proximity term (1 at the ship, falling to 0 at `opportunisticRange`) and the
+ * **on-route** alignment term (a pickup between the ship and the engaged enemy
+ * is on the way, so its cost is the detour from the route already being flown,
+ * not its isolation distance — `onRouteAlignmentFactor × onRouteDiversionWeight`).
+ * `onRouteDiversionWeight = 0` is the exact pre-change kill switch. Cheapness
+ * is then scaled by `opportunisticUTurnFactor` when the pickup lies behind the
+ * ship's heading, so neither term can reward a reversal for a passed pickup.
+ * The result is relaxed toward `1` by {@link diversionOpportunity} exactly as
  * before, so a thinning screen still hands more weight to collecting.
  *
  * The blend is monotone in distance for any fixed worth and independent of
- * content value in its proximity half, so an ordinary nearby pickup can clear
+ * content value in its cheapness half, so an ordinary nearby pickup can clear
  * `diversionThreshold` while the same pickup far away cannot, and a strong drop
- * (worth `1`) still out-earns a nearby ordinary one. `opportunisticProximityWeight
- * = 0` reproduces the pre-change content-value-only payoff.
+ * (worth `1`) still out-earns a nearby ordinary one.
  *
  * @param view — the goal view (player, world, snapshot).
  * @param t — competent tunables.
  * @param target — the opportunity's position, or `null` when there is none.
  * @param worth — the opportunity's content worth in `[0, 1]`.
+ * @param content — content registry for the engaged-enemy threat weights
+ *   (neutral default when omitted).
  */
 export function opportunisticDiversionPayoff(
   view: BotGoalView,
   t: CompetentBotTunables,
   target: BotWorldPoint | null,
   worth: number,
+  content?: BotContent,
+): number {
+  const routeEnemy =
+    t.onRouteDiversionWeight > 0 && target
+      ? engagedEnemyTarget(view, t, content)
+      : null;
+  return diversionPayoffOnRoute(view, t, target, worth, routeEnemy);
+}
+
+/**
+ * The payoff body with the route reference already resolved, so a caller
+ * scoring several candidates on one tick (the power-up drop scan) pays for a
+ * single pass over the enemy list (AH-0MXLSW8A6009B3KE · performance
+ * constraint).
+ */
+function diversionPayoffOnRoute(
+  view: BotGoalView,
+  t: CompetentBotTunables,
+  target: BotWorldPoint | null,
+  worth: number,
+  routeEnemy: BotWorldPoint | null,
 ): number {
   const player = view.world.player;
   if (!player || !target) return 0;
@@ -551,8 +660,13 @@ export function opportunisticDiversionPayoff(
   const forwardFactor = isBehindHeading(player, target, wrap)
     ? clamp01(t.opportunisticUTurnFactor)
     : 1;
+  const onRoute = routeEnemy
+    ? onRouteAlignmentFactor(player, target, routeEnemy, t, wrap) *
+      clamp01(t.onRouteDiversionWeight)
+    : 0;
   const cheapness =
-    proximity(distance, t.opportunisticRange) * forwardFactor;
+    Math.max(proximity(distance, t.opportunisticRange), onRoute) *
+    forwardFactor;
   const worthTerm = clamp01(worth);
   const proximityTerm =
     (1 - worthTerm) * cheapness * clamp01(t.opportunisticProximityWeight);
@@ -569,11 +683,14 @@ export function opportunisticDiversionPayoff(
  * stronger than a lone gold dot. That worth is then fed through the shared
  * {@link opportunisticDiversionPayoff}, so a **nearby** lone gold dot can earn
  * a diversion (it is cheap to take) while the same dot far away cannot, and a
- * red deposit still out-earns a nearby gold dot.
+ * red deposit still out-earns a nearby gold dot. A dot lying between the ship
+ * and the engaged enemy earns the on-route term too
+ * (AH-0MXLSW8A6009B3KE · AC1).
  */
 export function mineralDiversionPayoff(
   view: BotGoalView,
   t: CompetentBotTunables,
+  content?: BotContent,
 ): number {
   const player = view.world.player;
   if (!player) return 0;
@@ -587,7 +704,7 @@ export function mineralDiversionPayoff(
     }
   }
   const worth = clamp01(cluster / t.mineralDepositValue);
-  return opportunisticDiversionPayoff(view, t, nearest.point, worth);
+  return opportunisticDiversionPayoff(view, t, nearest.point, worth, content);
 }
 
 /**
@@ -930,12 +1047,18 @@ export function createCompetentGoals(
   const powerUpPayoff = (view: BotGoalView): number => {
     if (!view.world.player) return 0;
     if (bossStrongWeaponTargets(view.world).length > 0) return 1;
+    // Resolve the engaged-enemy route once per tick, not once per drop
+    // (AH-0MXLSW8A6009B3KE · performance constraint).
+    const routeEnemy =
+      t.onRouteDiversionWeight > 0
+        ? engagedEnemyTarget(view, t, content)
+        : null;
     let best = 0;
     for (const drop of view.world.drops) {
       if (drop.type === SECURE_LIFE_DROP_ID) continue;
       const value = content.resolveDrop(drop.type).value;
       const worth = clamp01((value - 1) / 0.5);
-      const payoff = opportunisticDiversionPayoff(view, t, drop, worth);
+      const payoff = diversionPayoffOnRoute(view, t, drop, worth, routeEnemy);
       if (payoff > best) best = payoff;
     }
     return best;
@@ -983,7 +1106,7 @@ export function createCompetentGoals(
       mineralValueWeight(t),
       {
         layer: 'secondary',
-        diversionPayoff: (view) => mineralDiversionPayoff(view, t),
+        diversionPayoff: (view) => mineralDiversionPayoff(view, t, content),
       },
     ),
     collectGoal(

@@ -19,6 +19,7 @@ import { createAimTargetMotion, createCompetentBehaviours, resolveAimTargetMotio
 import type { ContentTarget } from './goals';
 import type { BotHazardPoint } from '../worldModel';
 import { COMPETENT_GOAL_IDS, createCompetentGoals } from './goals';
+import { createCompetentBotBrain } from './index';
 import { COMPETENT_BOT_CONTENT } from './content';
 import { isIdleSteeringIntent as isIdleIntent } from '../../eval/activity';
 import { evaluateDirection } from './steering';
@@ -2008,5 +2009,42 @@ describe('engage behaviour — boss attack awareness (AH-0MX2HTNV3004IKEV)', () 
     });
     expect(intent).not.toBeNull();
     expect(intent!.dirX).toBeGreaterThan(0.9);
+  });
+});
+
+/**
+ * On-route diversion at the behaviour/commitment level
+ * (AH-0MXLSW8A6009B3KE · AC2/AC7): the bot is willing to move for a mineral
+ * lying between it and the enemy it is engaging even when the pickup is beyond
+ * `opportunisticRange`, while the same-distance off-route mineral does not
+ * pull it off the fight.
+ */
+describe('on-route diversion (AH-0MXLSW8A6009B3KE · AC7)', () => {
+  const SHIP = { x: 100, y: 100, vx: 0, vy: 0 };
+
+  /** Three scouts: route enemy at (500,100), 400 px east (inside the half-width). */
+  const screen = (mineralX: number, mineralY: number) =>
+    makeSnapshot({
+      player: SHIP,
+      enemies: [
+        enemy(500, 100, 'scout'),
+        enemy(520, 300, 'scout'),
+        enemy(560, 100, 'scout'),
+      ],
+      minerals: [mineral(mineralX, mineralY)],
+    });
+
+  it('diverts to an on-route mineral beyond opportunisticRange', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    // 300 px from the ship (opportunisticRange is 180), on the 400 px route.
+    brain.decide(screen(400, 100), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectMineral);
+  });
+
+  it('holds the enemy engagement for the same-distance mineral off the route', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    // Same 300 px distance from the ship, 150 px lateral to the route.
+    brain.decide(screen(359.8, 250), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
   });
 });
