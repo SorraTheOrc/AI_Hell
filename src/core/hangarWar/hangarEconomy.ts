@@ -67,6 +67,14 @@
  *   player-action only — the attract booth still buys the cheapest useful
  *   unlock (parent AH-0MWHW4ALS0039JFU, pure rule AH-0MWI5AAVO009UROY,
  *   off-by-one fix AH-0MWKV6F26008X1T3).
+ * - **Shared upgrade rule.** The fit verdict, next-level price derivation and
+ *   purchase application are the one shared parameterised flow in
+ *   `./upgradeShared` (parent AH-0MXNRPS0Y0062M4X) — the same flow the bot
+ *   upgrade path consumes. This module supplies only the hangar's parameters:
+ *   the `shared-curve` price source, its ownership/slot eligibility rules, the
+ *   `PermanentUpgradeLevels` snapshot adapter and its row presentation
+ *   vocabulary, so hangar and bot walk one decision flow with named
+ *   divergences and no duplicated rule bodies.
  * - **Upgrade sources.** A permanent level has **two** sources, never one:
  *   the run's own hold-full rewards **and** the hangar's buy-to-upgrade
  *   purchase, which a deployment grants through the shared permanent-grant

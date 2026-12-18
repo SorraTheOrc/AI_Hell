@@ -313,6 +313,23 @@ and `GymHexWar` keep rendering the same shipped model/renderer pairs as the
 game — the rows above are unchanged by the flag and no gym divergence is
 introduced.
 
+**Shared permanent-upgrade rule (AH-0MXNRPS0Y0062M4X) adds no gym divergence.**
+The fit verdict, next-level price derivation, purchase application and rendered
+upgrade row live once in the pure `src/core/hangarWar/upgradeShared.ts` module
+and are consumed by both the hangar player path
+(`src/core/hangarWar/hangarEconomy.ts`) and the bot upgrade path
+(`src/core/hangarWar/botUpgrade.ts`); the only differences are named
+parameters (price source, ownership rules, snapshot adapter and row
+presentation vocabulary). `GymHexWar`'s leave-bot upgrade parity reads the
+stored defender through the shipped capture cycle and the shared
+`defenderUpgradeBreakdown` reducer, and the read-only gym offers no
+`UPGRADE DEFENCES` action, so every gym that touches upgrade data runs the same
+shared code as the game — there is no gym-local upgrade rule to diverge from.
+The repo-wide duplicate-body guard
+(`src/scenes/core/CombatScene.equivalence.test.ts`) pins `upgradePrice`,
+`nextLevelPrice`, `evaluateUpgrade`, `applyUpgrade`, `upgradeRowKind` and
+`buildUpgradeRow` to that one shared module.
+
 ## Scripted-scene setup adoption (AH-0MVRMHYJR000Y9H8)
 
 Every gym scene consumes the shared scripted-scene `setup` seam, so any gym
