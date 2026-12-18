@@ -75,9 +75,9 @@ describe('power-up choice strategy', () => {
       expect([...CHOICE_POOL].sort()).toEqual([...catalogue].sort());
       // No duplicate ids: a repeat would double that item's draw weight.
       expect(new Set(CHOICE_POOL).size).toBe(CHOICE_POOL.length);
-      // 16 power-ups (17 − Extra Life) + 16 weapon drops (every weapon but
+      // 16 power-ups (17 − Extra Life) + 17 weapon drops (every weapon but
       // Reset).
-      expect(CHOICE_POOL).toHaveLength(32);
+      expect(CHOICE_POOL).toHaveLength(33);
       // The reset utility drop removes weapons rather than granting one.
       expect(CHOICE_POOL).not.toContain('reset');
       // Extra Life is deliberately reward-surface-only (field pickup stays).

@@ -2,7 +2,7 @@
  * Frozen Euclidean-ladder parity fixture (AH-0MW0Q1TQV009M8AO AC2).
  *
  * `src/data/weapon-levels-parity.json` is a **golden snapshot** of
- * `resolveWeaponPattern(weaponId, level)` for all 17 shipped weapons at every
+ * `resolveWeaponPattern(weaponId, level)` for all 18 shipped weapons at every
  * level `0..10`, taken from the **pre-migration in-code ladders**
  * (`CODE_WEAPON_EUCLIDEAN_LADDER_SPECS`) before the authored rungs moved into
  * `src/data/weapon-levels.json`.
@@ -39,7 +39,7 @@ const FROZEN: FrozenLadderParity = JSON.parse(
 ) as FrozenLadderParity;
 
 describe('frozen Euclidean ladder parity fixture (AH-0MW0Q1TQV009M8AO AC2)', () => {
-  it('covers all seventeen shipped weapons at levels 0–10', () => {
+  it('covers all eighteen shipped weapons at levels 0–10', () => {
     expect(FROZEN.levels).toStrictEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(Object.keys(FROZEN.weapons).sort()).toStrictEqual(
       [...WEAPON_IDS].sort(),

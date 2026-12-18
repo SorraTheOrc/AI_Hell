@@ -344,6 +344,33 @@
       "duration": 0.16
     }
   },
+  "depth_charge": {
+    "id": "depth_charge",
+    "name": "Depth Charge",
+    "description": "AOE: two small detonations at random points within range, each damaging enemies and clearing bullets in a small blast.",
+    "category": "area",
+    "offsets": [
+      0,
+      0
+    ],
+    "fireRateMs": 3000,
+    "bulletColor": 3377407,
+    "bulletShape": "warhead",
+    "bulletSize": 0.9,
+    "bulletLifetime": 1,
+    "aoe": {
+      "trigger": "onRandom",
+      "radius": 18,
+      "damagesEnemies": true,
+      "clearsEnemyBullets": true,
+      "projectileSpeed": 180
+    },
+    "muzzleFlash": {
+      "color": 3377407,
+      "radius": 8,
+      "duration": 0.14
+    }
+  },
   "rear_guard": {
     "id": "rear_guard",
     "name": "Rear Guard",

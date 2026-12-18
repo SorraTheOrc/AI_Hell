@@ -17,12 +17,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 162.11666666666667,
+            "seconds": 180.15,
             "captured": true,
             "minerals": 100,
             "hits": 0,
             "retries": 0,
-            "minutes": 2.7019444444444445,
+            "minutes": 3.0025,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -40,12 +40,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 141.11666666666667,
+            "seconds": 172.01666666666665,
             "captured": true,
-            "minerals": 107,
+            "minerals": 103,
             "hits": 0,
             "retries": 0,
-            "minutes": 2.3519444444444444,
+            "minutes": 2.866944444444444,
             "loadout": {
               "hullId": "hull-2",
               "lives": 4,
@@ -64,12 +64,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 131.81666666666666,
+            "seconds": 244.95,
             "captured": true,
-            "minerals": 148,
+            "minerals": 158,
             "hits": 0,
             "retries": 0,
-            "minutes": 2.1969444444444446,
+            "minutes": 4.0825,
             "loadout": {
               "hullId": "hull-2",
               "lives": 5,
@@ -178,17 +178,17 @@
             }
           }
         ],
-        "deploymentMinutes": 8.691944444444443,
+        "deploymentMinutes": 11.393055555555554,
         "betweenSortieMinutes": 12,
         "retryMinutes": 1.4411111111111112,
         "retakeMinutes": 0,
-        "totalMinutes": 22.133055555555558,
+        "totalMinutes": 24.83416666666667,
         "captured": 3,
         "losses": 3,
         "expectedRetakes": 0,
         "expectedLosses": 3,
         "exposedHexes": 0,
-        "salvageBanked": 355,
+        "salvageBanked": 361,
         "salvageForfeited": 3,
         "salvageCores": 3,
         "ringSecured": true
@@ -202,12 +202,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 247.9,
+            "seconds": 196.7,
             "captured": true,
-            "minerals": 110,
+            "minerals": 105,
             "hits": 0,
             "retries": 0,
-            "minutes": 4.131666666666667,
+            "minutes": 3.2783333333333333,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -225,197 +225,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 216.15,
+            "seconds": 211,
             "captured": true,
-            "minerals": 110,
+            "minerals": 114,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.6025,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 4,
-              "speedMultiplier": 0.85,
-              "weapons": [],
-              "modifiers": [],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-4",
-            "heldInRing": 2,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 262.68333333333334,
-            "captured": true,
-            "minerals": 140,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 4.378055555555556,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
-              "weapons": [],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-3",
-            "heldInRing": 3,
-            "baseAggression": 3,
-            "aggression": 4,
-            "level": 5,
-            "seconds": 11.933333333333334,
-            "captured": false,
-            "minerals": 0,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.3977777777777778,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-5",
-            "heldInRing": 3,
-            "baseAggression": 4,
-            "aggression": 5,
-            "level": 6,
-            "seconds": 26.616666666666667,
-            "captured": false,
-            "minerals": 2,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.8872222222222222,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-6",
-            "heldInRing": 3,
-            "baseAggression": 6,
-            "aggression": 7,
-            "level": 8,
-            "seconds": 26.616666666666667,
-            "captured": false,
-            "minerals": 1,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.8872222222222222,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          }
-        ],
-        "deploymentMinutes": 13.19833333333333,
-        "betweenSortieMinutes": 12,
-        "retryMinutes": 1.0861111111111112,
-        "retakeMinutes": 0,
-        "totalMinutes": 26.284444444444443,
-        "captured": 3,
-        "losses": 3,
-        "expectedRetakes": 0,
-        "expectedLosses": 3,
-        "exposedHexes": 0,
-        "salvageBanked": 360,
-        "salvageForfeited": 3,
-        "salvageCores": 3,
-        "ringSecured": true
-      },
-      {
-        "seed": 3,
-        "deployments": [
-          {
-            "hexId": "hex-r1-1",
-            "heldInRing": 0,
-            "baseAggression": 1,
-            "aggression": 1,
-            "level": 2,
-            "seconds": 253.61666666666667,
-            "captured": true,
-            "minerals": 109,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 4.226944444444444,
-            "loadout": {
-              "hullId": "hull-1",
-              "lives": 3,
-              "speedMultiplier": 1,
-              "weapons": [],
-              "modifiers": [],
-              "ownedHulls": [
-                "hull-1"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-2",
-            "heldInRing": 1,
-            "baseAggression": 1,
-            "aggression": 1,
-            "level": 2,
-            "seconds": 254.7,
-            "captured": true,
-            "minerals": 108,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 4.245,
+            "minutes": 3.5166666666666666,
             "loadout": {
               "hullId": "hull-2",
               "lives": 4,
@@ -436,7 +251,177 @@
             "level": 3,
             "seconds": 299.98333333333335,
             "captured": false,
-            "minerals": 124,
+            "minerals": 127,
+            "hits": 0,
+            "retries": 1,
+            "minutes": 9.999444444444444,
+            "loadout": {
+              "hullId": "hull-2",
+              "lives": 5,
+              "speedMultiplier": 0.85,
+              "weapons": [],
+              "modifiers": [
+                "hardened_plating"
+              ],
+              "ownedHulls": [
+                "hull-1",
+                "hull-2"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-3",
+            "heldInRing": 2,
+            "baseAggression": 3,
+            "aggression": 3,
+            "level": 4,
+            "seconds": 21.15,
+            "captured": false,
+            "minerals": 0,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 0.705,
+            "loadout": {
+              "hullId": "hull-2",
+              "lives": 5,
+              "speedMultiplier": 0.85,
+              "weapons": [],
+              "modifiers": [
+                "hardened_plating"
+              ],
+              "ownedHulls": [
+                "hull-1",
+                "hull-2"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-5",
+            "heldInRing": 2,
+            "baseAggression": 4,
+            "aggression": 4,
+            "level": 5,
+            "seconds": 10.05,
+            "captured": false,
+            "minerals": 0,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 0.335,
+            "loadout": {
+              "hullId": "hull-2",
+              "lives": 5,
+              "speedMultiplier": 0.85,
+              "weapons": [],
+              "modifiers": [
+                "hardened_plating"
+              ],
+              "ownedHulls": [
+                "hull-1",
+                "hull-2"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-6",
+            "heldInRing": 2,
+            "baseAggression": 6,
+            "aggression": 6,
+            "level": 7,
+            "seconds": 36.93333333333333,
+            "captured": false,
+            "minerals": 1,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 1.231111111111111,
+            "loadout": {
+              "hullId": "hull-2",
+              "lives": 5,
+              "speedMultiplier": 0.85,
+              "weapons": [],
+              "modifiers": [
+                "hardened_plating"
+              ],
+              "ownedHulls": [
+                "hull-1",
+                "hull-2"
+              ]
+            }
+          }
+        ],
+        "deploymentMinutes": 12.930277777777778,
+        "betweenSortieMinutes": 12,
+        "retryMinutes": 6.1352777777777785,
+        "retakeMinutes": 0,
+        "totalMinutes": 31.065555555555555,
+        "captured": 2,
+        "losses": 4,
+        "expectedRetakes": 0,
+        "expectedLosses": 4,
+        "exposedHexes": 0,
+        "salvageBanked": 219,
+        "salvageForfeited": 128,
+        "salvageCores": 2,
+        "ringSecured": true
+      },
+      {
+        "seed": 3,
+        "deployments": [
+          {
+            "hexId": "hex-r1-1",
+            "heldInRing": 0,
+            "baseAggression": 1,
+            "aggression": 1,
+            "level": 2,
+            "seconds": 265.2,
+            "captured": true,
+            "minerals": 110,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 4.42,
+            "loadout": {
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
+              "weapons": [],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-2",
+            "heldInRing": 1,
+            "baseAggression": 1,
+            "aggression": 1,
+            "level": 2,
+            "seconds": 246.23333333333332,
+            "captured": true,
+            "minerals": 113,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 4.103888888888888,
+            "loadout": {
+              "hullId": "hull-2",
+              "lives": 4,
+              "speedMultiplier": 0.85,
+              "weapons": [],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-2"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-4",
+            "heldInRing": 2,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 299.98333333333335,
+            "captured": false,
+            "minerals": 111,
             "hits": 0,
             "retries": 1,
             "minutes": 9.999444444444444,
@@ -533,18 +518,18 @@
             }
           }
         ],
-        "deploymentMinutes": 14.691944444444443,
+        "deploymentMinutes": 14.743888888888884,
         "betweenSortieMinutes": 12,
         "retryMinutes": 6.220000000000001,
         "retakeMinutes": 0,
-        "totalMinutes": 32.911944444444444,
+        "totalMinutes": 32.96388888888888,
         "captured": 2,
         "losses": 4,
         "expectedRetakes": 0,
         "expectedLosses": 4,
         "exposedHexes": 0,
-        "salvageBanked": 217,
-        "salvageForfeited": 128,
+        "salvageBanked": 223,
+        "salvageForfeited": 115,
         "salvageCores": 2,
         "ringSecured": true
       }
@@ -552,15 +537,15 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 27.109814814814815,
-        "min": 22.133055555555558,
-        "max": 32.911944444444444
+        "mean": 29.621203703703703,
+        "min": 24.83416666666667,
+        "max": 32.96388888888888
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 12.194074074074074,
-        "min": 8.691944444444443,
-        "max": 14.691944444444443
+        "mean": 13.022407407407405,
+        "min": 11.393055555555554,
+        "max": 14.743888888888884
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -570,8 +555,8 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 2.915740740740741,
-        "min": 1.0861111111111112,
+        "mean": 4.598796296296297,
+        "min": 1.4411111111111112,
         "max": 6.220000000000001
       },
       "retakeMinutes": {
@@ -588,31 +573,31 @@
       },
       "losses": {
         "count": 3,
-        "mean": 3.3333333333333335,
+        "mean": 3.6666666666666665,
         "min": 3,
         "max": 4
       },
       "expectedLosses": {
         "count": 3,
-        "mean": 3.3333333333333335,
+        "mean": 3.6666666666666665,
         "min": 3,
         "max": 4
       },
       "salvageBanked": {
         "count": 3,
-        "mean": 310.6666666666667,
-        "min": 217,
-        "max": 360
+        "mean": 267.6666666666667,
+        "min": 219,
+        "max": 361
       },
       "salvageCores": {
         "count": 3,
-        "mean": 2.6666666666666665,
+        "mean": 2.3333333333333335,
         "min": 2,
         "max": 3
       },
       "captured": {
         "count": 3,
-        "mean": 2.6666666666666665,
+        "mean": 2.3333333333333335,
         "min": 2,
         "max": 3
       },
@@ -626,7 +611,7 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 6,
-      "measuredMinutes": 27.109814814814815,
+      "measuredMinutes": 29.621203703703703,
       "withinWindow": false,
       "withinTolerance": true,
       "verdict": "within-tolerance"
@@ -929,12 +914,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 254.23333333333332,
+            "seconds": 174.38333333333333,
             "captured": true,
-            "minerals": 143,
+            "minerals": 155,
             "hits": 0,
             "retries": 0,
-            "minutes": 4.237222222222222,
+            "minutes": 2.906388888888889,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -973,12 +958,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 254.23333333333332,
+            "seconds": 174.38333333333333,
             "captured": true,
-            "minerals": 143,
+            "minerals": 155,
             "hits": 0,
             "retries": 0,
-            "minutes": 4.237222222222222,
+            "minutes": 2.906388888888889,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -1018,12 +1003,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 221.9,
+            "seconds": 193.5,
             "captured": true,
-            "minerals": 150,
+            "minerals": 141,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.6983333333333333,
+            "minutes": 3.225,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -1067,12 +1052,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 221.9,
+            "seconds": 193.5,
             "captured": true,
-            "minerals": 150,
+            "minerals": 141,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.6983333333333333,
+            "minutes": 3.225,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -1116,12 +1101,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 221.9,
+            "seconds": 193.5,
             "captured": true,
-            "minerals": 150,
+            "minerals": 141,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.6983333333333333,
+            "minutes": 3.225,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -1361,12 +1346,12 @@
             "baseAggression": 6,
             "aggression": 7,
             "level": 8,
-            "seconds": 164.5,
+            "seconds": 183.76666666666665,
             "captured": false,
-            "minerals": 34,
+            "minerals": 36,
             "hits": 5,
             "retries": 1,
-            "minutes": 5.483333333333333,
+            "minutes": 6.125555555555555,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -1454,18 +1439,18 @@
             }
           }
         ],
-        "deploymentMinutes": 28.79083333333333,
+        "deploymentMinutes": 25.030277777777776,
         "betweenSortieMinutes": 24,
-        "retryMinutes": 4.830277777777778,
+        "retryMinutes": 5.151388888888889,
         "retakeMinutes": 0,
-        "totalMinutes": 57.62111111111111,
+        "totalMinutes": 54.181666666666665,
         "captured": 6,
         "losses": 6,
         "expectedRetakes": 0,
         "expectedLosses": 6,
         "exposedHexes": 0,
-        "salvageBanked": 883,
-        "salvageForfeited": 36,
+        "salvageBanked": 880,
+        "salvageForfeited": 38,
         "salvageCores": 6,
         "ringSecured": true
       },
@@ -1518,12 +1503,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 211.75,
+            "seconds": 187.81666666666666,
             "captured": true,
-            "minerals": 169,
+            "minerals": 153,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.529166666666667,
+            "minutes": 3.1302777777777777,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -1562,12 +1547,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 211.75,
+            "seconds": 187.81666666666666,
             "captured": true,
-            "minerals": 169,
+            "minerals": 153,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.529166666666667,
+            "minutes": 3.1302777777777777,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -2043,17 +2028,17 @@
             }
           }
         ],
-        "deploymentMinutes": 27.711388888888894,
+        "deploymentMinutes": 26.913611111111116,
         "betweenSortieMinutes": 24,
         "retryMinutes": 5.341388888888889,
         "retakeMinutes": 0,
-        "totalMinutes": 57.05277777777778,
+        "totalMinutes": 56.255,
         "captured": 6,
         "losses": 6,
         "expectedRetakes": 0,
         "expectedLosses": 6,
         "exposedHexes": 0,
-        "salvageBanked": 922,
+        "salvageBanked": 890,
         "salvageForfeited": 8,
         "salvageCores": 6,
         "ringSecured": true
@@ -2067,12 +2052,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 270.65,
+            "seconds": 217.4,
             "captured": true,
-            "minerals": 145,
+            "minerals": 153,
             "hits": 0,
             "retries": 0,
-            "minutes": 4.510833333333333,
+            "minutes": 3.6233333333333335,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -2107,12 +2092,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 186,
+            "seconds": 214.6,
             "captured": true,
-            "minerals": 161,
+            "minerals": 152,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.1,
+            "minutes": 3.5766666666666667,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -2151,12 +2136,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 186,
+            "seconds": 214.6,
             "captured": true,
-            "minerals": 161,
+            "minerals": 152,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.1,
+            "minutes": 3.5766666666666667,
             "loadout": {
               "hullId": "hull-4",
               "lives": 5,
@@ -2632,17 +2617,17 @@
             }
           }
         ],
-        "deploymentMinutes": 26.216666666666665,
+        "deploymentMinutes": 26.282500000000002,
         "betweenSortieMinutes": 24,
         "retryMinutes": 5.925833333333333,
         "retakeMinutes": 0,
-        "totalMinutes": 56.1425,
+        "totalMinutes": 56.20833333333333,
         "captured": 6,
         "losses": 6,
         "expectedRetakes": 0,
         "expectedLosses": 6,
         "exposedHexes": 0,
-        "salvageBanked": 941,
+        "salvageBanked": 931,
         "salvageForfeited": 35,
         "salvageCores": 6,
         "ringSecured": true
@@ -2651,15 +2636,15 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 56.93879629629629,
-        "min": 56.1425,
-        "max": 57.62111111111111
+        "mean": 55.548333333333325,
+        "min": 54.181666666666665,
+        "max": 56.255
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 27.572962962962965,
-        "min": 26.216666666666665,
-        "max": 28.79083333333333
+        "mean": 26.075462962962963,
+        "min": 25.030277777777776,
+        "max": 26.913611111111116
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -2669,8 +2654,8 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 5.365833333333334,
-        "min": 4.830277777777778,
+        "mean": 5.47287037037037,
+        "min": 5.151388888888889,
         "max": 5.925833333333333
       },
       "retakeMinutes": {
@@ -2699,9 +2684,9 @@
       },
       "salvageBanked": {
         "count": 3,
-        "mean": 915.3333333333334,
-        "min": 883,
-        "max": 941
+        "mean": 900.3333333333334,
+        "min": 880,
+        "max": 931
       },
       "salvageCores": {
         "count": 3,
@@ -2725,7 +2710,7 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 12,
-      "measuredMinutes": 56.93879629629629,
+      "measuredMinutes": 55.548333333333325,
       "withinWindow": false,
       "withinTolerance": true,
       "verdict": "within-tolerance"

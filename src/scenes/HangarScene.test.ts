@@ -211,6 +211,7 @@ describe('hangar screen model (pure)', () => {
       'mortar',
       'arc',
       'quake',
+      'depth_charge',
       'rear_guard',
       'broadside',
       'railgun',
@@ -1396,14 +1397,14 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
     } as KeyboardEvent);
   }
 
-  it('fits the 27-row tree into a scrolling window above the fixed block', async () => {
+  it('fits the 28-row tree into a scrolling window above the fixed block', async () => {
     const payload = fullRosterPayload();
     const catalogue = fullRosterCatalogue();
     const model = buildHangarScreenModel(payload, catalogue, {
       targetHexId: 'hex-r1-6',
     });
 
-    expect(model.unlockRows).toHaveLength(27);
+    expect(model.unlockRows).toHaveLength(28);
     // The **unscrolled** geometry overflows — that is why the tree scrolls —
     // but the visible window, its pointer cue and the right column stay clear
     // of the fixed block.
@@ -1444,7 +1445,7 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
         HANGAR_BUILDOUT_ROW_Y,
       );
 
-      // Pointer clicks page the window to the end (two pages at 27 rows),
+      // Pointer clicks page the window to the end (two pages at 28 rows),
       // revealing the last row; the final page clamps to the maximum.
       expect(view.scrollControls.up.visible).toBe(false);
       expect(view.scrollControls.down.visible).toBe(true);
@@ -1470,7 +1471,7 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
       expect(view.scrollControls.up.visible).toBe(true);
       expect(view.scrollControls.down.visible).toBe(false);
 
-      // Scrolling back returns to the first row (no row is stranded). At 27
+      // Scrolling back returns to the first row (no row is stranded). At 28
       // rows the end offset is not a whole number of pages, so page up until
       // the window is at the top.
       let ups = 0;
@@ -1488,7 +1489,7 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
   it('keeps every keyboard-focused unlock row inside the visible window', async () => {
     const scene = await bootWithRoster();
     const model = scene.getModel();
-    expect(model.unlockRows).toHaveLength(27);
+    expect(model.unlockRows).toHaveLength(28);
 
     const actionable = model.unlockRows.filter((row) => row.actionable);
     // More actionable rows than one page, so focus must actually scroll.
@@ -1570,6 +1571,7 @@ describe('hangar right column scrolling (AH-0MWWRQ8PX0088NQR)', () => {
     'mortar',
     'arc',
     'quake',
+    'depth_charge',
     'rear_guard',
     'broadside',
     'railgun',
@@ -2100,6 +2102,7 @@ describe('HangarScene', () => {
       'buy:mortar',
       'buy:arc',
       'buy:quake',
+      'buy:depth_charge',
       'buy:rear_guard',
       'buy:broadside',
       'buy:railgun',

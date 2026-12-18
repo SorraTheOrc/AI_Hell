@@ -3,7 +3,7 @@
 # live in weapon-patterns.csv. Fire rate is derived from `subdivisions`, never stored.
 #
 # Columns:
-#   id                    — Weapon id (one of the 17 catalogue ids). Required.
+#   id                    — Weapon id (one of the 18 catalogue ids). Required.
 #   name                  — Display name. Required.
 #   description           — One-line player-facing effect description. Required.
 #   category              — Weapon family: rapid | long | area | exempt. Required.
@@ -57,6 +57,7 @@ nova,Nova,AOE: an expanding ring around the ship damages every enemy and clears 
 mortar,Mortar,"AOE: detonates at a random point within range, damaging enemies and clearing bullets in a blast.",area,0.5,0xff6600,shell,1.1,1,,,,,,,,,,,onRandom,27,true,true,,,180,,,,0xff6600,9,0.16,,,,
 arc,Arc,"AOE: a chaining bolt strikes the nearest enemy and arcs to nearby targets, clearing bullets along the path.",area,1,0xcc66ff,bolt,0.9,0.25,,,,,,,,,,,onFire,46,true,true,,2,,,,,0xcc66ff,10,0.16,0xcc66ff,9,0.16,playArcImpactSound
 quake,Quake,AOE: an expanding ground-wave ring around the ship damages every enemy and clears bullets within its larger radius.,area,0.25,0xddaa55,pulse-ring,1.3,0.25,,,,,,,,,,,onFire,40,true,true,,,,,,,0xddaa55,11,0.16,,,,
+depth_charge,Depth Charge,"AOE: two small detonations at random points within range, each damaging enemies and clearing bullets in a small blast.",area,0.25,0x3388ff,warhead,0.9,1,,,,,,,,,,,onRandom,18,true,true,,,180,,,,0x3388ff,8,0.14,,,,
 rear_guard,Rear Guard,Adds a backward shot that covers the ship’s tail.,exempt,1,0xff5599,pellet,0.9,0.75,,0xffd0e0,,1.6,,,,,,,,,,,,,,,,,0xff5599,6,0.11,0xff5599,8,0.13,playRearGuardImpactSound
 broadside,Broadside,Adds two shots perpendicular to the heading (left and right).,exempt,0.25,0x44ffdd,dart,0.9,0.8,2.4,,1.4,1.4,,,,,,,,,,,,,,,,,0x44ffdd,9,0.12,0x44ffdd,8,0.12,playBroadsideImpactSound
 railgun,Railgun,"Adds a slow, long-range tracer that pierces a line once it is upgraded.",long,0.25,0x66aaff,tracer,1.15,1.4,8,0xe0f0ff,2.2,4.5,,1,,,,,,,,,,,,,,,0x66aaff,10,0.14,0x66aaff,10,0.16,playRailgunImpactSound

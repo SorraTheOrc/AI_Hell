@@ -808,10 +808,10 @@ describe('enlarged fleet — six-slot cap survives full ownership', () => {
     const { selectAutoLoadout } = await autoLoadout();
     const weapons = everyCatalogueWeapon();
     // The full sellable ladder: every non-excluded shipped weapon.
-    expect(weapons.map((entry) => entry.id)).toHaveLength(16);
+    expect(weapons.map((entry) => entry.id)).toHaveLength(17);
 
     // The whole catalogue is owned and no power-ups are: an ownership-blind
-    // selector could present sixteen weapons across six slots.
+    // selector could present seventeen weapons across six slots.
     const suggestion = selectAutoLoadout(
       payloadOf({ weapons: weapons.map((entry) => entry.id) }),
       null,

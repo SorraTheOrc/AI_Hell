@@ -152,7 +152,7 @@ export type SweepArchetypeKey = (typeof SWEEP_ARCHETYPE_KEYS)[number];
  *
  * - `projectile` — conventional projectile (`spread`, `dual`, `rapid`);
  * - `beam` — beam/hitscan (`wave_laser`);
- * - `area` — area-of-effect (`nova`, `mortar`, `arc`, `quake`);
+ * - `area` — area-of-effect (`nova`, `mortar`, `arc`, `quake`, `depth_charge`);
  * - `exotic` — exotic/positional (everything else, incl. `ricochet`,
  *   `cluster`, `options`, `rear_guard`, `broadside`, `railgun`,
  *   `shard_swarm`, `heavy_slug`).
@@ -194,7 +194,7 @@ export const SWEEP_WEAPON_CATEGORIES: Record<
 > = {
   projectile: ['spread', 'dual', 'rapid'],
   beam: ['wave_laser'],
-  area: ['nova', 'mortar', 'arc', 'quake'],
+  area: ['nova', 'mortar', 'arc', 'quake', 'depth_charge'],
   exotic: [
     'ricochet',
     'cluster',

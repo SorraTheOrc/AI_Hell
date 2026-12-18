@@ -599,9 +599,9 @@ describe('hangar catalogue — derived weapon coverage (parent AC2)', () => {
     }
   });
 
-  it('honours the 17-CSV-weapon minus exclusion count rule', () => {
+  it('honours the 18-CSV-weapon minus exclusion count rule', () => {
     const csvIds = csvWeaponIds();
-    expect(csvIds, 'src/data/weapons.csv rows').toHaveLength(17);
+    expect(csvIds, 'src/data/weapons.csv rows').toHaveLength(18);
 
     const excluded = excludedWeaponIds();
     const itemised = HANGAR_CATALOGUE.filter((entry) => entry.kind === 'weapon');
@@ -691,13 +691,14 @@ describe('hangar catalogue — derived weapon coverage (parent AC2)', () => {
 describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
   it('is authored data carrying every sellable weapon — the four anchors plus the eleven-row ladder', () => {
     const economy = weaponUnlockEconomy();
-    // Sorted so the pin is order-insensitive but exhaustive: 17 `weapons.csv`
-    // rows − the `cannon` exclusion = 16 sellable weapons
+    // Sorted so the pin is order-insensitive but exhaustive: 18 `weapons.csv`
+    // rows − the `cannon` exclusion = 17 sellable weapons
     // (AH-0MWWMIKCA0068VOT).
     expect(Object.keys(economy).sort()).toEqual([
       'arc',
       'broadside',
       'cluster',
+      'depth_charge',
       'dual',
       'heavy_slug',
       'mortar',
@@ -747,6 +748,8 @@ describe('hangar catalogue — WEAPON_UNLOCK_ECONOMY (parent AC3)', () => {
       'nova',
       'mortar',
       'arc',
+      'quake',
+      'depth_charge',
       'rear_guard',
       'broadside',
       'railgun',

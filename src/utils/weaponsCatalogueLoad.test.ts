@@ -92,7 +92,7 @@ describe('committed weapon-catalogue seed', () => {
       './weapons'
     );
 
-    expect(WEAPON_IDS).toHaveLength(17);
+    expect(WEAPON_IDS).toHaveLength(18);
     expect([...WEAPON_IDS]).toStrictEqual(Object.keys(DEFAULT_WEAPON_CATALOGUE));
     expect(new Set(WEAPON_IDS).size).toBe(WEAPON_IDS.length);
     expect(() => getWeaponById('not_a_weapon' as WeaponId)).toThrow(
@@ -354,7 +354,7 @@ describe('runtime invariant guard on the built catalogue (AC2/AC3/AC4/AC6)', () 
     expect(mocked.WEAPON_CATALOGUE_LOAD_REPORT.errors.join('\n')).toContain(
       'Unknown column "glow"',
     );
-    expect(Object.keys(mocked.WEAPON_CATALOGUE)).toHaveLength(17);
+    expect(Object.keys(mocked.WEAPON_CATALOGUE)).toHaveLength(18);
     expect(mocked.WEAPON_CATALOGUE.cannon).toStrictEqual(
       mocked.DEFAULT_WEAPON_CATALOGUE.cannon,
     );

@@ -47,12 +47,13 @@ import {
   playWeaponImpactCue,
   playNovaImpactSound,
   playQuakeImpactSound,
+  playDepthChargeImpactSound,
 } from '../../audio/effects';
 import { Boss } from '../../entities/Boss';
 import { Player } from '../../entities/Player';
 import type { PlayerBullet } from '../../entities/PlayerBullet';
 import { resolveBulletVsBulletImpact, spawnBulletImpact } from '../../vfx/bulletImpact';
-import { spawnMortarBurst, spawnNovaRing, spawnQuakeRing, spawnArcChain, type ArcChainPoint } from '../../vfx/aoeEffect';
+import { spawnMortarBurst, spawnNovaRing, spawnQuakeRing, spawnDepthChargeBurst, spawnArcChain, type ArcChainPoint } from '../../vfx/aoeEffect';
 import { spawnMiningLaserBeam } from '../../vfx/miningLaserBeam';
 import { spawnOrbitalStrike } from '../../vfx/orbitalStrike';
 import { selectOrbitalStrikeTarget } from './strikeTargeting';
@@ -1408,6 +1409,18 @@ export abstract class CombatScene<
       // sound the identical Mortar connect (AH-0MV822C250051OVN).
       playMortarImpactSound();
       playMortarDetonationSound();
+    } else if (def.id === 'depth_charge' && def.aoe) {
+      // Depth Charge (F4, parent AH-0MXEIDMD40018VSV): each of the pair's
+      // detonations draws its small pressure-ring burst and plays the baked
+      // low impact cue through the shared onRandom seam, so the game and
+      // every gym resolve the pair through identical core code. Graphics are
+      // culled off-screen, but the cue always plays (mirroring Mortar).
+      if (this.isPointInPlayBounds(x, y)) {
+        spawnDepthChargeBurst(this, x, y, def.aoe.radius, {
+          registry: this.aoeEffects,
+        });
+      }
+      playDepthChargeImpactSound();
     }
   }
 

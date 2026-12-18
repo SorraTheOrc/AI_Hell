@@ -1949,6 +1949,7 @@ describe('CombatScene — beat-grid bullet spawns (AH-0MUAYB8EH005RJ8B)', () => 
       mortar: [],
       arc: [],
       quake: [],
+      depth_charge: [],
       rear_guard: [],
       broadside: [],
       railgun: [],

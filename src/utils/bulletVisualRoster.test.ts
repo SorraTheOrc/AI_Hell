@@ -40,6 +40,7 @@ const CATALOGUE_WEAPON_IDS: readonly WeaponId[] = [
   'mortar',
   'arc',
   'quake',
+  'depth_charge',
   'rear_guard',
   'broadside',
   'railgun',
@@ -78,7 +79,7 @@ function enemySignature(
 }
 
 describe('player weapon roster — every weapon is visually unique in flight (AC1)', () => {
-  it('resolves a distinct visual signature for each of the 17 catalogue weapons', () => {
+  it('resolves a distinct visual signature for each of the 18 catalogue weapons', () => {
     const signatures = new Set(
       CATALOGUE_WEAPON_IDS.map((id) =>
         playerSignature(resolvePlayerBulletVisual(WEAPON_CATALOGUE[id])),

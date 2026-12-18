@@ -129,6 +129,8 @@ game-specific recipe/stack, `retired` = removed in the migration.
 | `playArcImpactSound` | Sharp electric crack — saw 2400→900→220 Hz + fast HP noise zipper, ~0.14 s | Player Arc bolt connects / chains | shared AOE chain seam in `CombatScene` (AH-0MV822CE7004MQ14) | new | `aihell-arc-impact` |
 | `playQuakeFireSound` | Low bass-drum ground thump — sine 95→42 Hz + 180 Hz LP noise shudder, ~0.34 s | Player Quake fire (expanding ground-wave ring) | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` (via `playWeaponFireSound`, incl. the hold-full metronome) | new | `aihell-quake-fire` |
 | `playQuakeImpactSound` | Low ground-wave thud with debris rumble — sine 110→48 Hz + 260 Hz LP noise rumble, ~0.18 s | Player Quake ring connect | shared onFire AOE VFX seam in `CombatScene` (F3, AH-0MXF0K0ND0049VAG) | new | `aihell-quake-impact` |
+| `playDepthChargeFireSound` | Low bass-drum double thump — sine 82→38 Hz + 160 Hz LP deep-water shudder, ~0.32 s | Player Depth Charge fire (onRandom pair of detonations) | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` (via `playWeaponFireSound`, incl. the hold-full metronome) | new | `aihell-depth-charge-fire` |
+| `playDepthChargeImpactSound` | Low pressure thud with deep-water rumble — sine 96→44 Hz + 220 Hz LP noise rumble, ~0.17 s | Player Depth Charge detonation connect (each of the pair) | shared onRandom AOE detonation seam in `CombatScene` (F4, AH-0MXF0K194003R5CD) | new | `aihell-depth-charge-impact` |
 | `playRailgunFireSound` | Heavy electromagnetic discharge — deep saw slam 220→90→55 Hz + fast square snap 1800→900 Hz + HP noise crack, ~0.2 s | Player Railgun fire (once per four beats) | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` (via `playWeaponFireSound`, incl. the hold-full metronome) | new | `aihell-railgun-fire` |
 | `playRailgunImpactSound` | Short metallic crack with a brief ring — saw 1400→500→240 Hz + 1760 Hz sine ring + HP noise tick, ~0.14 s | Player Railgun tracer connects (each pierced enemy) | shared impact seam in `CombatScene` (AH-0MVMIGVCE004VSNA) | new | `aihell-railgun-impact` |
 | `playShardSwarmFireSound` | Tight multi-shard *chk* burst — three HP noise ticks at 0 / 0.03 / 0.06 s + glassy triangle 2600→1700 Hz + brittle square 3400→2200 Hz edge, ~0.15 s | Player Shard Swarm fire (five-shard fan) | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` (via `playWeaponFireSound`, incl. the hold-full metronome) | new | `aihell-shard-swarm-fire` |
@@ -330,7 +332,7 @@ as part of `npm run build-audio:verify` (AC5).
 
 ## New recipes to author (input to AH-0MUTYV8480019Z51)
 
-Seed block **32100–32299** is reserved for game-specific recipes to keep them
+Seed block **32100–32399** is reserved for game-specific recipes to keep them
 clear of ToneForge's existing card/impact seeds. (The block was originally
 declared as `32100–32199`; live game seeds now run to **32294** — the hex
 matchup effective/resisted impact pair, after the mineral pickup chime, the net-new
@@ -386,6 +388,8 @@ AH-0MVCRR203005HKVZ)** the multi-seed jitter ranges were re-derived as
 | `aihell-arc-impact` | `playArcImpactSound` | Sharp electric crack 2400→900→220 Hz + fast HP noise zipper | 32275 |
 | `aihell-quake-fire` | `playQuakeFireSound` | Low bass-drum ground thump 95→42 Hz + 180 Hz LP noise shudder, ~0.34 s (F3, AH-0MXF0K0ND0049VAG) | 32297 |
 | `aihell-quake-impact` | `playQuakeImpactSound` | Low ground-wave thud 110→48 Hz + 260 Hz LP noise rumble, ~0.18 s (F3, AH-0MXF0K0ND0049VAG) | 32298 |
+| `aihell-depth-charge-fire` | `playDepthChargeFireSound` | Low bass-drum double thump 82→38 Hz + 160 Hz LP deep-water shudder, ~0.32 s (F4, AH-0MXF0K194003R5CD) | 32299 |
+| `aihell-depth-charge-impact` | `playDepthChargeImpactSound` | Low pressure thud 96→44 Hz + 220 Hz LP deep-water rumble, ~0.17 s (F4, AH-0MXF0K194003R5CD) | 32300 |
 | `aihell-railgun-fire` | `playRailgunFireSound` | Heavy electromagnetic discharge — deep saw slam 220→90→55 Hz + square snap 1800→900 Hz + HP noise crack, ~0.2 s (AH-0MVMIGVCE004VSNA) | 32277 |
 | `aihell-railgun-impact` | `playRailgunImpactSound` | Short metallic crack 1400→500→240 Hz + 1760 Hz sine ring + HP noise tick, ~0.14 s (AH-0MVMIGVCE004VSNA) | 32278 |
 | `aihell-shard-swarm-fire` | `playShardSwarmFireSound` | Tight multi-shard *chk* burst — three HP noise ticks 0 / 0.03 / 0.06 s + glassy triangle 2600→1700 Hz + brittle square 3400→2200 Hz edge, ~0.15 s (AH-0MVV0WMTE0007NGS) | 32279 |

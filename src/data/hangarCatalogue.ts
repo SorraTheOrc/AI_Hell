@@ -737,6 +737,9 @@ export const WEAPON_UNLOCK_ECONOMY: Readonly<
   // ring-2 tier between nova and arc in weight, so every sellable weapon has
   // a purchase path and the priciest weapon stays below the hull-3 anchor.
   quake: { price: { minerals: 245, cores: 2 }, minRing: 2 },
+  // Depth Charge (F4, parent AH-0MXEIDMD40018VSV): the second new area
+  // weapon joins the ring-2 tier beside Quake.
+  depth_charge: { price: { minerals: 255, cores: 2 }, minRing: 2 },
 };
 
 /**

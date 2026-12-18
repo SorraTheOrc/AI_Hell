@@ -14,11 +14,729 @@
         "deployments": 18,
         "captured": 9,
         "captureRate": 0.5,
-        "mineralsPerDeployment": 60,
+        "mineralsPerDeployment": 55.888888888888886,
         "coresPerDeployment": 0.5,
-        "mineralsPerCapturedDeployment": 120,
+        "mineralsPerCapturedDeployment": 111.77777777777777,
         "coresPerCapturedDeployment": 1,
-        "mineralEquivalentPerDeployment": 110
+        "mineralEquivalentPerDeployment": 105.88888888888889
+      },
+      "unlockPace": [
+        {
+          "id": "hull-2",
+          "name": "Bulwark Hull",
+          "kind": "hull",
+          "price": {
+            "minerals": 220,
+            "cores": 3
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 6,
+          "deploymentsToAfford": 6
+        },
+        {
+          "id": "hull-3",
+          "name": "Juggernaut Hull",
+          "kind": "hull",
+          "price": {
+            "minerals": 320,
+            "cores": 4
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 6,
+          "coreBoundDeployments": 8,
+          "deploymentsToAfford": 8
+        },
+        {
+          "id": "hardened_plating",
+          "name": "Hardened Plating",
+          "kind": "modifier",
+          "price": {
+            "minerals": 80,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 2,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 2
+        },
+        {
+          "id": "anti_maw_plating",
+          "name": "Anti-Maw Plating",
+          "kind": "modifier",
+          "price": {
+            "minerals": 110,
+            "cores": 2
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 2,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "bomb",
+          "name": "Bomb Rack",
+          "kind": "power-up",
+          "price": {
+            "minerals": 130,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 3,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 3
+        },
+        {
+          "id": "magnet",
+          "name": "Salvage Magnet",
+          "kind": "power-up",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "spread",
+          "name": "Spread",
+          "kind": "weapon",
+          "price": {
+            "minerals": 100,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 2,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 2
+        },
+        {
+          "id": "dual",
+          "name": "Dual",
+          "kind": "weapon",
+          "price": {
+            "minerals": 100,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 2,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 2
+        },
+        {
+          "id": "rapid",
+          "name": "Rapid",
+          "kind": "weapon",
+          "price": {
+            "minerals": 110,
+            "cores": 2
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 2,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "wave_laser",
+          "name": "Wave Laser",
+          "kind": "weapon",
+          "price": {
+            "minerals": 120,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 3,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 3
+        },
+        {
+          "id": "ricochet",
+          "name": "Ricochet",
+          "kind": "weapon",
+          "price": {
+            "minerals": 90,
+            "cores": 2
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 2,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "cluster",
+          "name": "Cluster Missile",
+          "kind": "weapon",
+          "price": {
+            "minerals": 160,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 3,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 3
+        },
+        {
+          "id": "options",
+          "name": "Options",
+          "kind": "weapon",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "nova",
+          "name": "Nova",
+          "kind": "weapon",
+          "price": {
+            "minerals": 240,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 5
+        },
+        {
+          "id": "mortar",
+          "name": "Mortar",
+          "kind": "weapon",
+          "price": {
+            "minerals": 220,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "arc",
+          "name": "Arc",
+          "kind": "weapon",
+          "price": {
+            "minerals": 250,
+            "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 6,
+          "deploymentsToAfford": 6
+        },
+        {
+          "id": "quake",
+          "name": "Quake",
+          "kind": "weapon",
+          "price": {
+            "minerals": 245,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 5
+        },
+        {
+          "id": "depth_charge",
+          "name": "Depth Charge",
+          "kind": "weapon",
+          "price": {
+            "minerals": 255,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 5
+        },
+        {
+          "id": "rear_guard",
+          "name": "Rear Guard",
+          "kind": "weapon",
+          "price": {
+            "minerals": 130,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 3,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 3
+        },
+        {
+          "id": "broadside",
+          "name": "Broadside",
+          "kind": "weapon",
+          "price": {
+            "minerals": 210,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "railgun",
+          "name": "Railgun",
+          "kind": "weapon",
+          "price": {
+            "minerals": 230,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 5
+        },
+        {
+          "id": "shard_swarm",
+          "name": "Shard Swarm",
+          "kind": "weapon",
+          "price": {
+            "minerals": 140,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 3,
+          "coreBoundDeployments": 2,
+          "deploymentsToAfford": 3
+        },
+        {
+          "id": "heavy_slug",
+          "name": "Heavy Slug",
+          "kind": "weapon",
+          "price": {
+            "minerals": 150,
+            "cores": 2
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": 3,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "chain_ricochet",
+          "name": "Chain Ricochet",
+          "kind": "evolution",
+          "price": {
+            "minerals": 260,
+            "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 6,
+          "deploymentsToAfford": 6
+        },
+        {
+          "id": "cluster_barrage",
+          "name": "Cluster Barrage",
+          "kind": "evolution",
+          "price": {
+            "minerals": 240,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 5
+        },
+        {
+          "id": "fan_escort",
+          "name": "Fan Escort",
+          "kind": "evolution",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        }
+      ]
+    },
+    {
+      "ringIndex": 1,
+      "strategy": "rush",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "income": {
+        "deployments": 3,
+        "captured": 0,
+        "captureRate": 0,
+        "mineralsPerDeployment": 0,
+        "coresPerDeployment": 0,
+        "mineralsPerCapturedDeployment": 0,
+        "coresPerCapturedDeployment": 1,
+        "mineralEquivalentPerDeployment": 0
+      },
+      "unlockPace": [
+        {
+          "id": "hull-2",
+          "name": "Bulwark Hull",
+          "kind": "hull",
+          "price": {
+            "minerals": 220,
+            "cores": 3
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "hull-3",
+          "name": "Juggernaut Hull",
+          "kind": "hull",
+          "price": {
+            "minerals": 320,
+            "cores": 4
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "hardened_plating",
+          "name": "Hardened Plating",
+          "kind": "modifier",
+          "price": {
+            "minerals": 80,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "anti_maw_plating",
+          "name": "Anti-Maw Plating",
+          "kind": "modifier",
+          "price": {
+            "minerals": 110,
+            "cores": 2
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "bomb",
+          "name": "Bomb Rack",
+          "kind": "power-up",
+          "price": {
+            "minerals": 130,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "magnet",
+          "name": "Salvage Magnet",
+          "kind": "power-up",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "spread",
+          "name": "Spread",
+          "kind": "weapon",
+          "price": {
+            "minerals": 100,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "dual",
+          "name": "Dual",
+          "kind": "weapon",
+          "price": {
+            "minerals": 100,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "rapid",
+          "name": "Rapid",
+          "kind": "weapon",
+          "price": {
+            "minerals": 110,
+            "cores": 2
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "wave_laser",
+          "name": "Wave Laser",
+          "kind": "weapon",
+          "price": {
+            "minerals": 120,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "ricochet",
+          "name": "Ricochet",
+          "kind": "weapon",
+          "price": {
+            "minerals": 90,
+            "cores": 2
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "cluster",
+          "name": "Cluster Missile",
+          "kind": "weapon",
+          "price": {
+            "minerals": 160,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "options",
+          "name": "Options",
+          "kind": "weapon",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "nova",
+          "name": "Nova",
+          "kind": "weapon",
+          "price": {
+            "minerals": 240,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "mortar",
+          "name": "Mortar",
+          "kind": "weapon",
+          "price": {
+            "minerals": 220,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "arc",
+          "name": "Arc",
+          "kind": "weapon",
+          "price": {
+            "minerals": 250,
+            "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "quake",
+          "name": "Quake",
+          "kind": "weapon",
+          "price": {
+            "minerals": 245,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "depth_charge",
+          "name": "Depth Charge",
+          "kind": "weapon",
+          "price": {
+            "minerals": 255,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "rear_guard",
+          "name": "Rear Guard",
+          "kind": "weapon",
+          "price": {
+            "minerals": 130,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "broadside",
+          "name": "Broadside",
+          "kind": "weapon",
+          "price": {
+            "minerals": 210,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "railgun",
+          "name": "Railgun",
+          "kind": "weapon",
+          "price": {
+            "minerals": 230,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "shard_swarm",
+          "name": "Shard Swarm",
+          "kind": "weapon",
+          "price": {
+            "minerals": 140,
+            "cores": 1
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "heavy_slug",
+          "name": "Heavy Slug",
+          "kind": "weapon",
+          "price": {
+            "minerals": 150,
+            "cores": 2
+          },
+          "minRing": 1,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "chain_ricochet",
+          "name": "Chain Ricochet",
+          "kind": "evolution",
+          "price": {
+            "minerals": 260,
+            "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "cluster_barrage",
+          "name": "Cluster Barrage",
+          "kind": "evolution",
+          "price": {
+            "minerals": 240,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "fan_escort",
+          "name": "Fan Escort",
+          "kind": "evolution",
+          "price": {
+            "minerals": 200,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        }
+      ]
+    },
+    {
+      "ringIndex": 2,
+      "strategy": "grind",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "income": {
+        "deployments": 36,
+        "captured": 18,
+        "captureRate": 0.5,
+        "mineralsPerDeployment": 63.77777777777778,
+        "coresPerDeployment": 0.5,
+        "mineralsPerCapturedDeployment": 127.55555555555556,
+        "coresPerCapturedDeployment": 1,
+        "mineralEquivalentPerDeployment": 113.77777777777777
       },
       "unlockPace": [
         {
@@ -225,698 +943,6 @@
             "cores": 3
           },
           "minRing": 2,
-          "mineralBoundDeployments": 5,
-          "coreBoundDeployments": 6,
-          "deploymentsToAfford": 6
-        },
-        {
-          "id": "quake",
-          "name": "Quake",
-          "kind": "weapon",
-          "price": {
-            "minerals": 245,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 5,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 5
-        },
-        {
-          "id": "rear_guard",
-          "name": "Rear Guard",
-          "kind": "weapon",
-          "price": {
-            "minerals": 130,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 3,
-          "coreBoundDeployments": 2,
-          "deploymentsToAfford": 3
-        },
-        {
-          "id": "broadside",
-          "name": "Broadside",
-          "kind": "weapon",
-          "price": {
-            "minerals": 210,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "railgun",
-          "name": "Railgun",
-          "kind": "weapon",
-          "price": {
-            "minerals": 230,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "shard_swarm",
-          "name": "Shard Swarm",
-          "kind": "weapon",
-          "price": {
-            "minerals": 140,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 3,
-          "coreBoundDeployments": 2,
-          "deploymentsToAfford": 3
-        },
-        {
-          "id": "heavy_slug",
-          "name": "Heavy Slug",
-          "kind": "weapon",
-          "price": {
-            "minerals": 150,
-            "cores": 2
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 3,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "chain_ricochet",
-          "name": "Chain Ricochet",
-          "kind": "evolution",
-          "price": {
-            "minerals": 260,
-            "cores": 3
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 5,
-          "coreBoundDeployments": 6,
-          "deploymentsToAfford": 6
-        },
-        {
-          "id": "cluster_barrage",
-          "name": "Cluster Barrage",
-          "kind": "evolution",
-          "price": {
-            "minerals": 240,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "fan_escort",
-          "name": "Fan Escort",
-          "kind": "evolution",
-          "price": {
-            "minerals": 200,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        }
-      ]
-    },
-    {
-      "ringIndex": 1,
-      "strategy": "rush",
-      "seeds": [
-        1,
-        2,
-        3
-      ],
-      "income": {
-        "deployments": 3,
-        "captured": 0,
-        "captureRate": 0,
-        "mineralsPerDeployment": 0,
-        "coresPerDeployment": 0,
-        "mineralsPerCapturedDeployment": 0,
-        "coresPerCapturedDeployment": 1,
-        "mineralEquivalentPerDeployment": 0
-      },
-      "unlockPace": [
-        {
-          "id": "hull-2",
-          "name": "Bulwark Hull",
-          "kind": "hull",
-          "price": {
-            "minerals": 220,
-            "cores": 3
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "hull-3",
-          "name": "Juggernaut Hull",
-          "kind": "hull",
-          "price": {
-            "minerals": 320,
-            "cores": 4
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "hardened_plating",
-          "name": "Hardened Plating",
-          "kind": "modifier",
-          "price": {
-            "minerals": 80,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "anti_maw_plating",
-          "name": "Anti-Maw Plating",
-          "kind": "modifier",
-          "price": {
-            "minerals": 110,
-            "cores": 2
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "bomb",
-          "name": "Bomb Rack",
-          "kind": "power-up",
-          "price": {
-            "minerals": 130,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "magnet",
-          "name": "Salvage Magnet",
-          "kind": "power-up",
-          "price": {
-            "minerals": 200,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "spread",
-          "name": "Spread",
-          "kind": "weapon",
-          "price": {
-            "minerals": 100,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "dual",
-          "name": "Dual",
-          "kind": "weapon",
-          "price": {
-            "minerals": 100,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "rapid",
-          "name": "Rapid",
-          "kind": "weapon",
-          "price": {
-            "minerals": 110,
-            "cores": 2
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "wave_laser",
-          "name": "Wave Laser",
-          "kind": "weapon",
-          "price": {
-            "minerals": 120,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "ricochet",
-          "name": "Ricochet",
-          "kind": "weapon",
-          "price": {
-            "minerals": 90,
-            "cores": 2
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "cluster",
-          "name": "Cluster Missile",
-          "kind": "weapon",
-          "price": {
-            "minerals": 160,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "options",
-          "name": "Options",
-          "kind": "weapon",
-          "price": {
-            "minerals": 200,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "nova",
-          "name": "Nova",
-          "kind": "weapon",
-          "price": {
-            "minerals": 240,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "mortar",
-          "name": "Mortar",
-          "kind": "weapon",
-          "price": {
-            "minerals": 220,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "arc",
-          "name": "Arc",
-          "kind": "weapon",
-          "price": {
-            "minerals": 250,
-            "cores": 3
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "quake",
-          "name": "Quake",
-          "kind": "weapon",
-          "price": {
-            "minerals": 245,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "rear_guard",
-          "name": "Rear Guard",
-          "kind": "weapon",
-          "price": {
-            "minerals": 130,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "broadside",
-          "name": "Broadside",
-          "kind": "weapon",
-          "price": {
-            "minerals": 210,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "railgun",
-          "name": "Railgun",
-          "kind": "weapon",
-          "price": {
-            "minerals": 230,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "shard_swarm",
-          "name": "Shard Swarm",
-          "kind": "weapon",
-          "price": {
-            "minerals": 140,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "heavy_slug",
-          "name": "Heavy Slug",
-          "kind": "weapon",
-          "price": {
-            "minerals": 150,
-            "cores": 2
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "chain_ricochet",
-          "name": "Chain Ricochet",
-          "kind": "evolution",
-          "price": {
-            "minerals": 260,
-            "cores": 3
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "cluster_barrage",
-          "name": "Cluster Barrage",
-          "kind": "evolution",
-          "price": {
-            "minerals": 240,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        },
-        {
-          "id": "fan_escort",
-          "name": "Fan Escort",
-          "kind": "evolution",
-          "price": {
-            "minerals": 200,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": null,
-          "coreBoundDeployments": null,
-          "deploymentsToAfford": null
-        }
-      ]
-    },
-    {
-      "ringIndex": 2,
-      "strategy": "grind",
-      "seeds": [
-        1,
-        2,
-        3
-      ],
-      "income": {
-        "deployments": 36,
-        "captured": 18,
-        "captureRate": 0.5,
-        "mineralsPerDeployment": 64.33333333333333,
-        "coresPerDeployment": 0.5,
-        "mineralsPerCapturedDeployment": 128.66666666666666,
-        "coresPerCapturedDeployment": 1,
-        "mineralEquivalentPerDeployment": 114.33333333333333
-      },
-      "unlockPace": [
-        {
-          "id": "hull-2",
-          "name": "Bulwark Hull",
-          "kind": "hull",
-          "price": {
-            "minerals": 220,
-            "cores": 3
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 6,
-          "deploymentsToAfford": 6
-        },
-        {
-          "id": "hull-3",
-          "name": "Juggernaut Hull",
-          "kind": "hull",
-          "price": {
-            "minerals": 320,
-            "cores": 4
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 5,
-          "coreBoundDeployments": 8,
-          "deploymentsToAfford": 8
-        },
-        {
-          "id": "hardened_plating",
-          "name": "Hardened Plating",
-          "kind": "modifier",
-          "price": {
-            "minerals": 80,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 2,
-          "coreBoundDeployments": 2,
-          "deploymentsToAfford": 2
-        },
-        {
-          "id": "anti_maw_plating",
-          "name": "Anti-Maw Plating",
-          "kind": "modifier",
-          "price": {
-            "minerals": 110,
-            "cores": 2
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 2,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "bomb",
-          "name": "Bomb Rack",
-          "kind": "power-up",
-          "price": {
-            "minerals": 130,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 3,
-          "coreBoundDeployments": 2,
-          "deploymentsToAfford": 3
-        },
-        {
-          "id": "magnet",
-          "name": "Salvage Magnet",
-          "kind": "power-up",
-          "price": {
-            "minerals": 200,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "spread",
-          "name": "Spread",
-          "kind": "weapon",
-          "price": {
-            "minerals": 100,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 2,
-          "coreBoundDeployments": 2,
-          "deploymentsToAfford": 2
-        },
-        {
-          "id": "dual",
-          "name": "Dual",
-          "kind": "weapon",
-          "price": {
-            "minerals": 100,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 2,
-          "coreBoundDeployments": 2,
-          "deploymentsToAfford": 2
-        },
-        {
-          "id": "rapid",
-          "name": "Rapid",
-          "kind": "weapon",
-          "price": {
-            "minerals": 110,
-            "cores": 2
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 2,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "wave_laser",
-          "name": "Wave Laser",
-          "kind": "weapon",
-          "price": {
-            "minerals": 120,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 2,
-          "coreBoundDeployments": 2,
-          "deploymentsToAfford": 2
-        },
-        {
-          "id": "ricochet",
-          "name": "Ricochet",
-          "kind": "weapon",
-          "price": {
-            "minerals": 90,
-            "cores": 2
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 2,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "cluster",
-          "name": "Cluster Missile",
-          "kind": "weapon",
-          "price": {
-            "minerals": 160,
-            "cores": 1
-          },
-          "minRing": 1,
-          "mineralBoundDeployments": 3,
-          "coreBoundDeployments": 2,
-          "deploymentsToAfford": 3
-        },
-        {
-          "id": "options",
-          "name": "Options",
-          "kind": "weapon",
-          "price": {
-            "minerals": 200,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "nova",
-          "name": "Nova",
-          "kind": "weapon",
-          "price": {
-            "minerals": 240,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "mortar",
-          "name": "Mortar",
-          "kind": "weapon",
-          "price": {
-            "minerals": 220,
-            "cores": 2
-          },
-          "minRing": 2,
-          "mineralBoundDeployments": 4,
-          "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
-        },
-        {
-          "id": "arc",
-          "name": "Arc",
-          "kind": "weapon",
-          "price": {
-            "minerals": 250,
-            "cores": 3
-          },
-          "minRing": 2,
           "mineralBoundDeployments": 4,
           "coreBoundDeployments": 6,
           "deploymentsToAfford": 6
@@ -927,6 +953,19 @@
           "kind": "weapon",
           "price": {
             "minerals": 245,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "depth_charge",
+          "name": "Depth Charge",
+          "kind": "weapon",
+          "price": {
+            "minerals": 255,
             "cores": 2
           },
           "minRing": 2,
@@ -1273,6 +1312,19 @@
           "kind": "weapon",
           "price": {
             "minerals": 245,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "depth_charge",
+          "name": "Depth Charge",
+          "kind": "weapon",
+          "price": {
+            "minerals": 255,
             "cores": 2
           },
           "minRing": 2,
@@ -1395,9 +1447,9 @@
       "hexId": "hex-r1-1",
       "aggression": 1,
       "level": 2,
-      "seconds": 45.13333333333333,
+      "seconds": 80.93333333333334,
       "captured": true,
-      "minerals": 65,
+      "minerals": 95,
       "hits": 0
     },
     {

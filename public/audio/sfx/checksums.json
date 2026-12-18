@@ -1,8 +1,8 @@
 {
   "version": 1,
   "manifest": "audio/toneforge/manifest.json",
-  "seedBlock": "32100-32299",
-  "inputs": "ab870a4f8afed3a654635828f8674fc6ed7ce1b63007a7a0d20b4017c9b7d34f",
+  "seedBlock": "32100-32399",
+  "inputs": "024f7b980ed274785b0301e5a382552cd9654d1593795d0b3cdaa3a80d2d883c",
   "assets": {
     "audio/sfx/aihell-arc-fire.32217.wav": "05b7b3d054638bcf7772db4863e0428e1ab79fdc273b1f383bd0dea7a5e4b283",
     "audio/sfx/aihell-arc-impact.32275.wav": "c3cb05da9d095dc7c6528f2f682f6ad4610c1ab5931f8babad4955c762d57160",
@@ -24,6 +24,8 @@
     "audio/sfx/aihell-cluster-impact.32270.wav": "298d2a27aca5a40726cb5ed670d988829a72ac761e39cb2d3f9606c5bd262fc5",
     "audio/sfx/aihell-countdown-tick.32264.wav": "b031b231cc280a055cc9f2bf19c5d97e3d841be07a9e931294c06d80adfb0692",
     "audio/sfx/aihell-defeat-sting.32241.wav": "0427f3802da5b1f749024c4ede68235b9ef581fc2c102fb0164a56e56ff43ac1",
+    "audio/sfx/aihell-depth-charge-fire.32299.wav": "842ab047b4d579c27ed2614a9d71bf1c5563698cb041e53f3496f07a238b7efc",
+    "audio/sfx/aihell-depth-charge-impact.32300.wav": "ac5116362dec68cb30e3c50c79f035c48fe23dff7646443ecb68c16e0044f839",
     "audio/sfx/aihell-diver-destruction.32173.wav": "9b3ec518b7b5bb7bcbc69ec7c7953bda3608579a63ee94cc914372a79746715d",
     "audio/sfx/aihell-diver-destruction.32176.wav": "31e72006c272b2c85de5c9cc94044afd030028314bf44809952c154e705c8804",
     "audio/sfx/aihell-diver-destruction.32197.wav": "39a8fafc519813c4a6841c58026841eec81dda3fe1cdfcaed29fcc3505f5e32f",

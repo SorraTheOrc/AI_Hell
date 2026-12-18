@@ -59,6 +59,7 @@ const LADDER_ONSETS_PER_BEAT: Record<WeaponId, number> = {
   mortar: 0.5,
   arc: 1,
   quake: 0.25,
+  depth_charge: 0.25,
   rear_guard: 1,
   broadside: 0.25,
   railgun: 0.5,

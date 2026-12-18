@@ -1,0 +1,68 @@
+# AI Hell cue: aihell-depth-charge-fire — Player Depth Charge fire — low bass-drum double thump, sine 82 to 38 Hz plus a lowpassed deep-water shudder.
+version: "0.1"
+meta:
+  name: aihell-depth-charge-fire
+  description: Player Depth Charge fire — a low-register bass-drum double thump, sine 82 to 38 Hz with a lowpassed deep-water shudder, sitting in the bass-drum register below Nova and Quake and distinct from every other weapon fire cue.
+  category: AIHell
+  tags:
+    - weapon
+    - fire
+  duration: 0.32
+nodes:
+  v0:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 82
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 82
+        - kind: exponentialRamp
+          time: 0.3
+          value: 38
+  e0:
+    kind: envelope
+    params:
+      attack: 0.004
+      decay: 0.296
+      sustain: 0
+      release: 0
+  g0:
+    kind: gain
+    params:
+      gain: 0.19
+  v1:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  f1:
+    kind: biquadFilter
+    params:
+      type: lowpass
+      frequency: 160
+      Q: 1
+  e1:
+    kind: envelope
+    params:
+      attack: 0.004
+      decay: 0.1
+      sustain: 0
+      release: 0
+  g1:
+    kind: gain
+    params:
+      gain: 0.07
+  mix:
+    kind: gain
+    params:
+      gain: 0.95
+  out:
+    kind: destination
+routing:
+  - chain: [v0, e0, g0, mix]
+  - chain: [v1, f1, e1, g1, mix]
+  - from: mix
+    to: out

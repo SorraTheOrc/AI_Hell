@@ -611,6 +611,74 @@ describe('AOE weapons — shared dispatch and effect resolution (F1)', () => {
     expect(outsideNova.destroyed).toBe(true);
   });
 
+  it('F4 — firing Depth Charge resolves its onRandom pair through the shared seam, with one cue and burst per detonation', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    player.equipWeapon('depth_charge');
+    const cue = vi.spyOn(effectsModule, 'playDepthChargeImpactSound');
+
+    // rng=0 samples the ship centre for both detonations → on-screen bursts.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    scene.runAutoFire(3.0);
+
+    expect(
+      scene.hooks.filter((h) => h.startsWith('onAoeHitsBoss')),
+    ).toHaveLength(2);
+    expect(scene.getAoeEffects()).toHaveLength(2);
+    expect(cue).toHaveBeenCalledTimes(2);
+    // Depth Charge spawns no travelling projectile of its own colour.
+    expect(
+      scene
+        .getPlayerBullets()
+        .some((b) => b.color === WEAPON_CATALOGUE.depth_charge.bulletColor),
+    ).toBe(false);
+  });
+
+  it('F4 — the two detonations land at separate in-range points and damage low-HP enemies in each blast', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    player.equipWeapon('depth_charge');
+    const def = WEAPON_CATALOGUE.depth_charge;
+    const range = def.aoe!.projectileSpeed! * def.bulletLifetime;
+
+    // First detonation at (100, 100); second at (100, 100 + range/2).
+    vi.spyOn(Math, 'random')
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0.25)
+      .mockReturnValue(0.25);
+    const first = new StubEnemy(scene, 100, 100, 0);
+    const second = new StubEnemy(scene, 100, 100 + range / 2, 0);
+    const far = new StubEnemy(scene, 500, 500, 0);
+    scene.entities.push(first, second, far);
+
+    scene.runAutoFire(3.0);
+
+    expect(first.destroyed).toBe(true);
+    expect(second.destroyed).toBe(true);
+    expect(far.destroyed).toBe(false);
+    // Two detonations = two boss reports at the two sampled centres.
+    const bossHits = scene.hooks.filter((h) => h.startsWith('onAoeHitsBoss'));
+    expect(bossHits).toHaveLength(2);
+    expect(bossHits).toContain(`onAoeHitsBoss:100,100,${def.aoe!.radius}`);
+    expect(bossHits).toContain(
+      `onAoeHitsBoss:100,${100 + range / 2},${def.aoe!.radius}`,
+    );
+  });
+
+  it('F4 — an off-screen Depth Charge detonation plays its cue but draws no burst', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 900, y: 100 });
+    player.equipWeapon('depth_charge');
+    const cue = vi.spyOn(effectsModule, 'playDepthChargeImpactSound');
+
+    vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    scene.runAutoFire(3.0);
+
+    expect(cue).toHaveBeenCalledTimes(2);
+    expect(scene.getAoeEffects()).toHaveLength(0);
+  });
+
   it('F2 AC3 — the Nova launch flash is spawned through the shared combat-core fire-VFX path (AH-0MV822BPT002GF17)', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 100, y: 100 });

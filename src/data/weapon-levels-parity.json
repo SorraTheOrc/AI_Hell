@@ -829,6 +829,74 @@
         "stepMs": 187.5
       }
     ],
+    "depth_charge": [
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      },
+      {
+        "k": 1,
+        "n": 16,
+        "rotation": 0,
+        "stepMs": 187.5
+      }
+    ],
     "rear_guard": [
       {
         "k": 4,

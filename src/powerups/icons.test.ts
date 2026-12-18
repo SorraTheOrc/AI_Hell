@@ -190,6 +190,7 @@ describe('weapon icon geometry (AH-0MUAYB5UK0052P1D)', () => {
       'mortar',
       'arc',
       'quake',
+      'depth_charge',
       'reset',
     ];
     const profiles: Array<{
@@ -418,6 +419,7 @@ describe('drop visuals (AH-0MTG5MGPZ00986B4): glowing bubble', () => {
       'mortar',
       'arc',
       'quake',
+      'depth_charge',
       'reset',
     ];
     for (const id of ids) {
@@ -552,6 +554,14 @@ describe('AOE weapon icons (F5 AC4)', () => {
     drawWeaponIcon(g, 'quake', 0, 0, 32);
     expect(countArcCommands(g.commandBuffer as number[])).toBeGreaterThanOrEqual(2);
     expect(countLineSegments(g.commandBuffer as number[])).toBeGreaterThanOrEqual(4);
+  });
+
+  it('Depth Charge draws two small detonation rings with splash ticks', async () => {
+    const scene = await bootBare();
+    const g = scene.add.graphics();
+    drawWeaponIcon(g, 'depth_charge', 0, 0, 32);
+    expect(countArcCommands(g.commandBuffer as number[])).toBeGreaterThanOrEqual(2);
+    expect(countLineSegments(g.commandBuffer as number[])).toBeGreaterThanOrEqual(6);
   });
 
   it('Arc draws a jagged multi-segment bolt (≥ 4 line segments, no arcs)', async () => {

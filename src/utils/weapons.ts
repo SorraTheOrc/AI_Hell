@@ -114,6 +114,9 @@ export type WeaponId =
   // ground-wave ring with a larger radius than Nova for the same low 1-hit
   // damage.
   | 'quake'
+  // New area weapon (F4, parent AH-0MXEIDMD40018VSV): an onRandom pair of
+  // small detonations sampled within range, mirroring the Mortar seam.
+  | 'depth_charge'
   // Net-new (epic AH-0MVCC8XSS007P01Z, AH-0MVCRC52P001YIPW): ordinary
   // catalogue weapons spread across the campaign's later levels.
   | 'rear_guard'
@@ -134,7 +137,7 @@ export type WeaponId =
  *   shard_swarm, options).
  * - `'long'` — single-target, range-dominant weapons (wave_laser, ricochet,
  *   cluster, railgun, heavy_slug).
- * - `'area'` — area-of-effect weapons (nova, mortar, arc, quake).
+ * - `'area'` — area-of-effect weapons (nova, mortar, arc, quake, depth_charge).
  * - `'exempt'` — weapons deliberately outside the three families (cannon,
  *   rear_guard, broadside): the classification exists so the omission is
  *   explicit, never accidental.
@@ -227,7 +230,13 @@ export interface AoEDescriptor {
  * The AOE weapon ids, in catalogue order. Exposed so dispatch and tests can
  * iterate the family without hard-coding the membership list.
  */
-export const AOE_WEAPON_IDS: readonly WeaponId[] = ['nova', 'mortar', 'arc', 'quake'];
+export const AOE_WEAPON_IDS: readonly WeaponId[] = [
+  'nova',
+  'mortar',
+  'arc',
+  'quake',
+  'depth_charge',
+];
 
 /** Returns true when `id` is an AOE weapon (carries an {@link AoEDescriptor}). */
 export function isAoeWeapon(id: WeaponId): boolean {
@@ -311,6 +320,10 @@ export const CODE_WEAPON_SUBDIVISIONS: WeaponSubdivisions = {
   // Quake fires once every four beats (0.25), matching Nova's spaced
   // low-register area cadence so its larger radius stays inside the budget.
   quake: 0.25,
+  // Depth Charge fires its pair once every four beats (0.25), keeping the
+  // low-register area cadence while the pair splits coverage across two
+  // smaller detonations.
+  depth_charge: 0.25,
   // 2/beat → 1/beat: 50 %.
   rear_guard: 1,
   // 0.5/beat → 0.25/beat: 50 %.
@@ -374,6 +387,9 @@ export const WEAPON_MORTAR_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.mortar;
 export const WEAPON_ARC_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.arc;
 /** Default Quake subdivision (once every 4 beats → 3000 ms at 80 BPM) — code fallback value. */
 export const WEAPON_QUAKE_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.quake;
+/** Default Depth Charge subdivision (once every 4 beats → 3000 ms at 80 BPM) — code fallback value. */
+export const WEAPON_DEPTH_CHARGE_SUBDIVISION =
+  CODE_WEAPON_SUBDIVISIONS.depth_charge;
 /** Default Rear Guard subdivision (1 shot per beat → 750 ms at 80 BPM) — code fallback value. */
 export const WEAPON_REAR_GUARD_SUBDIVISION =
   CODE_WEAPON_SUBDIVISIONS.rear_guard;
@@ -490,6 +506,13 @@ export const WEAPON_ARC_FIRE_RATE = beatSubdivisionMs(WEAPON_ARC_SUBDIVISION);
  * (3000 ms at the default 80 BPM). A spaced low-register ground wave.
  */
 export const WEAPON_QUAKE_FIRE_RATE = beatSubdivisionMs(WEAPON_QUAKE_SUBDIVISION);
+/**
+ * Fire rate interval for the Depth Charge AOE weapon (ms) — 1 pair every 4
+ * beats (3000 ms at the default 80 BPM). A spaced low-register double blast.
+ */
+export const WEAPON_DEPTH_CHARGE_FIRE_RATE = beatSubdivisionMs(
+  WEAPON_DEPTH_CHARGE_SUBDIVISION,
+);
 /** Fire rate interval for the Rear Guard (ms) — 2 shots per beat (375 ms). */
 export const WEAPON_REAR_GUARD_FIRE_RATE = beatSubdivisionMs(
   WEAPON_REAR_GUARD_SUBDIVISION,
@@ -572,6 +595,11 @@ export const WEAPON_BULLET_LIFETIME = {
   /** Quake — the ground-wave ring resolves instantly; no travelling bullet. */
   quake: 0.25,
   /**
+   * Depth Charge — supplies the random-detonation range basis
+   * (`projectileSpeed × lifetime` = 180 px at level 0); no travelling shell.
+   */
+  depth_charge: 1.0,
+  /**
    * Rear Guard — matches the cannon's reach (~262 px); its identity is the
    * backward coverage, not range.
    */
@@ -627,6 +655,8 @@ export const BULLET_COLORS = {
   arc: 0xcc66ff,
   /** Quake ground wave — warm earth amber, distinct from every other weapon. */
   quake: 0xddaa55,
+  /** Depth Charge — deep sea blue, distinct from every other weapon. */
+  depth_charge: 0x3388ff,
   /** Rear Guard — warm rose, matching its backward-covering shot. */
   rear_guard: 0xff5599,
   /** Broadside — bright teal, matching its perpendicular pair. */
@@ -661,6 +691,11 @@ export const AOE_RADII = {
   arc: 46,
   /** Quake ground-wave radius — larger than Nova's defensive pulse (40 px). */
   quake: 40,
+  /**
+   * Depth Charge — small individual detonation radius (18 px). Two blasts
+   * per shot keep the pair's combined coverage below Mortar's single blast.
+   */
+  depth_charge: 18,
 } as const;
 
 // ── Cluster/MIRV split tuning ───────────────────────────────────────
@@ -1695,6 +1730,39 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
       radius: AOE_RADII.quake,
       damagesEnemies: true,
       clearsEnemyBullets: true,
+    },
+  },
+  // ── New area weapon (F4, parent AH-0MXEIDMD40018VSV) ─────────────
+  //
+  // An `onRandom` pair of small detonations sampled within range, mirroring
+  // the Mortar seam but two low-damage blasts. Low-register bass-drum feel.
+  depth_charge: {
+    id: 'depth_charge',
+    name: 'Depth Charge',
+    description:
+      'AOE: two small detonations at random points within range, each damaging enemies and clearing bullets in a small blast.',
+    category: 'area',
+    // Two pattern bullets = two detonations per shot through the shared
+    // onRandom seam (which fires one detonation per pattern offset).
+    offsets: [0, 0],
+    fireRateMs: WEAPON_DEPTH_CHARGE_FIRE_RATE,
+    bulletColor: BULLET_COLORS.depth_charge,
+    // In-flight identity: the shared `warhead` primitive (a falling shell
+    // with a fiery tail) reads as a depth-charge canister, distinct from
+    // Mortar's plain `shell`.
+    bulletShape: 'warhead',
+    // Low-register launch flash at the ship when the pair fires — the shared
+    // combat-core muzzle-flash path drives it from this metadata, so the game
+    // and every gym show the same launch flash.
+    muzzleFlash: { color: BULLET_COLORS.depth_charge, radius: 8, duration: 0.14 },
+    bulletSize: 0.9,
+    bulletLifetime: WEAPON_BULLET_LIFETIME.depth_charge,
+    aoe: {
+      trigger: 'onRandom',
+      radius: AOE_RADII.depth_charge,
+      damagesEnemies: true,
+      clearsEnemyBullets: true,
+      projectileSpeed: 180,
     },
   },
   // ── Net-new weapons (epic AH-0MVCC8XSS007P01Z) ────────────────────

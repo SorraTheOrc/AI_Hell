@@ -58,7 +58,7 @@ import { CombatScene } from '../scenes/core/CombatScene';
 
 // ── The guard's data ────────────────────────────────────────────────
 
-/** Every catalogue id, in catalogue order (17 today). */
+/** Every catalogue id, in catalogue order (18 today). */
 const CATALOGUE_IDS = Object.keys(WEAPON_CATALOGUE) as WeaponId[];
 
 /**
@@ -79,6 +79,7 @@ const FIRE_CUE_BY_WEAPON: Record<WeaponId, string> = {
   mortar: 'playMortarFireSound',
   arc: 'playArcFireSound',
   quake: 'playQuakeFireSound',
+  depth_charge: 'playDepthChargeFireSound',
   rear_guard: 'playRearGuardFireSound',
   broadside: 'playBroadsideFireSound',
   railgun: 'playRailgunFireSound',
@@ -128,6 +129,15 @@ const AOE_IMPACT_FEEDBACK: Readonly<Record<string, AoeImpactFeedback>> = {
       'travelling projectile, so there is no per-shot impact point to attach ' +
       'an `impactFx` to; the ground-wave connect is the baked quake impact ' +
       'cue played by the shared AOE VFX seam as the ring expands.',
+  },
+  depth_charge: {
+    seam: 'spawnAoeDetonationVfx',
+    cues: ['playDepthChargeImpactSound'],
+    reason:
+      'Depth Charge resolves an onRandom pair of detonations with no ' +
+      'travelling projectile, so there is no per-shot impact point to attach ' +
+      'an `impactFx` to; the connect is the baked depth charge impact cue ' +
+      'played by the shared AOE detonation seam for each detonation.',
   },
   mortar: {
     seam: 'spawnAoeDetonationVfx',
@@ -197,8 +207,8 @@ describe('catalogue-wide fire cues (AC1/AC2)', () => {
     effectsModule._resetAudioContextForTests();
   });
 
-  it('covers all 17 catalogue ids with one asserted cue each', () => {
-    expect(CATALOGUE_IDS).toHaveLength(17);
+  it('covers all 18 catalogue ids with one asserted cue each', () => {
+    expect(CATALOGUE_IDS).toHaveLength(18);
     expect(Object.keys(FIRE_CUE_BY_WEAPON).sort()).toEqual([...CATALOGUE_IDS].sort());
   });
 

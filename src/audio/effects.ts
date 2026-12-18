@@ -759,6 +759,17 @@ export function playQuakeImpactSound(): void {
   playCue('playQuakeImpactSound');
 }
 
+/**
+ * Low double-blast press — Depth Charge detonations connect (F4, parent
+ * AH-0MXEIDMD40018VSV). Plays through the shared onRandom AOE detonation seam
+ * (`CombatScene.spawnAoeDetonationVfx`) for each of the pair's detonations,
+ * so the game and every gym sound the identical depth charge. Baked via the
+ * ToneForge pipeline (`aihell-depth-charge-impact`, seed 32300).
+ */
+export function playDepthChargeImpactSound(): void {
+  playCue('playDepthChargeImpactSound');
+}
+
 /** Soft warm amber hit — Spread bullet connects (AH-0MV8229B9009DQGA). */
 export function playSpreadImpactSound(): void {
   playCue('playSpreadImpactSound');
@@ -964,6 +975,7 @@ export const PLAYER_WEAPON_IMPACT_CUES: Readonly<Record<string, () => void>> = {
   playBroadsideImpactSound,
   playHeavySlugImpactSound,
   playQuakeImpactSound,
+  playDepthChargeImpactSound,
   playMatchupEffectiveImpactSound,
   playMatchupResistedImpactSound,
 };
@@ -1089,6 +1101,17 @@ export function playNovaFireSound(): void {
  */
 export function playQuakeFireSound(): void {
   playCue('playQuakeFireSound');
+}
+
+/**
+ * Low bass-drum double thump — Depth Charge fire (F4, parent
+ * AH-0MXEIDMD40018VSV). Routed through the one shared player-fire dispatcher
+ * ({@link playWeaponFireSound}) so live fire, the reduced-volume hold-full
+ * metronome and every gym fire sound identical. Baked via the ToneForge
+ * pipeline (`aihell-depth-charge-fire`, seed 32299).
+ */
+export function playDepthChargeFireSound(): void {
+  playCue('playDepthChargeFireSound');
 }
 
 /** Muffled launch thump — Mortar fire. */
@@ -1300,6 +1323,9 @@ export function playWeaponFireSound(
       break;
     case 'quake':
       playCue('playQuakeFireSound', options);
+      break;
+    case 'depth_charge':
+      playCue('playDepthChargeFireSound', options);
       break;
     case 'wave_laser':
       // The wave laser carries its own level on top of any caller volume

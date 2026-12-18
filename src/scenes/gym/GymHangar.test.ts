@@ -144,7 +144,7 @@ describe('GymHangar', () => {
   });
 
   it('renders the same scrolling unlock tree the game does (AH-0MWWI3ONJ004QRR9)', async () => {
-    // A catalogue where every weapon is for sale holds the full 24-row tree
+    // A catalogue where every weapon is for sale holds the full 25-row tree
     // while the right-hand loadout stays at the owned weapons. The gym is
     // read-only, so this proves the shared renderer — not a gym copy — windows
     // and scrolls the grown tree.
@@ -170,7 +170,7 @@ describe('GymHangar', () => {
 
     const scene = await bootHangar({ payload, catalogue });
     const model = scene.getModel();
-    expect(model.unlockRows).toHaveLength(27);
+    expect(model.unlockRows).toHaveLength(28);
     // Read-only: the same rows, none actionable.
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
 
@@ -186,7 +186,7 @@ describe('GymHangar', () => {
     }
 
     // Scrolling the shared screen reaches the last row (pointer navigation).
-    // Two pages are needed at 27 rows (one page leaves the window short of the
+    // Two pages are needed at 28 rows (one page leaves the window short of the
     // end), and the second clamps to the model's maximum.
     const maxScroll = hangarUnlockMaxScroll(model);
     let scroll = 0;
@@ -221,6 +221,7 @@ describe('GymHangar', () => {
       'mortar',
       'arc',
       'quake',
+      'depth_charge',
       'rear_guard',
       'broadside',
       'railgun',
@@ -253,7 +254,7 @@ describe('GymHangar', () => {
     expect(model.weaponOptions).toHaveLength(1);
     expect(
       model.buildOptions.filter((option) => option.kind === 'weapon'),
-    ).toHaveLength(15);
+    ).toHaveLength(16);
     expect(hangarRightMaxScroll(model)).toBeGreaterThan(0);
     // Read-only: the same rows, none actionable.
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
