@@ -1459,12 +1459,13 @@ balance report.
   re-measured to **26.79 min** (26.33–27.41) and **57.90 min** (55.14–62.26)
   after the F6 one-per-category hold-full guarantee landed (AH-0MXF0K6XG008WR7Z),
   following the area weapons Quake and Depth Charge joining the drop pool (F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD).
-  Both rings now sit **within-tolerance** of their windows (ring 1 3.2 min below
-  its 30-minute floor and above its 24-minute tolerance floor; ring 2 2.1 min
-  below its 60-minute floor, inside
-  its 12-minute tolerance); the windows, tolerances and per-hex budget are
-  untouched — see *Mineral supply: the modelled kill-drop economy* above and
-  `docs/dev/ring-timing-baseline.json`.
+  The on-route diversion bonus then changed the competent bot's pickup routing
+  (AH-0MXLSW8A6009B3KE) and re-measured the pair to **30.17 min**
+  (26.33–36.78) — **in-window** of its 30–90 window — and **58.08 min**
+  (55.14–61.56) — **within-tolerance** (1.9 min below its 60-minute floor,
+  inside its 12-minute tolerance). The windows, tolerances and per-hex budget
+  are untouched — see *Mineral supply: the modelled kill-drop economy* above
+  and `docs/dev/ring-timing-baseline.json`.
 
   **Scope widened to every enemy in the hex (AH-0MXB0M3JA008X1X2).** The
   `maxHealth > 1` eligibility guard — the Q2 chaff exclusion this rule shipped
@@ -1477,7 +1478,9 @@ balance report.
   1–3, the committed evidence set): ring 1 grind **26.79 min**
   (26.33–27.41, `within-tolerance`) and ring 2 grind **57.90 min**
   (55.14–62.26, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
-  reproducing byte-identically before and after. **Fidelity note:** the
+  reproducing byte-identically before and after (the figures were later
+  re-measured to 30.17/58.08 min by the on-route diversion bonus,
+  AH-0MXLSW8A6009B3KE). **Fidelity note:** the
   headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
   to a hostile's `health` (barrier first) and models **no** hex matchup
   multiplier (`src/ai/eval/arena.ts`), so the harness cannot isolate this

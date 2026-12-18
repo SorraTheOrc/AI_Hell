@@ -510,31 +510,40 @@ node scripts/bot-churn.mjs --compare eval-output/churn-onroute-baseline/churn-re
 
 | Figure (mean per deployment) | `--pre-change` | On-route off | Shipped default |
 |---|---|---|---|
-| Minerals collected | 414.00 | 431.00 | 431.00 |
-| Minerals / minute | 82.80 | 86.20 | 86.20 |
-| Power-ups collected | 23.33 | 25.67 | 25.67 |
-| Enemies destroyed | 224.67 | 237.67 | 237.67 |
-| Avoidable hits | 0 | 0.33 | 0.33 |
-| Goal-switch rate (per s) | 0.1367 | 0.1122 | 0.1122 |
-| Mean committed hold (s) | 7.14 | 9.77 | 9.77 |
-| Turn duty cycle | 0.6577 | 0.6400 | 0.6400 |
-| Turn flips | 26.67 | 17.67 | 17.67 |
-| Turn reversals | 150.67 | 156.33 | 156.33 |
-| Forward toggles | 743.00 | 705.33 | 705.33 |
+| Minerals collected | 439.00 | 442.67 | 427.33 |
+| Minerals / minute | 87.80 | 88.54 | 85.47 |
+| Power-ups collected | 23.67 | 25.33 | 23.00 |
+| Enemies destroyed | 259.33 | 262.33 | 255.33 |
+| Avoidable hits | 0 | 0 | 0 |
+| Goal-switch rate (per s) | 0.0878 | 0.0900 | 0.0811 |
+| Mean committed hold (s) | 13.86 | 11.79 | 12.38 |
+| Turn duty cycle | 0.6524 | 0.6404 | 0.6371 |
+| Turn flips | 20.33 | 16.33 | 17.67 |
+| Turn reversals | 159.33 | 161.00 | 155.33 |
+| Forward toggles | 758.00 | 720.67 | 733.00 |
 | Reverse presses | 0 | 0 | 0 |
 
-The shipped default is bit-identical to the isolated on-route-off arm on the
-three seeded campaigns: the term never changes a decision there, because the
-competent bot already commits `collect-mineral` on ~91 % of ticks and mineral
-income is kill-supply limited (wreck drops), so extra diversions cost kills.
-Every setting that does activate it on these seeds *lowers* the pooled figures
-(weight 1.0 / corridor 90, and weight 1.0 corridors 65–120, all land on the
-same trajectory: 412.00 minerals, 225.33 enemies destroyed — −5.2 %). On a
-single-level sortie the term does fire: the seed-1 ring-1 probe measures
-80.93 s / 95 minerals with the on-route switch off versus 69.9 s / 88 minerals
-at the default, which is why the ring-timing and income artifacts were
-re-recorded (§9.1 above, `docs/dev/ring-timing-baseline.json`,
-`docs/dev/one-level-income-baseline.json`).
+Against the isolated on-route-off arm (the item's own pre-change arm) the
+shipped default stays inside the 5 % combat tolerance on both collection
+counters (minerals −3.5 %, enemies destroyed −2.7 %), keeps avoidable hits at
+zero, and **improves** both purposefulness counters (goal-switch rate
+0.0900 → 0.0811, mean hold 11.79 → 12.38 s). Of the turn-churn counters,
+reversals, forward toggles and duty cycle stay inside the 5 % tolerance;
+turn flips rise 16.33 → 17.67 (+8.2 %, one to two flips per seed — a discrete
+count on a chaotic campaign). Against the harness `--pre-change` arm, minerals
+(−2.7 %), enemies (−1.5 %), avoidable hits and the turn counters are all inside
+tolerance and the goal-switch rate improves, while mean hold reads 12.38 s
+against 13.86 s — the isolated arm itself reads 11.79 s there, so that
+difference is pre-existing (it comes from the earlier diversification payoffs
+interacting with the current content, not from the on-route switch).
+
+On the single-level ring sorties the term does change the route: ring 1 grind
+re-measured 26.8 → **30.2 min** (now **in-window** of its 30–90 window) and
+ring 2 grind 57.9 → **58.1 min** (still within-tolerance), which is why the
+ring-timing artifact and its quoted figures were re-recorded
+(`docs/dev/ring-timing-baseline.json`, `docs/BOT_FRAMEWORK.md` §9.1 above,
+`docs/EVALUATION.md`, `docs/BALANCING.md`, the GDD §8.2 and
+`docs/OUTER_LOOP_CANDIDATES.md`); the one-level income artifact did not move.
 
 **Producer ruling (2026-12-18, `AH-0MXLSW8A6009B3KE`):** option (a) — ship at
 the compiled default (`onRouteDiversionWeight = 0.8`) and **waive AC5's
@@ -542,11 +551,10 @@ strict-inequality clause** for the three-seed campaign; the figures above are
 the recorded evidence. The production-guard consequences are in
 `src/ai/eval/botChurn.ts`: `minerals` and `enemiesDestroyed` are
 non-regression counters with `CHURN_COMBAT_COUNTER_TOLERANCE` (5 %, so an
-equal draw passes and only a drop regresses), and `avoidableHits` gets an
-absolute zero-baseline allowance of `CHURN_AVOIDABLE_HIT_ALLOWANCE` (1 hit per
-run) on top of the relative tolerance, so a single stray hit in a three-seed
-campaign (the shipped arm's one hit in seed 3 is pre-existing, present with
-the on-route switch off) is not a regression.
+equal draw passes and only a larger drop regresses), and `avoidableHits` gets
+an absolute zero-baseline allowance of `CHURN_AVOIDABLE_HIT_ALLOWANCE` (1 hit
+per run) on top of the relative tolerance, so a single stray hit in a
+three-seed campaign is not a regression.
 
 ### 9.2 Behaviours
 

@@ -4599,9 +4599,9 @@ Measured baseline (seeds 1–3, competent bot; artifact
 
 | Ring | Line | Total mean (min–max) | Losses | Budget |
 |---|---|---|---|---|
-| 1 (6 hexes) | grind | **26.8 min** (26.3–27.4) | 3.0 | 30–90 · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | **30.2 min** (26.3–36.8) | 3.3 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | **11.8 min** (11.0–12.7) | 1.0 | ring not secured |
-| 2 (12 hexes) | grind | **57.9 min** (55.1–62.3) | 6.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | grind | **58.1 min** (55.1–61.6) | 6.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
 | 2 (12 hexes) | rush | **25.1 min** (23.5–28.2) | 1.0 | ring not secured |
 
 The per-hex budget **5–15 minutes per deployment** (AH-0MWHU5AV800969NA)
@@ -4616,13 +4616,14 @@ are captured and the firing tail is lost. The arena now also models the shipped
 game's **kill-drop mineral economy** (AH-0MWT5CRJ600382MS: every wreck pays
 salvage through the shared rule instead of the old fixed 18-point field), which
 shortens the firing tail, and hostile mineral **absorption** (AH-0MWT5CSF8003CFQF)
-re-drops the swallowed count, lifting both grind lines. Ring 1 grind **26.8 min**
-against its derived 30–90 window reads **`within-tolerance`** (3.2 min under the
-window floor, inside the 24-minute tolerance floor), and ring 2 grind **57.9
-min** against 60–180 reads **`within-tolerance`** (2.1 min under the window
-floor, inside its 12-minute tolerance) — verdicts computed by the harness from
-the producer's per-hex budget, never a re-word of the old window. The pair was
-re-measured after the F6 one-per-category hold-full guarantee landed
+re-drops the swallowed count, lifting both grind lines. Ring 1 grind **30.2 min**
+against its derived 30–90 window reads **`in-window`** (0.17 min above the
+30-minute window floor), and ring 2 grind **58.1 min** against 60–180 reads
+**`within-tolerance`** (1.9 min under the window floor, inside its 12-minute
+tolerance) — verdicts computed by the harness from the producer's per-hex
+budget, never a re-word of the old window. The pair was re-measured when the
+on-route diversion bonus changed the competent bot's pickup routing
+(AH-0MXLSW8A6009B3KE), after the F6 one-per-category hold-full guarantee landed
 (AH-0MXF0K6XG008WR7Z), following the area weapons Quake and Depth Charge
 joining the drop pool (F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD) and
 the opportunistic-collection change that moved the competent bot's default
@@ -4820,7 +4821,7 @@ pinned separately.
 Two lines are measured, and both are viable:
 
 - **Grind** — every hex weakest-aggression-first, the weapon hex last, ring
-  secured: **26.8 min** for ring 1 and **57.9 min** for ring 2, banking salvage
+  secured: **30.2 min** for ring 1 and **58.1 min** for ring 2, banking salvage
   and ending with a held ring.
 - **Rush** — the weapon hex first, then straight into the next ring: **11.8 min**
   and **25.1 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈3.5 / 7.7

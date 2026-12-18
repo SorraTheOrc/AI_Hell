@@ -527,20 +527,20 @@ Committed evidence:
 
 | Ring | Line | Per-deployment (mean) | Total (mean, min–max) | Losses | Expected losses | Budget |
 |---|---|---|---|---|---|---|
-| 1 (6 hexes) | grind | 13.50 min | **26.8 min** (26.3–27.4) | 3.0 | 3.0 | 30–90 min · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | 14.46 min | **30.2 min** (26.3–36.8) | 3.3 | 3.3 | 30–90 min · **in-window** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | 0.21 min | **11.8 min** (11.0–12.7) | 1.0 | 4.5 | not applicable (ring not secured) |
-| 2 (12 hexes) | grind | 28.61 min | **57.9 min** (55.1–62.3) | 6.0 | 6.0 | 60–180 min · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | grind | 28.79 min | **58.1 min** (55.1–61.6) | 6.0 | 6.0 | 60–180 min · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
 | 2 (12 hexes) | rush | 0.39 min | **25.1 min** (23.5–28.2) | 1.0 | 8.7 | not applicable (ring not secured) |
 
 The **Per-deployment (mean)** column is the artifact's
 `summary.deploymentMinutes.mean` for that ring and line — the measured arena
 time of a single one-level deployment, which is what the retry term replays and
 what the grind totals are built from. It is deliberately **not** the ring total
-(that is the next column): ring 2 grind is 28.61 min of measured deployments
+(that is the next column): ring 2 grind is 28.79 min of measured deployments
 plus 24 min of modelled between-sortie visits plus 5.29 min of modelled retries
 (six losses replaying their own measured length) plus 0.0 min of re-capture,
-which sums to the 57.9 min total. The retries term is the seed-set aggregate,
-not seed 1's sample: its **5.29 min mean is ≈9.1 % of the 57.9 min mean total**,
+which sums to the 58.1 min total. The retries term is the seed-set aggregate,
+not seed 1's sample: its **5.29 min mean is ≈9.1 % of the 58.1 min mean total**,
 and the operator-facing text report prints it as
 `retries 5.3 min (min 4.6, max 5.9)`. The report renders the
 `between sorties`, `retries` and `exposed re-capture` lines from the same
@@ -555,22 +555,24 @@ honours each wave's `shootEnabled` gate (AH-0MWFDQ9EY004NO4X), so the levels
 1–3 opening is the no-fire sortie it is in the game: the weaker hexes are
 captured and the firing tail is lost. Since the arena began modelling the
 shipped game's kill-drop mineral economy (AH-0MWT5CRJ600382MS), every wreck pays
-salvage, so the firing tail shortens: ring 1 grind measures **26.8 min** and
-sits **within-tolerance** of the derived 30–90 window (3.2 min under the window
-floor, above the 24-minute tolerance floor), while ring 2 grind **57.9 min**
-sits **within-tolerance** of the derived 60–180 window (2.1 min under the
-window floor, inside its 12-minute tolerance). The pair was re-measured to
-26.8/57.9 min after the 75 % one-per-category hold-full choice guarantee
-landed (F6, AH-0MXF0K6XG008WR7Z), following the area weapons Quake and Depth
-Charge joining the drop pool and the opportunistic-collection change that had
-moved the competent bot's default decisions (AH-0MWXMI93200916Z7).
+salvage, so the firing tail shortens: ring 1 grind measures **30.2 min** and
+sits **in-window** of the derived 30–90 window (0.17 min above the 30-minute
+window floor), while ring 2 grind **58.1 min** sits **within-tolerance** of the
+derived 60–180 window (1.9 min under the window floor, inside its 12-minute
+tolerance). The pair was re-measured to 30.2/58.1 min when the on-route
+diversion bonus changed the competent bot's pickup routing
+(AH-0MXLSW8A6009B3KE), after 26.8/57.9 min when the 75 %
+one-per-category hold-full choice guarantee landed (F6, AH-0MXF0K6XG008WR7Z),
+following the area weapons Quake and Depth Charge joining the drop pool and
+the opportunistic-collection change that had moved the competent bot's default
+decisions (AH-0MWXMI93200916Z7).
 The budget assertion states a **10 %
 tolerance** of each window's width (±6 min for ring 1, ±12 min for ring 2).
 Each verdict is re-computed by the harness and re-ruled by its own linked
 rebalancing item — **AH-0MWFDQ9EY004NO4X** (ring 1) and
 **AH-0MWFDQCFV007BZE5** (ring 2) — never re-worded.
-- **The playstyle trade is real.** The rush line is **faster** (11.8 vs 26.8 min
-for ring 1; 25.1 vs 57.9 min for ring 2) but **riskier** — it leaves five (ring
+- **The playstyle trade is real.** The rush line is **faster** (11.8 vs 30.2 min
+for ring 1; 25.1 vs 58.1 min for ring 2) but **riskier** — it leaves five (ring
 1) / eleven (ring 2) hexes exposed (≈3.5 / 7.7 expected retakes), forfeits the
 salvage of its failed attempts and does not secure the ring, while the grind
 secures it. Neither line dominates.
