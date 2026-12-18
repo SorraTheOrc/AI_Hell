@@ -257,6 +257,9 @@ node scripts/bot-churn.mjs --seeds 3 --pre-change --out eval-output/churn-baseli
 
 # fail when an AC6 counter regressed in the candidate arm
 node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.json
+
+# fly a named bot-tuning preset's human block instead of the compiled defaults
+node scripts/bot-churn.mjs --human-preset Default --out eval-output/churn-shipped
 ```
 
 The default window is the batch campaign's (`campaign: true`, 18 000 ticks, 60
@@ -268,6 +271,7 @@ run writes `churn-report.json`; the table prints:
 | Collection | `powerUps`, `enemiesDestroyed`, `avoidableHits`, `minerals` (gross collected), `mineralsPerMinute` |
 | Purposefulness | `goalSwitchRate`, `meanHoldSeconds` (and the raw `goalSwitches`) |
 | Turn churn | `turnDutyCycle`, `turnFlips`, `turnReversals`, `forwardToggles`, `reversePresses` |
+| Turn press shape | `turnPresses`, `turnPressMeanSeconds`, `turnPressMinSeconds`, `turnShortPresses` (presses under `SHORT_TURN_PRESS_MS = 100` ms) |
 
 The counters are the pure folds in `src/ai/eval/purposefulness.ts` and
 `src/ai/eval/turnChurn.ts`; `minerals`/`mineralsPerMinute` use the balance
@@ -279,9 +283,13 @@ telemetry byte-identical, so the same seed produces the same run.
 or step) and then checks every counter: the purposefulness metrics strictly
 (a shorter committed hold or a higher switch rate fails) and the turn-churn
 counters with a 5 % relative rise allowance for campaign noise
-(`CHURN_TURN_COUNTER_TOLERANCE`). The measured before/after table for the
-opportunistic-collection change is recorded in
-[BOT_FRAMEWORK §9.1](./BOT_FRAMEWORK.md#measured-campaign-effect-ah-0mwxmi93200916z7-ac1ac5ac6).
+(`CHURN_TURN_COUNTER_TOLERANCE`). The press-shape counters (AH-0MXLSTZFM0086W20)
+are folded by the same `summariseTurnChurn` and pinned against the recorded
+pre-change baseline (`PRE_CHANGE_PRESS_BASELINE`). The measured before/after
+table for the opportunistic-collection change is recorded in
+[BOT_FRAMEWORK §9.1](./BOT_FRAMEWORK.md#measured-campaign-effect-ah-0mwxmi93200916z7-ac1ac5ac6);
+the turn-press cadence table is in
+[BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
 
 ## Same-seed human comparison
 

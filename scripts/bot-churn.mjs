@@ -50,6 +50,9 @@ Options:
   --tunable <k>=<v>   Override one competent tunable for the arm (repeatable),
                       e.g. --tunable onRouteDiversionWeight=0 for the
                       isolated on-route pre-change arm
+  --human-preset <n>  Fly the human block of the named bot-tuning preset in
+                      src/data/bot-tuning.json (e.g. "Default"), so the run
+                      measures the configuration the game actually plays
   --compare <path>    Compare against a previously written churn-report.json and
                       exit 1 when any counter regressed (no new run)
   --out <dir>         Write churn-report.json into this directory
@@ -65,6 +68,7 @@ export function parseBotChurnArgs(argv) {
     preChange: false,
     tunables: {},
     compare: null,
+    humanPreset: null,
     out: null,
     json: false,
     help: false,
@@ -100,6 +104,9 @@ export function parseBotChurnArgs(argv) {
         options.tunables[key] = value;
         break;
       }
+      case '--human-preset':
+        options.humanPreset = next();
+        break;
       case '--compare':
         options.compare = next();
         break;
@@ -124,6 +131,27 @@ export function parseBotChurnArgs(argv) {
     throw new Error('--ticks must be a positive integer');
   }
   return options;
+}
+
+/**
+ * Reads one bot-tuning preset's `human` block from the bundled baseline.
+ *
+ * The block is already a flat map of `BotHumanInputTunables` names, and the
+ * governor fills any key it does not carry from its own compiled defaults, so
+ * handing this straight to `measureBotChurn` flies exactly the human-input
+ * configuration the game plays for that preset (AH-0MXLSTZFM0086W20 · AC4).
+ */
+function readPresetHumanInput(name) {
+  const blob = JSON.parse(readFileSync('src/data/bot-tuning.json', 'utf8'));
+  const config = (blob.configs ?? []).find((entry) => entry.name === name);
+  if (!config) {
+    throw new Error(`No bot-tuning preset named "${name}" in src/data/bot-tuning.json`);
+  }
+  const human = config.values?.human;
+  if (!human || typeof human !== 'object') {
+    throw new Error(`Bot-tuning preset "${name}" carries no human block`);
+  }
+  return human;
 }
 
 /** Renders the pooled figures as a stable, readable table. */
@@ -151,6 +179,16 @@ export function formatBotChurnTable(report, armLabel) {
   lines.push(`  forward toggles      ${report.pooled.turnChurn.forwardToggles}`);
   lines.push(`  reverse presses      ${report.pooled.turnChurn.reversePresses}`);
   lines.push('');
+  lines.push('Turn press shape (mean)');
+  lines.push(`  turn presses         ${report.pooled.press.turnPresses}`);
+  lines.push(
+    `  mean press (s)       ${report.pooled.press.turnPressMeanSeconds}`,
+  );
+  lines.push(
+    `  shortest press (s)   ${report.pooled.press.turnPressMinSeconds}`,
+  );
+  lines.push(`  short presses        ${report.pooled.press.turnShortPresses}`);
+  lines.push('');
   lines.push('Per seed');
   for (const run of report.runs) {
     lines.push(
@@ -158,7 +196,9 @@ export function formatBotChurnTable(report, armLabel) {
         `avoidableHits ${run.collection.avoidableHits}, minerals/min ${run.collection.mineralsPerMinute}, ` +
         `switches/s ${run.purposefulness.goalSwitchRate}, hold ${run.purposefulness.meanHoldSeconds}s, ` +
         `duty ${run.turnChurn.turnDutyCycle}, reversals ${run.turnChurn.turnReversals}, ` +
-        `forwardToggles ${run.turnChurn.forwardToggles}, reversePresses ${run.turnChurn.reversePresses}`,
+        `forwardToggles ${run.turnChurn.forwardToggles}, reversePresses ${run.turnChurn.reversePresses}, ` +
+        `turnPresses ${run.turnChurn.turnPresses}, meanPress ${run.turnChurn.turnPressMeanSeconds}s, ` +
+        `minPress ${run.turnChurn.turnPressMinSeconds}s, shortPresses ${run.turnChurn.turnShortPresses}`,
     );
   }
   return lines.join('\n');
@@ -219,8 +259,13 @@ export async function main(argv) {
     seeds: Array.from({ length: options.seeds }, (_, index) => index + 1),
     ...(options.ticks !== null ? { ticks: options.ticks } : {}),
     ...(Object.keys(tunables).length > 0 ? { tunables } : {}),
+    ...(options.humanPreset !== null
+      ? { humanInput: readPresetHumanInput(options.humanPreset) }
+      : {}),
   });
-  const armLabel = options.preChange ? 'pre-change (kill switches)' : 'shipped';
+  const armLabel =
+    `${options.preChange ? 'pre-change (kill switches)' : 'shipped'}` +
+    `${options.humanPreset !== null ? ` · preset ${options.humanPreset}` : ''}`;
   const json = `${JSON.stringify(report, null, 2)}\n`;
   if (options.out !== null) {
     mkdirSync(options.out, { recursive: true });

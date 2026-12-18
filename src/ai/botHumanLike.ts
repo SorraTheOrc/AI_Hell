@@ -95,18 +95,29 @@
  *   error exceeds the deadband by `turnHysteresisRad`; inside that margin the
  *   turn is released so a small overshoot simply coasts out rather than being
  *   braked by the opposite key.
- * - **Press hold** — an established turn is held for `turnPressMinMs`
- *   (default 30 ms), mirroring the human thrust/reverse press cadence. A
- *   flip requested inside the window is released rather than dithered to the
- *   opposite key. Thrust and reverse are untouched, so a safety brake is
- *   never delayed.
+ * - **Press hold** — an established turn is held for a duration drawn per
+ *   press from `[turnPressMinMs, turnPressMaxMs]`, mirroring the human
+ *   thrust/reverse press cadence (AH-0MXLSTZFM0086W20 · AC1). A flip
+ *   requested inside the window is released rather than dithered to the
+ *   opposite key. `turnPressMaxMs = 0` keeps the flat `turnPressMinMs` hold
+ *   (the pre-change behaviour, and no draw is consumed), and thrust and
+ *   reverse are untouched, so a safety brake is never delayed.
+ * - **Re-press cooldown** (AH-0MXLSTZFM0086W20 · AC2) — `turnCooldownMs`
+ *   enforces a released gap between consecutive turn presses, so a
+ *   release → press → release dither cannot happen inside a human re-press
+ *   latency. A *genuine* large correction bypasses it (AC7): a reversal whose
+ *   predicted stop-heading error is beyond the deadband plus the hysteresis
+ *   margin is never held off, so a hazard brake is never delayed. `0`
+ *   restores today's immediate re-press.
  *
- * **Aim intents are exempt**: holding the weapon axis on a target is a
- * precision task the producer did not ask to change, so an `aim` intent keeps
- * the closed-loop per-tick release (AH-0MV1DUSM2005HL98 · AC1).
+ * **Aim intents** keep the closed-loop per-tick release, but with
+ * `aimDampingEnabled` on they share the same press floor and cooldown as
+ * travel turns (AH-0MXLSTZFM0086W20 · AC1): the weapon axis must not be tapped
+ * either. Only the press's *duration* is bounded — the release rule itself is
+ * unchanged, and the aim deadband stays tight, so aim precision is untouched.
  *
- * Setting `turnHysteresisRad` and `turnPressMinMs` to `0` restores the exact
- * pre-change release rule.
+ * Setting `turnHysteresisRad`, `turnPressMinMs` and `turnCooldownMs` to `0`
+ * restores the exact pre-change release rule.
  *
  * ## Human-like thrust presses (AC15/AC16)
  *
@@ -270,6 +281,30 @@ export interface BotHumanInputTunables {
    */
   turnPressMinMs: number;
   /**
+   * Maximum duration (ms) of a turn-key press (AH-0MXLSTZFM0086W20 · AC1).
+   * Each press's hold is drawn from `[turnPressMinMs, turnPressMaxMs]` on the
+   * governor's dedicated seeded stream (`seed + 6`), so a human-sized press
+   * varies press to press instead of being a flat constant.
+   *
+   * `0` means "flat minimum": the press is held for exactly `turnPressMinMs`
+   * and **no random draw is consumed**, which keeps every pre-existing stream —
+   * and therefore every recorded baseline — identical.
+   */
+  turnPressMaxMs: number;
+  /**
+   * Minimum released gap (ms) between two turn-key presses
+   * (AH-0MXLSTZFM0086W20 · AC2). A human cannot re-press a key inside their own
+   * motor latency, so a release that is followed a tick later by another press
+   * reads as machine chatter rather than steering.
+   *
+   * A *genuine* large heading correction is exempt (AC7): a requested reversal
+   * whose predicted stop-heading error is beyond
+   * `alignmentToleranceRad + turnHysteresisRad` starts immediately, so a hazard
+   * brake is never delayed. `0` restores today's immediate re-press, which is
+   * the compiled factory default.
+   */
+  turnCooldownMs: number;
+  /**
    * Minimum duration (ms) of a forward-thrust press.  Each press is drawn
    * from `[thrustPressMinMs, thrustPressMaxMs]` so the bot holds the key in
    * human-like bursts instead of toggling every tick (AC15).
@@ -373,6 +408,12 @@ export const BOT_HUMAN_INPUT_TUNABLES: BotHumanInputTunables = {
   // tick (AH-0MX8QSRT8000GPL8).
   aimTrackingEnabled: false,
   turnPressMinMs: 30,
+  // Factory defaults inert: the flat `turnPressMinMs` hold with no extra draw
+  // and no re-press cooldown (AH-0MXLSTZFM0086W20). The shipped `Default`
+  // bot-tuning preset carries the human-plausible band and cooldown, so every
+  // harness that flies the compiled defaults stays byte-identical.
+  turnPressMaxMs: 0,
+  turnCooldownMs: 0,
   thrustPressMinMs: 200,
   thrustPressMaxMs: 225,
   thrustPressMaxMsLong: 400,
@@ -548,6 +589,15 @@ export interface TurnReleaseOptions {
    * so the guns never leave the target.
    */
   readonly aimTracking?: boolean;
+  /**
+   * Optional out-parameter that receives the predicted stop-heading error
+   * magnitude (radians) the resolver computed for the turn it commanded
+   * (AH-0MXLSTZFM0086W20 · AC7). The governor reads it to decide whether a
+   * requested reversal is a genuine large correction that must bypass the
+   * turn re-press cooldown, so the already-computed prediction is reused rather
+   * than plumbed a second way. Omit it and nothing is written.
+   */
+  readonly errorProbe?: { magnitude: number };
 }
 
 /**
@@ -613,6 +663,7 @@ export function toAsteroidsInput(
 
   const turnDirection = options.turnDirection ?? 0;
   const hysteresisRad = Math.max(0, options.hysteresisRad ?? 0);
+  const errorProbe = options.errorProbe;
 
   if (intent.reverse === true && reverseAllowed) {
     if (
@@ -623,6 +674,7 @@ export function toAsteroidsInput(
         toleranceRad,
         turnDirection,
         hysteresisRad,
+        errorProbe,
       ) === 0
     ) {
       // Nose already on the travel bearing: reverse decelerates / backs the
@@ -659,6 +711,7 @@ export function toAsteroidsInput(
       toleranceRad,
       turnDirection,
       hysteresisRad,
+      errorProbe,
     );
     if (reverseTurn === 0) {
       return {
@@ -683,6 +736,7 @@ export function toAsteroidsInput(
     toleranceRad,
     turnDirection,
     hysteresisRad,
+    errorProbe,
   );
   if (turn === 0) {
     // Aimed at the target: thrust unless the forward model says coasting
@@ -730,6 +784,7 @@ function resolveTurn(
   toleranceRad: number,
   turnDirection: -1 | 0 | 1 = 0,
   hysteresisRad = 0,
+  errorProbe?: { magnitude: number },
 ): -1 | 0 | 1 {
   const coast = angularStopDisplacement(angularVelocity, rotationDeceleration);
   const stopError = Math.atan2(
@@ -737,6 +792,7 @@ function resolveTurn(
     Math.cos(error - coast),
   );
   const magnitude = Math.abs(stopError);
+  if (errorProbe) errorProbe.magnitude = magnitude;
   if (magnitude <= toleranceRad) return 0;
   const direction = stopError > 0 ? 1 : -1;
   const reversing =
@@ -820,6 +876,13 @@ export class BotInputGovernor {
    * by the adaptive draw.
    */
   private adaptiveAimRandom: () => number;
+  /**
+   * Separate RNG stream for the per-press turn-press duration band
+   * (AH-0MXLSTZFM0086W20 · AC1). A dedicated sibling of the run seed
+   * (`seed + 6`, after the adaptive-aim stream) so the turn draws cannot shift
+   * any existing thrust/reverse/aim sequence and move a recorded baseline.
+   */
+  private turnRandom: () => number;
 
   /**
    * The live adaptive aim-error magnitude (radians). Starts at `aimErrorRad`,
@@ -855,6 +918,45 @@ export class BotInputGovernor {
   private turnPressRemainingMs = 0;
 
   /**
+   * Milliseconds left before a new turn press may start (0 = none)
+   * (AH-0MXLSTZFM0086W20 · AC2). Armed on every release of a held turn key.
+   */
+  private turnCooldownRemainingMs = 0;
+
+  /**
+   * The direction of the most recent turn press (`-1` left, `0` none yet,
+   * `+1` right), kept across the release so the cooldown brake exemption and
+   * the aim flip guard can tell a reversal from a same-direction re-press
+   * (AH-0MXLSTZFM0086W20 · AC2/AC7).
+   */
+  private lastTurnPressDirection: -1 | 0 | 1 = 0;
+
+  /**
+   * Whether a human-burst turn press episode is open (the key is down and its
+   * drawn window has not been consumed) (AH-0MXLSTZFM0086W20 · AC1). Separate
+   * from `turnDirection`, which stays **sticky** in band mode so the hysteresis
+   * margin still guards a reversal after the key has been released.
+   */
+  private turnPressEngaged = false;
+
+  /**
+   * Whether the open press was started by an **aim** intent. A press the travel
+   * path opened must not be cut short when the committed intent switches to
+   * aim mid-press (AH-0MXLSTZFM0086W20 · AC1).
+   */
+  private turnPressFromAim = false;
+
+
+  /**
+   * The predicted stop-heading error magnitude (radians) the resolver used for
+   * the latest turn command, and the probe object it is written through
+   * (AH-0MXLSTZFM0086W20 · AC7). The cooldown exemption reads it, so no new
+   * prediction plumbing is needed.
+   */
+  private turnErrorProbe: { magnitude: number } = { magnitude: 0 };
+  private lastTurnErrorMagnitude = 0;
+
+  /**
    * Milliseconds left before an established **aim** turn may flip to the
    * opposite key (AH-0MWT4BBYO0085CN8 · RAC1). Aim intents keep their precise
    * per-tick release, but a reversal inside this window is released instead of
@@ -887,6 +989,7 @@ export class BotInputGovernor {
     this.reverseGentleRandom = mulberry32(seed + 3);
     this.aimRandom = mulberry32(seed + 4);
     this.adaptiveAimRandom = mulberry32(seed + 5);
+    this.turnRandom = mulberry32(seed + 6);
     this.adaptiveAimErrorRad = this.tunables.aimErrorRad;
   }
 
@@ -903,6 +1006,7 @@ export class BotInputGovernor {
     this.reverseGentleRandom = mulberry32(value + 3);
     this.aimRandom = mulberry32(value + 4);
     this.adaptiveAimRandom = mulberry32(value + 5);
+    this.turnRandom = mulberry32(value + 6);
   }
 
   /**
@@ -918,6 +1022,10 @@ export class BotInputGovernor {
     this.turnDirection = 0;
     this.turnPressRemainingMs = 0;
     this.aimTurnHoldRemainingMs = 0;
+    this.turnCooldownRemainingMs = 0;
+    this.lastTurnPressDirection = 0;
+    this.turnErrorProbe = { magnitude: 0 };
+    this.lastTurnErrorMagnitude = 0;
     // A new run re-arms the adaptive aim error and forgets the previous run's
     // positions (AH-0MWR057Q8004PBOD · AC4).
     this.adaptiveAimErrorRad = this.tunables.aimErrorRad;
@@ -1056,16 +1164,28 @@ export class BotInputGovernor {
   }
 
   /**
-   * Applies the minimum turn-press hold (AH-0MWJ1680Z001QYV2 audit
-   * rejection): an established turn key is held for `turnPressMinMs`, so the
-   * A/D keys are pressed in human-like bursts instead of toggling on and off
-   * every few ticks. Inside the window a requested release finishes the press
-   * and a requested flip is released (never dithered to the opposite key).
-   * Thrust and reverse are untouched, so this never delays a safety brake.
+   * Applies the turn-key press cadence (AH-0MWJ1680Z001QYV2 audit rejection,
+   * extended by AH-0MXLSTZFM0086W20): a turn press is held for a duration drawn
+   * from `[turnPressMinMs, turnPressMaxMs]`, and a released key cannot be
+   * pressed again until `turnCooldownMs` has elapsed. Together they stop the
+   * A/D keys tapping in bursts shorter than a human hand can produce.
    *
-   * @param aim — the committed intent is an **aim** intent: holding the
-   *   weapon axis is a precision task, so the closed-loop per-tick release is
-   *   kept and no press is held.
+   * With the press band configured (`turnPressMaxMs > turnPressMinMs`) each
+   * press is a discrete human-length burst: the established key stays down for
+   * its whole drawn window (a release or flip request cannot cut it short) and
+   * then releases, opening the re-press gap. The cooldown is bypassed by a
+   * *genuine* large correction — a reversal whose predicted stop-heading error
+   * exceeds the deadband plus the hysteresis margin (AC7) — so a hazard brake
+   * is never delayed. Thrust and reverse are untouched.
+   *
+   * With the band off the legacy flat hold is kept byte-identical, so every
+   * pre-existing harness that flies the compiled defaults is unaffected.
+   *
+   * @param aim — the committed intent is an **aim** intent. With
+   *   `aimDampingEnabled` off (or the band off) the aim path keeps its legacy
+   *   precise per-tick release; with both on (the shipped preset) it shares
+   *   the human-burst press floor and cooldown so the weapon axis is not
+   *   tapped either (AC1).
    */
   private applyTurnHold(
     input: AsteroidsInput,
@@ -1074,18 +1194,223 @@ export class BotInputGovernor {
   ): AsteroidsInput {
     const direction: -1 | 0 | 1 =
       input.turnLeft === true ? -1 : input.turnRight === true ? 1 : 0;
-    if (aim) {
-      // Aim intents keep the precise per-tick release, but when aim damping is
-      // on an established direction cannot flip inside `aimTurnHoldMs`
-      // (AH-0MWT4BBYO0085CN8 · RAC1): the flip is released so the closed loop
-      // coasts rather than braking with the opposite key every few ticks. A
-      // release (direction 0) is honoured immediately, so aim precision is
-      // unchanged.
-      if (this.tunables.aimDampingEnabled !== true) {
-        this.turnDirection = direction;
-        this.turnPressRemainingMs = 0;
+    // A press that was running at the start of this tick still owns the key for
+    // this tick (the legacy hold semantics: detect, then decrement).
+    const pressActive = this.turnPressRemainingMs > 0;
+    if (pressActive) {
+      this.turnPressRemainingMs = Math.max(0, this.turnPressRemainingMs - dtMs);
+    } else if (this.turnCooldownRemainingMs > 0) {
+      this.turnCooldownRemainingMs = Math.max(
+        0,
+        this.turnCooldownRemainingMs - dtMs,
+      );
+    }
+    if (aim) return this.resolveAimTurnHold(input, direction, pressActive, dtMs);
+    return this.resolveTravelTurnHold(input, direction, pressActive);
+  }
+
+  /** Opens the re-press gap after a turn key is released (AC2). */
+  private armTurnCooldown(): void {
+    this.turnCooldownRemainingMs = Math.max(0, this.tunables.turnCooldownMs);
+  }
+
+  /**
+   * A released asteroids input (no turn, no forward thrust). The band path
+   * carries the resolved `reverse` flag through: the turn-key cadence governs
+   * only the turn keys and must not cancel an active retro press (which would
+   * turn every press boundary into a reverse on/off transition).
+   */
+  private releasedTurnInput(reverse = false): AsteroidsInput {
+    return { forward: false, reverse, turnLeft: false, turnRight: false };
+  }
+
+  /** The established turn key still held, forward thrust released. */
+  private heldTurnInput(reverse = false): AsteroidsInput {
+    return {
+      forward: false,
+      reverse,
+      turnLeft: this.turnDirection < 0,
+      turnRight: this.turnDirection > 0,
+    };
+  }
+
+  /**
+   * True when the human-burst press band is configured
+   * (`turnPressMaxMs > turnPressMinMs`): a press is then held for its full
+   * drawn window and the re-press gap applies (AH-0MXLSTZFM0086W20 · AC1/AC2).
+   * With the band off the legacy flat hold is kept byte-identical, including
+   * its immediate release of a flip requested inside the window.
+   */
+  private humanTurnPressBandEnabled(): boolean {
+    return (
+      this.tunables.turnPressMaxMs > Math.max(0, this.tunables.turnPressMinMs)
+    );
+  }
+
+  /**
+   * The travel (non-aim) turn-press cadence: the human press window, then the
+   * release tick that opens the re-press cooldown with the AC7 large-correction
+   * exemption.
+   */
+  private resolveTravelTurnHold(
+    input: AsteroidsInput,
+    direction: -1 | 0 | 1,
+    pressActive: boolean,
+  ): AsteroidsInput {
+    if (!this.humanTurnPressBandEnabled()) {
+      return this.legacyTravelTurnHold(input, direction, pressActive);
+    }
+    const reverse = input.reverse === true;
+    if (pressActive) {
+      // Human-length burst: the established key stays down for its whole drawn
+      // window (a release or flip request cannot cut the press short).
+      return direction === this.turnDirection
+        ? input
+        : this.heldTurnInput(reverse);
+    }
+    if (this.turnPressEngaged) {
+      if (direction === this.turnDirection) {
+        // Still turning: hold the key for another drawn burst ("at least" the
+        // floor), so a long turn reads as one held press rather than a pulse.
+        this.turnPressRemainingMs = this.drawTurnPressMs();
         return input;
       }
+      // The burst ended: release the key and open the human re-press gap. The
+      // committed direction stays sticky so the hysteresis margin still guards
+      // an immediate reversal.
+      this.turnPressEngaged = false;
+      this.armTurnCooldown();
+      return this.releasedTurnInput(reverse);
+    }
+    if (direction === 0) return input;
+    if (
+      this.turnCooldownRemainingMs > 0 &&
+      !this.isTurnPressCooldownExempt(direction)
+    ) {
+      // Inside the human re-press latency: release rather than tap again.
+      return this.releasedTurnInput(reverse);
+    }
+    this.turnPressEngaged = true;
+    this.turnPressFromAim = false;
+    this.turnDirection = direction;
+    this.lastTurnPressDirection = direction;
+    this.turnPressRemainingMs = this.drawTurnPressMs();
+    return input;
+  }
+
+  /** The legacy flat turn hold (band off): byte-identical pre-change rule. */
+  private legacyTravelTurnHold(
+    input: AsteroidsInput,
+    direction: -1 | 0 | 1,
+    pressActive: boolean,
+  ): AsteroidsInput {
+    this.turnPressEngaged = false;
+    if (pressActive) {
+      if (direction === 0) return this.heldTurnInput();
+      if (direction !== this.turnDirection) return this.releasedTurnInput();
+      return input;
+    }
+    if (direction === 0) {
+      this.turnDirection = 0;
+      return input;
+    }
+    if (
+      this.turnCooldownRemainingMs > 0 &&
+      !this.isTurnPressCooldownExempt(direction)
+    ) {
+      return this.releasedTurnInput();
+    }
+    this.turnDirection = direction;
+    this.lastTurnPressDirection = direction;
+    this.turnPressRemainingMs = Math.max(0, this.tunables.turnPressMinMs);
+    return input;
+  }
+
+  /**
+   * The aim turn-press cadence. With `aimDampingEnabled` or the press band off
+   * this is the legacy precise per-tick release; with both on the aim path
+   * shares the human-burst press window, the re-press cooldown and the
+   * `aimTurnHoldMs` flip guard (AC1).
+   */
+  private resolveAimTurnHold(
+    input: AsteroidsInput,
+    direction: -1 | 0 | 1,
+    pressActive: boolean,
+    dtMs: number,
+  ): AsteroidsInput {
+    const dampingOn = this.tunables.aimDampingEnabled === true;
+    const floorOn = dampingOn && this.humanTurnPressBandEnabled();
+    if (!floorOn) {
+      return this.legacyAimTurnHold(input, direction, dtMs);
+    }
+    if (this.aimTurnHoldRemainingMs > 0) {
+      this.aimTurnHoldRemainingMs = Math.max(
+        0,
+        this.aimTurnHoldRemainingMs - dtMs,
+      );
+    }
+    const reverse = input.reverse === true;
+    if (pressActive) {
+      // A closed-loop release of an *aim* press is honoured at once, so aim
+      // precision is unchanged (AC1); a travel press that became an aim intent
+      // mid-press still runs out its floor. A flip request is held off inside
+      // the window so the weapon axis is not tapped.
+      if (direction === 0 && this.turnPressFromAim) {
+        this.turnPressEngaged = false;
+        this.turnPressRemainingMs = 0;
+        this.turnDirection = 0;
+        this.armTurnCooldown();
+        return this.releasedTurnInput(reverse);
+      }
+      return direction === this.turnDirection
+        ? input
+        : this.heldTurnInput(reverse);
+    }
+    if (this.turnPressEngaged) {
+      if (direction === this.turnDirection) {
+        this.turnPressRemainingMs = this.drawTurnPressMs();
+        return input;
+      }
+      this.turnPressEngaged = false;
+      this.armTurnCooldown();
+      return this.releasedTurnInput(reverse);
+    }
+    if (direction === 0) return input;
+    if (
+      this.turnCooldownRemainingMs > 0 &&
+      !this.isTurnPressCooldownExempt(direction)
+    ) {
+      return this.releasedTurnInput(reverse);
+    }
+    if (
+      this.lastTurnPressDirection !== 0 &&
+      direction !== this.lastTurnPressDirection &&
+      this.aimTurnHoldRemainingMs > 0
+    ) {
+      // An established aim turn cannot flip inside `aimTurnHoldMs`: release so
+      // the closed loop coasts (AH-0MWT4BBYO0085CN8 · RAC1).
+      return this.releasedTurnInput(reverse);
+    }
+    if (direction !== this.lastTurnPressDirection) {
+      this.aimTurnHoldRemainingMs = Math.max(0, this.tunables.aimTurnHoldMs);
+    }
+    this.turnPressEngaged = true;
+    this.turnPressFromAim = true;
+    this.turnDirection = direction;
+    this.lastTurnPressDirection = direction;
+    this.turnPressRemainingMs = this.drawTurnPressMs();
+    return input;
+  }
+
+  /** The legacy aim turn release (AH-0MWT4BBYO0085CN8 flip guard included). */
+  private legacyAimTurnHold(
+    input: AsteroidsInput,
+    direction: -1 | 0 | 1,
+    dtMs: number,
+  ): AsteroidsInput {
+    this.turnPressRemainingMs = 0;
+    this.turnPressEngaged = false;
+    if (this.tunables.aimDampingEnabled === true) {
       if (this.aimTurnHoldRemainingMs > 0) {
         this.aimTurnHoldRemainingMs = Math.max(
           0,
@@ -1096,50 +1421,48 @@ export class BotInputGovernor {
           this.turnDirection !== 0 &&
           direction !== this.turnDirection
         ) {
-          return {
-            forward: false,
-            reverse: false,
-            turnLeft: false,
-            turnRight: false,
-          };
+          return this.releasedTurnInput();
         }
       }
       if (direction !== 0 && direction !== this.turnDirection) {
-        this.aimTurnHoldRemainingMs = Math.max(0, this.tunables.aimTurnHoldMs);
+        this.aimTurnHoldRemainingMs = Math.max(
+          0,
+          this.tunables.aimTurnHoldMs,
+        );
       }
-      this.turnDirection = direction;
-      this.turnPressRemainingMs = 0;
-      return input;
-    }
-    if (this.turnPressRemainingMs > 0) {
-      this.turnPressRemainingMs = Math.max(0, this.turnPressRemainingMs - dtMs);
-      if (direction === 0) {
-        // Finish the press: keep the established key down for its window.
-        return {
-          forward: false,
-          reverse: false,
-          turnLeft: this.turnDirection < 0,
-          turnRight: this.turnDirection > 0,
-        };
-      }
-      if (direction !== this.turnDirection) {
-        // A flip inside the press window would dither: release instead.
-        return {
-          forward: false,
-          reverse: false,
-          turnLeft: false,
-          turnRight: false,
-        };
-      }
-      return input;
-    }
-    if (direction === 0) {
-      this.turnDirection = 0;
-      return input;
     }
     this.turnDirection = direction;
-    this.turnPressRemainingMs = Math.max(0, this.tunables.turnPressMinMs);
     return input;
+  }
+
+  /**
+   * Draws one turn press's hold duration (ms) from
+   * `[turnPressMinMs, turnPressMaxMs]` on the dedicated `seed + 6` stream
+   * (AC1). A non-positive span means "flat minimum": no draw is consumed, so
+   * the legacy sequence is untouched.
+   */
+  private drawTurnPressMs(): number {
+    const minMs = Math.max(0, this.tunables.turnPressMinMs);
+    const maxMs = Math.max(minMs, this.tunables.turnPressMaxMs);
+    const span = maxMs - minMs;
+    if (span <= 0) return minMs;
+    return minMs + this.turnRandom() * span;
+  }
+
+  /**
+   * Whether a requested turn press bypasses the re-press cooldown (AC7): only a
+   * **reversal** whose predicted stop-heading error is beyond the travel
+   * deadband plus the hysteresis margin counts as a genuine large correction, so
+   * a hazard brake is never delayed while small-error dither stays held off.
+   */
+  private isTurnPressCooldownExempt(direction: -1 | 0 | 1): boolean {
+    if (direction === 0) return false;
+    if (this.lastTurnPressDirection === 0) return false;
+    if (direction === this.lastTurnPressDirection) return false;
+    const threshold =
+      Math.max(0, this.tunables.alignmentToleranceRad) +
+      Math.max(0, this.tunables.turnHysteresisRad);
+    return this.lastTurnErrorMagnitude > threshold;
   }
 
   /**
@@ -1379,7 +1702,8 @@ export class BotInputGovernor {
     context: BotControlContext,
   ): ControlInput {
     if (context.scheme === 'asteroids') {
-      return toAsteroidsInput(
+      this.turnErrorProbe.magnitude = 0;
+      const resolved = toAsteroidsInput(
         decision,
         context.facing,
         decision.aim === true
@@ -1403,8 +1727,11 @@ export class BotInputGovernor {
           // (AH-0MWT4BBYO0085CN8 · RAC1).
           hysteresisRad: decision.aim === true ? 0 : this.tunables.turnHysteresisRad,
           aimTracking: this.tunables.aimTrackingEnabled === true,
+          errorProbe: this.turnErrorProbe,
         },
       );
+      this.lastTurnErrorMagnitude = this.turnErrorProbe.magnitude;
+      return resolved;
     }
     if (decision.thrust === false) return { ...IDLE_INPUT };
     return {

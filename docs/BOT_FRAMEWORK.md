@@ -1182,25 +1182,28 @@ bearing to a fraction of a degree with A/D — and braking onto every pickup
 with S — is both impossible and unwatchable. The governor and the collection
 behaviour now treat flying as a coarse, human action.
 
-- **Turning deadband.** `alignmentToleranceRad` defaults to **0.18 rad**
-  (~10°, up from 0.15): no turn key is pressed for a smaller heading error, so
-  the ship simply flies on.
+- **Turning deadband.** `alignmentToleranceRad` is `0.16 rad` (~9°) in the
+  compiled factory defaults and **0.26 rad** (~15°) in the shipped `Default`
+  preset (AH-0MXLSTZFM0086W20, §9.21): no turn key is pressed for a smaller
+  heading error, so the ship simply flies on.
 - **Reversal hysteresis.** `turnHysteresisRad` (**0.25 rad**) requires the
   predicted error to exceed the deadband by that margin before an established
   turn is **reversed**. Inside the margin the turn is released instead (the
   small overshoot coasts out) rather than braked with the opposite key. It is
   `0`-able and inert when the ship's live `angularVelocity` is unavailable
   (no coast to predict).
-- **Turn-press hold.** `turnPressMinMs` (**40 ms**) holds an established turn
-  key for a human-like burst instead of toggling on and off within a reaction;
-  a flip requested inside the window is **released**, never dithered to the
-  opposite key. Thrust and reverse are untouched, so a safety brake is never
-  delayed. **Aim intents are exempt from this hold** — holding the weapon axis
-  on a target is a precision task, so an `aim` intent keeps the closed-loop
-  per-tick release (§9.8). Aim intents instead get their own, narrower
-  anti-dither guard: with `aimDampingEnabled` on, an established aim turn
-  cannot flip for `aimTurnHoldMs` while releases stay immediate
-  (AH-0MWT4BBYO0085CN8 · RAC1, §9.8).
+- **Turn-press hold.** `turnPressMinMs` (`30 ms` in the compiled factory
+  defaults) holds an established turn key for a human-like burst instead of
+  toggling on and off within a reaction; a flip requested inside the window is
+  **released**, never dithered to the opposite key. Thrust and reverse are
+  untouched, so a safety brake is never delayed. **Aim intents are exempt from
+  this hold** — holding the weapon axis on a target is a precision task, so an
+  `aim` intent keeps the closed-loop per-tick release (§9.8). Aim intents
+  instead get their own, narrower anti-dither guard: with `aimDampingEnabled`
+  on, an established aim turn cannot flip for `aimTurnHoldMs` while releases
+  stay immediate (AH-0MWT4BBYO0085CN8 · RAC1, §9.8). The shipped `Default`
+  preset widens this into a banded press floor and a re-press cooldown — see
+  §9.21.
 - **Pass-through collection.** Pickups are collected on **contact**, so the
   collect behaviour no longer retro-brakes onto one (`collectReverseBrake`
   defaults to `false`; the retro thruster is still available behind the
@@ -1225,10 +1228,10 @@ behaviour now treat flying as a coarse, human action.
   cuts the turn duty cycle by roughly a third while keeping the objective
   score, and the bullet-free objective sweep still wins the large majority of
   seeds.
-- **Live tuning.** All four knobs (`alignmentToleranceRad`,
-  `turnHysteresisRad`, `turnPressMinMs`, plus the `collectReverseBrake` toggle
-  and `collectOvershootMargin` slider) are in the bot-tuning surface
-  (`src/ai/tuningFields.ts`) and the bundled baseline
+- **Live tuning.** All knobs (`alignmentToleranceRad`, `turnHysteresisRad`,
+  `turnPressMinMs` / `turnPressMaxMs` / `turnCooldownMs` — §9.21 — plus the
+  `collectReverseBrake` toggle and `collectOvershootMargin` slider) are in the
+  bot-tuning surface (`src/ai/tuningFields.ts`) and the bundled baseline
   (`src/data/bot-tuning.json`).
 
 ### 9.13 Hold-station posture: stay still and shoot (AH-0MWW2PFU8001J0PM)
@@ -2005,6 +2008,114 @@ the degenerate cases).
 
 ## 10. Testing
 
+### 9.21 Human-length turn presses: a banded press floor and a re-press cooldown (AH-0MXLSTZFM0086W20)
+
+The demo bot still read as a machine gun on the **rotation** thrusters: the
+flat `turnPressMinMs = 30 ms` hold allowed ~2-tick A/D taps, there was no gap
+between a release and the next press, and `alignmentToleranceRad = 0.16` rad
+(~9°) was tighter than a person's "good enough" heading. The governor now
+treats a turn press as a human key burst.
+
+- **Banded press floor (AC1).** A turn press is held for a duration drawn per
+  press from `[turnPressMinMs, turnPressMaxMs]` on a dedicated seeded stream
+  (`seed + 6`), so the draw cannot shift the thrust/reverse/aim sequences.
+  `turnPressMaxMs = 0` keeps the flat `turnPressMinMs` hold and consumes no
+  draw, which is the compiled factory default. A release or flip request
+  inside the drawn window cannot cut the press short; when the ship is still
+  turning at the window's end the press continues with a fresh draw ("at
+  least" the floor). Aim intents share the floor and hold a flip, but a
+  **closed-loop release is still honoured immediately**, so aim precision is
+  unchanged (AC1).
+- **Re-press cooldown (AC2).** `turnCooldownMs` opens a released gap after a
+  press ends, so release → press → release dithering cannot happen inside a
+  human re-press latency. `0` restores the immediate re-press (the compiled
+  default).
+- **Brake exemption (AC7).** A requested **reversal** whose predicted
+  stop-heading error exceeds `alignmentToleranceRad + turnHysteresisRad`
+  bypasses the cooldown, so a genuine large correction — a hazard brake — is
+  never delayed. The magnitude is the one the resolver already computes, read
+  through a small out-parameter rather than a second prediction.
+- **Wider travel deadband (AC5).** The shipped `Default` preset carries
+  `alignmentToleranceRad = 0.26` rad (~15°), `turnPressMinMs = 120`,
+  `turnPressMaxMs = 180`, `turnCooldownMs = 100` and `turnHysteresisRad = 0.25`
+  (unchanged). The compiled factory defaults keep 0.16 rad and the inert band
+  and cooldown, so every pinned pre-change harness that flies the compiled
+  defaults stays byte-identical.
+- **Sticky direction for hysteresis.** In band mode the committed turn
+  direction stays set across the release, so the hysteresis margin still
+  guards the next reversal instead of letting a released key reverse at the
+  bare deadband edge.
+- **Live tuning (AC5).** `turnPressMaxMs` and `turnCooldownMs` are registered
+  in `src/ai/tuningFields.ts` (group `human`) so the `GymBotTuning` panel edits
+  them live; `PlayScene`'s demo bot and every gym fly the one shared governor.
+- **Style fit (AC6).** `src/ai/style/fitting.ts` raises the turn-press clamp to
+  **100–240 ms** (never below a human tap) and re-derives the mapping so a
+  typical human (300 ms mean hold) reproduces the shipped 120 ms floor with a
+  180 ms band top and a 100 ms gap; see [`STYLE_MATCHING.md`](./STYLE_MATCHING.md).
+
+#### Measured campaign effect (AC4)
+
+The measurement flies the **shipped `Default` preset's** human block (the
+configuration the game plays) over the AC4 sweep (seeds 1/2/3, 18 000 ticks):
+
+```bash
+node scripts/bot-churn.mjs --human-preset Default --out eval-output/churn-candidate
+```
+
+The pre-change baseline was recorded on the branch base with the same sweep
+and the same preset values before this change (`PRE_CHANGE_PRESS_BASELINE` in
+`src/ai/eval/botChurn.ts`):
+
+| Figure (mean per deployment) | Pre-change baseline | Shipped cadence |
+|---|---|---|
+| Turn presses | 588.67 | **365.33** |
+| Shortest turn press | 16.7 ms | 16.7 ms (aim tap) |
+| Mean turn press | 340 ms | **527 ms** |
+| Turn presses under 100 ms | 152.33 | **20.67** |
+| `turnDutyCycle` | 0.6633 | **0.6414** |
+| `turnFlips` | 25.67 | **0** |
+| `turnReversals` | 196.67 | **135** |
+| `forwardToggles` | 766 | **504.67** |
+| `reversePresses` | 0 | 0 |
+| `goalSwitchRate` | 0.0967 | **0.0889** |
+| `meanHoldSeconds` | 10.03 | **11.04** |
+| Power-ups / enemies | 28 / 269.7 | 26.3 / 272.3 |
+| Minerals / minute | 86.07 | 87.87 |
+
+**Residual short presses.** Every *travel* press now clears the 100 ms human
+tap floor. The remaining sub-100 ms presses are **aim** releases: the
+closed-loop weapon-axis release stays immediate so aim precision — and with
+it the engagement and oscillation baselines — is unchanged (AC1). Holding an
+aim press through its floor instead (the alternative) removes the 20.67 but
+regresses the shipped-preset skirmish engaged share from 0.90 to 0.64 (target
+0.85) and the oscillation control-loop flip rate from 0.10/s to 1.45/s (cap
+1.0/s), i.e. it makes the bot a visibly worse pilot. The seeded AC4 guard
+(`src/ai/eval/botChurn.test.ts`) therefore pins the press floor, the mean, the
+strictly-fewer presses/reversals and the >75 % reduction in short presses.
+Producer decision (2026-12-18, delegated): keep the aim release immediate and
+re-baseline the two shipped-preset targets the AC5 values move.
+
+**Re-baselined shipped-preset targets.** Two pinned shipped-preset measures
+moved with the AC5 values (0.26 rad / 120–180 ms / 100 ms) and were
+re-recorded, keeping every *pre-change* fixture untouched:
+
+| Measure | Old (0.16 rad / 30 ms) | New shipped preset |
+|---|---|---|
+| Skirmish `engagedShare` (strict) | 0.5636 | **0.5015** |
+| Skirmish `engagedShareInReach` (target 0.85) | 0.8733 | **0.9002** |
+| Arena oscillation `reverseTransitionsPerSecond` (cap) | 0.627 (cap 1.7) | **3.8911 (cap 5.0)** |
+| Arena oscillation `turnSignFlipsPerSecond` (cap 2.0) | 1.664 | **1.0889** |
+| Control-loop flip rate (cap 1.0) | 0.191 | **0.1022** |
+
+`alignmentToleranceRad = 0.26` alone accounts for most of the engaged-share
+move (a flat 120 ms / no-band control at 0.26 rad measures 0.5588 strict,
+0.8029 in reach), so it is the mandated wider deadband rather than the band or
+cooldown. The reverse-transition rise is retro-channel flicker (the nose
+crosses the burn alignment more often at the new cadence); it is tracked as the
+linked follow-up **AH-0MXTGQ8PE0053GBZ** (retro-thruster chatter, out of this
+item's scope). The style-match representative seed moved from 31 to 23 when the
+fitted governor's press floor changed; the 32-seed sweep still passes.
+
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 
 A live boss is already the bot's engagement target (`engage-boss`, §9.1). This
@@ -2226,7 +2337,7 @@ and adjust its parameters in real time.
   the utility bands, seek ranges, standoff/danger margins, prediction
   horizons and speeds, steering weights, commitment hysteresis, the world
   model, the human-input reaction/press cadence (including the smooth-turning
-  knobs `alignmentToleranceRad` / `turnHysteresisRad` / `turnPressMinMs`),
+  knobs `alignmentToleranceRad` / `turnHysteresisRad` / `turnPressMinMs` / `turnPressMaxMs` / `turnCooldownMs`),
   collection's `collectReverseBrake` toggle and `collectOvershootMargin`
   slider, the idle-time sweep `patrolRadius` / `patrolAngularSpeed` sliders
   (with `repositionRadius` as the sweep's arrival tolerance —

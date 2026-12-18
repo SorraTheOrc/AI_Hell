@@ -27,13 +27,18 @@ function report(overrides = {}) {
         seed: 1,
         collection: { powerUps: 25, enemiesDestroyed: 263, avoidableHits: 0, minerals: 469, mineralsPerMinute: 93.8 },
         purposefulness: { goalSwitchRate: 0.07, meanHoldSeconds: 13.6, goalSwitches: 21 },
-        turnChurn: { turnDutyCycle: 0.64, turnFlips: 19, turnReversals: 190, forwardToggles: 713, reversePresses: 0 },
+        turnChurn: {
+          turnDutyCycle: 0.64, turnFlips: 19, turnReversals: 190, forwardToggles: 713,
+          reversePresses: 0, turnPresses: 520, turnPressMeanSeconds: 0.35,
+          turnPressMinSeconds: 0.02, shortTurnPresses: 40, shortTurnPressThresholdMs: 100,
+        },
       },
     ],
     pooled: {
       collection: { powerUps: 23.67, enemiesDestroyed: 234.33, avoidableHits: 0, minerals: 404.67, mineralsPerMinute: 80.94 },
       purposefulness: { goalSwitchRate: 0.07, meanHoldSeconds: 13.8, goalSwitches: 21.33 },
       turnChurn: { turnDutyCycle: 0.64, turnFlips: 19.33, turnReversals: 153.33, forwardToggles: 747, reversePresses: 0 },
+      press: { turnPresses: 500, turnPressMeanSeconds: 0.4, turnPressMinSeconds: 0.15, turnShortPresses: 0 },
     },
     ...overrides,
   };
@@ -47,6 +52,7 @@ describe('parseBotChurnArgs', () => {
       preChange: false,
       tunables: {},
       compare: null,
+      humanPreset: null,
       out: null,
       json: false,
       help: false,
@@ -101,6 +107,10 @@ describe('formatBotChurnTable', () => {
     expect(table).toContain('turn reversals       153.33');
     expect(table).toContain('forward toggles      747');
     expect(table).toContain('reverse presses      0');
+    expect(table).toContain('turn presses         500');
+    expect(table).toContain('mean press (s)       0.4');
+    expect(table).toContain('shortest press (s)   0.15');
+    expect(table).toContain('short presses        0');
     expect(table).toContain('seed 1: powerUps 25');
   });
 });

@@ -232,14 +232,20 @@ arcade attract loop, capture/marketing clips, and as a regression harness.
     rotation config, so it stays closed-loop and never hard-codes a rotation
     constant; with no angular velocity it reduces exactly to the previous
     release.
-  - **Smooth turning (AH-0MWJ1680Z001QYV2 audit rejection):** the bot treats
-    turning as a coarse human action — a **deadband** (`alignmentToleranceRad`,
-    ~10°) means small heading error presses no key at all, a **reversal
-    hysteresis** (`turnHysteresisRad`) releases an established turn instead of
-    braking a small overshoot with the opposite key, and a **turn-press hold**
-    (`turnPressMinMs`, ~40 ms) presses A/D in human bursts rather than
-    toggling within a reaction. Aim intents are exempt: holding the weapon axis
-    on a target stays closed-loop and precise.
+  - **Smooth turning (AH-0MWJ1680Z001QYV2 audit rejection, extended by
+    AH-0MXLSTZFM0086W20):** the bot treats turning as a coarse human action — a
+    **deadband** (`alignmentToleranceRad`, 0.16 rad compiled / **0.26 rad ≈ 15°**
+    in the shipped `Default` preset) means small heading error presses no key at
+    all, a **reversal hysteresis** (`turnHysteresisRad`, 0.25 rad) releases an
+    established turn instead of braking a small overshoot with the opposite
+    key, and a **turn-press hold** (`turnPressMinMs` 120 ms – `turnPressMaxMs`
+    180 ms in the shipped preset, drawn per press from a seeded stream, `30 ms`
+    flat in the compiled defaults) presses A/D in human bursts rather than
+    toggling within a reaction. A **re-press cooldown** (`turnCooldownMs`,
+    100 ms in the shipped preset) keeps a released key up for a human re-press
+    latency; a genuine large correction (a reversal beyond the deadband plus
+    hysteresis) bypasses it, so a hazard brake is never delayed. Aim intents
+    keep an immediate closed-loop release, so the weapon axis stays precise.
   - **Overshoot is accepted (AH-0MWJ1680Z001QYV2 audit rejection):** the ship
     drifts in space, so the bot no longer tries to hold a precise position. It
     flies **through** a pickup (collection is on contact) instead of

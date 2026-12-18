@@ -17,7 +17,10 @@
  *    guard the opportunistic-collection change was re-baselined against.
  */
 
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   BOT_CHURN_DT,
@@ -25,8 +28,11 @@ import {
   CHURN_COMBAT_COUNTER_TOLERANCE,
   CHURN_TURN_COUNTER_TOLERANCE,
   BOT_CHURN_PURPOSEFULNESS_COUNTERS,
+  BOT_CHURN_PRESS_COUNTERS,
   BOT_CHURN_TURN_COUNTERS,
+  BOT_CHURN_TICKS,
   PRE_CHANGE_KILL_SWITCHES,
+  PRE_CHANGE_PRESS_BASELINE,
   churnRegressions,
   measureBotChurn,
   poolBotChurnRows,
@@ -36,7 +42,8 @@ import {
 } from './botChurn';
 import type { ActivitySample } from './activity';
 import { summariseCommitments } from './purposefulness';
-import { summariseTurnChurn } from './turnChurn';
+import { SHORT_TURN_PRESS_MS, summariseTurnChurn } from './turnChurn';
+import { coerceTuningValues, toHumanOverrides } from '../tuningFields';
 import type { ArenaControlSample, BalanceRunStats } from './types';
 
 const DT = BOT_CHURN_DT;
@@ -216,6 +223,7 @@ describe('churnRegressions (AH-0MWXMI93200916Z7 · AC6; AH-0MXLSW8A6009B3KE · A
     collection: { powerUps: 20, enemiesDestroyed: 100, avoidableHits: 0, minerals: 400, mineralsPerMinute: 80 },
     purposefulness: { goalSwitchRate: 0.5, meanHoldSeconds: 2, goalSwitches: 150 },
     turnChurn: { turnDutyCycle: 0.6, turnFlips: 20, turnReversals: 100, forwardToggles: 700, reversePresses: 0 },
+    press: { turnPresses: 100, turnPressMeanSeconds: 0.3, turnPressMinSeconds: 0.02, turnShortPresses: 10 },
   };
   /** A candidate whose only collection difference is a small mineral drop. */
   const slightlyFewerMinerals = { ...baseline.collection, minerals: 384 };
@@ -370,5 +378,98 @@ describe('measureBotChurn (AH-0MWXMI93200916Z7 · AC1/AC6)', () => {
       enemyThreatPressureWeight: 0,
       onRouteDiversionWeight: 0,
     });
+  });
+});
+
+
+/**
+ * The shipped `Default` preset's human-input block (AH-0MXLSTZFM0086W20).
+ *
+ * The AC4 sweep flies the configuration the game plays, which is the bundled
+ * `Default` preset rather than the compiled factory defaults (the compiled
+ * defaults keep the new cadence knobs inert so every pinned pre-change
+ * fixture stays reproducible).
+ */
+function shippedDefaultHumanInput() {
+  const blob = JSON.parse(
+    readFileSync(resolve(__dirname, '../../data/bot-tuning.json'), 'utf8'),
+  ) as { configs?: readonly { name?: string; values?: unknown }[] };
+  const config = blob.configs?.find((entry) => entry.name === 'Default');
+  if (!config) throw new Error('bundled baseline has no Default config');
+  return toHumanOverrides(coerceTuningValues(config.values));
+}
+
+describe('shipped-preset turn-press cadence (AH-0MXLSTZFM0086W20 · AC3/AC4)', () => {
+  // The full documented sweep (seeds 1/2/3 x 18 000 ticks) is a slow unit test,
+  // not a hang: the budget fails a hang, not a busy host.
+  vi.setConfig({ testTimeout: 600_000 });
+
+  const report = measureBotChurn({
+    seeds: [1, 2, 3],
+    ticks: BOT_CHURN_TICKS,
+    humanInput: shippedDefaultHumanInput(),
+  });
+  const pooled = report.pooled;
+
+  it('records the press-length distribution and the short-press counter', () => {
+    for (const key of BOT_CHURN_PRESS_COUNTERS) {
+      expect(typeof pooled.press[key]).toBe('number');
+      expect(Number.isFinite(pooled.press[key])).toBe(true);
+    }
+    for (const run of report.runs) {
+      expect(run.turnChurn.shortTurnPressThresholdMs).toBe(SHORT_TURN_PRESS_MS);
+    }
+  });
+
+  it('holds a real human-length burst on average', () => {
+    // The shipped press floor is 120 ms, so the mean press sits at or above it
+    // (the pre-change mean was 340 ms with a 16.7 ms minimum: single-tick taps).
+    expect(pooled.press.turnPressMeanSeconds * 1000).toBeGreaterThanOrEqual(120);
+    expect(pooled.press.turnPressMinSeconds * 1000).toBeGreaterThanOrEqual(
+      1000 / 60 - 1e-9,
+    );
+  });
+
+  it('makes fewer, calmer presses than the recorded pre-change baseline', () => {
+    expect(pooled.press.turnPresses).toBeLessThan(
+      PRE_CHANGE_PRESS_BASELINE.turnPresses,
+    );
+    expect(pooled.turnChurn.turnReversals).toBeLessThan(
+      PRE_CHANGE_PRESS_BASELINE.turnReversals,
+    );
+    // The residual sub-100 ms presses are the aim axis's own closed-loop taps
+    // (a release stays immediate so aim precision is unchanged, AC1); the
+    // cadence still removes the overwhelming majority of them.
+    expect(pooled.press.turnShortPresses).toBeLessThan(
+      PRE_CHANGE_PRESS_BASELINE.turnShortPresses * 0.25,
+    );
+  });
+
+  it('does not regress the producer-approved churn counters beyond tolerance', () => {
+    const baseline: BotChurnPooled = {
+      collection: pooled.collection,
+      purposefulness: {
+        ...pooled.purposefulness,
+        goalSwitchRate: 0.0967,
+        meanHoldSeconds: 10.0298,
+      },
+      turnChurn: {
+        turnDutyCycle: 0.6633,
+        turnFlips: 25.6667,
+        turnReversals: 196.6667,
+        forwardToggles: 766,
+        reversePresses: 0,
+      },
+      press: {
+        turnPresses: PRE_CHANGE_PRESS_BASELINE.turnPresses,
+        turnPressMeanSeconds: PRE_CHANGE_PRESS_BASELINE.turnPressMeanSeconds,
+        turnPressMinSeconds: PRE_CHANGE_PRESS_BASELINE.turnPressMinSeconds,
+        turnShortPresses: PRE_CHANGE_PRESS_BASELINE.turnShortPresses,
+      },
+    };
+    // The tolerance-compared counters (duty cycle, flips, reversals, forward
+    // toggles, reverse presses) and both purposefulness baselines must show no
+    // regression at all against the recorded pre-change figures.
+    expect(churnRegressions(baseline, pooled)).toEqual([]);
   });
 });

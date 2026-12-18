@@ -165,10 +165,12 @@ describe('fitStyle governor turn/aim knobs (AH-0MWLCGWUF00631UX)', () => {
     // 4 input changes/s is the anchor cadence: shipped 0.16 rad / 0.25 rad.
     expect(fit.humanInput.alignmentToleranceRad).toBeCloseTo(0.16, 6);
     expect(fit.humanInput.turnHysteresisRad).toBeCloseTo(0.25, 6);
-    // 300 ms holds is the anchor hold: shipped 30 ms turn press.
-    expect(fit.humanInput.turnPressMinMs).toBe(
-      BOT_HUMAN_INPUT_TUNABLES.turnPressMinMs,
-    );
+    // 300 ms holds is the anchor hold: the shipped `Default` preset's 120 ms
+    // press floor, 120-180 ms band and 100 ms re-press gap
+    // (AH-0MXLSTZFM0086W20 · AC6).
+    expect(fit.humanInput.turnPressMinMs).toBe(120);
+    expect(fit.humanInput.turnPressMaxMs).toBe(180);
+    expect(fit.humanInput.turnCooldownMs).toBe(100);
     // The shipped 160 px stand-off reproduces the shipped 0.05 rad aim deadband.
     expect(fit.humanInput.aimAlignmentToleranceRad).toBeCloseTo(0.05, 6);
   });
@@ -205,15 +207,28 @@ describe('fitStyle governor turn/aim knobs (AH-0MWLCGWUF00631UX)', () => {
   });
 
   it('fits the turn-press hold from the key-hold distribution and clamps it', () => {
+    // 200 ms holds x 0.4 = 80 ms, clamped up to the 100 ms human-tap floor.
     const fit = fitStyle(features({ meanHoldSeconds: 0.2 }));
-    expect(fit.humanInput.turnPressMinMs).toBe(20);
-    expect(appliedValue(fit, 'humanInput.turnPressMinMs')).toBe(20);
-    expect(fitStyle(features({ meanHoldSeconds: 10 })).humanInput.turnPressMinMs).toBe(
-      90,
-    );
+    expect(fit.humanInput.turnPressMinMs).toBe(100);
+    expect(appliedValue(fit, 'humanInput.turnPressMinMs')).toBe(100);
+    // A 10 s hold clamps at the 240 ms ceiling.
+    const slow = fitStyle(features({ meanHoldSeconds: 10 }));
+    expect(slow.humanInput.turnPressMinMs).toBe(240);
+    expect(slow.humanInput.turnPressMaxMs).toBe(360);
+    expect(slow.humanInput.turnCooldownMs).toBe(200);
+    // Even the twitchiest recording never fits a sub-human tap.
+    const twitchy = fitStyle(features({ meanHoldSeconds: 0.001 }));
+    expect(twitchy.humanInput.turnPressMinMs).toBe(100);
+    expect(twitchy.humanInput.turnPressMinMs).toBeGreaterThanOrEqual(100);
+    // The band and the re-press gap scale with the fitted floor.
+    expect(twitchy.humanInput.turnPressMaxMs).toBe(150);
+    expect(twitchy.humanInput.turnCooldownMs).toBe(83);
     expect(
-      fitStyle(features({ meanHoldSeconds: 0.001 })).humanInput.turnPressMinMs,
-    ).toBe(15);
+      appliedValue(fit, 'humanInput.turnPressMaxMs'),
+    ).toBe(fit.humanInput.turnPressMaxMs);
+    expect(appliedValue(fit, 'humanInput.turnCooldownMs')).toBe(
+      fit.humanInput.turnCooldownMs,
+    );
   });
 
   it('derives the aim deadband from the fitted stand-off and clamps it', () => {
@@ -304,8 +319,12 @@ describe('fitStyle governor turn/aim knobs (AH-0MWLCGWUF00631UX)', () => {
       expect(t.aimAlignmentToleranceRad).toBeLessThanOrEqual(0.12);
       expect(t.turnHysteresisRad).toBeGreaterThanOrEqual(0.14);
       expect(t.turnHysteresisRad).toBeLessThanOrEqual(0.36);
-      expect(t.turnPressMinMs).toBeGreaterThanOrEqual(15);
-      expect(t.turnPressMinMs).toBeLessThanOrEqual(90);
+      expect(t.turnPressMinMs).toBeGreaterThanOrEqual(100);
+      expect(t.turnPressMinMs).toBeLessThanOrEqual(240);
+      expect(t.turnPressMaxMs).toBeGreaterThanOrEqual(t.turnPressMinMs);
+      expect(t.turnPressMaxMs).toBeLessThanOrEqual(360);
+      expect(t.turnCooldownMs).toBeGreaterThanOrEqual(0);
+      expect(t.turnCooldownMs).toBeLessThanOrEqual(200);
       expect(t.maxAimErrorRad).toBeLessThanOrEqual(
         Math.min(t.alignmentToleranceRad, t.aimAlignmentToleranceRad) + 1e-9,
       );

@@ -42,6 +42,7 @@
 
 import { createCompetentBotBrain } from '../framework/competent';
 import type { CompetentBotTunables } from '../framework/competent/tunables';
+import type { BotHumanInputTunables } from '../botHumanLike';
 import type { ActivitySample } from './activity';
 import { runArena } from './arena';
 import { extractBalanceStats } from './metrics';
@@ -98,6 +99,47 @@ export const BOT_CHURN_COLLECTION_COUNTERS = Object.freeze([
 /** One collection/combat counter name. */
 export type BotChurnCollectionCounter =
   (typeof BOT_CHURN_COLLECTION_COUNTERS)[number];
+/**
+ * The **turn-press** counters the press-cadence guard reads (AH-0MXLSTZFM0086W20 ·
+ * AC3/AC4), in documented order.
+ *
+ * Kept separate from {@link BOT_CHURN_TURN_COUNTERS} on purpose: those are the
+ * producer-re-baselined churn counters compared with the documented
+ * {@link CHURN_TURN_COUNTER_TOLERANCE}, while these describe the *shape* of an
+ * individual key press (how short, how long, how many). The press-cadence
+ * guard asserts them against the recorded pre-change baseline
+ * ({@link PRE_CHANGE_PRESS_BASELINE}) rather than through the tolerance
+ * comparison, because a press below a human tap is a defect at any count.
+ */
+export const BOT_CHURN_PRESS_COUNTERS = Object.freeze([
+  'turnPresses',
+  'turnPressMeanSeconds',
+  'turnPressMinSeconds',
+  'turnShortPresses',
+] as const);
+
+/** One turn-press counter name. */
+export type BotChurnPressCounter =
+  (typeof BOT_CHURN_PRESS_COUNTERS)[number];
+
+/**
+ * The recorded **pre-change** turn-press figures for the shipped `Default`
+ * preset (seeds `1/2/3`, 18 000 ticks), measured on the branch base before the
+ * turn-press floor and re-press cooldown landed (AH-0MXLSTZFM0086W20 · AC4).
+ *
+ * The seeded regression guard flies the same sweep with the shipped preset and
+ * requires the candidate to beat every number here: fewer `turnPresses` and
+ * `turnReversals`, **zero** presses under `SHORT_TURN_PRESS_MS`, and a mean
+ * press at or above the press floor. The full before/after table lives in
+ * `docs/BOT_FRAMEWORK.md` §9.1.
+ */
+export const PRE_CHANGE_PRESS_BASELINE = Object.freeze({
+  turnPresses: 588.6667,
+  turnReversals: 196.6667,
+  turnPressMeanSeconds: 0.3404,
+  turnPressMinSeconds: 0.0167,
+  turnShortPresses: 152.3333,
+});
 
 /** One turn-churn counter name. */
 export type BotChurnTurnCounter = (typeof BOT_CHURN_TURN_COUNTERS)[number];
@@ -143,6 +185,8 @@ export interface BotChurnPooled {
   readonly collection: BotChurnCollection;
   readonly purposefulness: BotChurnPurposefulness;
   readonly turnChurn: Readonly<Record<BotChurnTurnCounter, number>>;
+  /** Turn-press shape counters (AH-0MXLSTZFM0086W20 · AC3/AC4). */
+  readonly press: Readonly<Record<BotChurnPressCounter, number>>;
 }
 
 /** The whole report: per-seed rows plus the pooled means. */
@@ -183,6 +227,12 @@ export interface BotChurnOptions {
    * `enemyThreatPressureWeight: 0`); omit for the shipped brain.
    */
   readonly tunables?: Partial<CompetentBotTunables>;
+  /**
+   * Human-input governor overrides for the arm (AH-0MXLSTZFM0086W20). The
+   * AC4 guard flies the shipped `Default` bot-tuning preset's `human` block
+   * here; omit to fly the compiled factory defaults.
+   */
+  readonly humanInput?: Partial<BotHumanInputTunables>;
 }
 
 /** The pre-change arm's kill switches (documented by the payoff/urgency code). */
@@ -303,6 +353,16 @@ export function poolBotChurnRows(
       turnReversals: collectionOf((row) => row.turnChurn.turnReversals),
       forwardToggles: collectionOf((row) => row.turnChurn.forwardToggles),
       reversePresses: collectionOf((row) => row.turnChurn.reversePresses),
+    },
+    press: {
+      turnPresses: collectionOf((row) => row.turnChurn.turnPresses),
+      turnPressMeanSeconds: collectionOf(
+        (row) => row.turnChurn.turnPressMeanSeconds,
+      ),
+      turnPressMinSeconds: collectionOf(
+        (row) => row.turnChurn.turnPressMinSeconds,
+      ),
+      turnShortPresses: collectionOf((row) => row.turnChurn.turnShortPresses),
     },
   };
 }
@@ -457,6 +517,7 @@ export function measureBotChurn(options: BotChurnOptions = {}): BotChurnReport {
       campaign: true,
       measureActivity: true,
       measureControlInputs: true,
+      ...(options.humanInput ? { humanInput: options.humanInput } : {}),
     });
     const controlInputs = arena.controlInputs ?? [];
     const activitySamples = arena.activitySamples ?? [];

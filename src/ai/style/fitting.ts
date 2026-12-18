@@ -15,7 +15,7 @@
  * | Feature | Knob(s) |
  * |---|---|
  * | reaction latency | `humanInput.reactionTimeMs`, `commitment.minCommitSeconds` |
- * | key-hold distribution | `humanInput.thrustPressMinMs/MaxMs/Long`, `humanInput.turnPressMinMs` |
+ * | key-hold distribution | `humanInput.thrustPressMinMs/MaxMs/Long`, `humanInput.turnPressMinMs/MaxMs`, `humanInput.turnCooldownMs` |
  * | input cadence | `humanInput.alignmentToleranceRad`, `humanInput.turnHysteresisRad` |
  * | target preferences | objective priority bands (order preserved) |
  * | engagement distances | `engagementRange`, `firePredictionHorizon`, `humanInput.aimAlignmentToleranceRad` |
@@ -106,10 +106,32 @@ const ALIGNMENT_RAPID_RAD = 0.1;
 const TURN_HYSTERESIS_DELIBERATE_RAD = 0.36;
 /** Turn-reversal hysteresis (rad) for a fully rapid human; midpoint = 0.25. */
 const TURN_HYSTERESIS_RAPID_RAD = 0.14;
-/** Turn-press hold as a fraction of the human's mean key hold (0.1 × 300 = 30). */
-const TURN_PRESS_HOLD_FRACTION = 0.1;
-const TURN_PRESS_MIN_MS = 15;
-const TURN_PRESS_MAX_MS = 90;
+/**
+ * Turn-press floor as a fraction of the human's mean key hold. Calibrated so a
+ * typical human (300 ms holds) reproduces the shipped `Default` preset's
+ * 120 ms press floor (0.4 × 300), the way the shipped preset's human cadence
+ * anchors every other governor knob (AH-0MXLSTZFM0086W20 · AC6).
+ */
+const TURN_PRESS_HOLD_FRACTION = 0.4;
+/**
+ * The fit may never clamp a fitted pilot's turn press below a human tap
+ * (AH-0MXLSTZFM0086W20 · AC6): 100 ms is the short-press threshold the churn
+ * measurement pins (`SHORT_TURN_PRESS_MS`), so a styled bot is never given a
+ * press the measurement would flag as sub-human.
+ */
+const TURN_PRESS_MIN_MS = 100;
+/** Cap for a very slow human (10 s holds would otherwise run off the band). */
+const TURN_PRESS_MAX_MS = 240;
+/**
+ * Width of the per-press jitter band relative to the press floor: 1.5 × 120 ms
+ * reproduces the shipped 120–180 ms band.
+ */
+const TURN_PRESS_BAND_RATIO = 1.5;
+/**
+ * Re-press gap relative to the press floor: 5/6 × 120 ms reproduces the
+ * shipped 100 ms cooldown and keeps the gap proportional to the pilot's press.
+ */
+const TURN_COOLDOWN_RATIO = 5 / 6;
 /**
  * Lateral miss (px) the aim deadband may produce at the fitted stand-off: half
  * the 16 px hostile contact radius, so a shot fired at the deadband edge still
@@ -475,6 +497,8 @@ export function fitStyle(
   }
 
   let turnPressMinMs = baseInput.turnPressMinMs;
+  let turnPressMaxMs = Math.max(turnPressMinMs, baseInput.turnPressMaxMs);
+  let turnCooldownMs = Math.max(0, baseInput.turnCooldownMs);
   if (features.meanHoldSeconds !== null && Number.isFinite(features.meanHoldSeconds)) {
     const meanHoldMs = features.meanHoldSeconds * 1000;
     turnPressMinMs = clamp(
@@ -482,10 +506,27 @@ export function fitStyle(
       TURN_PRESS_MIN_MS,
       TURN_PRESS_MAX_MS,
     );
+    // The band and the re-press gap scale with the fitted floor so the press
+    // shape stays human at any cadence (120 ms floor -> 120-180 ms, 100 ms gap).
+    turnPressMaxMs = Math.max(
+      turnPressMinMs,
+      Math.round(turnPressMinMs * TURN_PRESS_BAND_RATIO),
+    );
+    turnCooldownMs = Math.round(turnPressMinMs * TURN_COOLDOWN_RATIO);
     applied.push({
       knob: 'humanInput.turnPressMinMs',
       value: turnPressMinMs,
       reason: `mean key hold ${meanHoldMs.toFixed(0)} ms`,
+    });
+    applied.push({
+      knob: 'humanInput.turnPressMaxMs',
+      value: turnPressMaxMs,
+      reason: `press floor × ${TURN_PRESS_BAND_RATIO}`,
+    });
+    applied.push({
+      knob: 'humanInput.turnCooldownMs',
+      value: turnCooldownMs,
+      reason: `press floor × ${TURN_COOLDOWN_RATIO.toFixed(2)}`,
     });
   } else {
     warnings.push(
@@ -535,6 +576,8 @@ export function fitStyle(
     aimAlignmentToleranceRad,
     turnHysteresisRad,
     turnPressMinMs,
+    turnPressMaxMs,
+    turnCooldownMs,
     maxAimErrorRad,
   };
 

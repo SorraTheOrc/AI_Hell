@@ -58,6 +58,7 @@ import {
   AIM_ACCURACY_CLASSES,
   AIM_ACCURACY_SEEDS,
   AIM_OSCILLATION_TUNING,
+  PRE_CHANGE_TURN_CADENCE,
   countControlOscillation,
   type AimOscillationCounts,
 } from './aimAccuracy';
@@ -222,6 +223,8 @@ function armTunables(
     human.aimTrackingEnabled = false;
     human.aimDampingEnabled = false;
     human.aimTurnHoldMs = 0;
+    // The turn-press cadence (AH-0MXLSTZFM0086W20) post-dates the fixture too.
+    Object.assign(human, PRE_CHANGE_TURN_CADENCE);
   }
   Object.assign(competent, overrides.competent);
   Object.assign(human, overrides.human);
