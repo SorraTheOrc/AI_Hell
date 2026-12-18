@@ -826,7 +826,7 @@ publish them through the same `getEnemyEntities()` surface, so the player can
 shoot them down exactly like a wave escort (AH-0MXB3UT9W008012P).
 
 > **Net-new archetypes.** These ten named designs are the campaign's mini-boss
-> roster beyond the 17 regular enemy archetypes (§4.1). They are encounters,
+> roster beyond the 20 regular enemy archetypes (§4.1). They are encounters,
 > not wave-filler enemies, and are exercised in `GymMiniBoss`.
 
 > **Power scaling (AH-0MVH87A3L004VOLD).** Both the mini-boss and the final
@@ -932,6 +932,19 @@ reward overlay (§4.4.4) appears.
 ## 4. Content Catalogs
 
 ### 4.1 Enemy Types
+
+**Shared movement-path vocabulary (epic AH-0MXBYRJ1G005YWRW).** Six pure, seeded flight paths layer on the retained global `driftX` base (march/centipede and the roamers are untouched). The four formation upgrades and three net-new path owners are:
+
+| Path | Character | Upgraded archetypes | Net-new owner |
+|------|-----------|---------------------|---------------|
+| `weave` | lateral sinusoidal travel (configurable amplitude / frequency) | **Scout** — subtle 8 px weave plus periodic `swoop` | **Sine Waver** — pronounced 80 px continuous weave (sole path) |
+| `swoop` | periodic curved break-away sortie that rejoins the slot | **Scout** — periodic sortie (0.9 s arc, 4–8 s seeded gap) | **Swooper** — 1.1 s sortie every 2.2 s idle gap (sole path) |
+| `loop` | figure-eight excursion returning to the slot | **Phaser** — periodic 2.4 s loop every 4 s idle gap on its orbital ring | **Looper** — continuous 2.6 s figure-eight (sole path) |
+| `strafe` | descend a fixed distance, traverse, then hold | **Tank** — descend 40 px at 14 px/s, traverse 60 px at 20 px/s, then hold (sole path) | — |
+| `bounce` | curved bank in from an edge that settles on the slot | **Swarm** — 0.8 s cluster entry delayed past the spawn window | — |
+| `slot-swap` | ease to a partner slot and back over time | **Swarm** — 1.25 s one-column ease with 28 px partner delta, 2.5 s cycle | — |
+
+The path offset is applied through the one shared `advanceMovementPath` seam (`src/scenes/core/movementPaths.ts`) by `PlayScene`, `GymFormationScene` and `GymLevel`; `docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` §2.9 records the parameters and gym↔game parity evidence.
 
 #### E1 — Scout (Basic Formation)
 - **Behavior**: Flies in a standard V-formation or line across the screen, tracing a subtle sine weave with periodic Galaxian-style swoop sorties that break away and rejoin the slot (the shared movement-path seam; AH-0MXCE2E58004JS1U).

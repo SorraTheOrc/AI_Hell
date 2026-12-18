@@ -22,10 +22,12 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 | E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters on the retained `swarm-cluster-drift` weave, layered through the shared movement path with a Galaxian-style **`bounce`** cluster entry (delayed past the spawn window) and Galaga-style **`slot-swap`** churn one formation column over and back, sudden direction changes (AH-0MXCE2FSZ0020NUF) | Small diamonds, groups | none → coordinated burst |
 | E6 | Asteroid | `roamer` | `contact` | §4.1 | Free-roaming straight-line drift (screen wrap), continuous rotation, splits into two smaller rocks when shot | Jagged procedural neon polygon (grey), 3 size tiers | **never fires** |
 | E7 | Harvester | `roamer` | `contact` | §4.1 | Large, slow roaming mineral-seeker: always steers to the nearest live mineral and absorbs it on overlap; holds station with no mineral; **5 HP**; rare Levels 4–5 roaming spawn (wave-accounted) | Large violet hexagonal "collector" | **never fires** |
-| N1 | Swooper | `formation` | `projectile` | §4.1 | Net-new Galaxian-style swooper (**AH-0MXCE2GCY007CE69**): `rect` formation whose signature behaviour is the shared **`swoop`** movement path alone — every 2.2 s idle gap each member breaks away on a 1.1 s curved sortie (90 px lateral / 36 px vertical peaks) that returns exactly to its slot and mirrors side on the next sortie | Swept-wing "hawk" silhouette, turquoise (`0x00e5c0`), white cockpit core | none → aimed shot |
-| N2 | Sine Waver | `formation` | `projectile` | §4.1 | Net-new R-Type-style sine waver (**AH-0MXCE2GWZ005P5T5**): `rect` formation whose signature behaviour is the shared **`weave`** movement path alone at a pronounced lateral amplitude — an 80 px lateral sinusoid at 2 rad/s (ten times the Scout's subtle 8 px weave), bounded by its amplitude and seeded per entity | Forward-pointing dart with swept delta wings and inner fuselage spine, violet-indigo (`0x8a6cff`), white core | none → aimed shot |
-| N3 | Looper | `formation` | `projectile` | §4.1 | Net-new looping figure-eight flyer (**AH-0MXCE2HH9004ZEHJ**): `rect` formation whose signature behaviour is the shared **`loop`** movement path alone, running continuously — a 2.6 s figure-eight with 64 px lateral radius and ±24 px vertical excursion (`radiusY = 48`), returning exactly to its slot on every cycle and seeded per entity | Figure-eight (infinity) twin-lobe silhouette with bright crossing core, neon rose (`0xff5fa2`) | none → aimed shot |
+| N1 | Swooper (`swooper`) | `formation` | `projectile` | §4.1 | Net-new Galaxian-style swooper (**AH-0MXCE2GCY007CE69**): `rect` formation whose signature behaviour is the shared **`swoop`** movement path alone — every 2.2 s idle gap each member breaks away on a 1.1 s curved sortie (90 px lateral / 36 px vertical peaks) that returns exactly to its slot and mirrors side on the next sortie | Swept-wing "hawk" silhouette, turquoise (`0x00e5c0`), white cockpit core | none → aimed shot |
+| N2 | Sine Waver (`sine-waver`) | `formation` | `projectile` | §4.1 | Net-new R-Type-style sine waver (**AH-0MXCE2GWZ005P5T5**): `rect` formation whose signature behaviour is the shared **`weave`** movement path alone at a pronounced lateral amplitude — an 80 px lateral sinusoid at 2 rad/s (ten times the Scout's subtle 8 px weave), bounded by its amplitude and seeded per entity | Forward-pointing dart with swept delta wings and inner fuselage spine, violet-indigo (`0x8a6cff`), white core | none → aimed shot |
+| N3 | Looper (`looper`) | `formation` | `projectile` | §4.1 | Net-new looping figure-eight flyer (**AH-0MXCE2HH9004ZEHJ**): `rect` formation whose signature behaviour is the shared **`loop`** movement path alone, running continuously — a 2.6 s figure-eight with 64 px lateral radius and ±24 px vertical excursion (`radiusY = 48`), returning exactly to its slot on every cycle and seeded per entity | Figure-eight (infinity) twin-lobe silhouette with bright crossing core, neon rose (`0xff5fa2`) | none → aimed shot |
 | Boss | The Central AI | `formation` | `projectile` | §4.3 | 4 attack phases, 50 hits per phase (200 total; 4-phase screen-fixed bar), figure-of-eight movement, per-hit SFX/VFX | Large neon geometric structure with core | complex patterns per phase |
+
+**Movement-path vocabulary (epic AH-0MXBYRJ1G005YWRW).** Six shared flight paths layer on the retained global `driftX` base: `weave`, `swoop`, `loop`, `strafe`, `bounce` and `slot-swap`. The roster changes are four upgraded formation archetypes — **Scout** (`weave` + periodic `swoop`), **Tank** (`strafe`), **Phaser** (orbital ring + periodic `loop`), **Swarm** (cluster drift + `bounce` entry + `slot-swap` churn) — and three net-new path owners — **Swooper** (`swoop`), **Sine Waver** (`weave`) and **Looper** (`loop`), catalogued below as N1–N3. The pure seam, exact parameters and per-archetype gym scenes are in §2.9 and [`docs/GYM_PARITY.md`](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
 
 Regular-enemy health is **data-driven** (`EnemyConfig.health`, default **1**):
 E1–E6 are 1 HP (one bullet destroys them) and E7 Harvester is **5 HP**; the
@@ -37,7 +39,7 @@ other** (GDD §2.6) — no collision system is installed in the gym scenes.
 Beyond the regular-enemy catalogue, every level's **wave 10** is a bespoke
 mini-boss built on the reusable `MiniBoss` entity family (epic
 AH-0MVCC8XSS007P01Z). Each is a **net-new named archetype** (bringing the
-campaign to **27 enemy/mini-boss archetypes**: the 17 regular ones plus these
+campaign to **30 enemy/mini-boss archetypes**: the 20 regular ones plus these
 10), driven by `src/waves/miniBossDesigns.ts` and exercised in `GymMiniBoss`.
 Phases map onto the shared Boss pattern implementations (`spread`, `spiral`,
 `pulse`, `combined`), so no firing code is duplicated.
@@ -64,8 +66,9 @@ design intent; the catalogue is validated by
 
 ### 1.1 Classic arcade research (AH-0MUYAQ6YH0010G52)
 
-The current roster (E1–E7 + Boss) is a self-contained set of seven archetypes.
-A research epic (AH-0MUYAQ6YH0010G52) selected eight classic arcade enemy
+When the classic-arcade research epic (AH-0MUYAQ6YH0010G52) was commissioned,
+the then-current roster (E1–E7 + Boss) was a self-contained set of seven
+archetypes. That research selected eight classic arcade enemy
 archetypes for future implementation: Space Invaders, Galaga, Pac-Man Ghosts,
 Centipede, Robotron 2084 Horde, Defender Raider, Missile Command Strike, and
 Frogger Lane Traffic. Each selected archetype has its own child work item that
@@ -418,7 +421,7 @@ so legacy files without the columns still parse. The classification is
 runtime wave generator enforces for generated waves and the campaign audit
 validates. The consuming module is `src/core/waveBalance.ts`.
 
-The agreed mapping for all 18 CSV archetypes:
+The agreed mapping for all 21 CSV archetypes:
 
 | Config key | movementClass | attackClass |
 |------------|---------------|-------------|
@@ -440,6 +443,9 @@ The agreed mapping for all 18 CSV archetypes:
 | `harvester` | `roamer` | `contact` |
 | `lane-traffic` | `roamer` | `contact` |
 | `orbital-strike` | `roamer` | `area` |
+| `swooper` | `formation` | `projectile` |
+| `sine-waver` | `formation` | `projectile` |
+| `looper` | `formation` | `projectile` |
 
 **The demo bot consumes the same classification (AH-0MWM0C6OW006G5SE).**
 `movementClass` is not only a wave-design field: the competent demo bot

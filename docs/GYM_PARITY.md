@@ -48,7 +48,7 @@ Governing rule: [`AGENTS.md` § Game Architecture Conventions](../AGENTS.md#game
 | Evolution purchase gate recorded by | AH-0MX4WTJVP009TPT5 (a weapon evolution is a **purchasable** hangar unlock: a fifth `'evolution'` row kind generated from `WEAPON_PAIRINGS`, gated on both halves at `EVOLUTION_MIN_HALF_LEVEL`, recorded in `hangar.unlockedEvolutions` and carried to the run by `HangarWarDeployment.evolutions`): `GymHangar` renders the evolution rows and their `prerequisite`/`gated`/`buyable`/`owned` states read-only through the **unchanged** `buildHangarScreenModel`/`renderHangarScreen` pair (no gym-local gate), `GymWeapons` buys each demonstrated pairing through the shared `Player.grantPurchasedEvolutions` seam so the fusion still runs the shipped resolver, and `GymHangar.test.ts` asserts the gym model equals the game's including the evolution rows — no divergence |
 | Mini-boss minion vulnerability fixed by | AH-0MXB3UT9W008012P (the game's mini-boss escorts are damageable, matching the gym): `PlayScene.getEnemyEntities()` returned only `spawned`, so `MiniBoss.activeMinions` were absent from the shared bullet/AOE/hitscan passes and permanently invulnerable — `GymMiniBoss.getEnemyEntities()` was the correct reference. The game now appends them through the allocation-free `MiniBoss.appendMinions()` (keeping the hot loop garbage-free, AH-0MVXV0F0Y004NENT) while ownership/teardown stays with the entity; the `GymMiniBoss` row now records the parity and `PlayScene.test.ts` pins minion destruction, the unchanged body/phase and the untouched final-boss minions |
 | Formation movement components surveyed by | AH-0MXCF2UUN005QUAQ (every formation archetype's motion is a swappable `MovementComponent` registered in the one `ENEMY_MOVEMENT_REGISTRY`, and every scene spawns through the shared factory): this matrix now records the registry seam for every affected gym — [Formation movement components](#formation-movement-components-ah-0mxcf2uun005quaq) — and the class survey plus the factory-only spawn path are guarded by `src/entities/movementComponentSurvey.test.ts`, so a gym cannot acquire a divergent movement registry |
-| Scope | every production scene under `src/scenes/gym/` (21) plus the generic base `src/scenes/gym/core/GymFormationScene.ts` |
+| Scope | every production scene under `src/scenes/gym/` (24) plus the generic base `src/scenes/gym/core/GymFormationScene.ts` |
 | Automated guard | [`src/scenes/core/gymParityDocs.test.ts`](../src/scenes/core/gymParityDocs.test.ts) fails if a gym scene has no row here, if a row loses its verdict or evidence, or if this file contains a Git merge-conflict marker (`<<<<<<<`, `=======`, `>>>>>>>`) |
 
 ## How to re-audit
@@ -1123,6 +1123,18 @@ trace the same paths in the game and every gym through the seam below.
 | PlayScene | `_moveEnemies` → `advanceMovementPath(entity.movementPathRun, dt)` added to the drift/march base | `parity` |
 | GymFormationScene (and every subclass: `GymFodderEnemies`, `GymPerformance`, `GymAsteroidStress`, `GymLooper`, `GymSineWaver`, `GymSwooper`, …) | `tick` positioning loop → the same `advanceMovementPath(entity.movementPathRun, wdt)` call added to `formationBaseX/Y` | `parity` |
 | GymLevel / GymBotTuning | `_moveEnemies` → the same `advanceMovementPath(entity.movementPathRun, dt)` call added to the drift/march base (`GymBotTuning` inherits it) | `parity` |
+
+**Per-archetype record (upgraded + net-new).** Every upgraded and net-new archetype's path and the gym scene(s) that exercise it through the seam:
+
+| Archetype | Shared path(s) | Gym scene(s) |
+|-----------|----------------|--------------|
+| Scout (upgraded) | `weave` + periodic `swoop` | `GymLevel` / `GymBotTuning`, `GymFodderEnemies`, `GymPowerUpsCombat` |
+| Tank (upgraded) | `strafe` | `GymLevel` / `GymBotTuning`, `GymFodderEnemies`, `GymPerformance` |
+| Phaser (upgraded) | `loop` on the retained orbital ring | `GymLevel` / `GymBotTuning`, `GymFodderEnemies`, `GymPerformance` |
+| Swarm (upgraded) | `bounce` + `slot-swap` on the retained cluster drift | `GymLevel` / `GymBotTuning`, `GymFodderEnemies`, `GymPerformance` |
+| Swooper (net-new) | `swoop` | `GymSwooper` (dedicated), `GymFodderEnemies` |
+| Sine Waver (net-new) | `weave` | `GymSineWaver` (dedicated), `GymFodderEnemies` |
+| Looper (net-new) | `loop` | `GymLooper` (dedicated), `GymFodderEnemies` |
 
 No matrix row above records a divergence for movement paths: this is **shared
 core, not a scene divergence**. An entity with no path has `movementPathRun ===
