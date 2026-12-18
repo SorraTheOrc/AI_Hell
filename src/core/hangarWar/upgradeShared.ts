@@ -17,6 +17,13 @@
  *    raise the level through an explicit {@link UpgradeSnapshotAdapter}, always
  *    returning fresh wallet and snapshot objects.
  *
+ * The two screens are two views over one shared row model
+ * ({@link buildUpgradeRow}): the verdict is classified into a single
+ * {@link UpgradeRowKind} and carries its price, shortfall and levels once, so
+ * only the stack's presentation vocabulary (head, separator and action text)
+ * is parameterised. The hangar and bot labels, markers and price spellings
+ * therefore stay explicit parameters rather than duplicated row logic.
+ *
  * The intentional divergences between the hangar and bot stacks are therefore
  * named parameters, never duplicated branches:
  *
@@ -326,6 +333,102 @@ export function evaluateUpgrade(
     shortfall: zeroPrice(),
     currentLevel,
     nextLevel,
+  };
+}
+
+/**
+ * The shared row kind a verdict describes, stack-agnostic. The hangar maps it
+ * to its unlock-row state (`upgrade` → `upgradable`), while the bot keeps its
+ * own fit/refusal vocabulary and renders through the same facts.
+ */
+export type UpgradeRowKind =
+  | 'upgrade'
+  | 'upgrade-unaffordable'
+  | 'capped'
+  | 'acquire'
+  | 'acquire-unaffordable'
+  | 'refused';
+
+/** The verdict-derived row facts both upgrade screens render. */
+export interface UpgradeRowFacts {
+  /** The shared row kind derived from the verdict. */
+  readonly kind: UpgradeRowKind;
+  /** Whether the row can be activated right now. */
+  readonly actionable: boolean;
+  /** The first blocking reason (`null` when actionable). */
+  readonly reason: UpgradeRefusalReason | null;
+  /** The derived price carried from the verdict. */
+  readonly price: HangarPrice;
+  /** What the wallet is missing, carried from the verdict. */
+  readonly shortfall: HangarPrice;
+  /** The current level for an upgrade; `null` for a refusal or acquisition. */
+  readonly currentLevel: number | null;
+  /** The level the purchase reaches, or `null` when there is none. */
+  readonly nextLevel: number | null;
+}
+
+/**
+ * A stack's presentation vocabulary for one upgrade row — the only part that
+ * legitimately differs between the hangar and the bot screens.
+ */
+export interface UpgradeRowPresentation {
+  /** The row head: display name plus any stack marker/level suffix. */
+  readonly head: (facts: UpgradeRowFacts) => string;
+  /** The separator between head and action (` — ` hangar, ` · ` bot). */
+  readonly separator: string;
+  /** The stack's rendered action/verdict text for the row. */
+  readonly action: (facts: UpgradeRowFacts) => string;
+}
+
+/** One shared upgrade row: the facts plus the stack's rendered labels. */
+export interface UpgradeRowModel extends UpgradeRowFacts {
+  /** The action/verdict text the stack's presentation produced. */
+  readonly actionLabel: string;
+  /** The full row label: `${head}${separator}${actionLabel}`. */
+  readonly label: string;
+}
+
+/**
+ * Classifies a shared verdict into the one shared row kind: an affordable
+ * level upgrade vs acquisition, an unaffordable one, the cap, or a structural
+ * refusal. The level fields distinguish an upgrade from an acquisition.
+ */
+export function upgradeRowKind(verdict: UpgradeVerdict): UpgradeRowKind {
+  if (verdict.ok) {
+    return verdict.currentLevel !== null ? 'upgrade' : 'acquire';
+  }
+  if (verdict.reason === 'capped') return 'capped';
+  if (verdict.reason === 'unaffordable') {
+    return verdict.currentLevel !== null
+      ? 'upgrade-unaffordable'
+      : 'acquire-unaffordable';
+  }
+  return 'refused';
+}
+
+/**
+ * Turns a shared verdict into the one upgrade-row model both screens render:
+ * the row kind, price, shortfall and levels are derived here once, and the
+ * stack's presentation vocabulary supplies only the rendered label.
+ */
+export function buildUpgradeRow(
+  verdict: UpgradeVerdict,
+  presentation: UpgradeRowPresentation,
+): UpgradeRowModel {
+  const facts: UpgradeRowFacts = {
+    kind: upgradeRowKind(verdict),
+    actionable: verdict.ok,
+    reason: verdict.reason,
+    price: verdict.price,
+    shortfall: verdict.shortfall,
+    currentLevel: verdict.currentLevel,
+    nextLevel: verdict.nextLevel,
+  };
+  const actionLabel = presentation.action(facts);
+  return {
+    ...facts,
+    actionLabel,
+    label: `${presentation.head(facts)}${presentation.separator}${actionLabel}`,
   };
 }
 

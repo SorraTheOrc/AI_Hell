@@ -72,7 +72,7 @@ import type {
   HangarState,
   HexDefender,
 } from './types';
-import { applyUpgrade, evaluateUpgrade, nextLevelPrice, upgradePrice, type UpgradeEligibility, type UpgradePriceSource, type UpgradeRefusalReason, type UpgradeSnapshotAdapter, type UpgradeWallet } from './upgradeShared';
+import { applyUpgrade, buildUpgradeRow, evaluateUpgrade, nextLevelPrice, upgradePrice, upgradeRowKind, type UpgradeEligibility, type UpgradePriceSource, type UpgradeRefusalReason, type UpgradeRowFacts, type UpgradeRowKind, type UpgradeSnapshotAdapter, type UpgradeWallet } from './upgradeShared';
 
 // ── Fixtures and shared test parameters ──────────────────────────────────
 
@@ -889,6 +889,154 @@ describe('upgradeShared — bot upgrade behaviour pins', () => {
   });
 });
 
+// ── Shared upgrade-row model (F5 AH-0MXNVN4UN0082NPD) ───────────────────
+
+describe('upgradeShared — the shared upgrade-row model', () => {
+  /** A presentation that makes the head, separator and action distinguishable. */
+  const PRESENTATION = {
+    head: (facts: UpgradeRowFacts) => `HEAD ${facts.currentLevel ?? '-'}`,
+    separator: ' · ',
+    action: (facts: UpgradeRowFacts) =>
+      `${facts.kind}:${facts.price.minerals}/${facts.shortfall.minerals}`,
+  };
+
+  function verdictFor(params: {
+    eligibility: UpgradeEligibility;
+    priceSource?: UpgradePriceSource;
+    acquisitionPrice?: { minerals: number; cores: number };
+    wallet?: UpgradeWallet;
+  }) {
+    return evaluateUpgrade({
+      eligibility: params.eligibility,
+      priceSource: params.priceSource ?? HANGAR_CURVE,
+      acquisitionPrice: params.acquisitionPrice,
+      maxLevel: MAX_PERMANENT_LEVEL,
+      wallet: params.wallet ?? RICH_WALLET,
+    });
+  }
+
+  it('classifies every verdict into the shared row kind and carries price/shortfall', () => {
+    const cases: Array<{
+      name: string;
+      verdict: ReturnType<typeof verdictFor>;
+      kind: UpgradeRowKind;
+      actionable: boolean;
+      price: number;
+      shortfall: number;
+    }> = [
+      {
+        name: 'affordable level upgrade',
+        verdict: verdictFor({ eligibility: { kind: 'upgrade', currentLevel: 2 } }),
+        kind: 'upgrade',
+        actionable: true,
+        price: 200,
+        shortfall: 0,
+      },
+      {
+        name: 'unaffordable level upgrade',
+        verdict: verdictFor({
+          eligibility: { kind: 'upgrade', currentLevel: 2 },
+          wallet: { bankedMinerals: 150, bankedCores: 0 },
+        }),
+        kind: 'upgrade-unaffordable',
+        actionable: false,
+        price: 200,
+        shortfall: 50,
+      },
+      {
+        name: 'capped level upgrade',
+        verdict: verdictFor({
+          eligibility: { kind: 'upgrade', currentLevel: MAX_PERMANENT_LEVEL },
+        }),
+        kind: 'capped',
+        actionable: false,
+        price: 0,
+        shortfall: 0,
+      },
+      {
+        name: 'affordable acquisition',
+        verdict: verdictFor({
+          eligibility: { kind: 'acquire', nextLevel: 1 },
+          acquisitionPrice: { minerals: 90, cores: 2 },
+        }),
+        kind: 'acquire',
+        actionable: true,
+        price: 90,
+        shortfall: 0,
+      },
+      {
+        name: 'unaffordable acquisition',
+        verdict: verdictFor({
+          eligibility: { kind: 'acquire', nextLevel: 1 },
+          acquisitionPrice: { minerals: 90, cores: 2 },
+          wallet: { bankedMinerals: 0, bankedCores: 0 },
+        }),
+        kind: 'acquire-unaffordable',
+        actionable: false,
+        price: 90,
+        shortfall: 90,
+      },
+      {
+        name: 'structural refusal',
+        verdict: verdictFor({
+          eligibility: { kind: 'refuse', reason: 'slot-full' },
+        }),
+        kind: 'refused',
+        actionable: false,
+        price: 0,
+        shortfall: 0,
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(upgradeRowKind(testCase.verdict), testCase.name).toBe(testCase.kind);
+      const row = buildUpgradeRow(testCase.verdict, PRESENTATION);
+      expect(row.kind, testCase.name).toBe(testCase.kind);
+      expect(row.actionable, testCase.name).toBe(testCase.actionable);
+      expect(row.price.minerals, testCase.name).toBe(testCase.price);
+      expect(row.shortfall.minerals, testCase.name).toBe(testCase.shortfall);
+      // The one label assembly: head + separator + action.
+      expect(row.label, testCase.name).toBe(
+        `${PRESENTATION.head(row)} · ${row.actionLabel}`,
+      );
+      expect(row.actionLabel, testCase.name).toBe(
+        `${testCase.kind}:${testCase.price}/${testCase.shortfall}`,
+      );
+    }
+  })
+
+  it('keeps the hangar and bot presentations as parameters over the same facts', () => {
+    const verdict = verdictFor({ eligibility: { kind: 'upgrade', currentLevel: 1 } });
+
+    // Hangar vocabulary: `Name — LV n/max — action`, shared-curve price.
+    const hangarRow = buildUpgradeRow(verdict, {
+      head: (facts) => `Spread — LV ${facts.nextLevel}/${MAX_PERMANENT_LEVEL}`,
+      separator: ' — ',
+      action: (facts) => `UPGRADE · ${facts.price.minerals} min`,
+    });
+    expect(hangarRow.label).toBe('Spread — LV 2/5 — UPGRADE · 150 min');
+
+    // Bot vocabulary: `marker NAME · action`, per-level table price.
+    const botVerdict = verdictFor({
+      eligibility: { kind: 'upgrade', currentLevel: 1 },
+      priceSource: BOT_TABLE,
+    });
+    const botRow = buildUpgradeRow(botVerdict, {
+      head: () => '▲ WAVE LASER',
+      separator: ' · ',
+      action: (facts) =>
+        `UPGRADE LV${facts.currentLevel}→${facts.nextLevel} · ${facts.price.minerals} MIN`,
+    });
+    expect(botRow.label).toBe('▲ WAVE LASER · UPGRADE LV1→2 · 45 MIN');
+
+    // Same shared classification, explicit per-stack price parameter.
+    expect(hangarRow.kind).toBe('upgrade');
+    expect(botRow.kind).toBe('upgrade');
+    expect(hangarRow.price.minerals).toBe(150);
+    expect(botRow.price.minerals).toBe(45);
+  })
+});
+
 // ── Shared purity and vocabulary ────────────────────────────────────────
 
 describe('upgradeShared — purity and refusal vocabulary', () => {
@@ -1002,5 +1150,26 @@ describe('upgradeShared — purity and refusal vocabulary', () => {
     expect(source).toMatch(/export function applyUpgrade\b/);
     expect(source).toMatch(/export function nextLevelPrice\b/);
     expect(source).toMatch(/export function upgradePrice\b/);
+    expect(source).toMatch(/export function buildUpgradeRow\b/);
+    expect(source).toMatch(/export function upgradeRowKind\b/);
+  });
+
+  it('is consumed by both the hangar and the bot upgrade row paths', () => {
+    const hangar = fs.readFileSync(
+      path.join(process.cwd(), 'src/scenes/hangarWar/hangarScreen.ts'),
+      'utf8',
+    );
+    const bot = fs.readFileSync(
+      path.join(process.cwd(), 'src/core/hangarWar/botUpgrade.ts'),
+      'utf8',
+    );
+    const botScreen = fs.readFileSync(
+      path.join(process.cwd(), 'src/scenes/hangarWar/botUpgradeScreen.ts'),
+      'utf8',
+    );
+    expect(hangar).toMatch(/buildUpgradeRow[\s\S]*from '\.\.\/\.\.\/core\/hangarWar\/upgradeShared'/);
+    expect(bot).toMatch(/buildUpgradeRow[\s\S]*from '\.\/upgradeShared'/);
+    expect(bot).toContain('buildUpgradeRow(');
+    expect(botScreen).toContain('botUpgradeRowLabel');
   });
 });

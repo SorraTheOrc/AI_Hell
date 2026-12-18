@@ -9,15 +9,18 @@
  *
  * ## One shared rule, bot parameters (parent AH-0MXNRPS0Y0062M4X)
  *
- * The fit rule, the per-level upgrade price and the purchase application are
- * the one shared parameterised flow in `./upgradeShared` (the same flow the
- * hangar player path consumes). This module supplies only the bot's explicit
- * parameters:
+ * The fit rule, the per-level upgrade price, the purchase application and the
+ * rendered upgrade row (`buildUpgradeRow`) are the one shared parameterised
+ * flow in `./upgradeShared` (the same flow the hangar player path consumes).
+ * This module supplies only the bot's explicit parameters:
  *
  * - the separate per-level `BOT_WEAPON_UPGRADE_PRICES` table (producer Q9 = B);
  * - the bot's slot/ownership eligibility rules (a carried weapon always wins
  *   over a full slot pool, a held hull/skill is refused);
- * - the `DefenderUpgradeSnapshot` adapter (`clone` / `setLevel`).
+ * - the `DefenderUpgradeSnapshot` adapter (`clone` / `setLevel`);
+ * - the bot's row presentation vocabulary (`fitMarker`, `reasonPhrase` and
+ *   `botPriceLabel`), passed to the shared row model as its presentation
+ *   parameter.
  *
  * The hex map and the bot-upgrade screen only *present* the rows this module
  * derives and *persist* the payload a purchase returns, so the game and every
@@ -70,6 +73,7 @@ import {
 } from '../../data/hangarCatalogue';
 import {
   applyUpgrade,
+  buildUpgradeRow,
   evaluateUpgrade,
   type UpgradeEligibility,
   type UpgradeRefusalReason,
@@ -546,26 +550,41 @@ export function botSlotLabel(defender: HexDefender): string {
  * @returns the rendered text.
  */
 export function botUpgradeRowLabel(row: BotUpgradeRow): string {
-  const marker = fitMarker(row.fit, row.reason);
-  const head = `${marker} ${row.name.toUpperCase()}`;
-  if (row.reason !== null && row.reason !== 'unaffordable') {
-    return `${head} · ${reasonPhrase(row.reason)}`;
-  }
-  if (row.reason === 'unaffordable') {
-    return `${head} · ${reasonPhrase(row.reason)} · ${botPriceLabel(row.price)}`;
-  }
-  switch (row.fit) {
-    case 'upgrade-existing':
-      return `${head} · UPGRADE LV${row.currentLevel}→${row.nextLevel} · ${botPriceLabel(row.price)}`;
-    case 'add-to-empty-slot':
-      return `${head} · NEW WEAPON LV${row.nextLevel} · ${botPriceLabel(row.price)}`;
-    case 're-hull':
-      return `${head} · RE-HULL · ${botPriceLabel(row.price)}`;
-    case 'train':
-      return `${head} · TRAIN · ${botPriceLabel(row.price)}`;
-    case null:
-      return `${head} · ${reasonPhrase(row.reason ?? 'not-sendable')}`;
-  }
+  // Project the bot row onto the shared verdict shape the one upgrade-row
+  // model consumes; the row kind, price/shortfall and label assembly come from
+  // there, while the bot vocabulary stays a parameter.
+  const verdict: UpgradeVerdict = {
+    ok: row.actionable,
+    reason: row.reason,
+    price: row.price,
+    shortfall: row.shortfall,
+    currentLevel: row.currentLevel,
+    nextLevel: row.nextLevel,
+  };
+  return buildUpgradeRow(verdict, {
+    head: () => `${fitMarker(row.fit, row.reason)} ${row.name.toUpperCase()}`,
+    separator: ' · ',
+    action: (facts) => {
+      if (row.reason !== null && row.reason !== 'unaffordable') {
+        return reasonPhrase(row.reason);
+      }
+      if (row.reason === 'unaffordable') {
+        return `${reasonPhrase(row.reason)} · ${botPriceLabel(facts.price)}`;
+      }
+      switch (row.fit) {
+        case 'upgrade-existing':
+          return `UPGRADE LV${facts.currentLevel}→${facts.nextLevel} · ${botPriceLabel(facts.price)}`;
+        case 'add-to-empty-slot':
+          return `NEW WEAPON LV${facts.nextLevel} · ${botPriceLabel(facts.price)}`;
+        case 're-hull':
+          return `RE-HULL · ${botPriceLabel(facts.price)}`;
+        case 'train':
+          return `TRAIN · ${botPriceLabel(facts.price)}`;
+        case null:
+          return reasonPhrase(row.reason ?? 'not-sendable');
+      }
+    },
+  }).label;
 }
 
 /** Row key for a catalogue entry. */

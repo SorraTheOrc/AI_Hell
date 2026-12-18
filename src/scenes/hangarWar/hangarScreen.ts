@@ -179,6 +179,10 @@ import {
   type UpgradeRefusal,
 } from '../../core/hangarWar/hangarEconomy';
 import {
+  buildUpgradeRow,
+  type UpgradeVerdict,
+} from '../../core/hangarWar/upgradeShared';
+import {
   buyHangarUpgrade,
   createDefaultPayload,
 } from '../../core/hangarWar/hangarWarStore';
@@ -1149,8 +1153,10 @@ export function prerequisiteLabel(
  * The purchase branch (`canBuy`) only ever says *owned* about a kind the fleet
  * has, so this branch answers the next question: **is there a further level to
  * sell?** It asks the one pure economy rule (`costToUpgrade`) — no price, cap
- * or ownership decision is re-derived here — and returns `null` for the two
- * refusal classes that mean "this kind is not upgradeable at all":
+ * or ownership decision is re-derived here — feeds that verdict to the shared
+ * upgrade-row model (`buildUpgradeRow`, with the hangar's label vocabulary as
+ * its presentation parameter) and returns `null` for the two refusal classes
+ * that mean "this kind is not upgradeable at all":
  *
  * - `unknown` — a hull or modifier id (no permanent level), and
  * - `non-upgradeable` — a consumable or field-pickup-only power-up (producer
@@ -1189,32 +1195,46 @@ function buildUpgradeAffordance(
   // run already flies: it is the level the purchase raises **from**, and the
   // `+ 1` below is the level the purchase reaches (AC2).
   const level = currentUpgradeLevel(levels, entry.id);
+  // Project the hangar check onto the shared verdict shape the one upgrade-row
+  // model consumes; the row kind, price, shortfall and levels come from there.
+  const verdict: UpgradeVerdict = {
+    ok: check.ok,
+    reason: check.reason,
+    price: check.price,
+    shortfall: check.shortfall,
+    currentLevel: level,
+    nextLevel: refusal === 'capped' ? null : level + 1,
+  };
+  const upgradeRow = buildUpgradeRow(verdict, {
+    // The row advertises the level the purchase **reaches**, not the level held
+    // (AH-0MX2GVWG600317PY AC2); `nextLevel` is already null at the ceiling.
+    head: (facts) =>
+      `${entry.name} — LV ${facts.nextLevel ?? facts.currentLevel ?? level}/${MAX_PERMANENT_LEVEL}`,
+    separator: ' — ',
+    action: (facts) => {
+      if (facts.kind === 'capped') return 'MAX';
+      const priceLabel = formatHangarPrice(facts.price);
+      return facts.kind === 'upgrade'
+        ? `UPGRADE · ${priceLabel}`
+        : `UPGRADE · ${priceLabel} — NEED ${formatShortfall(facts.shortfall)}`;
+    },
+  });
   const state: HangarUnlockState =
-    refusal === 'capped'
+    upgradeRow.kind === 'capped'
       ? 'capped'
-      : refusal === null
+      : upgradeRow.kind === 'upgrade'
         ? 'upgradable'
         : 'upgrade-unaffordable';
-  const priceLabel = state === 'capped' ? null : formatHangarPrice(check.price);
-  const actionLabel =
-    state === 'capped'
-      ? 'MAX'
-      : state === 'upgradable'
-        ? `UPGRADE · ${priceLabel}`
-        : `UPGRADE · ${priceLabel} — NEED ${formatShortfall(check.shortfall)}`;
-  // The row advertises the level the purchase **reaches**, not the level held
-  // (AH-0MX2GVWG600317PY AC2). The clamp keeps a capped row at the ceiling
-  // (never `LV 6/5`); `capped` already means `level === MAX_PERMANENT_LEVEL`, so
-  // the clamp is a guard rather than a second rule.
-  const displayLevel = Math.min(level + 1, MAX_PERMANENT_LEVEL);
+  const priceLabel =
+    upgradeRow.kind === 'capped' ? null : formatHangarPrice(upgradeRow.price);
   return {
     state,
-    actionable: state === 'upgradable',
-    level,
+    actionable: upgradeRow.actionable,
+    level: upgradeRow.currentLevel ?? level,
     maxLevel: MAX_PERMANENT_LEVEL,
     upgradePriceLabel: priceLabel,
-    actionLabel,
-    label: `${entry.name} — LV ${displayLevel}/${MAX_PERMANENT_LEVEL} — ${actionLabel}`,
+    actionLabel: upgradeRow.actionLabel,
+    label: upgradeRow.label,
   };
 }
 
