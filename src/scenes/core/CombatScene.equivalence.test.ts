@@ -4104,6 +4104,18 @@ const EPIC_SHARED_HELPERS: ReadonlyArray<readonly [string, string]> = [
   ['stepMovementPathEntry', 'src/scenes/core/movementPaths.ts'],
   ['createMovementPathRun', 'src/scenes/core/movementPaths.ts'],
   ['advanceMovementPath', 'src/scenes/core/movementPaths.ts'],
+  // Shared upgrade rule (parent AH-0MXNRPS0Y0062M4X, child AH-0MXNVSKN1000Y3TH):
+  // the next-level price derivation, the fit/eligibility verdict, the purchase
+  // application and the shared row model live once in `upgradeShared.ts` and
+  // are consumed by the hangar and bot stacks, so a stack (or screen) that
+  // re-introduces a copy of an upgrade decision, price or row body fails the
+  // repo-wide duplicate-body guard.
+  ['upgradePrice', 'src/core/hangarWar/upgradeShared.ts'],
+  ['nextLevelPrice', 'src/core/hangarWar/upgradeShared.ts'],
+  ['evaluateUpgrade', 'src/core/hangarWar/upgradeShared.ts'],
+  ['applyUpgrade', 'src/core/hangarWar/upgradeShared.ts'],
+  ['upgradeRowKind', 'src/core/hangarWar/upgradeShared.ts'],
+  ['buildUpgradeRow', 'src/core/hangarWar/upgradeShared.ts'],
 ];
 
 /**

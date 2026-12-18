@@ -1173,3 +1173,54 @@ describe('upgradeShared — purity and refusal vocabulary', () => {
     expect(botScreen).toContain('botUpgradeRowLabel');
   });
 });
+
+// ── Behaviour-preservation verification (F6, AH-0MXNVSKN1000Y3TH) ─────────
+//
+// F6 closes the refactor (parent AH-0MXNRPS0Y0062M4X AC3): the pre-refactor
+// contract suites (`hangarEconomy.test.ts`, `botUpgrade.test.ts`), this F1
+// suite and the repo-wide duplicate-body guard stay green, and the one-line
+// statement below records that pricing, refusal reasons and applied levels are
+// identical before and after the refactor. The shared decision bodies are
+// registered in `EPIC_SHARED_HELPERS` (`CombatScene.equivalence.test.ts`) so a
+// stack that re-introduces a copy fails the guard; these specs pin the
+// statement and the single-homed knobs it describes.
+
+describe('upgradeShared — behaviour-preservation record (F6, AH-0MXNVSKN1000Y3TH)', () => {
+  const readProduction = (relativePath: string): string =>
+    fs.readFileSync(path.join(process.cwd(), relativePath), 'utf8');
+
+  it('records the one-line behaviour-preservation statement in the shared module', () => {
+    const source = readProduction('src/core/hangarWar/upgradeShared.ts');
+    expect(source.replace(/\s+/g, ' ')).toContain(
+      'Behaviour preservation: pricing, refusal reasons and applied levels are identical before and after this shared-upgrade refactor.',
+    );
+  });
+
+  it('keeps the shared curve knobs and the one permanent-level ceiling single-homed', () => {
+    const shared = readProduction('src/core/hangarWar/upgradeShared.ts');
+    const hangar = readProduction('src/core/hangarWar/hangarEconomy.ts');
+    const bot = readProduction('src/core/hangarWar/botUpgrade.ts');
+
+    // The shared-curve knobs live only in the shared module; neither stack
+    // carries a second copy of the price curve.
+    expect(shared).toMatch(/const UPGRADE_BASE_MINERALS = /);
+    expect(shared).toMatch(/const UPGRADE_MINERALS_PER_LEVEL = /);
+    expect(hangar).not.toMatch(/UPGRADE_BASE_MINERALS|UPGRADE_MINERALS_PER_LEVEL/);
+    expect(bot).not.toMatch(/UPGRADE_BASE_MINERALS|UPGRADE_MINERALS_PER_LEVEL/);
+
+    // The one permanent-level ceiling is authored once (`MAX_PERMANENT_LEVEL`,
+    // in `hangarEconomy`); the shared module takes it as an explicit parameter
+    // and the bot stack never authors a parallel copy.
+    expect(hangar.match(/export const MAX_PERMANENT_LEVEL = \d+;/g) ?? []).toHaveLength(1);
+    expect(shared).not.toMatch(/const MAX_PERMANENT_LEVEL\b/);
+    expect(bot).not.toMatch(/const MAX_PERMANENT_LEVEL\b/);
+
+    // Both stacks route their decision and purchase application through the
+    // one shared module rather than defining a local copy of the bodies.
+    for (const stack of [hangar, bot]) {
+      expect(stack).toMatch(/from '\.\/upgradeShared'/);
+      expect(stack).toMatch(/\bevaluateUpgrade\b/);
+      expect(stack).toMatch(/\bapplyUpgrade\b/);
+    }
+  });
+});

@@ -43,6 +43,10 @@
  *   through the one shared `defenderRatingFromSnapshot` seam) are bridged by
  *   the stack's {@link UpgradeSnapshotAdapter} (`clone` / `setLevel`).
  *
+ * ## Behaviour preservation
+ *
+ * Behaviour preservation: pricing, refusal reasons and applied levels are identical before and after this shared-upgrade refactor.
+ *
  * ## Purity
  *
  * This module imports no Phaser and touches no storage: inputs are read only
