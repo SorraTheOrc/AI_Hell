@@ -125,6 +125,21 @@ import {
   type EvolvedWeaponId,
 } from '../../utils/weaponEvolutions';
 import { resolveStarterWeaponId } from './starterWeapon';
+import {
+  applyUpgrade,
+  evaluateUpgrade,
+  upgradePrice,
+  type UpgradeEligibility,
+  type UpgradeRefusalReason,
+  type UpgradeSnapshotAdapter,
+  type UpgradeVerdict,
+  type UpgradeWallet,
+} from './upgradeShared';
+
+// Exposed on the hangar's public upgrade surface from the one shared curve in
+// `upgradeShared`, with the same signature and behaviour (parent
+// AH-0MXNRPS0Y0062M4X, F3).
+export { upgradePrice };
 
 /**
  * Minerals one banked mini-boss core is worth when comparing two prices.
@@ -1367,37 +1382,6 @@ export interface UpgradeResult {
   readonly levels: PermanentUpgradeLevels;
 }
 
-/**
- * Balance knobs for the per-level price curve {@link upgradePrice}.
- *
- * The next level of an owned kind costs `UPGRADE_BASE_MINERALS` plus
- * `UPGRADE_MINERALS_PER_LEVEL` per current level, so its salvage weight
- * strictly rises per level above the base toward {@link MAX_PERMANENT_LEVEL}.
- * The price is **minerals-only**: level upgrades never spend mini-boss cores,
- * which remain the price of a first acquisition (buying or unlocking a kind
- * at its first level).
- */
-const UPGRADE_BASE_MINERALS = 100;
-
-/** Mineral increase of each further level (the strictly-rising core of the curve). */
-const UPGRADE_MINERALS_PER_LEVEL = 50;
-
-/**
- * The deterministic minerals-only price of the next level above `currentLevel`.
- *
- * `currentLevel` is always the effective basis (base level or the bought row,
- * whichever is higher), so the first purchase is priced from the base the run
- * already flies (AH-0MWKV6F26008X1T3). The core component is always `0`: cores
- * are the first-acquisition price, never a level-upgrade cost.
- */
-function upgradePrice(currentLevel: number): HangarPrice {
-  const level = toCount(currentLevel);
-  return {
-    minerals: UPGRADE_BASE_MINERALS + level * UPGRADE_MINERALS_PER_LEVEL,
-    cores: 0,
-  };
-}
-
 /** `'weapon'`, `'power-up'`, or `null` when `id` is neither shipped kind. */
 function upgradeKind(id: string): 'weapon' | 'power-up' | null {
   if (Object.prototype.hasOwnProperty.call(WEAPON_CATALOGUE, id)) return 'weapon';
@@ -1502,46 +1486,117 @@ function cloneLevels(levels: PermanentUpgradeLevels): PermanentUpgradeLevels {
 }
 
 /**
- * The snapshot with the kind's permanent level raised by exactly one above the
- * **effective** level (`max(stored, base)`), so the first purchase records the
- * base plus one and every bought row is a level the run actually flies
- * (AH-0MWKV6F26008X1T3).
+ * The hangar's level-snapshot-shape parameter for the shared upgrade module:
+ * `PermanentUpgradeLevels` rows are cloned and a purchase writes the verdict's
+ * raised level (`max(stored, base) + 1`, so the first purchase records the base
+ * plus one and every bought row is a level the run actually flies —
+ * AH-0MWKV6F26008X1T3).
  */
-function raisedLevels(
-  levels: PermanentUpgradeLevels,
-  kind: 'weapon' | 'power-up',
-  id: string,
-): PermanentUpgradeLevels {
-  if (kind === 'weapon') {
-    const rows = levels.weapons.map((row) =>
-      row.id === id ? { ...row, level: upgradeLevelBasis(row.level) + 1 } : { ...row },
-    );
-    if (!levels.weapons.some((row) => row.id === id)) {
-      rows.push({ id: id as WeaponId, level: BASE_PERMANENT_LEVEL + 1 });
+const HANGAR_LEVELS_ADAPTER: UpgradeSnapshotAdapter<PermanentUpgradeLevels> = {
+  clone: cloneLevels,
+  setLevel(levels, kind, id, level) {
+    if (kind === 'weapon') {
+      const rows = levels.weapons.some((row) => row.id === id)
+        ? levels.weapons.map((row) => (row.id === id ? { ...row, level } : row))
+        : [...levels.weapons, { id: id as WeaponId, level }];
+      return { ...levels, weapons: rows };
     }
-    return { ...levels, weapons: rows };
+    const rows = levels.powerUps.some((row) => row.id === id)
+      ? levels.powerUps.map((row) => (row.id === id ? { ...row, level } : row))
+      : [...levels.powerUps, { id: id as PowerUpId, level }];
+    return { ...levels, powerUps: rows };
+  },
+};
+
+/**
+ * The hangar's stack-specific upgrade eligibility parameter for the shared
+ * upgrade module: the kind/ownership rules (`unknown` → `non-upgradeable` →
+ * `unowned`) with the effective current level for an upgradeable kind.
+ */
+function hangarUpgradeEligibility(
+  hangar: HangarState,
+  id: string,
+  levels: PermanentUpgradeLevels,
+): { eligibility: UpgradeEligibility; kind: 'weapon' | 'power-up' | null } {
+  const kind = upgradeKind(id);
+  if (kind === null) {
+    return { eligibility: { kind: 'refuse', reason: 'unknown' }, kind: null };
   }
-  const rows = levels.powerUps.map((row) =>
-    row.id === id ? { ...row, level: upgradeLevelBasis(row.level) + 1 } : { ...row },
-  );
-  if (!levels.powerUps.some((row) => row.id === id)) {
-    rows.push({ id: id as PowerUpId, level: BASE_PERMANENT_LEVEL + 1 });
+  if (kind === 'power-up' && isNonUpgradeablePowerUp(id)) {
+    return {
+      eligibility: { kind: 'refuse', reason: 'non-upgradeable' },
+      kind,
+    };
   }
-  return { ...levels, powerUps: rows };
+  if (!ownsUpgradeableKind(hangar, levels, kind, id)) {
+    return { eligibility: { kind: 'refuse', reason: 'unowned' }, kind };
+  }
+  return {
+    eligibility: {
+      kind: 'upgrade',
+      // The one pricing-basis reader the hangar screen also displays: a kind
+      // with no bought row is priced from the base the run already flies.
+      currentLevel: currentUpgradeLevel(levels, id),
+    },
+    kind,
+  };
+}
+
+/** The shared wallet view over the hangar's two banked currencies. */
+function hangarWallet(hangar: HangarState): UpgradeWallet {
+  return {
+    bankedMinerals: hangar.bankedMinerals,
+    bankedCores: hangar.bankedCores,
+  };
+}
+
+/**
+ * Evaluates the shared upgrade rule with the hangar parameters: the stack's
+ * eligibility (ownership/kind rules), the shared price curve, the shared
+ * permanent-level ceiling and the fleet's banked salvage.
+ */
+function evaluateHangarUpgrade(
+  hangar: HangarState,
+  id: string,
+  levels: PermanentUpgradeLevels,
+): { verdict: UpgradeVerdict; kind: 'weapon' | 'power-up' | null } {
+  const { eligibility, kind } = hangarUpgradeEligibility(hangar, id, levels);
+  const verdict = evaluateUpgrade({
+    eligibility,
+    priceSource: { kind: 'shared-curve' },
+    maxLevel: MAX_PERMANENT_LEVEL,
+    wallet: hangarWallet(hangar),
+  });
+  return { verdict, kind };
+}
+
+/**
+ * Narrows a shared refusal reason to the hangar's refusal vocabulary. The
+ * hangar eligibility and shared rule only produce the hangar subset
+ * (`not-sendable`, `gated`, `slot-full` and `already-equipped` are bot-only).
+ */
+function hangarRefusalReason(
+  reason: UpgradeRefusalReason | null,
+): UpgradeRefusal | null {
+  return reason as UpgradeRefusal | null;
 }
 
 /**
  * The deterministic price of the **next** permanent level of an owned
  * level-bearing kind, and why the fleet cannot buy it when it cannot.
  *
- * The rule shares the purchase branch's two-currency `HangarPrice` and
+ * The decision delegates to the one shared parameterised rule
+ * (`evaluateUpgrade` in `./upgradeShared`): this function supplies only the
+ * hangar's eligibility parameter (kind/ownership rules) and projects the shared
+ * verdict. It shares the purchase branch's two-currency `HangarPrice` and
  * `HangarPurchaseContext` conventions (the price type carries both fields, but
- * an upgrade's core component is always `0`) but is a separate branch beside
- * `canBuy`/`buy`: ownership is per kind (`unlockedWeapons` for a weapon;
- * `unlockedPowerUps` — with a persisted level row also implying ownership —
- * for a power-up) and the refusal vocabulary reflects the level model —
- * `unknown` → `non-upgradeable` → `unowned` → `capped` → `unaffordable`. Ring gating already applied at purchase, so the ring
- * context is carried for signature parity and future growth, never read here.
+ * an upgrade's core component is always `0`): ownership is per kind
+ * (`unlockedWeapons` for a weapon; `unlockedPowerUps` — with a persisted level
+ * row also implying ownership — for a power-up) and the refusal vocabulary
+ * reflects the level model —
+ * `unknown` → `non-upgradeable` → `unowned` → `capped` → `unaffordable`. Ring
+ * gating already applied at purchase, so the ring context is carried for
+ * signature parity and future growth, never read here.
  *
  * @param hangar — the persistent hangar (read only).
  * @param id — the owned kind to upgrade (a shipped weapon or power-up id).
@@ -1555,28 +1610,13 @@ export function costToUpgrade(
   levels: PermanentUpgradeLevels,
   _context: HangarPurchaseContext,
 ): UpgradeCheck {
-  const kind = upgradeKind(id);
-  if (kind === null) {
-    return { ok: false, reason: 'unknown', price: ZERO_PRICE, shortfall: ZERO_PRICE };
-  }
-  if (kind === 'power-up' && isNonUpgradeablePowerUp(id)) {
-    return { ok: false, reason: 'non-upgradeable', price: ZERO_PRICE, shortfall: ZERO_PRICE };
-  }
-  if (!ownsUpgradeableKind(hangar, levels, kind, id)) {
-    return { ok: false, reason: 'unowned', price: ZERO_PRICE, shortfall: ZERO_PRICE };
-  }
-  // The one pricing-basis reader the hangar screen also displays: a kind with
-  // no bought row is priced from the base the run already flies.
-  const current = currentUpgradeLevel(levels, id);
-  if (current >= MAX_PERMANENT_LEVEL) {
-    return { ok: false, reason: 'capped', price: ZERO_PRICE, shortfall: ZERO_PRICE };
-  }
-  const price = upgradePrice(current);
-  const shortfall = shortfallFor(hangar, price);
-  if (shortfall.minerals > 0 || shortfall.cores > 0) {
-    return { ok: false, reason: 'unaffordable', price, shortfall };
-  }
-  return { ok: true, reason: null, price, shortfall: ZERO_PRICE };
+  const { verdict } = evaluateHangarUpgrade(hangar, id, levels);
+  return {
+    ok: verdict.ok,
+    reason: hangarRefusalReason(verdict.reason),
+    price: verdict.price,
+    shortfall: verdict.shortfall,
+  };
 }
 
 /**
@@ -1590,6 +1630,10 @@ export function costToUpgrade(
  * and granting it onto a run stay the store/deploy path's job, so an upgrade
  * can never silently change what the player deploys with.
  *
+ * The purchase application delegates to the shared upgrade module's
+ * {@link applyUpgrade} through the hangar's snapshot adapter; only the
+ * hangar-shaped result projection happens here.
+ *
  * @param hangar — the persistent hangar (read only).
  * @param id — the owned kind to upgrade.
  * @param levels — the fleet's current permanent levels (read only).
@@ -1602,40 +1646,26 @@ export function buyUpgrade(
   levels: PermanentUpgradeLevels,
   _context: HangarPurchaseContext,
 ): UpgradeResult {
-  const check = costToUpgrade(hangar, id, levels, _context);
+  const { verdict, kind } = evaluateHangarUpgrade(hangar, id, levels);
   const nextHangar = cloneHangar(hangar);
-  const nextLevels = cloneLevels(levels);
-  if (!check.ok) {
-    return {
-      ok: false,
-      reason: check.reason,
-      spent: ZERO_PRICE,
-      hangar: nextHangar,
-      levels: nextLevels,
-    };
-  }
-
-  const price = normalisePrice(check.price);
-  nextHangar.bankedMinerals -= price.minerals;
-  nextHangar.bankedCores -= price.cores;
-
-  const kind = upgradeKind(id);
-  if (kind === null) {
-    // Unreachable: `costToUpgrade` only returns `ok` for a known kind.
-    return {
-      ok: false,
-      reason: 'unknown',
-      spent: ZERO_PRICE,
-      hangar: nextHangar,
-      levels: nextLevels,
-    };
-  }
+  const applied = applyUpgrade({
+    verdict,
+    id,
+    // A refused verdict never reaches `setLevel`, so an unknown kind can pass
+    // any vocabulary value; every `ok` verdict has a concrete hangar kind.
+    kind: kind ?? 'weapon',
+    wallet: hangarWallet(hangar),
+    snapshot: levels,
+    adapter: HANGAR_LEVELS_ADAPTER,
+  });
+  nextHangar.bankedMinerals = applied.wallet.bankedMinerals;
+  nextHangar.bankedCores = applied.wallet.bankedCores;
   return {
-    ok: true,
-    reason: null,
-    spent: price,
+    ok: applied.ok,
+    reason: hangarRefusalReason(applied.reason),
+    spent: applied.spent,
     hangar: nextHangar,
-    levels: raisedLevels(nextLevels, kind, id),
+    levels: applied.snapshot,
   };
 }
 

@@ -95,7 +95,14 @@ import {
 import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
-import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
+import { collectProductionSourceFiles, definesFunction } from '../../test/duplicateBodyGuard';
+import {
+  applyUpgrade,
+  evaluateUpgrade,
+  type UpgradeEligibility,
+  type UpgradeSnapshotAdapter,
+  type UpgradeWallet,
+} from './upgradeShared';
 import { resolveStarterWeaponId } from './starterWeapon';
 
 /** The minimal fleet every hangar starts from, with optional overrides. */
@@ -3261,5 +3268,146 @@ describe('legacy starter ownership is preserved (AH-0MXBCEW870030EKT)', () => {
     // `spread`: a save that recorded `wave_laser` owns only that starter.
     expect(ownsEntry(migrated, entry('spread'))).toBe(false);
     expect(ownsPlan(migrated, 'spread')).toBe(false);
+  });
+});
+
+// ── Hangar upgrade path routed through the shared module (F3, AH-0MXNVN2AA002JJMY) ──
+//
+// The shared parameterised rule (`upgradeShared.ts`) is the one decision flow
+// for both stacks. These specs pin that the player (hangar) path delegates to
+// it instead of carrying its own copy: the curve and decision bodies live once,
+// and `costToUpgrade` / `buyUpgrade` return the shared verdict/application
+// projection for the same inputs.
+
+describe('economy upgrade rule — routed through the shared upgrade module (AH-0MXNVN2AA002JJMY)', () => {
+  const RICH = { bankedMinerals: 1_000_000, bankedCores: 10_000 };
+  const context: HangarPurchaseContext = { ringIndex: 1 };
+
+  const hangarLevelsAdapter: UpgradeSnapshotAdapter<PermanentUpgradeLevels> = {
+    clone: cloneLevels,
+    setLevel(levels, kind, id, level) {
+      if (kind === 'weapon') {
+        const rows = levels.weapons.some((row) => row.id === id)
+          ? levels.weapons.map((row) => (row.id === id ? { ...row, level } : row))
+          : [...levels.weapons, { id: id as WeaponId, level }];
+        return { ...levels, weapons: rows };
+      }
+      const rows = levels.powerUps.some((row) => row.id === id)
+        ? levels.powerUps.map((row) => (row.id === id ? { ...row, level } : row))
+        : [...levels.powerUps, { id: id as PowerUpId, level }];
+      return { ...levels, powerUps: rows };
+    },
+  };
+
+  it('delegates to the shared module and keeps no local curve or decision copy', () => {
+    const home = path.join(process.cwd(), 'src/core/hangarWar/hangarEconomy.ts');
+    const source = fs.readFileSync(home, 'utf8');
+    expect(source).toMatch(/from '\.\/upgradeShared'/);
+    expect(source).toMatch(/\bevaluateUpgrade\b/);
+    expect(source).toMatch(/\bapplyUpgrade\b/);
+    expect(definesFunction(source, 'upgradePrice')).toBe(false);
+    expect(source).not.toContain('UPGRADE_BASE_MINERALS');
+    expect(source).not.toContain('UPGRADE_MINERALS_PER_LEVEL');
+  });
+
+  it('matches the shared evaluateUpgrade verdict and applyUpgrade application across every case', () => {
+    const cases: Array<{
+      name: string;
+      hangar: HangarState;
+      id: string;
+      kind: 'weapon' | 'power-up';
+      levels: PermanentUpgradeLevels;
+      eligibility: UpgradeEligibility;
+    }> = [
+      {
+        name: 'unknown kind',
+        hangar: hangarWith(),
+        id: 'not_a_real_kind',
+        kind: 'weapon',
+        levels: levelsOf(),
+        eligibility: { kind: 'refuse', reason: 'unknown' },
+      },
+      {
+        name: 'non-upgradeable power-up',
+        hangar: hangarWith({ unlockedPowerUps: ['shield'] }),
+        id: 'shield',
+        kind: 'power-up',
+        levels: levelsOf([], [['shield', 3]]),
+        eligibility: { kind: 'refuse', reason: 'non-upgradeable' },
+      },
+      {
+        name: 'unowned kind',
+        hangar: hangarWith(),
+        id: 'ricochet',
+        kind: 'weapon',
+        levels: levelsOf(),
+        eligibility: { kind: 'refuse', reason: 'unowned' },
+      },
+      {
+        name: 'first priced step from the base level',
+        hangar: hangarWith({ unlockedWeapons: ['spread'], ...RICH }),
+        id: 'spread',
+        kind: 'weapon',
+        levels: levelsOf(),
+        eligibility: { kind: 'upgrade', currentLevel: 1 },
+      },
+      {
+        name: 'capped at the shared ceiling',
+        hangar: hangarWith({ unlockedWeapons: ['spread'], ...RICH }),
+        id: 'spread',
+        kind: 'weapon',
+        levels: levelsOf([['spread', MAX_PERMANENT_LEVEL]]),
+        eligibility: { kind: 'upgrade', currentLevel: MAX_PERMANENT_LEVEL },
+      },
+      {
+        name: 'unaffordable power-up with exact shortfall',
+        hangar: hangarWith({
+          unlockedPowerUps: ['bomb'],
+          bankedMinerals: 10,
+          bankedCores: 0,
+        }),
+        id: 'bomb',
+        kind: 'power-up',
+        levels: levelsOf([], [['bomb', 2]]),
+        eligibility: { kind: 'upgrade', currentLevel: 2 },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const wallet: UpgradeWallet = {
+        bankedMinerals: testCase.hangar.bankedMinerals,
+        bankedCores: testCase.hangar.bankedCores,
+      };
+      const verdict = evaluateUpgrade({
+        eligibility: testCase.eligibility,
+        priceSource: { kind: 'shared-curve' },
+        maxLevel: MAX_PERMANENT_LEVEL,
+        wallet,
+      });
+
+      const check = costToUpgrade(testCase.hangar, testCase.id, testCase.levels, context);
+      expect(check, testCase.name).toEqual({
+        ok: verdict.ok,
+        reason: verdict.reason,
+        price: verdict.price,
+        shortfall: verdict.shortfall,
+      });
+
+      const result = buyUpgrade(testCase.hangar, testCase.id, testCase.levels, context);
+      const applied = applyUpgrade({
+        verdict,
+        id: testCase.id,
+        kind: testCase.kind,
+        wallet,
+        snapshot: testCase.levels,
+        adapter: hangarLevelsAdapter,
+      });
+      expect(result.ok, testCase.name).toBe(applied.ok);
+      expect(result.reason, testCase.name).toBe(applied.reason);
+      expect(result.spent, testCase.name).toEqual(applied.spent);
+      expect(result.levels, testCase.name).toEqual(applied.snapshot);
+      expect(result.hangar.bankedMinerals, testCase.name).toBe(applied.wallet.bankedMinerals);
+      expect(result.hangar.bankedCores, testCase.name).toBe(applied.wallet.bankedCores);
+    }
   });
 });
