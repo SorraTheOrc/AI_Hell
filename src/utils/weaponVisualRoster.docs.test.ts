@@ -248,10 +248,11 @@ describe('docs guard — the player-facing documentation records the visual rost
   });
 
   it('the GDD and README roster every catalogue weapon in one drop sequence', () => {
-    // The round-robin sequence names every pickup weapon (all ten) plus Reset;
-    // the Cannon is the permanent default that the sequence starts from.
+    // The round-robin sequence names every non-cannon catalogue weapon (all
+    // seventeen) plus Reset; the Cannon is the permanent default that the
+    // sequence starts from.
     const sequence =
-      'Spread → Dual → Rapid → Wave Laser → Ricochet → Cluster Missile → Options → Nova → Mortar → Arc → Reset';
+      'Spread → Dual → Rapid → Wave Laser → Ricochet → Cluster Missile → Options → Nova → Mortar → Arc → Quake → Depth Charge → Rear Guard → Broadside → Railgun → Shard Swarm → Heavy Slug → Reset';
     expect(gdd).toContain(sequence);
     expect(readme).toContain(sequence);
   });

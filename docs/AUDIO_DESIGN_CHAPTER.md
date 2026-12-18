@@ -698,6 +698,24 @@ register mapping for every weapon. The category SFX registers were reviewed
 against the rendered cue assets and their recipe pitch content (see the
 listening-review note on F5, AH-0MXF0K6AM006CZ2D).
 
+### Baked cues for the two new area weapons (F3/F4, parent AH-0MXEIDMD40018VSV)
+
+The two new **area** weapons ship baked ToneForge fire and impact cues in the
+same low bass-drum register (`register: low` in `audio/toneforge/manifest.json`),
+played through the shared `playWeaponFireSound` dispatcher (fire, ×0.80 trim)
+and the shared AOE VFX seams (impact):
+
+| Weapon | Cue | Recipe | Seed | Role |
+|---|---|---|---|---|
+| **Quake** | `playQuakeFireSound` | `aihell-quake-fire` | 32297 | Low bass-drum ground thump (sine 95→42 Hz + 180 Hz low-passed noise shudder, ~0.34 s) |
+| **Quake** | `playQuakeImpactSound` | `aihell-quake-impact` | 32298 | Expanding ground-wave connect thud (sine 110→48 Hz + 260 Hz low-passed noise rumble, ~0.18 s) |
+| **Depth Charge** | `playDepthChargeFireSound` | `aihell-depth-charge-fire` | 32299 | Low bass-drum double thump (sine 82→38 Hz + 160 Hz deep-water noise shudder, ~0.32 s) |
+| **Depth Charge** | `playDepthChargeImpactSound` | `aihell-depth-charge-impact` | 32300 | Per-detonation pressure thud (sine 96→44 Hz + 220 Hz deep-water rumble, ~0.17 s) |
+
+The full cue-to-recipe mapping is in `docs/AUDIO_TONEFORGE_CUE_MAPPING.md`
+(the cue table, the new-recipes table and the §"Weapon category SFX registers"
+table).
+
 ---
 
 ## Appendix A — Motif Reference Sheet
