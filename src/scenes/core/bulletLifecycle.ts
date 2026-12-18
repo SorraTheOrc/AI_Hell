@@ -9,11 +9,26 @@
  * behaviours now live in the single helpers below and every scene consumes
  * them, so the semantics cannot drift apart (AH-0MU960UTE001PTV0).
  *
+ * ## Movement components (AH-0MXC4421N000KJ76)
+ *
+ * Since AH-0MXC4421N000KJ76 a bullet's **path** is a shared
+ * `MovementComponent` (`scenes/core/bulletMovement.ts`), the same contract
+ * enemy movement uses — never hard-coded `vx`/`vy` integration. Bullets
+ * default to the `constant` component (seeded from `vx`/`vy`), so every
+ * existing straight shot is unchanged, while a bullet configured with a
+ * `weave`/`sine` pattern curves through the same advance call. Wrap, fade
+ * and lifetime expiry stay here: this refactor changed *how a bullet's
+ * heading/position advances*, not its lifecycle.
+ *
  * @module scenes/core/bulletLifecycle
  */
 
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import { advanceAndCull, type PlayerBullet } from '../../entities/PlayerBullet';
+import {
+  createBulletMovement,
+  type BulletMovementHandle,
+} from './bulletMovement';
 
 /**
  * The minimal visual-object contract a bullet view must satisfy: the shared
@@ -64,6 +79,22 @@ export interface WrappingBullet {
    * absent → a static sprite (no per-frame cost).
    */
   redraw?: (elapsed: number) => void;
+  /**
+   * Movement component driving this bullet's path (AH-0MXC4421N000KJ76).
+   * Firing code attaches a seeded handle for the configured pattern; absent →
+   * the shared lifecycle attaches the default `constant` component from
+   * `vx`/`vy` on first advance (existing bullets keep their exact path).
+   */
+  movement?: BulletMovementHandle;
+  /**
+   * Registered bullet movement pattern id used when the bullet carries no
+   * pre-built `movement` handle (default `constant`). Lets a plain bullet
+   * object from a gym or an unseeded caller select any registered pattern
+   * through config; a moving pattern created this way uses the deterministic
+   * fallback phase (pass a seeded `movement` handle from firing code for a
+   * run-varying seeded phase).
+   */
+  movementPattern?: string;
 }
 
 /**
@@ -112,8 +143,22 @@ export function advanceWrappingBullets<T extends WrappingBullet>(
     // step, so no scene can apply a scale twice (AH-0MWWDS9DZ0030HX2).
     const step = resolveScale === undefined ? dt : dt * resolveScale(bullet);
     bullet.elapsed += step;
-    bullet.graphics.x += bullet.vx * step;
-    bullet.graphics.y += bullet.vy * step;
+    // The bullet's path is its movement component (AH-0MXC4421N000KJ76):
+    // default `constant` seeded from vx/vy returns exactly vx*step, vy*step
+    // (bit-identical to the old integration); a configured pattern curves.
+    let movement = bullet.movement;
+    if (movement === undefined) {
+      movement = createBulletMovement(
+        bullet.movementPattern === undefined
+          ? undefined
+          : { pattern: bullet.movementPattern },
+        { vx: bullet.vx, vy: bullet.vy },
+      );
+      bullet.movement = movement;
+    }
+    const delta = movement.step(step);
+    bullet.graphics.x += delta.x;
+    bullet.graphics.y += delta.y;
     // Four-edge wrap — leave left → reappear right, etc.
     if (bullet.graphics.x < 0) bullet.graphics.x += width;
     if (bullet.graphics.x >= width) bullet.graphics.x -= width;

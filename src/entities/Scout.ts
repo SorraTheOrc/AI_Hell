@@ -33,6 +33,10 @@ import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { playScoutAdvanceCue, playScoutFireSound } from '../audio/effects';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import type {
+  BulletMovementHandle,
+  BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -126,6 +130,12 @@ export interface ScoutConfig {
   bulletSpeed?: number;
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   bulletLifetime?: number;
+  /**
+   * Bullet movement pattern (AH-0MXC4421N000KJ76): any registered shared
+   * bullet movement component (`constant`, `weave`, `sine`, …). Absent → the
+   * bullet identity's default (straight `constant` for the Scout family).
+   */
+  bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
   /**
    * Chance (fraction `0.0`–`1.0`) that this scout fires when the interval
@@ -191,6 +201,12 @@ export interface ScoutBullet {
    * legacy bullets created without a shape (AH-0MV822CQL005R4MM).
    */
   redraw?: (elapsed: number) => void;
+  /**
+   * Seeded movement component driving this bullet's path
+   * (AH-0MXC4421N000KJ76). Absent → the shared lifecycle uses the `constant`
+   * component from `vx`/`vy` (the shipped straight line).
+   */
+  movement?: BulletMovementHandle;
 }
 
 export class Scout extends BaseEnemy {
@@ -220,6 +236,7 @@ export class Scout extends BaseEnemy {
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
       rng: config.rng,
+      bulletMovement: config.bulletMovement,
       movementPath: config.movementPath ?? SCOUT_MOVEMENT_PATH,
     };
     // The Scout no longer registers a local movement component by default
@@ -433,14 +450,22 @@ export class Scout extends BaseEnemy {
       spawnEnemyMuzzleFlash(this.scene, this.x, this.y, heading, visual.muzzle);
     }
 
+    const vx = (dx / dist) * this._bulletSpeed;
+    const vy = (dy / dist) * this._bulletSpeed;
+    // Bullet path component (AH-0MXC4421N000KJ76): seeded from this entity's
+    // rng when the configured/identity pattern is a moving one; absent for
+    // the shipped constant shots, so no rng draw and no path change.
+    const movement = this.createBulletMovementHandle(vx, vy, visual);
+
     return {
       graphics,
       color,
       redraw,
-      vx: (dx / dist) * this._bulletSpeed,
-      vy: (dy / dist) * this._bulletSpeed,
+      vx,
+      vy,
       lifetime: this._bulletLifetime,
       elapsed: 0,
+      ...(movement === undefined ? {} : { movement }),
     };
   }
 }

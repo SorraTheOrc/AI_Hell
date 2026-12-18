@@ -24,6 +24,10 @@ import { FormationOffset } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
 import type { MovementState, MovementVector } from '../scenes/core/movementComponent';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import type {
+  BulletMovementHandle,
+  BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -133,6 +137,8 @@ export interface SwarmConfig {
   bulletSpeed?: number;
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   bulletLifetime?: number;
+  /** Bullet movement pattern (AH-0MXC4421N000KJ76); absent → straight `constant`. */
+  bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
   /**
    * Chance (fraction `0.0`–`1.0`) that this member fires when the burst
@@ -191,6 +197,8 @@ export interface SwarmBullet {
   lifetime: number;
   /** Elapsed time since creation (seconds). */
   elapsed: number;
+  /** Seeded movement component driving the fleck's path (AH-0MXC4421N000KJ76). */
+  movement?: BulletMovementHandle;
 }
 
 /**
@@ -219,6 +227,7 @@ export class Swarm extends BaseEnemy {
       bulletSize: config.bulletSize ?? SWARM_BULLET_SIZE,
       bulletSpeed: config.bulletSpeed ?? SWARM_BULLET_SPEED,
       bulletLifetime: config.bulletLifetime,
+      bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? SWARM_BURST_INTERVAL,
       shotProbability: config.shotProbability,
       health: config.health,
@@ -389,13 +398,17 @@ export class Swarm extends BaseEnemy {
       angle,
     });
 
+    const vx = Math.cos(angle) * this._bulletSpeed;
+    const vy = Math.sin(angle) * this._bulletSpeed;
+    const movement = this.createBulletMovementHandle(vx, vy, visual);
     return {
       graphics,
       color,
-      vx: Math.cos(angle) * this._bulletSpeed,
-      vy: Math.sin(angle) * this._bulletSpeed,
+      vx,
+      vy,
       lifetime: this._bulletLifetime,
       elapsed: 0,
+      ...(movement === undefined ? {} : { movement }),
     };
   }
 

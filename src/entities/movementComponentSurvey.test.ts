@@ -183,15 +183,22 @@ describe('Movement-component class survey (AH-0MXCF2UUN005QUAQ AC1)', () => {
 });
 
 describe('Gym↔game registry parity (AH-0MXCF2UUN005QUAQ AC2)', () => {
-  it('the registry is constructed exactly once, in enemyMovement.ts', () => {
+  it('registers are constructed only in the shared core registry modules', () => {
     const constructors = [
       ...sceneFiles(),
       ...entityFiles(),
-    ].filter((file) =>
-      stripComments(fs.readFileSync(file, 'utf8')).includes('new MovementComponentRegistry('),
-    );
+    ]
+      .filter((file) =>
+        stripComments(fs.readFileSync(file, 'utf8')).includes('new MovementComponentRegistry('),
+      )
+      .map((file) => path.relative(ROOT, file))
+      .sort();
 
-    expect(constructors.map((file) => path.relative(ROOT, file))).toEqual([
+    // Two shared registries only: enemy movement (AH-0MXCF2Q1F0054NCU) and
+    // bullet movement (AH-0MXC4421N000KJ76). No scene or entity constructs
+    // its own, so gym↔game parity holds for both.
+    expect(constructors).toEqual([
+      path.join('src/scenes/core/bulletMovement.ts'),
       path.join('src/scenes/core/enemyMovement.ts'),
     ]);
   });

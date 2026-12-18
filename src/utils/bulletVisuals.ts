@@ -59,6 +59,7 @@ import type Phaser from 'phaser';
 import { PLAYER_BULLET_RADIUS } from '../core/constants';
 import type { BulletShape, MuzzleFlashSpec, WeaponDefinition } from './weapons';
 import { canonicalShape } from './bulletShape';
+import type { BulletMovementSpec } from '../scenes/core/bulletMovement';
 
 // ── Visual metadata shape ──────────────────────────────────────────
 
@@ -1272,6 +1273,14 @@ export interface EnemyBulletVisual {
    * every gym pop identically. Absent → no launch pop.
    */
   muzzle?: MuzzleFlashSpec;
+  /**
+   * Default bullet movement pattern for this projectile identity
+   * (AH-0MXC4421N000KJ76): the shared `MovementComponent` that drives the
+   * shot's path (`constant`, `weave`, `sine`, …). Absent → `constant`, the
+   * shipped straight line, so every existing identity keeps its motion. An
+   * entity's own `bulletMovement` config wins over this default.
+   */
+  movement?: BulletMovementSpec;
 }
 
 /**

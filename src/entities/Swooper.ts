@@ -19,6 +19,7 @@ import Phaser from 'phaser';
 
 import { Scout, type ScoutConfig } from './Scout';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import type { BulletMovementSpec } from '../scenes/core/bulletMovement';
 
 // ── Visual / behaviour tuning (GDD §4.1) ────────────────────────────
 
@@ -39,6 +40,18 @@ export const SWOOPER_BULLET_SPEED = 95;
 
 /** Milliseconds between aimed shots. */
 export const SWOOPER_FIRE_INTERVAL = 1400;
+
+/**
+ * Swooper bullet movement (AH-0MXC4421N000KJ76): the shared `weave` bullet
+ * movement component — the shot flies forward along its launch heading while
+ * weaving ±24 px perpendicular to it at 5 rad/s, mirroring the enemy's own
+ * swooping character. The initial phase is seeded from the firing entity's
+ * own `rng` (omitted here), keeping seeded runs deterministic.
+ */
+export const SWOOPER_BULLET_MOVEMENT: BulletMovementSpec = Object.freeze({
+  pattern: 'weave',
+  params: { amplitude: 24, frequency: 5 },
+});
 
 // ── Shared movement path: signature swoop (AH-0MXCE2GCY007CE69) ─────
 //
@@ -93,6 +106,7 @@ export class Swooper extends Scout {
       bulletSize: config.bulletSize ?? SWOOPER_BULLET_SIZE,
       bulletSpeed: config.bulletSpeed ?? SWOOPER_BULLET_SPEED,
       fireInterval: config.fireInterval ?? SWOOPER_FIRE_INTERVAL,
+      bulletMovement: config.bulletMovement ?? SWOOPER_BULLET_MOVEMENT,
       movementPath: config.movementPath ?? SWOOPER_MOVEMENT_PATH,
     });
   }

@@ -29,6 +29,10 @@ import { createBullet } from './bulletUtils';
 import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
 import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
+import type {
+  BulletMovementHandle,
+  BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 import { GAME_HEIGHT } from '../core/constants';
 import {
   playDiverDestructionSound,
@@ -112,6 +116,8 @@ export interface DiverConfig {
   bulletSpeed?: number;
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   bulletLifetime?: number;
+  /** Bullet movement pattern (AH-0MXC4421N000KJ76); absent → straight `constant`. */
+  bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
   burstCount?: number;
   /** Custom pause duration in ms at the bottom of the dive arc. Defaults to 500 ms. */
@@ -182,6 +188,8 @@ export interface DiverBullet {
   lifetime: number;
   /** Elapsed time since creation (seconds). */
   elapsed: number;
+  /** Seeded movement component driving the shard's path (AH-0MXC4421N000KJ76). */
+  movement?: BulletMovementHandle;
 }
 
 /**
@@ -271,6 +279,7 @@ export class Diver extends BaseEnemy {
       bulletSize: config.bulletSize ?? DIVER_BULLET_SIZE,
       bulletSpeed: config.bulletSpeed ?? DIVER_BULLET_SPEED,
       bulletLifetime: config.bulletLifetime,
+      bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? DIVER_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
       health: config.health,
@@ -536,6 +545,7 @@ export class Diver extends BaseEnemy {
         angle: heading,
       });
 
+      const movement = this.createBulletMovementHandle(vx, vy, visual);
       bullets.push({
         graphics,
         color,
@@ -544,6 +554,7 @@ export class Diver extends BaseEnemy {
         vy,
         lifetime: this._bulletLifetime,
         elapsed: 0,
+        ...(movement === undefined ? {} : { movement }),
       });
     }
     return bullets;

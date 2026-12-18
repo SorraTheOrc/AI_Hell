@@ -38,6 +38,10 @@ import {
 import { type ExplosionHandle } from '../vfx/explosionParticles';
 import type { MovementVector } from '../scenes/core/movementComponent';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import type {
+  BulletMovementHandle,
+  BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 
 // ── Visual / behaviour tuning (per GDD §4.1) ────────────────────────
 
@@ -162,6 +166,8 @@ export interface PhaserConfig {
   bulletSpeed?: number;
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   bulletLifetime?: number;
+  /** Bullet movement pattern (AH-0MXC4421N000KJ76); absent → straight `constant`. */
+  bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
   burstCount?: number;
   /**
@@ -231,6 +237,8 @@ export interface PhaserBullet {
   lifetime: number;
   /** Elapsed time since creation (seconds). */
   elapsed: number;
+  /** Seeded movement component driving the bolt's path (AH-0MXC4421N000KJ76). */
+  movement?: BulletMovementHandle;
 }
 
 export class PhaserEntity extends BaseEnemy {
@@ -267,6 +275,7 @@ export class PhaserEntity extends BaseEnemy {
       bulletSize: config.bulletSize ?? PHASER_BULLET_SIZE,
       bulletSpeed: config.bulletSpeed ?? PHASER_BULLET_SPEED,
       bulletLifetime: config.bulletLifetime,
+      bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? PHASER_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
       health: config.health,
@@ -520,14 +529,18 @@ export class PhaserEntity extends BaseEnemy {
           angle: heading,
         });
 
+        const vx = nx * this._bulletSpeed;
+        const vy = ny * this._bulletSpeed;
+        const movement = this.createBulletMovementHandle(vx, vy, visual);
         bullets.push({
           graphics,
           color,
           redraw,
-          vx: nx * this._bulletSpeed,
-          vy: ny * this._bulletSpeed,
+          vx,
+          vy,
           lifetime: this._bulletLifetime,
           elapsed: 0,
+          ...(movement === undefined ? {} : { movement }),
         });
       }
       return bullets;

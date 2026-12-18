@@ -50,6 +50,11 @@ import {
   type MovementPathRun,
   type MovementPathSpec,
 } from '../scenes/core/movementPaths';
+import {
+  createBulletMovement,
+  type BulletMovementHandle,
+  type BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 import type {
   MovementHandle,
   MovementState,
@@ -170,6 +175,14 @@ export interface BaseEnemyConfig {
   /** Random-number generator (defaults to `Math.random`). */
   rng?: () => number;
   /**
+   * Bullet movement pattern (AH-0MXC4421N000KJ76): the shared
+   * `MovementComponent` pattern that drives this enemy's fired bullets
+   * (`constant` by default → the shipped straight line). Firing methods pass
+   * it, seeded from the entity's own `rng`, onto each bullet's `movement`
+   * handle so a bullet can weave/sine without a second movement engine.
+   */
+  bulletMovement?: BulletMovementSpec;
+  /**
    * Shared movement-path layer (AH-0MXCE29Y80029ADH): one path, or a list of
    * paths, from the shared movement-path vocabulary
    * (`src/scenes/core/movementPaths.ts`). Every formation-positioning scene
@@ -280,6 +293,9 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
 
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   protected readonly _bulletLifetime: number;
+
+  /** Configured bullet movement pattern (`undefined` → visual identity default). */
+  protected readonly _bulletMovement: BulletMovementSpec | undefined;
 
   /** Minimum milliseconds between fire attempts. */
   protected readonly _fireInterval: number;
@@ -438,6 +454,7 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     this._bulletSize = config.bulletSize ?? 3;
     this._bulletSpeed = config.bulletSpeed ?? 100;
     this._bulletLifetime = config.bulletLifetime ?? 1.5;
+    this._bulletMovement = config.bulletMovement;
     this._fireInterval = config.fireInterval ?? 1000;
     this._shotProbability = config.shotProbability ?? 1.0;
     this._health = config.health ?? 1;
@@ -947,6 +964,26 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   /** Hit radius for collision detection. */
   getHitRadius(): number {
     return Math.ceil(this._size / 2 + HIT_RADIUS_BUFFER_PX);
+  }
+
+  /**
+   * Creates the per-bullet movement handle for a shot this enemy fires
+   * (AH-0MXC4421N000KJ76).
+   *
+   * The pattern resolves from the entity's configured `bulletMovement`
+   * (which wins) or the identity's `movement` default; an absent spec returns
+   * `undefined` so the bullet keeps the shipped `constant` straight line and
+   * no rng is drawn. A seeded pattern seeds its phase from this entity's own
+   * `rng` (AC5), so a seeded run replays identically.
+   */
+  protected createBulletMovementHandle(
+    vx: number,
+    vy: number,
+    visual?: { movement?: BulletMovementSpec },
+  ): BulletMovementHandle | undefined {
+    const spec = this._bulletMovement ?? visual?.movement;
+    if (spec === undefined) return undefined;
+    return createBulletMovement(spec, { vx, vy }, this._rng);
   }
 
   /**

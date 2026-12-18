@@ -29,6 +29,10 @@ import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { FormationOffset } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import type {
+  BulletMovementHandle,
+  BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -114,6 +118,8 @@ export interface TankConfig {
   bulletSpeed?: number;
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   bulletLifetime?: number;
+  /** Bullet movement pattern (AH-0MXC4421N000KJ76); absent → straight `constant`. */
+  bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
   burstCount?: number;
   /**
@@ -178,6 +184,8 @@ export interface TankBullet {
   lifetime: number;
   /** Elapsed time since creation (seconds). */
   elapsed: number;
+  /** Seeded movement component driving the shell's path (AH-0MXC4421N000KJ76). */
+  movement?: BulletMovementHandle;
 }
 
 export class Tank extends BaseEnemy {
@@ -196,6 +204,7 @@ export class Tank extends BaseEnemy {
       bulletSize: config.bulletSize ?? TANK_BULLET_SIZE,
       bulletSpeed: config.bulletSpeed ?? TANK_BULLET_SPEED,
       bulletLifetime: config.bulletLifetime,
+      bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? TANK_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
       health: config.health,
@@ -353,6 +362,7 @@ export class Tank extends BaseEnemy {
         angle,
       });
 
+      const movement = this.createBulletMovementHandle(vx, vy, visual);
       bullets.push({
         graphics,
         color,
@@ -361,6 +371,7 @@ export class Tank extends BaseEnemy {
         vy,
         lifetime: this._bulletLifetime,
         elapsed: 0,
+        ...(movement === undefined ? {} : { movement }),
       });
     }
     return bullets;

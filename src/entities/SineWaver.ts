@@ -18,6 +18,7 @@ import Phaser from 'phaser';
 
 import { Scout, type ScoutConfig } from './Scout';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import type { BulletMovementSpec } from '../scenes/core/bulletMovement';
 
 // ── Visual / behaviour tuning (GDD §4.1) ────────────────────────────
 
@@ -38,6 +39,18 @@ export const SINEWAVER_BULLET_SPEED = 100;
 
 /** Milliseconds between aimed shots. */
 export const SINEWAVER_FIRE_INTERVAL = 1300;
+
+/**
+ * SineWaver bullet movement (AH-0MXC4421N000KJ76): the shared `sine` bullet
+ * movement component — the shot's heading sweeps ±0.45 rad around its launch
+ * angle at 5 rad/s, so SineWaver volleys ripple instead of flying straight.
+ * The initial phase is seeded from the firing entity's own `rng` (omitted
+ * here), keeping seeded runs deterministic.
+ */
+export const SINEWAVER_BULLET_MOVEMENT: BulletMovementSpec = Object.freeze({
+  pattern: 'sine',
+  params: { amplitude: 0.45, frequency: 5 },
+});
 
 // ── Shared movement path: signature weave (AH-0MXCE2GWZ005P5T5) ─────
 //
@@ -87,6 +100,7 @@ export class SineWaver extends Scout {
       bulletSize: config.bulletSize ?? SINEWAVER_BULLET_SIZE,
       bulletSpeed: config.bulletSpeed ?? SINEWAVER_BULLET_SPEED,
       fireInterval: config.fireInterval ?? SINEWAVER_FIRE_INTERVAL,
+      bulletMovement: config.bulletMovement ?? SINEWAVER_BULLET_MOVEMENT,
       movementPath: config.movementPath ?? SINEWAVER_MOVEMENT_PATH,
     });
   }

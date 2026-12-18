@@ -1224,11 +1224,19 @@ Bullets must satisfy `FormationSceneBullet`:
 
 ```ts
 interface FormationSceneBullet {
-  readonly graphics: Phaser.GameObjects.Graphics;
+  readonly graphics: Phaser.GameObjects.GameObject;
   vx: number;
   vy: number;
+  lifetime: number;
+  elapsed: number;
+  /** Optional shared movement component driving the bullet's path (§2.10). */
+  movement?: BulletMovementHandle;
 }
 ```
+
+A bullet's **path** is a shared `MovementComponent` (§2.10); `vx`/`vy` are the
+launch kinematics it seeds the `constant` default from, so an entity that
+configures no pattern keeps the shipped straight line.
 
 See `src/entities/Scout.ts`, `src/entities/Diver.ts`, `src/entities/Tank.ts`
 for reference implementations (the base class drives them).
@@ -1829,6 +1837,65 @@ vocabulary, geometry, determinism and the allocation-free run stepper), the
 the parity test in the same file (a seam-driven path differs from plain
 `driftX` identically in `PlayScene` and `GymLevel`). The per-gym record lives
 in [`docs/GYM_PARITY.md` § Shared movement-path seam](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
+
+### 2.10 Shared bullet movement components (AH-0MXC4421N000KJ76)
+
+Projectile motion now consumes the **same `MovementComponent` contract** as
+enemy movement (§2.8): a bullet's path is its component, not hard-coded
+`vx`/`vy` integration. The bullet-specific registry lives once in
+[`src/scenes/core/bulletMovement.ts`](../src/scenes/core/bulletMovement.ts)
+(`BULLET_MOVEMENT_REGISTRY`, a `MovementComponentRegistry`), and the one
+shared lifecycle
+([`src/scenes/core/bulletLifecycle.ts`](../src/scenes/core/bulletLifecycle.ts))
+steps the bullet's component and adds the returned **displacement** to the
+view position before the unchanged four-edge wrap, fade and lifetime expiry.
+
+| Pattern id | Character | State / tuning |
+|------------|-----------|----------------|
+| `constant` | straight line at `vx`/`vy` — the shipped default for every existing weapon and enemy bullet | `vx`, `vy` (no rng draw; returns exactly `vx·dt`, `vy·dt`) |
+| `weave` | forward travel at launch speed plus a lateral sinusoid perpendicular to the heading | seeded `phase`, `amplitude` (px, default 28), `frequency` (rad/s, default 6) |
+| `sine` | heading sweeps sinusoidally around the launch angle at constant speed | seeded `phase`, `amplitude` (rad, default 0.5), `frequency` (rad/s, default 5) |
+
+**Seeded and deterministic.** `weave` and `sine` seed their initial phase
+from the firing entity's existing seeded `rng` seam (`BaseEnemy._rng`) via
+`createBulletMovement`'s `seedState`; `constant` never draws from the rng, so
+wiring bullets onto components perturbed no existing enemy's rng sequence.
+Both non-straight patterns preserve the launch heading at `t = 0` and derive
+the whole path from the seeded phase, so seeded runs and replays are stable.
+
+**Config surface.** Any enemy can select any registered pattern through its
+`bulletMovement` config (`BulletMovementSpec`: `{ pattern, params? }`) — the
+`BaseEnemy` subclasses' firing methods attach `createBulletMovementHandle(...)`
+to each bullet as `movement`; a bullet identity (`EnemyBulletVisual` in
+`src/utils/bulletVisuals.ts`) may also declare a default `movement` alongside
+its shape/colour. An entity's own `bulletMovement` wins over the identity
+default. Shipped wiring: **SineWaver** fires seeded `sine` shots and
+**Swooper** fires seeded `weave` shots; every other existing shooter keeps
+`constant` (no `movement` handle ⇒ the lifecycle lazily attaches the
+`constant` component from `vx`/`vy`, bit-identical to the old integration). A
+plain bullet object can also carry `movementPattern` to pick a pattern
+directly.
+
+**Why a lightweight handle.** Enemies use `MovementComponentRegistry.create`
+for long-lived swap/release tracking; bullets are numerous and short-lived, so
+`createBulletMovement` resolves the component from the shared registry and
+holds a per-bullet state object + handle directly. The contract, seeding and
+pattern definitions are still shared, and `bulletLifecycle`'s hot loop keeps
+its allocation and per-bullet operation budget.
+
+**Scope.** Wrap, lifetime expiry, the final 20 % shrink/cull window and
+collision hit-radius stay in `bulletLifecycle.ts`; player bullets keep their
+reflective wall-bounce seam and also advance through the `constant` component.
+The shared lifecycle is consumed unchanged by `PlayScene`,
+`GymFormationScene`, `GymWeapons`, `GymPowerUpsCombat` and `GymLevel`, so a
+pattern used in a gym behaves identically in the game.
+
+**Automated guards.** `src/scenes/core/bulletMovement.test.ts` pins the
+registry, `constant` bit-identity, seeded determinism for `weave`/`sine`, the
+arena-crossing proof (a seeded patterned enemy bullet reaches the player's
+side), wrap/fade/expiry preservation and game↔gym path identity;
+`src/entities/bulletMovementWiring.test.ts` pins the SineWaver/Swooper defaults,
+the config override and that straight shooters still draw no extra rng.
 
 ### 3.2 Existing scenes (reference implementations)
 

@@ -1130,6 +1130,43 @@ and proves, with a real `PlayScene` and `GymLevel`, that a seam-driven path
 differs from plain `driftX` identically in the game and the gym. The §2.9
 documentation guard lives in `src/scenes/core/gymParityDocs.test.ts`.
 
+## Shared bullet movement components (AH-0MXC4421N000KJ76)
+
+A projectile's path is a shared `MovementComponent`
+([`src/scenes/core/bulletMovement.ts`](../src/scenes/core/bulletMovement.ts),
+`BULLET_MOVEMENT_REGISTRY`), the same pure seeded contract enemy movement
+uses (§ Formation movement components). The one shared lifecycle
+`advanceWrappingBullets` in
+[`src/scenes/core/bulletLifecycle.ts`](../src/scenes/core/bulletLifecycle.ts)
+steps the bullet's component (`constant` by default, seeded from `vx`/`vy`;
+`weave`/`sine` when configured) and applies the unchanged four-edge wrap,
+final-20 % fade and lifetime expiry; player bullet advancement also runs
+through the `constant` component in `PlayerBullet.advance`. Every scene
+already consumes that one lifecycle, so a patterned bullet traces the same
+path in the game and every gym by construction:
+
+| Scene | Consumption path | Verdict |
+|-------|------------------|---------|
+| PlayScene | `_advanceBullets` → `advanceWrappingBullets(...)` (enemy bullets); `advancePlayerBullets(...)` (player bullets) | `parity` |
+| GymFormationScene (and subclasses `GymFodderEnemies`, `GymMinerals`, `GymPerformance`, `GymSineWaver`, `GymSwooper`, …) | `tick` → the same `advanceWrappingBullets(...)` / `advancePlayerBullets(...)` | `parity` |
+| GymWeapons | `_advancePlayerBullets` → the same `advancePlayerBullets(...)` | `parity` |
+| GymPowerUpsCombat | `_advanceEnemyBullets` → the same `advanceWrappingBullets(...)` | `parity` |
+| GymLevel / GymBotTuning | `_advanceEnemyBullets` / player advance → the same shared helpers (`GymBotTuning` inherits them) | `parity` |
+
+Shipped patterns: SineWaver fires seeded `sine` shots and Swooper fires seeded
+`weave` shots through the shared Scout fire seam; every other enemy bullet
+identity keeps the default `constant` straight line (no rng draw added). The
+config field `bulletMovement` on any enemy (`BaseEnemyConfig` and the
+archetype config types) selects any registered pattern, and `BulletMovementHandle`
+travels on the bullet's `movement` field.
+
+**Automated guards.** `src/scenes/core/bulletMovement.test.ts` (registry,
+`constant` bit-identity, seeded determinism, arena-crossing proof, wrap/fade/
+expiry preservation, game↔gym path identity) and
+`src/entities/bulletMovementWiring.test.ts` (SineWaver/Swooper defaults, config
+override, straight shooters unchanged); `src/scenes/core/bulletLifecycle.test.ts`
+keeps the shared wrap/fade/lifetime and hot-loop budget guards green.
+
 ## Maintenance contract
 
 - A row's **verdict** must be exactly one of `parity`,
