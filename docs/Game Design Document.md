@@ -4557,6 +4557,14 @@ map renders it on its one integrated view without re-deriving a single figure:
   is absent when no transfer fired (a win, a notional attack or no eligible
   receiver), so a lost sortie reads as a trade-off — one target weaker, the most
   dangerous frontier hex harder.
+- **Hex references show coordinates** (AH-0MXNWPP3S007LYLU): every report line
+  that names a hex shows the same axial `(q, r)` coordinates the map tiles
+  display — the attack-row headline, the retake plan's `strike …` origin, the
+  `HEX WEAKENED` / `HEX REINFORCED` lines, the `DEFUSED` clauses and the
+  incoming-arrow tooltip — formatted once in the shared model (never a
+  scene-local copy, so the game and the gym cannot drift). A hex that cannot be
+  resolved to a coordinate (a partial ring or a corrupt record) falls back to
+  the raw id instead of throwing.
 - A **quiet tick** (a secured ring) draws no arrows and shows an explicit "no
   hex was attacked" line in the panel rather than an empty map beat, so the
   attract demo can never stall on it.

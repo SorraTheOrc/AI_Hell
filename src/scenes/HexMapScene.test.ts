@@ -1027,11 +1027,11 @@ describe('HexMapScene', () => {
       expect(scene.isLeftPanelVisible?.()).toBe(true);
       const attackedText = scene.getLeftPanelText?.() ?? '';
       expect(attackedText).toContain(row.label);
-      expect(attackedText).toContain('hex-held — FELL');
+      expect(attackedText).toContain('(1, 0) — FELL');
       expect(attackedText).toContain('atk 4 × AGG 3');
       expect(attackedText).toContain('= 6 vs bot 2');
       expect(attackedText).toContain('margin -4');
-      expect(attackedText).toContain('retake: strike hex-frontier');
+      expect(attackedText).toContain('retake: strike (0, 1)');
 
       // The attacker-origin hex: the SAME attack's details (one attack, two
       // endpoints), not a second, re-derived view.
@@ -2182,7 +2182,7 @@ describe('HexMapScene', () => {
       // The intel itself is unchanged in content, only re-homed.
       expect(scene.getPanelText()).toContain('STATE:');
       expect(scene.getPanelText()).toContain('STRENGTHS:');
-      expect(scene.getLeftPanelText()).toContain('hex-held — FELL');
+      expect(scene.getLeftPanelText()).toContain('(1, 0) — FELL');
     });
 
     it('hides the attack row inside the section when the hex is in no attack', async () => {
@@ -2271,7 +2271,7 @@ describe('HexMapScene', () => {
       const weakened = findTextStartingWith(scene, 'HEX WEAKENED');
       // Copied verbatim from the record through the report and the map model,
       // never recomputed by the renderer.
-      expect(weakened.text).toBe('HEX WEAKENED: hex-held AGG 3 → 2');
+      expect(weakened.text).toBe('HEX WEAKENED: (1, 0) AGG 3 → 2');
       expect(scene.getWeakenedLine()).toBe(weakened.text);
       expect(insideSection(weakened, 'last-sortie')).toBe(true);
     });
@@ -2294,7 +2294,7 @@ describe('HexMapScene', () => {
 
       expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
       expect(scene.getWeakenedLine()).toBe(
-        'HEX WEAKENED: hex-frontier AGG 5 → 4',
+        'HEX WEAKENED: (0, 1) AGG 5 → 4',
       );
     });
 
@@ -2316,7 +2316,7 @@ describe('HexMapScene', () => {
       const reinforced = findTextStartingWith(scene, 'HEX REINFORCED');
       // Copied verbatim from the record through the report and the map model,
       // never recomputed by the renderer (AH-0MXCHFD8W008IS7A).
-      expect(reinforced.text).toBe('HEX REINFORCED: hex-held AGG 2 → 3');
+      expect(reinforced.text).toBe('HEX REINFORCED: (1, 0) AGG 2 → 3');
       expect(scene.getReinforcedLine()).toBe(reinforced.text);
       expect(insideSection(reinforced, 'last-sortie')).toBe(true);
     });
@@ -2333,7 +2333,7 @@ describe('HexMapScene', () => {
 
       expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
       expect(scene.getReinforcedLine()).toBe(
-        'HEX REINFORCED: hex-frontier AGG 4 → 5',
+        'HEX REINFORCED: (0, 1) AGG 4 → 5',
       );
     });
 
@@ -2353,7 +2353,7 @@ describe('HexMapScene', () => {
       // Copied verbatim from the record through the report and the map model,
       // never recomputed by the renderer.
       expect(defused.text).toBe(
-        'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+        'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
       );
       expect(scene.getDefusalLine()).toBe(defused.text);
       // The same section as the shipped win-bonus line, so the game and the
@@ -2386,7 +2386,7 @@ describe('HexMapScene', () => {
 
       expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
       expect(scene.getDefusalLine()).toBe(
-        'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+        'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
       );
     });
 
@@ -3227,6 +3227,7 @@ describe('HexMapScene', () => {
         readonly key: string;
         readonly hexId: string;
         readonly attackerOriginId: string;
+        readonly attackerOrigin: { readonly q: number; readonly r: number };
         readonly force: number;
         readonly originAggression: number;
         readonly attackStrength: number;
@@ -3401,7 +3402,10 @@ describe('HexMapScene', () => {
         expect(text).toMatch(
           new RegExp(`(?:force|atk)\\s*:?\\s*${incoming!.force}\\b`, 'i'),
         );
-        expect(text).toContain(incoming!.attackerOriginId);
+        expect(text).toContain(
+          `(${incoming!.attackerOrigin.q}, ${incoming!.attackerOrigin.r})`,
+        );
+        expect(text).not.toContain(incoming!.attackerOriginId);
         expect(text).toMatch(
           new RegExp(`AGG\\s*${incoming!.originAggression}\\b`),
         );

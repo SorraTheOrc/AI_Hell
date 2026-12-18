@@ -1111,6 +1111,8 @@ interface IncomingArrowShape {
   readonly attackerOriginId: string;
   /** That neighbour's axial coordinate (looked up by id, never invented). */
   readonly attackerOrigin: { readonly q: number; readonly r: number };
+  /** That neighbour's rendered coordinate text (`(q, r)`). */
+  readonly attackerOriginLabel: string;
   /** Summed queued force against the hex. */
   readonly force: number;
   /** The origin's stored aggression (the green tooltip's strike trade). */
@@ -1176,6 +1178,7 @@ describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () =>
         hexId: targetId,
         attackerOriginId: originId,
         attackerOrigin: { q: origin.q, r: origin.r },
+        attackerOriginLabel: `(${origin.q}, ${origin.r})`,
         // Copied verbatim from the publishers — never re-derived.
         force: pending.force,
         originAggression,
@@ -1448,7 +1451,7 @@ describe('hex map model — per-attack details keyed by hex id', () => {
       `= ${source.attackStrength} vs bot ${source.defenderRating}`,
     );
     expect(detail.label).toContain('margin -4');
-    expect(detail.label).toContain('retake: strike hex-frontier');
+    expect(detail.label).toContain('retake: strike (0, 1)');
   });
 
   it('never re-resolves the attack from the payload\'s stored numbers', () => {
@@ -1522,7 +1525,7 @@ describe('hex map model — the weakened hex line (AH-0MX2J3W6Z001X5NG)', () => 
       }),
     );
 
-    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 3 → 2');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: (0, 1) AGG 3 → 2');
   });
 
   it('carries no line when the record weakened nothing', () => {
@@ -1551,7 +1554,7 @@ describe('hex map model — the reinforced hex line (AH-0MXCHFD8W008IS7A)', () =
     );
 
     expect(model.reinforcedLine).toBe(
-      'HEX REINFORCED: hex-frontier AGG 4 → 5',
+      'HEX REINFORCED: (0, 1) AGG 4 → 5',
     );
   });
 
@@ -1583,7 +1586,7 @@ describe('hex map model — the defusal announcement (AH-0MWR34Q6R002JZPP)', () 
     );
 
     expect(model.defusalLine).toBe(
-      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+      'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
     );
   });
 

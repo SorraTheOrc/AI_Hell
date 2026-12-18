@@ -816,12 +816,14 @@ function resolvedArrowTooltip(
 
 /**
  * The incoming (green) arrow's tooltip: the queued attack's own force, origin
- * and aggression, and the jitter-free preview's numbers, copied verbatim
- * (AC4).
+ * coordinate and aggression, and the jitter-free preview's numbers, copied
+ * verbatim from the model — the origin is the model's own `attackerOriginLabel`
+ * (`(q, r)`, the same coordinates the map tiles and report lines show), never
+ * re-formatted here (AC4).
  */
 function incomingArrowTooltip(incoming: HexMapIncomingArrow): string {
   return [
-    `force ${incoming.force} · ${incoming.attackerOriginId} AGG ${incoming.originAggression}`,
+    `force ${incoming.force} · ${incoming.attackerOriginLabel} AGG ${incoming.originAggression}`,
     `${incoming.attackStrength} vs bot ${incoming.defenderRating} · margin ${
       incoming.margin
     } · ${incoming.outcome === 'held' ? 'HOLDS' : 'FALLS'}`,

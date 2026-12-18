@@ -184,6 +184,7 @@ import {
 import { beatableAggressionCeiling } from './hexDifficulty';
 import {
   buildDefenceReport,
+  hexCoordinateText,
   type AssaultReportSection,
   type DefenceReportRow,
 } from './defenceReport';
@@ -621,6 +622,12 @@ export interface HexMapIncomingArrow {
   readonly attackerOriginId: string;
   /** That neighbour's axial coordinate (looked up by id, never invented). */
   readonly attackerOrigin: AxialCoordinate;
+  /**
+   * That neighbour's rendered coordinate text (`(q, r)`), the same format the
+   * sortie-report lines use, so the tooltip copies the model's string verbatim
+   * and falls back to the raw id when the origin's position is unusable.
+   */
+  readonly attackerOriginLabel: string;
   /** Summed queued force against the hex. */
   readonly force: number;
   /** The origin's stored aggression (the green tooltip's strike trade). */
@@ -1476,6 +1483,7 @@ function buildIncomingArrows(
       hexId: hex.id,
       attackerOriginId: pending.originId,
       attackerOrigin: { q: origin.q, r: origin.r },
+      attackerOriginLabel: hexCoordinateText(origin, pending.originId),
       force: pending.force,
       originAggression: pending.originAggression,
       attackStrength: pending.resolution.attackStrength,

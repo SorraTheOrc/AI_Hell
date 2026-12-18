@@ -466,12 +466,52 @@ function buildAssaultSection(
   };
 }
 
-/** The payload's hex with `id`, or `undefined`. */
+/** The payload's hex with `id`, or `undefined` (total for a partial payload). */
 function findHex(
   payload: HangarWarPayload,
   hexId: string,
 ): HexState | undefined {
-  return payload.ring.hexes.find((hex) => hex.id === hexId);
+  const hexes = payload?.ring?.hexes;
+  return Array.isArray(hexes) ? hexes.find((hex) => hex?.id === hexId) : undefined;
+}
+
+/**
+ * The report's coordinate text for a hex position: `(q, r)` — the format the
+ * work item's example uses (space after the comma), so a report line points at
+ * the same hex the map tile displays.
+ */
+export function formatHexCoordinate(q: number, r: number): string {
+  return `(${q}, ${r})`;
+}
+
+/** `coordinate` when both parts are finite numbers, else `null`. */
+function usableCoordinate(coordinate: unknown): AxialCoordinate | null {
+  if (typeof coordinate !== 'object' || coordinate === null) return null;
+  const { q, r } = coordinate as { q?: unknown; r?: unknown };
+  return typeof q === 'number' && Number.isFinite(q)
+    && typeof r === 'number' && Number.isFinite(r)
+    ? { q, r }
+    : null;
+}
+
+/**
+ * The coordinate text for a coordinate, or `fallback` when the position cannot
+ * be resolved (a partial ring or corrupt record) — the report stays total and
+ * never loses the hex reference.
+ */
+export function hexCoordinateText(coordinate: unknown, fallback: string): string {
+  const usable = usableCoordinate(coordinate);
+  return usable === null
+    ? fallback
+    : formatHexCoordinate(usable.q, usable.r);
+}
+
+/**
+ * The coordinate text for the payload hex `hexId`, or the raw id when the
+ * payload no longer carries a finite position for it (a partial ring).
+ */
+function payloadHexText(payload: HangarWarPayload, hexId: string): string {
+  return hexCoordinateText(findHex(payload, hexId), hexId);
 }
 
 /**
@@ -489,13 +529,19 @@ function buildRetakePlan(
   const originHex = findHex(payload, record.attackerOriginId);
   const originAggression = toCount(originHex?.aggression);
   const requiredDefenderRating = toCount(record.attackStrength);
-  const origin: AxialCoordinate = {
-    q: record.attackerOrigin.q,
-    r: record.attackerOrigin.r,
-  };
+  // The record's own attacker-origin coordinates are the primary source; a
+  // corrupt record falls back to the payload's position for the id, then the
+  // raw id — the plan is never lost and never throws.
+  const origin: AxialCoordinate = usableCoordinate(record.attackerOrigin)
+    ?? usableCoordinate(originHex)
+    ?? { q: 0, r: 0 };
+  const originText = hexCoordinateText(
+    record.attackerOrigin,
+    hexCoordinateText(originHex, record.attackerOriginId),
+  );
   const strike = originHex
-    ? `strike ${record.attackerOriginId} (AGG ${originAggression})`
-    : `strike ${record.attackerOriginId}`;
+    ? `strike ${originText} (AGG ${originAggression})`
+    : `strike ${originText}`;
   const note =
     record.outcome === 'fell'
       ? `${strike} to stop the pressure, then hold with a bot rated ≥ ${requiredDefenderRating}`
@@ -537,16 +583,22 @@ function skillLine(
 /**
  * The announcement clause of each defused attack, in the record's queue order.
  *
- * One clause per cancellation — `struck first at <originId> — the attack on
- * <hexId> never launched` — so the caller joins them into one line. Identical
- * cancellations collapse to one clause (the announcement never repeats a hex),
- * and a malformed entry (no usable hex/origin id) is skipped rather than
- * throwing, keeping this view total for a corrupt record.
+ * One clause per cancellation — `struck first at <origin> — the attack on
+ * <hex> never launched`, both hexes named by their `(q, r)` coordinates from
+ * the payload (the raw id when a partial ring cannot resolve one) — so the
+ * caller joins them into one line. Identical cancellations collapse to one
+ * clause (the announcement never repeats a hex), and a malformed entry (no
+ * usable hex/origin id) is skipped rather than throwing, keeping this view
+ * total for a corrupt record.
  *
+ * @param payload — the stored war payload the coordinates are read from.
  * @param defusals — the tick record's defusal entries (never mutated).
  * @returns the announcement clauses; empty when nothing was defused.
  */
-function defusalAnnouncementClauses(defusals: unknown): string[] {
+function defusalAnnouncementClauses(
+  payload: HangarWarPayload,
+  defusals: unknown,
+): string[] {
   if (!Array.isArray(defusals)) return [];
   const seen = new Set<string>();
   const clauses: string[] = [];
@@ -554,10 +606,13 @@ function defusalAnnouncementClauses(defusals: unknown): string[] {
     const originId = toHexId((entry as { originId?: unknown })?.originId);
     const hexId = toHexId((entry as { hexId?: unknown })?.hexId);
     if (originId === null || hexId === null) continue;
-    const clause = `struck first at ${originId} — the attack on ${hexId} never launched`;
-    if (seen.has(clause)) continue;
-    seen.add(clause);
-    clauses.push(clause);
+    const key = `${originId}\u0000${hexId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clauses.push(
+      `struck first at ${payloadHexText(payload, originId)} — the attack on `
+        + `${payloadHexText(payload, hexId)} never launched`,
+    );
   }
   return clauses;
 }
@@ -573,6 +628,7 @@ function rowLabel(
   held: boolean,
   retake: DefenceRetakePlan,
   upgrade: DefenderUpgradeBreakdown | null,
+  hexText: string,
 ): string {
   const outcome = record.outcome === 'held' ? 'HELD' : 'FELL';
   const state = held ? '' : ' · LOST';
@@ -588,7 +644,7 @@ function rowLabel(
     record.effectiveDefenderRating,
   );
   return [
-    `${record.hexId} — ${outcome}${state}`,
+    `${hexText} — ${outcome}${state}`,
     `atk ${record.attackingForce} × AGG ${record.aggression} `
       + `(${record.aggressionMultiplierPercent}%, ${jitter}) `
       + `= ${record.attackStrength} vs bot ${record.defenderRating}`,
@@ -647,7 +703,7 @@ export function buildDefenceReport(
   // line, keeping a quiet tick and a win landing byte-identical.
   const weakened = record?.weakenedHex;
   const weakenedLine = weakened
-    ? `HEX WEAKENED: ${weakened.hexId} AGG ${toCount(
+    ? `HEX WEAKENED: ${payloadHexText(payload, weakened.hexId)} AGG ${toCount(
         weakened.attackTimeAggression,
       )} → ${toCount(weakened.aggression)}`
     : null;
@@ -658,7 +714,7 @@ export function buildDefenceReport(
   // receiver byte-identical.
   const reinforced = record?.reinforcedHex;
   const reinforcedLine = reinforced
-    ? `HEX REINFORCED: ${reinforced.hexId} AGG ${toCount(
+    ? `HEX REINFORCED: ${payloadHexText(payload, reinforced.hexId)} AGG ${toCount(
         reinforced.from,
       )} → ${toCount(reinforced.to)}`
     : null;
@@ -667,7 +723,10 @@ export function buildDefenceReport(
   // cancelled attack is announced rather than silently dropped and no surface
   // re-derives the cancellation. A record with no defusal carries no line,
   // keeping every ordinary report unchanged.
-  const defusalClauses = defusalAnnouncementClauses(record?.defusals);
+  const defusalClauses = defusalAnnouncementClauses(
+    payload,
+    record?.defusals,
+  );
   const defusalLine =
     defusalClauses.length === 0
       ? null
@@ -676,6 +735,7 @@ export function buildDefenceReport(
   const rows: DefenceReportRow[] = attacks.map((attack) => {
     const hex = findHex(payload, attack.hexId);
     const held = hex?.held === true;
+    const hexText = hexCoordinateText(hex, attack.hexId);
     const retake = buildRetakePlan(payload, attack);
     const defenderRating = toCount(attack.defenderRating);
     const appliedSkills = Array.isArray(attack.appliedSkills)
@@ -726,7 +786,7 @@ export function buildDefenceReport(
       source: attack.source === 'pending' ? 'pending' : 'frontier',
       attackerOriginId: attack.attackerOriginId,
       retake,
-      label: rowLabel(attack, held, retake, upgradeBreakdown),
+      label: rowLabel(attack, held, retake, upgradeBreakdown, hexText),
     };
   });
 

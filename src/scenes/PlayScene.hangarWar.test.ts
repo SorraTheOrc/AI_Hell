@@ -881,8 +881,11 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
       expect(record!.weakenedHex!.aggression).toBeLessThan(
         record!.weakenedHex!.attackTimeAggression,
       );
+      const weakenedHex = payload.ring.hexes.find(
+        (hex) => hex.id === targetHexId,
+      )!;
       expect(map!.getWeakenedLine()).toBe(
-        `HEX WEAKENED: ${targetHexId} AGG ${record!.weakenedHex!.attackTimeAggression} → ${record!.weakenedHex!.aggression}`,
+        `HEX WEAKENED: (${weakenedHex.q}, ${weakenedHex.r}) AGG ${record!.weakenedHex!.attackTimeAggression} → ${record!.weakenedHex!.aggression}`,
       );
 
       // The loss is a trade-off, not a one-way weakening: the point the cap
@@ -899,8 +902,11 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
       expect(record!.reinforcedHex).toEqual(expectedReinforced);
       expect(record!.reinforcedHex!.hexId).not.toBe(targetHexId);
       expect(record!.reinforcedHex!.to).toBe(record!.reinforcedHex!.from + 1);
+      const receiverHex = payload.ring.hexes.find(
+        (hex) => hex.id === record!.reinforcedHex!.hexId,
+      )!;
       expect(map!.getReinforcedLine()).toBe(
-        `HEX REINFORCED: ${record!.reinforcedHex!.hexId} AGG ${record!.reinforcedHex!.from} → ${record!.reinforcedHex!.to}`,
+        `HEX REINFORCED: (${receiverHex.q}, ${receiverHex.r}) AGG ${record!.reinforcedHex!.from} → ${record!.reinforcedHex!.to}`,
       );
 
       // The persisted war carries the weakened hex the map shows.

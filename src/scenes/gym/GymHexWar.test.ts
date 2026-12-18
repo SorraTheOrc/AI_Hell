@@ -794,17 +794,17 @@ describe('GymHexWar', () => {
     });
     expect(scene.getTickRecord()).toEqual(direct.record);
     expect(scene.getMapModel()!.weakenedLine).toBe(
-      'HEX WEAKENED: target AGG 1 → 0',
+      'HEX WEAKENED: (1, 0) AGG 1 → 0',
     );
     expect(scene.getDefenceReport().weakenedLine).toBe(
-      'HEX WEAKENED: target AGG 1 → 0',
+      'HEX WEAKENED: (1, 0) AGG 1 → 0',
     );
     // … and the shared renderer draws the copied line in LAST SORTIE.
     expect(
       scene.children.list.some(
         (child) =>
           child instanceof Phaser.GameObjects.Text &&
-          child.text === 'HEX WEAKENED: target AGG 1 → 0',
+          child.text === 'HEX WEAKENED: (1, 0) AGG 1 → 0',
       ),
     ).toBe(true);
 
@@ -826,7 +826,10 @@ describe('GymHexWar', () => {
     expect(reinforced).toBeDefined();
     expect(scene.getTickRecord()).toEqual(direct.record);
 
-    const line = `HEX REINFORCED: ${reinforced!.hexId} AGG ${reinforced!.from} → ${reinforced!.to}`;
+    const receiver = scene
+      .getPayload()
+      .ring.hexes.find((hex) => hex.id === reinforced!.hexId)!;
+    const line = `HEX REINFORCED: (${receiver.q}, ${receiver.r}) AGG ${reinforced!.from} → ${reinforced!.to}`;
     expect(scene.getReinforcedLine()).toBe(line);
     expect(scene.getMapModel()!.reinforcedLine).toBe(line);
     expect(scene.getDefenceReport().reinforcedLine).toBe(line);
@@ -872,7 +875,7 @@ describe('GymHexWar', () => {
       to: 1,
     });
     expect(rendered.getReinforcedLine()).toBe(
-      'HEX REINFORCED: b AGG 0 → 1',
+      'HEX REINFORCED: (1, 0) AGG 0 → 1',
     );
 
     // … and the tick() harness double publishes the same receiver record, so
@@ -2144,7 +2147,9 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
       expect(defusalsOf(record)).toEqual([{ hexId: targetId, originId, force }]);
 
       // … the report announces it …
-      const line = `DEFUSED: struck first at ${originId} — the attack on ${targetId} never launched`;
+      const originHex = payload.ring.hexes.find((hex) => hex.id === originId)!;
+      const targetHex = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+      const line = `DEFUSED: struck first at (${originHex.q}, ${originHex.r}) — the attack on (${targetHex.q}, ${targetHex.r}) never launched`;
       expect(
         (scene.getDefenceReport() as { defusalLine?: string | null })
           .defusalLine,

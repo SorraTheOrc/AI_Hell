@@ -20,6 +20,8 @@ import {
   DEFENCE_REPORT_NO_BATTLE_LINE,
   DEFENCE_REPORT_TITLE,
   buildDefenceReport,
+  formatHexCoordinate,
+  hexCoordinateText,
   retakeTargetHex,
   retakeTargetIsAnswerable,
 } from './defenceReport';
@@ -169,7 +171,7 @@ describe('buildDefenceReport — every number comes from the record', () => {
     const model = buildDefenceReport(makePayload(), makeRecord([attack()]));
     const label = model.rows[0].label;
 
-    expect(label).toContain('hex-held — FELL');
+    expect(label).toContain('(1, 0) — FELL');
     expect(label).toContain('atk 4 × AGG 3');
     expect(label).toContain('145%');
     expect(label).toContain('jitter +6%');
@@ -193,7 +195,7 @@ describe('buildDefenceReport — every number comes from the record', () => {
     const row = model.rows[0];
     expect(row.outcome).toBe('held');
     expect(row.margin).toBe(3);
-    expect(row.label).toContain('hex-held — HELD');
+    expect(row.label).toContain('(1, 0) — HELD');
     expect(row.label).toContain('queued attack');
   });
 
@@ -390,9 +392,9 @@ describe('buildDefenceReport — what it would take to retake the hex', () => {
     // A tie holds, so the requirement is the attack strength itself.
     expect(retake.requiredDefenderRating).toBe(6);
     expect(retake.note).toBe(
-      'strike hex-frontier (AGG 2) to stop the pressure, then hold with a bot rated ≥ 6',
+      'strike (0, 1) (AGG 2) to stop the pressure, then hold with a bot rated ≥ 6',
     );
-    expect(model.rows[0].label).toContain('retake: strike hex-frontier');
+    expect(model.rows[0].label).toContain('retake: strike (0, 1)');
   });
 
   it('describes a standing defence as not needing a retake', () => {
@@ -414,7 +416,7 @@ describe('buildDefenceReport — what it would take to retake the hex', () => {
     );
     expect(model.rows[0].retake.originHexId).toBe('hex-frontier');
     expect(model.rows[0].retake.originAggression).toBe(0);
-    expect(model.rows[0].retake.note).toContain('strike hex-frontier to stop');
+    expect(model.rows[0].retake.note).toContain('strike (0, 1) to stop');
   });
 
   it('points at an unheld neighbour of the attacked hex (the answerability rule)', () => {
@@ -875,7 +877,7 @@ describe('buildDefenceReport — the weakened hex announcement (AH-0MX2J3W6Z001X
       }),
     );
 
-    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 8 → 7');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: (0, 1) AGG 8 → 7');
   });
 
   it('carries no line when the record weakened nothing', () => {
@@ -906,7 +908,7 @@ describe('buildDefenceReport — the weakened hex announcement (AH-0MX2J3W6Z001X
       }),
     );
 
-    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 9 → 8');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: (0, 1) AGG 9 → 8');
   });
 
   it('is independent of the win bonus and the banked income lines', () => {
@@ -925,7 +927,7 @@ describe('buildDefenceReport — the weakened hex announcement (AH-0MX2J3W6Z001X
       winBonusReportOptions(250),
     );
 
-    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-held AGG 3 → 2');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: (1, 0) AGG 3 → 2');
     expect(model.hexIncomeLine).toBe('HEX INCOME BANKED: +180 MINERALS');
     expect(model.winBonusLine).toBe('WIN BONUS BANKED: +250 MINERALS');
   });
@@ -942,7 +944,7 @@ describe('buildDefenceReport — the weakened hex announcement (AH-0MX2J3W6Z001X
       }),
     );
 
-    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 5 → 0');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: (0, 1) AGG 5 → 0');
   });
 });
 
@@ -966,7 +968,7 @@ describe('buildDefenceReport — the reinforced hex announcement (AH-0MXCHFD8W00
     );
 
     expect(model.reinforcedLine).toBe(
-      'HEX REINFORCED: hex-frontier AGG 4 → 5',
+      'HEX REINFORCED: (0, 1) AGG 4 → 5',
     );
   });
 
@@ -994,7 +996,7 @@ describe('buildDefenceReport — the reinforced hex announcement (AH-0MXCHFD8W00
     );
 
     expect(model.reinforcedLine).toBe(
-      'HEX REINFORCED: hex-frontier AGG 8 → 9',
+      'HEX REINFORCED: (0, 1) AGG 8 → 9',
     );
   });
 
@@ -1011,9 +1013,9 @@ describe('buildDefenceReport — the reinforced hex announcement (AH-0MXCHFD8W00
       }),
     );
 
-    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-held AGG 3 → 2');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: (1, 0) AGG 3 → 2');
     expect(model.reinforcedLine).toBe(
-      'HEX REINFORCED: hex-frontier AGG 4 → 5',
+      'HEX REINFORCED: (0, 1) AGG 4 → 5',
     );
   });
 
@@ -1026,7 +1028,7 @@ describe('buildDefenceReport — the reinforced hex announcement (AH-0MXCHFD8W00
     );
 
     expect(model.reinforcedLine).toBe(
-      'HEX REINFORCED: hex-frontier AGG 5 → 0',
+      'HEX REINFORCED: (0, 1) AGG 5 → 0',
     );
   });
 });
@@ -1071,7 +1073,7 @@ describe('buildDefenceReport — the defusal announcement (AH-0MWR34Q6R002JZPP)'
     );
 
     expect(model.defusalLine).toBe(
-      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+      'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
     );
   });
 
@@ -1083,7 +1085,17 @@ describe('buildDefenceReport — the defusal announcement (AH-0MWR34Q6R002JZPP)'
 
   it('names every defusal in one line without duplicating a hex', () => {
     const model = buildDefenceReport(
-      makePayload(),
+      makePayload({
+        ring: {
+          ringIndex: 1,
+          hexes: [
+            hex('hex-held', 1, 0, { held: true }),
+            hex('hex-frontier', 0, 1),
+            hex('hex-held-2', -1, 0),
+            hex('hex-frontier-2', 0, -1),
+          ],
+        },
+      }),
       makeDefusalRecord([
         { hexId: 'hex-held', originId: 'hex-frontier', force: 4 },
         { hexId: 'hex-held-2', originId: 'hex-frontier-2', force: 6 },
@@ -1093,14 +1105,15 @@ describe('buildDefenceReport — the defusal announcement (AH-0MWR34Q6R002JZPP)'
     );
 
     expect(model.defusalLine).toBe(
-      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched · ' +
-        'struck first at hex-frontier-2 — the attack on hex-held-2 never launched',
+      'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched · ' +
+        'struck first at (0, -1) — the attack on (-1, 0) never launched',
     );
   });
 
-  it('builds the line from the record, not from the payload', () => {
-    // The payload's ids are deliberately different from the record's, so a
-    // line re-derived from the ring would fail loudly.
+  it('keeps the record ids when the payload carries no matching hex', () => {
+    // The payload's ids are deliberately different from the record's: the ids
+    // still come from the record, and with no resolvable coordinate the raw
+    // id is the line's fallback rather than a throw.
     const model = buildDefenceReport(
       makePayload({
         ring: {
@@ -1137,6 +1150,166 @@ describe('buildDefenceReport — the defusal announcement (AH-0MWR34Q6R002JZPP)'
       ],
     } as unknown as FrontierTickRecord);
     expect(partial.defusalLine).toBe(
+      'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
+    );
+  });
+});
+
+/**
+ * Coordinate text in the report (AH-0MXNWPP3S007LYLU).
+ *
+ * Every sortie-report line that names a hex shows the axial coordinates
+ * `(q, r)` the map tiles display — the attacked hex's position from the payload
+ * and the retake origin from the record's own attacker-origin coordinates —
+ * instead of the opaque internal id. The report stays total: a hex that cannot
+ * be resolved to a finite coordinate (partial ring or corrupt record) falls
+ * back to the raw id and never throws.
+ */
+describe('buildDefenceReport — hexes named by their (q, r) coordinates (AH-0MXNWPP3S007LYLU)', () => {
+  it('formats coordinates as (q, r) and falls back to the raw id when unusable', () => {
+    expect(formatHexCoordinate(1, 2)).toBe('(1, 2)');
+    expect(formatHexCoordinate(-1, -2)).toBe('(-1, -2)');
+    expect(hexCoordinateText({ q: 1, r: 2 }, 'hex-x')).toBe('(1, 2)');
+    expect(hexCoordinateText({ q: Number.NaN, r: 2 }, 'hex-x')).toBe('hex-x');
+    expect(hexCoordinateText({ q: 1 }, 'hex-x')).toBe('hex-x');
+    expect(hexCoordinateText(null, 'hex-x')).toBe('hex-x');
+    expect(hexCoordinateText(undefined, 'hex-x')).toBe('hex-x');
+  });
+
+  it('renders the attack-row headline with the attacked hex\'s coordinates, not its id', () => {
+    const model = buildDefenceReport(makePayload(), makeRecord([attack()]));
+    const headline = model.rows[0].label.split('\n')[0];
+
+    expect(headline).toBe('(1, 0) — FELL');
+    expect(headline).not.toContain('hex-held');
+    // The row's own id fields stay the stable internal identity.
+    expect(model.rows[0].hexId).toBe('hex-held');
+    expect(model.rows[0].key).toBe('defence:hex-held');
+  });
+
+  it('renders the retake strike origin from the record\'s own attacker-origin coordinates', () => {
+    // The record's coordinates deliberately differ from the payload's position
+    // for the same id: the strike line reads the record's own coordinate.
+    const model = buildDefenceReport(
+      makePayload(),
+      makeRecord([attack({ attackerOrigin: { q: 3, r: -2 } })]),
+    );
+
+    expect(model.rows[0].retake.origin).toEqual({ q: 3, r: -2 });
+    expect(model.rows[0].retake.note).toContain('strike (3, -2)');
+    expect(model.rows[0].retake.note).not.toContain('hex-frontier');
+    expect(model.rows[0].label).toContain('retake: strike (3, -2)');
+  });
+
+  it('renders the weakened, reinforced and defused lines with coordinates', () => {
+    const model = buildDefenceReport(
+      makePayload(),
+      makeRecord([], {
+        weakenedHex: {
+          hexId: 'hex-frontier',
+          attackTimeAggression: 8,
+          aggression: 7,
+        },
+        reinforcedHex: { hexId: 'hex-held', from: 2, to: 3 },
+        defusals: [{ hexId: 'hex-held', originId: 'hex-frontier', force: 4 }],
+      }),
+    );
+
+    expect(model.weakenedLine).toBe('HEX WEAKENED: (0, 1) AGG 8 → 7');
+    expect(model.reinforcedLine).toBe('HEX REINFORCED: (1, 0) AGG 2 → 3');
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
+    );
+  });
+
+  it('falls back to the raw id when a partial ring cannot resolve the hex', () => {
+    // Only the attacked hex remains in the ring: the origin, the weakened hex
+    // and the defused pair cannot be resolved to coordinates, and the report
+    // still renders every line with the raw id rather than throwing.
+    const model = buildDefenceReport(
+      makePayload({
+        ring: {
+          ringIndex: 1,
+          hexes: [hex('hex-held', 1, 0, { held: true })],
+        },
+      }),
+      makeRecord([attack()], {
+        weakenedHex: {
+          hexId: 'hex-frontier',
+          attackTimeAggression: 4,
+          aggression: 3,
+        },
+        reinforcedHex: { hexId: 'hex-frontier', from: 2, to: 3 },
+        defusals: [{ hexId: 'hex-held', originId: 'hex-frontier', force: 4 }],
+      }),
+    );
+
+    expect(model.rows[0].label.split('\n')[0]).toBe('(1, 0) — FELL');
+    // The record's own attacker-origin coordinates still resolve the strike.
+    expect(model.rows[0].retake.note).toContain('strike (0, 1)');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 4 → 3');
+    expect(model.reinforcedLine).toBe('HEX REINFORCED: hex-frontier AGG 2 → 3');
+    expect(model.defusalLine).toBe(
+      'DEFUSED: struck first at hex-frontier — the attack on (1, 0) never launched',
+    );
+  });
+
+  it('falls back to the raw id when the payload position is not a finite coordinate', () => {
+    const model = buildDefenceReport(
+      makePayload({
+        ring: {
+          ringIndex: 1,
+          hexes: [
+            hex('hex-held', Number.NaN, 0, { held: true }),
+            hex('hex-frontier', 0, 1),
+          ],
+        },
+      }),
+      makeRecord([attack()]),
+    );
+
+    expect(model.rows[0].label.split('\n')[0]).toBe('hex-held — FELL');
+  });
+
+  it('falls back to the raw origin id when the record\'s origin coordinate is corrupt', () => {
+    const model = buildDefenceReport(
+      makePayload({
+        ring: {
+          ringIndex: 1,
+          hexes: [
+            hex('hex-held', 1, 0),
+            hex('hex-frontier', Number.NaN, 1),
+          ],
+        },
+      }),
+      makeRecord([
+        attack({
+          attackerOrigin: { q: Number.NaN, r: 1 },
+          attackerOriginId: 'hex-frontier',
+        }),
+      ]),
+    );
+
+    expect(model.rows[0].retake.note).toContain('strike hex-frontier (AGG 0)');
+  });
+
+  it('never throws for a corrupt payload ring', () => {
+    const model = buildDefenceReport(
+      { ...makePayload(), ring: {} as HangarWarPayload['ring'] },
+      makeRecord([attack()], {
+        weakenedHex: {
+          hexId: 'hex-frontier',
+          attackTimeAggression: 4,
+          aggression: 3,
+        },
+        defusals: [{ hexId: 'hex-held', originId: 'hex-frontier', force: 4 }],
+      }),
+    );
+
+    expect(model.rows[0].label.split('\n')[0]).toBe('hex-held — FELL · LOST');
+    expect(model.rows[0].retake.note).toContain('strike (0, 1)');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 4 → 3');
+    expect(model.defusalLine).toBe(
       'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
     );
   });
