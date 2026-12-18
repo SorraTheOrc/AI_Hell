@@ -1750,11 +1750,11 @@ describe('level-0 strength budget (AH-0MVRENEME004FS8T AC1/AC2)', () => {
     // 1 bullet × the live E(13,16) superposition rung (3.25 onsets/beat) —
     // 54.2 %, inside both level-0 ceilings.
     rapid: { output: 13 / 3, sharePercent: (13 / 3 / 8) * 100 },
-    // Already inside the bound (single-hit beam, AH-0MVREBUJ5004HDRQ); the
-    // curve-flattening carve-out halves its cadence to 0.5 onsets/beat, which
-    // is the beam's only output axis (AH-0MVWAVL6R001UI60 /
-    // AH-0MW23FEDK006BRHK) — 25 %.
-    wave_laser: { output: 2 / 3, sharePercent: 25 },
+    // Single-hit beam (AH-0MVREBUJ5004HDRQ) with its cadence as its only
+    // output axis; the long-category mid rhythm register (F5) plays the live
+    // E(4,16) rung (1 onset/beat) — 50 % of the frozen baseline, inside both
+    // level-0 ceilings and the 50 % level-cap ceiling.
+    wave_laser: { output: 4 / 3, sharePercent: 50 },
     // 1 pellet × 0.5 shots/beat × 3 bounce targets — the cadence lever, 50 %.
     ricochet: { output: 2, sharePercent: 50 },
     // (missile + 2 warheads) × 0.25 shots/beat — the cadence lever, 50 %.

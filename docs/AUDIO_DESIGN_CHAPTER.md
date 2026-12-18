@@ -673,6 +673,33 @@ must already be visually legible.
 
 ---
 
+## 9. Weapon category SFX registers (shipped SFX)
+
+The three drawn weapon categories (F5, parent AH-0MXEIDMD40018VSV) each speak
+a distinct **rhythm and SFX register** in the shipped game. The mapping is data
+in `src/data/weapons.csv` (`category`) and `audio/toneforge/manifest.json`
+(per-cue `register`), exposed through `src/utils/weapons.ts`
+(`WEAPON_CATEGORY_REGISTERS`) and applied at playback by the shared
+`playWeaponFireSound` dispatcher in `src/audio/effects.ts`.
+
+| Category | Role | Rhythm register (Euclidean level-0) | SFX register | Instrument feel | Runtime rate trim | Members |
+|---|---|---|---|---|---|---|
+| **rapid** | Weaker, short range, plentiful shots | **High** — densest mean onset density, high subdivision (`E(13,16)` lead voice) | **High** | Hi-hat, cowbell, triangle | ×1.25 | `spread`, `dual`, `rapid`, `options`, `shard_swarm` |
+| **long** | Strong, range-dominant, piercing/targeted | **Mid** — sparse mid-subdivision mean, between rapid and area | **Mid** | Snare drum, toms | ×1.00 | `wave_laser`, `ricochet`, `cluster`, `railgun`, `heavy_slug` |
+| **area** | Low damage over a larger area | **Low** — spaced onsets, lowest mean onset density | **Low** | Bass drum | ×0.80 | `nova`, `mortar`, `arc`, `quake`, `depth_charge` |
+
+The **exempt** weapons (`cannon`, `rear_guard`, `broadside`) carry no category
+register and no rate trim. The register trim is a runtime family trim
+(`WEAPON_REGISTER_PLAYBACK_RATES`) that composes multiplicatively with caller
+volume/rate — it never re-bakes a WAV, so the amplitude-tier and checksum
+guards remain intact. `src/audio/weaponCategoryRegister.test.ts` asserts both
+the `rapid > long > area` cadence ordering invariant and the manifest/trim
+register mapping for every weapon. The category SFX registers were reviewed
+against the rendered cue assets and their recipe pitch content (see the
+listening-review note on F5, AH-0MXF0K6AM006CZ2D).
+
+---
+
 ## Appendix A — Motif Reference Sheet
 
 Compact reference for all production team members. Refer to §2.2 for full motif

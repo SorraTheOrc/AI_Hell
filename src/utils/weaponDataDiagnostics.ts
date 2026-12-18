@@ -16,7 +16,8 @@
  *    `resolveWeaponPattern`. A designer who edits a `subdivisions` cell
  *    expecting to retune firing is editing the wrong surface unless the
  *    divergence is visible. The known deliberate divergences (the `cannon`,
- *    `rapid` and `railgun` superposition rungs) are registered in
+ *    `rapid` and `railgun` superposition rungs, plus the `wave_laser` long
+ *    category register rung) are registered in
  *    {@link DELIBERATE_CADENCE_DIVERGENCES} and stay silent; anything else
  *    warns, and a stale registry entry warns too
  *    (AH-0MW23FEDK006BRHK AC3).
@@ -89,8 +90,10 @@ export function findWeaponCadenceDivergences(): WeaponCadenceDivergence[] {
  * reason recorded beside each weapon (AH-0MW23FEDK006BRHK AC3).
  *
  * After the level-0 trim reached the live ladder every re-timed weapon's
- * `subdivisions` matches the rung the game plays. The three entries below are
- * the conversely *deliberate* superposition rungs: their level-0 ladder
+ * `subdivisions` matches the rung the game plays. The four entries below are
+ * the deliberate divergences: `cannon`/`rapid`/`railgun` keep their
+ * superposition rungs, while `wave_laser` was retuned for the long-category
+ * mid rhythm register (F5, parent AH-0MXEIDMD40018VSV). Their level-0 ladder
  * density is intentionally not the legacy grid value, and every one of them
  * is inside the producer-approved level-0 budget. A divergence outside this
  * registry is an undocumented drift and still warns at dev boot.
@@ -107,6 +110,11 @@ export const DELIBERATE_CADENCE_DIVERGENCES: Readonly<
     'onsets/beat) and still lands at 54 % of its pre-change level-0 output, ' +
     'so rounding it to the nominal 3/beat would flatten its syncopation for ' +
     'no budget gain.',
+  wave_laser:
+    'Long-category mid rhythm (F5): the beam plays E(4,16) (1 onset/beat) ' +
+    'instead of the legacy nominal 0.5/beat, lifting the long family above ' +
+    'the area family while staying at 50 % of its pre-change level-0 ' +
+    'baseline and 50 % of its level-cap ceiling.',
   railgun:
     'Deliberate superposition member: the railgun plays E(2,16) (0.5 ' +
     'onsets/beat, twice the nominal 0.25) and pays for it with a 1 HP ' +

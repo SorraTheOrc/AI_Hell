@@ -782,16 +782,18 @@ export function quantiseEuclidean(
  * nominal `subdivisions` in `src/data/weapons.csv` for every weapon whose
  * cadence was re-timed (`spread`/`dual`/`ricochet`/`options` 2/16,
  * `rear_guard` 4/16, `cluster`/`broadside` 1/16, `arc` 4/16, `shard_swarm`
- * 2/16, `heavy_slug` 1/16). Three weapons deliberately keep an uneven level-0
- * rung and are the documented nominal-vs-live divergences: `cannon` 9/16,
- * `rapid` 13/16 and `railgun` 2/16. `wave_laser` 4/16 agrees with its
- * (corrected) nominal of one shot per beat.
+ * 2/16, `heavy_slug` 1/16). Four weapons deliberately keep a level-0 rung
+ * that differs from the nominal and are the documented nominal-vs-live
+ * divergences: `cannon` 9/16, `rapid` 13/16, `wave_laser` 4/16 and `railgun`
+ * 2/16. `wave_laser` was retuned upward for the long-category mid rhythm
+ * register (F5, parent AH-0MXEIDMD40018VSV): its level 0 sits at 1 onset/beat
+ * and climbs to `E(6,16)`, inside both the level-0 output-trim and level-cap
+ * ceilings.
  *
  * Every rung of a re-timed weapon is scaled with its level 0, so the
  * curve-derived `minLevel` thresholds and the producer-approved strength
  * ceilings (`level1GrowthMultiple` 2.5x, `levelCapShareOfPreChange` 50 %)
- * are unchanged; only the absolute density is halved (or more, where the
- * superposition density exceeded the trimmed nominal).
+ * are unchanged; only the absolute density moved.
  */
 export const CODE_WEAPON_EUCLIDEAN_LADDER_SPECS: Record<
   WeaponId,
@@ -825,13 +827,14 @@ export const CODE_WEAPON_EUCLIDEAN_LADDER_SPECS: Record<
     latticeEuclidean(16, 16),
     latticeEuclidean(8, 8),
   ],
-  // The beam has no projectile lever, so the curve-flattening carve-out
-  // (AH-0MVWAVL6R001UI60) is realised here: 0.5 onsets/beat, matching the
-  // trimmed nominal `subdivisions` in the catalogue CSV.
+  // Long-category mid rhythm (F5): 1 onset/beat at level 0 (the horizon of
+  // the 50 % level-0 output-trim share) rising to E(6,16) = 1.5 onsets/beat
+  // (50 % of the frozen level-cap ceiling). The beam has no projectile lever,
+  // so its cadence is its only output axis.
   wave_laser: [
-    latticeEuclidean(2, 16),
-    latticeEuclidean(3, 16),
     latticeEuclidean(4, 16),
+    latticeEuclidean(5, 16),
+    latticeEuclidean(6, 16),
   ],
   // Phase morph at equal density, then a faster irregular tile.
   ricochet: [

@@ -287,67 +287,67 @@
     ],
     "wave_laser": [
       {
-        "k": 2,
+        "k": 4,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 2,
+        "k": 4,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 2,
+        "k": 5,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 2,
+        "k": 5,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 2,
+        "k": 5,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 3,
+        "k": 6,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 3,
+        "k": 6,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 3,
+        "k": 6,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 3,
+        "k": 6,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 3,
+        "k": 6,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5
       },
       {
-        "k": 3,
+        "k": 6,
         "n": 16,
         "rotation": 0,
         "stepMs": 187.5

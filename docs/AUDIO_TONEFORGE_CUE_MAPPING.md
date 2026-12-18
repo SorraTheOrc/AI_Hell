@@ -478,6 +478,27 @@ Removing these three cues also lets the rewrite delete the `MAJOR_EXPLOSION_*`
 constants, the `majorExplosionVoices` limiter state and the `TankDestruction`
 synthesis branch, shrinking the dead-code surface.
 
+## Weapon category SFX registers (F5, AH-0MXF0K6AM006CZ2D)
+
+Each drawn weapon category owns one **SFX register** declared on its fire cue's
+manifest entry (`audio/toneforge/manifest.json` `register` field, typed by
+`src/audio/cueManifest.ts::CueManifestEntry.register`) and applied as a runtime
+family playback-rate trim on the shared `playWeaponFireSound` dispatcher
+(`src/audio/effects.ts::WEAPON_REGISTER_PLAYBACK_RATES`):
+
+| Category | Register | Fire cues | Runtime rate trim |
+|---|---|---|---|
+| **rapid** | `high` | `playSpreadFireSound`, `playDualFireSound`, `playRapidFireSound`, `playOptionsFireSound`, `playShardSwarmFireSound` | ×1.25 |
+| **long** | `mid` | `playWaveLaserFireSound`, `playRicochetFireSound`, `playClusterFireSound`, `playRailgunFireSound`, `playHeavySlugFireSound` | ×1.00 |
+| **area** | `low` | `playNovaFireSound`, `playMortarFireSound`, `playArcFireSound`, `playQuakeFireSound`, `playDepthChargeFireSound` | ×0.80 |
+
+Exempt weapon cues (`playCannonFireSound`, `playRearGuardFireSound`,
+`playBroadsideFireSound`) carry no `register` field and play untrimmed. The
+trim composes multiplicatively with the existing per-cue volume scales (wave
+laser ×1.5, hold-full metronome ×0.3) and is pinned, together with the
+Euclidean cadence ordering invariant, by
+`src/audio/weaponCategoryRegister.test.ts`.
+
 ## Control API and helpers (not cues — no recipe)
 
 | Export | Disposition in migration |

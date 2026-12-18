@@ -2339,13 +2339,29 @@ Consequences, all deliberate and test-pinned:
   cannon), but its old saturated rung `E(5,16)` scored 55.6 % of the pre-change
   cap once measured live, so the ladder now ends at `E(3,16)`.
 - **Sparse ladders lose rungs.** A 2.2× fire-rate asymptote can carry only
-  whole-`k` steps above a small base: `cluster`, `broadside`, `heavy_slug` and
-  `railgun` keep two rungs, `spread`/`options`/`wave_laser`/`shard_swarm` three.
-- **Three nominal divergences remain, all documented** — `cannon` (2 vs 2.25),
-  `rapid` (3 vs 3.25) and `railgun` (0.25 vs 0.5) — because their level-0
-  superposition rungs are inside the budget. They are registered in
+  whole-`k` steps above a small base: `cluster`/`broadside`/`heavy_slug` and
+  `railgun` keep two rungs, while `spread`/`options`/`shard_swarm` and the
+  retuned `wave_laser` (`E(4,16) → E(5,16) → E(6,16)`) keep three.
+- **Four nominal divergences remain, all documented** — `cannon` (2 vs 2.25),
+  `rapid` (3 vs 3.25), `wave_laser` (0.5 vs 1) and `railgun` (0.25 vs 0.5) —
+  because their level-0 rungs are inside the budget. They are registered in
   `DELIBERATE_CADENCE_DIVERGENCES`, so the dev boot diagnostic is silent for
   the committed data and still warns for any other drift.
+
+### Category register alignment (F5, AH-0MXF0K6AM006CZ2D)
+
+The three drawn categories speak distinct **rhythm and SFX registers**:
+`rapid` = high, `long` = mid, `area` = low. The only cadence retune needed to
+make the level-0 Euclidean densities strictly ordered was the `wave_laser`:
+its beam moved from `E(2,16)` (0.5 onsets/beat) to `E(4,16)` (1 onset/beat),
+climbing `E(4,16) → E(5,16) → E(6,16)`. That lifts the `long` family mean to
+0.50 onsets/beat above the `area` family's 0.45 while staying at 50 % of the
+wave laser's pre-change level-0 baseline and 50 % of its level-cap ceiling
+(see `DELIBERATE_CADENCE_DIVERGENCES`). The resolved means at level 0 are
+`rapid` 1.05, `long` 0.50, `area` 0.45 onsets/beat — pinned by
+`src/audio/weaponCategoryRegister.test.ts`, which also asserts every drawn
+weapon's manifest fire-cue `register` and runtime playback-rate trim
+(`high` ×1.25, `mid` ×1.00, `low` ×0.80, `WEAPON_REGISTER_PLAYBACK_RATES`).
 
 **Machine-verifiable ledger.** The table below is the complete resolved
 ladder — one row per rung, in level order. It is compared row-for-row against
@@ -2372,9 +2388,9 @@ mirrored here fails the suite (and vice versa).
 | `rapid` | 2 | 15 | 16 | 0 | 187.5 | 3.75 | 300 |
 | `rapid` | 3 | 16 | 16 | 0 | 187.5 | 4 | 320 |
 | `rapid` | 4 | 8 | 8 | 0 | 187.5 | 4 | 320 |
-| `wave_laser` | 0 | 2 | 16 | 0 | 187.5 | 0.5 | 40 |
-| `wave_laser` | 5 | 3 | 16 | 0 | 187.5 | 0.75 | 60 |
-| `wave_laser` | 15 | 4 | 16 | 0 | 187.5 | 1 | 80 |
+| `wave_laser` | 0 | 4 | 16 | 0 | 187.5 | 1 | 80 |
+| `wave_laser` | 2 | 5 | 16 | 0 | 187.5 | 1.25 | 100 |
+| `wave_laser` | 5 | 6 | 16 | 0 | 187.5 | 1.5 | 120 |
 | `ricochet` | 0 | 2 | 16 | 0 | 187.5 | 0.5 | 40 |
 | `ricochet` | 1 | 2 | 16 | 1 | 187.5 | 0.5 | 40 |
 | `ricochet` | 5 | 3 | 16 | 0 | 187.5 | 0.75 | 60 |
@@ -2427,9 +2443,11 @@ Notes on individual ladders:
   omitted (the exponential curve approaches the density, never reaches it).
   After the level-0 retime that asymptote is also **absolute**: a weapon whose
   level-0 rung is `E(2,16)` can never climb past `k = 4` (1 onset/beat), which
-  is why `spread`/`options`/`wave_laser`/`shard_swarm` end at `E(4,16)`,
+  is why `spread`/`options`/`shard_swarm` end at `E(4,16)`,
   `dual`/`ricochet` at the same density via a rotation / `E(2,8)` morph, and
   `cluster`/`broadside`/`heavy_slug`/`railgun` stop at `E(2,16)`/`E(3,16)`.
+  `wave_laser` (level-0 base `E(4,16)`, asymptote `E(8,16)`) climbs to
+  `E(6,16)`, the densest rung inside its 50 % level-cap output ceiling.
 - `cannon` walks the documented shape morph
   `E(9,16) → E(10,16) → E(13,16) → E(16,16) → E(8,8)` (levels 0, 1, 4, 9 and
   10). The work item's example ledger starts at `E(8,16)`, but the canonical

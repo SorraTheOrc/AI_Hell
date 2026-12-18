@@ -231,7 +231,8 @@
       "delivery": "baked",
       "seeds": [
         32267
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playRicochetImpactSound",
@@ -247,7 +248,8 @@
       "delivery": "baked",
       "seeds": [
         32269
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playClusterImpactSound",
@@ -263,7 +265,8 @@
       "delivery": "baked",
       "seeds": [
         32271
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playOptionsImpactSound",
@@ -287,7 +290,8 @@
       "delivery": "baked",
       "seeds": [
         32211
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playDualFireSound",
@@ -295,7 +299,8 @@
       "delivery": "baked",
       "seeds": [
         32212
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playDualImpactSound",
@@ -319,7 +324,8 @@
       "delivery": "baked",
       "seeds": [
         32213
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playNovaFireSound",
@@ -327,7 +333,8 @@
       "delivery": "baked",
       "seeds": [
         32214
-      ]
+      ],
+      "register": "low"
     },
     {
       "cue": "playNovaImpactSound",
@@ -343,7 +350,8 @@
       "delivery": "baked",
       "seeds": [
         32297
-      ]
+      ],
+      "register": "low"
     },
     {
       "cue": "playQuakeImpactSound",
@@ -359,7 +367,8 @@
       "delivery": "baked",
       "seeds": [
         32299
-      ]
+      ],
+      "register": "low"
     },
     {
       "cue": "playDepthChargeImpactSound",
@@ -375,7 +384,8 @@
       "delivery": "baked",
       "seeds": [
         32215
-      ]
+      ],
+      "register": "low"
     },
     {
       "cue": "playMortarImpactSound",
@@ -407,7 +417,8 @@
       "delivery": "baked",
       "seeds": [
         32217
-      ]
+      ],
+      "register": "low"
     },
     {
       "cue": "playArcImpactSound",
@@ -423,7 +434,8 @@
       "delivery": "baked",
       "seeds": [
         32277
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playRailgunImpactSound",
@@ -439,7 +451,8 @@
       "delivery": "baked",
       "seeds": [
         32279
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playShardSwarmImpactSound",
@@ -487,7 +500,8 @@
       "delivery": "baked",
       "seeds": [
         32285
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playHeavySlugImpactSound",
@@ -503,7 +517,8 @@
       "delivery": "baked",
       "seeds": [
         32219
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playWaveLaserImpactSound",

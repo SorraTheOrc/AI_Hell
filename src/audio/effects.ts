@@ -32,6 +32,7 @@
 import {
   allSfxAssetUrls,
   cueAssetUrl,
+  cueRegister,
   cueSeeds,
 } from './cueManifest';
 import { cueVoiceLimiter } from './cueVoiceLimiter';
@@ -53,7 +54,10 @@ import {
 import { loadSettings } from '../core/settingsStore';
 import type { BeatClock } from '../utils/beat';
 import type { ThrusterHumProfile } from '../utils/thrusterProfile';
-import type { WeaponId } from '../utils/weapons';
+import type {
+  WeaponCategoryRegister,
+  WeaponId,
+} from '../utils/weapons';
 
 // Re-exported thruster-hum reference constants + test seams (moved to the shim
 // module, kept exported from here so consumers/tests are unchanged).
@@ -1272,21 +1276,94 @@ export function playWaveLaserImpactSound(): void {
 }
 
 /**
+ * Every catalogue weapon's manifest-mapped fire cue, keyed by weapon id (F5,
+ * parent AH-0MXEIDMD40018VSV). This is the single table the shared dispatcher
+ * below and the category-register guard both read, so a weapon's fire cue
+ * cannot drift between dispatch and the register contract.
+ */
+export const WEAPON_FIRE_CUES: Readonly<Record<WeaponId, string>> =
+  Object.freeze({
+    cannon: 'playCannonFireSound',
+    spread: 'playSpreadFireSound',
+    dual: 'playDualFireSound',
+    rapid: 'playRapidFireSound',
+    wave_laser: 'playWaveLaserFireSound',
+    ricochet: 'playRicochetFireSound',
+    cluster: 'playClusterFireSound',
+    options: 'playOptionsFireSound',
+    nova: 'playNovaFireSound',
+    mortar: 'playMortarFireSound',
+    arc: 'playArcFireSound',
+    quake: 'playQuakeFireSound',
+    depth_charge: 'playDepthChargeFireSound',
+    rear_guard: 'playRearGuardFireSound',
+    broadside: 'playBroadsideFireSound',
+    railgun: 'playRailgunFireSound',
+    shard_swarm: 'playShardSwarmFireSound',
+    heavy_slug: 'playHeavySlugFireSound',
+  });
+
+/**
+ * **Weapon category register family trims** (F5, parent
+ * AH-0MXEIDMD40018VSV): the runtime playback-rate shift applied to each drawn
+ * category's fire cues on the shared player-fire dispatcher.
+ *
+ * The register is declared per cue in the ToneForge manifest
+ * (`audio/toneforge/manifest.json` `register` field) and matches the
+ * category's role: `rapid` high (brighter hi-hat / cowbell / triangle),
+ * `long` mid (neutral snare / tom), `area` low (darker bass-drum weight).
+ * Like the sibling volume family trims (`ENEMY_WEAPON_FIRE_VOLUME_SCALE`,
+ * `EXPLOSION_VOLUME_SCALE`) this is a **runtime** trim — the baked WAVs,
+ * checksums and amplitude tiers stay untouched — and it composes
+ * multiplicatively with any caller-supplied `rate`, never replacing it.
+ */
+export const WEAPON_REGISTER_PLAYBACK_RATES: Readonly<
+  Record<WeaponCategoryRegister, number>
+> = Object.freeze({
+  high: 1.25,
+  mid: 1,
+  low: 0.8,
+});
+
+/**
+ * The category SFX register for a weapon id, read from its manifest fire-cue
+ * entry, or `null` for an `exempt` weapon or an id with no baked fire cue.
+ */
+export function weaponFireRegister(
+  weaponId: WeaponId,
+): WeaponCategoryRegister | null {
+  const cue = WEAPON_FIRE_CUES[weaponId];
+  return cue === undefined ? null : cueRegister(cue) ?? null;
+}
+
+/**
+ * The register playback-rate trim for a weapon id (1 for exempt / unknown
+ * ids), composed with any caller `options.rate` on the shared dispatcher.
+ */
+export function weaponFireRegisterPlaybackRate(weaponId: WeaponId): number {
+  const register = weaponFireRegister(weaponId);
+  return register === null ? 1 : WEAPON_REGISTER_PLAYBACK_RATES[register];
+}
+
+/**
  * The per-weapon fire cue for a player weapon id, routed through the one
  * shared player-fire path (AH-0MV55O9R5005W6J0 · AC1/AC2).
  *
- * Every player weapon's fire cue (cannon, spread, dual, rapid, nova,
- * mortar, arc) resolves through this single switch, so live fire
- * (`_playShootCue` in `PlayScene`/gyms) and the reduced-volume hold-full
- * metronome play the **same** cue through the **same** code path — the
- * metronome passes `options.volume` (see `HOLD_FULL_FIRE_VOLUME_SCALE`)
+ * Every player weapon's fire cue resolves through {@link WEAPON_FIRE_CUES},
+ * so live fire (`_playShootCue` in `PlayScene`/gyms) and the reduced-volume
+ * hold-full metronome play the **same** cue through the **same** code path —
+ * the metronome passes `options.volume` (see `HOLD_FULL_FIRE_VOLUME_SCALE`)
  * while live fire relies on the default.
  *
  * The AOE-family cues are intentionally included: they are active player
  * weapons and their metronomic ghosts must sound identical to live fire
  * (AC2 — *every* active player weapon). A weapon id without a baked fire
- * cue (e.g. catalogue-only ids) degrades to a no-op, matching the existing
- * `_playShootCue` switch.
+ * cue (e.g. catalogue-only ids) degrades to a no-op.
+ *
+ * Drawn-category weapons also carry their category register family trim
+ * ({@link WEAPON_REGISTER_PLAYBACK_RATES}): the rate multiplies any caller
+ * `options.rate` so rapid cues sit brighter, long cues neutral and area cues
+ * lower, as declared by the manifest `register` field.
  *
  * @param weaponId - The firing weapon id.
  * @param options - Per-play options (e.g. `{ volume }` for the metronome).
@@ -1299,72 +1376,24 @@ export function playWeaponFireSound(
   weaponId: WeaponId,
   options: SfxPlayOptions = {},
 ): void {
-  switch (weaponId) {
-    case 'cannon':
-      playCue('playCannonFireSound', options);
-      break;
-    case 'spread':
-      playCue('playSpreadFireSound', options);
-      break;
-    case 'dual':
-      playCue('playDualFireSound', options);
-      break;
-    case 'rapid':
-      playCue('playRapidFireSound', options);
-      break;
-    case 'nova':
-      playCue('playNovaFireSound', options);
-      break;
-    case 'mortar':
-      playCue('playMortarFireSound', options);
-      break;
-    case 'arc':
-      playCue('playArcFireSound', options);
-      break;
-    case 'quake':
-      playCue('playQuakeFireSound', options);
-      break;
-    case 'depth_charge':
-      playCue('playDepthChargeFireSound', options);
-      break;
-    case 'wave_laser':
-      // The wave laser carries its own level on top of any caller volume
-      // (AH-0MW10K39E006CG0A); the scales multiply so the hold-full metronome
-      // ghost stays proportionally quieter than live fire.
-      playCue('playWaveLaserFireSound', {
-        ...options,
-        volume: (options.volume ?? 1) * WAVE_LASER_VOLUME_SCALE,
-      });
-      break;
-    case 'ricochet':
-      playCue('playRicochetFireSound', options);
-      break;
-    case 'cluster':
-      playCue('playClusterFireSound', options);
-      break;
-    case 'options':
-      playCue('playOptionsFireSound', options);
-      break;
-    case 'railgun':
-      playCue('playRailgunFireSound', options);
-      break;
-    case 'shard_swarm':
-      playCue('playShardSwarmFireSound', options);
-      break;
-    case 'rear_guard':
-      playCue('playRearGuardFireSound', options);
-      break;
-    case 'broadside':
-      playCue('playBroadsideFireSound', options);
-      break;
-    case 'heavy_slug':
-      playCue('playHeavySlugFireSound', options);
-      break;
-    default:
-      // Catalogue-only weapon ids with no baked fire cue — no-op (matches
-      // the per-weapon `_playShootCue` switch behaviour).
-      break;
-  }
+  const cue = WEAPON_FIRE_CUES[weaponId];
+  if (cue === undefined) return;
+
+  const rate =
+    (options.rate ?? 1) * weaponFireRegisterPlaybackRate(weaponId);
+  // The wave laser carries its own level on top of any caller volume
+  // (AH-0MW10K39E006CG0A); the scales multiply so the hold-full metronome
+  // ghost stays proportionally quieter than live fire.
+  const volume =
+    weaponId === 'wave_laser'
+      ? (options.volume ?? 1) * WAVE_LASER_VOLUME_SCALE
+      : options.volume;
+
+  playCue(cue, {
+    ...options,
+    rate,
+    ...(volume !== undefined ? { volume } : {}),
+  });
 }
 
 // ── Weapon evolution legibility cues (epic AH-0MWL7OWPF003E4TP AC7) ──

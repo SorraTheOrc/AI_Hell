@@ -155,6 +155,30 @@ export const WEAPON_CATEGORY_IDS: readonly WeaponCategory[] = [
   'exempt',
 ];
 
+/**
+ * The SFX (and cadence) register a drawn weapon category speaks in
+ * (F5, parent AH-0MXEIDMD40018VSV).
+ *
+ * - `'high'` — rapid: dense high-subdivision rhythms and bright hi-hat /
+ *   cowbell / triangle fire cues.
+ * - `'mid'` — long: sparse mid-subdivision rhythms and snare / tom fire cues.
+ * - `'low'` — area: spaced onsets and bass-drum fire cues.
+ *
+ * `exempt` weapons (`cannon`, `rear_guard`, `broadside`) are deliberately
+ * outside the three families and carry no category register (`null`).
+ */
+export type WeaponCategoryRegister = 'high' | 'mid' | 'low';
+
+/** The category → register mapping shared by the cadence and SFX guards. */
+export const WEAPON_CATEGORY_REGISTERS: Readonly<
+  Record<WeaponCategory, WeaponCategoryRegister | null>
+> = Object.freeze({
+  rapid: 'high',
+  long: 'mid',
+  area: 'low',
+  exempt: null,
+});
+
 // ── AOE descriptors ─────────────────────────────────────────────────
 
 /**
@@ -2113,6 +2137,16 @@ export const WEAPON_CATEGORY_WEAPONS: Readonly<
  */
 export function weaponCategory(id: WeaponId): WeaponCategory {
   return WEAPON_CATALOGUE[id].category;
+}
+
+/**
+ * The SFX register for a weapon's category, or `null` for an `exempt` weapon.
+ * Read from the runtime catalogue so a CSV category edit is reflected here.
+ */
+export function weaponCategoryRegister(
+  id: WeaponId,
+): WeaponCategoryRegister | null {
+  return WEAPON_CATEGORY_REGISTERS[weaponCategory(id)];
 }
 
 /**
