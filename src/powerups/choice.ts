@@ -40,6 +40,7 @@ import { weaponLevelChangeCopy } from '../utils/weaponLevels';
 import { summarisePowerUpLevelChange, isConsumablePowerUpId, resolveConsumableRechargeTime } from './powerUpLevels';
 import { getDropDescription } from './dropDescriptions';
 import { isWithinSlotPool, resolveSlotState } from './slots';
+import { drawWithCategoryGuarantee } from './categoryDraw';
 
 // ── Pool ────────────────────────────────────────────────────────────
 
@@ -618,32 +619,25 @@ export function buildChoiceCandidates(
  * {@link choiceCandidateWeight}, then removes it so no option can be offered
  * twice. Living here (and only here) keeps the 1.35× owned-upgrade bias in the
  * strategy layer rather than in {@link buildChoiceCandidates} (AC2).
+ *
+ * The draw first consults the shared category policy (F6,
+ * AH-0MXF0K6XG008WR7Z): on 75 % of three-slot hold-full selections it
+ * pre-fills one weapon from each of `rapid` / `long` / `area`, then applies the
+ * same weighting to any remaining slots; the other 25 % (and any draw that
+ * cannot satisfy the guarantee) uses the existing weighted selection
+ * unchanged.
  */
 function drawWeightedWithoutReplacement(
   candidates: readonly ChoiceOption[],
   count: number,
   rng: () => number,
 ): ChoiceOption[] {
-  const remaining = candidates.map((option) => ({
-    option,
-    weight: choiceCandidateWeight(option),
-  }));
-  const picked: ChoiceOption[] = [];
-  const n = Math.max(0, Math.min(Math.floor(count), remaining.length));
-  for (let i = 0; i < n; i++) {
-    const total = remaining.reduce((sum, entry) => sum + entry.weight, 0);
-    let threshold = rng() * total;
-    let index = 0;
-    // Advance past each entry's slice of the [0, total) range; the last entry
-    // is the fallback (guards against rng() returning exactly 1).
-    while (index < remaining.length - 1 && threshold >= remaining[index].weight) {
-      threshold -= remaining[index].weight;
-      index++;
-    }
-    picked.push(remaining[index].option);
-    remaining.splice(index, 1);
-  }
-  return picked;
+  return drawWithCategoryGuarantee(
+    candidates,
+    count,
+    rng,
+    choiceCandidateWeight,
+  );
 }
 
 /**

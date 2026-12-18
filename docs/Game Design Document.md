@@ -1759,7 +1759,7 @@ Alongside power-up drops, destroying a **small `Asteroid`** leaves **two mineral
 - **Asteroid Extra Life drop (AH-0MV6M2M9P0078N4S, default off by AH-0MW10ZVLH005IJRM)**: a fully destroyed **small** asteroid additionally rolls an **Extra Life** with configurable probability `asteroidExtraLifeDropChance` (default **0**), persisted in the game-rules config (`src/core/rules.ts`, schema-optional key — older blobs load the default) and clamped to `[0, 1]`. This roll is **additive** to the generic per-kill drop pool (§4.4 — asteroids stay in the shared weighted pool and may still drop other power-ups/weapons) and to the mineral rule above; large/medium asteroids (which split) never roll it. At the shipped default the roll never fires; the rule and key are retained so a designer can re-enable it. The roll is implemented **once** in the shared helper `src/scenes/core/asteroidKillDrops.ts` (`rollAsteroidExtraLife`) and consumed by `PlayScene`, every asteroid-bearing formation gym (`GymMinerals`, the `GymFodderEnemies` asteroid row) and `GymLevel`, so the game and the gyms drop identically.
 - **Collection**: the pickup/absorption pass (player collects, non-asteroid enemy absorbs, asteroids inert) is implemented **once** in `src/scenes/core/mineralLayer.ts` (`collectMinerals`) and called by `PlayScene` and `GymFormationScene`, so the two scenes can no longer run divergent collection loops. Between waves/levels and at boss entry `PlayScene` keeps running the shared scoop (`_applyMineralScoop`) and collection passes through the ~1.5 s transition pause, and bypasses the phase gate for that non-combat breather only, so an automatic defensive phase activation at wave-clear does not cost the player minerals already earned; normal wave play keeps the Q7 gate unchanged (AH-0MUX96GJF006CAZP). Every **player** pickup also plays the quiet baked pickup chime (`playMineralCollectChimeSound()`, `aihell-mineral-chime`, seed 32292) through the one shared `CombatCoreScene.noteMineralCollected()` dispatch, and its pitch is **fill-based**: the dispatch reads the collecting scene's **post-credit** hold state and maps it through the pure `mineralChimeStepForFill(store, capacity)` rule in `src/audio/mineralChime.ts`, quantised onto the A-minor ladder `MINERAL_CHIME_SEMITONES = [0, 2, 3, 5, 7, 8, 10]` (capped at one octave). The **first mineral** of every hold always sounds the base note and a **full hold** always sounds the top note, so the chime reports how full the hull is rather than pickup tempo; the mapping never falls as the hold fills, and a red deposit (`MINERAL_DEPOSIT_VALUE` 10) jumps the equivalent number of steps in one pickup. The behaviour is gated by the persisted `hullFillMineralChime` flag, which **defaults to ON**. **With `hullFillMineralChime` OFF** the legacy streak ladder is restored — one scale degree per pickup, capped at one octave, reset to base after `MINERAL_CHIME_RESET_GAP_MS` (1500 ms, 1.5 s) of **game time** without a pickup. Enemy absorption never calls the dispatch (silent), and the cue is deliberately not the Mystery UFO `aihell-mineral-tinkle` spill cue.
 - **Ship's hold**: collected minerals fill a run-scoped hold modelled by the shared **`MineralHold`** (`src/core/mineralHold.ts`). The **first** hold fills at **5** minerals (configurable) and each hold-full resolution **doubles** the next requirement — `capacity(n) = firstHoldCapacity × growthMultiplier^(n−1)` → **5, 10, 20, 40, …** — so early power-ups are earned quickly while later ones ramp up (growth is multiplicative, and unbounded by default). Pick-up amount defaults to **1**. `GameState` (game) and `GymFormationScene` (every formation gym) both hold this one model, so the gym adopts the game's **overflow-carry** semantics (resolving the hold restores `collected − capacity`, clamped to the new capacity, never 0 — the gym previously reset to 0) and the same progression. **On Continue** the checkpoint's hold capacity is restored **first** and the saved mineral count is then clamped into `[0, capacity]` with any recorded overflow cleared (`MineralHold.restore` via `GameState.restoreHold`, applied by `PlayScene._restoreCheckpoint()`), so a resumed hold is **never over-capacity**, the HUD bar never exceeds 100%, and the next hold-full choice arrives only once the **restored** hold has actually been filled — the saved surplus is never carried into the next hold. A legacy checkpoint that predates the persisted capacity resumes at the first-hold capacity (its over-capacity minerals are still clamped). The hold is shown on the HUD as a bar that fills proportionally to the **current** capacity (`src/ui/HUD.ts`), resets to the first-hold capacity on `GameState.startGame()`, and is never written to the leaderboard.
-- **Hold full → power-up choice**: when the hold reaches capacity the game **pauses at the SceneManager level** and a modal overlay (`src/scenes/MineralChoiceScene.ts`) offers **three distinct** power-up options. The overlay knows nothing about its launcher: its only selection contract is an optional `onSelect(index, option)` callback, supplied by `PlayScene` and by every gym. The options come from a **pluggable strategy** (`src/powerups/choice.ts`); the default draws at **weighted random** without replacement from the full drop pool (**every power-up and every weapon drop — the whole catalogue minus the `reset` utility and every field-pickup-only kind**, i.e. minus **Extra Life**; below the six-slot cap — see the six-slot gate below) and degrades gracefully when the pool has fewer than three entries, and the launcher always passes the exact options it will apply. Owned `weapon-level`/`power-up-level` offers carry a **1.35×** weight named `OWNED_UPGRADE_BONUS_WEIGHT`, while unowned base entries keep **1.0×**, so an owned upgrade is **35% more likely** to be drawn than an unowned item of the same pool size (AH-0MUY47W62005FF74; retuned 1.1×→1.25× and then 1.25×→1.35× by AH-0MVCFB00Y004AQ2Z); the weighting lives in the strategy layer only, never in `buildChoiceCandidates`, so the game and every gym share one implementation. When the player already owns weapons or power-ups, the pool is **extended with a permanent level-up offer for each** (`kind: 'weapon-level'` / `'power-up-level'`, e.g. "Spread Shot Lv.3") and the item's **base-pool entry is suppressed**, so each owned item is offered **exactly once** — as its correctly-labelled level-up — instead of as both a base and a levelled offer (AH-0MUVRACE9001WVT2, parents AH-0MUPMPCB2009J54J and AH-0MUV5CLVO002ZHS9); the offer label always names the level it grants. A permanently-owned **consumable** (Shield, Thorn Field, Phase Shift, Teleport, Force Field, Mystery UFO) is offered instead as a **charge grant** (`kind: 'power-up-charge'`, e.g. "Shield Charge"): a consumable never levels up — the reward adds **one charge** to its regenerating pool (or, for a single-use kind, readies its one activation), never a level — and the offer copy names the one-event effect and the level-derived regeneration interval, so the option is legible without opening the codex; it keeps the same 1.35× owned weight as a level-up. The chosen option is applied through the same shared `applyMineralChoiceReward` → `grantPermanentPowerUp` path a level-up uses, so a checkpoint resume replays the charge state without double-counting (AH-0MVUXH35J002WSAB). **Ownership and the offered level derive from the permanent level only** (AH-0MUX802450085VZZ): a kind held only from the field (not permanently owned) is not owned for the choice, so it is still offered as a **★ New** base entry and never as a level-up — the choice never prices a temporary level that would vanish on expiry (field-pickup-only kinds such as Extra Life are excluded from the pool entirely, above). Each option in the overlay additionally shows:
+- **Hold full → power-up choice**: when the hold reaches capacity the game **pauses at the SceneManager level** and a modal overlay (`src/scenes/MineralChoiceScene.ts`) offers **three distinct** power-up options. The overlay knows nothing about its launcher: its only selection contract is an optional `onSelect(index, option)` callback, supplied by `PlayScene` and by every gym. The options come from a **pluggable strategy** (`src/powerups/choice.ts`); the default draws at **weighted random** without replacement from the full drop pool (**every power-up and every weapon drop — the whole catalogue minus the `reset` utility and every field-pickup-only kind**, i.e. minus **Extra Life**; below the six-slot cap — see the six-slot gate below) and degrades gracefully when the pool has fewer than three entries, and the launcher always passes the exact options it will apply. Owned `weapon-level`/`power-up-level` offers carry a **1.35×** weight named `OWNED_UPGRADE_BONUS_WEIGHT`, while unowned base entries keep **1.0×**, so an owned upgrade is **35% more likely** to be drawn than an unowned item of the same pool size (AH-0MUY47W62005FF74; retuned 1.1×→1.25× and then 1.25×→1.35× by AH-0MVCFB00Y004AQ2Z); the weighting lives in the strategy layer only, never in `buildChoiceCandidates`, so the game and every gym share one implementation. On **75 %** of three-option hold-full selections the shared category policy (`src/powerups/categoryDraw.ts`) pre-fills **one weapon from each** of `rapid` / `long` / `area` — reading the candidate list the same gate produces and weighting each pick with the same 1.35× owned-upgrade bias, with `exempt` weapons (`cannon`, `rear_guard`, `broadside`) never drawn as a guaranteed slot — and fills any remaining slots with the same weighted draw; the other **25 %** (and any selection where a category has no eligible candidate) uses the unchanged weighted selection. Field drops keep today's weighting (F6, AH-0MXF0K6XG008WR7Z). When the player already owns weapons or power-ups, the pool is **extended with a permanent level-up offer for each** (`kind: 'weapon-level'` / `'power-up-level'`, e.g. "Spread Shot Lv.3") and the item's **base-pool entry is suppressed**, so each owned item is offered **exactly once** — as its correctly-labelled level-up — instead of as both a base and a levelled offer (AH-0MUVRACE9001WVT2, parents AH-0MUPMPCB2009J54J and AH-0MUV5CLVO002ZHS9); the offer label always names the level it grants. A permanently-owned **consumable** (Shield, Thorn Field, Phase Shift, Teleport, Force Field, Mystery UFO) is offered instead as a **charge grant** (`kind: 'power-up-charge'`, e.g. "Shield Charge"): a consumable never levels up — the reward adds **one charge** to its regenerating pool (or, for a single-use kind, readies its one activation), never a level — and the offer copy names the one-event effect and the level-derived regeneration interval, so the option is legible without opening the codex; it keeps the same 1.35× owned weight as a level-up. The chosen option is applied through the same shared `applyMineralChoiceReward` → `grantPermanentPowerUp` path a level-up uses, so a checkpoint resume replays the charge state without double-counting (AH-0MVUXH35J002WSAB). **Ownership and the offered level derive from the permanent level only** (AH-0MUX802450085VZZ): a kind held only from the field (not permanently owned) is not owned for the choice, so it is still offered as a **★ New** base entry and never as a level-up — the choice never prices a temporary level that would vanish on expiry (field-pickup-only kinds such as Extra Life are excluded from the pool entirely, above). Each option in the overlay additionally shows:
   - A **description** of what the item actually does, rendered in a **two-line description area** beneath the option name and resolved from the shared catalogue `description` via `getHelpDescription` (`src/utils/gymHelp.ts`) — the same copy the gym help overlay shows, so the overlay and the help cannot drift (AH-0MV2N2591007UGPD). The area word-wraps the copy onto up to **two lines** so even the longest catalogue entries (Teleport, 210 characters) stay inside the 960-pixel playfield, and copy needing more than two lines is ellipsised (AH-0MVBLBSG3002WHBI). The change summary sits beneath it, so every option is a **three-part block** (name → two-line description area → change-summary detail line). The catalogue wording is **level-neutral**, accurate for both a timed field pickup and a permanent hold-full reward (hard-coded temporary-duration clauses such as "for 10 s" were removed, while the per-level deltas stay in the change summary).
   - A **change summary** (e.g. "+1 Projectiles, +15% Bullet size") beneath the name for weapon-level offers, derived from the shared level maths in `weaponLevels.ts`; power-up-level offers derive theirs from the shared power-up resolver in `powerUpLevels.ts` (AH-0MUU1GOAU007RFVR, AH-0MUU2QJE2007JNR6). Only variables that actually change are listed.
   - A **★ New** badge (orange) for weapons **and power-ups** the player does not yet own, distinguishing them from upgrade offers (AH-0MUU1GOAU007RFVR, AH-0MUU2QJE2007JNR6). Ownership is only known when the launcher supplies `ChoiceContext.powerUpLevels`; when it is omitted, no badge is shown (backward compatible). The badge is an **emphasised marker leading the title line** (AH-0MVCFH6I4000AWRI): reading order is **`★ New` → `1.` → item name**, so a brand-new offer cannot be mistaken for an upgrade to something the player already owns. It is a separate text object anchored to the left of the unchanged centred number-and-name label (so option labels and centring are untouched), rendered **bold and larger than the detail text** with a light outline and a warm text-shadow glow, and it **pulses continuously** while the overlay is open (a bounded yoyo over scale 1.0→1.08 and alpha 1.0→0.75, ~700 ms cycle) whose glow brightens and dims in step. The motion is mild enough to stay inside the 84 px row pitch, does not delay or block selection, the 3-2-1 countdown or the ghost-fire metronome, and there is no separate reduce-motion setting. The detail line beneath the description now carries the **change summary only** — the marker is never duplicated there (this revises AH-0MUU1GOAU007RFVR · AC4, which had placed it on a second, smaller detail line). The pulse tween is stopped and the marker destroyed when the choice screen is torn down for the countdown (AH-0MV722WJS0075UTZ) and on scene shutdown, so no orphaned tween survives.
@@ -2510,6 +2510,7 @@ src/
 │   │                      with a one-line `description` per entry (gym help source of truth)
 │   ├── choice.ts        — Pluggable hold-full choice strategy (default: 3 distinct weighted-random
 │   │                      picks from every power-up and weapon drop except Reset; owned upgrades 1.35×; graceful degradation)
+│   ├── categoryDraw.ts  — Shared hold-full 75 % one-from-each-category guarantee (rapid/long/area, 25 % legacy; exempt excluded; injectable RNG)
 │   ├── effects.ts       — Active-effects registry (timers, lives, speed, magnet, scoop, shield absorb, Phase Shift single-use auto-trigger readiness + LevelStore-backed recharge clock, Teleport readiness)
 │   ├── powerUpLevels.ts — Run-scoped level model + the single-use Phase Shift activation and Teleport warp readiness timers + per-charge recharging pools (Shield, Thorn Field, Force Field, Mystery UFO) and the recharge clock (tickRecharge)
 │   ├── mineralScoop.ts  — Shared Mineral Scoop mineral attraction helper (applyMineralScoop: in-range
@@ -4598,10 +4599,10 @@ Measured baseline (seeds 1–3, competent bot; artifact
 
 | Ring | Line | Total mean (min–max) | Losses | Budget |
 |---|---|---|---|---|
-| 1 (6 hexes) | grind | **29.6 min** (24.8–33.0) | 3.3 | 30–90 · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | **26.8 min** (26.3–27.4) | 3.0 | 30–90 · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | **11.8 min** (11.0–12.7) | 1.0 | ring not secured |
-| 2 (12 hexes) | grind | **55.5 min** (54.2–56.3) | 6.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
-| 2 (12 hexes) | rush | **25.5 min** (23.5–29.4) | 1.0 | ring not secured |
+| 2 (12 hexes) | grind | **57.9 min** (55.1–62.3) | 6.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | rush | **25.1 min** (23.5–28.2) | 1.0 | ring not secured |
 
 The per-hex budget **5–15 minutes per deployment** (AH-0MWHU5AV800969NA)
 derives each ring's window from its hex count — ring 1, six hexes → **30–90 min**;
@@ -4615,16 +4616,17 @@ are captured and the firing tail is lost. The arena now also models the shipped
 game's **kill-drop mineral economy** (AH-0MWT5CRJ600382MS: every wreck pays
 salvage through the shared rule instead of the old fixed 18-point field), which
 shortens the firing tail, and hostile mineral **absorption** (AH-0MWT5CSF8003CFQF)
-re-drops the swallowed count, lifting both grind lines. Ring 1 grind **29.6 min**
-against its derived 30–90 window reads **`within-tolerance`** (0.4 min under the
-window floor, inside the 24-minute tolerance floor), and ring 2 grind **55.5
-min** against 60–180 reads **`within-tolerance`** (4.5 min under the window
+re-drops the swallowed count, lifting both grind lines. Ring 1 grind **26.8 min**
+against its derived 30–90 window reads **`within-tolerance`** (3.2 min under the
+window floor, inside the 24-minute tolerance floor), and ring 2 grind **57.9
+min** against 60–180 reads **`within-tolerance`** (2.1 min under the window
 floor, inside its 12-minute tolerance) — verdicts computed by the harness from
 the producer's per-hex budget, never a re-word of the old window. The pair was
-re-measured when the area weapons Quake and Depth Charge joined the drop pool
-(F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD) and the
-opportunistic-collection change moved the competent bot's default decisions
-(AH-0MWXMI93200916Z7). Each
+re-measured after the F6 one-per-category hold-full guarantee landed
+(AH-0MXF0K6XG008WR7Z), following the area weapons Quake and Depth Charge
+joining the drop pool (F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD) and
+the opportunistic-collection change that moved the competent bot's default
+decisions (AH-0MWXMI93200916Z7). Each
 ruling is recorded with
 its measured figure and re-ruled by its linked rebalancing item
 (**AH-0MWFDQ9EY004NO4X** ring 1, **AH-0MWFDQCFV007BZE5** ring 2). The headless
@@ -4656,11 +4658,11 @@ and ~0.11 (ring 2, 1.33 of 12). The after-figures below are **measured**.
 | Ring · line | Captures | Deposit per deployment (minerals / cores) | At the mini-boss checkpoint (per captured) | Mineral-eq per deployment |
 |---|---|---|---|---|
 | 1 grind (before) | 1.33 of 6 (22.2 %) | 4.0 / 0.22* | 18.0 / 1* | 26.2 |
-| 1 grind (after) | 9 of 18 (50.0 %) | **55.9 / 0.5** | **111.8 / 1.0** | **105.9** |
+| 1 grind (after) | 9 of 18 (50.0 %) | **57.9 / 0.5** | **115.8 / 1.0** | **107.9** |
 | 1 rush (before) | 0 of 1 | 0 / 0 | — | 0 |
 | 1 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 | 2 grind (before) | 1.33 of 12 (11.1 %) | 1.86 / 0.11* | 16.75 / 1* | 13.0 |
-| 2 grind (after) | 18 of 36 (50.0 %) | **63.8 / 0.5** | **127.6 / 1.0** | **113.8** |
+| 2 grind (after) | 19 of 36 (52.8 %) | **82.6 / 0.5** | **156.6 / 1.0** | **135.4** |
 | 2 rush (before) | 0.33 of 1 | 6.0 / 0.33* | 18.0 / 1* | 39.3 |
 | 2 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 
@@ -4671,17 +4673,18 @@ only — the unlock tree spends **both** currencies.
 The **verdict**: capture rate still beats the campaign slice (ring-1 grind
 22.2 % → 50.0 %; ring-2 grind 11.1 % → 50.0 %), so per-deployment **cores** rose.
 Per-deployment **minerals** rose far past the pre-pass-through 9.0 / 6.0 target
-(ring 1 55.9, ring 2 63.8; re-measured when the area weapons Quake and Depth
-Charge joined the drop pool, F3 AH-0MXF0K0ND0049VAG / F4 AH-0MXF0K194003R5CD, and
-when the opportunistic-collection change moved the competent bot's default
+(ring 1 57.9, ring 2 82.6; re-measured after the F6 one-per-category hold-full
+guarantee, AH-0MXF0K6XG008WR7Z, following the area weapons Quake and Depth
+Charge joining the drop pool, F3 AH-0MXF0K0ND0049VAG / F4 AH-0MXF0K194003R5CD, and
+the opportunistic-collection change that moved the competent bot's default
 decisions, AH-0MWXMI93200916Z7): the headless
 arena now models the
 **game-faithful kill-drop economy** (AH-0MWT5CRJ600382MS — no seeded mineral
 field in real-supply mode; every wreck pays salvage through the shared
 `src/core/mineralPayout.ts` rule) **and hostile mineral absorption**
 (AH-0MWT5CSF8003CFQF — a live non-asteroid hostile swallows the minerals it
-overlaps and the wreck re-drops that count), so a captured sortie banks **111.8
-(ring 1) / 127.6 (ring 2)** minerals at its mini-boss checkpoint instead of
+overlaps and the wreck re-drops that count), so a captured sortie banks **115.8
+(ring 1) / 156.6 (ring 2)** minerals at its mini-boss checkpoint instead of
 11.7 / 6.1 on the old fixed field. The audit follow-up's pass-through collection
 (AH-0MWJ1680Z001QYV2) and the ring's capture-progress aggression ramp
 (AH-0MWFDQ9EY004NO4X) still shape how much of that field the bot sweeps up, but
@@ -4691,7 +4694,7 @@ the supply is no longer a harness artefact.
 command over **twelve** seeds — four times the committed evidence set
 (`npm run ring-timing -- --one-level --seeds 12 --json`) — measures ring-1
 grind at **62.2** and ring-2 grind at **65.2** minerals per deployment, against
-55.9 / 63.8 on seeds 1–3: the wider set confirms the result (re-measured after
+the then-committed 55.9 / 63.8 on seeds 1–3: the wider set confirmed the result (re-measured after
 the opportunistic-collection change, AH-0MWXMI93200916Z7) and is the reason the
 figures are read as a range rather than a point — the per-seed spread stays wide,
 especially on ring 2. Capture rate is the stable half of the comparison — ring 1
@@ -4707,8 +4710,8 @@ answered on the **supply** side: the gap closed when the arena modelled the
 game's kill-drop economy and hostile absorption, not through collection routing
 or capture rate. The measured **ceiling** is therefore not a collection or
 capture shortfall: the bot captures half its deployments on both rings, and
-the minerals it banks per captured sortie (111.8 / 127.6 on seeds 1–3, 124.4 /
-125.3 on the wider set) are what the field supplies. No economy-side change
+the minerals it banks per captured sortie (115.8 / 156.6 on seeds 1–3; the
+earlier wider-set measurement read 124.4 / 125.3) are what the field supplies. No economy-side change
 (spawn/drop rate or capture rate) is made here — nothing in the measurement
 indicates a collection-side shortfall to correct. The remaining question, how
 much of the available field the bot's routing actually sweeps up, was reviewed
@@ -4744,7 +4747,7 @@ The unlock pace therefore
 | Depth Charge `depth_charge` (255 / 2) — the second new area weapon (F4, AH-0MXF0K194003R5CD) | — | **5** | 4 |
 | Rear Guard `rear_guard` (130 / 1) | — | **3** | 3 |
 | Broadside `broadside` (210 / 2) | — | **4** | 4 |
-| Railgun `railgun` (230 / 2) | — | **5** | 4 |
+| Railgun `railgun` (230 / 2) | — | **4** | 4 |
 | Shard Swarm `shard_swarm` (140 / 1) | — | **3** | 3 |
 | Heavy Slug `heavy_slug` (150 / 2) | — | **4** | 4 |
 | Chain Ricochet `chain_ricochet` (260 / 3) — evolution unlock, AH-0MX4WTJVP009TPT5 | — | **6** | 6 |
@@ -4817,10 +4820,10 @@ pinned separately.
 Two lines are measured, and both are viable:
 
 - **Grind** — every hex weakest-aggression-first, the weapon hex last, ring
-  secured: **29.6 min** for ring 1 and **55.5 min** for ring 2, banking salvage
+  secured: **26.8 min** for ring 1 and **57.9 min** for ring 2, banking salvage
   and ending with a held ring.
 - **Rush** — the weapon hex first, then straight into the next ring: **11.8 min**
-  and **25.5 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈3.5 / 7.7
+  and **25.1 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈3.5 / 7.7
 expected retakes and forfeiting the salvage of any failed attempt.
 
 **Neither line dominates**: the rush is faster but riskier and ends with an

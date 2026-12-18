@@ -391,9 +391,10 @@ wall clock): `src/ai/eval/arenaMineralEconomy.test.ts`. Reproduce it with
   **Measured:** a hostile-free real-supply run introduces **0** minerals (the
   old fixed 18-point reservoir and its 150-tick top-up are gone), while the
   shipped five-wave sortie supplies minerals from its wrecks (and from the
-  absorbed counts those wrecks re-drop) — **121** minerals for ring 1's
-  48-wreck sortie (seed 1) and **193** for ring 2's 64-wreck sortie plus its
-  respawning asteroid stand-ins (seed 2).
+  absorbed counts those wrecks re-drop) — **110** minerals for ring 1's
+  48-wreck sortie (seed 1) and **176** for ring 2's 64-wreck sortie plus its
+  respawning asteroid stand-ins (seed 2; re-measured after the F6 category
+  guarantee, AH-0MXF0K6XG008WR7Z).
 - **Absorption (modelled, AH-0MWT5CSF8003CFQF).** A live non-asteroid hostile
   that overlaps a mineral **swallows** it before any wreck pays out, and the
   mineral's worth is tallied on that hostile's `collected` count — the game's
@@ -1455,10 +1456,11 @@ balance report.
   **27.80 min** (26.45–29.03) for ring 1 grind and **60.33 min** (52.92–69.72)
   for ring 2 grind. The opportunistic-collection change then moved the
   competent bot's default decisions (AH-0MWXMI93200916Z7) and the pair
-  re-measured to **29.62 min** (24.83–32.96) and **55.55 min** (54.18–56.26)
-  after the area weapons Quake and Depth Charge joined the drop pool (F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD).
-  Both rings now sit **within-tolerance** of their windows (ring 1 0.4 min below
-  its 30-minute floor and above its 24-minute tolerance floor; ring 2 4.5 min
+  re-measured to **26.79 min** (26.33–27.41) and **57.90 min** (55.14–62.26)
+  after the F6 one-per-category hold-full guarantee landed (AH-0MXF0K6XG008WR7Z),
+  following the area weapons Quake and Depth Charge joining the drop pool (F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD).
+  Both rings now sit **within-tolerance** of their windows (ring 1 3.2 min below
+  its 30-minute floor and above its 24-minute tolerance floor; ring 2 2.1 min
   below its 60-minute floor, inside
   its 12-minute tolerance); the windows, tolerances and per-hex budget are
   untouched — see *Mineral supply: the modelled kill-drop economy* above and
@@ -1472,9 +1474,9 @@ balance report.
   point), and the charge spends force-field hits exactly as hull hits (a
   resisted loadout needs twice the connected shots to strip a barrier). Ring
   timing re-measured through `npm run ring-timing` after the widening (seeds
-  1–3, the committed evidence set): ring 1 grind **29.62 min**
-  (24.83–32.96, `within-tolerance`) and ring 2 grind **55.55 min**
-  (54.18–56.26, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
+  1–3, the committed evidence set): ring 1 grind **26.79 min**
+  (26.33–27.41, `within-tolerance`) and ring 2 grind **57.90 min**
+  (55.14–62.26, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
   reproducing byte-identically before and after. **Fidelity note:** the
   headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
   to a hostile's `health` (barrier first) and models **no** hex matchup

@@ -41,7 +41,12 @@ import {
 } from '../choiceReward';
 import { buildLevelUpOption, buildOwnedLevelUpOptions } from '../choice';
 import { getHelpDescription } from '../../utils/gymHelp';
-import { WEAPON_CATALOGUE } from '../../utils/weapons';
+import {
+  WEAPON_CATALOGUE,
+  weaponCategory,
+  type WeaponId,
+} from '../../utils/weapons';
+import { CATEGORY_GUARANTEE_RATE } from '../categoryDraw';
 import {
   CONSUMABLE_POWER_UP_IDS,
   POWER_UP_CATALOGUE,
@@ -708,6 +713,33 @@ describe('power-up choice strategy', () => {
       for (const count of counts.values()) {
         expect(Math.abs(count / 10_000 - 1 / 3)).toBeLessThan(0.03);
       }
+    });
+  });
+
+  describe('75 % one-per-category guarantee (F6, AH-0MXF0K6XG008WR7Z)', () => {
+    it('wires the shared category guarantee into the shipped strategy', () => {
+      expect(CATEGORY_GUARANTEE_RATE).toBe(0.75);
+      const options = randomChoiceStrategy.choose(3, () => 0, {
+        weaponLevels: [],
+        powerUpLevels: [],
+      });
+      expect(options).toHaveLength(3);
+      expect(
+        options
+          .map((o) => weaponCategory(o.id as WeaponId))
+          .sort(),
+      ).toEqual(['area', 'long', 'rapid']);
+    });
+
+    it('keeps the legacy weighted draw on a 0.75+ roll', () => {
+      const context = { weaponLevels: [], powerUpLevels: [] };
+      const candidates = buildChoiceCandidates(CHOICE_POOL, context);
+      let call = 0;
+      const rng = () => (call++ === 0 ? 0.75 : 0);
+      const options = randomChoiceStrategy.choose(3, rng, context);
+      expect(options.map((o) => o.id)).toEqual(
+        candidates.slice(0, 3).map((o) => o.id),
+      );
     });
   });
 
