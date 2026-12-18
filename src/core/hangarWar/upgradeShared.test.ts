@@ -72,7 +72,6 @@ import type {
   HangarState,
   HexDefender,
 } from './types';
-// @ts-expect-error — red-first: `upgradeShared.ts` lands in F2 (AH-0MXNVN0WD009T8GZ); remove this directive then.
 import { applyUpgrade, evaluateUpgrade, nextLevelPrice, upgradePrice, type UpgradeEligibility, type UpgradePriceSource, type UpgradeRefusalReason, type UpgradeSnapshotAdapter, type UpgradeWallet } from './upgradeShared';
 
 // ── Fixtures and shared test parameters ──────────────────────────────────
