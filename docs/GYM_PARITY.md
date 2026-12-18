@@ -1215,6 +1215,21 @@ weighting), `src/scenes/core/choicePool.parity.test.ts` (shared policy import
 boundary) and `src/scenes/core/CombatScene.equivalence.test.ts` (no per-scene
 copy).
 
+## Full-suite validation & parity sign-off (F8, AH-0MXF0LT4P0070QIJ)
+
+The F8 validation gate for parent AH-0MXEIDMD40018VSV was signed off on
+2026-12-18 against `dev` at `7d7a91e83` (F7 documentation update, the last
+epic child). The full project suite was run fresh through the test skill
+(`run_tests.py --scope full --no-cache`): **634 test files, 14,643 tests,
+all passing, zero failures and zero skips** (720 s wall time). This includes
+every parity and balance guard listed above — `CombatScene.equivalence.test.ts`
+and `choicePool.parity.test.ts` (duplicate-body/parity guards on the shared
+category and choice code), `weaponCategoryBalance.test.ts`,
+`categoryDraw.test.ts` and `weaponCategoryRegister.test.ts` (category counts,
+75 % guarantee and rhythm/SFX register), plus the existing balance guards
+(output trim, amplitude tiers and the on-grid invariant). Gym↔game parity
+holds across the epic's changes; no divergence was introduced or retained.
+
 ## Maintenance contract
 
 - A row's **verdict** must be exactly one of `parity`,
