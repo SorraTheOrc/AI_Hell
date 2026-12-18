@@ -244,6 +244,23 @@
       }
     },
     {
+      "target": "GymLooper",
+      "playMs": 1500,
+      "captureMs": 5000,
+      "label": "Gym family \u2014 looping figure-eight flyer on the shared loop path",
+      "setup": {
+        "player": {
+          "weapons": [
+            "spread",
+            "dual"
+          ],
+          "timedWeapons": []
+        },
+        "powerUps": {},
+        "seed": 8097
+      }
+    },
+    {
       "target": "GymMinerals",
       "playMs": 1500,
       "captureMs": 5000,

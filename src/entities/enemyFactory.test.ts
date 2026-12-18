@@ -17,6 +17,7 @@ import { BaseEnemy } from './BaseEnemy';
 import { Diver } from './Diver';
 import { PhaserEntity } from './Phaser';
 import { Scout } from './Scout';
+import { Looper } from './Looper';
 import { SineWaver } from './SineWaver';
 import { Swooper } from './Swooper';
 import { Swarm } from './Swarm';
@@ -326,6 +327,33 @@ describe('Config-aware entity seam', () => {
       'weave',
     ]);
     sineWaver.destroy(true);
+  });
+
+  it('wires the net-new Looper key to its own entity on the shared loop path (AH-0MXCE2HH9004ZEHJ)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+    const cfg = {
+      ...DEFAULT_ENEMY_CONFIGS.looper,
+      color: 0x123456,
+      size: 26,
+      fireInterval: 777,
+    };
+
+    const looper = createEnemyFromConfig(
+      scene,
+      cfg,
+      10,
+      10,
+      { row: 0, col: 0 },
+    ) as unknown as Looper;
+    expect(looper instanceof Looper).toBe(true);
+    expect(looper.archetype).toBe('looper');
+    expect(looper.effectiveColor).toBe(0x123456);
+    expect(looper.effectiveSize).toBe(26);
+    expect(looper.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'loop',
+    ]);
+    looper.destroy(true);
   });
 
   it('applies the Tank slow strafe movement path on the tank key (AH-0MXCE2EP9003COUD)', async () => {

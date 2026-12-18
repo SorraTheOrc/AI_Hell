@@ -66,6 +66,11 @@ export const ENEMY_FIRE_METHODS = {
   // difference is the pronounced shared `weave` movement path, not a new fire
   // rule.
   'sine-waver': 'tryFireAimedBullet',
+  // Net-new looping figure-eight flyer (AH-0MXCE2HH9004ZEHJ) shares the
+  // Scout's aimed-shot seam (two-phase tell + shared pellet visual); its
+  // signature difference is the continuous shared `loop` movement path, not a
+  // new fire rule.
+  looper: 'tryFireAimedBullet',
   // Missile Command orbital strike (AH-0MV01ENX00055CG1) never fires bullets
   // — its threat is the telegraphed falling projectile that detonates in a
   // radial burst. An explicit non-firing entry keeps it out of the aimed-shot

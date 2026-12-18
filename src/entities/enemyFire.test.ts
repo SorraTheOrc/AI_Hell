@@ -126,6 +126,7 @@ describe('shared enemy-fire dispatcher — archetype mapping (AC1/AC3)', () => {
       'grunt',
       'harvester',
       'lane-traffic',
+      'looper',
       'march',
       'orbital-strike',
       'phaser',

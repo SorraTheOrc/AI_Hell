@@ -1084,6 +1084,16 @@ behaviour (gym↔game parity via `src/scenes/core/movementPaths.ts`):
   by the dedicated `GymSineWaver` scene and the
   `CombatScene.equivalence.test.ts` game↔level-gym parity test.
 
+- **Looper** (`looper`, AH-0MXCE2HH9004ZEHJ) — the looping figure-eight flyer.
+  A `rect` formation whose signature behaviour is the shared **`loop`**
+  movement path alone, running continuously: a 2.6 s figure-eight with a 64 px
+  lateral radius and ±24 px vertical excursion that returns exactly to its
+  formation slot on every cycle, with the phase seeded per entity. It has a
+  distinct figure-eight neon-rose body (`src/entities/Looper.ts`), fires aimed
+  shots at Level 4+ through the shared Scout tell seam, and is exercised by
+  the dedicated `GymLooper` scene and the `CombatScene.equivalence.test.ts`
+  game↔level-gym parity test.
+
 #### Elite (anomaly) variants (AH-0MWL7P1AO003LKXT)
 
 An **elite** is not a new archetype: it is **one ordinary, counted spawn** of an

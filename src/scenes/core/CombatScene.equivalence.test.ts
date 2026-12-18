@@ -59,6 +59,7 @@ import { Harvester } from '../../entities/Harvester';
 import { Tank } from '../../entities/Tank';
 import { Scout } from '../../entities/Scout';
 import { SineWaver } from '../../entities/SineWaver';
+import { Looper } from '../../entities/Looper';
 import { Swooper } from '../../entities/Swooper';
 import { PhaserEntity } from '../../entities/Phaser';
 import { Swarm } from '../../entities/Swarm';
@@ -3467,6 +3468,114 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
       );
     }
     // The SineWaver really moved off the drift base on the shared weave path.
+    expect(maxOffset).toBeGreaterThan(1);
+  });
+
+  it('the Looper itself runs the shared loop path identically in the game and the level gym (AH-0MXCE2HH9004ZEHJ)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'looper-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'looper-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Looper Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'looper',
+              formation: 'rect',
+              count: 1,
+              spacingX: 180,
+              spacingY: 44,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // A full loop cycle is 2.4 s, so 200 frames (≈ 3.33 s) covers a complete
+    // figure-eight excursion and its return to the slot.
+    const FRAMES = 200;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real Loopers: one carrying the class's default shared loop path, and a
+    // zero-path Looper beside it to subtract the shared drift base per frame.
+    const playLooper = new Looper(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new Looper(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playLooper as never, 'looper');
+    play.registerEnemy(playDrift as never, 'looper');
+
+    const gymLooper = new Looper(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new Looper(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymLooper, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'looper',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffset = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playLooper.x - playDrift.x;
+      const playOffsetY = playLooper.y - playDrift.y;
+      const gymOffsetX = gymLooper.x - gymDrift.x;
+      const gymOffsetY = gymLooper.y - gymDrift.y;
+      expect(gymOffsetX, `Looper x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `Looper y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffset = Math.max(
+        maxOffset,
+        Math.abs(playOffsetX),
+        Math.abs(playOffsetY),
+      );
+    }
+    // The Looper really moved off the drift base on the shared loop path.
     expect(maxOffset).toBeGreaterThan(1);
   });
 

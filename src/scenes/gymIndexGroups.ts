@@ -75,7 +75,7 @@ export const GYM_INDEX_GROUP_DEFINITIONS: readonly GymIndexGroupDefinition[] = [
   {
     id: 'playerAndCombat',
     title: 'Player & Combat',
-    keys: ['GymPlayer', 'GymRhythm', 'GymPerformance', 'GymAsteroidStress', 'GymSineWaver', 'GymSwooper'],
+    keys: ['GymPlayer', 'GymRhythm', 'GymPerformance', 'GymAsteroidStress', 'GymLooper', 'GymSineWaver', 'GymSwooper'],
   },
   {
     id: 'worlds',
@@ -274,8 +274,8 @@ export const GYM_INDEX_ROW_START_Y = 150;
  * tall): 500 + the 30 px row box's half height (15) = 515 < 517.
  */
 export const GYM_INDEX_ROW_BOTTOM_Y = GAME_HEIGHT - 40;
-/** Reserved height of one row box (18 px text + 6 px vertical padding). */
-export const GYM_INDEX_ROW_HEIGHT = 30;
+/** Reserved height of one row box (18 px text + 9 px vertical padding). */
+export const GYM_INDEX_ROW_HEIGHT = 27;
 /** Preferred vertical pitch between rows. */
 export const GYM_INDEX_ROW_MAX_PITCH = 36;
 /** Tightest pitch that still keeps neighbouring 30 px row boxes apart. */

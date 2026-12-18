@@ -24,6 +24,7 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 | E7 | Harvester | `roamer` | `contact` | §4.1 | Large, slow roaming mineral-seeker: always steers to the nearest live mineral and absorbs it on overlap; holds station with no mineral; **5 HP**; rare Levels 4–5 roaming spawn (wave-accounted) | Large violet hexagonal "collector" | **never fires** |
 | N1 | Swooper | `formation` | `projectile` | §4.1 | Net-new Galaxian-style swooper (**AH-0MXCE2GCY007CE69**): `rect` formation whose signature behaviour is the shared **`swoop`** movement path alone — every 2.2 s idle gap each member breaks away on a 1.1 s curved sortie (90 px lateral / 36 px vertical peaks) that returns exactly to its slot and mirrors side on the next sortie | Swept-wing "hawk" silhouette, turquoise (`0x00e5c0`), white cockpit core | none → aimed shot |
 | N2 | Sine Waver | `formation` | `projectile` | §4.1 | Net-new R-Type-style sine waver (**AH-0MXCE2GWZ005P5T5**): `rect` formation whose signature behaviour is the shared **`weave`** movement path alone at a pronounced lateral amplitude — an 80 px lateral sinusoid at 2 rad/s (ten times the Scout's subtle 8 px weave), bounded by its amplitude and seeded per entity | Forward-pointing dart with swept delta wings and inner fuselage spine, violet-indigo (`0x8a6cff`), white core | none → aimed shot |
+| N3 | Looper | `formation` | `projectile` | §4.1 | Net-new looping figure-eight flyer (**AH-0MXCE2HH9004ZEHJ**): `rect` formation whose signature behaviour is the shared **`loop`** movement path alone, running continuously — a 2.6 s figure-eight with 64 px lateral radius and ±24 px vertical excursion (`radiusY = 48`), returning exactly to its slot on every cycle and seeded per entity | Figure-eight (infinity) twin-lobe silhouette with bright crossing core, neon rose (`0xff5fa2`) | none → aimed shot |
 | Boss | The Central AI | `formation` | `projectile` | §4.3 | 4 attack phases, 50 hits per phase (200 total; 4-phase screen-fixed bar), figure-of-eight movement, per-hit SFX/VFX | Large neon geometric structure with core | complex patterns per phase |
 
 Regular-enemy health is **data-driven** (`EnemyConfig.health`, default **1**):
@@ -1830,6 +1831,19 @@ SineWaver identically on that path, and the dedicated `GymSineWaver` scene runs
 the shared factory + path code and is recorded in
 [`docs/GYM_PARITY.md`](./GYM_PARITY.md).
 
+The net-new **Looper** (AH-0MXCE2HH9004ZEHJ) owns the shared `loop` path as its
+signature behaviour: `LOOPER_MOVEMENT_PATH` is the `loop` entry alone, running
+continuously (zero idle gap) at a 2.6 s period with a 64 px lateral radius and
+±24 px vertical excursion (`radiusY = 48`), returning exactly to the slot on
+every cycle with the phase seeded per entity — so its motion is the shared
+step in the game and `GymLooper` alike. `Looper.test.ts` pins the trajectory
+tick-for-tick against the shared `stepLoop` (continuous, bounded and
+returning to the slot) and a distinct figure-eight body silhouette;
+`CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+Looper identically on that path, and the dedicated `GymLooper` scene runs the
+shared factory + path code and is recorded in
+[`docs/GYM_PARITY.md`](./GYM_PARITY.md).
+
 The automated proof is `src/scenes/core/movementPaths.test.ts` (the six-path
 vocabulary, geometry, determinism and the allocation-free run stepper), the
 `EPIC_SHARED_HELPERS` registration of the path step functions and
@@ -1907,6 +1921,7 @@ the config override and that straight shooters still draw no extra rng.
 | `GymSwarm` | `Swarm` | loose 3–5 clusters (`buildSwarmClusterOffsets`) | coordinated burst (single per member) | volley burst sound (`playSwarmBurstSound()`, entity-level, once per volley, no advance cue) |
 | `GymSwooper` | `Swooper` | config-driven `rect` formation (`swooper` CSV row) | aimed shot (single, shared Scout tell) | shared Scout advance cue + fire sound at cue end (entity-level, per aimed shot, no gap) |
 | `GymSineWaver` | `SineWaver` | config-driven `rect` formation (`sine-waver` CSV row) | aimed shot (single, shared Scout tell) | shared Scout advance cue + fire sound at cue end (entity-level, per aimed shot, no gap) |
+| `GymLooper` | `Looper` | config-driven `rect` formation (`looper` CSV row) | aimed shot (single, shared Scout tell) | shared Scout advance cue + fire sound at cue end (entity-level, per aimed shot, no gap) |
 | `GymBoss` | `Boss` | single entity (centred) | spread / spiral / pulse / desperation (phase-gated) | per-phase telegraph cue (`playBossPhaseCue()`) at telegraph start + `playBossFireSound()` once per volley (entity-level) |
 | `GymMiniBoss` | `MiniBoss` | single entity (centred) | config-driven per-phase set (spread / spiral / pulse / combined) with configurable HP, colour and optional per-phase minions | shared Boss cues (per-phase telegraph + once-per-volley fire sound) |
 

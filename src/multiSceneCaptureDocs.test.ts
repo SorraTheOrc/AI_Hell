@@ -213,6 +213,7 @@ describe('Multi-scene capture is documented (AH-0MVFC748B00472MB)', () => {
       'GymHangar',
       'GymHexWar',
       'GymLevel',
+      'GymLooper',
       'GymMinerals',
       'GymMiniBoss',
       'GymPlayer',

@@ -244,6 +244,7 @@ describe('Gym↔game registry parity (AH-0MXCF2UUN005QUAQ AC2)', () => {
       'GymBoss',
       'GymFodderEnemies',
       'GymLevel',
+      'GymLooper',
       'GymPerformance',
       'GymPowerUpsCombat',
       'GymRechargeTuning',

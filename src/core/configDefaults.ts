@@ -732,6 +732,43 @@ export const DEFAULT_ENEMY_CONFIGS: Record<string, EnemyConfig> = {
     burstCount: 1,
     shotProbability: 0.6,
   },
+  // Net-new looping figure-eight flyer (epic AH-0MXBYRJ1G005YWRW, item
+  // AH-0MXCE2HH9004ZEHJ): a formation enemy whose signature behaviour is the
+  // shared `loop` movement path alone, running continuously (owned by the
+  // `Looper` entity). Centred `rect` row so every figure-eight excursion stays
+  // inside the playfield.
+  looper: {
+    key: 'looper',
+    displayName: 'Looper',
+    movementClass: 'formation',
+    attackClass: 'projectile',
+    wrapAware: true,
+    formationKind: 'rect',
+    count: 6,
+    spacingX: 36,
+    spacingY: 26,
+    driftSpeed: 30,
+    startX: GAME_WIDTH * 0.5,
+    startY: GAME_HEIGHT * 0.35,
+    startXMin: GAME_WIDTH * 0.5,
+    startXMax: GAME_WIDTH * 0.5,
+    startYMin: GAME_HEIGHT * 0.35,
+    startYMax: GAME_HEIGHT * 0.35,
+    size: 18,
+    health: 1,
+    forceFieldStartLevel: 3,
+    forceFieldStartHits: 1,
+    forceFieldMaxHits: 2,
+    color: 0xff5fa2,
+    bulletColor: 0x7df9ff,
+    bulletSize: 3,
+    shotPattern: 'aimed',
+    fireInterval: 1300,
+    bulletSpeed: 100,
+    bulletLifetime: 1.5,
+    burstCount: 1,
+    shotProbability: 0.6,
+  },
 };
 
 export const DEFAULT_ENEMY_KEYS = Object.keys(DEFAULT_ENEMY_CONFIGS);

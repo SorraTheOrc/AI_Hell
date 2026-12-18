@@ -15,6 +15,7 @@ import { Ghost, personalityFromKey } from './Ghost';
 import { Grunt } from './Grunt';
 import { Harvester } from './Harvester';
 import { LaneTraffic } from './LaneTraffic';
+import { Looper } from './Looper';
 import { Diver } from './Diver';
 import { OrbitalStrike } from './OrbitalStrike';
 import { PhaserEntity } from './Phaser';
@@ -79,7 +80,7 @@ interface MovementPathSeam {
   readonly movementPathRun?: MovementPathRun;
 }
 
-export type EnemyEntity = (Scout | Diver | Tank | PhaserEntity | Swarm | Asteroid | Harvester | Capturer | Ghost | Centipede | Grunt | Raider | OrbitalStrike | LaneTraffic) &
+export type EnemyEntity = (Scout | Diver | Tank | PhaserEntity | Swarm | Asteroid | Harvester | Capturer | Ghost | Centipede | Grunt | Raider | OrbitalStrike | LaneTraffic | Looper) &
   DestructionAudioSeam &
   FormationReanchorSeam &
   SeekSeam &
@@ -282,6 +283,10 @@ function buildEnemyEntity(
     // `weave` path at a pronounced lateral amplitude and its own dart body.
     case 'sine-waver':
       return new SineWaver(scene, { x, y, formationOffset: offset, ...opts });
+    // Net-new looping figure-eight flyer (AH-0MXCE2HH9004ZEHJ): owns the
+    // shared continuous `loop` path and its own infinity-loop body.
+    case 'looper':
+      return new Looper(scene, { x, y, formationOffset: offset, ...opts });
     case 'scout':
       return new Scout(scene, { x, y, formationOffset: offset, ...opts });
     // Space Invaders marching block (AH-0MV01EDZS0005R20) reuses the Scout
