@@ -2665,6 +2665,7 @@ animated by the shared `FormationGlide` helper
 | `color` | `number` | Body colour `0xRRGGBB`. |
 | `bulletColor` / `bulletSize` | `number` | Bullet colour / radius. |
 | `shotPattern` | `EnemyShotPattern` | `'none' \| 'aimed' \| 'spread' \| 'radial' \| 'orbital' \| 'coordinated'` — validated in `src/utils/enemyShotPatterns.ts`. |
+| `weaponId` | `string?` | Registered enemy weapon id from `src/entities/enemyWeapons.ts` (`none \| aimed \| spread \| radial \| radial-bullets \| coordinated \| minefield \| seeker \| laser`). Selects the weapon behaviour (cadence, projectile construction, telegraph, visual identity, SFX hooks). An absent/blank cell defaults from the effective `shotPattern` (`aimed` for unknown patterns); an unknown/custom value (e.g. a stale `Save As` key) falls back safely to `aimed`. See §8.7. |
 | `movementClass` | `EnemyMovementClass` | `'formation' \| 'diver' \| 'chaser' \| 'patroller' \| 'roamer'` — coarse behavioural movement class for wave-design/balance tooling (AH-0MV29NWI1007NKN7). Validated by `validateEnemyConfig`; an absent/invalid value falls back to `formation` (see §1.4). |
 | `attackClass` | `EnemyAttackClass` | `'contact' \| 'projectile' \| 'beam' \| 'area'` — coarse behavioural attack class; `contact` is contact-only (every enemy still damages on contact). Validated by `validateEnemyConfig`; an absent/invalid value is derived from the effective `shotPattern` (`none` → `contact`, otherwise `projectile`). See §1.4. |
 | `wrapAware` | `boolean?` | Seam-awareness switch (§1.7). **Default `true`** — absent, blank or malformed-absent cells resolve wrap-aware, so seam-aware aim and movement are the out-of-the-box behaviour; an explicit `false` is the only way to opt out. `march` and `centipede` ship `false`. Read through the single `BaseEnemy.wrapAware` accessor — scenes never re-parse it. |
@@ -2711,6 +2712,7 @@ The CSV files are the **single source of truth** for enemy and ship tuning:
   §1.4; both are optional for backward compatibility (absent/invalid values fall
   back to the documented defaults via `coerceEnemyConfig`), and the committed
   CSV always carries explicit values.
+- **Enemy weapon id (AH-0MXCCKGLV000DE22):** the `weaponId` column is emitted **last** in `ENEMY_COLUMN_ORDER` (after `eliteBonusHp`) so the leading columns stay byte-compatible. Every shipped CSV row carries an explicit registered id (`none` for `shotPattern: none` archetypes). An absent/blank cell is validated as neutral and defaults from `shotPattern` at coerce time; an unknown id fails `validateEnemyConfig` loudly. See §8.7.
 - **Seam awareness (AH-0MV9G3DZ9003P7P8):** the `wrapAware` column is emitted
   **after** `movementClass`/`attackClass`, last in `ENEMY_COLUMN_ORDER`, so
   legacy rows without it stay byte-compatible on the leading columns and
@@ -2980,6 +2982,48 @@ each wave. This is what fixed the producer-audit rejection of this work item.
    `/skill:test --type full`) resets the registry between suites. The
    dev plugin validates every write before touching the file and writes
    atomically, so an interrupted write cannot corrupt the committed CSV.
+
+### 8.7 Enemy weapon layer (`weaponId`)
+
+Enemy weapon behaviour is defined independently of the enemy entity classes in
+`src/entities/enemyWeapons.ts` (AH-0MXCCKGLV000DE22, parent
+AH-0MXBYUK0W004CJVD AC1). An enemy archetype selects a weapon id through the
+data-driven `weaponId` config field (`src/data/enemy-configs.csv` →
+`EnemyConfig`); the shared dispatcher `src/entities/enemyFire.ts` resolves it
+through the registry.
+
+- **Registry.** `ENEMY_WEAPON_REGISTRY` maps each registered id to exactly one
+  `EnemyWeaponDefinition`: cadence (`cadence.intervalMs`), projectile/behaviour
+  construction (`construct`), telegraph lead (`telegraph.durationMs`), visual
+  identity (a key in the shared `ENEMY_BULLET_VISUALS` registry), SFX cue hooks,
+  the per-frame behaviour (`straight | homing | mine | beam`) and an opt-in
+  per-frame update/collision policy. Registered ids: `none`, `aimed`, `spread`,
+  `radial`, `radial-bullets`, `coordinated` (the shipped behaviours) plus the
+  net-new `minefield`, `seeker`, `laser` ids (accepted by validation; they fall
+  back safely to `aimed` at dispatch until their slices land).
+- **Resolution and fallback.** `defaultWeaponIdForShotPattern()` defaults an
+  absent/blank `weaponId` from `shotPattern` (unknown patterns → `aimed`);
+  `effectiveEnemyWeaponId()` lets a registered explicit id win and falls back to
+  the pattern default for unknown/custom values; `resolveEnemyWeapon()` maps any
+  unknown/custom id to the `aimed` definition. The same helpers are exported by
+  the leaf `src/core/enemyWeaponIds.ts` so config load needs no engine import.
+- **Entity delegation.** `Scout`, `Diver`, `Tank`, `Phaser`, `Swarm`, `Boss`,
+  `Raider` and `OrbitalStrike` no longer own firing or projectile-construction
+  bodies: their `tryFire*` methods delegate to `fireEnemyWeapon()` /
+  `constructBossWeaponVolley()` (Boss phase patterns) and their projectile views
+  go through `createEnemyBulletView()`. The source guard
+  `src/entities/__tests__/enemyWeaponDelegation.test.ts` fails if a
+  per-archetype firing body is re-introduced.
+- **Dispatch.** `enemyFire.ts` resolves the archetype's configured `weaponId`
+  (with the legacy archetype adapter only as the pre-boot/unknown fallback) and
+  calls the weapon's legacy method on the entity when present — entities
+  delegate it to the shared layer — or fires the assigned weapon directly
+  through the shared engine using the entity's weapon host, so any registered
+  weapon can be assigned to any archetype by editing one CSV row. Gameplay is
+  pinned unchanged by `src/entities/__tests__/enemyFireRegression.test.ts`.
+- **Gym↔game parity.** `enemyFire.ts` remains the single seam consumed by
+  `PlayScene` and every gym; the weapon layer lives in the shared
+  `src/entities/` module and adds no scene-local firing code.
 
 ## 9. Enemy difficulty scoring (AH-0MTZWZ7MC002B01K)
 

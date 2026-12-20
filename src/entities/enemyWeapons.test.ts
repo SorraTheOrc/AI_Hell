@@ -2,15 +2,14 @@
  * Enemy-weapon registry contract — red-first specification
  * (AH-0MXCCKFYW0019RNK, parent AH-0MXBYUK0W004CJVD AC1).
  *
- * TEST-FIRST: `src/entities/enemyWeapons.ts` does not exist yet. Every spec
- * here is a Vitest `it.fails(...)` wrapper, so the suite stays green today
- * (each body fails at the missing module) and the implementing sibling
- * (AH-0MXCCKGLV000DE22) must flip each marker to a plain `it(...)` as the
- * layer lands. No production file is touched by this item.
+ * Originally authored red-first (`it.fails(...)`) by the contract-suite item
+ * (AH-0MXCCKFYW0019RNK) and turned active here: the pluggable weapon layer
+ * landed in `src/entities/enemyWeapons.ts` under AH-0MXCCKGLV000DE22, which
+ * flipped every marker to a plain `it(...)`.
  *
- * The module is resolved through a non-literal specifier so `tsc --noEmit`
- * stays clean before the module exists (established repo convention, see
- * AH-0MX4YBFAA005BDBI).
+ * The module is still resolved through a non-literal specifier (established
+ * repo convention, see AH-0MX4YBFAA005BDBI); the structural interface below
+ * keeps the contract independent of the module's concrete export types.
  *
  * The contract pinned here:
  * - a weapon id resolves to exactly one definition, carrying cadence,
@@ -116,7 +115,7 @@ async function loadEnemyWeapons(): Promise<EnemyWeaponsModule> {
 const REGISTERED_CUES = new Set(CUE_MANIFEST.map((entry) => entry.cue));
 
 describe('enemy-weapon registry — one definition per weapon id (AC1)', () => {
-  it.fails('registers exactly one definition for every shipped, net-new and non-firing weapon id', async () => {
+  it('registers exactly one definition for every shipped, net-new and non-firing weapon id', async () => {
     const mod = await loadEnemyWeapons();
 
     expect(Array.isArray(mod.ENEMY_WEAPON_IDS)).toBe(true);
@@ -136,7 +135,7 @@ describe('enemy-weapon registry — one definition per weapon id (AC1)', () => {
     }
   });
 
-  it.fails('describes cadence, projectile construction, telegraph, visual identity and SFX hooks on every definition', async () => {
+  it('describes cadence, projectile construction, telegraph, visual identity and SFX hooks on every definition', async () => {
     const mod = await loadEnemyWeapons();
 
     for (const id of mod.ENEMY_WEAPON_IDS) {
@@ -196,7 +195,7 @@ describe('enemy-weapon registry — one definition per weapon id (AC1)', () => {
     }
   });
 
-  it.fails('keeps the shipped weapons on straight-line projectiles and their shipped fire cues', async () => {
+  it('keeps the shipped weapons on straight-line projectiles and their shipped fire cues', async () => {
     const mod = await loadEnemyWeapons();
 
     for (const id of SHIPPED_FIRE_WEAPON_IDS) {
@@ -229,7 +228,7 @@ describe('enemy-weapon registry — one definition per weapon id (AC1)', () => {
     expect(none.construct({}, 0)).toEqual([]);
   });
 
-  it.fails('pins the net-new weapons to their behaviour and a ≥ 500 ms telegraph', async () => {
+  it('pins the net-new weapons to their behaviour and a ≥ 500 ms telegraph', async () => {
     const mod = await loadEnemyWeapons();
 
     for (const { id, behaviour } of NEW_WEAPON_BEHAVIOURS) {
@@ -245,7 +244,7 @@ describe('enemy-weapon registry — one definition per weapon id (AC1)', () => {
 });
 
 describe('enemy-weapon registry — fallback and shotPattern defaulting (AC1)', () => {
-  it.fails('falls back to the aimed definition for unknown/custom keys', async () => {
+  it('falls back to the aimed definition for unknown/custom keys', async () => {
     const mod = await loadEnemyWeapons();
     const aimed = mod.resolveEnemyWeapon(mod.DEFAULT_ENEMY_WEAPON_ID);
     expect(mod.DEFAULT_ENEMY_WEAPON_ID).toBe('aimed');
@@ -264,7 +263,7 @@ describe('enemy-weapon registry — fallback and shotPattern defaulting (AC1)', 
     }
   });
 
-  it.fails('defaults weaponId from shotPattern when absent', async () => {
+  it('defaults weaponId from shotPattern when absent', async () => {
     const mod = await loadEnemyWeapons();
 
     const expectedDefaults: Array<{ shotPattern: string; weaponId: string }> = [
@@ -290,7 +289,7 @@ describe('enemy-weapon registry — fallback and shotPattern defaulting (AC1)', 
     }
   });
 
-  it.fails('resolves the effective weapon id safely for explicit, absent and custom keys', async () => {
+  it('resolves the effective weapon id safely for explicit, absent and custom keys', async () => {
     const mod = await loadEnemyWeapons();
 
     // An explicit registered weaponId wins over the shotPattern default.

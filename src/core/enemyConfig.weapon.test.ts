@@ -3,7 +3,7 @@
  * (AH-0MXCCKFYW0019RNK, parent AH-0MXBYUK0W004CJVD AC1).
  *
  * TEST-FIRST: the `weaponId` field does not exist in `EnemyConfig`, the CSV
- * codec or the seed defaults yet. Each spec is a Vitest `it.fails(...)`
+ * codec or the seed defaults yet. Each spec is a Vitest `it(...)`
  * wrapper so the suite stays green today and the implementing sibling
  * (AH-0MXCCKGLV000DE22) flips each marker to a plain `it(...)` as the seam
  * lands. No production file is modified by this item.
@@ -96,11 +96,11 @@ function shippedEnemyRows(): Record<string, string>[] {
 }
 
 describe('enemy config — weaponId CSV codec seam', () => {
-  it.fails('declares a weaponId column in ENEMY_COLUMN_ORDER', () => {
+  it('declares a weaponId column in ENEMY_COLUMN_ORDER', () => {
     expect(ENEMY_COLUMN_ORDER as readonly string[]).toContain('weaponId');
   });
 
-  it.fails('coerces an absent weaponId from shotPattern and preserves an explicit one', () => {
+  it('coerces an absent weaponId from shotPattern and preserves an explicit one', () => {
     // Absent / blank cell → default from the effective shotPattern.
     const aimed = coerceEnemyConfig(
       baseRow({ shotPattern: 'aimed' }),
@@ -143,7 +143,7 @@ describe('enemy config — weaponId CSV codec seam', () => {
     expect(custom.weaponId).toBe('custom-key');
   });
 
-  it.fails('validates weaponId: registered ids accepted, unknown ids rejected loudly', () => {
+  it('validates weaponId: registered ids accepted, unknown ids rejected loudly', () => {
     const valid = validateEnemyConfig(
       baseRow({ weaponId: 'minefield' }),
       DEFAULT_ENEMY_CONFIGS,
@@ -175,7 +175,7 @@ describe('enemy config — weaponId CSV codec seam', () => {
 });
 
 describe('enemy config — shipped CSV migration and effective resolution', () => {
-  it.fails('gives every shipped CSV row an explicit, registered weaponId', async () => {
+  it('gives every shipped CSV row an explicit, registered weaponId', async () => {
     const mod = await loadEnemyWeapons();
     const rows = shippedEnemyRows();
     expect(rows.length).toBeGreaterThan(0);
@@ -201,7 +201,7 @@ describe('enemy config — shipped CSV migration and effective resolution', () =
     }
   });
 
-  it.fails('resolves an effective weaponId for seed keys and custom Save As keys', async () => {
+  it('resolves an effective weaponId for seed keys and custom Save As keys', async () => {
     const mod = await loadEnemyWeapons();
 
     // Seed keys carry a resolved, registered weaponId.

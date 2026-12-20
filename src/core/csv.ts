@@ -32,6 +32,11 @@ import {
 } from './configTypes';
 import { DEFAULT_ENEMY_CONFIGS } from './configDefaults';
 import {
+  ENEMY_WEAPON_IDS,
+  defaultWeaponIdForShotPattern,
+  isValidEnemyWeaponId,
+} from './enemyWeaponIds';
+import {
   validateEliteArchetype,
   type EliteBehaviour,
 } from './eliteVocabulary';
@@ -130,6 +135,11 @@ export const ENEMY_COLUMN_ORDER: (keyof EnemyConfig)[] = [
   // behaviour plus a bonus hit-point pool. Appended after `wrapAware` so the
   // leading columns stay byte-compatible; a blank/absent cell is neutral.
   'eliteBehaviour', 'eliteBonusHp',
+  // Enemy weapon id (AH-0MXCCKGLV000DE22): the registered weapon behaviour a
+  // designer assigns to this archetype. Appended last so existing CSV files
+  // remain byte-compatible on the leading columns; a blank/absent cell
+  // defaults from `shotPattern` (`aimed` for unknown patterns).
+  'weaponId',
 ];
 
 /** Documented default hit points for an enemy when the column is absent/invalid. */
@@ -464,6 +474,20 @@ export function validateEnemyConfig(
     errors.push(`Invalid shotPattern: "${row.shotPattern}". Valid values: ${VALID_SHOT_PATTERNS.join(', ')}`);
   }
 
+  // Validate the enemy weapon id (AH-0MXCCKGLV000DE22): an absent/blank cell
+  // is neutral (the codec defaults it from `shotPattern`); a present cell must
+  // name a registered weapon id.
+  const weaponId = row.weaponId;
+  if (
+    weaponId != null &&
+    weaponId.trim() !== '' &&
+    !isValidEnemyWeaponId(weaponId.trim())
+  ) {
+    errors.push(
+      `Invalid weaponId: "${weaponId}". Valid values: ${ENEMY_WEAPON_IDS.join(', ')}`,
+    );
+  }
+
   // Validate the behavioural classification enums (AH-0MV29NWI1007NKN7).
   // Both columns are optional for backward compatibility; when present they
   // must carry a recognised value.
@@ -684,6 +708,15 @@ export function coerceEnemyConfig(
   merged.bulletSize = coerceNumber(row.bulletSize, merged.bulletSize);
   merged.formationKind = coerceEnum(row.formationKind, VALID_FORMATION_KINDS, merged.formationKind);
   merged.shotPattern = coerceEnum(row.shotPattern, VALID_SHOT_PATTERNS, merged.shotPattern);
+  // Enemy weapon id (AH-0MXCCKGLV000DE22): an explicit non-blank cell is
+  // preserved verbatim (so validation can report an unknown id loudly); an
+  // absent/blank cell defaults from the effective `shotPattern` (unknown
+  // pattern → `aimed`).
+  const rawWeaponId = (row.weaponId ?? '').trim();
+  merged.weaponId =
+    rawWeaponId !== ''
+      ? rawWeaponId
+      : defaultWeaponIdForShotPattern(merged.shotPattern);
   // Behavioural classification (AH-0MV29NWI1007NKN7). Both columns are
   // optional for backward compatibility: an absent/invalid `movementClass`
   // falls back to `formation`, and an absent/invalid `attackClass` is

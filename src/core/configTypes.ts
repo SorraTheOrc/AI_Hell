@@ -246,6 +246,15 @@ export interface EnemyConfig {
 
   // Shot / bullet behaviour (shared across entity seam)
   shotPattern: EnemyShotPattern;
+  /**
+   * Enemy weapon id (AH-0MXCCKGLV000DE22, parent AH-0MXBYUK0W004CJVD AC1):
+   * resolves to one definition in `src/entities/enemyWeapons.ts` (cadence,
+   * projectile construction, telegraph, visual identity, SFX hooks). Validated
+   * against the registered weapon ids; an absent/blank cell defaults from the
+   * effective `shotPattern` (unknown pattern → `aimed`), and an unknown or
+   * custom value (e.g. a stale `Save As` key) falls back safely to `aimed`.
+   */
+  weaponId?: string;
   /** Milliseconds between volleys (entity-level fire interval). */
   fireInterval: number;
   /** Bullet speed (px/s). */

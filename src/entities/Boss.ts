@@ -33,11 +33,12 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
-import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
-import type { EnemyBulletVisual } from '../utils/bulletVisuals';
 import type { BulletShape } from '../utils/weapons';
-import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
+import {
+  constructBossWeaponVolley,
+  type BossWeaponHost,
+  type BossWeaponPattern,
+} from './enemyWeapons';
 import { FormationOffset } from '../utils/formations';
 import { HIT_RADIUS_BUFFER_PX } from '../core/constants';
 import {
@@ -750,289 +751,73 @@ export class Boss extends Phaser.GameObjects.Container {
 
   /**
    * Demonstration volley (Rule 2 — "the boss wields it first"): fires the
-   * configured weapon's fan — one boss bullet per catalogue offset around the
-   * boss's downward heading, wearing that weapon's colour and bullet shape.
-   *
-   * Shares the shipped telegraph/volley guards, so a demonstration is
-   * telegraphed exactly like any other boss volley and a scheduled tell still
-   * suppresses it.
+   * configured weapon's fan through the shared weapon layer
+   * (AH-0MXCCKGLV000DE22).
    */
   tryFireDemonstratedBullets(now: number): BossBullet[] {
-    const weapon = this._demonstratedWeapon;
-    if (weapon === null) return [];
-    // Guard the telegraph first: the probability roll inside `_shouldFire`
-    // must only happen at the actual fire decision point, never after a
-    // tell has been scheduled (tell/RNG interaction constraint).
-    if (this._telegraphState === TelegraphState.Telegraphing) return [];
-    if (!this._shouldFire(now)) return [];
-
-    const visual: EnemyBulletVisual = {
-      shape: weapon.shape,
-      color: weapon.color,
-      ...(weapon.length === undefined ? {} : { length: weapon.length }),
-    };
-    const heading = Math.PI / 2; // straight down, the shipped boss's aim
-    const bullets: BossBullet[] = [];
-    for (const offset of weapon.offsets) {
-      bullets.push(this._createBullet(heading + offset, weapon.speed, visual));
-    }
-
-    playBossFireSound();
-    this._lastAttackTime = now; // mark volley as fired
-    return bullets;
+    return this._fireBossWeapon('boss-demonstrated', now);
   }
 
-  /**
-   * Spread pattern (Phase 1): fires bullets in a wide arc.
-   */
+  /** Spread pattern (Phase 1): wide downward arc through the shared layer. */
   tryFireSpreadBullets(now: number): BossBullet[] {
-    // Guard the telegraph first: the probability roll inside `_shouldFire`
-    // must only happen at the actual fire decision point, never after a
-    // tell has been scheduled (tell/RNG interaction constraint).
-    if (this._telegraphState === TelegraphState.Telegraphing) return [];
-    if (!this._shouldFire(now)) return [];
-
-    // The shared Boss spread projectile identity (AH-0MV822ETD008LLZX): a
-    // dense hexagonal pellet with a white-hot core and a menacing concentric
-    // ring accent, drawn through the shared bullet-shape seam. Because the
-    // Boss entity is shared by PlayScene and every gym, the pellet's shape,
-    // ring, trail and launch pop are identical in the game and every gym
-    // (gym↔game parity by construction). Firing logic, count, spread angle
-    // and speed are unchanged — visuals/feel only.
-    const visual = resolveEnemyBulletVisual('boss-spread');
-
-    // One shared launch pop at the Boss's body for the whole volley (the
-    // volley is a single fire event that already plays one Boss fire cue —
-    // not 7–9 stacked pops). Spawned through the shared
-    // `src/vfx/enemyMuzzleFlash` helper (cheap Graphics primitive,
-    // self-cleaning tween), aimed down the volley's centre line.
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(
-        this.scene as Phaser.Scene,
-        this.x,
-        this.y,
-        Math.PI / 2,
-        visual.muzzle,
-      );
-    }
-
-    const speed = this._bulletSpeed();
-    const bullets: BossBullet[] = [];
-    const count = this.isDesperation() ? 9 : 7;
-    const spreadAngle = Math.PI * 0.6; // 108° total spread
-    const startAngle = Math.PI / 2 + spreadAngle / 2;
-
-    for (let i = 0; i < count; i++) {
-      const t = i / (count - 1);
-      const angle = startAngle - t * spreadAngle;
-      bullets.push(this._createBullet(angle, speed, visual));
-    }
-    // Play the Boss fire sound once per volley (alongside the phase cue telegraph).
-    playBossFireSound();
-
-    this._lastAttackTime = now; // mark volley as fired
-    return bullets;
+    return this._fireBossWeapon('boss-spread', now);
   }
 
-  /**
-   * Spiral pattern (Phase 2): bullets spiral outward from the Boss.
-   */
+  /** Spiral pattern (Phase 2): rotating spiral through the shared layer. */
   tryFireSpiralBullets(now: number): BossBullet[] {
-    // Guard the telegraph first: the probability roll inside `_shouldFire`
-    // must only happen at the actual fire decision point, never after a
-    // tell has been scheduled (tell/RNG interaction constraint).
-    if (this._telegraphState === TelegraphState.Telegraphing) return [];
-    if (!this._shouldFire(now)) return [];
-
-    // The shared Boss spiral projectile identity (AH-0MV822F5J006WFR0): a
-    // compact pellet carrying the Boss's **current phase colour** (green
-    // phase 1, yellow 2, orange 3, red 4) with a short spiral-wake arc,
-    // drawn through the shared bullet-shape seam. The live phase colour is
-    // resolved at fire time (the same mapping the health bar uses), so the
-    // spiral volley visually tracks the Boss's phase. Because the Boss
-    // entity is shared by PlayScene and every gym, the pellet's shape, core
-    // tint, spiral-wake and launch pop are identical in the game and every
-    // gym (gym↔game parity by construction). Firing logic, count, rotation
-    // step and speed are unchanged — visuals/feel only.
-    const visual = resolveEnemyBulletVisual('boss-spiral');
-
-    // One shared launch pop at the Boss's body for the whole volley (the
-    // volley is a single fire event that already plays one Boss fire cue),
-    // tinted with the current phase colour. Spawned through the shared
-    // `src/vfx/enemyMuzzleFlash` helper (cheap Graphics primitive,
-    // self-cleaning tween), direction-agnostic like the spiral itself.
-    const phaseTint = this._phaseBulletTint();
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(
-        this.scene as Phaser.Scene,
-        this.x,
-        this.y,
-        0,
-        { ...visual.muzzle, color: phaseTint },
-      );
-    }
-
-    const speed = this._bulletSpeed();
-    const bullets: BossBullet[] = [];
-    const count = this.isDesperation() ? 16 : 12;
-
-    for (let i = 0; i < count; i++) {
-      const angle = this._attackAngle + (Math.PI * 2 * i) / count;
-      // Carry the live phase colour as the pellet's core tint.
-      bullets.push(
-        this._createBullet(angle, speed, {
-          ...visual,
-          rimColor: phaseTint,
-        }),
-      );
-    }
-    this._attackAngle += 0.3; // rotate the spiral next volley
-    // Play the Boss fire sound once per volley.
-    playBossFireSound();
-
-    this._lastAttackTime = now; // mark volley as fired
-    return bullets;
+    return this._fireBossWeapon('boss-spiral', now);
   }
 
-  /**
-   * Pulse pattern (Phase 3): a screen-wide wave + aimed shots.
-   */
+  /** Pulse pattern (Phase 3): pulse wave + aimed fan through the shared layer. */
   tryFirePulseBullets(now: number): BossBullet[] {
-    // Guard the telegraph first: the probability roll inside `_shouldFire`
-    // must only happen at the actual fire decision point, never after a
-    // tell has been scheduled (tell/RNG interaction constraint).
-    if (this._telegraphState === TelegraphState.Telegraphing) return [];
-    if (!this._shouldFire(now)) return [];
+    return this._fireBossWeapon('boss-pulse', now);
+  }
 
-    // The shared Boss pulse projectile identity (AH-0MV822FHN005PK37): the
-    // Pulse pattern's aimed shots render as slow wide pulse rings — a
-    // pale ring with a faint filling that reads as the compact echo of the
-    // expanding screen-wide wave (which keeps its own dedicated pulse-wave
-    // rendering). Because the Boss entity is shared by PlayScene and every
-    // gym, the ring's shape, tint, trail and launch pop are identical in the
-    // game and every gym (gym↔game parity by construction). Firing logic,
-    // wave speed, aim count and fan spread are unchanged — visuals/feel only.
-    const visual = resolveEnemyBulletVisual('boss-pulse');
-
-    // One shared launch pop at the Boss's body alongside the wave spawn (the
-    // pattern is one fire event that already plays one Boss fire cue).
-    // Spawned through the shared `src/vfx/enemyMuzzleFlash` helper (cheap
-    // Graphics primitive, self-cleaning tween), aimed toward the player.
-    const bullets: BossBullet[] = [];
-
-    // The current boss design may suppress the expanding ring entirely
-    // (AH-0MX35D7AI006ZMUA): the ring is a visual-only artefact on the
-    // shipped boss, and the lethal capability is opt-in for future designs.
-    if (this._pulseWaveSpawn) {
-      bullets.push(this._spawnPulseWave(0.4));
-    }
-
-    if (visual.muzzle) {
-      const dx = this._playerTargetX - this.x;
-      const dy = this._playerTargetY - this.y;
-      spawnEnemyMuzzleFlash(
-        this.scene as Phaser.Scene,
-        this.x,
-        this.y,
-        Math.atan2(dy, dx),
-        visual.muzzle,
-      );
-    }
-
-    // Aimed shots toward player's last known position.
-    const speed = this._bulletSpeed();
-    const aimCount = this.isDesperation() ? 4 : 3;
-    for (let i = 0; i < aimCount; i++) {
-      const dx = this._playerTargetX - this.x;
-      const dy = this._playerTargetY - this.y;
-      const baseAngle = Math.atan2(dy, dx);
-      // Fan out slightly around the aim direction.
-      const fanSpread = 0.2;
-      const angle = baseAngle + (i - (aimCount - 1) / 2) * fanSpread;
-      bullets.push(this._createBullet(angle, speed, visual));
-    }
-
-    // Play the Boss fire sound once per volley.
-    playBossFireSound();
-
-    this._lastAttackTime = now; // mark volley as fired
-    return bullets;
+  /** Desperation pattern (Phase 4): combined layers through the shared layer. */
+  tryFireDesperationBullets(now: number): BossBullet[] {
+    return this._fireBossWeapon('boss-desperation', now);
   }
 
   /**
-   * Desperation pattern (Phase 4): all patterns combined at higher speed.
+   * Delegates one Boss phase/demonstration volley to the shared enemy-weapon
+   * layer, bridging the Boss's phase state into the layer's host contract and
+   * writing back the advanced spiral angle.
    */
-  tryFireDesperationBullets(now: number): BossBullet[] {
-    // Guard the telegraph first: the probability roll inside `_shouldFire`
-    // must only happen at the actual fire decision point, never after a
-    // tell has been scheduled (tell/RNG interaction constraint).
-    if (this._telegraphState === TelegraphState.Telegraphing) return [];
-    if (!this._shouldFire(now)) return [];
-
-    // The shared Boss desperation projectile identity (AH-0MV822FTS00156F5):
-    // every bullet of the combined desperation volley (spread + spiral +
-    // aimed) renders as a bright velocity-aligned tracer — a hot-gold streak
-    // with a white-hot head and a tail flare — echoing the exposed, brighter
-    // core the boss shows in phase 4. Because the Boss entity is shared by
-    // PlayScene and every gym, the tracers' shape, tint, trail and launch pop
-    // are identical in the game and every gym (gym↔game parity by
-    // construction). Firing logic, counts, layers and speeds are unchanged —
-    // visuals/feel only.
-    const visual = resolveEnemyBulletVisual('boss-desperation');
-
-    // One shared launch pop at the Boss's body for the whole combined volley
-    // (the volley is one fire event that already plays one Boss fire cue),
-    // tinted hot-gold like the tracers. Spawned through the shared
-    // `src/vfx/enemyMuzzleFlash` helper (cheap Graphics primitive,
-    // self-cleaning tween), direction-agnostic like the combined volley.
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(
-        this.scene as Phaser.Scene,
-        this.x,
-        this.y,
-        0,
-        visual.muzzle,
-      );
-    }
-
-    const bullets: BossBullet[] = [];
-    const speed = this._bulletSpeed();
-
-    // Layer 1: spread (5 bullets).
-    const spreadCount = 5;
-    const spreadAngle = Math.PI * 0.5;
-    for (let i = 0; i < spreadCount; i++) {
-      const t = i / (spreadCount - 1);
-      const angle = Math.PI / 2 + spreadAngle / 2 - t * spreadAngle;
-      bullets.push(this._createBullet(angle, speed, visual));
-    }
-
-    // Layer 2: spiral (8 bullets).
-    for (let i = 0; i < 8; i++) {
-      const angle =
-        this._attackAngle + (Math.PI * 2 * i) / 8 + Math.PI / 8;
-      bullets.push(this._createBullet(angle, speed, visual));
-    }
-    this._attackAngle += 0.5;
-
-    // Layer 3: aimed shot.
-    const dx = this._playerTargetX - this.x;
-    const dy = this._playerTargetY - this.y;
-    const aimAngle = Math.atan2(dy, dx);
-    bullets.push(this._createBullet(aimAngle, speed, visual));
-
-    // Pulse wave (native-resolution stroked ring — see `_spawnPulseWave`).
-    // The current boss design may suppress the expanding ring entirely
-    // (AH-0MX35D7AI006ZMUA).
-    if (this._pulseWaveSpawn) {
-      bullets.push(this._spawnPulseWave(0.5));
-    }
-
-    // Play the Boss fire sound once per volley.
-    playBossFireSound();
-
-    this._lastAttackTime = now; // mark volley as fired
+  private _fireBossWeapon(
+    pattern: BossWeaponPattern,
+    now: number,
+  ): BossBullet[] {
+    const host = this._bossWeaponHost();
+    const bullets = constructBossWeaponVolley(pattern, host, now) as BossBullet[];
+    this._attackAngle = host.attackAngle;
     return bullets;
+  }
+
+  /** Structural weapon-host adapter for the shared Boss weapon layer. */
+  private _bossWeaponHost(): BossWeaponHost {
+    return {
+      scene: this.scene as Phaser.Scene,
+      x: this.x,
+      y: this.y,
+      telegraphing: this._telegraphState === TelegraphState.Telegraphing,
+      shouldFire: (now: number) => this._shouldFire(now),
+      bulletSpeed: this._bulletSpeed(),
+      attackAngle: this._attackAngle,
+      isDesperation: this.isDesperation(),
+      phaseTint: this._phaseBulletTint(),
+      pulseWaveSpawn: this._pulseWaveSpawn,
+      spawnPulseWave: (alpha: number) => this._spawnPulseWave(alpha),
+      playerTargetX: this._playerTargetX,
+      playerTargetY: this._playerTargetY,
+      playFireSound: () => playBossFireSound(),
+      markFired: (now: number) => {
+        this._lastAttackTime = now;
+      },
+      bulletSize: BOSS_BULLET_SIZE,
+      bulletLifetime: BOSS_BULLET_LIFETIME,
+      bulletColor: BOSS_BULLET_COLOR,
+      demonstratedWeapon: this._demonstratedWeapon,
+    };
   }
 
   /**
@@ -1166,36 +951,6 @@ export class Boss extends Phaser.GameObjects.Container {
    */
   private _phaseBulletTint(): number {
     return this._phaseHealthColor();
-  }
-
-  private _createBullet(
-    angle: number,
-    speed: number,
-    visual?: EnemyBulletVisual,
-  ): BossBullet {
-    const { graphics, color } = createBullet({
-      scene: this.scene as Phaser.Scene,
-      color: visual?.color ?? BOSS_BULLET_COLOR,
-      size: BOSS_BULLET_SIZE,
-      x: this.x,
-      y: this.y,
-      shape: visual?.shape,
-      length: visual?.length,
-      rimColor: visual?.rimColor,
-      thickness: visual?.thickness,
-      alpha: visual?.alpha,
-      tail: visual?.tail,
-      angle,
-    });
-
-    return {
-      graphics,
-      color,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      lifetime: BOSS_BULLET_LIFETIME,
-      elapsed: 0,
-    };
   }
 
   /**

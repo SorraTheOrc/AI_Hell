@@ -18,14 +18,8 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
-import {
-  playTankAdvanceCue,
-  playTankFireSound,
-} from '../audio/effects';
-import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
-import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
+import { fireEnemyWeapon } from './enemyWeapons';
 import { FormationOffset } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
@@ -191,8 +185,6 @@ export interface TankBullet {
 export class Tank extends BaseEnemy {
   // ── Tank-specific fields ─────────────────────────────────────────
 
-  private readonly _burstCount: number;
-
   // ── Construction ─────────────────────────────────────────────────
 
   constructor(scene: Phaser.Scene, config: TankConfig) {
@@ -207,6 +199,7 @@ export class Tank extends BaseEnemy {
       bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? TANK_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
+      burstCount: config.burstCount ?? TANK_BURST_COUNT,
       health: config.health,
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
@@ -224,8 +217,6 @@ export class Tank extends BaseEnemy {
       baseConfig,
       config.movementId ? { archetype: 'tank', id: config.movementId } : undefined,
     );
-
-    this._burstCount = config.burstCount ?? TANK_BURST_COUNT;
 
     // Draw the unique shape and add shared graphics in canonical order.
     this._drawBody();
@@ -306,74 +297,10 @@ export class Tank extends BaseEnemy {
   // ── Behaviour ────────────────────────────────────────────────────
 
   /**
-   * Fires a radial burst if shoot mode is on, alive, and interval elapsed.
-   * Returns the bullets spawned (0 if no shot fired).
+   * Fires a radial burst through the shared pluggable enemy-weapon layer
+   * (AH-0MXCCKGLV000DE22). Returns the bullets spawned (empty if no shot).
    */
   tryFireRadialBurst(now: number): TankBullet[] {
-    if (!this._shootEnabled || !this._alive) return [];
-    if (now - this._lastFireTime < this._fireInterval) return [];
-    // Per-cycle probability gate: consume the cycle first so a failed roll
-    // cannot retry-until-success within the same cycle.
-    this._lastFireTime = now;
-    if (!(this._rng() < this._shotProbability)) return [];
-
-    // Two-phase audio tell: mechanical whine (advance cue) → cannon thump.
-    playTankAdvanceCue();
-    playTankFireSound();
-
-    // The shared Tank radial projectile identity (AH-0MV822DF60001EPA): every
-    // shell is a heavy shell — a larger two-tone body with a white-hot core
-    // and a slow breathing glow — drawn through the shared bullet-shape seam
-    // with an ember trail. Because EVERY scene drives this same
-    // `tryFireRadialBurst` through `fireForEnemy`, the shell's shape, glow,
-    // trail and launch pop are identical in the game and every gym
-    // (gym↔game parity by construction). Firing logic, speed, interval, count
-    // and pattern are unchanged — this is visuals/feel only.
-    const visual = resolveEnemyBulletVisual('tank');
-
-    // One shared launch pop at the Tank's body for the whole burst: the
-    // volley is a single fire event (one cue+thump pair), so it gets one
-    // amber fire VFX rather than ten stacked pops. Spawned through the shared
-    // `src/vfx/enemyMuzzleFlash` helper (cheap Graphics primitive, self-
-    // cleaning tween). `heading` 0 — a radial burst has no single aim
-    // direction, so the pop is direction-agnostic like the burst itself.
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(this.scene, this.x, this.y, 0, visual.muzzle);
-    }
-
-    const bullets: TankBullet[] = [];
-    for (let i = 0; i < this._burstCount; i++) {
-      const angle = (Math.PI * 2 * i) / this._burstCount;
-      const vx = Math.cos(angle) * this._bulletSpeed;
-      const vy = Math.sin(angle) * this._bulletSpeed;
-
-      const { graphics, color, redraw } = createBullet({
-        scene: this.scene,
-        color: this._bulletColor,
-        size: this._bulletSize,
-        x: this.x,
-        y: this.y,
-        shape: visual.shape,
-        length: visual.length,
-        rimColor: visual.rimColor,
-        thickness: visual.thickness,
-        alpha: visual.alpha,
-        tail: visual.tail,
-        angle,
-      });
-
-      const movement = this.createBulletMovementHandle(vx, vy, visual);
-      bullets.push({
-        graphics,
-        color,
-        redraw,
-        vx,
-        vy,
-        lifetime: this._bulletLifetime,
-        elapsed: 0,
-        ...(movement === undefined ? {} : { movement }),
-      });
-    }
-    return bullets;
+    return fireEnemyWeapon('radial', this.enemyWeaponHost(), now) as TankBullet[];
   }
 }

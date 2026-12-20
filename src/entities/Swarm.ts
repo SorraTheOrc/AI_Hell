@@ -15,11 +15,8 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
-import { playSwarmBurstSound } from '../audio/effects';
-import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
-import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
+import { fireEnemyWeapon, type EnemyWeaponHost } from './enemyWeapons';
 import { FormationOffset } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
 import type { MovementState, MovementVector } from '../scenes/core/movementComponent';
@@ -333,83 +330,17 @@ export class Swarm extends BaseEnemy {
   // ── Behaviour ────────────────────────────────────────────────────
 
   /**
-   * Fires a coordinated burst volley: multiple swarm members fire
-   * simultaneously toward the target. Returns a single bullet (the
-   * scene collects from every entity and the volley is the result
-   * of all entities returning bullets in the same frame).
-   *
-   * The bullet travels in a direction shared by all members of the
-   * volley (toward the target position), so the "coordinated burst"
-   * is a set of bullets fanning slightly from each emitter position.
-   *
-   * The bullet is created immediately once the burst interval elapses;
-   * the scene plays the volley-level burst sound at the point of shooting.
+   * Fires a coordinated burst fleck through the shared pluggable enemy-weapon
+   * layer (AH-0MXCCKGLV000DE22). Returns a single bullet (or null).
    */
   tryFireBurstBullet(now: number): SwarmBullet | null {
-    if (!this._shootEnabled || !this._alive) return null;
-    if (now - this._lastFireTime < this._fireInterval) return null;
-    // Per-cycle probability gate: consume the cycle first so a failed roll
-    // cannot retry-until-success within the same cycle (average volley
-    // density = shotProbability × member count per cycle for the swarm).
-    this._lastFireTime = now;
-    if (!(this._rng() < this._shotProbability)) return null;
+    const fired = fireEnemyWeapon('coordinated', this.enemyWeaponHost(), now);
+    return (fired[0] ?? null) as SwarmBullet | null;
+  }
 
-    // Swarm coordinated burst: single buzzing whoosh per volley.
-    playSwarmBurstSound();
-
-    // The shared Swarm projectile identity (AH-0MV822E4T006F37Y): each
-    // member's shot is a tiny fast cometary fleck — a small elongated tear
-    // with a white-hot leading glint, a pointed tail, a cyan rim and a short
-    // fading trail — drawn through the shared bullet-shape seam. Because
-    // EVERY scene drives this same `tryFireBurstBullet` through `fireForEnemy`,
-    // the fleck's shape, rim, trail and launch pop are identical in the game
-    // and every gym (gym↔game parity by construction). Firing logic, speed,
-    // interval and spread are unchanged — visuals/feel only.
-    const visual = resolveEnemyBulletVisual('swarm');
-
-    const dx = this.target.x - this.x;
-    const dy = this.target.y - this.y;
-    const baseAngle = Math.atan2(dy, dx);
-    // Spread angle: ±~17° around the aim direction for a tight burst.
-    const spread = (this._rng() - 0.5) * 0.3;
-    const angle = baseAngle + spread;
-
-    // One shared launch pop at the member's body per shot (each member is
-    // its own emitter, so each fleck gets its own tiny cyan pop — cheap).
-    // Spawned through the shared `src/vfx/enemyMuzzleFlash` helper (cheap
-    // Graphics primitive, self-cleaning tween), aimed along the spread
-    // heading so the pop's spike points where the fleck flies.
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(this.scene, this.x, this.y, angle, visual.muzzle);
-    }
-
-    const { graphics, color } = createBullet({
-      scene: this.scene,
-      color: this._bulletColor,
-      size: this._bulletSize,
-      x: this.x,
-      y: this.y,
-      shape: visual.shape,
-      length: visual.length,
-      rimColor: visual.rimColor,
-      thickness: visual.thickness,
-      alpha: visual.alpha,
-      tail: visual.tail,
-      angle,
-    });
-
-    const vx = Math.cos(angle) * this._bulletSpeed;
-    const vy = Math.sin(angle) * this._bulletSpeed;
-    const movement = this.createBulletMovementHandle(vx, vy, visual);
-    return {
-      graphics,
-      color,
-      vx,
-      vy,
-      lifetime: this._bulletLifetime,
-      elapsed: 0,
-      ...(movement === undefined ? {} : { movement }),
-    };
+  /** Archetype-specific weapon-host fields (aim target). */
+  protected override weaponHostOverrides(): Partial<EnemyWeaponHost> {
+    return { target: this.target };
   }
 
   /**

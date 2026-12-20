@@ -25,10 +25,8 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
-import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
-import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
+import { fireEnemyWeapon, type EnemyWeaponHost } from './enemyWeapons';
 import type {
   BulletMovementHandle,
   BulletMovementSpec,
@@ -39,7 +37,6 @@ import {
   playDiverDiveStartSound,
   playDiveSound,
   stopDiveSound,
-  playDiverFireSound,
 } from '../audio/effects';
 import {
   FormationOffset,
@@ -260,7 +257,6 @@ export class Diver extends BaseEnemy {
    * `DIVER_DIVE_SPEED` (320 px/s) code default when omitted.
    */
   private readonly _diveSpeed: number;
-  private readonly _burstCount: number;
 
   // ── Construction ─────────────────────────────────────────────────
 
@@ -282,6 +278,7 @@ export class Diver extends BaseEnemy {
       bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? DIVER_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
+      burstCount: config.burstCount ?? DIVER_BURST_COUNT,
       health: config.health,
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
@@ -303,7 +300,6 @@ export class Diver extends BaseEnemy {
       },
     });
 
-    this._burstCount = config.burstCount ?? DIVER_BURST_COUNT;
     this._pauseDuration = pauseDurationSeconds;
     this._diveSpeed = diveSpeed;
     this.target = new Phaser.Math.Vector2(
@@ -476,88 +472,16 @@ export class Diver extends BaseEnemy {
   }
 
   /**
-   * Fires a spread burst if shoot mode is on, alive, and interval elapsed.
-   * Returns the bullets spawned (0 if no shot fired).
-   * The burst fires downward toward the default player position.
+   * Fires a spread burst through the shared pluggable enemy-weapon layer
+   * (AH-0MXCCKGLV000DE22). Returns the bullets spawned (empty if no shot).
    */
   tryFireSpreadBurst(now: number): DiverBullet[] {
-    if (!this._shootEnabled || !this._alive) return [];
-    if (now - this._lastFireTime < this._fireInterval) return [];
-    // Per-cycle probability gate at the interval check: consume the cycle
-    // first so a failed roll produces no burst and leaves dive state
-    // untouched (the Diver fires via tryFireSpreadBurst alongside its dive
-    // cycle, so the gate must not sit inside the dive handlers).
-    this._lastFireTime = now;
-    if (!(this._rng() < this._shotProbability)) return [];
+    return fireEnemyWeapon('spread', this.enemyWeaponHost(), now) as DiverBullet[];
+  }
 
-    const bullets: DiverBullet[] = [];
-    // Play the fire sound exactly once per spread burst (not per
-    // projectile — the 3-5 bullet volley shares a single sound).
-    playDiverFireSound();
-
-    // The shared Diver projectile identity (AH-0MV822D2U000LRFV): every
-    // shard is a sharp splinter/arrowhead echoing this enemy's dart body and
-    // diving arc — drawn through the shared bullet-shape seam with a neon
-    // rim, a short fading trail and a sweeping time-driven spine glint.
-    // Because EVERY scene fires this same `tryFireSpreadBurst` through the
-    // shared `fireForEnemy` seam, the shard's shape, glint, trail and launch
-    // pop are identical in the game and every gym (gym↔game parity by
-    // construction). Firing logic, speed, interval, spread pattern and
-    // burst count are unchanged — this is visuals/feel only.
-    const visual = resolveEnemyBulletVisual('diver');
-
-    // One shared launch pop at the Diver's body for the whole burst: the
-    // volley is a single fire event (one cue per burst), so it gets one
-    // pale-yellow fire VFX rather than N stacked pops. Spawned through the
-    // shared `src/vfx/enemyMuzzleFlash` helper (cheap Graphics primitive,
-    // self-cleaning tween). The volley flies generally downward, so the
-    // pop's aim spike points down (heading π/2) like the central shard.
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(this.scene, this.x, this.y, Math.PI / 2, visual.muzzle);
-    }
-
-    // Aim direction: straight down (toward bottom-centre / player).
-    const baseAngle = 0; // straight down in screen coords (y increases downward)
-
-    for (let i = 0; i < this._burstCount; i++) {
-      // Distribute projectiles evenly across the spread angle.
-      const t = (i / (this._burstCount - 1 || 1)) * 2 - 1; // -1 to +1
-      const angle = baseAngle + t * (DIVER_BURST_SPREAD_ANGLE / 2);
-
-      const vx = Math.sin(angle) * this._bulletSpeed;
-      const vy = Math.cos(angle) * this._bulletSpeed;
-      // Each shard flies nose-first along its own spread heading (the
-      // shared seam rotates the Graphics to `angle`).
-      const heading = Math.atan2(vy, vx);
-
-      const { graphics, color, redraw } = createBullet({
-        scene: this.scene,
-        color: this._bulletColor,
-        size: this._bulletSize,
-        x: this.x,
-        y: this.y,
-        shape: visual.shape,
-        length: visual.length,
-        rimColor: visual.rimColor,
-        thickness: visual.thickness,
-        alpha: visual.alpha,
-        tail: visual.tail,
-        angle: heading,
-      });
-
-      const movement = this.createBulletMovementHandle(vx, vy, visual);
-      bullets.push({
-        graphics,
-        color,
-        redraw,
-        vx,
-        vy,
-        lifetime: this._bulletLifetime,
-        elapsed: 0,
-        ...(movement === undefined ? {} : { movement }),
-      });
-    }
-    return bullets;
+  /** Archetype-specific weapon-host fields (aim target). */
+  protected override weaponHostOverrides(): Partial<EnemyWeaponHost> {
+    return { target: this.target };
   }
 
   /**

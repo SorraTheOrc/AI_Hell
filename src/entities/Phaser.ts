@@ -22,10 +22,8 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
-import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
-import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
+import { fireEnemyWeapon, type EnemyWeaponHost } from './enemyWeapons';
 import { playPhaserAdvanceCue, playPhaserFireSound } from '../audio/effects';
 import {
   computeOrbitalSlot,
@@ -248,9 +246,8 @@ export class PhaserEntity extends BaseEnemy {
   private readonly coreGraphics: Phaser.GameObjects.Graphics;
   private readonly tellGraphics: Phaser.GameObjects.Graphics;
 
-  /** Seconds (local phase) when the tell (warning) animation started. */
-  private _tellStartTime = 0;
-  private _isTelling = false;
+  // Note: the tell state (`_isTelling` / `_tellStartTime`) is inherited from
+  // BaseEnemy's shared weapon-host state (AH-0MXCCKGLV000DE22).
   /**
    * Local phase accumulator for the firing tell (seconds, dt-driven;
    * replaces `scene.time.now`). The orbital angle itself lives in the
@@ -262,7 +259,6 @@ export class PhaserEntity extends BaseEnemy {
   /** Aim point for the radial pattern — the fixed bottom-centre stand-in by default. */
   private readonly target: Phaser.Math.Vector2;
   private readonly _colorNumber: number;
-  private readonly _burstCount: number;
 
   // ── Construction ─────────────────────────────────────────────────
 
@@ -278,6 +274,7 @@ export class PhaserEntity extends BaseEnemy {
       bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? PHASER_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
+      burstCount: config.burstCount ?? 8,
       health: config.health,
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
@@ -303,7 +300,6 @@ export class PhaserEntity extends BaseEnemy {
     });
 
     this._colorNumber = config.color ?? PHASER_COLOR_NUMBER;
-    this._burstCount = config.burstCount ?? 8;
     // Aim point defaults to the bottom-centre stand-in (simulated player).
     this.target = new Phaser.Math.Vector2(
       scene.scale.width / 2,
@@ -453,112 +449,28 @@ export class PhaserEntity extends BaseEnemy {
   }
 
   /**
-   * Fires a radial burst pattern of bullets. All Phasers fire simultaneously
-   * in 8 directions (up, down, left, right, and 4 diagonals).
-   *
-   * Returns bullets on success, empty array if none.
+   * Fires a radial burst pattern through the shared pluggable enemy-weapon
+   * layer (AH-0MXCCKGLV000DE22): the two-phase tell, aimed radial geometry,
+   * bolt identity and muzzle pop all live in `src/entities/enemyWeapons.ts`.
+   * The per-frame tell animation/audio stays in {@link afterMovement}.
    */
   tryFireRadialBullets(now: number): PhaserBullet[] {
-    if (!this._shootEnabled || !this._alive) return [];
-    if (now - this._lastFireTime < this._fireInterval) return [];
+    return fireEnemyWeapon(
+      'radial-bullets',
+      this.enemyWeaponHost(),
+      now,
+    ) as PhaserBullet[];
+  }
 
-    // Check if we're in tell state — if so, fire now.
-    if (this._isTelling) {
-      this._isTelling = false;
-      this.tellGraphics.clear();
-      this._lastFireTime = now;
-
-      // Fire in 8 radial directions, rotated so one spoke points exactly
-      // at the aim target (stand-in by default, live player position when
-      // the scene pushes it). The 8-spoke radial shape is unchanged.
-      // The fire sound was already scheduled at tell start (cue end), so
-      // this branch plays no additional audio (no double-play).
-      // The shared Phaser radial projectile identity (AH-0MV822DRX009RYUB):
-      // every bolt is a crisply-edged hexagonal phaser bolt with a bright
-      // velocity-aligned white core streak and a neon rim in the Phaser's own
-      // magenta — drawn through the shared bullet-shape seam with a short
-      // fading trail. Because EVERY scene drives this same
-      // `tryFireRadialBullets` through `fireForEnemy`, the bolt's shape, rim,
-      // trail and launch pop are identical in the game and every gym
-      // (gym↔game parity by construction). Firing logic, speed, interval,
-      // spoke count and radial pattern are unchanged — visuals/feel only.
-      const visual = resolveEnemyBulletVisual('phaser');
-
-      // One shared launch pop at the Phaser's body for the whole radial
-      // volley: the volley is a single fire event (one cue+sound pair), so it
-      // gets one magenta fire VFX rather than N stacked pops. Spawned through
-      // the shared `src/vfx/enemyMuzzleFlash` helper (cheap Graphics
-      // primitive, self-cleaning tween). `heading` 0 — a radial burst has no
-      // single aim direction, so the pop is direction-agnostic like the burst
-      // itself.
-      if (visual.muzzle) {
-        spawnEnemyMuzzleFlash(this.scene, this.x, this.y, 0, visual.muzzle);
-      }
-
-      const bullets: PhaserBullet[] = [];
-      const baseAngle = Math.atan2(
-        this.target.y - this.y,
-        this.target.x - this.x,
-      );
-      const directions = Array.from({ length: this._burstCount }, (_, k) => {
-        const angle = baseAngle + (k * Math.PI * 2) / this._burstCount;
-        return { dx: Math.cos(angle), dy: Math.sin(angle) };
-      });
-
-      for (const dir of directions) {
-        // Normalise direction.
-        const mag = Math.sqrt(dir.dx * dir.dx + dir.dy * dir.dy) || 1;
-        const nx = dir.dx / mag;
-        const ny = dir.dy / mag;
-        // Each bolt flies nose-first along its own spoke (the shared seam
-        // rotates the Graphics to `heading`).
-        const heading = Math.atan2(ny, nx);
-
-        const { graphics, color, redraw } = createBullet({
-          scene: this.scene,
-          color: this._bulletColor,
-          size: this._bulletSize,
-          x: this.x,
-          y: this.y,
-          shape: visual.shape,
-          length: visual.length,
-          rimColor: visual.rimColor,
-          thickness: visual.thickness,
-          alpha: visual.alpha,
-          tail: visual.tail,
-          angle: heading,
-        });
-
-        const vx = nx * this._bulletSpeed;
-        const vy = ny * this._bulletSpeed;
-        const movement = this.createBulletMovementHandle(vx, vy, visual);
-        bullets.push({
-          graphics,
-          color,
-          redraw,
-          vx,
-          vy,
-          lifetime: this._bulletLifetime,
-          elapsed: 0,
-          ...(movement === undefined ? {} : { movement }),
-        });
-      }
-      return bullets;
-    }
-
-    // Start the tell animation — roll the shot probability at this
-    // decision point BEFORE entering the tell, so a failed roll consumes
-    // the cycle without playing an advance cue (tell/RNG constraint).
-    if (!(this._rng() < this._shotProbability)) {
-      this._lastFireTime = now;
-      return [];
-    }
-    this._isTelling = true;
-    // Store the local phase (in seconds) so the movement seam can compute
-    // tell elapsed without accessing scene.time.now.
-    this._tellStartTime = this._localPhase;
-    // The actual firing happens on the next call after the tell duration.
-    return [];
+  /** Archetype-specific weapon-host fields (aim target + local-phase tell). */
+  protected override weaponHostOverrides(): Partial<EnemyWeaponHost> {
+    return {
+      target: this.target,
+      tellStartValue: () => this._localPhase,
+      onTellComplete: () => this.tellGraphics.clear(),
+      // The tell audio is played by `afterMovement` from the local phase.
+      emitSfx: false,
+    };
   }
 
   /**

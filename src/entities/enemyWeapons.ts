@@ -1,0 +1,1037 @@
+/**
+ * Pluggable enemy-weapon layer (AH-0MXCCKGLV000DE22, parent
+ * AH-0MXBYUK0W004CJVD AC1).
+ *
+ * Enemy weapon behaviour lives here, independently of the enemy entity
+ * classes: a weapon id resolves to exactly one {@link EnemyWeaponDefinition}
+ * describing cadence, projectile/behaviour construction, telegraph, visual
+ * identity, SFX hooks and an opt-in per-frame update/collision policy. The
+ * entity classes delegate their firing and projectile construction to this
+ * module, and the shared dispatcher (`src/entities/enemyFire.ts`) resolves an
+ * archetype's configured `weaponId` here instead of mapping archetypes to
+ * `tryFire*` method names.
+ *
+ * The registered ids are fixed: the five shipped fire behaviours (`aimed`,
+ * `spread`, `radial`, `radial-bullets`, `coordinated`), the non-firing weapon
+ * (`none`) and the three net-new weapon ids (`minefield`, `seeker`, `laser`)
+ * whose behaviour slices land later in the epic. A weapon id that is not
+ * registered — e.g. a custom/Save As key — falls back safely to `aimed`; a
+ * registered but not-yet-implemented weapon also falls back to `aimed` at
+ * dispatch time.
+ *
+ * The shipped behaviours reproduce the pre-layer firing code byte-for-byte
+ * (see the golden regression baseline
+ * `src/entities/__tests__/enemyFireRegression.test.ts`): gate order,
+ * telegraph/RNG interaction, velocities, lifetime, bullet identity and SFX.
+ *
+ * @module entities/enemyWeapons
+ */
+
+import Phaser from 'phaser';
+
+import { createBullet } from './bulletUtils';
+import {
+  resolveEnemyBulletVisual,
+  type EnemyBulletArchetype,
+  type EnemyBulletVisual,
+} from '../utils/bulletVisuals';
+import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
+import { aimVectorToTarget } from '../scenes/core/enemyTargeting';
+import { GAME_HEIGHT, GAME_WIDTH } from '../core/constants';
+import {
+  DEFAULT_ENEMY_WEAPON_ID,
+  ENEMY_WEAPON_IDS,
+  defaultWeaponIdForShotPattern,
+  effectiveEnemyWeaponId,
+  isValidEnemyWeaponId,
+} from '../core/enemyWeaponIds';
+import type { BulletMovementHandle } from '../scenes/core/bulletMovement';
+import type { BulletShape } from '../utils/weapons';
+import {
+  playDiverFireSound,
+  playPhaserAdvanceCue,
+  playPhaserFireSound,
+  playScoutAdvanceCue,
+  playScoutFireSound,
+  playSwarmBurstSound,
+  playTankAdvanceCue,
+  playTankFireSound,
+} from '../audio/effects';
+
+/** The torus world the aimed-fire seam resolve against. */
+const PLAYFIELD = { width: GAME_WIDTH, height: GAME_HEIGHT };
+
+/** Shared telegraph lead for telegraphed weapons (ms), matching the shipped
+ * Scout/Phaser two-phase tell (≥ 500 ms). */
+const TELEGRAPH_TELL_MS = 600;
+
+/** Downward spread total angle for the Diver spread burst (π/6 = 30°). */
+const SPREAD_BURST_ANGLE = Math.PI / 6;
+
+/** Supported per-frame projectile behaviour kinds. */
+export type EnemyWeaponBehaviour = 'straight' | 'homing' | 'mine' | 'beam';
+
+/** Internal construction pattern family each weapon id owns. */
+type EnemyWeaponPattern =
+  | 'none'
+  | 'aimed'
+  | 'spread'
+  | 'radial'
+  | 'radial-bullets'
+  | 'coordinated'
+  | 'planned';
+
+/** Opt-in per-frame update/collision policy. */
+export interface EnemyWeaponPerFramePolicy {
+  /** Per-frame motion seam the weapon's projectiles carry. */
+  readonly update: EnemyWeaponBehaviour;
+  /** Whether the projectiles participate in player-collision checks. */
+  readonly collision: boolean;
+}
+
+/** Registered SFX hook names (cue names from the audio cue contract). */
+export interface EnemyWeaponSfxHooks {
+  readonly fire: string | null;
+  readonly advance: string | null;
+}
+
+/** One enemy weapon definition — the single source of truth for an id. */
+export interface EnemyWeaponDefinition {
+  readonly id: string;
+  /** Human-readable purpose of the weapon (designer-facing). */
+  readonly description: string;
+  /** Data-driven shot pattern this weapon corresponds to. */
+  readonly shotPattern: string;
+  /** Baseline volley cadence (the entity's configured interval still wins). */
+  readonly cadence: { readonly intervalMs: number };
+  /** Telegraph/muzzle lead (`durationMs` 0 = fires without a tell). */
+  readonly telegraph: { readonly durationMs: number };
+  /** Shared enemy-bullet visual registry key. */
+  readonly visual: string;
+  /** Per-frame behaviour kind. */
+  readonly behaviour: EnemyWeaponBehaviour;
+  /** SFX cues played by the firing seam. */
+  readonly sfx: EnemyWeaponSfxHooks;
+  /** Opt-in per-frame update/collision policy. */
+  readonly perFrame: EnemyWeaponPerFramePolicy;
+  /** Compatibility adapter: legacy entity method name for this weapon. */
+  readonly legacyMethod: string;
+  /** Whether the firing behaviour is implemented (planned ids fall back). */
+  readonly implemented: boolean;
+  /** Internal construction pattern family. */
+  readonly pattern: EnemyWeaponPattern;
+  /** Projects a volley for `entity` at `now`; always returns an array. */
+  readonly construct: (entity: unknown, now: number) => unknown[];
+}
+
+/** Mutable firing cadence state, owned by the entity and bridged by the caller. */
+export interface EnemyWeaponCadence {
+  lastFireTime: number;
+  isTelling: boolean;
+  tellStartTime: number;
+}
+
+/**
+ * Structural host a firing entity supplies to the shared weapon engine. Every
+ * field is optional so the contract probe `construct({}, 0)` is safe: missing
+ * prerequisites simply produce no projectiles.
+ */
+export interface EnemyWeaponHost {
+  scene?: Phaser.Scene | null;
+  x?: number;
+  y?: number;
+  shootEnabled?: boolean;
+  alive?: boolean;
+  fireInterval?: number;
+  shotProbability?: number;
+  rng?: () => number;
+  bulletSpeed?: number;
+  bulletLifetime?: number;
+  burstCount?: number;
+  bulletColor?: number;
+  bulletSize?: number;
+  target?: { x: number; y: number };
+  cadence?: EnemyWeaponCadence;
+  wrapAware?: boolean;
+  /** Per-entity bullet visual override (e.g. Raider's own identity). */
+  visualArchetype?: EnemyBulletArchetype;
+  createBulletMovementHandle?: (
+    vx: number,
+    vy: number,
+    visual: EnemyBulletVisual,
+  ) => BulletMovementHandle | undefined;
+  /** Telegraph lead override; defaults to the weapon definition's lead. */
+  tellDurationMs?: number;
+  /** Clock value written to `cadence.tellStartTime` on tell start (default `now`). */
+  tellStartValue?: () => number;
+  /** Tell side effects (e.g. Phaser clears its tell graphics on completion). */
+  onTellStart?: () => void;
+  onTellComplete?: () => void;
+  /** Whether the engine emits the definition's SFX cues (default true). */
+  emitSfx?: boolean;
+}
+
+/** Constructed projectile shape shared by every weapon pattern. */
+export interface EnemyWeaponBullet {
+  graphics: Phaser.GameObjects.Image;
+  color: number;
+  redraw?: (elapsed: number) => void;
+  vx: number;
+  vy: number;
+  lifetime: number;
+  elapsed: number;
+  movement?: BulletMovementHandle;
+}
+
+// ── Shared projectile construction ──────────────────────────────────
+
+/**
+ * Builds the visual view for one enemy projectile through the shared
+ * `createBullet` seam. Shared by every weapon pattern and by entities that
+ * project non-volley projectiles (Boss telegraphs, OrbitalStrike's strike).
+ */
+export function createEnemyBulletView(params: {
+  scene: Phaser.Scene;
+  x: number;
+  y: number;
+  angle?: number;
+  color: number;
+  size: number;
+  visual?: EnemyBulletVisual;
+}): {
+  graphics: Phaser.GameObjects.Image;
+  color: number;
+  redraw?: (elapsed: number) => void;
+} {
+  const { graphics, color, redraw } = createBullet({
+    scene: params.scene,
+    color: params.color,
+    size: params.size,
+    x: params.x,
+    y: params.y,
+    shape: params.visual?.shape,
+    length: params.visual?.length,
+    rimColor: params.visual?.rimColor,
+    thickness: params.visual?.thickness,
+    alpha: params.visual?.alpha,
+    tail: params.visual?.tail,
+    ...(params.angle === undefined ? {} : { angle: params.angle }),
+  });
+  return { graphics, color, redraw };
+}
+
+/**
+ * Constructs one complete enemy projectile (view + motion + lifetime) from an
+ * explicit velocity vector — the one projectile-construction seam the entity
+ * classes delegate to (AC4).
+ */
+export function constructEnemyBullet(params: {
+  scene: Phaser.Scene;
+  x: number;
+  y: number;
+  angle?: number;
+  vx: number;
+  vy: number;
+  lifetime: number;
+  color: number;
+  size: number;
+  visual?: EnemyBulletVisual;
+  movement?: BulletMovementHandle;
+  includeRedraw?: boolean;
+}): EnemyWeaponBullet {
+  const { graphics, color, redraw } = createEnemyBulletView({
+    scene: params.scene,
+    x: params.x,
+    y: params.y,
+    angle: params.angle,
+    color: params.color,
+    size: params.size,
+    visual: params.visual,
+  });
+  return {
+    graphics,
+    color,
+    ...(params.includeRedraw === false ? {} : { redraw }),
+    vx: params.vx,
+    vy: params.vy,
+    lifetime: params.lifetime,
+    elapsed: 0,
+    ...(params.movement === undefined ? {} : { movement: params.movement }),
+  };
+}
+
+// ── SFX hooks (cue name → effect function) ─────────────────────────
+
+// Calls go through the imported live bindings at call time so module spies
+// (`vi.spyOn(effectsModule, …)`) observe the cue exactly as before the layer.
+function emitSfx(cue: string | null, host: EnemyWeaponHost): void {
+  if (cue === null || host.emitSfx === false) return;
+  switch (cue) {
+    case 'playScoutAdvanceCue':
+      playScoutAdvanceCue();
+      break;
+    case 'playScoutFireSound':
+      playScoutFireSound();
+      break;
+    case 'playDiverFireSound':
+      playDiverFireSound();
+      break;
+    case 'playTankAdvanceCue':
+      playTankAdvanceCue();
+      break;
+    case 'playTankFireSound':
+      playTankFireSound();
+      break;
+    case 'playPhaserAdvanceCue':
+      playPhaserAdvanceCue();
+      break;
+    case 'playPhaserFireSound':
+      playPhaserFireSound();
+      break;
+    case 'playSwarmBurstSound':
+      playSwarmBurstSound();
+      break;
+    default:
+      break;
+  }
+}
+
+// ── Pattern engine (the single firing body per behaviour family) ────
+
+function spawnMuzzle(
+  host: EnemyWeaponHost,
+  scene: Phaser.Scene,
+  heading: number,
+  visual: EnemyBulletVisual,
+): void {
+  if (!visual.muzzle) return;
+  spawnEnemyMuzzleFlash(scene, host.x ?? 0, host.y ?? 0, heading, visual.muzzle);
+}
+
+/**
+ * Aimed shot with a two-phase telegraph (Scout/march/Raider): tell first,
+ * roll the probability AFTER the tell decision point (a failed roll consumes
+ * the cycle without playing the advance cue), then fire when the tell has
+ * elapsed.
+ */
+function fireAimedWeapon(
+  definition: EnemyWeaponDefinition,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  // Belt-and-braces null-scene guard (stale entity after a scene restart).
+  if (!host.scene) return [];
+  if (!host.shootEnabled || !host.alive) return [];
+  const cadence = host.cadence;
+  const target = host.target;
+  if (!cadence || !target) return [];
+  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+
+  if (cadence.isTelling) {
+    const tellLead = host.tellDurationMs ?? definition.telegraph.durationMs;
+    if (now - cadence.tellStartTime < tellLead) return [];
+    cadence.isTelling = false;
+    cadence.tellStartTime = 0;
+    cadence.lastFireTime = now;
+  } else {
+    // Roll the probability at the decision point BEFORE starting the tell: a
+    // failed roll consumes the cycle and never plays an advance cue.
+    if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) {
+      cadence.lastFireTime = now;
+      return [];
+    }
+    cadence.isTelling = true;
+    cadence.tellStartTime = now;
+    emitSfx(definition.sfx.advance, host);
+    emitSfx(definition.sfx.fire, host);
+    host.onTellStart?.();
+    return [];
+  }
+
+  const scene = host.scene;
+  const x = host.x ?? 0;
+  const y = host.y ?? 0;
+  const { dx, dy, distance, heading } = aimVectorToTarget(
+    { x, y },
+    target,
+    host.wrapAware === true,
+    PLAYFIELD,
+  );
+  const visualArchetype =
+    host.visualArchetype ?? (definition.visual as EnemyBulletArchetype);
+  const visual = resolveEnemyBulletVisual(visualArchetype);
+  spawnMuzzle(host, scene, heading, visual);
+  const speed = host.bulletSpeed ?? 0;
+  const vx = (dx / distance) * speed;
+  const vy = (dy / distance) * speed;
+  const movement = host.createBulletMovementHandle?.(vx, vy, visual);
+  return [
+    constructEnemyBullet({
+      scene,
+      x,
+      y,
+      angle: heading,
+      vx,
+      vy,
+      lifetime: host.bulletLifetime ?? 0,
+      color: host.bulletColor ?? 0xffffff,
+      size: host.bulletSize ?? 3,
+      visual,
+      movement,
+      includeRedraw: true,
+    }),
+  ];
+}
+
+/** Downward spread fan (Diver): one volumetric burst, one sound, one muzzle pop. */
+function fireSpreadWeapon(
+  definition: EnemyWeaponDefinition,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  if (!host.shootEnabled || !host.alive) return [];
+  const cadence = host.cadence;
+  if (!cadence) return [];
+  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+  // Consume the cycle before the roll so a failed roll cannot retry within
+  // the same cycle.
+  cadence.lastFireTime = now;
+  if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) return [];
+  const scene = host.scene;
+  if (!scene) return [];
+
+  const x = host.x ?? 0;
+  const y = host.y ?? 0;
+  emitSfx(definition.sfx.fire, host);
+  const visual = resolveEnemyBulletVisual(definition.visual as EnemyBulletArchetype);
+  spawnMuzzle(host, scene, Math.PI / 2, visual);
+
+  const burstCount = host.burstCount ?? 1;
+  const speed = host.bulletSpeed ?? 0;
+  const bullets: EnemyWeaponBullet[] = [];
+  for (let i = 0; i < burstCount; i++) {
+    const t = (i / (burstCount - 1 || 1)) * 2 - 1;
+    const angle = t * (SPREAD_BURST_ANGLE / 2);
+    const vx = Math.sin(angle) * speed;
+    const vy = Math.cos(angle) * speed;
+    const heading = Math.atan2(vy, vx);
+    const movement = host.createBulletMovementHandle?.(vx, vy, visual);
+    bullets.push(
+      constructEnemyBullet({
+        scene,
+        x,
+        y,
+        angle: heading,
+        vx,
+        vy,
+        lifetime: host.bulletLifetime ?? 0,
+        color: host.bulletColor ?? 0xffffff,
+        size: host.bulletSize ?? 3,
+        visual,
+        movement,
+        includeRedraw: true,
+      }),
+    );
+  }
+  return bullets;
+}
+
+/** Full-circle radial burst (Tank): evenly spaced spokes from angle 0. */
+function fireRadialWeapon(
+  definition: EnemyWeaponDefinition,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  if (!host.shootEnabled || !host.alive) return [];
+  const cadence = host.cadence;
+  if (!cadence) return [];
+  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+  cadence.lastFireTime = now;
+  if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) return [];
+  const scene = host.scene;
+  if (!scene) return [];
+
+  const x = host.x ?? 0;
+  const y = host.y ?? 0;
+  // Two-phase audio tell: mechanical whine (advance cue) → cannon thump.
+  emitSfx(definition.sfx.advance, host);
+  emitSfx(definition.sfx.fire, host);
+  const visual = resolveEnemyBulletVisual(definition.visual as EnemyBulletArchetype);
+  spawnMuzzle(host, scene, 0, visual);
+
+  const burstCount = host.burstCount ?? 1;
+  const speed = host.bulletSpeed ?? 0;
+  const bullets: EnemyWeaponBullet[] = [];
+  for (let i = 0; i < burstCount; i++) {
+    const angle = (Math.PI * 2 * i) / burstCount;
+    const vx = Math.cos(angle) * speed;
+    const vy = Math.sin(angle) * speed;
+    const movement = host.createBulletMovementHandle?.(vx, vy, visual);
+    bullets.push(
+      constructEnemyBullet({
+        scene,
+        x,
+        y,
+        angle,
+        vx,
+        vy,
+        lifetime: host.bulletLifetime ?? 0,
+        color: host.bulletColor ?? 0xffffff,
+        size: host.bulletSize ?? 3,
+        visual,
+        movement,
+        includeRedraw: true,
+      }),
+    );
+  }
+  return bullets;
+}
+
+/** Radial burst with one spoke aimed at the target, two-phase tell (Phaser). */
+function fireRadialBulletsWeapon(
+  definition: EnemyWeaponDefinition,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  if (!host.shootEnabled || !host.alive) return [];
+  const cadence = host.cadence;
+  const target = host.target;
+  if (!cadence || !target) return [];
+  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+  const scene = host.scene;
+  if (!scene) return [];
+
+  if (!cadence.isTelling) {
+    // Roll the shot probability before entering the tell so a failed roll
+    // consumes the cycle without playing an advance cue.
+    if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) {
+      cadence.lastFireTime = now;
+      return [];
+    }
+    cadence.isTelling = true;
+    cadence.tellStartTime = host.tellStartValue ? host.tellStartValue() : now;
+    host.onTellStart?.();
+    return [];
+  }
+
+  // Tell complete → fire this volley now.
+  cadence.isTelling = false;
+  cadence.tellStartTime = 0;
+  host.onTellComplete?.();
+  cadence.lastFireTime = now;
+
+  const x = host.x ?? 0;
+  const y = host.y ?? 0;
+  const visual = resolveEnemyBulletVisual(definition.visual as EnemyBulletArchetype);
+  spawnMuzzle(host, scene, 0, visual);
+
+  const burstCount = host.burstCount ?? 1;
+  const speed = host.bulletSpeed ?? 0;
+  const baseAngle = Math.atan2(target.y - y, target.x - x);
+  const bullets: EnemyWeaponBullet[] = [];
+  for (let k = 0; k < burstCount; k++) {
+    const angle = baseAngle + (k * Math.PI * 2) / burstCount;
+    const dirX = Math.cos(angle);
+    const dirY = Math.sin(angle);
+    const mag = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
+    const nx = dirX / mag;
+    const ny = dirY / mag;
+    const heading = Math.atan2(ny, nx);
+    const vx = nx * speed;
+    const vy = ny * speed;
+    const movement = host.createBulletMovementHandle?.(vx, vy, visual);
+    bullets.push(
+      constructEnemyBullet({
+        scene,
+        x,
+        y,
+        angle: heading,
+        vx,
+        vy,
+        lifetime: host.bulletLifetime ?? 0,
+        color: host.bulletColor ?? 0xffffff,
+        size: host.bulletSize ?? 3,
+        visual,
+        movement,
+        includeRedraw: true,
+      }),
+    );
+  }
+  return bullets;
+}
+
+/** Coordinated burst (Swarm): one slightly-spread aimed fleck per member. */
+function fireCoordinatedWeapon(
+  definition: EnemyWeaponDefinition,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  if (!host.shootEnabled || !host.alive) return [];
+  const cadence = host.cadence;
+  const target = host.target;
+  if (!cadence || !target) return [];
+  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+  cadence.lastFireTime = now;
+  if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) return [];
+  const scene = host.scene;
+  if (!scene) return [];
+
+  const x = host.x ?? 0;
+  const y = host.y ?? 0;
+  emitSfx(definition.sfx.fire, host);
+  const visual = resolveEnemyBulletVisual(definition.visual as EnemyBulletArchetype);
+
+  const baseAngle = Math.atan2(target.y - y, target.x - x);
+  const spread = ((host.rng?.() ?? 0.5) - 0.5) * 0.3;
+  const angle = baseAngle + spread;
+  spawnMuzzle(host, scene, angle, visual);
+
+  const speed = host.bulletSpeed ?? 0;
+  const vx = Math.cos(angle) * speed;
+  const vy = Math.sin(angle) * speed;
+  const movement = host.createBulletMovementHandle?.(vx, vy, visual);
+  return [
+    constructEnemyBullet({
+      scene,
+      x,
+      y,
+      angle,
+      vx,
+      vy,
+      lifetime: host.bulletLifetime ?? 0,
+      color: host.bulletColor ?? 0xffffff,
+      size: host.bulletSize ?? 3,
+      visual,
+      movement,
+      // The Swarm fleck carries no per-frame redraw hook (static identity).
+      includeRedraw: false,
+    }),
+  ];
+}
+
+/** Non-firing / not-yet-implemented weapons construct nothing. */
+function fireNothing(): EnemyWeaponBullet[] {
+  return [];
+}
+
+const PATTERN_IMPLEMENTATIONS: Readonly<
+  Record<
+    EnemyWeaponPattern,
+    (definition: EnemyWeaponDefinition, host: EnemyWeaponHost, now: number) => EnemyWeaponBullet[]
+  >
+> = {
+  none: fireNothing as never,
+  planned: fireNothing as never,
+  aimed: fireAimedWeapon,
+  spread: fireSpreadWeapon,
+  radial: fireRadialWeapon,
+  'radial-bullets': fireRadialBulletsWeapon,
+  coordinated: fireCoordinatedWeapon,
+};
+
+// ── Registry ────────────────────────────────────────────────────────
+
+function defineWeapon(
+  spec: Omit<EnemyWeaponDefinition, 'construct'>,
+): EnemyWeaponDefinition {
+  const definition: EnemyWeaponDefinition = {
+    ...spec,
+    construct: (entity: unknown, now: number) =>
+      PATTERN_IMPLEMENTATIONS[spec.pattern](
+        definition,
+        (entity ?? {}) as EnemyWeaponHost,
+        now,
+      ),
+  };
+  return definition;
+}
+
+/**
+ * Registered enemy weapon definitions keyed by weapon id.
+ *
+ * The weapon id vocabulary and the `weaponId` config-resolution helpers
+ * (`ENEMY_WEAPON_IDS`, `isValidEnemyWeaponId`,
+ * `defaultWeaponIdForShotPattern`, `effectiveEnemyWeaponId`) are re-exported
+ * from the leaf `src/core/enemyWeaponIds.ts` so config boot needs no engine.
+ */
+export {
+  DEFAULT_ENEMY_WEAPON_ID,
+  ENEMY_WEAPON_IDS,
+  defaultWeaponIdForShotPattern,
+  effectiveEnemyWeaponId,
+  isValidEnemyWeaponId,
+};
+
+export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinition>> = {
+  none: defineWeapon({
+    id: 'none',
+    description: 'Non-firing archetype: body contact (or a separate hazard) is the threat.',
+    shotPattern: 'none',
+    cadence: { intervalMs: 1000 },
+    telegraph: { durationMs: 0 },
+    visual: 'scout',
+    behaviour: 'straight',
+    sfx: { fire: null, advance: null },
+    perFrame: { update: 'straight', collision: false },
+    legacyMethod: 'tryFireNone',
+    implemented: true,
+    pattern: 'none',
+  }),
+  aimed: defineWeapon({
+    id: 'aimed',
+    description: 'Two-phase telegraphed aimed shot (Scout / march / Raider / swooper / sine-waver / looper).',
+    shotPattern: 'aimed',
+    cadence: { intervalMs: 1200 },
+    telegraph: { durationMs: TELEGRAPH_TELL_MS },
+    visual: 'scout',
+    behaviour: 'straight',
+    sfx: { fire: 'playScoutFireSound', advance: 'playScoutAdvanceCue' },
+    perFrame: { update: 'straight', collision: true },
+    legacyMethod: 'tryFireAimedBullet',
+    implemented: true,
+    pattern: 'aimed',
+  }),
+  spread: defineWeapon({
+    id: 'spread',
+    description: 'Downward fan burst of shards (Diver).',
+    shotPattern: 'spread',
+    cadence: { intervalMs: 1000 },
+    telegraph: { durationMs: 0 },
+    visual: 'diver',
+    behaviour: 'straight',
+    sfx: { fire: 'playDiverFireSound', advance: null },
+    perFrame: { update: 'straight', collision: true },
+    legacyMethod: 'tryFireSpreadBurst',
+    implemented: true,
+    pattern: 'spread',
+  }),
+  radial: defineWeapon({
+    id: 'radial',
+    description: 'Evenly spaced full-circle radial burst (Tank).',
+    shotPattern: 'radial',
+    cadence: { intervalMs: 2400 },
+    telegraph: { durationMs: 0 },
+    visual: 'tank',
+    behaviour: 'straight',
+    sfx: { fire: 'playTankFireSound', advance: 'playTankAdvanceCue' },
+    perFrame: { update: 'straight', collision: true },
+    legacyMethod: 'tryFireRadialBurst',
+    implemented: true,
+    pattern: 'radial',
+  }),
+  'radial-bullets': defineWeapon({
+    id: 'radial-bullets',
+    description: 'Telegraphed radial burst with one spoke aimed at the target (Phaser).',
+    shotPattern: 'radial',
+    cadence: { intervalMs: 2000 },
+    telegraph: { durationMs: TELEGRAPH_TELL_MS },
+    visual: 'phaser',
+    behaviour: 'straight',
+    sfx: { fire: 'playPhaserFireSound', advance: 'playPhaserAdvanceCue' },
+    perFrame: { update: 'straight', collision: true },
+    legacyMethod: 'tryFireRadialBullets',
+    implemented: true,
+    pattern: 'radial-bullets',
+  }),
+  coordinated: defineWeapon({
+    id: 'coordinated',
+    description: 'Coordinated burst volley: one slightly-spread aimed fleck per member (Swarm).',
+    shotPattern: 'coordinated',
+    cadence: { intervalMs: 900 },
+    telegraph: { durationMs: 0 },
+    visual: 'swarm',
+    behaviour: 'straight',
+    sfx: { fire: 'playSwarmBurstSound', advance: null },
+    perFrame: { update: 'straight', collision: true },
+    legacyMethod: 'tryFireBurstBullet',
+    implemented: true,
+    pattern: 'coordinated',
+  }),
+  // Net-new weapon ids (epic AC2 slices). Registered so designers can assign
+  // and validate them now; their firing behaviour and dedicated visuals land
+  // with their own slices. Until then dispatch falls back safely to `aimed`.
+  minefield: defineWeapon({
+    id: 'minefield',
+    description: 'Deploys armed, lingering proximity mines (epic AC2a — slice pending).',
+    shotPattern: 'spread',
+    cadence: { intervalMs: 1000 },
+    telegraph: { durationMs: TELEGRAPH_TELL_MS },
+    visual: 'tank',
+    behaviour: 'mine',
+    sfx: { fire: null, advance: null },
+    perFrame: { update: 'mine', collision: true },
+    legacyMethod: 'tryFireAimedBullet',
+    implemented: false,
+    pattern: 'planned',
+  }),
+  seeker: defineWeapon({
+    id: 'seeker',
+    description: 'Bounded-turn-rate homing missile (epic AC2b — slice pending).',
+    shotPattern: 'aimed',
+    cadence: { intervalMs: 1500 },
+    telegraph: { durationMs: TELEGRAPH_TELL_MS },
+    visual: 'swarm',
+    behaviour: 'homing',
+    sfx: { fire: null, advance: null },
+    perFrame: { update: 'homing', collision: true },
+    legacyMethod: 'tryFireAimedBullet',
+    implemented: false,
+    pattern: 'planned',
+  }),
+  laser: defineWeapon({
+    id: 'laser',
+    description: 'Telegraphed bounded-duration beam/hitscan (epic AC2c — slice pending).',
+    shotPattern: 'radial',
+    cadence: { intervalMs: 2000 },
+    telegraph: { durationMs: TELEGRAPH_TELL_MS },
+    visual: 'phaser',
+    behaviour: 'beam',
+    sfx: { fire: null, advance: null },
+    perFrame: { update: 'beam', collision: true },
+    legacyMethod: 'tryFireRadialBullets',
+    implemented: false,
+    pattern: 'planned',
+  }),
+};
+
+/**
+ * Resolves a weapon id to its definition. Unknown/custom/empty ids fall back
+ * safely to the aimed definition (`DEFAULT_ENEMY_WEAPON_ID`).
+ */
+export function resolveEnemyWeapon(weaponId: string): EnemyWeaponDefinition {
+  if (isValidEnemyWeaponId(weaponId)) {
+    return ENEMY_WEAPON_REGISTRY[weaponId];
+  }
+  return ENEMY_WEAPON_REGISTRY[DEFAULT_ENEMY_WEAPON_ID];
+}
+
+/**
+ * Fires a registered weapon once through the shared engine. Unknown ids and
+ * registered-but-not-yet-implemented ids fall back safely to `aimed`.
+ */
+export function fireEnemyWeapon(
+  weaponId: string,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  const resolved = resolveEnemyWeapon(weaponId);
+  const active = resolved.implemented
+    ? resolved
+    : resolveEnemyWeapon(DEFAULT_ENEMY_WEAPON_ID);
+  return active.construct(host, now) as EnemyWeaponBullet[];
+}
+
+// ── Boss phase-pattern weapons ──────────────────────────────────────
+
+/** Boss phase-pattern ids expressed through the shared weapon layer. */
+export type BossWeaponPattern =
+  | 'boss-spread'
+  | 'boss-spiral'
+  | 'boss-pulse'
+  | 'boss-desperation'
+  | 'boss-demonstrated';
+
+/** Structural host the Boss supplies to the shared phase-pattern weapon layer. */
+export interface BossWeaponHost {
+  scene: Phaser.Scene;
+  x: number;
+  y: number;
+  /** True while a phase telegraph is in progress (suppresses firing). */
+  telegraphing: boolean;
+  /** Shared volley gate: alive, shoot enabled, interval elapsed, probability. */
+  shouldFire(now: number): boolean;
+  bulletSpeed: number;
+  /** Spiral rotation angle (rad); read and advanced by spiral patterns. */
+  attackAngle: number;
+  isDesperation: boolean;
+  /** Current phase bullet tint (spiral pellet rim). */
+  phaseTint: number;
+  pulseWaveSpawn: boolean;
+  spawnPulseWave(alpha: number): unknown;
+  playerTargetX: number;
+  playerTargetY: number;
+  playFireSound(): void;
+  markFired(now: number): void;
+  bulletSize: number;
+  bulletLifetime: number;
+  bulletColor: number;
+  demonstratedWeapon?: {
+    readonly shape: BulletShape;
+    readonly color: number;
+    readonly length?: number;
+    readonly speed: number;
+    readonly offsets: readonly number[];
+  } | null;
+}
+
+function bossBullet(
+  host: BossWeaponHost,
+  angle: number,
+  speed: number,
+  visual?: EnemyBulletVisual,
+): EnemyWeaponBullet {
+  return constructEnemyBullet({
+    scene: host.scene,
+    x: host.x,
+    y: host.y,
+    angle,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    lifetime: host.bulletLifetime,
+    color: visual?.color ?? host.bulletColor,
+    size: host.bulletSize,
+    visual,
+    includeRedraw: false,
+  });
+}
+
+/**
+ * Projects one Boss weapon volley (phase pattern or demonstration) through the
+ * shared layer. The Boss entity owns the phase state machine and telegraph;
+ * the projectile geometry, visual identity and volley SFX live here.
+ */
+export function constructBossWeaponVolley(
+  pattern: BossWeaponPattern,
+  host: BossWeaponHost,
+  now: number,
+): unknown[] {
+  if (pattern === 'boss-demonstrated') {
+    const weapon = host.demonstratedWeapon;
+    if (weapon === null || weapon === undefined) return [];
+    if (host.telegraphing) return [];
+    if (!host.shouldFire(now)) return [];
+    const visual: EnemyBulletVisual = {
+      shape: weapon.shape,
+      color: weapon.color,
+      ...(weapon.length === undefined ? {} : { length: weapon.length }),
+    };
+    const heading = Math.PI / 2; // straight down, the shipped boss's aim
+    const bullets: EnemyWeaponBullet[] = [];
+    for (const offset of weapon.offsets) {
+      bullets.push(bossBullet(host, heading + offset, weapon.speed, visual));
+    }
+    host.playFireSound();
+    host.markFired(now);
+    return bullets;
+  }
+
+  if (host.telegraphing) return [];
+  if (!host.shouldFire(now)) return [];
+  const speed = host.bulletSpeed;
+
+  if (pattern === 'boss-spread') {
+    const visual = resolveEnemyBulletVisual('boss-spread');
+    if (visual.muzzle) {
+      spawnEnemyMuzzleFlash(
+        host.scene,
+        host.x,
+        host.y,
+        Math.PI / 2,
+        visual.muzzle,
+      );
+    }
+    const bullets: EnemyWeaponBullet[] = [];
+    const count = host.isDesperation ? 9 : 7;
+    const spreadAngle = Math.PI * 0.6; // 108° total spread
+    const startAngle = Math.PI / 2 + spreadAngle / 2;
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      const angle = startAngle - t * spreadAngle;
+      bullets.push(bossBullet(host, angle, speed, visual));
+    }
+    host.playFireSound();
+    host.markFired(now);
+    return bullets;
+  }
+
+  if (pattern === 'boss-spiral') {
+    const visual = resolveEnemyBulletVisual('boss-spiral');
+    if (visual.muzzle) {
+      spawnEnemyMuzzleFlash(host.scene, host.x, host.y, 0, {
+        ...visual.muzzle,
+        color: host.phaseTint,
+      });
+    }
+    const bullets: EnemyWeaponBullet[] = [];
+    const count = host.isDesperation ? 16 : 12;
+    for (let i = 0; i < count; i++) {
+      const angle = host.attackAngle + (Math.PI * 2 * i) / count;
+      bullets.push(
+        bossBullet(host, angle, speed, { ...visual, rimColor: host.phaseTint }),
+      );
+    }
+    host.attackAngle += 0.3; // rotate the spiral next volley
+    host.playFireSound();
+    host.markFired(now);
+    return bullets;
+  }
+
+  if (pattern === 'boss-pulse') {
+    const visual = resolveEnemyBulletVisual('boss-pulse');
+    const bullets: EnemyWeaponBullet[] = [];
+    if (host.pulseWaveSpawn) {
+      bullets.push(host.spawnPulseWave(0.4) as EnemyWeaponBullet);
+    }
+    if (visual.muzzle) {
+      const dx = host.playerTargetX - host.x;
+      const dy = host.playerTargetY - host.y;
+      spawnEnemyMuzzleFlash(
+        host.scene,
+        host.x,
+        host.y,
+        Math.atan2(dy, dx),
+        visual.muzzle,
+      );
+    }
+    const aimCount = host.isDesperation ? 4 : 3;
+    for (let i = 0; i < aimCount; i++) {
+      const dx = host.playerTargetX - host.x;
+      const dy = host.playerTargetY - host.y;
+      const baseAngle = Math.atan2(dy, dx);
+      const fanSpread = 0.2;
+      const angle = baseAngle + (i - (aimCount - 1) / 2) * fanSpread;
+      bullets.push(bossBullet(host, angle, speed, visual));
+    }
+    host.playFireSound();
+    host.markFired(now);
+    return bullets;
+  }
+
+  // boss-desperation: spread + spiral + aimed + pulse wave.
+  const visual = resolveEnemyBulletVisual('boss-desperation');
+  if (visual.muzzle) {
+    spawnEnemyMuzzleFlash(host.scene, host.x, host.y, 0, visual.muzzle);
+  }
+  const bullets: EnemyWeaponBullet[] = [];
+
+  // Layer 1: spread (5 bullets).
+  const spreadCount = 5;
+  const spreadAngle = Math.PI * 0.5;
+  for (let i = 0; i < spreadCount; i++) {
+    const t = i / (spreadCount - 1);
+    const angle = Math.PI / 2 + spreadAngle / 2 - t * spreadAngle;
+    bullets.push(bossBullet(host, angle, speed, visual));
+  }
+
+  // Layer 2: spiral (8 bullets).
+  for (let i = 0; i < 8; i++) {
+    const angle = host.attackAngle + (Math.PI * 2 * i) / 8 + Math.PI / 8;
+    bullets.push(bossBullet(host, angle, speed, visual));
+  }
+  host.attackAngle += 0.5;
+
+  // Layer 3: aimed shot.
+  const dx = host.playerTargetX - host.x;
+  const dy = host.playerTargetY - host.y;
+  const aimAngle = Math.atan2(dy, dx);
+  bullets.push(bossBullet(host, aimAngle, speed, visual));
+
+  // Pulse wave (native-resolution stroked ring — see Boss._spawnPulseWave).
+  if (host.pulseWaveSpawn) {
+    bullets.push(host.spawnPulseWave(0.5) as EnemyWeaponBullet);
+  }
+
+  host.playFireSound();
+  host.markFired(now);
+  return bullets;
+}

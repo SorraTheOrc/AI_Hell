@@ -1,95 +1,101 @@
 /**
- * Shared enemy-fire dispatcher (parent AH-0MUII2FJ5007MDDA, gap 2).
+ * Shared enemy-fire dispatcher (parent AH-0MUII2FJ5007MDDA, gap 2;
+ * weapon-layer refactor AH-0MXCCKGLV000DE22).
  *
- * The archetype-key → `tryFire*` mapping used to be duplicated in
- * `PlayScene._fireFor` and `GymFodderEnemies.collectBullets`, with a third copy in
- * `GymPowerUpsCombat._tickScouts` that also used a fake fixed 16 ms clock.
- * This module is the single seam: every scene resolves an enemy's fire method
- * here, so wiring a new archetype (e.g. the planned Harvester) is a one-line
- * change and the fire cadence is always driven by the caller's scene clock.
+ * This is the single seam every scene (`PlayScene` and every gym) resolves an
+ * enemy's fire through. It now resolves an archetype to a **weapon id** in the
+ * pluggable enemy-weapon registry (`src/entities/enemyWeapons.ts`) instead of
+ * hard-coding an archetype → `tryFire*` method map:
+ *
+ * - the archetype's configured `weaponId` (data-driven from
+ *   `src/data/enemy-configs.csv` → `EnemyConfig`) wins when the config exists;
+ * - an unknown/custom (Save As) key, or a key whose config has not loaded
+ *   yet, falls back to the legacy compatibility adapter
+ *   (`LEGACY_ARCHETYPE_WEAPON_IDS`) and then to the aimed weapon.
+ *
+ * Entity classes no longer own firing bodies: their `tryFire*` methods are
+ * thin delegations into the shared weapon layer. The dispatcher calls the
+ * weapon's legacy method on the entity when it exists (preserving spies and
+ * the historical `ENEMY_FIRE_METHODS` compatibility view), and otherwise fires
+ * the weapon directly through the shared layer using the entity's weapon host
+ * — so a designer can assign any registered weapon to any archetype by
+ * editing one CSV row.
  *
  * The dispatcher takes `now` as an explicit parameter rather than reading a
- * clock itself, so the seam survives the planned beat-clock fire scheduling
+ * clock itself, so the seam survives the beat-clock fire scheduling
  * (`AH-0MUAYB8EH005RJ8B`) and stays deterministic under test.
  *
  * @module entities/enemyFire
  */
 
-/**
- * Canonical archetype-key → `tryFire*` method-name mapping. This is the one
- * place a new enemy archetype is wired for firing.
- */
-export const ENEMY_FIRE_METHODS = {
-  scout: 'tryFireAimedBullet',
-  // Space Invaders marching block (AH-0MV01EDZS0005R20): aimed shots, gated
-  // by the level's fire rule exactly like the Scout.
-  march: 'tryFireAimedBullet',
-  diver: 'tryFireSpreadBurst',
-  tank: 'tryFireRadialBurst',
-  phaser: 'tryFireRadialBullets',
-  swarm: 'tryFireBurstBullet',
-  // The Harvester never fires. An explicit non-firing entry (rather than a
-  // missing key) keeps it out of the aimed-shot fallback and documents the
-  // intent next to the firing archetypes.
-  harvester: 'tryFireNone',
-  // The Galaga capturer never fires a bullet — its beam is a distinct hazard
-  // resolved by the shared capture-beam step (AH-0MV01EFII008298D).
-  capturer: 'tryFireNone',
-  // Pac-Man personality pursuers (AH-0MV01EH2U008XT3Q) never fire at any
-  // level — their threat is body contact, resolved by the shared enemy-body
-  // collision rule. Explicit non-firing entries keep them out of the
-  // aimed-shot fallback.
-  'ghost-chase': 'tryFireNone',
-  'ghost-ambush': 'tryFireNone',
-  'ghost-flank': 'tryFireNone',
-  'ghost-wander': 'tryFireNone',
-  // Centipede segments (classic-arcade archetype, AH-0MV01EJ92008ZZ86) never
-  // fire at any level — the weaving linked body is the threat. An explicit
-  // non-firing entry keeps the key out of the aimed-shot fallback.
-  centipede: 'tryFireNone',
-  // Robotron homing-horde grunts (classic-arcade archetype,
-  // AH-0MV01EKTL001NRE6) never fire at any level — the swarm of bodies is the
-  // threat. An explicit non-firing entry keeps the key out of the aimed-shot
-  // fallback.
-  grunt: 'tryFireNone',
-  // Defender patrol-and-attack raider (classic-arcade archetype,
-  // AH-0MV01EM7U0033W7L) fires an aimed shot during its committed attack run;
-  // the level fire rule (shootEnabled, Levels 4+) and the attack-mode gate are
-  // enforced inside the entity's `tryFireAimedBullet`.
-  raider: 'tryFireAimedBullet',
-  // Net-new Galaxian-style swooper (AH-0MXCE2GCY007CE69) shares the Scout's
-  // aimed-shot seam (two-phase tell + shared pellet visual); its signature
-  // difference is the shared `swoop` movement path, not a new fire rule.
-  swooper: 'tryFireAimedBullet',
-  // Net-new R-Type-style sine waver (AH-0MXCE2GWZ005P5T5) shares the Scout's
-  // aimed-shot seam (two-phase tell + shared pellet visual); its signature
-  // difference is the pronounced shared `weave` movement path, not a new fire
-  // rule.
-  'sine-waver': 'tryFireAimedBullet',
-  // Net-new looping figure-eight flyer (AH-0MXCE2HH9004ZEHJ) shares the
-  // Scout's aimed-shot seam (two-phase tell + shared pellet visual); its
-  // signature difference is the continuous shared `loop` movement path, not a
-  // new fire rule.
-  looper: 'tryFireAimedBullet',
-  // Missile Command orbital strike (AH-0MV01ENX00055CG1) never fires bullets
-  // — its threat is the telegraphed falling projectile that detonates in a
-  // radial burst. An explicit non-firing entry keeps it out of the aimed-shot
-  // fallback.
-  'orbital-strike': 'tryFireNone',
-  // Frogger lane traffic (classic-arcade archetype, AH-0MV01EPM40008N8T) never
-  // fires — the moving lane body is the threat. An explicit non-firing entry
-  // keeps the key out of the aimed-shot fallback.
-  'lane-traffic': 'tryFireNone',
-} as const;
+import {
+  DEFAULT_ENEMY_WEAPON_ID,
+  effectiveEnemyWeaponId,
+  resolveEnemyWeapon,
+  type EnemyWeaponDefinition,
+  type EnemyWeaponHost,
+} from './enemyWeapons';
+import { loadEnemyConfig } from '../core/enemyConfig';
+import { configRegistryRevision, hasEnemyConfig } from '../core/configStore';
 
-/** A method name that participates in the shared mapping. */
+/** Legacy entity method names participating in the compatibility adapter. */
 export type EnemyFireMethod =
-  (typeof ENEMY_FIRE_METHODS)[keyof typeof ENEMY_FIRE_METHODS];
+  | 'tryFireAimedBullet'
+  | 'tryFireSpreadBurst'
+  | 'tryFireRadialBurst'
+  | 'tryFireRadialBullets'
+  | 'tryFireBurstBullet'
+  | 'tryFireNone';
 
 /**
- * Fallback method for unknown/custom keys — mirrors the Scout default used
- * by the previous per-scene copies, so Save As enemies (custom keys) keep
- * firing with the aimed-shot behaviour.
+ * Compatibility adapter: the historical archetype keys and the weapon id each
+ * one carries. Used for keys whose data-driven config has not loaded yet
+ * (e.g. before boot / in unit tests) and for custom/unknown keys, which fall
+ * back to the aimed weapon.
+ */
+const LEGACY_ARCHETYPE_WEAPON_IDS: Readonly<Record<string, string>> = {
+  scout: 'aimed',
+  march: 'aimed',
+  diver: 'spread',
+  tank: 'radial',
+  phaser: 'radial-bullets',
+  swarm: 'coordinated',
+  // Non-firing archetypes: explicit entries keep them out of the aimed
+  // fallback (their threat is body contact or a separate hazard seam).
+  harvester: 'none',
+  capturer: 'none',
+  'ghost-chase': 'none',
+  'ghost-ambush': 'none',
+  'ghost-flank': 'none',
+  'ghost-wander': 'none',
+  centipede: 'none',
+  grunt: 'none',
+  raider: 'aimed',
+  swooper: 'aimed',
+  'sine-waver': 'aimed',
+  looper: 'aimed',
+  'orbital-strike': 'none',
+  'lane-traffic': 'none',
+};
+
+/** The legacy archetype keys exposed by the compatibility view. */
+const LEGACY_ARCHETYPE_KEYS = Object.keys(LEGACY_ARCHETYPE_WEAPON_IDS);
+
+/** Resolved archetype cache, invalidated whenever the config registry changes. */
+let cachedRevision = -1;
+const archetypeWeaponCache = new Map<string, EnemyWeaponDefinition>();
+
+/**
+ * Compatibility adapter view: archetype key → legacy `tryFire*` method name,
+ * derived from the weapon registry (the previous hard-coded map).
+ */
+export const ENEMY_FIRE_METHODS = Object.fromEntries(
+  LEGACY_ARCHETYPE_KEYS.map((key) => [key, enemyFireMethod(key)]),
+) as Readonly<Record<string, EnemyFireMethod>>;
+
+/**
+ * Fallback method for unknown/custom keys — the aimed weapon's legacy method,
+ * so Save As enemies (custom keys) keep firing with the aimed-shot behaviour.
  */
 export const DEFAULT_ENEMY_FIRE_METHOD: EnemyFireMethod = 'tryFireAimedBullet';
 
@@ -101,13 +107,40 @@ export const DEFAULT_ENEMY_FIRE_METHOD: EnemyFireMethod = 'tryFireAimedBullet';
  */
 export const NON_FIRING_FIRE_METHOD: EnemyFireMethod = 'tryFireNone';
 
-/** Resolves the `tryFire*` method name for an enemy archetype key. */
+/** Resolves the data-driven (or legacy-adapter) weapon id for an archetype key. */
+function archetypeWeaponId(enemyKey: string): string {
+  if (hasEnemyConfig(enemyKey)) {
+    return effectiveEnemyWeaponId(loadEnemyConfig(enemyKey));
+  }
+  const legacy = LEGACY_ARCHETYPE_WEAPON_IDS[enemyKey];
+  if (legacy !== undefined) return legacy;
+  return DEFAULT_ENEMY_WEAPON_ID;
+}
+
+/**
+ * Resolves the active weapon definition for an enemy archetype key. Unknown
+ * keys default to the aimed weapon; registered-but-unimplemented weapons
+ * (planned net-new slices) fall back safely to aimed at dispatch time.
+ */
+function resolveArchetypeWeapon(enemyKey: string): EnemyWeaponDefinition {
+  const revision = configRegistryRevision();
+  if (revision !== cachedRevision) {
+    archetypeWeaponCache.clear();
+    cachedRevision = revision;
+  }
+  const cached = archetypeWeaponCache.get(enemyKey);
+  if (cached) return cached;
+  const resolved = resolveEnemyWeapon(archetypeWeaponId(enemyKey));
+  const active = resolved.implemented
+    ? resolved
+    : resolveEnemyWeapon(DEFAULT_ENEMY_WEAPON_ID);
+  archetypeWeaponCache.set(enemyKey, active);
+  return active;
+}
+
+/** Resolves the legacy `tryFire*` method name for an enemy archetype key. */
 export function enemyFireMethod(enemyKey: string): EnemyFireMethod {
-  return (
-    (ENEMY_FIRE_METHODS as Record<string, EnemyFireMethod | undefined>)[
-      enemyKey
-    ] ?? DEFAULT_ENEMY_FIRE_METHOD
-  );
+  return resolveArchetypeWeapon(enemyKey).legacyMethod as EnemyFireMethod;
 }
 
 /**
@@ -117,16 +150,16 @@ export function enemyFireMethod(enemyKey: string): EnemyFireMethod {
  * This is the allocation-free form of {@link fireForEnemy}: it never creates
  * the result array, so a scene that collects one frame of fire from every
  * enemy can push straight into its live bullet list (AH-0MVXV0F0Y004NENT).
- * The dispatch itself — the spawning gate, the archetype mapping and the
+ * The dispatch itself — the spawning gate, the weapon-id resolution and the
  * single-bullet-or-array normalisation — lives **only** here, so the two
  * entry points cannot drift (gym↔game parity, AH-0MUGZDTFX004RBD1):
  * `fireForEnemy` is a thin wrapper that allocates `out` and delegates.
  *
- * @param entity — the enemy entity (structurally any object exposing the
- *   mapped `tryFire*(now)` method); typed `unknown` so every scene's entity
- *   type can be passed without a cast.
- * @param enemyKey — the archetype key (e.g. `scout`, `diver`); unknown keys
- *   fall back to the aimed shot.
+ * @param entity — the enemy entity (a weapon host exposing its legacy
+ *   `tryFire*(now)` method); typed `unknown` so every scene's entity type can
+ *   be passed without a cast.
+ * @param enemyKey — the archetype key (e.g. `scout`, `diver`); its configured
+ *   `weaponId` selects the weapon, unknown keys fall back to the aimed shot.
  * @param now — the caller's scene clock in milliseconds.
  * @param out — the caller-owned array the fired bullets are appended to, in
  *   fire order. Never reallocated or replaced by this helper.
@@ -140,15 +173,32 @@ export function collectEnemyFire<TBullet>(
   if (entity === null || entity === undefined) return;
   // Spawning enemies are still growing — they cannot fire yet.
   if ((entity as { isSpawning?: boolean }).isSpawning) return;
-  const method = enemyFireMethod(enemyKey);
+
+  const definition = resolveArchetypeWeapon(enemyKey);
+
+  // Compatibility path: call the weapon's legacy method on the entity when it
+  // exists (entities delegate it to the shared layer; test spies observe it).
+  const method = definition.legacyMethod;
   const fn = (entity as Record<string, unknown>)[method];
-  if (typeof fn !== 'function') return;
-  const result = (fn as (n: number) => unknown).call(entity, now);
-  if (Array.isArray(result)) {
-    for (const bullet of result as TBullet[]) out.push(bullet);
+  if (typeof fn === 'function') {
+    const result = (fn as (n: number) => unknown).call(entity, now);
+    if (Array.isArray(result)) {
+      for (const bullet of result as TBullet[]) out.push(bullet);
+      return;
+    }
+    if (result !== null && result !== undefined) out.push(result as TBullet);
     return;
   }
-  if (result !== null && result !== undefined) out.push(result as TBullet);
+
+  // Any-weapon assignment: the entity does not carry the legacy method for
+  // its configured weapon, so fire the weapon directly through the shared
+  // layer using the entity's weapon host.
+  if (definition.pattern === 'none') return;
+  const hostBuilder = (entity as { enemyWeaponHost?: () => EnemyWeaponHost })
+    .enemyWeaponHost;
+  if (typeof hostBuilder !== 'function') return;
+  const bullets = definition.construct(hostBuilder.call(entity), now);
+  for (const bullet of bullets) out.push(bullet as TBullet);
 }
 
 /**
@@ -158,11 +208,11 @@ export function collectEnemyFire<TBullet>(
  * only needs to append the fire to an existing list should call
  * {@link collectEnemyFire} instead (AH-0MVXV0F0Y004NENT).
  *
- * @param entity — the enemy entity (structurally any object exposing the
- *   mapped `tryFire*(now)` method); typed `unknown` so every scene's entity
- *   type can be passed without a cast.
- * @param enemyKey — the archetype key (e.g. `scout`, `diver`); unknown keys
- *   fall back to the aimed shot.
+ * @param entity — the enemy entity (a weapon host exposing its legacy
+ *   `tryFire*(now)` method); typed `unknown` so every scene's entity type can
+ *   be passed without a cast.
+ * @param enemyKey — the archetype key (e.g. `scout`, `diver`); its configured
+ *   `weaponId` selects the weapon, unknown keys fall back to the aimed shot.
  * @param now — the caller's scene clock in milliseconds.
  * @returns the bullets fired this call, always as a new array (the mapping's
  *   methods return either a single bullet or an array).

@@ -17,6 +17,10 @@
 
 import Phaser from 'phaser';
 
+import type {
+  EnemyWeaponCadence,
+  EnemyWeaponHost,
+} from './enemyWeapons';
 import { HIT_RADIUS_BUFFER_PX } from '../core/constants';
 import type { EliteBehaviour } from '../core/eliteVocabulary';
 import type { EliteSplitBurstState } from '../scenes/core/eliteMechanics';
@@ -149,6 +153,8 @@ export interface BaseEnemyConfig {
   fireInterval?: number;
   /** Probability that a fire cycle produces a shot (0–1). */
   shotProbability?: number;
+  /** Burst / radial-spoke count (shared weapon-host field). */
+  burstCount?: number;
   /**
    * Hit points before the enemy is destroyed (data-driven; AH-0MUI820PM0038HS2).
    * Defaults to `1` so every single-hit archetype is unchanged.
@@ -239,6 +245,15 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
 
   /** Timestamp of the last fire attempt (ms). */
   protected _lastFireTime = 0;
+
+  /** Whether a two-phase fire telegraph is currently in progress. */
+  protected _isTelling = false;
+
+  /** Clock value when the current fire telegraph started. */
+  protected _tellStartTime = 0;
+
+  /** Configured burst / radial-spoke count (defaults to 1). */
+  protected readonly _burstCount: number;
 
   /** Position within the formation, assigned from config. */
   protected readonly formationOffset: FormationOffset;
@@ -457,6 +472,7 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     this._bulletMovement = config.bulletMovement;
     this._fireInterval = config.fireInterval ?? 1000;
     this._shotProbability = config.shotProbability ?? 1.0;
+    this._burstCount = config.burstCount ?? 1;
     this._health = config.health ?? 1;
     this._maxHealth = this._health;
     this._forceFieldHits = sanitiseForceFieldHits(config.forceFieldHits);
@@ -1106,6 +1122,71 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   /** Set whether the enemy is allowed to fire. */
   set shootEnabled(value: boolean) {
     this._shootEnabled = value;
+  }
+
+  /**
+   * Public host adapter for the pluggable enemy-weapon layer
+   * (AH-0MXCCKGLV000DE22): the shared dispatcher and the entity's delegating
+   * `tryFire*` methods both build the weapon host through this seam, so any
+   * registered weapon can be assigned to any archetype by config alone.
+   */
+  enemyWeaponHost(): EnemyWeaponHost {
+    const self = this;
+    const cadence: EnemyWeaponCadence = {
+      get lastFireTime() {
+        return self._lastFireTime;
+      },
+      set lastFireTime(value: number) {
+        self._lastFireTime = value;
+      },
+      get isTelling() {
+        return self._isTelling;
+      },
+      set isTelling(value: boolean) {
+        self._isTelling = value;
+      },
+      get tellStartTime() {
+        return self._tellStartTime;
+      },
+      set tellStartTime(value: number) {
+        self._tellStartTime = value;
+      },
+    };
+    const scene = (this.scene ?? null) as Phaser.Scene | null;
+    const defaultTarget = {
+      x: scene?.scale?.width !== undefined ? scene.scale.width / 2 : 480,
+      y: scene?.scale?.height !== undefined ? scene.scale.height - 40 : 500,
+    };
+    return {
+      scene,
+      x: this.x,
+      y: this.y,
+      shootEnabled: this._shootEnabled,
+      alive: this._alive,
+      fireInterval: this._fireInterval,
+      shotProbability: this._shotProbability,
+      rng: this._rng,
+      bulletSpeed: this._bulletSpeed,
+      bulletLifetime: this._bulletLifetime,
+      burstCount: this._burstCount,
+      bulletColor: this._bulletColor,
+      bulletSize: this._bulletSize,
+      target: defaultTarget,
+      cadence,
+      wrapAware: this._wrapAware,
+      createBulletMovementHandle: (vx, vy, visual) =>
+        this.createBulletMovementHandle(vx, vy, visual),
+      ...this.weaponHostOverrides(),
+    };
+  }
+
+  /**
+   * Subclass hook: archetype-specific weapon-host fields (aim target, bullet
+   * visual identity, tell side effects). Base fields are filled by
+   * {@link enemyWeaponHost}.
+   */
+  protected weaponHostOverrides(): Partial<EnemyWeaponHost> {
+    return {};
   }
 
   // ── Spawn animation state (wormhole entry) ────────────────────────

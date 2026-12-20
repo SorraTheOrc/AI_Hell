@@ -22,15 +22,10 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
-import { GAME_HEIGHT, GAME_WIDTH } from '../core/constants';
-import { aimVectorToTarget, type WrapWorld } from '../scenes/core/enemyTargeting';
 import { FormationOffset } from '../utils/formations';
-import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
 import type { EnemyBulletArchetype } from '../utils/bulletVisuals';
-import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
-import { playScoutAdvanceCue, playScoutFireSound } from '../audio/effects';
+import { fireEnemyWeapon, type EnemyWeaponHost } from './enemyWeapons';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
 import type {
@@ -101,12 +96,6 @@ export const SCOUT_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
 ]);
 
 /**
- * The playfield wrap model consumed by the shared aim maths — the same
- * period enemy bullets wrap on (`GAME_WIDTH` × `GAME_HEIGHT`).
- */
-const PLAYFIELD: WrapWorld = { width: GAME_WIDTH, height: GAME_HEIGHT };
-
-/**
  * Advance audio cue duration (ms) — the per-entity tell before each
  * aimed shot. At least 500 ms lead time per GDD §7.3 and at most the
  * fire interval so cues never overlap shots. Mirrors the Phaser tell
@@ -137,6 +126,8 @@ export interface ScoutConfig {
    */
   bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
+  /** Burst / radial-spoke count consumed by the shared weapon layer. */
+  burstCount?: number;
   /**
    * Chance (fraction `0.0`–`1.0`) that this scout fires when the interval
    * elapses (per shot cycle). Defaults to `1.0` (current behaviour). A
@@ -212,8 +203,6 @@ export interface ScoutBullet {
 export class Scout extends BaseEnemy {
   // ── Scout-specific fields ────────────────────────────────────────
 
-  private _tellStartTime = 0;
-  private _isTelling = false;
   /** Current aim target. */
   protected readonly target: Phaser.Math.Vector2;
 
@@ -232,6 +221,7 @@ export class Scout extends BaseEnemy {
       bulletLifetime: config.bulletLifetime,
       fireInterval: config.fireInterval ?? SCOUT_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
+      burstCount: config.burstCount,
       health: config.health,
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
@@ -358,114 +348,21 @@ export class Scout extends BaseEnemy {
   // ── Behaviour ────────────────────────────────────────────────────
 
   /**
-   * Fires an aimed shot toward the target if shoot mode is on, the scout
-   * is alive, and the fire interval has elapsed. Returns the bullet on
-   * success, null otherwise (no shot) — lets the scene stay unaware of
-   * firing policy.
-   *
-   * Two-phase tell (mirrors the Phaser entity, GDD §7.3): once the fire
-   * interval elapses the first call STARTS the tell — plays the ≥ 500 ms
-   * advance audio cue and returns no bullet; a later call made after the
-   * tell duration completes fires the shot and plays the Scout fire sound
-   * exactly once. This telegraphes aimed shots so players can react.
+   * Fires an aimed shot through the shared pluggable enemy-weapon layer
+   * (AH-0MXCCKGLV000DE22): the two-phase telegraph, aim maths, projectile
+   * construction and SFX all live in `src/entities/enemyWeapons.ts`. Returns
+   * the bullet on success, null otherwise.
    */
   tryFireAimedBullet(now: number): ScoutBullet | null {
-    // Belt-and-braces null-scene guard (AH-0MTVYBELZ000EZ1Y): when a scene is
-    // restarted the old display-list children have `scene === undefined`;
-    // ticking them here would dereference undefined (crash).
-    if (!this.scene) return null;
-    if (!this._shootEnabled || !this._alive) return null;
-    if (now - this._lastFireTime < this._fireInterval) return null;
+    const fired = fireEnemyWeapon('aimed', this.enemyWeaponHost(), now);
+    return (fired[0] ?? null) as ScoutBullet | null;
+  }
 
-    if (this._isTelling) {
-      // Still inside the tell window — the shot has not been announced
-      // for the full ≥ 500 ms lead yet; wait for the cue to complete.
-      if (now - this._tellStartTime < SCOUT_ADVANCE_CUE_DURATION) return null;
-      // Tell complete → fire this shot now.
-      this._isTelling = false;
-      this._tellStartTime = 0;
-      this._lastFireTime = now;
-    } else {
-      // Interval elapsed, not telling — roll the shot probability at the
-      // decision point BEFORE starting the tell. A failed roll consumes
-      // the cycle and never plays an advance cue that would produce no
-      // shot (constraint: tell/RNG interaction).
-      if (!(this._rng() < this._shotProbability)) {
-        this._lastFireTime = now;
-        return null;
-      }
-      // Start the tell (advance cue).
-      // Schedule cue + fire sound back-to-back: the fire sound is
-      // scheduled at currentTime + SCOUT_ADVANCE_CUE_DURATION so it
-      // lands exactly as the cue ends, flowing with no dead gap.
-      this._isTelling = true;
-      this._tellStartTime = now;
-      playScoutAdvanceCue();
-      playScoutFireSound();
-      return null;
-    }
-
-    // Seam-aware aim (AH-0MVKXBTNJ003F1TC, parent AH-0MV9G3DZ9003P7P8): the
-    // launch heading follows the shortest wrapped path when this archetype is
-    // wrap-aware, so the shot leaves one edge and arrives from the opposite
-    // edge exactly as the wrapping bullet does. A non-aware archetype
-    // (`wrapAware: false`, e.g. march) returns the raw deltas untouched —
-    // bit-identical to the pre-wrap direct aim. The maths lives once in the
-    // shared `aimVectorToTarget` helper, so every archetype sharing this
-    // fire seam (Scout, march, Raider) inherits it without a per-class copy.
-    const { dx, dy, distance: dist, heading } = aimVectorToTarget(
-      this,
-      this.target,
-      this.wrapAware,
-      PLAYFIELD,
-    );
-    // The shared Scout/Invader projectile identity (AH-0MV822CQL005R4MM): a
-    // small alien pellet with an enemy-tinted core and a faint pulse, plus
-    // its green launch pop — resolved from the shared identity registry and
-    // drawn through the shared bullet-shape seam. Because EVERY scene drives
-    // this same `tryFireAimedBullet` through `fireForEnemy`, the pellet's
-    // shape, pulse, trail and launch pop are identical in the game and every
-    // gym (gym↔game parity by construction). Firing logic, speed, interval
-    // and lifetime are unchanged — this is visuals/feel only.
-    const visual = resolveEnemyBulletVisual(this.bulletVisualArchetype);
-    const { graphics, color, redraw } = createBullet({
-      scene: this.scene,
-      color: this._bulletColor,
-      size: this._bulletSize,
-      x: this.x,
-      y: this.y,
-      shape: visual.shape,
-      length: visual.length,
-      rimColor: visual.rimColor,
-      thickness: visual.thickness,
-      alpha: visual.alpha,
-      tail: visual.tail,
-      angle: heading,
-    });
-    // Fire VFX / launch cue: the shared enemy fire-time launch pop at the
-    // scout's body, spawned through the shared `src/vfx/enemyMuzzleFlash`
-    // helper from this shared fire seam (cheap Graphics primitive, self-
-    // cleaning tween).
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(this.scene, this.x, this.y, heading, visual.muzzle);
-    }
-
-    const vx = (dx / dist) * this._bulletSpeed;
-    const vy = (dy / dist) * this._bulletSpeed;
-    // Bullet path component (AH-0MXC4421N000KJ76): seeded from this entity's
-    // rng when the configured/identity pattern is a moving one; absent for
-    // the shipped constant shots, so no rng draw and no path change.
-    const movement = this.createBulletMovementHandle(vx, vy, visual);
-
+  /** Archetype-specific weapon-host fields (aim target + bullet identity). */
+  protected override weaponHostOverrides(): Partial<EnemyWeaponHost> {
     return {
-      graphics,
-      color,
-      redraw,
-      vx,
-      vy,
-      lifetime: this._bulletLifetime,
-      elapsed: 0,
-      ...(movement === undefined ? {} : { movement }),
+      target: this.target,
+      visualArchetype: this.bulletVisualArchetype,
     };
   }
 }
