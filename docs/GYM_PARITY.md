@@ -1205,6 +1205,34 @@ expiry preservation, game↔gym path identity) and
 override, straight shooters unchanged); `src/scenes/core/bulletLifecycle.test.ts`
 keeps the shared wrap/fade/lifetime and hot-loop budget guards green.
 
+## Shared per-frame projectile behaviour seam (AH-0MXCCKH9S0061NC7)
+
+Homing (seeking missiles), armed proximity hazards (mines) and telegraphed
+beams run through the one shared `advanceWrappingBullets` lifecycle, never a
+scene loop. A bullet carries an optional `behaviour` handle from
+[`src/scenes/core/bulletBehaviour.ts`](../src/scenes/core/bulletBehaviour.ts);
+the lifecycle steps it before integration with the **target** it is passed, so
+every enemy-bullet scene passes its live player position as the sixth argument:
+
+| Scene | Target passed | Verdict |
+|-------|---------------|---------|
+| PlayScene | `_advanceBullets` → `this.player` | `parity` |
+| GymFormationScene (and all formation gym subclasses) | `_advanceEnemyBullets` → `this.player` | `parity` |
+| GymPowerUpsCombat | `_advanceEnemyBullets` → `this.player` | `parity` |
+| GymLevel / GymBotTuning | `_advanceEnemyBullets` → `this.player` | `parity` |
+| GymRechargeTuning | `_advanceEnemyBullets` → `this.player` | `parity` |
+
+Straight bullets (no behaviour, or an explicit `straight`) keep the
+byte-identical fast path (four-edge wrap, expiry, fade, Chrono resolver). The
+caps `MAX_BEHAVIOUR_PROJECTILES = 64` and `MAX_BEHAVIOUR_STEPS_PER_FRAME = 64`
+bound the work; the stationary telegraphed beam hazard for the lasers weapon is
+`src/scenes/core/enemyBeamHazard.ts` (borrowing the same beam behaviour timing,
+damage-once per activation, no wrap).
+
+**Automated guards.** `bulletBehaviour.test.ts`, `enemyBeamHazard.test.ts`, the
+behaviour-path budget/allocation guard in `bulletLifecycle.test.ts`, and the
+target-wiring guard in `src/scenes/core/CombatScene.equivalence.test.ts`.
+
 ## Weapon category model parity (F1–F6, parent AH-0MXEIDMD40018VSV)
 
 The three drawn weapon categories (`rapid`, `long`, `area` — **5/5/5**) and the

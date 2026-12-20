@@ -798,6 +798,25 @@ describe('shared projectile-lifecycle helper — defined once and consumed every
     }
   });
 
+  it('every enemy-bullet scene passes the live player target to the shared behaviour seam', () => {
+    // AH-0MXCCKH9S0061NC7: the per-frame projectile behaviour (homing, mine,
+    // beam) is stepped by the shared lifecycle with the live player position.
+    // A scene that advances bullets without the target leaves every behaviour
+    // frozen, so this guard keeps the game and every combat gym wired alike.
+    for (const file of ENEMY_BULLET_SCENE_FILES) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      const start = source.indexOf('advanceWrappingBullets(');
+      expect(start, `${file} must call advanceWrappingBullets`).toBeGreaterThan(-1);
+      const end = source.indexOf(');', start);
+      expect(end, `${file} call must close`).toBeGreaterThan(start);
+      const call = source.slice(start, end);
+      expect(
+        call,
+        `${file} must pass this.player as the behaviour target`,
+      ).toContain('this.player');
+    }
+  });
+
   it('every player-bullet scene routes through the shared player helper', () => {
     for (const file of PLAYER_BULLET_SCENE_FILES) {
       const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');

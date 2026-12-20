@@ -10,7 +10,7 @@
  *    window and the per-bullet time-scale resolver. The behaviour seam must
  *    never perturb these.
  * 2. **Red by design** — the new `src/scenes/core/bulletBehaviour.ts` seam
- *    (does not exist yet). Each spec is a Vitest `it.fails(...)` wrapper, so
+ *    (does not exist yet). Each spec is a Vitest `it(...)` wrapper, so
  *    the suite stays green today and the implementing sibling
  *    (AH-0MXCCKH9S0061NC7) flips each marker to a plain `it(...)`.
  *
@@ -189,6 +189,8 @@ interface BulletBehaviourHandle {
 
 interface BulletBehaviourModule {
   readonly MIN_BULLET_TELEGRAPH_MS: number;
+  readonly MAX_BEHAVIOUR_PROJECTILES: number;
+  readonly MAX_BEHAVIOUR_STEPS_PER_FRAME: number;
   createBulletBehaviour(
     spec: BulletBehaviourSpec,
     initialHeading?: number,
@@ -218,7 +220,7 @@ const advanceWithBehaviour =
   advanceWrappingBullets as unknown as AdvanceWithBehaviour;
 
 describe('bulletBehaviour — homing / mine / beam contract (AC2)', () => {
-  it.fails('homing obeys a bounded turn rate toward the live target without overshooting', async () => {
+  it('homing obeys a bounded turn rate toward the live target without overshooting', async () => {
     const mod = await loadBulletBehaviour();
     expect(mod.MIN_BULLET_TELEGRAPH_MS).toBe(500);
 
@@ -249,7 +251,7 @@ describe('bulletBehaviour — homing / mine / beam contract (AC2)', () => {
     expect(diag.heading).toBeCloseTo(Math.PI / 4, 9);
   });
 
-  it.fails('mines arm after the arm delay and trigger only on armed proximity', async () => {
+  it('mines arm after the arm delay and trigger only on armed proximity', async () => {
     const mod = await loadBulletBehaviour();
     const mine = mod.createBulletBehaviour({
       kind: 'mine',
@@ -290,7 +292,7 @@ describe('bulletBehaviour — homing / mine / beam contract (AC2)', () => {
     expect(outside.triggered).toBe(false);
   });
 
-  it.fails('beams clamp their telegraph to ≥ 500 ms and only go live after the tell', async () => {
+  it('beams clamp their telegraph to ≥ 500 ms and only go live after the tell', async () => {
     const mod = await loadBulletBehaviour();
     expect(mod.MIN_BULLET_TELEGRAPH_MS).toBe(500);
 
@@ -337,7 +339,7 @@ describe('bulletBehaviour — homing / mine / beam contract (AC2)', () => {
     expect(clamped.live).toBe(false);
   });
 
-  it.fails('a straight behaviour leaves the heading untouched and never arms or fires', async () => {
+  it('a straight behaviour leaves the heading untouched and never arms or fires', async () => {
     const mod = await loadBulletBehaviour();
     const straight = mod.createBulletBehaviour({ kind: 'straight' }, 0.75);
     expect(straight.kind).toBe('straight');
@@ -348,7 +350,7 @@ describe('bulletBehaviour — homing / mine / beam contract (AC2)', () => {
     expect(straight.triggered).toBe(false);
   });
 
-  it.fails('the shared lifecycle steps a carried behaviour with the live target', async () => {
+  it('the shared lifecycle steps a carried behaviour with the live target', async () => {
     const mod = await loadBulletBehaviour();
 
     // A homing bullet launched east steers toward a target to the north.
@@ -388,5 +390,174 @@ describe('bulletBehaviour — homing / mine / beam contract (AC2)', () => {
     expect(withStraight.graphics.x).toBeCloseTo(plain.graphics.x, 9);
     expect(withStraight.graphics.y).toBeCloseTo(plain.graphics.y, 9);
     expect(withStraight.elapsed).toBeCloseTo(plain.elapsed, 9);
+  });
+});
+
+// ── Lifecycle wiring, target absence and hard caps (AC4/AC5) ─────────
+
+function attachBehaviour(
+  bullet: StubBullet,
+  behaviour: BulletBehaviourHandle,
+): StubBullet {
+  (bullet as unknown as { behaviour: BulletBehaviourHandle }).behaviour =
+    behaviour;
+  return bullet;
+}
+
+describe('bulletBehaviour — lifecycle wiring and caps (AC4/AC5)', () => {
+  it('does not step a behaviour when no target is supplied', async () => {
+    const mod = await loadBulletBehaviour();
+    const behaviour = mod.createBulletBehaviour(
+      { kind: 'homing', turnRate: 2 },
+      0,
+    );
+    const homing = attachBehaviour(
+      new StubBullet(100, 100, 100, 0, 10),
+      behaviour,
+    );
+
+    // No target argument: the behaviour cannot aim, so it stays frozen and
+    // the bullet keeps the straight fast path.
+    advanceWithBehaviour([homing], 0.1, GAME_WIDTH, GAME_HEIGHT);
+
+    expect(behaviour.heading).toBe(0);
+    expect(homing.vx).toBe(100);
+    expect(homing.vy).toBe(0);
+    expect(homing.graphics.x).toBeCloseTo(110, 9);
+  });
+
+  it('steps mines and beams through the shared lifecycle with the live target', async () => {
+    const mod = await loadBulletBehaviour();
+
+    const mine = mod.createBulletBehaviour({
+      kind: 'mine',
+      armDelayMs: 200,
+      triggerRadius: 40,
+    });
+    const mineBullet = attachBehaviour(
+      new StubBullet(100, 100, 0, 0, 10),
+      mine,
+    );
+
+    // Target 30 px away (inside the 40 px radius), arm delay 200 ms: at the
+    // boundary the mine arms and triggers in the same frame.
+    advanceWithBehaviour([mineBullet], 0.2, GAME_WIDTH, GAME_HEIGHT, undefined, {
+      x: 130,
+      y: 100,
+    });
+    expect(mine.armed).toBe(true);
+    expect(mine.triggered).toBe(true);
+    expect(mine.live).toBe(true);
+
+    const beam = mod.createBulletBehaviour({
+      kind: 'beam',
+      telegraphMs: 500,
+      durationMs: 200,
+    });
+    const beamBullet = attachBehaviour(
+      new StubBullet(100, 100, 0, 0, 10),
+      beam,
+    );
+
+    // 400 ms: still charging, harmless.
+    advanceWithBehaviour([beamBullet], 0.4, GAME_WIDTH, GAME_HEIGHT, undefined, {
+      x: 0,
+      y: 0,
+    });
+    expect(beam.armed).toBe(false);
+    expect(beam.live).toBe(false);
+
+    // 500 ms: telegraph complete, beam live.
+    advanceWithBehaviour([beamBullet], 0.1, GAME_WIDTH, GAME_HEIGHT, undefined, {
+      x: 0,
+      y: 0,
+    });
+    expect(beam.armed).toBe(true);
+    expect(beam.live).toBe(true);
+
+    // 700 ms = telegraph + duration: the beam is over.
+    advanceWithBehaviour([beamBullet], 0.2, GAME_WIDTH, GAME_HEIGHT, undefined, {
+      x: 0,
+      y: 0,
+    });
+    expect(beam.live).toBe(false);
+  });
+
+  it('caps concurrent behaviour-driven projectiles and per-frame behaviour work', async () => {
+    const mod = await loadBulletBehaviour();
+    expect(mod.MAX_BEHAVIOUR_PROJECTILES).toBeGreaterThan(0);
+    expect(mod.MAX_BEHAVIOUR_STEPS_PER_FRAME).toBeGreaterThan(0);
+    expect(mod.MAX_BEHAVIOUR_STEPS_PER_FRAME).toBeGreaterThanOrEqual(
+      mod.MAX_BEHAVIOUR_PROJECTILES,
+    );
+
+    const overCap = 20;
+    const total = mod.MAX_BEHAVIOUR_PROJECTILES + overCap;
+    const bullets: StubBullet[] = [];
+    const behaviours: BulletBehaviourHandle[] = [];
+    for (let index = 0; index < total; index += 1) {
+      const behaviour = mod.createBulletBehaviour(
+        { kind: 'homing', turnRate: 2 },
+        0,
+      );
+      behaviours.push(behaviour);
+      bullets.push(
+        attachBehaviour(new StubBullet(100, 100, 100, 0, 10), behaviour),
+      );
+    }
+
+    advanceWithBehaviour(bullets, 0.1, GAME_WIDTH, GAME_HEIGHT, undefined, {
+      x: 100,
+      y: 0,
+    });
+
+    // Oldest-first: the first cap bullets steer, the newest excess bullets
+    // keep the straight fast path (frozen behaviour, untouched velocity).
+    const steppedTarget = Math.min(
+      mod.MAX_BEHAVIOUR_PROJECTILES,
+      mod.MAX_BEHAVIOUR_STEPS_PER_FRAME,
+    );
+    behaviours.forEach((behaviour, index) => {
+      if (index < steppedTarget) {
+        expect(behaviour.heading, `behaviour ${index}`).toBeCloseTo(-0.2, 9);
+        expect(Math.atan2(bullets[index].vy, bullets[index].vx)).toBeCloseTo(
+          -0.2,
+          6,
+        );
+      } else {
+        expect(behaviour.heading, `behaviour ${index}`).toBe(0);
+        expect(bullets[index].vx).toBe(100);
+        expect(bullets[index].vy).toBe(0);
+      }
+    });
+  });
+
+  it('never lets explicit straight behaviours consume the behaviour cap', async () => {
+    const mod = await loadBulletBehaviour();
+    const homingBehaviour = mod.createBulletBehaviour(
+      { kind: 'homing', turnRate: 2 },
+      0,
+    );
+    const bullets: StubBullet[] = [
+      attachBehaviour(
+        new StubBullet(100, 100, 100, 0, 10),
+        homingBehaviour,
+      ),
+    ];
+    for (let index = 0; index < mod.MAX_BEHAVIOUR_PROJECTILES + 10; index += 1) {
+      const straight = attachBehaviour(
+        new StubBullet(100, 100, 100, 0, 10),
+        mod.createBulletBehaviour({ kind: 'straight' }, 0),
+      );
+      bullets.push(straight);
+    }
+
+    advanceWithBehaviour(bullets, 0.1, GAME_WIDTH, GAME_HEIGHT, undefined, {
+      x: 100,
+      y: 0,
+    });
+
+    expect(homingBehaviour.heading).toBeCloseTo(-0.2, 9);
+    expect(bullets[0].vx).toBeCloseTo(100 * Math.cos(-0.2), 9);
   });
 });

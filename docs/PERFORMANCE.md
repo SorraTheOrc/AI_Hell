@@ -2106,6 +2106,21 @@ the resolver's own two position reads (14 operations per bullet-frame), one
 resolution per bullet per call, while the array and every bullet/view object
 survive the run unchanged.
 
+**Per-frame projectile behaviour budget (AH-0MXCCKH9S0061NC7).** An enemy
+bullet carrying a `behaviour` (homing, mine or beam) is stepped before
+integration in the same shared loop. The step is allocation-free (a
+spawn-time handle, no per-frame object) and adds exactly two observable view
+reads per behaviour bullet-frame — the pre-integration target-relative
+position (`target.x - x`, `target.y - y`) — while straight bullets (no
+behaviour, or an explicit `straight`) stay at the 12-operation budget with no
+extra reads. Hard caps keep the added work bounded:
+`MAX_BEHAVIOUR_PROJECTILES = 64` behaviour-driven bullets stepped per advance
+call (oldest-first; the newest excess fly straight) and
+`MAX_BEHAVIOUR_STEPS_PER_FRAME = 64` behaviour `step` calls per call. Pinned
+by `src/scenes/core/bulletLifecycle.test.ts` (behaviour-path cost and
+allocation guard) and `src/scenes/core/bulletBehaviour.test.ts` (cap
+enforcement).
+
 ## Final target verification (AH-0MVXV6VOI006P7VG)
 
 This is the outcome check the whole epic exists for: the finished tree measured

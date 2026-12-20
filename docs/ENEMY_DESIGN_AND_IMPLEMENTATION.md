@@ -1917,6 +1917,51 @@ side), wrap/fade/expiry preservation and game↔gym path identity;
 `src/entities/bulletMovementWiring.test.ts` pins the SineWaver/Swooper defaults,
 the config override and that straight shooters still draw no extra rng.
 
+### 2.11 Per-frame projectile behaviour seam (AH-0MXCCKH9S0061NC7)
+
+The threats that need non-straight projectiles — homing missiles, mines and
+telegraphed beams — do not add a second projectile loop. The shared lifecycle
+`advanceWrappingBullets` takes an optional target (the live player position)
+and steps an optional per-bullet **behaviour** (`bullet.behaviour`) before
+integration, through [`src/scenes/core/bulletBehaviour.ts`](../src/scenes/core/bulletBehaviour.ts)
+(`createBulletBehaviour`), so `PlayScene` and every combat gym run the same
+code.
+
+| Kind | Per-frame behaviour |
+|------|---------------------|
+| `straight` | none — the absent-behaviour fast path |
+| `homing` | rotates `heading` toward the live target, bounded by `turnRate` rad/s and clamped at the target heading (no overshoot); the lifecycle steers the bullet's velocity at its own speed |
+| `mine` | arms after `armDelayMs`, then latches `triggered`/`live` when the target enters `triggerRadius` (proximity) |
+| `beam` | telegraph clamped up to `MIN_BULLET_TELEGRAPH_MS` (500 ms), then `live` for `durationMs`, then over |
+
+The behaviour step is pure and allocation-free (a spawn-time handle, no
+per-frame object) and runs on the bullet's scaled `step` (Chrono slow motion
+applies). A bullet with no behaviour — or an explicit `straight` one — is
+unchanged: four-edge wrap, lifetime expiry and the 20 % fade window stay
+byte-identical. With no target supplied nothing steps, so a scene that forgets
+the player leaves behaviours frozen rather than mis-firing.
+
+**Hard caps.** `MAX_BEHAVIOUR_PROJECTILES` (64) bounds the behaviour-driven
+projectiles stepped per advance call (oldest-first; the newest excess advance
+straight until a slot frees on expiry) and `MAX_BEHAVIOUR_STEPS_PER_FRAME`
+(64) bounds behaviour step invocations per call (one per kind today; tracked
+separately so a future multi-step behaviour cannot raise the ceiling
+silently). `PlayScene`, `GymFormationScene`, `GymPowerUpsCombat`,
+`GymLevel` and `GymRechargeTuning` all pass their live player as the target.
+
+**Beam hazard.** `src/scenes/core/enemyBeamHazard.ts` is the shared stationary
+telegraphed-beam hazard (`createEnemyBeamHazard`): it reuses the beam timing
+(telegraph clamp, live window, expiry), adds the non-wrapping segment capsule
+test and a damage-once-per-activation latch for the lasers slice.
+
+**Automated guards.** `src/scenes/core/bulletBehaviour.test.ts` (every kind,
+the no-behaviour fast path, lifecycle stepping, target absence and cap
+enforcement), `src/scenes/core/enemyBeamHazard.test.ts` (telegraph, geometry,
+damage-once, no wrap), the behaviour-path budget/allocation guard in
+`src/scenes/core/bulletLifecycle.test.ts` (two target-relative view reads per
+behaviour bullet-frame) and the target-wiring guard in
+`src/scenes/core/CombatScene.equivalence.test.ts`.
+
 ### 3.2 Existing scenes (reference implementations)
 
 | Scene | Entity | Formation | Fire pattern | Audio |

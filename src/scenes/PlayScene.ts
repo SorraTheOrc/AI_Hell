@@ -5318,6 +5318,9 @@ export class PlayScene extends CombatScene<
       GAME_WIDTH,
       GAME_HEIGHT,
       createChronoResolverFor(this.effectsRegistry, this.player),
+      // Per-frame projectile behaviour target (AH-0MXCCKH9S0061NC7): the
+      // live ship, so homing, mines and beams behave as in the gyms.
+      this.player ?? undefined,
     );
     this.playerBullets = advancePlayerBullets(this.playerBullets, dt);
   }

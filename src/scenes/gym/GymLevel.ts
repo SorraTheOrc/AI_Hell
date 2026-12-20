@@ -1985,6 +1985,8 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
       GAME_WIDTH,
       GAME_HEIGHT,
       createChronoResolverFor(this.getEffectsRegistry(), this.player),
+      // Shared per-frame projectile behaviour target (AH-0MXCCKH9S0061NC7).
+      this.player,
     );
 
     // Live aim tracking: push the ship's live position into every alive

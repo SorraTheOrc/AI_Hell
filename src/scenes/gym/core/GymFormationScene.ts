@@ -2270,6 +2270,8 @@ export class GymFormationScene<
       GAME_WIDTH,
       GAME_HEIGHT,
       createChronoResolverFor(this.getEffectsRegistry(), this.player),
+      // Shared per-frame projectile behaviour target (AH-0MXCCKH9S0061NC7).
+      this.player ?? undefined,
     );
   }
 
