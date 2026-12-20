@@ -702,6 +702,114 @@ describe('sweep driver — exit codes', () => {
   });
 });
 
+// ── Host-band guard (red — AH-0MXT7UVYH0094U16) ──────────────────────
+
+/**
+ * Host-comparability guard contract for the sweep driver (this item, red;
+ * implementation sibling AH-0MXT7V50S002MCDV).
+ *
+ * An out-of-band run (the 2026-12-18 re-run: 1-min load 15.8 against a
+ * reference sweep recorded at 3.22) must stay a recorded measurement — the
+ * verdict JSON is still written and the process still exits `0` — but it must
+ * say so instead of publishing a ceiling that reads as a comparison with the
+ * recorded reference sweep: one caveat line naming the run load and the
+ * reference band, and a headline prefix.
+ *
+ * Authored as `it.fails` markers (the repo's red-before/green-after
+ * convention): each records a red expectation against the current driver,
+ * which copies the host snapshot into the report without judging it. The
+ * implementing sibling adds the guard and flips each marker back to `it`.
+ */
+describe('sweep driver — host-band guard', () => {
+  it.fails('writes the verdict, exits 0 and caveats an out-of-band host', async () => {
+    const writer = fileWriter();
+    const { measure } = scriptedMeasure({ 50: 7.2 });
+    const { io, stdoutText, stderrText } = capturingIo();
+    const deps = sweepDeps(measure, {
+      writeFile: writer.writeFile,
+      host: () => ({
+        platform: 'test-host',
+        cpuCount: 16,
+        loadAverage: [15.8, 14.85, 15.22],
+      }),
+    });
+
+    const exitCode = await main(
+      ['--seed', String(SEED), '--out', OUT, '--ceiling', '50'],
+      deps,
+      io,
+    );
+
+    // The measurement is still recorded — only the comparison is invalidated.
+    expect(exitCode).toBe(0);
+    const verdict = JSON.parse(writer.files.get(OUT) ?? 'null');
+    expect(verdict).not.toBeNull();
+    expect(verdict.steps[0].fps.average).toBe(7.2);
+    expect(verdict.playableEnemyCount).toBeNull();
+    expect(verdict.hostComparable).toBe(false);
+    expect(verdict.hostBand).toBeDefined();
+    expect(verdict.hostBand.runLoadAverage1min).toBe(15.8);
+    // Namespace access through a cast: the constant does not exist yet, and
+    // a direct property access would break `tsc --noEmit` for the red specs.
+    const bandMax = (planner as Record<string, unknown>)
+      .SWEEP_HOST_BAND_MAX_LOAD1;
+    expect(verdict.hostBand.maxLoadAverage1min).toBe(bandMax);
+    expect(bandMax).toBe(8);
+
+    // One caveat line naming the run load and the reference band.
+    const output = `${stdoutText()}${stderrText()}`;
+    const caveatLines = output
+      .split('\n')
+      .filter((line) => /caveat/i.test(line));
+    expect(caveatLines).toHaveLength(1);
+    expect(caveatLines[0]).toContain('15.8');
+    expect(caveatLines[0]).toContain(String(bandMax));
+
+    // The headline is prefixed so the measured ceiling cannot be read as a
+    // comparison with the reference sweep: something precedes the phrase on
+    // the headline line, and the line itself carries the non-comparability.
+    const headlineLine = output
+      .split('\n')
+      .find((line) => line.includes('playable to 0 enemies'));
+    expect(headlineLine).toBeDefined();
+    expect(headlineLine?.indexOf('playable to 0 enemies')).toBeGreaterThan(
+      '[sweep] '.length,
+    );
+    expect(headlineLine).toMatch(/not comparable/i);
+  });
+
+  it.fails('keeps an in-band run uncaveated and the headline unchanged', async () => {
+    const writer = fileWriter();
+    const { measure } = scriptedMeasure({ 50: 46.7, 100: 27.3 });
+    const { io, stdoutText, stderrText } = capturingIo();
+    const deps = sweepDeps(measure, {
+      writeFile: writer.writeFile,
+      host: () => ({
+        platform: 'test-host',
+        cpuCount: 16,
+        loadAverage: [3.22, 6.27, 4.73],
+      }),
+    });
+
+    const exitCode = await main(
+      ['--seed', String(SEED), '--out', OUT, '--ceiling', '100'],
+      deps,
+      io,
+    );
+
+    expect(exitCode).toBe(0);
+    const verdict = JSON.parse(writer.files.get(OUT) ?? 'null');
+    expect(verdict.hostComparable).toBe(true);
+
+    const output = `${stdoutText()}${stderrText()}`;
+    expect(output).not.toMatch(/caveat/i);
+    // The headline line starts with the measured verdict — no prefix.
+    expect(output).toContain(
+      '[sweep] playable to 50 enemies; first failure at 100 with average 27.3 FPS',
+    );
+  });
+});
+
 // ── Direct invocation (the shell contract) ──────────────────────────
 
 describe('sweep driver — direct invocation forwards argv (AH-0MW6CORAZ001FZZ3)', () => {

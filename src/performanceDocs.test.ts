@@ -587,3 +587,38 @@ describe('docs/PERFORMANCE.md — the enemy-count sweep (AH-0MW5IUG0D004LX0E)', 
     expect(harness).toContain('docs/PERFORMANCE.md#enemy-count-sweep');
   });
 });
+
+describe('docs/PERFORMANCE.md — the host load band (AH-0MXT7UVYH0094U16, red)', () => {
+  /**
+   * Host-band guard for the noise-floor section (this item, red;
+   * implementation sibling AH-0MXT7V50S002MCDV adds the documentation).
+   *
+   * The section's rule — frame times are only comparable within one host
+   * load band — is only enforceable if the band has a published threshold
+   * and the sweep's out-of-band behaviour is documented beside it. The
+   * 2026-12-18 re-run published a plain `playable to 0 enemies` ceiling on
+   * an out-of-band host, so the guard pins:
+   *
+   * - the band threshold: the reference band's bound on the 1-minute host
+   *   load average (8, the named `SWEEP_HOST_BAND_MAX_LOAD1` constant);
+   * - the statement that an out-of-band sweep is not comparable to the
+   *   reference sweep.
+   *
+   * Authored as an `it.fails` marker (the repo's red-before/green-after
+   * convention): the documentation lands with the implementing sibling,
+   * which flips the marker back to `it`.
+   */
+  it.fails('documents the band threshold and the out-of-band non-comparability', () => {
+    const noise = sectionBody(perfDoc(), '## Noise floor');
+
+    // The documented band threshold: the bound on the 1-minute load average.
+    expect(noise).toMatch(/1-min(?:ute)? load average/i);
+    // The threshold value itself (8), matched away from longer numbers such
+    // as the section's existing 8.97 load figure.
+    expect(noise).toMatch(/(?:^|[^\d.])8(?:[^\d.]|$)/);
+
+    // An out-of-band sweep is not comparable to the reference sweep.
+    expect(noise).toMatch(/out-of-band/i);
+    expect(noise).toMatch(/not comparable/i);
+  });
+});
