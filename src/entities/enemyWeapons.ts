@@ -13,11 +13,12 @@
  *
  * The registered ids are fixed: the five shipped fire behaviours (`aimed`,
  * `spread`, `radial`, `radial-bullets`, `coordinated`), the non-firing weapon
- * (`none`), the shipped mine weapon (`minefield`, AH-0MXCCKHYY004C4PR) and
- * the two net-new weapon ids (`seeker`, `laser`) whose behaviour slices land
- * later in the epic. A weapon id that is not registered — e.g. a custom/Save
- * As key — falls back safely to `aimed`; a registered but not-yet-implemented
- * weapon also falls back to `aimed` at dispatch time.
+ * (`none`), the shipped mine weapon (`minefield`, AH-0MXCCKHYY004C4PR), the
+ * shipped seeking-missile weapon (`seeker`, AH-0MXCCKIO3004O9HA) and the
+ * net-new `laser` id whose behaviour slice lands later in the epic. A weapon
+ * id that is not registered — e.g. a custom/Save As key — falls back safely
+ * to `aimed`; a registered but not-yet-implemented weapon also falls back to
+ * `aimed` at dispatch time.
  *
  * The shipped behaviours reproduce the pre-layer firing code byte-for-byte
  * (see the golden regression baseline
@@ -91,6 +92,68 @@ export const MINE_DEPLOY_DRIFT_FACTOR = 0.35;
 /** Total downward fan angle across a minefield volley (π/3 = 60°). */
 const MINE_FAN_TOTAL_ANGLE = Math.PI / 3;
 
+/** Hard cap: seeking missiles launched in one volley. */
+export const MAX_SEEKERS_PER_VOLLEY = 2;
+
+/**
+ * Hard cap: live seeker missiles per scene. Enforced with a spawn-window
+ * budget keyed by the firing scene (each missile lives at most its bounded
+ * lifetime), so a swarm of raiders cannot flood the arena with homing
+ * projectiles.
+ */
+export const MAX_CONCURRENT_SEEKERS = 6;
+
+/** Launch tell for the seeker weapon (ms) — a fair, readable ≥ 500 ms tell. */
+export const SEEKER_TELL_MS = 600;
+
+/** Default seeker turn rate (rad/s, ~99°/s): fast enough to track, slow
+ *  enough that a player who turns around it can out-manoeuvre it. */
+export const SEEKER_TURN_RATE_RAD_PER_S = Math.PI * 0.55;
+
+/** Fairness ceiling for a seeker's homing turn rate (rad/s). */
+export const MAX_SEEKER_TURN_RATE_RAD_PER_S = Math.PI;
+
+/** Weapon-owned seeker lifetime (s) — bounded so outlasting it is counterplay. */
+export const SEEKER_LIFETIME_SECONDS = 3.2;
+
+/** Fairness ceiling for a seeker's lifetime (s). */
+export const MAX_SEEKER_LIFETIME_SECONDS = 5;
+
+/** Small launch fan across a multi-missile seeker volley (radians). */
+const SEEKER_LAUNCH_FAN_ANGLE = 0.12;
+
+/** Per-scene seeker spawn timestamps bounding concurrent live missiles. */
+const seekerSpawnWindows = new WeakMap<object, number[]>();
+
+/**
+ * Reserves up to `requested` seeker spawn slots for `scene` at `now`. Entries
+ * older than `lifetimeMs` are pruned (that missile has expired), then at most
+ * `MAX_CONCURRENT_SEEKERS` live spawns are tracked.
+ */
+function reserveSeekerSlots(
+  scene: Phaser.Scene,
+  now: number,
+  requested: number,
+  lifetimeMs: number,
+): number {
+  const key = scene as object;
+  let spawnTimes = seekerSpawnWindows.get(key);
+  if (spawnTimes === undefined) {
+    spawnTimes = [];
+    seekerSpawnWindows.set(key, spawnTimes);
+  }
+  let kept = 0;
+  for (let i = 0; i < spawnTimes.length; i += 1) {
+    const spawnedAt = spawnTimes[i];
+    if (now - spawnedAt < lifetimeMs) spawnTimes[kept++] = spawnedAt;
+  }
+  spawnTimes.length = kept;
+  const free = Math.max(0, MAX_CONCURRENT_SEEKERS - spawnTimes.length);
+  const count = Math.min(requested, free);
+  for (let i = 0; i < count; i += 1) spawnTimes.push(now);
+  return count;
+}
+
 /** Finite non-negative number or the fallback. */
 function finiteNonNegative(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
@@ -117,6 +180,7 @@ type EnemyWeaponPattern =
   | 'radial-bullets'
   | 'coordinated'
   | 'minefield'
+  | 'seeker'
   | 'planned';
 
 /** Opt-in per-frame update/collision policy. */
@@ -206,6 +270,10 @@ export interface EnemyWeaponHost {
   mineTriggerRadius?: number;
   /** Mine linger lifetime override (s); defaults to the weapon's own value. */
   mineLingerSeconds?: number;
+  /** Seeker homing turn rate override (rad/s); clamped to the fair ceiling. */
+  seekerTurnRate?: number;
+  /** Seeker lifetime override (s); clamped to the fair ceiling. */
+  seekerLifetimeSeconds?: number;
   /** Clock value written to `cadence.tellStartTime` on tell start (default `now`). */
   tellStartValue?: () => number;
   /** Tell side effects (e.g. Phaser clears its tell graphics on completion). */
@@ -734,6 +802,120 @@ function createMineStateRedraw(
   };
 }
 
+/**
+ * Seeking-missile weapon (AH-0MXCCKIO3004O9HA): a two-phase telegraphed
+ * launch of a hard-capped volley of homing missiles. Each missile carries the
+ * shared `homing` behaviour handle (`bulletBehaviour.ts`) — it rotates its
+ * heading toward the live player at a bounded turn rate and never overshoots
+ * — and owns a finite, weapon-owned lifetime, so a player can out-turn or
+ * outlast it. A per-scene spawn-window budget hard-caps concurrent missiles
+ * on top of the per-volley cap and the shared behaviour cap. The seeker's
+ * visual identity is always the registered `seeker` missile, never an
+ * archetype's straight-shot override (e.g. the Raider's dart).
+ */
+function fireSeekerWeapon(
+  definition: EnemyWeaponDefinition,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  if (!host.scene) return [];
+  if (!host.shootEnabled || !host.alive) return [];
+  const cadence = host.cadence;
+  const target = host.target;
+  if (!cadence || !target) return [];
+  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+
+  if (cadence.isTelling) {
+    const tellLead = host.tellDurationMs ?? definition.telegraph.durationMs;
+    if (now - cadence.tellStartTime < tellLead) return [];
+    cadence.isTelling = false;
+    cadence.tellStartTime = 0;
+    host.onTellComplete?.();
+    cadence.lastFireTime = now;
+  } else {
+    // Roll the probability at the decision point before starting the tell: a
+    // failed roll consumes the cycle without playing the advance cue.
+    if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) {
+      cadence.lastFireTime = now;
+      return [];
+    }
+    cadence.isTelling = true;
+    cadence.tellStartTime = now;
+    emitSfx(definition.sfx.advance, host);
+    host.onTellStart?.();
+    return [];
+  }
+
+  const scene = host.scene;
+  const x = host.x ?? 0;
+  const y = host.y ?? 0;
+  const requestedRaw = Math.trunc(host.burstCount ?? 1);
+  const requested = Math.max(
+    1,
+    Math.min(
+      MAX_SEEKERS_PER_VOLLEY,
+      Number.isFinite(requestedRaw) && requestedRaw > 0 ? requestedRaw : 1,
+    ),
+  );
+  const turnRate = Math.min(
+    MAX_SEEKER_TURN_RATE_RAD_PER_S,
+    finitePositive(host.seekerTurnRate, SEEKER_TURN_RATE_RAD_PER_S),
+  );
+  const lifetimeSeconds = Math.min(
+    MAX_SEEKER_LIFETIME_SECONDS,
+    finitePositive(host.seekerLifetimeSeconds, SEEKER_LIFETIME_SECONDS),
+  );
+  const count = reserveSeekerSlots(
+    scene,
+    now,
+    requested,
+    lifetimeSeconds * 1000,
+  );
+  if (count <= 0) return [];
+
+  emitSfx(definition.sfx.fire, host);
+  const visual = resolveEnemyBulletVisual(
+    definition.visual as EnemyBulletArchetype,
+  );
+  const { heading } = aimVectorToTarget(
+    { x, y },
+    target,
+    host.wrapAware === true,
+    PLAYFIELD,
+  );
+  spawnMuzzle(host, scene, heading, visual);
+
+  const speed = host.bulletSpeed ?? 0;
+  const bullets: EnemyWeaponBullet[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const offset =
+      count === 1 ? 0 : (i - (count - 1) / 2) * SEEKER_LAUNCH_FAN_ANGLE;
+    const launchHeading = heading + offset;
+    const vx = Math.cos(launchHeading) * speed;
+    const vy = Math.sin(launchHeading) * speed;
+    const behaviour = createBulletBehaviour(
+      { kind: 'homing', turnRate },
+      launchHeading,
+    );
+    const bullet = constructEnemyBullet({
+      scene,
+      x,
+      y,
+      angle: launchHeading,
+      vx,
+      vy,
+      lifetime: lifetimeSeconds,
+      color: host.bulletColor ?? 0xffb347,
+      size: host.bulletSize ?? 5,
+      visual,
+      includeRedraw: false,
+    });
+    bullet.behaviour = behaviour;
+    bullets.push(bullet);
+  }
+  return bullets;
+}
+
 /** Coordinated burst (Swarm): one slightly-spread aimed fleck per member. */
 function fireCoordinatedWeapon(
   definition: EnemyWeaponDefinition,
@@ -802,6 +984,7 @@ const PATTERN_IMPLEMENTATIONS: Readonly<
   'radial-bullets': fireRadialBulletsWeapon,
   coordinated: fireCoordinatedWeapon,
   minefield: fireMinefieldWeapon,
+  seeker: fireSeekerWeapon,
 };
 
 // ── Registry ────────────────────────────────────────────────────────
@@ -923,8 +1106,9 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     pattern: 'coordinated',
   }),
   // Net-new weapon ids (epic AC2 slices). `minefield` shipped in
-  // AH-0MXCCKHYY004C4PR; `seeker` and `laser` remain registered placeholders
-  // whose dispatch falls back safely to `aimed` until their slices land.
+  // AH-0MXCCKHYY004C4PR and `seeker` in AH-0MXCCKIO3004O9HA; `laser` remains
+  // a registered placeholder whose dispatch falls back safely to `aimed`
+  // until its slice lands.
   minefield: defineWeapon({
     id: 'minefield',
     description: 'Telegraphed deployment of armed, lingering proximity mines (AH-0MXCCKHYY004C4PR).',
@@ -944,17 +1128,20 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
   }),
   seeker: defineWeapon({
     id: 'seeker',
-    description: 'Bounded-turn-rate homing missile (epic AC2b — slice pending).',
+    description: 'Telegraphed bounded-turn homing missile (AH-0MXCCKIO3004O9HA).',
     shotPattern: 'aimed',
-    cadence: { intervalMs: 1500 },
-    telegraph: { durationMs: TELEGRAPH_TELL_MS },
-    visual: 'swarm',
+    cadence: { intervalMs: 1800 },
+    telegraph: { durationMs: SEEKER_TELL_MS },
+    visual: 'seeker',
     behaviour: 'homing',
-    sfx: { fire: null, advance: null },
+    sfx: { fire: 'playScoutFireSound', advance: 'playTankAdvanceCue' },
     perFrame: { update: 'homing', collision: true },
-    legacyMethod: 'tryFireAimedBullet',
-    implemented: false,
-    pattern: 'planned',
+    // The Raider implements `tryFireSeeker` as a thin attack-run gate around
+    // this weapon; any other archetype lacks the method and fires the weapon
+    // directly through the shared `construct` host.
+    legacyMethod: 'tryFireSeeker',
+    implemented: true,
+    pattern: 'seeker',
   }),
   laser: defineWeapon({
     id: 'laser',

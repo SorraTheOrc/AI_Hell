@@ -964,6 +964,17 @@ describe('resolveEnemyBulletVisual', () => {
     expect(shapeAnimates(visual.shape)).toBe(false);
   });
 
+  it('seeker missiles resolve a distinct finned-missile identity with a hot rim + launch pop (AH-0MXCCKIO3004O9HA)', () => {
+    const visual = resolveEnemyBulletVisual('seeker');
+    expect(canonicalShape(visual.shape)).toBe('missile');
+    expect(visual.color).toBe(0xffb347);
+    expect(visual.rimColor).toBe(0xff3b6b);
+    expect(visual.tail).toBeGreaterThan(0);
+    expect(visual.muzzle).toBeDefined();
+    expect(visual.muzzle?.color).toBe(0xffb347);
+    expect(shapeAnimates(visual.shape)).toBe(false);
+  });
+
   it('raider shots resolve a slim sharp-nosed dart identity with a hot-pink rim + launch pop (AH-0MV822EH800780GI)', () => {
     const visual = resolveEnemyBulletVisual('raider');
     // The Raider's signature look: a slim sharp-nosed dart — a dedicated

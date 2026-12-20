@@ -1474,6 +1474,89 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     expect(scene.getEnemyBullets()).not.toContain(mine);
   });
 
+  it('AH-0MXCCKIO3004O9HA — the shipped Raider launches a homing seeker that steers toward the live player and hits through the shared collision pass', async () => {
+    const scene = await bootPlay();
+    const raiderConfig = {
+      ...DEFAULT_ENEMY_CONFIGS.raider,
+      weaponId: 'seeker',
+      fireInterval: 1,
+      shotProbability: 1,
+      bulletSpeed: 150,
+      bulletColor: 0xffb347,
+      bulletSize: 5,
+    };
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'raider' ? raiderConfig : config,
+      ),
+      { ...DEFAULT_CONFIG, controlScheme: 'fourDirectional' },
+    );
+    const player = scene.getPlayer()!;
+    const raider = createEnemyFromConfig(
+      scene,
+      raiderConfig,
+      player.x + 120,
+      player.y,
+      { row: 0, col: 0 },
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget?(x: number, y: number): void;
+      applyFormationPosition(
+        baseX: number,
+        baseY: number,
+        dt: number,
+        spacingX: number,
+        spacingY: number,
+      ): void;
+    };
+    raider.shootEnabled = true;
+    raider.setAimTarget?.(player.x, player.y);
+    // Commit the Raider to its attack run; it fires only during an attack.
+    raider.applyFormationPosition(0, 0, 0.1, 0, 0);
+
+    const NOW = 1_000_000;
+    expect(fireForEnemy(raider, 'raider', NOW)).toHaveLength(0);
+    const missiles = fireForEnemy<
+      {
+        graphics: Phaser.GameObjects.Image;
+        behaviour?: BulletBehaviourHandle;
+        vx: number;
+        vy: number;
+        lifetime: number;
+        elapsed: number;
+        color: number;
+      }
+    >(raider, 'raider', NOW + 600);
+    expect(missiles).toHaveLength(1);
+    const missile = missiles[0];
+    expect(missile.behaviour?.kind).toBe('homing');
+    expect(missile.lifetime).toBeGreaterThan(raiderConfig.bulletLifetime);
+
+    // Hold it right of the player pointing east: PlayScene's shared
+    // lifecycle must steer it toward the live player (target wired).
+    missile.graphics.setPosition(player.x + 120, player.y);
+    missile.vx = 150;
+    missile.vy = 0;
+    missile.behaviour!.heading = 0;
+    const hot = scene as unknown as { enemyBullets: unknown[] };
+    hot.enemyBullets.push(missile);
+    scene.tick(0.1);
+    expect(Math.abs(missile.vy)).toBeGreaterThan(0);
+
+    // Then let it land on the player: shifted 12 px (inside the 15 px hull
+    // contact radius, outside the 8 px player-bullet intercept radius so the
+    // auto-fire spawn point cannot consume it first) the shared collision
+    // pass consumes it with the shared impact flash/cue and costs one life.
+    const cue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    missile.graphics.setPosition(player.x + 12, player.y);
+    const livesBefore = scene.getGameState().lives;
+    scene.tick(0);
+    expect(scene.getGameState().lives).toBe(livesBefore - 1);
+    expect(cue).toHaveBeenCalled();
+    expect(scene.getEnemyBullets()).not.toContain(missile);
+  });
+
   // ── F7: composed player-death juice on the lose-life path ─────────
 
   it('F7 — a mid-run death uses respawn severity, the dedicated cue and registers juice', async () => {

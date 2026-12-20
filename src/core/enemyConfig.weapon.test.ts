@@ -82,6 +82,7 @@ const SHIPPED_ROW_WEAPON_IDS: Array<{ key: string; weaponId: string }> = [
   { key: 'scout', weaponId: 'aimed' },
   { key: 'march', weaponId: 'aimed' },
   { key: 'diver', weaponId: 'minefield' },
+  { key: 'raider', weaponId: 'seeker' },
   { key: 'tank', weaponId: 'radial' },
   { key: 'phaser', weaponId: 'radial-bullets' },
   { key: 'swarm', weaponId: 'coordinated' },

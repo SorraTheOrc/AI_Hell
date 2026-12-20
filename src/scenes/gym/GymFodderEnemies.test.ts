@@ -2194,6 +2194,89 @@ describe('GymFodderEnemies — minefield coverage (AH-0MXCCKHYY004C4PR)', () => 
   });
 });
 
+describe('GymFodderEnemies — seeker missile coverage (AH-0MXCCKIO3004O9HA)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'raider'
+          ? {
+              ...config,
+              weaponId: 'seeker',
+              fireInterval: 1,
+              shotProbability: 1,
+              bulletSpeed: 150,
+              bulletColor: 0xffb347,
+              bulletSize: 5,
+            }
+          : config,
+      ),
+    );
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+    document.getElementById('enemy-gym-panel')?.remove();
+  });
+
+  it('routes the shipped Raider seeker through the shared dispatcher and lifecycle', async () => {
+    class SeekerRaiderGym extends GymFodderEnemies {
+      override init(): void {
+        super.init({ enemyKey: 'raider' });
+      }
+    }
+    Object.defineProperty(SeekerRaiderGym, 'name', {
+      value: 'SeekerRaiderGym',
+    });
+    booted = await bootScene([
+      SeekerRaiderGym as unknown as typeof Phaser.Scene,
+    ]);
+    const scene = booted.scene as unknown as GymFodderEnemies;
+    scene.finishSpawnAnimations();
+    const raider = scene.formationEntities[0] as unknown as Raider;
+    raider.shootEnabled = true;
+    raider.setAimTarget(300, 300);
+    raider.applyFormationPosition(0, 0, 0.1, 0, 0);
+    expect(raider.mode).toBe('attack');
+
+    expect(enemyFireMethod('raider')).toBe('tryFireSeeker');
+    const NOW = 1_000_000;
+    expect(fireForEnemy(raider, 'raider', NOW)).toHaveLength(0);
+    const missiles = fireForEnemy<
+      FormationSceneBullet & {
+        behaviour?: import('../core/bulletBehaviour').BulletBehaviourHandle;
+        color?: number;
+        vx: number;
+        vy: number;
+      }
+    >(raider, 'raider', NOW + 600);
+
+    expect(missiles).toHaveLength(1);
+    const missile = missiles[0];
+    expect(missile.behaviour?.kind).toBe('homing');
+    expect(missile.behaviour?.turnRate).toBeGreaterThan(0);
+
+    // The gym's shared lifecycle steers it toward the live player target.
+    raider.shootEnabled = false;
+    const player = scene.getPlayer()!;
+    missile.graphics.setPosition(player.x + 120, player.y);
+    missile.vx = 150;
+    missile.vy = 0;
+    missile.behaviour!.heading = 0;
+    (scene as unknown as { bullets: FormationSceneBullet[] }).bullets.push(
+      missile,
+    );
+    scene.tick(0.1);
+    expect(Math.abs(missile.vy)).toBeGreaterThan(0);
+  });
+});
+
 describe('GymFodderEnemies — restart/teardown parity (AH-0MUII3FYN0072QRT, gap 10)', () => {
   let booted: BootedGame | null = null;
 

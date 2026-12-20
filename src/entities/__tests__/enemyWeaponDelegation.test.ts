@@ -24,7 +24,7 @@ const GUARDED_ENTITIES: ReadonlyArray<{
   { file: 'src/entities/Tank.ts', methods: ['tryFireRadialBurst'] },
   { file: 'src/entities/Phaser.ts', methods: ['tryFireRadialBullets'] },
   { file: 'src/entities/Swarm.ts', methods: ['tryFireBurstBullet'] },
-  { file: 'src/entities/Raider.ts', methods: ['tryFireAimedBullet'] },
+  { file: 'src/entities/Raider.ts', methods: ['tryFireAimedBullet', 'tryFireSeeker'] },
   {
     file: 'src/entities/Boss.ts',
     methods: [

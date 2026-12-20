@@ -1009,6 +1009,86 @@ campaign composition and recorded evaluation baselines stay byte-stable; the
 CSV remains the runtime source of truth (the same convention as the existing
 scout shot-probability divergence).
 
+## Seeker missile weapon — tuning and evidence (AH-0MXCCKIO3004O9HA)
+
+The second shipped net-new enemy weapon (`seeker`, parent
+AH-0MXBYUK0W004CJVD AC2b) is tuned in **`src/data/enemy-configs.csv`** — the
+runtime source of truth. The `raider` row carries `weaponId: seeker` with the
+launch cadence and readability budget in the existing columns:
+
+| Lever | Value | Source |
+|---|---|---|
+| `weaponId` | `seeker` | `raider` CSV row |
+| `fireInterval` | 1800 ms | `raider` CSV row |
+| `burstCount` | 1 | `raider` CSV row (volleys hard-capped at `MAX_SEEKERS_PER_VOLLEY = 2`) |
+| `shotProbability` | 0.7 | `raider` CSV row |
+| `bulletSpeed` | 150 px/s | `raider` CSV row (seeker flight speed) |
+| `bulletLifetime` | 1.4 s | `raider` CSV row (unchanged/unused — seeker owns its lifetime) |
+| `bulletColor` / `bulletSize` | `0xffb347` / 5 | seeker missile visual identity (`missile` shape, crimson rim) |
+| Launch tell | 600 ms | weapon property (`SEEKER_TELL_MS`), floor 500 ms |
+| Turn rate | ~1.73 rad/s (~99°/s) | weapon property (`SEEKER_TURN_RATE_RAD_PER_S`), ceiling π rad/s |
+| Lifetime | 3.2 s | weapon property (`SEEKER_LIFETIME_SECONDS`), ceiling 5 s |
+| Concurrent missiles | 6 per scene | weapon cap (`MAX_CONCURRENT_SEEKERS`, spawn-window budget) |
+| Shared behaviour cap | 64 | `MAX_BEHAVIOUR_PROJECTILES` |
+
+**Why these numbers.** The launch plays a fair 600 ms two-phase tell
+(advance cue), then one bounded-turn homing missile leaves aimed at the live
+player. The turn rate (~99°/s) is well below the player's 3 rad/s ship
+rotation, and the 3.2 s weapon-owned lifetime (shorter than the 4.5 s mine
+linger) means a player who orbits or outlasts it breaks the lock — no hit is
+unavoidable. At most two missiles leave per volley and a per-scene
+spawn-window budget hard-caps concurrent live missiles at six (the shared
+64-projectile behaviour cap bounds behaviour work arena-wide). The 1800 ms
+attack-run cadence and 0.7 probability keep a single Raider's threat budget
+comparable to the retired 1100 ms / 0.6 aimed dart while making each launch a
+movement demand rather than a sidestep.
+
+**Measured harness evidence (5 games, competent policy, seeds 1–5,
+`--sample-every 5`).** Identical command before and after the CSV tuning:
+
+```bash
+node scripts/evaluate.mjs --batch --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 8 --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 10 --games 5 --sample-every 5 --out <dir>
+```
+
+| Metric (mean over 5 games) | Full campaign before | Full campaign after |
+|---|---|---|
+| Survival (s) | 300.00 | 300.00 |
+| Wave reached | 10.00 | 10.00 |
+| Level reached | 2.60 | 2.60 |
+| Avoidable hits | 0.20 | 0.20 |
+| Diver kills / game | 63.40 | 63.40 |
+| Minerals collected | 453.80 | 453.80 |
+| Power-ups collected | 24.00 | 24.00 |
+
+The full-campaign seeds 1–5 finish around level 2.60 and do not reach the
+Raider's authored levels, so the tuning also ran the real per-level campaign
+at the Raider showcase levels:
+
+| Metric (mean over 5 games) | L8 before | L8 after | L10 before | L10 after |
+|---|---|---|---|---|
+| Survival (s) | 21.46 | 21.46 | 8.56 | 8.95 |
+| Wave reached | 1.00 | 1.00 | 1.00 | 1.00 |
+| Avoidable hits | 3.00 | 3.00 | 3.00 | 3.00 |
+| Minerals collected | 2.00 | 2.00 | 1.00 | 1.80 |
+| Power-ups collected | 0.00 | 0.00 | 0.00 | 0.20 |
+
+**Reading the evidence.** Campaign outcome is unchanged at this sample: the
+full-campaign batch is statistically identical, level-8 play is identical, and
+level-10 survival moves only 8.56 → 8.95 s with avoidable hits unchanged at
+3.00 — the tuned Raider is survivable, not trivial. The batch harness models
+enemy fire as single aimed bullets and does **not** simulate homing geometry
+(the documented fidelity boundary), so seeker-specific fairness — the 600 ms
+launch tell, the bounded turn rate and lifetime, the volley/concurrency caps
+and the shared homing lifecycle — is pinned by unit/behavioural tests
+(`src/entities/__tests__/seekerWeapon.test.ts`, `src/entities/Raider.test.ts`,
+`src/scenes/PlayScene.test.ts` and `src/scenes/gym/GymFodderEnemies.test.ts`).
+The shipped `DEFAULT_ENEMY_CONFIGS` seed fallback is deliberately left on the
+legacy `aimed` Raider tuning so the difficulty model, campaign composition and
+recorded evaluation baselines stay byte-stable; the CSV remains the runtime
+source of truth (the same convention as the minefield and scout rows).
+
 ## Statistics schema
 
 The report uses one **versioned, shared** schema so bot runs, human-play

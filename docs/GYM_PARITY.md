@@ -1243,6 +1243,18 @@ route) run identical mine code with no scene-local copy — pinned by
 `src/scenes/core/CombatScene.test.ts`, `src/scenes/PlayScene.test.ts` and
 `src/scenes/gym/GymFodderEnemies.test.ts`.
 
+**Seeker homing (AH-0MXCCKIO3004O9HA).** The shipped `seeker` weapon's
+bounded-turn homing missile is fired through the one `fireForEnemy` dispatcher
+(`raider` row `weaponId: seeker`, gated to the Raider's committed attack run)
+and stepped by the inherited `advanceWrappingBullets(..., this.player)` call in
+`CombatScene`/`GymFormationScene` — the homing heading logic itself lives once
+in `src/scenes/core/bulletBehaviour.ts` and is applied by
+`src/scenes/core/bulletLifecycle.ts`. Because no scene owns homing logic,
+`PlayScene` and every formation gym (including `GymFodderEnemies`'s Raider
+route) steer and resolve the seeker identically — pinned by
+`src/entities/__tests__/seekerWeapon.test.ts`, `src/entities/Raider.test.ts`,
+`src/scenes/PlayScene.test.ts` and `src/scenes/gym/GymFodderEnemies.test.ts`.
+
 **Automated guards.** `bulletBehaviour.test.ts`, `enemyBeamHazard.test.ts`, the
 behaviour-path budget/allocation guard in `bulletLifecycle.test.ts`, and the
 target-wiring guard in `src/scenes/core/CombatScene.equivalence.test.ts`.

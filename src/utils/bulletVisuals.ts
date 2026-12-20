@@ -1292,7 +1292,8 @@ export type EnemyBulletArchetype =
   | 'boss-desperation'
   | 'capturer'
   | 'orbital-strike'
-  | 'mine';
+  | 'mine'
+  | 'seeker';
 
 /**
  * An enemy bullet's visual identity — the shape/colour/feel knobs the shared
@@ -1486,6 +1487,21 @@ export const ENEMY_BULLET_VISUALS: Record<EnemyBulletArchetype, EnemyBulletVisua
     rimColor: 0xffe066,
     thickness: 1.4,
     muzzle: { color: 0xff5544, radius: 6, duration: 0.14 },
+  },
+  // Seeking missile (AH-0MXCCKIO3004O9HA): a finned missile body with a hot
+  // orange fill and crimson rim, distinct from the Raider's pale-amber `dart`
+  // aimed shot, the OrbitalStrike's falling `warhead` and every straight-line
+  // bullet. The homing turn is driven by the shared `homing` behaviour handle
+  // (`behaviour.heading`), so the nose reads the live turn in the game and
+  // every gym; the launch pop marks the telegraphed launch.
+  seeker: {
+    shape: 'missile',
+    color: 0xffb347,
+    length: 2.8,
+    rimColor: 0xff3b6b,
+    thickness: 1.3,
+    tail: 1.2,
+    muzzle: { color: 0xffb347, radius: 6, duration: 0.14 },
   },
 };
 

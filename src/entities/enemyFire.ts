@@ -46,6 +46,7 @@ export type EnemyFireMethod =
   | 'tryFireRadialBullets'
   | 'tryFireBurstBullet'
   | 'tryFireMinefield'
+  | 'tryFireSeeker'
   | 'tryFireNone';
 
 /**

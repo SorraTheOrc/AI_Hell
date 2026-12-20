@@ -157,6 +157,7 @@ describe('Raider entity', () => {
     // No target → patrol; no committed attack → no shot.
     expect(r.mode).toBe('patrol');
     expect(r.tryFireAimedBullet(1_000_000)).toBeNull();
+    expect(r.tryFireSeeker(1_000_000)).toEqual([]);
     expect(fireForEnemy(r, 'raider', 1_000_000)).toEqual([]);
     r.destroy(true);
   });
@@ -192,6 +193,29 @@ describe('Raider entity', () => {
     // The bullet is aimed at the pushed target (+x from the raider).
     expect(bullet!.vx).toBeGreaterThan(0);
     expect(bullet!.vy).toBeCloseTo(0, 6);
+    r.destroy(true);
+  });
+
+  it('fires the seeker weapon only during an attack run (AH-0MXCCKIO3004O9HA)', async () => {
+    const s = await scene();
+    const r = make(s, {
+      patrolSpeed: 0,
+      shotProbability: 1,
+      rng: () => 0,
+    });
+    r.shootEnabled = true;
+    const t0 = 4_000_000;
+    // Patrol: no launch tell starts.
+    expect(r.tryFireSeeker(t0)).toEqual([]);
+
+    r.setAimTarget(300, 300);
+    r.applyFormationPosition(0, 0, 0.1, 0, 0);
+    expect(r.mode).toBe('attack');
+    // Attack: the shared two-phase tell starts, then a homing missile leaves.
+    expect(r.tryFireSeeker(t0)).toEqual([]);
+    const missiles = r.tryFireSeeker(t0 + 600);
+    expect(missiles).toHaveLength(1);
+    expect(missiles[0].behaviour?.kind).toBe('homing');
     r.destroy(true);
   });
 

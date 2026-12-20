@@ -9,8 +9,9 @@
  * helpers as its public contract.
  *
  * The registered id set is fixed: the five shipped fire behaviours, the
- * non-firing weapon and the three net-new weapon ids whose behaviour slices
- * land later in the epic. Any other id is unknown and resolves safely to the
+ * non-firing weapon, the shipped mines (`minefield`) and seeking-missile
+ * (`seeker`) weapons and the still-planned `laser` id whose behaviour slice
+ * lands later in the epic. Any other id is unknown and resolves safely to the
  * aimed default.
  *
  * @module core/enemyWeaponIds

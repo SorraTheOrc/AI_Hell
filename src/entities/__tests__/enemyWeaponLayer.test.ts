@@ -133,9 +133,10 @@ describe('enemy-weapon layer — data-driven weaponId dispatch', () => {
 
   it('falls back safely to the aimed weapon for a registered-but-unimplemented weapon', async () => {
     const scene = await makeScene();
-    // `seeker` is still a planned slice; `minefield` shipped in
-    // AH-0MXCCKHYY004C4PR, so it is exercised by its own suite.
-    const diver = diverWithWeapon(scene, 'seeker');
+    // `laser` is still a planned slice; `minefield` (AH-0MXCCKHYY004C4PR)
+    // and `seeker` (AH-0MXCCKIO3004O9HA) shipped and are exercised by their
+    // own suites.
+    const diver = diverWithWeapon(scene, 'laser');
     diver.shootEnabled = true;
     diver.setAimTarget!(ENTITY_X, ENTITY_Y - 100);
 

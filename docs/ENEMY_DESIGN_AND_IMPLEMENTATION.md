@@ -33,6 +33,13 @@ the weapon registry); the `spread` weapon stays registered and selectable. The
 deployed mines, their visual identity, the ≥ 500 ms telegraph and the
 shared detonation branch are documented in §8.7 and §2.11.
 
+**Raider fires the seeker (AH-0MXCCKIO3004O9HA).** The shipped `raider` CSV
+row carries `weaponId: seeker` (likewise a configuration-only selection); the
+`aimed` weapon (and the raider's `dart` shot identity) stays registered and
+selectable via `weaponId`. The bounded-turn homing missile, its visual identity,
+the ≥ 500 ms launch tell and the concurrency caps are documented in §8.7 and
+§2.11.
+
 **Movement-path vocabulary (epic AH-0MXBYRJ1G005YWRW).** Six shared flight paths layer on the retained global `driftX` base: `weave`, `swoop`, `loop`, `strafe`, `bounce` and `slot-swap`. The roster changes are four upgraded formation archetypes — **Scout** (`weave` + periodic `swoop`), **Tank** (`strafe`), **Phaser** (orbital ring + periodic `loop`), **Swarm** (cluster drift + `bounce` entry + `slot-swap` churn) — and three net-new path owners — **Swooper** (`swoop`), **Sine Waver** (`weave`) and **Looper** (`loop`), catalogued below as N1–N3. The pure seam, exact parameters and per-archetype gym scenes are in §2.9 and [`docs/GYM_PARITY.md`](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
 
 Regular-enemy health is **data-driven** (`EnemyConfig.health`, default **1**):
@@ -88,7 +95,7 @@ now implemented:
 | Pac-Man ghosts | Pac-Man (1980) | `ghost-chase`, `ghost-ambush`, `ghost-flank`, `ghost-wander` | `Ghost` + ghost steering | never |
 | Centipede | Centipede (1981) | `centipede` | `Centipede` + chain model | never |
 | Robotron horde | Robotron 2084 (1982) | `grunt` | `Grunt` + grunt steering | never |
-| Defender raider | Defender (1981) | `raider` | `Raider` + patrol state machine | aimed (L4+, attack run) |
+| Defender raider | Defender (1981) | `raider` | `Raider` + patrol state machine | telegraphed **seeker** homing missile (L4+, attack run); `aimed` stays selectable via `weaponId` |
 | Missile Command strike | Missile Command (1980) | `orbital-strike` | `OrbitalStrike` + strike spawner (non-blocking hazard) | never |
 | Frogger lane traffic | Frogger (1981) | `lane-traffic` | `LaneTraffic` + lane-traffic spawner (non-blocking hazard) | never |
 
@@ -155,12 +162,15 @@ commits to a straight high-speed attack run toward the player position
 snapshotted at the commit moment, overshoots, wraps at the first edge and
 re-enters patrol, so it can commit repeatedly. The `driftSpeed` column is the
 patrol speed; the raider-specific `attackSpeed` and `commitRange` columns tune
-the attack run and the commit proximity. The entity reuses the Scout's
-aimed-shot tell but fires only during a committed attack and only when the
-level's fire rule enables firing, so it never fires in Levels 1–3; it passes
-through every other enemy (GDD §2.6 — no enemy–enemy collision). The existing
-`GymFodderEnemies` scene runs the same shared entity/state-machine code with a live
-player for gym↔game parity.
+the attack run and the commit proximity. The entity fires only during a committed
+attack and only when the level's fire rule enables firing, so it never fires in
+Levels 1–3; since AH-0MXCCKIO3004O9HA its shipped CSV row selects the
+telegraphed `seeker` homing missile (via its thin `tryFireSeeker` attack-run
+gate around the shared weapon layer), while the Scout's aimed-shot tell and
+`dart` identity remain selectable via `weaponId`. It passes through every other
+enemy (GDD §2.6 — no enemy–enemy collision). The existing `GymFodderEnemies`
+scene runs the same shared entity/state-machine code with a live player for
+gym↔game parity.
 
 The **Missile Command telegraphed orbital strike** (AH-0MV01ENX00055CG1) is the
 fifth delivered classic archetype and is a **non-blocking world hazard**
@@ -1942,7 +1952,10 @@ code.
 
 The behaviour step is pure and allocation-free (a spawn-time handle, no
 per-frame object) and runs on the bullet's scaled `step` (Chrono slow motion
-applies). A mine's armed/triggered state is consumed by the **shared combat
+applies). The shipped `seeker` weapon (AH-0MXCCKIO3004O9HA) is the first
+consumer of the `homing` kind: its missile rotates toward the live player at a
+bounded turn rate for a bounded lifetime, so out-turning or outlasting it is
+real counterplay (§8.7). A mine's armed/triggered state is consumed by the **shared combat
 collision pass** (`CombatScene._handleCollisions`): an armed, triggered mine
 detonates with the shared impact flash/cue and player-hit path (Force Field
 defuses one charge, invulnerability respected), so `PlayScene` and every gym
@@ -3054,9 +3067,10 @@ through the registry.
   the per-frame behaviour (`straight | homing | mine | beam`) and an opt-in
   per-frame update/collision policy. Registered ids: `none`, `aimed`, `spread`,
   `radial`, `radial-bullets`, `coordinated` (the shipped behaviours), the
-  shipped `minefield` weapon (AH-0MXCCKHYY004C4PR) plus the still-planned
-  `seeker` and `laser` ids (accepted by validation; they fall back safely to
-  `aimed` at dispatch until their slices land).
+  shipped `minefield` weapon (AH-0MXCCKHYY004C4PR), the shipped `seeker`
+  weapon (AH-0MXCCKIO3004O9HA) plus the still-planned `laser` id (accepted by
+  validation; it falls back safely to `aimed` at dispatch until its slice
+  lands).
 - **Resolution and fallback.** `defaultWeaponIdForShotPattern()` defaults an
   absent/blank `weaponId` from `shotPattern` (unknown patterns → `aimed`);
   `effectiveEnemyWeaponId()` lets a registered explicit id win and falls back to
@@ -3129,6 +3143,61 @@ dispatches through the shared `construct` host).
   inherited `CombatScene._handleCollisions`; pinned by
   `src/entities/__tests__/minefieldWeapon.test.ts`,
   `src/scenes/core/CombatScene.test.ts`, `src/scenes/PlayScene.test.ts` and
+  `src/scenes/gym/GymFodderEnemies.test.ts`.
+
+#### Seeker missile weapon (AH-0MXCCKIO3004O9HA)
+
+The second shipped net-new weapon. `seeker` is a registered, **implemented**
+weapon (`pattern: 'seeker'`, `behaviour: 'homing'`, `visual: 'seeker'`,
+dedicated `legacyMethod: 'tryFireSeeker'`). The Raider implements
+`tryFireSeeker` as a thin attack-run gate around the shared weapon layer (so it
+still never fires from patrol, and the level fire rule `shootEnabled` is
+unchanged); any other archetype assigned `weaponId: seeker` lacks the method
+and fires directly through the shared `construct` host.
+
+- **Fair two-phase telegraph (≥ 500 ms).** The launch tell plays the advance
+  cue and lasts `definition.telegraph.durationMs` (`SEEKER_TELL_MS` 600 ms);
+  the launch itself plays the fire cue and spawns the missile's muzzle pop. A
+  failed `shotProbability` roll consumes the cycle at the decision point
+  without starting a tell or playing the advance cue.
+- **Bounded homing (real counterplay).** Each missile carries the shared
+  `homing` behaviour handle (`bulletBehaviour.ts`) created with
+  `SEEKER_TURN_RATE_RAD_PER_S` (~1.73 rad/s, ~99°/s; host override
+  `seekerTurnRate`, clamped to the fairness ceiling
+  `MAX_SEEKER_TURN_RATE_RAD_PER_S` = π rad/s). It launches aimed at the live
+  target through the wrap-aware aim seam, then turns toward the live player
+  with no overshoot. Its lifetime is **weapon-owned** (`SEEKER_LIFETIME_SECONDS`
+  3.2 s; host override `seekerLifetimeSeconds`, clamped to
+  `MAX_SEEKER_LIFETIME_SECONDS` 5 s) — the archetype's `bulletLifetime`
+  column is untouched — so a player can out-turn it or outlast it; no hit is
+  unavoidable.
+- **Hard caps.** One volley launches at most `MAX_SEEKERS_PER_VOLLEY = 2`
+  (a larger `burstCount` is clamped) and a per-scene spawn-window budget caps
+  concurrent live seeker missiles at `MAX_CONCURRENT_SEEKERS = 6` (each entry
+  expires after the bounded lifetime); the shared lifecycle's
+  `MAX_BEHAVIOUR_PROJECTILES = 64` cap additionally bounds behaviour-driven
+  projectiles.
+- **Visual identity + impact.** `src/utils/bulletVisuals.ts` registers the
+  `seeker` enemy identity on the shared `missile` shape primitive: a finned
+  missile body with a hot-orange fill (`0xffb347`), crimson rim (`0xff3b6b`),
+  short fading tail and an orange launch pop — distinct from the Raider's
+  `dart` aimed shot, the OrbitalStrike's `warhead` and every straight-line
+  bullet. The missile's sprite nose follows its homing heading; the shared
+  collision pass plays the shared impact flash tinted with the missile colour
+  and `playBulletDestructionSound`, and Force Field/invulnerability behave
+  exactly as for any enemy bullet.
+- **Balance numbers.** The shipped `raider` row carries `weaponId: seeker`
+  with tuning through the existing columns: `fireInterval` 1800 ms,
+  `shotProbability` 0.7, `bulletSpeed` 150 px/s, `burstCount` 1,
+  `bulletLifetime` 1.4 s (pinned/unused by the seeker), `bulletColor`
+  `0xffb347`, `bulletSize` 5. The recorded eval-harness evidence lives in
+  `docs/BALANCING.md`.
+- **Gym coverage.** `PlayScene` and `GymFodderEnemies` (the Raider route) both
+  fire the weapon through `fireForEnemy` and steer it through the inherited
+  `advanceWrappingBullets(..., this.player)` seam; no scene owns homing logic.
+  Pinned by `src/entities/__tests__/seekerWeapon.test.ts`,
+  `src/entities/Raider.test.ts`, `src/utils/bulletVisuals.test.ts`,
+  `src/scenes/PlayScene.test.ts` and
   `src/scenes/gym/GymFodderEnemies.test.ts`.
 
 ## 9. Enemy difficulty scoring (AH-0MTZWZ7MC002B01K)
@@ -3555,6 +3624,7 @@ through the shared seam, so the game and every gym draw them identically
 | Crisp phaser bolt | Phaser radial | `phaser-bolt` (core streak) | one magenta pop per volley | red flash + shared destruction cue |
 | Cometary fleck | Swarm burst | `fleck` (comet tear) | cyan pop per member shot | cyan flash + shared destruction cue |
 | Slim dart | Defender raider | `dart` (spearhead) | pale-amber pop per shot | pale-amber flash + shared destruction cue |
+| Seeking missile | Seeker weapon (shipped on the Raider, AH-0MXCCKIO3004O9HA) | `missile` (finned body) | orange pop per launch | orange flash + shared destruction cue |
 | Dense boss pellet | Boss spread | `boss-pellet` (ring accent) | one blood-red pop per volley | white flash + shared destruction cue |
 | Phase pellet | Boss spiral | `spiral-pellet` (phase core) | one phase-tinted pop per volley | white flash + shared destruction cue |
 | Pulse ring | Boss pulse aimed shots | `pulse-ring` (wide wave echo) | one pale pop per volley | white flash + shared destruction cue |
