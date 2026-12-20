@@ -53,6 +53,8 @@
 
 import Phaser from 'phaser';
 
+import type { BulletBehaviourHandle } from './bulletBehaviour';
+
 import {
   GAME_HEIGHT,
   GAME_WIDTH,
@@ -295,6 +297,14 @@ export interface CombatEnemyBullet {
    * feedback, unchanged.
    */
   readonly color?: number;
+  /**
+   * Optional per-frame projectile behaviour handle (AH-0MXCCKH9S0061NC7):
+   * carried by homing/mine/beam shots and stepped by the shared bullet
+   * lifecycle; the shared combat collision pass reads a `mine` handle's
+   * armed/triggered state to detonate it (AH-0MXCCKHYY004C4PR). Absent on
+   * straight bullets — the unchanged fast path.
+   */
+  behaviour?: BulletBehaviourHandle;
 }
 
 /**

@@ -151,6 +151,9 @@ describe('golden enemy-fire regression baseline (AC1)', () => {
   it('golden spread burst (Diver): four shards fanned ±15° downward', async () => {
     const scene = await makeScene();
     const diver = spawn(scene, 'diver', {
+      // The shipped Diver now carries `minefield`; the golden spread weapon
+      // stays registered and is pinned explicitly here.
+      weaponId: 'spread',
       fireInterval: 1000,
       bulletSpeed: 110,
       bulletLifetime: 1.5,

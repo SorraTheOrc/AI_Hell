@@ -944,6 +944,71 @@ Aggregate means per 15-game batch (competent policy, seeds 1–15):
 The headless model is pinned by `src/ai/eval/arena.test.ts` (L1 on/off
 byte-identity, L5/L10 divergence, barrier-before-hull ordering).
 
+## Minefield weapon — tuning and evidence (AH-0MXCCKHYY004C4PR)
+
+The first shipped net-new enemy weapon (`minefield`, parent
+AH-0MXBYUK0W004CJVD AC2a) is tuned in **`src/data/enemy-configs.csv`** — the
+runtime source of truth. The `diver` row carries `weaponId: minefield` with
+the mine deploy cadence and readability budget in the existing columns:
+
+| Lever | Value | Source |
+|---|---|---|
+| `weaponId` | `minefield` | `diver` CSV row |
+| `fireInterval` | 2600 ms | `diver` CSV row |
+| `burstCount` | 3 | `diver` CSV row (also hard-capped at `MAX_MINES_PER_VOLLEY = 3`) |
+| `shotProbability` | 0.85 | `diver` CSV row |
+| `bulletSpeed` | 110 px/s | unchanged/pinned (mine deploy drift = × 0.35) |
+| `bulletLifetime` | 1.5 s | unchanged/pinned (mines own `MINE_LINGER_SECONDS = 4.5`) |
+| `bulletColor` / `bulletSize` | `0xff5544` / 5 | mine visual identity (`mine` shape, warning-yellow rim/core) |
+| Arm delay (telegraph) | 600 ms | weapon property (`MINE_ARM_DELAY_MS`), floor 500 ms |
+| Trigger radius | 40 px | weapon property (`MINE_TRIGGER_RADIUS_PX`) |
+| Concurrent behaviour cap | 64 | shared `MAX_BEHAVIOUR_PROJECTILES` |
+
+**Why these numbers.** The deploy plays a 600 ms two-phase tell (advance cue)
+and each deployed mine is harmless for a further 600 ms arming delay — two
+readable ≥ 500 ms warnings before a mine is dangerous. At most three mines
+leave per volley, they drift at 35 % of the archetype's bullet speed, and they
+expire after a bounded 4.5 s linger rather than filling the arena. The 2600 ms
+interval plus 0.85 probability lowers the Diver's long-run threat budget versus
+the retired 1000 ms / 4-shard / 100 % spread burst, because each mine is a
+positional area hazard rather than a straight-line projectile.
+
+**Measured harness evidence (10 games, competent policy, seeds 1–10).** The
+batch was run before and after the CSV tuning with the identical command and
+harness code:
+
+```bash
+node scripts/evaluate.mjs --batch --games 10 --out /tmp/mines-before
+node scripts/evaluate.mjs --batch --games 10 --out /home/rgardler/mines-after
+```
+
+| Metric (mean over 10 games) | Before | After |
+|---|---|---|
+| Survival (s) | 300.00 | 300.00 |
+| Wave reached | 10.00 | 10.00 |
+| Level reached | 2.60 | 2.60 |
+| Avoidable hits | 0.20 | 0.20 |
+| Diver kills / game | 62.70 | 62.60 |
+| Minerals collected | 448.00 | 454.00 |
+| Power-ups collected | 24.80 | 23.80 |
+
+**Reading the evidence.** The campaign outcome is unchanged at this sample:
+every seeded game still survives the 300 s campaign window and reaches wave
+10 / level 2.60 on average, avoidable hits stay at 0.20, and Diver kills are
+statistically unchanged (62.70 → 62.60) — survivable and not trivial. The
+batch measures the **cadence/lethality budget**; the headless arena models
+enemy fire as single aimed bullets and does not simulate mine geometry (the
+documented fidelity boundary), so mine-specific fairness — the 600 ms tell and
+arming delay, the 3-mine volley cap, the shared 64-projectile behaviour cap
+and the 4.5 s linger — is pinned by unit/behavioural tests
+(`src/entities/__tests__/minefieldWeapon.test.ts`,
+`src/scenes/core/CombatScene.test.ts`, `PlayScene.test.ts` and
+`GymFodderEnemies.test.ts`). The shipped `DEFAULT_ENEMY_CONFIGS` seed fallback
+is deliberately left on the legacy spread tuning so the difficulty model,
+campaign composition and recorded evaluation baselines stay byte-stable; the
+CSV remains the runtime source of truth (the same convention as the existing
+scout shot-probability divergence).
+
 ## Statistics schema
 
 The report uses one **versioned, shared** schema so bot runs, human-play
@@ -1938,7 +2003,7 @@ that guard even though it parses.
 **`bulletShape` legal values.** `circle`, `disc`, `line`, `teardrop`, `missile`,
 `ring`, `shell`, `heavy-shell`, `shard`, `bolt`, `phaser-bolt`, `fleck`, `dart`,
 `boss-pellet`, `spiral-pellet`, `pulse-ring`, `tracer`, `warhead`, `diamond`,
-`spark`, `chevron`, `pellet`. `disc` is an alias of `circle` (the uniqueness
+`spark`, `chevron`, `pellet`, `mine`. `disc` is an alias of `circle` (the uniqueness
 invariant compares the *canonical* shape family, so the two cannot be used to
 smuggle in a duplicate).
 

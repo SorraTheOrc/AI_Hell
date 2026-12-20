@@ -2003,6 +2003,43 @@ export abstract class CombatScene<
       const bulletX = eb.graphics.x;
       const bulletY = eb.graphics.y;
       const bulletRadius = baseBulletRadius * eb.graphics.scale;
+      // Minefield proximity hazard (AH-0MXCCKHYY004C4PR): a mine is harmless
+      // until the shared `mine` behaviour latches it armed, and only
+      // detonates once that behaviour has latched an armed proximity trigger.
+      // Force Field defuses one charge; otherwise the blast lands through the
+      // shared player-hit path (invulnerability respected). This branch lives
+      // in the shared combat pass, so the game and every gym run the same
+      // mine resolution with no scene-local mine logic.
+      const behaviour = eb.behaviour;
+      if (behaviour !== undefined && behaviour.kind === 'mine') {
+        if (!behaviour.armed || !behaviour.triggered) {
+          keptEnemy2[keptEnemy2Count++] = eb;
+          continue;
+        }
+        if (
+          effects.isForceFieldActive() &&
+          this._overlaps(
+            bulletX,
+            bulletY,
+            bulletRadius,
+            player.x,
+            player.y,
+            effects.forceFieldRadius(),
+          ) &&
+          effects.tryConsumeForceFieldReflect()
+        ) {
+          spawnBulletImpact(this, bulletX, bulletY, {
+            registry: this.bulletImpactEffects,
+            color: FORCE_FIELD_COLOR,
+          });
+          playForceFieldReflectSound();
+          eb.graphics.destroy();
+          continue;
+        }
+        this._detonateMine(eb);
+        eb.graphics.destroy();
+        continue;
+      }
       if (
         effects.isForceFieldActive() &&
         this._overlaps(
@@ -2317,6 +2354,25 @@ export abstract class CombatScene<
       registry: this.bulletImpactEffects,
       color: enemyBullet.color,
     });
+  }
+
+  /**
+   * Detonates one armed, proximity-triggered mine through the shared
+   * enemy-bullet-vs-player pass (AH-0MXCCKHYY004C4PR): an impact flash and
+   * cue at the mine, then the player hit unless invulnerable. The caller owns
+   * the mine's removal.
+   */
+  private _detonateMine(enemyBullet: TBullet): void {
+    const x = enemyBullet.graphics.x;
+    const y = enemyBullet.graphics.y;
+    playBulletDestructionSound();
+    spawnBulletImpact(this, x, y, {
+      registry: this.bulletImpactEffects,
+      color: enemyBullet.color ?? 0xff5544,
+      radius: 14,
+      duration: 0.18,
+    });
+    if (this.invulnerable <= 0) this._hitPlayer();
   }
 
   /**

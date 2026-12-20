@@ -110,6 +110,10 @@ import {
 } from '../core/botTuningStore';
 import { coerceTuningValues } from '../ai/tuningFields';
 import { DEFAULT_ENEMY_CONFIGS } from '../core/configDefaults';
+import { createEnemyFromConfig } from '../entities/enemyFactory';
+import { fireForEnemy } from '../entities/enemyFire';
+import { advanceWrappingBullets } from './core/bulletLifecycle';
+import type { BulletBehaviourHandle } from './core/bulletBehaviour';
 import { RUN_ENDED_EVENT } from '../core/runEndedSignal';
 import {
   LEVELS as CAMPAIGN_LEVELS,
@@ -1389,6 +1393,85 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     expect(scene.getGameState().lives).toBe(livesBefore - 1);
     expect(scene.getHitCount()).toBe(1);
     expect(scene.isPlayerInvulnerable()).toBe(true);
+  });
+
+  it('AH-0MXCCKHYY004C4PR — the shipped Diver deploys minefield mines that detonate through the shared collision pass', async () => {
+    const scene = await bootPlay();
+    // PlayScene boots in tests with an empty config store, so seed the
+    // shipped data-driven configs to exercise the Diver's `minefield` row.
+    const diverConfig = {
+      ...DEFAULT_ENEMY_CONFIGS.diver,
+      weaponId: 'minefield',
+      fireInterval: 1,
+      burstCount: 3,
+      shotProbability: 1,
+      bulletColor: 0xff5544,
+      bulletSize: 5,
+    };
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'diver' ? diverConfig : config,
+      ),
+      { ...DEFAULT_CONFIG, controlScheme: 'fourDirectional' },
+    );
+    const player = scene.getPlayer()!;
+    const diver = createEnemyFromConfig(
+      scene,
+      diverConfig,
+      player.x + 120,
+      player.y,
+      { row: 0, col: 0 },
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget?(x: number, y: number): void;
+    };
+    diver.shootEnabled = true;
+    diver.setAimTarget?.(player.x, player.y);
+
+    // Shared dispatcher: the two-phase tell then a capped mine fan.
+    const NOW = 1_000_000;
+    expect(fireForEnemy(diver, 'diver', NOW)).toHaveLength(0);
+    const mines = fireForEnemy<
+      {
+        graphics: Phaser.GameObjects.Image;
+        behaviour?: BulletBehaviourHandle;
+        vx: number;
+        vy: number;
+        lifetime: number;
+        elapsed: number;
+      }
+    >(diver, 'diver', NOW + 600);
+    expect(mines).toHaveLength(diverConfig.burstCount);
+    for (const mine of mines) {
+      expect(mine.behaviour?.kind).toBe('mine');
+      expect(mine.lifetime).toBeGreaterThan(diverConfig.bulletLifetime);
+    }
+
+    // Arm + trigger one mine through the shared behaviour/lifecycle seam
+    // (the Diver was > trigger radius away at deploy), then place it on the
+    // player and let PlayScene's shared collision pass detonate it.
+    const mine = mines[0];
+    advanceWrappingBullets(
+      [mine],
+      0.6,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      undefined,
+      { x: mine.graphics.x + 10, y: mine.graphics.y },
+    );
+    expect(mine.behaviour?.armed).toBe(true);
+    expect(mine.behaviour?.triggered).toBe(true);
+    // Keep it clear of the player's auto-fire spawn point so the player
+    // bullet pass cannot consume it before the shared mine branch runs.
+    mine.graphics.setPosition(player.x + 30, player.y);
+    const hot = scene as unknown as { enemyBullets: unknown[] };
+    hot.enemyBullets.push(mine);
+    const livesBefore = scene.getGameState().lives;
+    scene.tick(0);
+
+    expect(scene.getGameState().lives).toBe(livesBefore - 1);
+    expect(scene.getEnemyBullets()).not.toContain(mine);
   });
 
   // ── F7: composed player-death juice on the lose-life path ─────────

@@ -13,11 +13,11 @@
  *
  * The registered ids are fixed: the five shipped fire behaviours (`aimed`,
  * `spread`, `radial`, `radial-bullets`, `coordinated`), the non-firing weapon
- * (`none`) and the three net-new weapon ids (`minefield`, `seeker`, `laser`)
- * whose behaviour slices land later in the epic. A weapon id that is not
- * registered — e.g. a custom/Save As key — falls back safely to `aimed`; a
- * registered but not-yet-implemented weapon also falls back to `aimed` at
- * dispatch time.
+ * (`none`), the shipped mine weapon (`minefield`, AH-0MXCCKHYY004C4PR) and
+ * the two net-new weapon ids (`seeker`, `laser`) whose behaviour slices land
+ * later in the epic. A weapon id that is not registered — e.g. a custom/Save
+ * As key — falls back safely to `aimed`; a registered but not-yet-implemented
+ * weapon also falls back to `aimed` at dispatch time.
  *
  * The shipped behaviours reproduce the pre-layer firing code byte-for-byte
  * (see the golden regression baseline
@@ -46,6 +46,11 @@ import {
   isValidEnemyWeaponId,
 } from '../core/enemyWeaponIds';
 import type { BulletMovementHandle } from '../scenes/core/bulletMovement';
+import {
+  MIN_BULLET_TELEGRAPH_MS,
+  createBulletBehaviour,
+  type BulletBehaviourHandle,
+} from '../scenes/core/bulletBehaviour';
 import type { BulletShape } from '../utils/weapons';
 import {
   playDiverFireSound,
@@ -68,6 +73,38 @@ const TELEGRAPH_TELL_MS = 600;
 /** Downward spread total angle for the Diver spread burst (π/6 = 30°). */
 const SPREAD_BURST_ANGLE = Math.PI / 6;
 
+/** Hard cap: mines deployed in one minefield volley. */
+export const MAX_MINES_PER_VOLLEY = 3;
+
+/** Default mine arming delay (ms) — the readable, fair telegraph (≥ 500 ms). */
+export const MINE_ARM_DELAY_MS = 600;
+
+/** Default armed-mine proximity trigger radius (px). */
+export const MINE_TRIGGER_RADIUS_PX = 40;
+
+/** Weapon-owned mine linger lifetime (s) — bounded, never a permanent hazard. */
+export const MINE_LINGER_SECONDS = 4.5;
+
+/** Fraction of the archetype's bulletSpeed used as the mine deploy drift. */
+export const MINE_DEPLOY_DRIFT_FACTOR = 0.35;
+
+/** Total downward fan angle across a minefield volley (π/3 = 60°). */
+const MINE_FAN_TOTAL_ANGLE = Math.PI / 3;
+
+/** Finite non-negative number or the fallback. */
+function finiteNonNegative(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : fallback;
+}
+
+/** Finite positive number or the fallback. */
+function finitePositive(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : fallback;
+}
+
 /** Supported per-frame projectile behaviour kinds. */
 export type EnemyWeaponBehaviour = 'straight' | 'homing' | 'mine' | 'beam';
 
@@ -79,6 +116,7 @@ type EnemyWeaponPattern =
   | 'radial'
   | 'radial-bullets'
   | 'coordinated'
+  | 'minefield'
   | 'planned';
 
 /** Opt-in per-frame update/collision policy. */
@@ -162,6 +200,12 @@ export interface EnemyWeaponHost {
   ) => BulletMovementHandle | undefined;
   /** Telegraph lead override; defaults to the weapon definition's lead. */
   tellDurationMs?: number;
+  /** Mine arming delay override (ms); clamped up to the 500 ms tell floor. */
+  mineArmDelayMs?: number;
+  /** Armed-mine proximity trigger radius override (px). */
+  mineTriggerRadius?: number;
+  /** Mine linger lifetime override (s); defaults to the weapon's own value. */
+  mineLingerSeconds?: number;
   /** Clock value written to `cadence.tellStartTime` on tell start (default `now`). */
   tellStartValue?: () => number;
   /** Tell side effects (e.g. Phaser clears its tell graphics on completion). */
@@ -181,6 +225,8 @@ export interface EnemyWeaponBullet {
   lifetime: number;
   elapsed: number;
   movement?: BulletMovementHandle;
+  /** Per-frame behaviour handle (mines carry the shared `mine` behaviour). */
+  behaviour?: BulletBehaviourHandle;
 }
 
 // ── Shared projectile construction ──────────────────────────────────
@@ -560,6 +606,134 @@ function fireRadialBulletsWeapon(
   return bullets;
 }
 
+/**
+ * Minefield weapon (AH-0MXCCKHYY004C4PR): a two-phase telegraphed deployment
+ * of a hard-capped downward fan of armed, lingering proximity mines. Each
+ * mine carries the shared `mine` behaviour handle (`bulletBehaviour.ts`) —
+ * harmless until `armDelayMs` elapses, then a latched proximity trigger at
+ * `triggerRadius` — and a weapon-owned linger lifetime (the archetype's
+ * `bulletLifetime` column stays untouched for its registered guns). The
+ * redraw hook makes the unarmed (dim arming blink) → armed (bright pulse)
+ * state readable in flight.
+ */
+function fireMinefieldWeapon(
+  definition: EnemyWeaponDefinition,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  if (!host.scene) return [];
+  if (!host.shootEnabled || !host.alive) return [];
+  const cadence = host.cadence;
+  if (!cadence) return [];
+  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+
+  if (cadence.isTelling) {
+    const tellLead = host.tellDurationMs ?? definition.telegraph.durationMs;
+    if (now - cadence.tellStartTime < tellLead) return [];
+    cadence.isTelling = false;
+    cadence.tellStartTime = 0;
+    host.onTellComplete?.();
+    cadence.lastFireTime = now;
+  } else {
+    // Roll the probability at the decision point before starting the tell: a
+    // failed roll consumes the cycle without playing the advance cue.
+    if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) {
+      cadence.lastFireTime = now;
+      return [];
+    }
+    cadence.isTelling = true;
+    cadence.tellStartTime = now;
+    emitSfx(definition.sfx.advance, host);
+    host.onTellStart?.();
+    return [];
+  }
+
+  const scene = host.scene;
+  const x = host.x ?? 0;
+  const y = host.y ?? 0;
+  emitSfx(definition.sfx.fire, host);
+  const visual = resolveEnemyBulletVisual(definition.visual as EnemyBulletArchetype);
+  spawnMuzzle(host, scene, Math.PI / 2, visual);
+
+  const requested = Math.trunc(host.burstCount ?? 1);
+  const count = Math.max(
+    1,
+    Math.min(
+      MAX_MINES_PER_VOLLEY,
+      Number.isFinite(requested) && requested > 0 ? requested : 1,
+    ),
+  );
+  const driftSpeed =
+    finiteNonNegative(host.bulletSpeed, 0) * MINE_DEPLOY_DRIFT_FACTOR;
+  const armDelayMs = Math.max(
+    MIN_BULLET_TELEGRAPH_MS,
+    finiteNonNegative(host.mineArmDelayMs, MINE_ARM_DELAY_MS),
+  );
+  const triggerRadius = finitePositive(
+    host.mineTriggerRadius,
+    MINE_TRIGGER_RADIUS_PX,
+  );
+  const linger = finitePositive(host.mineLingerSeconds, MINE_LINGER_SECONDS);
+
+  const bullets: EnemyWeaponBullet[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const t = count === 1 ? 0 : (i / (count - 1)) * 2 - 1;
+    const angle = Math.PI / 2 + t * (MINE_FAN_TOTAL_ANGLE / 2);
+    const vx = Math.cos(angle) * driftSpeed;
+    const vy = Math.sin(angle) * driftSpeed;
+    const behaviour = createBulletBehaviour(
+      { kind: 'mine', armDelayMs, triggerRadius },
+      angle,
+    );
+    const bullet = constructEnemyBullet({
+      scene,
+      x,
+      y,
+      angle,
+      vx,
+      vy,
+      lifetime: linger,
+      color: host.bulletColor ?? 0xff5544,
+      size: host.bulletSize ?? 5,
+      visual,
+      includeRedraw: false,
+    });
+    bullet.behaviour = behaviour;
+    bullet.redraw = createMineStateRedraw(bullet.graphics, behaviour);
+    bullets.push(bullet);
+  }
+  return bullets;
+}
+
+/**
+ * Armed-state pulse for a deployed mine: a dim arming blink before the arm
+ * delay, a bright breathing pulse once armed, and a hot flash latch when
+ * triggered. Pure in the bullet's elapsed time plus the shared behaviour's
+ * state, so the game and every gym read the mine identically.
+ */
+function createMineStateRedraw(
+  graphics: Phaser.GameObjects.Image,
+  behaviour: BulletBehaviourHandle,
+): (elapsed: number) => void {
+  return (elapsed: number) => {
+    const t = Number.isFinite(elapsed) ? elapsed : 0;
+    if (behaviour.triggered) {
+      graphics.setAlpha(1);
+      graphics.setScale(1.25);
+      return;
+    }
+    if (!behaviour.armed) {
+      const blink = 0.5 + 0.5 * Math.sin(t * 18);
+      graphics.setAlpha(0.35 + 0.35 * blink);
+      graphics.setScale(0.82);
+      return;
+    }
+    const pulse = 0.5 + 0.5 * Math.sin(t * 9);
+    graphics.setAlpha(0.88 + 0.12 * pulse);
+    graphics.setScale(1 + 0.08 * pulse);
+  };
+}
+
 /** Coordinated burst (Swarm): one slightly-spread aimed fleck per member. */
 function fireCoordinatedWeapon(
   definition: EnemyWeaponDefinition,
@@ -627,6 +801,7 @@ const PATTERN_IMPLEMENTATIONS: Readonly<
   radial: fireRadialWeapon,
   'radial-bullets': fireRadialBulletsWeapon,
   coordinated: fireCoordinatedWeapon,
+  minefield: fireMinefieldWeapon,
 };
 
 // ── Registry ────────────────────────────────────────────────────────
@@ -747,22 +922,25 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     implemented: true,
     pattern: 'coordinated',
   }),
-  // Net-new weapon ids (epic AC2 slices). Registered so designers can assign
-  // and validate them now; their firing behaviour and dedicated visuals land
-  // with their own slices. Until then dispatch falls back safely to `aimed`.
+  // Net-new weapon ids (epic AC2 slices). `minefield` shipped in
+  // AH-0MXCCKHYY004C4PR; `seeker` and `laser` remain registered placeholders
+  // whose dispatch falls back safely to `aimed` until their slices land.
   minefield: defineWeapon({
     id: 'minefield',
-    description: 'Deploys armed, lingering proximity mines (epic AC2a — slice pending).',
+    description: 'Telegraphed deployment of armed, lingering proximity mines (AH-0MXCCKHYY004C4PR).',
     shotPattern: 'spread',
-    cadence: { intervalMs: 1000 },
-    telegraph: { durationMs: TELEGRAPH_TELL_MS },
-    visual: 'tank',
+    cadence: { intervalMs: 2600 },
+    telegraph: { durationMs: MINE_ARM_DELAY_MS },
+    visual: 'mine',
     behaviour: 'mine',
-    sfx: { fire: null, advance: null },
+    sfx: { fire: 'playDiverFireSound', advance: 'playTankAdvanceCue' },
     perFrame: { update: 'mine', collision: true },
-    legacyMethod: 'tryFireAimedBullet',
-    implemented: false,
-    pattern: 'planned',
+    // No entity class implements a mine-fire body: the dedicated method name
+    // is absent everywhere, so the shared dispatcher always resolves the
+    // weapon through its own `construct` host (any archetype via config).
+    legacyMethod: 'tryFireMinefield',
+    implemented: true,
+    pattern: 'minefield',
   }),
   seeker: defineWeapon({
     id: 'seeker',

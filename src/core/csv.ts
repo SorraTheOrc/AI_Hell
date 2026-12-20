@@ -1191,7 +1191,7 @@ export const VALID_BULLET_SHAPES: BulletShape[] = [
   'circle', 'disc', 'line', 'teardrop', 'missile', 'ring', 'shell',
   'heavy-shell', 'shard', 'bolt', 'phaser-bolt', 'fleck', 'dart',
   'boss-pellet', 'spiral-pellet', 'pulse-ring', 'tracer', 'warhead',
-  'diamond', 'spark', 'chevron', 'pellet',
+  'diamond', 'spark', 'chevron', 'pellet', 'mine',
 ];
 
 /**

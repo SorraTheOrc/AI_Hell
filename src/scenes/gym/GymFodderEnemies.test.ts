@@ -2070,6 +2070,22 @@ describe('GymFodderEnemies — Diver shards use the shared shard visually (AH-0M
   });
 
   it('fires the shared shard identity through the gym fire dispatcher', async () => {
+    // The shipped Diver now carries `minefield`; pin this shard-identity test
+    // to the still-registered `spread` weapon with its shard tuning.
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'diver'
+          ? {
+              ...config,
+              weaponId: 'spread',
+              bulletColor: 0xffee88,
+              bulletSize: 3,
+              burstCount: 4,
+            }
+          : config,
+      ),
+    );
     class DiverShardGym extends GymFodderEnemies {
       override init(): void {
         super.init({ enemyKey: 'diver' });
@@ -2085,13 +2101,13 @@ describe('GymFodderEnemies — Diver shards use the shared shard visually (AH-0M
     // archetype through the shared `fireForEnemy` dispatcher.
     expect(enemyFireMethod('diver')).toBe('tryFireSpreadBurst');
     const bullets = diver.tryFireSpreadBurst(1_000_000);
-    expect(bullets).toHaveLength(DEFAULT_ENEMY_CONFIGS.diver.burstCount);
+    expect(bullets).toHaveLength(4);
 
     const visual = resolveEnemyBulletVisual('diver');
     const expectedKey = bulletTextureKey({
       shape: visual.shape,
       color: visual.color,
-      radius: DEFAULT_ENEMY_CONFIGS.diver.bulletSize,
+      radius: 3,
       length: visual.length,
       rimColor: visual.rimColor,
       thickness: visual.thickness,
@@ -2105,7 +2121,75 @@ describe('GymFodderEnemies — Diver shards use the shared shard visually (AH-0M
       // The shard's sweeping glint is animated by the cached-texture sprite,
       // never by a per-frame redraw.
       expect(bullet.redraw).toBeTypeOf('function');
-      expect(bullet.color).toBe(DEFAULT_ENEMY_CONFIGS.diver.bulletColor);
+      expect(bullet.color).toBe(0xffee88);
+    }
+  });
+});
+
+describe('GymFodderEnemies — minefield coverage (AH-0MXCCKHYY004C4PR)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'diver'
+          ? {
+              ...config,
+              weaponId: 'minefield',
+              fireInterval: 1,
+              burstCount: 3,
+              shotProbability: 1,
+              bulletColor: 0xff5544,
+              bulletSize: 5,
+            }
+          : config,
+      ),
+    );
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+    document.getElementById('enemy-gym-panel')?.remove();
+  });
+
+  it('routes the shipped Diver minefield through the shared dispatcher and lifecycle', async () => {
+    class MinefieldDiverGym extends GymFodderEnemies {
+      override init(): void {
+        super.init({ enemyKey: 'diver' });
+      }
+    }
+    Object.defineProperty(MinefieldDiverGym, 'name', {
+      value: 'MinefieldDiverGym',
+    });
+    booted = await bootScene([
+      MinefieldDiverGym as unknown as typeof Phaser.Scene,
+    ]);
+    const scene = booted.scene as unknown as GymFodderEnemies;
+    // Complete the wormhole entry so the spawn gate lets the Diver fire.
+    scene.finishSpawnAnimations();
+    const diver = scene.formationEntities[0] as unknown as Diver;
+    diver.shootEnabled = true;
+
+    expect(enemyFireMethod('diver')).toBe('tryFireMinefield');
+    const NOW = 1_000_000;
+    expect(fireForEnemy(diver, 'diver', NOW)).toHaveLength(0);
+    const mines = fireForEnemy<
+      FormationSceneBullet & {
+        behaviour?: import('../core/bulletBehaviour').BulletBehaviourHandle;
+        color?: number;
+      }
+    >(diver, 'diver', NOW + 600);
+
+    expect(mines).toHaveLength(3);
+    for (const mine of mines) {
+      expect(mine.behaviour?.kind).toBe('mine');
+      expect(mine.behaviour?.armed).toBe(false);
+      expect(mine.behaviour?.armDelayMs).toBeGreaterThanOrEqual(500);
     }
   });
 });

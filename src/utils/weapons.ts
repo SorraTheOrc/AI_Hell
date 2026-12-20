@@ -864,7 +864,8 @@ export type BulletShape =
   | 'diamond'
   | 'spark'
   | 'chevron'
-  | 'pellet';
+  | 'pellet'
+  | 'mine';
 
 // ── Weapon definition ───────────────────────────────────────────────
 

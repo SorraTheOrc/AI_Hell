@@ -1229,6 +1229,20 @@ bound the work; the stationary telegraphed beam hazard for the lasers weapon is
 `src/scenes/core/enemyBeamHazard.ts` (borrowing the same beam behaviour timing,
 damage-once per activation, no wrap).
 
+**Minefield detonation (AH-0MXCCKHYY004C4PR).** The shipped `minefield`
+weapon's armed, proximity-triggered mine is **detonated once** by the shared
+`CombatScene._handleCollisions` enemy-bullet-vs-player pass: Force Field
+defuses a triggered mine for one charge (with the shared reflect flash/cue),
+otherwise the shared impact flash/cue and `_hitPlayer()` run (invulnerability
+respected). Unarmed/untriggered mines stay harmless and live. Because the
+branch lives in the inherited collision pass and the mines are fired through
+the one `fireForEnemy` dispatcher (`diver` row `weaponId: minefield`),
+`PlayScene` and every formation gym (including `GymFodderEnemies`'s Diver
+route) run identical mine code with no scene-local copy — pinned by
+`src/entities/__tests__/minefieldWeapon.test.ts`,
+`src/scenes/core/CombatScene.test.ts`, `src/scenes/PlayScene.test.ts` and
+`src/scenes/gym/GymFodderEnemies.test.ts`.
+
 **Automated guards.** `bulletBehaviour.test.ts`, `enemyBeamHazard.test.ts`, the
 behaviour-path budget/allocation guard in `bulletLifecycle.test.ts`, and the
 target-wiring guard in `src/scenes/core/CombatScene.equivalence.test.ts`.

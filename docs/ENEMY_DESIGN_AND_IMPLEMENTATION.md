@@ -16,7 +16,7 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 | ID | Name | Movement | Attack | GDD | Behaviour | Appearance | Fires (L1–3 → L4+) |
 |----|------|----------|--------|-----|-----------|------------|---------------------|
 | E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight on a subtle sine **weave** (8 px) with a periodic Galaxian-style **swoop** sortie that returns to the slot — the shared movement path (AH-0MXCE2E58004JS1U), replacing the old local 2 px wiggle | Small angular chevron, neon green | none → aimed shot |
-| E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor shard (`shard` primitive: high-contrast two-pass spine + sweeping glint), neon yellow | none → short-burst spread (3–5) |
+| E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor-shard body, neon yellow; deployed mines are spiked hazard bodies (`mine` primitive) with a warning-yellow rim/core (dim arming blink → bright armed pulse) | none → telegraphed **minefield** (AH-0MXCCKHYY004C4PR); the registered `spread` short-burst spread (3–5) remains selectable via `weaponId` |
 | E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation on the shared **`strafe`** path — descends 40 px at 14 px/s, traverses 60 px at 20 px/s in a seeded direction, then holds that offset (the R-Type-inspired descend-and-hold, AH-0MXCE2EP9003COUD), replacing the old local `tank-hold-move` default (kept registered for an explicit `movementId`) | Large hexagonal/blocky, neon | none → radial burst (10 shots) |
 | E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core | yes — patterned, telegraphed (≥ 500 ms lead) |
 | E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters on the retained `swarm-cluster-drift` weave, layered through the shared movement path with a Galaxian-style **`bounce`** cluster entry (delayed past the spawn window) and Galaga-style **`slot-swap`** churn one formation column over and back, sudden direction changes (AH-0MXCE2FSZ0020NUF) | Small diamonds, groups | none → coordinated burst |
@@ -26,6 +26,12 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 | N2 | Sine Waver (`sine-waver`) | `formation` | `projectile` | §4.1 | Net-new R-Type-style sine waver (**AH-0MXCE2GWZ005P5T5**): `rect` formation whose signature behaviour is the shared **`weave`** movement path alone at a pronounced lateral amplitude — an 80 px lateral sinusoid at 2 rad/s (ten times the Scout's subtle 8 px weave), bounded by its amplitude and seeded per entity | Forward-pointing dart with swept delta wings and inner fuselage spine, violet-indigo (`0x8a6cff`), white core | none → aimed shot |
 | N3 | Looper (`looper`) | `formation` | `projectile` | §4.1 | Net-new looping figure-eight flyer (**AH-0MXCE2HH9004ZEHJ**): `rect` formation whose signature behaviour is the shared **`loop`** movement path alone, running continuously — a 2.6 s figure-eight with 64 px lateral radius and ±24 px vertical excursion (`radiusY = 48`), returning exactly to its slot on every cycle and seeded per entity | Figure-eight (infinity) twin-lobe silhouette with bright crossing core, neon rose (`0xff5fa2`) | none → aimed shot |
 | Boss | The Central AI | `formation` | `projectile` | §4.3 | 4 attack phases, 50 hits per phase (200 total; 4-phase screen-fixed bar), figure-of-eight movement, per-hit SFX/VFX | Large neon geometric structure with core | complex patterns per phase |
+
+**Diver drops the minefield (AH-0MXCCKHYY004C4PR).** The shipped `diver`
+CSV row carries `weaponId: minefield` (a configuration-only selection through
+the weapon registry); the `spread` weapon stays registered and selectable. The
+deployed mines, their visual identity, the ≥ 500 ms telegraph and the
+shared detonation branch are documented in §8.7 and §2.11.
 
 **Movement-path vocabulary (epic AH-0MXBYRJ1G005YWRW).** Six shared flight paths layer on the retained global `driftX` base: `weave`, `swoop`, `loop`, `strafe`, `bounce` and `slot-swap`. The roster changes are four upgraded formation archetypes — **Scout** (`weave` + periodic `swoop`), **Tank** (`strafe`), **Phaser** (orbital ring + periodic `loop`), **Swarm** (cluster drift + `bounce` entry + `slot-swap` churn) — and three net-new path owners — **Swooper** (`swoop`), **Sine Waver** (`weave`) and **Looper** (`loop`), catalogued below as N1–N3. The pure seam, exact parameters and per-archetype gym scenes are in §2.9 and [`docs/GYM_PARITY.md`](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
 
@@ -1931,12 +1937,16 @@ code.
 |------|---------------------|
 | `straight` | none — the absent-behaviour fast path |
 | `homing` | rotates `heading` toward the live target, bounded by `turnRate` rad/s and clamped at the target heading (no overshoot); the lifecycle steers the bullet's velocity at its own speed |
-| `mine` | arms after `armDelayMs`, then latches `triggered`/`live` when the target enters `triggerRadius` (proximity) |
+| `mine` | arms after `armDelayMs`, then latches `triggered`/`live` when the target enters `triggerRadius` (proximity); the deployed bullet's bounded weapon-owned lifetime expires it harmlessly |
 | `beam` | telegraph clamped up to `MIN_BULLET_TELEGRAPH_MS` (500 ms), then `live` for `durationMs`, then over |
 
 The behaviour step is pure and allocation-free (a spawn-time handle, no
 per-frame object) and runs on the bullet's scaled `step` (Chrono slow motion
-applies). A bullet with no behaviour — or an explicit `straight` one — is
+applies). A mine's armed/triggered state is consumed by the **shared combat
+collision pass** (`CombatScene._handleCollisions`): an armed, triggered mine
+detonates with the shared impact flash/cue and player-hit path (Force Field
+defuses one charge, invulnerability respected), so `PlayScene` and every gym
+resolve mines through the same code (AH-0MXCCKHYY004C4PR). A bullet with no behaviour — or an explicit `straight` one — is
 unchanged: four-edge wrap, lifetime expiry and the 20 % fade window stay
 byte-identical. With no target supplied nothing steps, so a scene that forgets
 the player leaves behaviours frozen rather than mis-firing.
@@ -3043,9 +3053,10 @@ through the registry.
   identity (a key in the shared `ENEMY_BULLET_VISUALS` registry), SFX cue hooks,
   the per-frame behaviour (`straight | homing | mine | beam`) and an opt-in
   per-frame update/collision policy. Registered ids: `none`, `aimed`, `spread`,
-  `radial`, `radial-bullets`, `coordinated` (the shipped behaviours) plus the
-  net-new `minefield`, `seeker`, `laser` ids (accepted by validation; they fall
-  back safely to `aimed` at dispatch until their slices land).
+  `radial`, `radial-bullets`, `coordinated` (the shipped behaviours), the
+  shipped `minefield` weapon (AH-0MXCCKHYY004C4PR) plus the still-planned
+  `seeker` and `laser` ids (accepted by validation; they fall back safely to
+  `aimed` at dispatch until their slices land).
 - **Resolution and fallback.** `defaultWeaponIdForShotPattern()` defaults an
   absent/blank `weaponId` from `shotPattern` (unknown patterns → `aimed`);
   `effectiveEnemyWeaponId()` lets a registered explicit id win and falls back to
@@ -3069,6 +3080,56 @@ through the registry.
 - **Gym↔game parity.** `enemyFire.ts` remains the single seam consumed by
   `PlayScene` and every gym; the weapon layer lives in the shared
   `src/entities/` module and adds no scene-local firing code.
+
+#### Minefield weapon (AH-0MXCCKHYY004C4PR)
+
+The first shipped net-new weapon. `minefield` is a registered,
+**implemented** weapon (`pattern: 'minefield'`, `behaviour: 'mine'`,
+`visual: 'mine'`, dedicated `legacyMethod: 'tryFireMinefield'` that no entity
+class implements, so any archetype assigned `weaponId: minefield` in the CSV
+dispatches through the shared `construct` host).
+
+- **Fair two-phase telegraph (≥ 500 ms).** The deployment tell plays the
+  advance cue and lasts `definition.telegraph.durationMs` (600 ms). Deployed
+  mines are then **harmless** until the configurable arming delay
+  (`MINE_ARM_DELAY_MS` 600 ms, host override `mineArmDelayMs` clamped up to
+  `MIN_BULLET_TELEGRAPH_MS` 500 ms), so a player always sees the tell before
+  the hazard arms.
+- **Deployment and hard caps.** One volley deploys a downward fan of mines
+  capped at `MAX_MINES_PER_VOLLEY = 3` (a larger `burstCount` is clamped).
+  Mines drift at `bulletSpeed × 0.35` (`MINE_DEPLOY_DRIFT_FACTOR`) and the
+  shared lifecycle's `MAX_BEHAVIOUR_PROJECTILES = 64` behaviour cap bounds
+  the concurrent behaviour-driven projectiles.
+- **Bounded linger.** Mines own their lifetime as a **weapon property**
+  (`MINE_LINGER_SECONDS = 4.5`, host override `mineLingerSeconds`); the
+  archetype's `bulletLifetime` column is not repurposed (the Diver row keeps
+  its pinned 1.5 s bullets). A mine that is never triggered expires harmlessly
+  at the end of that lifetime.
+- **Proximity trigger + shared detonation.** The `mine` behaviour arms after
+  the delay and latches `triggered`/`live` when the live player enters
+  `triggerRadius` (40 px default, host override `mineTriggerRadius`). The
+  shared `CombatScene._handleCollisions` branch then detonates an armed,
+  triggered mine: the shared impact flash + cue plus `_hitPlayer()` — Force
+  Field defuses a triggered mine for one charge instead of reflecting it, and
+  invulnerability still suppresses the hit. Unarmed and untriggered mines are
+  harmless on contact and stay alive. No scene owns mine logic.
+- **Visual identity.** `src/utils/bulletVisuals.ts` registers the `mine`
+  enemy identity and the shared `mine` shape primitive: a spiked hazard body
+  with an eight-spike warning rim, hot core and inner ring. The weapon's
+  state redraw hook pulses the dim arming blink while unarmed and a brighter
+  breathing pulse once armed; the `mine` muzzle pop marks deployment and the
+  shared impact cue/flash marks detonation.
+- **Balance numbers.** The shipped `diver` row carries `weaponId: minefield`
+  with mining tuned through the existing columns: `fireInterval` 2600 ms,
+  `burstCount` 3, `shotProbability` 0.85, `bulletSpeed` 110 px/s (pinned),
+  `bulletLifetime` 1.5 s (pinned), `bulletColor` `0xff5544`, `bulletSize` 5.
+  See `docs/BALANCING.md` for the recorded tuning evidence.
+- **Gym coverage.** `PlayScene` and `GymFodderEnemies` (the Diver route) both
+  fire the weapon through `fireForEnemy` and resolve detonation through the
+  inherited `CombatScene._handleCollisions`; pinned by
+  `src/entities/__tests__/minefieldWeapon.test.ts`,
+  `src/scenes/core/CombatScene.test.ts`, `src/scenes/PlayScene.test.ts` and
+  `src/scenes/gym/GymFodderEnemies.test.ts`.
 
 ## 9. Enemy difficulty scoring (AH-0MTZWZ7MC002B01K)
 

@@ -27,6 +27,10 @@ import {
   CombatEnemyEntity,
   CombatScene,
 } from './CombatScene';
+import {
+  createBulletBehaviour,
+  type BulletBehaviourHandle,
+} from './bulletBehaviour';
 import { DEFAULT_CONFIG } from '../../core/config';
 import { seedConfigStore } from '../../core/configStore';
 import { isOnGrid } from '../../utils/beat';
@@ -3306,6 +3310,126 @@ describe('CombatScene — Force Field reflect feedback (AH-0MVRDMMYO002SC5V)', (
     expect(scene.hooks).toContain('onPlayerHit');
     expect(scene.getBulletImpactEffects()).toHaveLength(0);
     expect(cue).not.toHaveBeenCalled();
+  });
+});
+
+// ── Minefield detonation (AH-0MXCCKHYY004C4PR) ───────────────────────
+//
+// A triggered mine detonates in the shared enemy-bullet-vs-player pass:
+// Force Field defuses one charge, invulnerability is respected, and both
+// PlayScene and every gym run this one branch (no scene-local mine logic).
+
+describe('CombatScene — minefield detonation (AH-0MXCCKHYY004C4PR)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  async function boot(): Promise<StubCombatScene> {
+    booted = await bootScene([StubCombatScene]);
+    return booted.scene as StubCombatScene;
+  }
+
+  function attachMine(
+    scene: StubCombatScene,
+    x: number,
+    y: number,
+    state: 'unarmed' | 'armed' | 'triggered',
+  ): { eb: StubBullet; behaviour: BulletBehaviourHandle } {
+    const eb = new StubBullet(scene, x, y);
+    (eb as unknown as { color?: number }).color = 0xff5544;
+    const behaviour = createBulletBehaviour({
+      kind: 'mine',
+      armDelayMs: 500,
+      triggerRadius: 40,
+    });
+    if (state !== 'unarmed') behaviour.step(0.6, 1000, 1000);
+    if (state === 'triggered') behaviour.step(0.01, 10, 0);
+    (eb as unknown as { behaviour?: BulletBehaviourHandle }).behaviour = behaviour;
+    scene.bullets.push(eb);
+    return { eb, behaviour };
+  }
+
+  it('an armed, triggered mine detonates on proximity: player hit + impact SFX/flash, mine consumed', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    const cue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    const { eb } = attachMine(scene, player.x + 30, player.y, 'triggered');
+
+    scene.runCollisions();
+
+    expect(scene.hooks).toContain('onPlayerHit');
+    expect(cue).toHaveBeenCalledTimes(1);
+    expect(scene.bullets).not.toContain(eb);
+    const flashes = scene.getBulletImpactEffects();
+    expect(flashes).toHaveLength(1);
+    expect(lastFillColor(flashes[0].commandBuffer as number[])).toBe(0xff5544);
+  });
+
+  it('an unarmed mine overlapping the player is harmless and stays live', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    const cue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    const { eb } = attachMine(scene, player.x, player.y, 'unarmed');
+
+    scene.runCollisions();
+
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(cue).not.toHaveBeenCalled();
+    expect(scene.bullets).toContain(eb);
+  });
+
+  it('an armed but untriggered mine is harmless on contact and stays live', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    const { eb } = attachMine(scene, player.x, player.y, 'armed');
+
+    scene.runCollisions();
+
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(scene.bullets).toContain(eb);
+  });
+
+  it('an active Force Field defuses a triggered mine for one charge with its own reflect feedback', async () => {
+    const scene = await boot();
+    scene.effects.applyCollect('force_field');
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    const reflectCue = vi.spyOn(effectsModule, 'playForceFieldReflectSound');
+    const impactCue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    const { eb } = attachMine(scene, player.x + 20, player.y, 'triggered');
+
+    scene.runCollisions();
+
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(reflectCue).toHaveBeenCalledTimes(1);
+    expect(impactCue).not.toHaveBeenCalled();
+    expect(scene.bullets).not.toContain(eb);
+    expect(scene.getPlayerBullets()).toHaveLength(0);
+    const flashes = scene.getBulletImpactEffects();
+    expect(flashes).toHaveLength(1);
+    expect(lastFillColor(flashes[0].commandBuffer as number[])).toBe(
+      FORCE_FIELD_COLOR,
+    );
+  });
+
+  it('a triggered mine still detonates during invulnerability but does not hit the player', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    // First hit starts the post-hit invulnerability window.
+    scene.runApplyPlayerHit(player);
+    const hitsBefore = scene.getPlayerHitCount();
+    const cue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    const { eb } = attachMine(scene, player.x, player.y, 'triggered');
+
+    scene.runCollisions();
+
+    expect(scene.getPlayerHitCount()).toBe(hitsBefore);
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(cue).toHaveBeenCalledTimes(1);
+    expect(scene.bullets).not.toContain(eb);
   });
 });
 

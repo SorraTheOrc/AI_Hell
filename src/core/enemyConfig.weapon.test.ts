@@ -81,7 +81,7 @@ function baseRow(overrides: Record<string, string> = {}): Record<string, string>
 const SHIPPED_ROW_WEAPON_IDS: Array<{ key: string; weaponId: string }> = [
   { key: 'scout', weaponId: 'aimed' },
   { key: 'march', weaponId: 'aimed' },
-  { key: 'diver', weaponId: 'spread' },
+  { key: 'diver', weaponId: 'minefield' },
   { key: 'tank', weaponId: 'radial' },
   { key: 'phaser', weaponId: 'radial-bullets' },
   { key: 'swarm', weaponId: 'coordinated' },
