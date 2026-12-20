@@ -2756,9 +2756,12 @@ export function purchaseHangarEntry(
  * feeds the **one** pure economy rule, `buyUpgrade`, the fleet's persisted
  * levels and writes the raised snapshot back into the payload); this updater
  * only carries the war's ring context, exactly as {@link purchaseHangarEntry}
- * does for {@link buy}. The caller persists the result through
- * `hangarWarStore.saveHangarWarPayload`, so the spent currency and the raised
- * level can never land separately.
+ * does for {@link buy}. It opts in to `equipOnUpgrade` so an upgraded weapon
+ * is auto-fitted like a purchased plan (no extra charge; skipped when the
+ * shared six-slot trim would discard it) — this item
+ * AH-0MXTN19QE0043XF4. The caller persists the result through
+ * `hangarWarStore.saveHangarWarPayload`, so the spent currency, the raised
+ * level and the auto-fit can never land separately.
  *
  * A refusal (`unknown` / `non-upgradeable` / `unowned` / `capped` /
  * `unaffordable`) spends nothing and raises no level, so a stale UI can never
@@ -2772,9 +2775,12 @@ export function upgradeHangarKind(
   payload: HangarWarPayload,
   kindId: string,
 ): HangarUpgradeUpdateResult {
-  const outcome = buyHangarUpgrade(payload, kindId, {
-    ringIndex: payload.ring.ringIndex,
-  });
+  const outcome = buyHangarUpgrade(
+    payload,
+    kindId,
+    { ringIndex: payload.ring.ringIndex },
+    { equipOnUpgrade: true },
+  );
   return {
     ok: outcome.ok,
     reason: outcome.reason,

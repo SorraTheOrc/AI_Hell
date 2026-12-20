@@ -641,7 +641,9 @@ cap shapes what a run can become.
   refuses a build the trim would discard with the explicit `slots-full` reason
   and spends no minerals — while a build that displaces a power-up and is still
   admitted succeeds. Display therefore equals grant on both the weapon and
-  power-up halves of the shared pool.
+  power-up halves of the shared pool. A hangar weapon upgrade's auto-fit runs
+  the same admission check (AH-0MXTN19QE0043XF4): at the cap the auto-fit is
+  skipped and the upgrade still succeeds with the weapon left unequipped.
 - **How a "> six equipped" report is triaged (AH-0MVVF0POV001JNKX).** Because
   rows are not slots, a report is classified from a recording, not a row count:
   capture the run (a stock `npm run dev` auto-records to

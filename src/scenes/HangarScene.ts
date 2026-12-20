@@ -416,7 +416,9 @@ export class HangarScene extends Phaser.Scene {
    * `hangarWarStore.buyHangarUpgrade`, so the screen owns no purchase logic. A
    * refused upgrade spends nothing and changes no level, and the raised level
    * is persisted through the same `saveHangarWarPayload` call as the spend, so
-   * the two can never land separately.
+   * the two can never land separately. The hangar seam also auto-fits an
+   * upgraded weapon when the shared six-slot trim admits it
+   * (AH-0MXTN19QE0043XF4).
    *
    * @param kindId — the owned weapon id to upgrade.
    * @returns true when the level was bought and persisted.

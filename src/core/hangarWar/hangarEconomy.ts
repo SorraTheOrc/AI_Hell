@@ -1628,15 +1628,41 @@ export function costToUpgrade(
 }
 
 /**
+ * Options for {@link buyUpgrade}.
+ *
+ * The default keeps the A5/A6 rule: a permanent upgrade only raises the level
+ * (and spends the price), so equipping stays the deployment selector's job.
+ * The hangar screen opts in (`{ equipOnUpgrade: true }`) to mirror the
+ * `equipOnPurchase` auto-fit on plan purchase (AH-0MXTN19QE0043XF4).
+ */
+export interface UpgradeOptions {
+  /**
+   * Auto-fit an upgraded **weapon** into the active starting-weapon loadout.
+   *
+   * When the weapon is not already fitted and the shared six-slot trim would
+   * admit it, it joins `activeLoadout.startingWeapons` and `unlockedWeapons`
+   * as a free plan-included build (no 50 % equip charge). When the trim would
+   * discard it, the auto-fit is skipped and the upgrade still succeeds; the
+   * loadout is left untouched. Power-up upgrades arm nothing, mirroring
+   * `equipPurchasedEntry`. Default `false` — callers that do not opt in keep
+   * the level-only rule.
+   */
+  readonly equipOnUpgrade?: boolean;
+}
+
+/**
  * Buys the next permanent level of an owned level-bearing kind, spending the
  * reported **minerals-only** price (cores are untouched) and raising the
  * level by **exactly one**.
  *
  * Pure: the input hangar and level snapshot are never mutated — success and
  * refusal both return a fresh hangar and a fresh level snapshot — and a
- * refused upgrade spends nothing. The rule only raises a level; persisting
- * and granting it onto a run stay the store/deploy path's job, so an upgrade
- * can never silently change what the player deploys with.
+ * refused upgrade spends nothing. By default the rule only raises a level;
+ * persisting and granting it onto a run stay the store/deploy path's job, so
+ * an upgrade can never silently change what the player deploys with. A caller
+ * that passes `{ equipOnUpgrade: true }` (the hangar screen) also auto-fits an
+ * upgraded weapon exactly as a plan purchase auto-fits it
+ * (AH-0MXTN19QE0043XF4), subject to the shared six-slot trim.
  *
  * The purchase application delegates to the shared upgrade module's
  * {@link applyUpgrade} through the hangar's snapshot adapter; only the
@@ -1646,6 +1672,7 @@ export function costToUpgrade(
  * @param id — the owned kind to upgrade.
  * @param levels — the fleet's current permanent levels (read only).
  * @param context — the purchase context (parity with {@link buy}).
+ * @param options — `equipOnUpgrade` to auto-fit an upgraded weapon (default off).
  * @returns the upgrade result, including the raised level snapshot.
  */
 export function buyUpgrade(
@@ -1653,6 +1680,7 @@ export function buyUpgrade(
   id: string,
   levels: PermanentUpgradeLevels,
   _context: HangarPurchaseContext,
+  options: UpgradeOptions = {},
 ): UpgradeResult {
   const { verdict, kind } = evaluateHangarUpgrade(hangar, id, levels);
   const nextHangar = cloneHangar(hangar);
@@ -1668,6 +1696,9 @@ export function buyUpgrade(
   });
   nextHangar.bankedMinerals = applied.wallet.bankedMinerals;
   nextHangar.bankedCores = applied.wallet.bankedCores;
+  if (applied.ok && options.equipOnUpgrade === true && kind === 'weapon') {
+    equipUpgradedWeapon(nextHangar, id);
+  }
   return {
     ok: applied.ok,
     reason: hangarRefusalReason(applied.reason),
@@ -1675,6 +1706,29 @@ export function buyUpgrade(
     hangar: nextHangar,
     levels: applied.snapshot,
   };
+}
+
+/**
+ * Auto-fits an upgraded weapon on the fresh hangar `buyUpgrade` owns (mutates
+ * it), mirroring {@link equipPurchasedEntry} for plan purchases
+ * (AH-0MXTN19QE0043XF4).
+ *
+ * A weapon already listed in `activeLoadout.startingWeapons` is left alone (no
+ * duplicate slot). Otherwise the shared six-slot trim decides admission
+ * through {@link wouldAdmitEquippedWeapon} — the same predicate a paid equip
+ * uses — and a trimmed weapon is simply not fitted: the upgrade itself already
+ * succeeded. A fitted weapon joins `unlockedWeapons` as a free plan-included
+ * build (nothing recorded in `paidBuilds`, so scrapping it refunds 0).
+ */
+function equipUpgradedWeapon(hangar: HangarState, id: string): void {
+  if (hangar.activeLoadout.startingWeapons.includes(id)) return;
+  const entry = findHangarEntry(id);
+  if (entry === null || entry.kind !== 'weapon') return;
+  if (!wouldAdmitEquippedWeapon(hangar, entry)) return;
+  hangar.activeLoadout.startingWeapons.push(id);
+  if (!hangar.unlockedWeapons.includes(id)) {
+    hangar.unlockedWeapons.push(id);
+  }
 }
 
 /**

@@ -90,7 +90,11 @@ import {
   withPermanentLevels,
 } from './hangarEconomy';
 import type { HangarPrice } from '../../data/hangarCatalogue';
-import type { HangarPurchaseContext, UpgradeRefusal } from './hangarEconomy';
+import type {
+  HangarPurchaseContext,
+  UpgradeOptions,
+  UpgradeRefusal,
+} from './hangarEconomy';
 import type {
   DefenceSkill,
   DefenderUpgradeSnapshot,
@@ -919,18 +923,22 @@ export interface HangarUpgradeOutcome {
  * @param payload — the persistent war payload (read only).
  * @param id — the owned weapon/power-up id to upgrade.
  * @param context — the purchase context (ring parity with `buy`).
+ * @param options — forwarded to `buyUpgrade` (`equipOnUpgrade` auto-fits an
+ *   upgraded weapon; default off keeps the level-only rule).
  * @returns the purchase outcome and the payload to persist.
  */
 export function buyHangarUpgrade(
   payload: HangarWarPayload,
   id: string,
   context: HangarPurchaseContext,
+  options: UpgradeOptions = {},
 ): HangarUpgradeOutcome {
   const result = buyUpgrade(
     payload.hangar,
     id,
     hangarPermanentLevels(payload.hangar),
     context,
+    options,
   );
   return {
     ok: result.ok,

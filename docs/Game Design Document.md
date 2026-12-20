@@ -3434,7 +3434,14 @@ AH-0MX6S3ZQ1009CRMS):
    from **plan ownership**, not from a currently-built weapon, and the price is
    **minerals only** (cores stay `0`). An owned plan whose build was consumed
    can therefore still be upgraded and later re-fitted; the shipped `1 → 5`
-   level curve is unchanged.
+   level curve is unchanged. The hangar screen's upgrade seam
+   (`upgradeHangarKind`) opts in to `equipOnUpgrade`
+   (AH-0MXTN19QE0043XF4): upgrading a weapon that is not already fitted also
+   auto-fits it into `activeLoadout.startingWeapons` at **no extra charge**,
+   mirroring the plan-purchase auto-fit. When the shared six-slot trim would
+   discard the upgraded weapon, the auto-fit is skipped and the upgrade still
+   succeeds — an upgrade is never refused for capacity. Power-up upgrades arm
+   nothing, and the pure `buyUpgrade` default stays level-only (A5/A6).
 
 **Presentation — two complementary lists (parent AH-0MXB0G6V4002V0Z4).** The
 hangar screen presents the three steps as two columns: plan purchase and plan
