@@ -20,6 +20,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { normaliseSeed } from '../rng';
+import * as hangarWarRngModule from './rng';
 import {
   createHangarWarRng,
   resolveSpecialOffer,
@@ -287,5 +288,111 @@ describe('resolveSpecialOffer', () => {
     expect(hexes[offered!.index]).toBe(offered!.hex);
     // `hex-r2-3`, `hex-r2-7` and `hex-r2-11` sit at ring positions 1, 2 and 4.
     expect([1, 2, 4]).toContain(offered!.index);
+  });
+});
+
+/**
+ * Per-ring and per-hex derived streams for the seeded ring-content generator
+ * (AH-0MWLE71PF006MJZL AC4, mirroring `specialRotationSeed` above;
+ * implemented by AH-0MWLE72T500438E5).
+ *
+ * A generated ring must be a pure function of `(seed, ringIndex)`, so its
+ * content draws from a stream derived from the index alone — never from a
+ * shared running stream — and each hex draws from a per-hex sub-stream so a
+ * neighbour's draw can never shift its map. **TEST-FIRST:** these cases are
+ * `it.fails` until the generator item ships the two functions, which flips
+ * them back to plain `it`.
+ */
+describe('ring generation derived streams (AC4)', () => {
+  function requireDerivedSeed(
+    name: 'ringContentSeed' | 'hexContentSeed',
+  ): (...args: number[]) => number {
+    const candidate = (hangarWarRngModule as unknown as Record<string, unknown>)[
+      name
+    ];
+    if (typeof candidate !== 'function') {
+      throw new Error(
+        `${name} is not exported from src/core/hangarWar/rng.ts yet — implement it in AH-0MWLE72T500438E5, then flip these it.fails markers to it`,
+      );
+    }
+    return candidate as (...args: number[]) => number;
+  }
+
+  it.fails('ringContentSeed derives a stable per-ring stream seed (mirroring specialRotationSeed)', () => {
+    const ringContentSeed = requireDerivedSeed('ringContentSeed');
+
+    for (const seed of [0, 1, 42, 0x51ee_d001, -7]) {
+      // Deterministic: the same (seed, ringIndex) replays the same stream.
+      const value = ringContentSeed(seed, 5);
+      expect(ringContentSeed(seed, 5)).toBe(value);
+
+      // Normalised to the 32-bit unsigned stream space.
+      expect(Number.isInteger(value)).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(2 ** 32);
+
+      // Pure in the index: a draw for another ring never shifts this one.
+      const ring3 = ringContentSeed(seed, 3);
+      ringContentSeed(seed, 5);
+      ringContentSeed(seed, 200);
+      expect(ringContentSeed(seed, 3)).toBe(ring3);
+
+      // Different rings draw from different streams for the same payload seed.
+      const streams = Array.from({ length: 12 }, (_, index) =>
+        ringContentSeed(seed, index + 1),
+      );
+      expect(new Set(streams).size).toBe(streams.length);
+
+      // A different payload seed moves the ring's stream.
+      expect(ringContentSeed(seed + 1, 5)).not.toBe(value);
+    }
+  });
+
+  it.fails('ringContentSeed is total for corrupt ring indices (mirroring specialRotationSeed)', () => {
+    const ringContentSeed = requireDerivedSeed('ringContentSeed');
+
+    // Non-finite, negative and fractional indices clamp exactly like the
+    // per-sortie rotation seed: `max(0, floor(ringIndex))`, non-finite → 0.
+    expect(ringContentSeed(1, Number.NaN)).toBe(ringContentSeed(1, 0));
+    expect(ringContentSeed(1, Number.POSITIVE_INFINITY)).toBe(
+      ringContentSeed(1, 0),
+    );
+    expect(ringContentSeed(1, -3)).toBe(ringContentSeed(1, 0));
+    expect(ringContentSeed(1, 2.9)).toBe(ringContentSeed(1, 2));
+  });
+
+  it.fails('hexContentSeed derives a stable per-hex stream seed that neighbours cannot shift', () => {
+    const hexContentSeed = requireDerivedSeed('hexContentSeed');
+    const seed = 0x51ee_d001;
+    const ringIndex = 3;
+
+    const hex4 = hexContentSeed(seed, ringIndex, 4);
+    expect(Number.isInteger(hex4)).toBe(true);
+    expect(hex4).toBeGreaterThanOrEqual(0);
+    expect(hex4).toBeLessThan(2 ** 32);
+
+    // A neighbour's draw must not shift this hex's stream.
+    hexContentSeed(seed, ringIndex, 5);
+    hexContentSeed(seed, ringIndex, 6);
+    hexContentSeed(seed, ringIndex + 1, 4);
+    expect(hexContentSeed(seed, ringIndex, 4)).toBe(hex4);
+
+    // Distinct hex positions inside a ring draw from distinct streams.
+    const streams = Array.from({ length: 6 * ringIndex }, (_, hexIndex) =>
+      hexContentSeed(seed, ringIndex, hexIndex),
+    );
+    expect(new Set(streams).size).toBe(streams.length);
+
+    // The same hex position in another ring, or under another seed, differs.
+    expect(hexContentSeed(seed, ringIndex + 1, 4)).not.toBe(hex4);
+    expect(hexContentSeed(seed + 1, ringIndex, 4)).not.toBe(hex4);
+  });
+
+  it.fails('hexContentSeed is total for corrupt hex indices (mirroring specialRotationSeed)', () => {
+    const hexContentSeed = requireDerivedSeed('hexContentSeed');
+
+    expect(hexContentSeed(1, 1, Number.NaN)).toBe(hexContentSeed(1, 1, 0));
+    expect(hexContentSeed(1, 1, -2)).toBe(hexContentSeed(1, 1, 0));
+    expect(hexContentSeed(1, 1, 3.7)).toBe(hexContentSeed(1, 1, 3));
   });
 });
