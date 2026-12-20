@@ -299,9 +299,9 @@ describe('resolveSpecialOffer', () => {
  * A generated ring must be a pure function of `(seed, ringIndex)`, so its
  * content draws from a stream derived from the index alone — never from a
  * shared running stream — and each hex draws from a per-hex sub-stream so a
- * neighbour's draw can never shift its map. **TEST-FIRST:** these cases are
- * `it.fails` until the generator item ships the two functions, which flips
- * them back to plain `it`.
+ * neighbour's draw can never shift its map. Authored red-first under
+ * the expected-failure marker and flipped to plain `it` when
+ * AH-0MWLE72T500438E5 shipped the two functions.
  */
 describe('ring generation derived streams (AC4)', () => {
   function requireDerivedSeed(
@@ -312,13 +312,13 @@ describe('ring generation derived streams (AC4)', () => {
     ];
     if (typeof candidate !== 'function') {
       throw new Error(
-        `${name} is not exported from src/core/hangarWar/rng.ts yet — implement it in AH-0MWLE72T500438E5, then flip these it.fails markers to it`,
+        `${name} is not exported from src/core/hangarWar/rng.ts — the derived ring-content stream is missing`,
       );
     }
     return candidate as (...args: number[]) => number;
   }
 
-  it.fails('ringContentSeed derives a stable per-ring stream seed (mirroring specialRotationSeed)', () => {
+  it('ringContentSeed derives a stable per-ring stream seed (mirroring specialRotationSeed)', () => {
     const ringContentSeed = requireDerivedSeed('ringContentSeed');
 
     for (const seed of [0, 1, 42, 0x51ee_d001, -7]) {
@@ -348,7 +348,7 @@ describe('ring generation derived streams (AC4)', () => {
     }
   });
 
-  it.fails('ringContentSeed is total for corrupt ring indices (mirroring specialRotationSeed)', () => {
+  it('ringContentSeed is total for corrupt ring indices (mirroring specialRotationSeed)', () => {
     const ringContentSeed = requireDerivedSeed('ringContentSeed');
 
     // Non-finite, negative and fractional indices clamp exactly like the
@@ -361,7 +361,7 @@ describe('ring generation derived streams (AC4)', () => {
     expect(ringContentSeed(1, 2.9)).toBe(ringContentSeed(1, 2));
   });
 
-  it.fails('hexContentSeed derives a stable per-hex stream seed that neighbours cannot shift', () => {
+  it('hexContentSeed derives a stable per-hex stream seed that neighbours cannot shift', () => {
     const hexContentSeed = requireDerivedSeed('hexContentSeed');
     const seed = 0x51ee_d001;
     const ringIndex = 3;
@@ -388,7 +388,7 @@ describe('ring generation derived streams (AC4)', () => {
     expect(hexContentSeed(seed + 1, ringIndex, 4)).not.toBe(hex4);
   });
 
-  it.fails('hexContentSeed is total for corrupt hex indices (mirroring specialRotationSeed)', () => {
+  it('hexContentSeed is total for corrupt hex indices (mirroring specialRotationSeed)', () => {
     const hexContentSeed = requireDerivedSeed('hexContentSeed');
 
     expect(hexContentSeed(1, 1, Number.NaN)).toBe(hexContentSeed(1, 1, 0));

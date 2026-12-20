@@ -43,9 +43,25 @@
 
 import { findHangarEntry } from './hangarEconomy';
 import { normaliseMatchupWeaponId } from './hexMatchup';
-import { weaponAvailabilityAtRing } from './weaponAvailability';
+import {
+  ALWAYS_MOUNTED_WEAPON_ID,
+  availableWeaponIdsAtRing,
+  weaponAvailabilityAtRing,
+} from './weaponAvailability';
 import type { HexRingState, HexState } from './types';
 import { WEAPON_IDS } from '../../utils/weapons';
+import {
+  HANGAR_CATALOGUE,
+  STARTER_HULL_ID,
+  isPurchasableEntry,
+} from '../../data/hangarCatalogue';
+import { MAX_HEX_AGGRESSION } from './hexDifficulty';
+import {
+  createHangarWarRng,
+  hexContentSeed,
+  ringContentSeed,
+  type HangarWarRng,
+} from './rng';
 
 /** A point in axial hex coordinates, relative to the hangar at `(0, 0)`. */
 export interface AxialCoordinate {
@@ -863,6 +879,323 @@ export function validateRingDefinitions(
   issues.push(...landmarkIssues(included));
 
   return { ok: issues.length === 0, issues };
+}
+
+/**
+ * The bounded boss-identity pool the seeded generator draws from.
+ *
+ * Built from two fixed word lists, so every generated boss name is a readable,
+ * telemetry-friendly identity (never a random number) and the pool is derived
+ * from the same shipped vocabularies every build. A seed picks an offset into
+ * the pool; a ring larger than the pool cycles with a `-<cycle>` suffix so
+ * identities stay unique within the ring.
+ */
+const BOSS_TITLES = Object.freeze([
+  'the',
+  'lord',
+  'warden',
+  'keeper',
+  'herald',
+  'sage',
+  'baron',
+  'matriarch',
+]);
+
+const BOSS_EPITHETS = Object.freeze([
+  'ashborn',
+  'void-marked',
+  'iron-vow',
+  'ember-crowned',
+  'storm-wreathed',
+  'bone-sibyl',
+  'rust-herald',
+  'dusk-warden',
+  'glass-oracle',
+  'frost-marshall',
+  'cinder-praetor',
+  'dawnbreaker',
+]);
+
+/** Every boss identity the generator can name, in deterministic order. */
+const BOSS_NAME_POOL: readonly string[] = Object.freeze(
+  BOSS_TITLES.flatMap((title) =>
+    BOSS_EPITHETS.map((epithet) => `${title}-${epithet}`),
+  ),
+);
+
+/**
+ * The grant pool the generator cycles across a ring: every real catalogue
+ * entry a hex may pay — hulls, weapons and modifiers (never an evolution or a
+ * power-up, which a hex does not grant). Derived from the guarded
+ * {@link HANGAR_CATALOGUE}, so a catalogue edit flows through with no second
+ * list. Larger rings cycle the pool (sibling item AH-0MWLE73WV000Y7RR owns the
+ * level-scaling repeat rule on top of this assignment).
+ */
+const GRANT_POOL_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter(
+    (entry) =>
+      entry.id !== STARTER_HULL_ID &&
+      (entry.kind === 'hull' ||
+        entry.kind === 'weapon' ||
+        entry.kind === 'modifier'),
+  ).map((entry) => entry.id),
+);
+
+/**
+ * The hull catalogue ids a special-mission hex may pay — every hull except the
+ * already-owned starter hull, so a special mission always pays a real reward.
+ */
+const HULL_GRANT_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter(
+    (entry) => entry.kind === 'hull' && entry.id !== STARTER_HULL_ID,
+  ).map((entry) => entry.id),
+);
+
+/** Every catalogue weapon id (fallback when no ring-tier weapon is available). */
+const ALL_WEAPON_GRANT_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter((entry) => entry.kind === 'weapon').map(
+    (entry) => entry.id,
+  ),
+);
+
+/**
+ * The finite contract-objective vocabulary: readable known-ahead objectives
+ * with no commas, so a generated contract reads like an authored one.
+ */
+const CONTRACT_OBJECTIVES: readonly string[] = Object.freeze([
+  'Break the siege line and hold the hex',
+  'Crack the ember nest and hold the hex',
+  'Silence the watchtower guns and dig in',
+  'Sweep the debris belt and secure the hex',
+  'Cut the supply lane and hold the hex',
+  'Clear the hangar approach and dig in',
+  'Hold the outer beacon until relieved',
+  'Scour the nebula shoal and secure the hex',
+]);
+
+/** The bounded personality roll: two ordinary rolls plus every authored id. */
+const PERSONALITY_ROLLS: ReadonlyArray<HexPersonalityId | null> = Object.freeze([
+  null,
+  null,
+  ...HEX_PERSONALITY_IDS,
+]);
+
+/**
+ * Picks zero-based index from `size` excluding up to a few `taken` positions,
+ * drawing one integer from the ring stream and walking forward on a collision.
+ */
+function pickUnusedIndex(
+  rng: HangarWarRng,
+  size: number,
+  taken: readonly number[],
+): number {
+  let index = rng.nextInt(size);
+  while (taken.includes(index)) index = (index + 1) % size;
+  return index;
+}
+
+/**
+ * The catalogue weapon ids a generated weapon hex may grant at `ringIndex`:
+ * the purchasable weapons unlocked by that ring (excluding the always-mounted
+ * cannon), falling back to the full catalogue weapon list if a future ring
+ * gates them out.
+ */
+function weaponGrantsAtRing(ringIndex: number): readonly string[] {
+  const available = HANGAR_CATALOGUE.filter(
+    (entry) =>
+      entry.kind === 'weapon' &&
+      entry.id !== ALWAYS_MOUNTED_WEAPON_ID &&
+      isPurchasableEntry(entry) &&
+      entry.minRing <= ringIndex,
+  ).map((entry) => entry.id);
+  return available.length > 0 ? available : ALL_WEAPON_GRANT_IDS;
+}
+
+/**
+ * Generates ring `ringIndex` procedurally from the war's seeded RNG.
+ *
+ * A pure, deterministic function of `(seed, ringIndex)`: the same pair always
+ * yields deep-equal hexes, and drawing another ring in between never shifts
+ * this ring's map. The output is validated once through
+ * {@link validateRingDefinitions} via {@link generateRing}, which throws
+ * {@link HexRingDefinitionError} on any issue rather than repairing it.
+ *
+ * ## Draw order (the determinism contract)
+ *
+ * The ring stream is `createHangarWarRng(ringContentSeed(seed, ringIndex))`
+ * and draws, in this exact order:
+ *
+ * 1. `weaponIndex` — the single weapon hex (its aggression is strictly the
+ *    ring's hardest);
+ * 2. `specialIndex` — the single special-mission hex (distinct from the
+ *    weapon hex; its grant is a hull catalogue entry);
+ * 3. `fortressIndex` — the single fortress landmark (off weapon/special);
+ * 4. `cacheIndex` — the single cache landmark (off weapon/special/fortress);
+ * 5. `contractIndex` — the single contract hex (off the four set-pieces);
+ * 6. `beatableIndex` — the hex guaranteed to sit inside the beatable
+ *    aggression band (`<= 2`), off the weapon hex;
+ * 7. `bossOffset` — the ring's starting index into {@link BOSS_NAME_POOL};
+ * 8. `grantOffset` — the ring's starting index into {@link GRANT_POOL_IDS}.
+ *
+ * Each hex then draws from its own sub-stream
+ * `createHangarWarRng(hexContentSeed(seed, ringIndex, hexIndex))`, in this
+ * exact order: a strengths weapon, a distinct weaknesses weapon, an aggression
+ * roll, a personality roll, and a role roll (contract objective/bonus, the
+ * special mission's hull and the weapon hex's weapon id are all derived
+ * arithmetically from that role roll). Every hex draws the same count, so a
+ * hex's map cannot shift when another hex's role changes.
+ *
+ * Any later change to field order or draw count is a deliberate golden-fixture
+ * update (`src/core/hangarWar/__fixtures__/ringGenerationGolden.ts`), never a
+ * silent re-roll of every war.
+ *
+ * @param seed — the war payload seed (any finite number; normalised by the RNG).
+ * @param ringIndex — the ring to generate (1 = the first ring).
+ * @returns the validated ring, its size and its hexes in clockwise order.
+ * @throws {HexRingDefinitionError} when the generated ring fails validation or
+ *   `ringIndex` is not a positive integer.
+ */
+export function generateSeededRing(
+  seed: number,
+  ringIndex: number,
+): GeneratedRing {
+  const size = ringSize(ringIndex);
+  if (size === 0) {
+    // Invalid ring index: let the shared validation seam throw the standard
+    // `invalid-ring-index` HexRingDefinitionError rather than guessing.
+    return generateRing(ringIndex, []);
+  }
+
+  const ringRng = createHangarWarRng(ringContentSeed(seed, ringIndex));
+  const weaponIndex = ringRng.nextInt(size);
+  const specialIndex = pickUnusedIndex(ringRng, size, [weaponIndex]);
+  const fortressIndex = pickUnusedIndex(ringRng, size, [
+    weaponIndex,
+    specialIndex,
+  ]);
+  const cacheIndex = pickUnusedIndex(ringRng, size, [
+    weaponIndex,
+    specialIndex,
+    fortressIndex,
+  ]);
+  const contractIndex = pickUnusedIndex(ringRng, size, [
+    weaponIndex,
+    specialIndex,
+    fortressIndex,
+    cacheIndex,
+  ]);
+  const beatableIndex = pickUnusedIndex(ringRng, size, [weaponIndex]);
+  const bossOffset = ringRng.nextInt(BOSS_NAME_POOL.length);
+  const grantOffset = ringRng.nextInt(GRANT_POOL_IDS.length);
+
+  const availableWeapons = [
+    ...availableWeaponIdsAtRing(ringIndex),
+  ];
+  const weaponGrants = weaponGrantsAtRing(ringIndex);
+  const coordinates = ringCoordinates(ringIndex);
+
+  // Aggression band: the weapon hex is the ring's strict maximum (scaling to
+  // the shipped ceiling, never beyond it); every other hex sits at or below one
+  // point under that cap. One seeded hex is pinned into the beatable band so no
+  // generated ring is ever unwinnable for the weakest fleet.
+  const weaponAggression = Math.min(
+    MAX_HEX_AGGRESSION,
+    6 + Math.floor(ringIndex / 2),
+  );
+  const nonWeaponCap = weaponAggression - 1;
+  const bandFloor = Math.min(4, Math.floor(ringIndex / 2));
+  const bandSpan = Math.max(1, nonWeaponCap - bandFloor + 1);
+
+  const hexes: HexRingDefinition[] = [];
+  for (let index = 0; index < size; index += 1) {
+    const coordinate = coordinates[index];
+    const hexRng = createHangarWarRng(
+      hexContentSeed(seed, ringIndex, index),
+    );
+    const strengthIndex = hexRng.nextInt(availableWeapons.length);
+    const weaknessOffset = hexRng.nextInt(availableWeapons.length - 1);
+    const strength = availableWeapons[strengthIndex];
+    const weakness =
+      availableWeapons[(strengthIndex + 1 + weaknessOffset) % availableWeapons.length];
+    const aggressionRoll = hexRng.nextInt(MAX_HEX_AGGRESSION + 1);
+    const personality = PERSONALITY_ROLLS[
+      hexRng.nextInt(PERSONALITY_ROLLS.length)
+    ];
+    const roleRoll = hexRng.nextInt(0x4000_0000);
+
+    const isWeapon = index === weaponIndex;
+    const isSpecial = index === specialIndex;
+
+    let baseAggression = isWeapon
+      ? weaponAggression
+      : bandFloor + (aggressionRoll % bandSpan);
+    if (index === beatableIndex) {
+      baseAggression = Math.min(2, nonWeaponCap, aggressionRoll % 3);
+    }
+
+    let grants: string;
+    if (isWeapon) {
+      grants = weaponGrants[roleRoll % weaponGrants.length];
+    } else if (isSpecial) {
+      grants = HULL_GRANT_IDS[roleRoll % HULL_GRANT_IDS.length];
+    } else {
+      grants = GRANT_POOL_IDS[(grantOffset + index) % GRANT_POOL_IDS.length];
+    }
+
+    const bossPosition = bossOffset + index;
+    const bossBase =
+      BOSS_NAME_POOL[bossPosition % BOSS_NAME_POOL.length];
+    const bossCycle = Math.floor(bossPosition / BOSS_NAME_POOL.length);
+    const boss = bossCycle === 0 ? bossBase : `${bossBase}-${bossCycle + 1}`;
+
+    const landmark =
+      index === fortressIndex
+        ? 'fortress'
+        : index === cacheIndex
+          ? 'cache'
+          : undefined;
+
+    const contract =
+      index === contractIndex
+        ? {
+            objective:
+              CONTRACT_OBJECTIVES[
+                roleRoll % CONTRACT_OBJECTIVES.length
+              ],
+            bonusSalvage:
+              50 +
+              20 *
+                (Math.floor(roleRoll / CONTRACT_OBJECTIVES.length) % 5) +
+              ringIndex * 10,
+            bonusCores:
+              1 +
+              (Math.floor(
+                roleRoll /
+                  (CONTRACT_OBJECTIVES.length * 5),
+              ) % 3),
+          }
+        : undefined;
+
+    const hex: HexRingDefinition = {
+      id: `hex-r${ringIndex}-${index + 1}`,
+      q: coordinate.q,
+      r: coordinate.r,
+      ringIndex,
+      boss,
+      strengths: [strength],
+      weaknesses: [weakness],
+      grants,
+      weaponHex: isWeapon,
+      isSpecialMission: isSpecial,
+      baseAggression,
+      ...(personality !== null ? { personality } : {}),
+      ...(contract !== undefined ? { contract } : {}),
+      ...(landmark !== undefined ? { landmark } : {}),
+    };
+    hexes.push(hex);
+  }
+
+  return generateRing(ringIndex, hexes);
 }
 
 /**

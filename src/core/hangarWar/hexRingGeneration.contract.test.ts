@@ -10,16 +10,12 @@
  * headlessly, and a change to the draw order fails the suite loudly instead
  * of silently re-rolling every war.
  *
- * **TEST-FIRST — the repo's red-before/green-after convention.** Every case
- * that needs the generator is registered with Vitest's `it.fails` (the
- * precedent is `src/scenes/PlayScene.hexMiniBossVictory.test.ts` and its
- * paired item AH-0MWCOW4IQ003XST5): the suite is green on pre-generator HEAD
- * while pinning exactly how the code must behave once it exists. The
- * generator item **flips every `it.fails` back to a plain `it`** and fills
- * the golden fixture in the same change, so a leftover `it.fails` fails the
- * suite: this is a real target, not a permanent exemption. Assertions are
- * never weakened to make a red case pass; a case that cannot be expressed
- * this way is recorded as a blocker instead.
+ * **Landed green (AH-0MWLE72T500438E5).** The suite was authored red-first
+ * under Vitest's expected-failure marker (the repo's red-before/green-after convention)
+ * while the generator did not exist; the generator item flipped every marker
+ * back to a plain `it` and filled the golden fixture in the same change.
+ * Assertions were never weakened to make a case pass — a case that could not
+ * be expressed this way would be recorded as a blocker instead.
  *
  * ## The pinned API (this suite is its spec)
  *
@@ -36,9 +32,8 @@
  *   (asserted in `rng.test.ts`): per-ring and per-hex derived streams, so a
  *   change in one ring or one hex cannot shift another's map.
  *
- * Until the generator lands, `requireSeededRingGenerator()` throws, every
- * `it.fails` case passes by failing for the *right* reason (the missing
- * generator), and the suite stays green.
+ * `requireSeededRingGenerator()` still resolves the generator by name so a
+ * missing export fails with one clear diagnostic rather than an import error.
  *
  * @module src/core/hangarWar/hexRingGeneration.contract.test
  */
@@ -80,7 +75,7 @@ function requireSeededRingGenerator(): SeededRingGenerator {
   ];
   if (typeof candidate !== 'function') {
     throw new Error(
-      'generateSeededRing(seed, ringIndex) is not exported from src/core/hangarWar/hexRing.ts yet — implement it in AH-0MWLE72T500438E5, then flip this contract suite\'s it.fails markers to it',
+      'generateSeededRing(seed, ringIndex) is not exported from src/core/hangarWar/hexRing.ts — the seeded ring-content generator is missing',
     );
   }
   return candidate as SeededRingGenerator;
@@ -303,10 +298,7 @@ function isHullGrant(grantId: string): boolean {
 }
 
 describe('hex ring generation — determinism (AC1)', () => {
-  // **TEST-FIRST:** every case below is an `it.fails` until the generator
-  // (AH-0MWLE72T500438E5) lands; the generator item flips them to plain `it`.
-
-  it.fails('generating the same (seed, ringIndex) twice yields deep-equal hexes', () => {
+  it('generating the same (seed, ringIndex) twice yields deep-equal hexes', () => {
     const generate = requireSeededRingGenerator();
 
     for (const seed of DETERMINISM_SEEDS) {
@@ -328,7 +320,7 @@ describe('hex ring generation — determinism (AC1)', () => {
     }
   });
 
-  it.fails('generation is a pure function: interleaved rings never shift each other', () => {
+  it('generation is a pure function: interleaved rings never shift each other', () => {
     const generate = requireSeededRingGenerator();
     const seed = 0x51ee_d001;
 
@@ -342,7 +334,7 @@ describe('hex ring generation — determinism (AC1)', () => {
     expect(generate(seed, 3)).toEqual(ring3);
   });
 
-  it.fails('at least two distinct seeds yield materially different rings', () => {
+  it('at least two distinct seeds yield materially different rings', () => {
     const generate = requireSeededRingGenerator();
 
     const pairs: ReadonlyArray<readonly [number, number]> = [
@@ -384,7 +376,12 @@ describe('hex ring generation — determinism (AC1)', () => {
 });
 
 describe('hex ring generation — invariant enforcement (AC2)', () => {
-  it.fails('100 seeds × ring indices 1–200 satisfy every shipped invariant', () => {
+  // The 100 × 200 sweep generates ~12 million hexes, each validated once
+  // through `validateRingDefinitions` (the documented per-generation cadence),
+  // so it needs an explicit timeout well above Vitest's 5 s default.
+  it(
+    '100 seeds × ring indices 1–200 satisfy every shipped invariant',
+    () => {
     const generate = requireSeededRingGenerator();
     const violations: InvariantViolation[] = [];
 
@@ -410,11 +407,13 @@ describe('hex ring generation — invariant enforcement (AC2)', () => {
       ),
       'generated rings broke the shipped design invariants',
     ).toEqual([]);
-  });
+    },
+    300_000,
+  );
 });
 
 describe('hex ring generation — golden fixture (AC3)', () => {
-  it.fails('the pinned golden sequence matches the generator for (seed 1, rings 1–3)', () => {
+  it('the pinned golden sequence matches the generator for (seed 1, rings 1–3)', () => {
     const generate = requireSeededRingGenerator();
 
     // The fixture is filled by the generator item's deliberate regeneration
@@ -444,7 +443,7 @@ describe('hex ring generation — golden fixture (AC3)', () => {
 });
 
 describe('hex ring generation — stream isolation (AC4)', () => {
-  it.fails('generating ring 5 does not change the same seed\'s ring 3 map', () => {
+  it('generating ring 5 does not change the same seed\'s ring 3 map', () => {
     const generate = requireSeededRingGenerator();
     const seed = 4242;
 
@@ -464,7 +463,7 @@ describe('hex ring generation — purity (AC5)', () => {
     return fs.existsSync(resolved) ? fs.readFileSync(resolved, 'utf8') : null;
   }
 
-  it.fails('the generator module is pure: no Phaser, storage or scene import, no Math.random', () => {
+  it('the generator module is pure: no Phaser, storage or scene import, no Math.random', () => {
     // The generator must exist for a purity check to mean anything.
     requireSeededRingGenerator();
 
