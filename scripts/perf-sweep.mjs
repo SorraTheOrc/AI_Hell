@@ -363,7 +363,16 @@ export async function runSweep(args, deps) {
     if (result.verdict === 'failure') break;
   }
 
-  const summary = planner.summariseSweep(results, plan.stopReason);
+  // The host-comparability guard (AH-0MXT7V50S002MCDV): the planner judges
+  // the run's 1-minute load average against the reference band. An
+  // out-of-band run is still recorded (verdict written, exit 0) — only the
+  // comparison with the reference sweep is invalidated.
+  const loadAverage = Array.isArray(host?.loadAverage) ? host.loadAverage : null;
+  const hostContext =
+    loadAverage && typeof loadAverage[0] === 'number' && Number.isFinite(loadAverage[0])
+      ? { loadAverage1min: loadAverage[0] }
+      : undefined;
+  const summary = planner.summariseSweep(results, plan.stopReason, hostContext);
 
   /** @type {import('./perf-sweep.d.mts').SweepRunReport} */
   const report = {
@@ -376,6 +385,8 @@ export async function runSweep(args, deps) {
     startedAt,
     host,
     commit,
+    hostComparable: summary.hostComparable,
+    hostBand: summary.hostBand ?? null,
     stopReason: summary.stopReason,
     headline: summary.headline,
     playableEnemyCount: summary.playableEnemyCount,
@@ -463,7 +474,31 @@ function formatStepRow(step) {
  * @returns {string} the full text (headline + table + paths).
  */
 export function formatSweepTable(report) {
-  const lines = [`[sweep] ${report.headline}`];
+  // The out-of-band host guard (AH-0MXT7V50S002MCDV): one caveat line and a
+  // headline prefix, so the measured ceiling can never be read as a
+  // comparison with the reference sweep. In-band runs stay uncaveated.
+  const band = report.hostBand ?? null;
+  const outOfBand = report.hostComparable === false;
+  const lines = [
+    outOfBand
+      ? `[sweep] host load ${band?.runLoadAverage1min} outside the reference band ` +
+        `(<= ${band?.maxLoadAverage1min}) — not comparable to the reference sweep: ` +
+        `${report.headline}`
+      : `[sweep] ${report.headline}`,
+  ];
+  if (outOfBand) {
+    const reference =
+      band?.referenceCommit || band?.referenceStartedAt
+        ? ` (reference sweep ${band?.referenceCommit ?? 'unknown commit'}, ` +
+          `${band?.referenceStartedAt ?? 'unknown date'})`
+        : '';
+    lines.push(
+      `[sweep] caveat: host 1-minute load ${band?.runLoadAverage1min} is outside the ` +
+        `reference band (<= ${band?.maxLoadAverage1min}); this sweep is not comparable ` +
+        `to the reference sweep${reference}. The measurement stands; the comparison ` +
+        `does not.`,
+    );
+  }
   lines.push(
     '[sweep] ' +
       ['step', 'enemies', 'dive %', 'min FPS', 'avg FPS', 'max FPS', 'verdict'].join('  '),

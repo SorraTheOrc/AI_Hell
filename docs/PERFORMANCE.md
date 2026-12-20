@@ -2348,6 +2348,25 @@ What this tells us:
   between load bands (JS 14.70 % vs 14.75 %), so profile-based hotspot decisions
   survive a busy host even when frame times do not.
 
+**The sweep verdict gates on the same band.** `perf-sweep` records the run
+host's 1-minute load average and compares it against the reference band:
+`SWEEP_HOST_BAND_MAX_LOAD1` = **8** in `src/perf/sweepPlan.ts` (the single
+statement of the threshold, beside the other sweep constants), derived from
+the recorded reference sweep (`docs/perf/sweep-reference.json`: 1-min load
+3.22 at launch, per-step 4.87–6.58) and the noise-floor finding above (loads
+9–13 reproduce each other at ~36 FPS, 15–18 at ~27 FPS). A sweep reports an
+out-of-band host in three places: its verdict JSON carries
+`hostComparable: false` plus a `hostBand` block (the run's 1-minute load
+average, the band bound, and the reference sweep's commit and date), the
+printed table carries one caveat line naming the run load and the band, and
+the headline is prefixed so it reads as *not comparable* to the reference
+sweep. The run itself is unaffected — the verdict is still written and the
+exit code stays `0` — because the measurement stands; only the comparison is
+invalidated. **An out-of-band sweep is not comparable to the reference
+sweep**: its measured ceiling says nothing about the reference host, and a
+quiet-host re-run (see § Enemy-count sweep) is required before reading any
+regression into it.
+
 ## Comparing two runs
 
 Write a baseline report, then let the harness diff the next run:

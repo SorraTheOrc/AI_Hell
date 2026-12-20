@@ -468,7 +468,7 @@ describe('sweep summary', () => {
   });
 });
 
-// ── Host-band comparability (red — AH-0MXT7UVYH0094U16) ──────────────
+// ── Host-band comparability (AH-0MXT7UVYH0094U16 red; AH-0MXT7V50S002MCDV green) ──────────────
 
 /**
  * Host-comparability guard contract for the sweep summary (this item, red;
@@ -542,7 +542,7 @@ function referenceSweep(): { commit: string; startedAt: string } {
 }
 
 describe('sweep host-band comparability', () => {
-  it.fails('names the band threshold as a constant beside the sweep constants', () => {
+  it('names the band threshold as a constant beside the sweep constants', () => {
     // Namespace access: the export does not exist yet, and a static named
     // import of a missing export would break the whole file at load time.
     expect(
@@ -550,7 +550,7 @@ describe('sweep host-band comparability', () => {
     ).toBe(8);
   });
 
-  it.fails('reports an in-band run as host-comparable with an unchanged headline', () => {
+  it('reports an in-band run as host-comparable with an unchanged headline', () => {
     const steps = [measuredStep(0, 50, 58), measuredStep(1, 100, 27)];
 
     const summary = summariseWithHost(steps, 'ceiling', {
@@ -567,7 +567,7 @@ describe('sweep host-band comparability', () => {
     expect(summary.rows.map((row) => row.averageFps)).toEqual([58, 27]);
   });
 
-  it.fails('caveats an out-of-band run while still reporting the measured figures', () => {
+  it('caveats an out-of-band run while still reporting the measured figures', () => {
     const reference = referenceSweep();
     // The 2026-12-18 re-run's shape: every step fails on a busy host.
     const steps = [measuredStep(0, 50, 7.2), measuredStep(1, 100, 4.1)];
@@ -596,7 +596,7 @@ describe('sweep host-band comparability', () => {
     );
   });
 
-  it.fails('treats a run exactly at the band threshold as in-band', () => {
+  it('treats a run exactly at the band threshold as in-band', () => {
     const summary = summariseWithHost([measuredStep(0, 50, 60)], 'ceiling', {
       loadAverage1min: 8,
     });
@@ -604,7 +604,7 @@ describe('sweep host-band comparability', () => {
     expect(summary.hostComparable).toBe(true);
   });
 
-  it.fails('defaults a run without host context to host-comparable', () => {
+  it('defaults a run without host context to host-comparable', () => {
     const summary = summariseSweep([measuredStep(0, 50, 60)], 'ceiling');
 
     expect((summary as HostBandedSummary).hostComparable).toBe(true);

@@ -588,7 +588,7 @@ describe('docs/PERFORMANCE.md — the enemy-count sweep (AH-0MW5IUG0D004LX0E)', 
   });
 });
 
-describe('docs/PERFORMANCE.md — the host load band (AH-0MXT7UVYH0094U16, red)', () => {
+describe('docs/PERFORMANCE.md — the host load band (AH-0MXT7UVYH0094U16 red; AH-0MXT7V50S002MCDV green)', () => {
   /**
    * Host-band guard for the noise-floor section (this item, red;
    * implementation sibling AH-0MXT7V50S002MCDV adds the documentation).
@@ -608,7 +608,7 @@ describe('docs/PERFORMANCE.md — the host load band (AH-0MXT7UVYH0094U16, red)'
    * convention): the documentation lands with the implementing sibling,
    * which flips the marker back to `it`.
    */
-  it.fails('documents the band threshold and the out-of-band non-comparability', () => {
+  it('documents the band threshold and the out-of-band non-comparability', () => {
     const noise = sectionBody(perfDoc(), '## Noise floor');
 
     // The documented band threshold: the bound on the 1-minute load average.

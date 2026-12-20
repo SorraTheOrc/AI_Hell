@@ -702,7 +702,7 @@ describe('sweep driver — exit codes', () => {
   });
 });
 
-// ── Host-band guard (red — AH-0MXT7UVYH0094U16) ──────────────────────
+// ── Host-band guard (AH-0MXT7UVYH0094U16 red; AH-0MXT7V50S002MCDV green) ──────────────────────
 
 /**
  * Host-comparability guard contract for the sweep driver (this item, red;
@@ -721,7 +721,7 @@ describe('sweep driver — exit codes', () => {
  * implementing sibling adds the guard and flips each marker back to `it`.
  */
 describe('sweep driver — host-band guard', () => {
-  it.fails('writes the verdict, exits 0 and caveats an out-of-band host', async () => {
+  it('writes the verdict, exits 0 and caveats an out-of-band host', async () => {
     const writer = fileWriter();
     const { measure } = scriptedMeasure({ 50: 7.2 });
     const { io, stdoutText, stderrText } = capturingIo();
@@ -778,7 +778,7 @@ describe('sweep driver — host-band guard', () => {
     expect(headlineLine).toMatch(/not comparable/i);
   });
 
-  it.fails('keeps an in-band run uncaveated and the headline unchanged', async () => {
+  it('keeps an in-band run uncaveated and the headline unchanged', async () => {
     const writer = fileWriter();
     const { measure } = scriptedMeasure({ 50: 46.7, 100: 27.3 });
     const { io, stdoutText, stderrText } = capturingIo();

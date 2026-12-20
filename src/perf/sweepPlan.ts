@@ -45,6 +45,9 @@
  * @module src/perf/sweepPlan
  */
 
+import { readFileSync } from 'node:fs';
+import { dirname, resolve as resolvePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { POWER_UP_SLOT_CAP } from '../core/constants';
 import { MAX_LEVEL, MIN_LEVEL } from '../core/GameState';
 import { hexAggressionLevel } from '../core/hangarWar/hexDifficulty';
@@ -104,6 +107,21 @@ export const SWEEP_MIN_AVERAGE_FPS = 30;
  * warm-up + measured window still fits. `30 × 60 × 1000`.
  */
 export const SWEEP_RUN_BUDGET_MS = 30 * 60 * 1000;
+
+/**
+ * Maximum 1-minute host load average for a sweep to count as host-comparable
+ * with the recorded reference sweep (8).
+ *
+ * The band derives from the reference sweep's recorded host load
+ * (`docs/perf/sweep-reference.json`: 3.22 at launch, per-step 4.87–6.58) and
+ * the noise-floor finding in `docs/PERFORMANCE.md` § Noise floor (runs at
+ * load 9–13 reproduce each other at ~36 FPS while load 15–18 sits at ~27
+ * FPS): frame times only compare within one load band. A run whose 1-minute
+ * load average is at or below this bound is comparable; above it the verdict
+ * is still recorded but the comparison with the reference sweep is
+ * invalidated (`hostComparable: false` plus a `hostBand` block).
+ */
+export const SWEEP_HOST_BAND_MAX_LOAD1 = 8;
 
 // ── Loadout constants ─────────────────────────────────────────────────
 
@@ -343,6 +361,30 @@ export interface SweepSummaryRow {
   readonly verdict: SweepVerdict;
 }
 
+/**
+ * The run-host context {@link summariseSweep} judges comparability with.
+ *
+ * A run with no host context defaults to host-comparable: an unknown host is
+ * not an out-of-band host.
+ */
+export interface SweepHostContext {
+  /** The host's 1-minute load average at verdict time. */
+  readonly loadAverage1min: number;
+}
+
+/**
+ * The host-band block the summary carries: the run's load average, the band
+ * bound it was judged against and the reference sweep it derives from.
+ */
+export interface SweepHostBand {
+  readonly runLoadAverage1min: number;
+  readonly maxLoadAverage1min: number;
+  /** The reference sweep's commit, or `null` when it could not be read. */
+  readonly referenceCommit: string | null;
+  /** The reference sweep's start time, or `null` when it could not be read. */
+  readonly referenceStartedAt: string | null;
+}
+
 /** The sweep's final result: stop reason, headline and per-step rows. */
 export interface SweepSummary {
   readonly stopReason: SweepStopReason;
@@ -352,6 +394,18 @@ export interface SweepSummary {
   readonly failure: SweepSummaryRow | null;
   readonly headline: string;
   readonly rows: readonly SweepSummaryRow[];
+  /**
+   * Whether the run's host load falls in the reference band
+   * ({@link SWEEP_HOST_BAND_MAX_LOAD1}). `true` for an in-band run and for a
+   * run with no host context; `false` means the measured figures stand but
+   * are **not comparable** with the reference sweep.
+   */
+  readonly hostComparable: boolean;
+  /**
+   * The host-band block, present when a host context was supplied
+   * (in-band and out-of-band alike); absent otherwise.
+   */
+  readonly hostBand?: SweepHostBand;
 }
 
 // ── Planner functions (implemented by AH-0MW5IUC0B00346QE) ────────────
@@ -596,11 +650,32 @@ export function evaluateStep(step: SweepStepInput): SweepStepResult {
  * - no failure: `playable to N enemies; no failure within the sweep` for a
  *   ceiling stop, `playable to N enemies; no failure before the run budget`
  *   for a budget stop.
+ *
+ * The optional third argument supplies the run's host context (its 1-minute
+ * load average). The summary then carries `hostComparable` — `false` when the
+ * load average exceeds {@link SWEEP_HOST_BAND_MAX_LOAD1} — and a `hostBand`
+ * block naming the run load, the band bound and the reference sweep
+ * (`docs/perf/sweep-reference.json`) the band derives from. An out-of-band
+ * run's measured figures are unaffected: only the comparison with the
+ * reference sweep is invalidated. Without host context the run defaults to
+ * host-comparable (an unknown host is not an out-of-band host).
  */
 export function summariseSweep(
   steps: readonly SweepStepResult[],
   planStopReason: SweepPlanStopReason,
+  hostContext?: SweepHostContext,
 ): SweepSummary {
+  const hostBand: SweepHostBand | undefined = hostContext
+    ? {
+        runLoadAverage1min: hostContext.loadAverage1min,
+        maxLoadAverage1min: SWEEP_HOST_BAND_MAX_LOAD1,
+        referenceCommit: referenceSweepProvenance().commit,
+        referenceStartedAt: referenceSweepProvenance().startedAt,
+      }
+    : undefined;
+  const hostComparable =
+    !hostContext || hostContext.loadAverage1min <= SWEEP_HOST_BAND_MAX_LOAD1;
+
   const failureIndex = steps.findIndex((step) => step.verdict === 'failure');
 
   if (failureIndex >= 0) {
@@ -618,6 +693,8 @@ export function summariseSweep(
         `${failure.enemyCount} with average ` +
         `${failure.averageFps.toFixed(1)} FPS`,
       rows,
+      hostComparable,
+      hostBand,
     };
   }
 
@@ -635,7 +712,64 @@ export function summariseSweep(
     failure: null,
     headline: `playable to ${playable} enemies; ${tail}`,
     rows,
+    hostComparable,
+    hostBand,
   };
+}
+
+/**
+ * Reads the recorded reference sweep's provenance (commit and start time)
+ * from `docs/perf/sweep-reference.json` — the single source of the band's
+ * stated reference. Returns `null` fields when the file cannot be read (the
+ * band bound is a shipped constant and never depends on the file).
+ */
+function referenceSweepProvenance(): {
+  commit: string | null;
+  startedAt: string | null;
+} {
+  const absent = { commit: null, startedAt: null };
+  for (const candidate of referenceSweepPathCandidates()) {
+    try {
+      const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as {
+        commit?: unknown;
+        startedAt?: unknown;
+      };
+      return {
+        commit: typeof parsed.commit === 'string' ? parsed.commit : null,
+        startedAt: typeof parsed.startedAt === 'string' ? parsed.startedAt : null,
+      };
+    } catch {
+      // Try the next candidate path.
+    }
+  }
+  return absent;
+}
+
+/**
+ * Candidate locations of `docs/perf/sweep-reference.json`: relative to this
+ * module (the repo layout under both vitest and the Vite SSR loader) and
+ * relative to the working directory (the CLI's repo root).
+ */
+function referenceSweepPathCandidates(): string[] {
+  const candidates: string[] = [];
+  try {
+    candidates.push(
+      resolvePath(
+        dirname(fileURLToPath(import.meta.url)),
+        '..',
+        '..',
+        'docs',
+        'perf',
+        'sweep-reference.json',
+      ),
+    );
+  } catch {
+    // `import.meta.url` unavailable: fall back to the cwd candidate.
+  }
+  candidates.push(
+    resolvePath(process.cwd(), 'docs', 'perf', 'sweep-reference.json'),
+  );
+  return candidates;
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────
