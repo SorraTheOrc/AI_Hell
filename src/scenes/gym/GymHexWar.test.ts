@@ -54,7 +54,7 @@ import {
   saveHangarWarPayload,
 } from '../../core/hangarWar/hangarWarStore';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from '../../core/hangarWar/__fixtures__/generatedRings';
 import {
   DEFAULT_FRONTIER_TUNING,
   attackingNeighbour,
@@ -198,6 +198,7 @@ function sixHexPayload(
   const template = oneHexPayload(hexes[0]);
   return {
     ...template,
+    seed: GYM_HEX_WAR_DEFAULT_SEED,
     ring: { ringIndex: 1, hexes },
     hangar: { ...template.hangar, ...hangarOverrides },
   };
@@ -216,7 +217,11 @@ function ringTwoPayload(): HangarWarPayload {
     grantedWeapon: null,
   }));
   const template = oneHexPayload(hexes[0]);
-  return { ...template, ring: { ringIndex: 2, hexes } };
+  return {
+    ...template,
+    seed: GYM_HEX_WAR_DEFAULT_SEED,
+    ring: { ringIndex: 2, hexes },
+  };
 }
 
 /**
@@ -1524,7 +1529,7 @@ describe('GymHexWar — the special mission (AH-0MWF0CSSI007P414)', () => {
   }
 
   /** The ring-2 fixture payload at a fixed seed (the special mission lives here). */
-  function specialRingTwoPayload(seed = 0x5eed_3c4b): HangarWarPayload {
+  function specialRingTwoPayload(seed = GYM_HEX_WAR_DEFAULT_SEED): HangarWarPayload {
     return { ...ringTwoPayload(), seed };
   }
 
@@ -1563,13 +1568,6 @@ describe('GymHexWar — the special mission (AH-0MWF0CSSI007P414)', () => {
 
   it('grants the ring-1 reward hull when the special mission is secured', async () => {
     const scene = await bootHexWar({ payload: sixHexPayload() });
-
-    // Ring 1's special sits on the authored fortress, so the shipped capture
-    // cycle takes its two passes; the hull is paid on the securing pass.
-    const firstPass = scene.captureHex('hex-r1-5', 'hull-1');
-    expect(firstPass.ok).toBe(false);
-    expect(firstPass.reason).toBe('fortress-incomplete');
-    expect(scene.getPayload().hangar.unlockedHulls).not.toContain('hull-4');
 
     const result = scene.captureHex('hex-r1-5', 'hull-1');
 
@@ -1613,7 +1611,7 @@ describe('GymHexWar — the special mission (AH-0MWF0CSSI007P414)', () => {
   it('rotates the offer deterministically as the gym ticks', async () => {
     // Two authored special missions: the shipped rings author one, and a
     // rotation over a single candidate is unobservable.
-    const definitions = HEX_RING_DEFINITIONS.filter(
+    const definitions = GENERATED_RING_DEFINITIONS.filter(
       (definition) => definition.ringIndex === 1,
     ).map((definition, index) => ({
       ...definition,
@@ -1693,24 +1691,40 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     booted = null;
   });
 
+  const VARIETY_CONTRACT = VARIETY_RING_DEFINITIONS.find(
+    (definition) => definition.contract !== undefined,
+  )!;
+  const VARIETY_FORTRESS = VARIETY_RING_DEFINITIONS.find(
+    (definition) => definition.landmark === 'fortress',
+  )!;
+  const VARIETY_CACHE = VARIETY_RING_DEFINITIONS.find(
+    (definition) => definition.landmark === 'cache',
+  )!;
+
   it('publishes a contracted hex objective, bonus and status through the map model', async () => {
     const scene = await bootHexWar({
       payload: varietyPayload(),
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const intel = scene.getMapModel()!.hexes.find((hex) => hex.id === 'hex-r3-6');
+    const intel = scene.getMapModel()!.hexes.find(
+      (hex) => hex.id === VARIETY_CONTRACT.id,
+    );
     expect(intel, 'the contracted hex is published').toBeDefined();
     expect(intel!.contract).not.toBeNull();
     expect(intel!.contract!.objective).not.toBe('');
-    expect(intel!.contract!.bonusSalvage).toBe(150);
-    expect(intel!.contract!.bonusCores).toBe(1);
+    expect(intel!.contract!.bonusSalvage).toBe(
+      VARIETY_CONTRACT.contract!.bonusSalvage,
+    );
+    expect(intel!.contract!.bonusCores).toBe(
+      VARIETY_CONTRACT.contract!.bonusCores,
+    );
     expect(intel!.contract!.status).toBe('open');
     expect(intel!.label).toContain(intel!.contract!.objective);
 
     // The harness summary surfaces the same authored contract (no second rule).
     const lines = scene.getSummaryLines();
-    const line = lines.find((entry) => entry.includes('hex-r3-6'));
+    const line = lines.find((entry) => entry.includes(VARIETY_CONTRACT.id));
     expect(line).toBeDefined();
     expect(line).toContain('contract: ');
     expect(line).toContain('contract OPEN');
@@ -1722,7 +1736,9 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const intel = scene.getMapModel()!.hexes.find((hex) => hex.id === 'hex-r3-3');
+    const intel = scene.getMapModel()!.hexes.find(
+      (hex) => hex.id === VARIETY_FORTRESS.id,
+    );
     expect(intel, 'the fortress hex is published').toBeDefined();
     expect(intel!.landmark).toBe('fortress');
     expect(intel!.landmarkProgress).toEqual({ passes: 0, required: 2 });
@@ -1731,7 +1747,7 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
 
     const line = scene
       .getSummaryLines()
-      .find((entry) => entry.includes('hex-r3-3'));
+      .find((entry) => entry.includes(VARIETY_FORTRESS.id));
     expect(line).toContain('landmark: fortress 0/2 passes');
   });
 
@@ -1741,7 +1757,9 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const intel = scene.getMapModel()!.hexes.find((hex) => hex.id === 'hex-r3-4');
+    const intel = scene.getMapModel()!.hexes.find(
+      (hex) => hex.id === VARIETY_CACHE.id,
+    );
     expect(intel, 'the cache hex is published').toBeDefined();
     expect(intel!.landmark).toBe('cache');
     expect(intel!.label.toLowerCase()).toContain('cache');
@@ -1749,7 +1767,7 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
 
     const line = scene
       .getSummaryLines()
-      .find((entry) => entry.includes('hex-r3-4'));
+      .find((entry) => entry.includes(VARIETY_CACHE.id));
     expect(line).toContain('landmark: cache');
   });
 
@@ -1761,11 +1779,16 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     });
     const before = scene.getPayload().hangar.bankedMinerals;
 
-    const result = scene.captureHex('hex-r3-6', 'hull-1');
+    const result = scene.captureHex(VARIETY_CONTRACT.id, 'hull-1');
 
     expect(result.ok).toBe(true);
-    expect(result.contractBonus).toEqual({ minerals: 150, cores: 1 });
-    expect(scene.getPayload().hangar.bankedMinerals).toBe(before + 150);
+    expect(result.contractBonus).toEqual({
+      minerals: VARIETY_CONTRACT.contract!.bonusSalvage,
+      cores: VARIETY_CONTRACT.contract!.bonusCores,
+    });
+    expect(scene.getPayload().hangar.bankedMinerals).toBe(
+      before + VARIETY_CONTRACT.contract!.bonusSalvage,
+    );
   });
 
   it('holds a fortress hex only on the second capture pass', async () => {
@@ -1774,19 +1797,21 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const first = scene.captureHex('hex-r3-3', 'hull-1');
+    const first = scene.captureHex(VARIETY_FORTRESS.id, 'hull-1');
     expect(first.ok).toBe(false);
     expect(first.reason).toBe('fortress-incomplete');
     const afterFirst = scene
       .getPayload()
-      .ring.hexes.find((hex) => hex.id === 'hex-r3-3')!;
+      .ring.hexes.find((hex) => hex.id === VARIETY_FORTRESS.id)!;
     expect(afterFirst.held).toBe(false);
     expect(afterFirst.capturePasses).toBe(1);
 
-    const second = scene.captureHex('hex-r3-3', 'hull-1');
+    const second = scene.captureHex(VARIETY_FORTRESS.id, 'hull-1');
     expect(second.ok).toBe(true);
     expect(
-      scene.getPayload().ring.hexes.find((hex) => hex.id === 'hex-r3-3')!.held,
+      scene.getPayload().ring.hexes.find(
+        (hex) => hex.id === VARIETY_FORTRESS.id,
+      )!.held,
     ).toBe(true);
   });
 
@@ -1802,7 +1827,7 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
       modifiers: [...before.hangar.ownedModifiers],
     };
 
-    const result = scene.captureHex('hex-r3-4', 'hull-1');
+    const result = scene.captureHex(VARIETY_CACHE.id, 'hull-1');
 
     expect(result.ok).toBe(true);
     expect(result.grant).toBeNull();

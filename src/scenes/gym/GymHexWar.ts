@@ -142,6 +142,7 @@ import Phaser from 'phaser';
 
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import {
+  RING_FIXTURE_SEED,
   createSampleHexWarPayload,
   findRingHexFixture,
   ringFixtures,
@@ -195,7 +196,6 @@ import {
   ringDefinitionsFor,
   type HexRingDefinition,
 } from '../../core/hangarWar/hexRing';
-import { hexRingDefinitionsFor } from '../../data/hexRingDefinitions';
 import {
   addBackToIndexButton,
   addBackToMenuOnEsc,
@@ -232,7 +232,7 @@ export const GYM_HEX_WAR_HINT =
  * Seed used for the sample payload when neither a payload nor a capture setup
  * seed is supplied, so the bare gym always renders the same ring.
  */
-export const GYM_HEX_WAR_DEFAULT_SEED = 0x5eed_3c4b;
+export const GYM_HEX_WAR_DEFAULT_SEED = RING_FIXTURE_SEED;
 
 /**
  * The salvage a gym capture banks when the caller supplies none.
@@ -263,7 +263,7 @@ export interface GymHexWarData extends SceneSetupState {
    */
   assault?: HangarAssaultResolution | null;
   /**
-   * Authored ring definitions to drive (defaults to the shipped table for the
+   * Ring definitions to drive (defaults to the seed-generated ring for the
    * payload's ring). A harness may inject more than one special-mission hex,
    * which is the only way to observe a rotation the shipped rings author as a
    * single mission.
@@ -497,8 +497,11 @@ export class GymHexWar extends Phaser.Scene {
   private setup: SceneSetupState | null = null;
   /** The shared map render (rebuilt when the control surface changes it). */
   private view: HexMapView | null = null;
-  /** Authored ring definitions driven (shipped table, or a harness override). */
-  private definitions: readonly HexRingDefinition[] = hexRingDefinitionsFor(1);
+  /** Ring definitions driven (seed-generated, or a harness override). */
+  private definitions: readonly HexRingDefinition[] = ringDefinitionsFor(
+    GYM_HEX_WAR_DEFAULT_SEED,
+    1,
+  );
   /** The last capture the control surface resolved, or `null` before one. */
   private lastCapture: HexCaptureResult | null = null;
 
@@ -558,21 +561,17 @@ export class GymHexWar extends Phaser.Scene {
     this.setup = data ?? null;
     const seed = resolveSetupSeed(data ?? null);
     const ringIndex = data?.ringIndex ?? 1;
-    this.fixtures = ringFixtures(ringIndex);
+    this.fixtures = ringFixtures(ringIndex, seed ?? GYM_HEX_WAR_DEFAULT_SEED);
     this.payload = data?.payload
       ? clonePayload(data.payload)
       : createSampleHexWarPayload(seed ?? GYM_HEX_WAR_DEFAULT_SEED, ringIndex);
     this.clock = createFakeFrontierClock(this.payload.seed);
     this.assault = cloneAssault(data?.assault ?? null);
-    // The authored table is the override for the rings it covers; a ring
-    // beyond it is generated from the payload seed (AH-0MWLE7628003D0V5),
+    // Seed-aware definitions for the payload's ring (AH-0MWLE7628003D0V5),
     // matching the game's unlimited frontier (gym↔game parity).
-    const authoredDefinitions = hexRingDefinitionsFor(this.payload.ring.ringIndex);
     this.definitions =
       data?.definitions ??
-      (authoredDefinitions.length > 0
-        ? authoredDefinitions
-        : ringDefinitionsFor(this.payload.seed, this.payload.ring.ringIndex));
+      ringDefinitionsFor(this.payload.seed, this.payload.ring.ringIndex);
     this.lastCapture = null;
     this.playerAttackingHexId =
       typeof data?.playerAttackingHexId === 'string' &&
@@ -997,7 +996,7 @@ export class GymHexWar extends Phaser.Scene {
     return this.lastCapture;
   }
 
-  /** The ring definitions the gym drives (shipped, or a harness override). */
+  /** The ring definitions the gym drives (generated, or a harness override). */
   getDefinitions(): readonly HexRingDefinition[] {
     return [...this.definitions];
   }

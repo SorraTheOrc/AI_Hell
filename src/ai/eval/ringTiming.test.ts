@@ -39,9 +39,9 @@ import {
 import { createDefaultPayload } from '../../core/hangarWar/hangarWarStore';
 import type { HexRingDefinition } from '../../core/hangarWar/hexRing';
 import {
-  HEX_RING_DEFINITIONS as HEZ_RING_ONE_ALL,
-  hexRingDefinitionsFor,
-} from '../../data/hexRingDefinitions';
+  GENERATED_RING_DEFINITIONS as HEZ_RING_ONE_ALL,
+  generatedRingDefinitions,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import { CORE_MINERAL_EQUIVALENT } from '../../core/hangarWar/hangarEconomy';
 import {
   DEPLOYMENT_WAVE_COUNT,
@@ -903,7 +903,7 @@ describe('ring timing: real arena evidence', () => {
 
   it('the default runner plays the one-level deployment for the hex level', () => {
     const runner = createArenaDeploymentRunner();
-    const campaignHex = hexRingDefinitionsFor(1).find(
+    const campaignHex = generatedRingDefinitions(1).find(
       (entry) => entry.id === 'hex-r1-2',
     )!;
     const result = runner({
@@ -1003,7 +1003,7 @@ describe('ring timing: the one-level fire-gate boundary under the deployment loa
     const balance = loadBalanceConfig();
     const loadout = resolveDeploymentLoadout(ringEntryOwnership(2));
     const deploy = (hexId: string, seed: number) => {
-      const definition = hexRingDefinitionsFor(1).find(
+      const definition = generatedRingDefinitions(1).find(
         (entry) => entry.id === hexId,
       )!;
       return runner({
@@ -1033,7 +1033,7 @@ describe('ring timing: the one-level fire-gate boundary under the deployment loa
     }
     // The gate is the boundary, not a muzzled arena: the ring-1 firing tail
     // (hex-r1-6 is aggression 6 → level 7) still shoots the sortie down.
-    const firingHex = hexRingDefinitionsFor(1).find(
+    const firingHex = generatedRingDefinitions(1).find(
       (entry) => entry.id === 'hex-r1-6',
     )!;
     const atLevel7 = runner({

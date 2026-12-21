@@ -1398,7 +1398,7 @@ GDD §8.2 (*Defending-bot skills*) and in the resolver's module docs
   `{ id, name, bossType, bonus }`, stored data on the defender
   (`HexDefender.skills`), never a rule the resolver consults a table for.
 - **The type is already authored.** `bossType` is the attacking neighbour hex's
-  authored `boss` (`src/data/hexRingDefinitions.ts`) — the same identity the
+  generated `boss` (the seed-aware `ringDefinitionsFor` source) — the same identity the
   map's known-ahead intel shows — so no new enemy taxonomy exists, and an attack
   from an origin with no authored definition resolves **unmodified**.
 - **A non-matching attack is byte-for-byte the old behaviour.** The bonus is

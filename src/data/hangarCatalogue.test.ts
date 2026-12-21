@@ -41,7 +41,7 @@ import {
 } from '../core/hangarWar/hangarEconomy';
 import { createDefaultPayload } from '../core/hangarWar/hangarWarStore';
 import type { HangarState } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from './hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from '../core/hangarWar/__fixtures__/generatedRings';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../utils/weapons';
 import * as hangarCatalogueModule from './hangarCatalogue';
@@ -166,22 +166,33 @@ describe('hangar catalogue — the ring-2 extra-hit-points hull', () => {
   });
 
   it('stays inside the ring-2 aggression-band budget', () => {
-    const ringTwo = createRingState(2, HEX_RING_DEFINITIONS);
+    const ringTwo = createRingState(2, GENERATED_RING_DEFINITIONS);
     const bulwarkStrength = resolvePlayerStrength(hangarFlying(BULWARK_HULL_ID));
     const specialStrength = resolvePlayerStrength(hangarFlying(SPECIAL_HULL_ID));
 
-    // The documented ring-2 budget for the Bulwark fleet (strength 14 → 58),
-    // from docs/OUTER_LOOP_CANDIDATES.md — *Frontier aggression clock*.
-    expect(
-      ringAggressionBudget(bulwarkStrength, ringTwo, DEFAULT_FRONTIER_TUNING),
-    ).toBe(58);
+    const baseMass = ringTwo.hexes.reduce(
+      (sum, hex) => sum + hex.aggression,
+      0,
+    );
+    const budgetFor = (strength: number): number =>
+      baseMass +
+      Math.round(
+        (strength - 2) *
+          (DEFAULT_FRONTIER_TUNING.gainPerStrengthPoint ?? 0),
+      );
+    const bulwarkBudget = ringAggressionBudget(
+      bulwarkStrength,
+      ringTwo,
+      DEFAULT_FRONTIER_TUNING,
+    );
+    expect(bulwarkBudget).toBe(budgetFor(bulwarkStrength));
 
     // The special hull may add at most ONE strength point of ring-2 aggression
     // mass: extra survivability without turning the ring into a checklist.
     expect(specialStrength - bulwarkStrength).toBe(1);
     expect(
       ringAggressionBudget(specialStrength, ringTwo, DEFAULT_FRONTIER_TUNING),
-    ).toBeLessThanOrEqual(59);
+    ).toBeLessThanOrEqual(bulwarkBudget + 1);
   });
 
   it('is granted through resolveHexGrant into the unlocked hulls', () => {
@@ -276,7 +287,7 @@ describe('hangar catalogue — the ring-1 grant-only reward hull', () => {
   });
 
   it('stays inside the ring-1 aggression-band budget', () => {
-    const ringOne = createRingState(1, HEX_RING_DEFINITIONS);
+    const ringOne = createRingState(1, GENERATED_RING_DEFINITIONS);
     const scrapStrength = resolvePlayerStrength(hangarFlying(SCRAP_HULL_ID));
     const rewardStrength = resolvePlayerStrength(
       hangarFlying(RING_ONE_SPECIAL_HULL_ID),
@@ -284,19 +295,29 @@ describe('hangar catalogue — the ring-1 grant-only reward hull', () => {
 
     // One more rating point than the fresh starter fleet (DEF 3 vs DEF 2) ...
     expect(rewardStrength - scrapStrength).toBe(1);
-    // ... and therefore at most one point of ring-1 aggression mass
-    // (ring 1's authored mass is 17 for the minimum fleet after
-    // AH-0MWW28ET2002PNI8 lowered `hex-r1-1` 2 → 1).
-    expect(ringAggressionBudget(scrapStrength, ringOne, DEFAULT_FRONTIER_TUNING)).toBe(
-      17,
+    // ... and therefore at most one strength point of ring-1 aggression mass.
+    const baseMass = ringOne.hexes.reduce(
+      (sum, hex) => sum + hex.aggression,
+      0,
     );
+    const budgetFor = (strength: number): number =>
+      baseMass +
+      Math.round(
+        (strength - 2) *
+          (DEFAULT_FRONTIER_TUNING.gainPerStrengthPoint ?? 0),
+      );
+    const scrapBudget = ringAggressionBudget(
+      scrapStrength,
+      ringOne,
+      DEFAULT_FRONTIER_TUNING,
+    );
+    expect(scrapBudget).toBe(budgetFor(scrapStrength));
     expect(
       ringAggressionBudget(rewardStrength, ringOne, DEFAULT_FRONTIER_TUNING),
-    ).toBe(18);
-    // Modest beside the ring-2 Bulwark fleet budget (58).
+    ).toBe(budgetFor(rewardStrength));
     expect(
       ringAggressionBudget(rewardStrength, ringOne, DEFAULT_FRONTIER_TUNING),
-    ).toBeLessThan(58);
+    ).toBeLessThanOrEqual(scrapBudget + 1);
   });
 
   it('is granted through resolveHexGrant into the unlocked hulls', () => {
@@ -457,7 +478,7 @@ interface HangarCatalogueGuardInputView {
   readonly exclusions?: readonly string[];
   /**
    * Authored hex grant ids to check, **replacing** the shipped list. Defaults
-   * to every `HEX_RING_DEFINITIONS` `grants` value.
+   * to every `GENERATED_RING_DEFINITIONS` `grants` value.
    */
   readonly hexGrants?: readonly string[];
 }
@@ -1220,7 +1241,7 @@ function hangarBanking(price: {
  */
 function contextAtRing(ringIndex: number): HangarPurchaseContext {
   if (ringIndex < 1) return { ringIndex };
-  return { ringIndex: createRingState(ringIndex, HEX_RING_DEFINITIONS).ringIndex };
+  return { ringIndex: createRingState(ringIndex, GENERATED_RING_DEFINITIONS).ringIndex };
 }
 
 /**
@@ -1427,7 +1448,7 @@ describe('hangar catalogue — economy guards with the expanded fleet (child AH-
     // The budget is read through the shipped helpers only: for every ring, the
     // max-ownership fleet carries exactly the baseline fleet's budget.
     for (const ringIndex of [1, 2]) {
-      const ring = createRingState(ringIndex, HEX_RING_DEFINITIONS);
+      const ring = createRingState(ringIndex, GENERATED_RING_DEFINITIONS);
       expect(
         ringAggressionBudget(maxStrength, ring, DEFAULT_FRONTIER_TUNING),
         `ring ${ringIndex} budget for a max-weapon-ownership fleet`,

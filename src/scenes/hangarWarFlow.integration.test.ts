@@ -49,7 +49,11 @@ import {
 import { createRingState } from '../core/hangarWar/hexRing';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { RULES_STORAGE_KEY } from '../core/rules';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import {
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+  findGeneratedRingDefinition,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import {
   injectMiniBossCampaign,
   winLiveDeployment,
@@ -78,10 +82,10 @@ const MINERAL_CHOICE_SCENE_KEY = 'MineralChoiceScene';
 
 /** A fresh war with an unheld ring 1 and no salvage. */
 function seededWar(): HangarWarPayload {
-  const ring = createRingState(1, HEX_RING_DEFINITIONS);
+  const ring = createRingState(1, GENERATED_RING_DEFINITIONS);
   return {
     version: 1,
-    seed: 0x5eed_1234,
+    seed: GENERATED_RINGS_SEED,
     hangar: {
       bankedMinerals: 0,
       bankedCores: 0,
@@ -329,7 +333,7 @@ function dismissResults(): void {
       expect(hangar.getModel().deployRow.hexId).toBe('hex-r1-3');
       expect(hangar.getModel().bossIntel).toMatchObject({
         hexId: 'hex-r1-3',
-        boss: 'iron-crusher',
+        boss: findGeneratedRingDefinition('hex-r1-3')!.boss,
         known: true,
       });
 
@@ -341,7 +345,9 @@ function dismissResults(): void {
       // The launched run really attacks the carried hex (aggression 3), not the
       // weakest unheld hex the menu entry would default to (`hex-r1-2`, 1).
       expect(play.getHangarWarDeployment()!.hexId).toBe('hex-r1-3');
-      expect(play.getHangarWarDeployment()!.aggression).toBe(3);
+      expect(play.getHangarWarDeployment()!.aggression).toBe(
+        findGeneratedRingDefinition('hex-r1-3')!.baseAggression,
+      );
     },
   );
 
@@ -436,7 +442,7 @@ function dismissResults(): void {
 
     const hexRow = sceneOf<HexMapScene>(HEX_MAP_SCENE_KEY)
       .getRows()
-      .find((row) => row.key.startsWith('hex:'));
+      .find((row) => row.key === 'hex:hex-r1-4' && row.actionable);
     expect(hexRow, 'the map has no deployable hex row').toBeDefined();
     hexRow!.text.emit('pointerdown');
     until('the config screen is shown', () => active(HANGAR_SCENE_KEY));
@@ -726,9 +732,14 @@ function dismissResults(): void {
         // authored strengths/weaknesses. The grant the player did not claim and
         // the unbanked salvage the loss forfeited are no longer shown.
         const text = dialogText();
+        const targetDefinition = findGeneratedRingDefinition('hex-r1-3')!;
         expect(text).toMatch(/^Defeat · score \d+$/m);
-        expect(text).toContain('Strong against: rapid');
-        expect(text).toContain('Weak against: dual');
+        expect(text).toContain(
+          `Strong against: ${targetDefinition.strengths.join(', ')}`,
+        );
+        expect(text).toContain(
+          `Weak against: ${targetDefinition.weaknesses.join(', ')}`,
+        );
         expect(text).not.toContain('GRANT NOT CLAIMED');
         expect(text).not.toContain('SALVAGE FORFEITED');
 

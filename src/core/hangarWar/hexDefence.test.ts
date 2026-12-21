@@ -32,7 +32,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import { findRingDefinition, ringDefinitionsFor } from './hexRing';
 import {
   DEFAULT_FRONTIER_TUNING,
@@ -78,7 +78,7 @@ import type {
 } from './types';
 
 /** Ring 1's authored ids, in clockwise generation order. */
-const RING_ONE_IDS = createRingState(1, HEX_RING_DEFINITIONS).hexes.map(
+const RING_ONE_IDS = createRingState(1, GENERATED_RING_DEFINITIONS).hexes.map(
   (hex) => hex.id,
 );
 
@@ -1376,7 +1376,7 @@ describe('a secured ring (deferred hangar assault, Q2 = a)', () => {
     expect(next.ring.hexes.every((hex) => hex.held)).toBe(true);
 
     // The next ring opens from data alone — there is no defence pass to run.
-    const ringTwo = createRingState(2, HEX_RING_DEFINITIONS);
+    const ringTwo = createRingState(2, GENERATED_RING_DEFINITIONS);
     expect(ringTwo.ringIndex).toBe(2);
     expect(ringTwo.hexes).toHaveLength(12);
     expect(ringTwo.hexes.every((hex) => !hex.held)).toBe(true);
@@ -1427,8 +1427,8 @@ describe('frontier tick integration (AH-0MVUXCBBK004EJIP)', () => {
 });
 
 describe('ringAggressionBudget — the strength → ring budget mapping', () => {
-  const ring1 = createRingState(1, HEX_RING_DEFINITIONS);
-  const ring2 = createRingState(2, HEX_RING_DEFINITIONS);
+  const ring1 = createRingState(1, GENERATED_RING_DEFINITIONS);
+  const ring2 = createRingState(2, GENERATED_RING_DEFINITIONS);
 
   it('equals the authored base mass at the minimum fleet', () => {
     for (const ring of [ring1, ring2]) {

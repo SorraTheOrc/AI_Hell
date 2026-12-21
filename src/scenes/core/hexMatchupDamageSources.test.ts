@@ -69,7 +69,7 @@ import {
   saveHangarWarPayload,
 } from '../../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RINGS_SEED } from '../../core/hangarWar/__fixtures__/generatedRings';
 import { BaseEnemy, type BaseEnemyConfig } from '../../entities/BaseEnemy';
 import { Boss } from '../../entities/Boss';
 import { MiniBoss, type MiniBossConfig } from '../../entities/MiniBoss';
@@ -183,8 +183,8 @@ function payloadFor(hexId: string): HangarWarPayload {
   const match = /^hex-r(\d+)-/.exec(hexId);
   const ringIndex = match ? Number(match[1]) : 1;
   return {
-    ...createDefaultPayload(4242),
-    ring: createRingState(ringIndex, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(ringIndex, [], GENERATED_RINGS_SEED),
   };
 }
 
@@ -194,31 +194,29 @@ function deploymentFor(hexId: string): HangarWarDeployment {
 }
 
 /**
- * The authored facts this suite relies on, pinned so a ring re-authoring that
- * changes them fails loudly rather than silently weakening the test:
+ * The generated facts this suite relies on at the pinned fixture seed
+ * ({@link GENERATED_RINGS_SEED}), chosen so each verdict is reachable:
  *
- * - `hex-r2-2` weaknesses `nova` (effective), `hex-r2-1` strengths `mortar`
- *   (resisted), `hex-r1-4` neither (neutral) for the AOE paths — ring-2 hexes
- *   because ring-1's matchup names are limited to ring-1 weapons
- *   (AH-0MXC4LAS70023RD3);
- * - `hex-r1-4` weaknesses `ricochet` (effective) / strengths `cannon`
- *   (resisted), `spread` neutral for the ordinary-bullet and mini-boss-bullet
- *   paths;
- * - `hex-r1-2` weaknesses `waveLaser` (effective), `hex-r2-9` strengths
- *   `waveLaser` (resisted), `hex-r1-4` neither for the beam path;
- * - `hex-r1-1` also resists `cannon` **and** `dual`, which the per-weapon
- *   ledger case needs.
+ * - `hex-r3-17` weaknesses `nova` (effective) and strengths `mortar`
+ *   (resisted); `hex-r1-2` is neutral for both;
+ * - `hex-r1-2` weaknesses `ricochet` (effective), `hex-r1-3` strengths
+ *   `spread` (resisted) and `hex-r1-5` neutral for `spread`;
+ * - `hex-r1-1` weaknesses `wave_laser` (effective), `hex-r2-9` strengths
+ *   `wave_laser` (resisted), `hex-r1-2` neutral for the beam path;
+ * - `hex-r1-1` carries the generated neutral baseline (the per-weapon ledger
+ *   case injects a two-resisted lookup because the generator authors one
+ *   strength per hex).
  */
 const HEXES = {
-  aoeEffective: 'hex-r2-2',
-  aoeResisted: 'hex-r2-1',
-  aoeNeutral: 'hex-r1-4',
-  bulletEffective: 'hex-r1-4',
-  bulletResisted: 'hex-r1-4',
-  bulletNeutral: 'hex-r1-4',
-  beamEffective: 'hex-r1-2',
+  aoeEffective: 'hex-r3-17',
+  aoeResisted: 'hex-r3-17',
+  aoeNeutral: 'hex-r1-2',
+  bulletEffective: 'hex-r1-2',
+  bulletResisted: 'hex-r1-3',
+  bulletNeutral: 'hex-r1-5',
+  beamEffective: 'hex-r1-1',
   beamResisted: 'hex-r2-9',
-  beamNeutral: 'hex-r1-4',
+  beamNeutral: 'hex-r1-2',
   twoResisted: 'hex-r1-1',
 } as const;
 
@@ -367,7 +365,7 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
       const resisted = await bootIsolated(HEXES.bulletResisted);
       const resistedTarget = addTarget(resisted, 200, 200);
       for (let shot = 0; shot < 2; shot += 1) {
-        fireBullet(resisted, resistedTarget.x, resistedTarget.y, 'cannon');
+        fireBullet(resisted, resistedTarget.x, resistedTarget.y, 'spread');
       }
       expect(resistedTarget.hits).toBe(TWO_SHOT_HITS.resisted);
     },
@@ -460,7 +458,7 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
       const resisted = await bootIsolated(HEXES.bulletResisted);
       const resistedBoss = addMiniBoss(resisted);
       for (let shot = 0; shot < 2; shot += 1) {
-        fireBullet(resisted, resistedBoss.x, resistedBoss.y, 'cannon');
+        fireBullet(resisted, resistedBoss.x, resistedBoss.y, 'spread');
       }
       expect(resistedBoss.hits).toBe(TWO_SHOT_HITS.resisted);
     },
@@ -544,9 +542,11 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
   it(
     'AC6 — the effective weapon clears a mini-boss phase ≥1.8× faster and the resisted ≥1.8× slower than neutral',
     async () => {
-      // All three runs fight the same hex (hex-r1-4), so the mini-boss carries
-      // the same authored phase pool; only the weapon's verdict differs.
-      const neutralScene = await bootIsolated(HEXES.bulletNeutral);
+      // All three runs fight the same hex (`hex-r1-2`: weak to ricochet,
+      // strong against rear_guard, neutral for spread), so the mini-boss
+      // carries the same phase pool; only the weapon's verdict differs.
+      const SAME_HEX = 'hex-r1-2';
+      const neutralScene = await bootIsolated(SAME_HEX);
       const neutralBoss = addMiniBoss(neutralScene);
       const phaseHp = neutralBoss.getHitPointsPerPhase();
       const neutralShots = shotsToLeaveFirstPhase(
@@ -555,7 +555,7 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
         'spread',
       );
 
-      const effectiveScene = await bootIsolated(HEXES.bulletEffective);
+      const effectiveScene = await bootIsolated(SAME_HEX);
       const effectiveBoss = addMiniBoss(effectiveScene);
       const effectiveShots = shotsToLeaveFirstPhase(
         effectiveScene,
@@ -563,12 +563,12 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
         'ricochet',
       );
 
-      const resistedScene = await bootIsolated(HEXES.bulletResisted);
+      const resistedScene = await bootIsolated(SAME_HEX);
       const resistedBoss = addMiniBoss(resistedScene);
       const resistedShots = shotsToLeaveFirstPhase(
         resistedScene,
         resistedBoss,
-        'cannon',
+        'rear_guard',
       );
 
       // Precondition: a pool large enough that rounding cannot masquerade as
@@ -588,12 +588,12 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
     async () => {
       const scene = await bootIsolated(HEXES.bulletResisted);
       const chaff = addTarget(scene, 200, 200, 1);
-      fireBullet(scene, chaff.x, chaff.y, 'cannon');
+      fireBullet(scene, chaff.x, chaff.y, 'spread');
       // A resisted one-hit chaff is shrugged off: the ledger pays one hit
       // point per two connected shots, so the first shot lands nothing.
       expect(chaff.hits).toBe(0);
       expect(chaff.alive).toBe(true);
-      fireBullet(scene, chaff.x, chaff.y, 'cannon');
+      fireBullet(scene, chaff.x, chaff.y, 'spread');
       expect(chaff.hits).toBe(1);
       expect(chaff.alive).toBe(false);
     },
@@ -667,7 +667,7 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
       expect(await shotsToKill(HEXES.bulletNeutral, 'spread')).toBe(
         fieldHits + 1,
       );
-      expect(await shotsToKill(HEXES.bulletResisted, 'cannon')).toBe(
+      expect(await shotsToKill(HEXES.bulletResisted, 'spread')).toBe(
         (fieldHits + 1) * 2,
       );
     },
@@ -683,7 +683,7 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
       const scene = await bootIsolated(HEXES.bulletResisted);
       const target = addTarget(scene, 200, 200);
       for (let shot = 0; shot < 10; shot += 1) {
-        fireBullet(scene, target.x, target.y, 'cannon');
+        fireBullet(scene, target.x, target.y, 'spread');
       }
       expect(target.hits).toBe(5);
     },
@@ -695,13 +695,13 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
       const scene = await bootIsolated(HEXES.bulletResisted);
       const first = addTarget(scene, 200, 200);
       const second = addTarget(scene, 260, 200);
-      fireBullet(scene, first.x, first.y, 'cannon');
-      fireBullet(scene, second.x, second.y, 'cannon');
+      fireBullet(scene, first.x, first.y, 'spread');
+      fireBullet(scene, second.x, second.y, 'spread');
       // Both are the first of their own pair, so neither has credited yet.
       expect(first.hits).toBe(0);
       expect(second.hits).toBe(0);
-      fireBullet(scene, first.x, first.y, 'cannon');
-      fireBullet(scene, second.x, second.y, 'cannon');
+      fireBullet(scene, first.x, first.y, 'spread');
+      fireBullet(scene, second.x, second.y, 'spread');
       expect(first.hits).toBe(1);
       expect(second.hits).toBe(1);
     },
@@ -710,8 +710,16 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
   it(
     'ledger — is per-weapon: two resisted weapons never share a pair',
     async () => {
-      // hex-r1-1 resists both cannon and dual.
+      // The generator authors one strength per hex, so pin a two-resisted
+      // lookup on the run's profile to isolate the per-weapon ledger rule.
       const scene = await bootIsolated(HEXES.twoResisted);
+      const seams = scene as unknown as SceneSeams & {
+        hexBossProfile: { matchup: Record<string, string> } | null;
+      };
+      seams.hexBossProfile = {
+        ...(seams.hexBossProfile as object),
+        matchup: { cannon: 'resisted', dual: 'resisted' },
+      } as { matchup: Record<string, string> };
       const target = addTarget(scene, 200, 200);
       fireBullet(scene, target.x, target.y, 'cannon');
       fireBullet(scene, target.x, target.y, 'dual');
@@ -734,14 +742,14 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
       first.name = 'recycled-hull';
       recycled.name = 'recycled-hull';
 
-      fireBullet(scene, first.x, first.y, 'cannon');
+      fireBullet(scene, first.x, first.y, 'spread');
       expect(first.hits).toBe(0); // first of the pair: pending, no credit
       first.destroySelf(); // killed with the pair still pending
 
-      fireBullet(scene, recycled.x, recycled.y, 'cannon');
+      fireBullet(scene, recycled.x, recycled.y, 'spread');
       // The dead hull's pending shot must not pay out on the recycled hull.
       expect(recycled.hits).toBe(0);
-      fireBullet(scene, recycled.x, recycled.y, 'cannon');
+      fireBullet(scene, recycled.x, recycled.y, 'spread');
       expect(recycled.hits).toBe(1);
     },
   );
@@ -757,7 +765,7 @@ describe('Hex matchup hit-charge (AH-0MWL88NDS003H2JW)', () => {
         const scene = await bootIsolated(HEXES.bulletResisted);
         const target = addTarget(scene, 200, 200);
         for (let shot = 0; shot < 10; shot += 1) {
-          fireBullet(scene, target.x, target.y, 'cannon');
+          fireBullet(scene, target.x, target.y, 'spread');
         }
         return target.hits;
       };

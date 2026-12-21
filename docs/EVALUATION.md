@@ -441,7 +441,7 @@ truncation and `difficulty-curves.csv`. Nothing in the measurement is invented.
 A deployment does not start from the campaign's bare state: the hangar resolves
 a **loadout** first (`src/scenes/hangarWar/hangarDeployment.ts`). The harness
 models it (AH-0MW9QA2YC009PSF5) from the shipped data — `HANGAR_CATALOGUE`,
-`resolveHexGrant` and `src/data/hexRingDefinitions.ts` — never from a hardcoded
+`resolveHexGrant` and the seed-generated ring definitions — never from a hardcoded
 item list:
 
 - **Entering ring 1** — hull `hull-1` and a **randomly drawn ring-1 starter

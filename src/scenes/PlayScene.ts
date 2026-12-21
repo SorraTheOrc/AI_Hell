@@ -201,8 +201,7 @@ import {
 import type { SortieResultRecord } from '../core/hangarWar/sortieResult';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { HEX_MAP_SCENE_KEY } from './HexMapScene';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
-import { resolveRingDefinitions } from '../core/hangarWar/hexRing';
+import { findRingDefinition } from '../core/hangarWar/hexRing';
 import {
   createDefaultPayload,
   loadHangarWarPayload,
@@ -1375,11 +1374,11 @@ export class PlayScene extends CombatScene<
         ? Math.trunc(deploymentPayload.ring.ringIndex)
         : 1;
     const deploymentDefinition = this.hangarWarDeployment?.hexId
-      ? resolveRingDefinitions(
+      ? findRingDefinition(
           deploymentPayload?.seed ?? 0,
           deploymentRing,
-          HEX_RING_DEFINITIONS,
-        ).find((entry) => entry.id === this.hangarWarDeployment!.hexId)
+          this.hangarWarDeployment.hexId,
+        )
       : undefined;
     this.hexBossProfile = this.hangarWarDeployment?.hexId
       ? buildHexBossProfile(
@@ -4620,7 +4619,6 @@ export class PlayScene extends CombatScene<
               this.player.getPowerUpLevelStore().snapshotConsumablePools(),
           }
         : undefined,
-      definitions: HEX_RING_DEFINITIONS,
       banked: this.salvageBank ?? bankedSalvageFromHangar(payload.hangar),
     });
     this.lastCapture = result;

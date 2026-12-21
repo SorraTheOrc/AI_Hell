@@ -52,7 +52,7 @@ import {
 import { buildHexMapModel, pickAttractHex } from '../core/hangarWar/hexIntel';
 import { runSalvageFromRun } from '../core/hangarWar/salvageBanking';
 import type { HangarWarPayload } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from '../core/hangarWar/__fixtures__/generatedRings';
 import { HANGAR_WAR_TRAVERSAL_DWELL_MS } from '../ai/hangarWarTraversal';
 import {
   injectMiniBossCampaign,
@@ -97,7 +97,7 @@ const STEP_FRAMES = 180;
 
 /** A war with an unheld ring 1 and salvage for exactly one cheap unlock. */
 function demoPayload(): HangarWarPayload {
-  const ring = createRingState(1, HEX_RING_DEFINITIONS);
+  const ring = createRingState(1, GENERATED_RING_DEFINITIONS);
   return {
     version: 1,
     seed: 0x5eed_1234,

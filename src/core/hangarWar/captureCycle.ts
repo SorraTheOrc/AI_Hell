@@ -148,7 +148,7 @@ import { resolveGrantAlias } from './grantAliases';
 /**
  * A hex's authored weapon/upgrade grant resolved to a hangar entry.
  *
- * The authored ids in `src/data/hexRingDefinitions.ts` are the design's
+ * The generated ring ids (`ringDefinitionsFor`) are the design's
  * vocabulary; this record is the single translation into the hangar's owned
  * sets, so the capture cycle (and the hex boss's demonstration colour) never
  * each invent their own mapping.

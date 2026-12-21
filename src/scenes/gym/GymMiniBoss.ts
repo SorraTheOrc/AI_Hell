@@ -67,7 +67,7 @@ import {
   type HexMatchupVerdict,
 } from '../../core/hangarWar/hexMatchup';
 import { WEAPON_CATALOGUE } from '../../utils/weapons';
-import { findHexRingDefinition } from '../../data/hexRingDefinitions';
+import { findRingDefinition } from '../../core/hangarWar/hexRing';
 import type { BossBullet } from '../../entities/Boss';
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import type { EnemyEntity } from '../../entities/enemyFactory';
@@ -146,7 +146,18 @@ export const MINI_BOSS_GYM_REWARD_SEED = 0x5eed_beef;
  */
 export const MINI_BOSS_GYM_HEX_ID = 'hex-r1-6';
 
-const GYM_HEX_DEFINITION = findHexRingDefinition(MINI_BOSS_GYM_HEX_ID);
+/**
+ * Pinned content seed for the gym's HEX sample. Seed 105 generates ring 1's
+ * weapon hex at `hex-r1-6` granting `wave_laser` with no personality, preserving
+ * the demonstrated Wave Laser encounter from the seed-aware generator.
+ */
+export const MINI_BOSS_GYM_HEX_SEED = 105;
+
+const GYM_HEX_DEFINITION = findRingDefinition(
+  MINI_BOSS_GYM_HEX_SEED,
+  1,
+  MINI_BOSS_GYM_HEX_ID,
+);
 
 /** The sample hex's aggression (the authored value, or 0 if it were missing). */
 export const MINI_BOSS_GYM_HEX_AGGRESSION =

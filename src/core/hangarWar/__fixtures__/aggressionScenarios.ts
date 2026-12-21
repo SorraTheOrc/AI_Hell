@@ -2,8 +2,8 @@
  * Ring aggression scenario fixtures and the shared multi-tick driver
  * (AH-0MWBBU8LA002OX1Y, part of **HexMap aggression increases too quickly**).
  *
- * The scenarios are **derived from the authored ring data**
- * (`src/data/hexRingDefinitions.ts`) rather than hand-copied numbers, so a
+ * The scenarios are **derived from the seed-aware ring generator**
+ * (`ringDefinitionsFor`) rather than hand-copied numbers, so a
  * fixture can never drift from the ring the game builds. Ring sizes 6, 12 and
  * 18 are supported: rings 1 and 2 come from the authored definitions, and the
  * 18-hex ring is synthesised from the shared ring geometry so the rule is

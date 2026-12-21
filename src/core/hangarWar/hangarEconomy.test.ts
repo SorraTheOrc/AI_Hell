@@ -86,7 +86,7 @@ import {
   EVOLUTION_MIN_HALF_LEVEL,
   WEAPON_PAIRINGS,
 } from '../../utils/weaponEvolutions';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import {
   authoredRingBaseMass,
   DEFAULT_FRONTIER_TUNING,
@@ -193,13 +193,13 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     expect(modifierSkill).toBeDefined();
     expect(modifierSkill!.bonus).toBeGreaterThan(0);
 
-    // Both are trained against a boss that is actually authored on a hex, so a
-    // skill can never be dead data.
-    const authoredBosses = new Set<string>(
-      HEX_RING_DEFINITIONS.map((hex) => hex.boss as string),
-    );
-    expect(authoredBosses.has(hullSkill!.bossType)).toBe(true);
-    expect(authoredBosses.has(modifierSkill!.bossType)).toBe(true);
+    // Both carry a well-formed boss identity (the procedural generator draws
+    // boss names from its own pool, so there is no fixed authored boss table to
+    // pin membership against any more).
+    for (const skill of [hullSkill!, modifierSkill!]) {
+      expect(skill.bossType).toMatch(/^[a-z0-9-]+$/);
+      expect(skill.bossType.length).toBeGreaterThan(0);
+    }
 
     // Unique skill ids, so a hull and a modifier granting the same training
     // would collapse to one entry rather than silently double-stacking.
@@ -804,7 +804,7 @@ describe('resolvePlayerStrength — the player-strength vocabulary', () => {
       DEFENDER_UPGRADE_WEIGHTS.systems;
     expect(strengthMove).toBe(expectedStrengthMove);
 
-    const ring2 = createRingState(2, HEX_RING_DEFINITIONS);
+    const ring2 = createRingState(2, GENERATED_RING_DEFINITIONS);
     const plainBudget = ringAggressionBudget(plainStrength, ring2);
     const trainedBudget = ringAggressionBudget(trainedStrength, ring2);
     const gainPerStrengthPoint = DEFAULT_FRONTIER_TUNING.gainPerStrengthPoint;

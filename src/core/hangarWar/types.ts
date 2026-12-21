@@ -378,7 +378,7 @@ export interface HangarState {
  * bot (`HexDefender.skills`) and enters the pure resolver as one more number
  * (a flat bonus) keyed by an attacker type. `bossType` is the authored boss
  * identity of the attacking neighbour hex
- * (`src/data/hexRingDefinitions.ts`), so no new enemy taxonomy is authored.
+ * (the seed-aware `ringDefinitionsFor` generator), so no new enemy taxonomy is authored.
  */
 export interface DefenceSkill {
   /** Stable skill id (also the dedupe key when hull and modifier agree). */

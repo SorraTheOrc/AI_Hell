@@ -43,7 +43,7 @@ import {
   type HangarCatalogueDiagnostic,
   type HangarCatalogueValidation,
 } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import { WEAPON_CATALOGUE } from '../../utils/weapons';
 import {
   STARTING_WEAPON_STRENGTH_WEIGHT,
@@ -109,7 +109,12 @@ describe('hex-grant referential-integrity guard (AC5)', () => {
       ...HANGAR_EXCLUDED_WEAPON_IDS,
       ...HEX_GRANTED_WEAPON_IDS,
     ]);
-    const result = validateHangarCatalogue({ entries: preDerivation });
+    const result = validateHangarCatalogue({
+      entries: preDerivation,
+      // The retired authored table granted `rapid` twice; inject the list the
+      // guard used to read so the fail-closed witness stays exercised.
+      hexGrants: ['rapid', 'arc', 'broadside', 'dual', 'nova', 'rapid'],
+    });
 
     expect(result.ok).toBe(false);
     const named = new Set(hexGrantErrorIds(result));
@@ -141,7 +146,7 @@ describe('hex-grant referential-integrity guard (AC5)', () => {
     // Every authored grant is covered by the guard: the ring data grants no id
     // outside the catalogue (the documented allowlist is now empty).
     const authoredGrants = new Set<string>(
-      HEX_RING_DEFINITIONS.map((definition) => String(definition.grants)),
+      GENERATED_RING_DEFINITIONS.map((definition) => String(definition.grants)),
     );
     for (const grant of authoredGrants) {
       // The guard resolves an authored spelling through the one alias table
@@ -167,7 +172,7 @@ describe('hex-grant referential-integrity guard (AC5)', () => {
 
     // The three ids are genuinely authored by ring-2 hexes, and each is now a
     // named, grant-only hull-training catalogue modifier.
-    const authored: string[] = HEX_RING_DEFINITIONS.map((definition) =>
+    const authored: string[] = GENERATED_RING_DEFINITIONS.map((definition) =>
       String(definition.grants),
     );
     for (const id of HULL_TRAINING_MODIFIER_GRANTS) {
@@ -247,7 +252,7 @@ describe('making the reward usable changes no balance (AC6)', () => {
     const plainStrength = resolvePlayerStrength(plain.hangar);
     expect(resolvePlayerStrength(armed.hangar)).toBe(plainStrength);
 
-    const ring = createRingState(2, HEX_RING_DEFINITIONS);
+    const ring = createRingState(2, GENERATED_RING_DEFINITIONS);
     expect(
       ringAggressionBudget(
         resolvePlayerStrength(armed.hangar),

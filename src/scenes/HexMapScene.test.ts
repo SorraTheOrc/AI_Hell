@@ -78,7 +78,8 @@ import {
   HANGAR_WAR_STORAGE_KEY,
   loadHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
-import { createRingState } from '../core/hangarWar/hexRing';
+import { areNeighbours, createRingState } from '../core/hangarWar/hexRing';
+import { hexAggressionLevel } from '../core/hangarWar/hexDifficulty';
 import {
   CONTROLS_HEADING,
   HELD_TILE_MARKER,
@@ -109,7 +110,11 @@ import type {
   HangarWarStorage,
 } from '../core/hangarWar/types';
 import type { SortieResultRecord } from '../core/hangarWar/sortieResult';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import {
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+  findGeneratedRingDefinition,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import { buildLevelUpOption } from '../powerups/choice';
 import {
   buildWheelWedges,
@@ -147,8 +152,8 @@ import { PlayScene } from './PlayScene';
 /** A payload whose ring is the generated state of `ringIndex`. */
 function ringPayload(ringIndex: 1 | 2): HangarWarPayload {
   return {
-    ...createDefaultPayload(11),
-    ring: createRingState(ringIndex, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(ringIndex, GENERATED_RING_DEFINITIONS),
   };
 }
 
@@ -485,22 +490,25 @@ describe('HexMapScene', () => {
     expect(panel).toContain(`GRANT: ${panelHex.grants}`);
     expect(panel).toContain(`AGGRESSION: ${panelHex.aggression}`);
 
-    // A concrete authored hex: ring 1's easiest (the default focus), its boss
-    // and its grant all reachable through the panel. Two hexes author
-    // aggression 1 since AH-0MWW28ET2002PNI8 (`hex-r1-1`, `hex-r1-2`) and the
-    // shared sorted-id tie-break makes `hex-r1-1` the default focus.
+    // A concrete generated hex: ring 1's easiest (the default focus), its
+    // boss and its grant all reachable through the panel.
+    const weakestDefinition = [...GENERATED_RING_DEFINITIONS]
+      .filter((definition) => definition.ringIndex === 1)
+      .sort(
+        (a, b) => a.baseAggression - b.baseAggression || (a.id < b.id ? -1 : 1),
+      )[0];
     const easiest = scene
       .getRows()
-      .find((row) => row.key === 'hex:hex-r1-1')!;
-    expect(easiest.label).toBe(`AGG 1 ${UNHELD_TILE_MARKER}\n(1,0)`);
-    expect(panel).toContain('the-dawnbreaker');
-    expect(panel).toContain('WEAKNESSES: rapid');
-    expect(panel).toContain('GRANT: hull-2');
-    // The other aggression-1 hex keeps its authored badge too.
-    const otherEasiest = scene
-      .getRows()
-      .find((row) => row.key === 'hex:hex-r1-2')!;
-    expect(otherEasiest.label).toBe(`AGG 1 ${UNHELD_TILE_MARKER}\n(1,-1)`);
+      .find((row) => row.key === `hex:${weakestDefinition.id}`)!;
+    expect(easiest.label.split('\n').slice(0, 2)).toEqual([
+      `AGG ${weakestDefinition.baseAggression} ${UNHELD_TILE_MARKER}`,
+      `(${weakestDefinition.q},${weakestDefinition.r})`,
+    ]);
+    expect(panel).toContain(weakestDefinition.boss);
+    expect(panel).toContain(
+      `WEAKNESSES: ${weakestDefinition.weaknesses.join(', ')}`,
+    );
+    expect(panel).toContain(`GRANT: ${weakestDefinition.grants}`);
   });
 
   it(
@@ -539,10 +547,14 @@ describe('HexMapScene', () => {
   it(
     'reveals ring-2 neighbours progressively once a ring-1 neighbour is held',
     async () => {
-      // Hold ring-1 hex-r1-2 (1,-1); its ring-2 neighbours hex-r2-8,
-      // hex-r2-10 and hex-r2-11 become displayed and deployable while the
-      // other nine ring-2 hexes stay hidden (ring-2 content is not removed).
-      const ring1 = createRingState(1, HEX_RING_DEFINITIONS);
+      // Hold ring-1 hex-r1-2; its generated ring-2 neighbours become displayed
+      // and deployable while the other nine ring-2 hexes stay hidden.
+      const heldDefinition = findGeneratedRingDefinition('hex-r1-2')!;
+      const neighbourIds = GENERATED_RING_DEFINITIONS.filter(
+        (definition) =>
+          definition.ringIndex === 2 && areNeighbours(definition, heldDefinition),
+      ).map((definition) => definition.id);
+      const ring1 = createRingState(1, GENERATED_RING_DEFINITIONS);
       const held = ring1.hexes.find((hex) => hex.id === 'hex-r1-2')!;
       const payload: HangarWarPayload = {
         ...ringPayload(2),
@@ -571,18 +583,17 @@ describe('HexMapScene', () => {
       // Exactly the held ring-1 hex and its revealed ring-2 neighbours are
       // drawn; a hidden ring-2 hex has no tile and no focusable row.
       expect(new Set(hexRows.map((row) => row.key))).toEqual(
-        new Set([
-          'hex:hex-r1-2',
-          'hex:hex-r2-8',
-          'hex:hex-r2-10',
-          'hex:hex-r2-11',
-        ]),
+        new Set(['hex:hex-r1-2', ...neighbourIds.map((id) => `hex:${id}`)]),
       );
       expect(model.hexes).toHaveLength(13);
       expect(model.ringLine).toBe('RING 2 — 1/13 HEXES HELD');
       const hidden = model.hexes.filter((hex) => !hex.displayed);
       expect(hidden).toHaveLength(9);
-      expect(hidden.map((hex) => hex.id)).toContain('hex-r2-12');
+      const hiddenDefinition = GENERATED_RING_DEFINITIONS.find(
+        (definition) =>
+          definition.ringIndex === 2 && !neighbourIds.includes(definition.id),
+      )!;
+      expect(hidden.map((hex) => hex.id)).toContain(hiddenDefinition.id);
 
       // Owned-hex selection: the held ring-1 hex is selectable (focusable).
       expect(scene.focusRow('hex:hex-r1-2')).toBe(true);
@@ -618,10 +629,13 @@ describe('HexMapScene', () => {
     const play = booted!.game.scene.getScene('PlayScene') as PlayScene;
     expect(play.isHangarWarRun()).toBe(true);
     const deployment = play.getHangarWarDeployment()!;
+    const weakestDefinition = findGeneratedRingDefinition(weakest)!;
     expect(deployment.hexId).toBe(weakest);
-    // Ring 1's weakest hex is aggression 1 → campaign level 2.
-    expect(deployment.aggression).toBe(1);
-    expect(deployment.startLevel).toBe(2);
+    // The deployment's aggression and level come from the generated target.
+    expect(deployment.aggression).toBe(weakestDefinition.baseAggression);
+    expect(deployment.startLevel).toBe(
+      hexAggressionLevel(weakestDefinition.baseAggression),
+    );
   });
 
   it('opens the config screen from a pointer click on a hex tile', async () => {
@@ -699,7 +713,7 @@ describe('HexMapScene', () => {
       const panel = scene.getPanelText();
       expect(panel).toContain('hex-r1-1');
       expect(panel).toContain('HELD');
-      expect(panel).toContain('the-dawnbreaker');
+      expect(panel).toContain(findGeneratedRingDefinition('hex-r1-1')!.boss);
 
       // Activating an owned hex never deploys. Now that a held defender can be
       // strengthened (AH-0MWH48IEG00929GQ), it opens the bot-upgrade screen.
@@ -754,7 +768,7 @@ describe('HexMapScene', () => {
 
     expect(scene.getPayload()).toEqual(before);
     expect(scene.getModel()).toEqual(
-      buildHexMapModel(payload, { definitions: HEX_RING_DEFINITIONS }),
+      buildHexMapModel(payload, { definitions: GENERATED_RING_DEFINITIONS }),
     );
     scene.getPayload().ring.hexes[0].held = true;
     expect(scene.getPayload().ring.hexes[0].held).toBe(false);
@@ -776,7 +790,10 @@ describe('HexMapScene', () => {
 
       // Non-colour discriminator: filled marker = held, hollow = unheld. The
       // aggression badge + marker lead the label; coordinates sit below.
-      expect(heldRow.label).toMatch(/^AGG \d+ ●\n\(1,-1\)$/);
+      expect(heldRow.label.split('\n').slice(0, 2)).toEqual([
+        expect.stringMatching(/^AGG \d+ ●$/),
+        `(${findGeneratedRingDefinition('hex-r1-2')!.q},${findGeneratedRingDefinition('hex-r1-2')!.r})`,
+      ]);
       expect(heldRow.label).toContain(HELD_TILE_MARKER);
       expect(heldRow.label).not.toContain(UNHELD_TILE_MARKER);
       expect(unheldRow.label).toContain(UNHELD_TILE_MARKER);
@@ -808,14 +825,20 @@ describe('HexMapScene', () => {
     'renders coordinates below the aggression badge at a smaller size',
     async () => {
       const scene = await bootMap({ payload: ringPayload(1), storage: null });
+      const definition = findGeneratedRingDefinition('hex-r1-2')!;
       const row = scene
         .getRows()
         .find((entry) => entry.key === 'hex:hex-r1-2')!;
 
       // The aggression badge + ownership marker lead the tile label (the
       // readable tile size)…
-      expect(row.label).toBe(`AGG 1 ${UNHELD_TILE_MARKER}\n(1,-1)`);
-      expect(row.text.text).toBe(`AGG 1 ${UNHELD_TILE_MARKER}`);
+      expect(row.label.split('\n').slice(0, 2)).toEqual([
+        `AGG ${definition.baseAggression} ${UNHELD_TILE_MARKER}`,
+        `(${definition.q},${definition.r})`,
+      ]);
+      expect(row.text.text).toBe(
+        `AGG ${definition.baseAggression} ${UNHELD_TILE_MARKER}`,
+      );
       expect(row.text.style.fontSize).toBe('14px');
 
       // …and the axial coordinates render below it on their own line in a
@@ -823,7 +846,7 @@ describe('HexMapScene', () => {
       const coords = scene.children.list.find(
         (child): child is Phaser.GameObjects.Text =>
           child instanceof Phaser.GameObjects.Text &&
-          child.text === '(1,-1)' &&
+          child.text.split('\n')[0] === `(${definition.q},${definition.r})` &&
           child !== row.text,
       );
       expect(
@@ -854,11 +877,14 @@ describe('HexMapScene', () => {
       expect(scene.getFocusedKey()).toBe('hex:hex-r1-2');
       expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
       const panel = scene.getPanelText();
+      const definition = findGeneratedRingDefinition('hex-r1-2')!;
       expect(panel).toContain('hex-r1-2');
       expect(panel).toContain('HELD');
-      expect(panel).toContain('shroud-merchant');
-      expect(panel).toContain('WEAKNESSES: waveLaser');
-      expect(panel).toContain('GRANT: extra-life');
+      expect(panel).toContain(definition.boss);
+      expect(panel).toContain(
+        `WEAKNESSES: ${definition.weaknesses.join(', ')}`,
+      );
+      expect(panel).toContain(`GRANT: ${definition.grants}`);
       expect(panel).toContain('DEFENDER: hull-1');
 
       // Activating an owned hex never deploys: it opens the bot-upgrade screen
@@ -1752,9 +1778,14 @@ describe('HexMapScene', () => {
         const text = screenText(dialog);
         expect(text).toContain('Defeat');
         expect(text).toContain('score 42');
-        // The authored `HEX_RING_DEFINITIONS` row for the target hex.
-        expect(text).toContain('Strong against: rapid');
-        expect(text).toContain('Weak against: dual');
+        // The generated definition row for the target hex.
+        const targetDefinition = findGeneratedRingDefinition('hex-r1-3')!;
+        expect(text).toContain(
+          `Strong against: ${targetDefinition.strengths.join(', ')}`,
+        );
+        expect(text).toContain(
+          `Weak against: ${targetDefinition.weaknesses.join(', ')}`,
+        );
         // The unclaimed grant and forfeited salvage rows are gone.
         expect(text).not.toContain('GRANT NOT CLAIMED');
         expect(text).not.toContain('SALVAGE FORFEITED');

@@ -76,8 +76,8 @@
  * erased. Guard (e) adds two more **one-way** runtime reads:
  * `data/hangarCatalogue → core/hangarWar/grantAliases` (the shared alias table,
  * which itself imports this module only as a type) and
- * `data/hangarCatalogue → data/hexRingDefinitions` (the authored grants, whose
- * own `core/hangarWar/hexRing` import is type-only), so neither closes a cycle.
+ * (the generated ring's grants are derived from the catalogue itself, so the
+ * guard needs no authored table and no cyclic import), so neither closes a cycle.
  * {@link validateHangarCatalogue} is `applyWeaponCatalogueGuards`'
  * counterpart: it runs at catalogue build time and fails loudly with an
  * actionable diagnostic rather than silently skipping an uncovered weapon or
@@ -88,7 +88,6 @@
 
 import type { DefenceSkill } from '../core/hangarWar/types';
 import { resolveGrantAlias } from '../core/hangarWar/grantAliases';
-import { HEX_RING_DEFINITIONS } from './hexRingDefinitions';
 import type { PowerUpId } from '../powerups/types';
 import { WEAPON_CATALOGUE } from '../utils/weapons';
 import type { WeaponDefinition, WeaponId } from '../utils/weapons';
@@ -963,9 +962,9 @@ export interface HangarCatalogueGuardInput {
    */
   readonly pairings?: readonly WeaponPairing[];
   /**
-   * Authored hex grant ids to check, **replacing** the shipped list. Defaults
-   * to every `HEX_RING_DEFINITIONS` `grants` value, so a fixture can inject a
-   * drifting grant and prove guard (e) rejects it.
+   * Hex grant ids to check (fixtures/tests). Generated ring grants are derived
+   * from the catalogue itself, so the default list is empty; a fixture injects
+   * a drifting grant to prove guard (e) rejects it.
    */
   readonly hexGrants?: readonly string[];
 }
@@ -1002,8 +1001,8 @@ function hangarDiagnostic(
  *   than silently promoting nothing;
  * - **(d) weapon id resolves** — every weapon entry's `weaponId` is a shipped
  *   runtime weapon;
- * - **(e) authored hex grants resolve** — every `HEX_RING_DEFINITIONS`
- *   `grants` id resolves to a catalogue entry (through the shared
+ * - **(e) hex grants resolve** — every injected/generated `grants` id
+ *   resolves to a catalogue entry (through the shared
  *   {@link resolveGrantAlias} table or directly), or is on the documented
  *   {@link HEX_GRANT_EFFECT_FREE_ALLOWLIST}. This is the referential-integrity
  *   guard that was missing: without it a hex could award an id the catalogue
@@ -1133,9 +1132,7 @@ export function validateHangarCatalogue(
   // grant fails closed). The authored id may be an alias
   // (`waveLaser` → `wave_laser`) or a catalogue id; either way the player must
   // end up owning an entry the hangar can show, equip and deploy.
-  const hexGrants =
-    input.hexGrants ??
-    HEX_RING_DEFINITIONS.map((definition) => definition.grants);
+  const hexGrants = input.hexGrants ?? [];
   const allowlistedGrants = new Set(HEX_GRANT_EFFECT_FREE_ALLOWLIST);
   const entryIds = new Set(entries.map((entry) => entry.id));
   for (const authored of hexGrants) {

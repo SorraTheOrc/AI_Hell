@@ -35,7 +35,9 @@ import type {
   HangarWarPayload,
   HangarWarStorage,
 } from '../../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import { HANGAR_SCENE_KEY, HangarScene } from '../HangarScene';
 
 /** Deep, detached copy of a payload. */
@@ -90,10 +92,10 @@ function buildPrice(id: string): number {
  * power-up and modifier each own a spare.
  */
 function equipPayload(): HangarWarPayload {
-  const payload = createDefaultPayload(7);
+  const payload = createDefaultPayload(GENERATED_RINGS_SEED);
   // A full ring: boot must not materialise (and so must not write) before the
   // first player action.
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
   const hangar = payload.hangar;
   hangar.bankedMinerals = 1_000;
   hangar.bankedCores = 10;

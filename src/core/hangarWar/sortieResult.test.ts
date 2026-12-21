@@ -57,7 +57,7 @@
  * forfeited.
  *
  * **No re-derivation.** Every figure is read from the carried record (or, for
- * the defeat intel, from the authored `HEX_RING_DEFINITIONS` row the record's
+ * the defeat intel, from the authored `GENERATED_RING_DEFINITIONS` row the record's
  * `hexId` names). The builder never computes a reward or a weakness itself.
  *
  * @module core/hangarWar/sortieResult.test
@@ -66,7 +66,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HANGAR_CATALOGUE, type HullDefinition } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import type { HexRingDefinition } from './hexRing';
 
 /** A banked/paid salvage amount (structurally `SalvageAmounts`). */
@@ -317,7 +317,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
 
   it('shows the target hex boss intel and no unclaimed grant or forfeited salvage', async () => {
     const { buildSortieResultView } = await sortieResult();
-    const view = buildSortieResultView(losingRecord());
+    const view = buildSortieResultView(losingRecord(), GENERATED_RING_DEFINITIONS);
 
     expect(view.title).toBe('Sortie results');
     expect(view.outcome).toBe('DEFEAT');
@@ -325,9 +325,16 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
     expect(view.rows[0].key).toBe('outcome');
     expect(view.rows[0].text).toBe('Defeat · score 42');
     expect(rowKeys(view)).toEqual(['outcome', 'strengths', 'weaknesses']);
-    // The authored `HEX_RING_DEFINITIONS` row for `hex-r1-3`.
-    expect(rowText(view, 'strengths')).toBe('Strong against: rapid');
-    expect(rowText(view, 'weaknesses')).toBe('Weak against: dual');
+    // The authored `GENERATED_RING_DEFINITIONS` row for `hex-r1-3`.
+    const targetDefinition = GENERATED_RING_DEFINITIONS.find(
+      (row) => row.id === 'hex-r1-3',
+    )!;
+    expect(rowText(view, 'strengths')).toBe(
+      `Strong against: ${targetDefinition.strengths.join(', ')}`,
+    );
+    expect(rowText(view, 'weaknesses')).toBe(
+      `Weak against: ${targetDefinition.weaknesses.join(', ')}`,
+    );
     // The removed claim/forfeit rows are gone, not merely reworded.
     expect(rowKeys(view)).not.toContain('grant-missed');
     expect(rowKeys(view)).not.toContain('forfeited');
@@ -337,6 +344,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
     const { buildSortieResultView } = await sortieResult();
     const view = buildSortieResultView(
       losingRecord({ forfeited: { minerals: 0, cores: 0 } }),
+      GENERATED_RING_DEFINITIONS,
     );
 
     expect(rowKeys(view)).toEqual(['outcome', 'strengths', 'weaknesses']);
@@ -346,6 +354,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
     const { buildSortieResultView } = await sortieResult();
     const view = buildSortieResultView(
       losingRecord({ hexId: 'hex-not-authored' }),
+      GENERATED_RING_DEFINITIONS,
     );
 
     expect(view.outcome).toBe('DEFEAT');
@@ -355,7 +364,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
 
   it('copies every authored strength and weakness, in order', async () => {
     const { buildSortieResultView } = await sortieResult();
-    const authored = HEX_RING_DEFINITIONS.find((row) => row.id === 'hex-r1-3')!;
+    const authored = GENERATED_RING_DEFINITIONS.find((row) => row.id === 'hex-r1-3')!;
     const view = buildSortieResultView(losingRecord(), [
       {
         ...authored,
@@ -371,7 +380,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
   it('invents no intel for an authored hex with no strengths or weaknesses', async () => {
     // A defenceless hex is authored, not unknown: still no row is fabricated.
     const { buildSortieResultView } = await sortieResult();
-    const authored = HEX_RING_DEFINITIONS.find((row) => row.id === 'hex-r1-3')!;
+    const authored = GENERATED_RING_DEFINITIONS.find((row) => row.id === 'hex-r1-3')!;
     const view = buildSortieResultView(losingRecord(), [
       { ...authored, strengths: [], weaknesses: [], grants: '' },
     ]);
@@ -381,7 +390,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
 
   it('reads the target hex from the injected definitions, never a hard-coded table', async () => {
     const { buildSortieResultView } = await sortieResult();
-    const authored = HEX_RING_DEFINITIONS.find((row) => row.id === 'hex-r1-3')!;
+    const authored = GENERATED_RING_DEFINITIONS.find((row) => row.id === 'hex-r1-3')!;
     const view = buildSortieResultView(losingRecord(), [
       {
         ...authored,
@@ -505,7 +514,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
   it('never mutates its inputs — a frozen record and table render normally', async () => {
     const { buildSortieResultView } = await sortieResult();
     const record = deepFreeze(winningRecord());
-    const definitions = deepFreeze([...HEX_RING_DEFINITIONS]);
+    const definitions = deepFreeze([...GENERATED_RING_DEFINITIONS]);
 
     // Strict mode throws on a write to a frozen object, so this also proves
     // the builder assigns nothing back to its arguments.
@@ -526,7 +535,7 @@ describe('sortie results view (test-first contract, AH-0MWMGPPIR009DOKR)', () =>
   it('renders a frozen defeat record and table without mutating them', async () => {
     const { buildSortieResultView } = await sortieResult();
     const record = deepFreeze(losingRecord());
-    const definitions = deepFreeze([...HEX_RING_DEFINITIONS]);
+    const definitions = deepFreeze([...GENERATED_RING_DEFINITIONS]);
 
     const view = buildSortieResultView(record, definitions);
 

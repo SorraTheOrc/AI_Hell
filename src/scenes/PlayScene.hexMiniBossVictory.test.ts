@@ -45,7 +45,9 @@ import {
   saveHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import * as effectsModule from '../audio/effects';
 import * as endOfRunModule from '../vfx/endOfRunJuice';
 import { Boss } from '../entities/Boss';
@@ -76,7 +78,7 @@ import {
 } from './hangarWar/hangarDeployment';
 
 /** The hex every deployment targets (authored aggression 3 → level 4). */
-const TARGET_HEX = 'hex-r1-3';
+const TARGET_HEX = 'hex-r1-4';
 
 /** The shared hold-full/mini-boss choice overlay (`HexMapScene`'s own key). */
 const MINERAL_CHOICE_SCENE_KEY = 'MineralChoiceScene';
@@ -126,8 +128,8 @@ function miniBossCampaign(levelCount = MAX_LEVEL): LevelDefinition[] {
  */
 function warPayload(aggression?: number): HangarWarPayload {
   const payload: HangarWarPayload = {
-    ...createDefaultPayload(4242),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
   // This suite drives bare deployments and explicitly owns the weapon it wants
   // in each test (`ownAWeapon`), so clear the fresh war's auto-equipped drawn
@@ -339,7 +341,7 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
       expect(capture!.ok).toBe(true);
       expect(capture!.reason).toBeNull();
       // Rule 2: the hex's authored entry is granted only after the boss fell.
-      expect(capture!.grant?.grantId).toBe('rapid');
+      expect(capture!.grant?.grantId).toBe('spread');
       expect(capture!.defender).not.toBeNull();
       // A single hex of a six-hex ring is not secured.
       expect(capture!.ringSecured).toBe(false);
@@ -364,8 +366,8 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
       const hex = stored!.ring.hexes.find((state) => state.id === TARGET_HEX)!;
       expect(hex.held).toBe(true);
       expect(hex.bossDefeated).toBe(true);
-      expect(hex.grantedWeapon).toBe('rapid');
-      expect(stored!.hangar.unlockedWeapons).toContain('rapid');
+      expect(hex.grantedWeapon).toBe('spread');
+      expect(stored!.hangar.unlockedWeapons).toContain('spread');
       // The deployment hull is left behind as the defending bot, rated through
       // the single hangar-economy formula. The ship permanently owned the
       // spread cannon at victory (ownAWeapon above), so the run's
@@ -820,7 +822,9 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
     'banks one held-hex income amount on a winning sortie (no double-bank)',
     async () => {
       const payload = warPayload(3);
-      const heldHex = payload.ring.hexes.find((hex) => hex.id !== TARGET_HEX)!;
+      const heldHex = payload.ring.hexes.find(
+        (hex) => hex.id !== TARGET_HEX && hex.aggression > 0,
+      )!;
       heldHex.held = true;
       heldHex.bossDefeated = true;
       // A strong defender guarantees the pre-held hex survives this tick.
@@ -881,7 +885,9 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
       saveHangarWarPayload(warPayload());
 
       const payload = warPayload(3);
-      const heldHex = payload.ring.hexes.find((hex) => hex.id !== TARGET_HEX)!;
+      const heldHex = payload.ring.hexes.find(
+        (hex) => hex.id !== TARGET_HEX && hex.aggression > 0,
+      )!;
       heldHex.held = true;
       heldHex.bossDefeated = true;
       heldHex.defender = {

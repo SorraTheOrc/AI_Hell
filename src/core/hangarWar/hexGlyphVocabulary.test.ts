@@ -70,7 +70,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MATCHUP_IMPACT_STATE_CUES } from '../../audio/effects';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import {
   HEX_STRENGTHS_PANEL_TITLE,
   HEX_WEAKNESSES_PANEL_TITLE,
@@ -206,9 +206,9 @@ describe('matchup glyph vocabulary (AH-0MWL893J6006IFU9)', () => {
     'AC10 — every hex publishes the verdict and glyph each listed weapon will show in combat',
     () => {
       const glyphs = requireGlyphs();
-      expect(HEX_RING_DEFINITIONS.length).toBeGreaterThan(0);
+      expect(GENERATED_RING_DEFINITIONS.length).toBeGreaterThan(0);
 
-      for (const definition of HEX_RING_DEFINITIONS) {
+      for (const definition of GENERATED_RING_DEFINITIONS) {
         const intel = authoredIntel(definition);
         const rows = matchupsOf(intel);
         const lookup = buildAuthoredVerdictLookup(
@@ -250,7 +250,7 @@ describe('matchup glyph vocabulary (AH-0MWL893J6006IFU9)', () => {
     () => {
       const glyphs = requireGlyphs();
 
-      for (const definition of HEX_RING_DEFINITIONS) {
+      for (const definition of GENERATED_RING_DEFINITIONS) {
         const { label } = authoredIntel(definition);
         const strengthsLine = titledLine(
           label,

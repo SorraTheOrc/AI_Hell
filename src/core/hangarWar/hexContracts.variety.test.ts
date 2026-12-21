@@ -73,10 +73,19 @@ function hexState(payload: HangarWarPayload, hexId: string): VarietyHexState {
   return hex as VarietyHexState;
 }
 
-/** The authored sample's contracted hex (bonus `150` minerals and `1` core). */
-const CONTRACT_HEX_ID = 'hex-r3-6';
-/** An ordinary, uncontracted hex on the same ring. */
-const ORDINARY_HEX_ID = 'hex-r3-2';
+/** The generated sample's contracted hex and its authored payout. */
+const CONTRACT_DEFINITION = VARIETY_RING_DEFINITIONS.find(
+  (definition) => definition.contract !== undefined,
+)!;
+const CONTRACT_HEX_ID = CONTRACT_DEFINITION.id;
+const CONTRACT_BONUS = CONTRACT_DEFINITION.contract!;
+/** An ordinary, uncontracted, non-landmark hex on the same ring. */
+const ORDINARY_HEX_ID = VARIETY_RING_DEFINITIONS.find(
+  (definition) =>
+    definition.contract === undefined &&
+    definition.landmark === undefined &&
+    definition.isSpecialMission !== true,
+)!.id;
 
 describe('hex variety contracts — capture cycle (AC4, Q2 = a)', () => {
   it('banks the contract bonus through the existing banking rule', () => {
@@ -85,10 +94,10 @@ describe('hex variety contracts — capture cycle (AC4, Q2 = a)', () => {
 
     expect(result.ok).toBe(true);
     expect(result.payload.hangar.bankedMinerals).toBe(
-      payload.hangar.bankedMinerals + 150,
+      payload.hangar.bankedMinerals + CONTRACT_BONUS.bonusSalvage,
     );
     expect(result.payload.hangar.bankedCores).toBe(
-      payload.hangar.bankedCores + 1,
+      payload.hangar.bankedCores + CONTRACT_BONUS.bonusCores,
     );
   });
 
@@ -114,7 +123,7 @@ describe('hex variety contracts — capture cycle (AC4, Q2 = a)', () => {
     expect(twice.payload.hangar.bankedCores).toBe(once.payload.hangar.bankedCores);
     // ...and the first capture did pay it.
     expect(once.payload.hangar.bankedMinerals).toBe(
-      payload.hangar.bankedMinerals + 150,
+      payload.hangar.bankedMinerals + CONTRACT_BONUS.bonusSalvage,
     );
   });
 

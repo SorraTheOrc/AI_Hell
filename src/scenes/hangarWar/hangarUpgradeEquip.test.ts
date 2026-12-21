@@ -17,7 +17,9 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import { createRingState } from '../../core/hangarWar/hexRing';
 import {
   MAX_PERMANENT_LEVEL,
@@ -33,8 +35,8 @@ import { buildHangarScreenModel, upgradeHangarKind } from './hangarScreen';
 /** A funded ring-1 war with `planId`'s weapon plan owned but not fitted. */
 function unfittedWeaponWar(planId: string): HangarWarPayload {
   const payload: HangarWarPayload = {
-    ...createDefaultPayload(11),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
   payload.hangar.bankedMinerals = 1_000;
   payload.hangar.bankedCores = 10;

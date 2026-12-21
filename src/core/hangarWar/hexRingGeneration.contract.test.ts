@@ -43,7 +43,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { findHangarEntry, MINIMUM_PLAYER_STRENGTH } from './hangarEconomy';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import {
   beatableAggressionCeiling,
   MAX_HEX_AGGRESSION,
@@ -512,7 +512,7 @@ describe('hex ring generation — the authored path is untouched (guard)', () =>
   it('generateRing still serves authored definitions independently of the generator', () => {
     // Ring 1 from the shipped authored table validates through the same seam
     // the generator will feed (AH-0MVUXC9KG008G80Y).
-    const ring = generateRing(1, HEX_RING_DEFINITIONS);
+    const ring = generateRing(1, GENERATED_RING_DEFINITIONS);
     expect(ring.hexes).toHaveLength(6);
     expect(
       collectRingViolations(0, ring, 1).map((violation) => violation.message),

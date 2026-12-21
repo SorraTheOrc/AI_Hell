@@ -46,7 +46,9 @@ import {
   HANGAR_WEAK_MARKER,
   type HangarWeaponOption,
 } from './hangarScreen';
-import { findHexRingDefinition } from '../../data/hexRingDefinitions';
+import { findGeneratedRingDefinition,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 import {
   buildAuthoredVerdictLookup,
@@ -56,7 +58,7 @@ import {
 import * as hexMatchupModule from '../../core/hangarWar/hexMatchup';
 import { createRingState } from '../../core/hangarWar/hexRing';
 import { createDefaultPayload } from '../../core/hangarWar/hangarWarStore';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from '../../core/hangarWar/__fixtures__/generatedRings';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 
 const VERDICTS = ['effective', 'neutral', 'resisted'] as const;
@@ -97,21 +99,25 @@ function requireGlyphs(): Readonly<Record<Verdict, MatchupGlyph>> {
 
 /** A war whose fleet owns every hangar-catalogue weapon and a ring. */
 function ownedPayload(): HangarWarPayload {
-  const payload = createDefaultPayload(7);
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  const payload = createDefaultPayload(GENERATED_RINGS_SEED);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
   payload.hangar.unlockedWeapons = [
     'spread',
     'wave_laser',
     'ricochet',
     'cluster',
+    'rear_guard',
   ];
-  payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+  payload.hangar.activeLoadout = {
+    startingWeapons: ['spread', 'wave_laser', 'ricochet', 'cluster', 'rear_guard'],
+    modifiers: [],
+  };
   return payload;
 }
 
 /** The verdict the combat rule applies to `weaponId` on `hexId`. */
 function combatVerdict(weaponId: string, hexId: string): Verdict {
-  const definition = findHexRingDefinition(hexId);
+  const definition = findGeneratedRingDefinition(hexId);
   if (definition === undefined) {
     throw new Error(`No authored definition for ${hexId}`);
   }
@@ -174,23 +180,22 @@ describe('deployment-selector matchup glyphs (AH-0MWL893J6006IFU9)', () => {
     'AC10 — the same owned weapon flips glyph when the selected hex changes',
     () => {
       const glyphs = requireGlyphs();
-      // `spread` is a weakness of hex-r1-6 (effective) and a strength of
-      // hex-r1-2 (resisted): the glyph follows the selected hex, resolved by
-      // the one shared rule.
-      const onWeakness = weaponOptionsFor('hex-r1-6').find(
-        (option) => option.id === 'spread',
+      // `rear_guard` is a weakness of hex-r1-3 (effective), a strength of
+      // hex-r1-1 (resisted) and neutral on hex-r1-4: the glyph follows the
+      // selected hex, resolved by the one shared rule.
+      const onWeakness = weaponOptionsFor('hex-r1-3').find(
+        (option) => option.id === 'rear_guard',
       )!;
-      const onStrength = weaponOptionsFor('hex-r1-2').find(
-        (option) => option.id === 'spread',
+      const onStrength = weaponOptionsFor('hex-r1-1').find(
+        (option) => option.id === 'rear_guard',
       )!;
-      const onNeutral = weaponOptionsFor('hex-r1-1').find(
-        // hex-r1-1 authors cannon/dual strengths and a rapid weakness.
-        (option) => option.id === 'spread',
+      const onNeutral = weaponOptionsFor('hex-r1-4').find(
+        (option) => option.id === 'rear_guard',
       )!;
 
-      expect(combatVerdict('spread', 'hex-r1-6')).toBe('effective');
-      expect(combatVerdict('spread', 'hex-r1-2')).toBe('resisted');
-      expect(combatVerdict('spread', 'hex-r1-1')).toBe('neutral');
+      expect(combatVerdict('rear_guard', 'hex-r1-3')).toBe('effective');
+      expect(combatVerdict('rear_guard', 'hex-r1-1')).toBe('resisted');
+      expect(combatVerdict('rear_guard', 'hex-r1-4')).toBe('neutral');
 
       expect(onWeakness.matchupGlyph).toEqual(glyphs.effective);
       expect(onStrength.matchupGlyph).toEqual(glyphs.resisted);

@@ -30,6 +30,7 @@ import {
   MINI_BOSS_GYM_HEX_AGGRESSION,
   MINI_BOSS_GYM_HEX_ID,
   MINI_BOSS_GYM_HEX_PROFILE,
+  MINI_BOSS_GYM_HEX_SEED,
   MINI_BOSS_GYM_HP_PER_PHASE,
   MINI_BOSS_GYM_LEVEL,
   MINI_BOSS_GYM_NAME,
@@ -50,7 +51,7 @@ import {
   miniBossDesignForLevel,
 } from '../../waves/miniBossDesigns';
 import { BULLET_COLORS } from '../../utils/weapons';
-import { findHexRingDefinition } from '../../data/hexRingDefinitions';
+import { findGeneratedRingDefinition } from '../../core/hangarWar/__fixtures__/generatedRings';
 import { buildHexBossProfile } from '../../core/hangarWar/hexBoss';
 import { SUMMONER_REINFORCEMENTS } from '../core/hexPersonalityMechanics';
 
@@ -688,7 +689,7 @@ describe('GymMiniBoss — hex-profile (deployed) parity (AH-0MWCOW71U002ZF2O)', 
     });
 
   it('AC — the sample hex is authored data that demonstrates a weapon', () => {
-    const definition = findHexRingDefinition(MINI_BOSS_GYM_HEX_ID);
+    const definition = findGeneratedRingDefinition(MINI_BOSS_GYM_HEX_ID, MINI_BOSS_GYM_HEX_SEED);
     expect(definition).toBeDefined();
     // The sample's aggression is the authored hex's own value, so the shipped
     // difficulty mapping (level + hit-pool multiplier) is exercised for real.
@@ -789,7 +790,7 @@ describe('GymMiniBoss — hex-profile (deployed) parity (AH-0MWCOW71U002ZF2O)', 
 describe('GymMiniBoss — personality mechanics parity (AH-0MWEW50B10089D4W)', () => {
   /** The gym's authored sample hex with `personality` authored onto it. */
   const personalityDefinition = (personality: 'nebula' | 'summoner' | undefined) => ({
-    ...findHexRingDefinition(MINI_BOSS_GYM_HEX_ID)!,
+    ...findGeneratedRingDefinition(MINI_BOSS_GYM_HEX_ID, MINI_BOSS_GYM_HEX_SEED)!,
     ...(personality === undefined ? {} : { personality }),
   });
 

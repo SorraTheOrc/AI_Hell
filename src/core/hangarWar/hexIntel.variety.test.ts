@@ -17,7 +17,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildHexMapModel } from './hexIntel';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import {
   VARIETY_RING_DEFINITIONS,
   createSampleHexWarPayload,
@@ -45,13 +44,30 @@ function varietyIntel(id: string): VarietyIntel {
   return hex as VarietyIntel;
 }
 
-/** The authored variety sample's ids, read from the fixture definitions. */
-const NEBULA_HEX_ID = 'hex-r3-1';
-const SUMMONER_HEX_ID = 'hex-r3-5';
-const FORTRESS_HEX_ID = 'hex-r3-3';
-const CACHE_HEX_ID = 'hex-r3-4';
-/** The first authored contract on the sample ring (`bonusSalvage: 150`). */
-const CONTRACT_HEX_ID = 'hex-r3-6';
+/** The generated variety sample's ids, read from the fixture definitions. */
+function sampleId(
+  predicate: (definition: (typeof VARIETY_RING_DEFINITIONS)[number]) => boolean,
+): string {
+  const definition = VARIETY_RING_DEFINITIONS.find(predicate);
+  expect(definition).toBeDefined();
+  return definition!.id;
+}
+const NEBULA_HEX_ID = sampleId((d) => d.personality === 'nebula');
+const SUMMONER_HEX_ID = sampleId((d) => d.personality === 'summoner');
+const FORTRESS_HEX_ID = sampleId((d) => d.landmark === 'fortress');
+const CACHE_HEX_ID = sampleId((d) => d.landmark === 'cache');
+const CONTRACT_DEFINITION = VARIETY_RING_DEFINITIONS.find(
+  (d) => d.contract !== undefined,
+)!;
+const CONTRACT_HEX_ID = CONTRACT_DEFINITION.id;
+const ORDINARY_HEX_ID = sampleId(
+  (d) =>
+    d.personality === undefined &&
+    d.contract === undefined &&
+    d.landmark === undefined &&
+    d.isSpecialMission !== true &&
+    d.weaponHex !== true,
+);
 
 describe('hex variety intel — personality (AC2, Q1 = b)', () => {
   it('publishes a hex personality in the detail panel block', () => {
@@ -64,13 +80,8 @@ describe('hex variety intel — personality (AC2, Q1 = b)', () => {
   });
 
   it('fabricates no personality for a hex that authors none', () => {
-    // The sample ring's weapon hex authors no personality, and the shipped
-    // rings author none at all: absence stays absence.
-    expect(varietyIntel('hex-r3-18').personality ?? null).toBeNull();
-    const shipped = buildHexMapModel(createSampleHexWarPayload(1, 1), {
-      definitions: HEX_RING_DEFINITIONS,
-    });
-    expect((shipped.hexes[0] as VarietyIntel).personality ?? null).toBeNull();
+    // The generator may leave a hex with no personality: absence stays absence.
+    expect(varietyIntel(ORDINARY_HEX_ID).personality ?? null).toBeNull();
   });
 });
 
@@ -79,8 +90,10 @@ describe('hex variety intel — contract (AC2, Q2 = a)', () => {
     const contract = varietyIntel(CONTRACT_HEX_ID).contract;
     expect(contract).not.toBeNull();
     expect(contract!.objective).not.toBe('');
-    expect(contract!.bonusSalvage).toBe(150);
-    expect(contract!.bonusCores).toBe(1);
+    expect(contract!.bonusSalvage).toBe(
+      CONTRACT_DEFINITION.contract!.bonusSalvage,
+    );
+    expect(contract!.bonusCores).toBe(CONTRACT_DEFINITION.contract!.bonusCores);
     expect(varietyIntel(CONTRACT_HEX_ID).label).toContain(contract!.objective);
   });
 
@@ -89,7 +102,7 @@ describe('hex variety intel — contract (AC2, Q2 = a)', () => {
   });
 
   it('fabricates no contract for a hex that authors none', () => {
-    expect(varietyIntel('hex-r3-2').contract ?? null).toBeNull();
+    expect(varietyIntel(ORDINARY_HEX_ID).contract ?? null).toBeNull();
   });
 });
 
@@ -107,7 +120,7 @@ describe('hex variety intel — landmarks (AC2, Q3 = a)', () => {
   });
 
   it('fabricates no landmark for an ordinary hex', () => {
-    expect(varietyIntel('hex-r3-2').landmark ?? null).toBeNull();
+    expect(varietyIntel(ORDINARY_HEX_ID).landmark ?? null).toBeNull();
   });
 });
 

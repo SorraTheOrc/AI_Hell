@@ -3767,7 +3767,7 @@ same single-overlay contract as `MineralChoiceScene`), with one confirm input
   bonus — and draws **no** line for a reward that was not paid (never a zero
   row).
 - **On a defeat** it states the outcome and score and the target hex's authored
-  **strengths** and **weaknesses** (from `HEX_RING_DEFINITIONS`). It does not
+  **strengths** and **weaknesses** (from the seed-generated `HexRingDefinition`s). It does not
   list the grant the player did not claim or the unbanked salvage that was
   forfeited; those rows were removed so the screen does not dwell on the loss.
 - **All dialog copy is sentence case** (AH-0MWW5FW4Y009GNBN): the title is
@@ -4032,22 +4032,22 @@ run, and is carried into the next deployment.
 Ring *n* holds **6 × n** hexes around the hangar at axial `(0, 0)`, and a hex's
 ring membership is its cube distance from the hangar. The **shape** is
 computed (`ringCoordinates` walks the ring clockwise from the eastern corner);
-the **content** is authored data in `src/data/hexRingDefinitions.ts`, mirrored
-by the `src/data/hex-ring-1.csv` and `src/data/hex-ring-2.csv` seeds (a parity
-test fails if the two drift).
+the **content** is generated procedurally from the war seed by the seeded
+generator (`ringDefinitionsFor` / `generateSeededRing` in
+`src/core/hangarWar/hexRing.ts`). The authored ring table and the CSV ring
+seeds are retired: rings 1 and 2 generate from the seed like every other ring,
+so there is one content source and nothing can drift from it.
 
 - **Ring 1** is **6 hexes** at base aggression `1`–`6`.
-- **Ring 2** is **12 hexes** at base aggression `2`–`8`, generated from the same
-definitions — so ring 2 is playable in this build (producer decision 2026-10-30,
-Q3 = a). Rings beyond the authored table are **generated on demand from the war
-seed** for any ring index (AH-0MWLE7628003D0V5): opening ring 3, ring 4 and
-beyond never waits for authored data — the authored table is an override for
-the rings it covers, not a progression ceiling.
+- **Ring 2** is **12 hexes** at base aggression `2`–`8`, generated from the
+same seed-aware source — so ring 2 is playable in this build (producer
+decision 2026-10-30, Q3 = a). Rings beyond ring 2 are **generated on demand
+from the war seed** for any ring index (AH-0MWLE7628003D0V5): opening ring 3,
+ring 4 and beyond never waits for content — there is no authored progression
+ceiling.
 - **Exactly one hex per ring is the weapon hex**, it grants the ring's new
-weapon, and it is strictly the ring's **hardest** hex (ring 1: `hex-r1-6`,
-aggression `6`, `maw-of-ashes` granting the Wave Laser; ring 2: `hex-r2-12`,
-aggression `8`, `the-worldbreaker`). The other hexes grant upgrades or strength,
-which is what makes the rush/grind choice real.
+weapon, and it is strictly the ring's **hardest** hex; the other hexes grant
+upgrades or strength, which is what makes the rush/grind choice real.
 
 Authored data is validated loudly rather than repaired: a missing hex, a
 coordinate on the wrong ring, a duplicate coordinate or id, zero or two weapon
@@ -4158,16 +4158,15 @@ extra hit points** instead of another currency drop. It delivers the design
 intent of §8's *Post-MVP mitigation backlog*, and it adds no second run
 implementation.
 
-- **Authored, not scripted (producer answer Q1 = a).** The special mission is
-  **authored ring data**: `isSpecialMission` on `HexRingDefinition`
-  (`src/data/hexRingDefinitions.ts`, mirrored in the `hex-ring-*.csv` seeds).
-  Each ring authors exactly one — ring 1's is `hex-r1-5`,
-  *the-hollow-judge*, and ring 2's is `hex-r2-3`, *the-void-marshall*. Its
-  deployment is the ordinary one-level capture above (deploy → beat the
-  wave-5 mini-boss → bank → grant → leave a bot); the *special* part is only
-  the reward. The ring validator rejects a special mission whose grant is not
-  a hull catalogue entry (`HexRingDefinitionError`), so malformed authored data
-  fails loudly rather than silently becoming an ordinary hex.
+- **Generated, not scripted (producer answer Q1 = a).** The special mission is
+  **ring content**: `isSpecialMission` on `HexRingDefinition`, generated once
+  per ring from the war seed by the seeded generator. Each ring generates
+  exactly one special-mission hex. Its deployment is the ordinary one-level
+  capture above (deploy → beat the wave-5 mini-boss → bank → grant → leave a
+  bot); the *special* part is only the reward. The ring validator rejects a
+  special mission whose grant is not a hull catalogue entry
+  (`HexRingDefinitionError`), so malformed content fails loudly rather than
+  silently becoming an ordinary hex.
 - **The reward is a real ship (producer answer Q2 = a).** The granted hull is
   `hull-3` **Juggernaut Hull** (§8.1's catalogue): **5 starting lives** (two more
   than the Scrap Hull, one more than the Bulwark), defence `15`, speed ×0.8 — a
@@ -4177,19 +4176,19 @@ implementation.
   `ai_hell_hangar_war` payload (field-presence migration; no new storage key).
   Upgrade bays remain out of scope (AH-0MWEUSVJ1007EXJY).
 - **Ring 1's own special (AH-0MWJ51KUS005WQK6).** The opening ring now offers a
-  special mission from its first frontier: `hex-r1-5` (*the-hollow-judge*)
-  converts its `core-bank` grant to `hull-4` **Vanguard Hull** — **4 starting
-  lives**, `baseDefence` **3**, speed ×0.9. That is a real survivability step
+  special mission from its first frontier: the ring-1 special mission grants
+  `hull-4` **Vanguard Hull** — **4 starting lives**, `baseDefence` **3**,
+  speed ×0.9. That is a real survivability step
   over the starter Scrap Hull (3 lives / DEF 2) while staying clearly below the
-  Bulwark (4 lives / DEF 4), so the Bulwark keeps its value as both the free
-  `hex-r1-1` grant and the ring-1 purchase. The hull is **grant-only** (producer
+  Bulwark (4 lives / DEF 4), so the Bulwark keeps its value as the ring-1
+  purchase. The hull is **grant-only** (producer
   answer Q3 = b): a catalogue entry so `isHullGrant` / `resolveHexGrant` accept
   the authored grant, with a ring gate beyond every authored ring so `canBuy`
   always reports `gated` — the special mission is its only source, and the
-  hangar lists it only once granted. Ring 1 stays exactly six hexes (the special
-  is a conversion, not a seventh hex) and `hex-r1-6` stays its sole weapon hex.
-  The hex keeps its `fortress` landmark, so securing it takes the shipped two
-  capture passes and the hull is paid on the securing pass. The rotation draws
+  hangar lists it only once granted. Ring 1 stays exactly six hexes (the
+  special is one of the six, not a seventh hex) and has its single weapon hex.
+  A special hex that also carries a `fortress` landmark takes the shipped two
+  capture passes, with the hull paid on the securing pass. The rotation draws
   only from the **current ring's** uncaptured specials, so the ring-1 offer
   never leaks into ring 2.
 - **The offer rotates (producer answer Q3 = b).** Which special mission the ring
@@ -4214,12 +4213,11 @@ flow, the owned-set landing and the rotation run the shipped code there too.
 The ring's second post-MVP content pass (AH-0MVWZYQN8007SXIG) attacks the same
 risk — *six identical hexes are six chores* — with **three authored variety
 axes**, so ring *n* is a set of choices rather than the same six fights at a
-higher aggression. Every axis is optional authored data on
-`HexRingDefinition` (`src/data/hexRingDefinitions.ts`, mirrored in the
-`hex-ring-*.csv` seeds), consumed by the shipped pure ring, resolver and
-deployment modules; adding a ring is still a data change, the `6 × n`
-generator and ring geometry are untouched, and every axis is published in the
-known-ahead intel **before** the player commits a life.
+higher aggression. Every axis is optional data on the generated
+`HexRingDefinition`, consumed by the shipped pure ring, resolver and
+deployment modules; the generator produces them for every ring, the `6 × n`
+geometry is untouched, and every axis is published in the known-ahead intel
+**before** the player commits a life.
 
 - **Personalities (producer answer Q1 = b).** A hex's `personality` changes how
   its boss/deployment fights, in two ways: **config-tunes** through the shipped

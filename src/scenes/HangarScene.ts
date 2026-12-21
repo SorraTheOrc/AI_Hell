@@ -103,7 +103,6 @@ import type {
   HangarWarPayload,
   HangarWarStorage,
 } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import {
   HANGAR_CATALOGUE,
   type HangarEntry,
@@ -291,7 +290,7 @@ export class HangarScene extends Phaser.Scene {
       // its salvage and bonus (AH-0MWNGYDIZ0037HGW, producer Q2 = (a)). A
       // partial ring is never padded and an authored-empty ring is left as-is;
       // the demo and in-memory guards live in `persist()`.
-      this.payload = materialiseRing(loaded, HEX_RING_DEFINITIONS);
+      this.payload = materialiseRing(loaded);
       if (this.payload.ring.hexes.length > loaded.ring.hexes.length) {
         this.persist();
       }
@@ -596,7 +595,6 @@ export class HangarScene extends Phaser.Scene {
       // pays through the normal capture cycle (AH-0MWNGYDIZ0037HGW).
       this.payload = materialiseRing(
         restartHangarWar(this.payload, randomSeed()),
-        HEX_RING_DEFINITIONS,
       );
       this.persist();
       this.rebuildKeepingFocus(RESTART_ROW_KEY);

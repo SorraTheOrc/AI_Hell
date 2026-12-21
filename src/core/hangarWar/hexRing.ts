@@ -16,10 +16,10 @@
  * ringCoordinates} walks the `6 × n` axial coordinates of ring `n` clockwise
  * from the eastern corner, and {@link ringSize} states the design's `6 × n`
  * rule. The **content** of a hex — its boss, strengths/weaknesses, grant and
- * base aggression — is authored data (`src/data/hexRingDefinitions.ts` and the
- * `src/data/hex-ring-*.csv` seeds), so adding a ring is a data change plus the
- * generator's existing coverage, never a code change. Nothing about ring 1 or
- * ring 2 is hand-placed in this module.
+ * base aggression — is generated procedurally from the war seed
+ * ({@link generateSeededRing} / {@link ringDefinitionsFor}); the authored ring
+ * table and CSV seeds are retired, so rings 1 and 2 generate like every other
+ * ring and there is one content source.
  *
  * ## Validation
  *
@@ -31,8 +31,8 @@
  * A hex flagged `isSpecialMission` must also grant a hull catalogue entry — a
  * special mission's reward is a hull with extra hit points, never a weapon,
  * modifier or unknown id (AH-0MWEYVRUX008SLJ8).
- * `src/data/hexRingDefinitions.test.ts` validates the bundled rings, so an
- * authoring mistake fails the suite rather than the game.
+ * `src/data/hexRingSingleSource.test.ts` validates the generated rings, so a
+ * generator mistake fails the suite rather than the game.
  *
  * Everything here is pure: no Phaser, no storage, no run code, so the ring is
  * equally usable from the map scene, the resolver, the gym and the tests

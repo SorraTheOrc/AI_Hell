@@ -11,7 +11,7 @@
  * § *Known-ahead intel and anti-checklist mitigations*.
  *
  * **The scene is a view, not a rule.** The model comes from the pure
- * `src/core/hangarWar/hexIntel.ts` (payload + authored hex definitions +
+ * `src/core/hangarWar/hexIntel.ts` (payload + seed-generated hex definitions +
  * resolver preview) and is drawn by the shared `./hangarWar/hexMap` renderer,
  * which `GymHexWar` renders too (AGENTS.md gym↔game parity). Deploying a hex
  * goes **through the ship-config screen**: activating an unheld hex opens
@@ -33,7 +33,7 @@
  * (`openConfig`); the `◀ HANGAR` row opens `HangarScene` with no target (one
  * click, the design's "what I own" and "what I hold" one click apart); ESC
  * returns to the main menu. The payload can be injected as launch data
- * (`{ payload, storage, definitions }`) so tests and the capture tooling boot a
+ * (`{ payload, storage, definitions? }`) so tests and the capture tooling boot a
  * deterministic war without touching `localStorage`.
  *
  * ## Deployment landing surface (`AH-0MWDC3L9I008INDP`)
@@ -108,7 +108,6 @@ import {
 } from '../core/hangarWar/hexIntel';
 import type { SortieResultRecord } from '../core/hangarWar/sortieResult';
 import { buildSortieResultView } from '../core/hangarWar/sortieResult';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import {
   decideMapAction,
   HANGAR_WAR_TRAVERSAL_DWELL_MS,
@@ -145,7 +144,7 @@ export interface HexMapSceneData {
    * adapter; `null` → in-memory only (a test that must not touch storage).
    */
   storage?: HangarWarStorage | null;
-  /** Authored ring definitions to render (defaults to the shipped table). */
+  /** Ring definitions to render (defaults to the seed-generated ring). */
   definitions?: readonly HexRingDefinition[];
   /**
    * The between-sortie tick record carried from a deployment
@@ -211,8 +210,8 @@ export class HexMapScene extends Phaser.Scene {
   /** Injected storage adapter, or `undefined` for the store's default. */
   private storage: HangarWarStorage | null | undefined;
 
-  /** Authored ring definitions in use (shipped table unless injected). */
-  private definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS;
+  /** Ring definitions override, or `undefined` to generate from the payload seed. */
+  private definitions: readonly HexRingDefinition[] | undefined;
 
   /**
    * The transient between-sortie tick record carried by this landing, or
@@ -274,7 +273,7 @@ export class HexMapScene extends Phaser.Scene {
 
   init(data?: HexMapSceneData | null): void {
     this.storage = data?.storage;
-    this.definitions = data?.definitions ?? HEX_RING_DEFINITIONS;
+    this.definitions = data?.definitions;
     this.record = data?.record;
     this.won = data?.won ?? null;
     this.score = data?.score ?? 0;
@@ -288,10 +287,10 @@ export class HexMapScene extends Phaser.Scene {
     const injected = data?.payload;
     const loaded = injected ?? this.loadPayload();
     // A fresh war (or a save written before the ring model landed) has an empty
-    // stored ring. Materialise it from the authored definitions so the map, the
+    // stored ring. Materialise it from the seed-generated definitions so the map, the
     // deployment and the capture cycle all target real hexes; an injected
     // payload is never persisted.
-    this.payload = materialiseRing(loaded, this.definitions);
+    this.payload = materialiseRing(loaded, this.definitions ?? []);
     if (
       injected === undefined
       && this.payload.ring.hexes.length > loaded.ring.hexes.length

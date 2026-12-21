@@ -45,7 +45,7 @@ import {
   STARTER_HULL_ID,
   type HangarEntry,
 } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import type { HangarState } from './types';
 import type { GrantOwnership } from './hexRing';
 
@@ -416,36 +416,38 @@ describe('unlevellable repeats — mineral payout through the banking rule (AC4/
 });
 
 describe('capture seam — repeat rule and replay guard (AC4)', () => {
-  /** A fresh ring-1 payload backed by the authored ring definitions. */
-  function ringPayload(): ReturnType<typeof createDefaultPayload> {
+  /** A fresh payload backed by the generated ring definitions. */
+  function ringPayload(
+    ringIndex = 1,
+  ): ReturnType<typeof createDefaultPayload> {
     const payload = createDefaultPayload(7);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(ringIndex, GENERATED_RING_DEFINITIONS);
     return payload;
   }
 
   it('banks a payout for a captured hex whose hull grant is already owned, and a replay cannot double-count it', () => {
-    const payload = ringPayload();
-    payload.hangar.unlockedHulls.push('hull-2');
+    const payload = ringPayload(2);
+    payload.hangar.unlockedHulls.push('hull-4');
 
     const first = resolveHexCapture(payload, {
-      hexId: 'hex-r1-1',
+      hexId: 'hex-r2-1',
       defenderHullId: 'hull-1',
       salvage: { runId: 'run-1', checkpointId: 'cp-1', minerals: 0, cores: 0 },
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
     expect(first.ok).toBe(true);
     expect(first.payload.hangar.bankedMinerals).toBe(GRANT_REPEAT_MINERALS);
     expect(
-      first.payload.hangar.unlockedHulls.filter((id) => id === 'hull-2'),
+      first.payload.hangar.unlockedHulls.filter((id) => id === 'hull-4'),
     ).toHaveLength(1);
 
     // Replaying from the already-held payload adds nothing: the stored held /
     // granted marker guards the repeat rule.
     const replay = resolveHexCapture(first.payload, {
-      hexId: 'hex-r1-1',
+      hexId: 'hex-r2-1',
       defenderHullId: 'hull-1',
       salvage: { runId: 'run-1', checkpointId: 'cp-1', minerals: 0, cores: 0 },
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
     expect(replay.ok).toBe(true);
     expect(replay.payload.hangar.bankedMinerals).toBe(GRANT_REPEAT_MINERALS);
@@ -462,7 +464,7 @@ describe('capture seam — repeat rule and replay guard (AC4)', () => {
       hexId: 'hex-r1-6',
       defenderHullId: 'hull-1',
       salvage: { runId: 'run-1', checkpointId: 'cp-1', minerals: 0, cores: 0 },
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
     expect(first.ok).toBe(true);
     expect(first.payload.hangar.weaponLevels).toEqual([
@@ -473,7 +475,7 @@ describe('capture seam — repeat rule and replay guard (AC4)', () => {
       hexId: 'hex-r1-6',
       defenderHullId: 'hull-1',
       salvage: { runId: 'run-1', checkpointId: 'cp-1', minerals: 0, cores: 0 },
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
     expect(replay.ok).toBe(true);
     expect(replay.payload.hangar.weaponLevels).toEqual([

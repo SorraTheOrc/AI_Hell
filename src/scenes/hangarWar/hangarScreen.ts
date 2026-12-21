@@ -47,8 +47,7 @@
  *   same deployment builder, so the `▶ DEPLOY` row and the published
  *   {@link HangarBossIntel} describe **exactly** the hex the launch attacks.
  *   The intel comes from the shared authored ring data
- *   (`src/data/hexRingDefinitions.ts`, or an injectable `definitions`
- *   override), never a scene-local copy; an unknown/unauthored hex publishes
+ *   (the seed-aware generator, or an injectable `definitions` override), never a scene-local copy; an unknown/unauthored hex publishes
  *   an explicit unknown fallback instead of throwing. Every weapon row
  *   (the loadout selector and the unlock tree's weapon entries) also carries
  *   its {@link BossMatchup} against that boss, resolved by the F1 pure rule
@@ -197,7 +196,6 @@ import {
   type HangarWarDeployment,
 } from './hangarDeployment';
 import { FocusManager } from '../../utils/focusManager';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import {
   ringDefinitionsFor,
   type HexRingDefinition,
@@ -842,7 +840,7 @@ export function buildHangarSavedBuildRows(
  * The target hex's authored boss intel, as the config screen publishes it
  * (AH-0MWMT4QXF0095CBN).
  *
- * Read from the shared authored ring definitions, never a scene-local copy.
+ * Read from the shared seed-aware ring definitions, never a scene-local copy.
  * Total: an empty ring (no target) or a stored hex with no authored definition
  * publishes `known: false` and an explicit unknown fallback rather than
  * throwing.
@@ -1821,12 +1819,12 @@ export function buildHangarDeployRow(
  * `known: false` with the explicit unknown fallback rather than throwing.
  *
  * @param hexId — the resolved target hex id, or `null`.
- * @param definitions — the authored definitions to read (defaults to shipped).
+ * @param definitions — the ring definitions to read (defaults to empty).
  * @returns the boss intel the screen publishes.
  */
 export function buildHangarBossIntel(
   hexId: string | null,
-  definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS,
+  definitions: readonly HexRingDefinition[] = [],
 ): HangarBossIntel {
   const definition = hexId === null
     ? undefined
@@ -2554,9 +2552,9 @@ export function buildHangarScreenModel(
   const deployRow = buildHangarDeployRow(payload, catalogue, {
     targetHexId: options.targetHexId ?? null,
   });
-  // The authored table stays the default override for the rings it covers;
-  // a ring beyond it is generated from the payload seed (AH-0MWLE7628003D0V5)
-  // so the deploy row keeps its boss intel and matchup tags all the way out.
+  // An injected override wins; otherwise the ring is generated from the
+  // payload seed (AH-0MWLE7628003D0V5) so the deploy row keeps its boss intel
+  // and matchup tags all the way out.
   const ringIndex =
     typeof payload.ring.ringIndex === 'number' &&
     Number.isFinite(payload.ring.ringIndex) &&
@@ -2564,10 +2562,7 @@ export function buildHangarScreenModel(
       ? Math.trunc(payload.ring.ringIndex)
       : 1;
   const definitions =
-    options.definitions ??
-    (HEX_RING_DEFINITIONS.some((entry) => entry.ringIndex === ringIndex)
-      ? HEX_RING_DEFINITIONS
-      : ringDefinitionsFor(payload.seed, ringIndex));
+    options.definitions ?? ringDefinitionsFor(payload.seed, ringIndex);
   const target = deployRow.hexId === null
     ? null
     : definitions.find((entry) => entry.id === deployRow.hexId) ?? null;
@@ -3473,9 +3468,9 @@ export interface HangarScreenModelOptions {
    */
   readonly targetHexId?: string | null;
   /**
-   * The authored ring definitions to read (injectable for tests/fixtures).
-   * Defaults to the shipped `HEX_RING_DEFINITIONS`, so the game and the gym
-   * can never present a scene-local copy of the intel.
+   * The ring definitions to read (injectable for tests/fixtures). Defaults to
+   * the seed-generated ring, so the game and the gym can never present a
+   * scene-local copy of the intel.
    */
   readonly definitions?: readonly HexRingDefinition[];
   /**

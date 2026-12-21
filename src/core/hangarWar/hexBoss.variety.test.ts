@@ -34,7 +34,10 @@ import { VARIETY_RING_DEFINITIONS } from './__fixtures__/ringFixtures';
  * The sample hex every personality case is applied to: the sample ring's weapon
  * hex, so the demonstrated volley (and therefore every cadence tune) exists.
  */
-const SAMPLE_HEX = { id: 'hex-r3-18', aggression: 9 } as const;
+const SAMPLE_DEFINITION = VARIETY_RING_DEFINITIONS.find(
+  (candidate) => candidate.weaponHex === true,
+)!;
+const SAMPLE_HEX = { id: SAMPLE_DEFINITION.id, aggression: 9 } as const;
 
 /** The sample hex's authored definition. */
 function sampleDefinition(): HexRingDefinition {
@@ -91,7 +94,11 @@ describe('hex variety personality — config-tunes (AC1/AC4, Q1 = b)', () => {
   });
 
   it('keeps an unauthored hex exactly at today’s tuning (balance-neutral)', () => {
-    const withoutField = buildHexBossProfile(SAMPLE_HEX, sampleDefinition());
+    const withoutPersonality: HexRingDefinition = {
+      ...sampleDefinition(),
+      personality: undefined,
+    };
+    const withoutField = buildHexBossProfile(SAMPLE_HEX, withoutPersonality);
     expect(withoutField).toEqual(
       buildHexBossProfile(SAMPLE_HEX, withPersonality(undefined)),
     );
