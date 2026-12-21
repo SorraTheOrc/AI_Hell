@@ -28,6 +28,11 @@ import { resolveMineralRedropCount } from '../core/mineralPayout';
 import { loadRules } from '../core/rules';
 import { playEnemyForceFieldBreakSound } from '../audio/effects';
 import {
+  playEnemyDestructionSound,
+  type EnemyDestructionAudioContext,
+} from '../audio/enemyDestructionAudio';
+import { resolveEnemyFireWeapon } from './enemyFire';
+import {
   drawEnemyForceFieldBubble,
   ENEMY_FORCE_FIELD_BREAK_RADIUS_FACTOR,
   ENEMY_FORCE_FIELD_RADIUS_FACTOR,
@@ -692,6 +697,28 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     this._notifyBeforeDestroy();
     this.destroySilently();
     this.playExplosion(scale);
+  }
+
+  /**
+   * The shared destruction-audio seam (`playDestructionAudio?()`), consumed by
+   * `PlayScene` and every gym through the shared combat core
+   * (AH-0MXCCKKOS005GRWU, parent AH-0MXBYUK0W004CJVD AC4).
+   *
+   * Resolves this enemy's configured weapon id (data-driven from the CSV, or
+   * the legacy archetype fallback) and hands it, with the archetype, to the
+   * centralised audio mapping (`audio/enemyDestructionAudio`) so the kill
+   * plays the right destruction family — mine/seeker/laser for the net-new
+   * weapons, the existing Diver/Boss cues, or the generic fallback. No scene
+   * branches on archetype or weapon, so the game and every gym sound
+   * identically.
+   */
+  playDestructionAudio(context?: EnemyDestructionAudioContext): void {
+    const weaponId =
+      context?.weaponId ?? resolveEnemyFireWeapon(this.archetype).id;
+    playEnemyDestructionSound({
+      archetype: context?.archetype ?? this.archetype,
+      weaponId,
+    });
   }
 
   /**

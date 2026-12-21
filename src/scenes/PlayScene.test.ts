@@ -4351,11 +4351,12 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
 
   // ── Per-enemy destruction audio (AH-0MU8QW2XS001HE2A) ───────────
 
-  /** Walks forward until the current wave contains an entity with the seam. */
+  /** Walks forward until the current wave contains a Diver (Diver family cue). */
   function findSeamEnemy(scene: PlayScene): EnemyEntity | null {
     return (
-      scene.getEnemies().find((e) => typeof (e as { playDestructionAudio?: unknown }).playDestructionAudio === 'function') ??
-      null
+      scene.getEnemies().find(
+        (e) => (e as { archetype?: string }).archetype === 'diver',
+      ) ?? null
     );
   }
 
@@ -4391,10 +4392,16 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
     expect(genericSound).not.toHaveBeenCalled();
   });
 
-  it('a generic enemy (Scout) plays the generic destruction sound', async () => {
+  it('an enemy with no family-specific cue (Scout) plays the generic destruction sound', async () => {
     const scene = await bootPlay();
     finishSpawnSequence(scene);
-    const enemy = scene.getEnemies().find((e) => !(e as { playDestructionAudio?: unknown }).playDestructionAudio)!;
+    // Every entity now carries the shared destruction-audio seam; the Scout's
+    // resolved aimed weapon / archetype has no dedicated family, so the
+    // centralised mapping falls back to the generic cue.
+    const enemy = scene.getEnemies().find(
+      (e) => (e as { archetype?: string }).archetype === 'scout',
+    )!;
+    expect(enemy).toBeDefined();
 
     const genericSound = vi.spyOn(effectsModule, 'playDestructionSound');
 

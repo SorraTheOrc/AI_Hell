@@ -45,7 +45,9 @@ import type { MovementPathRun } from '../scenes/core/movementPaths';
  * exactly once.
  */
 interface DestructionAudioSeam {
-  playDestructionAudio?(): void;
+  playDestructionAudio?(
+    context?: import('../audio/enemyDestructionAudio').EnemyDestructionAudioContext,
+  ): void;
 }
 
 /**

@@ -752,6 +752,38 @@
       ]
     },
     {
+      "cue": "playMineDestructionSound",
+      "recipe": "aihell-mine-destruction",
+      "delivery": "baked",
+      "seeds": [
+        32301
+      ]
+    },
+    {
+      "cue": "playSeekerDestructionSound",
+      "recipe": "aihell-seeker-destruction",
+      "delivery": "baked",
+      "seeds": [
+        32302
+      ]
+    },
+    {
+      "cue": "playLaserDestructionSound",
+      "recipe": "aihell-laser-destruction",
+      "delivery": "baked",
+      "seeds": [
+        32303
+      ]
+    },
+    {
+      "cue": "playEnemyHitSound",
+      "recipe": "aihell-enemy-hit",
+      "delivery": "baked",
+      "seeds": [
+        32304
+      ]
+    },
+    {
       "cue": "updateThrusterSound",
       "recipe": "aihell-thruster-hum",
       "delivery": "runtime-shim",

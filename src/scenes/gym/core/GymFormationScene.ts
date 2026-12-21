@@ -274,7 +274,9 @@ export interface FormationSceneEntity extends Phaser.GameObjects.GameObject {
    * preserving backward-compatible behaviour for Scout / Tank / Swarm /
    * Phaser.
    */
-  playDestructionAudio?(): void;
+  playDestructionAudio?(
+    context?: import('../../../audio/enemyDestructionAudio').EnemyDestructionAudioContext,
+  ): void;
   /**
    * Optional: returns a pending re-anchor request when this entity's attack
    * finished (GDD §4.1 — E2 Diver), so the base scene can re-base the whole

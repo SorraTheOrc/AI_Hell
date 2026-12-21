@@ -392,6 +392,20 @@ class StubCombatScene extends CombatScene<StubEnemy, StubBullet, StubDrop> {
     const drop = new StubDrop(120, 120, g, id, weaponDropId);
     return drop;
   }
+  runApplyAoE(x: number, y: number, weaponId?: string | null) {
+    this.applyAoEDescriptor(
+      {
+        trigger: 'onFire',
+        radius: 60,
+        damagesEnemies: true,
+        clearsEnemyBullets: false,
+        damage: 1,
+      },
+      x,
+      y,
+      weaponId,
+    );
+  }
 }
 
 describe('CombatScene — shared combat core hook contract', () => {
@@ -1170,6 +1184,50 @@ describe('CombatScene — shared combat core hook contract', () => {
     expect(enemy.health).toBe(2);
     expect(pb.active).toBe(false);
     expect(scene.hooks).not.toContain('onEnemyDestroyed:true');
+    expect(destroySound).not.toHaveBeenCalled();
+  });
+
+  it('AC4 (AH-0MXCCKKOS005GRWU) — a non-lethal enemy hit plays the shared enemy-hit cue once', async () => {
+    const scene = await boot();
+    const hitCue = vi.spyOn(effectsModule, 'playEnemyHitSound');
+    const destroySound = vi.spyOn(effectsModule, 'playDestructionSound');
+    const enemy = new ToughStubEnemy(scene, 40, 40, 10, 3);
+    scene.entities.push(enemy);
+    scene.spawnPlayerBullet(40, 40, 0, 0);
+
+    scene.runCollisions();
+
+    expect(enemy.alive).toBe(true);
+    expect(hitCue).toHaveBeenCalledTimes(1);
+    expect(destroySound).not.toHaveBeenCalled();
+  });
+
+  it('AC4 (AH-0MXCCKKOS005GRWU) — the lethal blow plays destruction, not the enemy-hit cue', async () => {
+    const scene = await boot();
+    const hitCue = vi.spyOn(effectsModule, 'playEnemyHitSound');
+    const destroySound = vi.spyOn(effectsModule, 'playDestructionSound');
+    const enemy = new ToughStubEnemy(scene, 40, 40, 10, 1);
+    scene.entities.push(enemy);
+    scene.spawnPlayerBullet(40, 40, 0, 0);
+
+    scene.runCollisions();
+
+    expect(enemy.alive).toBe(false);
+    expect(hitCue).not.toHaveBeenCalled();
+    expect(destroySound).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC4 (AH-0MXCCKKOS005GRWU) — a non-lethal AOE hit plays the shared enemy-hit cue', async () => {
+    const scene = await boot();
+    const hitCue = vi.spyOn(effectsModule, 'playEnemyHitSound');
+    const destroySound = vi.spyOn(effectsModule, 'playDestructionSound');
+    const enemy = new ToughStubEnemy(scene, 40, 40, 10, 3);
+    scene.entities.push(enemy);
+
+    scene.runApplyAoE(40, 40);
+
+    expect(enemy.alive).toBe(true);
+    expect(hitCue).toHaveBeenCalledTimes(1);
     expect(destroySound).not.toHaveBeenCalled();
   });
 

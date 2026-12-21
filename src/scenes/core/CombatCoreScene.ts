@@ -239,7 +239,9 @@ export interface CombatEnemyEntity extends Phaser.GameObjects.GameObject {
   /** Destroys the entity, optionally at an explosion scale. */
   destroySelf(scale?: number): void;
   /** Optional entity-specific destruction audio seam. */
-  playDestructionAudio?(): void;
+  playDestructionAudio?(
+    context?: import('../../audio/enemyDestructionAudio').EnemyDestructionAudioContext,
+  ): void;
   /**
    * Optional multi-hit seam (e.g. Harvester). When present, a player bullet
    * delegates to this instead of `destroySelf()`. The entity clears its own

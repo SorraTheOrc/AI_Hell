@@ -586,7 +586,7 @@ describe('contract — enemy weapon-variety SFX (AH-0MXCCKKOS005GRWU)', () => {
     'playEnemyHitSound',
   ] as const;
 
-  it.fails('exports each new cue as a callable, manifested, headless-safe cue', () => {
+  it('exports each new cue as a callable, manifested, headless-safe cue', () => {
     for (const cue of VARIETY_SFX_CUES) {
       expect(
         resolveCue(cue),
@@ -608,7 +608,7 @@ describe('contract — enemy weapon-variety SFX (AH-0MXCCKKOS005GRWU)', () => {
     expect(masterGain()).toBeDefined();
   });
 
-  it.fails('bounds every new cue under the shared per-cue voice limiter', () => {
+  it('bounds every new cue under the shared per-cue voice limiter', () => {
     // A fresh recording provider so the dispatched play count is observable;
     // `_resetAudioContextForTests` clears the shared limiter between cases.
     const provider = new RecordingSfxProvider();

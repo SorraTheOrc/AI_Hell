@@ -40,6 +40,7 @@ import {
 import {
   playBulletDestructionSound,
   playDestructionSound,
+  playEnemyHitSound,
   playForceFieldReflectSound,
   playMortarDetonationSound,
   playMortarImpactSound,
@@ -787,15 +788,19 @@ export abstract class CombatScene<
       }
       // Multi-hit entity: finalise the kill exactly once on the lethal blow
       // (the entity's `takeDamage()` has already run `destroySelf()` and
-      // cleared `alive`). A non-lethal hit flashes at the impact point so the
-      // player can read that the hit registered — the per-weapon impact
+      // cleared `alive`). A non-lethal hit plays the shared enemy-hit cue and
+      // (when the weapon declares no impactFx) flashes at the impact point so
+      // the player can read that the hit registered — the per-weapon impact
       // (drawn below) layers its distinct flash on top.
       if (!enemy.alive) {
         this.finaliseEnemyKill(enemy);
-      } else if (!bullet.impactFx) {
-        spawnBulletImpact(this, bullet.x, bullet.y, {
-          registry: this.bulletImpactEffects,
-        });
+      } else {
+        this.resolveNonLethalEnemyHit(enemy);
+        if (!bullet.impactFx) {
+          spawnBulletImpact(this, bullet.x, bullet.y, {
+            registry: this.bulletImpactEffects,
+          });
+        }
       }
     } else {
       // A single-hit entity with no hit-point model is destroyed by the first
@@ -875,6 +880,25 @@ export abstract class CombatScene<
       duration: resolved.duration,
       shape: resolved.shape,
     });
+  }
+
+  /**
+   * Shared **non-lethal enemy hit** feedback seam (AH-0MXCCKKOS005GRWU, parent
+   * AH-0MXBYUK0W004CJVD AC4): plays the dedicated enemy-hit cue whenever a
+   * player shot lands on a surviving hull. Both shared damage seams
+   * (`damageEnemyWithBullet` and `damageEnemyViaAoe`) call this, so the game
+   * and every gym sound identically; the Boss keeps its own per-hit cue
+   * (`playBossHitSound`) inside `Boss.takeDamage`. A hit a force field absorbs
+   * is silent here — the field's own break cue owns that feedback.
+   */
+  protected resolveNonLethalEnemyHit(enemy: TEnemy): void {
+    if (
+      (enemy as unknown as { lastHitAbsorbed?: boolean }).lastHitAbsorbed ===
+      true
+    ) {
+      return;
+    }
+    playEnemyHitSound();
   }
 
   /**
@@ -1012,7 +1036,11 @@ export abstract class CombatScene<
         enemy.takeDamage();
         this.reportPlayerDamageApplied(enemy);
       }
-      if (!enemy.alive) this.finaliseEnemyKill(enemy);
+      if (!enemy.alive) {
+        this.finaliseEnemyKill(enemy);
+      } else {
+        this.resolveNonLethalEnemyHit(enemy);
+      }
     } else {
       // A single-hit entity with no hit-point model is destroyed by the first
       // hit point the charge actually pays (see `damageEnemyWithBullet`), so a

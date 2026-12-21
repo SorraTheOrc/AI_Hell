@@ -33,7 +33,6 @@ import type {
 } from '../scenes/core/bulletMovement';
 import { GAME_HEIGHT } from '../core/constants';
 import {
-  playDiverDestructionSound,
   playDiverDiveStartSound,
   playDiveSound,
   stopDiveSound,
@@ -438,23 +437,6 @@ export class Diver extends BaseEnemy {
   /** Speed at which this diver's formation drifts (px/s). */
   get driftSpeed(): number {
     return DIVER_FORMATION_DRIFT_SPEED;
-  }
-
-  // ── Optional destruction-audio seam ──────────────────────────────
-
-  /**
-   * Plays the Diver-specific destruction sound.
-   *
-   * Implements the optional `playDestructionAudio?()` seam on
-   * `FormationSceneEntity`. The base `GymFormationScene` prefers this
-   * over the shared `playDestructionSound()`, so the diver's destruction
-   * sound plays exactly once per destruction (no double-play).
-   *
-   * `playExplosion()` intentionally does NOT call any audio — the base
-   * scene owns destruction audio timing (design doc §7).
-   */
-  playDestructionAudio(): void {
-    playDiverDestructionSound();
   }
 
   // ── Behaviour ────────────────────────────────────────────────────

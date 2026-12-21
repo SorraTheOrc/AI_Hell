@@ -1,0 +1,78 @@
+# AI Hell cue: aihell-enemy-hit — Non-lethal enemy hit — a short dull hull
+# tick: a triangle thud (E4 to E3) with a high-passed noise contact tick.
+#
+# (AH-0MXCCKKOS005GRWU, parent AH-0MXBYUK0W004CJVD AC4) The shared non-lethal
+# enemy-hit cue (not the Boss hit cue, `aihell-boss-hit`): short and subtle so
+# repeated hits on a durable hull read clearly without masking the weapon's own
+# impact cue or the destruction cue on the killing blow.
+#
+# Seed 32304 is drawn from the game-specific reservation block
+# (docs/AUDIO_TONEFORGE_CUE_MAPPING.md) and baked via scripts/build-audio.sh.
+# Amplitude tier: subtle one-shot (target RMS 0.055 ±1.5 dB).
+version: "0.1"
+meta:
+  name: aihell-enemy-hit
+  description: Non-lethal enemy hit — short dull triangle hull thud (E4 to E3) with a high-passed noise contact tick, ~0.1 s.
+  category: AIHell
+  tags:
+    - enemy
+    - hit
+  duration: 0.1
+nodes:
+  v0:
+    kind: oscillator
+    params:
+      type: triangle
+      frequency: 329.63
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 329.63
+        - kind: exponentialRamp
+          time: 0.09
+          value: 164.81
+  e0:
+    kind: envelope
+    params:
+      attack: 0.002
+      decay: 0.09
+      sustain: 0
+      release: 0.01
+  g0:
+    kind: gain
+    params:
+      gain: 0.34
+  n0:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  f0:
+    kind: biquadFilter
+    params:
+      type: highpass
+      frequency: 2600
+      Q: 1
+  e1:
+    kind: envelope
+    params:
+      attack: 0.001
+      decay: 0.035
+      sustain: 0
+      release: 0.01
+  g1:
+    kind: gain
+    params:
+      gain: 0.14
+  mix:
+    kind: gain
+    params:
+      gain: 0.29
+  out:
+    kind: destination
+routing:
+  - chain: [v0, e0, g0, mix]
+  - chain: [n0, f0, e1, g1, mix]
+  - from: mix
+    to: out

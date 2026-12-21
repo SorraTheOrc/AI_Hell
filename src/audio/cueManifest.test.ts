@@ -286,7 +286,7 @@ describe('cueManifest — enemy weapon-variety SFX (AH-0MXCCKKOS005GRWU)', () =>
   }
   const rawCues = (manifest as unknown as { cues: RawManifestEntry[] }).cues;
 
-  it.fails('registers three destruction families and one enemy-hit cue in manifest.json with dedicated baked recipes', () => {
+  it('registers three destruction families and one enemy-hit cue in manifest.json with dedicated baked recipes', () => {
     for (const expected of VARIETY_SFX_CUES) {
       const raw = rawCues.find((entry) => entry.cue === expected.cue);
       expect(
@@ -305,7 +305,7 @@ describe('cueManifest — enemy weapon-variety SFX (AH-0MXCCKKOS005GRWU)', () =>
     }
   });
 
-  it.fails('bakes each new cue into the reserved seed block and preloads its asset', () => {
+  it('bakes each new cue into the reserved seed block and preloads its asset', () => {
     for (const expected of VARIETY_SFX_CUES) {
       const entry = getCueAsset(expected.cue);
       expect(entry, `${expected.cue} missing from CUE_MANIFEST`).toBeDefined();
@@ -320,7 +320,7 @@ describe('cueManifest — enemy weapon-variety SFX (AH-0MXCCKKOS005GRWU)', () =>
     }
   });
 
-  it.fails('never aliases another cue (distinct recipes, seeds and assets)', () => {
+  it('never aliases another cue (distinct recipes, seeds and assets)', () => {
     const recipes = VARIETY_SFX_CUES.map((expected) => expected.recipe);
     expect(new Set(recipes).size).toBe(VARIETY_SFX_CUES.length);
     for (const recipe of recipes) {

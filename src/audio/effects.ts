@@ -230,9 +230,11 @@ export const ENEMY_WEAPON_FIRE_VOLUME_SCALE = 0.6;
 
 /**
  * Linear gain applied to the **explosion / destruction family** — enemy,
- * Diver, Boss and player destruction, the victory-explosion boom, the
- * bullet-destruction tick (and its enemy-force-field-break alias) and the Boss
- * hit cue — so the family sits 40% lower than before (AH-0MVZVMZOQ00076QF).
+ * Diver, Boss and player destruction, the new mine/seeker/laser destruction
+ * families, the victory-explosion boom, the bullet-destruction tick (and its
+ * enemy-force-field-break alias), the Boss hit cue and the shared non-lethal
+ * enemy-hit cue — so the family sits 40% lower than before
+ * (AH-0MVZVMZOQ00076QF, AH-0MXCCKKOS005GRWU).
  *
  * Composes multiplicatively with a caller-supplied `volume` (the mini-boss
  * death sweep's per-role trims and the player death `volumeScale`), never
@@ -545,6 +547,68 @@ export function playDiverFireSound(): void {
 export function playDiverDestructionSound(): void {
   playExplosionCue('playDiverDestructionSound', {
     volume: EXPLOSION_VOLUME_SCALE,
+  });
+}
+
+/**
+ * Mine-family destruction cue — a pressure-trigger pop (sub thump + low-passed
+ * noise blast + short triangle crack), baked as `aihell-mine-destruction`
+ * (seed 32301, AH-0MXCCKKOS005GRWU). The destruction sound for an enemy whose
+ * weapon identity is `minefield`, selected through the centralised
+ * weapon/archetype mapping in `./enemyDestructionAudio` and played once per
+ * kill through the shared `playDestructionAudio?()` seam.
+ */
+export function playMineDestructionSound(
+  options: SfxPlayOptions = {},
+): void {
+  playExplosionCue('playMineDestructionSound', {
+    ...options,
+    volume: (options.volume ?? 1) * EXPLOSION_VOLUME_SCALE,
+  });
+}
+
+/**
+ * Seeker-family destruction cue — a collapsing square warble over a
+ * band-passed noise fizz, baked as `aihell-seeker-destruction` (seed 32302,
+ * AH-0MXCCKKOS005GRWU). The destruction sound for an enemy whose weapon
+ * identity is `seeker`.
+ */
+export function playSeekerDestructionSound(
+  options: SfxPlayOptions = {},
+): void {
+  playExplosionCue('playSeekerDestructionSound', {
+    ...options,
+    volume: (options.volume ?? 1) * EXPLOSION_VOLUME_SCALE,
+  });
+}
+
+/**
+ * Laser-family destruction cue — a collapsing high saw zap with high-passed
+ * noise crackle and a low sine undertone, baked as
+ * `aihell-laser-destruction` (seed 32303, AH-0MXCCKKOS005GRWU). The
+ * destruction sound for an enemy whose weapon identity is `laser`.
+ */
+export function playLaserDestructionSound(
+  options: SfxPlayOptions = {},
+): void {
+  playExplosionCue('playLaserDestructionSound', {
+    ...options,
+    volume: (options.volume ?? 1) * EXPLOSION_VOLUME_SCALE,
+  });
+}
+
+/**
+ * Non-lethal enemy-hit cue — a short dull hull tick, baked as
+ * `aihell-enemy-hit` (seed 32304, AH-0MXCCKKOS005GRWU). Played by the shared
+ * non-lethal enemy-hit feedback seam (`CombatScene.resolveNonLethalEnemyHit`)
+ * whenever a player shot lands on a surviving hull; the Boss keeps its own
+ * per-hit cue (`playBossHitSound`). Routes through the one-shot cue funnel so
+ * the voice limiter, global volume/mute and the shared `AudioContext` apply.
+ */
+export function playEnemyHitSound(options: SfxPlayOptions = {}): void {
+  playCue('playEnemyHitSound', {
+    ...options,
+    volume: (options.volume ?? 1) * EXPLOSION_VOLUME_SCALE,
   });
 }
 

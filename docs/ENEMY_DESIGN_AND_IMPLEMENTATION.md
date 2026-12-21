@@ -1365,11 +1365,23 @@ for reference implementations (the base class drives them).
    plays `playDestructionSound()` for all enemies, unless the entity opts
    into a distinct sound via the optional `playDestructionAudio?()` seam on
    `FormationSceneEntity` — the base scene prefers the hook and falls back
-   to the shared sound when it is absent (Diver implements the hook to play
-   `playDiverDestructionSound()`). Entity classes should NOT call
-   `playDestructionSound()` in their `playExplosion()` — doing so would
-   double-play the sound. This is a design decision per GDD §7.3
-   and the core-library best practices.
+   to the shared sound when it is absent. Every `BaseEnemy` implements the
+   hook by delegating to the single centralised, data-driven mapping in
+   `src/audio/enemyDestructionAudio.ts` (AH-0MXCCKKOS005GRWU, parent
+   AH-0MXBYUK0W004CJVD AC4): the entity's resolved **weapon identity wins**
+   (`minefield` → `playMineDestructionSound`, `seeker` →
+   `playSeekerDestructionSound`, `laser` → `playLaserDestructionSound`), then
+   the **archetype fallback** (`diver` → `playDiverDestructionSound`, `boss` →
+   `playBossDestructionSound`), then the generic `playDestructionSound`.
+   `PlayScene`, `GymFormationScene` and the shared `CombatScene.finaliseEnemyKill`
+   all reach the same seam, so no scene branches on the enemy's identity.
+   The shared **non-lethal enemy-hit** cue (`playEnemyHitSound`) is played
+   from `CombatScene.resolveNonLethalEnemyHit` on both the bullet and AOE
+   damage seams when a hit lands on a surviving hull (a force-field-absorbed
+   hit stays silent; the Boss keeps its own `playBossHitSound`). Entity
+   classes should NOT call `playDestructionSound()` in their `playExplosion()`
+   — doing so would double-play the sound. This is a design decision per
+   GDD §7.3 and the core-library best practices.
 
 ### 2.5 Wipe → countdown → respawn lifecycle (AH-0MTFXKA5Q003LBH5)
 
