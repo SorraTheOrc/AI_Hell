@@ -954,7 +954,7 @@ the mine deploy cadence and readability budget in the existing columns:
 | Lever | Value | Source |
 |---|---|---|
 | `weaponId` | `minefield` | `diver` CSV row |
-| `fireInterval` | 2600 ms | `diver` CSV row |
+| `fireInterval` | 2625 ms | `diver` CSV row (14 × 187.5 ms 16th-note steps) |
 | `burstCount` | 3 | `diver` CSV row (also hard-capped at `MAX_MINES_PER_VOLLEY = 3`) |
 | `shotProbability` | 0.85 | `diver` CSV row |
 | `bulletSpeed` | 110 px/s | unchanged/pinned (mine deploy drift = × 0.35) |
@@ -968,7 +968,7 @@ the mine deploy cadence and readability budget in the existing columns:
 and each deployed mine is harmless for a further 600 ms arming delay — two
 readable ≥ 500 ms warnings before a mine is dangerous. At most three mines
 leave per volley, they drift at 35 % of the archetype's bullet speed, and they
-expire after a bounded 4.5 s linger rather than filling the arena. The 2600 ms
+expire after a bounded 4.5 s linger rather than filling the arena. The 2625 ms
 interval plus 0.85 probability lowers the Diver's long-run threat budget versus
 the retired 1000 ms / 4-shard / 100 % spread burst, because each mine is a
 positional area hazard rather than a straight-line projectile.
@@ -1019,7 +1019,7 @@ launch cadence and readability budget in the existing columns:
 | Lever | Value | Source |
 |---|---|---|
 | `weaponId` | `seeker` | `raider` CSV row |
-| `fireInterval` | 1800 ms | `raider` CSV row |
+| `fireInterval` | 1875 ms | `raider` CSV row (10 × 187.5 ms 16th-note steps) |
 | `burstCount` | 1 | `raider` CSV row (volleys hard-capped at `MAX_SEEKERS_PER_VOLLEY = 2`) |
 | `shotProbability` | 0.7 | `raider` CSV row |
 | `bulletSpeed` | 150 px/s | `raider` CSV row (seeker flight speed) |
@@ -1038,7 +1038,7 @@ rotation, and the 3.2 s weapon-owned lifetime (shorter than the 4.5 s mine
 linger) means a player who orbits or outlasts it breaks the lock — no hit is
 unavoidable. At most two missiles leave per volley and a per-scene
 spawn-window budget hard-caps concurrent live missiles at six (the shared
-64-projectile behaviour cap bounds behaviour work arena-wide). The 1800 ms
+64-projectile behaviour cap bounds behaviour work arena-wide). The 1875 ms
 attack-run cadence and 0.7 probability keep a single Raider's threat budget
 comparable to the retired 1100 ms / 0.6 aimed dart while making each launch a
 movement demand rather than a sidestep.
@@ -1099,7 +1099,7 @@ readability budget in the existing columns plus weapon-owned beam properties:
 | Lever | Value | Source |
 |---|---|---|
 | `weaponId` | `laser` | `phaser` CSV row |
-| `fireInterval` | 2000 ms | `phaser` CSV row (cooldown measured from activation start) |
+| `fireInterval` | 2062.5 ms | `phaser` CSV row (11 × 187.5 ms 16th-note steps; cooldown measured from activation start) |
 | `shotProbability` | 1 | `phaser` CSV row |
 | `burstCount` | 1 | `phaser` CSV row (one beam per activation; not a volley) |
 | `bulletSpeed` / `bulletLifetime` | 90 px/s / 1.75 s | unchanged/pinned (unused by the beam hazard) |
@@ -1117,7 +1117,7 @@ enough that a player who is already moving out of it clears the hazard. The
 beam is stationary along the direct bearing at activation, never wraps, and
 lands **once per activation**, so standing in it is punished exactly once and
 stepping out is sufficient counterplay; player bullets pass through it and
-Force Field does not reflect it. A 2000 ms cooldown leaves a clear ~1 s quiet
+Force Field does not reflect it. A 2062.5 ms cooldown leaves a clear ~1 s quiet
 window between activations, and the 600 ms tell + 350 ms live total keeps a
 four-Phaser wave from covering more than a short window of the arena. The
 width (12 px) is deliberately generous for readability but far narrower than
@@ -1157,6 +1157,85 @@ and the emitter/muzzle cleanup — is pinned by unit and behavioural tests
 and recorded evaluation baselines stay byte-stable; the CSV remains the
 runtime source of truth (the same convention as the minefield, seeker and
 scout rows).
+
+## Existing-weapon variety pass — tuning and evidence (AH-0MXCCKK16008EMUC; parent AH-0MXBYUK0W004CJVD AC3)
+
+The existing-weapon variety pass gives three shipped firing archetypes a
+deliberately different threat read without changing their identities, and
+snaps every runtime enemy cadence onto the shared beat grid.
+
+### What changed
+
+| Archetype | Behaviour change | Telegraph / identity | Tuning source |
+|---|---|---|---|
+| `scout` | **Accelerating pellet**: the aimed shot flies along its aimed heading on the shared `accelerate` bullet movement component (`acceleration` 60 px/s², bounded `maxSpeed` 170 px/s) | 600 ms advance-cue two-phase tell + Scout pellet identity unchanged | `SCOUT_BULLET_MOVEMENT` (`src/entities/Scout.ts`); CSV `fireInterval` 1125 ms |
+| `tank` | **Rotating/spiral ring timing**: each successive radial volley advances the ring phase by `RADIAL_RING_ROTATION_STEP_RAD = π/8`; the first volley stays at phase 0 | Two-phase mechanical-whine advance cue → cannon thump + heavy-shell identity unchanged | `src/entities/enemyWeapons.ts`; CSV `fireInterval` 2437.5 ms |
+| `swarm` | **Staggered coordinated burst**: `burstCount` flecks leave 2 × 16th-note steps apart (`COORDINATED_STAGGER_MS` = 375 ms), fanned across 0.24 rad around the aim line, capped at 5 flecks; one shot-probability roll per volley | Cyan fleck identity + launch pop/burst cue per volley (fire cue is the tell, as for the Diver) | `src/entities/enemyWeapons.ts`; CSV `burstCount` 3, `shotProbability` 0.15, `fireInterval` 1500 ms |
+
+**Beat-grid rule.** Every shipped and new enemy `fireInterval` is an exact
+multiple of the shared 16th-note lattice (187.5 ms at 80 BPM,
+`beatSubdivisionMs(SIXTEENTH_NOTE_SUBDIVISIONS)`). The runtime CSV rows were
+snapped to the nearest lattice multiple — Scout 1200 → 1125, Diver 2600 →
+2625, Tank 2400 → 2437.5, Phaser 2000 → 2062.5, Swarm 900 → 1500 (with the new
+staggered burst tuning), Boss 1200 → 1125, Raider 1800 → 1875, Swooper 1400 →
+1312.5, Sine Waver/Looper 1300 → 1312.5, and the 1000 ms rows → 937.5 / march
+1400 → 1312.5. The catalogue-wide guard
+`src/data/enemyCadenceLattice.test.ts` enforces the rule across the CSV rows,
+the registered weapon definitions and the entity default constants; the
+`DEFAULT_ENEMY_CONFIGS` seed fallback deliberately keeps its legacy cadence
+(same convention as the minefield, seeker and laser slices) so the difficulty
+model, campaign composition and recorded evaluation baselines stay
+byte-stable.
+
+### Measured harness evidence
+
+Identical commands before (legacy cadences) and after (grid-snapped cadences);
+5 games, seeds 1–5, `--sample-every 5`:
+
+```bash
+node scripts/evaluate.mjs --batch --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 5 --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 10 --games 5 --sample-every 5 --out <dir>
+```
+
+| Metric (mean over 5 games) | Full campaign before | Full campaign after |
+|---|---|---|
+| Survival (s) | 300.00 | 300.00 |
+| Wave reached | 10.00 | 10.00 |
+| Level reached | 2.60 | 2.60 |
+| Avoidable hits | 0.20 | 0.20 |
+| Minerals collected | 453.80 | 440.40 |
+| Power-ups collected | 24.00 | 23.00 |
+| Diver kills / game | 63.40 | 65.60 |
+| Scout kills / game | 132.60 | 132.20 |
+| Swarm kills / game | 65.20 | 68.80 |
+| Tank kills / game | 12.00 | 11.00 |
+
+| Metric (mean over 5 games) | L5 before | L5 after | L10 before | L10 after |
+|---|---|---|---|---|
+| Survival (s) | 18.19 | 13.58 | 8.95 | 8.64 |
+| Avoidable hits | 3.00 | 3.00 | 3.00 | 3.00 |
+| Wave reached | 1.00 | 1.00 | 1.00 | 1.00 |
+| Minerals collected | 0.40 | 1.40 | 1.80 | 1.20 |
+| Phaser kills / game | 0.80 | 0.80 | — | — |
+| Diver kills / game | — | — | 0.40 | 0.60 |
+| Swarm kills / game | — | — | 1.00 | 0.80 |
+| Tank kills / game | — | — | 1.00 | 1.00 |
+
+**Reading the evidence.** The full campaign stays survivable and non-trivial:
+survival, wave/level reached and avoidable hits are unchanged, kill counts are
+statistically stable, and the small mineral/power-up shifts are within sample
+noise. The L5/L10 showcase levels keep avoidable hits at 3.00 and comparable
+survival (L5 13.58 s across seeds with an 18.19 s pre-change mean and 14.08 s
+std-dev; L10 8.64 s vs 8.95 s) — the snapped cadences are fair. The headless
+arena models enemy fire as generic aimed volleys (it does not simulate the
+Scout acceleration curve, the Tank ring rotation or the Swarm stagger geometry
+— the same documented fidelity boundary as mines, homing and beams), so the
+per-archetype behaviour and telegraph fairness are pinned by
+`src/entities/__tests__/enemyVarietyPass.test.ts`,
+`src/entities/__tests__/enemyFireRegression.test.ts`,
+`src/scenes/PlayScene.test.ts` and
+`src/scenes/gym/GymFodderEnemies.test.ts`.
 
 ## Statistics schema
 

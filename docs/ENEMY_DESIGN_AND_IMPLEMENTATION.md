@@ -15,11 +15,11 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 
 | ID | Name | Movement | Attack | GDD | Behaviour | Appearance | Fires (L1–3 → L4+) |
 |----|------|----------|--------|-----|-----------|------------|---------------------|
-| E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight on a subtle sine **weave** (8 px) with a periodic Galaxian-style **swoop** sortie that returns to the slot — the shared movement path (AH-0MXCE2E58004JS1U), replacing the old local 2 px wiggle | Small angular chevron, neon green | none → aimed shot |
+| E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight on a subtle sine **weave** (8 px) with a periodic Galaxian-style **swoop** sortie that returns to the slot — the shared movement path (AH-0MXCE2E58004JS1U), replacing the old local 2 px wiggle | Small angular chevron, neon green | none → aimed **accelerating** pellet (the shared `accelerate` bullet movement component, capped at 170 px/s; AH-0MXCCKK16008EMUC) |
 | E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor-shard body, neon yellow; deployed mines are spiked hazard bodies (`mine` primitive) with a warning-yellow rim/core (dim arming blink → bright armed pulse) | none → telegraphed **minefield** (AH-0MXCCKHYY004C4PR); the registered `spread` short-burst spread (3–5) remains selectable via `weaponId` |
-| E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation on the shared **`strafe`** path — descends 40 px at 14 px/s, traverses 60 px at 20 px/s in a seeded direction, then holds that offset (the R-Type-inspired descend-and-hold, AH-0MXCE2EP9003COUD), replacing the old local `tank-hold-move` default (kept registered for an explicit `movementId`) | Large hexagonal/blocky, neon | none → radial burst (10 shots) |
+| E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation on the shared **`strafe`** path — descends 40 px at 14 px/s, traverses 60 px at 20 px/s in a seeded direction, then holds that offset (the R-Type-inspired descend-and-hold, AH-0MXCE2EP9003COUD), replacing the old local `tank-hold-move` default (kept registered for an explicit `movementId`) | Large hexagonal/blocky, neon | none → **rotating/spiral** radial burst (10 shots; each volley advances the ring phase by `RADIAL_RING_ROTATION_STEP_RAD`, AH-0MXCCKK16008EMUC) |
 | E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core; laser charge reticle and violet beam column | yes — patterned, telegraphed **laser** beam (≥ 500 ms charge tell; AH-0MXCCKJD8007AVNT); `radial-bullets` stays selectable via `weaponId` |
-| E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters on the retained `swarm-cluster-drift` weave, layered through the shared movement path with a Galaxian-style **`bounce`** cluster entry (delayed past the spawn window) and Galaga-style **`slot-swap`** churn one formation column over and back, sudden direction changes (AH-0MXCE2FSZ0020NUF) | Small diamonds, groups | none → coordinated burst |
+| E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters on the retained `swarm-cluster-drift` weave, layered through the shared movement path with a Galaxian-style **`bounce`** cluster entry (delayed past the spawn window) and Galaga-style **`slot-swap`** churn one formation column over and back, sudden direction changes (AH-0MXCE2FSZ0020NUF) | Small diamonds, groups | none → **staggered** coordinated burst (3 fanned flecks, 2 × 16th-note steps apart; AH-0MXCCKK16008EMUC) |
 | E6 | Asteroid | `roamer` | `contact` | §4.1 | Free-roaming straight-line drift (screen wrap), continuous rotation, splits into two smaller rocks when shot | Jagged procedural neon polygon (grey), 3 size tiers | **never fires** |
 | E7 | Harvester | `roamer` | `contact` | §4.1 | Large, slow roaming mineral-seeker: always steers to the nearest live mineral and absorbs it on overlap; holds station with no mineral; **5 HP**; rare Levels 4–5 roaming spawn (wave-accounted) | Large violet hexagonal "collector" | **never fires** |
 | N1 | Swooper (`swooper`) | `formation` | `projectile` | §4.1 | Net-new Galaxian-style swooper (**AH-0MXCE2GCY007CE69**): `rect` formation whose signature behaviour is the shared **`swoop`** movement path alone — every 2.2 s idle gap each member breaks away on a 1.1 s curved sortie (90 px lateral / 36 px vertical peaks) that returns exactly to its slot and mirrors side on the next sortie | Swept-wing "hawk" silhouette, turquoise (`0x00e5c0`), white cockpit core | none → aimed shot |
@@ -49,6 +49,21 @@ telegraphed threat the player dodges by stepping out of the line, distinct
 from the player's amber mining laser and the Capturer's magenta tractor beam.
 The weapon, its identity, telegraph, balance numbers and gym coverage are
 documented in §8.7 and §2.11.
+
+**Existing-weapon variety pass (AH-0MXCCKK16008EMUC).** Three shipped
+firing archetypes gained a deliberate behavioural change through the shared
+weapon layer: **Scout** fires an accelerating pellet (`accelerate` bullet
+movement component, launch heading preserved, speed ramps to the bounded
+170 px/s ceiling), **Tank** radii spiral (each successive volley rotates the
+ring by `RADIAL_RING_ROTATION_STEP_RAD = π/8`, the first volley keeping phase
+0), and **Swarm** coordinates a **staggered** burst (the shipped CSV row
+authors `burstCount: 3`, `shotProbability: 0.15`, `fireInterval: 1500 ms`; the
+flecks leave 2 × 16th-note steps apart — `COORDINATED_STAGGER_MS = 375 ms` —
+fanned ±0.12 rad around the aim line with one probability roll per volley, a
+5-fleck hard cap). The march block and unknown/custom keys keep the historical
+straight aimed shot. Every runtime CSV enemy `fireInterval` is an exact
+multiple of the shared 16th-note lattice (187.5 ms at 80 BPM); the
+catalogue-wide guard is `src/data/enemyCadenceLattice.test.ts`.
 
 **Movement-path vocabulary (epic AH-0MXBYRJ1G005YWRW).** Six shared flight paths layer on the retained global `driftX` base: `weave`, `swoop`, `loop`, `strafe`, `bounce` and `slot-swap`. The roster changes are four upgraded formation archetypes — **Scout** (`weave` + periodic `swoop`), **Tank** (`strafe`), **Phaser** (orbital ring + periodic `loop`), **Swarm** (cluster drift + `bounce` entry + `slot-swap` churn) — and three net-new path owners — **Swooper** (`swoop`), **Sine Waver** (`weave`) and **Looper** (`loop`), catalogued below as N1–N3. The pure seam, exact parameters and per-archetype gym scenes are in §2.9 and [`docs/GYM_PARITY.md`](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
 
@@ -1904,6 +1919,7 @@ view position before the unchanged four-edge wrap, fade and lifetime expiry.
 | `constant` | straight line at `vx`/`vy` — the shipped default for every existing weapon and enemy bullet | `vx`, `vy` (no rng draw; returns exactly `vx·dt`, `vy·dt`) |
 | `weave` | forward travel at launch speed plus a lateral sinusoid perpendicular to the heading | seeded `phase`, `amplitude` (px, default 28), `frequency` (rad/s, default 6) |
 | `sine` | heading sweeps sinusoidally around the launch angle at constant speed | seeded `phase`, `amplitude` (rad, default 0.5), `frequency` (rad/s, default 5) |
+| `accelerate` | forward travel along the launch heading, speed ramps up to a bounded ceiling | `acceleration` (px/s², default 60), `maxSpeed` (px/s; defaults to launch speed × 2) — draws no rng |
 
 **Seeded and deterministic.** `weave` and `sine` seed their initial phase
 from the firing entity's existing seeded `rng` seam (`BaseEnemy._rng`) via
@@ -1918,8 +1934,10 @@ the whole path from the seeded phase, so seeded runs and replays are stable.
 to each bullet as `movement`; a bullet identity (`EnemyBulletVisual` in
 `src/utils/bulletVisuals.ts`) may also declare a default `movement` alongside
 its shape/colour. An entity's own `bulletMovement` wins over the identity
-default. Shipped wiring: **SineWaver** fires seeded `sine` shots and
-**Swooper** fires seeded `weave` shots; every other existing shooter keeps
+default. Shipped wiring: **SineWaver** fires seeded `sine` shots, **Swooper**
+fires seeded `weave` shots and the **Scout** fires bounded `accelerate` shots
+(the march block and custom keys pass an explicit `constant` spec, so they keep
+the historical straight aimed shot); every other existing shooter keeps
 `constant` (no `movement` handle ⇒ the lifecycle lazily attaches the
 `constant` component from `vx`/`vy`, bit-identical to the old integration). A
 plain bullet object can also carry `movementPattern` to pick a pattern
@@ -3127,6 +3145,52 @@ through the registry.
   the neutral `none` weapon. There is no gym-local weapon table, construction
   or cadence rule; pinned by `src/scenes/gym/GymFodderEnemies.weaponMix.test.ts`.
 
+#### Existing-weapon variety pass (AH-0MXCCKK16008EMUC)
+
+Three shipped firing archetypes changed visibly through the shared weapon
+layer, without touching their identities:
+
+- **Scout — accelerating aimed pellet.** The Scout default `bulletMovement` is
+  the shared `accelerate` component (`src/scenes/core/bulletMovement.ts`,
+  launch heading preserved, `acceleration: 60` px/s², `maxSpeed: 170` px/s).
+  The 600 ms advance-cue telegraph and pellet identity stay unchanged; the
+  threat change is the shot's motion. The march block and custom keys keep the
+  historical straight aimed shot.
+- **Tank — rotating/spiral ring timing.** The radial weapon advances its ring
+  phase by `RADIAL_RING_ROTATION_STEP_RAD = π/8` on each successive volley,
+  tracked by the bridged `EnemyWeaponCadence.volleyIndex`. The first volley is
+  the historical phase-0 ring; bullet count, speed and the two-phase advance
+  cue/fire tell are unchanged.
+- **Swarm — staggered coordinated burst.** The coordinated weapon fires its
+  `burstCount` flecks one every `COORDINATED_STAGGER_MS` (two 16th-note lattice
+  steps = 375 ms at 80 BPM, `COORDINATED_STAGGER_STEP_MULTIPLES = 2`), fanned
+  across `COORDINATED_STAGGER_FAN_RAD = 0.24` rad around the aim line and
+  capped at `COORDINATED_MAX_FLECKS_PER_BURST = 5`. The shot probability rolls
+  once per volley (a failed roll produces no burst); the CSV authors
+  `burstCount: 3`, `shotProbability: 0.15`, `fireInterval: 1500 ms`. The
+  stagger keeps the volley on the shared beat grid.
+
+**Beat-grid rule for enemy cadence.** Every shipped and new enemy
+`fireInterval` is an exact multiple of the shared 16th-note lattice (187.5 ms
+at 80 BPM, `beatSubdivisionMs(SIXTEENTH_NOTE_SUBDIVISIONS)` in
+`src/utils/beat.ts`). The shipped CSV rows and registered weapon-definition
+cadences were snapped to the nearest lattice multiple (for example Scout
+1200 → 1125 ms, Diver minefield 2600 → 2625 ms, Tank 2400 → 2437.5 ms, Raider
+seeker 1800 → 1875 ms, Phaser laser 2000 → 2062.5 ms, Swarm 900 → 1500 ms with
+the new 3-fleck burst and 0.15 probability). `src/data/enemyCadenceLattice.test.ts`
+enforces the invariant catalogue-wide across the CSV catalogue, the registered
+weapon definitions and the entity default constants, so no off-grid enemy
+cadence can be authored. The `DEFAULT_ENEMY_CONFIGS` seed fallback keeps the
+documented legacy cadence divergence (as with the minefield/seeker/laser
+slices) so the difficulty model, campaign composition and recorded evaluation
+baselines stay byte-stable; the CSV remains the runtime source of truth.
+
+**Gym↔game parity.** All three behaviours live in the shared weapon layer and
+are exercised through `fireForEnemy` / `collectEnemyFire` and the shared bullet
+lifecycle in `PlayScene` and `GymFodderEnemies`; pinned by
+`src/entities/__tests__/enemyVarietyPass.test.ts`,
+`src/scenes/PlayScene.test.ts` and `src/scenes/gym/GymFodderEnemies.test.ts`.
+
 #### Minefield weapon (AH-0MXCCKHYY004C4PR)
 
 The first shipped net-new weapon. `minefield` is a registered,
@@ -3166,7 +3230,7 @@ dispatches through the shared `construct` host).
   breathing pulse once armed; the `mine` muzzle pop marks deployment and the
   shared impact cue/flash marks detonation.
 - **Balance numbers.** The shipped `diver` row carries `weaponId: minefield`
-  with mining tuned through the existing columns: `fireInterval` 2600 ms,
+  with mining tuned through the existing columns: `fireInterval` 2625 ms,
   `burstCount` 3, `shotProbability` 0.85, `bulletSpeed` 110 px/s (pinned),
   `bulletLifetime` 1.5 s (pinned), `bulletColor` `0xff5544`, `bulletSize` 5.
   See `docs/BALANCING.md` for the recorded tuning evidence.
@@ -3219,7 +3283,7 @@ and fires directly through the shared `construct` host.
   and `playBulletDestructionSound`, and Force Field/invulnerability behave
   exactly as for any enemy bullet.
 - **Balance numbers.** The shipped `raider` row carries `weaponId: seeker`
-  with tuning through the existing columns: `fireInterval` 1800 ms,
+  with tuning through the existing columns: `fireInterval` 1875 ms,
   `shotProbability` 0.7, `bulletSpeed` 150 px/s, `burstCount` 1,
   `bulletLifetime` 1.4 s (pinned/unused by the seeker), `bulletColor`
   `0xffb347`, `bulletSize` 5. The recorded eval-harness evidence lives in
@@ -3280,7 +3344,7 @@ and fires directly through the shared `construct` host.
   are station-keeping marker bullets and share the behaviour-projectile caps
   (`MAX_BEHAVIOUR_PROJECTILES` 64) and the scene's bounded bullet list.
 - **Balance numbers.** The shipped `phaser` row carries `weaponId: laser`
-  with `fireInterval` 2000 ms, `shotProbability` 1, `burstCount` 1,
+  with `fireInterval` 2062.5 ms, `shotProbability` 1, `burstCount` 1,
   `bulletColor` `0x9b5cff`, `bulletSize` 5, `bulletSpeed` 90 px/s (pinned) and
   `bulletLifetime` 1.75 s (pinned/unused by the laser, which owns its
   telegraph + duration). See `docs/BALANCING.md` for the recorded tuning

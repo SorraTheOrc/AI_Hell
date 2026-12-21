@@ -54,8 +54,19 @@ export const SCOUT_BULLET_SIZE = 3;
 /** Bullet speed in px/s. */
 export const SCOUT_BULLET_SPEED = 100;
 
-/** Milliseconds a scout waits between aimed shots. */
-export const SCOUT_FIRE_INTERVAL = 1200;
+/** Milliseconds a scout waits between aimed shots (6 × 187.5 ms 16th steps). */
+export const SCOUT_FIRE_INTERVAL = 1125;
+
+/**
+ * Scout bullet movement (AH-0MXCCKK16008EMUC variety pass): the shared
+ * `accelerate` component — the pellet flies along its aimed heading and ramps
+ * up to a bounded 170 px/s ceiling, so Scout volleys read as accelerating
+ * lances rather than the same constant-speed spray as every other aimed shot.
+ */
+export const SCOUT_BULLET_MOVEMENT: BulletMovementSpec = Object.freeze({
+  pattern: 'accelerate',
+  params: { acceleration: 60, maxSpeed: 170 },
+});
 
 // ── Shared movement path (AH-0MXCE2E58004JS1U) ──────────────────────
 //
@@ -226,7 +237,7 @@ export class Scout extends BaseEnemy {
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
       rng: config.rng,
-      bulletMovement: config.bulletMovement,
+      bulletMovement: config.bulletMovement ?? SCOUT_BULLET_MOVEMENT,
       movementPath: config.movementPath ?? SCOUT_MOVEMENT_PATH,
     };
     // The Scout no longer registers a local movement component by default

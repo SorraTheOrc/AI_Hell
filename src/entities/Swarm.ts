@@ -47,8 +47,11 @@ export const SWARM_BULLET_SIZE = 3;
 /** Bullet speed in px/s for coordinated bursts. */
 export const SWARM_BULLET_SPEED = 90;
 
-/** Milliseconds between coordinated burst volleys. */
-export const SWARM_BURST_INTERVAL = 900;
+/**
+ * Milliseconds between coordinated burst volleys (8 × 187.5 ms 16th steps =
+ * one beat at 80 BPM).
+ */
+export const SWARM_BURST_INTERVAL = 1500;
 
 /** How many distinct clusters to divide a swarm into. */
 export const SWARM_CLUSTER_COUNT = 3;
@@ -138,6 +141,12 @@ export interface SwarmConfig {
   bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
   /**
+   * Staggered fleck count per coordinated burst volley (AH-0MXCCKK16008EMUC).
+   * The shipped `swarm` CSV row authors 3; a direct construction defaults to
+   * 1 to preserve the historical single-fleck entity behaviour.
+   */
+  burstCount?: number;
+  /**
    * Chance (fraction `0.0`–`1.0`) that this member fires when the burst
    * interval elapses (per shot cycle). Defaults to `1.0` (current
    * behaviour). A failed roll consumes the cycle with no bullet.
@@ -226,6 +235,7 @@ export class Swarm extends BaseEnemy {
       bulletLifetime: config.bulletLifetime,
       bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? SWARM_BURST_INTERVAL,
+      burstCount: config.burstCount ?? 1,
       shotProbability: config.shotProbability,
       health: config.health,
       forceFieldHits: config.forceFieldHits,

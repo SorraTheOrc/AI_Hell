@@ -113,7 +113,7 @@ export const PHASER_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
 ]);
 
 /** Firing interval (ms) — how often Phasers fire in predictable cycles. */
-export const PHASER_FIRE_INTERVAL = 2000;
+export const PHASER_FIRE_INTERVAL = 2062.5;
 
 /** Advance audio cue duration (ms) — minimum 500 ms lead time per GDD. */
 export const PHASER_ADVANCE_CUE_DURATION = 600;

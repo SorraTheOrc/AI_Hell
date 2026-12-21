@@ -113,6 +113,11 @@ import { DEFAULT_ENEMY_CONFIGS } from '../core/configDefaults';
 import { createEnemyFromConfig } from '../entities/enemyFactory';
 import { fireForEnemy } from '../entities/enemyFire';
 import { advanceWrappingBullets } from './core/bulletLifecycle';
+import { BULLET_ACCELERATE_ID } from './core/bulletMovement';
+import {
+  COORDINATED_STAGGER_MS,
+  RADIAL_RING_ROTATION_STEP_RAD,
+} from '../entities/enemyWeapons';
 import type { BulletBehaviourHandle } from './core/bulletBehaviour';
 import { RUN_ENDED_EVENT } from '../core/runEndedSignal';
 import {
@@ -1640,6 +1645,116 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     scene.tick(0.35);
     expect(hazard.expired).toBe(true);
     expect(scene.getEnemyBullets()).not.toContain(laser);
+  });
+
+  it('AH-0MXCCKK16008EMUC — Scout accelerate, Tank spiral and Swarm stagger exercise through PlayScene shared lifecycle', async () => {
+    const scene = await bootPlay();
+    const player = scene.getPlayer()!;
+    const hot = scene as unknown as { enemyBullets: unknown[] };
+    const NOW = 1_000_000;
+    const base = { row: 0, col: 0 };
+
+    // Scout: the aimed pellet accelerates through the shared bullet movement
+    // component and the shared lifecycle.
+    const scout = createEnemyFromConfig(
+      scene,
+      {
+        ...DEFAULT_ENEMY_CONFIGS.scout,
+        key: 'scout',
+        fireInterval: 1000,
+        shotProbability: 1,
+        bulletSpeed: 90,
+        bulletLifetime: 1.4,
+      },
+      player.x + 140,
+      player.y - 140,
+      base,
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget(x: number, y: number): void;
+    };
+    scout.shootEnabled = true;
+    scout.setAimTarget(player.x, player.y);
+    expect(fireForEnemy(scout, 'scout', NOW)).toHaveLength(0);
+    const [pellet] = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(scout, 'scout', NOW + 600);
+    expect(pellet.movement?.componentId).toBe(BULLET_ACCELERATE_ID);
+    const launchSpeed = pellet.movement?.state['speed'] as number;
+    hot.enemyBullets.push(pellet);
+    scene.tick(0.25);
+    expect(pellet.movement?.state['speed'] as number).toBeGreaterThan(
+      launchSpeed,
+    );
+
+    // Tank: successive radial volleys rotate the ring phase.
+    const tank = createEnemyFromConfig(
+      scene,
+      {
+        ...DEFAULT_ENEMY_CONFIGS.tank,
+        key: 'tank',
+        fireInterval: 1000,
+        shotProbability: 1,
+        burstCount: 6,
+        bulletSpeed: 75,
+      },
+      player.x - 140,
+      player.y - 140,
+      base,
+      () => 0,
+    ) as unknown as { shootEnabled: boolean };
+    tank.shootEnabled = true;
+    const firstRing = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(tank, 'tank', NOW);
+    const secondRing = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(tank, 'tank', NOW + 1000);
+    expect(firstRing).toHaveLength(6);
+    expect(secondRing).toHaveLength(6);
+    expect(
+      Math.atan2(secondRing[0].vy, secondRing[0].vx),
+    ).toBeCloseTo(RADIAL_RING_ROTATION_STEP_RAD, 6);
+
+    // Swarm: the coordinated burst staggers its flecks on the shared gap.
+    const swarm = createEnemyFromConfig(
+      scene,
+      {
+        ...DEFAULT_ENEMY_CONFIGS.swarm,
+        key: 'swarm',
+        fireInterval: 1500,
+        burstCount: 3,
+        shotProbability: 1,
+        bulletSpeed: 90,
+      },
+      player.x,
+      player.y - 160,
+      base,
+      () => 0.5,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget(x: number, y: number): void;
+    };
+    swarm.shootEnabled = true;
+    swarm.setAimTarget(player.x, player.y);
+    const fleck1 = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(swarm, 'swarm', NOW);
+    const fleck2 = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(swarm, 'swarm', NOW + COORDINATED_STAGGER_MS);
+    const fleck3 = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(swarm, 'swarm', NOW + 2 * COORDINATED_STAGGER_MS);
+    expect([fleck1.length, fleck2.length, fleck3.length]).toEqual([1, 1, 1]);
+    expect(Math.atan2(fleck1[0].vy, fleck1[0].vx)).not.toBeCloseTo(
+      Math.atan2(fleck3[0].vy, fleck3[0].vx),
+      6,
+    );
+    hot.enemyBullets.push(fleck1[0]);
+    scene.tick(0.05);
+    expect(scene.getEnemyBullets()).toContain(fleck1[0]);
   });
 
   // ── F7: composed player-death juice on the lose-life path ─────────

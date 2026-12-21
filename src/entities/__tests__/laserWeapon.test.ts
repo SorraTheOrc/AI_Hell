@@ -101,7 +101,7 @@ describe('laser weapon — registry, telegraph and beam hazard (AH-0MXCCKJD8007A
       MIN_BULLET_TELEGRAPH_MS,
     );
     expect(definition.telegraph.durationMs).toBe(LASER_TELL_MS);
-    expect(definition.cadence.intervalMs).toBe(2000);
+    expect(definition.cadence.intervalMs).toBe(2062.5);
     expect(definition.sfx.fire).not.toBeNull();
     expect(definition.sfx.advance).not.toBeNull();
     expect(definition.legacyMethod).toBe('tryFireLaser');

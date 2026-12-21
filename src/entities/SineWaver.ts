@@ -38,7 +38,7 @@ export const SINEWAVER_BULLET_SIZE = 3;
 export const SINEWAVER_BULLET_SPEED = 100;
 
 /** Milliseconds between aimed shots. */
-export const SINEWAVER_FIRE_INTERVAL = 1300;
+export const SINEWAVER_FIRE_INTERVAL = 1312.5;
 
 /**
  * SineWaver bullet movement (AH-0MXC4421N000KJ76): the shared `sine` bullet

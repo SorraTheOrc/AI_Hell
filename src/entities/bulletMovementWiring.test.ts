@@ -15,6 +15,8 @@ import { bootScene, type BootedGame } from '../test/gameHarness';
 import { createSeededRng } from '../core/rng';
 import { advanceWrappingBullets } from '../scenes/core/bulletLifecycle';
 import {
+  BULLET_ACCELERATE_ID,
+  BULLET_CONSTANT_ID,
   BULLET_SINE_ID,
   BULLET_WEAVE_ID,
   type BulletMovementHandle,
@@ -159,17 +161,31 @@ describe('enemy bullet movement wiring (AH-0MXC4421N000KJ76)', () => {
     scout.destroy();
   });
 
-  it('the shipped straight shooters keep the default constant path with no extra rng draw', async () => {
+  it('Scout fires the accelerating pellet (variety pass, AH-0MXCCKK16008EMUC)', async () => {
     booted = await bootScene([HarnessScene]);
     const scout = makeScout(11);
     const bullet = fireAimed(scout);
 
-    // No seeded movement handle: the lifecycle lazily resolves `constant`.
-    expect(bullet.movement).toBeUndefined();
+    expect(bullet.movement?.componentId).toBe(BULLET_ACCELERATE_ID);
+    const launchSpeed = Math.hypot(bullet.vx, bullet.vy);
+    // The shared lifecycle advances the accelerating shot: speed increases.
     const live = [bullet];
+    const start = { x: bullet.graphics.x, y: bullet.graphics.y };
     for (let i = 0; i < 60; i++) advanceWrappingBullets(live, 1 / 60);
-    expect(bullet.movement?.componentId).toBe('constant');
+    expect(bullet.movement?.state['speed']).toBeGreaterThan(launchSpeed);
+    expect(bullet.graphics.x).not.toBe(start.x);
+    expect(bullet.graphics.y).not.toBe(start.y);
 
+    scout.destroy();
+  });
+
+  it('an explicit constant bulletMovement override keeps the straight aimed shot', async () => {
+    booted = await bootScene([HarnessScene]);
+    const scout = makeScout(11, {
+      bulletMovement: { pattern: BULLET_CONSTANT_ID },
+    });
+    const bullet = fireAimed(scout);
+    expect(bullet.movement?.componentId).toBe(BULLET_CONSTANT_ID);
     scout.destroy();
   });
 

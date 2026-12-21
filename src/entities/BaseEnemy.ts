@@ -252,6 +252,16 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   /** Clock value when the current fire telegraph started. */
   protected _tellStartTime = 0;
 
+  /**
+   * Shared weapon-layer cadence state (AH-0MXCCKK16008EMUC variety pass):
+   * radial volley counter and coordinated staggered-burst cursor. Read and
+   * written only through the bridged `EnemyWeaponCadence` host.
+   */
+  protected _weaponVolleyIndex = 0;
+  protected _weaponBurstRemaining = 0;
+  protected _weaponNextBurstShotTime = 0;
+  protected _weaponBurstBaseSpread = 0;
+
   /** Configured burst / radial-spoke count (defaults to 1). */
   protected readonly _burstCount: number;
 
@@ -470,7 +480,7 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     this._bulletSpeed = config.bulletSpeed ?? 100;
     this._bulletLifetime = config.bulletLifetime ?? 1.5;
     this._bulletMovement = config.bulletMovement;
-    this._fireInterval = config.fireInterval ?? 1000;
+    this._fireInterval = config.fireInterval ?? 937.5;
     this._shotProbability = config.shotProbability ?? 1.0;
     this._burstCount = config.burstCount ?? 1;
     this._health = config.health ?? 1;
@@ -1150,6 +1160,30 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
       },
       set tellStartTime(value: number) {
         self._tellStartTime = value;
+      },
+      get volleyIndex() {
+        return self._weaponVolleyIndex;
+      },
+      set volleyIndex(value: number) {
+        self._weaponVolleyIndex = value;
+      },
+      get burstRemaining() {
+        return self._weaponBurstRemaining;
+      },
+      set burstRemaining(value: number) {
+        self._weaponBurstRemaining = value;
+      },
+      get nextBurstShotTime() {
+        return self._weaponNextBurstShotTime;
+      },
+      set nextBurstShotTime(value: number) {
+        self._weaponNextBurstShotTime = value;
+      },
+      get burstBaseSpread() {
+        return self._weaponBurstBaseSpread;
+      },
+      set burstBaseSpread(value: number) {
+        self._weaponBurstBaseSpread = value;
       },
     };
     const scene = (this.scene ?? null) as Phaser.Scene | null;

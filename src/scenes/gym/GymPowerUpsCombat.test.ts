@@ -265,7 +265,8 @@ describe('GymPowerUpsCombat AC2: scout formation + SHOOT toggle', () => {
     expect(scene.getEnemyBullets()).toHaveLength(0);
 
     // Advancing the clock past the fire interval starts the two-phase tell...
-    scene.time.now = SCOUT_FIRE_INTERVAL;
+    // The entity's configured interval (the seed fallback here) gates the cycle.
+    scene.time.now = loadEnemyConfig('scout').fireInterval;
     scene.tick(1 / 60);
     expect(scene.getEnemyBullets()).toHaveLength(0);
 

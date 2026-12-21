@@ -40,6 +40,10 @@ import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
 import { aimVectorToTarget } from '../scenes/core/enemyTargeting';
 import { GAME_HEIGHT, GAME_WIDTH } from '../core/constants';
 import {
+  SIXTEENTH_NOTE_SUBDIVISIONS,
+  beatSubdivisionMs,
+} from '../utils/beat';
+import {
   DEFAULT_ENEMY_WEAPON_ID,
   ENEMY_WEAPON_IDS,
   defaultWeaponIdForShotPattern,
@@ -78,6 +82,30 @@ const TELEGRAPH_TELL_MS = 600;
 
 /** Downward spread total angle for the Diver spread burst (π/6 = 30°). */
 const SPREAD_BURST_ANGLE = Math.PI / 6;
+
+/**
+ * Radar/radial ring phase rotation per Tank volley (radians): successive radial
+ * bursts spiral around the circle instead of repeating the exact same spokes
+ * (AH-0MXCCKK16008EMUC variety pass). The first volley is the historical
+ * phase-0 ring, so existing first-volley output is unchanged.
+ */
+export const RADIAL_RING_ROTATION_STEP_RAD = Math.PI / 8;
+
+/**
+ * Gap between staggered flecks in one coordinated burst (AH-0MXCCKK16008EMUC):
+ * two 16th-note lattice steps (375 ms at 80 BPM). Keeping the stagger on the
+ * shared lattice keeps the staggered volley on-beat.
+ */
+export const COORDINATED_STAGGER_STEP_MULTIPLES = 2;
+export const COORDINATED_STAGGER_MS =
+  beatSubdivisionMs(SIXTEENTH_NOTE_SUBDIVISIONS) *
+  COORDINATED_STAGGER_STEP_MULTIPLES;
+
+/** Total angular fan spread across one staggered coordinated burst (radians). */
+export const COORDINATED_STAGGER_FAN_RAD = 0.24;
+
+/** Hard cap: flecks in one staggered coordinated burst. */
+export const COORDINATED_MAX_FLECKS_PER_BURST = 5;
 
 /** Hard cap: mines deployed in one minefield volley. */
 export const MAX_MINES_PER_VOLLEY = 3;
@@ -258,6 +286,14 @@ export interface EnemyWeaponCadence {
   lastFireTime: number;
   isTelling: boolean;
   tellStartTime: number;
+  /** Monotonic volley counter for rotating/spiral ring timing (radial). */
+  volleyIndex?: number;
+  /** Remaining staggered flecks in the active coordinated burst. */
+  burstRemaining?: number;
+  /** Earliest time (ms) the next staggered coordinated fleck may fire. */
+  nextBurstShotTime?: number;
+  /** Base aim spread (radians) drawn once when the coordinated burst starts. */
+  burstBaseSpread?: number;
 }
 
 /**
@@ -613,11 +649,18 @@ function fireRadialWeapon(
   const visual = resolveEnemyBulletVisual(definition.visual as EnemyBulletArchetype);
   spawnMuzzle(host, scene, 0, visual);
 
+  // Rotating/spiral ring timing (AH-0MXCCKK16008EMUC): each successive volley
+  // advances the ring phase, while the first volley stays at the historical
+  // phase 0 (unchanged golden output).
+  const volleyIndex = cadence.volleyIndex ?? 0;
+  cadence.volleyIndex = volleyIndex + 1;
+  const ringOffset = volleyIndex * RADIAL_RING_ROTATION_STEP_RAD;
+
   const burstCount = host.burstCount ?? 1;
   const speed = host.bulletSpeed ?? 0;
   const bullets: EnemyWeaponBullet[] = [];
   for (let i = 0; i < burstCount; i++) {
-    const angle = (Math.PI * 2 * i) / burstCount;
+    const angle = ringOffset + (Math.PI * 2 * i) / burstCount;
     const vx = Math.cos(angle) * speed;
     const vy = Math.sin(angle) * speed;
     const movement = host.createBulletMovementHandle?.(vx, vy, visual);
@@ -1036,21 +1079,65 @@ function fireLaserWeapon(
   return [bullet];
 }
 
-/** Coordinated burst (Swarm): one slightly-spread aimed fleck per member. */
+/**
+ * Coordinated burst (Swarm): a staggered, slightly-spread aimed fleck stream
+ * per member (AH-0MXCCKK16008EMUC variety pass). The volley's `burstCount`
+ * flecks leave one every `COORDINATED_STAGGER_MS` (two 16th-note steps) with a
+ * deterministic fan offset per fleck, so the cluster reads as a staggered
+ * burst rather than a single spray fleck. The shot probability is rolled once
+ * at the volley decision point; `fireInterval` still governs the gap between
+ * volley starts.
+ */
 function fireCoordinatedWeapon(
   definition: EnemyWeaponDefinition,
   host: EnemyWeaponHost,
   now: number,
 ): EnemyWeaponBullet[] {
-  if (!host.shootEnabled || !host.alive) return [];
+  if (!host.shootEnabled || !host.alive) {
+    if (host.cadence) host.cadence.burstRemaining = 0;
+    return [];
+  }
   const cadence = host.cadence;
   const target = host.target;
   if (!cadence || !target) return [];
-  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
-  cadence.lastFireTime = now;
-  if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) return [];
   const scene = host.scene;
   if (!scene) return [];
+
+  const interval = host.fireInterval ?? 0;
+  const burstTotal = Math.max(
+    1,
+    Math.min(
+      COORDINATED_MAX_FLECKS_PER_BURST,
+      Number.isFinite(host.burstCount ?? 1)
+        ? Math.trunc(host.burstCount ?? 1)
+        : 1,
+    ),
+  );
+  const volleyDue = now - cadence.lastFireTime >= interval;
+  const remainingBefore = cadence.burstRemaining ?? 0;
+  const continuing = remainingBefore > 0 && !volleyDue;
+  let shotIndex: number;
+  let spread: number;
+  if (continuing) {
+    if (now < (cadence.nextBurstShotTime ?? 0)) return [];
+    shotIndex = Math.max(0, burstTotal - remainingBefore);
+    spread = cadence.burstBaseSpread ?? 0;
+  } else {
+    if (!volleyDue) return [];
+    cadence.lastFireTime = now;
+    cadence.burstRemaining = 0;
+    cadence.nextBurstShotTime = 0;
+    if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) return [];
+    spread = ((host.rng?.() ?? 0.5) - 0.5) * 0.3;
+    cadence.burstBaseSpread = spread;
+    shotIndex = 0;
+    cadence.burstRemaining = burstTotal;
+  }
+
+  const remainingAfter = Math.max(0, (cadence.burstRemaining ?? 1) - 1);
+  cadence.burstRemaining = remainingAfter;
+  cadence.nextBurstShotTime =
+    remainingAfter > 0 ? now + COORDINATED_STAGGER_MS : 0;
 
   const x = host.x ?? 0;
   const y = host.y ?? 0;
@@ -1058,8 +1145,12 @@ function fireCoordinatedWeapon(
   const visual = resolveEnemyBulletVisual(definition.visual as EnemyBulletArchetype);
 
   const baseAngle = Math.atan2(target.y - y, target.x - x);
-  const spread = ((host.rng?.() ?? 0.5) - 0.5) * 0.3;
-  const angle = baseAngle + spread;
+  const fanOffset =
+    burstTotal === 1
+      ? 0
+      : (shotIndex - (burstTotal - 1) / 2) *
+        (COORDINATED_STAGGER_FAN_RAD / (burstTotal - 1));
+  const angle = baseAngle + spread + fanOffset;
   spawnMuzzle(host, scene, angle, visual);
 
   const speed = host.bulletSpeed ?? 0;
@@ -1146,7 +1237,7 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     id: 'none',
     description: 'Non-firing archetype: body contact (or a separate hazard) is the threat.',
     shotPattern: 'none',
-    cadence: { intervalMs: 1000 },
+    cadence: { intervalMs: 937.5 },
     telegraph: { durationMs: 0 },
     visual: 'scout',
     behaviour: 'straight',
@@ -1158,9 +1249,9 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
   }),
   aimed: defineWeapon({
     id: 'aimed',
-    description: 'Two-phase telegraphed aimed shot (Scout / march / Raider / swooper / sine-waver / looper).',
+    description: 'Two-phase telegraphed aimed shot (Scout / march / Raider / swooper / sine-waver / looper); the Scout pellet accelerates over flight.',
     shotPattern: 'aimed',
-    cadence: { intervalMs: 1200 },
+    cadence: { intervalMs: 1125 },
     telegraph: { durationMs: TELEGRAPH_TELL_MS },
     visual: 'scout',
     behaviour: 'straight',
@@ -1174,7 +1265,7 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     id: 'spread',
     description: 'Downward fan burst of shards (Diver).',
     shotPattern: 'spread',
-    cadence: { intervalMs: 1000 },
+    cadence: { intervalMs: 937.5 },
     telegraph: { durationMs: 0 },
     visual: 'diver',
     behaviour: 'straight',
@@ -1186,9 +1277,9 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
   }),
   radial: defineWeapon({
     id: 'radial',
-    description: 'Evenly spaced full-circle radial burst (Tank).',
+    description: 'Rotating full-circle radial burst (Tank): each volley spirals the ring phase.',
     shotPattern: 'radial',
-    cadence: { intervalMs: 2400 },
+    cadence: { intervalMs: 2437.5 },
     telegraph: { durationMs: 0 },
     visual: 'tank',
     behaviour: 'straight',
@@ -1202,7 +1293,7 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     id: 'radial-bullets',
     description: 'Telegraphed radial burst with one spoke aimed at the target (Phaser).',
     shotPattern: 'radial',
-    cadence: { intervalMs: 2000 },
+    cadence: { intervalMs: 2062.5 },
     telegraph: { durationMs: TELEGRAPH_TELL_MS },
     visual: 'phaser',
     behaviour: 'straight',
@@ -1214,9 +1305,9 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
   }),
   coordinated: defineWeapon({
     id: 'coordinated',
-    description: 'Coordinated burst volley: one slightly-spread aimed fleck per member (Swarm).',
+    description: 'Staggered coordinated burst volley: a short fan of aimed flecks spaced 2 × 16th steps apart (Swarm).',
     shotPattern: 'coordinated',
-    cadence: { intervalMs: 900 },
+    cadence: { intervalMs: 1500 },
     telegraph: { durationMs: 0 },
     visual: 'swarm',
     behaviour: 'straight',
@@ -1233,7 +1324,7 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     id: 'minefield',
     description: 'Telegraphed deployment of armed, lingering proximity mines (AH-0MXCCKHYY004C4PR).',
     shotPattern: 'spread',
-    cadence: { intervalMs: 2600 },
+    cadence: { intervalMs: 2625 },
     telegraph: { durationMs: MINE_ARM_DELAY_MS },
     visual: 'mine',
     behaviour: 'mine',
@@ -1250,7 +1341,7 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     id: 'seeker',
     description: 'Telegraphed bounded-turn homing missile (AH-0MXCCKIO3004O9HA).',
     shotPattern: 'aimed',
-    cadence: { intervalMs: 1800 },
+    cadence: { intervalMs: 1875 },
     telegraph: { durationMs: SEEKER_TELL_MS },
     visual: 'seeker',
     behaviour: 'homing',
@@ -1267,7 +1358,7 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     id: 'laser',
     description: 'Telegraphed bounded-duration beam/hitscan (AH-0MXCCKJD8007AVNT).',
     shotPattern: 'radial',
-    cadence: { intervalMs: 2000 },
+    cadence: { intervalMs: 2062.5 },
     telegraph: { durationMs: LASER_TELL_MS },
     visual: 'laser',
     behaviour: 'beam',

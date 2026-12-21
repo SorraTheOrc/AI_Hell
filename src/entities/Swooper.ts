@@ -39,7 +39,7 @@ export const SWOOPER_BULLET_SIZE = 3;
 export const SWOOPER_BULLET_SPEED = 95;
 
 /** Milliseconds between aimed shots. */
-export const SWOOPER_FIRE_INTERVAL = 1400;
+export const SWOOPER_FIRE_INTERVAL = 1312.5;
 
 /**
  * Swooper bullet movement (AH-0MXC4421N000KJ76): the shared `weave` bullet

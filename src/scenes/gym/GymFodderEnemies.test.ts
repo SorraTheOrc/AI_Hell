@@ -63,6 +63,11 @@ import { Centipede } from '../../entities/Centipede';
 import { Scout } from '../../entities/Scout';
 import { Diver } from '../../entities/Diver';
 import { enemyFireMethod, fireForEnemy } from '../../entities/enemyFire';
+import {
+  COORDINATED_STAGGER_MS,
+  RADIAL_RING_ROTATION_STEP_RAD,
+} from '../../entities/enemyWeapons';
+import { BULLET_ACCELERATE_ID } from '../core/bulletMovement';
 import { createEnemyFromConfig } from '../../entities/enemyFactory';
 import { CentipedeChain } from '../core/centipedeChain';
 import { CENTIPEDE_SEGMENT_COUNT } from '../../waves/CentipedeSpawner';
@@ -2373,6 +2378,133 @@ describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () =>
     const liveBullets = (scene as unknown as { bullets: FormationSceneBullet[] })
       .bullets;
     expect(liveBullets).not.toContain(laser);
+  });
+});
+
+describe('GymFodderEnemies — existing-weapon variety pass (AH-0MXCCKK16008EMUC)', () => {
+  let booted: BootedGame | null = null;
+  const NOW = 1_000_000;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'swarm'
+          ? {
+              ...config,
+              fireInterval: 1500,
+              burstCount: 3,
+              shotProbability: 1,
+            }
+          : config,
+      ),
+    );
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+    document.getElementById('enemy-gym-panel')?.remove();
+  });
+
+  async function bootGymFor(enemyKey: string): Promise<GymFodderEnemies> {
+    class VarietyGym extends GymFodderEnemies {
+      override init(): void {
+        super.init({ enemyKey });
+      }
+    }
+    Object.defineProperty(VarietyGym, 'name', {
+      value: `VarietyGym_${enemyKey.replace(/[^a-z]/g, '')}`,
+    });
+    booted = await bootScene([VarietyGym as unknown as typeof Phaser.Scene]);
+    const scene = booted.scene as unknown as GymFodderEnemies;
+    scene.finishSpawnAnimations();
+    return scene;
+  }
+
+  it('exercises the Scout accelerating shot, Tank spiral and Swarm stagger through the gym fire seam', async () => {
+    // Scout accelerating pellet through the shared dispatcher + lifecycle.
+    const scoutScene = await bootGymFor('scout');
+    const scout = scoutScene.formationEntities[0] as unknown as Scout;
+    scout.shootEnabled = true;
+    const player = scoutScene.getPlayer()!;
+    scout.setAimTarget(player.x, player.y);
+    expect(fireForEnemy(scout, 'scout', NOW)).toHaveLength(0);
+    const [pellet] = fireForEnemy<
+      FormationSceneBullet & {
+        movement?: { componentId: string; state: Record<string, unknown> };
+      }
+    >(scout, 'scout', NOW + 600);
+    expect(pellet.movement?.componentId).toBe(BULLET_ACCELERATE_ID);
+    const launchSpeed = pellet.movement?.state['speed'] as number;
+    (scoutScene as unknown as { bullets: FormationSceneBullet[] }).bullets.push(
+      pellet,
+    );
+    scoutScene.tick(0.25);
+    expect(pellet.movement?.state['speed'] as number).toBeGreaterThan(
+      launchSpeed,
+    );
+    (booted as BootedGame | null)?.game.destroy(true);
+    booted = null;
+
+    // Tank spiral ring through the shared dispatcher.
+    const tankScene = await bootGymFor('tank');
+    const tank = tankScene.formationEntities[0] as unknown as {
+      shootEnabled: boolean;
+      tryFireRadialBurst(now: number): FormationSceneBullet[];
+    };
+    tank.shootEnabled = true;
+    const firstRing = fireForEnemy<FormationSceneBullet & { vx: number; vy: number }>(
+      tank,
+      'tank',
+      NOW,
+    );
+    const secondRing = fireForEnemy<FormationSceneBullet & { vx: number; vy: number }>(
+      tank,
+      'tank',
+      NOW + 2437.5,
+    );
+    const ringSize = DEFAULT_ENEMY_CONFIGS.tank.burstCount;
+    expect(firstRing).toHaveLength(ringSize);
+    expect(secondRing).toHaveLength(ringSize);
+    expect(Math.atan2(secondRing[0].vy, secondRing[0].vx)).toBeCloseTo(
+      RADIAL_RING_ROTATION_STEP_RAD,
+      6,
+    );
+    (booted as BootedGame | null)?.game.destroy(true);
+    booted = null;
+
+    // Swarm staggered coordinated burst through the shared dispatcher.
+    const swarmScene = await bootGymFor('swarm');
+    const swarm = swarmScene.formationEntities[0] as unknown as {
+      shootEnabled: boolean;
+      setAimTarget(x: number, y: number): void;
+    };
+    swarm.shootEnabled = true;
+    const swarmPlayer = swarmScene.getPlayer()!;
+    swarm.setAimTarget(swarmPlayer.x, swarmPlayer.y);
+    const fleck1 = fireForEnemy<
+      FormationSceneBullet & { vx: number; vy: number }
+    >(swarm, 'swarm', NOW);
+    const fleck2 = fireForEnemy<
+      FormationSceneBullet & { vx: number; vy: number }
+    >(swarm, 'swarm', NOW + COORDINATED_STAGGER_MS);
+    const fleck3 = fireForEnemy<
+      FormationSceneBullet & { vx: number; vy: number }
+    >(swarm, 'swarm', NOW + 2 * COORDINATED_STAGGER_MS);
+    expect([fleck1.length, fleck2.length, fleck3.length]).toEqual([1, 1, 1]);
+    expect(Math.atan2(fleck1[0].vy, fleck1[0].vx)).not.toBeCloseTo(
+      Math.atan2(fleck3[0].vy, fleck3[0].vx),
+      6,
+    );
+    (swarmScene as unknown as { bullets: FormationSceneBullet[] }).bullets.push(
+      fleck1[0],
+    );
+    swarmScene.tick(0.05);
+    expect(swarmScene.activeBullets).toContain(fleck1[0]);
   });
 });
 

@@ -51,8 +51,8 @@ export const TANK_BULLET_SPEED = 75;
 /** Number of projectiles in a radial burst (8–12 range). */
 export const TANK_BURST_COUNT = 10;
 
-/** Milliseconds between radial bursts — slower than Scout's 1200 ms. */
-export const TANK_FIRE_INTERVAL = 2400;
+/** Milliseconds between radial bursts (13 × 187.5 ms 16th steps). */
+export const TANK_FIRE_INTERVAL = 2437.5;
 
 /** Seconds a Tank holds its formation position before moving. */
 export const TANK_HOLD_POSITION_SECONDS = 2.5;

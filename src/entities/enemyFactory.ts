@@ -34,6 +34,7 @@ import type { EliteBehaviour } from '../core/eliteVocabulary';
 import type { Mineral } from './Mineral';
 import type { EnemyConfig } from '../core/enemyConfig';
 import { SWARM_CLUSTER_COUNT } from './Swarm';
+import { BULLET_CONSTANT_ID } from '../scenes/core/bulletMovement';
 import { SWARM_CLUSTER_ROW_STRIDE } from '../utils/formations';
 import type { MovementPathRun } from '../scenes/core/movementPaths';
 
@@ -305,6 +306,10 @@ function buildEnemyEntity(
         y,
         formationOffset: offset,
         ...opts,
+        // Preserve the pre-variety straight aimed shot for the march block and
+        // unknown/custom keys (the Scout archetype itself fires accelerating
+        // pellets through SCOUT_BULLET_MOVEMENT).
+        bulletMovement: { pattern: BULLET_CONSTANT_ID },
         movementPath: [],
       });
     }

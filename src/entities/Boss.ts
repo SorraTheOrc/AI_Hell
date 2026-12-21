@@ -162,7 +162,7 @@ export const BOSS_BULLET_LIFETIME = 2.0;
 const BOSS_DESPERATION_SPEED_MULT = 1.6;
 
 /** Interval between attack volleys in ms (phase 1 baseline). */
-export const BOSS_ATTACK_INTERVAL = 1200;
+export const BOSS_ATTACK_INTERVAL = 1125;
 /** Desperation interval (faster). */
 const BOSS_DESPERATION_ATTACK_INTERVAL = 700;
 

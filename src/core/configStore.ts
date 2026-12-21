@@ -432,7 +432,7 @@ function genericEnemyDefault(key: string): EnemyConfig {
     bulletSize: 3,
     shotPattern: 'aimed',
     weaponId: 'aimed',
-    fireInterval: 1200,
+    fireInterval: 1125,
     bulletSpeed: 100,
     bulletLifetime: 1.5,
     burstCount: 1,

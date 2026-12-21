@@ -24,6 +24,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import { createSeededRng } from '../../core/rng';
 import {
+  BULLET_ACCELERATE_ID,
+  BULLET_ACCELERATE_ACCELERATION_PX_S2,
   BULLET_CONSTANT_ID,
   BULLET_MOVEMENT_PATTERN_IDS,
   BULLET_MOVEMENT_REGISTRY,
@@ -103,11 +105,12 @@ function pathOf(
 }
 
 describe('bullet movement registry', () => {
-  it('registers constant, weave and sine', () => {
+  it('registers constant, weave, sine and accelerate', () => {
     expect(BULLET_MOVEMENT_PATTERN_IDS).toEqual([
       BULLET_CONSTANT_ID,
       BULLET_WEAVE_ID,
       BULLET_SINE_ID,
+      BULLET_ACCELERATE_ID,
     ]);
     for (const id of BULLET_MOVEMENT_PATTERN_IDS) {
       expect(BULLET_MOVEMENT_REGISTRY.get(id)?.id).toBe(id);
@@ -267,6 +270,58 @@ describe('sine bullet movement', () => {
     );
     expect(movement.state['amplitude']).toBe(BULLET_SINE_AMPLITUDE_RAD);
     expect(movement.state['frequency']).toBe(BULLET_SINE_FREQUENCY_RAD_PER_SECOND);
+  });
+});
+
+describe('accelerate bullet movement (AH-0MXCCKK16008EMUC variety pass)', () => {
+  const spec: BulletMovementSpec = {
+    pattern: BULLET_ACCELERATE_ID,
+    params: { acceleration: 60, maxSpeed: 180 },
+  };
+
+  it('keeps the launch heading and ramps speed up to the configured ceiling', () => {
+    const movement = createBulletMovement(spec, { vx: 0, vy: 90 });
+    // Launch speed is the initial step; the first step is already faster.
+    const first = movement.step(1 / 60);
+    expect(first.x).toBeCloseTo(0, 6);
+    expect(first.y).toBeGreaterThan(90 / 60);
+
+    // Every step moves further along the launch heading than the last ...
+    let previousDistance = Math.hypot(first.x, first.y);
+    let lastDistance = previousDistance;
+    for (let i = 0; i < 240; i++) {
+      const delta = movement.step(1 / 60);
+      expect(delta.x).toBeCloseTo(0, 6);
+      expect(delta.y).toBeGreaterThan(0);
+      const distance = Math.hypot(delta.x, delta.y);
+      expect(distance).toBeGreaterThanOrEqual(previousDistance - 1e-9);
+      previousDistance = distance;
+      lastDistance = distance;
+    }
+    // Bounded by the speed ceiling (no unbounded runaway).
+    expect(lastDistance).toBeLessThanOrEqual((180 / 60) + 1e-6);
+    expect(movement.state['speed']).toBeLessThanOrEqual(180 + 1e-6);
+  });
+
+  it('is deterministic and draws no rng (straight launch heading, no phase)', () => {
+    const rng = vi.fn(() => 0.42);
+    const a = createBulletMovement(spec, { vx: 50, vy: 0 }, rng);
+    const b = createBulletMovement(spec, { vx: 50, vy: 0 }, rng);
+    expect(rng).not.toHaveBeenCalled();
+    for (let i = 0; i < 30; i++) {
+      expect(a.step(1 / 60)).toEqual(b.step(1 / 60));
+    }
+  });
+
+  it('uses the documented default acceleration and launch × 2 ceiling', () => {
+    const movement = createBulletMovement(
+      { pattern: BULLET_ACCELERATE_ID },
+      { vx: 30, vy: 40 },
+    );
+    expect(movement.state['acceleration']).toBe(
+      BULLET_ACCELERATE_ACCELERATION_PX_S2,
+    );
+    expect(movement.state['maxSpeed']).toBe(100);
   });
 });
 

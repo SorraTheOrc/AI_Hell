@@ -16,6 +16,7 @@
  * | `constant` | straight line from `vx`/`vy` (the shipped default) | `vx`, `vy` |
  * | `weave` | forward travel plus a lateral sinusoid perpendicular to the heading | `vx`, `vy`, seeded `phase`, `amplitude` (px), `frequency` (rad/s) |
  * | `sine` | the heading sweeps sinusoidally around the launch angle at constant speed | `vx`, `vy`, seeded `phase`, `amplitude` (rad), `frequency` (rad/s) |
+ * | `accelerate` | forward travel along the launch heading, speed ramps up to a bounded ceiling | `vx`, `vy`, `acceleration` (px/s²), `maxSpeed` (px/s) |
  *
  * ## `step` returns a displacement
  *
@@ -62,6 +63,8 @@ export const BULLET_CONSTANT_ID = 'constant';
 export const BULLET_WEAVE_ID = 'weave';
 /** Heading sweeps sinusoidally around the launch angle at constant speed. */
 export const BULLET_SINE_ID = 'sine';
+/** Forward travel along the launch heading whose speed ramps up (bounded). */
+export const BULLET_ACCELERATE_ID = 'accelerate';
 
 /** The default bullet movement pattern — every existing shot is straight. */
 export const DEFAULT_BULLET_MOVEMENT_ID = BULLET_CONSTANT_ID;
@@ -71,6 +74,7 @@ export const BULLET_MOVEMENT_PATTERN_IDS: readonly string[] = Object.freeze([
   BULLET_CONSTANT_ID,
   BULLET_WEAVE_ID,
   BULLET_SINE_ID,
+  BULLET_ACCELERATE_ID,
 ]);
 
 // ── Tuning defaults ─────────────────────────────────────────────────
@@ -83,8 +87,12 @@ export const BULLET_WEAVE_FREQUENCY_RAD_PER_SECOND = 6;
 export const BULLET_SINE_AMPLITUDE_RAD = 0.5;
 /** Default sine heading-sweep angular frequency (rad/s). */
 export const BULLET_SINE_FREQUENCY_RAD_PER_SECOND = 5;
+/** Default acceleration for the `accelerate` pattern (px/s²). */
+export const BULLET_ACCELERATE_ACCELERATION_PX_S2 = 60;
+/** Default speed ceiling as a multiple of the launch speed for `accelerate`. */
+export const BULLET_ACCELERATE_MAX_SPEED_MULTIPLIER = 2;
 
-/** Tuning shared by the seeded bullet patterns (`weave`, `sine`). */
+/** Tuning shared by the seeded bullet patterns (`weave`, `sine`, `accelerate`). */
 export interface BulletMovementParams {
   /**
    * Deviation magnitude: px for `weave` (lateral amplitude), radians for
@@ -95,6 +103,10 @@ export interface BulletMovementParams {
   frequency?: number;
   /** Initial phase in radians; seeded from the rng when omitted. */
   phase?: number;
+  /** Acceleration for `accelerate` (px/s², finite non-negative). */
+  acceleration?: number;
+  /** Speed ceiling for `accelerate` (px/s); defaults to launch speed × 2. */
+  maxSpeed?: number;
 }
 
 /** Data-driven bullet-path selection (config field `bulletMovement`). */
@@ -265,6 +277,54 @@ const sineBulletMovement: MovementComponent = {
   },
 };
 
+/**
+ * `accelerate` — forward travel along the launch heading at a speed that
+ * ramps up by `acceleration` px/s² each tick, clamped to `maxSpeed` px/s.
+ *
+ * The launch heading is preserved (no curve) and the speed is bounded, so an
+ * accelerating shot is readable and cannot exceed its configured ceiling.
+ * Draws no rng: the path is deterministic from launch kinematics and params.
+ */
+const accelerateBulletMovement: MovementComponent = {
+  id: BULLET_ACCELERATE_ID,
+  seedState(state) {
+    seedKinematics(state);
+    const speed = numberOr(state['speed'], 0);
+    const acceleration = Math.max(
+      0,
+      numberOr(state['acceleration'], BULLET_ACCELERATE_ACCELERATION_PX_S2),
+    );
+    const configuredMax = numberOr(
+      state['maxSpeed'],
+      speed * BULLET_ACCELERATE_MAX_SPEED_MULTIPLIER,
+    );
+    state['acceleration'] = acceleration;
+    state['maxSpeed'] = Math.max(speed, configuredMax);
+  },
+  step(state, dt) {
+    const step = finiteStep(dt);
+    const heading = numberOr(state['heading'], 0);
+    const acceleration = Math.max(
+      0,
+      numberOr(state['acceleration'], BULLET_ACCELERATE_ACCELERATION_PX_S2),
+    );
+    const speed = numberOr(state['speed'], 0);
+    const maxSpeed = Math.max(
+      speed,
+      numberOr(
+        state['maxSpeed'],
+        speed * BULLET_ACCELERATE_MAX_SPEED_MULTIPLIER,
+      ),
+    );
+    const nextSpeed = Math.min(maxSpeed, speed + acceleration * step);
+    state['speed'] = nextSpeed;
+    return {
+      x: Math.cos(heading) * nextSpeed * step,
+      y: Math.sin(heading) * nextSpeed * step,
+    };
+  },
+};
+
 // ── Registry ────────────────────────────────────────────────────────
 
 /**
@@ -278,6 +338,7 @@ export function createBulletMovementRegistry(): MovementComponentRegistry {
   registry.register(constantBulletMovement);
   registry.register(weaveBulletMovement);
   registry.register(sineBulletMovement);
+  registry.register(accelerateBulletMovement);
   return registry;
 }
 

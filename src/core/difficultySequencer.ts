@@ -338,7 +338,7 @@ function resolveBaseConfig(candidate: CandidateGroup): EnemyConfig {
       bulletColor: 0xff4444,
       bulletSize: 3,
       shotPattern: 'aimed' as EnemyShotPattern,
-      fireInterval: 1200,
+      fireInterval: 1125,
       bulletSpeed: 100,
       bulletLifetime: 1.5,
       burstCount: 1,

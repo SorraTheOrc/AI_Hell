@@ -95,7 +95,7 @@ export const DIVER_BURST_COUNT = 4;
 export const DIVER_BURST_SPREAD_ANGLE = Math.PI / 6; // 30° total spread
 
 /** Milliseconds between spread bursts — faster than Tank. */
-export const DIVER_FIRE_INTERVAL = 1000;
+export const DIVER_FIRE_INTERVAL = 937.5;
 
 /** Formation drift speed — slightly faster than Tank. */
 export const DIVER_FORMATION_DRIFT_SPEED = 30;

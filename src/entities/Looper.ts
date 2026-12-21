@@ -39,7 +39,7 @@ export const LOOPER_BULLET_SIZE = 3;
 export const LOOPER_BULLET_SPEED = 100;
 
 /** Milliseconds between aimed shots. */
-export const LOOPER_FIRE_INTERVAL = 1300;
+export const LOOPER_FIRE_INTERVAL = 1312.5;
 
 // ── Shared movement path: continuous loop (AH-0MXCE2HH9004ZEHJ) ─────
 //
