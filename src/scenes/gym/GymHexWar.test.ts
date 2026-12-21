@@ -47,7 +47,9 @@ import type {
 import {
   RING_1_HEX_FIXTURES,
   RING_2_HEX_FIXTURES,
+  RING_FIXTURE_SEED,
   VARIETY_RING_DEFINITIONS,
+  createSampleHexWarPayload,
 } from '../../core/hangarWar/__fixtures__/ringFixtures';
 import {
   loadHangarWarPayload,
@@ -68,6 +70,7 @@ import { resolveHexCapture, resolveRingAssault } from '../../core/hangarWar/capt
 import {
   areNeighbours,
   findRingDefinition,
+  ringDefinitionsFor,
 } from '../../core/hangarWar/hexRing';
 import {
   defenderUpgradeBreakdown,
@@ -105,6 +108,7 @@ import {
   GYM_HEX_WAR_TITLE,
   type GymTickResult,
 } from './GymHexWar';
+import { HEX_MAP_SCENE_KEY, HexMapScene } from '../HexMapScene';
 
 /** Finds an on-screen text whose content starts with `prefix`. */
 function findTextStartingWith(
@@ -2842,5 +2846,121 @@ describe('GymHexWar — arrow accessors and legend parity (AH-0MXCJEVRJ0049KFB)'
     const firstRecord = first.getTickRecord();
     const second = await bootHexWar({ payload: queuedPayload() });
     expect(second.getTickRecord()).toEqual(firstRecord);
+  });
+});
+
+/**
+ * Gym↔game parity for **generated rings** (AH-0MWLE79AF0014AHJ).
+ *
+ * `GymHexWar` is the headless evidence surface for a seed-derived map, so what
+ * it renders must be the game's read model: for any seed and ring index it
+ * resolves its ring definitions from the same seed-aware source
+ * (`ringDefinitionsFor(payload.seed, payload.ring.ringIndex)`) and builds the
+ * same `buildHexMapModel` the game's `HexMapScene` renders. These cases boot
+ * both scenes over one generated payload per `(seed, ring)` and assert the
+ * read models are deep-equal — a gym-only authored fixture or divergent intel
+ * would fail loudly here.
+ */
+describe('GymHexWar — generated-ring gym↔game parity (AH-0MWLE79AF0014AHJ)', () => {
+  const PARITY_SEEDS = [1, 4242, RING_FIXTURE_SEED] as const;
+  const PARITY_RING_INDICES = [1, 2, 3] as const;
+
+  type TickRecord = NonNullable<ReturnType<GymHexWar['getTickRecord']>>;
+
+  /** Boots the gym over `payload` and returns its read model + tick record. */
+  async function gymViewFor(payload: HangarWarPayload): Promise<{
+    model: HexMapModel;
+    record: TickRecord;
+  }> {
+    const booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, { payload });
+    await advanceGame(booted.game, 200);
+    const gym = booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+    const model = gym.getMapModel();
+    expect(model, 'the gym rendered no map model').not.toBeNull();
+    const record = gym.getTickRecord();
+    expect(record, 'the gym carried no tick record').not.toBeNull();
+    return {
+      model: JSON.parse(JSON.stringify(model)) as HexMapModel,
+      record: record as TickRecord,
+    };
+  }
+
+  /** Boots the game's map over the same payload and tick record. */
+  async function gameViewFor(
+    payload: HangarWarPayload,
+    record: TickRecord,
+  ): Promise<HexMapModel> {
+    const booted = await reuse.boot([HexMapScene]);
+    booted.game.scene.start(HEX_MAP_SCENE_KEY, {
+      payload,
+      storage: null,
+      record,
+    });
+    await advanceGame(booted.game, 200);
+    const game = booted.game.scene.getScene(HEX_MAP_SCENE_KEY) as HexMapScene;
+    return JSON.parse(JSON.stringify(game.getModel())) as HexMapModel;
+  }
+
+  it('AC — gym and game read models are deep-equal for three seeds × rings 1, 2 and 3', async () => {
+    for (const seed of PARITY_SEEDS) {
+      for (const ringIndex of PARITY_RING_INDICES) {
+        const payload = createSampleHexWarPayload(seed, ringIndex);
+        const gym = await gymViewFor(payload);
+        const game = await gameViewFor(payload, gym.record);
+        expect(
+          game,
+          `seed ${seed} ring ${ringIndex}: the gym and the game disagree`,
+        ).toEqual(gym.model);
+      }
+    }
+  });
+
+  it('AC — the read model publishes the generated intel and weapon-hex/special-mission flags', async () => {
+    for (const seed of PARITY_SEEDS) {
+      for (const ringIndex of PARITY_RING_INDICES) {
+        const payload = createSampleHexWarPayload(seed, ringIndex);
+        const { model } = await gymViewFor(payload);
+        const definitions = ringDefinitionsFor(
+          payload.seed,
+          payload.ring.ringIndex,
+        );
+        const definitionById = new Map(
+          definitions.map((definition) => [definition.id, definition] as const),
+        );
+        const stateById = new Map(
+          payload.ring.hexes.map((hex) => [hex.id, hex] as const),
+        );
+
+        // The gym drives the generator's ring for this seed/ring — not the
+        // pinned fixture ring.
+        expect(
+          model.hexes.map((hex) => hex.id),
+          `seed ${seed} ring ${ringIndex}: hex ids`,
+        ).toEqual(definitions.map((definition) => definition.id));
+
+        for (const hex of model.hexes) {
+          const definition = definitionById.get(hex.id)!;
+          const state = stateById.get(hex.id)!;
+          expect(hex.boss, `seed ${seed} ring ${ringIndex} ${hex.id}`).toBe(
+            definition.boss,
+          );
+          expect(hex.strengths).toEqual([...definition.strengths]);
+          expect(hex.weaknesses).toEqual([...definition.weaknesses]);
+          expect(hex.grants).toBe(definition.grants);
+          expect(hex.aggression).toBe(state.aggression);
+          expect(hex.weaponHex).toBe(definition.weaponHex);
+          expect(hex.isSpecialMission).toBe(
+            definition.isSpecialMission === true,
+          );
+        }
+
+        const weaponHexes = model.hexes.filter((hex) => hex.weaponHex);
+        expect(weaponHexes, `seed ${seed} ring ${ringIndex}`).toHaveLength(1);
+        expect(weaponHexes[0].id).toBe(
+          definitions.find((definition) => definition.weaponHex)!.id,
+        );
+      }
+    }
   });
 });

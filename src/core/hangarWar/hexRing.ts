@@ -1646,3 +1646,26 @@ export function findRingDefinition(
   if (ringSize(ringIndex) === 0) return undefined;
   return ringDefinitionsFor(seed, ringIndex).find((hex) => hex.id === hexId);
 }
+
+/**
+ * The ring's single **weapon hex** for `(seed, ringIndex)`
+ * (AH-0MWLE79AF0014AHJ): the definition flagged `weaponHex` in the generated
+ * ring — the ring's hardest hex, which grants the ring's new weapon.
+ *
+ * The generator's single seed-aware content source, exposed as one pure lookup
+ * so a consumer that deploys on "the ring's weapon hex" (the game's hex
+ * deployment, `GymMiniBoss`'s hex-profile control) never hard-codes a fixture
+ * hex id or re-derives the pick. Total: a ring index that is not a ring
+ * resolves to `undefined` rather than throwing.
+ *
+ * @param seed — the war payload seed (any finite number; normalised by the RNG).
+ * @param ringIndex — the ring to resolve (1 = the first ring).
+ * @returns the generated weapon hex definition, or `undefined` for an invalid ring.
+ */
+export function ringWeaponHex(
+  seed: number,
+  ringIndex: number,
+): HexRingDefinition | undefined {
+  if (ringSize(ringIndex) === 0) return undefined;
+  return ringDefinitionsFor(seed, ringIndex).find((hex) => hex.weaponHex);
+}

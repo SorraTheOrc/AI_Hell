@@ -28,6 +28,7 @@ import {
   ringDefinitionsFor,
   ringDepth,
   ringSize,
+  ringWeaponHex,
   validateRingDefinitions,
   type HexContractDefinition,
   type HexRingDefinition,
@@ -702,5 +703,41 @@ describe('createRingState', () => {
         hexes: [],
       });
     }
+  });
+});
+
+/**
+ * The ring's weapon-hex lookup (AH-0MWLE79AF0014AHJ): one pure helper over the
+ * seed-aware generator so the gym and the game resolve "the ring's weapon hex"
+ * from the same source instead of a hard-coded fixture id.
+ */
+describe('ringWeaponHex (AH-0MWLE79AF0014AHJ)', () => {
+  it('returns the generator’s single weapon hex for a seed and ring index', () => {
+    for (const seed of [1, 4242, 994_383]) {
+      for (const ringIndex of [1, 2, 3, 7]) {
+        const definitions = ringDefinitionsFor(seed, ringIndex);
+        const weaponHexes = definitions.filter((hex) => hex.weaponHex);
+        expect(weaponHexes).toHaveLength(1);
+        expect(ringWeaponHex(seed, ringIndex)).toEqual(weaponHexes[0]);
+      }
+    }
+  });
+
+  it('is deterministic for the same (seed, ringIndex)', () => {
+    expect(ringWeaponHex(4242, 2)).toEqual(ringWeaponHex(4242, 2));
+  });
+
+  it('is total: an invalid ring index resolves to undefined instead of throwing', () => {
+    for (const invalid of [0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => ringWeaponHex(1, invalid as number)).not.toThrow();
+      expect(ringWeaponHex(1, invalid as number)).toBeUndefined();
+    }
+  });
+
+  it('tracks the seed: distinct seeds can put the weapon hex on different ids', () => {
+    const ids = new Set(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => ringWeaponHex(seed, 1)?.id),
+    );
+    expect(ids.size).toBeGreaterThan(1);
   });
 });
