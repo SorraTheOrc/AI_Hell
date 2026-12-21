@@ -161,6 +161,61 @@ rows](#how-it-differs-from-the-fixed-100-enemy-rows) for why the sweep is not
 comparable to the budget baseline — so no `discovered-from` work item was
 needed.
 
+### Verification sweep — enemy-weapon epic (AH-0MXCCKM0N006BEBV)
+
+**`Recorded:`** commit `6d5c0316a` (the measured tree; this documentation
+change touches no game code) · 2026-12-21 ·
+[reference machine](#reference-machine) — headless Chromium 140
+(**SwiftShader** software WebGL, the default backend) · CPU throttle **1×**
+(the default) · host load (1/5/15 min) **1.05 / 3.98 / 4.91** at launch ·
+AH-0MXCCKM0N006BEBV.
+
+One `npm run perf:sweep -- --seed 2013458503` at the documented defaults
+(aggression 5, 15 s window with a 5 s warm-up, 1× CPU throttle, 400-enemy
+ceiling, 30-minute budget) — the same seed as the recorded reference sweep and
+the [quiet-host re-baseline](./perf/quiet-host-rebaseline-2026-12-20.json), so
+the representative loadout and the shoot/dive mix match step-for-step. The
+host was quiet at launch (1-minute load 1.05) but other agents' suites started
+during the run: the per-step 1-minute load rose to 3.58 / 7.24 / 7.27 (all
+still inside the ≤ 8 band), which can only lower FPS. The sweep stopped at the
+first below-30 step:
+
+> **playable to 100 enemies; first failure at 150 with average 24.6 FPS**
+
+| Step | Enemies | Dive % | Loadout (level) | Min FPS | Avg FPS | Max FPS | Verdict | Host load (1 min) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 50 | 28 % (14 divers) | `cannon`, `rapid L4`, `wave_laser L4`, `quake L4`, `shard_swarm L4`, `phase_shift L4`, `teleport L4` | 29.9 | 41.7 | 60.6 | playable | 3.58 |
+| 1 | 100 | 48 % (48 divers) | same | 4.3 | 33.1 | 60.2 | playable | 7.24 |
+| 2 | 150 | 39 % (59 divers) | same | 8.6 | 24.6 | 60.2 | failure | 7.27 |
+
+The full archetype mixes are identical to the quiet-host re-baseline: step 0
+(`diver` 14, `tank` 6, `swarm` 7, `phaser` 10, `raider` 8, `march` 5), step 1
+(`diver` 48, `tank` 9, `swarm` 14, `phaser` 9, `raider` 8, `march` 12) and
+step 2 (`diver` 59, `tank` 12, `swarm` 25, `phaser` 19, `raider` 20, `march`
+15). The **minimum FPS of 4.3** at the 100-enemy step is a single 233 ms
+frame, not the sustained load: judge on the average and p95 (p50 16.7 ms at
+50 enemies, 33.3 ms at 100). Both playable-step averages sit inside the
+documented ±20 % noise floor against that quiet-host re-baseline (commit
+`673c9c6c9`, same seed, same machine), and the playable ceiling is
+**unchanged at 100 enemies**:
+
+| Enemies | Quiet-host baseline avg FPS | Verification avg FPS | Delta | Verdict |
+|---|---|---|---|---|
+| 50 | 45.79 | 41.71 | −8.9 % | playable |
+| 100 | 32.67 | 33.13 | +1.4 % | playable |
+| 150 | 19.84 | 24.59 | +23.9 % | failure |
+
+No regression was found: the ceiling and the failing step are identical, and
+the 50-enemy step ran at the busier 3.58 load. The epic added no new
+performance cap beyond the behaviour caps already recorded in [Per-frame
+allocations](#per-frame-allocations-ah-0mvxv0f0y004nent)
+(`MAX_BEHAVIOUR_PROJECTILES` and `MAX_BEHAVIOUR_STEPS_PER_FRAME`, both 64).
+The verdict JSON is committed at
+[`docs/perf/sweep-verification-2026-12-21.json`](./perf/sweep-verification-2026-12-21.json).
+One out-of-scope tooling follow-up was filed (AH-0MXWPTDRO004PQA5): the
+host-band gate reads the launch load average only, so a mid-run load rise is
+visible only in the per-step raw reports.
+
 ### What the sweep measures
 
 - **Enemies that shoot *and* dive.** Every step fields the six late-game

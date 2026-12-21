@@ -1237,6 +1237,55 @@ per-archetype behaviour and telegraph fairness are pinned by
 `src/scenes/PlayScene.test.ts` and
 `src/scenes/gym/GymFodderEnemies.test.ts`.
 
+## Verification pass — enemy-weapon epic (AH-0MXCCKM0N006BEBV)
+
+The closing verification slice of the weapon epic (parent AH-0MXBYUK0W004CJVD
+AC5) re-ran the bot evaluation on the epic tip (commit `6d5c0316a`) so the three
+net-new weapons are confirmed together, not only in their per-slice before/after
+tables above. Identical commands, competent policy, seeds 1–5 (1–10 for the
+campaign):
+
+```bash
+node scripts/evaluate.mjs --batch --games 10 --out <dir>
+node scripts/evaluate.mjs --batch --level 5 --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 8 --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 10 --games 5 --sample-every 5 --out <dir>
+```
+
+| Metric (mean) | Campaign (10 games) | L5 / laser showcase (5) | L8 / seeker showcase (5) | L10 / seeker showcase (5) |
+|---|---|---|---|---|
+| Survival (s) | 300.00 | 13.58 | 12.64 | 8.64 |
+| Wave reached | 10.00 | 1.00 | 1.00 | 1.00 |
+| Level reached | 2.60 | 5.00 | 8.00 | 10.00 |
+| Avoidable hits | 0.20 | 3.00 | 3.00 | 3.00 |
+| Minerals collected | 443.10 | 1.40 | 1.00 | 1.20 |
+| Power-ups collected | 22.90 | 0.00 | 0.00 | 0.00 |
+| Diver kills / game | 63.70 | — | — | 0.60 |
+| Scout kills / game | 134.30 | — | — | — |
+| Swarm kills / game | 67.90 | — | — | 0.80 |
+| Tank kills / game | 14.20 | — | 1.60 | 1.00 |
+| Phaser kills / game | — | 0.80 | — | — |
+
+**Reading the evidence.** The 10-game campaign is unchanged against the
+minefield slice's recorded after-baseline (survival 300 s, wave 10, level 2.60,
+avoidable hits 0.20, Diver kills 62.60 → 63.70, minerals 454.00 → 443.10,
+power-ups 23.80 → 22.90) — mines, seekers and lasers together are survivable and
+not trivial. The level-5 laser showcase reproduces the variety-pass after
+numbers exactly (13.58 s, avoidable hits 3.00, Phaser kills 0.80), and level 10
+reproduces 8.64 s / 3.00 hits. The level-8 seeker showcase survives 12.64 s with
+avoidable hits still 3.00 (the seeker slice's pre-variety-pass baseline was
+21.46 s; the drop tracks the variety pass's cadence snap above, not a new weapon
+defect). As before, the headless arena models enemy fire as generic aimed
+volleys and does not simulate mine/homing/beam geometry (the documented
+fidelity boundary), so weapon-specific fairness stays pinned by the
+unit/behavioural suites cited in each weapon section.
+
+**Beat-grid lattice.** Every enemy `fireInterval` on the runtime CSV, the
+registered weapon definitions and the entity default constants sits on the
+16th-note lattice (187.5 ms at 80 BPM), pinned by
+`src/data/enemyCadenceLattice.test.ts` (green in the verification full-suite
+run).
+
 ## Statistics schema
 
 The report uses one **versioned, shared** schema so bot runs, human-play
