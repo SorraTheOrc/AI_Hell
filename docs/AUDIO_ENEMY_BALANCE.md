@@ -300,6 +300,27 @@ non-explosive victory firework accents. The settings **volume-preview** feedback
 (`playVolumeFeedback`) also keeps its pre-trim behaviour: it is UI, not a
 gameplay explosion.
 
+### 4.5 Enemy laser beam charge/fire cues (AH-0MXCCKJD8007AVNT)
+
+The shipped `laser` enemy weapon reuses the existing Phaser charge/fire pair
+rather than introducing a new baked cue or asset, so the enemy cue set, the
+amplitude tiers, the A-minor scale guard and `public/audio/sfx/checksums.json`
+stay unchanged:
+
+| Phase | Cue | Assets / trim |
+|---|---|---|
+| Charge tell (600 ms) | `playPhaserAdvanceCue` | `aihell-phaser-advance` (subtle tier) × `PHASER_FIRE_VOLUME_SCALE` 0.5 × `ENEMY_WEAPON_FIRE_VOLUME_SCALE` 0.6 → effective **0.30** |
+| Beam live | `playPhaserFireSound` (scheduled at the charge cue's end, 0.6 s) | `aihell-phaser-fire` (subtle tier) × 0.5 × 0.6 → effective **0.30** |
+
+Both cues fire once per laser activation at the decision point, with the fire
+cue landing exactly when the shared beam hazard becomes live — the same
+no-gap advance→fire scheduling as the Phaser's radial volley. Each laser
+activation is bounded (≥ 500 ms charge + 350 ms live, 2000 ms cooldown), and
+the per-cue voice limiter plus the shared enemy-weapon trim keep a field of
+Phasers from dominating the mix. The visual identity (electric-violet charge
+reticle and beam column, `src/vfx/enemyLaserBeam.ts`) is documented in
+`docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` §8.7.
+
 ## 5. Reproducibility
 
 - The raw per-file JSON produced by `tf analyze` (27 files) is byte-deterministic for a given

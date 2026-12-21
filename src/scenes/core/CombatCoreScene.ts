@@ -54,6 +54,7 @@
 import Phaser from 'phaser';
 
 import type { BulletBehaviourHandle } from './bulletBehaviour';
+import type { EnemyBeamHazardHandle } from './enemyBeamHazard';
 
 import {
   GAME_HEIGHT,
@@ -305,6 +306,13 @@ export interface CombatEnemyBullet {
    * straight bullets — the unchanged fast path.
    */
   behaviour?: BulletBehaviourHandle;
+  /**
+   * Optional stationary telegraphed beam hazard handle (AH-0MXCCKJD8007AVNT):
+   * carried by the laser weapon's marker bullet and consumed by the shared
+   * combat collision pass (damage once per activation, no wrap). Absent on
+   * straight bullets — the unchanged fast path.
+   */
+  beamHazard?: EnemyBeamHazardHandle;
 }
 
 /**

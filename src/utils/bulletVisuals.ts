@@ -1293,7 +1293,8 @@ export type EnemyBulletArchetype =
   | 'capturer'
   | 'orbital-strike'
   | 'mine'
-  | 'seeker';
+  | 'seeker'
+  | 'laser';
 
 /**
  * An enemy bullet's visual identity — the shape/colour/feel knobs the shared
@@ -1502,6 +1503,18 @@ export const ENEMY_BULLET_VISUALS: Record<EnemyBulletArchetype, EnemyBulletVisua
     thickness: 1.3,
     tail: 1.2,
     muzzle: { color: 0xffb347, radius: 6, duration: 0.14 },
+  },
+  // Enemy laser emitter (AH-0MXCCKJD8007AVNT): the hazard's emitter spark and
+  // launch pop. Electric violet with a white-hot rim, deliberately distinct
+  // from the player's amber mining laser, the wave laser's red hitscan and the
+  // Capturer's magenta tractor beam; the full beam column is drawn by the
+  // shared `vfx/enemyLaserBeam` seam from the hazard geometry.
+  laser: {
+    shape: 'spark',
+    color: 0x9b5cff,
+    rimColor: 0xffffff,
+    thickness: 1.3,
+    muzzle: { color: 0x9b5cff, radius: 7, duration: 0.16 },
   },
 };
 

@@ -22,7 +22,7 @@ const GUARDED_ENTITIES: ReadonlyArray<{
   { file: 'src/entities/Scout.ts', methods: ['tryFireAimedBullet'] },
   { file: 'src/entities/Diver.ts', methods: ['tryFireSpreadBurst'] },
   { file: 'src/entities/Tank.ts', methods: ['tryFireRadialBurst'] },
-  { file: 'src/entities/Phaser.ts', methods: ['tryFireRadialBullets'] },
+  { file: 'src/entities/Phaser.ts', methods: ['tryFireRadialBullets', 'tryFireLaser'] },
   { file: 'src/entities/Swarm.ts', methods: ['tryFireBurstBullet'] },
   { file: 'src/entities/Raider.ts', methods: ['tryFireAimedBullet', 'tryFireSeeker'] },
   {

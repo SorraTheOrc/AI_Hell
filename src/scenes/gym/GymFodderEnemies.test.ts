@@ -2277,6 +2277,105 @@ describe('GymFodderEnemies — seeker missile coverage (AH-0MXCCKIO3004O9HA)', (
   });
 });
 
+describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'phaser'
+          ? {
+              ...config,
+              weaponId: 'laser',
+              fireInterval: 1,
+              shotProbability: 1,
+              bulletColor: 0x9b5cff,
+              bulletSize: 5,
+            }
+          : config,
+      ),
+    );
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+    document.getElementById('enemy-gym-panel')?.remove();
+  });
+
+  it('routes the shipped Phaser laser through the shared dispatcher, hazard lifecycle and collision pass', async () => {
+    class LaserPhaserGym extends GymFodderEnemies {
+      override init(): void {
+        super.init({ enemyKey: 'phaser' });
+      }
+    }
+    Object.defineProperty(LaserPhaserGym, 'name', {
+      value: 'LaserPhaserGym',
+    });
+    booted = await bootScene([
+      LaserPhaserGym as unknown as typeof Phaser.Scene,
+    ]);
+    const scene = booted.scene as unknown as GymFodderEnemies;
+    scene.finishSpawnAnimations();
+    const phaser = scene.formationEntities[0] as unknown as PhaserEntity;
+    const player = scene.getPlayer()!;
+    phaser.shootEnabled = true;
+    phaser.setAimTarget(player.x, player.y);
+
+    expect(enemyFireMethod('phaser')).toBe('tryFireLaser');
+    const NOW = 1_000_000;
+    const lasers = fireForEnemy<
+      FormationSceneBullet & {
+        beamHazard?: {
+          originX: number;
+          originY: number;
+          angle: number;
+          live: boolean;
+          expired: boolean;
+          hitConsumed: boolean;
+        };
+      }
+    >(phaser, 'phaser', NOW);
+
+    expect(lasers).toHaveLength(1);
+    const laser = lasers[0];
+    const hazard = laser.beamHazard!;
+    expect(hazard).toBeDefined();
+    expect(hazard.originX).toBeCloseTo(phaser.x, 3);
+    expect(hazard.originY).toBeCloseTo(phaser.y, 3);
+
+    // The gym's shared lifecycle steps the same hazard clock to live.
+    phaser.shootEnabled = false;
+    (scene as unknown as { bullets: FormationSceneBullet[] }).bullets.push(
+      laser,
+    );
+    const hitsOf = (): number =>
+      (scene as unknown as { playerHitCount: number }).playerHitCount;
+    const hitsBefore = hitsOf();
+    scene.tick(0.5);
+    expect(hazard.live).toBe(false);
+    expect(hitsOf()).toBe(hitsBefore);
+
+    scene.tick(0.15);
+    expect(hazard.live).toBe(true);
+    expect(hazard.hitConsumed).toBe(true);
+    expect(hitsOf()).toBe(hitsBefore + 1);
+
+    scene.tick(0.1);
+    expect(hitsOf()).toBe(hitsBefore + 1);
+
+    scene.tick(0.4);
+    expect(hazard.expired).toBe(true);
+    const liveBullets = (scene as unknown as { bullets: FormationSceneBullet[] })
+      .bullets;
+    expect(liveBullets).not.toContain(laser);
+  });
+});
+
 describe('GymFodderEnemies — restart/teardown parity (AH-0MUII3FYN0072QRT, gap 10)', () => {
   let booted: BootedGame | null = null;
 

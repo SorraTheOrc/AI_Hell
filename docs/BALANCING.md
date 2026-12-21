@@ -1089,6 +1089,75 @@ legacy `aimed` Raider tuning so the difficulty model, campaign composition and
 recorded evaluation baselines stay byte-stable; the CSV remains the runtime
 source of truth (the same convention as the minefield and scout rows).
 
+## Laser beam weapon — tuning and evidence (AH-0MXCCKJD8007AVNT)
+
+The third shipped net-new enemy weapon (`laser`, parent AH-0MXBYUK0W004CJVD
+AC2c) is tuned in **`src/data/enemy-configs.csv`** — the runtime source of
+truth. The `phaser` row carries `weaponId: laser` with its cooldown and
+readability budget in the existing columns plus weapon-owned beam properties:
+
+| Lever | Value | Source |
+|---|---|---|
+| `weaponId` | `laser` | `phaser` CSV row |
+| `fireInterval` | 2000 ms | `phaser` CSV row (cooldown measured from activation start) |
+| `shotProbability` | 1 | `phaser` CSV row |
+| `burstCount` | 1 | `phaser` CSV row (one beam per activation; not a volley) |
+| `bulletSpeed` / `bulletLifetime` | 90 px/s / 1.75 s | unchanged/pinned (unused by the beam hazard) |
+| `bulletColor` / `bulletSize` | `0x9b5cff` / 5 | laser emitter spark identity (`spark` shape, white-hot rim, violet launch pop) |
+| Charge tell | 600 ms | weapon property (`LASER_TELL_MS`), floor 500 ms |
+| Live duration | 350 ms | weapon property (`LASER_DURATION_MS`), ceiling 800 ms |
+| Beam width | 12 px | weapon property (`LASER_BEAM_WIDTH_PX`), ceiling 28 px |
+| Beam length | arena diagonal (~1102 px) | `LASER_BEAM_LENGTH_PX`; no wrap |
+| Damage per activation | 1 | shared `enemyBeamHazard` damage-once latch |
+
+**Why these numbers.** Each activation announces itself with a 600 ms charge
+tell (pulsing violet aim line + growing emitter core, advance cue) before the
+beam goes live for only 350 ms — long enough to read as a lethal line, short
+enough that a player who is already moving out of it clears the hazard. The
+beam is stationary along the direct bearing at activation, never wraps, and
+lands **once per activation**, so standing in it is punished exactly once and
+stepping out is sufficient counterplay; player bullets pass through it and
+Force Field does not reflect it. A 2000 ms cooldown leaves a clear ~1 s quiet
+window between activations, and the 600 ms tell + 350 ms live total keeps a
+four-Phaser wave from covering more than a short window of the arena. The
+width (12 px) is deliberately generous for readability but far narrower than
+the 15 px player hull contact radius requires to dodge with a small step.
+
+**Measured harness evidence (5 games, competent policy, seeds 1–5,
+`--sample-every 5`, level-5 Phaser showcase).** Identical command before and
+after the CSV tuning:
+
+```bash
+node scripts/evaluate.mjs --batch --level 5 --games 5 --sample-every 5 --out <dir>
+```
+
+| Metric (mean over 5 games) | Level 5 before | Level 5 after |
+|---|---|---|
+| Survival (s) | 18.19 | 18.19 |
+| Wave reached | 1.00 | 1.00 |
+| Avoidable hits | 3.00 | 3.00 |
+| Minerals collected | 0.40 | 0.40 |
+| Power-ups collected | 0.00 | 0.00 |
+| Phaser kills / game | 0.80 | 0.80 |
+
+**Reading the evidence.** The recorded campaign outcome is unchanged at this
+sample: level-5 survival, wave reached, avoidable hits, minerals and Phaser
+kills are identical before and after. The headless arena models enemy fire as
+single aimed bullets and does **not** simulate the beam's stationary line
+geometry (the documented fidelity boundary, same as mines and homing), so the
+laser-specific fairness — the 600 ms charge tell, the 350 ms bounded live
+window, the damage-once-per-activation latch, the non-wrapping segment test
+and the emitter/muzzle cleanup — is pinned by unit and behavioural tests
+(`src/entities/__tests__/laserWeapon.test.ts`,
+`src/vfx/enemyLaserBeam.test.ts`, `src/scenes/core/enemyBeamHazard.test.ts`,
+`src/utils/bulletVisuals.test.ts`, `src/scenes/PlayScene.test.ts` and
+`src/scenes/gym/GymFodderEnemies.test.ts`). The shipped
+`DEFAULT_ENEMY_CONFIGS` seed fallback is deliberately left on the legacy
+`radial-bullets` Phaser tuning so the difficulty model, campaign composition
+and recorded evaluation baselines stay byte-stable; the CSV remains the
+runtime source of truth (the same convention as the minefield, seeker and
+scout rows).
+
 ## Statistics schema
 
 The report uses one **versioned, shared** schema so bot runs, human-play

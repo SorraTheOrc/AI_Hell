@@ -1557,6 +1557,91 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     expect(scene.getEnemyBullets()).not.toContain(missile);
   });
 
+  it('AH-0MXCCKJD8007AVNT — the shipped Phaser laser charges, then damages once through the shared beam-hazard pass and expires', async () => {
+    const scene = await bootPlay();
+    const phaserConfig = {
+      ...DEFAULT_ENEMY_CONFIGS.phaser,
+      weaponId: 'laser',
+      fireInterval: 1,
+      shotProbability: 1,
+      bulletColor: 0x9b5cff,
+      bulletSize: 5,
+    };
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'phaser' ? phaserConfig : config,
+      ),
+      { ...DEFAULT_CONFIG, controlScheme: 'fourDirectional' },
+    );
+    const player = scene.getPlayer()!;
+    const phaser = createEnemyFromConfig(
+      scene,
+      phaserConfig,
+      player.x - 120,
+      player.y,
+      { row: 0, col: 0 },
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget?(x: number, y: number): void;
+    };
+    phaser.shootEnabled = true;
+    phaser.setAimTarget?.(player.x, player.y);
+
+    const NOW = 1_000_000;
+    const lasers = fireForEnemy<
+      {
+        graphics: Phaser.GameObjects.Image;
+        vx: number;
+        vy: number;
+        lifetime: number;
+        elapsed: number;
+        beamHazard?: {
+          originX: number;
+          originY: number;
+          angle: number;
+          live: boolean;
+          expired: boolean;
+          hitConsumed: boolean;
+          tryConsumeHit(x: number, y: number, r: number): boolean;
+        };
+      }
+    >(phaser, 'phaser', NOW);
+    expect(lasers).toHaveLength(1);
+    const laser = lasers[0];
+    const hazard = laser.beamHazard!;
+    expect(hazard).toBeDefined();
+    expect(hazard.originX).toBeCloseTo(player.x - 120, 3);
+    expect(hazard.originY).toBeCloseTo(player.y, 3);
+    expect(Math.cos(hazard.angle)).toBeCloseTo(1, 3);
+
+    // Push the beam marker bullet straight into the live enemy-bullet list.
+    const hot = scene as unknown as { enemyBullets: unknown[] };
+    hot.enemyBullets.push(laser);
+
+    // Charge tell: inert, no damage.
+    const livesBefore = scene.getGameState().lives;
+    scene.tick(0.5);
+    expect(hazard.live).toBe(false);
+    expect(scene.getGameState().lives).toBe(livesBefore);
+
+    // Live window: one hit through the shared collision pass.
+    scene.tick(0.15);
+    expect(hazard.live).toBe(true);
+    expect(scene.getGameState().lives).toBe(livesBefore - 1);
+    expect(hazard.hitConsumed).toBe(true);
+
+    // Still live on a later frame: the damage-once latch refuses a second hit.
+    scene.tick(0.1);
+    expect(hazard.live).toBe(true);
+    expect(scene.getGameState().lives).toBe(livesBefore - 1);
+
+    // Past telegraph + duration: the hazard expires and the marker is gone.
+    scene.tick(0.35);
+    expect(hazard.expired).toBe(true);
+    expect(scene.getEnemyBullets()).not.toContain(laser);
+  });
+
   // ── F7: composed player-death juice on the lose-life path ─────────
 
   it('F7 — a mid-run death uses respawn severity, the dedicated cue and registers juice', async () => {

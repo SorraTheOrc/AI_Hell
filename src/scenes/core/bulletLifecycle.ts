@@ -34,6 +34,7 @@ import {
   MAX_BEHAVIOUR_STEPS_PER_FRAME,
   type BulletBehaviourHandle,
 } from './bulletBehaviour';
+import type { EnemyBeamHazardHandle } from './enemyBeamHazard';
 
 /**
  * The minimal visual-object contract a bullet view must satisfy: the shared
@@ -107,6 +108,14 @@ export interface WrappingBullet {
    * this shared lifecycle with the live target, never by a scene loop.
    */
   behaviour?: BulletBehaviourHandle;
+  /**
+   * Optional stationary telegraphed beam hazard (AH-0MXCCKJD8007AVNT): the
+   * shared `enemyBeamHazard` handle carried by the laser weapon's marker
+   * bullet. Stepped here on the same scaled step as every other projectile;
+   * a hazard bullet never wraps (a beam is a finite straight segment) and the
+   * shared combat collision pass consumes its damage-once hit.
+   */
+  beamHazard?: EnemyBeamHazardHandle;
 }
 
 /** Live target a bullet behaviour aims at / tests proximity against (px). */
@@ -229,6 +238,13 @@ export function advanceWrappingBullets<T extends WrappingBullet>(
       );
       bullet.movement = movement;
     }
+    // Stationary telegraphed beam hazard (AH-0MXCCKJD8007AVNT): the shared
+    // hazard handle owns its charge → live → expiry clock and is stepped on
+    // the same scaled `step` (Chrono slow motion applies), so PlayScene and
+    // every gym expire a beam identically with no scene-local timer.
+    if (bullet.beamHazard !== undefined) {
+      bullet.beamHazard.step(step);
+    }
     // Per-frame behaviour step (AH-0MXCCKH9S0061NC7): homing/mine/beam step
     // before integration, from the pre-integration position, on the same
     // scaled `step`. Gated by the hard caps; once a budget is spent the bullet
@@ -256,11 +272,14 @@ export function advanceWrappingBullets<T extends WrappingBullet>(
     const delta = movement.step(step);
     bullet.graphics.x += delta.x;
     bullet.graphics.y += delta.y;
-    // Four-edge wrap — leave left → reappear right, etc.
-    if (bullet.graphics.x < 0) bullet.graphics.x += width;
-    if (bullet.graphics.x >= width) bullet.graphics.x -= width;
-    if (bullet.graphics.y < 0) bullet.graphics.y += height;
-    if (bullet.graphics.y >= height) bullet.graphics.y -= height;
+    // Four-edge wrap — leave left → reappear right, etc. A beam hazard is a
+    // finite straight segment and never wraps (AH-0MXCCKJD8007AVNT).
+    if (bullet.beamHazard === undefined) {
+      if (bullet.graphics.x < 0) bullet.graphics.x += width;
+      if (bullet.graphics.x >= width) bullet.graphics.x -= width;
+      if (bullet.graphics.y < 0) bullet.graphics.y += height;
+      if (bullet.graphics.y >= height) bullet.graphics.y -= height;
+    }
     // Animated identity bullets (the pellet's faint pulse) redraw at their
     // new position with their current age — the same seam PlayerBullet uses,
     // so the pulse breathes identically in the game and every gym

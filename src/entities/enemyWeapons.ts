@@ -15,10 +15,10 @@
  * `spread`, `radial`, `radial-bullets`, `coordinated`), the non-firing weapon
  * (`none`), the shipped mine weapon (`minefield`, AH-0MXCCKHYY004C4PR), the
  * shipped seeking-missile weapon (`seeker`, AH-0MXCCKIO3004O9HA) and the
- * net-new `laser` id whose behaviour slice lands later in the epic. A weapon
- * id that is not registered — e.g. a custom/Save As key — falls back safely
- * to `aimed`; a registered but not-yet-implemented weapon also falls back to
- * `aimed` at dispatch time.
+ * shipped telegraphed beam weapon (`laser`, AH-0MXCCKJD8007AVNT). A weapon id
+ * that is not registered — e.g. a custom/Save As key — falls back safely to
+ * `aimed`; any future registered-but-not-yet-implemented weapon also falls
+ * back to `aimed` at dispatch time.
  *
  * The shipped behaviours reproduce the pre-layer firing code byte-for-byte
  * (see the golden regression baseline
@@ -52,6 +52,11 @@ import {
   createBulletBehaviour,
   type BulletBehaviourHandle,
 } from '../scenes/core/bulletBehaviour';
+import {
+  createEnemyBeamHazard,
+  type EnemyBeamHazardHandle,
+} from '../scenes/core/enemyBeamHazard';
+import { spawnEnemyLaserBeam } from '../vfx/enemyLaserBeam';
 import type { BulletShape } from '../utils/weapons';
 import {
   playDiverFireSound,
@@ -125,6 +130,27 @@ const SEEKER_LAUNCH_FAN_ANGLE = 0.12;
 /** Per-scene seeker spawn timestamps bounding concurrent live missiles. */
 const seekerSpawnWindows = new WeakMap<object, number[]>();
 
+/** Charge tell for the laser weapon (ms) — a fair, readable ≥ 500 ms tell. */
+export const LASER_TELL_MS = 600;
+
+/** Default live beam duration (ms) after the charge tell — bounded. */
+export const LASER_DURATION_MS = 350;
+
+/** Fairness ceiling for the beam's live duration (ms). */
+export const MAX_LASER_DURATION_MS = 800;
+
+/** Default beam width (px): a thick column, readable against every bullet. */
+export const LASER_BEAM_WIDTH_PX = 12;
+
+/** Fairness ceiling for the beam width (px). */
+export const MAX_LASER_BEAM_WIDTH_PX = 28;
+
+/**
+ * Beam length (px): the arena diagonal, so a beam fired from anywhere in the
+ * playfield reaches the far edge along its fixed heading. Beams never wrap.
+ */
+export const LASER_BEAM_LENGTH_PX = Math.ceil(Math.hypot(GAME_WIDTH, GAME_HEIGHT));
+
 /**
  * Reserves up to `requested` seeker spawn slots for `scene` at `now`. Entries
  * older than `lifetimeMs` are pruned (that missile has expired), then at most
@@ -181,6 +207,7 @@ type EnemyWeaponPattern =
   | 'coordinated'
   | 'minefield'
   | 'seeker'
+  | 'laser'
   | 'planned';
 
 /** Opt-in per-frame update/collision policy. */
@@ -274,6 +301,10 @@ export interface EnemyWeaponHost {
   seekerTurnRate?: number;
   /** Seeker lifetime override (s); clamped to the fair ceiling. */
   seekerLifetimeSeconds?: number;
+  /** Laser live-duration override (ms); clamped to the fair ceiling. */
+  laserDurationMs?: number;
+  /** Laser beam-width override (px); clamped to the fair ceiling. */
+  laserWidthPx?: number;
   /** Clock value written to `cadence.tellStartTime` on tell start (default `now`). */
   tellStartValue?: () => number;
   /** Tell side effects (e.g. Phaser clears its tell graphics on completion). */
@@ -295,6 +326,15 @@ export interface EnemyWeaponBullet {
   movement?: BulletMovementHandle;
   /** Per-frame behaviour handle (mines carry the shared `mine` behaviour). */
   behaviour?: BulletBehaviourHandle;
+  /**
+   * Stationary telegraphed beam hazard handle (AH-0MXCCKJD8007AVNT): a
+   * station-keeping marker bullet that carries the shared beam hazard
+   * (telegraph, live window, damage-once, no wrap) and is stepped by the
+   * shared bullet lifecycle. Absent on every other weapon.
+   */
+  beamHazard?: EnemyBeamHazardHandle;
+  /** Optional rendering handle for a beam hazard marker (cleanup seam). */
+  beamVfx?: { update(elapsedSeconds: number): void; destroy(): void };
 }
 
 // ── Shared projectile construction ──────────────────────────────────
@@ -916,6 +956,86 @@ function fireSeekerWeapon(
   return bullets;
 }
 
+/**
+ * Laser beam weapon (AH-0MXCCKJD8007AVNT): a telegraphed stationary
+ * beam/hitscan hazard aimed along a fixed line. The activation spawns one
+ * shared `enemyBeamHazard` handle (charge tell ≥ 500 ms → bounded live window
+ * → expiry, damage once per activation, no wrap) carried by a station-keeping
+ * marker bullet that the shared bullet lifecycle steps; the shared combat
+ * collision pass consumes its hit, so `PlayScene` and every gym resolve the
+ * beam identically. Cooldown is the archetype's `fireInterval` (measured from
+ * activation start) and `shotProbability` rolls at the decision point.
+ */
+function fireLaserWeapon(
+  definition: EnemyWeaponDefinition,
+  host: EnemyWeaponHost,
+  now: number,
+): EnemyWeaponBullet[] {
+  if (!host.scene) return [];
+  if (!host.shootEnabled || !host.alive) return [];
+  const cadence = host.cadence;
+  const target = host.target;
+  if (!cadence || !target) return [];
+  if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+  cadence.lastFireTime = now;
+  if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) return [];
+
+  const scene = host.scene;
+  const x = host.x ?? 0;
+  const y = host.y ?? 0;
+  // The beam never wraps, so it aims along the direct (unwrapped) line to the
+  // live target, not the torus-shortest bearing.
+  const angle = Math.atan2(target.y - y, target.x - x);
+  const telegraphMs = Math.max(
+    MIN_BULLET_TELEGRAPH_MS,
+    finitePositive(host.tellDurationMs, definition.telegraph.durationMs),
+  );
+  const durationMs = Math.min(
+    MAX_LASER_DURATION_MS,
+    finitePositive(host.laserDurationMs, LASER_DURATION_MS),
+  );
+  const width = Math.min(
+    MAX_LASER_BEAM_WIDTH_PX,
+    finitePositive(host.laserWidthPx, LASER_BEAM_WIDTH_PX),
+  );
+
+  emitSfx(definition.sfx.advance, host);
+  emitSfx(definition.sfx.fire, host);
+  const visual = resolveEnemyBulletVisual(
+    definition.visual as EnemyBulletArchetype,
+  );
+  spawnMuzzle(host, scene, angle, visual);
+
+  const hazard = createEnemyBeamHazard({
+    originX: x,
+    originY: y,
+    angle,
+    length: LASER_BEAM_LENGTH_PX,
+    width,
+    telegraphMs,
+    durationMs,
+  });
+  const bullet = constructEnemyBullet({
+    scene,
+    x,
+    y,
+    angle,
+    vx: 0,
+    vy: 0,
+    lifetime: (hazard.telegraphMs + hazard.durationMs) / 1000,
+    color: host.bulletColor ?? 0x9b5cff,
+    size: host.bulletSize ?? 5,
+    visual,
+    includeRedraw: false,
+  });
+  bullet.beamHazard = hazard;
+  const vfx = spawnEnemyLaserBeam(scene, hazard);
+  bullet.beamVfx = vfx;
+  bullet.redraw = (elapsed: number) => vfx.update(elapsed);
+  bullet.graphics.once('destroy', () => vfx.destroy());
+  return [bullet];
+}
+
 /** Coordinated burst (Swarm): one slightly-spread aimed fleck per member. */
 function fireCoordinatedWeapon(
   definition: EnemyWeaponDefinition,
@@ -985,6 +1105,7 @@ const PATTERN_IMPLEMENTATIONS: Readonly<
   coordinated: fireCoordinatedWeapon,
   minefield: fireMinefieldWeapon,
   seeker: fireSeekerWeapon,
+  laser: fireLaserWeapon,
 };
 
 // ── Registry ────────────────────────────────────────────────────────
@@ -1106,9 +1227,8 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
     pattern: 'coordinated',
   }),
   // Net-new weapon ids (epic AC2 slices). `minefield` shipped in
-  // AH-0MXCCKHYY004C4PR and `seeker` in AH-0MXCCKIO3004O9HA; `laser` remains
-  // a registered placeholder whose dispatch falls back safely to `aimed`
-  // until its slice lands.
+  // AH-0MXCCKHYY004C4PR, `seeker` in AH-0MXCCKIO3004O9HA and `laser` in
+  // AH-0MXCCKJD8007AVNT.
   minefield: defineWeapon({
     id: 'minefield',
     description: 'Telegraphed deployment of armed, lingering proximity mines (AH-0MXCCKHYY004C4PR).',
@@ -1145,17 +1265,20 @@ export const ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinitio
   }),
   laser: defineWeapon({
     id: 'laser',
-    description: 'Telegraphed bounded-duration beam/hitscan (epic AC2c — slice pending).',
+    description: 'Telegraphed bounded-duration beam/hitscan (AH-0MXCCKJD8007AVNT).',
     shotPattern: 'radial',
     cadence: { intervalMs: 2000 },
-    telegraph: { durationMs: TELEGRAPH_TELL_MS },
-    visual: 'phaser',
+    telegraph: { durationMs: LASER_TELL_MS },
+    visual: 'laser',
     behaviour: 'beam',
-    sfx: { fire: null, advance: null },
+    sfx: { fire: 'playPhaserFireSound', advance: 'playPhaserAdvanceCue' },
     perFrame: { update: 'beam', collision: true },
-    legacyMethod: 'tryFireRadialBullets',
-    implemented: false,
-    pattern: 'planned',
+    // The Phaser implements `tryFireLaser` as a thin delegation (so it keeps
+    // its own weapon-host SFX wiring); any other archetype lacks the method
+    // and fires the weapon directly through the shared `construct` host.
+    legacyMethod: 'tryFireLaser',
+    implemented: true,
+    pattern: 'laser',
   }),
 };
 

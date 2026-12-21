@@ -975,6 +975,16 @@ describe('resolveEnemyBulletVisual', () => {
     expect(shapeAnimates(visual.shape)).toBe(false);
   });
 
+  it('enemy laser emitters resolve a distinct violet spark identity + launch pop (AH-0MXCCKJD8007AVNT)', () => {
+    const visual = resolveEnemyBulletVisual('laser');
+    expect(canonicalShape(visual.shape)).toBe('spark');
+    expect(visual.color).toBe(0x9b5cff);
+    expect(visual.rimColor).toBe(0xffffff);
+    expect(visual.muzzle).toBeDefined();
+    expect(visual.muzzle?.color).toBe(0x9b5cff);
+    expect(shapeAnimates(visual.shape)).toBe(false);
+  });
+
   it('raider shots resolve a slim sharp-nosed dart identity with a hot-pink rim + launch pop (AH-0MV822EH800780GI)', () => {
     const visual = resolveEnemyBulletVisual('raider');
     // The Raider's signature look: a slim sharp-nosed dart — a dedicated

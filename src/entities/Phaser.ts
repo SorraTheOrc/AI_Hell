@@ -462,6 +462,22 @@ export class PhaserEntity extends BaseEnemy {
     ) as PhaserBullet[];
   }
 
+  /**
+   * Fires the shared telegraphed `laser` beam weapon
+   * (AH-0MXCCKJD8007AVNT): a thin delegation that re-enables the shared
+   * weapon layer's SFX for this archetype (the Phaser's radial-bullets tell
+   * keeps its own afterMovement audio, so its generic host suppresses the
+   * engine cues). The beam's charge tell is drawn from the hazard itself, so
+   * the Phaser's ring tell animation stays off (no `_isTelling`).
+   */
+  tryFireLaser(now: number): PhaserBullet[] {
+    return fireEnemyWeapon(
+      'laser',
+      { ...this.enemyWeaponHost(), emitSfx: true },
+      now,
+    ) as PhaserBullet[];
+  }
+
   /** Archetype-specific weapon-host fields (aim target + local-phase tell). */
   protected override weaponHostOverrides(): Partial<EnemyWeaponHost> {
     return {

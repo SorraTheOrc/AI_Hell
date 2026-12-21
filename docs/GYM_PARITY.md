@@ -1225,9 +1225,10 @@ every enemy-bullet scene passes its live player position as the sixth argument:
 Straight bullets (no behaviour, or an explicit `straight`) keep the
 byte-identical fast path (four-edge wrap, expiry, fade, Chrono resolver). The
 caps `MAX_BEHAVIOUR_PROJECTILES = 64` and `MAX_BEHAVIOUR_STEPS_PER_FRAME = 64`
-bound the work; the stationary telegraphed beam hazard for the lasers weapon is
+bound the work; the stationary telegraphed beam hazard is
 `src/scenes/core/enemyBeamHazard.ts` (borrowing the same beam behaviour timing,
-damage-once per activation, no wrap).
+damage-once per activation, no wrap), consumed by the shipped `laser` weapon
+(AH-0MXCCKJD8007AVNT).
 
 **Minefield detonation (AH-0MXCCKHYY004C4PR).** The shipped `minefield`
 weapon's armed, proximity-triggered mine is **detonated once** by the shared
@@ -1253,6 +1254,21 @@ in `src/scenes/core/bulletBehaviour.ts` and is applied by
 `PlayScene` and every formation gym (including `GymFodderEnemies`'s Raider
 route) steer and resolve the seeker identically — pinned by
 `src/entities/__tests__/seekerWeapon.test.ts`, `src/entities/Raider.test.ts`,
+`src/scenes/PlayScene.test.ts` and `src/scenes/gym/GymFodderEnemies.test.ts`.
+
+**Laser beam hazard (AH-0MXCCKJD8007AVNT).** The shipped `laser` weapon
+(`phaser` row `weaponId: laser`) spawns a station-keeping marker bullet carrying
+the shared `enemyBeamHazard` handle through the one `fireForEnemy` dispatcher.
+The hazard clock (charge tell → bounded live window → expiry) is stepped by the
+inherited `advanceWrappingBullets(..., this.player)` lifecycle; a beam never
+wraps; the shared `CombatScene._handleCollisions` pass skips player-bullet
+interception of beams and consumes the hazard's **damage-once** hit (the beam
+is not reflected by Force Field and invulnerability is respected), while
+`src/vfx/enemyLaserBeam.ts` renders the charge reticle and violet column from
+the same hazard geometry through the bullet's shared `redraw` hook. Because no
+scene owns beam logic, `PlayScene` and every formation gym (including
+`GymFodderEnemies`'s Phaser route) run the identical laser — pinned by
+`src/entities/__tests__/laserWeapon.test.ts`, `src/vfx/enemyLaserBeam.test.ts`,
 `src/scenes/PlayScene.test.ts` and `src/scenes/gym/GymFodderEnemies.test.ts`.
 
 **Automated guards.** `bulletBehaviour.test.ts`, `enemyBeamHazard.test.ts`, the

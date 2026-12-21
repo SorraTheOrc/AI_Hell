@@ -6,8 +6,8 @@
  * designer can assign a registered weapon to an archetype by editing one CSV
  * row: the archetype's own legacy fire method is bypassed and the assigned
  * weapon runs through the shared firing engine using the entity's weapon
- * host. Registered-but-not-yet-implemented net-new ids fall back safely to
- * the aimed weapon, and custom/unknown keys keep the aimed fallback.
+ * host. The shipped net-new weapons (`minefield`, `seeker`, `laser`) are
+ * implemented; custom/unknown keys keep the aimed fallback.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -131,23 +131,34 @@ describe('enemy-weapon layer — data-driven weaponId dispatch', () => {
     }
   });
 
-  it('falls back safely to the aimed weapon for a registered-but-unimplemented weapon', async () => {
+  it('assigns the shipped laser beam weapon to an archetype with no legacy method', async () => {
     const scene = await makeScene();
-    // `laser` is still a planned slice; `minefield` (AH-0MXCCKHYY004C4PR)
-    // and `seeker` (AH-0MXCCKIO3004O9HA) shipped and are exercised by their
-    // own suites.
+    // `laser` shipped in AH-0MXCCKJD8007AVNT; the Diver has no `tryFireLaser`
+    // method, so the dispatcher fires it through the shared `construct` host.
     const diver = diverWithWeapon(scene, 'laser');
     diver.shootEnabled = true;
     diver.setAimTarget!(ENTITY_X, ENTITY_Y - 100);
 
-    expect(fireForEnemy(diver, 'diver', NOW)).toHaveLength(0);
-    const bullets = fireForEnemy<{ vx: number; vy: number }>(
-      diver,
-      'diver',
-      NOW + TELL_MS,
-    );
+    const bullets = fireForEnemy<{
+      beamHazard?: {
+        originX: number;
+        originY: number;
+        angle: number;
+        telegraphMs: number;
+      };
+      vx: number;
+      vy: number;
+    }>(diver, 'diver', NOW);
     expect(bullets).toHaveLength(1);
-    expect(bullets[0].vy).toBeCloseTo(-100, 6);
+    expect(bullets[0].beamHazard).toBeDefined();
+    expect(bullets[0].beamHazard!.originX).toBe(ENTITY_X);
+    expect(bullets[0].beamHazard!.originY).toBe(ENTITY_Y);
+    // Straight up toward the target (-y).
+    expect(bullets[0].beamHazard!.angle).toBeCloseTo(-Math.PI / 2, 6);
+    expect(bullets[0].beamHazard!.telegraphMs).toBeGreaterThanOrEqual(500);
+    // The beam marker itself is station-keeping.
+    expect(bullets[0].vx).toBe(0);
+    expect(bullets[0].vy).toBe(0);
   });
 
   it('keeps the aimed fallback for a custom/unknown archetype key', async () => {

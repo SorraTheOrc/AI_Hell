@@ -18,7 +18,7 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 | E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight on a subtle sine **weave** (8 px) with a periodic Galaxian-style **swoop** sortie that returns to the slot — the shared movement path (AH-0MXCE2E58004JS1U), replacing the old local 2 px wiggle | Small angular chevron, neon green | none → aimed shot |
 | E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor-shard body, neon yellow; deployed mines are spiked hazard bodies (`mine` primitive) with a warning-yellow rim/core (dim arming blink → bright armed pulse) | none → telegraphed **minefield** (AH-0MXCCKHYY004C4PR); the registered `spread` short-burst spread (3–5) remains selectable via `weaponId` |
 | E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation on the shared **`strafe`** path — descends 40 px at 14 px/s, traverses 60 px at 20 px/s in a seeded direction, then holds that offset (the R-Type-inspired descend-and-hold, AH-0MXCE2EP9003COUD), replacing the old local `tank-hold-move` default (kept registered for an explicit `movementId`) | Large hexagonal/blocky, neon | none → radial burst (10 shots) |
-| E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core | yes — patterned, telegraphed (≥ 500 ms lead) |
+| E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core; laser charge reticle and violet beam column | yes — patterned, telegraphed **laser** beam (≥ 500 ms charge tell; AH-0MXCCKJD8007AVNT); `radial-bullets` stays selectable via `weaponId` |
 | E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters on the retained `swarm-cluster-drift` weave, layered through the shared movement path with a Galaxian-style **`bounce`** cluster entry (delayed past the spawn window) and Galaga-style **`slot-swap`** churn one formation column over and back, sudden direction changes (AH-0MXCE2FSZ0020NUF) | Small diamonds, groups | none → coordinated burst |
 | E6 | Asteroid | `roamer` | `contact` | §4.1 | Free-roaming straight-line drift (screen wrap), continuous rotation, splits into two smaller rocks when shot | Jagged procedural neon polygon (grey), 3 size tiers | **never fires** |
 | E7 | Harvester | `roamer` | `contact` | §4.1 | Large, slow roaming mineral-seeker: always steers to the nearest live mineral and absorbs it on overlap; holds station with no mineral; **5 HP**; rare Levels 4–5 roaming spawn (wave-accounted) | Large violet hexagonal "collector" | **never fires** |
@@ -39,6 +39,16 @@ row carries `weaponId: seeker` (likewise a configuration-only selection); the
 selectable via `weaponId`. The bounded-turn homing missile, its visual identity,
 the ≥ 500 ms launch tell and the concurrency caps are documented in §8.7 and
 §2.11.
+
+**Phaser fires the laser (AH-0MXCCKJD8007AVNT).** The shipped `phaser` CSV
+row carries `weaponId: laser` (a configuration-only selection through the
+weapon registry); the `radial-bullets` weapon stays registered and selectable.
+The laser charges a fair ≥ 500 ms telegraph, then fires a bounded-duration
+straight beam/hitscan hazard through the shared `enemyBeamHazard` layer — a
+telegraphed threat the player dodges by stepping out of the line, distinct
+from the player's amber mining laser and the Capturer's magenta tractor beam.
+The weapon, its identity, telegraph, balance numbers and gym coverage are
+documented in §8.7 and §2.11.
 
 **Movement-path vocabulary (epic AH-0MXBYRJ1G005YWRW).** Six shared flight paths layer on the retained global `driftX` base: `weave`, `swoop`, `loop`, `strafe`, `bounce` and `slot-swap`. The roster changes are four upgraded formation archetypes — **Scout** (`weave` + periodic `swoop`), **Tank** (`strafe`), **Phaser** (orbital ring + periodic `loop`), **Swarm** (cluster drift + `bounce` entry + `slot-swap` churn) — and three net-new path owners — **Swooper** (`swoop`), **Sine Waver** (`weave`) and **Looper** (`loop`), catalogued below as N1–N3. The pure seam, exact parameters and per-archetype gym scenes are in §2.9 and [`docs/GYM_PARITY.md`](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
 
@@ -1975,7 +1985,13 @@ silently). `PlayScene`, `GymFormationScene`, `GymPowerUpsCombat`,
 **Beam hazard.** `src/scenes/core/enemyBeamHazard.ts` is the shared stationary
 telegraphed-beam hazard (`createEnemyBeamHazard`): it reuses the beam timing
 (telegraph clamp, live window, expiry), adds the non-wrapping segment capsule
-test and a damage-once-per-activation latch for the lasers slice.
+test and a damage-once-per-activation latch. The shipped `laser` weapon
+(AH-0MXCCKJD8007AVNT) consumes it: the weapon spawns a station-keeping marker
+bullet carrying the hazard handle, `bulletLifecycle` steps the hazard clock,
+`CombatScene._handleCollisions` consumes its damage-once hit, and
+`src/vfx/enemyLaserBeam.ts` renders the charge reticle and violet beam column
+from the hazard geometry — so `PlayScene` and every gym resolve the beam with
+no scene-local code.
 
 **Automated guards.** `src/scenes/core/bulletBehaviour.test.ts` (every kind,
 the no-behaviour fast path, lifecycle stepping, target absence and cap
@@ -3066,11 +3082,9 @@ through the registry.
   identity (a key in the shared `ENEMY_BULLET_VISUALS` registry), SFX cue hooks,
   the per-frame behaviour (`straight | homing | mine | beam`) and an opt-in
   per-frame update/collision policy. Registered ids: `none`, `aimed`, `spread`,
-  `radial`, `radial-bullets`, `coordinated` (the shipped behaviours), the
-  shipped `minefield` weapon (AH-0MXCCKHYY004C4PR), the shipped `seeker`
-  weapon (AH-0MXCCKIO3004O9HA) plus the still-planned `laser` id (accepted by
-  validation; it falls back safely to `aimed` at dispatch until its slice
-  lands).
+  `radial`, `radial-bullets`, `coordinated` (the shipped behaviours) plus the
+  three net-new shipped weapons: `minefield` (AH-0MXCCKHYY004C4PR), `seeker`
+  (AH-0MXCCKIO3004O9HA) and `laser` (AH-0MXCCKJD8007AVNT).
 - **Resolution and fallback.** `defaultWeaponIdForShotPattern()` defaults an
   absent/blank `weaponId` from `shotPattern` (unknown patterns → `aimed`);
   `effectiveEnemyWeaponId()` lets a registered explicit id win and falls back to
@@ -3197,6 +3211,68 @@ and fires directly through the shared `construct` host.
   `advanceWrappingBullets(..., this.player)` seam; no scene owns homing logic.
   Pinned by `src/entities/__tests__/seekerWeapon.test.ts`,
   `src/entities/Raider.test.ts`, `src/utils/bulletVisuals.test.ts`,
+  `src/scenes/PlayScene.test.ts` and
+  `src/scenes/gym/GymFodderEnemies.test.ts`.
+
+#### Laser beam weapon (AH-0MXCCKJD8007AVNT)
+
+The third shipped net-new weapon. `laser` is a registered, **implemented**
+weapon (`pattern: 'laser'`, `behaviour: 'beam'`, `visual: 'laser'`, dedicated
+`legacyMethod: 'tryFireLaser'`). The Phaser implements `tryFireLaser` as a
+thin delegation (re-enabling the shared weapon layer's SFX for that
+archetype); any other archetype assigned `weaponId: laser` lacks the method
+and fires directly through the shared `construct` host.
+
+- **Fair charge tell (≥ 500 ms).** Each activation spawns a stationary beam
+  hazard whose charge telegraph is `definition.telegraph.durationMs` /
+  `LASER_TELL_MS` (600 ms; host override `tellDurationMs`, clamped up to
+  `MIN_BULLET_TELEGRAPH_MS` 500 ms). The weapon plays its charge advance cue
+  and fire cue at the decision point (the baked Phaser fire cue lands at the
+  end of the 0.6 s charge), draws a pulsing aim line with a growing emitter
+  core, and only becomes lethal when the tell elapses.
+- **Bounded beam, damage once.** The live window is
+  `LASER_DURATION_MS` (350 ms; host override `laserDurationMs`, clamped to
+  `MAX_LASER_DURATION_MS` 800 ms). The shared `enemyBeamHazard` handle owns
+  the telegraph → live → expiry clock, the finite segment capsule test and
+  the **damage-once-per-activation** latch, so a player who is inside the line
+  when it goes live takes exactly one hit and anyone outside the line takes
+  none. The beam is **not** a projectile: player bullets pass through it,
+  Force Field does not reflect it, and invulnerability is respected through
+  the shared `_hitPlayer()` path.
+- **No wrap.** A beam is a finite straight segment fired from the enemy's
+  position along the **direct** (unwrapped) bearing to the live target, with
+  length `LASER_BEAM_LENGTH_PX` (the arena diagonal). Unlike straight bullets
+  it never wraps at the arena seam, so a beam leaving the right edge never
+  hits a wrapped point on the left.
+- **Cooldown.** `fireInterval` (the Phaser row's 2000 ms cadence) is measured
+  from activation start to the next activation; `shotProbability` rolls at the
+  decision point (a failed roll consumes the cycle with no cue). The existing
+  level fire gating (`shootEnabled`, `alive`) is unchanged.
+- **Visual + SFX identity.** `src/vfx/enemyLaserBeam.ts` draws the charge
+  reticle and the live **electric-violet** column with a white-hot core
+  (`ENEMY_LASER_BEAM_COLOR` `0x9b5cff`, core `0xf4eaff`), and
+  `src/utils/bulletVisuals.ts` registers the `laser` emitter spark identity
+  with a violet launch pop. The look is deliberately distinct from the
+  player's amber mining laser, the wave laser's red hitscan and the
+  Capturer's magenta tractor beam. SFX reuse the Phaser's charge/fire pair
+  (`playPhaserAdvanceCue` + scheduled `playPhaserFireSound`); no new baked
+  cue or asset is required.
+- **Hard caps.** Width defaults to `LASER_BEAM_WIDTH_PX` (12 px; host
+  override `laserWidthPx`, capped at `MAX_LASER_BEAM_WIDTH_PX` 28 px). Beams
+  are station-keeping marker bullets and share the behaviour-projectile caps
+  (`MAX_BEHAVIOUR_PROJECTILES` 64) and the scene's bounded bullet list.
+- **Balance numbers.** The shipped `phaser` row carries `weaponId: laser`
+  with `fireInterval` 2000 ms, `shotProbability` 1, `burstCount` 1,
+  `bulletColor` `0x9b5cff`, `bulletSize` 5, `bulletSpeed` 90 px/s (pinned) and
+  `bulletLifetime` 1.75 s (pinned/unused by the laser, which owns its
+  telegraph + duration). See `docs/BALANCING.md` for the recorded tuning
+  evidence.
+- **Gym coverage.** `PlayScene` and `GymFodderEnemies` (the Phaser route) both
+  fire the weapon through `fireForEnemy`, step the hazard through the inherited
+  `advanceWrappingBullets(..., this.player)` lifecycle and resolve the damage
+  through the inherited `CombatScene._handleCollisions` pass — no scene owns
+  beam logic. Pinned by `src/entities/__tests__/laserWeapon.test.ts`,
+  `src/vfx/enemyLaserBeam.test.ts`, `src/utils/bulletVisuals.test.ts`,
   `src/scenes/PlayScene.test.ts` and
   `src/scenes/gym/GymFodderEnemies.test.ts`.
 
@@ -3625,6 +3701,7 @@ through the shared seam, so the game and every gym draw them identically
 | Cometary fleck | Swarm burst | `fleck` (comet tear) | cyan pop per member shot | cyan flash + shared destruction cue |
 | Slim dart | Defender raider | `dart` (spearhead) | pale-amber pop per shot | pale-amber flash + shared destruction cue |
 | Seeking missile | Seeker weapon (shipped on the Raider, AH-0MXCCKIO3004O9HA) | `missile` (finned body) | orange pop per launch | orange flash + shared destruction cue |
+| Laser emitter + beam | Laser weapon (shipped on the Phaser, AH-0MXCCKJD8007AVNT) | `spark` emitter + non-wrapping violet `line` beam (`vfx/enemyLaserBeam`) | violet pop per activation | violet-tinted shared hit path (damage once per activation) |
 | Dense boss pellet | Boss spread | `boss-pellet` (ring accent) | one blood-red pop per volley | white flash + shared destruction cue |
 | Phase pellet | Boss spiral | `spiral-pellet` (phase core) | one phase-tinted pop per volley | white flash + shared destruction cue |
 | Pulse ring | Boss pulse aimed shots | `pulse-ring` (wide wave echo) | one pale pop per volley | white flash + shared destruction cue |

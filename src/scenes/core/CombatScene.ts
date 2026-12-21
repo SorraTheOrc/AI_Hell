@@ -1895,6 +1895,13 @@ export abstract class CombatScene<
 
     for (let enemyIndex = 0; enemyIndex < enemyBulletCount; enemyIndex += 1) {
       const eb = enemyBullets[enemyIndex];
+      // A telegraphed beam hazard (AH-0MXCCKJD8007AVNT) is a stationary
+      // hazard segment, not a shootable projectile: player fire passes
+      // through it and it survives to its bounded expiry.
+      if (eb.beamHazard !== undefined) {
+        keptEnemy[keptEnemyCount++] = eb;
+        continue;
+      }
       const bulletX = eb.graphics.x;
       const bulletY = eb.graphics.y;
       const bulletRadius = baseBulletRadius * eb.graphics.scale;
@@ -2010,6 +2017,25 @@ export abstract class CombatScene<
       // shared player-hit path (invulnerability respected). This branch lives
       // in the shared combat pass, so the game and every gym run the same
       // mine resolution with no scene-local mine logic.
+      // Telegraphed enemy laser beam (AH-0MXCCKJD8007AVNT): the shared
+      // `enemyBeamHazard` handle owns the charge/live/expiry clock, the
+      // non-wrapping segment test and the damage-once latch. The hit lands
+      // through the shared player-hit path (invulnerability respected); the
+      // beam is not a reflectable projectile, so Force Field does not reflect
+      // it and the hazard stays until its bounded duration expires. This
+      // branch lives in the shared combat pass, so PlayScene and every gym
+      // resolve the beam with no scene-local code.
+      const beamHazard = eb.beamHazard;
+      if (beamHazard !== undefined) {
+        if (
+          this.invulnerable <= 0 &&
+          beamHazard.tryConsumeHit(player.x, player.y, playerHull)
+        ) {
+          this._hitPlayer();
+        }
+        keptEnemy2[keptEnemy2Count++] = eb;
+        continue;
+      }
       const behaviour = eb.behaviour;
       if (behaviour !== undefined && behaviour.kind === 'mine') {
         if (!behaviour.armed || !behaviour.triggered) {

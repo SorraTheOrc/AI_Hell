@@ -80,15 +80,17 @@
 #                     probability and bullet columns (arm delay, trigger radius and linger are
 #                     weapon-owned properties). `seeker` ships on `raider`
 #                     (AH-0MXCCKIO3004O9HA); its turn rate and lifetime are weapon-owned
-#                     bounded properties. Registered-but-not-yet-implemented ids
-#                     (laser) are accepted and dispatch to aimed until their slice lands.
+#                     bounded properties. `laser` ships on `phaser` (AH-0MXCCKJD8007AVNT);
+#                     its charge tell, live duration and beam width are weapon-owned bounded
+#                     properties. Any future registered-but-not-yet-implemented id is
+#                     accepted and dispatches to aimed until its slice lands.
 # To add a new enemy: add a new row with a unique key. The gym index will
 # discover it automatically. Ensure all required columns have values.
 key,displayName,formationKind,count,spacingX,spacingY,driftSpeed,startX,startY,startXMin,startXMax,startYMin,startYMax,size,color,bulletColor,bulletSize,shotPattern,fireInterval,bulletSpeed,bulletLifetime,burstCount,shotProbability,health,forceFieldStartLevel,forceFieldStartHits,forceFieldMaxHits,marchStep,marchDrop,beamDuration,pullStrength,hordeGroupSize,hordeSpawnInterval,attackSpeed,commitRange,diveSpeed,laneCount,laneSpacing,movementClass,attackClass,wrapAware,eliteBehaviour,eliteBonusHp,weaponId
 scout,Scout,v,6,26,22,40,240,270,240,240,270,270,16,0x00ff00,0xff4444,3,aimed,1200,90,1.4,1,0.45,1,3,1,2,,,,,,,,,,,,formation,projectile,true,splitter,1,aimed
 diver,Diver,diver,6,30,25,30,240,243,240,240,243,243,18,0xffff00,0xff5544,5,spread,2600,110,1.5,3,0.85,1,2,1,2,,,,,,,,,320,,,diver,projectile,true,volatile,1,minefield
 tank,Tank,rect,6,50,45,18,240,270,240,240,270,270,28,0xff6600,0xffaa00,4,radial,2400,75,1.5,6,0.3,1,2,2,4,,,,,,,,,,,,formation,projectile,true,reinforced,2,radial
-phaser,Phaser,orbital,4,80,80,30,336,270,336,336,270,270,14,0xff00ff,0xff4444,3,radial,2000,90,1.75,8,1,1,3,1,3,,,,,,,,,,,,formation,projectile,true,reinforced,2,radial-bullets
+phaser,Phaser,orbital,4,80,80,30,336,270,336,336,270,270,14,0xff00ff,0x9b5cff,5,radial,2000,90,1.75,1,1,1,3,1,3,,,,,,,,,,,,formation,projectile,true,reinforced,2,laser
 swarm,Swarm,swarm,15,28,24,60,144,162,144,144,162,162,15,0x0066ff,0x00ccff,3,coordinated,900,90,1.5,1,0.25,1,4,1,2,,,,,,,,,,,,formation,projectile,true,splitter,1,coordinated
 boss,Boss Swarm,single,1,0,0,0,480,170,480,480,170,170,50,0xff0000,0xffffff,4,radial,1200,80,0.7,8,1,1,2,3,5,,,,,,,,,,,,formation,projectile,true,,,radial
 asteroid,Asteroid,single,1,0,0,0,480,162,480,480,162,162,42,0x888888,0x888888,3,none,1000,50,1.5,1,1,1,0,1,1,,,,,,,,,,,,roamer,contact,true,,,none
