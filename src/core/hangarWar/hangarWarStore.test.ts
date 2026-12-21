@@ -65,6 +65,8 @@ import {
 import { EVOLUTION_MIN_HALF_LEVEL } from '../../utils/weaponEvolutions';
 import { drawStarterWeaponId, resolveStarterWeaponId } from './starterWeapon';
 import * as starterWeaponModule from './starterWeapon';
+import { materialiseRing, openNextRing } from './captureCycle';
+import { ringDefinitionsFor } from './hexRing';
 import { createInMemoryHangarWarStorage } from './storage';
 import type { HangarWarPayload, HangarWarStorage } from './types';
 
@@ -2070,5 +2072,322 @@ describe('legacy starter saves are preserved (AH-0MXBCEW870030EKT)', () => {
     // That weapon’s ownership and its place in the loadout survive.
     expect(loaded.hangar.unlockedWeapons).toContain(recorded);
     expect(loaded.hangar.activeLoadout.startingWeapons).toEqual([recorded]);
+  });
+});
+
+describe('save compatibility for generated rings (AH-0MWLE7863000CFEO)', () => {
+  /**
+   * A payload written before the generated-ring change: authored ring hexes
+   * with `hex-r1-*` / `hex-r2-*` ids, a stored `frontierTick`, and no
+   * `weaponLevels` / `powerUpLevels` fields. The key order matches the parser's
+   * so a save/load cycle can be compared byte-for-byte.
+   */
+  function legacyAuthoredPayload(): HangarWarPayload {
+    return {
+      version: HANGAR_WAR_VERSION,
+      seed: 987_654,
+      hangar: {
+        bankedMinerals: 120,
+        bankedCores: 2,
+        unlockedHulls: ['hull-1', 'hull-2'],
+        unlockedWeapons: ['spread'],
+        ownedModifiers: ['extra-life'],
+        activeHull: 'hull-2',
+        activeLoadout: { startingWeapons: ['spread'], modifiers: [] },
+      },
+      ring: {
+        ringIndex: 2,
+        hexes: [
+          {
+            id: 'hex-r1-1',
+            q: 1,
+            r: 0,
+            held: true,
+            aggression: 3,
+            defender: {
+              hullId: 'hull-1',
+              defenceRating: 9,
+              bankedMinerals: 14,
+            },
+            bossDefeated: true,
+            grantedWeapon: 'waveLaser',
+          },
+          {
+            id: 'hex-r1-2',
+            q: 1,
+            r: -1,
+            held: false,
+            aggression: 2,
+            defender: null,
+            bossDefeated: false,
+            grantedWeapon: null,
+          },
+          {
+            id: 'hex-r2-1',
+            q: 2,
+            r: 0,
+            held: true,
+            aggression: 4,
+            defender: {
+              hullId: 'hull-2',
+              defenceRating: 11,
+              bankedMinerals: 20,
+            },
+            bossDefeated: false,
+            grantedWeapon: null,
+          },
+        ],
+      },
+      pendingAttacks: [{ hexId: 'hex-r1-1', force: 6 }],
+      bestScore: 9100,
+      frontierTick: 5,
+    };
+  }
+
+  it('loads and round-trips a legacy authored payload byte-for-byte with no version bump (AC1/AC2)', () => {
+    const legacy = legacyAuthoredPayload();
+    const rawBefore = serialisePayload(legacy);
+    const storage = storageWithRaw(rawBefore);
+
+    const loaded = loadHangarWarPayload(storage);
+
+    expect(loaded).not.toBeNull();
+    expect(loaded).toEqual(legacy);
+    // No schema version bump: this change adds no persisted field.
+    expect(HANGAR_WAR_VERSION).toBe(1);
+    expect(loaded!.version).toBe(1);
+    // The fields an old payload legitimately lacks stay absent.
+    expect('weaponLevels' in loaded!.hangar).toBe(false);
+    expect('powerUpLevels' in loaded!.hangar).toBe(false);
+    expect(loaded!.frontierTick).toBe(5);
+    // Every hex survives with its id, coordinate, held state, aggression and
+    // defender exactly as authored.
+    expect(loaded!.ring).toEqual(legacy.ring);
+    expect(loaded!.ring.hexes.map((hex) => hex.id)).toEqual([
+      'hex-r1-1',
+      'hex-r1-2',
+      'hex-r2-1',
+    ]);
+
+    // Save the loaded payload back: the stored bytes are byte-for-byte the
+    // legacy save, with no version bump and no field added.
+    expect(saveHangarWarPayload(loaded!, storage)).toBe(true);
+    expect(storage.getItem(HANGAR_WAR_STORAGE_KEY)).toBe(rawBefore);
+    expect(loadHangarWarPayload(storage)).toEqual(legacy);
+  });
+
+  it('never regenerates or discards a stored ring, even with a different seed (AC1)', () => {
+    const legacy = legacyAuthoredPayload();
+    const storage = storageWithRaw(serialisePayload(legacy));
+    const loaded = loadHangarWarPayload(storage)!;
+
+    const rematerialised = materialiseRing(loaded);
+    // A different seed's definitions must not rewrite the stored ring either.
+    const withOtherSeed = materialiseRing(
+      { ...loaded, seed: 1 },
+      ringDefinitionsFor(1, loaded.ring.ringIndex),
+    );
+
+    expect(rematerialised.ring).toEqual(legacy.ring);
+    expect(withOtherSeed.ring).toEqual(legacy.ring);
+  });
+
+  it('preserves a partial ring exactly and generates the next ring from the seed (AC3)', () => {
+    const seed = 4242;
+    const generated = materialiseRing(createDefaultPayload(seed));
+    // Only two of ring 1's six hexes are stored, both held so the ring can be
+    // opened (the rush/secure line); one carries a defender.
+    const partialHexes = generated.ring.hexes.slice(0, 2).map((hex, index) => ({
+      ...hex,
+      held: true,
+      defender:
+        index === 0
+          ? { hullId: 'hull-1', defenceRating: 8, bankedMinerals: 12 }
+          : null,
+    }));
+    const partial: HangarWarPayload = {
+      ...createDefaultPayload(seed),
+      ring: { ringIndex: 1, hexes: partialHexes },
+    };
+    const storage = createInMemoryHangarWarStorage();
+
+    saveHangarWarPayload(partial, storage);
+    const loaded = loadHangarWarPayload(storage)!;
+
+    // Stored exactly: not padded up to the generated ring's six hexes.
+    expect(loaded.ring.hexes).toHaveLength(2);
+    expect(loaded.ring).toEqual(partial.ring);
+    expect(materialiseRing(loaded).ring).toEqual(partial.ring);
+
+    // The next ring opened is generated from the persisted seed.
+    const advanced = openNextRing(loaded);
+    expect(advanced.opened).toBe(true);
+    expect(advanced.ringIndex).toBe(2);
+    expect(advanced.payload.ring.hexes).toHaveLength(2 + 12);
+    expect(advanced.payload.ring.hexes.slice(0, 2)).toEqual(partialHexes);
+    expect(
+      advanced.payload.ring.hexes.slice(2).map((hex) => hex.id),
+    ).toEqual(ringDefinitionsFor(seed, 2).map((definition) => definition.id));
+  });
+
+  it('generates a fresh empty ring from the seed and reloads without re-rolling (AC4)', () => {
+    const seed = 1337;
+    const fresh = createDefaultPayload(seed);
+    expect(fresh.ring.hexes).toHaveLength(0);
+
+    const materialised = materialiseRing(fresh);
+    const expectedIds = ringDefinitionsFor(seed, 1).map(
+      (definition) => definition.id,
+    );
+    expect(materialised.ring.hexes.map((hex) => hex.id)).toEqual(expectedIds);
+
+    // Saving the empty ring and materialising after reload produces the same
+    // hexes: generation is a pure function of the persisted seed and index.
+    const storage = createInMemoryHangarWarStorage();
+    saveHangarWarPayload(fresh, storage);
+    const reloadedEmpty = loadHangarWarPayload(storage)!;
+    expect(materialiseRing(reloadedEmpty)).toEqual(materialised);
+
+    // Saving the generated ring and reloading keeps exactly those hexes: no
+    // re-roll on reload, and re-materialising is a no-op.
+    saveHangarWarPayload(materialised, storage);
+    const reloaded = loadHangarWarPayload(storage)!;
+    expect(reloaded).toEqual(materialised);
+    expect(materialiseRing(reloaded)).toEqual(materialised);
+  });
+
+  it('round-trips a large ring index (ring 7) generated from the seed (AC6)', () => {
+    const seed = 202_611;
+    const emptyRingSeven: HangarWarPayload = {
+      ...createDefaultPayload(seed),
+      ring: { ringIndex: 7, hexes: [] },
+    };
+    const materialised = materialiseRing(emptyRingSeven);
+    const expectedIds = ringDefinitionsFor(seed, 7).map(
+      (definition) => definition.id,
+    );
+
+    expect(materialised.ring.ringIndex).toBe(7);
+    expect(materialised.ring.hexes).toHaveLength(42);
+    expect(materialised.ring.hexes.map((hex) => hex.id)).toEqual(expectedIds);
+
+    const storage = createInMemoryHangarWarStorage();
+    saveHangarWarPayload(materialised, storage);
+    const reloaded = loadHangarWarPayload(storage)!;
+
+    expect(reloaded).toEqual(materialised);
+    expect(materialiseRing(reloaded)).toEqual(materialised);
+  });
+
+  it('degrades a corrupt or absent seed to a playable payload (AC5)', () => {
+    const badSeeds: unknown[] = [
+      undefined,
+      null,
+      'not-a-seed',
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      { seed: 1 },
+    ];
+
+    for (const seed of badSeeds) {
+      const record = JSON.parse(
+        serialisePayload({ ...legacyAuthoredPayload(), ring: undefined }),
+      ) as Record<string, unknown>;
+      delete record.ring;
+      if (seed === undefined) delete record.seed;
+      else record.seed = seed;
+
+      expect(() => parseHangarWarPayload(record)).not.toThrow();
+      const parsed = parseHangarWarPayload(record);
+      expect(parsed, `seed ${String(seed)}`).not.toBeNull();
+      expect(parsed!.seed, `seed ${String(seed)}`).toBe(0);
+      expect(parsed!.hangar.unlockedHulls).toEqual(['hull-1', 'hull-2']);
+      // The default empty ring is still playable: it generates from seed 0.
+      const materialised = materialiseRing(parsed!);
+      expect(materialised.ring.hexes).toHaveLength(6);
+    }
+
+    // The same degradation holds through the storage seam (raw JSON seed).
+    const storage = storageWithRaw(
+      serialisePayload({ ...legacyAuthoredPayload(), seed: 'corrupt' }),
+    );
+    const loaded = loadHangarWarPayload(storage);
+    expect(loaded?.seed).toBe(0);
+    expect(loaded?.ring).toEqual(legacyAuthoredPayload().ring);
+  });
+
+  it('degrades a non-object ring to an empty default ring (AC5)', () => {
+    for (const ring of ['ring-1', 42, null, [], true]) {
+      const record = { ...legacyAuthoredPayload(), ring };
+      expect(() => parseHangarWarPayload(record)).not.toThrow();
+      const parsed = parseHangarWarPayload(record);
+      expect(parsed, `ring ${JSON.stringify(ring)}`).not.toBeNull();
+      expect(parsed!.ring).toEqual({
+        ringIndex: DEFAULT_RING_INDEX,
+        hexes: [],
+      });
+      expect(parsed!.hangar).toEqual(legacyAuthoredPayload().hangar);
+      expect(materialiseRing(parsed!).ring.hexes).toHaveLength(6);
+    }
+  });
+
+  it('drops a malformed hex row and keeps the rest of the ring playable (AC5)', () => {
+    const legacy = legacyAuthoredPayload();
+    const record = {
+      ...legacy,
+      ring: {
+        ringIndex: 2,
+        hexes: [
+          legacy.ring.hexes[0],
+          { id: 'hex-broken-q', q: 'one', r: 0, held: true },
+          { q: 1, r: 2, held: false },
+          null,
+          'hex-row',
+          legacy.ring.hexes[1],
+        ],
+      },
+    };
+
+    expect(() => parseHangarWarPayload(record)).not.toThrow();
+    const parsed = parseHangarWarPayload(record)!;
+    expect(parsed.ring.hexes.map((hex) => hex.id)).toEqual([
+      'hex-r1-1',
+      'hex-r1-2',
+    ]);
+    expect(parsed.ring.hexes[0]).toEqual(legacy.ring.hexes[0]);
+
+    // The salvaged payload still round-trips through storage.
+    const storage = createInMemoryHangarWarStorage();
+    saveHangarWarPayload(parsed, storage);
+    expect(loadHangarWarPayload(storage)?.ring).toEqual(parsed.ring);
+  });
+
+  it('ignores unknown extra fields without throwing and keeps the payload playable (AC5)', () => {
+    const legacy = legacyAuthoredPayload();
+    const record = {
+      ...legacy,
+      futureTopLevel: { anything: true },
+      hangar: { ...legacy.hangar, futureHangarField: 'ignored' },
+      ring: {
+        ...legacy.ring,
+        futureRingField: [1, 2, 3],
+        hexes: legacy.ring.hexes.map((hex, index) =>
+          index === 0 ? { ...hex, futureHexField: 'ignored' } : hex,
+        ),
+      },
+    };
+
+    expect(() => parseHangarWarPayload(record)).not.toThrow();
+    const parsed = parseHangarWarPayload(record);
+    expect(parsed).not.toBeNull();
+    // Unknown fields are dropped, never propagated or thrown on.
+    expect('futureTopLevel' in parsed!).toBe(false);
+    expect('futureHangarField' in parsed!.hangar).toBe(false);
+    expect('futureRingField' in parsed!.ring).toBe(false);
+    expect('futureHexField' in parsed!.ring.hexes[0]).toBe(false);
+    // Every known field still survives and the payload is playable.
+    expect(parsed!.ring).toEqual(legacy.ring);
+    expect(parsed!.hangar).toEqual(legacy.hangar);
+    expect(materialiseRing(parsed!).ring).toEqual(legacy.ring);
   });
 });
