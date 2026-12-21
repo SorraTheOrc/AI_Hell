@@ -18,7 +18,7 @@
  *    banked through the shipped {@link bankSalvage} rule (the same
  *    checkpoint-banking semantics: only what this run earned since its last
  *    bank is added, so a replay can never double-count).
- * 2. **Grant the hex's entry (Rule 2).** The authored `grants` id is recorded
+ * 2. **Grant the hex's entry (Rule 2).** The generated `grants` id is recorded
  *    on the hex (`grantedWeapon`) and added to the fleet's owned list in the
  *    hangar — weapons to `unlockedWeapons`, hulls to `unlockedHulls`, upgrades
  *    to `ownedModifiers`. Nothing enters the fleet without the boss being
@@ -41,8 +41,8 @@
  *    current ring is held the ring is secured and the AI's **massed hangar
  *    assault** is resolved from the ring's stored numbers
  *    ({@link resolveRingAssault} → `resolveHangarAssault`). A **repelled**
- *    assault wins the ring and opens the next one (generated from its authored
- *    definitions — ring 2 is playable); a **failed** assault is the
+ *    assault wins the ring and opens the next one (generated from the war
+ *    seed for any ring index, with no ceiling); a **failed** assault is the
  *    hangar-falls lose state, and the whole campaign is reset
  *    ({@link resetCampaign}: hangar and ring wiped together, a fresh seed
  *    issued, `bestScore` preserved). The **rush** line (the ring's capstone
@@ -146,7 +146,7 @@ import type { PowerUpId } from '../../powerups/types';
 import { resolveGrantAlias } from './grantAliases';
 
 /**
- * A hex's authored weapon/upgrade grant resolved to a hangar entry.
+ * A hex's listed weapon/upgrade grant resolved to a hangar entry.
  *
  * The generated ring ids (`ringDefinitionsFor`) are the design's
  * vocabulary; this record is the single translation into the hangar's owned
@@ -154,7 +154,7 @@ import { resolveGrantAlias } from './grantAliases';
  * each invent their own mapping.
  */
 export interface HexGrant {
-  /** The authored grant id (`hexRingDefinition.grants`), unchanged. */
+  /** The generated grant id (`hexRingDefinition.grants`), unchanged. */
   readonly grantId: string;
   /** The id recorded in the hangar's owned set (catalogue id when known). */
   readonly entryId: string;
@@ -165,7 +165,7 @@ export interface HexGrant {
 }
 
 /**
- * The one authored-spelling alias table, re-exported from its leaf module so
+ * The one ring-grant spelling alias table, re-exported from its leaf module so
  * every existing import of `resolveGrantAlias`/`GrantAlias` keeps working.
  *
  * The table moved to `./grantAliases` (AH-0MWL88JJM004ORZS) so the hex matchup
@@ -297,26 +297,26 @@ function isShippedWeapon(id: string): id is WeaponId {
 }
 
 /**
- * Resolves an authored hex grant id to its hangar entry and shipped weapon.
+ * Resolves an generated hex grant id to its hangar entry and shipped weapon.
  *
  * Resolution order:
  *
  * 1. the alias table (`waveLaser` → `wave_laser`, `extra-life` →
  *    `hardened_plating`);
- * 2. the shipped hangar catalogue (an authored id that is already an entry);
+ * 2. the shipped hangar catalogue (an generated id that is already an entry);
  * 3. a shipped weapon id (recorded as a weapon the fleet owns);
  * 4. a `hull-…` id (a hull);
  * 5. otherwise an upgrade, recorded as a hangar modifier.
  *
  * Total: a missing/blank grant resolves to `null` (the hex grants nothing), and
  * an unknown upgrade id is still recorded — never dropped — as a
- * defence-in-depth fallback. Every **authored** grant resolves to a catalogue
+ * defence-in-depth fallback. Every **generated** grant resolves to a catalogue
  * entry (guard (e) in `hangarCatalogue`), so the fallback is never the path a
  * weapon reward takes.
  *
- * @param grantId — the authored `grants` value (or anything at all).
+ * @param grantId — the generated `grants` value (or anything at all).
  * @param catalogue — the hangar tree to resolve against (defaults to shipped).
- * @param landmark — the hex's authored landmark; a `cache` always resolves to
+ * @param landmark — the hex's generated landmark; a `cache` always resolves to
  *   `null` (it pays out instead of granting, AH-0MWEW5I1F006CLCH).
  * @returns the resolved grant, or `null` when the hex has no grant.
  */
@@ -326,7 +326,7 @@ export function resolveHexGrant(
   landmark: HexLandmarkId | null | undefined = null,
 ): HexGrant | null {
   // A `cache` landmark pays out instead of granting (producer answer Q3 = a),
-  // so it resolves to the **no-grant** payout however its authored `grants`
+  // so it resolves to the **no-grant** payout however its generated `grants`
   // reads. The one-weapon-hex rule is unaffected: a cache can never *be* the
   // weapon hex (validated in `validateRingDefinitions`).
   if (landmark === 'cache') return null;
@@ -387,7 +387,7 @@ function ownedListFor(hangar: HangarState, kind: HangarEntryKind): string[] {
  * The minerals an unlevellable (or capped) grant repeat banks
  * (AH-0MWLE73WV000Y7RR AC4).
  *
- * One explicit authored balance knob — the repo's only mineral-scale reference
+ * One explicit balance knob — the repo's only mineral-scale reference
  * ({@link CORE_MINERAL_EQUIVALENT}), matching the win bonus's precedent, so a
  * repeat is never a silent no-op and the payout is a single decision rather
  * than a number spread through the resolver.
@@ -701,11 +701,11 @@ export function isRingSecured(ring: HexRingState): boolean {
 }
 
 /**
- * The current ring's **capstone** hex: the authored `weaponHex` — the ring's
+ * The current ring's **capstone** hex: the generated `weaponHex` — the ring's
  * hardest hex and the one that grants its new weapon.
  *
  * @param ring — the ring state to inspect.
- * @param definitions — authored ring definitions.
+ * @param definitions — ring definitions.
  * @returns the capstone's persisted state, or `null` when the ring authors no
  *   capstone (or the capstone is not in the payload).
  */
@@ -736,7 +736,7 @@ export function ringCapstone(
  * gate consults — not the win/loss decision itself.
  *
  * @param ring — the ring state to inspect.
- * @param definitions — authored ring definitions (may be empty).
+ * @param definitions — ring definitions (may be empty).
  * @returns true when the ring is secured or its capstone is held.
  */
 export function isRingOpenable(
@@ -754,12 +754,12 @@ export function isRingOpenable(
  *
  * The ring is generated from `payload.seed` for **any** positive ring index
  * (AH-0MWLE7628003D0V5); explicit `definitions` that cover the ring are an
- * authored override. Never pads or discards a partial ring: a ring with any
+ * override. Never pads or discards a partial ring: a ring with any
  * stored hexes is returned unchanged (the stored-ring invariant), so a save's
  * seen map can never change under the player.
  *
  * @param payload — the war payload (read only).
- * @param definitions — optional authored ring definitions override.
+ * @param definitions — optional explicit ring definitions override.
  * @returns a detached payload whose ring has hexes when they could be generated.
  */
 export function materialiseRing(
@@ -799,11 +799,11 @@ export interface RingAdvanceResult {
  *
  * The successor ring is **generated on demand from `payload.seed`** for any
  * ring index from 1 upward (AH-0MWLE7628003D0V5); explicit `definitions` that
- * cover a ring act as an authored override. There is no authored-successor
- * ceiling: a missing authored ring is generated, never left secured.
+ * cover a ring act as an override. There is no successor ceiling: a ring not
+ * covered by explicit definitions is generated, never left secured.
  *
  * @param payload — the war payload (read only).
- * @param definitions — optional authored ring definitions override.
+ * @param definitions — optional explicit ring definitions override.
  * @returns the next payload and whether the ring advanced.
  */
 export function openNextRing(
@@ -814,7 +814,7 @@ export function openNextRing(
   const current = toCount(next.ring.ringIndex);
   const ringIndex = current >= 1 ? current : 1;
   // The current ring's own definitions resolve per ring too: a generated ring
-  // beyond the authored table still has a capstone for the rush line.
+  // beyond the ring definition table still has a capstone for the rush line.
   const currentDefinitions = resolveRingDefinitions(
     next.seed,
     ringIndex,
@@ -977,8 +977,8 @@ export type CaptureRefusal =
 
 /**
  * The minerals a `cache` landmark pays out on capture, **instead of** granting
- * the hex's authored weapon/upgrade (AH-0MWEW5I1F006CLCH, Q3 = a). A single
- * explicit constant keeps the payout one authored balance decision rather than
+ * the hex's listed weapon/upgrade (AH-0MWEW5I1F006CLCH, Q3 = a). A single
+ * explicit constant keeps the payout one balance decision rather than
  * a rule spread through the resolver.
  */
 export const CACHE_SALVAGE_BONUS = 140;
@@ -1022,7 +1022,7 @@ export interface HexCaptureInput {
    */
   readonly ship?: DeployedShip;
   /**
-   * Optional authored ring definitions override (for the grant and for opening
+   * Optional explicit ring definitions override (for the grant and for opening
    * the next ring). Omitted → each ring is generated from `payload.seed`
    * (AH-0MWLE7628003D0V5).
    */
@@ -1053,7 +1053,7 @@ export interface HexCaptureResult {
    * The special-mission reward this capture paid (a hull with extra hit
    * points), or `null` when the hex is an ordinary one
    * (AH-0MWF0CX0H004OJ2Y). Carried so a caller can announce the special
-   * reward without re-deriving it from authored data.
+   * reward without re-deriving it from the ring definition.
    */
   readonly specialReward: SpecialMissionReward | null;
   /**
@@ -1097,7 +1097,7 @@ export interface HexCaptureResult {
  *
  * @param payload — the detached payload being resolved (its hangar is credited).
  * @param hex — the captured hex.
- * @param definition — the authored definition, or `undefined` when unknown.
+ * @param definition — the ring definition, or `undefined` when unknown.
  * @param alreadyHeld — true when the hex was held before this resolution.
  * @returns the salvage paid by this call, or `null` when none was paid.
  */
@@ -1123,7 +1123,7 @@ function payCacheLandmark(
 }
 
 /**
- * Fulfils a hex's authored **contract** on capture: banks its bonus through the
+ * Fulfils a hex's **contract** on capture: banks its bonus through the
  * shipped banking rule and records the fulfilment marker.
  *
  * Producer answer Q2 = a (2026-11-13): the reward is bonus salvage/cores in the
@@ -1138,7 +1138,7 @@ function payCacheLandmark(
  *
  * @param payload — the detached payload being resolved (its hangar is credited).
  * @param hex — the captured hex (receives the fulfilment marker).
- * @param definition — the authored definition, or `undefined` when unknown.
+ * @param definition — the ring definition, or `undefined` when unknown.
  * @returns the bonus banked by this call, or `null` when none was banked.
  */
 function fulfilContract(
@@ -1198,8 +1198,8 @@ export function resolveHexCapture(
   const provided = input.definitions;
   const next = materialiseRing(payload, provided ?? []);
   // Resolve the current ring's definitions per ring (AH-0MWLE7628003D0V5): an
-  // authored override that covers the ring wins, otherwise the ring is
-  // generated from the payload seed — so a ring beyond the authored table
+  // explicit override that covers the ring wins, otherwise the ring is
+  // generated from the payload seed — so a ring beyond the ring definition table
   // still contributes its grant, landmark, contract and capstone.
   const currentRing = toCount(next.ring.ringIndex) >= 1
     ? toCount(next.ring.ringIndex)
@@ -1313,7 +1313,7 @@ export function resolveHexCapture(
   }
 
   // A cache pays out instead of granting, so it resolves to the no-grant
-  // payout however its authored `grants` reads (Q3 = a).
+  // payout however its generated `grants` reads (Q3 = a).
   const grant = resolveHexGrant(definition?.grants, undefined, definition?.landmark);
   // A special mission pays its hull through the same grant path as any other
   // hex; the reward record only makes that payment legible to the caller.

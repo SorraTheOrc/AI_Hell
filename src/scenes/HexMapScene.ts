@@ -542,7 +542,7 @@ export class HexMapScene extends Phaser.Scene {
    * (AH-0MWMGPV420013MGB, child of AH-0MWMFGXD6005WTMN).
    *
    * The dialog's title and rows are the pure `buildSortieResultView` output
-   * (the target hex's authored boss intel is read there, never here), so this
+   * (the target hex's generated boss intel is read there, never here), so this
    * scene derives no reward, score, weakness or rule — it pauses itself at the
    * `SceneManager` level and hands the view over, exactly like the shipped
    * `presentReward()` overlay. Dismissal resumes the map and hands over to any

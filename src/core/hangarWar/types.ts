@@ -376,7 +376,7 @@ export interface HangarState {
  *
  * A skill is **stored data**, never a rule: it is persisted on the defending
  * bot (`HexDefender.skills`) and enters the pure resolver as one more number
- * (a flat bonus) keyed by an attacker type. `bossType` is the authored boss
+ * (a flat bonus) keyed by an attacker type. `bossType` is the generated boss
  * identity of the attacking neighbour hex
  * (the seed-aware `ringDefinitionsFor` generator), so no new enemy taxonomy is authored.
  */

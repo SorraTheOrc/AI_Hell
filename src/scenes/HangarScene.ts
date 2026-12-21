@@ -48,10 +48,10 @@
  *
  * ## Target intel is display only (AH-0MWMT4STK001PSK4)
  *
- * The screen publishes its target hex's authored boss intel as a `TARGET INTEL`
+ * The screen publishes its target hex's generated boss intel as a `TARGET INTEL`
  * block and marks every weapon row `▲ EFFECTIVE` / `▼ RESISTED` against that
  * boss. Both come from the shared model builder (`buildHangarBossIntel` over
- * the authored ring data, plus the pure `resolveBossMatchup`,
+ * the generated ring definitions, plus the pure `resolveBossMatchup`,
  * `src/core/hangarWar/weaponMatchup.ts`) and are **display only**: they change
  * nothing about the fight. The mechanical matchup is
  * AH-0MWL5376H001WJFZ's `resolveHexMatchup`, never a second rule here, and
@@ -284,11 +284,11 @@ export class HangarScene extends Phaser.Scene {
       this.payload = injected;
     } else {
       const loaded = this.loadPayload();
-      // Materialise a fresh war's ring from the authored definitions — the same
+      // Materialise a fresh war's ring from the ring definitions — the same
       // rule `HexMapScene.init()` applies to a stored war — so `▶ DEPLOY` names
       // a real hex and the first battle runs the normal capture cycle that pays
       // its salvage and bonus (AH-0MWNGYDIZ0037HGW, producer Q2 = (a)). A
-      // partial ring is never padded and an authored-empty ring is left as-is;
+      // partial ring is never padded and an empty ring is left as-is;
       // the demo and in-memory guards live in `persist()`.
       this.payload = materialiseRing(loaded);
       if (this.payload.ring.hexes.length > loaded.ring.hexes.length) {
@@ -590,7 +590,7 @@ export class HangarScene extends Phaser.Scene {
       // Second activation inside the window: wipe the war to its starting
       // position with a fresh seed, keeping the all-time best score.
       this.disarmRestart();
-      // A restarted war is a fresh war: materialise its ring from the authored
+      // A restarted war is a fresh war: materialise its ring from the payload seed
       // definitions so the new war's first `▶ DEPLOY` also names a real hex and
       // pays through the normal capture cycle (AH-0MWNGYDIZ0037HGW).
       this.payload = materialiseRing(

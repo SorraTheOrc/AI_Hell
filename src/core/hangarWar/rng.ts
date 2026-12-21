@@ -3,8 +3,8 @@
  * (AH-0MVUXC074005IGXZ).
  *
  * The hangar war's resolutions (frontier aggression, hex defence, generated
- * ring-2 content) are pure functions of stored numbers, so they must draw from
- * one seeded stream: the payload carries `seed`, and every later resolver takes
+ * ring content for every ring) are pure functions of stored numbers, so they
+ * must draw from one seeded stream: the payload carries `seed`, and every later resolver takes
  * this helper. It wraps the shipped {@link createSeededRng} (the same
  * mulberry32 stream every gameplay run uses) rather than introducing a second
  * generator, and adds the two integer draws the ring needs.
@@ -178,15 +178,16 @@ export function hexContentSeed(
 /**
  * The minimal view of a ring hex the special-mission rotation reads.
  *
- * Structural on purpose: the authored {@link import('./hexRing').HexRingDefinition}
- * carries `isSpecialMission` and the persisted {@link import('./types').HexState}
- * carries `held`, so the caller composes this view and the resolver stays a
- * pure function of authored data plus stored numbers.
+ * Structural on purpose: the generated
+ * {@link import('./hexRing').HexRingDefinition} carries `isSpecialMission` and
+ * the persisted {@link import('./types').HexState} carries `held`, so the
+ * caller composes this view and the resolver stays a pure function of the ring
+ * definitions plus stored numbers.
  */
 export interface SpecialOfferHex {
   /** Stable hex id — an offer is always traceable to the hex it names. */
   readonly id: string;
-  /** True for a hex authored as a special mission (`isSpecialMission`). */
+  /** True for a hex generated as a special mission (`isSpecialMission`). */
   readonly isSpecialMission: boolean;
   /** True once the player holds the hex: a captured offer is never re-offered. */
   readonly held: boolean;
@@ -215,7 +216,7 @@ export interface SpecialMissionOffer<T extends SpecialOfferHex> {
  * @param sortie — the sortie index (0 for the first sortie of the war).
  * @param hexes — the ring's hexes, in ring order.
  * @returns the offered hex and its index in `hexes`, or `null` when no
- *   special-mission hex is left to offer (all captured, or none authored).
+ *   special-mission hex is left to offer (all captured, or none defined).
  */
 export function resolveSpecialOffer<T extends SpecialOfferHex>(
   seed: number,

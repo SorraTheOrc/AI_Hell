@@ -44,13 +44,13 @@
  *   `effectiveRating === attackStrength` is a hold with `margin: 0` — the
  *   player only loses a hex the AI *beats* on the stored numbers.
  * - **Defending-bot skills are flat rating bonuses keyed by attacker type**
- *   (AH-0MVWZYJ740037EZ1). The attacker's type is the **authored boss identity
+ *   (AH-0MVWZYJ740037EZ1). The attacker's type is the **generated boss identity
  *   of the attacking neighbour hex**, which the map's known-ahead intel already
  *   shows, so no new enemy taxonomy exists. A skill trained against that boss
  *   adds its stored `bonus` to the effective rating *before* the comparison; a
  *   non-matching skill contributes nothing, so an attack against any other boss
  *   is resolved exactly as it was before skills existed, and an **untyped**
- *   attack (an origin hex with no authored definition) resolves unmodified.
+ *   attack (an origin hex with no ring definition) resolves unmodified.
  *   Skills are stored numbers only — they never consume the seeded jitter
  *   stream, so a replay of the same payload/seed/tick reproduces every hold and
  *   fall. The resolution publishes the stored rating, the effective rating, the
@@ -349,7 +349,7 @@ export interface DefenceInput {
   readonly seed: number;
   /**
    * The attacker's type — the authored **boss identity of the attacking
-   * neighbour hex** — or `null`/omitted when the origin has no authored boss
+   * neighbour hex** — or `null`/omitted when the origin has no generated boss
    * (AH-0MVWZYJ740037EZ1).
    *
    * A defence is always launched from an unheld neighbouring hex of the same
@@ -433,7 +433,7 @@ export interface FrontierTuning {
   /**
    * Ring aggression mass added per point of player strength above the minimum
    * fleet (the strength → budget knob). `0` makes the budget depend only on a
-   * ring's authored base mass.
+   * ring's base mass.
    */
   readonly gainPerStrengthPoint?: number;
   /**
@@ -968,10 +968,10 @@ export function authoredRingBaseMass(
  * `authoredBaseMass + round(gainPerStrengthPoint × (strength − minimum))`,
  * clamped to the ring's absolute capacity and to a capacity that always leaves
  * room for one beatable hex (`maxAggression × (count − 1) + ceiling`). The
- * minimum fleet therefore carries exactly the authored base mass, a stronger
+ * minimum fleet therefore carries exactly the base mass, a stronger
  * fleet carries more, and a fleet that does not grow never sees the mass grow.
  *
- * Total: a corrupt strength or ceiling collapses to the authored base mass /
+ * Total: a corrupt strength or ceiling collapses to the base mass /
  * the maximum rather than throwing.
  *
  * @param strength — the resolved player strength.
@@ -1522,13 +1522,13 @@ export function attackingNeighbour(
  * The matching skills a defence applies, and their summed flat bonus.
  *
  * A skill applies only when the attack has a type and the skill's `bossType`
- * equals it — so an untyped attack (no authored boss on the origin hex) gets no
+ * equals it — so an untyped attack (no generated boss on the origin hex) gets no
  * bonus, and a non-matching attack is resolved exactly as before skills
  * existed. Total: a non-object entry, a blank/absent `bossType` or an unusable
  * `bonus` contributes nothing rather than throwing, and a negative bonus can
  * never weaken the defender.
  *
- * @param attackerType — the attack's type (the origin hex's authored boss).
+ * @param attackerType — the attack's type (the origin hex's generated boss).
  * @param skills — the defending bot's stored skills (may be absent).
  * @returns the applied skills (in stored order) and their summed bonus.
  */
@@ -1852,7 +1852,7 @@ function resolveAttack(
   const origin = attackingNeighbour(hex, payload.ring.hexes, excludedOriginIds);
   if (origin === null) return null;
 
-  // The attacker's type is the **authored boss identity of the origin hex** —
+  // The attacker's type is the **generated boss identity of the origin hex** —
   // the same identity the map's known-ahead intel already shows, so no new
   // enemy taxonomy is authored (AH-0MVWZYJ740037EZ1). A hex with no authored
   // definition has no identity, and the attack resolves unmodified.

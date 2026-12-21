@@ -3,7 +3,7 @@
 > **Work item:** AH-0MVTE4EOS008RMQ7 — Add Candidate D (Hangar War) and the discovery-progression rules
 > **Parent:** AH-0MVNSSY9L001P1CC — We need an outer loop
 > **Slices (complete):** AH-0MVRNIWHG0099ZS3 (framing + guard), AH-0MVRNJ0SL000RNHR (candidates + comparison), AH-0MVRNJ6BB009IGZX (cross-links + verification)
-> **Status:** **Candidate D chosen (2026-10-29) and shipped (2026-10-31).** Phase A — the hangar slice, Candidate B's MVP — is specified in GDD §8.1; phase B — the first hex ring, with ring 2 playable — is specified in GDD §8.2. Build-out: AH-0MVU3VNJI00066YE; documentation of record: AH-0MVUXCC5J0028OGQ
+> **Status:** **Candidate D chosen (2026-10-29) and shipped (2026-10-31).** Phase A — the hangar slice, Candidate B's MVP — is specified in GDD §8.1; phase B — the first hex ring, with ring 2 playable — is specified in GDD §8.2, and every ring is now generated from the war seed by the seeded generator (`AH-0MWLE7628003D0V5`, `AH-0MWLE773R001WCC2`) with no authored ceiling. Build-out: AH-0MVU3VNJI00066YE; documentation of record: AH-0MVUXCC5J0028OGQ
 
 This document is the decision-ready catalogue of candidate **outer loops** for
 AI_Hell. Four candidates are written up on the same footing. The producer
@@ -783,14 +783,16 @@ shipping order this document recommends (B's shape first):
   `ai_hell_hangar_war` store, salvage banking at the existing mini-boss
   checkpoints, the hangar economy and unlock tree, and the hangar screen with
   its deployment/loadout selector. Playable specification: GDD §8.1.
-- **Phase B — the first hex ring, shipped:** the hex ring model and generator
-  with authored ring 1 (6 hexes) and **ring 2 (12 hexes, playable)**, the hex
-  map with known-ahead intel, the capture cycle (hex mini-boss, mini-boss-granted
-  discovery, defending bot, ring secured), the pure defence resolver and
-  frontier aggression clock, the between-sortie defence report rolled into the
-  map, attract-mode traversal, and the measured ring timing/playstyle
-  validation.
-  Playable specification: GDD §8.2.
+- **Phase B — the first hex ring, shipped:** the hex ring model and seeded
+  content generator for **every ring** — the `6 × n` shape is generated, and
+  rings 1 and 2 generate from the war seed like every later ring (no authored
+  ring table, no CSV seeds, no ring-2 ceiling) — the hex map with known-ahead
+  intel, the capture cycle (hex mini-boss, mini-boss-granted discovery,
+  defending bot, ring secured), the pure defence resolver and frontier
+  aggression clock, the between-sortie defence report rolled into the map,
+  attract-mode traversal, and the measured ring timing/playstyle validation.
+  Playable specification: GDD §8.2; the seeded generator contract is GDD §8.2
+  *The hex ring and ring growth*.
 - **The ring-end win/lose gate, shipped (AH-0MVUVL2O2006W4QK):** the *States*
   section's design of record is now the shipped behaviour — securing the ring's
   final hex resolves the AI's **massed hangar assault** from the ring's stored
@@ -827,32 +829,28 @@ shipped build:
   hit points or extra upgrade bays: **AH-0MVWZYIWX0008C55**.
 - **Upgraded defending bots** with special skills that are more effective
   against certain enemy or boss types: **AH-0MVWZYJ740037EZ1** — **implemented**
-  as flat defence skills keyed by the attacker's authored boss identity (see
+  as flat defence skills keyed by the attacker's generated boss identity (see
   *Known-ahead intel and anti-checklist mitigations → Defending-bot skills*).
 - **Strengthen a hex's defence** — spend banked salvage on hangar-catalogue
   weapons, hulls and modifiers for the bot defending a held hex:
   **AH-0MWH48IEG00929GQ** — **implemented** (see *Known-ahead intel and
   anti-checklist mitigations → Strengthen a hex's defence*).
 - **Hex variety** — per-hex personalities, contracts and ring landmarks:
-  **AH-0MVWZYQN8007SXIG** — **implemented** (GDD §8.2 *Hex variety*): authored
-  `personality` (config-tunes plus the bounded set of two shared combat
-  mechanics — a projectile-slowing `nebula` and a reinforcement-summoning
-  `summoner`), optional `contract` (bonus banked through the existing banking
-  rule, no deadline clock) and one-off ring `landmark`s (`fortress` = two
-  captures, `cache` = pays out instead of granting) on ordinary hexes, all
-  published in the known-ahead intel and validated loudly. Each axis passes the
-  anti-checklist test — it adds a **choice** (which fight, which optional
-  objective, which set-piece to take next) rather than one more box to tick.
-  **Shipped content:** ring 2 authors one hex per axis at its aggression-2
-  survivable floor — `hex-r2-1` (a `nebula` personality on the `arc`-granting
-  hex), `hex-r2-6` (a "Break the siege line then hold the hex" contract paying
-  +100 salvage / +1 core) and `hex-r2-7` (a `fortress` landmark keeping its
-  `extra-life` grant). Ring 1 also authors one landmark and one contract
-  (AH-0MWJ4ZDXO007VDJS): `hex-r1-5` a `fortress` and `hex-r1-4` a "Crack the
-  ember nest and hold the hex" contract paying +60 salvage / +1 core, with the
-  ring's aggression band and `hex-r1-6`'s weapon-hex peak unchanged. The
-  fortress's grant became ring 1's special reward (`hull-4`, below), paid on its
-  securing pass.
+  **AH-0MVWZYQN8007SXIG** — **implemented** (GDD §8.2 *Hex variety*): the
+  seeded generator assigns `personality` (config-tunes plus the bounded set of
+  two shared combat mechanics — a projectile-slowing `nebula` and a
+  reinforcement-summoning `summoner`), one optional `contract` (bonus banked
+  through the existing banking rule, no deadline clock) and one-off ring
+  `landmark`s (`fortress` = two captures, `cache` = pays out instead of
+  granting) on ordinary hexes, all published in the known-ahead intel and
+  validated loudly. Each axis passes the anti-checklist test — it adds a
+  **choice** (which fight, which optional objective, which set-piece to take
+  next) rather than one more box to tick. **Generated content:** every
+  generated ring gets one contract, one `fortress` and one `cache` on ordinary
+  hexes distinct from the weapon, special-mission and each other, and rolls a
+  personality per hex from the bounded vocabulary (AH-0MWH4F375000X08G,
+  AH-0MWJ4ZDXO007VDJS). No ring authors its own rows; the same seed replays the
+  same variety, and the `6 × n` shape and known-ahead intel are untouched.
 
 ### Fantasy / pitch
 
@@ -1029,9 +1027,10 @@ economy, no wall clock and no new RNG draw**, so a replay reproduces it exactly
 and no new persisted field is needed (it derives from the already-stored `held`
 and `aggression`). The landing map announces a non-zero payout as
 `HEX INCOME BANKED: +N MINERALS` beside the win bonus. **`20 × aggression` is a
-balance knob**: at `20` a fully held ring 1 (`Σ aggression = 17` after
-AH-0MWW28ET2002PNI8 lowered `hex-r1-1` to aggression 1) pays `340`/tick,
-well above the win bonus and the measured ~24-minerals-per-deployment anchor, so
+balance knob**: at `20` a fully held ring pays `20 ×` the sum of its stored
+aggressions each tick (the generated ring for that seed's own total, never a
+fixed authored constant), well above the win bonus and the measured
+~24-minerals-per-deployment anchor, so
 retuning it (a one-line change) is a separate balance follow-up.
 
 ### Reuse of existing systems
@@ -1187,7 +1186,7 @@ trade has to stay live; see *Effort and risk*).
   **target-aware config screen** that sits between map and battle, so a hex is
   reached through `map → config → deployment`: activating an unheld hex opens
   the screen pre-targeted at it, its `TARGET INTEL` block names the target
-  boss and its authored strengths/weaknesses, and its `▶ DEPLOY` row launches
+  boss and its generated strengths/weaknesses, and its `▶ DEPLOY` row launches
   at that same hex (AH-0MWMT4S5U001EGDF, AH-0MWMT4STK001PSK4).
 - A **between-sortie defence report, rolled into the hex ring map** (no
   separate screen): the map draws a **red `PAST` attack arrow** per resolved
@@ -1207,7 +1206,7 @@ trade has to stay live; see *Effort and risk*).
   every reward that was **actually paid** — salvage banked, the technology
   recovered, any special-mission reward, any contract and/or cache bonus and
   the banked win bonus, each only when paid; on a defeat it summarises only the
-  target hex boss's authored **strengths and weaknesses** (the unclaimed grant
+  target hex boss's generated **strengths and weaknesses** (the unclaimed grant
   and forfeited salvage rows were removed). The single
   source of the dialog text is the pure builder `buildSortieResultView`
   (`src/core/hangarWar/sortieResult.ts`) and the overlay that draws it is
@@ -1320,7 +1319,7 @@ anti-checklist test. Specification: GDD §8.2.
 
 The intel is repeated where the player commits. The **target-aware config
 screen** sits between the map and the battle (`map → config → deployment`): it
-publishes the chosen hex's boss and its authored strengths/weaknesses as a
+publishes the chosen hex's boss and its generated strengths/weaknesses as a
 `TARGET INTEL` block and marks each weapon row `▲ EFFECTIVE` or `▼ RESISTED`
 against that boss, **display only** — the mechanical matchup is
 AH-0MWL5376H001WJFZ's, never a second combat rule. Because the screen is the one
@@ -1333,7 +1332,7 @@ highlighted, while a row the player cannot act on now (`NEED … min`, `RING n`,
 so the intel never promises a purchase the player cannot make.
 
 **Every listed counter is buyable or fieldable at that ring**
-(AH-0MXC4LAS70023RD3). The authored `strengths`/`weaknesses` names are
+(AH-0MXC4LAS70023RD3). The generated `strengths`/`weaknesses` names are
 constrained to the weapons available to the player at the hex's ring — the
 always-mounted `cannon`, or a purchasable weapon unlocked at or below that ring
 (derived from the shop catalogue, never a second weapon list) — and the rule is
@@ -1347,17 +1346,17 @@ ideas below are recorded so the loop has room to grow; one mitigation
 a post-MVP addition, the rest remain **design only**:
 
 - **Special missions — SHIPPED (AH-0MVWZYIWX0008C55).** A special-mission hex
-  authored in the ring (`isSpecialMission` on `HexRingDefinition`) whose
-  ordinary one-level capture pays a **special reward** instead of salvage.
-  Ring 2's is `hex-r2-3`: the `hull-3` **Juggernaut Hull** with **extra hit
-  points** (`5` starting lives, defence `15`) granted through
-  `resolveHexGrant` into the hangar's owned set. **Ring 1 has its own since
-  AH-0MWJ51KUS005WQK6:** `hex-r1-5` (`the-hollow-judge`, also the ring's
-  `fortress`) converts its `core-bank` grant to `hull-4` **Vanguard Hull** —
-  **4 starting lives**, `baseDefence` **3** — a survivability step over the
-  Scrap Hull that stays below the Bulwark. `hull-4` is **grant-only**: its ring
-  gate is beyond every authored ring, so `canBuy` always reports `gated` and the
-  special mission is its only source. The offer **rotates between sorties**
+  generated in every ring (`isSpecialMission` on `HexRingDefinition`) whose
+  ordinary one-level capture pays a **special reward** instead of salvage —
+  a catalogue hull drawn deterministically from the generator's non-starter
+  hull pool, granted through `resolveHexGrant` into the hangar's owned set.
+  The pool includes `hull-3` **Juggernaut Hull** with **extra hit points**
+  (`5` starting lives, defence `15`, also purchasable at ring 2) and `hull-4`
+  **Vanguard Hull** — **4 starting lives**, `baseDefence` **3**, also added by
+  AH-0MWJ51KUS005WQK6 — a survivability step over the Scrap Hull that stays
+  below the Bulwark. `hull-4` is **grant-only**: its ring gate is beyond every
+  reachable ring, so `canBuy` always reports `gated` and the special mission is
+  its only source. The offer **rotates between sorties**
   through the shared seeded RNG (`specialMissionOfferFor`, deterministic for the
   payload seed) over the **current ring's** uncaptured specials, and is **known
   ahead**: the map's detail panel publishes the reward — hull, description,
@@ -1370,7 +1369,7 @@ a post-MVP addition, the rest remain **design only**:
   a bot that repairs a neighbour's defence rating — so what the player leaves
   behind is a composition decision, not a number. **Partly implemented
   (AH-0MVWZYJ740037EZ1):** the *matching-boss* half ships as **flat defence
-  skills** keyed by the attacking neighbour's authored boss identity, granted by
+  skills** keyed by the attacking neighbour's generated boss identity, granted by
   the hull flown and/or a purchased modifier (see *Defending-bot skills* below).
   The cross-hex "repairs a neighbour's defence rating" idea remains **design
   only** — deliberately deferred, because it would break the resolver's per-hex
@@ -1397,10 +1396,11 @@ GDD §8.2 (*Defending-bot skills*) and in the resolver's module docs
 - **A skill is a flat rating bonus against one boss type.** `DefenceSkill` is
   `{ id, name, bossType, bonus }`, stored data on the defender
   (`HexDefender.skills`), never a rule the resolver consults a table for.
-- **The type is already authored.** `bossType` is the attacking neighbour hex's
-  generated `boss` (the seed-aware `ringDefinitionsFor` source) — the same identity the
-  map's known-ahead intel shows — so no new enemy taxonomy exists, and an attack
-  from an origin with no authored definition resolves **unmodified**.
+- **The type is already generated.** `bossType` is the attacking neighbour
+  hex's generated `boss` (the seed-aware `ringDefinitionsFor` source) — the
+  same identity the map's known-ahead intel shows — so no new enemy taxonomy
+  exists, and an attack from an origin with no ring definition resolves
+  **unmodified**.
 - **A non-matching attack is byte-for-byte the old behaviour.** The bonus is
   added to the effective rating *before* `effectiveRating ≥ attackStrength`; a
   tie still holds. The resolver publishes the stored rating and the effective one

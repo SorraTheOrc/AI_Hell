@@ -553,7 +553,7 @@ export abstract class CombatScene<
    * from the hex's authored `strengths`/`weaknesses`) and carried onto the
    * mini-boss config through `hexMiniBossConfigForLevel`, so the game, the
    * attract run and every gym read one value rather than re-deriving it
-   * (parent AC4). Default `null` — an unauthored run resolves every weapon as
+   * (parent AC4). Default `null` — an undefined run resolves every weapon as
    * `'neutral'`, byte-for-byte today's damage.
    */
   protected getMatchupLookup(): WeaponVerdictLookup | null {
@@ -617,7 +617,7 @@ export abstract class CombatScene<
    *
    * `effective` doubles the offered hit points, `resisted` pays one hit point
    * per **two** connected shots through the per-target, per-weapon ledger, and
-   * `neutral` (including an unauthored hex or a blank weapon id) leaves them
+   * `neutral` (including an ungenerated hex or a blank weapon id) leaves them
    * unchanged. Every enemy is charged — one-hit chaff and force-fielded
    * enemies included (AH-0MXB0M3JA008X1X2), so a resisted loadout needs two
    * shots per chaff and twice the hits to strip a force field.

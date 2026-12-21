@@ -1364,7 +1364,7 @@ export class PlayScene extends CombatScene<
     // A fresh run starts from its own carried payload (never a previous run's).
     this.hangarWarState = null;
     // Resolve the target hex's definition per ring (generated beyond the
-    // authored table, AH-0MWLE7628003D0V5) so a ring-3+ boss keeps its profile.
+    // ring definition table, AH-0MWLE7628003D0V5) so a ring-3+ boss keeps its profile.
     const deploymentPayload =
       this.hangarWarDeployment?.payload ?? loadHangarWarPayload();
     const deploymentRing =
@@ -4561,7 +4561,7 @@ export class PlayScene extends CombatScene<
    * payload write — minerals only, the capture watermark untouched and no hex
    * state changed. The hangar now materialises the ring on load
    * (AH-0MWNGYDIZ0037HGW Q2 = (a)), so this branch is the defensive path for
-   * an unauthored/ungeneratable ring rather than the first battle's route.
+   * an undefined/ungeneratable ring rather than the first battle's route.
    *
    * **Exactly once.** The bonus is paid by whichever branch ran and recorded
    * in {@link winBonusBanked}; the capture path and the hexless fallback are
@@ -4839,7 +4839,7 @@ export class PlayScene extends CombatScene<
   /**
    * The hex matchup verdict lookup this run fights under — the profile value
    * published by `buildHexBossProfile`, read straight from the run's one
-   * `hexBossProfile` rather than re-derived from the authored ring data
+   * `hexBossProfile` rather than re-derived from the ring definitions
    * (AH-0MWL88REU009MO5G AC4). `null` for the arcade run (neutral).
    */
   protected override getMatchupLookup(): WeaponVerdictLookup | null {

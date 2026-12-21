@@ -3155,9 +3155,10 @@ needs **two** connected shots (and an effective weapon still kills it in one,
 capped by its single hit point) — and a **force-fielded** enemy spends the
 charge on the barrier before the hull, so a resisted weapon needs twice the hits
 to strip the field. Outside a fought hex (the arcade run, default gyms) there is
-no authored pair, so every weapon is neutral and every enemy takes today's damage.
-The lists are **limited to the weapons in the player's reach at that ring**
-(AH-0MXC4LAS70023RD3): every authored entry resolves to either the always-mounted
+no generated matchup pair, so every weapon is neutral and every enemy takes
+today's damage. The lists are **limited to the weapons in the player's reach at
+that ring** (AH-0MXC4LAS70023RD3): every generated entry resolves to either the
+always-mounted
 `cannon` or a **purchasable** weapon whose unlock ring (`minRing`) is at or below
 the hex's ring, enforced at load (`validateRingDefinitions` reports
 `matchup-weapon-not-available` and `generateRing` refuses the ring) — so a listed
@@ -3318,8 +3319,8 @@ AH-0MWWI3L3Z006LX3Z):
 |---|---|---|---|
 | `hull-1` Scrap Hull | hull | 0 / 0 (starter) | 3 lives, speed ×1.0, defence 2 |
 | `hull-2` Bulwark Hull | hull | 220 / 3 | 4 lives, speed ×0.85, defence 14, defending-bot skill *Line-breaker* (+4 vs `the-dawnbreaker`) |
-| `hull-3` Juggernaut Hull | hull | 320 / 4 (`minRing: 2`) | 5 lives, speed ×0.8, defence 15 — the ring-2 special-mission reward (`hex-r2-3` grants it through `resolveHexGrant`), priced above the Bulwark for a fleet that never takes that hex (AH-0MWF0CUS3009M5SY) |
-| `hull-4` Vanguard Hull | hull | grant-only — never sold | 4 lives, speed ×0.9, defence 3 — the ring-1 special-mission reward (`hex-r1-5` grants it through `resolveHexGrant`): a survivability step over the Scrap Hull that stays clearly below the Bulwark, with no purchase path (AH-0MWJ51KUS005WQK6) |
+| `hull-3` Juggernaut Hull | hull | 320 / 4 (`minRing: 2`) | 5 lives, speed ×0.8, defence 15 — a hull a generated ring's special mission may grant through `resolveHexGrant`, and purchasable at ring 2 from the catalogue, priced above the Bulwark for a fleet that never takes that hex (AH-0MWF0CUS3009M5SY) |
+| `hull-4` Vanguard Hull | hull | grant-only — never sold | 4 lives, speed ×0.9, defence 3 — a hull a generated ring's special mission may grant through `resolveHexGrant`: a survivability step over the Scrap Hull that stays clearly below the Bulwark, with no purchase path (AH-0MWJ51KUS005WQK6) |
 | `spread` Spread Cannon | weapon | 100 / 1 | `spread` starting weapon — a three-bullet fan; the former free starter, now bought and fitted like its siblings (AH-0MXBCFMZE008TDVZ) |
 | `wave_laser` Wave Laser | weapon | 120 / 1 | `wave_laser` starting weapon |
 | `ricochet` Ricochet | weapon | 90 / 2 | `ricochet` starting weapon |
@@ -3766,7 +3767,7 @@ same single-overlay contract as `MineralChoiceScene`), with one confirm input
   special-mission reward, any contract and/or cache bonus and the banked win
   bonus — and draws **no** line for a reward that was not paid (never a zero
   row).
-- **On a defeat** it states the outcome and score and the target hex's authored
+- **On a defeat** it states the outcome and score and the target hex's generated
   **strengths** and **weaknesses** (from the seed-generated `HexRingDefinition`s). It does not
   list the grant the player did not claim or the unbanked salvage that was
   forfeited; those rows were removed so the screen does not dwell on the loss.
@@ -3786,7 +3787,7 @@ same single-overlay contract as `MineralChoiceScene`), with one confirm input
 - The sortie result is **transient launch data**: never persisted, so a later
   menu/hangar re-entry shows no dialog. The config screen repeats the known-ahead intel
 where the player commits: a `TARGET INTEL` block names the chosen hex's boss
-and its authored strengths/weaknesses, and every weapon row carries an
+and its generated strengths/weaknesses, and every weapon row carries an
 `▲ EFFECTIVE` / `▼ RESISTED` matchup mark against that boss — display only, with
 the mechanical matchup owned by AH-0MWL5376H001WJFZ, and rendered read-only by
 `GymHangar` from the same model (AH-0MWMT4STK001PSK4). The mark's **colour and
@@ -3862,7 +3863,7 @@ so a hangar `▶ DEPLOY` on the first battle (and the first battle after `⟲
 RESTART WAR`) targeted no hex: the win skipped the capture cycle, banked
 nothing, yet the map still claimed `WIN BONUS BANKED: +N MINERALS`. The hangar
 now **materialises its ring on load** — generated from the payload seed for any
-ring index (authored definitions override the rings they cover), the same rule
+ring index (explicit injected definitions override the rings they cover), the same rule
 the map applies — and persists it through `saveHangarWarPayload()`, respecting the demo and
 in-memory guards, so the first deployment names a real hex and pays its salvage
 and bonus through the normal capture cycle; `⟲ RESTART WAR` materialises the new
@@ -3894,17 +3895,19 @@ slice deferred:
   (§8.1); a build granted by a hex capture — or included with the plan — has no
   paid record and therefore refunds `0`, so a grant can never be turned into
   free minerals by scrapping it (parent AH-0MXB0G6V4002V0Z4 AC4).
-- **Granted entries.** A hex's authored `grants` id is resolved into the hangar's
-  owned sets by one alias/catalogue mapping (`waveLaser` → `wave_laser`,
-  `extra-life` → `hardened_plating`, shipped weapon ids, `hull-…` ids, and any
-  other id as an upgrade). Ring 1 grants the Bulwark hull, the Wave Laser,
-  Ricochet and Rapid starting weapons, Extra Life and — through its special
-  mission — the grant-only `hull-4`; ring 2 grants further
-  hulls (`hull-2`, `hull-3`), weapons
-  (`arc`, `broadside`, `dual`, `nova`, `rapid`, `ricochet`), Extra Life and the
-  `armour-plating` / `firepower-up` / `systems-upgrade` **hull-training**
-  modifiers (each a grant-only `hull-upgrade` entry that raises one of the
-  hull's armour/firepower/systems buckets in the fleet's player strength).
+- **Granted entries.** A hex's generated `grants` id is resolved into the
+  hangar's owned sets by one alias/catalogue mapping (`waveLaser` →
+  `wave_laser`, `extra-life` → `hardened_plating`, shipped weapon ids,
+  `hull-…` ids, and any other id as an upgrade). Which entry a hex grants is
+  the generator's seeded grant-economy choice (see *The hex ring and ring
+  growth*): earlier rings draw from the unowned catalogue pool and deep rings
+  repeat via the level-scaling rule (Q3 = A), so there is no fixed per-ring
+  grant list. The catalogue's grantable kinds are hulls (`hull-2` Bulwark,
+  `hull-3` Juggernaut, grant-only `hull-4` Vanguard), starting weapons,
+  modifiers and level-bearing power-ups; the `armour-plating` /
+  `firepower-up` / `systems-upgrade` **hull-training** modifiers are
+  grant-only `hull-upgrade` entries that raise one of the hull's
+  armour/firepower/systems buckets in the fleet's player strength.
 
 #### Owned hexes provide minerals (per-tick income)
 
@@ -3932,9 +3935,10 @@ from the already-stored `held` and `aggression`, so older saves tick as soon as
 they load.
 
 **`20 × aggression` is a balance knob** (producer **Q1**, 2026-11-17; the rate
-was doubled by AH-0MX2GWXO0006Q7NZ). At that rate a fully held ring 1
-(aggression total `17` after AH-0MWW28ET2002PNI8 lowered `hex-r1-1` 2 → 1) pays
-`340`/tick — well above the `WIN_BONUS_MINERALS` bonus and the measured ~61-minerals-per-deployment
+was doubled by AH-0MX2GWXO0006Q7NZ). At that rate a fully held ring pays
+`20 ×` the sum of its hexes' stored aggressions each tick (the generated
+ring's own total, never a fixed authored constant) — well above the
+`WIN_BONUS_MINERALS` bonus and the measured ~61-minerals-per-deployment
 anchor (see *Measured per-deployment income* below). The multiplier is the
 single constant `HEX_INCOME_MINERALS_PER_AGGRESSION`; retuning it is a one-line
 balance change with no migration, and any re-baselining against the measured
@@ -4032,31 +4036,73 @@ run, and is carried into the next deployment.
 Ring *n* holds **6 × n** hexes around the hangar at axial `(0, 0)`, and a hex's
 ring membership is its cube distance from the hangar. The **shape** is
 computed (`ringCoordinates` walks the ring clockwise from the eastern corner);
-the **content** is generated procedurally from the war seed by the seeded
-generator (`ringDefinitionsFor` / `generateSeededRing` in
-`src/core/hangarWar/hexRing.ts`). The authored ring table and the CSV ring
-seeds are retired: rings 1 and 2 generate from the seed like every other ring,
-so there is one content source and nothing can drift from it.
+the **content** of every hex — boss, strengths/weaknesses, grant, base
+aggression and the optional variety axes — is generated procedurally from
+`(seed, ringIndex)` by the seeded generator (`generateSeededRing` /
+`ringDefinitionsFor` in `src/core/hangarWar/hexRing.ts`). The authored ring
+table and the CSV ring seeds are retired: rings 1 and 2 generate from the war
+seed like every later ring, so there is one content source and no authored
+progression ceiling. The per-ring and per-hex draw streams
+(`ringContentSeed` / `hexContentSeed` in `src/core/hangarWar/rng.ts`) are
+derived independently, so generating another ring cannot shift this ring's
+map and changing one ring cannot shift another.
 
-- **Ring 1** is **6 hexes** at base aggression `1`–`6`.
-- **Ring 2** is **12 hexes** at base aggression `2`–`8`, generated from the
-same seed-aware source — so ring 2 is playable in this build (producer
-decision 2026-10-30, Q3 = a). Rings beyond ring 2 are **generated on demand
-from the war seed** for any ring index (AH-0MWLE7628003D0V5): opening ring 3,
-ring 4 and beyond never waits for content — there is no authored progression
-ceiling.
-- **Exactly one hex per ring is the weapon hex**, it grants the ring's new
-weapon, and it is strictly the ring's **hardest** hex; the other hexes grant
-upgrades or strength, which is what makes the rush/grind choice real.
-
-Authored data is validated loudly rather than repaired: a missing hex, a
-coordinate on the wrong ring, a duplicate coordinate or id, zero or two weapon
-hexes, or a weapon hex that is not the ring's hardest each fail
-`validateRingDefinitions` and throw `HexRingDefinitionError` when explicit
-definitions claim a ring but do not describe it. A fresh war materialises its
-empty ring from the payload seed (using authored definitions when they cover
-the ring); a stored ring is never re-rolled, padded or discarded: **any stored
-hex keeps the whole ring as-is**.
+- **The generated shape and invariants.** The generator's output is validated
+  through `validateRingDefinitions` on every call (`HexRingDefinitionError`
+  carries any issue) and by the generation contract for 100 seeds × ring
+  indices 1–200. A generated ring holds exactly `6 × n` hexes in clockwise
+  geometry order with unique ids and coordinates on its own ring; it has
+  exactly **one weapon hex**, which grants the ring's new weapon and is
+  **strictly the ring's hardest** hex, and exactly **one special-mission hex**
+  whose grant is a hull catalogue entry; it assigns one contract, one
+  `fortress` landmark and one `cache` landmark to distinct set-piece hexes,
+  and rolls an optional personality per hex from the bounded
+  `HEX_PERSONALITY_IDS` vocabulary; every `strengths`/`weaknesses` entry
+  resolves through the shared alias to a catalogue weapon the player can field
+  at that ring (the always-mounted `cannon`, or a purchasable weapon unlocked
+  at or below that ring — `matchup-weapon-not-available` otherwise); base
+  aggression is a whole number in `[0, MAX_HEX_AGGRESSION]` (the weapon hex at
+  `min(MAX_HEX_AGGRESSION, 6 + floor(ringIndex / 2))`, every other hex below
+  that, and one hex pinned inside the beatable band at or below 2 so no
+  generated ring is ever unwinnable for the weakest fleet).
+- **Grant level-scaling repeats (producer answer Q3 = A).** The catalogue holds
+  finitely many grantable entries while ring *n* needs `6 × n` grants, so a
+  deep ring must repeat — and every repeat must pay a real effect rather than
+  a silent no-op. `generateSeededRing(seed, ringIndex, owned?)` reads the
+  fleet's owned sets (`unlockedHulls` / `unlockedWeapons` / `ownedModifiers` /
+  `unlockedPowerUps`, plus any stored `weaponLevels` / `powerUpLevels` row) and
+  is deterministic and **draw-free**: with nothing grant-vocabulary owned (a
+  fresh fleet owns only the starter hull) the pinned unowned-fleet sequence is
+  unchanged; otherwise the weapon and special-mission hexes claim their
+  unowned entries first and the ordinary hexes take the remaining unowned
+  catalogue entries once each. When the unowned entries are exhausted (or the
+  ring needs more grants than the catalogue holds), the remaining hexes cycle
+  **level-capable** entries — weapons and level-bearing power-ups — skipping
+  any already at `MAX_LEVEL`; a special-mission hex stays a hull and repeats
+  one instead. At capture, `withGrantedEntry` records a first grant's owned
+  entry (and its plan for plan-eligible kinds); a repeat of a level-capable
+  entry writes the next effective level row in the shipped `weaponLevels` /
+  `powerUpLevels` vocabulary (base `1` → first repeat `2`), capped at the
+  campaign `MAX_LEVEL` (10). An unlevellable repeat (a hull or modifier) — or
+  a level-capable repeat already at the cap — banks `GRANT_REPEAT_MINERALS`
+  (`CORE_MINERAL_EQUIVALENT`, 100 minerals) through the shipped `bankSalvage`
+  rule. `resolveHexCapture` applies a grant only when the hex was not already
+  held and `grantedWeapon === null`, so replaying a held hex neither re-raises
+  a level nor double-banks the payout.
+- **Draw-order contract (how the generator may change).** The generator's draw
+  order, draw count and vocabulary order are versioned by the golden fixture
+  `src/core/hangarWar/__fixtures__/ringGenerationGolden.ts`. Any change to
+  them **re-rolls every seed's map**, so it is a deliberate golden-fixture
+  update reviewed as a determinism-contract change — never a silent edit or a
+  hand-added ring row. There is no "add a ring by appending a table row" step:
+  a designer changes the generator's contract (and its golden fixture) or
+  tunes catalogue data, and every ring index remains generated on demand.
+- **State materialisation.** A fresh war's empty ring is materialised from the
+  payload seed; an invalid ring index degrades to an empty ring rather than
+  throwing mid-render. A stored ring is never re-rolled, padded or discarded:
+  **any stored hex keeps the whole ring as-is**. Explicit definitions injected
+  by a fixture or test override the rings they cover and are validated the same
+  way; the shipped runtime reads the generator (`ringDefinitionsFor`).
 
 #### The capture cycle
 
@@ -4067,8 +4113,9 @@ write:
    banked through the shipped §8.1 rule (only the increase over this run's
    watermark), so a replay never double-counts and spending in-run never lowers
    the persistent balance.
-2. **Grant the hex's entry (Rule 2).** The authored grant is recorded on the hex
-   and added to the fleet's owned set **only after the mini-boss is defeated**.
+2. **Grant the hex's entry (Rule 2).** The hex's generated grant is recorded
+   on the hex and added to the fleet's owned set **only after the mini-boss is
+   defeated**.
    The encounter **demonstrates** it first: the deployment's wave-5
    `MiniBoss` is configured from the hex profile, so it **wields the granted
    weapon against you** — the encounter opens with that weapon's own volley (its
@@ -4159,51 +4206,48 @@ intent of §8's *Post-MVP mitigation backlog*, and it adds no second run
 implementation.
 
 - **Generated, not scripted (producer answer Q1 = a).** The special mission is
-  **ring content**: `isSpecialMission` on `HexRingDefinition`, generated once
-  per ring from the war seed by the seeded generator. Each ring generates
-  exactly one special-mission hex. Its deployment is the ordinary one-level
-  capture above (deploy → beat the wave-5 mini-boss → bank → grant → leave a
-  bot); the *special* part is only the reward. The ring validator rejects a
-  special mission whose grant is not a hull catalogue entry
-  (`HexRingDefinitionError`), so malformed content fails loudly rather than
-  silently becoming an ordinary hex.
-- **The reward is a real ship (producer answer Q2 = a).** The granted hull is
-  `hull-3` **Juggernaut Hull** (§8.1's catalogue): **5 starting lives** (two more
-  than the Scrap Hull, one more than the Bulwark), defence `15`, speed ×0.8 — a
-  slower, tougher ship, priced above the Bulwark for a fleet that never takes
-  the hex. It lands in `unlockedHulls` through the **existing**
+  **generated ring content**: `isSpecialMission` on `HexRingDefinition` is set
+  on exactly one hex per ring by the seeded generator, at a seeded index
+  distinct from the weapon, contract, fortress and cache hexes. Its deployment
+  is the ordinary one-level capture above (deploy → beat the wave-5 mini-boss →
+  bank → grant → leave a bot); the *special* part is only the reward. The ring
+  validator rejects a special mission whose grant is not a hull catalogue entry
+  (`special-mission-grant-not-hull`, `HexRingDefinitionError`), so malformed
+  content fails loudly rather than silently becoming an ordinary hex.
+- **The reward is a real ship (producer answer Q2 = a).** A special mission's
+  grant is drawn deterministically from the catalogue's non-starter hulls, so
+  it is always a catalogue hull with extra hit points rather than a currency
+  drop. `hull-3` **Juggernaut Hull** is 5 starting lives, defence `15`, speed
+  ×0.8 (also purchasable at ring 2 for 320 minerals / 4 cores), and `hull-4`
+  **Vanguard Hull** is 4 starting lives, `baseDefence` `3`, speed ×0.9. The
+  reward lands in `unlockedHulls` through the **existing**
   `resolveHexGrant`/`resolveHexCapture` path and persists under the one
   `ai_hell_hangar_war` payload (field-presence migration; no new storage key).
   Upgrade bays remain out of scope (AH-0MWEUSVJ1007EXJY).
-- **Ring 1's own special (AH-0MWJ51KUS005WQK6).** The opening ring now offers a
-  special mission from its first frontier: the ring-1 special mission grants
-  `hull-4` **Vanguard Hull** — **4 starting lives**, `baseDefence` **3**,
-  speed ×0.9. That is a real survivability step
-  over the starter Scrap Hull (3 lives / DEF 2) while staying clearly below the
-  Bulwark (4 lives / DEF 4), so the Bulwark keeps its value as the ring-1
-  purchase. The hull is **grant-only** (producer
-  answer Q3 = b): a catalogue entry so `isHullGrant` / `resolveHexGrant` accept
-  the authored grant, with a ring gate beyond every authored ring so `canBuy`
-  always reports `gated` — the special mission is its only source, and the
-  hangar lists it only once granted. Ring 1 stays exactly six hexes (the
-  special is one of the six, not a seventh hex) and has its single weapon hex.
-  A special hex that also carries a `fortress` landmark takes the shipped two
-  capture passes, with the hull paid on the securing pass. The rotation draws
-  only from the **current ring's** uncaptured specials, so the ring-1 offer
-  never leaks into ring 2.
-- **The offer rotates (producer answer Q3 = b).** Which special mission the ring
-  presents changes **between sorties**: `specialMissionOfferFor` draws from a
-  per-sortie stream of the shared seeded RNG (`resolveSpecialOffer` in
+- **Grant-only hull (`hull-4`, AH-0MWJ51KUS005WQK6).** `hull-4` **Vanguard
+  Hull** is the one grant-only hull (producer answer Q3 = b): a catalogue entry
+  so `isHullGrant` / `resolveHexGrant` accept the grant, with a ring gate
+  (`GRANT_ONLY_MIN_RING`) beyond every reachable ring so `canBuy` always
+  reports `gated`. It is a survivability step over the starter Scrap Hull
+  (4 lives / DEF 3) while staying clearly below the Bulwark, so the Bulwark
+  keeps its value as the ring-1 purchase; the special mission is the only
+  source and the hangar lists the hull only once granted. Every ring — ring 1
+  included — generates one special mission, so the special is one of the
+  ring's `6 × n` hexes, never an extra seventh hex.
+- **The offer rotates (producer answer Q3 = b).** Which special mission the
+  ring presents changes **between sorties**: `specialMissionOfferFor` draws
+  from a per-sortie stream of the shared seeded RNG (`resolveSpecialOffer` in
   `src/core/hangarWar/rng.ts`, mixed from the payload `seed` and the sortie
-  counter the between-sortie tick already advances), over the ring's uncaptured
-  special hexes. The sequence is **deterministic for the seed** and replayable —
-  never ad-hoc randomness in a scene — and a captured offer is never re-offered.
+  counter the between-sortie tick already advances), over the ring's
+  uncaptured special hexes. The sequence is **deterministic for the seed** and
+  replayable — never ad-hoc randomness in a scene — and a captured offer is
+  never re-offered.
 - **Known ahead.** The map publishes the offer **before** the player commits a
   life: the tile carries a short `★ SPECIAL` tag and the detail panel shows the
   offered reward (hull name, its description, the extra lives, defence) and
-  whether it is offered *now*. The panel is built from the same reward derivation the
-  capture pays (`src/core/hangarWar/specialMission.ts`), so the map can never
-  advertise a hull the capture would not grant.
+  whether it is offered *now*. The panel is built from the same reward
+  derivation the capture pays (`src/core/hangarWar/specialMission.ts`), so the
+  map can never advertise a hull the capture would not grant.
 
 Both halves are exercised by the gyms (§ *Gym coverage and parity*): the reward
 flow, the owned-set landing and the rotation run the shipped code there too.
@@ -4211,16 +4255,18 @@ flow, the owned-set landing and the rotation run the shipped code there too.
 #### Hex variety: personalities, contracts and ring landmarks (post-MVP)
 
 The ring's second post-MVP content pass (AH-0MVWZYQN8007SXIG) attacks the same
-risk — *six identical hexes are six chores* — with **three authored variety
-axes**, so ring *n* is a set of choices rather than the same six fights at a
-higher aggression. Every axis is optional data on the generated
-`HexRingDefinition`, consumed by the shipped pure ring, resolver and
-deployment modules; the generator produces them for every ring, the `6 × n`
-geometry is untouched, and every axis is published in the known-ahead intel
-**before** the player commits a life.
+risk — *six identical hexes are six chores* — with **three variety axes** the
+seeded generator assigns for every ring, so ring *n* is a set of choices rather
+than the same six fights at a higher aggression. Every axis is an optional
+field on the generated `HexRingDefinition`, consumed by the shipped pure ring,
+resolver and deployment modules; the generator produces them for every ring,
+the `6 × n` geometry is untouched, and every axis is published in the
+known-ahead intel **before** the player commits a life.
 
-- **Personalities (producer answer Q1 = b).** A hex's `personality` changes how
-  its boss/deployment fights, in two ways: **config-tunes** through the shipped
+- **Personalities (producer answer Q1 = b).** The generator rolls each hex an
+  optional `personality` from the bounded `HEX_PERSONALITY_IDS` vocabulary
+  (`PERSONALITY_ROLLS`: two ordinary rolls plus every id), which changes how
+  its boss/deployment fights in two ways: **config-tunes** through the shipped
   profile seams (`src/core/hangarWar/hexBoss.ts` — hit pool, one aggression
   step, volley cadence; `sentinel`, `berserker`, `tempest`) and a **bounded set
   of two shared combat mechanics** (`src/scenes/core/hexPersonalityMechanics.ts`
@@ -4230,86 +4276,47 @@ geometry is untouched, and every axis is published in the known-ahead intel
   wave per phase goes through the shipped `MiniBossConfig.minions` seam; a
   nebula slows the demonstrated volley by the shared drag factor. Both are
   balance-neutral to the arcade campaign, which authors no personalities.
-- **Contracts (producer answer Q2 = a).** A hex may carry an optional
-  `contract` — an objective and a bonus in the shipped currencies, visible
-  before commitment and fulfilled by capturing the hex. The bonus is banked
-  through the **existing** banking rule (`bankSalvage`) and recorded by the
-  hex's persisted `contractFulfilled` marker, so a replay cannot double-count
-  it. There is deliberately **no deadline clock**: contracts never couple to
-  the between-sortie frontier tick, and special rewards stay with the
-  special-missions content above.
-- **Ring landmarks (producer answer Q3 = a).** A ring may author one-off
-  set-pieces on ordinary hexes: a `fortress` (`FORTRESS_CAPTURE_PASSES = 2` —
-  the first capture pass records progress and the hex is held only after the
-  second) and a `cache` (pays `CACHE_SALVAGE_BONUS` instead of granting, so the
-  fleet's owned sets never change). A cache can never be the ring's weapon hex
-  — the validator rejects it — and the landmark's progress persists under the
-  one `ai_hell_hangar_war` payload.
+- **Contracts (producer answer Q2 = a).** The generator places exactly one
+  `contract` hex per ring on an ordinary hex distinct from the weapon,
+  special-mission and landmark set-pieces. The objective is drawn from the
+  bounded objective vocabulary and the bonus, in the shipped currencies, is
+  scaled by ring index; it is visible before commitment and fulfilled by
+  capturing the hex. The bonus is banked through the **existing** banking rule
+  (`bankSalvage`) and recorded by the hex's persisted `contractFulfilled`
+  marker, so a replay cannot double-count it. There is deliberately **no
+  deadline clock**: contracts never couple to the between-sortie frontier tick,
+  and special rewards stay with the special-missions content above.
+- **Ring landmarks (producer answer Q3 = a).** The generator places one
+  `fortress` (`FORTRESS_CAPTURE_PASSES = 2` — the first capture pass records
+  progress and the hex is held only after the second) and one `cache` (pays
+  `CACHE_SALVAGE_BONUS` instead of granting, so the fleet's owned sets never
+  change) per ring on ordinary hexes distinct from the weapon, special-mission,
+  contract and each other. A cache can never be the ring's weapon hex — the
+  validator rejects it — and the landmark's progress persists under the one
+  `ai_hell_hangar_war` payload.
 - **Loud validation (AC3).** `validateRingDefinitions` rejects unknown
   personality or landmark ids, malformed contracts (no objective, or a bonus
   that pays nothing), a cache on the weapon hex, a second set-piece of the
-  same kind on one ring, and (AH-0MWL5376H001WJFZ) a `strengths`/
-  `weaknesses` entry that resolves to no catalogue weapon id or a weapon named
-  in both lists of one hex, and (AH-0MXC4LAS70023RD3) a matchup entry naming a
-  weapon unavailable to the player at that hex's ring (not the always-mounted
-  `cannon` and not a purchasable weapon unlocked at or below that ring —
+  same kind on one ring, and (AH-0MWL5376H001WJFZ) a `strengths`/`weaknesses`
+  entry that resolves to no catalogue weapon id or a weapon named in both
+  lists of one hex, and (AH-0MXC4LAS70023RD3) a matchup entry naming a weapon
+  unavailable to the player at that hex's ring (not the always-mounted `cannon`
+  and not a purchasable weapon unlocked at or below that ring —
   `matchup-weapon-not-available`) — mirroring `HexRingDefinitionError`.
 - **One payload, field presence.** `contractFulfilled` and `capturePasses` are
   optional fields parsed by presence, so a save written before the axes landed
   loads safely with no version bump and no second storage key.
 
-**The shipped variety (AH-0MWH4F375000X08G).** Ring 2 is the first ring to
-author the axes — one hex per axis, all at its aggression-2 survivable floor,
-with no `baseAggression`, grant, boss or weakness changed on any row:
-
-- **`hex-r2-1`** (*the-siege-leviathan*) authors the **`nebula` personality**.
-  It grants `arc`, so the boss's demonstrated volley genuinely drifts at the
-  shared drag factor (`NEBULA_PROJECTILE_DRAG = 1.65`, ≈ 61 % speed) with no
-  new code path.
-- **`hex-r2-6`** (*cobalt-siege*) authors a **contract** — *"Break the siege
-  line then hold the hex"* — paying **+100 salvage / +1 core** banked through
-  `bankSalvage` on capture (below the 140-salvage cache payout).
-- **`hex-r2-7`** (*the-static-prophet*) authors the **`fortress` landmark** —
-  two capture passes (`FORTRESS_CAPTURE_PASSES = 2`) while keeping its
-  `extra-life` grant.
-
-Ring 1 also authors the axes (AH-0MWJ4ZDXO007VDJS), so the opening ring
-demonstrates the variety rather than reading as six identical chores:
-
-- **`hex-r1-5`** (*the-hollow-judge*) authors the **`fortress` landmark** — two
-  capture passes. It is also the ring-1 **special mission** (AH-0MWJ51KUS005WQK6),
-  so its grant is the grant-only `hull-4` Vanguard Hull paid on the securing
-  pass (the `core-bank` upgrade it used to grant was the least disruptive one
-  to convert). The hex is the ring's last hex before the weapon hex, so the
-  set-piece adds a choice at the tail of the ring instead of slowing the opener.
-- **`hex-r1-4`** (*ember-reaver*) authors a **contract** — *"Crack the ember
-  nest and hold the hex"* — paying **+60 salvage / +1 core** banked through
-  `bankSalvage` on capture (below ring 2's +100/+1 and far below the
-  140-salvage cache payout).
-
-No ring-1 row's `baseAggression`, grant, boss or weakness changed by the
-variety pass, so `hex-r1-6` remains the ring's hardest hex and the
-aggression-ordered recommended path is unaltered. (The only later grant change
-is the special-mission conversion above.) Each authored axis is published in
-the known-ahead intel before the player commits a life.
-
-**Ring 1's opening aggression (AH-0MWW28ET2002PNI8).** The opening ring now
-authors **two aggression-1 footholds** — `hex-r1-1` dropped 2 → 1 beside
-`hex-r1-2` — so 2 of its 6 hexes (≈33 %, the whole-hex count nearest the
-requested ~40 %) deploy at campaign level **2** through the unchanged
-`hexAggressionLevel` mapping. The ring's band is `1, 1, 3, 2, 4, 6`: the
-gradient survives, `hex-r1-4`'s contract and `hex-r1-5`'s fortress/special
-mission sit at 2 and 4, `hex-r1-6` stays the weapon hex and the strict
-maximum, and ring 2 stays strictly harder (floor 2 > 1, maximum 8 > 6). Two
-consequences are recorded rather than retuned: the ring's held-hex income
-mass drops `18 → 17` (340/tick when fully held, § *Held-hex income*), and the
-ring's attract/default-focus hex moves `hex-r1-2 → hex-r1-1` because
-`pickAttractHex` breaks the aggression tie by sorted id. The ring-timing
-budget is not re-judged here (AH-0MWFDQ9EY004NO4X owns it); the measured
-baseline is re-quoted above.
-The axes are exercised by the gyms (§ *Gym coverage and parity*): `GymHexWar`
-publishes the personality/contract/landmark intel and `GymMiniBoss`'s HEX mode
-applies the two mechanics through the same shared mapping the game runs.
+**Generated placement (AH-0MWH4F375000X08G).** Every ring gets the variety
+from the generator: one contract, one fortress, one cache and a personality
+roll per hex (plus the one weapon, one special-mission and the generated
+aggression band in *The hex ring and ring growth*). No hex row is hand-authored
+and no ring authors its own set-pieces (AH-0MWJ4ZDXO007VDJS); the same seed
+replays the same ring, and the contract/landmark/personality intel is published
+before the player commits a life. The axes are exercised by the gyms
+(§ *Gym coverage and parity*): `GymHexWar` publishes the
+personality/contract/landmark intel and `GymMiniBoss`'s HEX mode applies the
+two mechanics through the same shared mapping the game runs.
 
 #### The ring-end hangar assault and the hangar-falls lose state
 
@@ -4524,10 +4531,10 @@ a checklist", recorded in
 - **What a skill is.** Stored data on the bot: `{ id, name, bossType, bonus }`,
   persisted as `HexDefender.skills` (additive and optional — a save written
   before skills loads as "no skills", with no schema version bump).
-- **What the type is.** The **authored boss identity of the attacking neighbour
+- **What the type is.** The **generated boss identity of the attacking neighbour
   hex** — the same identity the hex map's known-ahead intel already shows — so no
-  new enemy taxonomy is authored. An attack from a hex with no authored
-  definition has no type and therefore no bonus; it resolves unmodified.
+  new enemy taxonomy is authored. An attack from a hex with no ring definition
+  has no type and therefore no bonus; it resolves unmodified.
 - **What it does.** A matching skill adds its **flat bonus** to the effective
   rating, before the `effectiveRating ≥ attackStrength` comparison. A
   non-matching skill contributes nothing, so an attack against any other boss
@@ -4646,8 +4653,8 @@ and measured at that clear (AH-0MWBW1B1Z0059CC2, AH-0MWDCBVQ700579WS). The
 mini-boss encounter's own duration is not simulated by the arena (the
 documented fidelity gap). The sortie launches with the **loadout the fleet
 owns at that point** (the starter kit entering ring 1, each captured hex's
-grant owned from the next deployment, ring 1's six grants and the `hull-2`
-hull entering ring 2; AH-0MW9QA2YC009PSF5), plus explicitly documented
+grant owned from the next deployment, ring 1's six generated grants entering
+ring 2; AH-0MW9QA2YC009PSF5), plus explicitly documented
 allowances: **2 minutes between sorties** (hangar, salvage banking, map,
 defence report), a **loss charged the replayed deployment's measured length**
 (a lost sortie is replayed at its own measured duration, never a fixed retry
@@ -4822,9 +4829,9 @@ top of both halves; see §4.4). Their pace is listed even though a purchase also
 needs both halves owned at `EVOLUTION_MIN_HALF_LEVEL` — the report measures the
 salvage a row's authored price needs, not the state of its prerequisite gate.
 
-The ring-1 reward `hull-4` Vanguard Hull is **grant-only** (no purchase path),
-so it has no unlock-pace row: the special mission pays it and the hangar never
-sells it (AH-0MWJ51KUS005WQK6).
+The grant-only `hull-4` Vanguard Hull is **never purchasable**, so it has no
+unlock-pace row: a special mission pays it and the hangar never sells it
+(AH-0MWJ51KUS005WQK6).
 
 (deployments to afford each entry from that line's measured per-deployment
 income — a purchase needs both currencies at once, so the pace is the slower
@@ -4872,8 +4879,8 @@ the committed artifact also carries two **divergence probes** — one sortie per
 ring (seed 1, the ring opener), recorded by the shipped bot in the same file,
 beside a schema version and the regenerating command — and a deterministic
 guard in `src/ai/eval/ringTiming.test.ts` re-derives each probe's request from
-the authored ring data, re-measures it and fails when the artifact and the
-shipped bot diverge. A changed arena, bot, mineral payout or loadout resolution
+the generated ring definitions, re-measures it and fails when the artifact and
+the shipped bot diverge. A changed arena, bot, mineral payout or loadout resolution
 therefore cannot leave a stale committed measurement; the probe set is
 deliberately one sortie per ring (bounded runtime), with the aggregate figures
 pinned separately.
@@ -4928,10 +4935,11 @@ and its gym (AGENTS.md gym↔game parity):
   (`buildHangarScreenModel` + `renderHangarScreen`) against an injected payload:
   banked salvage, ring progress, the unlock tree and the deployment selector,
   with no handlers, so it is read-only by construction. Fed the payload a
-  special-mission capture wrote, it shows the `Juggernaut Hull` as an owned
-  unlock — the reward as the player sees it in the hangar. The ring-1 reward
-  (`hull-4` Vanguard Hull) is exercised the same way, and is absent from the
-  unlock tree until the special mission has granted it (it is never for sale).
+  special-mission capture wrote, it shows the generated hull reward (e.g. the
+  `Juggernaut Hull`) as an owned unlock — the reward as the player sees it in
+  the hangar. The grant-only `hull-4` Vanguard Hull is exercised the same way,
+  and is absent from the unlock tree until a special mission has granted it
+  (it is never for sale).
 - **`GymHexWar`** — renders the shipped hex map (`buildHexMapModel` +
   `renderHexMap`) — read-only, so the tile aggression badges and the detail
   panel defaulting to the model's first hex are what the game shows — including
@@ -4947,8 +4955,8 @@ and its gym (AGENTS.md gym↔game parity):
   model/renderer pair the game uses. It also exercises the **special mission**:
   the map's own `★ SPECIAL` tile tag, offered-now marker and reward block in the
   detail panel, a capture through the shipped `resolveHexCapture` (granting
-  `hull-3` into the owned set, and ring 1's `hull-4` through its fortressed
-  special) and the between-sortie rotation
+  the fixture seed's generated hull reward, e.g. `hull-3` or the grant-only
+  `hull-4`, into the owned set) and the between-sortie rotation
   (`specialMissionOfferFor`), all through the game's own code. It also renders
   the **pre-emptive counter-push**: the queued attack's origin and the
   strike-or-hold trade on the ring's **green incoming arrow** and its hover
@@ -5054,7 +5062,7 @@ retained as the original proposal.
   a bar downbeat. An evolved weapon resolves to **both** of its **base** ids for
   hex matchup purposes — a weakness on either half yields `effective`, a
   strength on either half yields `resisted` — so a fusion can never bypass a
-  hex's authored strengths and weaknesses (AH-0MWXJEZET003B2IC).
+  hex's generated strengths and weaknesses (AH-0MWXJEZET003B2IC).
 - **Legibility:** a fusion cue on collecting the second half, a HUD badge naming
   the evolved weapon with its icon, and a matching downbeat cue on expiry — so
   the pairings can be learned from play.
@@ -5126,31 +5134,29 @@ The text below is retained as the original proposal.
 **Work item:** Make hex strengths and weaknesses matter in combat
 (AH-0MWL5376H001WJFZ).
 
-**Status (shipped, AH-0MWL898RM009X9B8):** the rule below is live — the authored
+**Status (shipped, AH-0MWL898RM009X9B8):** the rule below is live — the generated
 lists are resolved once per hex and applied at the shared player-damage seam,
 with the glyph vocabulary, the deflect/critical feedback and the gym toggle.
-Ring timing re-measured with the rule in play: ring 1 grind 22.57 min (window
-30–90, still the in-flight rebalance's scope — the measurement moved from
-23.74 min when the ring-1 opening retuned `hex-r1-1` to aggression 1,
-AH-0MWW28ET2002PNI8) and ring 2 grind 51.68 min (within tolerance); the
-numbers live in `docs/BALANCING.md`. Those matchup-rule figures are now
+Ring timing was re-measured with the rule in play: ring 1 grind 22.57 min
+(window 30–90, still the in-flight rebalance's scope) and ring 2 grind
+51.68 min (within tolerance); the numbers live in `docs/BALANCING.md`. Those matchup-rule figures are now
 **historical**: with the game-faithful kill-drop mineral economy
 (AH-0MWT5CRJ600382MS) and hostile mineral absorption (AH-0MWT5CSF8003CFQF) the
 same measurement reads **27.80 min** (ring 1, within tolerance) and **60.33 min**
 (ring 2, in its window).
 
 - **Tier:** middle loop / outer loop (a deployment, a ring).
-- **Gap:** the authored `strengths` / `weaknesses` lines on the ring's hexes are
+- **Gap:** the `strengths` / `weaknesses` lines on the ring's hexes were
   **inert display text** — no runtime rule reads them — so the strategist
   affordance the design of record promises is unkept.
-- **Mechanic:** the authored lists become rules at the **single** player-damage
+- **Mechanic:** the lists become rules at the **single** player-damage
   seam: a boss's `weaknesses` weapon lands **2 hit points per connected shot**, its
   `strengths` weapon **1 per two shots** (resisted, never immune), neutral 1 —
   with a deflect clang, spark shower and ricochet for resisted hits and a distinct
   critical burst for effective ones.
 - **Legibility:** the boss's **opening cue** names the effective and resisted
   weapons in the same demonstration vocabulary the hex grants already use, and the
-  hex detail panel keeps publishing the authored lists.
+  hex detail panel keeps publishing the generated lists.
 - **Gating measurement:** both ring-timing lines re-measured with matchups live —
   ring 1's measured 16.2 min against its 30–90 window
   (AH-0MWFDQ9EY004NO4X) and ring 2's 48.7 min against 60–180

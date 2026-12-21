@@ -1757,7 +1757,7 @@ balance report.
   budgets measured under this model, and the budget verdicts that follow, are
   recorded on the parent item (AH-0MWCOWSVN003X81A) for re-rule.
 - **The matchup rule is in the measurement of record**
-  (AH-0MWL5376H001WJFZ). The authored hex `strengths`/`weaknesses` are now
+  (AH-0MWL5376H001WJFZ). The generated hex `strengths`/`weaknesses` are now
   **rules, not labels**: a weapon a boss is weak to lands **2 hit points per
   connected shot**, a weapon it is strong to lands **1 hit point per two
   connected shots** (resisted, never immune), neutral 1 — resolved once per
@@ -1783,9 +1783,10 @@ balance report.
   rebalances (ring 1: AH-0MWFDQ9EY004NO4X; ring 2: AH-0MWFDQCFV007BZE5), which
   this measurement is attached to. No tuned constant changed here.
 
-  **Ring-1 opening retune (AH-0MWW28ET2002PNI8).** `hex-r1-1` dropped from
-  aggression 2 to 1, so two of the opening ring's six hexes are now easy
-  footholds. That is a data edit, not a budget ruling: ring 1 grind re-measures
+  **Ring-1 opening retune (AH-0MWW28ET2002PNI8, historical — superseded by the
+  seeded ring generator AH-0MWLE7628003D0V5).** In the then-authored table
+  `hex-r1-1` dropped from aggression 2 to 1, so two of the opening ring's six
+  hexes were easy footholds. That was a data edit, not a budget ruling: ring 1 grind re-measures
   at **22.57 min** (21.92–23.01, from 23.74) and ring 2 is unchanged at
   **51.68 min** (50.84–52.49), with both verdicts (`missed` / within tolerance)
   and every window, tolerance and `RING_TIMING_TARGETS` value untouched. Ring
@@ -1838,7 +1839,7 @@ balance report.
   eleven derived weapon rows to purchasable (AH-0MWWMIKCA0068VOT) moves the
   attract bot's **shopping** order, not a ring clear time: the harness's
   deployment loadout is `ringEntryOwnership` — the starter kit plus each ring's
-  **authored hex grants** — so a price row is not an input, and the six
+  **generated hex grants** — so a price row is not an input, and the six
   sourceless ids (`options`, `mortar`, `rear_guard`, `railgun`, `shard_swarm`,
   `heavy_slug`) never fly in the measurement. Regenerating
   `docs/dev/ring-timing-baseline.json` against the enlarged ladder reproduces

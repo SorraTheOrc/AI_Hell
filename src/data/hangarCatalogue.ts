@@ -14,8 +14,8 @@
  * hand-authored count. The post-MVP
  * special-reward hull (`hull-3`, AH-0MWF0CUS3009M5SY) is the one deliberate
  * addition: **extra hit points**, expressed with today's {@link HullDefinition}
- * / {@link HullRunStats} fields and granted by the ring-2 special mission
- * through `resolveHexGrant` rather than dropped as currency.
+ * / {@link HullRunStats} fields and granted by a ring's generated special
+ * mission through `resolveHexGrant` rather than dropped as currency.
  *
  * The tree is declarative on purpose. The pure rules that read it
  * (`src/core/hangarWar/hangarEconomy.ts`) own every decision — cost, gating,
@@ -305,9 +305,9 @@ export const STARTER_WEAPON_ID = 'spread';
  * Ring gate carried by every **grant-only** catalogue entry.
  *
  * A grant-only entry exists so `isHullGrant` / `resolveHexGrant` can accept a
- * special-mission hex's authored grant, but it must never be sold. The gate is
- * deliberately far beyond every authored ring, so `canBuy` reports `gated` at
- * any reachable ring and there is no purchase path. It lives as a documented
+ * special-mission hex's grant, but it must never be sold. The gate is
+ * deliberately far beyond every reachable ring, so `canBuy` reports `gated`
+ * at any ring and there is no purchase path. It lives as a documented
  * sentinel rather than a new model field (the catalogue model is unchanged).
  */
 export const GRANT_ONLY_MIN_RING = 99;
@@ -487,7 +487,8 @@ export const AUTHORED_ENTRIES: readonly HangarEntry[] = [
     // grant and the ring-1 purchase.
     //
     // **Deliberately grant-only (producer answer Q3 = b).** The entry exists
-    // so `isHullGrant` / `resolveHexGrant` accept `hex-r1-5`'s authored grant,
+    // so `isHullGrant` / `resolveHexGrant` accept a generated special-mission
+    // hex's grant,
     // but its ring gate is {@link GRANT_ONLY_MIN_RING} and its price is never
     // charged: `canBuy` always reports `gated`, so there is no purchase path.
     // The hangar lists it only once the special mission has granted it.
@@ -623,11 +624,11 @@ export const AUTHORED_ENTRIES: readonly HangarEntry[] = [
 export const HANGAR_EXCLUDED_WEAPON_IDS: readonly WeaponId[] = ['cannon'];
 
 /**
- * Authored hex-grant ids that intentionally resolve to **no** catalogue entry.
+ * Hex-grant ids that intentionally resolve to **no** catalogue entry.
  *
  * A hex may pay a flat, effect-free strength grant the unlock tree does not
  * itemise (there is nothing to own, display or equip). Guard (e) is the only
- * reader of this list, so an authored grant that falls outside both the
+ * reader of this list, so a grant that falls outside both the
  * catalogue and this allowlist fails the build rather than leaving the player
  * owning an invisible weapon.
  *
@@ -1127,7 +1128,7 @@ export function validateHangarCatalogue(
     }
   }
 
-  // (e) Every authored hex grant resolves to a catalogue entry (or is on the
+  // (e) Every generated hex grant resolves to a catalogue entry (or is on the
   // documented effect-free allowlist, which is empty today so an uncatalogued
   // grant fails closed). The authored id may be an alias
   // (`waveLaser` → `wave_laser`) or a catalogue id; either way the player must

@@ -109,7 +109,7 @@ function aggressionPoints(aggression: number): number {
  * It is stated per ring (not per hex) so a longer ring ramps more gently: a
  * six-hex ring gains a point every third capture, a twelve-hex ring every
  * sixth. The ramp is bounded rather than open-ended, so a cleared ring can
- * never push its deployments out of the authored aggression space
+ * never push its deployments out of the base aggression space
  * (`MAX_HEX_AGGRESSION`).
  */
 export const HEX_AGGRESSION_RAMP_PER_RING = 2;
@@ -117,7 +117,7 @@ export const HEX_AGGRESSION_RAMP_PER_RING = 2;
 /**
  * The aggression a deployment actually faces at a hex.
  *
- * The authored aggression of the target hex plus the ring's **capture-progress
+ * The base aggression of the target hex plus the ring's **capture-progress
  * ramp**: {@link HEX_AGGRESSION_RAMP_PER_RING} scaled by the fraction of the
  * ring already held, bounded by {@link MAX_HEX_AGGRESSION}. This is the
  * **single** rule the game's deployment builder and the ring-timing harness
@@ -128,7 +128,7 @@ export const HEX_AGGRESSION_RAMP_PER_RING = 2;
  * nothing and an empty ring ramps nothing — so a corrupt save resolves to a
  * real aggression in `[0, maxAggression]` instead of throwing.
  *
- * @param hexAggression — the target hex's authored aggression.
+ * @param hexAggression — the target hex's base aggression.
  * @param heldInRing — hexes already held in the same ring (`0` on a fresh ring).
  * @param hexesInRing — the ring's hex count (the ramp's denominator).
  * @param rampPerRing — aggression gained across the whole ring (default the

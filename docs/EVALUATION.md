@@ -415,8 +415,8 @@ committed artifact
 [`docs/dev/one-level-income-baseline.json`](./dev/one-level-income-baseline.json)
 carries the measured income and unlock pace for both rings and lines (seeds
 1–3) plus two **divergence probes** — one sortie per ring on seed 1, the ring
-opener — that `ringTiming.test.ts` re-derives from the authored ring data and
-re-measures, so a changed arena, bot or mineral model cannot leave a stale
+opener — that `ringTiming.test.ts` re-derives from the generated ring
+definitions and re-measures, so a changed arena, bot or mineral model cannot leave a stale
 committed measurement. GDD §8.2 *Measured per-deployment income* quotes the
 figures and records the ruling.
 
@@ -455,37 +455,37 @@ item list:
   onwards, so later deployments of the same ring launch with it. A **lost**
   deployment grants nothing — the retry replays the same hex with the same
   loadout.
-- **Entering ring 2** — ring 1's six grants: the `ricochet`, `rapid` and
-  `wave_laser` weapons, the `hull-2` hull, `hardened_plating` and the
-  grant-only `hull-4` special-mission hull (which replaced the `core-bank`
-  grant no authored hex carries any more).
+- **Entering ring 2** — ring 1's six generated grants, resolved through
+  `resolveHexGrant` (hulls, weapons and modifiers alike; the seed's generator
+  decides the ids, so the harness folds the expectation instead of pinning a
+  literal list). No authored ring table or CSV seed supplies them.
 - **Equip convention (deterministic)** — every owned weapon is equipped,
   trimmed by the shared six-slot cap (`capDropIdsToSlotPool`); the strongest
-  owned hull is active (entering ring 2 that is `hull-2`: 4 lives, 0.85 speed;
-  once ring 2's `hex-r2-3` is captured it is `hull-3`: 5 lives, 0.8 speed,
-  AH-0MWF0CUS3009M5SY, scaled through the shared `scaleShipConfigForHull` helper
-  a shipped deployment uses); every owned `extra-lives` modifier applies,
-  capped at the run's 5 lives. **Every authored hex grant now resolves to a
-  catalogue entry**: the catalogue derives one weapon entry per
-  `src/data/weapons.csv` row bar the documented `cannon` exclusion, and its
-  build-time guards fail closed on an authored weapon grant with no entry, so a
-  granted weapon is owned **and** deployable — ring 2's `arc`, `broadside`,
-  `dual`, `nova` and `rapid` grants included. Ring 2's three
-  `armour-plating`, `systems-upgrade` and `firepower-up` grants are named,
-  grant-only catalogue modifiers whose single `hull-upgrade` effect adds a level
-  to a hull stat bucket, read from ownership and folded into the one
-  player-strength rating (so capturing one raises the fleet's rating by that
-  bucket's weight — 3 for armour, 2 for firepower, 2 for systems, +7 for all
-  three, which ring 2's aggression-band capacity absorbs without retuning); the
-  effect-free allowlist is now empty. The
+  owned hull is active (a captured or granted hull such as `hull-3`: 5 lives,
+  0.8 speed, AH-0MWF0CUS3009M5SY, scaled through the shared
+  `scaleShipConfigForHull` helper a shipped deployment uses); every owned
+  `extra-lives` modifier applies, capped at the run's 5 lives. **Every
+  generated hex grant resolves to a catalogue entry**: the catalogue derives one weapon entry per
+  `src/data/weapons.csv` row bar the documented `cannon`
+  exclusion, and its build-time guards fail closed on a weapon grant with no
+  entry, so a granted weapon is owned **and** deployable wherever the
+  generator places it — the five shipped hex-granted weapons (`rapid`, `arc`,
+  `broadside`, `dual` and `nova`) included, and the grant-only `hull-4`
+  special-mission hull resolves through the same `resolveHexGrant` path. The
+  grant-only hull-training modifiers
+  (`armour-plating`, `systems-upgrade` and `firepower-up`) are named catalogue
+  entries whose single `hull-upgrade` effect adds a level to a hull stat
+  bucket, read from ownership and folded into the one player-strength rating
+  (so capturing one raises the fleet's rating by that bucket's weight — 3 for
+  armour, 2 for firepower, 2 for systems, +7 for all three). The
   `resolveHexGrant` "catalogue does not itemise" fallback remains only as
-  defence-in-depth for a hypothetical future uncatalogued grant (a `hull-9`) — it is no longer a path a
-  weapon grant can take.
+  defence-in-depth for a hypothetical future uncatalogued grant (a `hull-9`) —
+  it is no longer a path a weapon grant can take.
 
 The loadout changes the run's **starting** state only: the aggression model, the
 deployment window and every retry/exposure allowance below are unchanged, and
 the model is an explicit input (`RingTimingOptions.ownership`), so a caller can
-state a different earned state without editing authored data. The seam it feeds
+state a different earned state without editing ring data. The seam it feeds
 (`ArenaConfig.startingLoadout`) is inert by default and defensive when
 malformed: an omitted loadout reproduces the shipped bare-cannon run
 byte-identically, and an invalid life count or speed multiplier falls back to
@@ -521,7 +521,7 @@ are exposed and the ring is not secured.
 > `truncateCampaignForDeployment` (`DEPLOYMENT_WAVE_COUNT = 5`), measured at the
 > wave-5 composition clear; the mini-boss encounter's own duration is not
 > simulated (documented fidelity gap). The grind verdicts are re-rated against
-> the re-authored per-hex budget: both rings read `within-tolerance`, each
+> the producer-set per-hex budget: both rings read `within-tolerance`, each
 > re-ruled by the linked rebalancing items AH-0MWFDQ9EY004NO4X (ring 1) and
 > AH-0MWFDQCFV007BZE5 (ring 2). The arena also models the shipped game's
 > kill-drop mineral economy (AH-0MWT5CRJ600382MS), which pays salvage for every
@@ -614,10 +614,10 @@ attack chance.
   deterministic convention (earn in plan order, equip every owned weapon,
   strongest owned hull) and pins it per ring, so a reader can see which
   assumption a budget verdict rests on (AH-0MW9QA2YC009PSF5).
-- **Aggression growth.** Each ring is measured from its **authored base
+- **Aggression growth.** Each ring is measured from its **generated base
   aggressions** — the numbers the map publishes — plus its **capture-progress
   ramp** (`deploymentAggressionFor`, AH-0MWFDQ9EY004NO4X): a fresh ring deploys
-  at its authored aggression and every hex taken in the ring raises the later
+  at its base aggression and every hex taken in the ring raises the later
   deployments, by up to `HEX_AGGRESSION_RAMP_PER_RING` (two aggression points)
   across the whole ring. It is the same rule the game's deployment builder
   applies, not a harness-only assumption; ring 2's own ruling is tracked by

@@ -170,7 +170,7 @@ export interface DefenceReportRow {
   /** The skills the resolver actually applied (matching, usable ones only). */
   readonly appliedSkills: readonly DefenceSkill[];
   /**
-   * The attacker's type — the attacking neighbour's authored boss identity — or
+   * The attacker's type — the attacking neighbour's generated boss identity — or
    * `null` for an untyped attack (which resolves unmodified).
    */
   readonly attackerType: string | null;

@@ -34,14 +34,14 @@
  *
  * ## What the hex contributes
  *
- * - **Identity** — the authored boss name (e.g. `maw-of-ashes`) is published
+ * - **Identity** — the generated boss name (e.g. `maw-of-ashes`) is published
  *   for the HUD/telemetry, and a deterministic fallback colour keeps an
- *   unknown/unauthored hex readable.
+ *   unknown/ungenerated hex readable.
  * - **Difficulty** — the hex's aggression resolves through the shipped
  *   `hexDifficulty` mapping (the campaign level the deployment starts at) and
  *   perturbs the boss hit pool with `hexBossHpMultiplier`, so aggression `0`
  *   is exactly the authored pool and no aggression can double it.
- * - **The demonstration** — the authored grant resolves to the shipped weapon
+ * - **The demonstration** — the generated grant resolves to the shipped weapon
  *   it demonstrates; the capture cycle then records that grant in the hangar
  *   only when the boss is actually defeated (Rule 2).
  *
@@ -106,7 +106,7 @@ export interface HexBossSource {
 export interface HexBossProfile {
   /** The hex being attacked. */
   readonly hexId: string;
-  /** The authored boss name, or `null` when the hex is unauthored. */
+  /** The generated boss name, or `null` when the hex has no definition. */
   readonly bossName: string | null;
   /** The hex's normalised aggression. */
   readonly aggression: number;
@@ -130,7 +130,7 @@ export interface HexBossProfile {
   /** Phase count for the shipped boss path (`HEX_BOSS_PHASE_COUNT`). */
   readonly phaseCount: number;
   /**
-   * The hex's authored personality (AH-0MWEW50B10089D4W, Q1 = b), or `null` for
+   * The hex's generated personality (AH-0MWEW50B10089D4W, Q1 = b), or `null` for
    * an ordinary hex. Published in the known-ahead intel and consumed by the
    * shared mapping, never re-derived by a scene.
    */
@@ -148,7 +148,7 @@ export interface HexBossProfile {
    * (`core/hangarWar/hexMatchup`). Built once from the authored
    * `strengths`/`weaknesses` here, then carried into the run through
    * `hexMiniBossConfigForLevel`, so the game, the attract run and every gym
-   * read one value (AH-0MWL88REU009MO5G AC4). Empty for an unauthored hex.
+   * read one value (AH-0MWL88REU009MO5G AC4). Empty for an ungenerated hex.
    */
   readonly matchup: WeaponVerdictLookup;
 }
@@ -219,7 +219,7 @@ const DEMONSTRATION_SIZE_RANGE = Object.freeze({ min: 0.5, max: 2 });
  * Resolves the volley a hex boss wields for the weapon it grants.
  *
  * @param grant — the hex's resolved grant (from {@link resolveHexGrant}).
- * @param personality — the hex's authored personality (tunes the volley
+ * @param personality — the hex's generated personality (tunes the volley
  *   cadence, and the `nebula` mechanic slows it through the shared core).
  * @returns the demonstration descriptor, or `null` when the hex grants a
  *   non-weapon entry (an upgrade/strength hex) or no entry at all.
@@ -277,7 +277,7 @@ function toPositive(value: unknown, fallback: number): number {
 }
 
 /**
- * The shipped **config-tunes** an authored personality applies
+ * The shipped **config-tunes** an generated personality applies
  * (AH-0MWEW50B10089D4W, Q1 = b).
  *
  * Each tune moves the encounter only through seams that already exist —
@@ -334,10 +334,10 @@ function clamp(value: number, min: number, max: number): number {
  *
  * The granted weapon's own bullet colour when the hex demonstrates a weapon
  * (Rule 2's visible cue); otherwise a deterministic palette colour keyed by the
- * authored boss name (or the hex id when unauthored), so the same hex always
+ * generated boss name (or the hex id when no definition exists), so the same hex always
  * looks the same across sessions and replays.
  *
- * @param definition — the authored hex definition, or `null`.
+ * @param definition — the generated hex definition, or `null`.
  * @param hexId — the hex id (fallback identity).
  * @returns the body colour.
  */
@@ -363,7 +363,7 @@ export function hexBossBodyColor(
  * `Boss` configuration seam is retained).
  *
  * @param hex — the target hex (id + aggression at deployment time).
- * @param definition — the authored hex definition, or `null`/`undefined` when
+ * @param definition — the generated hex definition, or `null`/`undefined` when
  *   the hex is unknown (a total fallback: no grant, palette colour, the
  *   aggression-selected difficulty).
  * @param maxLevel — campaign maximum (defaults to the shipped `MAX_LEVEL`).

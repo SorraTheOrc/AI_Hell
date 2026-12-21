@@ -29,9 +29,9 @@
  *   ring is never padded or discarded (GDD §6.6 / the store's parse policy).
  * - A payload whose ring is still empty (a fresh war, before the capture cycle
  *   generates it) renders the **generated** ring for its `ringIndex`, unheld
- *   and at its authored base aggression — so ring 2's twelve hexes render from
+ *   and at its base aggression — so ring 2's twelve hexes render from
  *   generated hex definitions rather than a hand-placed list (epic AC2).
- * - A stored hex with no authored definition still renders its persisted state
+ * - A stored hex with no ring definition still renders its persisted state
  *   (boss/grant shown as unknown); intel is never fabricated for it.
  *
  * ## Reveal and selection (AH-0MWDBI33V003QQ3U)
@@ -126,7 +126,7 @@
  *
  * A special-mission hex publishes its **reward** before the player commits a
  * life (AH-0MVWZYIWX0008C55 AC4): `specialMission` carries the hull the hex
- * pays, its extra hit points and the authored description, and `tileLabel`
+ * pays, its extra hit points and the catalogue description, and `tileLabel`
  * gains a short `SPECIAL` tag so the tile stays legible while the detail panel
  * carries the full offer. The ring rotates which special mission it presents
  * between sorties (Q3 = b), so the model publishes `offeredNow` per hex and the
@@ -266,7 +266,7 @@ export const SUMMONER_TILE_TAG = '\u21BB SUMMONER';
 export const PERSONALITY_PANEL_HEADING = 'PERSONALITY';
 
 /**
- * Tile tag marking a hex that carries an authored **contract**
+ * Tile tag marking a hex that carries a generated **contract**
  * (AH-0MWEW58WD003NFXS). Legible without colour, like the ownership markers.
  */
 export const CONTRACT_TILE_TAG = '\u2726 CONTRACT';
@@ -305,16 +305,16 @@ export const HEX_DEFENDER_PANEL_TITLE = 'DEFENDER';
 export const HEX_SKILL_PANEL_TITLE = 'SKILL';
 
 /**
- * One hex's authored **contract**, as the known-ahead intel publishes it
+ * One hex's generated **contract**, as the known-ahead intel publishes it
  * (AH-0MWEW58WD003NFXS, producer answer Q2 = a).
  *
- * Pure data: the objective is the authored id-free text the detail panel shows,
+ * Pure data: the objective is the generated id-free text the detail panel shows,
  * the bonuses are the shipment-currencies payout banked on capture, and the
  * status is `fulfilled` only once the capture cycle has paid the bonus (the
  * replay guard).
  */
 export interface HexContractIntel {
-  /** The authored objective, published before the player commits. */
+  /** The generated objective, published before the player commits. */
   readonly objective: string;
   /** Bonus minerals banked on capture. */
   readonly bonusSalvage: number;
@@ -380,11 +380,11 @@ export interface HexSpecialMissionIntel {
 
 /** One hex, with all the known-ahead intel the map publishes. */
 /**
- * One authored weapon's published matchup row for a hex (AH-0MWL8965R008K588).
+ * One listed weapon's published matchup row for a hex (AH-0MWL8965R008K588).
  *
  * The detail panel publishes the **same** verdict and glyph the fight will
  * apply, resolved through the one matchup rule (`resolveHexMatchup` over the
- * hex's authored lookup) — the map never re-derives it.
+ * hex's matchup lookup) — the map never re-derives it.
  */
 export interface HexWeaponMatchupIntel {
   /** Canonical catalogue weapon id (the combat lookup's key). */
@@ -396,11 +396,11 @@ export interface HexWeaponMatchupIntel {
 }
 
 /**
- * The per-weapon matchup rows a hex publishes: one per **authored** weapon
+ * The per-weapon matchup rows a hex publishes: one per **listed** weapon
  * (`strengths` ∪ `weaknesses`), resolved by the shared combat rule.
  *
- * An unauthored hex publishes no rows — nothing is invented. A weapon id that
- * normalises to no id is skipped (the authored-id validation rejects those at
+ * An ungenerated hex publishes no rows — nothing is invented. A weapon id that
+ * normalises to no id is skipped (the validation rejects those at
  * load, so this is only a corrupt-data guard).
  */
 function authoredMatchupRows(
@@ -425,7 +425,7 @@ function authoredMatchupRows(
 }
 
 /**
- * The authored weapon list of a hex, each entry marked with the glyph the
+ * The listed weapon list of a hex, each entry marked with the glyph the
  * fight will show: the `resisted` mark on `STRENGTHS:`, the `effective` mark on
  * `WEAKNESSES:` (AH-0MWL8965R008K588).
  */
@@ -451,22 +451,22 @@ export interface HexIntel {  /** Row key (`hex:<id>`), unique within the map. */
   readonly held: boolean;
   /** Frontier aggression the hex is defended at. */
   readonly aggression: number;
-  /** The boss that holds the hex, or `null` when no definition is authored. */
+  /** The boss that holds the hex, or `null` when no definition exists. */
   readonly boss: string | null;
   /** What the boss is strong against (empty when unknown). */
   readonly strengths: readonly string[];
   /** What the boss is weak against (empty when unknown). */
   readonly weaknesses: readonly string[];
   /**
-   * One row per **authored** weapon (`strengths` ∪ `weaknesses`) publishing the
+   * One row per **listed** weapon (`strengths` ∪ `weaknesses`) publishing the
    * verdict and glyph the fight will show for it on this hex
-   * (AH-0MWL8965R008K588). Empty for an unauthored hex.
+   * (AH-0MWL8965R008K588). Empty for an ungenerated hex.
    */
   readonly matchups: readonly HexWeaponMatchupIntel[];
   /** Weapon/upgrade the hex grants once its boss is beaten, or `null`. */
   readonly grants: string | null;
   /**
-   * The hex's authored **personality** (post-MVP Hangar War,
+   * The hex's generated **personality** (post-MVP Hangar War,
    * AH-0MWEW50B10089D4W, Q1 = b): how the hex's boss/deployment fights, or
    * `null` for an ordinary hex. Published before commitment.
    */
@@ -478,7 +478,7 @@ export interface HexIntel {  /** Row key (`hex:<id>`), unique within the map. */
    */
   readonly personalityMechanics: readonly HexPersonalityMechanic[];
   /**
-   * The hex's authored **landmark** (post-MVP Hangar War, AH-0MWEW5I1F006CLCH,
+   * The hex's generated **landmark** (post-MVP Hangar War, AH-0MWEW5I1F006CLCH,
    * Q3 = a): `fortress` (two capture passes), `cache` (pays out instead of
    * granting), or `null` for an ordinary hex. Published before commitment.
    */
@@ -492,14 +492,14 @@ export interface HexIntel {  /** Row key (`hex:<id>`), unique within the map. */
     readonly required: number;
   } | null;
   /**
-   * The hex's authored **contract** (post-MVP Hangar War, AH-0MWEW58WD003NFXS,
+   * The hex's generated **contract** (post-MVP Hangar War, AH-0MWEW58WD003NFXS,
    * Q2 = a): the objective and bonus the player can read **before** committing
    * a life, plus its fulfilment status. `null` for an ordinary hex.
    */
   readonly contract: HexContractIntel | null;
   /** True for the single hex that grants the ring's new weapon. */
   readonly weaponHex: boolean;
-  /** True when the hex is authored as a special mission (`isSpecialMission`). */
+  /** True when the hex is defined as a special mission (`isSpecialMission`). */
   readonly isSpecialMission: boolean;
   /**
    * The special mission's known-ahead offer (reward + framing), or `null` for
@@ -780,7 +780,7 @@ export interface HexMapModel {
   /**
    * The special mission the rotation is offering on this sortie
    * (`AH-0MWF0CWB7002MG2F`), or `null` when the ring offers none (no special
-   * hex authored, or every one already captured). Resolved through the shared
+   * hex defined, or every one already captured). Resolved through the shared
    * `specialMission` seam, so the map and the capture can never disagree.
    */
   readonly specialOffer: SpecialMissionOffer | null;
@@ -1006,12 +1006,12 @@ function cloneHex(hex: HexState): HexState {
 }
 
 /**
- * The authored contract as intel, or `null` when the hex authors none.
+ * The generated contract as intel, or `null` when the hex authors none.
  *
  * Total: a malformed bonus collapses to `0` through {@link toCount}, and the
  * status is `fulfilled` only when the stored payload says so.
  *
- * @param definition — the authored definition, or `undefined` when unknown.
+ * @param definition — the ring definition, or `undefined` when unknown.
  * @param state — the stored hex (carries the fulfilment marker).
  * @returns the published contract, or `null` for an ordinary hex.
  */
@@ -1030,14 +1030,14 @@ function contractIntelFor(
 }
 
 /**
- * The authored landmark's published progress, or `null` for an ordinary hex.
+ * The generated landmark's published progress, or `null` for an ordinary hex.
  *
  * A `fortress` publishes the passes it has recorded against the number it
  * needs (two, `FORTRESS_CAPTURE_PASSES`); a `cache` needs none, so both numbers
  * are `0`. A malformed stored count collapses to `0` — a hex can never publish
  * more progress than it has.
  *
- * @param definition — the authored definition, or `undefined` when unknown.
+ * @param definition — the ring definition, or `undefined` when unknown.
  * @param state — the stored hex (carries the fortress progress).
  * @returns the published progress, or `null` for an ordinary hex.
  */
@@ -1123,7 +1123,7 @@ function previewDefence(
  * Pure copy of the shared reward derivation (`./specialMission`), so the map
  * advertises exactly the hull the capture pays — never a second derivation.
  *
- * @param definition — the hex's authored definition (or `undefined`).
+ * @param definition — the hex's ring definition (or `undefined`).
  * @param offeredNow — true when the rotation is offering this hex now.
  * @returns the offer intel, or `null` when the hex is not a special mission.
  */
@@ -1184,9 +1184,9 @@ function tileLabel(
 }
 
 /**
- * The detail-panel line for an authored landmark (AH-0MWEW5I1F006CLCH).
+ * The detail-panel line for an generated landmark (AH-0MWEW5I1F006CLCH).
  *
- * @param landmark — the authored landmark id.
+ * @param landmark — the generated landmark id.
  * @param progress — the fortress progress, or `null`.
  * @returns the published line.
  */
@@ -1230,7 +1230,7 @@ function hexLabel(
   if (definition) {
     lines.push(
       `${HEX_BOSS_PANEL_TITLE}: ${definition.boss}`,
-      // Each authored weapon carries the glyph the fight will show for it
+      // Each listed weapon carries the glyph the fight will show for it
       // (the panel speaks the combat vocabulary — AH-0MWL8965R008K588).
       `${HEX_STRENGTHS_PANEL_TITLE}: ${markedWeapons(
         definition.strengths,
@@ -1304,14 +1304,14 @@ function hexLabel(
 }
 
 /**
- * Builds one hex's intel from its stored state, its authored definition and
+ * Builds one hex's intel from its stored state, its ring definition and
  * the force queued against it.
  *
  * Pure and total: an unknown definition, a malformed defender and a queued
  * attack on an unheld hex all degrade to a readable line instead of throwing.
  *
  * @param state — the stored hex (ownership, aggression, defender).
- * @param definition — the authored definition, or `undefined` when unknown.
+ * @param definition — the ring definition, or `undefined` when unknown.
  * @param pendingForce — summed queued attacking force (`0` for none).
  * @param displayed — whether the hex is revealed by the map's adjacency rule.
  * @param offeredNow — whether the special-mission rotation offers this hex.
@@ -1501,8 +1501,7 @@ function buildIncomingArrows(
 }
 
 /**
- * Builds the map's read model from the stored payload and the authored ring
- * definitions.
+ * Builds the map's read model from the stored payload and the ring definitions.
  *
  * @param payload — the war's stored payload (never mutated).
  * @param options — definitions/title overrides, the transient tick record
@@ -1518,7 +1517,7 @@ export function buildHexMapModel(
   // The seed-aware definitions source (AH-0MWLE74ZV002QDS5): the default is
   // the war's own generated ring, so the model can never disagree with the
   // ring the war is playing. An injected `definitions` option still wins when
-  // it covers the ring; a ring it does not cover (ring 3+ for the authored
+  // it covers the ring; a ring it does not cover (any ring the definition set does not cover
   // table) is generated from the seed (AH-0MWLE7628003D0V5).
   const definitions = resolveRingDefinitions(
     payload.seed,

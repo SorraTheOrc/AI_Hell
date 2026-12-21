@@ -46,8 +46,8 @@
  *   arrives from a chosen hex, an optional `targetHexId` is threaded into the
  *   same deployment builder, so the `▶ DEPLOY` row and the published
  *   {@link HangarBossIntel} describe **exactly** the hex the launch attacks.
- *   The intel comes from the shared authored ring data
- *   (the seed-aware generator, or an injectable `definitions` override), never a scene-local copy; an unknown/unauthored hex publishes
+ *   The intel comes from the shared generated ring definitions
+ *   (the seed-aware generator, or an injectable `definitions` override), never a scene-local copy; an unknown/undefined hex publishes
  *   an explicit unknown fallback instead of throwing. Every weapon row
  *   (the loadout selector and the unlock tree's weapon entries) also carries
  *   its {@link BossMatchup} against that boss, resolved by the F1 pure rule
@@ -429,7 +429,7 @@ export interface HangarWeaponOption {
    * The shared matchup glyph for this weapon against the selected hex
    * (AH-0MWL8965R008K588): the **same** vocabulary entry the fight draws, so
    * the selector and combat cannot drift. Resolved by the one matchup rule
-   * (`resolveHexMatchup` over the hex's authored lookup), never re-derived.
+   * (`resolveHexMatchup` over the hex's matchup lookup), never re-derived.
    */
   matchupGlyph: MatchupGlyph;
 }
@@ -837,24 +837,24 @@ export function buildHangarSavedBuildRows(
 }
 
 /**
- * The target hex's authored boss intel, as the config screen publishes it
+ * The target hex's generated boss intel, as the config screen publishes it
  * (AH-0MWMT4QXF0095CBN).
  *
  * Read from the shared seed-aware ring definitions, never a scene-local copy.
- * Total: an empty ring (no target) or a stored hex with no authored definition
+ * Total: an empty ring (no target) or a stored hex with no ring definition
  * publishes `known: false` and an explicit unknown fallback rather than
  * throwing.
  */
 export interface HangarBossIntel {
   /** The resolved target hex (the hex `▶ DEPLOY` launches at), or `null`. */
   readonly hexId: string | null;
-  /** The boss that holds the target hex, or `null` when it is not authored. */
+  /** The boss that holds the target hex, or `null` when it has no definition. */
   readonly boss: string | null;
   /** What that boss is strong against (empty when unknown). */
   readonly strengths: readonly string[];
   /** What that boss is weak against (empty when unknown). */
   readonly weaknesses: readonly string[];
-  /** Whether an authored definition was found for the target hex. */
+  /** Whether a ring definition was found for the target hex. */
   readonly known: boolean;
 }
 
@@ -980,9 +980,9 @@ export interface HangarScreenModel {
    */
   savedBuildRows: HangarSavedBuildRow[];
   /**
-   * The target hex's authored boss intel (AH-0MWMT4QXF0095CBN): the resolved
-   * target, its boss name and authored strengths/weaknesses lists, or an
-   * explicit unknown fallback for an unauthored/unknown hex.
+   * The target hex's generated boss intel (AH-0MWMT4QXF0095CBN): the resolved
+   * target, its boss name and generated strengths/weaknesses lists, or an
+   * explicit unknown fallback for an undefined/unknown hex.
    */
   bossIntel: HangarBossIntel;
   /**
@@ -1259,7 +1259,7 @@ function buildUpgradeAffordance(
  *
  * @param payload — the payload whose hangar and ring are shown.
  * @param catalogue — the tree to present (injectable for tests/fixtures).
- * @param target — the target boss's authored lists, or `null` for no target
+ * @param target — the target boss's generated lists, or `null` for no target
  *   (every weapon row then resolves `neutral`).
  * @returns the unlock rows, in catalogue order.
  */
@@ -1378,7 +1378,7 @@ export function buildHangarHullOptions(
  *
  * @param payload — the payload to present (never mutated).
  * @param catalogue — the tree to resolve against (injectable for tests).
- * @param target — the target boss's authored lists, or `null` for no target.
+ * @param target — the target boss's generated lists, or `null` for no target.
  * @param deployment — the resolved deployment (built once by the model);
  *   defaults to building it from `payload` so the function is total.
  * @returns the weapon selector rows, in owned order.
@@ -1398,7 +1398,7 @@ export function buildHangarWeaponOptions(
   const resolved = deployment
     ?? buildHangarDeployment(payload, { catalogue });
   const admitted = new Set(admittedDeploymentDropIds(resolved));
-  // The verdict comes from the **one** matchup rule over the hex's authored
+  // The verdict comes from the **one** matchup rule over the hex's generated
   // lookup — the selector never re-derives it (AH-0MWL8965R008K588).
   const lookup = target
     ? buildAuthoredVerdictLookup(target.strengths, target.weaknesses)
@@ -1811,11 +1811,11 @@ export function buildHangarDeployRow(
 }
 
 /**
- * Resolves the authored boss intel for a target hex (pure and total).
+ * Resolves the boss intel for a target hex (pure and total).
  *
- * The definition comes from the shared authored ring data (or an injected
- * {@link HangarScreenModelOptions.definitions} override), never a scene-local
- * copy. A `null` target (an empty ring) or an unauthored/unknown hex publishes
+ * The definition comes from the shared generated ring definitions (or an
+ * injected {@link HangarScreenModelOptions.definitions} override), never a
+ * scene-local copy. A `null` target (an empty ring) or an unknown hex publishes
  * `known: false` with the explicit unknown fallback rather than throwing.
  *
  * @param hexId — the resolved target hex id, or `null`.
@@ -2537,7 +2537,7 @@ export function buildHangarDetail(
  *
  * @param payload — the payload to present (never mutated).
  * @param catalogue — the tree to present (injectable for tests/fixtures).
- * @param options — target hex, authored definitions and restart state.
+ * @param options — target hex, ring definitions and restart state.
  * @returns the model rendered by the game and the gym.
  */
 export function buildHangarScreenModel(
@@ -2934,8 +2934,8 @@ export interface HangarBuildoutApplyResult {
  *
  * @param payload — the persistent war payload (never mutated).
  * @param catalogue — the tree ownership is resolved against (defaults shipped).
- * @param target — the target hex's authored lists (the model's `bossIntel`),
- *   or `null` for an unauthored/unknown target (every weapon neutral).
+ * @param target — the target hex's generated lists (the model's `bossIntel`),
+ *   or `null` for an undefined/unknown target (every weapon neutral).
  * @returns whether anything changed, the applied suggestion and the fresh
  *   payload to persist.
  */
@@ -3618,9 +3618,9 @@ export const HANGAR_INTEL_HEADING = 'TARGET INTEL';
 export const HANGAR_INTEL_BOSS_LABEL = 'BOSS';
 export const HANGAR_INTEL_STRENGTHS_LABEL = 'STRENGTHS';
 export const HANGAR_INTEL_WEAKNESSES_LABEL = 'WEAKNESSES';
-/** The explicit fallback an unknown/unauthored hex renders. */
+/** The explicit fallback an unknown/ungenerated hex renders. */
 export const HANGAR_INTEL_UNKNOWN = 'unknown';
-/** An authored list with no entries renders as this (not "unknown"). */
+/** An generated list with no entries renders as this (not "unknown"). */
 export const HANGAR_INTEL_NONE = 'none';
 /** The heading suffix when the war has no target hex (an empty ring). */
 export const HANGAR_INTEL_NO_HEX = 'no hex';
@@ -3636,7 +3636,7 @@ export const HANGAR_INTEL_NO_HEX = 'no hex';
  *
  * | Key | Holds |
  * |---|---|
- * | `target-intel` | the target hex's authored boss intel |
+ * | `target-intel` | the target hex's generated boss intel |
  * | `unlocks` | the purchase tree (scrollable) |
  * | `detail` | the centre detail panel for the focused row (or the deployment) |
  * | `selector` | hulls, loadout, modifiers and saved builds (scrollable) |
@@ -4377,7 +4377,7 @@ function rowText(
   return text;
 }
 
-/** An authored intel list as rendered (`unknown` when the hex is unauthored). */
+/** A matchup intel list as rendered (`unknown` when the hex is undefined). */
 function formatIntelList(list: readonly string[], known: boolean): string {
   if (!known) return HANGAR_INTEL_UNKNOWN;
   return list.length > 0 ? list.join(', ') : HANGAR_INTEL_NONE;

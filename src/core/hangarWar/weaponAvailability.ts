@@ -1,5 +1,5 @@
 /**
- * Pure weapon-availability rule for authored hex matchup names
+ * Pure weapon-availability rule for generated hex matchup names
  * (AH-0MXC4LAS70023RD3).
  *
  * A hex's authored `strengths`/`weaknesses` (published as known-ahead intel
@@ -18,7 +18,7 @@
  * - a purchasable `weapon` catalogue entry is available when its authored
  *   `minRing <= N`;
  * - a **grant-only** entry is never available (its ring gate is the
- *   `GRANT_ONLY_MIN_RING` sentinel, beyond every authored ring);
+ *   `GRANT_ONLY_MIN_RING` sentinel, beyond every generated ring);
  * - an `evolution` row is a fusion of two halves, never an authored matchup
  *   weapon, so it is not part of the available set.
  *

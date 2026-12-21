@@ -81,7 +81,7 @@
  * cycle attaches from the hull flown and the equipped modifiers. The harness
  * stores them on the payload and then resolves and renders them with the
  * **shipped** code paths — `runFrontierTick` (which derives the attacker type
- * from the attacking neighbour's authored boss and applies the matching
+ * from the attacking neighbour's generated boss and applies the matching
  * bonus), `resolveDefence` and `buildDefenceReport` — so the numbers the gym
  * shows for a trained bot are the numbers the game shows. The map view
  * publishes each defender's skills through the shared intel model, and the
@@ -440,10 +440,10 @@ export function hexWarSummaryLines(
         `weak: ${fixture.weaknesses.join(', ')}`,
         `grant: ${fixture.grants}`,
       );
-      // The authored contract is part of the known-ahead intel, and its
+      // The generated contract is part of the known-ahead intel, and its
       // fulfilment marker is the stored replay guard (AH-0MWEW58WD003NFXS), so
       // the harness reads both off data rather than duplicating a rule.
-      // The authored landmark is known-ahead intel too (AH-0MWEW5I1F006CLCH):
+      // The generated landmark is known-ahead intel too (AH-0MWEW5I1F006CLCH):
       // a fortress publishes its passes, a cache publishes that it pays out.
       if (fixture.landmark === 'fortress') {
         parts.push(`landmark: fortress ${hex.capturePasses ?? 0}/2 passes`);
@@ -953,7 +953,7 @@ export class GymHexWar extends Phaser.Scene {
    *
    * Delegates to the **shipped** capture cycle (`resolveHexCapture`), so the
    * gym resolves a win exactly as the game's boss-victory path does: banked
-   * salvage, the authored grant into the hangar's owned sets (the special
+   * salvage, the generated grant into the hangar's owned sets (the special
    * mission's hull included), the left defending bot and the ring transition.
    * The scene owns no capture rule.
    *

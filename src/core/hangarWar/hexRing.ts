@@ -15,24 +15,40 @@
  * The **shape** of a ring is geometry, so it is computed here: {@link
  * ringCoordinates} walks the `6 × n` axial coordinates of ring `n` clockwise
  * from the eastern corner, and {@link ringSize} states the design's `6 × n`
- * rule. The **content** of a hex — its boss, strengths/weaknesses, grant and
- * base aggression — is generated procedurally from the war seed
- * ({@link generateSeededRing} / {@link ringDefinitionsFor}); the authored ring
- * table and CSV seeds are retired, so rings 1 and 2 generate like every other
- * ring and there is one content source.
+ * rule. The **content** of a hex — its boss, strengths/weaknesses, grant,
+ * base aggression and optional variety axes — is generated procedurally from
+ * `(seed, ringIndex)` by {@link generateSeededRing} / {@link
+ * ringDefinitionsFor}; the authored ring table and CSV seeds are retired, so
+ * rings 1 and 2 generate like every other ring, every ring index is generated
+ * on demand and there is one content source with no authored ceiling.
+ *
+ * ## Determinism contract
+ *
+ * {@link generateSeededRing} draws from per-ring and per-hex derived streams
+ * ({@link ringContentSeed} / {@link hexContentSeed}), so generating another
+ * ring cannot shift a ring's map and changing one ring cannot shift another.
+ * The **draw order** is versioned by the golden fixture
+ * `src/core/hangarWar/__fixtures__/ringGenerationGolden.ts`: changing the
+ * draw order, draw count or vocabulary re-rolls every seed's map and is a
+ * deliberate golden-fixture update, never a silent edit.
  *
  * ## Validation
  *
- * Authored data is rejected loudly rather than silently repaired: {@link
- * validateRingDefinitions} reports every issue it finds (a missing hex, a
- * coordinate on the wrong ring, a duplicate coordinate or id, zero/two weapon
- * hexes, or a weapon hex that is not strictly the ring's hardest), and {@link
- * generateRing} throws {@link HexRingDefinitionError} carrying those issues.
- * A hex flagged `isSpecialMission` must also grant a hull catalogue entry — a
+ * Malformed definitions are rejected loudly rather than silently repaired:
+ * {@link validateRingDefinitions} reports every issue it finds (a missing
+ * hex, a coordinate on the wrong ring, a duplicate coordinate or id, zero/two
+ * weapon hexes, a weapon hex that is not strictly the ring's hardest, a
+ * special mission whose grant is not a hull catalogue entry, a matchup weapon
+ * unavailable at that ring, or an invalid variety field), and {@link
+ * generateSeededRing} / {@link generateRing} throw {@link
+ * HexRingDefinitionError} carrying those issues. The generator validates its
+ * own output through that same seam, so a generator mistake fails the suite
+ * (`src/data/hexRingSingleSource.test.ts` and the generation contract) rather
+ * than the game.
+ *
+ * A hex flagged `isSpecialMission` must grant a hull catalogue entry — a
  * special mission's reward is a hull with extra hit points, never a weapon,
  * modifier or unknown id (AH-0MWEYVRUX008SLJ8).
- * `src/data/hexRingSingleSource.test.ts` validates the generated rings, so a
- * generator mistake fails the suite rather than the game.
  *
  * Everything here is pure: no Phaser, no storage, no run code, so the ring is
  * equally usable from the map scene, the resolver, the gym and the tests
@@ -73,10 +89,11 @@ export interface AxialCoordinate {
 }
 
 /**
- * The authored **personality** vocabulary: how a hex's boss/deployment fights.
+ * The bounded **personality** vocabulary the generator assigns to a hex: how
+ * its boss/deployment fights.
  *
- * Two kinds live in one list because both are authored the same way and
- * published the same way (known-ahead intel):
+ * Two kinds live in one list because both are published the same way
+ * (known-ahead intel):
  *
  * - **config-tunes** (`sentinel`, `berserker`, `tempest`) resolve through the
  *   shipped boss-profile seams (`src/core/hangarWar/hexBoss.ts`) — hit pool,
@@ -96,7 +113,7 @@ export const HEX_PERSONALITY_IDS = Object.freeze([
   'summoner',
 ] as const);
 
-/** One authored personality id (see {@link HEX_PERSONALITY_IDS}). */
+/** One ring personality id (see {@link HEX_PERSONALITY_IDS}). */
 export type HexPersonalityId = (typeof HEX_PERSONALITY_IDS)[number];
 
 /**
@@ -131,7 +148,7 @@ export interface HexContractDefinition {
 }
 
 /**
- * The authored **ring landmark** vocabulary (producer answer Q3 = a,
+ * The bounded **ring landmark** vocabulary (producer answer Q3 = a,
  * 2026-11-13): one-off set-pieces on ordinary hexes, with the ring geometry and
  * the `6 × n` generator untouched.
  *
@@ -149,16 +166,17 @@ export const HEX_LANDMARK_IDS = Object.freeze(['fortress', 'cache'] as const);
  */
 export const FORTRESS_CAPTURE_PASSES = 2;
 
-/** One authored ring landmark id (see {@link HEX_LANDMARK_IDS}). */
+/** One ring landmark id (see {@link HEX_LANDMARK_IDS}). */
 export type HexLandmarkId = (typeof HEX_LANDMARK_IDS)[number];
 
 /**
- * One hex's authored ring definition — everything the known-ahead intel
- * publishes, plus its ring membership.
+ * One hex's ring definition — everything the known-ahead intel publishes,
+ * plus its ring membership. Generated from `(seed, ringIndex)` (or supplied
+ * explicitly by a fixture/test override).
  *
  * Field names deliberately match the design's vocabulary and the harness
  * fixtures (`./__fixtures__/ringFixtures`), so there is no translation layer
- * between authored data, the generator and the rendered intel.
+ * between the generator, explicit definitions and the rendered intel.
  */
 export interface HexRingDefinition extends AxialCoordinate {
   /** Stable hex id (also the boss/grant reference for the hex). */
@@ -190,21 +208,21 @@ export interface HexRingDefinition extends AxialCoordinate {
    */
   readonly isSpecialMission?: boolean;
   /**
-   * Authored personality (AH-0MWEW4ANW009GGX7): how this hex's boss/deployment
-   * fights. Optional — absent means an ordinary, default-tuned hex, which is
-   * every hex authored before the variety vocabulary landed.
+   * Optional personality (AH-0MWEW4ANW009GGX7): how this hex's boss/deployment
+   * fights. The generator rolls it per hex from {@link PERSONALITY_ROLLS};
+   * absent means an ordinary, default-tuned hex.
    */
   readonly personality?: HexPersonalityId;
   /**
-   * Authored optional contract (AH-0MWEW4ANW009GGX7): an objective the player
-   * can read before committing, fulfilled by capturing the hex. Optional —
-   * absent means the hex carries no contract.
+   * Optional contract (AH-0MWEW4ANW009GGX7): an objective the player can read
+   * before committing, fulfilled by capturing the hex. The generator assigns
+   * one contract hex per ring; absent means the hex carries no contract.
    */
   readonly contract?: HexContractDefinition;
   /**
-   * Authored ring landmark (AH-0MWEW4ANW009GGX7): a `fortress` (two captures)
+   * Optional ring landmark (AH-0MWEW4ANW009GGX7): a `fortress` (two captures)
    * or `cache` (pays out instead of granting) set-piece on an ordinary hex.
-   * Optional — absent means an ordinary hex.
+   * The generator assigns one of each per ring; absent means an ordinary hex.
    */
   readonly landmark?: HexLandmarkId;
 }
@@ -239,7 +257,7 @@ export type RingValidationIssueKind =
   | 'matchup-weapon-not-available'
   | 'overlapping-matchup-weapon';
 
-/** One problem found in a ring's authored definitions. */
+/** One problem found in a ring's definitions. */
 export interface RingValidationIssue {
   /** The kind of problem (stable, so callers can filter/assert on it). */
   readonly kind: RingValidationIssueKind;
@@ -251,7 +269,7 @@ export interface RingValidationIssue {
   readonly coordinate?: AxialCoordinate;
 }
 
-/** The outcome of validating a ring's authored definitions. */
+/** The outcome of validating a ring's definitions. */
 export interface RingValidationResult {
   /** True when the definitions exactly describe the ring. */
   readonly ok: boolean;
@@ -406,7 +424,7 @@ export function areNeighbours(
   );
 }
 
-/** Shape problems with one authored definition, as validation issues. */
+/** Shape problems with one ring definition, as validation issues. */
 function definitionShapeIssues(
   definition: unknown,
   index: number,
@@ -464,14 +482,14 @@ function definitionShapeIssues(
 }
 
 /**
- * Whether an authored grant id names a hull in the hangar catalogue of record.
+ * Whether a grant id names a hull in the hangar catalogue of record.
  *
  * A special mission pays a **hull with extra hit points** (Q2 = a), so its
- * authored grant must be a hull catalogue id: a weapon, a modifier or an
+ * grant must be a hull catalogue id: a weapon, a modifier or an
  * unknown id can never be delivered through the special-mission path, and
  * silently shipping one would be a reward the player cannot receive.
  *
- * @param grantId — the authored `grants` id of a special-mission hex.
+ * @param grantId — the `grants` id of a special-mission hex.
  * @returns true when the id is a hull catalogue entry.
  */
 function isHullGrant(grantId: string): boolean {
@@ -479,10 +497,10 @@ function isHullGrant(grantId: string): boolean {
 }
 
 /**
- * Whether `value` is an authored personality id (the variety vocabulary).
+ * Whether `value` is a personality id (the variety vocabulary).
  *
  * @param value — anything (a definition field, parsed CSV cell, stored state).
- * @returns true when it names an authored {@link HexPersonalityId}.
+ * @returns true when it names a known {@link HexPersonalityId}.
  */
 export function isHexPersonalityId(value: unknown): value is HexPersonalityId {
   return (
@@ -492,10 +510,10 @@ export function isHexPersonalityId(value: unknown): value is HexPersonalityId {
 }
 
 /**
- * Whether `value` is an authored ring landmark id.
+ * Whether `value` is a ring landmark id.
  *
  * @param value — anything (a definition field, parsed CSV cell, stored state).
- * @returns true when it names an authored {@link HexLandmarkId}.
+ * @returns true when it names a known {@link HexLandmarkId}.
  */
 export function isHexLandmarkId(value: unknown): value is HexLandmarkId {
   return (
@@ -505,13 +523,13 @@ export function isHexLandmarkId(value: unknown): value is HexLandmarkId {
 }
 
 /**
- * What is wrong with an authored contract, or `null` when it is well formed.
+ * What is wrong with a contract, or `null` when it is well formed.
  *
  * A contract must carry a readable objective and pay something: a bonus of
  * zero in both shipped currencies would be an objective with no reward, which
  * is a chore rather than the choice the design asks for.
  *
- * @param contract — the authored contract (untrusted: any value).
+ * @param contract — the contract value (untrusted: any value).
  * @returns a short explanation, or `null` when the contract is valid.
  */
 function contractProblem(contract: unknown): string | null {
@@ -539,9 +557,9 @@ function contractProblem(contract: unknown): string | null {
 }
 
 /**
- * Variety problems with one authored definition (an instance's own fields).
+ * Variety problems with one ring definition (an instance's own fields).
  *
- * @param definition — the authored definition being validated.
+ * @param definition — the definition being validated.
  * @returns the issues found in its `personality`/`contract`/`landmark` fields.
  */
 function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
@@ -563,7 +581,7 @@ function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
       'unknown-personality',
       `declares unknown personality "${String(
         definition.personality,
-      )}" (authored ids: ${HEX_PERSONALITY_IDS.join(', ')})`,
+      )}" (known ids: ${HEX_PERSONALITY_IDS.join(', ')})`,
     );
   }
 
@@ -580,7 +598,7 @@ function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
       'invalid-landmark',
       `declares unknown landmark "${String(
         definition.landmark,
-      )}" (authored ids: ${HEX_LANDMARK_IDS.join(', ')})`,
+      )}" (known ids: ${HEX_LANDMARK_IDS.join(', ')})`,
     );
   }
 
@@ -600,7 +618,7 @@ function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
  * Set-piece problems across a whole ring: a landmark is one-off, so a ring
  * holds at most one fortress and at most one cache.
  *
- * @param hexes — the ring's authored definitions (this ring only).
+ * @param hexes — the ring's definitions (this ring only).
  * @returns the duplicate-landmark issues found.
  */
 function landmarkIssues(
@@ -636,11 +654,11 @@ function isCatalogueWeapon(id: string): boolean {
 }
 
 /**
- * Matchup-list issues for one authored hex (parent AC3, Q5).
+ * Matchup-list issues for one hex (parent AC3, Q5).
  *
- * The authored `strengths`/`weaknesses` are mechanically load-bearing once the
- * matchup rule reads them (`resolveHexMatchup`), so a hand-authored list that
- * cannot mean anything must fail at load rather than be silently ignored:
+ * The `strengths`/`weaknesses` lists are mechanically load-bearing once the
+ * matchup rule reads them (`resolveHexMatchup`), so a list that cannot mean
+ * anything must fail at load rather than be silently ignored:
  *
  * - an entry that does not resolve to a **catalogue weapon id** (after the
  *   shared `waveLaser` → `wave_laser` normalisation) is reported as
@@ -661,7 +679,7 @@ function isCatalogueWeapon(id: string): boolean {
  * are compared after normalisation, so `waveLaser` and `wave_laser` in opposite
  * lists still count as one weapon.
  *
- * @param definition — one authored hex definition.
+ * @param definition — one hex definition.
  * @returns the matchup-list issues found (empty when the lists are sound).
  */
 function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
@@ -726,7 +744,7 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
 }
 
 /**
- * Validates a set of authored definitions against the generated shape of
+ * Validates a set of ring definitions against the generated shape of
  * ring `ringIndex`.
  *
  * Definitions for **other** rings are ignored (a caller can pass the whole
@@ -740,11 +758,11 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
  * - every **special-mission** hex grants a hull catalogue entry, so a malformed
  *   special mission is rejected loudly rather than repaired
  *   (`special-mission-grant-not-hull`),
- * - every authored **variety** field is well formed (AH-0MWEW4ANW009GGX7): an
- *   authored personality/landmark id, a contract that carries a readable
+ * - every **variety** field is well formed (AH-0MWEW4ANW009GGX7): a known
+ *   personality/landmark id, a contract that carries a readable
  *   objective and pays something, no cache landmark on the weapon hex, and at
  *   most one set-piece of each kind per ring,
- * - every authored **matchup** entry (`strengths`/`weaknesses`) resolves
+ * - every **matchup** entry (`strengths`/`weaknesses`) resolves
  *   through the shared alias to a **catalogue weapon id**, names a weapon the
  *   player can field at the hex's ring (the always-mounted `cannon`, or a
  *   purchasable weapon unlocked at or below that ring), and no weapon is
@@ -755,7 +773,7 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
  *   lists mechanically load-bearing.
  *
  * @param ringIndex — the ring to validate (1 = the first ring).
- * @param definitions — the authored definitions (all rings, or just this one).
+ * @param definitions — the definitions to validate (all rings, or just this one).
  * @returns every issue found; `ok` is true for a complete, valid ring.
  */
 export function validateRingDefinitions(
@@ -788,11 +806,11 @@ export function validateRingDefinitions(
     if (definition.ringIndex !== ringIndex) continue;
     included.push(definition);
 
-    // The variety vocabulary is validated for this ring's hexes only: an
-    // authored id outside the vocabulary is rejected, never repaired (AC3).
+    // The variety vocabulary is validated for this ring's hexes only: an id
+    // outside the vocabulary is rejected, never repaired (AC3).
     issues.push(...varietyIssues(definition));
 
-    // The authored matchup lists are load-bearing once the matchup rule reads
+    // The matchup lists are load-bearing once the matchup rule reads
     // them, so an entry naming no catalogue weapon — or a weapon named in both
     // lists of this hex — fails at load, naming the hex and the entry (AC3).
     issues.push(...matchupIssues(definition));
@@ -1140,7 +1158,7 @@ const ALL_WEAPON_GRANT_IDS: readonly string[] = Object.freeze(
 
 /**
  * The finite contract-objective vocabulary: readable known-ahead objectives
- * with no commas, so a generated contract reads like an authored one.
+ * with no commas, so a generated contract reads naturally.
  */
 const CONTRACT_OBJECTIVES: readonly string[] = Object.freeze([
   'Break the siege line and hold the hex',
@@ -1153,7 +1171,7 @@ const CONTRACT_OBJECTIVES: readonly string[] = Object.freeze([
   'Scour the nebula shoal and secure the hex',
 ]);
 
-/** The bounded personality roll: two ordinary rolls plus every authored id. */
+/** The bounded personality roll: two ordinary rolls plus every known id. */
 const PERSONALITY_ROLLS: ReadonlyArray<HexPersonalityId | null> = Object.freeze([
   null,
   null,
@@ -1471,16 +1489,16 @@ export function generateSeededRing(
 }
 
 /**
- * Generates ring `ringIndex` from authored definitions.
+ * Generates ring `ringIndex` from explicit definitions.
  *
- * The ring's coordinates come from {@link ringCoordinates} (geometry, no
- * authored coordinates in code) and each one is joined to its definition, so
- * ring 2's twelve hexes are **generated** from data rather than hand-placed.
+ * The ring's coordinates come from {@link ringCoordinates} (geometry, with no
+ * coordinates hard-coded in code) and each one is joined to its definition, so
+ * a ring's hexes are **generated** from the geometry rather than hand-placed.
  * The output follows the clockwise geometry order, which is what a map wants
- * to draw; authored row order is an authoring detail.
+ * to draw; the input row order is a definition detail.
  *
  * @param ringIndex — the ring to generate (1 = the first ring).
- * @param definitions — the authored definitions (all rings, or just this one).
+ * @param definitions — the definitions (all rings, or just this one).
  * @returns the ring, its size and its hexes in clockwise order.
  * @throws {HexRingDefinitionError} when the definitions do not describe the
  *   ring exactly (see {@link validateRingDefinitions}).
@@ -1513,9 +1531,9 @@ export function generateRing(
  * unheld, at its base aggression, with no defender and no boss defeated yet.
  *
  * The ring's content is resolved per ring (AH-0MWLE7628003D0V5): explicit
- * `definitions` that cover `ringIndex` are used and validated (the authored
+ * `definitions` that cover `ringIndex` are used and validated (the explicit
  * override), otherwise the ring is **generated from `seed`** for any positive
- * ring index, so progression has no authored ceiling. A ring index that is not
+ * ring index, so progression has no ceiling. A ring index that is not
  * a positive integer (non-positive, fractional, NaN) degrades to an empty ring
  * state rather than throwing mid-render.
  *
@@ -1566,8 +1584,8 @@ export function createRingState(
  *
  * The single pure seam every runtime consumer reads "the definitions of this
  * ring" through: the generated ring for the war's `payload.seed`, in the
- * generator's clockwise geometry order. A ring index above the old authored
- * ceiling works unchanged — the generator is the whole content source — and
+ * generator's clockwise geometry order. Any positive ring index works
+ * unchanged, with no authored ceiling — the generator is the whole content source — and
  * the seam takes the **seed**, never a payload or live state, so a caller can
  * resolve a future ring's intel without mutating anything.
  *
@@ -1590,10 +1608,10 @@ export function ringDefinitionsFor(
 
 /**
  * The definitions of `ringIndex` for a war (AH-0MWLE7628003D0V5): explicit
- * `definitions` that cover the ring win (the authored override, taken as
- * given), otherwise the ring is **generated from `seed`** — so an authored
- * table never caps the frontier, and a ring it does not describe is generated
- * on demand.
+ * `definitions` that cover the ring win (the explicit override, taken as
+ * given), otherwise the ring is **generated from `seed`** — so no definition
+ * table caps the frontier, and a ring it does not describe is generated on
+ * demand.
  *
  * This is the single per-ring resolution the progression seams use
  * (`materialiseRing`, `openNextRing`, `resolveHexCapture` and the map read
