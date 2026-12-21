@@ -17,6 +17,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildHexMapModel } from './hexIntel';
+import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import {
   VARIETY_RING_DEFINITIONS,
   createSampleHexWarPayload,
@@ -66,7 +67,9 @@ describe('hex variety intel — personality (AC2, Q1 = b)', () => {
     // The sample ring's weapon hex authors no personality, and the shipped
     // rings author none at all: absence stays absence.
     expect(varietyIntel('hex-r3-18').personality ?? null).toBeNull();
-    const shipped = buildHexMapModel(createSampleHexWarPayload(1, 1));
+    const shipped = buildHexMapModel(createSampleHexWarPayload(1, 1), {
+      definitions: HEX_RING_DEFINITIONS,
+    });
     expect((shipped.hexes[0] as VarietyIntel).personality ?? null).toBeNull();
   });
 });

@@ -65,7 +65,10 @@ import {
   type HangarAssaultResolution,
 } from '../../core/hangarWar/hexDefence';
 import { resolveHexCapture, resolveRingAssault } from '../../core/hangarWar/captureCycle';
-import { areNeighbours } from '../../core/hangarWar/hexRing';
+import {
+  areNeighbours,
+  findRingDefinition,
+} from '../../core/hangarWar/hexRing';
 import {
   defenderUpgradeBreakdown,
   deriveDefenderRating,
@@ -537,6 +540,8 @@ describe('GymHexWar', () => {
     // boss gets the bonus and an untrained one does not.
     const target = RING_1_HEX_FIXTURES.find((hex) => hex.id === 'hex-r1-1')!;
     const origin = RING_1_HEX_FIXTURES.find((hex) => hex.id === 'hex-r1-6')!;
+    const originBoss =
+      findRingDefinition(1234, 1, origin.id)?.boss ?? 'maw-of-ashes';
     const payload = (): HangarWarPayload => ({
       ...oneHexPayload({
         id: target.id,
@@ -586,7 +591,7 @@ describe('GymHexWar', () => {
 
     const trained = await bootHexWar({ payload: payload() });
     trained.leaveBot(target.id, 'hull-1', 0, [
-      { id: 'maw-warded', name: 'Maw-warded', bossType: 'maw-of-ashes', bonus: 99 },
+      { id: 'maw-warded', name: 'Maw-warded', bossType: originBoss, bonus: 99 },
     ]);
     const trainedReport = trained.getDefenceReport();
 
@@ -596,7 +601,7 @@ describe('GymHexWar', () => {
     const trainedRow = trainedReport.rows[0];
 
     // Same attack, same jitter, same stored rating — only the skill differs.
-    expect(trainedRow.attackerType).toBe('maw-of-ashes');
+    expect(trainedRow.attackerType).toBe(originBoss);
     expect(trainedRow.attackStrength).toBe(plainRow.attackStrength);
     expect(trainedRow.defenderRating).toBe(0);
     expect(plainRow.skillBonusTotal).toBe(0);
@@ -604,7 +609,9 @@ describe('GymHexWar', () => {
     expect(trainedRow.skillBonusTotal).toBe(99);
     expect(trainedRow.effectiveDefenderRating).toBe(99);
     expect(trainedRow.outcome).toBe('held');
-    expect(trainedRow.label).toContain('skill Maw-warded +99 vs maw-of-ashes');
+    expect(trainedRow.label).toContain(
+      `skill Maw-warded +99 vs ${originBoss}`,
+    );
 
     // The report is the shipped tick's own record over the same payload.
     const direct = runFrontierTick(trained.getPayload(), {
@@ -814,7 +821,25 @@ describe('GymHexWar', () => {
   });
 
   it('renders the shipped HEX REINFORCED line and reports the reinforced hex (AH-0MXCHFD8W008IS7A)', async () => {
-    const scene = await bootHexWar();
+    // A budget-matched two-hex ring: the attacked hex loses one point and the
+    // unheld neighbour gains it, so the reinforcement line is the shipped one.
+    const target: HexState = {
+      ...UNHELD_HEX,
+      id: 'hex-r1-1',
+      q: 1,
+      r: 0,
+      aggression: 1,
+    };
+    const neighbour: HexState = {
+      ...UNHELD_HEX,
+      id: 'hex-r1-2',
+      q: 1,
+      r: -1,
+      aggression: 0,
+    };
+    const payload = oneHexPayload(target);
+    payload.ring.hexes = [target, neighbour];
+    const scene = await bootHexWar({ payload });
     scene.setFailedAttackHex('hex-r1-1');
 
     // The rendered record is the shipped tick's own record for the declaration.

@@ -16,11 +16,7 @@
  * @module src/core/hangarWar/__fixtures__/aggressionScenarios
  */
 
-import {
-  HEX_RING_DEFINITIONS,
-  hexRingDefinitionsFor,
-} from '../../../data/hexRingDefinitions';
-import { ringCoordinates } from '../hexRing';
+import { ringDefinitionsFor } from '../hexRing';
 import { createDefaultPayload } from '../hangarWarStore';
 import type { HangarWarPayload, HexState } from '../types';
 import type { HexAggressionMap, RingAggressionRules } from '../aggressionInvariants';
@@ -73,26 +69,17 @@ interface RingShapeHex {
   readonly baseAggression: number;
 }
 
-/** The hex ids and coordinates of a ring, from definitions or geometry. */
+/**
+ * The hex ids, coordinates and base aggressions of a ring, generated from the
+ * seed-aware definitions seam for the fixture seed (AH-0MWLE74ZV002QDS5) so
+ * the scenario and the frontier's seed-derived budget agree.
+ */
 function ringShape(ringIndex: number): readonly RingShapeHex[] {
-  const authored = hexRingDefinitionsFor(ringIndex);
-  if (authored.length > 0) {
-    return authored.map((definition) => ({
-      id: definition.id,
-      q: definition.q,
-      r: definition.r,
-      baseAggression: definition.baseAggression,
-    }));
-  }
-
-  // No authored rows yet: build the ring from the shared geometry with a
-  // documented, deterministic base shape so a later ring still exercises the
-  // rule. The pattern keeps the weapon hex (the last one) the hardest.
-  return ringCoordinates(ringIndex).map((coordinate, index) => ({
-    id: `hex-r${ringIndex}-${index + 1}`,
-    q: coordinate.q,
-    r: coordinate.r,
-    baseAggression: Math.min(FIXTURE_BEATABLE_CEILING + (index % 4), 9),
+  return ringDefinitionsFor(FIXTURE_SEED, ringIndex).map((definition) => ({
+    id: definition.id,
+    q: definition.q,
+    r: definition.r,
+    baseAggression: definition.baseAggression,
   }));
 }
 
@@ -257,9 +244,6 @@ export function partialSaveRing(
     maxAggression: DEFAULT_FRONTIER_TUNING.maxAggression,
   };
 }
-
-/** The authored ring-1 and ring-2 definitions, for tests that assert provenance. */
-export const AUTHORED_DEFINITIONS = HEX_RING_DEFINITIONS;
 
 // ── Multi-tick driver ────────────────────────────────────────────────
 

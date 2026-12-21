@@ -32,10 +32,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  HEX_RING_DEFINITIONS,
-  findHexRingDefinition,
-} from '../../data/hexRingDefinitions';
+import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { findRingDefinition, ringDefinitionsFor } from './hexRing';
 import {
   DEFAULT_FRONTIER_TUNING,
   HEX_INCOME_MINERALS_PER_AGGRESSION,
@@ -111,9 +109,16 @@ const SEEDED_JITTER: FrontierTuning = Object.freeze({
   aggressionRiseMax: 0,
 });
 
-/** A fresh ring 1 state (every hex unheld) with its authored base aggression. */
+/** The seed the default payload builder carries. */
+const DEFAULT_TEST_SEED = 424242;
+
+/**
+ * A fresh ring 1 state (every hex unheld) with its **generated** base
+ * aggression for the default payload seed (AH-0MWLE74ZV002QDS5), so the ring
+ * state and the seed-aware frontier budget agree.
+ */
 function ringOne(): HexState[] {
-  return createRingState(1, HEX_RING_DEFINITIONS).hexes;
+  return createRingState(1, ringDefinitionsFor(DEFAULT_TEST_SEED, 1)).hexes;
 }
 
 /** Marks `id` held, defended by a bot with `defenceRating`. */
@@ -143,7 +148,7 @@ function payloadWith(
 ): HangarWarPayload {
   return {
     version: 1,
-    seed: options.seed ?? 424242,
+    seed: options.seed ?? DEFAULT_TEST_SEED,
     hangar: {
       bankedMinerals: 120,
       bankedCores: 1,
@@ -835,11 +840,14 @@ describe('attackingNeighbour', () => {
     const hexes = ringOne();
     // hex-r1-1 (1,0) is adjacent to hex-r1-2 (1,-1) and hex-r1-6 (0,1).
     hold(hexes, RING_ONE_IDS[0], 8);
+    setAggression(hexes, RING_ONE_IDS[1], 0);
+    setAggression(hexes, RING_ONE_IDS[5], 9);
     const target = hexOf(payloadWith(hexes), RING_ONE_IDS[0]);
 
     expect(attackingNeighbour(target, hexes)?.id).toBe(RING_ONE_IDS[5]);
 
     setAggression(hexes, RING_ONE_IDS[5], 0);
+    setAggression(hexes, RING_ONE_IDS[1], 5);
     expect(attackingNeighbour(target, hexes)?.id).toBe(RING_ONE_IDS[1]);
   });
 
@@ -1196,7 +1204,8 @@ describe('runFrontierTick — defending-bot skills (AH-0MVWZYJ740037EZ1)', () =>
 
     const [attack] = record.attacks;
     expect(attack.attackerType).toBe(
-      findHexRingDefinition(attack.attackerOriginId)?.boss ?? null,
+      findRingDefinition(payload.seed, payload.ring.ringIndex, attack.attackerOriginId)
+        ?.boss ?? null,
     );
     // The authored origin always names a real boss in the shipped rings.
     expect(attack.attackerType).not.toBeNull();
@@ -1916,7 +1925,11 @@ describe('pay to grow — owned hexes only rise when upgraded (AH-0MXDWODBK009GA
       let clock = createFrontierClock(payload.seed, 0);
       let sawUnheldRise = false;
       for (let tick = 0; tick < 16; tick += 1) {
-        const result = runFrontierTick(current, { clock, tuning: quiet });
+        const result = runFrontierTick(current, {
+          clock,
+          tuning: quiet,
+          playerStrength: MINIMUM_PLAYER_STRENGTH + 20,
+        });
         expect(result.record.attacks).toHaveLength(0);
         const nextHexes = result.payload.ring.hexes;
         expect(hexOf(result.payload, unUpgradedId).held).toBe(true);
@@ -2236,7 +2249,8 @@ describe('runFrontierTick — the attacked hex defends (AH-0MWH3A87Z005LLOX)', (
     });
     expect(attack.attackingForce).toBe(queued.force);
     expect(attack.attackerType).toBe(
-      findHexRingDefinition(resolvedOrigin!.id)?.boss ?? null,
+      findRingDefinition(payload.seed, payload.ring.ringIndex, resolvedOrigin!.id)
+        ?.boss ?? null,
     );
     // The strength/margin are the ones that force produces under the (jitter-free)
     // tuning the test pins.
@@ -2350,10 +2364,12 @@ describe('runFrontierTick — owned hexes provide minerals (AH-0MWL8CDGN005878A)
     expect(record.hexIncome).toBe(
       HEX_INCOME_MINERALS_PER_AGGRESSION * authoredRingBaseMass(next.ring),
     );
-    // Ring 1's authored base aggression is 17 after AH-0MWW28ET2002PNI8
-    // lowered `hex-r1-1` 2 → 1. At the doubled rate (AH-0MX2GWXO0006Q7NZ)
-    // 20 × 17 = 340 minerals a tick.
-    expect(record.hexIncome).toBe(340);
+    // The doubled rate (AH-0MX2GWXO0006Q7NZ) × the ring's generated base
+    // aggression mass for the payload seed.
+    expect(record.hexIncome).toBe(
+      HEX_INCOME_MINERALS_PER_AGGRESSION *
+        authoredRingBaseMass(payload.ring, payload.seed),
+    );
     expect(next.hangar.bankedMinerals).toBe(startBalance + record.hexIncome);
     // The transition stays pure: the input payload is never mutated.
     expect(payload.hangar.bankedMinerals).toBe(startBalance);
@@ -2528,7 +2544,12 @@ describe('runFrontierTick — a failed attack weakens the attacked hex (AH-0MX2J
   });
 
   it('caps a hex the clock raised instead of raising a hex the clock lowered', () => {
-    const payload = aggressionScenario(1);
+    // A positive, budget-matched ring so the clock has a genuine trade to make.
+    const shape = [1, 1, 2, 2, 3, 4];
+    const payload = aggressionScenario(
+      1,
+      new Map(RING_ONE_IDS.map((id, index) => [id, shape[index]])),
+    );
     const clock = createFrontierClock(payload.seed, 2);
     const tuning = NO_AI_ATTACK;
     const baseline = runFrontierTick(payload, { clock, tuning });
@@ -2788,7 +2809,9 @@ describe('selectReinforcedHex — the strategic receiver (AH-0MXCHFD8W008IS7A)',
     const hexes = ringOne();
     holdHex(hexes, RING_ONE_IDS[0]);
     // Attacking hex-r1-3 leaves hex-r1-2 and hex-r1-6 each bordering one held
-    // hex; hex-r1-6 is the more aggressive, so it wins.
+    // hex; make hex-r1-6 the more aggressive so it wins.
+    setAggression(hexes, RING_ONE_IDS[1], 1);
+    setAggression(hexes, RING_ONE_IDS[5], 5);
     const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[2]);
     expect(receiver?.id).toBe(RING_ONE_IDS[5]);
   });
@@ -2805,7 +2828,10 @@ describe('selectReinforcedHex — the strategic receiver (AH-0MXCHFD8W008IS7A)',
 
   it('never selects the attacked hex', () => {
     const hexes = ringOne();
-    // hex-r1-6 is the most aggressive hex; excluding it must pick the next one.
+    // Excluding hex-r1-6 must pick the next-best receiver: give hex-r1-5 the
+    // highest aggression among the remaining candidates.
+    RING_ONE_IDS.forEach((id) => setAggression(hexes, id, 1));
+    setAggression(hexes, RING_ONE_IDS[4], 5);
     const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[5]);
     expect(receiver?.id).not.toBe(RING_ONE_IDS[5]);
     expect(receiver?.id).toBe(RING_ONE_IDS[4]);
@@ -2826,6 +2852,8 @@ describe('selectReinforcedHex — the strategic receiver (AH-0MXCHFD8W008IS7A)',
     holdHex(hexes, RING_ONE_IDS[2]);
     // The two-border hex cannot accept the point, so the next-best wins.
     setAggression(hexes, RING_ONE_IDS[1], DEFAULT_FRONTIER_TUNING.maxAggression);
+    setAggression(hexes, RING_ONE_IDS[3], 1);
+    setAggression(hexes, RING_ONE_IDS[5], 5);
     const receiver = selectReinforcedHex(hexes, RING_ONE_IDS[4]);
     expect(receiver?.id).toBe(RING_ONE_IDS[5]);
   });
@@ -3060,10 +3088,11 @@ describe('runFrontierTick — the failed-attack transfer (AH-0MXCHFD8W008IS7A)',
   it('reinforces the receiver even when the attacked hex is at the floor (Q3 = B)', () => {
     const hexes = ringOne();
     const attackedId = RING_ONE_IDS[2];
-    setAggression(hexes, attackedId, 0);
-    // Keep the authored budget exactly: the 3 points taken off the attacked hex
-    // are placed on hex-r1-6 (6 -> 9), so the clock still moves nothing.
-    setAggression(hexes, RING_ONE_IDS[5], DEFAULT_FRONTIER_TUNING.maxAggression);
+    // Keep the base budget exactly with the attacked hex at the floor and
+    // hex-r1-6 at the ceiling: 1 + 1 + 0 + 1 + 2 + 9 = 14 = the generated
+    // ring-1 base mass for this payload seed.
+    const shape = [1, 1, 0, 1, 2, DEFAULT_FRONTIER_TUNING.maxAggression];
+    RING_ONE_IDS.forEach((id, index) => setAggression(hexes, id, shape[index]));
     const payload = payloadWith(hexes);
     const options = atBaseBudget(payload);
     const baseline = runFrontierTick(payload, options);
@@ -3154,7 +3183,7 @@ describe('runFrontierTick — the failed-attack transfer (AH-0MXCHFD8W008IS7A)',
     const strength =
       MINIMUM_PLAYER_STRENGTH +
       (DEFAULT_FRONTIER_TUNING.maxAggression * hexes.length -
-        authoredRingBaseMass({ ringIndex: 1, hexes }));
+        authoredRingBaseMass({ ringIndex: 1, hexes }, payload.seed));
     const options = {
       clock: createFrontierClock(payload.seed, 0),
       tuning: STILL_TUNING,

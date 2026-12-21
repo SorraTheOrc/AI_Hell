@@ -306,13 +306,15 @@
 
 import { normaliseSeed } from '../rng';
 import { createHangarWarRng } from './rng';
-import { areNeighbours, type AxialCoordinate } from './hexRing';
+import {
+  areNeighbours,
+  findRingDefinition,
+  ringDefinitionsFor,
+  ringSize,
+  type AxialCoordinate,
+} from './hexRing';
 import { MINIMUM_PLAYER_STRENGTH, resolvePlayerStrength } from './hangarEconomy';
 import { beatableAggressionCeiling } from './hexDifficulty';
-import {
-  findHexRingDefinition,
-  hexRingDefinitionsFor,
-} from '../../data/hexRingDefinitions';
 import type {
   DefenceSkill,
   DefenderUpgradeSnapshot,
@@ -898,21 +900,32 @@ export function frontierClockFor(payload: HangarWarPayload): FrontierClock {
 }
 
 /**
- * The ring's authored base aggression mass.
+ * The ring's base aggression mass.
  *
- * Rings with authored definitions use their authored `baseAggression` total —
- * the starting shape the clock redistributes on top of. A ring whose hexes are
- * generated without authored rows (a later ring before its data lands) falls
- * back to its current total, which is that ring's authored starting shape at
- * the first tick.
+ * With a war seed the ring's **generated** `baseAggression` total — the
+ * seed-aware definitions source ({@link ringDefinitionsFor},
+ * AH-0MWLE74ZV002QDS5) is the single content source, so the mass is the
+ * starting shape the clock redistributes on top of. Without a seed, or when
+ * the ring's hex count does not match the generated ring (a partial or
+ * synthetic ring), it falls back to the ring's current total.
  *
  * @param ring — the ring to measure.
- * @returns the authored (or current) base aggression mass.
+ * @param seed — the war's payload seed (optional; without it the current
+ *   total is the base).
+ * @returns the base (or current) aggression mass.
  */
-export function authoredRingBaseMass(ring: HexRingState): number {
+export function authoredRingBaseMass(
+  ring: HexRingState,
+  seed?: number,
+): number {
   const count = ring.hexes.length;
-  const definitions = hexRingDefinitionsFor(ring.ringIndex);
-  if (count > 0 && definitions.length === count) {
+  const definitions =
+    typeof seed === 'number' &&
+    Number.isFinite(seed) &&
+    ringSize(ring.ringIndex) > 0
+      ? ringDefinitionsFor(seed, ring.ringIndex)
+      : null;
+  if (definitions !== null && count > 0 && definitions.length === count) {
     return definitions.reduce(
       (sum, definition) => sum + toCount(definition.baseAggression),
       0,
@@ -948,10 +961,11 @@ export function ringAggressionBudget(
   ring: HexRingState,
   tuning: FrontierTuning = DEFAULT_FRONTIER_TUNING,
   beatableCeiling: number = tuning.maxAggression,
+  seed?: number,
 ): number {
   const rules = normaliseTuning(tuning);
   const count = ring.hexes.length;
-  const baseMass = authoredRingBaseMass(ring);
+  const baseMass = authoredRingBaseMass(ring, seed);
   const strengthPoints =
     typeof strength === 'number' && Number.isFinite(strength)
       ? Math.max(0, Math.floor(strength) - MINIMUM_PLAYER_STRENGTH)
@@ -1817,7 +1831,9 @@ function resolveAttack(
   // the same identity the map's known-ahead intel already shows, so no new
   // enemy taxonomy is authored (AH-0MVWZYJ740037EZ1). A hex with no authored
   // definition has no identity, and the attack resolves unmodified.
-  const attackerType = findHexRingDefinition(origin.id)?.boss ?? null;
+  const attackerType =
+    findRingDefinition(payload.seed, payload.ring.ringIndex, origin.id)?.boss ??
+    null;
 
   const resolution = resolveDefence(
     {
@@ -1989,6 +2005,7 @@ export function runFrontierTick(
     next.ring,
     tuning,
     beatableCeiling,
+    next.seed,
   );
 
   // Redistribute inside the budget rather than raising every hex toward the

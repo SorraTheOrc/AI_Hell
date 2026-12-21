@@ -14,9 +14,10 @@
  * ## A pure view, never a rule
  *
  * Everything here is a **read model**: the stored payload (`HangarWarPayload`)
- * supplies ownership, aggression, defenders and queued attacks; the authored
- * ring definitions (`src/data/hexRingDefinitions.ts`) supply the geometry and
- * the boss/grant intel; the resolver (`./hexDefence`) supplies the
+ * supplies ownership, aggression, defenders and queued attacks; the ring's
+ * generated definitions (`ringDefinitionsFor`, the seed-aware seam —
+ * AH-0MWLE74ZV002QDS5) supply the geometry and the boss/grant intel; the
+ * resolver (`./hexDefence`) supplies the
  * attack-strength preview. Nothing is decided, mutated or persisted here — the
  * map screen, the gym and the attract bot all read the same model, so no
  * gameplay rule can live in (or drift between) the scenes
@@ -140,6 +141,7 @@ import {
   FORTRESS_CAPTURE_PASSES,
   createRingState,
   ringDepth,
+  ringDefinitionsFor,
   type AxialCoordinate,
   type HexLandmarkId,
   type HexPersonalityId,
@@ -172,10 +174,6 @@ import {
   type HexMatchupVerdict,
   type MatchupGlyph,
 } from './hexMatchup';
-import {
-  HEX_RING_DEFINITIONS,
-  findHexRingDefinition,
-} from '../../data/hexRingDefinitions';
 import {
   resolvePlayerStrength,
   defenderUpgradeBreakdown,
@@ -851,7 +849,8 @@ export function buildGridColumns(
 
 /** Options for {@link buildHexMapModel}. */
 export interface BuildHexMapOptions {
-  /** Authored ring definitions (defaults to the shipped table). */
+  /** Ring definitions (defaults to the seed-aware generated ring for
+   * `payload.seed`, AH-0MWLE74ZV002QDS5). */
   readonly definitions?: readonly HexRingDefinition[];
   /** Screen title override (tests/captures). */
   readonly title?: string;
@@ -1423,12 +1422,16 @@ export function buildHexIntel(
  * does not show can never be deployed at.
  *
  * @param payload — the war's stored payload.
- * @param definitions — authored ring definitions (defaults to the shipped table).
+ * @param definitions — ring definitions (defaults to the seed-aware generated
+ *   ring for `payload.seed`, AH-0MWLE74ZV002QDS5).
  * @returns the hex id to attack, or `null` when no displayed hex remains.
  */
 export function pickAttractHex(
   payload: HangarWarPayload,
-  definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS,
+  definitions: readonly HexRingDefinition[] = ringDefinitionsFor(
+    payload.seed,
+    toRingIndex(payload.ring.ringIndex),
+  ),
 ): string | null {
   const hexes = displayHexStates(payload, definitions);
   if (hexes.every((hex) => hex.held === true)) return null;
@@ -1509,8 +1512,16 @@ export function buildHexMapModel(
   payload: HangarWarPayload,
   options: BuildHexMapOptions = {},
 ): HexMapModel {
-  const definitions = options.definitions ?? HEX_RING_DEFINITIONS;
   const ringIndex = toRingIndex(payload.ring.ringIndex);
+  // The seed-aware definitions source (AH-0MWLE74ZV002QDS5): the default is
+  // the war's own generated ring, so the model can never disagree with the
+  // ring the war is playing; an injected `definitions` option still wins.
+  const definitions =
+    options.definitions ?? ringDefinitionsFor(payload.seed, ringIndex);
+  // The by-id fallback resolves only against the war's generated ring (the
+  // seam is keyed by ring index), composed lazily so the common path never
+  // pays for a second generation.
+  let generatedFallback: readonly HexRingDefinition[] | null = null;
   const definitionById = new Map(
     definitions.map((definition) => [definition.id, definition] as const),
   );
@@ -1525,7 +1536,10 @@ export function buildHexMapModel(
   const hexes = states.map((state) =>
     buildHexIntel(
       state,
-      definitionById.get(state.id) ?? findHexRingDefinition(state.id),
+      definitionById.get(state.id) ??
+        ((generatedFallback ??= ringDefinitionsFor(payload.seed, ringIndex))
+          .find((definition) => definition.id === state.id) ??
+          undefined),
       forces.get(state.id) ?? 0,
       isHexDisplayed(state, heldStates),
       specialOffer?.hexId === state.id,

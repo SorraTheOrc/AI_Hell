@@ -1539,3 +1539,54 @@ export function createRingState(
   }));
   return { ringIndex, hexes };
 }
+
+/**
+ * The seed-aware definitions source (AH-0MWLE74ZV002QDS5, parent
+ * AH-0MWL4SNKR001CDAA).
+ *
+ * The single pure seam every runtime consumer reads "the definitions of this
+ * ring" through: the generated ring for the war's `payload.seed`, in the
+ * generator's clockwise geometry order. A ring index above the old authored
+ * ceiling works unchanged — the generator is the whole content source — and
+ * the seam takes the **seed**, never a payload or live state, so a caller can
+ * resolve a future ring's intel without mutating anything.
+ *
+ * The seam is a pure function of `(seed, ringIndex)`: the same inputs always
+ * return deep-equal definitions, so intel, the special-mission rotation, the
+ * defence resolver and the harness can never disagree about what a hex is.
+ *
+ * @param seed — the war payload seed (any finite number; normalised by the RNG).
+ * @param ringIndex — the ring to resolve (1 = the first ring).
+ * @returns the ring's generated definitions, clockwise from the eastern corner.
+ * @throws {HexRingDefinitionError} when `ringIndex` is not a positive integer
+ *   (the generator's own validation — a malformed index is a caller error).
+ */
+export function ringDefinitionsFor(
+  seed: number,
+  ringIndex: number,
+): readonly HexRingDefinition[] {
+  return generateSeededRing(seed, ringIndex).hexes;
+}
+
+/**
+ * The seed-aware by-id lookup (AH-0MWLE74ZV002QDS5): the definition of one
+ * hex of the war's generated ring.
+ *
+ * The lookup is **keyed by ring index** — it searches only ring `ringIndex`
+ * of `(seed, ringIndex)`, so definitions composed for a different ring can
+ * never leak into the answer. Total: a hex id the ring does not carry (or a
+ * ring index that is not a ring) resolves to `undefined` rather than throwing.
+ *
+ * @param seed — the war payload seed (any finite number; normalised by the RNG).
+ * @param ringIndex — the ring the hex belongs to.
+ * @param hexId — the hex's stable id.
+ * @returns the generated definition, or `undefined` when the ring has no such hex.
+ */
+export function findRingDefinition(
+  seed: number,
+  ringIndex: number,
+  hexId: string,
+): HexRingDefinition | undefined {
+  if (ringSize(ringIndex) === 0) return undefined;
+  return ringDefinitionsFor(seed, ringIndex).find((hex) => hex.id === hexId);
+}

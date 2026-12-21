@@ -538,7 +538,9 @@ describe('authored hex variety content (shipped rings)', () => {
       ...createDefaultPayload(4242),
       ring: createRingState(1, HEX_RING_DEFINITIONS),
     };
-    const model = buildHexMapModel(payload);
+    const model = buildHexMapModel(payload, {
+      definitions: HEX_RING_DEFINITIONS,
+    });
     const byId = new Map(model.hexes.map((hex) => [hex.id, hex] as const));
 
     // Contract: objective, bonus and the open status before committing a life.
@@ -612,7 +614,9 @@ describe('authored hex variety content (shipped rings)', () => {
       ...createDefaultPayload(4242),
       ring: createRingState(2, HEX_RING_DEFINITIONS),
     };
-    const model = buildHexMapModel(payload);
+    const model = buildHexMapModel(payload, {
+      definitions: HEX_RING_DEFINITIONS,
+    });
     const byId = new Map(model.hexes.map((hex) => [hex.id, hex] as const));
 
     // Personality: id + the shared projectile-drag mechanic.

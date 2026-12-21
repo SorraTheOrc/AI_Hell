@@ -38,9 +38,8 @@ import {
   type HangarEntry,
   type HullDefinition,
 } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import { findHangarEntry } from './hangarEconomy';
-import type { HexRingDefinition } from './hexRing';
+import { ringDefinitionsFor, type HexRingDefinition } from './hexRing';
 import { resolveSpecialOffer, type SpecialOfferHex } from './rng';
 import type { HangarWarPayload } from './types';
 
@@ -177,6 +176,14 @@ export function sortieIndexFor(payload: HangarWarPayload): number {
   return Math.max(0, Math.trunc(tick));
 }
 
+/** The payload's ring index, clamped to a positive integer like the map. */
+function ringIndexFor(payload: HangarWarPayload): number {
+  const index = payload.ring.ringIndex;
+  return typeof index === 'number' && Number.isFinite(index) && index >= 1
+    ? Math.trunc(index)
+    : 1;
+}
+
 /**
  * Composes the ring's hexes into the view the rotation resolves over.
  *
@@ -186,12 +193,16 @@ export function sortieIndexFor(payload: HangarWarPayload): number {
  * an authored definition are skipped rather than invented.
  *
  * @param payload — the persisted war payload.
- * @param definitions — authored ring definitions (defaults to the shipped table).
+ * @param definitions — ring definitions (defaults to the seed-aware generated
+ *   ring for `payload.seed`, AH-0MWLE74ZV002QDS5).
  * @returns the ring's hexes in generated order.
  */
 export function specialMissionRingView(
   payload: HangarWarPayload,
-  definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS,
+  definitions: readonly HexRingDefinition[] = ringDefinitionsFor(
+    payload.seed,
+    ringIndexFor(payload),
+  ),
 ): SpecialMissionHexView[] {
   // Driven by the stored ring, never by the authored table alone: a definition
   // the war does not carry cannot be deployed at, so it cannot be offered.
@@ -220,13 +231,17 @@ export function specialMissionRingView(
  * and no scene introduces randomness of its own.
  *
  * @param payload — the persisted war payload.
- * @param definitions — authored ring definitions (defaults to the shipped table).
+ * @param definitions — ring definitions (defaults to the seed-aware generated
+ *   ring for `payload.seed`, AH-0MWLE74ZV002QDS5).
  * @param catalogue — hangar tree the reward resolves against (defaults to shipped).
  * @returns the current offer, with its reward, or `null` when none is left.
  */
 export function specialMissionOfferFor(
   payload: HangarWarPayload,
-  definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS,
+  definitions: readonly HexRingDefinition[] = ringDefinitionsFor(
+    payload.seed,
+    ringIndexFor(payload),
+  ),
   catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
 ): SpecialMissionOffer | null {
   const sortie = sortieIndexFor(payload);

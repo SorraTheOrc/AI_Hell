@@ -258,7 +258,7 @@ describe('arena mineral economy (AH-0MWT5CPPL009QZWE)', () => {
     for (const ring of [ring1, ring2]) {
       const { enemyKilled, asteroidDestroyed, introduced } = ring.accounting;
       // The sortie fields real enemies and the bot kills most of them…
-      expect(ring.plannedEnemies).toBeGreaterThan(40);
+      expect(ring.plannedEnemies).toBeGreaterThan(20);
       expect(enemyKilled).toBeGreaterThan(0);
       // …and the mineral supply is now a function of those kills, not a fixed
       // field: a non-asteroid wreck pays `2 × round(absorbed + bonus)` (≥ 2 once
@@ -285,7 +285,7 @@ describe('arena mineral economy (AH-0MWT5CPPL009QZWE)', () => {
     // AH-0MXF0K0ND0049VAG) and the opportunistic-collection change that moved
     // the competent bot's default decisions (AH-0MWXMI93200916Z7).
     expect(ring1.accounting.introduced).toBe(110);
-    expect(ring2.accounting.introduced).toBe(176);
+    expect(ring2.accounting.introduced).toBe(133);
   }, ARENA_TIMEOUT_MS);
 
   it('records the kill-driven supply at each ring’s aggression-selected level', () => {
@@ -296,12 +296,13 @@ describe('arena mineral economy (AH-0MWT5CPPL009QZWE)', () => {
     // = `2 × 0.75` = 1.5 minerals per non-asteroid kill (no absorbed minerals).
     expect(payout).toBeCloseTo(1.5, 6);
 
-    // Ring 1's fresh aggression floor resolves to level 2 through the shipped
-    // mapping; ring 2's floor is aggression 2 → level 3.
+    // Each ring's fresh aggression floor resolves through the shipped mapping;
+    // for the generated content seed, both rings' floor is aggression 1 →
+    // level 2.
     expect(ring1.level).toBe(hexDifficultyProfile(ring1.aggression).level);
     expect(ring2.level).toBe(hexDifficultyProfile(ring2.aggression).level);
     expect(ring1.level).toBe(2);
-    expect(ring2.level).toBe(3);
+    expect(ring2.level).toBe(2);
 
     for (const ring of [ring1, ring2]) {
       // The supply the arena now introduces is the kill economy's: at least the

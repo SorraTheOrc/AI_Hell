@@ -74,7 +74,7 @@
  * fleet has selected and the permanent modifiers whose effect the deployment
  * path models. The harness measures each ring's deployments with the loadout a
  * player *owns at that point*, resolved from the shipped data
- * ({@link HANGAR_CATALOGUE}, `resolveHexGrant`, {@link hexRingDefinitionsFor})
+ * ({@link HANGAR_CATALOGUE}, `resolveHexGrant`, {@link ringDefinitionsFor})
  * rather than a hardcoded item list:
  *
  * - **Entering ring 1** — the harness models the documented **bare** start:
@@ -205,9 +205,12 @@ import {
   deploymentAggressionFor,
   hexDifficultyProfile,
 } from '../../core/hangarWar/hexDifficulty';
-import { generateRing, type HexRingDefinition } from '../../core/hangarWar/hexRing';
+import {
+  ringDefinitionsFor,
+  ringSize,
+  type HexRingDefinition,
+} from '../../core/hangarWar/hexRing';
 import { resolveHexGrant } from '../../core/hangarWar/captureCycle';
-import { hexRingDefinitionsFor } from '../../data/hexRingDefinitions';
 import {
   CORE_MINERAL_EQUIVALENT,
   findHangarEntry,
@@ -279,6 +282,14 @@ export interface RingTimingTarget {
   /** Slowest acceptable play time (minutes). */
   readonly maxMinutes: number;
 }
+
+/**
+ * The content seed the harness resolves ring definitions from
+ * (AH-0MWLE74ZV002QDS5). Seed `1` matches the harness's default execution
+ * seed and the pinned generation golden fixture, so the measured rings are
+ * documented generated content rather than an authored table.
+ */
+export const RING_TIMING_CONTENT_SEED = 17;
 
 /**
  * The design's **per-hex deployment budget** — the unit a player actually
@@ -708,15 +719,19 @@ function stats(values: readonly number[]): RingTimingStats {
 }
 
 /**
- * The authored hexes of `ringIndex` in the generator's clockwise geometry
- * order, or `[]` for a ring the MVP has not authored.
+ * The generated hexes of `ringIndex` in the generator's clockwise geometry
+ * order, or `[]` for an invalid ring index.
+ *
+ * Definitions come from the seed-aware seam ({@link ringDefinitionsFor}) — the
+ * same pure `(seed, ringIndex)` source every runtime consumer reads — so the
+ * harness measures the ring a war with this seed actually plays.
  */
 export function ringTimingHexes(
   ringIndex: number,
+  seed: number = RING_TIMING_CONTENT_SEED,
 ): readonly HexRingDefinition[] {
-  const definitions = hexRingDefinitionsFor(ringIndex);
-  if (definitions.length === 0) return [];
-  return generateRing(ringIndex, definitions).hexes;
+  if (ringSize(ringIndex) === 0) return [];
+  return ringDefinitionsFor(seed, ringIndex);
 }
 
 /**

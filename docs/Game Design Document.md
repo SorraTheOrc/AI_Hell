@@ -4657,10 +4657,10 @@ Measured baseline (seeds 1–3, competent bot; artifact
 
 | Ring | Line | Total mean (min–max) | Losses | Budget |
 |---|---|---|---|---|
-| 1 (6 hexes) | grind | **30.2 min** (26.3–36.8) | 3.3 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | **33.4 min** (24.7–46.9) | 3.7 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | **11.8 min** (11.0–12.7) | 1.0 | ring not secured |
-| 2 (12 hexes) | grind | **58.1 min** (55.1–61.6) | 6.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
-| 2 (12 hexes) | rush | **25.1 min** (23.5–28.2) | 1.0 | ring not secured |
+| 2 (12 hexes) | grind | **59.1 min** (51.9–71.3) | 7.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | rush | **35.3 min** (24.3–47.1) | 1.0 | ring not secured |
 
 The per-hex budget **5–15 minutes per deployment** (AH-0MWHU5AV800969NA)
 derives each ring's window from its hex count — ring 1, six hexes → **30–90 min**;
@@ -4674,10 +4674,10 @@ are captured and the firing tail is lost. The arena now also models the shipped
 game's **kill-drop mineral economy** (AH-0MWT5CRJ600382MS: every wreck pays
 salvage through the shared rule instead of the old fixed 18-point field), which
 shortens the firing tail, and hostile mineral **absorption** (AH-0MWT5CSF8003CFQF)
-re-drops the swallowed count, lifting both grind lines. Ring 1 grind **30.2 min**
-against its derived 30–90 window reads **`in-window`** (0.17 min above the
-30-minute window floor), and ring 2 grind **58.1 min** against 60–180 reads
-**`within-tolerance`** (1.9 min under the window floor, inside its 12-minute
+re-drops the swallowed count, lifting both grind lines. Ring 1 grind **33.4 min**
+against its derived 30–90 window reads **`in-window`** (3.4 min above the
+30-minute window floor), and ring 2 grind **59.1 min** against 60–180 reads
+**`within-tolerance`** (0.9 min under the window floor, inside its 12-minute
 tolerance) — verdicts computed by the harness from the producer's per-hex
 budget, never a re-word of the old window. The pair was re-measured when the
 on-route diversion bonus changed the competent bot's pickup routing
@@ -4717,11 +4717,11 @@ and ~0.11 (ring 2, 1.33 of 12). The after-figures below are **measured**.
 | Ring · line | Captures | Deposit per deployment (minerals / cores) | At the mini-boss checkpoint (per captured) | Mineral-eq per deployment |
 |---|---|---|---|---|
 | 1 grind (before) | 1.33 of 6 (22.2 %) | 4.0 / 0.22* | 18.0 / 1* | 26.2 |
-| 1 grind (after) | 9 of 18 (50.0 %) | **57.9 / 0.5** | **115.8 / 1.0** | **107.9** |
+| 1 grind (after) | 9 of 18 (50.0 %) | **64.4 / 0.5** | **128.8 / 1.0** | **114.4** |
 | 1 rush (before) | 0 of 1 | 0 / 0 | — | 0 |
 | 1 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 | 2 grind (before) | 1.33 of 12 (11.1 %) | 1.86 / 0.11* | 16.75 / 1* | 13.0 |
-| 2 grind (after) | 19 of 36 (52.8 %) | **82.6 / 0.5** | **156.6 / 1.0** | **135.4** |
+| 2 grind (after) | 18 of 36 (50.0 %) | **53.2 / 0.5** | **106.4 / 1.0** | **103.2** |
 | 2 rush (before) | 0.33 of 1 | 6.0 / 0.33* | 18.0 / 1* | 39.3 |
 | 2 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 
@@ -4732,7 +4732,7 @@ only — the unlock tree spends **both** currencies.
 The **verdict**: capture rate still beats the campaign slice (ring-1 grind
 22.2 % → 50.0 %; ring-2 grind 11.1 % → 50.0 %), so per-deployment **cores** rose.
 Per-deployment **minerals** rose far past the pre-pass-through 9.0 / 6.0 target
-(ring 1 57.9, ring 2 82.6; re-measured after the F6 one-per-category hold-full
+(ring 1 64.4, ring 2 53.2; re-measured after the F6 one-per-category hold-full
 guarantee, AH-0MXF0K6XG008WR7Z, following the area weapons Quake and Depth
 Charge joining the drop pool, F3 AH-0MXF0K0ND0049VAG / F4 AH-0MXF0K194003R5CD, and
 the opportunistic-collection change that moved the competent bot's default
@@ -4742,8 +4742,8 @@ arena now models the
 field in real-supply mode; every wreck pays salvage through the shared
 `src/core/mineralPayout.ts` rule) **and hostile mineral absorption**
 (AH-0MWT5CSF8003CFQF — a live non-asteroid hostile swallows the minerals it
-overlaps and the wreck re-drops that count), so a captured sortie banks **115.8
-(ring 1) / 156.6 (ring 2)** minerals at its mini-boss checkpoint instead of
+overlaps and the wreck re-drops that count), so a captured sortie banks **128.8
+(ring 1) / 106.4 (ring 2)** minerals at its mini-boss checkpoint instead of
 11.7 / 6.1 on the old fixed field. The audit follow-up's pass-through collection
 (AH-0MWJ1680Z001QYV2) and the ring's capture-progress aggression ramp
 (AH-0MWFDQ9EY004NO4X) still shape how much of that field the bot sweeps up, but
@@ -4788,9 +4788,9 @@ The unlock pace therefore
 |---|---|---|---|
 | Bulwark Hull `hull-2` (220 minerals / 3 cores) | 55 deployments | **6** | 6 |
 | Juggernaut Hull `hull-3` (320 / 4) | — | **8** | 8 |
-| Wave Laser `wave_laser` (120 / 1) | 30 | **3** | 2 |
+| Wave Laser `wave_laser` (120 / 1) | 30 | **2** | 3 |
 | Ricochet `ricochet` (90 / 2) | 23 | **4** | 4 |
-| Cluster Missile `cluster` (160 / 1) | 40 | **3** | 3 |
+| Cluster Missile `cluster` (160 / 1) | 40 | **3** | 4 |
 | Hardened Plating `hardened_plating` (80 / 1) | 20 | **2** | 2 |
 | Anti-Maw Plating `anti_maw_plating` (110 / 2) — added by AH-0MVWZYJ740037EZ1 | — | **4** | 4 |
 | Bomb Rack `bomb` (130 / 1) | — | **3** | 3 |
@@ -4799,18 +4799,18 @@ The unlock pace therefore
 | Spread `spread` (100 / 1) — the former free starter, priced by AH-0MXBCFMZE008TDVZ | free | **2** | 2 |
 | Rapid `rapid` (110 / 2) | — | **4** | 4 |
 | Options `options` (200 / 2) | — | **4** | 4 |
-| Nova `nova` (240 / 2) | — | **5** | 4 |
-| Mortar `mortar` (220 / 2) | — | **4** | 4 |
+| Nova `nova` (240 / 2) | — | **4** | 5 |
+| Mortar `mortar` (220 / 2) | — | **4** | 5 |
 | Arc `arc` (250 / 3) | — | **6** | 6 |
-| Quake `quake` (245 / 2) — the new area weapon (F3, AH-0MXF0K0ND0049VAG) | — | **5** | 4 |
-| Depth Charge `depth_charge` (255 / 2) — the second new area weapon (F4, AH-0MXF0K194003R5CD) | — | **5** | 4 |
+| Quake `quake` (245 / 2) — the new area weapon (F3, AH-0MXF0K0ND0049VAG) | — | **4** | 5 |
+| Depth Charge `depth_charge` (255 / 2) — the second new area weapon (F4, AH-0MXF0K194003R5CD) | — | **4** | 5 |
 | Rear Guard `rear_guard` (130 / 1) | — | **3** | 3 |
 | Broadside `broadside` (210 / 2) | — | **4** | 4 |
-| Railgun `railgun` (230 / 2) | — | **4** | 4 |
+| Railgun `railgun` (230 / 2) | — | **4** | 5 |
 | Shard Swarm `shard_swarm` (140 / 1) | — | **3** | 3 |
 | Heavy Slug `heavy_slug` (150 / 2) | — | **4** | 4 |
 | Chain Ricochet `chain_ricochet` (260 / 3) — evolution unlock, AH-0MX4WTJVP009TPT5 | — | **6** | 6 |
-| Cluster Barrage `cluster_barrage` (240 / 2) — evolution unlock, AH-0MX4WTJVP009TPT5 | — | **5** | 4 |
+| Cluster Barrage `cluster_barrage` (240 / 2) — evolution unlock, AH-0MX4WTJVP009TPT5 | — | **4** | 5 |
 | Fan Escort `fan_escort` (200 / 2) — evolution unlock, AH-0MX4WTJVP009TPT5 | — | **4** | 4 |
 
 The three **evolution** rows are the fusion unlocks themselves (bought once, on
