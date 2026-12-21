@@ -56,6 +56,7 @@ import {
   isPurchasableEntry,
 } from '../../data/hangarCatalogue';
 import { MAX_HEX_AGGRESSION } from './hexDifficulty';
+import { MAX_LEVEL } from '../GameState';
 import {
   createHangarWarRng,
   hexContentSeed,
@@ -924,12 +925,14 @@ const BOSS_NAME_POOL: readonly string[] = Object.freeze(
 );
 
 /**
- * The grant pool the generator cycles across a ring: every real catalogue
- * entry a hex may pay — hulls, weapons and modifiers (never an evolution or a
- * power-up, which a hex does not grant). Derived from the guarded
+ * The base grant pool the generator's unowned-fleet sequence walks: every real
+ * catalogue entry a hex has historically paid — hulls, weapons and modifiers
+ * (never an evolution or a power-up). Derived from the guarded
  * {@link HANGAR_CATALOGUE}, so a catalogue edit flows through with no second
- * list. Larger rings cycle the pool (sibling item AH-0MWLE73WV000Y7RR owns the
- * level-scaling repeat rule on top of this assignment).
+ * list. Its order is the pinned golden sequence's vocabulary order; the
+ * owned-aware selection below uses the wider {@link GRANT_SELECTION_POOL_IDS}
+ * (which adds the level-bearing power-ups) so a fleet that already owns entries
+ * can still be offered every unowned catalogue reward.
  */
 const GRANT_POOL_IDS: readonly string[] = Object.freeze(
   HANGAR_CATALOGUE.filter(
@@ -940,6 +943,183 @@ const GRANT_POOL_IDS: readonly string[] = Object.freeze(
         entry.kind === 'modifier'),
   ).map((entry) => entry.id),
 );
+
+/**
+ * The catalogue entries whose permanent level a repeat grant can raise: every
+ * shipped weapon and every level-bearing power-up (AH-0MWLE73WV000Y7RR AC1).
+ * Hulls and modifiers have no level dimension, so their repeats bank a mineral
+ * payout instead.
+ */
+const LEVEL_CAPABLE_GRANT_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter(
+    (entry) => entry.kind === 'weapon' || entry.kind === 'power-up',
+  ).map((entry) => entry.id),
+);
+
+/**
+ * The catalogue grant pool the **owned-aware** selection prefers: every real
+ * catalogue grantable entry, hulls, weapons, modifiers and level-bearing
+ * power-ups (never an evolution or the starter hull). The base
+ * {@link GRANT_POOL_IDS} keeps the empty-ownership golden sequence unchanged.
+ */
+const GRANT_SELECTION_POOL_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter(
+    (entry) =>
+      entry.id !== STARTER_HULL_ID &&
+      (entry.kind === 'hull' ||
+        entry.kind === 'weapon' ||
+        entry.kind === 'modifier' ||
+        entry.kind === 'power-up'),
+  ).map((entry) => entry.id),
+);
+
+/** Membership set for the "does the fleet own any grant candidate?" check. */
+const GRANT_SELECTION_POOL_SET: ReadonlySet<string> = new Set(
+  GRANT_SELECTION_POOL_IDS,
+);
+
+/**
+ * The fleet ownership snapshot the owned-aware grant selection reads
+ * (AH-0MWLE73WV000Y7RR AC2).
+ *
+ * Structurally satisfied by a `HangarState`, so a caller can pass
+ * `payload.hangar` directly; every field is optional and absent reads as empty.
+ * A persisted `weaponLevels` / `powerUpLevels` row implies ownership (the same
+ * rule the upgrade economy reads), so a bought level counts as owned even if
+ * the current build was spent by a sortie.
+ */
+export interface GrantOwnership {
+  /** Unlocked hull catalogue ids. */
+  readonly unlockedHulls?: readonly string[];
+  /** Currently owned weapon ids. */
+  readonly unlockedWeapons?: readonly string[];
+  /** Owned modifier ids. */
+  readonly ownedModifiers?: readonly string[];
+  /** Owned level-bearing power-up ids. */
+  readonly unlockedPowerUps?: readonly string[];
+  /** Bought permanent weapon levels (a row implies ownership). */
+  readonly weaponLevels?: readonly {
+    readonly id: string;
+    readonly level: number;
+  }[];
+  /** Bought permanent power-up levels (a row implies ownership). */
+  readonly powerUpLevels?: readonly {
+    readonly id: string;
+    readonly level: number;
+  }[];
+}
+
+/** Every catalogue id the fleet already owns, including level-row ownership. */
+function ownedGrantIds(owned?: GrantOwnership): Set<string> {
+  const ids = new Set<string>();
+  const addAll = (list: readonly string[] | undefined): void => {
+    for (const id of list ?? []) {
+      if (typeof id === 'string' && id.trim() !== '') ids.add(id.trim());
+    }
+  };
+  addAll(owned?.unlockedHulls);
+  addAll(owned?.unlockedWeapons);
+  addAll(owned?.ownedModifiers);
+  addAll(owned?.unlockedPowerUps);
+  for (const row of owned?.weaponLevels ?? []) {
+    if (typeof row?.id === 'string' && row.id.trim() !== '') {
+      ids.add(row.id.trim());
+    }
+  }
+  for (const row of owned?.powerUpLevels ?? []) {
+    if (typeof row?.id === 'string' && row.id.trim() !== '') {
+      ids.add(row.id.trim());
+    }
+  }
+  return ids;
+}
+
+/** Every grant id whose stored level has already reached the campaign cap. */
+function cappedGrantIds(owned?: GrantOwnership): Set<string> {
+  const ids = new Set<string>();
+  const scan = (
+    rows: readonly { readonly id: string; readonly level: number }[] | undefined,
+  ): void => {
+    for (const row of rows ?? []) {
+      if (typeof row?.id !== 'string' || row.id.trim() === '') continue;
+      const level = typeof row.level === 'number' ? Math.trunc(row.level) : 0;
+      if (level >= MAX_LEVEL) ids.add(row.id.trim());
+    }
+  };
+  scan(owned?.weaponLevels);
+  scan(owned?.powerUpLevels);
+  return ids;
+}
+
+/**
+ * Picks the next level-capable repeat from the catalogue rotation anchored at
+ * `start`, skipping entries already at the campaign {@link MAX_LEVEL} cap so
+ * the repeat raises a level for as long as one can. Falls back to the rotated
+ * entry when every level-capable id is capped (the capture then banks the
+ * repeat payout — never a silent no-op). Deterministic and draw-free.
+ */
+function pickLevelCapableRepeat(
+  candidates: readonly string[],
+  start: number,
+  cappedIds: ReadonlySet<string>,
+): string {
+  const count = candidates.length;
+  if (count === 0) return '';
+  const offset = ((start % count) + count) % count;
+  for (let step = 0; step < count; step += 1) {
+    const id = candidates[(offset + step) % count];
+    if (!cappedIds.has(id)) return id;
+  }
+  return candidates[offset];
+}
+
+/**
+ * The owned-aware grant choice for one hex (AH-0MWLE73WV000Y7RR AC1/AC2).
+ *
+ * Deterministic and **draw-free** — it reads only the hex's existing seeded
+ * inputs (its default index / rotation offset) and the owned sets, so selecting
+ * grants never shifts the ring's draw contract:
+ *
+ * 1. **Prefer an unowned catalogue entry** the ring has not handed out yet,
+ *    scanning cyclically from the hex's default index.
+ * 2. Once the ring has **exhausted** the unowned entries, cycle
+ *    level-capable entries below {@link MAX_LEVEL} so the repeat raises a
+ *    weapon/power-up level.
+ * 3. When the hex's catalogue slice has no level-capable entry (a
+ *    special-mission hull), cycle the candidates — the unlevellable repeat
+ *    banks the mineral payout at capture.
+ */
+function pickOwnedAwareGrant(options: {
+  readonly candidates: readonly string[];
+  readonly levelCapable: readonly string[];
+  readonly defaultIndex: number;
+  readonly ownedIds: ReadonlySet<string>;
+  readonly cappedIds: ReadonlySet<string>;
+  readonly assigned: Set<string>;
+  readonly repeatOffset: number;
+}): string {
+  const {
+    candidates,
+    levelCapable,
+    defaultIndex,
+    ownedIds,
+    cappedIds,
+    assigned,
+    repeatOffset,
+  } = options;
+  const count = candidates.length;
+  if (count === 0) return '';
+  const start = ((defaultIndex % count) + count) % count;
+  for (let step = 0; step < count; step += 1) {
+    const id = candidates[(start + step) % count];
+    if (!ownedIds.has(id) && !assigned.has(id)) return id;
+  }
+  if (levelCapable.length > 0) {
+    const repeat = pickLevelCapableRepeat(levelCapable, repeatOffset, cappedIds);
+    if (repeat !== '') return repeat;
+  }
+  return candidates[start];
+}
 
 /**
  * The hull catalogue ids a special-mission hex may pay — every hull except the
@@ -1014,11 +1194,26 @@ function weaponGrantsAtRing(ringIndex: number): readonly string[] {
 /**
  * Generates ring `ringIndex` procedurally from the war's seeded RNG.
  *
- * A pure, deterministic function of `(seed, ringIndex)`: the same pair always
- * yields deep-equal hexes, and drawing another ring in between never shifts
+ * A pure, deterministic function of `(seed, ringIndex)` (and, for grant
+ * selection, the optional fleet ownership snapshot): the same inputs always
+ * yield deep-equal hexes, and drawing another ring in between never shifts
  * this ring's map. The output is validated once through
  * {@link validateRingDefinitions} via {@link generateRing}, which throws
  * {@link HexRingDefinitionError} on any issue rather than repairing it.
+ *
+ * ## Grant economy (AH-0MWLE73WV000Y7RR)
+ *
+ * `owned` is the fleet's current owned sets (`HangarState` is structurally
+ * accepted). Grant selection reads it **without consuming a single extra RNG
+ * draw**:
+ *
+ * - with nothing grant-vocabulary owned (a fresh fleet owns only the starter
+ *   hull), the grant assignment is the pinned unowned-fleet sequence below;
+ * - otherwise each hex prefers an unowned catalogue entry the ring has not
+ *   handed out yet, and cycles level-capable entries (weapons and level-bearing
+ *   power-ups) once the ring exhausts them. Unlevellable repeats (a
+ *   special-mission hull, or any hull/modifier with no level dimension) bank a
+ *   mineral payout at capture.
  *
  * ## Draw order (the determinism contract)
  *
@@ -1051,6 +1246,8 @@ function weaponGrantsAtRing(ringIndex: number): readonly string[] {
  *
  * @param seed — the war payload seed (any finite number; normalised by the RNG).
  * @param ringIndex — the ring to generate (1 = the first ring).
+ * @param owned — the fleet ownership snapshot grant selection prefers unowned
+ *   entries from; omitted means nothing is owned.
  * @returns the validated ring, its size and its hexes in clockwise order.
  * @throws {HexRingDefinitionError} when the generated ring fails validation or
  *   `ringIndex` is not a positive integer.
@@ -1058,6 +1255,7 @@ function weaponGrantsAtRing(ringIndex: number): readonly string[] {
 export function generateSeededRing(
   seed: number,
   ringIndex: number,
+  owned?: GrantOwnership,
 ): GeneratedRing {
   const size = ringSize(ringIndex);
   if (size === 0) {
@@ -1065,6 +1263,16 @@ export function generateSeededRing(
     // `invalid-ring-index` HexRingDefinitionError rather than guessing.
     return generateRing(ringIndex, []);
   }
+
+  // The ownership snapshot the grant economy reads (AH-0MWLE73WV000Y7RR AC2).
+  // A fleet owning none of the grant vocabulary (a fresh war owns only the
+  // starter hull) takes the pinned unowned-fleet sequence below unchanged.
+  const ownedIds = ownedGrantIds(owned);
+  const cappedIds = cappedGrantIds(owned);
+  const usesOwnedSelection = [...ownedIds].some((id) =>
+    GRANT_SELECTION_POOL_SET.has(id),
+  );
+  const assignedGrants = new Set<string>();
 
   const ringRng = createHangarWarRng(ringContentSeed(seed, ringIndex));
   const weaponIndex = ringRng.nextInt(size);
@@ -1106,7 +1314,8 @@ export function generateSeededRing(
   const bandFloor = Math.min(4, Math.floor(ringIndex / 2));
   const bandSpan = Math.max(1, nonWeaponCap - bandFloor + 1);
 
-  const hexes: HexRingDefinition[] = [];
+  const drafts: HexRingDefinition[] = [];
+  const roleRolls: number[] = [];
   for (let index = 0; index < size; index += 1) {
     const coordinate = coordinates[index];
     const hexRng = createHangarWarRng(
@@ -1122,6 +1331,7 @@ export function generateSeededRing(
       hexRng.nextInt(PERSONALITY_ROLLS.length)
     ];
     const roleRoll = hexRng.nextInt(0x4000_0000);
+    roleRolls[index] = roleRoll;
 
     const isWeapon = index === weaponIndex;
     const isSpecial = index === specialIndex;
@@ -1131,15 +1341,6 @@ export function generateSeededRing(
       : bandFloor + (aggressionRoll % bandSpan);
     if (index === beatableIndex) {
       baseAggression = Math.min(2, nonWeaponCap, aggressionRoll % 3);
-    }
-
-    let grants: string;
-    if (isWeapon) {
-      grants = weaponGrants[roleRoll % weaponGrants.length];
-    } else if (isSpecial) {
-      grants = HULL_GRANT_IDS[roleRoll % HULL_GRANT_IDS.length];
-    } else {
-      grants = GRANT_POOL_IDS[(grantOffset + index) % GRANT_POOL_IDS.length];
     }
 
     const bossPosition = bossOffset + index;
@@ -1184,7 +1385,10 @@ export function generateSeededRing(
       boss,
       strengths: [strength],
       weaknesses: [weakness],
-      grants,
+      // Filled in below once every hex's seed draws are known, so the grant
+      // selection can reserve unowned entries for the weapon/special hexes
+      // first without changing the draw sequence.
+      grants: '',
       weaponHex: isWeapon,
       isSpecialMission: isSpecial,
       baseAggression,
@@ -1192,9 +1396,77 @@ export function generateSeededRing(
       ...(contract !== undefined ? { contract } : {}),
       ...(landmark !== undefined ? { landmark } : {}),
     };
-    hexes.push(hex);
+    drafts.push(hex);
   }
 
+  // Grant assignment pass (no RNG draws). The weapon and special-mission hexes
+  // claim their unowned entries first, then the ordinary hexes share what is
+  // left and cycle level-capable entries once exhausted.
+  const deepRingExhaustsPool = size - 2 > GRANT_POOL_IDS.length;
+  const assigned: string[] = new Array<string>(size).fill('');
+  const grantOrder: number[] = [weaponIndex, specialIndex];
+  for (let index = 0; index < size; index += 1) {
+    if (index !== weaponIndex && index !== specialIndex) grantOrder.push(index);
+  }
+  for (const index of grantOrder) {
+    const roleRoll = roleRolls[index];
+    const isWeapon = index === weaponIndex;
+    const isSpecial = index === specialIndex;
+    let grants: string;
+    if (isWeapon) {
+      grants = usesOwnedSelection
+        ? pickOwnedAwareGrant({
+            candidates: weaponGrants,
+            levelCapable: weaponGrants,
+            defaultIndex: roleRoll % weaponGrants.length,
+            ownedIds,
+            cappedIds,
+            assigned: assignedGrants,
+            repeatOffset: roleRoll + index,
+          })
+        : weaponGrants[roleRoll % weaponGrants.length];
+    } else if (isSpecial) {
+      // A special mission must grant a hull (loudly validated), and hulls have
+      // no level dimension: an exhausted special repeats a hull and the
+      // capture banks the unlevellable-repeat payout.
+      grants = usesOwnedSelection
+        ? pickOwnedAwareGrant({
+            candidates: HULL_GRANT_IDS,
+            levelCapable: [],
+            defaultIndex: roleRoll % HULL_GRANT_IDS.length,
+            ownedIds,
+            cappedIds,
+            assigned: assignedGrants,
+            repeatOffset: roleRoll + index,
+          })
+        : HULL_GRANT_IDS[roleRoll % HULL_GRANT_IDS.length];
+    } else if (usesOwnedSelection || deepRingExhaustsPool) {
+      // Owned-aware selection, or a ring deep enough to need more grants than
+      // the catalogue holds: prefer every unowned catalogue entry once, then
+      // cycle level-capable entries for the repeats.
+      grants = pickOwnedAwareGrant({
+        candidates: GRANT_SELECTION_POOL_IDS,
+        levelCapable: LEVEL_CAPABLE_GRANT_IDS,
+        defaultIndex: (grantOffset + index) % GRANT_SELECTION_POOL_IDS.length,
+        ownedIds,
+        cappedIds,
+        assigned: assignedGrants,
+        repeatOffset: grantOffset + index,
+      });
+    } else {
+      // The pinned unowned-fleet sequence: walk the base pool from the ring's
+      // grant offset (the exact historical formula, no extra RNG draw).
+      grants =
+        GRANT_POOL_IDS[(grantOffset + index) % GRANT_POOL_IDS.length];
+    }
+    assigned[index] = grants;
+    assignedGrants.add(grants);
+  }
+
+  const hexes = drafts.map((hex, index) => ({
+    ...hex,
+    grants: assigned[index],
+  }));
   return generateRing(ringIndex, hexes);
 }
 

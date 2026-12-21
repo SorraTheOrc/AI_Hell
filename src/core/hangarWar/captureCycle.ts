@@ -81,6 +81,7 @@
  */
 
 import {
+  CORE_MINERAL_EQUIVALENT,
   findHangarEntry,
   isPlanEligibleKind,
   ownsEntry,
@@ -91,6 +92,7 @@ import {
   resolveActiveHull,
   resolveActiveLoadout,
 } from './hangarEconomy';
+import { MAX_LEVEL } from '../GameState';
 import {
   FORTRESS_CAPTURE_PASSES,
   createRingState,
@@ -139,6 +141,7 @@ import {
   type HangarEntryKind,
 } from '../../data/hangarCatalogue';
 import { BULLET_COLORS, WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
+import type { PowerUpId } from '../../powerups/types';
 import { resolveGrantAlias } from './grantAliases';
 
 /**
@@ -197,6 +200,28 @@ function cloneHangar(hangar: HangarState): HangarState {
     unlockedHulls: [...hangar.unlockedHulls],
     unlockedWeapons: [...hangar.unlockedWeapons],
     ownedModifiers: [...hangar.ownedModifiers],
+    // The canonical power-up owned set travels with the copy too: a granted
+    // power-up must never alias a caller's array (and an absent set stays
+    // absent until a grant creates it).
+    ...(hangar.unlockedPowerUps !== undefined
+      ? { unlockedPowerUps: [...hangar.unlockedPowerUps] }
+      : {}),
+    // The bought permanent level rows are copied so a repeat grant can raise a
+    // level without touching the caller's rows (AH-0MWLE73WV000Y7RR).
+    ...(hangar.weaponLevels !== undefined
+      ? { weaponLevels: hangar.weaponLevels.map((row) => ({ ...row })) }
+      : {}),
+    ...(hangar.powerUpLevels !== undefined
+      ? { powerUpLevels: hangar.powerUpLevels.map((row) => ({ ...row })) }
+      : {}),
+    ...(hangar.ownedPlans !== undefined
+      ? {
+          ownedPlans: {
+            weapons: [...hangar.ownedPlans.weapons],
+            powerUps: [...hangar.ownedPlans.powerUps],
+          },
+        }
+      : {}),
     // The bought evolution set travels with the copy so a capture can never
     // drop a purchase (AH-0MX4WTJVP009TPT5 AC5).
     ...(hangar.unlockedEvolutions !== undefined
@@ -358,36 +383,160 @@ function ownedListFor(hangar: HangarState, kind: HangarEntryKind): string[] {
 }
 
 /**
+ * The minerals an unlevellable (or capped) grant repeat banks
+ * (AH-0MWLE73WV000Y7RR AC4).
+ *
+ * One explicit authored balance knob — the repo's only mineral-scale reference
+ * ({@link CORE_MINERAL_EQUIVALENT}), matching the win bonus's precedent, so a
+ * repeat is never a silent no-op and the payout is a single decision rather
+ * than a number spread through the resolver.
+ */
+export const GRANT_REPEAT_MINERALS = CORE_MINERAL_EQUIVALENT;
+
+/**
+ * The stored permanent level of `id` in the grant's own kind bucket, read
+ * **raw** (before the store's purchase-ceiling normalisation) so the repeat
+ * rule can climb to the campaign {@link MAX_LEVEL} cap the AC names.
+ */
+function storedRepeatLevel(hangar: HangarState, grant: HexGrant): number {
+  const rows =
+    grant.kind === 'power-up'
+      ? (hangar.powerUpLevels ?? [])
+      : (hangar.weaponLevels ?? []);
+  let level = 0;
+  for (const row of rows) {
+    if (row.id !== grant.entryId) continue;
+    level = Math.max(level, toCount(row.level));
+  }
+  return level;
+}
+
+/**
+ * Writes the effective level of a repeated level-capable grant (the shipped
+ * "first purchase records 2" convention: the base is `1`, so the first repeat
+ * writes `2`). Only called with `level <= MAX_LEVEL`; rows of the grant's own
+ * bucket are preserved and the duplicate row, if any, collapses to the new
+ * level.
+ */
+function writeRepeatLevel(
+  hangar: HangarState,
+  grant: HexGrant,
+  level: number,
+): void {
+  if (grant.kind === 'power-up') {
+    const rows = hangar.powerUpLevels ?? [];
+    const existing = rows.some((row) => row.id === grant.entryId);
+    hangar.powerUpLevels = existing
+      ? rows.map((row) =>
+          row.id === grant.entryId ? { ...row, level } : { ...row },
+        )
+      : [
+          ...rows.map((row) => ({ ...row })),
+          { id: grant.entryId as PowerUpId, level },
+        ];
+    return;
+  }
+  const rows = hangar.weaponLevels ?? [];
+  const existing = rows.some((row) => row.id === grant.entryId);
+  hangar.weaponLevels = existing
+    ? rows.map((row) =>
+        row.id === grant.entryId ? { ...row, level } : { ...row },
+      )
+    : [
+        ...rows.map((row) => ({ ...row })),
+        { id: grant.entryId as WeaponId, level },
+      ];
+}
+
+/**
+ * Banks one unlevellable (or capped) grant repeat's mineral payout through the
+ * shipped {@link bankSalvage} rule, mutating the freshly cloned hangar.
+ * The replay guard is the capture seam's stored `held` / `grantedWeapon`
+ * marker, so a replayed capture adds nothing.
+ */
+function bankGrantRepeatPayout(hangar: HangarState): void {
+  const banked = bankSalvage(bankedSalvageFromHangar(hangar), {
+    runId: `hex-grant-repeat:${hangar.bankedMinerals}`,
+    checkpointId: 'hex-grant-repeat',
+    minerals: GRANT_REPEAT_MINERALS,
+    cores: 0,
+  });
+  hangar.bankedMinerals = banked.minerals;
+  hangar.bankedCores = banked.cores;
+}
+
+/**
  * Records a grant in the fleet's hangar (Rule 2's "the entry now exists").
  *
- * Idempotent: an entry the fleet already owns is not duplicated. The input is
- * never mutated.
- *
- * A granted **weapon** (or level-bearing power-up) also grants its **plan**
- * (parent AH-0MX6S3ZQ1009CRMS A7): the captured kind stays owned and deployable
+ * **First grant vs repeat (AH-0MWLE73WV000Y7RR).** An entry the fleet does not
+ * own yet is added to its owned set (never duplicated) — and a granted
+ * **weapon** (or level-bearing power-up) also grants its **plan** (parent
+ * AH-0MX6S3ZQ1009CRMS A7): the captured kind stays owned and deployable
  * immediately, and the plan outlives the build a sortie later spends. Hulls and
  * modifiers keep their shipped grant semantics unchanged (A6).
  *
+ * A **repeat** — the entry is already owned, or a permanent level row already
+ * exists — always resolves to a real effect:
+ *
+ * - a **level-capable** entry (weapon or level-bearing power-up) below the
+ *   campaign {@link MAX_LEVEL} cap writes the next effective level row (the
+ *   shipped "first purchase records 2" convention: base `1` → first repeat `2`);
+ * - an **unlevellable** entry (hull or modifier) — and a level-capable entry
+ *   already at the cap — banks the mineral payout through the shipped
+ *   {@link bankSalvage} rule instead of granting nothing.
+ *
+ * The input is never mutated. Replay protection is the capture seam's stored
+ * `held` / `grantedWeapon` marker, not this function (a direct double call is
+ * two genuine repeats).
+ *
  * @param hangar — the persistent hangar (read only).
- * @param grant — the resolved grant to record.
- * @returns a fresh hangar holding the entry.
+ * @param grant — the resolved grant to apply.
+ * @returns a fresh hangar holding the entry or its repeat effect.
  */
 export function withGrantedEntry(
   hangar: HangarState,
   grant: HexGrant,
 ): HangarState {
   const next = cloneHangar(hangar);
+  // The canonical power-up owned set is optional on a legacy save; a power-up
+  // grant must create it before `ownedListFor` can push into it.
+  if (grant.kind === 'power-up' && next.unlockedPowerUps === undefined) {
+    next.unlockedPowerUps = [];
+  }
   const owned = ownedListFor(next, grant.kind);
+  const isLevelCapable = grant.kind === 'weapon' || grant.kind === 'power-up';
+  const storedLevel = storedRepeatLevel(next, grant);
+  const alreadyOwned = owned.includes(grant.entryId) || storedLevel > 0;
+
+  if (!alreadyOwned) {
+    if (!owned.includes(grant.entryId)) owned.push(grant.entryId);
+    // A weapon/power-up grant yields the plan plus one build (A7). Only
+    // plan-eligible kinds are recorded, so a hull/modifier grant keeps its
+    // shipped semantics (A6).
+    if (isPlanEligibleKind(grant.entryId)) {
+      const kind = grant.kind === 'power-up' ? 'powerUps' : 'weapons';
+      const plans = next.ownedPlans ?? { weapons: [], powerUps: [] };
+      if (!plans[kind].includes(grant.entryId)) plans[kind].push(grant.entryId);
+      next.ownedPlans = plans;
+    }
+    return next;
+  }
+
+  // A repeat: the entry (and its plan) stay owned once each, and the reward is
+  // a real effect — a level raise while below the cap, otherwise a payout.
   if (!owned.includes(grant.entryId)) owned.push(grant.entryId);
-  // A weapon/power-up grant yields the plan plus one build (A7). Only
-  // plan-eligible kinds are recorded, so a hull/modifier grant keeps its
-  // shipped semantics (A6).
   if (isPlanEligibleKind(grant.entryId)) {
     const kind = grant.kind === 'power-up' ? 'powerUps' : 'weapons';
     const plans = next.ownedPlans ?? { weapons: [], powerUps: [] };
     if (!plans[kind].includes(grant.entryId)) plans[kind].push(grant.entryId);
     next.ownedPlans = plans;
   }
+  if (isLevelCapable && storedLevel < MAX_LEVEL) {
+    const current = Math.max(1, storedLevel);
+    writeRepeatLevel(next, grant, Math.min(MAX_LEVEL, current + 1));
+    return next;
+  }
+  bankGrantRepeatPayout(next);
   return next;
 }
 
@@ -1149,7 +1298,11 @@ export function resolveHexCapture(
   // A special mission pays its hull through the same grant path as any other
   // hex; the reward record only makes that payment legible to the caller.
   const specialReward = specialMissionRewardFor(definition);
-  if (grant !== null) {
+  // A replay of an already-held (or already-granted) hex must not apply the
+  // grant again: with the level-scaling repeat rule (AH-0MWLE73WV000Y7RR) a
+  // second application would raise a level or bank a payout twice. The stored
+  // `held` / `grantedWeapon` markers are the replay guard.
+  if (grant !== null && !wasHeld && hex.grantedWeapon === null) {
     next.hangar = withGrantedEntry(next.hangar, grant);
     hex.grantedWeapon = grant.grantId;
   }
