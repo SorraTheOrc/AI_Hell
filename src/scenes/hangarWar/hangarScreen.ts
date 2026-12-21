@@ -198,7 +198,10 @@ import {
 } from './hangarDeployment';
 import { FocusManager } from '../../utils/focusManager';
 import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
-import type { HexRingDefinition } from '../../core/hangarWar/hexRing';
+import {
+  ringDefinitionsFor,
+  type HexRingDefinition,
+} from '../../core/hangarWar/hexRing';
 import {
   resolveBossMatchup,
   type BossMatchup,
@@ -2551,7 +2554,20 @@ export function buildHangarScreenModel(
   const deployRow = buildHangarDeployRow(payload, catalogue, {
     targetHexId: options.targetHexId ?? null,
   });
-  const definitions = options.definitions ?? HEX_RING_DEFINITIONS;
+  // The authored table stays the default override for the rings it covers;
+  // a ring beyond it is generated from the payload seed (AH-0MWLE7628003D0V5)
+  // so the deploy row keeps its boss intel and matchup tags all the way out.
+  const ringIndex =
+    typeof payload.ring.ringIndex === 'number' &&
+    Number.isFinite(payload.ring.ringIndex) &&
+    payload.ring.ringIndex >= 1
+      ? Math.trunc(payload.ring.ringIndex)
+      : 1;
+  const definitions =
+    options.definitions ??
+    (HEX_RING_DEFINITIONS.some((entry) => entry.ringIndex === ringIndex)
+      ? HEX_RING_DEFINITIONS
+      : ringDefinitionsFor(payload.seed, ringIndex));
   const target = deployRow.hexId === null
     ? null
     : definitions.find((entry) => entry.id === deployRow.hexId) ?? null;

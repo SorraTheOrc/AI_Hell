@@ -198,8 +198,8 @@ describe('aggression scenarios', () => {
     expect(scenario.ring.hexes).toHaveLength(ringIndex * 6);
   });
 
-  it('derives ring 1 and ring 2 from the seed-aware definitions source', () => {
-    for (const ringIndex of [1, 2]) {
+  it('derives rings 1 to 4 from the seed-aware definitions source', () => {
+    for (const ringIndex of [1, 2, 3, 4]) {
       const scenario = aggressionScenario(ringIndex);
       const generated = ringDefinitionsFor(FIXTURE_SEED, ringIndex);
       const expected = new Map(

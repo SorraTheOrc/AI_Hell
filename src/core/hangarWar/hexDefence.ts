@@ -310,6 +310,7 @@ import {
   areNeighbours,
   findRingDefinition,
   ringDefinitionsFor,
+  ringDepth,
   ringSize,
   type AxialCoordinate,
 } from './hexRing';
@@ -902,12 +903,17 @@ export function frontierClockFor(payload: HangarWarPayload): FrontierClock {
 /**
  * The ring's base aggression mass.
  *
- * With a war seed the ring's **generated** `baseAggression` total — the
+ * With a war seed the mass is the **generated** `baseAggression` total — the
  * seed-aware definitions source ({@link ringDefinitionsFor},
- * AH-0MWLE74ZV002QDS5) is the single content source, so the mass is the
- * starting shape the clock redistributes on top of. Without a seed, or when
- * the ring's hex count does not match the generated ring (a partial or
- * synthetic ring), it falls back to the ring's current total.
+ * AH-0MWLE74ZV002QDS5 / AH-0MWLE7628003D0V5) is the single content source the
+ * ring was materialised from, so the mass is the starting shape the clock
+ * redistributes on top of, for any ring index.
+ *
+ * A stored ring carries the hexes of every ring the player rushed past (a
+ * ring-4 payload stores rings 1–4), so each ring present is read from the same
+ * generated source and the masses summed. Without a seed, or when the stored
+ * hexes do not describe complete generated rings (a partial or synthetic
+ * ring), it falls back to the ring's current total.
  *
  * @param ring — the ring to measure.
  * @param seed — the war's payload seed (optional; without it the current
@@ -918,18 +924,37 @@ export function authoredRingBaseMass(
   ring: HexRingState,
   seed?: number,
 ): number {
-  const count = ring.hexes.length;
-  const definitions =
+  if (
     typeof seed === 'number' &&
     Number.isFinite(seed) &&
-    ringSize(ring.ringIndex) > 0
-      ? ringDefinitionsFor(seed, ring.ringIndex)
-      : null;
-  if (definitions !== null && count > 0 && definitions.length === count) {
-    return definitions.reduce(
-      (sum, definition) => sum + toCount(definition.baseAggression),
-      0,
-    );
+    ringSize(ring.ringIndex) > 0 &&
+    ring.hexes.length > 0
+  ) {
+    // Group the stored hexes by the ring they belong to (their geometry depth)
+    // and require each one to match its generated ring exactly.
+    const countsByRing = new Map<number, number>();
+    for (const hex of ring.hexes) {
+      const depth = ringDepth(hex.q, hex.r);
+      if (depth < 1) continue;
+      countsByRing.set(depth, (countsByRing.get(depth) ?? 0) + 1);
+    }
+    let stored = 0;
+    for (const count of countsByRing.values()) stored += count;
+    if (stored === ring.hexes.length) {
+      let baseMass = 0;
+      let matches = true;
+      for (const [depth, count] of countsByRing) {
+        const definitions = ringDefinitionsFor(seed, depth);
+        if (definitions.length !== count) {
+          matches = false;
+          break;
+        }
+        for (const definition of definitions) {
+          baseMass += toCount(definition.baseAggression);
+        }
+      }
+      if (matches) return baseMass;
+    }
   }
   return ring.hexes.reduce(
     (sum, hex) => sum + toCount(hex.aggression),

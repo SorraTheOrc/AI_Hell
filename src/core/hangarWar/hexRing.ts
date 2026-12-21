@@ -1510,24 +1510,44 @@ export function generateRing(
 
 /**
  * Builds the initial persisted {@link HexRingState} for a ring: every hex
- * unheld, at its authored base aggression, with no defender and no boss
- * defeated yet.
+ * unheld, at its base aggression, with no defender and no boss defeated yet.
  *
- * A brand-new war's ring is therefore generated from the same definitions the
- * map and resolver read, so stored state and intel can never disagree.
+ * The ring's content is resolved per ring (AH-0MWLE7628003D0V5): explicit
+ * `definitions` that cover `ringIndex` are used and validated (the authored
+ * override), otherwise the ring is **generated from `seed`** for any positive
+ * ring index, so progression has no authored ceiling. A ring index that is not
+ * a positive integer (non-positive, fractional, NaN) degrades to an empty ring
+ * state rather than throwing mid-render.
+ *
+ * A brand-new war's ring is therefore generated from the same source the map
+ * and resolver read, so stored state and intel can never disagree.
  *
  * @param ringIndex — the ring to start (1 = the first ring).
- * @param definitions — the authored definitions for the ring.
+ * @param definitions — explicit definitions; used only when they cover
+ *   `ringIndex` (the default empty list generates from `seed`).
+ * @param seed — the war payload seed for the generated path.
  * @returns a fresh ring state (safe for the caller to mutate).
- * @throws {HexRingDefinitionError} when the definitions do not describe the
- *   ring exactly.
+ * @throws {HexRingDefinitionError} when explicit `definitions` claim the ring
+ *   but do not describe it exactly.
  */
 export function createRingState(
   ringIndex: number,
-  definitions: readonly HexRingDefinition[],
+  definitions: readonly HexRingDefinition[] = [],
+  seed?: number,
 ): HexRingState {
-  const ring = generateRing(ringIndex, definitions);
-  const hexes: HexState[] = ring.hexes.map((hex) => ({
+  // A non-positive or corrupt index degrades safely: the map renders the
+  // hangar alone rather than throwing mid-frame.
+  if (ringSize(ringIndex) === 0) return { ringIndex: 1, hexes: [] };
+  const covered =
+    Array.isArray(definitions) &&
+    definitions.some((definition) => definition?.ringIndex === ringIndex);
+  const hexes = covered
+    ? generateRing(ringIndex, definitions).hexes
+    : typeof seed === 'number' && Number.isFinite(seed)
+      ? ringDefinitionsFor(seed, ringIndex)
+      : [];
+  if (hexes.length === 0) return { ringIndex, hexes: [] };
+  const states: HexState[] = hexes.map((hex) => ({
     id: hex.id,
     q: hex.q,
     r: hex.r,
@@ -1537,7 +1557,7 @@ export function createRingState(
     bossDefeated: false,
     grantedWeapon: null,
   }));
-  return { ringIndex, hexes };
+  return { ringIndex, hexes: states };
 }
 
 /**
@@ -1566,6 +1586,42 @@ export function ringDefinitionsFor(
   ringIndex: number,
 ): readonly HexRingDefinition[] {
   return generateSeededRing(seed, ringIndex).hexes;
+}
+
+/**
+ * The definitions of `ringIndex` for a war (AH-0MWLE7628003D0V5): explicit
+ * `definitions` that cover the ring win (the authored override, taken as
+ * given), otherwise the ring is **generated from `seed`** — so an authored
+ * table never caps the frontier, and a ring it does not describe is generated
+ * on demand.
+ *
+ * This is the single per-ring resolution the progression seams use
+ * (`materialiseRing`, `openNextRing`, `resolveHexCapture` and the map read
+ * model), so a generated ring and its materialised state can never disagree.
+ *
+ * Total: a ring index that is not a ring (or a non-finite seed with no
+ * covering definitions) resolves to `[]` rather than throwing.
+ *
+ * @param seed — the war payload seed (any finite number).
+ * @param ringIndex — the ring to resolve (1 = the first ring).
+ * @param definitions — optional explicit definitions override.
+ * @returns the ring's definitions (the override's rows for the ring, or the
+ *   generated ring in clockwise geometry order).
+ */
+export function resolveRingDefinitions(
+  seed: number,
+  ringIndex: number,
+  definitions?: readonly HexRingDefinition[],
+): readonly HexRingDefinition[] {
+  if (ringSize(ringIndex) === 0) return [];
+  if (Array.isArray(definitions)) {
+    const covered = definitions.filter(
+      (definition) => definition?.ringIndex === ringIndex,
+    );
+    if (covered.length > 0) return covered;
+  }
+  if (typeof seed !== 'number' || !Number.isFinite(seed)) return [];
+  return ringDefinitionsFor(seed, ringIndex);
 }
 
 /**

@@ -36,11 +36,21 @@ import {
 import { DEFAULT_CONFIG } from '../core/config';
 import { seedConfigStore } from '../core/configStore';
 import {
+  createDefaultPayload,
   loadHangarWarPayload,
   saveHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
-import { createRingState } from '../core/hangarWar/hexRing';
-import { pickAttractHex } from '../core/hangarWar/hexIntel';
+import {
+  materialiseRing,
+  resolveHexCapture,
+} from '../core/hangarWar/captureCycle';
+import { authoredRingBaseMass } from '../core/hangarWar/hexDefence';
+import {
+  createRingState,
+  ringDefinitionsFor,
+} from '../core/hangarWar/hexRing';
+import { buildHexMapModel, pickAttractHex } from '../core/hangarWar/hexIntel';
+import { runSalvageFromRun } from '../core/hangarWar/salvageBanking';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
 import { HANGAR_WAR_TRAVERSAL_DWELL_MS } from '../ai/hangarWarTraversal';
@@ -365,5 +375,137 @@ const MINERAL_CHOICE_SCENE_KEY = 'MineralChoiceScene';
     // one-line change rather than a hunt through the screens.
     expect(HANGAR_WAR_TRAVERSAL_DWELL_MS).toBeGreaterThan(0);
     expect(DWELL_MS).toBeLessThanOrEqual(HANGAR_WAR_TRAVERSAL_DWELL_MS);
+  });
+});
+
+
+/**
+ * On-demand materialisation integration (AH-0MWLE7628003D0V5).
+ *
+ * The authored table stops at ring 2; the frontier must not. This walks a
+ * fresh war from ring 1 to ring 4 through the shipped capture cycle (no
+ * authored ring definitions injected anywhere), then proves the generated
+ * ring-4 hexes are displayable, tagged with generated intel and capturable.
+ */
+describe('on-demand ring materialisation — ring 4 reachable end to end (AH-0MWLE7628003D0V5)', () => {
+  const SEED = 0x5eed_1234;
+
+  function capstoneOf(ringIndex: number) {
+    const definition = ringDefinitionsFor(SEED, ringIndex).find(
+      (entry) => entry.weaponHex === true,
+    );
+    if (!definition) throw new Error(`ring ${ringIndex} has no capstone`);
+    return definition;
+  }
+
+  it('rushes ring 1 → 2 → 3 → 4, then displays, tags and captures a ring-4 hex', () => {
+    // A fresh war is materialised from its seed — the authored table is not
+    // injected anywhere in this flow.
+    let payload = materialiseRing(createDefaultPayload(SEED));
+    expect(payload.ring.ringIndex).toBe(1);
+    expect(payload.ring.hexes).toHaveLength(6);
+
+    // Rush each ring: capturing only its weapon hex opens the next ring.
+    for (let ringIndex = 1; ringIndex <= 3; ringIndex += 1) {
+      const capstone = capstoneOf(ringIndex);
+      const result = resolveHexCapture(payload, {
+        hexId: capstone.id,
+        defenderHullId: 'hull-1',
+        salvage: runSalvageFromRun({
+          runId: `rush-ring-${ringIndex}`,
+          checkpointId: 'boss-victory',
+          minerals: 0,
+          cores: 0,
+        }),
+      });
+
+      expect(result.ok, `ring ${ringIndex} rush`).toBe(true);
+      expect(result.grant, `ring ${ringIndex} generated grant`).not.toBeNull();
+      expect(result.ringAdvanced, `ring ${ringIndex} advance`).toBe(true);
+      expect(result.ringIndex).toBe(ringIndex + 1);
+      payload = result.payload;
+    }
+
+    expect(payload.ring.ringIndex).toBe(4);
+    const definitions = ringDefinitionsFor(SEED, 4);
+    expect(
+      payload.ring.hexes.filter((state) => state.id.startsWith('hex-r4-')),
+    ).toHaveLength(24);
+
+    // The ring-4 map is displayable and tagged with the generated intel.
+    const model = buildHexMapModel(payload);
+    expect(model.ringIndex).toBe(4);
+    const ringFour = model.hexes.filter((hex) => hex.ringIndex === 4);
+    expect(ringFour.map((hex) => hex.id)).toEqual(
+      definitions.map((definition) => definition.id),
+    );
+    for (const intel of ringFour) {
+      const definition = definitions.find((entry) => entry.id === intel.id)!;
+      expect(intel.boss).toBe(definition.boss);
+      expect(intel.grants).toBe(definition.grants);
+      expect(intel.strengths).toEqual(definition.strengths);
+      expect(intel.weaknesses).toEqual(definition.weaknesses);
+      expect(intel.weaponHex).toBe(definition.weaponHex);
+      expect(intel.isSpecialMission).toBe(definition.isSpecialMission === true);
+    }
+    // The ring's generated special-mission offer is published on the model.
+    expect(model.specialOffer).not.toBeNull();
+    expect(definitions.some((entry) => entry.id === model.specialOffer?.hexId)).toBe(
+      true,
+    );
+
+    // At least one ring-4 hex is reachable (displayed) past the rushed front,
+    // and it is capturable through the shipped capture cycle.
+    const displayed = ringFour.filter((hex) => hex.displayed);
+    expect(displayed.length).toBeGreaterThan(0);
+    const target = displayed.find((hex) => {
+      const definition = definitions.find((entry) => entry.id === hex.id);
+      return definition !== undefined && definition.landmark !== 'fortress';
+    })!;
+    expect(target).toBeDefined();
+    const targetDefinition = definitions.find((entry) => entry.id === target.id)!;
+    const capture = resolveHexCapture(payload, {
+      hexId: target.id,
+      defenderHullId: 'hull-1',
+      salvage: runSalvageFromRun({
+        runId: 'ring-4-capture',
+        checkpointId: 'boss-victory',
+        minerals: 20,
+        cores: 1,
+      }),
+    });
+
+    expect(capture.ok).toBe(true);
+    expect(capture.payload.ring.ringIndex).toBe(4);
+    const captured = capture.payload.ring.hexes.find(
+      (state) => state.id === target.id,
+    )!;
+    expect(captured.held).toBe(true);
+    if (targetDefinition.landmark === 'cache') {
+      expect(capture.cachePayout).not.toBeNull();
+    } else {
+      expect(capture.grant).not.toBeNull();
+      expect(capture.grant?.grantId).toBe(targetDefinition.grants);
+      expect(captured.grantedWeapon).toBe(targetDefinition.grants);
+    }
+
+    // The captured payload renders the held ring-4 hex on the same map, and
+    // the ring's base mass is the generated ring's base mass.
+    const after = buildHexMapModel(capture.payload);
+    expect(after.hexes.find((hex) => hex.id === target.id)?.held).toBe(true);
+    // The rushed-past rings are carried in the payload, so the seed-derived
+    // base mass is the generated base masses of rings 1–4 together.
+    const carriedRingsMass = [1, 2, 3, 4].reduce(
+      (total, ring) =>
+        total +
+        ringDefinitionsFor(SEED, ring).reduce(
+          (sum, entry) => sum + entry.baseAggression,
+          0,
+        ),
+      0,
+    );
+    expect(authoredRingBaseMass(payload.ring, payload.seed)).toBe(
+      carriedRingsMass,
+    );
   });
 });

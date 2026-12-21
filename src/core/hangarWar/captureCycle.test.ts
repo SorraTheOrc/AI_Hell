@@ -26,7 +26,7 @@ import {
   saveHangarWarPayload,
 } from './hangarWarStore';
 import { createInMemoryHangarWarStorage } from './storage';
-import { createRingState } from './hexRing';
+import { createRingState, ringDefinitionsFor } from './hexRing';
 import {
   DEFAULT_FRONTIER_TUNING,
   createFrontierClock,
@@ -573,11 +573,11 @@ describe('ring securing', () => {
     expect(openNextRing(allHeld, withoutCapstone).opened).toBe(true);
   });
 
-  it('does not advance to a ring that has no authored definitions', () => {
+  it('generates a successor beyond the authored table instead of staying secured', () => {
     const payload = ringPayload();
     holdAllBut(payload, 'hex-r1-6');
-    // Strong stored defenders so the ring-end assault is repelled and the
-    // test still isolates the unauthored-successor rule.
+    // Strong stored defenders so the ring-end hangar assault is repelled and
+    // the test still isolates the successor-generation rule.
     for (const state of payload.ring.hexes) {
       if (state.defender) state.defender = { ...state.defender, defenceRating: 20 };
     }
@@ -586,14 +586,114 @@ describe('ring securing', () => {
       hexId: 'hex-r1-6',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(),
-      // Only ring 1 is authored here, so ring 2 cannot be generated.
+      // Only ring 1 is authored here: ring 2 must be generated from the seed.
       definitions: HEX_RING_DEFINITIONS.filter((entry) => entry.ringIndex === 1),
     });
 
     expect(result.assault?.outcome).toBe('repelled');
     expect(result.ringSecured).toBe(true);
-    expect(result.ringAdvanced).toBe(false);
-    expect(result.payload.ring.ringIndex).toBe(1);
+    expect(result.ringAdvanced).toBe(true);
+    expect(result.ringIndex).toBe(2);
+    const ringTwoIds = ringDefinitionsFor(payload.seed, 2).map((entry) => entry.id);
+    expect(
+      result.payload.ring.hexes
+        .filter((state) => state.id.startsWith('hex-r2-'))
+        .map((state) => state.id),
+    ).toEqual(ringTwoIds);
+  });
+
+  it('carries rushed-past hexes (held state, defender, aggression) onto a generated ring', () => {
+    const seed = 4242;
+    const base = createDefaultPayload(seed);
+    const ring3 = createRingState(3, [], seed);
+    expect(ring3.hexes).toHaveLength(18);
+    const capstoneId =
+      ringDefinitionsFor(seed, 3).find((entry) => entry.weaponHex)?.id ??
+      ring3.hexes[17].id;
+    // A rushed-past ring keeps its unheld hexes with whatever the tick left.
+    const carried = ring3.hexes.find((state) => state.id !== capstoneId)!;
+    carried.aggression = 7;
+    carried.defender = {
+      hullId: 'hull-2',
+      defenceRating: 9,
+      bankedMinerals: 3,
+    };
+    const payload: HangarWarPayload = { ...base, ring: ring3 };
+
+    const result = resolveHexCapture(payload, {
+      hexId: capstoneId,
+      defenderHullId: 'hull-1',
+      salvage: victorySalvage(0, 0),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.ringSecured).toBe(false);
+    expect(result.ringAdvanced).toBe(true);
+    expect(result.ringIndex).toBe(4);
+    const carriedAfter = result.payload.ring.hexes.find(
+      (state) => state.id === carried.id,
+    )!;
+    expect(carriedAfter.aggression).toBe(7);
+    expect(carriedAfter.defender).toEqual(carried.defender);
+    expect(carriedAfter.held).toBe(false);
+    // The generated ring 4 hexes are appended after the carried ring-3 ones.
+    const ringFourIds = ringDefinitionsFor(seed, 4).map((entry) => entry.id);
+    expect(
+      result.payload.ring.hexes
+        .filter((state) => state.id.startsWith('hex-r4-'))
+        .map((state) => state.id),
+    ).toEqual(ringFourIds);
+    expect(result.payload.ring.hexes).toHaveLength(18 + 24);
+  });
+
+  it('opens every ring from 1 upward, through ring 10 and beyond', () => {
+    const seed = 1337;
+    const base = createDefaultPayload(seed);
+    for (let ringIndex = 1; ringIndex <= 10; ringIndex += 1) {
+      const state = createRingState(ringIndex, [], seed);
+      const payload: HangarWarPayload = {
+        ...base,
+        ring: {
+          ringIndex,
+          hexes: state.hexes.map((hex) => ({ ...hex, held: true })),
+        },
+      };
+
+      const result = openNextRing(payload);
+
+      expect(result.opened, `ring ${ringIndex}`).toBe(true);
+      expect(result.ringIndex, `ring ${ringIndex}`).toBe(ringIndex + 1);
+      const nextIds = ringDefinitionsFor(seed, ringIndex + 1).map(
+        (entry) => entry.id,
+      );
+      const added = result.payload.ring.hexes.filter((state) =>
+        state.id.startsWith(`hex-r${ringIndex + 1}-`),
+      );
+      expect(added.map((state) => state.id), `ring ${ringIndex}`).toEqual(nextIds);
+      expect(result.payload.ring.hexes).toHaveLength(
+        ringIndex * 6 + (ringIndex + 1) * 6,
+      );
+    }
+  });
+
+  it('degrades safely on a corrupt ring index instead of throwing mid-render', () => {
+    const base = createDefaultPayload(9);
+    const corrupt: HangarWarPayload = {
+      ...base,
+      ring: { ringIndex: Number.NaN, hexes: [] },
+    };
+    // A corrupt stored ring index recovers to ring 1 rather than throwing.
+    expect(() => materialiseRing(corrupt)).not.toThrow();
+    const recovered = materialiseRing(corrupt);
+    expect(recovered.ring.ringIndex).toBe(1);
+    expect(recovered.ring.hexes).toHaveLength(6);
+    // An empty ring with a non-positive index stays unopened and never throws.
+    expect(() =>
+      openNextRing({ ...corrupt, ring: { ringIndex: -3, hexes: [] } }),
+    ).not.toThrow();
+    expect(
+      openNextRing({ ...corrupt, ring: { ringIndex: -3, hexes: [] } }).opened,
+    ).toBe(false);
   });
 
   it('does not secure a ring with an unheld hex, and an empty ring is not secured', () => {
@@ -755,25 +855,74 @@ describe('the capture spends exactly the flown ship (AH-0MWL5PAP2001XYYF)', () =
 });
 
 describe('materialiseRing', () => {
-  it('generates a fresh war’s empty ring from the authored data', () => {
+  it('generates a fresh war’s empty ring from the payload seed', () => {
     const fresh = createDefaultPayload(7);
     expect(fresh.ring.hexes).toHaveLength(0);
+
+    const materialised = materialiseRing(fresh);
+
+    expect(materialised.ring.ringIndex).toBe(1);
+    expect(
+      materialised.ring.hexes.map((hex) => ({
+        id: hex.id,
+        q: hex.q,
+        r: hex.r,
+        aggression: hex.aggression,
+      })),
+    ).toEqual(
+      ringDefinitionsFor(fresh.seed, 1).map((definition) => ({
+        id: definition.id,
+        q: definition.q,
+        r: definition.r,
+        aggression: definition.baseAggression,
+      })),
+    );
+    // The caller's payload is untouched.
+    expect(fresh.ring.hexes).toHaveLength(0);
+  });
+
+  it('generates a fresh war’s empty ring from the authored data when it covers the ring', () => {
+    const fresh = createDefaultPayload(7);
 
     const materialised = materialiseRing(fresh, HEX_RING_DEFINITIONS);
 
     expect(materialised.ring.hexes).toHaveLength(6);
     expect(materialised.ring.ringIndex).toBe(1);
-    // The caller's payload is untouched.
-    expect(fresh.ring.hexes).toHaveLength(0);
   });
 
-  it('never pads or discards a partial ring', () => {
+  it('materialises a ring beyond the authored table from the seed', () => {
+    const fresh = createDefaultPayload(7);
+    const ringThree: HangarWarPayload = {
+      ...fresh,
+      ring: { ringIndex: 3, hexes: [] },
+    };
+
+    const materialised = materialiseRing(ringThree, HEX_RING_DEFINITIONS);
+
+    expect(materialised.ring.ringIndex).toBe(3);
+    expect(materialised.ring.hexes.map((hex) => hex.id)).toEqual(
+      ringDefinitionsFor(fresh.seed, 3).map((definition) => definition.id),
+    );
+  });
+
+  it('never pads, discards or re-rolls a stored ring', () => {
     const payload = ringPayload();
     payload.ring.hexes = payload.ring.hexes.slice(0, 2);
+    const stored = JSON.parse(JSON.stringify(payload.ring)) as HangarWarPayload['ring'];
 
-    const materialised = materialiseRing(payload, HEX_RING_DEFINITIONS);
+    const partial = materialiseRing(payload, HEX_RING_DEFINITIONS);
+    const full = materialiseRing(
+      ringPayload(),
+      // A different seed's definitions must never re-roll a stored ring.
+      ringDefinitionsFor(999, 1),
+    );
 
-    expect(materialised.ring.hexes).toHaveLength(2);
+    expect(partial.ring.hexes).toHaveLength(2);
+    expect(full.ring.hexes).toEqual(
+      (JSON.parse(JSON.stringify(ringPayload().ring)) as HangarWarPayload['ring'])
+        .hexes,
+    );
+    expect(JSON.parse(JSON.stringify(payload.ring))).toEqual(stored);
   });
 });
 

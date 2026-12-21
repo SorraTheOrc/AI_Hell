@@ -3861,8 +3861,9 @@ fresh war stores an **empty ring** and only the hex map used to materialise it,
 so a hangar `▶ DEPLOY` on the first battle (and the first battle after `⟲
 RESTART WAR`) targeted no hex: the win skipped the capture cycle, banked
 nothing, yet the map still claimed `WIN BONUS BANKED: +N MINERALS`. The hangar
-now **materialises the authored ring on load** — the same rule the map applies —
-and persists it through `saveHangarWarPayload()`, respecting the demo and
+now **materialises its ring on load** — generated from the payload seed for any
+ring index (authored definitions override the rings they cover), the same rule
+the map applies — and persists it through `saveHangarWarPayload()`, respecting the demo and
 in-memory guards, so the first deployment names a real hex and pays its salvage
 and bonus through the normal capture cycle; `⟲ RESTART WAR` materialises the new
 war's ring the same way. A ring that cannot be materialised still pays: a
@@ -4038,7 +4039,10 @@ test fails if the two drift).
 - **Ring 1** is **6 hexes** at base aggression `1`–`6`.
 - **Ring 2** is **12 hexes** at base aggression `2`–`8`, generated from the same
 definitions — so ring 2 is playable in this build (producer decision 2026-10-30,
-Q3 = a), and later rings need only authored data.
+Q3 = a). Rings beyond the authored table are **generated on demand from the war
+seed** for any ring index (AH-0MWLE7628003D0V5): opening ring 3, ring 4 and
+beyond never waits for authored data — the authored table is an override for
+the rings it covers, not a progression ceiling.
 - **Exactly one hex per ring is the weapon hex**, it grants the ring's new
 weapon, and it is strictly the ring's **hardest** hex (ring 1: `hex-r1-6`,
 aggression `6`, `maw-of-ashes` granting the Wave Laser; ring 2: `hex-r2-12`,
@@ -4048,9 +4052,11 @@ which is what makes the rush/grind choice real.
 Authored data is validated loudly rather than repaired: a missing hex, a
 coordinate on the wrong ring, a duplicate coordinate or id, zero or two weapon
 hexes, or a weapon hex that is not the ring's hardest each fail
-`validateRingDefinitions` and throw `HexRingDefinitionError` when the ring is
-generated. A fresh war materialises its ring from the definitions; a stored
-**partial ring is never padded or discarded**.
+`validateRingDefinitions` and throw `HexRingDefinitionError` when explicit
+definitions claim a ring but do not describe it. A fresh war materialises its
+empty ring from the payload seed (using authored definitions when they cover
+the ring); a stored ring is never re-rolled, padded or discarded: **any stored
+hex keeps the whole ring as-is**.
 
 #### The capture cycle
 
@@ -4342,7 +4348,7 @@ margin               = defenderSum − attackStrength
   counted twice.
 - **A repel wins the ring.** `margin ≥ 0` — including a **tie**, because a tie
   holds the line — means the hangar stood, the ring is **won**, and the next
-  ring opens exactly as it does today (ring 2 is playable).
+  ring opens (generated on demand from the seed for any ring index).
 - **A fall is the campaign loss.** `margin < 0` means the **hangar falls**: the
   **full campaign reset** wipes both progression axes together — the hangar
   (hulls, weapons, modifiers, banked salvage and cores) and the ring hexes —

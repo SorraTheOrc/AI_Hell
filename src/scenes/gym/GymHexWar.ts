@@ -191,7 +191,10 @@ import {
   specialMissionOfferFor,
   type SpecialMissionOffer,
 } from '../../core/hangarWar/specialMission';
-import type { HexRingDefinition } from '../../core/hangarWar/hexRing';
+import {
+  ringDefinitionsFor,
+  type HexRingDefinition,
+} from '../../core/hangarWar/hexRing';
 import { hexRingDefinitionsFor } from '../../data/hexRingDefinitions';
 import {
   addBackToIndexButton,
@@ -561,8 +564,15 @@ export class GymHexWar extends Phaser.Scene {
       : createSampleHexWarPayload(seed ?? GYM_HEX_WAR_DEFAULT_SEED, ringIndex);
     this.clock = createFakeFrontierClock(this.payload.seed);
     this.assault = cloneAssault(data?.assault ?? null);
+    // The authored table is the override for the rings it covers; a ring
+    // beyond it is generated from the payload seed (AH-0MWLE7628003D0V5),
+    // matching the game's unlimited frontier (gym↔game parity).
+    const authoredDefinitions = hexRingDefinitionsFor(this.payload.ring.ringIndex);
     this.definitions =
-      data?.definitions ?? hexRingDefinitionsFor(this.payload.ring.ringIndex);
+      data?.definitions ??
+      (authoredDefinitions.length > 0
+        ? authoredDefinitions
+        : ringDefinitionsFor(this.payload.seed, this.payload.ring.ringIndex));
     this.lastCapture = null;
     this.playerAttackingHexId =
       typeof data?.playerAttackingHexId === 'string' &&

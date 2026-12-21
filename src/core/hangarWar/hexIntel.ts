@@ -141,6 +141,7 @@ import {
   FORTRESS_CAPTURE_PASSES,
   createRingState,
   ringDepth,
+  resolveRingDefinitions,
   ringDefinitionsFor,
   type AxialCoordinate,
   type HexLandmarkId,
@@ -1052,8 +1053,11 @@ function landmarkProgressFor(
 
 /**
  * The hexes the map draws: exactly the stored ring when it has any hexes,
- * otherwise the ring generated from definitions for the payload's ring index
- * (a fresh war's not-yet-generated ring). Never pads a partial stored ring.
+ * otherwise the ring generated for the payload's ring index from the payload
+ * seed (a fresh war's not-yet-generated ring). Never pads a partial stored
+ * ring. A corrupt ring index degrades to no hexes (`createRingState`), so the
+ * map renders the hangar alone rather than throwing mid-render
+ * (AH-0MWLE7628003D0V5).
  */
 function displayHexStates(
   payload: HangarWarPayload,
@@ -1062,13 +1066,11 @@ function displayHexStates(
   if (payload.ring.hexes.length > 0) {
     return payload.ring.hexes.map(cloneHex);
   }
-  try {
-    return createRingState(toRingIndex(payload.ring.ringIndex), definitions).hexes;
-  } catch {
-    // An unauthored ring (e.g. ring 3 before its data lands) has nothing to
-    // show; the map renders the hangar alone rather than inventing hexes.
-    return [];
-  }
+  return createRingState(
+    toRingIndex(payload.ring.ringIndex),
+    definitions,
+    payload.seed,
+  ).hexes;
 }
 
 /** Summed queued force per attacked hex id (total: absent/!array → empty). */
@@ -1515,9 +1517,14 @@ export function buildHexMapModel(
   const ringIndex = toRingIndex(payload.ring.ringIndex);
   // The seed-aware definitions source (AH-0MWLE74ZV002QDS5): the default is
   // the war's own generated ring, so the model can never disagree with the
-  // ring the war is playing; an injected `definitions` option still wins.
-  const definitions =
-    options.definitions ?? ringDefinitionsFor(payload.seed, ringIndex);
+  // ring the war is playing. An injected `definitions` option still wins when
+  // it covers the ring; a ring it does not cover (ring 3+ for the authored
+  // table) is generated from the seed (AH-0MWLE7628003D0V5).
+  const definitions = resolveRingDefinitions(
+    payload.seed,
+    ringIndex,
+    options.definitions,
+  );
   // The by-id fallback resolves only against the war's generated ring (the
   // seam is keyed by ring index), composed lazily so the common path never
   // pays for a second generation.

@@ -1472,6 +1472,60 @@ describe('ringAggressionBudget — the strength → ring budget mapping', () => 
   });
 });
 
+describe('ringAggressionBudget — generated rings above 2 (AH-0MWLE7628003D0V5)', () => {
+  it.each([3, 4, 10] as const)(
+    'derives ring %i’s budget from its generated base mass',
+    (ringIndex) => {
+      const seed = 0x5eed_1234;
+      const ring = createRingState(ringIndex, [], seed);
+      const generatedMass = ringDefinitionsFor(seed, ringIndex).reduce(
+        (sum, definition) => sum + definition.baseAggression,
+        0,
+      );
+
+      expect(authoredRingBaseMass(ring, seed)).toBe(generatedMass);
+      expect(
+        ringAggressionBudget(
+          MINIMUM_PLAYER_STRENGTH,
+          ring,
+          DEFAULT_FRONTIER_TUNING,
+          2,
+          seed,
+        ),
+      ).toBe(generatedMass);
+    },
+  );
+
+  it('holds the mass, floor and beatable-hex guarantee across ticks on a generated ring 4', () => {
+    const payload = aggressionScenario(4);
+    const expectedMass = ringDefinitionsFor(payload.seed, 4).reduce(
+      (sum, definition) => sum + definition.baseAggression,
+      0,
+    );
+    const totalOf = (hexes: readonly HexState[]): number =>
+      hexes.reduce((sum, hex) => sum + hex.aggression, 0);
+    expect(authoredRingBaseMass(payload.ring, payload.seed)).toBe(expectedMass);
+    expect(totalOf(payload.ring.hexes)).toBe(expectedMass);
+
+    for (const snapshot of runTickSequence(payload, 12)) {
+      // The minimum fleet never grows the generated mass …
+      expect(
+        authoredRingBaseMass(snapshot.payload.ring, snapshot.payload.seed),
+      ).toBe(expectedMass);
+      expect(totalOf(snapshot.payload.ring.hexes)).toBe(expectedMass);
+      // … and at least one hex stays beatable within the ceiling.
+      expect(
+        snapshot.payload.ring.hexes.some(
+          (hex) => hex.aggression <= snapshot.record.beatableCeiling,
+        ),
+      ).toBe(true);
+      expect(
+        snapshot.payload.ring.hexes.every((hex) => hex.aggression >= 0),
+      ).toBe(true);
+    }
+  });
+});
+
 describe('redistributeAggression — the conserving ring mover', () => {
   const MAX = DEFAULT_FRONTIER_TUNING.maxAggression;
   const CEILING = 2;

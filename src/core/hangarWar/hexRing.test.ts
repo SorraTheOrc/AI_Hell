@@ -25,6 +25,7 @@ import {
   isHexLandmarkId,
   isHexPersonalityId,
   ringCoordinates,
+  ringDefinitionsFor,
   ringDepth,
   ringSize,
   validateRingDefinitions,
@@ -663,9 +664,43 @@ describe('createRingState', () => {
     }
   });
 
-  it('refuses to build a ring from invalid definitions', () => {
-    expect(() => createRingState(3, definitionsFor(1))).toThrow(
+  it('refuses to build a ring from malformed definitions that claim the ring', () => {
+    // Ring 1 is claimed but only two of its six hexes are described.
+    expect(() => createRingState(1, definitionsFor(1).slice(0, 2))).toThrow(
       HexRingDefinitionError,
     );
+  });
+
+  it('generates a positive ring beyond the authored table from the seed', () => {
+    const seed = 4242;
+    const state = createRingState(3, [], seed);
+
+    expect(state.ringIndex).toBe(3);
+    expect(state.hexes).toHaveLength(18);
+    expect(state.hexes.map((hex) => ({ id: hex.id, q: hex.q, r: hex.r }))).toEqual(
+      ringDefinitionsFor(seed, 3).map(({ id, q, r }) => ({ id, q, r })),
+    );
+    for (const hex of state.hexes) {
+      const definition = ringDefinitionsFor(seed, 3).find(
+        (entry) => entry.id === hex.id,
+      )!;
+      expect(hex.held).toBe(false);
+      expect(hex.aggression).toBe(definition.baseAggression);
+      expect(hex.defender).toBeNull();
+      expect(hex.bossDefeated).toBe(false);
+      expect(hex.grantedWeapon).toBeNull();
+    }
+  });
+
+  it('degrades safely for a non-positive or corrupt ring index instead of throwing', () => {
+    for (const corrupt of [0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        createRingState(corrupt as number, definitionsFor(1)),
+      ).not.toThrow();
+      expect(createRingState(corrupt as number, definitionsFor(1))).toEqual({
+        ringIndex: 1,
+        hexes: [],
+      });
+    }
   });
 });

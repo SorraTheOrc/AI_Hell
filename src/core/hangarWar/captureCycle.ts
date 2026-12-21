@@ -96,6 +96,7 @@ import { MAX_LEVEL } from '../GameState';
 import {
   FORTRESS_CAPTURE_PASSES,
   createRingState,
+  resolveRingDefinitions,
   ringDepth,
   type HexLandmarkId,
   type HexRingDefinition,
@@ -748,16 +749,17 @@ export function isRingOpenable(
 }
 
 /**
- * Materialises the current ring from its authored definitions when the stored
- * ring is still empty (a fresh war, or the phase-A build where the ring had not
- * been written yet).
+ * Materialises the current ring when the stored ring is still empty (a fresh
+ * war, or the phase-A build where the ring had not been written yet).
  *
- * Never pads or discards a partial ring: a ring with any stored hexes is
- * returned unchanged. An unauthored ring (no definitions) is also returned
- * unchanged rather than fabricated.
+ * The ring is generated from `payload.seed` for **any** positive ring index
+ * (AH-0MWLE7628003D0V5); explicit `definitions` that cover the ring are an
+ * authored override. Never pads or discards a partial ring: a ring with any
+ * stored hexes is returned unchanged (the stored-ring invariant), so a save's
+ * seen map can never change under the player.
  *
  * @param payload — the war payload (read only).
- * @param definitions — authored ring definitions.
+ * @param definitions — optional authored ring definitions override.
  * @returns a detached payload whose ring has hexes when they could be generated.
  */
 export function materialiseRing(
@@ -767,13 +769,13 @@ export function materialiseRing(
   const next = clonePayload(payload);
   if (next.ring.hexes.length > 0) return next;
   const ringIndex = toCount(next.ring.ringIndex);
-  try {
-    const ring = createRingState(ringIndex >= 1 ? ringIndex : 1, definitions);
-    if (ring.hexes.length === 0) return next;
-    next.ring = ring;
-  } catch {
-    // An unauthored ring has nothing to generate; the hangar alone remains.
-  }
+  const ring = createRingState(
+    ringIndex >= 1 ? ringIndex : 1,
+    definitions,
+    next.seed,
+  );
+  if (ring.hexes.length === 0) return next;
+  next.ring = ring;
   return next;
 }
 
@@ -793,15 +795,15 @@ export interface RingAdvanceResult {
  * Ring security (every hex of the current ring held) or the held capstone
  * (the rush line) opens the next ring. The ring-end hangar assault is a
  * **separate gate** in `resolveHexCapture` that runs first — this function
- * only advances a ring that is already won or rushed past. The new ring is
- * generated from its authored definitions (ring 2's twelve hexes), so it is
- * playable at once.
+ * only advances a ring that is already won or rushed past.
  *
- * A ring whose successor is not authored (e.g. ring 3 before its data lands)
- * stays secured and is not advanced into a ring of zero hexes.
+ * The successor ring is **generated on demand from `payload.seed`** for any
+ * ring index from 1 upward (AH-0MWLE7628003D0V5); explicit `definitions` that
+ * cover a ring act as an authored override. There is no authored-successor
+ * ceiling: a missing authored ring is generated, never left secured.
  *
  * @param payload — the war payload (read only).
- * @param definitions — authored ring definitions (all rings, or just the next).
+ * @param definitions — optional authored ring definitions override.
  * @returns the next payload and whether the ring advanced.
  */
 export function openNextRing(
@@ -811,29 +813,31 @@ export function openNextRing(
   const next = clonePayload(payload);
   const current = toCount(next.ring.ringIndex);
   const ringIndex = current >= 1 ? current : 1;
-  if (!isRingOpenable(next.ring, definitions)) {
+  // The current ring's own definitions resolve per ring too: a generated ring
+  // beyond the authored table still has a capstone for the rush line.
+  const currentDefinitions = resolveRingDefinitions(
+    next.seed,
+    ringIndex,
+    definitions,
+  );
+  if (!isRingOpenable(next.ring, currentDefinitions)) {
     return { payload: next, opened: false, ringIndex };
   }
 
   const nextIndex = ringIndex + 1;
-  try {
-    const ring = createRingState(nextIndex, definitions);
-    if (ring.hexes.length === 0) {
-      return { payload: next, opened: false, ringIndex };
-    }
-    // Carry the hexes already in the payload: a rush leaves the ring it
-    // pushed past with unheld hexes, and those are never discarded (they keep
-    // their held state, defending bot and aggression, so the frontier tick can
-    // still resolve their defence). The new ring's own hexes are appended.
-    next.ring = {
-      ringIndex: nextIndex,
-      hexes: [...next.ring.hexes, ...ring.hexes],
-    };
-    return { payload: next, opened: true, ringIndex: nextIndex };
-  } catch {
-    // No authored next ring: stay secured rather than opening an empty ring.
+  const ring = createRingState(nextIndex, definitions, next.seed);
+  if (ring.hexes.length === 0) {
     return { payload: next, opened: false, ringIndex };
   }
+  // Carry the hexes already in the payload: a rush leaves the ring it
+  // pushed past with unheld hexes, and those are never discarded (they keep
+  // their held state, defending bot and aggression, so the frontier tick can
+  // still resolve their defence). The new ring's own hexes are appended.
+  next.ring = {
+    ringIndex: nextIndex,
+    hexes: [...next.ring.hexes, ...ring.hexes],
+  };
+  return { payload: next, opened: true, ringIndex: nextIndex };
 }
 
 // ── The ring-end hangar assault gate (AH-0MWEZZ9TE001577J) ──────────
@@ -1017,7 +1021,11 @@ export interface HexCaptureInput {
    * skipped by a caller that does not pass the field.
    */
   readonly ship?: DeployedShip;
-  /** Authored ring definitions (for the grant and for opening the next ring). */
+  /**
+   * Optional authored ring definitions override (for the grant and for opening
+   * the next ring). Omitted → each ring is generated from `payload.seed`
+   * (AH-0MWLE7628003D0V5).
+   */
   readonly definitions?: readonly HexRingDefinition[];
   /** The caller's bank watermark (defaults to the stored balance). */
   readonly banked?: BankedSalvage;
@@ -1187,8 +1195,20 @@ export function resolveHexCapture(
   payload: HangarWarPayload,
   input: HexCaptureInput,
 ): HexCaptureResult {
-  const definitions = input.definitions ?? [];
-  const next = materialiseRing(payload, definitions);
+  const provided = input.definitions;
+  const next = materialiseRing(payload, provided ?? []);
+  // Resolve the current ring's definitions per ring (AH-0MWLE7628003D0V5): an
+  // authored override that covers the ring wins, otherwise the ring is
+  // generated from the payload seed — so a ring beyond the authored table
+  // still contributes its grant, landmark, contract and capstone.
+  const currentRing = toCount(next.ring.ringIndex) >= 1
+    ? toCount(next.ring.ringIndex)
+    : 1;
+  const definitions = resolveRingDefinitions(
+    next.seed,
+    currentRing,
+    provided,
+  );
   const hexId = toId(input.hexId);
 
   const startingBank = input.banked ?? bankedSalvageFromHangar(next.hangar);
@@ -1352,7 +1372,7 @@ export function resolveHexCapture(
   // ring still unheld) opens the next ring; a ring that is not openable keeps
   // the payload's current ring unchanged.
   const advanced = isRingOpenable(next.ring, definitions)
-    ? openNextRing(next, definitions)
+    ? openNextRing(next, provided ?? [])
     : { payload: next, opened: false, ringIndex: toCount(next.ring.ringIndex) };
 
   return {

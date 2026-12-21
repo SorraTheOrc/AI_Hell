@@ -201,10 +201,8 @@ import {
 import type { SortieResultRecord } from '../core/hangarWar/sortieResult';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { HEX_MAP_SCENE_KEY } from './HexMapScene';
-import {
-  HEX_RING_DEFINITIONS,
-  findHexRingDefinition,
-} from '../data/hexRingDefinitions';
+import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { resolveRingDefinitions } from '../core/hangarWar/hexRing';
 import {
   createDefaultPayload,
   loadHangarWarPayload,
@@ -1366,13 +1364,30 @@ export class PlayScene extends CombatScene<
     this.hangarWarDeployment = readHangarWarDeployment(data?.hangarWar);
     // A fresh run starts from its own carried payload (never a previous run's).
     this.hangarWarState = null;
+    // Resolve the target hex's definition per ring (generated beyond the
+    // authored table, AH-0MWLE7628003D0V5) so a ring-3+ boss keeps its profile.
+    const deploymentPayload =
+      this.hangarWarDeployment?.payload ?? loadHangarWarPayload();
+    const deploymentRing =
+      typeof deploymentPayload?.ring.ringIndex === 'number' &&
+      Number.isFinite(deploymentPayload.ring.ringIndex) &&
+      deploymentPayload.ring.ringIndex >= 1
+        ? Math.trunc(deploymentPayload.ring.ringIndex)
+        : 1;
+    const deploymentDefinition = this.hangarWarDeployment?.hexId
+      ? resolveRingDefinitions(
+          deploymentPayload?.seed ?? 0,
+          deploymentRing,
+          HEX_RING_DEFINITIONS,
+        ).find((entry) => entry.id === this.hangarWarDeployment!.hexId)
+      : undefined;
     this.hexBossProfile = this.hangarWarDeployment?.hexId
       ? buildHexBossProfile(
           {
             id: this.hangarWarDeployment.hexId,
             aggression: this.hangarWarDeployment.aggression,
           },
-          findHexRingDefinition(this.hangarWarDeployment.hexId),
+          deploymentDefinition,
         )
       : null;
     if (this.hangarWarDeployment) {

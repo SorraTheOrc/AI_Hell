@@ -94,7 +94,10 @@ import type {
   HangarWarPayload,
   HangarWarStorage,
 } from '../core/hangarWar/types';
-import type { HexRingDefinition } from '../core/hangarWar/hexRing';
+import {
+  resolveRingDefinitions,
+  type HexRingDefinition,
+} from '../core/hangarWar/hexRing';
 import type {
   FrontierTickRecord,
   HangarAssaultResolution,
@@ -573,7 +576,21 @@ export class HexMapScene extends Phaser.Scene {
       ? this.demoDwellMs ?? HANGAR_WAR_TRAVERSAL_DWELL_MS
       : 0;
 
-    const view = buildSortieResultView(record, this.definitions);
+    // The result belongs to the ring the deployment attacked: when the capture
+    // advanced the ring, the payload now sits one ring higher. Resolve that
+    // ring's definitions per ring (generated beyond the authored table) so a
+    // ring-3+ defeat still publishes the boss intel (AH-0MWLE7628003D0V5).
+    const storedRing = Number.isFinite(this.payload.ring.ringIndex)
+      ? Math.trunc(this.payload.ring.ringIndex)
+      : 1;
+    const sortieRing = Math.max(
+      1,
+      storedRing - (record.capture?.ringAdvanced === true ? 1 : 0),
+    );
+    const view = buildSortieResultView(
+      record,
+      resolveRingDefinitions(this.payload.seed, sortieRing, this.definitions),
+    );
     this.scene.pause();
     this.scene.launch(HEX_COMBAT_RESULT_SCENE_KEY, {
       origin: 'HexMapScene-sortieResult',
