@@ -1495,6 +1495,40 @@ shipped build:
   high; the single rating formula and one price table let a follow-up tuning item
   rescale prices without touching saves.
 
+### Grant economy — level-scaling repeats (AH-0MWLE73WV000Y7RR)
+
+The catalogue holds finitely many grantable entries while ring *n* needs
+`6 × n` hex grants, so a deep ring must repeat — and every grant must still pay
+a **real effect** rather than a silent no-op:
+
+- **Selection prefers the unowned.** `generateSeededRing(seed, ringIndex, owned?)`
+  reads the fleet's owned sets (`unlockedHulls` / `unlockedWeapons` /
+  `ownedModifiers` / `unlockedPowerUps`, plus any id with a stored
+  `weaponLevels` / `powerUpLevels` row) and is deterministic and **draw-free**:
+  with nothing grant-vocabulary owned (a fresh fleet owns only the starter hull)
+  the pinned unowned-fleet sequence is unchanged. The weapon and special-mission
+  hexes claim their unowned entry first, then ordinary hexes take the remaining
+  unowned catalogue entries once each.
+- **Exhaustion cycles level-capable entries.** When the ring runs out of unowned
+  entries (or its ordinary hex count exceeds the catalogue pool), the remaining
+  hexes cycle level-capable entries — weapons and level-bearing power-ups —
+  skipping any already at `MAX_LEVEL`. A special-mission hex stays a hull and
+  repeats one instead.
+- **Repeat rule at capture.** `withGrantedEntry` records a first grant's
+  owned entry (and its plan for plan-eligible kinds). A repeat of a
+  level-capable entry writes the next effective level row in the shipped
+  `weaponLevels` / `powerUpLevels` vocabulary (base `1` → first repeat `2`),
+  capped at the campaign `MAX_LEVEL` (10). An unlevellable repeat (hull or
+  modifier) — or a level-capable repeat already at the cap — banks
+  `GRANT_REPEAT_MINERALS` (`CORE_MINERAL_EQUIVALENT`, 100 minerals) through the
+  shipped `bankSalvage` rule.
+- **Replay guard.** `resolveHexCapture` applies a hex grant only when the hex
+  was not already held and `grantedWeapon === null`, so replaying a held hex
+  neither re-raises a level nor double-banks the payout.
+- **Known follow-up.** The purchase-ladder normaliser still clamps stored level
+  rows to `MAX_PERMANENT_LEVEL` (5), so a grant-raised level above 5 would clamp
+  on the next load; tracked separately as **AH-0MXWT7FDM000Q2DH**.
+
 ### Minimal first slice
 
 **Candidate B's MVP plus one ring of hexes**: the hangar from B (one extra hull,
