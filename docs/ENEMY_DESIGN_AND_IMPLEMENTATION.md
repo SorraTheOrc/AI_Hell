@@ -2385,6 +2385,26 @@ cue are emitted inside that same shared branch (AH-0MVRDMMYO002SC5V), and its
 persistent/dimmed bubble is drawn by the single shared `drawForceFieldBubble`
 helper (AH-0MVRDMG0N000Y03Z), so neither can drift between the game and a gym.
 
+**Enemy weapon behaviour is one shared registry-backed layer (parent
+AH-0MXBYUK0W004CJVD).** Every archetype selects its weapon through the
+data-driven `weaponId` config field; the shared dispatcher
+`src/entities/enemyFire.ts` resolves it through `ENEMY_WEAPON_REGISTRY`
+(`src/entities/enemyWeapons.ts`, §8.7). The registry owns the cadence, projectile
+construction, telegraph lead, visual identity, SFX hooks and per-frame
+behaviour of every weapon — the five shipped behaviours (`none`, `aimed`,
+`spread`, `radial`, `radial-bullets`, `coordinated`), the three net-new
+weapons (`minefield`, `seeker`, `laser`) and the existing-weapon variety pass
+(Scout accelerating pellet, Tank spiral ring, Swarm staggered burst). No scene
+or archetype owns a firing body, homing/mine/beam update loop or projectile
+constructor: `PlayScene`, `GymFormationScene` (and its subclasses, including
+`GymFodderEnemies` whose weapon-mix selector reads the same registry), and
+`GymLevel`/`GymPowerUpsCombat`/`GymRechargeTuning` all consume the one
+dispatcher and the shared `src/scenes/core/` lifecycle. Every enemy
+`fireInterval` stays on the shared 16th-note beat lattice
+(`src/data/enemyCadenceLattice.test.ts`), and the weapon layer adds no
+game-vs-gym divergence — see
+[`docs/GYM_PARITY.md`](./GYM_PARITY.md#shared-enemy-weapon-layer-parent-ah-0mxbyuk0w004cjvd).
+
 **Projectile identity & per-shot feel are shared (per-enemy visuals epic,
 AH-0MV2K5SR0005RTTE).** Every weapon/attack's in-flight look, fire-time
 launch pop and impact feedback is resolved from the shared bullet-shape
@@ -3370,6 +3390,40 @@ and fires directly through the shared `construct` host.
   `src/scenes/PlayScene.test.ts` and
   `src/scenes/gym/GymFodderEnemies.test.ts`.
 
+#### Adding an enemy weapon (recipe)
+
+A new weapon is a small, parity-safe change because it adds data and shared
+code, never a per-scene or per-archetype branch. The recommended sequence:
+
+1. **Declare the id** in `src/core/enemyWeaponIds.ts` (`ENEMY_WEAPON_IDS`), so
+   CSV/config validation accepts it without pulling engine code into boot.
+2. **Define the weapon** in `ENEMY_WEAPON_REGISTRY` (`src/entities/enemyWeapons.ts`)
+   with a lattice-exact `cadence.intervalMs` (an exact multiple of
+   `beatSubdivisionMs(SIXTEENTH_NOTE_SUBDIVISIONS)`, 187.5 ms at 80 BPM), a
+   ≥ 500 ms `telegraph.durationMs`, a visual identity registered in
+   `src/utils/bulletVisuals.ts` (`ENEMY_BULLET_VISUALS`), its SFX hooks, its
+   behaviour kind and a `construct` host. Add the `EnemyWeaponBehaviour` kind to
+   `src/scenes/core/bulletBehaviour.ts` if it is genuinely non-straight, keeping
+   the step pure and allocation-free (the shared `bulletLifecycle` steps it).
+3. **Keep the collision seam shared.** Any bespoke hit/detonation behaviour
+   (mines, beams, homing) belongs in the inherited combat collision pass or a
+   shared `src/scenes/core/` helper — never in `PlayScene` or a gym scene.
+4. **Assign it through data.** Set `weaponId: <id>` on the row in
+   `src/data/enemy-configs.csv` (and, for a new behaviour by default, the entity
+   default constant). Unknown/custom ids must keep falling back to `aimed`.
+5. **Wire the feedback.** If the weapon has its own destruction/hit cue, extend
+   `src/audio/enemyDestructionAudio.ts`, `src/audio/effects.ts`,
+   `audio/toneforge/manifest.json` and the cue-mapping doc rather than branching
+   in a scene.
+6. **Cover it.** Add a unit/behavioural test for the behaviour and a game↔gym
+   check through `fireForEnemy` + `advanceWrappingBullets`; the catalogue guards
+   (`src/data/enemyCadenceLattice.test.ts`,
+   `src/entities/__tests__/enemyWeaponDelegation.test.ts` and
+   `src/scenes/core/CombatScene.equivalence.test.ts`) must stay green.
+7. **Document it** here (§1 catalogue and §8.7), in `docs/GYM_PARITY.md`, the
+   cue/balance/perf docs as applicable, and, when the user-facing roster changes,
+   GDD §2.5/§4.1 and the README.
+
 ## 9. Enemy difficulty scoring (AH-0MTZWZ7MC002B01K)
 
 A pure, deterministic, **absolute** 0–100 difficulty index for enemies,
@@ -3723,9 +3777,11 @@ checklist item 6). Scope rules matter — base-class-owned sounds are played
 | Enemy | Advance cue | Fire sound | Scope & timing |
 |-------|-------------|------------|----------------|
 | E1 Scout | `playScoutAdvanceCue()` — at tell start, ≥ 500 ms lead | `playScoutFireSound()` — at the shot | **entity-level** two-phase tell, per aimed shot |
-| E2 Diver | none (no advance cue — fire sound alone is the tell); `playDiverDiveStartSound()` — rising whoosh/crack once at the FORMATION→DIVING transition (the dive danger cue) | `playDiverFireSound()` — short low/nasal crack; `playDiveSound()`/`stopDiveSound()` — refcounted shared sustained dive whoosh (a ~2 s **baked loop**; stopped at the end of the dive, `destroySelf()`, and `destroy()`, so the **variable** dive duration — fixed-speed model, AH-0MW0TY1AY003TDFC — never overruns it) | **entity-level**, fire exactly once per spread burst inside `tryFireSpreadBurst()`; dive-start cue once per dive in `_startDive()` |
+| E2 Diver | `playTankAdvanceCue()` via the `minefield` weapon registry def (≥ 500 ms deployment tell; the historical `spread` weapon keeps the no-advance-cue behaviour); `playDiverDiveStartSound()` — rising whoosh/crack once at the FORMATION→DIVING transition (the dive danger cue) | `playDiverFireSound()` — short low/nasal crack via the shared weapon layer; `playDiveSound()`/`stopDiveSound()` — refcounted shared sustained dive whoosh (a ~2 s **baked loop**; stopped at the end of the dive, `destroySelf()`, and `destroy()`, so the **variable** dive duration — fixed-speed model, AH-0MW0TY1AY003TDFC — never overruns it) | **shared weapon layer** (`fireEnemyWeapon` through `fireForEnemy`), one advance/fire pair per minefield deployment; dive-start cue once per dive in `_startDive()` |
 | E3 Tank | `playTankAdvanceCue()` — mechanical whine (≥ 500 ms, `TANK_ADVANCE_CUE_DURATION`) | `playTankFireSound()` — heavy cannon thump | **entity-level**, one cue+thump pair per radial burst inside `tryFireRadialBurst()` — the cue flows with **no gap** into the thump |
-| E4 Phaser | `playPhaserAdvanceCue()` — rising sine 660→880 Hz (replaces the old inline `_playAdvanceCue()`, `PHASER_ADVANCE_CUE_DURATION`); runtime volume ×0.5 (`PHASER_FIRE_VOLUME_SCALE`) × enemy-weapon family ×0.6 (`ENEMY_WEAPON_FIRE_VOLUME_SCALE`) → effective 0.30 | `playPhaserFireSound()` — short sharp blip, scheduled at the cue's end; runtime volume ×0.5 (`PHASER_FIRE_VOLUME_SCALE`) × enemy-weapon family ×0.6 → effective 0.30 | **entity-level**, one advance cue + fire sound pair at tell start inside `applyFormationPosition()` (matching the Scout no-gap pattern) — no audio on the firing branch (no double-play) |
+| E4 Phaser | `playPhaserAdvanceCue()` — rising sine 660→880 Hz at the start of the ≥ 500 ms laser charge tell (`PHASER_ADVANCE_CUE_DURATION`); runtime volume ×0.5 (`PHASER_FIRE_VOLUME_SCALE`) × enemy-weapon family ×0.6 (`ENEMY_WEAPON_FIRE_VOLUME_SCALE`) → effective 0.30 | `playPhaserFireSound()` — short sharp blip, scheduled at the cue's end (the end of the laser charge, when the beam goes live); runtime volume ×0.5 × enemy-weapon family ×0.6 → effective 0.30 | **shared weapon layer**, one advance cue + fire sound pair per laser activation (the Phaser's `tryFireLaser` is a thin delegation); no audio on the firing branch (no double-play) |
+| Raider (seeker) | `playTankAdvanceCue()` via the `seeker` weapon registry def (≥ 500 ms launch tell) | `playScoutFireSound()` at launch via the shared weapon layer | **shared weapon layer**, one advance/fire pair per launched missile; only during a committed attack run |
+| Diver/Tank/Phaser etc. (any weapon via `weaponId`) | The chosen weapon definition's `sfx.advance` hook | The chosen weapon definition's `sfx.fire` hook | **shared weapon layer** — one definition drives every archetype assigned that weapon |
 | E5 Swarm | none (no warning cue) | `playSwarmBurstSound()` | **entity-level** volley burst, once per volley inside `tryFireBurstBullet()` |
 | Boss | `playBossPhaseCue()` — per-phase telegraph tone (retained) | `playBossFireSound()` — deep resonant boom (in `src/audio/effects.ts`) | **entity-level**, once per volley in each attack method (`tryFireSpreadBullets`, `tryFireSpiralBullets`, `tryFirePulseBullets`, `tryFireDesperationBullets`) |
 
@@ -4015,10 +4071,20 @@ impact timing and the burst pattern are unchanged.
 
 ### Explode / destruction
 
-- **Function:** `playDestructionSound()` (shared) — or an entity-specific
-  sound via the optional `playDestructionAudio?()` seam on
-  `FormationSceneEntity` (e.g. `playDiverDestructionSound()`).
-- **When:** during entity destruction.
+- **Function:** `playDestructionSound()` (shared) — or a family-specific sound
+  resolved by the centralised, data-driven `src/audio/enemyDestructionAudio.ts`
+  mapping through the optional `playDestructionAudio?()` seam on
+  `FormationSceneEntity`. The mapping's precedence is **weapon identity wins**
+  (`minefield` → `playMineDestructionSound`, `seeker` →
+  `playSeekerDestructionSound`, `laser` → `playLaserDestructionSound`), then
+  **archetype fallback** (`diver` → `playDiverDestructionSound`, `boss` →
+  `playBossDestructionSound`), then the generic `playDestructionSound`. A
+  non-lethal hit on a surviving hull plays the shared `playEnemyHitSound` cue
+  from `CombatScene.resolveNonLethalEnemyHit` on both the bullet and AOE damage
+  seams (force-field-absorbed hits stay silent; the Boss keeps its own
+  `playBossHitSound`).
+- **When:** during entity destruction; the cue still schedules on the next
+  16th-note beat accent and composes the explosion-family runtime trim.
 - **Ownership rule (critical):** the base class `GymFormationScene` owns the
 destruction sound — `explodeRandom()` and the player-bullet collision handler
 call the entity's `playDestructionAudio?.()` when present, otherwise falling

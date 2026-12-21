@@ -1276,6 +1276,75 @@ scene owns beam logic, `PlayScene` and every formation gym (including
 behaviour-path budget/allocation guard in `bulletLifecycle.test.ts`, and the
 target-wiring guard in `src/scenes/core/CombatScene.equivalence.test.ts`.
 
+## Shared enemy-weapon layer (parent AH-0MXBYUK0W004CJVD)
+
+Enemy firing behaviour is **one shared, registry-backed layer**, never an
+archetype-owned firing body or scene-local loop. The registry
+`ENEMY_WEAPON_REGISTRY` in
+[`src/entities/enemyWeapons.ts`](../src/entities/enemyWeapons.ts) maps every
+registered id (`none`, `aimed`, `spread`, `radial`, `radial-bullets`,
+`coordinated`, plus the net-new `minefield`, `seeker` and `laser`) to exactly
+one definition owning cadence, telegraph, projectile construction, visual
+identity, SFX hooks and per-frame behaviour. An archetype selects its weapon
+through the data-driven `weaponId` column in
+[`src/data/enemy-configs.csv`](../src/data/enemy-configs.csv); the shared
+dispatcher [`src/entities/enemyFire.ts`](../src/entities/enemyFire.ts) resolves
+it for every consumer, and unknown/custom ids fall back safely to `aimed`.
+
+| Shipped surface | Consumption path | Verdict |
+|---|---|---|
+| PlayScene | `_advanceBullets` → shared `advanceWrappingBullets(..., this.player)`; firing through the shared `fireForEnemy` dispatcher; shared `CombatScene._handleCollisions` detonation/beam pass | parity |
+| GymFormationScene (and every formation subclass, including GymFodderEnemies, GymPerformance, GymLevel) | the same `fireForEnemy` dispatcher, the same `advanceWrappingBullets(..., this.player)` lifecycle and the inherited `CombatScene._handleCollisions` pass | parity |
+| GymPowerUpsCombat / GymRechargeTuning | the same dispatcher and inherited enemy-bullet lifecycle | parity |
+
+The three net-new weapons are shared behaviour, not scene copies:
+
+- **minefield** (AH-0MXCCKHYY004C4PR): armed proximity mines deploy through the
+  `minefield` definition and detonate in the inherited
+  `CombatScene._handleCollisions` branch (Force Field defuses one charge;
+  invulnerability is respected); unarmed/untriggered mines stay harmless. The
+  Diver's CSV row selects it, and any archetype can.
+- **seeker** (AH-0MXCCKIO3004O9HA): the bounded-turn homing missile is fired
+  through the `seeker` definition and steered by the shared homing behaviour in
+  `bulletBehaviour` / `bulletLifecycle`; the Raider's CSV row selects it and
+  the homing step requires no scene code.
+- **laser** (AH-0MXCCKJD8007AVNT): the Phaser's CSV row selects the telegraphed
+  beam weapon; the shared `enemyBeamHazard` handle, `bulletLifecycle` clock and
+  inherited `_handleCollisions` damage-once branch resolve it, and
+  `src/vfx/enemyLaserBeam.ts` renders the charge reticle and violet column
+  from the hazard geometry.
+
+**Existing-weapon variety pass (AH-0MXCCKK16008EMUC)** stays on the same seam:
+Scout's accelerating pellet (`accelerate` bullet movement component, 60 px/s²
+up to 170 px/s), Tank's rotating radial ring (`RADIAL_RING_ROTATION_STEP_RAD =
+π/8` per volley) and Swarm's staggered coordinated fan (`COORDINATED_STAGGER_MS`
+= 2 × 16th-note lattice steps) are weapon-definition behaviour consumed by
+`PlayScene` and every gym through `fireForEnemy`. Every enemy `fireInterval`
+(on the CSV, the registered weapon definitions and the entity default
+constants) sits on the shared 16th-note lattice (187.5 ms at 80 BPM), enforced
+by `src/data/enemyCadenceLattice.test.ts`.
+
+**Gym weapon-mix selector (AH-0MXCCKLDJ005BXJE).** `GymFodderEnemies` exposes the
+in-panel `weapon` `<select>` (`ENEMY_WEAPON_SELECT_ID`) whose options come from
+`ENEMY_WEAPON_REGISTRY`; the choice is a session-only `weaponIdOverride`
+argument to the shared `fireForEnemy`/`collectEnemyFire` dispatcher (never
+written to the CSV), so the gym demonstrates the same definitions the game
+resolves from config. It adds no gym-local weapon table, construction or
+cadence rule.
+
+**Guards.** `src/entities/__tests__/enemyWeaponLayer.test.ts`,
+`src/entities/__tests__/enemyWeaponDelegation.test.ts`,
+`src/entities/__tests__/enemyFireRegression.test.ts`,
+`src/entities/__tests__/minefieldWeapon.test.ts`,
+`src/entities/__tests__/seekerWeapon.test.ts`,
+`src/entities/__tests__/laserWeapon.test.ts`,
+`src/entities/__tests__/enemyVarietyPass.test.ts`,
+`src/scenes/gym/GymFodderEnemies.weaponMix.test.ts`,
+`src/data/enemyCadenceLattice.test.ts` and the repo-wide duplicate-body guard
+in `src/scenes/core/CombatScene.equivalence.test.ts` keep the layer shared and
+the beat-grid invariant green. Documentation contract guards live in
+`src/weaponVarietyDocs.test.ts` and `src/entities/enemyWeaponDocs.test.ts`.
+
 ## Weapon category model parity (F1–F6, parent AH-0MXEIDMD40018VSV)
 
 The three drawn weapon categories (`rapid`, `long`, `area` — **5/5/5**) and the
