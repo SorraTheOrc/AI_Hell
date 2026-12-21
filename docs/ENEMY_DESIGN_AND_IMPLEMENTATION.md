@@ -400,7 +400,10 @@ key `GymFodderEnemies`; renamed from `GymEnemies`, AH-0MV13G5EV008D41E) is the
 `{ enemyKey }` via `init()` → `loadEnemyConfig(enemyKey)` and derives
 formation/bullet behaviour from the loaded config; the key is also the
 optional deep-link default for the **in-panel enemy selector** (an `<select>`
-listing every non-boss config plus the Centipede chain — see §8.5). The gym
+listing every non-boss config plus the Centipede chain — see §8.5). The same
+panel carries the **weapon-mix selector** (every registered enemy weapon,
+resolved from the shared registry, applied as a session-only harness override
+that is never persisted — see §8.7). The gym
 index (`GymIndex`) no longer enumerates one row per config: its **ENEMIES**
 column has a single **"Fodder Enemies"** row that boots `GymFodderEnemies`
 bare (the dropdown picks the archetype, default `scout`) and a dedicated
@@ -3108,6 +3111,21 @@ through the registry.
 - **Gym↔game parity.** `enemyFire.ts` remains the single seam consumed by
   `PlayScene` and every gym; the weapon layer lives in the shared
   `src/entities/` module and adds no scene-local firing code.
+- **Gym weapon-mix selector (AH-0MXCCKLDJ005BXJE).** `GymFodderEnemies` exposes
+  an in-panel `weapon` `<select>` (`ENEMY_WEAPON_SELECT_ID`) whose options are
+  read straight from `ENEMY_WEAPON_REGISTRY`, so a designer can assign any
+  registered weapon to any non-boss archetype at runtime and watch it fire the
+  same shipped code the game runs. Choosing a weapon sets a **session-only
+  harness override** (never persisted to `src/data/enemy-configs.csv`), re-arms
+  the active archetype through the shared `respawnFormation` seam, and is
+  passed as the optional `weaponIdOverride` argument of `fireForEnemy` /
+  `collectEnemyFire` (resolved by `resolveEnemyFireWeapon`, which returns the
+  same registry definition the game resolves from the config `weaponId`).
+  Choosing the archetype's own configured `weaponId` clears the override; the
+  override survives archetype and elite-scenario switches; the Centipede chain
+  (a non-config archetype whose segments never fire in the game either) keeps
+  the neutral `none` weapon. There is no gym-local weapon table, construction
+  or cadence rule; pinned by `src/scenes/gym/GymFodderEnemies.weaponMix.test.ts`.
 
 #### Minefield weapon (AH-0MXCCKHYY004C4PR)
 

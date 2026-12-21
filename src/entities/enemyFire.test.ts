@@ -192,6 +192,35 @@ describe('shared enemy-fire dispatcher — archetype mapping (AC1/AC3)', () => {
   });
 });
 
+describe('shared enemy-fire dispatcher — weapon-id override (AH-0MXCCKLDJ005BXJE)', () => {
+  it('dispatches the overridden weapon instead of the archetype\u2019s configured one', () => {
+    const entity = makeFireSpy();
+    // `scout` resolves `aimed` by archetype, but the harness override wins.
+    const result = fireForEnemy<{ tag: string }>(entity, 'scout', 1234, 'spread');
+    expect(entity.calls).toEqual(['spread:1234']);
+    expect(result).toEqual([{ tag: 'spread' }]);
+  });
+
+  it('falls back to the aimed weapon for an unknown override id', () => {
+    const entity = makeFireSpy();
+    const result = fireForEnemy<{ tag: string }>(entity, 'diver', 42, 'not-a-weapon');
+    expect(entity.calls).toEqual(['aimed:42']);
+    expect(result).toEqual([{ tag: 'aimed' }]);
+  });
+
+  it('emits nothing for the non-firing `none` override', () => {
+    const entity = makeFireSpy();
+    expect(fireForEnemy(entity, 'diver', 42, 'none')).toEqual([]);
+    expect(entity.calls).toEqual([]);
+  });
+
+  it('threads the override through the allocation-free collection form', () => {
+    const collected: { tag: string }[] = [];
+    collectEnemyFire(makeFireSpy(), 'scout', 500, collected, 'radial');
+    expect(collected).toEqual([{ tag: 'tank' }]);
+  });
+});
+
 describe('shared enemy-fire dispatcher — fallback and safety (AC3)', () => {
   it('falls back to the aimed shot for an unknown/custom key', () => {
     const entity = makeFireSpy();

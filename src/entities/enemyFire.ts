@@ -121,6 +121,18 @@ function archetypeWeaponId(enemyKey: string): string {
 }
 
 /**
+ * Resolves the active, implemented weapon definition for a weapon id: an
+ * unknown/custom id and a registered-but-unimplemented weapon (planned net-new
+ * slice) fall back safely to `aimed` at dispatch time.
+ */
+function activeWeaponDefinition(weaponId: string): EnemyWeaponDefinition {
+  const resolved = resolveEnemyWeapon(weaponId);
+  return resolved.implemented
+    ? resolved
+    : resolveEnemyWeapon(DEFAULT_ENEMY_WEAPON_ID);
+}
+
+/**
  * Resolves the active weapon definition for an enemy archetype key. Unknown
  * keys default to the aimed weapon; registered-but-unimplemented weapons
  * (planned net-new slices) fall back safely to aimed at dispatch time.
@@ -133,12 +145,30 @@ function resolveArchetypeWeapon(enemyKey: string): EnemyWeaponDefinition {
   }
   const cached = archetypeWeaponCache.get(enemyKey);
   if (cached) return cached;
-  const resolved = resolveEnemyWeapon(archetypeWeaponId(enemyKey));
-  const active = resolved.implemented
-    ? resolved
-    : resolveEnemyWeapon(DEFAULT_ENEMY_WEAPON_ID);
+  const active = activeWeaponDefinition(archetypeWeaponId(enemyKey));
   archetypeWeaponCache.set(enemyKey, active);
   return active;
+}
+
+/**
+ * Resolves the weapon definition the shared dispatcher will fire for
+ * `enemyKey`, honouring an optional session-only `weaponIdOverride`.
+ *
+ * The game resolves through the archetype's configured `weaponId` (no
+ * override); the fodder gym's weapon-mix selector passes a registered id
+ * here so a designer can exercise any weapon on any archetype through the
+ * **same** registry definition the game dispatches
+ * (AH-0MXCCKLDJ005BXJE). An empty/absent override keeps the configured
+ * weapon; an unknown override falls back to the aimed weapon exactly like an
+ * unknown config id.
+ */
+export function resolveEnemyFireWeapon(
+  enemyKey: string,
+  weaponIdOverride?: string,
+): EnemyWeaponDefinition {
+  const override = (weaponIdOverride ?? '').trim();
+  if (override === '') return resolveArchetypeWeapon(enemyKey);
+  return activeWeaponDefinition(override);
 }
 
 /** Resolves the legacy `tryFire*` method name for an enemy archetype key. */
@@ -166,18 +196,23 @@ export function enemyFireMethod(enemyKey: string): EnemyFireMethod {
  * @param now — the caller's scene clock in milliseconds.
  * @param out — the caller-owned array the fired bullets are appended to, in
  *   fire order. Never reallocated or replaced by this helper.
+ * @param weaponIdOverride — optional session-only registered weapon id that
+ *   wins over the archetype's configured `weaponId` (the fodder gym's
+ *   weapon-mix selector, AH-0MXCCKLDJ005BXJE). Absent/empty keeps the
+ *   configured weapon, so the game path is unchanged.
  */
 export function collectEnemyFire<TBullet>(
   entity: unknown,
   enemyKey: string,
   now: number,
   out: TBullet[],
+  weaponIdOverride?: string,
 ): void {
   if (entity === null || entity === undefined) return;
   // Spawning enemies are still growing — they cannot fire yet.
   if ((entity as { isSpawning?: boolean }).isSpawning) return;
 
-  const definition = resolveArchetypeWeapon(enemyKey);
+  const definition = resolveEnemyFireWeapon(enemyKey, weaponIdOverride);
 
   // Compatibility path: call the weapon's legacy method on the entity when it
   // exists (entities delegate it to the shared layer; test spies observe it).
@@ -217,6 +252,9 @@ export function collectEnemyFire<TBullet>(
  * @param enemyKey — the archetype key (e.g. `scout`, `diver`); its configured
  *   `weaponId` selects the weapon, unknown keys fall back to the aimed shot.
  * @param now — the caller's scene clock in milliseconds.
+ * @param weaponIdOverride — optional session-only registered weapon id that
+ *   wins over the archetype's configured `weaponId` (see
+ *   {@link collectEnemyFire}).
  * @returns the bullets fired this call, always as a new array (the mapping's
  *   methods return either a single bullet or an array).
  */
@@ -224,8 +262,9 @@ export function fireForEnemy<TBullet>(
   entity: unknown,
   enemyKey: string,
   now: number,
+  weaponIdOverride?: string,
 ): TBullet[] {
   const fired: TBullet[] = [];
-  collectEnemyFire<TBullet>(entity, enemyKey, now, fired);
+  collectEnemyFire<TBullet>(entity, enemyKey, now, fired, weaponIdOverride);
   return fired;
 }
