@@ -6220,6 +6220,164 @@ describe('PlayScene — wave portal placed away from the player (AH-0MV8BR9Y7007
   });
 });
 
+describe('PlayScene — Skirmish final-boss victory: fanfare + juice only, no fireworks (AH-0MX7O5JMJ002T7Y2)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    localStorage.setItem(
+      RULES_STORAGE_KEY,
+      JSON.stringify({ sequencedWavesEnabled: false }),
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+  });
+
+  /**
+   * Boots a **single-level** campaign so the boss reached is the run's
+   * final boss from the start (the same seam the victory-trigger suite uses).
+   */
+  async function bootPlayAtBoss(): Promise<PlayScene> {
+    const { booted: game, scene } = await bootSceneWithLevels(
+      singleLevelCampaign(),
+    );
+    booted = game;
+    return scene;
+  }
+
+  /** Boots a plain skirmish run (no campaign walk) for the defeat path. */
+  async function bootPlay(): Promise<PlayScene> {
+    const { booted: game, scene } = await bootDeterministic(async () => {
+      const result = await bootScene([PlayScene, GameOverScene, MenuScene]);
+      return { booted: result, scene: result.scene as PlayScene };
+    });
+    booted = game;
+    return scene;
+  }
+
+  /** Drives the final boss through all four phases so the run is won. */
+  function defeatFinalBoss(scene: PlayScene): void {
+    const boss = scene.getBoss()!;
+    for (let phase = 0; phase < BOSS_PHASE_COUNT; phase++) {
+      damageBossPhase(scene, boss);
+    }
+  }
+
+  /**
+   * Tallies the live victory-juice registry by its `juiceLayer` tag. Every
+   * `spawnVictoryJuice` layer (flash, rings, confetti) tags itself on spawn,
+   * so this reads the **real** composition without spying on the helper —
+   * a double spawn would double every count.
+   */
+  function victoryLayerCounts(scene: PlayScene): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const effect of scene.getVictoryEffects()) {
+      const tagged = effect as unknown as { getData?: (key: string) => unknown };
+      const layer =
+        (typeof tagged.getData === 'function'
+          ? tagged.getData('juiceLayer')
+          : undefined) ?? 'untagged';
+      counts[String(layer)] = (counts[String(layer)] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  it('AC1 — a final-boss kill plays the fanfare and spawns the shared flash/rings/confetti exactly once', async () => {
+    const scene = await bootPlayAtBoss();
+    reachBoss(scene);
+    const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
+
+    defeatFinalBoss(scene);
+
+    expect(scene.getBoss()!.alive).toBe(false);
+    expect(fanfareSpy).toHaveBeenCalledTimes(1);
+
+    // The shared `spawnVictoryJuice` composition runs for real (no spy):
+    // exactly one flash, ENDOFRUN_VICTORY_RING_COUNT rings and
+    // ENDOFRUN_VICTORY_PARTICLE_COUNT confetti pieces — a second invocation
+    // would double every count.
+    const counts = victoryLayerCounts(scene);
+    expect(counts['victoryFlash']).toBe(1);
+    expect(counts['victoryRing']).toBe(
+      endOfRunModule.ENDOFRUN_VICTORY_RING_COUNT,
+    );
+    expect(counts['victoryConfetti']).toBe(
+      endOfRunModule.ENDOFRUN_VICTORY_PARTICLE_COUNT,
+    );
+  });
+
+  it('AC2 — no firework renderer or firework audio exists or plays on the final-boss victory', async () => {
+    const scene = await bootPlayAtBoss();
+    reachBoss(scene);
+    defeatFinalBoss(scene);
+
+    // The firework feature was deleted (parent AH-0MX5EBPGL0027CMH):
+    // neither the audio module nor the end-of-run juice module may export a
+    // firework symbol again — regression guard against re-wiring.
+    const fireworkExports = (mod: object): string[] =>
+      Object.keys(mod).filter((key) => /firework/i.test(key));
+    expect(fireworkExports(effectsModule)).toEqual([]);
+    expect(fireworkExports(endOfRunModule)).toEqual([]);
+
+    // The victory registry holds only the three shared juice layers — no
+    // firework renderer ever contributed an object to the celebration.
+    expect(Object.keys(victoryLayerCounts(scene)).sort()).toEqual([
+      'victoryConfetti',
+      'victoryFlash',
+      'victoryRing',
+    ]);
+  });
+
+  it('AC3 — the won run-end still transitions to GameOverScene after the short hold', async () => {
+    const scene = await bootPlayAtBoss();
+    reachBoss(scene);
+    defeatFinalBoss(scene);
+
+    // Advance the Phaser clock deterministically past the 250 ms victory
+    // hold (no wall-clock wait, so the assertion cannot race the delayed
+    // transition under full-suite load).
+    stepGameUntil(
+      booted!.game,
+      'victory hold → GameOverScene',
+      () => booted!.game.scene.isActive('GameOverScene'),
+    );
+
+    const gameOver = booted!.game.scene.getScene(
+      'GameOverScene',
+    ) as GameOverScene;
+    expect(gameOver.getWon()).toBe(true);
+  });
+
+  it('AC3 — the defeat path is unchanged: last life lost transitions to GameOverScene with no victory treatment', async () => {
+    const scene = await bootPlay();
+    const gs = scene.getGameState();
+    gs.lives = 1;
+    const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
+    const victorySpy = vi.spyOn(endOfRunModule, 'spawnVictoryJuice');
+
+    (scene as unknown as { onPlayerHit(): void }).onPlayerHit();
+
+    expect(gs.lives).toBe(0);
+    expect(fanfareSpy).not.toHaveBeenCalled();
+    expect(victorySpy).not.toHaveBeenCalled();
+
+    stepGameUntil(
+      booted!.game,
+      'defeat → GameOverScene',
+      () => booted!.game.scene.isActive('GameOverScene'),
+    );
+
+    const gameOver = booted!.game.scene.getScene(
+      'GameOverScene',
+    ) as GameOverScene;
+    expect(gameOver.getWon()).toBe(false);
+  });
+});
+
 describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () => {
   let booted: BootedGame | null = null;
 
