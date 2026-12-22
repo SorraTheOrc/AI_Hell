@@ -30,7 +30,7 @@
  * interaction resumes (AH-0MWCOW61X002LL10, moved onto the map).
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Phaser from 'phaser';
 
 import {
@@ -40,6 +40,8 @@ import {
 } from '../test/gameHarness';
 import { buildGameConfig } from '../core/gameConfig';
 import { DEFAULT_CONFIG } from '../core/config';
+import * as effectsModule from '../audio/effects';
+import * as endOfRunModule from '../vfx/endOfRunJuice';
 import { seedConfigStore } from '../core/configStore';
 import { FEATURE_FLAGS_STORAGE_KEY } from '../core/featureFlags';
 import {
@@ -643,9 +645,9 @@ function dismissResults(): void {
       'a winning deployment presents the paid rewards, one confirm resumes the map',
       async () => {
         const { hexId } = await walkToWonDeployment();
-        // The win holds on the victory transition before the landing, so wait
-        // for the map's results dialog to open (the hold is a real Clock
-        // timer — step well past it).
+        // The hex win lands as soon as the death sweep completes — no victory
+        // hold on this path (AH-0MX5EBPGL0027CMH) — so this wait only steps
+        // past the landing's scene transitions to the map's results dialog.
         stepGameUntil(
           booted!.game,
           'the win lands on the map with the results dialog',
@@ -691,6 +693,56 @@ function dismissResults(): void {
         until('the config screen is shown again', () => active(HANGAR_SCENE_KEY));
         expect(active(HANGAR_SCENE_KEY)).toBe(true);
         expect(hexId).not.toBe('');
+      },
+      60_000,
+    );
+
+    it(
+      'a boss kill lands immediately on the map with the sortie-results dialog and no victory celebration',
+      async () => {
+        // AH-0MX7O5C7T0065M67 (parent AH-0MX5EBPGL0027CMH): the firework-era
+        // celebration is gone from the hex path. The spies are installed
+        // **before** the win walk, so every frame of the deployment — kill,
+        // death sweep and landing — is observed.
+        const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
+        const juiceSpy = vi.spyOn(endOfRunModule, 'spawnVictoryJuice');
+
+        const { play, hexId } = await walkToWonDeployment();
+
+        // No fanfare, no flash/rings/confetti and no fireworks at any point
+        // of the win flow: the death sweep is the only display.
+        expect(fanfareSpy).not.toHaveBeenCalled();
+        expect(juiceSpy).not.toHaveBeenCalled();
+        expect(play.getVictoryEffects()).toHaveLength(0);
+
+        // The landing is immediate: the map's sortie-results dialog is up
+        // within a handful of frames — well under the 15 frames the 250 ms
+        // Skirmish victory hold would take at the deterministic step, so a
+        // held (or celebrated) landing fails this budget.
+        stepGameUntil(
+          booted!.game,
+          'the win lands on the map with the results dialog immediately',
+          () => resultsDialog()?.sys.isActive() === true,
+          12,
+        );
+
+        // The dialog is open over the paused map and names the outcome.
+        const map = sceneOf<HexMapScene>(HEX_MAP_SCENE_KEY);
+        expect(booted!.game.scene.isPaused(HEX_MAP_SCENE_KEY)).toBe(true);
+        expect(map.isResultsVisible()).toBe(true);
+        const text = dialogText();
+        expect(text).toContain('Sortie results');
+        expect(text).toMatch(/^Victory · score \d+$/m);
+
+        // One confirm dismisses it and the map is interactive again.
+        dismissResults();
+        until('the map resumes after the results dialog', () =>
+          active(HEX_MAP_SCENE_KEY),
+        );
+        expect(hexId).not.toBe('');
+
+        fanfareSpy.mockRestore();
+        juiceSpy.mockRestore();
       },
       60_000,
     );

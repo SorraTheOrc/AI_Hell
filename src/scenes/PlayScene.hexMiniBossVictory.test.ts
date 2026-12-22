@@ -464,6 +464,9 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
       expect(fanfareSpy).not.toHaveBeenCalled();
       expect(victorySpy).not.toHaveBeenCalled();
       expect(scene.getVictoryEffects()).toHaveLength(0);
+      // The firework feature itself is deleted from the module, so no caller
+      // could re-trigger it even by accident (AH-0MX7O5C7T0065M67 AC2).
+      expect('spawnVictoryFireworks' in endOfRunModule).toBe(false);
 
       // The map is active after a single frame — no hold is applied on the hex
       // path (well below the 250 ms Skirmish celebration beat).
@@ -473,8 +476,65 @@ describe('PlayScene — a hex deployment ends on its mini-boss (AH-0MWCOW3Z90015
           scene.game.scene.isPaused(HEX_MAP_SCENE_KEY),
       ).toBe(true);
 
+      // The landing presents the sortie-results dialog — the map's own
+      // post-battle surface — with no celebration in between
+      // (AH-0MX7O5C7T0065M67 AC1).
+      stepGameUntil(
+        scene.game,
+        'the sortie-results dialog opens over the landed map',
+        () => scene.game.scene.isActive(HEX_COMBAT_RESULT_SCENE_KEY),
+        20,
+      );
+      const dialog = scene.game.scene.getScene(
+        HEX_COMBAT_RESULT_SCENE_KEY,
+      ) as HexCombatResultScene;
+      expect(dialog.getTitle()).toContain('Sortie results');
+      expect(dialog.getRows()[0]).toMatch(/^Victory · score \d+$/);
+
       victorySpy.mockRestore();
       fanfareSpy.mockRestore();
+    },
+    30_000,
+  );
+
+  it(
+    'still plays the shared mini-boss death-sweep explosion on a hex win',
+    async () => {
+      const deployment = deploymentFor(3);
+      const scene = await bootPlay(deployment);
+      ownAWeapon(scene);
+      enterMiniBossWave(scene);
+
+      const sweepSoundSpy = vi.spyOn(effectsModule, 'playMiniBossSweepSound');
+
+      defeatMiniBoss(scene);
+
+      // The shared death sweep takes over on the death frame itself: the
+      // cascade is animating and has captured its burst targets. Removing the
+      // victory celebration never touched the sweep (AH-0MX7O5C7T0065M67
+      // AC3): the explosion is still the hex win's only display.
+      expect(scene.isMiniBossSweepActive()).toBe(true);
+      expect(scene.getMiniBossSweepTargets().length).toBeGreaterThan(0);
+
+      // The cascade is voiced through the shared dispatcher — the explosion
+      // is not a silent display (the same shared wiring PlayScene.test.ts
+      // pins for the arcade path).
+      expect(sweepSoundSpy).toHaveBeenCalled();
+
+      // The sweep runs to completion and its `onComplete` lands the run on
+      // the hex map — the explosion finishes before the landing, never after.
+      finishMiniBossSweep(scene);
+      expect(scene.isMiniBossSweepActive()).toBe(false);
+      stepGameUntil(
+        scene.game,
+        'the deployment lands on the hex map',
+        () =>
+          scene.game.scene.isActive(HEX_MAP_SCENE_KEY) ||
+          scene.game.scene.isPaused(HEX_MAP_SCENE_KEY),
+        20,
+      );
+
+      sweepSoundSpy.mockRestore();
     },
     30_000,
   );
