@@ -65,7 +65,7 @@
  *   over displayed hexes with the `◀ HANGAR` row folded in as a bottom row — a
  *   pure read model the renderer wires without a per-scene rule.
  * - **Section headings.** `WAR_STATUS_HEADING`, `LAST_SORTIE_HEADING`,
- *   `SELECTED_HEX_HEADING` and `CONTROLS_HEADING` (with `HEX_MAP_TITLE`
+ *   `HIGHLIGHT_HEX_HEADING` and `CONTROLS_HEADING` (with `HEX_MAP_TITLE`
  *   heading the map itself) name the sections the shared renderer draws, so
  *   the game and the parity gym label the same regions identically and a
  *   section is told apart by its frame and heading, never by colour
@@ -213,10 +213,12 @@ export const WAR_STATUS_HEADING = 'WAR STATUS';
 export const CONTROLS_HEADING = 'CONTROLS';
 
 /**
- * Heading of the map's `selected-hex` section, which holds the focused hex's
- * full intel **and** its rolled-in attack row — one hex, one section.
+ * Heading of the map's `highlight-hex` section, which holds the highlighted
+ * hex's full intel **and** its rolled-in attack row — one hex, one section.
+ * The highlighted hex is the one under the pointer while hovering a tile,
+ * else the focused/default hex (hover is a read-only preview).
  */
-export const SELECTED_HEX_HEADING = 'SELECTED HEX';
+export const HIGHLIGHT_HEX_HEADING = 'HIGHLIGHT HEX';
 
 /**
  * Heading of the map's `last-sortie` section: the transient "what just
@@ -288,7 +290,7 @@ export const SPECIAL_MISSION_PANEL_HEADING = 'SPECIAL MISSION';
 /**
  * Detail-panel line titles (AH-0MWJ0XHWW009GTKK).
  *
- * Every line of the selected hex's overview carries one of these titles so the
+ * Every line of the highlighted hex's overview carries one of these titles so the
  * panel is self-explanatory at a glance — the cryptic `S:`, `W:`, `→`, `bot`
  * and `atk` prefixes are gone. The already-headed variety sections keep their
  * own headings ({@link PERSONALITY_PANEL_HEADING},

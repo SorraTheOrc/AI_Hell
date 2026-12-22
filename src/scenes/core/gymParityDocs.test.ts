@@ -401,7 +401,7 @@ describe('docs/GYM_PARITY.md carries current Hangar War rows (AH-0MVUXCC5J0028OG
     expect(cells[3]).toContain('runFrontierTick');
     expect(cells[3]).toContain('buildDefenceReport');
     // The report is rolled into the map: arrows plus the attack numbers as the
-    // `SELECTED HEX` section's attack row, no standalone report screen
+    // `HIGHLIGHT HEX` section's attack row, no standalone report screen
     // (AH-0MWEXJ21W003M7RR; sectioned map AH-0MWL4QCVD007WOAM).
     expect(cells[3]).toContain('attack arrow');
     // The row names the two arrow kinds, each arrow's own hover tooltip and
@@ -413,7 +413,13 @@ describe('docs/GYM_PARITY.md carries current Hangar War rows (AH-0MVUXCC5J0028OG
     // The row records the shipped telegraph that makes the green incoming
     // arrows reachable in real play (AH-0MXCHSUB60010V8J).
     expect(cells[3]).toMatch(/telegraph/i);
-    expect(cells[3]).toMatch(/attack row of the same `SELECTED HEX` section/i);
+    expect(cells[3]).toMatch(/attack row of the same `HIGHLIGHT HEX` section/i);
+    // The row records the shared hover preview of the section — the hovered
+    // hex, reverting to the focused/default hex without moving focus
+    // (AH-0MXB2UT43003DP7D).
+    expect(cells[3]).toMatch(/hovering a displayed tile previews/i);
+    expect(cells[3]).toMatch(/reverting to the focused\/default hex/i);
+    expect(cells[3]).toMatch(/moving no focus/i);
     expect(cells[3]).not.toContain('renderDefenceReport');
     expect(cells[7]).toContain('HexMapScene');
     expect(cells[7]).not.toContain('DefenceReportScene');

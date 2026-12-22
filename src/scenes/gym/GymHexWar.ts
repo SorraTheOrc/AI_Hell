@@ -831,9 +831,21 @@ export class GymHexWar extends Phaser.Scene {
     return this.view?.sections ?? [];
   }
 
-  /** The hex the read-only detail panel shows (defaults to the model's default/first hex). */
+  /**
+   * The hex the read-only `HIGHLIGHT HEX` section describes: the hex under the
+   * pointer while one is hovered, otherwise the model's default/first hex.
+   */
   getMapPanelKey(): string | null {
     return this.view?.getPanelKey() ?? null;
+  }
+
+  /**
+   * The hex under the pointer, or `null` when the pointer is off every tile.
+   * The read-only render runs the game's hover preview through the shared
+   * renderer, and gains no action from it.
+   */
+  getMapHoveredKey(): string | null {
+    return this.view?.getHoveredKey() ?? null;
   }
 
   /** The read-only detail panel's current text (the default hex's full intel). */

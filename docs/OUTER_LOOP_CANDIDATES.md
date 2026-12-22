@@ -1426,7 +1426,7 @@ The second mitigation turns banked salvage into a real commitment: a held hex's
 defender can be **upgraded** from the hangar catalogue. Design of record for the
 shipped build:
 
-- **One action, one screen.** The held hex's `SELECTED HEX` detail panel shows
+- **One action, one screen.** The held hex's `HIGHLIGHT HEX` detail panel shows
   an `UPGRADE DEFENCES` action (an unheld hex never does; the read-only
   `GymHexWar` render passes no handlers, so it offers nothing). Activating it
   opens `BotUpgradeScene`, a hangar-screen-style surface whose pure model and one

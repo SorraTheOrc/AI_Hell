@@ -86,7 +86,7 @@ import {
   CONTROLS_HEADING,
   HELD_TILE_MARKER,
   HEX_MAP_HANGAR_ROW_KEY,
-  SELECTED_HEX_HEADING,
+  HIGHLIGHT_HEX_HEADING,
   UNHELD_TILE_MARKER,
   WAR_STATUS_HEADING,
   type HexMapModel,
@@ -1860,13 +1860,13 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     expect(scene.getMapSections().map((section) => section.key)).toEqual([
       'war-status',
       'map',
-      'selected-hex',
+      'highlight-hex',
       'controls',
     ]);
     expect(scene.getMapSections().map((section) => section.heading)).toEqual([
       WAR_STATUS_HEADING,
       scene.getMapModel()!.title,
-      SELECTED_HEX_HEADING,
+      HIGHLIGHT_HEX_HEADING,
       CONTROLS_HEADING,
     ]);
     // The rects come from the shared layout table, not a gym-local copy.
@@ -2585,7 +2585,7 @@ describe('GymHexWar — two-tone attack arrows and legend key (AH-0MXCJEU90001Z9
       expect(scene.getMapSections().map((section) => section.key)).toEqual([
         'war-status',
         'map',
-        'selected-hex',
+        'highlight-hex',
         'controls',
       ]);
     },
@@ -2962,5 +2962,86 @@ describe('GymHexWar — generated-ring gym↔game parity (AH-0MWLE79AF0014AHJ)',
         );
       }
     }
+  });
+});
+
+/**
+ * Hover preview of the `HIGHLIGHT HEX` section (AH-0MXB2UT43003DP7D).
+ *
+ * The gym renders the game's map through the one shared `renderHexMap`, so it
+ * inherits the same pointer-over preview (intel body, attack row) without
+ * gaining a deploy or upgrade action — every row stays non-actionable and
+ * `isUpgradeVisible()` stays `false`. The section heading is the shared
+ * `HIGHLIGHT HEX` constant.
+ */
+describe('GymHexWar — HIGHLIGHT HEX hover preview (AH-0MXB2UT43003DP7D)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHexWar(data?: object): Promise<GymHexWar> {
+    booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+  }
+
+  it(
+    'previews the hovered hex in the section and reverts on pointerout, staying read-only',
+    async () => {
+      const scene = await bootHexWar({ payload: sixHexPayload() });
+      const model = scene.getMapModel()!;
+      const defaultKey = model.defaultFocusKey!;
+      expect(scene.getMapPanelKey()).toBe(defaultKey);
+
+      const hovered = model.hexes.find((hex) => hex.key !== defaultKey)!;
+      const row = scene
+        .getMapRows()
+        .find((entry) => entry.key === hovered.key)!;
+
+      // Headline hover previews the hovered hex.
+      row.text.emit('pointerover');
+      expect(scene.getMapHoveredKey()).toBe(hovered.key);
+      expect(scene.getMapPanelKey()).toBe(hovered.key);
+      expect(scene.getMapPanelText()).toContain(hovered.id.toUpperCase());
+      // Still read-only: no row becomes actionable, no upgrade action appears.
+      expect(scene.getMapRows().every((entry) => !entry.actionable)).toBe(
+        true,
+      );
+      expect(scene.isUpgradeVisible()).toBe(false);
+
+      // Pointer leave reverts to the model's default hex.
+      row.text.emit('pointerout');
+      expect(scene.getMapHoveredKey()).toBeNull();
+      expect(scene.getMapPanelKey()).toBe(defaultKey);
+
+      // The coordinate line and the whole tile zone trigger the same preview.
+      const { x, y } = axialToPixel(hovered.q, hovered.r);
+      const zone = scene.children.list.find(
+        (child) =>
+          child.type === 'Zone' &&
+          (child as unknown as { x: number; y: number }).x === x &&
+          (child as unknown as { x: number; y: number }).y === y,
+      );
+      expect(zone, `no tile zone at (${hovered.q},${hovered.r})`).toBeDefined();
+      zone!.emit('pointerover');
+      expect(scene.getMapPanelKey()).toBe(hovered.key);
+      zone!.emit('pointerout');
+      expect(scene.getMapPanelKey()).toBe(defaultKey);
+    },
+  );
+
+  it('names the section HIGHLIGHT HEX from the shared constant', async () => {
+    const scene = await bootHexWar({ payload: sixHexPayload() });
+
+    expect(HIGHLIGHT_HEX_HEADING).toBe('HIGHLIGHT HEX');
+    const section = scene
+      .getMapSections()
+      .find((entry) => entry.key === 'highlight-hex')!;
+    expect(section.heading).toBe('HIGHLIGHT HEX');
+    const headingText = scene.children.list.find(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text &&
+        child.text === HIGHLIGHT_HEX_HEADING,
+    );
+    expect(headingText?.text).toBe('HIGHLIGHT HEX');
   });
 });

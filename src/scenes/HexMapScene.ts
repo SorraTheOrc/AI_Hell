@@ -898,9 +898,22 @@ export class HexMapScene extends Phaser.Scene {
     return this.view?.getFocusedKey() ?? null;
   }
 
-  /** The hex the detail panel currently shows, or `null` when the map has no hexes. */
+  /**
+   * The hex the `HIGHLIGHT HEX` section currently describes — the hovered hex
+   * while the pointer is over a tile, otherwise the focused/default hex — or
+   * `null` when the map has no hexes.
+   */
   getPanelKey(): string | null {
     return this.view?.getPanelKey() ?? null;
+  }
+
+  /**
+   * The hex under the pointer, or `null` when the pointer is off every tile.
+   * The hover preview is read-only: focus and every activation target are
+   * untouched by it.
+   */
+  getHoveredKey(): string | null {
+    return this.view?.getHoveredKey() ?? null;
   }
 
   /** The detail panel's current text (the focused hex's full intel). */

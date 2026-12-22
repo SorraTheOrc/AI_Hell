@@ -38,7 +38,7 @@ import {
   CONTROLS_HEADING,
   HELD_TILE_MARKER,
   LAST_SORTIE_HEADING,
-  SELECTED_HEX_HEADING,
+  HIGHLIGHT_HEX_HEADING,
   SPECIAL_MISSION_PANEL_HEADING,
   SPECIAL_MISSION_TILE_TAG,
   HEX_MAP_HANGAR_LABEL,
@@ -1964,13 +1964,13 @@ describe('map section headings', () => {
   it('publishes one distinct, uppercase heading per section', () => {
     expect(WAR_STATUS_HEADING).toBe('WAR STATUS');
     expect(LAST_SORTIE_HEADING).toBe('LAST SORTIE');
-    expect(SELECTED_HEX_HEADING).toBe('SELECTED HEX');
+    expect(HIGHLIGHT_HEX_HEADING).toBe('HIGHLIGHT HEX');
     expect(CONTROLS_HEADING).toBe('CONTROLS');
 
     const headings = [
       WAR_STATUS_HEADING,
       LAST_SORTIE_HEADING,
-      SELECTED_HEX_HEADING,
+      HIGHLIGHT_HEX_HEADING,
       CONTROLS_HEADING,
       HEX_MAP_TITLE,
     ];

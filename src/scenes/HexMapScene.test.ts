@@ -86,7 +86,7 @@ import {
   HEX_MAP_HANGAR_ROW_KEY,
   HEX_MAP_TITLE,
   LAST_SORTIE_HEADING,
-  SELECTED_HEX_HEADING,
+  HIGHLIGHT_HEX_HEADING,
   UNHELD_TILE_MARKER,
   WAR_STATUS_HEADING,
   buildHexMapModel,
@@ -133,6 +133,7 @@ import {
   HEX_MAP_SECTION_RECTS,
   HEX_SIZE,
   LAST_SORTIE_HEIGHT,
+  UPGRADE_DEFENCES_LABEL,
   LAST_SORTIE_LINE_BUDGET,
   axialToPixel,
   drawnHexSize,
@@ -1037,7 +1038,7 @@ describe('HexMapScene', () => {
   );
 
   it(
-    'shows the attack\'s details in the selected-hex section for both arrow endpoints',
+    'shows the attack\'s details in the highlight-hex section for both arrow endpoints',
     async () => {
       const payload = attackPayload();
       const record = attackRecord();
@@ -2139,7 +2140,7 @@ describe('HexMapScene', () => {
         const text = findTextStartingWith(scene, prefix);
         expect(insideSection(text, 'controls')).toBe(true);
         // ...and out of the intel column it used to share.
-        expect(insideSection(text, 'selected-hex')).toBe(false);
+        expect(insideSection(text, 'highlight-hex')).toBe(false);
       }
     });
 
@@ -2190,7 +2191,7 @@ describe('HexMapScene', () => {
       });
 
       expect(scene.focusRow('hex:hex-held')).toBe(true);
-      const heading = findTextStartingWith(scene, SELECTED_HEX_HEADING);
+      const heading = findTextStartingWith(scene, HIGHLIGHT_HEX_HEADING);
       const intel = findTextStartingWith(scene, 'FULL INTEL — HEX-HELD');
       const attackRow = findTextStartingWith(
         scene,
@@ -2198,16 +2199,16 @@ describe('HexMapScene', () => {
       );
 
       // Heading, intel and the attack row are all inside the one
-      // `selected-hex` rect...
-      expect(insideSection(heading, 'selected-hex')).toBe(true);
-      expect(insideSection(intel, 'selected-hex')).toBe(true);
-      expect(insideSection(attackRow, 'selected-hex')).toBe(true);
+      // `highlight-hex` rect...
+      expect(insideSection(heading, 'highlight-hex')).toBe(true);
+      expect(insideSection(intel, 'highlight-hex')).toBe(true);
+      expect(insideSection(attackRow, 'highlight-hex')).toBe(true);
       // ...the attack row directly below the intel it belongs to...
       expect(attackRow.y).toBeGreaterThan(intel.y + intel.height);
       // ...and nowhere near the map or the old left-hand band.
       expect(insideSection(attackRow, 'map')).toBe(false);
       expect(attackRow.x).toBeGreaterThanOrEqual(
-        HEX_MAP_SECTION_RECTS['selected-hex'].x,
+        HEX_MAP_SECTION_RECTS['highlight-hex'].x,
       );
 
       // The intel itself is unchanged in content, only re-homed.
@@ -2224,7 +2225,7 @@ describe('HexMapScene', () => {
       expect(
         insideSection(
           findTextStartingWith(scene, 'FULL INTEL — HEX-R1-1'),
-          'selected-hex',
+          'highlight-hex',
         ),
       ).toBe(true);
       expect(scene.isLeftPanelVisible()).toBe(false);
@@ -2233,7 +2234,7 @@ describe('HexMapScene', () => {
         scene.children.list.some(
           (child) =>
             child instanceof Phaser.GameObjects.Text &&
-            child.text.startsWith('ATTACK — FOCUSED HEX') &&
+            child.text.startsWith('ATTACK — HIGHLIGHTED HEX') &&
             child.visible,
         ),
       ).toBe(false);
@@ -2260,9 +2261,9 @@ describe('HexMapScene', () => {
         expect(insideSection(text, 'last-sortie')).toBe(true);
       }
       // One place for "what just happened": nothing is left over the map or in
-      // the selected-hex/intel column.
+      // the highlight-hex/intel column.
       expect(insideSection(runLine, 'map')).toBe(false);
-      expect(insideSection(assaultText, 'selected-hex')).toBe(false);
+      expect(insideSection(assaultText, 'highlight-hex')).toBe(false);
       // The seams still report the same content.
       expect(scene.getAssaultText()).toContain('defender sum 12');
       expect(scene.isAssaultVisible()).toBe(true);
@@ -2525,14 +2526,14 @@ describe('HexMapScene', () => {
         'war-status',
         'last-sortie',
         'map',
-        'selected-hex',
+        'highlight-hex',
         'controls',
       ]);
       expect(sections.map((section) => section.heading)).toEqual([
         WAR_STATUS_HEADING,
         LAST_SORTIE_HEADING,
         scene.getModel().title,
-        SELECTED_HEX_HEADING,
+        HIGHLIGHT_HEX_HEADING,
         CONTROLS_HEADING,
       ]);
       // The rects are the layout's own rect table — no second layout exists.
@@ -2547,7 +2548,7 @@ describe('HexMapScene', () => {
       expect(scene.getSections().map((section) => section.key)).toEqual([
         'war-status',
         'map',
-        'selected-hex',
+        'highlight-hex',
         'controls',
       ]);
     });
@@ -2661,7 +2662,7 @@ describe('HexMapScene', () => {
       expect(reentered.getSections().map((section) => section.key)).toEqual([
         'war-status',
         'map',
-        'selected-hex',
+        'highlight-hex',
         'controls',
       ]);
       expect(screenText(reentered)).not.toContain(LAST_SORTIE_HEADING);
@@ -3187,7 +3188,7 @@ describe('HexMapScene', () => {
         expect(scene.getSections().map((section) => section.key)).toEqual([
           'war-status',
           'map',
-          'selected-hex',
+          'highlight-hex',
           'controls',
         ]);
       },
@@ -3893,5 +3894,180 @@ describe('HexMapScene', () => {
       buildHexMapModel(payload);
       expect(payload).toEqual(snapshot);
     });
+  });
+});
+
+/**
+ * Hover preview of the `HIGHLIGHT HEX` section (AH-0MXB2UT43003DP7D).
+ *
+ * The pointer previews the hex under it in the right-hand section — intel
+ * body, attack row and upgrade row — and leaving reverts to the focused (or
+ * default) hex, the hangar screen's established detail-panel pattern.
+ * Hovering is read-only: it never moves keyboard focus and never changes what
+ * a tile click or `Enter` activates.
+ */
+describe('HexMapScene — HIGHLIGHT HEX hover preview (AH-0MXB2UT43003DP7D)', () => {
+  let booted: BootedGame | null = null;
+  const hoverReuse = createReusableBoot();
+  afterAll(() => hoverReuse.dispose());
+
+  async function bootMap(data?: object): Promise<HexMapScene> {
+    booted = await hoverReuse.boot([
+      HexMapScene,
+      PlayScene,
+      HangarScene,
+      BotUpgradeScene,
+    ]);
+    booted.game.scene.start(HEX_MAP_SCENE_KEY, data);
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(HEX_MAP_SCENE_KEY) as HexMapScene;
+  }
+
+  /** The rendered coordinate line of a tile, e.g. `(1,0)` (possibly with tags). */
+  function tileCoordinateText(
+    scene: Phaser.Scene,
+    text: string,
+  ): Phaser.GameObjects.Text {
+    const found = scene.children.list.find(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text &&
+        child.text.split('\n')[0] === text,
+    );
+    expect(found, `no coordinate text "${text}"`).toBeDefined();
+    return found!;
+  }
+
+  /** The tile's whole-area hit zone at the hex centre. */
+  function tileZone(
+    scene: Phaser.Scene,
+    q: number,
+    r: number,
+  ): Phaser.GameObjects.GameObject {
+    const { x, y } = axialToPixel(q, r);
+    const found = scene.children.list.find(
+      (child) =>
+        child.type === 'Zone' &&
+        (child as unknown as { x: number; y: number }).x === x &&
+        (child as unknown as { x: number; y: number }).y === y,
+    );
+    expect(found, `no tile zone at (${q},${r})`).toBeDefined();
+    return found!;
+  }
+
+  it(
+    'previews the hovered hex in the section on headline, coordinates and tile area — then reverts on pointerout',
+    async () => {
+      // two ring-1 hexes: `hex-r1-1` held+defended, the rest unheld.
+      const payload = upgradedHeldPayload();
+      const scene = await bootMap({ payload, storage: null });
+
+      expect(scene.focusRow('hex:hex-r1-2')).toBe(true);
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
+      const focusedText = scene.getPanelText();
+      expect(scene.isUpgradeVisible()).toBe(false);
+
+      const heldRow = scene.getRows().find((row) => row.key === 'hex:hex-r1-1')!;
+      // Headline hover previews the held hex's intel and upgrade row.
+      heldRow.text.emit('pointerover');
+      expect(scene.getHoveredKey()).toBe('hex:hex-r1-1');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-1');
+      expect(scene.getPanelText()).toContain('HEX-R1-1');
+      expect(scene.isUpgradeVisible()).toBe(true);
+      expect(scene.getUpgradeHexId()).toBe('hex-r1-1');
+      expect(scene.getUpgradeText()).toBe(UPGRADE_DEFENCES_LABEL);
+      // Hover never moves keyboard focus.
+      expect(scene.getFocusedKey()).toBe('hex:hex-r1-2');
+
+      // Pointer leave reverts to the focused hex.
+      heldRow.text.emit('pointerout');
+      expect(scene.getHoveredKey()).toBeNull();
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
+      expect(scene.getPanelText()).toBe(focusedText);
+      expect(scene.isUpgradeVisible()).toBe(false);
+
+      // The coordinate line triggers the same preview.
+      const heldCoords = tileCoordinateText(
+        scene,
+        `(${payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.q},${
+          payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.r
+        })`,
+      );
+      heldCoords.emit('pointerover');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-1');
+      heldCoords.emit('pointerout');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
+
+      // The whole tile area (the zone) triggers it too.
+      const heldState = payload.ring.hexes.find(
+        (hex) => hex.id === 'hex-r1-1',
+      )!;
+      const zone = tileZone(scene, heldState.q, heldState.r);
+      zone.emit('pointerover');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-1');
+      zone.emit('pointerout');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
+    },
+  );
+
+  it(
+    'previews the hovered hex attack row and keeps the focused activation target unchanged',
+    async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord(),
+        storage: null,
+      });
+
+      // Focus the hex involved in no attack; its attack row is hidden.
+      expect(scene.focusRow('hex:hex-idle')).toBe(true);
+      expect(scene.isLeftPanelVisible()).toBe(false);
+      const focusedText = scene.getPanelText();
+
+      // Hover an attacked hex: intel and attack row follow the pointer.
+      const attackedRow = scene
+        .getRows()
+        .find((row) => row.key === 'hex:hex-held')!;
+      attackedRow.text.emit('pointerover');
+      expect(scene.getHoveredKey()).toBe('hex:hex-held');
+      expect(scene.getPanelKey()).toBe('hex:hex-held');
+      expect(scene.getPanelText()).toContain('HEX-HELD');
+      expect(scene.isLeftPanelVisible()).toBe(true);
+      expect(scene.getLeftPanelText()).toContain('(1, 0) — FELL');
+      expect(scene.getFocusedKey()).toBe('hex:hex-idle');
+
+      // Pointer leave reverts both the intel and the attack row.
+      attackedRow.text.emit('pointerout');
+      expect(scene.getHoveredKey()).toBeNull();
+      expect(scene.getPanelKey()).toBe('hex:hex-idle');
+      expect(scene.getPanelText()).toBe(focusedText);
+      expect(scene.isLeftPanelVisible()).toBe(false);
+
+      // Activation still targets the keyboard-focused hex, not a hovered one.
+      attackedRow.text.emit('pointerover');
+      scene.getRows()
+        .find((row) => row.key === 'hex:hex-idle')!
+        .text.emit('pointerdown');
+      await advanceGame(booted!.game, 350);
+      // A tile pointerdown on a hex keeps its own activation target: the
+      // focused hex here is idle, and the pointerdown on it deploys/inspects
+      // that same hex (hover on another hex never redirects the click).
+      expect(booted!.game.scene.isActive(HANGAR_SCENE_KEY)).toBe(true);
+      const hangar = booted!.game.scene.getScene(
+        HANGAR_SCENE_KEY,
+      ) as HangarScene;
+      expect(hangar.getModel().deployRow.hexId).toBe('hex-idle');
+    },
+  );
+
+  it('names the section HIGHLIGHT HEX from the shared constant', async () => {
+    const scene = await bootMap({ payload: ringPayload(1), storage: null });
+
+    expect(HIGHLIGHT_HEX_HEADING).toBe('HIGHLIGHT HEX');
+    const heading = findTextStartingWith(scene, HIGHLIGHT_HEX_HEADING);
+    expect(heading.text).toBe('HIGHLIGHT HEX');
+    const section = scene.getSections().find((entry) => entry.key === 'highlight-hex');
+    expect(section).toBeDefined();
+    expect(section!.heading).toBe('HIGHLIGHT HEX');
+    expect(scene.isUpgradeVisible()).toBe(false);
   });
 });

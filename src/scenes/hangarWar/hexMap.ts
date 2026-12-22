@@ -30,8 +30,11 @@
  *   landing carries one of them, so there is never an empty headed box.
  * - `map` — the model's own title, the ring tiles, the attack arrows and the
  *   hangar marker.
- * - `selected-hex` — the focused hex's full intel **and** its attack row, so
- *   one hex is one story (`SELECTED HEX`).
+ * - `highlight-hex` — the highlighted hex's full intel **and** its attack row,
+ *   so one hex is one story (`HIGHLIGHT HEX`). The highlighted hex is the one
+ *   under the pointer while hovering a tile, else the focused/default hex
+ *   (hover is a read-only preview: it moves no focus and redirects no
+ *   activation, AH-0MXB2UT43003DP7D).
  * - `controls` — the `READ THE MAP` legend, the keyboard hint line and the
  *   `◀ HANGAR` row (`CONTROLS`).
  *
@@ -71,8 +74,8 @@
  * with its aggression badge (`AGG n`) and ownership marker at the readable tile
  * size, with the axial coordinates `(q,r)` on a separate line below them, drawn
  * smaller (producer review AH-0MWDBI33V003QQ3U, 2026-11-15) — guidance, not
- * clutter; the focused hex's full known-ahead intel renders in the
- * `selected-hex` section — so nothing has to be squinted at to be read
+ * clutter; the highlighted hex's full known-ahead intel renders in the
+ * `highlight-hex` section — so nothing has to be squinted at to be read
  * (AH-0MW3VG6WJ004HRI9).
  *
  * ## The ~1px hex gap (AH-0MWPO52IE008DDO2)
@@ -107,7 +110,7 @@
  *   by more than colour (AC3), and each arrow's thin hover-only hit area
  *   opens a tooltip with that attack's own numbers (`from`/`preview` figures
  *   copied verbatim), clamped inside the frame at the map's edges (AC4/AC5).
- * - **Attack row of the `selected-hex` section** — the report model's own row
+ * - **Attack row of the `highlight-hex` section** — the report model's own row
  *   for the focused hex whenever it is **either** arrow endpoint (the attacked
  *   hex *or* its attacker-origin hex), and hidden otherwise. It sits under that
  *   hex's intel in the same panel (one hex, one story) and copies the row's
@@ -142,7 +145,7 @@ import {
   CONTROLS_HEADING,
   HEX_MAP_HANGAR_ROW_KEY,
   LAST_SORTIE_HEADING,
-  SELECTED_HEX_HEADING,
+  HIGHLIGHT_HEX_HEADING,
   WAR_STATUS_HEADING,
   type HexIntel,
   type HexMapAttackArrow,
@@ -307,7 +310,7 @@ const TILE_BODY_OFFSET_Y = 15;
  * | `war-status` | ring progress, frontier strength, hangar hull + banked resources |
  * | `last-sortie` | run result, banked win bonus/income, deployment and assault outcomes |
  * | `map` | the title, ring tiles, attack arrows and hangar marker |
- * | `selected-hex` | the focused hex's intel **and** its attack row |
+ * | `highlight-hex` | the highlighted (hovered or focused) hex's intel **and** its attack row |
  * | `controls` | the keyboard hint, the `READ THE MAP` legend and the hangar row |
  *
  * The rects are one table ({@link HEX_MAP_SECTION_RECTS}) so the layout cannot
@@ -321,7 +324,7 @@ export type HexMapSectionKey =
   | 'war-status'
   | 'last-sortie'
   | 'map'
-  | 'selected-hex'
+  | 'highlight-hex'
   | 'controls';
 
 /** A bounded screen region, in 960×540 frame coordinates. */
@@ -329,7 +332,7 @@ export type HexMapSectionRect = SectionRect;
 
 /** One rendered section: its identity, heading and bounded rect. */
 export interface HexMapSection {
-  /** Section key (`war-status`, `last-sortie`, `map`, `selected-hex`, `controls`). */
+  /** Section key (`war-status`, `last-sortie`, `map`, `highlight-hex`, `controls`). */
   readonly key: HexMapSectionKey;
   /** The section's heading (from a shared constant; the map uses the model title). */
   readonly heading: string;
@@ -391,7 +394,7 @@ export const LAST_SORTIE_HEIGHT = Math.ceil(
  *
  * The left column carries `war-status` and (when there is news)
  * `last-sortie`; the centre is the `map` (its rect bounds the ring-2 tiles at
- * `HEX_SIZE = 50` exactly); the right column is `selected-hex`; the footer band
+ * `HEX_SIZE = 50` exactly); the right column is `highlight-hex`; the footer band
  * is `controls`. No two rects overlap and every rect lies inside the frame.
  * `last-sortie` is sized from its worst-case content budget
  * ({@link LAST_SORTIE_HEIGHT}) so the full win path cannot spill out of it.
@@ -407,7 +410,7 @@ export const HEX_MAP_SECTION_RECTS: Readonly<
     height: LAST_SORTIE_HEIGHT,
   },
   map: { x: 253, y: 8, width: 454, height: 452 },
-  'selected-hex': { x: 711, y: 8, width: 241, height: 452 },
+  'highlight-hex': { x: 711, y: 8, width: 241, height: 452 },
   controls: { x: 8, y: 462, width: 944, height: 74 },
 };
 
@@ -474,28 +477,29 @@ function renderWarStatusSection(
 }
 
 /**
- * The `selected-hex` section: the focused hex's full intel **and** its
+ * The `highlight-hex` section: the highlighted hex's full intel **and** its
  * rolled-in attack row, in one bounded panel (one hex, one section).
  */
-const SELECTED_HEX_RECT = HEX_MAP_SECTION_RECTS['selected-hex'];
-const SELECTED_HEX_BODY_X = sectionBodyX(SELECTED_HEX_RECT);
-const SELECTED_HEX_BODY_Y = sectionBodyY(SELECTED_HEX_RECT);
-const SELECTED_HEX_BODY_WIDTH = sectionBodyWidth(SELECTED_HEX_RECT);
+const HIGHLIGHT_HEX_RECT = HEX_MAP_SECTION_RECTS['highlight-hex'];
+const HIGHLIGHT_HEX_BODY_X = sectionBodyX(HIGHLIGHT_HEX_RECT);
+const HIGHLIGHT_HEX_BODY_Y = sectionBodyY(HIGHLIGHT_HEX_RECT);
+const HIGHLIGHT_HEX_BODY_WIDTH = sectionBodyWidth(HIGHLIGHT_HEX_RECT);
 
 /** Gap between the intel body and the attack row's sub-heading below it. */
-const SELECTED_HEX_ATTACK_GAP = 10;
+const HIGHLIGHT_HEX_ATTACK_GAP = 10;
 
 /**
- * Sub-heading of the focused hex's attack row (the rolled-in defence report).
- * Hidden with the row itself when the focused hex is in no attack.
+ * Sub-heading of the highlighted hex's attack row (the rolled-in defence
+ * report). Hidden with the row itself when the hex is in no attack.
  */
-const ATTACK_PANEL_HEADING = 'ATTACK — FOCUSED HEX';
+const ATTACK_PANEL_HEADING = 'ATTACK — HIGHLIGHTED HEX';
 
 /**
  * The held-hex `UPGRADE DEFENCES` action (parent AH-0MWH48IEG00929GQ).
  *
- * Surfaced in the `selected-hex` section when the focused hex is **held** and
- * has a defender (and the render was given an `onUpgradeDefences` handler).
+ * Surfaced in the `highlight-hex` section when the highlighted hex is **held**
+ * and has a defender (and the render was given an `onUpgradeDefences`
+ * handler).
  * Activating it opens the bot-upgrade screen for that defender; an unheld hex
  * (or the read-only gym render, which passes no handlers) never shows it.
  */
@@ -629,7 +633,7 @@ export interface HexMapView {
   /**
    * The section registry: one `{ key, heading, rect }` per rendered section,
    * in reading order (`war-status`, `last-sortie` when the landing carries
-   * news, `map`, `selected-hex`, `controls`).
+   * news, `map`, `highlight-hex`, `controls`).
    *
    * Every rendered text object, tile and arrow lies inside exactly one of
    * these rects, no two rects overlap and every rect lies inside the 960×540
@@ -644,23 +648,33 @@ export interface HexMapView {
   /**
    * The hover tooltip's current text (the last-hovered attack's own numbers),
    * or `''` before any hover. Pointer-only: keyboard users read the same
-   * figures in the `selected-hex` attack row (AC4/AC5).
+   * figures in the `highlight-hex` attack row (AC4/AC5).
    */
   getTooltipText(): string;
   /** Whether the arrow hover tooltip is showing. */
   isTooltipVisible(): boolean;
   /** The focused row key, or `null` when nothing is focusable. */
   getFocusedKey(): string | null;
-  /** The hex the detail panel currently shows, or `null` when the map has no hexes. */
+  /**
+   * The hex the `highlight-hex` section currently describes — the hovered hex
+   * while the pointer is over a tile, otherwise the focused/default hex — or
+   * `null` when the map has no hexes.
+   */
   getPanelKey(): string | null;
-  /** The detail panel's current text (the full known-ahead intel). */
+  /** The `highlight-hex` section's current text (the full known-ahead intel). */
   getPanelText(): string;
   /**
-   * The `selected-hex` section's attack-row text (the focused attack's row),
-   * or `''` when the focused hex is in no attack.
+   * The hex under the pointer, or `null` when the pointer is off every tile.
+   * The hover preview is read-only: it never moves keyboard focus and never
+   * changes what a click or `Enter` activates.
+   */
+  getHoveredKey(): string | null;
+  /**
+   * The `highlight-hex` section's attack-row text (the described hex's attack
+   * row), or `''` when that hex is in no attack.
    */
   getLeftPanelText(): string;
-  /** Whether the `selected-hex` section's attack row is showing. */
+  /** Whether the `highlight-hex` section's attack row is showing. */
   isLeftPanelVisible(): boolean;
   /**
    * The hangar-assault banner's current text (the report model's own
@@ -1405,9 +1419,9 @@ export function renderHexMap(
       : []),
     { key: 'map', heading: model.title, rect: HEX_MAP_SECTION_RECTS.map },
     {
-      key: 'selected-hex',
-      heading: SELECTED_HEX_HEADING,
-      rect: HEX_MAP_SECTION_RECTS['selected-hex'],
+      key: 'highlight-hex',
+      heading: HIGHLIGHT_HEX_HEADING,
+      rect: HEX_MAP_SECTION_RECTS['highlight-hex'],
     },
     {
       key: 'controls',
@@ -1432,6 +1446,14 @@ export function renderHexMap(
   );
   const tileTextByKey = new Map<string, TileLabelTexts>();
   const focusableRows: HexMapRow[] = [];
+  /**
+   * The hex under the pointer, or `null` when the pointer is off every tile.
+   *
+   * Hover is a **read-only preview** of the `highlight-hex` section (the
+   * hangar screen's detail-panel pattern): it never moves keyboard focus and
+   * never changes what a click or `Enter` activates.
+   */
+  let hoveredHexKey: string | null = null;
 
   const focusedKey = (): string | null => {
     const index = focusManager.getFocusedIndex();
@@ -1499,42 +1521,62 @@ export function renderHexMap(
       else if (upgradeable) handlers!.onUpgradeDefences!(intel.id);
     };
 
-    // Hovering either label half shows the headline's focus stroke; clicking
-    // anywhere on the tile selects or deploys.
+    // Hovering any part of the tile previews it in the `HIGHLIGHT HEX`
+    // section and shows the headline's focus stroke; leaving it reverts the
+    // section to the focused (or default) hex. The preview is attached to
+    // every displayed tile — the read-only gym render included — so both
+    // surfaces run the one hover code path without gaining an action.
     const hoverOn = (): void => {
       text.setStyle({
         stroke: TILE_FOCUS_STROKE,
         strokeThickness: TILE_FOCUS_STROKE_WIDTH,
       });
+      previewHex(intel.key);
     };
-    const hoverOff = (): void => paintTiles();
+    const hoverOff = (): void => {
+      paintTiles();
+      previewHex(null);
+    };
+    text.on('pointerover', hoverOn);
+    text.on('pointerout', hoverOff);
+    if (texts.body !== null) {
+      // The coordinates line is not focusable itself, but the whole label
+      // responds to the pointer like the headline does.
+      texts.body.on('pointerover', hoverOn);
+      texts.body.on('pointerout', hoverOff);
+    }
+
+    // The whole tile responds to the pointer, not just the label glyphs.
+    const { x, y } = axialToPixel(intel.q, intel.r);
+    const zone = scene.add.zone(
+      x,
+      y,
+      HEX_SIZE * Math.sqrt(3),
+      HEX_SIZE * 2,
+    );
+    zone.on('pointerover', hoverOn);
+    zone.on('pointerout', hoverOff);
+    objects.push(zone);
+
+    // The tile is pointer-interactive on **both** surfaces so the hover
+    // preview is real input, not just a test seam: the hand cursor is the only
+    // affordance a read-only render withholds, and the click binding is the
+    // only action.
+    const cursor = handlers !== undefined;
+    text.setInteractive({ useHandCursor: cursor });
+    zone.setInteractive({ useHandCursor: cursor });
+    if (texts.body !== null) texts.body.setInteractive({ useHandCursor: cursor });
 
     if (handlers) {
       // Clicking a tile selects it; an unheld tile still deploys (unchanged).
+      // Hover only previews — it never redirects an activation.
       const selectOrDeploy = (): void => {
         if (deployable) handlers.onDeploy!(intel.id);
         else focusRow(intel.key);
       };
-      text.on('pointerover', hoverOn);
-      text.on('pointerout', hoverOff);
       text.on('pointerdown', selectOrDeploy);
-      text.setInteractive({ useHandCursor: true });
-      if (texts.body !== null) {
-        // The coordinates line is not focusable itself, but the whole label
-        // responds to the pointer like the headline does.
-        texts.body.on('pointerover', hoverOn);
-        texts.body.on('pointerout', hoverOff);
-        texts.body.on('pointerdown', selectOrDeploy);
-        texts.body.setInteractive({ useHandCursor: true });
-      }
-
-      // The whole tile is clickable, not just the label glyphs.
-      const { x, y } = axialToPixel(intel.q, intel.r);
-      const zone = scene.add
-        .zone(x, y, HEX_SIZE * Math.sqrt(3), HEX_SIZE * 2)
-        .setInteractive({ useHandCursor: true });
+      if (texts.body !== null) texts.body.on('pointerdown', selectOrDeploy);
       zone.on('pointerdown', selectOrDeploy);
-      objects.push(zone);
     }
 
     focusManager.register(text, activate);
@@ -1596,23 +1638,25 @@ export function renderHexMap(
     columns: gridColumns,
   });
 
-  // ── `selected-hex`: the focused hex's intel AND its attack row ────
+  // ── `highlight-hex`: the highlighted hex's intel AND its attack row ──
   // One hex, one section: the full known-ahead intel and the rolled-in defence
   // report for the same hex render inside one bordered, headed panel, so
   // reading a hex is one story rather than two panels on opposite sides of the
   // screen. `attackDetails` is keyed by the attacked hex id AND its
-  // attacker-origin id, so either focus resolves the same row.
-  drawSectionPanel(scene, objects, SELECTED_HEX_RECT, SELECTED_HEX_HEADING);
+  // attacker-origin id, so either focus resolves the same row. The section
+  // follows the hovered hex while the pointer is on a tile and the focused
+  // (or default) hex otherwise.
+  drawSectionPanel(scene, objects, HIGHLIGHT_HEX_RECT, HIGHLIGHT_HEX_HEADING);
   const panelBody = scene.add.text(
-    SELECTED_HEX_BODY_X,
-    SELECTED_HEX_BODY_Y,
+    HIGHLIGHT_HEX_BODY_X,
+    HIGHLIGHT_HEX_BODY_Y,
     '',
     {
       fontFamily: 'monospace',
       fontSize: SECTION_BODY_SIZE,
       color: TEXT_COLOR,
       lineSpacing: 4,
-      wordWrap: { width: SELECTED_HEX_BODY_WIDTH },
+      wordWrap: { width: HIGHLIGHT_HEX_BODY_WIDTH },
     },
   );
   objects.push(panelBody);
@@ -1620,6 +1664,28 @@ export function renderHexMap(
   let panelKey: string | null = null;
   const hexByKey = (key: string | null): HexIntel | undefined =>
     key === null ? undefined : displayedHexByKey.get(key);
+
+  /**
+   * Points the `HIGHLIGHT HEX` section at the hex under the pointer, or back
+   * at the focused/default hex when `key` is `null` (the pointer left the
+   * map). Focus is untouched, so this is preview only.
+   */
+  const previewHex = (key: string | null): void => {
+    if (hoveredHexKey === key) return;
+    hoveredHexKey = key;
+    updatePanel();
+  };
+
+  /**
+   * The hex the `HIGHLIGHT HEX` section describes: the hex under the pointer
+   * while one is hovered, otherwise the focused hex, or the model's default.
+   */
+  const sectionHexKey = (): string | null => {
+    if (hoveredHexKey !== null && displayedHexByKey.has(hoveredHexKey)) {
+      return hoveredHexKey;
+    }
+    return displayedHexKey();
+  };
 
   /** The displayed hex both panels describe: the focused hex, or the default. */
   const displayedHexKey = (): string | null => {
@@ -1639,11 +1705,11 @@ export function renderHexMap(
 
   // The attack row of the same section, under the intel body: its own
   // sub-heading plus the report model's row text, copied verbatim. Both are
-  // hidden (never moved to another section) when the focused hex is in no
+  // hidden (never moved to another section) when the highlighted hex is in no
   // attack.
   const attackPanelHeading = scene.add.text(
-    SELECTED_HEX_BODY_X,
-    SELECTED_HEX_BODY_Y,
+    HIGHLIGHT_HEX_BODY_X,
+    HIGHLIGHT_HEX_BODY_Y,
     ATTACK_PANEL_HEADING,
     {
       fontFamily: 'monospace',
@@ -1653,50 +1719,50 @@ export function renderHexMap(
   );
   objects.push(attackPanelHeading);
   const attackPanelBody = scene.add.text(
-    SELECTED_HEX_BODY_X,
-    SELECTED_HEX_BODY_Y + 14,
+    HIGHLIGHT_HEX_BODY_X,
+    HIGHLIGHT_HEX_BODY_Y + 14,
     '',
     {
       fontFamily: 'monospace',
       fontSize: SECTION_BODY_SIZE,
       color: TEXT_COLOR,
       lineSpacing: 4,
-      wordWrap: { width: SELECTED_HEX_BODY_WIDTH },
+      wordWrap: { width: HIGHLIGHT_HEX_BODY_WIDTH },
     },
   );
   objects.push(attackPanelBody);
 
   let attackPanelKey: string | null = null;
   const updateAttackPanel = (): void => {
-    const hex = hexByKey(displayedHexKey());
+    const hex = hexByKey(sectionHexKey());
     const detail = hex ? model.attackDetails.get(hex.id) : undefined;
     // The row follows the intel body, whose height depends on how much of the
     // hex is known ahead, so the sub-block is positioned after the intel text
     // is laid out — never at a fixed offset that could collide with it.
-    const top = panelBody.y + panelBody.height + SELECTED_HEX_ATTACK_GAP;
-    attackPanelHeading.setPosition(SELECTED_HEX_BODY_X, top);
-    attackPanelBody.setPosition(SELECTED_HEX_BODY_X, top + 14);
+    const top = panelBody.y + panelBody.height + HIGHLIGHT_HEX_ATTACK_GAP;
+    attackPanelHeading.setPosition(HIGHLIGHT_HEX_BODY_X, top);
+    attackPanelBody.setPosition(HIGHLIGHT_HEX_BODY_X, top + 14);
     attackPanelKey = detail ? hex!.id : null;
     attackPanelBody.setText(detail?.label ?? '');
     attackPanelHeading.setVisible(detail !== undefined);
     attackPanelBody.setVisible(detail !== undefined);
   };
 
-  // ── `selected-hex`: the held-hex `UPGRADE DEFENCES` action ────────
+  // ── `highlight-hex`: the held-hex `UPGRADE DEFENCES` action ────────
   // The one bot-upgrade control surface on the map (parent
   // AH-0MWH48IEG00929GQ). Shown only for a held, defended hex and only when
   // the render carries an `onUpgradeDefences` handler; the read-only gym render
   // therefore offers nothing. It is positioned below the intel/attack block so
   // it can never collide with a long intel label.
   const upgradeText = scene.add.text(
-    SELECTED_HEX_BODY_X,
-    SELECTED_HEX_BODY_Y,
+    HIGHLIGHT_HEX_BODY_X,
+    HIGHLIGHT_HEX_BODY_Y,
     '',
     {
       fontFamily: 'monospace',
       fontSize: SECTION_BODY_SIZE,
       color: UPGRADE_ACTION_COLOR,
-      wordWrap: { width: SELECTED_HEX_BODY_WIDTH },
+      wordWrap: { width: HIGHLIGHT_HEX_BODY_WIDTH },
     },
   );
   upgradeText.setInteractive({ useHandCursor: true });
@@ -1704,7 +1770,7 @@ export function renderHexMap(
 
   let upgradeKey: string | null = null;
   const updateUpgradeRow = (): void => {
-    const hex = hexByKey(displayedHexKey());
+    const hex = hexByKey(sectionHexKey());
     const shown =
       hex !== undefined &&
       hex.held === true &&
@@ -1716,8 +1782,8 @@ export function renderHexMap(
       ? attackPanelBody.y + attackPanelBody.height
       : panelBody.y + panelBody.height;
     upgradeText.setPosition(
-      SELECTED_HEX_BODY_X,
-      anchor + SELECTED_HEX_ATTACK_GAP,
+      HIGHLIGHT_HEX_BODY_X,
+      anchor + HIGHLIGHT_HEX_ATTACK_GAP,
     );
     upgradeKey = shown ? hex!.id : null;
     upgradeText.setText(shown ? UPGRADE_DEFENCES_LABEL : '');
@@ -1731,9 +1797,9 @@ export function renderHexMap(
 
   const updatePanel = (): void => {
     paintTiles();
-    const hex = hexByKey(displayedHexKey());
+    const hex = hexByKey(sectionHexKey());
     panelKey = hex?.key ?? null;
-    // The section heading is the shared `SELECTED HEX` constant; the focused
+    // The section heading is the shared `HIGHLIGHT HEX` constant; the hex it
     // hex's identity and its full known-ahead intel stay in the body, so no
     // information the old titled panel carried is lost.
     panelBody.setText(
@@ -1769,6 +1835,10 @@ export function renderHexMap(
     },
     getPanelKey(): string | null {
       return panelKey;
+    },
+    /** The hex under the pointer, or `null` (the hover-preview seam). */
+    getHoveredKey(): string | null {
+      return hoveredHexKey;
     },
     getPanelText(): string {
       return panelBody.text;

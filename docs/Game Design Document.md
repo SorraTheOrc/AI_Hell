@@ -3702,7 +3702,7 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   | `WAR STATUS` | ring progress, frontier strength / beatable ceiling / in-reach count, hangar hull and banked minerals/cores |
   | `LAST SORTIE` | the transient "what just happened" news — hangar-assault outcome, banked hex income and the failed-attack `HEX WEAKENED: <hex> AGG <from> → <to>` line, plus the thin run result / banked win bonus only on a landing with **no** sortie result (those two are folded into the results dialog when one is carried) — **only** when the landing carries news, never an empty box |
   | `HANGAR WAR — HEX MAP` (the map) | the ring tiles, attack arrows and the hangar marker |
-  | `SELECTED HEX` | the focused hex's full intel **and** its `ATTACK — FOCUSED HEX` row (the attack row is hidden, never moved, when the hex is in no attack) |
+  | `HIGHLIGHT HEX` | the highlighted hex's full intel **and** its `ATTACK — HIGHLIGHTED HEX` row (the attack row is hidden, never moved, when the hex is in no attack); the highlighted hex is the one under the pointer while hovering a tile, else the focused/default hex |
   | `CONTROLS` | the `READ THE MAP` legend, the keyboard hint line and the `◀ HANGAR` row |
 
   The renderer publishes the same section registry (`sections`: one
@@ -3713,14 +3713,19 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   hard-wrapped hangar-assault lines drawn together — so a full win landing's
   aftermath ends inside its panel instead of spilling past the frame
   (AH-0MWNEQRSI008DIY8). The
-  focused hex's **known-ahead intel** lives in `SELECTED HEX`: held/unheld and
+  focused hex's **known-ahead intel** lives in `HIGHLIGHT HEX`: held/unheld and
   aggression on the tile (tile colour plus a readable `AGG n` badge, the
   tile's border inset ~1px so a held green and an unheld red border both stay
   visible where they meet — AH-0MWPO52IE008DDO2), and — for
   the focused hex (tab/arrows move focus; read-only renders default to the
   model's first hex) — the boss that holds it, what that boss is **strong and
   weak against**, the weapon or upgrade the hex grants, the defending hull and
-  any queued attack (AH-0MW3VG6WJ004HRI9). Every line of that overview carries
+  any queued attack (AH-0MW3VG6WJ004HRI9). Pointing at a displayed tile
+  **previews** that hex in the section — its intel body, attack row and
+  upgrade row — and leaving the tile reverts to the focused/default hex, the
+  hangar screen's read-only hover pattern: the preview never moves keyboard
+  focus and never changes what a click or `Enter` activates
+  (AH-0MXB2UT43003DP7D). Every line of that overview carries
 an explicit capitalised title (`ID:`, `STATE:`, `AGGRESSION:`, `BOSS:`,
 `STRENGTHS:`, `WEAKNESSES:`, `GRANT:`, `DEFENDER:`, `SKILL:`) so the player never decodes an abbreviation. A queued
 attack is **not** a detail-panel paragraph: it rides the **green incoming
@@ -3738,7 +3743,7 @@ arrow** per resolved attack, and one **green `INCOMING` attack arrow** per
 queued attack on a held hex (both with an inline `PAST`/`INCOMING` non-colour
 glyph so the two kinds survive greyscale or colour-vision deficiency), each
 arrow's own numbers in a hover tooltip — plus that resolved attack's numbers as
-the attack row of the `SELECTED HEX` section, and a `CONTROLS` key naming the
+the attack row of the `HIGHLIGHT HEX` section, and a `CONTROLS` key naming the
 red/green arrow kinds and their glyphs (there is no separate report screen and
 no `PENDING ATTACK` text block; AH-0MXCHSUB60010V8J). Activating an
 **unheld** hex opens the **ship-config (hangar) screen pre-targeted at that
@@ -3805,7 +3810,7 @@ hangar one click apart") and carries no target, so its `▶ DEPLOY` keeps the
 weakest-unheld default; ESC returns to the menu.
 
 The **between-sortie defence report** is not a screen of its own: it is drawn on
-the map (attack arrows on the ring plus the `SELECTED HEX` section's attack row)
+the map (attack arrows on the ring plus the `HIGHLIGHT HEX` section's attack row)
 from the tick record a deployment hands over — see
 § *[The defence report](#the-defence-report)* below.
 
@@ -3826,7 +3831,7 @@ the rest of the campaign. The mini-boss victory runs the capture cycle
 the mini-boss defeat → **`HexMapScene`** with the **post-battle results dialog**
 open over the paused map (§ *The post-battle results dialog* below), and — once
 it is dismissed with one confirm — the map itself carrying the between-sortie
-report: the newly held hex, the tick's attack arrows and the `SELECTED HEX`
+report: the newly held hex, the tick's attack arrows and the `HIGHLIGHT HEX`
 section's attack row are all one surface, and there is no separate screen to
 click through.
 
@@ -4579,8 +4584,8 @@ map renders it on its one integrated view without re-deriving a single figure:
   that tile, and the tooltip is clamped inside the screen frame at the map's
   edges. A queued attack is therefore **no longer printed as a
   `PENDING ATTACK:` text block** (or a `STRIKE FIRST AT …` line) in the
-  `SELECTED HEX` panel: the green arrow and its tooltip carry that information.
-- **The `SELECTED HEX` section's attack row** for the inspected arrow endpoint
+  `HIGHLIGHT HEX` panel: the green arrow and its tooltip carry that information.
+- **The `HIGHLIGHT HEX` section's attack row** for the inspected arrow endpoint
   (drawn in the same panel as that hex's intel). It names which
   hexes were attacked, whether each **held or fell**, and the numbers that
   decided it — defender rating, attacking force, aggression multiplier, jitter,
@@ -4944,8 +4949,8 @@ and its gym (AGENTS.md gym↔game parity):
   `renderHexMap`) — read-only, so the tile aggression badges and the detail
   panel defaulting to the model's first hex are what the game shows — including
   the **sectioned layout** (the same `sections` registry, `LAST SORTIE` news and
-  `SELECTED HEX` intel-plus-attack-row grouping) and the **rolled-in report**:
-  the attack arrows and the `SELECTED HEX` section's attack row built from the
+  `HIGHLIGHT HEX` intel-plus-attack-row grouping) and the **rolled-in report**:
+  the attack arrows and the `HIGHLIGHT HEX` section's attack row built from the
   **shipped** frontier tick's record (`runFrontierTick`, with the panel rows
   copied from `buildDefenceReport`) — and exposes the
   `take hex → leave bot → tick` control surface through the documented
