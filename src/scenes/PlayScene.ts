@@ -4178,9 +4178,9 @@ export class PlayScene extends CombatScene<
    * Ends a hex deployment on its mini-boss (AH-0MWCOW4IQ003XST5): resolves the
    * hex capture through the shared {@link resolveHexCapture} cycle, then ends
    * the run as a victory that lands on the hex map immediately. A Hangar War
-   * win plays **no** victory celebration — no fanfare, flash/rings/confetti or
-   * fireworks — matching a skirmish mini-boss kill, which only plays the
-   * shared death sweep (AH-0MX5EBPGL0027CMH). Wave/level accounting is never
+   * win plays **no** victory celebration — no fanfare, flash/rings/confetti —
+   * matching a skirmish mini-boss kill, which only plays the shared death
+   * sweep (AH-0MX5EBPGL0027CMH). Wave/level accounting is never
    * advanced — the final boss can never be triggered from the hex map,
    * including on the campaign's final level.
    */
