@@ -535,22 +535,22 @@ Committed evidence:
 
 | Ring | Line | Per-deployment (mean) | Total (mean, min–max) | Losses | Expected losses | Budget |
 |---|---|---|---|---|---|---|
-| 1 (6 hexes) | grind | 15.28 min | **33.4 min** (24.7–46.9) | 3.7 | 3.7 | 30–90 min · **in-window** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | 14.97 min | **33.1 min** (23.8–46.9) | 3.7 | 3.7 | 30–90 min · **in-window** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | 0.21 min | **11.8 min** (11.0–12.7) | 1.0 | 4.5 | not applicable (ring not secured) |
-| 2 (12 hexes) | grind | 25.63 min | **59.1 min** (51.9–71.3) | 7.0 | 7.0 | 60–180 min · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | grind | 26.15 min | **60.2 min** (51.8–74.5) | 7.0 | 7.0 | 60–180 min · **in-window** (AH-0MWFDQCFV007BZE5) |
 | 2 (12 hexes) | rush | 1.29 min | **35.3 min** (24.3–47.1) | 1.0 | 8.7 | not applicable (ring not secured) |
 
 The **Per-deployment (mean)** column is the artifact's
 `summary.deploymentMinutes.mean` for that ring and line — the measured arena
 time of a single one-level deployment, which is what the retry term replays and
 what the grind totals are built from. It is deliberately **not** the ring total
-(that is the next column): ring 2 grind is 25.63 min of measured deployments
-plus 24 min of modelled between-sortie visits plus 9.52 min of modelled retries
+(that is the next column): ring 2 grind is 26.15 min of measured deployments
+plus 24 min of modelled between-sortie visits plus 10.06 min of modelled retries
 (seven losses replaying their own measured length) plus 0.0 min of re-capture,
-which sums to the 59.1 min total. The retries term is the seed-set aggregate,
-not seed 1's sample: its **9.52 min mean is ≈16.1 % of the 59.1 min mean total**,
+which sums to the 60.2 min total. The retries term is the seed-set aggregate,
+not seed 1's sample: its **10.06 min mean is ≈16.7 % of the 60.2 min mean total**,
 and the operator-facing text report prints it as
-`retries 9.5 min (min 4.7, max 15.5)`. The report renders the
+`retries 10.1 min (min 4.7, max 17.1)`. The report renders the
 `between sorties`, `retries` and `exposed re-capture` lines from the same
 summary aggregates — the seed-set mean with its min–max — so the printed text
 and the JSON artifact always describe the same population, never seed 1's
@@ -563,13 +563,13 @@ honours each wave's `shootEnabled` gate (AH-0MWFDQ9EY004NO4X), so the levels
 1–3 opening is the no-fire sortie it is in the game: the weaker hexes are
 captured and the firing tail is lost. Since the arena began modelling the
 shipped game's kill-drop mineral economy (AH-0MWT5CRJ600382MS), every wreck pays
-salvage, so the firing tail shortens: ring 1 grind measures **33.4 min** and
-sits **in-window** of the derived 30–90 window (3.4 min above the 30-minute
-window floor), while ring 2 grind **59.1 min** sits **within-tolerance** of the
-derived 60–180 window (0.9 min under the window floor, inside its 12-minute
-tolerance). The pair was re-measured to 33.4/59.1 min when the on-route
-diversion bonus changed the competent bot's pickup routing
-(AH-0MXLSW8A6009B3KE), after 26.8/57.9 min when the 75 %
+salvage, so the firing tail shortens: ring 1 grind measures **33.1 min** and
+sits **in-window** of the derived 30–90 window (3.1 min above the 30-minute
+window floor), while ring 2 grind **60.2 min** sits **in-window** of the
+derived 60–180 window (0.2 min above the window floor). The pair was
+re-measured to 33.1/60.2 min when the review follow-up retuned the competent
+bot's mineral eagerness after the on-route diversion bonus changed its pickup
+routing (AH-0MXLSW8A6009B3KE), after 26.8/57.9 min when the 75 %
 one-per-category hold-full choice guarantee landed (F6, AH-0MXF0K6XG008WR7Z),
 following the area weapons Quake and Depth Charge joining the drop pool and
 the opportunistic-collection change that had moved the competent bot's default
@@ -579,8 +579,8 @@ tolerance** of each window's width (±6 min for ring 1, ±12 min for ring 2).
 Each verdict is re-computed by the harness and re-ruled by its own linked
 rebalancing item — **AH-0MWFDQ9EY004NO4X** (ring 1) and
 **AH-0MWFDQCFV007BZE5** (ring 2) — never re-worded.
-- **The playstyle trade is real.** The rush line is **faster** (11.8 vs 33.4 min
-for ring 1; 35.3 vs 59.1 min for ring 2) but **riskier** — it leaves five (ring
+- **The playstyle trade is real.** The rush line is **faster** (11.8 vs 33.1 min
+for ring 1; 35.3 vs 60.2 min for ring 2) but **riskier** — it leaves five (ring
 1) / eleven (ring 2) hexes exposed (≈3.5 / 7.7 expected retakes), forfeits the
 salvage of its failed attempts and does not secure the ring, while the grind
 secures it. Neither line dominates.

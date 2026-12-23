@@ -1805,10 +1805,11 @@ balance report.
   after the F6 one-per-category hold-full guarantee landed (AH-0MXF0K6XG008WR7Z),
   following the area weapons Quake and Depth Charge joining the drop pool (F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD).
   The on-route diversion bonus then changed the competent bot's pickup routing
-  (AH-0MXLSW8A6009B3KE) and re-measured the pair to **30.17 min**
-  (26.33–36.78) — **in-window** of its 30–90 window — and **58.08 min**
-  (55.14–61.56) — **within-tolerance** (1.9 min below its 60-minute floor,
-  inside its 12-minute tolerance). The windows, tolerances and per-hex budget
+  (AH-0MXLSW8A6009B3KE) and its 2026-12-23 review follow-up retuned the
+  bot's mineral eagerness, re-measuring the pair to **33.11 min**
+  (23.78–46.94) — **in-window** of its 30–90 window — and **60.21 min**
+  (51.82–74.50) — **in-window** of its 60–180 window. The windows, tolerances
+  and per-hex budget
   are untouched — see *Mineral supply: the modelled kill-drop economy* above
   and `docs/dev/ring-timing-baseline.json`.
 
@@ -1824,8 +1825,8 @@ balance report.
   (26.33–27.41, `within-tolerance`) and ring 2 grind **57.90 min**
   (55.14–62.26, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
   reproducing byte-identically before and after (the figures were later
-  re-measured to 30.17/58.08 min by the on-route diversion bonus,
-  AH-0MXLSW8A6009B3KE). **Fidelity note:** the
+  re-measured to 33.11/60.21 min by the on-route diversion bonus and its
+  review follow-up, AH-0MXLSW8A6009B3KE). **Fidelity note:** the
   headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
   to a hostile's `health` (barrier first) and models **no** hex matchup
   multiplier (`src/ai/eval/arena.ts`), so the harness cannot isolate this

@@ -82,6 +82,7 @@ import {
   enemyTargets,
   extraLifeTargets,
   nearestTarget,
+  reverseIntoMineralsTarget,
   withoutOvershot,
   type ContentTarget,
   type NearestTarget,
@@ -124,6 +125,34 @@ function standoffScratch(
     | undefined;
   if (existing) return existing;
   const created: StandoffScratch = { inStandoff: null };
+  view.memory.scratch[scratchKey] = created;
+  return created;
+}
+
+/**
+ * Cross-tick state for the reverse-into-minerals retreat
+ * (AH-0MXLSW8A6009B3KE review): true while the bot is deliberately backing
+ * into a mineral behind it, so the retreat continues past the standoff band
+ * and past a lost firing-solution horizon instead of stopping the moment the
+ * enemy is no longer inside `inRange`/`holdStation`. Kept on the run's
+ * {@link BotBehaviourContext.memory} (not in a closure) so a run restart
+ * resets it with every other piece of bot memory.
+ */
+interface ReverseIntoMineralsScratch {
+  backing: boolean;
+}
+
+/** Resolves the reverse-into-minerals scratch, creating it on first use. */
+function reverseIntoMineralsScratch(
+  view: BotBehaviourContext,
+  key: string,
+): ReverseIntoMineralsScratch {
+  const scratchKey = `${key}:reverseIntoMinerals`;
+  const existing = view.memory.scratch[scratchKey] as
+    | ReverseIntoMineralsScratch
+    | undefined;
+  if (existing) return existing;
+  const created: ReverseIntoMineralsScratch = { backing: false };
   view.memory.scratch[scratchKey] = created;
   return created;
 }
@@ -830,19 +859,68 @@ function engageBehaviour(
         view.world.reverseEnabled &&
         distance <= t.reverseRetreatRange &&
         (hasThreateningShot || hasImminentHazard);
-      const thrust = holdStation
+      // Reverse-into-minerals retreat (AH-0MXLSW8A6009B3KE review): while the
+      // bot is firing at the enemy it is engaging (calm, aim held) and a
+      // mineral lies in the strip directly behind it, back into the mineral
+      // under reverse thrust. The fixed-forward guns stay on the enemy (the
+      // aim bearing is unchanged) so the bot keeps firing while it sweeps the
+      // pickup up, and it only starts at its standoff (`holdStation`/`inRange`)
+      // or while already backing — never fighting the closing approach. The
+      // retreat stops as soon as the mineral is no longer behind, range slack
+      // to the enemy runs out, or a threat appears (the kite/evade paths own
+      // that). `reverseIntoMineralsSpeed` caps the backward speed so it backs
+      // in slowly: reverse is requested only below the cap, otherwise the ship
+      // coasts on friction.
+      const calm = !hasThreateningShot && !hasImminentHazard && !mustReposition;
+      const mineralBehind =
+        isEnemy &&
+        holdAim &&
+        calm &&
+        view.world.reverseEnabled &&
+        weaponRange > 0
+          ? reverseIntoMineralsTarget(
+              player,
+              aimPoint,
+              distance,
+              view.world.minerals,
+              weaponRange,
+              t,
+              wrapWorld,
+            )
+          : null;
+      const backingState = reverseIntoMineralsScratch(
+        view,
+        COMPETENT_BEHAVIOUR_IDS.engage,
+      );
+      const inBacking =
+        mineralBehind !== null &&
+        (holdStation || inRange || backingState.backing);
+      backingState.backing = inBacking;
+      const objectiveLength = Math.hypot(objective.x, objective.y);
+      const ux = objectiveLength > 1e-6 ? objective.x / objectiveLength : 0;
+      const uy = objectiveLength > 1e-6 ? objective.y / objectiveLength : 0;
+      const retreatSpeed = -(
+        (view.snapshot.player?.vx ?? 0) * ux +
+        (view.snapshot.player?.vy ?? 0) * uy
+      );
+      const reverseIntoMinerals =
+        inBacking && retreatSpeed <= t.reverseIntoMineralsSpeed;
+      const thrust = inBacking
         ? false
-        : mustReposition
-          ? true
-          : inRange && holdAim
-            ? false
-            : mayThrust(view.snapshot, t, distance, standoffDistance);
+        : holdStation
+          ? false
+          : mustReposition
+            ? true
+            : inRange && holdAim
+              ? false
+              : mayThrust(view.snapshot, t, distance, standoffDistance);
       // Brake-assist (AC1) while closing when forward thrust would overshoot.
       // Only **outside** the standoff band: inside it the ship holds the
       // standoff and coasts, so the retro thruster never fires back-and-forth
       // with the forward press across the boundary
       // (AH-0MWT4BBYO0085CN8 · RAC2).
       const brake =
+        !inBacking &&
         !holdStation &&
         !inRange &&
         !thrust &&
@@ -860,7 +938,11 @@ function engageBehaviour(
           // holds the axis.
           thrust,
           longTravel: distance >= t.longTravelDistance,
-          reverse: mustReposition ? false : kite || brake,
+          reverse: mustReposition
+            ? false
+            : inBacking
+              ? reverseIntoMinerals
+              : kite || brake,
           // The engagement target is exempt from the *predictive* hazard test:
           // the bot deliberately aims at it, so predicting a collision with it
           // would reject the aim bearing and break engagement. It still keeps
@@ -882,8 +964,10 @@ function engageBehaviour(
           aim: holdAim && !mustReposition,
           // Holding station: no throttle press at all, whatever bearing the
           // safety fan chooses (AH-0MWW2PFU8001J0PM · RAC2). The hull only
-          // rotates onto the solved aim bearing.
-          hold: holdStation,
+          // rotates onto the solved aim bearing. The reverse-into-minerals
+          // retreat uses the same suppression so the aim fan cannot add a
+          // forward press while the hull backs into a mineral.
+          hold: holdStation || inBacking,
           // The firing axis is authoritative for a **driving** aim plan
           // (AH-0MX8QSRT8000GPL8 audit rejection): the safety fan must not
           // trade the weapon axis away for clearance or for loose incoming

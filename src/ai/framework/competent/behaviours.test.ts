@@ -2048,3 +2048,178 @@ describe('on-route diversion (AH-0MXLSW8A6009B3KE · AC7)', () => {
     expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
   });
 });
+
+/**
+ * Slow reverse retreat into minerals behind the ship while firing
+ * (AH-0MXLSW8A6009B3KE review).
+ *
+ * While the bot fires at the enemy it is engaging, a mineral directly behind
+ * it (with the enemy inside weapon reach, spare range to retreat and no threat)
+ * makes it back into the mineral under reverse thrust with the nose still on
+ * the enemy. The retreat is gentle (backward speed capped), starts at the
+ * standoff and continues past it while the mineral and range slack remain, and
+ * never fires for a mineral in front, off the retreat strip, out of range, on
+ * a threat, with the thruster disabled, on the boss goal or with the kill
+ * switch at 0.
+ */
+describe('engage behaviour — reverse into minerals behind while firing (AH-0MXLSW8A6009B3KE review)', () => {
+  /** Ship 120 px west of the enemy, weapon reaching 400 px, 220 px of slack. */
+  const FIRING_SCREEN = (extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+    makeSnapshot({
+      player: { ...PLAYER, weaponRange: 400 },
+      enemies: [enemy(600, 270, 'scout')],
+      minerals: [mineral(300, 270)],
+      reverseEnabled: true,
+      ...extra,
+    });
+
+  /** Runs the engage behaviour with the given goal and (optional) shared memory. */
+  function runEngage(
+    snapshot: ReturnType<typeof makeSnapshot>,
+    goalId: string = COMPETENT_GOAL_IDS.engageEnemy,
+    memory: ReturnType<typeof createBotMemory> = createBotMemory(),
+    tunables: CompetentBotTunables = T,
+  ) {
+    const engageRun = createCompetentBehaviours(tunables).require('engage');
+    const goal = createCompetentGoals(tunables).require(goalId);
+    const intent = engageRun.run({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory,
+      dt: 0.1,
+      goal,
+    });
+    expect(intent).not.toBeNull();
+    return intent!;
+  }
+
+  it('backs into a mineral behind while keeping the nose and aim on the enemy', () => {
+    const intent = runEngage(FIRING_SCREEN());
+    expect(intent.reverse).toBe(true);
+    expect(intent.thrust).toBe(false);
+    expect(intent.aim).toBe(true);
+    // The nose still points at the enemy (+x); reverse thrust moves it away.
+    expect(intent.dirX).toBeCloseTo(1, 3);
+    expect(intent.dirY).toBeCloseTo(0, 3);
+  });
+
+  it('backs in gently: coasts instead of pressing reverse above the speed cap', () => {
+    // Already retreating west (away from the east enemy) at 60 px/s, above the
+    // 45 px/s gentle cap: it holds aim and coasts rather than accelerating.
+    const intent = runEngage(
+      FIRING_SCREEN({ player: { ...PLAYER, vx: -60, vy: 0, weaponRange: 400 } }),
+    );
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(false);
+    expect(intent.aim).toBe(true);
+    expect(intent.dirX).toBeCloseTo(1, 3);
+  });
+
+  it('keeps backing past the standoff band while the mineral and range slack remain', () => {
+    const memory = createBotMemory();
+    // Tick 1 at 120 px (inside the 140 px standoff): starts the retreat.
+    const first = runEngage(FIRING_SCREEN(), COMPETENT_GOAL_IDS.engageEnemy, memory);
+    expect(first.reverse).toBe(true);
+    // Tick 2 at 150 px (outside the 140 px standoff, hysteresis 0): the
+    // sticky retreat state keeps backing toward the still-behind mineral.
+    const second = runEngage(
+      FIRING_SCREEN({ player: { x: 450, y: 270, vx: 0, vy: 0, weaponRange: 400 } }),
+      COMPETENT_GOAL_IDS.engageEnemy,
+      memory,
+    );
+    expect(second.reverse).toBe(true);
+    expect(second.thrust).toBe(false);
+  });
+
+  it('does not start a retreat while still closing on the enemy', () => {
+    // 320 px away with a 700 px weapon: plenty of slack, but the bot has not
+    // reached its standoff yet, so it closes instead of backing away.
+    const intent = runEngage(
+      makeSnapshot({
+        player: { ...PLAYER, weaponRange: 700 },
+        enemies: [enemy(800, 270, 'scout')],
+        minerals: [mineral(300, 270)],
+        reverseEnabled: true,
+      }),
+    );
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(true);
+  });
+
+  it('does not back into a mineral in front of the ship or off the retreat strip', () => {
+    const inFront = runEngage(FIRING_SCREEN({ minerals: [mineral(540, 270)] }));
+    expect(inFront.reverse).toBe(false);
+    const offStrip = runEngage(
+      FIRING_SCREEN({
+        minerals: [
+          mineral(
+            300,
+            270 + T.reverseIntoMineralsCorridorWidth + 1,
+          ),
+        ],
+      }),
+    );
+    expect(offStrip.reverse).toBe(false);
+  });
+
+  it('does not back when the retreat would take the enemy out of weapon reach', () => {
+    // 120 px from the enemy with 260 px reach leaves 80 px of slack after the
+    // 60 px margin, less than the 180 px to the mineral behind.
+    const intent = runEngage(
+      FIRING_SCREEN({ player: { ...PLAYER, weaponRange: 260 } }),
+    );
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(false);
+  });
+
+  it('does not back while a genuine threat is present', () => {
+    const intent = runEngage(
+      FIRING_SCREEN({ enemyBullets: [bullet(480, 150, 0, 100)] }),
+    );
+    // The enemy is beyond the 90 px kiting band, so the threat only cancels
+    // the mineral retreat; the ship keeps its calm hold.
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(false);
+  });
+
+  it('does not back when the reverse thruster is disabled', () => {
+    const intent = runEngage(FIRING_SCREEN({ reverseEnabled: false }));
+    expect(intent.reverse).toBe(false);
+  });
+
+  it('never backs into minerals on the hard-primary boss goal (AC3)', () => {
+    const intent = runEngage(
+      makeSnapshot({
+        player: { ...PLAYER, weaponRange: 400 },
+        boss: boss(600, 270),
+        minerals: [mineral(300, 270)],
+        reverseEnabled: true,
+      }),
+      COMPETENT_GOAL_IDS.engageBoss,
+    );
+    expect(intent.reverse).toBe(false);
+  });
+
+  it('honours reverseIntoMineralsRange = 0 as the kill switch', () => {
+    const off = resolveCompetentTunables({ reverseIntoMineralsRange: 0 });
+    const intent = runEngage(FIRING_SCREEN(), COMPETENT_GOAL_IDS.engageEnemy, createBotMemory(), off);
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(false);
+  });
+
+  it('backs into a mineral behind across a torus seam, judged by the wrapped route', () => {
+    // Seam geometry: player at (940,270), enemy at (60,270) (80 px east across
+    // the seam), mineral behind at (850,270) (90 px west).
+    const seam = runEngage(
+      makeSnapshot({
+        player: { x: 940, y: 270, vx: 0, vy: 0, weaponRange: 400 },
+        enemies: [enemy(60, 270, 'scout')],
+        minerals: [mineral(850, 270)],
+        reverseEnabled: true,
+      }),
+    );
+    expect(seam.reverse).toBe(true);
+    expect(seam.dirX).toBeCloseTo(1, 3);
+    expect(seam.dirY).toBeCloseTo(0, 3);
+  });
+});

@@ -700,11 +700,85 @@ export function mineralDiversionPayoff(
   let cluster = 0;
   for (const mineral of view.world.minerals) {
     if (wrappedDistance(nearest.point, mineral, wrap) <= t.mineralClusterRadius) {
-      cluster += mineralValue({ x: mineral.x, y: mineral.y, contentId: mineral.type, value: mineral.value });
+      cluster += mineralValue({
+        x: mineral.x,
+        y: mineral.y,
+        contentId: mineral.type,
+        value: mineral.value,
+      });
     }
   }
   const worth = clamp01(cluster / t.mineralDepositValue);
   return opportunisticDiversionPayoff(view, t, nearest.point, worth, content);
+}
+
+/**
+ * The mineral behind the ship a firing bot can **back into**
+ * (AH-0MXLSW8A6009B3KE review).
+ *
+ * While the bot is firing at the enemy it is engaging, the guns are
+ * fixed-forward, so the nose stays on the aim bearing and reverse thrust moves
+ * the ship along that line extended **backwards** (away from the enemy). A
+ * mineral lying in that narrow strip can be collected for free by backing into
+ * it without stopping the fire. The helper returns the nearest qualifying
+ * mineral, or `null` when none can be reached safely:
+ *
+ * - **behind the ship** — its projection along the ship→aim line is negative
+ *   (a mineral between the ship and the enemy is not a retreat target);
+ * - **on the retreat strip** — its cross-track offset is at most
+ *   `reverseIntoMineralsCorridorWidth` px, so the straight retreat path really
+ *   sweeps it;
+ * - **within reach** — within `reverseIntoMineralsRange` px of the ship; and
+ * - **inside the spent range** — `distance + mineralDistance <= weaponRange -
+ *   reverseIntoMineralsRangeMargin`, so the engaged enemy stays inside weapon
+ *   reach for the whole retreat: the bot never backs out of firing range and
+ *   never starts a retreat it would have to abandon half way (which would
+ *   oscillate between backing and closing).
+ *
+ * `reverseIntoMineralsRange = 0` disables the behaviour (kill switch); an
+ * unknown weapon range (`0`) also disables it, since "has range available"
+ * cannot be promised without a reach. Wrapped deltas judge the strip across a
+ * torus seam by the path actually flown.
+ */
+export function reverseIntoMineralsTarget(
+  player: BotWorldPoint,
+  aimPoint: BotWorldPoint,
+  targetDistance: number,
+  minerals: readonly BotWorldPoint[],
+  weaponRange: number,
+  t: CompetentBotTunables,
+  wrap: WrapWorld,
+): BotWorldPoint | null {
+  const searchRange = t.reverseIntoMineralsRange;
+  if (searchRange <= 0 || weaponRange <= 0) return null;
+  const ux0 = wrappedAxisDelta(player.x, aimPoint.x, wrap.width);
+  const uy0 = wrappedAxisDelta(player.y, aimPoint.y, wrap.height);
+  const lineLength = Math.hypot(ux0, uy0);
+  if (lineLength <= 1e-6) return null;
+  const ux = ux0 / lineLength;
+  const uy = uy0 / lineLength;
+  const slack =
+    weaponRange - Math.max(0, t.reverseIntoMineralsRangeMargin) - targetDistance;
+  if (slack <= 0) return null;
+  const corridor = Math.max(0, t.reverseIntoMineralsCorridorWidth);
+  let best: BotWorldPoint | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const mineral of minerals) {
+    const dx = wrappedAxisDelta(player.x, mineral.x, wrap.width);
+    const dy = wrappedAxisDelta(player.y, mineral.y, wrap.height);
+    const distance = Math.hypot(dx, dy);
+    if (distance <= 1e-6) continue;
+    if (distance > searchRange || distance > slack) continue;
+    // Projection along the nose→enemy line: negative is behind the ship.
+    if (dx * ux + dy * uy >= 0) continue;
+    const lateral = Math.abs(dx * uy - dy * ux);
+    if (lateral > corridor) continue;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = mineral;
+    }
+  }
+  return best;
 }
 
 /**

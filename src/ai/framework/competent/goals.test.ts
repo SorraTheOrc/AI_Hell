@@ -25,6 +25,7 @@ import {
   nearestTarget,
   opportunisticDiversionPayoff,
   resolveLifecyclePosture,
+  reverseIntoMineralsTarget,
   survivalUrgency,
   withoutOvershot,
 } from './goals';
@@ -1437,5 +1438,96 @@ describe('on-route diversion bonus (AH-0MXLSW8A6009B3KE)', () => {
   it('is deterministic: the same view yields the same on-route payoff', () => {
     const view = screen();
     expect(payoffAt(view, 400, 100)).toBe(payoffAt(view, 400, 100));
+  });
+});
+
+/**
+ * Reverse-into-minerals geometry (AH-0MXLSW8A6009B3KE review).
+ *
+ * While the bot fires at the enemy it is engaging, its fixed-forward guns keep
+ * the nose on the aim bearing, so reverse thrust can only move it straight
+ * backwards along the enemy line. These tests pin when a mineral behind the
+ * ship is a valid slow retreat target: behind the ship, on the retreat strip,
+ * within range, and reachable before the enemy leaves weapon reach.
+ */
+describe('reverse-into-minerals target (AH-0MXLSW8A6009B3KE review)', () => {
+  const SHIP = { x: 400, y: 100, vx: 0, vy: 0 };
+  const ENEMY = { x: 520, y: 100 };
+  const WRAP = botWrapWorld(T);
+  /** 120 px from the enemy, plenty of slack at weaponRange 400. */
+  const targetAt = (
+    minerals: readonly { x: number; y: number }[],
+    weaponRange = 400,
+    tunables: CompetentBotTunables = T,
+    enemyPoint = ENEMY,
+  ) =>
+    reverseIntoMineralsTarget(
+      SHIP,
+      enemyPoint,
+      120,
+      minerals,
+      weaponRange,
+      tunables,
+      botWrapWorld(tunables),
+    );
+
+  it('returns the nearest mineral directly behind the ship inside the strip', () => {
+    const near = { x: 320, y: 100 };
+    const far = { x: 250, y: 100 };
+    expect(targetAt([far, near])).toBe(near);
+  });
+
+  it('ignores a mineral in front of the ship (between it and the enemy)', () => {
+    expect(targetAt([{ x: 460, y: 100 }])).toBeNull();
+  });
+
+  it('respects the lateral corridor around the retreat line', () => {
+    const corridor = T.reverseIntoMineralsCorridorWidth;
+    expect(targetAt([{ x: 300, y: 100 + corridor + 1 }])).toBeNull();
+    expect(targetAt([{ x: 300, y: 100 + corridor }])).not.toBeNull();
+  });
+
+  it('requires the whole retreat to stay inside weapon range for the enemy', () => {
+    // slack = weaponRange - margin - distance = 260 - 60 - 120 = 80 px.
+    expect(targetAt([{ x: 300, y: 100 }], 260)).toBeNull(); // 100 px away
+    expect(targetAt([{ x: 320, y: 100 }], 260)).not.toBeNull(); // 80 px away
+  });
+
+  it('is disabled when the weapon range is unknown or the kill switch is 0 (AC4)', () => {
+    expect(targetAt([{ x: 300, y: 100 }], 0)).toBeNull();
+    const off = resolveCompetentTunables({ reverseIntoMineralsRange: 0 });
+    expect(targetAt([{ x: 300, y: 100 }], 400, off)).toBeNull();
+  });
+
+  it('judges the strip across a torus seam by the wrapped route', () => {
+    // Ship at width-20, enemy 40 px east across the seam: behind the ship is
+    // west (x decreasing), so x=width-50 is 30 px directly behind it.
+    const seamShip = { x: WRAP.width - 20, y: 100, vx: 0, vy: 0 };
+    const seamEnemy = { x: 20, y: 100 };
+    const behind = { x: WRAP.width - 50, y: 100 };
+    const ahead = { x: 5, y: 100 };
+    const seamTarget = (minerals: readonly { x: number; y: number }[]) =>
+      reverseIntoMineralsTarget(
+        seamShip,
+        seamEnemy,
+        40,
+        minerals,
+        400,
+        T,
+        WRAP,
+      );
+    expect(seamTarget([ahead])).toBeNull();
+    expect(seamTarget([behind])).toBe(behind);
+    // Mirror the same geometry away from the seam: identical result.
+    const plain = reverseIntoMineralsTarget(
+      { x: 400, y: 100 },
+      { x: 440, y: 100 },
+      40,
+      [{ x: 370, y: 100 }],
+      400,
+      T,
+      WRAP,
+    );
+    expect(plain).toEqual({ x: 370, y: 100 });
   });
 });

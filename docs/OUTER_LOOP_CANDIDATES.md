@@ -1117,17 +1117,18 @@ replace storage behind the same injectable interface (§6.6).
   sortie** (a captured hex's grant owned from the next deployment, ring 1's
   grants entering ring 2; AH-0MW9QA2YC009PSF5), each ring's deployments ramp in
   aggression as the ring's hexes are captured and the no-fire levels 1–3 play
-  as authored. The ring-2 grind is **59.1 minutes** — 25.6 of measured
-  deployments, 24 between sorties, 9.5 of modelled retries (the seven lost
+  as authored. The ring-2 grind is **60.2 minutes** — 26.1 of measured
+  deployments, 24 between sorties, 10.1 of modelled retries (the seven lost
   attempts replaying their own measured length) and 0.0 of re-capture
-  (25.6 + 24 + 9.5 + 0.0 = 59.1) — so ring 2 reads **within-tolerance** of its
-  derived 60–180 window, 0.9 min under its floor but inside its 12-minute
-  tolerance, with its rebalancing ruling live on AH-0MWFDQCFV007BZE5; ring 1
-  measures **33.4 minutes** (15.3 of measured deployments + 12 between sorties
+  (26.1 + 24 + 10.1 + 0.0 = 60.2) — so ring 2 reads **in-window** of its
+  derived 60–180 window, 0.2 min above its floor, with its rebalancing
+  ruling live on AH-0MWFDQCFV007BZE5; ring 1
+  measures **33.1 minutes** (15.0 of measured deployments + 12 between sorties
   + 6.1 of modelled retries + 0.0 of re-capture) and sits **in-window** of the
-  derived 30–90 window, 3.4 minutes above its floor (AH-0MWFDQ9EY004NO4X). The
-  pair was re-measured when the on-route diversion bonus changed the competent
-  bot's pickup routing (AH-0MXLSW8A6009B3KE), after the F6 one-per-category
+  derived 30–90 window, 3.1 minutes above its floor (AH-0MWFDQ9EY004NO4X). The
+  pair was re-measured when the review follow-up retuned the competent bot's
+  mineral eagerness after the on-route diversion bonus changed its pickup
+  routing (AH-0MXLSW8A6009B3KE), after the F6 one-per-category
   hold-full guarantee landed (AH-0MXF0K6XG008WR7Z), following the area weapons
   Quake and Depth Charge joining the drop pool (F3, AH-0MXF0K0ND0049VAG; F4,
   AH-0MXF0K194003R5CD) and the opportunistic-collection change that moved the

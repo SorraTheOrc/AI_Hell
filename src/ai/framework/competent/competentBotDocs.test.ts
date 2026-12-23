@@ -147,6 +147,13 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toContain('onRouteCorridorWidth');
     expect(doc).toContain('onRouteBeyondEnemyWindow');
     expect(doc).toMatch(/on-route/i);
+    // Review follow-up: the slow reverse retreat into minerals behind the ship
+    // and its tunables are documented alongside the hold-station posture.
+    expect(doc).toContain('reverseIntoMineralsTarget');
+    expect(doc).toContain('reverseIntoMineralsRange');
+    expect(doc).toContain('reverseIntoMineralsCorridorWidth');
+    expect(doc).toContain('reverseIntoMineralsRangeMargin');
+    expect(doc).toContain('reverseIntoMineralsSpeed');
   });
 
   it('documents the activity model and its regression guard (AH-0MX8U1V56001IOD6)', () => {

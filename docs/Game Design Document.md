@@ -4673,9 +4673,9 @@ Measured baseline (seeds 1–3, competent bot; artifact
 
 | Ring | Line | Total mean (min–max) | Losses | Budget |
 |---|---|---|---|---|
-| 1 (6 hexes) | grind | **33.4 min** (24.7–46.9) | 3.7 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | **33.1 min** (23.8–46.9) | 3.7 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | **11.8 min** (11.0–12.7) | 1.0 | ring not secured |
-| 2 (12 hexes) | grind | **59.1 min** (51.9–71.3) | 7.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | grind | **60.2 min** (51.8–74.5) | 7.0 | 60–180 · **in-window** (AH-0MWFDQCFV007BZE5) |
 | 2 (12 hexes) | rush | **35.3 min** (24.3–47.1) | 1.0 | ring not secured |
 
 The per-hex budget **5–15 minutes per deployment** (AH-0MWHU5AV800969NA)
@@ -4690,14 +4690,15 @@ are captured and the firing tail is lost. The arena now also models the shipped
 game's **kill-drop mineral economy** (AH-0MWT5CRJ600382MS: every wreck pays
 salvage through the shared rule instead of the old fixed 18-point field), which
 shortens the firing tail, and hostile mineral **absorption** (AH-0MWT5CSF8003CFQF)
-re-drops the swallowed count, lifting both grind lines. Ring 1 grind **33.4 min**
-against its derived 30–90 window reads **`in-window`** (3.4 min above the
-30-minute window floor), and ring 2 grind **59.1 min** against 60–180 reads
-**`within-tolerance`** (0.9 min under the window floor, inside its 12-minute
-tolerance) — verdicts computed by the harness from the producer's per-hex
+re-drops the swallowed count, lifting both grind lines. Ring 1 grind **33.1 min**
+against its derived 30–90 window reads **`in-window`** (3.1 min above the
+30-minute window floor), and ring 2 grind **60.2 min** against 60–180 reads
+**`in-window`** (0.2 min above the window floor) — verdicts computed by the
+harness from the producer's per-hex
 budget, never a re-word of the old window. The pair was re-measured when the
-on-route diversion bonus changed the competent bot's pickup routing
-(AH-0MXLSW8A6009B3KE), after the F6 one-per-category hold-full guarantee landed
+on-route diversion bonus and its 2026-12-23 review follow-up changed the
+competent bot's pickup routing (AH-0MXLSW8A6009B3KE), after the F6
+one-per-category hold-full guarantee landed
 (AH-0MXF0K6XG008WR7Z), following the area weapons Quake and Depth Charge
 joining the drop pool (F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD) and
 the opportunistic-collection change that moved the competent bot's default
@@ -4733,11 +4734,11 @@ and ~0.11 (ring 2, 1.33 of 12). The after-figures below are **measured**.
 | Ring · line | Captures | Deposit per deployment (minerals / cores) | At the mini-boss checkpoint (per captured) | Mineral-eq per deployment |
 |---|---|---|---|---|
 | 1 grind (before) | 1.33 of 6 (22.2 %) | 4.0 / 0.22* | 18.0 / 1* | 26.2 |
-| 1 grind (after) | 9 of 18 (50.0 %) | **64.4 / 0.5** | **128.8 / 1.0** | **114.4** |
+| 1 grind (after) | 9 of 18 (50.0 %) | **65.0 / 0.5** | **130.0 / 1.0** | **115.0** |
 | 1 rush (before) | 0 of 1 | 0 / 0 | — | 0 |
 | 1 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 | 2 grind (before) | 1.33 of 12 (11.1 %) | 1.86 / 0.11* | 16.75 / 1* | 13.0 |
-| 2 grind (after) | 18 of 36 (50.0 %) | **53.2 / 0.5** | **106.4 / 1.0** | **103.2** |
+| 2 grind (after) | 18 of 36 (50.0 %) | **51.3 / 0.5** | **102.6 / 1.0** | **101.3** |
 | 2 rush (before) | 0.33 of 1 | 6.0 / 0.33* | 18.0 / 1* | 39.3 |
 | 2 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 
@@ -4748,7 +4749,7 @@ only — the unlock tree spends **both** currencies.
 The **verdict**: capture rate still beats the campaign slice (ring-1 grind
 22.2 % → 50.0 %; ring-2 grind 11.1 % → 50.0 %), so per-deployment **cores** rose.
 Per-deployment **minerals** rose far past the pre-pass-through 9.0 / 6.0 target
-(ring 1 64.4, ring 2 53.2; re-measured after the F6 one-per-category hold-full
+(ring 1 65.0, ring 2 51.3; re-measured after the F6 one-per-category hold-full
 guarantee, AH-0MXF0K6XG008WR7Z, following the area weapons Quake and Depth
 Charge joining the drop pool, F3 AH-0MXF0K0ND0049VAG / F4 AH-0MXF0K194003R5CD, and
 the opportunistic-collection change that moved the competent bot's default
@@ -4758,8 +4759,8 @@ arena now models the
 field in real-supply mode; every wreck pays salvage through the shared
 `src/core/mineralPayout.ts` rule) **and hostile mineral absorption**
 (AH-0MWT5CSF8003CFQF — a live non-asteroid hostile swallows the minerals it
-overlaps and the wreck re-drops that count), so a captured sortie banks **128.8
-(ring 1) / 106.4 (ring 2)** minerals at its mini-boss checkpoint instead of
+overlaps and the wreck re-drops that count), so a captured sortie banks **130.0
+(ring 1) / 102.6 (ring 2)** minerals at its mini-boss checkpoint instead of
 11.7 / 6.1 on the old fixed field. The audit follow-up's pass-through collection
 (AH-0MWJ1680Z001QYV2) and the ring's capture-progress aggression ramp
 (AH-0MWFDQ9EY004NO4X) still shape how much of that field the bot sweeps up, but
@@ -4809,7 +4810,7 @@ The unlock pace therefore
 | Cluster Missile `cluster` (160 / 1) | 40 | **3** | 4 |
 | Hardened Plating `hardened_plating` (80 / 1) | 20 | **2** | 2 |
 | Anti-Maw Plating `anti_maw_plating` (110 / 2) — added by AH-0MVWZYJ740037EZ1 | — | **4** | 4 |
-| Bomb Rack `bomb` (130 / 1) | — | **3** | 3 |
+| Bomb Rack `bomb` (130 / 1) | — | **2** | 3 |
 | Salvage Magnet `magnet` (200 / 2) | — | **4** | 4 |
 | Dual `dual` (100 / 1) — added by the price ladder AH-0MWWMIKCA0068VOT | — | **2** | 2 |
 | Spread `spread` (100 / 1) — the former free starter, priced by AH-0MXBCFMZE008TDVZ | free | **2** | 2 |
@@ -4820,8 +4821,8 @@ The unlock pace therefore
 | Arc `arc` (250 / 3) | — | **6** | 6 |
 | Quake `quake` (245 / 2) — the new area weapon (F3, AH-0MXF0K0ND0049VAG) | — | **4** | 5 |
 | Depth Charge `depth_charge` (255 / 2) — the second new area weapon (F4, AH-0MXF0K194003R5CD) | — | **4** | 5 |
-| Rear Guard `rear_guard` (130 / 1) | — | **3** | 3 |
-| Broadside `broadside` (210 / 2) | — | **4** | 4 |
+| Rear Guard `rear_guard` (130 / 1) | — | **2** | 3 |
+| Broadside `broadside` (210 / 2) | — | **4** | 5 |
 | Railgun `railgun` (230 / 2) | — | **4** | 5 |
 | Shard Swarm `shard_swarm` (140 / 1) | — | **3** | 3 |
 | Heavy Slug `heavy_slug` (150 / 2) | — | **4** | 4 |
@@ -4895,10 +4896,10 @@ pinned separately.
 Two lines are measured, and both are viable:
 
 - **Grind** — every hex weakest-aggression-first, the weapon hex last, ring
-  secured: **30.2 min** for ring 1 and **58.1 min** for ring 2, banking salvage
+  secured: **33.1 min** for ring 1 and **60.2 min** for ring 2, banking salvage
   and ending with a held ring.
 - **Rush** — the weapon hex first, then straight into the next ring: **11.8 min**
-  and **25.1 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈3.5 / 7.7
+  and **35.3 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈3.5 / 7.7
 expected retakes and forfeiting the salvage of any failed attempt.
 
 **Neither line dominates**: the rush is faster but riskier and ends with an
@@ -4907,8 +4908,8 @@ and banks the salvage. Both lines are playable in the shipped capture cycle —
 the captured weapon hex is the ring's capstone, so holding it opens the next
 ring (`isRingOpenable`) while the skipped hexes are carried with their own
 aggression and defenders for the frontier tick. The re-measured grind totals
-are re-rated against the per-hex budget's derived windows: ring 1 **27.8 min**
-vs 30–90 reads **`within-tolerance`**, ring 2 **60.3 min** vs 60–180 reads
+are re-rated against the per-hex budget's derived windows: ring 1 **33.1 min**
+vs 30–90 reads **`in-window`**, ring 2 **60.2 min** vs 60–180 reads
 **`in-window`** — each is recorded with its
 new measurement and re-ruled
 by its own linked rebalancing item (**AH-0MWFDQ9EY004NO4X** ring 1,

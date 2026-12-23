@@ -50,6 +50,7 @@ export {
   enemyTargets,
   nearestTarget,
   onRouteAlignmentFactor,
+  reverseIntoMineralsTarget,
   survivalUrgency,
   type ContentTarget,
   type NearestTarget,
