@@ -216,6 +216,61 @@ One out-of-scope tooling follow-up was filed (AH-0MXWPTDRO004PQA5): the
 host-band gate reads the launch load average only, so a mid-run load rise is
 visible only in the per-step raw reports.
 
+### Verification sweep — enemy-variety epic (AH-0MXCE2LNZ008SCHQ)
+
+**`Recorded:`** commit `da1f9ae22` (the measured tree; this documentation
+change touches no game code) · 2026-12-23 ·
+[reference machine](#reference-machine) — headless Chromium 140
+(**SwiftShader** software WebGL, the default backend) · CPU throttle **1×**
+(the default) · host load (1/5/15 min) **1.18 / 2.90 / 3.22** at launch ·
+AH-0MXCE2LNZ008SCHQ.
+
+One `npm run perf:sweep -- --seed 2013458503` at the documented defaults
+(aggression 5, 15 s window with a 5 s warm-up, 1× CPU throttle, 400-enemy
+ceiling, 30-minute budget) — the same seed as the recorded reference sweep,
+the [quiet-host re-baseline](./perf/quiet-host-rebaseline-2026-12-20.json) and
+the 2026-12-21 verification sweep, so the representative loadout and the
+shoot/dive mix match step-for-step. The sweep stopped at the first below-30
+step:
+
+> **playable to 100 enemies; first failure at 150 with average 23.8 FPS**
+
+| Step | Enemies | Dive % | Loadout (level) | Min FPS | Avg FPS | Max FPS | Verdict | Host load (1 min) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 50 | 28 % (14 divers) | `cannon`, `rapid L4`, `wave_laser L4`, `quake L4`, `shard_swarm L4`, `phase_shift L4`, `teleport L4` | 29.9 | 43.8 | 60.6 | playable | 3.79 |
+| 1 | 100 | 48 % (48 divers) | same | 5.0 | 32.5 | 60.2 | playable | 6.22 |
+| 2 | 150 | 39 % (59 divers) | same | 10.0 | 23.8 | 60.2 | failure | 7.24 |
+
+The full archetype mixes are identical to the quiet-host re-baseline: step 0
+(`diver` 14, `tank` 6, `swarm` 7, `phaser` 10, `raider` 8, `march` 5), step 1
+(`diver` 48, `tank` 9, `swarm` 14, `phaser` 9, `raider` 8, `march` 12) and
+step 2 (`diver` 59, `tank` 12, `swarm` 25, `phaser` 19, `raider` 20, `march`
+15). Frame-time percentiles track the baseline too: p50/p95 16.7 / 33.4 ms at
+50 enemies, 33.3 / 33.4 ms at 100 and 49.9 / 50.1 ms at 150. Both playable-step
+averages sit inside the documented ±20 % noise floor against the quiet-host
+re-baseline (commit `673c9c6c9`, same seed, same machine), and the playable
+ceiling is **unchanged at 100 enemies**:
+
+| Enemies | Quiet-host baseline avg FPS | Verification avg FPS | Delta | Verdict |
+|---|---|---|---|---|
+| 50 | 45.79 | 43.78 | −4.4 % | playable |
+| 100 | 32.67 | 32.53 | −0.4 % | playable |
+| 150 | 19.84 | 23.75 | +19.7 % | failure |
+
+A first run of the same seed (launch load 2.29 / 4.13 / 3.51) had the 100-enemy
+step dip to 26.96 average FPS (p50 33.3 ms, p95 50.0 ms) while the per-step
+1-minute load rose to 7.33 — the top of the ≤ 8 band — reporting playable to
+50. The repeat above (launch load 1.18) reproduced the baseline ceiling and
+p95 at the same 100-enemy step (33.4 ms), so the single low run is host-load
+noise, not a code regression; per the [noise floor](#noise-floor), the
+verdict rests on the repeat and the p50/p95 match.
+
+No regression was found against the 100-enemy baseline, and the F1–F8
+movement-path changes moved no measurable frame cost (bounded-path behaviour
+is unit-tested in `src/scenes/core/movementPaths.test.ts`). The verdict JSON
+is committed at
+[`docs/perf/sweep-verification-2026-12-23.json`](./perf/sweep-verification-2026-12-23.json).
+
 ### What the sweep measures
 
 - **Enemies that shoot *and* dive.** Every step fields the six late-game
