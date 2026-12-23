@@ -9,8 +9,10 @@
  * (default bonus 0.25–1.25), scattered near the death site.
  *
  * Also pins the Salvage bounty seam (`scatterSalvageMineralDrops`,
- * AH-0MVJ72I8O0009T09): the same scatter maths and RNG draw order, but the
- * drops render orange so the bounty is visible on the field.
+ * AH-0MVJ72I8O0009T09, value AH-0MXC4TYA00085A56): the same scatter maths and
+ * RNG draw order, but the drops render orange and are worth
+ * `MINERAL_SALVAGE_VALUE` (3) minerals each so the bounty is visible — and
+ * rewarding — on the field.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -28,6 +30,7 @@ import {
   MINERAL_DROP_MULTIPLIER,
   MINERAL_REDROP_SCATTER_RADIUS,
   MINERAL_SALVAGE_COLOR,
+  MINERAL_SALVAGE_VALUE,
 } from '../../core/constants';
 import type { FormationOffset } from '../../utils/formations';
 import {
@@ -412,6 +415,17 @@ describe('scatterSalvageMineralDrops — orange Salvage bounty seam (AH-0MVJ72I8
       expect(drop.x).toBe(400);
       expect(drop.y).toBe(300);
     }
+  });
+
+  it('each orange dot is worth MINERAL_SALVAGE_VALUE (3) minerals (AH-0MXC4TYA00085A56)', async () => {
+    booted = await bootScene([HarnessScene]);
+    const scene = booted.scene;
+
+    const drops = scatterSalvageMineralDrops(scene, 400, 300, 3, () => 0);
+
+    expect(drops).toHaveLength(3);
+    expect(MINERAL_SALVAGE_VALUE).toBe(3);
+    expect(drops.every((d) => d.value === MINERAL_SALVAGE_VALUE)).toBe(true);
   });
 
   it('scatters within the shared re-drop radius, like an ordinary drop', async () => {
