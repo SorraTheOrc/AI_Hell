@@ -14,10 +14,12 @@
  * is removed. Phasers never collide with each other (GDD §2.6): the scene
  * does not install any collision between Phasers.
  *
- * Audio (GDD §7.3): destruction audio is owned by the base scene
- * (`playDestructionSound()`), not by this entity (no double-play). The
- * helper lives in `src/audio/effects.ts` and degrades to a safe no-op
- * without an AudioContext.
+ * Audio (GDD §7.3): destruction audio is dispatched through the shared
+ * `BaseEnemy.playDestructionAudio` seam (AH-0MXCCKKOS005GRWU), which maps the
+ * enemy's configured weapon id / archetype to a destruction family
+ * (`src/audio/enemyDestructionAudio.ts` — this archetype's `laser` weapon
+ * resolves to the laser family; otherwise the generic cue). No scene branches
+ * on archetype, and the cues degrade to a safe no-op without an AudioContext.
  */
 
 import Phaser from 'phaser';
