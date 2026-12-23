@@ -33,6 +33,8 @@ import {
   type HexContractDefinition,
   type HexRingDefinition,
 } from './hexRing';
+import { normaliseMatchupWeaponId } from './hexMatchup';
+import { availableWeaponIdsAtRing } from './weaponAvailability';
 
 /** The six ring-1 coordinates, clockwise from the eastern corner. */
 const RING_ONE_COORDINATES: ReadonlyArray<readonly [number, number]> = [
@@ -487,6 +489,37 @@ describe('matchup weapon availability (AH-0MXC4LAS70023RD3)', () => {
         validateRingDefinitions(ringIndex, definitions),
         `ring ${ringIndex}`,
       ).toEqual({ ok: true, issues: [] });
+    }
+  });
+
+  it('generated rings across many seeds publish only weapons available at their ring', () => {
+    const seeds = [1, 2, 3, 7, 42, 4242, 99_983, 1_234_567];
+    const ringIndices = [1, 2, 3, 5, 8];
+    for (const seed of seeds) {
+      for (const ringIndex of ringIndices) {
+        const definitions = ringDefinitionsFor(seed, ringIndex);
+        const available = availableWeaponIdsAtRing(ringIndex);
+        for (const definition of definitions) {
+          for (const weapon of [
+            ...definition.strengths,
+            ...definition.weaknesses,
+          ]) {
+            const id = normaliseMatchupWeaponId(weapon);
+            expect(
+              id !== null && available.has(id),
+              `seed ${seed} ring ${ringIndex} ${definition.id}: ${weapon}`,
+            ).toBe(true);
+          }
+        }
+        const { ok, issues } = validateRingDefinitions(ringIndex, definitions);
+        expect(
+          issues.filter(
+            (issue) => issue.kind === 'matchup-weapon-not-available',
+          ),
+          `seed ${seed} ring ${ringIndex}`,
+        ).toEqual([]);
+        expect(ok, `seed ${seed} ring ${ringIndex}`).toBe(true);
+      }
     }
   });
 });
