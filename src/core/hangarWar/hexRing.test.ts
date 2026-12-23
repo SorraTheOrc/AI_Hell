@@ -21,6 +21,7 @@ import {
   areNeighbours,
   createRingState,
   generateRing,
+  generateSeededRing,
   hexNeighbours,
   isHexLandmarkId,
   isHexPersonalityId,
@@ -35,6 +36,8 @@ import {
 } from './hexRing';
 import { normaliseMatchupWeaponId } from './hexMatchup';
 import { availableWeaponIdsAtRing } from './weaponAvailability';
+import { resolveHexGrant } from './captureCycle';
+import { findHangarEntry } from './hangarEconomy';
 
 /** The six ring-1 coordinates, clockwise from the eastern corner. */
 const RING_ONE_COORDINATES: ReadonlyArray<readonly [number, number]> = [
@@ -772,5 +775,69 @@ describe('ringWeaponHex (AH-0MWLE79AF0014AHJ)', () => {
       [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => ringWeaponHex(seed, 1)?.id),
     );
     expect(ids.size).toBeGreaterThan(1);
+  });
+});
+
+/**
+ * Generated-ring invariants and grant economy across many seeds
+ * (AH-0MWLE79AF0014AHJ AC1): the generator's invariant validation and grant
+ * resolution must hold for every seed and large ring index, not just the one
+ * fixture.
+ */
+describe('generated-ring invariants and grant economy across many seeds (AH-0MWLE79AF0014AHJ)', () => {
+  it('validates every generated ring across many seeds and large ring indices', () => {
+    const seeds = [1, 2, 3, 7, 42, 4242, 99_983, 1_234_567];
+    const ringIndices = [1, 2, 3, 5, 8, 13, 21];
+    for (const seed of seeds) {
+      for (const ringIndex of ringIndices) {
+        const ring = generateSeededRing(seed, ringIndex);
+        const { ok, issues } = validateRingDefinitions(ringIndex, ring.hexes);
+        expect(issues, `seed ${seed} ring ${ringIndex}`).toEqual([]);
+        expect(ok, `seed ${seed} ring ${ringIndex}`).toBe(true);
+        expect(ring.hexes, `seed ${seed} ring ${ringIndex} size`).toHaveLength(
+          ringSize(ringIndex),
+        );
+        expect(
+          ring.hexes.filter((hex) => hex.weaponHex),
+          `seed ${seed} ring ${ringIndex} weapon hexes`,
+        ).toHaveLength(1);
+        expect(
+          ring.hexes.filter((hex) => hex.isSpecialMission === true),
+          `seed ${seed} ring ${ringIndex} special mission hexes`,
+        ).toHaveLength(1);
+        expect(
+          new Set(ring.hexes.map((hex) => hex.id)).size,
+          `seed ${seed} ring ${ringIndex} unique ids`,
+        ).toBe(ring.hexes.length);
+        expect(
+          new Set(ring.hexes.map((hex) => `${hex.q},${hex.r}`)).size,
+          `seed ${seed} ring ${ringIndex} unique coordinates`,
+        ).toBe(ring.hexes.length);
+      }
+    }
+  });
+
+  it('resolves every generated grant to a catalogue entry with a matching kind', () => {
+    for (let seed = 1; seed <= 12; seed += 1) {
+      for (const ringIndex of [1, 2, 3, 6, 12]) {
+        const ring = generateSeededRing(seed, ringIndex);
+        for (const hex of ring.hexes) {
+          const grant = resolveHexGrant(hex.grants);
+          expect(
+            grant,
+            `seed ${seed} ring ${ringIndex} hex ${hex.id} grant ${hex.grants}`,
+          ).not.toBeNull();
+          const entry = findHangarEntry(grant!.entryId);
+          expect(
+            entry,
+            `seed ${seed} ring ${ringIndex} hex ${hex.id} grant entry`,
+          ).not.toBeNull();
+          expect(
+            grant!.kind,
+            `seed ${seed} ring ${ringIndex} hex ${hex.id} grant kind`,
+          ).toBe(entry!.kind);
+        }
+      }
+    }
   });
 });
