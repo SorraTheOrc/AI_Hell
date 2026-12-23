@@ -23,6 +23,7 @@ const GUIDE = read('docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md');
 const PARITY = read('docs/GYM_PARITY.md');
 const README = read('README.md');
 const CSV = read('src/data/enemy-configs.csv');
+const MOVEMENT_PATHS_SOURCE = read('src/scenes/core/movementPaths.ts');
 
 /** Slice `source` from `startMarker` to the first of `endMarkers`. */
 function sliceBetween(
@@ -198,6 +199,30 @@ describe('Movement-variety roster documentation (AH-0MXCE2L3P000XYTG)', () => {
         expect(document, `${label} missing movement path ${pathId}`).toContain(
           pathId,
         );
+      }
+    }
+  });
+
+  it('records each upgraded and net-new archetype path in the movementPaths code comments', () => {
+    const ownership = sliceBetween(
+      MOVEMENT_PATHS_SOURCE,
+      ' * ## Archetype ownership',
+      [' * ## Layering, not replacement'],
+    );
+    for (const owner of OWNERS) {
+      const row = ownership
+        .split('\n')
+        .find((line) => line.includes(`**${owner.name}**`));
+      expect(
+        row,
+        `movementPaths code comment missing ownership row for ${owner.name}`,
+      ).toBeDefined();
+      if (!row) continue;
+      for (const pathId of owner.paths) {
+        expect(
+          row,
+          `movementPaths code comment ${owner.name} row missing path ${pathId}`,
+        ).toContain(`\`${pathId}\``);
       }
     }
   });

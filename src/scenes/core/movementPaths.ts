@@ -15,6 +15,22 @@
  * | `bounce` | curved bank in from an edge that settles on the slot |
  * | `slot-swap` | ease over to a partner slot and back, over time |
  *
+ * ## Archetype ownership (epic AH-0MXBYRJ1G005YWRW, F9 roster docs)
+ *
+ * The four upgraded formation archetypes and three net-new path owners each
+ * attach their path(s) through `config.movementPath` (mirrored in GDD §4.1,
+ * `docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` and `docs/GYM_PARITY.md`):
+ *
+ * | Archetype | Shared path(s) | Entity |
+ * |-----------|----------------|--------|
+ * | **Scout** (upgraded) | `weave` + periodic `swoop` | `Scout` |
+ * | **Tank** (upgraded) | `strafe` (descend, traverse, hold) | `Tank` |
+ * | **Phaser** (upgraded) | `loop` on the retained orbital ring | `Phaser` |
+ * | **Swarm** (upgraded) | `bounce` entry + `slot-swap` churn | `Swarm` |
+ * | **Swooper** (net-new) | `swoop` alone | `Swooper` |
+ * | **Sine Waver** (net-new) | `weave` alone | `SineWaver` |
+ * | **Looper** (net-new) | `loop` alone, continuous | `Looper` |
+ *
  * ## Layering, not replacement
  *
  * A path produces an **offset** relative to the formation slot the scene's
