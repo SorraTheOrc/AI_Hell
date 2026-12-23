@@ -82,6 +82,7 @@ interface EnemyWeaponSfxHooks {
 
 interface EnemyWeaponDefinition {
   readonly id: string;
+  readonly description: string;
   readonly shotPattern: string;
   readonly cadence: { readonly intervalMs: number };
   readonly telegraph: { readonly durationMs: number };
@@ -94,6 +95,9 @@ interface EnemyWeaponDefinition {
 interface EnemyWeaponsModule {
   readonly ENEMY_WEAPON_IDS: readonly string[];
   readonly ENEMY_WEAPON_REGISTRY: Readonly<Record<string, EnemyWeaponDefinition>>;
+  readonly RADIAL_RING_ROTATION_STEP_RAD: number;
+  readonly COORDINATED_STAGGER_MS: number;
+  readonly COORDINATED_STAGGER_FAN_RAD: number;
   readonly DEFAULT_ENEMY_WEAPON_ID: string;
   resolveEnemyWeapon(weaponId: string): EnemyWeaponDefinition;
   isValidEnemyWeaponId(weaponId: string): boolean;
@@ -226,6 +230,20 @@ describe('enemy-weapon registry — one definition per weapon id (AC1)', () => {
     expect(none.sfx.fire).toBeNull();
     expect(none.sfx.advance).toBeNull();
     expect(none.construct({}, 0)).toEqual([]);
+  });
+
+  it('pins the existing-weapon variety pass behaviours (AH-0MXCCKK16008EMUC)', async () => {
+    const mod = await loadEnemyWeapons();
+
+    // Scout: the aimed pellet accelerates over flight (bounded speed ramp).
+    expect(mod.ENEMY_WEAPON_REGISTRY.aimed.description).toContain('accelerates');
+    // Tank: successive radial volleys rotate the ring phase by a shared step.
+    expect(mod.RADIAL_RING_ROTATION_STEP_RAD).toBeGreaterThan(0);
+    expect(mod.ENEMY_WEAPON_REGISTRY.radial.description).toContain('spirals');
+    // Swarm: the coordinated burst staggers its flecks on the 16th-note lattice.
+    expect(mod.COORDINATED_STAGGER_MS).toBeGreaterThan(0);
+    expect(mod.COORDINATED_STAGGER_MS % 187.5).toBeCloseTo(0, 6);
+    expect(mod.COORDINATED_STAGGER_FAN_RAD).toBeGreaterThan(0);
   });
 
   it('pins the net-new weapons to their behaviour and a ≥ 500 ms telegraph', async () => {

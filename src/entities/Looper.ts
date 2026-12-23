@@ -20,6 +20,10 @@ import Phaser from 'phaser';
 
 import { Scout, type ScoutConfig } from './Scout';
 import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import {
+  BULLET_CONSTANT_ID,
+  type BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 
 // ── Visual / behaviour tuning (GDD §4.1) ────────────────────────────
 
@@ -40,6 +44,16 @@ export const LOOPER_BULLET_SPEED = 100;
 
 /** Milliseconds between aimed shots. */
 export const LOOPER_FIRE_INTERVAL = 1312.5;
+
+/**
+ * Looper bullet movement: straight-line constant velocity — pinned explicitly
+ * so the Scout's variety-pass `accelerate` default (AH-0MXCCKK16008EMUC) can
+ * never leak into the Looper's aimed shots, which stay the historical
+ * straight pellet (regression-pinned in `enemyVarietyPass.test.ts`).
+ */
+export const LOOPER_BULLET_MOVEMENT: BulletMovementSpec = Object.freeze({
+  pattern: BULLET_CONSTANT_ID,
+});
 
 // ── Shared movement path: continuous loop (AH-0MXCE2HH9004ZEHJ) ─────
 //
@@ -95,6 +109,7 @@ export class Looper extends Scout {
       bulletSize: config.bulletSize ?? LOOPER_BULLET_SIZE,
       bulletSpeed: config.bulletSpeed ?? LOOPER_BULLET_SPEED,
       fireInterval: config.fireInterval ?? LOOPER_FIRE_INTERVAL,
+      bulletMovement: config.bulletMovement ?? LOOPER_BULLET_MOVEMENT,
       movementPath: config.movementPath ?? LOOPER_MOVEMENT_PATH,
     });
   }

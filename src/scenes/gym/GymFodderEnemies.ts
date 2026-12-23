@@ -196,7 +196,10 @@ const ENEMY_SLIDER_RANGES: Record<string, { min: number; max: number; step: numb
   startYMax: { min: 0, max: GAME_HEIGHT, step: 1 },
   size: { min: 6, max: 80, step: 1 },
   bulletSize: { min: 1, max: 12, step: 1 },
-  fireInterval: { min: 100, max: 5000, step: 50 },
+  // Beat-grid cadence (AH-0MXCCKK16008EMUC AC3): the slider steps on the shared
+  // 187.5 ms 16th-note lattice (80 BPM) so a designer cannot author an off-grid
+  // fireInterval in the gym.
+  fireInterval: { min: 187.5, max: 4875, step: 187.5 },
   shotProbability: { min: 0, max: 1, step: 0.05 },
   bulletSpeed: { min: 40, max: 600, step: 5 },
   // Bullet TTL in seconds — matches FACTOR_RANGES.bulletLifetime so designers

@@ -132,6 +132,36 @@ describe('existing-weapon variety pass (AH-0MXCCKK16008EMUC)', () => {
     expect(pellet.movement?.componentId).toBe(BULLET_CONSTANT_ID);
   });
 
+  it('Looper stays on the historical straight aimed shot (does not inherit the Scout accelerate default)', async () => {
+    const scene = await makeScene();
+    const looper = createEnemyFromConfig(
+      scene,
+      {
+        ...DEFAULT_ENEMY_CONFIGS.looper,
+        key: 'looper',
+        fireInterval: 1,
+        shotProbability: 1,
+      },
+      ENTITY_X,
+      ENTITY_Y,
+      { row: 0, col: 0 },
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget(x: number, y: number): void;
+    };
+    looper.shootEnabled = true;
+    looper.setAimTarget(ENTITY_X, ENTITY_Y - 100);
+
+    expect(fireForEnemy(looper, 'looper', NOW)).toHaveLength(0);
+    const [pellet] = fireForEnemy<EnemyWeaponBullet>(
+      looper,
+      'looper',
+      NOW + 600,
+    );
+    expect(pellet.movement?.componentId).toBe(BULLET_CONSTANT_ID);
+  });
+
   it('Tank radial volleys rotate the ring phase on the shared spiral step', async () => {
     const scene = await makeScene();
     const tank = createEnemyFromConfig(
