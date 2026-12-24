@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.6.0 (2026-12-24)
+> **Release focus:** This release focuses on making combat and progression more varied and fair, with enemies that weave, curve, and attack using mines, homing missiles, and lasers, alongside weapon upgrades that mix rapid, long-range, and area types. It also improves the AI and demo bot behavior, generates endless seeded hex maps, and clarifies hex intel and sortie reports for players.
+### Features
+- Upgrades now share one rule set, so future balance changes apply to both your ship and bots. (AH-0MXNRPS0Y0062M4X)
+- The demo bot now sweeps up minerals and power-ups on its way to enemies. (AH-0MXLSW8A6009B3KE)
+- Enemies now attack with mines, homing missiles, and lasers, with varied sounds for hits and kills. (AH-0MXBYUK0W004CJVD)
+- Every war's hex map is now generated from its seed, so the frontier never ends. (AH-0MWL4SNKR001CDAA)
+- Weapon upgrades now mix rapid, long-range and area types, with sound and rhythm matching each role. (AH-0MXEIDMD40018VSV)
+- Enemy bullets can now weave and curve in sine-wave patterns instead of flying straight. (AH-0MXC4421N000KJ76)
+- Sortie reports now show map coordinates instead of cryptic hex IDs, so you can find each hex at a glance. (AH-0MXNWPP3S007LYLU)
+- Enemies now weave, swoop, loop and strafe, plus three new foes, so each type flies differently. (AH-0MXBYRJ1G005YWRW)
+- Upgrading a weapon in the hangar now auto-equips it, so it's ready to fly right away. (AH-0MXTN19QE0043XF4)
+- Hex War boss kills now end cleanly on the explosion and go straight to the map, with no leftover fireworks. (AH-0MX5EBPGL0027CMH)
+- Your AI ship now closes in so all its weapons can fire, not just the longest-range one. (AH-0MXLSXA80002TXNI)
+- Developers can now find clear guides for the bot-churn and perf-sweep tools, helping keep releases moving smoothly. (AH-0MY1KXXM5003779I)
+- Your owned hexes now only get tougher when you upgrade them, so battles stay fair. (AH-0MXDWODBK009GAV3)
+- Hovering a hex now previews its intel, attack and upgrade details in the HIGHLIGHT HEX panel. (AH-0MXB2UT43003DP7D)
+- The Mystery UFO now collects multiple minerals per trip, paying their full value and scaling up with upgrades. (AH-0MXB1Q9J60089WMI)
+- Orange Salvage minerals are now worth 3 each, making the Salvage power-up far more rewarding. (AH-0MXC4TYA00085A56)
+### Bug Fixes
+- Boss intel now only lists strengths and weaknesses you can actually buy or field at your ring. (AH-0MXC4LAS70023RD3)
+- The demo ship now steers in smooth, human-like bursts instead of rapid thruster taps. (AH-0MXLSTZFM0086W20)
+- No gameplay change; the latest update was re-verified and passed all checks. (AH-0MXWEX0X8003VDAR)
+### Other
+- Performance test results were skewed by an overloaded test machine, not a game slowdown; no player-facing change. (AH-0MXT6CBOH0067OW1)
+- Pushed changes are now verified green with no test failures. (AH-0MXT31U3U0051P4U)
+> [Play the alpha release](https://sorratheorc.github.io/AI_Hell/). Provide feedback in [Discord](https://discord.gg/gUKQTFkzQ4)
+
 ## v0.5.0 (2026-12-15)
 > **Release focus:** This release focuses on making the hangar and weapon economy clearer and more functional, with all weapons now purchasable, fusions reachable, equipped items moving between Loadout and Build lists, and better upgrade and shop guidance. It also improves combat feedback and balance, including hex strengths and weaknesses affecting all enemies, clearer attack arrows, smarter enemy wave targeting, and shootable mini-boss escorts. Alongside this, telemetry, bot behavior, and test reliability were hardened so checks and uploads hold up under heavy load.
 ### Features
