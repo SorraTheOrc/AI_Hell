@@ -365,6 +365,9 @@ list, each step's loadout *and levels*, shoot/dive mix, the per-step raw
 report paths and the verdict. Exit codes: `0` a completed sweep, `1` a failed
 run (no partial verdict is published), `2` a usage error.
 
+Developer reference: [docs/dev/perf-sweep-reference.md](./dev/perf-sweep-reference.md)
+— planner contract, injected seams, verdict schema and extension points.
+
 ### How it differs from the fixed 100-enemy rows
 
 The [100-enemy baseline rows](#baseline-100-enemies-60-s) are the **budget's**

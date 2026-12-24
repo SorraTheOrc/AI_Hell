@@ -291,6 +291,9 @@ table for the opportunistic-collection change is recorded in
 the turn-press cadence table is in
 [BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
 
+Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
+— arms, report/compare contract, exit codes and extension points.
+
 ## Same-seed human comparison
 
 `--human recordings/human.jsonl` loads a recording produced by the existing
