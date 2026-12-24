@@ -23,7 +23,9 @@ import {
   saveHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import { GameOverScene } from './GameOverScene';
 import { MenuScene } from './MenuScene';
@@ -36,8 +38,8 @@ import {
 /** A fresh ring-1 war whose fleet flies a bought ship plus un-flown spares. */
 function boughtPayload(): HangarWarPayload {
   const payload: HangarWarPayload = {
-    ...createDefaultPayload(4242),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
   payload.hangar.bankedMinerals = 500;
   payload.hangar.bankedCores = 5;
@@ -141,7 +143,7 @@ describe('PlayScene — a hex deployment spends its ship (AH-0MWL5PAP2001XYYF)',
       modifiers: [],
     });
     // The capture also banks the salvage and grants the hex's entry.
-    expect(stored.hangar.unlockedWeapons).toContain('rapid');
+    expect(stored.hangar.ownedModifiers).toContain('firepower-up');
     // A consumption spends ownership only: the flown weapon's bought level is
     // kept, so a re-buy comes back levelled (AH-0MWWGH13W007U49Q).
     expect(stored.hangar.weaponLevels).toEqual([

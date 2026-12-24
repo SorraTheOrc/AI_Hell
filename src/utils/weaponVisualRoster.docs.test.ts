@@ -117,7 +117,7 @@ function enemySignature(archetype: EnemyBulletArchetype): string {
 }
 
 describe('player weapon roster — every weapon is visually unique in flight (AC1)', () => {
-  it('resolves a distinct in-flight visual signature for each of the 16 catalogue weapons', () => {
+  it('resolves a distinct in-flight visual signature for each of the 18 catalogue weapons', () => {
     const signatures = new Set(
       CATALOGUE_WEAPON_IDS.map((id) => playerSignature(WEAPON_CATALOGUE[id])),
     );
@@ -127,14 +127,14 @@ describe('player weapon roster — every weapon is visually unique in flight (AC
   it('the shape family is unique across the catalogue except the one intentional beam pair', () => {
     // The catalogue assigns one distinct shape per weapon; the Dual and the
     // Wave Laser are the only weapons that share a shape (`line`) — they are
-    // distinguished by length/rim/thickness instead. So 16 weapons yield
-    // exactly 15 distinct shapes, never fewer.
+    // distinguished by length/rim/thickness instead. So 18 weapons yield
+    // exactly 17 distinct shapes, never fewer.
     const shapes = new Set(
       CATALOGUE_WEAPON_IDS.map((id) =>
         canonicalShape(WEAPON_CATALOGUE[id].bulletShape),
       ),
     );
-    expect(shapes.size).toBe(15);
+    expect(shapes.size).toBe(17);
   });
 
   it('the Wave Laser and Dual render as a line/beam, never a dot', () => {
@@ -226,6 +226,8 @@ describe('docs guard — the player-facing documentation records the visual rost
     { id: 'spread', phrase: 'Triple-line neon arc' },
     { id: 'rapid', phrase: 'Stacked dots (stream of bullets)' },
     { id: 'nova', phrase: 'Concentric neon rings' },
+    { id: 'quake', phrase: 'Expanding ground-wave ring' },
+    { id: 'depth_charge', phrase: 'Paired small detonations' },
     { id: 'mortar', phrase: 'Random blast burst' },
     { id: 'arc', phrase: 'Jagged lightning bolt' },
     { id: 'wave_laser', phrase: 'Short chaotic red beam that stops at the first hit' },
@@ -246,10 +248,11 @@ describe('docs guard — the player-facing documentation records the visual rost
   });
 
   it('the GDD and README roster every catalogue weapon in one drop sequence', () => {
-    // The round-robin sequence names every pickup weapon (all ten) plus Reset;
-    // the Cannon is the permanent default that the sequence starts from.
+    // The round-robin sequence names every non-cannon catalogue weapon (all
+    // seventeen) plus Reset; the Cannon is the permanent default that the
+    // sequence starts from.
     const sequence =
-      'Spread → Dual → Rapid → Wave Laser → Ricochet → Cluster Missile → Options → Nova → Mortar → Arc → Reset';
+      'Spread → Dual → Rapid → Wave Laser → Ricochet → Cluster Missile → Options → Nova → Mortar → Arc → Quake → Depth Charge → Rear Guard → Broadside → Railgun → Shard Swarm → Heavy Slug → Reset';
     expect(gdd).toContain(sequence);
     expect(readme).toContain(sequence);
   });

@@ -7,7 +7,7 @@
  * any divergence is caught by `CombatScene.equivalence.test.ts`.
  *
  * The module is split in the same pure-planner / thin-executor shape as the
- * victory fireworks (`src/vfx/endOfRunJuice.ts`):
+ * end-of-run juice (`src/vfx/endOfRunJuice.ts`):
  *
  * - **Planner** (`collectSweepTargets`, `planMiniBossDeathSweep`,
  *   `miniBossSweepExtras`) — Phaser-free, pure, total and deterministic.

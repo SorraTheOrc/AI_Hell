@@ -1592,6 +1592,221 @@ describe('smooth turning — deadband, hysteresis and flip hold (AH-0MWJ1680Z001
   });
 });
 
+// ── Turn-press cadence (AH-0MXLSTZFM0086W20) ────────────────────────
+
+describe('turn-press cadence — human burst band and re-press cooldown (AH-0MXLSTZFM0086W20)', () => {
+  const CONTEXT = { scheme: 'asteroids' as const, facing: 0 };
+
+  /** A precise steering intent aimed at `bearing`. */
+  function intentAt(bearing: number, thrust = true) {
+    return {
+      ...input(),
+      dirX: Math.cos(bearing),
+      dirY: Math.sin(bearing),
+      thrust,
+    };
+  }
+
+  /** An intent that wants the ship to turn hard right (error > deadband). */
+  function turnRight() {
+    return intentAt(Math.PI / 2);
+  }
+  /** An intent that wants no turn (heading already on the bearing). */
+  function noTurn() {
+    return intentAt(0);
+  }
+  /** An intent that wants the ship to turn hard left (a genuine reversal). */
+  function turnLeft() {
+    return intentAt(-Math.PI / 2);
+  }
+  function directionOf(out: AsteroidsInput): -1 | 0 | 1 {
+    return out.turnLeft === true ? -1 : out.turnRight === true ? 1 : 0;
+  }
+
+  it('ships the band and the cooldown inert in the compiled factory defaults', () => {
+    // The compiled defaults carry the new knobs switched off so every harness
+    // that flies them stays byte-identical; the shipped `Default` preset holds
+    // the human-plausible values.
+    expect(BOT_HUMAN_INPUT_TUNABLES.turnPressMaxMs).toBe(0);
+    expect(BOT_HUMAN_INPUT_TUNABLES.turnCooldownMs).toBe(0);
+  });
+
+  it('holds each banded press for at least turnPressMinMs, and jitters it inside the band', () => {
+    // A press that the resolver abandons at once: with the band on, the drawn
+    // press must still be held between min and max (never shorter), and
+    // different presses draw different lengths from the seeded stream.
+    const lengthsMs: number[] = [];
+    for (let seed = 1; seed <= 6; seed += 1) {
+      const governor = new BotInputGovernor(
+        {
+          reactionTimeMs: 0,
+          alignmentToleranceRad: 0.26,
+          turnPressMinMs: 120,
+          turnPressMaxMs: 180,
+          turnCooldownMs: 100,
+        },
+        seed,
+      );
+      // Start the press, then stop requesting it: the floor owns the key.
+      let held = 0;
+      for (let i = 0; i < 60; i += 1) {
+        const out = governor.update(i === 0 ? turnRight() : noTurn(), 1 / 60, CONTEXT) as AsteroidsInput;
+        if (directionOf(out) === 1) held += 1;
+        else if (held > 0) break;
+      }
+      lengthsMs.push(held * (1000 / 60));
+    }
+    for (const length of lengthsMs) {
+      expect(length).toBeGreaterThanOrEqual(120);
+      expect(length).toBeLessThanOrEqual(180 + 1000 / 60);
+    }
+    // The jitter band is real: the six seeded presses are not all the same
+    // length (a flat hold would give one value).
+    expect(new Set(lengthsMs).size).toBeGreaterThan(1);
+  });
+
+  it('enforces a released gap of turnCooldownMs before the next press starts', () => {
+    const governor = new BotInputGovernor({
+      reactionTimeMs: 0,
+      alignmentToleranceRad: 0.26,
+      turnPressMinMs: 120,
+      turnPressMaxMs: 180,
+      turnCooldownMs: 100,
+    });
+    // Press once, then keep asking for a release until the key is up; the
+    // press ends and opens the cooldown gap.
+    let ticks = 0;
+    let releasedAt = -1;
+    let restartAt = -1;
+    for (let i = 0; i < 120; i += 1) {
+      // After the first press, immediately ask to turn again: the cooldown must
+      // hold the new press off (a release -> press dither).
+      const decision = i === 0 || i > 20 ? turnRight() : noTurn();
+      const out = governor.update(decision, 1 / 60, CONTEXT) as AsteroidsInput;
+      if (i === 0) expect(directionOf(out)).toBe(1);
+      if (releasedAt < 0 && directionOf(out) === 0) releasedAt = i;
+      if (releasedAt >= 0 && restartAt < 0 && directionOf(out) === 1) restartAt = i;
+      ticks += 1;
+    }
+    expect(releasedAt).toBeGreaterThan(0);
+    // The gap is at least the cooldown (100 ms = 6 ticks at 60 Hz), so the
+    // re-press never lands on the next tick.
+    expect(restartAt - releasedAt).toBeGreaterThanOrEqual(6);
+    expect(ticks).toBe(120);
+  });
+
+  it('opens a release gap after a suppressed flip instead of flip-flopping', () => {
+    // Ask for right then left alternately: the press window holds the
+    // established key, then the key releases and the cooldown keeps the
+    // opposite press off the next tick.
+    const governor = new BotInputGovernor({
+      reactionTimeMs: 0,
+      alignmentToleranceRad: 0.26,
+      turnHysteresisRad: 0.25,
+      turnPressMinMs: 120,
+      turnPressMaxMs: 180,
+      turnCooldownMs: 100,
+    });
+    let lastDirection = 0;
+    let changes = 0;
+    for (let i = 0; i < 120; i += 1) {
+      const decision = i % 2 === 0 ? turnRight() : turnLeft();
+      const out = governor.update(decision, 1 / 60, CONTEXT) as AsteroidsInput;
+      const direction = directionOf(out);
+      if (direction !== 0 && lastDirection !== 0 && direction !== lastDirection) {
+        changes += 1;
+      }
+      if (direction !== 0) lastDirection = direction;
+    }
+    // Two ticks of dither per second would be ~60 changes; the cadence keeps
+    // it to a handful.
+    expect(changes).toBeLessThan(10);
+  });
+
+  it('bypasses the cooldown for a genuine large correction (never delays a brake)', () => {
+    const cooldown = {
+      reactionTimeMs: 0,
+      alignmentToleranceRad: 0.26,
+      turnHysteresisRad: 0.25,
+      turnPressMinMs: 120,
+      turnPressMaxMs: 180,
+      turnCooldownMs: 100,
+    };
+    const governor = new BotInputGovernor(cooldown);
+    // Press right once, then let it release (so the cooldown is armed).
+    for (let i = 0; i < 20; i += 1) {
+      governor.update(i === 0 ? turnRight() : noTurn(), 1 / 60, CONTEXT);
+    }
+    // Now request a large left correction (π away): a genuine reversal, which
+    // must not wait out the re-press gap.
+    const brake = governor.update(turnLeft(), 1 / 60, CONTEXT) as AsteroidsInput;
+    expect(directionOf(brake)).toBe(-1);
+  });
+
+  it('keeps the aim press floor and holds a flip, while honouring a closed-loop release', () => {
+    const governor = new BotInputGovernor({
+      reactionTimeMs: 0,
+      alignmentToleranceRad: 0.26,
+      aimAlignmentToleranceRad: 0.05,
+      aimDampingEnabled: true,
+      aimTurnHoldMs: 300,
+      aimTrackingEnabled: true,
+      turnPressMinMs: 120,
+      turnPressMaxMs: 180,
+      turnCooldownMs: 100,
+    });
+    const aimAt = (bearing: number) => ({
+      ...input(),
+      dirX: Math.cos(bearing),
+      dirY: Math.sin(bearing),
+      thrust: false,
+      aim: true,
+      targetId: 7,
+    });
+    const context = { scheme: 'asteroids' as const, facing: 0 };
+    // Establish a right aim press.
+    const first = governor.update(aimAt(Math.PI / 2), 1 / 60, context) as AsteroidsInput;
+    expect(first.turnRight).toBe(true);
+    // A flip request inside the floor is held (the established key stays down).
+    const flip = governor.update(aimAt(-Math.PI / 2), 1 / 60, context) as AsteroidsInput;
+    expect(flip.turnRight).toBe(true);
+    expect(flip.turnLeft).toBe(false);
+    // A closed-loop release is honoured immediately so aim precision is
+    // unchanged (AC1): the key goes up without waiting out the floor.
+    const released = governor.update(aimAt(0), 1 / 60, context) as AsteroidsInput;
+    expect(released.turnLeft).toBe(false);
+    expect(released.turnRight).toBe(false);
+  });
+
+  it('restores the pre-change flat hold when the band and cooldown are zero', () => {
+    // `turnPressMaxMs = 0`, `turnCooldownMs = 0` must leave the legacy flat
+    // hold byte-identical: a flip inside the window releases, and there is no
+    // released gap before the next press.
+    const governor = new BotInputGovernor({
+      reactionTimeMs: 0,
+      alignmentToleranceRad: 0.15,
+      turnHysteresisRad: 0,
+      turnPressMinMs: 120,
+      turnPressMaxMs: 0,
+      turnCooldownMs: 0,
+    });
+    const context = { scheme: 'asteroids' as const, facing: 0 };
+    const turning = governor.update(turnRight(), 1 / 60, context) as AsteroidsInput;
+    expect(turning.turnRight).toBe(true);
+    const flip = governor.update(turnLeft(), 1 / 60, context) as AsteroidsInput;
+    // Legacy rule: a flip inside the window is released, never dithered.
+    expect(flip.turnRight).toBe(false);
+    expect(flip.turnLeft).toBe(false);
+    // And with no cooldown the very next tick may start the opposite press
+    // once the flat window has expired.
+    let out = flip;
+    for (let i = 0; i < 12; i += 1) {
+      out = governor.update(turnLeft(), 1 / 60, context) as AsteroidsInput;
+    }
+    expect(out.turnLeft).toBe(true);
+  });
+});
+
 // ── Aim damping (AH-0MWT4BBYO0085CN8 · RAC1) ────────────────────────
 
 describe('aim damping — reversal hold and stable aim bias (AH-0MWT4BBYO0085CN8 RAC1)', () => {

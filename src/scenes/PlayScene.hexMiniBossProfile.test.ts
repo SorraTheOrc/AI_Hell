@@ -38,7 +38,9 @@ import {
   saveHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import type { MiniBossConfig } from '../entities/MiniBoss';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import { BULLET_COLORS } from '../utils/weapons';
@@ -54,10 +56,10 @@ import {
   type HangarWarDeployment,
 } from './hangarWar/hangarDeployment';
 
-/** The weapon hex: aggression 3 → campaign level 4, grants `rapid`. */
-const WEAPON_HEX = 'hex-r1-3';
-/** The non-weapon hex: aggression 1 → campaign level 2, grants `extra-life`. */
-const SUPPORT_HEX = 'hex-r1-2';
+/** The generated weapon hex: grants the `wave_laser` weapon. */
+const WEAPON_HEX = 'hex-r1-4';
+/** The generated non-weapon hex: grants the `firepower-up` modifier. */
+const SUPPORT_HEX = 'hex-r1-3';
 
 /** The deployed mini-boss config with the not-yet-shipped demonstration hook. */
 type DemoMiniBossConfig = MiniBossConfig & {
@@ -73,8 +75,8 @@ interface SceneSeams {
 /** A fresh war with ring 1 materialised from the authored data. */
 function ringPayload(): HangarWarPayload {
   return {
-    ...createDefaultPayload(4242),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
 }
 
@@ -147,9 +149,9 @@ describe('PlayScene — hex mini-boss wears the hex profile (AH-0MWCOW50P002TWGP
       const { scene, level, profile } = await bootDeployment(WEAPON_HEX);
       const config = configFor(level, scene);
 
-      // The profile demonstrates `rapid` (the hex's authored grant).
-      expect(profile.grant?.weaponId).toBe('rapid');
-      expect(profile.bodyColor).toBe(BULLET_COLORS.rapid);
+      // The profile demonstrates the hex's generated weapon grant.
+      expect(profile.grant?.weaponId).toBe('spread');
+      expect(profile.bodyColor).toBe(BULLET_COLORS.spread);
 
       expect(config.color).toBe(profile.bodyColor);
       expect(config.desperationColor).toBe(profile.desperationColor);
@@ -195,7 +197,7 @@ describe('PlayScene — hex mini-boss wears the hex profile (AH-0MWCOW50P002TWGP
     async () => {
       const { scene, level, profile } = await bootDeployment(SUPPORT_HEX);
 
-      // `extra-life` is a hangar entry, not a weapon: nothing to demonstrate.
+      // A modifier grant is a hangar entry, not a weapon: nothing to demonstrate.
       expect(profile.grant?.weaponId).toBeNull();
       expect(profile.demonstration).toBeNull();
       expect(configFor(level, scene).color).toBe(profile.bodyColor);

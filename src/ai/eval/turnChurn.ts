@@ -21,7 +21,11 @@
  *   Dithering taps left/right/left; a considered course change follows a
  *   stretch of committed flight, so the dwell is what separates the two.
  * - **forward toggles / reverse presses** — throttle churn and retro-brake
- *   corrections (the "relying on thrusters for precise positioning" signal).
+ *   corrections (the "relying on thrusters for precise positioning" signal),
+ * - **press-length distribution** (AH-0MXLSTZFM0086W20 · AC3) — the shortest
+ *   turn press, the mean press length and the count of presses shorter than
+ *   {@link SHORT_TURN_PRESS_MS}, so "the bot taps the rotation thrusters faster
+ *   than a hand can" is a number rather than an impression.
  *
  * Everything is a **pure** function of the trace and the injected tick
  * duration — no clock — so a seeded run's measurement is reproducible.
@@ -51,7 +55,22 @@ export interface TurnChurnOptions {
    * this is a deliberate course change, not dithering.
    */
   readonly reversalWindowSeconds?: number;
+  /**
+   * A resolved turn press shorter than this many **milliseconds** counts as a
+   * "short press" (below a human tap). Default {@link SHORT_TURN_PRESS_MS}.
+   * It is a *measurement* threshold, not a tuning knob: the governor's press
+   * floor lives in `turnPressMinMs`.
+   */
+  readonly shortPressThresholdMs?: number;
 }
+
+/**
+ * A resolved turn press shorter than this (ms) is below the floor of a human
+ * key tap (AH-0MXLSTZFM0086W20 · AC3/AC4). Documented in
+ * `docs/EVALUATION.md` and cited by the seeded churn regression guard: the
+ * shipped `Default` preset must produce **zero** presses below it.
+ */
+export const SHORT_TURN_PRESS_MS = 100;
 
 /** The turn-churn summary of a single run. */
 export interface TurnChurnSummary {
@@ -67,6 +86,24 @@ export interface TurnChurnSummary {
   readonly turnPresses: number;
   /** Mean length (seconds) of a turn press. */
   readonly turnPressMeanSeconds: number;
+  /**
+   * Shortest turn press in the trace (seconds); `0` when there were no
+   * presses (AH-0MXLSTZFM0086W20 · AC3).
+   */
+  readonly turnPressMinSeconds: number;
+  /**
+   * Turn presses shorter than {@link SHORT_TURN_PRESS_MS} (or the configured
+   * threshold). Only **completed** presses are measured: a key still down when
+   * the trace ends has no length yet (its final duration is at least what has
+   * elapsed), so counting it would report a truncation artefact rather than a
+   * real tap.
+   */
+  readonly turnShortPresses: number;
+  /**
+   * The short-press threshold (ms) this summary was folded with, recorded so a
+   * report is self-describing.
+   */
+  readonly shortTurnPressThresholdMs: number;
   /** Direct left↔right handovers (both ticks turning, opposite directions). */
   readonly turnFlips: number;
   /** Every change of turn direction, regardless of dwell. */
@@ -134,6 +171,12 @@ export function summariseTurnChurn(
     options.reversalWindowSeconds ??
       DEFAULT_REVERSAL_WINDOW_SECONDS,
   );
+  const shortPressThresholdMs = Math.max(
+    0,
+    options.shortPressThresholdMs ?? SHORT_TURN_PRESS_MS,
+  );
+  /** One tick's length in milliseconds (the press-length unit). */
+  const stepMs = step * 1000;
   const durationSeconds =
     samples.length > 1 ? (samples.length - 1) * step : 0;
 
@@ -142,6 +185,16 @@ export function summariseTurnChurn(
   let turning = false;
   let currentPressTicks = 0;
   let pressTicks = 0;
+  /** Ticks in the shortest completed press (`Infinity` before the first). */
+  let shortestPressTicks = Number.POSITIVE_INFINITY;
+  let shortPresses = 0;
+
+  /** Records one completed press's length against the short-press counters. */
+  const recordPress = (ticks: number): void => {
+    if (ticks <= 0) return;
+    if (ticks < shortestPressTicks) shortestPressTicks = ticks;
+    if (ticks * stepMs < shortPressThresholdMs) shortPresses += 1;
+  };
   let turnFlips = 0;
   let courseChanges = 0;
   let turnReversals = 0;
@@ -193,6 +246,7 @@ export function summariseTurnChurn(
     } else if (turning) {
       turning = false;
       pressTicks += currentPressTicks;
+      recordPress(currentPressTicks);
       currentPressTicks = 0;
     }
 
@@ -216,6 +270,10 @@ export function summariseTurnChurn(
         ? ((turning ? pressTicks + currentPressTicks : pressTicks) * step) /
           turnPresses
         : 0,
+    turnPressMinSeconds:
+      Number.isFinite(shortestPressTicks) ? shortestPressTicks * step : 0,
+    turnShortPresses: shortPresses,
+    shortTurnPressThresholdMs: shortPressThresholdMs,
     turnFlips,
     courseChanges,
     turnReversals,

@@ -1,0 +1,68 @@
+# AI Hell cue: aihell-depth-charge-impact — Depth Charge detonation connect — low sine 96 to 44 Hz pressure thud with a lowpassed deep-water rumble.
+version: "0.1"
+meta:
+  name: aihell-depth-charge-impact
+  description: Player Depth Charge detonation connect — a low pressure thud, sine 96 to 44 Hz with a lowpassed deep-water rumble, the low-register bass-drum connect distinct from the bright Nova ring ping and every other weapon impact.
+  category: AIHell
+  tags:
+    - weapon
+    - hit
+  duration: 0.17
+nodes:
+  v0:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 96
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 96
+        - kind: exponentialRamp
+          time: 0.15
+          value: 44
+  e0:
+    kind: envelope
+    params:
+      attack: 0.002
+      decay: 0.148
+      sustain: 0
+      release: 0
+  g0:
+    kind: gain
+    params:
+      gain: 0.17
+  v1:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  f1:
+    kind: biquadFilter
+    params:
+      type: lowpass
+      frequency: 220
+      Q: 1
+  e1:
+    kind: envelope
+    params:
+      attack: 0.002
+      decay: 0.06
+      sustain: 0
+      release: 0
+  g1:
+    kind: gain
+    params:
+      gain: 0.055
+  mix:
+    kind: gain
+    params:
+      gain: 0.9
+  out:
+    kind: destination
+routing:
+  - chain: [v0, e0, g0, mix]
+  - chain: [v1, f1, e1, g1, mix]
+  - from: mix
+    to: out

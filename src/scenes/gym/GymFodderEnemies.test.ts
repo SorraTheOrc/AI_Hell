@@ -63,6 +63,11 @@ import { Centipede } from '../../entities/Centipede';
 import { Scout } from '../../entities/Scout';
 import { Diver } from '../../entities/Diver';
 import { enemyFireMethod, fireForEnemy } from '../../entities/enemyFire';
+import {
+  COORDINATED_STAGGER_MS,
+  RADIAL_RING_ROTATION_STEP_RAD,
+} from '../../entities/enemyWeapons';
+import { BULLET_ACCELERATE_ID } from '../core/bulletMovement';
 import { createEnemyFromConfig } from '../../entities/enemyFactory';
 import { CentipedeChain } from '../core/centipedeChain';
 import { CENTIPEDE_SEGMENT_COUNT } from '../../waves/CentipedeSpawner';
@@ -376,9 +381,11 @@ describe('GymFodderEnemies — single reusable enemy gym', () => {
       return;
     }
 
-    // For non-orbital/swarm kinds, each entity sits on its slot (Scout wiggles ±2px).
-    // Phaser orbits around the base (spacing unused) and Swarm weaves (±30% spacing),
-    // so only assert slot fidelity for v/diver/rect/single.
+    // For non-orbital/swarm kinds, each entity sits on its slot plus its own
+    // motion layer (a Scout rides the shared weave + swoop movement path,
+    // AH-0MXCE2E58004JS1U, subtracted below). Phaser orbits around the base
+    // (spacing unused) and Swarm weaves (±30% spacing), so only assert slot
+    // fidelity for v/diver/rect/single.
     // (AH-0MV8BSMXC0097KLW) The fresh formation is mid-transit from the
     // wormhole, so complete the spawn animation first — slot fidelity is
     // asserted at the post-transit resting position, then a settle tick lets
@@ -388,8 +395,18 @@ describe('GymFodderEnemies — single reusable enemy gym', () => {
     if (cfg.formationKind === 'v' || cfg.formationKind === 'diver' || cfg.formationKind === 'rect' || cfg.formationKind === 'single') {
       for (const e of scene.formationEntities) {
         const { row, col } = (e as unknown as { offset: { row: number; col: number } }).offset;
-        expect(Math.abs(e.x - (scene.formationX + col * cfg.spacingX))).toBeLessThanOrEqual(3);
-        expect(e.y).toBeCloseTo(scene.formationY + row * cfg.spacingY, 0);
+        // Motion layers on top of the slot: a Scout rides the shared weave +
+        // swoop movement path (AH-0MXCE2E58004JS1U), so subtract its live
+        // path offset before checking the underlying formation slot.
+        const path = (e as unknown as {
+          movementPathRun?: { x: number; y: number };
+        }).movementPathRun;
+        const pathX = path?.x ?? 0;
+        const pathY = path?.y ?? 0;
+        expect(
+          Math.abs(e.x - pathX - (scene.formationX + col * cfg.spacingX)),
+        ).toBeLessThanOrEqual(3);
+        expect(e.y - pathY).toBeCloseTo(scene.formationY + row * cfg.spacingY, 0);
       }
     } else {
       // Orbital/swarm: just confirm entities are near the formation (within a screen-width band)
@@ -2058,6 +2075,22 @@ describe('GymFodderEnemies — Diver shards use the shared shard visually (AH-0M
   });
 
   it('fires the shared shard identity through the gym fire dispatcher', async () => {
+    // The shipped Diver now carries `minefield`; pin this shard-identity test
+    // to the still-registered `spread` weapon with its shard tuning.
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'diver'
+          ? {
+              ...config,
+              weaponId: 'spread',
+              bulletColor: 0xffee88,
+              bulletSize: 3,
+              burstCount: 4,
+            }
+          : config,
+      ),
+    );
     class DiverShardGym extends GymFodderEnemies {
       override init(): void {
         super.init({ enemyKey: 'diver' });
@@ -2073,13 +2106,13 @@ describe('GymFodderEnemies — Diver shards use the shared shard visually (AH-0M
     // archetype through the shared `fireForEnemy` dispatcher.
     expect(enemyFireMethod('diver')).toBe('tryFireSpreadBurst');
     const bullets = diver.tryFireSpreadBurst(1_000_000);
-    expect(bullets).toHaveLength(DEFAULT_ENEMY_CONFIGS.diver.burstCount);
+    expect(bullets).toHaveLength(4);
 
     const visual = resolveEnemyBulletVisual('diver');
     const expectedKey = bulletTextureKey({
       shape: visual.shape,
       color: visual.color,
-      radius: DEFAULT_ENEMY_CONFIGS.diver.bulletSize,
+      radius: 3,
       length: visual.length,
       rimColor: visual.rimColor,
       thickness: visual.thickness,
@@ -2093,8 +2126,385 @@ describe('GymFodderEnemies — Diver shards use the shared shard visually (AH-0M
       // The shard's sweeping glint is animated by the cached-texture sprite,
       // never by a per-frame redraw.
       expect(bullet.redraw).toBeTypeOf('function');
-      expect(bullet.color).toBe(DEFAULT_ENEMY_CONFIGS.diver.bulletColor);
+      expect(bullet.color).toBe(0xffee88);
     }
+  });
+});
+
+describe('GymFodderEnemies — minefield coverage (AH-0MXCCKHYY004C4PR)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'diver'
+          ? {
+              ...config,
+              weaponId: 'minefield',
+              fireInterval: 1,
+              burstCount: 3,
+              shotProbability: 1,
+              bulletColor: 0xff5544,
+              bulletSize: 5,
+            }
+          : config,
+      ),
+    );
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+    document.getElementById('enemy-gym-panel')?.remove();
+  });
+
+  it('routes the shipped Diver minefield through the shared dispatcher and lifecycle', async () => {
+    class MinefieldDiverGym extends GymFodderEnemies {
+      override init(): void {
+        super.init({ enemyKey: 'diver' });
+      }
+    }
+    Object.defineProperty(MinefieldDiverGym, 'name', {
+      value: 'MinefieldDiverGym',
+    });
+    booted = await bootScene([
+      MinefieldDiverGym as unknown as typeof Phaser.Scene,
+    ]);
+    const scene = booted.scene as unknown as GymFodderEnemies;
+    // Complete the wormhole entry so the spawn gate lets the Diver fire.
+    scene.finishSpawnAnimations();
+    const diver = scene.formationEntities[0] as unknown as Diver;
+    diver.shootEnabled = true;
+
+    expect(enemyFireMethod('diver')).toBe('tryFireMinefield');
+    const NOW = 1_000_000;
+    expect(fireForEnemy(diver, 'diver', NOW)).toHaveLength(0);
+    const mines = fireForEnemy<
+      FormationSceneBullet & {
+        behaviour?: import('../core/bulletBehaviour').BulletBehaviourHandle;
+        color?: number;
+      }
+    >(diver, 'diver', NOW + 600);
+
+    expect(mines).toHaveLength(3);
+    for (const mine of mines) {
+      expect(mine.behaviour?.kind).toBe('mine');
+      expect(mine.behaviour?.armed).toBe(false);
+      expect(mine.behaviour?.armDelayMs).toBeGreaterThanOrEqual(500);
+    }
+  });
+});
+
+describe('GymFodderEnemies — seeker missile coverage (AH-0MXCCKIO3004O9HA)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'raider'
+          ? {
+              ...config,
+              weaponId: 'seeker',
+              fireInterval: 1,
+              shotProbability: 1,
+              bulletSpeed: 150,
+              bulletColor: 0xffb347,
+              bulletSize: 5,
+            }
+          : config,
+      ),
+    );
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+    document.getElementById('enemy-gym-panel')?.remove();
+  });
+
+  it('routes the shipped Raider seeker through the shared dispatcher and lifecycle', async () => {
+    class SeekerRaiderGym extends GymFodderEnemies {
+      override init(): void {
+        super.init({ enemyKey: 'raider' });
+      }
+    }
+    Object.defineProperty(SeekerRaiderGym, 'name', {
+      value: 'SeekerRaiderGym',
+    });
+    booted = await bootScene([
+      SeekerRaiderGym as unknown as typeof Phaser.Scene,
+    ]);
+    const scene = booted.scene as unknown as GymFodderEnemies;
+    scene.finishSpawnAnimations();
+    const raider = scene.formationEntities[0] as unknown as Raider;
+    raider.shootEnabled = true;
+    raider.setAimTarget(300, 300);
+    raider.applyFormationPosition(0, 0, 0.1, 0, 0);
+    expect(raider.mode).toBe('attack');
+
+    expect(enemyFireMethod('raider')).toBe('tryFireSeeker');
+    const NOW = 1_000_000;
+    expect(fireForEnemy(raider, 'raider', NOW)).toHaveLength(0);
+    const missiles = fireForEnemy<
+      FormationSceneBullet & {
+        behaviour?: import('../core/bulletBehaviour').BulletBehaviourHandle;
+        color?: number;
+        vx: number;
+        vy: number;
+      }
+    >(raider, 'raider', NOW + 600);
+
+    expect(missiles).toHaveLength(1);
+    const missile = missiles[0];
+    expect(missile.behaviour?.kind).toBe('homing');
+    expect(missile.behaviour?.turnRate).toBeGreaterThan(0);
+
+    // The gym's shared lifecycle steers it toward the live player target.
+    raider.shootEnabled = false;
+    const player = scene.getPlayer()!;
+    missile.graphics.setPosition(player.x + 120, player.y);
+    missile.vx = 150;
+    missile.vy = 0;
+    missile.behaviour!.heading = 0;
+    (scene as unknown as { bullets: FormationSceneBullet[] }).bullets.push(
+      missile,
+    );
+    scene.tick(0.1);
+    expect(Math.abs(missile.vy)).toBeGreaterThan(0);
+  });
+});
+
+describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'phaser'
+          ? {
+              ...config,
+              weaponId: 'laser',
+              fireInterval: 1,
+              shotProbability: 1,
+              bulletColor: 0x9b5cff,
+              bulletSize: 5,
+            }
+          : config,
+      ),
+    );
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+    document.getElementById('enemy-gym-panel')?.remove();
+  });
+
+  it('routes the shipped Phaser laser through the shared dispatcher, hazard lifecycle and collision pass', async () => {
+    class LaserPhaserGym extends GymFodderEnemies {
+      override init(): void {
+        super.init({ enemyKey: 'phaser' });
+      }
+    }
+    Object.defineProperty(LaserPhaserGym, 'name', {
+      value: 'LaserPhaserGym',
+    });
+    booted = await bootScene([
+      LaserPhaserGym as unknown as typeof Phaser.Scene,
+    ]);
+    const scene = booted.scene as unknown as GymFodderEnemies;
+    scene.finishSpawnAnimations();
+    const phaser = scene.formationEntities[0] as unknown as PhaserEntity;
+    const player = scene.getPlayer()!;
+    phaser.shootEnabled = true;
+    phaser.setAimTarget(player.x, player.y);
+
+    expect(enemyFireMethod('phaser')).toBe('tryFireLaser');
+    const NOW = 1_000_000;
+    const lasers = fireForEnemy<
+      FormationSceneBullet & {
+        beamHazard?: {
+          originX: number;
+          originY: number;
+          angle: number;
+          live: boolean;
+          expired: boolean;
+          hitConsumed: boolean;
+        };
+      }
+    >(phaser, 'phaser', NOW);
+
+    expect(lasers).toHaveLength(1);
+    const laser = lasers[0];
+    const hazard = laser.beamHazard!;
+    expect(hazard).toBeDefined();
+    expect(hazard.originX).toBeCloseTo(phaser.x, 3);
+    expect(hazard.originY).toBeCloseTo(phaser.y, 3);
+
+    // The gym's shared lifecycle steps the same hazard clock to live.
+    phaser.shootEnabled = false;
+    (scene as unknown as { bullets: FormationSceneBullet[] }).bullets.push(
+      laser,
+    );
+    const hitsOf = (): number =>
+      (scene as unknown as { playerHitCount: number }).playerHitCount;
+    const hitsBefore = hitsOf();
+    scene.tick(0.5);
+    expect(hazard.live).toBe(false);
+    expect(hitsOf()).toBe(hitsBefore);
+
+    scene.tick(0.15);
+    expect(hazard.live).toBe(true);
+    expect(hazard.hitConsumed).toBe(true);
+    expect(hitsOf()).toBe(hitsBefore + 1);
+
+    scene.tick(0.1);
+    expect(hitsOf()).toBe(hitsBefore + 1);
+
+    scene.tick(0.4);
+    expect(hazard.expired).toBe(true);
+    const liveBullets = (scene as unknown as { bullets: FormationSceneBullet[] })
+      .bullets;
+    expect(liveBullets).not.toContain(laser);
+  });
+});
+
+describe('GymFodderEnemies — existing-weapon variety pass (AH-0MXCCKK16008EMUC)', () => {
+  let booted: BootedGame | null = null;
+  const NOW = 1_000_000;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    resetConfigStore();
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'swarm'
+          ? {
+              ...config,
+              fireInterval: 1500,
+              burstCount: 3,
+              shotProbability: 1,
+            }
+          : config,
+      ),
+    );
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+    document.getElementById('enemy-gym-panel')?.remove();
+  });
+
+  async function bootGymFor(enemyKey: string): Promise<GymFodderEnemies> {
+    class VarietyGym extends GymFodderEnemies {
+      override init(): void {
+        super.init({ enemyKey });
+      }
+    }
+    Object.defineProperty(VarietyGym, 'name', {
+      value: `VarietyGym_${enemyKey.replace(/[^a-z]/g, '')}`,
+    });
+    booted = await bootScene([VarietyGym as unknown as typeof Phaser.Scene]);
+    const scene = booted.scene as unknown as GymFodderEnemies;
+    scene.finishSpawnAnimations();
+    return scene;
+  }
+
+  it('exercises the Scout accelerating shot, Tank spiral and Swarm stagger through the gym fire seam', async () => {
+    // Scout accelerating pellet through the shared dispatcher + lifecycle.
+    const scoutScene = await bootGymFor('scout');
+    const scout = scoutScene.formationEntities[0] as unknown as Scout;
+    scout.shootEnabled = true;
+    const player = scoutScene.getPlayer()!;
+    scout.setAimTarget(player.x, player.y);
+    expect(fireForEnemy(scout, 'scout', NOW)).toHaveLength(0);
+    const [pellet] = fireForEnemy<
+      FormationSceneBullet & {
+        movement?: { componentId: string; state: Record<string, unknown> };
+      }
+    >(scout, 'scout', NOW + 600);
+    expect(pellet.movement?.componentId).toBe(BULLET_ACCELERATE_ID);
+    const launchSpeed = pellet.movement?.state['speed'] as number;
+    (scoutScene as unknown as { bullets: FormationSceneBullet[] }).bullets.push(
+      pellet,
+    );
+    scoutScene.tick(0.25);
+    expect(pellet.movement?.state['speed'] as number).toBeGreaterThan(
+      launchSpeed,
+    );
+    (booted as BootedGame | null)?.game.destroy(true);
+    booted = null;
+
+    // Tank spiral ring through the shared dispatcher.
+    const tankScene = await bootGymFor('tank');
+    const tank = tankScene.formationEntities[0] as unknown as {
+      shootEnabled: boolean;
+      tryFireRadialBurst(now: number): FormationSceneBullet[];
+    };
+    tank.shootEnabled = true;
+    const firstRing = fireForEnemy<FormationSceneBullet & { vx: number; vy: number }>(
+      tank,
+      'tank',
+      NOW,
+    );
+    const secondRing = fireForEnemy<FormationSceneBullet & { vx: number; vy: number }>(
+      tank,
+      'tank',
+      NOW + 2437.5,
+    );
+    const ringSize = DEFAULT_ENEMY_CONFIGS.tank.burstCount;
+    expect(firstRing).toHaveLength(ringSize);
+    expect(secondRing).toHaveLength(ringSize);
+    expect(Math.atan2(secondRing[0].vy, secondRing[0].vx)).toBeCloseTo(
+      RADIAL_RING_ROTATION_STEP_RAD,
+      6,
+    );
+    (booted as BootedGame | null)?.game.destroy(true);
+    booted = null;
+
+    // Swarm staggered coordinated burst through the shared dispatcher.
+    const swarmScene = await bootGymFor('swarm');
+    const swarm = swarmScene.formationEntities[0] as unknown as {
+      shootEnabled: boolean;
+      setAimTarget(x: number, y: number): void;
+    };
+    swarm.shootEnabled = true;
+    const swarmPlayer = swarmScene.getPlayer()!;
+    swarm.setAimTarget(swarmPlayer.x, swarmPlayer.y);
+    const fleck1 = fireForEnemy<
+      FormationSceneBullet & { vx: number; vy: number }
+    >(swarm, 'swarm', NOW);
+    const fleck2 = fireForEnemy<
+      FormationSceneBullet & { vx: number; vy: number }
+    >(swarm, 'swarm', NOW + COORDINATED_STAGGER_MS);
+    const fleck3 = fireForEnemy<
+      FormationSceneBullet & { vx: number; vy: number }
+    >(swarm, 'swarm', NOW + 2 * COORDINATED_STAGGER_MS);
+    expect([fleck1.length, fleck2.length, fleck3.length]).toEqual([1, 1, 1]);
+    expect(Math.atan2(fleck1[0].vy, fleck1[0].vx)).not.toBeCloseTo(
+      Math.atan2(fleck3[0].vy, fleck3[0].vx),
+      6,
+    );
+    (swarmScene as unknown as { bullets: FormationSceneBullet[] }).bullets.push(
+      fleck1[0],
+    );
+    swarmScene.tick(0.05);
+    expect(swarmScene.activeBullets).toContain(fleck1[0]);
   });
 });
 
@@ -2358,8 +2768,8 @@ describe('GymFodderEnemies — wormhole spawn animation parity (AH-0MURBER4L0082
     });
 
     // Completing the spawn animation and settling on the live base lands
-    // every entity on its configured slot (parity with the placement test
-    // above; scout wiggle is ±2 px).
+    // every entity on its configured slot, plus its live shared movement-path
+    // offset (the Scout's weave + swoop, AH-0MXCE2E58004JS1U).
     scene.finishSpawnAnimations();
     scene.tick(0.016);
     const cfg = DEFAULT_ENEMY_CONFIGS.scout;
@@ -2367,15 +2777,22 @@ describe('GymFodderEnemies — wormhole spawn animation parity (AH-0MURBER4L0082
       const { row, col } = (entity as unknown as {
         offset: { row: number; col: number };
       }).offset;
+      const path = (entity as unknown as {
+        movementPathRun?: { x: number; y: number };
+      }).movementPathRun;
+      const pathX = path?.x ?? 0;
+      const pathY = path?.y ?? 0;
       expect(
         Math.abs(
           (entity as unknown as { x: number }).x -
+            pathX -
             (scene.formationX + col * cfg.spacingX),
         ),
       ).toBeLessThanOrEqual(3);
       expect(
         Math.abs(
           (entity as unknown as { y: number }).y -
+            pathY -
             (scene.formationY + row * cfg.spacingY),
         ),
       ).toBeLessThanOrEqual(3);

@@ -60,6 +60,7 @@ export const WATCHABLE_GYM_SCENE_KEYS = Object.freeze([
   'GymCurveSequencer',
   'GymHangar',
   'GymHexWar',
+  'GymLooper',
   'GymMinerals',
   'GymMiniBoss',
   'GymPerformance',
@@ -69,6 +70,8 @@ export const WATCHABLE_GYM_SCENE_KEYS = Object.freeze([
   'GymPowerUpsUtility',
   'GymRechargeTuning',
   'GymRhythm',
+  'GymSineWaver',
+  'GymSwooper',
   'GymWeaponLeveling',
   'GymWeaponTuning',
   'GymWeapons',
@@ -283,6 +286,9 @@ export const SCENE_SETUP_ENEMY_KEYS = Object.freeze([
   'raider',
   'lane-traffic',
   'orbital-strike',
+  'swooper',
+  'sine-waver',
+  'looper',
 ]);
 
 /**
@@ -317,6 +323,8 @@ export const SCENE_SETUP_WEAPON_IDS = Object.freeze([
   'nova',
   'mortar',
   'arc',
+  'quake',
+  'depth_charge',
   'rear_guard',
   'broadside',
   'railgun',
@@ -366,6 +374,8 @@ export const SCENE_SETUP_MINERAL_REWARD_IDS = Object.freeze([
   'nova',
   'mortar',
   'arc',
+  'quake',
+  'depth_charge',
   'rear_guard',
   'broadside',
   'railgun',
@@ -546,6 +556,18 @@ export const SCENE_SETUP_TARGET_EXTRA_FIELDS = Object.freeze({
   // The combat power-up gym owns both its SHOOT toggle and the size of the
   // scout threat wave that makes the defensive power-ups meaningful.
   GymPowerUpsCombat: Object.freeze(['shootEnabled', 'threatCount']),
+  // Dedicated formation gym for the net-new swooper (AH-0MXCE2GCY007CE69):
+  // its Swooper entities fire aimed shots, so the formation-family SHOOT
+  // toggle is a valid scenario parameter.
+  GymSwooper: Object.freeze(['shootEnabled']),
+  // Dedicated formation gym for the net-new sine waver (AH-0MXCE2GWZ005P5T5):
+  // its SineWaver entities fire aimed shots, so the formation-family SHOOT
+  // toggle is a valid scenario parameter.
+  GymSineWaver: Object.freeze(['shootEnabled']),
+  // Dedicated formation gym for the net-new looper (AH-0MXCE2HH9004ZEHJ):
+  // its Looper entities fire aimed shots, so the formation-family SHOOT
+  // toggle is a valid scenario parameter.
+  GymLooper: Object.freeze(['shootEnabled']),
   // The player gym's obstacle course is an optional scenario layer.
   GymPlayer: Object.freeze(['obstacles']),
   // The weapon gym's inert AOE practice targets are an optional layer, and

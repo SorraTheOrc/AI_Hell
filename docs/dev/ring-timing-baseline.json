@@ -12,17 +12,17 @@
         "seed": 1,
         "deployments": [
           {
-            "hexId": "hex-r1-1",
+            "hexId": "hex-r1-4",
             "heldInRing": 0,
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 156.73333333333332,
+            "seconds": 229.01666666666665,
             "captured": true,
-            "minerals": 100,
+            "minerals": 95,
             "hits": 0,
             "retries": 0,
-            "minutes": 2.612222222222222,
+            "minutes": 3.8169444444444443,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -35,161 +35,186 @@
             }
           },
           {
-            "hexId": "hex-r1-2",
+            "hexId": "hex-r1-1",
             "heldInRing": 1,
-            "baseAggression": 1,
-            "aggression": 1,
-            "level": 2,
-            "seconds": 223.79999999999998,
-            "captured": true,
-            "minerals": 97,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.7299999999999995,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 4,
-              "speedMultiplier": 0.85,
-              "weapons": [],
-              "modifiers": [],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-4",
-            "heldInRing": 2,
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 163.66666666666666,
+            "seconds": 186.3,
             "captured": true,
-            "minerals": 157,
+            "minerals": 153,
             "hits": 0,
             "retries": 0,
-            "minutes": 2.7277777777777774,
+            "minutes": 3.105,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
-              "weapons": [],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-3",
-            "heldInRing": 3,
-            "baseAggression": 3,
-            "aggression": 4,
-            "level": 5,
-            "seconds": 25.733333333333334,
-            "captured": false,
-            "minerals": 0,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.8577777777777779,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
                 {
-                  "id": "ricochet",
+                  "id": "nova",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
               ]
             }
           },
           {
             "hexId": "hex-r1-5",
-            "heldInRing": 3,
-            "baseAggression": 4,
-            "aggression": 5,
-            "level": 6,
-            "seconds": 20.183333333333334,
-            "captured": false,
-            "minerals": 3,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.6727777777777778,
+            "heldInRing": 2,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 214.16666666666666,
+            "captured": true,
+            "minerals": 156,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 3.569444444444444,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
               ]
             }
           },
           {
             "hexId": "hex-r1-6",
             "heldInRing": 3,
-            "baseAggression": 6,
-            "aggression": 7,
-            "level": 8,
-            "seconds": 40.55,
+            "baseAggression": 2,
+            "aggression": 3,
+            "level": 4,
+            "seconds": 21.683333333333334,
             "captured": false,
-            "minerals": 0,
-            "hits": 5,
+            "minerals": 1,
+            "hits": 3,
             "retries": 1,
-            "minutes": 1.3516666666666666,
+            "minutes": 0.7227777777777777,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-3",
+            "heldInRing": 3,
+            "baseAggression": 4,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 8.933333333333334,
+            "captured": false,
+            "minerals": 0,
+            "hits": 3,
+            "retries": 1,
+            "minutes": 0.2977777777777778,
+            "loadout": {
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-2",
+            "heldInRing": 3,
+            "baseAggression": 6,
+            "aggression": 7,
+            "level": 8,
+            "seconds": 8.15,
+            "captured": false,
+            "minerals": 0,
+            "hits": 3,
+            "retries": 1,
+            "minutes": 0.27166666666666667,
+            "loadout": {
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1"
               ]
             }
           }
         ],
-        "deploymentMinutes": 10.51111111111111,
+        "deploymentMinutes": 11.137500000000001,
         "betweenSortieMinutes": 12,
-        "retryMinutes": 1.4411111111111112,
+        "retryMinutes": 0.6461111111111112,
         "retakeMinutes": 0,
-        "totalMinutes": 23.952222222222222,
+        "totalMinutes": 23.783611111111114,
         "captured": 3,
         "losses": 3,
         "expectedRetakes": 0,
         "expectedLosses": 3,
         "exposedHexes": 0,
-        "salvageBanked": 354,
-        "salvageForfeited": 3,
+        "salvageBanked": 404,
+        "salvageForfeited": 1,
         "salvageCores": 3,
         "ringSecured": true
       },
@@ -197,17 +222,17 @@
         "seed": 2,
         "deployments": [
           {
-            "hexId": "hex-r1-1",
+            "hexId": "hex-r1-4",
             "heldInRing": 0,
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 247.9,
+            "seconds": 238.68333333333334,
             "captured": true,
-            "minerals": 110,
+            "minerals": 105,
             "hits": 0,
             "retries": 0,
-            "minutes": 4.131666666666667,
+            "minutes": 3.9780555555555557,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -220,161 +245,186 @@
             }
           },
           {
-            "hexId": "hex-r1-2",
+            "hexId": "hex-r1-1",
             "heldInRing": 1,
-            "baseAggression": 1,
-            "aggression": 1,
-            "level": 2,
-            "seconds": 216.15,
-            "captured": true,
-            "minerals": 110,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.6025,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 4,
-              "speedMultiplier": 0.85,
-              "weapons": [],
-              "modifiers": [],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-4",
-            "heldInRing": 2,
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 262.68333333333334,
+            "seconds": 214.1,
             "captured": true,
-            "minerals": 140,
+            "minerals": 151,
             "hits": 0,
             "retries": 0,
-            "minutes": 4.378055555555556,
+            "minutes": 3.5683333333333334,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
-              "weapons": [],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-3",
-            "heldInRing": 3,
-            "baseAggression": 3,
-            "aggression": 4,
-            "level": 5,
-            "seconds": 11.933333333333334,
-            "captured": false,
-            "minerals": 0,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.3977777777777778,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
                 {
-                  "id": "ricochet",
+                  "id": "nova",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
               ]
             }
           },
           {
             "hexId": "hex-r1-5",
-            "heldInRing": 3,
-            "baseAggression": 4,
-            "aggression": 5,
-            "level": 6,
-            "seconds": 26.616666666666667,
-            "captured": false,
-            "minerals": 2,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.8872222222222222,
+            "heldInRing": 2,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 272.85,
+            "captured": true,
+            "minerals": 143,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 4.5475,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
               ]
             }
           },
           {
             "hexId": "hex-r1-6",
             "heldInRing": 3,
-            "baseAggression": 6,
-            "aggression": 7,
-            "level": 8,
-            "seconds": 26.616666666666667,
+            "baseAggression": 2,
+            "aggression": 3,
+            "level": 4,
+            "seconds": 5.766666666666667,
             "captured": false,
-            "minerals": 1,
-            "hits": 5,
+            "minerals": 0,
+            "hits": 3,
             "retries": 1,
-            "minutes": 0.8872222222222222,
+            "minutes": 0.1922222222222222,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-3",
+            "heldInRing": 3,
+            "baseAggression": 4,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 48.416666666666664,
+            "captured": false,
+            "minerals": 2,
+            "hits": 3,
+            "retries": 1,
+            "minutes": 1.6138888888888887,
+            "loadout": {
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-2",
+            "heldInRing": 3,
+            "baseAggression": 6,
+            "aggression": 7,
+            "level": 8,
+            "seconds": 81.16666666666667,
+            "captured": false,
+            "minerals": 2,
+            "hits": 3,
+            "retries": 1,
+            "minutes": 2.7055555555555557,
+            "loadout": {
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1"
               ]
             }
           }
         ],
-        "deploymentMinutes": 13.19833333333333,
+        "deploymentMinutes": 14.349722222222223,
         "betweenSortieMinutes": 12,
-        "retryMinutes": 1.0861111111111112,
+        "retryMinutes": 2.2558333333333334,
         "retakeMinutes": 0,
-        "totalMinutes": 26.284444444444443,
+        "totalMinutes": 28.605555555555554,
         "captured": 3,
         "losses": 3,
         "expectedRetakes": 0,
         "expectedLosses": 3,
         "exposedHexes": 0,
-        "salvageBanked": 360,
-        "salvageForfeited": 3,
+        "salvageBanked": 399,
+        "salvageForfeited": 4,
         "salvageCores": 3,
         "ringSecured": true
       },
@@ -382,17 +432,17 @@
         "seed": 3,
         "deployments": [
           {
-            "hexId": "hex-r1-1",
+            "hexId": "hex-r1-4",
             "heldInRing": 0,
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 224.6,
+            "seconds": 234.63333333333333,
             "captured": true,
-            "minerals": 109,
+            "minerals": 115,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.743333333333333,
+            "minutes": 3.9105555555555553,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -405,177 +455,174 @@
             }
           },
           {
-            "hexId": "hex-r1-2",
+            "hexId": "hex-r1-1",
             "heldInRing": 1,
-            "baseAggression": 1,
-            "aggression": 1,
-            "level": 2,
-            "seconds": 243.06666666666666,
-            "captured": true,
-            "minerals": 109,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 4.051111111111111,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 4,
-              "speedMultiplier": 0.85,
-              "weapons": [],
-              "modifiers": [],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-4",
-            "heldInRing": 2,
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 293.8666666666667,
-            "captured": true,
-            "minerals": 137,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 4.897777777777778,
-            "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
-              "weapons": [],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r1-3",
-            "heldInRing": 3,
-            "baseAggression": 3,
-            "aggression": 4,
-            "level": 5,
-            "seconds": 40.15,
+            "seconds": 299.98333333333335,
             "captured": false,
-            "minerals": 0,
-            "hits": 5,
+            "minerals": 125,
+            "hits": 0,
             "retries": 1,
-            "minutes": 1.3383333333333334,
+            "minutes": 9.999444444444444,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
                 {
-                  "id": "ricochet",
+                  "id": "nova",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
               ]
             }
           },
           {
             "hexId": "hex-r1-5",
-            "heldInRing": 3,
-            "baseAggression": 4,
-            "aggression": 5,
-            "level": 6,
-            "seconds": 24.933333333333334,
+            "heldInRing": 1,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 299.98333333333335,
             "captured": false,
-            "minerals": 2,
-            "hits": 5,
+            "minerals": 125,
+            "hits": 0,
             "retries": 1,
-            "minutes": 0.8311111111111111,
+            "minutes": 9.999444444444444,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
                 {
-                  "id": "ricochet",
+                  "id": "nova",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
               ]
             }
           },
           {
             "hexId": "hex-r1-6",
-            "heldInRing": 3,
-            "baseAggression": 6,
-            "aggression": 7,
-            "level": 8,
-            "seconds": 13.983333333333333,
+            "heldInRing": 1,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 299.98333333333335,
             "captured": false,
-            "minerals": 0,
-            "hits": 5,
+            "minerals": 125,
+            "hits": 0,
             "retries": 1,
-            "minutes": 0.4661111111111111,
+            "minutes": 9.999444444444444,
             "loadout": {
-              "hullId": "hull-2",
-              "lives": 5,
-              "speedMultiplier": 0.85,
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
               "weapons": [
                 {
-                  "id": "ricochet",
+                  "id": "nova",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
-                "hull-1",
-                "hull-2"
+                "hull-1"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-3",
+            "heldInRing": 1,
+            "baseAggression": 4,
+            "aggression": 4,
+            "level": 5,
+            "seconds": 10.216666666666667,
+            "captured": false,
+            "minerals": 0,
+            "hits": 3,
+            "retries": 1,
+            "minutes": 0.34055555555555556,
+            "loadout": {
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r1-2",
+            "heldInRing": 1,
+            "baseAggression": 6,
+            "aggression": 6,
+            "level": 7,
+            "seconds": 20.733333333333334,
+            "captured": false,
+            "minerals": 3,
+            "hits": 3,
+            "retries": 1,
+            "minutes": 0.6911111111111111,
+            "loadout": {
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1"
               ]
             }
           }
         ],
-        "deploymentMinutes": 14.01,
+        "deploymentMinutes": 19.425555555555555,
         "betweenSortieMinutes": 12,
-        "retryMinutes": 1.3177777777777777,
+        "retryMinutes": 15.515000000000002,
         "retakeMinutes": 0,
-        "totalMinutes": 27.327777777777776,
-        "captured": 3,
-        "losses": 3,
+        "totalMinutes": 46.940555555555555,
+        "captured": 1,
+        "losses": 5,
         "expectedRetakes": 0,
-        "expectedLosses": 3,
+        "expectedLosses": 5,
         "exposedHexes": 0,
-        "salvageBanked": 355,
-        "salvageForfeited": 2,
-        "salvageCores": 3,
+        "salvageBanked": 115,
+        "salvageForfeited": 378,
+        "salvageCores": 1,
         "ringSecured": true
       }
     ],
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 25.854814814814812,
-        "min": 23.952222222222222,
-        "max": 27.327777777777776
+        "mean": 33.109907407407405,
+        "min": 23.783611111111114,
+        "max": 46.940555555555555
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 12.573148148148148,
-        "min": 10.51111111111111,
-        "max": 14.01
+        "mean": 14.970925925925926,
+        "min": 11.137500000000001,
+        "max": 19.425555555555555
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -585,9 +632,9 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 1.2816666666666667,
-        "min": 1.0861111111111112,
-        "max": 1.4411111111111112
+        "mean": 6.1389814814814825,
+        "min": 0.6461111111111112,
+        "max": 15.515000000000002
       },
       "retakeMinutes": {
         "count": 3,
@@ -603,32 +650,32 @@
       },
       "losses": {
         "count": 3,
-        "mean": 3,
+        "mean": 3.6666666666666665,
         "min": 3,
-        "max": 3
+        "max": 5
       },
       "expectedLosses": {
         "count": 3,
-        "mean": 3,
+        "mean": 3.6666666666666665,
         "min": 3,
-        "max": 3
+        "max": 5
       },
       "salvageBanked": {
         "count": 3,
-        "mean": 356.3333333333333,
-        "min": 354,
-        "max": 360
+        "mean": 306,
+        "min": 115,
+        "max": 404
       },
       "salvageCores": {
         "count": 3,
-        "mean": 3,
-        "min": 3,
+        "mean": 2.3333333333333335,
+        "min": 1,
         "max": 3
       },
       "captured": {
         "count": 3,
-        "mean": 3,
-        "min": 3,
+        "mean": 2.3333333333333335,
+        "min": 1,
         "max": 3
       },
       "ringSecuredRuns": 3
@@ -641,10 +688,10 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 6,
-      "measuredMinutes": 25.854814814814812,
-      "withinWindow": false,
+      "measuredMinutes": 33.109907407407405,
+      "withinWindow": true,
       "withinTolerance": true,
-      "verdict": "within-tolerance"
+      "verdict": "in-window"
     },
     "entryLoadout": {
       "hullId": "hull-1",
@@ -670,7 +717,7 @@
         "seed": 1,
         "deployments": [
           {
-            "hexId": "hex-r1-6",
+            "hexId": "hex-r1-2",
             "heldInRing": 0,
             "baseAggression": 6,
             "aggression": 6,
@@ -696,12 +743,12 @@
         "deploymentMinutes": 0.07833333333333334,
         "betweenSortieMinutes": 2,
         "retryMinutes": 0.07833333333333334,
-        "retakeMinutes": 7.274166666666666,
-        "totalMinutes": 9.430833333333332,
+        "retakeMinutes": 8.832916666666666,
+        "totalMinutes": 10.989583333333332,
         "captured": 0,
         "losses": 1,
-        "expectedRetakes": 3.5,
-        "expectedLosses": 4.5,
+        "expectedRetakes": 4.25,
+        "expectedLosses": 5.25,
         "exposedHexes": 5,
         "salvageBanked": 0,
         "salvageForfeited": 0,
@@ -712,7 +759,7 @@
         "seed": 2,
         "deployments": [
           {
-            "hexId": "hex-r1-6",
+            "hexId": "hex-r1-2",
             "heldInRing": 0,
             "baseAggression": 6,
             "aggression": 6,
@@ -738,12 +785,12 @@
         "deploymentMinutes": 0.21777777777777776,
         "betweenSortieMinutes": 2,
         "retryMinutes": 0.21777777777777776,
-        "retakeMinutes": 7.7622222222222215,
-        "totalMinutes": 10.197777777777777,
+        "retakeMinutes": 9.425555555555555,
+        "totalMinutes": 11.86111111111111,
         "captured": 0,
         "losses": 1,
-        "expectedRetakes": 3.5,
-        "expectedLosses": 4.5,
+        "expectedRetakes": 4.25,
+        "expectedLosses": 5.25,
         "exposedHexes": 5,
         "salvageBanked": 0,
         "salvageForfeited": 1,
@@ -754,7 +801,7 @@
         "seed": 3,
         "deployments": [
           {
-            "hexId": "hex-r1-6",
+            "hexId": "hex-r1-2",
             "heldInRing": 0,
             "baseAggression": 6,
             "aggression": 6,
@@ -780,12 +827,12 @@
         "deploymentMinutes": 0.34555555555555556,
         "betweenSortieMinutes": 2,
         "retryMinutes": 0.34555555555555556,
-        "retakeMinutes": 8.209444444444443,
-        "totalMinutes": 10.900555555555554,
+        "retakeMinutes": 9.96861111111111,
+        "totalMinutes": 12.659722222222221,
         "captured": 0,
         "losses": 1,
-        "expectedRetakes": 3.5,
-        "expectedLosses": 4.5,
+        "expectedRetakes": 4.25,
+        "expectedLosses": 5.25,
         "exposedHexes": 5,
         "salvageBanked": 0,
         "salvageForfeited": 3,
@@ -796,9 +843,9 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 10.176388888888887,
-        "min": 9.430833333333332,
-        "max": 10.900555555555554
+        "mean": 11.836805555555555,
+        "min": 10.989583333333332,
+        "max": 12.659722222222221
       },
       "deploymentMinutes": {
         "count": 3,
@@ -820,15 +867,15 @@
       },
       "retakeMinutes": {
         "count": 3,
-        "mean": 7.74861111111111,
-        "min": 7.274166666666666,
-        "max": 8.209444444444443
+        "mean": 9.409027777777778,
+        "min": 8.832916666666666,
+        "max": 9.96861111111111
       },
       "expectedRetakes": {
         "count": 3,
-        "mean": 3.5,
-        "min": 3.5,
-        "max": 3.5
+        "mean": 4.25,
+        "min": 4.25,
+        "max": 4.25
       },
       "losses": {
         "count": 3,
@@ -838,9 +885,9 @@
       },
       "expectedLosses": {
         "count": 3,
-        "mean": 4.5,
-        "min": 4.5,
-        "max": 4.5
+        "mean": 5.25,
+        "min": 5.25,
+        "max": 5.25
       },
       "salvageBanked": {
         "count": 3,
@@ -870,7 +917,7 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 6,
-      "measuredMinutes": 10.176388888888887,
+      "measuredMinutes": 11.836805555555555,
       "withinWindow": false,
       "withinTolerance": false,
       "verdict": "not-applicable"
@@ -899,161 +946,32 @@
         "seed": 1,
         "deployments": [
           {
-            "hexId": "hex-r2-1",
-            "heldInRing": 0,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 225.48333333333332,
-            "captured": true,
-            "minerals": 155,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.7580555555555555,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-10",
-            "heldInRing": 1,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 169.33333333333334,
-            "captured": true,
-            "minerals": 150,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 2.8222222222222224,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-2",
-            "heldInRing": 2,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 169.33333333333334,
-            "captured": true,
-            "minerals": 150,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 2.8222222222222224,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
             "hexId": "hex-r2-4",
-            "heldInRing": 3,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 221.9,
+            "heldInRing": 0,
+            "baseAggression": 1,
+            "aggression": 1,
+            "level": 2,
+            "seconds": 173.3,
             "captured": true,
-            "minerals": 150,
+            "minerals": 105,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.6983333333333333,
+            "minutes": 2.8883333333333336,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1061,48 +979,44 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-6",
-            "heldInRing": 4,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 221.9,
+            "heldInRing": 1,
+            "baseAggression": 1,
+            "aggression": 1,
+            "level": 2,
+            "seconds": 207.13333333333333,
             "captured": true,
-            "minerals": 150,
+            "minerals": 101,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.6983333333333333,
+            "minutes": 3.4522222222222223,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1110,48 +1024,244 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-3",
+            "heldInRing": 2,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 240.26666666666665,
+            "captured": true,
+            "minerals": 132,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 4.004444444444444,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-5",
+            "heldInRing": 3,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 240.26666666666665,
+            "captured": true,
+            "minerals": 132,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 4.004444444444444,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-8",
+            "heldInRing": 4,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 240.26666666666665,
+            "captured": true,
+            "minerals": 132,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 4.004444444444444,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-2",
+            "heldInRing": 5,
+            "baseAggression": 4,
+            "aggression": 4,
+            "level": 5,
+            "seconds": 89.65,
+            "captured": false,
+            "minerals": 34,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 2.9883333333333337,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-7",
             "heldInRing": 5,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 221.9,
-            "captured": true,
-            "minerals": 150,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.6983333333333333,
+            "baseAggression": 4,
+            "aggression": 4,
+            "level": 5,
+            "seconds": 89.65,
+            "captured": false,
+            "minerals": 34,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 2.9883333333333337,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1159,48 +1269,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
-            "hexId": "hex-r2-11",
-            "heldInRing": 6,
+            "hexId": "hex-r2-1",
+            "heldInRing": 5,
             "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 26.616666666666667,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 21.416666666666668,
             "captured": false,
-            "minerals": 0,
+            "minerals": 2,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.8872222222222222,
+            "minutes": 0.7138888888888889,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1208,48 +1318,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
-            "hexId": "hex-r2-3",
-            "heldInRing": 6,
+            "hexId": "hex-r2-10",
+            "heldInRing": 5,
             "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 26.616666666666667,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 21.416666666666668,
             "captured": false,
-            "minerals": 0,
+            "minerals": 2,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.8872222222222222,
+            "minutes": 0.7138888888888889,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1257,146 +1367,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-5",
-            "heldInRing": 6,
-            "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 26.616666666666667,
-            "captured": false,
-            "minerals": 0,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.8872222222222222,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "broadside",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-8",
-            "heldInRing": 6,
-            "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 26.616666666666667,
-            "captured": false,
-            "minerals": 0,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 0.8872222222222222,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "broadside",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-9",
-            "heldInRing": 6,
-            "baseAggression": 6,
-            "aggression": 7,
-            "level": 8,
-            "seconds": 164.5,
+            "heldInRing": 5,
+            "baseAggression": 5,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 21.416666666666668,
             "captured": false,
-            "minerals": 34,
+            "minerals": 2,
             "hits": 5,
             "retries": 1,
-            "minutes": 5.483333333333333,
+            "minutes": 0.7138888888888889,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1404,48 +1416,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-12",
-            "heldInRing": 6,
-            "baseAggression": 8,
-            "aggression": 9,
-            "level": 10,
-            "seconds": 18.85,
+            "heldInRing": 5,
+            "baseAggression": 6,
+            "aggression": 6,
+            "level": 7,
+            "seconds": 21.4,
             "captured": false,
-            "minerals": 2,
+            "minerals": 4,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.6283333333333334,
+            "minutes": 0.7133333333333333,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1453,196 +1465,116 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-11",
+            "heldInRing": 5,
+            "baseAggression": 7,
+            "aggression": 7,
+            "level": 8,
+            "seconds": 18.883333333333333,
+            "captured": false,
+            "minerals": 0,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 0.6294444444444445,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
               ]
             }
           }
         ],
-        "deploymentMinutes": 25.327777777777776,
+        "deploymentMinutes": 23.084444444444447,
         "betweenSortieMinutes": 24,
-        "retryMinutes": 4.830277777777778,
+        "retryMinutes": 4.730555555555556,
         "retakeMinutes": 0,
-        "totalMinutes": 54.158055555555556,
-        "captured": 6,
-        "losses": 6,
+        "totalMinutes": 51.815,
+        "captured": 5,
+        "losses": 7,
         "expectedRetakes": 0,
-        "expectedLosses": 6,
+        "expectedLosses": 7,
         "exposedHexes": 0,
-        "salvageBanked": 905,
-        "salvageForfeited": 36,
-        "salvageCores": 6,
+        "salvageBanked": 602,
+        "salvageForfeited": 78,
+        "salvageCores": 5,
         "ringSecured": true
       },
       {
         "seed": 2,
         "deployments": [
           {
-            "hexId": "hex-r2-1",
-            "heldInRing": 0,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 280.51666666666665,
-            "captured": true,
-            "minerals": 143,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 4.675277777777778,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-10",
-            "heldInRing": 1,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 187.81666666666666,
-            "captured": true,
-            "minerals": 153,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.1302777777777777,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-2",
-            "heldInRing": 2,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 187.81666666666666,
-            "captured": true,
-            "minerals": 153,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.1302777777777777,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
             "hexId": "hex-r2-4",
-            "heldInRing": 3,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 229.46666666666667,
+            "heldInRing": 0,
+            "baseAggression": 1,
+            "aggression": 1,
+            "level": 2,
+            "seconds": 136.41666666666666,
             "captured": true,
-            "minerals": 147,
+            "minerals": 104,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.8244444444444445,
+            "minutes": 2.273611111111111,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1650,48 +1582,44 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-6",
-            "heldInRing": 4,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 229.46666666666667,
+            "heldInRing": 1,
+            "baseAggression": 1,
+            "aggression": 1,
+            "level": 2,
+            "seconds": 206.18333333333334,
             "captured": true,
-            "minerals": 147,
+            "minerals": 106,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.8244444444444445,
+            "minutes": 3.436388888888889,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1699,48 +1627,244 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-3",
+            "heldInRing": 2,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 211.28333333333333,
+            "captured": true,
+            "minerals": 152,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 3.5213888888888887,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-5",
+            "heldInRing": 3,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 211.28333333333333,
+            "captured": true,
+            "minerals": 152,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 3.5213888888888887,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-8",
+            "heldInRing": 4,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 211.28333333333333,
+            "captured": true,
+            "minerals": 152,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 3.5213888888888887,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-2",
+            "heldInRing": 5,
+            "baseAggression": 4,
+            "aggression": 4,
+            "level": 5,
+            "seconds": 129.45,
+            "captured": false,
+            "minerals": 43,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 4.3149999999999995,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-7",
             "heldInRing": 5,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 229.46666666666667,
-            "captured": true,
-            "minerals": 147,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.8244444444444445,
+            "baseAggression": 4,
+            "aggression": 4,
+            "level": 5,
+            "seconds": 129.45,
+            "captured": false,
+            "minerals": 43,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 4.3149999999999995,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1748,48 +1872,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
-            "hexId": "hex-r2-11",
-            "heldInRing": 6,
+            "hexId": "hex-r2-1",
+            "heldInRing": 5,
             "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 57.166666666666664,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 222.79999999999998,
             "captured": false,
-            "minerals": 0,
+            "minerals": 85,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.9055555555555554,
+            "minutes": 7.426666666666666,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1797,48 +1921,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
-            "hexId": "hex-r2-3",
-            "heldInRing": 6,
+            "hexId": "hex-r2-10",
+            "heldInRing": 5,
             "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 57.166666666666664,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 222.79999999999998,
             "captured": false,
-            "minerals": 0,
+            "minerals": 85,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.9055555555555554,
+            "minutes": 7.426666666666666,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1846,146 +1970,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-5",
-            "heldInRing": 6,
-            "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 57.166666666666664,
-            "captured": false,
-            "minerals": 0,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 1.9055555555555554,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "broadside",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-8",
-            "heldInRing": 6,
-            "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 57.166666666666664,
-            "captured": false,
-            "minerals": 0,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 1.9055555555555554,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "broadside",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-9",
-            "heldInRing": 6,
-            "baseAggression": 6,
-            "aggression": 7,
-            "level": 8,
-            "seconds": 78.03333333333333,
+            "heldInRing": 5,
+            "baseAggression": 5,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 222.79999999999998,
             "captured": false,
-            "minerals": 6,
+            "minerals": 85,
             "hits": 5,
             "retries": 1,
-            "minutes": 2.601111111111111,
+            "minutes": 7.426666666666666,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -1993,48 +2019,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-12",
-            "heldInRing": 6,
-            "baseAggression": 8,
-            "aggression": 9,
-            "level": 10,
-            "seconds": 13.783333333333333,
+            "heldInRing": 5,
+            "baseAggression": 6,
+            "aggression": 6,
+            "level": 7,
+            "seconds": 24.5,
             "captured": false,
-            "minerals": 2,
+            "minerals": 0,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.45944444444444443,
+            "minutes": 0.8166666666666667,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -2042,196 +2068,116 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-11",
+            "heldInRing": 5,
+            "baseAggression": 7,
+            "aggression": 7,
+            "level": 8,
+            "seconds": 75.01666666666667,
+            "captured": false,
+            "minerals": 4,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 2.5005555555555556,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
               ]
             }
           }
         ],
-        "deploymentMinutes": 27.75055555555556,
+        "deploymentMinutes": 33.387777777777764,
         "betweenSortieMinutes": 24,
-        "retryMinutes": 5.341388888888889,
+        "retryMinutes": 17.11361111111111,
         "retakeMinutes": 0,
-        "totalMinutes": 57.09194444444445,
-        "captured": 6,
-        "losses": 6,
+        "totalMinutes": 74.50138888888887,
+        "captured": 5,
+        "losses": 7,
         "expectedRetakes": 0,
-        "expectedLosses": 6,
+        "expectedLosses": 7,
         "exposedHexes": 0,
-        "salvageBanked": 890,
-        "salvageForfeited": 8,
-        "salvageCores": 6,
+        "salvageBanked": 666,
+        "salvageForfeited": 345,
+        "salvageCores": 5,
         "ringSecured": true
       },
       {
         "seed": 3,
         "deployments": [
           {
-            "hexId": "hex-r2-1",
-            "heldInRing": 0,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 237.76666666666665,
-            "captured": true,
-            "minerals": 152,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.9627777777777777,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-10",
-            "heldInRing": 1,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 186,
-            "captured": true,
-            "minerals": 161,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.1,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-2",
-            "heldInRing": 2,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 186,
-            "captured": true,
-            "minerals": 161,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.1,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
             "hexId": "hex-r2-4",
-            "heldInRing": 3,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 191.6,
+            "heldInRing": 0,
+            "baseAggression": 1,
+            "aggression": 1,
+            "level": 2,
+            "seconds": 134.41666666666666,
             "captured": true,
-            "minerals": 158,
+            "minerals": 112,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.1933333333333334,
+            "minutes": 2.2402777777777776,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -2239,48 +2185,44 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-6",
-            "heldInRing": 4,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 191.6,
+            "heldInRing": 1,
+            "baseAggression": 1,
+            "aggression": 1,
+            "level": 2,
+            "seconds": 116.38333333333333,
             "captured": true,
-            "minerals": 158,
+            "minerals": 112,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.1933333333333334,
+            "minutes": 1.9397222222222221,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -2288,48 +2230,244 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-3",
+            "heldInRing": 2,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 189.16666666666666,
+            "captured": true,
+            "minerals": 172,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 3.1527777777777777,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-5",
+            "heldInRing": 3,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 189.16666666666666,
+            "captured": true,
+            "minerals": 172,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 3.1527777777777777,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-8",
+            "heldInRing": 4,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 189.16666666666666,
+            "captured": true,
+            "minerals": 172,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 3.1527777777777777,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-2",
+            "heldInRing": 5,
+            "baseAggression": 4,
+            "aggression": 4,
+            "level": 5,
+            "seconds": 141.51666666666665,
+            "captured": false,
+            "minerals": 40,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 4.7172222222222215,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-7",
             "heldInRing": 5,
-            "baseAggression": 2,
-            "aggression": 2,
-            "level": 3,
-            "seconds": 191.6,
-            "captured": true,
-            "minerals": 158,
-            "hits": 0,
-            "retries": 0,
-            "minutes": 3.1933333333333334,
+            "baseAggression": 4,
+            "aggression": 4,
+            "level": 5,
+            "seconds": 141.51666666666665,
+            "captured": false,
+            "minerals": 40,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 4.7172222222222215,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -2337,48 +2475,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
-            "hexId": "hex-r2-11",
-            "heldInRing": 6,
+            "hexId": "hex-r2-1",
+            "heldInRing": 5,
             "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 67,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 42.583333333333336,
             "captured": false,
-            "minerals": 5,
+            "minerals": 10,
             "hits": 5,
             "retries": 1,
-            "minutes": 2.2333333333333334,
+            "minutes": 1.4194444444444445,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -2386,48 +2524,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
-            "hexId": "hex-r2-3",
-            "heldInRing": 6,
+            "hexId": "hex-r2-10",
+            "heldInRing": 5,
             "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 67,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 42.583333333333336,
             "captured": false,
-            "minerals": 5,
+            "minerals": 10,
             "hits": 5,
             "retries": 1,
-            "minutes": 2.2333333333333334,
+            "minutes": 1.4194444444444445,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -2435,146 +2573,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-5",
-            "heldInRing": 6,
-            "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 67,
-            "captured": false,
-            "minerals": 5,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 2.2333333333333334,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "broadside",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
-              ]
-            }
-          },
-          {
-            "hexId": "hex-r2-8",
-            "heldInRing": 6,
-            "baseAggression": 5,
-            "aggression": 6,
-            "level": 7,
-            "seconds": 67,
-            "captured": false,
-            "minerals": 5,
-            "hits": 5,
-            "retries": 1,
-            "minutes": 2.2333333333333334,
-            "loadout": {
-              "hullId": "hull-4",
-              "lives": 5,
-              "speedMultiplier": 0.9,
-              "weapons": [
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "arc",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "broadside",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
-              "ownedHulls": [
-                "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-9",
-            "heldInRing": 6,
-            "baseAggression": 6,
-            "aggression": 7,
-            "level": 8,
-            "seconds": 46.5,
+            "heldInRing": 5,
+            "baseAggression": 5,
+            "aggression": 5,
+            "level": 6,
+            "seconds": 42.583333333333336,
             "captured": false,
-            "minerals": 8,
+            "minerals": 10,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.55,
+            "minutes": 1.4194444444444445,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -2582,48 +2622,48 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           },
           {
             "hexId": "hex-r2-12",
-            "heldInRing": 6,
-            "baseAggression": 8,
-            "aggression": 9,
-            "level": 10,
-            "seconds": 41.05,
+            "heldInRing": 5,
+            "baseAggression": 6,
+            "aggression": 6,
+            "level": 7,
+            "seconds": 46.4,
             "captured": false,
-            "minerals": 7,
+            "minerals": 2,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.3683333333333332,
+            "minutes": 1.5466666666666666,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "wave_laser",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
@@ -2631,50 +2671,99 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "broadside",
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating",
-                "firepower-up"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
+              ]
+            }
+          },
+          {
+            "hexId": "hex-r2-11",
+            "heldInRing": 5,
+            "baseAggression": 7,
+            "aggression": 7,
+            "level": 8,
+            "seconds": 42.733333333333334,
+            "captured": false,
+            "minerals": 0,
+            "hits": 5,
+            "retries": 1,
+            "minutes": 1.4244444444444444,
+            "loadout": {
+              "hullId": "hull-3",
+              "lives": 5,
+              "speedMultiplier": 0.8,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "mortar",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "railgun",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1",
+                "hull-3"
               ]
             }
           }
         ],
-        "deploymentMinutes": 25.668611111111115,
+        "deploymentMinutes": 21.970277777777778,
         "betweenSortieMinutes": 24,
-        "retryMinutes": 5.925833333333333,
+        "retryMinutes": 8.331944444444444,
         "retakeMinutes": 0,
-        "totalMinutes": 55.59444444444445,
-        "captured": 6,
-        "losses": 6,
+        "totalMinutes": 54.30222222222223,
+        "captured": 5,
+        "losses": 7,
         "expectedRetakes": 0,
-        "expectedLosses": 6,
+        "expectedLosses": 7,
         "exposedHexes": 0,
-        "salvageBanked": 948,
-        "salvageForfeited": 35,
-        "salvageCores": 6,
+        "salvageBanked": 740,
+        "salvageForfeited": 112,
+        "salvageCores": 5,
         "ringSecured": true
       }
     ],
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 55.614814814814814,
-        "min": 54.158055555555556,
-        "max": 57.09194444444445
+        "mean": 60.20620370370369,
+        "min": 51.815,
+        "max": 74.50138888888887
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 26.248981481481483,
-        "min": 25.327777777777776,
-        "max": 27.75055555555556
+        "mean": 26.147499999999997,
+        "min": 21.970277777777778,
+        "max": 33.387777777777764
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -2684,9 +2773,9 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 5.365833333333334,
-        "min": 4.830277777777778,
-        "max": 5.925833333333333
+        "mean": 10.058703703703705,
+        "min": 4.730555555555556,
+        "max": 17.11361111111111
       },
       "retakeMinutes": {
         "count": 3,
@@ -2702,33 +2791,33 @@
       },
       "losses": {
         "count": 3,
-        "mean": 6,
-        "min": 6,
-        "max": 6
+        "mean": 7,
+        "min": 7,
+        "max": 7
       },
       "expectedLosses": {
         "count": 3,
-        "mean": 6,
-        "min": 6,
-        "max": 6
+        "mean": 7,
+        "min": 7,
+        "max": 7
       },
       "salvageBanked": {
         "count": 3,
-        "mean": 914.3333333333334,
-        "min": 890,
-        "max": 948
+        "mean": 669.3333333333334,
+        "min": 602,
+        "max": 740
       },
       "salvageCores": {
         "count": 3,
-        "mean": 6,
-        "min": 6,
-        "max": 6
+        "mean": 5,
+        "min": 5,
+        "max": 5
       },
       "captured": {
         "count": 3,
-        "mean": 6,
-        "min": 6,
-        "max": 6
+        "mean": 5,
+        "min": 5,
+        "max": 5
       },
       "ringSecuredRuns": 3
     },
@@ -2740,36 +2829,41 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 12,
-      "measuredMinutes": 55.614814814814814,
-      "withinWindow": false,
+      "measuredMinutes": 60.20620370370369,
+      "withinWindow": true,
       "withinTolerance": true,
-      "verdict": "within-tolerance"
+      "verdict": "in-window"
     },
     "entryLoadout": {
-      "hullId": "hull-4",
+      "hullId": "hull-3",
       "lives": 5,
-      "speedMultiplier": 0.9,
+      "speedMultiplier": 0.8,
       "weapons": [
+        {
+          "id": "nova",
+          "ownedLevel": 1
+        },
         {
           "id": "ricochet",
           "ownedLevel": 1
         },
         {
-          "id": "rapid",
+          "id": "mortar",
           "ownedLevel": 1
         },
         {
-          "id": "wave_laser",
+          "id": "arc",
+          "ownedLevel": 1
+        },
+        {
+          "id": "shard_swarm",
           "ownedLevel": 1
         }
       ],
-      "modifiers": [
-        "hardened_plating"
-      ],
+      "modifiers": [],
       "ownedHulls": [
         "hull-1",
-        "hull-2",
-        "hull-4"
+        "hull-3"
       ]
     }
   },
@@ -2786,58 +2880,63 @@
         "seed": 1,
         "deployments": [
           {
-            "hexId": "hex-r2-12",
+            "hexId": "hex-r2-11",
             "heldInRing": 0,
-            "baseAggression": 8,
-            "aggression": 8,
-            "level": 9,
-            "seconds": 46.6,
+            "baseAggression": 7,
+            "aggression": 7,
+            "level": 8,
+            "seconds": 18.883333333333333,
             "captured": false,
-            "minerals": 10,
+            "minerals": 0,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.5533333333333335,
+            "minutes": 0.6294444444444445,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "wave_laser",
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           }
         ],
-        "deploymentMinutes": 0.7766666666666667,
+        "deploymentMinutes": 0.31472222222222224,
         "betweenSortieMinutes": 2,
-        "retryMinutes": 0.7766666666666667,
-        "retakeMinutes": 21.380333333333333,
-        "totalMinutes": 24.933666666666667,
+        "retryMinutes": 0.31472222222222224,
+        "retakeMinutes": 21.642652777777776,
+        "totalMinutes": 24.27209722222222,
         "captured": 0,
         "losses": 1,
-        "expectedRetakes": 7.699999999999999,
-        "expectedLosses": 8.7,
+        "expectedRetakes": 9.35,
+        "expectedLosses": 10.35,
         "exposedHexes": 11,
         "salvageBanked": 0,
-        "salvageForfeited": 10,
+        "salvageForfeited": 0,
         "salvageCores": 0,
         "ringSecured": false
       },
@@ -2845,58 +2944,63 @@
         "seed": 2,
         "deployments": [
           {
-            "hexId": "hex-r2-12",
+            "hexId": "hex-r2-11",
             "heldInRing": 0,
-            "baseAggression": 8,
-            "aggression": 8,
-            "level": 9,
-            "seconds": 14.916666666666666,
+            "baseAggression": 7,
+            "aggression": 7,
+            "level": 8,
+            "seconds": 139.35,
             "captured": false,
-            "minerals": 4,
+            "minerals": 12,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.4972222222222222,
+            "minutes": 4.645,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "wave_laser",
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           }
         ],
-        "deploymentMinutes": 0.2486111111111111,
+        "deploymentMinutes": 2.3225,
         "betweenSortieMinutes": 2,
-        "retryMinutes": 0.2486111111111111,
-        "retakeMinutes": 17.314305555555553,
-        "totalMinutes": 19.811527777777776,
+        "retryMinutes": 2.3225,
+        "retakeMinutes": 40.415375,
+        "totalMinutes": 47.06037499999999,
         "captured": 0,
         "losses": 1,
-        "expectedRetakes": 7.699999999999999,
-        "expectedLosses": 8.7,
+        "expectedRetakes": 9.35,
+        "expectedLosses": 10.35,
         "exposedHexes": 11,
         "salvageBanked": 0,
-        "salvageForfeited": 4,
+        "salvageForfeited": 12,
         "salvageCores": 0,
         "ringSecured": false
       },
@@ -2904,58 +3008,63 @@
         "seed": 3,
         "deployments": [
           {
-            "hexId": "hex-r2-12",
+            "hexId": "hex-r2-11",
             "heldInRing": 0,
-            "baseAggression": 8,
-            "aggression": 8,
-            "level": 9,
-            "seconds": 15.533333333333333,
+            "baseAggression": 7,
+            "aggression": 7,
+            "level": 8,
+            "seconds": 73.43333333333334,
             "captured": false,
-            "minerals": 0,
+            "minerals": 7,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.5177777777777778,
+            "minutes": 2.447777777777778,
             "loadout": {
-              "hullId": "hull-4",
+              "hullId": "hull-3",
               "lives": 5,
-              "speedMultiplier": 0.9,
+              "speedMultiplier": 0.8,
               "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "rapid",
+                  "id": "mortar",
                   "ownedLevel": 1
                 },
                 {
-                  "id": "wave_laser",
+                  "id": "arc",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "shard_swarm",
                   "ownedLevel": 1
                 }
               ],
-              "modifiers": [
-                "hardened_plating"
-              ],
+              "modifiers": [],
               "ownedHulls": [
                 "hull-1",
-                "hull-2",
-                "hull-4"
+                "hull-3"
               ]
             }
           }
         ],
-        "deploymentMinutes": 0.2588888888888889,
+        "deploymentMinutes": 1.223888888888889,
         "betweenSortieMinutes": 2,
-        "retryMinutes": 0.2588888888888889,
-        "retakeMinutes": 17.393444444444444,
-        "totalMinutes": 19.91122222222222,
+        "retryMinutes": 1.223888888888889,
+        "retakeMinutes": 30.143361111111112,
+        "totalMinutes": 34.59113888888889,
         "captured": 0,
         "losses": 1,
-        "expectedRetakes": 7.699999999999999,
-        "expectedLosses": 8.7,
+        "expectedRetakes": 9.35,
+        "expectedLosses": 10.35,
         "exposedHexes": 11,
         "salvageBanked": 0,
-        "salvageForfeited": 0,
+        "salvageForfeited": 7,
         "salvageCores": 0,
         "ringSecured": false
       }
@@ -2963,15 +3072,15 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 21.55213888888889,
-        "min": 19.811527777777776,
-        "max": 24.933666666666667
+        "mean": 35.30787037037037,
+        "min": 24.27209722222222,
+        "max": 47.06037499999999
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 0.4280555555555556,
-        "min": 0.2486111111111111,
-        "max": 0.7766666666666667
+        "mean": 1.287037037037037,
+        "min": 0.31472222222222224,
+        "max": 2.3225
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -2981,21 +3090,21 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 0.4280555555555556,
-        "min": 0.2486111111111111,
-        "max": 0.7766666666666667
+        "mean": 1.287037037037037,
+        "min": 0.31472222222222224,
+        "max": 2.3225
       },
       "retakeMinutes": {
         "count": 3,
-        "mean": 18.696027777777775,
-        "min": 17.314305555555553,
-        "max": 21.380333333333333
+        "mean": 30.733796296296294,
+        "min": 21.642652777777776,
+        "max": 40.415375
       },
       "expectedRetakes": {
         "count": 3,
-        "mean": 7.699999999999999,
-        "min": 7.699999999999999,
-        "max": 7.699999999999999
+        "mean": 9.35,
+        "min": 9.35,
+        "max": 9.35
       },
       "losses": {
         "count": 3,
@@ -3005,9 +3114,9 @@
       },
       "expectedLosses": {
         "count": 3,
-        "mean": 8.7,
-        "min": 8.7,
-        "max": 8.7
+        "mean": 10.35,
+        "min": 10.35,
+        "max": 10.35
       },
       "salvageBanked": {
         "count": 3,
@@ -3037,36 +3146,41 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 12,
-      "measuredMinutes": 21.55213888888889,
+      "measuredMinutes": 35.30787037037037,
       "withinWindow": false,
       "withinTolerance": false,
       "verdict": "not-applicable"
     },
     "entryLoadout": {
-      "hullId": "hull-4",
+      "hullId": "hull-3",
       "lives": 5,
-      "speedMultiplier": 0.9,
+      "speedMultiplier": 0.8,
       "weapons": [
+        {
+          "id": "nova",
+          "ownedLevel": 1
+        },
         {
           "id": "ricochet",
           "ownedLevel": 1
         },
         {
-          "id": "rapid",
+          "id": "mortar",
           "ownedLevel": 1
         },
         {
-          "id": "wave_laser",
+          "id": "arc",
+          "ownedLevel": 1
+        },
+        {
+          "id": "shard_swarm",
           "ownedLevel": 1
         }
       ],
-      "modifiers": [
-        "hardened_plating"
-      ],
+      "modifiers": [],
       "ownedHulls": [
         "hull-1",
-        "hull-2",
-        "hull-4"
+        "hull-3"
       ]
     }
   }

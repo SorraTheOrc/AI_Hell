@@ -55,9 +55,12 @@ export { serialiseReport, serialiseTuneComparison } from './report';
 // The campaign churn/purposefulness harness (AH-0MWXMI93200916Z7 · AC1/AC6):
 // the shell's `scripts/bot-churn.mjs` drives both arms through this surface.
 export {
+  BOT_CHURN_COLLECTION_COUNTERS,
   BOT_CHURN_DT,
   BOT_CHURN_SEEDS,
   BOT_CHURN_TICKS,
+  CHURN_AVOIDABLE_HIT_ALLOWANCE,
+  CHURN_COMBAT_COUNTER_TOLERANCE,
   PRE_CHANGE_KILL_SWITCHES,
   churnRegressions,
   measureBotChurn,
@@ -65,6 +68,7 @@ export {
   summariseBotChurnRun,
   turnSamplesFromControl,
   type BotChurnCollection,
+  type BotChurnCollectionCounter,
   type BotChurnOptions,
   type BotChurnPooled,
   type BotChurnPurposefulness,

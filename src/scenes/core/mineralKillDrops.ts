@@ -54,6 +54,7 @@ import {
   MINERAL_DEPOSIT_VALUE,
   MINERAL_DROP_MULTIPLIER,
   MINERAL_SALVAGE_COLOR,
+  MINERAL_SALVAGE_VALUE,
   MINERAL_SIZE,
 } from '../../core/constants';
 import {
@@ -274,8 +275,9 @@ function spawnKillPayout(
  * `GymFormationScene` both call it, so the bounty's colour and scatter maths
  * cannot drift between the game and the gyms. The count still comes from
  * `EffectsRegistry.salvageBonusMinerals()` (level-resolved), the scatter draws
- * are the same two per drop in the same order, and each dot is still worth
- * exactly one mineral — only the fill colour differs from an ordinary drop.
+ * are the same two per drop in the same order, and each orange dot pays
+ * `MINERAL_SALVAGE_VALUE` (3) minerals per pickup (AH-0MXC4TYA00085A56)
+ * instead of the ordinary gold dot's one.
  *
  * @param scene — scene that owns the new mineral display objects
  * @param x — wreck x position
@@ -298,5 +300,6 @@ export function scatterSalvageMineralDrops(
     count,
     rng,
     MINERAL_SALVAGE_COLOR,
+    MINERAL_SALVAGE_VALUE,
   );
 }

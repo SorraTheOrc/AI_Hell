@@ -3,9 +3,9 @@
  *
  * These tests pin the **geometry** (ring *n* = `6 × n` hexes, clockwise ring
  * membership, adjacency) and the **generator contract** (rings are generated
- * from authored definitions, in any ring index, with no code change). The
- * authored ring 1/ring 2 content is covered by
- * `src/data/hexRingDefinitions.test.ts`; here every ring is built from
+ * from the war seed in any ring index, with no code change). The authored ring
+ * table and CSV seeds were retired (AH-0MWLE773R001WCC2, pinned absent by
+ * `src/data/hexRingSingleSource.test.ts`); here every ring is built from
  * synthetic definitions so the generator is exercised independently of the
  * bundled data — including a ring 3 that no code mentions.
  */
@@ -21,16 +21,23 @@ import {
   areNeighbours,
   createRingState,
   generateRing,
+  generateSeededRing,
   hexNeighbours,
   isHexLandmarkId,
   isHexPersonalityId,
   ringCoordinates,
+  ringDefinitionsFor,
   ringDepth,
   ringSize,
+  ringWeaponHex,
   validateRingDefinitions,
   type HexContractDefinition,
   type HexRingDefinition,
 } from './hexRing';
+import { normaliseMatchupWeaponId } from './hexMatchup';
+import { availableWeaponIdsAtRing } from './weaponAvailability';
+import { resolveHexGrant } from './captureCycle';
+import { findHangarEntry } from './hangarEconomy';
 
 /** The six ring-1 coordinates, clockwise from the eastern corner. */
 const RING_ONE_COORDINATES: ReadonlyArray<readonly [number, number]> = [
@@ -57,7 +64,7 @@ function definitionsFor(ringIndex: number): HexRingDefinition[] {
       ringIndex,
       boss: `boss-r${ringIndex}-${index + 1}`,
       strengths: ['cannon'],
-      weaknesses: ['nova'],
+      weaknesses: ['spread'],
       grants: `grant-r${ringIndex}-${index + 1}`,
       weaponHex,
       baseAggression: weaponHex ? 9 : 1 + (index % 5),
@@ -389,16 +396,17 @@ describe('matchup-list validation (AH-0MWL88F1G0025IQ1, TEST-FIRST)', () => {
   it(
     'rejects a weapon authored in both lists of the same hex, naming the hex id and entry',
     () => {
-      const definitions = definitionsFor(1);
-      const offender = definitions[0].id;
-      // `nova` is a real catalogue weapon, so only the same-hex overlap (not
-      // the unknown-id rule) can reject this ring.
-      const bad = withDefinition(definitions, 0, {
+      // `nova` is a real, ring-2 catalogue weapon, so on a ring-2 hex only the
+      // same-hex overlap (not the unknown-id or ring-availability rule) can
+      // reject this ring.
+      const ringTwo = definitionsFor(2);
+      const offender = ringTwo[0].id;
+      const bad = withDefinition(ringTwo, 0, {
         strengths: ['nova'],
         weaknesses: ['nova'],
       });
 
-      const { ok, issues } = validateRingDefinitions(1, bad);
+      const { ok, issues } = validateRingDefinitions(2, bad);
 
       expect(ok).toBe(false);
       const issue = issueForHex(issues, offender);
@@ -407,10 +415,116 @@ describe('matchup-list validation (AH-0MWL88F1G0025IQ1, TEST-FIRST)', () => {
       expect(issue!.message).toContain('nova');
       // Fails loudly at load: generating the ring throws, naming both the hex
       // id and the offending entry in the error message.
-      expect(() => generateRing(1, bad)).toThrow(offender);
-      expect(() => generateRing(1, bad)).toThrow('nova');
+      expect(() => generateRing(2, bad)).toThrow(offender);
+      expect(() => generateRing(2, bad)).toThrow('nova');
     },
   );
+});
+
+/**
+ * Matchup weapon availability (AH-0MXC4LAS70023RD3).
+ *
+ * A boss's authored strength/weakness names are only actionable when the
+ * player can field them at that hex's ring, so `validateRingDefinitions`
+ * rejects a matchup entry naming a weapon that is not available at the hex's
+ * ring (always-mounted `cannon`, or a purchasable weapon unlocked at or below
+ * that ring).
+ */
+describe('matchup weapon availability (AH-0MXC4LAS70023RD3)', () => {
+  it('rejects a ring-1 hex naming a ring-2-only weapon, naming the hex, entry and unlock ring', () => {
+    const definitions = withDefinition(definitionsFor(1), 0, {
+      weaknesses: ['nova'],
+    });
+    const offender = definitions[0];
+
+    const { ok, issues } = validateRingDefinitions(1, definitions);
+
+    expect(ok).toBe(false);
+    const issue = issues.find(
+      (candidate) =>
+        candidate.kind === 'matchup-weapon-not-available' &&
+        candidate.hexId === offender.id,
+    );
+    expect(issue).toBeDefined();
+    expect(issue!.message).toContain(offender.id);
+    expect(issue!.message).toContain('nova');
+    // The message also names the ring the weapon becomes available at.
+    expect(issue!.message).toContain('ring 2');
+    // Fails loudly at load.
+    expect(() => generateRing(1, definitions)).toThrow(HexRingDefinitionError);
+    expect(() => generateRing(1, definitions)).toThrow('nova');
+  });
+
+  it('rejects a ring-2-only weapon in either list of a ring-1 hex', () => {
+    for (const [field, weapon] of [
+      ['strengths', 'arc'],
+      ['weaknesses', 'mortar'],
+    ] as const) {
+      const definitions = withDefinition(definitionsFor(1), 2, {
+        [field]: [weapon],
+      });
+      const issue = validateRingDefinitions(1, definitions).issues.find(
+        (candidate) =>
+          candidate.kind === 'matchup-weapon-not-available' &&
+          candidate.hexId === definitions[2].id,
+      );
+      expect(issue, `${field}: ${weapon}`).toBeDefined();
+      expect(issue!.message).toContain(weapon);
+    }
+  });
+
+  it('accepts a ring-2 hex naming a ring-1 weapon', () => {
+    const definitions = withDefinition(definitionsFor(2), 0, {
+      weaknesses: ['spread'],
+    });
+    expect(validateRingDefinitions(2, definitions)).toEqual({
+      ok: true,
+      issues: [],
+    });
+  });
+
+  it('accepts the always-mounted cannon at every ring', () => {
+    for (const ringIndex of [1, 2, 3]) {
+      const definitions = withDefinition(definitionsFor(ringIndex), 0, {
+        strengths: ['cannon'],
+      });
+      expect(
+        validateRingDefinitions(ringIndex, definitions),
+        `ring ${ringIndex}`,
+      ).toEqual({ ok: true, issues: [] });
+    }
+  });
+
+  it('generated rings across many seeds publish only weapons available at their ring', () => {
+    const seeds = [1, 2, 3, 7, 42, 4242, 99_983, 1_234_567];
+    const ringIndices = [1, 2, 3, 5, 8];
+    for (const seed of seeds) {
+      for (const ringIndex of ringIndices) {
+        const definitions = ringDefinitionsFor(seed, ringIndex);
+        const available = availableWeaponIdsAtRing(ringIndex);
+        for (const definition of definitions) {
+          for (const weapon of [
+            ...definition.strengths,
+            ...definition.weaknesses,
+          ]) {
+            const id = normaliseMatchupWeaponId(weapon);
+            expect(
+              id !== null && available.has(id),
+              `seed ${seed} ring ${ringIndex} ${definition.id}: ${weapon}`,
+            ).toBe(true);
+          }
+        }
+        const { ok, issues } = validateRingDefinitions(ringIndex, definitions);
+        expect(
+          issues.filter(
+            (issue) => issue.kind === 'matchup-weapon-not-available',
+          ),
+          `seed ${seed} ring ${ringIndex}`,
+        ).toEqual([]);
+        expect(ok, `seed ${seed} ring ${ringIndex}`).toBe(true);
+      }
+    }
+  });
 });
 
 describe('hex variety vocabulary (AH-0MVWZYQN8007SXIG)', () => {
@@ -587,9 +701,143 @@ describe('createRingState', () => {
     }
   });
 
-  it('refuses to build a ring from invalid definitions', () => {
-    expect(() => createRingState(3, definitionsFor(1))).toThrow(
+  it('refuses to build a ring from malformed definitions that claim the ring', () => {
+    // Ring 1 is claimed but only two of its six hexes are described.
+    expect(() => createRingState(1, definitionsFor(1).slice(0, 2))).toThrow(
       HexRingDefinitionError,
     );
+  });
+
+  it('generates a positive ring beyond the authored table from the seed', () => {
+    const seed = 4242;
+    const state = createRingState(3, [], seed);
+
+    expect(state.ringIndex).toBe(3);
+    expect(state.hexes).toHaveLength(18);
+    expect(state.hexes.map((hex) => ({ id: hex.id, q: hex.q, r: hex.r }))).toEqual(
+      ringDefinitionsFor(seed, 3).map(({ id, q, r }) => ({ id, q, r })),
+    );
+    for (const hex of state.hexes) {
+      const definition = ringDefinitionsFor(seed, 3).find(
+        (entry) => entry.id === hex.id,
+      )!;
+      expect(hex.held).toBe(false);
+      expect(hex.aggression).toBe(definition.baseAggression);
+      expect(hex.defender).toBeNull();
+      expect(hex.bossDefeated).toBe(false);
+      expect(hex.grantedWeapon).toBeNull();
+    }
+  });
+
+  it('degrades safely for a non-positive or corrupt ring index instead of throwing', () => {
+    for (const corrupt of [0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        createRingState(corrupt as number, definitionsFor(1)),
+      ).not.toThrow();
+      expect(createRingState(corrupt as number, definitionsFor(1))).toEqual({
+        ringIndex: 1,
+        hexes: [],
+      });
+    }
+  });
+});
+
+/**
+ * The ring's weapon-hex lookup (AH-0MWLE79AF0014AHJ): one pure helper over the
+ * seed-aware generator so the gym and the game resolve "the ring's weapon hex"
+ * from the same source instead of a hard-coded fixture id.
+ */
+describe('ringWeaponHex (AH-0MWLE79AF0014AHJ)', () => {
+  it('returns the generator’s single weapon hex for a seed and ring index', () => {
+    for (const seed of [1, 4242, 994_383]) {
+      for (const ringIndex of [1, 2, 3, 7]) {
+        const definitions = ringDefinitionsFor(seed, ringIndex);
+        const weaponHexes = definitions.filter((hex) => hex.weaponHex);
+        expect(weaponHexes).toHaveLength(1);
+        expect(ringWeaponHex(seed, ringIndex)).toEqual(weaponHexes[0]);
+      }
+    }
+  });
+
+  it('is deterministic for the same (seed, ringIndex)', () => {
+    expect(ringWeaponHex(4242, 2)).toEqual(ringWeaponHex(4242, 2));
+  });
+
+  it('is total: an invalid ring index resolves to undefined instead of throwing', () => {
+    for (const invalid of [0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => ringWeaponHex(1, invalid as number)).not.toThrow();
+      expect(ringWeaponHex(1, invalid as number)).toBeUndefined();
+    }
+  });
+
+  it('tracks the seed: distinct seeds can put the weapon hex on different ids', () => {
+    const ids = new Set(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => ringWeaponHex(seed, 1)?.id),
+    );
+    expect(ids.size).toBeGreaterThan(1);
+  });
+});
+
+/**
+ * Generated-ring invariants and grant economy across many seeds
+ * (AH-0MWLE79AF0014AHJ AC1): the generator's invariant validation and grant
+ * resolution must hold for every seed and large ring index, not just the one
+ * fixture.
+ */
+describe('generated-ring invariants and grant economy across many seeds (AH-0MWLE79AF0014AHJ)', () => {
+  it('validates every generated ring across many seeds and large ring indices', () => {
+    const seeds = [1, 2, 3, 7, 42, 4242, 99_983, 1_234_567];
+    const ringIndices = [1, 2, 3, 5, 8, 13, 21];
+    for (const seed of seeds) {
+      for (const ringIndex of ringIndices) {
+        const ring = generateSeededRing(seed, ringIndex);
+        const { ok, issues } = validateRingDefinitions(ringIndex, ring.hexes);
+        expect(issues, `seed ${seed} ring ${ringIndex}`).toEqual([]);
+        expect(ok, `seed ${seed} ring ${ringIndex}`).toBe(true);
+        expect(ring.hexes, `seed ${seed} ring ${ringIndex} size`).toHaveLength(
+          ringSize(ringIndex),
+        );
+        expect(
+          ring.hexes.filter((hex) => hex.weaponHex),
+          `seed ${seed} ring ${ringIndex} weapon hexes`,
+        ).toHaveLength(1);
+        expect(
+          ring.hexes.filter((hex) => hex.isSpecialMission === true),
+          `seed ${seed} ring ${ringIndex} special mission hexes`,
+        ).toHaveLength(1);
+        expect(
+          new Set(ring.hexes.map((hex) => hex.id)).size,
+          `seed ${seed} ring ${ringIndex} unique ids`,
+        ).toBe(ring.hexes.length);
+        expect(
+          new Set(ring.hexes.map((hex) => `${hex.q},${hex.r}`)).size,
+          `seed ${seed} ring ${ringIndex} unique coordinates`,
+        ).toBe(ring.hexes.length);
+      }
+    }
+  });
+
+  it('resolves every generated grant to a catalogue entry with a matching kind', () => {
+    for (let seed = 1; seed <= 12; seed += 1) {
+      for (const ringIndex of [1, 2, 3, 6, 12]) {
+        const ring = generateSeededRing(seed, ringIndex);
+        for (const hex of ring.hexes) {
+          const grant = resolveHexGrant(hex.grants);
+          expect(
+            grant,
+            `seed ${seed} ring ${ringIndex} hex ${hex.id} grant ${hex.grants}`,
+          ).not.toBeNull();
+          const entry = findHangarEntry(grant!.entryId);
+          expect(
+            entry,
+            `seed ${seed} ring ${ringIndex} hex ${hex.id} grant entry`,
+          ).not.toBeNull();
+          expect(
+            grant!.kind,
+            `seed ${seed} ring ${ringIndex} hex ${hex.id} grant kind`,
+          ).toBe(entry!.kind);
+        }
+      }
+    }
   });
 });

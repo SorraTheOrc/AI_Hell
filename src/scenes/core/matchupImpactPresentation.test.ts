@@ -248,10 +248,10 @@ describe('matchup impact presentation through the shared seam (AC8)', () => {
     expect(enemy.health).toBe(19);
   });
 
-  it('an evolved shot resolves effective from its second half (Chain Ricochet vs the-dawnbreaker’s arc weakness)', async () => {
+  it('an evolved shot resolves effective from its second half (Chain Ricochet vs an arc weakness)', async () => {
     const scene = await boot();
-    // Mirrors hex-r1-1 (the-dawnbreaker): weaknesses = nova|arc. Chain Ricochet
-    // fires as `ricochet` (primary) but carries `arc` as its second base id.
+    // A hex whose weaknesses include `arc`: Chain Ricochet fires as `ricochet`
+    // (primary) but carries `arc` as its second base id.
     scene.lookup = buildAuthoredVerdictLookup([], ['nova', 'arc']);
     const enemy = new MultiHitEnemy(scene, 40, 40);
     scene.entities.push(enemy);

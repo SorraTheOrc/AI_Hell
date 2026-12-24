@@ -27,8 +27,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  HEX_RING_DEFINITIONS,
-} from '@/data/hexRingDefinitions';
+  GENERATED_RING_DEFINITIONS,
+} from './__fixtures__/generatedRings';
 import {
   VARIETY_RING_DEFINITIONS,
 } from './__fixtures__/ringFixtures';
@@ -98,13 +98,31 @@ function varietyPayload(): HangarWarPayload {
   };
 }
 
-/** The ring-3 sample's authored hexes, by what they author. */
-const NEBULA_HEX = 'hex-r3-1';
-const SUMMONER_HEX = 'hex-r3-5';
-const FORTRESS_HEX = 'hex-r3-3';
-const CACHE_HEX = 'hex-r3-4';
-const CONTRACT_HEX = 'hex-r3-6';
-const CORE_CONTRACT_HEX = 'hex-r3-11';
+/** The generated ring-3 sample's hexes, by what they author. */
+function varietyHex(
+  predicate: (definition: HexRingDefinition) => boolean,
+): string {
+  const definition = VARIETY_RING_DEFINITIONS.find(predicate);
+  expect(definition).toBeDefined();
+  return definition!.id;
+}
+const NEBULA_HEX = varietyHex((d) => d.personality === 'nebula');
+const SUMMONER_HEX = varietyHex((d) => d.personality === 'summoner');
+const FORTRESS_HEX = varietyHex((d) => d.landmark === 'fortress');
+const CACHE_HEX = varietyHex((d) => d.landmark === 'cache');
+const CONTRACT_DEFINITION = VARIETY_RING_DEFINITIONS.find(
+  (definition) => definition.contract !== undefined,
+)!;
+const CONTRACT_HEX = CONTRACT_DEFINITION.id;
+const CONTRACT_BONUS = CONTRACT_DEFINITION.contract!;
+const ORDINARY_HEX = varietyHex(
+  (d) =>
+    d.personality === undefined &&
+    d.contract === undefined &&
+    d.landmark === undefined &&
+    d.isSpecialMission !== true &&
+    d.weaponHex !== true,
+);
 
 /** A boss victory at `hexId` with no run salvage to bank. */
 function captureAt(hexId: string): HexCaptureInput {
@@ -149,7 +167,7 @@ function roundTrip(payload: HangarWarPayload): HangarWarPayload {
 describe('hex variety epic — AC1: every axis is authored data on the shipped seams', () => {
   it('validates the shipped rings and the variety sample through one validator', () => {
     for (const ringIndex of [1, 2]) {
-      const result = validateRingDefinitions(ringIndex, HEX_RING_DEFINITIONS);
+      const result = validateRingDefinitions(ringIndex, GENERATED_RING_DEFINITIONS);
       expect(result.ok, `ring ${ringIndex} validates`).toBe(true);
     }
     // The variety sample is ordinary authored data: the *same* validator
@@ -248,8 +266,8 @@ describe('hex variety epic — AC2: the map publishes every axis before commitme
     const contract = intelFor(varietyPayload(), CONTRACT_HEX).contract;
     expect(contract).not.toBeNull();
     expect(contract?.objective.length).toBeGreaterThan(0);
-    expect(contract?.bonusSalvage).toBe(150);
-    expect(contract?.bonusCores).toBe(1);
+    expect(contract?.bonusSalvage).toBe(CONTRACT_BONUS.bonusSalvage);
+    expect(contract?.bonusCores).toBe(CONTRACT_BONUS.bonusCores);
     expect(contract?.status).toBe('open');
 
     const intel = intelFor(varietyPayload(), CONTRACT_HEX);
@@ -274,7 +292,7 @@ describe('hex variety epic — AC2: the map publishes every axis before commitme
   });
 
   it('publishes nothing on an ordinary hex', () => {
-    const ordinary = intelFor(varietyPayload(), 'hex-r3-2');
+    const ordinary = intelFor(varietyPayload(), ORDINARY_HEX);
     expect(ordinary.personality).toBeNull();
     expect(ordinary.contract).toBeNull();
     expect(ordinary.landmark).toBeNull();
@@ -344,10 +362,10 @@ describe('hex variety epic — AC1/AC5: one shared path from ring to deployment'
 
   it('tunes an ordinary hex to no personality and no mechanic', () => {
     const ordinaryDefinition = VARIETY_RING_DEFINITIONS.find(
-      (definition) => definition.id === 'hex-r3-2',
+      (definition) => definition.id === ORDINARY_HEX,
     );
     const profile = buildHexBossProfile(
-      { id: 'hex-r3-2', aggression: 7 },
+      { id: ORDINARY_HEX, aggression: 7 },
       ordinaryDefinition,
     );
     expect(profile.personality).toBeNull();
@@ -362,11 +380,16 @@ describe('hex variety epic — AC4: every axis resolves and persists once', () =
     const payload = varietyPayload();
     const first = resolveHexCapture(payload, captureAt(CONTRACT_HEX));
     expect(first.ok).toBe(true);
-    expect(first.contractBonus).toEqual({ minerals: 150, cores: 1 });
+    expect(first.contractBonus).toEqual({
+      minerals: CONTRACT_BONUS.bonusSalvage,
+      cores: CONTRACT_BONUS.bonusCores,
+    });
     expect(first.payload.hangar.bankedMinerals).toBe(
-      payload.hangar.bankedMinerals + 150,
+      payload.hangar.bankedMinerals + CONTRACT_BONUS.bonusSalvage,
     );
-    expect(first.payload.hangar.bankedCores).toBe(payload.hangar.bankedCores + 1);
+    expect(first.payload.hangar.bankedCores).toBe(
+      payload.hangar.bankedCores + CONTRACT_BONUS.bonusCores,
+    );
     expect(storedHex(first.payload, CONTRACT_HEX).contractFulfilled).toBe(true);
 
     // A replay of the same capture pays nothing (the stored marker is the guard).
@@ -435,7 +458,7 @@ describe('hex variety epic — AC4: every axis resolves and persists once', () =
   });
 
   it('still grants on an ordinary hex (the axes change rules only where authored)', () => {
-    const result = resolveHexCapture(varietyPayload(), captureAt('hex-r3-2'));
+    const result = resolveHexCapture(varietyPayload(), captureAt(ORDINARY_HEX));
     expect(result.ok).toBe(true);
     expect(result.grant).not.toBeNull();
     expect(result.contractBonus).toBeNull();
@@ -483,8 +506,8 @@ describe('hex variety epic — AC4: every axis resolves and persists once', () =
         FORTRESS_HEX,
         FORTRESS_HEX,
         CACHE_HEX,
-        CORE_CONTRACT_HEX,
-        'hex-r3-2',
+        ORDINARY_HEX,
+        SUMMONER_HEX,
       ]) {
         payload = resolveHexCapture(payload, captureAt(hexId)).payload;
       }

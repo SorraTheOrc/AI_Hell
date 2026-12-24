@@ -61,6 +61,13 @@ function roundTrip(payload: HangarWarPayload): HangarWarPayload {
   return parsed as HangarWarPayload;
 }
 
+const FORTRESS_HEX_ID = VARIETY_RING_DEFINITIONS.find(
+  (definition) => definition.landmark === 'fortress',
+)!.id;
+const CONTRACT_HEX_ID = VARIETY_RING_DEFINITIONS.find(
+  (definition) => definition.contract !== undefined,
+)!.id;
+
 /** The persisted state of `hexId` in `payload`. */
 function hexState(payload: HangarWarPayload, hexId: string): VarietyHexState {
   const hex = payload.ring.hexes.find((candidate) => candidate.id === hexId);
@@ -74,10 +81,10 @@ describe('hex variety persistence — one payload, field-presence migration', ()
     // keep every hex and the ring, and must not invent the fields.
     const parsed = roundTrip(varietyPayload());
     expect(parsed.ring.hexes).toHaveLength(18);
-    expect(hexState(parsed, 'hex-r3-3').capturePasses ?? undefined).toBe(
+    expect(hexState(parsed, FORTRESS_HEX_ID).capturePasses ?? undefined).toBe(
       undefined,
     );
-    expect(hexState(parsed, 'hex-r3-6').contractFulfilled ?? undefined).toBe(
+    expect(hexState(parsed, CONTRACT_HEX_ID).contractFulfilled ?? undefined).toBe(
       undefined,
     );
   });
@@ -89,20 +96,20 @@ describe('hex variety persistence — one payload, field-presence migration', ()
 
   it('round-trips a fortress hex’s capture progress', () => {
     const payload = varietyPayload();
-    const fortress = payload.ring.hexes.find((hex) => hex.id === 'hex-r3-3')!;
+    const fortress = payload.ring.hexes.find((hex) => hex.id === FORTRESS_HEX_ID)!;
     (fortress as VarietyHexState & { capturePasses?: number }).capturePasses = 1;
 
-    expect(hexState(roundTrip(payload), 'hex-r3-3').capturePasses).toBe(1);
+    expect(hexState(roundTrip(payload), FORTRESS_HEX_ID).capturePasses).toBe(1);
   });
 
   it('round-trips a fulfilled contract marker', () => {
     const payload = varietyPayload();
-    const contracted = payload.ring.hexes.find((hex) => hex.id === 'hex-r3-6')!;
+    const contracted = payload.ring.hexes.find((hex) => hex.id === CONTRACT_HEX_ID)!;
     (contracted as VarietyHexState & { contractFulfilled?: boolean })
       .contractFulfilled = true;
 
     expect(
-      hexState(roundTrip(payload), 'hex-r3-6').contractFulfilled,
+      hexState(roundTrip(payload), CONTRACT_HEX_ID).contractFulfilled,
     ).toBe(true);
   });
 
@@ -110,16 +117,18 @@ describe('hex variety persistence — one payload, field-presence migration', ()
     const raw = JSON.parse(serialisePayload(varietyPayload())) as {
       ring: { hexes: Array<Record<string, unknown>> };
     };
-    raw.ring.hexes[2].capturePasses = 'two';
-    raw.ring.hexes[5].contractFulfilled = 'yes';
+    raw.ring.hexes.find((hex) => hex.id === FORTRESS_HEX_ID)!.capturePasses =
+      'two';
+    raw.ring.hexes.find((hex) => hex.id === CONTRACT_HEX_ID)!
+      .contractFulfilled = 'yes';
 
     const parsed = parseHangarWarPayload(raw);
     expect(parsed).not.toBeNull();
     expect(parsed!.ring.hexes).toHaveLength(18);
-    expect(hexState(parsed!, 'hex-r3-3').capturePasses ?? undefined).toBe(
+    expect(hexState(parsed!, FORTRESS_HEX_ID).capturePasses ?? undefined).toBe(
       undefined,
     );
-    expect(hexState(parsed!, 'hex-r3-6').contractFulfilled ?? undefined).toBe(
+    expect(hexState(parsed!, CONTRACT_HEX_ID).contractFulfilled ?? undefined).toBe(
       undefined,
     );
   });

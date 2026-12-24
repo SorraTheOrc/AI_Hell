@@ -28,7 +28,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { POWER_UP_SLOT_CAP } from '../constants';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 import {
   OWNED_EVOLUTION_MIN_LEVEL,
@@ -68,7 +68,7 @@ function payloadOwning(ids: readonly string[]) {
     ...payload.hangar.unlockedWeapons,
     ...ids,
   ];
-  payload.ring = createRingState(2, HEX_RING_DEFINITIONS);
+  payload.ring = createRingState(2, GENERATED_RING_DEFINITIONS);
   return payload;
 }
 
@@ -201,7 +201,7 @@ describe('hex-granted weapons do not inflate player strength (no aggression-budg
     const armedStrength = resolvePlayerStrength(armed.hangar);
     expect(armedStrength).toBe(plainStrength);
 
-    const ring = createRingState(2, HEX_RING_DEFINITIONS);
+    const ring = createRingState(2, GENERATED_RING_DEFINITIONS);
     expect(
       ringAggressionBudget(armedStrength, ring, DEFAULT_FRONTIER_TUNING),
     ).toBe(

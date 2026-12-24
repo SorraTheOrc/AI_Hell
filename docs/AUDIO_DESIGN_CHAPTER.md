@@ -673,6 +673,51 @@ must already be visually legible.
 
 ---
 
+## 9. Weapon category SFX registers (shipped SFX)
+
+The three drawn weapon categories (F5, parent AH-0MXEIDMD40018VSV) each speak
+a distinct **rhythm and SFX register** in the shipped game. The mapping is data
+in `src/data/weapons.csv` (`category`) and `audio/toneforge/manifest.json`
+(per-cue `register`), exposed through `src/utils/weapons.ts`
+(`WEAPON_CATEGORY_REGISTERS`) and applied at playback by the shared
+`playWeaponFireSound` dispatcher in `src/audio/effects.ts`.
+
+| Category | Role | Rhythm register (Euclidean level-0) | SFX register | Instrument feel | Runtime rate trim | Members |
+|---|---|---|---|---|---|---|
+| **rapid** | Weaker, short range, plentiful shots | **High** — densest mean onset density, high subdivision (`E(13,16)` lead voice) | **High** | Hi-hat, cowbell, triangle | ×1.25 | `spread`, `dual`, `rapid`, `options`, `shard_swarm` |
+| **long** | Strong, range-dominant, piercing/targeted | **Mid** — sparse mid-subdivision mean, between rapid and area | **Mid** | Snare drum, toms | ×1.00 | `wave_laser`, `ricochet`, `cluster`, `railgun`, `heavy_slug` |
+| **area** | Low damage over a larger area | **Low** — spaced onsets, lowest mean onset density | **Low** | Bass drum | ×0.80 | `nova`, `mortar`, `arc`, `quake`, `depth_charge` |
+
+The **exempt** weapons (`cannon`, `rear_guard`, `broadside`) carry no category
+register and no rate trim. The register trim is a runtime family trim
+(`WEAPON_REGISTER_PLAYBACK_RATES`) that composes multiplicatively with caller
+volume/rate — it never re-bakes a WAV, so the amplitude-tier and checksum
+guards remain intact. `src/audio/weaponCategoryRegister.test.ts` asserts both
+the `rapid > long > area` cadence ordering invariant and the manifest/trim
+register mapping for every weapon. The category SFX registers were reviewed
+against the rendered cue assets and their recipe pitch content (see the
+listening-review note on F5, AH-0MXF0K6AM006CZ2D).
+
+### Baked cues for the two new area weapons (F3/F4, parent AH-0MXEIDMD40018VSV)
+
+The two new **area** weapons ship baked ToneForge fire and impact cues in the
+same low bass-drum register (`register: low` in `audio/toneforge/manifest.json`),
+played through the shared `playWeaponFireSound` dispatcher (fire, ×0.80 trim)
+and the shared AOE VFX seams (impact):
+
+| Weapon | Cue | Recipe | Seed | Role |
+|---|---|---|---|---|
+| **Quake** | `playQuakeFireSound` | `aihell-quake-fire` | 32297 | Low bass-drum ground thump (sine 95→42 Hz + 180 Hz low-passed noise shudder, ~0.34 s) |
+| **Quake** | `playQuakeImpactSound` | `aihell-quake-impact` | 32298 | Expanding ground-wave connect thud (sine 110→48 Hz + 260 Hz low-passed noise rumble, ~0.18 s) |
+| **Depth Charge** | `playDepthChargeFireSound` | `aihell-depth-charge-fire` | 32299 | Low bass-drum double thump (sine 82→38 Hz + 160 Hz deep-water noise shudder, ~0.32 s) |
+| **Depth Charge** | `playDepthChargeImpactSound` | `aihell-depth-charge-impact` | 32300 | Per-detonation pressure thud (sine 96→44 Hz + 220 Hz deep-water rumble, ~0.17 s) |
+
+The full cue-to-recipe mapping is in `docs/AUDIO_TONEFORGE_CUE_MAPPING.md`
+(the cue table, the new-recipes table and the §"Weapon category SFX registers"
+table).
+
+---
+
 ## Appendix A — Motif Reference Sheet
 
 Compact reference for all production team members. Refer to §2.2 for full motif

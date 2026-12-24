@@ -327,6 +327,8 @@ export const WEAPON_WEIGHT_IDS: readonly WeaponDropId[] = [
   'nova',
   'mortar',
   'arc',
+  'quake',
+  'depth_charge',
   'reset',
   // Net-new weapons (AH-0MVCRC52P001YIPW) — ordinary catalogue entries,
   // weighted like every other weapon drop (no run-scoped unlock gate).

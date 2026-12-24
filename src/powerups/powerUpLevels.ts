@@ -836,17 +836,19 @@ export const POWER_UP_LEVEL_SPECS: PowerUpLevelCatalogue = {
       powerUpId: 'mystery_ufo',
       label: 'Drone capacity',
       unit: '',
-      description: 'Minerals one collector drone can carry before returning.',
+      description:
+        'Count of minerals one collector drone collects before returning.',
       curve: 'exponential-saturation',
-      base: 10,
-      cap: 20,
+      base: 5,
+      cap: 10,
       k: 0.3,
       discrete: true,
       rationale:
-        'A 10-mineral hold at level 0 grows to 20 at the cap, so a levelled ' +
-        'drone ferries a full hold-full chunk per run; k=0.3 adds ~2.6 ' +
-        'minerals on the first upgrade for a visible step. Discrete so the ' +
-        'drone only ever holds whole minerals.',
+        'A 5-mineral haul at level 0 grows to 10 at the cap, so a levelled ' +
+        'drone sweeps up several minerals per sortie and a single red ' +
+        'deposit no longer ends the trip; k=0.3 adds ~1 mineral on the first ' +
+        'upgrade for a visible step. Discrete so the drone only ever ' +
+        'collects whole minerals.',
     },
     {
       variable: 'mysteryUfoRadius',

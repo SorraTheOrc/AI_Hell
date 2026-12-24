@@ -28,7 +28,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildHangarDeployment } from '../../scenes/hangarWar/hangarDeployment';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import {
   DEFAULT_FRONTIER_TUNING,
 } from './hexDefence';
@@ -59,7 +59,7 @@ const NO_JITTER = { ...DEFAULT_FRONTIER_TUNING, jitterPercent: 0 };
 function stockedWar(): HangarWarPayload {
   const payload: HangarWarPayload = {
     ...createDefaultPayload(99),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
   payload.hangar.bankedMinerals = 900;
   payload.hangar.bankedCores = 12;
@@ -116,7 +116,7 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       });
 
       expect(result.ok).toBe(true);
@@ -138,7 +138,7 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       });
 
       const hangar = result.payload.hangar;
@@ -150,7 +150,7 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
       expect(hangar.unlockedWeapons).toContain('ricochet');
       expect(hangar.ownedModifiers).toContain('anti_maw_plating');
       // The capture's own grant also survives the consumption.
-      expect(hangar.unlockedWeapons).toContain('rapid');
+      expect(hangar.ownedModifiers).toContain('firepower-up');
     });
 
     it('retains every permanent level row (the win spends ownership only)', () => {
@@ -160,7 +160,7 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       });
 
       const hangar = result.payload.hangar;
@@ -184,7 +184,7 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       });
 
       const hangar = result.payload.hangar;
@@ -205,7 +205,7 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       });
 
       expect(result.payload.hangar.activeHull).toBe('hull-1');
@@ -226,12 +226,20 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       });
 
       expect(bankedBefore).toEqual({ minerals: 900, cores: 12 });
-      expect(result.payload.hangar.bankedMinerals).toBe(900);
-      expect(result.payload.hangar.bankedCores).toBe(12);
+      // The contracted target banks its contract bonus on top of zero salvage.
+      const target = GENERATED_RING_DEFINITIONS.find(
+        (definition) => definition.id === 'hex-r1-3',
+      )!;
+      expect(result.payload.hangar.bankedMinerals).toBe(
+        900 + (target.contract?.bonusSalvage ?? 0),
+      );
+      expect(result.payload.hangar.bankedCores).toBe(
+        12 + (target.contract?.bonusCores ?? 0),
+      );
       expect(result.bankedDelta).toEqual({ minerals: 0, cores: 0 });
     });
 
@@ -242,13 +250,13 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       });
       const replay = resolveHexCapture(clone(payload), {
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       });
 
       expect(first.payload).toEqual(replay.payload);
@@ -363,7 +371,7 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-3',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
       }).payload;
 
       const deployment = buildHangarDeployment(consumed);
@@ -409,7 +417,7 @@ describe('completing a hex battle consumes the flown ship (AH-0MWL5PAP2001XYYF)'
         hexId: 'hex-r1-6',
         defenderHullId: 'hull-2',
         salvage: zeroSalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
         tuning: NO_JITTER,
       });
 

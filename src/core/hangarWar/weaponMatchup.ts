@@ -40,7 +40,7 @@
  *
  * No Phaser, scene or DOM import; no mutation and no throwing. A missing
  * weapon (blank, `null`, `undefined`, non-string) or a missing/malformed hex
- * definition (unauthored hex, bad authored lists) resolves to `neutral`.
+ * definition (ungenerated hex, bad authored lists) resolves to `neutral`.
  */
 
 import { resolveGrantAlias } from './captureCycle';
@@ -70,9 +70,9 @@ function canonicalWeaponId(weaponId: unknown): string | null {
 }
 
 /**
- * An authored boss list normalised to canonical catalogue ids.
+ * An generated boss list normalised to canonical catalogue ids.
  *
- * Tolerant by design: a missing or non-array list (an unauthored hex, a
+ * Tolerant by design: a missing or non-array list (an ungenerated hex, a
  * corrupt save) becomes an empty list, and blank/non-string entries are
  * skipped, so the resolver can never throw on authored data.
  */
@@ -87,12 +87,12 @@ function canonicalList(list: unknown): string[] {
 }
 
 /**
- * Resolves a weapon's display matchup against a hex's authored boss lists.
+ * Resolves a weapon's display matchup against a hex's generated boss lists.
  *
  * @param weaponId — a catalogue weapon id (`wave_laser`) or the authored/ring
  *   spelling (`waveLaser`); `null`/`undefined`/unknown ids are neutral.
- * @param definition — the hex's authored definition, or `null`/`undefined` for
- *   an unauthored/unknown hex (neutral).
+ * @param definition — the hex's ring definition, or `null`/`undefined` for
+ *   an unknown hex (neutral).
  * @returns `strong` when the boss is weak against the weapon, `weak` when it is
  *   strong against it, otherwise `neutral`. Weakness wins a both-lists overlap.
  */

@@ -18,8 +18,8 @@
  * and the later phase-B items build against the same documented shape — the
  * defence resolver (B3) resolves their stored numbers and the map (B4) draws
  * them. Since the ring model/generator landed (B2) the fixtures **derive from
- * the single authored source** (`src/data/hexRingDefinitions.ts`), so the
- * harness sample and the ring the game generates can never drift; the
+ * the seeded generator** (`ringDefinitionsFor`), so the harness sample and
+ * the ring the game generates can never drift; the
  * fixture-validation tests (`ringFixtures.test.ts`) pin the resulting shape so
  * a later item cannot silently change the contract.
  *
@@ -34,22 +34,17 @@
  *
  * ## The ring-3 variety sample (AH-0MWEW4ANW009GGX7)
  *
- * {@link VARIETY_RING_DEFINITIONS} is an authored **sample** ring 3 carrying
- * the three post-MVP variety axes (`AH-0MVWZYQN8007SXIG`: personalities,
- * contracts and ring landmarks) so the axis items and their tests share one
- * authored example instead of each inventing its own. It is fixture data, not
- * shipped content: the shipped table (`src/data/hexRingDefinitions.ts`) still
- * authors rings 1 and 2 only, and ring 3 here is generated from the same
- * `6 × n` geometry the generator uses.
+ * {@link VARIETY_RING_DEFINITIONS} is the generated ring-3 sample carrying the
+ * three post-MVP variety axes (`AH-0MVWZYQN8007SXIG`: personalities, contracts
+ * and ring landmarks) so the axis items and their tests share one generated
+ * example instead of each inventing its own. Every generated ring carries those
+ * axes, and the pinned seed exercises them in a fixed sample.
  *
  * @module src/core/hangarWar/__fixtures__/ringFixtures
  */
 
 import {
-  HEX_RING_DEFINITIONS,
-} from '../../../data/hexRingDefinitions';
-import {
-  ringCoordinates,
+  ringDefinitionsFor,
   type HexContractDefinition,
   type HexLandmarkId,
   type HexPersonalityId,
@@ -144,125 +139,66 @@ function toFixture(definition: HexRingDefinition): RingHexFixture {
   });
 }
 
+/** The pinned fixture content seed (matches the gym's default war seed). */
+export const RING_FIXTURE_SEED = 994_383;
+
 /**
- * The authored definitions one ring's fixtures are derived from: the shipped
- * table for rings 1 and 2, the variety sample for ring 3.
+ * The generator definitions one ring's fixtures are derived from. Every ring
+ * (1–3) comes from the single seed-aware generator at the given seed.
  */
-function definitionsFor(
+function definitionsForSeed(
   ringIndex: AuthoredRingIndex,
+  seed: number,
 ): readonly HexRingDefinition[] {
-  if (ringIndex === 3) return VARIETY_RING_DEFINITIONS;
-  return HEX_RING_DEFINITIONS.filter(
-    (definition) => definition.ringIndex === ringIndex,
-  );
+  return ringDefinitionsFor(seed, ringIndex);
 }
 
 /**
- * The fixtures for one authored ring, derived from the single authored source
- * (`src/data/hexRingDefinitions.ts` for rings 1–2,
- * {@link VARIETY_RING_DEFINITIONS} for ring 3) so the harness sample and the
- * ring the game generates are the same content. Authoring order is preserved.
+ * The fixtures for one ring at `seed`, derived from the seed-aware generator
+ * so the harness sample and the ring the game generates are the same content.
  */
-function fixturesFor(ringIndex: AuthoredRingIndex): readonly RingHexFixture[] {
-  return Object.freeze(definitionsFor(ringIndex).map(toFixture));
+function fixturesFor(ringIndex: AuthoredRingIndex, seed: number): readonly RingHexFixture[] {
+  return Object.freeze(definitionsForSeed(ringIndex, seed).map(toFixture));
 }
 
 /**
- * The variety sample's authored personalities, keyed by geometry index.
- *
- * Both bounded shared mechanics (`nebula`, `summoner`) are present, so a gym or
- * a combat-code test can exercise each without authoring its own ring.
- */
-const VARIETY_PERSONALITY_BY_INDEX: Readonly<
-  Record<number, HexPersonalityId>
-> = Object.freeze({
-  0: 'nebula',
-  4: 'summoner',
-  8: 'sentinel',
-  12: 'berserker',
-  15: 'tempest',
-});
-
-/** The variety sample's optional contracts, keyed by geometry index. */
-const VARIETY_CONTRACT_BY_INDEX: Readonly<
-  Record<number, HexContractDefinition>
-> = Object.freeze({
-  5: Object.freeze({
-    objective: 'Break the siege line, then hold the hex',
-    bonusSalvage: 150,
-    bonusCores: 1,
-  }),
-  10: Object.freeze({
-    objective: 'Clear the raider picket before the boss falls',
-    bonusSalvage: 0,
-    bonusCores: 2,
-  }),
-});
-
-/** The variety sample's one-off landmarks, keyed by geometry index. */
-const VARIETY_LANDMARK_BY_INDEX: Readonly<Record<number, HexLandmarkId>> =
-  Object.freeze({
-    2: 'fortress',
-    3: 'cache',
-  });
-
-/**
- * The authored **variety sample** ring 3 (AH-0MWEW4ANW009GGX7): 18 hexes from
- * the same `6 × n` geometry every ring uses, carrying the three post-MVP
- * variety axes so the axis items and their tests share one authored example.
- *
- * Content: five personalities (including both bounded shared mechanics,
- * `nebula` and `summoner`), two optional contracts, one `fortress` landmark and
- * one `cache` landmark. The cache is deliberately **not** the weapon hex — a
- * cache pays out instead of granting — and the weapon hex (the last geometry
- * slot) grants the shipped `nova` weapon and stays strictly the hardest at
- * `12` against the others' `7–10`, so the Rule-2 demonstration tune is
- * exercised by the fixture.
+ * The generated **variety sample** ring 3 at the pinned fixture seed: 18 hexes
+ * from the same `6 × n` geometry every ring uses, carrying the three post-MVP
+ * variety axes (personalities including both shared mechanics, contracts and
+ * the fortress/cache landmarks) so the axis items and their tests share one
+ * generated example.
  */
 export const VARIETY_RING_DEFINITIONS: readonly HexRingDefinition[] =
-  Object.freeze(
-    ringCoordinates(3).map((coordinate, index) => {
-      const weaponHex = index === ringCoordinates(3).length - 1;
-      const personality = VARIETY_PERSONALITY_BY_INDEX[index];
-      const contract = VARIETY_CONTRACT_BY_INDEX[index];
-      const landmark = VARIETY_LANDMARK_BY_INDEX[index];
-      return Object.freeze({
-        id: `hex-r3-${index + 1}`,
-        q: coordinate.q,
-        r: coordinate.r,
-        ringIndex: 3,
-        boss: `ring-3-boss-${index + 1}`,
-        strengths: Object.freeze(['cannon']),
-        weaknesses: Object.freeze(['nova']),
-        grants: weaponHex ? 'nova' : `ring-3-grant-${index + 1}`,
-        weaponHex,
-        baseAggression: weaponHex ? 12 : 7 + (index % 4),
-        ...(personality === undefined ? {} : { personality }),
-        ...(contract === undefined ? {} : { contract }),
-        ...(landmark === undefined ? {} : { landmark }),
-      } satisfies HexRingDefinition);
-    }),
-  );
+  definitionsForSeed(3, RING_FIXTURE_SEED);
 
 /**
  * Ring 1 — the six hexes surrounding the hangar, in the authored order (one
  * weapon hex, `hex-r1-6`, the ring's hardest, and five upgrade/strength
  * grants).
  */
-export const RING_1_HEX_FIXTURES: readonly RingHexFixture[] = fixturesFor(1);
+export const RING_1_HEX_FIXTURES: readonly RingHexFixture[] = fixturesFor(
+  1,
+  RING_FIXTURE_SEED,
+);
 
 /**
  * Ring 2 — the twelve hexes around ring 1, in the authored order (one weapon
  * hex, `hex-r2-12`, the ring's hardest, and eleven distinct grants).
  */
-export const RING_2_HEX_FIXTURES: readonly RingHexFixture[] = fixturesFor(2);
+export const RING_2_HEX_FIXTURES: readonly RingHexFixture[] = fixturesFor(
+  2,
+  RING_FIXTURE_SEED,
+);
 
 /**
  * Ring 3 — the eighteen-hex **variety sample** (AH-0MWEW4ANW009GGX7), carrying
  * authored personalities, contracts and landmarks. Fixture content, not
  * shipped data: the shipped table still authors rings 1 and 2 only.
  */
-export const RING_3_HEX_FIXTURES: readonly RingHexFixture[] = fixturesFor(3);
+export const RING_3_HEX_FIXTURES: readonly RingHexFixture[] = fixturesFor(
+  3,
+  RING_FIXTURE_SEED,
+);
 
 /** Fixtures keyed by ring index, so a caller never hard-codes the table. */
 const RING_FIXTURES_BY_RING: Readonly<
@@ -283,11 +219,18 @@ const FIXTURE_BY_ID: ReadonlyMap<string, RingHexFixture> = new Map(
 );
 
 /**
- * The fixtures for `ringIndex`, or an empty list for a ring the MVP has not
- * defined yet (later rings are appended, never fabricated).
+ * The fixtures for `ringIndex` at `seed` (defaults to the pinned fixture
+ * seed), or an empty list for an unsupported ring index.
  */
-export function ringFixtures(ringIndex: number): readonly RingHexFixture[] {
-  return RING_FIXTURES_BY_RING[ringIndex as RingIndex] ?? [];
+export function ringFixtures(
+  ringIndex: number,
+  seed: number = RING_FIXTURE_SEED,
+): readonly RingHexFixture[] {
+  if (ringIndex !== 1 && ringIndex !== 2 && ringIndex !== 3) return [];
+  if (seed === RING_FIXTURE_SEED) {
+    return RING_FIXTURES_BY_RING[ringIndex as RingIndex] ?? [];
+  }
+  return fixturesFor(ringIndex as RingIndex, seed);
 }
 
 /** Looks a fixture up by its hex id (across both rings), or `undefined`. */
@@ -297,13 +240,13 @@ export function findRingHexFixture(id: string): RingHexFixture | undefined {
 
 /**
  * Builds a deterministic, plausible ring payload for `ringIndex` from the
- * fixtures.
+ * generator's ring for `seed`.
  *
  * The gym renders this when no payload is injected, so the harness is useful on
- * first load and reproducible for a scripted capture. Hexes keep the fixture
- * order and identity; ownership, aggression jitter, defenders and queued
- * attacks are drawn from the shared seeded stream (`../rng`), so the same seed
- * always yields the same payload.
+ * first load and reproducible for a scripted capture. Hexes keep the generated
+ * clockwise order and identity; ownership, aggression jitter, defenders and
+ * queued attacks are drawn from the shared seeded stream (`../rng`), so the
+ * same seed always yields the same payload.
  *
  * @param seed — any finite number; normalised like every seeded stream.
  * @param ringIndex — the ring to build (defaults to ring 1).
@@ -315,7 +258,7 @@ export function createSampleHexWarPayload(
 ): HangarWarPayload {
   const rng = createHangarWarRng(seed);
 
-  const hexes: HexState[] = ringFixtures(ringIndex).map((fixture) => {
+  const hexes: HexState[] = ringFixtures(ringIndex, seed).map((fixture) => {
     const held = rng.next() < 0.5;
     return {
       id: fixture.id,

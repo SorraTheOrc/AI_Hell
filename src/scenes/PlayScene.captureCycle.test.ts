@@ -28,9 +28,10 @@ import { buildHexBossProfile } from '../core/hangarWar/hexBoss';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { BULLET_COLORS } from '../utils/weapons';
 import {
-  findHexRingDefinition,
-  HEX_RING_DEFINITIONS,
-} from '../data/hexRingDefinitions';
+  findGeneratedRingDefinition,
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import { winBonusMinerals } from '../test/hangarWinBonusContract';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import { GameOverScene } from './GameOverScene';
@@ -45,8 +46,8 @@ import {
 /** A fresh war with ring 1 materialised from the authored data. */
 function ringPayload(): HangarWarPayload {
   const payload: HangarWarPayload = {
-    ...createDefaultPayload(4242),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
   // This suite drives captures from a **bare** deployment (an empty loadout
   // stays legal, AH-0MVZJ6V1J001DA9D), so the fresh war's auto-equipped drawn
@@ -58,7 +59,7 @@ function ringPayload(): HangarWarPayload {
 /**
  * Holds every ring-1 hex but `lastHexId`, each at the stored rating `rating`.
  *
- * Ring 1's authored ids are `hex-r1-1` … `hex-r1-6`, so holding all but the
+ * Ring 1's authored ids are `hex-r1-1` … `hex-r1-4`, so holding all but the
  * last leaves exactly one capture between the run and a secured ring.
  */
 function holdRingBut(
@@ -156,16 +157,18 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
   it('spawns the hex boss variant with the demonstrated weapon’s colour and hit pool', async () => {
     const payload = ringPayload();
     saveHangarWarPayload(payload);
-    const deployment = buildHangarDeployment(payload, { hexId: 'hex-r1-3' });
+    const deployment = buildHangarDeployment(payload, { hexId: 'hex-r1-4' });
     const scene = await bootPlay(deployment);
 
     const profile = scene.getHexBossProfile();
     expect(profile).not.toBeNull();
-    expect(profile!.hexId).toBe('hex-r1-3');
-    expect(profile!.bossName).toBe('iron-crusher');
-    expect(profile!.grant!.weaponId).toBe('rapid');
+    expect(profile!.hexId).toBe('hex-r1-4');
+    expect(profile!.bossName).toBe(
+      findGeneratedRingDefinition('hex-r1-4')!.boss,
+    );
+    expect(profile!.grant!.weaponId).toBe('spread');
     // The boss wears the granted weapon's own colour (Rule 2's cue).
-    expect(profile!.bodyColor).toBe(BULLET_COLORS.rapid);
+    expect(profile!.bodyColor).toBe(BULLET_COLORS.spread);
     expect(profile!.desperationColor).not.toBe(profile!.bodyColor);
 
     // Spawn the encounter through the shared boss path and read the variant.
@@ -192,7 +195,7 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
   it('resolves a boss victory into a captured, granted, defended hex', async () => {
     const payload = ringPayload();
     saveHangarWarPayload(payload);
-    const deployment = buildHangarDeployment(payload, { hexId: 'hex-r1-3' });
+    const deployment = buildHangarDeployment(payload, { hexId: 'hex-r1-4' });
     const scene = await bootPlay(deployment);
 
     expect(scene.getLastCapture()).toBeNull();
@@ -215,11 +218,11 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
     // resolution banks on top (parent AH-0MWEVNBMM000QFO2 AC2 — minerals only).
     expect(stored!.hangar.bankedMinerals).toBe(25 + winBonusMinerals());
     // The hex is captured and its authored entry entered the fleet (Rule 2).
-    const hex = stored!.ring.hexes.find((state) => state.id === 'hex-r1-3')!;
+    const hex = stored!.ring.hexes.find((state) => state.id === 'hex-r1-4')!;
     expect(hex.held).toBe(true);
     expect(hex.bossDefeated).toBe(true);
-    expect(hex.grantedWeapon).toBe('rapid');
-    expect(stored!.hangar.unlockedWeapons).toContain('rapid');
+    expect(hex.grantedWeapon).toBe('spread');
+    expect(stored!.hangar.unlockedWeapons).toContain('spread');
     // The chosen deployment hull now defends the hex.
     expect(hex.defender).toEqual({
       hullId: 'hull-1',
@@ -240,7 +243,7 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
     expect(map, 'the winning deployment must land on the hex map').not.toBeNull();
     const sortie = map!.getSortieResult();
     expect(sortie).not.toBeNull();
-    expect(sortie!.hexId).toBe('hex-r1-3');
+    expect(sortie!.hexId).toBe('hex-r1-4');
     expect(sortie!.won).toBe(true);
     expect(sortie!.score).toBe(scene.getGameState().score);
     expect(sortie!.forfeited).toBeNull();
@@ -257,9 +260,9 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
     payload.hangar.bankedMinerals = 40;
     // Strong stored defenders on the held hexes: the ring-end assault is
     // repelled, so the same seam that resolves it opens ring 2 and persists it.
-    holdRingBut(payload, 'hex-r1-6', 60);
+    holdRingBut(payload, 'hex-r1-4', 60);
     saveHangarWarPayload(payload);
-    const deployment = buildHangarDeployment(payload, { hexId: 'hex-r1-6' });
+    const deployment = buildHangarDeployment(payload, { hexId: 'hex-r1-4' });
     const scene = await bootPlay(deployment);
     scene.getGameState().minerals = 15;
 
@@ -309,9 +312,9 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
     payload.bestScore = 18200;
     payload.frontierTick = 4;
     // Zero-rated defenders cannot match the ring's massed assault.
-    holdRingBut(payload, 'hex-r1-6', 0);
+    holdRingBut(payload, 'hex-r1-4', 0);
     saveHangarWarPayload(payload);
-    const deployment = buildHangarDeployment(payload, { hexId: 'hex-r1-6' });
+    const deployment = buildHangarDeployment(payload, { hexId: 'hex-r1-4' });
     const scene = await bootPlay(deployment);
 
     scene.startDevBossScenario(1);
@@ -417,9 +420,15 @@ describe('PlayScene — capture cycle wiring (AH-0MVUXCAW0001VUM6)', () => {
   });
 
   it('builds the same profile the pure module publishes (single rule)', () => {
-    const definition = findHexRingDefinition('hex-r1-3')!;
+    const definition = findGeneratedRingDefinition('hex-r1-4')!;
     expect(
-      buildHexBossProfile({ id: 'hex-r1-3', aggression: 3 }, definition),
-    ).toMatchObject({ bossName: 'iron-crusher', bodyColor: BULLET_COLORS.rapid });
+      buildHexBossProfile(
+        { id: 'hex-r1-4', aggression: definition.baseAggression },
+        definition,
+      ),
+    ).toMatchObject({
+      bossName: definition.boss,
+      bodyColor: BULLET_COLORS.spread,
+    });
   });
 });

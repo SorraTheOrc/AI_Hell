@@ -8,13 +8,13 @@
  *
  * 1. **SEEK** — steer toward the nearest live mineral (via the shared
  *    `setSeekTargets` seam, mirroring the {@link Harvester} seeker).
- * 2. **COLLECT** — vacuum any mineral whose centre enters the collector
- *    radius into the hold, crediting its worth (`mineral.value`) up to the
- *    remaining capacity — a red deposit worth 10 is therefore clipped by the
- *    free space left in the hold and any surplus is destroyed with it
- *    (AH-0MVJ79739008396I).
- * 3. **RETURN** — fly home once the hold reaches capacity **or** the
- *    lifetime expires (whichever comes first).
+ * 2. **COLLECT** — vacuum minerals whose centre enters the collector radius
+ *    into the hold, crediting each one's **full** worth (`mineral.value`),
+ *    until the hold reaches its capacity **count** (5 minerals at level 0,
+ *    growing to 10; AH-0MXB1Q9J60089WMI). Minerals beyond the count stay
+ *    alive on the field — no value is destroyed or clipped.
+ * 3. **RETURN** — fly home once the hold reaches its capacity count **or**
+ *    the lifetime expires (whichever comes first).
  * 4. **PAYOUT** — on arrival, pay the exactly-held minerals into the sink;
  *    the drone then disappears.
  *
@@ -25,9 +25,10 @@
  * and keeps running in SEEK, COLLECT and RETURN alike, so the drone never
  * reads as a static sprite.
  *
- * Termination is explicitly either-or (capacity reached *or* lifetime
- * expiry, whichever comes first); the pay-in is exactly the held minerals
- * (possibly 0 when the lifetime expires before anything was collected).
+ * Termination is explicitly either-or (capacity count reached *or* lifetime
+ * expiry, whichever comes first); the pay-in is the full value sum of the
+ * held minerals (possibly 0 when the lifetime expires before anything was
+ * collected).
  *
  * The entity deliberately contains no scene wiring: the shared-core drone
  * pass (child AH-0MVBMPZS90038715) supplies the live mineral field via
@@ -172,8 +173,9 @@ export interface MysteryUfoDroneConfig {
    */
   lifetime: number;
   /**
-   * Resolved level value — minerals the drone can hold before returning
-   * (level-0 default 10). Termination fires once the hold reaches it.
+   * Resolved level value — count of minerals the drone can collect before
+   * returning (level-0 default 5). Termination fires once the collected
+   * count reaches it; each mineral credits its full value.
    */
   capacity: number;
   /**
@@ -221,8 +223,11 @@ export class MysteryUfoDrone extends Phaser.GameObjects.Graphics {
   /** Current lifecycle phase. */
   private _state: MysteryUfoDroneState = 'seek';
 
-  /** Minerals currently held (removed from the field). */
+  /** Value sum of the minerals currently held (full value, never clipped). */
   private _heldMinerals = 0;
+
+  /** Count of minerals currently held — drives capacity termination. */
+  private _heldCount = 0;
 
   /** Seekable mineral field supplied via {@link MysteryUfoDrone.setSeekTargets}. */
   private _targets: readonly Mineral[] = [];
@@ -315,14 +320,22 @@ export class MysteryUfoDrone extends Phaser.GameObjects.Graphics {
     return this._destroyed;
   }
 
-  /** Minerals currently in the hold (readable after destruction for the drop). */
+  /**
+   * Full value sum of the minerals currently in the hold (readable after
+   * destruction for the drop).
+   */
   get heldMinerals(): number {
     return this._heldMinerals;
   }
 
-  /** Whether the hold has reached capacity (termination trigger). */
+  /** Count of minerals currently in the hold. */
+  get heldCount(): number {
+    return this._heldCount;
+  }
+
+  /** Whether the hold has reached its capacity count (termination trigger). */
   get isFull(): boolean {
-    return this._heldMinerals >= this._capacity;
+    return this._heldCount >= this._capacity;
   }
 
   /** Resolved collector (vacuum) radius in px. */
@@ -330,7 +343,7 @@ export class MysteryUfoDrone extends Phaser.GameObjects.Graphics {
     return this._collectorRadius;
   }
 
-  /** Resolved hold capacity in minerals. */
+  /** Resolved hold capacity as a mineral count. */
   get capacity(): number {
     return this._capacity;
   }
@@ -455,12 +468,13 @@ export class MysteryUfoDrone extends Phaser.GameObjects.Graphics {
   /**
    * Advance the drone one tick.
    *
-   * While seeking/collecting: elapses the lifetime, vacuums every live
-   * mineral whose centre is inside the collector radius (up to capacity),
-   * and steers toward the nearest remaining mineral. Once the hold reaches
-   * capacity **or** the lifetime expires — whichever comes first — the drone
-   * switches to RETURN. In RETURN it steers home; on arrival it fires the
-   * pay-in (exactly the held minerals) and disappears.
+   * While seeking/collecting: elapses the lifetime, vacuums live minerals
+   * whose centre is inside the collector radius (up to the capacity count,
+   * crediting each one's full value), and steers toward the nearest
+   * remaining mineral. Once the collected count reaches capacity **or** the
+   * lifetime expires — whichever comes first — the drone switches to RETURN.
+   * In RETURN it steers home; on arrival it fires the pay-in (the full value
+   * sum of the held minerals) and disappears.
    *
    * @param dt — elapsed time in seconds.
    */
@@ -480,8 +494,9 @@ export class MysteryUfoDrone extends Phaser.GameObjects.Graphics {
       // Vacuum minerals whose centre enters the collector radius.
       const collected = this._vacuum();
 
-      // Termination: capacity reached OR lifetime expiry, whichever first.
-      if (this._heldMinerals >= this._capacity || this._elapsed >= this._lifetime) {
+      // Termination: capacity count reached OR lifetime expiry, whichever
+      // comes first.
+      if (this.isFull || this._elapsed >= this._lifetime) {
         this._beginReturn();
         return;
       }
@@ -600,24 +615,24 @@ export class MysteryUfoDrone extends Phaser.GameObjects.Graphics {
   }
 
   /**
-   * Collect every live, supplied mineral whose centre is inside the collector
-   * radius, crediting each one's **worth** up to the remaining capacity.
+   * Collect live, supplied minerals whose centre is inside the collector
+   * radius, in collection order, until the collected count reaches
+   * `capacity` (AH-0MXB1Q9J60089WMI).
    *
-   * The hold grows by `min(mineral.value, capacity − held)`, so an ordinary
-   * dot adds 1 and a red deposit worth {@link MINERAL_DEPOSIT_VALUE} adds at
-   * most the free space left in the hold (AH-0MVJ79739008396I). A deposit
-   * that does not fit is still removed from the field — the surplus is
-   * destroyed with it, never left behind, never paid into the hold and never
-   * credited elsewhere. Collected minerals are marked dead + hidden.
+   * Each collected mineral credits its **full** `value` to the hold (no
+   * clipping), so ordinary dots add 1 and a red deposit worth
+   * {@link MINERAL_DEPOSIT_VALUE} adds 10. Once the count is full the loop
+   * stops: any mineral not collected because the count is already full stays
+   * alive and visible on the field — no value is thrown away. Collected
+   * minerals are marked dead + hidden.
    *
    * @returns the number of minerals collected this tick (`> 0` ⇒ state `'collect'`).
    */
   private _vacuum(): number {
     let collected = 0;
     for (const mineral of this._targets) {
+      if (this._heldCount >= this._capacity) break;
       if (!mineral.alive) continue;
-      const remaining = this._capacity - this._heldMinerals;
-      if (remaining <= 0) break;
       const r = this._collectorRadius;
       if (Math.hypot(mineral.x - this.x, mineral.y - this.y) <= r) {
         // Remove from the field without firing the player/absorb callbacks —
@@ -627,8 +642,9 @@ export class MysteryUfoDrone extends Phaser.GameObjects.Graphics {
         // Record where it was taken from: the shared pass spawns the collect
         // sparkle at that spot this tick (AH-0MVSAJZOI008TRBB).
         this._collectedThisTick.push({ x: mineral.x, y: mineral.y });
-        // Credit at most the free space: a deposit's surplus is lost.
-        this._heldMinerals += Math.min(mineral.value, remaining);
+        // Credit the mineral's full value; the count drives termination.
+        this._heldMinerals += mineral.value;
+        this._heldCount += 1;
         collected += 1;
       }
     }

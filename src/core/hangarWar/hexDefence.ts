@@ -44,13 +44,13 @@
  *   `effectiveRating === attackStrength` is a hold with `margin: 0` — the
  *   player only loses a hex the AI *beats* on the stored numbers.
  * - **Defending-bot skills are flat rating bonuses keyed by attacker type**
- *   (AH-0MVWZYJ740037EZ1). The attacker's type is the **authored boss identity
+ *   (AH-0MVWZYJ740037EZ1). The attacker's type is the **generated boss identity
  *   of the attacking neighbour hex**, which the map's known-ahead intel already
  *   shows, so no new enemy taxonomy exists. A skill trained against that boss
  *   adds its stored `bonus` to the effective rating *before* the comparison; a
  *   non-matching skill contributes nothing, so an attack against any other boss
  *   is resolved exactly as it was before skills existed, and an **untyped**
- *   attack (an origin hex with no authored definition) resolves unmodified.
+ *   attack (an origin hex with no ring definition) resolves unmodified.
  *   Skills are stored numbers only — they never consume the seeded jitter
  *   stream, so a replay of the same payload/seed/tick reproduces every hold and
  *   fall. The resolution publishes the stored rating, the effective rating, the
@@ -95,6 +95,13 @@
  *    stable and grows only as the fleet grows; the tuning knobs
  *    (`gainPerStrengthPoint`, `redistributionCap`, `beatableCeilingSlack`)
  *    live in {@link DEFAULT_FRONTIER_TUNING}.
+ *
+ *    **Pay to grow (AH-0MXDWODBK009GAV3).** Only an *eligible* hex may be a
+ *    redistribution **sink** ({@link hexAggressionEligibleToReceive}): an
+ *    unheld hex, or a held hex whose defender carries a persisted upgrade
+ *    ({@link defenderHasPersistedUpgrades}). An owned, un-upgraded hex may
+ *    still fall (it is a source) but never rises on its own; the beatable-hex
+ *    guarantee overrides that as a last resort when no eligible sink exists.
  *
  *    Immediately after that redistribution the tick enforces the
  *    **failed-attack weakening** ({@link FrontierTickOptions.failedAttackHexId}):
@@ -299,13 +306,16 @@
 
 import { normaliseSeed } from '../rng';
 import { createHangarWarRng } from './rng';
-import { areNeighbours, type AxialCoordinate } from './hexRing';
+import {
+  areNeighbours,
+  findRingDefinition,
+  ringDefinitionsFor,
+  ringDepth,
+  ringSize,
+  type AxialCoordinate,
+} from './hexRing';
 import { MINIMUM_PLAYER_STRENGTH, resolvePlayerStrength } from './hangarEconomy';
 import { beatableAggressionCeiling } from './hexDifficulty';
-import {
-  findHexRingDefinition,
-  hexRingDefinitionsFor,
-} from '../../data/hexRingDefinitions';
 import type {
   DefenceSkill,
   DefenderUpgradeSnapshot,
@@ -339,7 +349,7 @@ export interface DefenceInput {
   readonly seed: number;
   /**
    * The attacker's type — the authored **boss identity of the attacking
-   * neighbour hex** — or `null`/omitted when the origin has no authored boss
+   * neighbour hex** — or `null`/omitted when the origin has no generated boss
    * (AH-0MVWZYJ740037EZ1).
    *
    * A defence is always launched from an unheld neighbouring hex of the same
@@ -423,7 +433,7 @@ export interface FrontierTuning {
   /**
    * Ring aggression mass added per point of player strength above the minimum
    * fleet (the strength → budget knob). `0` makes the budget depend only on a
-   * ring's authored base mass.
+   * ring's base mass.
    */
   readonly gainPerStrengthPoint?: number;
   /**
@@ -891,25 +901,60 @@ export function frontierClockFor(payload: HangarWarPayload): FrontierClock {
 }
 
 /**
- * The ring's authored base aggression mass.
+ * The ring's base aggression mass.
  *
- * Rings with authored definitions use their authored `baseAggression` total —
- * the starting shape the clock redistributes on top of. A ring whose hexes are
- * generated without authored rows (a later ring before its data lands) falls
- * back to its current total, which is that ring's authored starting shape at
- * the first tick.
+ * With a war seed the mass is the **generated** `baseAggression` total — the
+ * seed-aware definitions source ({@link ringDefinitionsFor},
+ * AH-0MWLE74ZV002QDS5 / AH-0MWLE7628003D0V5) is the single content source the
+ * ring was materialised from, so the mass is the starting shape the clock
+ * redistributes on top of, for any ring index.
+ *
+ * A stored ring carries the hexes of every ring the player rushed past (a
+ * ring-4 payload stores rings 1–4), so each ring present is read from the same
+ * generated source and the masses summed. Without a seed, or when the stored
+ * hexes do not describe complete generated rings (a partial or synthetic
+ * ring), it falls back to the ring's current total.
  *
  * @param ring — the ring to measure.
- * @returns the authored (or current) base aggression mass.
+ * @param seed — the war's payload seed (optional; without it the current
+ *   total is the base).
+ * @returns the base (or current) aggression mass.
  */
-export function authoredRingBaseMass(ring: HexRingState): number {
-  const count = ring.hexes.length;
-  const definitions = hexRingDefinitionsFor(ring.ringIndex);
-  if (count > 0 && definitions.length === count) {
-    return definitions.reduce(
-      (sum, definition) => sum + toCount(definition.baseAggression),
-      0,
-    );
+export function authoredRingBaseMass(
+  ring: HexRingState,
+  seed?: number,
+): number {
+  if (
+    typeof seed === 'number' &&
+    Number.isFinite(seed) &&
+    ringSize(ring.ringIndex) > 0 &&
+    ring.hexes.length > 0
+  ) {
+    // Group the stored hexes by the ring they belong to (their geometry depth)
+    // and require each one to match its generated ring exactly.
+    const countsByRing = new Map<number, number>();
+    for (const hex of ring.hexes) {
+      const depth = ringDepth(hex.q, hex.r);
+      if (depth < 1) continue;
+      countsByRing.set(depth, (countsByRing.get(depth) ?? 0) + 1);
+    }
+    let stored = 0;
+    for (const count of countsByRing.values()) stored += count;
+    if (stored === ring.hexes.length) {
+      let baseMass = 0;
+      let matches = true;
+      for (const [depth, count] of countsByRing) {
+        const definitions = ringDefinitionsFor(seed, depth);
+        if (definitions.length !== count) {
+          matches = false;
+          break;
+        }
+        for (const definition of definitions) {
+          baseMass += toCount(definition.baseAggression);
+        }
+      }
+      if (matches) return baseMass;
+    }
   }
   return ring.hexes.reduce(
     (sum, hex) => sum + toCount(hex.aggression),
@@ -923,10 +968,10 @@ export function authoredRingBaseMass(ring: HexRingState): number {
  * `authoredBaseMass + round(gainPerStrengthPoint × (strength − minimum))`,
  * clamped to the ring's absolute capacity and to a capacity that always leaves
  * room for one beatable hex (`maxAggression × (count − 1) + ceiling`). The
- * minimum fleet therefore carries exactly the authored base mass, a stronger
+ * minimum fleet therefore carries exactly the base mass, a stronger
  * fleet carries more, and a fleet that does not grow never sees the mass grow.
  *
- * Total: a corrupt strength or ceiling collapses to the authored base mass /
+ * Total: a corrupt strength or ceiling collapses to the base mass /
  * the maximum rather than throwing.
  *
  * @param strength — the resolved player strength.
@@ -941,10 +986,11 @@ export function ringAggressionBudget(
   ring: HexRingState,
   tuning: FrontierTuning = DEFAULT_FRONTIER_TUNING,
   beatableCeiling: number = tuning.maxAggression,
+  seed?: number,
 ): number {
   const rules = normaliseTuning(tuning);
   const count = ring.hexes.length;
-  const baseMass = authoredRingBaseMass(ring);
+  const baseMass = authoredRingBaseMass(ring, seed);
   const strengthPoints =
     typeof strength === 'number' && Number.isFinite(strength)
       ? Math.max(0, Math.floor(strength) - MINIMUM_PLAYER_STRENGTH)
@@ -971,12 +1017,80 @@ export function ringAggressionBudget(
   return Math.max(0, Math.min(absoluteCap, capacityWithBeatable, raw));
 }
 
+/**
+ * Whether a defender carries any persisted upgrade — the canonical emptiness
+ * check of {@link HexDefender.upgradeSnapshot} (AH-0MXDWODBK009GAV3, AC5).
+ *
+ * `null`, `undefined` and a snapshot whose three row lists are all empty all
+ * read as "no upgrades"; a present non-empty row list in `weaponLevels`,
+ * `powerUpLevels` or `consumablePools` reads as "upgraded". Total and pure
+ * over absent or partial snapshots, so a save written before the snapshot
+ * landed can never throw here. The same predicate gates the capture cycle's
+ * storage of the snapshot (`captureCycle.ts`) and the redistribution sink
+ * eligibility below, so "has upgrades" has one definition.
+ *
+ * @param snapshot — the defender's persisted upgrade snapshot (may be absent).
+ * @returns `true` when the snapshot carries at least one non-empty row list.
+ */
+export function defenderHasPersistedUpgrades(
+  snapshot: DefenderUpgradeSnapshot | null | undefined,
+): boolean {
+  if (snapshot === null || snapshot === undefined) return false;
+  const nonEmpty = (rows: readonly unknown[] | undefined): boolean =>
+    Array.isArray(rows) && rows.length > 0;
+  return (
+    nonEmpty(snapshot.weaponLevels) ||
+    nonEmpty(snapshot.powerUpLevels) ||
+    nonEmpty(snapshot.consumablePools)
+  );
+}
+
+/**
+ * Whether a hex may **receive** aggression in the conserving frontier clock —
+ * the single pay-to-grow rule (AH-0MXDWODBK009GAV3), consumed by the game and
+ * every gym through {@link redistributeAggression}.
+ *
+ * - An **unheld** hex is always eligible (AC3 — the enemy frontier's
+ *   redistribution is unchanged).
+ * - A **held** hex is eligible only when its defender carries a persisted
+ *   upgrade ({@link defenderHasPersistedUpgrades}): an owned, un-upgraded hex
+ *   never grows on its own (AC1). The player pays for growth by upgrading the
+ *   defender, which writes `HexDefender.upgradeSnapshot`.
+ *
+ * The rule reads the already-persisted `HexState.held` / `HexDefender.upgradeSnapshot`,
+ * so no new payload field and no schema bump is needed and a save written
+ * before the rule reads as "un-upgraded" (AC5). Total and pure: a hex with an
+ * absent held flag or defender is treated as unheld / un-upgraded respectively.
+ *
+ * **Richness extension point (producer Q3, 2026-12-15):** the promise is "an
+ * owned hex rises only when it is upgraded, or when its region's mineral
+ * richness raises it". When AH-0MXDY2SPZ000MM62 lands, a held hex whose
+ * richness band shifts/ramps its aggression joins the eligible cases here —
+ * no scene re-derives the rule.
+ *
+ * @param hex — the persisted hex state (`held` plus optional `defender`).
+ * @returns `true` when the hex may be a redistribution sink this tick.
+ */
+export function hexAggressionEligibleToReceive(
+  hex: Partial<Pick<HexState, 'held' | 'defender'>>,
+): boolean {
+  if (hex.held !== true) return true;
+  return defenderHasPersistedUpgrades(hex.defender?.upgradeSnapshot);
+}
+
 /** One hex's aggression before a redistribution. */
 export interface AggressionHex {
   /** Stable hex id. */
   readonly id: string;
   /** The hex's current aggression. */
   readonly aggression: number;
+  /**
+   * Whether this hex may be selected as a **sink** (receive aggression points)
+   * — {@link hexAggressionEligibleToReceive}. Absence reads as `true`, so
+   * hand-built inputs and fixtures keep the pre-eligibility behaviour; the
+   * frontier tick always passes the real per-hex state.
+   */
+  readonly eligibleToReceive?: boolean;
 }
 
 /** One hex's change in a redistribution (so a report can render what moved). */
@@ -1024,14 +1138,24 @@ export interface RedistributedAggression {
  * - **At budget** points are **moved**, never created: up to the tuning's
  *   `redistributionCap` points travel from the most aggressive hex to the least
  *   aggressive, so a rise on one hex always costs another hex of the same ring.
- * - **Below budget** the shortfall is added to the least aggressive hexes;
- *   **above budget** the excess is removed from the most aggressive hexes.
+ * - **Below budget** the shortfall is added to the least aggressive hexes that
+ *   are **eligible sinks**; **above budget** the excess is removed from the most
+ *   aggressive hexes (eligibility does not shield a hex from losing points).
  *   Neither ever crosses `[0, maxAggression]`.
+ * - **Sink eligibility (pay to grow, AH-0MXDWODBK009GAV3).** A hex with
+ *   `eligibleToReceive === false` — an owned hex whose defender carries no
+ *   persisted upgrade ({@link hexAggressionEligibleToReceive}) — is never
+ *   chosen as a below-budget recipient or an at-budget trade sink; it may
+ *   still be a source. The below-budget top-up has **no** override: an
+ *   undershooting total is acceptable, since the budget is a target not a floor.
  * - **Beatable guarantee** afterwards: while no hex is at or below the beatable
  *   ceiling, the mover keeps trading points from the lowest hex to a hex with
  *   room, so the runtime result always leaves a deployment the current fleet
  *   can clear. (The applied budget is clamped to a capacity that makes this
  *   feasible — with `n` hexes at most `maxAggression × (n − 1) + ceiling`.)
+ *   **Last-resort override (producer Q4, 2026-12-15):** the guarantee wins —
+ *   when no eligible hex can take the point, the trade falls back to an
+ *   ineligible sink rather than leaving every hex above the ceiling.
  *
  * The input is never mutated; every choice is derived from the existing seeded
  * stream (`tickSeed` mixed with each hex id), so reordering the input yields the
@@ -1048,10 +1172,14 @@ export function redistributeAggression(
   const cap = rules.redistributionCap ?? 0;
 
   const byId = new Map<string, number>();
+  const eligibility = new Map<string, boolean>();
   for (const hex of input.hexes) {
     if (byId.has(hex.id)) continue;
     byId.set(hex.id, Math.min(max, Math.max(0, toCount(hex.aggression))));
+    // Absent eligibility reads as `true`: hand-built inputs keep today's rule.
+    eligibility.set(hex.id, hex.eligibleToReceive !== false);
   }
+  const canReceive = (id: string): boolean => eligibility.get(id) !== false;
   const ids = [...byId.keys()].sort();
   const count = ids.length;
   const initial = new Map(byId);
@@ -1124,7 +1252,11 @@ export function redistributeAggression(
   if (total < target) {
     let need = target - total;
     while (need > 0) {
-      const recipients = ids.filter((id) => (values.get(id) as number) < max);
+      // Only eligible sinks may be topped up; no override here (producer Q4:
+      // the last-resort override belongs to the beatable guarantee alone).
+      const recipients = ids.filter(
+        (id) => (values.get(id) as number) < max && canReceive(id),
+      );
       if (recipients.length === 0) break;
       const recipient = extreme(recipients, -1) as string;
       values.set(recipient, (values.get(recipient) as number) + 1);
@@ -1145,7 +1277,9 @@ export function redistributeAggression(
     // At budget: trade points from the most aggressive hex to the least.
     for (let moved = 0; moved < cap; moved += 1) {
       const sources = ids.filter((id) => (values.get(id) as number) > 0);
-      const sinks = ids.filter((id) => (values.get(id) as number) < max);
+      const sinks = ids.filter(
+        (id) => (values.get(id) as number) < max && canReceive(id),
+      );
       if (sources.length === 0 || sinks.length === 0) break;
       const source = extreme(sources, 1) as string;
       const sinkCandidates = sinks.filter((id) => id !== source);
@@ -1163,9 +1297,13 @@ export function redistributeAggression(
     const sources = ids.filter((id) => (values.get(id) as number) > 0);
     if (sources.length === 0) break;
     const source = extreme(sources, -1) as string;
-    const sinkCandidates = ids.filter(
+    const sinkPool = ids.filter(
       (id) => id !== source && (values.get(id) as number) < max,
     );
+    const eligibleSinks = sinkPool.filter(canReceive);
+    // Last-resort override (producer Q4): the beatable guarantee wins, so an
+    // ineligible sink is used only when no eligible hex can take the point.
+    const sinkCandidates = eligibleSinks.length > 0 ? eligibleSinks : sinkPool;
     if (sinkCandidates.length === 0) break;
     const sink = extreme(sinkCandidates, 1) as string;
     applyMove(source, sink);
@@ -1384,13 +1522,13 @@ export function attackingNeighbour(
  * The matching skills a defence applies, and their summed flat bonus.
  *
  * A skill applies only when the attack has a type and the skill's `bossType`
- * equals it — so an untyped attack (no authored boss on the origin hex) gets no
+ * equals it — so an untyped attack (no generated boss on the origin hex) gets no
  * bonus, and a non-matching attack is resolved exactly as before skills
  * existed. Total: a non-object entry, a blank/absent `bossType` or an unusable
  * `bonus` contributes nothing rather than throwing, and a negative bonus can
  * never weaken the defender.
  *
- * @param attackerType — the attack's type (the origin hex's authored boss).
+ * @param attackerType — the attack's type (the origin hex's generated boss).
  * @param skills — the defending bot's stored skills (may be absent).
  * @returns the applied skills (in stored order) and their summed bonus.
  */
@@ -1714,11 +1852,13 @@ function resolveAttack(
   const origin = attackingNeighbour(hex, payload.ring.hexes, excludedOriginIds);
   if (origin === null) return null;
 
-  // The attacker's type is the **authored boss identity of the origin hex** —
+  // The attacker's type is the **generated boss identity of the origin hex** —
   // the same identity the map's known-ahead intel already shows, so no new
   // enemy taxonomy is authored (AH-0MVWZYJ740037EZ1). A hex with no authored
   // definition has no identity, and the attack resolves unmodified.
-  const attackerType = findHexRingDefinition(origin.id)?.boss ?? null;
+  const attackerType =
+    findRingDefinition(payload.seed, payload.ring.ringIndex, origin.id)?.boss ??
+    null;
 
   const resolution = resolveDefence(
     {
@@ -1890,6 +2030,7 @@ export function runFrontierTick(
     next.ring,
     tuning,
     beatableCeiling,
+    next.seed,
   );
 
   // Redistribute inside the budget rather than raising every hex toward the
@@ -1899,6 +2040,9 @@ export function runFrontierTick(
     hexes: next.ring.hexes.map((hex) => ({
       id: hex.id,
       aggression: hex.aggression,
+      // Pay to grow (AH-0MXDWODBK009GAV3): an owned, un-upgraded hex is never a
+      // sink; the single rule lives in `hexAggressionEligibleToReceive`.
+      eligibleToReceive: hexAggressionEligibleToReceive(hex),
     })),
     budget: aggressionBudget,
     beatableCeiling,

@@ -173,6 +173,30 @@ describe('bot-tuning.json bundled baseline (AH-0MV9LCWVI002TOK7)', () => {
   });
 });
 
+describe('shipped Default preset turn-press cadence (AH-0MXLSTZFM0086W20 AC5)', () => {
+  it('carries the human-plausible turn cadence and the wider travel deadband', () => {
+    const human = defaultValues().human;
+    expect(human['turnPressMinMs']).toBe(120);
+    expect(human['turnPressMaxMs']).toBe(180);
+    expect(human['turnCooldownMs']).toBe(100);
+    expect(human['alignmentToleranceRad']).toBeCloseTo(0.26, 6);
+    // The reversal hysteresis stays put so the acceptance band is 0.26 rad with
+    // a 0.51 rad reversal margin.
+    expect(human['turnHysteresisRad']).toBeCloseTo(0.25, 6);
+  });
+
+  it('authors the new knobs in the committed baseline (not only via coercion)', () => {
+    const raw = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    const authored = (raw?.values as { human?: Record<string, unknown> })?.human ?? {};
+    expect(authored['turnPressMinMs']).toBe(120);
+    expect(authored['turnPressMaxMs']).toBe(180);
+    expect(authored['turnCooldownMs']).toBe(100);
+    expect(authored['alignmentToleranceRad']).toBeCloseTo(0.26, 6);
+  });
+});
+
 describe('store Export surface (AH-0MWW4UK5M009Q36R)', () => {
   /** The exported store state, parsed exactly as the store reads it back. */
   function exportedState() {

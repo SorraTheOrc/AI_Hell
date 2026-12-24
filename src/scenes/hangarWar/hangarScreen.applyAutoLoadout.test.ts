@@ -12,7 +12,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import { createRingState } from '../../core/hangarWar/hexRing';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
@@ -38,7 +40,8 @@ function clone(payload: HangarWarPayload): HangarWarPayload {
  */
 function ownedPayload(startingWeapons: readonly string[]): HangarWarPayload {
   const payload = clone(VALID_HANGAR_WAR_PAYLOAD);
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+  payload.seed = GENERATED_RINGS_SEED;
   payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
   payload.hangar.unlockedWeapons = [
     'spread',
@@ -87,10 +90,10 @@ describe('applyAutoLoadout — the scene equips the published suggestion', () =>
 
   it('never equips a weapon the boss resists', () => {
     const payload = ownedPayload(['spread']);
-    // Explicit target: `hex-r1-2` (shroud-merchant) resists `spread`, which the
-    // ring-1 default (`hex-r1-1` since AH-0MWW28ET2002PNI8) does not.
+    // Explicit target: `hex-r1-3` resists `spread`, which the ring-1 default
+    // does not.
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
-      targetHexId: 'hex-r1-2',
+      targetHexId: 'hex-r1-3',
     });
     const result = applyAutoLoadout(payload, HANGAR_CATALOGUE, model.bossIntel);
 

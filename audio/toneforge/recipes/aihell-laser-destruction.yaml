@@ -1,0 +1,108 @@
+# AI Hell cue: aihell-laser-destruction — Laser-family destruction — an
+# electric sputter: a high saw zap collapsing (A6 to A3), a high-passed noise
+# crackle and a low sine undertone.
+#
+# (AH-0MXCCKKOS005GRWU, parent AH-0MXBYUK0W004CJVD AC4) The destruction family
+# for an enemy carrying the `laser` weapon. The high saw zap + high-passed
+# crackle reads as an emitter shorting out, distinct from the mine pressure
+# thump and the seeker warble.
+#
+# Seed 32303 is drawn from the game-specific reservation block
+# (docs/AUDIO_TONEFORGE_CUE_MAPPING.md) and baked via scripts/build-audio.sh.
+# Amplitude tier: heavy one-shot (target RMS 0.090 ±1.5 dB).
+version: "0.1"
+meta:
+  name: aihell-laser-destruction
+  description: Laser-family destruction — high saw zap collapsing (A6 to A3), high-passed noise crackle and a low sine undertone, ~0.26 s.
+  category: AIHell
+  tags:
+    - enemy
+    - laser
+    - destruction
+  duration: 0.26
+nodes:
+  # v0 — high electric zap collapsing A6 (1760 Hz) to A3 (220 Hz).
+  v0:
+    kind: oscillator
+    params:
+      type: sawtooth
+      frequency: 1760
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 1760
+        - kind: exponentialRamp
+          time: 0.16
+          value: 220
+  e0:
+    kind: envelope
+    params:
+      attack: 0.001
+      decay: 0.17
+      sustain: 0
+      release: 0.03
+  g0:
+    kind: gain
+    params:
+      gain: 0.18
+  # n0 — high-passed crackle sputter.
+  n0:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  f0:
+    kind: biquadFilter
+    params:
+      type: highpass
+      frequency: 3200
+      Q: 1
+  e1:
+    kind: envelope
+    params:
+      attack: 0.001
+      decay: 0.14
+      sustain: 0
+      release: 0.03
+  g1:
+    kind: gain
+    params:
+      gain: 0.16
+  # v1 — low sine undertone so the zap still carries body.
+  v1:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 164.81
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 164.81
+        - kind: exponentialRamp
+          time: 0.22
+          value: 55
+  e2:
+    kind: envelope
+    params:
+      attack: 0.003
+      decay: 0.22
+      sustain: 0
+      release: 0.03
+  g2:
+    kind: gain
+    params:
+      gain: 0.3
+  mix:
+    kind: gain
+    params:
+      gain: 0.70
+  out:
+    kind: destination
+routing:
+  - chain: [v0, e0, g0, mix]
+  - chain: [n0, f0, e1, g1, mix]
+  - chain: [v1, e2, g2, mix]
+  - from: mix
+    to: out

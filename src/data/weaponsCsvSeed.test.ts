@@ -38,6 +38,9 @@ import {
 import {
   DUAL_SIDE_OFFSET,
   WEAPON_CATALOGUE,
+  WEAPON_CATEGORY_IDS,
+  WEAPON_CATEGORY_WEAPONS,
+  weaponCategory,
   type WeaponDefinition,
   type WeaponId,
 } from '../utils/weapons';
@@ -134,6 +137,72 @@ describe('committed weapon-catalogue seed CSVs', () => {
         expect(JSON.stringify(row), name).not.toContain('\\n');
       }
     }
+  });
+});
+
+describe('weapon category metadata (AH-0MXF0JVBR00755C7)', () => {
+  /** The producer-confirmed classification (F1 description, 2026-12-08). */
+  const CONFIRMED: Record<string, string> = {
+    spread: 'rapid',
+    dual: 'rapid',
+    rapid: 'rapid',
+    shard_swarm: 'rapid',
+    options: 'rapid',
+    wave_laser: 'long',
+    ricochet: 'long',
+    cluster: 'long',
+    railgun: 'long',
+    heavy_slug: 'long',
+    nova: 'area',
+    mortar: 'area',
+    arc: 'area',
+    quake: 'area',
+    depth_charge: 'area',
+    cannon: 'exempt',
+    rear_guard: 'exempt',
+    broadside: 'exempt',
+  };
+
+  it('every weapon carries exactly one category, matching the confirmed table', () => {
+    for (const id of CATALOGUE_IDS) {
+      const definition: WeaponDefinition = WEAPON_CATALOGUE[id];
+      expect(WEAPON_CATEGORY_IDS, id).toContain(definition.category);
+      expect(definition.category, id).toBe(CONFIRMED[id]);
+      // Exactly one membership: the per-category lists partition the roster.
+      const memberships = WEAPON_CATEGORY_IDS.filter((category) =>
+        WEAPON_CATEGORY_WEAPONS[category].includes(id),
+      );
+      expect(memberships, id).toStrictEqual([definition.category]);
+      expect(weaponCategory(id), id).toBe(definition.category);
+    }
+    // The confirmed table covers the whole roster — no unclassified weapon.
+    expect(Object.keys(CONFIRMED).sort()).toStrictEqual(
+      [...CATALOGUE_IDS].sort(),
+    );
+  });
+
+  it('records the category in weapons.csv on every row', () => {
+    for (const row of parseCsvRows(WEAPONS_CSV)) {
+      expect(WEAPON_CATEGORY_IDS, row.id).toContain(row.category);
+      expect(row.category, row.id).toBe(CONFIRMED[row.id]);
+    }
+  });
+
+  it('an unknown category value is rejected, never defaulted silently', () => {
+    // Re-parse the committed CSV with one category cell corrupted: the row
+    // must fail validation with a diagnostic naming the column, not fall back
+    // to a default (the codec never throws).
+    const corrupted = WEAPONS_CSV.replace(
+      'spread,Spread,Adds a 3-bullet fan (−30°/0°/+30°).,rapid,',
+      'spread,Spread,Adds a 3-bullet fan (−30°/0°/+30°).,splashy,',
+    );
+    expect(corrupted).not.toBe(WEAPONS_CSV);
+
+    const { catalogue, errors } = parseWeaponCatalogue(corrupted, PATTERNS_CSV);
+
+    expect(catalogue.spread).toBeUndefined();
+    expect(errors.join('\n')).toContain('category');
+    expect(errors.join('\n')).toContain('splashy');
   });
 });
 

@@ -47,14 +47,16 @@ import type {
 import {
   RING_1_HEX_FIXTURES,
   RING_2_HEX_FIXTURES,
+  RING_FIXTURE_SEED,
   VARIETY_RING_DEFINITIONS,
+  createSampleHexWarPayload,
 } from '../../core/hangarWar/__fixtures__/ringFixtures';
 import {
   loadHangarWarPayload,
   saveHangarWarPayload,
 } from '../../core/hangarWar/hangarWarStore';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from '../../core/hangarWar/__fixtures__/generatedRings';
 import {
   DEFAULT_FRONTIER_TUNING,
   attackingNeighbour,
@@ -65,7 +67,11 @@ import {
   type HangarAssaultResolution,
 } from '../../core/hangarWar/hexDefence';
 import { resolveHexCapture, resolveRingAssault } from '../../core/hangarWar/captureCycle';
-import { areNeighbours } from '../../core/hangarWar/hexRing';
+import {
+  areNeighbours,
+  findRingDefinition,
+  ringDefinitionsFor,
+} from '../../core/hangarWar/hexRing';
 import {
   defenderUpgradeBreakdown,
   deriveDefenderRating,
@@ -80,7 +86,7 @@ import {
   CONTROLS_HEADING,
   HELD_TILE_MARKER,
   HEX_MAP_HANGAR_ROW_KEY,
-  SELECTED_HEX_HEADING,
+  HIGHLIGHT_HEX_HEADING,
   UNHELD_TILE_MARKER,
   WAR_STATUS_HEADING,
   type HexMapModel,
@@ -102,6 +108,7 @@ import {
   GYM_HEX_WAR_TITLE,
   type GymTickResult,
 } from './GymHexWar';
+import { HEX_MAP_SCENE_KEY, HexMapScene } from '../HexMapScene';
 
 /** Finds an on-screen text whose content starts with `prefix`. */
 function findTextStartingWith(
@@ -195,6 +202,7 @@ function sixHexPayload(
   const template = oneHexPayload(hexes[0]);
   return {
     ...template,
+    seed: GYM_HEX_WAR_DEFAULT_SEED,
     ring: { ringIndex: 1, hexes },
     hangar: { ...template.hangar, ...hangarOverrides },
   };
@@ -213,7 +221,11 @@ function ringTwoPayload(): HangarWarPayload {
     grantedWeapon: null,
   }));
   const template = oneHexPayload(hexes[0]);
-  return { ...template, ring: { ringIndex: 2, hexes } };
+  return {
+    ...template,
+    seed: GYM_HEX_WAR_DEFAULT_SEED,
+    ring: { ringIndex: 2, hexes },
+  };
 }
 
 /**
@@ -537,6 +549,8 @@ describe('GymHexWar', () => {
     // boss gets the bonus and an untrained one does not.
     const target = RING_1_HEX_FIXTURES.find((hex) => hex.id === 'hex-r1-1')!;
     const origin = RING_1_HEX_FIXTURES.find((hex) => hex.id === 'hex-r1-6')!;
+    const originBoss =
+      findRingDefinition(1234, 1, origin.id)?.boss ?? 'maw-of-ashes';
     const payload = (): HangarWarPayload => ({
       ...oneHexPayload({
         id: target.id,
@@ -586,7 +600,7 @@ describe('GymHexWar', () => {
 
     const trained = await bootHexWar({ payload: payload() });
     trained.leaveBot(target.id, 'hull-1', 0, [
-      { id: 'maw-warded', name: 'Maw-warded', bossType: 'maw-of-ashes', bonus: 99 },
+      { id: 'maw-warded', name: 'Maw-warded', bossType: originBoss, bonus: 99 },
     ]);
     const trainedReport = trained.getDefenceReport();
 
@@ -596,7 +610,7 @@ describe('GymHexWar', () => {
     const trainedRow = trainedReport.rows[0];
 
     // Same attack, same jitter, same stored rating — only the skill differs.
-    expect(trainedRow.attackerType).toBe('maw-of-ashes');
+    expect(trainedRow.attackerType).toBe(originBoss);
     expect(trainedRow.attackStrength).toBe(plainRow.attackStrength);
     expect(trainedRow.defenderRating).toBe(0);
     expect(plainRow.skillBonusTotal).toBe(0);
@@ -604,7 +618,9 @@ describe('GymHexWar', () => {
     expect(trainedRow.skillBonusTotal).toBe(99);
     expect(trainedRow.effectiveDefenderRating).toBe(99);
     expect(trainedRow.outcome).toBe('held');
-    expect(trainedRow.label).toContain('skill Maw-warded +99 vs maw-of-ashes');
+    expect(trainedRow.label).toContain(
+      `skill Maw-warded +99 vs ${originBoss}`,
+    );
 
     // The report is the shipped tick's own record over the same payload.
     const direct = runFrontierTick(trained.getPayload(), {
@@ -794,17 +810,17 @@ describe('GymHexWar', () => {
     });
     expect(scene.getTickRecord()).toEqual(direct.record);
     expect(scene.getMapModel()!.weakenedLine).toBe(
-      'HEX WEAKENED: target AGG 1 → 0',
+      'HEX WEAKENED: (1, 0) AGG 1 → 0',
     );
     expect(scene.getDefenceReport().weakenedLine).toBe(
-      'HEX WEAKENED: target AGG 1 → 0',
+      'HEX WEAKENED: (1, 0) AGG 1 → 0',
     );
     // … and the shared renderer draws the copied line in LAST SORTIE.
     expect(
       scene.children.list.some(
         (child) =>
           child instanceof Phaser.GameObjects.Text &&
-          child.text === 'HEX WEAKENED: target AGG 1 → 0',
+          child.text === 'HEX WEAKENED: (1, 0) AGG 1 → 0',
       ),
     ).toBe(true);
 
@@ -814,7 +830,25 @@ describe('GymHexWar', () => {
   });
 
   it('renders the shipped HEX REINFORCED line and reports the reinforced hex (AH-0MXCHFD8W008IS7A)', async () => {
-    const scene = await bootHexWar();
+    // A budget-matched two-hex ring: the attacked hex loses one point and the
+    // unheld neighbour gains it, so the reinforcement line is the shipped one.
+    const target: HexState = {
+      ...UNHELD_HEX,
+      id: 'hex-r1-1',
+      q: 1,
+      r: 0,
+      aggression: 1,
+    };
+    const neighbour: HexState = {
+      ...UNHELD_HEX,
+      id: 'hex-r1-2',
+      q: 1,
+      r: -1,
+      aggression: 0,
+    };
+    const payload = oneHexPayload(target);
+    payload.ring.hexes = [target, neighbour];
+    const scene = await bootHexWar({ payload });
     scene.setFailedAttackHex('hex-r1-1');
 
     // The rendered record is the shipped tick's own record for the declaration.
@@ -826,7 +860,10 @@ describe('GymHexWar', () => {
     expect(reinforced).toBeDefined();
     expect(scene.getTickRecord()).toEqual(direct.record);
 
-    const line = `HEX REINFORCED: ${reinforced!.hexId} AGG ${reinforced!.from} → ${reinforced!.to}`;
+    const receiver = scene
+      .getPayload()
+      .ring.hexes.find((hex) => hex.id === reinforced!.hexId)!;
+    const line = `HEX REINFORCED: (${receiver.q}, ${receiver.r}) AGG ${reinforced!.from} → ${reinforced!.to}`;
     expect(scene.getReinforcedLine()).toBe(line);
     expect(scene.getMapModel()!.reinforcedLine).toBe(line);
     expect(scene.getDefenceReport().reinforcedLine).toBe(line);
@@ -872,7 +909,7 @@ describe('GymHexWar', () => {
       to: 1,
     });
     expect(rendered.getReinforcedLine()).toBe(
-      'HEX REINFORCED: b AGG 0 → 1',
+      'HEX REINFORCED: (1, 0) AGG 0 → 1',
     );
 
     // … and the tick() harness double publishes the same receiver record, so
@@ -1496,7 +1533,7 @@ describe('GymHexWar — the special mission (AH-0MWF0CSSI007P414)', () => {
   }
 
   /** The ring-2 fixture payload at a fixed seed (the special mission lives here). */
-  function specialRingTwoPayload(seed = 0x5eed_3c4b): HangarWarPayload {
+  function specialRingTwoPayload(seed = GYM_HEX_WAR_DEFAULT_SEED): HangarWarPayload {
     return { ...ringTwoPayload(), seed };
   }
 
@@ -1535,13 +1572,6 @@ describe('GymHexWar — the special mission (AH-0MWF0CSSI007P414)', () => {
 
   it('grants the ring-1 reward hull when the special mission is secured', async () => {
     const scene = await bootHexWar({ payload: sixHexPayload() });
-
-    // Ring 1's special sits on the authored fortress, so the shipped capture
-    // cycle takes its two passes; the hull is paid on the securing pass.
-    const firstPass = scene.captureHex('hex-r1-5', 'hull-1');
-    expect(firstPass.ok).toBe(false);
-    expect(firstPass.reason).toBe('fortress-incomplete');
-    expect(scene.getPayload().hangar.unlockedHulls).not.toContain('hull-4');
 
     const result = scene.captureHex('hex-r1-5', 'hull-1');
 
@@ -1585,7 +1615,7 @@ describe('GymHexWar — the special mission (AH-0MWF0CSSI007P414)', () => {
   it('rotates the offer deterministically as the gym ticks', async () => {
     // Two authored special missions: the shipped rings author one, and a
     // rotation over a single candidate is unobservable.
-    const definitions = HEX_RING_DEFINITIONS.filter(
+    const definitions = GENERATED_RING_DEFINITIONS.filter(
       (definition) => definition.ringIndex === 1,
     ).map((definition, index) => ({
       ...definition,
@@ -1665,24 +1695,40 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     booted = null;
   });
 
+  const VARIETY_CONTRACT = VARIETY_RING_DEFINITIONS.find(
+    (definition) => definition.contract !== undefined,
+  )!;
+  const VARIETY_FORTRESS = VARIETY_RING_DEFINITIONS.find(
+    (definition) => definition.landmark === 'fortress',
+  )!;
+  const VARIETY_CACHE = VARIETY_RING_DEFINITIONS.find(
+    (definition) => definition.landmark === 'cache',
+  )!;
+
   it('publishes a contracted hex objective, bonus and status through the map model', async () => {
     const scene = await bootHexWar({
       payload: varietyPayload(),
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const intel = scene.getMapModel()!.hexes.find((hex) => hex.id === 'hex-r3-6');
+    const intel = scene.getMapModel()!.hexes.find(
+      (hex) => hex.id === VARIETY_CONTRACT.id,
+    );
     expect(intel, 'the contracted hex is published').toBeDefined();
     expect(intel!.contract).not.toBeNull();
     expect(intel!.contract!.objective).not.toBe('');
-    expect(intel!.contract!.bonusSalvage).toBe(150);
-    expect(intel!.contract!.bonusCores).toBe(1);
+    expect(intel!.contract!.bonusSalvage).toBe(
+      VARIETY_CONTRACT.contract!.bonusSalvage,
+    );
+    expect(intel!.contract!.bonusCores).toBe(
+      VARIETY_CONTRACT.contract!.bonusCores,
+    );
     expect(intel!.contract!.status).toBe('open');
     expect(intel!.label).toContain(intel!.contract!.objective);
 
     // The harness summary surfaces the same authored contract (no second rule).
     const lines = scene.getSummaryLines();
-    const line = lines.find((entry) => entry.includes('hex-r3-6'));
+    const line = lines.find((entry) => entry.includes(VARIETY_CONTRACT.id));
     expect(line).toBeDefined();
     expect(line).toContain('contract: ');
     expect(line).toContain('contract OPEN');
@@ -1694,7 +1740,9 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const intel = scene.getMapModel()!.hexes.find((hex) => hex.id === 'hex-r3-3');
+    const intel = scene.getMapModel()!.hexes.find(
+      (hex) => hex.id === VARIETY_FORTRESS.id,
+    );
     expect(intel, 'the fortress hex is published').toBeDefined();
     expect(intel!.landmark).toBe('fortress');
     expect(intel!.landmarkProgress).toEqual({ passes: 0, required: 2 });
@@ -1703,7 +1751,7 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
 
     const line = scene
       .getSummaryLines()
-      .find((entry) => entry.includes('hex-r3-3'));
+      .find((entry) => entry.includes(VARIETY_FORTRESS.id));
     expect(line).toContain('landmark: fortress 0/2 passes');
   });
 
@@ -1713,7 +1761,9 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const intel = scene.getMapModel()!.hexes.find((hex) => hex.id === 'hex-r3-4');
+    const intel = scene.getMapModel()!.hexes.find(
+      (hex) => hex.id === VARIETY_CACHE.id,
+    );
     expect(intel, 'the cache hex is published').toBeDefined();
     expect(intel!.landmark).toBe('cache');
     expect(intel!.label.toLowerCase()).toContain('cache');
@@ -1721,7 +1771,7 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
 
     const line = scene
       .getSummaryLines()
-      .find((entry) => entry.includes('hex-r3-4'));
+      .find((entry) => entry.includes(VARIETY_CACHE.id));
     expect(line).toContain('landmark: cache');
   });
 
@@ -1733,11 +1783,16 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     });
     const before = scene.getPayload().hangar.bankedMinerals;
 
-    const result = scene.captureHex('hex-r3-6', 'hull-1');
+    const result = scene.captureHex(VARIETY_CONTRACT.id, 'hull-1');
 
     expect(result.ok).toBe(true);
-    expect(result.contractBonus).toEqual({ minerals: 150, cores: 1 });
-    expect(scene.getPayload().hangar.bankedMinerals).toBe(before + 150);
+    expect(result.contractBonus).toEqual({
+      minerals: VARIETY_CONTRACT.contract!.bonusSalvage,
+      cores: VARIETY_CONTRACT.contract!.bonusCores,
+    });
+    expect(scene.getPayload().hangar.bankedMinerals).toBe(
+      before + VARIETY_CONTRACT.contract!.bonusSalvage,
+    );
   });
 
   it('holds a fortress hex only on the second capture pass', async () => {
@@ -1746,19 +1801,21 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const first = scene.captureHex('hex-r3-3', 'hull-1');
+    const first = scene.captureHex(VARIETY_FORTRESS.id, 'hull-1');
     expect(first.ok).toBe(false);
     expect(first.reason).toBe('fortress-incomplete');
     const afterFirst = scene
       .getPayload()
-      .ring.hexes.find((hex) => hex.id === 'hex-r3-3')!;
+      .ring.hexes.find((hex) => hex.id === VARIETY_FORTRESS.id)!;
     expect(afterFirst.held).toBe(false);
     expect(afterFirst.capturePasses).toBe(1);
 
-    const second = scene.captureHex('hex-r3-3', 'hull-1');
+    const second = scene.captureHex(VARIETY_FORTRESS.id, 'hull-1');
     expect(second.ok).toBe(true);
     expect(
-      scene.getPayload().ring.hexes.find((hex) => hex.id === 'hex-r3-3')!.held,
+      scene.getPayload().ring.hexes.find(
+        (hex) => hex.id === VARIETY_FORTRESS.id,
+      )!.held,
     ).toBe(true);
   });
 
@@ -1774,7 +1831,7 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
       modifiers: [...before.hangar.ownedModifiers],
     };
 
-    const result = scene.captureHex('hex-r3-4', 'hull-1');
+    const result = scene.captureHex(VARIETY_CACHE.id, 'hull-1');
 
     expect(result.ok).toBe(true);
     expect(result.grant).toBeNull();
@@ -1803,13 +1860,13 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     expect(scene.getMapSections().map((section) => section.key)).toEqual([
       'war-status',
       'map',
-      'selected-hex',
+      'highlight-hex',
       'controls',
     ]);
     expect(scene.getMapSections().map((section) => section.heading)).toEqual([
       WAR_STATUS_HEADING,
       scene.getMapModel()!.title,
-      SELECTED_HEX_HEADING,
+      HIGHLIGHT_HEX_HEADING,
       CONTROLS_HEADING,
     ]);
     // The rects come from the shared layout table, not a gym-local copy.
@@ -2144,7 +2201,9 @@ describe('GymHexWar — the counter-push parity surface (AH-0MWR34LQH007M5HR)', 
       expect(defusalsOf(record)).toEqual([{ hexId: targetId, originId, force }]);
 
       // … the report announces it …
-      const line = `DEFUSED: struck first at ${originId} — the attack on ${targetId} never launched`;
+      const originHex = payload.ring.hexes.find((hex) => hex.id === originId)!;
+      const targetHex = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+      const line = `DEFUSED: struck first at (${originHex.q}, ${originHex.r}) — the attack on (${targetHex.q}, ${targetHex.r}) never launched`;
       expect(
         (scene.getDefenceReport() as { defusalLine?: string | null })
           .defusalLine,
@@ -2526,7 +2585,7 @@ describe('GymHexWar — two-tone attack arrows and legend key (AH-0MXCJEU90001Z9
       expect(scene.getMapSections().map((section) => section.key)).toEqual([
         'war-status',
         'map',
-        'selected-hex',
+        'highlight-hex',
         'controls',
       ]);
     },
@@ -2787,5 +2846,202 @@ describe('GymHexWar — arrow accessors and legend parity (AH-0MXCJEVRJ0049KFB)'
     const firstRecord = first.getTickRecord();
     const second = await bootHexWar({ payload: queuedPayload() });
     expect(second.getTickRecord()).toEqual(firstRecord);
+  });
+});
+
+/**
+ * Gym↔game parity for **generated rings** (AH-0MWLE79AF0014AHJ).
+ *
+ * `GymHexWar` is the headless evidence surface for a seed-derived map, so what
+ * it renders must be the game's read model: for any seed and ring index it
+ * resolves its ring definitions from the same seed-aware source
+ * (`ringDefinitionsFor(payload.seed, payload.ring.ringIndex)`) and builds the
+ * same `buildHexMapModel` the game's `HexMapScene` renders. These cases boot
+ * both scenes over one generated payload per `(seed, ring)` and assert the
+ * read models are deep-equal — a gym-only authored fixture or divergent intel
+ * would fail loudly here.
+ */
+describe('GymHexWar — generated-ring gym↔game parity (AH-0MWLE79AF0014AHJ)', () => {
+  const PARITY_SEEDS = [1, 4242, RING_FIXTURE_SEED] as const;
+  const PARITY_RING_INDICES = [1, 2, 3] as const;
+
+  type TickRecord = NonNullable<ReturnType<GymHexWar['getTickRecord']>>;
+
+  /** Boots the gym over `payload` and returns its read model + tick record. */
+  async function gymViewFor(payload: HangarWarPayload): Promise<{
+    model: HexMapModel;
+    record: TickRecord;
+  }> {
+    const booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, { payload });
+    await advanceGame(booted.game, 200);
+    const gym = booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+    const model = gym.getMapModel();
+    expect(model, 'the gym rendered no map model').not.toBeNull();
+    const record = gym.getTickRecord();
+    expect(record, 'the gym carried no tick record').not.toBeNull();
+    return {
+      model: JSON.parse(JSON.stringify(model)) as HexMapModel,
+      record: record as TickRecord,
+    };
+  }
+
+  /** Boots the game's map over the same payload and tick record. */
+  async function gameViewFor(
+    payload: HangarWarPayload,
+    record: TickRecord,
+  ): Promise<HexMapModel> {
+    const booted = await reuse.boot([HexMapScene]);
+    booted.game.scene.start(HEX_MAP_SCENE_KEY, {
+      payload,
+      storage: null,
+      record,
+    });
+    await advanceGame(booted.game, 200);
+    const game = booted.game.scene.getScene(HEX_MAP_SCENE_KEY) as HexMapScene;
+    return JSON.parse(JSON.stringify(game.getModel())) as HexMapModel;
+  }
+
+  it('AC — gym and game read models are deep-equal for three seeds × rings 1, 2 and 3', async () => {
+    for (const seed of PARITY_SEEDS) {
+      for (const ringIndex of PARITY_RING_INDICES) {
+        const payload = createSampleHexWarPayload(seed, ringIndex);
+        const gym = await gymViewFor(payload);
+        const game = await gameViewFor(payload, gym.record);
+        expect(
+          game,
+          `seed ${seed} ring ${ringIndex}: the gym and the game disagree`,
+        ).toEqual(gym.model);
+      }
+    }
+  });
+
+  it('AC — the read model publishes the generated intel and weapon-hex/special-mission flags', async () => {
+    for (const seed of PARITY_SEEDS) {
+      for (const ringIndex of PARITY_RING_INDICES) {
+        const payload = createSampleHexWarPayload(seed, ringIndex);
+        const { model } = await gymViewFor(payload);
+        const definitions = ringDefinitionsFor(
+          payload.seed,
+          payload.ring.ringIndex,
+        );
+        const definitionById = new Map(
+          definitions.map((definition) => [definition.id, definition] as const),
+        );
+        const stateById = new Map(
+          payload.ring.hexes.map((hex) => [hex.id, hex] as const),
+        );
+
+        // The gym drives the generator's ring for this seed/ring — not the
+        // pinned fixture ring.
+        expect(
+          model.hexes.map((hex) => hex.id),
+          `seed ${seed} ring ${ringIndex}: hex ids`,
+        ).toEqual(definitions.map((definition) => definition.id));
+
+        for (const hex of model.hexes) {
+          const definition = definitionById.get(hex.id)!;
+          const state = stateById.get(hex.id)!;
+          expect(hex.boss, `seed ${seed} ring ${ringIndex} ${hex.id}`).toBe(
+            definition.boss,
+          );
+          expect(hex.strengths).toEqual([...definition.strengths]);
+          expect(hex.weaknesses).toEqual([...definition.weaknesses]);
+          expect(hex.grants).toBe(definition.grants);
+          expect(hex.aggression).toBe(state.aggression);
+          expect(hex.weaponHex).toBe(definition.weaponHex);
+          expect(hex.isSpecialMission).toBe(
+            definition.isSpecialMission === true,
+          );
+        }
+
+        const weaponHexes = model.hexes.filter((hex) => hex.weaponHex);
+        expect(weaponHexes, `seed ${seed} ring ${ringIndex}`).toHaveLength(1);
+        expect(weaponHexes[0].id).toBe(
+          definitions.find((definition) => definition.weaponHex)!.id,
+        );
+      }
+    }
+  });
+});
+
+/**
+ * Hover preview of the `HIGHLIGHT HEX` section (AH-0MXB2UT43003DP7D).
+ *
+ * The gym renders the game's map through the one shared `renderHexMap`, so it
+ * inherits the same pointer-over preview (intel body, attack row) without
+ * gaining a deploy or upgrade action — every row stays non-actionable and
+ * `isUpgradeVisible()` stays `false`. The section heading is the shared
+ * `HIGHLIGHT HEX` constant.
+ */
+describe('GymHexWar — HIGHLIGHT HEX hover preview (AH-0MXB2UT43003DP7D)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHexWar(data?: object): Promise<GymHexWar> {
+    booted = await reuse.boot([GymHexWar]);
+    booted.game.scene.start(GYM_HEX_WAR_SCENE_KEY, data);
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(GYM_HEX_WAR_SCENE_KEY) as GymHexWar;
+  }
+
+  it(
+    'previews the hovered hex in the section and reverts on pointerout, staying read-only',
+    async () => {
+      const scene = await bootHexWar({ payload: sixHexPayload() });
+      const model = scene.getMapModel()!;
+      const defaultKey = model.defaultFocusKey!;
+      expect(scene.getMapPanelKey()).toBe(defaultKey);
+
+      const hovered = model.hexes.find((hex) => hex.key !== defaultKey)!;
+      const row = scene
+        .getMapRows()
+        .find((entry) => entry.key === hovered.key)!;
+
+      // Headline hover previews the hovered hex.
+      row.text.emit('pointerover');
+      expect(scene.getMapHoveredKey()).toBe(hovered.key);
+      expect(scene.getMapPanelKey()).toBe(hovered.key);
+      expect(scene.getMapPanelText()).toContain(hovered.id.toUpperCase());
+      // Still read-only: no row becomes actionable, no upgrade action appears.
+      expect(scene.getMapRows().every((entry) => !entry.actionable)).toBe(
+        true,
+      );
+      expect(scene.isUpgradeVisible()).toBe(false);
+
+      // Pointer leave reverts to the model's default hex.
+      row.text.emit('pointerout');
+      expect(scene.getMapHoveredKey()).toBeNull();
+      expect(scene.getMapPanelKey()).toBe(defaultKey);
+
+      // The coordinate line and the whole tile zone trigger the same preview.
+      const { x, y } = axialToPixel(hovered.q, hovered.r);
+      const zone = scene.children.list.find(
+        (child) =>
+          child.type === 'Zone' &&
+          (child as unknown as { x: number; y: number }).x === x &&
+          (child as unknown as { x: number; y: number }).y === y,
+      );
+      expect(zone, `no tile zone at (${hovered.q},${hovered.r})`).toBeDefined();
+      zone!.emit('pointerover');
+      expect(scene.getMapPanelKey()).toBe(hovered.key);
+      zone!.emit('pointerout');
+      expect(scene.getMapPanelKey()).toBe(defaultKey);
+    },
+  );
+
+  it('names the section HIGHLIGHT HEX from the shared constant', async () => {
+    const scene = await bootHexWar({ payload: sixHexPayload() });
+
+    expect(HIGHLIGHT_HEX_HEADING).toBe('HIGHLIGHT HEX');
+    const section = scene
+      .getMapSections()
+      .find((entry) => entry.key === 'highlight-hex')!;
+    expect(section.heading).toBe('HIGHLIGHT HEX');
+    const headingText = scene.children.list.find(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text &&
+        child.text === HIGHLIGHT_HEX_HEADING,
+    );
+    expect(headingText?.text).toBe('HIGHLIGHT HEX');
   });
 });

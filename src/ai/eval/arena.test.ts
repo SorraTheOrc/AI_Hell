@@ -77,12 +77,13 @@ import { buildSequencedLevels } from '../../waves/sequencedLevels';
 import { defaultCandidatePool } from '../../core/difficultySequencer';
 import {
   CHOICE_POOL,
+  buildChoiceCandidates,
   chooseOptions,
   randomChoiceStrategy,
 } from '../../powerups/choice';
 import { EffectsRegistry } from '../../powerups/effects';
 import { applyMineralChoiceReward } from '../../powerups/choiceReward';
-import { isWeaponDrop } from '../../powerups/types';
+import { isWeaponDrop, type DropId } from '../../powerups/types';
 import {
   getLevelDefinition,
   type LevelDefinition,
@@ -1025,13 +1026,29 @@ describe('hold-full upgrade choices through the shared choice flow (AH-0MVD1RIH2
 
     // Later offers carry the ownership: the owned id is offered exactly once,
     // as its level-up option (never twice, never as a base entry).
-    const second = chooseOptions(3, randomChoiceStrategy, rng, player.context());
-    const reoffers = second.filter((option) => option.id === pick.id);
+    const expectedKind = isWeaponDrop(pick.id)
+      ? 'weapon-level'
+      : 'power-up-level';
+    const candidates = buildChoiceCandidates(CHOICE_POOL, player.context());
+    const reoffers = candidates.filter((option) => option.id === pick.id);
     expect(reoffers).toHaveLength(1);
-    expect(reoffers[0].kind).toBe(
-      isWeaponDrop(pick.id) ? 'weapon-level' : 'power-up-level',
-    );
+    expect(reoffers[0].kind).toBe(expectedKind);
     expect(reoffers[0].level).toBe(2);
+    // The shared strategy draws from that same ownership-aware candidate list:
+    // the owned id, when drawn, is its level-up (never the base entry), and no
+    // owned item is offered as a base pick.
+    const second = chooseOptions(3, randomChoiceStrategy, rng, player.context());
+    const ownedIds = new Set<DropId>([
+      ...player.getWeaponLevels().map((w) => w.id as DropId),
+      ...player.getPowerUpLevels().map((p) => p.id as DropId),
+    ]);
+    for (const option of second) {
+      if (!ownedIds.has(option.id)) continue;
+      expect(['weapon-level', 'power-up-level', 'power-up-charge']).toContain(
+        option.kind,
+      );
+      if (option.id === pick.id) expect(option.kind).toBe(expectedKind);
+    }
   });
 
   it('is byte-identical per seed, including the choice sequence (AC4)', () => {

@@ -14,8 +14,9 @@ import {
   type HexAggressionMap,
   type RingAggressionRules,
 } from './aggressionInvariants';
+import { ringDefinitionsFor } from './hexRing';
 import {
-  AUTHORED_DEFINITIONS,
+  FIXTURE_SEED,
   aggressionMapOf,
   aggressionScenario,
   authoredBase,
@@ -197,14 +198,12 @@ describe('aggression scenarios', () => {
     expect(scenario.ring.hexes).toHaveLength(ringIndex * 6);
   });
 
-  it('derives ring 1 and ring 2 from the authored definitions', () => {
-    for (const ringIndex of [1, 2]) {
+  it('derives rings 1 to 4 from the seed-aware definitions source', () => {
+    for (const ringIndex of [1, 2, 3, 4]) {
       const scenario = aggressionScenario(ringIndex);
-      const authored = AUTHORED_DEFINITIONS.filter(
-        (definition) => definition.ringIndex === ringIndex,
-      );
+      const generated = ringDefinitionsFor(FIXTURE_SEED, ringIndex);
       const expected = new Map(
-        authored.map((definition) => [definition.id, definition.baseAggression]),
+        generated.map((definition) => [definition.id, definition.baseAggression]),
       );
       expect(aggressionMapOf(scenario)).toEqual(expected);
     }

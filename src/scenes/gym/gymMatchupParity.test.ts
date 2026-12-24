@@ -51,7 +51,7 @@
  * fails loudly rather than silently weakening the test:
  *
  * - `spread` is a weakness of `hex-r1-6` → **effective**;
- * - `arc` is a strength of `hex-r1-6` → **resisted** (it carries an `impactFx`
+ * - `rapid` is a strength of `hex-r1-6` → **resisted** (it carries an `impactFx`
  *   like the other two, so the neutral/state spec comparison is meaningful);
  * - `cannon` is neither → **neutral**.
  *
@@ -75,7 +75,7 @@ import {
   buildAuthoredVerdictLookup,
   resolveHexMatchup,
 } from '../../core/hangarWar/hexMatchup';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { findGeneratedRingDefinition } from '../../core/hangarWar/__fixtures__/generatedRings';
 import { BaseEnemy, type BaseEnemyConfig } from '../../entities/BaseEnemy';
 import { advanceGame, bootScene, type BootedGame } from '../../test/gameHarness';
 import type { FormationOffset } from '../../utils/formations';
@@ -97,6 +97,7 @@ import {
   GymMiniBoss,
   MINI_BOSS_GYM_HEX_ID,
   MINI_BOSS_GYM_HEX_PROFILE,
+  MINI_BOSS_GYM_HEX_SEED,
   selectGymMiniBossHexProfile,
 } from './GymMiniBoss';
 
@@ -233,8 +234,8 @@ function payloadFor(hexId: string): HangarWarPayload {
   const match = /^hex-r(\d+)-/.exec(hexId);
   const ringIndex = match ? Number(match[1]) : 1;
   return {
-    ...createDefaultPayload(4242),
-    ring: createRingState(ringIndex, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(MINI_BOSS_GYM_HEX_SEED),
+    ring: createRingState(ringIndex, [], MINI_BOSS_GYM_HEX_SEED),
   };
 }
 
@@ -387,13 +388,14 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
       const hexId = MINI_BOSS_GYM_HEX_ID;
       // The authored verdicts this case relies on, pinned loudly.
       const expected = {
-        spread: 'effective',
-        arc: 'resisted',
+        cluster: 'effective',
+        spread: 'resisted',
         cannon: 'neutral',
       } as const;
       const lookup = MINI_BOSS_GYM_HEX_PROFILE.matchup;
-      const definition = HEX_RING_DEFINITIONS.find(
-        (candidate) => candidate.id === hexId,
+      const definition = findGeneratedRingDefinition(
+        hexId,
+        MINI_BOSS_GYM_HEX_SEED,
       );
       expect(definition, `${hexId} is not authored`).toBeDefined();
       // The gym and the game read the same authored lookup for this hex.
@@ -450,14 +452,14 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
         shape: undefined,
         color: base.color,
       });
-      expect(gameShots.spread[0]).toEqual({
+      expect(gameShots.cluster[0]).toEqual({
         hits: 2,
         cue: effectsModule.MATCHUP_IMPACT_STATE_CUES.effective.cue,
         shape: MATCHUP_EFFECTIVE_IMPACT_FX.shape,
         color: MATCHUP_EFFECTIVE_IMPACT_FX.color,
       });
       // Resisted pays one hit point per two connected shots (the ledger).
-      expect(gameShots.arc).toEqual([
+      expect(gameShots.spread).toEqual([
         {
           hits: 0,
           cue: effectsModule.MATCHUP_IMPACT_STATE_CUES.resisted.cue,
@@ -481,8 +483,9 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
     'AC6 — chaff and a force-fielded enemy honour the three verdicts identically in the game and the gym',
     async () => {
       const hexId = MINI_BOSS_GYM_HEX_ID;
-      // Authored on hex-r1-6: spread effective, cannon neutral, arc resisted.
-      const weapons = ['spread', 'cannon', 'arc'] as const;
+      // Generated on hex-r1-6: cluster effective, cannon neutral, spread
+      // resisted.
+      const weapons = ['cluster', 'cannon', 'spread'] as const;
       const fieldHits = 3;
 
       interface ScenarioObservations {
@@ -544,15 +547,15 @@ describe('gym ↔ game matchup parity (AH-0MWL893J6006IFU9)', () => {
       // And the shared observations are the rule's, so the two paths cannot be
       // identically wrong: effective and neutral kill chaff on one shot, while
       // a resisted shot is shrugged off before the second one kills.
-      expect(gameObserved.spread.chaff.map((shot) => shot.hits)).toEqual([1]);
+      expect(gameObserved.cluster.chaff.map((shot) => shot.hits)).toEqual([1]);
       expect(gameObserved.cannon.chaff.map((shot) => shot.hits)).toEqual([1]);
-      expect(gameObserved.arc.chaff.map((shot) => shot.hits)).toEqual([0, 1]);
+      expect(gameObserved.spread.chaff.map((shot) => shot.hits)).toEqual([0, 1]);
 
       // The barrier costs the same charge as the hull: field + hull hit points
       // at 2/1/0.5 per connected shot.
-      expect(gameObserved.spread.shielded.length).toBe(2);
+      expect(gameObserved.cluster.shielded.length).toBe(2);
       expect(gameObserved.cannon.shielded.length).toBe(fieldHits + 1);
-      expect(gameObserved.arc.shielded.length).toBe((fieldHits + 1) * 2);
+      expect(gameObserved.spread.shielded.length).toBe((fieldHits + 1) * 2);
     },
   );
 

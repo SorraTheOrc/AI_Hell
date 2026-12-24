@@ -244,6 +244,23 @@
       }
     },
     {
+      "target": "GymLooper",
+      "playMs": 1500,
+      "captureMs": 5000,
+      "label": "Gym family \u2014 looping figure-eight flyer on the shared loop path",
+      "setup": {
+        "player": {
+          "weapons": [
+            "spread",
+            "dual"
+          ],
+          "timedWeapons": []
+        },
+        "powerUps": {},
+        "seed": 8097
+      }
+    },
+    {
       "target": "GymMinerals",
       "playMs": 1500,
       "captureMs": 5000,
@@ -410,6 +427,40 @@
         },
         "powerUps": {},
         "seed": 8091
+      }
+    },
+    {
+      "target": "GymSineWaver",
+      "playMs": 1500,
+      "captureMs": 5000,
+      "label": "Gym family \u2014 R-Type-style sine waver on the shared weave path",
+      "setup": {
+        "player": {
+          "weapons": [
+            "spread",
+            "dual"
+          ],
+          "timedWeapons": []
+        },
+        "powerUps": {},
+        "seed": 8094
+      }
+    },
+    {
+      "target": "GymSwooper",
+      "playMs": 1500,
+      "captureMs": 5000,
+      "label": "Gym family \u2014 Galaxian-style swooper on the shared swoop path",
+      "setup": {
+        "player": {
+          "weapons": [
+            "spread",
+            "dual"
+          ],
+          "timedWeapons": []
+        },
+        "powerUps": {},
+        "seed": 8093
       }
     },
     {

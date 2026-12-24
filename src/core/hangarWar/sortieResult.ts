@@ -14,8 +14,7 @@
  *
  * This module renders **only** what the game already decided. Its inputs are
  * the finished sortie's own record ({@link SortieResultRecord}) and the
- * authored hex definitions (`HEX_RING_DEFINITIONS` in
- * `src/data/hexRingDefinitions.ts`):
+ * ring definitions (the seed-generated ring, or an injected override):
  *
  * - on a victory, every reward figure is copied from the capture cycle's own
  *   `HexCaptureResult` (child of AH-0MVUXCAW0001VUM6) — `bankedDelta`,
@@ -42,7 +41,7 @@
  *
  * ## Degradation
  *
- * The builder is total. A target hex the authored table does not name draws
+ * The builder is total. A target hex the definitions do not name draws
  * the outcome (and, on a victory, the carried rewards) with no invented boss
  * intel; a malformed amount, score or definition degrades to a zero/absent
  * row instead of throwing.
@@ -50,7 +49,6 @@
  * @module src/core/hangarWar/sortieResult
  */
 
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import type { HexCaptureResult } from './captureCycle';
 import type { HexRingDefinition } from './hexRing';
 import type { SalvageAmounts } from './salvageBanking';
@@ -248,13 +246,13 @@ function defeatRows(
  * no row.
  *
  * @param record — the finished deployment's own record.
- * @param definitions — the authored hex definitions to read boss intel from;
- *   the shipped `HEX_RING_DEFINITIONS` table by default.
+ * @param definitions — the hex definitions to read boss intel from (empty by
+ *   default; callers pass the ring's generated definitions).
  * @returns the ordered rows the dialog draws.
  */
 export function buildSortieResultView(
   record: SortieResultRecord,
-  definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS,
+  definitions: readonly HexRingDefinition[] = [],
 ): SortieResultView {
   const outcome = record.won ? 'VICTORY' : 'DEFEAT';
   const outcomeLabel = record.won ? 'Victory' : 'Defeat';

@@ -22,6 +22,10 @@ import {
   type BulletView,
   type WrappingBullet,
 } from './bulletLifecycle';
+import {
+  MAX_BEHAVIOUR_PROJECTILES,
+  createBulletBehaviour,
+} from './bulletBehaviour';
 
 let game: Phaser.Game | undefined;
 
@@ -1007,6 +1011,64 @@ describe('advanceWrappingBullets — hot-loop budget guard', () => {
       observedOps(counters),
       'the per-bullet resolver path added more than its two position reads',
     ).toBe(BULLET_COUNT * FRAMES * (OPS_PER_BULLET_FRAME + 2));
+  });
+
+  // ── Behaviour path (AH-0MXCCKH9S0061NC7) ──────────────────────────
+
+  it('pins the behaviour path: only two target-relative position reads are added', () => {
+    // A mine behaviour never writes the bullet's velocity, so the only extra
+    // observable operations over the straight path are the two pre-integration
+    // target-relative position reads (`target.x - x`, `target.y - y`).
+    const { bullets, counters } = makeCountedLoad(1000);
+    for (let i = 0; i < MAX_BEHAVIOUR_PROJECTILES; i += 1) {
+      (bullets[i] as unknown as { behaviour: unknown }).behaviour =
+        createBulletBehaviour({ kind: 'mine' });
+    }
+    const target = { x: 0, y: 0 };
+
+    for (let frame = 0; frame < FRAMES; frame += 1) {
+      advanceWrappingBullets(bullets, DT, GAME_WIDTH, GAME_HEIGHT, undefined, target);
+    }
+
+    expect(counters.elapsedWrites).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.viewXWrites).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.viewYWrites).toBe(BULLET_COUNT * FRAMES);
+    expect(counters.setScaleCalls).toBe(0);
+    expect(counters.destroyCalls).toBe(0);
+    const behaviourBulletFrames = MAX_BEHAVIOUR_PROJECTILES * FRAMES;
+    const budget =
+      BULLET_COUNT * FRAMES * OPS_PER_BULLET_FRAME +
+      behaviourBulletFrames * 2;
+    expect(
+      observedOps(counters),
+      'the behaviour path added more than its two target-relative reads',
+    ).toBeLessThanOrEqual(budget);
+  });
+
+  it('keeps the behaviour path allocation-free across many frames', () => {
+    const { bullets } = makeCountedLoad(1000);
+    const views = bullets.map((bullet) => bullet.graphics);
+    for (let i = 0; i < MAX_BEHAVIOUR_PROJECTILES; i += 1) {
+      (bullets[i] as unknown as { behaviour: unknown }).behaviour =
+        createBulletBehaviour({ kind: 'mine' });
+    }
+    const behaviours = bullets
+      .slice(0, MAX_BEHAVIOUR_PROJECTILES)
+      .map((bullet) => (bullet as unknown as { behaviour: object }).behaviour);
+    const target = { x: 0, y: 0 };
+
+    for (let frame = 0; frame < FRAMES; frame += 1) {
+      expect(
+        advanceWrappingBullets(bullets, DT, GAME_WIDTH, GAME_HEIGHT, undefined, target),
+      ).toBe(bullets);
+    }
+
+    bullets.forEach((bullet, index) => {
+      expect(bullet.graphics).toBe(views[index]);
+      expect(
+        (bullet as unknown as { behaviour: object }).behaviour,
+      ).toBe(behaviours[index]);
+    });
   });
 
   it('keeps the resolver path allocation-free across many frames', () => {

@@ -14,11 +14,11 @@
         "deployments": 18,
         "captured": 9,
         "captureRate": 0.5,
-        "mineralsPerDeployment": 63.72222222222222,
+        "mineralsPerDeployment": 65,
         "coresPerDeployment": 0.5,
-        "mineralsPerCapturedDeployment": 127.44444444444444,
+        "mineralsPerCapturedDeployment": 130,
         "coresPerCapturedDeployment": 1,
-        "mineralEquivalentPerDeployment": 113.72222222222223
+        "mineralEquivalentPerDeployment": 115
       },
       "unlockPace": [
         {
@@ -43,7 +43,7 @@
             "cores": 4
           },
           "minRing": 2,
-          "mineralBoundDeployments": 6,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 8,
           "deploymentsToAfford": 8
         },
@@ -82,9 +82,9 @@
             "cores": 1
           },
           "minRing": 1,
-          "mineralBoundDeployments": 3,
+          "mineralBoundDeployments": 2,
           "coreBoundDeployments": 2,
-          "deploymentsToAfford": 3
+          "deploymentsToAfford": 2
         },
         {
           "id": "magnet",
@@ -230,6 +230,32 @@
           "deploymentsToAfford": 6
         },
         {
+          "id": "quake",
+          "name": "Quake",
+          "kind": "weapon",
+          "price": {
+            "minerals": 245,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
+          "id": "depth_charge",
+          "name": "Depth Charge",
+          "kind": "weapon",
+          "price": {
+            "minerals": 255,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 4,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 4
+        },
+        {
           "id": "rear_guard",
           "name": "Rear Guard",
           "kind": "weapon",
@@ -238,9 +264,9 @@
             "cores": 1
           },
           "minRing": 1,
-          "mineralBoundDeployments": 3,
+          "mineralBoundDeployments": 2,
           "coreBoundDeployments": 2,
-          "deploymentsToAfford": 3
+          "deploymentsToAfford": 2
         },
         {
           "id": "broadside",
@@ -303,7 +329,7 @@
             "cores": 3
           },
           "minRing": 2,
-          "mineralBoundDeployments": 5,
+          "mineralBoundDeployments": 4,
           "coreBoundDeployments": 6,
           "deploymentsToAfford": 6
         },
@@ -556,6 +582,32 @@
           "price": {
             "minerals": 250,
             "cores": 3
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "quake",
+          "name": "Quake",
+          "kind": "weapon",
+          "price": {
+            "minerals": 245,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "depth_charge",
+          "name": "Depth Charge",
+          "kind": "weapon",
+          "price": {
+            "minerals": 255,
+            "cores": 2
           },
           "minRing": 2,
           "mineralBoundDeployments": null,
@@ -680,11 +732,11 @@
         "deployments": 36,
         "captured": 18,
         "captureRate": 0.5,
-        "mineralsPerDeployment": 63.083333333333336,
+        "mineralsPerDeployment": 51.27777777777778,
         "coresPerDeployment": 0.5,
-        "mineralsPerCapturedDeployment": 126.16666666666667,
+        "mineralsPerCapturedDeployment": 102.55555555555556,
         "coresPerCapturedDeployment": 1,
-        "mineralEquivalentPerDeployment": 113.08333333333334
+        "mineralEquivalentPerDeployment": 101.27777777777777
       },
       "unlockPace": [
         {
@@ -696,7 +748,7 @@
             "cores": 3
           },
           "minRing": 1,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 6,
           "deploymentsToAfford": 6
         },
@@ -709,7 +761,7 @@
             "cores": 4
           },
           "minRing": 2,
-          "mineralBoundDeployments": 6,
+          "mineralBoundDeployments": 7,
           "coreBoundDeployments": 8,
           "deploymentsToAfford": 8
         },
@@ -735,7 +787,7 @@
             "cores": 2
           },
           "minRing": 1,
-          "mineralBoundDeployments": 2,
+          "mineralBoundDeployments": 3,
           "coreBoundDeployments": 4,
           "deploymentsToAfford": 4
         },
@@ -800,7 +852,7 @@
             "cores": 2
           },
           "minRing": 1,
-          "mineralBoundDeployments": 2,
+          "mineralBoundDeployments": 3,
           "coreBoundDeployments": 4,
           "deploymentsToAfford": 4
         },
@@ -813,9 +865,9 @@
             "cores": 1
           },
           "minRing": 1,
-          "mineralBoundDeployments": 2,
+          "mineralBoundDeployments": 3,
           "coreBoundDeployments": 2,
-          "deploymentsToAfford": 2
+          "deploymentsToAfford": 3
         },
         {
           "id": "ricochet",
@@ -839,9 +891,9 @@
             "cores": 1
           },
           "minRing": 1,
-          "mineralBoundDeployments": 3,
+          "mineralBoundDeployments": 4,
           "coreBoundDeployments": 2,
-          "deploymentsToAfford": 3
+          "deploymentsToAfford": 4
         },
         {
           "id": "options",
@@ -865,9 +917,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
+          "deploymentsToAfford": 5
         },
         {
           "id": "mortar",
@@ -878,9 +930,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
+          "deploymentsToAfford": 5
         },
         {
           "id": "arc",
@@ -891,9 +943,35 @@
             "cores": 3
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 6,
           "deploymentsToAfford": 6
+        },
+        {
+          "id": "quake",
+          "name": "Quake",
+          "kind": "weapon",
+          "price": {
+            "minerals": 245,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 5
+        },
+        {
+          "id": "depth_charge",
+          "name": "Depth Charge",
+          "kind": "weapon",
+          "price": {
+            "minerals": 255,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": 5,
+          "coreBoundDeployments": 4,
+          "deploymentsToAfford": 5
         },
         {
           "id": "rear_guard",
@@ -917,9 +995,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
+          "deploymentsToAfford": 5
         },
         {
           "id": "railgun",
@@ -930,9 +1008,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
+          "deploymentsToAfford": 5
         },
         {
           "id": "shard_swarm",
@@ -969,7 +1047,7 @@
             "cores": 3
           },
           "minRing": 2,
-          "mineralBoundDeployments": 5,
+          "mineralBoundDeployments": 6,
           "coreBoundDeployments": 6,
           "deploymentsToAfford": 6
         },
@@ -982,9 +1060,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
+          "deploymentsToAfford": 5
         },
         {
           "id": "fan_escort",
@@ -1229,6 +1307,32 @@
           "deploymentsToAfford": null
         },
         {
+          "id": "quake",
+          "name": "Quake",
+          "kind": "weapon",
+          "price": {
+            "minerals": 245,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
+          "id": "depth_charge",
+          "name": "Depth Charge",
+          "kind": "weapon",
+          "price": {
+            "minerals": 255,
+            "cores": 2
+          },
+          "minRing": 2,
+          "mineralBoundDeployments": null,
+          "coreBoundDeployments": null,
+          "deploymentsToAfford": null
+        },
+        {
           "id": "rear_guard",
           "name": "Rear Guard",
           "kind": "weapon",
@@ -1340,24 +1444,24 @@
       "ringIndex": 1,
       "strategy": "grind",
       "seed": 1,
-      "hexId": "hex-r1-1",
+      "hexId": "hex-r1-4",
       "aggression": 1,
       "level": 2,
-      "seconds": 54.666666666666664,
+      "seconds": 58.31666666666666,
       "captured": true,
-      "minerals": 71,
+      "minerals": 88,
       "hits": 0
     },
     {
       "ringIndex": 2,
       "strategy": "grind",
       "seed": 1,
-      "hexId": "hex-r2-1",
-      "aggression": 2,
-      "level": 3,
-      "seconds": 78.15,
+      "hexId": "hex-r2-4",
+      "aggression": 1,
+      "level": 2,
+      "seconds": 55.15,
       "captured": true,
-      "minerals": 124,
+      "minerals": 73,
       "hits": 0
     }
   ]

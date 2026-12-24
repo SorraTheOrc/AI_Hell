@@ -121,6 +121,41 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toContain('57.57');
   });
 
+  it('documents the weapon-aware engagement distance (AH-0MXLUFS5T001G8DJ)', () => {
+    // The engage standoff is derived from the active weapon loadout: the
+    // coverage-count rule, its per-weapon-reach snapshot seam, the clamp and
+    // the toggle must stay documented in section 9.22 (AH-0MXLUFUAU0085UMF).
+    expect(doc).toContain('### 9.22 Weapon-aware engagement distance');
+    expect(doc).toContain('weaponAwareEngagementEnabled');
+    expect(doc).toContain('weaponReaches');
+    expect(doc).toContain('getWeaponReaches');
+    expect(doc).toContain('src/ai/framework/competent/behaviours.ts');
+    expect(doc).toContain('AH-0MXLUFS5T001G8DJ');
+    expect(doc).toMatch(/coverage/i);
+    expect(doc).toMatch(/clamped/i);
+    expect(doc).toMatch(/single-weapon loadout/i);
+  });
+
+  it('documents the on-route diversion bonus (AH-0MXLSW8A6009B3KE)', () => {
+    // A pickup on the ship→engaged-enemy route earns a diversion not capped by
+    // opportunisticRange: the route reference, the alignment corridor, the
+    // kill switch and the measured figure must stay documented in §9.1/§9.20.
+    expect(doc).toContain('AH-0MXLSW8A6009B3KE');
+    expect(doc).toContain('engagedEnemyTarget');
+    expect(doc).toContain('onRouteAlignmentFactor');
+    expect(doc).toContain('onRouteDiversionWeight');
+    expect(doc).toContain('onRouteCorridorWidth');
+    expect(doc).toContain('onRouteBeyondEnemyWindow');
+    expect(doc).toMatch(/on-route/i);
+    // Review follow-up: the slow reverse retreat into minerals behind the ship
+    // and its tunables are documented alongside the hold-station posture.
+    expect(doc).toContain('reverseIntoMineralsTarget');
+    expect(doc).toContain('reverseIntoMineralsRange');
+    expect(doc).toContain('reverseIntoMineralsCorridorWidth');
+    expect(doc).toContain('reverseIntoMineralsRangeMargin');
+    expect(doc).toContain('reverseIntoMineralsSpeed');
+  });
+
   it('documents the activity model and its regression guard (AH-0MX8U1V56001IOD6)', () => {
     // The competent bot's activity model (the three activities, idle
     // definition, hold-station exclusion and lifecycle posture) and the guard

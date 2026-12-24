@@ -45,8 +45,9 @@
  * 4. **Diagnostics are flat strings** (house style — `ValidationResult` in
  *    `src/core/csv.ts`) that name the weapon id, the column and the offending
  *    value, e.g. `spread: bulletShape: Invalid bulletShape: "triangle"`.
- * 5. **Required columns** are `id`, `name`, `description`, `subdivisions`,
- *    `bulletColor`, `bulletShape`, `bulletSize` and `bulletLifetime`; every
+ * 5. **Required columns** are `id`, `name`, `description`, `category`,
+ *    `subdivisions`, `bulletColor`, `bulletShape`, `bulletSize` and
+ *    `bulletLifetime`; every
  *    other column is optional and blank-means-absent. A descriptor group
  *    (`orbitPods`/`orbitRadius`, `aoe*`, `hitscan*`, `muzzle*`, `impact*`) is
  *    all-or-nothing: its opening column present makes the rest of the group
@@ -54,7 +55,13 @@
  *    half-built descriptor.
  */
 
-import type { AoETrigger, BulletShape, WeaponDefinition, WeaponId } from '../utils/weapons';
+import type {
+  AoETrigger,
+  BulletShape,
+  WeaponCategory,
+  WeaponDefinition,
+  WeaponId,
+} from '../utils/weapons';
 import type { ValidationResult } from '../core/csv';
 import * as csvCodec from '../core/csv';
 
@@ -71,6 +78,7 @@ export interface WeaponRow {
   id: string;
   name: string;
   description: string;
+  category: WeaponCategory;
   subdivisions: number;
   bulletColor: number;
   bulletShape: BulletShape;
@@ -168,6 +176,7 @@ export const CONTRACT_WEAPON_COLUMNS: readonly (keyof WeaponRow)[] = [
   'id',
   'name',
   'description',
+  'category',
   'subdivisions',
   'bulletColor',
   'bulletShape',

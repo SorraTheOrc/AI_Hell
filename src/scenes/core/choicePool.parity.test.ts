@@ -13,6 +13,8 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { bootScene, type BootedGame } from '../../test/gameHarness';
 import type { EffectsRegistry } from '../../powerups/effects';
@@ -194,4 +196,33 @@ describe('hold-full pool — deliberate Extra Life exclusion (AH-0MW3MLSTW007U8B
       expect(CHOICE_POOL).not.toContain('extra_life');
     },
   );
+});
+
+// ── 75 % category guarantee — one shared implementation ─────────────
+//
+// The one-from-each-category rule belongs to the shared hold-full choice
+// policy (`src/powerups/categoryDraw.ts`, consumed by `choice.ts`). PlayScene
+// and every gym consume that policy rather than copying it, so no launcher can
+// diverge from the game (gym↔game parity, AH-0MUGZDTFX004RBD1).
+describe('hold-full category guarantee — shared-code parity (AH-0MXF0K6XG008WR7Z)', () => {
+  it('lives once in the shared powerups module and is consumed by PlayScene and every gym', () => {
+    const read = (path: string) =>
+      readFileSync(resolve(process.cwd(), path), 'utf8');
+    const choice = read('src/powerups/choice.ts');
+    expect(choice).toMatch(/from '\.\/categoryDraw'/);
+
+    const launchers = [
+      'src/scenes/PlayScene.ts',
+      'src/scenes/gym/core/GymFormationScene.ts',
+      'src/scenes/gym/GymLevel.ts',
+      'src/scenes/gym/GymWeaponLeveling.ts',
+      'src/scenes/gym/GymPowerUpLeveling.ts',
+    ];
+    for (const file of launchers) {
+      const source = read(file);
+      expect(source, file).not.toContain('categoryDraw');
+      expect(source, file).not.toContain('CATEGORY_GUARANTEE');
+      expect(source, file).toMatch(/from ['"].*powerups\/choice['"]/);
+    }
+  });
 });

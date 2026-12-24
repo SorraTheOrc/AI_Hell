@@ -73,10 +73,20 @@ function hexState(payload: HangarWarPayload, hexId: string): VarietyHexState {
   return hex as VarietyHexState;
 }
 
-/** The authored sample's fortress, cache and an ordinary hex. */
-const FORTRESS_HEX_ID = 'hex-r3-3';
-const CACHE_HEX_ID = 'hex-r3-4';
-const ORDINARY_HEX_ID = 'hex-r3-2';
+/** The generated sample's fortress, cache and an ordinary hex. */
+const FORTRESS_HEX_ID = VARIETY_RING_DEFINITIONS.find(
+  (definition) => definition.landmark === 'fortress',
+)!.id;
+const CACHE_HEX_ID = VARIETY_RING_DEFINITIONS.find(
+  (definition) => definition.landmark === 'cache',
+)!.id;
+const ORDINARY_HEX_ID = VARIETY_RING_DEFINITIONS.find(
+  (definition) =>
+    definition.landmark === undefined &&
+    definition.contract === undefined &&
+    definition.isSpecialMission !== true &&
+    definition.weaponHex !== true,
+)!.id;
 
 describe('hex variety landmarks — fortress (AC4, Q3 = a)', () => {
   it('does not hold a fortress hex after one capture pass', () => {

@@ -14,9 +14,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { HANGAR_CATALOGUE, STARTER_HULL_ID } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import { createDefaultPayload } from './hangarWarStore';
-import { createRingState, type HexRingDefinition } from './hexRing';
+import {
+  createRingState,
+  ringDefinitionsFor,
+  type HexRingDefinition,
+} from './hexRing';
 import { frontierClockFor, runFrontierTick } from './hexDefence';
 import type { HangarWarPayload } from './types';
 import {
@@ -27,14 +31,14 @@ import {
   specialMissionRingView,
 } from './specialMission';
 
-/** The authored ring-2 special-mission hex (`the-void-marshall`, `hull-3`). */
-const RING_TWO_SPECIAL_HEX = HEX_RING_DEFINITIONS.find(
-  (definition) => definition.id === 'hex-r2-3',
+/** The generated ring-2 special-mission hex (grants `hull-3`). */
+const RING_TWO_SPECIAL_HEX = GENERATED_RING_DEFINITIONS.find(
+  (definition) => definition.ringIndex === 2 && definition.isSpecialMission === true,
 );
 
-/** The authored ring-1 special-mission hex (`the-hollow-judge`, `hull-4`). */
-const RING_ONE_SPECIAL_HEX = HEX_RING_DEFINITIONS.find(
-  (definition) => definition.id === 'hex-r1-5',
+/** The generated ring-1 special-mission hex (grants `hull-4`). */
+const RING_ONE_SPECIAL_HEX = GENERATED_RING_DEFINITIONS.find(
+  (definition) => definition.ringIndex === 1 && definition.isSpecialMission === true,
 );
 
 /** A hand-built ordinary hex definition (never authored as special). */
@@ -84,11 +88,10 @@ describe('special-mission reward resolution (AH-0MWF0CX0H004OJ2Y)', () => {
     const reward = specialMissionRewardFor(RING_ONE_SPECIAL_HEX);
 
     expect(reward).not.toBeNull();
-    expect(reward?.hexId).toBe('hex-r1-5');
-    expect(reward?.boss).toBe('the-hollow-judge');
+    expect(reward?.hexId).toBe(RING_ONE_SPECIAL_HEX?.id);
+    expect(reward?.boss).toBe(RING_ONE_SPECIAL_HEX?.boss);
     // One derivation: the offer's reward is the capture's reward.
     expect(reward?.hullId).toBe(RING_ONE_SPECIAL_HEX?.grants);
-    expect(reward?.hullId).toBe('hull-4');
     expect(reward?.hull.kind).toBe('hull');
     expect(reward?.hull.name).toBe('Vanguard Hull');
     expect(reward?.startingLives).toBe(4);
@@ -176,7 +179,7 @@ describe('special-mission rotation (AH-0MWF0CVNH005CG9T)', () => {
   function war(seed: number): HangarWarPayload {
     return {
       ...createDefaultPayload(seed),
-      ring: createRingState(1, HEX_RING_DEFINITIONS),
+      ring: createRingState(1, GENERATED_RING_DEFINITIONS),
     };
   }
 
@@ -188,7 +191,7 @@ describe('special-mission rotation (AH-0MWF0CVNH005CG9T)', () => {
    * data-agnostic, and adding a second special hex later must not need code.
    */
   function twoSpecialHexes(): HexRingDefinition[] {
-    return HEX_RING_DEFINITIONS.filter(
+    return GENERATED_RING_DEFINITIONS.filter(
       (definition) => definition.ringIndex === 1,
     ).map((definition, index) =>
       index === 0
@@ -219,14 +222,14 @@ describe('special-mission rotation (AH-0MWF0CVNH005CG9T)', () => {
   it('composes the stored ring into the view the rotation reads', () => {
     const payload = war(7);
     payload.ring.hexes[0].held = true;
-    const ring = specialMissionRingView(payload);
+    const ring = specialMissionRingView(payload, GENERATED_RING_DEFINITIONS);
 
     expect(ring).toHaveLength(payload.ring.hexes.length);
     // Authored kind comes from the definitions, ownership from the payload:
-    // ring 1 authors exactly one special mission (`hex-r1-5`).
+    // ring 1 authors exactly one special mission.
     expect(ring[0].held).toBe(true);
     expect(ring.filter((hex) => hex.isSpecialMission).map((hex) => hex.id)).toEqual([
-      'hex-r1-5',
+      RING_ONE_SPECIAL_HEX!.id,
     ]);
     // The composed view carries the authored definition it was built from.
     expect(ring[0].definition.id).toBe(payload.ring.hexes[0].id);
@@ -236,18 +239,18 @@ describe('special-mission rotation (AH-0MWF0CVNH005CG9T)', () => {
     // The shipped rings author one special mission, on ring 2.
     const payload: HangarWarPayload = {
       ...createDefaultPayload(11),
-      ring: createRingState(2, HEX_RING_DEFINITIONS),
+      ring: createRingState(2, GENERATED_RING_DEFINITIONS),
     };
 
-    const offer = specialMissionOfferFor(payload);
+    const offer = specialMissionOfferFor(payload, GENERATED_RING_DEFINITIONS);
 
     expect(offer).not.toBeNull();
     expect(offer?.sortie).toBe(0);
-    expect(offer?.hexId).toBe('hex-r2-3');
+    expect(offer?.hexId).toBe(RING_TWO_SPECIAL_HEX!.id);
     // One derivation: the offer's reward is the capture's reward.
     expect(offer?.reward).toEqual(
       specialMissionRewardFor(
-        HEX_RING_DEFINITIONS.find((definition) => definition.id === offer?.hexId),
+        GENERATED_RING_DEFINITIONS.find((definition) => definition.id === offer?.hexId),
       ),
     );
   });
@@ -299,42 +302,42 @@ describe('special-mission rotation (AH-0MWF0CVNH005CG9T)', () => {
   it('advances with the between-sortie tick and offers nothing once all are held', () => {
     const payload: HangarWarPayload = {
       ...createDefaultPayload(3),
-      ring: createRingState(2, HEX_RING_DEFINITIONS),
+      ring: createRingState(2, GENERATED_RING_DEFINITIONS),
     };
-    const before = specialMissionOfferFor(payload);
+    const before = specialMissionOfferFor(payload, GENERATED_RING_DEFINITIONS);
 
     const tick = runFrontierTick(payload, { clock: frontierClockFor(payload) });
-    const after = specialMissionOfferFor(tick.payload);
+    const after = specialMissionOfferFor(tick.payload, GENERATED_RING_DEFINITIONS);
 
     expect(after?.sortie).toBe(before!.sortie + 1);
-    expect(after?.hexId).toBe('hex-r2-3');
+    expect(after?.hexId).toBe(RING_TWO_SPECIAL_HEX!.id);
 
     // Every special hex captured → nothing is offered (never an ordinary hex).
-    const held = { ...payload, ring: createRingState(2, HEX_RING_DEFINITIONS) };
+    const held = { ...payload, ring: createRingState(2, GENERATED_RING_DEFINITIONS) };
     for (const hex of held.ring.hexes) {
-      if (hex.id === 'hex-r2-3') hex.held = true;
+      if (hex.id === RING_TWO_SPECIAL_HEX!.id) hex.held = true;
     }
-    expect(specialMissionOfferFor(held)).toBeNull();
+    expect(specialMissionOfferFor(held, GENERATED_RING_DEFINITIONS)).toBeNull();
   });
 
   it('offers each ring its own authored special mission during its phase', () => {
     // `resolveSpecialOffer` draws over the payload's ring only, so the ring-1
     // special can never leak into the ring-2 phase (or vice versa).
-    const ringOneOffer = specialMissionOfferFor(war(5));
-    expect(ringOneOffer?.hexId).toBe('hex-r1-5');
-    expect(ringOneOffer?.reward.hullId).toBe('hull-4');
+    const ringOneOffer = specialMissionOfferFor(war(5), GENERATED_RING_DEFINITIONS);
+    expect(ringOneOffer?.hexId).toBe(RING_ONE_SPECIAL_HEX!.id);
+    expect(ringOneOffer?.reward.hullId).toBe(RING_ONE_SPECIAL_HEX!.grants);
 
     const ringTwoPayload: HangarWarPayload = {
       ...createDefaultPayload(5),
-      ring: createRingState(2, HEX_RING_DEFINITIONS),
+      ring: createRingState(2, GENERATED_RING_DEFINITIONS),
     };
-    const ringTwoOffer = specialMissionOfferFor(ringTwoPayload);
-    expect(ringTwoOffer?.hexId).toBe('hex-r2-3');
-    expect(ringTwoOffer?.reward.hullId).toBe('hull-3');
+    const ringTwoOffer = specialMissionOfferFor(ringTwoPayload, GENERATED_RING_DEFINITIONS);
+    expect(ringTwoOffer?.hexId).toBe(RING_TWO_SPECIAL_HEX!.id);
+    expect(ringTwoOffer?.reward.hullId).toBe(RING_TWO_SPECIAL_HEX!.grants);
   });
 
   it('offers nothing on a ring whose authored data has no special mission', () => {
-    const definitions = HEX_RING_DEFINITIONS.filter(
+    const definitions = GENERATED_RING_DEFINITIONS.filter(
       (definition) => definition.ringIndex === 1,
     ).map((definition) => ({ ...definition, isSpecialMission: false }));
     const payload: HangarWarPayload = {
@@ -343,5 +346,55 @@ describe('special-mission rotation (AH-0MWF0CVNH005CG9T)', () => {
     };
 
     expect(specialMissionOfferFor(payload, definitions)).toBeNull();
+  });
+});
+
+
+describe('special-mission rotation — seed-aware definitions source (AH-0MWLE74ZV002QDS5)', () => {
+  const SEEDS = [1, 7, 42, 1234] as const;
+  const RINGS = [1, 2, 3] as const;
+
+  it('the view and offer agree with the generated ring for several seeds and rings, including ring 3', () => {
+    for (const seed of SEEDS) {
+      for (const ring of RINGS) {
+        const definitions = ringDefinitionsFor(seed, ring);
+        const payload: HangarWarPayload = {
+          ...createDefaultPayload(seed),
+          ring: createRingState(ring, definitions),
+        };
+        const view = specialMissionRingView(payload);
+        expect(view.map((hex) => hex.id)).toEqual(
+          definitions.map((definition) => definition.id),
+        );
+        const specialIds = definitions
+          .filter((definition) => definition.isSpecialMission === true)
+          .map((definition) => definition.id);
+        expect(specialIds).toHaveLength(1);
+        expect(
+          view.filter((hex) => hex.isSpecialMission).map((hex) => hex.id),
+        ).toEqual(specialIds);
+
+        const offer = specialMissionOfferFor(payload);
+        expect(offer).not.toBeNull();
+        expect(specialIds).toContain(offer?.hexId);
+        expect(offer?.reward).toEqual(
+          specialMissionRewardFor(
+            definitions.find((definition) => definition.id === offer?.hexId),
+          ),
+        );
+        // An injected option still wins and resolves identically.
+        expect(specialMissionOfferFor(payload, definitions)).toEqual(offer);
+      }
+    }
+  });
+
+  it('definitions for a different ring cannot leak into the view', () => {
+    const payload: HangarWarPayload = {
+      ...createDefaultPayload(5),
+      ring: createRingState(2, ringDefinitionsFor(5, 2)),
+    };
+    expect(
+      specialMissionRingView(payload, ringDefinitionsFor(5, 1)),
+    ).toEqual([]);
   });
 });

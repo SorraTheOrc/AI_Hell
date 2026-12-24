@@ -257,6 +257,9 @@ node scripts/bot-churn.mjs --seeds 3 --pre-change --out eval-output/churn-baseli
 
 # fail when an AC6 counter regressed in the candidate arm
 node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.json
+
+# fly a named bot-tuning preset's human block instead of the compiled defaults
+node scripts/bot-churn.mjs --human-preset Default --out eval-output/churn-shipped
 ```
 
 The default window is the batch campaign's (`campaign: true`, 18 000 ticks, 60
@@ -268,6 +271,7 @@ run writes `churn-report.json`; the table prints:
 | Collection | `powerUps`, `enemiesDestroyed`, `avoidableHits`, `minerals` (gross collected), `mineralsPerMinute` |
 | Purposefulness | `goalSwitchRate`, `meanHoldSeconds` (and the raw `goalSwitches`) |
 | Turn churn | `turnDutyCycle`, `turnFlips`, `turnReversals`, `forwardToggles`, `reversePresses` |
+| Turn press shape | `turnPresses`, `turnPressMeanSeconds`, `turnPressMinSeconds`, `turnShortPresses` (presses under `SHORT_TURN_PRESS_MS = 100` ms) |
 
 The counters are the pure folds in `src/ai/eval/purposefulness.ts` and
 `src/ai/eval/turnChurn.ts`; `minerals`/`mineralsPerMinute` use the balance
@@ -279,9 +283,16 @@ telemetry byte-identical, so the same seed produces the same run.
 or step) and then checks every counter: the purposefulness metrics strictly
 (a shorter committed hold or a higher switch rate fails) and the turn-churn
 counters with a 5 % relative rise allowance for campaign noise
-(`CHURN_TURN_COUNTER_TOLERANCE`). The measured before/after table for the
-opportunistic-collection change is recorded in
-[BOT_FRAMEWORK §9.1](./BOT_FRAMEWORK.md#measured-campaign-effect-ah-0mwxmi93200916z7-ac1ac5ac6).
+(`CHURN_TURN_COUNTER_TOLERANCE`). The press-shape counters (AH-0MXLSTZFM0086W20)
+are folded by the same `summariseTurnChurn` and pinned against the recorded
+pre-change baseline (`PRE_CHANGE_PRESS_BASELINE`). The measured before/after
+table for the opportunistic-collection change is recorded in
+[BOT_FRAMEWORK §9.1](./BOT_FRAMEWORK.md#measured-campaign-effect-ah-0mwxmi93200916z7-ac1ac5ac6);
+the turn-press cadence table is in
+[BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
+
+Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
+— arms, report/compare contract, exit codes and extension points.
 
 ## Same-seed human comparison
 
@@ -407,8 +418,8 @@ committed artifact
 [`docs/dev/one-level-income-baseline.json`](./dev/one-level-income-baseline.json)
 carries the measured income and unlock pace for both rings and lines (seeds
 1–3) plus two **divergence probes** — one sortie per ring on seed 1, the ring
-opener — that `ringTiming.test.ts` re-derives from the authored ring data and
-re-measures, so a changed arena, bot or mineral model cannot leave a stale
+opener — that `ringTiming.test.ts` re-derives from the generated ring
+definitions and re-measures, so a changed arena, bot or mineral model cannot leave a stale
 committed measurement. GDD §8.2 *Measured per-deployment income* quotes the
 figures and records the ruling.
 
@@ -433,7 +444,7 @@ truncation and `difficulty-curves.csv`. Nothing in the measurement is invented.
 A deployment does not start from the campaign's bare state: the hangar resolves
 a **loadout** first (`src/scenes/hangarWar/hangarDeployment.ts`). The harness
 models it (AH-0MW9QA2YC009PSF5) from the shipped data — `HANGAR_CATALOGUE`,
-`resolveHexGrant` and `src/data/hexRingDefinitions.ts` — never from a hardcoded
+`resolveHexGrant` and the seed-generated ring definitions — never from a hardcoded
 item list:
 
 - **Entering ring 1** — hull `hull-1` and a **randomly drawn ring-1 starter
@@ -447,37 +458,37 @@ item list:
   onwards, so later deployments of the same ring launch with it. A **lost**
   deployment grants nothing — the retry replays the same hex with the same
   loadout.
-- **Entering ring 2** — ring 1's six grants: the `ricochet`, `rapid` and
-  `wave_laser` weapons, the `hull-2` hull, `hardened_plating` and the
-  grant-only `hull-4` special-mission hull (which replaced the `core-bank`
-  grant no authored hex carries any more).
+- **Entering ring 2** — ring 1's six generated grants, resolved through
+  `resolveHexGrant` (hulls, weapons and modifiers alike; the seed's generator
+  decides the ids, so the harness folds the expectation instead of pinning a
+  literal list). No authored ring table or CSV seed supplies them.
 - **Equip convention (deterministic)** — every owned weapon is equipped,
   trimmed by the shared six-slot cap (`capDropIdsToSlotPool`); the strongest
-  owned hull is active (entering ring 2 that is `hull-2`: 4 lives, 0.85 speed;
-  once ring 2's `hex-r2-3` is captured it is `hull-3`: 5 lives, 0.8 speed,
-  AH-0MWF0CUS3009M5SY, scaled through the shared `scaleShipConfigForHull` helper
-  a shipped deployment uses); every owned `extra-lives` modifier applies,
-  capped at the run's 5 lives. **Every authored hex grant now resolves to a
-  catalogue entry**: the catalogue derives one weapon entry per
-  `src/data/weapons.csv` row bar the documented `cannon` exclusion, and its
-  build-time guards fail closed on an authored weapon grant with no entry, so a
-  granted weapon is owned **and** deployable — ring 2's `arc`, `broadside`,
-  `dual`, `nova` and `rapid` grants included. Ring 2's three
-  `armour-plating`, `systems-upgrade` and `firepower-up` grants are named,
-  grant-only catalogue modifiers whose single `hull-upgrade` effect adds a level
-  to a hull stat bucket, read from ownership and folded into the one
-  player-strength rating (so capturing one raises the fleet's rating by that
-  bucket's weight — 3 for armour, 2 for firepower, 2 for systems, +7 for all
-  three, which ring 2's aggression-band capacity absorbs without retuning); the
-  effect-free allowlist is now empty. The
+  owned hull is active (a captured or granted hull such as `hull-3`: 5 lives,
+  0.8 speed, AH-0MWF0CUS3009M5SY, scaled through the shared
+  `scaleShipConfigForHull` helper a shipped deployment uses); every owned
+  `extra-lives` modifier applies, capped at the run's 5 lives. **Every
+  generated hex grant resolves to a catalogue entry**: the catalogue derives one weapon entry per
+  `src/data/weapons.csv` row bar the documented `cannon`
+  exclusion, and its build-time guards fail closed on a weapon grant with no
+  entry, so a granted weapon is owned **and** deployable wherever the
+  generator places it — the five shipped hex-granted weapons (`rapid`, `arc`,
+  `broadside`, `dual` and `nova`) included, and the grant-only `hull-4`
+  special-mission hull resolves through the same `resolveHexGrant` path. The
+  grant-only hull-training modifiers
+  (`armour-plating`, `systems-upgrade` and `firepower-up`) are named catalogue
+  entries whose single `hull-upgrade` effect adds a level to a hull stat
+  bucket, read from ownership and folded into the one player-strength rating
+  (so capturing one raises the fleet's rating by that bucket's weight — 3 for
+  armour, 2 for firepower, 2 for systems, +7 for all three). The
   `resolveHexGrant` "catalogue does not itemise" fallback remains only as
-  defence-in-depth for a hypothetical future uncatalogued grant (a `hull-9`) — it is no longer a path a
-  weapon grant can take.
+  defence-in-depth for a hypothetical future uncatalogued grant (a `hull-9`) —
+  it is no longer a path a weapon grant can take.
 
 The loadout changes the run's **starting** state only: the aggression model, the
 deployment window and every retry/exposure allowance below are unchanged, and
 the model is an explicit input (`RingTimingOptions.ownership`), so a caller can
-state a different earned state without editing authored data. The seam it feeds
+state a different earned state without editing ring data. The seam it feeds
 (`ArenaConfig.startingLoadout`) is inert by default and defensive when
 malformed: an omitted loadout reproduces the shipped bare-cannon run
 byte-identically, and an invalid life count or speed multiplier falls back to
@@ -513,7 +524,7 @@ are exposed and the ring is not secured.
 > `truncateCampaignForDeployment` (`DEPLOYMENT_WAVE_COUNT = 5`), measured at the
 > wave-5 composition clear; the mini-boss encounter's own duration is not
 > simulated (documented fidelity gap). The grind verdicts are re-rated against
-> the re-authored per-hex budget: both rings read `within-tolerance`, each
+> the producer-set per-hex budget: both rings read `within-tolerance`, each
 > re-ruled by the linked rebalancing items AH-0MWFDQ9EY004NO4X (ring 1) and
 > AH-0MWFDQCFV007BZE5 (ring 2). The arena also models the shipped game's
 > kill-drop mineral economy (AH-0MWT5CRJ600382MS), which pays salvage for every
@@ -527,22 +538,22 @@ Committed evidence:
 
 | Ring | Line | Per-deployment (mean) | Total (mean, min–max) | Losses | Expected losses | Budget |
 |---|---|---|---|---|---|---|
-| 1 (6 hexes) | grind | 12.57 min | **25.9 min** (24.0–27.3) | 3.0 | 3.0 | 30–90 min · **within-tolerance** (AH-0MWFDQ9EY004NO4X) |
-| 1 (6 hexes) | rush | 0.21 min | **10.2 min** (9.4–10.9) | 1.0 | 4.5 | not applicable (ring not secured) |
-| 2 (12 hexes) | grind | 26.25 min | **55.6 min** (54.2–57.1) | 6.0 | 6.0 | 60–180 min · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
-| 2 (12 hexes) | rush | 0.43 min | **21.6 min** (19.8–24.9) | 1.0 | 8.7 | not applicable (ring not secured) |
+| 1 (6 hexes) | grind | 14.97 min | **33.1 min** (23.8–46.9) | 3.7 | 3.7 | 30–90 min · **in-window** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | rush | 0.21 min | **11.8 min** (11.0–12.7) | 1.0 | 4.5 | not applicable (ring not secured) |
+| 2 (12 hexes) | grind | 26.15 min | **60.2 min** (51.8–74.5) | 7.0 | 7.0 | 60–180 min · **in-window** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | rush | 1.29 min | **35.3 min** (24.3–47.1) | 1.0 | 8.7 | not applicable (ring not secured) |
 
 The **Per-deployment (mean)** column is the artifact's
 `summary.deploymentMinutes.mean` for that ring and line — the measured arena
 time of a single one-level deployment, which is what the retry term replays and
 what the grind totals are built from. It is deliberately **not** the ring total
-(that is the next column): ring 2 grind is 26.25 min of measured deployments
-plus 24 min of modelled between-sortie visits plus 5.37 min of modelled retries
-(six losses replaying their own measured length) plus 0.0 min of re-capture,
-which sums to the 55.6 min total. The retries term is the seed-set aggregate,
-not seed 1's sample: its **5.37 min mean is ≈9.7 % of the 55.6 min mean total**,
+(that is the next column): ring 2 grind is 26.15 min of measured deployments
+plus 24 min of modelled between-sortie visits plus 10.06 min of modelled retries
+(seven losses replaying their own measured length) plus 0.0 min of re-capture,
+which sums to the 60.2 min total. The retries term is the seed-set aggregate,
+not seed 1's sample: its **10.06 min mean is ≈16.7 % of the 60.2 min mean total**,
 and the operator-facing text report prints it as
-`retries 5.4 min (min 4.8, max 5.9)`. The report renders the
+`retries 10.1 min (min 4.7, max 17.1)`. The report renders the
 `between sorties`, `retries` and `exposed re-capture` lines from the same
 summary aggregates — the seed-set mean with its min–max — so the printed text
 and the JSON artifact always describe the same population, never seed 1's
@@ -555,27 +566,31 @@ honours each wave's `shootEnabled` gate (AH-0MWFDQ9EY004NO4X), so the levels
 1–3 opening is the no-fire sortie it is in the game: the weaker hexes are
 captured and the firing tail is lost. Since the arena began modelling the
 shipped game's kill-drop mineral economy (AH-0MWT5CRJ600382MS), every wreck pays
-salvage, so the firing tail shortens: ring 1 grind measures **25.9 min** and
-sits **within-tolerance** of the derived 30–90 window (4.1 min under the window
-floor, above the 24-minute tolerance floor), while ring 2 grind **55.6 min**
-sits **within-tolerance** of the derived 60–180 window (4.4 min under the
-window floor, inside its 12-minute tolerance). The pair was re-measured to
-25.9/55.6 min when the opportunistic-collection change moved the competent
-bot's default decisions (AH-0MWXMI93200916Z7).
+salvage, so the firing tail shortens: ring 1 grind measures **33.1 min** and
+sits **in-window** of the derived 30–90 window (3.1 min above the 30-minute
+window floor), while ring 2 grind **60.2 min** sits **in-window** of the
+derived 60–180 window (0.2 min above the window floor). The pair was
+re-measured to 33.1/60.2 min when the review follow-up retuned the competent
+bot's mineral eagerness after the on-route diversion bonus changed its pickup
+routing (AH-0MXLSW8A6009B3KE), after 26.8/57.9 min when the 75 %
+one-per-category hold-full choice guarantee landed (F6, AH-0MXF0K6XG008WR7Z),
+following the area weapons Quake and Depth Charge joining the drop pool and
+the opportunistic-collection change that had moved the competent bot's default
+decisions (AH-0MWXMI93200916Z7).
 The budget assertion states a **10 %
 tolerance** of each window's width (±6 min for ring 1, ±12 min for ring 2).
 Each verdict is re-computed by the harness and re-ruled by its own linked
 rebalancing item — **AH-0MWFDQ9EY004NO4X** (ring 1) and
 **AH-0MWFDQCFV007BZE5** (ring 2) — never re-worded.
-- **The playstyle trade is real.** The rush line is **faster** (10.2 vs 25.9 min
-for ring 1; 21.6 vs 55.6 min for ring 2) but **riskier** — it leaves five (ring
+- **The playstyle trade is real.** The rush line is **faster** (11.8 vs 33.1 min
+for ring 1; 35.3 vs 60.2 min for ring 2) but **riskier** — it leaves five (ring
 1) / eleven (ring 2) hexes exposed (≈3.5 / 7.7 expected retakes), forfeits the
 salvage of its failed attempts and does not secure the ring, while the grind
 secures it. Neither line dominates.
 - **The retry allowance prices only the lost attempts.** A captured sortie is
 not retried, so a ring's total is its measured deployment time plus the
-between-sortie visits plus the replay of the *lost* half (three of six on ring
-1, six of twelve on ring 2). The rush line adds the exposed-hex re-capture bill
+between-sortie visits plus the replay of the *lost* portion (three to five of
+six on ring 1, seven of twelve on ring 2). The rush line adds the exposed-hex re-capture bill
 (measured mean deployment + the 2-minute visit) at the shipped 85 % frontier
 attack chance.
 
@@ -602,10 +617,10 @@ attack chance.
   deterministic convention (earn in plan order, equip every owned weapon,
   strongest owned hull) and pins it per ring, so a reader can see which
   assumption a budget verdict rests on (AH-0MW9QA2YC009PSF5).
-- **Aggression growth.** Each ring is measured from its **authored base
+- **Aggression growth.** Each ring is measured from its **generated base
   aggressions** — the numbers the map publishes — plus its **capture-progress
   ramp** (`deploymentAggressionFor`, AH-0MWFDQ9EY004NO4X): a fresh ring deploys
-  at its authored aggression and every hex taken in the ring raises the later
+  at its base aggression and every hex taken in the ring raises the later
   deployments, by up to `HEX_AGGRESSION_RAMP_PER_RING` (two aggression points)
   across the whole ring. It is the same rule the game's deployment builder
   applies, not a harness-only assumption; ring 2's own ruling is tracked by

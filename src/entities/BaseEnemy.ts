@@ -17,12 +17,21 @@
 
 import Phaser from 'phaser';
 
+import type {
+  EnemyWeaponCadence,
+  EnemyWeaponHost,
+} from './enemyWeapons';
 import { HIT_RADIUS_BUFFER_PX } from '../core/constants';
 import type { EliteBehaviour } from '../core/eliteVocabulary';
 import type { EliteSplitBurstState } from '../scenes/core/eliteMechanics';
 import { resolveMineralRedropCount } from '../core/mineralPayout';
 import { loadRules } from '../core/rules';
 import { playEnemyForceFieldBreakSound } from '../audio/effects';
+import {
+  playEnemyDestructionSound,
+  type EnemyDestructionAudioContext,
+} from '../audio/enemyDestructionAudio';
+import { resolveEnemyFireWeapon } from './enemyFire';
 import {
   drawEnemyForceFieldBubble,
   ENEMY_FORCE_FIELD_BREAK_RADIUS_FACTOR,
@@ -45,6 +54,16 @@ import {
   ENEMY_MOVEMENT_REGISTRY,
   movementComponentIdForArchetype,
 } from '../scenes/core/enemyMovement';
+import {
+  createMovementPathRun,
+  type MovementPathRun,
+  type MovementPathSpec,
+} from '../scenes/core/movementPaths';
+import {
+  createBulletMovement,
+  type BulletMovementHandle,
+  type BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 import type {
   MovementHandle,
   MovementState,
@@ -139,6 +158,8 @@ export interface BaseEnemyConfig {
   fireInterval?: number;
   /** Probability that a fire cycle produces a shot (0–1). */
   shotProbability?: number;
+  /** Burst / radial-spoke count (shared weapon-host field). */
+  burstCount?: number;
   /**
    * Hit points before the enemy is destroyed (data-driven; AH-0MUI820PM0038HS2).
    * Defaults to `1` so every single-hit archetype is unchanged.
@@ -164,6 +185,23 @@ export interface BaseEnemyConfig {
   wrapAware?: boolean;
   /** Random-number generator (defaults to `Math.random`). */
   rng?: () => number;
+  /**
+   * Bullet movement pattern (AH-0MXC4421N000KJ76): the shared
+   * `MovementComponent` pattern that drives this enemy's fired bullets
+   * (`constant` by default → the shipped straight line). Firing methods pass
+   * it, seeded from the entity's own `rng`, onto each bullet's `movement`
+   * handle so a bullet can weave/sine without a second movement engine.
+   */
+  bulletMovement?: BulletMovementSpec;
+  /**
+   * Shared movement-path layer (AH-0MXCE29Y80029ADH): one path, or a list of
+   * paths, from the shared movement-path vocabulary
+   * (`src/scenes/core/movementPaths.ts`). Every formation-positioning scene
+   * adds the path offset on top of the base drift via `advanceMovementPath`,
+   * and the per-entity run is seeded once here from {@link rng}. Absent = no
+   * path layer (today's behaviour byte-for-byte).
+   */
+  movementPath?: MovementPathSpec | readonly MovementPathSpec[];
 }
 
 /**
@@ -212,6 +250,25 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
 
   /** Timestamp of the last fire attempt (ms). */
   protected _lastFireTime = 0;
+
+  /** Whether a two-phase fire telegraph is currently in progress. */
+  protected _isTelling = false;
+
+  /** Clock value when the current fire telegraph started. */
+  protected _tellStartTime = 0;
+
+  /**
+   * Shared weapon-layer cadence state (AH-0MXCCKK16008EMUC variety pass):
+   * radial volley counter and coordinated staggered-burst cursor. Read and
+   * written only through the bridged `EnemyWeaponCadence` host.
+   */
+  protected _weaponVolleyIndex = 0;
+  protected _weaponBurstRemaining = 0;
+  protected _weaponNextBurstShotTime = 0;
+  protected _weaponBurstBaseSpread = 0;
+
+  /** Configured burst / radial-spoke count (defaults to 1). */
+  protected readonly _burstCount: number;
 
   /** Position within the formation, assigned from config. */
   protected readonly formationOffset: FormationOffset;
@@ -266,6 +323,9 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
 
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   protected readonly _bulletLifetime: number;
+
+  /** Configured bullet movement pattern (`undefined` → visual identity default). */
+  protected readonly _bulletMovement: BulletMovementSpec | undefined;
 
   /** Minimum milliseconds between fire attempts. */
   protected readonly _fireInterval: number;
@@ -337,6 +397,13 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
    * (AH-0MXCF2Q1F0054NCU).
    */
   private _movementHandle: MovementHandle | null = null;
+
+  /**
+   * This entity's shared movement-path run (AH-0MXCE29Y80029ADH), seeded once
+   * from `config.movementPath` through the seeded rng, or `undefined` when
+   * the entity carries no path.
+   */
+  private readonly _movementPathRun?: MovementPathRun;
 
   /**
    * Resolved seam-awareness flag (AH-0MV9G3DZ9003P7P8): `true` unless the
@@ -417,14 +484,23 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     this._bulletSize = config.bulletSize ?? 3;
     this._bulletSpeed = config.bulletSpeed ?? 100;
     this._bulletLifetime = config.bulletLifetime ?? 1.5;
-    this._fireInterval = config.fireInterval ?? 1000;
+    this._bulletMovement = config.bulletMovement;
+    this._fireInterval = config.fireInterval ?? 937.5;
     this._shotProbability = config.shotProbability ?? 1.0;
+    this._burstCount = config.burstCount ?? 1;
     this._health = config.health ?? 1;
     this._maxHealth = this._health;
     this._forceFieldHits = sanitiseForceFieldHits(config.forceFieldHits);
     this._forceFieldMaxHits = this._forceFieldHits;
     this._wrapAware = config.wrapAware ?? true;
     this._rng = config.rng ?? Math.random;
+
+    // Shared movement-path layer (AH-0MXCE29Y80029ADH): seeded once from the
+    // entity's own seeded rng in spec order, so two seeded runs replay
+    // identically and an entity with no path draws nothing.
+    this._movementPathRun = config.movementPath
+      ? createMovementPathRun(config.movementPath, this._rng)
+      : undefined;
 
     // Movement-component seam (AH-0MXCF2Q1F0054NCU): resolve the archetype's
     // component (an explicit config override wins) and create its per-entity
@@ -624,6 +700,28 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   }
 
   /**
+   * The shared destruction-audio seam (`playDestructionAudio?()`), consumed by
+   * `PlayScene` and every gym through the shared combat core
+   * (AH-0MXCCKKOS005GRWU, parent AH-0MXBYUK0W004CJVD AC4).
+   *
+   * Resolves this enemy's configured weapon id (data-driven from the CSV, or
+   * the legacy archetype fallback) and hands it, with the archetype, to the
+   * centralised audio mapping (`audio/enemyDestructionAudio`) so the kill
+   * plays the right destruction family — mine/seeker/laser for the net-new
+   * weapons, the existing Diver/Boss cues, or the generic fallback. No scene
+   * branches on archetype or weapon, so the game and every gym sound
+   * identically.
+   */
+  playDestructionAudio(context?: EnemyDestructionAudioContext): void {
+    const weaponId =
+      context?.weaponId ?? resolveEnemyFireWeapon(this.archetype).id;
+    playEnemyDestructionSound({
+      archetype: context?.archetype ?? this.archetype,
+      weaponId,
+    });
+  }
+
+  /**
    * Mark this enemy as destroyed **without** its own explosion VFX.
    *
    * This is the shared "removed from play, no reward" seam for callers that
@@ -770,6 +868,15 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
     return this._wrapAware;
   }
 
+  /**
+   * This entity's shared movement-path run (AH-0MXCE29Y80029ADH), or
+   * `undefined` when it carries no path. Scenes read it in their positioning
+   * pass and add `advanceMovementPath(run, dt)` to the formation base.
+   */
+  get movementPathRun(): MovementPathRun | undefined {
+    return this._movementPathRun;
+  }
+
   /** Remaining hit points before destruction. */
   get health(): number {
     return this._health;
@@ -913,6 +1020,26 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   }
 
   /**
+   * Creates the per-bullet movement handle for a shot this enemy fires
+   * (AH-0MXC4421N000KJ76).
+   *
+   * The pattern resolves from the entity's configured `bulletMovement`
+   * (which wins) or the identity's `movement` default; an absent spec returns
+   * `undefined` so the bullet keeps the shipped `constant` straight line and
+   * no rng is drawn. A seeded pattern seeds its phase from this entity's own
+   * `rng` (AC5), so a seeded run replays identically.
+   */
+  protected createBulletMovementHandle(
+    vx: number,
+    vy: number,
+    visual?: { movement?: BulletMovementSpec },
+  ): BulletMovementHandle | undefined {
+    const spec = this._bulletMovement ?? visual?.movement;
+    if (spec === undefined) return undefined;
+    return createBulletMovement(spec, { vx, vy }, this._rng);
+  }
+
+  /**
    * The archetype's bullet colour. Read by shared behaviours that fire through
    * the scene's enemy-bullet seam (the volatile elite death burst,
    * AH-0MWU665XK000ZT4S) so their shots carry the hull's own identity.
@@ -1032,6 +1159,95 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
   /** Set whether the enemy is allowed to fire. */
   set shootEnabled(value: boolean) {
     this._shootEnabled = value;
+  }
+
+  /**
+   * Public host adapter for the pluggable enemy-weapon layer
+   * (AH-0MXCCKGLV000DE22): the shared dispatcher and the entity's delegating
+   * `tryFire*` methods both build the weapon host through this seam, so any
+   * registered weapon can be assigned to any archetype by config alone.
+   */
+  enemyWeaponHost(): EnemyWeaponHost {
+    const self = this;
+    const cadence: EnemyWeaponCadence = {
+      get lastFireTime() {
+        return self._lastFireTime;
+      },
+      set lastFireTime(value: number) {
+        self._lastFireTime = value;
+      },
+      get isTelling() {
+        return self._isTelling;
+      },
+      set isTelling(value: boolean) {
+        self._isTelling = value;
+      },
+      get tellStartTime() {
+        return self._tellStartTime;
+      },
+      set tellStartTime(value: number) {
+        self._tellStartTime = value;
+      },
+      get volleyIndex() {
+        return self._weaponVolleyIndex;
+      },
+      set volleyIndex(value: number) {
+        self._weaponVolleyIndex = value;
+      },
+      get burstRemaining() {
+        return self._weaponBurstRemaining;
+      },
+      set burstRemaining(value: number) {
+        self._weaponBurstRemaining = value;
+      },
+      get nextBurstShotTime() {
+        return self._weaponNextBurstShotTime;
+      },
+      set nextBurstShotTime(value: number) {
+        self._weaponNextBurstShotTime = value;
+      },
+      get burstBaseSpread() {
+        return self._weaponBurstBaseSpread;
+      },
+      set burstBaseSpread(value: number) {
+        self._weaponBurstBaseSpread = value;
+      },
+    };
+    const scene = (this.scene ?? null) as Phaser.Scene | null;
+    const defaultTarget = {
+      x: scene?.scale?.width !== undefined ? scene.scale.width / 2 : 480,
+      y: scene?.scale?.height !== undefined ? scene.scale.height - 40 : 500,
+    };
+    return {
+      scene,
+      x: this.x,
+      y: this.y,
+      shootEnabled: this._shootEnabled,
+      alive: this._alive,
+      fireInterval: this._fireInterval,
+      shotProbability: this._shotProbability,
+      rng: this._rng,
+      bulletSpeed: this._bulletSpeed,
+      bulletLifetime: this._bulletLifetime,
+      burstCount: this._burstCount,
+      bulletColor: this._bulletColor,
+      bulletSize: this._bulletSize,
+      target: defaultTarget,
+      cadence,
+      wrapAware: this._wrapAware,
+      createBulletMovementHandle: (vx, vy, visual) =>
+        this.createBulletMovementHandle(vx, vy, visual),
+      ...this.weaponHostOverrides(),
+    };
+  }
+
+  /**
+   * Subclass hook: archetype-specific weapon-host fields (aim target, bullet
+   * visual identity, tell side effects). Base fields are filled by
+   * {@link enemyWeaponHost}.
+   */
+  protected weaponHostOverrides(): Partial<EnemyWeaponHost> {
+    return {};
   }
 
   // ── Spawn animation state (wormhole entry) ────────────────────────

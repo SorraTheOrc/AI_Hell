@@ -10,23 +10,23 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  findHexRingDefinition,
-  HEX_RING_DEFINITIONS,
-} from '../../data/hexRingDefinitions';
+  findGeneratedRingDefinition,
+  GENERATED_RING_DEFINITIONS,
+} from './__fixtures__/generatedRings';
 import { BULLET_COLORS, BULLET_SPEED, getWeaponById } from '../../utils/weapons';
 import { hexBossHpMultiplier } from './hexDifficulty';
 import { buildHexBossProfile, HEX_BOSS_PHASE_COUNT } from './hexBoss';
 
 describe('buildHexBossProfile', () => {
   it('reads the hex identity and its aggression-selected difficulty', () => {
-    const definition = findHexRingDefinition('hex-r1-3')!;
+    const definition = findGeneratedRingDefinition('hex-r1-4')!;
     const profile = buildHexBossProfile(
-      { id: 'hex-r1-3', aggression: 3 },
+      { id: 'hex-r1-4', aggression: 3 },
       definition,
     );
 
-    expect(profile.hexId).toBe('hex-r1-3');
-    expect(profile.bossName).toBe('iron-crusher');
+    expect(profile.hexId).toBe('hex-r1-4');
+    expect(profile.bossName).toBe(definition.boss);
     expect(profile.aggression).toBe(3);
     // Aggression 3 selects campaign level 4 through the shipped mapping.
     expect(profile.startLevel).toBe(4);
@@ -36,20 +36,23 @@ describe('buildHexBossProfile', () => {
   });
 
   it('demonstrates the hex’s granted weapon with that weapon’s colour (Rule 2)', () => {
-    const definition = findHexRingDefinition('hex-r1-3')!;
+    const definition = GENERATED_RING_DEFINITIONS.find(
+      (entry) => entry.ringIndex === 1 && entry.weaponHex === true,
+    )!;
     const profile = buildHexBossProfile(
-      { id: 'hex-r1-3', aggression: 3 },
+      { id: definition.id, aggression: definition.baseAggression },
       definition,
     );
+    const weaponId = profile.grant!.weaponId!;
 
     expect(profile.grant).toMatchObject({
-      grantId: 'rapid',
-      entryId: 'rapid',
+      grantId: definition.grants,
+      entryId: definition.grants,
       kind: 'weapon',
-      weaponId: 'rapid',
+      weaponId,
     });
-    expect(profile.demonstratedColor).toBe(BULLET_COLORS.rapid);
-    expect(profile.bodyColor).toBe(BULLET_COLORS.rapid);
+    expect(profile.demonstratedColor).toBe(BULLET_COLORS[weaponId]);
+    expect(profile.bodyColor).toBe(BULLET_COLORS[weaponId]);
     // The final phase reads brighter than the body.
     expect(profile.desperationColor).not.toBe(profile.bodyColor);
   });
@@ -57,7 +60,7 @@ describe('buildHexBossProfile', () => {
   it('retains the shipped boss phase architecture', () => {
     const profile = buildHexBossProfile(
       { id: 'hex-r1-6', aggression: 6 },
-      findHexRingDefinition('hex-r1-6'),
+      findGeneratedRingDefinition('hex-r1-6'),
     );
 
     expect(profile.phaseCount).toBe(4);
@@ -67,7 +70,7 @@ describe('buildHexBossProfile', () => {
   it('leaves the authored pool untouched at aggression 0', () => {
     const profile = buildHexBossProfile(
       { id: 'hex-r1-1', aggression: 0 },
-      findHexRingDefinition('hex-r1-1'),
+      findGeneratedRingDefinition('hex-r1-1'),
     );
 
     expect(profile.hpMultiplier).toBe(1);
@@ -92,7 +95,7 @@ describe('buildHexBossProfile', () => {
         id: string;
         aggression: number;
       },
-      findHexRingDefinition('hex-r1-1'),
+      findGeneratedRingDefinition('hex-r1-1'),
     );
 
     expect(profile.hexId).toBe('hex-unknown');
@@ -101,8 +104,11 @@ describe('buildHexBossProfile', () => {
   });
 
   it('has no demonstration volley for an upgrade-only hex (Rule 2, non-weapon grant)', () => {
-    const upgradeOnly = HEX_RING_DEFINITIONS.find(
-      (entry) => entry.ringIndex === 1 && entry.grants === 'hull-2',
+    const upgradeOnly = GENERATED_RING_DEFINITIONS.find(
+      (entry) =>
+        entry.ringIndex === 1 &&
+        entry.weaponHex !== true &&
+        entry.grants === 'armour-plating',
     )!;
     const profile = buildHexBossProfile(
       { id: upgradeOnly.id, aggression: upgradeOnly.baseAggression },
@@ -115,15 +121,18 @@ describe('buildHexBossProfile', () => {
   });
 
   it('resolves the demonstration volley from the shared weapon catalogue', () => {
-    const definition = findHexRingDefinition('hex-r1-3')!;
+    const definition = GENERATED_RING_DEFINITIONS.find(
+      (entry) => entry.ringIndex === 1 && entry.weaponHex === true,
+    )!;
     const profile = buildHexBossProfile(
-      { id: 'hex-r1-3', aggression: definition.baseAggression },
+      { id: definition.id, aggression: definition.baseAggression },
       definition,
     );
-    const weapon = getWeaponById('rapid');
+    const weaponId = profile.grant!.weaponId!;
+    const weapon = getWeaponById(weaponId);
 
     expect(profile.demonstration).not.toBeNull();
-    expect(profile.demonstration?.weaponId).toBe('rapid');
+    expect(profile.demonstration?.weaponId).toBe(weaponId);
     // Pattern, colour and bullet identity come from the one shared catalogue.
     expect(profile.demonstration?.offsets).toEqual([...weapon.offsets]);
     expect(profile.demonstration?.color).toBe(weapon.bulletColor);
@@ -140,23 +149,28 @@ describe('buildHexBossProfile', () => {
   });
 
   it('derives a slower demonstration volley for a heavier weapon', () => {
+    const heavyDefinition = GENERATED_RING_DEFINITIONS.find(
+      (entry) => entry.ringIndex === 1 && entry.weaponHex === true,
+    )!;
+    const lightDefinition = GENERATED_RING_DEFINITIONS.find(
+      (entry) => entry.ringIndex === 2 && entry.grants === 'rapid',
+    )!;
     const heavy = buildHexBossProfile(
-      { id: 'hex-r1-6', aggression: 6 },
-      findHexRingDefinition('hex-r1-6'),
+      { id: heavyDefinition.id, aggression: heavyDefinition.baseAggression },
+      heavyDefinition,
     );
     const light = buildHexBossProfile(
-      { id: 'hex-r1-3', aggression: 3 },
-      findHexRingDefinition('hex-r1-3'),
+      { id: lightDefinition.id, aggression: lightDefinition.baseAggression },
+      lightDefinition,
     );
 
-    // wave_laser is the heavy beam, rapid the light spark: the beam is slower.
     expect(heavy.demonstration?.weaponId).toBe('wave_laser');
     expect(light.demonstration?.weaponId).toBe('rapid');
     expect(heavy.demonstration!.speed).toBeLessThan(light.demonstration!.speed);
   });
 
   it('demonstrates exactly the weapon each authored hex grants', () => {
-    for (const definition of HEX_RING_DEFINITIONS) {
+    for (const definition of GENERATED_RING_DEFINITIONS) {
       const profile = buildHexBossProfile(
         { id: definition.id, aggression: definition.baseAggression },
         definition,
@@ -178,7 +192,7 @@ describe('buildHexBossProfile', () => {
   });
 
   it('resolves every authored ring 1 hex without throwing or inventing a grant', () => {
-    for (const definition of HEX_RING_DEFINITIONS.filter(
+    for (const definition of GENERATED_RING_DEFINITIONS.filter(
       (entry) => entry.ringIndex === 1,
     )) {
       const profile = buildHexBossProfile(
@@ -186,7 +200,11 @@ describe('buildHexBossProfile', () => {
         definition,
       );
       expect(profile.bossName).toBe(definition.boss);
-      expect(profile.grant?.grantId).toBe(definition.grants);
+      if (definition.landmark === 'cache') {
+        expect(profile.grant).toBeNull();
+      } else {
+        expect(profile.grant?.grantId).toBe(definition.grants);
+      }
       expect(profile.phaseCount).toBe(HEX_BOSS_PHASE_COUNT);
     }
   });

@@ -67,7 +67,7 @@ import { Raider } from '../entities/Raider';
 import { LaneTraffic } from '../entities/LaneTraffic';
 import { Harvester } from '../entities/Harvester';
 import { Diver, DiverState } from '../entities/Diver';
-import { Scout } from '../entities/Scout';
+import { Scout, SCOUT_WEAVE_AMPLITUDE_X_PX } from '../entities/Scout';
 import { Tank } from '../entities/Tank';
 import { BOSS_HIT_POINTS_PER_PHASE, BOSS_PHASE_COUNT } from '../entities/Boss';
 import { MINI_BOSS_DEFAULT_HP_PER_PHASE, MiniBoss, type MiniBossConfig } from '../entities/MiniBoss';
@@ -110,6 +110,15 @@ import {
 } from '../core/botTuningStore';
 import { coerceTuningValues } from '../ai/tuningFields';
 import { DEFAULT_ENEMY_CONFIGS } from '../core/configDefaults';
+import { createEnemyFromConfig } from '../entities/enemyFactory';
+import { fireForEnemy } from '../entities/enemyFire';
+import { advanceWrappingBullets } from './core/bulletLifecycle';
+import { BULLET_ACCELERATE_ID } from './core/bulletMovement';
+import {
+  COORDINATED_STAGGER_MS,
+  RADIAL_RING_ROTATION_STEP_RAD,
+} from '../entities/enemyWeapons';
+import type { BulletBehaviourHandle } from './core/bulletBehaviour';
 import { RUN_ENDED_EVENT } from '../core/runEndedSignal';
 import {
   LEVELS as CAMPAIGN_LEVELS,
@@ -1389,6 +1398,363 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     expect(scene.getGameState().lives).toBe(livesBefore - 1);
     expect(scene.getHitCount()).toBe(1);
     expect(scene.isPlayerInvulnerable()).toBe(true);
+  });
+
+  it('AH-0MXCCKHYY004C4PR — the shipped Diver deploys minefield mines that detonate through the shared collision pass', async () => {
+    const scene = await bootPlay();
+    // PlayScene boots in tests with an empty config store, so seed the
+    // shipped data-driven configs to exercise the Diver's `minefield` row.
+    const diverConfig = {
+      ...DEFAULT_ENEMY_CONFIGS.diver,
+      weaponId: 'minefield',
+      fireInterval: 1,
+      burstCount: 3,
+      shotProbability: 1,
+      bulletColor: 0xff5544,
+      bulletSize: 5,
+    };
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'diver' ? diverConfig : config,
+      ),
+      { ...DEFAULT_CONFIG, controlScheme: 'fourDirectional' },
+    );
+    const player = scene.getPlayer()!;
+    const diver = createEnemyFromConfig(
+      scene,
+      diverConfig,
+      player.x + 120,
+      player.y,
+      { row: 0, col: 0 },
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget?(x: number, y: number): void;
+    };
+    diver.shootEnabled = true;
+    diver.setAimTarget?.(player.x, player.y);
+
+    // Shared dispatcher: the two-phase tell then a capped mine fan.
+    const NOW = 1_000_000;
+    expect(fireForEnemy(diver, 'diver', NOW)).toHaveLength(0);
+    const mines = fireForEnemy<
+      {
+        graphics: Phaser.GameObjects.Image;
+        behaviour?: BulletBehaviourHandle;
+        vx: number;
+        vy: number;
+        lifetime: number;
+        elapsed: number;
+      }
+    >(diver, 'diver', NOW + 600);
+    expect(mines).toHaveLength(diverConfig.burstCount);
+    for (const mine of mines) {
+      expect(mine.behaviour?.kind).toBe('mine');
+      expect(mine.lifetime).toBeGreaterThan(diverConfig.bulletLifetime);
+    }
+
+    // Arm + trigger one mine through the shared behaviour/lifecycle seam
+    // (the Diver was > trigger radius away at deploy), then place it on the
+    // player and let PlayScene's shared collision pass detonate it.
+    const mine = mines[0];
+    advanceWrappingBullets(
+      [mine],
+      0.6,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      undefined,
+      { x: mine.graphics.x + 10, y: mine.graphics.y },
+    );
+    expect(mine.behaviour?.armed).toBe(true);
+    expect(mine.behaviour?.triggered).toBe(true);
+    // Keep it clear of the player's auto-fire spawn point so the player
+    // bullet pass cannot consume it before the shared mine branch runs.
+    mine.graphics.setPosition(player.x + 30, player.y);
+    const hot = scene as unknown as { enemyBullets: unknown[] };
+    hot.enemyBullets.push(mine);
+    const livesBefore = scene.getGameState().lives;
+    scene.tick(0);
+
+    expect(scene.getGameState().lives).toBe(livesBefore - 1);
+    expect(scene.getEnemyBullets()).not.toContain(mine);
+  });
+
+  it('AH-0MXCCKIO3004O9HA — the shipped Raider launches a homing seeker that steers toward the live player and hits through the shared collision pass', async () => {
+    const scene = await bootPlay();
+    const raiderConfig = {
+      ...DEFAULT_ENEMY_CONFIGS.raider,
+      weaponId: 'seeker',
+      fireInterval: 1,
+      shotProbability: 1,
+      bulletSpeed: 150,
+      bulletColor: 0xffb347,
+      bulletSize: 5,
+    };
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'raider' ? raiderConfig : config,
+      ),
+      { ...DEFAULT_CONFIG, controlScheme: 'fourDirectional' },
+    );
+    const player = scene.getPlayer()!;
+    const raider = createEnemyFromConfig(
+      scene,
+      raiderConfig,
+      player.x + 120,
+      player.y,
+      { row: 0, col: 0 },
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget?(x: number, y: number): void;
+      applyFormationPosition(
+        baseX: number,
+        baseY: number,
+        dt: number,
+        spacingX: number,
+        spacingY: number,
+      ): void;
+    };
+    raider.shootEnabled = true;
+    raider.setAimTarget?.(player.x, player.y);
+    // Commit the Raider to its attack run; it fires only during an attack.
+    raider.applyFormationPosition(0, 0, 0.1, 0, 0);
+
+    const NOW = 1_000_000;
+    expect(fireForEnemy(raider, 'raider', NOW)).toHaveLength(0);
+    const missiles = fireForEnemy<
+      {
+        graphics: Phaser.GameObjects.Image;
+        behaviour?: BulletBehaviourHandle;
+        vx: number;
+        vy: number;
+        lifetime: number;
+        elapsed: number;
+        color: number;
+      }
+    >(raider, 'raider', NOW + 600);
+    expect(missiles).toHaveLength(1);
+    const missile = missiles[0];
+    expect(missile.behaviour?.kind).toBe('homing');
+    expect(missile.lifetime).toBeGreaterThan(raiderConfig.bulletLifetime);
+
+    // Hold it right of the player pointing east: PlayScene's shared
+    // lifecycle must steer it toward the live player (target wired).
+    missile.graphics.setPosition(player.x + 120, player.y);
+    missile.vx = 150;
+    missile.vy = 0;
+    missile.behaviour!.heading = 0;
+    const hot = scene as unknown as { enemyBullets: unknown[] };
+    hot.enemyBullets.push(missile);
+    scene.tick(0.1);
+    expect(Math.abs(missile.vy)).toBeGreaterThan(0);
+
+    // Then let it land on the player: shifted 12 px (inside the 15 px hull
+    // contact radius, outside the 8 px player-bullet intercept radius so the
+    // auto-fire spawn point cannot consume it first) the shared collision
+    // pass consumes it with the shared impact flash/cue and costs one life.
+    const cue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    missile.graphics.setPosition(player.x + 12, player.y);
+    const livesBefore = scene.getGameState().lives;
+    scene.tick(0);
+    expect(scene.getGameState().lives).toBe(livesBefore - 1);
+    expect(cue).toHaveBeenCalled();
+    expect(scene.getEnemyBullets()).not.toContain(missile);
+  });
+
+  it('AH-0MXCCKJD8007AVNT — the shipped Phaser laser charges, then damages once through the shared beam-hazard pass and expires', async () => {
+    const scene = await bootPlay();
+    const phaserConfig = {
+      ...DEFAULT_ENEMY_CONFIGS.phaser,
+      weaponId: 'laser',
+      fireInterval: 1,
+      shotProbability: 1,
+      bulletColor: 0x9b5cff,
+      bulletSize: 5,
+    };
+    seedConfigStore(
+      Object.values(DEFAULT_ENEMY_CONFIGS).map((config) =>
+        config.key === 'phaser' ? phaserConfig : config,
+      ),
+      { ...DEFAULT_CONFIG, controlScheme: 'fourDirectional' },
+    );
+    const player = scene.getPlayer()!;
+    const phaser = createEnemyFromConfig(
+      scene,
+      phaserConfig,
+      player.x - 120,
+      player.y,
+      { row: 0, col: 0 },
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget?(x: number, y: number): void;
+    };
+    phaser.shootEnabled = true;
+    phaser.setAimTarget?.(player.x, player.y);
+
+    const NOW = 1_000_000;
+    const lasers = fireForEnemy<
+      {
+        graphics: Phaser.GameObjects.Image;
+        vx: number;
+        vy: number;
+        lifetime: number;
+        elapsed: number;
+        beamHazard?: {
+          originX: number;
+          originY: number;
+          angle: number;
+          live: boolean;
+          expired: boolean;
+          hitConsumed: boolean;
+          tryConsumeHit(x: number, y: number, r: number): boolean;
+        };
+      }
+    >(phaser, 'phaser', NOW);
+    expect(lasers).toHaveLength(1);
+    const laser = lasers[0];
+    const hazard = laser.beamHazard!;
+    expect(hazard).toBeDefined();
+    expect(hazard.originX).toBeCloseTo(player.x - 120, 3);
+    expect(hazard.originY).toBeCloseTo(player.y, 3);
+    expect(Math.cos(hazard.angle)).toBeCloseTo(1, 3);
+
+    // Push the beam marker bullet straight into the live enemy-bullet list.
+    const hot = scene as unknown as { enemyBullets: unknown[] };
+    hot.enemyBullets.push(laser);
+
+    // Charge tell: inert, no damage.
+    const livesBefore = scene.getGameState().lives;
+    scene.tick(0.5);
+    expect(hazard.live).toBe(false);
+    expect(scene.getGameState().lives).toBe(livesBefore);
+
+    // Live window: one hit through the shared collision pass.
+    scene.tick(0.15);
+    expect(hazard.live).toBe(true);
+    expect(scene.getGameState().lives).toBe(livesBefore - 1);
+    expect(hazard.hitConsumed).toBe(true);
+
+    // Still live on a later frame: the damage-once latch refuses a second hit.
+    scene.tick(0.1);
+    expect(hazard.live).toBe(true);
+    expect(scene.getGameState().lives).toBe(livesBefore - 1);
+
+    // Past telegraph + duration: the hazard expires and the marker is gone.
+    scene.tick(0.35);
+    expect(hazard.expired).toBe(true);
+    expect(scene.getEnemyBullets()).not.toContain(laser);
+  });
+
+  it('AH-0MXCCKK16008EMUC — Scout accelerate, Tank spiral and Swarm stagger exercise through PlayScene shared lifecycle', async () => {
+    const scene = await bootPlay();
+    const player = scene.getPlayer()!;
+    const hot = scene as unknown as { enemyBullets: unknown[] };
+    const NOW = 1_000_000;
+    const base = { row: 0, col: 0 };
+
+    // Scout: the aimed pellet accelerates through the shared bullet movement
+    // component and the shared lifecycle.
+    const scout = createEnemyFromConfig(
+      scene,
+      {
+        ...DEFAULT_ENEMY_CONFIGS.scout,
+        key: 'scout',
+        fireInterval: 1000,
+        shotProbability: 1,
+        bulletSpeed: 90,
+        bulletLifetime: 1.4,
+      },
+      player.x + 140,
+      player.y - 140,
+      base,
+      () => 0,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget(x: number, y: number): void;
+    };
+    scout.shootEnabled = true;
+    scout.setAimTarget(player.x, player.y);
+    expect(fireForEnemy(scout, 'scout', NOW)).toHaveLength(0);
+    const [pellet] = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(scout, 'scout', NOW + 600);
+    expect(pellet.movement?.componentId).toBe(BULLET_ACCELERATE_ID);
+    const launchSpeed = pellet.movement?.state['speed'] as number;
+    hot.enemyBullets.push(pellet);
+    scene.tick(0.25);
+    expect(pellet.movement?.state['speed'] as number).toBeGreaterThan(
+      launchSpeed,
+    );
+
+    // Tank: successive radial volleys rotate the ring phase.
+    const tank = createEnemyFromConfig(
+      scene,
+      {
+        ...DEFAULT_ENEMY_CONFIGS.tank,
+        key: 'tank',
+        fireInterval: 1000,
+        shotProbability: 1,
+        burstCount: 6,
+        bulletSpeed: 75,
+      },
+      player.x - 140,
+      player.y - 140,
+      base,
+      () => 0,
+    ) as unknown as { shootEnabled: boolean };
+    tank.shootEnabled = true;
+    const firstRing = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(tank, 'tank', NOW);
+    const secondRing = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(tank, 'tank', NOW + 1000);
+    expect(firstRing).toHaveLength(6);
+    expect(secondRing).toHaveLength(6);
+    expect(
+      Math.atan2(secondRing[0].vy, secondRing[0].vx),
+    ).toBeCloseTo(RADIAL_RING_ROTATION_STEP_RAD, 6);
+
+    // Swarm: the coordinated burst staggers its flecks on the shared gap.
+    const swarm = createEnemyFromConfig(
+      scene,
+      {
+        ...DEFAULT_ENEMY_CONFIGS.swarm,
+        key: 'swarm',
+        fireInterval: 1500,
+        burstCount: 3,
+        shotProbability: 1,
+        bulletSpeed: 90,
+      },
+      player.x,
+      player.y - 160,
+      base,
+      () => 0.5,
+    ) as unknown as {
+      shootEnabled: boolean;
+      setAimTarget(x: number, y: number): void;
+    };
+    swarm.shootEnabled = true;
+    swarm.setAimTarget(player.x, player.y);
+    const fleck1 = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(swarm, 'swarm', NOW);
+    const fleck2 = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(swarm, 'swarm', NOW + COORDINATED_STAGGER_MS);
+    const fleck3 = fireForEnemy<
+      import('../entities/enemyWeapons').EnemyWeaponBullet
+    >(swarm, 'swarm', NOW + 2 * COORDINATED_STAGGER_MS);
+    expect([fleck1.length, fleck2.length, fleck3.length]).toEqual([1, 1, 1]);
+    expect(Math.atan2(fleck1[0].vy, fleck1[0].vx)).not.toBeCloseTo(
+      Math.atan2(fleck3[0].vy, fleck3[0].vx),
+      6,
+    );
+    hot.enemyBullets.push(fleck1[0]);
+    scene.tick(0.05);
+    expect(scene.getEnemyBullets()).toContain(fleck1[0]);
   });
 
   // ── F7: composed player-death juice on the lose-life path ─────────
@@ -3985,11 +4351,12 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
 
   // ── Per-enemy destruction audio (AH-0MU8QW2XS001HE2A) ───────────
 
-  /** Walks forward until the current wave contains an entity with the seam. */
+  /** Walks forward until the current wave contains a Diver (Diver family cue). */
   function findSeamEnemy(scene: PlayScene): EnemyEntity | null {
     return (
-      scene.getEnemies().find((e) => typeof (e as { playDestructionAudio?: unknown }).playDestructionAudio === 'function') ??
-      null
+      scene.getEnemies().find(
+        (e) => (e as { archetype?: string }).archetype === 'diver',
+      ) ?? null
     );
   }
 
@@ -4025,10 +4392,16 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
     expect(genericSound).not.toHaveBeenCalled();
   });
 
-  it('a generic enemy (Scout) plays the generic destruction sound', async () => {
+  it('an enemy with no family-specific cue (Scout) plays the generic destruction sound', async () => {
     const scene = await bootPlay();
     finishSpawnSequence(scene);
-    const enemy = scene.getEnemies().find((e) => !(e as { playDestructionAudio?: unknown }).playDestructionAudio)!;
+    // Every entity now carries the shared destruction-audio seam; the Scout's
+    // resolved aimed weapon / archetype has no dedicated family, so the
+    // centralised mapping falls back to the generic cue.
+    const enemy = scene.getEnemies().find(
+      (e) => (e as { archetype?: string }).archetype === 'scout',
+    )!;
+    expect(enemy).toBeDefined();
 
     const genericSound = vi.spyOn(effectsModule, 'playDestructionSound');
 
@@ -4858,7 +5231,9 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     const scoutX = scout.x;
 
     // Two ticks while the Diver dives: the Scout keeps drifting right at
-    // FORMATION_DRIFT_SPEED (28 px/s → ~14 px) plus a bounded ±2 px wiggle.
+    // FORMATION_DRIFT_SPEED (28 px/s → ~14 px), while its shared weave can
+    // swing at most 2 × SCOUT_WEAVE_AMPLITUDE_X_PX over this window
+    // (AH-0MXCE2E58004JS1U; ~7.7 px here).
     scene.tick(0.25);
     scene.tick(0.25);
     expect(diver.behaviourState).not.toBe(DiverState.FORMATION);
@@ -4887,6 +5262,7 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     tickUntil(scene, () => diver.behaviourState === DiverState.FORMATION);
     const attackEnd = { x: diver.x, y: diver.y };
     const scoutBefore = { x: scout.x, y: scout.y };
+    const scoutPathBefore = scout.movementPathRun?.y ?? 0;
 
     scene.tick(0.25);
 
@@ -4895,10 +5271,16 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     expect(diver.y).toBeCloseTo(attackEnd.y, 5);
     expect(Math.abs(diver.x - attackEnd.x)).toBeLessThanOrEqual(1.5 + 1e-6);
 
-    // A non-Diver enemy (Scout) is not part of the Diver group, so it keeps
-    // exactly its own Y — the re-anchor delta does not touch it (producer
-    // review: "Only the divers should move").
-    expect(scout.y).toBeCloseTo(scoutBefore.y, 5);
+    // A non-Diver enemy (Scout) is not part of the Diver group: its position
+    // follows only its own formation base plus the shared movement-path
+    // offset (the swoop arc moves it on its own schedule,
+    // AH-0MXCE2E58004JS1U), never the re-anchor delta (producer review:
+    // "Only the divers should move").
+    const scoutPathAfter = scout.movementPathRun?.y ?? 0;
+    expect(scout.y).toBeCloseTo(
+      scoutBefore.y + (scoutPathAfter - scoutPathBefore),
+      5,
+    );
 
     // The Diver glides: it is in FORMATION and easing onto its slot.
     expect(diver.behaviourState).toBe(DiverState.FORMATION);
@@ -4914,6 +5296,7 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
 
     const scoutBefore = { x: scout.x, y: scout.y };
     const diverBefore = { x: diver.x, y: diver.y };
+    const scoutPathBefore = scout.movementPathRun?.y ?? 0;
 
     // The re-anchor shifts only the Diver group's origin so the Diver's slot
     // lands at its attack end. A non-Diver (Scout) is not part of that group.
@@ -4929,8 +5312,14 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     expect(reanchor.isGliding).toBe(true);
     expect(reanchor.glideStates.size).toBe(1); // only the Diver
 
-    // The Scout stayed where it was (no vertical shift).
-    expect(scout.y).toBeCloseTo(scoutBefore.y, 5);
+    // The Scout kept its own motion only — the re-anchor delta did not shift
+    // it vertically (its shared weave + swoop path's own step is the only y
+    // change; AH-0MXCE2E58004JS1U).
+    const scoutPathAfter = scout.movementPathRun?.y ?? 0;
+    expect(scout.y).toBeCloseTo(
+      scoutBefore.y + (scoutPathAfter - scoutPathBefore),
+      5,
+    );
 
     // Finish the glide and verify the Diver is at its slot (no residual).
     for (let i = 0; i < 20; i++) scene.tick(0.05);
@@ -5831,6 +6220,164 @@ describe('PlayScene — wave portal placed away from the player (AH-0MV8BR9Y7007
   });
 });
 
+describe('PlayScene — Skirmish final-boss victory: fanfare + juice only, no fireworks (AH-0MX7O5JMJ002T7Y2)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    localStorage.setItem(
+      RULES_STORAGE_KEY,
+      JSON.stringify({ sequencedWavesEnabled: false }),
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    booted?.game.destroy(true);
+    booted = null;
+    localStorage.clear();
+  });
+
+  /**
+   * Boots a **single-level** campaign so the boss reached is the run's
+   * final boss from the start (the same seam the victory-trigger suite uses).
+   */
+  async function bootPlayAtBoss(): Promise<PlayScene> {
+    const { booted: game, scene } = await bootSceneWithLevels(
+      singleLevelCampaign(),
+    );
+    booted = game;
+    return scene;
+  }
+
+  /** Boots a plain skirmish run (no campaign walk) for the defeat path. */
+  async function bootPlay(): Promise<PlayScene> {
+    const { booted: game, scene } = await bootDeterministic(async () => {
+      const result = await bootScene([PlayScene, GameOverScene, MenuScene]);
+      return { booted: result, scene: result.scene as PlayScene };
+    });
+    booted = game;
+    return scene;
+  }
+
+  /** Drives the final boss through all four phases so the run is won. */
+  function defeatFinalBoss(scene: PlayScene): void {
+    const boss = scene.getBoss()!;
+    for (let phase = 0; phase < BOSS_PHASE_COUNT; phase++) {
+      damageBossPhase(scene, boss);
+    }
+  }
+
+  /**
+   * Tallies the live victory-juice registry by its `juiceLayer` tag. Every
+   * `spawnVictoryJuice` layer (flash, rings, confetti) tags itself on spawn,
+   * so this reads the **real** composition without spying on the helper —
+   * a double spawn would double every count.
+   */
+  function victoryLayerCounts(scene: PlayScene): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const effect of scene.getVictoryEffects()) {
+      const tagged = effect as unknown as { getData?: (key: string) => unknown };
+      const layer =
+        (typeof tagged.getData === 'function'
+          ? tagged.getData('juiceLayer')
+          : undefined) ?? 'untagged';
+      counts[String(layer)] = (counts[String(layer)] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  it('AC1 — a final-boss kill plays the fanfare and spawns the shared flash/rings/confetti exactly once', async () => {
+    const scene = await bootPlayAtBoss();
+    reachBoss(scene);
+    const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
+
+    defeatFinalBoss(scene);
+
+    expect(scene.getBoss()!.alive).toBe(false);
+    expect(fanfareSpy).toHaveBeenCalledTimes(1);
+
+    // The shared `spawnVictoryJuice` composition runs for real (no spy):
+    // exactly one flash, ENDOFRUN_VICTORY_RING_COUNT rings and
+    // ENDOFRUN_VICTORY_PARTICLE_COUNT confetti pieces — a second invocation
+    // would double every count.
+    const counts = victoryLayerCounts(scene);
+    expect(counts['victoryFlash']).toBe(1);
+    expect(counts['victoryRing']).toBe(
+      endOfRunModule.ENDOFRUN_VICTORY_RING_COUNT,
+    );
+    expect(counts['victoryConfetti']).toBe(
+      endOfRunModule.ENDOFRUN_VICTORY_PARTICLE_COUNT,
+    );
+  });
+
+  it('AC2 — no firework renderer or firework audio exists or plays on the final-boss victory', async () => {
+    const scene = await bootPlayAtBoss();
+    reachBoss(scene);
+    defeatFinalBoss(scene);
+
+    // The firework feature was deleted (parent AH-0MX5EBPGL0027CMH):
+    // neither the audio module nor the end-of-run juice module may export a
+    // firework symbol again — regression guard against re-wiring.
+    const fireworkExports = (mod: object): string[] =>
+      Object.keys(mod).filter((key) => /firework/i.test(key));
+    expect(fireworkExports(effectsModule)).toEqual([]);
+    expect(fireworkExports(endOfRunModule)).toEqual([]);
+
+    // The victory registry holds only the three shared juice layers — no
+    // firework renderer ever contributed an object to the celebration.
+    expect(Object.keys(victoryLayerCounts(scene)).sort()).toEqual([
+      'victoryConfetti',
+      'victoryFlash',
+      'victoryRing',
+    ]);
+  });
+
+  it('AC3 — the won run-end still transitions to GameOverScene after the short hold', async () => {
+    const scene = await bootPlayAtBoss();
+    reachBoss(scene);
+    defeatFinalBoss(scene);
+
+    // Advance the Phaser clock deterministically past the 250 ms victory
+    // hold (no wall-clock wait, so the assertion cannot race the delayed
+    // transition under full-suite load).
+    stepGameUntil(
+      booted!.game,
+      'victory hold → GameOverScene',
+      () => booted!.game.scene.isActive('GameOverScene'),
+    );
+
+    const gameOver = booted!.game.scene.getScene(
+      'GameOverScene',
+    ) as GameOverScene;
+    expect(gameOver.getWon()).toBe(true);
+  });
+
+  it('AC3 — the defeat path is unchanged: last life lost transitions to GameOverScene with no victory treatment', async () => {
+    const scene = await bootPlay();
+    const gs = scene.getGameState();
+    gs.lives = 1;
+    const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
+    const victorySpy = vi.spyOn(endOfRunModule, 'spawnVictoryJuice');
+
+    (scene as unknown as { onPlayerHit(): void }).onPlayerHit();
+
+    expect(gs.lives).toBe(0);
+    expect(fanfareSpy).not.toHaveBeenCalled();
+    expect(victorySpy).not.toHaveBeenCalled();
+
+    stepGameUntil(
+      booted!.game,
+      'defeat → GameOverScene',
+      () => booted!.game.scene.isActive('GameOverScene'),
+    );
+
+    const gameOver = booted!.game.scene.getScene(
+      'GameOverScene',
+    ) as GameOverScene;
+    expect(gameOver.getWon()).toBe(false);
+  });
+});
+
 describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () => {
   let booted: BootedGame | null = null;
 
@@ -6724,11 +7271,12 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
     const firstWaveX = scene.getEnemies()[0].x;
 
     // Advance the drift so the carry-over has a non-zero shared base to
-    // preserve (28 px/s → ~28 px after one second).
+    // preserve (28 px/s → ~28 px after one second, less up to
+    // 2 × SCOUT_WEAVE_AMPLITUDE_X_PX of shared weave travel).
     scene.tick(1.0);
     const survivor = scene.getEnemies()[0];
     const xBefore = survivor.x;
-    expect(xBefore).toBeGreaterThan(firstWaveX + 20);
+    expect(xBefore).toBeGreaterThan(firstWaveX + 12);
 
     // Time out the wave → transition pause → next wave spawns with the
     // surviving formation enemies carried over.
@@ -6742,12 +7290,13 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
     // No snap: the survivor kept drifting through the transition AND the
     // wave-2 spawn. The ~1.5 s transition tick (drift keeps advancing in the
     // pause, AH-0MUNS3ZQ1002DJ9S AC3) plus the 0.001 s spawn tick advance
-    // the drift by ~42 px; a spawn-time reset would snap it back below the
+    // the drift by ~42 px (within 2 × SCOUT_WEAVE_AMPLITUDE_X_PX of shared
+    // weave travel); a spawn-time reset would snap it back below the
     // pre-timeout position instead.
     const xAfter = survivor.x;
     expect(xAfter).toBeGreaterThan(xBefore);
-    expect(xAfter - xMid).toBeGreaterThan(30);
-    expect(xAfter - xMid).toBeLessThan(55);
+    expect(xAfter - xMid).toBeGreaterThan(20);
+    expect(xAfter - xMid).toBeLessThan(64);
   });
 
   it('AC3 — a clean wipe (no survivors) still starts the next wave at its configured positions', async () => {
@@ -6757,11 +7306,12 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
 
     // Deliberately advance the drift so the clean wipe has a non-zero base
     // to erase: a leaked carry-over base would show up as an offset here
-    // (28 px/s × 2 s ≈ 56 px of drift).
+    // (28 px/s × 2 s ≈ 56 px of drift, minus up to
+    // 2 × SCOUT_WEAVE_AMPLITUDE_X_PX of shared weave travel).
     scene.tick(2.0);
     const driftedX = scene.getEnemies().filter((e) => e.alive).map((e) => e.x);
     for (let i = 0; i < firstWaveX.length; i += 1) {
-      expect(driftedX[i]).toBeGreaterThan(firstWaveX[i] + 45);
+      expect(driftedX[i]).toBeGreaterThan(firstWaveX[i] + 38);
     }
 
     // Wipe wave 1 with no survivors → transition → wave 2.
@@ -6772,12 +7322,15 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
     const secondWaveX = scene.getEnemies().filter((e) => e.alive).map((e) => e.x);
     expect(secondWaveX.length).toBe(firstWaveX.length);
     // A clean start re-places the fresh wave at its configured startX — near
-    // where wave 1 began (bounded ±2 px wiggle each side, plus boot jitter),
-    // and nowhere near its drifted positions (a leaked carry-over base would
-    // keep the ~56+ px drift offset instead of erasing it).
+    // where wave 1 began (bounded by two shared weave amplitudes,
+    // ±SCOUT_WEAVE_AMPLITUDE_X_PX each, plus boot jitter), and nowhere near
+    // its drifted positions (a leaked carry-over base would keep the ~56+ px
+    // drift offset instead of erasing it).
     for (let i = 0; i < firstWaveX.length; i += 1) {
-      expect(Math.abs(secondWaveX[i] - firstWaveX[i])).toBeLessThanOrEqual(12);
-      expect(secondWaveX[i]).toBeLessThan(driftedX[i] - 40);
+      expect(Math.abs(secondWaveX[i] - firstWaveX[i])).toBeLessThanOrEqual(
+        2 * SCOUT_WEAVE_AMPLITUDE_X_PX + 4,
+      );
+      expect(secondWaveX[i]).toBeLessThan(driftedX[i] - 30);
     }
   });
 
@@ -8194,7 +8747,11 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
       scene: PlayScene,
       target: { x: number; y: number; alive: boolean },
     ): void {
-      for (let guard = 0; guard < 12 && target.alive; guard++) {
+      for (let guard = 0; guard < 24 && target.alive; guard++) {
+        // A deferred hold-full choice opens on the first free tick and
+        // pauses the scene (tick() no-ops while paused); resolve it as a
+        // player would — the same guard `hitMiniBossUntilDead` carries.
+        if (resolveMineralChoiceIfOpen(scene)) continue;
         scene.spawnPlayerBullet(target.x, target.y, 0, 0);
         // Zero-length step: the bullet resolves on the target's exact point
         // without letting the formation drift move it away first.
@@ -9257,6 +9814,15 @@ describe('PlayScene — mini-boss encounter (AH-0MVCRBISU006NUN5)', () => {
       () => false;
     scene.finishSpawnAnimations();
     const player = scene.getPlayer()!;
+    const liveEnemies = [...scene.getEnemies()].filter((e) => e.alive);
+    expect(liveEnemies.length).toBeGreaterThan(0);
+    // The Scouts weave and swoop on the shared movement path
+    // (AH-0MXCE2E58004JS1U), so two otherwise near-equidistant formation
+    // members can swap which is nearest during the tick that resolves the
+    // bolt. Park the ship close beneath one live enemy so the nearest is
+    // unambiguous while the bolt still resolves through the real target rule.
+    const anchor = liveEnemies[0];
+    player.setPosition(anchor.x, anchor.y + 40);
     const nearest = [...scene.getEnemies()]
       .filter((e) => e.alive)
       .sort(

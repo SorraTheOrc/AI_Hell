@@ -15,11 +15,14 @@ import { Ghost, personalityFromKey } from './Ghost';
 import { Grunt } from './Grunt';
 import { Harvester } from './Harvester';
 import { LaneTraffic } from './LaneTraffic';
+import { Looper } from './Looper';
 import { Diver } from './Diver';
 import { OrbitalStrike } from './OrbitalStrike';
 import { PhaserEntity } from './Phaser';
 import { Raider } from './Raider';
 import { Scout } from './Scout';
+import { SineWaver } from './SineWaver';
+import { Swooper } from './Swooper';
 import { Swarm } from './Swarm';
 import { Tank } from './Tank';
 import type {
@@ -31,7 +34,9 @@ import type { EliteBehaviour } from '../core/eliteVocabulary';
 import type { Mineral } from './Mineral';
 import type { EnemyConfig } from '../core/enemyConfig';
 import { SWARM_CLUSTER_COUNT } from './Swarm';
+import { BULLET_CONSTANT_ID } from '../scenes/core/bulletMovement';
 import { SWARM_CLUSTER_ROW_STRIDE } from '../utils/formations';
+import type { MovementPathRun } from '../scenes/core/movementPaths';
 
 /**
  * Optional per-entity seam: plays the entity-specific destruction sound
@@ -40,7 +45,9 @@ import { SWARM_CLUSTER_ROW_STRIDE } from '../utils/formations';
  * exactly once.
  */
 interface DestructionAudioSeam {
-  playDestructionAudio?(): void;
+  playDestructionAudio?(
+    context?: import('../audio/enemyDestructionAudio').EnemyDestructionAudioContext,
+  ): void;
 }
 
 /**
@@ -65,10 +72,22 @@ interface SeekSeam {
   updatePosition?(dt: number): void;
 }
 
-export type EnemyEntity = (Scout | Diver | Tank | PhaserEntity | Swarm | Asteroid | Harvester | Capturer | Ghost | Centipede | Grunt | Raider | OrbitalStrike | LaneTraffic) &
+/**
+ * Optional shared movement-path seam (AH-0MXCE29Y80029ADH). Every `BaseEnemy`
+ * exposes it — the run is seeded once at construction from the entity's
+ * seeded rng, and is `undefined` when the entity carries no path. Scenes add
+ * `advanceMovementPath(entity.movementPathRun, dt)` on top of the formation
+ * base they already derive.
+ */
+interface MovementPathSeam {
+  readonly movementPathRun?: MovementPathRun;
+}
+
+export type EnemyEntity = (Scout | Diver | Tank | PhaserEntity | Swarm | Asteroid | Harvester | Capturer | Ghost | Centipede | Grunt | Raider | OrbitalStrike | LaneTraffic | Looper) &
   DestructionAudioSeam &
   FormationReanchorSeam &
-  SeekSeam & {
+  SeekSeam &
+  MovementPathSeam & {
     /** Tractor-beam seam (Galaga capturer, AH-0MV01EFII008298D). */
     getCaptureBeam?(): import('../scenes/core/captureBeam').CaptureBeamState | null;
     notifyPlayerCaptured?(): void;
@@ -259,16 +278,42 @@ function buildEnemyEntity(
       );
       return new Swarm(scene, { x, y, formationOffset: offset, ...opts }, clusterIndex);
     }
+    // Net-new Galaxian-style swooper (AH-0MXCE2GCY007CE69): owns the shared
+    // `swoop` path as its signature behaviour and its own distinct body.
+    case 'swooper':
+      return new Swooper(scene, { x, y, formationOffset: offset, ...opts });
+    // Net-new R-Type-style sine waver (AH-0MXCE2GWZ005P5T5): owns the shared
+    // `weave` path at a pronounced lateral amplitude and its own dart body.
+    case 'sine-waver':
+      return new SineWaver(scene, { x, y, formationOffset: offset, ...opts });
+    // Net-new looping figure-eight flyer (AH-0MXCE2HH9004ZEHJ): owns the
+    // shared continuous `loop` path and its own infinity-loop body.
+    case 'looper':
+      return new Looper(scene, { x, y, formationOffset: offset, ...opts });
     case 'scout':
+      return new Scout(scene, { x, y, formationOffset: offset, ...opts });
     // Space Invaders marching block (AH-0MV01EDZS0005R20) reuses the Scout
     // body; its distinct behaviour is the shared `march` movement policy, not
-    // a new entity class.
+    // a new entity class. Unknown keys fall back to Scout — deterministic
+    // behaviour for Save As custom enemies without a dedicated entity class.
+    // Neither carries the Scout's default weave + swoop movement path
+    // (AH-0MXCE2E58004JS1U): march keeps its bounded stepping descent and a
+    // custom fallback keeps the pre-path behaviour (an empty path spec instead
+    // of the Scout class default).
     case 'march':
     default: {
-      // Unknown keys fall back to Scout — deterministic behaviour for
-      // Save As custom enemies without a dedicated entity class.
       // Custom visuals/bullet tunings are still applied via opts.
-      return new Scout(scene, { x, y, formationOffset: offset, ...opts });
+      return new Scout(scene, {
+        x,
+        y,
+        formationOffset: offset,
+        ...opts,
+        // Preserve the pre-variety straight aimed shot for the march block and
+        // unknown/custom keys (the Scout archetype itself fires accelerating
+        // pellets through SCOUT_BULLET_MOVEMENT).
+        bulletMovement: { pattern: BULLET_CONSTANT_ID },
+        movementPath: [],
+      });
     }
   }
 }

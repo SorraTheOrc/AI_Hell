@@ -95,7 +95,7 @@ and keep a safe default.
 | Feature | Knob(s) |
 |---|---|
 | reaction latency | `humanInput.reactionTimeMs`, `commitment.minCommitSeconds`, `firePredictionHorizon` |
-| key-hold distribution | `humanInput.thrustPressMinMs` / `MaxMs` / `MaxMsLong`, `humanInput.turnPressMinMs` |
+| key-hold distribution | `humanInput.thrustPressMinMs` / `MaxMs` / `MaxMsLong`, `humanInput.turnPressMinMs` / `turnPressMaxMs` / `turnCooldownMs` |
 | input cadence | `humanInput.alignmentToleranceRad`, `humanInput.turnHysteresisRad` |
 | target preferences | objective priority bands (`mineralBase`, `powerUpBase`, `enemyBase`) |
 | engagement distances | `engagementRange`, `firePredictionHorizon`, `humanInput.aimAlignmentToleranceRad` |
@@ -120,7 +120,9 @@ models the governor the bot actually flies, so it moves them
 |---|---|---|---|
 | `alignmentToleranceRad` | input cadence (`inputChangesPerSecond`) | 0.10–0.22 rad | 0.16 |
 | `turnHysteresisRad` | input cadence | 0.14–0.36 rad | 0.25 |
-| `turnPressMinMs` | mean key hold (`meanHoldSeconds`) × 0.1 | 15–90 ms | 30 |
+| `turnPressMinMs` | mean key hold (`meanHoldSeconds`) × 0.4 | 100–240 ms | 120 |
+| `turnPressMaxMs` | `turnPressMinMs` × 1.5 (band top) | = fitted floor × 1.5 | 180 |
+| `turnCooldownMs` | `turnPressMinMs` × 5/6 (re-press gap) | = fitted floor × 5/6 | 100 |
 | `aimAlignmentToleranceRad` | fitted `engagementRange` | 0.03–0.12 rad | 0.05 |
 | `maxAimErrorRad` | co-fitted with the effective aim deadband | 0.01–0.35 rad | = aim deadband |
 
@@ -132,8 +134,12 @@ markedly twitchy or deliberate human moves the knob:
   fully deliberate human (≤ 2 input changes/s) gets the widest 0.22 rad / 0.36
   rad, a fully rapid one (≥ 6/s) the tightest 0.10 rad / 0.14 rad, and 4
   changes/s reproduces the shipped 0.16 rad / 0.25 rad exactly.
-- **Turn-press hold** is a tenth of the human's mean key hold, so 300 ms holds
-  reproduce the shipped 30 ms and a short-tap player gets a snappier turn.
+- **Turn-press hold** is 0.4 of the human's mean key hold, so 300 ms holds
+  reproduce the shipped `Default` preset's 120 ms press floor, band top (×1.5)
+  and re-press gap (×5/6), and a short-tap player gets a snappier turn. The
+  clamp floor is **100 ms** (the human-tap threshold the churn measurement
+  pins, `SHORT_TURN_PRESS_MS`), so a fitted pilot is never clamped back below a
+  human tap (AH-0MXLSTZFM0086W20 · AC6).
 - **Aim deadband** is derived geometrically from the **fitted** stand-off: a
   shot fired with heading error `θ` at range `d` misses laterally by `d·θ`, so
   `θ = 8 px / d` keeps the residual offset inside **half** the 16 px hostile

@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_REVERSAL_WINDOW_SECONDS,
+  SHORT_TURN_PRESS_MS,
   summariseTurnChurn,
   turnSamplesFromTelemetry,
   type TurnInputSample,
@@ -35,6 +36,58 @@ function trace(
   }
   return samples;
 }
+
+describe('turn press-length distribution (AH-0MXLSTZFM0086W20 · AC3)', () => {
+  it('reports the shortest press and the mean of a hand-counted trace', () => {
+    // A 2-tick press (33 ms, sub-human) then a 12-tick press (200 ms).
+    const summary = summariseTurnChurn(
+      trace([
+        { ticks: 2, turn: 'left' },
+        { ticks: 3 },
+        { ticks: 12, turn: 'right' },
+        { ticks: 5 },
+      ]),
+      DT,
+    );
+    expect(summary.turnPresses).toBe(2);
+    expect(summary.turnPressMinSeconds).toBeCloseTo(2 * DT, 10);
+    expect(summary.turnPressMeanSeconds).toBeCloseTo(7 * DT, 10);
+  });
+
+  it('counts only presses shorter than the documented human-tap threshold', () => {
+    expect(SHORT_TURN_PRESS_MS).toBe(100);
+    // 5 ticks (83 ms) is short; 6 ticks (100 ms) is exactly at the threshold
+    // and therefore not short; 9 ticks (150 ms) is comfortably clear.
+    const summary = summariseTurnChurn(
+      trace([
+        { ticks: 5, turn: 'left' },
+        { ticks: 4 },
+        { ticks: 6, turn: 'right' },
+        { ticks: 4 },
+        { ticks: 9, turn: 'left' },
+        { ticks: 4 },
+      ]),
+      DT,
+    );
+    expect(summary.turnShortPresses).toBe(1);
+    expect(summary.turnPressMinSeconds).toBeCloseTo(5 * DT, 10);
+  });
+
+  it('accepts a threshold override so a caller can measure against another tap length', () => {
+    const summary = summariseTurnChurn(
+      trace([{ ticks: 9, turn: 'left' }, { ticks: 3 }]),
+      DT,
+      { shortPressThresholdMs: 200 },
+    );
+    expect(summary.turnShortPresses).toBe(1);
+  });
+
+  it('reports a zero shortest press and no short presses on an idle trace', () => {
+    const summary = summariseTurnChurn(trace([{ ticks: 30 }]), DT);
+    expect(summary.turnPressMinSeconds).toBe(0);
+    expect(summary.turnShortPresses).toBe(0);
+  });
+});
 
 describe('summariseTurnChurn', () => {
   it('reports an idle trace as zero churn', () => {

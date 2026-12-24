@@ -86,7 +86,7 @@ import {
   EVOLUTION_MIN_HALF_LEVEL,
   WEAPON_PAIRINGS,
 } from '../../utils/weaponEvolutions';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import {
   authoredRingBaseMass,
   DEFAULT_FRONTIER_TUNING,
@@ -95,7 +95,14 @@ import {
 import { createRingState } from './hexRing';
 import { POWER_UP_CATALOGUE, type PowerUpId } from '../../powerups/types';
 import { WEAPON_CATALOGUE, type WeaponId } from '../../utils/weapons';
-import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
+import { collectProductionSourceFiles, definesFunction } from '../../test/duplicateBodyGuard';
+import {
+  applyUpgrade,
+  evaluateUpgrade,
+  type UpgradeEligibility,
+  type UpgradeSnapshotAdapter,
+  type UpgradeWallet,
+} from './upgradeShared';
 import { resolveStarterWeaponId } from './starterWeapon';
 
 /** The minimal fleet every hangar starts from, with optional overrides. */
@@ -133,7 +140,7 @@ function gatedWeapon(minRing: number): StartingWeaponDefinition {
 }
 
 describe('hangar catalogue — the unlock tree is data of record', () => {
-  it('offers three extra hulls, fifteen purchasable starting weapons and two modifiers', () => {
+  it('offers three extra hulls, seventeen purchasable starting weapons and two modifiers', () => {
     const buyable = HANGAR_CATALOGUE.filter((item) => !item.starter);
 
     // Three non-starter hulls: the ring-1 Bulwark, ring 2's extra-hit-points
@@ -147,12 +154,12 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     // free legacy starter `spread` (now a non-starter, parent
     // AH-0MWW69GDL002OQV6, but still a purchasable ring-1 weapon and part of
     // the random draw pool) and the eleven promoted ids. `cannon` stays
-    // excluded, so 16 CSV rows − `cannon` = 15 sellable weapons.
+    // excluded, so 18 CSV rows − `cannon` = 17 sellable weapons.
     expect(
       buyable.filter(
         (item) => item.kind === 'weapon' && isPurchasableEntry(item),
       ),
-    ).toHaveLength(15);
+    ).toHaveLength(17);
     // Two **purchasable** modifiers since AH-0MVWZYJ740037EZ1: the extra-life
     // kit and the defending-bot skill modifier (a different rewarded choice,
     // not a copy). The three ring-2 hull-training modifiers are grant-only
@@ -186,13 +193,13 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
     expect(modifierSkill).toBeDefined();
     expect(modifierSkill!.bonus).toBeGreaterThan(0);
 
-    // Both are trained against a boss that is actually authored on a hex, so a
-    // skill can never be dead data.
-    const authoredBosses = new Set<string>(
-      HEX_RING_DEFINITIONS.map((hex) => hex.boss as string),
-    );
-    expect(authoredBosses.has(hullSkill!.bossType)).toBe(true);
-    expect(authoredBosses.has(modifierSkill!.bossType)).toBe(true);
+    // Both carry a well-formed boss identity (the procedural generator draws
+    // boss names from its own pool, so there is no fixed authored boss table to
+    // pin membership against any more).
+    for (const skill of [hullSkill!, modifierSkill!]) {
+      expect(skill.bossType).toMatch(/^[a-z0-9-]+$/);
+      expect(skill.bossType.length).toBeGreaterThan(0);
+    }
 
     // Unique skill ids, so a hull and a modifier granting the same training
     // would collapse to one entry rather than silently double-stacking.
@@ -797,7 +804,7 @@ describe('resolvePlayerStrength — the player-strength vocabulary', () => {
       DEFENDER_UPGRADE_WEIGHTS.systems;
     expect(strengthMove).toBe(expectedStrengthMove);
 
-    const ring2 = createRingState(2, HEX_RING_DEFINITIONS);
+    const ring2 = createRingState(2, GENERATED_RING_DEFINITIONS);
     const plainBudget = ringAggressionBudget(plainStrength, ring2);
     const trainedBudget = ringAggressionBudget(trainedStrength, ring2);
     const gainPerStrengthPoint = DEFAULT_FRONTIER_TUNING.gainPerStrengthPoint;
@@ -3261,5 +3268,146 @@ describe('legacy starter ownership is preserved (AH-0MXBCEW870030EKT)', () => {
     // `spread`: a save that recorded `wave_laser` owns only that starter.
     expect(ownsEntry(migrated, entry('spread'))).toBe(false);
     expect(ownsPlan(migrated, 'spread')).toBe(false);
+  });
+});
+
+// ── Hangar upgrade path routed through the shared module (F3, AH-0MXNVN2AA002JJMY) ──
+//
+// The shared parameterised rule (`upgradeShared.ts`) is the one decision flow
+// for both stacks. These specs pin that the player (hangar) path delegates to
+// it instead of carrying its own copy: the curve and decision bodies live once,
+// and `costToUpgrade` / `buyUpgrade` return the shared verdict/application
+// projection for the same inputs.
+
+describe('economy upgrade rule — routed through the shared upgrade module (AH-0MXNVN2AA002JJMY)', () => {
+  const RICH = { bankedMinerals: 1_000_000, bankedCores: 10_000 };
+  const context: HangarPurchaseContext = { ringIndex: 1 };
+
+  const hangarLevelsAdapter: UpgradeSnapshotAdapter<PermanentUpgradeLevels> = {
+    clone: cloneLevels,
+    setLevel(levels, kind, id, level) {
+      if (kind === 'weapon') {
+        const rows = levels.weapons.some((row) => row.id === id)
+          ? levels.weapons.map((row) => (row.id === id ? { ...row, level } : row))
+          : [...levels.weapons, { id: id as WeaponId, level }];
+        return { ...levels, weapons: rows };
+      }
+      const rows = levels.powerUps.some((row) => row.id === id)
+        ? levels.powerUps.map((row) => (row.id === id ? { ...row, level } : row))
+        : [...levels.powerUps, { id: id as PowerUpId, level }];
+      return { ...levels, powerUps: rows };
+    },
+  };
+
+  it('delegates to the shared module and keeps no local curve or decision copy', () => {
+    const home = path.join(process.cwd(), 'src/core/hangarWar/hangarEconomy.ts');
+    const source = fs.readFileSync(home, 'utf8');
+    expect(source).toMatch(/from '\.\/upgradeShared'/);
+    expect(source).toMatch(/\bevaluateUpgrade\b/);
+    expect(source).toMatch(/\bapplyUpgrade\b/);
+    expect(definesFunction(source, 'upgradePrice')).toBe(false);
+    expect(source).not.toContain('UPGRADE_BASE_MINERALS');
+    expect(source).not.toContain('UPGRADE_MINERALS_PER_LEVEL');
+  });
+
+  it('matches the shared evaluateUpgrade verdict and applyUpgrade application across every case', () => {
+    const cases: Array<{
+      name: string;
+      hangar: HangarState;
+      id: string;
+      kind: 'weapon' | 'power-up';
+      levels: PermanentUpgradeLevels;
+      eligibility: UpgradeEligibility;
+    }> = [
+      {
+        name: 'unknown kind',
+        hangar: hangarWith(),
+        id: 'not_a_real_kind',
+        kind: 'weapon',
+        levels: levelsOf(),
+        eligibility: { kind: 'refuse', reason: 'unknown' },
+      },
+      {
+        name: 'non-upgradeable power-up',
+        hangar: hangarWith({ unlockedPowerUps: ['shield'] }),
+        id: 'shield',
+        kind: 'power-up',
+        levels: levelsOf([], [['shield', 3]]),
+        eligibility: { kind: 'refuse', reason: 'non-upgradeable' },
+      },
+      {
+        name: 'unowned kind',
+        hangar: hangarWith(),
+        id: 'ricochet',
+        kind: 'weapon',
+        levels: levelsOf(),
+        eligibility: { kind: 'refuse', reason: 'unowned' },
+      },
+      {
+        name: 'first priced step from the base level',
+        hangar: hangarWith({ unlockedWeapons: ['spread'], ...RICH }),
+        id: 'spread',
+        kind: 'weapon',
+        levels: levelsOf(),
+        eligibility: { kind: 'upgrade', currentLevel: 1 },
+      },
+      {
+        name: 'capped at the shared ceiling',
+        hangar: hangarWith({ unlockedWeapons: ['spread'], ...RICH }),
+        id: 'spread',
+        kind: 'weapon',
+        levels: levelsOf([['spread', MAX_PERMANENT_LEVEL]]),
+        eligibility: { kind: 'upgrade', currentLevel: MAX_PERMANENT_LEVEL },
+      },
+      {
+        name: 'unaffordable power-up with exact shortfall',
+        hangar: hangarWith({
+          unlockedPowerUps: ['bomb'],
+          bankedMinerals: 10,
+          bankedCores: 0,
+        }),
+        id: 'bomb',
+        kind: 'power-up',
+        levels: levelsOf([], [['bomb', 2]]),
+        eligibility: { kind: 'upgrade', currentLevel: 2 },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const wallet: UpgradeWallet = {
+        bankedMinerals: testCase.hangar.bankedMinerals,
+        bankedCores: testCase.hangar.bankedCores,
+      };
+      const verdict = evaluateUpgrade({
+        eligibility: testCase.eligibility,
+        priceSource: { kind: 'shared-curve' },
+        maxLevel: MAX_PERMANENT_LEVEL,
+        wallet,
+      });
+
+      const check = costToUpgrade(testCase.hangar, testCase.id, testCase.levels, context);
+      expect(check, testCase.name).toEqual({
+        ok: verdict.ok,
+        reason: verdict.reason,
+        price: verdict.price,
+        shortfall: verdict.shortfall,
+      });
+
+      const result = buyUpgrade(testCase.hangar, testCase.id, testCase.levels, context);
+      const applied = applyUpgrade({
+        verdict,
+        id: testCase.id,
+        kind: testCase.kind,
+        wallet,
+        snapshot: testCase.levels,
+        adapter: hangarLevelsAdapter,
+      });
+      expect(result.ok, testCase.name).toBe(applied.ok);
+      expect(result.reason, testCase.name).toBe(applied.reason);
+      expect(result.spent, testCase.name).toEqual(applied.spent);
+      expect(result.levels, testCase.name).toEqual(applied.snapshot);
+      expect(result.hangar.bankedMinerals, testCase.name).toBe(applied.wallet.bankedMinerals);
+      expect(result.hangar.bankedCores, testCase.name).toBe(applied.wallet.bankedCores);
+    }
   });
 });

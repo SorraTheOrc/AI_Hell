@@ -8,7 +8,7 @@
  * weakness or rule of its own — the single source of the dialog text is the
  * pure `buildSortieResultView` builder
  * (`src/core/hangarWar/sortieResult.ts`). The scene therefore imports neither
- * the capture cycle, the authored hex definitions nor the hangar store, so a
+ * the capture cycle, the generated hex definitions nor the hangar store, so a
  * shipped rule can never be re-implemented (or drift) here.
  *
  * ## The shipped overlay contract

@@ -17,10 +17,20 @@ import {
   SCOUT_BULLET_SPEED,
   SCOUT_COLOR,
   SCOUT_FIRE_INTERVAL,
+  SCOUT_MOVEMENT_PATH,
   SCOUT_SIZE,
+  SCOUT_WEAVE_AMPLITUDE_X_PX,
   Scout,
-  FormationOffset,
+  type ScoutConfig,
+  type FormationOffset,
 } from './Scout';
+import {
+  SWOOP_PEAK_Y_PX,
+  advanceMovementPath,
+  createMovementPathRun,
+} from '../scenes/core/movementPaths';
+import { ENEMY_MOVEMENT_REGISTRY } from '../scenes/core/enemyMovement';
+import { createSeededRng } from '../core/rng';
 
 /** Minimal scene that only constructs Scouts (no scene logic needed). */
 class HarnessScene extends Phaser.Scene {
@@ -385,13 +395,16 @@ describe('Scout entity (visuals, firing, destruction)', () => {
 
     // A collision system would push overlapping bodies apart (by at least
     // one full body width). Here the scouts stay co-located: y is exact
-    // (wiggle is x-only), x differs only by each scout's independent
-    // ±2 px wiggle animation.
+    // (the weave is lateral — amplitudeY 0 — and no swoop sortie has begun
+    // within 16 ms), x differs only by each scout's independent weave
+    // offset (bounded by the weave amplitude, SCOUT_WEAVE_AMPLITUDE_X_PX).
     expect(left.alive).toBe(true);
     expect(right.alive).toBe(true);
     expect(left.y).toBe(270);
     expect(right.y).toBe(270);
-    expect(Math.abs(left.x - right.x)).toBeLessThanOrEqual(4.2);
+    expect(Math.abs(left.x - right.x)).toBeLessThanOrEqual(
+      2 * SCOUT_WEAVE_AMPLITUDE_X_PX + 1e-6,
+    );
   });
 
   it('firing is unaffected by headless audio — audio helpers are safe no-ops without an AudioContext', async () => {
@@ -575,5 +588,182 @@ describe('Scout entity (visuals, firing, destruction)', () => {
     expect(scout.isTelling).toBe(true);
     expect(scout.tryFireAimedBullet(t0 + SCOUT_ADVANCE_CUE_DURATION)).not.toBeNull();
     spy.mockRestore();
+  });
+});
+
+// ── Shared movement path: weave + swoop (AH-0MXCE2E58004JS1U) ───────
+
+describe('Scout shared movement path — weave + swoop sortie (AH-0MXCE2E58004JS1U)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  /** A Scout seeded identically so its path is reproducible. */
+  function seededScout(
+    seed: number,
+    extra: Partial<ScoutConfig> = {},
+  ): Scout {
+    return new Scout(booted!.scene, {
+      x: 100,
+      y: 100,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(seed),
+      ...extra,
+    });
+  }
+
+  it('rides the shared movement path, not a local movement component', async () => {
+    booted = await bootScene([HarnessScene]);
+    const before = ENEMY_MOVEMENT_REGISTRY.size;
+
+    const scout = seededScout(7);
+
+    // No local component registration (the old scout-wiggle default is gone)
+    // and no formation-seam override: the motion is the shared path run.
+    expect(scout.movementId).toBe(null);
+    expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before);
+    expect(
+      Object.prototype.hasOwnProperty.call(Scout.prototype, 'applyFormationPosition'),
+    ).toBe(false);
+    expect(scout.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'weave',
+      'swoop',
+    ]);
+    scout.destroy();
+  });
+
+  it('matches the shared weave + swoop step functions tick-for-tick (no divergent copy)', async () => {
+    booted = await bootScene([HarnessScene]);
+    const DT = 0.05;
+
+    const scout = seededScout(21);
+    // The reference run is built from the same seeded stream through the
+    // shared vocabulary — the Scout's motion may only come from that seam.
+    const reference = createMovementPathRun(
+      SCOUT_MOVEMENT_PATH,
+      createSeededRng(21),
+    );
+
+    for (let frame = 0; frame < 400; frame++) {
+      const got = advanceMovementPath(scout.movementPathRun, DT);
+      const expected = advanceMovementPath(reference, DT);
+      expect(got.x, `x frame ${frame}`).toBeCloseTo(expected.x, 10);
+      expect(got.y, `y frame ${frame}`).toBeCloseTo(expected.y, 10);
+    }
+    scout.destroy();
+  });
+
+  it('traces a visibly distinct path from plain driftX: weave oscillation plus a swoop sortie', async () => {
+    booted = await bootScene([HarnessScene]);
+    const scout = seededScout(3);
+    const run = scout.movementPathRun!;
+    const DT = 1 / 60;
+    // 12 s covers the largest seeded idle gap (8 s) plus the 0.9 s sortie.
+    const frames = Math.round(12 / DT);
+
+    let maxAbsX = 0;
+    let maxAbsY = 0;
+    let sortieBeyondWeave = false;
+    let weaveWithinAmplitude = true;
+    for (let frame = 0; frame < frames; frame++) {
+      const off = advanceMovementPath(run, DT);
+      maxAbsX = Math.max(maxAbsX, Math.abs(off.x));
+      maxAbsY = Math.max(maxAbsY, Math.abs(off.y));
+      if (Math.abs(off.x) > SCOUT_WEAVE_AMPLITUDE_X_PX + 1) sortieBeyondWeave = true;
+      // While no sortie is active the offset is the weave alone: lateral
+      // only, bounded by the subtle amplitude.
+      if (Math.abs(off.y) === 0 && Math.abs(off.x) > SCOUT_WEAVE_AMPLITUDE_X_PX) {
+        weaveWithinAmplitude = false;
+      }
+    }
+
+    // Weave: lateral travel exceeds a negligible wiggle (plain driftX would
+    // leave the whole path offset at zero).
+    expect(maxAbsX).toBeGreaterThan(SCOUT_WEAVE_AMPLITUDE_X_PX * 0.9);
+    // Swoop: the periodic sortie breaks away beyond the weave on both axes
+    // (the weave is lateral only — amplitudeY 0 — so y travel proves the
+    // swoop). A weave-only path fails this.
+    expect(sortieBeyondWeave).toBe(true);
+    expect(maxAbsY).toBeGreaterThan(SWOOP_PEAK_Y_PX * 0.8);
+    // The idle weave stays within its subtle bound on x.
+    expect(weaveWithinAmplitude).toBe(true);
+    scout.destroy();
+  });
+
+  it('eases a completed swoop sortie back to the slot and mirrors the next one', async () => {
+    booted = await bootScene([HarnessScene]);
+    const scout = seededScout(5);
+    const run = scout.movementPathRun!;
+    const DT = 1 / 60;
+
+    const peaks: number[] = [];
+    let sortieActive = false;
+    let sortiePeak = 0;
+    let idleAfterActive = false;
+    for (let frame = 0; frame < 60 * 30 && peaks.length < 2; frame++) {
+      const off = advanceMovementPath(run, DT);
+      if (Math.abs(off.y) > 1e-6) {
+        // A sortie is in flight: y is non-zero and its peak x drives the side.
+        sortieActive = true;
+        if (Math.abs(off.x) > Math.abs(sortiePeak)) sortiePeak = off.x;
+      } else if (sortieActive) {
+        // The arc ended exactly back on the slot: vertical offset is zero and
+        // the lateral offset is back inside the idle weave bound.
+        idleAfterActive = true;
+        peaks.push(sortiePeak);
+        sortieActive = false;
+        sortiePeak = 0;
+        expect(Math.abs(off.x)).toBeLessThanOrEqual(SCOUT_WEAVE_AMPLITUDE_X_PX + 1e-6);
+      }
+    }
+
+    // Two complete sorties ran; the shared swoop flips sides after each.
+    expect(idleAfterActive).toBe(true);
+    expect(peaks.length).toBe(2);
+    expect(Math.sign(peaks[0])).toBe(-Math.sign(peaks[1]));
+    scout.destroy();
+  });
+
+  it('is deterministic: identically seeded Scouts replay identical paths, different seeds diverge', async () => {
+    booted = await bootScene([HarnessScene]);
+    const DT = 1 / 60;
+    const a = seededScout(99);
+    const b = seededScout(99);
+    const c = seededScout(100);
+
+    let diverged = false;
+    for (let frame = 0; frame < 600; frame++) {
+      const offA = advanceMovementPath(a.movementPathRun, DT);
+      const ax = offA.x;
+      const ay = offA.y;
+      const offB = advanceMovementPath(b.movementPathRun, DT);
+      const offC = advanceMovementPath(c.movementPathRun, DT);
+      expect(offB.x, `x frame ${frame}`).toBeCloseTo(ax, 10);
+      expect(offB.y, `y frame ${frame}`).toBeCloseTo(ay, 10);
+      if (Math.abs(offC.x - ax) > 1e-9 || Math.abs(offC.y - ay) > 1e-9) {
+        diverged = true;
+      }
+    }
+    expect(diverged).toBe(true);
+    a.destroy();
+    b.destroy();
+    c.destroy();
+  });
+
+  it('accepts an explicit movementPath override (default spec is replaceable)', async () => {
+    booted = await bootScene([HarnessScene]);
+    const zero = seededScout(13, { movementPath: [] });
+    expect(zero.movementPathRun?.entries).toEqual([]);
+    const off = advanceMovementPath(zero.movementPathRun, 0.5);
+    expect(off.x).toBe(0);
+    expect(off.y).toBe(0);
+    zero.destroy();
+
+    const custom = seededScout(13, { movementPath: { id: 'weave' } });
+    expect(custom.movementPathRun?.entries.map((entry) => entry.id)).toEqual(['weave']);
+    custom.destroy();
   });
 });

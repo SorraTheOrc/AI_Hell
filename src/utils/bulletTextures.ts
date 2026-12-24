@@ -103,6 +103,8 @@ const SHAPE_RADIAL_EXTENT: Record<BulletShape, number> = {
   chevron: 1,
   // The pellet's three bumps and its faint outer pulse ring.
   pellet: 1.7,
+  // The mine's eight hazard spikes extend to 1.38 × radius.
+  mine: 1.6,
 };
 
 /** Packs a colour into a short stable key fragment (`0x00ff00` → `ff00`). */

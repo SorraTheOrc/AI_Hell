@@ -3,12 +3,15 @@
     "id": "cannon",
     "name": "Cannon",
     "description": "Permanent default weapon — one bullet straight ahead.",
+    "category": "exempt",
     "offsets": [
       0
     ],
     "fireRateMs": 375,
     "bulletColor": 65535,
     "bulletShape": "circle",
+    "bulletSize": 1,
+    "bulletLifetime": 0.75,
     "bulletRim": 16777215,
     "bulletTrail": 3.5,
     "muzzleFlash": {
@@ -21,14 +24,13 @@
       "radius": 9,
       "duration": 0.16,
       "cue": "playCannonImpactSound"
-    },
-    "bulletSize": 1,
-    "bulletLifetime": 0.75
+    }
   },
   "spread": {
     "id": "spread",
     "name": "Spread",
     "description": "Adds a 3-bullet fan (−30°/0°/+30°).",
+    "category": "rapid",
     "offsets": [
       -0.5235987755982988,
       0,
@@ -37,6 +39,8 @@
     "fireRateMs": 1500,
     "bulletColor": 16755200,
     "bulletShape": "diamond",
+    "bulletSize": 0.8,
+    "bulletLifetime": 0.7,
     "bulletRim": 16768358,
     "bulletTrail": 2.2,
     "muzzleFlash": {
@@ -49,25 +53,26 @@
       "radius": 9,
       "duration": 0.16,
       "cue": "playSpreadImpactSound"
-    },
-    "bulletSize": 0.8,
-    "bulletLifetime": 0.7
+    }
   },
   "dual": {
     "id": "dual",
     "name": "Dual",
     "description": "Adds two side-by-side bullets.",
+    "category": "rapid",
     "offsets": [
       0,
       0
     ],
+    "fireRateMs": 1500,
+    "bulletColor": 16711935,
+    "bulletShape": "line",
+    "bulletSize": 0.9,
+    "bulletLifetime": 0.7,
     "sideOffsets": [
       -8,
       8
     ],
-    "fireRateMs": 1500,
-    "bulletColor": 16711935,
-    "bulletShape": "line",
     "bulletShapeLength": 2,
     "bulletThickness": 1.6,
     "bulletTrail": 1.6,
@@ -81,20 +86,21 @@
       "radius": 8,
       "duration": 0.14,
       "cue": "playDualImpactSound"
-    },
-    "bulletSize": 0.9,
-    "bulletLifetime": 0.7
+    }
   },
   "rapid": {
     "id": "rapid",
     "name": "Rapid",
     "description": "Adds single bullets at a much higher fire rate.",
+    "category": "rapid",
     "offsets": [
       0
     ],
     "fireRateMs": 250,
     "bulletColor": 16776960,
     "bulletShape": "spark",
+    "bulletSize": 0.7,
+    "bulletLifetime": 0.375,
     "bulletRim": 16777215,
     "bulletTrail": 1.8,
     "muzzleFlash": {
@@ -107,14 +113,13 @@
       "radius": 7,
       "duration": 0.1,
       "cue": "playRapidImpactSound"
-    },
-    "bulletSize": 0.7,
-    "bulletLifetime": 0.375
+    }
   },
   "wave_laser": {
     "id": "wave_laser",
     "name": "Wave Laser",
     "description": "Adds a short red laser beam that fires in a random direction biased toward the nearest enemy and deals 1 damage to the first enemy it hits.",
+    "category": "long",
     "offsets": [
       0
     ],
@@ -147,6 +152,7 @@
     "id": "ricochet",
     "name": "Ricochet",
     "description": "Adds edge-bouncing shots that ricochet off the arena walls.",
+    "category": "long",
     "offsets": [
       0
     ],
@@ -155,8 +161,9 @@
     "bulletShape": "teardrop",
     "bulletSize": 0.8,
     "bulletLifetime": 1.6,
-    "bulletTrail": 2,
     "bulletRim": 16777215,
+    "bulletTrail": 2,
+    "bounce": 2,
     "muzzleFlash": {
       "color": 3407718,
       "radius": 7,
@@ -167,13 +174,13 @@
       "radius": 9,
       "duration": 0.16,
       "cue": "playRicochetImpactSound"
-    },
-    "bounce": 2
+    }
   },
   "cluster": {
     "id": "cluster",
     "name": "Cluster Missile",
     "description": "Adds a missile that splits into a radial cluster of warheads.",
+    "category": "long",
     "offsets": [
       0
     ],
@@ -182,9 +189,10 @@
     "bulletShape": "missile",
     "bulletSize": 0.9,
     "bulletLifetime": 0.9,
-    "bulletFlame": 1.6,
-    "bulletTrail": 2.4,
     "bulletRim": 16777215,
+    "bulletTrail": 2.4,
+    "bulletFlame": 1.6,
+    "splits": 2,
     "muzzleFlash": {
       "color": 16724838,
       "radius": 9,
@@ -195,21 +203,27 @@
       "radius": 10,
       "duration": 0.18,
       "cue": "playClusterImpactSound"
-    },
-    "splits": 2
+    }
   },
   "options": {
     "id": "options",
     "name": "Options",
     "description": "Adds orbiting satellite pods that each fire radially outward, in the direction of the orb.",
+    "category": "rapid",
     "offsets": [
       0
     ],
     "fireRateMs": 1500,
     "bulletColor": 65484,
     "bulletShape": "chevron",
+    "bulletSize": 0.8,
+    "bulletLifetime": 0.7,
     "bulletRim": 14286834,
     "bulletTrail": 2,
+    "orbit": {
+      "pods": 2,
+      "radius": 28
+    },
     "muzzleFlash": {
       "color": 65484,
       "radius": 6,
@@ -220,29 +234,19 @@
       "radius": 8,
       "duration": 0.15,
       "cue": "playOptionsImpactSound"
-    },
-    "bulletSize": 0.8,
-    "bulletLifetime": 0.7,
-    "orbit": {
-      "pods": 2,
-      "radius": 28
     }
   },
   "nova": {
     "id": "nova",
     "name": "Nova",
     "description": "AOE: an expanding ring around the ship damages every enemy and clears bullets within its radius.",
+    "category": "area",
     "offsets": [
       0
     ],
     "fireRateMs": 3000,
     "bulletColor": 6750207,
     "bulletShape": "ring",
-    "muzzleFlash": {
-      "color": 6750207,
-      "radius": 10,
-      "duration": 0.16
-    },
     "bulletSize": 1.2,
     "bulletLifetime": 0.25,
     "aoe": {
@@ -250,23 +254,24 @@
       "radius": 34,
       "damagesEnemies": true,
       "clearsEnemyBullets": true
+    },
+    "muzzleFlash": {
+      "color": 6750207,
+      "radius": 10,
+      "duration": 0.16
     }
   },
   "mortar": {
     "id": "mortar",
     "name": "Mortar",
     "description": "AOE: detonates at a random point within range, damaging enemies and clearing bullets in a blast.",
+    "category": "area",
     "offsets": [
       0
     ],
     "fireRateMs": 1500,
     "bulletColor": 16737792,
     "bulletShape": "shell",
-    "muzzleFlash": {
-      "color": 16737792,
-      "radius": 9,
-      "duration": 0.16
-    },
     "bulletSize": 1.1,
     "bulletLifetime": 1,
     "aoe": {
@@ -275,18 +280,33 @@
       "damagesEnemies": true,
       "clearsEnemyBullets": true,
       "projectileSpeed": 180
+    },
+    "muzzleFlash": {
+      "color": 16737792,
+      "radius": 9,
+      "duration": 0.16
     }
   },
   "arc": {
     "id": "arc",
     "name": "Arc",
     "description": "AOE: a chaining bolt strikes the nearest enemy and arcs to nearby targets, clearing bullets along the path.",
+    "category": "area",
     "offsets": [
       0
     ],
     "fireRateMs": 750,
     "bulletColor": 13395711,
     "bulletShape": "bolt",
+    "bulletSize": 0.9,
+    "bulletLifetime": 0.25,
+    "aoe": {
+      "trigger": "onFire",
+      "radius": 46,
+      "damagesEnemies": true,
+      "clearsEnemyBullets": true,
+      "chains": 2
+    },
     "muzzleFlash": {
       "color": 13395711,
       "radius": 10,
@@ -297,31 +317,75 @@
       "radius": 9,
       "duration": 0.16,
       "cue": "playArcImpactSound"
-    },
-    "bulletSize": 0.9,
+    }
+  },
+  "quake": {
+    "id": "quake",
+    "name": "Quake",
+    "description": "AOE: an expanding ground-wave ring around the ship damages every enemy and clears bullets within its larger radius.",
+    "category": "area",
+    "offsets": [
+      0
+    ],
+    "fireRateMs": 3000,
+    "bulletColor": 14527061,
+    "bulletShape": "pulse-ring",
+    "bulletSize": 1.3,
     "bulletLifetime": 0.25,
     "aoe": {
       "trigger": "onFire",
-      "radius": 46,
+      "radius": 40,
+      "damagesEnemies": true,
+      "clearsEnemyBullets": true
+    },
+    "muzzleFlash": {
+      "color": 14527061,
+      "radius": 11,
+      "duration": 0.16
+    }
+  },
+  "depth_charge": {
+    "id": "depth_charge",
+    "name": "Depth Charge",
+    "description": "AOE: two small detonations at random points within range, each damaging enemies and clearing bullets in a small blast.",
+    "category": "area",
+    "offsets": [
+      0,
+      0
+    ],
+    "fireRateMs": 3000,
+    "bulletColor": 3377407,
+    "bulletShape": "warhead",
+    "bulletSize": 0.9,
+    "bulletLifetime": 1,
+    "aoe": {
+      "trigger": "onRandom",
+      "radius": 18,
       "damagesEnemies": true,
       "clearsEnemyBullets": true,
-      "chains": 2
+      "projectileSpeed": 180
+    },
+    "muzzleFlash": {
+      "color": 3377407,
+      "radius": 8,
+      "duration": 0.14
     }
   },
   "rear_guard": {
     "id": "rear_guard",
     "name": "Rear Guard",
     "description": "Adds a backward shot that covers the ship’s tail.",
+    "category": "exempt",
     "offsets": [
       3.141592653589793
     ],
     "fireRateMs": 750,
     "bulletColor": 16733593,
     "bulletShape": "pellet",
-    "bulletRim": 16765152,
-    "bulletTrail": 1.6,
     "bulletSize": 0.9,
     "bulletLifetime": 0.75,
+    "bulletRim": 16765152,
+    "bulletTrail": 1.6,
     "muzzleFlash": {
       "color": 16733593,
       "radius": 6,
@@ -338,6 +402,7 @@
     "id": "broadside",
     "name": "Broadside",
     "description": "Adds two shots perpendicular to the heading (left and right).",
+    "category": "exempt",
     "offsets": [
       -1.5707963267948966,
       1.5707963267948966
@@ -345,11 +410,11 @@
     "fireRateMs": 3000,
     "bulletColor": 4521949,
     "bulletShape": "dart",
+    "bulletSize": 0.9,
+    "bulletLifetime": 0.8,
     "bulletShapeLength": 2.4,
     "bulletThickness": 1.4,
     "bulletTrail": 1.4,
-    "bulletSize": 0.9,
-    "bulletLifetime": 0.8,
     "muzzleFlash": {
       "color": 4521949,
       "radius": 9,
@@ -366,18 +431,19 @@
     "id": "railgun",
     "name": "Railgun",
     "description": "Adds a slow, long-range tracer that pierces a line once it is upgraded.",
+    "category": "long",
     "offsets": [
       0
     ],
     "fireRateMs": 3000,
     "bulletColor": 6728447,
     "bulletShape": "tracer",
+    "bulletSize": 1.15,
+    "bulletLifetime": 1.4,
     "bulletShapeLength": 8,
     "bulletRim": 14741759,
     "bulletThickness": 2.2,
     "bulletTrail": 4.5,
-    "bulletSize": 1.15,
-    "bulletLifetime": 1.4,
     "maxHitPoints": 1,
     "muzzleFlash": {
       "color": 6728447,
@@ -395,6 +461,7 @@
     "id": "shard_swarm",
     "name": "Shard Swarm",
     "description": "Adds a tight five-shard fan (±15°).",
+    "category": "rapid",
     "offsets": [
       -0.2617993877991494,
       -0.1308996938995747,
@@ -405,10 +472,10 @@
     "fireRateMs": 1500,
     "bulletColor": 12648243,
     "bulletShape": "shard",
-    "bulletShapeLength": 1.6,
-    "bulletTrail": 1.2,
     "bulletSize": 0.72,
     "bulletLifetime": 0.55,
+    "bulletShapeLength": 1.6,
+    "bulletTrail": 1.2,
     "muzzleFlash": {
       "color": 12648243,
       "radius": 8,
@@ -425,17 +492,18 @@
     "id": "heavy_slug",
     "name": "Heavy Slug",
     "description": "Adds one huge, slow, long-range slug per shot.",
+    "category": "long",
     "offsets": [
       0
     ],
     "fireRateMs": 3000,
     "bulletColor": 16720418,
     "bulletShape": "heavy-shell",
-    "bulletThickness": 3,
-    "bulletRim": 16756912,
-    "bulletTrail": 2.4,
     "bulletSize": 1.7,
     "bulletLifetime": 1.2,
+    "bulletRim": 16756912,
+    "bulletThickness": 3,
+    "bulletTrail": 2.4,
     "muzzleFlash": {
       "color": 16720418,
       "radius": 12,

@@ -604,31 +604,35 @@ function buildDefaultWeightedSpawner(seed: number): WeightedRandomSpawner<DropId
  * weight 2 (AH-0MW9QMRC7007HVHQ): a new weight-2 entry legitimately reshapes
  * the seeded stream (it appears at index 3 and nudges a later band), so the
  * baseline is the current shipped table, not the pre-weights snapshot.
+ *
+ * Re-captured again when the area weapon Quake joined the weighted weapon drop
+ * table (F3, AH-0MXF0K0ND0049VAG): another weight-1 entry reshapes the seeded
+ * stream, so the baseline tracks the current shipped table.
  */
 const PRE_CHANGE_DRAW_SEQUENCE: DropId[] = [
   'shield',
   'shield',
-  'thorns',
-  'mining_laser',
+  'salvage',
+  'spread',
   'rear_guard',
   'speed_boost',
   'chrono',
-  'thorns',
   'salvage',
-  'options',
+  'strike',
+  'nova',
   'shield',
-  'ricochet',
+  'cluster',
   'shard_swarm',
   'bomb',
-  'rapid',
-  'frenzy',
-  'force_field',
+  'wave_laser',
+  'chrono',
+  'mystery_ufo',
   'shard_swarm',
   'mystery_ufo',
   'railgun',
   'heavy_slug',
-  'spread',
-  'mystery_ufo',
+  'dual',
+  'frenzy',
   'chrono',
 ];
 

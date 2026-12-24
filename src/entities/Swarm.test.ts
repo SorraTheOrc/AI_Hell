@@ -10,11 +10,22 @@ import {
   SWARM_BURST_INTERVAL,
   SWARM_CLUSTER_COUNT,
   SWARM_COLOR,
+  SWARM_BOUNCE_DISTANCE_X_PX,
+  SWARM_BOUNCE_ENTRY_DELAY_SECONDS,
+  SWARM_SLOT_SWAP_PARTNER_X_PX,
   SWARM_SIZE,
+  SWARM_MOVEMENT_PATH,
   Swarm,
   buildSwarmClusterOffsets,
 } from './Swarm';
 import { FormationOffset } from '../utils/formations';
+import { createSeededRng } from '../core/rng';
+import { ENEMY_MOVEMENT_REGISTRY } from '../scenes/core/enemyMovement';
+import { SWARM_CLUSTER_DRIFT_ID } from '../scenes/core/swarmClusterDrift';
+import {
+  advanceMovementPath,
+  createMovementPathRun,
+} from '../scenes/core/movementPaths';
 import {
   colorToHSL,
   EXPLOSION_HUE_JITTER_DEG,
@@ -530,5 +541,227 @@ describe('Swarm — coordinated-burst projectile identity (AH-0MV822E4T006F37Y)'
     if (rotation - expected > Math.PI) rotation -= Math.PI * 2;
     if (rotation - expected < -Math.PI) rotation += Math.PI * 2;
     expect(rotation).toBeCloseTo(expected, 5);
+  });
+});
+
+
+// ── Shared movement path: bounce entries + slot-swap churn (AH-0MXCE2FSZ0020NUF) ──
+
+describe('Swarm shared movement path — bounce entries + slot-swap churn (AH-0MXCE2FSZ0020NUF)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  function seededSwarm(
+    seed: number,
+    extra: Partial<ConstructorParameters<typeof Swarm>[1]> = {},
+  ): Swarm {
+    return new Swarm(
+      booted!.scene,
+      {
+        x: 100,
+        y: 100,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(seed),
+        ...extra,
+      },
+      0,
+    );
+  }
+
+  it('keeps its cluster-drift component and layers the shared bounce + slot-swap paths', async () => {
+    booted = await bootScene([HarnessScene]);
+    const before = ENEMY_MOVEMENT_REGISTRY.size;
+
+    const swarm = seededSwarm(7);
+
+    // The retained cluster motion stays a registered component; the shared
+    // bounce entry and slot-swap churn layer on top through config.movementPath.
+    expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
+    expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + 1);
+    expect(
+      Object.prototype.hasOwnProperty.call(Swarm.prototype, 'applyFormationPosition'),
+    ).toBe(false);
+    expect(swarm.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'bounce',
+      'slot-swap',
+    ]);
+    swarm.destroy();
+    expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before);
+  });
+
+  it('matches the shared bounce + slot-swap steps tick-for-tick (no divergent copy)', async () => {
+    booted = await bootScene([HarnessScene]);
+    const DT = 0.05;
+
+    const swarm = seededSwarm(21);
+    const twin = seededSwarm(21);
+    // The reference run is built from the same shared vocabulary — the
+    // Swarm's path may only come from that seam.
+    const reference = createMovementPathRun(
+      SWARM_MOVEMENT_PATH,
+      createSeededRng(21),
+    );
+
+    for (let frame = 0; frame < 400; frame++) {
+      const got = advanceMovementPath(swarm.movementPathRun, DT);
+      const other = advanceMovementPath(twin.movementPathRun, DT);
+      const expected = advanceMovementPath(reference, DT);
+      expect(got.x, `x frame ${frame}`).toBeCloseTo(expected.x, 10);
+      expect(got.y, `y frame ${frame}`).toBeCloseTo(expected.y, 10);
+      expect(other.x, `twin x frame ${frame}`).toBeCloseTo(got.x, 10);
+      expect(other.y, `twin y frame ${frame}`).toBeCloseTo(got.y, 10);
+    }
+    swarm.destroy();
+    twin.destroy();
+  });
+
+  it('traces a visibly distinct path from plain driftX: a delayed bounce entry plus slot-swap churn, bounded for readability', async () => {
+    booted = await bootScene([HarnessScene]);
+    const DT = 1 / 60;
+    const spacingX = 28;
+    const spacingY = 24;
+    const baseX = 100;
+    const baseY = 100;
+    const frames = Math.round(8 / DT);
+
+    // A constant rng makes both swarms share the same cluster-drift draws, so
+    // the difference between them is exactly the layered shared path.
+    const swarm = new Swarm(
+      booted!.scene,
+      { x: baseX, y: baseY, formationOffset: { row: 0, col: 0 }, rng: () => 0.5 },
+      0,
+    );
+    const control = new Swarm(
+      booted!.scene,
+      {
+        x: baseX,
+        y: baseY,
+        formationOffset: { row: 0, col: 0 },
+        rng: () => 0.5,
+        movementPath: [],
+      },
+      0,
+    );
+
+    let maxPathX = 0;
+    let maxPathY = 0;
+    let maxControlX = 0;
+    let maxControlY = 0;
+    let noVerticalBeforeEntry = true;
+    let bounceSettledAfter = true;
+    let slotSwapContinuedAfterBounce = false;
+    const MAX_PATH_X = SWARM_BOUNCE_DISTANCE_X_PX + SWARM_SLOT_SWAP_PARTNER_X_PX;
+    const MAX_PATH_Y = 11; // shared bounce traces ±distanceY/2
+
+    for (let frame = 0; frame < frames; frame++) {
+      const off = advanceMovementPath(swarm.movementPathRun, DT);
+      swarm.applyFormationPosition(
+        baseX + off.x,
+        baseY + off.y,
+        DT,
+        spacingX,
+        spacingY,
+      );
+      control.applyFormationPosition(baseX, baseY, DT, spacingX, spacingY);
+
+      const dx = swarm.x - control.x;
+      const dy = swarm.y - control.y;
+      const t = (frame + 1) * DT;
+
+      maxPathX = Math.max(maxPathX, Math.abs(dx));
+      maxPathY = Math.max(maxPathY, Math.abs(dy));
+      maxControlX = Math.max(maxControlX, Math.abs(control.x - baseX));
+      maxControlY = Math.max(maxControlY, Math.abs(control.y - baseY));
+
+      if (t <= SWARM_BOUNCE_ENTRY_DELAY_SECONDS + 1e-9 && Math.abs(dy) > 1e-9) {
+        noVerticalBeforeEntry = false;
+      }
+      if (
+        t > SWARM_BOUNCE_ENTRY_DELAY_SECONDS + 0.8 + 0.1 &&
+        Math.abs(dy) > 1e-9
+      ) {
+        bounceSettledAfter = false;
+      }
+      if (
+        t > SWARM_BOUNCE_ENTRY_DELAY_SECONDS + 1 &&
+        Math.abs(dx) > SWARM_SLOT_SWAP_PARTNER_X_PX * 0.95
+      ) {
+        slotSwapContinuedAfterBounce = true;
+      }
+
+      // The layered path stays readably bounded: one formation column of
+      // slot-swap plus the bounded bounce bank.
+      expect(Math.abs(off.x), `path x frame ${frame}`).toBeLessThanOrEqual(
+        MAX_PATH_X + 1e-6,
+      );
+      expect(Math.abs(off.y), `path y frame ${frame}`).toBeLessThanOrEqual(
+        MAX_PATH_Y + 1e-6,
+      );
+    }
+
+    // A bounce entry really ran (both axes; plain driftX would leave the path
+    // offset at zero and fail these), delayed past the spawn window and then
+    // settled on the slot, while slot-swap churn keeps cycling afterwards.
+    expect(maxPathY).toBeGreaterThan(MAX_PATH_Y * 0.8);
+    expect(maxPathX).toBeGreaterThan(SWARM_BOUNCE_DISTANCE_X_PX * 0.9);
+    expect(noVerticalBeforeEntry).toBe(true);
+    expect(bounceSettledAfter).toBe(true);
+    expect(slotSwapContinuedAfterBounce).toBe(true);
+    // The retained cluster drift alone is much smaller than the layered path,
+    // so the upgraded Swarm does not read as the plain wiggle/drift.
+    expect(maxPathX).toBeGreaterThan(maxControlX * 3);
+    expect(maxPathY).toBeGreaterThan(maxControlY);
+    swarm.destroy();
+    control.destroy();
+  });
+
+  it('is deterministic: identically seeded Swarms replay the same combined motion; different seeds diverge', async () => {
+    booted = await bootScene([HarnessScene]);
+    const DT = 1 / 60;
+    const spacingX = 28;
+    const spacingY = 24;
+    const a = seededSwarm(42);
+    const b = seededSwarm(42);
+    const c = seededSwarm(43);
+
+    let diverged = false;
+    for (let frame = 0; frame < 480; frame++) {
+      const offA = advanceMovementPath(a.movementPathRun, DT);
+      a.applyFormationPosition(100 + offA.x, 100 + offA.y, DT, spacingX, spacingY);
+      const offB = advanceMovementPath(b.movementPathRun, DT);
+      b.applyFormationPosition(100 + offB.x, 100 + offB.y, DT, spacingX, spacingY);
+      const offC = advanceMovementPath(c.movementPathRun, DT);
+      c.applyFormationPosition(100 + offC.x, 100 + offC.y, DT, spacingX, spacingY);
+
+      expect(b.x, `x frame ${frame}`).toBeCloseTo(a.x, 10);
+      expect(b.y, `y frame ${frame}`).toBeCloseTo(a.y, 10);
+      if (Math.abs(c.x - a.x) > 1e-9 || Math.abs(c.y - a.y) > 1e-9) {
+        diverged = true;
+      }
+    }
+    expect(diverged).toBe(true);
+    a.destroy();
+    b.destroy();
+    c.destroy();
+  });
+
+  it('accepts an explicit movementPath override (default spec is replaceable)', async () => {
+    booted = await bootScene([HarnessScene]);
+    const zero = seededSwarm(13, { movementPath: [] });
+    expect(zero.movementPathRun?.entries).toEqual([]);
+    const off = advanceMovementPath(zero.movementPathRun, 0.5);
+    expect(off.x).toBe(0);
+    expect(off.y).toBe(0);
+    zero.destroy();
+
+    const custom = seededSwarm(13, { movementPath: { id: 'bounce' } });
+    expect(custom.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'bounce',
+    ]);
+    custom.destroy();
   });
 });

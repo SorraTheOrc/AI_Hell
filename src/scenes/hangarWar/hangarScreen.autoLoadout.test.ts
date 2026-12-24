@@ -60,7 +60,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { advanceGame, bootScene, type BootedGame } from '../../test/gameHarness';
 import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import { createRingState } from '../../core/hangarWar/hexRing';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
@@ -150,13 +152,15 @@ function clone(payload: HangarWarPayload): HangarWarPayload {
  */
 function ownedPayload(startingWeapons: readonly string[]): HangarWarPayload {
   const payload = clone(VALID_HANGAR_WAR_PAYLOAD);
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+  payload.seed = GENERATED_RINGS_SEED;
   payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
   payload.hangar.unlockedWeapons = [
     'spread',
     'wave_laser',
     'ricochet',
     'cluster',
+    'rear_guard',
   ];
   payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
   payload.hangar.activeHull = 'hull-1';
@@ -264,7 +268,7 @@ describe('a hand-picked loadout is never silently replaced by the model', () => 
     // model left it alone" a meaningful assertion.
     const payload = ownedPayload(['spread']);
     const before = clone(payload);
-    const model = modelOf(payload, { targetHexId: 'hex-r1-2' });
+    const model = modelOf(payload, { targetHexId: 'hex-r1-3' });
 
     expect(model.suggestedLoadout.startingWeapons).not.toContain('spread');
     // The equipped list still reflects the hand-picked loadout, not the
@@ -312,25 +316,25 @@ describe('equipped weapon rows pair their glyph with a colour; other rows stay n
   it('marks the resisted/effective weapon rows and leaves power-ups and modifiers neutral', async () => {
     // A non-empty hand-picked loadout, so the later auto-fit-on-open slice
     // leaves the payload alone and this render assertion stays stable.
-    const payload = ownedPayload(['spread', 'wave_laser', 'ricochet']);
+    const payload = ownedPayload(['spread', 'wave_laser', 'ricochet', 'rear_guard']);
     const scene = await bootForRender(payload);
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
       targetHexId: 'hex-r1-2',
     });
     const view = renderHangarScreen(scene, model);
     try {
-      // `spread` is in the boss's strengths → weak, red + ▼.
-      const weak = view.rows.find((row) => row.key === 'weapon:spread')!;
+      // `rear_guard` is in the boss's strengths → weak, red + ▼.
+      const weak = view.rows.find((row) => row.key === 'weapon:rear_guard')!;
       expect(weak.label).toContain(HANGAR_WEAK_MARKER);
       expect(weak.text.style.color).toBe(HANGAR_WEAK_COLOR);
 
-      // `wave_laser` is in the boss's weaknesses → strong, green + ▲.
-      const strong = view.rows.find((row) => row.key === 'weapon:wave_laser')!;
+      // `ricochet` is in the boss's weaknesses → strong, green + ▲.
+      const strong = view.rows.find((row) => row.key === 'weapon:ricochet')!;
       expect(strong.label).toContain(HANGAR_STRONG_MARKER);
       expect(strong.text.style.color).toBe(HANGAR_STRONG_COLOR);
 
       // A neutral equipped weapon carries no glyph and keeps the plain colour.
-      const neutral = view.rows.find((row) => row.key === 'weapon:ricochet')!;
+      const neutral = view.rows.find((row) => row.key === 'weapon:spread')!;
       expect(neutral.label).not.toContain('▲');
       expect(neutral.label).not.toContain('▼');
       expect(neutral.text.style.color).toBe('#00ff88');

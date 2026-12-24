@@ -27,6 +27,10 @@ import {
   CombatEnemyEntity,
   CombatScene,
 } from './CombatScene';
+import {
+  createBulletBehaviour,
+  type BulletBehaviourHandle,
+} from './bulletBehaviour';
 import { DEFAULT_CONFIG } from '../../core/config';
 import { seedConfigStore } from '../../core/configStore';
 import { isOnGrid } from '../../utils/beat';
@@ -387,6 +391,20 @@ class StubCombatScene extends CombatScene<StubEnemy, StubBullet, StubDrop> {
     const g = this.add.graphics();
     const drop = new StubDrop(120, 120, g, id, weaponDropId);
     return drop;
+  }
+  runApplyAoE(x: number, y: number, weaponId?: string | null) {
+    this.applyAoEDescriptor(
+      {
+        trigger: 'onFire',
+        radius: 60,
+        damagesEnemies: true,
+        clearsEnemyBullets: false,
+        damage: 1,
+      },
+      x,
+      y,
+      weaponId,
+    );
   }
 }
 
@@ -1169,6 +1187,50 @@ describe('CombatScene — shared combat core hook contract', () => {
     expect(destroySound).not.toHaveBeenCalled();
   });
 
+  it('AC4 (AH-0MXCCKKOS005GRWU) — a non-lethal enemy hit plays the shared enemy-hit cue once', async () => {
+    const scene = await boot();
+    const hitCue = vi.spyOn(effectsModule, 'playEnemyHitSound');
+    const destroySound = vi.spyOn(effectsModule, 'playDestructionSound');
+    const enemy = new ToughStubEnemy(scene, 40, 40, 10, 3);
+    scene.entities.push(enemy);
+    scene.spawnPlayerBullet(40, 40, 0, 0);
+
+    scene.runCollisions();
+
+    expect(enemy.alive).toBe(true);
+    expect(hitCue).toHaveBeenCalledTimes(1);
+    expect(destroySound).not.toHaveBeenCalled();
+  });
+
+  it('AC4 (AH-0MXCCKKOS005GRWU) — the lethal blow plays destruction, not the enemy-hit cue', async () => {
+    const scene = await boot();
+    const hitCue = vi.spyOn(effectsModule, 'playEnemyHitSound');
+    const destroySound = vi.spyOn(effectsModule, 'playDestructionSound');
+    const enemy = new ToughStubEnemy(scene, 40, 40, 10, 1);
+    scene.entities.push(enemy);
+    scene.spawnPlayerBullet(40, 40, 0, 0);
+
+    scene.runCollisions();
+
+    expect(enemy.alive).toBe(false);
+    expect(hitCue).not.toHaveBeenCalled();
+    expect(destroySound).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC4 (AH-0MXCCKKOS005GRWU) — a non-lethal AOE hit plays the shared enemy-hit cue', async () => {
+    const scene = await boot();
+    const hitCue = vi.spyOn(effectsModule, 'playEnemyHitSound');
+    const destroySound = vi.spyOn(effectsModule, 'playDestructionSound');
+    const enemy = new ToughStubEnemy(scene, 40, 40, 10, 3);
+    scene.entities.push(enemy);
+
+    scene.runApplyAoE(40, 40);
+
+    expect(enemy.alive).toBe(true);
+    expect(hitCue).toHaveBeenCalledTimes(1);
+    expect(destroySound).not.toHaveBeenCalled();
+  });
+
   it('producer fix — a non-lethal multi-hit hit spawns the shared bullet-impact flash', async () => {
     const scene = await boot();
     const enemy = new ToughStubEnemy(scene, 40, 40, 10, 3);
@@ -1948,6 +2010,8 @@ describe('CombatScene — beat-grid bullet spawns (AH-0MUAYB8EH005RJ8B)', () => 
       nova: [],
       mortar: [],
       arc: [],
+      quake: [],
+      depth_charge: [],
       rear_guard: [],
       broadside: [],
       railgun: [],
@@ -3304,6 +3368,126 @@ describe('CombatScene — Force Field reflect feedback (AH-0MVRDMMYO002SC5V)', (
     expect(scene.hooks).toContain('onPlayerHit');
     expect(scene.getBulletImpactEffects()).toHaveLength(0);
     expect(cue).not.toHaveBeenCalled();
+  });
+});
+
+// ── Minefield detonation (AH-0MXCCKHYY004C4PR) ───────────────────────
+//
+// A triggered mine detonates in the shared enemy-bullet-vs-player pass:
+// Force Field defuses one charge, invulnerability is respected, and both
+// PlayScene and every gym run this one branch (no scene-local mine logic).
+
+describe('CombatScene — minefield detonation (AH-0MXCCKHYY004C4PR)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  async function boot(): Promise<StubCombatScene> {
+    booted = await bootScene([StubCombatScene]);
+    return booted.scene as StubCombatScene;
+  }
+
+  function attachMine(
+    scene: StubCombatScene,
+    x: number,
+    y: number,
+    state: 'unarmed' | 'armed' | 'triggered',
+  ): { eb: StubBullet; behaviour: BulletBehaviourHandle } {
+    const eb = new StubBullet(scene, x, y);
+    (eb as unknown as { color?: number }).color = 0xff5544;
+    const behaviour = createBulletBehaviour({
+      kind: 'mine',
+      armDelayMs: 500,
+      triggerRadius: 40,
+    });
+    if (state !== 'unarmed') behaviour.step(0.6, 1000, 1000);
+    if (state === 'triggered') behaviour.step(0.01, 10, 0);
+    (eb as unknown as { behaviour?: BulletBehaviourHandle }).behaviour = behaviour;
+    scene.bullets.push(eb);
+    return { eb, behaviour };
+  }
+
+  it('an armed, triggered mine detonates on proximity: player hit + impact SFX/flash, mine consumed', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    const cue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    const { eb } = attachMine(scene, player.x + 30, player.y, 'triggered');
+
+    scene.runCollisions();
+
+    expect(scene.hooks).toContain('onPlayerHit');
+    expect(cue).toHaveBeenCalledTimes(1);
+    expect(scene.bullets).not.toContain(eb);
+    const flashes = scene.getBulletImpactEffects();
+    expect(flashes).toHaveLength(1);
+    expect(lastFillColor(flashes[0].commandBuffer as number[])).toBe(0xff5544);
+  });
+
+  it('an unarmed mine overlapping the player is harmless and stays live', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    const cue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    const { eb } = attachMine(scene, player.x, player.y, 'unarmed');
+
+    scene.runCollisions();
+
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(cue).not.toHaveBeenCalled();
+    expect(scene.bullets).toContain(eb);
+  });
+
+  it('an armed but untriggered mine is harmless on contact and stays live', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    const { eb } = attachMine(scene, player.x, player.y, 'armed');
+
+    scene.runCollisions();
+
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(scene.bullets).toContain(eb);
+  });
+
+  it('an active Force Field defuses a triggered mine for one charge with its own reflect feedback', async () => {
+    const scene = await boot();
+    scene.effects.applyCollect('force_field');
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    const reflectCue = vi.spyOn(effectsModule, 'playForceFieldReflectSound');
+    const impactCue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    const { eb } = attachMine(scene, player.x + 20, player.y, 'triggered');
+
+    scene.runCollisions();
+
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(reflectCue).toHaveBeenCalledTimes(1);
+    expect(impactCue).not.toHaveBeenCalled();
+    expect(scene.bullets).not.toContain(eb);
+    expect(scene.getPlayerBullets()).toHaveLength(0);
+    const flashes = scene.getBulletImpactEffects();
+    expect(flashes).toHaveLength(1);
+    expect(lastFillColor(flashes[0].commandBuffer as number[])).toBe(
+      FORCE_FIELD_COLOR,
+    );
+  });
+
+  it('a triggered mine still detonates during invulnerability but does not hit the player', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 100, y: 100 });
+    // First hit starts the post-hit invulnerability window.
+    scene.runApplyPlayerHit(player);
+    const hitsBefore = scene.getPlayerHitCount();
+    const cue = vi.spyOn(effectsModule, 'playBulletDestructionSound');
+    const { eb } = attachMine(scene, player.x, player.y, 'triggered');
+
+    scene.runCollisions();
+
+    expect(scene.getPlayerHitCount()).toBe(hitsBefore);
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(cue).toHaveBeenCalledTimes(1);
+    expect(scene.bullets).not.toContain(eb);
   });
 });
 

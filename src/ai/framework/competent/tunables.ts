@@ -204,6 +204,33 @@ export interface CompetentBotTunables {
    */
   opportunisticUTurnFactor: number;
   /**
+   * How much lying **on the route** to the engaged enemy can raise a pickup's
+   * diversion payoff, in `[0, 1]` (AH-0MXLSW8A6009B3KE · AC1/AC4). The
+   * on-route alignment (`1` on the ship→enemy line, falling to `0` across
+   * `onRouteCorridorWidth` px laterally) is scaled by this weight and blended
+   * as `cheapness = max(proximity, onRoute * weight)`, so the term can only
+   * add willingness — a pickup between the ship and the enemy it is engaging
+   * is cheap because the bot is already flying that way, not because it is
+   * near. `0` is the kill switch that reproduces the pre-change payoff
+   * bit-for-bit.
+   */
+  onRouteDiversionWeight: number;
+  /**
+   * Half-width (px) of the on-route corridor around the ship→engaged-enemy
+   * line: a pickup sitting on the line earns full lateral alignment, falling
+   * linearly to `0` at this cross-track distance (AH-0MXLSW8A6009B3KE · AC1).
+   * `0` disables the lateral window (only an exactly on-line pickup aligns).
+   */
+  onRouteCorridorWidth: number;
+  /**
+   * Along-route window (px) **beyond the engaged enemy** over which the
+   * on-route bonus falls to `0` (AH-0MXLSW8A6009B3KE · AC1). In front of the
+   * enemy the bonus rises with along-route coverage of the ship→enemy
+   * segment; behind the ship it is zero (`0` here means nothing beyond the
+   * enemy earns the bonus).
+   */
+  onRouteBeyondEnemyWindow: number;
+  /**
    * Weight of the enemy threat-pressure signal in the `engage-enemy` urgency
    * composition, in `[0, 1]`. The urgency is
    * `clamp01(wavePressure + enemyThreatPressureWeight * threatPressure)`, so a
@@ -211,6 +238,40 @@ export interface CompetentBotTunables {
    * `0` reproduces the pre-change wave-pressure-only urgency.
    */
   enemyThreatPressureWeight: number;
+  /**
+   * Radius (px) **behind** the ship within which a mineral can attract a slow
+   * reverse retreat while the bot keeps firing at the enemy it is engaging
+   * (AH-0MXLSW8A6009B3KE review). Backing away under reverse thrust keeps the
+   * fixed-forward guns on the enemy (the nose stays on the aim bearing), so a
+   * mineral lying behind the ship can be swept up without breaking the fight.
+   * `0` is the kill switch that restores the pre-change hold/coast posture.
+   */
+  reverseIntoMineralsRange: number;
+  /**
+   * Lateral half-width (px) of the strip directly behind the ship that the
+   * straight reverse retreat sweeps (AH-0MXLSW8A6009B3KE review). Because the
+   * nose stays on the enemy, reverse thrust only travels along the enemy line
+   * extended backwards; a mineral farther off that line would be missed, so
+   * only minerals within this cross-track corridor count as "behind" the
+   * ship. Defaults to the ship+pickup overlap tolerance (`25` px).
+   */
+  reverseIntoMineralsCorridorWidth: number;
+  /**
+   * Spare weapon reach (px) the reverse retreat leaves before the engaged
+   * enemy leaves the weapon's reach (AH-0MXLSW8A6009B3KE review). A mineral is
+   * only backed into when `distance + mineralDistance <= weaponRange - margin`,
+   * so the bot never backs out of firing range before reaching it (and never
+   * oscillates between backing and closing).
+   */
+  reverseIntoMineralsRangeMargin: number;
+  /**
+   * Gentle backing speed cap (px/s) for the reverse-into-minerals retreat
+   * (AH-0MXLSW8A6009B3KE review): the bot requests reverse only while its
+   * actual backward speed is below this cap and coasts on friction above it,
+   * so it backs in slowly instead of sprinting backwards. The ship's own
+   * `reverseMaxSpeed` still bounds the motion.
+   */
+  reverseIntoMineralsSpeed: number;
 
   // ── Ranges (px) ─────────────────────────────────────────────────
   /** Radius within which a live Extra Life drop is pursued. */
@@ -240,6 +301,18 @@ export interface CompetentBotTunables {
    * producer saw.
    */
   engagementRangeHysteresis: number;
+  /**
+   * Whether the engage standoff is derived from the ship's per-weapon reaches
+   * (AH-0MXLUFS5T001G8DJ).
+   *
+   * On (default), the standoff maximises how many active weapons are in range
+   * at the engagement distance (ties broken toward the longer reach), clamped
+   * against `engagementRange` (or the content profile's override). A
+   * single-weapon loadout, a snapshot without `weaponReaches`, and the off
+   * switch all use the `engagementRange` ceiling unchanged, so the behaviour is
+   * cheaply reversible and the coverage rule is one documented toggle.
+   */
+  weaponAwareEngagementEnabled: boolean;
   /** Distance within which a collection target counts as reached. */
   collectArrivalRadius: number;
   /**
@@ -701,7 +774,19 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   opportunisticRange: 180,
   opportunisticProximityWeight: 0.8,
   opportunisticUTurnFactor: 0,
+  // Retuned more eager (review, AH-0MXLSW8A6009B3KE): full-weight on-route
+  // cheapness across a wider corridor and beyond window, while 0 remains the
+  // exact pre-change kill switch.
+  onRouteDiversionWeight: 1,
+  onRouteCorridorWidth: 120,
+  onRouteBeyondEnemyWindow: 250,
   enemyThreatPressureWeight: 1,
+  // Slow reverse retreat into minerals behind the ship while firing (review,
+  // AH-0MXLSW8A6009B3KE): range 0 disables the behaviour.
+  reverseIntoMineralsRange: 240,
+  reverseIntoMineralsCorridorWidth: 25,
+  reverseIntoMineralsRangeMargin: 60,
+  reverseIntoMineralsSpeed: 45,
 
   lifeSeekRange: 600,
   mineralSeekRange: 600,
@@ -713,6 +798,10 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   // (AH-0MWT4BBYO0085CN8), so pre-existing arena/harness baselines that fly the
   // compiled defaults stay byte-identical while the game gets the damping.
   engagementRangeHysteresis: 0,
+  // On by default: the bot closes to a distance that covers as much of its
+  // active loadout as possible, clamped by `engagementRange`
+  // (AH-0MXLUFS5T001G8DJ). Turn off to restore the fixed max-reach standoff.
+  weaponAwareEngagementEnabled: true,
   collectArrivalRadius: 18,
   collectReverseBrake: false,
   collectOvershootMargin: 0,

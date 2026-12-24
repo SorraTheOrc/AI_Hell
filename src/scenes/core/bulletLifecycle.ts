@@ -9,11 +9,32 @@
  * behaviours now live in the single helpers below and every scene consumes
  * them, so the semantics cannot drift apart (AH-0MU960UTE001PTV0).
  *
+ * ## Movement components (AH-0MXC4421N000KJ76)
+ *
+ * Since AH-0MXC4421N000KJ76 a bullet's **path** is a shared
+ * `MovementComponent` (`scenes/core/bulletMovement.ts`), the same contract
+ * enemy movement uses — never hard-coded `vx`/`vy` integration. Bullets
+ * default to the `constant` component (seeded from `vx`/`vy`), so every
+ * existing straight shot is unchanged, while a bullet configured with a
+ * `weave`/`sine` pattern curves through the same advance call. Wrap, fade
+ * and lifetime expiry stay here: this refactor changed *how a bullet's
+ * heading/position advances*, not its lifecycle.
+ *
  * @module scenes/core/bulletLifecycle
  */
 
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import { advanceAndCull, type PlayerBullet } from '../../entities/PlayerBullet';
+import {
+  createBulletMovement,
+  type BulletMovementHandle,
+} from './bulletMovement';
+import {
+  MAX_BEHAVIOUR_PROJECTILES,
+  MAX_BEHAVIOUR_STEPS_PER_FRAME,
+  type BulletBehaviourHandle,
+} from './bulletBehaviour';
+import type { EnemyBeamHazardHandle } from './enemyBeamHazard';
 
 /**
  * The minimal visual-object contract a bullet view must satisfy: the shared
@@ -64,6 +85,70 @@ export interface WrappingBullet {
    * absent → a static sprite (no per-frame cost).
    */
   redraw?: (elapsed: number) => void;
+  /**
+   * Movement component driving this bullet's path (AH-0MXC4421N000KJ76).
+   * Firing code attaches a seeded handle for the configured pattern; absent →
+   * the shared lifecycle attaches the default `constant` component from
+   * `vx`/`vy` on first advance (existing bullets keep their exact path).
+   */
+  movement?: BulletMovementHandle;
+  /**
+   * Registered bullet movement pattern id used when the bullet carries no
+   * pre-built `movement` handle (default `constant`). Lets a plain bullet
+   * object from a gym or an unseeded caller select any registered pattern
+   * through config; a moving pattern created this way uses the deterministic
+   * fallback phase (pass a seeded `movement` handle from firing code for a
+   * run-varying seeded phase).
+   */
+  movementPattern?: string;
+  /**
+   * Optional per-frame behaviour handle (AH-0MXCCKH9S0061NC7): homing,
+   * mine or beam. Absent (or an explicit `straight` kind) ⇒ the unchanged
+   * straight fast path, so existing bullets are byte-identical. Stepped by
+   * this shared lifecycle with the live target, never by a scene loop.
+   */
+  behaviour?: BulletBehaviourHandle;
+  /**
+   * Optional stationary telegraphed beam hazard (AH-0MXCCKJD8007AVNT): the
+   * shared `enemyBeamHazard` handle carried by the laser weapon's marker
+   * bullet. Stepped here on the same scaled step as every other projectile;
+   * a hazard bullet never wraps (a beam is a finite straight segment) and the
+   * shared combat collision pass consumes its damage-once hit.
+   */
+  beamHazard?: EnemyBeamHazardHandle;
+}
+
+/** Live target a bullet behaviour aims at / tests proximity against (px). */
+export interface BulletBehaviourTarget {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Steers a homing bullet onto its behaviour heading at its current speed,
+ * writing both the bullet velocity and its movement component state so this
+ * frame's integration flies the new heading (the `constant` component reads
+ * `state.vx`/`state.vy`; `weave`/`sine` read `state.heading`/`speed`).
+ */
+function applyHomingHeading(
+  bullet: WrappingBullet,
+  movement: BulletMovementHandle,
+  heading: number,
+): void {
+  const speed = Math.hypot(bullet.vx, bullet.vy);
+  const vx = Math.cos(heading) * speed;
+  const vy = Math.sin(heading) * speed;
+  bullet.vx = vx;
+  bullet.vy = vy;
+  const state = movement.state;
+  if (typeof state['vx'] === 'number') {
+    state['vx'] = vx;
+    state['vy'] = vy;
+  }
+  if (typeof state['heading'] === 'number') {
+    state['heading'] = heading;
+    state['speed'] = speed;
+  }
 }
 
 /**
@@ -96,6 +181,12 @@ export interface WrappingBullet {
  *   resolver keeps the seam composable with a multiplicative outer scale on
  *   `dt` — the composition point for future world slow-motion
  *   (AH-0MWWDJCPS0005UQB). Absent → scale 1.
+ * @param target - Optional live target (the player ship position) for a
+ *   bullet's carried behaviour (AH-0MXCCKH9S0061NC7): stepped before
+ *   integration with the target position relative to the bullet on the same
+ *   scaled `step`. Absent → behaviours stay frozen (straight flight). Never
+ *   read for bullets without an active behaviour, so the straight fast path
+ *   is unchanged.
  * @returns The same array (for fluent/test use).
  */
 export function advanceWrappingBullets<T extends WrappingBullet>(
@@ -104,7 +195,29 @@ export function advanceWrappingBullets<T extends WrappingBullet>(
   width: number = GAME_WIDTH,
   height: number = GAME_HEIGHT,
   resolveScale?: (bullet: T) => number,
+  target?: BulletBehaviourTarget,
 ): T[] {
+  // Hard caps (AH-0MXCCKH9S0061NC7 AC4): a forward pre-pass counts the
+  // active behaviour-driven bullets once so the *oldest* keep their slots
+  // when a list exceeds `MAX_BEHAVIOUR_PROJECTILES`; the newest excess keep
+  // the unchanged straight path until a slot frees on expiry. Uncounted on
+  // the fast path: every bullet without an active behaviour is untouched and
+  // the no-behaviour hot loop stays allocation-free and within its budget.
+  let activeBehaviours = 0;
+  if (target !== undefined) {
+    for (let i = 0; i < bullets.length; i += 1) {
+      const behaviour = bullets[i].behaviour;
+      if (behaviour !== undefined && behaviour.kind !== 'straight') {
+        activeBehaviours += 1;
+      }
+    }
+  }
+  let behaviourSkips = Math.max(
+    0,
+    activeBehaviours - MAX_BEHAVIOUR_PROJECTILES,
+  );
+  let behaviourSteps = MAX_BEHAVIOUR_STEPS_PER_FRAME;
+
   for (let i = bullets.length - 1; i >= 0; i--) {
     const bullet = bullets[i];
     // One scale read per bullet, before any integration: the resolver sees
@@ -112,13 +225,61 @@ export function advanceWrappingBullets<T extends WrappingBullet>(
     // step, so no scene can apply a scale twice (AH-0MWWDS9DZ0030HX2).
     const step = resolveScale === undefined ? dt : dt * resolveScale(bullet);
     bullet.elapsed += step;
-    bullet.graphics.x += bullet.vx * step;
-    bullet.graphics.y += bullet.vy * step;
-    // Four-edge wrap — leave left → reappear right, etc.
-    if (bullet.graphics.x < 0) bullet.graphics.x += width;
-    if (bullet.graphics.x >= width) bullet.graphics.x -= width;
-    if (bullet.graphics.y < 0) bullet.graphics.y += height;
-    if (bullet.graphics.y >= height) bullet.graphics.y -= height;
+    // The bullet's path is its movement component (AH-0MXC4421N000KJ76):
+    // default `constant` seeded from vx/vy returns exactly vx*step, vy*step
+    // (bit-identical to the old integration); a configured pattern curves.
+    let movement = bullet.movement;
+    if (movement === undefined) {
+      movement = createBulletMovement(
+        bullet.movementPattern === undefined
+          ? undefined
+          : { pattern: bullet.movementPattern },
+        { vx: bullet.vx, vy: bullet.vy },
+      );
+      bullet.movement = movement;
+    }
+    // Stationary telegraphed beam hazard (AH-0MXCCKJD8007AVNT): the shared
+    // hazard handle owns its charge → live → expiry clock and is stepped on
+    // the same scaled `step` (Chrono slow motion applies), so PlayScene and
+    // every gym expire a beam identically with no scene-local timer.
+    if (bullet.beamHazard !== undefined) {
+      bullet.beamHazard.step(step);
+    }
+    // Per-frame behaviour step (AH-0MXCCKH9S0061NC7): homing/mine/beam step
+    // before integration, from the pre-integration position, on the same
+    // scaled `step`. Gated by the hard caps; once a budget is spent the bullet
+    // falls through to the straight path with its behaviour frozen.
+    const behaviour = bullet.behaviour;
+    if (
+      behaviour !== undefined &&
+      behaviour.kind !== 'straight' &&
+      target !== undefined
+    ) {
+      if (behaviourSkips > 0) {
+        behaviourSkips -= 1;
+      } else if (behaviourSteps > 0) {
+        behaviourSteps -= 1;
+        behaviour.step(
+          step,
+          target.x - bullet.graphics.x,
+          target.y - bullet.graphics.y,
+        );
+        if (behaviour.kind === 'homing') {
+          applyHomingHeading(bullet, movement, behaviour.heading);
+        }
+      }
+    }
+    const delta = movement.step(step);
+    bullet.graphics.x += delta.x;
+    bullet.graphics.y += delta.y;
+    // Four-edge wrap — leave left → reappear right, etc. A beam hazard is a
+    // finite straight segment and never wraps (AH-0MXCCKJD8007AVNT).
+    if (bullet.beamHazard === undefined) {
+      if (bullet.graphics.x < 0) bullet.graphics.x += width;
+      if (bullet.graphics.x >= width) bullet.graphics.x -= width;
+      if (bullet.graphics.y < 0) bullet.graphics.y += height;
+      if (bullet.graphics.y >= height) bullet.graphics.y -= height;
+    }
     // Animated identity bullets (the pellet's faint pulse) redraw at their
     // new position with their current age — the same seam PlayerBullet uses,
     // so the pulse breathes identically in the game and every gym

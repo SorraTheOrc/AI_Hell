@@ -742,8 +742,8 @@ export interface SpawnExplosionOptions {
   delay?: number;
   /**
    * Render depth of the burst display container. Defaults to 5 (above world
-   * bodies, below the HUD). Firework sequences pass a UI-relative depth so the
-   * burst can sit behind a screen's UI (negative) or below its HUD.
+   * bodies, below the HUD). UI-layer sequences may pass a UI-relative depth so
+   * the burst can sit behind a screen's UI (negative) or below its HUD.
    */
   depth?: number;
   /**
@@ -940,7 +940,7 @@ export function spawnExplosionParticles(
     typeof scene.add.container === 'function' ? scene.add.container(x, y) : null;
   display?.setDepth(opts.depth ?? 5);
   // A delayed burst must not sit on screen before its tween starts: the
-  // defeat sweep and firework cascades schedule bursts up front at their own
+  // mini-boss defeat sweep schedules bursts up front at their own
   // `delay`, and a burst that appears fully-formed before animating reads as
   // "shown then animated" (producer review AH-0MVVEI7FD004TR2M). The display
   // stays hidden until the tween's `onStart`, which Phaser fires exactly when

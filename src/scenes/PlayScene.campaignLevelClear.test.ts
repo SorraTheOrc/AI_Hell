@@ -28,6 +28,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LEVEL_TRANSITION_SECONDS } from '../core/constants';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../core/hangarWar/fixtures';
+import { GENERATED_RINGS_SEED } from '../core/hangarWar/__fixtures__/generatedRings';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { RULES_STORAGE_KEY } from '../core/rules';
 import { backgroundForLevel, BACKGROUND_TEXTURE_KEYS } from '../data/backgrounds';
@@ -212,6 +213,7 @@ function deploymentPayload(): HangarWarPayload {
   ) as HangarWarPayload;
   return {
     ...payload,
+    seed: GENERATED_RINGS_SEED,
     ring: {
       ...payload.ring,
       hexes: [

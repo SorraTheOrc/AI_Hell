@@ -30,7 +30,7 @@
  * interaction resumes (AH-0MWCOW61X002LL10, moved onto the map).
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Phaser from 'phaser';
 
 import {
@@ -40,6 +40,8 @@ import {
 } from '../test/gameHarness';
 import { buildGameConfig } from '../core/gameConfig';
 import { DEFAULT_CONFIG } from '../core/config';
+import * as effectsModule from '../audio/effects';
+import * as endOfRunModule from '../vfx/endOfRunJuice';
 import { seedConfigStore } from '../core/configStore';
 import { FEATURE_FLAGS_STORAGE_KEY } from '../core/featureFlags';
 import {
@@ -49,7 +51,11 @@ import {
 import { createRingState } from '../core/hangarWar/hexRing';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { RULES_STORAGE_KEY } from '../core/rules';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import {
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+  findGeneratedRingDefinition,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import {
   injectMiniBossCampaign,
   winLiveDeployment,
@@ -78,10 +84,10 @@ const MINERAL_CHOICE_SCENE_KEY = 'MineralChoiceScene';
 
 /** A fresh war with an unheld ring 1 and no salvage. */
 function seededWar(): HangarWarPayload {
-  const ring = createRingState(1, HEX_RING_DEFINITIONS);
+  const ring = createRingState(1, GENERATED_RING_DEFINITIONS);
   return {
     version: 1,
-    seed: 0x5eed_1234,
+    seed: GENERATED_RINGS_SEED,
     hangar: {
       bankedMinerals: 0,
       bankedCores: 0,
@@ -329,7 +335,7 @@ function dismissResults(): void {
       expect(hangar.getModel().deployRow.hexId).toBe('hex-r1-3');
       expect(hangar.getModel().bossIntel).toMatchObject({
         hexId: 'hex-r1-3',
-        boss: 'iron-crusher',
+        boss: findGeneratedRingDefinition('hex-r1-3')!.boss,
         known: true,
       });
 
@@ -341,7 +347,9 @@ function dismissResults(): void {
       // The launched run really attacks the carried hex (aggression 3), not the
       // weakest unheld hex the menu entry would default to (`hex-r1-2`, 1).
       expect(play.getHangarWarDeployment()!.hexId).toBe('hex-r1-3');
-      expect(play.getHangarWarDeployment()!.aggression).toBe(3);
+      expect(play.getHangarWarDeployment()!.aggression).toBe(
+        findGeneratedRingDefinition('hex-r1-3')!.baseAggression,
+      );
     },
   );
 
@@ -436,7 +444,7 @@ function dismissResults(): void {
 
     const hexRow = sceneOf<HexMapScene>(HEX_MAP_SCENE_KEY)
       .getRows()
-      .find((row) => row.key.startsWith('hex:'));
+      .find((row) => row.key === 'hex:hex-r1-4' && row.actionable);
     expect(hexRow, 'the map has no deployable hex row').toBeDefined();
     hexRow!.text.emit('pointerdown');
     until('the config screen is shown', () => active(HANGAR_SCENE_KEY));
@@ -637,9 +645,9 @@ function dismissResults(): void {
       'a winning deployment presents the paid rewards, one confirm resumes the map',
       async () => {
         const { hexId } = await walkToWonDeployment();
-        // The win holds on the victory transition before the landing, so wait
-        // for the map's results dialog to open (the hold is a real Clock
-        // timer — step well past it).
+        // The hex win lands as soon as the death sweep completes — no victory
+        // hold on this path (AH-0MX5EBPGL0027CMH) — so this wait only steps
+        // past the landing's scene transitions to the map's results dialog.
         stepGameUntil(
           booted!.game,
           'the win lands on the map with the results dialog',
@@ -690,10 +698,60 @@ function dismissResults(): void {
     );
 
     it(
+      'a boss kill lands immediately on the map with the sortie-results dialog and no victory celebration',
+      async () => {
+        // AH-0MX7O5C7T0065M67 (parent AH-0MX5EBPGL0027CMH): the firework-era
+        // celebration is gone from the hex path. The spies are installed
+        // **before** the win walk, so every frame of the deployment — kill,
+        // death sweep and landing — is observed.
+        const fanfareSpy = vi.spyOn(effectsModule, 'playVictoryFanfareSound');
+        const juiceSpy = vi.spyOn(endOfRunModule, 'spawnVictoryJuice');
+
+        const { play, hexId } = await walkToWonDeployment();
+
+        // No fanfare, no flash/rings/confetti and no fireworks at any point
+        // of the win flow: the death sweep is the only display.
+        expect(fanfareSpy).not.toHaveBeenCalled();
+        expect(juiceSpy).not.toHaveBeenCalled();
+        expect(play.getVictoryEffects()).toHaveLength(0);
+
+        // The landing is immediate: the map's sortie-results dialog is up
+        // within a handful of frames — well under the 15 frames the 250 ms
+        // Skirmish victory hold would take at the deterministic step, so a
+        // held (or celebrated) landing fails this budget.
+        stepGameUntil(
+          booted!.game,
+          'the win lands on the map with the results dialog immediately',
+          () => resultsDialog()?.sys.isActive() === true,
+          12,
+        );
+
+        // The dialog is open over the paused map and names the outcome.
+        const map = sceneOf<HexMapScene>(HEX_MAP_SCENE_KEY);
+        expect(booted!.game.scene.isPaused(HEX_MAP_SCENE_KEY)).toBe(true);
+        expect(map.isResultsVisible()).toBe(true);
+        const text = dialogText();
+        expect(text).toContain('Sortie results');
+        expect(text).toMatch(/^Victory · score \d+$/m);
+
+        // One confirm dismisses it and the map is interactive again.
+        dismissResults();
+        until('the map resumes after the results dialog', () =>
+          active(HEX_MAP_SCENE_KEY),
+        );
+        expect(hexId).not.toBe('');
+
+        fanfareSpy.mockRestore();
+        juiceSpy.mockRestore();
+      },
+      60_000,
+    );
+
+    it(
       'a lost deployment presents the boss intel without the unclaimed grant or forfeited salvage',
       async () => {
         // Target the authored `hex-r1-3` (iron-crusher: strong against `rapid`,
-        // weak against `mortar`, grants `rapid`) so the intel rows are exact.
+        // weak against `dual`, grants `rapid`) so the intel rows are exact.
         const menu = await bootShippedConfig();
         hangarWarControl(menu).emit('pointerdown');
         until('the hangar is shown', () => active(HANGAR_SCENE_KEY));
@@ -726,9 +784,14 @@ function dismissResults(): void {
         // authored strengths/weaknesses. The grant the player did not claim and
         // the unbanked salvage the loss forfeited are no longer shown.
         const text = dialogText();
+        const targetDefinition = findGeneratedRingDefinition('hex-r1-3')!;
         expect(text).toMatch(/^Defeat · score \d+$/m);
-        expect(text).toContain('Strong against: rapid');
-        expect(text).toContain('Weak against: mortar');
+        expect(text).toContain(
+          `Strong against: ${targetDefinition.strengths.join(', ')}`,
+        );
+        expect(text).toContain(
+          `Weak against: ${targetDefinition.weaknesses.join(', ')}`,
+        );
         expect(text).not.toContain('GRANT NOT CLAIMED');
         expect(text).not.toContain('SALVAGE FORFEITED');
 

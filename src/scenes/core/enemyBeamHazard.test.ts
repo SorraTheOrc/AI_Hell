@@ -1,0 +1,161 @@
+/**
+ * Shared telegraphed enemy-beam hazard tests (AH-0MXCCKH9S0061NC7).
+ *
+ * Pins the hazard contract the lasers slice consumes:
+ * - telegraph clamped up to the shared 500 ms minimum, inert during the tell;
+ * - live for a bounded duration at the telegraph boundary, then expired;
+ * - damage once per activation (a second overlapping call is refused, even on
+ *   a later live frame), and never outside the live window;
+ * - segment geometry: on-axis and off-axis within the capsule hit, beyond the
+ *   length or outside the width miss, and beams never wrap across the arena
+ *   seam.
+ *
+ * No Phaser boot: the hazard is pure geometry + timing.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { MIN_BULLET_TELEGRAPH_MS } from './bulletBehaviour';
+import {
+  createEnemyBeamHazard,
+  DEFAULT_BEAM_HAZARD_WIDTH_PX,
+} from './enemyBeamHazard';
+
+describe('enemyBeamHazard — telegraph, live window and expiry', () => {
+  it('clamps the telegraph to the shared minimum and defaults safely', () => {
+    const clamped = createEnemyBeamHazard({
+      originX: 0,
+      originY: 0,
+      angle: 0,
+      length: 400,
+      telegraphMs: 200,
+      durationMs: 300,
+    });
+    expect(clamped.telegraphMs).toBe(MIN_BULLET_TELEGRAPH_MS);
+    expect(clamped.durationMs).toBe(300);
+
+    const defaults = createEnemyBeamHazard({
+      originX: 0,
+      originY: 0,
+      angle: 0,
+      length: 400,
+    });
+    expect(defaults.telegraphMs).toBeGreaterThanOrEqual(
+      MIN_BULLET_TELEGRAPH_MS,
+    );
+    expect(defaults.durationMs).toBeGreaterThan(0);
+    expect(defaults.width).toBe(DEFAULT_BEAM_HAZARD_WIDTH_PX);
+  });
+
+  it('is inert during the telegraph, live at the boundary, then expired', () => {
+    const beam = createEnemyBeamHazard({
+      originX: 100,
+      originY: 100,
+      angle: 0,
+      length: 300,
+      telegraphMs: 500,
+      durationMs: 300,
+    });
+
+    expect(beam.armed).toBe(false);
+    expect(beam.expired).toBe(false);
+    expect(beam.tryConsumeHit(200, 100, 10)).toBe(false);
+
+    beam.step(0.49);
+    expect(beam.armed).toBe(false);
+    expect(beam.live).toBe(false);
+    expect(beam.tryConsumeHit(200, 100, 10)).toBe(false);
+
+    // 500 ms: telegraph complete, beam live.
+    beam.step(0.01);
+    expect(beam.armed).toBe(true);
+    expect(beam.live).toBe(true);
+    expect(beam.expired).toBe(false);
+
+    // 700 ms: still inside the 300 ms live window (500 → 800).
+    beam.step(0.2);
+    expect(beam.live).toBe(true);
+
+    // 800 ms: telegraph + duration reached, beam over.
+    beam.step(0.1);
+    expect(beam.live).toBe(false);
+    expect(beam.expired).toBe(true);
+    expect(beam.tryConsumeHit(200, 100, 10)).toBe(false);
+  });
+});
+
+describe('enemyBeamHazard — geometry and damage-once', () => {
+  function liveBeam(angle: number, length = 400, width = 12) {
+    const beam = createEnemyBeamHazard({
+      originX: 100,
+      originY: 100,
+      angle,
+      length,
+      width,
+      telegraphMs: MIN_BULLET_TELEGRAPH_MS,
+      durationMs: 500,
+    });
+    beam.step(0.5);
+    expect(beam.live).toBe(true);
+    return beam;
+  }
+
+  it('consumes a hit at most once per activation', () => {
+    const beam = liveBeam(0);
+
+    // Overlapping target inside the beam capsule: first call hits.
+    expect(beam.tryConsumeHit(250, 100, 8)).toBe(true);
+    expect(beam.hitConsumed).toBe(true);
+
+    // Same activation — another overlap is refused, even on a later live frame.
+    expect(beam.tryConsumeHit(250, 100, 8)).toBe(false);
+    beam.step(0.1);
+    expect(beam.live).toBe(true);
+    expect(beam.tryConsumeHit(180, 100, 8)).toBe(false);
+  });
+
+  it('does not consume a hit when the target is outside the beam', () => {
+    const beam = liveBeam(0);
+
+    // Beyond the beam length.
+    expect(beam.tryConsumeHit(600, 100, 8)).toBe(false);
+    // Off-axis beyond half-width + target radius (6 + 8 = 14 px).
+    expect(beam.tryConsumeHit(250, 115, 8)).toBe(false);
+    expect(beam.hitConsumed).toBe(false);
+    // Once the target steps inside the capsule the hit is still available.
+    expect(beam.tryConsumeHit(250, 112, 8)).toBe(true);
+  });
+
+  it('tests the finite segment, not the infinite ray, and never wraps', () => {
+    // Aimed off the right edge: endpoint is fixed at origin + length × dir.
+    const beam = liveBeam(0, 400);
+    expect(beam.endX).toBeCloseTo(500, 9);
+    expect(beam.endY).toBeCloseTo(100, 9);
+
+    // A wrapped position on the far left (x = 50) is 450 px behind the origin
+    // and 550 px from the endpoint: a beam never wraps, so it misses.
+    expect(beam.tryConsumeHit(50, 100, 10)).toBe(false);
+    expect(beam.tryConsumeHit(520, 100, 10)).toBe(false);
+  });
+
+  it('hits a target that only clips the beam edge with its radius', () => {
+    const beam = liveBeam(Math.PI / 2, 300, 10); // downward from (100,100)
+    expect(beam.endX).toBeCloseTo(100, 9);
+    expect(beam.endY).toBeCloseTo(400, 9);
+
+    // 4 px off-axis: half-width 5 alone misses a point, but a 6 px radius
+    // target overlaps (5 + 6 = 11 ≥ 4).
+    expect(
+      createEnemyBeamHazard({
+        originX: 100,
+        originY: 100,
+        angle: Math.PI / 2,
+        length: 300,
+        width: 10,
+        telegraphMs: 500,
+        durationMs: 200,
+      }).tryConsumeHit(104, 200, 6),
+    ).toBe(false);
+    expect(beam.tryConsumeHit(104, 200, 6)).toBe(true);
+  });
+});

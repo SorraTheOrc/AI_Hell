@@ -7,6 +7,8 @@
 
 import { describe, expect, it } from 'vitest';
 
+import manifest from '../../audio/toneforge/manifest.json';
+
 import {
   CUE_MANIFEST,
   CONTROL_CUES,
@@ -247,5 +249,107 @@ describe('cueManifest — player mineral pickup chime (AH-0MWNMRD6I002CCVT)', ()
     expect(cueAssetUrl('playMineralCollectChimeSound')).not.toBe(
       cueAssetUrl('playMineralTinkleSound'),
     );
+  });
+});
+
+// ── Enemy weapon-variety SFX families (parent AH-0MXBYUK0W004CJVD AC4) ──
+//
+// TEST-FIRST (AH-0MXCCKFYW0019RNK): the audio sibling AH-0MXCCKKOS005GRWU adds
+// three distinct destruction families beyond the generic/Diver/Boss cues plus
+// one non-lethal enemy-hit cue. Each must be registered in
+// `audio/toneforge/manifest.json` (the raw source of `CUE_MANIFEST`), owned by a
+// dedicated baked `aihell-` recipe with a fresh seed in the reservation block,
+// and never alias an existing destruction/hit sound. Flipping these `it.fails`
+// markers to `it` is the sibling's completion gate.
+
+describe('cueManifest — enemy weapon-variety SFX (AH-0MXCCKKOS005GRWU)', () => {
+  const VARIETY_SFX_CUES = [
+    { cue: 'playMineDestructionSound', recipe: 'aihell-mine-destruction' },
+    { cue: 'playSeekerDestructionSound', recipe: 'aihell-seeker-destruction' },
+    { cue: 'playLaserDestructionSound', recipe: 'aihell-laser-destruction' },
+    { cue: 'playEnemyHitSound', recipe: 'aihell-enemy-hit' },
+  ] as const;
+
+  /** Existing destruction/hit recipes the new families must not alias. */
+  const EXISTING_FAMILY_RECIPES = [
+    'aihell-enemy-destruction',
+    'aihell-diver-destruction',
+    'aihell-boss-destruction',
+    'aihell-boss-hit',
+  ] as const;
+
+  interface RawManifestEntry {
+    readonly cue: string;
+    readonly recipe: string;
+    readonly delivery: string;
+    readonly seeds: readonly number[];
+  }
+  const rawCues = (manifest as unknown as { cues: RawManifestEntry[] }).cues;
+
+  it('registers three destruction families and one enemy-hit cue in manifest.json with dedicated baked recipes', () => {
+    for (const expected of VARIETY_SFX_CUES) {
+      const raw = rawCues.find((entry) => entry.cue === expected.cue);
+      expect(
+        raw,
+        `${expected.cue} is missing from audio/toneforge/manifest.json`,
+      ).toBeDefined();
+      expect(raw!.recipe, `${expected.cue} recipe`).toBe(expected.recipe);
+      expect(raw!.delivery, `${expected.cue} delivery`).toBe('baked');
+      expect(raw!.seeds, `${expected.cue} seeds`).toHaveLength(1);
+
+      const typed = getCueAsset(expected.cue);
+      expect(typed, `${expected.cue} missing from CUE_MANIFEST`).toBeDefined();
+      expect(typed!.recipe).toBe(expected.recipe);
+      expect(typed!.delivery).toBe('baked');
+      expect(typed!.seeds).toEqual(raw!.seeds);
+    }
+  });
+
+  it('bakes each new cue into the reserved seed block and preloads its asset', () => {
+    for (const expected of VARIETY_SFX_CUES) {
+      const entry = getCueAsset(expected.cue);
+      expect(entry, `${expected.cue} missing from CUE_MANIFEST`).toBeDefined();
+      expect(entry!.seeds).toHaveLength(1);
+      const seed = entry!.seeds[0];
+      // Game-specific reservation block (audio/toneforge/manifest.json).
+      expect(seed, `${expected.cue} seed ${seed}`).toBeGreaterThanOrEqual(32100);
+      expect(seed, `${expected.cue} seed ${seed}`).toBeLessThanOrEqual(32399);
+      const expectedUrl = `audio/sfx/${expected.recipe}.${seed}.wav`;
+      expect(cueAssetUrl(expected.cue)).toBe(expectedUrl);
+      expect(allSfxAssetUrls()).toContain(expectedUrl);
+    }
+  });
+
+  it('never aliases another cue (distinct recipes, seeds and assets)', () => {
+    const recipes = VARIETY_SFX_CUES.map((expected) => expected.recipe);
+    expect(new Set(recipes).size).toBe(VARIETY_SFX_CUES.length);
+    for (const recipe of recipes) {
+      expect(EXISTING_FAMILY_RECIPES as readonly string[]).not.toContain(recipe);
+    }
+
+    // Every new recipe is used by exactly its own cue (no silent sharing).
+    for (const expected of VARIETY_SFX_CUES) {
+      const sharing = CUE_MANIFEST.filter(
+        (entry) => entry.recipe === expected.recipe,
+      ).map((entry) => entry.cue);
+      expect(sharing, `${expected.recipe} sharers`).toEqual([expected.cue]);
+    }
+
+    // Every new seed is unique across the whole manifest.
+    const allSeeds = CUE_MANIFEST.flatMap((entry) => entry.seeds);
+    for (const expected of VARIETY_SFX_CUES) {
+      const entry = getCueAsset(expected.cue)!;
+      const seed = entry.seeds[0];
+      expect(
+        allSeeds.filter((other) => other === seed),
+        `seed ${seed} must be unique`,
+      ).toHaveLength(1);
+    }
+
+    // The four new assets resolve to four distinct files.
+    const urls = VARIETY_SFX_CUES.map((expected) =>
+      cueAssetUrl(expected.cue),
+    );
+    expect(new Set(urls).size).toBe(VARIETY_SFX_CUES.length);
   });
 });

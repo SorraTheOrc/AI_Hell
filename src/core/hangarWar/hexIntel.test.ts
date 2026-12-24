@@ -25,13 +25,20 @@ import {
   ASSAULT_REPELLED_HEADLINE,
   buildDefenceReport,
 } from './defenceReport';
-import { areNeighbours, createRingState, generateRing } from './hexRing';
-import { MATCHUP_GLYPHS } from './hexMatchup';
+import {
+  areNeighbours,
+  createRingState,
+  findRingDefinition,
+  generateRing,
+  ringDefinitionsFor,
+} from './hexRing';
+import { MATCHUP_GLYPHS, normaliseMatchupWeaponId } from './hexMatchup';
+import { availableWeaponIdsAtRing } from './weaponAvailability';
 import {
   CONTROLS_HEADING,
   HELD_TILE_MARKER,
   LAST_SORTIE_HEADING,
-  SELECTED_HEX_HEADING,
+  HIGHLIGHT_HEX_HEADING,
   SPECIAL_MISSION_PANEL_HEADING,
   SPECIAL_MISSION_TILE_TAG,
   HEX_MAP_HANGAR_LABEL,
@@ -50,14 +57,16 @@ import {
 } from './hexIntel';
 import type { HangarWarPayload, HexState, PendingAttack } from './types';
 import {
-  HEX_RING_DEFINITIONS,
-  findHexRingDefinition,
-} from '../../data/hexRingDefinitions';
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+  findGeneratedRingDefinition,
+} from './__fixtures__/generatedRings';
 import { VALID_HANGAR_WAR_PAYLOAD } from './fixtures';
 import { createHangarWarRng } from './rng';
 import {
   DEFAULT_FRONTIER_TUNING,
   attackingNeighbour,
+  authoredRingBaseMass,
   resolveHangarAssault,
   runFrontierTick,
   type FrontierTickRecord,
@@ -72,8 +81,8 @@ import { beatableAggressionCeiling } from './hexDifficulty';
 /** A payload whose ring is the generated state of `ringIndex`. */
 function ringPayload(ringIndex: 1 | 2): HangarWarPayload {
   return {
-    ...createDefaultPayload(7),
-    ring: createRingState(ringIndex, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(ringIndex, GENERATED_RING_DEFINITIONS),
   };
 }
 
@@ -101,7 +110,7 @@ function withHex(
  * sharing an edge with the held hex are revealed.
  */
 function revealPayload(heldRing1Id: string): HangarWarPayload {
-  const ring1 = createRingState(1, HEX_RING_DEFINITIONS);
+  const ring1 = createRingState(1, GENERATED_RING_DEFINITIONS);
   const held = ring1.hexes.find((hex) => hex.id === heldRing1Id);
   if (!held) throw new Error(`no ring-1 hex ${heldRing1Id}`);
   return {
@@ -188,7 +197,7 @@ describe('hex map model — adjacency-only reveal (AC1)', () => {
     expect(model.title).toBe(HEX_MAP_TITLE);
     expect(model.hexes).toHaveLength(6);
     expect(model.hexes.map((hex) => hex.id)).toEqual(
-      generateRing(1, HEX_RING_DEFINITIONS).hexes.map((hex) => hex.id),
+      generateRing(1, GENERATED_RING_DEFINITIONS).hexes.map((hex) => hex.id),
     );
     // Ring 1 surrounds the hangar, so every hex shares an edge with (0,0) —
     // the reveal is anchored even with nothing held.
@@ -215,30 +224,42 @@ describe('hex map model — adjacency-only reveal (AC1)', () => {
   });
 
   it('reveals ring-2 hexes progressively as their ring-1 neighbours are held', () => {
-    // hex-r1-2 at (1,-1) neighbours ring-2 hexes hex-r2-8 (1,-2),
-    // hex-r2-10 (2,-2) and hex-r2-11 (2,-1).
-    const model = buildHexMapModel(revealPayload('hex-r1-2'));
+    const heldDefinition = findGeneratedRingDefinition('hex-r1-2')!;
+    const neighbourIds = GENERATED_RING_DEFINITIONS.filter(
+      (definition) =>
+        definition.ringIndex === 2 && areNeighbours(definition, heldDefinition),
+    ).map((definition) => definition.id);
+    const model = buildHexMapModel(revealPayload('hex-r1-2'), {
+      definitions: GENERATED_RING_DEFINITIONS,
+    });
     const displayed = model.hexes.filter((hex) => hex.displayed);
 
     expect(displayed.map((hex) => hex.id).sort()).toEqual(
-      ['hex-r1-2', 'hex-r2-8', 'hex-r2-10', 'hex-r2-11'].sort(),
+      ['hex-r1-2', ...neighbourIds].sort(),
     );
     // The other nine ring-2 hexes stay hidden — and stay in the stored ring
     // (ring-2 content is not removed, only hidden by the reveal).
     const hidden = model.hexes.filter((hex) => !hex.displayed);
     expect(hidden).toHaveLength(9);
-    expect(hidden.map((hex) => hex.id)).toContain('hex-r2-1');
-    expect(hidden.map((hex) => hex.id)).toContain('hex-r2-12');
-    // The hidden ring-2 weapon hex keeps its authored identity — reveal is
+    const hiddenDefinition = GENERATED_RING_DEFINITIONS.find(
+      (definition) =>
+        definition.ringIndex === 2 && !neighbourIds.includes(definition.id),
+    )!;
+    expect(hidden.map((hex) => hex.id)).toContain(hiddenDefinition.id);
+    // The ring-2 weapon hex keeps its generated identity — reveal is
     // progressive, not removal of ring-2 content (epic AC6).
-    expect(model.hexes.find((hex) => hex.id === 'hex-r2-12')?.weaponHex).toBe(
+    const weaponDefinition = GENERATED_RING_DEFINITIONS.find(
+      (definition) => definition.ringIndex === 2 && definition.weaponHex,
+    )!;
+    expect(model.hexes.find((hex) => hex.id === weaponDefinition.id)?.weaponHex).toBe(
       true,
     );
 
     // Revealed ring-2 hexes carry the full authored intel — nothing is
     // fabricated for a revealed tile.
-    const r2 = displayed.find((hex) => hex.id === 'hex-r2-10')!;
-    const definition = findHexRingDefinition('hex-r2-10')!;
+    const neighbourId = neighbourIds[0];
+    const r2 = displayed.find((hex) => hex.id === neighbourId)!;
+    const definition = findGeneratedRingDefinition(neighbourId)!;
     expect(r2.held).toBe(false);
     expect(r2.boss).toBe(definition.boss);
     expect(r2.grants).toBe(definition.grants);
@@ -338,16 +359,21 @@ describe('hex map model — tile label (AC3)', () => {
     // replaces the hollow one.
     const held = buildHexMapModel(
       withHex(ringPayload(1), 'hex-r1-2', { held: true }),
+      { definitions: GENERATED_RING_DEFINITIONS },
     ).hexes.find((hex) => hex.id === 'hex-r1-2')!;
-    expect(held.tileLabel).toBe(`AGG 1 ${HELD_TILE_MARKER}\n(1,-1)`);
+    const [heldBadge, heldCoordinates] = held.tileLabel.split('\n');
+    expect(heldBadge).toBe(`AGG ${held.aggression} ${HELD_TILE_MARKER}`);
+    expect(heldCoordinates).toBe(`(${held.q},${held.r})`);
     expect(held.tileLabel).not.toContain(UNHELD_TILE_MARKER);
   });
 
   it('titles every line of the full intel label block (AH-0MWJ0XHWW009GTKK)', () => {
-    const model = buildHexMapModel(ringPayload(1));
+    const model = buildHexMapModel(ringPayload(1), {
+      definitions: GENERATED_RING_DEFINITIONS,
+    });
 
     for (const intel of model.hexes) {
-      const definition = findHexRingDefinition(intel.id)!;
+      const definition = findGeneratedRingDefinition(intel.id)!;
       // Every overview line is explicitly titled, never a bare value or an
       // abbreviation the player must decode.
       expect(intel.label).toContain(`ID: ${intel.id}`);
@@ -560,7 +586,7 @@ describe('hex map model — tile label (AC3)', () => {
       { hexId: 'hex-r1-1', force: 9 },
     ] satisfies PendingAttack[];
 
-    const model = buildHexMapModel(payload);
+    const model = buildHexMapModel(payload, { definitions: GENERATED_RING_DEFINITIONS });
     const held = model.hexes.find((hex) => hex.id === 'hex-r1-2')!;
     const other = model.hexes.find((hex) => hex.id === 'hex-r1-1')!;
 
@@ -575,20 +601,31 @@ describe('hex map model — tile label (AC3)', () => {
       defenceRating: 2,
       bankedMinerals: 0,
     });
+    const heldDefinition = findGeneratedRingDefinition('hex-r1-2')!;
+    const otherDefinition = findGeneratedRingDefinition('hex-r1-1')!;
+    const heldMultiplier =
+      100 + DEFAULT_FRONTIER_TUNING.aggressionPercentPerPoint * heldDefinition.baseAggression;
+    const heldAttackStrength = Math.round((9 * heldMultiplier) / 100);
     expect(held.pendingAttack?.force).toBe(9);
-    // Aggression 1 → 115 %, force 9 → attack strength 10 vs a rating of 2.
+    // force 9 → the assault multiplier at the hex's generated aggression.
     expect(held.pendingAttack?.resolution).toMatchObject({
       outcome: 'fell',
-      attackStrength: 10,
+      attackStrength: heldAttackStrength,
       defenderRating: 2,
-      margin: -8,
+      margin: 2 - heldAttackStrength,
     });
     // The tile badge is the aggression + ownership marker with the coordinates
     // below; the full block is panel text.
-    expect(held.tileLabel).toBe(`AGG 1 ${HELD_TILE_MARKER}\n(1,-1)`);
-    expect(other.tileLabel).toBe(`AGG 1 ${UNHELD_TILE_MARKER}\n(1,0)`);
+    const [heldBadge, heldCoordinates] = held.tileLabel.split('\n');
+    expect(heldBadge).toBe(`AGG ${held.aggression} ${HELD_TILE_MARKER}`);
+    expect(heldCoordinates).toBe(`(${held.q},${held.r})`);
+    const [otherBadge, otherCoordinates] = other.tileLabel.split('\n');
+    expect(otherBadge).toBe(`AGG ${other.aggression} ${UNHELD_TILE_MARKER}`);
+    expect(otherCoordinates).toBe(`(${other.q},${other.r})`);
     expect(held.label).toContain('STATE: HELD');
-    expect(held.label).toContain('AGGRESSION: 1 · !9');
+    expect(held.label).toContain(
+      `AGGRESSION: ${heldDefinition.baseAggression} · !9`,
+    );
     expect(held.label).toContain('DEFENDER: hull-1 (2)');
     // The queued attack's text block is gone (AH-0MXCJETEV004865X): its
     // information rides the green arrow and its tooltip now, while the intel
@@ -601,7 +638,9 @@ describe('hex map model — tile label (AC3)', () => {
     expect(other.pendingAttack?.force).toBe(9);
     expect(other.pendingAttack?.resolution).toBeNull();
     expect(other.label).toContain('STATE: UNHELD');
-    expect(other.label).toContain('AGGRESSION: 1 · !9');
+    expect(other.label).toContain(
+      `AGGRESSION: ${otherDefinition.baseAggression} · !9`,
+    );
 
     expect(model.heldCount).toBe(1);
     expect(model.ringLine).toContain('1/6');
@@ -646,11 +685,13 @@ describe('hex map model — attract constraint (AC5)', () => {
 
     expect(pickAttractHex(payload)).toBe(weakest.id);
     expect(buildHexMapModel(payload).attractHexId).toBe(weakest.id);
-    // Ring 1's authored easiest hex, not merely the first clockwise one. Two
-    // hexes now share aggression 1 (`hex-r1-1`, `hex-r1-2`) after
-    // AH-0MWW28ET2002PNI8, and the sorted-id tie-break makes `hex-r1-1` the
-    // attract target.
-    expect(weakest.id).toBe('hex-r1-1');
+    // Ring 1's generated easiest hex, not merely the first clockwise one; the
+    // expectation is derived from the same generated definitions the model
+    // read.
+    const generatedWeakest = [...ringDefinitionsFor(GENERATED_RINGS_SEED, 1)].sort(
+      (a, b) => a.baseAggression - b.baseAggression || (a.id < b.id ? -1 : 1),
+    )[0];
+    expect(weakest.id).toBe(generatedWeakest.id);
   });
 
   it('never falls back to a hidden hex (ring 2 unrevealed returns null)', () => {
@@ -661,27 +702,31 @@ describe('hex map model — attract constraint (AC5)', () => {
   });
 
   it('stays displayed and adjacent to held territory instead of crossing the map', () => {
-    // Only ring-1 hex-r1-2 is held, revealing ring-2 hexes hex-r2-8,
-    // hex-r2-10 and hex-r2-11. A weaker hidden hex (hex-r2-1) must not tempt
-    // the bot, and the pick must always be a displayed hex.
-    const payload = withHex(revealPayload('hex-r1-2'), 'hex-r2-1', {
-      aggression: 1,
+    const heldDefinition = findGeneratedRingDefinition('hex-r1-2')!;
+    const neighbourIds = GENERATED_RING_DEFINITIONS.filter(
+      (definition) =>
+        definition.ringIndex === 2 && areNeighbours(definition, heldDefinition),
+    ).map((definition) => definition.id);
+    const hiddenDefinition = GENERATED_RING_DEFINITIONS.find(
+      (definition) =>
+        definition.ringIndex === 2 && !neighbourIds.includes(definition.id),
+    )!;
+    // A weaker hidden hex must not tempt the bot, and the pick must always be
+    // a displayed hex adjacent to the held territory.
+    const payload = withHex(revealPayload('hex-r1-2'), hiddenDefinition.id, {
+      aggression: 0,
     });
     const model = buildHexMapModel(payload);
     const pick = pickAttractHex(payload);
 
-    expect(['hex-r2-8', 'hex-r2-10', 'hex-r2-11']).toContain(pick);
-    expect(pick).toBe('hex-r2-10');
+    expect(neighbourIds).toContain(pick);
     const picked = model.hexes.find((hex) => hex.id === pick)!;
     expect(picked.displayed).toBe(true);
     expect(picked.held).toBe(false);
-    // The hidden hex-r2-1 is strictly weaker yet never chosen.
-    expect(
-      model.hexes.find((hex) => hex.id === 'hex-r2-1')!.aggression,
-    ).toBeLessThan(picked.aggression);
-    expect(model.hexes.find((hex) => hex.id === 'hex-r2-1')!.displayed).toBe(
-      false,
-    );
+    // The hidden hex is strictly weaker yet never chosen.
+    const hidden = model.hexes.find((hex) => hex.id === hiddenDefinition.id)!;
+    expect(hidden.displayed).toBe(false);
+    expect(hidden.aggression).toBeLessThan(picked.aggression);
   });
 
   it('returns null only when the ring is secured', () => {
@@ -773,9 +818,7 @@ describe('hex map model — generated ring, partial ring and unknown definitions
     expect(freshRing1.hexes).toHaveLength(6);
     expect(freshRing1.hexes.every((hex) => hex.displayed)).toBe(true);
     expect(generated.hexes.map((hex) => hex.aggression)).toEqual(
-      generateRing(2, HEX_RING_DEFINITIONS).hexes.map(
-        (hex) => hex.baseAggression,
-      ),
+      ringDefinitionsFor(3, 2).map((hex) => hex.baseAggression),
     );
 
     // A stored partial ring is rendered exactly as stored (never padded); its
@@ -809,7 +852,7 @@ describe('hex map model — generated ring, partial ring and unknown definitions
   });
 
   it('builds one hex\u2019s intel in isolation (total over malformed input)', () => {
-    const definition = findHexRingDefinition('hex-r1-1')!;
+    const definition = findGeneratedRingDefinition('hex-r1-1')!;
     const intel = buildHexIntel(
       {
         id: 'hex-r1-1',
@@ -830,7 +873,10 @@ describe('hex map model — generated ring, partial ring and unknown definitions
     expect(intel.displayed).toBe(true);
     expect(intel.selectable).toBe(true);
     expect(intel.actionable).toBe(false);
-    expect(intel.tileLabel).toBe(`AGG 0 ${HELD_TILE_MARKER}\n(1,0)`);
+    expect(intel.tileLabel.split('\n').slice(0, 2)).toEqual([
+      `AGG 0 ${HELD_TILE_MARKER}`,
+      '(1,0)',
+    ]);
     expect(intel.label).toContain('STATE: HELD');
     expect(intel.label).toContain('AGGRESSION: 0');
     expect(intel.label).toContain(definition.boss);
@@ -928,7 +974,7 @@ function buildAttackModel(
   record?: FrontierTickRecord,
 ): AttackAwareHexMapModel {
   const options = {
-    definitions: HEX_RING_DEFINITIONS,
+    definitions: GENERATED_RING_DEFINITIONS,
     ...(record === undefined ? {} : { record }),
   } as AttackAwareOptions;
   return buildHexMapModel(payload, options) as AttackAwareHexMapModel;
@@ -1110,6 +1156,8 @@ interface IncomingArrowShape {
   readonly attackerOriginId: string;
   /** That neighbour's axial coordinate (looked up by id, never invented). */
   readonly attackerOrigin: { readonly q: number; readonly r: number };
+  /** That neighbour's rendered coordinate text (`(q, r)`). */
+  readonly attackerOriginLabel: string;
   /** Summed queued force against the hex. */
   readonly force: number;
   /** The origin's stored aggression (the green tooltip's strike trade). */
@@ -1175,6 +1223,7 @@ describe('hex map model — incoming attack arrows (AH-0MXCJETEV004865X)', () =>
         hexId: targetId,
         attackerOriginId: originId,
         attackerOrigin: { q: origin.q, r: origin.r },
+        attackerOriginLabel: `(${origin.q}, ${origin.r})`,
         // Copied verbatim from the publishers — never re-derived.
         force: pending.force,
         originAggression,
@@ -1447,7 +1496,7 @@ describe('hex map model — per-attack details keyed by hex id', () => {
       `= ${source.attackStrength} vs bot ${source.defenderRating}`,
     );
     expect(detail.label).toContain('margin -4');
-    expect(detail.label).toContain('retake: strike hex-frontier');
+    expect(detail.label).toContain('retake: strike (0, 1)');
   });
 
   it('never re-resolves the attack from the payload\'s stored numbers', () => {
@@ -1521,7 +1570,7 @@ describe('hex map model — the weakened hex line (AH-0MX2J3W6Z001X5NG)', () => 
       }),
     );
 
-    expect(model.weakenedLine).toBe('HEX WEAKENED: hex-frontier AGG 3 → 2');
+    expect(model.weakenedLine).toBe('HEX WEAKENED: (0, 1) AGG 3 → 2');
   });
 
   it('carries no line when the record weakened nothing', () => {
@@ -1550,7 +1599,7 @@ describe('hex map model — the reinforced hex line (AH-0MXCHFD8W008IS7A)', () =
     );
 
     expect(model.reinforcedLine).toBe(
-      'HEX REINFORCED: hex-frontier AGG 4 → 5',
+      'HEX REINFORCED: (0, 1) AGG 4 → 5',
     );
   });
 
@@ -1582,7 +1631,7 @@ describe('hex map model — the defusal announcement (AH-0MWR34Q6R002JZPP)', () 
     );
 
     expect(model.defusalLine).toBe(
-      'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+      'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
     );
   });
 
@@ -1743,7 +1792,7 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
   const SPECIAL_HEX_ID = 'hex-r2-3';
 
   it('publishes the reward and framing for the special-mission hex', () => {
-    const model = buildHexMapModel(ringPayload(2));
+    const model = buildHexMapModel(ringPayload(2), { definitions: GENERATED_RING_DEFINITIONS });
     const intel = model.hexes.find((hex) => hex.id === SPECIAL_HEX_ID);
 
     expect(intel).toBeDefined();
@@ -1759,7 +1808,7 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
   });
 
   it('keeps the tile label short and puts the reward in the detail panel', () => {
-    const model = buildHexMapModel(ringPayload(2));
+    const model = buildHexMapModel(ringPayload(2), { definitions: GENERATED_RING_DEFINITIONS });
     const intel = model.hexes.find((hex) => hex.id === SPECIAL_HEX_ID)!;
 
     // Legible short label: aggression, coordinates below it, ownership, the
@@ -1767,7 +1816,7 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
     expect(intel.tileLabel).toContain('AGG');
     expect(intel.tileLabel).toContain(SPECIAL_MISSION_TILE_TAG);
     const lines = intel.tileLabel.split('\n');
-    expect(lines).toHaveLength(3);
+    expect(lines.length).toBeGreaterThanOrEqual(3);
     expect(lines[0]).toMatch(/^AGG \d+ [●○]$/);
     expect(lines[1]).toMatch(/^\(-?\d+,-?\d+\)$/);
     // No wall of text on the tile itself.
@@ -1781,7 +1830,7 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
   });
 
   it('publishes no special-mission intel for an ordinary hex', () => {
-    const model = buildHexMapModel(ringPayload(2));
+    const model = buildHexMapModel(ringPayload(2), { definitions: GENERATED_RING_DEFINITIONS });
     const ordinary = model.hexes.find((hex) => hex.id === 'hex-r2-1');
 
     expect(ordinary?.isSpecialMission).toBe(false);
@@ -1791,7 +1840,9 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
 
   it('publishes exactly one offered mission, resolved from the rotation', () => {
     const payload = ringPayload(2);
-    const model = buildHexMapModel(payload);
+    const model = buildHexMapModel(payload, {
+      definitions: GENERATED_RING_DEFINITIONS,
+    });
 
     expect(model.specialOffer).not.toBeNull();
     expect(model.specialOffer?.hexId).toBe(SPECIAL_HEX_ID);
@@ -1804,7 +1855,7 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
     // Two authored special missions make the rotation observable; the shipped
     // rings author one, so the harness ring is the only way to see the marker
     // move between sorties.
-    const definitions = HEX_RING_DEFINITIONS.filter(
+    const definitions = GENERATED_RING_DEFINITIONS.filter(
       (definition) => definition.ringIndex === 1,
     ).map((definition, index) => ({
       ...definition,
@@ -1842,7 +1893,9 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
         bankedMinerals: 0,
       },
     });
-    const model = buildHexMapModel(captured);
+    const model = buildHexMapModel(captured, {
+      definitions: GENERATED_RING_DEFINITIONS,
+    });
     const intel = model.hexes.find((hex) => hex.id === SPECIAL_HEX_ID)!;
 
     // Nothing left to offer on the ring ...
@@ -1855,7 +1908,7 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
   });
 
   it('offers nothing on a ring whose authored data has no special mission', () => {
-    const definitions = HEX_RING_DEFINITIONS.filter(
+    const definitions = GENERATED_RING_DEFINITIONS.filter(
       (definition) => definition.ringIndex === 1,
     ).map((definition) => ({ ...definition, isSpecialMission: false }));
     const payload: HangarWarPayload = {
@@ -1871,7 +1924,9 @@ describe('hex map model — special-mission intel (AH-0MWF0CWB7002MG2F)', () => 
   it('publishes ring 1\'s own special mission known-ahead (AH-0MWJ51KUS005WQK6)', () => {
     // The ring-1 phase now publishes its own offer: same tile tag, same reward
     // block, same `offeredNow` mechanics as ring 2's, from the shipped rotation.
-    const model = buildHexMapModel(ringPayload(1));
+    const model = buildHexMapModel(ringPayload(1), {
+      definitions: GENERATED_RING_DEFINITIONS,
+    });
     const intel = model.hexes.find((hex) => hex.id === 'hex-r1-5')!;
 
     expect(intel.isSpecialMission).toBe(true);
@@ -1909,13 +1964,13 @@ describe('map section headings', () => {
   it('publishes one distinct, uppercase heading per section', () => {
     expect(WAR_STATUS_HEADING).toBe('WAR STATUS');
     expect(LAST_SORTIE_HEADING).toBe('LAST SORTIE');
-    expect(SELECTED_HEX_HEADING).toBe('SELECTED HEX');
+    expect(HIGHLIGHT_HEX_HEADING).toBe('HIGHLIGHT HEX');
     expect(CONTROLS_HEADING).toBe('CONTROLS');
 
     const headings = [
       WAR_STATUS_HEADING,
       LAST_SORTIE_HEADING,
-      SELECTED_HEX_HEADING,
+      HIGHLIGHT_HEX_HEADING,
       CONTROLS_HEADING,
       HEX_MAP_TITLE,
     ];
@@ -1928,7 +1983,7 @@ describe('map section headings', () => {
 
   it('heads the map section with the map model’s own title', () => {
     const payload = createDefaultPayload(11);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
     const model = buildHexMapModel(payload, {});
 
     expect(model.title).toBe(HEX_MAP_TITLE);
@@ -2054,5 +2109,135 @@ describe('hex map model — the pending attack origin and trade (AH-0MWR34J8G002
     expect(
       (intel.pendingAttack as PendingAttackIntelWithOrigin | null)?.originId,
     ).toBe(originId);
+  });
+});
+
+describe('hex map model — authored matchup intel names only ring-available weapons (AH-0MXC4LAS70023RD3)', () => {
+  it('publishes only weapons the player can field at the hex ring, for every authored hex', () => {
+    for (const definition of GENERATED_RING_DEFINITIONS) {
+      const state: HexState = {
+        id: definition.id,
+        q: definition.q,
+        r: definition.r,
+        held: false,
+        aggression: definition.baseAggression,
+        defender: null,
+        bossDefeated: false,
+        grantedWeapon: null,
+      };
+      const intel = buildHexIntel(state, definition);
+      const available = availableWeaponIdsAtRing(definition.ringIndex);
+      const published = [
+        ...intel.strengths,
+        ...intel.weaknesses,
+        ...intel.matchups.map((row) => row.weaponId),
+      ];
+      expect(published.length).toBeGreaterThan(0);
+      for (const weapon of published) {
+        const id = normaliseMatchupWeaponId(weapon);
+        expect(id, `${definition.id} publishes a resolvable weapon`).not.toBeNull();
+        expect(
+          available.has(id as string),
+          `${definition.id} publishes ${weapon} (${String(id)}), not available at ring ${String(definition.ringIndex)}`,
+        ).toBe(true);
+      }
+    }
+  });
+});
+
+
+describe('seed-aware ring definitions source (AH-0MWLE74ZV002QDS5)', () => {
+  const SEEDS = [1, 7, 42, 1234] as const;
+  const RINGS = [1, 2, 3] as const;
+
+  it('intel defaults agree with the generated ring for several seeds and rings, including ring 3', () => {
+    for (const seed of SEEDS) {
+      for (const ring of RINGS) {
+        const definitions = ringDefinitionsFor(seed, ring);
+        const payload: HangarWarPayload = {
+          ...createDefaultPayload(seed),
+          ring: createRingState(ring, definitions),
+        };
+        const model = buildHexMapModel(payload);
+
+        expect(model.hexes.map((hex) => hex.id), `seed ${seed} ring ${ring}`).toEqual(
+          definitions.map((definition) => definition.id),
+        );
+        for (const hex of model.hexes) {
+          const definition = definitions.find((entry) => entry.id === hex.id)!;
+          expect(hex.boss).toBe(definition.boss);
+          expect(hex.grants).toBe(definition.grants);
+          expect(hex.strengths).toEqual(definition.strengths);
+          expect(hex.weaknesses).toEqual(definition.weaknesses);
+          expect(hex.weaponHex).toBe(definition.weaponHex);
+          expect(hex.isSpecialMission).toBe(definition.isSpecialMission === true);
+        }
+      }
+    }
+  });
+
+  it('an empty stored ring is displayed from the same generated source', () => {
+    for (const seed of SEEDS) {
+      for (const ring of RINGS) {
+        const definitions = ringDefinitionsFor(seed, ring);
+        const payload: HangarWarPayload = {
+          ...createDefaultPayload(seed),
+          ring: { ringIndex: ring, hexes: [] },
+        };
+        const model = buildHexMapModel(payload);
+        expect(model.hexes.map((hex) => hex.id)).toEqual(
+          definitions.map((definition) => definition.id),
+        );
+        expect(model.hexes.map((hex) => hex.boss)).toEqual(
+          definitions.map((definition) => definition.boss),
+        );
+      }
+    }
+  });
+
+  it('authoredRingBaseMass agrees with the generated ring for several seeds and rings, including ring 3', () => {
+    for (const seed of SEEDS) {
+      for (const ring of RINGS) {
+        const definitions = ringDefinitionsFor(seed, ring);
+        const payload: HangarWarPayload = {
+          ...createDefaultPayload(seed),
+          ring: createRingState(ring, definitions),
+        };
+        const expected = definitions.reduce(
+          (sum, definition) => sum + definition.baseAggression,
+          0,
+        );
+        expect(authoredRingBaseMass(payload.ring, seed)).toBe(expected);
+      }
+    }
+  });
+
+  it('findRingDefinition resolves by id, is keyed by ring, and is total', () => {
+    const definitions = ringDefinitionsFor(5, 2);
+    const first = definitions[0];
+
+    expect(findRingDefinition(5, 2, first.id)).toEqual(first);
+    expect(findRingDefinition(5, 1, first.id)).toBeUndefined();
+    expect(findRingDefinition(5, 3, first.id)).toBeUndefined();
+    expect(findRingDefinition(5, 2, 'hex-does-not-exist')).toBeUndefined();
+    expect(findRingDefinition(5, 0, first.id)).toBeUndefined();
+    expect(findRingDefinition(5, -1, first.id)).toBeUndefined();
+  });
+
+  it('an injected definitions option still wins over the generated default', () => {
+    const seed = 7;
+    const definitions = ringDefinitionsFor(seed, 1);
+    const overridden = definitions.map((definition, index) =>
+      index === 0 ? { ...definition, boss: 'override-boss' } : definition,
+    );
+    const payload: HangarWarPayload = {
+      ...createDefaultPayload(seed),
+      ring: createRingState(1, overridden),
+    };
+
+    const model = buildHexMapModel(payload, { definitions: overridden });
+    expect(model.hexes.find((hex) => hex.id === definitions[0].id)?.boss).toBe(
+      'override-boss',
+    );
   });
 });

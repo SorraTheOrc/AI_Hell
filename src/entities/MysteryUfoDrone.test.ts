@@ -57,7 +57,7 @@ function levelZeroConfig(
     x: 100,
     y: 100,
     lifetime: stats.mysteryUfoLifetime ?? 5,
-    capacity: stats.mysteryUfoCapacity ?? 10,
+    capacity: stats.mysteryUfoCapacity ?? 5,
     collectorRadius: stats.mysteryUfoRadius ?? 20,
     ...overrides,
   };
@@ -98,16 +98,17 @@ describe('MysteryUfoDrone collector entity', () => {
 
   // ── Level-0 tuning ───────────────────────────────────────────────
 
-  it('takes its level-0 tuning from the shared power-up curve (5 s / 10 / 20 px)', async () => {
+  it('takes its level-0 tuning from the shared power-up curve (5 s / 5 / 20 px)', async () => {
     const scene = await boot();
     const drone = makeDrone(scene);
 
     expect(drone.lifetimeSeconds).toBe(5);
-    expect(drone.capacity).toBe(10);
+    expect(drone.capacity).toBe(5);
     expect(drone.collectorRadius).toBe(20);
     expect(drone.droneState).toBe('seek');
     expect(drone.alive).toBe(true);
     expect(drone.heldMinerals).toBe(0);
+    expect(drone.heldCount).toBe(0);
   });
 
   it('accepts resolved higher-level values over the level-0 defaults', async () => {
@@ -123,7 +124,8 @@ describe('MysteryUfoDrone collector entity', () => {
     expect(drone.capacity).toBe(stats.mysteryUfoCapacity);
     expect(drone.collectorRadius).toBe(stats.mysteryUfoRadius);
     expect(drone.lifetimeSeconds).toBeGreaterThan(5);
-    expect(drone.capacity).toBeGreaterThan(10);
+    expect(drone.capacity).toBeGreaterThan(5);
+    expect(drone.capacity).toBeLessThanOrEqual(10);
     expect(drone.collectorRadius).toBeGreaterThan(20);
   });
 
@@ -244,6 +246,7 @@ describe('MysteryUfoDrone collector entity', () => {
     drone.updatePosition(0.01);
 
     expect(drone.heldMinerals).toBe(1);
+    expect(drone.heldCount).toBe(1);
     expect(drone.droneState).toBe('collect');
     expect(mineral.alive).toBe(false);
     expect(mineral.visible).toBe(false);
@@ -263,48 +266,101 @@ describe('MysteryUfoDrone collector entity', () => {
     expect(mineral.visible).toBe(true);
   });
 
-  // ── Red deposits: overflow is lost (AH-0MVJ79739008396I) ────────
+  // ── Count-based collection with full-value payout (AH-0MXB1Q9J60089WMI) ──
 
-  it('credits a deposit only up to the remaining capacity and destroys the surplus', async () => {
+  it('a single red deposit does not fill the level-0 hold or end the sortie', async () => {
     const scene = await boot();
-    const drone = makeDrone(scene); // capacity 10, collector radius 20
-    // Four ordinary dots (hold 4) then a 10-value deposit: only 6 fit.
-    const ordinary = [
-      makeMineral(scene, 110, 100),
-      makeMineral(scene, 90, 100),
-      makeMineral(scene, 100, 110),
-      makeMineral(scene, 100, 90),
-    ];
-    const deposit = makeDeposit(scene, 105, 100);
-    drone.setSeekTargets([...ordinary, deposit]);
+    const drone = makeDrone(scene); // capacity 5 (count), collector radius 20
+    const deposit = makeDeposit(scene, 110, 100);
+    drone.setSeekTargets([deposit]);
 
     drone.updatePosition(0.01);
 
-    // Hold grows by at most the free space — the surplus 4 is destroyed with
-    // the deposit, never paid into the hold.
-    expect(drone.heldMinerals).toBe(10);
-    expect(drone.isFull).toBe(true);
-    // The deposit is off the field: the surplus is not left behind either.
+    // One deposit counts as one mineral: full value credited, hold not full.
+    expect(drone.heldMinerals).toBe(MINERAL_DEPOSIT_VALUE);
+    expect(drone.heldCount).toBe(1);
+    expect(drone.isFull).toBe(false);
+    expect(drone.droneState).toBe('collect');
     expect(deposit.alive).toBe(false);
-    expect(deposit.visible).toBe(false);
   });
 
-  it('a deposit that exactly fills the hold credits exactly its value (no doubling)', async () => {
+  it('collects minerals by count, crediting full value — five reds pay 50', async () => {
     const scene = await boot();
     const payouts: number[] = [];
     const drone = makeDrone(scene, {
       onPayout: (minerals) => payouts.push(minerals),
     });
-    const deposit = makeDeposit(scene, 110, 100);
-    drone.setSeekTargets([deposit]);
+    // Five red deposits in radius plus a sixth that must stay on the field.
+    const deposits = [
+      makeDeposit(scene, 110, 100),
+      makeDeposit(scene, 90, 100),
+      makeDeposit(scene, 100, 110),
+      makeDeposit(scene, 100, 90),
+      makeDeposit(scene, 105, 105),
+    ];
+    const leftover = makeDeposit(scene, 95, 95);
+    drone.setSeekTargets([...deposits, leftover]);
 
-    drone.updatePosition(0.01); // vacuum the deposit → hold 10 (not 20)
-    expect(drone.heldMinerals).toBe(MINERAL_DEPOSIT_VALUE);
-    expect(deposit.alive).toBe(false);
+    drone.updatePosition(0.01);
+
+    // Five collected (count 5 = capacity), each crediting its full value 10.
+    expect(drone.heldCount).toBe(5);
+    expect(drone.heldMinerals).toBe(5 * MINERAL_DEPOSIT_VALUE);
+    expect(drone.isFull).toBe(true);
+    expect(drone.droneState).toBe('return');
+    for (const deposit of deposits) {
+      expect(deposit.alive).toBe(false);
+      expect(deposit.visible).toBe(false);
+    }
+    // No value thrown away: the sixth mineral stays alive and visible.
+    expect(leftover.alive).toBe(true);
+    expect(leftover.visible).toBe(true);
 
     drone.updatePosition(0.01); // home at the spawn point → payout
+    expect(payouts).toEqual([5 * MINERAL_DEPOSIT_VALUE]);
+  });
 
-    expect(payouts).toEqual([MINERAL_DEPOSIT_VALUE]);
+  it('terminates on count regardless of individual worth (mixed red and ordinary)', async () => {
+    const scene = await boot();
+    const drone = makeDrone(scene, { capacity: 2 });
+    const red = makeDeposit(scene, 110, 100);
+    const dot = makeMineral(scene, 90, 100);
+    const leftover = makeMineral(scene, 100, 110);
+    drone.setSeekTargets([red, dot, leftover]);
+
+    drone.updatePosition(0.01);
+
+    // Two minerals collected (count 2 = capacity) — the mixed worth does not
+    // change the termination rule.
+    expect(drone.heldCount).toBe(2);
+    expect(drone.heldMinerals).toBe(MINERAL_DEPOSIT_VALUE + 1);
+    expect(drone.droneState).toBe('return');
+    expect(leftover.alive).toBe(true);
+    expect(leftover.visible).toBe(true);
+  });
+
+  it('leaves minerals beyond the count capacity on the field', async () => {
+    const scene = await boot();
+    const payouts: number[] = [];
+    const drone = makeDrone(scene, {
+      capacity: 2,
+      onPayout: (minerals) => payouts.push(minerals),
+    });
+    const first = makeMineral(scene, 110, 100);
+    const second = makeMineral(scene, 90, 100);
+    const third = makeMineral(scene, 100, 115); // in radius, over capacity
+    drone.setSeekTargets([first, second, third]);
+
+    drone.updatePosition(0.01);
+
+    expect(drone.heldCount).toBe(2);
+    expect(drone.heldMinerals).toBe(2);
+    expect(drone.droneState).toBe('return');
+    expect(third.alive).toBe(true);
+    expect(third.visible).toBe(true);
+
+    drone.updatePosition(0.01);
+    expect(payouts).toEqual([2]);
   });
 
   // ── Return and payout ────────────────────────────────────────────
@@ -325,6 +381,7 @@ describe('MysteryUfoDrone collector entity', () => {
     drone.updatePosition(0.01);
 
     expect(drone.heldMinerals).toBe(2);
+    expect(drone.heldCount).toBe(2);
     expect(drone.droneState).toBe('return');
     expect(payouts).toEqual([]);
 

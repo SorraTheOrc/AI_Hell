@@ -78,14 +78,15 @@ import {
   HANGAR_WAR_STORAGE_KEY,
   loadHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
-import { createRingState } from '../core/hangarWar/hexRing';
+import { areNeighbours, createRingState } from '../core/hangarWar/hexRing';
+import { hexAggressionLevel } from '../core/hangarWar/hexDifficulty';
 import {
   CONTROLS_HEADING,
   HELD_TILE_MARKER,
   HEX_MAP_HANGAR_ROW_KEY,
   HEX_MAP_TITLE,
   LAST_SORTIE_HEADING,
-  SELECTED_HEX_HEADING,
+  HIGHLIGHT_HEX_HEADING,
   UNHELD_TILE_MARKER,
   WAR_STATUS_HEADING,
   buildHexMapModel,
@@ -109,7 +110,11 @@ import type {
   HangarWarStorage,
 } from '../core/hangarWar/types';
 import type { SortieResultRecord } from '../core/hangarWar/sortieResult';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import {
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+  findGeneratedRingDefinition,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import { buildLevelUpOption } from '../powerups/choice';
 import {
   buildWheelWedges,
@@ -128,6 +133,7 @@ import {
   HEX_MAP_SECTION_RECTS,
   HEX_SIZE,
   LAST_SORTIE_HEIGHT,
+  UPGRADE_DEFENCES_LABEL,
   LAST_SORTIE_LINE_BUDGET,
   axialToPixel,
   drawnHexSize,
@@ -147,8 +153,8 @@ import { PlayScene } from './PlayScene';
 /** A payload whose ring is the generated state of `ringIndex`. */
 function ringPayload(ringIndex: 1 | 2): HangarWarPayload {
   return {
-    ...createDefaultPayload(11),
-    ring: createRingState(ringIndex, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(ringIndex, GENERATED_RING_DEFINITIONS),
   };
 }
 
@@ -485,22 +491,25 @@ describe('HexMapScene', () => {
     expect(panel).toContain(`GRANT: ${panelHex.grants}`);
     expect(panel).toContain(`AGGRESSION: ${panelHex.aggression}`);
 
-    // A concrete authored hex: ring 1's easiest (the default focus), its boss
-    // and its grant all reachable through the panel. Two hexes author
-    // aggression 1 since AH-0MWW28ET2002PNI8 (`hex-r1-1`, `hex-r1-2`) and the
-    // shared sorted-id tie-break makes `hex-r1-1` the default focus.
+    // A concrete generated hex: ring 1's easiest (the default focus), its
+    // boss and its grant all reachable through the panel.
+    const weakestDefinition = [...GENERATED_RING_DEFINITIONS]
+      .filter((definition) => definition.ringIndex === 1)
+      .sort(
+        (a, b) => a.baseAggression - b.baseAggression || (a.id < b.id ? -1 : 1),
+      )[0];
     const easiest = scene
       .getRows()
-      .find((row) => row.key === 'hex:hex-r1-1')!;
-    expect(easiest.label).toBe(`AGG 1 ${UNHELD_TILE_MARKER}\n(1,0)`);
-    expect(panel).toContain('the-dawnbreaker');
-    expect(panel).toContain('WEAKNESSES: nova');
-    expect(panel).toContain('GRANT: hull-2');
-    // The other aggression-1 hex keeps its authored badge too.
-    const otherEasiest = scene
-      .getRows()
-      .find((row) => row.key === 'hex:hex-r1-2')!;
-    expect(otherEasiest.label).toBe(`AGG 1 ${UNHELD_TILE_MARKER}\n(1,-1)`);
+      .find((row) => row.key === `hex:${weakestDefinition.id}`)!;
+    expect(easiest.label.split('\n').slice(0, 2)).toEqual([
+      `AGG ${weakestDefinition.baseAggression} ${UNHELD_TILE_MARKER}`,
+      `(${weakestDefinition.q},${weakestDefinition.r})`,
+    ]);
+    expect(panel).toContain(weakestDefinition.boss);
+    expect(panel).toContain(
+      `WEAKNESSES: ${weakestDefinition.weaknesses.join(', ')}`,
+    );
+    expect(panel).toContain(`GRANT: ${weakestDefinition.grants}`);
   });
 
   it(
@@ -539,10 +548,14 @@ describe('HexMapScene', () => {
   it(
     'reveals ring-2 neighbours progressively once a ring-1 neighbour is held',
     async () => {
-      // Hold ring-1 hex-r1-2 (1,-1); its ring-2 neighbours hex-r2-8,
-      // hex-r2-10 and hex-r2-11 become displayed and deployable while the
-      // other nine ring-2 hexes stay hidden (ring-2 content is not removed).
-      const ring1 = createRingState(1, HEX_RING_DEFINITIONS);
+      // Hold ring-1 hex-r1-2; its generated ring-2 neighbours become displayed
+      // and deployable while the other nine ring-2 hexes stay hidden.
+      const heldDefinition = findGeneratedRingDefinition('hex-r1-2')!;
+      const neighbourIds = GENERATED_RING_DEFINITIONS.filter(
+        (definition) =>
+          definition.ringIndex === 2 && areNeighbours(definition, heldDefinition),
+      ).map((definition) => definition.id);
+      const ring1 = createRingState(1, GENERATED_RING_DEFINITIONS);
       const held = ring1.hexes.find((hex) => hex.id === 'hex-r1-2')!;
       const payload: HangarWarPayload = {
         ...ringPayload(2),
@@ -571,18 +584,17 @@ describe('HexMapScene', () => {
       // Exactly the held ring-1 hex and its revealed ring-2 neighbours are
       // drawn; a hidden ring-2 hex has no tile and no focusable row.
       expect(new Set(hexRows.map((row) => row.key))).toEqual(
-        new Set([
-          'hex:hex-r1-2',
-          'hex:hex-r2-8',
-          'hex:hex-r2-10',
-          'hex:hex-r2-11',
-        ]),
+        new Set(['hex:hex-r1-2', ...neighbourIds.map((id) => `hex:${id}`)]),
       );
       expect(model.hexes).toHaveLength(13);
       expect(model.ringLine).toBe('RING 2 — 1/13 HEXES HELD');
       const hidden = model.hexes.filter((hex) => !hex.displayed);
       expect(hidden).toHaveLength(9);
-      expect(hidden.map((hex) => hex.id)).toContain('hex-r2-12');
+      const hiddenDefinition = GENERATED_RING_DEFINITIONS.find(
+        (definition) =>
+          definition.ringIndex === 2 && !neighbourIds.includes(definition.id),
+      )!;
+      expect(hidden.map((hex) => hex.id)).toContain(hiddenDefinition.id);
 
       // Owned-hex selection: the held ring-1 hex is selectable (focusable).
       expect(scene.focusRow('hex:hex-r1-2')).toBe(true);
@@ -618,10 +630,13 @@ describe('HexMapScene', () => {
     const play = booted!.game.scene.getScene('PlayScene') as PlayScene;
     expect(play.isHangarWarRun()).toBe(true);
     const deployment = play.getHangarWarDeployment()!;
+    const weakestDefinition = findGeneratedRingDefinition(weakest)!;
     expect(deployment.hexId).toBe(weakest);
-    // Ring 1's weakest hex is aggression 1 → campaign level 2.
-    expect(deployment.aggression).toBe(1);
-    expect(deployment.startLevel).toBe(2);
+    // The deployment's aggression and level come from the generated target.
+    expect(deployment.aggression).toBe(weakestDefinition.baseAggression);
+    expect(deployment.startLevel).toBe(
+      hexAggressionLevel(weakestDefinition.baseAggression),
+    );
   });
 
   it('opens the config screen from a pointer click on a hex tile', async () => {
@@ -699,7 +714,7 @@ describe('HexMapScene', () => {
       const panel = scene.getPanelText();
       expect(panel).toContain('hex-r1-1');
       expect(panel).toContain('HELD');
-      expect(panel).toContain('the-dawnbreaker');
+      expect(panel).toContain(findGeneratedRingDefinition('hex-r1-1')!.boss);
 
       // Activating an owned hex never deploys. Now that a held defender can be
       // strengthened (AH-0MWH48IEG00929GQ), it opens the bot-upgrade screen.
@@ -754,7 +769,7 @@ describe('HexMapScene', () => {
 
     expect(scene.getPayload()).toEqual(before);
     expect(scene.getModel()).toEqual(
-      buildHexMapModel(payload, { definitions: HEX_RING_DEFINITIONS }),
+      buildHexMapModel(payload, { definitions: GENERATED_RING_DEFINITIONS }),
     );
     scene.getPayload().ring.hexes[0].held = true;
     expect(scene.getPayload().ring.hexes[0].held).toBe(false);
@@ -776,7 +791,10 @@ describe('HexMapScene', () => {
 
       // Non-colour discriminator: filled marker = held, hollow = unheld. The
       // aggression badge + marker lead the label; coordinates sit below.
-      expect(heldRow.label).toMatch(/^AGG \d+ ●\n\(1,-1\)$/);
+      expect(heldRow.label.split('\n').slice(0, 2)).toEqual([
+        expect.stringMatching(/^AGG \d+ ●$/),
+        `(${findGeneratedRingDefinition('hex-r1-2')!.q},${findGeneratedRingDefinition('hex-r1-2')!.r})`,
+      ]);
       expect(heldRow.label).toContain(HELD_TILE_MARKER);
       expect(heldRow.label).not.toContain(UNHELD_TILE_MARKER);
       expect(unheldRow.label).toContain(UNHELD_TILE_MARKER);
@@ -808,14 +826,20 @@ describe('HexMapScene', () => {
     'renders coordinates below the aggression badge at a smaller size',
     async () => {
       const scene = await bootMap({ payload: ringPayload(1), storage: null });
+      const definition = findGeneratedRingDefinition('hex-r1-2')!;
       const row = scene
         .getRows()
         .find((entry) => entry.key === 'hex:hex-r1-2')!;
 
       // The aggression badge + ownership marker lead the tile label (the
       // readable tile size)…
-      expect(row.label).toBe(`AGG 1 ${UNHELD_TILE_MARKER}\n(1,-1)`);
-      expect(row.text.text).toBe(`AGG 1 ${UNHELD_TILE_MARKER}`);
+      expect(row.label.split('\n').slice(0, 2)).toEqual([
+        `AGG ${definition.baseAggression} ${UNHELD_TILE_MARKER}`,
+        `(${definition.q},${definition.r})`,
+      ]);
+      expect(row.text.text).toBe(
+        `AGG ${definition.baseAggression} ${UNHELD_TILE_MARKER}`,
+      );
       expect(row.text.style.fontSize).toBe('14px');
 
       // …and the axial coordinates render below it on their own line in a
@@ -823,7 +847,7 @@ describe('HexMapScene', () => {
       const coords = scene.children.list.find(
         (child): child is Phaser.GameObjects.Text =>
           child instanceof Phaser.GameObjects.Text &&
-          child.text === '(1,-1)' &&
+          child.text.split('\n')[0] === `(${definition.q},${definition.r})` &&
           child !== row.text,
       );
       expect(
@@ -854,11 +878,14 @@ describe('HexMapScene', () => {
       expect(scene.getFocusedKey()).toBe('hex:hex-r1-2');
       expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
       const panel = scene.getPanelText();
+      const definition = findGeneratedRingDefinition('hex-r1-2')!;
       expect(panel).toContain('hex-r1-2');
       expect(panel).toContain('HELD');
-      expect(panel).toContain('shroud-merchant');
-      expect(panel).toContain('WEAKNESSES: waveLaser');
-      expect(panel).toContain('GRANT: extra-life');
+      expect(panel).toContain(definition.boss);
+      expect(panel).toContain(
+        `WEAKNESSES: ${definition.weaknesses.join(', ')}`,
+      );
+      expect(panel).toContain(`GRANT: ${definition.grants}`);
       expect(panel).toContain('DEFENDER: hull-1');
 
       // Activating an owned hex never deploys: it opens the bot-upgrade screen
@@ -1011,7 +1038,7 @@ describe('HexMapScene', () => {
   );
 
   it(
-    'shows the attack\'s details in the selected-hex section for both arrow endpoints',
+    'shows the attack\'s details in the highlight-hex section for both arrow endpoints',
     async () => {
       const payload = attackPayload();
       const record = attackRecord();
@@ -1027,11 +1054,11 @@ describe('HexMapScene', () => {
       expect(scene.isLeftPanelVisible?.()).toBe(true);
       const attackedText = scene.getLeftPanelText?.() ?? '';
       expect(attackedText).toContain(row.label);
-      expect(attackedText).toContain('hex-held — FELL');
+      expect(attackedText).toContain('(1, 0) — FELL');
       expect(attackedText).toContain('atk 4 × AGG 3');
       expect(attackedText).toContain('= 6 vs bot 2');
       expect(attackedText).toContain('margin -4');
-      expect(attackedText).toContain('retake: strike hex-frontier');
+      expect(attackedText).toContain('retake: strike (0, 1)');
 
       // The attacker-origin hex: the SAME attack's details (one attack, two
       // endpoints), not a second, re-derived view.
@@ -1752,9 +1779,14 @@ describe('HexMapScene', () => {
         const text = screenText(dialog);
         expect(text).toContain('Defeat');
         expect(text).toContain('score 42');
-        // The authored `HEX_RING_DEFINITIONS` row for the target hex.
-        expect(text).toContain('Strong against: rapid');
-        expect(text).toContain('Weak against: mortar');
+        // The generated definition row for the target hex.
+        const targetDefinition = findGeneratedRingDefinition('hex-r1-3')!;
+        expect(text).toContain(
+          `Strong against: ${targetDefinition.strengths.join(', ')}`,
+        );
+        expect(text).toContain(
+          `Weak against: ${targetDefinition.weaknesses.join(', ')}`,
+        );
         // The unclaimed grant and forfeited salvage rows are gone.
         expect(text).not.toContain('GRANT NOT CLAIMED');
         expect(text).not.toContain('SALVAGE FORFEITED');
@@ -2108,7 +2140,7 @@ describe('HexMapScene', () => {
         const text = findTextStartingWith(scene, prefix);
         expect(insideSection(text, 'controls')).toBe(true);
         // ...and out of the intel column it used to share.
-        expect(insideSection(text, 'selected-hex')).toBe(false);
+        expect(insideSection(text, 'highlight-hex')).toBe(false);
       }
     });
 
@@ -2159,7 +2191,7 @@ describe('HexMapScene', () => {
       });
 
       expect(scene.focusRow('hex:hex-held')).toBe(true);
-      const heading = findTextStartingWith(scene, SELECTED_HEX_HEADING);
+      const heading = findTextStartingWith(scene, HIGHLIGHT_HEX_HEADING);
       const intel = findTextStartingWith(scene, 'FULL INTEL — HEX-HELD');
       const attackRow = findTextStartingWith(
         scene,
@@ -2167,22 +2199,22 @@ describe('HexMapScene', () => {
       );
 
       // Heading, intel and the attack row are all inside the one
-      // `selected-hex` rect...
-      expect(insideSection(heading, 'selected-hex')).toBe(true);
-      expect(insideSection(intel, 'selected-hex')).toBe(true);
-      expect(insideSection(attackRow, 'selected-hex')).toBe(true);
+      // `highlight-hex` rect...
+      expect(insideSection(heading, 'highlight-hex')).toBe(true);
+      expect(insideSection(intel, 'highlight-hex')).toBe(true);
+      expect(insideSection(attackRow, 'highlight-hex')).toBe(true);
       // ...the attack row directly below the intel it belongs to...
       expect(attackRow.y).toBeGreaterThan(intel.y + intel.height);
       // ...and nowhere near the map or the old left-hand band.
       expect(insideSection(attackRow, 'map')).toBe(false);
       expect(attackRow.x).toBeGreaterThanOrEqual(
-        HEX_MAP_SECTION_RECTS['selected-hex'].x,
+        HEX_MAP_SECTION_RECTS['highlight-hex'].x,
       );
 
       // The intel itself is unchanged in content, only re-homed.
       expect(scene.getPanelText()).toContain('STATE:');
       expect(scene.getPanelText()).toContain('STRENGTHS:');
-      expect(scene.getLeftPanelText()).toContain('hex-held — FELL');
+      expect(scene.getLeftPanelText()).toContain('(1, 0) — FELL');
     });
 
     it('hides the attack row inside the section when the hex is in no attack', async () => {
@@ -2193,7 +2225,7 @@ describe('HexMapScene', () => {
       expect(
         insideSection(
           findTextStartingWith(scene, 'FULL INTEL — HEX-R1-1'),
-          'selected-hex',
+          'highlight-hex',
         ),
       ).toBe(true);
       expect(scene.isLeftPanelVisible()).toBe(false);
@@ -2202,7 +2234,7 @@ describe('HexMapScene', () => {
         scene.children.list.some(
           (child) =>
             child instanceof Phaser.GameObjects.Text &&
-            child.text.startsWith('ATTACK — FOCUSED HEX') &&
+            child.text.startsWith('ATTACK — HIGHLIGHTED HEX') &&
             child.visible,
         ),
       ).toBe(false);
@@ -2229,9 +2261,9 @@ describe('HexMapScene', () => {
         expect(insideSection(text, 'last-sortie')).toBe(true);
       }
       // One place for "what just happened": nothing is left over the map or in
-      // the selected-hex/intel column.
+      // the highlight-hex/intel column.
       expect(insideSection(runLine, 'map')).toBe(false);
-      expect(insideSection(assaultText, 'selected-hex')).toBe(false);
+      expect(insideSection(assaultText, 'highlight-hex')).toBe(false);
       // The seams still report the same content.
       expect(scene.getAssaultText()).toContain('defender sum 12');
       expect(scene.isAssaultVisible()).toBe(true);
@@ -2271,7 +2303,7 @@ describe('HexMapScene', () => {
       const weakened = findTextStartingWith(scene, 'HEX WEAKENED');
       // Copied verbatim from the record through the report and the map model,
       // never recomputed by the renderer.
-      expect(weakened.text).toBe('HEX WEAKENED: hex-held AGG 3 → 2');
+      expect(weakened.text).toBe('HEX WEAKENED: (1, 0) AGG 3 → 2');
       expect(scene.getWeakenedLine()).toBe(weakened.text);
       expect(insideSection(weakened, 'last-sortie')).toBe(true);
     });
@@ -2294,7 +2326,7 @@ describe('HexMapScene', () => {
 
       expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
       expect(scene.getWeakenedLine()).toBe(
-        'HEX WEAKENED: hex-frontier AGG 5 → 4',
+        'HEX WEAKENED: (0, 1) AGG 5 → 4',
       );
     });
 
@@ -2316,7 +2348,7 @@ describe('HexMapScene', () => {
       const reinforced = findTextStartingWith(scene, 'HEX REINFORCED');
       // Copied verbatim from the record through the report and the map model,
       // never recomputed by the renderer (AH-0MXCHFD8W008IS7A).
-      expect(reinforced.text).toBe('HEX REINFORCED: hex-held AGG 2 → 3');
+      expect(reinforced.text).toBe('HEX REINFORCED: (1, 0) AGG 2 → 3');
       expect(scene.getReinforcedLine()).toBe(reinforced.text);
       expect(insideSection(reinforced, 'last-sortie')).toBe(true);
     });
@@ -2333,7 +2365,7 @@ describe('HexMapScene', () => {
 
       expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
       expect(scene.getReinforcedLine()).toBe(
-        'HEX REINFORCED: hex-frontier AGG 4 → 5',
+        'HEX REINFORCED: (0, 1) AGG 4 → 5',
       );
     });
 
@@ -2353,7 +2385,7 @@ describe('HexMapScene', () => {
       // Copied verbatim from the record through the report and the map model,
       // never recomputed by the renderer.
       expect(defused.text).toBe(
-        'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+        'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
       );
       expect(scene.getDefusalLine()).toBe(defused.text);
       // The same section as the shipped win-bonus line, so the game and the
@@ -2386,7 +2418,7 @@ describe('HexMapScene', () => {
 
       expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
       expect(scene.getDefusalLine()).toBe(
-        'DEFUSED: struck first at hex-frontier — the attack on hex-held never launched',
+        'DEFUSED: struck first at (0, 1) — the attack on (1, 0) never launched',
       );
     });
 
@@ -2494,14 +2526,14 @@ describe('HexMapScene', () => {
         'war-status',
         'last-sortie',
         'map',
-        'selected-hex',
+        'highlight-hex',
         'controls',
       ]);
       expect(sections.map((section) => section.heading)).toEqual([
         WAR_STATUS_HEADING,
         LAST_SORTIE_HEADING,
         scene.getModel().title,
-        SELECTED_HEX_HEADING,
+        HIGHLIGHT_HEX_HEADING,
         CONTROLS_HEADING,
       ]);
       // The rects are the layout's own rect table — no second layout exists.
@@ -2516,7 +2548,7 @@ describe('HexMapScene', () => {
       expect(scene.getSections().map((section) => section.key)).toEqual([
         'war-status',
         'map',
-        'selected-hex',
+        'highlight-hex',
         'controls',
       ]);
     });
@@ -2630,7 +2662,7 @@ describe('HexMapScene', () => {
       expect(reentered.getSections().map((section) => section.key)).toEqual([
         'war-status',
         'map',
-        'selected-hex',
+        'highlight-hex',
         'controls',
       ]);
       expect(screenText(reentered)).not.toContain(LAST_SORTIE_HEADING);
@@ -3156,7 +3188,7 @@ describe('HexMapScene', () => {
         expect(scene.getSections().map((section) => section.key)).toEqual([
           'war-status',
           'map',
-          'selected-hex',
+          'highlight-hex',
           'controls',
         ]);
       },
@@ -3227,6 +3259,7 @@ describe('HexMapScene', () => {
         readonly key: string;
         readonly hexId: string;
         readonly attackerOriginId: string;
+        readonly attackerOrigin: { readonly q: number; readonly r: number };
         readonly force: number;
         readonly originAggression: number;
         readonly attackStrength: number;
@@ -3401,7 +3434,10 @@ describe('HexMapScene', () => {
         expect(text).toMatch(
           new RegExp(`(?:force|atk)\\s*:?\\s*${incoming!.force}\\b`, 'i'),
         );
-        expect(text).toContain(incoming!.attackerOriginId);
+        expect(text).toContain(
+          `(${incoming!.attackerOrigin.q}, ${incoming!.attackerOrigin.r})`,
+        );
+        expect(text).not.toContain(incoming!.attackerOriginId);
         expect(text).toMatch(
           new RegExp(`AGG\\s*${incoming!.originAggression}\\b`),
         );
@@ -3858,5 +3894,180 @@ describe('HexMapScene', () => {
       buildHexMapModel(payload);
       expect(payload).toEqual(snapshot);
     });
+  });
+});
+
+/**
+ * Hover preview of the `HIGHLIGHT HEX` section (AH-0MXB2UT43003DP7D).
+ *
+ * The pointer previews the hex under it in the right-hand section — intel
+ * body, attack row and upgrade row — and leaving reverts to the focused (or
+ * default) hex, the hangar screen's established detail-panel pattern.
+ * Hovering is read-only: it never moves keyboard focus and never changes what
+ * a tile click or `Enter` activates.
+ */
+describe('HexMapScene — HIGHLIGHT HEX hover preview (AH-0MXB2UT43003DP7D)', () => {
+  let booted: BootedGame | null = null;
+  const hoverReuse = createReusableBoot();
+  afterAll(() => hoverReuse.dispose());
+
+  async function bootMap(data?: object): Promise<HexMapScene> {
+    booted = await hoverReuse.boot([
+      HexMapScene,
+      PlayScene,
+      HangarScene,
+      BotUpgradeScene,
+    ]);
+    booted.game.scene.start(HEX_MAP_SCENE_KEY, data);
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(HEX_MAP_SCENE_KEY) as HexMapScene;
+  }
+
+  /** The rendered coordinate line of a tile, e.g. `(1,0)` (possibly with tags). */
+  function tileCoordinateText(
+    scene: Phaser.Scene,
+    text: string,
+  ): Phaser.GameObjects.Text {
+    const found = scene.children.list.find(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text &&
+        child.text.split('\n')[0] === text,
+    );
+    expect(found, `no coordinate text "${text}"`).toBeDefined();
+    return found!;
+  }
+
+  /** The tile's whole-area hit zone at the hex centre. */
+  function tileZone(
+    scene: Phaser.Scene,
+    q: number,
+    r: number,
+  ): Phaser.GameObjects.GameObject {
+    const { x, y } = axialToPixel(q, r);
+    const found = scene.children.list.find(
+      (child) =>
+        child.type === 'Zone' &&
+        (child as unknown as { x: number; y: number }).x === x &&
+        (child as unknown as { x: number; y: number }).y === y,
+    );
+    expect(found, `no tile zone at (${q},${r})`).toBeDefined();
+    return found!;
+  }
+
+  it(
+    'previews the hovered hex in the section on headline, coordinates and tile area — then reverts on pointerout',
+    async () => {
+      // two ring-1 hexes: `hex-r1-1` held+defended, the rest unheld.
+      const payload = upgradedHeldPayload();
+      const scene = await bootMap({ payload, storage: null });
+
+      expect(scene.focusRow('hex:hex-r1-2')).toBe(true);
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
+      const focusedText = scene.getPanelText();
+      expect(scene.isUpgradeVisible()).toBe(false);
+
+      const heldRow = scene.getRows().find((row) => row.key === 'hex:hex-r1-1')!;
+      // Headline hover previews the held hex's intel and upgrade row.
+      heldRow.text.emit('pointerover');
+      expect(scene.getHoveredKey()).toBe('hex:hex-r1-1');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-1');
+      expect(scene.getPanelText()).toContain('HEX-R1-1');
+      expect(scene.isUpgradeVisible()).toBe(true);
+      expect(scene.getUpgradeHexId()).toBe('hex-r1-1');
+      expect(scene.getUpgradeText()).toBe(UPGRADE_DEFENCES_LABEL);
+      // Hover never moves keyboard focus.
+      expect(scene.getFocusedKey()).toBe('hex:hex-r1-2');
+
+      // Pointer leave reverts to the focused hex.
+      heldRow.text.emit('pointerout');
+      expect(scene.getHoveredKey()).toBeNull();
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
+      expect(scene.getPanelText()).toBe(focusedText);
+      expect(scene.isUpgradeVisible()).toBe(false);
+
+      // The coordinate line triggers the same preview.
+      const heldCoords = tileCoordinateText(
+        scene,
+        `(${payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.q},${
+          payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.r
+        })`,
+      );
+      heldCoords.emit('pointerover');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-1');
+      heldCoords.emit('pointerout');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
+
+      // The whole tile area (the zone) triggers it too.
+      const heldState = payload.ring.hexes.find(
+        (hex) => hex.id === 'hex-r1-1',
+      )!;
+      const zone = tileZone(scene, heldState.q, heldState.r);
+      zone.emit('pointerover');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-1');
+      zone.emit('pointerout');
+      expect(scene.getPanelKey()).toBe('hex:hex-r1-2');
+    },
+  );
+
+  it(
+    'previews the hovered hex attack row and keeps the focused activation target unchanged',
+    async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord(),
+        storage: null,
+      });
+
+      // Focus the hex involved in no attack; its attack row is hidden.
+      expect(scene.focusRow('hex:hex-idle')).toBe(true);
+      expect(scene.isLeftPanelVisible()).toBe(false);
+      const focusedText = scene.getPanelText();
+
+      // Hover an attacked hex: intel and attack row follow the pointer.
+      const attackedRow = scene
+        .getRows()
+        .find((row) => row.key === 'hex:hex-held')!;
+      attackedRow.text.emit('pointerover');
+      expect(scene.getHoveredKey()).toBe('hex:hex-held');
+      expect(scene.getPanelKey()).toBe('hex:hex-held');
+      expect(scene.getPanelText()).toContain('HEX-HELD');
+      expect(scene.isLeftPanelVisible()).toBe(true);
+      expect(scene.getLeftPanelText()).toContain('(1, 0) — FELL');
+      expect(scene.getFocusedKey()).toBe('hex:hex-idle');
+
+      // Pointer leave reverts both the intel and the attack row.
+      attackedRow.text.emit('pointerout');
+      expect(scene.getHoveredKey()).toBeNull();
+      expect(scene.getPanelKey()).toBe('hex:hex-idle');
+      expect(scene.getPanelText()).toBe(focusedText);
+      expect(scene.isLeftPanelVisible()).toBe(false);
+
+      // Activation still targets the keyboard-focused hex, not a hovered one.
+      attackedRow.text.emit('pointerover');
+      scene.getRows()
+        .find((row) => row.key === 'hex:hex-idle')!
+        .text.emit('pointerdown');
+      await advanceGame(booted!.game, 350);
+      // A tile pointerdown on a hex keeps its own activation target: the
+      // focused hex here is idle, and the pointerdown on it deploys/inspects
+      // that same hex (hover on another hex never redirects the click).
+      expect(booted!.game.scene.isActive(HANGAR_SCENE_KEY)).toBe(true);
+      const hangar = booted!.game.scene.getScene(
+        HANGAR_SCENE_KEY,
+      ) as HangarScene;
+      expect(hangar.getModel().deployRow.hexId).toBe('hex-idle');
+    },
+  );
+
+  it('names the section HIGHLIGHT HEX from the shared constant', async () => {
+    const scene = await bootMap({ payload: ringPayload(1), storage: null });
+
+    expect(HIGHLIGHT_HEX_HEADING).toBe('HIGHLIGHT HEX');
+    const heading = findTextStartingWith(scene, HIGHLIGHT_HEX_HEADING);
+    expect(heading.text).toBe('HIGHLIGHT HEX');
+    const section = scene.getSections().find((entry) => entry.key === 'highlight-hex');
+    expect(section).toBeDefined();
+    expect(section!.heading).toBe('HIGHLIGHT HEX');
+    expect(scene.isUpgradeVisible()).toBe(false);
   });
 });

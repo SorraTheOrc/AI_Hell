@@ -14,6 +14,9 @@ import { BULLET_COLORS } from '../utils/weapons';
 import {
   ARC_CHAIN_COLOR,
   ARC_CHAIN_DURATION,
+  DEPTH_CHARGE_BURST_COLOR,
+  DEPTH_CHARGE_BURST_DURATION,
+  DEPTH_CHARGE_BURST_START_SCALE,
   MORTAR_BURST_COLOR,
   MORTAR_BURST_DURATION,
   MORTAR_BURST_SPIKE_COUNT,
@@ -22,8 +25,10 @@ import {
   NOVA_RING_DURATION,
   NOVA_RING_START_SCALE,
   spawnArcChain,
+  spawnDepthChargeBurst,
   spawnMortarBurst,
   spawnNovaRing,
+  spawnQuakeRing,
 } from './aoeEffect';
 
 /** Minimal bootable scene for the VFX helpers. */
@@ -254,6 +259,65 @@ describe('aoeEffect — Mortar detonation burst (F3 AC5)', () => {
 
     // Without a launcher origin there is no arc to draw: exactly the spikes.
     expect(countOpcode(handle.graphics, 9)).toBe(MORTAR_BURST_SPIKE_COUNT);
+  });
+});
+
+describe('aoeEffect — Depth Charge detonation burst (F4 AC5)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  async function boot(): Promise<Phaser.Scene> {
+    booted = await bootScene([VfxStubScene]);
+    return booted.scene;
+  }
+
+  it('spawns a compact pressure-ring burst at the detonation point, registered for teardown', async () => {
+    const scene = await boot();
+    const registry: Phaser.GameObjects.Graphics[] = [];
+    const tweenSpy = vi.spyOn(scene.tweens, 'add');
+
+    const handle = spawnDepthChargeBurst(scene, 160, 180, 18, { registry });
+
+    expect(handle.radius).toBe(18);
+    expect(handle.graphics.x).toBe(160);
+    expect(handle.graphics.y).toBe(180);
+    expect(handle.graphics.scale).toBeCloseTo(
+      DEPTH_CHARGE_BURST_START_SCALE,
+      5,
+    );
+    expect(registry).toContain(handle.graphics);
+    expect(tweenSpy).toHaveBeenCalledTimes(1);
+    const config = tweenSpy.mock.calls[0][0] as Phaser.Types.Tweens.TweenBuilderConfig;
+    expect(config.duration).toBe(DEPTH_CHARGE_BURST_DURATION * 1000);
+  });
+
+  it('tears down on completion and reports the completed handle', async () => {
+    const scene = await boot();
+    const registry: Phaser.GameObjects.Graphics[] = [];
+    const tweenSpy = vi.spyOn(scene.tweens, 'add');
+
+    const handle = spawnDepthChargeBurst(scene, 10, 20, 18, { registry });
+    expect(handle.isComplete()).toBe(false);
+    const config = tweenSpy.mock.calls[0][0] as Phaser.Types.Tweens.TweenBuilderConfig;
+    (config.onComplete as () => void)();
+
+    expect(handle.isComplete()).toBe(true);
+    expect(registry).not.toContain(handle.graphics);
+    expect(handle.graphics.active).toBe(false);
+  });
+
+  it('is visually distinct from the Quake ring and Mortar burst (colour + lifetime)', async () => {
+    expect(DEPTH_CHARGE_BURST_COLOR).toBe(BULLET_COLORS.depth_charge);
+    expect(DEPTH_CHARGE_BURST_COLOR).not.toBe(MORTAR_BURST_COLOR);
+    expect(DEPTH_CHARGE_BURST_DURATION).not.toBe(MORTAR_BURST_DURATION);
+    // The Quake ring uses a distinct warm colour/lifetime from the deep-blue
+    // depth-charge pressure burst.
+    expect(DEPTH_CHARGE_BURST_COLOR).not.toBe(0xddaa55);
+    expect(spawnQuakeRing).toBeTypeOf('function');
   });
 });
 

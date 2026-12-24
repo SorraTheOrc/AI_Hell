@@ -127,7 +127,7 @@ export type EvolvedWeaponId =
   | 'cluster_barrage'
   | 'fan_escort';
 
-/** Every evolved weapon id, in authored definition order. */
+/** Every evolved weapon id, in ring definition order. */
 export const EVOLVED_WEAPON_IDS: readonly EvolvedWeaponId[] = [
   'chain_ricochet',
   'cluster_barrage',
@@ -441,7 +441,7 @@ export interface WeaponEvolutionResolution {
   /**
    * The catalogue ids the live weapon classifies as for hex matchup purposes.
    * Empty when nothing fuses; a fused weapon always republishes its pairing's
-   * **base** ids so it can never bypass a hex's authored strengths/weaknesses
+   * **base** ids so it can never bypass a hex's generated strengths/weaknesses
    * (epic AC11).
    */
   readonly baseIds: readonly WeaponId[];

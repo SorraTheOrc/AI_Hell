@@ -24,7 +24,9 @@
  *
  * The screen never re-derives a verdict: each row carries its `fit`, `reason`
  * and price from `botUpgradeRows`, and the rendered label is the core's own
- * `botUpgradeRowLabel`. Only presentation (colours, focus, layout) lives here.
+ * `botUpgradeRowLabel` (the shared upgrade-row model with the bot's
+ * presentation vocabulary). Only presentation (colours, focus, layout) lives
+ * here.
  * The `OPTION DETAIL` panel (`buildBotUpgradeDetail`) is built from those same
  * row fields, so its verdict line is the core's label verbatim — a refusal is
  * shown in the core's own words, never a screen-local paraphrase.

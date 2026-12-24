@@ -155,6 +155,8 @@ describe('game rules configuration module', () => {
           nova: 1,
           mortar: 1,
           arc: 1,
+          quake: 1,
+          depth_charge: 1,
           reset: 1,
           rear_guard: 1,
           broadside: 1,

@@ -1,9 +1,12 @@
 /**
  * Tank enemy entity (GDD §4.1 — E3 Tank).
  *
- * Renders as a larger, hexagonal/blocky neon-orange shape. Moves slowly
- * in formation and holds position longer than other enemy types (2–3 s
- * between movements). Acts as an immovable obstacle / formation anchor.
+ * Renders as a larger, hexagonal/blocky neon-orange shape. Flies the shared
+ * `strafe` movement path (AH-0MXCE2EP9003COUD): it slowly descends a fixed
+ * distance, slowly traverses sideways in a seeded direction, then holds that
+ * offset for the rest of the wave — an R-Type-inspired descend-and-hold that
+ * reads as deliberate and anchoring rather than a sideways slide. Acts as an
+ * immovable obstacle / formation anchor.
  *
  * 1 HP — destroyed by a single bullet, plays an explosion animation, and
  * is removed. Tanks never collide with each other (GDD §2.6).
@@ -15,16 +18,15 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
-import {
-  playTankAdvanceCue,
-  playTankFireSound,
-} from '../audio/effects';
-import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
-import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
+import { fireEnemyWeapon } from './enemyWeapons';
 import { FormationOffset } from '../utils/formations';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
+import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import type {
+  BulletMovementHandle,
+  BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -49,14 +51,54 @@ export const TANK_BULLET_SPEED = 75;
 /** Number of projectiles in a radial burst (8–12 range). */
 export const TANK_BURST_COUNT = 10;
 
-/** Milliseconds between radial bursts — slower than Scout's 1200 ms. */
-export const TANK_FIRE_INTERVAL = 2400;
+/** Milliseconds between radial bursts (13 × 187.5 ms 16th steps). */
+export const TANK_FIRE_INTERVAL = 2437.5;
 
 /** Seconds a Tank holds its formation position before moving. */
 export const TANK_HOLD_POSITION_SECONDS = 2.5;
 
 /** Formation drift speed — slower than Scout (40 px/s). */
 export const TANK_FORMATION_DRIFT_SPEED = 18;
+
+// ── Shared movement path: strafe descend-and-hold (AH-0MXCE2EP9003COUD) ──
+//
+// The Tank flies on the shared movement-path seam
+// (`src/scenes/core/movementPaths.ts`) instead of its old local
+// `tank-hold-move` component: it descends a fixed distance, traverses
+// sideways, then holds. The speeds are deliberately slow (slower than the
+// generic strafe defaults) to retain the Tank's anchoring cadence. The path
+// is attached through `config.movementPath`, so the game (`PlayScene`) and
+// every gym position the Tank through the one `advanceMovementPath` call and
+// run identical code.
+
+/** Fixed descend distance (px, toward the bottom of the playfield). */
+export const TANK_STRAFE_DESCEND_PX = 40;
+
+/** Fixed lateral traverse distance (px). */
+export const TANK_STRAFE_TRAVERSE_PX = 60;
+
+/** Slow descend speed (px/s): ~2.9 s for the full descend. */
+export const TANK_STRAFE_DESCEND_SPEED_PX_PER_SECOND = 14;
+
+/** Slow lateral traverse speed (px/s): ~3 s for the full traverse. */
+export const TANK_STRAFE_TRAVERSE_SPEED_PX_PER_SECOND = 20;
+
+/**
+ * The Tank's default shared movement-path spec: the slow `strafe`
+ * descend → traverse → hold path. The lateral direction is seeded once per
+ * entity from the entity's own `rng` (params omit `direction`).
+ */
+export const TANK_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
+  {
+    id: 'strafe',
+    params: {
+      descendPx: TANK_STRAFE_DESCEND_PX,
+      traversePx: TANK_STRAFE_TRAVERSE_PX,
+      descendSpeed: TANK_STRAFE_DESCEND_SPEED_PX_PER_SECOND,
+      traverseSpeed: TANK_STRAFE_TRAVERSE_SPEED_PX_PER_SECOND,
+    },
+  },
+]);
 
 export interface TankConfig {
   x: number;
@@ -70,6 +112,8 @@ export interface TankConfig {
   bulletSpeed?: number;
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   bulletLifetime?: number;
+  /** Bullet movement pattern (AH-0MXC4421N000KJ76); absent → straight `constant`. */
+  bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
   burstCount?: number;
   /**
@@ -100,11 +144,19 @@ export interface TankConfig {
   wrapAware?: boolean;
   rng?: () => number;
   /**
-   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
-   * Tank's mapped `tank-hold-move` component; any registered component id
-   * may be attached instead.
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). The Tank has no
+   * default component any more — its motion is the shared movement path
+   * (`movementPath`, slow strafe, AH-0MXCE2EP9003COUD) — so this attaches
+   * any registered component id (e.g. `tank-hold-move`) when set.
    */
   movementId?: string;
+  /**
+   * Shared movement-path layer (AH-0MXCE29Y80029ADH). Defaults to
+   * {@link TANK_MOVEMENT_PATH} (slow descend → traverse → hold); pass an
+   * explicit spec or `[]` to override (e.g. a zero-offset reference probe
+   * in tests).
+   */
+  movementPath?: MovementPathSpec | readonly MovementPathSpec[];
 }
 
 /**
@@ -126,12 +178,12 @@ export interface TankBullet {
   lifetime: number;
   /** Elapsed time since creation (seconds). */
   elapsed: number;
+  /** Seeded movement component driving the shell's path (AH-0MXC4421N000KJ76). */
+  movement?: BulletMovementHandle;
 }
 
 export class Tank extends BaseEnemy {
   // ── Tank-specific fields ─────────────────────────────────────────
-
-  private readonly _burstCount: number;
 
   // ── Construction ─────────────────────────────────────────────────
 
@@ -144,19 +196,27 @@ export class Tank extends BaseEnemy {
       bulletSize: config.bulletSize ?? TANK_BULLET_SIZE,
       bulletSpeed: config.bulletSpeed ?? TANK_BULLET_SPEED,
       bulletLifetime: config.bulletLifetime,
+      bulletMovement: config.bulletMovement,
       fireInterval: config.fireInterval ?? TANK_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
+      burstCount: config.burstCount ?? TANK_BURST_COUNT,
       health: config.health,
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
       rng: config.rng,
+      movementPath: config.movementPath ?? TANK_MOVEMENT_PATH,
     };
-    super(scene, config.x, config.y, baseConfig, {
-      archetype: 'tank',
-      id: config.movementId,
-    });
-
-    this._burstCount = config.burstCount ?? TANK_BURST_COUNT;
+    // The Tank no longer registers a local movement component by default
+    // (AH-0MXCE2EP9003COUD): its default motion is the shared strafe path
+    // above. An explicit `movementId` still attaches a registered component
+    // (AH-0MXCF2Q1F0054NCU).
+    super(
+      scene,
+      config.x,
+      config.y,
+      baseConfig,
+      config.movementId ? { archetype: 'tank', id: config.movementId } : undefined,
+    );
 
     // Draw the unique shape and add shared graphics in canonical order.
     this._drawBody();
@@ -228,7 +288,8 @@ export class Tank extends BaseEnemy {
     if (!value) this._lastFireTime = 0;
   }
 
-  /** Speed at which this tank's formation drifts (px/s). */
+  /** Legacy formation drift speed (px/s); retained for the explicit
+   * `tank-hold-move` component parity. */
   get driftSpeed(): number {
     return TANK_FORMATION_DRIFT_SPEED;
   }
@@ -236,72 +297,10 @@ export class Tank extends BaseEnemy {
   // ── Behaviour ────────────────────────────────────────────────────
 
   /**
-   * Fires a radial burst if shoot mode is on, alive, and interval elapsed.
-   * Returns the bullets spawned (0 if no shot fired).
+   * Fires a radial burst through the shared pluggable enemy-weapon layer
+   * (AH-0MXCCKGLV000DE22). Returns the bullets spawned (empty if no shot).
    */
   tryFireRadialBurst(now: number): TankBullet[] {
-    if (!this._shootEnabled || !this._alive) return [];
-    if (now - this._lastFireTime < this._fireInterval) return [];
-    // Per-cycle probability gate: consume the cycle first so a failed roll
-    // cannot retry-until-success within the same cycle.
-    this._lastFireTime = now;
-    if (!(this._rng() < this._shotProbability)) return [];
-
-    // Two-phase audio tell: mechanical whine (advance cue) → cannon thump.
-    playTankAdvanceCue();
-    playTankFireSound();
-
-    // The shared Tank radial projectile identity (AH-0MV822DF60001EPA): every
-    // shell is a heavy shell — a larger two-tone body with a white-hot core
-    // and a slow breathing glow — drawn through the shared bullet-shape seam
-    // with an ember trail. Because EVERY scene drives this same
-    // `tryFireRadialBurst` through `fireForEnemy`, the shell's shape, glow,
-    // trail and launch pop are identical in the game and every gym
-    // (gym↔game parity by construction). Firing logic, speed, interval, count
-    // and pattern are unchanged — this is visuals/feel only.
-    const visual = resolveEnemyBulletVisual('tank');
-
-    // One shared launch pop at the Tank's body for the whole burst: the
-    // volley is a single fire event (one cue+thump pair), so it gets one
-    // amber fire VFX rather than ten stacked pops. Spawned through the shared
-    // `src/vfx/enemyMuzzleFlash` helper (cheap Graphics primitive, self-
-    // cleaning tween). `heading` 0 — a radial burst has no single aim
-    // direction, so the pop is direction-agnostic like the burst itself.
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(this.scene, this.x, this.y, 0, visual.muzzle);
-    }
-
-    const bullets: TankBullet[] = [];
-    for (let i = 0; i < this._burstCount; i++) {
-      const angle = (Math.PI * 2 * i) / this._burstCount;
-      const vx = Math.cos(angle) * this._bulletSpeed;
-      const vy = Math.sin(angle) * this._bulletSpeed;
-
-      const { graphics, color, redraw } = createBullet({
-        scene: this.scene,
-        color: this._bulletColor,
-        size: this._bulletSize,
-        x: this.x,
-        y: this.y,
-        shape: visual.shape,
-        length: visual.length,
-        rimColor: visual.rimColor,
-        thickness: visual.thickness,
-        alpha: visual.alpha,
-        tail: visual.tail,
-        angle,
-      });
-
-      bullets.push({
-        graphics,
-        color,
-        redraw,
-        vx,
-        vy,
-        lifetime: this._bulletLifetime,
-        elapsed: 0,
-      });
-    }
-    return bullets;
+    return fireEnemyWeapon('radial', this.enemyWeaponHost(), now) as TankBullet[];
   }
 }

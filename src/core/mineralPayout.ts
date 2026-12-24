@@ -278,7 +278,9 @@ export function scatterDoubledMineralPositions(
  * - `deposit` → exactly one position **at** the wreck, worth the decision's
  *   value (the red deposit's 10);
  * - `scatter` → the doubled gold layout followed by the Salvage scatter, in
- *   that draw order (every dot worth one mineral).
+ *   that draw order (gold dots worth one mineral; the orange Salvage dots
+ *   worth `MINERAL_SALVAGE_VALUE` (3) each — the layout is value-agnostic,
+ *   callers apply the value, AH-0MXC4TYA00085A56).
  *
  * @param x — wreck x position
  * @param y — wreck y position

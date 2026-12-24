@@ -57,6 +57,8 @@ export const SHIPPED_WEAPON_IDS: readonly WeaponId[] = [
   'nova',
   'mortar',
   'arc',
+  'quake',
+  'depth_charge',
   'rear_guard',
   'broadside',
   'railgun',

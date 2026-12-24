@@ -18,7 +18,9 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 import { buy, findHangarEntry } from '../../core/hangarWar/hangarEconomy';
 import { createRingState } from '../../core/hangarWar/hexRing';
@@ -34,8 +36,8 @@ import {
 /** A fresh ring-1 war with enough salvage to buy the shipped ring-1 tree. */
 function shoppingWar(): HangarWarPayload {
   const payload: HangarWarPayload = {
-    ...createDefaultPayload(7),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
   payload.hangar.bankedMinerals = 500;
   payload.hangar.bankedCores = 5;

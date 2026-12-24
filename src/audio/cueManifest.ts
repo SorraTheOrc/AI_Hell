@@ -22,6 +22,7 @@
  */
 
 import manifest from '../../audio/toneforge/manifest.json';
+import type { WeaponCategoryRegister } from '../utils/weapons';
 
 /** How a cue is delivered after the ToneForge migration. */
 export type CueDelivery = 'existing-recipe' | 'baked' | 'runtime-shim';
@@ -41,6 +42,15 @@ export interface CueManifestEntry {
    * repeated kills still vary.
    */
   readonly seeds: readonly number[];
+  /**
+   * The category SFX register this cue speaks in (F5, parent
+   * AH-0MXEIDMD40018VSV). Present on the 15 drawn-category player-weapon
+   * fire cues and absent everywhere else: `rapid` high, `long` mid, `area`
+   * low. The runtime family trim in `effects.ts` composes the matching
+   * playback-rate shift on the shared player-fire dispatcher, so the cue's
+   * authored recipe and the manifest register agree at playback.
+   */
+  readonly register?: WeaponCategoryRegister;
 }
 
 /**
@@ -67,6 +77,17 @@ const byCue = new Map<string, CueManifestEntry>(
 /** Looks up a cue's manifest entry, or `undefined` when it is not mapped. */
 export function getCueAsset(cue: string): CueManifestEntry | undefined {
   return byCue.get(cue);
+}
+
+/**
+ * The declared SFX register for a cue (F5), or `undefined` when it is not a
+ * registered category fire cue. The single read seam the category-register
+ * guard uses so the manifest stays the source of truth.
+ */
+export function cueRegister(
+  cue: string,
+): WeaponCategoryRegister | undefined {
+  return byCue.get(cue)?.register;
 }
 
 /** Lists manifest entries, optionally filtered by delivery mechanism. */

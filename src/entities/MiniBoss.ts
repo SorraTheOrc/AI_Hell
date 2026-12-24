@@ -142,7 +142,7 @@ export interface MiniBossConfig {
    * The fought hex's authored matchup verdict lookup, carried from the
    * `HexBossProfile` by `hexMiniBossConfigForLevel` (AH-0MWL88REU009MO5G).
    * The run reads this one value at its hit seam instead of re-deriving it;
-   * absent for an arcade run or an unauthored hex (neutral).
+   * absent for an arcade run or an ungenerated hex (neutral).
    */
   matchup?: WeaponVerdictLookup;
 }
