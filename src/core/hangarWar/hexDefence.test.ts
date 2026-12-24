@@ -24,8 +24,10 @@
  *   no neighbour to be attacked from, so a tick reports **no** attacks and there
  *   is no hangar-defence pass.
  *
- * The ring data is the **real authored ring 1** (`src/data/hexRingDefinitions`)
- * for the tick tests, so the geometry (which hex is adjacent to which) is never
+ * The ring data is the **real generated ring 1** (`ringDefinitionsFor`,
+ * `src/core/hangarWar/hexRing.ts`; the authored ring table was retired by
+ * AH-0MWLE773R001WCC2) for the tick tests, so the geometry (which hex is
+ * adjacent to which) is never
  * re-declared here; the resolver's own tests use plain numbers and inject a
  * jitter-free tuning so every expected figure is a documented one.
  */
