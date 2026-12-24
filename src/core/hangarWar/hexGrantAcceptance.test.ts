@@ -3,7 +3,7 @@
  * (AH-0MWWARFUK009KQM7, consuming AH-0MWW6PNA5008NC91).
  *
  * The parent feature derived one hangar entry per shipped weapon and added the
- * fail-closed guard (e): every authored `hexRingDefinitions.grants` id must
+ * fail-closed guard (e): every generated hex's `grants` id (`src/core/hangarWar/hexRing.ts`) must
  * resolve to a catalogue entry or sit on the short documented effect-free
  * allowlist. This suite is the acceptance witness for that guard and for the
  * claim that making the reward usable changed no balance:

@@ -3,9 +3,9 @@
  *
  * These tests pin the **geometry** (ring *n* = `6 × n` hexes, clockwise ring
  * membership, adjacency) and the **generator contract** (rings are generated
- * from authored definitions, in any ring index, with no code change). The
- * authored ring 1/ring 2 content is covered by
- * `src/data/hexRingDefinitions.test.ts`; here every ring is built from
+ * from the war seed in any ring index, with no code change). The authored ring
+ * table and CSV seeds were retired (AH-0MWLE773R001WCC2, pinned absent by
+ * `src/data/hexRingSingleSource.test.ts`); here every ring is built from
  * synthetic definitions so the generator is exercised independently of the
  * bundled data — including a ring 3 that no code mentions.
  */

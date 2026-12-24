@@ -922,8 +922,9 @@ describe('hangar-war store migration (hangar-only save)', () => {
  * the extra-hit-points Juggernaut Hull (`hull-3`). The deployment is an
  * ordinary one-level capture, so the saved evidence is exactly what
  * `resolveHexCapture` writes: the hex's `grantedWeapon` and the hangar's
- * `unlockedHulls`. The authored `isSpecialMission` marker itself is ring data
- * (`src/data/hexRingDefinitions.ts`), never saved per hex.
+ * `unlockedHulls`. The `isSpecialMission` marker itself is generated ring data
+ * (`src/core/hangarWar/hexRing.ts`; the authored ring table was retired by
+ * AH-0MWLE773R001WCC2), never saved per hex.
  */
 function capturedSpecialMissionPayload(): HangarWarPayload {
   return {
