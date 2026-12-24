@@ -22,16 +22,16 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
-import { GAME_HEIGHT, GAME_WIDTH } from '../core/constants';
-import { aimVectorToTarget, type WrapWorld } from '../scenes/core/enemyTargeting';
 import { FormationOffset } from '../utils/formations';
-import { resolveEnemyBulletVisual } from '../utils/bulletVisuals';
 import type { EnemyBulletArchetype } from '../utils/bulletVisuals';
-import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
-import { playScoutAdvanceCue, playScoutFireSound } from '../audio/effects';
+import { fireEnemyWeapon, type EnemyWeaponHost } from './enemyWeapons';
 import { type ExplosionHandle } from '../vfx/explosionParticles';
+import type { MovementPathSpec } from '../scenes/core/movementPaths';
+import type {
+  BulletMovementHandle,
+  BulletMovementSpec,
+} from '../scenes/core/bulletMovement';
 
 export type { FormationOffset } from '../utils/formations';
 
@@ -54,14 +54,57 @@ export const SCOUT_BULLET_SIZE = 3;
 /** Bullet speed in px/s. */
 export const SCOUT_BULLET_SPEED = 100;
 
-/** Milliseconds a scout waits between aimed shots. */
-export const SCOUT_FIRE_INTERVAL = 1200;
+/** Milliseconds a scout waits between aimed shots (6 × 187.5 ms 16th steps). */
+export const SCOUT_FIRE_INTERVAL = 1125;
 
 /**
- * The playfield wrap model consumed by the shared aim maths — the same
- * period enemy bullets wrap on (`GAME_WIDTH` × `GAME_HEIGHT`).
+ * Scout bullet movement (AH-0MXCCKK16008EMUC variety pass): the shared
+ * `accelerate` component — the pellet flies along its aimed heading and ramps
+ * up to a bounded 170 px/s ceiling, so Scout volleys read as accelerating
+ * lances rather than the same constant-speed spray as every other aimed shot.
  */
-const PLAYFIELD: WrapWorld = { width: GAME_WIDTH, height: GAME_HEIGHT };
+export const SCOUT_BULLET_MOVEMENT: BulletMovementSpec = Object.freeze({
+  pattern: 'accelerate',
+  params: { acceleration: 60, maxSpeed: 170 },
+});
+
+// ── Shared movement path (AH-0MXCE2E58004JS1U) ──────────────────────
+//
+// The Scout flies on the shared movement-path seam
+// (`src/scenes/core/movementPaths.ts`, AH-0MXCE29Y80029ADH) instead of its
+// old local 2 px `scout-wiggle` component: a subtle lateral `weave` with an
+// occasional Galaxian-style `swoop` sortie that leaves the slot and eases
+// back to it. The path is attached through `config.movementPath`, so the
+// game (`PlayScene`) and every gym position the Scout through the one
+// `advanceMovementPath` call and run identical code.
+
+/**
+ * Subtle lateral weave amplitude (px). The deep sine travel is the shared
+ * `weave` step, not an archetype-local wiggle: noticeably wider than the
+ * old ±2 px wiggle, while staying well inside one formation column so the
+ * V-formation still reads as a V.
+ */
+export const SCOUT_WEAVE_AMPLITUDE_X_PX = 8;
+
+/** Weave angular frequency (rad/s); a gentle drift like the old wiggle rate. */
+export const SCOUT_WEAVE_FREQUENCY_RAD_PER_SECOND = 2.0;
+
+/**
+ * The Scout's default shared movement-path spec: the subtle `weave` plus a
+ * periodic `swoop` sortie (default 0.9 s arc, 4–8 s seeded gap, 60 px / 24 px
+ * peaks — wide enough to read as a break-away, returning exactly to the
+ * slot). Seeded once per entity from the entity's own `rng`.
+ */
+export const SCOUT_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
+  {
+    id: 'weave',
+    params: {
+      amplitudeX: SCOUT_WEAVE_AMPLITUDE_X_PX,
+      frequency: SCOUT_WEAVE_FREQUENCY_RAD_PER_SECOND,
+    },
+  },
+  { id: 'swoop' },
+]);
 
 /**
  * Advance audio cue duration (ms) — the per-entity tell before each
@@ -87,7 +130,15 @@ export interface ScoutConfig {
   bulletSpeed?: number;
   /** Bullet lifetime in seconds (wrap + expiry; AH-0MU960UTE001PTV0). */
   bulletLifetime?: number;
+  /**
+   * Bullet movement pattern (AH-0MXC4421N000KJ76): any registered shared
+   * bullet movement component (`constant`, `weave`, `sine`, …). Absent → the
+   * bullet identity's default (straight `constant` for the Scout family).
+   */
+  bulletMovement?: BulletMovementSpec;
   fireInterval?: number;
+  /** Burst / radial-spoke count consumed by the shared weapon layer. */
+  burstCount?: number;
   /**
    * Chance (fraction `0.0`–`1.0`) that this scout fires when the interval
    * elapses (per shot cycle). Defaults to `1.0` (current behaviour). A
@@ -116,11 +167,18 @@ export interface ScoutConfig {
   wrapAware?: boolean;
   rng?: () => number;
   /**
-   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). Defaults to the
-   * Scout's mapped `scout-wiggle` component; any registered component id may
-   * be attached instead.
+   * Explicit movement component id (AH-0MXCF2Q1F0054NCU). The Scout has no
+   * default component any more — its motion is the shared movement path
+   * (`movementPath`, weave + swoop, AH-0MXCE2E58004JS1U) — so this attaches
+   * any registered component id (e.g. `scout-wiggle`) when set.
    */
   movementId?: string;
+  /**
+   * Shared movement-path layer (AH-0MXCE29Y80029ADH). Defaults to
+   * {@link SCOUT_MOVEMENT_PATH} (weave + periodic swoop); pass an explicit
+   * spec or `[]` to override (e.g. a zero-offset reference probe in tests).
+   */
+  movementPath?: MovementPathSpec | readonly MovementPathSpec[];
 }
 
 /**
@@ -145,13 +203,17 @@ export interface ScoutBullet {
    * legacy bullets created without a shape (AH-0MV822CQL005R4MM).
    */
   redraw?: (elapsed: number) => void;
+  /**
+   * Seeded movement component driving this bullet's path
+   * (AH-0MXC4421N000KJ76). Absent → the shared lifecycle uses the `constant`
+   * component from `vx`/`vy` (the shipped straight line).
+   */
+  movement?: BulletMovementHandle;
 }
 
 export class Scout extends BaseEnemy {
   // ── Scout-specific fields ────────────────────────────────────────
 
-  private _tellStartTime = 0;
-  private _isTelling = false;
   /** Current aim target. */
   protected readonly target: Phaser.Math.Vector2;
 
@@ -170,15 +232,25 @@ export class Scout extends BaseEnemy {
       bulletLifetime: config.bulletLifetime,
       fireInterval: config.fireInterval ?? SCOUT_FIRE_INTERVAL,
       shotProbability: config.shotProbability,
+      burstCount: config.burstCount,
       health: config.health,
       forceFieldHits: config.forceFieldHits,
       wrapAware: config.wrapAware,
       rng: config.rng,
+      bulletMovement: config.bulletMovement ?? SCOUT_BULLET_MOVEMENT,
+      movementPath: config.movementPath ?? SCOUT_MOVEMENT_PATH,
     };
-    super(scene, config.x, config.y, baseConfig, {
-      archetype: 'scout',
-      id: config.movementId,
-    });
+    // The Scout no longer registers a local movement component by default
+    // (AH-0MXCE2E58004JS1U): its default motion is the shared weave + swoop
+    // path above. An explicit `movementId` still attaches a registered
+    // component (AH-0MXCF2Q1F0054NCU).
+    super(
+      scene,
+      config.x,
+      config.y,
+      baseConfig,
+      config.movementId ? { archetype: 'scout', id: config.movementId } : undefined,
+    );
 
     this.target = new Phaser.Math.Vector2(
       scene.scale.width / 2,
@@ -287,106 +359,21 @@ export class Scout extends BaseEnemy {
   // ── Behaviour ────────────────────────────────────────────────────
 
   /**
-   * Fires an aimed shot toward the target if shoot mode is on, the scout
-   * is alive, and the fire interval has elapsed. Returns the bullet on
-   * success, null otherwise (no shot) — lets the scene stay unaware of
-   * firing policy.
-   *
-   * Two-phase tell (mirrors the Phaser entity, GDD §7.3): once the fire
-   * interval elapses the first call STARTS the tell — plays the ≥ 500 ms
-   * advance audio cue and returns no bullet; a later call made after the
-   * tell duration completes fires the shot and plays the Scout fire sound
-   * exactly once. This telegraphes aimed shots so players can react.
+   * Fires an aimed shot through the shared pluggable enemy-weapon layer
+   * (AH-0MXCCKGLV000DE22): the two-phase telegraph, aim maths, projectile
+   * construction and SFX all live in `src/entities/enemyWeapons.ts`. Returns
+   * the bullet on success, null otherwise.
    */
   tryFireAimedBullet(now: number): ScoutBullet | null {
-    // Belt-and-braces null-scene guard (AH-0MTVYBELZ000EZ1Y): when a scene is
-    // restarted the old display-list children have `scene === undefined`;
-    // ticking them here would dereference undefined (crash).
-    if (!this.scene) return null;
-    if (!this._shootEnabled || !this._alive) return null;
-    if (now - this._lastFireTime < this._fireInterval) return null;
+    const fired = fireEnemyWeapon('aimed', this.enemyWeaponHost(), now);
+    return (fired[0] ?? null) as ScoutBullet | null;
+  }
 
-    if (this._isTelling) {
-      // Still inside the tell window — the shot has not been announced
-      // for the full ≥ 500 ms lead yet; wait for the cue to complete.
-      if (now - this._tellStartTime < SCOUT_ADVANCE_CUE_DURATION) return null;
-      // Tell complete → fire this shot now.
-      this._isTelling = false;
-      this._tellStartTime = 0;
-      this._lastFireTime = now;
-    } else {
-      // Interval elapsed, not telling — roll the shot probability at the
-      // decision point BEFORE starting the tell. A failed roll consumes
-      // the cycle and never plays an advance cue that would produce no
-      // shot (constraint: tell/RNG interaction).
-      if (!(this._rng() < this._shotProbability)) {
-        this._lastFireTime = now;
-        return null;
-      }
-      // Start the tell (advance cue).
-      // Schedule cue + fire sound back-to-back: the fire sound is
-      // scheduled at currentTime + SCOUT_ADVANCE_CUE_DURATION so it
-      // lands exactly as the cue ends, flowing with no dead gap.
-      this._isTelling = true;
-      this._tellStartTime = now;
-      playScoutAdvanceCue();
-      playScoutFireSound();
-      return null;
-    }
-
-    // Seam-aware aim (AH-0MVKXBTNJ003F1TC, parent AH-0MV9G3DZ9003P7P8): the
-    // launch heading follows the shortest wrapped path when this archetype is
-    // wrap-aware, so the shot leaves one edge and arrives from the opposite
-    // edge exactly as the wrapping bullet does. A non-aware archetype
-    // (`wrapAware: false`, e.g. march) returns the raw deltas untouched —
-    // bit-identical to the pre-wrap direct aim. The maths lives once in the
-    // shared `aimVectorToTarget` helper, so every archetype sharing this
-    // fire seam (Scout, march, Raider) inherits it without a per-class copy.
-    const { dx, dy, distance: dist, heading } = aimVectorToTarget(
-      this,
-      this.target,
-      this.wrapAware,
-      PLAYFIELD,
-    );
-    // The shared Scout/Invader projectile identity (AH-0MV822CQL005R4MM): a
-    // small alien pellet with an enemy-tinted core and a faint pulse, plus
-    // its green launch pop — resolved from the shared identity registry and
-    // drawn through the shared bullet-shape seam. Because EVERY scene drives
-    // this same `tryFireAimedBullet` through `fireForEnemy`, the pellet's
-    // shape, pulse, trail and launch pop are identical in the game and every
-    // gym (gym↔game parity by construction). Firing logic, speed, interval
-    // and lifetime are unchanged — this is visuals/feel only.
-    const visual = resolveEnemyBulletVisual(this.bulletVisualArchetype);
-    const { graphics, color, redraw } = createBullet({
-      scene: this.scene,
-      color: this._bulletColor,
-      size: this._bulletSize,
-      x: this.x,
-      y: this.y,
-      shape: visual.shape,
-      length: visual.length,
-      rimColor: visual.rimColor,
-      thickness: visual.thickness,
-      alpha: visual.alpha,
-      tail: visual.tail,
-      angle: heading,
-    });
-    // Fire VFX / launch cue: the shared enemy fire-time launch pop at the
-    // scout's body, spawned through the shared `src/vfx/enemyMuzzleFlash`
-    // helper from this shared fire seam (cheap Graphics primitive, self-
-    // cleaning tween).
-    if (visual.muzzle) {
-      spawnEnemyMuzzleFlash(this.scene, this.x, this.y, heading, visual.muzzle);
-    }
-
+  /** Archetype-specific weapon-host fields (aim target + bullet identity). */
+  protected override weaponHostOverrides(): Partial<EnemyWeaponHost> {
     return {
-      graphics,
-      color,
-      redraw,
-      vx: (dx / dist) * this._bulletSpeed,
-      vy: (dy / dist) * this._bulletSpeed,
-      lifetime: this._bulletLifetime,
-      elapsed: 0,
+      target: this.target,
+      visualArchetype: this.bulletVisualArchetype,
     };
   }
 }

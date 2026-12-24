@@ -56,7 +56,7 @@ const WEAPONS_COMMENT = [
 ].join('\n');
 
 const WEAPONS_HEADER = [
-  'id', 'name', 'description', 'subdivisions', 'bulletColor', 'bulletShape',
+  'id', 'name', 'description', 'category', 'subdivisions', 'bulletColor', 'bulletShape',
   'bulletSize', 'bulletLifetime', 'bulletRim', 'impactColor', 'impactRadius',
   'impactDuration', 'impactCue',
 ].join(',');
@@ -67,8 +67,8 @@ function weaponsCsvFixture(): string {
   return [
     WEAPONS_COMMENT,
     WEAPONS_HEADER,
-    'cannon,Cannon,Permanent default weapon.,2,0x00ffff,circle,1,0.75,0xffffff,0x00ffff,9,0.16,playCannonImpactSound',
-    'spread,Spread,Three-bullet fan.,0.5,0xffaa00,diamond,0.8,0.7,0xffdd66,0xffaa00,9,0.16,playSpreadImpactSound',
+    'cannon,Cannon,Permanent default weapon.,exempt,2,0x00ffff,circle,1,0.75,0xffffff,0x00ffff,9,0.16,playCannonImpactSound',
+    'spread,Spread,Three-bullet fan.,rapid,0.5,0xffaa00,diamond,0.8,0.7,0xffdd66,0xffaa00,9,0.16,playSpreadImpactSound',
     '',
   ].join('\n');
 }
@@ -791,7 +791,7 @@ describe('Weapons PUT — upsert (AC1)', () => {
       method: 'PUT',
       headers: { 'Content-Type': 'text/csv' },
       body: weaponBody([
-        'cannon,Cannon,Permanent default weapon.,2,0x00ffff,circle,1.5,0.75',
+        'cannon,Cannon,Permanent default weapon.,exempt,2,0x00ffff,circle,1.5,0.75',
       ]),
     });
 
@@ -831,7 +831,7 @@ describe('Weapons PUT — upsert (AC1)', () => {
       method: 'PUT',
       headers: { 'Content-Type': 'text/csv' },
       body: weaponBody([
-        'dual,Dual,Two side-by-side bullets.,0.5,0xff00ff,line,0.9,0.7',
+        'dual,Dual,Two side-by-side bullets.,rapid,0.5,0xff00ff,line,0.9,0.7',
       ]),
     });
 
@@ -854,7 +854,7 @@ describe('Weapons PUT — upsert (AC1)', () => {
         method: 'PUT',
         headers: { 'Content-Type': 'text/csv' },
         body: weaponBody([
-          'cannon,Cannon,Duplicate.,2,0x00ffff,circle,1,0.75',
+          'cannon,Cannon,Duplicate.,exempt,2,0x00ffff,circle,1,0.75',
         ]),
       },
     );
@@ -871,7 +871,7 @@ describe('Weapons PUT — upsert (AC1)', () => {
         method: 'PUT',
         headers: { 'Content-Type': 'text/csv' },
         body: weaponBody([
-          'dual,Dual,Two side-by-side bullets.,0.5,0xff00ff,line,0.9,0.7',
+          'dual,Dual,Two side-by-side bullets.,rapid,0.5,0xff00ff,line,0.9,0.7',
         ]),
       },
     );
@@ -904,7 +904,7 @@ describe('Weapons PUT — rejected payloads leave the file byte-identical (AC2)'
   it('rejects a malformed colour and names the column', async () => {
     const errors = await expectRejected(
       weaponBody([
-        'cannon,Cannon,Permanent default weapon.,2,0xGGGGGG,circle,1,0.75',
+        'cannon,Cannon,Permanent default weapon.,exempt,2,0xGGGGGG,circle,1,0.75',
       ]),
     );
     expect(errors).toContain('bulletColor');
@@ -913,7 +913,7 @@ describe('Weapons PUT — rejected payloads leave the file byte-identical (AC2)'
   it('rejects an unknown bullet-shape enum', async () => {
     const errors = await expectRejected(
       weaponBody([
-        'cannon,Cannon,Permanent default weapon.,2,0x00ffff,triangle,1,0.75',
+        'cannon,Cannon,Permanent default weapon.,exempt,2,0x00ffff,triangle,1,0.75',
       ]),
     );
     expect(errors).toContain('bulletShape');
@@ -923,7 +923,7 @@ describe('Weapons PUT — rejected payloads leave the file byte-identical (AC2)'
   it('rejects an off-beat subdivision and reports the nearest on-grid value', async () => {
     const errors = await expectRejected(
       weaponBody([
-        'cannon,Cannon,Permanent default weapon.,1.37,0x00ffff,circle,1,0.75',
+        'cannon,Cannon,Permanent default weapon.,exempt,1.37,0x00ffff,circle,1,0.75',
       ]),
     );
     expect(errors).toContain('beat grid');
@@ -933,7 +933,7 @@ describe('Weapons PUT — rejected payloads leave the file byte-identical (AC2)'
   it('rejects an unknown weapon id (no fallback definition to resolve icon/cue)', async () => {
     const errors = await expectRejected(
       weaponBody([
-        'plasma,Plasma,Not a catalogue weapon.,2,0x00ffff,circle,1,0.75',
+        'plasma,Plasma,Not a catalogue weapon.,exempt,2,0x00ffff,circle,1,0.75',
       ]),
     );
     expect(errors).toContain('Unknown weapon id');
@@ -942,7 +942,7 @@ describe('Weapons PUT — rejected payloads leave the file byte-identical (AC2)'
   it('rejects a colour that collides with another weapon, naming both ids', async () => {
     const errors = await expectRejected(
       weaponBody([
-        'spread,Spread,Three-bullet fan.,0.5,0x00ffff,diamond,0.8,0.7',
+        'spread,Spread,Three-bullet fan.,rapid,0.5,0x00ffff,diamond,0.8,0.7',
       ]),
     );
     expect(errors).toContain('cannon');
@@ -953,7 +953,7 @@ describe('Weapons PUT — rejected payloads leave the file byte-identical (AC2)'
   it('rejects a column the file does not declare', async () => {
     const errors = await expectRejected(
       weaponBody(
-        ['cannon,Cannon,Permanent default weapon.,2,0x00ffff,circle,1,0.75,,,,,,hello'],
+        ['cannon,Cannon,Permanent default weapon.,exempt,2,0x00ffff,circle,1,0.75,,,,,,hello'],
         `${WEAPONS_HEADER},rarity`,
       ),
     );
@@ -962,7 +962,7 @@ describe('Weapons PUT — rejected payloads leave the file byte-identical (AC2)'
 
   it('rejects a body with no header row rather than dropping a weapon', async () => {
     const errors = await expectRejected(
-      'cannon,Cannon,Permanent default weapon.,2,0x00ffff,circle,1,0.75',
+      'cannon,Cannon,Permanent default weapon.,exempt,2,0x00ffff,circle,1,0.75',
     );
     expect(errors).toContain('header row');
   });

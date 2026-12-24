@@ -166,6 +166,8 @@ export type WeaponDropId =
   | 'nova'
   | 'mortar'
   | 'arc'
+  | 'quake'
+  | 'depth_charge'
   // Net-new weapons (AH-0MVCRC52P001YIPW): ordinary catalogue drop ids,
   // reachable through the hold-full choice and field drops, but never in the
   // basic drop rotation.
@@ -723,6 +725,8 @@ export const WEAPON_DROP_IDS: readonly WeaponDropId[] = [
   'nova',
   'mortar',
   'arc',
+  'quake',
+  'depth_charge',
   'reset',
   // Net-new weapons (AH-0MVCRC52P001YIPW): ordinary catalogue weapon drops,
   // reachable through the hold-full choice and field drops; never in the basic

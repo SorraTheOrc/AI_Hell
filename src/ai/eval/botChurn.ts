@@ -27,11 +27,12 @@
  * - **turn churn** — turn duty cycle, turn flips, turn reversals, forward
  *   toggles, reverse presses.
  *
- * The **pre-change arm** is flown by the same code with the two kill-switch
- * tunables zeroed (`opportunisticProximityWeight = 0`,
- * `enemyThreatPressureWeight = 0`), which the competent framework documents as
- * reproducing the pre-change payoff and urgency exactly — so the before/after
- * comparison is one harness, two arms, identical seeds.
+ * The **pre-change arm** is flown by the same code with the documented
+ * kill-switch tunables zeroed (`opportunisticProximityWeight = 0`,
+ * `enemyThreatPressureWeight = 0`, `onRouteDiversionWeight = 0`), which the
+ * competent framework documents as reproducing the pre-change payoff and
+ * urgency exactly — so the before/after comparison is one harness, two arms,
+ * identical seeds.
  *
  * Everything is deterministic: the arena is seeded, the folds are pure and the
  * module reads no clock.
@@ -41,6 +42,7 @@
 
 import { createCompetentBotBrain } from '../framework/competent';
 import type { CompetentBotTunables } from '../framework/competent/tunables';
+import type { BotHumanInputTunables } from '../botHumanLike';
 import type { ActivitySample } from './activity';
 import { runArena } from './arena';
 import { extractBalanceStats } from './metrics';
@@ -82,6 +84,62 @@ export const BOT_CHURN_PURPOSEFULNESS_COUNTERS = Object.freeze([
   'goalSwitchRate',
   'meanHoldSeconds',
 ] as const);
+
+/**
+ * The collection/combat counters AC5 compares, in documented order
+ * (AH-0MXLSW8A6009B3KE): more minerals are required, while enemies destroyed
+ * and avoidable hits must stay within the churn tolerance.
+ */
+export const BOT_CHURN_COLLECTION_COUNTERS = Object.freeze([
+  'minerals',
+  'enemiesDestroyed',
+  'avoidableHits',
+] as const);
+
+/** One collection/combat counter name. */
+export type BotChurnCollectionCounter =
+  (typeof BOT_CHURN_COLLECTION_COUNTERS)[number];
+/**
+ * The **turn-press** counters the press-cadence guard reads (AH-0MXLSTZFM0086W20 ·
+ * AC3/AC4), in documented order.
+ *
+ * Kept separate from {@link BOT_CHURN_TURN_COUNTERS} on purpose: those are the
+ * producer-re-baselined churn counters compared with the documented
+ * {@link CHURN_TURN_COUNTER_TOLERANCE}, while these describe the *shape* of an
+ * individual key press (how short, how long, how many). The press-cadence
+ * guard asserts them against the recorded pre-change baseline
+ * ({@link PRE_CHANGE_PRESS_BASELINE}) rather than through the tolerance
+ * comparison, because a press below a human tap is a defect at any count.
+ */
+export const BOT_CHURN_PRESS_COUNTERS = Object.freeze([
+  'turnPresses',
+  'turnPressMeanSeconds',
+  'turnPressMinSeconds',
+  'turnShortPresses',
+] as const);
+
+/** One turn-press counter name. */
+export type BotChurnPressCounter =
+  (typeof BOT_CHURN_PRESS_COUNTERS)[number];
+
+/**
+ * The recorded **pre-change** turn-press figures for the shipped `Default`
+ * preset (seeds `1/2/3`, 18 000 ticks), measured on the branch base before the
+ * turn-press floor and re-press cooldown landed (AH-0MXLSTZFM0086W20 · AC4).
+ *
+ * The seeded regression guard flies the same sweep with the shipped preset and
+ * requires the candidate to beat every number here: fewer `turnPresses` and
+ * `turnReversals`, **zero** presses under `SHORT_TURN_PRESS_MS`, and a mean
+ * press at or above the press floor. The full before/after table lives in
+ * `docs/BOT_FRAMEWORK.md` §9.1.
+ */
+export const PRE_CHANGE_PRESS_BASELINE = Object.freeze({
+  turnPresses: 588.6667,
+  turnReversals: 196.6667,
+  turnPressMeanSeconds: 0.3404,
+  turnPressMinSeconds: 0.0167,
+  turnShortPresses: 152.3333,
+});
 
 /** One turn-churn counter name. */
 export type BotChurnTurnCounter = (typeof BOT_CHURN_TURN_COUNTERS)[number];
@@ -127,6 +185,8 @@ export interface BotChurnPooled {
   readonly collection: BotChurnCollection;
   readonly purposefulness: BotChurnPurposefulness;
   readonly turnChurn: Readonly<Record<BotChurnTurnCounter, number>>;
+  /** Turn-press shape counters (AH-0MXLSTZFM0086W20 · AC3/AC4). */
+  readonly press: Readonly<Record<BotChurnPressCounter, number>>;
 }
 
 /** The whole report: per-seed rows plus the pooled means. */
@@ -143,7 +203,10 @@ export interface BotChurnRegression {
   /** Which counter family the key belongs to. */
   readonly group: 'collection' | 'purposefulness' | 'turnChurn';
   /** The counter name. */
-  readonly key: BotChurnTurnCounter | BotChurnPurposefulnessCounter;
+  readonly key:
+    | BotChurnTurnCounter
+    | BotChurnPurposefulnessCounter
+    | BotChurnCollectionCounter;
   /** The pre-change arm's pooled value. */
   readonly baseline: number;
   /** The candidate arm's pooled value. */
@@ -164,12 +227,19 @@ export interface BotChurnOptions {
    * `enemyThreatPressureWeight: 0`); omit for the shipped brain.
    */
   readonly tunables?: Partial<CompetentBotTunables>;
+  /**
+   * Human-input governor overrides for the arm (AH-0MXLSTZFM0086W20). The
+   * AC4 guard flies the shipped `Default` bot-tuning preset's `human` block
+   * here; omit to fly the compiled factory defaults.
+   */
+  readonly humanInput?: Partial<BotHumanInputTunables>;
 }
 
 /** The pre-change arm's kill switches (documented by the payoff/urgency code). */
 export const PRE_CHANGE_KILL_SWITCHES = Object.freeze({
   opportunisticProximityWeight: 0,
   enemyThreatPressureWeight: 0,
+  onRouteDiversionWeight: 0,
 }) as Partial<CompetentBotTunables>;
 
 /** Rounds a pooled mean to four decimals (the harness reporting convention). */
@@ -284,6 +354,16 @@ export function poolBotChurnRows(
       forwardToggles: collectionOf((row) => row.turnChurn.forwardToggles),
       reversePresses: collectionOf((row) => row.turnChurn.reversePresses),
     },
+    press: {
+      turnPresses: collectionOf((row) => row.turnChurn.turnPresses),
+      turnPressMeanSeconds: collectionOf(
+        (row) => row.turnChurn.turnPressMeanSeconds,
+      ),
+      turnPressMinSeconds: collectionOf(
+        (row) => row.turnChurn.turnPressMinSeconds,
+      ),
+      turnShortPresses: collectionOf((row) => row.turnChurn.turnShortPresses),
+    },
   };
 }
 
@@ -306,15 +386,44 @@ export function poolBotChurnRows(
  */
 export const CHURN_TURN_COUNTER_TOLERANCE = 0.05;
 
-/** Counters where a lower value is the regression (more churn). */
-const LOWER_IS_WORSE: ReadonlySet<string> = new Set(['meanHoldSeconds']);
+/**
+ * The tolerance the AC5 collection guard allows on the combat counters
+ * (`minerals`, `enemiesDestroyed`, `avoidableHits`): the same 5 % relative
+ * allowance as the turn-churn guard, because a campaign is chaotic and the
+ * comparison runs on three seeds.
+ */
+export const CHURN_COMBAT_COUNTER_TOLERANCE = 0.05;
 
 /**
- * Lists every AC6 counter that regressed in the candidate arm.
+ * Absolute allowance on the avoidable-hit counter, in the pooled mean's
+ * units (hits per run), applied **on top of** the relative tolerance
+ * (producer decision on AH-0MXLSW8A6009B3KE, 2026-12-18): a zero baseline
+ * must not demand a literally perfect campaign, because a single stray hit
+ * in one of three seeded campaigns is within the chaos of the run. Beyond
+ * this allowance the counter still regresses.
+ */
+export const CHURN_AVOIDABLE_HIT_ALLOWANCE = 1;
+
+/** Counters where a lower value is the regression (more churn / fewer kills). */
+const LOWER_IS_WORSE: ReadonlySet<string> = new Set([
+  'meanHoldSeconds',
+  'enemiesDestroyed',
+  'minerals',
+]);
+
+/**
+ * Lists every AC5/AC6 counter that regressed in the candidate arm.
  *
  * - `goalSwitchRate` and the turn-churn counters regress when they **rise**;
  * - `meanHoldSeconds` regresses when it **falls** (a shorter committed hold is
- *   more switching).
+ *   more switching);
+ * - `minerals` and `enemiesDestroyed` regress when they fall beyond
+ *   {@link CHURN_COMBAT_COUNTER_TOLERANCE} — the AC5 strict-inequality clause
+ *   for `minerals` was waived by the producer on AH-0MXLSW8A6009B3KE
+ *   (2026-12-18), so an equal draw passes and only a drop regresses;
+ * - `avoidableHits` regresses when it rises beyond the combat tolerance or
+ *   {@link CHURN_AVOIDABLE_HIT_ALLOWANCE}, whichever is larger, so a zero
+ *   baseline tolerates a single stray hit.
  *
  * `turnPresses` is deliberately **not** compared — the producer re-baselined
  * the guard on the oscillation counters (heading reversals, duty cycle,
@@ -325,7 +434,8 @@ const LOWER_IS_WORSE: ReadonlySet<string> = new Set(['meanHoldSeconds']);
  * @param baseline — the pre-change arm's pooled figures.
  * @param candidate — the shipped arm's pooled figures.
  * @param options — tolerance overrides (defaults: strict purposefulness,
- *   {@link CHURN_TURN_COUNTER_TOLERANCE} on the turn counters).
+ *   {@link CHURN_TURN_COUNTER_TOLERANCE} on the turn counters,
+ *   {@link CHURN_COMBAT_COUNTER_TOLERANCE} on the collection counters).
  */
 export function churnRegressions(
   baseline: BotChurnPooled,
@@ -333,10 +443,12 @@ export function churnRegressions(
   options: {
     readonly turnCounterTolerance?: number;
     readonly purposefulnessTolerance?: number;
+    readonly combatCounterTolerance?: number;
   } = {},
 ): BotChurnRegression[] {
   const turnTolerance = Math.max(0, options.turnCounterTolerance ?? CHURN_TURN_COUNTER_TOLERANCE);
   const purposeTolerance = Math.max(0, options.purposefulnessTolerance ?? 0);
+  const combatTolerance = Math.max(0, options.combatCounterTolerance ?? CHURN_COMBAT_COUNTER_TOLERANCE);
   const worse = (key: string, before: number, after: number, tolerance: number): boolean => {
     // Relative allowance, with an absolute epsilon so a zero baseline (e.g. the
     // never-pressed retro thruster) cannot be violated by floating-point noise.
@@ -344,6 +456,25 @@ export function churnRegressions(
     return LOWER_IS_WORSE.has(key) ? after < before - allowed : after > before + allowed;
   };
   const regressions: BotChurnRegression[] = [];
+  for (const key of BOT_CHURN_COLLECTION_COUNTERS) {
+    const before = baseline.collection[key];
+    const after = candidate.collection[key];
+    // The producer-granted avoidable-hit allowance sits on top of the relative
+    // tolerance, so a zero baseline tolerates one stray hit (AC5 ruling).
+    const allowed =
+      key === 'avoidableHits'
+        ? Math.max(
+            Math.abs(before) * combatTolerance + 1e-9,
+            CHURN_AVOIDABLE_HIT_ALLOWANCE,
+          )
+        : Math.abs(before) * combatTolerance + 1e-9;
+    const failed = LOWER_IS_WORSE.has(key)
+      ? after < before - allowed
+      : after > before + allowed;
+    if (failed) {
+      regressions.push({ group: 'collection', key, baseline: before, candidate: after });
+    }
+  }
   for (const key of BOT_CHURN_PURPOSEFULNESS_COUNTERS) {
     const before = baseline.purposefulness[key];
     const after = candidate.purposefulness[key];
@@ -386,6 +517,7 @@ export function measureBotChurn(options: BotChurnOptions = {}): BotChurnReport {
       campaign: true,
       measureActivity: true,
       measureControlInputs: true,
+      ...(options.humanInput ? { humanInput: options.humanInput } : {}),
     });
     const controlInputs = arena.controlInputs ?? [];
     const activitySamples = arena.activitySamples ?? [];

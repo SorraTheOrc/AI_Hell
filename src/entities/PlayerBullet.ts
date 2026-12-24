@@ -35,6 +35,10 @@ import {
   type ImpactFxSpec,
   type WeaponDefinition,
 } from '../utils/weapons';
+import {
+  createBulletMovement,
+  type BulletMovementHandle,
+} from '../scenes/core/bulletMovement';
 
 /**
  * A single player bullet: a **cached-texture sprite** with position,
@@ -148,6 +152,15 @@ export class PlayerBullet extends Phaser.GameObjects.Image {
 
   /** Elapsed time (seconds) since this bullet was created. */
   private _elapsed = 0;
+
+  /**
+   * Movement component driving this bullet's path (AH-0MXC4421N000KJ76). A
+   * player bullet keeps the `constant` component seeded from its `vx`/`vy`
+   * (synced before each step so a wall bounce's velocity flip applies on the
+   * next tick), so flight advances through the shared component contract
+   * rather than a hard-coded integration.
+   */
+  private readonly _movement: BulletMovementHandle;
 
   /** How the baked shape moves in flight (`none` → a static sprite). */
   private readonly _animation: BulletViewAnimation = 'none';
@@ -273,6 +286,7 @@ export class PlayerBullet extends Phaser.GameObjects.Image {
     this.thickness = thickness;
     this.tail = tail;
     this.flame = flame;
+    this._movement = createBulletMovement(undefined, { vx, vy });
     this._applyView();
   }
 
@@ -302,8 +316,13 @@ export class PlayerBullet extends Phaser.GameObjects.Image {
    */
   advance(dt: number): void {
     this._elapsed += dt;
-    this.x += this.vx * dt;
-    this.y += this.vy * dt;
+    // Keep the component's launch kinematics in sync with the live velocity
+    // (a wall bounce below reflects `vx`/`vy` for the next tick).
+    this._movement.state['vx'] = this.vx;
+    this._movement.state['vy'] = this.vy;
+    const delta = this._movement.step(dt);
+    this.x += delta.x;
+    this.y += delta.y;
     if (this.bounces === undefined) {
       // Four-edge wrap — leave left → reappear right, etc.
       if (this.x < 0) this.x += GAME_WIDTH;

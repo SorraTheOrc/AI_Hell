@@ -365,7 +365,7 @@ function carriedWeaponLevels(
  * deploy an unowned ship or an unowned weapon, and the aggression comes from
  * the target hex **plus the ring's own capture-progress ramp** (see
  * {@link selectDeploymentHex} and {@link deploymentAggressionFor}): a fresh
- * ring deploys at its authored aggression, and every hex the player already
+ * ring deploys at its base aggression, and every hex the player already
  * holds in that ring raises it, by up to `HEX_AGGRESSION_RAMP_PER_RING` across
  * the whole ring and bounded by the frontier ceiling
  * (AH-0MWFDQ9EY004NO4X). An empty loadout resolves

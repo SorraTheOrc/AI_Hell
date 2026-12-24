@@ -280,8 +280,8 @@ function toWeaponPick(
  *
  * @param payload — the persistent war payload (read only; `activeLoadout` is
  *   deliberately ignored so the suggestion is a stable fixed point).
- * @param target — the target hex's authored strengths/weaknesses, or
- *   `null`/`undefined` for an unauthored/unknown hex (every weapon is neutral).
+ * @param target — the target hex's generated strengths/weaknesses, or
+ *   `null`/`undefined` for an unknown hex (every weapon is neutral).
  * @param catalogue — the unlock tree to resolve ownership against (defaults to
  *   the shipped catalogue).
  * @returns the preference-ordered suggestion plus its shared-slot accounting.

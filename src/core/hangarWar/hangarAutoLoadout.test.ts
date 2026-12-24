@@ -88,7 +88,7 @@
  * action target any loadout. The auto-fit-when-empty trigger is the scene's
  * concern (later slice), not this selector's.
  *
- * Shipped data drives the cases (`HANGAR_CATALOGUE`, `HEX_RING_DEFINITIONS`,
+ * Shipped data drives the cases (`HANGAR_CATALOGUE`, `GENERATED_RING_DEFINITIONS`,
  * `WEAPON_CATALOGUE`, `POWER_UP_CATALOGUE`); one small injected catalogue
  * covers the family and defensive-budget cases that the shipped tree does not
  * contain yet.
@@ -113,7 +113,7 @@ import {
   type HangarEntry,
   type StartingWeaponDefinition,
 } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import { buildHangarDeployment } from '../../scenes/hangarWar/hangarDeployment';
 import type { PowerUpId } from '../../powerups/types';
 import type { WeaponId } from '../../utils/weapons';
@@ -212,7 +212,7 @@ const SELECTOR_SOURCE = path.join(
 
 /** A shipped ring hex by id (the authored strengths/weaknesses are the target). */
 function targetOf(id: string): MatchupDefinition {
-  const hex = HEX_RING_DEFINITIONS.find((candidate) => candidate.id === id);
+  const hex = GENERATED_RING_DEFINITIONS.find((candidate) => candidate.id === id);
   if (hex === undefined) throw new Error(`expected an authored hex ${id}`);
   return { strengths: hex.strengths, weaknesses: hex.weaknesses };
 }
@@ -354,13 +354,13 @@ describe('selectAutoLoadout — strong weapons', () => {
   it('equips an owned strong weapon for an empty loadout', async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet'],
     });
-    // hex-r1-2 is weak to the Wave Laser and strong against the Spread Cannon.
-    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-2'));
+    // hex-r1-1 is weak to the Wave Laser and strong against Rear Guard.
+    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-1'));
 
     expect(suggestion.startingWeapons).toContain('wave_laser');
-    expect(suggestion.startingWeapons).not.toContain('spread');
+    expect(suggestion.startingWeapons).not.toContain('rear_guard');
     const strong = suggestion.picks.find(
       (pick) => pick.kind === 'weapon' && pick.id === 'wave_laser',
     );
@@ -376,9 +376,9 @@ describe('selectAutoLoadout — strong weapons', () => {
   it('selects the strong weapon ahead of neutral owned weapons', async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'],
     });
-    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-2'));
+    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-1'));
     const weapons = weaponPicks(suggestion);
 
     expect(weapons[0]?.id).toBe('wave_laser');
@@ -394,15 +394,15 @@ describe('selectAutoLoadout — strong weapons', () => {
 describe('selectAutoLoadout — weak weapons', () => {
   it('never selects an owned weak weapon, however many slots are free', async () => {
     const { selectAutoLoadout } = await autoLoadout();
-    // hex-r1-2 resists the Spread Cannon; no power-ups, so six slots are free.
+    // hex-r1-1 resists Rear Guard; no power-ups, so six slots are free.
     const suggestion = selectAutoLoadout(
-      payloadOf({ weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'] }),
-      targetOf('hex-r1-2'),
+      payloadOf({ weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'] }),
+      targetOf('hex-r1-1'),
     );
 
-    expect(suggestion.startingWeapons).not.toContain('spread');
+    expect(suggestion.startingWeapons).not.toContain('rear_guard');
     expect(
-      suggestion.picks.some((pick) => pick.id === 'spread'),
+      suggestion.picks.some((pick) => pick.id === 'rear_guard'),
     ).toBe(false);
   });
 
@@ -411,8 +411,8 @@ describe('selectAutoLoadout — weak weapons', () => {
     // Only a weak weapon and a neutral one are owned: the fill step must take
     // the neutral one and leave the weak one out.
     const suggestion = selectAutoLoadout(
-      payloadOf({ weapons: ['spread', 'ricochet'] }),
-      targetOf('hex-r1-2'),
+      payloadOf({ weapons: ['rear_guard', 'ricochet'] }),
+      targetOf('hex-r1-1'),
     );
 
     expect(suggestion.startingWeapons).toEqual(['ricochet']);
@@ -422,8 +422,8 @@ describe('selectAutoLoadout — weak weapons', () => {
   it('suggests no weapon when the only owned weapon is weak', async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const suggestion = selectAutoLoadout(
-      payloadOf({ weapons: ['spread'] }),
-      targetOf('hex-r1-2'),
+      payloadOf({ weapons: ['rear_guard'] }),
+      targetOf('hex-r1-1'),
     );
 
     expect(suggestion.startingWeapons).toEqual([]);
@@ -445,7 +445,7 @@ describe('selectAutoLoadout — variety cap', () => {
     const payload = payloadOf({
       // Sprd (weak) + one per remaining family, including two AoE entries.
       weapons: [
-        'spread',
+        'rear_guard',
         'wave_laser',
         'ricochet',
         'cluster',
@@ -455,7 +455,7 @@ describe('selectAutoLoadout — variety cap', () => {
       ],
     });
 
-    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-2'), catalogue);
+    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-1'), catalogue);
     const weapons = weaponPicks(suggestion);
     const families = weapons.map((pick) => pick.family);
 
@@ -463,7 +463,7 @@ describe('selectAutoLoadout — variety cap', () => {
     expect(new Set(families)).toEqual(
       new Set(['beam', 'bounce', 'split', 'orbit', 'aoe']),
     );
-    expect(weapons.map((pick) => pick.id)).not.toContain('spread');
+    expect(weapons.map((pick) => pick.id)).not.toContain('rear_guard');
   });
 
   it('keeps the first catalogue entry when two entries share a family', async () => {
@@ -490,7 +490,7 @@ describe('selectAutoLoadout — preference order', () => {
   it('orders strong, then a defensive power-up, then the highest permanent level', async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'],
       powerUps: ['bomb', 'magnet'],
       weaponLevels: [
         { id: 'ricochet', level: 3 },
@@ -502,7 +502,7 @@ describe('selectAutoLoadout — preference order', () => {
       ],
     });
 
-    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-2'));
+    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-1'));
     const reasons = suggestion.picks.map((pick) => pick.reason);
 
     // Strong first; the defensive power-up before any level-based fill; then
@@ -528,7 +528,7 @@ describe('selectAutoLoadout — preference order', () => {
   it('classifies defensiveness through the shipped armour bucket', async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet'],
       powerUps: ['bomb', 'smart_bomb', 'magnet', 'speed_boost'],
       powerUpLevels: [
         { id: 'bomb', level: 1 },
@@ -538,7 +538,7 @@ describe('selectAutoLoadout — preference order', () => {
       ],
     });
 
-    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-2'));
+    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-1'));
     for (const pick of powerUpPicks(suggestion)) {
       expect(pick.defensive, pick.id).toBe(
         UPGRADE_STAT_BUCKETS[pick.id] === 'armour',
@@ -552,13 +552,13 @@ describe('selectAutoLoadout — preference order', () => {
   it('falls back to strong then highest level when no defensive power-up is owned', async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'],
       powerUps: ['magnet'],
       weaponLevels: [{ id: 'cluster', level: 2 }],
       powerUpLevels: [{ id: 'magnet', level: 1 }],
     });
 
-    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-2'));
+    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-1'));
 
     expect(suggestion.picks.map((pick) => pick.reason)).not.toContain(
       'defensive-power-up',
@@ -578,7 +578,7 @@ describe('selectAutoLoadout — six-slot budget', () => {
   it('reserves slots for the auto-granted power-up levels', async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'],
       powerUps: ['bomb', 'magnet'],
       powerUpLevels: [
         { id: 'bomb', level: 1 },
@@ -586,7 +586,7 @@ describe('selectAutoLoadout — six-slot budget', () => {
       ],
     });
 
-    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-2'));
+    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-1'));
 
     expect(suggestion.slots).toEqual({
       cap: POWER_UP_SLOT_CAP,
@@ -613,12 +613,12 @@ describe('selectAutoLoadout — six-slot budget', () => {
       'chrono',
     ];
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet'],
       powerUps: owned,
       powerUpLevels: owned.map((id) => ({ id, level: 1 })),
     });
 
-    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-2'));
+    const suggestion = selectAutoLoadout(payload, targetOf('hex-r1-1'));
 
     expect(suggestion.slots.cap).toBe(POWER_UP_SLOT_CAP);
     expect(suggestion.slots.powerUps).toBe(POWER_UP_SLOT_CAP);
@@ -632,14 +632,14 @@ describe('selectAutoLoadout — six-slot budget', () => {
   it("agrees with buildHangarDeployment's grant list and never over-fills the run", async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'],
       powerUps: ['bomb', 'magnet'],
       powerUpLevels: [
         { id: 'bomb', level: 1 },
         { id: 'magnet', level: 2 },
       ],
     });
-    const target = targetOf('hex-r1-2');
+    const target = targetOf('hex-r1-1');
 
     const suggestion = selectAutoLoadout(payload, target);
     const applied: HangarWarPayload = {
@@ -667,13 +667,13 @@ describe('selectAutoLoadout — six-slot budget', () => {
 describe('selectAutoLoadout — determinism and idempotence', () => {
   it('returns identical output for identical inputs', async () => {
     const { selectAutoLoadout } = await autoLoadout();
-    const target = targetOf('hex-r1-2');
+    const target = targetOf('hex-r1-1');
     const first = selectAutoLoadout(
-      payloadOf({ weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'] }),
+      payloadOf({ weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'] }),
       target,
     );
     const second = selectAutoLoadout(
-      payloadOf({ weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'] }),
+      payloadOf({ weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'] }),
       target,
     );
 
@@ -682,9 +682,9 @@ describe('selectAutoLoadout — determinism and idempotence', () => {
 
   it('is a fixed point when its suggestion is re-applied to the loadout', async () => {
     const { selectAutoLoadout } = await autoLoadout();
-    const target = targetOf('hex-r1-2');
+    const target = targetOf('hex-r1-1');
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'],
       powerUps: ['bomb'],
       powerUpLevels: [{ id: 'bomb', level: 1 }],
     });
@@ -710,13 +710,13 @@ describe('selectAutoLoadout — determinism and idempotence', () => {
 
   it('ignores the owned-set order (catalogue order is the deterministic tie-break)', async () => {
     const { selectAutoLoadout } = await autoLoadout();
-    const target = targetOf('hex-r1-2');
+    const target = targetOf('hex-r1-1');
     const forward = selectAutoLoadout(
-      payloadOf({ weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'] }),
+      payloadOf({ weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'] }),
       target,
     );
     const reversed = selectAutoLoadout(
-      payloadOf({ weapons: ['cluster', 'ricochet', 'wave_laser', 'spread'] }),
+      payloadOf({ weapons: ['cluster', 'ricochet', 'wave_laser', 'rear_guard'] }),
       target,
     );
 
@@ -726,13 +726,13 @@ describe('selectAutoLoadout — determinism and idempotence', () => {
   it('does not mutate the payload it is given', async () => {
     const { selectAutoLoadout } = await autoLoadout();
     const payload = payloadOf({
-      weapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      weapons: ['rear_guard', 'wave_laser', 'ricochet', 'cluster'],
       powerUps: ['bomb'],
       powerUpLevels: [{ id: 'bomb', level: 1 }],
     });
     const before = JSON.parse(JSON.stringify(payload)) as HangarWarPayload;
 
-    selectAutoLoadout(payload, targetOf('hex-r1-2'));
+    selectAutoLoadout(payload, targetOf('hex-r1-1'));
 
     expect(payload).toEqual(before);
   });
@@ -793,7 +793,7 @@ describe('a retained level row is not ownership (AH-0MWWGH60O008WG8Y)', () => {
 
 /**
  * Every sellable catalogue weapon: the derived entries of the shipped tree,
- * which is 16 CSV rows minus the excluded `cannon` = fifteen. Derived from the
+ * which is 17 CSV rows minus the excluded `cannon` = sixteen. Derived from the
  * tree (never a hand-typed list) so a future CSV row or exclusion flows into
  * these guards automatically.
  */
@@ -808,10 +808,10 @@ describe('enlarged fleet — six-slot cap survives full ownership', () => {
     const { selectAutoLoadout } = await autoLoadout();
     const weapons = everyCatalogueWeapon();
     // The full sellable ladder: every non-excluded shipped weapon.
-    expect(weapons.map((entry) => entry.id)).toHaveLength(15);
+    expect(weapons.map((entry) => entry.id)).toHaveLength(17);
 
     // The whole catalogue is owned and no power-ups are: an ownership-blind
-    // selector could present fifteen weapons across six slots.
+    // selector could present seventeen weapons across six slots.
     const suggestion = selectAutoLoadout(
       payloadOf({ weapons: weapons.map((entry) => entry.id) }),
       null,

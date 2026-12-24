@@ -101,6 +101,7 @@ import {
   FormationReanchorController,
   type FormationReanchorCandidate,
 } from './core/formationReanchor';
+import { advanceMovementPath } from './core/movementPaths';
 import {
   resolveSpawnTransitTarget,
   type SpawnTransitEntity,
@@ -200,10 +201,7 @@ import {
 import type { SortieResultRecord } from '../core/hangarWar/sortieResult';
 import type { HangarWarPayload } from '../core/hangarWar/types';
 import { HEX_MAP_SCENE_KEY } from './HexMapScene';
-import {
-  HEX_RING_DEFINITIONS,
-  findHexRingDefinition,
-} from '../data/hexRingDefinitions';
+import { findRingDefinition } from '../core/hangarWar/hexRing';
 import {
   createDefaultPayload,
   loadHangarWarPayload,
@@ -1365,13 +1363,30 @@ export class PlayScene extends CombatScene<
     this.hangarWarDeployment = readHangarWarDeployment(data?.hangarWar);
     // A fresh run starts from its own carried payload (never a previous run's).
     this.hangarWarState = null;
+    // Resolve the target hex's definition per ring (generated beyond the
+    // ring definition table, AH-0MWLE7628003D0V5) so a ring-3+ boss keeps its profile.
+    const deploymentPayload =
+      this.hangarWarDeployment?.payload ?? loadHangarWarPayload();
+    const deploymentRing =
+      typeof deploymentPayload?.ring.ringIndex === 'number' &&
+      Number.isFinite(deploymentPayload.ring.ringIndex) &&
+      deploymentPayload.ring.ringIndex >= 1
+        ? Math.trunc(deploymentPayload.ring.ringIndex)
+        : 1;
+    const deploymentDefinition = this.hangarWarDeployment?.hexId
+      ? findRingDefinition(
+          deploymentPayload?.seed ?? 0,
+          deploymentRing,
+          this.hangarWarDeployment.hexId,
+        )
+      : undefined;
     this.hexBossProfile = this.hangarWarDeployment?.hexId
       ? buildHexBossProfile(
           {
             id: this.hangarWarDeployment.hexId,
             aggression: this.hangarWarDeployment.aggression,
           },
-          findHexRingDefinition(this.hangarWarDeployment.hexId),
+          deploymentDefinition,
         )
       : null;
     if (this.hangarWarDeployment) {
@@ -3227,9 +3242,16 @@ export class PlayScene extends CombatScene<
       // the geometry; the offset is added to the slot derived above, so no
       // archetype needs a burst-aware movement path.
       const burst = stepEliteSplitBurst(s.entity.eliteSplitBurst, dt);
+      // Shared movement-path layer (AH-0MXCE29Y80029ADH): the entity's path
+      // run is stepped by the one shared seam and layered on top of the
+      // formation base it already derived. `advanceMovementPath` returns the
+      // run object itself (or the frozen zero offset when there is no path),
+      // so the hot loop allocates nothing and an entity without a path stays
+      // byte-for-byte where the drift alone puts it.
+      const pathOffset = advanceMovementPath(s.entity.movementPathRun, dt);
       s.entity.applyFormationPosition(
-        baseX + (isDiver ? this.reanchor.anchorX : 0) + burst.x,
-        baseY + (isDiver ? this.reanchor.anchorY : 0) + burst.y,
+        baseX + (isDiver ? this.reanchor.anchorX : 0) + burst.x + pathOffset.x,
+        baseY + (isDiver ? this.reanchor.anchorY : 0) + burst.y + pathOffset.y,
         dt,
         s.spacingX,
         s.spacingY,
@@ -4156,9 +4178,9 @@ export class PlayScene extends CombatScene<
    * Ends a hex deployment on its mini-boss (AH-0MWCOW4IQ003XST5): resolves the
    * hex capture through the shared {@link resolveHexCapture} cycle, then ends
    * the run as a victory that lands on the hex map immediately. A Hangar War
-   * win plays **no** victory celebration — no fanfare, flash/rings/confetti or
-   * fireworks — matching a skirmish mini-boss kill, which only plays the
-   * shared death sweep (AH-0MX5EBPGL0027CMH). Wave/level accounting is never
+   * win plays **no** victory celebration — no fanfare, flash/rings/confetti —
+   * matching a skirmish mini-boss kill, which only plays the shared death
+   * sweep (AH-0MX5EBPGL0027CMH). Wave/level accounting is never
    * advanced — the final boss can never be triggered from the hex map,
    * including on the campaign's final level.
    */
@@ -4539,7 +4561,7 @@ export class PlayScene extends CombatScene<
    * payload write — minerals only, the capture watermark untouched and no hex
    * state changed. The hangar now materialises the ring on load
    * (AH-0MWNGYDIZ0037HGW Q2 = (a)), so this branch is the defensive path for
-   * an unauthored/ungeneratable ring rather than the first battle's route.
+   * an undefined/ungeneratable ring rather than the first battle's route.
    *
    * **Exactly once.** The bonus is paid by whichever branch ran and recorded
    * in {@link winBonusBanked}; the capture path and the hexless fallback are
@@ -4597,7 +4619,6 @@ export class PlayScene extends CombatScene<
               this.player.getPowerUpLevelStore().snapshotConsumablePools(),
           }
         : undefined,
-      definitions: HEX_RING_DEFINITIONS,
       banked: this.salvageBank ?? bankedSalvageFromHangar(payload.hangar),
     });
     this.lastCapture = result;
@@ -4818,7 +4839,7 @@ export class PlayScene extends CombatScene<
   /**
    * The hex matchup verdict lookup this run fights under — the profile value
    * published by `buildHexBossProfile`, read straight from the run's one
-   * `hexBossProfile` rather than re-derived from the authored ring data
+   * `hexBossProfile` rather than re-derived from the ring definitions
    * (AH-0MWL88REU009MO5G AC4). `null` for the arcade run (neutral).
    */
   protected override getMatchupLookup(): WeaponVerdictLookup | null {
@@ -5310,6 +5331,9 @@ export class PlayScene extends CombatScene<
       GAME_WIDTH,
       GAME_HEIGHT,
       createChronoResolverFor(this.effectsRegistry, this.player),
+      // Per-frame projectile behaviour target (AH-0MXCCKH9S0061NC7): the
+      // live ship, so homing, mines and beams behave as in the gyms.
+      this.player ?? undefined,
     );
     this.playerBullets = advancePlayerBullets(this.playerBullets, dt);
   }

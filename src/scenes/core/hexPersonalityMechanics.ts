@@ -77,7 +77,7 @@ export const SUMMONER_REINFORCEMENTS = 2;
 /**
  * The mechanics a personality carries, as published descriptors.
  *
- * @param personality — the authored personality (or `null`/`undefined`).
+ * @param personality — the generated personality (or `null`/`undefined`).
  * @returns the descriptors, in a stable order (`[]` for a config-tune hex).
  */
 export function hexPersonalityMechanicsFor(
@@ -119,7 +119,7 @@ const SUMMONER_MECHANIC: HexPersonalityMechanic = Object.freeze({
 /**
  * The speed scale a personality applies to the boss's demonstrated volley.
  *
- * @param personality — the authored personality (or `null`/`undefined`).
+ * @param personality — the generated personality (or `null`/`undefined`).
  * @returns `1 / {@link NEBULA_PROJECTILE_DRAG}` for `nebula`, otherwise `1`.
  */
 export function nebulaVolleySpeedScale(
@@ -135,7 +135,7 @@ export function nebulaVolleySpeedScale(
  * personality summons nothing through this mechanic, so the level design's own
  * minions are the only ones a deployment ever meets.
  *
- * @param personality — the authored personality (or `null`/`undefined`).
+ * @param personality — the generated personality (or `null`/`undefined`).
  * @param phase — the 1-based phase being entered.
  * @returns true when a reinforcement wave is summoned for that phase.
  */
@@ -151,7 +151,7 @@ export function summonerReinforcesInPhase(
 /**
  * The reinforcement bodies a `summoner` adds for a phase.
  *
- * @param personality — the authored personality (or `null`/`undefined`).
+ * @param personality — the generated personality (or `null`/`undefined`).
  * @returns {@link SUMMONER_REINFORCEMENTS} for the phases a summoner reinforces,
  *   `0` otherwise — so a caller can size a wave without a second condition.
  */

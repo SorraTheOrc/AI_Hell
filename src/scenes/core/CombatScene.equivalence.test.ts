@@ -54,9 +54,15 @@ import { createEnemyFromConfig } from '../../entities/enemyFactory';
 import { loadEnemyConfig } from '../../core/enemyConfig';
 import { enemyForceFieldHits } from '../../core/enemyForceField';
 import { GymBoss } from '../gym/GymBoss';
-import { GymLevel } from '../gym/GymLevel';
+import { GymLevel, type LevelSpawn } from '../gym/GymLevel';
 import { Harvester } from '../../entities/Harvester';
 import { Tank } from '../../entities/Tank';
+import { Scout } from '../../entities/Scout';
+import { SineWaver } from '../../entities/SineWaver';
+import { Looper } from '../../entities/Looper';
+import { Swooper } from '../../entities/Swooper';
+import { PhaserEntity } from '../../entities/Phaser';
+import { Swarm } from '../../entities/Swarm';
 import { Mineral } from '../../entities/Mineral';
 import {
   DIVER_HOLD_FORMATION_SECONDS,
@@ -68,6 +74,15 @@ import { Asteroid } from '../../entities/Asteroid';
 import type { LevelDefinition, WaveDefinition } from '../../waves/Formations';
 import { LEVELS } from '../../waves/Formations';
 import { createSeededRng } from '../../core/rng';
+import { BaseEnemy } from '../../entities/BaseEnemy';
+import {
+  MOVEMENT_PATH_IDS,
+  advanceMovementPath,
+  createMovementPathRun,
+  type MovementPathId,
+  type MovementPathOffset,
+  type MovementPathSpec,
+} from './movementPaths';
 import { ASTEROID_ATLAS_KEY } from '../../utils/asteroidTextures';
 import { createAsteroidFromEvent } from './asteroidHazard';
 import { GymAsteroidStress } from '../gym/GymAsteroidStress';
@@ -780,6 +795,25 @@ describe('shared projectile-lifecycle helper — defined once and consumed every
       expect(source, `${file} must call advanceWrappingBullets`).toContain(
         'advanceWrappingBullets(',
       );
+    }
+  });
+
+  it('every enemy-bullet scene passes the live player target to the shared behaviour seam', () => {
+    // AH-0MXCCKH9S0061NC7: the per-frame projectile behaviour (homing, mine,
+    // beam) is stepped by the shared lifecycle with the live player position.
+    // A scene that advances bullets without the target leaves every behaviour
+    // frozen, so this guard keeps the game and every combat gym wired alike.
+    for (const file of ENEMY_BULLET_SCENE_FILES) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      const start = source.indexOf('advanceWrappingBullets(');
+      expect(start, `${file} must call advanceWrappingBullets`).toBeGreaterThan(-1);
+      const end = source.indexOf(');', start);
+      expect(end, `${file} call must close`).toBeGreaterThan(start);
+      const call = source.slice(start, end);
+      expect(
+        call,
+        `${file} must pass this.player as the behaviour target`,
+      ).toContain('this.player');
     }
   });
 
@@ -2842,6 +2876,1073 @@ describe('wrap-aware aim and post-motion wrap — game↔gym parity (AH-0MVKXBXQ
   });
 });
 
+// ── Shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH) ──
+
+/** The six path step functions that live once in `movementPaths.ts`. */
+const MOVEMENT_PATH_STEP_FUNCTIONS = [
+  'stepWeave',
+  'stepSwoop',
+  'stepLoop',
+  'stepStrafe',
+  'stepBounce',
+  'stepSlotSwap',
+] as const;
+
+/**
+ * The shared movement-path vocabulary (`src/scenes/core/movementPaths.ts`) is
+ * layered on the retained global `driftX` base by every formation-positioning
+ * scene (AH-0MXCE29Y80029ADH). These tests prove the seam is consumed by the
+ * game, the gym base and the level gym, that a path-driven entity moves
+ * differently from plain drift — and that the difference is identical in the
+ * game and a gym.
+ */
+describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)', () => {
+  const games: BootedGame[] = [];
+
+  afterEach(() => {
+    for (const game of games.splice(0)) game.game.destroy(true);
+    localStorage.clear();
+  });
+
+  /**
+   * A formation probe that sits exactly on the base the scene passes it: no
+   * movement component, no path unless one is supplied, non-wrap-aware.
+   */
+  class PathProbeEnemy extends BaseEnemy {
+    constructor(
+      scene: Phaser.Scene,
+      x: number,
+      y: number,
+      movementPath?: MovementPathSpec | readonly MovementPathSpec[],
+    ) {
+      super(scene, x, y, {
+        formationOffset: { row: 0, col: 0 },
+        wrapAware: false,
+        movementPath,
+      });
+    }
+
+    override get archetype(): string {
+      return 'scout';
+    }
+
+    protected getExplosionPatternName(): string {
+      return 'scout';
+    }
+
+    protected _drawBody(): void {
+      // Movement probe: no rendered silhouette.
+    }
+  }
+
+  interface MoveSeams {
+    _moveEnemies(dt: number): void;
+    spawned: unknown[];
+  }
+
+  const seams = (scene: object): MoveSeams => scene as unknown as MoveSeams;
+
+  /** Per-path specs whose excursion is visible inside the 90-frame window. */
+  const PARITY_SPECS: Record<MovementPathId, MovementPathSpec> = {
+    weave: {
+      id: 'weave',
+      params: { phase: 0, amplitudeX: 12, amplitudeY: 6, frequency: 2.4 },
+    },
+    swoop: {
+      id: 'swoop',
+      params: {
+        intervalSeconds: 0.2,
+        durationSeconds: 0.5,
+        peakX: 40,
+        peakY: 16,
+        directionX: 1,
+        directionY: 1,
+      },
+    },
+    loop: {
+      id: 'loop',
+      params: {
+        periodSeconds: 1,
+        intervalSeconds: 0,
+        radiusX: 30,
+        radiusY: 16,
+        phase: 0,
+      },
+    },
+    strafe: {
+      id: 'strafe',
+      params: {
+        descendPx: 20,
+        traversePx: 30,
+        descendSpeed: 20,
+        traverseSpeed: 40,
+        direction: 1,
+      },
+    },
+    bounce: {
+      id: 'bounce',
+      params: {
+        durationSeconds: 0.8,
+        distanceX: 40,
+        distanceY: 16,
+        directionX: 1,
+        directionY: 1,
+      },
+    },
+    'slot-swap': {
+      id: 'slot-swap',
+      params: { swapSeconds: 1, partnerX: 40, partnerY: 10, phaseSeconds: 0 },
+    },
+  };
+
+  it('every formation-positioning scene calls the shared seam and defines no path copy', () => {
+    // Game↔gym parity by construction: the path step is *called* by the game,
+    // the gym base and the level gym — never re-implemented. Removing the
+    // `advanceMovementPath` call (the red-before case) leaves the entity
+    // positioned from the plain drift base alone.
+    for (const file of [
+      'src/scenes/PlayScene.ts',
+      'src/scenes/gym/core/GymFormationScene.ts',
+      'src/scenes/gym/GymLevel.ts',
+    ]) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      expect(source, `${file} invokes advanceMovementPath`).toContain(
+        'advanceMovementPath(',
+      );
+      for (const helper of MOVEMENT_PATH_STEP_FUNCTIONS) {
+        expect(definesFunction(source, helper), `${file} must not define ${helper}`).toBe(
+          false,
+        );
+      }
+      expect(
+        source.replace(/advanceMovementPath\(/g, 'noSeam('),
+        `${file} without the seam call no longer passes the guard`,
+      ).not.toContain('advanceMovementPath(');
+    }
+    // The shared module owns every path body; no scene may copy one.
+    const moduleSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/scenes/core/movementPaths.ts'),
+      'utf8',
+    );
+    expect(moduleSource).toContain('export function advanceMovementPath');
+    for (const helper of MOVEMENT_PATH_STEP_FUNCTIONS) {
+      expect(definesFunction(moduleSource, helper), helper).toBe(true);
+    }
+  });
+
+  it('a seam-driven path differs from plain driftX identically in the game and the level gym', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'movement-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'movement-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Movement Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'tank',
+              formation: 'rect',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    const FRAMES = 90;
+    const START_X = 300;
+    const START_Y = 200;
+
+    for (const id of MOVEMENT_PATH_IDS) {
+      const spec = PARITY_SPECS[id];
+
+      const playPath = new PathProbeEnemy(play, START_X, START_Y, spec);
+      const playDrift = new PathProbeEnemy(play, START_X, START_Y);
+      play.registerEnemy(playPath as never, 'scout');
+      play.registerEnemy(playDrift as never, 'scout');
+
+      const gymPath = new PathProbeEnemy(gym, START_X, START_Y, spec);
+      const gymDrift = new PathProbeEnemy(gym, START_X, START_Y);
+      const gymSpawned = seams(gym).spawned as LevelSpawn[];
+      for (const entity of [gymPath, gymDrift]) {
+        gymSpawned.push({
+          entity: entity as never,
+          key: 'scout',
+          startX: START_X,
+          startY: START_Y,
+          spacingX: 0,
+          spacingY: 0,
+          offset: { row: 0, col: 0 },
+        });
+      }
+
+      let maxOffsetX = 0;
+      let maxOffsetY = 0;
+      for (let frame = 0; frame < FRAMES; frame++) {
+        seams(play)._moveEnemies(DT);
+        seams(gym)._moveEnemies(DT);
+        // The offset the shared seam added on top of the drift base: the
+        // probe carrying the path minus the plain-drift probe beside it.
+        const playOffsetX = playPath.x - playDrift.x;
+        const playOffsetY = playPath.y - playDrift.y;
+        const gymOffsetX = gymPath.x - gymDrift.x;
+        const gymOffsetY = gymPath.y - gymDrift.y;
+
+        expect(gymOffsetX, `${id} x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+        expect(gymOffsetY, `${id} y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+        maxOffsetX = Math.max(maxOffsetX, Math.abs(playOffsetX));
+        maxOffsetY = Math.max(maxOffsetY, Math.abs(playOffsetY));
+      }
+      // Removing the scene's `advanceMovementPath` call would make the two
+      // probes coincide, failing this assertion (the seam is load-bearing).
+      expect(
+        maxOffsetX + maxOffsetY,
+        `${id} path differs from plain driftX`,
+      ).toBeGreaterThan(1);
+    }
+  });
+
+  it('the run stepper matches the shared vocabulary for a composite run in a scene', async () => {
+    // The scene adds exactly the run's combined offset; a composite run
+    // (weave + strafe) is the sum of its entries, in the scene's own loop.
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'movement-path-composite-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const START_X = 300;
+    const specs: readonly MovementPathSpec[] = [
+      { id: 'weave', params: { phase: 0, amplitudeX: 10, amplitudeY: 0, frequency: 2 } },
+      {
+        id: 'strafe',
+        params: {
+          descendPx: 12,
+          traversePx: 0,
+          descendSpeed: 24,
+          traverseSpeed: 0,
+          direction: 1,
+        },
+      },
+    ];
+    const probe = new PathProbeEnemy(play, START_X, 200, specs);
+    const drift = new PathProbeEnemy(play, START_X, 200);
+    play.registerEnemy(probe as never, 'scout');
+    play.registerEnemy(drift as never, 'scout');
+
+    // An independent run with the same specs/no rng draws gives the expected
+    // offset sequence (none of these params draw from the rng).
+    const expectedRun = createMovementPathRun(specs, createSeededRng(1));
+    const DT = 1 / 60;
+    for (let frame = 0; frame < 60; frame++) {
+      seams(play)._moveEnemies(DT);
+      const expected: Readonly<MovementPathOffset> = advanceMovementPath(
+        expectedRun,
+        DT,
+      );
+      expect(probe.x - drift.x).toBeCloseTo(expected.x, 8);
+      expect(probe.y - drift.y).toBeCloseTo(expected.y, 8);
+    }
+    // The composite really moved on both axes.
+    expect(Math.abs(probe.y - drift.y)).toBeGreaterThan(0);
+  });
+
+  it('the Scout itself runs the shared weave + swoop path identically in the game and the level gym (AH-0MXCE2E58004JS1U)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'scout-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'scout-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Scout Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'scout',
+              formation: 'v',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    const FRAMES = 90;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real Scouts: one carrying the class's default weave + swoop path, and a
+    // zero-path Scout beside it to subtract the shared drift base per frame.
+    const playScout = new Scout(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new Scout(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playScout as never, 'scout');
+    play.registerEnemy(playDrift as never, 'scout');
+
+    const gymScout = new Scout(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new Scout(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymScout, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'scout',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffset = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playScout.x - playDrift.x;
+      const playOffsetY = playScout.y - playDrift.y;
+      const gymOffsetX = gymScout.x - gymDrift.x;
+      const gymOffsetY = gymScout.y - gymDrift.y;
+      expect(gymOffsetX, `Scout x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `Scout y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffset = Math.max(
+        maxOffset,
+        Math.abs(playOffsetX),
+        Math.abs(playOffsetY),
+      );
+    }
+    // The Scout really moved off the drift base on the shared path.
+    expect(maxOffset).toBeGreaterThan(1);
+  });
+
+  it('the Swooper itself runs the shared swoop path identically in the game and the level gym (AH-0MXCE2GCY007CE69)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'swooper-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'swooper-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Swooper Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'swooper',
+              formation: 'rect',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // The Swooper idles 2.2 s before its first sortie, so run past the idle gap
+    // and well into the 1.1 s arc (200 frames ≈ 3.33 s).
+    const FRAMES = 200;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real Swoopers: one carrying the class's default shared swoop path, and
+    // a zero-path Swooper beside it to subtract the shared drift base per
+    // frame.
+    const playSwooper = new Swooper(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new Swooper(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playSwooper as never, 'swooper');
+    play.registerEnemy(playDrift as never, 'swooper');
+
+    const gymSwooper = new Swooper(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new Swooper(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymSwooper, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'swooper',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffset = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playSwooper.x - playDrift.x;
+      const playOffsetY = playSwooper.y - playDrift.y;
+      const gymOffsetX = gymSwooper.x - gymDrift.x;
+      const gymOffsetY = gymSwooper.y - gymDrift.y;
+      expect(gymOffsetX, `Swooper x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `Swooper y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffset = Math.max(
+        maxOffset,
+        Math.abs(playOffsetX),
+        Math.abs(playOffsetY),
+      );
+    }
+    // The Swooper really moved off the drift base on the shared swoop path.
+    expect(maxOffset).toBeGreaterThan(1);
+  });
+
+  it('the SineWaver itself runs the shared weave path identically in the game and the level gym (AH-0MXCE2GWZ005P5T5)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'sine-waver-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'sine-waver-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'SineWaver Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'sine-waver',
+              formation: 'rect',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // A full weave cycle at the SineWaver's frequency (2 rad/s) is π s, so
+    // 200 frames (≈ 3.33 s) covers a full lateral sweep and return.
+    const FRAMES = 200;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real SineWavers: one carrying the class's default shared weave path,
+    // and a zero-path SineWaver beside it to subtract the shared drift base
+    // per frame.
+    const playSineWaver = new SineWaver(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new SineWaver(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playSineWaver as never, 'sine-waver');
+    play.registerEnemy(playDrift as never, 'sine-waver');
+
+    const gymSineWaver = new SineWaver(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new SineWaver(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymSineWaver, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'sine-waver',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffset = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playSineWaver.x - playDrift.x;
+      const playOffsetY = playSineWaver.y - playDrift.y;
+      const gymOffsetX = gymSineWaver.x - gymDrift.x;
+      const gymOffsetY = gymSineWaver.y - gymDrift.y;
+      expect(gymOffsetX, `SineWaver x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `SineWaver y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffset = Math.max(
+        maxOffset,
+        Math.abs(playOffsetX),
+        Math.abs(playOffsetY),
+      );
+    }
+    // The SineWaver really moved off the drift base on the shared weave path.
+    expect(maxOffset).toBeGreaterThan(1);
+  });
+
+  it('the Looper itself runs the shared loop path identically in the game and the level gym (AH-0MXCE2HH9004ZEHJ)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'looper-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'looper-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Looper Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'looper',
+              formation: 'rect',
+              count: 1,
+              spacingX: 180,
+              spacingY: 44,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // A full loop cycle is 2.4 s, so 200 frames (≈ 3.33 s) covers a complete
+    // figure-eight excursion and its return to the slot.
+    const FRAMES = 200;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real Loopers: one carrying the class's default shared loop path, and a
+    // zero-path Looper beside it to subtract the shared drift base per frame.
+    const playLooper = new Looper(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new Looper(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playLooper as never, 'looper');
+    play.registerEnemy(playDrift as never, 'looper');
+
+    const gymLooper = new Looper(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new Looper(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymLooper, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'looper',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffset = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playLooper.x - playDrift.x;
+      const playOffsetY = playLooper.y - playDrift.y;
+      const gymOffsetX = gymLooper.x - gymDrift.x;
+      const gymOffsetY = gymLooper.y - gymDrift.y;
+      expect(gymOffsetX, `Looper x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `Looper y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffset = Math.max(
+        maxOffset,
+        Math.abs(playOffsetX),
+        Math.abs(playOffsetY),
+      );
+    }
+    // The Looper really moved off the drift base on the shared loop path.
+    expect(maxOffset).toBeGreaterThan(1);
+  });
+
+  it('the Tank itself runs the shared strafe path identically in the game and the level gym (AH-0MXCE2EP9003COUD)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'tank-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'tank-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Tank Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'tank',
+              formation: 'rect',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // Long enough to cross the slow descend (~2.9 s) and begin the traverse.
+    const FRAMES = 240;
+    const START_X = 300;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Real Tanks: one carrying the class's default slow strafe path, and a
+    // zero-path Tank beside it to subtract the shared drift base per frame.
+    const playTank = new Tank(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playDrift = new Tank(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playTank as never, 'tank');
+    play.registerEnemy(playDrift as never, 'tank');
+
+    const gymTank = new Tank(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymDrift = new Tank(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymTank, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'tank',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxOffsetX = 0;
+    let maxOffsetY = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playOffsetX = playTank.x - playDrift.x;
+      const playOffsetY = playTank.y - playDrift.y;
+      const gymOffsetX = gymTank.x - gymDrift.x;
+      const gymOffsetY = gymTank.y - gymDrift.y;
+      expect(gymOffsetX, `Tank x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
+      expect(gymOffsetY, `Tank y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
+      maxOffsetX = Math.max(maxOffsetX, Math.abs(playOffsetX));
+      maxOffsetY = Math.max(maxOffsetY, Math.abs(playOffsetY));
+    }
+    // The Tank really moved off the drift base on both axes: it descended
+    // and began traversing (plain driftX would leave both offsets at zero).
+    expect(maxOffsetY).toBeGreaterThan(1);
+    expect(maxOffsetX).toBeGreaterThan(1);
+  });
+
+  it('the Phaser itself runs the shared loop excursion + orbit identically in the game and the level gym (AH-0MXCE2F92004P1H0)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'phaser-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'phaser-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Phaser Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'phaser',
+              formation: 'orbital',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // Long enough to cross the 4 s idle gap, the whole 2.4 s figure-eight
+    // loop excursion and the return to the slot.
+    const FRAMES = 450;
+    const START_X = GAME_WIDTH / 2;
+    const START_Y = 200;
+    const SEED = 4242;
+
+    // Each scene gets a default Phaser (orbit + shared loop path) beside an
+    // orbit-only Phaser (`movementPath: []`) so the difference isolates the
+    // shared loop excursion; the orbit cancels and stays in both.
+    const playPhaser = new PhaserEntity(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const playOrbitOnly = new PhaserEntity(play, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    play.registerEnemy(playPhaser as never, 'phaser');
+    play.registerEnemy(playOrbitOnly as never, 'phaser');
+
+    const gymPhaser = new PhaserEntity(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+    });
+    const gymOrbitOnly = new PhaserEntity(gym, {
+      x: START_X,
+      y: START_Y,
+      formationOffset: { row: 0, col: 0 },
+      rng: createSeededRng(SEED),
+      movementPath: [],
+    });
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymPhaser, gymOrbitOnly]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'phaser',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxLoopX = 0;
+    let maxLoopY = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playLoopX = playPhaser.x - playOrbitOnly.x;
+      const playLoopY = playPhaser.y - playOrbitOnly.y;
+      const gymLoopX = gymPhaser.x - gymOrbitOnly.x;
+      const gymLoopY = gymPhaser.y - gymOrbitOnly.y;
+      expect(gymLoopX, `Phaser loop x frame ${frame}`).toBeCloseTo(playLoopX, 8);
+      expect(gymLoopY, `Phaser loop y frame ${frame}`).toBeCloseTo(playLoopY, 8);
+      maxLoopX = Math.max(maxLoopX, Math.abs(playLoopX));
+      maxLoopY = Math.max(maxLoopY, Math.abs(playLoopY));
+    }
+    // The shared loop excursion really moved the Phaser off the bare orbit on
+    // both axes, identically in the game and the gym (plain driftX would
+    // leave both offsets at zero).
+    expect(maxLoopX).toBeGreaterThan(1);
+    expect(maxLoopY).toBeGreaterThan(1);
+  });
+
+  it('the Swarm itself runs the shared bounce + slot-swap path identically in the game and the level gym (AH-0MXCE2FSZ0020NUF)', async () => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      'swarm-path-play-host',
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], 'swarm-path-gym-host');
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: 'Swarm Path Parity',
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey: 'swarm',
+              formation: 'swarm',
+              count: 1,
+              spacingX: 28,
+              spacingY: 24,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+
+    const DT = 1 / 60;
+    // Long enough to cross the bounce entry delay + bank and a full slot-swap
+    // cycle, then keep churning.
+    const FRAMES = 480;
+    const START_X = 200;
+    const START_Y = 150;
+    const SEED = 4242;
+
+    // Each scene gets a default Swarm (cluster drift + shared bounce +
+    // slot-swap path) beside a cluster-only Swarm (`movementPath: []`) so the
+    // difference isolates the shared path; the retained cluster drift stays in
+    // both.
+    const playSwarm = new Swarm(
+      play,
+      {
+        x: START_X,
+        y: START_Y,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(SEED),
+      },
+      0,
+    );
+    const playClusterOnly = new Swarm(
+      play,
+      {
+        x: START_X,
+        y: START_Y,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(SEED),
+        movementPath: [],
+      },
+      0,
+    );
+    play.registerEnemy(playSwarm as never, 'swarm');
+    play.registerEnemy(playClusterOnly as never, 'swarm');
+
+    const gymSwarm = new Swarm(
+      gym,
+      {
+        x: START_X,
+        y: START_Y,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(SEED),
+      },
+      0,
+    );
+    const gymClusterOnly = new Swarm(
+      gym,
+      {
+        x: START_X,
+        y: START_Y,
+        formationOffset: { row: 0, col: 0 },
+        rng: createSeededRng(SEED),
+        movementPath: [],
+      },
+      0,
+    );
+    const gymSpawned = seams(gym).spawned as LevelSpawn[];
+    for (const entity of [gymSwarm, gymClusterOnly]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: 'swarm',
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 28,
+        spacingY: 24,
+        offset: { row: 0, col: 0 },
+      });
+    }
+
+    let maxPathX = 0;
+    let maxPathY = 0;
+    for (let frame = 0; frame < FRAMES; frame++) {
+      seams(play)._moveEnemies(DT);
+      seams(gym)._moveEnemies(DT);
+      const playPathX = playSwarm.x - playClusterOnly.x;
+      const playPathY = playSwarm.y - playClusterOnly.y;
+      const gymPathX = gymSwarm.x - gymClusterOnly.x;
+      const gymPathY = gymSwarm.y - gymClusterOnly.y;
+      expect(gymPathX, `Swarm path x frame ${frame}`).toBeCloseTo(playPathX, 8);
+      expect(gymPathY, `Swarm path y frame ${frame}`).toBeCloseTo(playPathY, 8);
+      maxPathX = Math.max(maxPathX, Math.abs(playPathX));
+      maxPathY = Math.max(maxPathY, Math.abs(playPathY));
+    }
+    // The shared bounce + slot-swap path really moved the Swarm off the bare
+    // cluster drift on both axes, identically in the game and the gym (plain
+    // driftX would leave both offsets at zero).
+    expect(maxPathX).toBeGreaterThan(1);
+    expect(maxPathY).toBeGreaterThan(1);
+  });
+});
+
 // ── Consolidated epic parity guard (AH-0MUII3GOO001XEBB, AC1) ───────
 
 /**
@@ -3008,6 +4109,32 @@ const EPIC_SHARED_HELPERS: ReadonlyArray<readonly [string, string]> = [
   ['startEliteSplitBurst', 'src/scenes/core/eliteMechanics.ts'],
   ['eliteSplitBurstOffset', 'src/scenes/core/eliteMechanics.ts'],
   ['stepEliteSplitBurst', 'src/scenes/core/eliteMechanics.ts'],
+  // Shared movement-path vocabulary (AH-0MXCE29Y80029ADH): the six confirmed
+  // flight paths (`weave`, `swoop`, `loop`, `strafe`, `bounce`, `slot-swap`)
+  // and the run stepper live once in this pure module and are consumed by
+  // `PlayScene`, `GymFormationScene` and `GymLevel`, so a scene that
+  // re-introduces a path copy fails the repo-wide duplicate-body guard.
+  ['stepWeave', 'src/scenes/core/movementPaths.ts'],
+  ['stepSwoop', 'src/scenes/core/movementPaths.ts'],
+  ['stepLoop', 'src/scenes/core/movementPaths.ts'],
+  ['stepStrafe', 'src/scenes/core/movementPaths.ts'],
+  ['stepBounce', 'src/scenes/core/movementPaths.ts'],
+  ['stepSlotSwap', 'src/scenes/core/movementPaths.ts'],
+  ['stepMovementPathEntry', 'src/scenes/core/movementPaths.ts'],
+  ['createMovementPathRun', 'src/scenes/core/movementPaths.ts'],
+  ['advanceMovementPath', 'src/scenes/core/movementPaths.ts'],
+  // Shared upgrade rule (parent AH-0MXNRPS0Y0062M4X, child AH-0MXNVSKN1000Y3TH):
+  // the next-level price derivation, the fit/eligibility verdict, the purchase
+  // application and the shared row model live once in `upgradeShared.ts` and
+  // are consumed by the hangar and bot stacks, so a stack (or screen) that
+  // re-introduces a copy of an upgrade decision, price or row body fails the
+  // repo-wide duplicate-body guard.
+  ['upgradePrice', 'src/core/hangarWar/upgradeShared.ts'],
+  ['nextLevelPrice', 'src/core/hangarWar/upgradeShared.ts'],
+  ['evaluateUpgrade', 'src/core/hangarWar/upgradeShared.ts'],
+  ['applyUpgrade', 'src/core/hangarWar/upgradeShared.ts'],
+  ['upgradeRowKind', 'src/core/hangarWar/upgradeShared.ts'],
+  ['buildUpgradeRow', 'src/core/hangarWar/upgradeShared.ts'],
 ];
 
 /**

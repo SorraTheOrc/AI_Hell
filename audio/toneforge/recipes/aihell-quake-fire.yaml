@@ -1,0 +1,68 @@
+# AI Hell cue: aihell-quake-fire — Player Quake fire — low bass-drum ground thump, sine 95 to 42 Hz plus a lowpassed shudder.
+version: "0.1"
+meta:
+  name: aihell-quake-fire
+  description: Player Quake fire — a low-register bass-drum ground thump, sine 95 to 42 Hz with a lowpassed noise shudder, sitting in the bass-drum register below Nova and distinct from every other weapon fire cue.
+  category: AIHell
+  tags:
+    - weapon
+    - fire
+  duration: 0.34
+nodes:
+  v0:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 95
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 95
+        - kind: exponentialRamp
+          time: 0.32
+          value: 42
+  e0:
+    kind: envelope
+    params:
+      attack: 0.004
+      decay: 0.316
+      sustain: 0
+      release: 0
+  g0:
+    kind: gain
+    params:
+      gain: 0.2
+  v1:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  f1:
+    kind: biquadFilter
+    params:
+      type: lowpass
+      frequency: 180
+      Q: 1
+  e1:
+    kind: envelope
+    params:
+      attack: 0.004
+      decay: 0.12
+      sustain: 0
+      release: 0
+  g1:
+    kind: gain
+    params:
+      gain: 0.09
+  mix:
+    kind: gain
+    params:
+      gain: 0.95
+  out:
+    kind: destination
+routing:
+  - chain: [v0, e0, g0, mix]
+  - chain: [v1, f1, e1, g1, mix]
+  - from: mix
+    to: out

@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import * as effects from './effects';
 import { MAX_CUE_GAIN } from './sfxPlayback';
+import { MAX_CONCURRENT_CUE_VOICES } from './cueVoiceLimiter';
 import { DEFAULT_SETTINGS, saveSettings } from '../core/settingsStore';
 import {
   playBossSpawnSound,
@@ -36,6 +37,7 @@ import {
 } from './cueManifest';
 import {
   RecordingAudioContext,
+  RecordingSfxProvider,
   latestRecordingContext,
   latestGain,
   lastGainValue,
@@ -564,5 +566,82 @@ describe('contract — dedicated Force Field reflect cue (AH-0MVRDMMYO002SC5V)',
     invokeCue('playForceFieldReflectSound');
     expect(RecordingAudioContext.instances).toHaveLength(1);
     expect(masterGain()).toBeDefined();
+  });
+});
+
+// ── Enemy weapon-variety SFX families (parent AH-0MXBYUK0W004CJVD AC4) ──
+//
+// TEST-FIRST (AH-0MXCCKFYW0019RNK): the audio sibling AH-0MXCCKKOS005GRWU adds
+// three destruction families plus one non-lethal enemy-hit cue. This section
+// pins the playback-contract half: each cue is a callable, manifested,
+// headless-safe export, and each stays bounded by the shared per-cue voice
+// limiter (no cue may bypass the playCue funnel). Flip each `it.fails` to `it`
+// when the cues land.
+
+describe('contract — enemy weapon-variety SFX (AH-0MXCCKKOS005GRWU)', () => {
+  const VARIETY_SFX_CUES = [
+    'playMineDestructionSound',
+    'playSeekerDestructionSound',
+    'playLaserDestructionSound',
+    'playEnemyHitSound',
+  ] as const;
+
+  it('exports each new cue as a callable, manifested, headless-safe cue', () => {
+    for (const cue of VARIETY_SFX_CUES) {
+      expect(
+        resolveCue(cue),
+        `${cue} is not a callable export`,
+      ).toBeTypeOf('function');
+      expect(
+        getCueAsset(cue),
+        `${cue} is missing from CUE_MANIFEST`,
+      ).toBeDefined();
+      // Headless (no AudioContext): silent no-op, never a throw.
+      expect(() => invokeCue(cue), `${cue} threw headlessly`).not.toThrow();
+    }
+
+    // Headful: every new cue plays through the single shared context + master
+    // gain, so global volume/mute govern it like every other cue.
+    installRecordingContext();
+    for (const cue of VARIETY_SFX_CUES) invokeCue(cue);
+    expect(RecordingAudioContext.instances).toHaveLength(1);
+    expect(masterGain()).toBeDefined();
+  });
+
+  it('bounds every new cue under the shared per-cue voice limiter', () => {
+    // A fresh recording provider so the dispatched play count is observable;
+    // `_resetAudioContextForTests` clears the shared limiter between cases.
+    const provider = new RecordingSfxProvider();
+    effects.setSfxSoundProvider(provider);
+
+    const bursts = MAX_CONCURRENT_CUE_VOICES + 6;
+    for (const cue of VARIETY_SFX_CUES) {
+      for (let i = 0; i < bursts; i += 1) invokeCue(cue);
+    }
+
+    // Each cue admits at most the cap in one window, independently per cue.
+    expect(provider.plays.length).toBe(
+      MAX_CONCURRENT_CUE_VOICES * VARIETY_SFX_CUES.length,
+    );
+    for (const cue of VARIETY_SFX_CUES) {
+      const urls = provider.plays
+        .map((play) => play.url)
+        .filter((url) => url.includes(getCueAsset(cue)!.recipe));
+      expect(
+        urls.length,
+        `${cue} dispatched voices must be capped`,
+      ).toBe(MAX_CONCURRENT_CUE_VOICES);
+    }
+
+    // A second window admits the cues again (the limiter ages voices out,
+    // never permanently silencing a cue).
+    effects._resetAudioContextForTests();
+    effects.setSfxSoundProvider(provider);
+    for (const cue of VARIETY_SFX_CUES) {
+      for (let i = 0; i < bursts; i += 1) invokeCue(cue);
+    }
+    expect(provider.plays.length).toBe(
+      MAX_CONCURRENT_CUE_VOICES * VARIETY_SFX_CUES.length * 2,
+    );
   });
 });

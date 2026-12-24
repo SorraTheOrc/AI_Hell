@@ -3,8 +3,8 @@
  * (AH-0MVUXC074005IGXZ).
  *
  * The hangar war's resolutions (frontier aggression, hex defence, generated
- * ring-2 content) are pure functions of stored numbers, so they must draw from
- * one seeded stream: the payload carries `seed`, and every later resolver takes
+ * ring content for every ring) are pure functions of stored numbers, so they
+ * must draw from one seeded stream: the payload carries `seed`, and every later resolver takes
  * this helper. It wraps the shipped {@link createSeededRng} (the same
  * mulberry32 stream every gameplay run uses) rather than introducing a second
  * generator, and adds the two integer draws the ring needs.
@@ -107,17 +107,87 @@ export function specialRotationSeed(seed: number, sortie: number): number {
 }
 
 /**
+ * Per-ring stream mixer for the seeded ring-content generator.
+ *
+ * A distinct odd 32-bit constant (odd so `imul(step, mix)` is a bijection on
+ * the 32-bit step space, hence different ring indices never share a stream).
+ */
+const RING_CONTENT_SEED_MIX = 0xc2b2_ae35;
+
+/**
+ * Per-hex stream mixer for the seeded ring-content generator.
+ *
+ * Combined with {@link ringContentSeed} so a hex stream never coincides with
+ * another hex's or another ring's stream for the same payload seed.
+ */
+const HEX_CONTENT_SEED_MIX = 0x9e37_79b1;
+
+/**
+ * Normalises an index argument to the non-negative whole-number step the
+ * derived streams mix (mirroring {@link specialRotationSeed}): a non-finite,
+ * negative or fractional index collapses to `max(0, floor(index))`.
+ */
+function streamStep(index: number): number {
+  return Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
+}
+
+/**
+ * Derives one ring's content stream seed from the payload seed.
+ *
+ * Mirrors {@link specialRotationSeed}: the stream depends only on `(seed,
+ * ringIndex)`, so ring `n` draws the same content however the player reached
+ * it, and drawing another ring can never shift this ring's map. Total by
+ * design — a corrupt index clamps like the sortie counter instead of throwing.
+ *
+ * @param seed — the payload's resolution seed (any finite number).
+ * @param ringIndex — the ring index (1 = the first ring).
+ * @returns the per-ring stream seed, in `[0, 2^32)`.
+ */
+export function ringContentSeed(seed: number, ringIndex: number): number {
+  return (
+    normaliseSeed(seed) ^
+    Math.imul(streamStep(ringIndex), RING_CONTENT_SEED_MIX)
+  ) >>> 0;
+}
+
+/**
+ * Derives one hex's content stream seed from `(seed, ringIndex, hexIndex)`.
+ *
+ * A per-hex sub-stream of {@link ringContentSeed}: the stream depends only on
+ * the ring and the hex's clockwise geometry position, so a neighbour's draw can
+ * never shift this hex's map. Total by design — corrupt indices clamp like
+ * {@link specialRotationSeed}.
+ *
+ * @param seed — the payload's resolution seed (any finite number).
+ * @param ringIndex — the ring index (1 = the first ring).
+ * @param hexIndex — the hex's zero-based clockwise position within the ring.
+ * @returns the per-hex stream seed, in `[0, 2^32)`.
+ */
+export function hexContentSeed(
+  seed: number,
+  ringIndex: number,
+  hexIndex: number,
+): number {
+  const ringSeed = ringContentSeed(seed, ringIndex);
+  return (
+    ringSeed ^
+    Math.imul(streamStep(hexIndex) + 1, HEX_CONTENT_SEED_MIX)
+  ) >>> 0;
+}
+
+/**
  * The minimal view of a ring hex the special-mission rotation reads.
  *
- * Structural on purpose: the authored {@link import('./hexRing').HexRingDefinition}
- * carries `isSpecialMission` and the persisted {@link import('./types').HexState}
- * carries `held`, so the caller composes this view and the resolver stays a
- * pure function of authored data plus stored numbers.
+ * Structural on purpose: the generated
+ * {@link import('./hexRing').HexRingDefinition} carries `isSpecialMission` and
+ * the persisted {@link import('./types').HexState} carries `held`, so the
+ * caller composes this view and the resolver stays a pure function of the ring
+ * definitions plus stored numbers.
  */
 export interface SpecialOfferHex {
   /** Stable hex id — an offer is always traceable to the hex it names. */
   readonly id: string;
-  /** True for a hex authored as a special mission (`isSpecialMission`). */
+  /** True for a hex generated as a special mission (`isSpecialMission`). */
   readonly isSpecialMission: boolean;
   /** True once the player holds the hex: a captured offer is never re-offered. */
   readonly held: boolean;
@@ -146,7 +216,7 @@ export interface SpecialMissionOffer<T extends SpecialOfferHex> {
  * @param sortie — the sortie index (0 for the first sortie of the war).
  * @param hexes — the ring's hexes, in ring order.
  * @returns the offered hex and its index in `hexes`, or `null` when no
- *   special-mission hex is left to offer (all captured, or none authored).
+ *   special-mission hex is left to offer (all captured, or none defined).
  */
 export function resolveSpecialOffer<T extends SpecialOfferHex>(
   seed: number,

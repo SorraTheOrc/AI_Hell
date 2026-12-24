@@ -192,6 +192,26 @@ export const AIM_OSCILLATION_TUNING: BotTuningValues = coerceTuningValues(
 );
 
 /**
+ * The turn-key cadence the pinned **pre-change** fixtures were recorded with
+ * (AH-0MXLSTZFM0086W20): a flat 30 ms press, no jitter band, no re-press
+ * cooldown and the 0.16 rad travel deadband.
+ *
+ * The shipped `Default` preset now carries the human-plausible cadence (120–
+ * 180 ms presses, a 100 ms cooldown, a 0.26 rad deadband), and the pinned
+ * fixtures above read that preset live so a retune reaches the measurement.
+ * A control arm that exists to reproduce a *recorded pre-change* observation
+ * therefore pins these values explicitly: the fixture stays a genuine "before"
+ * number instead of silently becoming an observation of the new behaviour.
+ */
+export const PRE_CHANGE_TURN_CADENCE: Partial<BotHumanInputTunables> =
+  Object.freeze({
+    alignmentToleranceRad: 0.16,
+    turnPressMinMs: 30,
+    turnPressMaxMs: 0,
+    turnCooldownMs: 0,
+  });
+
+/**
  * The shared scenario geometry and density.
  *
  * Two bodies keep the field legible: the brain commits to one engaged target
@@ -510,6 +530,8 @@ export function runAimAccuracyScenario(
       humanInput.aimTurnHoldMs = 0;
       // Aim tracking (AH-0MX8QSRT8000GPL8) post-dates the fixtures too.
       humanInput.aimTrackingEnabled = false;
+      // The turn-press cadence (AH-0MXLSTZFM0086W20) post-dates them as well.
+      Object.assign(humanInput, PRE_CHANGE_TURN_CADENCE);
       hasHumanOverride = true;
     }
     if (options.overrides?.human) {

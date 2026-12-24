@@ -108,8 +108,9 @@ describe('mineral pickup chime documentation (AH-0MWNMRER0009385Y)', () => {
       ),
     );
     // The seed block prose must not claim a maximum below the newest seed
-    // (bumped to 32294 by the hex-matchup impact pair, AH-0MWL88YYO0053DWH).
-    expect(doc).toMatch(/live game seeds now run to \*\*32294\*\*/);
+    // (bumped to 32304 by the enemy weapon-variety destruction/hit cues,
+    // AH-0MXCCKKOS005GRWU, after the hex-matchup impact pair).
+    expect(doc).toMatch(/live game seeds now run to \*\*32304\*\*/);
   });
 
   it('maps the recipe row to the fill-based rule with the unchanged seed', () => {

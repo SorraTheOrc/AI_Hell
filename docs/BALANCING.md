@@ -391,9 +391,10 @@ wall clock): `src/ai/eval/arenaMineralEconomy.test.ts`. Reproduce it with
   **Measured:** a hostile-free real-supply run introduces **0** minerals (the
   old fixed 18-point reservoir and its 150-tick top-up are gone), while the
   shipped five-wave sortie supplies minerals from its wrecks (and from the
-  absorbed counts those wrecks re-drop) — **121** minerals for ring 1's
-  48-wreck sortie (seed 1) and **193** for ring 2's 64-wreck sortie plus its
-  respawning asteroid stand-ins (seed 2).
+  absorbed counts those wrecks re-drop) — **110** minerals for ring 1's
+  48-wreck sortie (seed 1) and **176** for ring 2's 64-wreck sortie plus its
+  respawning asteroid stand-ins (seed 2; re-measured after the F6 category
+  guarantee, AH-0MXF0K6XG008WR7Z).
 - **Absorption (modelled, AH-0MWT5CSF8003CFQF).** A live non-asteroid hostile
   that overlaps a mineral **swallows** it before any wreck pays out, and the
   mineral's worth is tallied on that hostile's `collected` count — the game's
@@ -640,7 +641,9 @@ cap shapes what a run can become.
   refuses a build the trim would discard with the explicit `slots-full` reason
   and spends no minerals — while a build that displaces a power-up and is still
   admitted succeeds. Display therefore equals grant on both the weapon and
-  power-up halves of the shared pool.
+  power-up halves of the shared pool. A hangar weapon upgrade's auto-fit runs
+  the same admission check (AH-0MXTN19QE0043XF4): at the cap the auto-fit is
+  skipped and the upgrade still succeeds with the weapon left unequipped.
 - **How a "> six equipped" report is triaged (AH-0MVVF0POV001JNKX).** Because
   rows are not slots, a report is classified from a recording, not a row count:
   capture the run (a stock `npm run dev` auto-records to
@@ -940,6 +943,348 @@ Aggregate means per 15-game batch (competent policy, seeds 1–15):
 
 The headless model is pinned by `src/ai/eval/arena.test.ts` (L1 on/off
 byte-identity, L5/L10 divergence, barrier-before-hull ordering).
+
+## Minefield weapon — tuning and evidence (AH-0MXCCKHYY004C4PR)
+
+The first shipped net-new enemy weapon (`minefield`, parent
+AH-0MXBYUK0W004CJVD AC2a) is tuned in **`src/data/enemy-configs.csv`** — the
+runtime source of truth. The `diver` row carries `weaponId: minefield` with
+the mine deploy cadence and readability budget in the existing columns:
+
+| Lever | Value | Source |
+|---|---|---|
+| `weaponId` | `minefield` | `diver` CSV row |
+| `fireInterval` | 2625 ms | `diver` CSV row (14 × 187.5 ms 16th-note steps) |
+| `burstCount` | 3 | `diver` CSV row (also hard-capped at `MAX_MINES_PER_VOLLEY = 3`) |
+| `shotProbability` | 0.85 | `diver` CSV row |
+| `bulletSpeed` | 110 px/s | unchanged/pinned (mine deploy drift = × 0.35) |
+| `bulletLifetime` | 1.5 s | unchanged/pinned (mines own `MINE_LINGER_SECONDS = 4.5`) |
+| `bulletColor` / `bulletSize` | `0xff5544` / 5 | mine visual identity (`mine` shape, warning-yellow rim/core) |
+| Arm delay (telegraph) | 600 ms | weapon property (`MINE_ARM_DELAY_MS`), floor 500 ms |
+| Trigger radius | 40 px | weapon property (`MINE_TRIGGER_RADIUS_PX`) |
+| Concurrent behaviour cap | 64 | shared `MAX_BEHAVIOUR_PROJECTILES` |
+
+**Why these numbers.** The deploy plays a 600 ms two-phase tell (advance cue)
+and each deployed mine is harmless for a further 600 ms arming delay — two
+readable ≥ 500 ms warnings before a mine is dangerous. At most three mines
+leave per volley, they drift at 35 % of the archetype's bullet speed, and they
+expire after a bounded 4.5 s linger rather than filling the arena. The 2625 ms
+interval plus 0.85 probability lowers the Diver's long-run threat budget versus
+the retired 1000 ms / 4-shard / 100 % spread burst, because each mine is a
+positional area hazard rather than a straight-line projectile.
+
+**Measured harness evidence (10 games, competent policy, seeds 1–10).** The
+batch was run before and after the CSV tuning with the identical command and
+harness code:
+
+```bash
+node scripts/evaluate.mjs --batch --games 10 --out /tmp/mines-before
+node scripts/evaluate.mjs --batch --games 10 --out /home/rgardler/mines-after
+```
+
+| Metric (mean over 10 games) | Before | After |
+|---|---|---|
+| Survival (s) | 300.00 | 300.00 |
+| Wave reached | 10.00 | 10.00 |
+| Level reached | 2.60 | 2.60 |
+| Avoidable hits | 0.20 | 0.20 |
+| Diver kills / game | 62.70 | 62.60 |
+| Minerals collected | 448.00 | 454.00 |
+| Power-ups collected | 24.80 | 23.80 |
+
+**Reading the evidence.** The campaign outcome is unchanged at this sample:
+every seeded game still survives the 300 s campaign window and reaches wave
+10 / level 2.60 on average, avoidable hits stay at 0.20, and Diver kills are
+statistically unchanged (62.70 → 62.60) — survivable and not trivial. The
+batch measures the **cadence/lethality budget**; the headless arena models
+enemy fire as single aimed bullets and does not simulate mine geometry (the
+documented fidelity boundary), so mine-specific fairness — the 600 ms tell and
+arming delay, the 3-mine volley cap, the shared 64-projectile behaviour cap
+and the 4.5 s linger — is pinned by unit/behavioural tests
+(`src/entities/__tests__/minefieldWeapon.test.ts`,
+`src/scenes/core/CombatScene.test.ts`, `PlayScene.test.ts` and
+`GymFodderEnemies.test.ts`). The shipped `DEFAULT_ENEMY_CONFIGS` seed fallback
+is deliberately left on the legacy spread tuning so the difficulty model,
+campaign composition and recorded evaluation baselines stay byte-stable; the
+CSV remains the runtime source of truth (the same convention as the existing
+scout shot-probability divergence).
+
+## Seeker missile weapon — tuning and evidence (AH-0MXCCKIO3004O9HA)
+
+The second shipped net-new enemy weapon (`seeker`, parent
+AH-0MXBYUK0W004CJVD AC2b) is tuned in **`src/data/enemy-configs.csv`** — the
+runtime source of truth. The `raider` row carries `weaponId: seeker` with the
+launch cadence and readability budget in the existing columns:
+
+| Lever | Value | Source |
+|---|---|---|
+| `weaponId` | `seeker` | `raider` CSV row |
+| `fireInterval` | 1875 ms | `raider` CSV row (10 × 187.5 ms 16th-note steps) |
+| `burstCount` | 1 | `raider` CSV row (volleys hard-capped at `MAX_SEEKERS_PER_VOLLEY = 2`) |
+| `shotProbability` | 0.7 | `raider` CSV row |
+| `bulletSpeed` | 150 px/s | `raider` CSV row (seeker flight speed) |
+| `bulletLifetime` | 1.4 s | `raider` CSV row (unchanged/unused — seeker owns its lifetime) |
+| `bulletColor` / `bulletSize` | `0xffb347` / 5 | seeker missile visual identity (`missile` shape, crimson rim) |
+| Launch tell | 600 ms | weapon property (`SEEKER_TELL_MS`), floor 500 ms |
+| Turn rate | ~1.73 rad/s (~99°/s) | weapon property (`SEEKER_TURN_RATE_RAD_PER_S`), ceiling π rad/s |
+| Lifetime | 3.2 s | weapon property (`SEEKER_LIFETIME_SECONDS`), ceiling 5 s |
+| Concurrent missiles | 6 per scene | weapon cap (`MAX_CONCURRENT_SEEKERS`, spawn-window budget) |
+| Shared behaviour cap | 64 | `MAX_BEHAVIOUR_PROJECTILES` |
+
+**Why these numbers.** The launch plays a fair 600 ms two-phase tell
+(advance cue), then one bounded-turn homing missile leaves aimed at the live
+player. The turn rate (~99°/s) is well below the player's 3 rad/s ship
+rotation, and the 3.2 s weapon-owned lifetime (shorter than the 4.5 s mine
+linger) means a player who orbits or outlasts it breaks the lock — no hit is
+unavoidable. At most two missiles leave per volley and a per-scene
+spawn-window budget hard-caps concurrent live missiles at six (the shared
+64-projectile behaviour cap bounds behaviour work arena-wide). The 1875 ms
+attack-run cadence and 0.7 probability keep a single Raider's threat budget
+comparable to the retired 1100 ms / 0.6 aimed dart while making each launch a
+movement demand rather than a sidestep.
+
+**Measured harness evidence (5 games, competent policy, seeds 1–5,
+`--sample-every 5`).** Identical command before and after the CSV tuning:
+
+```bash
+node scripts/evaluate.mjs --batch --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 8 --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 10 --games 5 --sample-every 5 --out <dir>
+```
+
+| Metric (mean over 5 games) | Full campaign before | Full campaign after |
+|---|---|---|
+| Survival (s) | 300.00 | 300.00 |
+| Wave reached | 10.00 | 10.00 |
+| Level reached | 2.60 | 2.60 |
+| Avoidable hits | 0.20 | 0.20 |
+| Diver kills / game | 63.40 | 63.40 |
+| Minerals collected | 453.80 | 453.80 |
+| Power-ups collected | 24.00 | 24.00 |
+
+The full-campaign seeds 1–5 finish around level 2.60 and do not reach the
+Raider's authored levels, so the tuning also ran the real per-level campaign
+at the Raider showcase levels:
+
+| Metric (mean over 5 games) | L8 before | L8 after | L10 before | L10 after |
+|---|---|---|---|---|
+| Survival (s) | 21.46 | 21.46 | 8.56 | 8.95 |
+| Wave reached | 1.00 | 1.00 | 1.00 | 1.00 |
+| Avoidable hits | 3.00 | 3.00 | 3.00 | 3.00 |
+| Minerals collected | 2.00 | 2.00 | 1.00 | 1.80 |
+| Power-ups collected | 0.00 | 0.00 | 0.00 | 0.20 |
+
+**Reading the evidence.** Campaign outcome is unchanged at this sample: the
+full-campaign batch is statistically identical, level-8 play is identical, and
+level-10 survival moves only 8.56 → 8.95 s with avoidable hits unchanged at
+3.00 — the tuned Raider is survivable, not trivial. The batch harness models
+enemy fire as single aimed bullets and does **not** simulate homing geometry
+(the documented fidelity boundary), so seeker-specific fairness — the 600 ms
+launch tell, the bounded turn rate and lifetime, the volley/concurrency caps
+and the shared homing lifecycle — is pinned by unit/behavioural tests
+(`src/entities/__tests__/seekerWeapon.test.ts`, `src/entities/Raider.test.ts`,
+`src/scenes/PlayScene.test.ts` and `src/scenes/gym/GymFodderEnemies.test.ts`).
+The shipped `DEFAULT_ENEMY_CONFIGS` seed fallback is deliberately left on the
+legacy `aimed` Raider tuning so the difficulty model, campaign composition and
+recorded evaluation baselines stay byte-stable; the CSV remains the runtime
+source of truth (the same convention as the minefield and scout rows).
+
+## Laser beam weapon — tuning and evidence (AH-0MXCCKJD8007AVNT)
+
+The third shipped net-new enemy weapon (`laser`, parent AH-0MXBYUK0W004CJVD
+AC2c) is tuned in **`src/data/enemy-configs.csv`** — the runtime source of
+truth. The `phaser` row carries `weaponId: laser` with its cooldown and
+readability budget in the existing columns plus weapon-owned beam properties:
+
+| Lever | Value | Source |
+|---|---|---|
+| `weaponId` | `laser` | `phaser` CSV row |
+| `fireInterval` | 2062.5 ms | `phaser` CSV row (11 × 187.5 ms 16th-note steps; cooldown measured from activation start) |
+| `shotProbability` | 1 | `phaser` CSV row |
+| `burstCount` | 1 | `phaser` CSV row (one beam per activation; not a volley) |
+| `bulletSpeed` / `bulletLifetime` | 90 px/s / 1.75 s | unchanged/pinned (unused by the beam hazard) |
+| `bulletColor` / `bulletSize` | `0x9b5cff` / 5 | laser emitter spark identity (`spark` shape, white-hot rim, violet launch pop) |
+| Charge tell | 600 ms | weapon property (`LASER_TELL_MS`), floor 500 ms |
+| Live duration | 350 ms | weapon property (`LASER_DURATION_MS`), ceiling 800 ms |
+| Beam width | 12 px | weapon property (`LASER_BEAM_WIDTH_PX`), ceiling 28 px |
+| Beam length | arena diagonal (~1102 px) | `LASER_BEAM_LENGTH_PX`; no wrap |
+| Damage per activation | 1 | shared `enemyBeamHazard` damage-once latch |
+
+**Why these numbers.** Each activation announces itself with a 600 ms charge
+tell (pulsing violet aim line + growing emitter core, advance cue) before the
+beam goes live for only 350 ms — long enough to read as a lethal line, short
+enough that a player who is already moving out of it clears the hazard. The
+beam is stationary along the direct bearing at activation, never wraps, and
+lands **once per activation**, so standing in it is punished exactly once and
+stepping out is sufficient counterplay; player bullets pass through it and
+Force Field does not reflect it. A 2062.5 ms cooldown leaves a clear ~1 s quiet
+window between activations, and the 600 ms tell + 350 ms live total keeps a
+four-Phaser wave from covering more than a short window of the arena. The
+width (12 px) is deliberately generous for readability but far narrower than
+the 15 px player hull contact radius requires to dodge with a small step.
+
+**Measured harness evidence (5 games, competent policy, seeds 1–5,
+`--sample-every 5`, level-5 Phaser showcase).** Identical command before and
+after the CSV tuning:
+
+```bash
+node scripts/evaluate.mjs --batch --level 5 --games 5 --sample-every 5 --out <dir>
+```
+
+| Metric (mean over 5 games) | Level 5 before | Level 5 after |
+|---|---|---|
+| Survival (s) | 18.19 | 18.19 |
+| Wave reached | 1.00 | 1.00 |
+| Avoidable hits | 3.00 | 3.00 |
+| Minerals collected | 0.40 | 0.40 |
+| Power-ups collected | 0.00 | 0.00 |
+| Phaser kills / game | 0.80 | 0.80 |
+
+**Reading the evidence.** The recorded campaign outcome is unchanged at this
+sample: level-5 survival, wave reached, avoidable hits, minerals and Phaser
+kills are identical before and after. The headless arena models enemy fire as
+single aimed bullets and does **not** simulate the beam's stationary line
+geometry (the documented fidelity boundary, same as mines and homing), so the
+laser-specific fairness — the 600 ms charge tell, the 350 ms bounded live
+window, the damage-once-per-activation latch, the non-wrapping segment test
+and the emitter/muzzle cleanup — is pinned by unit and behavioural tests
+(`src/entities/__tests__/laserWeapon.test.ts`,
+`src/vfx/enemyLaserBeam.test.ts`, `src/scenes/core/enemyBeamHazard.test.ts`,
+`src/utils/bulletVisuals.test.ts`, `src/scenes/PlayScene.test.ts` and
+`src/scenes/gym/GymFodderEnemies.test.ts`). The shipped
+`DEFAULT_ENEMY_CONFIGS` seed fallback is deliberately left on the legacy
+`radial-bullets` Phaser tuning so the difficulty model, campaign composition
+and recorded evaluation baselines stay byte-stable; the CSV remains the
+runtime source of truth (the same convention as the minefield, seeker and
+scout rows).
+
+## Existing-weapon variety pass — tuning and evidence (AH-0MXCCKK16008EMUC; parent AH-0MXBYUK0W004CJVD AC3)
+
+The existing-weapon variety pass gives three shipped firing archetypes a
+deliberately different threat read without changing their identities, and
+snaps every runtime enemy cadence onto the shared beat grid.
+
+### What changed
+
+| Archetype | Behaviour change | Telegraph / identity | Tuning source |
+|---|---|---|---|
+| `scout` | **Accelerating pellet**: the aimed shot flies along its aimed heading on the shared `accelerate` bullet movement component (`acceleration` 60 px/s², bounded `maxSpeed` 170 px/s) | 600 ms advance-cue two-phase tell + Scout pellet identity unchanged | `SCOUT_BULLET_MOVEMENT` (`src/entities/Scout.ts`); CSV `fireInterval` 1125 ms |
+| `tank` | **Rotating/spiral ring timing**: each successive radial volley advances the ring phase by `RADIAL_RING_ROTATION_STEP_RAD = π/8`; the first volley stays at phase 0 | Two-phase mechanical-whine advance cue → cannon thump + heavy-shell identity unchanged | `src/entities/enemyWeapons.ts`; CSV `fireInterval` 2437.5 ms |
+| `swarm` | **Staggered coordinated burst**: `burstCount` flecks leave 2 × 16th-note steps apart (`COORDINATED_STAGGER_MS` = 375 ms), fanned across 0.24 rad around the aim line, capped at 5 flecks; one shot-probability roll per volley | Cyan fleck identity + launch pop/burst cue per volley (fire cue is the tell, as for the Diver) | `src/entities/enemyWeapons.ts`; CSV `burstCount` 3, `shotProbability` 0.15, `fireInterval` 1500 ms |
+
+**Beat-grid rule.** Every shipped and new enemy `fireInterval` is an exact
+multiple of the shared 16th-note lattice (187.5 ms at 80 BPM,
+`beatSubdivisionMs(SIXTEENTH_NOTE_SUBDIVISIONS)`). The runtime CSV rows were
+snapped to the nearest lattice multiple — Scout 1200 → 1125, Diver 2600 →
+2625, Tank 2400 → 2437.5, Phaser 2000 → 2062.5, Swarm 900 → 1500 (with the new
+staggered burst tuning), Boss 1200 → 1125, Raider 1800 → 1875, Swooper 1400 →
+1312.5, Sine Waver/Looper 1300 → 1312.5, and the 1000 ms rows → 937.5 / march
+1400 → 1312.5. The catalogue-wide guard
+`src/data/enemyCadenceLattice.test.ts` enforces the rule across the CSV rows,
+the registered weapon definitions and the entity default constants; the
+`DEFAULT_ENEMY_CONFIGS` seed fallback deliberately keeps its legacy cadence
+(same convention as the minefield, seeker and laser slices) so the difficulty
+model, campaign composition and recorded evaluation baselines stay
+byte-stable.
+
+### Measured harness evidence
+
+Identical commands before (legacy cadences) and after (grid-snapped cadences);
+5 games, seeds 1–5, `--sample-every 5`:
+
+```bash
+node scripts/evaluate.mjs --batch --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 5 --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 10 --games 5 --sample-every 5 --out <dir>
+```
+
+| Metric (mean over 5 games) | Full campaign before | Full campaign after |
+|---|---|---|
+| Survival (s) | 300.00 | 300.00 |
+| Wave reached | 10.00 | 10.00 |
+| Level reached | 2.60 | 2.60 |
+| Avoidable hits | 0.20 | 0.20 |
+| Minerals collected | 453.80 | 440.40 |
+| Power-ups collected | 24.00 | 23.00 |
+| Diver kills / game | 63.40 | 65.60 |
+| Scout kills / game | 132.60 | 132.20 |
+| Swarm kills / game | 65.20 | 68.80 |
+| Tank kills / game | 12.00 | 11.00 |
+
+| Metric (mean over 5 games) | L5 before | L5 after | L10 before | L10 after |
+|---|---|---|---|---|
+| Survival (s) | 18.19 | 13.58 | 8.95 | 8.64 |
+| Avoidable hits | 3.00 | 3.00 | 3.00 | 3.00 |
+| Wave reached | 1.00 | 1.00 | 1.00 | 1.00 |
+| Minerals collected | 0.40 | 1.40 | 1.80 | 1.20 |
+| Phaser kills / game | 0.80 | 0.80 | — | — |
+| Diver kills / game | — | — | 0.40 | 0.60 |
+| Swarm kills / game | — | — | 1.00 | 0.80 |
+| Tank kills / game | — | — | 1.00 | 1.00 |
+
+**Reading the evidence.** The full campaign stays survivable and non-trivial:
+survival, wave/level reached and avoidable hits are unchanged, kill counts are
+statistically stable, and the small mineral/power-up shifts are within sample
+noise. The L5/L10 showcase levels keep avoidable hits at 3.00 and comparable
+survival (L5 13.58 s across seeds with an 18.19 s pre-change mean and 14.08 s
+std-dev; L10 8.64 s vs 8.95 s) — the snapped cadences are fair. The headless
+arena models enemy fire as generic aimed volleys (it does not simulate the
+Scout acceleration curve, the Tank ring rotation or the Swarm stagger geometry
+— the same documented fidelity boundary as mines, homing and beams), so the
+per-archetype behaviour and telegraph fairness are pinned by
+`src/entities/__tests__/enemyVarietyPass.test.ts`,
+`src/entities/__tests__/enemyFireRegression.test.ts`,
+`src/scenes/PlayScene.test.ts` and
+`src/scenes/gym/GymFodderEnemies.test.ts`.
+
+## Verification pass — enemy-weapon epic (AH-0MXCCKM0N006BEBV)
+
+The closing verification slice of the weapon epic (parent AH-0MXBYUK0W004CJVD
+AC5) re-ran the bot evaluation on the epic tip (commit `6d5c0316a`) so the three
+net-new weapons are confirmed together, not only in their per-slice before/after
+tables above. Identical commands, competent policy, seeds 1–5 (1–10 for the
+campaign):
+
+```bash
+node scripts/evaluate.mjs --batch --games 10 --out <dir>
+node scripts/evaluate.mjs --batch --level 5 --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 8 --games 5 --sample-every 5 --out <dir>
+node scripts/evaluate.mjs --batch --level 10 --games 5 --sample-every 5 --out <dir>
+```
+
+| Metric (mean) | Campaign (10 games) | L5 / laser showcase (5) | L8 / seeker showcase (5) | L10 / seeker showcase (5) |
+|---|---|---|---|---|
+| Survival (s) | 300.00 | 13.58 | 12.64 | 8.64 |
+| Wave reached | 10.00 | 1.00 | 1.00 | 1.00 |
+| Level reached | 2.60 | 5.00 | 8.00 | 10.00 |
+| Avoidable hits | 0.20 | 3.00 | 3.00 | 3.00 |
+| Minerals collected | 443.10 | 1.40 | 1.00 | 1.20 |
+| Power-ups collected | 22.90 | 0.00 | 0.00 | 0.00 |
+| Diver kills / game | 63.70 | — | — | 0.60 |
+| Scout kills / game | 134.30 | — | — | — |
+| Swarm kills / game | 67.90 | — | — | 0.80 |
+| Tank kills / game | 14.20 | — | 1.60 | 1.00 |
+| Phaser kills / game | — | 0.80 | — | — |
+
+**Reading the evidence.** The 10-game campaign is unchanged against the
+minefield slice's recorded after-baseline (survival 300 s, wave 10, level 2.60,
+avoidable hits 0.20, Diver kills 62.60 → 63.70, minerals 454.00 → 443.10,
+power-ups 23.80 → 22.90) — mines, seekers and lasers together are survivable and
+not trivial. The level-5 laser showcase reproduces the variety-pass after
+numbers exactly (13.58 s, avoidable hits 3.00, Phaser kills 0.80), and level 10
+reproduces 8.64 s / 3.00 hits. The level-8 seeker showcase survives 12.64 s with
+avoidable hits still 3.00 (the seeker slice's pre-variety-pass baseline was
+21.46 s; the drop tracks the variety pass's cadence snap above, not a new weapon
+defect). As before, the headless arena models enemy fire as generic aimed
+volleys and does not simulate mine/homing/beam geometry (the documented
+fidelity boundary), so weapon-specific fairness stays pinned by the
+unit/behavioural suites cited in each weapon section.
+
+**Beat-grid lattice.** Every enemy `fireInterval` on the runtime CSV, the
+registered weapon definitions and the entity default constants sits on the
+16th-note lattice (187.5 ms at 80 BPM), pinned by
+`src/data/enemyCadenceLattice.test.ts` (green in the verification full-suite
+run).
 
 ## Statistics schema
 
@@ -1412,14 +1757,17 @@ balance report.
   budgets measured under this model, and the budget verdicts that follow, are
   recorded on the parent item (AH-0MWCOWSVN003X81A) for re-rule.
 - **The matchup rule is in the measurement of record**
-  (AH-0MWL5376H001WJFZ). The authored hex `strengths`/`weaknesses` are now
+  (AH-0MWL5376H001WJFZ). The generated hex `strengths`/`weaknesses` are now
   **rules, not labels**: a weapon a boss is weak to lands **2 hit points per
   connected shot**, a weapon it is strong to lands **1 hit point per two
   connected shots** (resisted, never immune), neutral 1 — resolved once per
   hex (`resolveHexMatchup`) and applied at the single shared player-damage
   seam (`resolveHitCharge`), so every source shares it. The magnitudes are
   **not** scene constants and no per-hex override exists; tuning them is a
-  follow-up. Ring timing re-measured through `npm run ring-timing` (seeds
+  follow-up. Every authored matchup name is also limited to a weapon the
+  player can field at that hex's ring — the always-mounted `cannon` or a
+  purchasable weapon unlocked at or below the hex's ring (AH-0MXC4LAS70023RD3)
+  — so the intel never names a ring-gated weapon the player cannot buy yet. Ring timing re-measured through `npm run ring-timing` (seeds
   1–3, grind line, five-wave one-level deployment) **with the rule live**:
 
   | line | before (no matchup) | after (matchup live) | window | verdict |
@@ -1435,9 +1783,10 @@ balance report.
   rebalances (ring 1: AH-0MWFDQ9EY004NO4X; ring 2: AH-0MWFDQCFV007BZE5), which
   this measurement is attached to. No tuned constant changed here.
 
-  **Ring-1 opening retune (AH-0MWW28ET2002PNI8).** `hex-r1-1` dropped from
-  aggression 2 to 1, so two of the opening ring's six hexes are now easy
-  footholds. That is a data edit, not a budget ruling: ring 1 grind re-measures
+  **Ring-1 opening retune (AH-0MWW28ET2002PNI8, historical — superseded by the
+  seeded ring generator AH-0MWLE7628003D0V5).** In the then-authored table
+  `hex-r1-1` dropped from aggression 2 to 1, so two of the opening ring's six
+  hexes were easy footholds. That was a data edit, not a budget ruling: ring 1 grind re-measures
   at **22.57 min** (21.92–23.01, from 23.74) and ring 2 is unchanged at
   **51.68 min** (50.84–52.49), with both verdicts (`missed` / within tolerance)
   and every window, tolerance and `RING_TIMING_TARGETS` value untouched. Ring
@@ -1452,12 +1801,17 @@ balance report.
   **27.80 min** (26.45–29.03) for ring 1 grind and **60.33 min** (52.92–69.72)
   for ring 2 grind. The opportunistic-collection change then moved the
   competent bot's default decisions (AH-0MWXMI93200916Z7) and the pair
-  re-measured to **25.85 min** (23.95–27.33) and **55.61 min** (54.16–57.09).
-  Both rings now sit **within-tolerance** of their windows (ring 1 above its
-  24-minute tolerance floor; ring 2 4.4 min below its 60-minute floor, inside
-  its 12-minute tolerance); the windows, tolerances and per-hex budget are
-  untouched — see *Mineral supply: the modelled kill-drop economy* above and
-  `docs/dev/ring-timing-baseline.json`.
+  re-measured to **26.79 min** (26.33–27.41) and **57.90 min** (55.14–62.26)
+  after the F6 one-per-category hold-full guarantee landed (AH-0MXF0K6XG008WR7Z),
+  following the area weapons Quake and Depth Charge joining the drop pool (F3, AH-0MXF0K0ND0049VAG; F4, AH-0MXF0K194003R5CD).
+  The on-route diversion bonus then changed the competent bot's pickup routing
+  (AH-0MXLSW8A6009B3KE) and its 2026-12-23 review follow-up retuned the
+  bot's mineral eagerness, re-measuring the pair to **33.11 min**
+  (23.78–46.94) — **in-window** of its 30–90 window — and **60.21 min**
+  (51.82–74.50) — **in-window** of its 60–180 window. The windows, tolerances
+  and per-hex budget
+  are untouched — see *Mineral supply: the modelled kill-drop economy* above
+  and `docs/dev/ring-timing-baseline.json`.
 
   **Scope widened to every enemy in the hex (AH-0MXB0M3JA008X1X2).** The
   `maxHealth > 1` eligibility guard — the Q2 chaff exclusion this rule shipped
@@ -1467,10 +1821,12 @@ balance report.
   point), and the charge spends force-field hits exactly as hull hits (a
   resisted loadout needs twice the connected shots to strip a barrier). Ring
   timing re-measured through `npm run ring-timing` after the widening (seeds
-  1–3, the committed evidence set): ring 1 grind **25.85 min**
-  (23.95–27.33, `within-tolerance`) and ring 2 grind **55.61 min**
-  (54.16–57.09, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
-  reproducing byte-identically before and after. **Fidelity note:** the
+  1–3, the committed evidence set): ring 1 grind **26.79 min**
+  (26.33–27.41, `within-tolerance`) and ring 2 grind **57.90 min**
+  (55.14–62.26, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
+  reproducing byte-identically before and after (the figures were later
+  re-measured to 33.11/60.21 min by the on-route diversion bonus and its
+  review follow-up, AH-0MXLSW8A6009B3KE). **Fidelity note:** the
   headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
   to a hostile's `health` (barrier first) and models **no** hex matchup
   multiplier (`src/ai/eval/arena.ts`), so the harness cannot isolate this
@@ -1484,7 +1840,7 @@ balance report.
   eleven derived weapon rows to purchasable (AH-0MWWMIKCA0068VOT) moves the
   attract bot's **shopping** order, not a ring clear time: the harness's
   deployment loadout is `ringEntryOwnership` — the starter kit plus each ring's
-  **authored hex grants** — so a price row is not an input, and the six
+  **generated hex grants** — so a price row is not an input, and the six
   sourceless ids (`options`, `mortar`, `rear_guard`, `railgun`, `shard_swarm`,
   `heavy_slug`) never fly in the measurement. Regenerating
   `docs/dev/ring-timing-baseline.json` against the enlarged ladder reproduces
@@ -1492,7 +1848,7 @@ balance report.
   `within-tolerance`, ring 2 grind **60.33 min** `in-window`, rush 10.18 /
   22.08 min), so no window, tolerance or budget moved and no rebalancing item is
   opened. What the ladder does move is the pace at which the bot can afford the
-  tree: `docs/dev/one-level-income-baseline.json` carries all **21** buyable
+  tree: `docs/dev/one-level-income-baseline.json` carries all **26** buyable
   rings-1–2 rows (the former free starter `spread` joined them when it was
   priced like its siblings by AH-0MXBCFMZE008TDVZ), and the ring-1 sequence
   becomes `hardened_plating` (180) → `spread` / `dual` (both 200, catalogue
@@ -1851,7 +2207,7 @@ npm run ring-timing -- --json --out /tmp/ring-timing-new.json
 
 ## Weapon tuning CSV (AH-0MW0Q01VM004EPY7)
 
-The player-weapon catalogue is **data**. Every tunable value for the sixteen
+The player-weapon catalogue is **data**. Every tunable value for the eighteen
 weapons lives in committed files that are parsed once at module load
 (`src/utils/weapons.ts` → `parseWeaponCatalogue` in `src/core/csv.ts`), checked
 by runtime invariants (`src/utils/weaponCatalogue.ts`) and bundled into the
@@ -1867,9 +2223,10 @@ blast radius needs no TypeScript edit.
 | [`src/data/weapon-patterns.csv`](../src/data/weapon-patterns.csv) | long format, one row per pattern bullet | the heading-relative shot angles (`angleDeg`) and the perpendicular side offsets (`sideOffsetPx`) |
 | [`src/data/weapon-levels.json`](../src/data/weapon-levels.json) | `weaponId` → ordered rungs of `{ k, n, rotation }` | the **live fire cadence** — the Euclidean ladder documented in [Weapon Euclidean upgrade ladder](#weapon-euclidean-upgrade-ladder-ah-0mvya291j000ck64) |
 
-The sixteen catalogue ids, in catalogue order, are `cannon`, `spread`, `dual`,
+The eighteen catalogue ids, in catalogue order, are `cannon`, `spread`, `dual`,
 `rapid`, `wave_laser`, `ricochet`, `cluster`, `options`, `nova`, `mortar`,
-`arc`, `rear_guard`, `broadside`, `railgun`, `shard_swarm` and `heavy_slug`.
+`arc`, `quake`, `depth_charge`, `rear_guard`, `broadside`, `railgun`,
+`shard_swarm` and `heavy_slug`.
 Every file lists them in that order, and an `id` cell must be one of them.
 
 ### `weapons.csv` columns
@@ -1880,9 +2237,10 @@ cell must be non-blank on every row; "optional" means a blank cell is legal
 
 | Column | Meaning | Units and legal values |
 |---|---|---|
-| `id` | Weapon id — the row's key. | One of the sixteen ids listed above. Required. |
+| `id` | Weapon id — the row's key. | One of the eighteen ids listed above. Required. |
 | `name` | Display name (weapon HUD, help overlay, choice offer). | Free text; quote it if it contains a comma. Required. |
 | `description` | One-line player-facing effect description. | Free text; quote it if it contains a comma. Required. |
+| `category` | First-class weapon family used by the category-aware selection, rhythm and SFX features. | One of `rapid`, `long`, `area` or `exempt`. Required; an unknown or blank value is a diagnostic, never a default. |
 | `subdivisions` | Shots per beat on the 80 BPM grid (`2` = double time, `0.5` = half time). | Positive and an exact subdivision or multiple of the 750 ms beat period (`0.25`, `0.5`, `1`, `2`, `3`, `4`, …). Required. This is the **legacy nominal** cadence, not the live one. |
 | `bulletColor` | Bullet colour. | `0xrrggbb` (six hex digits, lower case in the committed file). Required. |
 | `bulletShape` | Bullet visual shape. | A `BulletShape` enum value (full list below). Required. |
@@ -1924,7 +2282,7 @@ that guard even though it parses.
 **`bulletShape` legal values.** `circle`, `disc`, `line`, `teardrop`, `missile`,
 `ring`, `shell`, `heavy-shell`, `shard`, `bolt`, `phaser-bolt`, `fleck`, `dart`,
 `boss-pellet`, `spiral-pellet`, `pulse-ring`, `tracer`, `warhead`, `diamond`,
-`spark`, `chevron`, `pellet`. `disc` is an alias of `circle` (the uniqueness
+`spark`, `chevron`, `pellet`, `mine`. `disc` is an alias of `circle` (the uniqueness
 invariant compares the *canonical* shape family, so the two cannot be used to
 smuggle in a duplicate).
 
@@ -1937,7 +2295,7 @@ One row per pattern bullet, grouped by weapon; `index` must be a contiguous
 
 | Column | Meaning | Units and legal values |
 |---|---|---|
-| `weaponId` | Weapon the row belongs to. | One of the sixteen catalogue ids. Required. |
+| `weaponId` | Weapon the row belongs to. | One of the eighteen catalogue ids. Required. |
 | `index` | Bullet position within the pattern. | Non-negative whole number, 0-based. Required. |
 | `angleDeg` | Angle relative to the ship's heading. | **Degrees**, negative = anticlockwise. Required; converted to radians on parse. |
 | `sideOffsetPx` | Perpendicular positional offset (e.g. Dual's two parallel bullets). | px, may be negative. Optional; a blank cell means centred. |
@@ -2078,7 +2436,7 @@ visible instead of silently ignored.
 
 | Surface | Cannot | Follow-up |
 |---|---|---|
-| `src/data/weapons.csv` | **Add a weapon.** A row whose `id` is not one of the sixteen is rejected; a new weapon needs the `WeaponId` union, an icon arm in `src/powerups/icons.ts`, an audio cue arm in `src/audio/effects.ts`, and a code fallback definition (which is exactly what **Save As** checks for). | Create a work item for the new weapon; the CSV can then tune it. |
+| `src/data/weapons.csv` | **Add a weapon.** A row whose `id` is not one of the eighteen is rejected; a new weapon needs the `WeaponId` union, an icon arm in `src/powerups/icons.ts`, an audio cue arm in `src/audio/effects.ts`, and a code fallback definition (which is exactly what **Save As** checks for). | Create a work item for the new weapon; the CSV can then tune it. |
 | `src/data/weapons.csv` | **Cannot change the fire cadence.** `subdivisions` is the legacy nominal value only. | Edit the rung in `src/data/weapon-levels.json`. |
 | `src/data/weapons.csv` | **Change the level ladder** (rungs, rotations, threshold curve). | Same file: `src/data/weapon-levels.json`; the `fireRate` curve lives in `WEAPON_UPGRADE_SPECS` (`src/utils/weaponLevels.ts`). |
 | `src/data/weapon-levels.json` | **Add a weapon.** A weapon with no entry (or a malformed one) falls back to its in-code ladder, and the catalogue still has no row for it. | The new-weapon path above. |
@@ -2134,10 +2492,10 @@ The suite is the tripwire, and each guard answers a different question:
 |---|---|
 | `src/data/weaponsCsvSeed.test.ts` | the committed files parse with zero diagnostics, deep-equal the resolved catalogue, keep every column documented in the `#` block, and are **byte-identical** to `npm run generate:weapon-csv-seed` |
 | `src/data/weaponCatalogueParity.test.ts` | the resolved catalogue is deep-equal to the frozen snapshot `src/data/weapon-catalogue-parity.json` |
-| `src/data/weaponLevelsParity.test.ts` | `resolveWeaponPattern(weaponId, level)` for all sixteen weapons at levels 0–10 equals `src/data/weapon-levels-parity.json` |
+| `src/data/weaponLevelsParity.test.ts` | `resolveWeaponPattern(weaponId, level)` for all eighteen weapons at levels 0–10 equals `src/data/weapon-levels-parity.json` |
 | `src/utils/weaponLevels.test.ts` | the machine-verified ladder ledger in this document, row for row against the resolved ladders |
 | `src/weaponDataRetuningDocs.test.ts` | this guide: every column, enum value and workflow claim above |
-| `src/utils/weaponsCatalogueLoad.test.ts` | the runtime roster covers all sixteen ids and the load report names what fell back |
+| `src/utils/weaponsCatalogueLoad.test.ts` | the runtime roster covers all eighteen ids and the load report names what fell back |
 
 The two parity fixtures are **frozen snapshots**, not comparisons against the
 current fallback: they are the safety net that makes a typo a failing test
@@ -2177,7 +2535,7 @@ pure resolver is `resolveWeaponPattern(weaponId, level)` in
 }
 ```
 
-- **Key:** `weaponId` — all sixteen shipped weapons must be present.
+- **Key:** `weaponId` — all eighteen shipped weapons must be present.
 - **Rung:** `{ k, n, rotation }`. `k` onsets are distributed as evenly as
   possible over a tile of `n` steps, phase-shifted by `rotation` whole steps;
   `1 <= k <= n` and `0 <= rotation < n` (all three are whole numbers).
@@ -2212,7 +2570,7 @@ in `src/utils/weaponLevels.ts`:
 module load) and the new rhythm is live — no TypeScript edit and no source
 rebuild. The machine-verifiable ledger below reflects the result on the next
 test run. `src/data/weapon-levels-parity.json` freezes
-`resolveWeaponPattern(weaponId, level)` for all sixteen weapons at levels 0–10
+`resolveWeaponPattern(weaponId, level)` for all eighteen weapons at levels 0–10
 and `src/data/weaponLevelsParity.test.ts` asserts it, so an accidental retune
 while editing data fails the suite: regenerate the fixture only as part of a
 deliberate balance change.
@@ -2332,13 +2690,29 @@ Consequences, all deliberate and test-pinned:
   cannon), but its old saturated rung `E(5,16)` scored 55.6 % of the pre-change
   cap once measured live, so the ladder now ends at `E(3,16)`.
 - **Sparse ladders lose rungs.** A 2.2× fire-rate asymptote can carry only
-  whole-`k` steps above a small base: `cluster`, `broadside`, `heavy_slug` and
-  `railgun` keep two rungs, `spread`/`options`/`wave_laser`/`shard_swarm` three.
-- **Three nominal divergences remain, all documented** — `cannon` (2 vs 2.25),
-  `rapid` (3 vs 3.25) and `railgun` (0.25 vs 0.5) — because their level-0
-  superposition rungs are inside the budget. They are registered in
+  whole-`k` steps above a small base: `cluster`/`broadside`/`heavy_slug` and
+  `railgun` keep two rungs, while `spread`/`options`/`shard_swarm` and the
+  retuned `wave_laser` (`E(4,16) → E(5,16) → E(6,16)`) keep three.
+- **Four nominal divergences remain, all documented** — `cannon` (2 vs 2.25),
+  `rapid` (3 vs 3.25), `wave_laser` (0.5 vs 1) and `railgun` (0.25 vs 0.5) —
+  because their level-0 rungs are inside the budget. They are registered in
   `DELIBERATE_CADENCE_DIVERGENCES`, so the dev boot diagnostic is silent for
   the committed data and still warns for any other drift.
+
+### Category register alignment (F5, AH-0MXF0K6AM006CZ2D)
+
+The three drawn categories speak distinct **rhythm and SFX registers**:
+`rapid` = high, `long` = mid, `area` = low. The only cadence retune needed to
+make the level-0 Euclidean densities strictly ordered was the `wave_laser`:
+its beam moved from `E(2,16)` (0.5 onsets/beat) to `E(4,16)` (1 onset/beat),
+climbing `E(4,16) → E(5,16) → E(6,16)`. That lifts the `long` family mean to
+0.50 onsets/beat above the `area` family's 0.45 while staying at 50 % of the
+wave laser's pre-change level-0 baseline and 50 % of its level-cap ceiling
+(see `DELIBERATE_CADENCE_DIVERGENCES`). The resolved means at level 0 are
+`rapid` 1.05, `long` 0.50, `area` 0.45 onsets/beat — pinned by
+`src/audio/weaponCategoryRegister.test.ts`, which also asserts every drawn
+weapon's manifest fire-cue `register` and runtime playback-rate trim
+(`high` ×1.25, `mid` ×1.00, `low` ×0.80, `WEAPON_REGISTER_PLAYBACK_RATES`).
 
 **Machine-verifiable ledger.** The table below is the complete resolved
 ladder — one row per rung, in level order. It is compared row-for-row against
@@ -2365,9 +2739,9 @@ mirrored here fails the suite (and vice versa).
 | `rapid` | 2 | 15 | 16 | 0 | 187.5 | 3.75 | 300 |
 | `rapid` | 3 | 16 | 16 | 0 | 187.5 | 4 | 320 |
 | `rapid` | 4 | 8 | 8 | 0 | 187.5 | 4 | 320 |
-| `wave_laser` | 0 | 2 | 16 | 0 | 187.5 | 0.5 | 40 |
-| `wave_laser` | 5 | 3 | 16 | 0 | 187.5 | 0.75 | 60 |
-| `wave_laser` | 15 | 4 | 16 | 0 | 187.5 | 1 | 80 |
+| `wave_laser` | 0 | 4 | 16 | 0 | 187.5 | 1 | 80 |
+| `wave_laser` | 2 | 5 | 16 | 0 | 187.5 | 1.25 | 100 |
+| `wave_laser` | 5 | 6 | 16 | 0 | 187.5 | 1.5 | 120 |
 | `ricochet` | 0 | 2 | 16 | 0 | 187.5 | 0.5 | 40 |
 | `ricochet` | 1 | 2 | 16 | 1 | 187.5 | 0.5 | 40 |
 | `ricochet` | 5 | 3 | 16 | 0 | 187.5 | 0.75 | 60 |
@@ -2388,6 +2762,10 @@ mirrored here fails the suite (and vice versa).
 | `arc` | 5 | 6 | 16 | 6 | 187.5 | 1.5 | 120 |
 | `arc` | 15 | 8 | 16 | 0 | 187.5 | 2 | 160 |
 | `arc` | 16 | 4 | 8 | 0 | 187.5 | 2 | 160 |
+| `quake` | 0 | 1 | 16 | 0 | 187.5 | 0.25 | 20 |
+| `quake` | 15 | 2 | 16 | 0 | 187.5 | 0.5 | 40 |
+| `depth_charge` | 0 | 1 | 16 | 0 | 187.5 | 0.25 | 20 |
+| `depth_charge` | 15 | 2 | 16 | 0 | 187.5 | 0.5 | 40 |
 | `rear_guard` | 0 | 4 | 16 | 0 | 187.5 | 1 | 80 |
 | `rear_guard` | 2 | 5 | 16 | 0 | 187.5 | 1.25 | 100 |
 | `rear_guard` | 5 | 6 | 16 | 0 | 187.5 | 1.5 | 120 |
@@ -2416,9 +2794,11 @@ Notes on individual ladders:
   omitted (the exponential curve approaches the density, never reaches it).
   After the level-0 retime that asymptote is also **absolute**: a weapon whose
   level-0 rung is `E(2,16)` can never climb past `k = 4` (1 onset/beat), which
-  is why `spread`/`options`/`wave_laser`/`shard_swarm` end at `E(4,16)`,
+  is why `spread`/`options`/`shard_swarm` end at `E(4,16)`,
   `dual`/`ricochet` at the same density via a rotation / `E(2,8)` morph, and
   `cluster`/`broadside`/`heavy_slug`/`railgun` stop at `E(2,16)`/`E(3,16)`.
+  `wave_laser` (level-0 base `E(4,16)`, asymptote `E(8,16)`) climbs to
+  `E(6,16)`, the densest rung inside its 50 % level-cap output ceiling.
 - `cannon` walks the documented shape morph
   `E(9,16) → E(10,16) → E(13,16) → E(16,16) → E(8,8)` (levels 0, 1, 4, 9 and
   10). The work item's example ledger starts at `E(8,16)`, but the canonical

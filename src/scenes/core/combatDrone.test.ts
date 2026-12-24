@@ -42,6 +42,7 @@ import {
   type UfoCueRecorder,
 } from '../../test/collectorDroneFixtures';
 import {
+  DEFAULT_DRONE_CAPACITY,
   DRONE_DESTRUCTION_BONUS_PER_LEVEL,
   destroyedDroneDropCount,
   hitDrone,
@@ -70,7 +71,7 @@ function levelZeroConfig(): {
   const stats = resolvePowerUpAtLevel('mystery_ufo', 0);
   return {
     lifetime: stats.mysteryUfoLifetime ?? 5,
-    capacity: stats.mysteryUfoCapacity ?? 10,
+    capacity: stats.mysteryUfoCapacity ?? DEFAULT_DRONE_CAPACITY,
     collectorRadius: stats.mysteryUfoRadius ?? 20,
   };
 }
@@ -140,8 +141,12 @@ describe('shared collector-drone pass', () => {
     expect(drone.x).toBe(100);
     expect(drone.y).toBe(100);
     expect(drone.lifetimeSeconds).toBe(5);
-    expect(drone.capacity).toBe(10);
+    expect(drone.capacity).toBe(5);
     expect(drone.collectorRadius).toBe(20);
+  });
+
+  it('falls back to a 5-mineral count capacity when stats are unavailable', () => {
+    expect(DEFAULT_DRONE_CAPACITY).toBe(5);
   });
 
   // ── Field feeding: seek → collect ────────────────────────────────
@@ -185,6 +190,39 @@ describe('shared collector-drone pass', () => {
     expect(inside.alive).toBe(false);
     expect(inside.visible).toBe(false);
     expect(outside.alive).toBe(true);
+  });
+
+  it('terminates on the collected count and credits each mineral its full value', async () => {
+    const scene = await boot();
+    let drones: MysteryUfoDrone[] = [];
+    const sink = makeSink();
+    const drone = makeDrone(scene, drones, sink, { capacity: 2 });
+    // Three minerals inside the collector radius: two are collected (count 2
+    // = capacity), the third stays alive on the field.
+    const first = makeMineral(scene, 110, 100);
+    const second = makeMineral(scene, 90, 100);
+    const leftover = makeMineral(scene, 100, 112);
+
+    drones = tickDrones(drones, {
+      dt: 0.01,
+      minerals: [first, second, leftover],
+      player: { x: 100, y: 100 },
+    });
+
+    expect(drone.heldCount).toBe(2);
+    expect(drone.heldMinerals).toBe(2);
+    expect(drone.droneState).toBe('return');
+    expect(leftover.alive).toBe(true);
+    expect(leftover.visible).toBe(true);
+
+    // Next tick arrives home and pays the two collected minerals.
+    drones = tickDrones(drones, {
+      dt: 0.01,
+      minerals: [leftover],
+      player: { x: 100, y: 100 },
+    });
+    expect(sink.calls).toEqual([2]);
+    expect(leftover.alive).toBe(true);
   });
 
   it('clears its target and holds station on an empty field', async () => {

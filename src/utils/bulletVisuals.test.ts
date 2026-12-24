@@ -214,6 +214,7 @@ describe('drawBulletShape — every supported primitive emits its expected draw 
     spark: { shape: 'spark' as BulletShape, color: 0xffff00, radius: 3 },
     chevron: { shape: 'chevron' as BulletShape, color: 0x00ffcc, radius: 3, length: 2 },
     pellet: { shape: 'pellet' as BulletShape, color: 0xff4444, radius: 3, rimColor: 0x00ff66 },
+    mine: { shape: 'mine' as BulletShape, color: 0xff5544, radius: 4, rimColor: 0xffe066, thickness: 1.4 },
   } as const;
 
   it('disc and circle render as a filled arc (not a bare rectangle)', async () => {
@@ -313,6 +314,18 @@ describe('drawBulletShape — every supported primitive emits its expected draw 
     expect(countOps(buf, Cmd.ARC)).toBeGreaterThanOrEqual(3);
     expect(countOps(buf, Cmd.FILL_PATH)).toBeGreaterThanOrEqual(2);
     expect(countOps(buf, Cmd.STROKE_PATH)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('mine renders a spiked hazard body with a warning core (AH-0MXCCKHYY004C4PR)', async () => {
+    const g = await makeGraphics();
+    drawBulletShape(g, specs.mine);
+    const buf = g.commandBuffer as number[];
+    // Outer hazard rim + filled body + warning core + inner ring, plus the
+    // radial spikes (stroked segments) — a distinct spiked silhouette, not a
+    // plain disc.
+    expect(countOps(buf, Cmd.ARC)).toBeGreaterThanOrEqual(3);
+    expect(countOps(buf, Cmd.FILL_PATH)).toBeGreaterThanOrEqual(2);
+    expect(countOps(buf, Cmd.STROKE_PATH)).toBeGreaterThanOrEqual(2);
   });
 
   it('the heavy-shell glow ring breathes slowly with the bullet age (time-driven alpha)', async () => {
@@ -936,6 +949,39 @@ describe('resolveEnemyBulletVisual', () => {
     expect(visual.tail).toBeGreaterThan(0);
     expect(visual.muzzle).toBeDefined();
     expect(visual.muzzle?.color).toBe(0x00ccff);
+    expect(shapeAnimates(visual.shape)).toBe(false);
+  });
+
+  it('minefield mines resolve a spiked mine identity with a warning rim + launch pop (AH-0MXCCKHYY004C4PR)', () => {
+    const visual = resolveEnemyBulletVisual('mine');
+    expect(canonicalShape(visual.shape)).toBe('mine');
+    expect(visual.color).toBe(0xff5544);
+    expect(visual.rimColor).toBe(0xffe066);
+    expect(visual.muzzle).toBeDefined();
+    expect(visual.muzzle?.color).toBe(0xff5544);
+    // The armed/unarmed pulse is driven by the weapon's mine-state redraw
+    // hook (behaviour.armed), not a static-texture animation.
+    expect(shapeAnimates(visual.shape)).toBe(false);
+  });
+
+  it('seeker missiles resolve a distinct finned-missile identity with a hot rim + launch pop (AH-0MXCCKIO3004O9HA)', () => {
+    const visual = resolveEnemyBulletVisual('seeker');
+    expect(canonicalShape(visual.shape)).toBe('missile');
+    expect(visual.color).toBe(0xffb347);
+    expect(visual.rimColor).toBe(0xff3b6b);
+    expect(visual.tail).toBeGreaterThan(0);
+    expect(visual.muzzle).toBeDefined();
+    expect(visual.muzzle?.color).toBe(0xffb347);
+    expect(shapeAnimates(visual.shape)).toBe(false);
+  });
+
+  it('enemy laser emitters resolve a distinct violet spark identity + launch pop (AH-0MXCCKJD8007AVNT)', () => {
+    const visual = resolveEnemyBulletVisual('laser');
+    expect(canonicalShape(visual.shape)).toBe('spark');
+    expect(visual.color).toBe(0x9b5cff);
+    expect(visual.rimColor).toBe(0xffffff);
+    expect(visual.muzzle).toBeDefined();
+    expect(visual.muzzle?.color).toBe(0x9b5cff);
     expect(shapeAnimates(visual.shape)).toBe(false);
   });
 

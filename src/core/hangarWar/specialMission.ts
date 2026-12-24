@@ -2,14 +2,14 @@
  * Special-mission reward resolution (AH-0MWF0CX0H004OJ2Y, post-MVP Hangar War
  * AH-0MVWZYIWX0008C55).
  *
- * A **special-mission hex** is authored ring data (`isSpecialMission` on
+ * A **special-mission hex** is generated ring content (`isSpecialMission` on
  * `./hexRing`'s {@link HexRingDefinition}) whose deployment is the ordinary
  * one-level capture (producer answer Q1 = a) and whose only special thing is
  * the **reward** it pays on capture (Q2 = a): a hull with extra hit points,
  * granted into `unlockedHulls` through the shipped `resolveHexGrant` path.
  *
- * The reward derivation lives here once, as a pure function of authored data
- * plus the hangar catalogue, because two surfaces must agree on it:
+ * The reward derivation lives here once, as a pure function of the ring
+ * definition plus the hangar catalogue, because two surfaces must agree on it:
  *
  * - the **capture path** (`./captureCycle`) reports the reward a victory paid,
  *   and
@@ -24,7 +24,7 @@
  * The special mission the ring presents **rotates between sorties** (producer
  * answer Q3 = b). {@link specialMissionOfferFor} is that seam: a pure
  * composition of the persisted payload (`seed` + the sortie counter the
- * between-sortie tick already advances) and the authored ring data into the
+ * between-sortie tick already advances) and the ring definitions into the
  * shared seeded resolver in `./rng` (`resolveSpecialOffer`). No scene draws
  * random numbers, nothing extra is persisted, and the same payload seed always
  * replays the same rotation — while the map and the capture read one answer.
@@ -38,20 +38,19 @@ import {
   type HangarEntry,
   type HullDefinition,
 } from '../../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
 import { findHangarEntry } from './hangarEconomy';
-import type { HexRingDefinition } from './hexRing';
+import { ringDefinitionsFor, type HexRingDefinition } from './hexRing';
 import { resolveSpecialOffer, type SpecialOfferHex } from './rng';
 import type { HangarWarPayload } from './types';
 
 /**
- * The special reward a special-mission hex pays, resolved from authored data.
+ * The special reward a special-mission hex pays, resolved from its definition.
  *
  * Every number a caller needs to render the offer is carried, so the intel
  * panel and the capture report never look up the catalogue themselves.
  */
 export interface SpecialMissionReward {
-  /** The authored special-mission hex this reward belongs to. */
+  /** The generated special-mission hex this reward belongs to. */
   readonly hexId: string;
   /** The boss that holds the hex (the mission's identity). */
   readonly boss: string;
@@ -73,13 +72,13 @@ export interface SpecialMissionReward {
 }
 
 /**
- * Whether an authored definition is a special-mission hex.
+ * Whether a ring definition is a special-mission hex.
  *
  * Total: a missing/invalid definition is an ordinary hex (`false`), matching
  * the field's backward-compatible default on {@link HexRingDefinition}.
  *
  * @param definition — a ring definition (or nothing).
- * @returns `true` only when the hex is authored as a special mission.
+ * @returns `true` only when the hex is defined as a special mission.
  */
 export function isSpecialMissionHex(
   definition: HexRingDefinition | null | undefined,
@@ -90,14 +89,14 @@ export function isSpecialMissionHex(
 /**
  * Resolves the reward a special-mission hex pays.
  *
- * Resolution is a straight read of authored data plus the catalogue: the
- * hex's `grants` id **is** the reward, so what the map publishes and what the
- * capture grants cannot drift. The ring validator already rejects a special
- * mission whose grant is not a hull catalogue entry
+ * Resolution is a straight read of the ring definition plus the catalogue: the
+ * hex's generated `grants` id **is** the reward, so what the map publishes and
+ * what the capture grants cannot drift. The ring validator already rejects a
+ * special mission whose grant is not a hull catalogue entry
  * (`validateRingDefinitions`), so the `null` paths here only fire for
- * hand-built/harness definitions — never for validated authored data.
+ * hand-built/harness definitions — never for validated ring definitions.
  *
- * @param definition — the authored ring definition (or nothing).
+ * @param definition — the ring definition (or nothing).
  * @param catalogue — the hangar tree to resolve against (defaults to shipped).
  * @returns the reward, or `null` for an ordinary hex or an unresolvable grant.
  */
@@ -131,14 +130,14 @@ export function specialMissionRewardFor(
 }
 
 /**
- * The ring hex the rotation reads: authored special-mission marker plus the
+ * The ring hex the rotation reads: generated special-mission marker plus the
  * persisted ownership the offer has to respect.
  *
- * Structural (it extends {@link SpecialOfferHex}), so the ring's authored data
+ * Structural (it extends {@link SpecialOfferHex}), so the ring's definitions
  * and its stored state compose into one view without a translation layer.
  */
 export interface SpecialMissionHexView extends SpecialOfferHex {
-  /** The authored definition the hex was composed from. */
+  /** The ring definition the hex was composed from. */
   readonly definition: HexRingDefinition;
 }
 
@@ -177,23 +176,35 @@ export function sortieIndexFor(payload: HangarWarPayload): number {
   return Math.max(0, Math.trunc(tick));
 }
 
+/** The payload's ring index, clamped to a positive integer like the map. */
+function ringIndexFor(payload: HangarWarPayload): number {
+  const index = payload.ring.ringIndex;
+  return typeof index === 'number' && Number.isFinite(index) && index >= 1
+    ? Math.trunc(index)
+    : 1;
+}
+
 /**
  * Composes the ring's hexes into the view the rotation resolves over.
  *
- * The authored definitions supply `isSpecialMission` (the kind of hex) and the
+ * The ring definitions supply `isSpecialMission` (the kind of hex) and the
  * persisted ring supplies `held` (an offer is never repeated once captured), so
- * the composed view is exactly "the ring as authored, as stored". Hexes without
- * an authored definition are skipped rather than invented.
+ * the composed view is exactly "the ring as generated, as stored". Hexes
+ * without a ring definition are skipped rather than invented.
  *
  * @param payload — the persisted war payload.
- * @param definitions — authored ring definitions (defaults to the shipped table).
+ * @param definitions — ring definitions (defaults to the seed-aware generated
+ *   ring for `payload.seed`, AH-0MWLE74ZV002QDS5).
  * @returns the ring's hexes in generated order.
  */
 export function specialMissionRingView(
   payload: HangarWarPayload,
-  definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS,
+  definitions: readonly HexRingDefinition[] = ringDefinitionsFor(
+    payload.seed,
+    ringIndexFor(payload),
+  ),
 ): SpecialMissionHexView[] {
-  // Driven by the stored ring, never by the authored table alone: a definition
+  // Driven by the stored ring, never by the ring definition table alone: a definition
   // the war does not carry cannot be deployed at, so it cannot be offered.
   const views: SpecialMissionHexView[] = [];
   for (const state of payload.ring.hexes) {
@@ -220,13 +231,17 @@ export function specialMissionRingView(
  * and no scene introduces randomness of its own.
  *
  * @param payload — the persisted war payload.
- * @param definitions — authored ring definitions (defaults to the shipped table).
+ * @param definitions — ring definitions (defaults to the seed-aware generated
+ *   ring for `payload.seed`, AH-0MWLE74ZV002QDS5).
  * @param catalogue — hangar tree the reward resolves against (defaults to shipped).
  * @returns the current offer, with its reward, or `null` when none is left.
  */
 export function specialMissionOfferFor(
   payload: HangarWarPayload,
-  definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS,
+  definitions: readonly HexRingDefinition[] = ringDefinitionsFor(
+    payload.seed,
+    ringIndexFor(payload),
+  ),
   catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
 ): SpecialMissionOffer | null {
   const sortie = sortieIndexFor(payload);

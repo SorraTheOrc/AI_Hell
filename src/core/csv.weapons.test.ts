@@ -43,9 +43,9 @@ import {
  * single-shot weapon at 2 shots/beat and a fast one at 3 shots/beat, so the
  * derived fire rates (375 ms / 250 ms) differ and are visibly derived.
  */
-const TWO_ROW_WEAPONS_CSV = `id,name,description,subdivisions,bulletColor,bulletShape,bulletSize,bulletLifetime,muzzleColor,muzzleRadius,muzzleDuration
-cannon,Cannon,One bullet straight ahead.,2,0x00ffff,circle,1,0.75,0x00ffff,7,0.12
-rapid,Rapid,High fire rate single shots.,3,0xffff00,spark,1,0.375,0xffff00,7,0.1
+const TWO_ROW_WEAPONS_CSV = `id,name,description,category,subdivisions,bulletColor,bulletShape,bulletSize,bulletLifetime,muzzleColor,muzzleRadius,muzzleDuration
+cannon,Cannon,One bullet straight ahead.,exempt,2,0x00ffff,circle,1,0.75,0x00ffff,7,0.12
+rapid,Rapid,High fire rate single shots.,rapid,3,0xffff00,spark,1,0.375,0xffff00,7,0.1
 `;
 
 /** One pattern row per bullet, in the long `weaponId,index,angleDeg,sideOffsetPx` format. */
@@ -60,6 +60,7 @@ const TWO_ROW_EXPECTED: Partial<Record<WeaponId, WeaponDefinition>> = {
     id: 'cannon',
     name: 'Cannon',
     description: 'One bullet straight ahead.',
+    category: 'exempt',
     offsets: [0],
     // 2 shots per beat on the default 80 BPM grid → 750 / 2.
     fireRateMs: beatSubdivisionMs(2),
@@ -73,6 +74,7 @@ const TWO_ROW_EXPECTED: Partial<Record<WeaponId, WeaponDefinition>> = {
     id: 'rapid',
     name: 'Rapid',
     description: 'High fire rate single shots.',
+    category: 'rapid',
     offsets: [0],
     fireRateMs: beatSubdivisionMs(3),
     bulletColor: 0xffff00,
@@ -88,6 +90,7 @@ const BASE_ROW: Record<string, string> = {
   id: 'cannon',
   name: 'Cannon',
   description: 'One bullet straight ahead.',
+  category: 'exempt',
   subdivisions: '2',
   bulletColor: '0x00ffff',
   bulletShape: 'circle',
@@ -149,11 +152,11 @@ describe.skipIf(!weaponCodecReady)('parseWeaponCatalogue', () => {
     const commentedWeapons = `# Weapon catalogue — codec contract fixture
 # colours are 0xRRGGBB, subdivisions are shots per beat
 
-id,name,description,subdivisions,bulletColor,bulletShape,bulletSize,bulletLifetime,muzzleColor,muzzleRadius,muzzleDuration
-cannon,Cannon,One bullet straight ahead.,2,0x00ffff,circle,1,0.75,0x00ffff,7,0.12
+id,name,description,category,subdivisions,bulletColor,bulletShape,bulletSize,bulletLifetime,muzzleColor,muzzleRadius,muzzleDuration
+cannon,Cannon,One bullet straight ahead.,exempt,2,0x00ffff,circle,1,0.75,0x00ffff,7,0.12
 
 # rapid is the fast one
-rapid,Rapid,High fire rate single shots.,3,0xffff00,spark,1,0.375,0xffff00,7,0.1
+rapid,Rapid,High fire rate single shots.,rapid,3,0xffff00,spark,1,0.375,0xffff00,7,0.1
 `;
     const commentedPatterns = `# one row per pattern bullet, angles in degrees
 weaponId,index,angleDeg,sideOffsetPx
@@ -222,6 +225,28 @@ rapid,0,0.000,
     expect(errors.join('\n')).toContain('triangle');
   });
 
+  it('parses the category column onto the definition (AH-0MXF0JVBR00755C7)', () => {
+    const { catalogue, errors } = parseOne({ category: 'long' });
+
+    expect(errors).toStrictEqual([]);
+    expect(catalogue.cannon?.category).toBe('long');
+  });
+
+  it('rejects an unknown category with a diagnostic naming the column and value', () => {
+    const { catalogue, errors } = parseOne({ category: 'splashy' });
+
+    expect(catalogue.cannon).toBeUndefined();
+    expect(errors.join('\n')).toContain('category');
+    expect(errors.join('\n')).toContain('splashy');
+  });
+
+  it('rejects a blank category with a diagnostic naming the column', () => {
+    const { catalogue, errors } = parseOne({ category: '' });
+
+    expect(catalogue.cannon).toBeUndefined();
+    expect(errors.join('\n')).toContain('category');
+  });
+
   it('rejects an invalid aoeTrigger with a diagnostic naming the column and value', () => {
     const { catalogue, errors } = parseOne({
       aoeTrigger: 'onExplode',
@@ -254,8 +279,8 @@ rapid,0,0.000,
   });
 
   it('rejects a row missing a required column', () => {
-    const csv = `id,name,description,subdivisions,bulletColor,bulletShape,bulletLifetime
-cannon,Cannon,No bullet size here.,2,0x00ffff,circle,0.75
+    const csv = `id,name,description,category,subdivisions,bulletColor,bulletShape,bulletLifetime
+cannon,Cannon,No bullet size here.,exempt,2,0x00ffff,circle,0.75
 `;
     const { catalogue, errors } = weaponCodec().parseWeaponCatalogue(
       csv,
@@ -284,11 +309,12 @@ cannon,Cannon,No bullet size here.,2,0x00ffff,circle,0.75
     expect(negative.errors.join('\n')).toContain('hitscanAimBias');
   });
 
-  it('rejects a row missing any of the eight required columns', () => {
+  it('rejects a row missing any of the nine required columns', () => {
     const required = [
       'id',
       'name',
       'description',
+      'category',
       'subdivisions',
       'bulletColor',
       'bulletShape',
@@ -312,9 +338,9 @@ cannon,Cannon,No bullet size here.,2,0x00ffff,circle,0.75
   });
 
   it('rejects duplicate id rows, keeping the first definition and reporting the duplicate', () => {
-    const csv = `id,name,description,subdivisions,bulletColor,bulletShape,bulletSize,bulletLifetime
-cannon,Cannon,First wins.,2,0x00ffff,circle,1,0.75
-cannon,Cannon duplicate,Loses.,2,0xff0000,diamond,1,0.75
+    const csv = `id,name,description,category,subdivisions,bulletColor,bulletShape,bulletSize,bulletLifetime
+cannon,Cannon,First wins.,exempt,2,0x00ffff,circle,1,0.75
+cannon,Cannon duplicate,Loses.,exempt,2,0xff0000,diamond,1,0.75
 `;
     const { catalogue, errors } = weaponCodec().parseWeaponCatalogue(
       csv,
@@ -409,8 +435,8 @@ cannon,Cannon duplicate,Loses.,2,0xff0000,diamond,1,0.75
   });
 
   it('reports an unknown column once and still parses the row (AC6)', () => {
-    const csv = `id,name,description,subdivisions,bulletColor,bulletShape,bulletSize,bulletLifetime,glow
-cannon,Cannon,One bullet straight ahead.,2,0x00ffff,circle,1,0.75,0.5
+    const csv = `id,name,description,category,subdivisions,bulletColor,bulletShape,bulletSize,bulletLifetime,glow
+cannon,Cannon,One bullet straight ahead.,exempt,2,0x00ffff,circle,1,0.75,0.5
 `;
     const { catalogue, errors } = weaponCodec().parseWeaponCatalogue(
       csv,
@@ -505,6 +531,7 @@ const FULL_RAW_ROW: Record<string, string> = {
   id: 'wave_laser',
   name: 'Wave Laser',
   description: 'Beam.',
+  category: 'long',
   subdivisions: '0.5',
   bulletColor: '0xff0000',
   bulletShape: 'line',
@@ -547,6 +574,7 @@ describe.skipIf(!weaponCodecReady)('coerceWeaponRow', () => {
       id: 'wave_laser',
       name: 'Wave Laser',
       description: 'Beam.',
+      category: 'long',
       subdivisions: 0.5,
       bulletColor: 0xff0000,
       bulletShape: 'line',
@@ -573,6 +601,7 @@ describe.skipIf(!weaponCodecReady)('coerceWeaponRow', () => {
       id: 'cannon',
       name: 'Cannon',
       description: 'One bullet straight ahead.',
+      category: 'exempt',
       subdivisions: 2,
       bulletColor: 0x00ffff,
       bulletShape: 'circle',

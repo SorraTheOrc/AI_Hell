@@ -68,7 +68,11 @@ import { createRingState } from '../../core/hangarWar/hexRing';
 import { createDefaultPayload } from '../../core/hangarWar/hangarWarStore';
 import { resolveHexCapture } from '../../core/hangarWar/captureCycle';
 import { bankedSalvageFromHangar, runSalvageFromRun } from '../../core/hangarWar/salvageBanking';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import {
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+  findGeneratedRingDefinition,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 
 /** Deep, detached copy of a payload (so mutation by the scene is detectable). */
 function clonePayload(payload: HangarWarPayload): HangarWarPayload {
@@ -144,7 +148,7 @@ describe('GymHangar', () => {
   });
 
   it('renders the same scrolling unlock tree the game does (AH-0MWWI3ONJ004QRR9)', async () => {
-    // A catalogue where every weapon is for sale holds the full 23-row tree
+    // A catalogue where every weapon is for sale holds the full 25-row tree
     // while the right-hand loadout stays at the owned weapons. The gym is
     // read-only, so this proves the shared renderer — not a gym copy — windows
     // and scrolls the grown tree.
@@ -170,7 +174,7 @@ describe('GymHangar', () => {
 
     const scene = await bootHangar({ payload, catalogue });
     const model = scene.getModel();
-    expect(model.unlockRows).toHaveLength(26);
+    expect(model.unlockRows).toHaveLength(28);
     // Read-only: the same rows, none actionable.
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
 
@@ -186,7 +190,7 @@ describe('GymHangar', () => {
     }
 
     // Scrolling the shared screen reaches the last row (pointer navigation).
-    // Two pages are needed at 26 rows (one page leaves the window short of the
+    // Two pages are needed at 28 rows (one page leaves the window short of the
     // end), and the second clamps to the model's maximum.
     const maxScroll = hangarUnlockMaxScroll(model);
     let scroll = 0;
@@ -207,7 +211,8 @@ describe('GymHangar', () => {
     // so the shared renderer windows it — and the gym, which owns no second
     // renderer, renders that identical window read-only (gym↔game parity).
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
     payload.hangar.unlockedWeapons = [
       'spread',
@@ -220,6 +225,8 @@ describe('GymHangar', () => {
       'nova',
       'mortar',
       'arc',
+      'quake',
+      'depth_charge',
       'rear_guard',
       'broadside',
       'railgun',
@@ -252,7 +259,7 @@ describe('GymHangar', () => {
     expect(model.weaponOptions).toHaveLength(1);
     expect(
       model.buildOptions.filter((option) => option.kind === 'weapon'),
-    ).toHaveLength(14);
+    ).toHaveLength(16);
     expect(hangarRightMaxScroll(model)).toBeGreaterThan(0);
     // Read-only: the same rows, none actionable.
     expect(scene.getRows().every((row) => !row.actionable)).toBe(true);
@@ -350,7 +357,8 @@ describe('GymHangar', () => {
     // `hex-r1-1` (`the-dawnbreaker`), which resists none of the owned weapons
     // and so would render no ▲/▼ marks at all.
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     const heldHex = payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!;
     heldHex.held = true;
     payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
@@ -359,50 +367,57 @@ describe('GymHangar', () => {
       'wave_laser',
       'ricochet',
       'cluster',
+      'rear_guard',
     ];
     payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
     payload.hangar.activeHull = 'hull-1';
-    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    payload.hangar.activeLoadout = {
+      startingWeapons: ['spread', 'rear_guard'],
+      modifiers: [],
+    };
     payload.hangar.bankedMinerals = 0;
     payload.hangar.bankedCores = 0;
 
     const scene = await bootHangar({ payload });
     const shipped = buildHangarScreenModel(payload);
+    const targetDefinition = findGeneratedRingDefinition('hex-r1-2')!;
 
     // One shared code path: the gym's model is the game's model, intel and all.
     expect(scene.getModel()).toEqual(shipped);
     expect(scene.getModel().bossIntel).toEqual({
       hexId: 'hex-r1-2',
-      boss: 'shroud-merchant',
-      strengths: ['spread'],
-      weaknesses: ['waveLaser'],
+      boss: targetDefinition.boss,
+      strengths: [...targetDefinition.strengths],
+      weaknesses: [...targetDefinition.weaknesses],
       known: true,
     });
 
-    // The authored intel renders through the shared renderer.
+    // The generated intel renders through the shared renderer.
     findTextStartingWith(scene, 'TARGET INTEL — hex-r1-2');
-    expect(findTextStartingWith(scene, 'BOSS: ').text).toBe('BOSS: shroud-merchant');
+    expect(findTextStartingWith(scene, 'BOSS: ').text).toBe(
+      `BOSS: ${targetDefinition.boss}`,
+    );
     expect(findTextStartingWith(scene, 'STRENGTHS: ').text).toBe(
-      'STRENGTHS: spread',
+      `STRENGTHS: ${targetDefinition.strengths.join(', ')}`,
     );
     expect(findTextStartingWith(scene, 'WEAKNESSES: ').text).toBe(
-      'WEAKNESSES: waveLaser',
+      `WEAKNESSES: ${targetDefinition.weaknesses.join(', ')}`,
     );
 
-    // `spread` is resisted by this boss, `wave_laser` counters it (via the
-    // `waveLaser` ring spelling) — the marks are on the rendered rows.
-    const weak = scene.getRows().find((row) => row.key === 'buy:spread')!;
-    expect(weak, 'spread unlock row').toBeDefined();
+    // `rear_guard` is resisted by this boss, `ricochet` counters it — the
+    // marks are on the rendered rows.
+    const weak = scene.getRows().find((row) => row.key === 'buy:rear_guard')!;
+    expect(weak, 'rear_guard unlock row').toBeDefined();
     expect(weak.matchup).toBe('weak');
     expect(weak.label).toContain(HANGAR_WEAK_MARKER);
 
-    const strong = scene.getRows().find((row) => row.key === 'buy:wave_laser')!;
-    expect(strong, 'wave_laser unlock row').toBeDefined();
+    const strong = scene.getRows().find((row) => row.key === 'buy:ricochet')!;
+    expect(strong, 'ricochet unlock row').toBeDefined();
     expect(strong.matchup).toBe('strong');
     expect(strong.label).toContain(HANGAR_STRONG_MARKER);
 
     // The loadout selector carries the same verdicts.
-    const loadout = scene.getRows().find((row) => row.key === 'weapon:spread')!;
+    const loadout = scene.getRows().find((row) => row.key === 'weapon:rear_guard')!;
     expect(loadout.matchup).toBe('weak');
     expect(loadout.label).toContain(HANGAR_WEAK_MARKER);
 
@@ -419,20 +434,23 @@ describe('GymHangar', () => {
     // the owned `spread` upgrade affordable while the unowned `wave_laser`
     // (`NEED 120 min / 1 cores`) is not, so one payload covers both directions.
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
-    // Holding `hex-r1-1` makes `hex-r1-2` (`shroud-merchant`) the default
-    // target: it resists `spread` and is weak to `wave_laser`.
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
+    // Holding `hex-r1-1` makes `hex-r1-2` the default target: it resists
+    // `rear_guard` and is weak to `ricochet`.
     payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.held = true;
     payload.hangar.unlockedHulls = ['hull-1'];
-    payload.hangar.unlockedWeapons = ['spread'];
+    payload.hangar.unlockedWeapons = ['rear_guard', 'spread'];
     payload.hangar.ownedModifiers = [];
     payload.hangar.activeHull = 'hull-1';
-    payload.hangar.activeLoadout = { startingWeapons: ['spread'], modifiers: [] };
+    payload.hangar.activeLoadout = { startingWeapons: ['rear_guard'], modifiers: [] };
     payload.hangar.bankedMinerals = 150;
     payload.hangar.bankedCores = 0;
 
     const shipped = buildHangarScreenModel(payload);
-    expect(shipped.bossIntel.boss).toBe('shroud-merchant');
+    expect(shipped.bossIntel.boss).toBe(
+      findGeneratedRingDefinition('hex-r1-2')!.boss,
+    );
 
     // Boot the game's own `HangarScene` and this gym against the same payload,
     // so the model, the game render and the gym render can be compared row by
@@ -450,7 +468,7 @@ describe('GymHangar', () => {
     // data can keep the game's highlight on those rows.
     expect(gym.getRows().every((row) => !row.actionable)).toBe(true);
 
-    const keys = ['buy:spread', 'buy:wave_laser', 'weapon:spread'];
+    const keys = ['buy:rear_guard', 'buy:ricochet', 'weapon:rear_guard'];
     const highlighted = new Map<string, boolean>([
       ...shipped.unlockRows.map(
         (row) => [row.key, row.matchupHighlighted] as const,
@@ -459,9 +477,9 @@ describe('GymHangar', () => {
         (option) => [option.key, option.matchupHighlighted] as const,
       ),
     ]);
-    expect(highlighted.get('buy:spread')).toBe(true);
-    expect(highlighted.get('buy:wave_laser')).toBe(false);
-    expect(highlighted.get('weapon:spread')).toBe(true);
+    expect(highlighted.get('buy:rear_guard')).toBe(true);
+    expect(highlighted.get('buy:ricochet')).toBe(false);
+    expect(highlighted.get('weapon:rear_guard')).toBe(true);
 
     // The shared FocusManager repaints every *actionable* row in the game with
     // its focus/unfocus colour (a pre-existing keyboard affordance), so a
@@ -485,16 +503,16 @@ describe('GymHangar', () => {
       }
     }
 
-    const gameSpread = game.getRows().find((row) => row.key === 'buy:spread')!;
-    expect(gameSpread.matchupHighlighted).toBe(true);
-    expect(gameSpread.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
-    const gymSpread = gym.getRows().find((row) => row.key === 'buy:spread')!;
-    expect(gymSpread.text.style.color).toBe(HANGAR_WEAK_COLOR);
-    expect(gymSpread.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
+    const gameWeak = game.getRows().find((row) => row.key === 'buy:rear_guard')!;
+    expect(gameWeak.matchupHighlighted).toBe(true);
+    expect(gameWeak.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
+    const gymWeak = gym.getRows().find((row) => row.key === 'buy:rear_guard')!;
+    expect(gymWeak.text.style.color).toBe(HANGAR_WEAK_COLOR);
+    expect(gymWeak.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
 
     const gameUnaffordable = game
       .getRows()
-      .find((row) => row.key === 'buy:wave_laser')!;
+      .find((row) => row.key === 'buy:ricochet')!;
     expect(gameUnaffordable.matchupHighlighted).toBe(false);
     // Ordinary disabled styling: no strong/weak colour, no tint, marker kept.
     expect(gameUnaffordable.text.style.color).toBe('#555555');
@@ -505,13 +523,13 @@ describe('GymHangar', () => {
     // the gym can toggle nothing: the tint is never focus-repainted, and the
     // gym draws the renderer's own strong/weak colour.
     for (const scene of [game, gym]) {
-      const loadout = scene.getRows().find((row) => row.key === 'weapon:spread')!;
+      const loadout = scene.getRows().find((row) => row.key === 'weapon:rear_guard')!;
       expect(loadout.matchupHighlighted).toBe(true);
       expect(loadout.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
     }
     const gymLoadout = gym
       .getRows()
-      .find((row) => row.key === 'weapon:spread')!;
+      .find((row) => row.key === 'weapon:rear_guard')!;
     expect(gymLoadout.text.style.color).toBe(HANGAR_WEAK_COLOR);
   });
 
@@ -522,7 +540,8 @@ describe('GymHangar', () => {
     // gym's detail seam to the game's own model row by row: the gym adds no
     // scene-local weapon copy and can activate nothing.
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     payload.ring.hexes.find((hex) => hex.id === 'hex-r1-1')!.held = true;
     payload.hangar.unlockedHulls = ['hull-1'];
     payload.hangar.unlockedWeapons = ['spread'];
@@ -753,7 +772,8 @@ describe('GymHangar — the special-mission reward (AH-0MWF0CXR4004C9CN)', () =>
   function capturedSpecialMissionPayload(): HangarWarPayload {
     const payload: HangarWarPayload = {
       ...VALID_HANGAR_WAR_PAYLOAD,
-      ring: createRingState(2, HEX_RING_DEFINITIONS),
+      seed: GENERATED_RINGS_SEED,
+      ring: createRingState(2, GENERATED_RING_DEFINITIONS),
     };
     const result = resolveHexCapture(payload, {
       hexId: 'hex-r2-3',
@@ -764,7 +784,7 @@ describe('GymHangar — the special-mission reward (AH-0MWF0CXR4004C9CN)', () =>
         minerals: 0,
         cores: 0,
       }),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
       banked: bankedSalvageFromHangar(payload.hangar),
     });
     expect(result.ok).toBe(true);
@@ -820,27 +840,24 @@ describe('GymHangar — the special-mission reward (AH-0MWF0CXR4004C9CN)', () =>
   });
 
   it('shows the granted Vanguard Hull as an owned unlock (AH-0MWJ51KUS005WQK6)', async () => {
-    // The ring-1 special sits on a fortress, so the shipped capture cycle
-    // needs its two passes; the hull lands in the owned set on the second.
+    // Ring 1's generated special mission grants the grant-only `hull-4`.
     const ringOne: HangarWarPayload = {
       ...VALID_HANGAR_WAR_PAYLOAD,
-      ring: createRingState(1, HEX_RING_DEFINITIONS),
+      seed: GENERATED_RINGS_SEED,
+      ring: createRingState(1, GENERATED_RING_DEFINITIONS),
     };
-    const capture = (payload: HangarWarPayload) =>
-      resolveHexCapture(payload, {
-        hexId: 'hex-r1-5',
-        defenderHullId: 'hull-1',
-        salvage: runSalvageFromRun({
-          runId: 'gym-hangar-r1',
-          checkpointId: 'boss-victory',
-          minerals: 0,
-          cores: 0,
-        }),
-        definitions: HEX_RING_DEFINITIONS,
-        banked: bankedSalvageFromHangar(payload.hangar),
-      });
-    const firstPass = capture(ringOne);
-    const secured = capture(firstPass.payload);
+    const secured = resolveHexCapture(ringOne, {
+      hexId: 'hex-r1-5',
+      defenderHullId: 'hull-1',
+      salvage: runSalvageFromRun({
+        runId: 'gym-hangar-r1',
+        checkpointId: 'boss-victory',
+        minerals: 0,
+        cores: 0,
+      }),
+      definitions: GENERATED_RING_DEFINITIONS,
+      banked: bankedSalvageFromHangar(ringOne.hangar),
+    });
     expect(secured.ok).toBe(true);
     expect(secured.payload.hangar.unlockedHulls).toContain('hull-4');
 
@@ -935,7 +952,8 @@ describe('GymHangar — apply suggested buildout row is rendered read-only (AH-0
   /** The authored ring 1 with every catalogue kind owned and `spread` picked. */
   function authoredPayload(): HangarWarPayload {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
     payload.hangar.unlockedWeapons = [
       'spread',

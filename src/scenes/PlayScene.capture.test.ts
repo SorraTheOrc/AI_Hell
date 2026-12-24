@@ -20,7 +20,9 @@ import {
   saveHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import { grantPermanentPowerUp, grantPermanentWeapon } from '../powerups/choiceReward';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import { GameOverScene } from './GameOverScene';
@@ -34,8 +36,8 @@ import {
 /** A fresh war with ring 1 materialised from the authored data. */
 function ringPayload(): HangarWarPayload {
   const payload: HangarWarPayload = {
-    ...createDefaultPayload(4242),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
   // This suite exercises the run-victory snapshot wiring from a **bare**
   // deployment: clear the fresh war's auto-equipped drawn starter so the run

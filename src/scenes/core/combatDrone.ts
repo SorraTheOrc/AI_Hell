@@ -83,8 +83,8 @@ import { recordDroneVfxSpawn } from '../../vfx/droneVfxCounts';
 /** Default sortie lifetime (s) when the resolved stats are unavailable. */
 export const DEFAULT_DRONE_LIFETIME_SECONDS = 5;
 
-/** Default hold capacity (minerals) when the resolved stats are unavailable. */
-export const DEFAULT_DRONE_CAPACITY = 10;
+/** Default hold capacity (mineral count) when the resolved stats are unavailable. */
+export const DEFAULT_DRONE_CAPACITY = 5;
 
 /** Default vacuum radius (px) when the resolved stats are unavailable. */
 export const DEFAULT_DRONE_COLLECTOR_RADIUS = 20;

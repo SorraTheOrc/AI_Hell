@@ -714,8 +714,9 @@ export const MINERAL_COLOR = 0xccaa33;
  * While the Salvage bounty window is active (AH-0MVH80ZJ7009W18Z) the shared
  * kill seam scatters extra minerals at a destroyed ship's wreck; those bonus
  * drops render this orange so the player can see the bounty paying out, while
- * every ordinary mineral stays gold (`MINERAL_COLOR`). Still worth exactly one
- * mineral — this is a purely cosmetic fill colour at spawn.
+ * every ordinary mineral stays gold (`MINERAL_COLOR`). The orange dots also pay
+ * {@link MINERAL_SALVAGE_VALUE} minerals each (AH-0MXC4TYA00085A56), so the
+ * colour marks both the bounty and its bonus payout.
  *
  * Picked outside the existing palettes that could read as hostile or pickup:
  * enemy bullets are red `0xff4444` / orange `0xffaa00` / deep-orange
@@ -725,6 +726,20 @@ export const MINERAL_COLOR = 0xccaa33;
  * reads as a distinct "carrot" orange on the black starfield.
  */
 export const MINERAL_SALVAGE_COLOR = 0xff7a2e;
+
+/**
+ * Minerals one Salvage bounty dot is worth when collected or absorbed
+ * (AH-0MXC4TYA00085A56).
+ *
+ * Orange Salvage dots (AH-0MVJ72I8O0009T09) each pay
+ * {@link MINERAL_SALVAGE_VALUE} (3) minerals — three times the ordinary gold
+ * dot (`mineralCollectAmount`, 1) — so the Salvage upgrade reads as a
+ * meaningfully rewarding payout. This supersedes the original cosmetic-only
+ * decision of AH-0MVJ72I8O0009T09, which preserved value 1. Fixed named
+ * constant beside the colour (no `rules.ts` tunable, no persisted-rules
+ * migration).
+ */
+export const MINERAL_SALVAGE_VALUE = 3;
 
 /**
  * Red mineral **deposit** body colour (hex, AH-0MVJ79739008396I).

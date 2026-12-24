@@ -32,6 +32,11 @@ import {
 } from './configTypes';
 import { DEFAULT_ENEMY_CONFIGS } from './configDefaults';
 import {
+  ENEMY_WEAPON_IDS,
+  defaultWeaponIdForShotPattern,
+  isValidEnemyWeaponId,
+} from './enemyWeaponIds';
+import {
   validateEliteArchetype,
   type EliteBehaviour,
 } from './eliteVocabulary';
@@ -42,6 +47,7 @@ import type {
   BulletShape,
   ImpactFxSpec,
   MuzzleFlashSpec,
+  WeaponCategory,
   WeaponDefinition,
   WeaponId,
 } from '../utils/weapons';
@@ -129,6 +135,11 @@ export const ENEMY_COLUMN_ORDER: (keyof EnemyConfig)[] = [
   // behaviour plus a bonus hit-point pool. Appended after `wrapAware` so the
   // leading columns stay byte-compatible; a blank/absent cell is neutral.
   'eliteBehaviour', 'eliteBonusHp',
+  // Enemy weapon id (AH-0MXCCKGLV000DE22): the registered weapon behaviour a
+  // designer assigns to this archetype. Appended last so existing CSV files
+  // remain byte-compatible on the leading columns; a blank/absent cell
+  // defaults from `shotPattern` (`aimed` for unknown patterns).
+  'weaponId',
 ];
 
 /** Documented default hit points for an enemy when the column is absent/invalid. */
@@ -463,6 +474,20 @@ export function validateEnemyConfig(
     errors.push(`Invalid shotPattern: "${row.shotPattern}". Valid values: ${VALID_SHOT_PATTERNS.join(', ')}`);
   }
 
+  // Validate the enemy weapon id (AH-0MXCCKGLV000DE22): an absent/blank cell
+  // is neutral (the codec defaults it from `shotPattern`); a present cell must
+  // name a registered weapon id.
+  const weaponId = row.weaponId;
+  if (
+    weaponId != null &&
+    weaponId.trim() !== '' &&
+    !isValidEnemyWeaponId(weaponId.trim())
+  ) {
+    errors.push(
+      `Invalid weaponId: "${weaponId}". Valid values: ${ENEMY_WEAPON_IDS.join(', ')}`,
+    );
+  }
+
   // Validate the behavioural classification enums (AH-0MV29NWI1007NKN7).
   // Both columns are optional for backward compatibility; when present they
   // must carry a recognised value.
@@ -683,6 +708,15 @@ export function coerceEnemyConfig(
   merged.bulletSize = coerceNumber(row.bulletSize, merged.bulletSize);
   merged.formationKind = coerceEnum(row.formationKind, VALID_FORMATION_KINDS, merged.formationKind);
   merged.shotPattern = coerceEnum(row.shotPattern, VALID_SHOT_PATTERNS, merged.shotPattern);
+  // Enemy weapon id (AH-0MXCCKGLV000DE22): an explicit non-blank cell is
+  // preserved verbatim (so validation can report an unknown id loudly); an
+  // absent/blank cell defaults from the effective `shotPattern` (unknown
+  // pattern → `aimed`).
+  const rawWeaponId = (row.weaponId ?? '').trim();
+  merged.weaponId =
+    rawWeaponId !== ''
+      ? rawWeaponId
+      : defaultWeaponIdForShotPattern(merged.shotPattern);
   // Behavioural classification (AH-0MV29NWI1007NKN7). Both columns are
   // optional for backward compatibility: an absent/invalid `movementClass`
   // falls back to `formation`, and an absent/invalid `attackClass` is
@@ -1130,6 +1164,8 @@ const WEAPON_ID_EXHAUSTIVE: Record<WeaponId, true> = {
   nova: true,
   mortar: true,
   arc: true,
+  quake: true,
+  depth_charge: true,
   rear_guard: true,
   broadside: true,
   railgun: true,
@@ -1155,7 +1191,7 @@ export const VALID_BULLET_SHAPES: BulletShape[] = [
   'circle', 'disc', 'line', 'teardrop', 'missile', 'ring', 'shell',
   'heavy-shell', 'shard', 'bolt', 'phaser-bolt', 'fleck', 'dart',
   'boss-pellet', 'spiral-pellet', 'pulse-ring', 'tracer', 'warhead',
-  'diamond', 'spark', 'chevron', 'pellet',
+  'diamond', 'spark', 'chevron', 'pellet', 'mine',
 ];
 
 /**
@@ -1166,6 +1202,17 @@ export const VALID_BULLET_SHAPES: BulletShape[] = [
  */
 export const VALID_AOE_TRIGGERS: AoETrigger[] = [
   'onFire', 'onRandom', 'screenPulse',
+];
+
+/**
+ * Every weapon category the catalogue understands (mirrors `WeaponCategory`,
+ * F1 AH-0MXF0JVBR00755C7). The `category` column is **required**: a missing
+ * or unknown value is a diagnostic, never a silent default — an unclassified
+ * weapon would be invisible to every feature that reasons about the
+ * rapid / long / area families.
+ */
+export const VALID_WEAPON_CATEGORIES: WeaponCategory[] = [
+  'rapid', 'long', 'area', 'exempt',
 ];
 
 /**
@@ -1182,6 +1229,7 @@ export interface WeaponRow {
   id: string;
   name: string;
   description: string;
+  category: WeaponCategory;
   subdivisions: number;
   bulletColor: number;
   bulletShape: BulletShape;
@@ -1225,6 +1273,7 @@ export const WEAPON_COLUMN_ORDER: readonly (keyof WeaponRow)[] = [
   'id',
   'name',
   'description',
+  'category',
   'subdivisions',
   'bulletColor',
   'bulletShape',
@@ -1269,6 +1318,7 @@ const REQUIRED_WEAPON_COLUMNS: readonly (keyof WeaponRow)[] = [
   'id',
   'name',
   'description',
+  'category',
   'subdivisions',
   'bulletColor',
   'bulletShape',
@@ -1493,6 +1543,13 @@ export function coerceWeaponRow(row: Record<string, string>): WeaponRow {
     id: (row.id ?? '').trim(),
     name: (row.name ?? '').trim(),
     description: (row.description ?? '').trim(),
+    // `category` is validated before coercion, so a well-formed row always
+    // carries a valid value; the fallback only guards a direct coercion call.
+    category: coerceEnum(
+      row.category?.trim(),
+      VALID_WEAPON_CATEGORIES,
+      'exempt',
+    ),
     subdivisions: coerceNumber(row.subdivisions, 0),
     bulletColor: coerceHexColour(row.bulletColor, 0x000000),
     bulletShape: coerceEnum(
@@ -1569,6 +1626,21 @@ export function validateWeaponRow(row: Record<string, string>): ValidationResult
     report(
       'aoeTrigger',
       `Invalid aoeTrigger: "${row.aoeTrigger}" — must be one of ${VALID_AOE_TRIGGERS.join(', ')}`,
+    );
+  }
+
+  // An unknown category is rejected here (the blank case is the required
+  // column check above): a silent default would let an unclassified weapon
+  // masquerade as `exempt`.
+  const category = row.category?.trim();
+  if (
+    category !== undefined &&
+    category !== '' &&
+    !VALID_WEAPON_CATEGORIES.includes(category as WeaponCategory)
+  ) {
+    report(
+      'category',
+      `Invalid category: "${row.category}" — must be one of ${VALID_WEAPON_CATEGORIES.join(', ')}`,
     );
   }
 
@@ -1805,6 +1877,7 @@ function buildWeaponDefinition(
     id: row.id as WeaponId,
     name: row.name,
     description: row.description,
+    category: row.category,
     offsets: pattern.offsets,
     // Derived, never authored: the on-beat-grid invariant holds by
     // construction (AH-0MUAYB8EH005RJ8B).
@@ -1963,6 +2036,7 @@ const WEAPON_CELL_WRITERS: Record<
   id: (definition) => definition.id,
   name: (definition) => definition.name,
   description: (definition) => definition.description,
+  category: (definition) => definition.category,
   // The CSV stores subdivisions; the runtime fire rate is derived from them,
   // so the serialiser inverts the derivation on the same beat grid.
   subdivisions: (definition, bpm) =>
@@ -2007,9 +2081,10 @@ const WEAPON_CSV_COMMENT_BLOCK: readonly string[] = [
   '# live in weapon-patterns.csv. Fire rate is derived from `subdivisions`, never stored.',
   '#',
   '# Columns:',
-  '#   id                    — Weapon id (one of the 16 catalogue ids). Required.',
+  '#   id                    — Weapon id (one of the 18 catalogue ids). Required.',
   '#   name                  — Display name. Required.',
   '#   description           — One-line player-facing effect description. Required.',
+  '#   category              — Weapon family: rapid | long | area | exempt. Required.',
   '#   subdivisions          — Shots per beat on the 80 BPM grid (e.g. 2 = double time). Required.',
   '#   bulletColor           — Bullet colour as 0xRRGGBB. Required.',
   '#   bulletShape           — Bullet visual shape (see BulletShape in src/utils/weapons.ts). Required.',

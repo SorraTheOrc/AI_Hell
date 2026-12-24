@@ -631,6 +631,79 @@ describe('buildBotSnapshot — live aim physics (AH-0MWR04ZDU0005O8J AC2)', () =
   });
 });
 
+// ── Per-weapon reach through the snapshot seam (AH-0MXLUFQ5C005ZID4) ──
+
+describe('buildBotSnapshot — per-weapon reach seam', () => {
+  const playerBase = {
+    x: 0,
+    y: 0,
+    getMovementState: () => ({ x: 0, y: 0, vx: 0, vy: 0 }),
+  };
+
+  it('carries every active weapon reach alongside the scalar weaponRange', () => {
+    const scene = makeScene({
+      getPlayer: () => ({
+        ...playerBase,
+        getEffectiveWeaponRange: () => 400,
+        getWeaponReaches: () => [400, 80],
+      }),
+    });
+
+    const player = buildBotSnapshot(scene).player;
+    expect(player?.weaponRange).toBe(400);
+    expect(player?.weaponReaches).toEqual([400, 80]);
+  });
+
+  it('omits weaponReaches when the source does not expose the getter', () => {
+    const scene = makeScene({
+      getPlayer: () => ({
+        ...playerBase,
+        getEffectiveWeaponRange: () => 400,
+      }),
+    });
+
+    const player = buildBotSnapshot(scene).player;
+    expect(player).toEqual({
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      weaponRange: 400,
+    });
+    expect(player?.weaponReaches).toBeUndefined();
+  });
+
+  it('carries an empty weaponReaches array for an empty loadout', () => {
+    const scene = makeScene({
+      getPlayer: () => ({
+        ...playerBase,
+        getEffectiveWeaponRange: () => 0,
+        getWeaponReaches: () => [],
+      }),
+    });
+
+    const player = buildBotSnapshot(scene).player;
+    expect(player?.weaponReaches).toEqual([]);
+    expect(player?.weaponRange).toBe(0);
+  });
+
+  it('drops non-finite entries and deep-freezes a copy of the array', () => {
+    const sourceReaches = [400, Number.NaN, 80, Number.POSITIVE_INFINITY];
+    const scene = makeScene({
+      getPlayer: () => ({
+        ...playerBase,
+        getWeaponReaches: () => sourceReaches,
+      }),
+    });
+
+    const snapshot = buildBotSnapshot(scene);
+    expect(snapshot.player?.weaponReaches).toEqual([400, 80]);
+    expect(snapshot.player?.weaponReaches).not.toBe(sourceReaches);
+    expect(Object.isFrozen(snapshot.player?.weaponReaches)).toBe(true);
+    expect(sourceReaches).toHaveLength(4);
+  });
+});
+
 // ── Thruster-config test harness (AH-0MV85WFHQ0016FTA) ─────────────
 
 describe('thruster-config test harness (AH-0MV85WFHQ0016FTA)', () => {

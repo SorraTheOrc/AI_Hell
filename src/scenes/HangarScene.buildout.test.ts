@@ -27,7 +27,10 @@ import type {
   HangarWarPayload,
   HangarWarStorage,
 } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import {
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import { POWER_UP_SLOT_CAP } from '../core/constants';
 import { HANGAR_SCENE_KEY, HangarScene } from './HangarScene';
 import { BUILDOUT_ROW_KEY } from './hangarWar/hangarScreen';
@@ -71,7 +74,7 @@ function memoryStorage(initial?: HangarWarPayload): CountingStorage {
  */
 function ownedPayload(startingWeapons: readonly string[]): HangarWarPayload {
   const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
   payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
   payload.hangar.unlockedWeapons = [
     'spread',
@@ -81,6 +84,7 @@ function ownedPayload(startingWeapons: readonly string[]): HangarWarPayload {
   ];
   payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
   payload.hangar.activeHull = 'hull-1';
+  payload.seed = GENERATED_RINGS_SEED;
   payload.hangar.activeLoadout = {
     startingWeapons: [...startingWeapons],
     modifiers: [],
@@ -144,11 +148,9 @@ describe('HangarScene auto-fit on open and apply-suggested-buildout (AH-0MWOWEPO
     const initial = ownedPayload([]);
     initial.hangar.activeLoadout.modifiers = ['hardened_plating'];
     const storage = memoryStorage(initial);
-    // Explicit target: `hex-r1-2` (shroud-merchant) resists `spread` and is
-    // countered by `wave_laser`, so the fit assertions stay about the matchup
-    // rule. The ring's default target is `hex-r1-1` since
-    // AH-0MWW28ET2002PNI8, whose boss does not resist a starter weapon.
-    const scene = await bootHangar({ storage, targetHexId: 'hex-r1-2' });
+    // Explicit target: `hex-r1-3` resists `spread`, so the fit assertions stay
+    // about the matchup rule.
+    const scene = await bootHangar({ storage, targetHexId: 'hex-r1-3' });
 
     const model = scene.getModel();
     const fitted = model.suggestedLoadout.startingWeapons;
@@ -184,17 +186,17 @@ describe('HangarScene auto-fit on open and apply-suggested-buildout (AH-0MWOWEPO
   });
 
   it('fits against the carried target hex, not only the weakest-unheld default', async () => {
-    // `hex-r1-6` (maw-of-ashes) is weak to `spread` and `dual`, so the fit must
-    // include `spread` — the same target the `▶ DEPLOY` row and the intel name.
+    // `hex-r1-2` is weak to `ricochet`, so the fit must include `ricochet` —
+    // the same target the `▶ DEPLOY` row and the intel name.
     const storage = memoryStorage(ownedPayload([]));
-    const scene = await bootHangar({ storage, targetHexId: 'hex-r1-6' });
+    const scene = await bootHangar({ storage, targetHexId: 'hex-r1-2' });
 
-    expect(scene.getModel().bossIntel.hexId).toBe('hex-r1-6');
+    expect(scene.getModel().bossIntel.hexId).toBe('hex-r1-2');
     expect(scene.getPayload().hangar.activeLoadout.startingWeapons).toContain(
-      'spread',
+      'ricochet',
     );
     expect(persisted(storage).hangar.activeLoadout.startingWeapons).toContain(
-      'spread',
+      'ricochet',
     );
   });
 

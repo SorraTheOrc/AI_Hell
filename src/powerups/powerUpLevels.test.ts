@@ -198,9 +198,9 @@ describe('POWER_UP_LEVEL_SPECS (AC1 — data-driven catalogue)', () => {
     expect(specs.mysteryUfoLifetime.cap).toBe(8);
     expect(specs.mysteryUfoLifetime.k).toBe(0.3);
     expect(specs.mysteryUfoLifetime.curve).toBe('exponential-saturation');
-    // Capacity: 10 → 20 minerals, discrete (whole holds only).
-    expect(specs.mysteryUfoCapacity.base).toBe(10);
-    expect(specs.mysteryUfoCapacity.cap).toBe(20);
+    // Capacity: 5 → 10 minerals (a count), discrete (whole minerals only).
+    expect(specs.mysteryUfoCapacity.base).toBe(5);
+    expect(specs.mysteryUfoCapacity.cap).toBe(10);
     expect(specs.mysteryUfoCapacity.k).toBe(0.3);
     expect(specs.mysteryUfoCapacity.discrete).toBe(true);
     // Collector radius: 20 → 40 px.
@@ -214,12 +214,27 @@ describe('POWER_UP_LEVEL_SPECS (AC1 — data-driven catalogue)', () => {
     expect(specs.mysteryUfoSpawnInterval.curve).toBe('linear-clamped');
     expect(specs.mysteryUfoSpawnInterval.discrete).toBe(true);
 
-    // Level 0 resolves to the agreed defaults: 5 s / 10 / 20 px / 30 s.
+    // Level 0 resolves to the agreed defaults: 5 s / 5 / 20 px / 30 s.
     const level0 = resolvePowerUpAtLevel('mystery_ufo', 0);
     expect(level0.mysteryUfoLifetime).toBe(5);
-    expect(level0.mysteryUfoCapacity).toBe(10);
+    expect(level0.mysteryUfoCapacity).toBe(5);
     expect(level0.mysteryUfoRadius).toBe(20);
     expect(level0.mysteryUfoSpawnInterval).toBe(30);
+  });
+
+  it('mystery UFO capacity is a discrete count from 5 at level 0 to a 10 cap', () => {
+    // AC4 (AH-0MXB1Q9J60089WMI): the capacity axis is a mineral count, 5 at
+    // level 0, growing through the shared exponential-saturation curve to a
+    // discrete cap of 10.
+    expect(resolvePowerUpAtLevel('mystery_ufo', 0).mysteryUfoCapacity).toBe(5);
+    expect(resolvePowerUpAtLevel('mystery_ufo', 1).mysteryUfoCapacity).toBeGreaterThan(5);
+    expect(resolvePowerUpAtLevel('mystery_ufo', 200).mysteryUfoCapacity).toBe(10);
+    for (const level of [0, 1, 2, 5, 10, 50, 200]) {
+      const value = resolvePowerUpAtLevel('mystery_ufo', level).mysteryUfoCapacity!;
+      expect(Number.isInteger(value)).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(5);
+      expect(value).toBeLessThanOrEqual(10);
+    }
   });
 
   it('collector-drone axes resolve monotonically within their caps (AH-0MVBMPZ2C0008VAE)', () => {
@@ -1880,7 +1895,7 @@ describe('consumable charge axes (AH-0MVUXFDFN009QK84 AC3/AC4)', () => {
 
     const ufo = resolvePowerUpAtLevel('mystery_ufo', 0);
     expect(ufo.mysteryUfoLifetime).toBe(5);
-    expect(ufo.mysteryUfoCapacity).toBe(10);
+    expect(ufo.mysteryUfoCapacity).toBe(5);
     expect(ufo.mysteryUfoRadius).toBe(20);
     expect(ufo.mysteryUfoSpawnInterval).toBe(30);
 

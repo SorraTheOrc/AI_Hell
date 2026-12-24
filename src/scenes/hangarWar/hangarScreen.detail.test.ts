@@ -25,7 +25,9 @@ import { describe, expect, it } from 'vitest';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import { createRingState } from '../../core/hangarWar/hexRing';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import {
   HANGAR_CATALOGUE,
   type HangarEntry,
@@ -53,7 +55,8 @@ function clonePayload(payload: HangarWarPayload): HangarWarPayload {
 /** A payload on the authored ring 1, with `targetHexId`-free defaults. */
 function basePayload(): HangarWarPayload {
   const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+  payload.seed = GENERATED_RINGS_SEED;
   payload.hangar.unlockedHulls = ['hull-1'];
   payload.hangar.unlockedWeapons = ['spread'];
   payload.hangar.ownedModifiers = [];
@@ -94,8 +97,9 @@ function wideCatalogue(): HangarEntry[] {
 
 /** The `blocked` power-up fixture: 5 weapons fill the cap, so `magnet` is cut. */
 function blockedPowerUpPayload(): HangarWarPayload {
-  const payload = createDefaultPayload(7);
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  const payload = createDefaultPayload(GENERATED_RINGS_SEED);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+  payload.seed = GENERATED_RINGS_SEED;
   payload.hangar.unlockedPowerUps = ['bomb', 'magnet'];
   payload.hangar.powerUpLevels = [
     { id: 'bomb', level: 2 },
@@ -195,20 +199,25 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
 
   it('describes a weapon with its description, matchup, permanent level and equipped facts', () => {
     const payload = basePayload();
-    payload.hangar.unlockedWeapons = ['spread', 'wave_laser', 'ricochet'];
+    payload.hangar.unlockedWeapons = [
+      'spread',
+      'wave_laser',
+      'ricochet',
+      'rear_guard',
+    ];
     // Equip the whole owned set: unequipped weapons are priced `BUILD` rows,
     // while the equipped-side armoury facts belong to `LOADOUT` rows.
     payload.hangar.activeLoadout = {
-      startingWeapons: ['spread', 'wave_laser', 'ricochet'],
+      startingWeapons: ['spread', 'wave_laser', 'ricochet', 'rear_guard'],
       modifiers: [],
     };
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
       targetHexId: 'hex-r1-2',
     });
 
-    const weak = buildHangarDetail(model, 'weapon:spread');
-    expect(weak.heading).toBe('Spread');
-    expect(weak.lines.join('\n')).toContain(entryFor('spread').description);
+    const weak = buildHangarDetail(model, 'weapon:rear_guard');
+    expect(weak.heading).toBe('Rear Guard');
+    expect(weak.lines.join('\n')).toContain(entryFor('rear_guard').description);
     expect(weak.lines.join('\n')).toContain(`Matchup: ${HANGAR_WEAK_MARKER} RESISTED`);
     expect(weak.lines.join('\n')).toContain('Permanent level 1/');
     expect(weak.lines.join('\n')).toContain('State: EQUIPPED');
@@ -219,13 +228,13 @@ describe('centre detail model (pure, AH-0MWW5JJLV000SK95)', () => {
     expect(equippedText).not.toContain('→');
     expect(equippedText).not.toMatch(/price/i);
 
-    const strong = buildHangarDetail(model, 'weapon:wave_laser');
+    const strong = buildHangarDetail(model, 'weapon:ricochet');
     expect(strong.lines.join('\n')).toContain(
       `Matchup: ${HANGAR_STRONG_MARKER} EFFECTIVE`,
     );
     expect(strong.lines.join('\n')).toContain('State: EQUIPPED');
 
-    const neutral = buildHangarDetail(model, 'weapon:ricochet');
+    const neutral = buildHangarDetail(model, 'weapon:wave_laser');
     expect(neutral.lines.join('\n')).toContain(
       `Matchup: ${HANGAR_NEUTRAL_MARKER} NEUTRAL`,
     );

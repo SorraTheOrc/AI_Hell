@@ -1,0 +1,1365 @@
+{
+  "schemaVersion": 1,
+  "mode": "as-played",
+  "scene": "GymPerformance",
+  "seed": 2013458503,
+  "aggression": 5,
+  "cpuThrottle": 1,
+  "startedAt": "2026-12-20T03:26:07.426Z",
+  "host": {
+    "platform": "linux",
+    "arch": "x64",
+    "release": "7.0.0-38-generic",
+    "cpuModel": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "cpuCount": 16,
+    "totalMemoryMb": 30223,
+    "loadAverage": [
+      0.23,
+      0.88,
+      2.1
+    ],
+    "node": "v22.22.1"
+  },
+  "commit": "673c9c6c9",
+  "hostComparable": true,
+  "hostBand": {
+    "runLoadAverage1min": 0.23,
+    "maxLoadAverage1min": 8,
+    "referenceCommit": "3e81aae8",
+    "referenceStartedAt": "2026-11-07T13:01:42.160Z"
+  },
+  "stopReason": "below-threshold",
+  "headline": "playable to 100 enemies; first failure at 150 with average 19.8 FPS",
+  "playableEnemyCount": 100,
+  "out": "perf-output/quiet-host-seedmatch.json",
+  "steps": [
+    {
+      "index": 0,
+      "enemyCount": 50,
+      "warmupSeconds": 5,
+      "durationSeconds": 15,
+      "setup": {
+        "scene": "GymPerformance",
+        "seed": 2013458503,
+        "aggression": 5,
+        "enemyCount": 50,
+        "warmupSeconds": 5,
+        "durationSeconds": 15,
+        "cpuThrottle": 1,
+        "autoFire": true,
+        "minerals": false,
+        "loadout": {
+          "seed": 2013458503,
+          "aggression": 5,
+          "campaignLevel": 6,
+          "baseWeapon": "cannon",
+          "weapons": [
+            {
+              "id": "rapid",
+              "category": "projectile",
+              "level": 4
+            },
+            {
+              "id": "wave_laser",
+              "category": "beam",
+              "level": 4
+            },
+            {
+              "id": "quake",
+              "category": "area",
+              "level": 4
+            },
+            {
+              "id": "shard_swarm",
+              "category": "exotic",
+              "level": 4
+            }
+          ],
+          "powerUps": [
+            {
+              "id": "phase_shift",
+              "level": 4
+            },
+            {
+              "id": "teleport",
+              "level": 4
+            }
+          ]
+        },
+        "mix": {
+          "seed": 2013458503,
+          "stepIndex": 0,
+          "entries": [
+            {
+              "archetype": "diver",
+              "count": 14
+            },
+            {
+              "archetype": "tank",
+              "count": 6
+            },
+            {
+              "archetype": "swarm",
+              "count": 7
+            },
+            {
+              "archetype": "phaser",
+              "count": 10
+            },
+            {
+              "archetype": "raider",
+              "count": 8
+            },
+            {
+              "archetype": "march",
+              "count": 5
+            }
+          ],
+          "divingProportion": 0.28
+        }
+      },
+      "fps": {
+        "min": 29.85,
+        "average": 45.79,
+        "max": 60.61
+      },
+      "counts": {
+        "source": "GymPerformance",
+        "sampleCount": 59,
+        "peak": {
+          "enemies": 50,
+          "enemyBullets": 134,
+          "playerBullets": 19,
+          "minerals": 39
+        },
+        "mean": {
+          "enemies": 50,
+          "enemyBullets": 53.03,
+          "playerBullets": 14,
+          "minerals": 26.22
+        },
+        "last": {
+          "enemies": 50,
+          "enemyBullets": 19,
+          "playerBullets": 11,
+          "minerals": 38
+        },
+        "samples": [
+          {
+            "atMs": 0,
+            "enemies": 50,
+            "enemyBullets": 134,
+            "playerBullets": 9,
+            "minerals": 7
+          },
+          {
+            "atMs": 250,
+            "enemies": 50,
+            "enemyBullets": 53,
+            "playerBullets": 5,
+            "minerals": 21
+          },
+          {
+            "atMs": 516.7,
+            "enemies": 50,
+            "enemyBullets": 56,
+            "playerBullets": 13,
+            "minerals": 21
+          },
+          {
+            "atMs": 783.3,
+            "enemies": 50,
+            "enemyBullets": 122,
+            "playerBullets": 14,
+            "minerals": 21
+          },
+          {
+            "atMs": 1049.9,
+            "enemies": 50,
+            "enemyBullets": 87,
+            "playerBullets": 16,
+            "minerals": 20
+          },
+          {
+            "atMs": 1299.9,
+            "enemies": 50,
+            "enemyBullets": 91,
+            "playerBullets": 11,
+            "minerals": 24
+          },
+          {
+            "atMs": 1549.9,
+            "enemies": 50,
+            "enemyBullets": 91,
+            "playerBullets": 12,
+            "minerals": 22
+          },
+          {
+            "atMs": 1799.9,
+            "enemies": 50,
+            "enemyBullets": 89,
+            "playerBullets": 11,
+            "minerals": 22
+          },
+          {
+            "atMs": 2049.9,
+            "enemies": 50,
+            "enemyBullets": 88,
+            "playerBullets": 19,
+            "minerals": 22
+          },
+          {
+            "atMs": 2299.9,
+            "enemies": 50,
+            "enemyBullets": 20,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 2549.9,
+            "enemies": 50,
+            "enemyBullets": 8,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 2816.5,
+            "enemies": 50,
+            "enemyBullets": 68,
+            "playerBullets": 8,
+            "minerals": 22
+          },
+          {
+            "atMs": 3066.5,
+            "enemies": 50,
+            "enemyBullets": 70,
+            "playerBullets": 11,
+            "minerals": 22
+          },
+          {
+            "atMs": 3316.5,
+            "enemies": 50,
+            "enemyBullets": 74,
+            "playerBullets": 12,
+            "minerals": 22
+          },
+          {
+            "atMs": 3583.1,
+            "enemies": 50,
+            "enemyBullets": 72,
+            "playerBullets": 15,
+            "minerals": 22
+          },
+          {
+            "atMs": 3833.1,
+            "enemies": 50,
+            "enemyBullets": 72,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 4083.1,
+            "enemies": 50,
+            "enemyBullets": 76,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 4333.2,
+            "enemies": 50,
+            "enemyBullets": 12,
+            "playerBullets": 7,
+            "minerals": 22
+          },
+          {
+            "atMs": 4583.2,
+            "enemies": 50,
+            "enemyBullets": 74,
+            "playerBullets": 12,
+            "minerals": 22
+          },
+          {
+            "atMs": 4849.8,
+            "enemies": 50,
+            "enemyBullets": 70,
+            "playerBullets": 11,
+            "minerals": 22
+          },
+          {
+            "atMs": 5099.8,
+            "enemies": 50,
+            "enemyBullets": 70,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 5366.4,
+            "enemies": 50,
+            "enemyBullets": 68,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 5616.4,
+            "enemies": 50,
+            "enemyBullets": 67,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 5866.4,
+            "enemies": 50,
+            "enemyBullets": 79,
+            "playerBullets": 11,
+            "minerals": 22
+          },
+          {
+            "atMs": 6116.4,
+            "enemies": 50,
+            "enemyBullets": 81,
+            "playerBullets": 11,
+            "minerals": 22
+          },
+          {
+            "atMs": 6366.4,
+            "enemies": 50,
+            "enemyBullets": 15,
+            "playerBullets": 9,
+            "minerals": 22
+          },
+          {
+            "atMs": 6616.4,
+            "enemies": 50,
+            "enemyBullets": 63,
+            "playerBullets": 19,
+            "minerals": 22
+          },
+          {
+            "atMs": 6899.7,
+            "enemies": 50,
+            "enemyBullets": 65,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 7166.4,
+            "enemies": 50,
+            "enemyBullets": 65,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 7433,
+            "enemies": 50,
+            "enemyBullets": 51,
+            "playerBullets": 11,
+            "minerals": 22
+          },
+          {
+            "atMs": 7683,
+            "enemies": 50,
+            "enemyBullets": 54,
+            "playerBullets": 8,
+            "minerals": 22
+          },
+          {
+            "atMs": 7933,
+            "enemies": 50,
+            "enemyBullets": 54,
+            "playerBullets": 19,
+            "minerals": 22
+          },
+          {
+            "atMs": 8199.7,
+            "enemies": 50,
+            "enemyBullets": 58,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 8449.7,
+            "enemies": 50,
+            "enemyBullets": 10,
+            "playerBullets": 18,
+            "minerals": 22
+          },
+          {
+            "atMs": 8716.3,
+            "enemies": 50,
+            "enemyBullets": 59,
+            "playerBullets": 11,
+            "minerals": 22
+          },
+          {
+            "atMs": 8982.9,
+            "enemies": 50,
+            "enemyBullets": 59,
+            "playerBullets": 11,
+            "minerals": 22
+          },
+          {
+            "atMs": 9249.6,
+            "enemies": 50,
+            "enemyBullets": 57,
+            "playerBullets": 12,
+            "minerals": 24
+          },
+          {
+            "atMs": 9499.6,
+            "enemies": 50,
+            "enemyBullets": 58,
+            "playerBullets": 18,
+            "minerals": 24
+          },
+          {
+            "atMs": 9766.3,
+            "enemies": 50,
+            "enemyBullets": 51,
+            "playerBullets": 15,
+            "minerals": 24
+          },
+          {
+            "atMs": 10032.9,
+            "enemies": 50,
+            "enemyBullets": 50,
+            "playerBullets": 18,
+            "minerals": 24
+          },
+          {
+            "atMs": 10282.9,
+            "enemies": 50,
+            "enemyBullets": 51,
+            "playerBullets": 11,
+            "minerals": 30
+          },
+          {
+            "atMs": 10532.9,
+            "enemies": 50,
+            "enemyBullets": 4,
+            "playerBullets": 12,
+            "minerals": 30
+          },
+          {
+            "atMs": 10799.5,
+            "enemies": 50,
+            "enemyBullets": 43,
+            "playerBullets": 11,
+            "minerals": 30
+          },
+          {
+            "atMs": 11049.5,
+            "enemies": 50,
+            "enemyBullets": 42,
+            "playerBullets": 16,
+            "minerals": 30
+          },
+          {
+            "atMs": 11299.5,
+            "enemies": 50,
+            "enemyBullets": 43,
+            "playerBullets": 18,
+            "minerals": 30
+          },
+          {
+            "atMs": 11566.2,
+            "enemies": 50,
+            "enemyBullets": 44,
+            "playerBullets": 18,
+            "minerals": 36
+          },
+          {
+            "atMs": 11816.2,
+            "enemies": 50,
+            "enemyBullets": 42,
+            "playerBullets": 8,
+            "minerals": 36
+          },
+          {
+            "atMs": 12082.8,
+            "enemies": 50,
+            "enemyBullets": 42,
+            "playerBullets": 11,
+            "minerals": 37
+          },
+          {
+            "atMs": 12332.9,
+            "enemies": 50,
+            "enemyBullets": 46,
+            "playerBullets": 12,
+            "minerals": 37
+          },
+          {
+            "atMs": 12599.5,
+            "enemies": 50,
+            "enemyBullets": 6,
+            "playerBullets": 19,
+            "minerals": 39
+          },
+          {
+            "atMs": 12866.2,
+            "enemies": 50,
+            "enemyBullets": 21,
+            "playerBullets": 18,
+            "minerals": 38
+          },
+          {
+            "atMs": 13132.8,
+            "enemies": 50,
+            "enemyBullets": 29,
+            "playerBullets": 15,
+            "minerals": 38
+          },
+          {
+            "atMs": 13399.4,
+            "enemies": 50,
+            "enemyBullets": 29,
+            "playerBullets": 11,
+            "minerals": 38
+          },
+          {
+            "atMs": 13649.5,
+            "enemies": 50,
+            "enemyBullets": 26,
+            "playerBullets": 12,
+            "minerals": 38
+          },
+          {
+            "atMs": 13916.1,
+            "enemies": 50,
+            "enemyBullets": 26,
+            "playerBullets": 19,
+            "minerals": 38
+          },
+          {
+            "atMs": 14166.1,
+            "enemies": 50,
+            "enemyBullets": 27,
+            "playerBullets": 18,
+            "minerals": 38
+          },
+          {
+            "atMs": 14416.1,
+            "enemies": 50,
+            "enemyBullets": 26,
+            "playerBullets": 18,
+            "minerals": 38
+          },
+          {
+            "atMs": 14699.4,
+            "enemies": 50,
+            "enemyBullets": 2,
+            "playerBullets": 11,
+            "minerals": 38
+          },
+          {
+            "atMs": 14966,
+            "enemies": 50,
+            "enemyBullets": 19,
+            "playerBullets": 11,
+            "minerals": 38
+          }
+        ]
+      },
+      "webgl": {
+        "vendor": "Google Inc. (Google)",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "kind": "software"
+      },
+      "reportFile": "perf-output/step-050.json",
+      "verdict": "playable"
+    },
+    {
+      "index": 1,
+      "enemyCount": 100,
+      "warmupSeconds": 5,
+      "durationSeconds": 15,
+      "setup": {
+        "scene": "GymPerformance",
+        "seed": 2013458503,
+        "aggression": 5,
+        "enemyCount": 100,
+        "warmupSeconds": 5,
+        "durationSeconds": 15,
+        "cpuThrottle": 1,
+        "autoFire": true,
+        "minerals": false,
+        "loadout": {
+          "seed": 2013458503,
+          "aggression": 5,
+          "campaignLevel": 6,
+          "baseWeapon": "cannon",
+          "weapons": [
+            {
+              "id": "rapid",
+              "category": "projectile",
+              "level": 4
+            },
+            {
+              "id": "wave_laser",
+              "category": "beam",
+              "level": 4
+            },
+            {
+              "id": "quake",
+              "category": "area",
+              "level": 4
+            },
+            {
+              "id": "shard_swarm",
+              "category": "exotic",
+              "level": 4
+            }
+          ],
+          "powerUps": [
+            {
+              "id": "phase_shift",
+              "level": 4
+            },
+            {
+              "id": "teleport",
+              "level": 4
+            }
+          ]
+        },
+        "mix": {
+          "seed": 2013458503,
+          "stepIndex": 1,
+          "entries": [
+            {
+              "archetype": "diver",
+              "count": 48
+            },
+            {
+              "archetype": "tank",
+              "count": 9
+            },
+            {
+              "archetype": "swarm",
+              "count": 14
+            },
+            {
+              "archetype": "phaser",
+              "count": 9
+            },
+            {
+              "archetype": "raider",
+              "count": 8
+            },
+            {
+              "archetype": "march",
+              "count": 12
+            }
+          ],
+          "divingProportion": 0.48
+        }
+      },
+      "fps": {
+        "min": 5,
+        "average": 32.67,
+        "max": 60.24
+      },
+      "counts": {
+        "source": "GymPerformance",
+        "sampleCount": 57,
+        "peak": {
+          "enemies": 100,
+          "enemyBullets": 471,
+          "playerBullets": 19,
+          "minerals": 40
+        },
+        "mean": {
+          "enemies": 100,
+          "enemyBullets": 127.96,
+          "playerBullets": 12.14,
+          "minerals": 25.58
+        },
+        "last": {
+          "enemies": 100,
+          "enemyBullets": 57,
+          "playerBullets": 18,
+          "minerals": 40
+        },
+        "samples": [
+          {
+            "atMs": 0,
+            "enemies": 100,
+            "enemyBullets": 288,
+            "playerBullets": 15,
+            "minerals": 6
+          },
+          {
+            "atMs": 266.7,
+            "enemies": 100,
+            "enemyBullets": 471,
+            "playerBullets": 8,
+            "minerals": 8
+          },
+          {
+            "atMs": 533.3,
+            "enemies": 100,
+            "enemyBullets": 469,
+            "playerBullets": 6,
+            "minerals": 8
+          },
+          {
+            "atMs": 833.3,
+            "enemies": 100,
+            "enemyBullets": 268,
+            "playerBullets": 0,
+            "minerals": 7
+          },
+          {
+            "atMs": 1116.6,
+            "enemies": 100,
+            "enemyBullets": 199,
+            "playerBullets": 0,
+            "minerals": 8
+          },
+          {
+            "atMs": 1366.7,
+            "enemies": 100,
+            "enemyBullets": 332,
+            "playerBullets": 2,
+            "minerals": 18
+          },
+          {
+            "atMs": 1649.9,
+            "enemies": 100,
+            "enemyBullets": 333,
+            "playerBullets": 0,
+            "minerals": 10
+          },
+          {
+            "atMs": 1899.9,
+            "enemies": 100,
+            "enemyBullets": 148,
+            "playerBullets": 6,
+            "minerals": 12
+          },
+          {
+            "atMs": 2149.9,
+            "enemies": 100,
+            "enemyBullets": 151,
+            "playerBullets": 10,
+            "minerals": 12
+          },
+          {
+            "atMs": 2433.3,
+            "enemies": 100,
+            "enemyBullets": 174,
+            "playerBullets": 11,
+            "minerals": 12
+          },
+          {
+            "atMs": 2699.9,
+            "enemies": 100,
+            "enemyBullets": 111,
+            "playerBullets": 19,
+            "minerals": 13
+          },
+          {
+            "atMs": 2949.9,
+            "enemies": 100,
+            "enemyBullets": 39,
+            "playerBullets": 17,
+            "minerals": 11
+          },
+          {
+            "atMs": 3199.9,
+            "enemies": 100,
+            "enemyBullets": 32,
+            "playerBullets": 16,
+            "minerals": 19
+          },
+          {
+            "atMs": 3466.6,
+            "enemies": 100,
+            "enemyBullets": 123,
+            "playerBullets": 11,
+            "minerals": 19
+          },
+          {
+            "atMs": 3749.9,
+            "enemies": 100,
+            "enemyBullets": 95,
+            "playerBullets": 11,
+            "minerals": 21
+          },
+          {
+            "atMs": 4033.2,
+            "enemies": 100,
+            "enemyBullets": 116,
+            "playerBullets": 18,
+            "minerals": 21
+          },
+          {
+            "atMs": 4299.8,
+            "enemies": 100,
+            "enemyBullets": 116,
+            "playerBullets": 19,
+            "minerals": 21
+          },
+          {
+            "atMs": 4566.5,
+            "enemies": 100,
+            "enemyBullets": 130,
+            "playerBullets": 13,
+            "minerals": 21
+          },
+          {
+            "atMs": 4816.5,
+            "enemies": 100,
+            "enemyBullets": 110,
+            "playerBullets": 11,
+            "minerals": 25
+          },
+          {
+            "atMs": 5083.2,
+            "enemies": 100,
+            "enemyBullets": 38,
+            "playerBullets": 11,
+            "minerals": 25
+          },
+          {
+            "atMs": 5349.8,
+            "enemies": 100,
+            "enemyBullets": 128,
+            "playerBullets": 11,
+            "minerals": 25
+          },
+          {
+            "atMs": 5599.8,
+            "enemies": 100,
+            "enemyBullets": 117,
+            "playerBullets": 19,
+            "minerals": 25
+          },
+          {
+            "atMs": 5866.4,
+            "enemies": 100,
+            "enemyBullets": 97,
+            "playerBullets": 17,
+            "minerals": 25
+          },
+          {
+            "atMs": 6116.4,
+            "enemies": 100,
+            "enemyBullets": 97,
+            "playerBullets": 16,
+            "minerals": 26
+          },
+          {
+            "atMs": 6399.7,
+            "enemies": 100,
+            "enemyBullets": 108,
+            "playerBullets": 9,
+            "minerals": 25
+          },
+          {
+            "atMs": 6649.7,
+            "enemies": 100,
+            "enemyBullets": 116,
+            "playerBullets": 9,
+            "minerals": 25
+          },
+          {
+            "atMs": 6899.7,
+            "enemies": 100,
+            "enemyBullets": 116,
+            "playerBullets": 10,
+            "minerals": 25
+          },
+          {
+            "atMs": 7166.4,
+            "enemies": 100,
+            "enemyBullets": 116,
+            "playerBullets": 10,
+            "minerals": 25
+          },
+          {
+            "atMs": 7416.4,
+            "enemies": 100,
+            "enemyBullets": 196,
+            "playerBullets": 10,
+            "minerals": 25
+          },
+          {
+            "atMs": 7683.1,
+            "enemies": 100,
+            "enemyBullets": 203,
+            "playerBullets": 10,
+            "minerals": 24
+          },
+          {
+            "atMs": 7949.7,
+            "enemies": 100,
+            "enemyBullets": 203,
+            "playerBullets": 9,
+            "minerals": 25
+          },
+          {
+            "atMs": 8216.4,
+            "enemies": 100,
+            "enemyBullets": 185,
+            "playerBullets": 11,
+            "minerals": 25
+          },
+          {
+            "atMs": 8499.7,
+            "enemies": 100,
+            "enemyBullets": 112,
+            "playerBullets": 17,
+            "minerals": 25
+          },
+          {
+            "atMs": 8749.7,
+            "enemies": 100,
+            "enemyBullets": 112,
+            "playerBullets": 18,
+            "minerals": 27
+          },
+          {
+            "atMs": 9033,
+            "enemies": 100,
+            "enemyBullets": 117,
+            "playerBullets": 15,
+            "minerals": 31
+          },
+          {
+            "atMs": 9283,
+            "enemies": 100,
+            "enemyBullets": 100,
+            "playerBullets": 7,
+            "minerals": 35
+          },
+          {
+            "atMs": 9549.6,
+            "enemies": 100,
+            "enemyBullets": 158,
+            "playerBullets": 11,
+            "minerals": 34
+          },
+          {
+            "atMs": 9799.6,
+            "enemies": 100,
+            "enemyBullets": 86,
+            "playerBullets": 11,
+            "minerals": 34
+          },
+          {
+            "atMs": 10066.3,
+            "enemies": 100,
+            "enemyBullets": 84,
+            "playerBullets": 18,
+            "minerals": 32
+          },
+          {
+            "atMs": 10333,
+            "enemies": 100,
+            "enemyBullets": 86,
+            "playerBullets": 17,
+            "minerals": 33
+          },
+          {
+            "atMs": 10599.5,
+            "enemies": 100,
+            "enemyBullets": 80,
+            "playerBullets": 13,
+            "minerals": 33
+          },
+          {
+            "atMs": 10866.2,
+            "enemies": 100,
+            "enemyBullets": 76,
+            "playerBullets": 11,
+            "minerals": 33
+          },
+          {
+            "atMs": 11116.3,
+            "enemies": 100,
+            "enemyBullets": 77,
+            "playerBullets": 11,
+            "minerals": 33
+          },
+          {
+            "atMs": 11382.9,
+            "enemies": 100,
+            "enemyBullets": 11,
+            "playerBullets": 18,
+            "minerals": 33
+          },
+          {
+            "atMs": 11632.9,
+            "enemies": 100,
+            "enemyBullets": 69,
+            "playerBullets": 19,
+            "minerals": 35
+          },
+          {
+            "atMs": 11899.5,
+            "enemies": 100,
+            "enemyBullets": 68,
+            "playerBullets": 18,
+            "minerals": 35
+          },
+          {
+            "atMs": 12166.2,
+            "enemies": 100,
+            "enemyBullets": 72,
+            "playerBullets": 11,
+            "minerals": 35
+          },
+          {
+            "atMs": 12449.5,
+            "enemies": 100,
+            "enemyBullets": 79,
+            "playerBullets": 8,
+            "minerals": 35
+          },
+          {
+            "atMs": 12699.5,
+            "enemies": 100,
+            "enemyBullets": 76,
+            "playerBullets": 7,
+            "minerals": 36
+          },
+          {
+            "atMs": 12949.5,
+            "enemies": 100,
+            "enemyBullets": 63,
+            "playerBullets": 15,
+            "minerals": 36
+          },
+          {
+            "atMs": 13199.5,
+            "enemies": 100,
+            "enemyBullets": 61,
+            "playerBullets": 14,
+            "minerals": 36
+          },
+          {
+            "atMs": 13466.1,
+            "enemies": 100,
+            "enemyBullets": 5,
+            "playerBullets": 18,
+            "minerals": 38
+          },
+          {
+            "atMs": 13716.1,
+            "enemies": 100,
+            "enemyBullets": 49,
+            "playerBullets": 11,
+            "minerals": 38
+          },
+          {
+            "atMs": 13982.8,
+            "enemies": 100,
+            "enemyBullets": 57,
+            "playerBullets": 11,
+            "minerals": 38
+          },
+          {
+            "atMs": 14232.8,
+            "enemies": 100,
+            "enemyBullets": 57,
+            "playerBullets": 12,
+            "minerals": 38
+          },
+          {
+            "atMs": 14499.4,
+            "enemies": 100,
+            "enemyBullets": 57,
+            "playerBullets": 18,
+            "minerals": 38
+          },
+          {
+            "atMs": 14749.4,
+            "enemies": 100,
+            "enemyBullets": 57,
+            "playerBullets": 18,
+            "minerals": 40
+          }
+        ]
+      },
+      "webgl": {
+        "vendor": "Google Inc. (Google)",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "kind": "software"
+      },
+      "reportFile": "perf-output/step-100.json",
+      "verdict": "playable"
+    },
+    {
+      "index": 2,
+      "enemyCount": 150,
+      "warmupSeconds": 5,
+      "durationSeconds": 15,
+      "setup": {
+        "scene": "GymPerformance",
+        "seed": 2013458503,
+        "aggression": 5,
+        "enemyCount": 150,
+        "warmupSeconds": 5,
+        "durationSeconds": 15,
+        "cpuThrottle": 1,
+        "autoFire": true,
+        "minerals": false,
+        "loadout": {
+          "seed": 2013458503,
+          "aggression": 5,
+          "campaignLevel": 6,
+          "baseWeapon": "cannon",
+          "weapons": [
+            {
+              "id": "rapid",
+              "category": "projectile",
+              "level": 4
+            },
+            {
+              "id": "wave_laser",
+              "category": "beam",
+              "level": 4
+            },
+            {
+              "id": "quake",
+              "category": "area",
+              "level": 4
+            },
+            {
+              "id": "shard_swarm",
+              "category": "exotic",
+              "level": 4
+            }
+          ],
+          "powerUps": [
+            {
+              "id": "phase_shift",
+              "level": 4
+            },
+            {
+              "id": "teleport",
+              "level": 4
+            }
+          ]
+        },
+        "mix": {
+          "seed": 2013458503,
+          "stepIndex": 2,
+          "entries": [
+            {
+              "archetype": "diver",
+              "count": 59
+            },
+            {
+              "archetype": "tank",
+              "count": 12
+            },
+            {
+              "archetype": "swarm",
+              "count": 25
+            },
+            {
+              "archetype": "phaser",
+              "count": 19
+            },
+            {
+              "archetype": "raider",
+              "count": 20
+            },
+            {
+              "archetype": "march",
+              "count": 15
+            }
+          ],
+          "divingProportion": 0.3933333333333333
+        }
+      },
+      "fps": {
+        "min": 8.57,
+        "average": 19.84,
+        "max": 30.12
+      },
+      "counts": {
+        "source": "GymPerformance",
+        "sampleCount": 21,
+        "peak": {
+          "enemies": 150,
+          "enemyBullets": 741,
+          "playerBullets": 18,
+          "minerals": 33
+        },
+        "mean": {
+          "enemies": 150,
+          "enemyBullets": 528.1,
+          "playerBullets": 6.62,
+          "minerals": 13.52
+        },
+        "last": {
+          "enemies": 150,
+          "enemyBullets": 351,
+          "playerBullets": 14,
+          "minerals": 33
+        },
+        "samples": [
+          {
+            "atMs": 0,
+            "enemies": 150,
+            "enemyBullets": 412,
+            "playerBullets": 12,
+            "minerals": 2
+          },
+          {
+            "atMs": 250,
+            "enemies": 150,
+            "enemyBullets": 412,
+            "playerBullets": 8,
+            "minerals": 4
+          },
+          {
+            "atMs": 549.9,
+            "enemies": 150,
+            "enemyBullets": 412,
+            "playerBullets": 18,
+            "minerals": 4
+          },
+          {
+            "atMs": 800,
+            "enemies": 150,
+            "enemyBullets": 413,
+            "playerBullets": 14,
+            "minerals": 8
+          },
+          {
+            "atMs": 1066.7,
+            "enemies": 150,
+            "enemyBullets": 639,
+            "playerBullets": 11,
+            "minerals": 10
+          },
+          {
+            "atMs": 1383.3,
+            "enemies": 150,
+            "enemyBullets": 638,
+            "playerBullets": 3,
+            "minerals": 11
+          },
+          {
+            "atMs": 1650,
+            "enemies": 150,
+            "enemyBullets": 384,
+            "playerBullets": 1,
+            "minerals": 7
+          },
+          {
+            "atMs": 1933.2,
+            "enemies": 150,
+            "enemyBullets": 389,
+            "playerBullets": 1,
+            "minerals": 14
+          },
+          {
+            "atMs": 2216.6,
+            "enemies": 150,
+            "enemyBullets": 704,
+            "playerBullets": 0,
+            "minerals": 9
+          },
+          {
+            "atMs": 2466.6,
+            "enemies": 150,
+            "enemyBullets": 734,
+            "playerBullets": 0,
+            "minerals": 8
+          },
+          {
+            "atMs": 2716.6,
+            "enemies": 150,
+            "enemyBullets": 741,
+            "playerBullets": 0,
+            "minerals": 17
+          },
+          {
+            "atMs": 2983.2,
+            "enemies": 150,
+            "enemyBullets": 589,
+            "playerBullets": 0,
+            "minerals": 14
+          },
+          {
+            "atMs": 3266.6,
+            "enemies": 150,
+            "enemyBullets": 733,
+            "playerBullets": 0,
+            "minerals": 22
+          },
+          {
+            "atMs": 3533.2,
+            "enemies": 150,
+            "enemyBullets": 730,
+            "playerBullets": 3,
+            "minerals": 19
+          },
+          {
+            "atMs": 3783.2,
+            "enemies": 150,
+            "enemyBullets": 725,
+            "playerBullets": 6,
+            "minerals": 14
+          },
+          {
+            "atMs": 4066.5,
+            "enemies": 150,
+            "enemyBullets": 611,
+            "playerBullets": 10,
+            "minerals": 12
+          },
+          {
+            "atMs": 4333.2,
+            "enemies": 150,
+            "enemyBullets": 584,
+            "playerBullets": 2,
+            "minerals": 8
+          },
+          {
+            "atMs": 4616.5,
+            "enemies": 150,
+            "enemyBullets": 259,
+            "playerBullets": 12,
+            "minerals": 16
+          },
+          {
+            "atMs": 4899.8,
+            "enemies": 150,
+            "enemyBullets": 279,
+            "playerBullets": 12,
+            "minerals": 26
+          },
+          {
+            "atMs": 5149.8,
+            "enemies": 150,
+            "enemyBullets": 351,
+            "playerBullets": 12,
+            "minerals": 26
+          },
+          {
+            "atMs": 5416.4,
+            "enemies": 150,
+            "enemyBullets": 351,
+            "playerBullets": 14,
+            "minerals": 33
+          }
+        ]
+      },
+      "webgl": {
+        "vendor": "Google Inc. (Google)",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "kind": "software"
+      },
+      "reportFile": "perf-output/step-150.json",
+      "verdict": "failure"
+    }
+  ]
+}

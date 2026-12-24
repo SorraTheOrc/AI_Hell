@@ -51,18 +51,18 @@ const RING_ONE_COORDINATES: ReadonlyArray<readonly [number, number]> = [
  * than to a generator that could silently drift.
  */
 const RING_TWO_COORDINATES: ReadonlyArray<readonly [number, number]> = [
+  [2, 0],
+  [2, -1],
+  [2, -2],
+  [1, -2],
+  [0, -2],
+  [-1, -1],
   [-2, 0],
   [-2, 1],
   [-2, 2],
-  [-1, -1],
   [-1, 2],
-  [0, -2],
   [0, 2],
-  [1, -2],
   [1, 1],
-  [2, -2],
-  [2, -1],
-  [2, 0],
 ];
 
 /** The single weapon hex a ring declares, or `undefined` when none. */
@@ -262,7 +262,7 @@ describe('createSampleHexWarPayload', () => {
     expect(payload.ring.hexes).toHaveLength(RING_1_HEX_FIXTURES.length);
 
     const fixtureById = new Map(
-      RING_1_HEX_FIXTURES.map((hex) => [hex.id, hex]),
+      ringFixtures(1, 99).map((hex) => [hex.id, hex]),
     );
     for (const hex of payload.ring.hexes) {
       const fixture = fixtureById.get(hex.id);

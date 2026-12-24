@@ -13,7 +13,7 @@
  * ## Pure decisions, no scene, no timer
  *
  * Every function here answers exactly one question — *what does the bot do on
- * this screen?* — from the stored payload and the authored definitions. There
+ * this screen?* — from the stored payload and the ring definitions. There
  * is **no `Phaser`, no `localStorage`, no timer and no state**: the scenes own
  * the dwell that applies a decision, this module owns the decision. That is
  * what makes the traversal testable without a browser boot and what keeps the
@@ -130,7 +130,7 @@ export type HangarWarTraversalAction =
 
 /** Optional overrides for the decisions (tests, fixtures, captures). */
 export interface HangarWarTraversalOptions {
-  /** Authored ring definitions (defaults to the shipped table). */
+  /** Ring definitions (defaults to the payload's generated rings). */
   readonly definitions?: readonly HexRingDefinition[];
   /** Unlock tree to shop in (defaults to the shipped catalogue). */
   readonly catalogue?: readonly HangarEntry[];

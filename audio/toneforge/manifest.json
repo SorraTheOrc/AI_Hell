@@ -4,7 +4,7 @@
   "recipeDirectory": "recipes",
   "outputDirectory": "public/audio/sfx",
   "checksumsFile": "public/audio/sfx/checksums.json",
-  "seedBlock": "32100-32299",
+  "seedBlock": "32100-32399",
   "defaultExistingRecipeSeed": 1,
   "retiredCues": [
     "playMajorExplosionSound",
@@ -231,7 +231,8 @@
       "delivery": "baked",
       "seeds": [
         32267
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playRicochetImpactSound",
@@ -247,7 +248,8 @@
       "delivery": "baked",
       "seeds": [
         32269
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playClusterImpactSound",
@@ -263,7 +265,8 @@
       "delivery": "baked",
       "seeds": [
         32271
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playOptionsImpactSound",
@@ -287,7 +290,8 @@
       "delivery": "baked",
       "seeds": [
         32211
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playDualFireSound",
@@ -295,7 +299,8 @@
       "delivery": "baked",
       "seeds": [
         32212
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playDualImpactSound",
@@ -319,7 +324,8 @@
       "delivery": "baked",
       "seeds": [
         32213
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playNovaFireSound",
@@ -327,7 +333,8 @@
       "delivery": "baked",
       "seeds": [
         32214
-      ]
+      ],
+      "register": "low"
     },
     {
       "cue": "playNovaImpactSound",
@@ -338,12 +345,47 @@
       ]
     },
     {
+      "cue": "playQuakeFireSound",
+      "recipe": "aihell-quake-fire",
+      "delivery": "baked",
+      "seeds": [
+        32297
+      ],
+      "register": "low"
+    },
+    {
+      "cue": "playQuakeImpactSound",
+      "recipe": "aihell-quake-impact",
+      "delivery": "baked",
+      "seeds": [
+        32298
+      ]
+    },
+    {
+      "cue": "playDepthChargeFireSound",
+      "recipe": "aihell-depth-charge-fire",
+      "delivery": "baked",
+      "seeds": [
+        32299
+      ],
+      "register": "low"
+    },
+    {
+      "cue": "playDepthChargeImpactSound",
+      "recipe": "aihell-depth-charge-impact",
+      "delivery": "baked",
+      "seeds": [
+        32300
+      ]
+    },
+    {
       "cue": "playMortarFireSound",
       "recipe": "aihell-mortar-fire",
       "delivery": "baked",
       "seeds": [
         32215
-      ]
+      ],
+      "register": "low"
     },
     {
       "cue": "playMortarImpactSound",
@@ -375,7 +417,8 @@
       "delivery": "baked",
       "seeds": [
         32217
-      ]
+      ],
+      "register": "low"
     },
     {
       "cue": "playArcImpactSound",
@@ -391,7 +434,8 @@
       "delivery": "baked",
       "seeds": [
         32277
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playRailgunImpactSound",
@@ -407,7 +451,8 @@
       "delivery": "baked",
       "seeds": [
         32279
-      ]
+      ],
+      "register": "high"
     },
     {
       "cue": "playShardSwarmImpactSound",
@@ -455,7 +500,8 @@
       "delivery": "baked",
       "seeds": [
         32285
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playHeavySlugImpactSound",
@@ -471,7 +517,8 @@
       "delivery": "baked",
       "seeds": [
         32219
-      ]
+      ],
+      "register": "mid"
     },
     {
       "cue": "playWaveLaserImpactSound",
@@ -702,6 +749,38 @@
       "delivery": "baked",
       "seeds": [
         32294
+      ]
+    },
+    {
+      "cue": "playMineDestructionSound",
+      "recipe": "aihell-mine-destruction",
+      "delivery": "baked",
+      "seeds": [
+        32301
+      ]
+    },
+    {
+      "cue": "playSeekerDestructionSound",
+      "recipe": "aihell-seeker-destruction",
+      "delivery": "baked",
+      "seeds": [
+        32302
+      ]
+    },
+    {
+      "cue": "playLaserDestructionSound",
+      "recipe": "aihell-laser-destruction",
+      "delivery": "baked",
+      "seeds": [
+        32303
+      ]
+    },
+    {
+      "cue": "playEnemyHitSound",
+      "recipe": "aihell-enemy-hit",
+      "delivery": "baked",
+      "seeds": [
+        32304
       ]
     },
     {

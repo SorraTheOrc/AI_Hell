@@ -23,6 +23,13 @@ import {
   saveCheckpoint,
   type Checkpoint,
 } from '../checkpointStore';
+import { materialiseRing } from './captureCycle';
+import {
+  HANGAR_WAR_STORAGE_KEY,
+  createDefaultPayload,
+  loadHangarWarPayload,
+  saveHangarWarPayload,
+} from './hangarWarStore';
 import { createInMemoryHangarWarStorage } from './storage';
 
 /** A representative checkpoint used to drive the real store through the fake. */
@@ -135,5 +142,47 @@ describe('in-memory hangar-war storage fake', () => {
 
     expect(window.localStorage.length).toBe(0);
     expect(storage.snapshot()).toHaveProperty(CHECKPOINT_STORAGE_KEY);
+  });
+});
+
+describe('hangar-war save/load round-trip through the in-memory fake (AH-0MWLE7863000CFEO)', () => {
+  it('preserves a generated partial ring across a save/load cycle', () => {
+    const seed = 4242;
+    const generated = materialiseRing(createDefaultPayload(seed));
+    const payload = {
+      ...generated,
+      ring: {
+        ringIndex: 1,
+        hexes: generated.ring.hexes.slice(0, 2).map((hex) => ({
+          ...hex,
+          held: true,
+        })),
+      },
+    };
+    const storage = createInMemoryHangarWarStorage();
+
+    expect(saveHangarWarPayload(payload, storage)).toBe(true);
+    const rawBefore = storage.getItem(HANGAR_WAR_STORAGE_KEY);
+    expect(rawBefore).toBe(JSON.stringify(payload));
+
+    const loaded = loadHangarWarPayload(storage);
+    expect(loaded).toEqual(payload);
+    expect(loaded?.ring.hexes).toHaveLength(2);
+    // Loading never rewrites the stored bytes.
+    expect(storage.getItem(HANGAR_WAR_STORAGE_KEY)).toBe(rawBefore);
+
+    // Saving the loaded payload back preserves the payload and its ring.
+    expect(saveHangarWarPayload(loaded!, storage)).toBe(true);
+    expect(loadHangarWarPayload(storage)).toEqual(payload);
+    expect(loadHangarWarPayload(storage)?.ring).toEqual(payload.ring);
+  });
+
+  it('passes a corrupt hangar-war payload through to the defensive parser', () => {
+    const storage = createInMemoryHangarWarStorage({
+      [HANGAR_WAR_STORAGE_KEY]: '{not valid json',
+    });
+
+    expect(loadHangarWarPayload(storage)).toBeNull();
+    expect(storage.getItem(HANGAR_WAR_STORAGE_KEY)).toBe('{not valid json');
   });
 });

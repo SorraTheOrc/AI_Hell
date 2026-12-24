@@ -31,6 +31,7 @@ import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../core/constants';
 import type { EnemyShotPattern } from '../core/configTypes';
 import { Scout, type ScoutBullet, type ScoutConfig } from './Scout';
+import { fireEnemyWeapon, type EnemyWeaponBullet } from './enemyWeapons';
 import type { EnemyBulletArchetype } from '../utils/bulletVisuals';
 import {
   RAIDER_ATTACK_SPEED,
@@ -274,5 +275,16 @@ export class Raider extends Scout {
   override tryFireAimedBullet(now: number): ScoutBullet | null {
     if (this._state.mode !== 'attack') return null;
     return super.tryFireAimedBullet(now);
+  }
+
+  /**
+   * Fires the shared `seeker` weapon during a committed attack run only
+   * (AH-0MXCCKIO3004O9HA): the thin attack-mode gate around the shared
+   * weapon layer, preserving the Raider's never-fire-from-patrol rule and the
+   * level fire rule (`shootEnabled`).
+   */
+  tryFireSeeker(now: number): EnemyWeaponBullet[] {
+    if (this._state.mode !== 'attack') return [];
+    return fireEnemyWeapon('seeker', this.enemyWeaponHost(), now);
   }
 }

@@ -8,15 +8,16 @@
  *
  * Body colour is gold ({@link MINERAL_COLOR}) by default; Salvage bounty
  * drops render orange ({@link MINERAL_SALVAGE_COLOR}) so the bonus is
- * visible on the field (AH-0MVJ72I8O0009T09). The colour is cosmetic — a
- * salvage mineral is still worth exactly one mineral.
+ * visible on the field (AH-0MVJ72I8O0009T09).
  *
  * A mineral also carries a **value**: the minerals it is worth when collected
  * by the player or absorbed by an enemy. An ordinary dot is worth one
  * ({@link Mineral.value} defaults to the `mineralCollectAmount` rule); a red
  * **deposit** left by a wreck that resolved ≥ {@link MINERAL_DEPOSIT_THRESHOLD}
  * minerals is worth {@link MINERAL_DEPOSIT_VALUE} in a single pickup
- * (AH-0MVJ79739008396I).
+ * (AH-0MVJ79739008396I); an orange Salvage dot is worth
+ * `MINERAL_SALVAGE_VALUE` (3), three times the ordinary dot
+ * (AH-0MXC4TYA00085A56).
  *
  * The mineral is itself a `Phaser.GameObjects.Graphics` — it draws its gold
  * dot directly, so a single display-list object represents the collectable
@@ -61,7 +62,8 @@ export interface MineralConfig {
    * absorbed by an enemy. Defaults to the `mineralCollectAmount` rule (1) so
    * an ordinary dot is unchanged; a red **deposit** passes
    * {@link MINERAL_DEPOSIT_VALUE} (10) and pays out in a single pickup
-   * (AH-0MVJ79739008396I).
+   * (AH-0MVJ79739008396I); a Salvage bounty dot passes
+   * `MINERAL_SALVAGE_VALUE` (3) (AH-0MXC4TYA00085A56).
    */
   value?: number;
 }
@@ -193,6 +195,10 @@ export class Mineral extends Phaser.GameObjects.Graphics {
  *   salvage bounty drops pass {@link MINERAL_SALVAGE_COLOR}. Additive and
  *   optional, so every existing caller is unchanged and the RNG draw order
  *   is untouched.
+ * @param value — minerals each spawned dot is worth (AH-0MXC4TYA00085A56);
+ *   salvage bounty drops pass `MINERAL_SALVAGE_VALUE` (3). Optional, so every
+ *   existing caller keeps the `mineralCollectAmount` default (1) and the RNG
+ *   draw order is untouched.
  */
 export function scatterMineralDrops(
   scene: Phaser.Scene,
@@ -201,12 +207,14 @@ export function scatterMineralDrops(
   count: number,
   rng: () => number = Math.random,
   color: number = MINERAL_COLOR,
+  value?: number,
 ): Mineral[] {
   // The scatter maths (two draws per drop, angle then radius) lives in the
   // Phaser-free `src/core/mineralPayout.ts` module, so the headless arena can
   // place the same minerals for the same seeded stream.
   return scatterMineralPositions(x, y, count, rng).map(
-    (position) => new Mineral(scene, { x: position.x, y: position.y, color }),
+    (position) =>
+      new Mineral(scene, { x: position.x, y: position.y, color, value }),
   );
 }
 

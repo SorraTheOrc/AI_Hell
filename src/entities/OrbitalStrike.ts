@@ -31,8 +31,8 @@
 
 import Phaser from 'phaser';
 
-import { createBullet } from './bulletUtils';
 import { BaseEnemy, BaseEnemyConfig } from './BaseEnemy';
+import { createEnemyBulletView } from './enemyWeapons';
 import { FormationOffset } from '../utils/formations';
 import { resolveEnemyBulletVisual, type EnemyBulletVisual } from '../utils/bulletVisuals';
 import { spawnEnemyMuzzleFlash } from '../vfx/enemyMuzzleFlash';
@@ -147,10 +147,8 @@ export class OrbitalStrike extends BaseEnemy {
   // ── State ────────────────────────────────────────────────────────
 
   private _phase: StrikePhase = 'telegraph';
-  private _tellStartTime = 0;
 
   /** Whether this strike is currently telling (telegraph phase). */
-  private _isTelling = false;
 
   /** Whether `initStrike` has armed this strike with a target. */
   private _initialised = false;
@@ -177,8 +175,9 @@ export class OrbitalStrike extends BaseEnemy {
   /** Spawn position (off-screen top, used during fall phase). */
   private _spawnY = 0;
 
-  /** Number of radial burst bullets. */
-  private _burstCount = 6;
+  /** Number of radial burst bullets (distinct from the shared weapon-host
+   * `_burstCount`, which stays at the base default). */
+  private _strikeBurstCount = 6;
 
 
 
@@ -308,7 +307,7 @@ export class OrbitalStrike extends BaseEnemy {
   ): void {
     this._targetX = targetX;
     this._targetY = targetY;
-    this._burstCount = burstCount;
+    this._strikeBurstCount = burstCount;
     // Start from off-screen top.
     this._spawnY = -(this._size + 10);
     this.y = this._spawnY;
@@ -439,19 +438,14 @@ export class OrbitalStrike extends BaseEnemy {
       );
     }
 
-    const bullet = createBullet({
+    const bullet = createEnemyBulletView({
       scene: this.scene,
       color: visual.color ?? ORBITAL_STRIKE_BULLET_COLOR,
       size: ORBITAL_STRIKE_BULLET_SIZE,
       x: this._targetX,
       y: this._spawnY,
-      shape: visual.shape,
-      length: visual.length,
-      rimColor: visual.rimColor,
-      thickness: visual.thickness,
-      alpha: visual.alpha,
-      tail: visual.tail,
       angle: Math.PI / 2, // nose-first down the fall
+      visual,
     });
 
     return {
@@ -514,14 +508,14 @@ export class OrbitalStrike extends BaseEnemy {
    */
   private _createRadialBurst(): OrbitalStrikeBullet[] {
     const bullets: OrbitalStrikeBullet[] = [];
-    const angleStep = (Math.PI * 2) / this._burstCount;
+    const angleStep = (Math.PI * 2) / this._strikeBurstCount;
 
-    for (let i = 0; i < this._burstCount; i++) {
+    for (let i = 0; i < this._strikeBurstCount; i++) {
       const angle = i * angleStep;
       const vx = Math.cos(angle) * ORBITAL_STRIKE_BURST_BULLET_SPEED;
       const vy = Math.sin(angle) * ORBITAL_STRIKE_BURST_BULLET_SPEED;
 
-      const bullet = createBullet({
+      const bullet = createEnemyBulletView({
         scene: this.scene,
         color: ORBITAL_STRIKE_BULLET_COLOR,
         size: ORBITAL_STRIKE_BULLET_SIZE,

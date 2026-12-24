@@ -65,7 +65,9 @@ import {
   saveHangarWarPayload,
 } from '../../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import type { Boss } from '../../entities/Boss';
 import { MiniBoss, type MiniBossConfig } from '../../entities/MiniBoss';
 import { advanceGame, bootScene, type BootedGame } from '../../test/gameHarness';
@@ -102,10 +104,10 @@ interface BossReactionView {
  * loudly: `hex-r1-4` weaknesses `ricochet` (effective), strengths `cannon`
  * (resisted), `spread` neutral.
  */
-const HEX_ID = 'hex-r1-4';
+const HEX_ID = 'hex-r1-2';
 const EFFECTIVE_WEAPON: WeaponId = 'ricochet';
-const RESISTED_WEAPON: WeaponId = 'cannon';
-const NEUTRAL_WEAPON: WeaponId = 'spread';
+const RESISTED_WEAPON: WeaponId = 'rear_guard';
+const NEUTRAL_WEAPON: WeaponId = 'wave_laser';
 
 /** Private scene seams these tests drive (the same seams the shipped suites use). */
 interface SceneSeams {
@@ -124,8 +126,8 @@ function payloadFor(hexId: string): HangarWarPayload {
   const match = /^hex-r(\d+)-/.exec(hexId);
   const ringIndex = match ? Number(match[1]) : 1;
   return {
-    ...createDefaultPayload(4242),
-    ring: createRingState(ringIndex, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(ringIndex, GENERATED_RING_DEFINITIONS),
   };
 }
 

@@ -37,6 +37,9 @@
  * therefore runs in the `unit` project with no browser.
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { POWER_UP_SLOT_CAP } from '../core/constants';
@@ -44,6 +47,7 @@ import { MAX_LEVEL } from '../core/GameState';
 import { hexAggressionLevel } from '../core/hangarWar/hexDifficulty';
 import { POWER_UP_CATALOGUE } from '../powerups/types';
 import { WEAPON_IDS } from '../utils/weapons';
+import * as sweepPlanModule from './sweepPlan';
 import {
   REPRESENTATIVE_LEVEL_MAX,
   SWEEP_ARCHETYPE_KEYS,
@@ -64,6 +68,7 @@ import {
   type SweepLoadout,
   type SweepStepPlan,
   type SweepStepResult,
+  type SweepSummary,
 } from './sweepPlan';
 
 // ── Fixtures ──────────────────────────────────────────────────────────
@@ -460,5 +465,148 @@ describe('sweep summary', () => {
     expect(summary.failure?.enemyCount).toBe(50);
     expect(summary.rows.map((row) => row.enemyCount)).toEqual([50]);
     expect(summary.headline).toContain('first failure at 50');
+  });
+});
+
+// ── Host-band comparability (AH-0MXT7UVYH0094U16 red; AH-0MXT7V50S002MCDV green) ──────────────
+
+/**
+ * Host-comparability guard contract for the sweep summary (this item, red;
+ * implementation sibling AH-0MXT7V50S002MCDV).
+ *
+ * The 2026-12-18 re-run published `playable to 0 enemies` on a host at 1-min
+ * load 15.8 while the recorded reference sweep ran at 1-min load 3.22 — the
+ * noise-floor rule (`docs/PERFORMANCE.md` § Noise floor) only compares frame
+ * times within one host load band, so an out-of-band sweep must say so in its
+ * own verdict instead of reading as a regression against the reference.
+ *
+ * These specs were authored as `it.fails` markers (the repo's
+ * red-before/green-after convention, the same one the planner and driver
+ * contracts above used): each marker records a red expectation against the
+ * current two-argument `summariseSweep`. The implementing sibling widens
+ * `summariseSweep` with the host context, adds `hostComparable` / `hostBand`
+ * to the summary and flips each marker back to `it`.
+ *
+ * The pinned contract:
+ *
+ * - the band threshold is a named constant (`SWEEP_HOST_BAND_MAX_LOAD1`,
+ *   8) beside the other sweep constants, stated once;
+ * - an in-band run (1-min load average within the reference band) yields
+ *   `hostComparable: true` with no caveat and an unchanged headline;
+ * - an out-of-band run yields `hostComparable: false` plus a `hostBand`
+ *   block naming the run's load average, the band bound and the reference
+ *   sweep's commit/date (`docs/perf/sweep-reference.json`), while the
+ *   measured per-step FPS and the measured ceiling are still reported and
+ *   the planner's headline keeps its measured form (the driver prefixes it);
+ * - a run with no host context defaults to host-comparable (an unknown host
+ *   is not an out-of-band host).
+ */
+
+/** The run-host context the contract extends `summariseSweep` with. */
+interface SweepHostContext {
+  /** The host's 1-minute load average at verdict time. */
+  readonly loadAverage1min: number;
+}
+
+/**
+ * The summary shape the contract adds — optional fields so the red specs
+ * typecheck against the current `SweepSummary`, which does not carry them
+ * yet. The implementing sibling makes them part of the shipped type.
+ */
+type HostBandedSummary = SweepSummary & {
+  readonly hostComparable?: boolean;
+  readonly hostBand?: {
+    readonly runLoadAverage1min?: number;
+    readonly maxLoadAverage1min?: number;
+    readonly referenceCommit?: string;
+    readonly referenceStartedAt?: string;
+  };
+};
+
+/**
+ * `summariseSweep` as the contract extends it: a third, optional host
+ * context. Typed locally so the red specs stay typecheck-clean against the
+ * current two-argument signature (the cast is inert once the sibling ships
+ * the widened parameter).
+ */
+const summariseWithHost = summariseSweep as unknown as (
+  steps: readonly SweepStepResult[],
+  planStopReason: 'ceiling' | 'budget',
+  hostContext?: SweepHostContext,
+) => HostBandedSummary;
+
+/** The committed reference sweep the band and its provenance derive from. */
+function referenceSweep(): { commit: string; startedAt: string } {
+  const file = path.resolve(process.cwd(), 'docs/perf/sweep-reference.json');
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+describe('sweep host-band comparability', () => {
+  it('names the band threshold as a constant beside the sweep constants', () => {
+    // Namespace access: the export does not exist yet, and a static named
+    // import of a missing export would break the whole file at load time.
+    expect(
+      (sweepPlanModule as Record<string, unknown>).SWEEP_HOST_BAND_MAX_LOAD1,
+    ).toBe(8);
+  });
+
+  it('reports an in-band run as host-comparable with an unchanged headline', () => {
+    const steps = [measuredStep(0, 50, 58), measuredStep(1, 100, 27)];
+
+    const summary = summariseWithHost(steps, 'ceiling', {
+      loadAverage1min: 6.2,
+    });
+
+    expect(summary.hostComparable).toBe(true);
+    expect(summary.stopReason).toBe('below-threshold');
+    expect(summary.playableEnemyCount).toBe(50);
+    expect(summary.headline).toBe(
+      'playable to 50 enemies; first failure at 100 with average 27.0 FPS',
+    );
+    // The measured per-step figures are unaffected.
+    expect(summary.rows.map((row) => row.averageFps)).toEqual([58, 27]);
+  });
+
+  it('caveats an out-of-band run while still reporting the measured figures', () => {
+    const reference = referenceSweep();
+    // The 2026-12-18 re-run's shape: every step fails on a busy host.
+    const steps = [measuredStep(0, 50, 7.2), measuredStep(1, 100, 4.1)];
+
+    const summary = summariseWithHost(steps, 'ceiling', {
+      loadAverage1min: 15.8,
+    });
+
+    expect(summary.hostComparable).toBe(false);
+    expect(summary.hostBand).toBeDefined();
+    expect(summary.hostBand?.runLoadAverage1min).toBe(15.8);
+    expect(summary.hostBand?.maxLoadAverage1min).toBe(8);
+    // The band names the reference sweep it is derived from.
+    expect(summary.hostBand?.referenceCommit).toBe(reference.commit);
+    expect(summary.hostBand?.referenceStartedAt).toBe(reference.startedAt);
+
+    // The measurement is still recorded — only the comparison is invalidated:
+    // the per-step FPS and the measured ceiling are still reported, and the
+    // planner's headline keeps its measured form (the driver prefixes it).
+    expect(summary.stopReason).toBe('below-threshold');
+    expect(summary.playableEnemyCount).toBeNull();
+    expect(summary.failure?.enemyCount).toBe(50);
+    expect(summary.rows[0].averageFps).toBe(7.2);
+    expect(summary.headline).toBe(
+      'playable to 0 enemies; first failure at 50 with average 7.2 FPS',
+    );
+  });
+
+  it('treats a run exactly at the band threshold as in-band', () => {
+    const summary = summariseWithHost([measuredStep(0, 50, 60)], 'ceiling', {
+      loadAverage1min: 8,
+    });
+
+    expect(summary.hostComparable).toBe(true);
+  });
+
+  it('defaults a run without host context to host-comparable', () => {
+    const summary = summariseSweep([measuredStep(0, 50, 60)], 'ceiling');
+
+    expect((summary as HostBandedSummary).hostComparable).toBe(true);
   });
 });

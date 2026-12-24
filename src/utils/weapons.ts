@@ -110,6 +110,13 @@ export type WeaponId =
   | 'nova'
   | 'mortar'
   | 'arc'
+  // New area weapon (F3, parent AH-0MXEIDMD40018VSV): an onFire expanding
+  // ground-wave ring with a larger radius than Nova for the same low 1-hit
+  // damage.
+  | 'quake'
+  // New area weapon (F4, parent AH-0MXEIDMD40018VSV): an onRandom pair of
+  // small detonations sampled within range, mirroring the Mortar seam.
+  | 'depth_charge'
   // Net-new (epic AH-0MVCC8XSS007P01Z, AH-0MVCRC52P001YIPW): ordinary
   // catalogue weapons spread across the campaign's later levels.
   | 'rear_guard'
@@ -117,6 +124,60 @@ export type WeaponId =
   | 'railgun'
   | 'shard_swarm'
   | 'heavy_slug';
+
+// ── Weapon category ─────────────────────────────────────────────────
+
+/**
+ * First-class weapon **category** metadata (F1, parent AH-0MXEIDMD40018VSV):
+ * every catalogue weapon carries exactly one, so later features can reason
+ * about the rapid / long / area families without hard-coding membership
+ * lists.
+ *
+ * - `'rapid'` — high-cadence bullet-stream weapons (spread, dual, rapid,
+ *   shard_swarm, options).
+ * - `'long'` — single-target, range-dominant weapons (wave_laser, ricochet,
+ *   cluster, railgun, heavy_slug).
+ * - `'area'` — area-of-effect weapons (nova, mortar, arc, quake, depth_charge).
+ * - `'exempt'` — weapons deliberately outside the three families (cannon,
+ *   rear_guard, broadside): the classification exists so the omission is
+ *   explicit, never accidental.
+ *
+ * Authored as data (`category` in `src/data/weapons.csv`); the confirmed
+ * classification is pinned by `src/data/weaponsCsvSeed.test.ts`.
+ */
+export type WeaponCategory = 'rapid' | 'long' | 'area' | 'exempt';
+
+/** Every weapon category, in a stable display order. */
+export const WEAPON_CATEGORY_IDS: readonly WeaponCategory[] = [
+  'rapid',
+  'long',
+  'area',
+  'exempt',
+];
+
+/**
+ * The SFX (and cadence) register a drawn weapon category speaks in
+ * (F5, parent AH-0MXEIDMD40018VSV).
+ *
+ * - `'high'` — rapid: dense high-subdivision rhythms and bright hi-hat /
+ *   cowbell / triangle fire cues.
+ * - `'mid'` — long: sparse mid-subdivision rhythms and snare / tom fire cues.
+ * - `'low'` — area: spaced onsets and bass-drum fire cues.
+ *
+ * `exempt` weapons (`cannon`, `rear_guard`, `broadside`) are deliberately
+ * outside the three families and carry no category register (`null`).
+ */
+export type WeaponCategoryRegister = 'high' | 'mid' | 'low';
+
+/** The category → register mapping shared by the cadence and SFX guards. */
+export const WEAPON_CATEGORY_REGISTERS: Readonly<
+  Record<WeaponCategory, WeaponCategoryRegister | null>
+> = Object.freeze({
+  rapid: 'high',
+  long: 'mid',
+  area: 'low',
+  exempt: null,
+});
 
 // ── AOE descriptors ─────────────────────────────────────────────────
 
@@ -193,7 +254,13 @@ export interface AoEDescriptor {
  * The AOE weapon ids, in catalogue order. Exposed so dispatch and tests can
  * iterate the family without hard-coding the membership list.
  */
-export const AOE_WEAPON_IDS: readonly WeaponId[] = ['nova', 'mortar', 'arc'];
+export const AOE_WEAPON_IDS: readonly WeaponId[] = [
+  'nova',
+  'mortar',
+  'arc',
+  'quake',
+  'depth_charge',
+];
 
 /** Returns true when `id` is an AOE weapon (carries an {@link AoEDescriptor}). */
 export function isAoeWeapon(id: WeaponId): boolean {
@@ -274,6 +341,13 @@ export const CODE_WEAPON_SUBDIVISIONS: WeaponSubdivisions = {
   nova: 0.25,
   mortar: 0.5,
   arc: 1,
+  // Quake fires once every four beats (0.25), matching Nova's spaced
+  // low-register area cadence so its larger radius stays inside the budget.
+  quake: 0.25,
+  // Depth Charge fires its pair once every four beats (0.25), keeping the
+  // low-register area cadence while the pair splits coverage across two
+  // smaller detonations.
+  depth_charge: 0.25,
   // 2/beat → 1/beat: 50 %.
   rear_guard: 1,
   // 0.5/beat → 0.25/beat: 50 %.
@@ -335,6 +409,11 @@ export const WEAPON_NOVA_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.nova;
 export const WEAPON_MORTAR_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.mortar;
 /** Default Arc subdivision (once per beat → 750 ms at 80 BPM) — code fallback value. */
 export const WEAPON_ARC_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.arc;
+/** Default Quake subdivision (once every 4 beats → 3000 ms at 80 BPM) — code fallback value. */
+export const WEAPON_QUAKE_SUBDIVISION = CODE_WEAPON_SUBDIVISIONS.quake;
+/** Default Depth Charge subdivision (once every 4 beats → 3000 ms at 80 BPM) — code fallback value. */
+export const WEAPON_DEPTH_CHARGE_SUBDIVISION =
+  CODE_WEAPON_SUBDIVISIONS.depth_charge;
 /** Default Rear Guard subdivision (1 shot per beat → 750 ms at 80 BPM) — code fallback value. */
 export const WEAPON_REAR_GUARD_SUBDIVISION =
   CODE_WEAPON_SUBDIVISIONS.rear_guard;
@@ -446,6 +525,18 @@ export const WEAPON_MORTAR_FIRE_RATE = beatSubdivisionMs(WEAPON_MORTAR_SUBDIVISI
  * the default 80 BPM), the fastest AOE cadence.
  */
 export const WEAPON_ARC_FIRE_RATE = beatSubdivisionMs(WEAPON_ARC_SUBDIVISION);
+/**
+ * Fire rate interval for the Quake AOE weapon (ms) — 1 shot every 4 beats
+ * (3000 ms at the default 80 BPM). A spaced low-register ground wave.
+ */
+export const WEAPON_QUAKE_FIRE_RATE = beatSubdivisionMs(WEAPON_QUAKE_SUBDIVISION);
+/**
+ * Fire rate interval for the Depth Charge AOE weapon (ms) — 1 pair every 4
+ * beats (3000 ms at the default 80 BPM). A spaced low-register double blast.
+ */
+export const WEAPON_DEPTH_CHARGE_FIRE_RATE = beatSubdivisionMs(
+  WEAPON_DEPTH_CHARGE_SUBDIVISION,
+);
 /** Fire rate interval for the Rear Guard (ms) — 2 shots per beat (375 ms). */
 export const WEAPON_REAR_GUARD_FIRE_RATE = beatSubdivisionMs(
   WEAPON_REAR_GUARD_SUBDIVISION,
@@ -525,6 +616,13 @@ export const WEAPON_BULLET_LIFETIME = {
   mortar: 1.0,
   /** Arc — the bolt resolves instantly; no travelling bullet. */
   arc: 0.25,
+  /** Quake — the ground-wave ring resolves instantly; no travelling bullet. */
+  quake: 0.25,
+  /**
+   * Depth Charge — supplies the random-detonation range basis
+   * (`projectileSpeed × lifetime` = 180 px at level 0); no travelling shell.
+   */
+  depth_charge: 1.0,
   /**
    * Rear Guard — matches the cannon's reach (~262 px); its identity is the
    * backward coverage, not range.
@@ -579,6 +677,10 @@ export const BULLET_COLORS = {
   mortar: 0xff6600,
   /** Arc chaining bolt — electric purple. */
   arc: 0xcc66ff,
+  /** Quake ground wave — warm earth amber, distinct from every other weapon. */
+  quake: 0xddaa55,
+  /** Depth Charge — deep sea blue, distinct from every other weapon. */
+  depth_charge: 0x3388ff,
   /** Rear Guard — warm rose, matching its backward-covering shot. */
   rear_guard: 0xff5599,
   /** Broadside — bright teal, matching its perpendicular pair. */
@@ -611,6 +713,13 @@ export const AOE_RADII = {
   mortar: 27,
   /** Arc chaining reach — the longest AOE, spanning nearby targets (58.8 % of 60 px). */
   arc: 46,
+  /** Quake ground-wave radius — larger than Nova's defensive pulse (40 px). */
+  quake: 40,
+  /**
+   * Depth Charge — small individual detonation radius (18 px). Two blasts
+   * per shot keep the pair's combined coverage below Mortar's single blast.
+   */
+  depth_charge: 18,
 } as const;
 
 // ── Cluster/MIRV split tuning ───────────────────────────────────────
@@ -755,7 +864,8 @@ export type BulletShape =
   | 'diamond'
   | 'spark'
   | 'chevron'
-  | 'pellet';
+  | 'pellet'
+  | 'mine';
 
 // ── Weapon definition ───────────────────────────────────────────────
 
@@ -818,6 +928,13 @@ export interface WeaponDefinition {
    * gym help overlay so help copy cannot drift from the catalogue.
    */
   description: string;
+  /**
+   * First-class weapon **category** (F1, parent AH-0MXEIDMD40018VSV): the
+   * family the weapon belongs to. Exactly one per weapon — never absent and
+   * never two — so a feature can never mistake an unclassified weapon for an
+   * exempt one. Authored as `category` in `src/data/weapons.csv`.
+   */
+  category: WeaponCategory;
   /** Relative angle offsets in radians — each fires at `heading + offset`. */
   offsets: ReadonlyArray<number>;
   /**
@@ -1200,6 +1317,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'cannon',
     name: 'Cannon',
     description: 'Permanent default weapon — one bullet straight ahead.',
+    category: 'exempt',
     offsets: [0],
     fireRateMs: WEAPON_CANNON_FIRE_RATE,
     bulletColor: BULLET_COLORS.cannon,
@@ -1230,6 +1348,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'spread',
     name: 'Spread',
     description: 'Adds a 3-bullet fan (−30°/0°/+30°).',
+    category: 'rapid',
     offsets: [(-30 * Math.PI) / 180, 0, (30 * Math.PI) / 180],
     fireRateMs: WEAPON_SPREAD_FIRE_RATE,
     bulletColor: BULLET_COLORS.spread,
@@ -1264,6 +1383,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'dual',
     name: 'Dual',
     description: 'Adds two side-by-side bullets.',
+    category: 'rapid',
     // Two parallel bullets, side-by-side across the direction of travel:
     // both fly at heading + 0° but are launched offset perpendicular to
     // the heading by ±DUAL_SIDE_OFFSET px.
@@ -1301,6 +1421,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'rapid',
     name: 'Rapid',
     description: 'Adds single bullets at a much higher fire rate.',
+    category: 'rapid',
     offsets: [0],
     fireRateMs: WEAPON_RAPID_FIRE_RATE,
     bulletColor: BULLET_COLORS.rapid,
@@ -1340,6 +1461,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Wave Laser',
     description:
       'Adds a short red laser beam that fires in a random direction biased toward the nearest enemy and deals 1 damage to the first enemy it hits.',
+    category: 'long',
     // A single beam per shot, never a fan or a pair (AC1). Its direction is
     // drawn per shot from the scene RNG, biased toward the nearest enemy,
     // rather than always following the ship's heading (AH-0MW10J31B0053E56).
@@ -1388,6 +1510,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Ricochet',
     description:
       'Adds edge-bouncing shots that ricochet off the arena walls.',
+    category: 'long',
     // A single aimed pellet along the ship's heading; it reflects at the edges.
     offsets: [0],
     fireRateMs: WEAPON_RICOCHET_FIRE_RATE,
@@ -1421,6 +1544,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Cluster Missile',
     description:
       'Adds a missile that splits into a radial cluster of warheads.',
+    category: 'long',
     // A single aimed missile along the ship's heading; it splits once.
     offsets: [0],
     fireRateMs: WEAPON_CLUSTER_FIRE_RATE,
@@ -1459,6 +1583,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Options',
     description:
       'Adds orbiting satellite pods that each fire radially outward, in the direction of the orb.',
+    category: 'rapid',
     // The orbit descriptor drives pod firing; the single `[0]` offset is a
     // harmless fallback (the shared core never reads the pattern for an
     // orbit weapon).
@@ -1505,6 +1630,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Nova',
     description:
       'AOE: an expanding ring around the ship damages every enemy and clears bullets within its radius.',
+    category: 'area',
     // The onFire ring resolves at the ship; no travelling bullet is spawned.
     offsets: [0],
     fireRateMs: WEAPON_NOVA_FIRE_RATE,
@@ -1532,6 +1658,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Mortar',
     description:
       'AOE: detonates at a random point within range, damaging enemies and clearing bullets in a blast.',
+    category: 'area',
     offsets: [0],
     fireRateMs: WEAPON_MORTAR_FIRE_RATE,
     bulletColor: BULLET_COLORS.mortar,
@@ -1565,6 +1692,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Arc',
     description:
       'AOE: a chaining bolt strikes the nearest enemy and arcs to nearby targets, clearing bullets along the path.',
+    category: 'area',
     // The onFire chain resolves immediately; no travelling bullet.
     offsets: [0],
     fireRateMs: WEAPON_ARC_FIRE_RATE,
@@ -1598,6 +1726,70 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
       chains: 2,
     },
   },
+  // ── New area weapon (F3, parent AH-0MXEIDMD40018VSV) ─────────────
+  //
+  // An `onFire` expanding ground-wave ring centred on the ship: a larger
+  // radius than Nova for the same low 1-hit damage, so it trades pinpoint
+  // coverage for area denial. Low-register bass-drum feel.
+  quake: {
+    id: 'quake',
+    name: 'Quake',
+    description:
+      'AOE: an expanding ground-wave ring around the ship damages every enemy and clears bullets within its larger radius.',
+    category: 'area',
+    // The onFire ring resolves at the ship; no travelling bullet is spawned.
+    offsets: [0],
+    fireRateMs: WEAPON_QUAKE_FIRE_RATE,
+    bulletColor: BULLET_COLORS.quake,
+    // In-flight identity: the shared `pulse-ring` primitive (a slow wide
+    // pulse ring) reads as a ground wave rather than Nova's plain `ring`.
+    bulletShape: 'pulse-ring',
+    // Low-register launch flash at the ship when the ground wave expands —
+    // the shared combat-core muzzle-flash path drives it from this metadata,
+    // so the game and every gym show the same launch flash.
+    muzzleFlash: { color: BULLET_COLORS.quake, radius: 11, duration: 0.16 },
+    bulletSize: 1.3,
+    bulletLifetime: WEAPON_BULLET_LIFETIME.quake,
+    aoe: {
+      trigger: 'onFire',
+      radius: AOE_RADII.quake,
+      damagesEnemies: true,
+      clearsEnemyBullets: true,
+    },
+  },
+  // ── New area weapon (F4, parent AH-0MXEIDMD40018VSV) ─────────────
+  //
+  // An `onRandom` pair of small detonations sampled within range, mirroring
+  // the Mortar seam but two low-damage blasts. Low-register bass-drum feel.
+  depth_charge: {
+    id: 'depth_charge',
+    name: 'Depth Charge',
+    description:
+      'AOE: two small detonations at random points within range, each damaging enemies and clearing bullets in a small blast.',
+    category: 'area',
+    // Two pattern bullets = two detonations per shot through the shared
+    // onRandom seam (which fires one detonation per pattern offset).
+    offsets: [0, 0],
+    fireRateMs: WEAPON_DEPTH_CHARGE_FIRE_RATE,
+    bulletColor: BULLET_COLORS.depth_charge,
+    // In-flight identity: the shared `warhead` primitive (a falling shell
+    // with a fiery tail) reads as a depth-charge canister, distinct from
+    // Mortar's plain `shell`.
+    bulletShape: 'warhead',
+    // Low-register launch flash at the ship when the pair fires — the shared
+    // combat-core muzzle-flash path drives it from this metadata, so the game
+    // and every gym show the same launch flash.
+    muzzleFlash: { color: BULLET_COLORS.depth_charge, radius: 8, duration: 0.14 },
+    bulletSize: 0.9,
+    bulletLifetime: WEAPON_BULLET_LIFETIME.depth_charge,
+    aoe: {
+      trigger: 'onRandom',
+      radius: AOE_RADII.depth_charge,
+      damagesEnemies: true,
+      clearsEnemyBullets: true,
+      projectileSpeed: 180,
+    },
+  },
   // ── Net-new weapons (epic AH-0MVCC8XSS007P01Z) ────────────────────
   //
   // AH-0MVCRC52P001YIPW adds five net-new weapons beyond the original 11.
@@ -1611,6 +1803,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'rear_guard',
     name: 'Rear Guard',
     description: 'Adds a backward shot that covers the ship\u2019s tail.',
+    category: 'exempt',
     // A single shot directly behind the heading — the catalogue's only
     // rearward weapon, complementing the forward-facing cannon family.
     offsets: [Math.PI],
@@ -1651,6 +1844,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'broadside',
     name: 'Broadside',
     description: 'Adds two shots perpendicular to the heading (left and right).',
+    category: 'exempt',
     // A perpendicular pair — no forward shot at all, so the weapon is a
     // distinct tactical trade (wide coverage, no nose coverage).
     offsets: [(-90 * Math.PI) / 180, (90 * Math.PI) / 180],
@@ -1696,6 +1890,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     name: 'Railgun',
     description:
       'Adds a slow, long-range tracer that pierces a line once it is upgraded.',
+    category: 'long',
     // A single aimed shot along the heading, the slowest and heaviest cadence
     // in the catalogue; the shared damage-budget curve is what grows it from a
     // heavy single shot into a line piercer.
@@ -1739,6 +1934,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'shard_swarm',
     name: 'Shard Swarm',
     description: 'Adds a tight five-shard fan (±15°).',
+    category: 'rapid',
     // A narrow five-way fan: denser than spread but with a much tighter arc,
     // so it reads as a shotgun burst rather than a broad fan.
     offsets: [
@@ -1785,6 +1981,7 @@ export const DEFAULT_WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> = {
     id: 'heavy_slug',
     name: 'Heavy Slug',
     description: 'Adds one huge, slow, long-range slug per shot.',
+    category: 'long',
     offsets: [0],
     fireRateMs: WEAPON_HEAVY_SLUG_FIRE_RATE,
     bulletColor: BULLET_COLORS.heavy_slug,
@@ -1907,6 +2104,51 @@ export const WEAPON_CATALOGUE_INVARIANT_REPORT: WeaponCatalogueInvariantReport =
  */
 export const WEAPON_CATALOGUE: Record<WeaponId, WeaponDefinition> =
   WEAPON_CATALOGUE_BUILD.catalogue;
+
+/**
+ * The weapon ids in each category, in catalogue order (F1, parent
+ * AH-0MXEIDMD40018VSV). Derived from the runtime {@link WEAPON_CATALOGUE} so a
+ * designer's CSV edit or a guard fallback cannot leave these lists stale, and
+ * because the `Record<WeaponCategory, …>` type makes every category exhaustive.
+ *
+ * The lists partition {@link WEAPON_IDS}: every weapon appears in exactly one
+ * category (`src/data/weaponsCsvSeed.test.ts` pins the partition).
+ */
+export const WEAPON_CATEGORY_WEAPONS: Readonly<
+  Record<WeaponCategory, readonly WeaponId[]>
+> = {
+  rapid: WEAPON_IDS.filter(
+    (id) => WEAPON_CATALOGUE[id].category === 'rapid',
+  ),
+  long: WEAPON_IDS.filter(
+    (id) => WEAPON_CATALOGUE[id].category === 'long',
+  ),
+  area: WEAPON_IDS.filter(
+    (id) => WEAPON_CATALOGUE[id].category === 'area',
+  ),
+  exempt: WEAPON_IDS.filter(
+    (id) => WEAPON_CATALOGUE[id].category === 'exempt',
+  ),
+};
+
+/**
+ * Returns the {@link WeaponCategory} of a catalogue weapon. The single accessor
+ * for callers that need a weapon's category (a later feature's dispatch seam),
+ * read from the runtime catalogue so it always reflects the shipped CSV.
+ */
+export function weaponCategory(id: WeaponId): WeaponCategory {
+  return WEAPON_CATALOGUE[id].category;
+}
+
+/**
+ * The SFX register for a weapon's category, or `null` for an `exempt` weapon.
+ * Read from the runtime catalogue so a CSV category edit is reflected here.
+ */
+export function weaponCategoryRegister(
+  id: WeaponId,
+): WeaponCategoryRegister | null {
+  return WEAPON_CATEGORY_REGISTERS[weaponCategory(id)];
+}
 
 /**
  * Default shots-per-beat for each weapon, **derived from the parsed

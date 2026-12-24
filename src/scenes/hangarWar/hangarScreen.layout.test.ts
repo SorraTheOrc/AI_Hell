@@ -26,7 +26,9 @@ import { advanceGame, bootScene, type BootedGame } from '../../test/gameHarness'
 import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import { createRingState } from '../../core/hangarWar/hexRing';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../../core/hangarWar/__fixtures__/generatedRings';
 import {
   HANGAR_CATALOGUE,
 } from '../../data/hangarCatalogue';
@@ -57,7 +59,8 @@ function clonePayload(payload: HangarWarPayload): HangarWarPayload {
 /** The authored ring 1 with only the starter kit owned (widest unlock labels). */
 function brokeAuthoredPayload(): HangarWarPayload {
   const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+  payload.seed = GENERATED_RINGS_SEED;
   payload.hangar.unlockedHulls = ['hull-1'];
   payload.hangar.unlockedWeapons = ['spread'];
   payload.hangar.ownedModifiers = [];
@@ -70,8 +73,9 @@ function brokeAuthoredPayload(): HangarWarPayload {
 
 /** A veteran hangar: every label-bearing row present, incl. a blocked power-up. */
 function veteranPayload(): HangarWarPayload {
-  const payload = createDefaultPayload(7);
-  payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+  const payload = createDefaultPayload(GENERATED_RINGS_SEED);
+  payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+  payload.seed = GENERATED_RINGS_SEED;
   payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
   payload.hangar.unlockedWeapons = ['spread', 'wave_laser', 'ricochet', 'cluster'];
   payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
@@ -97,6 +101,12 @@ function veteranPayload(): HangarWarPayload {
   ];
   payload.hangar.bankedMinerals = 5000;
   payload.hangar.bankedCores = 50;
+  // Hold the two lower-aggression hexes so the default target is `hex-r1-3`
+  // (a short resistance marker on `Spread`), keeping the layout fixture focused
+  // on the widest row labels rather than an unrelated long matchup suffix.
+  for (const id of ['hex-r1-1', 'hex-r1-2']) {
+    payload.ring.hexes.find((hex) => hex.id === id)!.held = true;
+  }
   return payload;
 }
 
@@ -200,15 +210,21 @@ describe('hangar framed three-column layout (AH-0MWW5JJLV000SK95)', () => {
     const equipPayload = planOwnedBrokeEquipPayload();
     // The fixture really exercises the levelled equip rows, so the loop below
     // is not vacuously green (AH-0MXB1JDJH006S9YM AC4).
-    const equipModel = buildHangarScreenModel(equipPayload);
+    const equipModel = buildHangarScreenModel(equipPayload, HANGAR_CATALOGUE, {
+      definitions: [],
+    });
     expect(equipModel.equipOptions.length).toBeGreaterThan(0);
     expect(equipModel.equipOptions.some((row) => row.state === 'unaffordable')).toBe(
       true,
     );
 
     const models = [
-      buildHangarScreenModel(brokeAuthoredPayload()),
-      buildHangarScreenModel(veteranPayload()),
+      buildHangarScreenModel(brokeAuthoredPayload(), HANGAR_CATALOGUE, {
+        definitions: [],
+      }),
+      buildHangarScreenModel(veteranPayload(), HANGAR_CATALOGUE, {
+        definitions: [],
+      }),
       equipModel,
     ];
     for (const model of models) {

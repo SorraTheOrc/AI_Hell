@@ -80,8 +80,8 @@ import {
 } from './weaponStrength';
 
 describe('WEAPON_CATALOGUE', () => {
-  test('contains the eight conventional/beam weapons, the three AOE weapons and the five net-new weapons', () => {
-    expect(Object.keys(WEAPON_CATALOGUE).length).toBe(16);
+  test('contains the eight conventional/beam weapons, the five AOE weapons and the five net-new weapons', () => {
+    expect(Object.keys(WEAPON_CATALOGUE).length).toBe(18);
     expect(WEAPON_CATALOGUE.cannon).toBeDefined();
     expect(WEAPON_CATALOGUE.spread).toBeDefined();
     expect(WEAPON_CATALOGUE.dual).toBeDefined();
@@ -93,6 +93,8 @@ describe('WEAPON_CATALOGUE', () => {
     expect(WEAPON_CATALOGUE.nova).toBeDefined();
     expect(WEAPON_CATALOGUE.mortar).toBeDefined();
     expect(WEAPON_CATALOGUE.arc).toBeDefined();
+    expect(WEAPON_CATALOGUE.quake).toBeDefined();
+    expect(WEAPON_CATALOGUE.depth_charge).toBeDefined();
     // Net-new weapons (AH-0MVCRC52P001YIPW) — ordinary catalogue entries.
     expect(WEAPON_CATALOGUE.rear_guard).toBeDefined();
     expect(WEAPON_CATALOGUE.broadside).toBeDefined();
@@ -279,8 +281,14 @@ describe('isTimedWeapon (GDD §4.4 — cumulative + timed model)', () => {
 });
 
 describe('AOE weapons (parent AH-0MUOOB3OR001V8CD AC1)', () => {
-  test('there are three mechanically distinct AOE weapons', () => {
-    expect(AOE_WEAPON_IDS).toEqual(['nova', 'mortar', 'arc']);
+  test('there are five mechanically distinct AOE weapons', () => {
+    expect(AOE_WEAPON_IDS).toEqual([
+      'nova',
+      'mortar',
+      'arc',
+      'quake',
+      'depth_charge',
+    ]);
     for (const id of AOE_WEAPON_IDS) {
       expect(isAoeWeapon(id)).toBe(true);
       expect(WEAPON_CATALOGUE[id].aoe).toBeDefined();
@@ -320,15 +328,20 @@ describe('AOE weapons (parent AH-0MUOOB3OR001V8CD AC1)', () => {
     // The conventional base lifetime was halved by the range reduction
     // (AH-0MUU131PU006O7ZD) and is untouched by the level-0 output trim.
     expect(WEAPON_BULLET_LIFETIME.cannon).toBeCloseTo(1.5 / 2, 10);
-    // The AOE radii keep their ordering (Arc > Nova > Mortar) after the trim.
-    expect(AOE_RADII.arc).toBeGreaterThan(AOE_RADII.nova);
+    // The AOE radii keep their ordering (Arc > Quake > Nova > Mortar) after
+    // the trim; Quake deliberately exceeds Nova's defensive pulse.
+    expect(AOE_RADII.arc).toBeGreaterThan(AOE_RADII.quake);
+    expect(AOE_RADII.quake).toBeGreaterThan(AOE_RADII.nova);
     expect(AOE_RADII.nova).toBeGreaterThan(AOE_RADII.mortar);
+    expect(AOE_RADII.mortar).toBeGreaterThan(AOE_RADII.depth_charge);
   });
 
   test('each catalogue aoe.radius reflects the halved AOE_RADII value (AC2)', () => {
     expect(WEAPON_CATALOGUE.nova.aoe!.radius).toBe(AOE_RADII.nova);
     expect(WEAPON_CATALOGUE.mortar.aoe!.radius).toBe(AOE_RADII.mortar);
     expect(WEAPON_CATALOGUE.arc.aoe!.radius).toBe(AOE_RADII.arc);
+    expect(WEAPON_CATALOGUE.quake.aoe!.radius).toBe(AOE_RADII.quake);
+    expect(WEAPON_CATALOGUE.depth_charge.aoe!.radius).toBe(AOE_RADII.depth_charge);
   });
 
   test('Nova resolves an onFire ring at the ship', () => {
@@ -350,6 +363,34 @@ describe('AOE weapons (parent AH-0MUOOB3OR001V8CD AC1)', () => {
     expect(aoe.projectileSpeed).toBe(180);
     expect(aoe.projectileSpeed!).toBeLessThan(BULLET_SPEED);
     expect(WEAPON_CATALOGUE.mortar.bulletLifetime).toBeGreaterThan(0);
+  });
+
+  test('Quake resolves a larger onFire ring than Nova with low 1-hit damage', () => {
+    const aoe = WEAPON_CATALOGUE.quake.aoe!;
+    expect(aoe.trigger).toBe('onFire');
+    expect(aoe.radius).toBeGreaterThan(WEAPON_CATALOGUE.nova.aoe!.radius);
+    expect(aoe.damagesEnemies).toBe(true);
+    expect(aoe.clearsEnemyBullets).toBe(true);
+    // Low 1-hit damage (the descriptor default).
+    expect(aoe.damage ?? 1).toBe(1);
+    expect(WEAPON_CATALOGUE.quake.category).toBe('area');
+  });
+
+  test('Depth Charge resolves an onRandom pair of small low-damage blasts within range', () => {
+    const aoe = WEAPON_CATALOGUE.depth_charge.aoe!;
+    expect(aoe.trigger).toBe('onRandom');
+    expect(aoe.radius).toBeGreaterThan(0);
+    expect(aoe.radius).toBeLessThan(WEAPON_CATALOGUE.mortar.aoe!.radius);
+    expect(aoe.damagesEnemies).toBe(true);
+    expect(aoe.clearsEnemyBullets).toBe(true);
+    expect(typeof aoe.projectileSpeed).toBe('number');
+    expect(aoe.projectileSpeed!).toBeGreaterThan(0);
+    // Low 1-hit damage (the descriptor default) on each detonation.
+    expect(aoe.damage ?? 1).toBe(1);
+    // Two pattern offsets = the onRandom pair the shared seam fires.
+    expect(WEAPON_CATALOGUE.depth_charge.offsets).toHaveLength(2);
+    expect(WEAPON_CATALOGUE.depth_charge.category).toBe('area');
+    expect(WEAPON_CATALOGUE.depth_charge.bulletLifetime).toBeGreaterThan(0);
   });
 
   test('Arc resolves an onFire chain to nearby targets', () => {
@@ -734,6 +775,8 @@ describe('configurable beat subdivisions (AH-0MUAYB8EH005RJ8B AC2/AC6)', () => {
       nova: 0.25,
       mortar: 0.5,
       arc: 1,
+      quake: 0.25,
+      depth_charge: 0.25,
       rear_guard: 2,
       broadside: 0.5,
       railgun: 0.25,
@@ -1463,6 +1506,10 @@ const LEVEL0_OUTPUT_BASELINE: Readonly<Record<WeaponId, number>> = {
   mortar: (35 * 35 * 2) / 3,
   // 60 px radius² × 1.33 shots/s (one bolt per beat).
   arc: (60 * 60 * 4) / 3,
+  // 52 px pre-change radius² × 0.33 shots/s (one pulse every 4 beats).
+  quake: (52 * 52) / 3,
+  // 36 px pre-change radius² (two 18 px blasts) × 0.33 shots/s.
+  depth_charge: (36 * 36) / 3,
   // 1 backward bullet × 2 shots/beat.
   rear_guard: 8 / 3,
   // 2 perpendicular bullets × 0.67 shots/s.
@@ -1488,6 +1535,8 @@ const EXPECTED_FAMILY: Readonly<Record<WeaponId, WeaponOutputFamily>> = {
   nova: 'aoe',
   mortar: 'aoe',
   arc: 'aoe',
+  quake: 'aoe',
+  depth_charge: 'aoe',
   rear_guard: 'projectile',
   broadside: 'projectile',
   railgun: 'pierce',
@@ -1701,11 +1750,11 @@ describe('level-0 strength budget (AH-0MVRENEME004FS8T AC1/AC2)', () => {
     // 1 bullet × the live E(13,16) superposition rung (3.25 onsets/beat) —
     // 54.2 %, inside both level-0 ceilings.
     rapid: { output: 13 / 3, sharePercent: (13 / 3 / 8) * 100 },
-    // Already inside the bound (single-hit beam, AH-0MVREBUJ5004HDRQ); the
-    // curve-flattening carve-out halves its cadence to 0.5 onsets/beat, which
-    // is the beam's only output axis (AH-0MVWAVL6R001UI60 /
-    // AH-0MW23FEDK006BRHK) — 25 %.
-    wave_laser: { output: 2 / 3, sharePercent: 25 },
+    // Single-hit beam (AH-0MVREBUJ5004HDRQ) with its cadence as its only
+    // output axis; the long-category mid rhythm register (F5) plays the live
+    // E(4,16) rung (1 onset/beat) — 50 % of the frozen baseline, inside both
+    // level-0 ceilings and the 50 % level-cap ceiling.
+    wave_laser: { output: 4 / 3, sharePercent: 50 },
     // 1 pellet × 0.5 shots/beat × 3 bounce targets — the cadence lever, 50 %.
     ricochet: { output: 2, sharePercent: 50 },
     // (missile + 2 warheads) × 0.25 shots/beat — the cadence lever, 50 %.
@@ -1718,6 +1767,10 @@ describe('level-0 strength budget (AH-0MVRENEME004FS8T AC1/AC2)', () => {
     mortar: { output: (27 * 27 * 2) / 3, sharePercent: (27 * 27) / 1225 * 100 },
     // 46 px radius² × 1.33 shots/beat — 58.8 %.
     arc: { output: (46 * 46 * 4) / 3, sharePercent: (46 * 46) / 3600 * 100 },
+    // 40 px radius² × 0.33 shots/beat — 40² vs the 52 px pre-change radius = 59.2 %.
+    quake: { output: (40 * 40) / 3, sharePercent: (40 * 40) / (52 * 52) * 100 },
+    // 18 px radius² × 0.33 shots/beat — 18² vs the 36 px pre-change radius = 25 %.
+    depth_charge: { output: (18 * 18) / 3, sharePercent: (18 * 18) / (36 * 36) * 100 },
     // 1 backward bullet × 1 shot/beat — the cadence lever, 50 %.
     rear_guard: { output: 4 / 3, sharePercent: 50 },
     // 2 perpendicular bullets × 0.25 shots/beat — the cadence lever, 50 %.

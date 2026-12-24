@@ -53,9 +53,10 @@
  *   - `forgetTarget(ledger, targetId)` — drops every weapon's credit for a
  *     target when it dies, so a respawned/reused target starts a fresh pair.
  *
- * The suite is **deliberately decoupled from the authored ring table**: this
- * file never imports `src/data/hexRingDefinitions.ts` and every lookup below is
- * synthetic, proving the rule reads no authored storage (parent AC14).
+ * The suite is **deliberately decoupled from any ring-content source**: this
+ * file never imports the retired authored ring table
+ * (`src/data/hexRingDefinitions.ts`) nor the seeded generator, and every lookup
+ * below is synthetic, proving the rule reads no authored storage (parent AC14).
  */
 
 import { describe, expect, it } from 'vitest';

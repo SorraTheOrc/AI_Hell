@@ -48,6 +48,8 @@ import type {
   SelectEnemyMixOptions,
   SelectLoadoutOptions,
   SweepEnemyMix,
+  SweepHostBand,
+  SweepHostContext,
   SweepLoadout,
   SweepPlan,
   SweepPlanOptions,
@@ -177,6 +179,8 @@ export interface SweepPlannerDeps {
   summariseSweep(
     steps: readonly SweepStepResult[],
     planStopReason: SweepPlan['stopReason'],
+    /** The run's host context; omitted = host-comparable by default. */
+    hostContext?: SweepHostContext,
   ): SweepSummary;
 }
 
@@ -247,6 +251,17 @@ export interface SweepRunReport {
   host: Record<string, unknown> | null;
   /** The measured commit (short hash), or `null` when unavailable. */
   commit: string | null;
+  /**
+   * Whether the run's 1-minute host load falls in the reference band
+   * (`SWEEP_HOST_BAND_MAX_LOAD1`). `false` means the measured figures stand
+   * but are **not comparable** with the recorded reference sweep.
+   */
+  hostComparable: boolean;
+  /**
+   * The host-band block (run load average, band bound, reference commit/date),
+   * or `null` when the run supplied no host context.
+   */
+  hostBand: SweepHostBand | null;
   /** Why the sweep stopped. */
   stopReason: SweepStopReason;
   /** The headline sentence (`playable to N enemies; …`). */
@@ -323,6 +338,11 @@ export function runSweep(
  * Every step row carries its enemy count, diving share, min/average/max FPS and
  * verdict; the loadout line carries the weapon/power-up ids **and their
  * levels**.
+ *
+ * An out-of-band host (`report.hostComparable === false`) adds one caveat line
+ * naming the run load and the reference band, and prefixes the headline so the
+ * measured ceiling cannot be read as a comparison with the reference sweep;
+ * an in-band run stays uncaveated.
  */
 export function formatSweepTable(report: SweepRunReport): string;
 

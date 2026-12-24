@@ -29,7 +29,10 @@ import {
   MINI_BOSS_GYM_COLOR,
   MINI_BOSS_GYM_HEX_AGGRESSION,
   MINI_BOSS_GYM_HEX_ID,
+  MINI_BOSS_GYM_HEX_PAYLOAD,
   MINI_BOSS_GYM_HEX_PROFILE,
+  MINI_BOSS_GYM_HEX_RING_INDEX,
+  MINI_BOSS_GYM_HEX_SEED,
   MINI_BOSS_GYM_HP_PER_PHASE,
   MINI_BOSS_GYM_LEVEL,
   MINI_BOSS_GYM_NAME,
@@ -37,11 +40,17 @@ import {
   MINI_BOSS_GYM_REWARD_SEED,
   MINI_BOSS_FORMATION_START_X,
   MINI_BOSS_FORMATION_START_Y,
+  getGymMiniBossHexPayload,
   gymMiniBossConfigFor,
+  gymMiniBossHexDefinitionFor,
+  gymMiniBossHexProfileFor,
   isGymMiniBossHexProfileEnabled,
   selectGymMiniBossDesign,
+  selectGymMiniBossHexPayload,
   selectGymMiniBossHexProfile,
 } from './GymMiniBoss';
+import { createSampleHexWarPayload } from '../../core/hangarWar/__fixtures__/ringFixtures';
+import { ringDefinitionsFor } from '../../core/hangarWar/hexRing';
 import {
   MINI_BOSS_DESIGN_LEVELS,
   MINI_BOSS_DESIGNS,
@@ -50,7 +59,7 @@ import {
   miniBossDesignForLevel,
 } from '../../waves/miniBossDesigns';
 import { BULLET_COLORS } from '../../utils/weapons';
-import { findHexRingDefinition } from '../../data/hexRingDefinitions';
+import { findGeneratedRingDefinition } from '../../core/hangarWar/__fixtures__/generatedRings';
 import { buildHexBossProfile } from '../../core/hangarWar/hexBoss';
 import { SUMMONER_REINFORCEMENTS } from '../core/hexPersonalityMechanics';
 
@@ -658,12 +667,14 @@ describe('GymMiniBoss — hex-profile (deployed) parity (AH-0MWCOW71U002ZF2O)', 
   beforeEach(() => {
     // The arcade design path is the default; every case opts in explicitly.
     selectGymMiniBossHexProfile(false);
+    selectGymMiniBossHexPayload(MINI_BOSS_GYM_HEX_PAYLOAD);
   });
 
   afterEach(() => {
     booted?.game.destroy(true);
     booted = null;
     selectGymMiniBossHexProfile(false);
+    selectGymMiniBossHexPayload(MINI_BOSS_GYM_HEX_PAYLOAD);
   });
 
   /** Boots the gym (rebuilding the entity from the current module state). */
@@ -688,7 +699,7 @@ describe('GymMiniBoss — hex-profile (deployed) parity (AH-0MWCOW71U002ZF2O)', 
     });
 
   it('AC — the sample hex is authored data that demonstrates a weapon', () => {
-    const definition = findHexRingDefinition(MINI_BOSS_GYM_HEX_ID);
+    const definition = findGeneratedRingDefinition(MINI_BOSS_GYM_HEX_ID, MINI_BOSS_GYM_HEX_SEED);
     expect(definition).toBeDefined();
     // The sample's aggression is the authored hex's own value, so the shipped
     // difficulty mapping (level + hit-pool multiplier) is exercised for real.
@@ -777,6 +788,133 @@ describe('GymMiniBoss — hex-profile (deployed) parity (AH-0MWCOW71U002ZF2O)', 
 });
 
 /**
+ * Gym↔game parity for **generated-ring** deployment definitions
+ * (AH-0MWLE79AF0014AHJ).
+ *
+ * The hex-profile encounter's deployment definition is the ring's **weapon
+ * hex**, resolved from the seeded generator for the payload's seed and ring
+ * index (`ringWeaponHex` → `buildHexBossProfile`) — never a hard-coded
+ * `hex-r1-6` fixture id. These cases pin the resolution and prove the live boss
+ * wears the generated weapon hex's colour and opens with its catalogue volley.
+ */
+describe('GymMiniBoss — generated weapon-hex deployment (AH-0MWLE79AF0014AHJ)', () => {
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    selectGymMiniBossHexProfile(false);
+    selectGymMiniBossHexPayload(MINI_BOSS_GYM_HEX_PAYLOAD);
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    selectGymMiniBossHexProfile(false);
+    selectGymMiniBossHexPayload(MINI_BOSS_GYM_HEX_PAYLOAD);
+  });
+
+  /** The generator's single weapon hex for `payload`. */
+  const weaponHexFor = (payload: typeof MINI_BOSS_GYM_HEX_PAYLOAD) => {
+    const matches = ringDefinitionsFor(
+      payload.seed,
+      payload.ring.ringIndex,
+    ).filter((definition) => definition.weaponHex);
+    expect(matches).toHaveLength(1);
+    return matches[0];
+  };
+
+  /** The profile the game's `buildHexBossProfile` builds for that definition. */
+  const profileFor = (payload: typeof MINI_BOSS_GYM_HEX_PAYLOAD) => {
+    const definition = weaponHexFor(payload);
+    return buildHexBossProfile(
+      { id: definition.id, aggression: definition.baseAggression },
+      definition,
+    );
+  };
+
+  it('AC — the default sample hex is the generator’s ring weapon hex (no hard-coded fixture id)', () => {
+    expect(MINI_BOSS_GYM_HEX_PAYLOAD.ring.ringIndex).toBe(
+      MINI_BOSS_GYM_HEX_RING_INDEX,
+    );
+    const definition = weaponHexFor(MINI_BOSS_GYM_HEX_PAYLOAD);
+    expect(MINI_BOSS_GYM_HEX_ID).toBe(definition.id);
+    expect(MINI_BOSS_GYM_HEX_AGGRESSION).toBe(definition.baseAggression);
+    expect(gymMiniBossHexDefinitionFor(MINI_BOSS_GYM_HEX_PAYLOAD)).toEqual(
+      definition,
+    );
+    expect(MINI_BOSS_GYM_HEX_PROFILE).toEqual(
+      profileFor(MINI_BOSS_GYM_HEX_PAYLOAD),
+    );
+    expect(gymMiniBossHexProfileFor(MINI_BOSS_GYM_HEX_PAYLOAD)).toEqual(
+      profileFor(MINI_BOSS_GYM_HEX_PAYLOAD),
+    );
+  });
+
+  it('AC — HEX mode resolves the deployment definition for the payload’s seed and ring index', () => {
+    // A non-default payload whose generated weapon hex is not the ring-1
+    // fixture hex: the profile must follow the generator, not `hex-r1-6`.
+    const payload = createSampleHexWarPayload(4242, 2);
+    const definition = weaponHexFor(payload);
+    expect(definition.id).not.toBe(MINI_BOSS_GYM_HEX_ID);
+    expect(definition.id.startsWith('hex-r2-')).toBe(true);
+
+    selectGymMiniBossHexPayload(payload);
+    selectGymMiniBossHexProfile(true);
+
+    expect(getGymMiniBossHexPayload()).toEqual(payload);
+    const shared = profileFor(payload);
+    const spawn = {
+      x: MINI_BOSS_FORMATION_START_X,
+      y: MINI_BOSS_FORMATION_START_Y,
+      formationOffset: { row: 0, col: 0 },
+      hpPerPhase: MINI_BOSS_GYM_HP_PER_PHASE,
+    };
+    expect(gymMiniBossHexProfileFor(payload)).toEqual(shared);
+    expect(gymMiniBossConfigFor(MINI_BOSS_GYM_LEVEL, spawn)).toEqual(
+      hexMiniBossConfigForLevel(MINI_BOSS_GYM_LEVEL, {
+        ...spawn,
+        profile: shared,
+      }),
+    );
+    expect(shared.hexId).toBe(definition.id);
+    expect(shared.grant?.weaponId).not.toBeNull();
+    expect(shared.demonstration).not.toBeNull();
+    expect(shared.bodyColor).toBe(
+      BULLET_COLORS[shared.grant!.weaponId as keyof typeof BULLET_COLORS],
+    );
+  });
+
+  it('AC — the live hex-mode boss wears the generated weapon hex’s colour and volley', async () => {
+    const payload = createSampleHexWarPayload(4242, 2);
+    const shared = profileFor(payload);
+    selectGymMiniBossHexPayload(payload);
+    selectGymMiniBossHexProfile(true);
+
+    booted = await bootScene([GymMiniBoss]);
+    const scene = booted.scene as GymMiniBoss;
+    const boss = scene.formationMiniBoss;
+
+    expect(boss.resolvedConfig.color).toBe(shared.bodyColor);
+    expect(boss.resolvedConfig.demonstratedWeapon).toEqual(
+      shared.demonstration,
+    );
+
+    // Rule 2 is observable: phase 1 opens with the generated weapon hex's
+    // catalogue fan, in its colour. A `summoner` weapon hex can also leave
+    // minion bullets on the same tick, so the demonstration's own fan is the
+    // bullets in the demonstration colour.
+    boss.shootEnabled = true;
+    boss._simulateTelegraphElapsed();
+    scene.time.now = 2_000_000;
+    scene.tick(1 / 60);
+
+    const volley = scene
+      .getLiveEnemyBullets()
+      .filter((bullet) => bullet.color === shared.demonstration!.color);
+    expect(volley).toHaveLength(shared.demonstration!.offsets.length);
+  });
+});
+
+/**
  * Gym↔game parity for the **personality mechanics**
  * (AH-0MWEW50B10089D4W, AGENTS.md, `docs/GYM_PARITY.md`).
  *
@@ -789,7 +927,7 @@ describe('GymMiniBoss — hex-profile (deployed) parity (AH-0MWCOW71U002ZF2O)', 
 describe('GymMiniBoss — personality mechanics parity (AH-0MWEW50B10089D4W)', () => {
   /** The gym's authored sample hex with `personality` authored onto it. */
   const personalityDefinition = (personality: 'nebula' | 'summoner' | undefined) => ({
-    ...findHexRingDefinition(MINI_BOSS_GYM_HEX_ID)!,
+    ...findGeneratedRingDefinition(MINI_BOSS_GYM_HEX_ID, MINI_BOSS_GYM_HEX_SEED)!,
     ...(personality === undefined ? {} : { personality }),
   });
 

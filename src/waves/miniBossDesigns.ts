@@ -399,7 +399,7 @@ export function hexMiniBossConfigForLevel(
  * re-implements the mechanic.
  *
  * @param base — the level design's config (its own minions are kept).
- * @param personality — the deployment's authored personality.
+ * @param personality — the deployment's generated personality.
  * @returns the config's minion waves with the reinforcements appended.
  */
 function withSummonerReinforcements(

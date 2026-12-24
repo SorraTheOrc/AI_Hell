@@ -36,7 +36,7 @@ import {
 import { createRingState } from '../core/hangarWar/hexRing';
 import { createDefaultPayload } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload, HexState } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from '../core/hangarWar/__fixtures__/generatedRings';
 import {
   HANGAR_CATALOGUE,
   STARTER_WEAPON_ID,
@@ -49,7 +49,7 @@ import {
 function ringOnePayload(
   overrides: Partial<Record<string, Partial<HexState>>> = {},
 ): HangarWarPayload {
-  const ring = createRingState(1, HEX_RING_DEFINITIONS);
+  const ring = createRingState(1, GENERATED_RING_DEFINITIONS);
   const hexes = ring.hexes.map((hex) => ({ ...hex, ...overrides[hex.id] }));
   return {
     ...createDefaultPayload(123456789),
@@ -59,7 +59,7 @@ function ringOnePayload(
 
 /** Ring 2's authored hexes as a payload ring, unheld. */
 function ringTwoPayload(): HangarWarPayload {
-  const ring = createRingState(2, HEX_RING_DEFINITIONS);
+  const ring = createRingState(2, GENERATED_RING_DEFINITIONS);
   return {
     ...createDefaultPayload(123456789),
     ring: { ringIndex: 2, hexes: ring.hexes },
@@ -72,7 +72,7 @@ function ringTwoPayload(): HangarWarPayload {
  * The reveal rule is the pure model's, never re-implemented here.
  */
 function revealPayload(heldRing1Id: string): HangarWarPayload {
-  const ring1 = createRingState(1, HEX_RING_DEFINITIONS);
+  const ring1 = createRingState(1, GENERATED_RING_DEFINITIONS);
   const held = ring1.hexes.find((hex) => hex.id === heldRing1Id);
   if (!held) throw new Error(`no ring-1 hex ${heldRing1Id}`);
   const ring2 = ringTwoPayload();
@@ -157,7 +157,7 @@ describe('decideMapAction — the weakest adjacent hex', () => {
   });
 
   it('prefers a hex adjacent to territory the player holds', () => {
-    const ring = createRingState(1, HEX_RING_DEFINITIONS);
+    const ring = createRingState(1, GENERATED_RING_DEFINITIONS);
     // Make every hex expensive except one adjacent to the held hex.
     const held = ring.hexes[0].id;
     const overrides: Record<string, Partial<HexState>> = {};
@@ -221,7 +221,7 @@ describe('decideMapAction — the weakest adjacent hex', () => {
   });
 
   it('skips to the hangar when the ring is secured', () => {
-    const ring = createRingState(1, HEX_RING_DEFINITIONS);
+    const ring = createRingState(1, GENERATED_RING_DEFINITIONS);
     const overrides: Record<string, Partial<HexState>> = {};
     for (const hex of ring.hexes) {
       overrides[hex.id] = {

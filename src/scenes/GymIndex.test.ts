@@ -144,6 +144,7 @@ describe('GymIndex — gym entry scene (AC2-AC4)', () => {
       'Hangar',
       'HexWar',
       'Level',
+      'Looper',
       'Minerals',
       'Performance',
       'Player',
@@ -152,6 +153,8 @@ describe('GymIndex — gym entry scene (AC2-AC4)', () => {
       'PowerUpsUtility',
       'RechargeTuning',
       'Rhythm',
+      'SineWaver',
+      'Swooper',
       'WeaponLeveling',
       'Weapons',
       'WeaponTuning',
@@ -162,6 +165,7 @@ describe('GymIndex — gym entry scene (AC2-AC4)', () => {
       'GymHangar',
       'GymHexWar',
       'GymLevel',
+      'GymLooper',
       'GymMinerals',
       'GymPerformance',
       'GymPlayer',
@@ -170,6 +174,8 @@ describe('GymIndex — gym entry scene (AC2-AC4)', () => {
       'GymPowerUpsUtility',
       'GymRechargeTuning',
       'GymRhythm',
+      'GymSineWaver',
+      'GymSwooper',
       'GymWeaponLeveling',
       'GymWeapons',
       'GymWeaponTuning',
@@ -560,7 +566,7 @@ describe('GymIndex — collapsible groups (AH-0MW6OIQAA001YVGA, AC1-AC5)', () =>
     pressKey(scene, { key: 'Enter' });
     expect(scene.getExpandedGroup('scenes')).toBe('playerAndCombat');
     expect(scene.getFocusedLabel()).toBe(groupHeaderLabel('Player & Combat', true));
-    expect(scene.getColumnRows('scenes').filter((r) => r.kind === 'member')).toHaveLength(4);
+    expect(scene.getColumnRows('scenes').filter((r) => r.kind === 'member')).toHaveLength(7);
 
     pressKey(scene, { key: ' ' });
     expect(scene.getExpandedGroup('scenes')).toBeNull();
@@ -760,9 +766,10 @@ describe('GymIndex — keyboard navigation over visible rows (AH-0MUDZFBYY008P7Z
     // Expand the first group: its members join the column's visible rows.
     pressKey(scene, { key: 'Enter' });
     const scenesCol = columnLabels(scene, 'scenes');
-    expect(scenesCol.slice(0, 5)).toEqual([
+    expect(scenesCol.slice(0, 6)).toEqual([
       groupHeaderLabel('Player & Combat', true),
       'AsteroidStress',
+      'Looper',
       'Performance',
       'Player',
       'Rhythm',
@@ -771,7 +778,11 @@ describe('GymIndex — keyboard navigation over visible rows (AH-0MUDZFBYY008P7Z
     pressKey(scene, { key: 'ArrowDown' });
     expect(scene.getFocusedLabel()).toBe('AsteroidStress');
     pressKey(scene, { key: 'ArrowDown' });
+    expect(scene.getFocusedLabel()).toBe('Looper');
+    pressKey(scene, { key: 'ArrowDown' });
     expect(scene.getFocusedLabel()).toBe('Performance');
+    pressKey(scene, { key: 'ArrowUp' });
+    expect(scene.getFocusedLabel()).toBe('Looper');
     pressKey(scene, { key: 'ArrowUp' });
     expect(scene.getFocusedLabel()).toBe('AsteroidStress');
     pressKey(scene, { key: 'ArrowUp' });

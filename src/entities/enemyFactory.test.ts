@@ -17,6 +17,9 @@ import { BaseEnemy } from './BaseEnemy';
 import { Diver } from './Diver';
 import { PhaserEntity } from './Phaser';
 import { Scout } from './Scout';
+import { Looper } from './Looper';
+import { SineWaver } from './SineWaver';
+import { Swooper } from './Swooper';
 import { Swarm } from './Swarm';
 import { Tank } from './Tank';
 import { createEnemyFromConfig, type EnemyEntity } from './enemyFactory';
@@ -232,6 +235,177 @@ describe('Config-aware entity seam', () => {
     ) as unknown as BaseEnemy;
     expect(scout.wrapAware).toBe(true);
     scout.destroy(true);
+  });
+
+  it('applies the Scout weave + swoop movement path only to the Scout key (march and custom fallback keep the pre-path slot, AH-0MXCE2E58004JS1U)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+
+    const scout = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.scout,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Scout;
+    expect(scout.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'weave',
+      'swoop',
+    ]);
+
+    // Space Invaders march reuses the Scout body but keeps its own bounded
+    // stepping descent — no Scout weave + swoop path layered on top.
+    const march = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.march,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Scout;
+    expect(march.movementPathRun?.entries ?? []).toEqual([]);
+
+    // An unknown/custom key falls back to the Scout body, likewise without the
+    // Scout class default path.
+    const custom = createEnemyFromConfig(
+      scene,
+      { ...DEFAULT_ENEMY_CONFIGS.scout, key: 'custom-fallback' },
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Scout;
+    expect(custom instanceof Scout).toBe(true);
+    expect(custom.movementPathRun?.entries ?? []).toEqual([]);
+
+    scout.destroy(true);
+    march.destroy(true);
+    custom.destroy(true);
+  });
+
+  it('wires the net-new Swooper key to its own entity on the shared swoop path (AH-0MXCE2GCY007CE69)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+    const cfg = {
+      ...DEFAULT_ENEMY_CONFIGS.swooper,
+      color: 0x123456,
+      size: 26,
+      fireInterval: 777,
+    };
+
+    const swooper = createEnemyFromConfig(
+      scene,
+      cfg,
+      10,
+      10,
+      { row: 0, col: 0 },
+    ) as unknown as Swooper;
+    expect(swooper instanceof Swooper).toBe(true);
+    expect(swooper.archetype).toBe('swooper');
+    expect(swooper.effectiveColor).toBe(0x123456);
+    expect(swooper.effectiveSize).toBe(26);
+    expect(swooper.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'swoop',
+    ]);
+    swooper.destroy(true);
+  });
+
+  it('wires the net-new SineWaver key to its own entity on the shared weave path (AH-0MXCE2GWZ005P5T5)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+    const cfg = {
+      ...DEFAULT_ENEMY_CONFIGS['sine-waver'],
+      color: 0x123456,
+      size: 26,
+      fireInterval: 777,
+    };
+
+    const sineWaver = createEnemyFromConfig(
+      scene,
+      cfg,
+      10,
+      10,
+      { row: 0, col: 0 },
+    ) as unknown as SineWaver;
+    expect(sineWaver instanceof SineWaver).toBe(true);
+    expect(sineWaver.archetype).toBe('sine-waver');
+    expect(sineWaver.effectiveColor).toBe(0x123456);
+    expect(sineWaver.effectiveSize).toBe(26);
+    expect(sineWaver.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'weave',
+    ]);
+    sineWaver.destroy(true);
+  });
+
+  it('wires the net-new Looper key to its own entity on the shared loop path (AH-0MXCE2HH9004ZEHJ)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+    const cfg = {
+      ...DEFAULT_ENEMY_CONFIGS.looper,
+      color: 0x123456,
+      size: 26,
+      fireInterval: 777,
+    };
+
+    const looper = createEnemyFromConfig(
+      scene,
+      cfg,
+      10,
+      10,
+      { row: 0, col: 0 },
+    ) as unknown as Looper;
+    expect(looper instanceof Looper).toBe(true);
+    expect(looper.archetype).toBe('looper');
+    expect(looper.effectiveColor).toBe(0x123456);
+    expect(looper.effectiveSize).toBe(26);
+    expect(looper.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'loop',
+    ]);
+    looper.destroy(true);
+  });
+
+  it('applies the Tank slow strafe movement path on the tank key (AH-0MXCE2EP9003COUD)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+
+    const tank = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.tank,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Tank;
+    expect(tank.movementId).toBe(null);
+    expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'strafe',
+    ]);
+    tank.destroy(true);
+  });
+
+  it('applies the Phaser periodic loop movement path on the phaser key while keeping its orbit component (AH-0MXCE2F92004P1H0)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+
+    const phaser = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.phaser,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as PhaserEntity;
+    // The orbital ring stays; the shared periodic loop path layers on top.
+    expect(phaser.movementId).toBe('phaser-orbit');
+    expect(phaser.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'loop',
+    ]);
+    phaser.destroy(true);
+  });
+
+  it('layers the Swarm bounce + slot-swap path on the swarm key while keeping its cluster-drift component (AH-0MXCE2FSZ0020NUF)', async () => {
+    booted = await bootScene([Harness]);
+    const scene = booted.scene;
+
+    const swarm = createEnemyFromConfig(
+      scene,
+      DEFAULT_ENEMY_CONFIGS.swarm,
+      10, 10, { row: 0, col: 0 },
+    ) as unknown as Swarm;
+    // The cluster-drift component stays; the shared bounce + slot-swap path
+    // layers on top.
+    expect(swarm.movementId).toBe('swarm-cluster-drift');
+    expect(swarm.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'bounce',
+      'slot-swap',
+    ]);
+    swarm.destroy(true);
   });
 
   it("createEnemyFromConfig('asteroid') returns an Asteroid with large-tier defaults", async () => {

@@ -510,7 +510,7 @@ instant mineral/score bounty was retired with the visible-drone epic
   level-resolved interval for the rest of the run. There is no timed effect
   window and no stored consumable state.
 - `powerUpLevels.ts` variables: **Drone lifetime** (`mysteryUfoLifetime`,
-  5 → 8 s), **Drone capacity** (`mysteryUfoCapacity`, 10 → 20), **Collector
+  5 → 8 s), **Drone capacity** (`mysteryUfoCapacity`, 5 → 10 mineral count), **Collector
   radius** (`mysteryUfoRadius`, 20 → 40 px) and **Spawn interval**
   (`mysteryUfoSpawnInterval`, 30 → 12 s descending, permanent only), all on
   the shared curve (`k=0.3`). The retired instant-bounty `mysteryUfoMinerals`

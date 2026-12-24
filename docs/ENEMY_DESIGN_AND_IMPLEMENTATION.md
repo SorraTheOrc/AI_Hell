@@ -15,14 +15,57 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 
 | ID | Name | Movement | Attack | GDD | Behaviour | Appearance | Fires (L1–3 → L4+) |
 |----|------|----------|--------|-----|-----------|------------|---------------------|
-| E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight, subtle wiggle | Small angular chevron, neon green | none → aimed shot |
-| E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor shard (`shard` primitive: high-contrast two-pass spine + sweeping glint), neon yellow | none → short-burst spread (3–5) |
-| E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation, long hold positions | Large hexagonal/blocky, neon | none → radial burst (10 shots) |
-| E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS) | Circular ring with central core | yes — patterned, telegraphed (≥ 500 ms lead) |
-| E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters, sudden direction changes | Small diamonds, groups | none → coordinated burst |
+| E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight on a subtle sine **weave** (8 px) with a periodic Galaxian-style **swoop** sortie that returns to the slot — the shared movement path (AH-0MXCE2E58004JS1U), replacing the old local 2 px wiggle | Small angular chevron, neon green | none → aimed **accelerating** pellet (the shared `accelerate` bullet movement component, capped at 170 px/s; AH-0MXCCKK16008EMUC) |
+| E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor-shard body, neon yellow; deployed mines are spiked hazard bodies (`mine` primitive) with a warning-yellow rim/core (dim arming blink → bright armed pulse) | none → telegraphed **minefield** (AH-0MXCCKHYY004C4PR); the registered `spread` short-burst spread (3–5) remains selectable via `weaponId` |
+| E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation on the shared **`strafe`** path — descends 40 px at 14 px/s, traverses 60 px at 20 px/s in a seeded direction, then holds that offset (the R-Type-inspired descend-and-hold, AH-0MXCE2EP9003COUD), replacing the old local `tank-hold-move` default (kept registered for an explicit `movementId`) | Large hexagonal/blocky, neon | none → **rotating/spiral** radial burst (10 shots; each volley advances the ring phase by `RADIAL_RING_ROTATION_STEP_RAD`, AH-0MXCCKK16008EMUC) |
+| E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core; laser charge reticle and violet beam column | yes — patterned, telegraphed **laser** beam (≥ 500 ms charge tell; AH-0MXCCKJD8007AVNT); `radial-bullets` stays selectable via `weaponId` |
+| E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters on the retained `swarm-cluster-drift` weave, layered through the shared movement path with a Galaxian-style **`bounce`** cluster entry (delayed past the spawn window) and Galaga-style **`slot-swap`** churn one formation column over and back, sudden direction changes (AH-0MXCE2FSZ0020NUF) | Small diamonds, groups | none → **staggered** coordinated burst (3 fanned flecks, 2 × 16th-note steps apart; AH-0MXCCKK16008EMUC) |
 | E6 | Asteroid | `roamer` | `contact` | §4.1 | Free-roaming straight-line drift (screen wrap), continuous rotation, splits into two smaller rocks when shot | Jagged procedural neon polygon (grey), 3 size tiers | **never fires** |
 | E7 | Harvester | `roamer` | `contact` | §4.1 | Large, slow roaming mineral-seeker: always steers to the nearest live mineral and absorbs it on overlap; holds station with no mineral; **5 HP**; rare Levels 4–5 roaming spawn (wave-accounted) | Large violet hexagonal "collector" | **never fires** |
+| N1 | Swooper (`swooper`) | `formation` | `projectile` | §4.1 | Net-new Galaxian-style swooper (**AH-0MXCE2GCY007CE69**): `rect` formation whose signature behaviour is the shared **`swoop`** movement path alone — every 2.2 s idle gap each member breaks away on a 1.1 s curved sortie (90 px lateral / 36 px vertical peaks) that returns exactly to its slot and mirrors side on the next sortie | Swept-wing "hawk" silhouette, turquoise (`0x00e5c0`), white cockpit core | none → aimed shot |
+| N2 | Sine Waver (`sine-waver`) | `formation` | `projectile` | §4.1 | Net-new R-Type-style sine waver (**AH-0MXCE2GWZ005P5T5**): `rect` formation whose signature behaviour is the shared **`weave`** movement path alone at a pronounced lateral amplitude — an 80 px lateral sinusoid at 2 rad/s (ten times the Scout's subtle 8 px weave), bounded by its amplitude and seeded per entity | Forward-pointing dart with swept delta wings and inner fuselage spine, violet-indigo (`0x8a6cff`), white core | none → aimed shot |
+| N3 | Looper (`looper`) | `formation` | `projectile` | §4.1 | Net-new looping figure-eight flyer (**AH-0MXCE2HH9004ZEHJ**): `rect` formation whose signature behaviour is the shared **`loop`** movement path alone, running continuously — a 2.6 s figure-eight with 64 px lateral radius and ±24 px vertical excursion (`radiusY = 48`), returning exactly to its slot on every cycle and seeded per entity | Figure-eight (infinity) twin-lobe silhouette with bright crossing core, neon rose (`0xff5fa2`) | none → aimed shot |
 | Boss | The Central AI | `formation` | `projectile` | §4.3 | 4 attack phases, 50 hits per phase (200 total; 4-phase screen-fixed bar), figure-of-eight movement, per-hit SFX/VFX | Large neon geometric structure with core | complex patterns per phase |
+
+**Diver drops the minefield (AH-0MXCCKHYY004C4PR).** The shipped `diver`
+CSV row carries `weaponId: minefield` (a configuration-only selection through
+the weapon registry); the `spread` weapon stays registered and selectable. The
+deployed mines, their visual identity, the ≥ 500 ms telegraph and the
+shared detonation branch are documented in §8.7 and §2.11.
+
+**Raider fires the seeker (AH-0MXCCKIO3004O9HA).** The shipped `raider` CSV
+row carries `weaponId: seeker` (likewise a configuration-only selection); the
+`aimed` weapon (and the raider's `dart` shot identity) stays registered and
+selectable via `weaponId`. The bounded-turn homing missile, its visual identity,
+the ≥ 500 ms launch tell and the concurrency caps are documented in §8.7 and
+§2.11.
+
+**Phaser fires the laser (AH-0MXCCKJD8007AVNT).** The shipped `phaser` CSV
+row carries `weaponId: laser` (a configuration-only selection through the
+weapon registry); the `radial-bullets` weapon stays registered and selectable.
+The laser charges a fair ≥ 500 ms telegraph, then fires a bounded-duration
+straight beam/hitscan hazard through the shared `enemyBeamHazard` layer — a
+telegraphed threat the player dodges by stepping out of the line, distinct
+from the player's amber mining laser and the Capturer's magenta tractor beam.
+The weapon, its identity, telegraph, balance numbers and gym coverage are
+documented in §8.7 and §2.11.
+
+**Existing-weapon variety pass (AH-0MXCCKK16008EMUC).** Three shipped
+firing archetypes gained a deliberate behavioural change through the shared
+weapon layer: **Scout** fires an accelerating pellet (`accelerate` bullet
+movement component, launch heading preserved, speed ramps to the bounded
+170 px/s ceiling), **Tank** radii spiral (each successive volley rotates the
+ring by `RADIAL_RING_ROTATION_STEP_RAD = π/8`, the first volley keeping phase
+0), and **Swarm** coordinates a **staggered** burst (the shipped CSV row
+authors `burstCount: 3`, `shotProbability: 0.15`, `fireInterval: 1500 ms`; the
+flecks leave 2 × 16th-note steps apart — `COORDINATED_STAGGER_MS = 375 ms` —
+fanned ±0.12 rad around the aim line with one probability roll per volley, a
+5-fleck hard cap). The march block and unknown/custom keys keep the historical
+straight aimed shot. Every runtime CSV enemy `fireInterval` is an exact
+multiple of the shared 16th-note lattice (187.5 ms at 80 BPM); the
+catalogue-wide guard is `src/data/enemyCadenceLattice.test.ts`.
+
+**Movement-path vocabulary (epic AH-0MXBYRJ1G005YWRW).** Six shared flight paths layer on the retained global `driftX` base: `weave`, `swoop`, `loop`, `strafe`, `bounce` and `slot-swap`. The roster changes are four upgraded formation archetypes — **Scout** (`weave` + periodic `swoop`), **Tank** (`strafe`), **Phaser** (orbital ring + periodic `loop`), **Swarm** (cluster drift + `bounce` entry + `slot-swap` churn) — and three net-new path owners — **Swooper** (`swoop`), **Sine Waver** (`weave`) and **Looper** (`loop`), catalogued below as N1–N3. The pure seam, exact parameters and per-archetype gym scenes are in §2.9 and [`docs/GYM_PARITY.md`](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
 
 Regular-enemy health is **data-driven** (`EnemyConfig.health`, default **1**):
 E1–E6 are 1 HP (one bullet destroys them) and E7 Harvester is **5 HP**; the
@@ -34,7 +77,7 @@ other** (GDD §2.6) — no collision system is installed in the gym scenes.
 Beyond the regular-enemy catalogue, every level's **wave 10** is a bespoke
 mini-boss built on the reusable `MiniBoss` entity family (epic
 AH-0MVCC8XSS007P01Z). Each is a **net-new named archetype** (bringing the
-campaign to **27 enemy/mini-boss archetypes**: the 17 regular ones plus these
+campaign to **30 enemy/mini-boss archetypes**: the 20 regular ones plus these
 10), driven by `src/waves/miniBossDesigns.ts` and exercised in `GymMiniBoss`.
 Phases map onto the shared Boss pattern implementations (`spread`, `spiral`,
 `pulse`, `combined`), so no firing code is duplicated.
@@ -61,8 +104,9 @@ design intent; the catalogue is validated by
 
 ### 1.1 Classic arcade research (AH-0MUYAQ6YH0010G52)
 
-The current roster (E1–E7 + Boss) is a self-contained set of seven archetypes.
-A research epic (AH-0MUYAQ6YH0010G52) selected eight classic arcade enemy
+When the classic-arcade research epic (AH-0MUYAQ6YH0010G52) was commissioned,
+the then-current roster (E1–E7 + Boss) was a self-contained set of seven
+archetypes. That research selected eight classic arcade enemy
 archetypes for future implementation: Space Invaders, Galaga, Pac-Man Ghosts,
 Centipede, Robotron 2084 Horde, Defender Raider, Missile Command Strike, and
 Frogger Lane Traffic. Each selected archetype has its own child work item that
@@ -76,7 +120,7 @@ now implemented:
 | Pac-Man ghosts | Pac-Man (1980) | `ghost-chase`, `ghost-ambush`, `ghost-flank`, `ghost-wander` | `Ghost` + ghost steering | never |
 | Centipede | Centipede (1981) | `centipede` | `Centipede` + chain model | never |
 | Robotron horde | Robotron 2084 (1982) | `grunt` | `Grunt` + grunt steering | never |
-| Defender raider | Defender (1981) | `raider` | `Raider` + patrol state machine | aimed (L4+, attack run) |
+| Defender raider | Defender (1981) | `raider` | `Raider` + patrol state machine | telegraphed **seeker** homing missile (L4+, attack run); `aimed` stays selectable via `weaponId` |
 | Missile Command strike | Missile Command (1980) | `orbital-strike` | `OrbitalStrike` + strike spawner (non-blocking hazard) | never |
 | Frogger lane traffic | Frogger (1981) | `lane-traffic` | `LaneTraffic` + lane-traffic spawner (non-blocking hazard) | never |
 
@@ -143,12 +187,15 @@ commits to a straight high-speed attack run toward the player position
 snapshotted at the commit moment, overshoots, wraps at the first edge and
 re-enters patrol, so it can commit repeatedly. The `driftSpeed` column is the
 patrol speed; the raider-specific `attackSpeed` and `commitRange` columns tune
-the attack run and the commit proximity. The entity reuses the Scout's
-aimed-shot tell but fires only during a committed attack and only when the
-level's fire rule enables firing, so it never fires in Levels 1–3; it passes
-through every other enemy (GDD §2.6 — no enemy–enemy collision). The existing
-`GymFodderEnemies` scene runs the same shared entity/state-machine code with a live
-player for gym↔game parity.
+the attack run and the commit proximity. The entity fires only during a committed
+attack and only when the level's fire rule enables firing, so it never fires in
+Levels 1–3; since AH-0MXCCKIO3004O9HA its shipped CSV row selects the
+telegraphed `seeker` homing missile (via its thin `tryFireSeeker` attack-run
+gate around the shared weapon layer), while the Scout's aimed-shot tell and
+`dart` identity remain selectable via `weaponId`. It passes through every other
+enemy (GDD §2.6 — no enemy–enemy collision). The existing `GymFodderEnemies`
+scene runs the same shared entity/state-machine code with a live player for
+gym↔game parity.
 
 The **Missile Command telegraphed orbital strike** (AH-0MV01ENX00055CG1) is the
 fifth delivered classic archetype and is a **non-blocking world hazard**
@@ -368,7 +415,10 @@ key `GymFodderEnemies`; renamed from `GymEnemies`, AH-0MV13G5EV008D41E) is the
 `{ enemyKey }` via `init()` → `loadEnemyConfig(enemyKey)` and derives
 formation/bullet behaviour from the loaded config; the key is also the
 optional deep-link default for the **in-panel enemy selector** (an `<select>`
-listing every non-boss config plus the Centipede chain — see §8.5). The gym
+listing every non-boss config plus the Centipede chain — see §8.5). The same
+panel carries the **weapon-mix selector** (every registered enemy weapon,
+resolved from the shared registry, applied as a session-only harness override
+that is never persisted — see §8.7). The gym
 index (`GymIndex`) no longer enumerates one row per config: its **ENEMIES**
 column has a single **"Fodder Enemies"** row that boots `GymFodderEnemies`
 bare (the dropdown picks the archetype, default `scout`) and a dedicated
@@ -415,7 +465,7 @@ so legacy files without the columns still parse. The classification is
 runtime wave generator enforces for generated waves and the campaign audit
 validates. The consuming module is `src/core/waveBalance.ts`.
 
-The agreed mapping for all 18 CSV archetypes:
+The agreed mapping for all 21 CSV archetypes:
 
 | Config key | movementClass | attackClass |
 |------------|---------------|-------------|
@@ -437,6 +487,9 @@ The agreed mapping for all 18 CSV archetypes:
 | `harvester` | `roamer` | `contact` |
 | `lane-traffic` | `roamer` | `contact` |
 | `orbital-strike` | `roamer` | `area` |
+| `swooper` | `formation` | `projectile` |
+| `sine-waver` | `formation` | `projectile` |
+| `looper` | `formation` | `projectile` |
 
 **The demo bot consumes the same classification (AH-0MWM0C6OW006G5SE).**
 `movementClass` is not only a wave-design field: the competent demo bot
@@ -1222,11 +1275,19 @@ Bullets must satisfy `FormationSceneBullet`:
 
 ```ts
 interface FormationSceneBullet {
-  readonly graphics: Phaser.GameObjects.Graphics;
+  readonly graphics: Phaser.GameObjects.GameObject;
   vx: number;
   vy: number;
+  lifetime: number;
+  elapsed: number;
+  /** Optional shared movement component driving the bullet's path (§2.10). */
+  movement?: BulletMovementHandle;
 }
 ```
+
+A bullet's **path** is a shared `MovementComponent` (§2.10); `vx`/`vy` are the
+launch kinematics it seeds the `constant` default from, so an entity that
+configures no pattern keeps the shipped straight line.
 
 See `src/entities/Scout.ts`, `src/entities/Diver.ts`, `src/entities/Tank.ts`
 for reference implementations (the base class drives them).
@@ -1304,11 +1365,23 @@ for reference implementations (the base class drives them).
    plays `playDestructionSound()` for all enemies, unless the entity opts
    into a distinct sound via the optional `playDestructionAudio?()` seam on
    `FormationSceneEntity` — the base scene prefers the hook and falls back
-   to the shared sound when it is absent (Diver implements the hook to play
-   `playDiverDestructionSound()`). Entity classes should NOT call
-   `playDestructionSound()` in their `playExplosion()` — doing so would
-   double-play the sound. This is a design decision per GDD §7.3
-   and the core-library best practices.
+   to the shared sound when it is absent. Every `BaseEnemy` implements the
+   hook by delegating to the single centralised, data-driven mapping in
+   `src/audio/enemyDestructionAudio.ts` (AH-0MXCCKKOS005GRWU, parent
+   AH-0MXBYUK0W004CJVD AC4): the entity's resolved **weapon identity wins**
+   (`minefield` → `playMineDestructionSound`, `seeker` →
+   `playSeekerDestructionSound`, `laser` → `playLaserDestructionSound`), then
+   the **archetype fallback** (`diver` → `playDiverDestructionSound`, `boss` →
+   `playBossDestructionSound`), then the generic `playDestructionSound`.
+   `PlayScene`, `GymFormationScene` and the shared `CombatScene.finaliseEnemyKill`
+   all reach the same seam, so no scene branches on the enemy's identity.
+   The shared **non-lethal enemy-hit** cue (`playEnemyHitSound`) is played
+   from `CombatScene.resolveNonLethalEnemyHit` on both the bullet and AOE
+   damage seams when a hit lands on a surviving hull (a force-field-absorbed
+   hit stays silent; the Boss keeps its own `playBossHitSound`). Entity
+   classes should NOT call `playDestructionSound()` in their `playExplosion()`
+   — doing so would double-play the sound. This is a design decision per
+   GDD §7.3 and the core-library best practices.
 
 ### 2.5 Wipe → countdown → respawn lifecycle (AH-0MTFXKA5Q003LBH5)
 
@@ -1640,10 +1713,10 @@ the old bodies also did: dive audio, the Swarm's tilt, the Phaser's tell).
 
 | Archetype | Component id | Notes |
 |-----------|--------------|-------|
-| Scout | `scout-wiggle` | x-only sine wiggle |
-| Tank | `tank-hold-move` | hold/move cadence + idle bob |
-| Phaser | `phaser-orbit` | orbital slot around the formation centre; the initial phase comes from the formation offset as a pre-seed (no extra rng draw), and `formationSlot()` reads the same component phase |
-| Swarm | `swarm-cluster-drift` | spacing is written into the component state each tick; the cluster index is a pre-seed |
+| Scout | `scout-wiggle` (explicit only) | No default component (AH-0MXCE2E58004JS1U): its motion is the shared movement path — a subtle `weave` + periodic `swoop` sortie (§2.9). `scout-wiggle` stays registered so an explicit `movementId` still attaches it |
+| Tank | `tank-hold-move` (explicit only) | No default component (AH-0MXCE2EP9003COUD): its motion is the shared movement path — a slow `strafe` (descend → traverse → hold, §2.9). `tank-hold-move` stays registered so an explicit `movementId` still attaches it |
+| Phaser | `phaser-orbit` | orbital slot around the formation centre; the initial phase comes from the formation offset as a pre-seed (no extra rng draw), and `formationSlot()` reads the same component phase. Keeps this component and layers the shared periodic `loop` movement path on top (AH-0MXCE2F92004P1H0, §2.9) |
+| Swarm | `swarm-cluster-drift` | spacing is written into the component state each tick; the cluster index is a pre-seed. Keeps this component and layers the shared `bounce` cluster entry + `slot-swap` churn movement path on top (AH-0MXCE2FSZ0020NUF, §2.9) |
 | Diver | `diver-state-machine` | returns absolute world coordinates (its dive arc runs from an absolute slot to an absolute target), so it anchors at the origin; audio and the re-anchor latch run from the component's state transitions in `afterMovement` |
 
 **Runtime switching.** `enemy.movementId = '<registered-id>'` swaps the
@@ -1704,6 +1777,262 @@ ordered pair of registered components on a live enemy) and
 `src/entities/movementComponentSurvey.test.ts` (the §2.8 survey, the single
 registry construction/consumer, and the factory-only spawn path).
 
+### 2.9 Shared movement-path vocabulary (AH-0MXCE29Y80029ADH)
+
+The formation enemies used to ride one global horizontal oscillation (`driftX`
+in `PlayScene` / `GymLevel`), so every archetype traced the same path. The
+shared, pure, seeded **movement-path vocabulary** in
+[`src/scenes/core/movementPaths.ts`](../src/scenes/core/movementPaths.ts)
+(epic AH-0MXBYRJ1G005YWRW, foundation item AH-0MXCE29Y80029ADH) defines the six
+confirmed flight paths as pure step functions:
+
+| Path | Character | Pure step |
+|------|-----------|-----------|
+| `weave` | lateral sinusoidal travel (configurable amplitude / frequency) | `stepWeave` |
+| `swoop` | periodic curved break-away sortie that rejoins the slot | `stepSwoop` |
+| `loop` | figure-eight excursion that returns to the slot | `stepLoop` |
+| `strafe` | descend a fixed distance, traverse, then hold | `stepStrafe` |
+| `bounce` | curved bank in from an edge that settles on the slot | `stepBounce` |
+| `slot-swap` | ease over to a partner slot and back, over time | `stepSlotSwap` |
+
+**Layering, not replacement.** A path returns an **offset** (px) relative to
+the formation slot the scene's positioning pass already derives from the
+retained `driftX` base (or the live march state). The base drift is never
+replaced, so march/centipede and the roamers are untouched. `BaseEnemy` owns
+the per-entity run (`movementPathRun`, built once from `config.movementPath`
+via `createMovementPathRun` with the entity's existing seeded `rng`), so two
+seeded runs replay identically.
+
+**One seam, consumed by every scene.** The scene positioning loops call
+`advanceMovementPath(entity.movementPathRun, dt)` and add the returned offset
+to the base they already pass to `applyFormationPosition`:
+
+- `PlayScene._moveEnemies` — the game;
+- `GymFormationScene.tick` — every formation gym (inherited by
+  `GymFodderEnemies`, `GymPerformance`, …);
+- `GymLevel._moveEnemies` — the level/launch gym.
+
+`advanceMovementPath` returns the run object itself (or the frozen
+`ZERO_PATH_OFFSET` when the entity carries no path), so the hot loop allocates
+nothing per frame and an entity without a path stays byte-for-byte where the
+drift alone puts it. A run composes several paths in spec order (e.g. a
+`weave` with a periodic `swoop`).
+
+**Relation to §2.8.** The movement components drive an archetype's *local body
+motion* (the Phaser orbit, …); a movement path is the *formation-layer flight
+path* added on top of the base drift. Archetype upgrades and the net-new path
+owners attach their path through `config.movementPath` (items F2–F8 of the
+epic) without a per-scene copy.
+
+**Adopted archetypes.** The **Scout** is the first upgrade
+(AH-0MXCE2E58004JS1U): its default `movementPath` is
+`SCOUT_MOVEMENT_PATH` — a subtle `weave` (`amplitudeX` 8 px, `frequency`
+2 rad/s) plus a periodic `swoop` sortie (0.9 s arc, 4–8 s seeded gap, 60 px /
+24 px peaks that return exactly to the slot) — replacing its old local 2 px
+`scout-wiggle` component (kept registered for an explicit `movementId`).
+`Scout.test.ts` pins the trajectory against the shared weave + swoop steps and
+fails if the path is replaced by plain `driftX` (or a weave-only path), and
+`CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+Scout identically on that path.
+
+The **Tank** is the second upgrade (AH-0MXCE2EP9003COUD): its default
+`movementPath` is `TANK_MOVEMENT_PATH` — the shared `strafe` step with slow
+speeds (descend 40 px at 14 px/s, traverse 60 px at 20 px/s in a seeded
+direction, then hold that offset forever) — replacing its old local
+`tank-hold-move` component (kept registered for an explicit `movementId`).
+`Tank.test.ts` pins the trajectory against the shared strafe step and fails if
+the path is replaced by plain `driftX`, and `CombatScene.equivalence.test.ts`
+proves the game and `GymLevel` position a Tank identically on that path.
+
+The **Phaser** is the third upgrade (AH-0MXCE2F92004P1H0): it keeps its
+`phaser-orbit` ring component and layers `PHASER_MOVEMENT_PATH` — the shared
+`loop` step with a 2.4 s figure-eight excursion every 4 s idle gap (36 px
+lateral / 22 px vertical loop radii, bounded and returning exactly to the
+slot) — through `config.movementPath`. The loop shifts the orbit centre, so
+the Phaser traces orbit + loop rather than a bare ring; the idle gap outlasts
+the 2.5 s spawn window so the orbital spawn transit still lands on the ring,
+and `formationSlot()` includes the live loop offset. `Phaser.test.ts` pins
+the loop against the shared step, the retained orbit and the bounded path
+(failing if reduced to plain `driftX`), and
+`CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+Phaser identically on orbit + loop.
+
+The **Swarm** is the fourth upgrade (AH-0MXCE2FSZ0020NUF): it keeps its
+`swarm-cluster-drift` component and layers `SWARM_MOVEMENT_PATH` — the shared
+`bounce` step (a 0.8 s curved bank, 54 px lateral / 22 px vertical, held for
+the 2.5 s wormhole spawn window so the entry banks into view, then settled on
+the slot) followed by the shared `slot-swap` step (a 1.25 s one-way easing to
+the partner slot one formation column — 28 px — away and back, a 2.5 s cycle)
+— through `config.movementPath`. Every parameter is explicit (no rng draws) so
+the Swarm's existing seeded cluster-drift draw order is unchanged. `Swarm.test.ts`
+pins the path against the shared bounce + slot-swap steps, the retained
+cluster drift and the bounded excursion (failing if reduced to plain `driftX`),
+and `CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+Swarm identically on cluster drift + bounce + slot-swap.
+
+The net-new **Swooper** (AH-0MXCE2GCY007CE69) owns the shared `swoop` path as
+its signature behaviour: `SWOOPER_MOVEMENT_PATH` is the `swoop` entry alone —
+a 2.2 s idle gap and 1.1 s arc with 90 px lateral / 36 px vertical peaks and a
+seeded lateral side that mirrors after every completed sortie, returning
+exactly to the slot. `Swooper.test.ts` pins the trajectory tick-for-tick
+against the shared `stepSwoop` (tick-for-tick, bounded, seeded and mirrored)
+and a distinct body silhouette; `CombatScene.equivalence.test.ts` proves the
+game and `GymLevel` position a Swooper identically on that path, and the
+dedicated `GymSwooper` scene runs the shared factory + path code and is
+recorded in [`docs/GYM_PARITY.md`](./GYM_PARITY.md).
+
+The net-new **SineWaver** (AH-0MXCE2GWZ005P5T5) owns the shared `weave` path at
+a pronounced lateral amplitude: `SINEWAVER_MOVEMENT_PATH` is the `weave` entry
+alone — an 80 px lateral sinusoid at 2 rad/s (ten times the Scout's subtle 8 px
+weave), bounded by its amplitude and seeded per entity — so its motion is the
+shared step in the game and `GymSineWaver` alike. `SineWaver.test.ts` pins the
+trajectory tick-for-tick against the shared `stepWeave` (bounded and
+sinusoidal) and a distinct body silhouette;
+`CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+SineWaver identically on that path, and the dedicated `GymSineWaver` scene runs
+the shared factory + path code and is recorded in
+[`docs/GYM_PARITY.md`](./GYM_PARITY.md).
+
+The net-new **Looper** (AH-0MXCE2HH9004ZEHJ) owns the shared `loop` path as its
+signature behaviour: `LOOPER_MOVEMENT_PATH` is the `loop` entry alone, running
+continuously (zero idle gap) at a 2.6 s period with a 64 px lateral radius and
+±24 px vertical excursion (`radiusY = 48`), returning exactly to the slot on
+every cycle with the phase seeded per entity — so its motion is the shared
+step in the game and `GymLooper` alike. `Looper.test.ts` pins the trajectory
+tick-for-tick against the shared `stepLoop` (continuous, bounded and
+returning to the slot) and a distinct figure-eight body silhouette;
+`CombatScene.equivalence.test.ts` proves the game and `GymLevel` position a
+Looper identically on that path, and the dedicated `GymLooper` scene runs the
+shared factory + path code and is recorded in
+[`docs/GYM_PARITY.md`](./GYM_PARITY.md).
+
+The automated proof is `src/scenes/core/movementPaths.test.ts` (the six-path
+vocabulary, geometry, determinism and the allocation-free run stepper), the
+`EPIC_SHARED_HELPERS` registration of the path step functions and
+`advanceMovementPath` in `src/scenes/core/CombatScene.equivalence.test.ts`, and
+the parity test in the same file (a seam-driven path differs from plain
+`driftX` identically in `PlayScene` and `GymLevel`). The per-gym record lives
+in [`docs/GYM_PARITY.md` § Shared movement-path seam](./GYM_PARITY.md#shared-movement-path-seam-ah-0mxce29y80029adh).
+
+### 2.10 Shared bullet movement components (AH-0MXC4421N000KJ76)
+
+Projectile motion now consumes the **same `MovementComponent` contract** as
+enemy movement (§2.8): a bullet's path is its component, not hard-coded
+`vx`/`vy` integration. The bullet-specific registry lives once in
+[`src/scenes/core/bulletMovement.ts`](../src/scenes/core/bulletMovement.ts)
+(`BULLET_MOVEMENT_REGISTRY`, a `MovementComponentRegistry`), and the one
+shared lifecycle
+([`src/scenes/core/bulletLifecycle.ts`](../src/scenes/core/bulletLifecycle.ts))
+steps the bullet's component and adds the returned **displacement** to the
+view position before the unchanged four-edge wrap, fade and lifetime expiry.
+
+| Pattern id | Character | State / tuning |
+|------------|-----------|----------------|
+| `constant` | straight line at `vx`/`vy` — the shipped default for every existing weapon and enemy bullet | `vx`, `vy` (no rng draw; returns exactly `vx·dt`, `vy·dt`) |
+| `weave` | forward travel at launch speed plus a lateral sinusoid perpendicular to the heading | seeded `phase`, `amplitude` (px, default 28), `frequency` (rad/s, default 6) |
+| `sine` | heading sweeps sinusoidally around the launch angle at constant speed | seeded `phase`, `amplitude` (rad, default 0.5), `frequency` (rad/s, default 5) |
+| `accelerate` | forward travel along the launch heading, speed ramps up to a bounded ceiling | `acceleration` (px/s², default 60), `maxSpeed` (px/s; defaults to launch speed × 2) — draws no rng |
+
+**Seeded and deterministic.** `weave` and `sine` seed their initial phase
+from the firing entity's existing seeded `rng` seam (`BaseEnemy._rng`) via
+`createBulletMovement`'s `seedState`; `constant` never draws from the rng, so
+wiring bullets onto components perturbed no existing enemy's rng sequence.
+Both non-straight patterns preserve the launch heading at `t = 0` and derive
+the whole path from the seeded phase, so seeded runs and replays are stable.
+
+**Config surface.** Any enemy can select any registered pattern through its
+`bulletMovement` config (`BulletMovementSpec`: `{ pattern, params? }`) — the
+`BaseEnemy` subclasses' firing methods attach `createBulletMovementHandle(...)`
+to each bullet as `movement`; a bullet identity (`EnemyBulletVisual` in
+`src/utils/bulletVisuals.ts`) may also declare a default `movement` alongside
+its shape/colour. An entity's own `bulletMovement` wins over the identity
+default. Shipped wiring: **SineWaver** fires seeded `sine` shots, **Swooper**
+fires seeded `weave` shots and the **Scout** fires bounded `accelerate` shots
+(the march block and custom keys pass an explicit `constant` spec, so they keep
+the historical straight aimed shot); every other existing shooter keeps
+`constant` (no `movement` handle ⇒ the lifecycle lazily attaches the
+`constant` component from `vx`/`vy`, bit-identical to the old integration). A
+plain bullet object can also carry `movementPattern` to pick a pattern
+directly.
+
+**Why a lightweight handle.** Enemies use `MovementComponentRegistry.create`
+for long-lived swap/release tracking; bullets are numerous and short-lived, so
+`createBulletMovement` resolves the component from the shared registry and
+holds a per-bullet state object + handle directly. The contract, seeding and
+pattern definitions are still shared, and `bulletLifecycle`'s hot loop keeps
+its allocation and per-bullet operation budget.
+
+**Scope.** Wrap, lifetime expiry, the final 20 % shrink/cull window and
+collision hit-radius stay in `bulletLifecycle.ts`; player bullets keep their
+reflective wall-bounce seam and also advance through the `constant` component.
+The shared lifecycle is consumed unchanged by `PlayScene`,
+`GymFormationScene`, `GymWeapons`, `GymPowerUpsCombat` and `GymLevel`, so a
+pattern used in a gym behaves identically in the game.
+
+**Automated guards.** `src/scenes/core/bulletMovement.test.ts` pins the
+registry, `constant` bit-identity, seeded determinism for `weave`/`sine`, the
+arena-crossing proof (a seeded patterned enemy bullet reaches the player's
+side), wrap/fade/expiry preservation and game↔gym path identity;
+`src/entities/bulletMovementWiring.test.ts` pins the SineWaver/Swooper defaults,
+the config override and that straight shooters still draw no extra rng.
+
+### 2.11 Per-frame projectile behaviour seam (AH-0MXCCKH9S0061NC7)
+
+The threats that need non-straight projectiles — homing missiles, mines and
+telegraphed beams — do not add a second projectile loop. The shared lifecycle
+`advanceWrappingBullets` takes an optional target (the live player position)
+and steps an optional per-bullet **behaviour** (`bullet.behaviour`) before
+integration, through [`src/scenes/core/bulletBehaviour.ts`](../src/scenes/core/bulletBehaviour.ts)
+(`createBulletBehaviour`), so `PlayScene` and every combat gym run the same
+code.
+
+| Kind | Per-frame behaviour |
+|------|---------------------|
+| `straight` | none — the absent-behaviour fast path |
+| `homing` | rotates `heading` toward the live target, bounded by `turnRate` rad/s and clamped at the target heading (no overshoot); the lifecycle steers the bullet's velocity at its own speed |
+| `mine` | arms after `armDelayMs`, then latches `triggered`/`live` when the target enters `triggerRadius` (proximity); the deployed bullet's bounded weapon-owned lifetime expires it harmlessly |
+| `beam` | telegraph clamped up to `MIN_BULLET_TELEGRAPH_MS` (500 ms), then `live` for `durationMs`, then over |
+
+The behaviour step is pure and allocation-free (a spawn-time handle, no
+per-frame object) and runs on the bullet's scaled `step` (Chrono slow motion
+applies). The shipped `seeker` weapon (AH-0MXCCKIO3004O9HA) is the first
+consumer of the `homing` kind: its missile rotates toward the live player at a
+bounded turn rate for a bounded lifetime, so out-turning or outlasting it is
+real counterplay (§8.7). A mine's armed/triggered state is consumed by the **shared combat
+collision pass** (`CombatScene._handleCollisions`): an armed, triggered mine
+detonates with the shared impact flash/cue and player-hit path (Force Field
+defuses one charge, invulnerability respected), so `PlayScene` and every gym
+resolve mines through the same code (AH-0MXCCKHYY004C4PR). A bullet with no behaviour — or an explicit `straight` one — is
+unchanged: four-edge wrap, lifetime expiry and the 20 % fade window stay
+byte-identical. With no target supplied nothing steps, so a scene that forgets
+the player leaves behaviours frozen rather than mis-firing.
+
+**Hard caps.** `MAX_BEHAVIOUR_PROJECTILES` (64) bounds the behaviour-driven
+projectiles stepped per advance call (oldest-first; the newest excess advance
+straight until a slot frees on expiry) and `MAX_BEHAVIOUR_STEPS_PER_FRAME`
+(64) bounds behaviour step invocations per call (one per kind today; tracked
+separately so a future multi-step behaviour cannot raise the ceiling
+silently). `PlayScene`, `GymFormationScene`, `GymPowerUpsCombat`,
+`GymLevel` and `GymRechargeTuning` all pass their live player as the target.
+
+**Beam hazard.** `src/scenes/core/enemyBeamHazard.ts` is the shared stationary
+telegraphed-beam hazard (`createEnemyBeamHazard`): it reuses the beam timing
+(telegraph clamp, live window, expiry), adds the non-wrapping segment capsule
+test and a damage-once-per-activation latch. The shipped `laser` weapon
+(AH-0MXCCKJD8007AVNT) consumes it: the weapon spawns a station-keeping marker
+bullet carrying the hazard handle, `bulletLifecycle` steps the hazard clock,
+`CombatScene._handleCollisions` consumes its damage-once hit, and
+`src/vfx/enemyLaserBeam.ts` renders the charge reticle and violet beam column
+from the hazard geometry — so `PlayScene` and every gym resolve the beam with
+no scene-local code.
+
+**Automated guards.** `src/scenes/core/bulletBehaviour.test.ts` (every kind,
+the no-behaviour fast path, lifecycle stepping, target absence and cap
+enforcement), `src/scenes/core/enemyBeamHazard.test.ts` (telegraph, geometry,
+damage-once, no wrap), the behaviour-path budget/allocation guard in
+`src/scenes/core/bulletLifecycle.test.ts` (two target-relative view reads per
+behaviour bullet-frame) and the target-wiring guard in
+`src/scenes/core/CombatScene.equivalence.test.ts`.
 
 ### 3.2 Existing scenes (reference implementations)
 
@@ -1713,6 +2042,9 @@ registry construction/consumer, and the factory-only spawn path).
 | `GymDiver` | `Diver` | diamond/chevron | spread burst (array) | `playDiverFireSound()` once per spread burst (entity-level, no advance cue); dive-phase sounds — `playDiverDiveStartSound()` once at the FORMATION→DIVING transition plus a refcounted shared sustained dive voice (`playDiveSound()`/`stopDiveSound()`, a ~2 s **baked loop**, stopped at the end of the dive / destroy regardless of the **variable** dive duration — the dive runs at a fixed speed, so its duration scales with path length, AH-0MW0TY1AY003TDFC); distinct `playDiverDestructionSound()` via the optional `playDestructionAudio?()` seam (once per destruction) |
 | `GymTank` | `Tank` | 3-column rectangle | radial burst (array) | mechanical-whine advance cue (≥ 500 ms) + cannon thump (entity-level, one cue+thump pair per burst inside `tryFireRadialBurst()`, no gap between cue and thump) |
 | `GymSwarm` | `Swarm` | loose 3–5 clusters (`buildSwarmClusterOffsets`) | coordinated burst (single per member) | volley burst sound (`playSwarmBurstSound()`, entity-level, once per volley, no advance cue) |
+| `GymSwooper` | `Swooper` | config-driven `rect` formation (`swooper` CSV row) | aimed shot (single, shared Scout tell) | shared Scout advance cue + fire sound at cue end (entity-level, per aimed shot, no gap) |
+| `GymSineWaver` | `SineWaver` | config-driven `rect` formation (`sine-waver` CSV row) | aimed shot (single, shared Scout tell) | shared Scout advance cue + fire sound at cue end (entity-level, per aimed shot, no gap) |
+| `GymLooper` | `Looper` | config-driven `rect` formation (`looper` CSV row) | aimed shot (single, shared Scout tell) | shared Scout advance cue + fire sound at cue end (entity-level, per aimed shot, no gap) |
 | `GymBoss` | `Boss` | single entity (centred) | spread / spiral / pulse / desperation (phase-gated) | per-phase telegraph cue (`playBossPhaseCue()`) at telegraph start + `playBossFireSound()` once per volley (entity-level) |
 | `GymMiniBoss` | `MiniBoss` | single entity (centred) | config-driven per-phase set (spread / spiral / pulse / combined) with configurable HP, colour and optional per-phase minions | shared Boss cues (per-phase telegraph + once-per-volley fire sound) |
 
@@ -1931,7 +2263,10 @@ Phaser's orbital slot is computed by the shared pure helpers in
 `src/utils/formations.ts` (`computeOrbitalSlot`, `orbitalPhaseAngle`) and
 exposed through the entity's `formationSlot()` seam, so the wormhole-transit
 resolver reuses the same geometry rather than duplicating it
-(AH-0MVEXVME1004SIIS).
+(AH-0MVEXVME1004SIIS). The Phaser keeps that orbital component and layers the
+shared periodic `loop` movement path on top (AH-0MXCE2F92004P1H0, §2.9);
+`formationSlot()` also adds the live loop offset so the transit destination
+stays the point the orbit will occupy.
 
 ---
 
@@ -1957,6 +2292,7 @@ Every shared behaviour therefore lives once: the core template methods and
 hooks (§2.1), the pure helpers under `src/scenes/core/`
 (`bulletLifecycle`, `dropLayer`, `mineralLayer`, `mineralKillDrops`,
 `asteroidKillDrops`, `asteroidSplit`, `enemyTargeting`, `enemyWrap`,
+`movementPaths` — the shared formation flight-path vocabulary of §2.9 —
 `miniBossDeathSweep` — the mini-boss defeat cascade shared by `PlayScene` and
 `GymMiniBoss`, §3.3 — whose anchored/finale bursts are deliberately huge
 (scale 1.8/2.4, particles 32/40) while the swept-enemy/scatter bursts stay
@@ -2048,6 +2384,26 @@ The Force Field's bounce-point flash and dedicated `playForceFieldReflectSound`
 cue are emitted inside that same shared branch (AH-0MVRDMMYO002SC5V), and its
 persistent/dimmed bubble is drawn by the single shared `drawForceFieldBubble`
 helper (AH-0MVRDMG0N000Y03Z), so neither can drift between the game and a gym.
+
+**Enemy weapon behaviour is one shared registry-backed layer (parent
+AH-0MXBYUK0W004CJVD).** Every archetype selects its weapon through the
+data-driven `weaponId` config field; the shared dispatcher
+`src/entities/enemyFire.ts` resolves it through `ENEMY_WEAPON_REGISTRY`
+(`src/entities/enemyWeapons.ts`, §8.7). The registry owns the cadence, projectile
+construction, telegraph lead, visual identity, SFX hooks and per-frame
+behaviour of every weapon — the five shipped behaviours (`none`, `aimed`,
+`spread`, `radial`, `radial-bullets`, `coordinated`), the three net-new
+weapons (`minefield`, `seeker`, `laser`) and the existing-weapon variety pass
+(Scout accelerating pellet, Tank spiral ring, Swarm staggered burst). No scene
+or archetype owns a firing body, homing/mine/beam update loop or projectile
+constructor: `PlayScene`, `GymFormationScene` (and its subclasses, including
+`GymFodderEnemies` whose weapon-mix selector reads the same registry), and
+`GymLevel`/`GymPowerUpsCombat`/`GymRechargeTuning` all consume the one
+dispatcher and the shared `src/scenes/core/` lifecycle. Every enemy
+`fireInterval` stays on the shared 16th-note beat lattice
+(`src/data/enemyCadenceLattice.test.ts`), and the weapon layer adds no
+game-vs-gym divergence — see
+[`docs/GYM_PARITY.md`](./GYM_PARITY.md#shared-enemy-weapon-layer-parent-ah-0mxbyuk0w004cjvd).
 
 **Projectile identity & per-shot feel are shared (per-enemy visuals epic,
 AH-0MV2K5SR0005RTTE).** Every weapon/attack's in-flight look, fire-time
@@ -2446,6 +2802,7 @@ animated by the shared `FormationGlide` helper
 | `color` | `number` | Body colour `0xRRGGBB`. |
 | `bulletColor` / `bulletSize` | `number` | Bullet colour / radius. |
 | `shotPattern` | `EnemyShotPattern` | `'none' \| 'aimed' \| 'spread' \| 'radial' \| 'orbital' \| 'coordinated'` — validated in `src/utils/enemyShotPatterns.ts`. |
+| `weaponId` | `string?` | Registered enemy weapon id from `src/entities/enemyWeapons.ts` (`none \| aimed \| spread \| radial \| radial-bullets \| coordinated \| minefield \| seeker \| laser`). Selects the weapon behaviour (cadence, projectile construction, telegraph, visual identity, SFX hooks). An absent/blank cell defaults from the effective `shotPattern` (`aimed` for unknown patterns); an unknown/custom value (e.g. a stale `Save As` key) falls back safely to `aimed`. See §8.7. |
 | `movementClass` | `EnemyMovementClass` | `'formation' \| 'diver' \| 'chaser' \| 'patroller' \| 'roamer'` — coarse behavioural movement class for wave-design/balance tooling (AH-0MV29NWI1007NKN7). Validated by `validateEnemyConfig`; an absent/invalid value falls back to `formation` (see §1.4). |
 | `attackClass` | `EnemyAttackClass` | `'contact' \| 'projectile' \| 'beam' \| 'area'` — coarse behavioural attack class; `contact` is contact-only (every enemy still damages on contact). Validated by `validateEnemyConfig`; an absent/invalid value is derived from the effective `shotPattern` (`none` → `contact`, otherwise `projectile`). See §1.4. |
 | `wrapAware` | `boolean?` | Seam-awareness switch (§1.7). **Default `true`** — absent, blank or malformed-absent cells resolve wrap-aware, so seam-aware aim and movement are the out-of-the-box behaviour; an explicit `false` is the only way to opt out. `march` and `centipede` ship `false`. Read through the single `BaseEnemy.wrapAware` accessor — scenes never re-parse it. |
@@ -2492,6 +2849,7 @@ The CSV files are the **single source of truth** for enemy and ship tuning:
   §1.4; both are optional for backward compatibility (absent/invalid values fall
   back to the documented defaults via `coerceEnemyConfig`), and the committed
   CSV always carries explicit values.
+- **Enemy weapon id (AH-0MXCCKGLV000DE22):** the `weaponId` column is emitted **last** in `ENEMY_COLUMN_ORDER` (after `eliteBonusHp`) so the leading columns stay byte-compatible. Every shipped CSV row carries an explicit registered id (`none` for `shotPattern: none` archetypes). An absent/blank cell is validated as neutral and defaults from `shotPattern` at coerce time; an unknown id fails `validateEnemyConfig` loudly. See §8.7.
 - **Seam awareness (AH-0MV9G3DZ9003P7P8):** the `wrapAware` column is emitted
   **after** `movementClass`/`attackClass`, last in `ENEMY_COLUMN_ORDER`, so
   legacy rows without it stay byte-compatible on the leading columns and
@@ -2761,6 +3119,310 @@ each wave. This is what fixed the producer-audit rejection of this work item.
    `/skill:test --type full`) resets the registry between suites. The
    dev plugin validates every write before touching the file and writes
    atomically, so an interrupted write cannot corrupt the committed CSV.
+
+### 8.7 Enemy weapon layer (`weaponId`)
+
+Enemy weapon behaviour is defined independently of the enemy entity classes in
+`src/entities/enemyWeapons.ts` (AH-0MXCCKGLV000DE22, parent
+AH-0MXBYUK0W004CJVD AC1). An enemy archetype selects a weapon id through the
+data-driven `weaponId` config field (`src/data/enemy-configs.csv` →
+`EnemyConfig`); the shared dispatcher `src/entities/enemyFire.ts` resolves it
+through the registry.
+
+- **Registry.** `ENEMY_WEAPON_REGISTRY` maps each registered id to exactly one
+  `EnemyWeaponDefinition`: cadence (`cadence.intervalMs`), projectile/behaviour
+  construction (`construct`), telegraph lead (`telegraph.durationMs`), visual
+  identity (a key in the shared `ENEMY_BULLET_VISUALS` registry), SFX cue hooks,
+  the per-frame behaviour (`straight | homing | mine | beam`) and an opt-in
+  per-frame update/collision policy. Registered ids: `none`, `aimed`, `spread`,
+  `radial`, `radial-bullets`, `coordinated` (the shipped behaviours) plus the
+  three net-new shipped weapons: `minefield` (AH-0MXCCKHYY004C4PR), `seeker`
+  (AH-0MXCCKIO3004O9HA) and `laser` (AH-0MXCCKJD8007AVNT).
+- **Resolution and fallback.** `defaultWeaponIdForShotPattern()` defaults an
+  absent/blank `weaponId` from `shotPattern` (unknown patterns → `aimed`);
+  `effectiveEnemyWeaponId()` lets a registered explicit id win and falls back to
+  the pattern default for unknown/custom values; `resolveEnemyWeapon()` maps any
+  unknown/custom id to the `aimed` definition. The same helpers are exported by
+  the leaf `src/core/enemyWeaponIds.ts` so config load needs no engine import.
+- **Entity delegation.** `Scout`, `Diver`, `Tank`, `Phaser`, `Swarm`, `Boss`,
+  `Raider` and `OrbitalStrike` no longer own firing or projectile-construction
+  bodies: their `tryFire*` methods delegate to `fireEnemyWeapon()` /
+  `constructBossWeaponVolley()` (Boss phase patterns) and their projectile views
+  go through `createEnemyBulletView()`. The source guard
+  `src/entities/__tests__/enemyWeaponDelegation.test.ts` fails if a
+  per-archetype firing body is re-introduced.
+- **Dispatch.** `enemyFire.ts` resolves the archetype's configured `weaponId`
+  (with the legacy archetype adapter only as the pre-boot/unknown fallback) and
+  calls the weapon's legacy method on the entity when present — entities
+  delegate it to the shared layer — or fires the assigned weapon directly
+  through the shared engine using the entity's weapon host, so any registered
+  weapon can be assigned to any archetype by editing one CSV row. Gameplay is
+  pinned unchanged by `src/entities/__tests__/enemyFireRegression.test.ts`.
+- **Gym↔game parity.** `enemyFire.ts` remains the single seam consumed by
+  `PlayScene` and every gym; the weapon layer lives in the shared
+  `src/entities/` module and adds no scene-local firing code.
+- **Gym weapon-mix selector (AH-0MXCCKLDJ005BXJE).** `GymFodderEnemies` exposes
+  an in-panel `weapon` `<select>` (`ENEMY_WEAPON_SELECT_ID`) whose options are
+  read straight from `ENEMY_WEAPON_REGISTRY`, so a designer can assign any
+  registered weapon to any non-boss archetype at runtime and watch it fire the
+  same shipped code the game runs. Choosing a weapon sets a **session-only
+  harness override** (never persisted to `src/data/enemy-configs.csv`), re-arms
+  the active archetype through the shared `respawnFormation` seam, and is
+  passed as the optional `weaponIdOverride` argument of `fireForEnemy` /
+  `collectEnemyFire` (resolved by `resolveEnemyFireWeapon`, which returns the
+  same registry definition the game resolves from the config `weaponId`).
+  Choosing the archetype's own configured `weaponId` clears the override; the
+  override survives archetype and elite-scenario switches; the Centipede chain
+  (a non-config archetype whose segments never fire in the game either) keeps
+  the neutral `none` weapon. There is no gym-local weapon table, construction
+  or cadence rule; pinned by `src/scenes/gym/GymFodderEnemies.weaponMix.test.ts`.
+
+#### Existing-weapon variety pass (AH-0MXCCKK16008EMUC)
+
+Three shipped firing archetypes changed visibly through the shared weapon
+layer, without touching their identities:
+
+- **Scout — accelerating aimed pellet.** The Scout default `bulletMovement` is
+  the shared `accelerate` component (`src/scenes/core/bulletMovement.ts`,
+  launch heading preserved, `acceleration: 60` px/s², `maxSpeed: 170` px/s).
+  The 600 ms advance-cue telegraph and pellet identity stay unchanged; the
+  threat change is the shot's motion. The march block and custom keys keep the
+  historical straight aimed shot.
+- **Tank — rotating/spiral ring timing.** The radial weapon advances its ring
+  phase by `RADIAL_RING_ROTATION_STEP_RAD = π/8` on each successive volley,
+  tracked by the bridged `EnemyWeaponCadence.volleyIndex`. The first volley is
+  the historical phase-0 ring; bullet count, speed and the two-phase advance
+  cue/fire tell are unchanged.
+- **Swarm — staggered coordinated burst.** The coordinated weapon fires its
+  `burstCount` flecks one every `COORDINATED_STAGGER_MS` (two 16th-note lattice
+  steps = 375 ms at 80 BPM, `COORDINATED_STAGGER_STEP_MULTIPLES = 2`), fanned
+  across `COORDINATED_STAGGER_FAN_RAD = 0.24` rad around the aim line and
+  capped at `COORDINATED_MAX_FLECKS_PER_BURST = 5`. The shot probability rolls
+  once per volley (a failed roll produces no burst); the CSV authors
+  `burstCount: 3`, `shotProbability: 0.15`, `fireInterval: 1500 ms`. The
+  stagger keeps the volley on the shared beat grid.
+
+**Beat-grid rule for enemy cadence.** Every shipped and new enemy
+`fireInterval` is an exact multiple of the shared 16th-note lattice (187.5 ms
+at 80 BPM, `beatSubdivisionMs(SIXTEENTH_NOTE_SUBDIVISIONS)` in
+`src/utils/beat.ts`). The shipped CSV rows and registered weapon-definition
+cadences were snapped to the nearest lattice multiple (for example Scout
+1200 → 1125 ms, Diver minefield 2600 → 2625 ms, Tank 2400 → 2437.5 ms, Raider
+seeker 1800 → 1875 ms, Phaser laser 2000 → 2062.5 ms, Swarm 900 → 1500 ms with
+the new 3-fleck burst and 0.15 probability). `src/data/enemyCadenceLattice.test.ts`
+enforces the invariant catalogue-wide across the CSV catalogue, the registered
+weapon definitions and the entity default constants, so no off-grid enemy
+cadence can be authored. The `DEFAULT_ENEMY_CONFIGS` seed fallback keeps the
+documented legacy cadence divergence (as with the minefield/seeker/laser
+slices) so the difficulty model, campaign composition and recorded evaluation
+baselines stay byte-stable; the CSV remains the runtime source of truth.
+
+**Gym↔game parity.** All three behaviours live in the shared weapon layer and
+are exercised through `fireForEnemy` / `collectEnemyFire` and the shared bullet
+lifecycle in `PlayScene` and `GymFodderEnemies`; pinned by
+`src/entities/__tests__/enemyVarietyPass.test.ts`,
+`src/scenes/PlayScene.test.ts` and `src/scenes/gym/GymFodderEnemies.test.ts`.
+
+#### Minefield weapon (AH-0MXCCKHYY004C4PR)
+
+The first shipped net-new weapon. `minefield` is a registered,
+**implemented** weapon (`pattern: 'minefield'`, `behaviour: 'mine'`,
+`visual: 'mine'`, dedicated `legacyMethod: 'tryFireMinefield'` that no entity
+class implements, so any archetype assigned `weaponId: minefield` in the CSV
+dispatches through the shared `construct` host).
+
+- **Fair two-phase telegraph (≥ 500 ms).** The deployment tell plays the
+  advance cue and lasts `definition.telegraph.durationMs` (600 ms). Deployed
+  mines are then **harmless** until the configurable arming delay
+  (`MINE_ARM_DELAY_MS` 600 ms, host override `mineArmDelayMs` clamped up to
+  `MIN_BULLET_TELEGRAPH_MS` 500 ms), so a player always sees the tell before
+  the hazard arms.
+- **Deployment and hard caps.** One volley deploys a downward fan of mines
+  capped at `MAX_MINES_PER_VOLLEY = 3` (a larger `burstCount` is clamped).
+  Mines drift at `bulletSpeed × 0.35` (`MINE_DEPLOY_DRIFT_FACTOR`) and the
+  shared lifecycle's `MAX_BEHAVIOUR_PROJECTILES = 64` behaviour cap bounds
+  the concurrent behaviour-driven projectiles.
+- **Bounded linger.** Mines own their lifetime as a **weapon property**
+  (`MINE_LINGER_SECONDS = 4.5`, host override `mineLingerSeconds`); the
+  archetype's `bulletLifetime` column is not repurposed (the Diver row keeps
+  its pinned 1.5 s bullets). A mine that is never triggered expires harmlessly
+  at the end of that lifetime.
+- **Proximity trigger + shared detonation.** The `mine` behaviour arms after
+  the delay and latches `triggered`/`live` when the live player enters
+  `triggerRadius` (40 px default, host override `mineTriggerRadius`). The
+  shared `CombatScene._handleCollisions` branch then detonates an armed,
+  triggered mine: the shared impact flash + cue plus `_hitPlayer()` — Force
+  Field defuses a triggered mine for one charge instead of reflecting it, and
+  invulnerability still suppresses the hit. Unarmed and untriggered mines are
+  harmless on contact and stay alive. No scene owns mine logic.
+- **Visual identity.** `src/utils/bulletVisuals.ts` registers the `mine`
+  enemy identity and the shared `mine` shape primitive: a spiked hazard body
+  with an eight-spike warning rim, hot core and inner ring. The weapon's
+  state redraw hook pulses the dim arming blink while unarmed and a brighter
+  breathing pulse once armed; the `mine` muzzle pop marks deployment and the
+  shared impact cue/flash marks detonation.
+- **Balance numbers.** The shipped `diver` row carries `weaponId: minefield`
+  with mining tuned through the existing columns: `fireInterval` 2625 ms,
+  `burstCount` 3, `shotProbability` 0.85, `bulletSpeed` 110 px/s (pinned),
+  `bulletLifetime` 1.5 s (pinned), `bulletColor` `0xff5544`, `bulletSize` 5.
+  See `docs/BALANCING.md` for the recorded tuning evidence.
+- **Gym coverage.** `PlayScene` and `GymFodderEnemies` (the Diver route) both
+  fire the weapon through `fireForEnemy` and resolve detonation through the
+  inherited `CombatScene._handleCollisions`; pinned by
+  `src/entities/__tests__/minefieldWeapon.test.ts`,
+  `src/scenes/core/CombatScene.test.ts`, `src/scenes/PlayScene.test.ts` and
+  `src/scenes/gym/GymFodderEnemies.test.ts`.
+
+#### Seeker missile weapon (AH-0MXCCKIO3004O9HA)
+
+The second shipped net-new weapon. `seeker` is a registered, **implemented**
+weapon (`pattern: 'seeker'`, `behaviour: 'homing'`, `visual: 'seeker'`,
+dedicated `legacyMethod: 'tryFireSeeker'`). The Raider implements
+`tryFireSeeker` as a thin attack-run gate around the shared weapon layer (so it
+still never fires from patrol, and the level fire rule `shootEnabled` is
+unchanged); any other archetype assigned `weaponId: seeker` lacks the method
+and fires directly through the shared `construct` host.
+
+- **Fair two-phase telegraph (≥ 500 ms).** The launch tell plays the advance
+  cue and lasts `definition.telegraph.durationMs` (`SEEKER_TELL_MS` 600 ms);
+  the launch itself plays the fire cue and spawns the missile's muzzle pop. A
+  failed `shotProbability` roll consumes the cycle at the decision point
+  without starting a tell or playing the advance cue.
+- **Bounded homing (real counterplay).** Each missile carries the shared
+  `homing` behaviour handle (`bulletBehaviour.ts`) created with
+  `SEEKER_TURN_RATE_RAD_PER_S` (~1.73 rad/s, ~99°/s; host override
+  `seekerTurnRate`, clamped to the fairness ceiling
+  `MAX_SEEKER_TURN_RATE_RAD_PER_S` = π rad/s). It launches aimed at the live
+  target through the wrap-aware aim seam, then turns toward the live player
+  with no overshoot. Its lifetime is **weapon-owned** (`SEEKER_LIFETIME_SECONDS`
+  3.2 s; host override `seekerLifetimeSeconds`, clamped to
+  `MAX_SEEKER_LIFETIME_SECONDS` 5 s) — the archetype's `bulletLifetime`
+  column is untouched — so a player can out-turn it or outlast it; no hit is
+  unavoidable.
+- **Hard caps.** One volley launches at most `MAX_SEEKERS_PER_VOLLEY = 2`
+  (a larger `burstCount` is clamped) and a per-scene spawn-window budget caps
+  concurrent live seeker missiles at `MAX_CONCURRENT_SEEKERS = 6` (each entry
+  expires after the bounded lifetime); the shared lifecycle's
+  `MAX_BEHAVIOUR_PROJECTILES = 64` cap additionally bounds behaviour-driven
+  projectiles.
+- **Visual identity + impact.** `src/utils/bulletVisuals.ts` registers the
+  `seeker` enemy identity on the shared `missile` shape primitive: a finned
+  missile body with a hot-orange fill (`0xffb347`), crimson rim (`0xff3b6b`),
+  short fading tail and an orange launch pop — distinct from the Raider's
+  `dart` aimed shot, the OrbitalStrike's `warhead` and every straight-line
+  bullet. The missile's sprite nose follows its homing heading; the shared
+  collision pass plays the shared impact flash tinted with the missile colour
+  and `playBulletDestructionSound`, and Force Field/invulnerability behave
+  exactly as for any enemy bullet.
+- **Balance numbers.** The shipped `raider` row carries `weaponId: seeker`
+  with tuning through the existing columns: `fireInterval` 1875 ms,
+  `shotProbability` 0.7, `bulletSpeed` 150 px/s, `burstCount` 1,
+  `bulletLifetime` 1.4 s (pinned/unused by the seeker), `bulletColor`
+  `0xffb347`, `bulletSize` 5. The recorded eval-harness evidence lives in
+  `docs/BALANCING.md`.
+- **Gym coverage.** `PlayScene` and `GymFodderEnemies` (the Raider route) both
+  fire the weapon through `fireForEnemy` and steer it through the inherited
+  `advanceWrappingBullets(..., this.player)` seam; no scene owns homing logic.
+  Pinned by `src/entities/__tests__/seekerWeapon.test.ts`,
+  `src/entities/Raider.test.ts`, `src/utils/bulletVisuals.test.ts`,
+  `src/scenes/PlayScene.test.ts` and
+  `src/scenes/gym/GymFodderEnemies.test.ts`.
+
+#### Laser beam weapon (AH-0MXCCKJD8007AVNT)
+
+The third shipped net-new weapon. `laser` is a registered, **implemented**
+weapon (`pattern: 'laser'`, `behaviour: 'beam'`, `visual: 'laser'`, dedicated
+`legacyMethod: 'tryFireLaser'`). The Phaser implements `tryFireLaser` as a
+thin delegation (re-enabling the shared weapon layer's SFX for that
+archetype); any other archetype assigned `weaponId: laser` lacks the method
+and fires directly through the shared `construct` host.
+
+- **Fair charge tell (≥ 500 ms).** Each activation spawns a stationary beam
+  hazard whose charge telegraph is `definition.telegraph.durationMs` /
+  `LASER_TELL_MS` (600 ms; host override `tellDurationMs`, clamped up to
+  `MIN_BULLET_TELEGRAPH_MS` 500 ms). The weapon plays its charge advance cue
+  and fire cue at the decision point (the baked Phaser fire cue lands at the
+  end of the 0.6 s charge), draws a pulsing aim line with a growing emitter
+  core, and only becomes lethal when the tell elapses.
+- **Bounded beam, damage once.** The live window is
+  `LASER_DURATION_MS` (350 ms; host override `laserDurationMs`, clamped to
+  `MAX_LASER_DURATION_MS` 800 ms). The shared `enemyBeamHazard` handle owns
+  the telegraph → live → expiry clock, the finite segment capsule test and
+  the **damage-once-per-activation** latch, so a player who is inside the line
+  when it goes live takes exactly one hit and anyone outside the line takes
+  none. The beam is **not** a projectile: player bullets pass through it,
+  Force Field does not reflect it, and invulnerability is respected through
+  the shared `_hitPlayer()` path.
+- **No wrap.** A beam is a finite straight segment fired from the enemy's
+  position along the **direct** (unwrapped) bearing to the live target, with
+  length `LASER_BEAM_LENGTH_PX` (the arena diagonal). Unlike straight bullets
+  it never wraps at the arena seam, so a beam leaving the right edge never
+  hits a wrapped point on the left.
+- **Cooldown.** `fireInterval` (the Phaser row's 2000 ms cadence) is measured
+  from activation start to the next activation; `shotProbability` rolls at the
+  decision point (a failed roll consumes the cycle with no cue). The existing
+  level fire gating (`shootEnabled`, `alive`) is unchanged.
+- **Visual + SFX identity.** `src/vfx/enemyLaserBeam.ts` draws the charge
+  reticle and the live **electric-violet** column with a white-hot core
+  (`ENEMY_LASER_BEAM_COLOR` `0x9b5cff`, core `0xf4eaff`), and
+  `src/utils/bulletVisuals.ts` registers the `laser` emitter spark identity
+  with a violet launch pop. The look is deliberately distinct from the
+  player's amber mining laser, the wave laser's red hitscan and the
+  Capturer's magenta tractor beam. SFX reuse the Phaser's charge/fire pair
+  (`playPhaserAdvanceCue` + scheduled `playPhaserFireSound`); no new baked
+  cue or asset is required.
+- **Hard caps.** Width defaults to `LASER_BEAM_WIDTH_PX` (12 px; host
+  override `laserWidthPx`, capped at `MAX_LASER_BEAM_WIDTH_PX` 28 px). Beams
+  are station-keeping marker bullets and share the behaviour-projectile caps
+  (`MAX_BEHAVIOUR_PROJECTILES` 64) and the scene's bounded bullet list.
+- **Balance numbers.** The shipped `phaser` row carries `weaponId: laser`
+  with `fireInterval` 2062.5 ms, `shotProbability` 1, `burstCount` 1,
+  `bulletColor` `0x9b5cff`, `bulletSize` 5, `bulletSpeed` 90 px/s (pinned) and
+  `bulletLifetime` 1.75 s (pinned/unused by the laser, which owns its
+  telegraph + duration). See `docs/BALANCING.md` for the recorded tuning
+  evidence.
+- **Gym coverage.** `PlayScene` and `GymFodderEnemies` (the Phaser route) both
+  fire the weapon through `fireForEnemy`, step the hazard through the inherited
+  `advanceWrappingBullets(..., this.player)` lifecycle and resolve the damage
+  through the inherited `CombatScene._handleCollisions` pass — no scene owns
+  beam logic. Pinned by `src/entities/__tests__/laserWeapon.test.ts`,
+  `src/vfx/enemyLaserBeam.test.ts`, `src/utils/bulletVisuals.test.ts`,
+  `src/scenes/PlayScene.test.ts` and
+  `src/scenes/gym/GymFodderEnemies.test.ts`.
+
+#### Adding an enemy weapon (recipe)
+
+A new weapon is a small, parity-safe change because it adds data and shared
+code, never a per-scene or per-archetype branch. The recommended sequence:
+
+1. **Declare the id** in `src/core/enemyWeaponIds.ts` (`ENEMY_WEAPON_IDS`), so
+   CSV/config validation accepts it without pulling engine code into boot.
+2. **Define the weapon** in `ENEMY_WEAPON_REGISTRY` (`src/entities/enemyWeapons.ts`)
+   with a lattice-exact `cadence.intervalMs` (an exact multiple of
+   `beatSubdivisionMs(SIXTEENTH_NOTE_SUBDIVISIONS)`, 187.5 ms at 80 BPM), a
+   ≥ 500 ms `telegraph.durationMs`, a visual identity registered in
+   `src/utils/bulletVisuals.ts` (`ENEMY_BULLET_VISUALS`), its SFX hooks, its
+   behaviour kind and a `construct` host. Add the `EnemyWeaponBehaviour` kind to
+   `src/scenes/core/bulletBehaviour.ts` if it is genuinely non-straight, keeping
+   the step pure and allocation-free (the shared `bulletLifecycle` steps it).
+3. **Keep the collision seam shared.** Any bespoke hit/detonation behaviour
+   (mines, beams, homing) belongs in the inherited combat collision pass or a
+   shared `src/scenes/core/` helper — never in `PlayScene` or a gym scene.
+4. **Assign it through data.** Set `weaponId: <id>` on the row in
+   `src/data/enemy-configs.csv` (and, for a new behaviour by default, the entity
+   default constant). Unknown/custom ids must keep falling back to `aimed`.
+5. **Wire the feedback.** If the weapon has its own destruction/hit cue, extend
+   `src/audio/enemyDestructionAudio.ts`, `src/audio/effects.ts`,
+   `audio/toneforge/manifest.json` and the cue-mapping doc rather than branching
+   in a scene.
+6. **Cover it.** Add a unit/behavioural test for the behaviour and a game↔gym
+   check through `fireForEnemy` + `advanceWrappingBullets`; the catalogue guards
+   (`src/data/enemyCadenceLattice.test.ts`,
+   `src/entities/__tests__/enemyWeaponDelegation.test.ts` and
+   `src/scenes/core/CombatScene.equivalence.test.ts`) must stay green.
+7. **Document it** here (§1 catalogue and §8.7), in `docs/GYM_PARITY.md`, the
+   cue/balance/perf docs as applicable, and, when the user-facing roster changes,
+   GDD §2.5/§4.1 and the README.
 
 ## 9. Enemy difficulty scoring (AH-0MTZWZ7MC002B01K)
 
@@ -3115,9 +3777,11 @@ checklist item 6). Scope rules matter — base-class-owned sounds are played
 | Enemy | Advance cue | Fire sound | Scope & timing |
 |-------|-------------|------------|----------------|
 | E1 Scout | `playScoutAdvanceCue()` — at tell start, ≥ 500 ms lead | `playScoutFireSound()` — at the shot | **entity-level** two-phase tell, per aimed shot |
-| E2 Diver | none (no advance cue — fire sound alone is the tell); `playDiverDiveStartSound()` — rising whoosh/crack once at the FORMATION→DIVING transition (the dive danger cue) | `playDiverFireSound()` — short low/nasal crack; `playDiveSound()`/`stopDiveSound()` — refcounted shared sustained dive whoosh (a ~2 s **baked loop**; stopped at the end of the dive, `destroySelf()`, and `destroy()`, so the **variable** dive duration — fixed-speed model, AH-0MW0TY1AY003TDFC — never overruns it) | **entity-level**, fire exactly once per spread burst inside `tryFireSpreadBurst()`; dive-start cue once per dive in `_startDive()` |
+| E2 Diver | `playTankAdvanceCue()` via the `minefield` weapon registry def (≥ 500 ms deployment tell; the historical `spread` weapon keeps the no-advance-cue behaviour); `playDiverDiveStartSound()` — rising whoosh/crack once at the FORMATION→DIVING transition (the dive danger cue) | `playDiverFireSound()` — short low/nasal crack via the shared weapon layer; `playDiveSound()`/`stopDiveSound()` — refcounted shared sustained dive whoosh (a ~2 s **baked loop**; stopped at the end of the dive, `destroySelf()`, and `destroy()`, so the **variable** dive duration — fixed-speed model, AH-0MW0TY1AY003TDFC — never overruns it) | **shared weapon layer** (`fireEnemyWeapon` through `fireForEnemy`), one advance/fire pair per minefield deployment; dive-start cue once per dive in `_startDive()` |
 | E3 Tank | `playTankAdvanceCue()` — mechanical whine (≥ 500 ms, `TANK_ADVANCE_CUE_DURATION`) | `playTankFireSound()` — heavy cannon thump | **entity-level**, one cue+thump pair per radial burst inside `tryFireRadialBurst()` — the cue flows with **no gap** into the thump |
-| E4 Phaser | `playPhaserAdvanceCue()` — rising sine 660→880 Hz (replaces the old inline `_playAdvanceCue()`, `PHASER_ADVANCE_CUE_DURATION`); runtime volume ×0.5 (`PHASER_FIRE_VOLUME_SCALE`) × enemy-weapon family ×0.6 (`ENEMY_WEAPON_FIRE_VOLUME_SCALE`) → effective 0.30 | `playPhaserFireSound()` — short sharp blip, scheduled at the cue's end; runtime volume ×0.5 (`PHASER_FIRE_VOLUME_SCALE`) × enemy-weapon family ×0.6 → effective 0.30 | **entity-level**, one advance cue + fire sound pair at tell start inside `applyFormationPosition()` (matching the Scout no-gap pattern) — no audio on the firing branch (no double-play) |
+| E4 Phaser | `playPhaserAdvanceCue()` — rising sine 660→880 Hz at the start of the ≥ 500 ms laser charge tell (`PHASER_ADVANCE_CUE_DURATION`); runtime volume ×0.5 (`PHASER_FIRE_VOLUME_SCALE`) × enemy-weapon family ×0.6 (`ENEMY_WEAPON_FIRE_VOLUME_SCALE`) → effective 0.30 | `playPhaserFireSound()` — short sharp blip, scheduled at the cue's end (the end of the laser charge, when the beam goes live); runtime volume ×0.5 × enemy-weapon family ×0.6 → effective 0.30 | **shared weapon layer**, one advance cue + fire sound pair per laser activation (the Phaser's `tryFireLaser` is a thin delegation); no audio on the firing branch (no double-play) |
+| Raider (seeker) | `playTankAdvanceCue()` via the `seeker` weapon registry def (≥ 500 ms launch tell) | `playScoutFireSound()` at launch via the shared weapon layer | **shared weapon layer**, one advance/fire pair per launched missile; only during a committed attack run |
+| Diver/Tank/Phaser etc. (any weapon via `weaponId`) | The chosen weapon definition's `sfx.advance` hook | The chosen weapon definition's `sfx.fire` hook | **shared weapon layer** — one definition drives every archetype assigned that weapon |
 | E5 Swarm | none (no warning cue) | `playSwarmBurstSound()` | **entity-level** volley burst, once per volley inside `tryFireBurstBullet()` |
 | Boss | `playBossPhaseCue()` — per-phase telegraph tone (retained) | `playBossFireSound()` — deep resonant boom (in `src/audio/effects.ts`) | **entity-level**, once per volley in each attack method (`tryFireSpreadBullets`, `tryFireSpiralBullets`, `tryFirePulseBullets`, `tryFireDesperationBullets`) |
 
@@ -3186,6 +3850,8 @@ through the shared seam, so the game and every gym draw them identically
 | Crisp phaser bolt | Phaser radial | `phaser-bolt` (core streak) | one magenta pop per volley | red flash + shared destruction cue |
 | Cometary fleck | Swarm burst | `fleck` (comet tear) | cyan pop per member shot | cyan flash + shared destruction cue |
 | Slim dart | Defender raider | `dart` (spearhead) | pale-amber pop per shot | pale-amber flash + shared destruction cue |
+| Seeking missile | Seeker weapon (shipped on the Raider, AH-0MXCCKIO3004O9HA) | `missile` (finned body) | orange pop per launch | orange flash + shared destruction cue |
+| Laser emitter + beam | Laser weapon (shipped on the Phaser, AH-0MXCCKJD8007AVNT) | `spark` emitter + non-wrapping violet `line` beam (`vfx/enemyLaserBeam`) | violet pop per activation | violet-tinted shared hit path (damage once per activation) |
 | Dense boss pellet | Boss spread | `boss-pellet` (ring accent) | one blood-red pop per volley | white flash + shared destruction cue |
 | Phase pellet | Boss spiral | `spiral-pellet` (phase core) | one phase-tinted pop per volley | white flash + shared destruction cue |
 | Pulse ring | Boss pulse aimed shots | `pulse-ring` (wide wave echo) | one pale pop per volley | white flash + shared destruction cue |
@@ -3405,10 +4071,20 @@ impact timing and the burst pattern are unchanged.
 
 ### Explode / destruction
 
-- **Function:** `playDestructionSound()` (shared) — or an entity-specific
-  sound via the optional `playDestructionAudio?()` seam on
-  `FormationSceneEntity` (e.g. `playDiverDestructionSound()`).
-- **When:** during entity destruction.
+- **Function:** `playDestructionSound()` (shared) — or a family-specific sound
+  resolved by the centralised, data-driven `src/audio/enemyDestructionAudio.ts`
+  mapping through the optional `playDestructionAudio?()` seam on
+  `FormationSceneEntity`. The mapping's precedence is **weapon identity wins**
+  (`minefield` → `playMineDestructionSound`, `seeker` →
+  `playSeekerDestructionSound`, `laser` → `playLaserDestructionSound`), then
+  **archetype fallback** (`diver` → `playDiverDestructionSound`, `boss` →
+  `playBossDestructionSound`), then the generic `playDestructionSound`. A
+  non-lethal hit on a surviving hull plays the shared `playEnemyHitSound` cue
+  from `CombatScene.resolveNonLethalEnemyHit` on both the bullet and AOE damage
+  seams (force-field-absorbed hits stay silent; the Boss keeps its own
+  `playBossHitSound`).
+- **When:** during entity destruction; the cue still schedules on the next
+  16th-note beat accent and composes the explosion-family runtime trim.
 - **Ownership rule (critical):** the base class `GymFormationScene` owns the
 destruction sound — `explodeRandom()` and the player-bullet collision handler
 call the entity's `playDestructionAudio?.()` when present, otherwise falling

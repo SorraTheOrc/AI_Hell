@@ -107,7 +107,11 @@ game-specific recipe/stack, `retired` = removed in the migration.
 | `playDiveSound` | Bandpass noise sweep 300→900 Hz, refcounted shared ~2 s voice | Diver dive | `entities/Diver` | new | `aihell-diver-dive-loop` |
 | `stopDiveSound` | Stops/releases the shared dive voice | Diver dive | `entities/Diver` | control | (companion to `aihell-diver-dive-loop`) |
 | `playDiverFireSound` | Saw 280→120 Hz, 0.08 s; runtime volume ×0.6 (`ENEMY_WEAPON_FIRE_VOLUME_SCALE`, AH-0MVZVMZOQ00076QF) | Enemy fire (spread burst) | `entities/Diver` | new | `aihell-diver-fire` |
-| `playDiverDestructionSound` | Saw 280→40 Hz + sine undertone, 0.35 s (× pitch jitter); runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MVZVMZOQ00076QF) | Enemy destroyed (heavy), scheduled on the next 16th-note beat accent | `entities/Diver` | new | `aihell-diver-destruction` (multi-seed) |
+| `playDiverDestructionSound` | Saw 280→40 Hz + sine undertone, 0.35 s (× pitch jitter); runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MVZVMZOQ00076QF) | Enemy destroyed (heavy), scheduled on the next 16th-note beat accent | archetype family `diver` in `audio/enemyDestructionAudio` (via the shared `playDestructionAudio?()` seam) | new | `aihell-diver-destruction` (multi-seed) |
+| `playMineDestructionSound` | Pressure-trigger pop — sub sine thump A2→A1 + low-passed (700 Hz) noise blast + short triangle pressure crack A4→A3, ~0.32 s; runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MXCCKKOS005GRWU) | Weapon family `minefield`: enemy destroyed while carrying the mine weapon, scheduled on the next 16th-note beat accent | centralised `audio/enemyDestructionAudio` mapping; played through the shared `playDestructionAudio?()` seam consumed by `PlayScene` and every gym | new | `aihell-mine-destruction` |
+| `playSeekerDestructionSound` | Collapsing square warble D6→A3 + band-passed noise fizz + short triangle tail A4→A3, ~0.24 s; runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MXCCKKOS005GRWU) | Weapon family `seeker`: enemy destroyed while carrying the seeking-missile weapon, scheduled on the next 16th-note beat accent | centralised `audio/enemyDestructionAudio` mapping; played through the shared `playDestructionAudio?()` seam consumed by `PlayScene` and every gym | new | `aihell-seeker-destruction` |
+| `playLaserDestructionSound` | High saw electric zap collapsing A6→A3 + high-passed (3.2 kHz) noise crackle + low sine undertone E3→A1, ~0.26 s; runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MXCCKKOS005GRWU) | Weapon family `laser`: enemy destroyed while carrying the telegraphed-beam weapon, scheduled on the next 16th-note beat accent | centralised `audio/enemyDestructionAudio` mapping; played through the shared `playDestructionAudio?()` seam consumed by `PlayScene` and every gym | new | `aihell-laser-destruction` |
+| `playEnemyHitSound` | Short dull hull tick — triangle thud E4→E3 + high-passed (2.6 kHz) noise contact tick, ~0.1 s; runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MXCCKKOS005GRWU) | Shared **non-lethal** enemy-hit feedback (a player shot lands on a surviving hull); the Boss keeps its own `playBossHitSound` | `CombatScene.resolveNonLethalEnemyHit` from both shared damage seams (`damageEnemyWithBullet` and `damageEnemyViaAoe`), so the game and every gym sound identically | new | `aihell-enemy-hit` |
 | `playBossFireSound` | Saw 200→50 Hz + low sine undertone, ~0.2 s; runtime volume ×0.6 (`ENEMY_WEAPON_FIRE_VOLUME_SCALE`, AH-0MVZVMZOQ00076QF) | Boss fire | `entities/Boss` | new | `aihell-boss-fire` |
 | `playBossHitSound` | Punchy saw impact 320→60 Hz + square click + HP noise crack, ~0.16 s; runtime volume ×0.6 (`EXPLOSION_VOLUME_SCALE`, AH-0MVZVMZOQ00076QF) | Boss per-hit feedback | shared boss feedback path (wired by AH-0MUZMTTPE0074X59) | new | `aihell-boss-hit` |
 | `playCannonFireSound` | Square 800→400 Hz, ~0.08 s, vol 0.15 | Player cannon fire | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` | new | `aihell-cannon-fire` |
@@ -127,6 +131,10 @@ game-specific recipe/stack, `retired` = removed in the migration.
 | `playMiningLaserFireSound` | Short amber "cutting" tick — saw chirp 1320→660 Hz + high-passed noise bite, ~0.07 s; runtime volume ×0.6 (`MINING_LASER_FIRE_VOLUME_SCALE`, AH-0MW9QMQ7B005WFH9) so a sustained rapid cadence never masks the enemy-fire telegraphs | Mining Laser shot (auto-fires at the nearest asteroid) | `vfx/miningLaserBeam` (the module owns its cue), reached from the shared fire hook `CombatScene.onMiningLaserFire` | new | `aihell-mining-laser-fire` |
 | `playArcFireSound` | Square 1400→500→1120 Hz + HP noise crackle | Player Arc fire | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` | new | `aihell-arc-fire` |
 | `playArcImpactSound` | Sharp electric crack — saw 2400→900→220 Hz + fast HP noise zipper, ~0.14 s | Player Arc bolt connects / chains | shared AOE chain seam in `CombatScene` (AH-0MV822CE7004MQ14) | new | `aihell-arc-impact` |
+| `playQuakeFireSound` | Low bass-drum ground thump — sine 95→42 Hz + 180 Hz LP noise shudder, ~0.34 s | Player Quake fire (expanding ground-wave ring) | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` (via `playWeaponFireSound`, incl. the hold-full metronome) | new | `aihell-quake-fire` |
+| `playQuakeImpactSound` | Low ground-wave thud with debris rumble — sine 110→48 Hz + 260 Hz LP noise rumble, ~0.18 s | Player Quake ring connect | shared onFire AOE VFX seam in `CombatScene` (F3, AH-0MXF0K0ND0049VAG) | new | `aihell-quake-impact` |
+| `playDepthChargeFireSound` | Low bass-drum double thump — sine 82→38 Hz + 160 Hz LP deep-water shudder, ~0.32 s | Player Depth Charge fire (onRandom pair of detonations) | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` (via `playWeaponFireSound`, incl. the hold-full metronome) | new | `aihell-depth-charge-fire` |
+| `playDepthChargeImpactSound` | Low pressure thud with deep-water rumble — sine 96→44 Hz + 220 Hz LP noise rumble, ~0.17 s | Player Depth Charge detonation connect (each of the pair) | shared onRandom AOE detonation seam in `CombatScene` (F4, AH-0MXF0K194003R5CD) | new | `aihell-depth-charge-impact` |
 | `playRailgunFireSound` | Heavy electromagnetic discharge — deep saw slam 220→90→55 Hz + fast square snap 1800→900 Hz + HP noise crack, ~0.2 s | Player Railgun fire (once per four beats) | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` (via `playWeaponFireSound`, incl. the hold-full metronome) | new | `aihell-railgun-fire` |
 | `playRailgunImpactSound` | Short metallic crack with a brief ring — saw 1400→500→240 Hz + 1760 Hz sine ring + HP noise tick, ~0.14 s | Player Railgun tracer connects (each pierced enemy) | shared impact seam in `CombatScene` (AH-0MVMIGVCE004VSNA) | new | `aihell-railgun-impact` |
 | `playShardSwarmFireSound` | Tight multi-shard *chk* burst — three HP noise ticks at 0 / 0.03 / 0.06 s + glassy triangle 2600→1700 Hz + brittle square 3400→2200 Hz edge, ~0.15 s | Player Shard Swarm fire (five-shard fan) | `PlayScene`, `GymWeapons`, `GymWeaponLeveling` (via `playWeaponFireSound`, incl. the hold-full metronome) | new | `aihell-shard-swarm-fire` |
@@ -263,8 +271,8 @@ balance guard (`scripts/audio-balance-guard.mjs`) as part of `npm run build-audi
 | Tier | RMS target (±1.5 dB) | Peak ceiling | Cues |
 |---|---|---|---|
 | Ambience | ≤ 0.02 | 0.50 | `aihell-diver-dive-loop` (`playDiveSound`) |
-| Subtle one-shots | 0.055 | 0.50 | `aihell-enemy-spawn`, `aihell-tank-advance`, `aihell-scout-advance`, `aihell-phaser-advance`, `aihell-phaser-fire`, `aihell-diver-fire`, `aihell-swarm-burst`, `aihell-diver-dive-start`, `aihell-bullet-destruction` |
-| Heavy one-shots | 0.090 | 0.50 | `aihell-scout-fire`, `aihell-enemy-destruction`, `aihell-diver-destruction`, `aihell-boss-destruction`, `aihell-tank-fire`, `aihell-boss-fire`, `aihell-boss-hit`, `aihell-boss-phase-cue`, `aihell-boss-spawn`, `aihell-boss-phase-transition` |
+| Subtle one-shots | 0.055 | 0.50 | `aihell-enemy-spawn`, `aihell-tank-advance`, `aihell-scout-advance`, `aihell-phaser-advance`, `aihell-phaser-fire`, `aihell-diver-fire`, `aihell-swarm-burst`, `aihell-diver-dive-start`, `aihell-bullet-destruction`, `aihell-enemy-hit` |
+| Heavy one-shots | 0.090 | 0.50 | `aihell-scout-fire`, `aihell-enemy-destruction`, `aihell-mine-destruction`, `aihell-seeker-destruction`, `aihell-laser-destruction`, `aihell-diver-destruction`, `aihell-boss-destruction`, `aihell-tank-fire`, `aihell-boss-fire`, `aihell-boss-hit`, `aihell-boss-phase-cue`, `aihell-boss-spawn`, `aihell-boss-phase-transition` |
 
 The tier is realised by the recipe's `mix` bus gain (one value per out-of-tier cue was retuned in AC2);
 multi-seed variant ranges (enemy/diver destruction, boss-phase-cue) are additionally checked to stay
@@ -326,12 +334,42 @@ G5 783.99, A5 880, B5 987.77, D6 1174.66, E6 1318.51. The balance guard
 (`scripts/audio-balance-guard.mjs`) asserts this invariant over every enemy cue
 as part of `npm run build-audio:verify` (AC5).
 
+## Enemy weapon-variety destruction & hit SFX (AH-0MXCCKKOS005GRWU)
+
+The enemy kill and hit audio varies by weapon/archetype through one
+centralised, data-driven mapping (`src/audio/enemyDestructionAudio.ts`), so no
+scene branches on the enemy's identity:
+
+- **Destruction families** (resolved by `resolveEnemyDestructionFamily`): the
+  mapped **weapon identity wins** (`minefield` → `playMineDestructionSound`,
+  `seeker` → `playSeekerDestructionSound`, `laser` → `playLaserDestructionSound`),
+  then the **archetype fallback** (`diver` → `playDiverDestructionSound`,
+  `boss` → `playBossDestructionSound`), then the **generic**
+  `playDestructionSound`. `BaseEnemy.playDestructionAudio()` resolves the
+  entity's configured weapon id (CSV-backed, legacy fallback) and calls
+  `playEnemyDestructionSound`, so the game (`PlayScene` / shared
+  `finaliseEnemyKill`) and every gym play the same family through the shared
+  `playDestructionAudio?()` seam.
+- **Non-lethal hit cue:** `playEnemyHitSound` plays from the shared
+  `CombatScene.resolveNonLethalEnemyHit` seam on both the bullet and AOE damage
+  paths when a hit lands on a surviving hull; a force-field-absorbed hit stays
+  silent (the barrier break owns that cue) and the Boss keeps its own
+  `playBossHitSound`.
+- **Voice limiter and mix:** every new destruction cue routes through
+  `playExplosionCue` (beat-synced accent + per-tick cap, and the shared
+  per-cue `cueVoiceLimiter` in the `playCue` funnel); the hit cue routes
+  through `playCue` (limiter-bounded). All four cues compose
+  `EXPLOSION_VOLUME_SCALE` (×0.6) with any caller volume, and their recipes are
+  tagged as enemy cues so the balance guard enforces their amplitude tier and
+  A-minor scale conformance.
+
 ## New recipes to author (input to AH-0MUTYV8480019Z51)
 
-Seed block **32100–32299** is reserved for game-specific recipes to keep them
+Seed block **32100–32399** is reserved for game-specific recipes to keep them
 clear of ToneForge's existing card/impact seeds. (The block was originally
-declared as `32100–32199`; live game seeds now run to **32294** — the hex
-matchup effective/resisted impact pair, after the mineral pickup chime, the net-new
+declared as `32100–32199`; live game seeds now run to **32304** — the enemy
+weapon-variety destruction/hit cues added by AH-0MXCCKKOS005GRWU, after the hex
+matchup effective/resisted impact pair, the mineral pickup chime, the net-new
 weapon packages and the Mystery UFO / mining-laser cues — so the reservation was
 widened to cover them, matching
 `manifest.json`'s `seedBlock` field. No shipped seed was renumbered.) One-shots are rendered at a
@@ -364,8 +402,12 @@ AH-0MVCRR203005HKVZ)** the multi-seed jitter ranges were re-derived as
 | `aihell-diver-dive-loop` | `playDiveSound` | Bandpass noise sweep 300→900 Hz, loopable ~2 s | 32191 |
 | `aihell-diver-fire` | `playDiverFireSound` | Saw 280→120 Hz, 0.08 s | 32192 |
 | `aihell-diver-destruction` | `playDiverDestructionSound` | Saw 280→40 Hz + sine undertone, 0.35 s — scale-degree variants: starts E3/B3/E4 → E2, undertone E2→G0 (AC3) | 32173, 32176, 32197 |
+| `aihell-mine-destruction` | `playMineDestructionSound` | Mine-family destruction — sub sine pressure thump A2→A1 + low-passed (700 Hz) noise blast + short triangle pressure crack A4→A3, ~0.32 s (AH-0MXCCKKOS005GRWU) | 32301 |
+| `aihell-seeker-destruction` | `playSeekerDestructionSound` | Seeker-family destruction — collapsing square warble D6→A3 + band-passed noise fizz + short triangle tail A4→A3, ~0.24 s (AH-0MXCCKKOS005GRWU) | 32302 |
+| `aihell-laser-destruction` | `playLaserDestructionSound` | Laser-family destruction — high saw zap A6→A3 + high-passed (3.2 kHz) noise crackle + low sine undertone E3→A1, ~0.26 s (AH-0MXCCKKOS005GRWU) | 32303 |
 | `aihell-boss-fire` | `playBossFireSound` | Saw 200→50 Hz + low sine undertone | 32200 |
 | `aihell-boss-hit` | `playBossHitSound` | Punchy saw impact 320→60 Hz + square click + HP noise crack, ~0.16 s | 32208 |
+| `aihell-enemy-hit` | `playEnemyHitSound` | Non-lethal enemy hit — short dull triangle hull thud E4→E3 + high-passed (2.6 kHz) noise contact tick, ~0.1 s (AH-0MXCCKKOS005GRWU) | 32304 |
 | `aihell-cannon-fire` | `playCannonFireSound` | Square 800→400 Hz, ~0.08 s | 32210 |
 | `aihell-cannon-impact` | `playCannonImpactSound` | Punchy saw impact 520→90 Hz + square click + HP smack, ~0.13 s | 32209 |
 | `aihell-spread-impact` | `playSpreadImpactSound` | Warm amber triangle wedge 900→150 Hz + soft noise tick, ~0.14 s | 32218 |
@@ -382,6 +424,10 @@ AH-0MVCRR203005HKVZ)** the multi-seed jitter ranges were re-derived as
 | `aihell-orbital-strike` | `playOrbitalStrikeSound` | Falling triangle 1800→150 Hz + BP noise descent 3000→260 Hz into saw thump 130→34 Hz + HP crack, 0.62 s two-act fall-then-impact (AH-0MVS2SZBY004HJ2D) | 32195 |
 | `aihell-arc-fire` | `playArcFireSound` | Square 1400→500→1120 Hz + HP noise crackle | 32217 |
 | `aihell-arc-impact` | `playArcImpactSound` | Sharp electric crack 2400→900→220 Hz + fast HP noise zipper | 32275 |
+| `aihell-quake-fire` | `playQuakeFireSound` | Low bass-drum ground thump 95→42 Hz + 180 Hz LP noise shudder, ~0.34 s (F3, AH-0MXF0K0ND0049VAG) | 32297 |
+| `aihell-quake-impact` | `playQuakeImpactSound` | Low ground-wave thud 110→48 Hz + 260 Hz LP noise rumble, ~0.18 s (F3, AH-0MXF0K0ND0049VAG) | 32298 |
+| `aihell-depth-charge-fire` | `playDepthChargeFireSound` | Low bass-drum double thump 82→38 Hz + 160 Hz LP deep-water shudder, ~0.32 s (F4, AH-0MXF0K194003R5CD) | 32299 |
+| `aihell-depth-charge-impact` | `playDepthChargeImpactSound` | Low pressure thud 96→44 Hz + 220 Hz LP deep-water rumble, ~0.17 s (F4, AH-0MXF0K194003R5CD) | 32300 |
 | `aihell-railgun-fire` | `playRailgunFireSound` | Heavy electromagnetic discharge — deep saw slam 220→90→55 Hz + square snap 1800→900 Hz + HP noise crack, ~0.2 s (AH-0MVMIGVCE004VSNA) | 32277 |
 | `aihell-railgun-impact` | `playRailgunImpactSound` | Short metallic crack 1400→500→240 Hz + 1760 Hz sine ring + HP noise tick, ~0.14 s (AH-0MVMIGVCE004VSNA) | 32278 |
 | `aihell-shard-swarm-fire` | `playShardSwarmFireSound` | Tight multi-shard *chk* burst — three HP noise ticks 0 / 0.03 / 0.06 s + glassy triangle 2600→1700 Hz + brittle square 3400→2200 Hz edge, ~0.15 s (AH-0MVV0WMTE0007NGS) | 32279 |
@@ -469,6 +515,27 @@ constants.
 Removing these three cues also lets the rewrite delete the `MAJOR_EXPLOSION_*`
 constants, the `majorExplosionVoices` limiter state and the `TankDestruction`
 synthesis branch, shrinking the dead-code surface.
+
+## Weapon category SFX registers (F5, AH-0MXF0K6AM006CZ2D)
+
+Each drawn weapon category owns one **SFX register** declared on its fire cue's
+manifest entry (`audio/toneforge/manifest.json` `register` field, typed by
+`src/audio/cueManifest.ts::CueManifestEntry.register`) and applied as a runtime
+family playback-rate trim on the shared `playWeaponFireSound` dispatcher
+(`src/audio/effects.ts::WEAPON_REGISTER_PLAYBACK_RATES`):
+
+| Category | Register | Fire cues | Runtime rate trim |
+|---|---|---|---|
+| **rapid** | `high` | `playSpreadFireSound`, `playDualFireSound`, `playRapidFireSound`, `playOptionsFireSound`, `playShardSwarmFireSound` | ×1.25 |
+| **long** | `mid` | `playWaveLaserFireSound`, `playRicochetFireSound`, `playClusterFireSound`, `playRailgunFireSound`, `playHeavySlugFireSound` | ×1.00 |
+| **area** | `low` | `playNovaFireSound`, `playMortarFireSound`, `playArcFireSound`, `playQuakeFireSound`, `playDepthChargeFireSound` | ×0.80 |
+
+Exempt weapon cues (`playCannonFireSound`, `playRearGuardFireSound`,
+`playBroadsideFireSound`) carry no `register` field and play untrimmed. The
+trim composes multiplicatively with the existing per-cue volume scales (wave
+laser ×1.5, hold-full metronome ×0.3) and is pinned, together with the
+Euclidean cadence ordering invariant, by
+`src/audio/weaponCategoryRegister.test.ts`.
 
 ## Control API and helpers (not cues — no recipe)
 

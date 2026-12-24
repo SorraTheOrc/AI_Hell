@@ -1,0 +1,116 @@
+# AI Hell cue: aihell-seeker-destruction — Seeker-family destruction — a
+# fluttering missile-cutout: a square warble collapsing (D6 to A3), a
+# band-passed noise fizz and a short triangle tail.
+#
+# (AH-0MXCCKKOS005GRWU, parent AH-0MXBYUK0W004CJVD AC4) The destruction family
+# for an enemy carrying the `seeker` weapon. The collapsing square warble over
+# a band-passed noise fizz gives a "missile lost in flight" character distinct
+# from the mine pressure thump and the laser electric sputter.
+#
+# Seed 32302 is drawn from the game-specific reservation block
+# (docs/AUDIO_TONEFORGE_CUE_MAPPING.md) and baked via scripts/build-audio.sh.
+# Amplitude tier: heavy one-shot (target RMS 0.090 ±1.5 dB).
+version: "0.1"
+meta:
+  name: aihell-seeker-destruction
+  description: Seeker-family destruction — collapsing square warble (D6 to A3), band-passed noise fizz and a short triangle tail, ~0.24 s.
+  category: AIHell
+  tags:
+    - enemy
+    - seeker
+    - destruction
+  duration: 0.24
+nodes:
+  # v0 — collapsing square warble: D6 (1174.66 Hz) down to A3 (220 Hz).
+  v0:
+    kind: oscillator
+    params:
+      type: square
+      frequency: 1174.66
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 1174.66
+        - kind: exponentialRamp
+          time: 0.2
+          value: 220
+  e0:
+    kind: envelope
+    params:
+      attack: 0.002
+      decay: 0.2
+      sustain: 0
+      release: 0.02
+  g0:
+    kind: gain
+    params:
+      gain: 0.16
+  # n1 — band-passed noise fizz sweeping down with the warble.
+  n0:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  f0:
+    kind: biquadFilter
+    params:
+      type: bandpass
+      frequency: 1800
+      Q: 1.5
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 1800
+        - kind: exponentialRamp
+          time: 0.18
+          value: 420
+  e1:
+    kind: envelope
+    params:
+      attack: 0.002
+      decay: 0.16
+      sustain: 0
+      release: 0.03
+  g1:
+    kind: gain
+    params:
+      gain: 0.4
+  # v1 — short triangle tail: A4 (440 Hz) falling to A3 (220 Hz).
+  v1:
+    kind: oscillator
+    params:
+      type: triangle
+      frequency: 440
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 440
+        - kind: exponentialRamp
+          time: 0.16
+          value: 220
+  e2:
+    kind: envelope
+    params:
+      attack: 0.002
+      decay: 0.16
+      sustain: 0
+      release: 0.02
+  g2:
+    kind: gain
+    params:
+      gain: 0.22
+  mix:
+    kind: gain
+    params:
+      gain: 0.85
+  out:
+    kind: destination
+routing:
+  - chain: [v0, e0, g0, mix]
+  - chain: [n0, f0, e1, g1, mix]
+  - chain: [v1, e2, g2, mix]
+  - from: mix
+    to: out

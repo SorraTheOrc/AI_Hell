@@ -15,24 +15,40 @@
  * The **shape** of a ring is geometry, so it is computed here: {@link
  * ringCoordinates} walks the `6 × n` axial coordinates of ring `n` clockwise
  * from the eastern corner, and {@link ringSize} states the design's `6 × n`
- * rule. The **content** of a hex — its boss, strengths/weaknesses, grant and
- * base aggression — is authored data (`src/data/hexRingDefinitions.ts` and the
- * `src/data/hex-ring-*.csv` seeds), so adding a ring is a data change plus the
- * generator's existing coverage, never a code change. Nothing about ring 1 or
- * ring 2 is hand-placed in this module.
+ * rule. The **content** of a hex — its boss, strengths/weaknesses, grant,
+ * base aggression and optional variety axes — is generated procedurally from
+ * `(seed, ringIndex)` by {@link generateSeededRing} / {@link
+ * ringDefinitionsFor}; the authored ring table and CSV seeds are retired, so
+ * rings 1 and 2 generate like every other ring, every ring index is generated
+ * on demand and there is one content source with no authored ceiling.
+ *
+ * ## Determinism contract
+ *
+ * {@link generateSeededRing} draws from per-ring and per-hex derived streams
+ * ({@link ringContentSeed} / {@link hexContentSeed}), so generating another
+ * ring cannot shift a ring's map and changing one ring cannot shift another.
+ * The **draw order** is versioned by the golden fixture
+ * `src/core/hangarWar/__fixtures__/ringGenerationGolden.ts`: changing the
+ * draw order, draw count or vocabulary re-rolls every seed's map and is a
+ * deliberate golden-fixture update, never a silent edit.
  *
  * ## Validation
  *
- * Authored data is rejected loudly rather than silently repaired: {@link
- * validateRingDefinitions} reports every issue it finds (a missing hex, a
- * coordinate on the wrong ring, a duplicate coordinate or id, zero/two weapon
- * hexes, or a weapon hex that is not strictly the ring's hardest), and {@link
- * generateRing} throws {@link HexRingDefinitionError} carrying those issues.
- * A hex flagged `isSpecialMission` must also grant a hull catalogue entry — a
+ * Malformed definitions are rejected loudly rather than silently repaired:
+ * {@link validateRingDefinitions} reports every issue it finds (a missing
+ * hex, a coordinate on the wrong ring, a duplicate coordinate or id, zero/two
+ * weapon hexes, a weapon hex that is not strictly the ring's hardest, a
+ * special mission whose grant is not a hull catalogue entry, a matchup weapon
+ * unavailable at that ring, or an invalid variety field), and {@link
+ * generateSeededRing} / {@link generateRing} throw {@link
+ * HexRingDefinitionError} carrying those issues. The generator validates its
+ * own output through that same seam, so a generator mistake fails the suite
+ * (`src/data/hexRingSingleSource.test.ts` and the generation contract) rather
+ * than the game.
+ *
+ * A hex flagged `isSpecialMission` must grant a hull catalogue entry — a
  * special mission's reward is a hull with extra hit points, never a weapon,
  * modifier or unknown id (AH-0MWEYVRUX008SLJ8).
- * `src/data/hexRingDefinitions.test.ts` validates the bundled rings, so an
- * authoring mistake fails the suite rather than the game.
  *
  * Everything here is pure: no Phaser, no storage, no run code, so the ring is
  * equally usable from the map scene, the resolver, the gym and the tests
@@ -43,8 +59,26 @@
 
 import { findHangarEntry } from './hangarEconomy';
 import { normaliseMatchupWeaponId } from './hexMatchup';
+import {
+  ALWAYS_MOUNTED_WEAPON_ID,
+  availableWeaponIdsAtRing,
+  weaponAvailabilityAtRing,
+} from './weaponAvailability';
 import type { HexRingState, HexState } from './types';
 import { WEAPON_IDS } from '../../utils/weapons';
+import {
+  HANGAR_CATALOGUE,
+  STARTER_HULL_ID,
+  isPurchasableEntry,
+} from '../../data/hangarCatalogue';
+import { MAX_HEX_AGGRESSION } from './hexDifficulty';
+import { MAX_LEVEL } from '../GameState';
+import {
+  createHangarWarRng,
+  hexContentSeed,
+  ringContentSeed,
+  type HangarWarRng,
+} from './rng';
 
 /** A point in axial hex coordinates, relative to the hangar at `(0, 0)`. */
 export interface AxialCoordinate {
@@ -55,10 +89,11 @@ export interface AxialCoordinate {
 }
 
 /**
- * The authored **personality** vocabulary: how a hex's boss/deployment fights.
+ * The bounded **personality** vocabulary the generator assigns to a hex: how
+ * its boss/deployment fights.
  *
- * Two kinds live in one list because both are authored the same way and
- * published the same way (known-ahead intel):
+ * Two kinds live in one list because both are published the same way
+ * (known-ahead intel):
  *
  * - **config-tunes** (`sentinel`, `berserker`, `tempest`) resolve through the
  *   shipped boss-profile seams (`src/core/hangarWar/hexBoss.ts`) — hit pool,
@@ -78,7 +113,7 @@ export const HEX_PERSONALITY_IDS = Object.freeze([
   'summoner',
 ] as const);
 
-/** One authored personality id (see {@link HEX_PERSONALITY_IDS}). */
+/** One ring personality id (see {@link HEX_PERSONALITY_IDS}). */
 export type HexPersonalityId = (typeof HEX_PERSONALITY_IDS)[number];
 
 /**
@@ -113,7 +148,7 @@ export interface HexContractDefinition {
 }
 
 /**
- * The authored **ring landmark** vocabulary (producer answer Q3 = a,
+ * The bounded **ring landmark** vocabulary (producer answer Q3 = a,
  * 2026-11-13): one-off set-pieces on ordinary hexes, with the ring geometry and
  * the `6 × n` generator untouched.
  *
@@ -131,16 +166,17 @@ export const HEX_LANDMARK_IDS = Object.freeze(['fortress', 'cache'] as const);
  */
 export const FORTRESS_CAPTURE_PASSES = 2;
 
-/** One authored ring landmark id (see {@link HEX_LANDMARK_IDS}). */
+/** One ring landmark id (see {@link HEX_LANDMARK_IDS}). */
 export type HexLandmarkId = (typeof HEX_LANDMARK_IDS)[number];
 
 /**
- * One hex's authored ring definition — everything the known-ahead intel
- * publishes, plus its ring membership.
+ * One hex's ring definition — everything the known-ahead intel publishes,
+ * plus its ring membership. Generated from `(seed, ringIndex)` (or supplied
+ * explicitly by a fixture/test override).
  *
  * Field names deliberately match the design's vocabulary and the harness
  * fixtures (`./__fixtures__/ringFixtures`), so there is no translation layer
- * between authored data, the generator and the rendered intel.
+ * between the generator, explicit definitions and the rendered intel.
  */
 export interface HexRingDefinition extends AxialCoordinate {
   /** Stable hex id (also the boss/grant reference for the hex). */
@@ -172,21 +208,21 @@ export interface HexRingDefinition extends AxialCoordinate {
    */
   readonly isSpecialMission?: boolean;
   /**
-   * Authored personality (AH-0MWEW4ANW009GGX7): how this hex's boss/deployment
-   * fights. Optional — absent means an ordinary, default-tuned hex, which is
-   * every hex authored before the variety vocabulary landed.
+   * Optional personality (AH-0MWEW4ANW009GGX7): how this hex's boss/deployment
+   * fights. The generator rolls it per hex from {@link PERSONALITY_ROLLS};
+   * absent means an ordinary, default-tuned hex.
    */
   readonly personality?: HexPersonalityId;
   /**
-   * Authored optional contract (AH-0MWEW4ANW009GGX7): an objective the player
-   * can read before committing, fulfilled by capturing the hex. Optional —
-   * absent means the hex carries no contract.
+   * Optional contract (AH-0MWEW4ANW009GGX7): an objective the player can read
+   * before committing, fulfilled by capturing the hex. The generator assigns
+   * one contract hex per ring; absent means the hex carries no contract.
    */
   readonly contract?: HexContractDefinition;
   /**
-   * Authored ring landmark (AH-0MWEW4ANW009GGX7): a `fortress` (two captures)
+   * Optional ring landmark (AH-0MWEW4ANW009GGX7): a `fortress` (two captures)
    * or `cache` (pays out instead of granting) set-piece on an ordinary hex.
-   * Optional — absent means an ordinary hex.
+   * The generator assigns one of each per ring; absent means an ordinary hex.
    */
   readonly landmark?: HexLandmarkId;
 }
@@ -218,9 +254,10 @@ export type RingValidationIssueKind =
   | 'landmark-weapon-hex'
   | 'duplicate-landmark'
   | 'unknown-matchup-weapon'
+  | 'matchup-weapon-not-available'
   | 'overlapping-matchup-weapon';
 
-/** One problem found in a ring's authored definitions. */
+/** One problem found in a ring's definitions. */
 export interface RingValidationIssue {
   /** The kind of problem (stable, so callers can filter/assert on it). */
   readonly kind: RingValidationIssueKind;
@@ -232,7 +269,7 @@ export interface RingValidationIssue {
   readonly coordinate?: AxialCoordinate;
 }
 
-/** The outcome of validating a ring's authored definitions. */
+/** The outcome of validating a ring's definitions. */
 export interface RingValidationResult {
   /** True when the definitions exactly describe the ring. */
   readonly ok: boolean;
@@ -387,7 +424,7 @@ export function areNeighbours(
   );
 }
 
-/** Shape problems with one authored definition, as validation issues. */
+/** Shape problems with one ring definition, as validation issues. */
 function definitionShapeIssues(
   definition: unknown,
   index: number,
@@ -445,14 +482,14 @@ function definitionShapeIssues(
 }
 
 /**
- * Whether an authored grant id names a hull in the hangar catalogue of record.
+ * Whether a grant id names a hull in the hangar catalogue of record.
  *
  * A special mission pays a **hull with extra hit points** (Q2 = a), so its
- * authored grant must be a hull catalogue id: a weapon, a modifier or an
+ * grant must be a hull catalogue id: a weapon, a modifier or an
  * unknown id can never be delivered through the special-mission path, and
  * silently shipping one would be a reward the player cannot receive.
  *
- * @param grantId — the authored `grants` id of a special-mission hex.
+ * @param grantId — the `grants` id of a special-mission hex.
  * @returns true when the id is a hull catalogue entry.
  */
 function isHullGrant(grantId: string): boolean {
@@ -460,10 +497,10 @@ function isHullGrant(grantId: string): boolean {
 }
 
 /**
- * Whether `value` is an authored personality id (the variety vocabulary).
+ * Whether `value` is a personality id (the variety vocabulary).
  *
  * @param value — anything (a definition field, parsed CSV cell, stored state).
- * @returns true when it names an authored {@link HexPersonalityId}.
+ * @returns true when it names a known {@link HexPersonalityId}.
  */
 export function isHexPersonalityId(value: unknown): value is HexPersonalityId {
   return (
@@ -473,10 +510,10 @@ export function isHexPersonalityId(value: unknown): value is HexPersonalityId {
 }
 
 /**
- * Whether `value` is an authored ring landmark id.
+ * Whether `value` is a ring landmark id.
  *
  * @param value — anything (a definition field, parsed CSV cell, stored state).
- * @returns true when it names an authored {@link HexLandmarkId}.
+ * @returns true when it names a known {@link HexLandmarkId}.
  */
 export function isHexLandmarkId(value: unknown): value is HexLandmarkId {
   return (
@@ -486,13 +523,13 @@ export function isHexLandmarkId(value: unknown): value is HexLandmarkId {
 }
 
 /**
- * What is wrong with an authored contract, or `null` when it is well formed.
+ * What is wrong with a contract, or `null` when it is well formed.
  *
  * A contract must carry a readable objective and pay something: a bonus of
  * zero in both shipped currencies would be an objective with no reward, which
  * is a chore rather than the choice the design asks for.
  *
- * @param contract — the authored contract (untrusted: any value).
+ * @param contract — the contract value (untrusted: any value).
  * @returns a short explanation, or `null` when the contract is valid.
  */
 function contractProblem(contract: unknown): string | null {
@@ -520,9 +557,9 @@ function contractProblem(contract: unknown): string | null {
 }
 
 /**
- * Variety problems with one authored definition (an instance's own fields).
+ * Variety problems with one ring definition (an instance's own fields).
  *
- * @param definition — the authored definition being validated.
+ * @param definition — the definition being validated.
  * @returns the issues found in its `personality`/`contract`/`landmark` fields.
  */
 function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
@@ -544,7 +581,7 @@ function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
       'unknown-personality',
       `declares unknown personality "${String(
         definition.personality,
-      )}" (authored ids: ${HEX_PERSONALITY_IDS.join(', ')})`,
+      )}" (known ids: ${HEX_PERSONALITY_IDS.join(', ')})`,
     );
   }
 
@@ -561,7 +598,7 @@ function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
       'invalid-landmark',
       `declares unknown landmark "${String(
         definition.landmark,
-      )}" (authored ids: ${HEX_LANDMARK_IDS.join(', ')})`,
+      )}" (known ids: ${HEX_LANDMARK_IDS.join(', ')})`,
     );
   }
 
@@ -581,7 +618,7 @@ function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
  * Set-piece problems across a whole ring: a landmark is one-off, so a ring
  * holds at most one fortress and at most one cache.
  *
- * @param hexes — the ring's authored definitions (this ring only).
+ * @param hexes — the ring's definitions (this ring only).
  * @returns the duplicate-landmark issues found.
  */
 function landmarkIssues(
@@ -617,26 +654,32 @@ function isCatalogueWeapon(id: string): boolean {
 }
 
 /**
- * Matchup-list issues for one authored hex (parent AC3, Q5).
+ * Matchup-list issues for one hex (parent AC3, Q5).
  *
- * The authored `strengths`/`weaknesses` are mechanically load-bearing once the
- * matchup rule reads them (`resolveHexMatchup`), so a hand-authored list that
- * cannot mean anything must fail at load rather than be silently ignored:
+ * The `strengths`/`weaknesses` lists are mechanically load-bearing once the
+ * matchup rule reads them (`resolveHexMatchup`), so a list that cannot mean
+ * anything must fail at load rather than be silently ignored:
  *
  * - an entry that does not resolve to a **catalogue weapon id** (after the
  *   shared `waveLaser` → `wave_laser` normalisation) is reported as
  *   `unknown-matchup-weapon` — the rule could never match it, so the intel
  *   would promise a matchup that does not exist;
+ * - an entry naming a weapon the player **cannot field at the hex's ring**
+ *   (not the always-mounted `cannon` and not a purchasable catalogue weapon
+ *   whose `minRing` is at or below the hex's `ringIndex`) is reported as
+ *   `matchup-weapon-not-available` (AH-0MXC4LAS70023RD3) — the known-ahead
+ *   intel would otherwise promise a counter the player cannot buy yet;
  * - a weapon named in **both** lists of the **same** hex is reported as
  *   `overlapping-matchup-weapon` — the rule cannot say unambiguously whether
  *   the boss resists or is weak to it.
  *
  * Every message names the hex id **and** the offending entry, so a bad edit is
- * actionable without re-reading the data. Entries are compared after
- * normalisation, so `waveLaser` and `wave_laser` in opposite lists still count
- * as one weapon.
+ * actionable without re-reading the data. An unavailable entry's message also
+ * names the ring it becomes purchasable at (or that it is never sold). Entries
+ * are compared after normalisation, so `waveLaser` and `wave_laser` in opposite
+ * lists still count as one weapon.
  *
- * @param definition — one authored hex definition.
+ * @param definition — one hex definition.
  * @returns the matchup-list issues found (empty when the lists are sound).
  */
 function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
@@ -661,6 +704,26 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
         });
         continue;
       }
+      // The matchup lists are known-ahead intel for THIS hex's ring: a weapon
+      // the player cannot field at that ring is a locked door, not a counter
+      // (AH-0MXC4LAS70023RD3). The availability rule has one home
+      // (`weaponAvailability.ts`), derived from the shop's own data.
+      const availability = weaponAvailabilityAtRing(
+        weapon,
+        definition.ringIndex,
+      );
+      if (!availability.available) {
+        const reason =
+          availability.unlockRing === null
+            ? 'is not purchasable at any ring'
+            : `becomes purchasable at ring ${availability.unlockRing}, beyond this hex's ring ${definition.ringIndex}`;
+        issues.push({
+          kind: 'matchup-weapon-not-available',
+          hexId: definition.id,
+          coordinate,
+          message: `${definition.id} lists ${entry} in ${field}, but ${weapon} ${reason}`,
+        });
+      }
       const seen = firstList.get(weapon);
       if (seen === undefined) {
         firstList.set(weapon, field);
@@ -681,7 +744,7 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
 }
 
 /**
- * Validates a set of authored definitions against the generated shape of
+ * Validates a set of ring definitions against the generated shape of
  * ring `ringIndex`.
  *
  * Definitions for **other** rings are ignored (a caller can pass the whole
@@ -695,18 +758,22 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
  * - every **special-mission** hex grants a hull catalogue entry, so a malformed
  *   special mission is rejected loudly rather than repaired
  *   (`special-mission-grant-not-hull`),
- * - every authored **variety** field is well formed (AH-0MWEW4ANW009GGX7): an
- *   authored personality/landmark id, a contract that carries a readable
+ * - every **variety** field is well formed (AH-0MWEW4ANW009GGX7): a known
+ *   personality/landmark id, a contract that carries a readable
  *   objective and pays something, no cache landmark on the weapon hex, and at
  *   most one set-piece of each kind per ring,
- * - every authored **matchup** entry (`strengths`/`weaknesses`) resolves
- *   through the shared alias to a **catalogue weapon id**, and no weapon is
- *   named in both lists of the same hex (AH-0MWL88JJM004ORZS, Q5) — the
- *   `unknown-matchup-weapon`/`overlapping-matchup-weapon` kinds, since the
- *   matchup rule makes those lists mechanically load-bearing.
+ * - every **matchup** entry (`strengths`/`weaknesses`) resolves
+ *   through the shared alias to a **catalogue weapon id**, names a weapon the
+ *   player can field at the hex's ring (the always-mounted `cannon`, or a
+ *   purchasable weapon unlocked at or below that ring), and no weapon is
+ *   named in both lists of the same hex (AH-0MWL88JJM004ORZS, Q5;
+ *   AH-0MXC4LAS70023RD3) — the
+ *   `unknown-matchup-weapon`/`matchup-weapon-not-available`/
+ *   `overlapping-matchup-weapon` kinds, since the matchup rule makes those
+ *   lists mechanically load-bearing.
  *
  * @param ringIndex — the ring to validate (1 = the first ring).
- * @param definitions — the authored definitions (all rings, or just this one).
+ * @param definitions — the definitions to validate (all rings, or just this one).
  * @returns every issue found; `ok` is true for a complete, valid ring.
  */
 export function validateRingDefinitions(
@@ -739,11 +806,11 @@ export function validateRingDefinitions(
     if (definition.ringIndex !== ringIndex) continue;
     included.push(definition);
 
-    // The variety vocabulary is validated for this ring's hexes only: an
-    // authored id outside the vocabulary is rejected, never repaired (AC3).
+    // The variety vocabulary is validated for this ring's hexes only: an id
+    // outside the vocabulary is rejected, never repaired (AC3).
     issues.push(...varietyIssues(definition));
 
-    // The authored matchup lists are load-bearing once the matchup rule reads
+    // The matchup lists are load-bearing once the matchup rule reads
     // them, so an entry naming no catalogue weapon — or a weapon named in both
     // lists of this hex — fails at load, naming the hex and the entry (AC3).
     issues.push(...matchupIssues(definition));
@@ -834,16 +901,604 @@ export function validateRingDefinitions(
 }
 
 /**
- * Generates ring `ringIndex` from authored definitions.
+ * The bounded boss-identity pool the seeded generator draws from.
  *
- * The ring's coordinates come from {@link ringCoordinates} (geometry, no
- * authored coordinates in code) and each one is joined to its definition, so
- * ring 2's twelve hexes are **generated** from data rather than hand-placed.
+ * Built from two fixed word lists, so every generated boss name is a readable,
+ * telemetry-friendly identity (never a random number) and the pool is derived
+ * from the same shipped vocabularies every build. A seed picks an offset into
+ * the pool; a ring larger than the pool cycles with a `-<cycle>` suffix so
+ * identities stay unique within the ring.
+ */
+const BOSS_TITLES = Object.freeze([
+  'the',
+  'lord',
+  'warden',
+  'keeper',
+  'herald',
+  'sage',
+  'baron',
+  'matriarch',
+]);
+
+const BOSS_EPITHETS = Object.freeze([
+  'ashborn',
+  'void-marked',
+  'iron-vow',
+  'ember-crowned',
+  'storm-wreathed',
+  'bone-sibyl',
+  'rust-herald',
+  'dusk-warden',
+  'glass-oracle',
+  'frost-marshall',
+  'cinder-praetor',
+  'dawnbreaker',
+]);
+
+/** Every boss identity the generator can name, in deterministic order. */
+const BOSS_NAME_POOL: readonly string[] = Object.freeze(
+  BOSS_TITLES.flatMap((title) =>
+    BOSS_EPITHETS.map((epithet) => `${title}-${epithet}`),
+  ),
+);
+
+/**
+ * The base grant pool the generator's unowned-fleet sequence walks: every real
+ * catalogue entry a hex has historically paid — hulls, weapons and modifiers
+ * (never an evolution or a power-up). Derived from the guarded
+ * {@link HANGAR_CATALOGUE}, so a catalogue edit flows through with no second
+ * list. Its order is the pinned golden sequence's vocabulary order; the
+ * owned-aware selection below uses the wider {@link GRANT_SELECTION_POOL_IDS}
+ * (which adds the level-bearing power-ups) so a fleet that already owns entries
+ * can still be offered every unowned catalogue reward.
+ */
+const GRANT_POOL_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter(
+    (entry) =>
+      entry.id !== STARTER_HULL_ID &&
+      (entry.kind === 'hull' ||
+        entry.kind === 'weapon' ||
+        entry.kind === 'modifier'),
+  ).map((entry) => entry.id),
+);
+
+/**
+ * The catalogue entries whose permanent level a repeat grant can raise: every
+ * shipped weapon and every level-bearing power-up (AH-0MWLE73WV000Y7RR AC1).
+ * Hulls and modifiers have no level dimension, so their repeats bank a mineral
+ * payout instead.
+ */
+const LEVEL_CAPABLE_GRANT_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter(
+    (entry) => entry.kind === 'weapon' || entry.kind === 'power-up',
+  ).map((entry) => entry.id),
+);
+
+/**
+ * The catalogue grant pool the **owned-aware** selection prefers: every real
+ * catalogue grantable entry, hulls, weapons, modifiers and level-bearing
+ * power-ups (never an evolution or the starter hull). The base
+ * {@link GRANT_POOL_IDS} keeps the empty-ownership golden sequence unchanged.
+ */
+const GRANT_SELECTION_POOL_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter(
+    (entry) =>
+      entry.id !== STARTER_HULL_ID &&
+      (entry.kind === 'hull' ||
+        entry.kind === 'weapon' ||
+        entry.kind === 'modifier' ||
+        entry.kind === 'power-up'),
+  ).map((entry) => entry.id),
+);
+
+/** Membership set for the "does the fleet own any grant candidate?" check. */
+const GRANT_SELECTION_POOL_SET: ReadonlySet<string> = new Set(
+  GRANT_SELECTION_POOL_IDS,
+);
+
+/**
+ * The fleet ownership snapshot the owned-aware grant selection reads
+ * (AH-0MWLE73WV000Y7RR AC2).
+ *
+ * Structurally satisfied by a `HangarState`, so a caller can pass
+ * `payload.hangar` directly; every field is optional and absent reads as empty.
+ * A persisted `weaponLevels` / `powerUpLevels` row implies ownership (the same
+ * rule the upgrade economy reads), so a bought level counts as owned even if
+ * the current build was spent by a sortie.
+ */
+export interface GrantOwnership {
+  /** Unlocked hull catalogue ids. */
+  readonly unlockedHulls?: readonly string[];
+  /** Currently owned weapon ids. */
+  readonly unlockedWeapons?: readonly string[];
+  /** Owned modifier ids. */
+  readonly ownedModifiers?: readonly string[];
+  /** Owned level-bearing power-up ids. */
+  readonly unlockedPowerUps?: readonly string[];
+  /** Bought permanent weapon levels (a row implies ownership). */
+  readonly weaponLevels?: readonly {
+    readonly id: string;
+    readonly level: number;
+  }[];
+  /** Bought permanent power-up levels (a row implies ownership). */
+  readonly powerUpLevels?: readonly {
+    readonly id: string;
+    readonly level: number;
+  }[];
+}
+
+/** Every catalogue id the fleet already owns, including level-row ownership. */
+function ownedGrantIds(owned?: GrantOwnership): Set<string> {
+  const ids = new Set<string>();
+  const addAll = (list: readonly string[] | undefined): void => {
+    for (const id of list ?? []) {
+      if (typeof id === 'string' && id.trim() !== '') ids.add(id.trim());
+    }
+  };
+  addAll(owned?.unlockedHulls);
+  addAll(owned?.unlockedWeapons);
+  addAll(owned?.ownedModifiers);
+  addAll(owned?.unlockedPowerUps);
+  for (const row of owned?.weaponLevels ?? []) {
+    if (typeof row?.id === 'string' && row.id.trim() !== '') {
+      ids.add(row.id.trim());
+    }
+  }
+  for (const row of owned?.powerUpLevels ?? []) {
+    if (typeof row?.id === 'string' && row.id.trim() !== '') {
+      ids.add(row.id.trim());
+    }
+  }
+  return ids;
+}
+
+/** Every grant id whose stored level has already reached the campaign cap. */
+function cappedGrantIds(owned?: GrantOwnership): Set<string> {
+  const ids = new Set<string>();
+  const scan = (
+    rows: readonly { readonly id: string; readonly level: number }[] | undefined,
+  ): void => {
+    for (const row of rows ?? []) {
+      if (typeof row?.id !== 'string' || row.id.trim() === '') continue;
+      const level = typeof row.level === 'number' ? Math.trunc(row.level) : 0;
+      if (level >= MAX_LEVEL) ids.add(row.id.trim());
+    }
+  };
+  scan(owned?.weaponLevels);
+  scan(owned?.powerUpLevels);
+  return ids;
+}
+
+/**
+ * Picks the next level-capable repeat from the catalogue rotation anchored at
+ * `start`, skipping entries already at the campaign {@link MAX_LEVEL} cap so
+ * the repeat raises a level for as long as one can. Falls back to the rotated
+ * entry when every level-capable id is capped (the capture then banks the
+ * repeat payout — never a silent no-op). Deterministic and draw-free.
+ */
+function pickLevelCapableRepeat(
+  candidates: readonly string[],
+  start: number,
+  cappedIds: ReadonlySet<string>,
+): string {
+  const count = candidates.length;
+  if (count === 0) return '';
+  const offset = ((start % count) + count) % count;
+  for (let step = 0; step < count; step += 1) {
+    const id = candidates[(offset + step) % count];
+    if (!cappedIds.has(id)) return id;
+  }
+  return candidates[offset];
+}
+
+/**
+ * The owned-aware grant choice for one hex (AH-0MWLE73WV000Y7RR AC1/AC2).
+ *
+ * Deterministic and **draw-free** — it reads only the hex's existing seeded
+ * inputs (its default index / rotation offset) and the owned sets, so selecting
+ * grants never shifts the ring's draw contract:
+ *
+ * 1. **Prefer an unowned catalogue entry** the ring has not handed out yet,
+ *    scanning cyclically from the hex's default index.
+ * 2. Once the ring has **exhausted** the unowned entries, cycle
+ *    level-capable entries below {@link MAX_LEVEL} so the repeat raises a
+ *    weapon/power-up level.
+ * 3. When the hex's catalogue slice has no level-capable entry (a
+ *    special-mission hull), cycle the candidates — the unlevellable repeat
+ *    banks the mineral payout at capture.
+ */
+function pickOwnedAwareGrant(options: {
+  readonly candidates: readonly string[];
+  readonly levelCapable: readonly string[];
+  readonly defaultIndex: number;
+  readonly ownedIds: ReadonlySet<string>;
+  readonly cappedIds: ReadonlySet<string>;
+  readonly assigned: Set<string>;
+  readonly repeatOffset: number;
+}): string {
+  const {
+    candidates,
+    levelCapable,
+    defaultIndex,
+    ownedIds,
+    cappedIds,
+    assigned,
+    repeatOffset,
+  } = options;
+  const count = candidates.length;
+  if (count === 0) return '';
+  const start = ((defaultIndex % count) + count) % count;
+  for (let step = 0; step < count; step += 1) {
+    const id = candidates[(start + step) % count];
+    if (!ownedIds.has(id) && !assigned.has(id)) return id;
+  }
+  if (levelCapable.length > 0) {
+    const repeat = pickLevelCapableRepeat(levelCapable, repeatOffset, cappedIds);
+    if (repeat !== '') return repeat;
+  }
+  return candidates[start];
+}
+
+/**
+ * The hull catalogue ids a special-mission hex may pay — every hull except the
+ * already-owned starter hull, so a special mission always pays a real reward.
+ */
+const HULL_GRANT_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter(
+    (entry) => entry.kind === 'hull' && entry.id !== STARTER_HULL_ID,
+  ).map((entry) => entry.id),
+);
+
+/** Every catalogue weapon id (fallback when no ring-tier weapon is available). */
+const ALL_WEAPON_GRANT_IDS: readonly string[] = Object.freeze(
+  HANGAR_CATALOGUE.filter((entry) => entry.kind === 'weapon').map(
+    (entry) => entry.id,
+  ),
+);
+
+/**
+ * The finite contract-objective vocabulary: readable known-ahead objectives
+ * with no commas, so a generated contract reads naturally.
+ */
+const CONTRACT_OBJECTIVES: readonly string[] = Object.freeze([
+  'Break the siege line and hold the hex',
+  'Crack the ember nest and hold the hex',
+  'Silence the watchtower guns and dig in',
+  'Sweep the debris belt and secure the hex',
+  'Cut the supply lane and hold the hex',
+  'Clear the hangar approach and dig in',
+  'Hold the outer beacon until relieved',
+  'Scour the nebula shoal and secure the hex',
+]);
+
+/** The bounded personality roll: two ordinary rolls plus every known id. */
+const PERSONALITY_ROLLS: ReadonlyArray<HexPersonalityId | null> = Object.freeze([
+  null,
+  null,
+  ...HEX_PERSONALITY_IDS,
+]);
+
+/**
+ * Picks zero-based index from `size` excluding up to a few `taken` positions,
+ * drawing one integer from the ring stream and walking forward on a collision.
+ */
+function pickUnusedIndex(
+  rng: HangarWarRng,
+  size: number,
+  taken: readonly number[],
+): number {
+  let index = rng.nextInt(size);
+  while (taken.includes(index)) index = (index + 1) % size;
+  return index;
+}
+
+/**
+ * The catalogue weapon ids a generated weapon hex may grant at `ringIndex`:
+ * the purchasable weapons unlocked by that ring (excluding the always-mounted
+ * cannon), falling back to the full catalogue weapon list if a future ring
+ * gates them out.
+ */
+function weaponGrantsAtRing(ringIndex: number): readonly string[] {
+  const available = HANGAR_CATALOGUE.filter(
+    (entry) =>
+      entry.kind === 'weapon' &&
+      entry.id !== ALWAYS_MOUNTED_WEAPON_ID &&
+      isPurchasableEntry(entry) &&
+      entry.minRing <= ringIndex,
+  ).map((entry) => entry.id);
+  return available.length > 0 ? available : ALL_WEAPON_GRANT_IDS;
+}
+
+/**
+ * Generates ring `ringIndex` procedurally from the war's seeded RNG.
+ *
+ * A pure, deterministic function of `(seed, ringIndex)` (and, for grant
+ * selection, the optional fleet ownership snapshot): the same inputs always
+ * yield deep-equal hexes, and drawing another ring in between never shifts
+ * this ring's map. The output is validated once through
+ * {@link validateRingDefinitions} via {@link generateRing}, which throws
+ * {@link HexRingDefinitionError} on any issue rather than repairing it.
+ *
+ * ## Grant economy (AH-0MWLE73WV000Y7RR)
+ *
+ * `owned` is the fleet's current owned sets (`HangarState` is structurally
+ * accepted). Grant selection reads it **without consuming a single extra RNG
+ * draw**:
+ *
+ * - with nothing grant-vocabulary owned (a fresh fleet owns only the starter
+ *   hull), the grant assignment is the pinned unowned-fleet sequence below;
+ * - otherwise each hex prefers an unowned catalogue entry the ring has not
+ *   handed out yet, and cycles level-capable entries (weapons and level-bearing
+ *   power-ups) once the ring exhausts them. Unlevellable repeats (a
+ *   special-mission hull, or any hull/modifier with no level dimension) bank a
+ *   mineral payout at capture.
+ *
+ * ## Draw order (the determinism contract)
+ *
+ * The ring stream is `createHangarWarRng(ringContentSeed(seed, ringIndex))`
+ * and draws, in this exact order:
+ *
+ * 1. `weaponIndex` — the single weapon hex (its aggression is strictly the
+ *    ring's hardest);
+ * 2. `specialIndex` — the single special-mission hex (distinct from the
+ *    weapon hex; its grant is a hull catalogue entry);
+ * 3. `fortressIndex` — the single fortress landmark (off weapon/special);
+ * 4. `cacheIndex` — the single cache landmark (off weapon/special/fortress);
+ * 5. `contractIndex` — the single contract hex (off the four set-pieces);
+ * 6. `beatableIndex` — the hex guaranteed to sit inside the beatable
+ *    aggression band (`<= 2`), off the weapon hex;
+ * 7. `bossOffset` — the ring's starting index into {@link BOSS_NAME_POOL};
+ * 8. `grantOffset` — the ring's starting index into {@link GRANT_POOL_IDS}.
+ *
+ * Each hex then draws from its own sub-stream
+ * `createHangarWarRng(hexContentSeed(seed, ringIndex, hexIndex))`, in this
+ * exact order: a strengths weapon, a distinct weaknesses weapon, an aggression
+ * roll, a personality roll, and a role roll (contract objective/bonus, the
+ * special mission's hull and the weapon hex's weapon id are all derived
+ * arithmetically from that role roll). Every hex draws the same count, so a
+ * hex's map cannot shift when another hex's role changes.
+ *
+ * Any later change to field order or draw count is a deliberate golden-fixture
+ * update (`src/core/hangarWar/__fixtures__/ringGenerationGolden.ts`), never a
+ * silent re-roll of every war.
+ *
+ * @param seed — the war payload seed (any finite number; normalised by the RNG).
+ * @param ringIndex — the ring to generate (1 = the first ring).
+ * @param owned — the fleet ownership snapshot grant selection prefers unowned
+ *   entries from; omitted means nothing is owned.
+ * @returns the validated ring, its size and its hexes in clockwise order.
+ * @throws {HexRingDefinitionError} when the generated ring fails validation or
+ *   `ringIndex` is not a positive integer.
+ */
+export function generateSeededRing(
+  seed: number,
+  ringIndex: number,
+  owned?: GrantOwnership,
+): GeneratedRing {
+  const size = ringSize(ringIndex);
+  if (size === 0) {
+    // Invalid ring index: let the shared validation seam throw the standard
+    // `invalid-ring-index` HexRingDefinitionError rather than guessing.
+    return generateRing(ringIndex, []);
+  }
+
+  // The ownership snapshot the grant economy reads (AH-0MWLE73WV000Y7RR AC2).
+  // A fleet owning none of the grant vocabulary (a fresh war owns only the
+  // starter hull) takes the pinned unowned-fleet sequence below unchanged.
+  const ownedIds = ownedGrantIds(owned);
+  const cappedIds = cappedGrantIds(owned);
+  const usesOwnedSelection = [...ownedIds].some((id) =>
+    GRANT_SELECTION_POOL_SET.has(id),
+  );
+  const assignedGrants = new Set<string>();
+
+  const ringRng = createHangarWarRng(ringContentSeed(seed, ringIndex));
+  const weaponIndex = ringRng.nextInt(size);
+  const specialIndex = pickUnusedIndex(ringRng, size, [weaponIndex]);
+  const fortressIndex = pickUnusedIndex(ringRng, size, [
+    weaponIndex,
+    specialIndex,
+  ]);
+  const cacheIndex = pickUnusedIndex(ringRng, size, [
+    weaponIndex,
+    specialIndex,
+    fortressIndex,
+  ]);
+  const contractIndex = pickUnusedIndex(ringRng, size, [
+    weaponIndex,
+    specialIndex,
+    fortressIndex,
+    cacheIndex,
+  ]);
+  const beatableIndex = pickUnusedIndex(ringRng, size, [weaponIndex]);
+  const bossOffset = ringRng.nextInt(BOSS_NAME_POOL.length);
+  const grantOffset = ringRng.nextInt(GRANT_POOL_IDS.length);
+
+  const availableWeapons = [
+    ...availableWeaponIdsAtRing(ringIndex),
+  ];
+  const weaponGrants = weaponGrantsAtRing(ringIndex);
+  const coordinates = ringCoordinates(ringIndex);
+
+  // Aggression band: the weapon hex is the ring's strict maximum (scaling to
+  // the shipped ceiling, never beyond it); every other hex sits at or below one
+  // point under that cap. One seeded hex is pinned into the beatable band so no
+  // generated ring is ever unwinnable for the weakest fleet.
+  const weaponAggression = Math.min(
+    MAX_HEX_AGGRESSION,
+    6 + Math.floor(ringIndex / 2),
+  );
+  const nonWeaponCap = weaponAggression - 1;
+  const bandFloor = Math.min(4, Math.floor(ringIndex / 2));
+  const bandSpan = Math.max(1, nonWeaponCap - bandFloor + 1);
+
+  const drafts: HexRingDefinition[] = [];
+  const roleRolls: number[] = [];
+  for (let index = 0; index < size; index += 1) {
+    const coordinate = coordinates[index];
+    const hexRng = createHangarWarRng(
+      hexContentSeed(seed, ringIndex, index),
+    );
+    const strengthIndex = hexRng.nextInt(availableWeapons.length);
+    const weaknessOffset = hexRng.nextInt(availableWeapons.length - 1);
+    const strength = availableWeapons[strengthIndex];
+    const weakness =
+      availableWeapons[(strengthIndex + 1 + weaknessOffset) % availableWeapons.length];
+    const aggressionRoll = hexRng.nextInt(MAX_HEX_AGGRESSION + 1);
+    const personality = PERSONALITY_ROLLS[
+      hexRng.nextInt(PERSONALITY_ROLLS.length)
+    ];
+    const roleRoll = hexRng.nextInt(0x4000_0000);
+    roleRolls[index] = roleRoll;
+
+    const isWeapon = index === weaponIndex;
+    const isSpecial = index === specialIndex;
+
+    let baseAggression = isWeapon
+      ? weaponAggression
+      : bandFloor + (aggressionRoll % bandSpan);
+    if (index === beatableIndex) {
+      baseAggression = Math.min(2, nonWeaponCap, aggressionRoll % 3);
+    }
+
+    const bossPosition = bossOffset + index;
+    const bossBase =
+      BOSS_NAME_POOL[bossPosition % BOSS_NAME_POOL.length];
+    const bossCycle = Math.floor(bossPosition / BOSS_NAME_POOL.length);
+    const boss = bossCycle === 0 ? bossBase : `${bossBase}-${bossCycle + 1}`;
+
+    const landmark =
+      index === fortressIndex
+        ? 'fortress'
+        : index === cacheIndex
+          ? 'cache'
+          : undefined;
+
+    const contract =
+      index === contractIndex
+        ? {
+            objective:
+              CONTRACT_OBJECTIVES[
+                roleRoll % CONTRACT_OBJECTIVES.length
+              ],
+            bonusSalvage:
+              50 +
+              20 *
+                (Math.floor(roleRoll / CONTRACT_OBJECTIVES.length) % 5) +
+              ringIndex * 10,
+            bonusCores:
+              1 +
+              (Math.floor(
+                roleRoll /
+                  (CONTRACT_OBJECTIVES.length * 5),
+              ) % 3),
+          }
+        : undefined;
+
+    const hex: HexRingDefinition = {
+      id: `hex-r${ringIndex}-${index + 1}`,
+      q: coordinate.q,
+      r: coordinate.r,
+      ringIndex,
+      boss,
+      strengths: [strength],
+      weaknesses: [weakness],
+      // Filled in below once every hex's seed draws are known, so the grant
+      // selection can reserve unowned entries for the weapon/special hexes
+      // first without changing the draw sequence.
+      grants: '',
+      weaponHex: isWeapon,
+      isSpecialMission: isSpecial,
+      baseAggression,
+      ...(personality !== null ? { personality } : {}),
+      ...(contract !== undefined ? { contract } : {}),
+      ...(landmark !== undefined ? { landmark } : {}),
+    };
+    drafts.push(hex);
+  }
+
+  // Grant assignment pass (no RNG draws). The weapon and special-mission hexes
+  // claim their unowned entries first, then the ordinary hexes share what is
+  // left and cycle level-capable entries once exhausted.
+  const deepRingExhaustsPool = size - 2 > GRANT_POOL_IDS.length;
+  const assigned: string[] = new Array<string>(size).fill('');
+  const grantOrder: number[] = [weaponIndex, specialIndex];
+  for (let index = 0; index < size; index += 1) {
+    if (index !== weaponIndex && index !== specialIndex) grantOrder.push(index);
+  }
+  for (const index of grantOrder) {
+    const roleRoll = roleRolls[index];
+    const isWeapon = index === weaponIndex;
+    const isSpecial = index === specialIndex;
+    let grants: string;
+    if (isWeapon) {
+      grants = usesOwnedSelection
+        ? pickOwnedAwareGrant({
+            candidates: weaponGrants,
+            levelCapable: weaponGrants,
+            defaultIndex: roleRoll % weaponGrants.length,
+            ownedIds,
+            cappedIds,
+            assigned: assignedGrants,
+            repeatOffset: roleRoll + index,
+          })
+        : weaponGrants[roleRoll % weaponGrants.length];
+    } else if (isSpecial) {
+      // A special mission must grant a hull (loudly validated), and hulls have
+      // no level dimension: an exhausted special repeats a hull and the
+      // capture banks the unlevellable-repeat payout.
+      grants = usesOwnedSelection
+        ? pickOwnedAwareGrant({
+            candidates: HULL_GRANT_IDS,
+            levelCapable: [],
+            defaultIndex: roleRoll % HULL_GRANT_IDS.length,
+            ownedIds,
+            cappedIds,
+            assigned: assignedGrants,
+            repeatOffset: roleRoll + index,
+          })
+        : HULL_GRANT_IDS[roleRoll % HULL_GRANT_IDS.length];
+    } else if (usesOwnedSelection || deepRingExhaustsPool) {
+      // Owned-aware selection, or a ring deep enough to need more grants than
+      // the catalogue holds: prefer every unowned catalogue entry once, then
+      // cycle level-capable entries for the repeats.
+      grants = pickOwnedAwareGrant({
+        candidates: GRANT_SELECTION_POOL_IDS,
+        levelCapable: LEVEL_CAPABLE_GRANT_IDS,
+        defaultIndex: (grantOffset + index) % GRANT_SELECTION_POOL_IDS.length,
+        ownedIds,
+        cappedIds,
+        assigned: assignedGrants,
+        repeatOffset: grantOffset + index,
+      });
+    } else {
+      // The pinned unowned-fleet sequence: walk the base pool from the ring's
+      // grant offset (the exact historical formula, no extra RNG draw).
+      grants =
+        GRANT_POOL_IDS[(grantOffset + index) % GRANT_POOL_IDS.length];
+    }
+    assigned[index] = grants;
+    assignedGrants.add(grants);
+  }
+
+  const hexes = drafts.map((hex, index) => ({
+    ...hex,
+    grants: assigned[index],
+  }));
+  return generateRing(ringIndex, hexes);
+}
+
+/**
+ * Generates ring `ringIndex` from explicit definitions.
+ *
+ * The ring's coordinates come from {@link ringCoordinates} (geometry, with no
+ * coordinates hard-coded in code) and each one is joined to its definition, so
+ * a ring's hexes are **generated** from the geometry rather than hand-placed.
  * The output follows the clockwise geometry order, which is what a map wants
- * to draw; authored row order is an authoring detail.
+ * to draw; the input row order is a definition detail.
  *
  * @param ringIndex — the ring to generate (1 = the first ring).
- * @param definitions — the authored definitions (all rings, or just this one).
+ * @param definitions — the definitions (all rings, or just this one).
  * @returns the ring, its size and its hexes in clockwise order.
  * @throws {HexRingDefinitionError} when the definitions do not describe the
  *   ring exactly (see {@link validateRingDefinitions}).
@@ -873,24 +1528,44 @@ export function generateRing(
 
 /**
  * Builds the initial persisted {@link HexRingState} for a ring: every hex
- * unheld, at its authored base aggression, with no defender and no boss
- * defeated yet.
+ * unheld, at its base aggression, with no defender and no boss defeated yet.
  *
- * A brand-new war's ring is therefore generated from the same definitions the
- * map and resolver read, so stored state and intel can never disagree.
+ * The ring's content is resolved per ring (AH-0MWLE7628003D0V5): explicit
+ * `definitions` that cover `ringIndex` are used and validated (the explicit
+ * override), otherwise the ring is **generated from `seed`** for any positive
+ * ring index, so progression has no ceiling. A ring index that is not
+ * a positive integer (non-positive, fractional, NaN) degrades to an empty ring
+ * state rather than throwing mid-render.
+ *
+ * A brand-new war's ring is therefore generated from the same source the map
+ * and resolver read, so stored state and intel can never disagree.
  *
  * @param ringIndex — the ring to start (1 = the first ring).
- * @param definitions — the authored definitions for the ring.
+ * @param definitions — explicit definitions; used only when they cover
+ *   `ringIndex` (the default empty list generates from `seed`).
+ * @param seed — the war payload seed for the generated path.
  * @returns a fresh ring state (safe for the caller to mutate).
- * @throws {HexRingDefinitionError} when the definitions do not describe the
- *   ring exactly.
+ * @throws {HexRingDefinitionError} when explicit `definitions` claim the ring
+ *   but do not describe it exactly.
  */
 export function createRingState(
   ringIndex: number,
-  definitions: readonly HexRingDefinition[],
+  definitions: readonly HexRingDefinition[] = [],
+  seed?: number,
 ): HexRingState {
-  const ring = generateRing(ringIndex, definitions);
-  const hexes: HexState[] = ring.hexes.map((hex) => ({
+  // A non-positive or corrupt index degrades safely: the map renders the
+  // hangar alone rather than throwing mid-frame.
+  if (ringSize(ringIndex) === 0) return { ringIndex: 1, hexes: [] };
+  const covered =
+    Array.isArray(definitions) &&
+    definitions.some((definition) => definition?.ringIndex === ringIndex);
+  const hexes = covered
+    ? generateRing(ringIndex, definitions).hexes
+    : typeof seed === 'number' && Number.isFinite(seed)
+      ? ringDefinitionsFor(seed, ringIndex)
+      : [];
+  if (hexes.length === 0) return { ringIndex, hexes: [] };
+  const states: HexState[] = hexes.map((hex) => ({
     id: hex.id,
     q: hex.q,
     r: hex.r,
@@ -900,5 +1575,115 @@ export function createRingState(
     bossDefeated: false,
     grantedWeapon: null,
   }));
-  return { ringIndex, hexes };
+  return { ringIndex, hexes: states };
+}
+
+/**
+ * The seed-aware definitions source (AH-0MWLE74ZV002QDS5, parent
+ * AH-0MWL4SNKR001CDAA).
+ *
+ * The single pure seam every runtime consumer reads "the definitions of this
+ * ring" through: the generated ring for the war's `payload.seed`, in the
+ * generator's clockwise geometry order. Any positive ring index works
+ * unchanged, with no authored ceiling — the generator is the whole content source — and
+ * the seam takes the **seed**, never a payload or live state, so a caller can
+ * resolve a future ring's intel without mutating anything.
+ *
+ * The seam is a pure function of `(seed, ringIndex)`: the same inputs always
+ * return deep-equal definitions, so intel, the special-mission rotation, the
+ * defence resolver and the harness can never disagree about what a hex is.
+ *
+ * @param seed — the war payload seed (any finite number; normalised by the RNG).
+ * @param ringIndex — the ring to resolve (1 = the first ring).
+ * @returns the ring's generated definitions, clockwise from the eastern corner.
+ * @throws {HexRingDefinitionError} when `ringIndex` is not a positive integer
+ *   (the generator's own validation — a malformed index is a caller error).
+ */
+export function ringDefinitionsFor(
+  seed: number,
+  ringIndex: number,
+): readonly HexRingDefinition[] {
+  return generateSeededRing(seed, ringIndex).hexes;
+}
+
+/**
+ * The definitions of `ringIndex` for a war (AH-0MWLE7628003D0V5): explicit
+ * `definitions` that cover the ring win (the explicit override, taken as
+ * given), otherwise the ring is **generated from `seed`** — so no definition
+ * table caps the frontier, and a ring it does not describe is generated on
+ * demand.
+ *
+ * This is the single per-ring resolution the progression seams use
+ * (`materialiseRing`, `openNextRing`, `resolveHexCapture` and the map read
+ * model), so a generated ring and its materialised state can never disagree.
+ *
+ * Total: a ring index that is not a ring (or a non-finite seed with no
+ * covering definitions) resolves to `[]` rather than throwing.
+ *
+ * @param seed — the war payload seed (any finite number).
+ * @param ringIndex — the ring to resolve (1 = the first ring).
+ * @param definitions — optional explicit definitions override.
+ * @returns the ring's definitions (the override's rows for the ring, or the
+ *   generated ring in clockwise geometry order).
+ */
+export function resolveRingDefinitions(
+  seed: number,
+  ringIndex: number,
+  definitions?: readonly HexRingDefinition[],
+): readonly HexRingDefinition[] {
+  if (ringSize(ringIndex) === 0) return [];
+  if (Array.isArray(definitions)) {
+    const covered = definitions.filter(
+      (definition) => definition?.ringIndex === ringIndex,
+    );
+    if (covered.length > 0) return covered;
+  }
+  if (typeof seed !== 'number' || !Number.isFinite(seed)) return [];
+  return ringDefinitionsFor(seed, ringIndex);
+}
+
+/**
+ * The seed-aware by-id lookup (AH-0MWLE74ZV002QDS5): the definition of one
+ * hex of the war's generated ring.
+ *
+ * The lookup is **keyed by ring index** — it searches only ring `ringIndex`
+ * of `(seed, ringIndex)`, so definitions composed for a different ring can
+ * never leak into the answer. Total: a hex id the ring does not carry (or a
+ * ring index that is not a ring) resolves to `undefined` rather than throwing.
+ *
+ * @param seed — the war payload seed (any finite number; normalised by the RNG).
+ * @param ringIndex — the ring the hex belongs to.
+ * @param hexId — the hex's stable id.
+ * @returns the generated definition, or `undefined` when the ring has no such hex.
+ */
+export function findRingDefinition(
+  seed: number,
+  ringIndex: number,
+  hexId: string,
+): HexRingDefinition | undefined {
+  if (ringSize(ringIndex) === 0) return undefined;
+  return ringDefinitionsFor(seed, ringIndex).find((hex) => hex.id === hexId);
+}
+
+/**
+ * The ring's single **weapon hex** for `(seed, ringIndex)`
+ * (AH-0MWLE79AF0014AHJ): the definition flagged `weaponHex` in the generated
+ * ring — the ring's hardest hex, which grants the ring's new weapon.
+ *
+ * The generator's single seed-aware content source, exposed as one pure lookup
+ * so a consumer that deploys on "the ring's weapon hex" (the game's hex
+ * deployment, `GymMiniBoss`'s hex-profile control) never hard-codes a fixture
+ * hex id or re-derives the pick. Total: a ring index that is not a ring
+ * resolves to `undefined` rather than throwing.
+ *
+ * @param seed — the war payload seed (any finite number; normalised by the RNG).
+ * @param ringIndex — the ring to resolve (1 = the first ring).
+ * @returns the generated weapon hex definition, or `undefined` for an invalid ring.
+ */
+export function ringWeaponHex(
+  seed: number,
+  ringIndex: number,
+): HexRingDefinition | undefined {
+  if (ringSize(ringIndex) === 0) return undefined;
+  return ringDefinitionsFor(seed, ringIndex).find((hex) => hex.weaponHex);
 }

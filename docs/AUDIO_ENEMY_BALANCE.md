@@ -20,8 +20,12 @@ Deterministic pre-change amplitude/spectral baseline for the enemy cue set, prod
 - **Metrics:** peak (linear), RMS (linear, full signal), crest factor = peak / RMS, spectral
   centroid (Hz), duration (s). Clipping/silence flags noted when non-default.
 - **Set:** 20 enemy cue entries in `audio/toneforge/manifest.json` expanding to **27 committed
-  assets** in `public/audio/sfx/` (multi-seed variant ranges: `aihell-enemy-destruction` ×3,
-  `aihell-diver-destruction` ×3, `aihell-boss-phase-cue` ×4).
+  assets** in `public/audio/sfx/` at this baseline (multi-seed variant ranges:
+  `aihell-enemy-destruction` ×3, `aihell-diver-destruction` ×3, `aihell-boss-phase-cue` ×4).
+  The enemy weapon-variety pass (AH-0MXCCKKOS005GRWU) later added four enemy cues
+  (`aihell-mine-destruction`, `aihell-seeker-destruction`, `aihell-laser-destruction`,
+  `aihell-enemy-hit`), bringing the guarded set to **24 enemy cue entries / 31 committed assets**;
+  their metrics are in §4.6.
 - The exact command sequence used to regenerate the raw JSON:
 
 ```bash
@@ -300,9 +304,54 @@ non-explosive victory firework accents. The settings **volume-preview** feedback
 (`playVolumeFeedback`) also keeps its pre-trim behaviour: it is UI, not a
 gameplay explosion.
 
+### 4.5 Enemy laser beam charge/fire cues (AH-0MXCCKJD8007AVNT)
+
+The shipped `laser` enemy weapon reuses the existing Phaser charge/fire pair
+rather than introducing a new baked cue or asset, so the enemy cue set, the
+amplitude tiers, the A-minor scale guard and `public/audio/sfx/checksums.json`
+stay unchanged:
+
+| Phase | Cue | Assets / trim |
+|---|---|---|
+| Charge tell (600 ms) | `playPhaserAdvanceCue` | `aihell-phaser-advance` (subtle tier) × `PHASER_FIRE_VOLUME_SCALE` 0.5 × `ENEMY_WEAPON_FIRE_VOLUME_SCALE` 0.6 → effective **0.30** |
+| Beam live | `playPhaserFireSound` (scheduled at the charge cue's end, 0.6 s) | `aihell-phaser-fire` (subtle tier) × 0.5 × 0.6 → effective **0.30** |
+
+Both cues fire once per laser activation at the decision point, with the fire
+cue landing exactly when the shared beam hazard becomes live — the same
+no-gap advance→fire scheduling as the Phaser's radial volley. Each laser
+activation is bounded (≥ 500 ms charge + 350 ms live, 2000 ms cooldown), and
+the per-cue voice limiter plus the shared enemy-weapon trim keep a field of
+Phasers from dominating the mix. The visual identity (electric-violet charge
+reticle and beam column, `src/vfx/enemyLaserBeam.ts`) is documented in
+`docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` §8.7.
+
+### 4.6 Enemy weapon-variety destruction & hit families (AH-0MXCCKKOS005GRWU)
+
+The enemy weapon-variety pass added three destruction families (mapped by enemy
+weapon/archetype through the shared `playDestructionAudio?()` seam) and one
+shared non-lethal enemy-hit cue. All four are tagged enemy cues, so
+`scripts/audio-balance-guard.mjs` checks their amplitude tier and A-minor scale
+conformance:
+
+| Cue (manifest entry) | Recipe / asset | Seed | Tier | Duration (s) | Peak | RMS | Crest factor | Spectral centroid (Hz) |
+|---|---|---|---|---|---|---|---|---|
+| playMineDestructionSound | `aihell-mine-destruction.32301.wav` | 32301 | Heavy 0.090 | 0.320 | 0.1689 | 0.0895 | 1.888 | 446.9 |
+| playSeekerDestructionSound | `aihell-seeker-destruction.32302.wav` | 32302 | Heavy 0.090 | 0.240 | 0.4241 | 0.0896 | 4.731 | 3741.7 |
+| playLaserDestructionSound | `aihell-laser-destruction.32303.wav` | 32303 | Heavy 0.090 | 0.260 | 0.4355 | 0.0901 | 4.834 | 7449.2 |
+| playEnemyHitSound | `aihell-enemy-hit.32304.wav` | 32304 | Subtle 0.055 | 0.100 | 0.1334 | 0.0544 | 2.454 | 3902.6 |
+
+All four sit inside their ±1.5 dB tier and under the 0.50 peak ceiling, and the
+three destruction families are rendered through `playExplosionCue` (the beat
+accent grid, per-tick cap and shared per-cue voice limiter) at the
+`EXPLOSION_VOLUME_SCALE` ×0.6 family trim; the hit cue routes through the
+shared `playCue` funnel at the same trim. The family mapping precedence is
+documented in `docs/AUDIO_TONEFORGE_CUE_MAPPING.md` §"Enemy weapon-variety destruction & hit SFX (AH-0MXCCKKOS005GRWU)":
+weapon identity (`minefield` / `seeker` / `laser`) wins, then the archetype
+fallback (`diver` / `boss`), then the generic `playDestructionSound`.
+
 ## 5. Reproducibility
 
-- The raw per-file JSON produced by `tf analyze` (27 files) is byte-deterministic for a given
+- The raw per-file JSON produced by `tf analyze` (31 enemy-cue files today; 27 at the §2 baseline) is byte-deterministic for a given
   committed asset set; re-running the §1 invocation against the same WAVs reproduces the table
   exactly.
 - Checksum set: `public/audio/sfx/checksums.json` (see Deterministic WAV build pipeline,

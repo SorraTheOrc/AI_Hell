@@ -31,10 +31,11 @@
  * - **HEX: OFF/ON** — toggles the deployed (hex-profile) encounter. ON boots
  *   the same mini-boss through the shared `hexMiniBossConfigForLevel` mapping
  *   the game uses for a Hangar War deployment (`PlayScene.miniBossConfigFor`),
- *   with the sample authored hex `hex-r1-6` (the Wave Laser hex): the body
- *   wears the granted weapon's own red and phase 1 opens with that weapon's
- *   catalogue volley (Rule 2 — the encounter demonstrates the reward). OFF
- *   (the default) is the arcade per-level design path.
+ *   with the deployment definition resolved from the **seeded generator** for
+ *   the selected payload's seed and ring index (`ringWeaponHex`): the ring's
+ *   generated weapon hex supplies the body colour and the phase-1 catalogue
+ *   volley (Rule 2 — the encounter demonstrates the reward), never a gym-only
+ *   hex fixture. OFF (the default) is the arcade per-level design path.
  * - **MATCHUP: AUTO/▲/●/▼** — forces the effective / neutral / resisted
  *   verdict for every weapon, or AUTO restores the encounter's authored
  *   lookup (AH-0MWL8965R008K588), so the shared charge, cue and impact spec
@@ -67,7 +68,9 @@ import {
   type HexMatchupVerdict,
 } from '../../core/hangarWar/hexMatchup';
 import { WEAPON_CATALOGUE } from '../../utils/weapons';
-import { findHexRingDefinition } from '../../data/hexRingDefinitions';
+import { ringWeaponHex } from '../../core/hangarWar/hexRing';
+import { createSampleHexWarPayload } from '../../core/hangarWar/__fixtures__/ringFixtures';
+import type { HangarWarPayload } from '../../core/hangarWar/types';
 import type { BossBullet } from '../../entities/Boss';
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import type { EnemyEntity } from '../../entities/enemyFactory';
@@ -138,30 +141,114 @@ export const MINI_BOSS_GYM_SWEEP_SEED = 0x5eed_1b05;
 export const MINI_BOSS_GYM_REWARD_SEED = 0x5eed_beef;
 
 /**
- * The authored hex the gym's HEX mode demonstrates (Rule 2 under a mini-boss
- * ending). `hex-r1-6` is ring 1's weapon hex: it grants the Wave Laser at its
- * authored aggression, so the encounter wears that weapon's own colour and
- * opens with its catalogue volley — the same profile a shipped deployment
- * builds from the authored ring data, never a gym-only hex literal.
+ * Pinned content seed for the gym's default hex-mode payload. Seed 105
+ * generates ring 1's weapon hex granting `wave_laser`, preserving the
+ * demonstrated Wave Laser encounter from the seed-aware generator.
  */
-export const MINI_BOSS_GYM_HEX_ID = 'hex-r1-6';
+export const MINI_BOSS_GYM_HEX_SEED = 105;
 
-const GYM_HEX_DEFINITION = findHexRingDefinition(MINI_BOSS_GYM_HEX_ID);
+/** The ring index the gym's default hex-mode payload deploys on. */
+export const MINI_BOSS_GYM_HEX_RING_INDEX = 1;
 
-/** The sample hex's aggression (the authored value, or 0 if it were missing). */
+/**
+ * The default war payload the gym's HEX mode deploys on: the same shared
+ * sample `GymHexWar` renders, built from the generator for its seed and ring
+ * index. The HEX control resolves its deployment definition from this
+ * payload's own `seed` and `ring.ringIndex` through {@link ringWeaponHex}.
+ */
+export const MINI_BOSS_GYM_HEX_PAYLOAD: HangarWarPayload =
+  createSampleHexWarPayload(
+    MINI_BOSS_GYM_HEX_SEED,
+    MINI_BOSS_GYM_HEX_RING_INDEX,
+  );
+
+/**
+ * The ring's weapon-hex definition for `payload`'s seed and ring index
+ * (AH-0MWLE79AF0014AHJ): the generated hex the HEX control deploys on. A
+ * generated ring always carries exactly one `weaponHex`, so the lookup is the
+ * deployment's definition — never a hard-coded fixture hex id.
+ */
+export function gymMiniBossHexDefinitionFor(
+  payload: HangarWarPayload,
+): ReturnType<typeof ringWeaponHex> {
+  return ringWeaponHex(payload.seed, payload.ring.ringIndex);
+}
+
+/**
+ * The hex profile the gym's HEX mode runs for `payload`: built through the
+ * **same** pure `buildHexBossProfile` the game calls for a deployment, from
+ * the ring's generated weapon hex for the payload's seed and ring index. The
+ * generated definition supplies the grant, identity and aggression, so the
+ * body colour and opening volley come from the generated weapon hex.
+ */
+export function gymMiniBossHexProfileFor(
+  payload: HangarWarPayload,
+): HexBossProfile {
+  const definition = gymMiniBossHexDefinitionFor(payload);
+  return buildHexBossProfile(
+    {
+      id: definition?.id ?? '',
+      aggression: definition?.baseAggression ?? 0,
+    },
+    definition,
+  );
+}
+
+/** The default sample's generated weapon-hex definition. */
+const GYM_HEX_DEFINITION = gymMiniBossHexDefinitionFor(
+  MINI_BOSS_GYM_HEX_PAYLOAD,
+);
+
+/**
+ * The default sample's weapon-hex id (derived from the generator — the ring's
+ * `weaponHex` — never a hard-coded fixture literal).
+ */
+export const MINI_BOSS_GYM_HEX_ID = GYM_HEX_DEFINITION?.id ?? 'hex-unknown';
+
+/** The sample hex's aggression (the generated definition's own value). */
 export const MINI_BOSS_GYM_HEX_AGGRESSION =
   GYM_HEX_DEFINITION?.baseAggression ?? 0;
 
 /**
- * The hex profile the gym's HEX mode demonstrates, built through the **same**
- * pure `buildHexBossProfile` the game calls for a deployment. The authored
- * ring definition supplies the grant/identity; the authored aggression drives
+ * The hex profile the gym's default HEX mode demonstrates, built through the
+ * **same** pure `buildHexBossProfile` the game calls for a deployment. The
+ * generated ring definition supplies the grant/identity; its aggression drives
  * the shipped difficulty mapping.
  */
-export const MINI_BOSS_GYM_HEX_PROFILE: HexBossProfile = buildHexBossProfile(
-  { id: MINI_BOSS_GYM_HEX_ID, aggression: MINI_BOSS_GYM_HEX_AGGRESSION },
-  GYM_HEX_DEFINITION,
-);
+export const MINI_BOSS_GYM_HEX_PROFILE: HexBossProfile =
+  gymMiniBossHexProfileFor(MINI_BOSS_GYM_HEX_PAYLOAD);
+
+/**
+ * The war payload the HEX control resolves its deployment definition for
+ * (defaults to {@link MINI_BOSS_GYM_HEX_PAYLOAD}). Module-level — the same
+ * shape as {@link hexProfileEnabled} — so the HEX toggle's scene restart and
+ * the parity tests read one selection.
+ */
+let selectedHexPayload: HangarWarPayload = MINI_BOSS_GYM_HEX_PAYLOAD;
+
+/**
+ * Selects the war payload the HEX control deploys on (its `seed` and
+ * `ring.ringIndex` choose the generated ring's weapon hex).
+ *
+ * @param payload — the war payload to resolve the deployment definition for.
+ * @returns the payload now selected.
+ */
+export function selectGymMiniBossHexPayload(
+  payload: HangarWarPayload,
+): HangarWarPayload {
+  selectedHexPayload = payload;
+  return selectedHexPayload;
+}
+
+/** The war payload the HEX control will deploy on next. */
+export function getGymMiniBossHexPayload(): HangarWarPayload {
+  return selectedHexPayload;
+}
+
+/** The hex profile the HEX control will boot next (resolved for the payload). */
+export function selectedGymMiniBossHexProfile(): HexBossProfile {
+  return gymMiniBossHexProfileFor(selectedHexPayload);
+}
 
 /**
  * Whether the gym boots the deployed (hex-profile) encounter instead of the
@@ -283,7 +370,7 @@ export function gymMiniBossConfigFor(
   if (hexProfileEnabled) {
     return hexMiniBossConfigForLevel(level, {
       ...options,
-      profile: MINI_BOSS_GYM_HEX_PROFILE,
+      profile: selectedGymMiniBossHexProfile(),
     });
   }
   return miniBossConfigForLevel(level, options);
@@ -503,7 +590,7 @@ export class GymMiniBoss extends GymFormationScene<
     if (forcedMatchupState !== null) {
       return forcedMatchupLookup(forcedMatchupState);
     }
-    return hexProfileEnabled ? MINI_BOSS_GYM_HEX_PROFILE.matchup : null;
+    return hexProfileEnabled ? selectedGymMiniBossHexProfile().matchup : null;
   }
 
   /**

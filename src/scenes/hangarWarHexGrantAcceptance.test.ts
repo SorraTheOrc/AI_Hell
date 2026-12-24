@@ -48,7 +48,9 @@ import {
   parseHangarWarPayload,
 } from '../core/hangarWar/hangarWarStore';
 import type { HangarWarPayload } from '../core/hangarWar/types';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import {
   advanceGame,
   bootScene,
@@ -73,21 +75,22 @@ import {
 
 /** Every authored weapon grant and the hex that awards it (AC3). */
 const HEX_WEAPON_GRANTS = [
-  { hexId: 'hex-r1-3', ringIndex: 1, weaponId: 'rapid' },
-  { hexId: 'hex-r2-4', ringIndex: 2, weaponId: 'rapid' },
-  { hexId: 'hex-r2-1', ringIndex: 2, weaponId: 'arc' },
-  { hexId: 'hex-r2-2', ringIndex: 2, weaponId: 'broadside' },
-  { hexId: 'hex-r2-5', ringIndex: 2, weaponId: 'dual' },
-  { hexId: 'hex-r2-12', ringIndex: 2, weaponId: 'nova' },
+  { hexId: 'hex-r1-4', ringIndex: 1, weaponId: 'spread' },
+  { hexId: 'hex-r2-7', ringIndex: 2, weaponId: 'quake' },
+  { hexId: 'hex-r2-8', ringIndex: 2, weaponId: 'dual' },
+  { hexId: 'hex-r2-9', ringIndex: 2, weaponId: 'rapid' },
+  { hexId: 'hex-r2-10', ringIndex: 2, weaponId: 'wave_laser' },
+  { hexId: 'hex-r2-12', ringIndex: 2, weaponId: 'cluster' },
 ] as const;
 
-/** The five distinct weapons those six hexes award. */
+/** The distinct weapons those six hexes award. */
 const HEX_GRANTED_WEAPON_IDS = [
-  'rapid',
-  'arc',
-  'broadside',
+  'spread',
+  'quake',
   'dual',
-  'nova',
+  'rapid',
+  'wave_laser',
+  'cluster',
 ] as const;
 
 /** Every owned state an owned level-bearing weapon row may report. */
@@ -101,8 +104,8 @@ const OWNED_WEAPON_ROW_STATES = [
 /** A fresh war whose ring is materialised from the authored data. */
 function ringPayload(ringIndex: number): HangarWarPayload {
   return {
-    ...createDefaultPayload(4242),
-    ring: createRingState(ringIndex, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(ringIndex, GENERATED_RING_DEFINITIONS),
   };
 }
 
@@ -195,10 +198,10 @@ describe('hex-awarded weapons are owned, shown, selectable and fired', () => {
     },
   );
 
-  it('AC2 — the next sortie starts with the captured rapid equipped and firing', async () => {
-    // Win the real `hex-r1-3` deployment, then select the reward in the
-    // selector and launch the next sortie from the toggled payload.
-    await winHex('hex-r1-3', 1);
+  it('AC2 — the next sortie starts with the captured weapon equipped and firing', async () => {
+    // Win the real `hex-r2-9` deployment (it grants `rapid`), then select the
+    // reward in the selector and launch the next sortie from it.
+    await winHex('hex-r2-9', 2);
     const stored = loadHangarWarPayload()!;
     const toggled = toggleHangarWeapon(stored, 'rapid');
     expect(toggled.ok).toBe(true);

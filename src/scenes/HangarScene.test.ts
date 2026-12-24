@@ -31,7 +31,11 @@ import type {
 } from '../core/hangarWar/types';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../core/hangarWar/fixtures';
 import { createRingState } from '../core/hangarWar/hexRing';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import {
+  GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+  findGeneratedRingDefinition,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import type { HangarEntry } from '../data/hangarCatalogue';
 import { HANGAR_CATALOGUE } from '../data/hangarCatalogue';
 import {
@@ -210,6 +214,8 @@ describe('hangar screen model (pure)', () => {
       'nova',
       'mortar',
       'arc',
+      'quake',
+      'depth_charge',
       'rear_guard',
       'broadside',
       'railgun',
@@ -700,13 +706,15 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
   /** The authored ring 1, with every catalogue kind owned (worst-case rows). */
   function authoredRingPayload(): HangarWarPayload {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
     payload.hangar.unlockedWeapons = [
       'spread',
       'wave_laser',
       'ricochet',
       'cluster',
+      'rear_guard',
     ];
     payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
     payload.hangar.activeHull = 'hull-1';
@@ -725,13 +733,14 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       targetHexId: 'hex-r1-2',
     });
 
+    const definition = findGeneratedRingDefinition('hex-r1-2')!;
     expect(model.deployRow.hexId).toBe('hex-r1-2');
     expect(model.deployRow.label).toContain('hex hex-r1-2');
     expect(model.bossIntel).toEqual({
       hexId: 'hex-r1-2',
-      boss: 'shroud-merchant',
-      strengths: ['spread'],
-      weaknesses: ['waveLaser'],
+      boss: definition.boss,
+      strengths: definition.strengths,
+      weaknesses: definition.weaknesses,
       known: true,
     });
   });
@@ -740,13 +749,17 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
     const payload = authoredRingPayload();
     const model = buildHangarScreenModel(payload);
 
-    // Each ring-1 hex is unheld, so the default is the lowest-aggression one.
-    // Two hexes share aggression 1 since AH-0MWW28ET2002PNI8 (`hex-r1-1`,
-    // `hex-r1-2`), and the shared selector breaks the tie by sorted id, so
-    // `hex-r1-1` is the default — exactly what `selectDeploymentHex` picks.
-    expect(model.deployRow.hexId).toBe('hex-r1-1');
+    // Each ring-1 hex is unheld, so the default is the lowest-aggression one
+    // of the generated ring (sorted-id tie-break) — exactly what
+    // `selectDeploymentHex` picks.
+    const weakest = [...GENERATED_RING_DEFINITIONS]
+      .filter((definition) => definition.ringIndex === 1)
+      .sort(
+        (a, b) => a.baseAggression - b.baseAggression || (a.id < b.id ? -1 : 1),
+      )[0];
+    expect(model.deployRow.hexId).toBe(weakest.id);
     expect(model.bossIntel.hexId).toBe(model.deployRow.hexId);
-    expect(model.bossIntel.boss).toBe('the-dawnbreaker');
+    expect(model.bossIntel.boss).toBe(weakest.boss);
     expect(model.bossIntel.known).toBe(true);
   });
 
@@ -756,10 +769,11 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       targetHexId: 'hex-r1-3',
     });
 
+    const definition = findGeneratedRingDefinition('hex-r1-3')!;
     expect(model.deployRow.hexId).toBe('hex-r1-3');
     expect(model.bossIntel).toMatchObject({
       hexId: 'hex-r1-3',
-      boss: 'iron-crusher',
+      boss: definition.boss,
       known: true,
     });
   });
@@ -769,44 +783,52 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
     // Equip the whole owned set so every weapon is a `LOADOUT` row whose
     // matchup is displayed (an unequipped weapon is a priced `BUILD` row).
     payload.hangar.activeLoadout = {
-      startingWeapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      startingWeapons: [
+        'spread',
+        'wave_laser',
+        'ricochet',
+        'cluster',
+        'rear_guard',
+      ],
       modifiers: [],
     };
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
       targetHexId: 'hex-r1-2',
     });
 
-    // The boss resists `spread` (its `strengths`) and is weak to `waveLaser`
-    // (its `weaknesses`, authored in the ring spelling).
-    const spread = model.weaponOptions.find((option) => option.id === 'spread')!;
-    expect(spread.matchup).toBe('weak');
-    expect(spread.label).toContain(HANGAR_WEAK_MARKER);
-
-    const laser = model.weaponOptions.find(
-      (option) => option.id === 'wave_laser',
+    // The generated boss resists `rear_guard` (its `strengths`) and is weak to
+    // `ricochet` (its `weaknesses`).
+    const weakOption = model.weaponOptions.find(
+      (option) => option.id === 'rear_guard',
     )!;
-    expect(laser.matchup).toBe('strong');
-    expect(laser.label).toContain(HANGAR_STRONG_MARKER);
+    expect(weakOption.matchup).toBe('weak');
+    expect(weakOption.label).toContain(HANGAR_WEAK_MARKER);
 
-    // Every other owned weapon is neutral and keeps its old label.
-    const ricochet = model.weaponOptions.find(
+    const strongOption = model.weaponOptions.find(
       (option) => option.id === 'ricochet',
     )!;
-    expect(ricochet.matchup).toBe('neutral');
-    expect(ricochet.label).toBe(
-      `LOADOUT Ricochet LV 1 — EQUIPPED — ${HANGAR_NEUTRAL_MARKER}`,
+    expect(strongOption.matchup).toBe('strong');
+    expect(strongOption.label).toContain(HANGAR_STRONG_MARKER);
+
+    // Every other owned weapon is neutral and keeps its old label.
+    const spread = model.weaponOptions.find(
+      (option) => option.id === 'spread',
+    )!;
+    expect(spread.matchup).toBe('neutral');
+    expect(spread.label).toBe(
+      `LOADOUT Spread LV 1 — EQUIPPED — ${HANGAR_NEUTRAL_MARKER}`,
     );
-    expect(ricochet.matchupGlyph.glyph).toBe('●');
+    expect(spread.matchupGlyph.glyph).toBe('●');
 
     // The unlock tree's weapon entries carry the same verdicts, including the
-    // owned `spread` upgrade row and the `wave_laser` purchase row.
-    const spreadUnlock = model.unlockRows.find((row) => row.id === 'spread')!;
-    expect(spreadUnlock.kind).toBe('weapon');
-    expect(spreadUnlock.matchup).toBe('weak');
-    expect(spreadUnlock.label).toContain(HANGAR_WEAK_MARKER);
-    const laserUnlock = model.unlockRows.find((row) => row.id === 'wave_laser')!;
-    expect(laserUnlock.matchup).toBe('strong');
-    expect(laserUnlock.label).toContain(HANGAR_STRONG_MARKER);
+    // owned `rear_guard` upgrade row and the `ricochet` purchase row.
+    const weakUnlock = model.unlockRows.find((row) => row.id === 'rear_guard')!;
+    expect(weakUnlock.kind).toBe('weapon');
+    expect(weakUnlock.matchup).toBe('weak');
+    expect(weakUnlock.label).toContain(HANGAR_WEAK_MARKER);
+    const strongUnlock = model.unlockRows.find((row) => row.id === 'ricochet')!;
+    expect(strongUnlock.matchup).toBe('strong');
+    expect(strongUnlock.label).toContain(HANGAR_STRONG_MARKER);
 
     // A non-weapon unlock row carries no verdict and is byte-identical to
     // before the matchup landed.
@@ -820,11 +842,12 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
   });
 
   it('matches an authored list whichever way it spells the wave laser', () => {
-    // Ring data authors `waveLaser`; a catalogue spelling in a definition must
-    // resolve to the same verdict through the shared alias mapping.
-    const catalogueSpelling = HEX_RING_DEFINITIONS.map((definition) =>
-      definition.id === 'hex-r1-2'
-        ? { ...definition, weaknesses: ['wave_laser'] }
+    // The generated ring authors the catalogue spelling `wave_laser`; the
+    // ring-data spelling `waveLaser` in a definition must resolve to the same
+    // verdict through the shared alias mapping.
+    const catalogueSpelling = GENERATED_RING_DEFINITIONS.map((definition) =>
+      definition.id === 'hex-r1-1'
+        ? { ...definition, weaknesses: ['waveLaser'] }
         : definition,
     );
     const payload = authoredRingPayload();
@@ -833,19 +856,19 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       modifiers: [],
     };
 
+    const fromGeneratedList = buildHangarScreenModel(
+      payload,
+      HANGAR_CATALOGUE,
+      { targetHexId: 'hex-r1-1' },
+    ).weaponOptions.find((option) => option.id === 'wave_laser')!;
     const fromAuthoredList = buildHangarScreenModel(
       payload,
       HANGAR_CATALOGUE,
-      { targetHexId: 'hex-r1-2' },
-    ).weaponOptions.find((option) => option.id === 'wave_laser')!;
-    const fromCatalogueList = buildHangarScreenModel(
-      payload,
-      HANGAR_CATALOGUE,
-      { targetHexId: 'hex-r1-2', definitions: catalogueSpelling },
+      { targetHexId: 'hex-r1-1', definitions: catalogueSpelling },
     ).weaponOptions.find((option) => option.id === 'wave_laser')!;
 
+    expect(fromGeneratedList.matchup).toBe('strong');
     expect(fromAuthoredList.matchup).toBe('strong');
-    expect(fromCatalogueList.matchup).toBe('strong');
   });
 
   it('publishes an explicit unknown fallback for an unauthored hex', () => {
@@ -910,10 +933,17 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
   it('renders the intel section, the glyph tags and the matchup colours', async () => {
     const payload = authoredRingPayload();
     payload.hangar.activeLoadout = {
-      startingWeapons: ['spread', 'wave_laser', 'ricochet', 'cluster'],
+      startingWeapons: [
+        'spread',
+        'wave_laser',
+        'ricochet',
+        'cluster',
+        'rear_guard',
+      ],
       modifiers: [],
     };
     const scene = await bootHangarForRender(payload);
+    const targetDefinition = findGeneratedRingDefinition('hex-r1-2')!;
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
       targetHexId: 'hex-r1-2',
     });
@@ -931,26 +961,28 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
         added.find((text) => text.text.startsWith(prefix))?.text;
 
       expect(textStartingWith('TARGET INTEL — hex-r1-2')).toBeDefined();
-      expect(textStartingWith('BOSS: ')).toBe('BOSS: shroud-merchant');
-      expect(textStartingWith('STRENGTHS: ')).toBe('STRENGTHS: spread');
+      expect(textStartingWith('BOSS: ')).toBe(`BOSS: ${targetDefinition.boss}`);
+      expect(textStartingWith('STRENGTHS: ')).toBe(
+        `STRENGTHS: ${targetDefinition.strengths.join(', ')}`,
+      );
       expect(textStartingWith('WEAKNESSES: ')).toBe(
-        'WEAKNESSES: waveLaser',
+        `WEAKNESSES: ${targetDefinition.weaknesses.join(', ')}`,
       );
 
-      const spread = view.rows.find((row) => row.key === 'weapon:spread')!;
-      expect(spread.label).toContain(HANGAR_WEAK_MARKER);
-      expect(spread.matchup).toBe('weak');
-      expect(spread.text.style.color).toBe(HANGAR_WEAK_COLOR);
-      expect(spread.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
-      expect(spread.actionable).toBe(false);
+      const weak = view.rows.find((row) => row.key === 'weapon:rear_guard')!;
+      expect(weak.label).toContain(HANGAR_WEAK_MARKER);
+      expect(weak.matchup).toBe('weak');
+      expect(weak.text.style.color).toBe(HANGAR_WEAK_COLOR);
+      expect(weak.text.style.backgroundColor).toBe(HANGAR_WEAK_BACKGROUND);
+      expect(weak.actionable).toBe(false);
 
-      const laser = view.rows.find((row) => row.key === 'weapon:wave_laser')!;
-      expect(laser.label).toContain(HANGAR_STRONG_MARKER);
-      expect(laser.matchup).toBe('strong');
-      expect(laser.text.style.color).toBe(HANGAR_STRONG_COLOR);
-      expect(laser.text.style.backgroundColor).toBe(HANGAR_STRONG_BACKGROUND);
+      const strong = view.rows.find((row) => row.key === 'weapon:ricochet')!;
+      expect(strong.label).toContain(HANGAR_STRONG_MARKER);
+      expect(strong.matchup).toBe('strong');
+      expect(strong.text.style.color).toBe(HANGAR_STRONG_COLOR);
+      expect(strong.text.style.backgroundColor).toBe(HANGAR_STRONG_BACKGROUND);
 
-      const neutral = view.rows.find((row) => row.key === 'weapon:ricochet')!;
+      const neutral = view.rows.find((row) => row.key === 'weapon:spread')!;
       expect(neutral.matchup).toBe('neutral');
       expect(neutral.label).not.toContain('▲');
       expect(neutral.label).not.toContain('▼');
@@ -962,7 +994,7 @@ describe('target intel and weapon matchups (AH-0MWMT4QXF0095CBN)', () => {
       // is `upgrade-unaffordable`: the `▼` marker stays and the strong/weak
       // colour is suppressed (AH-0MWOQSV7P002IC5Y, assumption A6 — the
       // positive case lives in the affordability spec below, with salvage).
-      const spreadUnlock = view.rows.find((row) => row.key === 'buy:spread')!;
+      const spreadUnlock = view.rows.find((row) => row.key === 'buy:rear_guard')!;
       expect(spreadUnlock.label).toContain(HANGAR_WEAK_MARKER);
       expect(spreadUnlock.matchupHighlighted).toBe(false);
       expect(spreadUnlock.text.style.color).toBe('#555555');
@@ -1052,7 +1084,7 @@ describe('matchup highlight follows affordability (AH-0MWOQSV7P002IC5Y)', () => 
   // `hex-r1-2` (`shroud-merchant`) resists `spread` and is weak to `waveLaser`
   // in the authored ring; the override widens both lists so every economy state
   // can be exercised for a `weak` and a `strong` weapon.
-  const MATCHUP_DEFINITIONS = HEX_RING_DEFINITIONS.map((definition) =>
+  const MATCHUP_DEFINITIONS = GENERATED_RING_DEFINITIONS.map((definition) =>
     definition.id === 'hex-r1-2'
       ? {
           ...definition,
@@ -1074,7 +1106,8 @@ describe('matchup highlight follows affordability (AH-0MWOQSV7P002IC5Y)', () => 
     hangar: Partial<HangarWarPayload['hangar']>,
   ): HangarWarPayload {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     payload.hangar.unlockedHulls = ['hull-1'];
     payload.hangar.unlockedWeapons = [...ALL_WEAPONS];
     payload.hangar.ownedModifiers = [];
@@ -1355,7 +1388,8 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
   /** Ring 1 with every non-weapon collectible, funded so rows are activatable. */
   function fullRosterPayload(): HangarWarPayload {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
     payload.hangar.unlockedWeapons = [
       'spread',
@@ -1395,14 +1429,14 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
     } as KeyboardEvent);
   }
 
-  it('fits the 26-row tree into a scrolling window above the fixed block', async () => {
+  it('fits the 28-row tree into a scrolling window above the fixed block', async () => {
     const payload = fullRosterPayload();
     const catalogue = fullRosterCatalogue();
     const model = buildHangarScreenModel(payload, catalogue, {
       targetHexId: 'hex-r1-6',
     });
 
-    expect(model.unlockRows).toHaveLength(26);
+    expect(model.unlockRows).toHaveLength(28);
     // The **unscrolled** geometry overflows — that is why the tree scrolls —
     // but the visible window, its pointer cue and the right column stay clear
     // of the fixed block.
@@ -1443,7 +1477,7 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
         HANGAR_BUILDOUT_ROW_Y,
       );
 
-      // Pointer clicks page the window to the end (two pages at 26 rows),
+      // Pointer clicks page the window to the end (two pages at 28 rows),
       // revealing the last row; the final page clamps to the maximum.
       expect(view.scrollControls.up.visible).toBe(false);
       expect(view.scrollControls.down.visible).toBe(true);
@@ -1469,7 +1503,7 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
       expect(view.scrollControls.up.visible).toBe(true);
       expect(view.scrollControls.down.visible).toBe(false);
 
-      // Scrolling back returns to the first row (no row is stranded). At 26
+      // Scrolling back returns to the first row (no row is stranded). At 28
       // rows the end offset is not a whole number of pages, so page up until
       // the window is at the top.
       let ups = 0;
@@ -1487,7 +1521,7 @@ describe('hangar unlock tree scrolling (AH-0MWWI3ONJ004QRR9)', () => {
   it('keeps every keyboard-focused unlock row inside the visible window', async () => {
     const scene = await bootWithRoster();
     const model = scene.getModel();
-    expect(model.unlockRows).toHaveLength(26);
+    expect(model.unlockRows).toHaveLength(28);
 
     const actionable = model.unlockRows.filter((row) => row.actionable);
     // More actionable rows than one page, so focus must actually scroll.
@@ -1568,6 +1602,8 @@ describe('hangar right column scrolling (AH-0MWWRQ8PX0088NQR)', () => {
     'nova',
     'mortar',
     'arc',
+    'quake',
+    'depth_charge',
     'rear_guard',
     'broadside',
     'railgun',
@@ -1578,7 +1614,8 @@ describe('hangar right column scrolling (AH-0MWWRQ8PX0088NQR)', () => {
   /** The worst-case hangar: four hulls, `weaponCount` weapons, two modifiers, a saved build. */
   function worstCasePayload(weaponCount: number): HangarWarPayload {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-3', 'hull-4'];
     payload.hangar.unlockedWeapons = ALL_WEAPONS.slice(0, weaponCount);
     payload.hangar.ownedModifiers = ['hardened_plating', 'anti_maw_plating'];
@@ -2097,6 +2134,8 @@ describe('HangarScene', () => {
       'buy:nova',
       'buy:mortar',
       'buy:arc',
+      'buy:quake',
+      'buy:depth_charge',
       'buy:rear_guard',
       'buy:broadside',
       'buy:railgun',
@@ -2434,7 +2473,8 @@ describe('HangarScene', () => {
   /** A payload on the authored ring 1: real hex ids, real boss intel, no salvage. */
   function ringOnePayload(): HangarWarPayload {
     const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     payload.hangar.bankedMinerals = 0;
     payload.hangar.bankedCores = 0;
     payload.pendingAttacks = [];
@@ -2455,7 +2495,7 @@ describe('HangarScene', () => {
     expect(scene.getModel().deployRow.hexId).toBe('hex-r1-3');
     expect(scene.getModel().bossIntel).toMatchObject({
       hexId: 'hex-r1-3',
-      boss: 'iron-crusher',
+      boss: findGeneratedRingDefinition('hex-r1-3')!.boss,
       known: true,
     });
     expect(rowFor(scene, 'deploy').label).toContain('hex hex-r1-3');
@@ -2482,9 +2522,11 @@ describe('HangarScene', () => {
     expect(play.isHangarWarRun()).toBe(true);
     const deployment = play.getHangarWarDeployment()!;
     expect(deployment.hexId).toBe('hex-r1-3');
-    // The launch really used the carried hex's aggression (3), not the
-    // weakest unheld hex's (1).
-    expect(deployment.aggression).toBe(3);
+    // The launch really used the carried hex's own aggression, not the
+    // weakest unheld hex's.
+    expect(deployment.aggression).toBe(
+      findGeneratedRingDefinition('hex-r1-3')!.baseAggression,
+    );
   });
 
   it('launches the no-argument deploy at the carried target', async () => {
@@ -2520,12 +2562,15 @@ describe('HangarScene', () => {
     const scene = await bootHangar({ payload, storage: null });
 
     // Menu entry carries no hex: the shipped default (`selectDeploymentHex`)
-    // still picks the lowest-aggression unheld hex — `hex-r1-1`, the sorted-id
-    // tie-break winner between the two aggression-1 hexes
-    // (AH-0MWW28ET2002PNI8).
-    expect(scene.getModel().deployRow.hexId).toBe('hex-r1-1');
-    expect(rowFor(scene, 'deploy').label).toContain('hex hex-r1-1');
-    expect(scene.deploy().hexId).toBe('hex-r1-1');
+    // picks the generated ring's lowest-aggression unheld hex.
+    const weakest = [...GENERATED_RING_DEFINITIONS]
+      .filter((definition) => definition.ringIndex === 1)
+      .sort(
+        (a, b) => a.baseAggression - b.baseAggression || (a.id < b.id ? -1 : 1),
+      )[0].id;
+    expect(scene.getModel().deployRow.hexId).toBe(weakest);
+    expect(rowFor(scene, 'deploy').label).toContain(`hex ${weakest}`);
+    expect(scene.deploy().hexId).toBe(weakest);
   });
 
   it('resets the carried target on the next scene start', async () => {
@@ -2538,15 +2583,20 @@ describe('HangarScene', () => {
     expect(scene.getModel().deployRow.hexId).toBe('hex-r1-3');
 
     // A later menu entry starts the same scene without a target: a stale
-    // target must never leak across visits. The default is the sorted-id
-    // tie-break winner `hex-r1-1` (AH-0MWW28ET2002PNI8).
+    // target must never leak across visits. The default is the generated
+    // ring's lowest-aggression unheld hex.
+    const weakest = [...GENERATED_RING_DEFINITIONS]
+      .filter((definition) => definition.ringIndex === 1)
+      .sort(
+        (a, b) => a.baseAggression - b.baseAggression || (a.id < b.id ? -1 : 1),
+      )[0].id;
     booted!.game.scene.start(HANGAR_SCENE_KEY, { payload, storage: null });
     await advanceGame(booted!.game, 200);
     const revisited = booted!.game.scene.getScene(
       HANGAR_SCENE_KEY,
     ) as HangarScene;
-    expect(revisited.getModel().deployRow.hexId).toBe('hex-r1-1');
-    expect(revisited.deploy().hexId).toBe('hex-r1-1');
+    expect(revisited.getModel().deployRow.hexId).toBe(weakest);
+    expect(revisited.deploy().hexId).toBe(weakest);
   });
 
   it('opens the hex map with this hangar payload from the HEX MAP row', async () => {
@@ -3172,9 +3222,10 @@ describe('hangar LOADOUT rows show the weapon level (AH-0MX2GVWG600317PY)', () =
 
   it('keeps the matchup marker on a levelled LOADOUT row (AC3)', () => {
     const payload = payloadWithLevels(2);
-    payload.ring = createRingState(1, HEX_RING_DEFINITIONS);
+    payload.ring = createRingState(1, GENERATED_RING_DEFINITIONS);
+    payload.seed = GENERATED_RINGS_SEED;
     const model = buildHangarScreenModel(payload, HANGAR_CATALOGUE, {
-      targetHexId: 'hex-r1-2',
+      targetHexId: 'hex-r1-3',
     });
     // The boss resists `spread` (`strengths`), so the row keeps its `▼` marker
     // beside the new level — the two pieces of information do not displace each

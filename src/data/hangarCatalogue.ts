@@ -14,8 +14,8 @@
  * hand-authored count. The post-MVP
  * special-reward hull (`hull-3`, AH-0MWF0CUS3009M5SY) is the one deliberate
  * addition: **extra hit points**, expressed with today's {@link HullDefinition}
- * / {@link HullRunStats} fields and granted by the ring-2 special mission
- * through `resolveHexGrant` rather than dropped as currency.
+ * / {@link HullRunStats} fields and granted by a ring's generated special
+ * mission through `resolveHexGrant` rather than dropped as currency.
  *
  * The tree is declarative on purpose. The pure rules that read it
  * (`src/core/hangarWar/hangarEconomy.ts`) own every decision — cost, gating,
@@ -76,8 +76,8 @@
  * erased. Guard (e) adds two more **one-way** runtime reads:
  * `data/hangarCatalogue → core/hangarWar/grantAliases` (the shared alias table,
  * which itself imports this module only as a type) and
- * `data/hangarCatalogue → data/hexRingDefinitions` (the authored grants, whose
- * own `core/hangarWar/hexRing` import is type-only), so neither closes a cycle.
+ * (the generated ring's grants are derived from the catalogue itself, so the
+ * guard needs no authored table and no cyclic import), so neither closes a cycle.
  * {@link validateHangarCatalogue} is `applyWeaponCatalogueGuards`'
  * counterpart: it runs at catalogue build time and fails loudly with an
  * actionable diagnostic rather than silently skipping an uncovered weapon or
@@ -88,7 +88,6 @@
 
 import type { DefenceSkill } from '../core/hangarWar/types';
 import { resolveGrantAlias } from '../core/hangarWar/grantAliases';
-import { HEX_RING_DEFINITIONS } from './hexRingDefinitions';
 import type { PowerUpId } from '../powerups/types';
 import { WEAPON_CATALOGUE } from '../utils/weapons';
 import type { WeaponDefinition, WeaponId } from '../utils/weapons';
@@ -306,9 +305,9 @@ export const STARTER_WEAPON_ID = 'spread';
  * Ring gate carried by every **grant-only** catalogue entry.
  *
  * A grant-only entry exists so `isHullGrant` / `resolveHexGrant` can accept a
- * special-mission hex's authored grant, but it must never be sold. The gate is
- * deliberately far beyond every authored ring, so `canBuy` reports `gated` at
- * any reachable ring and there is no purchase path. It lives as a documented
+ * special-mission hex's grant, but it must never be sold. The gate is
+ * deliberately far beyond every reachable ring, so `canBuy` reports `gated`
+ * at any ring and there is no purchase path. It lives as a documented
  * sentinel rather than a new model field (the catalogue model is unchanged).
  */
 export const GRANT_ONLY_MIN_RING = 99;
@@ -488,7 +487,8 @@ export const AUTHORED_ENTRIES: readonly HangarEntry[] = [
     // grant and the ring-1 purchase.
     //
     // **Deliberately grant-only (producer answer Q3 = b).** The entry exists
-    // so `isHullGrant` / `resolveHexGrant` accept `hex-r1-5`'s authored grant,
+    // so `isHullGrant` / `resolveHexGrant` accept a generated special-mission
+    // hex's grant,
     // but its ring gate is {@link GRANT_ONLY_MIN_RING} and its price is never
     // charged: `canBuy` always reports `gated`, so there is no purchase path.
     // The hangar lists it only once the special mission has granted it.
@@ -624,11 +624,11 @@ export const AUTHORED_ENTRIES: readonly HangarEntry[] = [
 export const HANGAR_EXCLUDED_WEAPON_IDS: readonly WeaponId[] = ['cannon'];
 
 /**
- * Authored hex-grant ids that intentionally resolve to **no** catalogue entry.
+ * Hex-grant ids that intentionally resolve to **no** catalogue entry.
  *
  * A hex may pay a flat, effect-free strength grant the unlock tree does not
  * itemise (there is nothing to own, display or equip). Guard (e) is the only
- * reader of this list, so an authored grant that falls outside both the
+ * reader of this list, so a grant that falls outside both the
  * catalogue and this allowlist fails the build rather than leaving the player
  * owning an invisible weapon.
  *
@@ -733,6 +733,13 @@ export const WEAPON_UNLOCK_ECONOMY: Readonly<
   railgun: { price: { minerals: 230, cores: 2 }, minRing: 2 },
   nova: { price: { minerals: 240, cores: 2 }, minRing: 2 },
   arc: { price: { minerals: 250, cores: 3 }, minRing: 2 },
+  // Quake (F3, parent AH-0MXEIDMD40018VSV): the new area weapon joins the
+  // ring-2 tier between nova and arc in weight, so every sellable weapon has
+  // a purchase path and the priciest weapon stays below the hull-3 anchor.
+  quake: { price: { minerals: 245, cores: 2 }, minRing: 2 },
+  // Depth Charge (F4, parent AH-0MXEIDMD40018VSV): the second new area
+  // weapon joins the ring-2 tier beside Quake.
+  depth_charge: { price: { minerals: 255, cores: 2 }, minRing: 2 },
 };
 
 /**
@@ -956,9 +963,9 @@ export interface HangarCatalogueGuardInput {
    */
   readonly pairings?: readonly WeaponPairing[];
   /**
-   * Authored hex grant ids to check, **replacing** the shipped list. Defaults
-   * to every `HEX_RING_DEFINITIONS` `grants` value, so a fixture can inject a
-   * drifting grant and prove guard (e) rejects it.
+   * Hex grant ids to check (fixtures/tests). Generated ring grants are derived
+   * from the catalogue itself, so the default list is empty; a fixture injects
+   * a drifting grant to prove guard (e) rejects it.
    */
   readonly hexGrants?: readonly string[];
 }
@@ -995,8 +1002,8 @@ function hangarDiagnostic(
  *   than silently promoting nothing;
  * - **(d) weapon id resolves** — every weapon entry's `weaponId` is a shipped
  *   runtime weapon;
- * - **(e) authored hex grants resolve** — every `HEX_RING_DEFINITIONS`
- *   `grants` id resolves to a catalogue entry (through the shared
+ * - **(e) hex grants resolve** — every injected/generated `grants` id
+ *   resolves to a catalogue entry (through the shared
  *   {@link resolveGrantAlias} table or directly), or is on the documented
  *   {@link HEX_GRANT_EFFECT_FREE_ALLOWLIST}. This is the referential-integrity
  *   guard that was missing: without it a hex could award an id the catalogue
@@ -1121,14 +1128,12 @@ export function validateHangarCatalogue(
     }
   }
 
-  // (e) Every authored hex grant resolves to a catalogue entry (or is on the
+  // (e) Every generated hex grant resolves to a catalogue entry (or is on the
   // documented effect-free allowlist, which is empty today so an uncatalogued
   // grant fails closed). The authored id may be an alias
   // (`waveLaser` → `wave_laser`) or a catalogue id; either way the player must
   // end up owning an entry the hangar can show, equip and deploy.
-  const hexGrants =
-    input.hexGrants ??
-    HEX_RING_DEFINITIONS.map((definition) => definition.grants);
+  const hexGrants = input.hexGrants ?? [];
   const allowlistedGrants = new Set(HEX_GRANT_EFFECT_FREE_ALLOWLIST);
   const entryIds = new Set(entries.map((entry) => entry.id));
   for (const authored of hexGrants) {

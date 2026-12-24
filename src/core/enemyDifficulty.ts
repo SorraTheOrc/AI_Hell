@@ -312,7 +312,7 @@ function groupEnemyConfig(
     bulletColor: 0xff4444,
     bulletSize: 3,
     shotPattern: 'aimed',
-    fireInterval: 1200,
+    fireInterval: 1125,
     bulletSpeed: 100,
     burstCount: 1,
     shotProbability: 1.0,

@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import type { BotPlayer } from '../../botSnapshot';
 import { createBotMemory } from '../memory';
 import type { BotBehaviourContext } from '../registry';
 import { buildBotWorld, farthestSpawnRegion } from '../worldModel';
@@ -18,6 +19,7 @@ import { createAimTargetMotion, createCompetentBehaviours, resolveAimTargetMotio
 import type { ContentTarget } from './goals';
 import type { BotHazardPoint } from '../worldModel';
 import { COMPETENT_GOAL_IDS, createCompetentGoals } from './goals';
+import { createCompetentBotBrain } from './index';
 import { COMPETENT_BOT_CONTENT } from './content';
 import { isIdleSteeringIntent as isIdleIntent } from '../../eval/activity';
 import { evaluateDirection } from './steering';
@@ -1390,6 +1392,196 @@ describe('engage standoff hysteresis (AH-0MWT4BBYO0085CN8 RAC2)', () => {
   });
 });
 
+// ── Weapon-aware standoff (AH-0MXLUFNVX005R7PN · TEST-FIRST) ─────────
+
+/**
+ * **TEST-FIRST.** Authored red under Vitest's `it.fails` (the repo's
+ * red-before/green-after convention — see `src/core/levelScaling.test.ts`)
+ * before the per-weapon snapshot seam (AH-0MXLUFQ5C005ZID4) and the
+ * weapon-aware standoff rule (AH-0MXLUFS5T001G8DJ) land. The implementation
+ * items flip each `it.fails` back to a plain `it`; a leftover `it.fails` then
+ * fails the suite, so the flip is deliberate.
+ *
+ * The planned seam is a `weaponReaches: readonly number[]` on the snapshot
+ * player (the per-weapon analogue of the scalar `weaponRange`), carrying the
+ * reach of every active weapon. The rule derives the standoff as the distance
+ * that maximises how many active weapons are in range (ties broken toward the
+ * longer reach), clamped against the content-profile/tunable
+ * `engagementRange`, with the existing sticky hysteresis band preserved.
+ */
+describe('engage behaviour — weapon-aware standoff (AH-0MXLUFNVX005R7PN test-first)', () => {
+  /** Player snapshot carrying per-weapon reaches through the planned seam. */
+  function playerWithReaches(
+    reaches: readonly number[],
+    base: Partial<BotPlayer> = {},
+  ): BotPlayer {
+    return {
+      ...PLAYER,
+      ...base,
+      weaponReaches: reaches,
+    } as unknown as BotPlayer;
+  }
+
+  /** Runs the engage behaviour on a shared memory (hysteresis tests need it). */
+  function runEngage(
+    snapshot: ReturnType<typeof makeSnapshot>,
+    memory = createBotMemory(),
+    tunables: CompetentBotTunables = T,
+  ) {
+    const goal = createCompetentGoals(tunables).require(
+      COMPETENT_GOAL_IDS.engageEnemy,
+    );
+    return createCompetentBehaviours(tunables)
+      .require('engage')
+      .run({
+        snapshot,
+        world: buildBotWorld(snapshot),
+        memory,
+        dt: 0.1,
+        goal,
+      });
+  }
+
+  /** A scout standoff snapshot at `distance` px from the ship. */
+  function scoutAt(
+    distance: number,
+    player: BotPlayer = PLAYER as BotPlayer,
+  ) {
+    return makeSnapshot({
+      player,
+      enemies: [enemy(480 + distance, 270, 'scout')],
+    });
+  }
+
+  it(
+    'closes past the max-reach standoff to bring a short-range weapon into range (coverage-count derivation)',
+    () => {
+      // A 400 px long gun + 80 px short gun: at 110 px the current 140 px
+      // standoff covers only the long gun, while the weapon-aware rule closes
+      // to <= 80 px so both weapons are in range.
+      const closing = runEngage(
+        scoutAt(110, playerWithReaches([400, 80], { weaponRange: 400 })),
+      );
+      expect(closing).not.toBeNull();
+      expect(closing!.thrust).toBe(true);
+
+      // At 70 px both weapons are covered, so the bot holds instead of closing
+      // further.
+      const holding = runEngage(
+        scoutAt(70, playerWithReaches([400, 80], { weaponRange: 400 })),
+      );
+      expect(holding!.thrust).toBe(false);
+    },
+  );
+
+  it('clamps the weapon-aware distance against the engagementRange ceiling', () => {
+    // Both weapons out-reach the 140 px scout ceiling: the derived distance
+    // clamps to 140, so 135 px holds and 145 px closes. The bot never opens
+    // the standoff beyond the existing tunable/profile value.
+    const player = playerWithReaches([400, 300], { weaponRange: 400 });
+    expect(runEngage(scoutAt(135, player))!.thrust).toBe(false);
+    expect(runEngage(scoutAt(145, player))!.thrust).toBe(true);
+  });
+
+  it('preserves the standoff hysteresis band around the weapon-aware distance', () => {
+    const banded = resolveCompetentTunables({ engagementRangeHysteresis: 40 });
+    const player = playerWithReaches([400, 80], { weaponRange: 400 });
+    // Standoff 80 px, band 40 px: the sticky state holds inside until 120 px.
+    const memory = createBotMemory();
+    expect(runEngage(scoutAt(70, player), memory, banded)!.thrust).toBe(false);
+    // 110 px is outside the 80 px standoff but inside the 120 px band.
+    expect(runEngage(scoutAt(110, player), memory, banded)!.thrust).toBe(false);
+    // 130 px is beyond the outer band, so the bot closes again.
+    expect(runEngage(scoutAt(130, player), memory, banded)!.thrust).toBe(true);
+  });
+
+  it('breaks coverage ties toward the longer reach at the clamped ceiling', () => {
+    // Two reaches 400/300 both exceed the 140 px ceiling: every covered
+    // candidate is clamped to 140 and the longer reach wins the tie, so the
+    // standoff is the ceiling rather than a shorter invented distance.
+    const player = playerWithReaches([400, 300], { weaponRange: 400 });
+    expect(runEngage(scoutAt(130, player))!.thrust).toBe(false);
+    expect(runEngage(scoutAt(150, player))!.thrust).toBe(true);
+  });
+
+  it('leaves a single-weapon loadout engagement identical to today', () => {
+    const single = playerWithReaches([400], { weaponRange: 400 });
+    const baseline = { ...PLAYER, weaponRange: 400 } as BotPlayer;
+    for (const distance of [120, 130, 150, 170]) {
+      const withReach = runEngage(scoutAt(distance, single))!;
+      const control = runEngage(scoutAt(distance, baseline))!;
+      expect(withReach.thrust).toBe(control.thrust);
+      expect(withReach.reverse).toBe(control.reverse);
+      expect(withReach.dirX).toBeCloseTo(control.dirX, 6);
+      expect(withReach.dirY).toBeCloseTo(control.dirY, 6);
+    }
+    // And the single-weapon standoff is still the 140 px ceiling.
+    expect(runEngage(scoutAt(130, single))!.thrust).toBe(false);
+    expect(runEngage(scoutAt(150, single))!.thrust).toBe(true);
+  });
+
+  it('leaves dodge, avoidance and retreat outcomes unchanged when closing is unsafe', () => {
+    // Threatening incoming shot inside the 90 px retreat band: kiting must be
+    // identical whether or not a mixed loadout would otherwise pull the bot in.
+    const threatened = (player: BotPlayer) =>
+      makeSnapshot({
+        player,
+        enemies: [enemy(560, 270, 'scout')],
+        enemyBullets: [bullet(480, 150, 0, 100)],
+        reverseEnabled: true,
+      });
+    const mixed = runEngage(
+      threatened(playerWithReaches([400, 80], { weaponRange: 400 })),
+    )!;
+    const control = runEngage(
+      threatened({ ...PLAYER, weaponRange: 400 } as BotPlayer),
+    )!;
+    expect(mixed.reverse).toBe(true);
+    expect(mixed.thrust).toBe(false);
+    expect(mixed.reverse).toBe(control.reverse);
+    expect(mixed.thrust).toBe(control.thrust);
+    expect(mixed.dirX).toBeCloseTo(control.dirX, 6);
+    expect(mixed.dirY).toBeCloseTo(control.dirY, 6);
+
+    // The evade behaviour's dodge bearing is unchanged by the loadout too.
+    const evadeSnapshot = (player: BotPlayer) =>
+      makeSnapshot({
+        player,
+        enemyBullets: [bullet(600, 270, -100, 0)],
+      });
+    const evadeMixed = evade.run(
+      context(
+        evadeSnapshot(playerWithReaches([400, 80], { weaponRange: 400 })),
+        COMPETENT_GOAL_IDS.survive,
+      ),
+    )!;
+    const evadeControl = evade.run(
+      context(
+        evadeSnapshot({ ...PLAYER, weaponRange: 400 } as BotPlayer),
+        COMPETENT_GOAL_IDS.survive,
+      ),
+    )!;
+    expect(evadeMixed.dirX).toBeCloseTo(evadeControl.dirX, 6);
+    expect(evadeMixed.dirY).toBeCloseTo(evadeControl.dirY, 6);
+    expect(evadeMixed.thrust).toBe(evadeControl.thrust);
+  });
+
+  it('restores the fixed engagement ceiling when the coverage tunable is off', () => {
+    // Cheap reversal (AH-0MXLUFS5T001G8DJ): switching the rule off returns the
+    // mixed loadout to today's 140 px ceiling, so the 110 px reading holds.
+    const fixed = resolveCompetentTunables({
+      weaponAwareEngagementEnabled: false,
+    });
+    const player = playerWithReaches([400, 80], { weaponRange: 400 });
+    expect(runEngage(scoutAt(110, player), createBotMemory(), fixed)!.thrust).toBe(
+      false,
+    );
+    expect(runEngage(scoutAt(150, player), createBotMemory(), fixed)!.thrust).toBe(
+      true,
+    );
+  });
+});
+
 // ── Hold-station posture (AH-0MWW2PFU8001J0PM · RAC2–RAC4) ──────────
 
 /**
@@ -1817,5 +2009,217 @@ describe('engage behaviour — boss attack awareness (AH-0MX2HTNV3004IKEV)', () 
     });
     expect(intent).not.toBeNull();
     expect(intent!.dirX).toBeGreaterThan(0.9);
+  });
+});
+
+/**
+ * On-route diversion at the behaviour/commitment level
+ * (AH-0MXLSW8A6009B3KE · AC2/AC7): the bot is willing to move for a mineral
+ * lying between it and the enemy it is engaging even when the pickup is beyond
+ * `opportunisticRange`, while the same-distance off-route mineral does not
+ * pull it off the fight.
+ */
+describe('on-route diversion (AH-0MXLSW8A6009B3KE · AC7)', () => {
+  const SHIP = { x: 100, y: 100, vx: 0, vy: 0 };
+
+  /** Three scouts: route enemy at (500,100), 400 px east (inside the half-width). */
+  const screen = (mineralX: number, mineralY: number) =>
+    makeSnapshot({
+      player: SHIP,
+      enemies: [
+        enemy(500, 100, 'scout'),
+        enemy(520, 300, 'scout'),
+        enemy(560, 100, 'scout'),
+      ],
+      minerals: [mineral(mineralX, mineralY)],
+    });
+
+  it('diverts to an on-route mineral beyond opportunisticRange', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    // 300 px from the ship (opportunisticRange is 180), on the 400 px route.
+    brain.decide(screen(400, 100), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectMineral);
+  });
+
+  it('holds the enemy engagement for the same-distance mineral off the route', () => {
+    const brain = createCompetentBotBrain({ fallback: null });
+    // Same 300 px distance from the ship, 150 px lateral to the route.
+    brain.decide(screen(359.8, 250), 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
+  });
+});
+
+/**
+ * Slow reverse retreat into minerals behind the ship while firing
+ * (AH-0MXLSW8A6009B3KE review).
+ *
+ * While the bot fires at the enemy it is engaging, a mineral directly behind
+ * it (with the enemy inside weapon reach, spare range to retreat and no threat)
+ * makes it back into the mineral under reverse thrust with the nose still on
+ * the enemy. The retreat is gentle (backward speed capped), starts at the
+ * standoff and continues past it while the mineral and range slack remain, and
+ * never fires for a mineral in front, off the retreat strip, out of range, on
+ * a threat, with the thruster disabled, on the boss goal or with the kill
+ * switch at 0.
+ */
+describe('engage behaviour — reverse into minerals behind while firing (AH-0MXLSW8A6009B3KE review)', () => {
+  /** Ship 120 px west of the enemy, weapon reaching 400 px, 220 px of slack. */
+  const FIRING_SCREEN = (extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+    makeSnapshot({
+      player: { ...PLAYER, weaponRange: 400 },
+      enemies: [enemy(600, 270, 'scout')],
+      minerals: [mineral(300, 270)],
+      reverseEnabled: true,
+      ...extra,
+    });
+
+  /** Runs the engage behaviour with the given goal and (optional) shared memory. */
+  function runEngage(
+    snapshot: ReturnType<typeof makeSnapshot>,
+    goalId: string = COMPETENT_GOAL_IDS.engageEnemy,
+    memory: ReturnType<typeof createBotMemory> = createBotMemory(),
+    tunables: CompetentBotTunables = T,
+  ) {
+    const engageRun = createCompetentBehaviours(tunables).require('engage');
+    const goal = createCompetentGoals(tunables).require(goalId);
+    const intent = engageRun.run({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory,
+      dt: 0.1,
+      goal,
+    });
+    expect(intent).not.toBeNull();
+    return intent!;
+  }
+
+  it('backs into a mineral behind while keeping the nose and aim on the enemy', () => {
+    const intent = runEngage(FIRING_SCREEN());
+    expect(intent.reverse).toBe(true);
+    expect(intent.thrust).toBe(false);
+    expect(intent.aim).toBe(true);
+    // The nose still points at the enemy (+x); reverse thrust moves it away.
+    expect(intent.dirX).toBeCloseTo(1, 3);
+    expect(intent.dirY).toBeCloseTo(0, 3);
+  });
+
+  it('backs in gently: coasts instead of pressing reverse above the speed cap', () => {
+    // Already retreating west (away from the east enemy) at 60 px/s, above the
+    // 45 px/s gentle cap: it holds aim and coasts rather than accelerating.
+    const intent = runEngage(
+      FIRING_SCREEN({ player: { ...PLAYER, vx: -60, vy: 0, weaponRange: 400 } }),
+    );
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(false);
+    expect(intent.aim).toBe(true);
+    expect(intent.dirX).toBeCloseTo(1, 3);
+  });
+
+  it('keeps backing past the standoff band while the mineral and range slack remain', () => {
+    const memory = createBotMemory();
+    // Tick 1 at 120 px (inside the 140 px standoff): starts the retreat.
+    const first = runEngage(FIRING_SCREEN(), COMPETENT_GOAL_IDS.engageEnemy, memory);
+    expect(first.reverse).toBe(true);
+    // Tick 2 at 150 px (outside the 140 px standoff, hysteresis 0): the
+    // sticky retreat state keeps backing toward the still-behind mineral.
+    const second = runEngage(
+      FIRING_SCREEN({ player: { x: 450, y: 270, vx: 0, vy: 0, weaponRange: 400 } }),
+      COMPETENT_GOAL_IDS.engageEnemy,
+      memory,
+    );
+    expect(second.reverse).toBe(true);
+    expect(second.thrust).toBe(false);
+  });
+
+  it('does not start a retreat while still closing on the enemy', () => {
+    // 320 px away with a 700 px weapon: plenty of slack, but the bot has not
+    // reached its standoff yet, so it closes instead of backing away.
+    const intent = runEngage(
+      makeSnapshot({
+        player: { ...PLAYER, weaponRange: 700 },
+        enemies: [enemy(800, 270, 'scout')],
+        minerals: [mineral(300, 270)],
+        reverseEnabled: true,
+      }),
+    );
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(true);
+  });
+
+  it('does not back into a mineral in front of the ship or off the retreat strip', () => {
+    const inFront = runEngage(FIRING_SCREEN({ minerals: [mineral(540, 270)] }));
+    expect(inFront.reverse).toBe(false);
+    const offStrip = runEngage(
+      FIRING_SCREEN({
+        minerals: [
+          mineral(
+            300,
+            270 + T.reverseIntoMineralsCorridorWidth + 1,
+          ),
+        ],
+      }),
+    );
+    expect(offStrip.reverse).toBe(false);
+  });
+
+  it('does not back when the retreat would take the enemy out of weapon reach', () => {
+    // 120 px from the enemy with 260 px reach leaves 80 px of slack after the
+    // 60 px margin, less than the 180 px to the mineral behind.
+    const intent = runEngage(
+      FIRING_SCREEN({ player: { ...PLAYER, weaponRange: 260 } }),
+    );
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(false);
+  });
+
+  it('does not back while a genuine threat is present', () => {
+    const intent = runEngage(
+      FIRING_SCREEN({ enemyBullets: [bullet(480, 150, 0, 100)] }),
+    );
+    // The enemy is beyond the 90 px kiting band, so the threat only cancels
+    // the mineral retreat; the ship keeps its calm hold.
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(false);
+  });
+
+  it('does not back when the reverse thruster is disabled', () => {
+    const intent = runEngage(FIRING_SCREEN({ reverseEnabled: false }));
+    expect(intent.reverse).toBe(false);
+  });
+
+  it('never backs into minerals on the hard-primary boss goal (AC3)', () => {
+    const intent = runEngage(
+      makeSnapshot({
+        player: { ...PLAYER, weaponRange: 400 },
+        boss: boss(600, 270),
+        minerals: [mineral(300, 270)],
+        reverseEnabled: true,
+      }),
+      COMPETENT_GOAL_IDS.engageBoss,
+    );
+    expect(intent.reverse).toBe(false);
+  });
+
+  it('honours reverseIntoMineralsRange = 0 as the kill switch', () => {
+    const off = resolveCompetentTunables({ reverseIntoMineralsRange: 0 });
+    const intent = runEngage(FIRING_SCREEN(), COMPETENT_GOAL_IDS.engageEnemy, createBotMemory(), off);
+    expect(intent.reverse).toBe(false);
+    expect(intent.thrust).toBe(false);
+  });
+
+  it('backs into a mineral behind across a torus seam, judged by the wrapped route', () => {
+    // Seam geometry: player at (940,270), enemy at (60,270) (80 px east across
+    // the seam), mineral behind at (850,270) (90 px west).
+    const seam = runEngage(
+      makeSnapshot({
+        player: { x: 940, y: 270, vx: 0, vy: 0, weaponRange: 400 },
+        enemies: [enemy(60, 270, 'scout')],
+        minerals: [mineral(850, 270)],
+        reverseEnabled: true,
+      }),
+    );
+    expect(seam.reverse).toBe(true);
+    expect(seam.dirX).toBeCloseTo(1, 3);
+    expect(seam.dirY).toBeCloseTo(0, 3);
   });
 });

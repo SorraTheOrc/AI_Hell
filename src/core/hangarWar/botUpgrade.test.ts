@@ -9,8 +9,12 @@
  * module, never a copy of the rule.
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
+import { definesFunction } from '../../test/duplicateBodyGuard';
 import { POWER_UP_SLOT_CAP } from '../constants';
 import {
   MAX_PERMANENT_LEVEL,
@@ -33,6 +37,11 @@ import {
   fitBotUpgrade,
 } from './botUpgrade';
 import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
+import {
+  evaluateUpgrade,
+  type UpgradeEligibility,
+  type UpgradeWallet,
+} from './upgradeShared';
 import { createInMemoryHangarWarStorage } from './storage';
 import { loadHangarWarPayload, saveHangarWarPayload } from './hangarWarStore';
 import { DEFAULT_FRONTIER_TUNING, runFrontierTick } from './hexDefence';
@@ -571,5 +580,222 @@ describe('bot upgrades persist and are destroyed with the bot', () => {
     const fallen = next.ring.hexes.find((hex) => hex.id === 'hex-1')!;
     expect(fallen.held).toBe(false);
     expect(fallen.defender).toBeNull();
+  });
+});
+
+// ── Bot upgrade path routed through the shared module (F4, AH-0MXNVN3LF006CEKI) ──
+//
+// The shared parameterised rule (`upgradeShared.ts`) is the one decision flow
+// for both stacks. These specs pin that the bot path delegates to it instead
+// of carrying its own copy of the fit/pricing/purchase-application logic:
+// `fitBotUpgrade` returns the shared verdict projected with the bot's
+// parameters (per-level Q9 = B table, bot slot/ownership rules), and
+// `buyBotUpgrade` spends and raises levels through the shared application.
+
+describe('bot upgrade rule — routed through the shared upgrade module (AH-0MXNVN3LF006CEKI)', () => {
+  /** The bot's shared-parameter projection of a fit verdict. */
+  function sharedVerdictFor(
+    eligibility: UpgradeEligibility,
+    wallet: UpgradeWallet,
+    acquisitionPrice?: { minerals: number; cores: number },
+  ) {
+    return evaluateUpgrade({
+      eligibility,
+      priceSource: { kind: 'per-level-table', table: BOT_WEAPON_UPGRADE_PRICES },
+      acquisitionPrice,
+      maxLevel: MAX_PERMANENT_LEVEL,
+      wallet,
+    });
+  }
+
+  it('delegates to the shared module and keeps no local fit, pricing or application copy', () => {
+    const home = path.join(
+      process.cwd(),
+      'src/core/hangarWar/botUpgrade.ts',
+    );
+    const source = fs.readFileSync(home, 'utf8');
+    expect(source).toMatch(/from '\.\/upgradeShared'/);
+    expect(source).toMatch(/\bevaluateUpgrade\b/);
+    expect(source).toMatch(/\bapplyUpgrade\b/);
+    // The fit, price-derivation and shortfall bodies live once in the shared
+    // module: no local copies of the pricing/shortfall helpers remain.
+    expect(definesFunction(source, 'shortfallFor')).toBe(false);
+    expect(definesFunction(source, 'upgradePriceFor')).toBe(false);
+    expect(definesFunction(source, 'allow')).toBe(false);
+  });
+
+  it('matches the shared evaluateUpgrade verdict with the bot parameters across every case', () => {
+    const rich: UpgradeWallet = { bankedMinerals: 10_000, bankedCores: 100 };
+    const poor: UpgradeWallet = { bankedMinerals: 10, bankedCores: 0 };
+    const carried = plainDefender({
+      upgradeSnapshot: snapshotWithWeapons([{ id: 'wave_laser', level: 1 }]),
+    });
+    const capped = plainDefender({
+      upgradeSnapshot: snapshotWithWeapons([
+        { id: 'wave_laser', level: MAX_PERMANENT_LEVEL },
+      ]),
+    });
+    const fullSlots = plainDefender({
+      upgradeSnapshot: snapshotWithWeapons(
+        Array.from({ length: POWER_UP_SLOT_CAP }, (_, index) => ({
+          id: (index === 0 ? 'spread' : `kind-${index}`) as WeaponId,
+          level: 1,
+        })),
+      ),
+    });
+    const trained = plainDefender({
+      skills: [
+        { id: 'maw-warded', name: 'Maw-warded', bossType: 'maw-of-ashes', bonus: 5 },
+      ],
+    });
+
+    const cases: Array<{
+      name: string;
+      defender: HexDefender | null;
+      entryId: string;
+      wallet: UpgradeWallet;
+      ringIndex: number;
+      eligibility: UpgradeEligibility;
+      acquisitionPrice?: { minerals: number; cores: number };
+    }> = [
+      {
+        name: 'new weapon kind acquires at the catalogue price',
+        defender: plainDefender(),
+        entryId: 'wave_laser',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'acquire', nextLevel: BASE_BOT_WEAPON_LEVEL },
+        acquisitionPrice: entry('wave_laser').price,
+      },
+      {
+        name: 'carried weapon upgrades at the Q9 = B per-level price',
+        defender: carried,
+        entryId: 'wave_laser',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'upgrade', currentLevel: 1 },
+      },
+      {
+        name: 'unaffordable carried-weapon upgrade reports the exact shortfall',
+        defender: carried,
+        entryId: 'wave_laser',
+        wallet: poor,
+        ringIndex: 1,
+        eligibility: { kind: 'upgrade', currentLevel: 1 },
+      },
+      {
+        name: 'hull re-hulls at its flat catalogue price',
+        defender: plainDefender(),
+        entryId: 'hull-2',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'acquire', nextLevel: null },
+        acquisitionPrice: entry('hull-2').price,
+      },
+      {
+        name: 'defence-skill modifier trains at its flat catalogue price',
+        defender: plainDefender(),
+        entryId: 'anti_maw_plating',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'acquire', nextLevel: null },
+        acquisitionPrice: entry('anti_maw_plating').price,
+      },
+      {
+        name: 'no defender refuses as not-sendable',
+        defender: null,
+        entryId: 'wave_laser',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'refuse', reason: 'not-sendable' },
+      },
+      {
+        name: 'ring-gated entry refuses as gated',
+        defender: plainDefender(),
+        entryId: 'hull-3',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'refuse', reason: 'gated' },
+      },
+      {
+        name: 'already-flown hull refuses as already-equipped',
+        defender: plainDefender({ hullId: 'hull-2' }),
+        entryId: 'hull-2',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'refuse', reason: 'already-equipped' },
+      },
+      {
+        name: 'already-carried skill refuses as already-equipped',
+        defender: trained,
+        entryId: 'anti_maw_plating',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'refuse', reason: 'already-equipped' },
+      },
+      {
+        name: 'full slot pool refuses a new kind as slot-full',
+        defender: fullSlots,
+        entryId: 'cluster',
+        wallet: rich,
+        ringIndex: 1,
+        eligibility: { kind: 'refuse', reason: 'slot-full' },
+      },
+      {
+        name: 'carried weapon at the ceiling refuses as capped, before affordability',
+        defender: capped,
+        entryId: 'wave_laser',
+        wallet: poor,
+        ringIndex: 1,
+        eligibility: { kind: 'upgrade', currentLevel: MAX_PERMANENT_LEVEL },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const verdict = fitBotUpgrade(
+        testCase.defender,
+        entry(testCase.entryId),
+        testCase.wallet,
+        testCase.ringIndex,
+      );
+      const expected = sharedVerdictFor(
+        testCase.eligibility,
+        testCase.wallet,
+        testCase.acquisitionPrice,
+      );
+      expect(
+        {
+          reason: verdict.reason,
+          price: verdict.price,
+          shortfall: verdict.shortfall,
+          currentLevel: verdict.currentLevel,
+          nextLevel: verdict.nextLevel,
+          actionable: verdict.actionable,
+        },
+        testCase.name,
+      ).toEqual({
+        reason: expected.reason,
+        price: expected.price,
+        shortfall: expected.shortfall,
+        currentLevel: expected.currentLevel,
+        nextLevel: expected.nextLevel,
+        actionable: expected.ok,
+      });
+    }
+  });
+
+  it('spends and raises levels through the shared application for a weapon purchase', () => {
+    const payload = payloadWith(plainDefender());
+    const result = buyBotUpgrade(payload, 'hex-held', 'wave_laser');
+    const defender = result.payload.ring.hexes[0].defender!;
+
+    // The wallet after the purchase equals the input wallet minus exactly the
+    // shared-derived price, and the snapshot row is the verdict's next level.
+    expect(result.payload.hangar.bankedMinerals).toBe(
+      payload.hangar.bankedMinerals - entry('wave_laser').price.minerals,
+    );
+    expect(defender.upgradeSnapshot).toEqual(
+      snapshotWithWeapons([{ id: 'wave_laser', level: BASE_BOT_WEAPON_LEVEL }]),
+    );
   });
 });

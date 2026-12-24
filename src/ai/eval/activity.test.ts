@@ -411,8 +411,8 @@ describe('activity baseline (AH-0MX8U1SF10071ZEF)', () => {
       expect(doc).toContain(text);
     }
     // The pooled shares are quoted verbatim from the fixture.
-    expect(doc).toContain('48.00');
-    expect(doc).toContain('47.41');
+    expect(doc).toContain('48.22');
+    expect(doc).toContain('47.19');
     expect(doc).toContain('4.59');
   });
 });

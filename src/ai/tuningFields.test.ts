@@ -146,6 +146,42 @@ describe('aim solve live physics fields (AH-0MWR04ZDU0005O8J AC2)', () => {
   });
 });
 
+describe('turn-press cadence knobs (AH-0MXLSTZFM0086W20 AC5)', () => {
+  it('exposes turnPressMaxMs and turnCooldownMs in the human group', () => {
+    const values = defaultBotTuningValues();
+    const max = numericField('turnPressMaxMs');
+    const cooldown = numericField('turnCooldownMs');
+    expect(max.group).toBe('human');
+    expect(cooldown.group).toBe('human');
+    expect(readTuningNumber(values, max)).toBe(
+      BOT_HUMAN_INPUT_TUNABLES.turnPressMaxMs,
+    );
+    expect(readTuningNumber(values, cooldown)).toBe(
+      BOT_HUMAN_INPUT_TUNABLES.turnCooldownMs,
+    );
+  });
+
+  it('keeps the knobs able to turn the band and the gap off', () => {
+    const max = numericField('turnPressMaxMs');
+    const cooldown = numericField('turnCooldownMs');
+    // 0 is the documented "flat minimum" / "no gap" legacy setting, and the
+    // upper bound must reach a human-plausible value.
+    expect(max.min).toBe(0);
+    expect(max.max).toBeGreaterThanOrEqual(180);
+    expect(cooldown.min).toBe(0);
+    expect(cooldown.max).toBeGreaterThanOrEqual(200);
+  });
+
+  it('round-trips both knobs into the governor overrides', () => {
+    const values = defaultBotTuningValues();
+    values.human['turnPressMaxMs'] = 240;
+    values.human['turnCooldownMs'] = 140;
+    const human = toHumanOverrides(values);
+    expect(human.turnPressMaxMs).toBe(240);
+    expect(human.turnCooldownMs).toBe(140);
+  });
+});
+
 describe('bot rotation skills knobs (AH-0MV1DUSM2005HL98 AC4)', () => {
   it('exposes the skill and aim-lead controls with shipped defaults', () => {
     const values = defaultBotTuningValues();

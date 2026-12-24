@@ -20,9 +20,10 @@ import {
   MINERAL_DEPOSIT_VALUE,
   MINERAL_DEPTH,
   MINERAL_SALVAGE_COLOR,
+  MINERAL_SALVAGE_VALUE,
   MINERAL_SIZE,
 } from '../../core/constants';
-import { Mineral, MineralConfig } from '../Mineral';
+import { Mineral, MineralConfig, scatterMineralDrops } from '../Mineral';
 
 class HarnessScene extends Phaser.Scene {
   constructor() {
@@ -205,6 +206,39 @@ describe('Mineral entity lifecycle', () => {
     expect(deposit.value).toBe(MINERAL_DEPOSIT_VALUE);
     expect(deposit.color).toBe(MINERAL_DEPOSIT_COLOR);
     expect(fillColours(deposit)).toEqual([MINERAL_DEPOSIT_COLOR]);
+  });
+
+  it('scatterMineralDrops applies an optional value override (AH-0MXC4TYA00085A56)', async () => {
+    booted = await bootScene([HarnessScene]);
+
+    const drops = scatterMineralDrops(
+      booted.scene,
+      300,
+      200,
+      4,
+      () => 0.5,
+      MINERAL_SALVAGE_COLOR,
+      MINERAL_SALVAGE_VALUE,
+    );
+
+    expect(drops).toHaveLength(4);
+    // The override pays out on every spawned dot.
+    expect(drops.every((d) => d.value === MINERAL_SALVAGE_VALUE)).toBe(true);
+    // The value override changes no positions: the seeded layout is identical
+    // to an unvalued scatter over the same stream (no extra RNG draws).
+    const plain = scatterMineralDrops(booted.scene, 300, 200, 4, () => 0.5);
+    expect(drops.map((d) => [d.x, d.y])).toEqual(
+      plain.map((d) => [d.x, d.y]),
+    );
+  });
+
+  it('scatterMineralDrops keeps the mineralCollectAmount default without a value (ordinary dots unchanged)', async () => {
+    booted = await bootScene([HarnessScene]);
+
+    const drops = scatterMineralDrops(booted.scene, 300, 200, 3, () => 0.5);
+
+    expect(drops.every((d) => d.value === 1)).toBe(true);
+    expect(drops.every((d) => d.color === MINERAL_COLOR)).toBe(true);
   });
 
   it('persists until collected (no drift or despawn)', async () => {

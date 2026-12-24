@@ -74,7 +74,7 @@
  * fleet has selected and the permanent modifiers whose effect the deployment
  * path models. The harness measures each ring's deployments with the loadout a
  * player *owns at that point*, resolved from the shipped data
- * ({@link HANGAR_CATALOGUE}, `resolveHexGrant`, {@link hexRingDefinitionsFor})
+ * ({@link HANGAR_CATALOGUE}, `resolveHexGrant`, {@link ringDefinitionsFor})
  * rather than a hardcoded item list:
  *
  * - **Entering ring 1** — the harness models the documented **bare** start:
@@ -102,7 +102,7 @@
  *   every owned `extra-lives` modifier is applied, capped at `MAX_LIVES`. A
  *   hypothetical grant the catalogue does not itemise (a future `hull-9`) is
  *   owned but contributes no run stats — the capture cycle's defence-in-depth
- *   fallback. Every **authored** grant resolves to a catalogue entry (guard (e)
+ *   fallback. Every **generated** grant resolves to a catalogue entry (guard (e)
  *   in `hangarCatalogue`), so the five weapon grants (`rapid`, `arc`,
  *   `broadside`, `dual`, `nova`) are equipped and deployable like any other
  *   owned weapon.
@@ -185,10 +185,10 @@
  * mini-boss was wiped (the arena's `won` in full-campaign mode), so exactly one
  * core is banked per capture. Both runners play the game's own truncated wave
  * set and share the income fields.
- * The campaign segment is measured from each ring's **authored base
+ * The campaign segment is measured from each ring's **generated base
  * aggressions** plus the ring's own capture-progress ramp
  * ({@link deploymentAggressionFor}): the first deployment into a fresh ring
- * faces the authored aggression, and every hex captured in the ring raises the
+ * faces the base aggression, and every hex captured in the ring raises the
  * next deployment, by up to {@link HEX_AGGRESSION_RAMP_PER_RING} across the
  * whole ring — the same rule the game's deployment builder applies
  * (AH-0MWFDQ9EY004NO4X). The frontier's
@@ -205,9 +205,12 @@ import {
   deploymentAggressionFor,
   hexDifficultyProfile,
 } from '../../core/hangarWar/hexDifficulty';
-import { generateRing, type HexRingDefinition } from '../../core/hangarWar/hexRing';
+import {
+  ringDefinitionsFor,
+  ringSize,
+  type HexRingDefinition,
+} from '../../core/hangarWar/hexRing';
 import { resolveHexGrant } from '../../core/hangarWar/captureCycle';
-import { hexRingDefinitionsFor } from '../../data/hexRingDefinitions';
 import {
   CORE_MINERAL_EQUIVALENT,
   findHangarEntry,
@@ -281,6 +284,14 @@ export interface RingTimingTarget {
 }
 
 /**
+ * The content seed the harness resolves ring definitions from
+ * (AH-0MWLE74ZV002QDS5). Seed `1` matches the harness's default execution
+ * seed and the pinned generation golden fixture, so the measured rings are
+ * documented generated content rather than a hand-authored ring table.
+ */
+export const RING_TIMING_CONTENT_SEED = 17;
+
+/**
  * The design's **per-hex deployment budget** — the unit a player actually
  * experiences (AH-0MWHU5AV800969NA): one hex deployment is one level played as
  * the shipped five-wave sortie, authored as a 5–15-minute commitment. Each
@@ -295,7 +306,7 @@ export const HEX_TIMING_TARGET: Readonly<RingTimingTarget> = Object.freeze({
 });
 
 /**
- * The authored hex count of `ringIndex` (see {@link ringTimingHexes}); it
+ * The generated hex count of `ringIndex` (see {@link ringTimingHexes}); it
  * drives the derived ring windows — 6 and 12 for rings 1 and 2. If a ring's
  * hex count ever changes, the derived windows follow automatically; they are
  * never pinned as literals.
@@ -307,7 +318,7 @@ export function ringTimingHexCount(ringIndex: number): number {
 /**
  * The derived play-time window for `ringIndex`: the authored per-hex budget
  * multiplied by the ring's hex count (6 × [5, 15] = [30, 90] for ring 1,
- * 12 × [5, 15] = [60, 180] for ring 2). An unauthored ring (no hexes) derives
+ * 12 × [5, 15] = [60, 180] for ring 2). A ring with no hexes derives
  * a zero-width window, so it is never verified against a fabricated budget.
  */
 export function deriveRingTimingTarget(
@@ -328,7 +339,7 @@ export function deriveRingTimingTarget(
 /**
  * The design's derived ring budgets (`docs/OUTER_LOOP_CANDIDATES.md`
  * § Session shape): each ring's window is the authored per-hex budget
- * ({@link HEX_TIMING_TARGET}) multiplied by the ring's authored hex count
+ * ({@link HEX_TIMING_TARGET}) multiplied by the ring's generated hex count
  * ({@link ringTimingHexCount}) — ring 1's six hexes derive 30–90 minutes and
  * ring 2's twelve derive 60–180 minutes, so a ring stays an evening's play
  * and the per-hex target is authored once.
@@ -409,7 +420,7 @@ export interface RingDeploymentLoadout {
 export interface RingDeploymentRequest {
   /** Run seed (drives the arena scenario and the bot's input cadence). */
   readonly seed: number;
-  /** The target hex's authored id. */
+  /** The target hex's generated id. */
   readonly hexId: string;
   /** The hex's aggression at deployment time. */
   readonly aggression: number;
@@ -471,7 +482,7 @@ export interface RingTimingOptions {
   /**
    * Aggression the ring's deployments gain **across the whole ring's captures**
    * (default {@link HEX_AGGRESSION_RAMP_PER_RING}). The ring's progress ramp:
-   * a fresh ring measures its authored aggression, and every capture raises
+   * a fresh ring measures its base aggression, and every capture raises
    * the later deployments proportionally (`ramp × held / hexes`) — the same
    * rule the game's deployment builder applies
    * ({@link deploymentAggressionFor}), so the measurement tracks play.
@@ -481,7 +492,7 @@ export interface RingTimingOptions {
   readonly policy?: PolicyFactory;
   /** Resolved balance config (default the shared config store). */
   readonly balance?: ArenaBalanceConfig;
-  /** Hex definitions to measure (default the authored ring for `ringIndex`). */
+  /** Hex definitions to measure (default the generated ring for `ringIndex`). */
   readonly hexes?: readonly HexRingDefinition[];
   /** Injectable deployment runner (default {@link createArenaDeploymentRunner}). */
   readonly runDeployment?: RingDeploymentRunner;
@@ -489,7 +500,7 @@ export interface RingTimingOptions {
    * The fleet ownership the line starts the ring with (default
    * {@link ringEntryOwnership}: the starter kit plus every previous ring's
    * grants). An explicit model input, so a caller can measure a different
-   * earned state without editing the authored data.
+   * earned state without editing ring data.
    */
   readonly ownership?: RingLoadoutOwnership;
   /** The unlock tree to resolve grants/run stats against (default shipped). */
@@ -498,16 +509,16 @@ export interface RingTimingOptions {
 
 /** One deployment as the line played it. */
 export interface RingTimingDeployment {
-  /** The target hex's authored id. */
+  /** The target hex's generated id. */
   readonly hexId: string;
   /**
    * Hexes already held in this ring when the line deployed (the ramp's input:
    * `0` on a fresh ring, one more per captured hex).
    */
   readonly heldInRing: number;
-  /** The hex's authored aggression. */
+  /** The hex's base aggression. */
   readonly baseAggression: number;
-  /** The aggression the deployment faced (authored base + the ring's ramp). */
+  /** The aggression the deployment faced (base aggression + the ring's ramp). */
   readonly aggression: number;
   /** The campaign level the aggression selected. */
   readonly level: number;
@@ -600,7 +611,7 @@ export interface RingTimingStats {
 export interface RingTimingBudgetVerdict {
   /** False when the line does not secure the ring (a rush segment). */
   readonly applicable: boolean;
-  /** The ring's design window, or `null` for an unauthored ring. */
+  /** The ring's design window, or `null` for a ring with no hexes. */
   readonly target: RingTimingTarget | null;
   /** The stated tolerance, percent of the window's width. */
   readonly tolerancePercent: number;
@@ -708,15 +719,19 @@ function stats(values: readonly number[]): RingTimingStats {
 }
 
 /**
- * The authored hexes of `ringIndex` in the generator's clockwise geometry
- * order, or `[]` for a ring the MVP has not authored.
+ * The generated hexes of `ringIndex` in the generator's clockwise geometry
+ * order, or `[]` for an invalid ring index.
+ *
+ * Definitions come from the seed-aware seam ({@link ringDefinitionsFor}) — the
+ * same pure `(seed, ringIndex)` source every runtime consumer reads — so the
+ * harness measures the ring a war with this seed actually plays.
  */
 export function ringTimingHexes(
   ringIndex: number,
+  seed: number = RING_TIMING_CONTENT_SEED,
 ): readonly HexRingDefinition[] {
-  const definitions = hexRingDefinitionsFor(ringIndex);
-  if (definitions.length === 0) return [];
-  return generateRing(ringIndex, definitions).hexes;
+  if (ringSize(ringIndex) === 0) return [];
+  return ringDefinitionsFor(seed, ringIndex);
 }
 
 /**
@@ -772,7 +787,7 @@ function withOwnedId(list: readonly string[], id: string): string[] {
  * AH-0MVZJ6V1J001DA9D, AH-0MXBCFE36007SV9C). This is the harness's documented
  * bare baseline and it matches the shipped fresh war, so the measured pace
  * stays comparable. Ring 2 starts with ring 1's six grants. A ring the MVP has
- * not authored contributes nothing.
+ * not defined contributes nothing.
  *
  * @param ringIndex — the ring the line is about to play.
  * @param catalogue — the unlock tree to resolve grants against (default shipped).
@@ -810,7 +825,7 @@ export function ringEntryOwnership(
  * capture.
  *
  * @param ownership — the ownership the line has earned so far (read only).
- * @param grantId — the captured hex's authored `grants` value.
+ * @param grantId — the captured hex's generated `grants` value.
  * @param catalogue — the unlock tree to resolve the grant against.
  * @returns the grown ownership.
  */
@@ -1159,7 +1174,7 @@ export function createOneLevelArenaDeploymentRunner(options?: {
  * tolerance ({@link RING_TIMING_TOLERANCE_PERCENT}).
  *
  * The verdict is `not-applicable` when the line does not secure the ring (the
- * rush segment) or the ring has no authored target; otherwise `in-window`,
+ * rush segment) or the ring has no design target; otherwise `in-window`,
  * `within-tolerance` (inside the window widened by the stated tolerance), or
  * `missed`.
  *
@@ -1219,7 +1234,7 @@ export function evaluateRingTimingBudget(
  * Measures one ring for one playstyle line.
  *
  * For every hex the line plays, the deployment's aggression is the hex's
- * authored base aggression plus the ring's capture-progress ramp
+ * base aggression plus the ring's capture-progress ramp
  * ({@link HEX_AGGRESSION_RAMP_PER_RING} scaled by the fraction of the ring
  * already held — the game's own rule, {@link deploymentAggressionFor};
  * {@link RingTimingOptions.aggressionRampPerRing} overrides it). The aggression resolves through the shipped
@@ -1286,7 +1301,7 @@ export function simulateRingTiming(
       // the value recorded on the deployment (read before this sortie can add
       // to it).
       const heldInRing = captured;
-      // The ring's progress ramp (AH-0MWFDQ9EY004NO4X): the authored base plus
+      // The ring's progress ramp (AH-0MWFDQ9EY004NO4X): the base aggression plus
       // one point per hex already captured in this ring — never the sortie
       // index, so a lost deployment does not raise the ring's difficulty
       // without the strength a capture earns. The rule is the game's own
@@ -1660,8 +1675,8 @@ export interface OneLevelIncomeLine {
  * One recorded **divergence probe**: a single sortie per ring, measured by the
  * shipped bot when the artifact was generated.
  *
- * The guard re-measures the same request (re-derived from the authored ring
- * data, so a ring-data change is caught too) and compares the result. It is
+ * The guard re-measures the same request (re-derived from the generated ring
+ * definitions, so a ring-content change is caught too) and compares the result. It is
  * deliberately **one sortie per ring** — the guard exists to catch a stale
  * artifact left behind by a changed arena/bot/mineral model without making the
  * suite slow (AH-0MWT5CTCO009MJ24). The aggregate figures are pinned
@@ -1674,9 +1689,9 @@ export interface IncomeDivergenceProbe {
   readonly strategy: RingTimingStrategy;
   /** The committed evidence seed the probe runs on. */
   readonly seed: number;
-  /** The probed hex's authored id. */
+  /** The probed hex's generated id. */
   readonly hexId: string;
-  /** The aggression the deployment faced (the ring opener: the authored base). */
+  /** The aggression the deployment faced (the ring opener: its base aggression). */
   readonly aggression: number;
   /** The campaign level that aggression selected. */
   readonly level: number;
@@ -1720,8 +1735,8 @@ export const INCOME_DIVERGENCE_PROBE_RINGS: readonly number[] = Object.freeze([
 /**
  * The ring-opener sortie a divergence probe re-measures: the **first**
  * deployment of the ring's grind plan (weakest aggression first, so the ring's
- * entry loadout and zero held hexes). Re-derived from the authored data every
- * time — never persisted as a request — so a ring-data change moves the probe
+ * entry loadout and zero held hexes). Re-derived from the ring definitions
+ * every time — never persisted as a request — so a ring-data change moves the probe
  * too.
  *
  * @param ringIndex — the probed ring.
@@ -1741,7 +1756,7 @@ export function incomeDivergenceProbeRequest(
   const [opener] = planRingDeployments(hexes, 'grind').played;
   if (opener === undefined) {
     throw new Error(
-      `ring ${ringIndex} has no authored hexes, so it has no divergence probe`,
+      `ring ${ringIndex} has no hexes, so it has no divergence probe`,
     );
   }
   const aggression = deploymentAggressionFor(

@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import type { HexRingDefinition } from './hexRing';
 import { resolveBossMatchup } from './weaponMatchup';
 
@@ -31,13 +31,13 @@ function authored(
   return { strengths, weaknesses };
 }
 
-/** The shipped hex whose authored weaknesses list spells the laser `waveLaser`. */
+/** The generated hex whose weaknesses list names the laser `wave_laser`. */
 function aliasHex(): HexRingDefinition {
-  const hex = HEX_RING_DEFINITIONS.find((candidate) =>
-    candidate.weaknesses.includes('waveLaser'),
+  const hex = GENERATED_RING_DEFINITIONS.find((candidate) =>
+    candidate.weaknesses.includes('wave_laser'),
   );
   if (hex === undefined) {
-    throw new Error('expected an authored hex weak to `waveLaser`');
+    throw new Error('expected a generated hex weak to `wave_laser`');
   }
   return hex;
 }

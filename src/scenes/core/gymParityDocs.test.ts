@@ -220,7 +220,7 @@ describe('docs/GYM_PARITY.md records every gym scene (AH-0MVRMHUOG005P38A)', () 
   const matrix = fs.readFileSync(GYM_PARITY_MATRIX, 'utf8');
   const sceneKeys = gymSceneKeys(GYM_SCENE_DIR);
 
-  it('audits the 21 production gym scenes (AC1)', () => {
+  it('audits the 24 production gym scenes (AC1)', () => {
     expect(sceneKeys).toEqual([
       'GymAsteroidStress',
       'GymBoss',
@@ -231,6 +231,7 @@ describe('docs/GYM_PARITY.md records every gym scene (AH-0MVRMHUOG005P38A)', () 
       'GymHangar',
       'GymHexWar',
       'GymLevel',
+      'GymLooper',
       'GymMinerals',
       'GymMiniBoss',
       'GymPerformance',
@@ -240,6 +241,8 @@ describe('docs/GYM_PARITY.md records every gym scene (AH-0MVRMHUOG005P38A)', () 
       'GymPowerUpsUtility',
       'GymRechargeTuning',
       'GymRhythm',
+      'GymSineWaver',
+      'GymSwooper',
       'GymWeaponLeveling',
       'GymWeaponTuning',
       'GymWeapons',
@@ -398,7 +401,7 @@ describe('docs/GYM_PARITY.md carries current Hangar War rows (AH-0MVUXCC5J0028OG
     expect(cells[3]).toContain('runFrontierTick');
     expect(cells[3]).toContain('buildDefenceReport');
     // The report is rolled into the map: arrows plus the attack numbers as the
-    // `SELECTED HEX` section's attack row, no standalone report screen
+    // `HIGHLIGHT HEX` section's attack row, no standalone report screen
     // (AH-0MWEXJ21W003M7RR; sectioned map AH-0MWL4QCVD007WOAM).
     expect(cells[3]).toContain('attack arrow');
     // The row names the two arrow kinds, each arrow's own hover tooltip and
@@ -410,7 +413,13 @@ describe('docs/GYM_PARITY.md carries current Hangar War rows (AH-0MVUXCC5J0028OG
     // The row records the shipped telegraph that makes the green incoming
     // arrows reachable in real play (AH-0MXCHSUB60010V8J).
     expect(cells[3]).toMatch(/telegraph/i);
-    expect(cells[3]).toMatch(/attack row of the same `SELECTED HEX` section/i);
+    expect(cells[3]).toMatch(/attack row of the same `HIGHLIGHT HEX` section/i);
+    // The row records the shared hover preview of the section — the hovered
+    // hex, reverting to the focused/default hex without moving focus
+    // (AH-0MXB2UT43003DP7D).
+    expect(cells[3]).toMatch(/hovering a displayed tile previews/i);
+    expect(cells[3]).toMatch(/reverting to the focused\/default hex/i);
+    expect(cells[3]).toMatch(/moving no focus/i);
     expect(cells[3]).not.toContain('renderDefenceReport');
     expect(cells[7]).toContain('HexMapScene');
     expect(cells[7]).not.toContain('DefenceReportScene');
@@ -734,6 +743,58 @@ describe('docs/GYM_PARITY.md is free of merge-conflict markers (AH-0MWFKE1IX0097
   });
 });
 
+// ── Weapon-aware engagement standoff (AH-0MXLUFUAU0085UMF) ────────
+//
+// The weapon-aware engage standoff (AH-0MXLUFS5T001G8DJ) is shared competent
+// core: the bot gyms fly the same `engage` rule and only edit its toggle, so
+// the matrix must record it as shared code (a section plus the GymBotTuning
+// row), not as a per-gym divergence.
+
+describe('docs/GYM_PARITY.md records the shared weapon-aware engagement standoff (AH-0MXLUFUAU0085UMF)', () => {
+  const matrix = fs.readFileSync(GYM_PARITY_MATRIX, 'utf8');
+  const SECTION = '## Shared weapon-aware engagement standoff (AH-0MXLUFS5T001G8DJ)';
+  const sectionBody = (heading: string): string => {
+    const start = matrix.indexOf(heading);
+    if (start === -1) return '';
+    const rest = matrix.slice(start + heading.length);
+    const next = rest.search(/\n## /);
+    return next === -1 ? rest : rest.slice(0, next);
+  };
+
+  it('has a non-empty shared-standoff section (AC1)', () => {
+    expect(matrix).toContain(SECTION);
+    expect(sectionBody(SECTION).replace(/\s+/g, ' ').trim().length).toBeGreaterThan(0);
+  });
+
+  it('names the shared seam, the snapshot field and the no-divergence position (AC1)', () => {
+    const section = sectionBody(SECTION).replace(/\s+/g, ' ');
+    expect(section).toContain('weaponAwareStandoff');
+    expect(section).toContain('src/ai/framework/competent/behaviours.ts');
+    expect(section).toContain('weaponReaches');
+    expect(section).toContain('weaponAwareEngagementEnabled');
+    expect(section).toContain('GymBotTuning');
+    expect(section).toMatch(/no row above records a divergence|not a divergence/i);
+  });
+
+  it('records the toggle on the GymBotTuning row (AC2)', () => {
+    const cells =
+      matrixRows(matrix).find((row) => row[1].trim() === '`GymBotTuning`') ?? [];
+    expect(cells.length).toBeGreaterThan(7);
+    expect(cells[7]).toContain('weaponAwareEngagementEnabled');
+    expect(cells[7]).toContain('AH-0MXLUFS5T001G8DJ');
+  });
+
+  it('notes the player-flown weapon gyms are unaffected (AC2)', () => {
+    // GymWeaponTuning flies no bot, so the standoff rule never runs there;
+    // the matrix must say so rather than leave the row silent.
+    const cells =
+      matrixRows(matrix).find((row) => row[1].trim() === '`GymWeaponTuning`') ?? [];
+    expect(cells.length).toBeGreaterThan(7);
+    expect(cells[7]).toContain('AH-0MXLUFS5T001G8DJ');
+    expect(cells[7]).toMatch(/no competent-bot|flies no bot|player-flown/i);
+  });
+});
+
 // ── Elite (anomaly) parity row (AH-0MWU6673N008FO1D) ──────────────
 //
 // The gym must exercise every elite behaviour through the same shared code the
@@ -764,5 +825,116 @@ describe('docs/GYM_PARITY.md records elite (anomaly) parity (AH-0MWU6673N008FO1D
       expect(matrix).toMatch(new RegExp(`\\| \`${behaviour}\` \\|`));
     }
     expect(matrix).toContain('GymFodderEnemies` → `elite`');
+  });
+});
+
+// ── Shared movement-path seam docs guard (AH-0MXCE29Y80029ADH) ────
+//
+// The shared movement-path vocabulary (`src/scenes/core/movementPaths.ts`) is
+// layered on the retained `driftX` base by `PlayScene`, `GymFormationScene`
+// and `GymLevel`. The parity matrix and the enemy design doc must name the
+// same module, the same six paths and the same consumers, and must not record
+// the seam as a per-scene divergence.
+
+const MOVEMENT_PATH_SECTION = '## Shared movement-path seam (AH-0MXCE29Y80029ADH)';
+const ENEMY_MOVEMENT_PATH_SECTION =
+  '### 2.9 Shared movement-path vocabulary (AH-0MXCE29Y80029ADH)';
+
+/** Body of `heading` up to the first match of `nextHeading` (or EOF). */
+function headingBody(source: string, heading: string, nextHeading: RegExp): string {
+  const start = source.indexOf(heading);
+  if (start === -1) return '';
+  const rest = source.slice(start + heading.length);
+  const next = rest.search(nextHeading);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+/** Requirements (by label) that `source` does not state. */
+function unmetPathDoc(
+  source: string,
+  requirements: ReadonlyArray<{ label: string; pattern: RegExp }>,
+): string[] {
+  const text = source.replace(/\s+/g, ' ');
+  return requirements
+    .filter((requirement) => !requirement.pattern.test(text))
+    .map((requirement) => requirement.label);
+}
+
+const MOVEMENT_PATH_DOC_REQUIREMENTS = [
+  { label: 'the shared module', pattern: /src\/scenes\/core\/movementPaths\.ts/ },
+  { label: 'the weave path', pattern: /weave/ },
+  { label: 'the swoop path', pattern: /swoop/ },
+  { label: 'the loop path', pattern: /loop/ },
+  { label: 'the strafe path', pattern: /strafe/ },
+  { label: 'the bounce path', pattern: /bounce/ },
+  { label: 'the slot-swap path', pattern: /slot-swap/ },
+  { label: 'the shared stepper', pattern: /advanceMovementPath/ },
+  { label: 'the PlayScene consumer', pattern: /PlayScene/ },
+  { label: 'the GymFormationScene consumer', pattern: /GymFormationScene/ },
+  { label: 'the GymLevel consumer', pattern: /GymLevel/ },
+] as const;
+
+const ENEMY_MOVEMENT_PATH_DOC_REQUIREMENTS = [
+  ...MOVEMENT_PATH_DOC_REQUIREMENTS,
+  { label: 'the retained driftX base', pattern: /driftX/ },
+  { label: 'seeded determinism', pattern: /seeded/ },
+] as const;
+
+describe('docs record the shared movement-path seam (AH-0MXCE29Y80029ADH)', () => {
+  const matrix = fs.readFileSync(GYM_PARITY_MATRIX, 'utf8');
+  const enemyDoc = fs.readFileSync(ENEMY_DESIGN_MD, 'utf8');
+  const matrixSection = headingBody(matrix, MOVEMENT_PATH_SECTION, /\n## /);
+  const enemySection = headingBody(
+    enemyDoc,
+    ENEMY_MOVEMENT_PATH_SECTION,
+    /\n#{2,3} /,
+  );
+
+  it('has a non-empty matrix section (AC docs)', () => {
+    expect(matrix).toContain(MOVEMENT_PATH_SECTION);
+    expect(matrixSection.replace(/\s+/g, ' ').trim().length).toBeGreaterThan(0);
+  });
+
+  it('names the module, the six paths and the three consumers in the matrix', () => {
+    expect(unmetPathDoc(matrixSection, MOVEMENT_PATH_DOC_REQUIREMENTS)).toEqual(
+      [],
+    );
+  });
+
+  it('records the seam as shared core, not a per-scene divergence', () => {
+    const section = matrixSection.replace(/\s+/g, ' ');
+    expect(section).toMatch(/not a scene divergence|shared core, not/i);
+    expect(section).toContain('movementPaths.test.ts');
+    expect(section).toContain('CombatScene.equivalence.test.ts');
+    expect(section).toContain('gymParityDocs.test.ts');
+  });
+
+  it('fails when the shared module or a consumer is dropped from the matrix (red-before)', () => {
+    const withoutModule = matrixSection.replace(
+      /src\/scenes\/core\/movementPaths\.ts/g,
+      '',
+    );
+    expect(unmetPathDoc(withoutModule, MOVEMENT_PATH_DOC_REQUIREMENTS)).toContain(
+      'the shared module',
+    );
+    const withoutGymLevel = matrixSection.replace(/GymLevel/g, 'a gym');
+    expect(
+      unmetPathDoc(withoutGymLevel, MOVEMENT_PATH_DOC_REQUIREMENTS),
+    ).toContain('the GymLevel consumer');
+  });
+
+  it('documents §2.9 of the enemy design doc with the same module, paths and consumers', () => {
+    expect(enemyDoc).toContain(ENEMY_MOVEMENT_PATH_SECTION);
+    expect(enemySection.replace(/\s+/g, ' ').trim().length).toBeGreaterThan(0);
+    expect(
+      unmetPathDoc(enemySection, ENEMY_MOVEMENT_PATH_DOC_REQUIREMENTS),
+    ).toEqual([]);
+  });
+
+  it('fails when §2.9 loses the retained-drift statement (red-before)', () => {
+    const stale = enemySection.replace(/driftX/g, 'the base');
+    expect(
+      unmetPathDoc(stale, ENEMY_MOVEMENT_PATH_DOC_REQUIREMENTS),
+    ).toContain('the retained driftX base');
   });
 });

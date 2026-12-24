@@ -7,13 +7,25 @@
  * a hex's defence* — a held hex's detail panel gains an `UPGRADE DEFENCES`
  * action that opens a hangar-style screen scoped to that hex's defending bot.
  *
- * ## One pure rule, two scenes
+ * ## One shared rule, bot parameters (parent AH-0MXNRPS0Y0062M4X)
  *
- * The fit rule, the per-level upgrade price and the purchase application live
- * here and nowhere else. The hex map and the bot-upgrade screen only *present*
- * the rows this module derives and *persist* the payload a purchase returns, so
- * the game and every gym consume the same decisions (AGENTS.md gym↔game
- * parity). Nothing here imports Phaser or touches storage.
+ * The fit rule, the per-level upgrade price, the purchase application and the
+ * rendered upgrade row (`buildUpgradeRow`) are the one shared parameterised
+ * flow in `./upgradeShared` (the same flow the hangar player path consumes).
+ * This module supplies only the bot's explicit parameters:
+ *
+ * - the separate per-level `BOT_WEAPON_UPGRADE_PRICES` table (producer Q9 = B);
+ * - the bot's slot/ownership eligibility rules (a carried weapon always wins
+ *   over a full slot pool, a held hull/skill is refused);
+ * - the `DefenderUpgradeSnapshot` adapter (`clone` / `setLevel`);
+ * - the bot's row presentation vocabulary (`fitMarker`, `reasonPhrase` and
+ *   `botPriceLabel`), passed to the shared row model as its presentation
+ *   parameter.
+ *
+ * The hex map and the bot-upgrade screen only *present* the rows this module
+ * derives and *persist* the payload a purchase returns, so the game and every
+ * gym consume the same decisions (AGENTS.md gym↔game parity). Nothing here
+ * imports Phaser or touches storage.
  *
  * ## The bot is the same ship model as a player-controlled ship
  *
@@ -52,12 +64,22 @@
  */
 
 import { POWER_UP_SLOT_CAP } from '../constants';
+import { type PowerUpId } from '../../powerups/types';
 import {
   HANGAR_CATALOGUE,
   isBotPurchaseCandidate,
   type HangarEntry,
   type HangarPrice,
 } from '../../data/hangarCatalogue';
+import {
+  applyUpgrade,
+  buildUpgradeRow,
+  evaluateUpgrade,
+  type UpgradeEligibility,
+  type UpgradeRefusalReason,
+  type UpgradeSnapshotAdapter,
+  type UpgradeVerdict,
+} from './upgradeShared';
 import {
   MAX_PERMANENT_LEVEL,
   deriveDefenderRating,
@@ -296,78 +318,50 @@ export function botLoadoutRows(defender: HexDefender): {
   };
 }
 
-/** The wallet's shortfall against `price` (zeros when covered). */
-function shortfallFor(
-  wallet: BotUpgradeWallet,
-  price: HangarPrice,
-): HangarPrice {
-  const normalised = normalisePrice(price);
+/** A detached copy of a defender's snapshot (never mutates the input). */
+function cloneDefenderSnapshot(
+  snapshot: DefenderUpgradeSnapshot,
+): DefenderUpgradeSnapshot {
   return {
-    minerals: Math.max(0, normalised.minerals - toCount(wallet.bankedMinerals)),
-    cores: Math.max(0, normalised.cores - toCount(wallet.bankedCores)),
+    weaponLevels: snapshot.weaponLevels.map((row) => ({ ...row })),
+    powerUpLevels: snapshot.powerUpLevels.map((row) => ({ ...row })),
+    consumablePools: snapshot.consumablePools.map((row) => ({ ...row })),
   };
 }
 
-/** A disabled verdict helper (never chargeable). */
-function refuse(
-  entryId: string,
-  reason: BotUpgradeRefusal,
-  currentLevel: number | null = null,
-): BotUpgradeVerdict {
-  return {
-    entryId,
-    fit: null,
-    reason,
-    price: ZERO_PRICE,
-    shortfall: ZERO_PRICE,
-    currentLevel,
-    nextLevel: null,
-    actionable: false,
-  };
-}
+/**
+ * The bot's level-snapshot-shape parameter for the shared upgrade module:
+ * `DefenderUpgradeSnapshot` rows are cloned and a purchase writes the
+ * verdict's raised level through the shared weapon/power-up vocabulary.
+ */
+const DEFENDER_SNAPSHOT_ADAPTER: UpgradeSnapshotAdapter<DefenderUpgradeSnapshot> = {
+  clone: cloneDefenderSnapshot,
+  setLevel(snapshot, kind, id, level) {
+    if (kind === 'weapon') {
+      const rows = snapshot.weaponLevels.some((row) => row.id === id)
+        ? snapshot.weaponLevels.map((row) =>
+            row.id === id ? { ...row, level } : row,
+          )
+        : [...snapshot.weaponLevels, { id: id as WeaponId, level }];
+      return { ...snapshot, weaponLevels: rows };
+    }
+    const rows = snapshot.powerUpLevels.some((row) => row.id === id)
+      ? snapshot.powerUpLevels.map((row) =>
+          row.id === id ? { ...row, level } : row,
+        )
+      : [...snapshot.powerUpLevels, { id: id as PowerUpId, level }];
+    return { ...snapshot, powerUpLevels: rows };
+  },
+};
 
-/** An actionable verdict helper, with affordability folded in last. */
-function allow(
-  entryId: string,
-  fit: BotUpgradeFit,
-  price: HangarPrice,
-  wallet: BotUpgradeWallet,
-  currentLevel: number | null,
-  nextLevel: number | null,
-): BotUpgradeVerdict {
-  const normalised = normalisePrice(price);
-  const shortfall = shortfallFor(wallet, normalised);
-  if (shortfall.minerals > 0 || shortfall.cores > 0) {
-    return {
-      entryId,
-      fit,
-      reason: 'unaffordable',
-      price: normalised,
-      shortfall,
-      currentLevel,
-      nextLevel,
-      actionable: false,
-    };
-  }
-  return {
-    entryId,
-    fit,
-    reason: null,
-    price: normalised,
-    shortfall: ZERO_PRICE,
-    currentLevel,
-    nextLevel,
-    actionable: true,
-  };
-}
-
-/** The authored per-level upgrade price for reaching `level`. */
-function upgradePriceFor(
-  level: number,
-  table: Readonly<Record<number, HangarPrice>>,
-): HangarPrice {
-  const price = table[level];
-  return price === undefined ? ZERO_PRICE : normalisePrice(price);
+/**
+ * Narrows a shared refusal reason to the bot's vocabulary. The bot eligibility
+ * and shared rule only produce the bot subset.
+ */
+function botRefusalReason(
+  reason: UpgradeRefusalReason | null,
+): BotUpgradeRefusal | null {
+  return reason as BotUpgradeRefusal | null;
 }
 
 /**
@@ -377,6 +371,13 @@ function upgradePriceFor(
  * gate, a full slot pool, a capped level and an already-present hull/skill each
  * degrade to a disabled verdict rather than throwing. Affordability is checked
  * last, so a row is told apart by its most fundamental blocker.
+ *
+ * The decision delegates to the one shared parameterised rule
+ * (`evaluateUpgrade` in `./upgradeShared`) with the bot's explicit parameters:
+ * the per-level `BOT_WEAPON_UPGRADE_PRICES` table (Q9 = B, never the hangar
+ * curve), the bot's eligibility (slot/ownership rules) and the shared
+ * permanent-level ceiling. This function supplies only the bot's eligibility
+ * parameter and projects the shared verdict onto the bot's row shape.
  *
  * @param defender — the defending bot, or `null` when the hex has none.
  * @param entry — the catalogue entry to test.
@@ -392,85 +393,101 @@ export function fitBotUpgrade(
   ringIndex: number,
   upgradePrices: Readonly<Record<number, HangarPrice>> = BOT_WEAPON_UPGRADE_PRICES,
 ): BotUpgradeVerdict {
+  let fit: BotUpgradeFit | null = null;
+  let eligibility: UpgradeEligibility;
+  let acquisitionPrice: HangarPrice | undefined;
+
   if (defender === null || defender === undefined) {
-    return refuse(entry.id, 'not-sendable');
-  }
-  if (!isBotPurchaseCandidate(entry)) {
+    eligibility = { kind: 'refuse', reason: 'not-sendable' };
+  } else if (!isBotPurchaseCandidate(entry)) {
     // A power-up is not a bot purchase candidate (the same documented gate the
     // attract bot reads); it is never offered here.
-    return refuse(entry.id, 'not-sendable');
-  }
-  if (toCount(ringIndex) < toCount(entry.minRing)) {
-    return refuse(entry.id, 'gated');
+    eligibility = { kind: 'refuse', reason: 'not-sendable' };
+  } else if (toCount(ringIndex) < toCount(entry.minRing)) {
+    eligibility = { kind: 'refuse', reason: 'gated' };
+  } else {
+    switch (entry.kind) {
+      case 'hull': {
+        if (defender.hullId === entry.id) {
+          eligibility = { kind: 'refuse', reason: 'already-equipped' };
+        } else {
+          fit = 're-hull';
+          eligibility = { kind: 'acquire', nextLevel: null };
+          acquisitionPrice = entry.price;
+        }
+        break;
+      }
+      case 'weapon': {
+        const currentLevel = botWeaponLevel(defender, entry.weaponId);
+        if (currentLevel !== null) {
+          // A carried weapon upgrades in place at the per-level table price;
+          // the shared rule applies the ceiling before affordability.
+          fit = 'upgrade-existing';
+          eligibility = { kind: 'upgrade', currentLevel };
+        } else if (botSlotUsage(defender).isFull) {
+          eligibility = { kind: 'refuse', reason: 'slot-full' };
+        } else {
+          // A new weapon kind pays the catalogue's new-kind purchase price and
+          // enters at level 1 in one permanent slot.
+          fit = 'add-to-empty-slot';
+          eligibility = { kind: 'acquire', nextLevel: BASE_BOT_WEAPON_LEVEL };
+          acquisitionPrice = entry.price;
+        }
+        break;
+      }
+      case 'modifier': {
+        // Only a modifier whose effect changes stored defender data can be
+        // sent (producer Q10 = everything, with the fit rule classifying by
+        // stored effect). `extra-lives` and a flat `defence` rating have no
+        // stored-bot field to carry them, so they are shown disabled rather
+        // than silently charged.
+        if (entry.effect.kind !== 'defence-skill') {
+          eligibility = { kind: 'refuse', reason: 'not-sendable' };
+        } else {
+          const skillId = entry.effect.skill.id;
+          const carriesSkill = (defender.skills ?? []).some(
+            (skill) => skill.id === skillId,
+          );
+          if (carriesSkill) {
+            eligibility = { kind: 'refuse', reason: 'already-equipped' };
+          } else {
+            fit = 'train';
+            eligibility = { kind: 'acquire', nextLevel: null };
+            acquisitionPrice = entry.price;
+          }
+        }
+        break;
+      }
+      case 'power-up':
+      case 'evolution':
+        // An evolution is a run fusion, not a weapon a defender can be sent
+        // (AH-0MX4WTJVP009TPT5): the bot-upgrade screen refuses it rather than
+        // charging for something the defender has no field to carry.
+        eligibility = { kind: 'refuse', reason: 'not-sendable' };
+        break;
+    }
   }
 
-  switch (entry.kind) {
-    case 'hull': {
-      if (defender.hullId === entry.id) {
-        return refuse(entry.id, 'already-equipped');
-      }
-      return allow(entry.id, 're-hull', entry.price, wallet, null, null);
-    }
-    case 'weapon': {
-      const currentLevel = botWeaponLevel(defender, entry.weaponId);
-      if (currentLevel !== null) {
-        if (currentLevel >= MAX_PERMANENT_LEVEL) {
-          return refuse(entry.id, 'capped', currentLevel);
-        }
-        const nextLevel = currentLevel + 1;
-        return allow(
-          entry.id,
-          'upgrade-existing',
-          upgradePriceFor(nextLevel, upgradePrices),
-          wallet,
-          currentLevel,
-          nextLevel,
-        );
-      }
-      if (botSlotUsage(defender).isFull) {
-        return refuse(entry.id, 'slot-full');
-      }
-      // A new weapon kind pays the catalogue's new-kind purchase price and
-      // enters at level 1 in one permanent slot.
-      return allow(
-        entry.id,
-        'add-to-empty-slot',
-        entry.price,
-        wallet,
-        null,
-        BASE_BOT_WEAPON_LEVEL,
-      );
-    }
-    case 'modifier': {
-      // Only a modifier whose effect changes stored defender data can be sent
-      // (producer Q10 = everything, with the fit rule classifying by stored
-      // effect). `extra-lives` and a flat `defence` rating have no stored-bot
-      // field to carry them, so they are shown disabled rather than silently
-      // charged.
-      if (entry.effect.kind !== 'defence-skill') {
-        return refuse(entry.id, 'not-sendable');
-      }
-      const skillId = entry.effect.skill.id;
-      const carriesSkill = (defender.skills ?? []).some(
-        (skill) => skill.id === skillId,
-      );
-      if (carriesSkill) {
-        return refuse(entry.id, 'already-equipped');
-      }
-      return allow(entry.id, 'train', entry.price, wallet, null, null);
-    }
-    case 'power-up': {
-      // `isBotPurchaseCandidate` already excluded this; kept total for the
-      // type narrowing.
-      return refuse(entry.id, 'not-sendable');
-    }
-    case 'evolution': {
-      // An evolution is a run fusion, not a weapon a defender can be sent
-      // (AH-0MX4WTJVP009TPT5): the bot-upgrade screen refuses it rather than
-      // charging for something the defender has no field to carry.
-      return refuse(entry.id, 'not-sendable');
-    }
-  }
+  const verdict = evaluateUpgrade({
+    eligibility,
+    priceSource: { kind: 'per-level-table', table: upgradePrices },
+    acquisitionPrice,
+    maxLevel: MAX_PERMANENT_LEVEL,
+    wallet,
+  });
+
+  return {
+    entryId: entry.id,
+    // A structurally refused row carries no fit; an unaffordable one still
+    // names what the purchase would do (the rendered row reads the reason).
+    fit: verdict.ok || verdict.reason === 'unaffordable' ? fit : null,
+    reason: botRefusalReason(verdict.reason),
+    price: verdict.price,
+    shortfall: verdict.shortfall,
+    currentLevel: verdict.currentLevel,
+    nextLevel: verdict.nextLevel,
+    actionable: verdict.ok,
+  };
 }
 
 /** The `▲`/`＋`/`⇄`/`✦` marker used by a row's label. */
@@ -533,26 +550,41 @@ export function botSlotLabel(defender: HexDefender): string {
  * @returns the rendered text.
  */
 export function botUpgradeRowLabel(row: BotUpgradeRow): string {
-  const marker = fitMarker(row.fit, row.reason);
-  const head = `${marker} ${row.name.toUpperCase()}`;
-  if (row.reason !== null && row.reason !== 'unaffordable') {
-    return `${head} · ${reasonPhrase(row.reason)}`;
-  }
-  if (row.reason === 'unaffordable') {
-    return `${head} · ${reasonPhrase(row.reason)} · ${botPriceLabel(row.price)}`;
-  }
-  switch (row.fit) {
-    case 'upgrade-existing':
-      return `${head} · UPGRADE LV${row.currentLevel}→${row.nextLevel} · ${botPriceLabel(row.price)}`;
-    case 'add-to-empty-slot':
-      return `${head} · NEW WEAPON LV${row.nextLevel} · ${botPriceLabel(row.price)}`;
-    case 're-hull':
-      return `${head} · RE-HULL · ${botPriceLabel(row.price)}`;
-    case 'train':
-      return `${head} · TRAIN · ${botPriceLabel(row.price)}`;
-    case null:
-      return `${head} · ${reasonPhrase(row.reason ?? 'not-sendable')}`;
-  }
+  // Project the bot row onto the shared verdict shape the one upgrade-row
+  // model consumes; the row kind, price/shortfall and label assembly come from
+  // there, while the bot vocabulary stays a parameter.
+  const verdict: UpgradeVerdict = {
+    ok: row.actionable,
+    reason: row.reason,
+    price: row.price,
+    shortfall: row.shortfall,
+    currentLevel: row.currentLevel,
+    nextLevel: row.nextLevel,
+  };
+  return buildUpgradeRow(verdict, {
+    head: () => `${fitMarker(row.fit, row.reason)} ${row.name.toUpperCase()}`,
+    separator: ' · ',
+    action: (facts) => {
+      if (row.reason !== null && row.reason !== 'unaffordable') {
+        return reasonPhrase(row.reason);
+      }
+      if (row.reason === 'unaffordable') {
+        return `${reasonPhrase(row.reason)} · ${botPriceLabel(facts.price)}`;
+      }
+      switch (row.fit) {
+        case 'upgrade-existing':
+          return `UPGRADE LV${facts.currentLevel}→${facts.nextLevel} · ${botPriceLabel(facts.price)}`;
+        case 'add-to-empty-slot':
+          return `NEW WEAPON LV${facts.nextLevel} · ${botPriceLabel(facts.price)}`;
+        case 're-hull':
+          return `RE-HULL · ${botPriceLabel(facts.price)}`;
+        case 'train':
+          return `TRAIN · ${botPriceLabel(facts.price)}`;
+        case null:
+          return reasonPhrase(row.reason ?? 'not-sendable');
+      }
+    },
+  }).label;
 }
 
 /** Row key for a catalogue entry. */
@@ -626,48 +658,30 @@ function heldDefender(
 }
 
 /**
- * Applies a purchased upgrade to a fresh copy of the defender's ship model.
+ * Applies the bot-specific part of a purchase the shared level application
+ * cannot express: the hull swap (`re-hull`) and the trained skill (`train`).
+ * Level writes and the wallet spend are the shared `applyUpgrade`'s job.
  *
  * @param defender — the payload's (mutable, freshly cloned) defender.
  * @param entry — the bought catalogue entry.
  * @param fit — the verdict's fit kind.
  */
-function applyFit(
+function applyBotSpecificFit(
   defender: HexDefender,
   entry: HangarEntry,
   fit: BotUpgradeFit,
 ): void {
-  const snapshot = defender.upgradeSnapshot ?? EMPTY_SNAPSHOT;
-  const weaponLevels = snapshot.weaponLevels.map((row) => ({ ...row }));
-  const powerUpLevels = snapshot.powerUpLevels.map((row) => ({ ...row }));
-  const consumablePools = snapshot.consumablePools.map((row) => ({ ...row }));
-
   switch (fit) {
-    case 'upgrade-existing': {
-      const weaponId = (entry as { weaponId: WeaponId }).weaponId;
-      for (let index = 0; index < weaponLevels.length; index += 1) {
-        const row = weaponLevels[index];
-        if (row.id === weaponId) {
-          weaponLevels[index] = {
-            id: row.id,
-            level: Math.min(MAX_PERMANENT_LEVEL, toCount(row.level) + 1),
-          };
-        }
-      }
+    case 'upgrade-existing':
+    case 'add-to-empty-slot':
+      // The raised/inserted level row came from the shared application.
       break;
-    }
-    case 'add-to-empty-slot': {
-      const weaponId = (entry as { weaponId: WeaponId }).weaponId;
-      weaponLevels.push({ id: weaponId, level: BASE_BOT_WEAPON_LEVEL });
-      break;
-    }
-    case 're-hull': {
-      // A hull swap keeps the carried loadout: the snapshot is unchanged, only
-      // the hull (and therefore the hull's base rating) changes.
+    case 're-hull':
+      // A hull swap keeps the carried loadout: only the hull (and therefore
+      // the hull's base rating) changes.
       defender.hullId = entry.id;
       break;
-    }
-    case 'train': {
+    case 'train':
       if (entry.kind === 'modifier') {
         const effect = entry.effect;
         if (effect.kind === 'defence-skill') {
@@ -678,20 +692,7 @@ function applyFit(
         }
       }
       break;
-    }
   }
-  const nextSnapshot: DefenderUpgradeSnapshot = {
-    weaponLevels,
-    powerUpLevels,
-    consumablePools,
-  };
-  defender.upgradeSnapshot = nextSnapshot;
-  // One formula: hull rating (from the — possibly swapped — hull) plus the
-  // snapshot's bucket contribution. Never a second derivation.
-  defender.defenceRating = defenderRatingFromSnapshot(
-    deriveDefenderRating(defender.hullId),
-    nextSnapshot,
-  );
 }
 
 /**
@@ -748,22 +749,49 @@ export function buyBotUpgrade(
     };
   }
 
-  // Spend exactly the displayed price from the fleet's hangar wallet.
-  const price = normalisePrice(verdict.price);
-  next.hangar.bankedMinerals =
-    toCount(next.hangar.bankedMinerals) - price.minerals;
-  next.hangar.bankedCores = toCount(next.hangar.bankedCores) - price.cores;
+  // Spend exactly the displayed price and write the raised level through the
+  // shared application with the bot's `DefenderUpgradeSnapshot` adapter.
+  const weaponId = (entry as { weaponId?: WeaponId }).weaponId ?? entry.id;
+  // Project the bot row verdict onto the shared verdict shape; they describe
+  // the same decision (only the flag field is named differently per stack).
+  const sharedVerdict: UpgradeVerdict = {
+    ok: verdict.actionable,
+    reason: verdict.reason,
+    price: verdict.price,
+    shortfall: verdict.shortfall,
+    currentLevel: verdict.currentLevel,
+    nextLevel: verdict.nextLevel,
+  };
+  const applied = applyUpgrade({
+    verdict: sharedVerdict,
+    id: weaponId,
+    kind: 'weapon',
+    wallet: {
+      bankedMinerals: next.hangar.bankedMinerals,
+      bankedCores: next.hangar.bankedCores,
+    },
+    snapshot: defender!.upgradeSnapshot ?? EMPTY_SNAPSHOT,
+    adapter: DEFENDER_SNAPSHOT_ADAPTER,
+  });
+  next.hangar.bankedMinerals = applied.wallet.bankedMinerals;
+  next.hangar.bankedCores = applied.wallet.bankedCores;
 
-  // The defender reference points into `next` (the clone), so mutating it
-  // cannot reach the caller's payload.
-  applyFit(defender!, entry, verdict.fit);
+  // The defender reference points into `next` (the clone), so writing through
+  // it cannot reach the caller's payload.
+  defender!.upgradeSnapshot = applied.snapshot;
+  applyBotSpecificFit(defender!, entry, verdict.fit);
+  // One formula: hull rating (from the — possibly swapped — hull) plus the
+  // snapshot's bucket contribution. Never a second derivation.
+  defender!.defenceRating = defenderRatingFromSnapshot(
+    deriveDefenderRating(defender!.hullId),
+    defender!.upgradeSnapshot,
+  );
 
   return {
     ok: true,
     reason: null,
-    spent: price,
+    spent: applied.spent,
     payload: next,
-    defenceRating: next.ring.hexes.find((hex) => hex.id === hexId)!.defender!
-      .defenceRating,
+    defenceRating: defender!.defenceRating,
   };
 }

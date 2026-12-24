@@ -18,7 +18,7 @@
  * - a weapon named in a hex's `strengths` is **resisted** by the boss →
  *   `'resisted'` (one hit point per **two** connected shots, rounded by the
  *   ledger below);
- * - everything else, an unknown weapon id, and an unauthored hex →
+ * - everything else, an unknown weapon id, and an ungenerated hex →
  *   `'neutral'` (one hit point per shot).
  *
  * The verdict is **player-centric** and matches the shipped display rule
@@ -141,7 +141,7 @@ export function normaliseMatchupWeaponId(weaponId: unknown): string | null {
  * Resolves a shot's matchup verdict against a hex's boss.
  *
  * The **only** place the advantage/handicap is decided. Total: a `null`,
- * `undefined` or blank weapon id, a `null`/`undefined` lookup (an unauthored
+ * `undefined` or blank weapon id, a `null`/`undefined` lookup (an undefined
  * hex) and an id the lookup does not name all resolve to `'neutral'`.
  *
  * ## Evolved weapons classify as **both** base ids (AH-0MWXJEZET003B2IC)
@@ -219,7 +219,7 @@ function matchupWeaponIds(
  * Every entry is normalised to its canonical catalogue id, so an authored
  * `waveLaser` and a catalogue `wave_laser` can never name different verdicts.
  *
- * **Tolerant by design:** a missing or non-array list (an unauthored hex, a
+ * **Tolerant by design:** a missing or non-array list (an ungenerated hex, a
  * corrupt save) becomes nothing, and blank/non-string entries are skipped, so
  * the builder never throws on authored data. Rejecting bad authored data is
  * the load-time validator's job (`validateRingDefinitions`), not this

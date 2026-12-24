@@ -26,7 +26,7 @@ import { eliteMineralBump } from '../core/eliteReward';
 import { ELITE_AURA_RING_COUNT, ELITE_TAG_TEXT } from '../entities/BaseEnemy';
 import { RULES_STORAGE_KEY } from '../core/rules';
 import type { EnemyEntity } from '../entities/enemyFactory';
-import { Scout } from '../entities/Scout';
+import { Scout, SCOUT_WEAVE_AMPLITUDE_X_PX } from '../entities/Scout';
 import { advanceGame, bootScene } from '../test/gameHarness';
 import { LEVELS, type LevelDefinition, type WaveDefinition } from '../waves/Formations';
 import { GameOverScene } from './GameOverScene';
@@ -301,12 +301,17 @@ describe('PlayScene — elite behaviours (AH-0MWU665XK000ZT4S)', () => {
         (ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX +
           ELITE_SPLITTER_CHILD_BURST_DISTANCE_PX);
       const settled = separation();
-      // ±5 px covers the Scout's own per-child idle wiggle (±2 px each).
-      expect(settled).toBeGreaterThan(full - 5);
-      expect(settled).toBeLessThan(full + 5);
-      // … and does not keep separating (no permanent movement class).
+      // The children weave ±SCOUT_WEAVE_AMPLITUDE_X_PX around their slots on
+      // the shared Scout path (AH-0MXCE2E58004JS1U), so the pair's separation
+      // oscillates up to 2× the amplitude around the burst distance.
+      const weaveBand = 2 * SCOUT_WEAVE_AMPLITUDE_X_PX;
+      expect(settled).toBeGreaterThan(full - weaveBand);
+      expect(settled).toBeLessThan(full + weaveBand);
+      // … and does not keep separating (no permanent movement class): after
+      // half a second the pair is still inside that same weave band.
       scene.tick(0.5);
-      expect(Math.abs(separation() - settled)).toBeLessThan(5);
+      expect(separation()).toBeGreaterThan(full - weaveBand);
+      expect(separation()).toBeLessThan(full + weaveBand);
 
       // Settled children are fully combat-ready: they can still be hit.
       killWithPlayerBullets(scene, children[0]);

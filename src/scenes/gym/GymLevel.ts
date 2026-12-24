@@ -125,6 +125,7 @@ import {
   FormationReanchorController,
   type FormationReanchorCandidate,
 } from '../core/formationReanchor';
+import { advanceMovementPath } from '../core/movementPaths';
 import { Player } from '../../entities/Player';
 import { PlayerBullet } from '../../entities/PlayerBullet';
 import {
@@ -1855,6 +1856,13 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
       }
 
       const isDiver = entity.consumeFormationReanchor != null;
+      // Shared movement-path layer (AH-0MXCE29Y80029ADH): the entity's path
+      // run is stepped by the one shared seam and layered on top of the
+      // formation base it already derived — the same call `PlayScene` and
+      // `GymFormationScene` make, so the game and every gym run the same path
+      // code. Allocation-free: `advanceMovementPath` returns the run itself
+      // (or the frozen zero offset when there is no path).
+      const pathOffset = advanceMovementPath(entity.movementPathRun, dt);
       entity.applyFormationPosition(
         // March-block enemies are positioned from the shared march state (which
         // already carries the drop); every other enemy keeps the global drift —
@@ -1862,9 +1870,12 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
         // the shared re-anchor offset (D2, docs/GYM_PARITY.md).
         (spawn.march && this.marchState
           ? this.marchState.x
-          : spawn.startX + this.driftX) + (isDiver ? this.reanchor.anchorX : 0),
-        (spawn.march && this.marchState ? this.marchState.y : spawn.startY)
-          + (isDiver ? this.reanchor.anchorY : 0),
+          : spawn.startX + this.driftX) +
+          (isDiver ? this.reanchor.anchorX : 0) +
+          pathOffset.x,
+        (spawn.march && this.marchState ? this.marchState.y : spawn.startY) +
+          (isDiver ? this.reanchor.anchorY : 0) +
+          pathOffset.y,
         dt,
         spawn.spacingX,
         spawn.spacingY,
@@ -1974,6 +1985,8 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
       GAME_WIDTH,
       GAME_HEIGHT,
       createChronoResolverFor(this.getEffectsRegistry(), this.player),
+      // Shared per-frame projectile behaviour target (AH-0MXCCKH9S0061NC7).
+      this.player,
     );
 
     // Live aim tracking: push the ship's live position into every alive

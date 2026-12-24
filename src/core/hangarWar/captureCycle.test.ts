@@ -6,7 +6,7 @@
  * securing/opening, and the loss forfeiture — against the **pure** module.
  * The scene wiring is pinned separately in `PlayScene.captureCycle.test.ts`.
  *
- * The ring content is the real authored table (`HEX_RING_DEFINITIONS`), so a
+ * The ring content is the real authored table (`GENERATED_RING_DEFINITIONS`), so a
  * grant id or ring shape drifting in the data fails here rather than in the
  * game.
  */
@@ -26,7 +26,7 @@ import {
   saveHangarWarPayload,
 } from './hangarWarStore';
 import { createInMemoryHangarWarStorage } from './storage';
-import { createRingState } from './hexRing';
+import { createRingState, ringDefinitionsFor } from './hexRing';
 import {
   DEFAULT_FRONTIER_TUNING,
   createFrontierClock,
@@ -35,7 +35,7 @@ import {
 } from './hexDefence';
 import { createBankedSalvage, runSalvageFromRun } from './salvageBanking';
 import type { HangarWarPayload, HexDefender, HexState } from './types';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS } from './__fixtures__/generatedRings';
 import type { PowerUpId } from '../../powerups/types';
 import type { WeaponId } from '../../utils/weapons';
 import { buildHangarDeployment } from '../../scenes/hangarWar/hangarDeployment';
@@ -60,7 +60,7 @@ import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 function ringPayload(ringIndex = 1): HangarWarPayload {
   return {
     ...createDefaultPayload(7),
-    ring: createRingState(ringIndex, HEX_RING_DEFINITIONS),
+    ring: createRingState(ringIndex, GENERATED_RING_DEFINITIONS),
   };
 }
 
@@ -120,7 +120,7 @@ describe('resolveHexGrant', () => {
   // resolves to a real catalogue entry (AH-0MWWARIW6003F7OV modelled the last
   // three ring-2 modifier grants as hull-training moder entries).
   it('resolves every authored hex grant through the catalogue, never the unknown fallback', () => {
-    for (const definition of HEX_RING_DEFINITIONS) {
+    for (const definition of GENERATED_RING_DEFINITIONS) {
       const authored = definition.grants;
       if (typeof authored !== 'string' || authored.trim() === '') continue;
 
@@ -314,14 +314,14 @@ describe('leaveDefender — special skills (AH-0MVWZYJ740037EZ1)', () => {
 
 describe('resolveHexCapture — the win path', () => {
   it('banks the salvage, holds the hex, grants its entry and leaves a defender', () => {
-    const payload = ringPayload();
+    const payload = ringPayload(2);
     const before = JSON.parse(JSON.stringify(payload)) as HangarWarPayload;
 
     const result = resolveHexCapture(payload, {
-      hexId: 'hex-r1-1',
+      hexId: 'hex-r2-1',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(40, 2),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(true);
@@ -335,12 +335,12 @@ describe('resolveHexCapture — the win path', () => {
     expect(result.bankedDelta).toEqual({ minerals: 40, cores: 2 });
 
     // 2. The hex is captured with its authored grant recorded (Rule 2).
-    const captured = hex(result.payload, 'hex-r1-1');
+    const captured = hex(result.payload, 'hex-r2-1');
     expect(captured.held).toBe(true);
     expect(captured.bossDefeated).toBe(true);
-    expect(captured.grantedWeapon).toBe('hull-2');
-    expect(result.grant).toMatchObject({ entryId: 'hull-2', kind: 'hull' });
-    expect(result.payload.hangar.unlockedHulls).toContain('hull-2');
+    expect(captured.grantedWeapon).toBe('hull-4');
+    expect(result.grant).toMatchObject({ entryId: 'hull-4', kind: 'hull' });
+    expect(result.payload.hangar.unlockedHulls).toContain('hull-4');
 
     // 3. A defender who exists, with the rating derived from the hull.
     expect(captured.defender).toEqual({
@@ -359,12 +359,12 @@ describe('resolveHexCapture — the win path', () => {
       hexId: 'hex-r1-6',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(10, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(true);
     expect(result.payload.hangar.unlockedWeapons).toContain('wave_laser');
-    expect(hex(result.payload, 'hex-r1-6').grantedWeapon).toBe('waveLaser');
+    expect(hex(result.payload, 'hex-r1-6').grantedWeapon).toBe('wave_laser');
     // The boss demonstrates the weapon it grants (its colour cue).
     expect(result.grant!.weaponId).toBe('wave_laser');
   });
@@ -374,16 +374,16 @@ describe('resolveHexCapture — the win path', () => {
     const salvage = victorySalvage(40, 2);
 
     const first = resolveHexCapture(payload, {
-      hexId: 'hex-r1-1',
+      hexId: 'hex-r1-4',
       defenderHullId: 'hull-1',
       salvage,
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
     const replay = resolveHexCapture(payload, {
-      hexId: 'hex-r1-1',
+      hexId: 'hex-r1-4',
       defenderHullId: 'hull-1',
       salvage,
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
       banked: first.banked,
     });
 
@@ -399,7 +399,7 @@ describe('resolveHexCapture — the win path', () => {
       hexId: 'hex-r1-1',
       defenderHullId: null,
       salvage: victorySalvage(40, 2),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(false);
@@ -421,7 +421,7 @@ describe('resolveHexCapture — the win path', () => {
       hexId: 'hex-r1-1',
       defenderHullId: 'hull-2',
       salvage: victorySalvage(),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(false);
@@ -434,7 +434,7 @@ describe('resolveHexCapture — the win path', () => {
       hexId: 'hex-not-here',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(false);
@@ -458,7 +458,7 @@ describe('ring securing', () => {
       hexId: 'hex-r1-6',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(5, 1),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(true);
@@ -497,7 +497,7 @@ describe('ring securing', () => {
       hexId: capstone,
       defenderHullId: 'hull-1',
       salvage: victorySalvage(5, 1),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     // The rush is playable: the weapon hex alone opens ring 2 ...
@@ -525,7 +525,7 @@ describe('ring securing', () => {
       hexId: 'hex-r1-2',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(5, 1),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(true);
@@ -539,7 +539,7 @@ describe('ring securing', () => {
       hexId: 'hex-r1-6',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(5, 1),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     }).payload;
 
     // Ring 1 still has five unheld hexes, but the current ring is ring 2.
@@ -556,7 +556,7 @@ describe('ring securing', () => {
 
   it('falls back to the all-held rule when the ring authors no capstone', () => {
     const payload = ringPayload();
-    const withoutCapstone = HEX_RING_DEFINITIONS.map((definition) =>
+    const withoutCapstone = GENERATED_RING_DEFINITIONS.map((definition) =>
       definition.ringIndex === 1 ? { ...definition, weaponHex: false } : definition,
     );
     holdAllBut(payload, 'hex-r1-6');
@@ -573,11 +573,11 @@ describe('ring securing', () => {
     expect(openNextRing(allHeld, withoutCapstone).opened).toBe(true);
   });
 
-  it('does not advance to a ring that has no authored definitions', () => {
+  it('generates a successor beyond the authored table instead of staying secured', () => {
     const payload = ringPayload();
     holdAllBut(payload, 'hex-r1-6');
-    // Strong stored defenders so the ring-end assault is repelled and the
-    // test still isolates the unauthored-successor rule.
+    // Strong stored defenders so the ring-end hangar assault is repelled and
+    // the test still isolates the successor-generation rule.
     for (const state of payload.ring.hexes) {
       if (state.defender) state.defender = { ...state.defender, defenceRating: 20 };
     }
@@ -586,14 +586,114 @@ describe('ring securing', () => {
       hexId: 'hex-r1-6',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(),
-      // Only ring 1 is authored here, so ring 2 cannot be generated.
-      definitions: HEX_RING_DEFINITIONS.filter((entry) => entry.ringIndex === 1),
+      // Only ring 1 is authored here: ring 2 must be generated from the seed.
+      definitions: GENERATED_RING_DEFINITIONS.filter((entry) => entry.ringIndex === 1),
     });
 
     expect(result.assault?.outcome).toBe('repelled');
     expect(result.ringSecured).toBe(true);
-    expect(result.ringAdvanced).toBe(false);
-    expect(result.payload.ring.ringIndex).toBe(1);
+    expect(result.ringAdvanced).toBe(true);
+    expect(result.ringIndex).toBe(2);
+    const ringTwoIds = ringDefinitionsFor(payload.seed, 2).map((entry) => entry.id);
+    expect(
+      result.payload.ring.hexes
+        .filter((state) => state.id.startsWith('hex-r2-'))
+        .map((state) => state.id),
+    ).toEqual(ringTwoIds);
+  });
+
+  it('carries rushed-past hexes (held state, defender, aggression) onto a generated ring', () => {
+    const seed = 4242;
+    const base = createDefaultPayload(seed);
+    const ring3 = createRingState(3, [], seed);
+    expect(ring3.hexes).toHaveLength(18);
+    const capstoneId =
+      ringDefinitionsFor(seed, 3).find((entry) => entry.weaponHex)?.id ??
+      ring3.hexes[17].id;
+    // A rushed-past ring keeps its unheld hexes with whatever the tick left.
+    const carried = ring3.hexes.find((state) => state.id !== capstoneId)!;
+    carried.aggression = 7;
+    carried.defender = {
+      hullId: 'hull-2',
+      defenceRating: 9,
+      bankedMinerals: 3,
+    };
+    const payload: HangarWarPayload = { ...base, ring: ring3 };
+
+    const result = resolveHexCapture(payload, {
+      hexId: capstoneId,
+      defenderHullId: 'hull-1',
+      salvage: victorySalvage(0, 0),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.ringSecured).toBe(false);
+    expect(result.ringAdvanced).toBe(true);
+    expect(result.ringIndex).toBe(4);
+    const carriedAfter = result.payload.ring.hexes.find(
+      (state) => state.id === carried.id,
+    )!;
+    expect(carriedAfter.aggression).toBe(7);
+    expect(carriedAfter.defender).toEqual(carried.defender);
+    expect(carriedAfter.held).toBe(false);
+    // The generated ring 4 hexes are appended after the carried ring-3 ones.
+    const ringFourIds = ringDefinitionsFor(seed, 4).map((entry) => entry.id);
+    expect(
+      result.payload.ring.hexes
+        .filter((state) => state.id.startsWith('hex-r4-'))
+        .map((state) => state.id),
+    ).toEqual(ringFourIds);
+    expect(result.payload.ring.hexes).toHaveLength(18 + 24);
+  });
+
+  it('opens every ring from 1 upward, through ring 10 and beyond', () => {
+    const seed = 1337;
+    const base = createDefaultPayload(seed);
+    for (let ringIndex = 1; ringIndex <= 10; ringIndex += 1) {
+      const state = createRingState(ringIndex, [], seed);
+      const payload: HangarWarPayload = {
+        ...base,
+        ring: {
+          ringIndex,
+          hexes: state.hexes.map((hex) => ({ ...hex, held: true })),
+        },
+      };
+
+      const result = openNextRing(payload);
+
+      expect(result.opened, `ring ${ringIndex}`).toBe(true);
+      expect(result.ringIndex, `ring ${ringIndex}`).toBe(ringIndex + 1);
+      const nextIds = ringDefinitionsFor(seed, ringIndex + 1).map(
+        (entry) => entry.id,
+      );
+      const added = result.payload.ring.hexes.filter((state) =>
+        state.id.startsWith(`hex-r${ringIndex + 1}-`),
+      );
+      expect(added.map((state) => state.id), `ring ${ringIndex}`).toEqual(nextIds);
+      expect(result.payload.ring.hexes).toHaveLength(
+        ringIndex * 6 + (ringIndex + 1) * 6,
+      );
+    }
+  });
+
+  it('degrades safely on a corrupt ring index instead of throwing mid-render', () => {
+    const base = createDefaultPayload(9);
+    const corrupt: HangarWarPayload = {
+      ...base,
+      ring: { ringIndex: Number.NaN, hexes: [] },
+    };
+    // A corrupt stored ring index recovers to ring 1 rather than throwing.
+    expect(() => materialiseRing(corrupt)).not.toThrow();
+    const recovered = materialiseRing(corrupt);
+    expect(recovered.ring.ringIndex).toBe(1);
+    expect(recovered.ring.hexes).toHaveLength(6);
+    // An empty ring with a non-positive index stays unopened and never throws.
+    expect(() =>
+      openNextRing({ ...corrupt, ring: { ringIndex: -3, hexes: [] } }),
+    ).not.toThrow();
+    expect(
+      openNextRing({ ...corrupt, ring: { ringIndex: -3, hexes: [] } }).opened,
+    ).toBe(false);
   });
 
   it('does not secure a ring with an unheld hex, and an empty ring is not secured', () => {
@@ -603,7 +703,7 @@ describe('ring securing', () => {
     expect(isRingSecured(payload.ring)).toBe(false);
     expect(isRingSecured({ ringIndex: 1, hexes: [] })).toBe(false);
 
-    expect(openNextRing(payload, HEX_RING_DEFINITIONS)).toMatchObject({
+    expect(openNextRing(payload, GENERATED_RING_DEFINITIONS)).toMatchObject({
       opened: false,
       ringIndex: 1,
     });
@@ -719,7 +819,7 @@ describe('the capture spends exactly the flown ship (AH-0MWL5PAP2001XYYF)', () =
         modifiers: ['hardened_plating'],
       },
       salvage: victorySalvage(0, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(true);
@@ -742,7 +842,7 @@ describe('the capture spends exactly the flown ship (AH-0MWL5PAP2001XYYF)', () =
       hexId: 'hex-r1-3',
       defenderHullId: null,
       salvage: victorySalvage(0, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(false);
@@ -755,25 +855,74 @@ describe('the capture spends exactly the flown ship (AH-0MWL5PAP2001XYYF)', () =
 });
 
 describe('materialiseRing', () => {
-  it('generates a fresh war’s empty ring from the authored data', () => {
+  it('generates a fresh war’s empty ring from the payload seed', () => {
     const fresh = createDefaultPayload(7);
     expect(fresh.ring.hexes).toHaveLength(0);
 
-    const materialised = materialiseRing(fresh, HEX_RING_DEFINITIONS);
+    const materialised = materialiseRing(fresh);
 
-    expect(materialised.ring.hexes).toHaveLength(6);
     expect(materialised.ring.ringIndex).toBe(1);
+    expect(
+      materialised.ring.hexes.map((hex) => ({
+        id: hex.id,
+        q: hex.q,
+        r: hex.r,
+        aggression: hex.aggression,
+      })),
+    ).toEqual(
+      ringDefinitionsFor(fresh.seed, 1).map((definition) => ({
+        id: definition.id,
+        q: definition.q,
+        r: definition.r,
+        aggression: definition.baseAggression,
+      })),
+    );
     // The caller's payload is untouched.
     expect(fresh.ring.hexes).toHaveLength(0);
   });
 
-  it('never pads or discards a partial ring', () => {
+  it('generates a fresh war’s empty ring from the authored data when it covers the ring', () => {
+    const fresh = createDefaultPayload(7);
+
+    const materialised = materialiseRing(fresh, GENERATED_RING_DEFINITIONS);
+
+    expect(materialised.ring.hexes).toHaveLength(6);
+    expect(materialised.ring.ringIndex).toBe(1);
+  });
+
+  it('materialises a ring beyond the authored table from the seed', () => {
+    const fresh = createDefaultPayload(7);
+    const ringThree: HangarWarPayload = {
+      ...fresh,
+      ring: { ringIndex: 3, hexes: [] },
+    };
+
+    const materialised = materialiseRing(ringThree, GENERATED_RING_DEFINITIONS);
+
+    expect(materialised.ring.ringIndex).toBe(3);
+    expect(materialised.ring.hexes.map((hex) => hex.id)).toEqual(
+      ringDefinitionsFor(fresh.seed, 3).map((definition) => definition.id),
+    );
+  });
+
+  it('never pads, discards or re-rolls a stored ring', () => {
     const payload = ringPayload();
     payload.ring.hexes = payload.ring.hexes.slice(0, 2);
+    const stored = JSON.parse(JSON.stringify(payload.ring)) as HangarWarPayload['ring'];
 
-    const materialised = materialiseRing(payload, HEX_RING_DEFINITIONS);
+    const partial = materialiseRing(payload, GENERATED_RING_DEFINITIONS);
+    const full = materialiseRing(
+      ringPayload(),
+      // A different seed's definitions must never re-roll a stored ring.
+      ringDefinitionsFor(999, 1),
+    );
 
-    expect(materialised.ring.hexes).toHaveLength(2);
+    expect(partial.ring.hexes).toHaveLength(2);
+    expect(full.ring.hexes).toEqual(
+      (JSON.parse(JSON.stringify(ringPayload().ring)) as HangarWarPayload['ring'])
+        .hexes,
+    );
+    expect(JSON.parse(JSON.stringify(payload.ring))).toEqual(stored);
   });
 });
 
@@ -834,7 +983,7 @@ describe('the capture-cycle assault gate', () => {
       hexId: 'hex-r1-6',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(5, 1),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
       tuning,
     });
   }
@@ -853,10 +1002,17 @@ describe('the capture-cycle assault gate', () => {
     return payload;
   }
 
-  // Ring 1's authored stored aggression: 1 + 1 + 3 + 2 + 4 + 6 = 17 (mean
-  // 2.83, which the assault resolver rounds to 3). Lowered from 18 by
-  // AH-0MWW28ET2002PNI8 (`hex-r1-1` 2 → 1).
-  const RING_ONE_AGGRESSION_SUM = 17;
+  // Ring 1's generated stored aggression sum, and the assault resolver's own
+  // derived average/multiplier/strength arithmetic (jitter-free).
+  const RING_ONE_AGGRESSION_SUM = GENERATED_RING_DEFINITIONS.filter(
+    (definition) => definition.ringIndex === 1,
+  ).reduce((sum, definition) => sum + definition.baseAggression, 0);
+  const RING_ONE_AGGRESSION = Math.round(RING_ONE_AGGRESSION_SUM / 6);
+  const RING_ONE_MULTIPLIER =
+    100 + DEFAULT_FRONTIER_TUNING.aggressionPercentPerPoint * RING_ONE_AGGRESSION;
+  const RING_ONE_ATTACK_STRENGTH = Math.round(
+    (RING_ONE_AGGRESSION_SUM * RING_ONE_MULTIPLIER) / 100,
+  );
 
   describe('AC1 — the final-hex capture triggers the assault', () => {
     it('resolves the massed assault from the ring’s stored numbers', () => {
@@ -873,11 +1029,10 @@ describe('the capture-cycle assault gate', () => {
       // Attacker side: the ring's stored aggression sum, its average as the
       // multiplier's driver, exactly the hex resolver's 15 %/point rule.
       expect(assault!.attackerBase).toBe(RING_ONE_AGGRESSION_SUM);
-      expect(assault!.aggression).toBe(3);
-      expect(assault!.aggressionMultiplierPercent).toBe(145);
-      // round(17 × 145 × 100 / 10000) = round(24.65) = 25.
-      expect(assault!.attackStrength).toBe(25);
-      expect(assault!.margin).toBe(52 - 25);
+      expect(assault!.aggression).toBe(RING_ONE_AGGRESSION);
+      expect(assault!.aggressionMultiplierPercent).toBe(RING_ONE_MULTIPLIER);
+      expect(assault!.attackStrength).toBe(RING_ONE_ATTACK_STRENGTH);
+      expect(assault!.margin).toBe(52 - RING_ONE_ATTACK_STRENGTH);
       expect(assault!.outcome).toBe('repelled');
     });
 
@@ -896,7 +1051,7 @@ describe('the capture-cycle assault gate', () => {
           {
             defenderSum: 52,
             attackerBase: RING_ONE_AGGRESSION_SUM,
-            aggression: 3,
+            aggression: RING_ONE_AGGRESSION,
             seed: hangarAssaultSeed(payload),
           },
           NO_JITTER,
@@ -925,7 +1080,7 @@ describe('the capture-cycle assault gate', () => {
         hexId: 'hex-r1-2',
         defenderHullId: 'hull-1',
         salvage: victorySalvage(5, 1),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
         tuning: NO_JITTER,
       });
 
@@ -943,7 +1098,7 @@ describe('the capture-cycle assault gate', () => {
         hexId: 'hex-r1-6',
         defenderHullId: 'hull-9',
         salvage: victorySalvage(),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
         tuning: NO_JITTER,
       });
 
@@ -1079,7 +1234,7 @@ describe('the capture-cycle assault gate', () => {
         hexId: 'hex-r1-6',
         defenderHullId: 'hull-1',
         salvage: victorySalvage(5, 1),
-        definitions: HEX_RING_DEFINITIONS,
+        definitions: GENERATED_RING_DEFINITIONS,
         tuning: NO_JITTER,
       });
 
@@ -1153,7 +1308,7 @@ describe('resolveHexCapture — the special-mission path', () => {
       hexId: 'hex-r2-3',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(30, 1),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(true);
@@ -1170,14 +1325,14 @@ describe('resolveHexCapture — the special-mission path', () => {
 
   it('pays an ordinary hex its own grant and reports no special reward', () => {
     const result = resolveHexCapture(ringPayload(), {
-      hexId: 'hex-r1-1',
+      hexId: 'hex-r1-4',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(true);
-    expect(result.grant?.entryId).toBe('hull-2');
+    expect(result.grant?.entryId).toBe('spread');
     expect(result.specialReward).toBeNull();
     expect(result.payload.hangar.unlockedHulls).not.toContain('hull-3');
   });
@@ -1187,7 +1342,7 @@ describe('resolveHexCapture — the special-mission path', () => {
       hexId: 'hex-r2-3',
       defenderHullId: null,
       salvage: victorySalvage(),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(false);
@@ -1202,7 +1357,7 @@ describe('resolveHexCapture — the special-mission path', () => {
       hexId: 'hex-r2-3',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
     const storage = createInMemoryHangarWarStorage();
     saveHangarWarPayload(result.payload, storage);
@@ -1215,7 +1370,14 @@ describe('resolveHexCapture — the special-mission path', () => {
     expect(loaded?.version).toBe(HANGAR_WAR_VERSION);
     expect(loaded?.hangar.unlockedHulls).toContain('hull-3');
     const restored = hex(loaded!, 'hex-r2-3');
-    expect([restored.id, restored.q, restored.r]).toEqual(['hex-r2-3', -2, 2]);
+    const ringTwoSpecial = GENERATED_RING_DEFINITIONS.find(
+      (definition) => definition.id === 'hex-r2-3',
+    )!;
+    expect([restored.id, restored.q, restored.r]).toEqual([
+      'hex-r2-3',
+      ringTwoSpecial.q,
+      ringTwoSpecial.r,
+    ]);
     expect(restored.held).toBe(true);
     expect(restored.grantedWeapon).toBe('hull-3');
   });
@@ -1225,7 +1387,7 @@ describe('resolveHexCapture — the special-mission path', () => {
       hexId: 'hex-r2-3',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     const withReward = buildHangarDeployment({
@@ -1247,25 +1409,14 @@ describe('resolveHexCapture — the special-mission path', () => {
   });
 
   it('pays the ring-1 special mission\'s grant-only hull (AH-0MWJ51KUS005WQK6)', () => {
-    // Ring 1's special is a fortress, so the shipped set-piece needs its two
-    // capture passes; the hull is paid on the securing pass through the same
-    // `resolveHexGrant` path as ring 2's.
-    const firstPass = resolveHexCapture(ringPayload(1), {
+    // Ring 1's generated special mission grants the grant-only `hull-4`; the
+    // generator may place its fortress elsewhere, so the special hex itself is
+    // an ordinary one-level capture.
+    const result = resolveHexCapture(ringPayload(1), {
       hexId: 'hex-r1-5',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(30, 1),
-      definitions: HEX_RING_DEFINITIONS,
-    });
-    expect(firstPass.ok).toBe(false);
-    expect(firstPass.reason).toBe('fortress-incomplete');
-    expect(firstPass.specialReward).toBeNull();
-    expect(firstPass.payload.hangar.unlockedHulls).not.toContain('hull-4');
-
-    const result = resolveHexCapture(firstPass.payload, {
-      hexId: 'hex-r1-5',
-      defenderHullId: 'hull-1',
-      salvage: victorySalvage(0, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
     });
 
     expect(result.ok).toBe(true);
@@ -1441,7 +1592,7 @@ describe('leaveDefender / resolveHexCapture — run upgrade snapshot (AH-0MWHF6X
       hexId: 'hex-r1-4',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(30, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
       snapshot,
     };
     const result = resolveHexCapture(payload, input);
@@ -1467,7 +1618,7 @@ describe('leaveDefender / resolveHexCapture — run upgrade snapshot (AH-0MWHF6X
       hexId: 'hex-r1-2',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(15, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
       snapshot: corrupt,
     };
 
@@ -1541,7 +1692,7 @@ describe('capture integration — upgraded permanent levels on the defender (AH-
       hexId: 'hex-r1-2',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(10, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
       snapshot: victorySnapshot(baseDeployment),
     });
     expect(baseCapture.ok).toBe(true);
@@ -1574,7 +1725,7 @@ describe('capture integration — upgraded permanent levels on the defender (AH-
       hexId: 'hex-r1-4',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(10, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
       snapshot,
     });
     expect(captured.ok).toBe(true);
@@ -1612,7 +1763,7 @@ describe('capture integration — upgraded permanent levels on the defender (AH-
       hexId: 'hex-r1-2',
       defenderHullId: 'hull-1',
       salvage: victorySalvage(10, 0),
-      definitions: HEX_RING_DEFINITIONS,
+      definitions: GENERATED_RING_DEFINITIONS,
       snapshot: victorySnapshot(deployment),
     });
     expect(captured.ok).toBe(true);

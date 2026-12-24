@@ -33,6 +33,7 @@ import {
   type EliteSplitSpawn,
 } from '../core/eliteMechanics';
 import { resolveSpawnTransitTarget } from '../core/spawnTransit';
+import { SCOUT_WEAVE_AMPLITUDE_X_PX } from '../../entities/Scout';
 import {
   ENEMY_ELITE_SELECT_ID,
   GYM_ELITE_NONE,
@@ -258,11 +259,15 @@ describe('GymFodderEnemies — elite parity (AH-0MWU6673N008FO1D)', () => {
       (ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX +
         ELITE_SPLITTER_CHILD_BURST_DISTANCE_PX);
     const settled = separation();
-    // ±5 px covers the Scout's own per-child idle wiggle (±2 px each).
-    expect(settled).toBeGreaterThan(full - 5);
-    expect(settled).toBeLessThan(full + 5);
+    // The children weave ±SCOUT_WEAVE_AMPLITUDE_X_PX around their slots on
+    // the shared Scout path (AH-0MXCE2E58004JS1U), so the pair's separation
+    // oscillates up to 2× the amplitude around the burst distance.
+    const weaveBand = 2 * SCOUT_WEAVE_AMPLITUDE_X_PX;
+    expect(settled).toBeGreaterThan(full - weaveBand);
+    expect(settled).toBeLessThan(full + weaveBand);
     scene.tick(0.5);
-    expect(Math.abs(separation() - settled)).toBeLessThan(5);
+    expect(separation()).toBeGreaterThan(full - weaveBand);
+    expect(separation()).toBeLessThan(full + weaveBand);
 
     // Settled children remain fully combat-ready.
     killWithPlayerBullets(scene, children[0]);

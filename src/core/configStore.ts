@@ -32,6 +32,7 @@ import type {
 } from './configTypes';
 import { levelDifficulty } from './enemyDifficulty';
 import { assertEliteArchetype } from './eliteVocabulary';
+import { effectiveEnemyWeaponId } from './enemyWeaponIds';
 import { LEVELS } from '../waves/Formations';
 import {
   parseCsvRows,
@@ -74,6 +75,22 @@ interface Registry {
   difficultyCurves: DifficultyCurveRow[];
   loaded: boolean;
   source: 'csv' | 'defaults';
+}
+
+/** Monotonic revision of the enemy-config registry (bumped on load/save). */
+let registryRevision = 0;
+
+/** Monotonic revision of the in-memory config registry. */
+export function configRegistryRevision(): number {
+  return registryRevision;
+}
+
+/** True when `key` is a seed key or present in the loaded registry. */
+export function hasEnemyConfig(key: string): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(DEFAULT_ENEMY_CONFIGS, key) ||
+    getRegistry().enemies.has(key)
+  );
 }
 
 function createEmptyRegistry(): Registry {
@@ -414,7 +431,8 @@ function genericEnemyDefault(key: string): EnemyConfig {
     bulletColor: 0xff4444,
     bulletSize: 3,
     shotPattern: 'aimed',
-    fireInterval: 1200,
+    weaponId: 'aimed',
+    fireInterval: 1125,
     bulletSpeed: 100,
     bulletLifetime: 1.5,
     burstCount: 1,
@@ -482,6 +500,7 @@ function populateFromCsv(enemyCsv: string, shipCsv: string): void {
     loaded: true,
     source: 'csv',
   };
+  registryRevision++;
 }
 
 function populateFromDefaults(): void {
@@ -496,6 +515,7 @@ function populateFromDefaults(): void {
     loaded: true,
     source: 'defaults',
   };
+  registryRevision++;
 }
 
 /**
@@ -574,6 +594,15 @@ export function loadEnemyConfig(key: string): EnemyConfig {
   } else {
     resolved = genericEnemyDefault(key);
   }
+
+  // Resolve the effective enemy weapon id (AH-0MXCCKGLV000DE22): a registered
+  // explicit `weaponId` wins; absent/blank or an unknown/stale Save As value
+  // falls back to the `shotPattern` default (then `aimed`), so the loaded
+  // config always carries a concrete registered id.
+  resolved = {
+    ...resolved,
+    weaponId: effectiveEnemyWeaponId(resolved),
+  };
 
   // Elite (anomaly) variant load-time validation (AH-0MWU664T300140IL AC3):
   // an unknown `eliteBehaviour`, an out-of-range `eliteBonusHp`, or an elite
@@ -676,6 +705,7 @@ export async function saveEnemyConfig(config: EnemyConfig): Promise<SaveResult> 
   // Test harness: registry-only, no fetch/Disk I/O (see isTestMode).
   if (isTestMode()) {
     registry = { ...current, enemies, loaded: true, source: 'csv' };
+    registryRevision++;
     return { ok: true };
   }
 
@@ -686,6 +716,7 @@ export async function saveEnemyConfig(config: EnemyConfig): Promise<SaveResult> 
 
   // Only commit the registry change after a successful write.
   registry = { ...current, enemies, loaded: true, source: 'csv' };
+  registryRevision++;
   await reReadRegistry();
   return { ok: true };
 }
@@ -762,6 +793,7 @@ export async function saveDifficultyCurves(
 /** Reset the registry to its unloaded state. Intended for tests. */
 export function resetConfigStore(): void {
   registry = createEmptyRegistry();
+  registryRevision++;
 }
 
 /**
@@ -782,6 +814,7 @@ export function seedConfigStore(
     loaded: true,
     source: 'csv',
   };
+  registryRevision++;
 }
 
 /**

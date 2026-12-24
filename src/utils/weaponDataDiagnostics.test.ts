@@ -16,9 +16,10 @@
  * Before AH-0MW23FEDK006BRHK the committed seed had 14 divergent weapons:
  * the level-0 output trim (AH-0MVWAVKS0005P9VN) lowered the nominal
  * `subdivisions` without re-timing the live ladder. The re-time made every
- * trimmed weapon's nominal and live cadence agree, leaving exactly the three
- * deliberate superposition rungs — `cannon`, `rapid` and `railgun` — which are
- * registered in `DELIBERATE_CADENCE_DIVERGENCES` with their design reason. A
+ * trimmed weapon's nominal and live cadence agree; the deliberate divergences
+ * are the `cannon`, `rapid` and `railgun` superposition rungs plus the
+ * `wave_laser` long-category register rung (F5) — all registered in
+ * `DELIBERATE_CADENCE_DIVERGENCES` with their design reason. A
  * divergence outside that registry still warns, and a stale registry entry
  * warns too, so the exemption cannot silently mask a future drift.
  */
@@ -43,7 +44,12 @@ import { DEFAULT_WEAPON_SUBDIVISIONS, type WeaponId } from './weapons';
  * data change (a `subdivisions` edit or a ladder re-timing), so it must be
  * deliberate.
  */
-const EXPECTED_DIVERGENT: readonly WeaponId[] = ['cannon', 'rapid', 'railgun'];
+const EXPECTED_DIVERGENT: readonly WeaponId[] = [
+  'cannon',
+  'rapid',
+  'wave_laser',
+  'railgun',
+];
 
 /** Level-0 ladder density (onsets per beat) per weapon, for the named cases. */
 const LADDER_ONSETS_PER_BEAT: Record<WeaponId, number> = {
@@ -51,13 +57,15 @@ const LADDER_ONSETS_PER_BEAT: Record<WeaponId, number> = {
   spread: 0.5,
   dual: 0.5,
   rapid: 3.25,
-  wave_laser: 0.5,
+  wave_laser: 1,
   ricochet: 0.5,
   cluster: 0.25,
   options: 0.5,
   nova: 0.25,
   mortar: 0.5,
   arc: 1,
+  quake: 0.25,
+  depth_charge: 0.25,
   rear_guard: 1,
   broadside: 0.25,
   railgun: 0.5,
@@ -102,7 +110,7 @@ describe('weapon cadence divergence detection', () => {
         divergence.ladderOnsetsPerBeat,
       );
     }
-    // Spot-check the three deliberate superposition ladders.
+    // Spot-check the deliberate divergent ladders.
     expect(
       divergences.find((divergence) => divergence.weaponId === 'cannon'),
     ).toStrictEqual({
@@ -116,6 +124,13 @@ describe('weapon cadence divergence detection', () => {
       weaponId: 'rapid',
       nominalSubdivisions: 3,
       ladderOnsetsPerBeat: 3.25,
+    });
+    expect(
+      divergences.find((divergence) => divergence.weaponId === 'wave_laser'),
+    ).toStrictEqual({
+      weaponId: 'wave_laser',
+      nominalSubdivisions: 0.5,
+      ladderOnsetsPerBeat: 1,
     });
     expect(
       divergences.find((divergence) => divergence.weaponId === 'railgun'),
@@ -176,8 +191,9 @@ describe('weapon cadence divergence detection', () => {
       },
     ]);
 
-    expect(stale).toHaveLength(2);
+    expect(stale).toHaveLength(3);
     expect(stale.join('\n')).toContain('cannon');
+    expect(stale.join('\n')).toContain('wave_laser');
     expect(stale.join('\n')).toContain('railgun');
     expect(stale.join('\n')).toContain('drop the stale registry entry');
   });
@@ -196,7 +212,7 @@ describe('cadence warning text', () => {
     }
     // Agreeing weapons must not be named in the warning.
     expect(message).not.toContain('spread: nominal');
-    expect(message).not.toContain('wave_laser: nominal');
+    expect(message).not.toContain('ricochet: nominal');
   });
 
   it('is null when the nominal table and the live ladder agree everywhere', () => {

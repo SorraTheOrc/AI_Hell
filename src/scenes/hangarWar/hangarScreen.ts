@@ -46,9 +46,8 @@
  *   arrives from a chosen hex, an optional `targetHexId` is threaded into the
  *   same deployment builder, so the `▶ DEPLOY` row and the published
  *   {@link HangarBossIntel} describe **exactly** the hex the launch attacks.
- *   The intel comes from the shared authored ring data
- *   (`src/data/hexRingDefinitions.ts`, or an injectable `definitions`
- *   override), never a scene-local copy; an unknown/unauthored hex publishes
+ *   The intel comes from the shared generated ring definitions
+ *   (the seed-aware generator, or an injectable `definitions` override), never a scene-local copy; an unknown/undefined hex publishes
  *   an explicit unknown fallback instead of throwing. Every weapon row
  *   (the loadout selector and the unlock tree's weapon entries) also carries
  *   its {@link BossMatchup} against that boss, resolved by the F1 pure rule
@@ -179,6 +178,10 @@ import {
   type UpgradeRefusal,
 } from '../../core/hangarWar/hangarEconomy';
 import {
+  buildUpgradeRow,
+  type UpgradeVerdict,
+} from '../../core/hangarWar/upgradeShared';
+import {
   buyHangarUpgrade,
   createDefaultPayload,
 } from '../../core/hangarWar/hangarWarStore';
@@ -193,8 +196,10 @@ import {
   type HangarWarDeployment,
 } from './hangarDeployment';
 import { FocusManager } from '../../utils/focusManager';
-import { HEX_RING_DEFINITIONS } from '../../data/hexRingDefinitions';
-import type { HexRingDefinition } from '../../core/hangarWar/hexRing';
+import {
+  ringDefinitionsFor,
+  type HexRingDefinition,
+} from '../../core/hangarWar/hexRing';
 import {
   resolveBossMatchup,
   type BossMatchup,
@@ -424,7 +429,7 @@ export interface HangarWeaponOption {
    * The shared matchup glyph for this weapon against the selected hex
    * (AH-0MWL8965R008K588): the **same** vocabulary entry the fight draws, so
    * the selector and combat cannot drift. Resolved by the one matchup rule
-   * (`resolveHexMatchup` over the hex's authored lookup), never re-derived.
+   * (`resolveHexMatchup` over the hex's matchup lookup), never re-derived.
    */
   matchupGlyph: MatchupGlyph;
 }
@@ -832,24 +837,24 @@ export function buildHangarSavedBuildRows(
 }
 
 /**
- * The target hex's authored boss intel, as the config screen publishes it
+ * The target hex's generated boss intel, as the config screen publishes it
  * (AH-0MWMT4QXF0095CBN).
  *
- * Read from the shared authored ring definitions, never a scene-local copy.
- * Total: an empty ring (no target) or a stored hex with no authored definition
+ * Read from the shared seed-aware ring definitions, never a scene-local copy.
+ * Total: an empty ring (no target) or a stored hex with no ring definition
  * publishes `known: false` and an explicit unknown fallback rather than
  * throwing.
  */
 export interface HangarBossIntel {
   /** The resolved target hex (the hex `▶ DEPLOY` launches at), or `null`. */
   readonly hexId: string | null;
-  /** The boss that holds the target hex, or `null` when it is not authored. */
+  /** The boss that holds the target hex, or `null` when it has no definition. */
   readonly boss: string | null;
   /** What that boss is strong against (empty when unknown). */
   readonly strengths: readonly string[];
   /** What that boss is weak against (empty when unknown). */
   readonly weaknesses: readonly string[];
-  /** Whether an authored definition was found for the target hex. */
+  /** Whether a ring definition was found for the target hex. */
   readonly known: boolean;
 }
 
@@ -975,9 +980,9 @@ export interface HangarScreenModel {
    */
   savedBuildRows: HangarSavedBuildRow[];
   /**
-   * The target hex's authored boss intel (AH-0MWMT4QXF0095CBN): the resolved
-   * target, its boss name and authored strengths/weaknesses lists, or an
-   * explicit unknown fallback for an unauthored/unknown hex.
+   * The target hex's generated boss intel (AH-0MWMT4QXF0095CBN): the resolved
+   * target, its boss name and generated strengths/weaknesses lists, or an
+   * explicit unknown fallback for an undefined/unknown hex.
    */
   bossIntel: HangarBossIntel;
   /**
@@ -1149,8 +1154,10 @@ export function prerequisiteLabel(
  * The purchase branch (`canBuy`) only ever says *owned* about a kind the fleet
  * has, so this branch answers the next question: **is there a further level to
  * sell?** It asks the one pure economy rule (`costToUpgrade`) — no price, cap
- * or ownership decision is re-derived here — and returns `null` for the two
- * refusal classes that mean "this kind is not upgradeable at all":
+ * or ownership decision is re-derived here — feeds that verdict to the shared
+ * upgrade-row model (`buildUpgradeRow`, with the hangar's label vocabulary as
+ * its presentation parameter) and returns `null` for the two refusal classes
+ * that mean "this kind is not upgradeable at all":
  *
  * - `unknown` — a hull or modifier id (no permanent level), and
  * - `non-upgradeable` — a consumable or field-pickup-only power-up (producer
@@ -1189,32 +1196,46 @@ function buildUpgradeAffordance(
   // run already flies: it is the level the purchase raises **from**, and the
   // `+ 1` below is the level the purchase reaches (AC2).
   const level = currentUpgradeLevel(levels, entry.id);
+  // Project the hangar check onto the shared verdict shape the one upgrade-row
+  // model consumes; the row kind, price, shortfall and levels come from there.
+  const verdict: UpgradeVerdict = {
+    ok: check.ok,
+    reason: check.reason,
+    price: check.price,
+    shortfall: check.shortfall,
+    currentLevel: level,
+    nextLevel: refusal === 'capped' ? null : level + 1,
+  };
+  const upgradeRow = buildUpgradeRow(verdict, {
+    // The row advertises the level the purchase **reaches**, not the level held
+    // (AH-0MX2GVWG600317PY AC2); `nextLevel` is already null at the ceiling.
+    head: (facts) =>
+      `${entry.name} — LV ${facts.nextLevel ?? facts.currentLevel ?? level}/${MAX_PERMANENT_LEVEL}`,
+    separator: ' — ',
+    action: (facts) => {
+      if (facts.kind === 'capped') return 'MAX';
+      const priceLabel = formatHangarPrice(facts.price);
+      return facts.kind === 'upgrade'
+        ? `UPGRADE · ${priceLabel}`
+        : `UPGRADE · ${priceLabel} — NEED ${formatShortfall(facts.shortfall)}`;
+    },
+  });
   const state: HangarUnlockState =
-    refusal === 'capped'
+    upgradeRow.kind === 'capped'
       ? 'capped'
-      : refusal === null
+      : upgradeRow.kind === 'upgrade'
         ? 'upgradable'
         : 'upgrade-unaffordable';
-  const priceLabel = state === 'capped' ? null : formatHangarPrice(check.price);
-  const actionLabel =
-    state === 'capped'
-      ? 'MAX'
-      : state === 'upgradable'
-        ? `UPGRADE · ${priceLabel}`
-        : `UPGRADE · ${priceLabel} — NEED ${formatShortfall(check.shortfall)}`;
-  // The row advertises the level the purchase **reaches**, not the level held
-  // (AH-0MX2GVWG600317PY AC2). The clamp keeps a capped row at the ceiling
-  // (never `LV 6/5`); `capped` already means `level === MAX_PERMANENT_LEVEL`, so
-  // the clamp is a guard rather than a second rule.
-  const displayLevel = Math.min(level + 1, MAX_PERMANENT_LEVEL);
+  const priceLabel =
+    upgradeRow.kind === 'capped' ? null : formatHangarPrice(upgradeRow.price);
   return {
     state,
-    actionable: state === 'upgradable',
-    level,
+    actionable: upgradeRow.actionable,
+    level: upgradeRow.currentLevel ?? level,
     maxLevel: MAX_PERMANENT_LEVEL,
     upgradePriceLabel: priceLabel,
-    actionLabel,
-    label: `${entry.name} — LV ${displayLevel}/${MAX_PERMANENT_LEVEL} — ${actionLabel}`,
+    actionLabel: upgradeRow.actionLabel,
+    label: upgradeRow.label,
   };
 }
 
@@ -1238,7 +1259,7 @@ function buildUpgradeAffordance(
  *
  * @param payload — the payload whose hangar and ring are shown.
  * @param catalogue — the tree to present (injectable for tests/fixtures).
- * @param target — the target boss's authored lists, or `null` for no target
+ * @param target — the target boss's generated lists, or `null` for no target
  *   (every weapon row then resolves `neutral`).
  * @returns the unlock rows, in catalogue order.
  */
@@ -1357,7 +1378,7 @@ export function buildHangarHullOptions(
  *
  * @param payload — the payload to present (never mutated).
  * @param catalogue — the tree to resolve against (injectable for tests).
- * @param target — the target boss's authored lists, or `null` for no target.
+ * @param target — the target boss's generated lists, or `null` for no target.
  * @param deployment — the resolved deployment (built once by the model);
  *   defaults to building it from `payload` so the function is total.
  * @returns the weapon selector rows, in owned order.
@@ -1377,7 +1398,7 @@ export function buildHangarWeaponOptions(
   const resolved = deployment
     ?? buildHangarDeployment(payload, { catalogue });
   const admitted = new Set(admittedDeploymentDropIds(resolved));
-  // The verdict comes from the **one** matchup rule over the hex's authored
+  // The verdict comes from the **one** matchup rule over the hex's generated
   // lookup — the selector never re-derives it (AH-0MWL8965R008K588).
   const lookup = target
     ? buildAuthoredVerdictLookup(target.strengths, target.weaknesses)
@@ -1790,20 +1811,20 @@ export function buildHangarDeployRow(
 }
 
 /**
- * Resolves the authored boss intel for a target hex (pure and total).
+ * Resolves the boss intel for a target hex (pure and total).
  *
- * The definition comes from the shared authored ring data (or an injected
- * {@link HangarScreenModelOptions.definitions} override), never a scene-local
- * copy. A `null` target (an empty ring) or an unauthored/unknown hex publishes
+ * The definition comes from the shared generated ring definitions (or an
+ * injected {@link HangarScreenModelOptions.definitions} override), never a
+ * scene-local copy. A `null` target (an empty ring) or an unknown hex publishes
  * `known: false` with the explicit unknown fallback rather than throwing.
  *
  * @param hexId — the resolved target hex id, or `null`.
- * @param definitions — the authored definitions to read (defaults to shipped).
+ * @param definitions — the ring definitions to read (defaults to empty).
  * @returns the boss intel the screen publishes.
  */
 export function buildHangarBossIntel(
   hexId: string | null,
-  definitions: readonly HexRingDefinition[] = HEX_RING_DEFINITIONS,
+  definitions: readonly HexRingDefinition[] = [],
 ): HangarBossIntel {
   const definition = hexId === null
     ? undefined
@@ -2516,7 +2537,7 @@ export function buildHangarDetail(
  *
  * @param payload — the payload to present (never mutated).
  * @param catalogue — the tree to present (injectable for tests/fixtures).
- * @param options — target hex, authored definitions and restart state.
+ * @param options — target hex, ring definitions and restart state.
  * @returns the model rendered by the game and the gym.
  */
 export function buildHangarScreenModel(
@@ -2531,7 +2552,17 @@ export function buildHangarScreenModel(
   const deployRow = buildHangarDeployRow(payload, catalogue, {
     targetHexId: options.targetHexId ?? null,
   });
-  const definitions = options.definitions ?? HEX_RING_DEFINITIONS;
+  // An injected override wins; otherwise the ring is generated from the
+  // payload seed (AH-0MWLE7628003D0V5) so the deploy row keeps its boss intel
+  // and matchup tags all the way out.
+  const ringIndex =
+    typeof payload.ring.ringIndex === 'number' &&
+    Number.isFinite(payload.ring.ringIndex) &&
+    payload.ring.ringIndex >= 1
+      ? Math.trunc(payload.ring.ringIndex)
+      : 1;
+  const definitions =
+    options.definitions ?? ringDefinitionsFor(payload.seed, ringIndex);
   const target = deployRow.hexId === null
     ? null
     : definitions.find((entry) => entry.id === deployRow.hexId) ?? null;
@@ -2736,9 +2767,12 @@ export function purchaseHangarEntry(
  * feeds the **one** pure economy rule, `buyUpgrade`, the fleet's persisted
  * levels and writes the raised snapshot back into the payload); this updater
  * only carries the war's ring context, exactly as {@link purchaseHangarEntry}
- * does for {@link buy}. The caller persists the result through
- * `hangarWarStore.saveHangarWarPayload`, so the spent currency and the raised
- * level can never land separately.
+ * does for {@link buy}. It opts in to `equipOnUpgrade` so an upgraded weapon
+ * is auto-fitted like a purchased plan (no extra charge; skipped when the
+ * shared six-slot trim would discard it) — this item
+ * AH-0MXTN19QE0043XF4. The caller persists the result through
+ * `hangarWarStore.saveHangarWarPayload`, so the spent currency, the raised
+ * level and the auto-fit can never land separately.
  *
  * A refusal (`unknown` / `non-upgradeable` / `unowned` / `capped` /
  * `unaffordable`) spends nothing and raises no level, so a stale UI can never
@@ -2752,9 +2786,12 @@ export function upgradeHangarKind(
   payload: HangarWarPayload,
   kindId: string,
 ): HangarUpgradeUpdateResult {
-  const outcome = buyHangarUpgrade(payload, kindId, {
-    ringIndex: payload.ring.ringIndex,
-  });
+  const outcome = buyHangarUpgrade(
+    payload,
+    kindId,
+    { ringIndex: payload.ring.ringIndex },
+    { equipOnUpgrade: true },
+  );
   return {
     ok: outcome.ok,
     reason: outcome.reason,
@@ -2897,8 +2934,8 @@ export interface HangarBuildoutApplyResult {
  *
  * @param payload — the persistent war payload (never mutated).
  * @param catalogue — the tree ownership is resolved against (defaults shipped).
- * @param target — the target hex's authored lists (the model's `bossIntel`),
- *   or `null` for an unauthored/unknown target (every weapon neutral).
+ * @param target — the target hex's generated lists (the model's `bossIntel`),
+ *   or `null` for an undefined/unknown target (every weapon neutral).
  * @returns whether anything changed, the applied suggestion and the fresh
  *   payload to persist.
  */
@@ -3431,9 +3468,9 @@ export interface HangarScreenModelOptions {
    */
   readonly targetHexId?: string | null;
   /**
-   * The authored ring definitions to read (injectable for tests/fixtures).
-   * Defaults to the shipped `HEX_RING_DEFINITIONS`, so the game and the gym
-   * can never present a scene-local copy of the intel.
+   * The ring definitions to read (injectable for tests/fixtures). Defaults to
+   * the seed-generated ring, so the game and the gym can never present a
+   * scene-local copy of the intel.
    */
   readonly definitions?: readonly HexRingDefinition[];
   /**
@@ -3581,9 +3618,9 @@ export const HANGAR_INTEL_HEADING = 'TARGET INTEL';
 export const HANGAR_INTEL_BOSS_LABEL = 'BOSS';
 export const HANGAR_INTEL_STRENGTHS_LABEL = 'STRENGTHS';
 export const HANGAR_INTEL_WEAKNESSES_LABEL = 'WEAKNESSES';
-/** The explicit fallback an unknown/unauthored hex renders. */
+/** The explicit fallback an unknown/ungenerated hex renders. */
 export const HANGAR_INTEL_UNKNOWN = 'unknown';
-/** An authored list with no entries renders as this (not "unknown"). */
+/** An generated list with no entries renders as this (not "unknown"). */
 export const HANGAR_INTEL_NONE = 'none';
 /** The heading suffix when the war has no target hex (an empty ring). */
 export const HANGAR_INTEL_NO_HEX = 'no hex';
@@ -3599,7 +3636,7 @@ export const HANGAR_INTEL_NO_HEX = 'no hex';
  *
  * | Key | Holds |
  * |---|---|
- * | `target-intel` | the target hex's authored boss intel |
+ * | `target-intel` | the target hex's generated boss intel |
  * | `unlocks` | the purchase tree (scrollable) |
  * | `detail` | the centre detail panel for the focused row (or the deployment) |
  * | `selector` | hulls, loadout, modifiers and saved builds (scrollable) |
@@ -4340,7 +4377,7 @@ function rowText(
   return text;
 }
 
-/** An authored intel list as rendered (`unknown` when the hex is unauthored). */
+/** A matchup intel list as rendered (`unknown` when the hex is undefined). */
 function formatIntelList(list: readonly string[], known: boolean): string {
   if (!known) return HANGAR_INTEL_UNKNOWN;
   return list.length > 0 ? list.join(', ') : HANGAR_INTEL_NONE;

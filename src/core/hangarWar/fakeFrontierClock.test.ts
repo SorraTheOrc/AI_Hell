@@ -434,7 +434,7 @@ describe('applyFakeFrontierTick — reinforcement parity with runFrontierTick (A
       shipped.payload,
       shipped.record,
     ).reinforcedLine;
-    expect(harnessLine).toBe('HEX REINFORCED: b AGG 0 → 1');
+    expect(harnessLine).toBe('HEX REINFORCED: (0, 0) AGG 0 → 1');
     expect(harnessLine).toBe(shippedLine);
   });
 

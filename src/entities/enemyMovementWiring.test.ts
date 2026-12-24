@@ -103,15 +103,30 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
     const swarm = new Swarm(scene, { x: 0, y: 0, formationOffset: OFFSET }, 0);
     const diver = new Diver(scene, { x: 0, y: 0, formationOffset: OFFSET });
 
-    expect(scout.movementId).toBe(SCOUT_WIGGLE_ID);
-    expect(tank.movementId).toBe(TANK_HOLD_MOVE_ID);
+    expect(scout.movementId).toBe(null);
+    expect(scout.movementPathRun, 'Scout rides the shared movement path').toBeDefined();
+    expect(tank.movementId).toBe(null);
+    expect(tank.movementPathRun, 'Tank rides the shared movement path').toBeDefined();
+    expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
+      'strafe',
+    ]);
     expect(phaser.movementId).toBe(PHASER_ORBIT_ID);
+    expect(
+      phaser.movementPathRun?.entries.map((entry) => entry.id),
+    ).toEqual(['loop']);
     expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
+    expect(
+      swarm.movementPathRun?.entries.map((entry) => entry.id),
+      'Swarm layers the shared bounce + slot-swap path on its cluster drift',
+    ).toEqual(['bounce', 'slot-swap']);
     expect(diver.movementId).toBe(DIVER_STATE_MACHINE_ID);
 
-    for (const archetype of ['scout', 'tank', 'phaser', 'swarm', 'diver']) {
+    for (const archetype of ['phaser', 'swarm', 'diver']) {
       expect(movementComponentIdForArchetype(archetype)).toBeDefined();
     }
+    // The Scout and Tank default to the shared movement path, not a component.
+    expect(movementComponentIdForArchetype('scout')).toBeUndefined();
+    expect(movementComponentIdForArchetype('tank')).toBeUndefined();
   });
 
   it('honours a config movementId override and drives the entity with it', async () => {
@@ -135,7 +150,9 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
 
   it('switches components at runtime with a freshly seeded state', async () => {
     booted = await bootScene([HarnessScene]);
-    const scout = makeScout({ rng: () => 0.25 });
+    // Explicit component: the Scout's default motion is the shared movement
+    // path, so this test wires `scout-wiggle` deliberately.
+    const scout = makeScout({ rng: () => 0.25, movementId: SCOUT_WIGGLE_ID });
 
     // First Scout tick: seeded phase pi/2, advanced by dt * 2 rad.
     scout.applyFormationPosition(100, 100, 0.5, 0, 0);
@@ -160,7 +177,9 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
     booted = await bootScene([HarnessScene]);
 
     const before = ENEMY_MOVEMENT_REGISTRY.size;
-    const scout = makeScout();
+    // Explicit component: the Scout's default motion is the shared movement
+    // path (AH-0MXCE2E58004JS1U), which registers no component entry.
+    const scout = makeScout({ movementId: SCOUT_WIGGLE_ID });
     expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + 1);
 
     scout.destroy();

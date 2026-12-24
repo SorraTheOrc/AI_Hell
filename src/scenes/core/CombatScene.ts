@@ -40,18 +40,21 @@ import {
 import {
   playBulletDestructionSound,
   playDestructionSound,
+  playEnemyHitSound,
   playForceFieldReflectSound,
   playMortarDetonationSound,
   playMortarImpactSound,
   playPhaseShiftSound,
   playWeaponImpactCue,
   playNovaImpactSound,
+  playQuakeImpactSound,
+  playDepthChargeImpactSound,
 } from '../../audio/effects';
 import { Boss } from '../../entities/Boss';
 import { Player } from '../../entities/Player';
 import type { PlayerBullet } from '../../entities/PlayerBullet';
 import { resolveBulletVsBulletImpact, spawnBulletImpact } from '../../vfx/bulletImpact';
-import { spawnMortarBurst, spawnNovaRing, spawnArcChain, type ArcChainPoint } from '../../vfx/aoeEffect';
+import { spawnMortarBurst, spawnNovaRing, spawnQuakeRing, spawnDepthChargeBurst, spawnArcChain, type ArcChainPoint } from '../../vfx/aoeEffect';
 import { spawnMiningLaserBeam } from '../../vfx/miningLaserBeam';
 import { spawnOrbitalStrike } from '../../vfx/orbitalStrike';
 import { selectOrbitalStrikeTarget } from './strikeTargeting';
@@ -550,7 +553,7 @@ export abstract class CombatScene<
    * from the hex's authored `strengths`/`weaknesses`) and carried onto the
    * mini-boss config through `hexMiniBossConfigForLevel`, so the game, the
    * attract run and every gym read one value rather than re-deriving it
-   * (parent AC4). Default `null` — an unauthored run resolves every weapon as
+   * (parent AC4). Default `null` — an undefined run resolves every weapon as
    * `'neutral'`, byte-for-byte today's damage.
    */
   protected getMatchupLookup(): WeaponVerdictLookup | null {
@@ -614,7 +617,7 @@ export abstract class CombatScene<
    *
    * `effective` doubles the offered hit points, `resisted` pays one hit point
    * per **two** connected shots through the per-target, per-weapon ledger, and
-   * `neutral` (including an unauthored hex or a blank weapon id) leaves them
+   * `neutral` (including an ungenerated hex or a blank weapon id) leaves them
    * unchanged. Every enemy is charged — one-hit chaff and force-fielded
    * enemies included (AH-0MXB0M3JA008X1X2), so a resisted loadout needs two
    * shots per chaff and twice the hits to strip a force field.
@@ -785,15 +788,19 @@ export abstract class CombatScene<
       }
       // Multi-hit entity: finalise the kill exactly once on the lethal blow
       // (the entity's `takeDamage()` has already run `destroySelf()` and
-      // cleared `alive`). A non-lethal hit flashes at the impact point so the
-      // player can read that the hit registered — the per-weapon impact
+      // cleared `alive`). A non-lethal hit plays the shared enemy-hit cue and
+      // (when the weapon declares no impactFx) flashes at the impact point so
+      // the player can read that the hit registered — the per-weapon impact
       // (drawn below) layers its distinct flash on top.
       if (!enemy.alive) {
         this.finaliseEnemyKill(enemy);
-      } else if (!bullet.impactFx) {
-        spawnBulletImpact(this, bullet.x, bullet.y, {
-          registry: this.bulletImpactEffects,
-        });
+      } else {
+        this.resolveNonLethalEnemyHit(enemy);
+        if (!bullet.impactFx) {
+          spawnBulletImpact(this, bullet.x, bullet.y, {
+            registry: this.bulletImpactEffects,
+          });
+        }
       }
     } else {
       // A single-hit entity with no hit-point model is destroyed by the first
@@ -873,6 +880,25 @@ export abstract class CombatScene<
       duration: resolved.duration,
       shape: resolved.shape,
     });
+  }
+
+  /**
+   * Shared **non-lethal enemy hit** feedback seam (AH-0MXCCKKOS005GRWU, parent
+   * AH-0MXBYUK0W004CJVD AC4): plays the dedicated enemy-hit cue whenever a
+   * player shot lands on a surviving hull. Both shared damage seams
+   * (`damageEnemyWithBullet` and `damageEnemyViaAoe`) call this, so the game
+   * and every gym sound identically; the Boss keeps its own per-hit cue
+   * (`playBossHitSound`) inside `Boss.takeDamage`. A hit a force field absorbs
+   * is silent here — the field's own break cue owns that feedback.
+   */
+  protected resolveNonLethalEnemyHit(enemy: TEnemy): void {
+    if (
+      (enemy as unknown as { lastHitAbsorbed?: boolean }).lastHitAbsorbed ===
+      true
+    ) {
+      return;
+    }
+    playEnemyHitSound();
   }
 
   /**
@@ -1010,7 +1036,11 @@ export abstract class CombatScene<
         enemy.takeDamage();
         this.reportPlayerDamageApplied(enemy);
       }
-      if (!enemy.alive) this.finaliseEnemyKill(enemy);
+      if (!enemy.alive) {
+        this.finaliseEnemyKill(enemy);
+      } else {
+        this.resolveNonLethalEnemyHit(enemy);
+      }
     } else {
       // A single-hit entity with no hit-point model is destroyed by the first
       // hit point the charge actually pays (see `damageEnemyWithBullet`), so a
@@ -1367,6 +1397,12 @@ export abstract class CombatScene<
       // so the game and every gym sound the identical nova impact — mirroring
       // the Mortar detonation cue in `spawnAoeDetonationVfx`.
       playNovaImpactSound();
+    } else if (def.id === 'quake' && def.aoe) {
+      // Quake (F3, parent AH-0MXEIDMD40018VSV): the shared onFire seam draws
+      // its expanding ground-wave ring and plays the low ground thump, so the
+      // game and every gym resolve the ring through identical core code.
+      spawnQuakeRing(this, x, y, def.aoe.radius, { registry: this.aoeEffects });
+      playQuakeImpactSound();
     }
   }
 
@@ -1401,6 +1437,18 @@ export abstract class CombatScene<
       // sound the identical Mortar connect (AH-0MV822C250051OVN).
       playMortarImpactSound();
       playMortarDetonationSound();
+    } else if (def.id === 'depth_charge' && def.aoe) {
+      // Depth Charge (F4, parent AH-0MXEIDMD40018VSV): each of the pair's
+      // detonations draws its small pressure-ring burst and plays the baked
+      // low impact cue through the shared onRandom seam, so the game and
+      // every gym resolve the pair through identical core code. Graphics are
+      // culled off-screen, but the cue always plays (mirroring Mortar).
+      if (this.isPointInPlayBounds(x, y)) {
+        spawnDepthChargeBurst(this, x, y, def.aoe.radius, {
+          registry: this.aoeEffects,
+        });
+      }
+      playDepthChargeImpactSound();
     }
   }
 
@@ -1875,6 +1923,13 @@ export abstract class CombatScene<
 
     for (let enemyIndex = 0; enemyIndex < enemyBulletCount; enemyIndex += 1) {
       const eb = enemyBullets[enemyIndex];
+      // A telegraphed beam hazard (AH-0MXCCKJD8007AVNT) is a stationary
+      // hazard segment, not a shootable projectile: player fire passes
+      // through it and it survives to its bounded expiry.
+      if (eb.beamHazard !== undefined) {
+        keptEnemy[keptEnemyCount++] = eb;
+        continue;
+      }
       const bulletX = eb.graphics.x;
       const bulletY = eb.graphics.y;
       const bulletRadius = baseBulletRadius * eb.graphics.scale;
@@ -1983,6 +2038,62 @@ export abstract class CombatScene<
       const bulletX = eb.graphics.x;
       const bulletY = eb.graphics.y;
       const bulletRadius = baseBulletRadius * eb.graphics.scale;
+      // Minefield proximity hazard (AH-0MXCCKHYY004C4PR): a mine is harmless
+      // until the shared `mine` behaviour latches it armed, and only
+      // detonates once that behaviour has latched an armed proximity trigger.
+      // Force Field defuses one charge; otherwise the blast lands through the
+      // shared player-hit path (invulnerability respected). This branch lives
+      // in the shared combat pass, so the game and every gym run the same
+      // mine resolution with no scene-local mine logic.
+      // Telegraphed enemy laser beam (AH-0MXCCKJD8007AVNT): the shared
+      // `enemyBeamHazard` handle owns the charge/live/expiry clock, the
+      // non-wrapping segment test and the damage-once latch. The hit lands
+      // through the shared player-hit path (invulnerability respected); the
+      // beam is not a reflectable projectile, so Force Field does not reflect
+      // it and the hazard stays until its bounded duration expires. This
+      // branch lives in the shared combat pass, so PlayScene and every gym
+      // resolve the beam with no scene-local code.
+      const beamHazard = eb.beamHazard;
+      if (beamHazard !== undefined) {
+        if (
+          this.invulnerable <= 0 &&
+          beamHazard.tryConsumeHit(player.x, player.y, playerHull)
+        ) {
+          this._hitPlayer();
+        }
+        keptEnemy2[keptEnemy2Count++] = eb;
+        continue;
+      }
+      const behaviour = eb.behaviour;
+      if (behaviour !== undefined && behaviour.kind === 'mine') {
+        if (!behaviour.armed || !behaviour.triggered) {
+          keptEnemy2[keptEnemy2Count++] = eb;
+          continue;
+        }
+        if (
+          effects.isForceFieldActive() &&
+          this._overlaps(
+            bulletX,
+            bulletY,
+            bulletRadius,
+            player.x,
+            player.y,
+            effects.forceFieldRadius(),
+          ) &&
+          effects.tryConsumeForceFieldReflect()
+        ) {
+          spawnBulletImpact(this, bulletX, bulletY, {
+            registry: this.bulletImpactEffects,
+            color: FORCE_FIELD_COLOR,
+          });
+          playForceFieldReflectSound();
+          eb.graphics.destroy();
+          continue;
+        }
+        this._detonateMine(eb);
+        eb.graphics.destroy();
+        continue;
+      }
       if (
         effects.isForceFieldActive() &&
         this._overlaps(
@@ -2297,6 +2408,25 @@ export abstract class CombatScene<
       registry: this.bulletImpactEffects,
       color: enemyBullet.color,
     });
+  }
+
+  /**
+   * Detonates one armed, proximity-triggered mine through the shared
+   * enemy-bullet-vs-player pass (AH-0MXCCKHYY004C4PR): an impact flash and
+   * cue at the mine, then the player hit unless invulnerable. The caller owns
+   * the mine's removal.
+   */
+  private _detonateMine(enemyBullet: TBullet): void {
+    const x = enemyBullet.graphics.x;
+    const y = enemyBullet.graphics.y;
+    playBulletDestructionSound();
+    spawnBulletImpact(this, x, y, {
+      registry: this.bulletImpactEffects,
+      color: enemyBullet.color ?? 0xff5544,
+      radius: 14,
+      duration: 0.18,
+    });
+    if (this.invulnerable <= 0) this._hitPlayer();
   }
 
   /**

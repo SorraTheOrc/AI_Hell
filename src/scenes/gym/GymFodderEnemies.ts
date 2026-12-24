@@ -10,7 +10,12 @@
  * and its registries (`FORMATION_BUILDERS`, `createEnemyFromConfig`).
  *
  * Editor panel (plain-DOM, mirrors `GymPlayer`): an enemy-type `<select>`
- * (every non-boss config, discovery-driven), sliders/selects/colour inputs
+ * (every non-boss config, discovery-driven), a weapon-mix `<select>` listing
+ * every registered enemy weapon from the shared
+ * `src/entities/enemyWeapons.ts` registry (a session-only harness override
+ * that re-arms the active archetype through the shared `fireForEnemy`
+ * dispatcher and is never persisted, AH-0MXCCKLDJ005BXJE), an elite scenario
+ * `<select>`, sliders/selects/colour inputs
  * for movement/shot/visuals/formationKind plus Save / Save As… buttons.
  * Choosing a different enemy rebuilds the scene through the shared
  * `respawnFormation()` clean-slate seam and resyncs every panel control from
@@ -43,6 +48,11 @@ import {
 import { makeCollapsible } from '../../utils/gymPanel';
 import { createEnemyFromConfig, type EnemyEntity } from '../../entities/enemyFactory';
 import { fireForEnemy } from '../../entities/enemyFire';
+import {
+  ENEMY_WEAPON_REGISTRY,
+  effectiveEnemyWeaponId,
+  isValidEnemyWeaponId,
+} from '../../entities/enemyWeapons';
 import { createBullet } from '../../entities/bulletUtils';
 import {
   isEliteBehaviour,
@@ -126,6 +136,14 @@ export const ENEMY_FORCE_FIELD_NOTE_ID = 'enemy-gym-force-field-note';
  */
 export const ENEMY_ELITE_SELECT_ID = 'enemy-gym-elite-select';
 
+/**
+ * In-panel weapon-mix selector (AH-0MXCCKLDJ005BXJE). Lists every id in the
+ * shared `ENEMY_WEAPON_REGISTRY`; the choice re-arms the active archetype with
+ * that weapon for the session only — a harness-only override, never persisted
+ * to the CSV.
+ */
+export const ENEMY_WEAPON_SELECT_ID = 'enemy-gym-weapon-select';
+
 /** Selector value meaning "no elite — every spawn ordinary" (the default). */
 export const GYM_ELITE_NONE = 'none' as const;
 
@@ -178,7 +196,10 @@ const ENEMY_SLIDER_RANGES: Record<string, { min: number; max: number; step: numb
   startYMax: { min: 0, max: GAME_HEIGHT, step: 1 },
   size: { min: 6, max: 80, step: 1 },
   bulletSize: { min: 1, max: 12, step: 1 },
-  fireInterval: { min: 100, max: 5000, step: 50 },
+  // Beat-grid cadence (AH-0MXCCKK16008EMUC AC3): the slider steps on the shared
+  // 187.5 ms 16th-note lattice (80 BPM) so a designer cannot author an off-grid
+  // fireInterval in the gym.
+  fireInterval: { min: 187.5, max: 4875, step: 187.5 },
   shotProbability: { min: 0, max: 1, step: 0.05 },
   bulletSpeed: { min: 40, max: 600, step: 5 },
   // Bullet TTL in seconds — matches FACTOR_RANGES.bulletLifetime so designers
@@ -292,15 +313,25 @@ type GymFodderEnemiesBullet = FormationSceneBullet;
 function enemyConfigToFormationConfig(
   enemyKey: string,
   elite: EliteBehaviour | null = null,
+  weaponOverride: string | null = null,
 ): EnemyFormationConfig<EnemyEntity, GymFodderEnemiesBullet> {
   const cfg: EnemyConfig = loadEnemyConfig(enemyKey ?? GYM_FODDER_ENEMIES_DEFAULT_KEY);
   const key = cfg.key || enemyKey || GYM_FODDER_ENEMIES_DEFAULT_KEY;
   const builder = getFormationBuilder(cfg.formationKind);
 
   // Shared archetype→tryFire dispatch (AH-0MUII3BBW000XZ46): a new
-  // archetype is wired once, in `src/entities/enemyFire.ts`.
+  // archetype is wired once, in `src/entities/enemyFire.ts`. The optional
+  // `weaponOverride` is the panel's session-only weapon-mix choice
+  // (AH-0MXCCKLDJ005BXJE): it is resolved by that same shared dispatcher, so
+  // the gym fires the identical registry definition the game does — no
+  // gym-local weapon table, construction or cadence rule.
   const collectBullets = (entity: EnemyEntity, now: number): GymFodderEnemiesBullet[] =>
-    fireForEnemy<GymFodderEnemiesBullet>(entity, key, now);
+    fireForEnemy<GymFodderEnemiesBullet>(
+      entity,
+      key,
+      now,
+      weaponOverride ?? undefined,
+    );
 
   return {
     sceneKey: 'GymFodderEnemies',
@@ -400,6 +431,9 @@ function centipedePanelConfig(): EnemyConfig {
     startYMin: startY,
     startYMax: startY,
     shotPattern: 'none',
+    // Segments never fire (same in the game), so the panel's weapon selector
+    // reads the non-firing weapon for this non-config archetype.
+    weaponId: 'none',
     movementClass: 'roamer',
     attackClass: 'contact',
   };
@@ -410,6 +444,12 @@ export class GymFodderEnemies extends GymFormationScene<EnemyEntity, GymFodderEn
   private activeConfig: EnemyConfig = loadEnemyConfig(GYM_FODDER_ENEMIES_DEFAULT_KEY);
   /** The scenario-selected elite behaviour, or `null` for an ordinary field. */
   private _eliteBehaviour: EliteBehaviour | null = null;
+  /**
+   * Session-only weapon-mix override (AH-0MXCCKLDJ005BXJE): a registered
+   * weapon id that wins over the active archetype's configured `weaponId` for
+   * this gym session. `null` = use the configured weapon. Never persisted.
+   */
+  private _weaponOverride: string | null = null;
   private panel: HTMLDivElement | null = null;
   /** Config-tuning controls container; hidden while a non-config archetype runs. */
   private _configBody: HTMLDivElement | null = null;
@@ -436,7 +476,11 @@ export class GymFodderEnemies extends GymFormationScene<EnemyEntity, GymFodderEn
       this.config = centipedeFormationConfig('GymFodderEnemies');
     } else {
       this.activeConfig = loadEnemyConfig(key);
-      const next = enemyConfigToFormationConfig(key, this._eliteSelection());
+      const next = enemyConfigToFormationConfig(
+        key,
+        this._eliteSelection(),
+        this._weaponSelection(),
+      );
       this.config = next;
     }
     this._resolveFormationBase();
@@ -497,6 +541,11 @@ export class GymFodderEnemies extends GymFormationScene<EnemyEntity, GymFodderEn
     // spawn of the selected archetype through the shared `eliteMechanics`
     // modifiers, so every bounded behaviour can be exercised in the gym.
     configBody.appendChild(this._eliteSelectRow());
+
+    // Weapon-mix selector (AH-0MXCCKLDJ005BXJE): lists every registered enemy
+    // weapon from the shared registry; the choice is a session-only harness
+    // override that never touches the CSV row.
+    configBody.appendChild(this._weaponSelectRow());
 
     // Numeric sliders.
     for (const [field, range] of Object.entries(ENEMY_SLIDER_RANGES)) {
@@ -640,6 +689,35 @@ export class GymFodderEnemies extends GymFormationScene<EnemyEntity, GymFodderEn
     }
     select.value = this._eliteBehaviour ?? GYM_ELITE_NONE;
     select.addEventListener('change', () => this._onEliteSelect());
+    row.append(label, select);
+    return row;
+  }
+
+  /**
+   * The weapon-mix select row (AH-0MXCCKLDJ005BXJE). Not a persisted
+   * `EnemyConfig` field: options are read straight from the shared
+   * `ENEMY_WEAPON_REGISTRY` (so a newly registered weapon appears with no
+   * gym-local table), and choosing one re-arms the active archetype through
+   * the shared `fireForEnemy` dispatcher for this session only.
+   */
+  private _weaponSelectRow(): HTMLElement {
+    const row = document.createElement('label');
+    row.className = 'gym-panel-row';
+    const label = document.createElement('span');
+    label.textContent = 'weapon';
+    label.className = 'gym-panel-label';
+    const select = document.createElement('select');
+    select.id = ENEMY_WEAPON_SELECT_ID;
+    select.setAttribute('aria-label', 'Enemy weapon');
+    for (const weaponId of Object.keys(ENEMY_WEAPON_REGISTRY)) {
+      const o = document.createElement('option');
+      o.value = weaponId;
+      o.textContent = weaponId;
+      o.title = ENEMY_WEAPON_REGISTRY[weaponId].description;
+      select.appendChild(o);
+    }
+    select.value = this._activeWeaponId();
+    select.addEventListener('change', () => this._onWeaponSelect());
     row.append(label, select);
     return row;
   }
@@ -799,6 +877,10 @@ export class GymFodderEnemies extends GymFormationScene<EnemyEntity, GymFodderEn
       `#${ENEMY_ELITE_SELECT_ID}`,
     );
     if (eliteSelect) eliteSelect.value = this._eliteBehaviour ?? GYM_ELITE_NONE;
+    const weaponSelect = this.panel.querySelector<HTMLSelectElement>(
+      `#${ENEMY_WEAPON_SELECT_ID}`,
+    );
+    if (weaponSelect) weaponSelect.value = this._activeWeaponId();
     for (const field of Object.keys(ENEMY_SLIDER_RANGES)) {
       const input = this.panel.querySelector<HTMLInputElement>(`input[data-config="${field}"]`);
       const value = this.panel.querySelector<HTMLElement>(`output[data-config-value="${field}"]`);
@@ -954,8 +1036,51 @@ export class GymFodderEnemies extends GymFormationScene<EnemyEntity, GymFodderEn
     this.config = enemyConfigToFormationConfig(
       this.pendingKey,
       this._eliteSelection(),
+      this._weaponSelection(),
     );
     this.respawnFormation();
+  }
+
+  /**
+   * Weapon-mix selector change handler (AH-0MXCCKLDJ005BXJE): re-arms the
+   * current archetype with the chosen registered weapon through the shared
+   * `fireForEnemy` dispatcher for this session only. Choosing the archetype's
+   * own configured weapon clears the override (`null`); unknown values are
+   * ignored, and the CSV config is never written.
+   */
+  private _onWeaponSelect(): void {
+    if (this.pendingKey === GYM_FODDER_ENEMIES_CENTIPEDE_KEY) return;
+    const select = this.panel?.querySelector<HTMLSelectElement>(
+      `#${ENEMY_WEAPON_SELECT_ID}`,
+    );
+    const value = select?.value ?? '';
+    if (!isValidEnemyWeaponId(value)) return;
+    const configured = effectiveEnemyWeaponId(this.activeConfig);
+    this._weaponOverride = value === configured ? null : value;
+    this.config = enemyConfigToFormationConfig(
+      this.pendingKey,
+      this._eliteSelection(),
+      this._weaponSelection(),
+    );
+    // Shared formation-respawn seam: tears down and re-arms the formation at
+    // its initial geometry (the same clean-slate path the Respawn button and
+    // the elite scenario selector use).
+    this.respawnFormation();
+  }
+
+  /**
+   * The weapon override this gym may apply. The Centipede chain is a
+   * non-config archetype whose segments never fire (in the game either), so
+   * the selector is neutral for it.
+   */
+  private _weaponSelection(): string | null {
+    if (this.pendingKey === GYM_FODDER_ENEMIES_CENTIPEDE_KEY) return null;
+    return this._weaponOverride;
+  }
+
+  /** The weapon id the active archetype arms: the session override or its config. */
+  private _activeWeaponId(): string {
+    return this._weaponSelection() ?? effectiveEnemyWeaponId(this.activeConfig);
   }
 
   /**
@@ -1010,7 +1135,11 @@ export class GymFodderEnemies extends GymFormationScene<EnemyEntity, GymFodderEn
     }
 
     this.activeConfig = loadEnemyConfig(key);
-    this.config = enemyConfigToFormationConfig(key, this._eliteSelection());
+    this.config = enemyConfigToFormationConfig(
+      key,
+      this._eliteSelection(),
+      this._weaponSelection(),
+    );
     this._setConfigBodyVisible(true);
 
     // Shared formation-respawn seam — destroys the old formation and spawns
@@ -1271,5 +1400,22 @@ export class GymFodderEnemies extends GymFormationScene<EnemyEntity, GymFodderEn
 
   get isPlayerEnabled(): boolean {
     return this._playerEnabled;
+  }
+
+  /**
+   * The session-only weapon-mix override (AH-0MXCCKLDJ005BXJE), or `null`
+   * when the active archetype fires its configured `weaponId`.
+   */
+  get weaponOverride(): string | null {
+    return this._weaponSelection();
+  }
+
+  /**
+   * The effective weapon id the active archetype currently arms: the session
+   * override when set, otherwise the configured `weaponId` resolved from the
+   * shared registry (`effectiveEnemyWeaponId`).
+   */
+  get activeWeaponId(): string {
+    return this._activeWeaponId();
   }
 }

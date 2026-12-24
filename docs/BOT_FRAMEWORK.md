@@ -395,6 +395,52 @@ the pre-change content-value-only payoff. The blend is then relaxed toward `1`
 by `diversionOpportunity` exactly as before, so a thinning screen still hands
 more weight to collecting.
 
+**On-route diversion (AH-0MXLSW8A6009B3KE).** A pickup lying between the ship
+and the enemy the bot is **engaging** is cheap because the bot is already
+flying that way — its cost is the detour from the current route, not its
+isolation distance. Cheapness is therefore the **larger** of the proximity
+term and an on-route alignment term:
+`max(proximity, onRoute × onRouteDiversionWeight)`. The route reference is
+`engagedEnemyTarget` — the same `bestWeightedTarget` over `enemyTargets` with
+the content threat weighting that the `engage` behaviour makes, wrap-aware,
+or `null` when no live non-asteroid enemy exists. The alignment
+(`onRouteAlignmentFactor`) is the product of a lateral corridor and an
+along-route window: full on the wrapped ship→enemy line, falling linearly to
+`0` at `onRouteCorridorWidth` px of cross-track offset; zero behind the ship,
+rising with along-route coverage of the ship→enemy segment, and falling to `0`
+across `onRouteBeyondEnemyWindow` px beyond the enemy. Because the blend takes
+the maximum, the bonus is **not** capped by `opportunisticRange`: a mineral or
+power-up on the way to the enemy beyond 180 px can still clear
+`diversionThreshold`, and both pickups inherit the term through the shared
+payoff so the band order is untouched. The heading guard still scales the
+whole cheapness, so an on-route pickup behind the ship's heading earns
+nothing, and the hard primaries (`survive`, `secure-life`, `engage-boss`) keep
+blocking diversions. `onRouteDiversionWeight = 0` is the kill switch that
+reproduces the pre-change payoff bit-for-bit.
+
+**Review follow-up — more eager on-route collection and the slow reverse
+retreat into minerals behind the ship (2026-12-23, `AH-0MXLSW8A6009B3KE`).**
+The shipped defaults were retuned upward for eagerness:
+`onRouteDiversionWeight = 1` (was `0.8`), `onRouteCorridorWidth = 120` (was
+`90`) and `onRouteBeyondEnemyWindow = 250` (was `150`), so a pickup on the way
+to the engaged enemy earns the full cheapness across a wider strip and past
+the enemy. In addition, the `engage` behaviour now backs **slowly** into a
+mineral lying directly behind the ship while it is firing: the fixed-forward
+guns keep the nose on the enemy, so reverse thrust travels straight away from
+it, and `reverseIntoMineralsTarget` (`goals.ts`) only accepts a mineral that is
+(a) behind the ship along the ship→aim line, (b) inside the retreat corridor
+`reverseIntoMineralsCorridorWidth` (25 px, matching the hull+pickup overlap),
+(c) within `reverseIntoMineralsRange` (240 px) and (d) reachable before the
+enemy leaves weapon reach: `distance + mineralDistance ≤ weaponRange −
+reverseIntoMineralsRangeMargin` (60 px). The `engage` behaviour starts the
+retreat only when calm and already at its standoff (`holdStation`/`inRange`) or
+already backing, keeps the aim bearing, suppresses forward thrust and requests
+reverse only while its backward speed is at or below `reverseIntoMineralsSpeed`
+(45 px/s), coasting on friction above it — so it backs in slowly instead of
+sprinting. The boss goal, a threat, a disabled reverse thruster and an unknown
+weapon range ceiling disable the retreat, and `reverseIntoMineralsRange = 0` is
+its kill switch.
+
 Mineral utility is **value-aware** (`mineralValueWeight`): a red deposit is
 weighted fully and an ordinary gold dot a tenth, so a red deposit outranks a
 closer gold dot within the mineral band (**red over yellow**) without ever
@@ -412,9 +458,13 @@ All layering thresholds are `CompetentBotTunables` and surfaced in the
 bot-tuning gym: `layeringEnabled`, `primaryMinHoldSeconds`,
 `secondaryMinHoldSeconds`, `diversionThreshold`, `secondaryUrgencyCap`,
 `mineralDepositValue`, `mineralClusterRadius`, `opportunisticRange`,
-`opportunisticProximityWeight`, `opportunisticUTurnFactor` and
-`enemyThreatPressureWeight` (plus the `world.threatPressureEnemyCount` /
-`world.threatPressureBossPort` world-model overrides). Disabling
+`opportunisticProximityWeight`, `opportunisticUTurnFactor`,
+`onRouteDiversionWeight`, `onRouteCorridorWidth`,
+`onRouteBeyondEnemyWindow`, `enemyThreatPressureWeight`,
+`reverseIntoMineralsRange`, `reverseIntoMineralsCorridorWidth`,
+`reverseIntoMineralsRangeMargin` and `reverseIntoMineralsSpeed` (plus the
+`world.threatPressureEnemyCount` / `world.threatPressureBossPort` world-model
+overrides). Disabling
 `layeringEnabled` restores the flat single-layer selection, which is the
 purposefulness **baseline** the AC5 metric compares against.
 
@@ -434,8 +484,8 @@ node scripts/bot-churn.mjs --out eval-output/churn-candidate
 node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.json
 ```
 
-The last command exits non-zero when any of the AC6 counters regresses against
-the baseline arm. The counters are the folds documented in §9.12 and in
+The last command exits non-zero when any of the AC5/AC6 counters regresses
+against the baseline arm. The counters are the folds documented in §9.12 and in
 `src/ai/eval/botChurn.ts`; `minerals`/`mineralsPerMinute` use the balance
 report's **gross collected** definitions (`mineralsCollected`), which is why
 they differ from the single-run report's peak-hold "Minerals / min".
@@ -466,6 +516,74 @@ purposefulness counters strictly and allows a 5 % relative rise on the turn
 counters (`CHURN_TURN_COUNTER_TOLERANCE` in `src/ai/eval/botChurn.ts`); the raw
 turn-press count is reported but not compared, per the producer's re-baseline
 on the oscillation counters.
+
+#### Measured campaign effect — on-route diversion (AH-0MXLSW8A6009B3KE · AC5)
+
+The on-route diversion bonus was measured on the same configuration: shipped
+campaign, seeds 1–3, 18 000 ticks. Three arms were flown: the harness
+`--pre-change` arm (the three documented kill switches zeroed), the isolated
+on-route pre-change arm (`--tunable onRouteDiversionWeight=0`, all else
+shipped), and the shipped compiled defaults after the review retune
+(`onRouteDiversionWeight = 1`, `onRouteCorridorWidth = 120`,
+`onRouteBeyondEnemyWindow = 250`).
+
+```bash
+node scripts/bot-churn.mjs --pre-change --out eval-output/churn-onroute-baseline
+node scripts/bot-churn.mjs --tunable onRouteDiversionWeight=0 --out eval-output/churn-onroute-isolated
+node scripts/bot-churn.mjs --out eval-output/churn-onroute-shipped
+node scripts/bot-churn.mjs --compare eval-output/churn-onroute-isolated/churn-report.json --out eval-output/churn-onroute-shipped
+```
+
+| Figure (mean per deployment) | `--pre-change` | On-route off | Shipped default |
+|---|---|---|---|
+| Minerals collected | 469.33 | 428.00 | **438.00** |
+| Minerals / minute | 93.87 | 85.60 | **87.60** |
+| Power-ups collected | 26.67 | 21.00 | **24.00** |
+| Enemies destroyed | 277.33 | 261.67 | **261.00** |
+| Avoidable hits | 0 | 0 | **0** |
+| Goal-switch rate (per s) | 0.0989 | 0.0889 | **0.0844** |
+| Mean committed hold (s) | 12.30 | 11.48 | **12.56** |
+| Turn duty cycle | 0.6595 | 0.6391 | **0.6430** |
+| Turn flips | 14.67 | 18.00 | **18.00** |
+| Turn reversals | 154.67 | 151.00 | **145.00** |
+| Forward toggles | 741.67 | 725.33 | **733.67** |
+| Reverse presses | 0 | 0 | **0** |
+
+Against the isolated on-route-off arm (the item's own pre-change arm) the
+shipped default now collects **strictly more minerals** (428.00 → 438.00,
++2.3 %) and power-ups (21.00 → 24.00), holds enemies destroyed inside the 5 %
+combat tolerance (261.67 → 261.00, −0.3 %), keeps avoidable hits at zero, and
+**improves** both purposefulness counters (goal-switch rate 0.0889 → 0.0844,
+mean hold 11.48 → 12.56 s). Every shipped turn-churn counter is at or better
+than the off arm except forward toggles (+1.1 %, inside tolerance); the
+`--compare` command above exits 0. Against the harness `--pre-change` arm (the
+three kill switches, which also remove the earlier proximity and threat
+urgency terms) the shipped default reads 438.00 vs 469.33 minerals and 261.00
+vs 277.33 enemies — that arm is a different historical baseline, reported for
+context. The earlier producer ruling (2026-12-18) had shipped
+`onRouteDiversionWeight = 0.8` with AC5's strict-inequality clause waived; the
+2026-12-23 manual review asked for more eager mineral collection, and this
+retune makes the isolated comparison strictly positive without a waiver.
+
+On the single-level ring sorties the retuned bot re-measures ring 1 grind
+**33.1 min** (in-window of its 30–90 window) and ring 2 grind **60.2 min**
+(in-window of its 60–180 window), and the ring-timing and one-level-income
+artifacts and quoted figures were re-recorded
+(`docs/dev/ring-timing-baseline.json`,
+`docs/dev/one-level-income-baseline.json`, `docs/EVALUATION.md`,
+`docs/BALANCING.md`, the GDD §8.2 and `docs/OUTER_LOOP_CANDIDATES.md`).
+
+**Producer ruling (2026-12-18, `AH-0MXLSW8A6009B3KE`):** option (a) — ship at
+the then-compiled default (`onRouteDiversionWeight = 0.8`) and waive AC5's
+strict-inequality clause for the three-seed campaign; the figures above are
+the recorded evidence after the 2026-12-23 review follow-up. The
+production-guard consequences are in `src/ai/eval/botChurn.ts`: `minerals` and
+`enemiesDestroyed` are non-regression counters with
+`CHURN_COMBAT_COUNTER_TOLERANCE` (5 %, so an equal draw passes and only a
+larger drop regresses), and `avoidableHits` gets an absolute zero-baseline
+allowance of `CHURN_AVOIDABLE_HIT_ALLOWANCE` (1 hit per run) on top of the
+relative tolerance, so a single stray hit in a three-seed campaign is not a
+regression.
 
 ### 9.2 Behaviours
 
@@ -792,7 +910,10 @@ bot-tuning gym fly identically.
   `engagementRange + band` away, and outside it keeps closing until it is back
   inside. The same state gates the reverse brake, so thrust and reverse cannot
   chase each other across the boundary. A `0` band is the pre-change
-  single-boundary rule.
+  single-boundary rule. With the **weapon-aware engagement** rule on
+  ([section 9.22](#922-weapon-aware-engagement-distance-ah-0mxlufs5t001g8dj),
+  AH-0MXLUFS5T001G8DJ) the derived standoff replaces `engagementRange` as the
+  band's centre; the stickiness is unchanged.
 - **Oscillation measurement (RAC3).** Two deterministic harnesses, both
   folded by the same `countControlOscillation` rule (turn sign flips,
   thrust/reverse on↔off transitions, and forward↔reverse **drive sign flips**
@@ -1090,25 +1211,28 @@ bearing to a fraction of a degree with A/D — and braking onto every pickup
 with S — is both impossible and unwatchable. The governor and the collection
 behaviour now treat flying as a coarse, human action.
 
-- **Turning deadband.** `alignmentToleranceRad` defaults to **0.18 rad**
-  (~10°, up from 0.15): no turn key is pressed for a smaller heading error, so
-  the ship simply flies on.
+- **Turning deadband.** `alignmentToleranceRad` is `0.16 rad` (~9°) in the
+  compiled factory defaults and **0.26 rad** (~15°) in the shipped `Default`
+  preset (AH-0MXLSTZFM0086W20, §9.21): no turn key is pressed for a smaller
+  heading error, so the ship simply flies on.
 - **Reversal hysteresis.** `turnHysteresisRad` (**0.25 rad**) requires the
   predicted error to exceed the deadband by that margin before an established
   turn is **reversed**. Inside the margin the turn is released instead (the
   small overshoot coasts out) rather than braked with the opposite key. It is
   `0`-able and inert when the ship's live `angularVelocity` is unavailable
   (no coast to predict).
-- **Turn-press hold.** `turnPressMinMs` (**40 ms**) holds an established turn
-  key for a human-like burst instead of toggling on and off within a reaction;
-  a flip requested inside the window is **released**, never dithered to the
-  opposite key. Thrust and reverse are untouched, so a safety brake is never
-  delayed. **Aim intents are exempt from this hold** — holding the weapon axis
-  on a target is a precision task, so an `aim` intent keeps the closed-loop
-  per-tick release (§9.8). Aim intents instead get their own, narrower
-  anti-dither guard: with `aimDampingEnabled` on, an established aim turn
-  cannot flip for `aimTurnHoldMs` while releases stay immediate
-  (AH-0MWT4BBYO0085CN8 · RAC1, §9.8).
+- **Turn-press hold.** `turnPressMinMs` (`30 ms` in the compiled factory
+  defaults) holds an established turn key for a human-like burst instead of
+  toggling on and off within a reaction; a flip requested inside the window is
+  **released**, never dithered to the opposite key. Thrust and reverse are
+  untouched, so a safety brake is never delayed. **Aim intents are exempt from
+  this hold** — holding the weapon axis on a target is a precision task, so an
+  `aim` intent keeps the closed-loop per-tick release (§9.8). Aim intents
+  instead get their own, narrower anti-dither guard: with `aimDampingEnabled`
+  on, an established aim turn cannot flip for `aimTurnHoldMs` while releases
+  stay immediate (AH-0MWT4BBYO0085CN8 · RAC1, §9.8). The shipped `Default`
+  preset widens this into a banded press floor and a re-press cooldown — see
+  §9.21.
 - **Pass-through collection.** Pickups are collected on **contact**, so the
   collect behaviour no longer retro-brakes onto one (`collectReverseBrake`
   defaults to `false`; the retro thruster is still available behind the
@@ -1133,10 +1257,10 @@ behaviour now treat flying as a coarse, human action.
   cuts the turn duty cycle by roughly a third while keeping the objective
   score, and the bullet-free objective sweep still wins the large majority of
   seeds.
-- **Live tuning.** All four knobs (`alignmentToleranceRad`,
-  `turnHysteresisRad`, `turnPressMinMs`, plus the `collectReverseBrake` toggle
-  and `collectOvershootMargin` slider) are in the bot-tuning surface
-  (`src/ai/tuningFields.ts`) and the bundled baseline
+- **Live tuning.** All knobs (`alignmentToleranceRad`, `turnHysteresisRad`,
+  `turnPressMinMs` / `turnPressMaxMs` / `turnCooldownMs` — §9.21 — plus the
+  `collectReverseBrake` toggle and `collectOvershootMargin` slider) are in the
+  bot-tuning surface (`src/ai/tuningFields.ts`) and the bundled baseline
   (`src/data/bot-tuning.json`).
 
 ### 9.13 Hold-station posture: stay still and shoot (AH-0MWW2PFU8001J0PM)
@@ -1180,6 +1304,19 @@ The posture is therefore a **prediction**, not a tuning preference.
   where its shot lands in time. Danger still overrides everything: a
   threatening shot keeps diverting to `evade`, and the kiting / retro-brake
   paths still fire on a genuine threat.
+- **Back into a mineral behind the ship, slowly (`reverseIntoMinerals*`).** A
+  calm firing bot with a mineral directly behind it and spare weapon reach
+  backs into the mineral instead of holding still (review follow-up,
+  `AH-0MXLSW8A6009B3KE`): the fixed-forward guns keep the nose on the enemy, so
+  reverse thrust travels straight away from it. The retreat starts only at the
+  standoff (`holdStation`/`inRange`) or while already backing, needs
+  `distance + mineralDistance ≤ weaponRange − reverseIntoMineralsRangeMargin`
+  so the enemy stays in reach for the whole trip, stays inside the narrow
+  `reverseIntoMineralsCorridorWidth` strip, and requests reverse only while
+  the backward speed is at or below `reverseIntoMineralsSpeed` (coasting above
+  it) so the ship backs in slowly. It never fires on the boss goal
+  (`engage-boss`), under a threat, with the thruster disabled or past the
+  `reverseIntoMineralsRange = 0` kill switch.
 - **Line-of-fire target preference (`holdFireLineRadiusPx`, default 14 px).**
   With the posture on, the engaged target is chosen from the candidates the
   ship can **actually hit** — and, among those, the one whose line also sweeps
@@ -1355,10 +1492,10 @@ asteroid density. The fixture is reproduced exactly by
 
 | matrix | collect mineral | collect power-up | engage enemy | evade | idle | hold-station ticks |
 |--------|-----------------|------------------|--------------|-------|------|--------------------|
-| seed 1 | 73.44 % | 0 % | 26.39 % | 0.17 % | 0 % | 154 |
-| seed 7 | 44.50 % | 0 % | 51.67 % | 3.83 % | 0 % | 76 |
+| seed 1 | 73.56 % | 0 % | 26.28 % | 0.17 % | 0 % | 154 |
+| seed 7 | 45.06 % | 0 % | 51.11 % | 3.83 % | 0 % | 76 |
 | seed 42 | 26.06 % | 0 % | 64.17 % | 9.78 % | 0 % | 42 |
-| **pooled** | **48.00 %** | **0 %** | **47.41 %** | **4.59 %** | **0 %** | **272** |
+| **pooled** | **48.22 %** | **0 %** | **47.19 %** | **4.59 %** | **0 %** | **272** |
 
 The recorded observation is that the shipped bot is engaged on every sampled
 tick of this matrix — `idleTicks`, `idleShare` and `idleWhileActionableTicks`
@@ -1477,9 +1614,9 @@ also the number the pose cannot fake: a regression that lets the nose drift off
 a reachable enemy, or that drops out of the combat band, lowers the engaged
 share. Off the duel matrix (the seeded skirmish,
 [section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
-the pre-change nose was on a mineral for 48.00 % of sampled ticks — the
+the pre-change nose was on a mineral for 48.22 % of sampled ticks — the
 documented, payoff-gated combination of minerals > enemies — and the engaged
-ticks were 47.41 % of the run.
+ticks were 47.19 % of the run.
 
 **The guard (AC3).** `engagement.test.ts` asserts, per class and pooled, that
 the shipped posture never falls below the baseline floor: engaged share and
@@ -1724,6 +1861,20 @@ committedGoal ← selectTwoLayerGoal(candidates, memory.commitment, dt)
                  # non-hard primary only when diversionPayoff ≥ diversionThreshold
                  # AND primary urgency ≤ secondaryUrgencyCap;
                  # the running goal is sticky (min-hold + challenger persistence).
+
+# diversionPayoff for a mineral / power-up (opportunisticDiversionPayoff):
+#   worth      ← content worth (mineral cluster / drop value, normalised 0–1)
+#   onRoute    ← lateral(d, engagedEnemyTarget) × alongRoute(projection)
+#                # wrapped ship→engaged-enemy route (bestWeightedTarget over
+#                # enemyTargets, threat-weighted); 0 behind the ship, past the
+#                # enemy window, or off the onRouteCorridorWidth corridor
+#   cheapness  ← max(proximity(d, opportunisticRange),
+#                    onRoute × onRouteDiversionWeight) × headingGuard
+#   payoff     ← clamp01(worth + (1-worth)·cheapness·opportunisticProximityWeight)
+#                then relaxed toward 1 by diversionOpportunity(world)
+#                # shipped defaults: onRouteDiversionWeight = 1,
+#                # onRouteCorridorWidth = 120, onRouteBeyondEnemyWindow = 250;
+#                # onRouteDiversionWeight = 0 reproduces the pre-change payoff
 behaviour  ← behaviours.get(committedGoal.behaviourId)
 intent     ← behaviour.run(world, goal, tunables)   # engage | collect | evade
                  # …or the legacy fallback policy when no goal/behaviour applies
@@ -1741,10 +1892,23 @@ inRange    ← distance ≤ engagementRange (+ hysteresis band)
 solution   ← evaluateFireSolution(player, aimPoint, horizon=1 s, weaponRange)
 holdStation← holdFireEnabled ∧ solution.hit ∧ no threatening shot
              ∧ no imminent collision ∧ not mustReposition
-thrust     ← holdStation ? false : …               # hold = aim only, never drive
+mineralBehind ← reverseIntoMineralsTarget(player, aimPoint, distance,
+                   world.minerals, weaponRange, tunables)
+             # behind the ship on the retreat strip (corridor 25 px), within
+             # reverseIntoMineralsRange (240 px), and reachable before the
+             # enemy leaves weapon range (distance + mineralDistance ≤
+             # weaponRange − reverseIntoMineralsRangeMargin)
+backing    ← isEnemy ∧ holdAim ∧ calm ∧ world.reverseEnabled ∧ weaponRange > 0
+             ∧ mineralBehind ≠ null ∧ (holdStation ∨ inRange ∨ wasBacking)
+backwardSpeed ← −(player.v · aimUnit)       # positive when moving away
+reverseInto← backing ∧ backwardSpeed ≤ reverseIntoMineralsSpeed (45 px/s)
+thrust     ← backing ∨ holdStation ? false : …       # hold = aim only, never drive
+reverse    ← mustReposition ? false
+           : backing ? reverseInto : kite ∨ brake
 aim        ← holdAim ∧ ¬mustReposition
 intent     ← planSteering(objective, world, tunables,
-                          { thrust, aim, hold: holdStation, aimLock })
+                          { thrust, reverse, aim, hold: holdStation ∨ backing,
+                            aimLock })
 
 # ── planSteering: where does the NOSE point? ─────────────────────────────
 # The guns are fixed forward, so this bearing is also the weapon axis.
@@ -1848,7 +2012,166 @@ independent turret is explicitly out of scope. Fire discipline (fire only when
 aligned) is deliberately not enabled: the demo bot must fire on the player's
 rhythm.
 
+### 9.22 Weapon-aware engagement distance (AH-0MXLUFS5T001G8DJ)
+
+The engage standoff used to be **weapon-agnostic**: `engage` held at
+`engagementRange` (default **140 px**, overridable per enemy content profile)
+— the **maximum** reach across the whole loadout (`getEffectiveWeaponRange()`
+returns the largest of hitscan length / AOE reach / `bulletSpeed ×
+bulletLifetime`) — so a ship carrying a long-range cannon **and** a
+short-range spread parked where only the longest weapon could fire.
+
+**The per-weapon-reach seam.** `Player.getWeaponReaches()` exposes every
+active weapon's own reach, and the snapshot builder carries it as
+`BotPlayer.weaponReaches` beside the existing scalar `weaponRange` (the
+structural getter `getWeaponReaches?()`): a player source without the getter
+omits the field and the bot falls back to the old rule, so the seam is
+additive.
+
+**The coverage-count rule.** `weaponAwareStandoff` in
+`src/ai/framework/competent/behaviours.ts` chooses the candidate distance
+that maximises how many active weapons are in range **there** (ties broken
+toward the longer reach), **clamped** against the `engagementRange` ceiling
+(the content profile's override when it sets one). Every candidate is
+clamped, so the bot never opens the standoff beyond today's range, and the
+hysteresis band ([section 9.8](#98-rotation-skills-ah-0mv1dusm2005hl98))
+applies around the derived distance exactly as it applied around
+`engagementRange`.
+
+**Degenerate cases are byte-identical.** A single-weapon loadout, an empty or
+absent `weaponReaches`, non-finite reaches and the disabled toggle all return
+the `engagementRange` ceiling unchanged — the no-regression guarantee for
+single-weapon loadouts holds with the rule on.
+
+**The toggle.** `weaponAwareEngagementEnabled` (`COMPETENT_BOT_TUNABLES`,
+toggle in `BOT_TUNING_TOGGLES`) — **on by default** in the compiled factory
+defaults and authored `true` in the shipped `Default` preset, so the rule is
+one documented switch that is cheaply reversible; off reproduces the fixed
+max-reach standoff exactly.
+
+**Gym↔game parity.** The rule lives once in the shared competent core, so
+`PlayScene`'s demo run and the bot-tuning gym fly the same standoff; the gym
+only edits the toggle live — recorded in
+[`docs/GYM_PARITY.md`](../GYM_PARITY.md) (Shared weapon-aware engagement
+standoff). `GymWeaponTuning` is player-flown and runs no competent-bot code,
+so the standoff rule never runs there — absence of the bot is not a
+divergence.
+
+**Tests.** `src/entities/Player.test.ts` (the per-weapon reaches),
+`src/ai/botSnapshot.test.ts` (the seam and its omission),
+`src/ai/framework/competent/behaviours.test.ts` and
+`competentBot.integration.test.ts` (the coverage-count rule, the clamp and
+the degenerate cases).
+
 ## 10. Testing
+
+### 9.21 Human-length turn presses: a banded press floor and a re-press cooldown (AH-0MXLSTZFM0086W20)
+
+The demo bot still read as a machine gun on the **rotation** thrusters: the
+flat `turnPressMinMs = 30 ms` hold allowed ~2-tick A/D taps, there was no gap
+between a release and the next press, and `alignmentToleranceRad = 0.16` rad
+(~9°) was tighter than a person's "good enough" heading. The governor now
+treats a turn press as a human key burst.
+
+- **Banded press floor (AC1).** A turn press is held for a duration drawn per
+  press from `[turnPressMinMs, turnPressMaxMs]` on a dedicated seeded stream
+  (`seed + 6`), so the draw cannot shift the thrust/reverse/aim sequences.
+  `turnPressMaxMs = 0` keeps the flat `turnPressMinMs` hold and consumes no
+  draw, which is the compiled factory default. A release or flip request
+  inside the drawn window cannot cut the press short; when the ship is still
+  turning at the window's end the press continues with a fresh draw ("at
+  least" the floor). Aim intents share the floor and hold a flip, but a
+  **closed-loop release is still honoured immediately**, so aim precision is
+  unchanged (AC1).
+- **Re-press cooldown (AC2).** `turnCooldownMs` opens a released gap after a
+  press ends, so release → press → release dithering cannot happen inside a
+  human re-press latency. `0` restores the immediate re-press (the compiled
+  default).
+- **Brake exemption (AC7).** A requested **reversal** whose predicted
+  stop-heading error exceeds `alignmentToleranceRad + turnHysteresisRad`
+  bypasses the cooldown, so a genuine large correction — a hazard brake — is
+  never delayed. The magnitude is the one the resolver already computes, read
+  through a small out-parameter rather than a second prediction.
+- **Wider travel deadband (AC5).** The shipped `Default` preset carries
+  `alignmentToleranceRad = 0.26` rad (~15°), `turnPressMinMs = 120`,
+  `turnPressMaxMs = 180`, `turnCooldownMs = 100` and `turnHysteresisRad = 0.25`
+  (unchanged). The compiled factory defaults keep 0.16 rad and the inert band
+  and cooldown, so every pinned pre-change harness that flies the compiled
+  defaults stays byte-identical.
+- **Sticky direction for hysteresis.** In band mode the committed turn
+  direction stays set across the release, so the hysteresis margin still
+  guards the next reversal instead of letting a released key reverse at the
+  bare deadband edge.
+- **Live tuning (AC5).** `turnPressMaxMs` and `turnCooldownMs` are registered
+  in `src/ai/tuningFields.ts` (group `human`) so the `GymBotTuning` panel edits
+  them live; `PlayScene`'s demo bot and every gym fly the one shared governor.
+- **Style fit (AC6).** `src/ai/style/fitting.ts` raises the turn-press clamp to
+  **100–240 ms** (never below a human tap) and re-derives the mapping so a
+  typical human (300 ms mean hold) reproduces the shipped 120 ms floor with a
+  180 ms band top and a 100 ms gap; see [`STYLE_MATCHING.md`](./STYLE_MATCHING.md).
+
+#### Measured campaign effect (AC4)
+
+The measurement flies the **shipped `Default` preset's** human block (the
+configuration the game plays) over the AC4 sweep (seeds 1/2/3, 18 000 ticks):
+
+```bash
+node scripts/bot-churn.mjs --human-preset Default --out eval-output/churn-candidate
+```
+
+The pre-change baseline was recorded on the branch base with the same sweep
+and the same preset values before this change (`PRE_CHANGE_PRESS_BASELINE` in
+`src/ai/eval/botChurn.ts`):
+
+| Figure (mean per deployment) | Pre-change baseline | Shipped cadence |
+|---|---|---|
+| Turn presses | 588.67 | **365.33** |
+| Shortest turn press | 16.7 ms | 16.7 ms (aim tap) |
+| Mean turn press | 340 ms | **527 ms** |
+| Turn presses under 100 ms | 152.33 | **20.67** |
+| `turnDutyCycle` | 0.6633 | **0.6414** |
+| `turnFlips` | 25.67 | **0** |
+| `turnReversals` | 196.67 | **135** |
+| `forwardToggles` | 766 | **504.67** |
+| `reversePresses` | 0 | 0 |
+| `goalSwitchRate` | 0.0967 | **0.0889** |
+| `meanHoldSeconds` | 10.03 | **11.04** |
+| Power-ups / enemies | 28 / 269.7 | 26.3 / 272.3 |
+| Minerals / minute | 86.07 | 87.87 |
+
+**Residual short presses.** Every *travel* press now clears the 100 ms human
+tap floor. The remaining sub-100 ms presses are **aim** releases: the
+closed-loop weapon-axis release stays immediate so aim precision — and with
+it the engagement and oscillation baselines — is unchanged (AC1). Holding an
+aim press through its floor instead (the alternative) removes the 20.67 but
+regresses the shipped-preset skirmish engaged share from 0.90 to 0.64 (target
+0.85) and the oscillation control-loop flip rate from 0.10/s to 1.45/s (cap
+1.0/s), i.e. it makes the bot a visibly worse pilot. The seeded AC4 guard
+(`src/ai/eval/botChurn.test.ts`) therefore pins the press floor, the mean, the
+strictly-fewer presses/reversals and the >75 % reduction in short presses.
+Producer decision (2026-12-18, delegated): keep the aim release immediate and
+re-baseline the two shipped-preset targets the AC5 values move.
+
+**Re-baselined shipped-preset targets.** Two pinned shipped-preset measures
+moved with the AC5 values (0.26 rad / 120–180 ms / 100 ms) and were
+re-recorded, keeping every *pre-change* fixture untouched:
+
+| Measure | Old (0.16 rad / 30 ms) | New shipped preset |
+|---|---|---|
+| Skirmish `engagedShare` (strict) | 0.5636 | **0.5015** |
+| Skirmish `engagedShareInReach` (target 0.85) | 0.8733 | **0.9002** |
+| Arena oscillation `reverseTransitionsPerSecond` (cap) | 0.627 (cap 1.7) | **3.8911 (cap 5.0)** |
+| Arena oscillation `turnSignFlipsPerSecond` (cap 2.0) | 1.664 | **1.0889** |
+| Control-loop flip rate (cap 1.0) | 0.191 | **0.1022** |
+
+`alignmentToleranceRad = 0.26` alone accounts for most of the engaged-share
+move (a flat 120 ms / no-band control at 0.26 rad measures 0.5588 strict,
+0.8029 in reach), so it is the mandated wider deadband rather than the band or
+cooldown. The reverse-transition rise is retro-channel flicker (the nose
+crosses the burn alignment more often at the new cadence); it is tracked as the
+linked follow-up **AH-0MXTGQ8PE0053GBZ** (retro-thruster chatter, out of this
+item's scope). The style-match representative seed moved from 31 to 23 when the
+fitted governor's press floor changed; the 32-seed sweep still passes.
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 
@@ -2071,7 +2394,7 @@ and adjust its parameters in real time.
   the utility bands, seek ranges, standoff/danger margins, prediction
   horizons and speeds, steering weights, commitment hysteresis, the world
   model, the human-input reaction/press cadence (including the smooth-turning
-  knobs `alignmentToleranceRad` / `turnHysteresisRad` / `turnPressMinMs`),
+  knobs `alignmentToleranceRad` / `turnHysteresisRad` / `turnPressMinMs` / `turnPressMaxMs` / `turnCooldownMs`),
   collection's `collectReverseBrake` toggle and `collectOvershootMargin`
   slider, the idle-time sweep `patrolRadius` / `patrolAngularSpeed` sliders
   (with `repositionRadius` as the sweep's arrival tolerance —
@@ -2086,7 +2409,10 @@ and adjust its parameters in real time.
   and the standing
   engagement posture `engagementPostureEnabled` (toggle,
   AH-0MX8U1TT60084LW7,
-  [section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7))
+  [section 9.17](#917-shoot-at-enemies-engagement-posture-and-aim-ah-0mx8u1tt60084lw7)),
+  and the weapon-aware engagement standoff
+  `weaponAwareEngagementEnabled` (toggle, AH-0MXLUFS5T001G8DJ,
+  [section 9.22](#922-weapon-aware-engagement-distance-ah-0mxlufs5t001g8dj))
   (AH-0MV1DUSM2005HL98 · AC4; posture: AH-0MWW2PFU8001J0PM,
   [section 9.13](#913-hold-station-posture-stay-still-and-shoot-ah-0mww2pfu8001j0pm);
   smooth turning:

@@ -62,7 +62,9 @@ import {
   HANGAR_CATALOGUE,
   isPurchasableEntry,
 } from '../data/hangarCatalogue';
-import { HEX_RING_DEFINITIONS } from '../data/hexRingDefinitions';
+import { GENERATED_RING_DEFINITIONS,
+  GENERATED_RINGS_SEED,
+} from '../core/hangarWar/__fixtures__/generatedRings';
 import {
   advanceGame,
   bootScene,
@@ -85,14 +87,14 @@ import {
 } from './hangarWar/hangarScreen';
 
 /** The captured hex and the weapon its boss (`iron-crusher`) demonstrates. */
-const TARGET_HEX = 'hex-r1-3';
-const GRANTED_WEAPON = 'rapid';
+const TARGET_HEX = 'hex-r1-6';
+const GRANTED_WEAPON = 'wave_laser';
 
 /** A fresh war with ring 1 materialised from the authored data. */
 function ringPayload(): HangarWarPayload {
   return {
-    ...createDefaultPayload(4242),
-    ring: createRingState(1, HEX_RING_DEFINITIONS),
+    ...createDefaultPayload(GENERATED_RINGS_SEED),
+    ring: createRingState(1, GENERATED_RING_DEFINITIONS),
   };
 }
 
@@ -281,11 +283,11 @@ describe('hex-r1-3 end-to-end capture verification (AH-0MWWI3P85002GO2G)', () =>
     // `rapid` carries its authored price-ladder row (AH-0MWWMIKCA0068VOT) and
     // owning it never reprices or re-gates it: promotion is authored data, not
     // an ownership side effect.
-    const rapid = HANGAR_CATALOGUE.find(
+    const granted = HANGAR_CATALOGUE.find(
       (entry) => entry.id === GRANTED_WEAPON,
     )!;
-    expect(rapid.price).toEqual({ minerals: 110, cores: 2 });
-    expect(rapid.minRing).toBe(1);
+    expect(granted.price).toEqual({ minerals: 120, cores: 1 });
+    expect(granted.minRing).toBe(1);
 
     // Nothing in the catalogue moved: price, minRing, hull lives and every
     // other authored number are byte-identical to the pre-capture snapshot.

@@ -1278,7 +1278,10 @@ describe('gym scenario parameters (AH-0MVRMI0Q7001KG4Y)', () => {
       'GymBoss',
       'GymFodderEnemies',
       'GymMiniBoss',
+      'GymLooper',
       'GymPowerUpsCombat',
+      'GymSineWaver',
+      'GymSwooper',
     ]) {
       expect(SCENE_SETUP_TARGET_EXTRA_FIELDS[target]).toContain('shootEnabled');
     }

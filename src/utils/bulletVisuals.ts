@@ -28,9 +28,10 @@
  * AH-0MV822FHN005PK37), **tracer** (the Boss desperation burst's bright
  * velocity-aligned tracer, AH-0MV822FTS00156F5), **warhead** (the
  * OrbitalStrike's falling shell with a fiery tail, AH-0MV822GIO005B685),
- * plus the roster's `diamond`, `spark` (4-point star), `chevron` and
- * `pellet` (scalloped alien pod with a tinted core + faint pulse,
- * AH-0MV822CQL005R4MM) primitives needed to give every weapon a unique
+ * plus the roster's `diamond`, `spark` (4-point star), `chevron`, `pellet`
+ * (scalloped alien pod with a tinted core + faint pulse,
+ * AH-0MV822CQL005R4MM) and `mine` (spiked proximity hazard with a warning
+ * core, AH-0MXCCKHYY004C4PR) primitives needed to give every weapon a unique
  * in-flight identity.
  *
  * Shapes are drawn in the Graphics' local space, long axis along +x; callers
@@ -59,6 +60,7 @@ import type Phaser from 'phaser';
 import { PLAYER_BULLET_RADIUS } from '../core/constants';
 import type { BulletShape, MuzzleFlashSpec, WeaponDefinition } from './weapons';
 import { canonicalShape } from './bulletShape';
+import type { BulletMovementSpec } from '../scenes/core/bulletMovement';
 
 // ── Visual metadata shape ──────────────────────────────────────────
 
@@ -153,6 +155,7 @@ export const DEFAULT_SHAPE_LENGTH: Record<BulletShape, number> = {
   spark: 1,
   chevron: 2,
   pellet: 1,
+  mine: 1,
 };
 
 /** Default stroke width (px) for stroked shapes. */
@@ -284,6 +287,9 @@ export function drawBulletShape(
       break;
     case 'pellet':
       _pellet(graphics, spec, alpha, rim);
+      break;
+    case 'mine':
+      _mine(graphics, spec, alpha, stroke, rim);
       break;
   }
   if (spec.tail !== undefined && spec.tail > 0) {
@@ -1169,6 +1175,53 @@ function _pellet(
 }
 
 /**
+ * Spiked proximity mine (AH-0MXCCKHYY004C4PR): a hazard body ringed by a
+ * bright warning rim and eight short spikes, with a hot central core and an
+ * inner warning ring. The armed/unarmed pulse is driven by the weapon's
+ * mine-state redraw hook (`behaviour.armed`), not a baked texture animation —
+ * so the distinction stays live and readable in flight.
+ */
+function _mine(
+  graphics: Phaser.GameObjects.Graphics,
+  spec: BulletVisualSpec,
+  alpha: number,
+  stroke: number,
+  rim?: number,
+): void {
+  const r = Math.max(0.1, spec.radius);
+  const tint = rim ?? 0xffe066;
+  // Eight short hazard spikes around the body.
+  graphics.lineStyle(Math.max(1, stroke * 0.9), tint, alpha * 0.85);
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (Math.PI * 2 * i) / 8;
+    const inner = r * 0.82;
+    const outer = r * 1.38;
+    graphics.beginPath();
+    graphics.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
+    graphics.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
+    graphics.strokePath();
+  }
+  // Filled body + bright warning rim.
+  graphics.fillStyle(spec.color, alpha * 0.9);
+  graphics.beginPath();
+  graphics.arc(0, 0, r * 0.85, 0, Math.PI * 2, false);
+  graphics.fillPath();
+  graphics.lineStyle(Math.max(1, stroke), tint, alpha);
+  graphics.beginPath();
+  graphics.arc(0, 0, r, 0, Math.PI * 2, false);
+  graphics.strokePath();
+  // Hot warning core + inner ring.
+  graphics.fillStyle(tint, alpha);
+  graphics.beginPath();
+  graphics.arc(0, 0, r * 0.36, 0, Math.PI * 2, false);
+  graphics.fillPath();
+  graphics.lineStyle(Math.max(1, stroke * 0.6), tint, alpha * 0.9);
+  graphics.beginPath();
+  graphics.arc(0, 0, r * 0.56, 0, Math.PI * 2, false);
+  graphics.strokePath();
+}
+
+/**
  * Whether a shape carries parts animated by `spec.time` (so a bullet must
  * animate in flight to show them). Currently the pellet's faint pulse, the
  * heavy shell's breathing glow and the shard's sweeping glint.
@@ -1238,7 +1291,10 @@ export type EnemyBulletArchetype =
   | 'boss-pulse'
   | 'boss-desperation'
   | 'capturer'
-  | 'orbital-strike';
+  | 'orbital-strike'
+  | 'mine'
+  | 'seeker'
+  | 'laser';
 
 /**
  * An enemy bullet's visual identity — the shape/colour/feel knobs the shared
@@ -1272,6 +1328,14 @@ export interface EnemyBulletVisual {
    * every gym pop identically. Absent → no launch pop.
    */
   muzzle?: MuzzleFlashSpec;
+  /**
+   * Default bullet movement pattern for this projectile identity
+   * (AH-0MXC4421N000KJ76): the shared `MovementComponent` that drives the
+   * shot's path (`constant`, `weave`, `sine`, …). Absent → `constant`, the
+   * shipped straight line, so every existing identity keeps its motion. An
+   * entity's own `bulletMovement` config wins over this default.
+   */
+  movement?: BulletMovementSpec;
 }
 
 /**
@@ -1412,6 +1476,45 @@ export const ENEMY_BULLET_VISUALS: Record<EnemyBulletArchetype, EnemyBulletVisua
     rimColor: 0xffee88,
     tail: 1.2,
     muzzle: { color: 0xffee88, radius: 6, duration: 0.14 },
+  },
+  // Minefield deployed mine (AH-0MXCCKHYY004C4PR): a spiked hazard body with
+  // a bright warning-yellow rim and core, distinct from every straight-line
+  // shot. The unarmed → armed pulse is driven by the weapon's mine-state
+  // redraw hook (`behaviour.armed`), so the read is live in the game and
+  // every gym; the launch pop marks the deployment.
+  mine: {
+    shape: 'mine',
+    color: 0xff5544,
+    rimColor: 0xffe066,
+    thickness: 1.4,
+    muzzle: { color: 0xff5544, radius: 6, duration: 0.14 },
+  },
+  // Seeking missile (AH-0MXCCKIO3004O9HA): a finned missile body with a hot
+  // orange fill and crimson rim, distinct from the Raider's pale-amber `dart`
+  // aimed shot, the OrbitalStrike's falling `warhead` and every straight-line
+  // bullet. The homing turn is driven by the shared `homing` behaviour handle
+  // (`behaviour.heading`), so the nose reads the live turn in the game and
+  // every gym; the launch pop marks the telegraphed launch.
+  seeker: {
+    shape: 'missile',
+    color: 0xffb347,
+    length: 2.8,
+    rimColor: 0xff3b6b,
+    thickness: 1.3,
+    tail: 1.2,
+    muzzle: { color: 0xffb347, radius: 6, duration: 0.14 },
+  },
+  // Enemy laser emitter (AH-0MXCCKJD8007AVNT): the hazard's emitter spark and
+  // launch pop. Electric violet with a white-hot rim, deliberately distinct
+  // from the player's amber mining laser, the wave laser's red hitscan and the
+  // Capturer's magenta tractor beam; the full beam column is drawn by the
+  // shared `vfx/enemyLaserBeam` seam from the hazard geometry.
+  laser: {
+    shape: 'spark',
+    color: 0x9b5cff,
+    rimColor: 0xffffff,
+    thickness: 1.3,
+    muzzle: { color: 0x9b5cff, radius: 7, duration: 0.16 },
   },
 };
 

@@ -125,6 +125,187 @@ export function spawnNovaRing(
   };
 }
 
+// ── Quake ground-wave ring (F3, parent AH-0MXEIDMD40018VSV) ─────────
+
+/** Quake ground-wave ring colour — warm earth amber, matching the Quake colour. */
+export const QUAKE_RING_COLOR = 0xddaa55;
+
+/** Quake ground-wave expansion/fade duration (seconds). */
+export const QUAKE_RING_DURATION = 0.55;
+
+/** Quake ground-wave stroke width (px) for the outer wave. */
+export const QUAKE_RING_LINE_WIDTH = 4;
+
+/** Quake ground-wave starting scale (fraction of the final radius). */
+export const QUAKE_RING_START_SCALE = 0.12;
+
+/**
+ * Spawns the Quake expanding ground-wave ring at (x, y): a low, wide
+ * ground-wave ripple centred on the ship that grows outward to `radius` while
+ * fading. Visually distinct from the Nova concentric rings (which are thinner
+ * and add a bright white-hot core flash): Quake draws a thick amber outer wave
+ * with a faint trailing echo and four radiating ground-crack spokes so it
+ * reads as a wave travelling across the arena floor. Like Nova, the damage and
+ * bullet clear resolve instantly at trigger time — the ring is cosmetic
+ * feedback.
+ *
+ * @param scene - The owning scene (tween owner).
+ * @param x - Ring centre x (the ship position at fire time).
+ * @param y - Ring centre y.
+ * @param radius - Final ring radius in px (the AOE effect radius).
+ * @param options - Optional registry/duration/colour overrides.
+ * @returns An {@link AoeEffectHandle} for observation/teardown.
+ */
+export function spawnQuakeRing(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  radius: number,
+  options: AoeEffectOptions = {},
+): AoeEffectHandle {
+  const duration = options.duration ?? QUAKE_RING_DURATION;
+  const color = options.color ?? QUAKE_RING_COLOR;
+  const registry = options.registry;
+
+  const graphics = scene.add.graphics();
+  graphics.setPosition(x, y);
+  graphics.setScale(QUAKE_RING_START_SCALE);
+  // Outer ground wave — thick amber edge.
+  graphics.lineStyle(QUAKE_RING_LINE_WIDTH, color, 1);
+  graphics.strokeCircle(0, 0, radius);
+  // Trailing echo just inside the main wave.
+  graphics.lineStyle(2, color, 0.45);
+  graphics.strokeCircle(0, 0, radius * 0.66);
+  // Ground-crack spokes radiating across the wave front.
+  graphics.lineStyle(2, color, 0.7);
+  for (const angle of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) {
+    const inner = radius * 0.74;
+    graphics.beginPath();
+    graphics.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
+    graphics.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    graphics.strokePath();
+  }
+
+  registry?.push(graphics);
+
+  let complete = false;
+  scene.tweens.add({
+    targets: graphics,
+    scale: 1,
+    alpha: 0,
+    duration: duration * 1000,
+    ease: 'Cubic.easeOut',
+    onComplete: () => {
+      complete = true;
+      if (registry) {
+        const index = registry.indexOf(graphics);
+        if (index >= 0) registry.splice(index, 1);
+      }
+      graphics.destroy();
+    },
+  });
+
+  return {
+    graphics,
+    radius,
+    isComplete: () => complete,
+  };
+}
+
+// ── Depth Charge detonation burst (F4, parent AH-0MXEIDMD40018VSV) ──
+
+/** Depth Charge burst colour — deep sea blue, matching the weapon colour. */
+export const DEPTH_CHARGE_BURST_COLOR = 0x3388ff;
+
+/** Depth Charge burst expansion/fade duration (seconds). */
+export const DEPTH_CHARGE_BURST_DURATION = 0.3;
+
+/** Depth Charge burst starting scale (fraction of the final radius). */
+export const DEPTH_CHARGE_BURST_START_SCALE = 0.45;
+
+/**
+ * Spawns a Depth Charge detonation at (x, y): two compact concentric
+ * pressure rings with four short splash ticks, expanding to `radius` while
+ * fading. Smaller and rounder than the Mortar burst's spiked star, so each of
+ * the pair reads as a focused underwater blast (F4, parent
+ * AH-0MXEIDMD40018VSV).
+ *
+ * The detonation's damage/clear resolves before this is called — the burst is
+ * the impact-point feedback.
+ *
+ * @param scene - The owning scene (tween owner).
+ * @param x - Detonation centre x.
+ * @param y - Detonation centre y.
+ * @param radius - Final burst radius in px (the AOE effect radius).
+ * @param options - Optional registry/duration/colour overrides.
+ * @returns An {@link AoeEffectHandle} for observation/teardown.
+ */
+export function spawnDepthChargeBurst(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  radius: number,
+  options: AoeEffectOptions = {},
+): AoeEffectHandle {
+  const duration = options.duration ?? DEPTH_CHARGE_BURST_DURATION;
+  const color = options.color ?? DEPTH_CHARGE_BURST_COLOR;
+  const registry = options.registry;
+
+  const graphics = scene.add.graphics();
+  graphics.setPosition(x, y);
+  graphics.setScale(DEPTH_CHARGE_BURST_START_SCALE);
+
+  // Bright core flash — a small focused blast rather than a wide ring.
+  graphics.fillStyle(0xffffff, 0.7);
+  graphics.fillCircle(0, 0, radius * 0.28);
+  graphics.fillStyle(color, 0.3);
+  graphics.fillCircle(0, 0, radius * 0.65);
+  // Two compact pressure rings.
+  graphics.lineStyle(2.5, color, 1);
+  graphics.strokeCircle(0, 0, radius);
+  graphics.lineStyle(1.5, color, 0.5);
+  graphics.strokeCircle(0, 0, radius * 0.62);
+  // Four short splash ticks radiating outward.
+  graphics.lineStyle(2, color, 0.9);
+  for (const angle of [
+    Math.PI / 4,
+    (3 * Math.PI) / 4,
+    (5 * Math.PI) / 4,
+    (7 * Math.PI) / 4,
+  ]) {
+    const inner = radius * 0.72;
+    graphics.beginPath();
+    graphics.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
+    graphics.lineTo(Math.cos(angle) * radius * 1.12, Math.sin(angle) * radius * 1.12);
+    graphics.strokePath();
+  }
+
+  registry?.push(graphics);
+
+  let complete = false;
+  scene.tweens.add({
+    targets: graphics,
+    scale: 1,
+    alpha: 0,
+    duration: duration * 1000,
+    ease: 'Cubic.easeOut',
+    onComplete: () => {
+      complete = true;
+      if (registry) {
+        const index = registry.indexOf(graphics);
+        if (index >= 0) registry.splice(index, 1);
+      }
+      graphics.destroy();
+    },
+  });
+
+  return {
+    graphics,
+    radius,
+    isComplete: () => complete,
+  };
+}
+
 // ── Mortar detonation burst (F3) ────────────────────────────────────
 
 /** Mortar burst colour — deep orange, matching the Mortar shell colour. */

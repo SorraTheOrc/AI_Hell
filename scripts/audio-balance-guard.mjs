@@ -137,11 +137,15 @@ export const AMPLITUDE_TIERS = {
   playSwarmBurstSound: { targetRms: 0.055 },
   playDiverDiveStartSound: { targetRms: 0.055 },
   playBulletDestructionSound: { targetRms: 0.055 },
+  playEnemyHitSound: { targetRms: 0.055 },
   // Heavy one-shots → target RMS 0.090.
   // Scout fire reclassified to Heavy under AC4 (AH-0MVCRR2H2007VPDU): the
   // near-clipping weapon-laser-zap replacement is gain-staged to 0.090.
   playScoutFireSound: { targetRms: 0.090 },
   playDestructionSound: { targetRms: 0.090 },
+  playMineDestructionSound: { targetRms: 0.090 },
+  playSeekerDestructionSound: { targetRms: 0.090 },
+  playLaserDestructionSound: { targetRms: 0.090 },
   playDiverDestructionSound: { targetRms: 0.090 },
   playBossDestructionSound: { targetRms: 0.090 },
   playTankFireSound: { targetRms: 0.090 },

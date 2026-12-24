@@ -63,6 +63,7 @@ import {
   AIM_ACCURACY_SEEDS,
   AIM_ACCURACY_TICKS,
   AIM_OSCILLATION_TUNING,
+  PRE_CHANGE_TURN_CADENCE,
   runAimAccuracyScenario,
   tallyAimShots,
   type AimAccuracyTally,
@@ -508,6 +509,11 @@ export function runShippedSkirmishEngagement(
   const aimLock = options.aimLock !== false;
   const competent = toCompetentOverrides(AIM_OSCILLATION_TUNING);
   const human = toHumanOverrides(AIM_OSCILLATION_TUNING);
+  if (!aimLock) {
+    // The control arm is a recorded pre-change observation, so it pins the
+    // turn-key cadence it was measured with (AH-0MXLSTZFM0086W20).
+    Object.assign(human, PRE_CHANGE_TURN_CADENCE);
+  }
   const runs: ShippedSkirmishRunRow[] = [];
   let pooledCounts: EngagementCounts = {
     ticks: 0,
