@@ -963,7 +963,7 @@ describe('MenuScene — attract/demo entry (AH-0MUX4966Z0009P9Q)', () => {
     expect(booted!.game.scene.isActive('PlayScene')).toBe(false);
   });
 
-  it('AC1 — ESC during the demo returns to the main menu (not pause)', async () => {
+  it('AC1 — ESC during the demo returns to the live menu (not pause), cancelling the restart', async () => {
     await bootMenu();
     findText(booted!.scene, '👁  Watch Demo').emit('pointerdown');
     await advanceGame(booted!.game, 350);
@@ -978,7 +978,20 @@ describe('MenuScene — attract/demo entry (AH-0MUX4966Z0009P9Q)', () => {
     } as KeyboardEvent);
     await advanceGame(booted!.game, 350);
 
+    // The player's exit wins: a *live* menu, not a pending auto-restart.
     expect(booted!.game.scene.isActive('MenuScene')).toBe(true);
+    const menu = booted!.game.scene.getScene('MenuScene') as MenuScene;
+    expect(menu.getFocusedLabel()).toBeTruthy();
+    expect(booted!.game.scene.isActive('PlayScene')).toBe(false);
+    expect(booted!.game.scene.isActive('GameOverScene')).toBe(false);
+
+    // Well inside the 15 s idle-attract timeout: nothing restarts the demo on
+    // its own — leaving the run cancelled the demo-defeat restart
+    // (AH-0MXHE4KNA003G020).
+    await advanceGame(booted!.game, 2_000);
+    expect(booted!.game.scene.isActive('MenuScene')).toBe(true);
+    expect(booted!.game.scene.isActive('PlayScene')).toBe(false);
+    expect(booted!.game.scene.isActive('GameOverScene')).toBe(false);
   });
 
   // ── Explicit start-data contract (AH-0MUY4881P007FJ8R) ──────────

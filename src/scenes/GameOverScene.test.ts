@@ -8,7 +8,7 @@
  * return to the main menu.
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Phaser from 'phaser';
 
 import * as effectsModule from '../audio/effects';
@@ -16,11 +16,20 @@ import * as endOfRunModule from '../vfx/endOfRunJuice';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import { addEntry, getEntries, MAX_ENTRIES } from '../core/Leaderboard';
 import {
+  CHECKPOINT_STORAGE_KEY,
+  hasCheckpoint,
+} from '../core/checkpointStore';
+import { resetFeatureFlags, setHangarWarEnabled } from '../core/featureFlags';
+import { HANGAR_WAR_STORAGE_KEY } from '../core/hangarWar/hangarWarStore';
+import {
   LEADERBOARD_PREVIEW_COLOR,
   LEADERBOARD_TEXT_COLOR,
 } from '../ui/leaderboardView';
 import { GameOverScene, INITIALS_LENGTH, isInitialsLetter } from './GameOverScene';
-import { MenuScene } from './MenuScene';
+import { ATTRACT_IDLE_TIMEOUT_MS, MenuScene } from './MenuScene';
+import { PlayScene } from './PlayScene';
+import { HangarScene } from './HangarScene';
+import { HexMapScene, HEX_MAP_SCENE_KEY } from './HexMapScene';
 import {
   DEFAULT_CAPTURE_TAIL_MS,
   DEMO_GAME_OVER_DWELL_MS,
@@ -929,7 +938,7 @@ describe('GameOverScene — demo game-over dwell (AH-0MUXZ4CAE008QRFZ)', () => {
     expect(getEntries()).toEqual(before);
   });
 
-  it('AC1/AC5 — the demo holds during the dwell, then returns to MenuScene', async () => {
+  it('AC1/AC5 — the demo holds during the dwell', async () => {
     booted = await bootGameOver();
     booted.game.scene.start('GameOverScene', {
       demo: true,
@@ -943,9 +952,224 @@ describe('GameOverScene — demo game-over dwell (AH-0MUXZ4CAE008QRFZ)', () => {
     expect(booted.game.scene.isActive('GameOverScene')).toBe(true);
     expect(booted.game.scene.isActive('MenuScene')).toBe(false);
 
-    // After the dwell it loops back to the menu.
-    await advanceGame(booted!.game, 800);
-    expect(booted.game.scene.isActive('MenuScene')).toBe(true);
-    expect(booted.game.scene.isActive('GameOverScene')).toBe(false);
+    // Where the dwell *ends* is the next-run contract, pinned by
+    // 'GameOverScene — demo defeat restart contract' below: the demo loops
+    // into its next run rather than back through the menu
+    // (AH-0MXHE4KNA003G020).
+  });
+});
+
+// ── Demo defeat → next-run contract (test-first, AH-0MXHE4KNA003G020) ──
+//
+// The demo must keep progressing past the DEFEAT outcome screen: after the
+// dwell the **next** run starts directly instead of dead-ending on the menu and
+// its 15 s idle-attract timeout. The destination comes from the single-source
+// attract rule `resolveDemoKindAfterAdvance` (AH-0MXHE49WH007A1VN) — the arcade
+// `PlayScene` while the Hangar War flag is OFF, the Hangar War `HexMapScene`
+// when the flag is ON and the next cycle entry is even.
+//
+// The wiring lands in F4 (AH-0MXHE4NJS0092TUM), so the restart assertions start
+// as `it.fails` — the repo's red-before/green-after convention
+// (AH-0MXHE461H002ICA2) — and F4 flips them back to `it` once the loop exists.
+// The normal-play guard and the input-wins guard are live now and must stay
+// green across that wiring.
+describe('GameOverScene — demo defeat restart contract (AH-0MXHE4KNA003G020)', () => {
+  /** Short injected dwell — no wall-clock waits (the `demoDwellMs` seam). */
+  const SHORT_DWELL_MS = 300;
+  /** Extra simulated time on top of the dwell for the queued transition. */
+  const TRANSITION_MARGIN_MS = 150;
+  /** Sampling step used while recording which scenes ever became active. */
+  const SAMPLE_STEP_MS = 50;
+
+  /** Every scene the demo flow can rest on, sampled across a transition. */
+  const FLOW_SCENES = [
+    'GameOverScene',
+    'MenuScene',
+    'PlayScene',
+    HEX_MAP_SCENE_KEY,
+  ] as const;
+
+  let booted: BootedGame | null = null;
+
+  beforeEach(() => {
+    resetFeatureFlags();
+  });
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+    window.localStorage.clear();
+  });
+
+  /** Boots the outcome screen plus every scene the demo can loop into. */
+  async function bootFlow(): Promise<BootedGame> {
+    return bootScene([
+      GameOverScene,
+      MenuScene,
+      PlayScene,
+      HexMapScene,
+      HangarScene,
+    ]);
+  }
+
+  /** Starts a demo DEFEAT outcome screen and returns it once it is on screen. */
+  async function startDemoDefeat(
+    game: Phaser.Game,
+    data: { demoDwellMs?: number; demoCycleIndex?: number; score?: number } = {},
+  ): Promise<GameOverScene> {
+    const dwellMs = data.demoDwellMs ?? SHORT_DWELL_MS;
+    game.scene.start('GameOverScene', {
+      demo: true,
+      won: false,
+      score: data.score ?? 7,
+      demoDwellMs: dwellMs,
+      // The cycle index of the demo that just ended; the next-run decision is
+      // `resolveDemoKindAfterAdvance(demoCycleIndex, hangarWarEnabled)`.
+      ...(data.demoCycleIndex === undefined
+        ? {}
+        : { demoCycleIndex: data.demoCycleIndex }),
+    });
+    // Half the dwell: the outcome screen is up, the restart cannot have fired.
+    await advanceGame(game, Math.floor(dwellMs / 2));
+    return game.scene.getScene('GameOverScene') as GameOverScene;
+  }
+
+  /**
+   * Advances `totalMs` of simulated time in small increments, recording every
+   * scene key active on any sample. "MenuScene never becomes active" is then a
+   * fact sampled across the transition rather than one late observation.
+   */
+  async function advanceRecordingScenes(
+    game: Phaser.Game,
+    totalMs: number,
+  ): Promise<string[]> {
+    const seen = new Set<string>();
+    for (let elapsed = 0; elapsed < totalMs; elapsed += SAMPLE_STEP_MS) {
+      await advanceGame(game, SAMPLE_STEP_MS);
+      for (const key of FLOW_SCENES) {
+        if (game.scene.isActive(key)) seen.add(key);
+      }
+    }
+    return [...seen];
+  }
+
+  it.fails(
+    'AC1 — the demo DEFEAT holds for the dwell, then the next arcade run starts directly',
+    async () => {
+      // The kill switch collapses the alternation to the arcade demo only.
+      setHangarWarEnabled(false);
+      booted = await bootFlow();
+      const game = booted.game;
+
+      const scene = await startDemoDefeat(game, { demoCycleIndex: 0 });
+      expect(scene.isDemoMode()).toBe(true);
+      expect(findTextContaining(scene, 'DEFEAT')).toBeDefined();
+      expect(game.scene.isActive('PlayScene')).toBe(false);
+      expect(game.scene.isActive('MenuScene')).toBe(false);
+
+      // Past the dwell — and far inside the 15 s idle-attract timeout, so the
+      // restart is demonstrably not the menu's attract timer.
+      const window = SHORT_DWELL_MS + TRANSITION_MARGIN_MS;
+      const seen = await advanceRecordingScenes(game, window);
+      expect(seen).not.toContain('MenuScene');
+      expect(game.scene.isActive('MenuScene')).toBe(false);
+      expect(game.scene.isActive('GameOverScene')).toBe(false);
+      expect(game.scene.isActive('PlayScene')).toBe(true);
+
+      const play = game.scene.getScene('PlayScene') as PlayScene;
+      expect(play.isDemoMode()).toBe(true);
+      expect(window).toBeLessThan(ATTRACT_IDLE_TIMEOUT_MS);
+    },
+  );
+
+  it.fails(
+    'AC1 — with the flag ON and a Hangar War next entry, HexMapScene becomes active directly',
+    async () => {
+      setHangarWarEnabled(true);
+      booted = await bootFlow();
+      const game = booted.game;
+
+      // Cycle index 1 is the arcade demo that just ended, so the single-source
+      // rule resolves index 2 (even, flag ON) to the Hangar War traversal.
+      const scene = await startDemoDefeat(game, { demoCycleIndex: 1 });
+      expect(findTextContaining(scene, 'DEFEAT')).toBeDefined();
+
+      const seen = await advanceRecordingScenes(
+        game,
+        SHORT_DWELL_MS + TRANSITION_MARGIN_MS,
+      );
+      expect(seen).toContain(HEX_MAP_SCENE_KEY);
+      expect(seen).not.toContain('MenuScene');
+      expect(game.scene.isActive(HEX_MAP_SCENE_KEY)).toBe(true);
+      expect(game.scene.isActive('GameOverScene')).toBe(false);
+      expect((game.scene.getScene(HEX_MAP_SCENE_KEY) as HexMapScene).isDemo()).toBe(true);
+
+      // The traversal is a demonstration: it never writes the player's war.
+      expect(window.localStorage.getItem(HANGAR_WAR_STORAGE_KEY)).toBeNull();
+    },
+  );
+
+  it('AC3 — a normal-play defeat stays interactive and never auto-restarts after the dwell', async () => {
+    booted = await bootFlow();
+    const game = booted.game;
+
+    game.scene.start('GameOverScene', { demo: false, won: false, score: 250 });
+    await advanceGame(game, 200);
+    const scene = game.scene.getScene('GameOverScene') as GameOverScene;
+
+    // Interactive: the score qualifies, so the full Return to Menu control set
+    // is registered and focusable.
+    expect(scene.isDemoMode()).toBe(false);
+    expect(scene.getQualifies()).toBe(true);
+    expect(scene.getControlCount()).toBeGreaterThan(0);
+    expect(findTextContaining(scene, 'Return to Menu')).toBeDefined();
+
+    // Well past the production dwell window: nothing restarts on its own and
+    // the run is never torn away from the player's screen.
+    const seen = await advanceRecordingScenes(
+      game,
+      DEMO_GAME_OVER_DWELL_MS + TRANSITION_MARGIN_MS,
+    );
+    expect(game.scene.isActive('GameOverScene')).toBe(true);
+    expect(seen).not.toContain('MenuScene');
+    expect(seen).not.toContain('PlayScene');
+    expect(seen).not.toContain(HEX_MAP_SCENE_KEY);
+  });
+
+  it('AC5 — the Return to Menu control during the demo dwell reaches a live MenuScene and cancels the restart', async () => {
+    booted = await bootFlow();
+    const game = booted.game;
+
+    addEntry('AAA', 10);
+    const before = getEntries();
+
+    const scene = await startDemoDefeat(game, { score: 999_999 });
+    const button = (scene.children.list as Phaser.GameObjects.Text[]).find(
+      (c) =>
+        c instanceof Phaser.GameObjects.Text &&
+        c.text === '←  Return to Menu',
+    );
+    expect(button).toBeDefined();
+    expect(button!.input?.enabled).toBe(true);
+
+    button!.emit('pointerdown');
+    await advanceGame(game, 150);
+
+    // A *live* menu: the player's exit wins over the dwell.
+    const menu = game.scene.getScene('MenuScene') as MenuScene;
+    expect(game.scene.isActive('MenuScene')).toBe(true);
+    expect(game.scene.isActive('GameOverScene')).toBe(false);
+    expect(menu.getFocusedLabel()).toBeTruthy();
+
+    // Past the original dwell deadline the cancelled restart never fires.
+    await advanceRecordingScenes(game, SHORT_DWELL_MS + TRANSITION_MARGIN_MS);
+    expect(game.scene.isActive('MenuScene')).toBe(true);
+    expect(game.scene.isActive('PlayScene')).toBe(false);
+    expect(game.scene.isActive(HEX_MAP_SCENE_KEY)).toBe(false);
+
+    // And the demo run wrote nothing, however long it was allowed to run.
+    expect(getEntries()).toEqual(before);
+    expect(window.localStorage.getItem(CHECKPOINT_STORAGE_KEY)).toBeNull();
+    expect(hasCheckpoint()).toBe(false);
   });
 });

@@ -9,8 +9,9 @@
  * - `src/scenes/PlayScene.test.ts` — the demo flag + lifecycle.
  *
  * This suite exercises the **seams between them**:
- * - AC1/AC3 — `MenuScene.startDemo()` → live `PlayScene` demo → back to the
- *   menu on death, with no leaderboard/session write.
+ * - AC1/AC3 — `MenuScene.startDemo()` → live `PlayScene` demo → the demo
+ *   outcome screen, with no leaderboard/session write; after the dwell the
+ *   next demo run starts directly (test-first contract, AH-0MXHE4KNA003G020).
  * - AC1 — the bot drives the ship through the live shared input path.
  * - AC2 — normal play is unaffected while demo mode is off.
  * - AC4/AC5 — the snapshot builder feeds the decision function end-to-end.
@@ -22,6 +23,11 @@ import Phaser from 'phaser';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import { HOLD_FULL_COUNTDOWN_DURATION_MS } from './core/holdFullCountdown';
 import * as leaderboardModule from '../core/Leaderboard';
+import {
+  CHECKPOINT_STORAGE_KEY,
+  hasCheckpoint,
+} from '../core/checkpointStore';
+import { resetFeatureFlags, setHangarWarEnabled } from '../core/featureFlags';
 import { DEFAULT_CONFIG } from '../core/config';
 import { seedConfigStore } from '../core/configStore';
 import {
@@ -80,11 +86,38 @@ const wait = (game: Phaser.Game, ms: number) => advanceGame(game, ms);
 const TEST_DWELL_MS = 800;
 
 /**
- * Extra wall-clock margin on top of the demo dwell so the queued
- * `scene.start('MenuScene')` has certainly run before asserting (the create
- * frame and scene transition add a few frames on top of the timer).
+ * Short dwell for the demo **restart** tests (AH-0MXHE4KNA003G020): injected
+ * through `startDemo` so a consecutive-run flow never waits the 5 s production
+ * dwell, and short enough that a restart which dropped the dwell override (and
+ * fell back to the 5 s default) could not pass inside the observed window.
  */
-const DWELL_MARGIN_MS = 500;
+const RESTART_DWELL_MS = 300;
+
+/** Margin on top of {@link RESTART_DWELL_MS} for the queued transition. */
+const RESTART_MARGIN_MS = 200;
+
+/** Sampling step for {@link advanceRecordingScenes}. */
+const SAMPLE_STEP_MS = 50;
+
+/**
+ * Advances `totalMs` of simulated time in small increments, recording every
+ * demo-flow scene key active on any sample. "MenuScene never becomes active"
+ * is then a fact sampled across the transition rather than one late
+ * observation.
+ */
+async function advanceRecordingScenes(
+  game: Phaser.Game,
+  totalMs: number,
+): Promise<string[]> {
+  const seen = new Set<string>();
+  for (let elapsed = 0; elapsed < totalMs; elapsed += SAMPLE_STEP_MS) {
+    await advanceGame(game, SAMPLE_STEP_MS);
+    for (const key of ['GameOverScene', 'MenuScene', 'PlayScene']) {
+      if (game.scene.isActive(key)) seen.add(key);
+    }
+  }
+  return [...seen];
+}
 
 /**
  * Run seed pinned for the demo tests that assert **live physics** — where the
@@ -171,7 +204,7 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
     return booted.scene as MenuScene;
   }
 
-  it('AC1/AC3 — the menu starts the demo and a demo death dwells then returns to the menu without scoring', async () => {
+  it('AC1/AC3 — the menu starts the demo and a demo death holds the outcome screen without scoring', async () => {
     const addEntrySpy = vi.spyOn(leaderboardModule, 'addEntry');
     const menu = await bootMenu();
 
@@ -200,15 +233,114 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
       window.localStorage.getItem(leaderboardModule.LEADERBOARD_STORAGE_KEY),
     ).toBeNull();
 
-    // AC1 — after the dwell the demo loops back to the menu, never the
-    // interactive score-entry flow.
-    await wait(booted!.game, TEST_DWELL_MS + DWELL_MARGIN_MS);
-    expect(booted!.game.scene.isActive('MenuScene')).toBe(true);
-    expect(booted!.game.scene.isActive('GameOverScene')).toBe(false);
-    expect(addEntrySpy).not.toHaveBeenCalled();
-    expect(
-      window.localStorage.getItem(leaderboardModule.LEADERBOARD_STORAGE_KEY),
-    ).toBeNull();
+    // Where the dwell *ends* is the next-run contract, pinned by
+    // 'demo defeat restart contract' below: the demo loops into its next run
+    // rather than back through the menu (AH-0MXHE4KNA003G020).
+  });
+
+  // ── Demo defeat → next-run contract (test-first, AH-0MXHE4KNA003G020) ──
+  //
+  // The demo must keep progressing past the DEFEAT outcome screen: after the
+  // dwell the next run starts directly, so a showroom display never comes to
+  // rest on a dead defeat screen waiting out the menu's 15 s idle-attract
+  // timeout. The wiring lands in F4 (AH-0MXHE4NJS0092TUM), so these assertions
+  // start as `it.fails` — the repo's red-before/green-after convention
+  // (AH-0MXHE461H002ICA2) — and F4 flips them back to `it`.
+  describe('demo defeat restart contract (AH-0MXHE4KNA003G020)', () => {
+    beforeEach(() => {
+      // The kill switch keeps the arcade demo the only candidate, so the
+      // restart destination is unambiguous.
+      resetFeatureFlags();
+      setHangarWarEnabled(false);
+    });
+
+    it.fails(
+      'after the demo defeat dwell the next run starts directly — MenuScene is never active',
+      async () => {
+        const menu = await bootMenu();
+        menu.startDemo(RESTART_DWELL_MS, DETERMINISTIC_DEMO_SEED);
+        await wait(booted!.game, 150);
+
+        const play = booted!.game.scene.getScene('PlayScene') as PlayScene;
+        expect(play.isDemoMode()).toBe(true);
+
+        play.getGameState().lives = 1;
+        killPlayer(play);
+        await wait(booted!.game, 250);
+        expect(booted!.game.scene.isActive('GameOverScene')).toBe(true);
+        expect(booted!.game.scene.isActive('MenuScene')).toBe(false);
+
+        // The dwell elapses and the demo restarts in place; the menu (and its
+        // 15 s attract timeout) is never involved.
+        const seen = await advanceRecordingScenes(
+          booted!.game,
+          RESTART_DWELL_MS + RESTART_MARGIN_MS,
+        );
+        expect(seen).not.toContain('MenuScene');
+        expect(booted!.game.scene.isActive('MenuScene')).toBe(false);
+        expect(booted!.game.scene.isActive('GameOverScene')).toBe(false);
+        expect(booted!.game.scene.isActive('PlayScene')).toBe(true);
+
+        const restarted = booted!.game.scene.getScene(
+          'PlayScene',
+        ) as PlayScene;
+        expect(restarted.isDemoMode()).toBe(true);
+      },
+    );
+
+    it.fails(
+      'two consecutive demo runs write no leaderboard entry, initials, checkpoint or saved session',
+      async () => {
+        const addEntrySpy = vi.spyOn(leaderboardModule, 'addEntry');
+        const menu = await bootMenu();
+        menu.startDemo(RESTART_DWELL_MS, DETERMINISTIC_DEMO_SEED);
+        await wait(booted!.game, 150);
+
+        for (const run of [1, 2]) {
+          const play = booted!.game.scene.getScene('PlayScene') as PlayScene;
+          expect(
+            booted!.game.scene.isActive('PlayScene'),
+            `demo run ${run}`,
+          ).toBe(true);
+          expect(play.isDemoMode()).toBe(true);
+
+          play.getGameState().lives = 1;
+          killPlayer(play);
+          await wait(booted!.game, 250);
+
+          const over = booted!.game.scene.getScene(
+            'GameOverScene',
+          ) as GameOverScene;
+          expect(booted!.game.scene.isActive('GameOverScene')).toBe(true);
+          expect(over.isDemoMode()).toBe(true);
+          // The outcome screen accepts no initials, however it is driven.
+          expect(
+            over.handleKey(new KeyboardEvent('keydown', { key: 'A' })),
+          ).toBe(false);
+          expect(over.getInitials()).toBe('');
+
+          // The dwell elapses and the next run starts — never the menu.
+          await wait(booted!.game, RESTART_DWELL_MS + RESTART_MARGIN_MS);
+          expect(booted!.game.scene.isActive('MenuScene')).toBe(false);
+          expect(booted!.game.scene.isActive('PlayScene')).toBe(true);
+
+          // Neither run wrote anything.
+          expect(addEntrySpy).not.toHaveBeenCalled();
+          expect(
+            window.localStorage.getItem(
+              leaderboardModule.LEADERBOARD_STORAGE_KEY,
+            ),
+          ).toBeNull();
+          expect(window.localStorage.getItem(CHECKPOINT_STORAGE_KEY)).toBeNull();
+          expect(hasCheckpoint()).toBe(false);
+        }
+
+        // A third demo run is under way after the second dwell.
+        expect(
+          (booted!.game.scene.getScene('PlayScene') as PlayScene).isDemoMode(),
+        ).toBe(true);
+      },
+    );
   });
 
   it('AC1 — the demo bot drives the ship through the live shared input path', async () => {
@@ -749,12 +881,16 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
     expect(play.isDemoMode()).toBe(true);
     expect(botInputOf(play)).not.toBeNull();
 
-    // 2. End the demo on the final life: PlayScene shuts down (Phaser keeps
-    //    its settings.data), the demo dwells on the outcome screen, then the
-    //    menu becomes active again (AH-0MUXZ4CAE008QRFZ).
-    play.getGameState().lives = 1;
-    killPlayer(play);
-    await wait(booted!.game, TEST_DWELL_MS + DWELL_MARGIN_MS);
+    // 2. Abandon the demo for the menu with a non-movement key: PlayScene
+    //    shuts down while Phaser keeps its `settings.data` (`{ demo: true }`).
+    //    The guard uses the player's explicit exit, not the defeat path — a
+    //    demo defeat now loops into the next run (AH-0MXHE4KNA003G020).
+    play.input.keyboard!.emit('keydown', {
+      key: 'Enter',
+      repeat: false,
+      preventDefault: () => {},
+    } as KeyboardEvent);
+    await wait(booted!.game, 150);
     expect(booted!.game.scene.isActive('MenuScene')).toBe(true);
 
     // 3. Normal Play Game via the pointer handler.
@@ -784,11 +920,15 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
     const play = booted!.game.scene.getScene('PlayScene') as PlayScene;
     expect(play.isDemoMode()).toBe(true);
 
-    // End the demo (after its dwell), returning to the menu (PlayScene's
-    // settings.data is kept).
-    play.getGameState().lives = 1;
-    killPlayer(play);
-    await wait(booted!.game, TEST_DWELL_MS + DWELL_MARGIN_MS);
+    // Abandon the demo for the menu with a non-movement key (PlayScene's
+    // settings.data is kept). The guard uses the player's explicit exit — a
+    // demo defeat now loops into the next run (AH-0MXHE4KNA003G020).
+    play.input.keyboard!.emit('keydown', {
+      key: 'Enter',
+      repeat: false,
+      preventDefault: () => {},
+    } as KeyboardEvent);
+    await wait(booted!.game, 150);
     expect(booted!.game.scene.isActive('MenuScene')).toBe(true);
 
     // Activate the focused Play Game control (the FocusManager entry point).
