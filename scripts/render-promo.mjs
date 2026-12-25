@@ -58,6 +58,31 @@
  * 4. `--dry-run` reports the deficits and how many runs the first batch would
  *    record without recording, writing or spawning anything (AC5).
  *
+ * ## The fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ)
+ *
+ * A recorded run is not progress until its footage is usable. `runCapture`
+ * returns a per-clip record and a failed clip comes back as
+ * `{ ok: false, error, partialPath, salvageMessage }` rather than throwing, so
+ * the loop used to count a salvaged `<stem>.partial.webm` — which
+ * `DEFAULT_PROMO_PATTERN` deliberately excludes — as a recorded run, re-plan an
+ * unchanged corpus and print the identical shortfall until the budget was spent
+ * (21 attempts on 2026-12-16, blaming an unfillable `high` band).
+ *
+ * The loop now classifies every batch it records (:func:`classifyRecordedRuns`):
+ *
+ * - a **failed** clip (or a clip whose `<stem>.webm` never landed, :func:
+ *   `inspectRecordedClip`) throws {@link PromoCaptureFailureError} naming the
+ *   capture failure and its salvage path — the arc is never blamed for footage
+ *   that was never recorded, so the message never advises retuning
+ *   `DEFAULT_INTENSITY_ARC_CONFIG`;
+ * - a batch that reported usable footage but left **every** short band's
+ *   `longest available` unchanged (:func:`shortfallsAreUnchanged`) stops after
+ *   that attempt with {@link PromoFillNoProgressError} instead of spending the
+ *   remaining budget;
+ * - an **unknown** outcome (an injected runner that reports nothing) trips
+ *   neither guard: the loop cannot tell an unlucky run from a broken capture,
+ *   so it keeps the bounded retry it had.
+ *
  * The arc itself remains the only behaviour — the new flags bound the fill
  * attempt, they do not select or tune the arc. Recording is additive: the loop
  * only writes fresh, collision-checked stems into `--dir` and never deletes or
@@ -95,6 +120,7 @@ import {
   planTotals,
 } from './intensity-arc.mjs';
 import { renderOtioDocument, BLACK_FILLER_BASENAME, dipToBlackGeometry } from './otio-write.mjs';
+import { partialPathFor } from './capture-chunk-sink.mjs';
 import { captureSeriesStem } from './capture-series.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
 
@@ -274,7 +300,12 @@ rather than failing with 'Capture directory not found'. It records the crafted
 promo scenarios (dense fleets and high-tier enemies flown by the curated bot
 presets) rather than the weak-start demo, rotating through the catalogue so the
 whole arc is covered. That fill loop is bounded by --max-runs and
---max-wall-clock. There is still no flag that selects, tunes or disables the arc.
+--max-wall-clock, and it stops early when recording cannot help: a run that
+produces no usable capture (a failed clip, or one left as <stem>.partial.webm,
+which the arc excludes) fails immediately with the capture's own reason and
+salvage path rather than re-recording, and a batch whose footage moved no short
+band stops after that attempt instead of spending the rest of the budget.
+There is still no flag that selects, tunes or disables the arc.
 
 Options:
   --dir <path>            directory of captures to plan from (default: "capture-output")
@@ -304,7 +335,9 @@ Options:
   --max-runs <n>          fill loop: maximum gameplay runs to record before
                           failing with the per-band shortfall (default: 60;
                           each attempt records one crafted promo run per
-                          missing band, so this is ~15 attempts)
+                          missing band, so this is ~15 attempts). The loop stops
+                          earlier when a run records no usable capture or a
+                          batch adds no usable footage
   --max-wall-clock <ms>   fill loop: wall-clock budget in milliseconds
                           (default: 1800000, i.e. 30 min)
   --dry-run               print the fill plan (when the arc is short) or the
@@ -932,8 +965,231 @@ export function uniqueCaptureOutputBase(outputBase, count = 1, deps = {}) {
 }
 
 /**
- * Records one batch of gameplay runs into the capture directory.
+ * Thrown when a fill-loop batch produced no usable capture (AH-0MXQ4DSHX002RCEZ).
  *
+ * Distinct from {@link IntensityArcShortfallError} on purpose: the shortfall's
+ * remediation ("pool more runs, or retune `DEFAULT_INTENSITY_ARC_CONFIG`") is
+ * advice for footage that exists. Here the footage never landed, so the message
+ * names the capture failure and its salvage path and points at the capture, not
+ * the arc.
+ */
+export class PromoCaptureFailureError extends Error {
+  /**
+   * @param {string} message
+   * @param {{
+   *   attempt?: number,
+   *   reason?: string|null,
+   *   partialPath?: string|null,
+   *   failures?: object[],
+   *   shortfalls?: object[],
+   * }} [details]
+   */
+  constructor(message, details = {}) {
+    super(message);
+    this.name = 'PromoCaptureFailureError';
+    this.attempt = details.attempt ?? null;
+    this.reason = details.reason ?? null;
+    this.partialPath = details.partialPath ?? null;
+    this.failures = details.failures ?? [];
+    this.shortfalls = details.shortfalls ?? [];
+  }
+}
+
+/**
+ * Thrown when a batch reported usable footage but the arc did not move
+ * (AH-0MXQ4DSHX002RCEZ, AC2).
+ *
+ * A subclass of {@link IntensityArcShortfallError}, so `main` keeps its existing
+ * handling (print the message, exit non-zero, spawn no render) while carrying
+ * the `nonImproving` flag and the per-band detail.
+ */
+export class PromoFillNoProgressError extends IntensityArcShortfallError {
+  /**
+   * @param {string} message
+   * @param {object[]} shortfalls
+   * @param {number} [attempts]
+   */
+  constructor(message, shortfalls = [], attempts = 0) {
+    super(message, shortfalls);
+    this.name = 'PromoFillNoProgressError';
+    this.nonImproving = true;
+    this.attempts = attempts;
+  }
+}
+
+/**
+ * Normalises whatever a capture runner returned into a list of per-clip
+ * records, or `null` when the shape carries no per-clip outcome.
+ *
+ * `runCapture` returns a single clip record for `count: 1` and a batch summary
+ * (`{ count, succeeded, failed, iterations }`) otherwise; both are understood.
+ * A bare number — the shape an injected legacy runner returns — is **not**
+ * guessed at: it is reported as no outcome at all.
+ *
+ * @param {unknown} result
+ * @returns {object[]|null}
+ */
+function normaliseRecordedClipRecords(result) {
+  if (Array.isArray(result)) return result.filter((record) => record !== null && typeof record === 'object');
+  if (result === null || typeof result !== 'object') return null;
+  const summary = /** @type {{ iterations?: unknown }} */ (result);
+  if (Array.isArray(summary.iterations)) {
+    return summary.iterations.filter((record) => record !== null && typeof record === 'object');
+  }
+  if ('ok' in summary) return [/** @type {object} */ (summary)];
+  return null;
+}
+
+/**
+ * Classifies the outcome of one recorded fill batch.
+ *
+ * - `failed` — at least one clip reported `ok: false` (a crashed recording or
+ *   the `.partial.webm` salvage path);
+ * - `usable` — every clip reported success;
+ * - `unknown` — the runner reported nothing classifiable (an injected stub, a
+ *   bare count), so the loop must not infer a failure or a success from it.
+ *
+ * @param {unknown} result — the value returned by `recordRuns`.
+ * @returns {{ outcome: 'failed'|'usable'|'unknown', failures: object[], usableCount: number }}
+ */
+export function classifyRecordedRuns(result) {
+  const records = normaliseRecordedClipRecords(result);
+  if (records === null || records.length === 0) {
+    return { outcome: 'unknown', failures: [], usableCount: 0 };
+  }
+  const failures = records.filter((record) => record.ok === false);
+  return {
+    outcome: failures.length > 0 ? 'failed' : 'usable',
+    failures,
+    usableCount: records.length - failures.length,
+  };
+}
+
+/**
+ * Verifies that a recorded clip actually produced usable footage.
+ *
+ * The salvage path (`scripts/capture-chunk-sink.mjs`) writes `<stem>.partial
+ * .webm` and renames it into place only on success, and `DEFAULT_PROMO_PATTERN`
+ * excludes `*.partial.webm` — so a clip that is not on disk is not in the arc
+ * corpus, whatever the record claims. The existence predicate is injected so
+ * this stays hermetic.
+ *
+ * @param {object|null|undefined} record — the clip record `runCapture` returned.
+ * @param {readonly string[]} expectedPaths — the paths the batch asked for.
+ * @param {{ exists?: (path: string) => boolean }} [deps]
+ * @returns {{ ok: boolean, output: string|null, partialPath: string|null, error: string|null, salvageMessage: string|null }}
+ */
+export function inspectRecordedClip(record, expectedPaths, deps = {}) {
+  const exists = deps.exists ?? (() => false);
+  const clip = record !== null && typeof record === 'object' ? record : {};
+  const output =
+    typeof clip.output === 'string' && clip.output ? clip.output : (expectedPaths[0] ?? null);
+  const reported = clip.ok === false;
+  const reportedError = typeof clip.error === 'string' && clip.error ? clip.error : null;
+  const salvageMessage =
+    typeof clip.salvageMessage === 'string' && clip.salvageMessage ? clip.salvageMessage : null;
+
+  if (!reported && output !== null && exists(output)) {
+    return { ok: true, output, partialPath: null, error: null, salvageMessage: null };
+  }
+
+  const partialPath =
+    (typeof clip.partialPath === 'string' && clip.partialPath ? clip.partialPath : null) ??
+    (output !== null && exists(partialPathFor(output)) ? partialPathFor(output) : null);
+  const error =
+    reportedError ??
+    (reported
+      ? 'the clip failed to record'
+      : output === null
+        ? 'the clip produced no output path'
+        : `${output} was never written (the clip did not finish)`);
+  return { ok: false, output, partialPath, error, salvageMessage };
+}
+
+/**
+ * The actionable message for a batch whose clips produced no usable footage
+ * (AH-0MXQ4DSHX002RCEZ, AC1/AC3).
+ *
+ * Names the capture failure and its salvage path, and points at the capture —
+ * never at the arc. It deliberately says nothing about retuning
+ * `DEFAULT_INTENSITY_ARC_CONFIG`, which is advice for footage that exists.
+ *
+ * @param {{ failures: object[] }} outcome — {@link classifyRecordedRuns}'s result.
+ * @param {number} attempt
+ * @param {object[]} shortfalls
+ * @returns {string}
+ */
+function formatCaptureFailure(outcome, attempt, shortfalls) {
+  const lines = [
+    `[promo] fill attempt ${attempt}: ${outcome.failures.length} of ` +
+      `${outcome.failures.length + (outcome.usableCount ?? 0)} recorded run(s) produced no ` +
+      'usable capture — no footage was added to the arc corpus, so the fill loop stopped ' +
+      'instead of re-recording.',
+  ];
+  outcome.failures.forEach((failure, index) => {
+    const label = failure.scenario ? ` [${String(failure.scenario)}]` : '';
+    lines.push(`  run ${index + 1}${label}: ${String(failure.error ?? 'the clip failed to record')}`);
+    if (failure.partialPath) {
+      lines.push(
+        `    salvage kept at ${String(failure.partialPath)} — a .partial.webm is excluded ` +
+          'from the arc corpus, so this run cannot fill the arc',
+      );
+    }
+  });
+  if (shortfalls.length > 0) {
+    lines.push(`  the arc is still short: ${formatShortfallDetail(shortfalls)}`);
+  }
+  lines.push(
+    'Fix the capture failure and re-run `npm run capture:promo`. No render was spawned and ' +
+      'the arc targets were left unchanged.',
+  );
+  return lines.join('\n');
+}
+
+/**
+ * Whether two shortfall lists describe the same arc: identical bands, identical
+ * `longest available` seconds.
+ *
+ * A band that got filled leaves the list, and a band that grew moves its
+ * `longestAvailableSeconds`, so an unchanged list is exactly "this batch added
+ * nothing the arc can use".
+ *
+ * @param {object[]|null} before
+ * @param {object[]|null} after
+ * @returns {boolean}
+ */
+export function shortfallsAreUnchanged(before, after) {
+  if (!Array.isArray(before) || !Array.isArray(after)) return false;
+  if (before.length !== after.length) return false;
+  return before.every((entry, index) => {
+    const other = after[index];
+    return (
+      String(entry.band) === String(other.band) &&
+      Number(entry.longestAvailableSeconds) === Number(other.longestAvailableSeconds)
+    );
+  });
+}
+
+/**
+ * The per-band `band: needs Xs, longest available Ys` detail, shared by the
+ * progress lines and the no-progress error.
+ *
+ * @param {object[]} shortfalls
+ * @returns {string}
+ */
+function formatShortfallDetail(shortfalls) {
+  return (Array.isArray(shortfalls) ? shortfalls : [])
+    .map(
+      (entry) =>
+        `${String(entry.band)}: needs ${formatProgressSeconds(entry.requiredSeconds)}, ` +
+        `longest available ${formatProgressSeconds(entry.longestAvailableSeconds)}`,
+    )
+    .join('; ');
+}
+
+/**
+ * Records one batch of gameplay runs into the capture directory.
+
  * The default capture runner is imported lazily so `--dry-run`, `--help` and
  * the planner-only tests never pull in Vite/Playwright. Capture is driven
  * programmatically through `runCapture` (never by shelling out to `npm run
@@ -951,15 +1207,21 @@ export function uniqueCaptureOutputBase(outputBase, count = 1, deps = {}) {
  * scenario is selected per run; the loop is sequential and local-only by
  * design.
  *
+ * Every run's outcome is kept (AH-0MXQ4DSHX002RCEZ): a crashed clip is reported
+ * by `runCapture` as a record rather than thrown, so discarding the return value
+ * is what let a salvage-only batch pass for progress. A run whose clip never
+ * landed on disk is recorded as a failure here too, with its `.partial.webm`
+ * salvage path when the sink left one behind.
+ *
  * @param {{ count: number, outputBase: string, scenarioOffset?: number }} params
- * @returns {Promise<number>} the number of runs attempted.
+ * @returns {Promise<object[]>} one per-run record: `{ scenario, output, ok, error, partialPath, salvageMessage }`.
  */
 async function defaultRecordRuns({ count, outputBase, scenarioOffset = 0 }) {
   const { parseCaptureArgs, runCapture, resolveOutputPaths } = await import(
     './capture-gameplay.mjs'
   );
   const scenarios = planFillCaptures(count, scenarioOffset);
-  let recorded = 0;
+  const records = [];
   for (let index = 0; index < count; index += 1) {
     const scenario = scenarios[index];
     const base = uniqueCaptureOutputBase(withIndexSuffix(outputBase, index + 1), 1, {
@@ -969,10 +1231,32 @@ async function defaultRecordRuns({ count, outputBase, scenarioOffset = 0 }) {
     const args = scenario
       ? parseCaptureArgs(['--scenario', scenario])
       : parseCaptureArgs([]);
-    await runCapture({ ...args, output: base, count: 1 });
-    recorded += 1;
+    const expectedPaths = fillOutputPaths(base, 1);
+    let clip;
+    try {
+      clip = await runCapture({ ...args, output: base, count: 1 });
+    } catch (error) {
+      clip = null;
+      records.push({
+        scenario,
+        output: expectedPaths[0] ?? null,
+        ok: false,
+        error: error && error.message ? error.message : String(error),
+        partialPath:
+          error && error.salvage && typeof error.salvage.partialPath === 'string'
+            ? error.salvage.partialPath
+            : null,
+        salvageMessage:
+          error && error.salvage && typeof error.salvage.message === 'string'
+            ? error.salvage.message
+            : null,
+      });
+      continue;
+    }
+    const inspected = inspectRecordedClip(clip, expectedPaths, { exists: existsSync });
+    records.push({ scenario, ...inspected });
   }
-  return recorded;
+  return records;
 }
 
 /**
@@ -1038,6 +1322,12 @@ export function emptyCorpusShortfall(options) {
  * deficits and the batch size it would record, recording/writing/spawning
  * nothing (AC5).
  *
+ * Each batch's outcome is observed (AH-0MXQ4DSHX002RCEZ): a clip that produced
+ * no usable capture throws {@link PromoCaptureFailureError} after that one
+ * attempt, and a batch that reported usable footage but moved no short band
+ * throws {@link PromoFillNoProgressError} instead of re-recording. A runner that
+ * reports no per-clip outcome trips neither guard.
+ *
  * Recording a crafted promo scenario (rather than the demo) is what makes the
  * desired intensity likely to occur; `scenarioOffset` rotates the catalogue
  * across batches so the arc sees dense and sparse showcases alike
@@ -1076,6 +1366,11 @@ export async function fillIntensityArc(options, deps = {}) {
   let runsRecorded = 0;
   let attempts = 0;
   let scenarioOffset = 0;
+  // Shortfall list and batch outcome from the previous attempt, so a batch that
+  // reported usable footage but moved no band can be recognised before the next
+  // batch is recorded (AH-0MXQ4DSHX002RCEZ, AC2).
+  let previousShortfalls = null;
+  let previousBatchUsable = false;
 
   for (;;) {
     attempts += 1;
@@ -1095,6 +1390,22 @@ export async function fillIntensityArc(options, deps = {}) {
       if (shortfall === null) throw error;
       const shortfalls = Array.isArray(shortfall.shortfalls) ? shortfall.shortfalls : [];
       stderr.write(formatShortfallProgress(shortfalls, attempts));
+
+      // AC2: the last batch produced footage the arc cannot use. Stop here —
+      // re-recording the same footage would spend the whole wall-clock budget
+      // to reach the same shortfall.
+      if (previousBatchUsable && shortfallsAreUnchanged(previousShortfalls, shortfalls)) {
+        throw new PromoFillNoProgressError(
+          `Intensity arc cannot be filled — the last recorded batch added no usable footage ` +
+            `(${formatShortfallDetail(shortfalls)}). ` +
+            `Stopped after ${attempts} attempt(s) rather than spending the remaining ` +
+            `--max-runs / --max-wall-clock budget. Check that each recorded clip landed in ` +
+            `${options.dir} as a .webm (not .partial.webm) with a usable <stem>.action.jsonl ` +
+            'series.',
+          shortfalls,
+          attempts,
+        );
+      }
 
       const remainingRuns = Math.max(0, options.maxRuns - runsRecorded);
       // One run per missing band, capped by the run budget. Capture cannot
@@ -1127,7 +1438,7 @@ export async function fillIntensityArc(options, deps = {}) {
         options.dir.replace(/[\\/]+$/, ''),
         `promo-fill-${timestamp}-a${attempts}.webm`,
       );
-      await recordRuns({
+      const batchResult = await recordRuns({
         count: batchSize,
         attempt: attempts,
         outputBase,
@@ -1137,6 +1448,24 @@ export async function fillIntensityArc(options, deps = {}) {
       });
       runsRecorded += batchSize;
       scenarioOffset += batchSize;
+
+      // AC1: a run that produced no usable capture is a capture failure, not a
+      // fill shortfall. Report it and stop — the arc is not the problem.
+      const outcome = classifyRecordedRuns(batchResult);
+      previousBatchUsable = outcome.outcome === 'usable';
+      if (outcome.outcome === 'failed') {
+        throw new PromoCaptureFailureError(
+          formatCaptureFailure(outcome, attempts, shortfalls),
+          {
+            attempt: attempts,
+            reason: outcome.failures[0]?.error ?? null,
+            partialPath: outcome.failures[0]?.partialPath ?? null,
+            failures: outcome.failures,
+            shortfalls,
+          },
+        );
+      }
+      previousShortfalls = shortfalls;
       continue;
     }
 
@@ -1248,6 +1577,13 @@ export async function main(argv = [], deps = {}) {
       error instanceof IntensityArcIngestError ||
       error instanceof IntensityArcShortfallError
     ) {
+      stderr.write(`${error.message}\n`);
+      return 1;
+    }
+    // A fill-loop batch that recorded no usable footage (AH-0MXQ4DSHX002RCEZ):
+    // the message names the capture failure, never the arc, and nothing is
+    // rendered from footage that was never written.
+    if (error instanceof PromoCaptureFailureError) {
       stderr.write(`${error.message}\n`);
       return 1;
     }

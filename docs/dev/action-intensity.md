@@ -558,6 +558,33 @@ seconds and the deficit, taken verbatim from the shortfall entries. Recording is
 would record, then writes nothing, records nothing and spawns no `vidc` — so it
 still works on a machine with no `vidc` installed.
 
+**The fill loop observes its own captures.** A recorded run is not progress
+until its footage is usable (AH-0MXQ4DSHX002RCEZ). `runCapture` returns a
+per-clip record and reports a failed clip as `{ ok: false, error, partialPath,
+salvageMessage }` rather than throwing, and the salvage path leaves
+`<stem>.partial.webm` behind — which the default `--pattern` deliberately
+excludes. So the loop classifies every batch it records:
+
+- a **failed clip** — `ok: false`, or a clip whose `<stem>.webm` never landed
+  (only `<stem>.partial.webm` exists) — is a **capture failure**: the run stops
+  after that one attempt, prints the clip's own reason and its salvage path, and
+  spawns no render. The message never advises retuning
+  `DEFAULT_INTENSITY_ARC_CONFIG`, because the arc was never the problem;
+- a batch that reported **usable** footage but left every short band's
+  `longest available` unchanged is a **non-improving batch**: the loop stops
+  after that attempt (naming the bands it stopped on) instead of re-recording
+  the same footage until `--max-runs` or `--max-wall-clock` is spent. A batch
+  that adds footage and still cannot fill the arc keeps recording as before,
+  and a shortfall that persists despite successful captures still prints the
+  per-band `needs Xs, longest available Ys` detail;
+- a runner that reports no per-clip outcome (an injected stub, a bare run count)
+  trips neither guard, so the bounded retry is unchanged for callers that do not
+  report outcomes.
+
+The 21-attempt run that motivated this spent its whole budget recording runs
+whose only output was a `.partial.webm`, re-planning the unchanged corpus each
+time — and the arc was blamed for it.
+
 The arc is the command's **only** behaviour — there is no flag that selects,
 tunes or disables it. The fill-loop flags bound *how much gameplay is recorded
 to reach* the arc; they do not select, tune or disable it. The bands,

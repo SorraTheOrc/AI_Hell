@@ -199,6 +199,86 @@ export function formatShortfallProgress(
   shortfalls: readonly FillShortfall[],
   attempt: number,
 ): string;
+
+/** One recorded clip's outcome as the fill loop observes it. */
+export interface RecordedClipRecord {
+  ok?: boolean;
+  output?: string | null;
+  scenario?: string | null;
+  error?: string | null;
+  partialPath?: string | null;
+  salvageMessage?: string | null;
+  [key: string]: unknown;
+}
+
+/**
+ * Thrown when a fill-loop batch recorded no usable capture
+ * (AH-0MXQ4DSHX002RCEZ): the arc was never the problem, so the message names the
+ * capture failure and its salvage path and never advises retuning the arc.
+ */
+export class PromoCaptureFailureError extends Error {
+  attempt: number | null;
+  reason: string | null;
+  partialPath: string | null;
+  failures: RecordedClipRecord[];
+  shortfalls: FillShortfall[];
+  constructor(
+    message: string,
+    details?: {
+      attempt?: number;
+      reason?: string | null;
+      partialPath?: string | null;
+      failures?: RecordedClipRecord[];
+      shortfalls?: FillShortfall[];
+    },
+  );
+}
+
+/**
+ * Thrown when a batch reported usable footage but moved no short band
+ * (AH-0MXQ4DSHX002RCEZ, AC2); a shortfall error, so `main` still prints the
+ * per-band detail and spawns no render.
+ */
+export class PromoFillNoProgressError extends IntensityArcShortfallError {
+  nonImproving: boolean;
+  attempts: number;
+  constructor(message: string, shortfalls?: FillShortfall[], attempts?: number);
+}
+
+/**
+ * Classifies one recorded batch: `failed` (any clip `ok: false`), `usable`
+ * (every clip reported success) or `unknown` (no per-clip outcome reported).
+ */
+export function classifyRecordedRuns(result: unknown): {
+  outcome: 'failed' | 'usable' | 'unknown';
+  failures: RecordedClipRecord[];
+  usableCount: number;
+};
+
+/**
+ * Verifies a recorded clip produced usable footage on disk; a clip present only
+ * as `<stem>.partial.webm` is a failure carrying that salvage path.
+ */
+export function inspectRecordedClip(
+  record: RecordedClipRecord | null | undefined,
+  expectedPaths: readonly string[],
+  deps?: { exists?: (path: string) => boolean },
+): {
+  ok: boolean;
+  output: string | null;
+  partialPath: string | null;
+  error: string | null;
+  salvageMessage: string | null;
+};
+
+/**
+ * True when two shortfall lists describe the same arc: identical bands and
+ * identical `longest available` seconds (the batch added no usable footage).
+ */
+export function shortfallsAreUnchanged(
+  before: readonly FillShortfall[] | null,
+  after: readonly FillShortfall[] | null,
+): boolean;
 /**
  * True when `error` means "no usable capture yet": a missing `--dir`
  * (`ENOENT`) or an `IntensityArcIngestError`. The fill loop records from that

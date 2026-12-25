@@ -303,6 +303,26 @@ rather than clobbered). `--dry-run` reports the deficits and how many runs the
 first batch would record, writing nothing, recording nothing and spawning no
 `vidc`.
 
+**The fill loop observes its own captures** (AH-0MXQ4DSHX002RCEZ). A recorded
+run is not progress until its footage is usable: `runCapture` reports a failed
+clip as `{ ok: false, error, partialPath, salvageMessage }` instead of throwing,
+and a salvaged clip stays at `<stem>.partial.webm`, which the default `--pattern`
+excludes. The loop therefore classifies each batch it records:
+
+- a **failed clip** (`ok: false`, or a clip whose `<stem>.webm` never landed and
+  is only present as `<stem>.partial.webm`) ends the run after that one attempt
+  with the clip's own reason and salvage path, and spawns no render. The message
+  does not advise retuning `DEFAULT_INTENSITY_ARC_CONFIG` — the arc was not the
+  problem;
+- a batch of **usable** clips that left every short band's `longest available`
+  unchanged ends the run after that attempt with the per-band
+  `needs Xs, longest available Ys` detail, instead of re-recording the same
+  footage until `--max-runs` / `--max-wall-clock` is spent;
+- a runner that reports no per-clip outcome trips neither guard.
+
+A batch that adds footage and still cannot fill the arc keeps recording, bounded
+by `--max-runs` and `--max-wall-clock` as before.
+
 **Options.** `--dir` names the directory of captures to plan **from** and
 defaults to `capture-output/`; the output defaults to `<dir>/promo.mp4`; the
 clip pattern filters **which captures feed the arc** (default: every `.webm`
