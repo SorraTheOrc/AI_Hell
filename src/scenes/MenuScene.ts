@@ -274,7 +274,7 @@ export class MenuScene extends Phaser.Scene {
       const continueButton = this.add.text(
         GAME_WIDTH / 2,
         170,
-        `⏵  Continue — Level ${checkpoint.level}`,
+        `⏵  Continue Skirmish — Level ${checkpoint.level}`,
         {
           fontFamily: 'monospace',
           fontSize: '22px',
@@ -295,7 +295,7 @@ export class MenuScene extends Phaser.Scene {
         this.scene.start('PlayScene', { demo: false, resume: true });
       });
       this.controls.push({
-        label: `⏵  Continue — Level ${checkpoint.level}`,
+        label: `⏵  Continue Skirmish — Level ${checkpoint.level}`,
         text: continueButton,
       });
       // Registering here — before Play Game — makes Continue the first

@@ -256,7 +256,7 @@ describe('MenuScene — Hangar War entry (AH-0MVUXC2DD003HN0I)', () => {
       savedAt: '2026-10-30T00:00:00.000Z',
     });
     const scene = await bootMenu();
-    expect(findText(scene, '⏵  Continue — Level 4')).toBeDefined();
+    expect(findText(scene, '⏵  Continue Skirmish — Level 4')).toBeDefined();
 
     findText(scene, '🛠  Hangar War').emit('pointerdown');
     await advanceGame(booted!.game, 350);
@@ -267,7 +267,7 @@ describe('MenuScene — Hangar War entry (AH-0MVUXC2DD003HN0I)', () => {
     booted!.game.scene.getScene(HANGAR_SCENE_KEY).scene.start('MenuScene');
     await advanceGame(booted!.game, 350);
     const menu = booted!.game.scene.getScene('MenuScene') as MenuScene;
-    expect(findText(menu, '⏵  Continue — Level 4')).toBeDefined();
+    expect(findText(menu, '⏵  Continue Skirmish — Level 4')).toBeDefined();
 
     findText(menu, '▶  Skirmish').emit('pointerdown');
     await advanceGame(booted!.game, 350);
@@ -361,7 +361,7 @@ describe('MenuScene — Hangar War feature flag (AH-0MVZ0VGGQ0032KDP)', () => {
     const scene = await bootMenu();
 
     // Continue is still the default focus and Play Game / Watch Demo remain.
-    expect(scene.getFocusedLabel()).toBe('⏵  Continue — Level 3');
+    expect(scene.getFocusedLabel()).toBe('⏵  Continue Skirmish — Level 3');
     expect(findText(scene, '▶  Skirmish')).toBeDefined();
     expect(findText(scene, '👁  Watch Demo')).toBeDefined();
 
@@ -1410,8 +1410,8 @@ describe('MenuScene — checkpoint Continue (AH-0MVCRBTNF000DK51)', () => {
   it('AC1 — Continue is focused by default with a visible highlight', async () => {
     seedCheckpoint(4);
     const scene = await bootMenu();
-    expect(scene.getFocusedLabel()).toBe('⏵  Continue — Level 4');
-    const continueButton = findText(scene, '⏵  Continue — Level 4');
+    expect(scene.getFocusedLabel()).toBe('⏵  Continue Skirmish — Level 4');
+    const continueButton = findText(scene, '⏵  Continue Skirmish — Level 4');
     // Focus highlight applies a white stroke border (FocusManager pattern),
     // matching the established behaviour for the default control.
     expect(continueButton.style.stroke).toBeTruthy();
@@ -1422,7 +1422,7 @@ describe('MenuScene — checkpoint Continue (AH-0MVCRBTNF000DK51)', () => {
   it('AC2 — Tab cycles the checkpoint menu in visual order and wraps', async () => {
     seedCheckpoint(4);
     const scene = await bootMenu();
-    expect(scene.getFocusedLabel()).toBe('⏵  Continue — Level 4');
+    expect(scene.getFocusedLabel()).toBe('⏵  Continue Skirmish — Level 4');
 
     // Visual order: Continue sits above Play Game, then the original cycle
     // (including the GitHub footer link), wrapping back to Continue.
@@ -1434,7 +1434,7 @@ describe('MenuScene — checkpoint Continue (AH-0MVCRBTNF000DK51)', () => {
       '🏆  Leaderboard',
       'GitHub',
       '⚙  Gym Scene Index (dev)',
-      '⏵  Continue — Level 4',
+      '⏵  Continue Skirmish — Level 4',
     ]) {
       pressKey(scene, { key: 'Tab' });
       expect(scene.getFocusedLabel()).toBe(expected);
@@ -1444,7 +1444,7 @@ describe('MenuScene — checkpoint Continue (AH-0MVCRBTNF000DK51)', () => {
   it('AC2 — Arrow keys cycle the checkpoint menu; ArrowUp from the dev button lands on GitHub', async () => {
     seedCheckpoint(4);
     const scene = await bootMenu();
-    expect(scene.getFocusedLabel()).toBe('⏵  Continue — Level 4');
+    expect(scene.getFocusedLabel()).toBe('⏵  Continue Skirmish — Level 4');
 
     // ArrowDown walks the whole menu forward and wraps back to Continue.
     for (const expected of [
@@ -1455,7 +1455,7 @@ describe('MenuScene — checkpoint Continue (AH-0MVCRBTNF000DK51)', () => {
       '🏆  Leaderboard',
       'GitHub',
       '⚙  Gym Scene Index (dev)',
-      '⏵  Continue — Level 4',
+      '⏵  Continue Skirmish — Level 4',
     ]) {
       pressKey(scene, { key: 'ArrowDown' });
       expect(scene.getFocusedLabel()).toBe(expected);
@@ -1475,12 +1475,12 @@ describe('MenuScene — checkpoint Continue (AH-0MVCRBTNF000DK51)', () => {
     seedCheckpoint(4);
     const scene = await bootMenu();
 
-    expect(scene.getFocusedLabel()).toBe('⏵  Continue — Level 4');
+    expect(scene.getFocusedLabel()).toBe('⏵  Continue Skirmish — Level 4');
     pressKey(scene, { key: 'Enter' });
 
     // Activation does not move focus; the resume transition is processed on
     // the next game step, so Continue is still focused synchronously.
-    expect(scene.getFocusedLabel()).toBe('⏵  Continue — Level 4');
+    expect(scene.getFocusedLabel()).toBe('⏵  Continue Skirmish — Level 4');
     await advanceGame(booted!.game, 500);
 
     // Identical to the pointerdown resume path (existing AC3/AC4 assertions).

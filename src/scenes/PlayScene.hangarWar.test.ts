@@ -401,7 +401,7 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
         ? String((child as { text: unknown }).text)
         : '',
     );
-    expect(labels).toContain('⏵  Continue — Level 4');
+    expect(labels).toContain('⏵  Continue Skirmish — Level 4');
   });
 
   it('keeps the arcade run writing its checkpoint (no mode-separation regression)', async () => {
