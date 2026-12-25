@@ -64,6 +64,9 @@ import {
   resolveHangarWarEnabled,
   toggleHangarWarEnabled,
 } from '../core/featureFlags';
+import {
+  resolveDemoKindAfterAdvance,
+} from '../../scripts/capture-run-lifecycle.mjs';
 import { HEX_MAP_SCENE_KEY } from './HexMapScene';
 
 /** Neon-cyan colour for menu text (GDD §7.1 art direction). */
@@ -797,10 +800,16 @@ export class MenuScene extends Phaser.Scene {
       if (!this.sys.isActive()) return;
       // Alternate the shipped arcade demo with the Hangar War traversal, so a
       // full attract cycle demonstrates every new screen (AH-0MVUXCBBK004EJIP).
-      // While the Hangar War flag is OFF (its default) the alternation
-      // collapses to the arcade demo only (AH-0MVZ0VGGQ0032KDP, AC3).
-      this.demoCycleIndex += 1;
-      if (this.hangarWarEnabled && this.demoCycleIndex % 2 === 0) {
+      // The rule itself is owned by `resolveDemoKindAfterAdvance` rather than
+      // inlined here, so the attract timer and the demo-defeat restart cannot
+      // drift (AH-0MXHE49WH007A1VN); with the Hangar War flag OFF it collapses
+      // to the arcade demo only (AH-0MVZ0VGGQ0032KDP, AC3).
+      const decision = resolveDemoKindAfterAdvance(
+        this.demoCycleIndex,
+        this.hangarWarEnabled,
+      );
+      this.demoCycleIndex = decision.cycleIndex;
+      if (decision.kind === 'hangarWar') {
         this.startHangarWarDemo();
         return;
       }

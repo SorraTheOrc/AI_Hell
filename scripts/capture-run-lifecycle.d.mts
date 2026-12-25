@@ -135,7 +135,24 @@ export function resolveDemoGameOverDwellMs(
   configuredMs?: number,
   minMs?: number,
 ): number;
+/** The demo an attract advance should start next. */
+export type DemoKind = 'arcade' | 'hangarWar';
+
+/** The decision returned by `resolveDemoKindAfterAdvance`. */
+export interface DemoKindDecision {
+  kind: DemoKind;
+  cycleIndex: number;
+}
+
 export function shouldDemoReturnToMenu(
   elapsedMs: number,
   dwellMs: number,
 ): boolean;
+/**
+ * Decides which attract demo runs next and advances the cycle index; the
+ * single source of the arcade/Hangar War alternation rule.
+ */
+export function resolveDemoKindAfterAdvance(
+  cycleIndex: number,
+  hangarWarEnabled: boolean,
+): DemoKindDecision;

@@ -16,6 +16,9 @@
  * 3. **The demo game-over dwell.** In demo/attract mode the game holds on the
  *    game-over screen long enough for the captured tail to show the outcome
  *    before returning to the menu.
+ * 4. **Which demo runs next.** In attract mode the menu alternates the shipped
+ *    arcade demo with the Hangar War traversal; `resolveDemoKindAfterAdvance`
+ *    owns that rule so the attract timer and any demo restart cannot drift.
  *
  * Every function here is **side-effect free and clock-free**: it takes its
  * inputs (including `now`/elapsed time) as arguments and returns a value, so
@@ -478,4 +481,38 @@ export function shouldDemoReturnToMenu(elapsedMs, dwellMs) {
   if (!Number.isFinite(elapsed) || !Number.isFinite(dwell)) return false;
 
   return elapsed >= Math.max(0, dwell);
+}
+
+/**
+ * Decides **which demo runs next** in attract mode, and hands back the cycle
+ * index for the following decision (AH-0MXHE49WH007A1VN, feature F2).
+ *
+ * This is the single source of the attract alternation rule: every caller
+ * (today the menu's idle-attract timer) feeds the returned `cycleIndex` back
+ * in on the next advance, so the attract timer and the demo-defeat restart
+ * cannot drift into disagreeing about what runs next.
+ *
+ * The rule: the cycle index advances by one, and with the Hangar War feature
+ * flag ON every **even** index runs the Hangar War traversal while odd indices
+ * run the shipped arcade demo (so a full cycle demonstrates both). With the
+ * flag OFF — the shipped kill switch — the alternation collapses to the arcade
+ * demo only, while the index still advances so the two modes stay consistent
+ * if the flag is flipped mid-session.
+ *
+ * A non-finite or negative `cycleIndex` falls back to `0` rather than emitting
+ * an unpredictable parity, and an unknown flag value is treated as OFF.
+ *
+ * @param {number} cycleIndex — how many attract demos have already run.
+ * @param {boolean} hangarWarEnabled — the Hangar War feature flag.
+ * @returns {{ kind: 'arcade' | 'hangarWar', cycleIndex: number }}
+ *   The demo to run next and the index to pass on the following advance.
+ */
+export function resolveDemoKindAfterAdvance(cycleIndex, hangarWarEnabled) {
+  const current = Number(cycleIndex);
+  const nextIndex =
+    Number.isFinite(current) && current >= 0 ? Math.floor(current) + 1 : 1;
+  const kind =
+    hangarWarEnabled === true && nextIndex % 2 === 0 ? 'hangarWar' : 'arcade';
+
+  return { kind, cycleIndex: nextIndex };
 }

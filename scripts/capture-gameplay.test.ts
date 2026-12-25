@@ -1289,9 +1289,8 @@ describe('run tail and safety cap helpers (AH-0MUXZ49PY0065K2O)', () => {
 // ── Next-demo decision contract (test-first, AH-0MXHE461H002ICA2) ───
 // `resolveDemoKindAfterAdvance` is introduced by F2 (AH-0MXHE49WH007A1VN) in
 // the existing lifecycle module. Load it through a non-literal dynamic import
-// so a missing export cannot break `tsc --noEmit`/build while F1 lands first;
-// the cases below start as `it.fails` (the repo's red-before/green-after
-// convention) and F2 flips them back to `it` once the helper exists.
+// so a missing export cannot break `tsc --noEmit`/build while F1 lands first.
+// F2 (AH-0MXHE49WH007A1VN) has landed the helper, so the cases are green `it`.
 const DEMO_LIFECYCLE_MODULE = './capture-run-lifecycle.mjs';
 
 interface DemoKindDecision {
@@ -1351,7 +1350,7 @@ describe('demo game-over dwell helpers (AH-0MUXZ49PY0065K2O)', () => {
     expect(shouldDemoReturnToMenu(5_000, Number.NaN)).toBe(false);
   });
 
-  it.fails(
+  it(
     'alternates arcade -> hangarWar -> arcade with the hangar flag ON',
     async () => {
       const { resolveDemoKindAfterAdvance } = await loadDemoLifecycle();
@@ -1366,7 +1365,7 @@ describe('demo game-over dwell helpers (AH-0MUXZ49PY0065K2O)', () => {
     },
   );
 
-  it.fails(
+  it(
     'always yields arcade with the hangar flag OFF while advancing the index by one',
     async () => {
       const { resolveDemoKindAfterAdvance } = await loadDemoLifecycle();
@@ -1384,6 +1383,23 @@ describe('demo game-over dwell helpers (AH-0MUXZ49PY0065K2O)', () => {
       expect(cycleIndex).toBe(4);
     },
   );
+
+  it('falls back to a fresh arcade cycle for an invalid index or unknown flag', async () => {
+    const { resolveDemoKindAfterAdvance } = await loadDemoLifecycle();
+
+    expect(resolveDemoKindAfterAdvance(Number.NaN, true)).toEqual({
+      kind: 'arcade',
+      cycleIndex: 1,
+    });
+    expect(resolveDemoKindAfterAdvance(-3, true)).toEqual({
+      kind: 'arcade',
+      cycleIndex: 1,
+    });
+    // A non-boolean flag value is treated as the OFF kill switch.
+    expect(
+      resolveDemoKindAfterAdvance(1, 'yes' as unknown as boolean),
+    ).toEqual({ kind: 'arcade', cycleIndex: 2 });
+  });
 });
 
 /**
