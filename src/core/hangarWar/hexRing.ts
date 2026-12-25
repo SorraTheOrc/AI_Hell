@@ -707,7 +707,8 @@ function matchupIssues(definition: HexRingDefinition): RingValidationIssue[] {
       // The matchup lists are known-ahead intel for THIS hex's ring: a weapon
       // the player cannot field at that ring is a locked door, not a counter
       // (AH-0MXC4LAS70023RD3). The availability rule has one home
-      // (`weaponAvailability.ts`), derived from the shop's own data.
+      // (`availability.ts`, consumed by `weaponAvailability.ts`), derived from
+      // the shop's own data.
       const availability = weaponAvailabilityAtRing(
         weapon,
         definition.ringIndex,
