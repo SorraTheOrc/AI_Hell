@@ -175,6 +175,17 @@ export interface ChoiceContext {
    * run. The weapon half of {@link ChoiceContext.tempPowerUpIds}.
    */
   tempWeaponIds?: readonly WeaponId[];
+  /**
+   * The ring-eligible drop ids of a Hangar War deployment (parent
+   * AH-0MXCGXMUC009G97Q, resolved through `availableDropIdsAtRing`). When
+   * supplied, a **base-pool** entry outside the set is skipped, so a reward
+   * surface can only offer what the deployment's ring can field. Owned offers
+   * (`weapon-level`/`power-up-level`/`power-up-charge`) are unaffected — they
+   * are ring-available by construction. Absent for a Skirmish (no deployment)
+   * and for every gym, so the no-ring candidate list, weights and draw
+   * sequence are byte-identical to today.
+   */
+  ringEligibleIds?: ReadonlySet<DropId>;
 }
 
 /** Weapon drops that can be levelled up (everything except the Reset utility). */
@@ -511,6 +522,15 @@ export interface ChoiceStrategy {
  * offer a base entry alongside its level-up counterpart for the same id
  * (AH-0MUVRACE9001WVT2 AC3).
  *
+ * ## Ring gate (parent AH-0MXCGXMUC009G97Q)
+ *
+ * When the context supplies `ringEligibleIds` (a Hangar War deployment), a
+ * base-pool entry outside that set is skipped — so the hold-full choice, the
+ * mini-boss fallback and any other consumer of this one builder can never hand
+ * the player a kind the deployment's ring withholds. An empty set therefore
+ * leaves only the owned offers (graceful degradation, never an out-of-ring
+ * option); a Skirmish passes no set and keeps today's pool.
+ *
  * ## Six-slot gate (parent AH-0MVLIJT3M005HPHF AC4)
  *
  * Once the run's shared pool is full — counted over permanent grants **and**
@@ -574,6 +594,13 @@ export function buildChoiceCandidates(
     // `isFieldPickupOnly`, so no caller re-lists an id to filter it (parent
     // AH-0MW10ZVLH005IJRM AC4).
     if (!isWeaponDrop(dropId) && isFieldPickupOnly(dropId)) continue;
+    // Ring gate (parent AH-0MXCGXMUC009G97Q): a reward surface in a Hex War
+    // deployment may only offer base-pool kinds its ring can field. Applied to
+    // the **base** entry only — owned kinds return as level-up/charge offers
+    // below, and they are ring-available by construction. Absent in a Skirmish
+    // and in every gym, so the no-ring pool is unchanged.
+    const ringEligible = context?.ringEligibleIds;
+    if (ringEligible !== undefined && !ringEligible.has(dropId)) continue;
     const option = toChoiceOption(dropId);
     // Suppress the base-pool entry for an owned item: it is offered once, as
     // its level-up offer (appended below), never twice (AC1/AC2).

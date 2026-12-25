@@ -204,6 +204,34 @@ describe('hold-full pool — deliberate Extra Life exclusion (AH-0MW3MLSTW007U8B
 // policy (`src/powerups/categoryDraw.ts`, consumed by `choice.ts`). PlayScene
 // and every gym consume that policy rather than copying it, so no launcher can
 // diverge from the game (gym↔game parity, AH-0MUGZDTFX004RBD1).
+// ── Ring-gated reward surfaces — Hex War only ────────────────────
+//
+// The ring gate is a Hangar War deployment rule (parent AH-0MXCGXMUC009G97Q):
+// `PlayScene` supplies the run's ring-eligible set and the shared
+// `buildChoiceCandidates` filters the base pool with it. Every gym has no
+// deployment, so no gym passes a set and its candidate list is unchanged —
+// that is the gym↔game parity boundary for this feature.
+describe('ring-gated reward surfaces — Hex War only (AH-0MXCJOBDU002NG0I)', () => {
+  it('passes the ring-eligible set from PlayScene only; no gym passes one', () => {
+    const read = (path: string) =>
+      readFileSync(resolve(process.cwd(), path), 'utf8');
+    expect(read('src/scenes/PlayScene.ts')).toContain('ringEligibleIds');
+
+    const gyms = [
+      'src/scenes/gym/core/GymFormationScene.ts',
+      'src/scenes/gym/GymLevel.ts',
+      'src/scenes/gym/GymWeaponLeveling.ts',
+      'src/scenes/gym/GymPowerUpLeveling.ts',
+      'src/scenes/gym/GymMiniBoss.ts',
+    ];
+    for (const gym of gyms) {
+      const source = read(gym);
+      expect(source, gym).not.toContain('ringEligibleIds');
+      expect(source, gym).not.toContain('availableDropIdsAtRing');
+    }
+  });
+});
+
 describe('hold-full category guarantee — shared-code parity (AH-0MXF0K6XG008WR7Z)', () => {
   it('lives once in the shared powerups module and is consumed by PlayScene and every gym', () => {
     const read = (path: string) =>

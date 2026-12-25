@@ -1553,6 +1553,88 @@ describe('Extra Life is never offered by the hold-full choice (AH-0MW3MLSTW007U8
   });
 });
 
+describe('ring-eligible reward filtering (AH-0MXCJOBDU002NG0I)', () => {
+  it('skips base-pool entries outside ringEligibleIds', () => {
+    const eligible = new Set<DropId>(['shield', 'spread']);
+    const options = buildChoiceCandidates(CHOICE_POOL, {
+      powerUpLevels: [],
+      weaponLevels: [],
+      ringEligibleIds: eligible,
+    });
+    expect(options.map((option) => option.id).sort()).toEqual([
+      'shield',
+      'spread',
+    ]);
+    for (const option of options) {
+      expect(eligible.has(option.id), `${option.id} is out of ring`).toBe(
+        true,
+      );
+    }
+  });
+
+  it('keeps owned level-up/charge offers that are ring-filtered out of the base pool', () => {
+    // `mortar` is a weapon the ring set excludes, but an owned kind is
+    // ring-available by construction, so its level-up offer survives.
+    const options = buildChoiceCandidates(CHOICE_POOL, {
+      weaponLevels: [{ id: 'mortar', level: 1 }],
+      powerUpLevels: [{ id: 'magnet', level: 1 }],
+      ringEligibleIds: new Set<DropId>(['shield', 'spread']),
+    });
+    const owned = options.filter((option) => option.kind !== 'powerup' && option.kind !== 'weapon');
+    expect(owned.map((option) => option.id).sort()).toEqual([
+      'magnet',
+      'mortar',
+    ]);
+    const base = options.filter((option) => option.kind === 'powerup' || option.kind === 'weapon');
+    expect(base.map((option) => option.id).sort()).toEqual([
+      'shield',
+      'spread',
+    ]);
+  });
+
+  it('degrades gracefully when the ring filter empties the base pool', () => {
+    const options = buildChoiceCandidates(CHOICE_POOL, {
+      weaponLevels: [{ id: 'spread', level: 1 }],
+      powerUpLevels: [],
+      ringEligibleIds: new Set<DropId>(),
+    });
+    // Owned offers survive and nothing out-of-ring is ever returned.
+    expect(options.map((option) => option.id)).toEqual(['spread']);
+  });
+
+  it('keeps the field-pickup-only exclusion even when the id is ring-eligible', () => {
+    const options = buildChoiceCandidates(CHOICE_POOL, {
+      powerUpLevels: [],
+      weaponLevels: [],
+      ringEligibleIds: new Set<DropId>(['extra_life', 'shield']),
+    });
+    expect(options.map((option) => option.id)).toEqual(['shield']);
+  });
+
+  it('keeps the six-slot gate when ring filtering is active', () => {
+    const fullContext = {
+      weaponLevels: [],
+      powerUpLevels: [
+        { id: 'shield' as PowerUpId, level: 1 },
+        { id: 'speed_boost' as PowerUpId, level: 1 },
+        { id: 'magnet' as PowerUpId, level: 1 },
+        { id: 'frenzy' as PowerUpId, level: 1 },
+        { id: 'chrono' as PowerUpId, level: 1 },
+        { id: 'thorns' as PowerUpId, level: 1 },
+      ],
+      ringEligibleIds: new Set<DropId>(['bomb', 'mortar']),
+    };
+    const options = buildChoiceCandidates(CHOICE_POOL, fullContext);
+    const base = options.filter(
+      (option) => option.kind === 'powerup' || option.kind === 'weapon',
+    );
+    // Slots are full and neither ring-eligible base id is held, so none survive.
+    expect(base).toEqual([]);
+    // The owned offers (the six held kinds) still appear.
+    expect(options).toHaveLength(6);
+  });
+});
+
 describe('Chrono Field level-up offer copy (AH-0MWWDSCN8004VKI8)', () => {
   it('states the shipped slow and radius deltas, never the removed half-speed axis', () => {
     // The hold-full choice and the mini-boss reward share `buildLevelUpOption`,

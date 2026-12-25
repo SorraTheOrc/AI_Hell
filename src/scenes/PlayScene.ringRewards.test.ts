@@ -12,7 +12,8 @@
  * - a Skirmish (no deployment) offers the byte-identical no-ring choice list.
  *
  * Expected sets are read from `availableDropIdsAtRing` (never a hard-coded ring
- * list — AC5). Ring-1 assertions are `it.fails` until F4 filters the surfaces.
+ * list — AC5). F4 (`AH-0MXCJOBDU002NG0I`) flipped the red-first ring-1
+ * assertions to plain `it`; the assertions are unchanged.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -142,7 +143,7 @@ function expectAllEligible(
 }
 
 describe('PlayScene — ring-gated reward surfaces (AH-0MXCJO73L000WWB7)', () => {
-  it.fails(
+  it(
     'AC3 — a ring-1 hold-full choice offers only ring-1 eligible base options',
     async () => {
       const scene = await bootPlay({
@@ -167,7 +168,7 @@ describe('PlayScene — ring-gated reward surfaces (AH-0MXCJO73L000WWB7)', () =>
     }
   });
 
-  it.fails(
+  it(
     'AC3 — a ring-1 mini-boss wheel omits an owned ring-2-only kind',
     async () => {
       const scene = await bootPlay({
@@ -210,7 +211,7 @@ describe('PlayScene — ring-gated reward surfaces (AH-0MXCJO73L000WWB7)', () =>
     }
   });
 
-  it.fails(
+  it(
     'AC3 — a ring-1 mini-boss empty-owned fallback offers only ring-1 eligible options',
     async () => {
       const scene = await bootPlay({
@@ -237,7 +238,7 @@ describe('PlayScene — ring-gated reward surfaces (AH-0MXCJO73L000WWB7)', () =>
     expect(optionIds).toContain(RING_2_ONLY_IDS[0]);
   });
 
-  it.fails(
+  it(
     'AC3 — a ring-1 hold-full choice drops an out-of-ring forced capture reward',
     async () => {
       const forced = ring2OnlyForcedReward();
