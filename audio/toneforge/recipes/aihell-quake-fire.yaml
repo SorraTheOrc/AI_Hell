@@ -1,8 +1,18 @@
-# AI Hell cue: aihell-quake-fire — Player Quake fire — low bass-drum ground thump, sine 95 to 42 Hz plus a lowpassed shudder.
+# AI Hell cue: aihell-quake-fire — Player Quake fire — low bass-drum ground thump, sine 95 to 42 Hz plus a lowpassed shudder, fronted by a slap-bass attack.
+#
+# (AH-0MXTNVKE50051CTJ) The sub-bass body alone was inaudible on laptop and
+# phone speakers, which cannot reproduce below ~150 Hz. The sine 95 → 42 Hz
+# thump and the 180 Hz lowpassed shudder are **retained unchanged** (the deep
+# body is the producer's favourite part of the cue), and a short slap-bass
+# attack is layered on top at t = 0: a sawtooth plucked fundamental 160 → 110 Hz
+# with a ~30 ms decay (its harmonics sit in the 320–960 Hz range small speakers
+# do reproduce) plus a bright bandpassed 2 kHz string-slap noise click. The
+# attack is what makes the shot placeable on ordinary speakers; the sub tail
+# underneath is what it falls into.
 version: "0.1"
 meta:
   name: aihell-quake-fire
-  description: Player Quake fire — a low-register bass-drum ground thump, sine 95 to 42 Hz with a lowpassed noise shudder, sitting in the bass-drum register below Nova and distinct from every other weapon fire cue.
+  description: Player Quake fire — a low-register bass-drum ground thump, sine 95 to 42 Hz with a lowpassed noise shudder, fronted by a slap-bass attack (sawtooth pluck 160 to 110 Hz plus a bandpassed 2 kHz string-slap click) so the cue is audible on small speakers, sitting in the bass-drum register below Nova and distinct from every other weapon fire cue.
   category: AIHell
   tags:
     - weapon
@@ -55,14 +65,68 @@ nodes:
     kind: gain
     params:
       gain: 0.09
+  # ── Slap-bass attack — the small-speaker audibility layer (AH-0MXTNVKE50051CTJ) ──
+  # v2 — plucked sawtooth fundamental 160 → 110 Hz. The saw's odd harmonics
+  # (320 / 480 / 640 Hz and above) are exactly the band a laptop or phone
+  # speaker reproduces, so the pluck reads as a string being struck.
+  v2:
+    kind: oscillator
+    params:
+      type: sawtooth
+      frequency: 160
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 160
+        - kind: exponentialRamp
+          time: 0.03
+          value: 110
+  e2:
+    kind: envelope
+    params:
+      attack: 0.002
+      decay: 0.03
+      sustain: 0
+      release: 0
+  g2:
+    kind: gain
+    params:
+      gain: 0.24
+  # n2 — string-slap click: white noise bandpassed at 2 kHz (1–3 kHz slap
+  # band), a ~12 ms transient that gives the attack its pick.
+  n2:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  f2:
+    kind: biquadFilter
+    params:
+      type: bandpass
+      frequency: 2000
+      Q: 1.2
+  e3:
+    kind: envelope
+    params:
+      attack: 0.001
+      decay: 0.012
+      sustain: 0
+      release: 0
+  g3:
+    kind: gain
+    params:
+      gain: 0.14
   mix:
     kind: gain
     params:
-      gain: 0.95
+      gain: 0.8
   out:
     kind: destination
 routing:
   - chain: [v0, e0, g0, mix]
   - chain: [v1, f1, e1, g1, mix]
+  - chain: [v2, e2, g2, mix]
+  - chain: [n2, f2, e3, g3, mix]
   - from: mix
     to: out

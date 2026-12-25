@@ -1271,7 +1271,12 @@ instead.
   (0.16 s) spawned by the shared combat-core path; and its `impactFx` plays the
   baked `playHeavySlugImpactSound` (`aihell-heavy-slug-impact`) — a dull red
   thud with debris, distinct from the Mortar's dry crack — with a deep-red
-  flash instead of the warm-white fallback (AH-0MVV0WO4M001KEDG).
+  flash instead of the warm-white fallback (AH-0MVV0WO4M001KEDG). Both Quake
+  cues (`aihell-quake-fire` / `aihell-quake-impact`) retain their sub-bass sine
+  body and add a short **slap-bass attack** at the front — a sawtooth pluck
+  160 → 110 Hz (fire) / 170 → 115 Hz (impact) plus a bandpassed 2 kHz
+  string-slap noise click — so they are audible on laptop and phone speakers
+  that cannot reproduce below ~150 Hz (AH-0MXTNVKE50051CTJ).
 - **Mixed campaigns:** the merged campaign starts from the static `LEVELS`
   skeleton, so levels 1–10 are always present. A configured level overrides its
   static counterpart (and a configured level numbered beyond the static ten is

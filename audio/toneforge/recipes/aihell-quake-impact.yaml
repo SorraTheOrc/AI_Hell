@@ -1,8 +1,15 @@
-# AI Hell cue: aihell-quake-impact — Quake ground-wave connect — low sine 110 to 48 Hz thud with a lowpassed debris rumble.
+# AI Hell cue: aihell-quake-impact — Quake ground-wave connect — low sine 110 to 48 Hz thud with a lowpassed debris rumble, fronted by a slap-bass attack.
+#
+# (AH-0MXTNVKE50051CTJ) Same audibility treatment as the fire cue: the sine
+# 110 → 48 Hz thud and the 260 Hz lowpassed debris rumble are retained
+# unchanged, and a short slap-bass attack (sawtooth pluck 170 → 115 Hz plus a
+# bandpassed 2.4 kHz string-slap click) is layered at t = 0 so the connect is
+# audible on laptop and phone speakers. The pluck decay (~28 ms) is trimmed
+# slightly tighter than the fire cue's to keep this 0.18 s cue snappy.
 version: "0.1"
 meta:
   name: aihell-quake-impact
-  description: Player Quake ring connect — a low ground-wave thud, sine 110 to 48 Hz with a lowpassed debris rumble, the low-register bass-drum connect distinct from the bright Nova ring ping and every other weapon impact.
+  description: Player Quake ring connect — a low ground-wave thud, sine 110 to 48 Hz with a lowpassed debris rumble, fronted by a slap-bass attack (sawtooth pluck 170 to 115 Hz plus a bandpassed 2.4 kHz string-slap click) so the connect is audible on small speakers — the low-register bass-drum connect distinct from the bright Nova ring ping and every other weapon impact.
   category: AIHell
   tags:
     - weapon
@@ -55,14 +62,67 @@ nodes:
     kind: gain
     params:
       gain: 0.06
+  # ── Slap-bass attack — the small-speaker audibility layer (AH-0MXTNVKE50051CTJ) ──
+  # v2 — plucked sawtooth fundamental 170 → 115 Hz; its odd harmonics carry the
+  # attack through speakers that cannot reproduce the 48–110 Hz sub body.
+  v2:
+    kind: oscillator
+    params:
+      type: sawtooth
+      frequency: 170
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 170
+        - kind: exponentialRamp
+          time: 0.028
+          value: 115
+  e2:
+    kind: envelope
+    params:
+      attack: 0.002
+      decay: 0.028
+      sustain: 0
+      release: 0
+  g2:
+    kind: gain
+    params:
+      gain: 0.26
+  # n2 — string-slap click: white noise bandpassed at 2.4 kHz, a ~10 ms pick
+  # transient at the very front of the connect.
+  n2:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  f2:
+    kind: biquadFilter
+    params:
+      type: bandpass
+      frequency: 2400
+      Q: 1.2
+  e3:
+    kind: envelope
+    params:
+      attack: 0.001
+      decay: 0.01
+      sustain: 0
+      release: 0
+  g3:
+    kind: gain
+    params:
+      gain: 0.15
   mix:
     kind: gain
     params:
-      gain: 0.9
+      gain: 0.8
   out:
     kind: destination
 routing:
   - chain: [v0, e0, g0, mix]
   - chain: [v1, f1, e1, g1, mix]
+  - chain: [v2, e2, g2, mix]
+  - chain: [n2, f2, e3, g3, mix]
   - from: mix
     to: out

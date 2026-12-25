@@ -707,8 +707,8 @@ and the shared AOE VFX seams (impact):
 
 | Weapon | Cue | Recipe | Seed | Role |
 |---|---|---|---|---|
-| **Quake** | `playQuakeFireSound` | `aihell-quake-fire` | 32297 | Low bass-drum ground thump (sine 95→42 Hz + 180 Hz low-passed noise shudder, ~0.34 s) |
-| **Quake** | `playQuakeImpactSound` | `aihell-quake-impact` | 32298 | Expanding ground-wave connect thud (sine 110→48 Hz + 260 Hz low-passed noise rumble, ~0.18 s) |
+| **Quake** | `playQuakeFireSound` | `aihell-quake-fire` | 32297 | Low bass-drum ground thump with a slap-bass attack (sine 95→42 Hz + 180 Hz low-passed noise shudder, fronted by a sawtooth pluck 160→110 Hz + 2 kHz bandpass slap click, ~0.34 s) |
+| **Quake** | `playQuakeImpactSound` | `aihell-quake-impact` | 32298 | Expanding ground-wave connect thud with a slap-bass attack (sine 110→48 Hz + 260 Hz low-passed noise rumble, fronted by a sawtooth pluck 170→115 Hz + 2.4 kHz bandpass slap click, ~0.18 s) |
 | **Depth Charge** | `playDepthChargeFireSound` | `aihell-depth-charge-fire` | 32299 | Low bass-drum double thump (sine 82→38 Hz + 160 Hz deep-water noise shudder, ~0.32 s) |
 | **Depth Charge** | `playDepthChargeImpactSound` | `aihell-depth-charge-impact` | 32300 | Per-detonation pressure thud (sine 96→44 Hz + 220 Hz deep-water rumble, ~0.17 s) |
 
