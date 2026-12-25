@@ -8,9 +8,11 @@
  * run can never drop (or promise) an item the shop deliberately withholds.
  * This module owns that rule once; every consumer reads it:
  *
- * - the Hex War field drops and reward surfaces (parent
- *   AH-0MXCGXMUC009G97Q) use {@link availableDropIdsAtRing} /
- *   {@link isDropAvailableAtRing};
+ * - the Hex War field drops (`src/scenes/core/dropLayer.ts`) and reward
+ *   surfaces (`src/powerups/choice.ts`) use (parent AH-0MXCGXMUC009G97Q)
+ *   {@link availableDropIdsAtRing} / {@link isDropAvailableAtRing}; a
+ *   Skirmish and every drop-bearing gym pass no ring input, so they run the
+ *   same shared seams unfiltered (gym↔game parity);
  * - the boss-intel availability consumer (AH-0MXC4LAS70023RD3, via
  *   `./weaponAvailability`) uses {@link availableWeaponIdsAtRing} /
  *   {@link isWeaponAvailableAtRing}.

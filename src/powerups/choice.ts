@@ -7,6 +7,17 @@
  * policy can be swapped (random, weighted, scripted, …) without changing the
  * choice scene or the PlayScene wiring.
  *
+ * **Ring-availability input (parent AH-0MXCGXMUC009G97Q):** in a Hex War
+ * deployment the base pool is narrowed by `ChoiceContext.ringEligibleIds`,
+ * resolved once from the one rule in `src/core/hangarWar/availability.ts`
+ * (`availableDropIdsAtRing` / `isDropAvailableAtRing`): at ring `N` only
+ * `cannon` plus purchasable catalogue entries with `minRing <= N`,
+ * catalogue-less power-ups and the slot-exempt `extra_life`/`mystery_ufo`/
+ * `reset` kinds are offered (owned level-up/charge offers stay because an
+ * owned kind is ring-available by construction). A Skirmish and every gym pass
+ * no set, so their candidate list, weights and draw sequence are unchanged
+ * (gym↔game parity).
+ *
  * The default strategy draws `count` **distinct** entries at weighted random
  * from the candidate list — the base drop pool (every power-up and every
  * collectable weapon drop, i.e. the drop catalogue minus the `reset` utility

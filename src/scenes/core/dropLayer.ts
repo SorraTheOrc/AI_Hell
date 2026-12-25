@@ -20,6 +20,17 @@
  * and cadence — stay in each scene (OQ6: keep distinct sources, share the
  * lifecycle/collection/magnet/notice/cues).
  *
+ * **Ring-availability input (parent AH-0MXCGXMUC009G97Q):** `drawNextDrop`
+ * accepts an optional `ringEligibleIds` set, which a Hex War deployment
+ * resolves through the one ring-availability rule
+ * (`availableDropIdsAtRing` / `isDropAvailableAtRing` in
+ * `src/core/hangarWar/availability.ts`): at ring `N` only `cannon` plus
+ * purchasable catalogue entries with `minRing <= N`, catalogue-less power-ups
+ * and the slot-exempt `extra_life`/`mystery_ufo`/`reset` kinds are available
+ * (`cannon` is never itself a drop). The input is a Hex-War-only context: a
+ * Skirmish and every drop-bearing gym pass none, so they run this same seam
+ * unfiltered (gym↔game parity).
+ *
  * @module scenes/core/dropLayer
  */
 

@@ -17,8 +17,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { bootScene, type BootedGame } from '../../test/gameHarness';
+import { collectProductionSourceFiles } from '../../test/duplicateBodyGuard';
+import { availableDropIdsAtRing } from '../../core/hangarWar/availability';
 import type { EffectsRegistry } from '../../powerups/effects';
-import { toChoiceOption, CHOICE_POOL, type ChoiceOption } from '../../powerups/choice';
+import {
+  buildChoiceCandidates,
+  toChoiceOption,
+  CHOICE_POOL,
+  type ChoiceContext,
+  type ChoiceOption,
+} from '../../powerups/choice';
 import type { Player } from '../../entities/Player';
 import {
   POWER_UP_CATALOGUE,
@@ -217,18 +225,84 @@ describe('ring-gated reward surfaces — Hex War only (AH-0MXCJOBDU002NG0I)', ()
       readFileSync(resolve(process.cwd(), path), 'utf8');
     expect(read('src/scenes/PlayScene.ts')).toContain('ringEligibleIds');
 
-    const gyms = [
-      'src/scenes/gym/core/GymFormationScene.ts',
-      'src/scenes/gym/GymLevel.ts',
-      'src/scenes/gym/GymWeaponLeveling.ts',
-      'src/scenes/gym/GymPowerUpLeveling.ts',
-      'src/scenes/gym/GymMiniBoss.ts',
-    ];
-    for (const gym of gyms) {
-      const source = read(gym);
-      expect(source, gym).not.toContain('ringEligibleIds');
-      expect(source, gym).not.toContain('availableDropIdsAtRing');
+    // Every production gym file (including the generic base and nested
+    // helpers) must pass no ring input and import no ring-availability helper:
+    // gyms have no deployment, so they keep the shared no-ring path.
+    const gymFiles = collectProductionSourceFiles(
+      resolve(process.cwd(), 'src/scenes/gym'),
+    );
+    expect(gymFiles.length).toBeGreaterThan(0);
+    for (const file of gymFiles) {
+      const source = readFileSync(file, 'utf8');
+      const label = file.replace(/\\/g, '/');
+      expect(source, label).not.toContain('ringEligibleIds');
+      expect(source, label).not.toContain('availableDropIdsAtRing');
+      expect(source, label).not.toContain('isDropAvailableAtRing');
     }
+  });
+
+  it('no-ring gym reward path matches the Skirmish path through the shared builder (AH-0MXCJOE78002JG9F AC4)', async () => {
+    const contexts: Array<ChoiceContext | undefined> = [];
+    const recordingStrategy = {
+      choose: (
+        _count: number,
+        _rng: (() => number) | undefined,
+        context?: ChoiceContext,
+      ): ChoiceOption[] => {
+        contexts.push(context);
+        return buildChoiceCandidates(CHOICE_POOL, context);
+      },
+    };
+    interface ChoiceLauncher {
+      setMineralChoiceStrategy(strategy: typeof recordingStrategy): void;
+      openMineralChoice(): ChoiceOption[];
+    }
+
+    // Skirmish PlayScene (no hangarWar deployment).
+    const playBoot = await bootScene(
+      [PlayScene, MineralChoiceScene, GameOverScene, MenuScene],
+      'ring-parity-play-host',
+    );
+    const playScene = playBoot.scene as unknown as ChoiceLauncher & {
+      isHangarWarRun(): boolean;
+    };
+    let skirmishOptions: ChoiceOption[];
+    try {
+      expect(playScene.isHangarWarRun()).toBe(false);
+      playScene.setMineralChoiceStrategy(recordingStrategy);
+      skirmishOptions = playScene.openMineralChoice();
+    } finally {
+      playBoot.game.destroy(true);
+    }
+
+    // Formation gym (no deployment / no ring input).
+    const gymBoot = await bootScene(
+      [GymMinerals, MineralChoiceScene],
+      'ring-parity-gym-host',
+    );
+    let gymOptions: ChoiceOption[];
+    try {
+      const gym = gymBoot.scene as unknown as ChoiceLauncher;
+      gym.setMineralChoiceStrategy(recordingStrategy);
+      gymOptions = gym.openMineralChoice();
+    } finally {
+      gymBoot.game.destroy(true);
+    }
+
+    // Both launchers pass no ring set and offer the identical shared list.
+    expect(contexts).toHaveLength(2);
+    const [skirmishContext, gymContext] = contexts;
+    expect(skirmishContext?.ringEligibleIds).toBeUndefined();
+    expect(gymContext?.ringEligibleIds).toBeUndefined();
+    expect(gymOptions.map((option) => option.id)).toEqual(
+      skirmishOptions.map((option) => option.id),
+    );
+    expect(gymOptions.map((option) => option.id)).toEqual(
+      buildChoiceCandidates(CHOICE_POOL, gymContext).map((option) => option.id),
+    );
+    // The no-ring pool is unfiltered: it still contains ring-2-only kinds.
+    const ring1 = availableDropIdsAtRing(1);
+    expect(skirmishOptions.some((option) => !ring1.has(option.id))).toBe(true);
   });
 });
 
