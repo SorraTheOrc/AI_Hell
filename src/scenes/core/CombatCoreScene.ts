@@ -2274,8 +2274,9 @@ export class CombatCoreScene<
     spawner: SlotGatedDropSpawner<T>,
     state: PowerUpSlotState,
     adaptive?: AdaptiveExtraLifeWeight,
+    ringEligibleIds?: ReadonlySet<DropId>,
   ): T {
-    return drawNextDrop(spawner, state, adaptive);
+    return drawNextDrop(spawner, state, adaptive, ringEligibleIds);
   }
 
   /**

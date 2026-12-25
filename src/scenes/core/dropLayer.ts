@@ -215,26 +215,78 @@ export function buildDefaultDropSpawner(
 }
 
 /**
+ * The ring filter a draw applies: a supplied non-empty ring-eligible set, or
+ * `null` for today's unringed pool (an omitted/empty set can never empty the
+ * pool).
+ */
+type RingDropFilter = ReadonlySet<DropId> | null;
+
+/** Normalises the optional ring-eligible input to the filter a draw applies. */
+function ringDropFilter(
+  ringEligibleIds: ReadonlySet<DropId> | undefined,
+): RingDropFilter {
+  return ringEligibleIds !== undefined && ringEligibleIds.size > 0
+    ? ringEligibleIds
+    : null;
+}
+
+/**
+ * The deterministic id a ring-filtered draw degrades to when its source offers
+ * nothing admissible: a ring-eligible id, preferring one still inside the slot
+ * pool (never the global first exempt id, which can be outside the ring).
+ */
+function firstRingEligibleDropId(
+  ring: ReadonlySet<DropId>,
+  state: PowerUpSlotState,
+): DropId {
+  let first: DropId | null = null;
+  for (const id of ring) {
+    if (!state.isFull || isWithinSlotPool(id, state)) return id;
+    if (first === null) first = id;
+  }
+  return first ?? firstExemptDropId();
+}
+
+/** The ids eligible under both the ring filter and the six-slot cap. */
+function ringSlotIntersection(
+  ring: ReadonlySet<DropId>,
+  state: PowerUpSlotState,
+): Set<DropId> {
+  const slotEligible = eligibleDropIds(state);
+  const intersection = new Set<DropId>();
+  for (const id of ring) {
+    if (slotEligible.has(id)) intersection.add(id);
+  }
+  return intersection;
+}
+
+/**
  * Draws the next drop id through the shared six-slot gate (parent
  * AH-0MVLIJT3M005HPHF): the one eligible-filtered draw path `PlayScene` and
  * every gym consume, so a full pool stops spawning new kinds everywhere at
  * once (gym↔game parity, AH-0MUGZDTFX004RBD1).
  *
  * - **Below the cap** every id is eligible, so the source's draw is returned
- *   untouched — the pre-cap sequence is byte-for-byte identical.
+ *   untouched — the pre-cap sequence is byte-for-byte identical. With a
+ *   supplied ring-eligible set the effective filter is that ring set (never
+ *   `null`), so every draw stays inside the ring (parent
+ *   AH-0MXCGXMUC009G97Q).
  * - **At/above the cap** only owned kinds plus catalogue entries flagged
- *   `availableWhenSlotsFull` may be returned. Weighted spawners are filtered
- *   during sampling (weights never zeroed or retuned); cycle sources skip
- *   ineligible candidates for at most one full pass.
+ *   `availableWhenSlotsFull` may be returned; with a ring set the effective
+ *   filter is `ring ∩ slot-eligible`. Weighted spawners are filtered during
+ *   sampling (weights never zeroed or retuned); cycle sources skip ineligible
+ *   candidates for at most one full pass.
  * - **Degradation:** a source that offers no eligible id (every candidate
- *   gated out) falls back to the first available-when-full catalogue entry
- *   deterministically — never a crash and never the all-zero-weight
- *   first-entry fallback.
+ *   gated out) falls back deterministically to a ring-eligible id when a ring
+ *   filter is supplied (preferring a slot-eligible one), else the first
+ *   available-when-full catalogue entry — never a crash and never the
+ *   all-zero-weight first-entry fallback.
  */
 export function drawNextDrop<T extends string>(
   spawner: SlotGatedDropSpawner<T>,
   state: PowerUpSlotState,
   adaptive?: AdaptiveExtraLifeWeight,
+  ringEligibleIds?: ReadonlySet<DropId>,
 ): T {
   // Apply the life-adaptive Extra Life weight before sampling
   // (AH-0MW8178ZR0090CNY). Idempotent: the weight is set from the canonical
@@ -242,41 +294,93 @@ export function drawNextDrop<T extends string>(
   // the source's configured weights exactly as before.
   if (adaptive) applyAdaptiveExtraLifeWeight(spawner, adaptive);
 
+  const ring = ringDropFilter(ringEligibleIds);
+
   if (!state.isFull) {
-    // Below the cap: clear any filter left by an earlier full-pool draw and
-    // return the source's own next draw unchanged (identical distribution).
-    spawner.setEligibleIds?.(null);
-    return spawner.next();
+    if (ring === null) {
+      // Below the cap with no ring gate: clear any filter left by an earlier
+      // full-pool draw and return the source's own next draw unchanged
+      // (identical distribution).
+      spawner.setEligibleIds?.(null);
+      return spawner.next();
+    }
+    if (spawner.setEligibleIds) {
+      // Weighted source with a ring gate: the effective filter is the ring set
+      // itself (never `null`), so every draw stays inside the ring.
+      spawner.setEligibleIds(ring as unknown as Iterable<T>);
+      const id = spawner.next();
+      return ring.has(id as unknown as DropId)
+        ? id
+        : (firstRingEligibleDropId(ring, state) as T);
+    }
+    // Cycle source with a ring gate: skip ring-ineligible candidates for at
+    // most one full pass, then degrade to a ring-eligible id.
+    const cycle = spawner.getOrder?.() ?? [];
+    const attempts = cycle.length > 0 ? cycle.length : SLOT_GATE_DRAW_ATTEMPTS;
+    for (let i = 0; i < attempts; i++) {
+      const id = spawner.next();
+      if (ring.has(id as unknown as DropId)) return id;
+    }
+    return firstRingEligibleDropId(ring, state) as T;
   }
 
   if (spawner.setEligibleIds) {
-    // Weighted source: restrict sampling to the eligible set. The drawn id is
-    // eligible whenever the source overlaps the pool; an empty overlap falls
-    // back to an exempt entry (the intersection check keeps a weighted
-    // source's zero-weight fallback honest).
+    // Weighted source: restrict sampling to the eligible set — the ring ∩
+    // slot-eligible intersection when a ring gate is supplied, else the slot
+    // set alone (today's behaviour). The drawn id is eligible whenever the
+    // source overlaps the pool; an empty overlap degrades deterministically
+    // (the intersection check keeps a weighted source's fallback honest).
     //
     // The eligible set is built from the concrete `DropId` union regardless of
     // the spawner's generic `T` — callers only ever parameterise the seam with
     // drop ids (power-up/weapon), so the cast is a type-level widening only.
-    spawner.setEligibleIds(eligibleDropIds(state) as unknown as Iterable<T>);
+    let eligible: ReadonlySet<DropId> = eligibleDropIds(state);
+    if (ring !== null) {
+      const intersection = ringSlotIntersection(ring, state);
+      if (intersection.size === 0) {
+        return firstRingEligibleDropId(ring, state) as T;
+      }
+      eligible = intersection;
+    }
+    spawner.setEligibleIds(eligible as unknown as Iterable<T>);
     const id = spawner.next();
-    return isWithinSlotPool(id as DropId, state) ? id : (firstExemptDropId() as T);
+    const dropId = id as unknown as DropId;
+    const admissible =
+      (ring === null || ring.has(dropId)) && isWithinSlotPool(dropId, state);
+    if (admissible) return id;
+    return (ring !== null
+      ? firstRingEligibleDropId(ring, state)
+      : firstExemptDropId()) as T;
   }
 
   // Cycle source (round-robin / injected): skip ineligible candidates for at
   // most one full pass, then degrade deterministically to an exempt entry the
   // source itself carries, or its leading id when it carries none (a
   // weapon-only gym has no exempt member, so it degrades to its own first
-  // drop — always renderable, never a cross-family id).
+  // drop — always renderable, never a cross-family id). With a ring filter an
+  // ineligible candidate is skipped whatever its slot status, so a ring-2-only
+  // kind can never leak into a ring-1 pool, and degradation lands on a
+  // ring-eligible id rather than the global first exempt.
   const cycle = spawner.getOrder?.() ?? [];
   const attempts = cycle.length > 0 ? cycle.length : SLOT_GATE_DRAW_ATTEMPTS;
   let exhaustedExempt: T | null = null;
+  let exhaustedRing: T | null = null;
   for (let i = 0; i < attempts; i++) {
     const id = spawner.next();
-    if (isWithinSlotPool(id as DropId, state)) return id;
-    if (exhaustedExempt === null && (SLOTS_FULL_EXEMPT_IDS as readonly string[]).includes(id)) {
+    const dropId = id as unknown as DropId;
+    const ringEligible = ring === null || ring.has(dropId);
+    if (ringEligible && isWithinSlotPool(dropId, state)) return id;
+    if (ringEligible && exhaustedRing === null) exhaustedRing = id;
+    if (
+      exhaustedExempt === null &&
+      ringEligible &&
+      (SLOTS_FULL_EXEMPT_IDS as readonly string[]).includes(id)
+    ) {
       exhaustedExempt = id;
     }
+  }
+  if (ring !== null) {
+    return (exhaustedRing ?? firstRingEligibleDropId(ring, state)) as T;
   }
   return exhaustedExempt ?? cycle[0] ?? (firstExemptDropId() as T);
 }

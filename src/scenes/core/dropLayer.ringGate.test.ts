@@ -11,9 +11,9 @@
  * The expected ids come from `availableDropIdsAtRing` and the slot expectation
  * from `isWithinSlotPool`, never a hard-coded ring list (AC5).
  *
- * Red-first: the three ring-backed assertions are `it.fails` because today's
- * three-argument `drawNextDrop` ignores the ring set. F3 flips them to plain
- * `it` when the seam consumes the fourth argument.
+ * F3 (`AH-0MXCJO9F0002K66D`) flipped the three red-first ring assertions to
+ * plain `it` when `drawNextDrop` gained its optional fourth ring-set argument,
+ * and added the filter-composition and degradation cases below.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -24,6 +24,7 @@ import {
   resolveSlotState,
   type PowerUpSlotState,
 } from '../../powerups/slots';
+import { WeightedRandomSpawner } from '../../powerups/spawner';
 import {
   isWeaponDrop,
   type DropId,
@@ -77,6 +78,15 @@ function makeCycleSpawner(
     next: () => order[index++ % order.length],
     getOrder: () => [...order],
   };
+}
+
+/** Reads the weighted spawner's active eligibility filter (null = no filter). */
+function eligibleFilterOf(
+  spawner: unknown,
+): readonly DropId[] | null | undefined {
+  return (
+    spawner as { getEligibleIds?(): readonly DropId[] | null }
+  ).getEligibleIds?.();
 }
 
 /** A concrete below-cap slot state (no permanent or temporary holdings). */
@@ -153,7 +163,7 @@ describe('drawNextDrop — ring gating (AH-0MXCJO73L000WWB7)', () => {
     expect(drawn).toEqual(expected);
   });
 
-  it.fails(
+  it(
     'AC1 — below the cap, a supplied ring-1 set restricts every seeded draw to ring 1',
     () => {
       const spawner = makeSpawner(20261225);
@@ -171,7 +181,7 @@ describe('drawNextDrop — ring gating (AH-0MXCJO73L000WWB7)', () => {
     },
   );
 
-  it.fails(
+  it(
     'AC1 — at the six-slot cap the draw is restricted to ring 1 ∩ slot-eligible',
     () => {
       const { state } = fullCapStateWithRing2Held();
@@ -192,7 +202,7 @@ describe('drawNextDrop — ring gating (AH-0MXCJO73L000WWB7)', () => {
     },
   );
 
-  it.fails(
+  it(
     'AC1 — a cycle source with a ring-1 set skips ineligible ids below the cap',
     () => {
       const state = belowCapState();
@@ -208,4 +218,77 @@ describe('drawNextDrop — ring gating (AH-0MXCJO73L000WWB7)', () => {
       }
     },
   );
+
+  it('AC2 — below the cap the effective filter is the ring set, never null', () => {
+    const spawner = makeSpawner(20261225);
+    ringAwareDrawNextDrop(spawner, belowCapState(), undefined, RING_1_ELIGIBLE);
+    const filter = eligibleFilterOf(spawner);
+    expect(filter).not.toBeNull();
+    expect([...(filter ?? [])].sort()).toEqual([...RING_1_ELIGIBLE].sort());
+  });
+
+  it('AC2/AC6 — at the six-slot cap the effective filter is ring 1 ∩ slot-eligible', () => {
+    const { state } = fullCapStateWithRing2Held();
+    const expected = new Set(
+      RING_GATE_DROP_POOL.filter(
+        (id) => RING_1_ELIGIBLE.has(id) && isWithinSlotPool(id, state),
+      ),
+    );
+    expect(expected.size).toBeGreaterThan(0);
+    const spawner = makeSpawner(20261225);
+    ringAwareDrawNextDrop(spawner, state, undefined, RING_1_ELIGIBLE);
+    const filter = eligibleFilterOf(spawner);
+    expect(filter).not.toBeNull();
+    expect([...(filter ?? [])].sort()).toEqual([...expected].sort());
+    for (const id of filter ?? []) {
+      expect(RING_1_ELIGIBLE.has(id)).toBe(true);
+      expect(isWithinSlotPool(id, state)).toBe(true);
+    }
+  });
+
+  it('AC2 — without a ring set the below-cap filter is cleared to null', () => {
+    const spawner = makeSpawner(20261225);
+    ringAwareDrawNextDrop(spawner, belowCapState());
+    expect(eligibleFilterOf(spawner)).toBeNull();
+  });
+
+  it('AC2 — a cycle source carrying only ring-2-only ids degrades to a ring-1 id', () => {
+    const state = belowCapState();
+    const spawner = makeCycleSpawner(RING_2_ONLY_IDS);
+    const drawn = ringAwareDrawNextDrop(
+      spawner,
+      state,
+      undefined,
+      RING_1_ELIGIBLE,
+    );
+    expect(RING_1_ELIGIBLE.has(drawn as DropId)).toBe(true);
+    expect(RING_2_ONLY_IDS).not.toContain(drawn);
+  });
+
+  it('AC2 — a weighted source with no ring overlap degrades to a ring-1 id', () => {
+    const state = belowCapState();
+    const spawner = new WeightedRandomSpawner<DropId>(
+      [...RING_2_ONLY_IDS],
+      seededRng(20261225),
+    );
+    const drawn = ringAwareDrawNextDrop(
+      spawner,
+      state,
+      undefined,
+      RING_1_ELIGIBLE,
+    );
+    expect(RING_1_ELIGIBLE.has(drawn)).toBe(true);
+    expect(RING_2_ONLY_IDS).not.toContain(drawn);
+  });
+
+  it('AC5 — an empty ring set never empties the pool (ignored as no filter)', () => {
+    const state = belowCapState();
+    const gated = makeSpawner(20261225);
+    const baseline = makeSpawner(20261225);
+    const drawn = Array.from({ length: 60 }, () =>
+      ringAwareDrawNextDrop(gated, state, undefined, new Set<DropId>()),
+    );
+    const expected = Array.from({ length: 60 }, () => baseline.next());
+    expect(drawn).toEqual(expected);
+  });
 });

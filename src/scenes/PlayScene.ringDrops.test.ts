@@ -9,15 +9,25 @@
  * deployment) draws the byte-identical shipped sequence from today's pool.
  *
  * The expected sets are read from `availableDropIdsAtRing` (never a hard-coded
- * ring list — AC5). The ring-1 assertions are `it.fails` now because today's
- * draw seam ignores the deployment ring; F3 flips them to plain `it`.
+ * ring list — AC5). F3 (`AH-0MXCJO9F0002K66D`) flipped the red-first ring-1
+ * assertions to plain `it` and added the six-slot cap intersection test.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { powerUpDropChance } from '../core/levelScaling';
 import { RULES_STORAGE_KEY, loadRules } from '../core/rules';
-import type { DropId } from '../powerups/types';
+import type { Player } from '../entities/Player';
+import {
+  isWeaponDrop,
+  type DropId,
+  type PowerUpId,
+} from '../powerups/types';
+import {
+  isWithinSlotPool,
+  resolvePlayerSlotState,
+} from '../powerups/slots';
+import type { WeaponId } from '../utils/weapons';
 import { advanceGame, bootScene, type BootedGame } from '../test/gameHarness';
 import {
   RING_1_ELIGIBLE,
@@ -92,8 +102,17 @@ function driveFieldDrops(
   }
 }
 
+/** Grants one permanent owned kind through the run's player stores. */
+function grantOwned(player: Player, id: DropId): void {
+  if (isWeaponDrop(id)) {
+    player.equipWeapon(id as unknown as WeaponId, true);
+  } else {
+    player.getPowerUpLevelStore().collect(id as PowerUpId, true);
+  }
+}
+
 describe('PlayScene — ring-gated field drops (AH-0MXCJO73L000WWB7)', () => {
-  it.fails(
+  it(
     'AC2 — a ring-1 deployment per-kill draw only yields ring-1 eligible ids',
     async () => {
       const scene = await bootPlay({
@@ -110,7 +129,7 @@ describe('PlayScene — ring-gated field drops (AH-0MXCJO73L000WWB7)', () => {
     },
   );
 
-  it.fails(
+  it(
     'AC2 — a ring-1 deployment elite guaranteed drop only yields ring-1 eligible ids',
     async () => {
       const scene = await bootPlay({
@@ -172,5 +191,47 @@ describe('PlayScene — ring-gated field drops (AH-0MXCJO73L000WWB7)', () => {
     expect(expected.every((id) => RING_GATE_DROP_POOL.includes(id))).toBe(
       true,
     );
+  });
+
+  it('AC2/AC6 — at the six-slot cap a ring-1 deployment draws only ring ∩ slot-eligible ids', async () => {
+    const scene = await bootPlay({
+      hangarWar: deploymentAtRing(1, SEED),
+    });
+    const player = (
+      scene as unknown as { getPlayer(): Player | null }
+    ).getPlayer();
+    expect(player).not.toBeNull();
+    // Build a real six-slot full state holding four ring-1 power-ups, one
+    // ring-2-only kind and one ring-1 weapon (mirrors the drop-layer fixture).
+    const ring1PowerUps = RING_GATE_DROP_POOL.filter(
+      (id) => RING_1_ELIGIBLE.has(id) && !isWeaponDrop(id),
+    ).slice(0, 4) as PowerUpId[];
+    const ring1Weapon = RING_GATE_DROP_POOL.find(
+      (id) =>
+        RING_1_ELIGIBLE.has(id) && isWeaponDrop(id) && id !== 'reset',
+    ) as unknown as WeaponId;
+    const ring2OnlyHeldId = RING_2_ONLY_IDS.find((id) => !isWeaponDrop(id));
+    expect(ring1PowerUps).toHaveLength(4);
+    expect(ring1Weapon).toBeDefined();
+    expect(ring2OnlyHeldId).toBeDefined();
+    for (const id of ring1PowerUps) grantOwned(player!, id);
+    grantOwned(player!, ring2OnlyHeldId!);
+    grantOwned(player!, ring1Weapon as unknown as DropId);
+    const state = resolvePlayerSlotState(player);
+    expect(state.isFull).toBe(true);
+    const allowed = new Set(
+      RING_GATE_DROP_POOL.filter(
+        (id) => RING_1_ELIGIBLE.has(id) && isWithinSlotPool(id, state),
+      ),
+    );
+    expect(allowed.size).toBeGreaterThan(0);
+
+    const drawn = driveFieldDrops(scene, SEED, 1200);
+    expect(drawn.length).toBeGreaterThan(0);
+    const invalid = drawn.filter((id) => !allowed.has(id));
+    expect(
+      invalid,
+      `non-(ring ∩ slot) draws: ${[...new Set(invalid)].join(', ')}`,
+    ).toEqual([]);
   });
 });

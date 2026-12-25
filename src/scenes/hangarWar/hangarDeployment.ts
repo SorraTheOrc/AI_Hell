@@ -61,6 +61,7 @@ import {
 } from '../../core/hangarWar/hangarEconomy';
 import type { HangarWarPayload, HexState } from '../../core/hangarWar/types';
 import { deploymentAggressionFor, hexAggressionLevel } from '../../core/hangarWar/hexDifficulty';
+import { normaliseRingIndex } from '../../core/hangarWar/availability';
 import { capDropIdsToSlotPool } from '../../powerups/slots';
 import {
   grantPermanentPowerUp,
@@ -255,6 +256,56 @@ function clampInt(value: number, min: number, max: number): number {
  */
 export function deploymentLevelForAggression(aggression: number): number {
   return hexAggressionLevel(aggression, MAX_LEVEL);
+}
+
+/**
+ * The ring index a generated hex id encodes, or `undefined` when `hexId` is not
+ * a generated hex id.
+ *
+ * The generated-ring source (`src/core/hangarWar/hexRing.ts`) assigns every
+ * hex a stable id of the form `hex-r<ringIndex>-<position>`; the retired
+ * authored ring table's `findHexRingDefinition(hexId)?.ringIndex` lookup
+ * asked the same question. Total: any non-string or malformed id resolves to
+ * `undefined` rather than throwing.
+ */
+function ringIndexEncodedInHexId(hexId: unknown): number | undefined {
+  if (typeof hexId !== 'string') return undefined;
+  const match = /^hex-r(\d+)-(\d+)$/.exec(hexId.trim());
+  if (!match) return undefined;
+  const ring = Number(match[1]);
+  const position = Number(match[2]);
+  if (!Number.isSafeInteger(ring) || ring < 1) return undefined;
+  if (!Number.isSafeInteger(position) || position < 1) return undefined;
+  return ring;
+}
+
+/**
+ * The ring a deployment is fought at (parent AH-0MXCGXMUC009G97Q): the
+ * ring model's authority first (the ring encoded by the target hex id), else
+ * the carried war payload's ring index, else ring `1` (a fresh war or attract
+ * traversal with no resolvable ring). Normalised through F1's
+ * {@link normaliseRingIndex}, so a malformed/unknown ring resolves to ring `1`
+ * and never throws or empties the drop pool.
+ *
+ * Pure and total: takes the launch data only, never mutates it, and never
+ * reads the store — the scene resolves the eligible drop set once at create
+ * time (drawn-time state, never baked into the spawner).
+ *
+ * @param deployment — the deployment to resolve (may be absent/malformed).
+ * @returns a positive integer ring index (ring `1` when unresolvable).
+ */
+export function deploymentRingIndex(
+  deployment: HangarWarDeployment | null | undefined,
+): number {
+  if (typeof deployment !== 'object' || deployment === null) {
+    return normaliseRingIndex(undefined);
+  }
+  const fromHex = ringIndexEncodedInHexId(deployment.hexId);
+  if (fromHex !== undefined) return normaliseRingIndex(fromHex);
+  const payload = deployment.payload as
+    | { ring?: { ringIndex?: unknown } }
+    | undefined;
+  return normaliseRingIndex(payload?.ring?.ringIndex);
 }
 
 /**

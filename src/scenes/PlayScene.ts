@@ -210,10 +210,12 @@ import {
 import {
   applyHangarWarDeployment,
   applyHullSpeedToShipConfig,
+  deploymentRingIndex,
   readHangarWarDeployment,
   truncateCampaignForDeployment,
   type HangarWarDeployment,
 } from './hangarWar/hangarDeployment';
+import { availableDropIdsAtRing } from '../core/hangarWar/availability';
 import { PowerUp } from '../powerups/PowerUp';
 import { getPowerUpById, isWeaponDrop, type DropId, type PowerUpId } from '../powerups/types';
 import { drawPowerUpDrop, drawWeaponDrop } from '../powerups/icons';
@@ -1109,6 +1111,13 @@ export class PlayScene extends CombatScene<
   private waveTimerBar: Phaser.GameObjects.Graphics | null = null;
 
   private dropSpawner: PowerUpSpawner<DropId> | null = null;
+  /**
+   * The ring-eligible drop ids for a Hangar War deployment (parent
+   * AH-0MXCGXMUC009G97Q), resolved once at create-time. `undefined` for a
+   * Skirmish/arcade run, so its draw sequence is byte-identical to today.
+   * Drawn-time state: `setRng()` rebuilds the spawner but keeps this set.
+   */
+  private ringEligibleDropIds: ReadonlySet<DropId> | undefined;
   private rng: () => number = Math.random;
 
   /**
@@ -1581,6 +1590,12 @@ export class PlayScene extends CombatScene<
       rules.weaponWeights,
       this.rng,
     );
+    // Ring-gated Hex War field drops (parent AH-0MXCGXMUC009G97Q): resolve the
+    // deployment's ring-eligible draw set once. A Skirmish/arcade run has no
+    // deployment and passes no ring set, so its pool is unchanged.
+    this.ringEligibleDropIds = this.hangarWarDeployment
+      ? availableDropIdsAtRing(deploymentRingIndex(this.hangarWarDeployment))
+      : undefined;
 
     // Start the run.
     this.gameState.startGame();
@@ -5852,14 +5867,19 @@ export class PlayScene extends CombatScene<
     // player on 2 lives doubles — and on 1 life quadruples — Extra Life's
     // share of the pool. Total per-kill drop chance is unchanged.
     this.spawnPowerUpDrop(
-      this._drawNextDrop(this.dropSpawner, this._resolveDropSlotState(), {
-        baseWeight: this.rules.powerUpWeights.extra_life,
-        multiplier: extraLifeAdaptiveMultiplier(
-          this.gameState.lives,
-          this.rules,
-          this.runStartingLives,
-        ),
-      }),
+      this._drawNextDrop(
+        this.dropSpawner,
+        this._resolveDropSlotState(),
+        {
+          baseWeight: this.rules.powerUpWeights.extra_life,
+          multiplier: extraLifeAdaptiveMultiplier(
+            this.gameState.lives,
+            this.rules,
+            this.runStartingLives,
+          ),
+        },
+        this.ringEligibleDropIds,
+      ),
       x,
       y,
     );
