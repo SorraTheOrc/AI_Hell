@@ -968,11 +968,10 @@ describe('GameOverScene — demo game-over dwell (AH-0MUXZ4CAE008QRFZ)', () => {
 // `PlayScene` while the Hangar War flag is OFF, the Hangar War `HexMapScene`
 // when the flag is ON and the next cycle entry is even.
 //
-// The wiring lands in F4 (AH-0MXHE4NJS0092TUM), so the restart assertions start
-// as `it.fails` — the repo's red-before/green-after convention
-// (AH-0MXHE461H002ICA2) — and F4 flips them back to `it` once the loop exists.
-// The normal-play guard and the input-wins guard are live now and must stay
-// green across that wiring.
+// These assertions started as `it.fails` under the repo's red-before/green-after
+// convention (AH-0MXHE461H002ICA2); F4 wired the loop (AH-0MXHE4NJS0092TUM) and
+// flipped them back to live `it` assertions. The normal-play guard and the
+// input-wins guard were live throughout.
 describe('GameOverScene — demo defeat restart contract (AH-0MXHE4KNA003G020)', () => {
   /** Short injected dwell — no wall-clock waits (the `demoDwellMs` seam). */
   const SHORT_DWELL_MS = 300;
@@ -1053,7 +1052,7 @@ describe('GameOverScene — demo defeat restart contract (AH-0MXHE4KNA003G020)',
     return [...seen];
   }
 
-  it.fails(
+  it(
     'AC1 — the demo DEFEAT holds for the dwell, then the next arcade run starts directly',
     async () => {
       // The kill switch collapses the alternation to the arcade demo only.
@@ -1082,7 +1081,7 @@ describe('GameOverScene — demo defeat restart contract (AH-0MXHE4KNA003G020)',
     },
   );
 
-  it.fails(
+  it(
     'AC1 — with the flag ON and a Hangar War next entry, HexMapScene becomes active directly',
     async () => {
       setHangarWarEnabled(true);

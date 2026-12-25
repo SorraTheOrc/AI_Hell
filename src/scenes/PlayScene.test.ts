@@ -6768,7 +6768,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
   });
 
   describe('Demo lifecycle (AC3/AC6)', () => {
-    it('AC4 — demo run holds on the game-over screen, then returns to MenuScene', async () => {
+    it('AC4 — demo run holds on the game-over screen, then restarts the demo directly', async () => {
       const scene = await bootDemoGame();
 
       // Start the demo with a short dwell so the test is quick
@@ -6789,10 +6789,16 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
       expect(over.isDemoMode()).toBe(true);
       expect(scene.isDemoMode()).toBe(false);
 
-      // After the dwell it loops back to the menu.
+      // After the dwell it starts the next demo run directly — never the menu
+      // (AH-0MXHE4NJS0092TUM); no demoCycleIndex was supplied, so the helper's
+      // index-0 advance resolves the arcade PlayScene.
       await advanceGame(scene.game, 800);
-      expect(booted!.game.scene.isActive('MenuScene')).toBe(true);
+      expect(booted!.game.scene.isActive('PlayScene')).toBe(true);
+      expect(booted!.game.scene.isActive('MenuScene')).toBe(false);
       expect(booted!.game.scene.isActive('GameOverScene')).toBe(false);
+      expect(
+        (booted!.game.scene.getScene('PlayScene') as PlayScene).isDemoMode(),
+      ).toBe(true);
     });
 
     it('AC3 — normal play navigates to GameOverScene when the player dies', async () => {

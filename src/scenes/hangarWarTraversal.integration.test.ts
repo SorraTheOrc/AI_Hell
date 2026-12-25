@@ -171,6 +171,10 @@ const MINERAL_CHOICE_SCENE_KEY = 'MineralChoiceScene';
   const until = (label: string, predicate: () => boolean): void =>
     stepGameUntil(booted!.game, label, predicate, STEP_FRAMES);
 
+  /** The scene-start payload a screen was entered with (Phaser keeps it). */
+  const dataOf = (scene: Phaser.Scene): Record<string, unknown> =>
+    (scene.sys.settings.data ?? {}) as Record<string, unknown>;
+
   it(
     'drives menu → map → config → deployment → map → hangar without a report screen',
     async () => {
@@ -180,12 +184,23 @@ const MINERAL_CHOICE_SCENE_KEY = 'MineralChoiceScene';
       // ── menu → map ────────────────────────────────────────────────
       menu.startHangarWarDemo(DWELL_MS);
       until('the map is shown', () => active('HexMapScene'));
-      expect(sceneOf<HexMapScene>('HexMapScene').isDemo()).toBe(true);
+      const mapOnEntry = sceneOf<HexMapScene>('HexMapScene');
+      expect(mapOnEntry.isDemo()).toBe(true);
+      // The attract cycle index and the dwell are carried into the traversal
+      // (AH-0MXHE4NJS0092TUM).
+      expect(dataOf(mapOnEntry)).toMatchObject({
+        demoCycleIndex: 0,
+        demoDwellMs: DWELL_MS,
+      });
 
       // ── map → config (the weakest adjacent hex is carried as the target) ──
       until('the config screen is shown', () => active('HangarScene'));
       const config = sceneOf<HangarScene>('HangarScene');
       expect(config.isDemo()).toBe(true);
+      expect(dataOf(config)).toMatchObject({
+        demoCycleIndex: 0,
+        demoDwellMs: DWELL_MS,
+      });
       const targetHex = pickAttractHex(seeded);
       expect(config.getModel().deployRow.hexId).toBe(targetHex);
 
@@ -206,6 +221,10 @@ const MINERAL_CHOICE_SCENE_KEY = 'MineralChoiceScene';
       const play = sceneOf<PlayScene>('PlayScene');
       expect(play.isDemoMode()).toBe(true);
       expect(play.isHangarWarRun()).toBe(true);
+      expect(dataOf(play)).toMatchObject({
+        demoCycleIndex: 0,
+        demoDwellMs: DWELL_MS,
+      });
       const deployment = play.getHangarWarDeployment()!;
       expect(deployment.hexId).toBe(targetHex);
       // Nothing has simulated a defence: this is the normal bot-flown run.
@@ -220,6 +239,13 @@ const MINERAL_CHOICE_SCENE_KEY = 'MineralChoiceScene';
       // The map carries the ticked war forward: tick 0 was applied and the
       // payload now sits at tick 1.
       expect(map.getPayload().frontierTick).toBe(1);
+      // The PlayScene → HexMapScene return keeps the attract cycle index and
+      // the dwell override, so a later demo decision cannot drift
+      // (AH-0MXHE4NJS0092TUM).
+      expect(dataOf(map)).toMatchObject({
+        demoCycleIndex: 0,
+        demoDwellMs: DWELL_MS,
+      });
 
       // ── map → hangar (the bot shops after a run) ─────────────────
       until('the hangar is shown', () => active('HangarScene'));

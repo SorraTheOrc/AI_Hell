@@ -742,6 +742,13 @@ export class MenuScene extends Phaser.Scene {
    * argument and uses the single-source default; exposed so tests can drive a
    * short dwell without wall-clock waits (mirrors `scheduleAttractTimer`).
    *
+   * `demoCycleIndex` is the attract cycle index this menu has reached, carried
+   * into the run so a demo defeat restart continues the single-source
+   * alternation (`resolveDemoKindAfterAdvance`) instead of starting a fresh
+   * index (AH-0MXHE4NJS0092TUM). {@link scheduleAttractTimer} stores the
+   * decision's index before calling this method, so the timer and the manual
+   * control agree on what just ran.
+   *
    * `seed` optionally pins the demo run seed through the same
    * scene-start-data path a normal start uses (AH-0MWW6Y9JO009UJN3).
    * Production calls it with no seed, so the attract run keeps drawing a fresh
@@ -756,6 +763,7 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start('PlayScene', {
       demo: true,
       demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
       ...(seed === undefined ? {} : { seed }),
     });
   }
@@ -781,9 +789,18 @@ export class MenuScene extends Phaser.Scene {
    *
    * `demoDwellMs` optionally overrides the per-screen dwell forwarded to the
    * traversal screens (tests drive a short one instead of waiting in real time).
+   *
+   * `demoCycleIndex` is this menu's attract cycle index, forwarded into the
+   * traversal and every downstream scene (map → config → deployment → map) so
+   * the demo-defeat restart continues the same alternation index
+   * (AH-0MXHE4NJS0092TUM).
    */
   startHangarWarDemo(demoDwellMs?: number): void {
-    this.scene.start(HEX_MAP_SCENE_KEY, { demo: true, demoDwellMs });
+    this.scene.start(HEX_MAP_SCENE_KEY, {
+      demo: true,
+      demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
+    });
   }
 
   /**

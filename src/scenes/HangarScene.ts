@@ -179,6 +179,12 @@ export interface HangarSceneData {
   /** Demo dwell override in milliseconds (tests use a short one). */
   demoDwellMs?: number;
   /**
+   * The attract cycle index of this demo traversal (AH-0MXHE4NJS0092TUM).
+   * Carried through the Hangar War hop chain (map → config → deployment → map)
+   * so a demo defeat restart downstream continues the same alternation index.
+   */
+  demoCycleIndex?: number;
+  /**
    * The hex the player chose on the map (transient launch data). The scene
    * carries it into the model — so the base intel and the `▶ DEPLOY` row name
    * that hex — and into {@link deploy} as the fallback target. Omitted/`null`
@@ -211,6 +217,9 @@ export class HangarScene extends Phaser.Scene {
 
   /** Demo dwell override (production uses the shared traversal dwell). */
   private demoDwellMs?: number;
+
+  /** The attract cycle index of this demo traversal (AH-0MXHE4NJS0092TUM). */
+  private demoCycleIndex?: number;
 
   /** The demo action timer, cleared on shutdown. */
   private demoTimer: Phaser.Time.TimerEvent | null = null;
@@ -266,6 +275,7 @@ export class HangarScene extends Phaser.Scene {
     this.catalogue = data?.catalogue ?? HANGAR_CATALOGUE;
     this.demo = data?.demo === true;
     this.demoDwellMs = data?.demoDwellMs;
+    this.demoCycleIndex = data?.demoCycleIndex;
     this.demoActions = 0;
     // A fresh visit starts on the first saved build and with no transient
     // message or open name-entry overlay (AH-0MWL8C6FE008G1E7).
@@ -851,6 +861,7 @@ export class HangarScene extends Phaser.Scene {
       storage: this.storage,
       demo: this.demo,
       demoDwellMs: this.demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
     });
   }
 
@@ -875,6 +886,7 @@ export class HangarScene extends Phaser.Scene {
     this.scene.start('PlayScene', {
       demo: this.demo,
       demoDwellMs: this.demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
       resume: false,
       hangarWar: deployment,
     });

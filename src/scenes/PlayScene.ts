@@ -684,6 +684,16 @@ export class PlayScene extends CombatScene<
   private demoDwellMs?: number;
 
   /**
+   * The attract cycle index of this demo run (AH-0MXHE4NJS0092TUM), carried
+   * through every demo scene-start payload — `MenuScene` → this scene →
+   * `GameOverScene`, and the Hangar War traversal's `PlayScene` →
+   * `HexMapScene` return — so a demo defeat restart continues the single-source
+   * alternation instead of starting a fresh index. `undefined` when the run was
+   * not started with one.
+   */
+  private demoCycleIndex?: number;
+
+  /**
    * Dev-gated campaign level this fresh run starts at (AH-0MVE01EY0008QEVX).
    * Resolved from `init({ startLevel })` only when the dev seam is enabled;
    * always `1` in a production build.
@@ -1322,7 +1332,15 @@ export class PlayScene extends CombatScene<
   init(data?: {
     demo?: boolean;
     seed?: number;
+    /** Demo game-over dwell override in milliseconds (tests inject a short one). */
     demoDwellMs?: number;
+    /**
+     * The attract cycle index of this demo run (AH-0MXHE4NJS0092TUM). Forwarded
+     * verbatim to `GameOverScene` (the arcade demo defeat) and to
+     * `HexMapScene` (the Hangar War return), so the demo-defeat restart
+     * decision and the capture-tail dwell survive across the loop.
+     */
+    demoCycleIndex?: number;
     resume?: boolean;
     /**
      * Dev-gated campaign level to start a fresh run at (AH-0MVE01EY0008QEVX).
@@ -1420,6 +1438,7 @@ export class PlayScene extends CombatScene<
     this.promoScenario = this._resolvePromoScenarioFromUrl();
     if (this.promoScenario) this.demoMode = true;
     this.demoDwellMs = data?.demoDwellMs;
+    this.demoCycleIndex = data?.demoCycleIndex;
     // Dev-gated start level (AH-0MVE01EY0008QEVX AC3): a generated-level
     // capture starts a fresh run at a campaign level the same way checkpoint
     // resume does. The gate folds to `false` in a production build, so a
@@ -6356,6 +6375,7 @@ export class PlayScene extends CombatScene<
         winBonusMinerals: won ? this.winBonusBanked : 0,
         demo: wasDemo,
         demoDwellMs: this.demoDwellMs,
+        demoCycleIndex: this.demoCycleIndex,
       });
       return;
     }
@@ -6373,6 +6393,7 @@ export class PlayScene extends CombatScene<
         score: this.gameState.score,
         demo: true,
         demoDwellMs: this.demoDwellMs,
+        demoCycleIndex: this.demoCycleIndex,
       });
       return;
     }

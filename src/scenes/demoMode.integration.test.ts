@@ -243,9 +243,9 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
   // The demo must keep progressing past the DEFEAT outcome screen: after the
   // dwell the next run starts directly, so a showroom display never comes to
   // rest on a dead defeat screen waiting out the menu's 15 s idle-attract
-  // timeout. The wiring lands in F4 (AH-0MXHE4NJS0092TUM), so these assertions
-  // start as `it.fails` — the repo's red-before/green-after convention
-  // (AH-0MXHE461H002ICA2) — and F4 flips them back to `it`.
+  // timeout. They started as `it.fails` under the repo's red-before/green-after
+  // convention (AH-0MXHE461H002ICA2); F4 wired the loop (AH-0MXHE4NJS0092TUM)
+  // and flipped them back to live `it` assertions.
   describe('demo defeat restart contract (AH-0MXHE4KNA003G020)', () => {
     beforeEach(() => {
       // The kill switch keeps the arcade demo the only candidate, so the
@@ -254,7 +254,7 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
       setHangarWarEnabled(false);
     });
 
-    it.fails(
+    it(
       'after the demo defeat dwell the next run starts directly — MenuScene is never active',
       async () => {
         const menu = await bootMenu();
@@ -288,7 +288,7 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
       },
     );
 
-    it.fails(
+    it(
       'two consecutive demo runs write no leaderboard entry, initials, checkpoint or saved session',
       async () => {
         const addEntrySpy = vi.spyOn(leaderboardModule, 'addEntry');
@@ -341,6 +341,44 @@ describe('Demo mode integration (AH-0MUX496TY005FF3P)', () => {
         ).toBe(true);
       },
     );
+
+    it('carries demoCycleIndex and demoDwellMs from MenuScene through PlayScene into GameOverScene', async () => {
+      const menu = await bootMenu();
+      const menuStart = vi.spyOn(menu.scene, 'start');
+      menu.startDemo(RESTART_DWELL_MS, DETERMINISTIC_DEMO_SEED);
+      expect(menuStart).toHaveBeenCalledWith(
+        'PlayScene',
+        expect.objectContaining({
+          demo: true,
+          demoDwellMs: RESTART_DWELL_MS,
+          demoCycleIndex: 0,
+        }),
+      );
+      menuStart.mockRestore();
+
+      await wait(booted!.game, 150);
+      const play = booted!.game.scene.getScene('PlayScene') as PlayScene;
+      const playStart = vi.spyOn(play.scene, 'start');
+      play.getGameState().lives = 1;
+      killPlayer(play);
+      await wait(booted!.game, 250);
+      expect(playStart).toHaveBeenCalledWith(
+        'GameOverScene',
+        expect.objectContaining({
+          demo: true,
+          demoDwellMs: RESTART_DWELL_MS,
+          demoCycleIndex: 0,
+        }),
+      );
+      playStart.mockRestore();
+
+      // The outcome screen resolves the carried dwell and keeps it for the
+      // restart rather than falling back to the 5 s production default.
+      const over = booted!.game.scene.getScene(
+        'GameOverScene',
+      ) as GameOverScene;
+      expect(over.getDemoDwellMs()).toBe(RESTART_DWELL_MS);
+    });
   });
 
   it('AC1 — the demo bot drives the ship through the live shared input path', async () => {

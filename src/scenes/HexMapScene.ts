@@ -198,6 +198,13 @@ export interface HexMapSceneData {
   demo?: boolean;
   /** Demo dwell override in milliseconds (tests use a short one). */
   demoDwellMs?: number;
+  /**
+   * The attract cycle index of this demo traversal (AH-0MXHE4NJS0092TUM).
+   * Carried through the Hangar War hop chain (map → config → deployment →
+   * map) and forwarded from `PlayScene` on the sortie return, so a demo
+   * defeat restart downstream continues the same alternation index.
+   */
+  demoCycleIndex?: number;
 }
 
 /**
@@ -264,6 +271,9 @@ export class HexMapScene extends Phaser.Scene {
   /** Demo dwell override (production uses the shared traversal dwell). */
   private demoDwellMs?: number;
 
+  /** The attract cycle index of this demo traversal (AH-0MXHE4NJS0092TUM). */
+  private demoCycleIndex?: number;
+
   /** The demo auto-advance timer, cleared on shutdown. */
   private demoTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -284,6 +294,7 @@ export class HexMapScene extends Phaser.Scene {
     this.resultsPresented = false;
     this.demo = data?.demo === true;
     this.demoDwellMs = data?.demoDwellMs;
+    this.demoCycleIndex = data?.demoCycleIndex;
     const injected = data?.payload;
     const loaded = injected ?? this.loadPayload();
     // A fresh war (or a save written before the ring model landed) has an empty
@@ -421,6 +432,7 @@ export class HexMapScene extends Phaser.Scene {
       storage: this.storage,
       demo: this.demo,
       demoDwellMs: this.demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
       targetHexId: hexId,
     });
   }
@@ -454,6 +466,7 @@ export class HexMapScene extends Phaser.Scene {
       storage: this.storage,
       demo: this.demo,
       demoDwellMs: this.demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
     });
   }
 

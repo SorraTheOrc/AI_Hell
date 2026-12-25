@@ -42,7 +42,10 @@ import { FocusManager } from '../utils/focusManager';
 import {
   DEMO_GAME_OVER_DWELL_MS,
   resolveDemoGameOverDwellMs,
+  resolveDemoKindAfterAdvance,
 } from '../../scripts/capture-run-lifecycle.mjs';
+import { resolveHangarWarEnabled } from '../core/featureFlags';
+import { HEX_MAP_SCENE_KEY } from './HexMapScene';
 
 export { INITIALS_LENGTH };
 
@@ -99,10 +102,20 @@ export class GameOverScene extends Phaser.Scene {
   /**
    * Whether this is a non-scoring demo/attract run (AH-0MUXZ4CAE008QRFZ).
    * Demo screens render VICTORY/DEFEAT + final score but never qualify,
-   * accept initials or persist a score, and auto-return to the menu after
-   * {@link demoDwellMs}.
+   * accept initials or persist a score, and after {@link demoDwellMs} start
+   * the next demo run directly (never resting on the menu).
    */
   private demo = false;
+
+  /**
+   * The attract cycle index of the demo run that ended here
+   * (AH-0MXHE4NJS0092TUM). Fed to the single-source
+   * `resolveDemoKindAfterAdvance` rule to pick the next demo (arcade or
+   * Hangar War), so the defeat restart and the menu attract timer cannot
+   * drift (AH-0MXHE49WH007A1VN). Absent/non-finite falls back to the helper's
+   * own index-0 handling.
+   */
+  private demoCycleIndex = 0;
 
   /**
    * Resolved demo dwell in milliseconds. Defaults to the single-source
@@ -148,16 +161,21 @@ export class GameOverScene extends Phaser.Scene {
    * Initialises the scene data passed from PlayScene.
    *
    * `demo` marks a non-scoring attract run (AH-0MUXZ4CAE008QRFZ): the outcome
-   * is shown without leaderboard qualification or initials, and the scene
-   * auto-returns to the menu after the dwell. `demoDwellMs` is the test/dev
-   * override for that dwell; when omitted the single-source
-   * {@link DEMO_GAME_OVER_DWELL_MS} (clamped to the capture tail) is used.
+   * is shown without leaderboard qualification or initials, and after the
+   * dwell the next demo run starts directly (AH-0MXHE4NJS0092TUM).
+   * `demoDwellMs` is the test/dev override for that dwell; when omitted the
+   * single-source {@link DEMO_GAME_OVER_DWELL_MS} (clamped to the capture tail)
+   * is used. `demoCycleIndex` is the attract cycle index of the run that just
+   * ended, carried from the menu through `PlayScene` so the restart decision
+   * (`resolveDemoKindAfterAdvance`) continues the alternation; absent defaults
+   * to `0`.
    */
   init(data?: {
     won?: boolean;
     score?: number;
     demo?: boolean;
     demoDwellMs?: number;
+    demoCycleIndex?: number;
   }): void {
     this.won = data?.won ?? false;
     this.finalScore = data?.score ?? 0;
@@ -166,6 +184,8 @@ export class GameOverScene extends Phaser.Scene {
       data?.demoDwellMs === undefined
         ? resolveDemoGameOverDwellMs()
         : resolveDemoGameOverDwellMs(data.demoDwellMs, 0);
+    this.demoCycleIndex =
+      typeof data?.demoCycleIndex === 'number' ? data.demoCycleIndex : 0;
   }
 
   create(): void {
@@ -286,13 +306,31 @@ export class GameOverScene extends Phaser.Scene {
       this.handleKey(event);
     });
 
-    // ── Demo dwell (AH-0MUXZ4CAE008QRFZ) ──────────────────────────
+    // ── Demo dwell (AH-0MUXZ4CAE008QRFZ, AH-0MXHE4NJS0092TUM) ────
     // A non-scoring demo holds on this outcome screen long enough for the
-    // captured tail to show VICTORY/DEFEAT, then loops back to the menu.
-    // Normal play never schedules this and is unchanged (AC3).
+    // captured tail to show VICTORY/DEFEAT, then starts the next demo run
+    // directly — never through `MenuScene` and its 15 s idle-attract timer.
+    // The destination is the single-source `resolveDemoKindAfterAdvance`
+    // decision (the same rule the menu's attract timer uses) and the dwell
+    // override is carried into the restarted run. Normal play never schedules
+    // this and is unchanged (AC3).
     if (this.demo) {
       this.time.delayedCall(this.demoDwellMs, () => {
-        if (this.sys.isActive()) this.scene.start('MenuScene');
+        if (!this.sys.isActive()) return;
+        const decision = resolveDemoKindAfterAdvance(
+          this.demoCycleIndex,
+          resolveHangarWarEnabled(),
+        );
+        const payload = {
+          demo: true,
+          demoDwellMs: this.demoDwellMs,
+          demoCycleIndex: decision.cycleIndex,
+        };
+        if (decision.kind === 'hangarWar') {
+          this.scene.start(HEX_MAP_SCENE_KEY, payload);
+          return;
+        }
+        this.scene.start('PlayScene', payload);
       });
     }
 
