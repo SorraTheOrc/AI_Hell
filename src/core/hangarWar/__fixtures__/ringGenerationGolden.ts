@@ -51,7 +51,12 @@ export interface GoldenGeneratedHex {
     readonly bonusSalvage: number;
     readonly bonusCores: number;
   } | null;
-  /** The generated landmark id (`fortress`/`cache`), or `null`. */
+  /**
+   * The generated landmark id (`cache`), or `null`. The two-pass `fortress`
+   * landmark was retired by AH-0MY058T11009BCYE; the generator still draws its
+   * index and discards it, so every other pinned field is unchanged and only
+   * the retired `'fortress'` entries became `null`.
+   */
   readonly landmark: string | null;
 }
 
@@ -109,7 +114,7 @@ export const RING_GENERATION_GOLDEN: readonly GoldenGeneratedRing[] = Object.fre
         isSpecialMission: false,
         personality: 'tempest',
         contract: null,
-        landmark: 'fortress'
+        landmark: null
       },
       {
         id: 'hex-r1-3',
@@ -277,7 +282,7 @@ export const RING_GENERATION_GOLDEN: readonly GoldenGeneratedRing[] = Object.fre
         isSpecialMission: false,
         personality: 'berserker',
         contract: null,
-        landmark: 'fortress'
+        landmark: null
       },
       {
         id: 'hex-r2-11',
@@ -382,7 +387,7 @@ export const RING_GENERATION_GOLDEN: readonly GoldenGeneratedRing[] = Object.fre
         isSpecialMission: false,
         personality: 'tempest',
         contract: null,
-        landmark: 'fortress'
+        landmark: null
       },
       {
         id: 'hex-r3-8',

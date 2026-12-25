@@ -136,14 +136,18 @@ describe('ring generator — published design rules', () => {
       const contract = hexes.find((hex) => hex.contract !== undefined)!.contract!;
       expect(contract.objective.length).toBeGreaterThan(0);
       expect(contract.bonusSalvage + contract.bonusCores).toBeGreaterThan(0);
-      // Landmark axis — one fortress set-piece and one cache set-piece.
+      // Landmark axis — one cache set-piece and no retired fortress landmark
+      // (AH-0MY058T11009BCYE retired the two-pass `fortress`).
       expect(
-        hexes.filter((hex) => hex.landmark === 'fortress'),
-        `ring ${ringIndex} fortress`,
+        hexes.filter((hex) => (hex.landmark as string | undefined) === 'fortress'),
+        `ring ${ringIndex} places no fortress`,
+      ).toHaveLength(0);
+      expect(
+        hexes.filter((hex) => hex.landmark === 'cache'),
+        `ring ${ringIndex} cache`,
       ).toHaveLength(1);
-      const cache = hexes.find((hex) => hex.landmark === 'cache');
-      expect(cache, `ring ${ringIndex} cache`).toBeDefined();
-      expect(cache!.weaponHex).toBe(false);
+      const cache = hexes.find((hex) => hex.landmark === 'cache')!;
+      expect(cache.weaponHex).toBe(false);
     }
   });
 

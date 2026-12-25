@@ -720,13 +720,10 @@ function parseHex(raw: unknown): HexState | null {
     // contracts landed has no marker, and a malformed one is dropped rather
     // than guessed — never `false`, so an absent field stays absent.
     ...(raw.contractFulfilled === true ? { contractFulfilled: true } : {}),
-    // Fortress progress (AH-0MWEW5I1F006CLCH): only a usable positive count is
-    // kept, so a pre-landmark save keeps the field absent and a malformed value
-    // is dropped rather than guessed (field-presence migration).
-    ...(toInteger(raw.capturePasses) !== null &&
-    toInteger(raw.capturePasses)! > 0
-      ? { capturePasses: toInteger(raw.capturePasses)! }
-      : {}),
+    // A legacy `capturePasses` count (the retired two-pass `fortress` landmark,
+    // AH-0MY058T11009BCYE) is deliberately ignored here: the parse projects
+    // only the known fields, so an old save still loads unchanged and the hex
+    // is held on its next successful capture.
   };
 }
 

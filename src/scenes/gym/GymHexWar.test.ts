@@ -1698,11 +1698,15 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
   const VARIETY_CONTRACT = VARIETY_RING_DEFINITIONS.find(
     (definition) => definition.contract !== undefined,
   )!;
-  const VARIETY_FORTRESS = VARIETY_RING_DEFINITIONS.find(
-    (definition) => definition.landmark === 'fortress',
-  )!;
   const VARIETY_CACHE = VARIETY_RING_DEFINITIONS.find(
     (definition) => definition.landmark === 'cache',
+  )!;
+  const VARIETY_ORDINARY = VARIETY_RING_DEFINITIONS.find(
+    (definition) =>
+      definition.landmark === undefined &&
+      definition.contract === undefined &&
+      definition.isSpecialMission !== true &&
+      definition.weaponHex !== true,
   )!;
 
   it('publishes a contracted hex objective, bonus and status through the map model', async () => {
@@ -1734,25 +1738,28 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     expect(line).toContain('contract OPEN');
   });
 
-  it('publishes a fortress landmark, its pass progress and its summary line', async () => {
+  it('publishes no fortress landmark, progress or summary line (AC7)', async () => {
     const scene = await bootHexWar({
       payload: varietyPayload(),
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const intel = scene.getMapModel()!.hexes.find(
-      (hex) => hex.id === VARIETY_FORTRESS.id,
-    );
-    expect(intel, 'the fortress hex is published').toBeDefined();
-    expect(intel!.landmark).toBe('fortress');
-    expect(intel!.landmarkProgress).toEqual({ passes: 0, required: 2 });
-    expect(intel!.label).toContain('FORTRESS');
-    expect(intel!.tileLabel).toContain('FORTRESS');
-
-    const line = scene
-      .getSummaryLines()
-      .find((entry) => entry.includes(VARIETY_FORTRESS.id));
-    expect(line).toContain('landmark: fortress 0/2 passes');
+    // The two-pass `fortress` landmark was retired (AH-0MY058T11009BCYE): the
+    // gym reads the same generated fields as the game, so neither the intel nor
+    // the harness summary can advertise one.
+    for (const intel of scene.getMapModel()!.hexes) {
+      expect(intel.landmark, `${intel.id} landmark`).not.toBe('fortress');
+      expect(intel).not.toHaveProperty('landmarkProgress');
+      expect(intel.tileLabel.toLowerCase()).not.toContain('fortress');
+      expect(intel.label.toLowerCase()).not.toContain('fortress');
+      expect(intel.label.toLowerCase()).not.toContain('captures to hold');
+    }
+    for (const line of scene.getSummaryLines()) {
+      expect(line.toLowerCase(), `${line} names no fortress`).not.toContain(
+        'fortress',
+      );
+      expect(line).not.toContain('passes');
+    }
   });
 
   it('publishes a cache landmark and its no-grant payout', async () => {
@@ -1795,28 +1802,20 @@ describe('GymHexWar — hex variety surfaces (AH-0MWEW58WD003NFXS, AH-0MWEW5I1F0
     );
   });
 
-  it('holds a fortress hex only on the second capture pass', async () => {
+  it('holds a hex on the first capture with no pass count (AC3 parity)', async () => {
     const scene = await bootHexWar({
       payload: varietyPayload(),
       definitions: VARIETY_RING_DEFINITIONS,
     });
 
-    const first = scene.captureHex(VARIETY_FORTRESS.id, 'hull-1');
-    expect(first.ok).toBe(false);
-    expect(first.reason).toBe('fortress-incomplete');
-    const afterFirst = scene
+    const only = scene.captureHex(VARIETY_ORDINARY.id, 'hull-1');
+    expect(only.ok).toBe(true);
+    expect(only.reason).toBeNull();
+    const captured = scene
       .getPayload()
-      .ring.hexes.find((hex) => hex.id === VARIETY_FORTRESS.id)!;
-    expect(afterFirst.held).toBe(false);
-    expect(afterFirst.capturePasses).toBe(1);
-
-    const second = scene.captureHex(VARIETY_FORTRESS.id, 'hull-1');
-    expect(second.ok).toBe(true);
-    expect(
-      scene.getPayload().ring.hexes.find(
-        (hex) => hex.id === VARIETY_FORTRESS.id,
-      )!.held,
-    ).toBe(true);
+      .ring.hexes.find((hex) => hex.id === VARIETY_ORDINARY.id)!;
+    expect(captured.held).toBe(true);
+    expect(captured).not.toHaveProperty('capturePasses');
   });
 
   it('pays a cache payout instead of granting, leaving the fleet unchanged', async () => {

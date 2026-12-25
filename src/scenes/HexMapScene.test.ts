@@ -462,7 +462,7 @@ describe('HexMapScene', () => {
       const row = scene.getRows().find((entry) => entry.key === intel.key)!;
       // The tile carries aggression + ownership marker first, coordinates on
       // their own second line; ownership is also readable without colour.
-      // Authored variety tags (`✦ CONTRACT`, `⚡ FORTRESS`) may follow below.
+      // Authored variety tags (`✦ CONTRACT`, `▣ CACHE`) may follow below.
       expect(row.label.split('\n').slice(0, 2)).toEqual([
         `AGG ${intel.aggression} ${UNHELD_TILE_MARKER}`,
         `(${intel.q},${intel.r})`,

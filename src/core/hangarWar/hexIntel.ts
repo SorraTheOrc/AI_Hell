@@ -138,7 +138,6 @@
  */
 
 import {
-  FORTRESS_CAPTURE_PASSES,
   createRingState,
   ringDepth,
   resolveRingDefinitions,
@@ -245,12 +244,6 @@ export const HELD_TILE_MARKER = '\u25CF';
 
 /** Ownership marker on an unheld tile's label (readable without colour). */
 export const UNHELD_TILE_MARKER = '\u25CB';
-
-/**
- * Tile tag marking a `fortress` landmark (AH-0MWEW5I1F006CLCH): two capture
- * passes before the hex is held. Legible without colour.
- */
-export const FORTRESS_TILE_TAG = '\u26A1 FORTRESS';
 
 /**
  * Tile tag marking a `cache` landmark (AH-0MWEW5I1F006CLCH): pays bonus salvage
@@ -481,18 +474,11 @@ export interface HexIntel {  /** Row key (`hex:<id>`), unique within the map. */
   readonly personalityMechanics: readonly HexPersonalityMechanic[];
   /**
    * The hex's generated **landmark** (post-MVP Hangar War, AH-0MWEW5I1F006CLCH,
-   * Q3 = a): `fortress` (two capture passes), `cache` (pays out instead of
-   * granting), or `null` for an ordinary hex. Published before commitment.
+   * Q3 = a): `cache` (pays out instead of granting), or `null` for an ordinary
+   * hex. Published before commitment. The two-pass `fortress` landmark was
+   * retired by AH-0MY058T11009BCYE, so no landmark publishes capture progress.
    */
   readonly landmark: HexLandmarkId | null;
-  /**
-   * Fortress progress in published form: the passes recorded so far and the
-   * passes the landmark needs (`passes` is `0`/`required` for a non-fortress).
-   */
-  readonly landmarkProgress: {
-    readonly passes: number;
-    readonly required: number;
-  } | null;
   /**
    * The hex's generated **contract** (post-MVP Hangar War, AH-0MWEW58WD003NFXS,
    * Q2 = a): the objective and bonus the player can read **before** committing
@@ -1032,28 +1018,6 @@ function contractIntelFor(
 }
 
 /**
- * The generated landmark's published progress, or `null` for an ordinary hex.
- *
- * A `fortress` publishes the passes it has recorded against the number it
- * needs (two, `FORTRESS_CAPTURE_PASSES`); a `cache` needs none, so both numbers
- * are `0`. A malformed stored count collapses to `0` — a hex can never publish
- * more progress than it has.
- *
- * @param definition — the ring definition, or `undefined` when unknown.
- * @param state — the stored hex (carries the fortress progress).
- * @returns the published progress, or `null` for an ordinary hex.
- */
-function landmarkProgressFor(
-  definition: HexRingDefinition | undefined,
-  state: HexState,
-): { readonly passes: number; readonly required: number } | null {
-  if (definition?.landmark === undefined) return null;
-  if (definition.landmark !== 'fortress') return { passes: 0, required: 0 };
-  const passes = Math.min(FORTRESS_CAPTURE_PASSES, toCount(state.capturePasses));
-  return { passes, required: FORTRESS_CAPTURE_PASSES };
-}
-
-/**
  * The hexes the map draws: exactly the stored ring when it has any hexes,
  * otherwise the ring generated for the payload's ring index from the payload
  * seed (a fresh war's not-yet-generated ring). Never pads a partial stored
@@ -1180,28 +1144,25 @@ function tileLabel(
   if (contract !== null) tags.push(CONTRACT_TILE_TAG);
   if (personality === 'nebula') tags.push(NEBULA_TILE_TAG);
   if (personality === 'summoner') tags.push(SUMMONER_TILE_TAG);
-  if (landmark === 'fortress') tags.push(FORTRESS_TILE_TAG);
   if (landmark === 'cache') tags.push(CACHE_TILE_TAG);
   return tags.length === 0 ? base : `${base}\n${tags.join('\n')}`;
 }
 
 /**
- * The detail-panel line for an generated landmark (AH-0MWEW5I1F006CLCH).
+ * The detail-panel line for a generated landmark (AH-0MWEW5I1F006CLCH).
+ *
+ * `cache` is the only id left after the two-pass `fortress` was retired
+ * (AH-0MY058T11009BCYE), so no landmark publishes capture progress.
  *
  * @param landmark — the generated landmark id.
- * @param progress — the fortress progress, or `null`.
  * @returns the published line.
  */
-function landmarkLine(
-  landmark: HexLandmarkId,
-  progress: { readonly passes: number; readonly required: number } | null,
-): string {
-  if (landmark === 'fortress') {
-    const passes = progress?.passes ?? 0;
-    const required = progress?.required ?? FORTRESS_CAPTURE_PASSES;
-    return `LANDMARK: FORTRESS \u2014 PASS ${passes}/${required} (two captures to hold)`;
-  }
-  return 'LANDMARK: CACHE \u2014 pays bonus salvage instead of granting';
+function landmarkLine(landmark: HexLandmarkId): string {
+  // Exhaustive over the vocabulary: adding a landmark id must revisit this line.
+  const lines: Record<HexLandmarkId, string> = {
+    cache: 'LANDMARK: CACHE \u2014 pays bonus salvage instead of granting',
+  };
+  return lines[landmark];
 }
 
 /**
@@ -1218,7 +1179,6 @@ function hexLabel(
   specialMission: HexSpecialMissionIntel | null = null,
   contract: HexContractIntel | null = null,
   landmark: HexLandmarkId | null = null,
-  landmarkProgress: { readonly passes: number; readonly required: number } | null = null,
   personality: HexPersonalityId | null = null,
 ): string {
   const lines: string[] = [
@@ -1289,7 +1249,7 @@ function hexLabel(
   }
 
   if (landmark !== null) {
-    lines.push(landmarkLine(landmark, landmarkProgress));
+    lines.push(landmarkLine(landmark));
   }
 
   if (contract !== null) {
@@ -1372,7 +1332,6 @@ export function buildHexIntel(
     personality: definition?.personality ?? null,
     personalityMechanics: hexPersonalityMechanicsFor(definition?.personality),
     landmark: definition?.landmark ?? null,
-    landmarkProgress: landmarkProgressFor(definition, state),
     contract: contractIntelFor(definition, state),
     weaponHex: definition?.weaponHex === true,
     isSpecialMission: specialMission !== null,
@@ -1405,7 +1364,6 @@ export function buildHexIntel(
       specialMission,
       contract,
       definition?.landmark ?? null,
-      landmarkProgressFor(definition, state),
       definition?.personality ?? null,
     ),
   };

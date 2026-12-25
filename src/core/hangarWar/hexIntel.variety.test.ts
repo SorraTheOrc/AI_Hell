@@ -54,7 +54,6 @@ function sampleId(
 }
 const NEBULA_HEX_ID = sampleId((d) => d.personality === 'nebula');
 const SUMMONER_HEX_ID = sampleId((d) => d.personality === 'summoner');
-const FORTRESS_HEX_ID = sampleId((d) => d.landmark === 'fortress');
 const CACHE_HEX_ID = sampleId((d) => d.landmark === 'cache');
 const CONTRACT_DEFINITION = VARIETY_RING_DEFINITIONS.find(
   (d) => d.contract !== undefined,
@@ -107,11 +106,16 @@ describe('hex variety intel — contract (AC2, Q2 = a)', () => {
 });
 
 describe('hex variety intel — landmarks (AC2, Q3 = a)', () => {
-  it('publishes a fortress landmark before commitment', () => {
-    expect(varietyIntel(FORTRESS_HEX_ID).landmark).toBe('fortress');
-    expect(varietyIntel(FORTRESS_HEX_ID).label.toLowerCase()).toContain(
-      'fortress',
-    );
+  it('publishes no fortress landmark or two-pass progress anywhere (AC4)', () => {
+    // The two-pass `fortress` landmark was retired (AH-0MY058T11009BCYE): no
+    // generated hex advertises it, as a landmark id, a tile tag or a label.
+    for (const hex of varietyMap().hexes) {
+      expect(hex.landmark, `${hex.id} landmark`).not.toBe('fortress');
+      expect(hex.tileLabel.toLowerCase()).not.toContain('fortress');
+      expect(hex.label.toLowerCase()).not.toContain('fortress');
+      expect(hex.label.toLowerCase()).not.toContain('captures to hold');
+      expect(hex).not.toHaveProperty('landmarkProgress');
+    }
   });
 
   it('publishes a cache landmark before commitment', () => {

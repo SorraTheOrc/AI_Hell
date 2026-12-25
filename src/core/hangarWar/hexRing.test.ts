@@ -558,7 +558,9 @@ describe('hex variety vocabulary (AH-0MVWZYQN8007SXIG)', () => {
     for (const mechanic of HEX_PERSONALITY_MECHANICS) {
       expect(isHexPersonalityId(mechanic)).toBe(true);
     }
-    expect([...HEX_LANDMARK_IDS]).toEqual(['fortress', 'cache']);
+    // The two-pass `fortress` landmark was retired (AH-0MY058T11009BCYE): the
+    // vocabulary is the `cache` set-piece alone.
+    expect([...HEX_LANDMARK_IDS]).toEqual(['cache']);
   });
 
   it('accepts every authored personality id on an otherwise valid ring', () => {
@@ -571,11 +573,10 @@ describe('hex variety vocabulary (AH-0MVWZYQN8007SXIG)', () => {
     }
   });
 
-  it('accepts an optional contract and one of each landmark on a ring', () => {
+  it('accepts an optional contract and the cache landmark on a ring', () => {
     const withVariety = [
       { personality: 'nebula' as const, contract: SAMPLE_CONTRACT },
       { contract: SAMPLE_CONTRACT },
-      { landmark: 'fortress' as const },
       { landmark: 'cache' as const },
     ];
     let definitions = definitionsFor(1);
@@ -622,15 +623,17 @@ describe('hex variety vocabulary (AH-0MVWZYQN8007SXIG)', () => {
     }
   });
 
-  it('rejects an unknown landmark id', () => {
-    const definitions = withDefinition(definitionsFor(1), 0, {
-      landmark: 'tower' as never,
-    });
-    const issue = validateRingDefinitions(1, definitions).issues.find(
-      (candidate) => candidate.kind === 'invalid-landmark',
-    );
-    expect(issue).toBeDefined();
-    expect(issue!.hexId).toBe(definitions[0].id);
+  it('rejects an unknown landmark id, the retired `fortress` included', () => {
+    for (const landmark of ['tower', 'fortress']) {
+      const definitions = withDefinition(definitionsFor(1), 0, {
+        landmark: landmark as never,
+      });
+      const issue = validateRingDefinitions(1, definitions).issues.find(
+        (candidate) => candidate.kind === 'invalid-landmark',
+      );
+      expect(issue, `${landmark} is not a landmark id`).toBeDefined();
+      expect(issue!.hexId).toBe(definitions[0].id);
+    }
   });
 
   it('rejects a cache landmark on the ring weapon hex', () => {
@@ -648,9 +651,9 @@ describe('hex variety vocabulary (AH-0MVWZYQN8007SXIG)', () => {
 
   it('rejects a second landmark of the same kind on one ring', () => {
     let definitions = withDefinition(definitionsFor(1), 0, {
-      landmark: 'fortress',
+      landmark: 'cache',
     });
-    definitions = withDefinition(definitions, 1, { landmark: 'fortress' });
+    definitions = withDefinition(definitions, 1, { landmark: 'cache' });
     const issue = validateRingDefinitions(1, definitions).issues.find(
       (candidate) => candidate.kind === 'duplicate-landmark',
     );
@@ -673,8 +676,9 @@ describe('hex variety vocabulary (AH-0MVWZYQN8007SXIG)', () => {
     expect(isHexPersonalityId('nebula')).toBe(true);
     expect(isHexPersonalityId('Nebula')).toBe(false);
     expect(isHexPersonalityId(undefined)).toBe(false);
-    expect(isHexLandmarkId('fortress')).toBe(true);
     expect(isHexLandmarkId('cache')).toBe(true);
+    // The retired two-pass landmark is not a landmark any more (AC1).
+    expect(isHexLandmarkId('fortress')).toBe(false);
     expect(isHexLandmarkId('tower')).toBe(false);
   });
 });

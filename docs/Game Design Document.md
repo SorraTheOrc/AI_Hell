@@ -4075,8 +4075,8 @@ map and changing one ring cannot shift another.
   geometry order with unique ids and coordinates on its own ring; it has
   exactly **one weapon hex**, which grants the ring's new weapon and is
   **strictly the ring's hardest** hex, and exactly **one special-mission hex**
-  whose grant is a hull catalogue entry; it assigns one contract, one
-  `fortress` landmark and one `cache` landmark to distinct set-piece hexes,
+  whose grant is a hull catalogue entry; it assigns one contract and one
+  `cache` landmark to distinct set-piece hexes,
   and rolls an optional personality per hex from the bounded
   `HEX_PERSONALITY_IDS` vocabulary; every `strengths`/`weaknesses` entry
   resolves through the shared alias to a catalogue weapon the player can field
@@ -4243,7 +4243,7 @@ implementation.
 - **Generated, not scripted (producer answer Q1 = a).** The special mission is
   **generated ring content**: `isSpecialMission` on `HexRingDefinition` is set
   on exactly one hex per ring by the seeded generator, at a seeded index
-  distinct from the weapon, contract, fortress and cache hexes. Its deployment
+  distinct from the weapon, contract and cache hexes. Its deployment
   is the ordinary one-level capture above (deploy → beat the wave-5 mini-boss →
   bank → grant → leave a bot); the *special* part is only the reward. The ring
   validator rejects a special mission whose grant is not a hull catalogue entry
@@ -4322,13 +4322,14 @@ known-ahead intel **before** the player commits a life.
   deadline clock**: contracts never couple to the between-sortie frontier tick,
   and special rewards stay with the special-missions content above.
 - **Ring landmarks (producer answer Q3 = a).** The generator places one
-  `fortress` (`FORTRESS_CAPTURE_PASSES = 2` — the first capture pass records
-  progress and the hex is held only after the second) and one `cache` (pays
-  `CACHE_SALVAGE_BONUS` instead of granting, so the fleet's owned sets never
-  change) per ring on ordinary hexes distinct from the weapon, special-mission,
-  contract and each other. A cache can never be the ring's weapon hex — the
-  validator rejects it — and the landmark's progress persists under the one
-  `ai_hell_hangar_war` payload.
+  `cache` (`CACHE_SALVAGE_BONUS` instead of granting, so the fleet's owned
+  sets never change) per ring on an ordinary hex distinct from the weapon,
+  special-mission and contract hexes. A cache can never be the ring's weapon
+  hex — the validator rejects it. Every hex is held on its **first** successful
+  capture (the two-pass landmark that shipped with this axis was removed by
+  AH-0MY058T11009BCYE, so a win always reads as a win), and the generator's
+  seeded draw order is preserved — the retired index is drawn and discarded, so
+  existing rings keep their layouts.
 - **Loud validation (AC3).** `validateRingDefinitions` rejects unknown
   personality or landmark ids, malformed contracts (no objective, or a bonus
   that pays nothing), a cache on the weapon hex, a second set-piece of the
@@ -4338,12 +4339,14 @@ known-ahead intel **before** the player commits a life.
   unavailable to the player at that hex's ring (not the always-mounted `cannon`
   and not a purchasable weapon unlocked at or below that ring —
   `matchup-weapon-not-available`) — mirroring `HexRingDefinitionError`.
-- **One payload, field presence.** `contractFulfilled` and `capturePasses` are
-  optional fields parsed by presence, so a save written before the axes landed
-  loads safely with no version bump and no second storage key.
+- **One payload, field presence.** `contractFulfilled` is an optional field
+  parsed by presence, so a save written before contracts landed loads safely
+  with no version bump and no second storage key. A save carrying a retired
+  capture-pass count loads unchanged (the field is ignored, never migrated) and
+  its hex is held on the next successful capture.
 
 **Generated placement (AH-0MWH4F375000X08G).** Every ring gets the variety
-from the generator: one contract, one fortress, one cache and a personality
+from the generator: one contract, one cache and a personality
 roll per hex (plus the one weapon, one special-mission and the generated
 aggression band in *The hex ring and ring growth*). No hex row is hand-authored
 and no ring authors its own set-pieces (AH-0MWJ4ZDXO007VDJS); the same seed

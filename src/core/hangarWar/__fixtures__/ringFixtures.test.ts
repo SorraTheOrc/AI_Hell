@@ -136,7 +136,8 @@ describe('ring hex fixtures', () => {
       ).toBeGreaterThan(0);
     }
 
-    // One of each set-piece (a ring holds at most one fortress and one cache).
+    // One of each set-piece still in the language (`cache` is the only
+    // landmark id since the two-pass `fortress` was retired).
     for (const landmark of HEX_LANDMARK_IDS) {
       const landmarkHexes = RING_3_HEX_FIXTURES.filter(
         (hex) => hex.landmark === landmark,

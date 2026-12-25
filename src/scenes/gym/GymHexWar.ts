@@ -444,10 +444,10 @@ export function hexWarSummaryLines(
       // fulfilment marker is the stored replay guard (AH-0MWEW58WD003NFXS), so
       // the harness reads both off data rather than duplicating a rule.
       // The generated landmark is known-ahead intel too (AH-0MWEW5I1F006CLCH):
-      // a fortress publishes its passes, a cache publishes that it pays out.
-      if (fixture.landmark === 'fortress') {
-        parts.push(`landmark: fortress ${hex.capturePasses ?? 0}/2 passes`);
-      } else if (fixture.landmark === 'cache') {
+      // a cache publishes that it pays out. The two-pass `fortress` line was
+      // retired with the landmark (AH-0MY058T11009BCYE), so nothing here reads
+      // a capture-pass count.
+      if (fixture.landmark === 'cache') {
         parts.push('landmark: cache (pays out, no grant)');
       }
       if (fixture.contract !== undefined) {

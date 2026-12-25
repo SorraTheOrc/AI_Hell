@@ -458,10 +458,9 @@ describe('on-demand ring materialisation — ring 4 reachable end to end (AH-0MW
     // and it is capturable through the shipped capture cycle.
     const displayed = ringFour.filter((hex) => hex.displayed);
     expect(displayed.length).toBeGreaterThan(0);
-    const target = displayed.find((hex) => {
-      const definition = definitions.find((entry) => entry.id === hex.id);
-      return definition !== undefined && definition.landmark !== 'fortress';
-    })!;
+    const target = displayed.find((hex) =>
+      definitions.some((entry) => entry.id === hex.id),
+    )!;
     expect(target).toBeDefined();
     const targetDefinition = definitions.find((entry) => entry.id === target.id)!;
     const capture = resolveHexCapture(payload, {

@@ -841,12 +841,12 @@ shipped build:
   two shared combat mechanics — a projectile-slowing `nebula` and a
   reinforcement-summoning `summoner`), one optional `contract` (bonus banked
   through the existing banking rule, no deadline clock) and one-off ring
-  `landmark`s (`fortress` = two captures, `cache` = pays out instead of
-  granting) on ordinary hexes, all published in the known-ahead intel and
+  `landmark`s (`cache` = pays out instead of granting) on ordinary hexes, all
+  published in the known-ahead intel and
   validated loudly. Each axis passes the anti-checklist test — it adds a
   **choice** (which fight, which optional objective, which set-piece to take
   next) rather than one more box to tick. **Generated content:** every
-  generated ring gets one contract, one `fortress` and one `cache` on ordinary
+  generated ring gets one contract and one `cache` on ordinary
   hexes distinct from the weapon, special-mission and each other, and rolls a
   personality per hex from the bounded vocabulary (AH-0MWH4F375000X08G,
   AH-0MWJ4ZDXO007VDJS). No ring authors its own rows; the same seed replays the
@@ -1380,8 +1380,9 @@ a post-MVP addition, the rest remain **design only**:
   the same.
 - **Contracts and bounties.** Posted objectives with a deadline in frontier
   ticks, giving the map its own rhythm between runs.
-- **Ring landmarks.** One-off set-piece hexes per ring (a fortress hex needing two
-  captures, a cache hex that pays out instead of granting a weapon).
+- **Ring landmarks.** One-off set-piece hexes per ring (a cache hex that pays
+  out instead of granting a weapon). Every hex is held on its first successful
+  capture (AH-0MY058T11009BCYE).
 
 Every idea above is judged by the same test as the loop itself: does it give the
 player a **choice** — what to take, what to leave, what to risk — rather than one

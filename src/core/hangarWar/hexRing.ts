@@ -152,19 +152,16 @@ export interface HexContractDefinition {
  * 2026-11-13): one-off set-pieces on ordinary hexes, with the ring geometry and
  * the `6 × n` generator untouched.
  *
- * - `fortress` — needs two capture passes before the hex is held.
  * - `cache` — pays bonus salvage instead of granting, and can never be the
  *   ring's weapon hex.
+ *
+ * The retired `fortress` id (two capture passes before the hex was held,
+ * AH-0MWEW5I1F006CLCH) was removed by AH-0MY058T11009BCYE: a win is now always
+ * a hold, so a hex needs one capture pass whatever it carries. An authored
+ * definition still declaring `landmark: 'fortress'` fails validation as
+ * `invalid-landmark` rather than being ignored.
  */
-export const HEX_LANDMARK_IDS = Object.freeze(['fortress', 'cache'] as const);
-
-/**
- * Capture passes a `fortress` landmark needs before the hex is held
- * (`AH-0MWEW5I1F006CLCH`, Q3 = a): the first pass records progress, the
- * second secures the hex. Stated once, here, with the landmark vocabulary so
- * the intel, the resolver and the gym cannot disagree.
- */
-export const FORTRESS_CAPTURE_PASSES = 2;
+export const HEX_LANDMARK_IDS = Object.freeze(['cache'] as const);
 
 /** One ring landmark id (see {@link HEX_LANDMARK_IDS}). */
 export type HexLandmarkId = (typeof HEX_LANDMARK_IDS)[number];
@@ -220,9 +217,9 @@ export interface HexRingDefinition extends AxialCoordinate {
    */
   readonly contract?: HexContractDefinition;
   /**
-   * Optional ring landmark (AH-0MWEW4ANW009GGX7): a `fortress` (two captures)
-   * or `cache` (pays out instead of granting) set-piece on an ordinary hex.
-   * The generator assigns one of each per ring; absent means an ordinary hex.
+   * Optional ring landmark (AH-0MWEW4ANW009GGX7): a `cache` (pays out instead
+   * of granting) set-piece on an ordinary hex. The generator assigns one per
+   * ring; absent means an ordinary hex.
    */
   readonly landmark?: HexLandmarkId;
 }
@@ -616,7 +613,7 @@ function varietyIssues(definition: HexRingDefinition): RingValidationIssue[] {
 
 /**
  * Set-piece problems across a whole ring: a landmark is one-off, so a ring
- * holds at most one fortress and at most one cache.
+ * holds at most one of each landmark id.
  *
  * @param hexes — the ring's definitions (this ring only).
  * @returns the duplicate-landmark issues found.
@@ -1243,8 +1240,10 @@ function weaponGrantsAtRing(ringIndex: number): readonly string[] {
  *    ring's hardest);
  * 2. `specialIndex` — the single special-mission hex (distinct from the
  *    weapon hex; its grant is a hull catalogue entry);
- * 3. `fortressIndex` — the single fortress landmark (off weapon/special);
- * 4. `cacheIndex` — the single cache landmark (off weapon/special/fortress);
+ * 3. `retiredFortressIndex` — a draw kept only to preserve the sequence below
+ *    (the `fortress` landmark was removed by AH-0MY058T11009BCYE; the index it
+ *    used to name is off weapon/special);
+ * 4. `cacheIndex` — the single cache landmark (off weapon/special/retired);
  * 5. `contractIndex` — the single contract hex (off the four set-pieces);
  * 6. `beatableIndex` — the hex guaranteed to sit inside the beatable
  *    aggression band (`<= 2`), off the weapon hex;
@@ -1296,19 +1295,25 @@ export function generateSeededRing(
   const ringRng = createHangarWarRng(ringContentSeed(seed, ringIndex));
   const weaponIndex = ringRng.nextInt(size);
   const specialIndex = pickUnusedIndex(ringRng, size, [weaponIndex]);
-  const fortressIndex = pickUnusedIndex(ringRng, size, [
+  // Draw-and-discard (AH-0MY058T11009BCYE AC6): the `fortress` landmark was
+  // retired, but its seeded draw stays in the sequence so every other draw —
+  // the cache, the contract, the beatable hex, the boss and grant offsets —
+  // keeps the index it has always had. Dropping the draw instead would silently
+  // re-roll every existing war's ring, a deliberate determinism-contract change
+  // this item does not make.
+  const retiredFortressIndex = pickUnusedIndex(ringRng, size, [
     weaponIndex,
     specialIndex,
   ]);
   const cacheIndex = pickUnusedIndex(ringRng, size, [
     weaponIndex,
     specialIndex,
-    fortressIndex,
+    retiredFortressIndex,
   ]);
   const contractIndex = pickUnusedIndex(ringRng, size, [
     weaponIndex,
     specialIndex,
-    fortressIndex,
+    retiredFortressIndex,
     cacheIndex,
   ]);
   const beatableIndex = pickUnusedIndex(ringRng, size, [weaponIndex]);
@@ -1368,12 +1373,7 @@ export function generateSeededRing(
     const bossCycle = Math.floor(bossPosition / BOSS_NAME_POOL.length);
     const boss = bossCycle === 0 ? bossBase : `${bossBase}-${bossCycle + 1}`;
 
-    const landmark =
-      index === fortressIndex
-        ? 'fortress'
-        : index === cacheIndex
-          ? 'cache'
-          : undefined;
+    const landmark = index === cacheIndex ? 'cache' : undefined;
 
     const contract =
       index === contractIndex

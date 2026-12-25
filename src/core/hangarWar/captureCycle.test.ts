@@ -1410,8 +1410,8 @@ describe('resolveHexCapture — the special-mission path', () => {
 
   it('pays the ring-1 special mission\'s grant-only hull (AH-0MWJ51KUS005WQK6)', () => {
     // Ring 1's generated special mission grants the grant-only `hull-4`; the
-    // generator may place its fortress elsewhere, so the special hex itself is
-    // an ordinary one-level capture.
+    // ring's other set-pieces are elsewhere, so the special hex itself is an
+    // ordinary one-level capture.
     const result = resolveHexCapture(ringPayload(1), {
       hexId: 'hex-r1-5',
       defenderHullId: 'hull-1',

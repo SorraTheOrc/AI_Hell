@@ -94,15 +94,12 @@ import {
 } from './hangarEconomy';
 import { MAX_LEVEL } from '../GameState';
 import {
-  FORTRESS_CAPTURE_PASSES,
   createRingState,
   resolveRingDefinitions,
   ringDepth,
   type HexLandmarkId,
   type HexRingDefinition,
 } from './hexRing';
-
-export { FORTRESS_CAPTURE_PASSES } from './hexRing';
 import {
   specialMissionRewardFor,
   type SpecialMissionReward,
@@ -966,14 +963,11 @@ export function resetCampaign(payload: HangarWarPayload): HangarWarPayload {
 /**
  * Why a boss victory did not capture its hex.
  *
- * `fortress-incomplete` is a *progress* refusal rather than a failure: the
- * pass was recorded and the salvage banked, but a fortress hex needs two
- * passes before it is held (AH-0MWEW5I1F006CLCH, Q3 = a).
+ * There is no progress refusal: every hex is held on its first successful
+ * capture (AH-0MY058T11009BCYE retired the two-pass `fortress` landmark), so a
+ * win always reads as a win.
  */
-export type CaptureRefusal =
-  | 'unknown-hex'
-  | 'defender-required'
-  | 'fortress-incomplete';
+export type CaptureRefusal = 'unknown-hex' | 'defender-required';
 
 /**
  * The minerals a `cache` landmark pays out on capture, **instead of** granting
@@ -1282,35 +1276,6 @@ export function resolveHexCapture(
 
   const definition = definitions.find((entry) => entry.id === hex.id);
   const wasHeld = hex.held === true;
-
-  // A fortress hex needs two capture passes (Q3 = a): the pass is recorded and
-  // the salvage already banked, but the hex is not held until the second pass.
-  if (definition?.landmark === 'fortress' && !wasHeld) {
-    const passes = Math.min(
-      FORTRESS_CAPTURE_PASSES,
-      toCount(hex.capturePasses) + 1,
-    );
-    hex.capturePasses = passes;
-    if (passes < FORTRESS_CAPTURE_PASSES) {
-      return {
-        ok: false,
-        reason: 'fortress-incomplete',
-        payload: next,
-        banked: settled,
-        bankedDelta,
-        defender: null,
-        grant: null,
-        specialReward: null,
-        contractBonus: null,
-        cachePayout: null,
-        ringSecured: isRingSecured(next.ring),
-        ringAdvanced: false,
-        ringIndex: toCount(next.ring.ringIndex),
-        assault: null,
-        campaignReset: false,
-      };
-    }
-  }
 
   // A cache pays out instead of granting, so it resolves to the no-grant
   // payout however its generated `grants` reads (Q3 = a).
