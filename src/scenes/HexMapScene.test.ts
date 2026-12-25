@@ -111,6 +111,7 @@ import type {
 } from '../core/hangarWar/types';
 import type { SortieResultRecord } from '../core/hangarWar/sortieResult';
 import {
+  GENERATED_RING_1,
   GENERATED_RING_DEFINITIONS,
   GENERATED_RINGS_SEED,
   findGeneratedRingDefinition,
@@ -132,17 +133,24 @@ import {
   HEX_MAP_HINT,
   HEX_MAP_SECTION_RECTS,
   HEX_SIZE,
+  HEX_TILE_USABLE_HEIGHT,
+  HEX_TILE_USABLE_WIDTH,
   LAST_SORTIE_HEIGHT,
+  TILE_LABEL_MAX_LINES,
+  TILE_LABEL_MIN_FONT_PX,
   UPGRADE_DEFENCES_LABEL,
   LAST_SORTIE_LINE_BUDGET,
   axialToPixel,
   drawnHexSize,
+  estimatedMonospaceWidth,
+  fitHexTileLabel,
   hexCorners,
   sectionBodyHeight,
   sectionBodyWidth,
   sectionBudgetHeight,
   wrappedLineCount,
 } from './hangarWar/hexMap';
+import { SECTION_LINE_HEIGHT_EM } from './hangarWar/sectionPanel';
 import { MineralChoiceScene } from './MineralChoiceScene';
 import {
   MINI_BOSS_WHEEL_SCENE_KEY,
@@ -865,6 +873,156 @@ describe('HexMapScene', () => {
     },
   );
 
+  /** The rendered tile-label Text objects around a tile centre, top to bottom. */
+  function tileLabelTexts(
+    scene: Phaser.Scene,
+    center: { readonly x: number; readonly y: number },
+  ): Phaser.GameObjects.Text[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text &&
+          Math.abs(child.x - center.x) < 0.01 &&
+          Math.abs(child.y - center.y) < 40,
+      )
+      .sort((a, b) => a.y - b.y);
+  }
+
+  it(
+    'fits every ring-2 tile label inside its hex and never overlaps a line',
+    async () => {
+      // Hold all of ring 1 so the whole generated ring-2 payload is displayed.
+      const ring1 = createRingState(1, GENERATED_RING_DEFINITIONS);
+      const heldRing1 = ring1.hexes.map((hex) => ({
+        ...hex,
+        held: true,
+        defender: { hullId: 'hull-1', defenceRating: 7, bankedMinerals: 0 },
+      }));
+      const payload: HangarWarPayload = {
+        ...ringPayload(2),
+        ring: {
+          ringIndex: 2,
+          hexes: [...heldRing1, ...ringPayload(2).ring.hexes],
+        },
+      };
+      const scene = await bootMap({ payload, storage: null });
+      const model = scene.getModel();
+      const displayed = model.hexes.filter((hex) => hex.displayed);
+      expect(displayed.length).toBe(18);
+      // The longest ring-2 label (`★ SPECIAL NOW` + `↻ SUMMONER`) is displayed.
+      expect(displayed.some((hex) => hex.tileLabel.includes('★ SPECIAL NOW'))).toBe(
+        true,
+      );
+
+      for (const hex of displayed) {
+        const row = scene.getRows().find((entry) => entry.key === hex.key)!;
+        const center = axialToPixel(hex.q, hex.r);
+        const texts = tileLabelTexts(scene, center);
+        const expected = fitHexTileLabel(hex.tileLabel);
+
+        // The rendered lines are the fitted layout: same text/size/offset.
+        expect(texts).toHaveLength(expected.lines.length);
+        expect(texts.length).toBeLessThanOrEqual(TILE_LABEL_MAX_LINES);
+        expected.lines.forEach((line, index) => {
+          expect(texts[index].text).toBe(line.text);
+          expect(texts[index].style.fontSize).toBe(`${line.fontSizePx}px`);
+          expect(texts[index].y).toBeCloseTo(center.y + line.y, 6);
+        });
+        // The row's head is still the first rendered line.
+        expect(row.text).toBe(texts[0]);
+        expect(row.label).toBe(hex.tileLabel);
+
+        // Each rendered line fits the usable width at its rendered font size.
+        for (const text of texts) {
+          const fontSizePx = Number.parseInt(String(text.style.fontSize), 10);
+          expect(fontSizePx).toBeGreaterThanOrEqual(TILE_LABEL_MIN_FONT_PX);
+          expect(
+            estimatedMonospaceWidth(text.text, fontSizePx),
+            text.text,
+          ).toBeLessThanOrEqual(HEX_TILE_USABLE_WIDTH);
+        }
+
+        // Consecutive bands are disjoint with ≥ 1 px separation, and the
+        // whole block is vertically centred inside the hexagon's usable box.
+        const half = (text: Phaser.GameObjects.Text): number =>
+          (Number.parseInt(String(text.style.fontSize), 10) *
+            SECTION_LINE_HEIGHT_EM) /
+          2;
+        for (let index = 1; index < texts.length; index += 1) {
+          expect(
+            texts[index].y - half(texts[index]) -
+              (texts[index - 1].y + half(texts[index - 1])),
+          ).toBeGreaterThanOrEqual(1 - 1e-6);
+        }
+        const top = texts[0].y - half(texts[0]);
+        const bottom = texts[texts.length - 1].y + half(texts[texts.length - 1]);
+        expect((top + bottom) / 2).toBeCloseTo(center.y, 6);
+        expect(bottom - top).toBeLessThanOrEqual(HEX_TILE_USABLE_HEIGHT);
+      }
+    },
+  );
+
+  it(
+    'caps a worst-case tile label and keeps the dropped tags in the detail panel',
+    async () => {
+      // The model's worst case: head + coordinates + all four tag kinds
+      // (special mission, contract, personality and cache landmark) on one
+      // ring-1 hex.
+      const definitions = GENERATED_RING_1.map((definition) =>
+        definition.id === 'hex-r1-2'
+          ? {
+              ...definition,
+              isSpecialMission: true,
+              grants: 'hull-3',
+              contract: {
+                objective: 'Crack the ember nest and hold the hex',
+                bonusSalvage: 80,
+                bonusCores: 1,
+              },
+              personality: 'summoner' as const,
+              landmark: 'cache' as const,
+            }
+          : definition,
+      );
+      const scene = await bootMap({
+        payload: ringPayload(1),
+        definitions,
+        storage: null,
+      });
+      const hex = scene.getModel().hexes.find((entry) => entry.id === 'hex-r1-2')!;
+      const rawLines = hex.tileLabel.split('\n');
+      // Head, coordinates and four tag lines = the model's six-line worst case.
+      expect(rawLines).toHaveLength(6);
+      expect(rawLines.some((line) => line.startsWith('★ SPECIAL'))).toBe(true);
+      expect(rawLines).toContain('✦ CONTRACT');
+      expect(rawLines).toContain('↻ SUMMONER');
+      expect(rawLines).toContain('▣ CACHE');
+
+      const row = scene.getRows().find((entry) => entry.key === hex.key)!;
+      // The row seam still exposes the full label for tooltips/tests.
+      expect(row.label).toBe(hex.tileLabel);
+      const center = axialToPixel(hex.q, hex.r);
+      const texts = tileLabelTexts(scene, center);
+      expect(texts).toHaveLength(TILE_LABEL_MAX_LINES);
+      // The last kept line carries the ellipsis marker for the dropped tags.
+      expect(texts[TILE_LABEL_MAX_LINES - 1].text.endsWith('…')).toBe(true);
+      expect(texts.map((text) => text.text).join('\n')).not.toContain(
+        '↻ SUMMONER',
+      );
+      expect(texts.map((text) => text.text).join('\n')).not.toContain(
+        '▣ CACHE',
+      );
+
+      // The focused hex's detail panel still carries the full tag list.
+      expect(scene.focusRow(hex.key)).toBe(true);
+      const panel = scene.getPanelText();
+      expect(panel).toContain('SPECIAL MISSION');
+      expect(panel).toContain('CONTRACT');
+      expect(panel).toContain('PERSONALITY: summoner');
+      expect(panel).toContain('LANDMARK: CACHE');
+    },
+  );
+
   it(
     "shows a held hex's full intel when focused and never deploys from it",
     async () => {
@@ -1010,14 +1168,18 @@ describe('HexMapScene', () => {
       ]);
 
       // Each arrow runs from the attacker-origin hex's axial pixel to the
-      // attacked hex's — the tiles render at exactly `axialToPixel(q, r)`, so
-      // the arrow endpoints are compared against them (the existing layout).
+      // attacked hex's — the arrows join the axial tile centres
+      // (`axialToPixel(q, r)`). The head text is no longer the tile centre
+      // since the block is vertically centred (AH-0MY1JEXUE00392DT), so the
+      // tile centre is read from the model's own axial coordinates.
       const tilePixels = (
         hexId: string,
       ): { readonly x: number; readonly y: number } => {
         const row = scene.getRows().find((entry) => entry.key === `hex:${hexId}`);
         expect(row, `no rendered tile for ${hexId}`).toBeDefined();
-        return { x: row!.text.x, y: row!.text.y };
+        const hex = scene.getModel().hexes.find((entry) => entry.id === hexId);
+        expect(hex, `no model hex for ${hexId}`).toBeDefined();
+        return axialToPixel(hex!.q, hex!.r);
       };
       for (const arrow of arrows!) {
         expect({ x: arrow.from.x, y: arrow.from.y }).toEqual(

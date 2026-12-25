@@ -1217,13 +1217,20 @@ describe('GymHexWar', () => {
       ]),
     );
     const rows = scene.getMapRows();
+    const modelHexes = scene.getMapModel()!.hexes;
+    const tilePixels = (hexId: string): { readonly x: number; readonly y: number } => {
+      // The tile's label is a vertically centred fitted block
+      // (AH-0MY1JEXUE00392DT), so the head text is offset from the tile
+      // centre; the arrows join the model's own axial tile centres.
+      const hex = modelHexes.find((entry) => entry.id === hexId);
+      expect(hex, `no model hex for ${hexId}`).toBeDefined();
+      return axialToPixel(hex!.q, hex!.r);
+    };
     for (const arrow of arrows) {
-      const target = rows.find((row) => row.key === `hex:${arrow.hexId}`)!;
-      expect(arrow.to).toEqual({ x: target.text.x, y: target.text.y });
-      const origin = rows.find(
-        (row) => row.key === `hex:${arrow.attackerOriginId}`,
-      )!;
-      expect(arrow.from).toEqual({ x: origin.text.x, y: origin.text.y });
+      expect(rows.some((row) => row.key === `hex:${arrow.hexId}`)).toBe(true);
+      expect(arrow.to).toEqual(tilePixels(arrow.hexId));
+      expect(rows.some((row) => row.key === `hex:${arrow.attackerOriginId}`)).toBe(true);
+      expect(arrow.from).toEqual(tilePixels(arrow.attackerOriginId));
     }
 
     // The left-hand attack panel shows the report model's own row for the

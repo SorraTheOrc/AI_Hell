@@ -78,6 +78,19 @@
  * `highlight-hex` section — so nothing has to be squinted at to be read
  * (AH-0MW3VG6WJ004HRI9).
  *
+ * ## Fitted tile labels (AH-0MY1JEXUE00392DT)
+ *
+ * Every tile label is laid out by the pure {@link fitHexTileLabel} helper:
+ * at most {@link TILE_LABEL_MAX_LINES} lines (head + coordinates + two tag
+ * lines, the trailing tags replaced by an ellipsis marker), every line width
+ * fitted to the drawn hexagon's usable width (shrunk to a floor then
+ * ellipsized, estimated from the shared monospace advance constant rather than
+ * browser metrics), and the whole block vertically centred on the tile centre
+ * with a ≥ 1 px gap between disjoint line bands. The full label text stays on
+ * the row record and the focused hex's `highlight-hex` detail panel, so a
+ * capped tag is still readable there. Because the layout lives in the shared
+ * `renderHexTile`, the game and `GymHexWar` fit identically.
+ *
  * ## The ~1px hex gap (AH-0MWPO52IE008DDO2)
  *
  * Every drawn hexagon is inset by a shared constant ({@link HEX_INSET} via
@@ -156,11 +169,13 @@ import type { DefenceReportRow } from '../../core/hangarWar/defenceReport';
 import { FocusManager } from '../../utils/focusManager';
 import {
   drawSectionPanel,
+  MONOSPACE_ADVANCE_EM,
   sectionBodyWidth,
   sectionBodyX,
   sectionBodyY,
   sectionBudgetHeight,
   SECTION_BODY_SIZE,
+  SECTION_LINE_HEIGHT_EM,
   SECTION_FILL,
   SECTION_HEADING_HEIGHT,
   SECTION_HEADING_SIZE,
@@ -280,23 +295,213 @@ const UPGRADE_ACTION_COLOR = '#00ff88';
 const TILE_FOCUS_STROKE_WIDTH = 2;
 
 /**
- * On-tile font size for the first label line: the aggression badge must be
+ * On-tile font size (px) of the first label line: the aggression badge must be
  * readable at 960×540.
  */
-const TILE_FONT_SIZE = '14px';
+export const TILE_HEAD_FONT_PX = 14;
 
 /**
- * Smaller on-tile font size for the axial-coordinates line below the
- * aggression badge (producer review AH-0MWDBI33V003QQ3U, 2026-11-15):
+ * Smaller on-tile font size (px) for the axial-coordinates and tag lines below
+ * the aggression badge (producer review AH-0MWDBI33V003QQ3U, 2026-11-15):
  * coordinates are glanceable secondary information, never header text.
  */
-const COORD_FONT_SIZE = '10px';
+export const TILE_BODY_FONT_PX = 10;
 
 /**
- * Vertical offset from a tile's centre to the coordinates/tag line below the
- * aggression badge (headline half-height + body half-height + a small gap).
+ * Floor (px) a fitted tile label line shrinks to before it ellipsizes
+ * (AH-0MY1JEXUE00392DT).
  */
-const TILE_BODY_OFFSET_Y = 15;
+export const TILE_LABEL_MIN_FONT_PX = 8;
+
+/**
+ * Most lines one tile label draws: the head, the coordinates and up to two
+ * tag lines (AH-0MY1JEXUE00392DT). Extra tag lines are replaced by an ellipsis
+ * marker on the last kept line, and the full label stays in the detail panel.
+ */
+export const TILE_LABEL_MAX_LINES = 4;
+
+/** Padding (px) kept inside the drawn hexagon's width/height for its label. */
+export const TILE_LABEL_PADDING_PX = 6;
+
+/** Minimum vertical separation (px) between two consecutive label line bands. */
+export const TILE_LABEL_LINE_GAP = 1;
+
+/**
+ * Width (px) a tile label line may occupy inside the drawn pointy-top hexagon:
+ * its flat-to-flat width less the padding margin. The margin keeps the estimate
+ * conservative against per-font advance variance and the tapering hexagon
+ * faces above and below the centre line.
+ */
+export const HEX_TILE_USABLE_WIDTH =
+  Math.sqrt(3) * drawnHexSize(HEX_SIZE) - TILE_LABEL_PADDING_PX * 2;
+
+/**
+ * Height (px) the whole tile label block may occupy inside the drawn
+ * pointy-top hexagon (its point-to-point height less the padding margin).
+ */
+export const HEX_TILE_USABLE_HEIGHT =
+  2 * drawnHexSize(HEX_SIZE) - TILE_LABEL_PADDING_PX * 2;
+
+/** One fitted tile label line, positioned relative to its tile's centre. */
+export interface HexTileLabelLine {
+  /** The rendered text (possibly shrunk and/or ellipsized to fit). */
+  readonly text: string;
+  /** The line's font size in px. */
+  readonly fontSizePx: number;
+  /** Vertical offset of the line band's centre from the tile centre. */
+  readonly y: number;
+}
+
+/** The fitted layout of one tile's label. */
+export interface HexTileLabelLayout {
+  /** The rendered lines, top to bottom. */
+  readonly lines: readonly HexTileLabelLine[];
+  /** Raw label lines dropped by the line cap or the height budget. */
+  readonly droppedLineCount: number;
+}
+
+/** Optional overrides for {@link fitHexTileLabel} (tests/layout tuning). */
+export interface FitHexTileLabelOptions {
+  /** Usable width in px (defaults to {@link HEX_TILE_USABLE_WIDTH}). */
+  readonly usableWidthPx?: number;
+  /** Usable height in px (defaults to {@link HEX_TILE_USABLE_HEIGHT}). */
+  readonly usableHeightPx?: number;
+  /** Maximum rendered lines (defaults to {@link TILE_LABEL_MAX_LINES}). */
+  readonly maxLines?: number;
+  /** Font shrink floor in px (defaults to {@link TILE_LABEL_MIN_FONT_PX}). */
+  readonly minFontPx?: number;
+  /** Head line base size in px (defaults to {@link TILE_HEAD_FONT_PX}). */
+  readonly headFontPx?: number;
+  /** Body line base size in px (defaults to {@link TILE_BODY_FONT_PX}). */
+  readonly bodyFontPx?: number;
+}
+
+/**
+ * Estimated rendered width (px) of `text` at `fontSizePx` in the map's
+ * monospace face — the shared advance constant, never live canvas metrics, so
+ * fitting is deterministic under the Phaser test stub.
+ */
+export function estimatedMonospaceWidth(
+  text: string,
+  fontSizePx: number,
+): number {
+  return [...text].length * fontSizePx * MONOSPACE_ADVANCE_EM;
+}
+
+/** Truncates `text` with an ellipsis so its estimated width fits `usableWidthPx`. */
+function ellipsizeToWidth(
+  text: string,
+  fontSizePx: number,
+  usableWidthPx: number,
+): string {
+  if (estimatedMonospaceWidth(text, fontSizePx) <= usableWidthPx) return text;
+  const maxChars = Math.max(
+    1,
+    Math.floor(usableWidthPx / (fontSizePx * MONOSPACE_ADVANCE_EM)),
+  );
+  if (maxChars <= 1) return '…';
+  const cut = [...text].slice(0, maxChars - 1);
+  while (cut.length > 0 && cut[cut.length - 1] === ' ') cut.pop();
+  return `${cut.join('')}…`;
+}
+
+/** Shrinks a line toward `minFontPx`, then ellipsizes, so it fits `usableWidthPx`. */
+function fitLineToWidth(
+  text: string,
+  baseFontPx: number,
+  minFontPx: number,
+  usableWidthPx: number,
+): { text: string; fontSizePx: number } {
+  let fontSizePx = Math.max(minFontPx, baseFontPx);
+  while (
+    fontSizePx > minFontPx &&
+    estimatedMonospaceWidth(text, fontSizePx) > usableWidthPx
+  ) {
+    fontSizePx -= 1;
+  }
+  return {
+    text: ellipsizeToWidth(text, fontSizePx, usableWidthPx),
+    fontSizePx,
+  };
+}
+
+/** Height in px of one rendered label line band at `fontSizePx`. */
+function lineBandHeight(fontSizePx: number): number {
+  return fontSizePx * SECTION_LINE_HEIGHT_EM;
+}
+
+/**
+ * Fits a tile's label lines into its hexagon (AH-0MY1JEXUE00392DT).
+ *
+ * Pure and deterministic: the label is split into lines, capped at
+ * `maxLines` (head + coordinates + two tags; the trailing tag lines become an
+ * ellipsis marker on the last kept line), each line is shrunk toward the font
+ * floor and then ellipsized to fit the usable width (from the shared monospace
+ * advance constant), trailing lines are dropped while the block would exceed
+ * the usable height, and the block is **vertically centred** on the tile
+ * centre with a ≥ {@link TILE_LABEL_LINE_GAP} px gap between disjoint line
+ * bands.
+ *
+ * The tile row keeps the full label text and the `highlight-hex` detail panel
+ * keeps showing it, so a capped tag stays readable in the focused hex's panel.
+ *
+ * @param tileLabel — the model's `tileLabel` (newline-separated lines).
+ * @param options — layout overrides (defaults to the hexagon's usable box).
+ * @returns the fitted lines, their font sizes and centre-relative `y` offsets.
+ */
+export function fitHexTileLabel(
+  tileLabel: string,
+  options: FitHexTileLabelOptions = {},
+): HexTileLabelLayout {
+  const usableWidthPx = options.usableWidthPx ?? HEX_TILE_USABLE_WIDTH;
+  const usableHeightPx = options.usableHeightPx ?? HEX_TILE_USABLE_HEIGHT;
+  const maxLines = Math.max(1, options.maxLines ?? TILE_LABEL_MAX_LINES);
+  const minFontPx = options.minFontPx ?? TILE_LABEL_MIN_FONT_PX;
+  const headFontPx = Math.max(
+    minFontPx,
+    options.headFontPx ?? TILE_HEAD_FONT_PX,
+  );
+  const bodyFontPx = Math.max(
+    minFontPx,
+    options.bodyFontPx ?? TILE_BODY_FONT_PX,
+  );
+  const baseFontFor = (index: number): number =>
+    index === 0 ? headFontPx : bodyFontPx;
+
+  const rawLines = tileLabel.split('\n').filter((line) => line.length > 0);
+  const kept = rawLines.slice(0, maxLines);
+  let droppedLineCount = rawLines.length - kept.length;
+  if (kept.length === 0) return { lines: [], droppedLineCount };
+
+  const blockHeight = (fonts: readonly number[]): number =>
+    fonts.reduce((sum, fontSizePx) => sum + lineBandHeight(fontSizePx), 0) +
+    Math.max(0, fonts.length - 1) * TILE_LABEL_LINE_GAP;
+
+  while (
+    kept.length > 1 &&
+    blockHeight(kept.map((_, index) => baseFontFor(index))) > usableHeightPx
+  ) {
+    kept.pop();
+    droppedLineCount += 1;
+  }
+  if (droppedLineCount > 0) {
+    kept[kept.length - 1] = `${kept[kept.length - 1]} …`;
+  }
+
+  const sized = kept.map((text, index) =>
+    fitLineToWidth(text, baseFontFor(index), minFontPx, usableWidthPx),
+  );
+  const totalHeight = blockHeight(sized.map((line) => line.fontSizePx));
+  let top = -totalHeight / 2;
+  const lines = sized.map((line, index): HexTileLabelLine => {
+    const height = lineBandHeight(line.fontSizePx);
+    const y = top + height / 2;
+    top += height + (index < sized.length - 1 ? TILE_LABEL_LINE_GAP : 0);
+    return { text: line.text, fontSizePx: line.fontSizePx, y };
+  });
+
+  return { lines, droppedLineCount };
+}
 
 /**
  * ## Sections (AH-0MWL4QCVD007WOAM)
@@ -1183,19 +1388,20 @@ function renderControlsSection(
   );
 }
 
-/** The two rendered halves of one hex tile's label. */
+/** The rendered halves of one hex tile's fitted label. */
 interface TileLabelTexts {
   /**
    * The headline — `AGG n` + ownership marker — at the readable tile size,
-   * centred on the tile (also the row's focus/activation control).
+   * vertically centred with the rest of the block (also the row's
+   * focus/activation control).
    */
   readonly head: Phaser.GameObjects.Text;
   /**
-   * The lower lines — axial coordinates and any tags — below the headline in
-   * the smaller {@link COORD_FONT_SIZE}, or `null` when the label is a single
-   * line.
+   * The fitted body lines — coordinates and any kept tags — below the
+   * headline in the smaller {@link TILE_BODY_FONT_PX} (shrunk to fit where
+   * needed); empty for a single-line label.
    */
-  readonly body: Phaser.GameObjects.Text | null;
+  readonly bodies: readonly Phaser.GameObjects.Text[];
 }
 
 /**
@@ -1305,8 +1511,12 @@ function renderLastSortieSection(
  * Draws and labels one hex tile.
  *
  * The label is split so the aggression badge (line 1) renders at the readable
- * tile size while the axial coordinates (line 2) render smaller on their own
- * line below — the producer-reviewed layout (AH-0MWDBI33V003QQ3U, 2026-11-15).
+ * tile size while the axial coordinates (line 2) and kept variety tags render
+ * smaller below it (producer-reviewed layout AH-0MWDBI33V003QQ3U, 2026-11-15).
+ * Every line's text, font size and centre-relative offset comes from the pure
+ * {@link fitHexTileLabel} helper (AH-0MY1JEXUE00392DT), so the lines fit the
+ * drawn hexagon, never overlap and are vertically centred on the tile; a tag
+ * line dropped by the cap stays readable in the focused hex's detail panel.
  */
 function renderHexTile(
   scene: Phaser.Scene,
@@ -1332,11 +1542,12 @@ function renderHexTile(
     : intel.held
       ? HELD_TEXT_COLOR
       : UNHELD_TEXT_COLOR;
-  const lines = intel.tileLabel.split('\n');
+  const fitted = fitHexTileLabel(intel.tileLabel);
+  const [headLine, ...bodyLines] = fitted.lines;
   const head = scene.add
-    .text(x, y, lines[0], {
+    .text(x, y + headLine.y, headLine.text, {
       fontFamily: 'monospace',
-      fontSize: TILE_FONT_SIZE,
+      fontSize: `${headLine.fontSizePx}px`,
       color: textColor,
       align: 'center',
     })
@@ -1344,20 +1555,20 @@ function renderHexTile(
     .setDepth(TILE_LABEL_DEPTH);
   objects.push(head);
 
-  let body: Phaser.GameObjects.Text | null = null;
-  if (lines.length > 1) {
-    body = scene.add
-      .text(x, y + TILE_BODY_OFFSET_Y, lines.slice(1).join('\n'), {
+  const bodies = bodyLines.map((line) => {
+    const body = scene.add
+      .text(x, y + line.y, line.text, {
         fontFamily: 'monospace',
-        fontSize: COORD_FONT_SIZE,
+        fontSize: `${line.fontSizePx}px`,
         color: textColor,
         align: 'center',
       })
       .setOrigin(0.5, 0.5)
       .setDepth(TILE_LABEL_DEPTH);
     objects.push(body);
-  }
-  return { head, body };
+    return body;
+  });
+  return { head, bodies };
 }
 
 /**
@@ -1484,10 +1695,10 @@ export function renderHexMap(
         stroke: isFocused ? TILE_FOCUS_STROKE : '',
         strokeThickness: isFocused ? TILE_FOCUS_STROKE_WIDTH : 0,
       });
-      // The coordinates/tag line carries the same CVD-safe colour as the
+      // The coordinates/tag lines carry the same CVD-safe colour as the
       // badge (ownership never relies on colour alone) but no focus stroke —
       // the headline carries the focus highlight.
-      if (texts.body !== null) texts.body.setStyle({ color: colour });
+      for (const body of texts.bodies) body.setStyle({ color: colour });
     }
   };
 
@@ -1539,11 +1750,11 @@ export function renderHexMap(
     };
     text.on('pointerover', hoverOn);
     text.on('pointerout', hoverOff);
-    if (texts.body !== null) {
-      // The coordinates line is not focusable itself, but the whole label
-      // responds to the pointer like the headline does.
-      texts.body.on('pointerover', hoverOn);
-      texts.body.on('pointerout', hoverOff);
+    for (const body of texts.bodies) {
+      // The coordinates/tag lines are not focusable themselves, but the whole
+      // label responds to the pointer like the headline does.
+      body.on('pointerover', hoverOn);
+      body.on('pointerout', hoverOff);
     }
 
     // The whole tile responds to the pointer, not just the label glyphs.
@@ -1565,7 +1776,9 @@ export function renderHexMap(
     const cursor = handlers !== undefined;
     text.setInteractive({ useHandCursor: cursor });
     zone.setInteractive({ useHandCursor: cursor });
-    if (texts.body !== null) texts.body.setInteractive({ useHandCursor: cursor });
+    for (const body of texts.bodies) {
+      body.setInteractive({ useHandCursor: cursor });
+    }
 
     if (handlers) {
       // Clicking a tile selects it; an unheld tile still deploys (unchanged).
@@ -1575,7 +1788,9 @@ export function renderHexMap(
         else focusRow(intel.key);
       };
       text.on('pointerdown', selectOrDeploy);
-      if (texts.body !== null) texts.body.on('pointerdown', selectOrDeploy);
+      for (const body of texts.bodies) {
+        body.on('pointerdown', selectOrDeploy);
+      }
       zone.on('pointerdown', selectOrDeploy);
     }
 
