@@ -14,11 +14,11 @@
         "deployments": 18,
         "captured": 9,
         "captureRate": 0.5,
-        "mineralsPerDeployment": 65,
+        "mineralsPerDeployment": 65.33333333333333,
         "coresPerDeployment": 0.5,
-        "mineralsPerCapturedDeployment": 130,
+        "mineralsPerCapturedDeployment": 130.66666666666666,
         "coresPerCapturedDeployment": 1,
-        "mineralEquivalentPerDeployment": 115
+        "mineralEquivalentPerDeployment": 115.33333333333333
       },
       "unlockPace": [
         {
@@ -732,11 +732,11 @@
         "deployments": 36,
         "captured": 18,
         "captureRate": 0.5,
-        "mineralsPerDeployment": 51.27777777777778,
+        "mineralsPerDeployment": 49.388888888888886,
         "coresPerDeployment": 0.5,
-        "mineralsPerCapturedDeployment": 102.55555555555556,
+        "mineralsPerCapturedDeployment": 98.77777777777777,
         "coresPerCapturedDeployment": 1,
-        "mineralEquivalentPerDeployment": 101.27777777777777
+        "mineralEquivalentPerDeployment": 99.38888888888889
       },
       "unlockPace": [
         {
@@ -813,9 +813,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
+          "deploymentsToAfford": 5
         },
         {
           "id": "spread",
@@ -826,9 +826,9 @@
             "cores": 1
           },
           "minRing": 1,
-          "mineralBoundDeployments": 2,
+          "mineralBoundDeployments": 3,
           "coreBoundDeployments": 2,
-          "deploymentsToAfford": 2
+          "deploymentsToAfford": 3
         },
         {
           "id": "dual",
@@ -839,9 +839,9 @@
             "cores": 1
           },
           "minRing": 1,
-          "mineralBoundDeployments": 2,
+          "mineralBoundDeployments": 3,
           "coreBoundDeployments": 2,
-          "deploymentsToAfford": 2
+          "deploymentsToAfford": 3
         },
         {
           "id": "rapid",
@@ -904,9 +904,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
+          "deploymentsToAfford": 5
         },
         {
           "id": "nova",
@@ -943,7 +943,7 @@
             "cores": 3
           },
           "minRing": 2,
-          "mineralBoundDeployments": 5,
+          "mineralBoundDeployments": 6,
           "coreBoundDeployments": 6,
           "deploymentsToAfford": 6
         },
@@ -969,9 +969,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 5,
+          "mineralBoundDeployments": 6,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 5
+          "deploymentsToAfford": 6
         },
         {
           "id": "rear_guard",
@@ -1034,7 +1034,7 @@
             "cores": 2
           },
           "minRing": 1,
-          "mineralBoundDeployments": 3,
+          "mineralBoundDeployments": 4,
           "coreBoundDeployments": 4,
           "deploymentsToAfford": 4
         },
@@ -1073,9 +1073,9 @@
             "cores": 2
           },
           "minRing": 2,
-          "mineralBoundDeployments": 4,
+          "mineralBoundDeployments": 5,
           "coreBoundDeployments": 4,
-          "deploymentsToAfford": 4
+          "deploymentsToAfford": 5
         }
       ]
     },
@@ -1459,9 +1459,9 @@
       "hexId": "hex-r2-4",
       "aggression": 1,
       "level": 2,
-      "seconds": 55.15,
+      "seconds": 54.86666666666667,
       "captured": true,
-      "minerals": 73,
+      "minerals": 82,
       "hits": 0
     }
   ]

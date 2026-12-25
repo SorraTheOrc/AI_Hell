@@ -373,6 +373,17 @@ import {
 import { AsteroidsModel } from '../../utils/movementModel';
 import { wrapAxis, wrappedAxisDelta } from '../../utils/wrapGeometry';
 import { scaleShipConfigForHull } from '../../core/hangarWar/hullSpeed';
+import {
+  buildAuthoredVerdictLookup,
+  createMatchupLedger,
+  creditResistedHit,
+  forgetTarget,
+  resolveHexMatchup,
+} from '../../core/hangarWar/hexMatchup';
+import type {
+  MatchupLedger,
+  WeaponVerdictLookup,
+} from '../../core/hangarWar/hexMatchup';
 import type {
   AsteroidsConfig,
   AsteroidsInput,
@@ -716,6 +727,16 @@ interface PlayerBullet extends Bullet {
    * weapon's `damage` multiplier (1 at the base level).
    */
   damage: number;
+  /**
+   * The weapon id the shot carries, so a fought hex's matchup charge resolves
+   * its verdict through the shipped pure rule (AH-0MXHFY230007CTR8).
+   */
+  weaponId: string;
+  /**
+   * A fused (evolved) shot's base ids, when the shot is an evolved weapon's;
+   * absent for a non-evolved shot (the single-id matchup path).
+   */
+  baseIds?: readonly string[];
   /**
    * Opt-in aim-shot tracking (AH-0MWR04UJ5008H5WQ); absent unless
    * {@link ArenaConfig.measureAimShots} is on, so the default path allocates
@@ -1889,6 +1910,23 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     scaleShipConfigForHull(balance.ship, hullSpeedMultiplier),
   );
 
+  // Hex matchup charge (AH-0MXHFY230007CTR8): a fought hex's authored
+  // strengths/weaknesses become the verdict lookup through the shipped pure
+  // adapter (never a second copy of the rule), and every charged enemy shot
+  // spends the per-target, per-weapon resisted ledger. Absent (the
+  // arcade/attract equivalent) → `null`: every shot resolves neutral through
+  // the unchanged code path and the run's numbers stay byte-identical.
+  const matchupLookup: WeaponVerdictLookup | null = config.hexMatchup
+    ? buildAuthoredVerdictLookup(
+        config.hexMatchup.strengths,
+        config.hexMatchup.weaknesses,
+      )
+    : null;
+  const matchupLedger: MatchupLedger | null = matchupLookup
+    ? createMatchupLedger()
+    : null;
+  const matchupCounts = { effective: 0, resisted: 0, neutral: 0 };
+
   // Per-level campaign mode (AH-0MVLJFB1I0099X4Z): an explicit `level` swaps
   // the single-level spawn reservoir for the **real campaign waves** of that
   // level and the **real per-kill drop rule** (the shared levelScaling
@@ -2356,6 +2394,12 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
    * lethal blow (AH-0MW5DVAME0062GQO).
    */
   const destroyHostile = (hostile: Hostile, tick: number): void => {
+    // A dead target's resisted-credit rows are dropped, so a long fight never
+    // accumulates dead targets and a recycled hull starts a fresh pair
+    // (mirrors the game's `forgetMatchupTarget`).
+    if (matchupLedger !== null) {
+      forgetTarget(matchupLedger, String(hostile.id));
+    }
     hostile.alive = false;
     pushEvent(
       tick,
@@ -2464,6 +2508,71 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
   };
 
   /**
+   * The hex matchup hit-charge seam (AH-0MXHFY230007CTR8): resolves one
+   * connected shot's verdict against the fought hex through the shipped pure
+   * rule and charges it per offered hit point, exactly like the game's single
+   * shared `resolveHitCharge` seam.
+   *
+   * - `effective` doubles the offered hit points;
+   * - `resisted` pays one hit point per **two** connected shots through the
+   *   per-target, per-weapon ledger (deterministic, RNG-free);
+   * - `neutral` leaves the offered points unchanged.
+   *
+   * Every **enemy** is charged — one-hit chaff, elites, mini-bosses and
+   * force-fielded enemies alike (AH-0MXB0M3JA008X1X2); asteroids and
+   * lane-traffic hazards are inert world hazards the game never charges, so
+   * they resolve neutral and never touch the ledger.
+   */
+  const resolveArenaHitCharge = (
+    weaponId: string | null | undefined,
+    points: number,
+    hostile: Hostile,
+    baseIds?: readonly string[] | null,
+  ): number => {
+    const base = Math.max(0, Math.floor(points));
+    if (matchupLookup === null || matchupLedger === null) return base;
+    if (base === 0) return 0;
+    if (hostile.isAsteroid || isNonBlockingHazard(hostile.archetype)) {
+      return base;
+    }
+    const verdict = resolveHexMatchup(weaponId, matchupLookup, baseIds);
+    matchupCounts[verdict] += 1;
+    if (verdict === 'effective') return base * 2;
+    if (verdict === 'resisted') {
+      const targetId = String(hostile.id);
+      let charged = 0;
+      for (let i = 0; i < base; i += 1) {
+        charged += creditResistedHit(matchupLedger, targetId, weaponId ?? '');
+      }
+      return charged;
+    }
+    return base;
+  };
+
+  /**
+   * Spends one shot's charged hit points on a hostile **barrier first, hull
+   * second**, one hit point per step (mirroring `BaseEnemy.takeDamage`), and
+   * runs the single kill seam when the hull reaches zero. A charge of `0`
+   * (a resisted shot's unpaired half) leaves the barrier and hull untouched.
+   */
+  const applyHostileHitPoints = (
+    hostile: Hostile,
+    points: number,
+    tick: number,
+  ): void => {
+    let remaining = points;
+    while (remaining > 0 && hostile.alive && hostile.health > 0) {
+      if (hostile.fieldHits > 0) {
+        hostile.fieldHits -= 1;
+      } else {
+        hostile.health -= 1;
+      }
+      remaining -= 1;
+    }
+    if (hostile.alive && hostile.health <= 0) destroyHostile(hostile, tick);
+  };
+
+  /**
    * Resolves one AOE blast at fire time through the shared `utils/aoe`
    * geometry (AH-0MW5DVAME0062GQO). Mirrors the game's
    * `CombatScene.applyAoEDescriptor`: every live hostile inside the radius
@@ -2477,6 +2586,8 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     originY: number,
     damage: number,
     tick: number,
+    weaponId: string,
+    baseIds?: readonly string[],
   ): void => {
     if (aoe.damagesEnemies) {
       // Pure shared target selection (`utils/aoe`) keeps the arena and the
@@ -2484,14 +2595,27 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
       const targets = selectAoETargets(originX, originY, aoe.radius, world.hostiles);
       for (const hostile of targets) {
         if (!hostile.alive || campaignFinished) continue;
-        if (hostile.fieldHits > 0) {
-          // Barrier first (epic AH-0MVJ8W4GE007OMNT AC2).
-          hostile.fieldHits -= 1;
+        if (matchupLookup === null) {
+          if (hostile.fieldHits > 0) {
+            // Barrier first (epic AH-0MVJ8W4GE007OMNT AC2).
+            hostile.fieldHits -= 1;
+            continue;
+          }
+          hostile.health -= damage;
+          if (hostile.health > 0) continue;
+          destroyHostile(hostile, tick);
           continue;
         }
-        hostile.health -= damage;
-        if (hostile.health > 0) continue;
-        destroyHostile(hostile, tick);
+        // Fought hex: the AOE's offered points (`Math.max(1, floor(damage))`,
+        // the game's `damageEnemyViaAoe` seam) pass through the shared matchup
+        // charge and are spent barrier-first, one hit point at a time.
+        const charged = resolveArenaHitCharge(
+          weaponId,
+          Math.max(1, Math.floor(damage)),
+          hostile,
+          baseIds,
+        );
+        applyHostileHitPoints(hostile, charged, tick);
       }
     }
     if (aoe.clearsEnemyBullets) {
@@ -2628,7 +2752,11 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
    * weapon spawns its resolved pattern through the shared
    * `createBulletsFromHeading` seam.
    */
-  const fireWeapon = (weapon: ArenaWeaponLoadout, tick: number): void => {
+  const fireWeapon = (
+    weapon: ArenaWeaponLoadout,
+    tick: number,
+    baseIds?: readonly string[],
+  ): void => {
     const aoe = weapon.definition.aoe;
     if (aoe) {
       if (aoe.trigger === 'onRandom') {
@@ -2646,7 +2774,15 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
             range,
             simRng,
           );
-          applyAoeBlast(aoe, point.x, point.y, weapon.stats.damage, tick);
+          applyAoeBlast(
+            aoe,
+            point.x,
+            point.y,
+            weapon.stats.damage,
+            tick,
+            weapon.id,
+            baseIds,
+          );
         }
         return;
       }
@@ -2659,6 +2795,8 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
         world.player.y,
         weapon.stats.damage,
         tick,
+        weapon.id,
+        baseIds,
       );
       return;
     }
@@ -2680,6 +2818,8 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
         radius:
           PLAYER_BULLET_RADIUS * (weapon.definition.levelBulletSize ?? 1),
         damage: weapon.stats.damage,
+        weaponId: weapon.id,
+        ...(baseIds ? { baseIds } : {}),
       };
       if (measureAimShots) {
         // "Firing at nothing" (AH-0MWPOET5A002IPTP): a projectile spawned with
@@ -3051,6 +3191,7 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
             stats: evolution.stats,
           },
           tick,
+          evolution.baseIds,
         );
       }
     }
@@ -3121,16 +3262,31 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
         if (distance(bullet, hostile) > hostile.radius + bullet.radius) continue;
         bullet.x = Number.NaN; // retired below (one bullet never passes through)
         if (measureAimShots) resolveShot(bullet, hostile, tick);
-        if (hostile.fieldHits > 0) {
-          // Barrier first (epic AH-0MVJ8W4GE007OMNT AC2): the force field
-          // absorbs the hit, the hull is untouched, and the bullet is still
-          // consumed — one hit per bullet, mirroring the entity seam.
-          hostile.fieldHits -= 1;
+        if (matchupLookup === null) {
+          if (hostile.fieldHits > 0) {
+            // Barrier first (epic AH-0MVJ8W4GE007OMNT AC2): the force field
+            // absorbs the hit, the hull is untouched, and the bullet is still
+            // consumed — one hit per bullet, mirroring the entity seam.
+            hostile.fieldHits -= 1;
+            break;
+          }
+          hostile.health -= bullet.damage;
+          if (hostile.health > 0) break; // wounded, but alive
+          destroyHostile(hostile, tick);
           break;
         }
-        hostile.health -= bullet.damage;
-        if (hostile.health > 0) break; // wounded, but alive
-        destroyHostile(hostile, tick);
+        // Fought hex (AH-0MXHFY230007CTR8): the shot's charged hit points
+        // (effective ×2, resisted one per two connected shots, neutral the
+        // offered points) are spent barrier-first, one hit point at a time.
+        // A resisted shot's unpaired half charges nothing and leaves both the
+        // barrier and the hull untouched, exactly like the game's seam.
+        const charged = resolveArenaHitCharge(
+          bullet.weaponId,
+          bullet.damage,
+          hostile,
+          bullet.baseIds,
+        );
+        applyHostileHitPoints(hostile, charged, tick);
         break;
       }
     }
@@ -3309,5 +3465,6 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     ...(measureControlInputs ? { controlInputs } : {}),
     ...(measureActivity ? { activitySamples } : {}),
     ...(measureEngagement ? { engagementSamples } : {}),
+    ...(matchupLookup !== null ? { matchups: { ...matchupCounts } } : {}),
   };
 }

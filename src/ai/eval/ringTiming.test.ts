@@ -633,12 +633,15 @@ describe('ring timing: budget verdicts', () => {
  * an accidental recalibration.
  *
  * Re-rated against the derived windows, the regenerated one-level sortie sits
- * ring 1 grind 33.1 min against 30–90 (`in-window`) and ring 2 grind
- * 60.2 min against 60–180 (`in-window`): a window change is a producer
+ * ring 1 grind 38.8 min against 30–90 (`in-window`) and ring 2 grind
+ * 55.8 min against 60–180 (`within-tolerance`): a window change is a producer
  * ruling, not a re-word of the measurement, so the per-hex pin stays authored
  * and each ruling is re-ruled by its linked rebalancing item
- * (AH-0MWFDQ9EY004NO4X ring 1, AH-0MWFDQCFV007BZE5 ring 2). The figures were
- * re-measured from 30.2/58.1 min when the review follow-up retuned the bot's
+ * (AH-0MWFDQ9EY004NO4X ring 1, AH-0MWFDQCFV007BZE5 ring 2). The hex
+ * strength/weakness charge became modelled by the arena
+ * (AH-0MXHFY230007CTR8), moving the pair from 33.1/60.2 to 38.8/55.8 min.
+ * Before that the figures were re-measured from 30.2/58.1 min when the
+ * review follow-up retuned the bot's
  * mineral eagerness (AH-0MXLSW8A6009B3KE), after 30.2/58.1 min when the
  * on-route diversion bonus first changed the competent bot's pickup routing
  * (AH-0MXLSW8A6009B3KE), after 26.8/57.9 min
@@ -788,10 +791,10 @@ describe('ring timing: real arena evidence', () => {
     expect(first.summary.deploymentMinutes.mean).toBeGreaterThan(0);
   }, REAL_ARENA_TIMEOUT_MS);
 
-  it('the one-level MVP grind measures ~33.1 min and sits in-window of the derived 30–90 window (AH-0MWFDQ9EY004NO4X)', () => {
+  it('the one-level MVP grind measures ~38.8 min and sits in-window of the derived 30–90 window (AH-0MWFDQ9EY004NO4X)', () => {
     // One hex, one level, five-wave sortie: the levels 1–3 opening is a
     // no-fire sortie (the per-level arena honours the wave `shootEnabled`
-    // gate), so the weaker hexes are captured and the ring measures 33.1 min —
+    // gate), so the weaker hexes are captured and the ring measures 38.8 min —
     // above the derived 30–90-minute window floor (6 × 5–15 per hex), so the
     // verdict is `in-window`. The verdict is pinned against the committed
     // artifact and tracked as the rebalancing item AH-0MWFDQ9EY004NO4X;
@@ -799,7 +802,9 @@ describe('ring timing: real arena evidence', () => {
     // kill-drop mineral economy (AH-0MWT5CRJ600382MS). It was re-measured to
     // ~33.1 min by the review follow-up that retuned the bot's mineral
     // eagerness (AH-0MXLSW8A6009B3KE), after ~30.2 min when the on-route
-    // diversion bonus first changed the pickup routing.
+    // diversion bonus first changed the pickup routing, and to 38.8 min when
+    // the arena began modelling the hex strength/weakness charge
+    // (AH-0MXHFY230007CTR8).
     const report = simulateRingTiming({
       ringIndex: 1,
       strategy: 'grind',
@@ -813,9 +818,9 @@ describe('ring timing: real arena evidence', () => {
     expect(report.budget.verdict).toBe('in-window');
     expect(report.budget.verdict).toBe(committed.budget.verdict);
     expect(report.budget.withinWindow).toBe(true);
-    // The real arena still measures the regenerated artifact's numbers: 33.1 min
+    // The real arena still measures the regenerated artifact's numbers: 38.8 min
     // mean on seeds 1–3, inside the derived 30–90-minute window.
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(33.1099, 4);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(38.8129, 4);
     expect(report.summary.totalMinutes.mean).toBeCloseTo(
       committed.summary.totalMinutes.mean,
       6,
@@ -828,11 +833,13 @@ describe('ring timing: real arena evidence', () => {
     );
   }, REAL_ARENA_TIMEOUT_MS);
 
-  it('the 12-hex one-level ring 2 grind measures ~60.2 min and sits in-window of its derived 60–180 window (AH-0MWFDQCFV007BZE5)', () => {
-    // The same one-level model, twelve hexes: measured ≈ 60.2 min mean (seeds
+  it('the 12-hex one-level ring 2 grind measures ~55.8 min, within tolerance of its derived 60–180 window (AH-0MWFDQCFV007BZE5)', () => {
+    // The same one-level model, twelve hexes: measured ≈ 55.8 min mean (seeds
     // 1–3), the six level-3 hexes captured and the firing tail lost. Against
     // the derived 60–180-minute window (12 × 5–15 per hex) the total sits
-    // **inside** the window by a hair, so the verdict is `in-window` (it was
+    // **below** the floor by 4.2 min — inside the 10 % (12-minute) tolerance —
+    // so the verdict is `within-tolerance` (it was `in-window` at 60.2 min
+    // before the hex matchup charge was modelled, AH-0MXHFY230007CTR8; earlier
     // `in-window` at 60.3 min before the opportunistic-collection change moved
     // the competent bot's default decisions, AH-0MWXMI93200916Z7; re-measured
     // after the F6 category guarantee, AH-0MXF0K6XG008WR7Z, and again when the
@@ -846,17 +853,20 @@ describe('ring timing: real arena evidence', () => {
     });
     const committed = committedGrindReport(2);
     expect(report.runs[0].deployments).toHaveLength(12);
-    expect(report.budget.verdict).toBe('in-window');
+    expect(report.budget.verdict).toBe('within-tolerance');
     expect(report.budget.verdict).toBe(committed.budget.verdict);
     expect(report.budget.withinTolerance).toBe(true);
-    expect(report.budget.withinWindow).toBe(true);
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(60.2062, 4);
+    expect(report.budget.withinWindow).toBe(false);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(55.8273, 4);
     expect(report.summary.totalMinutes.mean).toBeCloseTo(
       committed.summary.totalMinutes.mean,
       6,
     );
-    expect(report.budget.measuredMinutes).toBeGreaterThan(
+    expect(report.budget.measuredMinutes).toBeLessThan(
       RING_TIMING_TARGETS[2].minMinutes,
+    );
+    expect(report.budget.measuredMinutes).toBeGreaterThan(
+      RING_TIMING_TARGETS[2].minMinutes - report.budget.toleranceMinutes,
     );
     expect(report.budget.measuredMinutes).toBeLessThan(
       RING_TIMING_TARGETS[2].maxMinutes,
@@ -1138,7 +1148,7 @@ describe('ring timing: committed baseline evidence', () => {
    * moving the verdicts, and each ruling is tracked as its own rebalancing
    * item.
    */
-  it('ring 1 grind: 33.1 min (23.8–46.9) sits in-window of the derived 30–90 min window', () => {
+  it('ring 1 grind: 38.8 min (34.1–47.6) sits in-window of the derived 30–90 min window', () => {
     // Ruled by AH-0MWFDQ9EY004NO4X: the producer refused a window re-word,
     // refused the allowance changes, and asked for the ring's aggression to
     // ramp with in-ring captures plus the wave `shootEnabled` gate to be
@@ -1150,21 +1160,22 @@ describe('ring timing: committed baseline evidence', () => {
     // diversion bonus first changed the pickup routing, after 26.8 min when
     // the F6 one-per-category hold-full guarantee re-rolled the choice offers
     // (AH-0MXF0K6XG008WR7Z) and the opportunistic-collection change moved the
-    // bot's default decisions (AH-0MWXMI93200916Z7).
+    // bot's default decisions (AH-0MWXMI93200916Z7); and to 38.8 min when the
+    // arena began modelling the hex matchup charge (AH-0MXHFY230007CTR8).
     const report = committedGrindReport(1);
     expect(report.budget.verdict).toBe('in-window');
     expect(report.budget.withinWindow).toBe(true);
     expect(report.budget.withinTolerance).toBe(true);
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(33.1099, 4);
-    expect(report.summary.totalMinutes.min).toBeCloseTo(23.7836, 4);
-    expect(report.summary.totalMinutes.max).toBeCloseTo(46.9406, 4);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(38.8129, 4);
+    expect(report.summary.totalMinutes.min).toBeCloseTo(34.1458, 4);
+    expect(report.summary.totalMinutes.max).toBeCloseTo(47.6428, 4);
     // The derived window (6 × 5–15) and its tolerance are computed, not pinned.
     expect(report.budget.target).toEqual(RING_TIMING_TARGETS[1]);
     expect(report.budget.toleranceMinutes).toBeCloseTo(6, 6);
-    // Δ to the window floor: 33.1099 − 30 = +3.1099 min — inside the window.
+    // Δ to the window floor: 38.8129 − 30 = +8.8129 min — inside the window.
     expect(
       report.summary.totalMinutes.mean - RING_TIMING_TARGETS[1].minMinutes,
-    ).toBeCloseTo(3.1099, 4);
+    ).toBeCloseTo(8.8129, 4);
     // Re-judged through the shipped budget rule, the artifact's measurement is
     // `in-window`: the verdict is not merely a stored string.
     expect(
@@ -1173,8 +1184,8 @@ describe('ring timing: committed baseline evidence', () => {
     ).toBe('in-window');
     // The split produces the total: measured replay, 2-minute visits, and a
     // retry bill smaller than the deployed time on every seed. Seed 1 captures
-    // 2 of the 6 hexes and seeds 2–3 capture 3, so the split is asserted per
-    // run rather than as one fixed capture count.
+    // 3 of the 6 hexes, seed 2 captures 3 and seed 3 captures 1, so the split
+    // is asserted per run rather than as one fixed capture count.
     for (const run of report.runs) {
       expect(
         run.deploymentMinutes +
@@ -1191,7 +1202,7 @@ describe('ring timing: committed baseline evidence', () => {
     }
   });
 
-  it('ring 2 grind: 60.2 min (51.8–74.5) sits in-window of the derived 60–180 min window', () => {
+  it('ring 2 grind: 55.8 min (52.9–57.6) sits within-tolerance of the derived 60–180 min window', () => {
     // Tracked for its own producer ruling by AH-0MWFDQCFV007BZE5. The
     // game-faithful kill-drop mineral economy (AH-0MWT5CRJ600382MS) and
     // hostile absorption (AH-0MWT5CSF8003CFQF) lifted the ring into its window
@@ -1200,25 +1211,28 @@ describe('ring timing: committed baseline evidence', () => {
     // the F6 category guarantee (AH-0MXF0K6XG008WR7Z) re-measured it to
     // 57.9 min, the on-route diversion bonus re-measured it to 58.1 min and
     // its review follow-up (AH-0MXLSW8A6009B3KE) to 60.2 min — back inside
-    // the 60–180 window by 0.2 min.
+    // the 60–180 window by 0.2 min — and it now measures 55.8 min once the
+    // arena models the hex matchup charge (AH-0MXHFY230007CTR8): 4.2 min
+    // below the floor, inside the 10 % (12-minute) tolerance.
     const report = committedGrindReport(2);
-    expect(report.budget.verdict).toBe('in-window');
-    expect(report.budget.withinWindow).toBe(true);
+    expect(report.budget.verdict).toBe('within-tolerance');
+    expect(report.budget.withinWindow).toBe(false);
     expect(report.budget.withinTolerance).toBe(true);
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(60.2062, 4);
-    expect(report.summary.totalMinutes.min).toBeCloseTo(51.815, 4);
-    expect(report.summary.totalMinutes.max).toBeCloseTo(74.5014, 4);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(55.8273, 4);
+    expect(report.summary.totalMinutes.min).toBeCloseTo(52.9133, 4);
+    expect(report.summary.totalMinutes.max).toBeCloseTo(57.6289, 4);
     expect(report.budget.target).toEqual(RING_TIMING_TARGETS[2]);
     expect(report.budget.toleranceMinutes).toBeCloseTo(12, 6);
-    // Δ to the window floor: 60.2062 − 60 = +0.2062 min — inside the window,
-    // computed from the producer's per-hex budget rather than authored.
+    // Δ to the window floor: 55.8273 − 60 = −4.1727 min — below the floor but
+    // inside the tolerance, computed from the producer's per-hex budget rather
+    // than authored.
     expect(
       report.summary.totalMinutes.mean - RING_TIMING_TARGETS[2].minMinutes,
-    ).toBeCloseTo(0.2062, 4);
+    ).toBeCloseTo(-4.1727, 4);
     expect(
       evaluateRingTimingBudget(2, 'grind', report.summary.totalMinutes.mean)
         .verdict,
-    ).toBe('in-window');
+    ).toBe('within-tolerance');
     for (const run of report.runs) {
       expect(
         run.deploymentMinutes +
@@ -1244,7 +1258,7 @@ describe('ring timing: committed baseline evidence', () => {
     // opportunistic-collection change moved the competent bot's default
     // decisions (AH-0MWXMI93200916Z7).
     expect(committedReport(1, 'grind').summary.deploymentMinutes.mean).toBeCloseTo(
-      14.9709,
+      17.5400,
       4,
     );
     expect(committedReport(1, 'rush').summary.deploymentMinutes.mean).toBeCloseTo(
@@ -1252,22 +1266,22 @@ describe('ring timing: committed baseline evidence', () => {
       4,
     );
     expect(committedReport(2, 'grind').summary.deploymentMinutes.mean).toBeCloseTo(
-      26.1475,
+      24.7060,
       4,
     );
     expect(committedReport(2, 'rush').summary.deploymentMinutes.mean).toBeCloseTo(
-      1.2870,
+      0.7427,
       4,
     );
     // Ring 2 grind's split, stated term by term, sums to the measured total:
-    // 26.1475 measured deployments + 24 modelled between-sortie visits +
-    // 10.0587 modelled retries + 0.0 re-capture = 60.2062 min. The retry term
+    // 24.7060 measured deployments + 24 modelled between-sortie visits +
+    // 7.1213 modelled retries + 0.0 re-capture = 55.8273 min. The retry term
     // is the lost half of the ring (seven losses), not the whole set.
     const ring2 = committedReport(2, 'grind');
     const retryMean =
       ring2.runs.reduce((sum, run) => sum + run.retryMinutes, 0) /
       ring2.runs.length;
-    expect(retryMean).toBeCloseTo(10.0587, 4);
+    expect(retryMean).toBeCloseTo(7.1213, 4);
     expect(
       ring2.summary.deploymentMinutes.mean + retryMean + 24,
     ).toBeCloseTo(ring2.summary.totalMinutes.mean, 3);
@@ -1455,10 +1469,12 @@ describe('one-level income baseline evidence (AH-0MWCOWTOR00994NA)', () => {
     // F6 one-per-category hold-full guarantee, AH-0MXF0K6XG008WR7Z, following
     // the area weapon Depth Charge joining the drop pool, F4 AH-0MXF0K194003R5CD).
     // The before-figures are 5.83 / 3.06 per deployment.
-    expect(r1g.mineralsPerDeployment).toBeCloseTo(65, 4);
-    expect(r2g.mineralsPerDeployment).toBeCloseTo(51.2778, 4);
-    expect(r1g.mineralsPerCapturedDeployment).toBeCloseTo(130, 4);
-    expect(r2g.mineralsPerCapturedDeployment).toBeCloseTo(102.5556, 4);
+    // Re-measured when the arena began modelling the hex strength/weakness
+    // charge (AH-0MXHFY230007CTR8).
+    expect(r1g.mineralsPerDeployment).toBeCloseTo(65.3333, 4);
+    expect(r2g.mineralsPerDeployment).toBeCloseTo(49.3889, 4);
+    expect(r1g.mineralsPerCapturedDeployment).toBeCloseTo(130.6667, 4);
+    expect(r2g.mineralsPerCapturedDeployment).toBeCloseTo(98.7778, 4);
     // The rush line (one weapon hex per ring) banks nothing: its sorties are
     // the ring's hardest and the bot loses them — recorded, not assumed.
     expect(line(1, 'rush').income.captured).toBe(0);

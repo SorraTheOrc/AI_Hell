@@ -1826,15 +1826,42 @@ balance report.
   (55.14–62.26, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
   reproducing byte-identically before and after (the figures were later
   re-measured to 33.11/60.21 min by the on-route diversion bonus and its
-  review follow-up, AH-0MXLSW8A6009B3KE). **Fidelity note:** the
-  headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
-  to a hostile's `health` (barrier first) and models **no** hex matchup
-  multiplier (`src/ai/eval/arena.ts`), so the harness cannot isolate this
-  rule's contribution; the identical figures are its unchanged fidelity
-  boundary, not evidence of no effect. The behaviour is therefore pinned by
-  the seam tests (`src/scenes/core/hexMatchupDamageSources.test.ts`,
-  `src/scenes/gym/gymMatchupParity.test.ts`) and extending the arena to model
-  the matchup is filed as a follow-up item.
+  review follow-up, AH-0MXLSW8A6009B3KE). **Fidelity note (closed by
+  AH-0MXHFY230007CTR8):** at that point the headless arena applied a bullet's
+  `damage` (and an AOE's `damage`) directly to a hostile's `health` (barrier
+  first) and modelled **no** hex matchup multiplier (`src/ai/eval/arena.ts`),
+  so those identical figures were the harness's fidelity boundary, not
+  evidence of no effect — the behaviour was pinned by the seam tests
+  (`src/scenes/core/hexMatchupDamageSources.test.ts`,
+  `src/scenes/gym/gymMatchupParity.test.ts`).
+
+  **The arena now models the matchup charge (AH-0MXHFY230007CTR8).**
+  `npm run ring-timing` resolves every connected **enemy** shot against the
+  fought hex's authored `strengths`/`weaknesses` through the shipped pure pair
+  (`buildAuthoredVerdictLookup` / `resolveHexMatchup` in
+  `src/core/hangarWar/hexMatchup`), charging the offered hit points and
+  spending them barrier-first, one hit point at a time: `effective` doubles
+  the offered points, `resisted` pays one per **two** connected shots through
+  the same per-target, per-weapon ledger the game uses, and neutral is
+  unchanged. Asteroids and lane-traffic hazards are inert and never charged; a
+  run with no fought hex resolves neutral and its records are byte-identical.
+  Re-measured through `npm run ring-timing` (seeds 1–3, the committed evidence
+  set) with the charge modelled:
+
+  | line | before (matchup unmodelled) | after (matchup modelled) | window | verdict |
+  |---|---|---|---|---|
+  | ring 1 grind | 33.11 min | **38.81 min** (34.15–47.64) | 30–90 | in-window |
+  | ring 2 grind | 60.21 min | **55.83 min** (52.91–57.63) | 60–180 | within-tolerance (4.17 min below the floor, inside the ±12 tolerance) |
+  | ring 1 rush | 11.84 min | 11.84 min (10.99–12.66) | 30–90 | not applicable (rush line) |
+  | ring 2 rush | 35.31 min | 29.13 min (27.07–33.11) | 60–180 | not applicable (rush line) |
+
+  The charge moved ring 1 grind up 5.70 min (further inside its window) and
+  ring 2 grind down 4.38 min, out of the window's lower bound but inside its
+  10 % tolerance; it left neither window as `missed`, so no rebalance item was
+  opened. The text report prints the verdict counts it charged and the
+  authored matchup names it read for the played hexes; the per-deployment
+  counts ride in `docs/dev/ring-timing-baseline.json`. The one-level income
+  measurement re-measured alongside it (`docs/dev/one-level-income-baseline.json`).
 
   **Price ladder — re-baselined in place (AH-0MWWMIMI6000JZN7).** Promoting the
   eleven derived weapon rows to purchasable (AH-0MWWMIKCA0068VOT) moves the

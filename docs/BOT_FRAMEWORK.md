@@ -567,8 +567,10 @@ retune makes the isolated comparison strictly positive without a waiver.
 
 On the single-level ring sorties the retuned bot re-measures ring 1 grind
 **33.1 min** (in-window of its 30–90 window) and ring 2 grind **60.2 min**
-(in-window of its 60–180 window), and the ring-timing and one-level-income
-artifacts and quoted figures were re-recorded
+(in-window of its 60–180 window) at that time; once the arena began modelling
+the hex strength/weakness charge (AH-0MXHFY230007CTR8) the same lines read
+38.8 min (in-window) and 55.8 min (within-tolerance), and the ring-timing and
+one-level-income artifacts and quoted figures were re-recorded
 (`docs/dev/ring-timing-baseline.json`,
 `docs/dev/one-level-income-baseline.json`, `docs/EVALUATION.md`,
 `docs/BALANCING.md`, the GDD §8.2 and `docs/OUTER_LOOP_CANDIDATES.md`).

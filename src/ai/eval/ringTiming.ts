@@ -235,6 +235,8 @@ import type { PolicyFactory } from './engine';
 import {
   DEFAULT_BATCH_TICKS,
   type ArenaBalanceConfig,
+  type ArenaHexMatchupConfig,
+  type ArenaMatchupSummary,
   type TelemetryRecord,
 } from './types';
 
@@ -434,6 +436,13 @@ export interface RingDeploymentRequest {
   readonly balance: ArenaBalanceConfig;
   /** The loadout the deployment launches with. */
   readonly loadout: RingDeploymentLoadout;
+  /**
+   * The fought hex's authored `strengths`/`weaknesses` (AH-0MXHFY230007CTR8),
+   * forwarded to the arena so the deployment charges every enemy's shots with
+   * the shipped hex matchup rule. Omitted → the arena resolves neutral (a
+   * deployment played with no fought hex).
+   */
+  readonly hexMatchup?: ArenaHexMatchupConfig;
 }
 
 /** What one deployment's arena run reported. */
@@ -454,6 +463,12 @@ export interface RingDeploymentResult {
   readonly minerals: number;
   /** Times the player was hit (the run's loss pressure). */
   readonly hits: number;
+  /**
+   * The matchup verdict counts the arena charged for the fought hex
+   * (AH-0MXHFY230007CTR8). Present only when the runner forwarded a fought
+   * hex; omitted otherwise so a fake runner's result keeps the old shape.
+   */
+  readonly matchups?: ArenaMatchupSummary;
 }
 
 /** Plays one deployment. Injectable so the model is testable without the arena. */
@@ -544,6 +559,12 @@ export interface RingTimingDeployment {
   readonly minutes: number;
   /** The loadout this deployment launched with. */
   readonly loadout: RingDeploymentLoadout;
+  /**
+   * The hex matchup verdict counts the arena charged for this deployment
+   * (AH-0MXHFY230007CTR8). Present when the runner reported them; absent for
+   * a runner that models no fought hex.
+   */
+  readonly matchups?: ArenaMatchupSummary;
 }
 
 /** One seed's measurement of a ring for one strategy. */
@@ -1069,6 +1090,16 @@ export function createArenaDeploymentRunner(options?: {
           ownedLevel: weapon.ownedLevel,
         })),
       },
+      // The fought hex's authored strengths/weaknesses (AH-0MXHFY230007CTR8):
+      // the arena charges every connected enemy shot with the shipped rule.
+      ...(request.hexMatchup
+        ? {
+            hexMatchup: {
+              strengths: [...request.hexMatchup.strengths],
+              weaknesses: [...request.hexMatchup.weaknesses],
+            },
+          }
+        : {}),
       build: { appVersion: 'ring-timing', commit: 'ring-timing' },
     });
     return {
@@ -1079,6 +1110,7 @@ export function createArenaDeploymentRunner(options?: {
       captured: levelClearedTick(result.records) !== null,
       minerals: mineralsCollected(result.records),
       hits: playerHits(result.records),
+      ...(result.matchups ? { matchups: result.matchups } : {}),
     };
   };
 }
@@ -1155,6 +1187,15 @@ export function createOneLevelArenaDeploymentRunner(options?: {
           ownedLevel: weapon.ownedLevel,
         })),
       },
+      // The fought hex's authored strengths/weaknesses (AH-0MXHFY230007CTR8).
+      ...(request.hexMatchup
+        ? {
+            hexMatchup: {
+              strengths: [...request.hexMatchup.strengths],
+              weaknesses: [...request.hexMatchup.weaknesses],
+            },
+          }
+        : {}),
       build: { appVersion: 'ring-timing', commit: 'ring-timing' },
     });
     return {
@@ -1165,6 +1206,7 @@ export function createOneLevelArenaDeploymentRunner(options?: {
       captured: result.won,
       minerals: mineralsCollected(result.records),
       hits: playerHits(result.records),
+      ...(result.matchups ? { matchups: result.matchups } : {}),
     };
   };
 }
@@ -1325,6 +1367,13 @@ export function simulateRingTiming(
         dt,
         balance,
         loadout,
+        // The fought hex's authored strengths/weaknesses: the arena charges
+        // every enemy's connected shots with the shipped matchup rule
+        // (AH-0MXHFY230007CTR8).
+        hexMatchup: {
+          strengths: [...hex.strengths],
+          weaknesses: [...hex.weaknesses],
+        },
       });
       const measuredMinutes = result.seconds / 60;
       const retries = result.captured ? 0 : retriesPerLoss;
@@ -1359,6 +1408,7 @@ export function simulateRingTiming(
         retries,
         minutes,
         loadout,
+        ...(result.matchups ? { matchups: result.matchups } : {}),
       });
     });
 
@@ -1464,6 +1514,40 @@ export function formatRingTimingReport(report: RingTimingReport): string {
     );
   }
   lines.push(`  banked cores       ${oneDecimal(summary.salvageCores.mean)} cores`);
+  // The hex matchup model (AH-0MXHFY230007CTR8): what the run charged, and
+  // which authored matchups it read. Printed only when the runner modelled a
+  // fought hex, so a runner that reports none keeps the historic report.
+  const matchupTotals = { effective: 0, resisted: 0, neutral: 0 };
+  let modelledMatchups = false;
+  const playedHexIds = new Set<string>();
+  for (const run of report.runs) {
+    for (const deployment of run.deployments) {
+      playedHexIds.add(deployment.hexId);
+      const matchup = deployment.matchups;
+      if (!matchup) continue;
+      modelledMatchups = true;
+      matchupTotals.effective += matchup.effective;
+      matchupTotals.resisted += matchup.resisted;
+      matchupTotals.neutral += matchup.neutral;
+    }
+  }
+  if (modelledMatchups) {
+    lines.push(
+      `  matchups           ${matchupTotals.effective} effective (×2 hit points) · ${matchupTotals.resisted} resisted (1 per 2 shots) · ${matchupTotals.neutral} neutral`,
+    );
+    const strengths = new Set<string>();
+    const weaknesses = new Set<string>();
+    for (const hex of ringTimingHexes(report.ringIndex)) {
+      if (!playedHexIds.has(hex.id)) continue;
+      for (const entry of hex.strengths) strengths.add(entry);
+      for (const entry of hex.weaknesses) weaknesses.add(entry);
+    }
+    if (strengths.size > 0 || weaknesses.size > 0) {
+      lines.push(
+        `  hex matchups       strengths: ${[...strengths].sort().join(', ') || '—'} · weaknesses: ${[...weaknesses].sort().join(', ') || '—'}`,
+      );
+    }
+  }
   return lines.join('\n');
 }
 
@@ -1774,6 +1858,12 @@ export function incomeDivergenceProbeRequest(
     dt: options?.dt ?? DEFAULT_RING_TIMING_DT,
     balance: options?.balance ?? loadBalanceConfig(),
     loadout: resolveDeploymentLoadout(ringEntryOwnership(ringIndex)),
+    // The opener hex's authored matchup lists (AH-0MXHFY230007CTR8): the
+    // probe plays the same fought hex the ring measurement does.
+    hexMatchup: {
+      strengths: [...opener.strengths],
+      weaknesses: [...opener.weaknesses],
+    },
   };
 }
 

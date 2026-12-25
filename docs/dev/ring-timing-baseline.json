@@ -17,12 +17,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 229.01666666666665,
+            "seconds": 186.26666666666665,
             "captured": true,
-            "minerals": 95,
+            "minerals": 106,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.8169444444444443,
+            "minutes": 3.1044444444444443,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -32,6 +32,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 46,
+              "resisted": 0,
+              "neutral": 11
             }
           },
           {
@@ -60,10 +65,52 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 168
             }
           },
           {
             "hexId": "hex-r1-5",
+            "heldInRing": 2,
+            "baseAggression": 2,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 299.98333333333335,
+            "captured": false,
+            "minerals": 109,
+            "hits": 0,
+            "retries": 1,
+            "minutes": 9.999444444444444,
+            "loadout": {
+              "hullId": "hull-1",
+              "lives": 3,
+              "speedMultiplier": 1,
+              "weapons": [
+                {
+                  "id": "nova",
+                  "ownedLevel": 1
+                },
+                {
+                  "id": "ricochet",
+                  "ownedLevel": 1
+                }
+              ],
+              "modifiers": [],
+              "ownedHulls": [
+                "hull-1"
+              ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 43,
+              "neutral": 159
+            }
+          },
+          {
+            "hexId": "hex-r1-6",
             "heldInRing": 2,
             "baseAggression": 2,
             "aggression": 2,
@@ -92,42 +139,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
-            }
-          },
-          {
-            "hexId": "hex-r1-6",
-            "heldInRing": 3,
-            "baseAggression": 2,
-            "aggression": 3,
-            "level": 4,
-            "seconds": 21.683333333333334,
-            "captured": false,
-            "minerals": 1,
-            "hits": 3,
-            "retries": 1,
-            "minutes": 0.7227777777777777,
-            "loadout": {
-              "hullId": "hull-1",
-              "lives": 3,
-              "speedMultiplier": 1,
-              "weapons": [
-                {
-                  "id": "nova",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "ricochet",
-                  "ownedLevel": 1
-                },
-                {
-                  "id": "mortar",
-                  "ownedLevel": 1
-                }
-              ],
-              "modifiers": [],
-              "ownedHulls": [
-                "hull-1"
-              ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 168
             }
           },
           {
@@ -136,12 +152,12 @@
             "baseAggression": 4,
             "aggression": 5,
             "level": 6,
-            "seconds": 8.933333333333334,
+            "seconds": 8.166666666666666,
             "captured": false,
-            "minerals": 0,
+            "minerals": 1,
             "hits": 3,
             "retries": 1,
-            "minutes": 0.2977777777777778,
+            "minutes": 0.2722222222222222,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -156,7 +172,7 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "mortar",
+                  "id": "arc",
                   "ownedLevel": 1
                 }
               ],
@@ -164,6 +180,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 9
             }
           },
           {
@@ -172,12 +193,12 @@
             "baseAggression": 6,
             "aggression": 7,
             "level": 8,
-            "seconds": 8.15,
+            "seconds": 77.98333333333333,
             "captured": false,
-            "minerals": 0,
+            "minerals": 2,
             "hits": 3,
             "retries": 1,
-            "minutes": 0.27166666666666667,
+            "minutes": 2.5994444444444444,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -192,7 +213,7 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "mortar",
+                  "id": "arc",
                   "ownedLevel": 1
                 }
               ],
@@ -200,21 +221,26 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 52
             }
           }
         ],
-        "deploymentMinutes": 11.137500000000001,
+        "deploymentMinutes": 16.214444444444446,
         "betweenSortieMinutes": 12,
-        "retryMinutes": 0.6461111111111112,
+        "retryMinutes": 6.435555555555555,
         "retakeMinutes": 0,
-        "totalMinutes": 23.783611111111114,
+        "totalMinutes": 34.65,
         "captured": 3,
         "losses": 3,
         "expectedRetakes": 0,
         "expectedLosses": 3,
         "exposedHexes": 0,
-        "salvageBanked": 404,
-        "salvageForfeited": 1,
+        "salvageBanked": 415,
+        "salvageForfeited": 112,
         "salvageCores": 3,
         "ringSecured": true
       },
@@ -227,12 +253,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 238.68333333333334,
+            "seconds": 195.7,
             "captured": true,
-            "minerals": 105,
+            "minerals": 111,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.9780555555555557,
+            "minutes": 3.2616666666666663,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -242,6 +268,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 46,
+              "resisted": 0,
+              "neutral": 7
             }
           },
           {
@@ -270,6 +301,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 168
             }
           },
           {
@@ -278,12 +314,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 272.85,
-            "captured": true,
-            "minerals": 143,
+            "seconds": 299.98333333333335,
+            "captured": false,
+            "minerals": 152,
             "hits": 0,
-            "retries": 0,
-            "minutes": 4.5475,
+            "retries": 1,
+            "minutes": 9.999444444444444,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -302,20 +338,25 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 9,
+              "resisted": 41,
+              "neutral": 146
             }
           },
           {
             "hexId": "hex-r1-6",
-            "heldInRing": 3,
+            "heldInRing": 2,
             "baseAggression": 2,
-            "aggression": 3,
-            "level": 4,
-            "seconds": 5.766666666666667,
-            "captured": false,
-            "minerals": 0,
-            "hits": 3,
-            "retries": 1,
-            "minutes": 0.1922222222222222,
+            "aggression": 2,
+            "level": 3,
+            "seconds": 214.78333333333333,
+            "captured": true,
+            "minerals": 158,
+            "hits": 0,
+            "retries": 0,
+            "minutes": 3.5797222222222222,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -328,16 +369,17 @@
                 {
                   "id": "ricochet",
                   "ownedLevel": 1
-                },
-                {
-                  "id": "mortar",
-                  "ownedLevel": 1
                 }
               ],
               "modifiers": [],
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 29,
+              "neutral": 157
             }
           },
           {
@@ -346,12 +388,12 @@
             "baseAggression": 4,
             "aggression": 5,
             "level": 6,
-            "seconds": 48.416666666666664,
+            "seconds": 22.583333333333332,
             "captured": false,
             "minerals": 2,
             "hits": 3,
             "retries": 1,
-            "minutes": 1.6138888888888887,
+            "minutes": 0.7527777777777778,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -366,7 +408,7 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "mortar",
+                  "id": "arc",
                   "ownedLevel": 1
                 }
               ],
@@ -374,6 +416,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 18
             }
           },
           {
@@ -382,12 +429,12 @@
             "baseAggression": 6,
             "aggression": 7,
             "level": 8,
-            "seconds": 81.16666666666667,
+            "seconds": 29.516666666666666,
             "captured": false,
-            "minerals": 2,
+            "minerals": 1,
             "hits": 3,
             "retries": 1,
-            "minutes": 2.7055555555555557,
+            "minutes": 0.9838888888888888,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -402,7 +449,7 @@
                   "ownedLevel": 1
                 },
                 {
-                  "id": "mortar",
+                  "id": "arc",
                   "ownedLevel": 1
                 }
               ],
@@ -410,21 +457,26 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 30
             }
           }
         ],
-        "deploymentMinutes": 14.349722222222223,
+        "deploymentMinutes": 16.27777777777778,
         "betweenSortieMinutes": 12,
-        "retryMinutes": 2.2558333333333334,
+        "retryMinutes": 5.868055555555555,
         "retakeMinutes": 0,
-        "totalMinutes": 28.605555555555554,
+        "totalMinutes": 34.145833333333336,
         "captured": 3,
         "losses": 3,
         "expectedRetakes": 0,
         "expectedLosses": 3,
         "exposedHexes": 0,
-        "salvageBanked": 399,
-        "salvageForfeited": 4,
+        "salvageBanked": 420,
+        "salvageForfeited": 155,
         "salvageCores": 3,
         "ringSecured": true
       },
@@ -437,12 +489,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 234.63333333333333,
+            "seconds": 276.76666666666665,
             "captured": true,
-            "minerals": 115,
+            "minerals": 110,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.9105555555555553,
+            "minutes": 4.612777777777778,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -452,6 +504,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 52,
+              "resisted": 0,
+              "neutral": 3
             }
           },
           {
@@ -480,6 +537,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 166
             }
           },
           {
@@ -508,6 +570,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 166
             }
           },
           {
@@ -536,6 +603,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 166
             }
           },
           {
@@ -564,6 +636,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 4
             }
           },
           {
@@ -592,20 +669,25 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 10
             }
           }
         ],
-        "deploymentMinutes": 19.425555555555555,
+        "deploymentMinutes": 20.127777777777776,
         "betweenSortieMinutes": 12,
         "retryMinutes": 15.515000000000002,
         "retakeMinutes": 0,
-        "totalMinutes": 46.940555555555555,
+        "totalMinutes": 47.64277777777778,
         "captured": 1,
         "losses": 5,
         "expectedRetakes": 0,
         "expectedLosses": 5,
         "exposedHexes": 0,
-        "salvageBanked": 115,
+        "salvageBanked": 110,
         "salvageForfeited": 378,
         "salvageCores": 1,
         "ringSecured": true
@@ -614,15 +696,15 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 33.109907407407405,
-        "min": 23.783611111111114,
-        "max": 46.940555555555555
+        "mean": 38.81287037037037,
+        "min": 34.145833333333336,
+        "max": 47.64277777777778
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 14.970925925925926,
-        "min": 11.137500000000001,
-        "max": 19.425555555555555
+        "mean": 17.540000000000003,
+        "min": 16.214444444444446,
+        "max": 20.127777777777776
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -632,8 +714,8 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 6.1389814814814825,
-        "min": 0.6461111111111112,
+        "mean": 9.27287037037037,
+        "min": 5.868055555555555,
         "max": 15.515000000000002
       },
       "retakeMinutes": {
@@ -662,9 +744,9 @@
       },
       "salvageBanked": {
         "count": 3,
-        "mean": 306,
-        "min": 115,
-        "max": 404
+        "mean": 315,
+        "min": 110,
+        "max": 420
       },
       "salvageCores": {
         "count": 3,
@@ -688,7 +770,7 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 6,
-      "measuredMinutes": 33.109907407407405,
+      "measuredMinutes": 38.81287037037037,
       "withinWindow": true,
       "withinTolerance": true,
       "verdict": "in-window"
@@ -737,6 +819,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 5
             }
           }
         ],
@@ -779,6 +866,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 4
             }
           }
         ],
@@ -821,6 +913,11 @@
               "ownedHulls": [
                 "hull-1"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 10
             }
           }
         ],
@@ -951,12 +1048,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 173.3,
+            "seconds": 234.46666666666667,
             "captured": true,
-            "minerals": 105,
+            "minerals": 100,
             "hits": 0,
             "retries": 0,
-            "minutes": 2.8883333333333336,
+            "minutes": 3.907777777777778,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -988,6 +1085,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 37,
+              "resisted": 12,
+              "neutral": 17
             }
           },
           {
@@ -996,12 +1098,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 207.13333333333333,
+            "seconds": 217.04999999999998,
             "captured": true,
-            "minerals": 101,
+            "minerals": 102,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.4522222222222223,
+            "minutes": 3.6174999999999997,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1037,6 +1139,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 33,
+              "resisted": 5,
+              "neutral": 31
             }
           },
           {
@@ -1045,12 +1152,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 240.26666666666665,
+            "seconds": 290.35,
             "captured": true,
-            "minerals": 132,
+            "minerals": 144,
             "hits": 0,
             "retries": 0,
-            "minutes": 4.004444444444444,
+            "minutes": 4.839166666666667,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1086,6 +1193,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 108,
+              "neutral": 126
             }
           },
           {
@@ -1094,12 +1206,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 240.26666666666665,
+            "seconds": 276.05,
             "captured": true,
-            "minerals": 132,
+            "minerals": 144,
             "hits": 0,
             "retries": 0,
-            "minutes": 4.004444444444444,
+            "minutes": 4.600833333333333,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1135,6 +1247,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 14,
+              "neutral": 168
             }
           },
           {
@@ -1184,6 +1301,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 168
             }
           },
           {
@@ -1192,12 +1314,12 @@
             "baseAggression": 4,
             "aggression": 4,
             "level": 5,
-            "seconds": 89.65,
+            "seconds": 203.43333333333334,
             "captured": false,
-            "minerals": 34,
+            "minerals": 54,
             "hits": 5,
             "retries": 1,
-            "minutes": 2.9883333333333337,
+            "minutes": 6.7811111111111115,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1233,6 +1355,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 14,
+              "resisted": 0,
+              "neutral": 70
             }
           },
           {
@@ -1241,12 +1368,12 @@
             "baseAggression": 4,
             "aggression": 4,
             "level": 5,
-            "seconds": 89.65,
+            "seconds": 34.3,
             "captured": false,
-            "minerals": 34,
+            "minerals": 11,
             "hits": 5,
             "retries": 1,
-            "minutes": 2.9883333333333337,
+            "minutes": 1.1433333333333333,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1282,6 +1409,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 6,
+              "neutral": 9
             }
           },
           {
@@ -1331,6 +1463,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 4,
+              "resisted": 2,
+              "neutral": 9
             }
           },
           {
@@ -1380,6 +1517,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 18
             }
           },
           {
@@ -1429,6 +1571,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 1,
+              "resisted": 0,
+              "neutral": 17
             }
           },
           {
@@ -1478,6 +1625,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 5,
+              "resisted": 7,
+              "neutral": 11
             }
           },
           {
@@ -1486,12 +1638,12 @@
             "baseAggression": 7,
             "aggression": 7,
             "level": 8,
-            "seconds": 18.883333333333333,
+            "seconds": 35.71666666666667,
             "captured": false,
-            "minerals": 0,
+            "minerals": 2,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.6294444444444445,
+            "minutes": 1.1905555555555556,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1527,21 +1679,26 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 6,
+              "neutral": 68
             }
           }
         ],
-        "deploymentMinutes": 23.084444444444447,
+        "deploymentMinutes": 26.95472222222222,
         "betweenSortieMinutes": 24,
-        "retryMinutes": 4.730555555555556,
+        "retryMinutes": 5.984999999999999,
         "retakeMinutes": 0,
-        "totalMinutes": 51.815,
+        "totalMinutes": 56.939722222222215,
         "captured": 5,
         "losses": 7,
         "expectedRetakes": 0,
         "expectedLosses": 7,
         "exposedHexes": 0,
-        "salvageBanked": 602,
-        "salvageForfeited": 78,
+        "salvageBanked": 622,
+        "salvageForfeited": 77,
         "salvageCores": 5,
         "ringSecured": true
       },
@@ -1554,12 +1711,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 136.41666666666666,
+            "seconds": 163.95,
             "captured": true,
-            "minerals": 104,
+            "minerals": 110,
             "hits": 0,
             "retries": 0,
-            "minutes": 2.273611111111111,
+            "minutes": 2.7325,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1591,6 +1748,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 27,
+              "resisted": 16,
+              "neutral": 33
             }
           },
           {
@@ -1599,12 +1761,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 206.18333333333334,
+            "seconds": 140.68333333333334,
             "captured": true,
-            "minerals": 106,
+            "minerals": 117,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.436388888888889,
+            "minutes": 2.3447222222222224,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1640,6 +1802,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 27,
+              "resisted": 6,
+              "neutral": 39
             }
           },
           {
@@ -1648,12 +1815,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 211.28333333333333,
+            "seconds": 238.53333333333333,
             "captured": true,
-            "minerals": 152,
+            "minerals": 159,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.5213888888888887,
+            "minutes": 3.9755555555555557,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1689,6 +1856,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 94,
+              "neutral": 131
             }
           },
           {
@@ -1697,12 +1869,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 211.28333333333333,
+            "seconds": 230.54999999999998,
             "captured": true,
-            "minerals": 152,
+            "minerals": 158,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.5213888888888887,
+            "minutes": 3.8425,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1738,6 +1910,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 10,
+              "neutral": 168
             }
           },
           {
@@ -1787,6 +1964,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 168
             }
           },
           {
@@ -1795,12 +1977,12 @@
             "baseAggression": 4,
             "aggression": 4,
             "level": 5,
-            "seconds": 129.45,
+            "seconds": 65.05,
             "captured": false,
-            "minerals": 43,
+            "minerals": 12,
             "hits": 5,
             "retries": 1,
-            "minutes": 4.3149999999999995,
+            "minutes": 2.1683333333333334,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1836,6 +2018,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 4,
+              "resisted": 0,
+              "neutral": 27
             }
           },
           {
@@ -1844,12 +2031,12 @@
             "baseAggression": 4,
             "aggression": 4,
             "level": 5,
-            "seconds": 129.45,
+            "seconds": 40.416666666666664,
             "captured": false,
-            "minerals": 43,
+            "minerals": 1,
             "hits": 5,
             "retries": 1,
-            "minutes": 4.3149999999999995,
+            "minutes": 1.347222222222222,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1885,6 +2072,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 8,
+              "neutral": 9
             }
           },
           {
@@ -1893,12 +2085,12 @@
             "baseAggression": 5,
             "aggression": 5,
             "level": 6,
-            "seconds": 222.79999999999998,
+            "seconds": 41.18333333333333,
             "captured": false,
-            "minerals": 85,
+            "minerals": 1,
             "hits": 5,
             "retries": 1,
-            "minutes": 7.426666666666666,
+            "minutes": 1.3727777777777777,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -1934,6 +2126,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 3,
+              "resisted": 6,
+              "neutral": 15
             }
           },
           {
@@ -1983,6 +2180,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 137
             }
           },
           {
@@ -1991,12 +2193,12 @@
             "baseAggression": 5,
             "aggression": 5,
             "level": 6,
-            "seconds": 222.79999999999998,
+            "seconds": 53.38333333333333,
             "captured": false,
-            "minerals": 85,
+            "minerals": 6,
             "hits": 5,
             "retries": 1,
-            "minutes": 7.426666666666666,
+            "minutes": 1.7794444444444444,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2032,6 +2234,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 5,
+              "resisted": 0,
+              "neutral": 32
             }
           },
           {
@@ -2040,12 +2247,12 @@
             "baseAggression": 6,
             "aggression": 6,
             "level": 7,
-            "seconds": 24.5,
+            "seconds": 12.433333333333334,
             "captured": false,
             "minerals": 0,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.8166666666666667,
+            "minutes": 0.41444444444444445,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2081,6 +2288,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 1,
+              "resisted": 4,
+              "neutral": 12
             }
           },
           {
@@ -2089,12 +2301,12 @@
             "baseAggression": 7,
             "aggression": 7,
             "level": 8,
-            "seconds": 75.01666666666667,
+            "seconds": 81.1,
             "captured": false,
-            "minerals": 4,
+            "minerals": 19,
             "hits": 5,
             "retries": 1,
-            "minutes": 2.5005555555555556,
+            "minutes": 2.703333333333333,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2130,21 +2342,26 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 2,
+              "neutral": 70
             }
           }
         ],
-        "deploymentMinutes": 33.387777777777764,
+        "deploymentMinutes": 25.022777777777772,
         "betweenSortieMinutes": 24,
-        "retryMinutes": 17.11361111111111,
+        "retryMinutes": 8.60611111111111,
         "retakeMinutes": 0,
-        "totalMinutes": 74.50138888888887,
+        "totalMinutes": 57.62888888888889,
         "captured": 5,
         "losses": 7,
         "expectedRetakes": 0,
         "expectedLosses": 7,
         "exposedHexes": 0,
-        "salvageBanked": 666,
-        "salvageForfeited": 345,
+        "salvageBanked": 696,
+        "salvageForfeited": 124,
         "salvageCores": 5,
         "ringSecured": true
       },
@@ -2157,12 +2374,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 134.41666666666666,
+            "seconds": 155.16666666666666,
             "captured": true,
-            "minerals": 112,
+            "minerals": 116,
             "hits": 0,
             "retries": 0,
-            "minutes": 2.2402777777777776,
+            "minutes": 2.586111111111111,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2194,6 +2411,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 38,
+              "resisted": 25,
+              "neutral": 12
             }
           },
           {
@@ -2202,12 +2424,12 @@
             "baseAggression": 1,
             "aggression": 1,
             "level": 2,
-            "seconds": 116.38333333333333,
+            "seconds": 160.53333333333333,
             "captured": true,
             "minerals": 112,
             "hits": 0,
             "retries": 0,
-            "minutes": 1.9397222222222221,
+            "minutes": 2.6755555555555555,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2243,6 +2465,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 26,
+              "resisted": 5,
+              "neutral": 41
             }
           },
           {
@@ -2251,12 +2478,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 189.16666666666666,
+            "seconds": 231.86666666666667,
             "captured": true,
-            "minerals": 172,
+            "minerals": 162,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.1527777777777777,
+            "minutes": 3.8644444444444446,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2292,6 +2519,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 95,
+              "neutral": 134
             }
           },
           {
@@ -2300,12 +2532,12 @@
             "baseAggression": 2,
             "aggression": 2,
             "level": 3,
-            "seconds": 189.16666666666666,
+            "seconds": 185.33333333333334,
             "captured": true,
-            "minerals": 172,
+            "minerals": 162,
             "hits": 0,
             "retries": 0,
-            "minutes": 3.1527777777777777,
+            "minutes": 3.088888888888889,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2341,6 +2573,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 14,
+              "neutral": 166
             }
           },
           {
@@ -2390,6 +2627,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 168
             }
           },
           {
@@ -2398,12 +2640,12 @@
             "baseAggression": 4,
             "aggression": 4,
             "level": 5,
-            "seconds": 141.51666666666665,
+            "seconds": 84.26666666666667,
             "captured": false,
-            "minerals": 40,
+            "minerals": 23,
             "hits": 5,
             "retries": 1,
-            "minutes": 4.7172222222222215,
+            "minutes": 2.8088888888888888,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2439,6 +2681,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 3,
+              "resisted": 0,
+              "neutral": 23
             }
           },
           {
@@ -2447,12 +2694,12 @@
             "baseAggression": 4,
             "aggression": 4,
             "level": 5,
-            "seconds": 141.51666666666665,
+            "seconds": 91.66666666666667,
             "captured": false,
-            "minerals": 40,
+            "minerals": 34,
             "hits": 5,
             "retries": 1,
-            "minutes": 4.7172222222222215,
+            "minutes": 3.055555555555556,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2488,6 +2735,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 8,
+              "neutral": 27
             }
           },
           {
@@ -2496,12 +2748,12 @@
             "baseAggression": 5,
             "aggression": 5,
             "level": 6,
-            "seconds": 42.583333333333336,
+            "seconds": 41.3,
             "captured": false,
-            "minerals": 10,
+            "minerals": 2,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.4194444444444445,
+            "minutes": 1.3766666666666665,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2537,6 +2789,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 8,
+              "resisted": 5,
+              "neutral": 25
             }
           },
           {
@@ -2586,6 +2843,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 42
             }
           },
           {
@@ -2594,12 +2856,12 @@
             "baseAggression": 5,
             "aggression": 5,
             "level": 6,
-            "seconds": 42.583333333333336,
+            "seconds": 41.1,
             "captured": false,
-            "minerals": 10,
+            "minerals": 11,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.4194444444444445,
+            "minutes": 1.37,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2635,6 +2897,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 4,
+              "resisted": 0,
+              "neutral": 29
             }
           },
           {
@@ -2643,12 +2910,12 @@
             "baseAggression": 6,
             "aggression": 6,
             "level": 7,
-            "seconds": 46.4,
+            "seconds": 62.71666666666667,
             "captured": false,
-            "minerals": 2,
+            "minerals": 3,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.5466666666666666,
+            "minutes": 2.0905555555555555,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2684,6 +2951,11 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 1,
+              "resisted": 15,
+              "neutral": 37
             }
           },
           {
@@ -2733,21 +3005,26 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 0,
+              "neutral": 55
             }
           }
         ],
-        "deploymentMinutes": 21.970277777777778,
+        "deploymentMinutes": 22.140555555555554,
         "betweenSortieMinutes": 24,
-        "retryMinutes": 8.331944444444444,
+        "retryMinutes": 6.772777777777778,
         "retakeMinutes": 0,
-        "totalMinutes": 54.30222222222223,
+        "totalMinutes": 52.91333333333333,
         "captured": 5,
         "losses": 7,
         "expectedRetakes": 0,
         "expectedLosses": 7,
         "exposedHexes": 0,
-        "salvageBanked": 740,
-        "salvageForfeited": 112,
+        "salvageBanked": 724,
+        "salvageForfeited": 83,
         "salvageCores": 5,
         "ringSecured": true
       }
@@ -2755,15 +3032,15 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 60.20620370370369,
-        "min": 51.815,
-        "max": 74.50138888888887
+        "mean": 55.827314814814805,
+        "min": 52.91333333333333,
+        "max": 57.62888888888889
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 26.147499999999997,
-        "min": 21.970277777777778,
-        "max": 33.387777777777764
+        "mean": 24.706018518518515,
+        "min": 22.140555555555554,
+        "max": 26.95472222222222
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -2773,9 +3050,9 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 10.058703703703705,
-        "min": 4.730555555555556,
-        "max": 17.11361111111111
+        "mean": 7.121296296296296,
+        "min": 5.984999999999999,
+        "max": 8.60611111111111
       },
       "retakeMinutes": {
         "count": 3,
@@ -2803,9 +3080,9 @@
       },
       "salvageBanked": {
         "count": 3,
-        "mean": 669.3333333333334,
-        "min": 602,
-        "max": 740
+        "mean": 680.6666666666666,
+        "min": 622,
+        "max": 724
       },
       "salvageCores": {
         "count": 3,
@@ -2829,10 +3106,10 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 12,
-      "measuredMinutes": 60.20620370370369,
-      "withinWindow": true,
+      "measuredMinutes": 55.827314814814805,
+      "withinWindow": false,
       "withinTolerance": true,
-      "verdict": "in-window"
+      "verdict": "within-tolerance"
     },
     "entryLoadout": {
       "hullId": "hull-3",
@@ -2885,12 +3162,12 @@
             "baseAggression": 7,
             "aggression": 7,
             "level": 8,
-            "seconds": 18.883333333333333,
+            "seconds": 34.4,
             "captured": false,
-            "minerals": 0,
+            "minerals": 2,
             "hits": 5,
             "retries": 1,
-            "minutes": 0.6294444444444445,
+            "minutes": 1.1466666666666667,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2922,21 +3199,26 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 6,
+              "neutral": 62
             }
           }
         ],
-        "deploymentMinutes": 0.31472222222222224,
+        "deploymentMinutes": 0.5733333333333334,
         "betweenSortieMinutes": 2,
-        "retryMinutes": 0.31472222222222224,
-        "retakeMinutes": 21.642652777777776,
-        "totalMinutes": 24.27209722222222,
+        "retryMinutes": 0.5733333333333334,
+        "retakeMinutes": 24.060666666666666,
+        "totalMinutes": 27.20733333333333,
         "captured": 0,
         "losses": 1,
         "expectedRetakes": 9.35,
         "expectedLosses": 10.35,
         "exposedHexes": 11,
         "salvageBanked": 0,
-        "salvageForfeited": 0,
+        "salvageForfeited": 2,
         "salvageCores": 0,
         "ringSecured": false
       },
@@ -2949,12 +3231,12 @@
             "baseAggression": 7,
             "aggression": 7,
             "level": 8,
-            "seconds": 139.35,
+            "seconds": 65.6,
             "captured": false,
-            "minerals": 12,
+            "minerals": 9,
             "hits": 5,
             "retries": 1,
-            "minutes": 4.645,
+            "minutes": 2.1866666666666665,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2986,21 +3268,26 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 2,
+              "neutral": 64
             }
           }
         ],
-        "deploymentMinutes": 2.3225,
+        "deploymentMinutes": 1.0933333333333333,
         "betweenSortieMinutes": 2,
-        "retryMinutes": 2.3225,
-        "retakeMinutes": 40.415375,
-        "totalMinutes": 47.06037499999999,
+        "retryMinutes": 1.0933333333333333,
+        "retakeMinutes": 28.922666666666665,
+        "totalMinutes": 33.10933333333333,
         "captured": 0,
         "losses": 1,
         "expectedRetakes": 9.35,
         "expectedLosses": 10.35,
         "exposedHexes": 11,
         "salvageBanked": 0,
-        "salvageForfeited": 12,
+        "salvageForfeited": 9,
         "salvageCores": 0,
         "ringSecured": false
       },
@@ -3013,12 +3300,12 @@
             "baseAggression": 7,
             "aggression": 7,
             "level": 8,
-            "seconds": 73.43333333333334,
+            "seconds": 33.68333333333333,
             "captured": false,
-            "minerals": 7,
+            "minerals": 2,
             "hits": 5,
             "retries": 1,
-            "minutes": 2.447777777777778,
+            "minutes": 1.1227777777777777,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -3050,21 +3337,26 @@
                 "hull-1",
                 "hull-3"
               ]
+            },
+            "matchups": {
+              "effective": 0,
+              "resisted": 3,
+              "neutral": 40
             }
           }
         ],
-        "deploymentMinutes": 1.223888888888889,
+        "deploymentMinutes": 0.5613888888888888,
         "betweenSortieMinutes": 2,
-        "retryMinutes": 1.223888888888889,
-        "retakeMinutes": 30.143361111111112,
-        "totalMinutes": 34.59113888888889,
+        "retryMinutes": 0.5613888888888888,
+        "retakeMinutes": 23.948986111111108,
+        "totalMinutes": 27.071763888888885,
         "captured": 0,
         "losses": 1,
         "expectedRetakes": 9.35,
         "expectedLosses": 10.35,
         "exposedHexes": 11,
         "salvageBanked": 0,
-        "salvageForfeited": 7,
+        "salvageForfeited": 2,
         "salvageCores": 0,
         "ringSecured": false
       }
@@ -3072,15 +3364,15 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 35.30787037037037,
-        "min": 24.27209722222222,
-        "max": 47.06037499999999
+        "mean": 29.129476851851848,
+        "min": 27.071763888888885,
+        "max": 33.10933333333333
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 1.287037037037037,
-        "min": 0.31472222222222224,
-        "max": 2.3225
+        "mean": 0.7426851851851851,
+        "min": 0.5613888888888888,
+        "max": 1.0933333333333333
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -3090,15 +3382,15 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 1.287037037037037,
-        "min": 0.31472222222222224,
-        "max": 2.3225
+        "mean": 0.7426851851851851,
+        "min": 0.5613888888888888,
+        "max": 1.0933333333333333
       },
       "retakeMinutes": {
         "count": 3,
-        "mean": 30.733796296296294,
-        "min": 21.642652777777776,
-        "max": 40.415375
+        "mean": 25.644106481481483,
+        "min": 23.948986111111108,
+        "max": 28.922666666666665
       },
       "expectedRetakes": {
         "count": 3,
@@ -3146,7 +3438,7 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 12,
-      "measuredMinutes": 35.30787037037037,
+      "measuredMinutes": 29.129476851851848,
       "withinWindow": false,
       "withinTolerance": false,
       "verdict": "not-applicable"
