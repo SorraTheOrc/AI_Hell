@@ -741,6 +741,23 @@ export interface CompetentBotTunables {
   /** Playfield height (px). */
   playfieldHeight: number;
 
+  // ── Boundary behaviour ──────────────────────────────────────────
+  /**
+   * Post-seam-crossing window (seconds) — the bounded window after a screen
+   * edge crossing within which the bot must keep making progress toward its
+   * committed target: no heading reversal (U-turn) and no bearing flip away
+   * from the target (AH-0MXRLSINN007930D · AC1/AC8, harness child
+   * AH-0MXROB5L0005E88T).
+   *
+   * A **measurement window**, not a physics knob: the boundary-confusion
+   * harness (`src/ai/eval/boundaryConfusion`) reads this field so the
+   * before/after figure has no magic number in the harness or its tests.
+   * The compiled default (1 s at 60 Hz ≈ 60 ticks) is long enough to cover
+   * the hesitation the producer saw live and short enough that a deliberate
+   * course change later in the run is never attributed to the crossing.
+   */
+  postSeamCrossingWindowSeconds: number;
+
   // ── Framework integration ───────────────────────────────────────
   /** Commitment/hysteresis overrides for the competent brain (AC1). */
   commitment: Partial<CommitmentTunables>;
@@ -907,6 +924,8 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
 
   playfieldWidth: 960,
   playfieldHeight: 540,
+
+  postSeamCrossingWindowSeconds: 1,
 
   commitment: {
     // A committed objective is sticky: a challenger needs a clear margin and

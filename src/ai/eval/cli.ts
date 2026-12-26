@@ -76,6 +76,26 @@ export {
   type BotChurnReport,
   type BotChurnRunRow,
 } from './botChurn';
+// The boundary-confusion metric (AH-0MXROB5L0005E88T · parent AC8): the
+// seam-crossing before/after figure, reachable from the eval CLI surface.
+export {
+  BOUNDARY_CONFUSION_COUNTERS,
+  BOUNDARY_CONFUSION_DT,
+  BOUNDARY_CONFUSION_SEEDS,
+  BOUNDARY_CONFUSION_TICKS,
+  BOUNDARY_HESITATION_SPEED_PX_S,
+  boundarySamplesFromTelemetry,
+  runBoundaryConfusion,
+  summariseBoundaryConfusion,
+  type BoundaryConfusionCounter,
+  type BoundaryConfusionOptions,
+  type BoundaryConfusionReport,
+  type BoundaryConfusionRunOptions,
+  type BoundaryConfusionRunRow,
+  type BoundaryConfusionSample,
+  type BoundaryConfusionSummary,
+  type BoundaryTelemetryOptions,
+} from './boundaryConfusion';
 // The tune loop's declarative CSV edit surface (AH-0MVBNISWE009QFBL): pure
 // parse/apply helpers re-exported so the Node shell can drive edits via the
 // SSR-loaded core without a second, divergent CSV editor.
