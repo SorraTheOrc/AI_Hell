@@ -475,7 +475,11 @@ function parseHangar(raw: unknown): HangarState | null {
   // fields stay **absent** (never defaulted to `[]`) and absence reads as "no
   // upgrade". The shared economy normaliser owns count semantics and the
   // level-bearing-only rule, so the store can never persist a consumable or
-  // field-pickup-only row as an upgradeable level (AC5).
+  // field-pickup-only row as an upgradeable level (AC5). The shared
+  // normaliser owns the **storage** bound too: stored levels range over
+  // `1..MAX_LEVEL` (the campaign cap — a hex-grant repeat may raise a row
+  // above the purchase ladder `MAX_PERMANENT_LEVEL`, AH-0MXWT7FDM000Q2DH),
+  // so a grant-raised row round-trips unchanged instead of clamping back.
   const levels = normalisePermanentLevels({
     weapons: parseUpgradeRows(raw.weaponLevels, 'level').map((row) => ({
       id: row.id,

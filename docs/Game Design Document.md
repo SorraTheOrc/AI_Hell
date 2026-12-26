@@ -4011,12 +4011,22 @@ the hold-full reward and the shared permanent grant — but those are
 economy: it is paid for with banked minerals between sorties, survives the
 run, and is carried into the next deployment.
 
-- **One shared ceiling (producer Q1 = (a), 2026-11-15).**
+- **Two ceilings: purchase and storage (producer Q1 = (a), 2026-11-15;
+  storage bound AH-0MXWT7FDM000Q2DH, 2026-12-25).**
   `MAX_PERMANENT_LEVEL` is the **one authored number** (5) read by both the
   hangar economy's cap refusal and the run-path level-up offer, so there is no
-  parallel maximum. The ladder starts at the run's own base level `1`, so the
-  first purchase is `1 → 2` and `MAX_PERMANENT_LEVEL - 1` purchases reach the
-  cap; a kind at the ceiling is refused `capped` and its row shows `MAX`.
+  parallel maximum — it is the **purchase** ceiling: pricing, the `capped`
+  refusal and the hangar ladder all read it. The ladder starts at the run's own
+  base level `1`, so the first purchase is `1 → 2` and
+  `MAX_PERMANENT_LEVEL - 1` purchases reach the cap; a kind at the ceiling is
+  refused `capped` and its row shows `MAX`. The **stored** ceiling is separate:
+  a level row is stored over the range `1..MAX_LEVEL` (the campaign cap, 10),
+  because the hex-grant repeat rule is the one writer that may raise a level
+  above the purchase ladder — and it caps at `MAX_LEVEL`, so no third number is
+  introduced. The shared normaliser clamps a corrupt stored row above
+  `MAX_LEVEL` down to it; a hangar upgrade row for a grant-raised level above
+  the ladder shows the held level with the `MAX` action, never a mismatched
+  `LV 7/5`.
 - **Level-bearing kinds only (producer Q2 = (a), 2026-11-15).** Only kinds with
   a permanent level to raise are upgradeable: **weapons** and the non-consumable
   power-ups. A consumable (a charge pool — Shield, Thorn Field, Phase Shift,

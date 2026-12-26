@@ -34,6 +34,7 @@ import {
   parseHangarWarPayload,
 } from './hangarWarStore';
 import * as hangarEconomyModule from './hangarEconomy';
+import { MAX_LEVEL } from '../GameState';
 import type { DeployedShip, HangarState, SavedShipBuild } from './types';
 import {
   CORE_MINERAL_EQUIVALENT,
@@ -1677,6 +1678,27 @@ describe('economy upgrade rule — costToUpgrade and buyUpgrade (AH-0MWI5A6ZH009
     expect(result).toMatchObject({ ok: false, reason: 'capped', spent: { minerals: 0, cores: 0 } });
   });
 
+  it('refuses capped for a grant-raised level above the purchase ceiling too (AH-0MXWT7FDM000Q2DH)', () => {
+    const costToUpgrade = pendingUpgradeRuleContract.costToUpgrade;
+    const buyUpgrade = pendingUpgradeRuleContract.buyUpgrade;
+    expect(costToUpgrade).toBeDefined();
+    expect(buyUpgrade).toBeDefined();
+    // The purchase ladder tops out at MAX_PERMANENT_LEVEL: a level raised
+    // above it (a hex-grant repeat) is stored but never purchasable further.
+    const aboveCeiling = levelsOf([['spread', MAX_PERMANENT_LEVEL + 1]]);
+    const hangar = hangarWith({ ...RICH });
+
+    expect(costToUpgrade!(hangar, 'spread', aboveCeiling, context)).toMatchObject({
+      ok: false,
+      reason: 'capped',
+    });
+    expect(buyUpgrade!(hangar, 'spread', aboveCeiling, context)).toMatchObject({
+      ok: false,
+      reason: 'capped',
+      spent: { minerals: 0, cores: 0 },
+    });
+  });
+
   it('reports capped before unaffordable when both apply (precedence)', () => {
     const costToUpgrade = pendingUpgradeRuleContract.costToUpgrade;
     expect(costToUpgrade).toBeDefined();
@@ -2041,7 +2063,7 @@ describe('hangar permanent-level state (AH-0MWI5AG1X0007XZH)', () => {
     expect(upgraded.weaponLevels).toEqual([{ id: 'spread', level: 2 }]);
   });
 
-  it('clamps to the shared ceiling, collapses duplicates to the highest and drops junk', () => {
+  it('clamps to the storage ceiling (MAX_LEVEL), collapses duplicates to the highest and drops junk', () => {
     // The junk rows are deliberately outside the row contract — a corrupt save
     // hands them over exactly like this.
     type RawRows = Parameters<typeof normalisePermanentLevels>[0];
@@ -2064,10 +2086,36 @@ describe('hangar permanent-level state (AH-0MWI5AG1X0007XZH)', () => {
     });
 
     expect(levels.weapons).toEqual([
-      { id: 'spread', level: MAX_PERMANENT_LEVEL },
+      // The storage ceiling is the campaign `MAX_LEVEL`, not the purchase
+      // ladder: a corrupt 99 clamps down to 10, never through (AH-0MXWT7FDM000Q2DH).
+      { id: 'spread', level: MAX_LEVEL },
       { id: 'rapid', level: 4 },
     ]);
     expect(levels.powerUps).toEqual([]);
+  });
+
+  it('keeps grant-raised levels above the purchase ceiling and clamps corrupt values above MAX_LEVEL (AH-0MXWT7FDM000Q2DH)', () => {
+    const levels = normalisePermanentLevels({
+      weapons: [
+        { id: 'spread', level: 6 },
+        { id: 'rapid', level: 7 },
+        { id: 'wave_laser', level: MAX_LEVEL },
+      ],
+      powerUps: [{ id: 'bomb', level: 9 }, { id: 'magnet', level: 11 }],
+    });
+
+    // A hex-grant repeat may raise a level to the campaign `MAX_LEVEL` and the
+    // normaliser must persist it; a corrupt row above the storage bound
+    // clamps down to `MAX_LEVEL`, never through.
+    expect(levels.weapons).toEqual([
+      { id: 'spread', level: 6 },
+      { id: 'rapid', level: 7 },
+      { id: 'wave_laser', level: MAX_LEVEL },
+    ]);
+    expect(levels.powerUps).toEqual([
+      { id: 'bomb', level: 9 },
+      { id: 'magnet', level: MAX_LEVEL },
+    ]);
   });
 
   it('keeps weapon rows and power-up rows in their own buckets', () => {

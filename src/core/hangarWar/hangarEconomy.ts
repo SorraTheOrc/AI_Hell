@@ -133,6 +133,11 @@ import {
   type EvolvedWeaponId,
 } from '../../utils/weaponEvolutions';
 import { resolveStarterWeaponId } from './starterWeapon';
+// The campaign level cap is the **storage** bound for permanent-level rows
+// (AH-0MXWT7FDM000Q2DH): the hex-grant repeat rule is the only writer above
+// the purchase ladder and it caps here. No import cycle: `GameState` imports
+// no `hangarWar` module (the same reuse `captureCycle.ts` makes).
+import { MAX_LEVEL } from '../GameState';
 import {
   applyUpgrade,
   evaluateUpgrade,
@@ -1324,6 +1329,13 @@ export function unequipWeapon(hangar: HangarState, id: string): HangarState {
  * consumable (a charge pool) and the field-pickup-only kind have no permanent
  * level to raise, so {@link costToUpgrade} refuses them as `non-upgradeable`
  * and no level row is ever stored for them.
+ *
+ * This is the **purchase** ceiling only (AH-0MXWT7FDM000Q2DH, two-ceiling
+ * model): pricing, the `capped` refusal and the hangar ladder all read it, and
+ * it stays the single authored purchase number. The **storage** ceiling for a
+ * level row is the campaign {@link MAX_LEVEL} — the hex-grant repeat rule is
+ * the one writer that may raise a level above this ladder, and
+ * {@link normalisePermanentLevels} persists those rows up to `MAX_LEVEL`.
  */
 export const MAX_PERMANENT_LEVEL = 5;
 
@@ -1769,9 +1781,11 @@ function isUpgradeablePowerUpId(id: string): boolean {
 
 /**
  * The clean rows for one kind: usable, level-bearing ids only, each level
- * clamped to `[1, MAX_PERMANENT_LEVEL]`, duplicates collapsed to the **highest**
- * stored level (a corrupt duplicate never loses bought progress). Order is the
- * first-seen order, so a save round-trips its row order unchanged.
+ * clamped to the **storage** bound `[1, MAX_LEVEL]` (the campaign cap — the
+ * hex-grant repeat rule may raise a level above the purchase ladder
+ * `MAX_PERMANENT_LEVEL`, AH-0MXWT7FDM000Q2DH), duplicates collapsed to the
+ * **highest** stored level (a corrupt duplicate never loses bought progress).
+ * Order is the first-seen order, so a save round-trips its row order unchanged.
  */
 function normaliseLevelRows<TId extends string>(
   rows: RawPermanentLevels['weapons'],
@@ -1782,7 +1796,7 @@ function normaliseLevelRows<TId extends string>(
     if (typeof row?.id !== 'string') continue;
     const id = row.id.trim();
     if (id === '' || !accepts(id)) continue;
-    const level = Math.min(toCount(row.level), MAX_PERMANENT_LEVEL);
+    const level = Math.min(toCount(row.level), MAX_LEVEL);
     if (level < 1) continue;
     levels.set(id, Math.max(levels.get(id) ?? 0, level));
   }
@@ -1791,14 +1805,18 @@ function normaliseLevelRows<TId extends string>(
 
 /**
  * The clean permanent-level snapshot of raw input: level-bearing kinds only,
- * levels clamped to the shared {@link MAX_PERMANENT_LEVEL} ceiling, every
- * unusable/consumable/field-pickup row dropped.
+ * levels clamped to the **storage** bound {@link MAX_LEVEL} (the campaign cap;
+ * the purchase ladder {@link MAX_PERMANENT_LEVEL} stays below it — a
+ * grant-raised row persists, AH-0MXWT7FDM000Q2DH), every unusable /
+ * consumable / field-pickup row dropped.
  *
  * This is the **one** normaliser both persistence boundaries use (the versioned
  * store's parser and the deployment's launch-data reader), so a stored,
  * injected or hand-built hangar can never expose a level the economy would
  * refuse to raise (AC5: consumables and the field-pickup-only kind are never
- * persisted as upgradeable levels).
+ * persisted as upgradeable levels). The bound is the corruption guard: a
+ * stored or hand-built row above `MAX_LEVEL` — a value no legitimate writer
+ * can produce, since the grant repeat rule caps there — clamps down to it.
  *
  * @param levels — raw (or already clean) weapon/power-up level rows.
  * @returns fresh, typed rows; the input is never mutated.
@@ -2499,6 +2517,9 @@ export function captureShipBuild(
   const hullId = resolveActiveHull(hangar);
 
   const levels = hangarPermanentLevels(hangar);
+  // Purchase-side clamp: a captured build records the **purchasable** ladder
+  // (≤ MAX_PERMANENT_LEVEL), not the storage bound — a build never asks for
+  // more than the purchase ladder prices (AH-0MXWT7FDM000Q2DH).
   const weaponLevels = levels.weapons
     .filter(
       (row) =>
@@ -2589,7 +2610,9 @@ function planSavedBuildPurchases(
 /**
  * The level-upgrade steps a build needs for one kind, each priced from its
  * effective current level up to the build's captured level (capped at the
- * shared ceiling — a build never asks for more than the run can fly).
+ * **purchase** ceiling {@link MAX_PERMANENT_LEVEL} — a build never asks for
+ * more than the purchase ladder prices, even when a grant raised the held
+ * level above it; AH-0MXWT7FDM000Q2DH).
  */
 function plannedUpgradeCosts(
   levels: PermanentUpgradeLevels,

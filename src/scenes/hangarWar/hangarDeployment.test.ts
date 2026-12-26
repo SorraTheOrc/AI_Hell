@@ -14,7 +14,6 @@ import { MAX_LIVES, MAX_LEVEL } from '../../core/GameState';
 import { POWER_UP_SLOT_CAP } from '../../core/constants';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
-import { MAX_PERMANENT_LEVEL } from '../../core/hangarWar/hangarEconomy';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
 import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 import { purchaseHangarEntry } from './hangarScreen';
@@ -814,8 +813,11 @@ describe('hangar deployment permanent levels (AH-0MWI5AG1X0007XZH)', () => {
     });
 
     expect(read).not.toBeNull();
+    // The storage ceiling is the campaign MAX_LEVEL (a grant-raised row above
+    // the purchase ladder persists; AH-0MXWT7FDM000Q2DH), so a corrupt 99
+    // clamps down to MAX_LEVEL.
     expect(read!.weaponLevels).toEqual([
-      { id: 'spread', level: MAX_PERMANENT_LEVEL },
+      { id: 'spread', level: MAX_LEVEL },
     ]);
     expect(read!.powerUpLevels).toEqual([{ id: 'bomb', level: 2 }]);
   });

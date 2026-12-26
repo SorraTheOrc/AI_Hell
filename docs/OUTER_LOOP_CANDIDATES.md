@@ -1533,9 +1533,11 @@ a **real effect** rather than a silent no-op:
 - **Replay guard.** `resolveHexCapture` applies a hex grant only when the hex
   was not already held and `grantedWeapon === null`, so replaying a held hex
   neither re-raises a level nor double-banks the payout.
-- **Known follow-up.** The purchase-ladder normaliser still clamps stored level
-  rows to `MAX_PERMANENT_LEVEL` (5), so a grant-raised level above 5 would clamp
-  on the next load; tracked separately as **AH-0MXWT7FDM000Q2DH**.
+- **Resolved follow-up (AH-0MXWT7FDM000Q2DH).** The purchase-ladder normaliser
+  used to clamp stored level rows to `MAX_PERMANENT_LEVEL` (5), losing a
+  grant-raised level on the next load. The storage bound is now the campaign
+  `MAX_LEVEL` (10) — the purchase ladder stays at 5, so a grant repeat above
+  the ladder round-trips through the store and the deployment reader.
 
 ### Minimal first slice
 
