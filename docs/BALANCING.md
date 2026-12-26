@@ -1852,8 +1852,8 @@ balance report.
 
   | line | before (matchup unmodelled) | after (matchup modelled) | window | verdict |
   |---|---|---|---|---|
-  | ring 1 grind | 33.11 min | **39.34 min** (26.09–46.35) | 30–90 | in-window |
-  | ring 2 grind | 60.21 min | **57.30 min** (54.81–59.91) | 60–180 | within-tolerance (2.70 min below the floor, inside the ±12 tolerance) |
+  | ring 1 grind | 33.11 min | **39.44 min** (26.38–46.35) | 30–90 | in-window |
+  | ring 2 grind | 60.21 min | **57.76 min** (54.81–61.29) | 60–180 | within-tolerance (2.24 min below the floor, inside the ±12 tolerance) |
   | ring 1 rush | 11.84 min | 11.83 min (10.99–12.64) | 30–90 | not applicable (rush line) |
   | ring 2 rush | 35.31 min | 34.58 min (29.80–43.13) | 60–180 | not applicable (rush line) |
 
@@ -1864,8 +1864,10 @@ balance report.
   ring 1 grind to 39.34 min (still in-window) and ring 2 grind to 51.06 min
   (still within-tolerance); the producer-approved Quake/Arc AOE radius increase
   (AH-0MXTO6GDK003K79Y) then re-measured ring 2 grind to 57.30 min (still
-  within-tolerance) and ring 2 rush to 34.58 min, leaving ring 1 unchanged; the
-  table above records the current measurement. The text report prints the verdict counts it charged and the
+  within-tolerance) and ring 2 rush to 34.58 min, leaving ring 1 unchanged;
+  judging bounded hazards on their raw route (AH-0MXROBKRU0035UDM) then moved
+  ring 1 grind to 39.44 min and ring 2 grind to 57.76 min (both still in-window
+  / within-tolerance); the table above records the current measurement. The text report prints the verdict counts it charged and the
   authored matchup names it read for the played hexes; the per-deployment
   counts ride in `docs/dev/ring-timing-baseline.json`. The one-level income
   measurement re-measured alongside it (`docs/dev/one-level-income-baseline.json`).

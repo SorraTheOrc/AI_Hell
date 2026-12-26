@@ -580,12 +580,12 @@
             "baseAggression": 4,
             "aggression": 5,
             "level": 6,
-            "seconds": 14.416666666666666,
+            "seconds": 23.116666666666667,
             "captured": false,
             "minerals": 2,
             "hits": 3,
             "retries": 1,
-            "minutes": 0.4805555555555555,
+            "minutes": 0.7705555555555555,
             "loadout": {
               "hullId": "hull-1",
               "lives": 3,
@@ -612,7 +612,7 @@
             "matchups": {
               "effective": 0,
               "resisted": 0,
-              "neutral": 18
+              "neutral": 26
             }
           },
           {
@@ -657,11 +657,11 @@
             }
           }
         ],
-        "deploymentMinutes": 13.029166666666667,
+        "deploymentMinutes": 13.174166666666668,
         "betweenSortieMinutes": 12,
-        "retryMinutes": 1.0602777777777777,
+        "retryMinutes": 1.2052777777777777,
         "retakeMinutes": 0,
-        "totalMinutes": 26.089444444444446,
+        "totalMinutes": 26.379444444444445,
         "captured": 3,
         "losses": 3,
         "expectedRetakes": 0,
@@ -676,14 +676,14 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 39.33944444444444,
-        "min": 26.089444444444446,
+        "mean": 39.43611111111111,
+        "min": 26.379444444444445,
         "max": 46.349999999999994
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 16.704074074074075,
-        "min": 13.029166666666667,
+        "mean": 16.752407407407407,
+        "min": 13.174166666666668,
         "max": 19.057499999999997
       },
       "betweenSortieMinutes": {
@@ -694,8 +694,8 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 10.635370370370369,
-        "min": 1.0602777777777777,
+        "mean": 10.683703703703705,
+        "min": 1.2052777777777777,
         "max": 15.553333333333333
       },
       "retakeMinutes": {
@@ -750,7 +750,7 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 6,
-      "measuredMinutes": 39.33944444444444,
+      "measuredMinutes": 39.43611111111111,
       "withinWindow": true,
       "withinTolerance": true,
       "verdict": "in-window"
@@ -2728,12 +2728,12 @@
             "baseAggression": 5,
             "aggression": 5,
             "level": 6,
-            "seconds": 31.916666666666668,
+            "seconds": 132.36666666666667,
             "captured": false,
-            "minerals": 0,
+            "minerals": 37,
             "hits": 5,
             "retries": 1,
-            "minutes": 1.0638888888888889,
+            "minutes": 4.412222222222223,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2771,9 +2771,9 @@
               ]
             },
             "matchups": {
-              "effective": 4,
-              "resisted": 8,
-              "neutral": 21
+              "effective": 35,
+              "resisted": 39,
+              "neutral": 74
             }
           },
           {
@@ -2782,12 +2782,12 @@
             "baseAggression": 5,
             "aggression": 5,
             "level": 6,
-            "seconds": 168.63333333333333,
+            "seconds": 143.25,
             "captured": false,
-            "minerals": 46,
+            "minerals": 48,
             "hits": 5,
             "retries": 1,
-            "minutes": 5.6211111111111105,
+            "minutes": 4.775,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2827,7 +2827,7 @@
             "matchups": {
               "effective": 0,
               "resisted": 0,
-              "neutral": 154
+              "neutral": 134
             }
           },
           {
@@ -2836,12 +2836,12 @@
             "baseAggression": 5,
             "aggression": 5,
             "level": 6,
-            "seconds": 99.38333333333333,
+            "seconds": 65.76666666666667,
             "captured": false,
-            "minerals": 25,
+            "minerals": 21,
             "hits": 5,
             "retries": 1,
-            "minutes": 3.3127777777777774,
+            "minutes": 2.192222222222222,
             "loadout": {
               "hullId": "hull-3",
               "lives": 5,
@@ -2879,9 +2879,9 @@
               ]
             },
             "matchups": {
-              "effective": 9,
+              "effective": 5,
               "resisted": 0,
-              "neutral": 63
+              "neutral": 35
             }
           },
           {
@@ -2993,18 +2993,18 @@
             }
           }
         ],
-        "deploymentMinutes": 24.217222222222222,
+        "deploymentMinutes": 24.908055555555556,
         "betweenSortieMinutes": 24,
-        "retryMinutes": 11.693333333333332,
+        "retryMinutes": 12.384166666666669,
         "retakeMinutes": 0,
-        "totalMinutes": 59.91055555555555,
+        "totalMinutes": 61.29222222222222,
         "captured": 5,
         "losses": 7,
         "expectedRetakes": 0,
         "expectedLosses": 7,
         "exposedHexes": 0,
         "salvageBanked": 721,
-        "salvageForfeited": 159,
+        "salvageForfeited": 194,
         "salvageCores": 5,
         "ringSecured": true
       }
@@ -3012,15 +3012,15 @@
     "summary": {
       "totalMinutes": {
         "count": 3,
-        "mean": 57.30055555555555,
+        "mean": 57.76111111111111,
         "min": 54.81055555555555,
-        "max": 59.91055555555555
+        "max": 61.29222222222222
       },
       "deploymentMinutes": {
         "count": 3,
-        "mean": 24.064074074074075,
+        "mean": 24.294351851851854,
         "min": 23.16555555555556,
-        "max": 24.809444444444445
+        "max": 24.908055555555556
       },
       "betweenSortieMinutes": {
         "count": 3,
@@ -3030,9 +3030,9 @@
       },
       "retryMinutes": {
         "count": 3,
-        "mean": 9.23648148148148,
+        "mean": 9.466759259259259,
         "min": 7.645,
-        "max": 11.693333333333332
+        "max": 12.384166666666669
       },
       "retakeMinutes": {
         "count": 3,
@@ -3086,7 +3086,7 @@
       },
       "tolerancePercent": 10,
       "toleranceMinutes": 12,
-      "measuredMinutes": 57.30055555555555,
+      "measuredMinutes": 57.76111111111111,
       "withinWindow": false,
       "withinTolerance": true,
       "verdict": "within-tolerance"

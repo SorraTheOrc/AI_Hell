@@ -569,9 +569,13 @@ On the single-level ring sorties the retuned bot re-measures ring 1 grind
 **33.1 min** (in-window of its 30–90 window) and ring 2 grind **60.2 min**
 (in-window of its 60–180 window) at that time; once the arena began modelling
 the hex strength/weakness charge (AH-0MXHFY230007CTR8) the same lines read
-38.8 min (in-window) and 55.8 min (within-tolerance), and after the edge
-clearance term retired (AH-0MXROBAX0002NNT0) they read **39.3 min** (in-window)
-and **51.1 min** (within-tolerance). The ring-timing and one-level-income
+38.8 min (in-window) and 55.8 min (within-tolerance), after the edge
+clearance term retired (AH-0MXROBAX0002NNT0) they read 39.3 min (in-window)
+and 51.1 min (within-tolerance), the producer-approved Quake/Arc AOE radius
+increase (AH-0MXTO6GDK003K79Y) re-measured ring 2 to 57.3 min (ring 1 unchanged
+at 39.3 min), and judging bounded hazards on their raw route
+(AH-0MXROBKRU0035UDM) re-measured them to **39.4 min** (in-window)
+and **57.8 min** (within-tolerance). The ring-timing and one-level-income
 artifacts and quoted figures were re-recorded
 (`docs/dev/ring-timing-baseline.json`,
 `docs/dev/one-level-income-baseline.json`, `docs/EVALUATION.md`,

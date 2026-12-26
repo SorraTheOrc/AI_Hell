@@ -1117,21 +1117,22 @@ replace storage behind the same injectable interface (§6.6).
   sortie** (a captured hex's grant owned from the next deployment, ring 1's
   grants entering ring 2; AH-0MW9QA2YC009PSF5), each ring's deployments ramp in
   aggression as the ring's hexes are captured and the no-fire levels 1–3 play
-  as authored. The ring-2 grind is **57.3 minutes** — 24.1 of measured
-  deployments, 24 between sorties, 9.2 of modelled retries (the seven lost
+  as authored. The ring-2 grind is **57.8 minutes** — 24.3 of measured
+  deployments, 24 between sorties, 9.5 of modelled retries (the seven lost
   attempts replaying their own measured length) and 0.0 of re-capture
-  (24.1 + 24 + 9.2 + 0.0 = 57.3) — so ring 2 reads **within-tolerance** of its
-  derived 60–180 window, 2.7 min below its floor (inside the 12-minute
+  (24.3 + 24 + 9.5 + 0.0 = 57.8) — so ring 2 reads **within-tolerance** of its
+  derived 60–180 window, 2.2 min below its floor (inside the 12-minute
   tolerance), with its rebalancing
   ruling live on AH-0MWFDQCFV007BZE5; ring 1
-  measures **39.3 minutes** (16.7 of measured deployments + 12 between sorties
-  + 10.6 of modelled retries + 0.0 of re-capture) and sits **in-window** of the
-  derived 30–90 window, 9.3 minutes above its floor (AH-0MWFDQ9EY004NO4X). The
+  measures **39.4 minutes** (16.75 of measured deployments + 12 between sorties
+  + 10.68 of modelled retries + 0.0 of re-capture) and sits **in-window** of the
+  derived 30–90 window, 9.4 minutes above its floor (AH-0MWFDQ9EY004NO4X). The
   arena modelling the hex strength/weakness charge (AH-0MXHFY230007CTR8) moved
-  the pair from 33.1/60.2 to 38.8/55.8, and retiring the edge clearance term
-  (AH-0MXROBAX0002NNT0) moved them to 39.3/51.1, and the producer-approved
-  Quake/Arc AOE radius increase (AH-0MXTO6GDK003K79Y) re-measured them to these
-  figures. The
+  the pair from 33.1/60.2 to 38.8/55.8, retiring the edge clearance term
+  (AH-0MXROBAX0002NNT0) moved them to 39.3/51.1, the producer-approved Quake/Arc
+  AOE radius increase (AH-0MXTO6GDK003K79Y) re-measured them to 39.3/57.3, and
+  judging bounded hazards on their raw route (AH-0MXROBKRU0035UDM) moved them to
+  these figures. The
   pair was re-measured when the review follow-up retuned the competent bot's
   mineral eagerness after the on-route diversion bonus changed its pickup
   routing (AH-0MXLSW8A6009B3KE), after the F6 one-per-category

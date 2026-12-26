@@ -59,6 +59,7 @@ import type { EnemyMovementClass } from '../../../core/configTypes';
 import { resolveCompetentTunables } from './tunables';
 import { createCompetentBehaviours } from './behaviours';
 import { COMPETENT_GOAL_IDS, createCompetentGoals } from './goals';
+import { COMPETENT_BOT_CONTENT } from './content';
 
 const T = COMPETENT_BOT_TUNABLES;
 const PLAYER = { x: 480, y: 270, vx: 0, vy: 0 };
@@ -1924,5 +1925,64 @@ describe('committed-course bearing carry across seams (AH-0MXROBEEW009EF79)', ()
     expect(memory.committedBearing.holding).toBe(false);
     expect(memory.committedBearing.heldX).toBe(0);
     expect(memory.committedBearing.hasPrevious).toBe(false);
+  });
+});
+
+/**
+ * Bounded hazards judged on their reachable route (AH-0MXROBKRU0035UDM).
+ *
+ * A `wrapAware: false` archetype (`march`) never crosses a seam, so the shared
+ * steering geometry and predictive test measure it on the raw straight line.
+ * A seam-crossing shortcut must not make it look near, while a seam-aware
+ * hazard keeps the existing torus ranking and avoidance unchanged.
+ */
+describe('bounded hazards judged on their reachable route (AH-0MXROBKRU0035UDM)', () => {
+  // Player 20 px inside the left edge, hazard 40 px across the seam at x=940:
+  // wrapped separation 40 px, raw separation 920 px.
+  const player = { x: 20, y: 270, vx: 0, vy: 0 };
+
+  function worldFor(archetype: string) {
+    return buildBotWorld(
+      makeSnapshot({ player, enemies: [enemy(940, 270, archetype)] }),
+      undefined,
+      COMPETENT_BOT_CONTENT,
+    );
+  }
+
+  it('measures a bounded hazard on its raw route, not across the seam', () => {
+    const bounded = worldFor('march');
+    expect(bounded.hazards[0].wrapAware).toBe(false);
+    const derived = buildSteeringDerived(bounded, T);
+    expect(derived.hazards[0].distance).toBeCloseTo(920, 6);
+    expect(derived.nearestHazardDistance).toBeCloseTo(920, 6);
+    // Heading over the left seam neither threatens nor loses clearance.
+    const safety = evaluateDirection(-1, 0, bounded, T);
+    expect(safety.safe).toBe(true);
+    expect(safety.clearance).toBe(T.clearanceCap);
+    expect(hazardThreatensPlayer(player, bounded.hazards[0], T)).toBe(false);
+  });
+
+  it('leaves a wrap-aware hazard on the torus unchanged (regression)', () => {
+    const aware = worldFor('scout');
+    const derived = buildSteeringDerived(aware, T);
+    expect(derived.hazards[0].distance).toBeCloseTo(40, 6);
+    expect(evaluateDirection(-1, 0, aware, T).safe).toBe(false);
+    expect(hazardThreatensPlayer(player, aware.hazards[0], T)).toBe(true);
+  });
+
+  it('does not rank a bounded hazard across the seam ahead of a nearer raw hazard', () => {
+    // march across the seam: wrapped 40 / raw 920. scout 200 px east: raw 200.
+    const world = buildBotWorld(
+      makeSnapshot({
+        player,
+        enemies: [enemy(940, 270, 'march'), enemy(220, 270, 'scout')],
+      }),
+      undefined,
+      COMPETENT_BOT_CONTENT,
+    );
+    const derived = buildSteeringDerived(world, T);
+    expect(derived.hazards[0].distance).toBeCloseTo(920, 6);
+    expect(derived.hazards[1].distance).toBeCloseTo(200, 6);
+    expect(derived.nearestHazardDistance).toBeCloseTo(200, 6);
   });
 });

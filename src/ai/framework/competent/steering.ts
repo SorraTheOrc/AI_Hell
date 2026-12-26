@@ -120,6 +120,7 @@ import {
   wrappedDistance,
   type WrapWorld,
 } from '../../../utils/wrapGeometry';
+import { routeAxisDelta } from '../wrapGeometry';
 import {
   HAZARD_MOTION_MAX_SAMPLES,
   HAZARD_MOTION_SAMPLE_STEP,
@@ -581,8 +582,10 @@ export function hazardThreatensPlayer(
     height: t.playfieldHeight,
   };
   if (!t.hazardPredictionEnabled || !moving) {
-    const dx = wrappedAxisDelta(player.x, hx, torus.width);
-    const dy = wrappedAxisDelta(player.y, hy, torus.height);
+    // A bounded hazard (`wrapAware: false`) never crosses a seam, so its
+    // reachable route is the raw straight line (AH-0MXROBKRU0035UDM).
+    const dx = routeAxisDelta(player.x, hx, hazard.wrapAware, torus.width);
+    const dy = routeAxisDelta(player.y, hy, hazard.wrapAware, torus.height);
     return Math.hypot(dx, dy) < t.dangerMargin;
   }
   // One sampled predictive test for every hazard class; the disabled and
@@ -843,11 +846,14 @@ export interface SteeringCandidateMotion {
 /** One hazard with its **direction-independent** geometry from the player. */
 export interface DerivedHazard {
   readonly hazard: BotHazardPoint;
-  /** Wrapped x delta from the player to the hazard (`wrappedAxisDelta`). */
+  /**
+   * Relative x delta from the player to the hazard on the route it can take
+   * (wrapped for a seam-aware hazard, raw for a bounded one).
+   */
   readonly rx: number;
-  /** Wrapped y delta from the player to the hazard. */
+  /** Relative y delta from the player to the hazard on its reachable route. */
   readonly ry: number;
-  /** `Math.hypot(rx, ry)` — the positional distance. */
+  /** `Math.hypot(rx, ry)` — the positional distance on that route. */
   readonly distance: number;
 }
 
@@ -912,8 +918,11 @@ function deriveHazards(
 ): DerivedHazard[] {
   const derived: DerivedHazard[] = [];
   for (const hazard of hazards) {
-    const rx = wrappedAxisDelta(player.x, hazard.x, torus.width);
-    const ry = wrappedAxisDelta(player.y, hazard.y, torus.height);
+    // Judge each hazard on the route it can actually take: a bounded hazard
+    // (`wrapAware: false`) is measured on the raw straight line, so a
+    // seam-crossing shortcut never makes it look nearer (AH-0MXROBKRU0035UDM).
+    const rx = routeAxisDelta(player.x, hazard.x, hazard.wrapAware, torus.width);
+    const ry = routeAxisDelta(player.y, hazard.y, hazard.wrapAware, torus.height);
     derived.push({ hazard, rx, ry, distance: Math.hypot(rx, ry) });
   }
   return derived;

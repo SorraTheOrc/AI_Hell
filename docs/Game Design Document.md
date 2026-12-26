@@ -4744,9 +4744,9 @@ Measured baseline (seeds 1–3, competent bot; artifact
 
 | Ring | Line | Total mean (min–max) | Losses | Budget |
 |---|---|---|---|---|
-| 1 (6 hexes) | grind | **39.3 min** (26.1–46.3) | 4.3 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | grind | **39.4 min** (26.4–46.3) | 4.3 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
 | 1 (6 hexes) | rush | **11.8 min** (11.0–12.6) | 1.0 | ring not secured |
-| 2 (12 hexes) | grind | **57.3 min** (54.8–59.9) | 7.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | grind | **57.8 min** (54.8–61.3) | 7.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
 | 2 (12 hexes) | rush | **34.6 min** (29.8–43.1) | 1.0 | ring not secured |
 
 The per-hex budget **5–15 minutes per deployment** (AH-0MWHU5AV800969NA)
@@ -4766,11 +4766,13 @@ models the hex **strength/weakness charge** (AH-0MXHFY230007CTR8) — every
 connected enemy shot is resolved through the shipped pure matchup rule and its
 hit points are spent barrier-first — which moved the pair to 38.8 / 55.8 min;
 retiring the edge clearance term (AH-0MXROBAX0002NNT0) then re-measured them to
-39.3 / 51.1 min, and the producer-approved Quake/Arc AOE radius increase
-(AH-0MXTO6GDK003K79Y) re-measured ring 2 to 57.3 min (ring 1 unchanged at 39.3 min).
-Ring 1 grind **39.3 min** against its derived 30–90 window reads
-**`in-window`** (9.3 min above the 30-minute window floor), and ring 2 grind
-**57.3 min** against 60–180 reads **`within-tolerance`** (2.7 min below the
+39.3 / 51.1 min, the producer-approved Quake/Arc AOE radius increase
+(AH-0MXTO6GDK003K79Y) re-measured ring 2 to 57.3 min (ring 1 unchanged at 39.3 min),
+and judging bounded hazards on their raw route (AH-0MXROBKRU0035UDM) re-measured
+them to 39.4 / 57.8 min.
+Ring 1 grind **39.4 min** against its derived 30–90 window reads
+**`in-window`** (9.4 min above the 30-minute window floor), and ring 2 grind
+**57.8 min** against 60–180 reads **`within-tolerance`** (2.2 min below the
 window floor, inside the 12-minute tolerance) — verdicts computed by the
 harness from the producer's per-hex
 budget, never a re-word of the old window. The pair was re-measured when the
@@ -4977,7 +4979,7 @@ pinned separately.
 Two lines are measured, and both are viable:
 
 - **Grind** — every hex weakest-aggression-first, the weapon hex last, ring
-  secured: **39.3 min** for ring 1 and **57.3 min** for ring 2, banking salvage
+  secured: **39.4 min** for ring 1 and **57.8 min** for ring 2, banking salvage
   and ending with a held ring.
 - **Rush** — the weapon hex first, then straight into the next ring: **11.8 min**
   and **34.6 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈5.3 / 10.4
@@ -4989,8 +4991,8 @@ and banks the salvage. Both lines are playable in the shipped capture cycle —
 the captured weapon hex is the ring's capstone, so holding it opens the next
 ring (`isRingOpenable`) while the skipped hexes are carried with their own
 aggression and defenders for the frontier tick. The re-measured grind totals
-are re-rated against the per-hex budget's derived windows: ring 1 **39.3 min**
-vs 30–90 reads **`in-window`**, ring 2 **57.3 min** vs 60–180 reads
+are re-rated against the per-hex budget's derived windows: ring 1 **39.4 min**
+vs 30–90 reads **`in-window`**, ring 2 **57.8 min** vs 60–180 reads
 **`within-tolerance`** — each is recorded with its
 new measurement and re-ruled
 by its own linked rebalancing item (**AH-0MWFDQ9EY004NO4X** ring 1,
