@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import botTuningJson from '../data/bot-tuning.json';
 import type {
   AsteroidsInput,
   FourDirectionalInput,
@@ -17,6 +18,7 @@ import type {
 import { AsteroidsModel } from '../utils/movementModel';
 import {
   BOT_HUMAN_INPUT_TUNABLES,
+  type BotHumanInputTunables,
   BotInputGovernor,
   toAsteroidsInput,
 } from './botHumanLike';
@@ -1922,5 +1924,186 @@ describe('aim damping — reversal hold and stable aim bias (AH-0MWT4BBYO0085CN8
       bearings.push(Math.atan2(intent.dirY ?? 0, intent.dirX ?? 0));
     }
     expect(new Set(bearings.map((b) => b.toFixed(9))).size).toBeGreaterThan(1);
+  });
+});
+
+// ── Reverse-press emission carry (AH-0MXTGQ8PE0053GBZ · AC3/AC4) ────
+
+describe('reverse-press emission carry — red-first pins (AH-0MXTGQ8PE0053GBZ AC4)', () => {
+  const DT = 1 / 60;
+  const CONTEXT = {
+    scheme: 'asteroids' as const,
+    facing: 0,
+    reverseEnabled: true,
+  };
+
+  /** The shipped `Default` preset's human tunables, read from the bundled JSON. */
+  function shippedDefaultHuman(): BotHumanInputTunables {
+    const configs =
+      (botTuningJson as {
+        configs?: readonly { name?: string; values?: { human?: unknown } }[];
+      }).configs ?? [];
+    const human = configs.find((config) => config.name === 'Default')?.values
+      ?.human;
+    if (human === undefined || typeof human !== 'object' || human === null) {
+      throw new Error('src/data/bot-tuning.json has no Default human tunables');
+    }
+    return human as BotHumanInputTunables;
+  }
+
+  /** A precise steering intent aimed at `bearing`. */
+  function intentAt(bearing: number, reverse = false, thrust = false) {
+    return {
+      ...input(),
+      dirX: Math.cos(bearing),
+      dirY: Math.sin(bearing),
+      thrust,
+      reverse,
+    };
+  }
+
+  /** The nose-on-bearing reverse brake: `reverse` with no turn keys. */
+  const brake = (): AsteroidsInput => ({
+    forward: false,
+    turnLeft: false,
+    turnRight: false,
+    reverse: true,
+  });
+
+  it.fails(
+    '(a) carries a held reverse press through a nose crossing out of the alignment band while the turn key follows the live intent',
+    () => {
+      // Red-first (it.fails) until the carry lands: pre-change, the emitted
+      // `reverse` drops to `false` as soon as the nose leaves the burn
+      // alignment band (0.26 rad on the shipped Default preset), even though
+      // the reverse press hold (315–950 ms) is still running — the retro
+      // thruster flickers. After the carry the same window emits reverse:true
+      // throughout, with the turn key still resolved from the live intent.
+      const governor = new BotInputGovernor(shippedDefaultHuman(), 1);
+      const reverseAtZero = intentAt(0, true);
+      const start = governor.update(
+        reverseAtZero,
+        DT,
+        CONTEXT,
+      ) as AsteroidsInput;
+      // Nose on the travel bearing: the press starts as a no-turn brake.
+      expect(start).toEqual(brake());
+
+      // The nose crosses out of the 0.26 rad alignment band while the press
+      // hold (min 315 ms - 6% gentle = 296.1 ms) has ~130 ms left.
+      for (let tick = 0; tick < 8; tick += 1) {
+        const out = governor.update(reverseAtZero, DT, {
+          ...CONTEXT,
+          facing: 0.6,
+        }) as AsteroidsInput;
+        // The held press stays emitted through the crossing...
+        expect(out.reverse).toBe(true);
+        // ...and the turn key still follows the live intent (the nose is
+        // +0.6 rad off the bearing, so the reverse run turns right).
+        expect(out.turnRight).toBe(true);
+        expect(out.turnLeft).toBe(false);
+        expect(out.forward).toBe(false);
+      }
+    },
+  );
+
+  it('(b) keeps the emitted stream unchanged with the cadence band off', () => {
+    // turnPressMaxMs = 0 is the compiled factory default: the cadence-band
+    // predicate is off, so the carry must not reach the pre-change arms. Every
+    // tick is pinned over a window that starts in the alignment band and then
+    // crosses out of it; the reverse press hold is still running (min 296 ms)
+    // but the emitted reverse must drop to false on the crossing as before.
+    const governor = new BotInputGovernor(
+      { ...shippedDefaultHuman(), turnPressMaxMs: 0 },
+      1,
+    );
+    const reverseAtZero = intentAt(0, true);
+    const stream: AsteroidsInput[] = [];
+    stream.push(governor.update(reverseAtZero, DT, CONTEXT) as AsteroidsInput);
+    for (let tick = 0; tick < 8; tick += 1) {
+      stream.push(
+        governor.update(reverseAtZero, DT, {
+          ...CONTEXT,
+          facing: 0.6,
+        }) as AsteroidsInput,
+      );
+    }
+    expect(stream).toEqual([
+      brake(),
+      ...Array.from({ length: 8 }, () => ({
+        forward: false,
+        turnLeft: false,
+        turnRight: true,
+        reverse: false,
+      })),
+    ]);
+  });
+
+  it('(c) pins the nose-on-bearing reverse as an immediate no-turn brake', () => {
+    const governor = new BotInputGovernor(shippedDefaultHuman(), 1);
+    const reverseAtZero = intentAt(0, true);
+    // The brake is emitted on the very first tick and held, never delayed or
+    // dropped by the turn cadence or a pending carry.
+    for (let tick = 0; tick < 5; tick += 1) {
+      const out = governor.update(reverseAtZero, DT, CONTEXT) as AsteroidsInput;
+      expect(out).toEqual(brake());
+    }
+  });
+
+  it('(c) never delays a hazard brake: a genuine large correction bypasses the re-press cooldown', () => {
+    // The reaction cadence is turned off here to isolate the turn-cadence
+    // brake exemption (the same way the cadence suite above does): with the
+    // 260 ms reaction window the next decision cannot commit while the 100 ms
+    // cooldown is still running.
+    const governor = new BotInputGovernor(
+      { ...shippedDefaultHuman(), reactionTimeMs: 0 },
+      1,
+    );
+    // Start a right turn press, then release it and wait for the key to come
+    // up so the re-press cooldown is armed.
+    const pressed = governor.update(
+      intentAt(Math.PI / 2),
+      DT,
+      CONTEXT,
+    ) as AsteroidsInput;
+    expect(pressed.turnRight).toBe(true);
+    let out = pressed;
+    for (let i = 0; i < 40 && (out.turnRight || out.turnLeft); i += 1) {
+      out = governor.update(intentAt(0), DT, CONTEXT) as AsteroidsInput;
+    }
+    expect(out.turnRight).toBe(false);
+    expect(out.turnLeft).toBe(false);
+    // Immediately ask for a large opposite correction (π/2 rad off, beyond the
+    // 0.26 + 0.25 rad deadband-plus-hysteresis margin): it must start at once
+    // rather than wait out the 100 ms cooldown.
+    const hazardBrake = governor.update(
+      intentAt(-Math.PI / 2),
+      DT,
+      CONTEXT,
+    ) as AsteroidsInput;
+    expect(hazardBrake.turnLeft).toBe(true);
+    expect(hazardBrake.turnRight).toBe(false);
+  });
+
+  it('(c) gates every emitted reverse on reverseEnabled, including mid-press', () => {
+    const governor = new BotInputGovernor(shippedDefaultHuman(), 1);
+    const reverseAtZero = intentAt(0, true);
+    // Start a reverse press with the thruster enabled.
+    const started = governor.update(
+      reverseAtZero,
+      DT,
+      CONTEXT,
+    ) as AsteroidsInput;
+    expect(started.reverse).toBe(true);
+    // Disable the thruster mid-press: the gate must hold every tick even
+    // though the press hold (and any carry) is still running, aligned or not.
+    for (let tick = 0; tick < 8; tick += 1) {
+      const out = governor.update(reverseAtZero, DT, {
+        ...CONTEXT,
+        facing: tick % 2 === 0 ? 0 : 0.6,
+        reverseEnabled: false,
+      }) as AsteroidsInput;
+      expect(out.reverse).toBe(false);
+    }
   });
 });
