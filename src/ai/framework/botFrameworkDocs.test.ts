@@ -224,6 +224,28 @@ describe('Bot framework is documented (AH-0MUY08WKB002N1N6)', () => {
     expect(doc).toMatch(/factory defaults\s+stay off/i);
   });
 
+  it('documents the reverse-press emission carry and the restored arena cap (AH-0MY31G8EY009XSAU)', () => {
+    // The retro-thruster flicker is *explained* (a held press is carried
+    // through the alignment gate, band-gated on the turn-press cadence) and
+    // the arena reverse cap is back at its measured 1.7 /s, so a future
+    // chatter regression reads as a failure rather than an accepted number.
+    expect(doc).toMatch(/reverse-press emission carry/i);
+    expect(doc).toContain('humanTurnPressBandEnabled()');
+    expect(doc).toContain('resolveReversePress');
+    // The measured figure with the restored cap replaces the 5.0 /s re-base.
+    expect(doc).toContain(
+      '| Arena oscillation `reverseTransitionsPerSecond` (cap) | 0.627 (cap 1.7) | **0.9844 (cap 1.7)** |',
+    );
+    expect(doc).not.toMatch(/cap 5\.0/);
+    // The flicker is no longer described as an open follow-up.
+    expect(doc).not.toMatch(/tracked as the linked follow-up/i);
+    // Every shipped-preset measure the carry moved is recorded before/after
+    // rather than silently re-snapped.
+    for (const figure of ['0.4876', '0.8622', '0.2114']) {
+      expect(doc).toContain(figure);
+    }
+  });
+
   it('documents the activity model and its regression guard (AH-0MX8U1V56001IOD6)', () => {
     // The three activities, the idle definition, the hold-station exclusion
     // and the lifecycle posture are stated once, and the guard that locks the

@@ -291,6 +291,19 @@ table for the opportunistic-collection change is recorded in
 the turn-press cadence table is in
 [BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
 
+**Reverse-press emission carry (AH-0MXTGQ8PE0053GBZ · AH-0MY31G7TP006H5KG).**
+At the human cadence the nose crossed the burn alignment that gates the retro
+press more often, so the *emitted* reverse channel flickered even though the
+`reversePresses` counter read 0 on the shipped preset. The governor now carries
+a held reverse press through the alignment gate — gated on the same
+`humanTurnPressBandEnabled()` predicate as the turn-press band, touching only
+the `reverse` flag and consuming no RNG draw — so one reverse press is one
+visible burn. With the carry the arena oscillation sweep (seeds 1/7/42) measures
+pooled `reverseTransitionsPerSecond` **0.9844 /s** (was 3.8911 /s) and the arena
+cap in `src/ai/eval/oscillation.test.ts` is restored to its measured **1.7 /s**.
+The before/after shipped-preset skirmish measures are recorded in
+[BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
+
 Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
 — arms, report/compare contract, exit codes and extension points.
 

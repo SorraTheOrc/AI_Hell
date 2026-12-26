@@ -143,3 +143,15 @@ describe('Tune-loop safety contract is documented in EVALUATION.md (AH-0MVSE1PG7
     expect(doc).toMatch(/SIGKILL/);
   });
 });
+
+describe('Reverse-press emission carry is documented in EVALUATION.md (AH-0MY31G8EY009XSAU)', () => {
+  const doc = fs.readFileSync(DOC_PATH, 'utf8');
+
+  it('describes the reverse emission carry and the restored arena cap (AC4)', () => {
+    expect(doc).toMatch(/reverse-press emission carry/i);
+    expect(doc).toContain('humanTurnPressBandEnabled()');
+    // The arena reverse-chatter cap is back at its measured value.
+    expect(doc).toMatch(/1\.7 \/s/);
+    expect(doc).toMatch(/AH-0MXTGQ8PE0053GBZ/);
+  });
+});

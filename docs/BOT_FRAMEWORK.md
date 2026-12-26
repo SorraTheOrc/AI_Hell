@@ -2114,6 +2114,16 @@ treats a turn press as a human key burst.
 - **Live tuning (AC5).** `turnPressMaxMs` and `turnCooldownMs` are registered
   in `src/ai/tuningFields.ts` (group `human`) so the `GymBotTuning` panel edits
   them live; `PlayScene`'s demo bot and every gym fly the one shared governor.
+- **Reverse-press emission carry (AH-0MXTGQ8PE0053GBZ · AC4).** A **held**
+  reverse press stays emitted through the alignment gate: while the press hold
+  is still running, `resolveReversePress` records that the hold owned the tick
+  and the asteroids post-processing keeps `reverse: true` even when
+  `toAsteroidsInput` drops it for an off-band travel bearing, so one press is
+  one visible burn instead of a flicker. The carry is gated on
+  `humanTurnPressBandEnabled()` — the same predicate the turn-press band uses,
+  so the compiled factory defaults stay byte-identical — and on
+  `reverseEnabled`, touches only the `reverse` flag (the turn keys keep
+  following the live intent), and consumes no RNG draw.
 - **Style fit (AC6).** `src/ai/style/fitting.ts` raises the turn-press clamp to
   **100–240 ms** (never below a human tap) and re-derives the mapping so a
   typical human (300 ms mean hold) reproduces the shipped 120 ms floor with a
@@ -2169,7 +2179,7 @@ re-recorded, keeping every *pre-change* fixture untouched:
 |---|---|---|
 | Skirmish `engagedShare` (strict) | 0.5636 | **0.5015** |
 | Skirmish `engagedShareInReach` (target 0.85) | 0.8733 | **0.9002** |
-| Arena oscillation `reverseTransitionsPerSecond` (cap) | 0.627 (cap 1.7) | **3.8911 (cap 5.0)** |
+| Arena oscillation `reverseTransitionsPerSecond` (cap) | 0.627 (cap 1.7) | **0.9844 (cap 1.7)** |
 | Arena oscillation `turnSignFlipsPerSecond` (cap 2.0) | 1.664 | **1.0889** |
 | Control-loop flip rate (cap 1.0) | 0.191 | **0.1022** |
 
@@ -2180,11 +2190,44 @@ skirmish reads **0.4998** strict engaged share and **0.9089** in-reach
 `alignmentToleranceRad = 0.26` alone accounts for most of the engaged-share
 move (a flat 120 ms / no-band control at 0.26 rad measures 0.5588 strict,
 0.8029 in reach), so it is the mandated wider deadband rather than the band or
-cooldown. The reverse-transition rise is retro-channel flicker (the nose
-crosses the burn alignment more often at the new cadence); it is tracked as the
-linked follow-up **AH-0MXTGQ8PE0053GBZ** (retro-thruster chatter, out of this
-item's scope). The style-match representative seed moved from 31 to 23 when the
+cooldown. The style-match representative seed moved from 31 to 23 when the
 fitted governor's press floor changed; the 32-seed sweep still passes.
+
+**Reverse-press emission carry and the restored cap (AH-0MXTGQ8PE0053GBZ ·
+AH-0MY31G7TP006H5KG).** The reverse-transition rise was retro-channel flicker:
+at the human cadence the nose crossed the burn alignment that gates the retro
+press more often, and each crossing dropped an in-progress reverse press for a
+tick. The governor now **carries a held reverse press through the alignment
+gate** — `resolveReversePress` records a still-running hold and the asteroids
+post-processing keeps `reverse: true` while that hold runs — gated on the same
+`humanTurnPressBandEnabled()` predicate as the turn-press band, so the compiled
+factory defaults stay byte-identical. The carry touches only the `reverse`
+flag, consumes no RNG draw, adds no tuning knob, and never bypasses the ship's
+`reverseEnabled` flag or the safety brake.
+
+With the carry the arena oscillation sweep (seeds 1/7/42) measures pooled
+`reverseTransitionsPerSecond` **3.8911 /s → 0.9844 /s** (per class: chaser
+1.3444, diver 2.0778, patroller 1.2444, formation 0.0889, roamer 0.1667), so
+the cap in `src/ai/eval/oscillation.test.ts` is **restored to its measured
+1.7 /s**. The control-loop caps still hold (measured
+`reverseTransitionsPerSecond` 0 /s < 0.35, `driveSignFlipsPerSecond` 0 /s <
+0.25, `thrustTransitionsPerSecond` 0 /s < 1.7), and every pre-change fixture
+(`oscillation.baseline.json`, `aimOscillation.baseline.json`,
+`engagement.baseline.json`, and the `.control` arm of
+`engagementShippedSkirmish.baseline.json`) stays byte-identical.
+
+**Shipped-preset skirmish movement (recorded, not re-snapped).** The hold's
+output carry moves the shipped `Default` skirmish arm; per the *Fixture and cap
+policy* the `.shipped` block was re-recorded from the measured run and the
+`.control` block left untouched. Before carry → after carry (shipped `Default`):
+
+| Measure | Before carry | After carry | Target |
+|---|---|---|---|
+| Skirmish `engagedShare` (strict) | 0.4998 | **0.4876** | recorded |
+| Skirmish `engagedShareInReach` | 0.9089 | **0.8622** | ≥ 0.85 (met) |
+| Skirmish `hitRate` | 0.1754 | **0.2114** | ≥ 0.15 (met) |
+| Skirmish `playerDeaths` | 0 | **0** | ≤ control 0 (met) |
+| Skirmish `playerHits` | 3 | **2** | recorded |
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 
