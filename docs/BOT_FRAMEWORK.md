@@ -1198,11 +1198,52 @@ is genuinely nearer and the four edges are no longer walls.
   wall, so it is neither a safety nor a clearance constraint
   (`botDecision.ts`, `competent/tunables.ts`, `style/fitting.ts`,
   `tuningFields.ts`, `src/data/bot-tuning.json`). A saved config that still
-  carries the field loads and ignores it. The distance-to-edge clearance term
-  itself is retired from both `evaluateDirection` and the legacy
+  carries the field loads and ignores it.
+- **An edge is not a clearance sink on a wrap arena.** The distance-to-edge
+  clearance term is retired from both `evaluateDirection` and the legacy
   `evaluateVector` (AH-0MXROBAX0002NNT0), so a seam-crossing bearing is never
   out-scored by a seam-hugging one; clearance comes only from genuine hazards
-  and incoming fire.
+  and incoming fire, and `clearanceCap` still clamps and ranks that clearance
+  unchanged.
+- **Seam crossing rule (AH-0MXRLSINN007930D).** The decision made just before
+  a seam crossing is re-anchored rather than recomputed from discontinuous
+  post-crossing geometry ("the target is now behind me on the other side of
+  the seam"):
+  - **Committed-course carry-across-crossing.** A crossing is a raw position
+    jump of more than half the torus on either axis between consecutive
+    decision ticks. On the crossing tick the bearing chosen on the previous
+    tick is carried across it (`applyCommittedCourse` in
+    `competent/steering.ts`; state in `BotMemory.committedBearing`, no
+    per-tick allocation and no wall clock). The wrapped objective geometry
+    must still be within the angular hysteresis
+    `committedBearingToleranceRad` (radians); a larger genuine geometry change
+    re-chooses immediately.
+  - **Hysteresis window.** The carry is bounded by
+    `postSeamCrossingWindowSeconds` (1 s compiled default, 60 ticks at 60 Hz):
+    when the window expires the normal fan takes over again, so a deliberate
+    later course change is never attributed to the crossing. The boundary
+    harness reads this same field as its post-crossing measurement window
+    ([docs/EVALUATION.md](./EVALUATION.md#boundary-confusion-harness)).
+  - **Threat-release escape.** A genuine threat invalidates the carry
+    immediately: if the carried bearing is no longer safe under
+    `evaluateDirection` (hazards, incoming fire) it is dropped for the fresh
+    safe decision, mirroring the invalidation rule of `commitment.ts`.
+  - **Knobs and kill switch.** `committedBearingToleranceRad` is a
+    `CompetentBotTunables` field wired through `src/ai/tuningFields.ts`, the
+    style/fitting path and `src/data/bot-tuning.json` (saved configs that
+    predate it still load). Its compiled default is `0` — the kill switch —
+    so every pre-change measurement (aim-accuracy, oscillation, engagement,
+    the boundary-confusion baseline and the gym-parity fixtures) stays
+    byte-identical; the shipped `Default` tuning preset turns the carry on at
+    `0.35` rad.
+  - **Seam-aware stickiness and bounded hazards.** `holdEngagedTarget`
+    (`competent/behaviours.ts`) matches the committed engagement target on the
+    wrapped torus within `STICKY_TARGET_RADIUS_PX` (48 px), so a body that
+    re-enters through the opposite edge stays the same target. A bounded
+    archetype (`wrapAware: false`, e.g. `march`) never crosses a seam, so its
+    threat and hazard queries are judged on the raw straight line instead of
+    the unreachable wrapped route; `wrapAware` is a single-sourced content
+    profile flag defaulting to `true`.
 - **Human-like governor preserved.** `src/ai/botHumanLike.ts` is unchanged:
   reaction cadence, W/A/D control mapping, reverse control, seeded aim-skill
   noise and human-feel thrust presses all still apply. Wrap-awareness is a

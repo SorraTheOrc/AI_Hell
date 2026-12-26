@@ -307,6 +307,54 @@ The before/after shipped-preset skirmish measures are recorded in
 Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
 — arms, report/compare contract, exit codes and extension points.
 
+## Boundary-confusion harness
+
+The demo bot's seam-crossing behaviour has a deterministic counter suite
+(`src/ai/eval/boundaryConfusion.ts`, child AH-0MXROB5L0005E88T of epic
+AH-0MXRLSINN007930D) so a boundary fix is verified against a number instead of
+by eye. It is a **pure fold over a per-tick trace** — no wall clock, no RNG —
+mirroring `turnChurn.ts`'s trace-in / counters-out shape:
+
+| Counter | What it counts |
+|---|---|
+| `seamCrossings` | Ticks where the ship's position wraps across a field edge (a raw jump of more than half the field on either axis). |
+| `bearingFlips` | Post-crossing ticks where the ship's heading turns more than 90° away from the bearing it was committed to at the crossing (the "target is now behind me across the seam" flip). |
+| `uTurns` | Post-crossing ticks where the ship's heading reverses by more than 90° relative to its heading at the crossing, target or no target. |
+| `hesitationTicks` | Post-crossing ticks where the ship's speed falls below `BOUNDARY_HESITATION_SPEED_PX_S` (20 px/s) — a hover instead of progress. |
+
+The **post-crossing window** is read from the named
+`CompetentBotTunables.postSeamCrossingWindowSeconds` field (1 s at 60 Hz),
+never a literal in the harness or its tests, and the report records the window
+it folded with; a reversed heading beyond the window is not counted. The
+counter names are exported as `BOUNDARY_CONFUSION_COUNTERS` so the harness,
+the baseline guard and any report cannot drift. `summariseBoundaryConfusion`
+folds a supplied trace; `runBoundaryConfusion` flies the documented seeded
+arena matrix through the shipped compiled-default brain (`createCompetentBotBrain`)
+and folds each run. The metric is re-exported from the eval CLI core
+(`src/ai/eval/cli.ts`) and `src/ai/eval/index.ts`; the arena itself is the
+same closed-loop headless arena described above, so it measures the same
+wrapped world the bot faces in the game.
+
+The documented matrix is seeds **7, 42 and 5**, **1800 ticks** each at
+`1/60` s (`BOUNDARY_CONFUSION_SEEDS` / `BOUNDARY_CONFUSION_TICKS` /
+`BOUNDARY_CONFUSION_DT`), chosen so the pooled baseline exercises every
+counter. Run the re-measurement and its guards with:
+
+```bash
+# re-measure the matrix and assert it reproduces the pinned baseline
+npx vitest run --project unit src/ai/eval/boundaryConfusion.test.ts
+```
+
+The pinned baseline lives at
+[`src/ai/eval/boundaryConfusion.baseline.json`](../src/ai/eval/boundaryConfusion.baseline.json)
+and is re-run by `src/ai/eval/boundaryConfusion.test.ts` (two runs
+byte-identical, exact match against the fixture, window recorded). It is the
+**pre-change** figure for the shipped compiled-default brain — where
+`committedBearingToleranceRad` is `0`, the carry's kill switch — and its
+pooled baseline reads **11 seam crossings, 7 bearing flips, 1 U-turn and 14
+hesitation ticks** over 5303 ticks. The seam-crossing rule itself is recorded
+in [BOT_FRAMEWORK §9.11](./BOT_FRAMEWORK.md#911-wrap-aware-torus-model-ah-0mvmisf0q00314lg).
+
 ## Same-seed human comparison
 
 `--human recordings/human.jsonl` loads a recording produced by the existing
@@ -671,6 +719,10 @@ attack chance.
 - `src/ai/eval/experienceTargets.test.ts` — the intended-experience targets
   schema, the pure comparator and the validation report
   ([`docs/EXPERIENCE_VALIDATION.md`](./EXPERIENCE_VALIDATION.md)).
+- `src/ai/eval/boundaryConfusion.test.ts` — the boundary-confusion metric:
+  trace folds, the named post-crossing window and the pinned baseline (this
+  document's
+  [Boundary-confusion harness](#boundary-confusion-harness) section).
 - `src/ai/eval/ringTiming.test.ts` — the ring-timing harness: deployment plan,
   modelled allowances, budget verdicts, determinism against the real arena, the
   two ring budgets and the rush-vs-grind comparison (this document's
