@@ -460,3 +460,21 @@ describe('defaultFit', () => {
     expect(fit.humanInput.allowDown).toBe(BOT_HUMAN_INPUT_TUNABLES.allowDown);
   });
 });
+
+describe('committed-course bearing tolerance through fitting (AH-0MXROBEEW009EF79)', () => {
+  it('preserves the knob from the shipped default and an explicit base', () => {
+    // The fitted bot spreads the base tunables, so the seam-carry knob is
+    // carried through fitting and safety enforcement untouched.
+    const fit = fitStyle(features());
+    expect(fit.tunables.committedBearingToleranceRad).toBe(
+      COMPETENT_BOT_TUNABLES.committedBearingToleranceRad,
+    );
+    const custom = fitStyle(features(), {
+      base: { committedBearingToleranceRad: 0.6 },
+    });
+    expect(custom.tunables.committedBearingToleranceRad).toBe(0.6);
+    expect(defaultFit().tunables.committedBearingToleranceRad).toBe(
+      COMPETENT_BOT_TUNABLES.committedBearingToleranceRad,
+    );
+  });
+});

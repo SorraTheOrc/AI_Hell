@@ -10,6 +10,8 @@
  *
  * - `commitment` — the goal-commitment / hysteresis state
  *   ({@link CommitmentState}); advanced by {@link selectCommittedGoal}.
+ * - `committedBearing` — the committed-course bearing state carried across a
+ *   screen-edge seam by the steering fan (AH-0MXROBEEW009EF79).
  * - `ticks` — the number of decision ticks advanced (useful for goals that
  *   want a deterministic tick counter rather than a wall clock).
  * - `scratch` — a free-form, goal-keyed scratch space for behaviour state
@@ -28,7 +30,9 @@
 
 import {
   createCommitmentState,
+  createCommittedBearingState,
   type CommitmentState,
+  type CommittedBearingState,
 } from './commitment';
 
 /**
@@ -81,6 +85,12 @@ export interface HazardHistoryRing {
 export interface BotMemory {
   /** Goal-commitment / hysteresis state. */
   commitment: CommitmentState;
+  /**
+   * Committed-course bearing state for the steering fan
+   * (AH-0MXROBEEW009EF79): the pre-crossing bearing carried across a seam
+   * within the configured hysteresis window, updated in place per tick.
+   */
+  committedBearing: CommittedBearingState;
   /** Number of decision ticks advanced so far. */
   ticks: number;
   /** Goal-keyed scratch space (keys namespaced by goal id). */
@@ -130,6 +140,7 @@ export interface HazardMotionVector {
 export function createBotMemory(): BotMemory {
   return {
     commitment: createCommitmentState(),
+    committedBearing: createCommittedBearingState(),
     ticks: 0,
     scratch: {},
     hazardVelocities: {},
@@ -142,6 +153,7 @@ export function createBotMemory(): BotMemory {
  */
 export function resetBotMemory(memory: BotMemory): void {
   memory.commitment = createCommitmentState();
+  memory.committedBearing = createCommittedBearingState();
   memory.ticks = 0;
   memory.scratch = {};
   memory.hazardVelocities = {};

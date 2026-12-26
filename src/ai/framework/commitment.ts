@@ -593,3 +593,54 @@ function holdIncumbent(
     switched: false,
   };
 }
+
+/**
+ * Committed-course bearing state for the steering fan
+ * (AH-0MXROBEEW009EF79 · AC3).
+ *
+ * The steering fan re-picks a bearing every tick. Across a screen-edge seam
+ * that re-pick can flip the committed course ("continue" vs "turn back"), so
+ * the bearing chosen just before the crossing is **carried** across it while
+ * the post-crossing wrapped geometry stays within the configured hysteresis
+ * (`CompetentBotTunables.committedBearingToleranceRad`), bounded by
+ * `postSeamCrossingWindowSeconds` and released immediately when the carried
+ * bearing becomes unsafe (a genuine threat) — the same invalidation-shaped
+ * rule as {@link selectCommittedGoal}'s "premise no longer holds".
+ *
+ * Kept in {@link BotMemory} (not a closure) so a run restart resets it with
+ * every other piece of deterministic bot state. All fields are plain numbers
+ * and booleans: the per-tick path updates this record in place, so the carry
+ * adds no per-tick allocation and never reads a wall clock.
+ */
+export interface CommittedBearingState {
+  /** Whether a previous decision tick has recorded a player position/bearing. */
+  hasPrevious: boolean;
+  /** Player position (px) on the previous decision tick, for seam detection. */
+  prevX: number;
+  prevY: number;
+  /** Unit bearing chosen on the previous decision tick. */
+  lastX: number;
+  lastY: number;
+  /** Whether a post-crossing hold window is currently active. */
+  holding: boolean;
+  /** The anchored unit bearing carried while {@link holding} is true. */
+  heldX: number;
+  heldY: number;
+  /** Seconds elapsed since the crossing that opened the hold. */
+  heldSeconds: number;
+}
+
+/** Creates a fresh, inactive committed-bearing state. */
+export function createCommittedBearingState(): CommittedBearingState {
+  return {
+    hasPrevious: false,
+    prevX: 0,
+    prevY: 0,
+    lastX: 0,
+    lastY: 0,
+    holding: false,
+    heldX: 0,
+    heldY: 0,
+    heldSeconds: 0,
+  };
+}

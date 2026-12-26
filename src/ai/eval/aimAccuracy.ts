@@ -496,6 +496,11 @@ export function runAimAccuracyScenario(
       // the fixtures as well: the control arms keep the compiled value.
       competenceOverrides.survivalUrgencyHorizon =
         COMPETENT_BOT_TUNABLES.survivalUrgencyHorizon;
+      // The committed-course seam carry (AH-0MXROBEEW009EF79) post-dates both
+      // pinned fixtures too, and the shipped Default preset enables it, so the
+      // control arms keep the compiled kill switch.
+      competenceOverrides.committedBearingToleranceRad =
+        COMPETENT_BOT_TUNABLES.committedBearingToleranceRad;
     }
     if (options.preFixEngagement === true) {
       competenceOverrides.engagementPostureEnabled = false;

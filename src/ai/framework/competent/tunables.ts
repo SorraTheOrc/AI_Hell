@@ -757,6 +757,21 @@ export interface CompetentBotTunables {
    * course change later in the run is never attributed to the crossing.
    */
   postSeamCrossingWindowSeconds: number;
+  /**
+   * Committed-course bearing hysteresis (radians) across a seam crossing
+   * (AH-0MXROBEEW009EF79 · AC3). When the ship crosses a screen edge, the
+   * bearing chosen on the tick before the crossing is carried across it while
+   * the wrapped objective geometry of the next tick stays within this angular
+   * tolerance; a larger genuine geometry change re-chooses immediately. The
+   * carry is bounded by {@link postSeamCrossingWindowSeconds} and released
+   * immediately when the carried bearing becomes unsafe (a genuine threat).
+   *
+   * `0` is the kill switch: the carry is disabled entirely. Off in the compiled
+   * defaults so every pre-change measurement stays byte-identical; the shipped
+   * `Default` preset turns it on (0.35 rad), the same convention as
+   * `aimLockEnabled`.
+   */
+  committedBearingToleranceRad: number;
 
   // ── Framework integration ───────────────────────────────────────
   /** Commitment/hysteresis overrides for the competent brain (AC1). */
@@ -926,6 +941,7 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   playfieldHeight: 540,
 
   postSeamCrossingWindowSeconds: 1,
+  committedBearingToleranceRad: 0,
 
   commitment: {
     // A committed objective is sticky: a challenger needs a clear margin and

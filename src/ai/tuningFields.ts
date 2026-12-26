@@ -156,6 +156,7 @@ export const BOT_TUNING_NUMERIC_FIELDS: readonly BotTuningFieldSpec[] = [
   { group: 'competent', key: 'progressWeight', label: 'progressWeight', min: 0, max: 5, step: 0.05, description: 'Weight of objective progress in the candidate steering score.' },
   { group: 'competent', key: 'clearanceWeight', label: 'clearanceWeight', min: 0, max: 5, step: 0.05, description: 'Weight of clearance in the candidate steering score.' },
   { group: 'competent', key: 'clearanceCap', label: 'clearanceCap', min: 0, max: 1500, step: 10, description: 'Clearance (px) above which extra clearance earns no more steering score.' },
+  { group: 'competent', key: 'committedBearingToleranceRad', label: 'committedBearingToleranceRad', min: 0, max: 1.5, step: 0.01, description: 'Committed-course bearing hysteresis (radians) across a screen-edge crossing: the bearing chosen just before the crossing is carried across it while the post-crossing wrapped objective stays within this angular tolerance; a larger genuine geometry change re-chooses immediately. Bounded by postSeamCrossingWindowSeconds and released immediately on a genuine threat. 0 disables the carry entirely (the kill switch, and the compiled default; the shipped Default preset turns it on).' },
 
   // Commitment / hysteresis.
   { group: 'competent', key: 'commitment.minCommitSeconds', label: 'minCommitSeconds', min: 0, max: 3, step: 0.05, description: 'Minimum time (seconds) a committed goal is held before a challenger may take over. 0 allows an immediate switch (still subject to the margin).' },

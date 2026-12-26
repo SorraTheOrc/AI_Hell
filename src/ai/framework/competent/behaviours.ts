@@ -979,6 +979,8 @@ function engageBehaviour(
           // pre-change fixtures are byte-identical; the shipped preset turns
           // it on.
           aimLock: t.aimLockEnabled,
+          courseState: view.memory.committedBearing,
+          dt: view.dt,
         },
         // The engaged target's bot-side identity, so the governor can decay the
         // adaptive aim error on confirmed hits and re-arm it on a target
@@ -1049,6 +1051,8 @@ function evadeBehaviour(t: CompetentBotTunables): BotBehaviour {
       return planSteering({ x: ax, y: ay }, view.world, t, {
         thrust: true,
         longTravel: false,
+        courseState: view.memory.committedBearing,
+        dt: view.dt,
       });
     },
   };
@@ -1150,6 +1154,8 @@ function orbitSweepBehaviour(
       return planSteering(objective, view.world, t, {
         thrust: mayThrust(view.snapshot, t, distance, t.repositionRadius),
         longTravel: distance >= t.longTravelDistance,
+        courseState: view.memory.committedBearing,
+        dt: view.dt,
       });
     },
   };
