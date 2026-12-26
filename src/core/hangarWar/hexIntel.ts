@@ -104,11 +104,16 @@
  *   the attacked hex id **and** by the attacker-origin hex id, so either arrow
  *   endpoint resolves the same attack's numbers. The rows come straight from
  *   {@link buildDefenceReport}, so the map can never publish a second,
- *   drifting set of numbers (AGENTS.md gym↔game parity).
+ *   drifting set of numbers (AGENTS.md gym↔game parity);
+ * - `attackResultLines` — one rendered LAST SORTIE result line per resolved
+ *   attack, in the record's order (`<hex> HELD|FELL ← <origin> force N margin
+ *   ±M`), copied verbatim from the report row's own `resultLine` — the panel
+ *   lists each resolved attack without recomputing a number
+ *   (AH-0MXNVH216005CG5W).
  *
  * The record is transient launch data, never persisted: a map entered without
- * one (or with a quiet/malformed one) publishes no arrows and no details
- * rather than throwing.
+ * one (or with a quiet/malformed one) publishes no arrows, no details and no
+ * result lines rather than throwing.
  *
  * ## The hangar assault (`AH-0MWEZZA4E0081NJ5`)
  *
@@ -703,6 +708,14 @@ export interface HexMapModel {
    */
   readonly attackDetails: ReadonlyMap<string, DefenceReportRow>;
   /**
+   * One rendered LAST SORTIE result line per resolved attack, in the record's
+   * order (attacked hex, `HELD`/`FELL`, attacker-origin hex, force, margin).
+   * Copied straight from the report model's own `DefenceReportRow.resultLine`
+   * so the map never re-derives a number; empty without a record or for a
+   * quiet tick (AH-0MXNVH216005CG5W).
+   */
+  readonly attackResultLines: readonly string[];
+  /**
    * The resolved hangar assault this landing follows
    * (`AH-0MWEZZA4E0081NJ5`), copied straight from the report model's own
    * section — the map never re-derives an assault figure. `null` on an
@@ -885,6 +898,8 @@ const QUIET_TICK_RECORD: FrontierTickRecord = Object.freeze({
 interface HexMapAttackOverlay {
   readonly arrows: readonly HexMapAttackArrow[];
   readonly attackDetails: ReadonlyMap<string, DefenceReportRow>;
+  /** One LAST SORTIE summary line per resolved attack, in the record's order. */
+  readonly attackResultLines: readonly string[];
   readonly assault: AssaultReportSection | null;
   readonly assaultLine: string | null;
   readonly ringWon: boolean;
@@ -960,6 +975,9 @@ function buildAttackOverlay(
   return {
     arrows,
     attackDetails,
+    // One LAST SORTIE line per resolved attack: the report row's own rendered
+    // summary, copied verbatim (the numbers never get a second computation).
+    attackResultLines: report.rows.map((row) => row.resultLine),
     assault: report.assault,
     assaultLine: report.assaultLine,
     ringWon: report.ringWon,
@@ -1540,6 +1558,7 @@ export function buildHexMapModel(
   const {
     arrows,
     attackDetails,
+    attackResultLines,
     assault,
     assaultLine,
     ringWon,
@@ -1588,6 +1607,7 @@ export function buildHexMapModel(
     arrows,
     incomingArrows,
     attackDetails,
+    attackResultLines,
     assault,
     assaultLine,
     winBonusLine,

@@ -1235,4 +1235,148 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
     },
     30_000,
   );
+
+  it(
+    'AC — a landing renders the resolved red PAST arrow alongside the newly queued green INCOMING arrow',
+    async () => {
+      const { payload, deployment, targetId, alternateId } =
+        counterPushScenario();
+      const landingHexId = deployment.hexId;
+      // A second held hex that survives the loss, so the tick's fresh
+      // telegraph opens a wave against it (a green INCOMING arrow) while the
+      // resolved attack on the fallen target draws the red PAST arrow.
+      const survivor = payload.ring.hexes.find(
+        (hex) =>
+          hex.id !== targetId &&
+          hex.id !== alternateId &&
+          hex.id !== payload.ring.hexes[0].id &&
+          hex.held === false &&
+          hex.aggression === 0,
+      );
+      expect(survivor, 'the fixture ring must give a second held hex').toBeDefined();
+      survivor!.held = true;
+      survivor!.bossDefeated = true;
+      survivor!.defender = {
+        hullId: 'hull-1',
+        defenceRating: 0,
+        bankedMinerals: 0,
+      };
+      // Rebuild the deployment from the modified payload, so the run carries
+      // the survivor exactly as the map's handoff to the hangar would.
+      const landingDeployment = buildHangarDeployment(payload, {
+        hexId: landingHexId,
+        seed: 24680,
+      });
+      saveHangarWarPayload(payload);
+      const scene = await bootPlay({ hangarWar: landingDeployment });
+
+      (scene as unknown as { _finishRun(won: boolean): void })._finishRun(
+        false,
+      );
+      await advanceGame(scene.game, 200);
+
+      const map = scene.game.scene.getScene(
+        HEX_MAP_SCENE_KEY,
+      ) as HexMapScene | null;
+      expect(map, 'the loss must land on the hex map').not.toBeNull();
+      const record = map!.getRecord();
+      expect(record).not.toBeNull();
+      expect(record!.attacks).toHaveLength(1);
+
+      // The model publishes the resolved arrow from the record.
+      const model = map!.getModel();
+      expect(model.arrows.map((arrow) => [arrow.hexId, arrow.attackerOriginId])).toEqual([
+        [targetId, alternateId],
+      ]);
+      const drawn = map!.getArrows();
+      expect(
+        drawn.some(
+          (arrow) =>
+            arrow.kind === 'resolved' &&
+            arrow.hexId === targetId &&
+            arrow.discriminator === 'PAST',
+        ),
+        'the landing must draw the resolved red PAST arrow',
+      ).toBe(true);
+      expect(
+        drawn.some((arrow) => arrow.kind === 'incoming'),
+        'the landing must also draw the newly queued green INCOMING arrow',
+      ).toBe(true);
+      // The LAST SORTIE section lists the resolved attack from the same report
+      // model the arrows come from.
+      const target = payload.ring.hexes.find((hex) => hex.id === targetId)!;
+      const alternate = payload.ring.hexes.find(
+        (hex) => hex.id === alternateId,
+      )!;
+      const resultLines = map!.getAttackResultLines();
+      expect(resultLines).toHaveLength(1);
+      expect(resultLines[0]).toMatch(
+        new RegExp(
+          `^\\(${target.q}, ${target.r}\\) FELL ← \\(${alternate.q}, ${alternate.r}\\) force 400 margin -\\d+$`,
+        ),
+      );
+    },
+    30_000,
+  );
+
+  it(
+    'AC — a WINNING landing away from the queued origin resolves the attack and draws the red PAST arrow',
+    async () => {
+      const { payload, targetId, originId, alternateId } = counterPushScenario();
+      // Hold a second hex that survives, so the fresh telegraph still queues.
+      const survivor = payload.ring.hexes.find(
+        (hex) =>
+          hex.id !== targetId &&
+          hex.id !== alternateId &&
+          hex.id !== payload.ring.hexes[0].id &&
+          hex.held === false &&
+          hex.aggression === 0,
+      );
+      expect(survivor).toBeDefined();
+      survivor!.held = true;
+      survivor!.bossDefeated = true;
+      survivor!.defender = {
+        hullId: 'hull-1',
+        defenceRating: 0,
+        bankedMinerals: 0,
+      };
+      // Deploy at a hex that is NOT the queued attack's natural origin, so the
+      // tick resolves it instead of defusing it.
+      const deployment = buildHangarDeployment(payload, {
+        hexId: alternateId,
+        seed: 24680,
+      });
+      saveHangarWarPayload(payload);
+      const scene = await bootPlay({ hangarWar: deployment });
+
+      winLiveDeployment(scene);
+      await advanceGame(scene.game, VICTORY_TRANSITION_HOLD_MS + 500);
+
+      const map = scene.game.scene.getScene(
+        HEX_MAP_SCENE_KEY,
+      ) as HexMapScene | null;
+      expect(map, 'the win must land on the hex map').not.toBeNull();
+      const record = map!.getRecord();
+      expect(record).not.toBeNull();
+      expect(record!.attacks).toHaveLength(1);
+      expect(record!.attacks[0].hexId).toBe(targetId);
+      expect(record!.attacks[0].attackerOriginId).toBe(originId);
+
+      const model = map!.getModel();
+      expect(
+        model.arrows.map((arrow) => [arrow.hexId, arrow.attackerOriginId]),
+      ).toEqual([[targetId, originId]]);
+      expect(
+        map!.getArrows().some(
+          (arrow) => arrow.kind === 'resolved' && arrow.hexId === targetId,
+        ),
+        'the winning landing must draw the resolved red PAST arrow',
+      ).toBe(true);
+      // …and the resolved attack is listed in LAST SORTIE from the report model.
+      const resultLines = map!.getAttackResultLines();
+      expect(resultLines).toHaveLength(1);
+      expect(resultLines[0]).toContain('force 400');
+    },
+    30_000,
+  );
 });

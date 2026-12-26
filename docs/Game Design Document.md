@@ -3729,7 +3729,7 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   | Section | Holds |
   |---|---|
   | `WAR STATUS` | ring progress, frontier strength / beatable ceiling / in-reach count, hangar hull and banked minerals/cores |
-  | `LAST SORTIE` | the transient "what just happened" news — hangar-assault outcome, banked hex income and the failed-attack `HEX WEAKENED: <hex> AGG <from> → <to>` line, plus the thin run result / banked win bonus only on a landing with **no** sortie result (those two are folded into the results dialog when one is carried) — **only** when the landing carries news, never an empty box |
+  | `LAST SORTIE` | the transient "what just happened" news — hangar-assault outcome, banked hex income, one result line per resolved attack (`<hex> HELD|FELL ← <origin> force N margin ±M`, AH-0MXNVH216005CG5W) and the failed-attack `HEX WEAKENED: <hex> AGG <from> → <to>` line, plus the thin run result / banked win bonus only on a landing with **no** sortie result (those two are folded into the results dialog when one is carried) — **only** when the landing carries news, never an empty box |
   | `HANGAR WAR — HEX MAP` (the map) | the ring tiles, attack arrows and the hangar marker |
   | `HIGHLIGHT HEX` | the highlighted hex's full intel **and** its `ATTACK — HIGHLIGHTED HEX` row (the attack row is hidden, never moved, when the hex is in no attack); the highlighted hex is the one under the pointer while hovering a tile, else the focused/default hex |
   | `CONTROLS` | the `READ THE MAP` legend, the keyboard hint line and the `◀ HANGAR` row |
@@ -3741,7 +3741,10 @@ a glance and by framing rather than by colour (AH-0MWL4QCVD007WOAM):
   from its **worst case** — the run result, the banked win bonus and the three
   hard-wrapped hangar-assault lines drawn together — so a full win landing's
   aftermath ends inside its panel instead of spilling past the frame
-  (AH-0MWNEQRSI008DIY8). The
+  (AH-0MWNEQRSI008DIY8). Its resolved-attack results block is **bounded** to
+  three visual lines: whole per-attack lines draw while they fit and the rest
+  collapse into a `+N MORE ATTACKS` summary, so a late-ring wave cannot spill
+  out of the panel (AH-0MXNVH216005CG5W). The
   focused hex's **known-ahead intel** lives in `HIGHLIGHT HEX`: held/unheld and
   aggression on the tile (tile colour plus a readable `AGG n` badge, the
   tile's border inset ~1px so a held green and an unheld red border both stay
@@ -4645,6 +4648,13 @@ map renders it on its one integrated view without re-deriving a single figure:
   unheld neighbour the attack came from (the hex to strike) and the defender
   rating needed to hold against the same attack — the record's
   `attackStrength`, because a tie holds.
+- **One `LAST SORTIE` result line per resolved attack** (AH-0MXNVH216005CG5W):
+  each resolved attack in the record's order is listed as
+  `<hex> HELD|FELL ← <origin> force N margin ±M` — attacked hex, outcome,
+  attacker-origin hex, force and signed margin — copied verbatim from the
+  report row's own `resultLine`, never recomputed by the map. The block is
+  bounded to three visual lines; further attacks collapse into a
+  `+N MORE ATTACKS` summary.
 - **Any skill that decided it**: when a defending bot's matching skill was
   applied the row states the skill, its bonus, the boss type it matched and the
   **effective** rating the comparison actually used, beside the bot's stored

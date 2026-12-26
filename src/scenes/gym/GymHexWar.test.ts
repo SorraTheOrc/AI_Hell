@@ -1370,6 +1370,16 @@ describe('GymHexWar', () => {
         row.retake.origin,
       ]),
     );
+    // The same report rows drive the LAST SORTIE resolved-attack lines: the
+    // gym renders the game's own `resultLine`s, never a gym-local summary
+    // (AH-0MXNVH216005CG5W).
+    expect(model?.attackResultLines).toEqual(
+      report.rows.map((row) => row.resultLine),
+    );
+    expect(model?.attackResultLines.length).toBeGreaterThan(0);
+    const firstLine = model!.attackResultLines[0];
+    const rendered = findTextStartingWith(scene, firstLine.slice(0, 10));
+    expect(rendered.text).toBe(firstLine);
   });
 
   it('is discovered by the gym index as "HexWar"', () => {

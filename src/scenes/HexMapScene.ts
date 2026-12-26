@@ -40,7 +40,8 @@
  *
  * A finished deployment lands here (AH-0MWEXIOZZ009UX14), not on a separate
  * report screen: the launch data carries the between-sortie tick record (the
- * map's attack arrows and left-hand attack panel), the run result line
+ * map's attack arrows, the `LAST SORTIE` resolved-attack result lines and the
+ * left-hand attack panel), the run result line
  * (`RUN: VICTORY · score 1200`) and any resolved mini-boss reward. The reward is
  * presented over the **paused** map through the shipped
  * `MiniBossWheelScene`/`MineralChoiceScene` overlay — the same overlay the
@@ -848,6 +849,22 @@ export class HexMapScene extends Phaser.Scene {
         winBonusMinerals: this.displayWinBonus(),
       }).defusalLine
     );
+  }
+
+  /**
+   * One LAST SORTIE result line per resolved attack this landing carries
+   * (`<hex> HELD|FELL ← <origin> force N margin ±M`), in the record's order;
+   * empty without a record or for a quiet tick. Read from the tick record's
+   * resolved attacks through the map model (AH-0MXNVH216005CG5W), so the panel
+   * and the report cannot drift.
+   */
+  getAttackResultLines(): readonly string[] {
+    return buildHexMapModel(this.payload, {
+      definitions: this.definitions,
+      record: this.record,
+      assault: this.assault,
+      winBonusMinerals: this.displayWinBonus(),
+    }).attackResultLines;
   }
 
   /** Every rendered row, in reading order. */

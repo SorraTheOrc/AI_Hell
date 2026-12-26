@@ -2584,6 +2584,127 @@ describe('HexMapScene', () => {
       );
     });
 
+    // ── Resolved-attack result lines (AH-0MXNVH216005CG5W) ─────────
+
+    it('lists one LAST SORTIE result line per resolved attack, from the report model', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord(),
+        storage: null,
+      });
+
+      // Attacked hex, outcome, attacker-origin hex, force and margin — in the
+      // record's order, copied from the shared report model's own rows.
+      const lines = scene.getAttackResultLines();
+      expect(lines).toEqual([
+        '(1, 0) FELL ← (0, 1) force 4 margin -4',
+        '(-1, 0) FELL ← (0, -1) force 4 margin -4',
+      ]);
+      expect(lines).toEqual(
+        buildDefenceReport(attackPayload(), attackRecord()).rows.map(
+          (row) => row.resultLine,
+        ),
+      );
+
+      // Every line is drawn in last-sortie, never recomputed or placed
+      // elsewhere.
+      for (const line of lines) {
+        const text = findTextStartingWith(scene, line.slice(0, 12));
+        expect(text.text).toBe(line);
+        expect(insideSection(text, 'last-sortie')).toBe(true);
+      }
+      // Every line fits one visual line of the bounded block.
+      const bodyWidth = sectionBodyWidth(HEX_MAP_SECTION_RECTS['last-sortie']);
+      for (const line of lines) {
+        expect(wrappedLineCount(line, bodyWidth, 9)).toBeLessThanOrEqual(1);
+      }
+    });
+
+    it('names HELD and a signed margin when the resolved attack was repelled', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({
+          attacks: [
+            recordAttack({
+              outcome: 'held',
+              margin: 5,
+              defenderRating: 11,
+              effectiveDefenderRating: 11,
+            }),
+          ],
+        }),
+        storage: null,
+      });
+
+      expect(scene.getAttackResultLines()).toEqual([
+        '(1, 0) HELD ← (0, 1) force 4 margin +5',
+      ]);
+      const text = findTextStartingWith(scene, '(1, 0) HELD');
+      expect(insideSection(text, 'last-sortie')).toBe(true);
+    });
+
+    it('shows last-sortie when the only news is a resolved attack', async () => {
+      // A quiet tick that still resolved one attack carries news: the section
+      // (and the result line) must appear on its own.
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({ attacks: [recordAttack()] }),
+        storage: null,
+      });
+
+      expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
+      expect(scene.getAttackResultLines()).toEqual([
+        '(1, 0) FELL ← (0, 1) force 4 margin -4',
+      ]);
+    });
+
+    it('draws no resolved-attack result lines for a quiet tick or without a record', async () => {
+      const quiet = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({ attacks: [] }),
+        storage: null,
+      });
+      expect(quiet.getAttackResultLines()).toEqual([]);
+      expect(screenText(quiet)).not.toContain('force 4 margin');
+      // A quiet tick with no other news omits the section entirely.
+      expect(screenText(quiet)).not.toContain(LAST_SORTIE_HEADING);
+
+      const noRecord = await bootMap({
+        payload: attackPayload(),
+        storage: null,
+      });
+      expect(noRecord.getAttackResultLines()).toEqual([]);
+      expect(screenText(noRecord)).not.toContain(LAST_SORTIE_HEADING);
+    });
+
+    it('bounds the resolved-attack lines and summarises the rest', async () => {
+      // Four resolved attacks exceed the block's three-visual-line budget: two
+      // whole lines draw and the remaining two collapse into one summary line,
+      // so a late-ring wave can never spill out of the panel.
+      const many = Array.from({ length: 4 }, () => recordAttack());
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({ attacks: many }),
+        storage: null,
+      });
+
+      expect(scene.getAttackResultLines()).toHaveLength(4);
+      const summary = findTextStartingWith(scene, '+2 MORE ATTACKS');
+      expect(insideSection(summary, 'last-sortie')).toBe(true);
+      const shown = allTexts(scene).filter(
+        (text) =>
+          text.text.includes('force 4 margin') &&
+          insideSection(text, 'last-sortie'),
+      );
+      expect(shown).toHaveLength(2);
+      const bodyWidth = sectionBodyWidth(HEX_MAP_SECTION_RECTS['last-sortie']);
+      const used = [
+        ...shown.map((text) => wrappedLineCount(text.text, bodyWidth, 9)),
+        wrappedLineCount(summary.text, bodyWidth, 9),
+      ].reduce((sum, count) => sum + count, 0);
+      expect(used).toBeLessThanOrEqual(LAST_SORTIE_LINE_BUDGET[4].visualLines);
+    });
+
     it('sizes the last-sortie panel from its worst-case content budget', async () => {
       const rect = HEX_MAP_SECTION_RECTS['last-sortie'];
 
@@ -2622,20 +2743,28 @@ describe('HexMapScene', () => {
 
       // Every block the renderer draws, with the budget slot it lands in
       // (`LAST_SORTIE_LINE_BUDGET` is in draw order: run result, win bonus,
-      // hex income, the deployment-outcome block, assault sub-heading, assault
-      // body). The weakened and reinforced lines share that one block slot — a
-      // loss draws both, a win draws the defusal line instead — so this path
-      // exercises it with both loss lines and the defusal test below exercises
-      // the longer win wording.
+      // hex income, the deployment-outcome block, the resolved-attack results
+      // block, assault sub-heading, assault body). The weakened and reinforced
+      // lines share that one block slot — a loss draws both, a win draws the
+      // defusal line instead — so this path exercises it with both loss lines
+      // and the defusal test below exercises the longer win wording.
+      const attackResultLines = scene.getAttackResultLines();
       const drawn = [
         { label: 'run result', text: scene.getRunLine()!, fontSizePx: 13, budgetIndex: 0 },
         { label: 'win bonus', text: scene.getWinBonusLine()!, fontSizePx: 11, budgetIndex: 1 },
         { label: 'hex income', text: scene.getHexIncomeLine()!, fontSizePx: 11, budgetIndex: 2 },
         { label: 'weakened hex', text: scene.getWeakenedLine()!, fontSizePx: 11, budgetIndex: 3 },
         { label: 'reinforced hex', text: scene.getReinforcedLine()!, fontSizePx: 11, budgetIndex: 3 },
-        { label: 'assault sub-heading', text: 'HANGAR ASSAULT', fontSizePx: 10, budgetIndex: 4 },
-        { label: 'assault body', text: scene.getAssaultText(), fontSizePx: 11, budgetIndex: 5 },
+        ...attackResultLines.map((line) => ({
+          label: 'resolved attack',
+          text: line,
+          fontSizePx: 9,
+          budgetIndex: 4,
+        })),
+        { label: 'assault sub-heading', text: 'HANGAR ASSAULT', fontSizePx: 10, budgetIndex: 5 },
+        { label: 'assault body', text: scene.getAssaultText(), fontSizePx: 11, budgetIndex: 6 },
       ];
+      expect(attackResultLines.length, 'the landing resolved attacks').toBeGreaterThan(0);
       drawn.forEach((block) => {
         const budget = LAST_SORTIE_LINE_BUDGET[block.budgetIndex];
         expect(budget.fontSizePx, block.label).toBe(block.fontSizePx);
@@ -2654,6 +2783,19 @@ describe('HexMapScene', () => {
         outcomeVisualLines,
         'the weakened + reinforced block must fit its shared budget',
       ).toBeLessThanOrEqual(LAST_SORTIE_LINE_BUDGET[3].visualLines);
+      // The resolved-attack results block is bounded: its drawn lines fit the
+      // budgeted visual lines.
+      const attackVisualLines = drawn
+        .filter((block) => block.budgetIndex === 4)
+        .reduce(
+          (sum, block) =>
+            sum + wrappedLineCount(block.text, bodyWidth, block.fontSizePx),
+          0,
+        );
+      expect(
+        attackVisualLines,
+        'the resolved-attack lines must fit their bounded budget',
+      ).toBeLessThanOrEqual(LAST_SORTIE_LINE_BUDGET[4].visualLines);
 
       // The whole block budget still fits the panel's body area — the check the
       // happy-dom `measureText` stub (0 width, so nothing wraps) cannot make.
@@ -3346,9 +3488,12 @@ describe('HexMapScene', () => {
         const hint = findTextStartingWith(scene, HEX_MAP_HINT);
         expect(insideRect(hint, controlsRect)).toBe(true);
 
-        // The key adds no section: the registry is the base four plus footer.
+        // The key adds no new section kind: the resolved-attack result lines
+        // are transient last-sortie news (AH-0MXNVH216005CG5W), so the
+        // registry is the base four plus the existing last-sortie panel.
         expect(scene.getSections().map((section) => section.key)).toEqual([
           'war-status',
+          'last-sortie',
           'map',
           'highlight-hex',
           'controls',

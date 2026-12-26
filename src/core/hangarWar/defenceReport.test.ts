@@ -197,6 +197,28 @@ describe('buildDefenceReport — every number comes from the record', () => {
     expect(row.margin).toBe(3);
     expect(row.label).toContain('(1, 0) — HELD');
     expect(row.label).toContain('queued attack');
+    // The one-line LAST SORTIE summary carries the same numbers: attacked hex,
+    // outcome, attacker origin, force and signed margin.
+    expect(row.resultLine).toBe('(1, 0) HELD ← (0, 1) force 4 margin +3');
+  });
+
+  it('renders the one-line LAST SORTIE summary for a fallen hex', () => {
+    const model = buildDefenceReport(makePayload(), makeRecord([attack()]));
+    expect(model.rows[0].resultLine).toBe(
+      '(1, 0) FELL ← (0, 1) force 4 margin -4',
+    );
+  });
+
+  it('falls back to the raw hex ids when neither payload nor record has a coordinate', () => {
+    // A partial payload with no hexes and a record whose attacker origin has no
+    // finite position: the record's own ids name both endpoints.
+    const model = buildDefenceReport(
+      makePayload({ ring: { ringIndex: 1, hexes: [] } }),
+      makeRecord([attack({ attackerOrigin: { q: Number.NaN, r: 0 } })]),
+    );
+    expect(model.rows[0].resultLine).toBe(
+      'hex-held FELL ← hex-frontier force 4 margin -4',
+    );
   });
 
   it('records whether the hex is still held after the tick', () => {

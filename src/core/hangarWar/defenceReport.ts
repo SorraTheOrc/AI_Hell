@@ -206,6 +206,15 @@ export interface DefenceReportRow {
   readonly retake: DefenceRetakePlan;
   /** The row's rendered text (every number, newline separated). */
   readonly label: string;
+  /**
+   * The row's one-line LAST SORTIE summary: attacked hex, outcome
+   * (`HELD` / `FELL`), attacker-origin hex, force and margin — every number
+   * copied from this same row (`attackingForce`, `margin`), never recomputed
+   * by the map. Sibling of the report's other rendered lines (`weakenedLine`,
+   * `defusalLine`), so the map's LAST SORTIE section and the report cannot
+   * drift (AH-0MXNVH216005CG5W).
+   */
+  readonly resultLine: string;
 }
 
 /**
@@ -752,12 +761,25 @@ export function buildDefenceReport(
         ? attack.attackerType
         : null;
     const upgradeBreakdown = defenderUpgradeBreakdown(attack.upgradeSnapshot);
+    const attackingForce = toCount(attack.attackingForce);
+    const margin =
+      typeof attack.margin === 'number' && Number.isFinite(attack.margin)
+        ? attack.margin
+        : 0;
+    const outcomeText = attack.outcome === 'held' ? 'HELD' : 'FELL';
+    // The attacker-origin coordinate text: the record's own axial coordinate
+    // first, the payload's position for the id second, the raw id last — the
+    // same fallback chain the retake plan uses.
+    const originText = hexCoordinateText(
+      attack.attackerOrigin,
+      payloadHexText(payload, attack.attackerOriginId),
+    );
     return {
       key: `defence:${attack.hexId}`,
       hexId: attack.hexId,
       outcome: attack.outcome,
       held,
-      attackingForce: toCount(attack.attackingForce),
+      attackingForce,
       aggression: toCount(attack.aggression),
       aggressionMultiplierPercent: toCount(attack.aggressionMultiplierPercent),
       jitterPercent:
@@ -779,14 +801,14 @@ export function buildDefenceReport(
       upgradeSnapshot: attack.upgradeSnapshot ?? null,
       upgradeBreakdown,
       attackStrength: toCount(attack.attackStrength),
-      margin:
-        typeof attack.margin === 'number' && Number.isFinite(attack.margin)
-          ? attack.margin
-          : 0,
+      margin,
       source: attack.source === 'pending' ? 'pending' : 'frontier',
       attackerOriginId: attack.attackerOriginId,
       retake,
       label: rowLabel(attack, held, retake, upgradeBreakdown, hexText),
+      resultLine:
+        `${hexText} ${outcomeText} ← ${originText} `
+        + `force ${attackingForce} margin ${signed(margin)}`,
     };
   });
 

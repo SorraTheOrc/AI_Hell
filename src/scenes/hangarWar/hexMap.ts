@@ -129,12 +129,19 @@
  *   hex's intel in the same panel (one hex, one story) and copies the row's
  *   text verbatim, so the map can never publish a second, drifting set of
  *   numbers (AGENTS.md gym↔game parity).
+ * - **Resolved-attack result lines in `last-sortie`** (`AH-0MXNVH216005CG5W`) —
+ *   one line per resolved attack in the record's order (`<hex> HELD|FELL ←
+ *   <origin> force N margin ±M`), copied verbatim from the report row's own
+ *   `resultLine` (`model.attackResultLines`). The block is bounded to the
+ *   panel's 9px three-line budget: whole lines draw while they fit and the
+ *   rest collapse into a `+N MORE ATTACKS` summary, so a late-ring wave can
+ *   never spill out of the panel.
  *
  * All of it is driven by the shipped model (`arrows` / `incomingArrows` /
- * `attackDetails`), never by a scene-local rule. The resolved arrows disappear
- * when the transient record does; the green incoming arrows follow the
- * persisted `pendingAttacks` queue and disappear as it empties
- * (AH-0MXCHSUB60010V8J).
+ * `attackDetails` / `attackResultLines`), never by a scene-local rule. The
+ * resolved arrows and result lines disappear when the transient record does;
+ * the green incoming arrows follow the persisted `pendingAttacks` queue and
+ * disappear as it empties (AH-0MXCHSUB60010V8J).
  *
  * ## The hangar assault announcement (`AH-0MWEZZA4E0081NJ5`)
  *
@@ -181,6 +188,7 @@ import {
   SECTION_HEADING_SIZE,
   SECTION_LINE,
   SECTION_PADDING,
+  wrappedLineCount,
   type SectionLineBudget,
   type SectionRect,
 } from './sectionPanel';
@@ -551,38 +559,52 @@ const SECTION_COLUMN_WIDTH = 241;
 /**
  * The `last-sortie` panel's worst-case content budget (AH-0MWNEQRSI008DIY8).
  *
- * A full win landing draws six blocks in the panel's 225px body column: the
- * deployment's run result (`RUN: VICTORY · score N`, up to two visual lines),
- * the banked win bonus (one), the banked held-hex income (up to two, its amount
- * can run wide — AH-0MWL8CDGN005878A), the deployment-outcome announcement, the
- * `HANGAR ASSAULT` sub-heading (one) and the assault body — headline, numbers
- * and consequence as three hard lines that wrap to at most seven visual lines.
- * The panel is sized **from this budget**, so a longer line or a shorter panel
- * fails the budget test instead of bleeding out of the frame.
+ * A full win landing draws seven blocks in the panel's 225px body column: the
+ * deployment's run result (`RUN: VICTORY · score N`, one visual line), the
+ * banked win bonus (one), the banked held-hex income (up to two, its amount
+ * can run wide — AH-0MWL8CDGN005878A), the deployment-outcome announcement
+ * (up to three), the **resolved-attack results** block (up to three visual
+ * lines, one per resolved attack — AH-0MXNVH216005CG5W), the `HANGAR ASSAULT`
+ * sub-heading (one) and the assault body — headline, numbers and consequence
+ * as three hard lines that wrap to at most seven visual lines. The panel is
+ * sized **from this budget**, so a longer line or a shorter panel fails the
+ * budget test instead of bleeding out of the frame.
  *
  * The deployment-outcome block is **one slot with up to two loss lines or one
- * win line**: the failed-attack `HEX WEAKENED` line (up to two visual lines — a
- * wide hex id or a two-digit aggression can wrap, AH-0MX2J3W6Z001X5NG), its
+ * win line**: the failed-attack `HEX WEAKENED` line (AH-0MX2J3W6Z001X5NG), its
  * sibling `HEX REINFORCED` line (the point the loss moved onto the strategic
- * enemy hex, also up to two — AH-0MXCHFD8W008IS7A) and the defusal
- * announcement (`DEFUSED: struck first at <origin> — the attack on <hex>
- * never launched`, up to three — AH-0MWR34Q6R002JZPP). A **loss** can draw the
- * weakened and reinforced lines together (both describe the same failed
- * sortie); a **win** draws the defusal line alone. They are mutually exclusive
- * across the win/loss boundary by the shipped rules: a defusal needs a
- * **winning** deployment, while a weakened/reinforced hex needs a **failed**
- * one. The slot is budgeted to the larger of `2 + 2` (loss) and `3` (win), so
- * the panel's height covers every landing without growing for a line that can
- * never share it.
+ * enemy hex — AH-0MXCHFD8W008IS7A) and the defusal announcement (`DEFUSED:
+ * struck first at <origin> — the attack on <hex> never launched` —
+ * AH-0MWR34Q6R002JZPP). A **loss** draws the weakened and reinforced lines
+ * together (both describe the same failed sortie); a **win** draws the defusal
+ * line alone. They are mutually exclusive across the win/loss boundary by the
+ * shipped rules: a defusal needs a **winning** deployment, while a
+ * weakened/reinforced hex needs a **failed** one. The slot is budgeted to the
+ * defusal's three visual lines (the longer wording), so the panel's height
+ * covers every landing without growing for a line that can never share it.
+ *
+ * The resolved-attack block is **bounded** to three visual lines at 9px (the
+ * renderer fits as many whole `(q, r) HELD ← (q, r) force N margin ±M` lines
+ * as fit — each typically one visual line — and summarises the rest as
+ * `+N MORE ATTACKS`), so a late-ring wave that resolves more attacks than fit
+ * can never spill out of the panel.
  */
 export const LAST_SORTIE_LINE_BUDGET: readonly SectionLineBudget[] = [
-  { visualLines: 2, fontSizePx: 13, lineSpacing: 2, gap: 4 },
-  { visualLines: 1, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 4, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 1, fontSizePx: 10, lineSpacing: 2, gap: 2 },
+  { visualLines: 1, fontSizePx: 13, lineSpacing: 2, gap: 2 },
+  { visualLines: 1, fontSizePx: 11, lineSpacing: 2, gap: 2 },
+  { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 2 },
+  { visualLines: 3, fontSizePx: 11, lineSpacing: 2, gap: 2 },
+  { visualLines: 3, fontSizePx: 9, lineSpacing: 2, gap: 0 },
+  { visualLines: 1, fontSizePx: 10, lineSpacing: 2, gap: 0 },
   { visualLines: 7, fontSizePx: 11, lineSpacing: 2, gap: 0 },
 ];
+
+/** Body font size of the resolved-attack result lines (the budget's block 4). */
+const ATTACK_RESULT_FONT_PX = 9;
+
+/** Visual-line budget of the resolved-attack results block. */
+const ATTACK_RESULT_LINE_BUDGET =
+  LAST_SORTIE_LINE_BUDGET[4].visualLines;
 
 /**
  * The `last-sortie` panel's height: its worst-case body budget plus the frame's
@@ -1407,8 +1429,9 @@ interface TileLabelTexts {
 /**
  * Whether the landing carries any transient `last-sortie` news: a run result,
  * a banked win bonus, a banked held-hex income, a deployment-outcome
- * announcement (a weakened hex or a defusal) or a hangar-assault outcome. When
- * it carries none, the section — and its registry entry — is absent.
+ * announcement (a weakened hex or a defusal), a resolved-attack result line
+ * or a hangar-assault outcome. When it carries none, the section — and its
+ * registry entry — is absent.
  */
 function hasLastSortieNews(
   model: HexMapModel,
@@ -1421,8 +1444,53 @@ function hasLastSortieNews(
     model.weakenedLine !== null ||
     model.reinforcedLine !== null ||
     model.defusalLine !== null ||
+    model.attackResultLines.length > 0 ||
     model.assaultLine !== null
   );
+}
+
+/**
+ * Fits the resolved-attack result lines into the block's bounded visual-line
+ * budget ({@link LAST_SORTIE_LINE_BUDGET}, block 4).
+ *
+ * Every line is whole-for-whole: a line is shown only when it (plus one
+ * reserved line for the overflow summary while more attacks remain) fits the
+ * remaining budget. Anything that does not fit collapses into one
+ * `+N MORE ATTACK(S)` line, so a late-ring wave that resolves more attacks
+ * than the panel can list still shows the count and can never spill out of the
+ * panel.
+ *
+ * @param lines — the model's resolved-attack result lines, in record order.
+ * @param wrapWidth — the panel body's wrap width in pixels.
+ * @returns the lines to draw (at most the block's visual-line budget).
+ */
+function fitAttackResultLines(
+  lines: readonly string[],
+  wrapWidth: number,
+): readonly string[] {
+  if (lines.length === 0) return [];
+  const shown: string[] = [];
+  let used = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    const remainingAfter = lines.length - index - 1;
+    const cost = wrappedLineCount(
+      lines[index],
+      wrapWidth,
+      ATTACK_RESULT_FONT_PX,
+    );
+    // Keep one visual line in reserve for the overflow summary while more
+    // attacks remain, so the summary always fits when we truncate.
+    const reserve = remainingAfter > 0 ? 1 : 0;
+    if (used + cost + reserve <= ATTACK_RESULT_LINE_BUDGET) {
+      shown.push(lines[index]);
+      used += cost;
+    } else {
+      const hidden = lines.length - index;
+      shown.push(`+${hidden} MORE ATTACK${hidden === 1 ? '' : 'S'}`);
+      break;
+    }
+  }
+  return shown;
 }
 
 /**
@@ -1430,13 +1498,17 @@ function hasLastSortieNews(
  *
  * The deployment's run result, the banked win bonus, the banked held-hex income,
  * the deployment-outcome announcements (a weakened hex and the reinforced hex
- * the loss strengthened, or a defused attack) and the hangar-assault outcome are
+ * the loss strengthened, or a defused attack), one result line per resolved
+ * attack (attacked hex, `HELD`/`FELL`, attacker origin, force and margin —
+ * AH-0MXNVH216005CG5W) and the hangar-assault outcome are
  * gathered here instead of arriving in three
  * corners of the screen. The section renders **only** when the landing carries
  * at least one of them, so a later entry shows no empty headed box, and every
  * string is the model's own (`options.runLine`, `model.winBonusLine`,
  * `model.hexIncomeLine`, `model.weakenedLine`, `model.reinforcedLine`,
- * `model.defusalLine`, `model.assaultLine`), copied verbatim.
+ * `model.defusalLine`, `model.attackResultLines`, `model.assaultLine`), copied
+ * verbatim (the resolved-attack lines are fitted to their bounded block with a
+ * `+N MORE ATTACKS` overflow summary).
  *
  * The panel's height comes from {@link LAST_SORTIE_LINE_BUDGET}
  * ({@link LAST_SORTIE_HEIGHT}), the worst case this function can draw — the
@@ -1490,15 +1562,21 @@ function renderLastSortieSection(
     return line;
   };
 
-  if (runLine !== null) addLine(runLine, '13px', TEXT_COLOR, 4);
-  if (winBonusLine !== null) addLine(winBonusLine, '11px', WON_COLOR, 4);
-  if (hexIncomeLine !== null) addLine(hexIncomeLine, '11px', WON_COLOR, 4);
-  if (weakenedLine !== null) addLine(weakenedLine, '11px', WON_COLOR, 4);
-  if (reinforcedLine !== null) addLine(reinforcedLine, '11px', WON_COLOR, 4);
-  if (defusalLine !== null) addLine(defusalLine, '11px', WON_COLOR, 4);
+  if (runLine !== null) addLine(runLine, '13px', TEXT_COLOR, 2);
+  if (winBonusLine !== null) addLine(winBonusLine, '11px', WON_COLOR, 2);
+  if (hexIncomeLine !== null) addLine(hexIncomeLine, '11px', WON_COLOR, 2);
+  if (weakenedLine !== null) addLine(weakenedLine, '11px', WON_COLOR, 2);
+  if (reinforcedLine !== null) addLine(reinforcedLine, '11px', WON_COLOR, 2);
+  if (defusalLine !== null) addLine(defusalLine, '11px', WON_COLOR, 2);
+  // One line per resolved attack (attacked hex, outcome, origin, force and
+  // margin — copied from the defence report model), bounded to the block's
+  // visual-line budget with a `+N MORE ATTACKS` overflow summary.
+  for (const line of fitAttackResultLines(model.attackResultLines, wrap)) {
+    addLine(line, `${ATTACK_RESULT_FONT_PX}px`, TEXT_COLOR, 0);
+  }
   if (assaultLine === null) return null;
 
-  addLine(ASSAULT_BANNER_HEADING, SECTION_HEADING_SIZE, HEADING_COLOR, 2);
+  addLine(ASSAULT_BANNER_HEADING, SECTION_HEADING_SIZE, HEADING_COLOR, 0);
   return addLine(
     assaultLine,
     '11px',
