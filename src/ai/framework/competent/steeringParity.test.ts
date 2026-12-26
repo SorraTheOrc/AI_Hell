@@ -110,12 +110,10 @@ function rawEvaluateDirection(
   let safe = true;
   const torus: WrapWorld = { width: t.playfieldWidth, height: t.playfieldHeight };
 
-  let wall = Number.POSITIVE_INFINITY;
-  if (dirX < -EPS) wall = Math.min(wall, px / -dirX);
-  if (dirX > EPS) wall = Math.min(wall, (t.playfieldWidth - px) / dirX);
-  if (dirY < -EPS) wall = Math.min(wall, py / -dirY);
-  if (dirY > EPS) wall = Math.min(wall, (t.playfieldHeight - py) / dirY);
-  if (wall < clearance) clearance = wall;
+  // Divergence documented (AH-0MXROBAX0002NNT0): the distance-to-edge
+  // clearance term is retired from the production evaluator, so this raw
+  // reference omits it too and parity remains bit-identical for every
+  // remaining clearance source (hazards, shots and prediction).
 
   for (const hazard of world.hazards) {
     const hdx = wrappedAxisDelta(px, hazard.x, torus.width);

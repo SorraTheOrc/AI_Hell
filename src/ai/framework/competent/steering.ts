@@ -31,8 +31,9 @@
  *
  * The four arena edges are **not** walls: the ship crosses an edge and
  * reappears on the opposite side, so reaching an edge never makes a bearing
- * unsafe. Distance to an edge is retained only as a soft clearance
- * contribution; the objective itself should already be a wrapped delta
+ * unsafe or discounts its clearance (AH-0MVT2VYN40076JKX ·
+ * AH-0MXROBAX0002NNT0). Clearance is scored only against genuine hazards and
+ * incoming fire; the objective itself should already be a wrapped delta
  * (see {@link bearingTo}).
  *
  * ## Predictive hazard avoidance (AH-0MVI4QDN90037DIN · AC2)
@@ -709,16 +710,11 @@ export function evaluateDirection(
     ? derived.torus
     : { width: t.playfieldWidth, height: t.playfieldHeight };
 
-  // Clearance term: distance travelled along the direction to the first edge.
-  // On the wrap-around arena an edge is **not** a wall — the ship crosses it and
-  // reappears on the opposite side (AH-0MVT2VYN40076JKX) — so this is only a
-  // soft clearance contribution, never a reason to reject a bearing.
-  let wall = Number.POSITIVE_INFINITY;
-  if (dirX < -EPS) wall = Math.min(wall, px / -dirX);
-  if (dirX > EPS) wall = Math.min(wall, (t.playfieldWidth - px) / dirX);
-  if (dirY < -EPS) wall = Math.min(wall, py / -dirY);
-  if (dirY > EPS) wall = Math.min(wall, (t.playfieldHeight - py) / dirY);
-  if (wall < clearance) clearance = wall;
+  // No distance-to-edge clearance term: on the wrap-around arena an edge is
+  // **not** a wall — the ship crosses it and reappears on the opposite side
+  // (AH-0MVT2VYN40076JKX) — so an edge must not discount, reject or out-score
+  // a bearing (AH-0MXROBAX0002NNT0). Clearance comes only from genuine
+  // hazards and incoming fire below.
 
   // Hazards (enemies, asteroids, boss): reactive keep-away plus, when the bot
   // has a velocity estimate and prediction is on, the **one sampled predictive

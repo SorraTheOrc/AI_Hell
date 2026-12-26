@@ -569,8 +569,10 @@ On the single-level ring sorties the retuned bot re-measures ring 1 grind
 **33.1 min** (in-window of its 30–90 window) and ring 2 grind **60.2 min**
 (in-window of its 60–180 window) at that time; once the arena began modelling
 the hex strength/weakness charge (AH-0MXHFY230007CTR8) the same lines read
-38.8 min (in-window) and 55.8 min (within-tolerance), and the ring-timing and
-one-level-income artifacts and quoted figures were re-recorded
+38.8 min (in-window) and 55.8 min (within-tolerance), and after the edge
+clearance term retired (AH-0MXROBAX0002NNT0) they read **39.3 min** (in-window)
+and **51.1 min** (within-tolerance). The ring-timing and one-level-income
+artifacts and quoted figures were re-recorded
 (`docs/dev/ring-timing-baseline.json`,
 `docs/dev/one-level-income-baseline.json`, `docs/EVALUATION.md`,
 `docs/BALANCING.md`, the GDD §8.2 and `docs/OUTER_LOOP_CANDIDATES.md`).
@@ -631,7 +633,8 @@ for predicted clearance against hazards and incoming fire, and picks
 the safe bearing that best trades objective progress for clearance. The four
 arena edges are a **wrap, not a wall** (see
 [section 9.11](#911-wrap-aware-torus-model-ah-0mvmisf0q00314lg)), so reaching
-an edge never makes a bearing unsafe. Hazards
+an edge neither makes a bearing unsafe nor discounts its clearance
+(AH-0MXROBAX0002NNT0). Hazards
 are evaluated at their **predicted** positions when the bot has a velocity
 estimate for them (and `hazardPredictionEnabled` is on): a bearing is also
 unsafe when the ship and a moving hazard are predicted to come within
@@ -1191,7 +1194,11 @@ is genuinely nearer and the four edges are no longer walls.
   wall, so it is neither a safety nor a clearance constraint
   (`botDecision.ts`, `competent/tunables.ts`, `style/fitting.ts`,
   `tuningFields.ts`, `src/data/bot-tuning.json`). A saved config that still
-  carries the field loads and ignores it.
+  carries the field loads and ignores it. The distance-to-edge clearance term
+  itself is retired from both `evaluateDirection` and the legacy
+  `evaluateVector` (AH-0MXROBAX0002NNT0), so a seam-crossing bearing is never
+  out-scored by a seam-hugging one; clearance comes only from genuine hazards
+  and incoming fire.
 - **Human-like governor preserved.** `src/ai/botHumanLike.ts` is unchanged:
   reaction cadence, W/A/D control mapping, reverse control, seeded aim-skill
   noise and human-feel thrust presses all still apply. Wrap-awareness is a
@@ -1494,10 +1501,10 @@ asteroid density. The fixture is reproduced exactly by
 
 | matrix | collect mineral | collect power-up | engage enemy | evade | idle | hold-station ticks |
 |--------|-----------------|------------------|--------------|-------|------|--------------------|
-| seed 1 | 73.56 % | 0 % | 26.28 % | 0.17 % | 0 % | 154 |
+| seed 1 | 65.22 % | 0 % | 34.61 % | 0.17 % | 0 % | 235 |
 | seed 7 | 45.06 % | 0 % | 51.11 % | 3.83 % | 0 % | 76 |
-| seed 42 | 26.06 % | 0 % | 64.17 % | 9.78 % | 0 % | 42 |
-| **pooled** | **48.22 %** | **0 %** | **47.19 %** | **4.59 %** | **0 %** | **272** |
+| seed 42 | 26.06 % | 0 % | 64.17 % | 9.78 % | 0 % | 34 |
+| **pooled** | **45.44 %** | **0 %** | **49.96 %** | **4.59 %** | **0 %** | **345** |
 
 The recorded observation is that the shipped bot is engaged on every sampled
 tick of this matrix — `idleTicks`, `idleShare` and `idleWhileActionableTicks`
@@ -1602,8 +1609,8 @@ reproduces it exactly, so later features cannot redefine "baseline":
 | diver | 58.22 % | 100 % | 43.44 % | 8 | 4 619 (2 440) |
 | patroller | 49.96 % | 100 % | 35.48 % | 19 | 4 887 (2 495) |
 | formation | 67.81 % | 100 % | 76.67 % | 81 | 3 683 (3 040) |
-| roamer | 61.48 % | 100 % | 64.76 % | 87 | 2 829 (2 181) |
-| **pooled** | **57.57 %** | **100 %** | **51.26 %** | **208** | **21 185 (12 747)** |
+| roamer | 62.85 % | 100 % | 66.82 % | 83 | 3 047 (2 389) |
+| **pooled** | **57.84 %** | **100 %** | **51.67 %** | **204** | **21 403 (12 955)** |
 
 **Root-cause reading of the numbers.** On this matrix the aim axis is held on
 **every** combat tick (`aimedShare` = 100 %): the bot is engaged, not pudding
@@ -1616,17 +1623,17 @@ also the number the pose cannot fake: a regression that lets the nose drift off
 a reachable enemy, or that drops out of the combat band, lowers the engaged
 share. Off the duel matrix (the seeded skirmish,
 [section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
-the pre-change nose was on a mineral for 48.22 % of sampled ticks — the
+the pre-change nose was on a mineral for 45.44 % of sampled ticks — the
 documented, payoff-gated combination of minerals > enemies — and the engaged
-ticks were 47.19 % of the run.
+ticks were 49.96 % of the run.
 
 **The guard (AC3).** `engagement.test.ts` asserts, per class and pooled, that
 the shipped posture never falls below the baseline floor: engaged share and
 aimed share do not fall, `shotsAtNothing` does not rise, and `hitRate` does not
 regress — neither against the engagement fixture nor against the recorded
 aim-accuracy baseline (`aimAccuracy.baseline.json`, pooled hit rate 0.5099).
-The shipped posture measures **57.57 % engaged / 100 % aimed / 0.5126 hit rate
-/ 208 shots at nothing** — a **hold** on every guarded number, because the
+The shipped posture measures **57.84 % engaged / 100 % aimed / 0.5167 hit rate
+/ 204 shots at nothing** — a **hold** on every guarded number, because the
 duel matrix fields one archetype at a time (the weighted choice is already the
 nearest, and both bodies are hittable), so the hittability screen can only
 replace an unhittable pick with a hittable one. The posture's effect is pinned
@@ -2165,6 +2172,10 @@ re-recorded, keeping every *pre-change* fixture untouched:
 | Arena oscillation `reverseTransitionsPerSecond` (cap) | 0.627 (cap 1.7) | **3.8911 (cap 5.0)** |
 | Arena oscillation `turnSignFlipsPerSecond` (cap 2.0) | 1.664 | **1.0889** |
 | Control-loop flip rate (cap 1.0) | 0.191 | **0.1022** |
+
+After the edge clearance term retired (AH-0MXROBAX0002NNT0) the shipped-preset
+skirmish reads **0.4998** strict engaged share and **0.9089** in-reach
+(control 0.1000 / 0.1089); the pre-change fixtures stay untouched.
 
 `alignmentToleranceRad = 0.26` alone accounts for most of the engaged-share
 move (a flat 120 ms / no-band control at 0.26 rad measures 0.5588 strict,

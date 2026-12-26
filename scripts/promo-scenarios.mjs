@@ -613,21 +613,24 @@ const AUTHORED_PROMO_LEVELS = [
     // traffic and bullets made the earlier counts lethal again (23 s), so wave
     // 2 and wave 4 are thinned a little further and the scenario flies the
     // survival-first `evasive` preset instead of `cautious-collector`.
+    // Recalibrated again when the edge clearance term retired
+    // (AH-0MXROBAX0002NNT0): the bot's seam-side routing lost wave 2 at 39 s,
+    // so each wave is thinned by one or two hostiles to keep the 45 s showcase.
     waves: [
       firing([
-        group('tank', 'rect', 4, { spacingX: 52, spacingY: 46, startXMin: 160, startXMax: 260 }),
+        group('tank', 'rect', 3, { spacingX: 52, spacingY: 46, startXMin: 160, startXMax: 260 }),
+        group('scout', 'v', 3, { startX: ESCORT_X + 120 }),
+      ], { laneTraffic: true }),
+      firing([
+        group('swarm', 'swarm', 4, { spacingX: 24, startXMin: 140, startXMax: 320 }),
+        group('diver', 'diver', 2, { spacingY: 28 }),
+      ], { laneTraffic: true }),
+      firing([
+        group('tank', 'rect', 5, { spacingX: 50, spacingY: 44, startXMin: 150, startXMax: 250 }),
         group('scout', 'v', 3, { startX: ESCORT_X + 120 }),
       ], { laneTraffic: true }),
       firing([
         group('swarm', 'swarm', 5, { spacingX: 24, startXMin: 140, startXMax: 320 }),
-        group('diver', 'diver', 3, { spacingY: 28 }),
-      ], { laneTraffic: true }),
-      firing([
-        group('tank', 'rect', 6, { spacingX: 50, spacingY: 44, startXMin: 150, startXMax: 250 }),
-        group('scout', 'v', 4, { startX: ESCORT_X + 120 }),
-      ], { laneTraffic: true }),
-      firing([
-        group('swarm', 'swarm', 6, { spacingX: 24, startXMin: 140, startXMax: 320 }),
         group('scout', 'v', 3, { startX: ESCORT_X + 120 }),
       ], { laneTraffic: true }),
     ],

@@ -4734,10 +4734,10 @@ Measured baseline (seeds 1–3, competent bot; artifact
 
 | Ring | Line | Total mean (min–max) | Losses | Budget |
 |---|---|---|---|---|
-| 1 (6 hexes) | grind | **38.8 min** (34.1–47.6) | 3.7 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
-| 1 (6 hexes) | rush | **11.8 min** (11.0–12.7) | 1.0 | ring not secured |
-| 2 (12 hexes) | grind | **55.8 min** (52.9–57.6) | 7.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
-| 2 (12 hexes) | rush | **29.1 min** (27.1–33.1) | 1.0 | ring not secured |
+| 1 (6 hexes) | grind | **39.3 min** (26.1–46.3) | 4.3 | 30–90 · **in-window** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | rush | **11.8 min** (11.0–12.6) | 1.0 | ring not secured |
+| 2 (12 hexes) | grind | **51.1 min** (49.0–52.4) | 7.0 | 60–180 · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | rush | **28.4 min** (27.1–30.8) | 1.0 | ring not secured |
 
 The per-hex budget **5–15 minutes per deployment** (AH-0MWHU5AV800969NA)
 derives each ring's window from its hex count — ring 1, six hexes → **30–90 min**;
@@ -4754,10 +4754,12 @@ shortens the firing tail, and hostile mineral **absorption** (AH-0MWT5CSF8003CFQ
 re-drops the swallowed count, lifting both grind lines. The arena now also
 models the hex **strength/weakness charge** (AH-0MXHFY230007CTR8) — every
 connected enemy shot is resolved through the shipped pure matchup rule and its
-hit points are spent barrier-first — which moved the pair to 38.8 / 55.8 min.
-Ring 1 grind **38.8 min** against its derived 30–90 window reads
-**`in-window`** (8.8 min above the 30-minute window floor), and ring 2 grind
-**55.8 min** against 60–180 reads **`within-tolerance`** (4.2 min below the
+hit points are spent barrier-first — which moved the pair to 38.8 / 55.8 min;
+retiring the edge clearance term (AH-0MXROBAX0002NNT0) then re-measured them to
+39.3 / 51.1 min.
+Ring 1 grind **39.3 min** against its derived 30–90 window reads
+**`in-window`** (9.3 min above the 30-minute window floor), and ring 2 grind
+**51.1 min** against 60–180 reads **`within-tolerance`** (8.9 min below the
 window floor, inside the 12-minute tolerance) — verdicts computed by the
 harness from the producer's per-hex
 budget, never a re-word of the old window. The pair was re-measured when the
@@ -4799,11 +4801,11 @@ and ~0.11 (ring 2, 1.33 of 12). The after-figures below are **measured**.
 | Ring · line | Captures | Deposit per deployment (minerals / cores) | At the mini-boss checkpoint (per captured) | Mineral-eq per deployment |
 |---|---|---|---|---|
 | 1 grind (before) | 1.33 of 6 (22.2 %) | 4.0 / 0.22* | 18.0 / 1* | 26.2 |
-| 1 grind (after) | 9 of 18 (50.0 %) | **65.3 / 0.5** | **130.7 / 1.0** | **115.3** |
+| 1 grind (after) | 10 of 18 (55.6 %) | **68.1 / 0.6** | **122.5 / 1.0** | **123.6** |
 | 1 rush (before) | 0 of 1 | 0 / 0 | — | 0 |
 | 1 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 | 2 grind (before) | 1.33 of 12 (11.1 %) | 1.86 / 0.11* | 16.75 / 1* | 13.0 |
-| 2 grind (after) | 18 of 36 (50.0 %) | **49.4 / 0.5** | **98.8 / 1.0** | **99.4** |
+| 2 grind (after) | 18 of 36 (50.0 %) | **52.3 / 0.5** | **104.7 / 1.0** | **102.3** |
 | 2 rush (before) | 0.33 of 1 | 6.0 / 0.33* | 18.0 / 1* | 39.3 |
 | 2 rush (after) | 0 of 3 | 0 / 0 | — | 0 |
 
@@ -4812,9 +4814,9 @@ weights each core at `CORE_MINERAL_EQUIVALENT` = 100 minerals for comparison
 only — the unlock tree spends **both** currencies.
 
 The **verdict**: capture rate still beats the campaign slice (ring-1 grind
-22.2 % → 50.0 %; ring-2 grind 11.1 % → 50.0 %), so per-deployment **cores** rose.
+22.2 % → 55.6 %; ring-2 grind 11.1 % → 50.0 %), so per-deployment **cores** rose.
 Per-deployment **minerals** rose far past the pre-pass-through 9.0 / 6.0 target
-(ring 1 65.3, ring 2 49.4; re-measured after the F6 one-per-category hold-full
+(ring 1 68.1, ring 2 52.3; re-measured after the F6 one-per-category hold-full
 guarantee, AH-0MXF0K6XG008WR7Z, following the area weapons Quake and Depth
 Charge joining the drop pool, F3 AH-0MXF0K0ND0049VAG / F4 AH-0MXF0K194003R5CD, and
 the opportunistic-collection change that moved the competent bot's default
@@ -4824,8 +4826,8 @@ arena now models the
 field in real-supply mode; every wreck pays salvage through the shared
 `src/core/mineralPayout.ts` rule) **and hostile mineral absorption**
 (AH-0MWT5CSF8003CFQF — a live non-asteroid hostile swallows the minerals it
-overlaps and the wreck re-drops that count), so a captured sortie banks **130.7
-(ring 1) / 98.8 (ring 2)** minerals at its mini-boss checkpoint instead of
+overlaps and the wreck re-drops that count), so a captured sortie banks **122.5
+(ring 1) / 104.7 (ring 2)** minerals at its mini-boss checkpoint instead of
 11.7 / 6.1 on the old fixed field. The audit follow-up's pass-through collection
 (AH-0MWJ1680Z001QYV2) and the ring's capture-progress aggression ramp
 (AH-0MWFDQ9EY004NO4X) still shape how much of that field the bot sweeps up, but
@@ -4961,10 +4963,10 @@ pinned separately.
 Two lines are measured, and both are viable:
 
 - **Grind** — every hex weakest-aggression-first, the weapon hex last, ring
-  secured: **38.8 min** for ring 1 and **55.8 min** for ring 2, banking salvage
+  secured: **39.3 min** for ring 1 and **51.1 min** for ring 2, banking salvage
   and ending with a held ring.
 - **Rush** — the weapon hex first, then straight into the next ring: **11.8 min**
-  and **29.1 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈3.5 / 7.7
+  and **28.4 min**, leaving 5 (ring 1) / 11 (ring 2) hexes exposed to ≈5.3 / 10.4
 expected retakes and forfeiting the salvage of any failed attempt.
 
 **Neither line dominates**: the rush is faster but riskier and ends with an
@@ -4973,8 +4975,8 @@ and banks the salvage. Both lines are playable in the shipped capture cycle —
 the captured weapon hex is the ring's capstone, so holding it opens the next
 ring (`isRingOpenable`) while the skipped hexes are carried with their own
 aggression and defenders for the frontier tick. The re-measured grind totals
-are re-rated against the per-hex budget's derived windows: ring 1 **38.8 min**
-vs 30–90 reads **`in-window`**, ring 2 **55.8 min** vs 60–180 reads
+are re-rated against the per-hex budget's derived windows: ring 1 **39.3 min**
+vs 30–90 reads **`in-window`**, ring 2 **51.1 min** vs 60–180 reads
 **`within-tolerance`** — each is recorded with its
 new measurement and re-ruled
 by its own linked rebalancing item (**AH-0MWFDQ9EY004NO4X** ring 1,

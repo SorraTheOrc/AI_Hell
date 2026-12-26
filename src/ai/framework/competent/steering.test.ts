@@ -105,6 +105,57 @@ describe('evaluateDirection', () => {
       expect(evaluateDirection(dx, dy, world, T).safe, name).toBe(true);
     }
   });
+
+  // AH-0MXROBAX0002NNT0: one case per arena edge. With everything else
+  // equal (an empty world), a bearing that crosses the nearby seam must not
+  // be out-scored by a bearing that hugs the seam: the edge is no longer a
+  // clearance sink, so both keep the full clearance cap.
+  const edgeCases = [
+    {
+      name: 'left',
+      player: { x: 20, y: 270 },
+      crossing: { x: -1, y: 0 },
+      hugging: { x: 0, y: 1 },
+    },
+    {
+      name: 'right',
+      player: { x: T.playfieldWidth - 20, y: 270 },
+      crossing: { x: 1, y: 0 },
+      hugging: { x: 0, y: 1 },
+    },
+    {
+      name: 'top',
+      player: { x: 480, y: 20 },
+      crossing: { x: 0, y: -1 },
+      hugging: { x: 1, y: 0 },
+    },
+    {
+      name: 'bottom',
+      player: { x: 480, y: T.playfieldHeight - 20 },
+      crossing: { x: 0, y: 1 },
+      hugging: { x: 1, y: 0 },
+    },
+  ];
+  for (const edge of edgeCases) {
+    it(`does not discount a seam-crossing bearing on the ${edge.name} edge (AH-0MXROBAX0002NNT0)`, () => {
+      const world = buildBotWorld(
+        makeSnapshot({ player: { ...edge.player, vx: 0, vy: 0 } }),
+      );
+      const crossing = evaluateDirection(
+        edge.crossing.x,
+        edge.crossing.y,
+        world,
+        T,
+      );
+      const hugging = evaluateDirection(edge.hugging.x, edge.hugging.y, world, T);
+      expect(crossing.safe).toBe(true);
+      expect(hugging.safe).toBe(true);
+      // Neither bearing is discounted merely for reaching an edge.
+      expect(crossing.clearance).toBe(T.clearanceCap);
+      expect(hugging.clearance).toBe(T.clearanceCap);
+      expect(crossing.clearance).toBeGreaterThanOrEqual(hugging.clearance);
+    });
+  }
 });
 
 describe('chooseSteeringDirection', () => {
@@ -114,6 +165,29 @@ describe('chooseSteeringDirection', () => {
     const chosen = chooseSteeringDirection({ x: 1, y: 0 }, world, T);
     expect(chosen.x).toBeCloseTo(1, 6);
     expect(chosen.y).toBeCloseTo(0, 6);
+  });
+
+  it('lets a genuine hazard, not the nearby edge, decide a seam-side detour (AH-0MXROBAX0002NNT0)', () => {
+    // Player 20 px inside the left seam with a hazard 30 px across it,
+    // directly on the objective bearing. The hazard — not the seam — rejects
+    // the direct bearing and clamps clearance to 30 px; a safe detour exists.
+    const world = buildBotWorld(
+      makeSnapshot({
+        player: { x: 20, y: 270, vx: 0, vy: 0 },
+        enemies: [enemy(T.playfieldWidth - 10, 270, 'scout')],
+      }),
+    );
+    const direct = evaluateDirection(-1, 0, world, T);
+    expect(direct.safe).toBe(false);
+    expect(direct.clearance).toBe(30);
+
+    const chosen = chooseSteeringDirection({ x: -1, y: 0 }, world, T);
+    const chosenSafety = evaluateDirection(chosen.x, chosen.y, world, T);
+    expect(chosenSafety.safe).toBe(true);
+    // The hazard clearance still clamps below the clearance cap and rank the
+    // escape, while the choice detours off the blocked direct bearing.
+    expect(chosenSafety.clearance).toBe(30);
+    expect(chosen.x).toBeGreaterThanOrEqual(-1e-6);
   });
 
   it('paths around a hazard on the direct line while still progressing', () => {

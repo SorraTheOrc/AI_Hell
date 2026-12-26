@@ -1346,9 +1346,10 @@ describe('weapon-aware engagement — closed loop (AH-0MXLUFNVX005R7PN test-firs
 // sink, so the bearing tilts along the seam before the crossing; the run
 // overshoots the target, and inside the post-crossing window the harness
 // records one bearing flip and one U-turn on every edge (the reproducible red
-// evidence before the fix). The implementation items flip each `it.fails` back
-// to `it` once the clearance term and the committed-course carry land; a
-// leftover `it.fails` then fails the suite, so the flip is deliberate.
+// evidence before the fix). Retiring the clearance edge term
+// (AH-0MXROBAX0002NNT0) flipped these back to plain `it`: with the seam no
+// longer a clearance sink the bot crosses each edge and keeps its course to
+// the target; a leftover `it.fails` would fail the suite.
 
 type BoundaryEdge = 'left' | 'right' | 'top' | 'bottom';
 
@@ -1512,7 +1513,7 @@ function runBoundaryScenario(scenario: BoundaryScenario): BoundaryRunResult {
 
 describe('per-edge boundary regression scenarios (AH-0MXROB89X003FWZZ)', () => {
   for (const scenario of BOUNDARY_SCENARIOS) {
-    it.fails(
+    it(
       `crosses the ${scenario.edge} seam and keeps its course to the target`,
       () => {
         const result = runBoundaryScenario(scenario);

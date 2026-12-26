@@ -118,7 +118,7 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toContain('engagement.baseline.json');
     expect(doc).toMatch(/nearest hittable/i);
     expect(doc).toMatch(/engaged share/i);
-    expect(doc).toContain('57.57');
+    expect(doc).toContain('57.84');
   });
 
   it('documents the weapon-aware engagement distance (AH-0MXLUFS5T001G8DJ)', () => {

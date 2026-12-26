@@ -793,6 +793,41 @@ describe('AC3 — the bot never suicides when a safe alternative exists', () => 
   });
 });
 
+// ── Wrap arena edge clearance (AH-0MXROBAX0002NNT0) ─────────────────
+
+describe('wrap arena edge clearance (AH-0MXROBAX0002NNT0)', () => {
+  it('does not let the nearby edge out-score a cornered escape bearing', () => {
+    // Player 10 px inside the left seam, cornered by hazards 45 px away in
+    // every cardinal direction. Each lane's predicted bullet clearance is
+    // 10 px except the left lane, whose shots are far off the leftward path:
+    // the left escape has 45 px clearance while the other three have 10 px.
+    // Retiring the edge-wall term makes the 45 px hazard clearance on the
+    // leftward bearing decide the least-bad escape; a wall term of 10 px
+    // would tie it with the other three and pick the first cardinal instead.
+    const snapshot = makeSnapshot({
+      player: { x: 10, y: 300, vx: 0, vy: 0 },
+      enemies: [
+        enemy(925, 300, 'scout'), // wrapped left 45 px
+        enemy(55, 300, 'scout'), // right 45 px
+        enemy(10, 255, 'scout'), // up 45 px
+        enemy(10, 345, 'scout'), // down 45 px
+      ],
+      enemyBullets: [
+        // Each bullet's predicted path grazes the matching cardinal lane at
+        // 10 px while sitting 80 px away positionally.
+        bullet(90, 310, -100, 0),
+        bullet(20, 220, 0, 100),
+        bullet(20, 380, 0, -100),
+      ],
+    });
+    const intent = decideBotIntent(snapshot);
+    expect(intent.left).toBe(true);
+    expect(intent.up).toBe(false);
+    expect(intent.down).toBe(false);
+    expect(intent.right).toBe(false);
+  });
+});
+
 // ── AC4: fire-pattern avoidance reduces avoidable hits ──────────────
 
 describe('AC4 — fire-pattern avoidance reduces avoidable hits', () => {

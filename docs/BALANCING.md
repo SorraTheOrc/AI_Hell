@@ -417,8 +417,9 @@ wall clock): `src/ai/eval/arenaMineralEconomy.test.ts`. Reproduce it with
   own tests.
 
 **Consequence.** With the shipped kill-drop economy and absorption in place,
-measured per-deployment minerals rose from 5.83 / 3.06 to **61.28 / 65.56**
-(rings 1/2, grind line) and a captured sortie banks **122.56 / 131.11** minerals
+measured per-deployment minerals rose from 5.83 / 3.06 to **68.1 / 52.3**
+(rings 1/2, grind line, re-measured after the edge clearance term retired,
+AH-0MXROBAX0002NNT0) and a captured sortie banks **122.5 / 104.7** minerals
 at its mini-boss checkpoint — far above the parent item's 9.0 / 6.0 target. The
 earlier "perfect-collection ceiling" of 7.67 / 5.53 was the fixed-field
 artefact the evidence slice predicted; the fidelity fix closes the gap (parent
@@ -1850,15 +1851,17 @@ balance report.
 
   | line | before (matchup unmodelled) | after (matchup modelled) | window | verdict |
   |---|---|---|---|---|
-  | ring 1 grind | 33.11 min | **38.81 min** (34.15–47.64) | 30–90 | in-window |
-  | ring 2 grind | 60.21 min | **55.83 min** (52.91–57.63) | 60–180 | within-tolerance (4.17 min below the floor, inside the ±12 tolerance) |
-  | ring 1 rush | 11.84 min | 11.84 min (10.99–12.66) | 30–90 | not applicable (rush line) |
-  | ring 2 rush | 35.31 min | 29.13 min (27.07–33.11) | 60–180 | not applicable (rush line) |
+  | ring 1 grind | 33.11 min | **39.34 min** (26.09–46.35) | 30–90 | in-window |
+  | ring 2 grind | 60.21 min | **51.06 min** (49.02–52.44) | 60–180 | within-tolerance (8.94 min below the floor, inside the ±12 tolerance) |
+  | ring 1 rush | 11.84 min | 11.83 min (10.99–12.64) | 30–90 | not applicable (rush line) |
+  | ring 2 rush | 35.31 min | 28.37 min (27.07–30.84) | 60–180 | not applicable (rush line) |
 
   The charge moved ring 1 grind up 5.70 min (further inside its window) and
   ring 2 grind down 4.38 min, out of the window's lower bound but inside its
   10 % tolerance; it left neither window as `missed`, so no rebalance item was
-  opened. The text report prints the verdict counts it charged and the
+  opened. Retiring the edge clearance term (AH-0MXROBAX0002NNT0) then moved
+  ring 1 grind to 39.34 min (still in-window) and ring 2 grind to 51.06 min
+  (still within-tolerance); the table above records the current measurement. The text report prints the verdict counts it charged and the
   authored matchup names it read for the played hexes; the per-deployment
   counts ride in `docs/dev/ring-timing-baseline.json`. The one-level income
   measurement re-measured alongside it (`docs/dev/one-level-income-baseline.json`).
