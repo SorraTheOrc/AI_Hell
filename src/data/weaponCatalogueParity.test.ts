@@ -16,6 +16,12 @@
  * decimal Phaser integers rather than `0xRRGGBB`; the CSV they are authored in
  * uses the hex form (see `src/core/csv.weapons.serialise.test.ts`).
  *
+ * **Re-frozen retune (AH-0MXTO6GDK003K79Y):** the snapshot was re-frozen with
+ * the producer-approved AOE radius increase — `quake` 40 → 50 px and `arc`
+ * 46 → 56 px (`aoe.radius` only, matching the `aoeRadius` CSV cells and
+ * `AOE_RADII`). `weapon-resolved-parity.json` carries the same retune at
+ * level 0 and its level-3 scaling.
+ *
  * ## Coverage — and the one deliberate exclusion
  *
  * {@link DATA_FIELDS} is typed as `Record<keyof Omit<WeaponDefinition,

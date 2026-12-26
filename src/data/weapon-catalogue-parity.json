@@ -302,7 +302,7 @@
     "bulletLifetime": 0.25,
     "aoe": {
       "trigger": "onFire",
-      "radius": 46,
+      "radius": 56,
       "damagesEnemies": true,
       "clearsEnemyBullets": true,
       "chains": 2
@@ -334,7 +334,7 @@
     "bulletLifetime": 0.25,
     "aoe": {
       "trigger": "onFire",
-      "radius": 40,
+      "radius": 50,
       "damagesEnemies": true,
       "clearsEnemyBullets": true
     },

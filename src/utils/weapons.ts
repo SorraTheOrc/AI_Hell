@@ -703,18 +703,25 @@ export const BULLET_COLORS = {
  * The trim is realised as the **largest whole-pixel radius whose area stays
  * inside the 60 % bound**, so a target that is not representable at an integer
  * radius never rounds up: Nova 45 → 34 px (57.1 %), Mortar 35 → 27 px
- * (59.5 %), Arc 60 → 46 px (58.8 %). Coverage is `radius² × cadence`, so the
- * radius is the AOE family's output lever and its cadence is untouched.
+ * (59.5 %). Coverage is `radius² × cadence`, so the radius is the AOE family's
+ * output lever and its cadence is untouched.
+ *
+ * **Quake and Arc are deliberate, producer-approved exceptions**
+ * (AH-0MXTO6GDK003K79Y): Quake's base radius rose 40 → 50 px (~25 % more
+ * reach) so the ground wave visibly out-reaches Nova's defensive pulse, and
+ * Arc rose 46 → 56 px so it stays the longest AOE. The level-0 output ceiling
+ * (`WEAPON_STRENGTH_BUDGET.level0BaselineShare`) was raised 0.6 → 1.0 with
+ * them; the shipped CSV `aoeRadius` cells carry the same values.
  */
 export const AOE_RADII = {
   /** Nova ring radius — a defensive pulse around the ship (57.1 % of 45 px). */
   nova: 34,
   /** Mortar blast radius — a focused detonation at the impact point (59.5 % of 35 px). */
   mortar: 27,
-  /** Arc chaining reach — the longest AOE, spanning nearby targets (58.8 % of 60 px). */
-  arc: 46,
-  /** Quake ground-wave radius — larger than Nova's defensive pulse (40 px). */
-  quake: 40,
+  /** Arc chaining reach — the longest AOE, spanning nearby targets (56 px, 87.1 % of 60 px; producer-approved exception, AH-0MXTO6GDK003K79Y). */
+  arc: 56,
+  /** Quake ground-wave radius — larger than Nova's defensive pulse (50 px, 92.5 % of 52 px; producer-approved exception, AH-0MXTO6GDK003K79Y). */
+  quake: 50,
   /**
    * Depth Charge — small individual detonation radius (18 px). Two blasts
    * per shot keep the pair's combined coverage below Mortar's single blast.

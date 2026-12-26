@@ -22,6 +22,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import {
+  AOE_RADII,
   WEAPON_CATEGORY_REGISTERS,
   WEAPON_CATEGORY_WEAPONS,
   type WeaponCategory,
@@ -117,8 +118,10 @@ describe('GDD §4.4 documents the weapon category model (F7 AC1)', () => {
     expect(GDD).toContain('| A5 | **Depth Charge** |');
     expect(GDD_CATEGORY_SECTION).toContain('**Quake**');
     expect(GDD_CATEGORY_SECTION).toContain('**Depth Charge**');
-    expect(GDD_CATEGORY_SECTION).toContain('**40 px**');
-    expect(GDD_CATEGORY_SECTION).toContain('**18 px**');
+    // The AOE radii are read from the catalogue so a deliberate radius retune
+    // (AH-0MXTO6GDK003K79Y raised Quake 40 → 50 px) cannot leave stale prose.
+    expect(GDD_CATEGORY_SECTION).toContain(`**${AOE_RADII.quake} px**`);
+    expect(GDD_CATEGORY_SECTION).toContain(`**${AOE_RADII.depth_charge} px**`);
   });
 
   it('records the 75 % one-from-each hold-full guarantee', () => {

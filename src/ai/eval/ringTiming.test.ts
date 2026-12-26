@@ -634,14 +634,16 @@ describe('ring timing: budget verdicts', () => {
  *
  * Re-rated against the derived windows, the regenerated one-level sortie sits
  * ring 1 grind 39.3 min against 30–90 (`in-window`) and ring 2 grind
- * 51.1 min against 60–180 (`within-tolerance`): a window change is a producer
+ * 57.3 min against 60–180 (`within-tolerance`): a window change is a producer
  * ruling, not a re-word of the measurement, so the per-hex pin stays authored
  * and each ruling is re-ruled by its linked rebalancing item
  * (AH-0MWFDQ9EY004NO4X ring 1, AH-0MWFDQCFV007BZE5 ring 2). The hex
  * strength/weakness charge became modelled by the arena
  * (AH-0MXHFY230007CTR8), moving the pair from 33.1/60.2 to 38.8/55.8 min;
  * retiring the edge clearance term (AH-0MXROBAX0002NNT0) then re-measured the
- * pair to 39.3/51.1 min.
+ * pair to 39.3/51.1 min, and the producer-approved Quake/Arc AOE radius
+ * increase (AH-0MXTO6GDK003K79Y) re-measured ring 2 to 57.3 min (ring 1 is
+ * unchanged at 39.3 min).
  * Before that the figures were re-measured from 30.2/58.1 min when the
  * review follow-up retuned the bot's
  * mineral eagerness (AH-0MXLSW8A6009B3KE), after 30.2/58.1 min when the
@@ -836,19 +838,20 @@ describe('ring timing: real arena evidence', () => {
     );
   }, REAL_ARENA_TIMEOUT_MS);
 
-  it('the 12-hex one-level ring 2 grind measures ~51.1 min, within tolerance of its derived 60–180 window (AH-0MWFDQCFV007BZE5)', () => {
-    // The same one-level model, twelve hexes: measured ≈ 51.1 min mean (seeds
+  it('the 12-hex one-level ring 2 grind measures ~57.3 min, within tolerance of its derived 60–180 window (AH-0MWFDQCFV007BZE5)', () => {
+    // The same one-level model, twelve hexes: measured ≈ 57.3 min mean (seeds
     // 1–3), the six level-3 hexes captured and the firing tail lost. Against
     // the derived 60–180-minute window (12 × 5–15 per hex) the total sits
-    // **below** the floor by 8.9 min — inside the 10 % (12-minute) tolerance —
+    // **below** the floor by 2.7 min — inside the 10 % (12-minute) tolerance —
     // so the verdict is `within-tolerance` (it was `in-window` at 60.2 min
     // before the hex matchup charge was modelled, AH-0MXHFY230007CTR8; earlier
     // `in-window` at 60.3 min before the opportunistic-collection change moved
     // the competent bot's default decisions, AH-0MWXMI93200916Z7; re-measured
     // after the F6 category guarantee, AH-0MXF0K6XG008WR7Z, when the
     // on-route diversion bonus and its review follow-up changed the pickup
-    // routing, AH-0MXLSW8A6009B3KE, and when the edge clearance term retired,
-    // AH-0MXROBAX0002NNT0). It is pinned against the committed
+    // routing, AH-0MXLSW8A6009B3KE, when the edge clearance term retired,
+    // AH-0MXROBAX0002NNT0, and after the producer-approved Quake/Arc AOE
+    // radius increase, AH-0MXTO6GDK003K79Y). It is pinned against the committed
     // artifact and tracked as the rebalancing item AH-0MWFDQCFV007BZE5.
     const report = simulateRingTiming({
       ringIndex: 2,
@@ -861,7 +864,7 @@ describe('ring timing: real arena evidence', () => {
     expect(report.budget.verdict).toBe(committed.budget.verdict);
     expect(report.budget.withinTolerance).toBe(true);
     expect(report.budget.withinWindow).toBe(false);
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(51.0611, 4);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(57.3006, 4);
     expect(report.summary.totalMinutes.mean).toBeCloseTo(
       committed.summary.totalMinutes.mean,
       6,
@@ -1210,7 +1213,7 @@ describe('ring timing: committed baseline evidence', () => {
     }
   });
 
-  it('ring 2 grind: 51.1 min (49.0–52.4) sits within-tolerance of the derived 60–180 min window', () => {
+  it('ring 2 grind: 57.3 min (54.8–59.9) sits within-tolerance of the derived 60–180 min window', () => {
     // Tracked for its own producer ruling by AH-0MWFDQCFV007BZE5. The
     // game-faithful kill-drop mineral economy (AH-0MWT5CRJ600382MS) and
     // hostile absorption (AH-0MWT5CSF8003CFQF) lifted the ring into its window
@@ -1221,23 +1224,25 @@ describe('ring timing: committed baseline evidence', () => {
     // its review follow-up (AH-0MXLSW8A6009B3KE) to 60.2 min — back inside
     // the 60–180 window by 0.2 min — and it measured 55.8 min once the arena
     // modelled the hex matchup charge (AH-0MXHFY230007CTR8); retiring the edge
-    // clearance term (AH-0MXROBAX0002NNT0) re-measured it to 51.1 min: 8.9 min
-    // below the floor, inside the 10 % (12-minute) tolerance.
+    // clearance term (AH-0MXROBAX0002NNT0) re-measured it to 51.1 min, and the
+    // producer-approved Quake/Arc AOE radius increase (AH-0MXTO6GDK003K79Y)
+    // re-measured it to 57.3 min: 2.7 min below the floor, inside the 10 %
+    // (12-minute) tolerance.
     const report = committedGrindReport(2);
     expect(report.budget.verdict).toBe('within-tolerance');
     expect(report.budget.withinWindow).toBe(false);
     expect(report.budget.withinTolerance).toBe(true);
-    expect(report.summary.totalMinutes.mean).toBeCloseTo(51.0611, 4);
-    expect(report.summary.totalMinutes.min).toBeCloseTo(49.0206, 4);
-    expect(report.summary.totalMinutes.max).toBeCloseTo(52.4433, 4);
+    expect(report.summary.totalMinutes.mean).toBeCloseTo(57.3006, 4);
+    expect(report.summary.totalMinutes.min).toBeCloseTo(54.8106, 4);
+    expect(report.summary.totalMinutes.max).toBeCloseTo(59.9106, 4);
     expect(report.budget.target).toEqual(RING_TIMING_TARGETS[2]);
     expect(report.budget.toleranceMinutes).toBeCloseTo(12, 6);
-    // Δ to the window floor: 51.0611 − 60 = −8.9389 min — below the floor but
+    // Δ to the window floor: 57.3006 − 60 = −2.6994 min — below the floor but
     // inside the tolerance, computed from the producer's per-hex budget rather
     // than authored.
     expect(
       report.summary.totalMinutes.mean - RING_TIMING_TARGETS[2].minMinutes,
-    ).toBeCloseTo(-8.9389, 4);
+    ).toBeCloseTo(-2.6994, 4);
     expect(
       evaluateRingTimingBudget(2, 'grind', report.summary.totalMinutes.mean)
         .verdict,
@@ -1275,22 +1280,22 @@ describe('ring timing: committed baseline evidence', () => {
       4,
     );
     expect(committedReport(2, 'grind').summary.deploymentMinutes.mean).toBeCloseTo(
-      20.9278,
+      24.0641,
       4,
     );
     expect(committedReport(2, 'rush').summary.deploymentMinutes.mean).toBeCloseTo(
-      0.6759,
+      1.2226,
       4,
     );
     // Ring 2 grind's split, stated term by term, sums to the measured total:
-    // 20.9278 measured deployments + 24 modelled between-sortie visits +
-    // 6.1333 modelled retries + 0.0 re-capture = 51.0611 min. The retry term
+    // 24.0641 measured deployments + 24 modelled between-sortie visits +
+    // 9.2365 modelled retries + 0.0 re-capture = 57.3006 min. The retry term
     // is the lost half of the ring (seven losses), not the whole set.
     const ring2 = committedReport(2, 'grind');
     const retryMean =
       ring2.runs.reduce((sum, run) => sum + run.retryMinutes, 0) /
       ring2.runs.length;
-    expect(retryMean).toBeCloseTo(6.1333, 4);
+    expect(retryMean).toBeCloseTo(9.2365, 4);
     expect(
       ring2.summary.deploymentMinutes.mean + retryMean + 24,
     ).toBeCloseTo(ring2.summary.totalMinutes.mean, 3);
@@ -1479,16 +1484,18 @@ describe('one-level income baseline evidence (AH-0MWCOWTOR00994NA)', () => {
     // the area weapon Depth Charge joining the drop pool, F4 AH-0MXF0K194003R5CD).
     // The before-figures are 5.83 / 3.06 per deployment.
     // Re-measured when the arena began modelling the hex strength/weakness
-    // charge (AH-0MXHFY230007CTR8), and again after the edge clearance term
-    // retired (AH-0MXROBAX0002NNT0).
-    expect(r1g.mineralsPerDeployment).toBeCloseTo(68.0556, 4);
-    expect(r2g.mineralsPerDeployment).toBeCloseTo(52.3333, 4);
-    expect(r1g.mineralsPerCapturedDeployment).toBeCloseTo(122.5, 4);
-    expect(r2g.mineralsPerCapturedDeployment).toBeCloseTo(104.6667, 4);
-    // The rush line (one weapon hex per ring) banks nothing: its sorties are
-    // the ring's hardest and the bot loses them — recorded, not assumed.
+    // charge (AH-0MXHFY230007CTR8), again after the edge clearance term
+    // retired (AH-0MXROBAX0002NNT0), and after the producer-approved Quake/Arc
+    // AOE radius increase (AH-0MXTO6GDK003K79Y).
+    expect(r1g.mineralsPerDeployment).toBeCloseTo(68.1111, 4);
+    expect(r2g.mineralsPerDeployment).toBeCloseTo(50.8333, 4);
+    expect(r1g.mineralsPerCapturedDeployment).toBeCloseTo(122.6, 4);
+    expect(r2g.mineralsPerCapturedDeployment).toBeCloseTo(101.6667, 4);
+    // The rush line (one weapon hex per ring) still banks nothing on ring 1;
+    // on ring 2 the larger Quake/Arc AOE radius now lets one of its three
+    // sorties capture (AH-0MXTO6GDK003K79Y) — recorded, not assumed.
     expect(line(1, 'rush').income.captured).toBe(0);
-    expect(line(2, 'rush').income.captured).toBe(0);
+    expect(line(2, 'rush').income.captured).toBe(1);
   });
 
   it('records a shorter unlock pace for every rings-1-2 entry', () => {

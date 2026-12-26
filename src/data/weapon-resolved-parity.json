@@ -638,7 +638,7 @@
         "bulletLifetime": 0.25,
         "aoe": {
           "trigger": "onFire",
-          "radius": 46,
+          "radius": 56,
           "damagesEnemies": true,
           "clearsEnemyBullets": true,
           "chains": 2
@@ -672,7 +672,7 @@
         "bulletLifetime": 0.3406971021786907,
         "aoe": {
           "trigger": "onFire",
-          "radius": 59.906889000732576,
+          "radius": 72.93012574002226,
           "damagesEnemies": true,
           "clearsEnemyBullets": true,
           "chains": 2
@@ -707,7 +707,7 @@
         "bulletLifetime": 0.25,
         "aoe": {
           "trigger": "onFire",
-          "radius": 40,
+          "radius": 50,
           "damagesEnemies": true,
           "clearsEnemyBullets": true
         },
@@ -734,7 +734,7 @@
         "bulletLifetime": 0.3406971021786907,
         "aoe": {
           "trigger": "onFire",
-          "radius": 52.09294695715876,
+          "radius": 65.11618369644845,
           "damagesEnemies": true,
           "clearsEnemyBullets": true
         },
