@@ -20,7 +20,13 @@ import type { BotPolicy } from '../botBrain';
 import { createLegacyBotPolicy } from '../legacyPolicy';
 import { createBotMemory } from '../memory';
 import { buildBotWorld } from '../worldModel';
+import { wrappedDistance } from '../wrapGeometry';
 import { boss, bullet, enemy, makeSnapshot, mineral } from '../testFixtures';
+import {
+  summariseBoundaryConfusion,
+  type BoundaryConfusionSample,
+  type BoundaryConfusionSummary,
+} from '../../eval/boundaryConfusion';
 import { summariseCommitments } from '../../eval/purposefulness';
 import { summariseTurnChurn } from '../../eval/turnChurn';
 import { COMPETENT_GOAL_IDS, createCompetentGoals, enemyTargets } from './goals';
@@ -1323,5 +1329,222 @@ describe('weapon-aware engagement — closed loop (AH-0MXLUFNVX005R7PN test-firs
     expect(mixed.dirY).toBeCloseTo(control.dirY, 6);
     expect(mixed.thrust).toBe(control.thrust);
     expect(mixed.reverse).toBe(control.reverse);
+  });
+});
+
+// ── Per-edge boundary regression scenarios (AH-0MXROB89X003FWZZ) ─────
+//
+// **TEST-FIRST.** Authored red under Vitest's `it.fails` (the repo's
+// red-before/green-after convention) for the boundary-confusion epic
+// AH-0MXRLSINN007930D (parent AC1). Each scenario is one deterministic
+// closed-loop run per arena edge: the ship starts 200 px inside the named
+// edge and a single mineral sits just across that seam (20 px in from the
+// opposite edge, 100 px laterally offset), so the shortest wrapped route to
+// it crosses the named seam.
+//
+// On the pre-fix code the clearance fan scores the nearby edge as a clearance
+// sink, so the bearing tilts along the seam before the crossing; the run
+// overshoots the target, and inside the post-crossing window the harness
+// records one bearing flip and one U-turn on every edge (the reproducible red
+// evidence before the fix). The implementation items flip each `it.fails` back
+// to `it` once the clearance term and the committed-course carry land; a
+// leftover `it.fails` then fails the suite, so the flip is deliberate.
+
+type BoundaryEdge = 'left' | 'right' | 'top' | 'bottom';
+
+interface BoundaryScenario {
+  readonly edge: BoundaryEdge;
+  readonly start: {
+    readonly x: number;
+    readonly y: number;
+    readonly facing: number;
+  };
+  readonly target: { readonly x: number; readonly y: number };
+}
+
+/** One scenario per arena edge; the shortest wrapped route crosses that edge. */
+const BOUNDARY_SCENARIOS: readonly BoundaryScenario[] = [
+  {
+    edge: 'right',
+    start: { x: WIDTH - 200, y: HEIGHT / 2, facing: 0 },
+    target: { x: 20, y: HEIGHT / 2 + 100 },
+  },
+  {
+    edge: 'left',
+    start: { x: 200, y: HEIGHT / 2, facing: Math.PI },
+    target: { x: WIDTH - 20, y: HEIGHT / 2 + 100 },
+  },
+  {
+    edge: 'top',
+    start: { x: WIDTH / 2, y: 200, facing: -Math.PI / 2 },
+    target: { x: WIDTH / 2 + 100, y: HEIGHT - 20 },
+  },
+  {
+    edge: 'bottom',
+    start: { x: WIDTH / 2, y: HEIGHT - 200, facing: Math.PI / 2 },
+    target: { x: WIDTH / 2 + 100, y: 20 },
+  },
+];
+
+/** Which seam a raw position jump crossed, or `null` for ordinary motion. */
+function crossedBoundary(
+  prevX: number,
+  prevY: number,
+  x: number,
+  y: number,
+): BoundaryEdge | null {
+  if (prevX > WIDTH * 0.9 && x < WIDTH * 0.1) return 'right';
+  if (prevX < WIDTH * 0.1 && x > WIDTH * 0.9) return 'left';
+  if (prevY > HEIGHT * 0.9 && y < HEIGHT * 0.1) return 'bottom';
+  if (prevY < HEIGHT * 0.1 && y > HEIGHT * 0.9) return 'top';
+  return null;
+}
+
+interface BoundaryRunResult {
+  /** Whether the mineral was collected inside the run budget. */
+  readonly collected: boolean;
+  /** Committed goal ids sampled per tick until collection. */
+  readonly goals: readonly (string | null)[];
+  /** The seam the first crossing used, or `null` when none occurred. */
+  readonly firstCrossingEdge: BoundaryEdge | null;
+  /** The boundary-confusion summary of the sampled trace. */
+  readonly summary: BoundaryConfusionSummary;
+}
+
+/** Runs one seeded boundary scenario closed-loop through the shipped rig. */
+function runBoundaryScenario(scenario: BoundaryScenario): BoundaryRunResult {
+  const governor = new BotInputGovernor();
+  governor.seed(RUN_SEED);
+  const brain = createCompetentBotBrain({ fallback: null });
+  let state = {
+    x: scenario.start.x,
+    y: scenario.start.y,
+    vx: 0,
+    vy: 0,
+    facing: scenario.start.facing,
+    angularVelocity: 0,
+  };
+  const world = { width: WIDTH, height: HEIGHT };
+  const windowTicks = Math.round(
+    COMPETENT_BOT_TUNABLES.postSeamCrossingWindowSeconds / DT,
+  );
+  // Fifteen post-crossing windows of simulated time: enough to cross and
+  // reach a target just across the seam, with no separate magic duration.
+  const budget = windowTicks * 15;
+  const samples: BoundaryConfusionSample[] = [];
+  const goals: (string | null)[] = [];
+  let collected = false;
+  let firstCrossingEdge: BoundaryEdge | null = null;
+
+  for (let tick = 0; tick < budget && !collected; tick += 1) {
+    const snapshot: BotSnapshot = {
+      player: { x: state.x, y: state.y, vx: state.vx, vy: state.vy },
+      enemies: [],
+      enemyBullets: [],
+      playerBullets: [],
+      drops: [],
+      minerals: [
+        { x: scenario.target.x, y: scenario.target.y, type: 'mineral' },
+      ],
+      boss: null,
+      aliveCount: 0,
+      wave: null,
+      runSeed: RUN_SEED,
+      lives: 3,
+      livesCap: 5,
+      reverseEnabled: false,
+    };
+    const intent = brain.decide(snapshot, DT);
+    goals.push(brain.committedGoalId);
+    const committed = governor.update(intent, DT, {
+      scheme: 'asteroids',
+      facing: state.facing,
+      reverseEnabled: false,
+    }) as AsteroidsInput;
+    const prevX = state.x;
+    const prevY = state.y;
+    state = model.tick(
+      state,
+      committed,
+      DT,
+      WIDTH,
+      HEIGHT,
+      SHIP_CONFIG,
+    ) as typeof state;
+    const crossed = crossedBoundary(prevX, prevY, state.x, state.y);
+    if (firstCrossingEdge === null && crossed !== null) {
+      firstCrossingEdge = crossed;
+    }
+    // Stop sampling once the target is reached: the summary then isolates
+    // the crossing being measured (a post-collection reposition is a new leg).
+    const separation = wrappedDistance(
+      { x: state.x, y: state.y },
+      scenario.target,
+      world,
+    );
+    if (separation <= COMPETENT_BOT_TUNABLES.collectArrivalRadius) {
+      collected = true;
+    }
+    samples.push({
+      x: state.x,
+      y: state.y,
+      vx: state.vx,
+      vy: state.vy,
+      targetX: scenario.target.x,
+      targetY: scenario.target.y,
+    });
+  }
+
+  return {
+    collected,
+    goals,
+    firstCrossingEdge,
+    summary: summariseBoundaryConfusion(samples, {
+      width: WIDTH,
+      height: HEIGHT,
+      dt: DT,
+      // The named tunable window, never a literal in the test.
+      postSeamCrossingWindowSeconds:
+        COMPETENT_BOT_TUNABLES.postSeamCrossingWindowSeconds,
+    }),
+  };
+}
+
+describe('per-edge boundary regression scenarios (AH-0MXROB89X003FWZZ)', () => {
+  for (const scenario of BOUNDARY_SCENARIOS) {
+    it.fails(
+      `crosses the ${scenario.edge} seam and keeps its course to the target`,
+      () => {
+        const result = runBoundaryScenario(scenario);
+        // Committed to the target and never abandoned it before collecting.
+        expect(result.goals.length).toBeGreaterThan(0);
+        expect(
+          result.goals.every(
+            (goal) => goal === COMPETENT_GOAL_IDS.collectMineral,
+          ),
+        ).toBe(true);
+        // Shortest wrapped route: the first seam crossing is the named edge,
+        // and the target is reached (sustained progress).
+        expect(result.firstCrossingEdge).toBe(scenario.edge);
+        expect(result.collected).toBe(true);
+        // Inside the named post-crossing window: no reversal and no bearing
+        // flip away from the committed target.
+        expect(result.summary.postSeamCrossingWindowSeconds).toBe(
+          COMPETENT_BOT_TUNABLES.postSeamCrossingWindowSeconds,
+        );
+        expect(result.summary.bearingFlips, `${scenario.edge} bearing flips`).toBe(
+          0,
+        );
+        expect(result.summary.uTurns, `${scenario.edge} U-turns`).toBe(0);
+      },
+    );
+  }
+
+  it('is deterministic: repeat runs of every edge agree exactly', () => {
+    for (const scenario of BOUNDARY_SCENARIOS) {
+      expect(runBoundaryScenario(scenario)).toEqual(
+        runBoundaryScenario(scenario),
+      );
+    }
   });
 });
