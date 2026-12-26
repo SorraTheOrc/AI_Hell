@@ -579,7 +579,9 @@ interface StickyTarget {
  * slot while it is still in the goal's target set, and only adopts a new one
  * when the old one is gone (killed, out of range, or no longer valid). Targets
  * are matched by the bot-side id when both carry one, otherwise by position
- * within {@link STICKY_TARGET_RADIUS_PX}.
+ * within {@link STICKY_TARGET_RADIUS_PX} on the wrapped torus, so a body that
+ * re-enters through the opposite seam is still the same target
+ * (AH-0MXROBHSA0058ALI).
  *
  * Gated by `aimLockEnabled` (off in the compiled defaults) so every pre-change
  * fixture stays byte-identical.
@@ -600,7 +602,7 @@ function holdEngagedTarget(
     const sticky = targets.find((candidate) =>
       previous.id !== undefined && candidate.id !== undefined
         ? candidate.id === previous.id
-        : Math.hypot(candidate.x - previous.x, candidate.y - previous.y) <=
+        : wrappedDistance(previous, candidate, wrapWorld) <=
           STICKY_TARGET_RADIUS_PX,
     );
     if (sticky) {
