@@ -1929,7 +1929,7 @@ describe('aim damping — reversal hold and stable aim bias (AH-0MWT4BBYO0085CN8
 
 // ── Reverse-press emission carry (AH-0MXTGQ8PE0053GBZ · AC3/AC4) ────
 
-describe('reverse-press emission carry — red-first pins (AH-0MXTGQ8PE0053GBZ AC4)', () => {
+describe('reverse-press emission carry (AH-0MXTGQ8PE0053GBZ AC4)', () => {
   const DT = 1 / 60;
   const CONTEXT = {
     scheme: 'asteroids' as const,
@@ -1970,15 +1970,15 @@ describe('reverse-press emission carry — red-first pins (AH-0MXTGQ8PE0053GBZ A
     reverse: true,
   });
 
-  it.fails(
+  it(
     '(a) carries a held reverse press through a nose crossing out of the alignment band while the turn key follows the live intent',
     () => {
-      // Red-first (it.fails) until the carry lands: pre-change, the emitted
-      // `reverse` drops to `false` as soon as the nose leaves the burn
-      // alignment band (0.26 rad on the shipped Default preset), even though
-      // the reverse press hold (315–950 ms) is still running — the retro
-      // thruster flickers. After the carry the same window emits reverse:true
-      // throughout, with the turn key still resolved from the live intent.
+      // Pre-change, the emitted `reverse` dropped to `false` as soon as the
+      // nose left the burn alignment band (0.26 rad on the shipped Default
+      // preset), even though the reverse press hold (315–950 ms) was still
+      // running — the retro thruster flickered. With the carry the same window
+      // emits reverse:true throughout, with the turn key still resolved from
+      // the live intent.
       const governor = new BotInputGovernor(shippedDefaultHuman(), 1);
       const reverseAtZero = intentAt(0, true);
       const start = governor.update(
