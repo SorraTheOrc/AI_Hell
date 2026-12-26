@@ -113,7 +113,9 @@
  *    ("resolved next sortie") are evaluated against the redistributed
  *    aggression and consumed. A queued attack whose hex is no longer held, or
  *    that has no answerable neighbour, is dropped rather than retried, so the
- *    queue can never deadlock.
+ *    queue can never deadlock. The **one-attack-per-origin** rule applies here
+ *    too: an attack whose only unheld neighbour was already used as the origin
+ *    of an earlier attack resolved this tick is dropped for the same reason.
  * 3. **The frontier opens a new front by telegraphing it** (AH-0MXCHSUB60010V8J,
  *    producer answers 2026-12-14) — when the seeded draw passes the tuning's
  *    attack chance, a wave of attacks is **queued** into `pendingAttacks`
@@ -143,6 +145,17 @@
  *   rule as below, and a queued entry is consumed rather than retried). The
  *   exclusion is a per-tick argument, never persisted, so it applies to that
  *   sortie's single tick and the hex otherwise behaves as today.
+ *
+ * - **One attack per AI hex, per wave/tick** (AH-0MXNV14NK004769S). No AI hex
+ *   launches more than one attack in a single tick, on **both** launch paths:
+ *   the telegraphed wave bars origins already used by the wave (a target whose
+ *   only unheld neighbour is used draws no attack and the wave is simply
+ *   smaller), and the queued-attack resolution bars origins already used by an
+ *   attack resolved earlier in the same tick (a queued attack with no unused
+ *   origin left is dropped, consistent with the "unanswerable attacks are
+ *   dropped" rule). A hex may attack a different target in a **later** wave —
+ *   the cap is per tick, never across the whole war — and the massed
+ *   counter-attack ({@link resolveHangarAssault}) is out of scope.
  *
  * - A held hex with **no** unheld neighbour is not attacked this tick. Once
  *   every hex of the ring is held there is no neighbour left to strike from, so
@@ -178,9 +191,12 @@
  *    stored ids/held/coordinates/defenceRating, so no array order can change
  *    the choice and the seeded stream is left untouched by the ranking.
  *
- * The frontier wave takes the top ranked targets (still preferring a fresh
- * origin per attack); the `GymHexWar` harness tick double calls the same helper
- * (no gym-local copy), so the game and the gym cannot drift.
+ * The frontier wave takes the top ranked targets, subject to the
+ * **one-attack-per-origin** rule (AH-0MXNV14NK004769S): an origin already used
+ * by the wave is a hard exclusion, so a target whose only unheld neighbour is
+ * used draws no attack and the wave is simply smaller; the `GymHexWar` harness
+ * tick double calls the same helper (no gym-local copy), so the game and the
+ * gym cannot drift.
  *
  * ## A failed attack weakens the hex
  *
@@ -2161,6 +2177,12 @@ export function runFrontierTick(
   const attacks: HexDefenceRecord[] = [];
   const defusals: DefusalRecord[] = [];
   const pending: readonly PendingAttack[] = next.pendingAttacks ?? [];
+  // One attack per AI hex (AH-0MXNV14NK004769S): origins an earlier attack of
+  // this tick already resolved from are barred from the later ones, so no two
+  // attacks land from the same hex in one tick. A queued attack with no unused
+  // origin left is dropped — the same "unanswerable attacks are dropped" rule
+  // as a stale entry — and the queue is consumed either way.
+  const resolvedOriginIds: string[] = [...(excludedOriginIds ?? [])];
   for (const attack of pending) {
     // Pre-emptive counter-push (AH-0MWR34PFI008LYGQ, parent AH-0MWL7P5T50030229):
     // a **winning** deployment at a queued attack's natural origin defuses it
@@ -2205,9 +2227,10 @@ export function runFrontierTick(
       'pending',
       clock,
       tuning,
-      excludedOriginIds,
+      resolvedOriginIds,
     );
     if (record === null) continue;
+    resolvedOriginIds.push(record.attackerOriginId);
     attacks.push(record);
     applyDefence(next, record);
   }
@@ -2228,10 +2251,12 @@ export function runFrontierTick(
   // heldHexesPerExtraAttack)`), so a larger ring is pressed from more sides.
   // Targets are distinct held hexes picked without replacement from the
   // strategically ranked attackable list (`rankAttackTargets`: fewest
-  // player-held borders, then weakest defender, then ascending id); each attack
-  // prefers an origin not already used by the wave, so the pressure spreads
-  // around the border where the ring allows it. The target choice draws no RNG
-  // — only the wave's attack-chance roll above does — so the rank is
+  // player-held borders, then weakest defender, then ascending id). **One
+  // attack per AI hex** (AH-0MXNV14NK004769S): origins already used by the
+  // wave are a hard exclusion, so a target whose only unheld neighbour is
+  // already used draws no attack and the wave is simply smaller — a single AI
+  // hex never threatens several held hexes in one wave. The target choice draws
+  // no RNG — only the wave's attack-chance roll above does — so the rank is
   // deterministic and every replay is exact.
   // The queued force is frozen from the origin's aggression at queue time —
   // the same figure the pending intel and the green tooltip publish.
@@ -2259,11 +2284,11 @@ export function runFrontierTick(
       const target = remaining[0];
       if (target === undefined) break;
       remaining = remaining.filter((hex) => hex.id !== target.id);
-      // Prefer a fresh origin so the wave spreads; fall back to the fairness
-      // exclusion alone when no other unheld neighbour remains.
-      const origin =
-        attackingNeighbour(target, next.ring.hexes, usedOriginIds) ??
-        attackingNeighbour(target, next.ring.hexes, excludedOriginIds);
+      // One attack per AI hex (AH-0MXNV14NK004769S): `usedOriginIds` already
+      // carries `excludedOriginIds`, and origins this wave has taken are a
+      // **hard** exclusion — no fallback reuse. A target whose only unheld
+      // neighbour is used draws no attack this wave; the wave is simply smaller.
+      const origin = attackingNeighbour(target, next.ring.hexes, usedOriginIds);
       if (origin === null) continue;
       queued.push({
         hexId: target.id,

@@ -4489,15 +4489,20 @@ One **between-sortie frontier tick** runs when a deployment ends:
    take the point (producer Q4).
 2. **Queued attacks resolve first** against the redistributed aggression and are
    consumed; an attack whose hex is no longer held, or that has no answerable
-   neighbour, is dropped rather than retried (the queue cannot deadlock).
+   neighbour, is dropped rather than retried (the queue cannot deadlock). The
+   **one-attack-per-origin** rule (AH-0MXNV14NK004769S) applies here too: a
+   queued attack whose only unheld neighbour was already used as the origin of
+   an earlier attack this tick is dropped as well.
 3. **The frontier opens a new front by telegraphing it** (AH-0MXCHSUB60010V8J,
    producer answers 2026-12-14) — when the seeded draw passes the **85 % attack
    chance**, a wave of attacks is **queued** into `pendingAttacks` rather than
    resolved in the same tick, so the queued attack lands on the **next** tick's
    queued path. The wave's size scales with the player's holdings —
    `1 + floor(heldHexes / 3)` attacks (a floor of one, capped at the attackable
-   held hexes) — targeting distinct held hexes and, where the ring allows,
-   distinct origins. **The targets are chosen strategically** (AH-0MXCHFD8W008IS7A,
+   held hexes) — targeting distinct held hexes, with **one attack per AI hex**
+   (AH-0MXNV14NK004769S): an origin already used by the wave is a hard
+   exclusion, so a target whose only unheld neighbour is used draws no attack
+   and the wave is simply smaller. **The targets are chosen strategically** (AH-0MXCHFD8W008IS7A,
    producer clarification 2026-12-14): the shared `rankAttackTargets` helper
    orders the attackable held hexes by **fewest edges bordering other
    player-held hexes first** (an isolated foothold is the softest target), then

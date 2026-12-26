@@ -3978,16 +3978,18 @@ describe('telegraphed frontier attacks and scaled waves (AH-0MXCHSUB60010V8J)', 
     const one = runFrontierTick(payloadWith(heldRing(1, 0)), {
       tuning: QUIET_RISE,
     });
-    // Five held hexes leaves two attackable border hexes (hex-r1-1, hex-r1-6).
-    const five = runFrontierTick(payloadWith(heldRing(5, 0)), {
+    // Four held hexes leave two unheld origins (hex-r1-5, hex-r1-6) and two
+    // attackable border hexes, each with its own origin — so the divisor (not
+    // the one-attack-per-origin cap, AH-0MXNV14NK004769S) sets the size.
+    const four = runFrontierTick(payloadWith(heldRing(4, 0)), {
       tuning: QUIET_RISE,
     });
 
-    // Default heldHexesPerExtraAttack = 3: 1 held → 1 attack, 5 held → 2.
+    // Default heldHexesPerExtraAttack = 3: 1 held → 1 attack, 4 held → 2.
     expect(one.payload.pendingAttacks).toHaveLength(1);
-    expect(five.payload.pendingAttacks).toHaveLength(2);
+    expect(four.payload.pendingAttacks).toHaveLength(2);
     // The wave hits distinct held hexes.
-    const ids = five.payload.pendingAttacks.map((attack) => attack.hexId);
+    const ids = four.payload.pendingAttacks.map((attack) => attack.hexId);
     expect(new Set(ids).size).toBe(2);
   });
 
@@ -4011,7 +4013,7 @@ describe('telegraphed frontier attacks and scaled waves (AH-0MXCHSUB60010V8J)', 
     expect(byKnob.payload.pendingAttacks).toHaveLength(3);
   });
 
-  it('prefers distinct origins across the wave where the ring offers them', () => {
+  it('queues at most one attack per origin across the wave (no fallback reuse)', () => {
     const hexes = ringOne();
     hold(hexes, RING_ONE_IDS[0], 0);
     hold(hexes, RING_ONE_IDS[2], 0);
@@ -4019,16 +4021,18 @@ describe('telegraphed frontier attacks and scaled waves (AH-0MXCHSUB60010V8J)', 
     const result = runFrontierTick(payloadWith(hexes), {
       tuning: { ...QUIET_RISE, heldHexesPerExtraAttack: 1 },
     });
-    expect(result.payload.pendingAttacks).toHaveLength(3);
+    // The wave is capped by the origins the ring offers (AH-0MXNV14NK004769S):
+    // at most one attack per unheld origin hex.
+    expect(result.payload.pendingAttacks.length).toBeGreaterThan(0);
+    expect(result.payload.pendingAttacks.length).toBeLessThanOrEqual(3);
 
     // Re-derive each queued origin the way the queueing rule did: the shipped
-    // neighbour selection, refusing origins already taken by the wave.
+    // neighbour selection with origins already taken by the wave as a **hard**
+    // exclusion — no fallback reuse (AH-0MXNV14NK004769S).
     const used: string[] = [];
     for (const attack of result.payload.pendingAttacks) {
       const target = hexOf(result.payload, attack.hexId);
-      const origin =
-        attackingNeighbour(target, result.payload.ring.hexes, used) ??
-        attackingNeighbour(target, result.payload.ring.hexes);
+      const origin = attackingNeighbour(target, result.payload.ring.hexes, used);
       expect(origin).not.toBeNull();
       expect(
         DEFAULT_FRONTIER_TUNING.baseAttackingForce +
@@ -4036,7 +4040,44 @@ describe('telegraphed frontier attacks and scaled waves (AH-0MXCHSUB60010V8J)', 
       ).toBe(attack.force);
       used.push(origin!.id);
     }
-    expect(new Set(used).size).toBe(3);
+    // The rule itself: every queued attack launched from a distinct origin.
+    expect(new Set(used).size).toBe(result.payload.pendingAttacks.length);
+  });
+
+  it('drops the attacks a wave cannot launch from an unused origin (hard cap)', () => {
+    // Five held hexes leave a single unheld origin hex: every attackable
+    // target shares it, so the wave can hold at most one attack however large
+    // the divisor would grow it (the remainder is dropped, never reassigned).
+    const payload = payloadWith(heldRing(5, 0));
+    const result = runFrontierTick(payload, {
+      tuning: { ...QUIET_RISE, heldHexesPerExtraAttack: 1 },
+    });
+
+    expect(result.payload.pendingAttacks).toHaveLength(1);
+  });
+
+  it('never resolves two pending attacks from one origin in one tick', () => {
+    // Five held hexes leave a single unheld origin hex, and two queued attacks
+    // name targets it borders: only one may launch — the second has no unused
+    // origin left and is dropped, consistent with "unanswerable attacks are
+    // dropped" (AH-0MXNV14NK004769S).
+    const payload = payloadWith(heldRing(5, 0), {
+      pendingAttacks: [
+        { hexId: RING_ONE_IDS[0], force: 100 },
+        { hexId: RING_ONE_IDS[4], force: 100 },
+      ],
+    });
+    const result = runFrontierTick(payload, {
+      // No new wave: pin the record to the pending path alone.
+      tuning: { ...QUIET_RISE, attackChancePercent: 0 },
+    });
+
+    expect(result.record.attacks).toHaveLength(1);
+    const [resolved] = result.record.attacks;
+    expect(resolved.hexId).toBe(RING_ONE_IDS[0]);
+    expect(resolved.source).toBe('pending');
+    // The dropped entry is consumed, not retried: the queue is empty next.
+    expect(result.payload.pendingAttacks).toEqual([]);
   });
 
   it('replays identically from the same payload and seed', () => {
