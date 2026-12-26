@@ -121,7 +121,11 @@ import {
   type SpawnTransitInput,
   type SpawnTransitPoint,
 } from '../../core/spawnTransit';
-import { drawPowerUpDrop, drawWeaponDrop } from '../../../powerups/icons';
+import {
+  drawPowerUpDrop,
+  drawWeaponDrop,
+  dropBubbleRadius,
+} from '../../../powerups/icons';
 import { PowerUp } from '../../../powerups/PowerUp';
 import { EffectsRegistry } from '../../../powerups/effects';
 import {
@@ -1177,7 +1181,12 @@ export class GymFormationScene<
       width: GAME_WIDTH,
       height: GAME_HEIGHT,
       margin: this.powerUpPlacementMargin,
-      dropRadius: POWER_UP_DROP_SIZE,
+      // Clearance uses the pickup bubble, not the icon: the shared collection
+      // gate fires at `dropCollectRadius(POWER_UP_DROP_SIZE, scale)`, so a
+      // drop placed at the bare icon radius would already sit inside the
+      // bubble at full scale and be collected without an intentional approach
+      // (AH-0MWRUY23U0079IUG).
+      dropRadius: dropBubbleRadius(POWER_UP_DROP_SIZE),
       enemies,
       player,
     };

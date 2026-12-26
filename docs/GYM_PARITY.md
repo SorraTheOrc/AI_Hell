@@ -1402,6 +1402,27 @@ category and choice code), `weaponCategoryBalance.test.ts`,
 (output trim, amplitude tiers and the on-grid invariant). Gym↔game parity
 holds across the epic's changes; no divergence was introduced or retained.
 
+## Gym drop placement clears the pickup bubble (AH-0MWRUY23U0079IUG)
+
+Placement and collection read the **same** radius. The shared collection gate
+(`collectOverlappingDrops` → `dropCollectRadius(size, scale)` in
+`src/scenes/core/dropLayer.ts`) collects a drop as soon as the ship hull
+touches its visible aura bubble, so a gym that places a drop clear of only the
+*bare icon* radius (`POWER_UP_DROP_SIZE` = 16 px) leaves the 16–22.4 px annulus
+instantly collectible at full scale — the drop is picked up as its grow
+animation matures, with no intentional approach.
+
+Both gym placement surfaces therefore pass
+`dropBubbleRadius(POWER_UP_DROP_SIZE)` (22.4 px) as the context `dropRadius`:
+`GymFormationScene._powerUpPlacementContext()` and
+`GymLevel._supplyPlacementContext()`. `PlayScene` needs no change — its drops
+spawn at the kill site and never go through `RandomAvoidingPlacement`.
+
+Pinned by `src/scenes/gym/dropPlacementClearance.test.ts` (the placement
+clearance is ≥ `dropCollectRadius(POWER_UP_DROP_SIZE, 1)` on both surfaces).
+No divergence row: this is a gym-only surface corrected to match the shared
+radius.
+
 ## Maintenance contract
 
 - A row's **verdict** must be exactly one of `parity`,

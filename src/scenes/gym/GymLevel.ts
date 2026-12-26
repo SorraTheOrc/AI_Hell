@@ -185,7 +185,11 @@ import {
   releaseDueSpawns,
 } from '../core/dynamicSpawnPlan';
 import { PowerUp } from '../../powerups/PowerUp';
-import { drawPowerUpDrop, drawWeaponDrop } from '../../powerups/icons';
+import {
+  drawPowerUpDrop,
+  drawWeaponDrop,
+  dropBubbleRadius,
+} from '../../powerups/icons';
 import {
   RandomAvoidingPlacement,
   type PlacementContext,
@@ -1644,7 +1648,11 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
       width: GAME_WIDTH,
       height: GAME_HEIGHT,
       margin: GYM_LEVEL_DROP_MARGIN,
-      dropRadius: POWER_UP_DROP_SIZE,
+      // Clearance uses the pickup bubble, not the icon, so a placed drop is
+      // never inside the shared collection gate from the moment it matures
+      // (parity with `GymFormationScene._powerUpPlacementContext`,
+      // AH-0MWRUY23U0079IUG).
+      dropRadius: dropBubbleRadius(POWER_UP_DROP_SIZE),
       enemies,
       player: player
         ? { x: player.x, y: player.y, radius: SHIP_SIZE / 2 }
