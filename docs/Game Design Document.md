@@ -134,7 +134,9 @@ arcade attract loop, capture/marketing clips, and as a regression harness.
 - **Entry points:** the menu's **👁 Watch Demo** control, or **15 seconds of
   menu inactivity** (the idle-attract timer, `ATTRACT_IDLE_TIMEOUT_MS` in
   `src/scenes/MenuScene.ts`, reset by any key or pointer input). Both start
-  `PlayScene` with `{ demo: true }`.
+  `PlayScene` with `{ demo: true }`. The 15 s idle-attract timer is
+  **entry-only**: once a demo is running, the watch loop restarts itself from
+  the demo game-over dwell (below) without returning through the menu.
 - **Start-data contract (AH-0MUY4881P007FJ8R):** Phaser reuses the `PlayScene`
   instance and only rewrites `settings.data` for a **truthy** payload, so a
   no-argument `scene.start('PlayScene')` would receive the previous
@@ -334,9 +336,20 @@ arcade attract loop, capture/marketing clips, and as a regression harness.
   (`setDemoMode(false)`) — the run continues under player control, no restart.
   Any **other** key — including **ESC** — returns to the main menu, abandoning
   the demo run without scoring; the pointer stays ignored.
-- **Non-scoring:** on death or victory a demo run returns straight to the main
-  menu (it never enters `GameOverScene`), so it writes no leaderboard entry and
-  no session state.
+- **Watch loop and non-scoring (AH-0MUXZ4CAE008QRFZ, AH-0MXHE4NJS0092TUM):**
+  on death or victory a demo run shows the shared `GameOverScene` with
+  `{ demo: true }` — it never qualifies, never offers initials and writes no
+  leaderboard entry or session state. The outcome is held visibly for the **5 s**
+  `DEMO_GAME_OVER_DWELL_MS` (single-source in
+  `scripts/capture-run-lifecycle.mjs`, at least the capture tail), then the
+  next demo run starts **directly** (arcade demo, or the Hangar War traversal
+  when the flag is ON) without routing through the menu or waiting for the
+  15 s idle-attract timer. The arcade/Hangar War alternation continues across
+  restarts through the shared `resolveDemoKindAfterAdvance` helper (the same
+  rule the menu's attract timer uses); with the Hangar War flag OFF the cycle
+  collapses to the arcade demo only. Player input still wins: the demo
+  game-over **Return to Menu** control (and ESC during the run) exits to
+  `MenuScene`.
 - **Opt-in and PlayScene-only:** normal play is unaffected (the seam returns
   `null`), and the gyms inherit that default — so **gym↔game parity** is
   preserved: the shared input seam is exercised by both the game and the gyms,
