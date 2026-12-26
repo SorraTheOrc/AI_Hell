@@ -5158,7 +5158,7 @@ retained as the original proposal.
 - **Gating measurement:** the same-seed bot batch inside the experience-target
   bands, plus a ring-timing re-measure.
 
-#### Anomaly (elite) enemies and wave twists — ranked 7, Medium priority
+#### Anomaly (elite) enemies and wave twists — ranked 7, Medium priority — **shipped**
 
 **Work item:** Anomaly (elite) enemies and wave twists (AH-0MWL7P1AO003LKXT).
 
@@ -5218,7 +5218,7 @@ The text below is retained as the original proposal.
   the guard item). Those items remain the specification; §7.3 stays authoritative
   for SFX.
 
-#### Matchup combat from hex intel — ranked 5, already planned
+#### Matchup combat from hex intel — ranked 5, already planned — **shipped**
 
 **Work item:** Make hex strengths and weaknesses matter in combat
 (AH-0MWL5376H001WJFZ).
@@ -5252,10 +5252,16 @@ same measurement reads **27.80 min** (ring 1, within tolerance) and **60.33 min*
   (AH-0MWFDQCFV007BZE5) — plus a same-seed bot batch, with the numbers recorded
   on the item before it advances to `in_review`.
 
-#### Pre-emptive counter-push — ranked 2, Low priority
+#### Pre-emptive counter-push — ranked 2, Low priority — **shipped**
 
 **Work item:** Pre-emptive counter-push: defuse a pending frontier attack by
 deploying at its origin (AH-0MWL7P5T50030229).
+
+**Landed:** the normative rule is now §8.2 *The defence resolver and the
+frontier tick* — the queued attack's origin and aggression ride the ring's green
+incoming arrow and hover tooltip, and a winning deployment at the origin defuses
+the queued attack through the shared `setDeploymentWon` surface (gym parity
+AH-0MWR34UFM00518F9). The text below is retained as the original proposal.
 
 - **Tier:** outer loop (between sorties).
 - **Gap:** the frontier tick resolves **at** the player. `pendingAttacks` is
@@ -5379,17 +5385,20 @@ bad — it means "not now, and here is what would change that".
 
 ### Disposition of all ten proposals
 
+The disposition column records where each proposal stands today: a proposal that
+was **accepted** by the review reads **shipped** once its work item has landed.
+
 | Rank | Mechanic | Disposition | Destination |
 |-----:|----------|-------------|-------------|
 | 10 | Graze and Danger Multiplier | **shipped, then retired** (AH-0MX5BJWVE008B7W1) | AH-0MWL7ORK8007LXJI |
 | 9 | Manual Overdrive (panic button) | rejected | this appendix |
-| 8 | Weapon evolutions | **accepted — Medium** | AH-0MWL7OWPF003E4TP |
-| 7 | Anomaly (elite) enemies | **accepted — Medium** | AH-0MWL7P1AO003LKXT |
+| 8 | Weapon evolutions | **shipped** | AH-0MWL7OWPF003E4TP |
+| 7 | Anomaly (elite) enemies | **shipped** | AH-0MWL7P1AO003LKXT |
 | 6 | Beat-locked soundtrack and intensity mix | already planned | AH-0MVKXT7O70061FXU, AH-0MVMH2OPY001X6M3 |
-| 5 | Matchup combat from hex intel | already planned | AH-0MWL5376H001WJFZ |
+| 5 | Matchup combat from hex intel | **shipped** (AH-0MWL898RM009X9B8) | AH-0MWL5376H001WJFZ |
 | 4 | Focus mode and visible hit core | rejected | this appendix |
 | 3 | Extraction banking | rejected | this appendix |
-| 2 | Pre-emptive counter-push | **accepted — Low** | AH-0MWL7P5T50030229 |
+| 2 | Pre-emptive counter-push | **shipped** | AH-0MWL7P5T50030229 |
 | 1 | Run grade and medals | rejected | this appendix |
 
 ---
