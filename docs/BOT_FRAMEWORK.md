@@ -567,7 +567,15 @@ retune makes the isolated comparison strictly positive without a waiver.
 
 On the single-level ring sorties the retuned bot re-measures ring 1 grind
 **33.1 min** (in-window of its 30–90 window) and ring 2 grind **60.2 min**
-(in-window of its 60–180 window), and the ring-timing and one-level-income
+(in-window of its 60–180 window) at that time; once the arena began modelling
+the hex strength/weakness charge (AH-0MXHFY230007CTR8) the same lines read
+38.8 min (in-window) and 55.8 min (within-tolerance), after the edge
+clearance term retired (AH-0MXROBAX0002NNT0) they read 39.3 min (in-window)
+and 51.1 min (within-tolerance), the producer-approved Quake/Arc AOE radius
+increase (AH-0MXTO6GDK003K79Y) re-measured ring 2 to 57.3 min (ring 1 unchanged
+at 39.3 min), and judging bounded hazards on their raw route
+(AH-0MXROBKRU0035UDM) re-measured them to **39.4 min** (in-window)
+and **57.8 min** (within-tolerance). The ring-timing and one-level-income
 artifacts and quoted figures were re-recorded
 (`docs/dev/ring-timing-baseline.json`,
 `docs/dev/one-level-income-baseline.json`, `docs/EVALUATION.md`,
@@ -629,7 +637,8 @@ for predicted clearance against hazards and incoming fire, and picks
 the safe bearing that best trades objective progress for clearance. The four
 arena edges are a **wrap, not a wall** (see
 [section 9.11](#911-wrap-aware-torus-model-ah-0mvmisf0q00314lg)), so reaching
-an edge never makes a bearing unsafe. Hazards
+an edge neither makes a bearing unsafe nor discounts its clearance
+(AH-0MXROBAX0002NNT0). Hazards
 are evaluated at their **predicted** positions when the bot has a velocity
 estimate for them (and `hazardPredictionEnabled` is on): a bearing is also
 unsafe when the ship and a moving hazard are predicted to come within
@@ -1190,6 +1199,51 @@ is genuinely nearer and the four edges are no longer walls.
   (`botDecision.ts`, `competent/tunables.ts`, `style/fitting.ts`,
   `tuningFields.ts`, `src/data/bot-tuning.json`). A saved config that still
   carries the field loads and ignores it.
+- **An edge is not a clearance sink on a wrap arena.** The distance-to-edge
+  clearance term is retired from both `evaluateDirection` and the legacy
+  `evaluateVector` (AH-0MXROBAX0002NNT0), so a seam-crossing bearing is never
+  out-scored by a seam-hugging one; clearance comes only from genuine hazards
+  and incoming fire, and `clearanceCap` still clamps and ranks that clearance
+  unchanged.
+- **Seam crossing rule (AH-0MXRLSINN007930D).** The decision made just before
+  a seam crossing is re-anchored rather than recomputed from discontinuous
+  post-crossing geometry ("the target is now behind me on the other side of
+  the seam"):
+  - **Committed-course carry-across-crossing.** A crossing is a raw position
+    jump of more than half the torus on either axis between consecutive
+    decision ticks. On the crossing tick the bearing chosen on the previous
+    tick is carried across it (`applyCommittedCourse` in
+    `competent/steering.ts`; state in `BotMemory.committedBearing`, no
+    per-tick allocation and no wall clock). The wrapped objective geometry
+    must still be within the angular hysteresis
+    `committedBearingToleranceRad` (radians); a larger genuine geometry change
+    re-chooses immediately.
+  - **Hysteresis window.** The carry is bounded by
+    `postSeamCrossingWindowSeconds` (1 s compiled default, 60 ticks at 60 Hz):
+    when the window expires the normal fan takes over again, so a deliberate
+    later course change is never attributed to the crossing. The boundary
+    harness reads this same field as its post-crossing measurement window
+    ([docs/EVALUATION.md](./EVALUATION.md#boundary-confusion-harness)).
+  - **Threat-release escape.** A genuine threat invalidates the carry
+    immediately: if the carried bearing is no longer safe under
+    `evaluateDirection` (hazards, incoming fire) it is dropped for the fresh
+    safe decision, mirroring the invalidation rule of `commitment.ts`.
+  - **Knobs and kill switch.** `committedBearingToleranceRad` is a
+    `CompetentBotTunables` field wired through `src/ai/tuningFields.ts`, the
+    style/fitting path and `src/data/bot-tuning.json` (saved configs that
+    predate it still load). Its compiled default is `0` — the kill switch —
+    so every pre-change measurement (aim-accuracy, oscillation, engagement,
+    the boundary-confusion baseline and the gym-parity fixtures) stays
+    byte-identical; the shipped `Default` tuning preset turns the carry on at
+    `0.35` rad.
+  - **Seam-aware stickiness and bounded hazards.** `holdEngagedTarget`
+    (`competent/behaviours.ts`) matches the committed engagement target on the
+    wrapped torus within `STICKY_TARGET_RADIUS_PX` (48 px), so a body that
+    re-enters through the opposite edge stays the same target. A bounded
+    archetype (`wrapAware: false`, e.g. `march`) never crosses a seam, so its
+    threat and hazard queries are judged on the raw straight line instead of
+    the unreachable wrapped route; `wrapAware` is a single-sourced content
+    profile flag defaulting to `true`.
 - **Human-like governor preserved.** `src/ai/botHumanLike.ts` is unchanged:
   reaction cadence, W/A/D control mapping, reverse control, seeded aim-skill
   noise and human-feel thrust presses all still apply. Wrap-awareness is a
@@ -1492,10 +1546,10 @@ asteroid density. The fixture is reproduced exactly by
 
 | matrix | collect mineral | collect power-up | engage enemy | evade | idle | hold-station ticks |
 |--------|-----------------|------------------|--------------|-------|------|--------------------|
-| seed 1 | 73.56 % | 0 % | 26.28 % | 0.17 % | 0 % | 154 |
+| seed 1 | 65.22 % | 0 % | 34.61 % | 0.17 % | 0 % | 235 |
 | seed 7 | 45.06 % | 0 % | 51.11 % | 3.83 % | 0 % | 76 |
-| seed 42 | 26.06 % | 0 % | 64.17 % | 9.78 % | 0 % | 42 |
-| **pooled** | **48.22 %** | **0 %** | **47.19 %** | **4.59 %** | **0 %** | **272** |
+| seed 42 | 26.06 % | 0 % | 64.17 % | 9.78 % | 0 % | 34 |
+| **pooled** | **45.44 %** | **0 %** | **49.96 %** | **4.59 %** | **0 %** | **345** |
 
 The recorded observation is that the shipped bot is engaged on every sampled
 tick of this matrix — `idleTicks`, `idleShare` and `idleWhileActionableTicks`
@@ -1600,8 +1654,8 @@ reproduces it exactly, so later features cannot redefine "baseline":
 | diver | 58.22 % | 100 % | 43.44 % | 8 | 4 619 (2 440) |
 | patroller | 49.96 % | 100 % | 35.48 % | 19 | 4 887 (2 495) |
 | formation | 67.81 % | 100 % | 76.67 % | 81 | 3 683 (3 040) |
-| roamer | 61.48 % | 100 % | 64.76 % | 87 | 2 829 (2 181) |
-| **pooled** | **57.57 %** | **100 %** | **51.26 %** | **208** | **21 185 (12 747)** |
+| roamer | 62.85 % | 100 % | 66.82 % | 83 | 3 047 (2 389) |
+| **pooled** | **57.84 %** | **100 %** | **51.67 %** | **204** | **21 403 (12 955)** |
 
 **Root-cause reading of the numbers.** On this matrix the aim axis is held on
 **every** combat tick (`aimedShare` = 100 %): the bot is engaged, not pudding
@@ -1614,17 +1668,17 @@ also the number the pose cannot fake: a regression that lets the nose drift off
 a reachable enemy, or that drops out of the combat band, lowers the engaged
 share. Off the duel matrix (the seeded skirmish,
 [section 9.15](#915-measure-bot-activity-and-idle-share-ah-0mx8u1sf10071zef))
-the pre-change nose was on a mineral for 48.22 % of sampled ticks — the
+the pre-change nose was on a mineral for 45.44 % of sampled ticks — the
 documented, payoff-gated combination of minerals > enemies — and the engaged
-ticks were 47.19 % of the run.
+ticks were 49.96 % of the run.
 
 **The guard (AC3).** `engagement.test.ts` asserts, per class and pooled, that
 the shipped posture never falls below the baseline floor: engaged share and
 aimed share do not fall, `shotsAtNothing` does not rise, and `hitRate` does not
 regress — neither against the engagement fixture nor against the recorded
 aim-accuracy baseline (`aimAccuracy.baseline.json`, pooled hit rate 0.5099).
-The shipped posture measures **57.57 % engaged / 100 % aimed / 0.5126 hit rate
-/ 208 shots at nothing** — a **hold** on every guarded number, because the
+The shipped posture measures **57.84 % engaged / 100 % aimed / 0.5167 hit rate
+/ 204 shots at nothing** — a **hold** on every guarded number, because the
 duel matrix fields one archetype at a time (the weighted choice is already the
 nearest, and both bodies are hittable), so the hittability screen can only
 replace an unhittable pick with a hittable one. The posture's effect is pinned
@@ -2105,6 +2159,16 @@ treats a turn press as a human key burst.
 - **Live tuning (AC5).** `turnPressMaxMs` and `turnCooldownMs` are registered
   in `src/ai/tuningFields.ts` (group `human`) so the `GymBotTuning` panel edits
   them live; `PlayScene`'s demo bot and every gym fly the one shared governor.
+- **Reverse-press emission carry (AH-0MXTGQ8PE0053GBZ · AC4).** A **held**
+  reverse press stays emitted through the alignment gate: while the press hold
+  is still running, `resolveReversePress` records that the hold owned the tick
+  and the asteroids post-processing keeps `reverse: true` even when
+  `toAsteroidsInput` drops it for an off-band travel bearing, so one press is
+  one visible burn instead of a flicker. The carry is gated on
+  `humanTurnPressBandEnabled()` — the same predicate the turn-press band uses,
+  so the compiled factory defaults stay byte-identical — and on
+  `reverseEnabled`, touches only the `reverse` flag (the turn keys keep
+  following the live intent), and consumes no RNG draw.
 - **Style fit (AC6).** `src/ai/style/fitting.ts` raises the turn-press clamp to
   **100–240 ms** (never below a human tap) and re-derives the mapping so a
   typical human (300 ms mean hold) reproduces the shipped 120 ms floor with a
@@ -2160,18 +2224,55 @@ re-recorded, keeping every *pre-change* fixture untouched:
 |---|---|---|
 | Skirmish `engagedShare` (strict) | 0.5636 | **0.5015** |
 | Skirmish `engagedShareInReach` (target 0.85) | 0.8733 | **0.9002** |
-| Arena oscillation `reverseTransitionsPerSecond` (cap) | 0.627 (cap 1.7) | **3.8911 (cap 5.0)** |
+| Arena oscillation `reverseTransitionsPerSecond` (cap) | 0.627 (cap 1.7) | **0.9844 (cap 1.7)** |
 | Arena oscillation `turnSignFlipsPerSecond` (cap 2.0) | 1.664 | **1.0889** |
 | Control-loop flip rate (cap 1.0) | 0.191 | **0.1022** |
+
+After the edge clearance term retired (AH-0MXROBAX0002NNT0) the shipped-preset
+skirmish reads **0.4998** strict engaged share and **0.9089** in-reach
+(control 0.1000 / 0.1089); the pre-change fixtures stay untouched.
 
 `alignmentToleranceRad = 0.26` alone accounts for most of the engaged-share
 move (a flat 120 ms / no-band control at 0.26 rad measures 0.5588 strict,
 0.8029 in reach), so it is the mandated wider deadband rather than the band or
-cooldown. The reverse-transition rise is retro-channel flicker (the nose
-crosses the burn alignment more often at the new cadence); it is tracked as the
-linked follow-up **AH-0MXTGQ8PE0053GBZ** (retro-thruster chatter, out of this
-item's scope). The style-match representative seed moved from 31 to 23 when the
+cooldown. The style-match representative seed moved from 31 to 23 when the
 fitted governor's press floor changed; the 32-seed sweep still passes.
+
+**Reverse-press emission carry and the restored cap (AH-0MXTGQ8PE0053GBZ ·
+AH-0MY31G7TP006H5KG).** The reverse-transition rise was retro-channel flicker:
+at the human cadence the nose crossed the burn alignment that gates the retro
+press more often, and each crossing dropped an in-progress reverse press for a
+tick. The governor now **carries a held reverse press through the alignment
+gate** — `resolveReversePress` records a still-running hold and the asteroids
+post-processing keeps `reverse: true` while that hold runs — gated on the same
+`humanTurnPressBandEnabled()` predicate as the turn-press band, so the compiled
+factory defaults stay byte-identical. The carry touches only the `reverse`
+flag, consumes no RNG draw, adds no tuning knob, and never bypasses the ship's
+`reverseEnabled` flag or the safety brake.
+
+With the carry the arena oscillation sweep (seeds 1/7/42) measures pooled
+`reverseTransitionsPerSecond` **3.8911 /s → 0.9844 /s** (per class: chaser
+1.3444, diver 2.0778, patroller 1.2444, formation 0.0889, roamer 0.1667), so
+the cap in `src/ai/eval/oscillation.test.ts` is **restored to its measured
+1.7 /s**. The control-loop caps still hold (measured
+`reverseTransitionsPerSecond` 0 /s < 0.35, `driveSignFlipsPerSecond` 0 /s <
+0.25, `thrustTransitionsPerSecond` 0 /s < 1.7), and every pre-change fixture
+(`oscillation.baseline.json`, `aimOscillation.baseline.json`,
+`engagement.baseline.json`, and the `.control` arm of
+`engagementShippedSkirmish.baseline.json`) stays byte-identical.
+
+**Shipped-preset skirmish movement (recorded, not re-snapped).** The hold's
+output carry moves the shipped `Default` skirmish arm; per the *Fixture and cap
+policy* the `.shipped` block was re-recorded from the measured run and the
+`.control` block left untouched. Before carry → after carry (shipped `Default`):
+
+| Measure | Before carry | After carry | Target |
+|---|---|---|---|
+| Skirmish `engagedShare` (strict) | 0.4998 | **0.4876** | recorded |
+| Skirmish `engagedShareInReach` | 0.9089 | **0.8622** | ≥ 0.85 (met) |
+| Skirmish `hitRate` | 0.1754 | **0.2114** | ≥ 0.15 (met) |
+| Skirmish `playerDeaths` | 0 | **0** | ≤ control 0 (met) |
+| Skirmish `playerHits` | 3 | **2** | recorded |
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 

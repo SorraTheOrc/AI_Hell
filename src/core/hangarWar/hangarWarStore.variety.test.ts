@@ -8,6 +8,12 @@
  * storage key, no schema-version bump for additive fields) and a save carrying
  * them round-trips unchanged.
  *
+ * ## Retired fortress progress (AH-0MY058T11009BCYE)
+ *
+ * The two-pass `fortress` landmark was removed, so `capturePasses` is no longer
+ * a persisted field: a legacy save carrying one still loads (the field is
+ * ignored, never migrated) and the hex is held on its next successful capture.
+ *
  * ## Test-first contract
  *
  * The `it.fails` cases pin the fields the axis items persist (contract —
@@ -19,6 +25,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseHangarWarPayload } from './hangarWarStore';
+import { resolveHexCapture, type HexCaptureInput } from './captureCycle';
 import { createRingState } from './hexRing';
 import { VARIETY_RING_DEFINITIONS } from './__fixtures__/ringFixtures';
 import { HANGAR_WAR_FIXTURE_VERSION, serialisePayload } from './fixtures';
@@ -26,8 +33,6 @@ import type { HangarWarPayload, HexState } from './types';
 
 /** The per-hex variety state the axis items persist (AC4). */
 interface VarietyHexState extends HexState {
-  /** Fortress progress: capture passes recorded so far. */
-  readonly capturePasses?: number;
   /** True once an authored contract on the hex has been fulfilled. */
   readonly contractFulfilled?: boolean;
 }
@@ -61,8 +66,8 @@ function roundTrip(payload: HangarWarPayload): HangarWarPayload {
   return parsed as HangarWarPayload;
 }
 
-const FORTRESS_HEX_ID = VARIETY_RING_DEFINITIONS.find(
-  (definition) => definition.landmark === 'fortress',
+const CACHE_HEX_ID = VARIETY_RING_DEFINITIONS.find(
+  (definition) => definition.landmark === 'cache',
 )!.id;
 const CONTRACT_HEX_ID = VARIETY_RING_DEFINITIONS.find(
   (definition) => definition.contract !== undefined,
@@ -75,15 +80,28 @@ function hexState(payload: HangarWarPayload, hexId: string): VarietyHexState {
   return hex as VarietyHexState;
 }
 
+/** A boss victory at `hexId`, with no run salvage to bank. */
+function captureAt(hexId: string): HexCaptureInput {
+  return {
+    hexId,
+    defenderHullId: 'hull-1',
+    salvage: {
+      runId: 'run-persist',
+      checkpointId: 'boss',
+      minerals: 0,
+      cores: 0,
+    },
+    definitions: VARIETY_RING_DEFINITIONS,
+  };
+}
+
 describe('hex variety persistence — one payload, field-presence migration', () => {
   it('loads a save written before the variety fields existed', () => {
     // The variety sample's hexes carry no variety *state* yet: the parser must
     // keep every hex and the ring, and must not invent the fields.
     const parsed = roundTrip(varietyPayload());
     expect(parsed.ring.hexes).toHaveLength(18);
-    expect(hexState(parsed, FORTRESS_HEX_ID).capturePasses ?? undefined).toBe(
-      undefined,
-    );
+    expect(hexState(parsed, CACHE_HEX_ID)).not.toHaveProperty('capturePasses');
     expect(hexState(parsed, CONTRACT_HEX_ID).contractFulfilled ?? undefined).toBe(
       undefined,
     );
@@ -94,12 +112,29 @@ describe('hex variety persistence — one payload, field-presence migration', ()
     expect(parsed.version).toBe(HANGAR_WAR_FIXTURE_VERSION);
   });
 
-  it('round-trips a fortress hex’s capture progress', () => {
-    const payload = varietyPayload();
-    const fortress = payload.ring.hexes.find((hex) => hex.id === FORTRESS_HEX_ID)!;
-    (fortress as VarietyHexState & { capturePasses?: number }).capturePasses = 1;
+  it('loads a legacy save carrying capturePasses and holds the hex on the next capture (AC5)', () => {
+    // A save from before the fortress was retired recorded a capture pass on a
+    // hex. It must still load: the field is ignored (never re-written), and the
+    // hex is held on its next successful capture.
+    const raw = JSON.parse(serialisePayload(varietyPayload())) as {
+      ring: { hexes: Array<Record<string, unknown>> };
+    };
+    raw.ring.hexes.find((hex) => hex.id === CACHE_HEX_ID)!.capturePasses = 1;
 
-    expect(hexState(roundTrip(payload), FORTRESS_HEX_ID).capturePasses).toBe(1);
+    const parsed = parseHangarWarPayload(raw);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.version).toBe(HANGAR_WAR_FIXTURE_VERSION);
+    expect(parsed!.ring.hexes).toHaveLength(18);
+    const legacy = hexState(parsed!, CACHE_HEX_ID);
+    expect(legacy.held).toBe(false);
+    expect(legacy).not.toHaveProperty('capturePasses');
+
+    const captured = resolveHexCapture(parsed!, captureAt(CACHE_HEX_ID));
+    expect(captured.ok).toBe(true);
+    expect(hexState(captured.payload, CACHE_HEX_ID).held).toBe(true);
+    expect(hexState(captured.payload, CACHE_HEX_ID)).not.toHaveProperty(
+      'capturePasses',
+    );
   });
 
   it('round-trips a fulfilled contract marker', () => {
@@ -117,7 +152,7 @@ describe('hex variety persistence — one payload, field-presence migration', ()
     const raw = JSON.parse(serialisePayload(varietyPayload())) as {
       ring: { hexes: Array<Record<string, unknown>> };
     };
-    raw.ring.hexes.find((hex) => hex.id === FORTRESS_HEX_ID)!.capturePasses =
+    raw.ring.hexes.find((hex) => hex.id === CACHE_HEX_ID)!.capturePasses =
       'two';
     raw.ring.hexes.find((hex) => hex.id === CONTRACT_HEX_ID)!
       .contractFulfilled = 'yes';
@@ -125,9 +160,7 @@ describe('hex variety persistence — one payload, field-presence migration', ()
     const parsed = parseHangarWarPayload(raw);
     expect(parsed).not.toBeNull();
     expect(parsed!.ring.hexes).toHaveLength(18);
-    expect(hexState(parsed!, FORTRESS_HEX_ID).capturePasses ?? undefined).toBe(
-      undefined,
-    );
+    expect(hexState(parsed!, CACHE_HEX_ID)).not.toHaveProperty('capturePasses');
     expect(hexState(parsed!, CONTRACT_HEX_ID).contractFulfilled ?? undefined).toBe(
       undefined,
     );

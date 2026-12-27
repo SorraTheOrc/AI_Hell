@@ -475,7 +475,11 @@ function parseHangar(raw: unknown): HangarState | null {
   // fields stay **absent** (never defaulted to `[]`) and absence reads as "no
   // upgrade". The shared economy normaliser owns count semantics and the
   // level-bearing-only rule, so the store can never persist a consumable or
-  // field-pickup-only row as an upgradeable level (AC5).
+  // field-pickup-only row as an upgradeable level (AC5). The shared
+  // normaliser owns the **storage** bound too: stored levels range over
+  // `1..MAX_LEVEL` (the campaign cap — a hex-grant repeat may raise a row
+  // above the purchase ladder `MAX_PERMANENT_LEVEL`, AH-0MXWT7FDM000Q2DH),
+  // so a grant-raised row round-trips unchanged instead of clamping back.
   const levels = normalisePermanentLevels({
     weapons: parseUpgradeRows(raw.weaponLevels, 'level').map((row) => ({
       id: row.id,
@@ -720,13 +724,10 @@ function parseHex(raw: unknown): HexState | null {
     // contracts landed has no marker, and a malformed one is dropped rather
     // than guessed — never `false`, so an absent field stays absent.
     ...(raw.contractFulfilled === true ? { contractFulfilled: true } : {}),
-    // Fortress progress (AH-0MWEW5I1F006CLCH): only a usable positive count is
-    // kept, so a pre-landmark save keeps the field absent and a malformed value
-    // is dropped rather than guessed (field-presence migration).
-    ...(toInteger(raw.capturePasses) !== null &&
-    toInteger(raw.capturePasses)! > 0
-      ? { capturePasses: toInteger(raw.capturePasses)! }
-      : {}),
+    // A legacy `capturePasses` count (the retired two-pass `fortress` landmark,
+    // AH-0MY058T11009BCYE) is deliberately ignored here: the parse projects
+    // only the known fields, so an old save still loads unchanged and the hex
+    // is held on its next successful capture.
   };
 }
 

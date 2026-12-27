@@ -18,8 +18,10 @@ import { buildBotWorld } from '../worldModel';
 import { drop, enemy, makeSnapshot } from '../testFixtures';
 import { POWER_UP_CATALOGUE, WEAPON_DROP_IDS } from '../../../powerups/types';
 import { COMPETENT_BOT_CONTENT, SECURE_LIFE_DROP_ID } from './content';
-import { COMPETENT_GOAL_IDS } from './goals';
+import { bestWeightedTarget, COMPETENT_GOAL_IDS, enemyTargets } from './goals';
 import { createCompetentBotBrain } from './index';
+import { COMPETENT_BOT_TUNABLES } from './tunables';
+import { botWrapWorld } from '../wrapGeometry';
 
 const PLAYER = { x: 480, y: 270, vx: 0, vy: 0 };
 
@@ -60,6 +62,84 @@ describe('shipped content registry (AC1/AC2)', () => {
   it('single-sources the secure-life drop id from the Extra Life catalogue entry (AH-0MV03GXZQ00801T4 · AC3)', () => {
     expect(SECURE_LIFE_DROP_ID).toBe(POWER_UP_CATALOGUE.extra_life.id);
     expect(COMPETENT_BOT_CONTENT.hasDrop(SECURE_LIFE_DROP_ID)).toBe(true);
+  });
+});
+
+/**
+ * Seam-awareness content flag (AH-0MXROBKRU0035UDM).
+ *
+ * `wrapAware` lives on the enemy content profile, defaults to `true`, and is
+ * `false` for the bounded `march` archetype — the single source the shared
+ * decision layer reads.
+ */
+describe('wrapAware content profile (AH-0MXROBKRU0035UDM)', () => {
+  it('profiles march as bounded (wrapAware: false)', () => {
+    expect(COMPETENT_BOT_CONTENT.hasEnemy('march')).toBe(true);
+    expect(COMPETENT_BOT_CONTENT.resolveEnemy('march').wrapAware).toBe(false);
+    expect(COMPETENT_BOT_CONTENT.isWrapAware('march')).toBe(false);
+  });
+
+  it('keeps the seam-aware default for listed and unlisted archetypes', () => {
+    expect(COMPETENT_BOT_CONTENT.resolveEnemy('scout').wrapAware).toBe(true);
+    expect(COMPETENT_BOT_CONTENT.isWrapAware('scout')).toBe(true);
+    expect(COMPETENT_BOT_CONTENT.resolveEnemy('brand_new').wrapAware).toBe(true);
+    expect(COMPETENT_BOT_CONTENT.isWrapAware('brand_new')).toBe(true);
+    expect(COMPETENT_BOT_CONTENT.isWrapAware('mystery')).toBe(true);
+  });
+
+  it('defaults an omitted flag to true on a synthetic profile', () => {
+    const content = createBotContent({
+      enemies: [
+        { id: 'new_archetype', threat: 1, aim: 'direct', asteroidLike: false },
+      ],
+    });
+    expect(content.resolveEnemy('new_archetype').wrapAware).toBe(true);
+    expect(content.isWrapAware('new_archetype')).toBe(true);
+  });
+});
+
+/**
+ * Bounded hazards judged on a reachable route (AH-0MXROBKRU0035UDM).
+ *
+ * The shipped march body never crosses a seam, so its true raw route must not
+ * be out-ranked by a seam-crossing shortcut: a raw-distant march across the
+ * border does not pull the ship over the edge ahead of a nearer body.
+ */
+describe('bounded hazard judged on its reachable route (AH-0MXROBKRU0035UDM)', () => {
+  const player = { x: 20, y: 270, vx: 0, vy: 0 };
+
+  it('does not let a bounded hazard across the seam out-rank a nearer target', () => {
+    // march at x=940 is 40 px across the left seam on the torus, but 920 px
+    // along its true raw route. The scout at x=200 is 180 px on the raw route.
+    const snapshot = makeSnapshot({
+      player,
+      enemies: [enemy(940, 270, 'march'), enemy(200, 270, 'scout')],
+    });
+    const world = buildBotWorld(snapshot, undefined, COMPETENT_BOT_CONTENT);
+    const targets = enemyTargets(world, COMPETENT_BOT_CONTENT);
+    const threat = (target: { contentId: string }): number =>
+      COMPETENT_BOT_CONTENT.resolveEnemy(target.contentId).threat;
+    const best = bestWeightedTarget(
+      targets,
+      player,
+      threat,
+      botWrapWorld(COMPETENT_BOT_TUNABLES),
+    );
+    expect(best?.point.contentId).toBe('scout');
+    expect(best?.distance).toBeCloseTo(180, 6);
+  });
+
+  it('steers the shipped brain at the nearer raw target, not the bounded body over the edge', () => {
+    const brain = createCompetentBotBrain();
+    const intent = brain.decide(
+      makeSnapshot({
+        player,
+        enemies: [enemy(940, 270, 'march'), enemy(200, 270, 'scout')],
+      }),
+      0.1,
+    );
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
+    expect(intent.dirX).toBeGreaterThan(0);
   });
 });
 

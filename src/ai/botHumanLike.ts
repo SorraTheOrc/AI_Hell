@@ -110,6 +110,15 @@
  *   margin is never held off, so a hazard brake is never delayed. `0`
  *   restores today's immediate re-press.
  *
+ * A **held reverse press** is carried through the alignment gate as well
+ * (AH-0MXTGQ8PE0053GBZ · AC4): while a reverse press hold is still running the
+ * emitted `reverse` stays `true` even when `toAsteroidsInput` drops it for an
+ * off-band travel bearing, so one press reads as one visible burn rather than
+ * a flicker. The carry touches only the `reverse` flag (the turn keys keep
+ * following the live intent), is gated on the same press-band predicate as the
+ * turn cadence, consumes no RNG draw, and never bypasses the ship's reverse
+ * enable flag or the hazard brake.
+ *
  * **Aim intents** keep the closed-loop per-tick release, but with
  * `aimDampingEnabled` on they share the same press floor and cooldown as
  * travel turns (AH-0MXLSTZFM0086W20 · AC1): the weapon axis must not be tapped
@@ -906,6 +915,14 @@ export class BotInputGovernor {
 
   /** Milliseconds left in the current reverse-thrust press (0 = none). */
   private reversePressRemainingMs = 0;
+  /**
+   * True when the latest {@link resolveReversePress} call kept a still-running
+   * reverse press held (the hold window owned the tick, rather than a fresh
+   * press starting or no press being active). The governor carries this held
+   * press through the alignment gate so one press is one visible burn
+   * (AH-0MXTGQ8PE0053GBZ · AC4).
+   */
+  private reversePressHeld = false;
 
   /**
    * The turn direction currently held (`-1` left, `0` released, `+1` right),
@@ -1019,6 +1036,7 @@ export class BotInputGovernor {
     this.sinceCommitMs = Number.POSITIVE_INFINITY;
     this.thrustPressRemainingMs = 0;
     this.reversePressRemainingMs = 0;
+    this.reversePressHeld = false;
     this.turnDirection = 0;
     this.turnPressRemainingMs = 0;
     this.aimTurnHoldRemainingMs = 0;
@@ -1154,11 +1172,27 @@ export class BotInputGovernor {
 
     this.resolved = this.resolve(this.committed, context);
     if (context.scheme === 'asteroids') {
-      this.resolved = this.applyTurnHold(
+      let emitted = this.applyTurnHold(
         this.resolved as AsteroidsInput,
         dtMs,
         this.committed.aim === true,
       );
+      // Carry a held reverse press through the alignment gate
+      // (AH-0MXTGQ8PE0053GBZ · AC4): while the press hold is still running the
+      // emitted `reverse` stays true even when `toAsteroidsInput` drops it for
+      // an off-band travel bearing, so one press is one visible burn instead
+      // of a flicker. Gated on the human turn-press cadence (band off keeps
+      // the legacy byte-identical stream) and on the ship's enable flag; the
+      // carry touches only `reverse`, never the turn keys.
+      if (
+        this.reversePressHeld &&
+        this.humanTurnPressBandEnabled() &&
+        context.reverseEnabled === true &&
+        emitted.reverse !== true
+      ) {
+        emitted = { ...emitted, reverse: true };
+      }
+      this.resolved = emitted;
     }
     return this.current();
   }
@@ -1514,11 +1548,13 @@ export class BotInputGovernor {
    * sequence is unchanged. Returns the effective reverse flag for this tick.
    */
   private resolveReversePress(desiredReverse: boolean, dtMs: number): boolean {
+    this.reversePressHeld = false;
     if (this.reversePressRemainingMs > 0) {
       this.reversePressRemainingMs = Math.max(
         0,
         this.reversePressRemainingMs - dtMs,
       );
+      this.reversePressHeld = true;
       return true;
     }
     if (!desiredReverse) return false;

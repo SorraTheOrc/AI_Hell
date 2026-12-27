@@ -417,8 +417,10 @@ wall clock): `src/ai/eval/arenaMineralEconomy.test.ts`. Reproduce it with
   own tests.
 
 **Consequence.** With the shipped kill-drop economy and absorption in place,
-measured per-deployment minerals rose from 5.83 / 3.06 to **61.28 / 65.56**
-(rings 1/2, grind line) and a captured sortie banks **122.56 / 131.11** minerals
+measured per-deployment minerals rose from 5.83 / 3.06 to **68.1 / 50.8**
+(rings 1/2, grind line, re-measured after the edge clearance term retired,
+AH-0MXROBAX0002NNT0, and after the producer-approved Quake/Arc AOE radius
+increase, AH-0MXTO6GDK003K79Y) and a captured sortie banks **122.6 / 101.7** minerals
 at its mini-boss checkpoint — far above the parent item's 9.0 / 6.0 target. The
 earlier "perfect-collection ceiling" of 7.67 / 5.53 was the fixed-field
 artefact the evidence slice predicted; the fidelity fix closes the gap (parent
@@ -1826,15 +1828,49 @@ balance report.
   (55.14–62.26, `within-tolerance`), with `docs/dev/ring-timing-baseline.json`
   reproducing byte-identically before and after (the figures were later
   re-measured to 33.11/60.21 min by the on-route diversion bonus and its
-  review follow-up, AH-0MXLSW8A6009B3KE). **Fidelity note:** the
-  headless arena applies a bullet's `damage` (and an AOE's `damage`) directly
-  to a hostile's `health` (barrier first) and models **no** hex matchup
-  multiplier (`src/ai/eval/arena.ts`), so the harness cannot isolate this
-  rule's contribution; the identical figures are its unchanged fidelity
-  boundary, not evidence of no effect. The behaviour is therefore pinned by
-  the seam tests (`src/scenes/core/hexMatchupDamageSources.test.ts`,
-  `src/scenes/gym/gymMatchupParity.test.ts`) and extending the arena to model
-  the matchup is filed as a follow-up item.
+  review follow-up, AH-0MXLSW8A6009B3KE). **Fidelity note (closed by
+  AH-0MXHFY230007CTR8):** at that point the headless arena applied a bullet's
+  `damage` (and an AOE's `damage`) directly to a hostile's `health` (barrier
+  first) and modelled **no** hex matchup multiplier (`src/ai/eval/arena.ts`),
+  so those identical figures were the harness's fidelity boundary, not
+  evidence of no effect — the behaviour was pinned by the seam tests
+  (`src/scenes/core/hexMatchupDamageSources.test.ts`,
+  `src/scenes/gym/gymMatchupParity.test.ts`).
+
+  **The arena now models the matchup charge (AH-0MXHFY230007CTR8).**
+  `npm run ring-timing` resolves every connected **enemy** shot against the
+  fought hex's authored `strengths`/`weaknesses` through the shipped pure pair
+  (`buildAuthoredVerdictLookup` / `resolveHexMatchup` in
+  `src/core/hangarWar/hexMatchup`), charging the offered hit points and
+  spending them barrier-first, one hit point at a time: `effective` doubles
+  the offered points, `resisted` pays one per **two** connected shots through
+  the same per-target, per-weapon ledger the game uses, and neutral is
+  unchanged. Asteroids and lane-traffic hazards are inert and never charged; a
+  run with no fought hex resolves neutral and its records are byte-identical.
+  Re-measured through `npm run ring-timing` (seeds 1–3, the committed evidence
+  set) with the charge modelled:
+
+  | line | before (matchup unmodelled) | after (matchup modelled) | window | verdict |
+  |---|---|---|---|---|
+  | ring 1 grind | 33.11 min | **39.44 min** (26.38–46.35) | 30–90 | in-window |
+  | ring 2 grind | 60.21 min | **57.76 min** (54.81–61.29) | 60–180 | within-tolerance (2.24 min below the floor, inside the ±12 tolerance) |
+  | ring 1 rush | 11.84 min | 11.83 min (10.99–12.64) | 30–90 | not applicable (rush line) |
+  | ring 2 rush | 35.31 min | 34.58 min (29.80–43.13) | 60–180 | not applicable (rush line) |
+
+  The charge moved ring 1 grind up 5.70 min (further inside its window) and
+  ring 2 grind down 4.38 min, out of the window's lower bound but inside its
+  10 % tolerance; it left neither window as `missed`, so no rebalance item was
+  opened. Retiring the edge clearance term (AH-0MXROBAX0002NNT0) then moved
+  ring 1 grind to 39.34 min (still in-window) and ring 2 grind to 51.06 min
+  (still within-tolerance); the producer-approved Quake/Arc AOE radius increase
+  (AH-0MXTO6GDK003K79Y) then re-measured ring 2 grind to 57.30 min (still
+  within-tolerance) and ring 2 rush to 34.58 min, leaving ring 1 unchanged;
+  judging bounded hazards on their raw route (AH-0MXROBKRU0035UDM) then moved
+  ring 1 grind to 39.44 min and ring 2 grind to 57.76 min (both still in-window
+  / within-tolerance); the table above records the current measurement. The text report prints the verdict counts it charged and the
+  authored matchup names it read for the played hexes; the per-deployment
+  counts ride in `docs/dev/ring-timing-baseline.json`. The one-level income
+  measurement re-measured alongside it (`docs/dev/one-level-income-baseline.json`).
 
   **Price ladder — re-baselined in place (AH-0MWWMIMI6000JZN7).** Promoting the
   eleven derived weapon rows to purchasable (AH-0MWWMIKCA0068VOT) moves the
@@ -2198,8 +2234,11 @@ npm run ring-timing -- --json --out /tmp/ring-timing-new.json
   ring 1 below its window" risk did not materialise and no tuning follow-up is
   needed.
 - **Level-0 output budget (GDD §4.4.2)**: still holds — every non-cannon
-  weapon's resolved level-0 output stays at or below **60 %** of its pre-change
-  baseline and at most **1.5×** the cannon, pinned by
+  weapon's resolved level-0 output stays at or below the level-0 baseline share
+  (`WEAPON_STRENGTH_BUDGET.level0BaselineShare`: **60 %** at the trim, raised to
+  **100 %** by AH-0MXTO6GDK003K79Y so the producer-approved Quake 50 px /
+  92.5 % and Arc 56 px / 87.1 % AOE radii fit; Nova and Mortar stay inside the
+  60 % trim) and at most **1.5×** the cannon, pinned by
   `src/utils/weaponStrength.test.ts` and `src/weaponBalanceDocs.test.ts`. The
   evolved cadences are resolved output, not new catalogue rows, so the budget
   is unchanged by construction as well as by measurement.
@@ -2849,7 +2888,8 @@ Producer answer **Q3 = B** made the weapon nerf (40 % level-0 trim plus the
 flattened per-level curve, parent **Weapon upgrades are too powerful**
 (AH-0MVRENEME004FS8T)) acceptable only with a pre/post batch comparison. That
 comparison is recorded here. The strength budget it is *not* able to check —
-the `≤ 60 % of baseline` level-0 bound, the `≤ 1.5× cannon` ceiling and the
+the level-0 baseline-share bound (`≤ 60 %` of baseline at the trim, raised to
+`≤ 100 %` by AH-0MXTO6GDK003K79Y), the `≤ 1.5× cannon` ceiling and the
 `≤ 2.5× L0` / `≤ 50 % of the old saturated output` level bounds — is asserted
 numerically by `src/utils/weapons.test.ts` and
 `src/utils/weaponLevels.test.ts`; see GDD §4.4 / §4.4.2.
@@ -2862,7 +2902,8 @@ The **binding** acceptance evidence for the trim nevertheless remains the
 numeric budget, because the budget pins the shipped ceilings while the batch
 measures directional bot behaviour. It is documented in full — per-family
 output definition, the frozen level-0 baseline table, the post-change table and
-the level-0 / level-1 / level-cap ceilings (60 %, 1.5× the cannon, 2.5× L0 and
+the level-0 / level-1 / level-cap ceilings (the level-0 baseline share — 60 %
+at the trim, 100 % since AH-0MXTO6GDK003K79Y — 1.5× the cannon, 2.5× L0 and
 50 % of the pre-change saturated output) — in the GDD
 [§4.4 Power-Ups](./Game%20Design%20Document.md#44-power-ups) and
 [§4.4.2 Weapon Leveling](./Game%20Design%20Document.md#442-weapon-leveling-ah-0mupmpcb2009j54j).
@@ -2984,7 +3025,8 @@ catalogue (§Fidelity boundary), so the trim is a visible lever:
   consistent with the intended 40 % level-0 trim, so no shipped curve is moved
   on the strength of it.
 - **The numeric half of Q3 = B remains the binding gate** for this change: the
-  level-0 `≤ 60 %` bound, the `≤ 1.5× cannon` ceiling and the
+  level-0 baseline-share bound (`≤ 60 %` at the trim, raised to `≤ 100 %` by
+  AH-0MXTO6GDK003K79Y), the `≤ 1.5× cannon` ceiling and the
   `≤ 2.5× L0` / `≤ 50 % of the pre-change saturated output` level bounds are
   asserted table-driven against literal baselines by
   `src/utils/weapons.test.ts` and `src/utils/weaponLevels.test.ts`.

@@ -13,7 +13,7 @@
  *
  * It deliberately asserts *evidence*, not prose: a claim is satisfied by the
  * identifiers the code and the docs genuinely share (`resolveHexGrant`,
- * `FORTRESS_CAPTURE_PASSES`, `src/scenes/core/hexPersonalityMechanics.ts`, …),
+ * `CACHE_SALVAGE_BONUS`, `src/scenes/core/hexPersonalityMechanics.ts`, …),
  * so wording can be improved without breaking the guard.
  */
 
@@ -71,7 +71,7 @@ const CLAIMS: readonly DocClaim[] = [
       /contract/,
       /landmark/,
       /src\/scenes\/core\/hexPersonalityMechanics\.ts/,
-      /FORTRESS_CAPTURE_PASSES/,
+      /CACHE_SALVAGE_BONUS/,
       /bankSalvage/,
       /known-ahead intel/,
     ],
@@ -119,6 +119,18 @@ describe('hex-variety docs↔code consistency (AH-0MWEW5QCR009NX0V)', () => {
       expect(text, `${claim.docPath} ${claim.section} must contain ${pattern}`).toMatch(
         pattern,
       );
+    }
+  });
+
+  it('advertises no retired fortress landmark in any document of record', () => {
+    // The two-pass `fortress` landmark was removed (AH-0MY058T11009BCYE): the
+    // docs must not describe it as shipped, and the landmark vocabulary is the
+    // code's own — a reintroduced id fails here too.
+    for (const docPath of [GDD, GYM_PARITY, OUTER_LOOP, README]) {
+      expect(
+        readRepoFile(docPath).toLowerCase(),
+        `${docPath} names no fortress landmark`,
+      ).not.toMatch(/fortress/);
     }
   });
 

@@ -14,7 +14,6 @@ import { MAX_LIVES, MAX_LEVEL } from '../../core/GameState';
 import { POWER_UP_SLOT_CAP } from '../../core/constants';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
-import { MAX_PERMANENT_LEVEL } from '../../core/hangarWar/hangarEconomy';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
 import { HANGAR_CATALOGUE } from '../../data/hangarCatalogue';
 import { purchaseHangarEntry } from './hangarScreen';
@@ -31,10 +30,13 @@ import {
   applyHullSpeedToShipConfig,
   buildHangarDeployment,
   deploymentLevelForAggression,
+  deploymentRingIndex,
   readHangarWarDeployment,
   selectDeploymentHex,
   truncateCampaignForDeployment,
+  type HangarWarDeployment,
 } from './hangarDeployment';
+import { availableDropIdsAtRing } from '../../core/hangarWar/availability';
 import { loadShipConfig } from '../../core/config';
 import { LEVELS, type LevelDefinition, type WaveDefinition } from '../../waves/Formations';
 import { buildSequencedLevels } from '../../waves/sequencedLevels';
@@ -811,8 +813,11 @@ describe('hangar deployment permanent levels (AH-0MWI5AG1X0007XZH)', () => {
     });
 
     expect(read).not.toBeNull();
+    // The storage ceiling is the campaign MAX_LEVEL (a grant-raised row above
+    // the purchase ladder persists; AH-0MXWT7FDM000Q2DH), so a corrupt 99
+    // clamps down to MAX_LEVEL.
     expect(read!.weaponLevels).toEqual([
-      { id: 'spread', level: MAX_PERMANENT_LEVEL },
+      { id: 'spread', level: MAX_LEVEL },
     ]);
     expect(read!.powerUpLevels).toEqual([{ id: 'bomb', level: 2 }]);
   });
@@ -1011,5 +1016,82 @@ describe('hangar deployment bought evolutions (AH-0MX4WTJVP009TPT5)', () => {
     expect(() =>
       applyHangarWarDeployment({ getPlayer: () => ({ equipWeapon: vi.fn() }) }, deployment),
     ).not.toThrow();
+  });
+});
+
+/** A deployment carrying only the ring inputs under test. */
+function deploymentForRing(
+  hexId: string | null,
+  payloadRingIndex: unknown,
+  includePayload = true,
+): HangarWarDeployment {
+  const base = buildHangarDeployment(fieldedPayload());
+  if (!includePayload) {
+    const withoutPayload: HangarWarDeployment = { ...base };
+    delete (withoutPayload as { payload?: HangarWarPayload }).payload;
+    return { ...withoutPayload, hexId };
+  }
+  return {
+    ...base,
+    hexId,
+    payload: {
+      ...base.payload!,
+      ring: {
+        ringIndex: payloadRingIndex as number,
+        hexes: [],
+      },
+    },
+  };
+}
+
+describe('deploymentRingIndex (AH-0MXCJO9F0002K66D)', () => {
+  it('AC1 — reads the ring encoded by the generated hex id first', () => {
+    expect(deploymentRingIndex(deploymentForRing('hex-r2-4', 1))).toBe(2);
+    expect(deploymentRingIndex(deploymentForRing('hex-r3-12', undefined))).toBe(
+      3,
+    );
+  });
+
+  it('AC1 — reads the ring of a hex-id deployment without a carried payload', () => {
+    expect(deploymentRingIndex(deploymentForRing('hex-r2-1', 0, false))).toBe(
+      2,
+    );
+  });
+
+  it('AC1 — falls back to the payload ring when the hex id carries no ring', () => {
+    expect(deploymentRingIndex(deploymentForRing(null, 2))).toBe(2);
+    expect(deploymentRingIndex(deploymentForRing('hex-easy', 3))).toBe(3);
+    expect(deploymentRingIndex(deploymentForRing('hex-r0-1', 2))).toBe(2);
+    expect(deploymentRingIndex(deploymentForRing('hex-r2-0', 2))).toBe(2);
+  });
+
+  it('AC1/AC5 — an unresolvable ring defaults to ring 1 and never empties the pool', () => {
+    const cases = [
+      deploymentForRing(null, undefined),
+      deploymentForRing(null, 0),
+      deploymentForRing('unknown', -4),
+      deploymentForRing('unknown', 2.5),
+      deploymentForRing('unknown', Number.NaN),
+      deploymentForRing('unknown', Number.POSITIVE_INFINITY),
+      deploymentForRing('unknown', '2'),
+      deploymentForRing(null, 0, false),
+      {
+        ...buildHangarDeployment(fieldedPayload()),
+        hexId: 'not-a-hex',
+        payload: { ring: undefined },
+      } as unknown as HangarWarDeployment,
+      {} as unknown as HangarWarDeployment,
+    ];
+    for (const deployment of cases) {
+      const ring = deploymentRingIndex(deployment);
+      expect(ring).toBe(1);
+      expect(availableDropIdsAtRing(ring).size).toBeGreaterThan(0);
+    }
+    expect(deploymentRingIndex(null)).toBe(1);
+    expect(deploymentRingIndex(undefined)).toBe(1);
+  });
+
+  it('AC1 — passes a valid positive integer payload ring through', () => {
+    expect(deploymentRingIndex(deploymentForRing('unknown', 3))).toBe(3);
   });
 });

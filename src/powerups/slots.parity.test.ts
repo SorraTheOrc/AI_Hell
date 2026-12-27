@@ -43,6 +43,7 @@ import {
   definesFunction,
 } from '../test/duplicateBodyGuard';
 import { POWER_UP_SLOT_CAP } from '../core/constants';
+import { availableDropIdsAtRing } from '../core/hangarWar/availability';
 import {
   POWER_UP_WEIGHT_IDS,
   WEAPON_WEIGHT_IDS,
@@ -127,7 +128,7 @@ function eligibleIds(
 
 /** The private draw seams the two real scene drop paths run through. */
 interface PlayDropDriver {
-  _maybeDropPowerUp(x: number, y: number): void;
+  _maybeDropPowerUp(x: number, y: number, guaranteed?: boolean): void;
 }
 interface GymDropDriver {
   _spawnPowerUpDrop(): void;
@@ -137,6 +138,55 @@ interface GymDropDriver {
 interface ChoiceLauncher {
   setMineralChoiceStrategy(strategy: ChoiceStrategy): void;
   openMineralChoice(): ChoiceOption[];
+}
+
+/**
+ * Drives the game's real drop path one draw per call (the `guaranteed` flag
+ * bypasses only the per-kill chance roll) and returns the drawn ids in order.
+ */
+function driveGameDropSequence(
+  play: PlayScene,
+  seed: number,
+  draws: number,
+): DropId[] {
+  play.setRng(seededRng(seed));
+  const spawn = vi.spyOn(play, 'spawnPowerUpDrop').mockReturnValue(null);
+  const driver = play as unknown as PlayDropDriver;
+  try {
+    for (let i = 0; i < draws; i++) {
+      driver._maybeDropPowerUp(100, 120, true);
+    }
+    return spawn.mock.calls.map(([id]) => id as DropId);
+  } finally {
+    spawn.mockRestore();
+  }
+}
+
+/**
+ * Drives the formation gym's real cadence drop path one draw per call with the
+ * same seeded default spawner and returns the drawn ids in order.
+ */
+function driveGymDropSequence(
+  gym: GymFodderEnemies,
+  seed: number,
+  draws: number,
+): DropId[] {
+  const rules = loadRules();
+  gym.setPowerUpSpawner(
+    buildDefaultDropSpawner(
+      rules.powerUpWeights,
+      rules.weaponWeights,
+      seededRng(seed),
+    ),
+  );
+  const spawn = vi.spyOn(gym, 'spawnPowerUpDrop').mockReturnValue(null);
+  const driver = gym as unknown as GymDropDriver;
+  try {
+    for (let i = 0; i < draws; i++) driver._spawnPowerUpDrop();
+    return spawn.mock.calls.map(([id]) => id as DropId);
+  } finally {
+    spawn.mockRestore();
+  }
 }
 
 describe('six-slot cap — game ↔ gym parity (AH-0MVNT30OT0074NNM)', () => {
@@ -349,5 +399,50 @@ describe('six-slot cap — game ↔ gym parity (AH-0MVNT30OT0074NNM)', () => {
         .sort();
       expect(definers, `${name} must be defined only in ${file}`).toEqual([file]);
     }
+  });
+});
+
+// ── Ring-availability input — no-ring gym = Skirmish ───────────────
+//
+// The ring gate is a Hex-War-only input to the shared drop seam (parent
+// AH-0MXCGXMUC009G97Q): `PlayScene` supplies `ringEligibleIds` only for a
+// Hangar War deployment, while a Skirmish and every drop-bearing gym pass
+// none. This pins that the no-ring gym draw path and the equivalent Skirmish
+// path produce the same sequence through the one shared seam.
+describe('ring-availability input — no-ring gym matches the Skirmish (AH-0MXCJOE78002JG9F)', () => {
+  const games: BootedGame[] = [];
+
+  afterEach(() => {
+    for (const game of games.splice(0)) game.game.destroy(true);
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('a no-ring gym drop draw matches the Skirmish draw through the shared seam (AC4)', async () => {
+    const play = await bootScene(
+      [PlayScene, GameOverScene, MenuScene, MineralChoiceScene],
+      PLAY_HOST,
+    );
+    const gym = await bootScene(
+      [GymFodderEnemies, MineralChoiceScene],
+      GYM_HOST,
+    );
+    games.push(play, gym);
+    const playScene = play.scene as PlayScene;
+    expect(playScene.isHangarWarRun()).toBe(false);
+
+    const draws = 120;
+    const skirmishDrawn = driveGameDropSequence(playScene, 20261225, draws);
+    const gymDrawn = driveGymDropSequence(
+      gym.scene as GymFodderEnemies,
+      20261225,
+      draws,
+    );
+
+    expect(skirmishDrawn).toHaveLength(draws);
+    expect(gymDrawn).toEqual(skirmishDrawn);
+    // The no-ring pool is unfiltered: it still draws kinds outside ring 1.
+    const ring1 = availableDropIdsAtRing(1);
+    expect(skirmishDrawn.some((id) => !ring1.has(id))).toBe(true);
   });
 });

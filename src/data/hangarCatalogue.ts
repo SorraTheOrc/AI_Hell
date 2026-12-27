@@ -28,7 +28,10 @@
  * Ring gating is expressed with `minRing`: an entry is purchasable only once
  * the fleet has reached that ring. Every phase-A entry is available at ring 1
  * so the hangar slice stands alone; ring-2+ grants (phase B) are the entries
- * that actually use a higher gate.
+ * that actually use a higher gate. Every ring-availability consumer (the Hex
+ * War drop pool and the boss-intel matchup listings) derives its set from
+ * these authored gates through `src/core/hangarWar/availability.ts`, never a
+ * second per-ring list.
  *
  * ## Derivation, exclusions and guards (AH-0MWWI3KIO001DY5C)
  *

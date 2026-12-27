@@ -581,3 +581,35 @@ describe('lifecycle patrol in the bundled baseline (AH-0MX8U1UHA008Y0OQ)', () =>
     expect(def.values.competent.lifecyclePatrolEnabled).toBe(true);
   });
 });
+
+describe('committed-course bearing knob in the bundled baseline (AH-0MXROBEEW009EF79)', () => {
+  it('authors the knob on in the shipped Default preset (compiled default off)', () => {
+    const raw = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    const competent = (raw?.values as { competent?: Record<string, unknown> })
+      ?.competent;
+    // The compiled default is the 0 kill switch so pre-change harnesses stay
+    // byte-identical; the shipped game preset turns the seam carry on.
+    expect(COMPETENT_BOT_TUNABLES.committedBearingToleranceRad).toBe(0);
+    expect(competent?.committedBearingToleranceRad).toBeGreaterThan(0);
+  });
+
+  it('loads a saved config that predates the knob at the compiled default', () => {
+    // Simulate an older Save-to-repo file whose competent map lacks the knob.
+    const raw = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    )!;
+    const values = { ...(raw.values as Record<string, Record<string, unknown>>) };
+    const competent = { ...values.competent };
+    delete competent.committedBearingToleranceRad;
+    const coerced = coerceTuningValues({
+      ...values,
+      competent,
+    } as BotTuningValues);
+    expect(coerced.competent['committedBearingToleranceRad']).toBe(
+      COMPETENT_BOT_TUNABLES.committedBearingToleranceRad,
+    );
+    expect(coerced.competent['committedBearingToleranceRad']).toBe(0);
+  });
+});

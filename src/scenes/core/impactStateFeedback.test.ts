@@ -8,7 +8,7 @@
  * makes the boss/mini-boss visibly flinch (a bounded kick + a silhouette
  * flash); a `resisted` shot must **never** flinch — it reads as *wrong tool*,
  * not as a broken gun. The first resisted hit of an encounter also raises a
- * one-shot `RESISTED` tag, with a small bar pip on every resisted hit after it.
+ * one-shot `RESISTED` tag; resisted hits after it publish no new presentation.
  *
  * This suite pins all three through **published reaction state** on the
  * encounter (never a pixel diff), driven through the real shared damage path
@@ -37,7 +37,9 @@
  * - `getResistedTagState()` → `'none' | 'tag' | 'pip'`:
  *   - `'none'` before any resisted hit of the encounter;
  *   - `'tag'` on the **first** resisted hit only;
- *   - `'pip'` on every resisted hit after it.
+ *   - `'pip'` on every resisted hit after it (a "banner already raised"
+ *     marker — it draws nothing on the health bar since the resisted pips
+ *     were removed by AH-0MXB2DCRL002FM28).
  *
  * The tag is keyed on the **connected shot**, not on a damage instance: the
  * resisted ledger pays one hit point per *two* shots, so the very first
@@ -272,7 +274,7 @@ describe('matchup impact-state encounter feedback (AC9)', () => {
   // ────────────────────────────────────────────────────────────────
 
   it(
-    'AC9 — the RESISTED tag fires once per encounter, then a bar pip thereafter',
+    'AC9 — the RESISTED tag fires once per encounter and is never re-raised',
     async () => {
       const scene = await bootIsolated(HEX_ID);
       const miniBoss = addMiniBoss(scene);
@@ -285,7 +287,7 @@ describe('matchup impact-state encounter feedback (AC9)', () => {
         states.push(resistedTag(miniBoss));
       }
 
-      // One tag, then pips — never the tag again.
+      // One tag, then nothing further — never the tag again.
       expect(states).toEqual(['tag', 'pip', 'pip']);
       expect(states.filter((state) => state === 'tag')).toHaveLength(1);
     },

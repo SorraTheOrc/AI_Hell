@@ -52,6 +52,7 @@
           "progressWeight": 1,
           "clearanceWeight": 0.8,
           "clearanceCap": 80,
+          "committedBearingToleranceRad": 0.35,
           "commitment.minCommitSeconds": 0.6,
           "commitment.switchMargin": 0.7,
           "commitment.challengerPersistenceSeconds": 0.5,

@@ -31,8 +31,9 @@
  *
  * The four arena edges are **not** walls: the ship crosses an edge and
  * reappears on the opposite side, so reaching an edge never makes a bearing
- * unsafe. Distance to an edge is retained only as a soft clearance
- * contribution; the objective itself should already be a wrapped delta
+ * unsafe or discounts its clearance (AH-0MVT2VYN40076JKX ·
+ * AH-0MXROBAX0002NNT0). Clearance is scored only against genuine hazards and
+ * incoming fire; the objective itself should already be a wrapped delta
  * (see {@link bearingTo}).
  *
  * ## Predictive hazard avoidance (AH-0MVI4QDN90037DIN · AC2)
@@ -119,6 +120,7 @@ import {
   wrappedDistance,
   type WrapWorld,
 } from '../../../utils/wrapGeometry';
+import { routeAxisDelta } from '../wrapGeometry';
 import {
   HAZARD_MOTION_MAX_SAMPLES,
   HAZARD_MOTION_SAMPLE_STEP,
@@ -129,6 +131,7 @@ import {
   type HazardMotionScratch,
 } from '../hazardMotionModel';
 import type { EnemyMovementClass } from '../../../core/configTypes';
+import type { CommittedBearingState } from '../commitment';
 
 /** Epsilon for float comparisons. */
 const EPS = 1e-6;
@@ -579,8 +582,10 @@ export function hazardThreatensPlayer(
     height: t.playfieldHeight,
   };
   if (!t.hazardPredictionEnabled || !moving) {
-    const dx = wrappedAxisDelta(player.x, hx, torus.width);
-    const dy = wrappedAxisDelta(player.y, hy, torus.height);
+    // A bounded hazard (`wrapAware: false`) never crosses a seam, so its
+    // reachable route is the raw straight line (AH-0MXROBKRU0035UDM).
+    const dx = routeAxisDelta(player.x, hx, hazard.wrapAware, torus.width);
+    const dy = routeAxisDelta(player.y, hy, hazard.wrapAware, torus.height);
     return Math.hypot(dx, dy) < t.dangerMargin;
   }
   // One sampled predictive test for every hazard class; the disabled and
@@ -709,16 +714,11 @@ export function evaluateDirection(
     ? derived.torus
     : { width: t.playfieldWidth, height: t.playfieldHeight };
 
-  // Clearance term: distance travelled along the direction to the first edge.
-  // On the wrap-around arena an edge is **not** a wall — the ship crosses it and
-  // reappears on the opposite side (AH-0MVT2VYN40076JKX) — so this is only a
-  // soft clearance contribution, never a reason to reject a bearing.
-  let wall = Number.POSITIVE_INFINITY;
-  if (dirX < -EPS) wall = Math.min(wall, px / -dirX);
-  if (dirX > EPS) wall = Math.min(wall, (t.playfieldWidth - px) / dirX);
-  if (dirY < -EPS) wall = Math.min(wall, py / -dirY);
-  if (dirY > EPS) wall = Math.min(wall, (t.playfieldHeight - py) / dirY);
-  if (wall < clearance) clearance = wall;
+  // No distance-to-edge clearance term: on the wrap-around arena an edge is
+  // **not** a wall — the ship crosses it and reappears on the opposite side
+  // (AH-0MVT2VYN40076JKX) — so an edge must not discount, reject or out-score
+  // a bearing (AH-0MXROBAX0002NNT0). Clearance comes only from genuine
+  // hazards and incoming fire below.
 
   // Hazards (enemies, asteroids, boss): reactive keep-away plus, when the bot
   // has a velocity estimate and prediction is on, the **one sampled predictive
@@ -846,11 +846,14 @@ export interface SteeringCandidateMotion {
 /** One hazard with its **direction-independent** geometry from the player. */
 export interface DerivedHazard {
   readonly hazard: BotHazardPoint;
-  /** Wrapped x delta from the player to the hazard (`wrappedAxisDelta`). */
+  /**
+   * Relative x delta from the player to the hazard on the route it can take
+   * (wrapped for a seam-aware hazard, raw for a bounded one).
+   */
   readonly rx: number;
-  /** Wrapped y delta from the player to the hazard. */
+  /** Relative y delta from the player to the hazard on its reachable route. */
   readonly ry: number;
-  /** `Math.hypot(rx, ry)` — the positional distance. */
+  /** `Math.hypot(rx, ry)` — the positional distance on that route. */
   readonly distance: number;
 }
 
@@ -915,8 +918,11 @@ function deriveHazards(
 ): DerivedHazard[] {
   const derived: DerivedHazard[] = [];
   for (const hazard of hazards) {
-    const rx = wrappedAxisDelta(player.x, hazard.x, torus.width);
-    const ry = wrappedAxisDelta(player.y, hazard.y, torus.height);
+    // Judge each hazard on the route it can actually take: a bounded hazard
+    // (`wrapAware: false`) is measured on the raw straight line, so a
+    // seam-crossing shortcut never makes it look nearer (AH-0MXROBKRU0035UDM).
+    const rx = routeAxisDelta(player.x, hazard.x, hazard.wrapAware, torus.width);
+    const ry = routeAxisDelta(player.y, hazard.y, hazard.wrapAware, torus.height);
     derived.push({ hazard, rx, ry, distance: Math.hypot(rx, ry) });
   }
   return derived;
@@ -989,6 +995,127 @@ export function buildSteeringDerived(
   };
 }
 
+/** Clamps `value` into `[min, max]`. */
+function clampValue(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
+}
+
+/** The unsigned angle (radians) between two unit vectors, in `[0, π]`. */
+function bearingDrift(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  return Math.acos(clampValue(ax * bx + ay * by, -1, 1));
+}
+
+/**
+ * Applies the committed-course bearing hysteresis across a seam crossing
+ * (AH-0MXROBEEW009EF79 · AC3).
+ *
+ * The state lives in {@link BotMemory.committedBearing}; every field is
+ * updated in place, so this adds no per-tick allocation and never reads a
+ * clock. A seam crossing is a raw jump of more than half the torus on either
+ * axis between consecutive decision ticks.
+ *
+ * - On the crossing tick the previous tick's chosen bearing becomes the held
+ *   course when the wrapped objective bearing drifted by at most
+ *   `committedBearingToleranceRad`; a larger genuine geometry change re-chooses
+ *   immediately.
+ * - While held, the course is carried until the window
+ *   (`postSeamCrossingWindowSeconds`) expires, the wrapped objective drifts
+ *   beyond the tolerance, or the carried bearing becomes unsafe — a genuine
+ *   threat releases it immediately (the invalidation rule of
+ *   `commitment.ts`).
+ */
+function applyCommittedCourse(
+  fresh: BotWorldPoint,
+  objectiveUnit: BotWorldPoint | null,
+  world: BotWorld,
+  t: CompetentBotTunables,
+  exemptHazards: readonly HazardExemption[] | undefined,
+  derived: SteeringDerived,
+  state: CommittedBearingState,
+  dt: number,
+): BotWorldPoint {
+  const player = world.player;
+  if (!player) return fresh;
+  const width = derived.torus.width;
+  const height = derived.torus.height;
+  const crossed =
+    state.hasPrevious &&
+    ((width > 0 && Math.abs(player.x - state.prevX) > width / 2) ||
+      (height > 0 && Math.abs(player.y - state.prevY) > height / 2));
+  const hasObjective =
+    objectiveUnit !== null &&
+    (objectiveUnit.x !== 0 || objectiveUnit.y !== 0);
+  const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+
+  if (
+    t.postSeamCrossingWindowSeconds > 0 &&
+    t.committedBearingToleranceRad > 0
+  ) {
+    if (crossed && state.hasPrevious) {
+      // The bearing chosen just before the crossing becomes the held course,
+      // but only if the post-crossing wrapped objective geometry is still
+      // within the configured hysteresis of it; a larger genuine geometry
+      // change re-chooses immediately.
+      const crossingDrift = hasObjective
+        ? bearingDrift(state.lastX, state.lastY, objectiveUnit.x, objectiveUnit.y)
+        : 0;
+      if (crossingDrift <= t.committedBearingToleranceRad) {
+        state.holding = true;
+        state.heldX = state.lastX;
+        state.heldY = state.lastY;
+        state.heldSeconds = 0;
+      } else {
+        state.holding = false;
+      }
+    } else if (state.holding) {
+      state.heldSeconds += step;
+      const drift = hasObjective
+        ? bearingDrift(state.heldX, state.heldY, objectiveUnit.x, objectiveUnit.y)
+        : 0;
+      if (
+        state.heldSeconds >= t.postSeamCrossingWindowSeconds ||
+        drift > t.committedBearingToleranceRad
+      ) {
+        state.holding = false;
+      }
+    }
+  } else {
+    state.holding = false;
+  }
+
+  let chosen = fresh;
+  if (state.holding) {
+    // A genuine threat invalidates the carry immediately: an unsafe carried
+    // bearing is released to the fresh (safe) decision.
+    const heldSafe = evaluateDirection(
+      state.heldX,
+      state.heldY,
+      world,
+      t,
+      exemptHazards,
+      derived,
+    ).safe;
+    if (heldSafe) {
+      chosen = { x: state.heldX, y: state.heldY };
+    } else {
+      state.holding = false;
+    }
+  }
+
+  // Record this tick for the next crossing / source of the held course.
+  state.hasPrevious = true;
+  state.prevX = player.x;
+  state.prevY = player.y;
+  state.lastX = chosen.x;
+  state.lastY = chosen.y;
+  return chosen;
+}
+
 /**
  * Picks a bearing from the fan around `objective` that is safe and best
  * trades progress for clearance; falls back to the greatest-clearance
@@ -1008,6 +1135,8 @@ export function chooseSteeringDirection(
   t: CompetentBotTunables,
   exemptHazards?: readonly HazardExemption[],
   prebuiltDerived?: SteeringDerived,
+  courseState?: CommittedBearingState,
+  courseDt = 0,
 ): BotWorldPoint {
   const player = world.player;
   if (!player) return { x: 0, y: 0 };
@@ -1057,9 +1186,22 @@ export function chooseSteeringDirection(
     }
   }
 
-  if (bestSafe) return bestSafe.dir;
-  if (bestLeastBad) return bestLeastBad.dir;
-  return objectiveUnit ?? { x: 0, y: 0 };
+  const fresh = bestSafe
+    ? bestSafe.dir
+    : bestLeastBad
+      ? bestLeastBad.dir
+      : (objectiveUnit ?? { x: 0, y: 0 });
+  if (!courseState) return fresh;
+  return applyCommittedCourse(
+    fresh,
+    objectiveUnit,
+    world,
+    t,
+    exemptHazards,
+    derived,
+    courseState,
+    courseDt,
+  );
 }
 
 
@@ -1203,6 +1345,15 @@ export interface SteerPlanOptions {
    * holds station.
    */
   readonly aimLock?: boolean;
+  /**
+   * Per-run committed-course bearing state (AH-0MXROBEEW009EF79). Supplied by
+   * the behaviour from {@link BotMemory.committedBearing} so the bearing chosen
+   * before a seam crossing is carried across it. Omitted keeps the stateless
+   * pre-change fan.
+   */
+  readonly courseState?: CommittedBearingState;
+  /** Injected seconds since the previous decision tick (ages the carry). */
+  readonly dt?: number;
 }
 
 /**
@@ -1228,14 +1379,33 @@ export function planSteering(
   // only requests the lock while it has a live target and is not repositioning
   // for a boss attack, so a genuine emergency still runs the fan.
   const aimLock = options.aim === true && options.aimLock === true;
-  const chosen = aimLock
-    ? objectiveUnit
-    : chooseSteeringDirection(
-        objectiveUnit,
-        world,
-        t,
-        options.exemptHazards,
-      );
+  let chosen: BotWorldPoint;
+  if (aimLock) {
+    chosen = objectiveUnit;
+    // Keep the carry state's seam detector current without letting an aim-lock
+    // tick open a hold: the next travel tick must not see a stale pre-crossing
+    // player position across the seam.
+    const state = options.courseState;
+    const player = world.player;
+    if (state && player) {
+      state.holding = false;
+      state.hasPrevious = true;
+      state.prevX = player.x;
+      state.prevY = player.y;
+      state.lastX = objectiveUnit.x;
+      state.lastY = objectiveUnit.y;
+    }
+  } else {
+    chosen = chooseSteeringDirection(
+      objectiveUnit,
+      world,
+      t,
+      options.exemptHazards,
+      undefined,
+      options.courseState,
+      options.dt ?? 0,
+    );
+  }
   const aligned =
     chosen.x * objectiveUnit.x + chosen.y * objectiveUnit.y >= 0.98;
   // A holding ship never presses a throttle, even when the safety fan offsets

@@ -569,3 +569,60 @@ describe('lifecycle patrol toggle (AH-0MX8U1UHA008Y0OQ)', () => {
     expect(description).toMatch(/byte-identical/i);
   });
 });
+
+/**
+ * Committed-course bearing hysteresis knob (AH-0MXROBEEW009EF79).
+ *
+ * The carry across a seam is designer-facing: it must be on the gym surface,
+ * seeded from the compiled tunable, round-trip into the brain overrides, and
+ * old saved configs that predate the field must still load it at the compiled
+ * default.
+ */
+describe('committed-course bearing hysteresis knob (AH-0MXROBEEW009EF79)', () => {
+  it('exposes the bearing tolerance slider with the compiled default', () => {
+    const field = numericField('committedBearingToleranceRad');
+    expect(field.group).toBe('competent');
+    expect(field.min).toBe(0);
+    expect(field.step).toBeGreaterThan(0);
+    // Off in the compiled defaults (pre-change fixtures byte-identical); the
+    // shipped Default preset turns it on.
+    expect(COMPETENT_BOT_TUNABLES.committedBearingToleranceRad).toBe(0);
+    expect(COMPETENT_BOT_TUNABLES.committedBearingToleranceRad).toBeGreaterThanOrEqual(
+      field.min,
+    );
+    expect(COMPETENT_BOT_TUNABLES.committedBearingToleranceRad).toBeLessThanOrEqual(
+      field.max,
+    );
+    const values = defaultBotTuningValues();
+    expect(readTuningNumber(values, field)).toBe(
+      COMPETENT_BOT_TUNABLES.committedBearingToleranceRad,
+    );
+    // Says what 0 does and what bounds the carry.
+    expect(field.description).toMatch(/0 /);
+    expect(field.description).toMatch(/kill switch/i);
+    expect(field.description).toMatch(/Seam|seam|crossing/i);
+  });
+
+  it('round-trips the bearing tolerance into the competent overrides', () => {
+    const values = defaultBotTuningValues();
+    values.competent['committedBearingToleranceRad'] = 0.42;
+    const overrides = toCompetentOverrides(values);
+    expect(overrides.committedBearingToleranceRad).toBeCloseTo(0.42, 9);
+    expect(
+      resolveCompetentTunables(overrides).committedBearingToleranceRad,
+    ).toBeCloseTo(0.42, 9);
+  });
+
+  it('loads a config that predates the field at the compiled default', () => {
+    // An older saved tuning file has no `committedBearingToleranceRad` key.
+    const predating = coerceTuningValues({
+      competent: { mineralSeekRange: 250 },
+      human: { reactionTimeMs: 240 },
+    });
+    expect(predating.competent['committedBearingToleranceRad']).toBe(
+      COMPETENT_BOT_TUNABLES.committedBearingToleranceRad,
+    );
+    expect(predating.competent['mineralSeekRange']).toBe(250);
+    expect(predating.human['reactionTimeMs']).toBe(240);
+  });
+});

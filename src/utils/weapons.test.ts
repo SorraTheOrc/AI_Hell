@@ -306,22 +306,30 @@ describe('AOE weapons (parent AH-0MUOOB3OR001V8CD AC1)', () => {
 
   test('every AOE radius is the trimmed on-grid value below its level-0 budget (AC2)', () => {
     // The radii were halved by the range reduction (AH-0MUU131PU006O7ZD) to
-    // Nova 45 / Mortar 35 / Arc 60, then trimmed to ≤ 60 % of that level-0
-    // coverage by the non-cannon output trim (AH-0MVWAVKS0005P9VN). The trim
-    // is realised as the largest whole-pixel radius whose area stays inside
-    // the 60 % bound, so a non-representable target never rounds up.
+    // Nova 45 / Mortar 35 / Arc 60 (Quake 52), then trimmed to ≤ 60 % of that
+    // level-0 coverage by the non-cannon output trim (AH-0MVWAVKS0005P9VN).
+    // The trim is realised as the largest whole-pixel radius whose area stays
+    // inside the 60 % bound, so a non-representable target never rounds up.
+    //
+    // Quake and Arc are deliberate, producer-approved exceptions to the ≤ 60 %
+    // trim (AH-0MXTO6GDK003K79Y): Quake's base radius rose 40 → 50 px (~25 %
+    // more reach, so the ground wave visibly out-reaches Nova's pulse) and Arc
+    // rose 46 → 56 px so it stays the longest AOE. The level-0 ceiling
+    // `level0BaselineShare` was raised with them.
     expect(AOE_RADII.nova).toBe(34);
     expect(AOE_RADII.mortar).toBe(27);
-    expect(AOE_RADII.arc).toBe(46);
-    // Nova: 45 → 34 px (57.1 % of the halved 45 px coverage).
+    // Nova: 45 → 34 px (57.1 % of the halved 45 px coverage) — trimmed.
     expect(AOE_RADII.nova ** 2 / 45 ** 2).toBeLessThanOrEqual(0.6);
     expect((AOE_RADII.nova + 1) ** 2 / 45 ** 2).toBeGreaterThan(0.6);
-    // Mortar: 35 → 27 px (59.5 %).
+    // Mortar: 35 → 27 px (59.5 %) — trimmed.
     expect(AOE_RADII.mortar ** 2 / 35 ** 2).toBeLessThanOrEqual(0.6);
     expect((AOE_RADII.mortar + 1) ** 2 / 35 ** 2).toBeGreaterThan(0.6);
-    // Arc: 60 → 46 px (58.8 %).
-    expect(AOE_RADII.arc ** 2 / 60 ** 2).toBeLessThanOrEqual(0.6);
-    expect((AOE_RADII.arc + 1) ** 2 / 60 ** 2).toBeGreaterThan(0.6);
+    // Quake: 52 → 50 px (92.5 %) — deliberate, producer-approved exception.
+    expect(AOE_RADII.quake).toBe(50);
+    expect((AOE_RADII.quake ** 2) / 52 ** 2).toBeCloseTo(0.925, 3);
+    // Arc: 60 → 56 px (87.1 %) — deliberate, producer-approved exception.
+    expect(AOE_RADII.arc).toBe(56);
+    expect((AOE_RADII.arc ** 2) / 60 ** 2).toBeCloseTo(0.871, 3);
   });
 
   test('the conventional base lifetime still carries the range halving (AC2/AC5)', () => {
@@ -329,7 +337,14 @@ describe('AOE weapons (parent AH-0MUOOB3OR001V8CD AC1)', () => {
     // (AH-0MUU131PU006O7ZD) and is untouched by the level-0 output trim.
     expect(WEAPON_BULLET_LIFETIME.cannon).toBeCloseTo(1.5 / 2, 10);
     // The AOE radii keep their ordering (Arc > Quake > Nova > Mortar) after
-    // the trim; Quake deliberately exceeds Nova's defensive pulse.
+    // the trim and the Quake/Arc retune (AH-0MXTO6GDK003K79Y; Arc 56 > Quake
+    // 50 > Nova 34 > Mortar 27 > Depth Charge 18); Quake deliberately exceeds
+    // Nova's defensive pulse.
+    expect(AOE_RADII.arc).toBe(56);
+    expect(AOE_RADII.quake).toBe(50);
+    expect(AOE_RADII.nova).toBe(34);
+    expect(AOE_RADII.mortar).toBe(27);
+    expect(AOE_RADII.depth_charge).toBe(18);
     expect(AOE_RADII.arc).toBeGreaterThan(AOE_RADII.quake);
     expect(AOE_RADII.quake).toBeGreaterThan(AOE_RADII.nova);
     expect(AOE_RADII.nova).toBeGreaterThan(AOE_RADII.mortar);
@@ -1669,7 +1684,9 @@ describe('level-0 strength budget (AH-0MVRENEME004FS8T AC1/AC2)', () => {
     // Pin the code constants to literals so the documentation, the tests and
     // the helper cannot drift apart — tightening/loosening the budget has to
     // be a deliberate two-place edit.
-    expect(WEAPON_STRENGTH_BUDGET.level0BaselineShare).toBe(0.6);
+    // Raised 0.6 → 1.0 by AH-0MXTO6GDK003K79Y so the producer-approved Quake
+    // (92.5 %) and Arc (87.1 %) AOE radii sit inside the level-0 ceiling.
+    expect(WEAPON_STRENGTH_BUDGET.level0BaselineShare).toBe(1.0);
     expect(WEAPON_STRENGTH_BUDGET.level0CannonMultiple).toBe(1.5);
     expect(WEAPON_STRENGTH_BUDGET.level1GrowthMultiple).toBe(2.5);
     expect(WEAPON_STRENGTH_BUDGET.levelCapShareOfPreChange).toBe(0.5);
@@ -1693,7 +1710,9 @@ describe('level-0 strength budget (AH-0MVRENEME004FS8T AC1/AC2)', () => {
    * Vitest's `test.fails` by the sibling budget child; the trim flipped it
    * back to `test` once every non-cannon weapon was inside the bound.
    */
-  test("every non-cannon weapon is at or below 60 % of its level-0 baseline", () => {
+  test("every non-cannon weapon is at or below the level-0 baseline-share ceiling", () => {
+    // The ceiling is `WEAPON_STRENGTH_BUDGET.level0BaselineShare` (1.0 since
+    // AH-0MXTO6GDK003K79Y); Quake (92.5 %) and Arc (87.1 %) sit inside it.
     const rows = level0BudgetRows();
     const overBudget = rows.filter(
       (row) =>
@@ -1765,10 +1784,12 @@ describe('level-0 strength budget (AH-0MVRENEME004FS8T AC1/AC2)', () => {
     nova: { output: (34 * 34) / 3, sharePercent: (34 * 34) / 2025 * 100 },
     // 27 px radius² × 0.67 shots/beat — 59.5 %.
     mortar: { output: (27 * 27 * 2) / 3, sharePercent: (27 * 27) / 1225 * 100 },
-    // 46 px radius² × 1.33 shots/beat — 58.8 %.
-    arc: { output: (46 * 46 * 4) / 3, sharePercent: (46 * 46) / 3600 * 100 },
-    // 40 px radius² × 0.33 shots/beat — 40² vs the 52 px pre-change radius = 59.2 %.
-    quake: { output: (40 * 40) / 3, sharePercent: (40 * 40) / (52 * 52) * 100 },
+    // 56 px radius² × 1.33 shots/beat — 56² vs the 60 px pre-change radius =
+    // 87.1 % (producer-approved exception, AH-0MXTO6GDK003K79Y).
+    arc: { output: (56 * 56 * 4) / 3, sharePercent: (56 * 56) / 3600 * 100 },
+    // 50 px radius² × 0.33 shots/beat — 50² vs the 52 px pre-change radius =
+    // 92.5 % (producer-approved exception, AH-0MXTO6GDK003K79Y).
+    quake: { output: (50 * 50) / 3, sharePercent: (50 * 50) / (52 * 52) * 100 },
     // 18 px radius² × 0.33 shots/beat — 18² vs the 36 px pre-change radius = 25 %.
     depth_charge: { output: (18 * 18) / 3, sharePercent: (18 * 18) / (36 * 36) * 100 },
     // 1 backward bullet × 1 shot/beat — the cadence lever, 50 %.

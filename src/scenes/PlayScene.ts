@@ -210,10 +210,12 @@ import {
 import {
   applyHangarWarDeployment,
   applyHullSpeedToShipConfig,
+  deploymentRingIndex,
   readHangarWarDeployment,
   truncateCampaignForDeployment,
   type HangarWarDeployment,
 } from './hangarWar/hangarDeployment';
+import { availableDropIdsAtRing } from '../core/hangarWar/availability';
 import { PowerUp } from '../powerups/PowerUp';
 import { getPowerUpById, isWeaponDrop, type DropId, type PowerUpId } from '../powerups/types';
 import { drawPowerUpDrop, drawWeaponDrop } from '../powerups/icons';
@@ -682,6 +684,16 @@ export class PlayScene extends CombatScene<
   private demoDwellMs?: number;
 
   /**
+   * The attract cycle index of this demo run (AH-0MXHE4NJS0092TUM), carried
+   * through every demo scene-start payload — `MenuScene` → this scene →
+   * `GameOverScene`, and the Hangar War traversal's `PlayScene` →
+   * `HexMapScene` return — so a demo defeat restart continues the single-source
+   * alternation instead of starting a fresh index. `undefined` when the run was
+   * not started with one.
+   */
+  private demoCycleIndex?: number;
+
+  /**
    * Dev-gated campaign level this fresh run starts at (AH-0MVE01EY0008QEVX).
    * Resolved from `init({ startLevel })` only when the dev seam is enabled;
    * always `1` in a production build.
@@ -1109,6 +1121,13 @@ export class PlayScene extends CombatScene<
   private waveTimerBar: Phaser.GameObjects.Graphics | null = null;
 
   private dropSpawner: PowerUpSpawner<DropId> | null = null;
+  /**
+   * The ring-eligible drop ids for a Hangar War deployment (parent
+   * AH-0MXCGXMUC009G97Q), resolved once at create-time. `undefined` for a
+   * Skirmish/arcade run, so its draw sequence is byte-identical to today.
+   * Drawn-time state: `setRng()` rebuilds the spawner but keeps this set.
+   */
+  private ringEligibleDropIds: ReadonlySet<DropId> | undefined;
   private rng: () => number = Math.random;
 
   /**
@@ -1313,7 +1332,15 @@ export class PlayScene extends CombatScene<
   init(data?: {
     demo?: boolean;
     seed?: number;
+    /** Demo game-over dwell override in milliseconds (tests inject a short one). */
     demoDwellMs?: number;
+    /**
+     * The attract cycle index of this demo run (AH-0MXHE4NJS0092TUM). Forwarded
+     * verbatim to `GameOverScene` (the arcade demo defeat) and to
+     * `HexMapScene` (the Hangar War return), so the demo-defeat restart
+     * decision and the capture-tail dwell survive across the loop.
+     */
+    demoCycleIndex?: number;
     resume?: boolean;
     /**
      * Dev-gated campaign level to start a fresh run at (AH-0MVE01EY0008QEVX).
@@ -1411,6 +1438,7 @@ export class PlayScene extends CombatScene<
     this.promoScenario = this._resolvePromoScenarioFromUrl();
     if (this.promoScenario) this.demoMode = true;
     this.demoDwellMs = data?.demoDwellMs;
+    this.demoCycleIndex = data?.demoCycleIndex;
     // Dev-gated start level (AH-0MVE01EY0008QEVX AC3): a generated-level
     // capture starts a fresh run at a campaign level the same way checkpoint
     // resume does. The gate folds to `false` in a production build, so a
@@ -1581,6 +1609,12 @@ export class PlayScene extends CombatScene<
       rules.weaponWeights,
       this.rng,
     );
+    // Ring-gated Hex War field drops (parent AH-0MXCGXMUC009G97Q): resolve the
+    // deployment's ring-eligible draw set once. A Skirmish/arcade run has no
+    // deployment and passes no ring set, so its pool is unchanged.
+    this.ringEligibleDropIds = this.hangarWarDeployment
+      ? availableDropIdsAtRing(deploymentRingIndex(this.hangarWarDeployment))
+      : undefined;
 
     // Start the run.
     this.gameState.startGame();
@@ -4271,8 +4305,19 @@ export class PlayScene extends CombatScene<
     // wheel can pay out — a run holding only excluded kinds takes the
     // hold-full-style fallback instead of spinning a dud
     // (parent AH-0MW10ZVLH005IJRM AC4).
+    //
+    // Ring gate (parent AH-0MXCGXMUC009G97Q): in a Hangar War deployment the
+    // wheel may only pay out kinds the current ring can field, so the owned
+    // snapshot is narrowed through the run's ring-eligible set **before**
+    // `orderedOwnedKinds` (which stays authoritative for the catalogue
+    // exclusions). If that leaves nothing, the empty check below takes the
+    // hold-full-style fallback, which is ring-filtered too — so the wheel can
+    // never pay out an out-of-ring id and never soft-locks. A Skirmish passes
+    // no set and keeps today's wheel.
     const ownedKinds = orderedOwnedKinds(
-      resolvePlayerSlotState(this.player).ownedIds,
+      this._ringEligibleOwnedKinds(
+        resolvePlayerSlotState(this.player).ownedIds,
+      ),
     );
 
     if (ownedKinds.length === 0) {
@@ -4400,7 +4445,25 @@ export class PlayScene extends CombatScene<
       powerUpLevels: this.player?.getPowerUpLevels() ?? [],
       tempPowerUpIds: this.player?.getTempPowerUpIds() ?? [],
       tempWeaponIds: this.player?.getTempWeaponIds() ?? [],
+      // Ring-gated Hex War rewards (parent AH-0MXCGXMUC009G97Q): undefined in a
+      // Skirmish, so its option list is byte-identical to today.
+      ...(this.ringEligibleDropIds
+        ? { ringEligibleIds: this.ringEligibleDropIds }
+        : {}),
     });
+  }
+
+  /**
+   * Narrows a set of candidate drop ids through the run's ring-eligible set
+   * (parent AH-0MXCGXMUC009G97Q). In a Skirmish (no `ringEligibleDropIds`) it
+   * is the identity, so no reward surface can diverge from today's behaviour.
+   */
+  private _ringEligibleOwnedKinds(
+    ids: Iterable<DropId>,
+  ): DropId[] {
+    const all = [...ids];
+    if (!this.ringEligibleDropIds) return all;
+    return all.filter((id) => this.ringEligibleDropIds!.has(id));
   }
 
   /**
@@ -5852,14 +5915,19 @@ export class PlayScene extends CombatScene<
     // player on 2 lives doubles — and on 1 life quadruples — Extra Life's
     // share of the pool. Total per-kill drop chance is unchanged.
     this.spawnPowerUpDrop(
-      this._drawNextDrop(this.dropSpawner, this._resolveDropSlotState(), {
-        baseWeight: this.rules.powerUpWeights.extra_life,
-        multiplier: extraLifeAdaptiveMultiplier(
-          this.gameState.lives,
-          this.rules,
-          this.runStartingLives,
-        ),
-      }),
+      this._drawNextDrop(
+        this.dropSpawner,
+        this._resolveDropSlotState(),
+        {
+          baseWeight: this.rules.powerUpWeights.extra_life,
+          multiplier: extraLifeAdaptiveMultiplier(
+            this.gameState.lives,
+            this.rules,
+            this.runStartingLives,
+          ),
+        },
+        this.ringEligibleDropIds,
+      ),
       x,
       y,
     );
@@ -6307,6 +6375,7 @@ export class PlayScene extends CombatScene<
         winBonusMinerals: won ? this.winBonusBanked : 0,
         demo: wasDemo,
         demoDwellMs: this.demoDwellMs,
+        demoCycleIndex: this.demoCycleIndex,
       });
       return;
     }
@@ -6324,6 +6393,7 @@ export class PlayScene extends CombatScene<
         score: this.gameState.score,
         demo: true,
         demoDwellMs: this.demoDwellMs,
+        demoCycleIndex: this.demoCycleIndex,
       });
       return;
     }
@@ -6888,16 +6958,32 @@ export class PlayScene extends CombatScene<
       // producer Q4a/Q6a: at full slots only offer items currently in the slots).
       tempPowerUpIds: this.player?.getTempPowerUpIds() ?? [],
       tempWeaponIds: this.player?.getTempWeaponIds() ?? [],
+      // Ring-gated Hex War rewards (parent AH-0MXCGXMUC009G97Q): undefined in a
+      // Skirmish, so its candidate list is byte-identical to today.
+      ...(this.ringEligibleDropIds
+        ? { ringEligibleIds: this.ringEligibleDropIds }
+        : {}),
     });
     // A capture configuration forces the resolution (AH-0MVTNTHE0008UT2C):
     // offering it first makes the demo auto-select deterministic, so a
-    // scripted beat's pay-off is the same every run.
+    // scripted beat's pay-off is the same every run. In a Hangar War
+    // deployment the forced reward is injected only when the current ring can
+    // field it (parent AH-0MXCGXMUC009G97Q) — an out-of-ring forced reward is
+    // dropped and the choice keeps its three ring-eligible options.
     const forcedReward = this.getForcedMineralReward();
     if (forcedReward !== null) {
-      this.mineralChoiceOptions = [
-        toChoiceOption(forcedReward as DropId),
-        ...this.mineralChoiceOptions.filter((option) => option.id !== forcedReward),
-      ];
+      const forcedOption = toChoiceOption(forcedReward as DropId);
+      const forcedIsRingEligible =
+        !this.ringEligibleDropIds ||
+        this.ringEligibleDropIds.has(forcedOption.id);
+      if (forcedIsRingEligible) {
+        this.mineralChoiceOptions = [
+          forcedOption,
+          ...this.mineralChoiceOptions.filter(
+            (option) => option.id !== forcedOption.id,
+          ),
+        ];
+      }
     }
     this.mineralChoiceOpen = true;
     this.runTelemetry.holdFull(this.mineralChoiceOptions.map((o) => o.id));

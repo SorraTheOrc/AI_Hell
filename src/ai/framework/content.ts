@@ -60,6 +60,14 @@ export interface EnemyContentProfile extends Identified {
    * the `engage-asteroid` band handles them.
    */
   readonly asteroidLike: boolean;
+  /**
+   * Whether the archetype crosses the arena seams (`true`, the documented
+   * default) or is bounded to the playfield (`false`, e.g. the Space Invaders
+   * `march`). A bounded hazard is judged on the raw route it can actually take
+   * instead of the torus, so a seam-crossing shortcut never makes it look
+   * nearer than it is (AH-0MXROBKRU0035UDM). Omitted means `true`.
+   */
+  readonly wrapAware?: boolean;
 }
 
 /** Bot-relevant description of one power-up/weapon drop (AC2). */
@@ -84,6 +92,7 @@ export const DEFAULT_ENEMY_PROFILE: EnemyContentProfile = Object.freeze({
   threat: 1,
   aim: 'direct',
   asteroidLike: false,
+  wrapAware: true,
 });
 
 /**
@@ -122,13 +131,24 @@ export class BotContent {
   private readonly defaultDrop: DropContentProfile;
 
   constructor(spec: BotContentSpec = {}) {
+    // `wrapAware` is a single-sourced profile flag with a documented default of
+    // `true`: normalise omitted values on registration so a resolved profile
+    // always carries the effective flag (AH-0MXROBKRU0035UDM).
     this.enemies = new Registry<EnemyContentProfile>().registerAll(
-      spec.enemies ?? [],
+      Array.from(spec.enemies ?? [], (profile) =>
+        profile.wrapAware === undefined
+          ? { ...profile, wrapAware: true }
+          : profile,
+      ),
     );
     this.drops = new Registry<DropContentProfile>().registerAll(
       spec.drops ?? [],
     );
-    this.defaultEnemy = spec.defaultEnemy ?? DEFAULT_ENEMY_PROFILE;
+    const defaultEnemy = spec.defaultEnemy ?? DEFAULT_ENEMY_PROFILE;
+    this.defaultEnemy =
+      defaultEnemy.wrapAware === undefined
+        ? { ...defaultEnemy, wrapAware: true }
+        : defaultEnemy;
     this.defaultDrop = spec.defaultDrop ?? DEFAULT_DROP_PROFILE;
   }
 
@@ -151,6 +171,15 @@ export class BotContent {
   /** Whether `archetype` is an asteroid-like hazard (AC1). */
   isAsteroidLike(archetype: string): boolean {
     return this.resolveEnemy(archetype).asteroidLike;
+  }
+
+  /**
+   * Whether `archetype` is seam-aware (crosses the arena seams). Defaults to
+   * `true`; only an explicit `wrapAware: false` profile is bounded
+   * (AH-0MXROBKRU0035UDM).
+   */
+  isWrapAware(archetype: string): boolean {
+    return this.resolveEnemy(archetype).wrapAware !== false;
   }
 
   /** Whether an archetype has an explicit (non-default) entry. */

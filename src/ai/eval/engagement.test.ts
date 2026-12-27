@@ -195,7 +195,7 @@ describe('engagement baseline (AH-0MX8U1TT60084LW7)', () => {
   it('holds the pinned baseline in the framework document', () => {
     // The documentation quotes the fixture's pooled numbers verbatim; the docs
     // guard itself lives with the framework docs tests.
-    expect(pinnedEngagementBaseline.pooled.engagedShare).toBe(0.5757);
+    expect(pinnedEngagementBaseline.pooled.engagedShare).toBe(0.5784);
     expect(pinnedEngagementBaseline.pooled.aimedShare).toBe(1);
   });
 

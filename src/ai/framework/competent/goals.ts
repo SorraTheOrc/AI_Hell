@@ -119,6 +119,7 @@ import { BOSS_ENEMY_ID, SECURE_LIFE_DROP_ID } from './content';
 import type { CompetentBotTunables } from './tunables';
 import {
   botWrapWorld,
+  routeDistance,
   wrappedAxisDelta,
   wrappedDistance,
   type WrapWorld,
@@ -184,6 +185,13 @@ export interface ContentTarget extends BotWorldPoint {
    * than any skimmable drop.
    */
   readonly bossMatchup?: BossMatchup;
+  /**
+   * Whether the target's route may cross an arena seam. Omitted means the
+   * documented default `true`; only an explicit `false` (a bounded archetype
+   * such as `march`) ranks the target on its raw route
+   * (AH-0MXROBKRU0035UDM).
+   */
+  readonly wrapAware?: boolean;
 }
 
 /** Clamps a number into `[0, 1]`. */
@@ -218,7 +226,7 @@ export function nearestTarget<T extends BotWorldPoint>(
   let best: NearestTarget<T> | null = null;
   for (const point of points) {
     const distance = world
-      ? wrappedDistance(player, point, world)
+      ? routeDistance(player, point, world)
       : Math.hypot(point.x - player.x, point.y - player.y);
     if (best === null || distance < best.distance) {
       best = { point, distance };
@@ -244,7 +252,7 @@ export function bestWeightedTarget<T extends ContentTarget>(
   let bestScore = Number.NEGATIVE_INFINITY;
   for (const target of targets) {
     const distance = world
-      ? wrappedDistance(player, target, world)
+      ? routeDistance(player, target, world)
       : Math.hypot(target.x - player.x, target.y - player.y);
     const score = weight(target) / (1 + distance);
     if (score > bestScore) {
@@ -279,9 +287,9 @@ export function engagedEnemyTarget(
 ): ContentTarget | null {
   const player = view.world.player;
   if (!player) return null;
-  const targets = enemyTargets(view.world);
-  if (targets.length === 0) return null;
   const registry = content ?? createBotContent();
+  const targets = enemyTargets(view.world, registry);
+  if (targets.length === 0) return null;
   const threatWeight = (target: ContentTarget): number =>
     registry.resolveEnemy(target.contentId).threat;
   const best = bestWeightedTarget(targets, player, threatWeight, botWrapWorld(t));
@@ -377,12 +385,18 @@ export function survivalUrgency(
 }
 
 /** The live enemies plus the live boss, as content targets. */
-export function enemyTargets(world: BotWorld): ContentTarget[] {
+export function enemyTargets(
+  world: BotWorld,
+  content?: BotContent,
+): ContentTarget[] {
   const targets: ContentTarget[] = world.liveEnemies.map((enemy) => ({
     x: enemy.x,
     y: enemy.y,
     contentId: enemy.archetype,
     ...(enemy.id !== undefined ? { id: enemy.id } : {}),
+    ...(content && !content.isWrapAware(enemy.archetype)
+      ? { wrapAware: false }
+      : {}),
     // Carry velocity only when the snapshot source exposes it, so targets from
     // sources without a physics body stay shape-compatible and lead falls back
     // to the current position (AC2).
@@ -434,12 +448,18 @@ export function bossTargets(
 }
 
 /** The live asteroids as content targets. */
-export function asteroidTargets(world: BotWorld): ContentTarget[] {
+export function asteroidTargets(
+  world: BotWorld,
+  content?: BotContent,
+): ContentTarget[] {
   return world.liveAsteroids.map((enemy) => ({
     x: enemy.x,
     y: enemy.y,
     contentId: enemy.archetype,
     ...(enemy.id !== undefined ? { id: enemy.id } : {}),
+    ...(content && !content.isWrapAware(enemy.archetype)
+      ? { wrapAware: false }
+      : {}),
   }));
 }
 
@@ -809,7 +829,7 @@ function weightedUtility(
   if (!player) return 0;
   let best = 0;
   for (const target of targets) {
-    const distance = wrappedDistance(player, target, world);
+    const distance = routeDistance(player, target, world);
     const score = base + span * proximity(distance, range) * weight(target);
     if (score > best) best = score;
   }
@@ -1218,7 +1238,7 @@ export function createCompetentGoals(
       t,
       t.enemyBase,
       t.enemySeekRange,
-      enemyTargets,
+      (world) => enemyTargets(world, content),
       enemyThreat,
       {
         // A live enemy is the undivertable primary while this is on
@@ -1244,7 +1264,7 @@ export function createCompetentGoals(
       t,
       t.asteroidBase,
       t.asteroidSeekRange,
-      asteroidTargets,
+      (world) => asteroidTargets(world, content),
       enemyThreat,
       {
         layer: 'secondary',

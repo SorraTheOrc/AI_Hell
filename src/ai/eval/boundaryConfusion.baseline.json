@@ -1,0 +1,44 @@
+{
+  "kind": "boundary-confusion",
+  "seeds": [
+    7,
+    42,
+    5
+  ],
+  "ticks": 1800,
+  "dt": 0.016666666666666666,
+  "postSeamCrossingWindowSeconds": 1,
+  "runs": [
+    {
+      "seed": 7,
+      "ticks": 1800,
+      "seamCrossings": 1,
+      "bearingFlips": 1,
+      "uTurns": 0,
+      "hesitationTicks": 0
+    },
+    {
+      "seed": 42,
+      "ticks": 1800,
+      "seamCrossings": 6,
+      "bearingFlips": 4,
+      "uTurns": 1,
+      "hesitationTicks": 0
+    },
+    {
+      "seed": 5,
+      "ticks": 1703,
+      "seamCrossings": 4,
+      "bearingFlips": 2,
+      "uTurns": 0,
+      "hesitationTicks": 14
+    }
+  ],
+  "pooled": {
+    "ticks": 5303,
+    "seamCrossings": 11,
+    "bearingFlips": 7,
+    "uTurns": 1,
+    "hesitationTicks": 14
+  }
+}

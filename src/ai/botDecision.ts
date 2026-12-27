@@ -371,8 +371,9 @@ interface DirectionSafety {
  *   `firePredictionHorizon` (fire-pattern avoidance).
  *
  * The four arena edges are **not** walls (AH-0MVT2VYN40076JKX): the ship
- * crosses an edge and reappears on the opposite side, so distance to an edge
- * is only a soft clearance contribution, never a reason to reject a bearing.
+ * crosses an edge and reappears on the opposite side, so an edge makes no
+ * clearance contribution and never rejects or discounts a bearing
+ * (AH-0MXROBAX0002NNT0).
  *
  * Generalising the check to an arbitrary unit vector is what lets the bot
  * validate a precise aiming direction (not just the four cardinals).
@@ -388,16 +389,11 @@ function evaluateVector(
   const pvx = dirX * t.playerSpeed;
   const pvy = dirY * t.playerSpeed;
 
-  // Clearance term: distance travelled along the direction to the first edge.
-  // Edges are not walls on the wrap-around arena (AH-0MVT2VYN40076JKX), so
-  // this only contributes to clearance selection — it never makes a bearing
-  // unsafe.
-  let wall = Infinity;
-  if (dirX < -EPS) wall = Math.min(wall, px / -dirX);
-  if (dirX > EPS) wall = Math.min(wall, (t.playfieldWidth - px) / dirX);
-  if (dirY < -EPS) wall = Math.min(wall, py / -dirY);
-  if (dirY > EPS) wall = Math.min(wall, (t.playfieldHeight - py) / dirY);
-  let clearance = wall;
+  // No distance-to-edge clearance term: edges are not walls on the
+  // wrap-around arena (AH-0MVT2VYN40076JKX), so reaching one neither rejects
+  // nor discounts a bearing (AH-0MXROBAX0002NNT0). Clearance is scored only
+  // against genuine hazards and incoming fire.
+  let clearance = Infinity;
   let safe = true;
   // The torus the prediction runs on (the arena is a four-edge wrap).
   const torus = { width: t.playfieldWidth, height: t.playfieldHeight };

@@ -40,6 +40,7 @@ import type { BotContent } from './content';
 import { resolveEnemyMovementClass } from './enemyMovementClass';
 import { BOSS_HAZARD_KEY, enemyHazardKey } from './hazardVelocity';
 import { wrappedAxisDelta, wrappedDistance } from '../../utils/wrapGeometry';
+import { routeAxisDelta } from './wrapGeometry';
 
 /** A plain 2-D point used by the derived world view. */
 export interface BotWorldPoint {
@@ -79,6 +80,13 @@ export interface BotHazardPoint extends BotWorldPoint {
   readonly curvature: number;
   /** The hazard's movement class (AH-0MWM0C6OW006G5SE). */
   readonly movementClass: EnemyMovementClass;
+  /**
+   * Whether the hazard crosses the arena seams. Omitted means the documented
+   * default `true`; only an explicit `false` (a bounded archetype such as
+   * `march`) marks the hazard as measured on the raw route
+   * (AH-0MXROBKRU0035UDM).
+   */
+  readonly wrapAware?: boolean;
 }
 
 /**
@@ -341,6 +349,7 @@ export function buildBotWorld(
     key: string | null,
     movementClass: EnemyMovementClass,
     id?: number,
+    wrapAware = true,
   ): BotHazardPoint => {
     const motion = key === null ? undefined : hazardVelocities?.get(key);
     return {
@@ -349,6 +358,7 @@ export function buildBotWorld(
       movementClass,
       curvature: motion?.curvature ?? 0,
       ...(id !== undefined ? { id } : {}),
+      ...(wrapAware ? {} : { wrapAware: false }),
       ...(motion && (motion.x !== 0 || motion.y !== 0)
         ? { vx: motion.x, vy: motion.y }
         : {}),
@@ -368,6 +378,7 @@ export function buildBotWorld(
         enemy.id !== undefined ? enemyHazardKey(enemy.id) : null,
         enemy.movementClass ?? resolveEnemyMovementClass(enemy.archetype),
         enemy.id,
+        content ? content.isWrapAware(enemy.archetype) : true,
       ),
     );
   }
@@ -399,6 +410,9 @@ export function buildBotWorld(
             (enemy) => enemy.alive && !isAsteroidLike(enemy.archetype),
           ),
           { width: tunables.playfieldWidth, height: tunables.playfieldHeight },
+          content
+            ? (enemy) => content.isWrapAware(enemy.archetype)
+            : undefined,
         )
       : Number.POSITIVE_INFINITY,
     wavePressure: computeWavePressure(snapshot),
@@ -592,17 +606,19 @@ function classifyShot(
  * Measured on the torus, so an enemy just across a seam counts as near
  * (AH-0MVT2W10L003VV1U).
  */
-function nearestDistance(
+function nearestDistance<T extends BotWorldPoint>(
   from: BotWorldPoint,
-  points: readonly BotWorldPoint[],
+  points: readonly T[],
   world?: { readonly width: number; readonly height: number },
+  wrapAware?: (point: T) => boolean,
 ): number {
   let nearest = Number.POSITIVE_INFINITY;
   for (const point of points) {
+    const aware = wrapAware ? wrapAware(point) : true;
     const d = world
       ? Math.hypot(
-          wrappedAxisDelta(from.x, point.x, world.width),
-          wrappedAxisDelta(from.y, point.y, world.height),
+          routeAxisDelta(from.x, point.x, aware, world.width),
+          routeAxisDelta(from.y, point.y, aware, world.height),
         )
       : Math.hypot(point.x - from.x, point.y - from.y);
     if (d < nearest) nearest = d;

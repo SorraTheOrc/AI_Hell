@@ -20,9 +20,13 @@
  *   A weapon the fleet owns shows the level the purchase would **reach**
  *   (`LV <current + 1>/<max>`) and the priced next-level action
  *   (`UPGRADE · 100 min`), visibly disabled with its price and shortfall when
- *   the fleet cannot pay and `MAX` at the shared `MAX_PERMANENT_LEVEL` ceiling
- *   (`LV <max>/<max> — MAX`, never a level above the cap —
- *   AH-0MX2GVWG600317PY). The deployment selector's `LOADOUT` weapon rows, the
+ *   the fleet cannot pay and `MAX` at the purchase ceiling
+ *   `MAX_PERMANENT_LEVEL` (`LV <max>/<max> — MAX` — AH-0MX2GVWG600317PY). A
+ *   **grant-raised** level above the purchase ladder (a hex-grant repeat, up
+ *   to the campaign `MAX_LEVEL` storage bound, AH-0MXWT7FDM000Q2DH) has no
+ *   purchasable denominator: the capped row shows the held level alone
+ *   (`LV <held> — MAX`), never a mismatched `LV <held>/<max>`. The
+ *   deployment selector's `LOADOUT` weapon rows, the
  *   surface where a weapon is toggled in and out of the next deployment, carry
  *   the weapon's **current** permanent level (`LOADOUT Spread LV 1 —
  *   EQUIPPED`); the right-hand `BUILD` list's plan-owned weapon rows carry the
@@ -1209,8 +1213,16 @@ function buildUpgradeAffordance(
   const upgradeRow = buildUpgradeRow(verdict, {
     // The row advertises the level the purchase **reaches**, not the level held
     // (AH-0MX2GVWG600317PY AC2); `nextLevel` is already null at the ceiling.
-    head: (facts) =>
-      `${entry.name} — LV ${facts.nextLevel ?? facts.currentLevel ?? level}/${MAX_PERMANENT_LEVEL}`,
+    head: (facts) => {
+      const held = facts.nextLevel ?? facts.currentLevel ?? level;
+      // A grant-raised level above the purchase ladder (AH-0MXWT7FDM000Q2DH)
+      // has no purchasable denominator: the capped row shows the held level
+      // alone (the `MAX` action is appended by the shared row builder), never
+      // a mismatched `LV 7/5`.
+      return facts.nextLevel === null && held > MAX_PERMANENT_LEVEL
+        ? `${entry.name} — LV ${held}`
+        : `${entry.name} — LV ${held}/${MAX_PERMANENT_LEVEL}`;
+    },
     separator: ' — ',
     action: (facts) => {
       if (facts.kind === 'capped') return 'MAX';

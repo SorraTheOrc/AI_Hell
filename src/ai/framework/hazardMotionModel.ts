@@ -138,9 +138,9 @@ import type {
 import type { BotHazardPoint } from './worldModel';
 import {
   wrappedAxisDelta,
-  wrappedDistance,
   type WrapWorld,
 } from '../../utils/wrapGeometry';
+import { routeAxisDelta } from './wrapGeometry';
 
 /** Epsilon for float comparisons. */
 const EPS = 1e-6;
@@ -424,8 +424,10 @@ function fixedVelocityPrediction(
   horizon: number,
   world: WrapWorld,
 ): HazardSeparationPrediction {
-  const rx = wrappedAxisDelta(player.x, hazard.x, world.width);
-  const ry = wrappedAxisDelta(player.y, hazard.y, world.height);
+  // A bounded hazard (`wrapAware: false`) is measured on the raw route it can
+  // actually take, not the torus (AH-0MXROBKRU0035UDM).
+  const rx = routeAxisDelta(player.x, hazard.x, hazard.wrapAware, world.width);
+  const ry = routeAxisDelta(player.y, hazard.y, hazard.wrapAware, world.height);
   const approach = closestApproachFromDelta(
     rx,
     ry,
@@ -463,10 +465,11 @@ function separationBetween(
   tx: number,
   ty: number,
   world: WrapWorld,
+  wrapAware = true,
 ): number {
   return Math.hypot(
-    wrappedAxisDelta(x, tx, world.width),
-    wrappedAxisDelta(y, ty, world.height),
+    routeAxisDelta(x, tx, wrapAware, world.width),
+    routeAxisDelta(y, ty, wrapAware, world.height),
   );
 }
 
@@ -679,7 +682,11 @@ export function predictMinimumSeparation(
   const playerSpeed = Math.hypot(player.vx, player.vy);
   // The steering fan already computed this per tick (AH-0MWGUN4P2003003P).
   const currentSeparation =
-    options?.distance ?? wrappedDistance(player, hazard, world);
+    options?.distance ??
+    Math.hypot(
+      routeAxisDelta(player.x, hazard.x, hazard.wrapAware, world.width),
+      routeAxisDelta(player.y, hazard.y, hazard.wrapAware, world.height),
+    );
 
   // Stationary hazards reproduce today's positional behaviour exactly, whatever
   // the model toggle says (the pre-change code short-circuits the same way).
@@ -754,7 +761,14 @@ export function predictMinimumSeparation(
       dt,
       world,
     );
-    const separation = separationBetween(state.x, state.y, px, py, world);
+    const separation = separationBetween(
+      state.x,
+      state.y,
+      px,
+      py,
+      world,
+      hazard.wrapAware !== false,
+    );
     if (separation < best) {
       best = separation;
       bestTime = time;

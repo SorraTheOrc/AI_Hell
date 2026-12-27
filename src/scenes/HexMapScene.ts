@@ -40,7 +40,8 @@
  *
  * A finished deployment lands here (AH-0MWEXIOZZ009UX14), not on a separate
  * report screen: the launch data carries the between-sortie tick record (the
- * map's attack arrows and left-hand attack panel), the run result line
+ * map's attack arrows, the `LAST SORTIE` resolved-attack result lines and the
+ * left-hand attack panel), the run result line
  * (`RUN: VICTORY · score 1200`) and any resolved mini-boss reward. The reward is
  * presented over the **paused** map through the shipped
  * `MiniBossWheelScene`/`MineralChoiceScene` overlay — the same overlay the
@@ -198,6 +199,13 @@ export interface HexMapSceneData {
   demo?: boolean;
   /** Demo dwell override in milliseconds (tests use a short one). */
   demoDwellMs?: number;
+  /**
+   * The attract cycle index of this demo traversal (AH-0MXHE4NJS0092TUM).
+   * Carried through the Hangar War hop chain (map → config → deployment →
+   * map) and forwarded from `PlayScene` on the sortie return, so a demo
+   * defeat restart downstream continues the same alternation index.
+   */
+  demoCycleIndex?: number;
 }
 
 /**
@@ -264,6 +272,9 @@ export class HexMapScene extends Phaser.Scene {
   /** Demo dwell override (production uses the shared traversal dwell). */
   private demoDwellMs?: number;
 
+  /** The attract cycle index of this demo traversal (AH-0MXHE4NJS0092TUM). */
+  private demoCycleIndex?: number;
+
   /** The demo auto-advance timer, cleared on shutdown. */
   private demoTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -284,6 +295,7 @@ export class HexMapScene extends Phaser.Scene {
     this.resultsPresented = false;
     this.demo = data?.demo === true;
     this.demoDwellMs = data?.demoDwellMs;
+    this.demoCycleIndex = data?.demoCycleIndex;
     const injected = data?.payload;
     const loaded = injected ?? this.loadPayload();
     // A fresh war (or a save written before the ring model landed) has an empty
@@ -421,6 +433,7 @@ export class HexMapScene extends Phaser.Scene {
       storage: this.storage,
       demo: this.demo,
       demoDwellMs: this.demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
       targetHexId: hexId,
     });
   }
@@ -454,6 +467,7 @@ export class HexMapScene extends Phaser.Scene {
       storage: this.storage,
       demo: this.demo,
       demoDwellMs: this.demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
     });
   }
 
@@ -835,6 +849,22 @@ export class HexMapScene extends Phaser.Scene {
         winBonusMinerals: this.displayWinBonus(),
       }).defusalLine
     );
+  }
+
+  /**
+   * One LAST SORTIE result line per resolved attack this landing carries
+   * (`<hex> HELD|FELL ← <origin> force N margin ±M`), in the record's order;
+   * empty without a record or for a quiet tick. Read from the tick record's
+   * resolved attacks through the map model (AH-0MXNVH216005CG5W), so the panel
+   * and the report cannot drift.
+   */
+  getAttackResultLines(): readonly string[] {
+    return buildHexMapModel(this.payload, {
+      definitions: this.definitions,
+      record: this.record,
+      assault: this.assault,
+      winBonusMinerals: this.displayWinBonus(),
+    }).attackResultLines;
   }
 
   /** Every rendered row, in reading order. */

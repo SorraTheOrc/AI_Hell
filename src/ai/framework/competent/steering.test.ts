@@ -17,7 +17,8 @@ import { describe, expect, it } from 'vitest';
 
 import { buildBotWorld, type BotHazardPoint, type BotWorldPoint } from '../worldModel';
 import { enemyHazardKey, BOSS_HAZARD_KEY } from '../hazardVelocity';
-import { createBotMemory } from '../memory';
+import { createBotMemory, resetBotMemory } from '../memory';
+import { createCommittedBearingState } from '../commitment';
 import type { BotBehaviourContext } from '../registry';
 import {
   HAZARD_MOTION_MAX_SAMPLES,
@@ -58,6 +59,7 @@ import type { EnemyMovementClass } from '../../../core/configTypes';
 import { resolveCompetentTunables } from './tunables';
 import { createCompetentBehaviours } from './behaviours';
 import { COMPETENT_GOAL_IDS, createCompetentGoals } from './goals';
+import { COMPETENT_BOT_CONTENT } from './content';
 
 const T = COMPETENT_BOT_TUNABLES;
 const PLAYER = { x: 480, y: 270, vx: 0, vy: 0 };
@@ -105,6 +107,57 @@ describe('evaluateDirection', () => {
       expect(evaluateDirection(dx, dy, world, T).safe, name).toBe(true);
     }
   });
+
+  // AH-0MXROBAX0002NNT0: one case per arena edge. With everything else
+  // equal (an empty world), a bearing that crosses the nearby seam must not
+  // be out-scored by a bearing that hugs the seam: the edge is no longer a
+  // clearance sink, so both keep the full clearance cap.
+  const edgeCases = [
+    {
+      name: 'left',
+      player: { x: 20, y: 270 },
+      crossing: { x: -1, y: 0 },
+      hugging: { x: 0, y: 1 },
+    },
+    {
+      name: 'right',
+      player: { x: T.playfieldWidth - 20, y: 270 },
+      crossing: { x: 1, y: 0 },
+      hugging: { x: 0, y: 1 },
+    },
+    {
+      name: 'top',
+      player: { x: 480, y: 20 },
+      crossing: { x: 0, y: -1 },
+      hugging: { x: 1, y: 0 },
+    },
+    {
+      name: 'bottom',
+      player: { x: 480, y: T.playfieldHeight - 20 },
+      crossing: { x: 0, y: 1 },
+      hugging: { x: 1, y: 0 },
+    },
+  ];
+  for (const edge of edgeCases) {
+    it(`does not discount a seam-crossing bearing on the ${edge.name} edge (AH-0MXROBAX0002NNT0)`, () => {
+      const world = buildBotWorld(
+        makeSnapshot({ player: { ...edge.player, vx: 0, vy: 0 } }),
+      );
+      const crossing = evaluateDirection(
+        edge.crossing.x,
+        edge.crossing.y,
+        world,
+        T,
+      );
+      const hugging = evaluateDirection(edge.hugging.x, edge.hugging.y, world, T);
+      expect(crossing.safe).toBe(true);
+      expect(hugging.safe).toBe(true);
+      // Neither bearing is discounted merely for reaching an edge.
+      expect(crossing.clearance).toBe(T.clearanceCap);
+      expect(hugging.clearance).toBe(T.clearanceCap);
+      expect(crossing.clearance).toBeGreaterThanOrEqual(hugging.clearance);
+    });
+  }
 });
 
 describe('chooseSteeringDirection', () => {
@@ -114,6 +167,29 @@ describe('chooseSteeringDirection', () => {
     const chosen = chooseSteeringDirection({ x: 1, y: 0 }, world, T);
     expect(chosen.x).toBeCloseTo(1, 6);
     expect(chosen.y).toBeCloseTo(0, 6);
+  });
+
+  it('lets a genuine hazard, not the nearby edge, decide a seam-side detour (AH-0MXROBAX0002NNT0)', () => {
+    // Player 20 px inside the left seam with a hazard 30 px across it,
+    // directly on the objective bearing. The hazard — not the seam — rejects
+    // the direct bearing and clamps clearance to 30 px; a safe detour exists.
+    const world = buildBotWorld(
+      makeSnapshot({
+        player: { x: 20, y: 270, vx: 0, vy: 0 },
+        enemies: [enemy(T.playfieldWidth - 10, 270, 'scout')],
+      }),
+    );
+    const direct = evaluateDirection(-1, 0, world, T);
+    expect(direct.safe).toBe(false);
+    expect(direct.clearance).toBe(30);
+
+    const chosen = chooseSteeringDirection({ x: -1, y: 0 }, world, T);
+    const chosenSafety = evaluateDirection(chosen.x, chosen.y, world, T);
+    expect(chosenSafety.safe).toBe(true);
+    // The hazard clearance still clamps below the clearance cap and rank the
+    // escape, while the choice detours off the blocked direct bearing.
+    expect(chosenSafety.clearance).toBe(30);
+    expect(chosen.x).toBeGreaterThanOrEqual(-1e-6);
   });
 
   it('paths around a hazard on the direct line while still progressing', () => {
@@ -1598,5 +1674,315 @@ describe('one shared predictive test in every hazard consumer (AH-0MWM0CB2Q003Y6
       // …and is identical to the inline path (AH-0MWGUN4P2003003P precedent).
       expect(cached).toEqual(evaluateDirection(dirX, dirY, world, on));
     }
+  });
+});
+
+
+// ── Committed-course bearing carries across seams (AH-0MXROBEEW009EF79) ──
+//
+// The steering fan re-picks a bearing every tick; across a screen-edge seam
+// that re-pick must not flip the committed course. These tests drive the tick
+// either side of each of the four seams and prove the pre-crossing bearing is
+// carried across while the wrapped objective geometry stays within the
+// configured hysteresis, and re-chosen outside it.
+
+/** Rotates a unit 2-D vector by `radians`. */
+function rotate(v: BotWorldPoint, radians: number): BotWorldPoint {
+  const c = Math.cos(radians);
+  const s = Math.sin(radians);
+  return { x: v.x * c - v.y * s, y: v.x * s + v.y * c };
+}
+
+/** Unit dot product of two 2-D vectors. */
+function dot(a: BotWorldPoint, b: BotWorldPoint): number {
+  return a.x * b.x + a.y * b.y;
+}
+
+const SEAM_EDGES = [
+  {
+    edge: 'right',
+    pre: { x: T.playfieldWidth - 3, y: 270 },
+    post: { x: 2, y: 270 },
+    objective: { x: 1, y: 0 },
+  },
+  {
+    edge: 'left',
+    pre: { x: 3, y: 270 },
+    post: { x: T.playfieldWidth - 2, y: 270 },
+    objective: { x: -1, y: 0 },
+  },
+  {
+    edge: 'top',
+    pre: { x: 480, y: 3 },
+    post: { x: 480, y: T.playfieldHeight - 2 },
+    objective: { x: 0, y: -1 },
+  },
+  {
+    edge: 'bottom',
+    pre: { x: 480, y: T.playfieldHeight - 3 },
+    post: { x: 480, y: 2 },
+    objective: { x: 0, y: 1 },
+  },
+] as const;
+
+describe('committed-course bearing carry across seams (AH-0MXROBEEW009EF79)', () => {
+  const DT = 1 / 60;
+  // The shipped Default preset turns the compiled-off hysteresis on (0.35 rad).
+  const CARRY_T = resolveCompetentTunables({ committedBearingToleranceRad: 0.35 });
+
+  function worldAt(player: { x: number; y: number }, enemies: ReturnType<typeof enemy>[] = []) {
+    return buildBotWorld(
+      makeSnapshot({ player: { ...player, vx: 0, vy: 0 }, enemies }),
+    );
+  }
+
+  for (const seam of SEAM_EDGES) {
+    it(`carries the committed intent across the ${seam.edge} seam instead of flipping it`, () => {
+      const state = createCommittedBearingState();
+      // Tick before the crossing: direct objective, nothing in the way.
+      const preWorld = worldAt(seam.pre);
+      const preChosen = chooseSteeringDirection(
+        seam.objective,
+        preWorld,
+        CARRY_T,
+        undefined,
+        undefined,
+        state,
+        DT,
+      );
+      expect(dot(preChosen, seam.objective)).toBeCloseTo(1, 9);
+
+      // Tick after the crossing (raw position wrapped): the wrapped objective
+      // geometry drifted slightly, but within the configured hysteresis.
+      const postWorld = worldAt(seam.post);
+      const drifted = rotate(seam.objective, 0.1);
+      // Without the carry (stateless fan) the answer flips to the drifted
+      // bearing — the reproducible red-before behaviour.
+      const fresh = chooseSteeringDirection(drifted, postWorld, CARRY_T);
+      expect(dot(fresh, preChosen)).toBeLessThan(0.999);
+
+      const carried = chooseSteeringDirection(
+        drifted,
+        postWorld,
+        CARRY_T,
+        undefined,
+        undefined,
+        state,
+        DT,
+      );
+      // The committed intent is carried across: same bearing, no flip.
+      expect(dot(carried, preChosen)).toBeCloseTo(1, 9);
+      expect(dot(carried, seam.objective)).toBeCloseTo(1, 9);
+      expect(state.holding).toBe(true);
+    });
+
+    it(`re-chooses on the ${seam.edge} seam when the post-crossing geometry differs beyond the hysteresis`, () => {
+      const state = createCommittedBearingState();
+      chooseSteeringDirection(
+        seam.objective,
+        worldAt(seam.pre),
+        CARRY_T,
+        undefined,
+        undefined,
+        state,
+        DT,
+      );
+      const drifted = rotate(
+        seam.objective,
+        CARRY_T.committedBearingToleranceRad + 0.25,
+      );
+      const postWorld = worldAt(seam.post);
+      const fresh = chooseSteeringDirection(drifted, postWorld, CARRY_T);
+      const carried = chooseSteeringDirection(
+        drifted,
+        postWorld,
+        CARRY_T,
+        undefined,
+        undefined,
+        state,
+        DT,
+      );
+      // Outside the tolerance the genuine geometry change wins immediately.
+      expect(carried.x).toBeCloseTo(fresh.x, 9);
+      expect(carried.y).toBeCloseTo(fresh.y, 9);
+      expect(state.holding).toBe(false);
+    });
+  }
+
+  it('expires the carry after the post-seam window', () => {
+    const t = resolveCompetentTunables({
+      postSeamCrossingWindowSeconds: 0.5,
+      committedBearingToleranceRad: 0.35,
+    });
+    const state = createCommittedBearingState();
+    const seam = SEAM_EDGES[0];
+    const dt = 0.1;
+    chooseSteeringDirection(
+      seam.objective,
+      worldAt(seam.pre),
+      t,
+      undefined,
+      undefined,
+      state,
+      dt,
+    );
+    const drifted = rotate(seam.objective, 0.1);
+    const postWorld = worldAt(seam.post);
+    const crossing = chooseSteeringDirection(
+      drifted,
+      postWorld,
+      t,
+      undefined,
+      undefined,
+      state,
+      dt,
+    );
+    expect(dot(crossing, seam.objective)).toBeCloseTo(1, 9);
+    expect(state.holding).toBe(true);
+
+    // Four further ticks: 0.1 s each, still inside the 0.5 s window.
+    for (let tick = 0; tick < 4; tick += 1) {
+      const held = chooseSteeringDirection(
+        drifted,
+        postWorld,
+        t,
+        undefined,
+        undefined,
+        state,
+        dt,
+      );
+      expect(state.holding).toBe(true);
+      expect(dot(held, seam.objective)).toBeCloseTo(1, 9);
+    }
+    // The fifth tick reaches the window: the carry expires and the drifted
+    // fresh bearing is used.
+    const expired = chooseSteeringDirection(
+      drifted,
+      postWorld,
+      t,
+      undefined,
+      undefined,
+      state,
+      dt,
+    );
+    expect(state.holding).toBe(false);
+    expect(dot(expired, drifted)).toBeCloseTo(1, 9);
+  });
+
+  it('releases the carry immediately on a genuine threat', () => {
+    const state = createCommittedBearingState();
+    const seam = SEAM_EDGES[0];
+    const dt = 1 / 60;
+    chooseSteeringDirection(
+      seam.objective,
+      worldAt(seam.pre),
+      CARRY_T,
+      undefined,
+      undefined,
+      state,
+      dt,
+    );
+    const drifted = rotate(seam.objective, 0.05);
+    const clearWorld = worldAt(seam.post);
+    const crossing = chooseSteeringDirection(
+      drifted,
+      clearWorld,
+      CARRY_T,
+      undefined,
+      undefined,
+      state,
+      dt,
+    );
+    expect(dot(crossing, seam.objective)).toBeCloseTo(1, 9);
+    expect(state.holding).toBe(true);
+
+    // A genuine hazard appears directly ahead on the carried course.
+    const threatWorld = worldAt(seam.post, [enemy(seam.post.x + 40, seam.post.y, 'scout')]);
+    expect(evaluateDirection(1, 0, threatWorld, CARRY_T).safe).toBe(false);
+    const released = chooseSteeringDirection(
+      drifted,
+      threatWorld,
+      CARRY_T,
+      undefined,
+      undefined,
+      state,
+      dt,
+    );
+    expect(state.holding).toBe(false);
+    // Released to the fresh, safe dodging bearing, not the unsafe held course.
+    expect(evaluateDirection(released.x, released.y, threatWorld, CARRY_T).safe).toBe(
+      true,
+    );
+    expect(dot(released, seam.objective)).toBeLessThan(0.999);
+  });
+
+  it('resets the committed-course state with the rest of bot memory', () => {
+    const memory = createBotMemory();
+    memory.committedBearing.holding = true;
+    memory.committedBearing.heldX = 1;
+    memory.committedBearing.hasPrevious = true;
+    resetBotMemory(memory);
+    expect(memory.committedBearing.holding).toBe(false);
+    expect(memory.committedBearing.heldX).toBe(0);
+    expect(memory.committedBearing.hasPrevious).toBe(false);
+  });
+});
+
+/**
+ * Bounded hazards judged on their reachable route (AH-0MXROBKRU0035UDM).
+ *
+ * A `wrapAware: false` archetype (`march`) never crosses a seam, so the shared
+ * steering geometry and predictive test measure it on the raw straight line.
+ * A seam-crossing shortcut must not make it look near, while a seam-aware
+ * hazard keeps the existing torus ranking and avoidance unchanged.
+ */
+describe('bounded hazards judged on their reachable route (AH-0MXROBKRU0035UDM)', () => {
+  // Player 20 px inside the left edge, hazard 40 px across the seam at x=940:
+  // wrapped separation 40 px, raw separation 920 px.
+  const player = { x: 20, y: 270, vx: 0, vy: 0 };
+
+  function worldFor(archetype: string) {
+    return buildBotWorld(
+      makeSnapshot({ player, enemies: [enemy(940, 270, archetype)] }),
+      undefined,
+      COMPETENT_BOT_CONTENT,
+    );
+  }
+
+  it('measures a bounded hazard on its raw route, not across the seam', () => {
+    const bounded = worldFor('march');
+    expect(bounded.hazards[0].wrapAware).toBe(false);
+    const derived = buildSteeringDerived(bounded, T);
+    expect(derived.hazards[0].distance).toBeCloseTo(920, 6);
+    expect(derived.nearestHazardDistance).toBeCloseTo(920, 6);
+    // Heading over the left seam neither threatens nor loses clearance.
+    const safety = evaluateDirection(-1, 0, bounded, T);
+    expect(safety.safe).toBe(true);
+    expect(safety.clearance).toBe(T.clearanceCap);
+    expect(hazardThreatensPlayer(player, bounded.hazards[0], T)).toBe(false);
+  });
+
+  it('leaves a wrap-aware hazard on the torus unchanged (regression)', () => {
+    const aware = worldFor('scout');
+    const derived = buildSteeringDerived(aware, T);
+    expect(derived.hazards[0].distance).toBeCloseTo(40, 6);
+    expect(evaluateDirection(-1, 0, aware, T).safe).toBe(false);
+    expect(hazardThreatensPlayer(player, aware.hazards[0], T)).toBe(true);
+  });
+
+  it('does not rank a bounded hazard across the seam ahead of a nearer raw hazard', () => {
+    // march across the seam: wrapped 40 / raw 920. scout 200 px east: raw 200.
+    const world = buildBotWorld(
+      makeSnapshot({
+        player,
+        enemies: [enemy(940, 270, 'march'), enemy(220, 270, 'scout')],
+      }),
+      undefined,
+      COMPETENT_BOT_CONTENT,
+    );
+    const derived = buildSteeringDerived(world, T);
+    expect(derived.hazards[0].distance).toBeCloseTo(920, 6);
+    expect(derived.hazards[1].distance).toBeCloseTo(200, 6);
+    expect(derived.nearestHazardDistance).toBeCloseTo(200, 6);
   });
 });
