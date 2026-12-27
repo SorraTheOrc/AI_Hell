@@ -167,6 +167,16 @@ the same contract as the harness's: deterministic boot is the default, and a
 suite that needs a wall-clock-free, reproducible starting state composes the
 shared helper rather than booting raw (AH-0MVXWEE3L004SPTC).
 
+**A raw boot in that file now fails a static guard (AH-0MVXWE9K6006L313).**
+`src/test/playSceneBootGuard.test.ts` reads `src/scenes/PlayScene.test.ts` as
+text (comments and string literals stripped) and fails, by name and line, on
+every `boot*` helper — function declaration or const arrow — whose body boots a
+`PlayScene` without calling `bootDeterministic()` or `bootSceneWithLevels()`,
+and reports the fix in its message. The guard boots no scene and imports only
+`node:fs`, `node:path` and `vitest`, so it is deterministic and runs in the
+fast `unit` project; a declaration whose body the brace tracker cannot delimit
+fails it too, so no helper can escape the check unnoticed.
+
 **A bootstrap that bypasses the helper also escapes its own teardown.** The
 demo/attract suites in the same file used to boot straight from `bootScene()`
 into a test-local `booted` binding. That shadowed the describe-level binding
