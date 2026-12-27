@@ -3008,6 +3008,26 @@ describe('hangar owned-row upgrade affordance (AH-0MWI5AK1E008HDHH)', () => {
     );
   });
 
+  it('renders a grant-raised level above the purchase ceiling without a mismatched denominator (AH-0MXWT7FDM000Q2DH)', () => {
+    // A hex-grant repeat can raise the level above MAX_PERMANENT_LEVEL; the
+    // purchase ladder (the `/5` denominator) tops out below the held level,
+    // so the row shows the held level alone with the MAX action — never
+    // `LV 7/5`.
+    const payload = upgradedPayload(MAX_PERMANENT_LEVEL + 2);
+    // Funded: being able to pay must not reopen a capped kind.
+    payload.hangar.bankedMinerals = 10_000;
+    payload.hangar.bankedCores = 100;
+
+    const row = rowFor(payload, 'spread');
+    expect(row.state).toBe('capped');
+    expect(row.actionable).toBe(false);
+    expect(row.level).toBe(MAX_PERMANENT_LEVEL + 2);
+    expect(row.upgradePriceLabel).toBeNull();
+    expect(row.actionLabel).toBe('MAX');
+    expect(row.label).toBe(`Spread — LV ${MAX_PERMANENT_LEVEL + 2} — MAX`);
+    expect(row.label).not.toContain('/5');
+  });
+
   it('renders the non-upgradeable rows byte-identically to today (AC3)', () => {
     // Owned hull (`hull-2`) and owned modifier: no permanent level to raise.
     const ownedHull = rowFor(VALID_HANGAR_WAR_PAYLOAD, 'hull-2');

@@ -44,16 +44,19 @@ import {
   UsageError,
   blackFillerAssetPath,
   buildVidcArgv,
+  classifyRecordedRuns,
   copyBlackFiller,
   discoverCandidates,
   fillIntensityArc,
   formatArcPlan,
+  inspectRecordedClip,
   main,
   parseArgs,
   planFillCaptures,
   planPromo,
   resolveOutputPaths,
   runVidc,
+  shortfallsAreUnchanged,
   uniqueCaptureOutputBase,
 } from './render-promo.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
@@ -1210,3 +1213,223 @@ describe('capture:promo fill loop (AH-0MX2I9R9I003RJZB)', () => {
     expect(DEFAULT_PROMO_MAX_WALL_CLOCK_MS).toBeGreaterThanOrEqual(30 * 60 * 1000);
   });
 });
+
+describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ)', () => {
+  /**
+   * The 21-attempt failure this item fixes: every recorded run ends in the
+   * salvage path, so no `<stem>.webm` ever joins the corpus and the planner's
+   * shortfall is identical on every attempt.
+   */
+  function failedClipRecord(overrides: Record<string, unknown> = {}) {
+    return {
+      ok: false,
+      index: 1,
+      output: 'capture-output/promo-fill-a1-1.webm',
+      scenario: 'promo-blitz-hook',
+      error: 'ERR_STRING_TOO_LONG',
+      salvagedBytes: 335894591,
+      partialPath: 'capture-output/promo-fill-a1-1.partial.webm',
+      salvageMessage: 'Salvaged 335894591 B at capture-output/promo-fill-a1-1.partial.webm',
+      ...overrides,
+    };
+  }
+
+  function usableClipRecord(output: string) {
+    return { ok: true, index: 1, output, scenario: 'promo-blitz-hook' };
+  }
+
+  /** A CLI harness: no vidc, no document write, captured stderr. */
+  function cliHarness(
+    argv: readonly string[],
+    recordRuns: (args: { count: number }) => Promise<unknown>,
+  ) {
+    const dir = shortVeryHighCorpusForFailure();
+    const spawnSyncImpl = vi.fn(() => okResult(0));
+    const writeFile = vi.fn();
+    const err = capture();
+    const run = () =>
+      main(argv, {
+        ...dir.deps,
+        recordRuns,
+        spawnSyncImpl,
+        writeFile,
+        makeDir: () => {},
+        copyBlackFiller: () => ({ path: null, copied: false, error: null }),
+        stderr: err.stream,
+        now: () => 1736899200000,
+      });
+    return { dir, spawnSyncImpl, writeFile, err, run };
+  }
+
+  /** The short-corpus fixture, re-declared so this suite stays self-contained. */
+  function shortVeryHighCorpusForFailure() {
+    const dir = fakeCaptureDir(['gameplay-1']);
+    dir.files.set(
+      'gameplay-1.action.jsonl',
+      serialisePlateauSeries(
+        FULL_ARC_PLATEAUS.map((plateau) =>
+          plateau.intensity === 0.82 ? { ...plateau, toT: 32000 } : plateau,
+        ),
+      ),
+    );
+    return dir;
+  }
+
+  it('stops on a failed capture and never renders (AC1)', async () => {
+    const recordRuns = vi.fn(async () => [failedClipRecord()]);
+    const { spawnSyncImpl, writeFile, err, run } = cliHarness([], recordRuns);
+
+    const code = await run();
+
+    expect(code).toBe(1);
+    // Exactly one recording attempt: the loop no longer re-records a run that
+    // cannot produce footage.
+    expect(recordRuns).toHaveBeenCalledTimes(1);
+    expect(spawnSyncImpl).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    const text = err.read();
+    expect(text).toMatch(/usable capture/i);
+    expect(text).toContain('ERR_STRING_TOO_LONG');
+    expect(text).toContain('promo-fill-a1-1.partial.webm');
+  });
+
+  it('never blames the arc for a capture failure (AC3)', async () => {
+    const recordRuns = vi.fn(async () => [failedClipRecord()]);
+    const { err, run } = cliHarness([], recordRuns);
+
+    await run();
+
+    const text = err.read();
+    // The shortfall's own remediation ("retune DEFAULT_INTENSITY_ARC_CONFIG")
+    // is advice for footage that exists; here the footage never landed.
+    expect(text).not.toMatch(/DEFAULT_INTENSITY_ARC_CONFIG/);
+    expect(text).not.toMatch(/retune/i);
+  });
+
+  it('exposes the failed clip on the thrown error (AC1)', async () => {
+    const recordRuns = vi.fn(async () => [failedClipRecord()]);
+    const dir = shortVeryHighCorpusForFailure();
+
+    await expect(
+      fillIntensityArc(parseArgs([]), {
+        ...dir.deps,
+        recordRuns,
+        stderr: capture().stream,
+        now: () => 1736899200000,
+      }),
+    ).rejects.toMatchObject({
+      name: 'PromoCaptureFailureError',
+      partialPath: 'capture-output/promo-fill-a1-1.partial.webm',
+      reason: 'ERR_STRING_TOO_LONG',
+    });
+  });
+
+  it('reports a salvage-only clip (no usable file) as a failure (AC1)', async () => {
+    // runCapture can also report success for a clip whose `.webm` never landed
+    // (the salvage path renames `<stem>.partial.webm` only on success), so the
+    // loop verifies the artefact rather than trusting the flag alone.
+    const inspected = inspectRecordedClip(
+      { ok: true, output: 'capture-output/x.webm' },
+      ['capture-output/x.webm'],
+      { exists: (path: string) => path.endsWith('.partial.webm') },
+    );
+    expect(inspected.ok).toBe(false);
+    expect(inspected.partialPath).toBe('capture-output/x.partial.webm');
+
+    const landed = inspectRecordedClip(
+      { ok: true, output: 'capture-output/x.webm' },
+      ['capture-output/x.webm'],
+      { exists: (path: string) => path === 'capture-output/x.webm' },
+    );
+    expect(landed.ok).toBe(true);
+    expect(landed.partialPath).toBeNull();
+  });
+
+  it('stops after one non-improving batch instead of burning the budget (AC2)', async () => {
+    const recordRuns = vi.fn(async () => [
+      usableClipRecord('capture-output/promo-fill-a1-1.webm'),
+    ]);
+    const { spawnSyncImpl, writeFile, err, run } = cliHarness(
+      ['--max-runs', '60'],
+      recordRuns,
+    );
+
+    const code = await run();
+
+    expect(code).toBe(1);
+    expect(recordRuns).toHaveBeenCalledTimes(1);
+    expect(spawnSyncImpl).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    const text = err.read();
+    expect(text).toMatch(/added no usable footage/i);
+    // The per-band detail survives the early stop (AC3).
+    expect(text).toMatch(/very high: needs 10\.000s, longest available 5\.000s/);
+  });
+
+  it('classifies a recorded batch without guessing (AC3)', () => {
+    expect(classifyRecordedRuns(undefined).outcome).toBe('unknown');
+    // A bare run count (the shape an injected legacy runner returns) carries no
+    // per-clip outcome, so the early-stop guard must not act on it.
+    expect(classifyRecordedRuns(2).outcome).toBe('unknown');
+    expect(classifyRecordedRuns([]).outcome).toBe('unknown');
+
+    expect(classifyRecordedRuns([usableClipRecord('a.webm')]).outcome).toBe('usable');
+    expect(classifyRecordedRuns([failedClipRecord()]).outcome).toBe('failed');
+    // One failed clip in an otherwise good batch is still a failure.
+    const mixed = classifyRecordedRuns([
+      usableClipRecord('a.webm'),
+      failedClipRecord({ output: 'b.webm' }),
+    ]);
+    expect(mixed.outcome).toBe('failed');
+    expect(mixed.usableCount).toBe(1);
+    expect(mixed.failures).toHaveLength(1);
+    // A `runCapture` batch summary is normalised to its iterations.
+    expect(
+      classifyRecordedRuns({
+        count: 1,
+        succeeded: 0,
+        failed: 1,
+        iterations: [failedClipRecord()],
+      }).outcome,
+    ).toBe('failed');
+  });
+
+  it('detects a non-improving batch from the per-band availability (AC2)', () => {
+    const before = [
+      { band: 'very high', requiredSeconds: 10, longestAvailableSeconds: 5 },
+    ];
+    expect(shortfallsAreUnchanged(before, before)).toBe(true);
+    expect(
+      shortfallsAreUnchanged(before, [
+        { band: 'very high', requiredSeconds: 10, longestAvailableSeconds: 9 },
+      ]),
+    ).toBe(false);
+    // A band that got filled disappears from the shortfall list.
+    expect(shortfallsAreUnchanged(before, [])).toBe(false);
+    expect(shortfallsAreUnchanged(null, before)).toBe(false);
+  });
+
+  it('keeps recording when the batch outcome is unknown (AC6)', async () => {
+    // An injected runner that reports nothing must not trip the early stop:
+    // the loop cannot tell an unlucky run from a broken capture.
+    const dir = shortVeryHighCorpusForFailure();
+    const recordRuns = vi.fn(async () => {});
+    const err = capture();
+
+    const code = await main(['--max-runs', '2'], {
+      ...dir.deps,
+      recordRuns,
+      spawnSyncImpl: vi.fn(),
+      writeFile: vi.fn(),
+      makeDir: () => {},
+      copyBlackFiller: () => ({ path: null, copied: false, error: null }),
+      stderr: err.stream,
+      now: () => 1736899200000,
+    });
+
+    expect(code).toBe(1);
+    expect(recordRuns).toHaveBeenCalledTimes(2);
+    expect(err.read()).toMatch(/very high: needs 10s, longest available 5s/);
+  });
+});
+

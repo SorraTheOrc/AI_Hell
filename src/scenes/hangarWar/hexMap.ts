@@ -78,6 +78,19 @@
  * `highlight-hex` section — so nothing has to be squinted at to be read
  * (AH-0MW3VG6WJ004HRI9).
  *
+ * ## Fitted tile labels (AH-0MY1JEXUE00392DT)
+ *
+ * Every tile label is laid out by the pure {@link fitHexTileLabel} helper:
+ * at most {@link TILE_LABEL_MAX_LINES} lines (head + coordinates + two tag
+ * lines, the trailing tags replaced by an ellipsis marker), every line width
+ * fitted to the drawn hexagon's usable width (shrunk to a floor then
+ * ellipsized, estimated from the shared monospace advance constant rather than
+ * browser metrics), and the whole block vertically centred on the tile centre
+ * with a ≥ 1 px gap between disjoint line bands. The full label text stays on
+ * the row record and the focused hex's `highlight-hex` detail panel, so a
+ * capped tag is still readable there. Because the layout lives in the shared
+ * `renderHexTile`, the game and `GymHexWar` fit identically.
+ *
  * ## The ~1px hex gap (AH-0MWPO52IE008DDO2)
  *
  * Every drawn hexagon is inset by a shared constant ({@link HEX_INSET} via
@@ -116,12 +129,19 @@
  *   hex's intel in the same panel (one hex, one story) and copies the row's
  *   text verbatim, so the map can never publish a second, drifting set of
  *   numbers (AGENTS.md gym↔game parity).
+ * - **Resolved-attack result lines in `last-sortie`** (`AH-0MXNVH216005CG5W`) —
+ *   one line per resolved attack in the record's order (`<hex> HELD|FELL ←
+ *   <origin> force N margin ±M`), copied verbatim from the report row's own
+ *   `resultLine` (`model.attackResultLines`). The block is bounded to the
+ *   panel's 9px three-line budget: whole lines draw while they fit and the
+ *   rest collapse into a `+N MORE ATTACKS` summary, so a late-ring wave can
+ *   never spill out of the panel.
  *
  * All of it is driven by the shipped model (`arrows` / `incomingArrows` /
- * `attackDetails`), never by a scene-local rule. The resolved arrows disappear
- * when the transient record does; the green incoming arrows follow the
- * persisted `pendingAttacks` queue and disappear as it empties
- * (AH-0MXCHSUB60010V8J).
+ * `attackDetails` / `attackResultLines`), never by a scene-local rule. The
+ * resolved arrows and result lines disappear when the transient record does;
+ * the green incoming arrows follow the persisted `pendingAttacks` queue and
+ * disappear as it empties (AH-0MXCHSUB60010V8J).
  *
  * ## The hangar assault announcement (`AH-0MWEZZA4E0081NJ5`)
  *
@@ -156,16 +176,19 @@ import type { DefenceReportRow } from '../../core/hangarWar/defenceReport';
 import { FocusManager } from '../../utils/focusManager';
 import {
   drawSectionPanel,
+  MONOSPACE_ADVANCE_EM,
   sectionBodyWidth,
   sectionBodyX,
   sectionBodyY,
   sectionBudgetHeight,
   SECTION_BODY_SIZE,
+  SECTION_LINE_HEIGHT_EM,
   SECTION_FILL,
   SECTION_HEADING_HEIGHT,
   SECTION_HEADING_SIZE,
   SECTION_LINE,
   SECTION_PADDING,
+  wrappedLineCount,
   type SectionLineBudget,
   type SectionRect,
 } from './sectionPanel';
@@ -280,23 +303,213 @@ const UPGRADE_ACTION_COLOR = '#00ff88';
 const TILE_FOCUS_STROKE_WIDTH = 2;
 
 /**
- * On-tile font size for the first label line: the aggression badge must be
+ * On-tile font size (px) of the first label line: the aggression badge must be
  * readable at 960×540.
  */
-const TILE_FONT_SIZE = '14px';
+export const TILE_HEAD_FONT_PX = 14;
 
 /**
- * Smaller on-tile font size for the axial-coordinates line below the
- * aggression badge (producer review AH-0MWDBI33V003QQ3U, 2026-11-15):
+ * Smaller on-tile font size (px) for the axial-coordinates and tag lines below
+ * the aggression badge (producer review AH-0MWDBI33V003QQ3U, 2026-11-15):
  * coordinates are glanceable secondary information, never header text.
  */
-const COORD_FONT_SIZE = '10px';
+export const TILE_BODY_FONT_PX = 10;
 
 /**
- * Vertical offset from a tile's centre to the coordinates/tag line below the
- * aggression badge (headline half-height + body half-height + a small gap).
+ * Floor (px) a fitted tile label line shrinks to before it ellipsizes
+ * (AH-0MY1JEXUE00392DT).
  */
-const TILE_BODY_OFFSET_Y = 15;
+export const TILE_LABEL_MIN_FONT_PX = 8;
+
+/**
+ * Most lines one tile label draws: the head, the coordinates and up to two
+ * tag lines (AH-0MY1JEXUE00392DT). Extra tag lines are replaced by an ellipsis
+ * marker on the last kept line, and the full label stays in the detail panel.
+ */
+export const TILE_LABEL_MAX_LINES = 4;
+
+/** Padding (px) kept inside the drawn hexagon's width/height for its label. */
+export const TILE_LABEL_PADDING_PX = 6;
+
+/** Minimum vertical separation (px) between two consecutive label line bands. */
+export const TILE_LABEL_LINE_GAP = 1;
+
+/**
+ * Width (px) a tile label line may occupy inside the drawn pointy-top hexagon:
+ * its flat-to-flat width less the padding margin. The margin keeps the estimate
+ * conservative against per-font advance variance and the tapering hexagon
+ * faces above and below the centre line.
+ */
+export const HEX_TILE_USABLE_WIDTH =
+  Math.sqrt(3) * drawnHexSize(HEX_SIZE) - TILE_LABEL_PADDING_PX * 2;
+
+/**
+ * Height (px) the whole tile label block may occupy inside the drawn
+ * pointy-top hexagon (its point-to-point height less the padding margin).
+ */
+export const HEX_TILE_USABLE_HEIGHT =
+  2 * drawnHexSize(HEX_SIZE) - TILE_LABEL_PADDING_PX * 2;
+
+/** One fitted tile label line, positioned relative to its tile's centre. */
+export interface HexTileLabelLine {
+  /** The rendered text (possibly shrunk and/or ellipsized to fit). */
+  readonly text: string;
+  /** The line's font size in px. */
+  readonly fontSizePx: number;
+  /** Vertical offset of the line band's centre from the tile centre. */
+  readonly y: number;
+}
+
+/** The fitted layout of one tile's label. */
+export interface HexTileLabelLayout {
+  /** The rendered lines, top to bottom. */
+  readonly lines: readonly HexTileLabelLine[];
+  /** Raw label lines dropped by the line cap or the height budget. */
+  readonly droppedLineCount: number;
+}
+
+/** Optional overrides for {@link fitHexTileLabel} (tests/layout tuning). */
+export interface FitHexTileLabelOptions {
+  /** Usable width in px (defaults to {@link HEX_TILE_USABLE_WIDTH}). */
+  readonly usableWidthPx?: number;
+  /** Usable height in px (defaults to {@link HEX_TILE_USABLE_HEIGHT}). */
+  readonly usableHeightPx?: number;
+  /** Maximum rendered lines (defaults to {@link TILE_LABEL_MAX_LINES}). */
+  readonly maxLines?: number;
+  /** Font shrink floor in px (defaults to {@link TILE_LABEL_MIN_FONT_PX}). */
+  readonly minFontPx?: number;
+  /** Head line base size in px (defaults to {@link TILE_HEAD_FONT_PX}). */
+  readonly headFontPx?: number;
+  /** Body line base size in px (defaults to {@link TILE_BODY_FONT_PX}). */
+  readonly bodyFontPx?: number;
+}
+
+/**
+ * Estimated rendered width (px) of `text` at `fontSizePx` in the map's
+ * monospace face — the shared advance constant, never live canvas metrics, so
+ * fitting is deterministic under the Phaser test stub.
+ */
+export function estimatedMonospaceWidth(
+  text: string,
+  fontSizePx: number,
+): number {
+  return [...text].length * fontSizePx * MONOSPACE_ADVANCE_EM;
+}
+
+/** Truncates `text` with an ellipsis so its estimated width fits `usableWidthPx`. */
+function ellipsizeToWidth(
+  text: string,
+  fontSizePx: number,
+  usableWidthPx: number,
+): string {
+  if (estimatedMonospaceWidth(text, fontSizePx) <= usableWidthPx) return text;
+  const maxChars = Math.max(
+    1,
+    Math.floor(usableWidthPx / (fontSizePx * MONOSPACE_ADVANCE_EM)),
+  );
+  if (maxChars <= 1) return '…';
+  const cut = [...text].slice(0, maxChars - 1);
+  while (cut.length > 0 && cut[cut.length - 1] === ' ') cut.pop();
+  return `${cut.join('')}…`;
+}
+
+/** Shrinks a line toward `minFontPx`, then ellipsizes, so it fits `usableWidthPx`. */
+function fitLineToWidth(
+  text: string,
+  baseFontPx: number,
+  minFontPx: number,
+  usableWidthPx: number,
+): { text: string; fontSizePx: number } {
+  let fontSizePx = Math.max(minFontPx, baseFontPx);
+  while (
+    fontSizePx > minFontPx &&
+    estimatedMonospaceWidth(text, fontSizePx) > usableWidthPx
+  ) {
+    fontSizePx -= 1;
+  }
+  return {
+    text: ellipsizeToWidth(text, fontSizePx, usableWidthPx),
+    fontSizePx,
+  };
+}
+
+/** Height in px of one rendered label line band at `fontSizePx`. */
+function lineBandHeight(fontSizePx: number): number {
+  return fontSizePx * SECTION_LINE_HEIGHT_EM;
+}
+
+/**
+ * Fits a tile's label lines into its hexagon (AH-0MY1JEXUE00392DT).
+ *
+ * Pure and deterministic: the label is split into lines, capped at
+ * `maxLines` (head + coordinates + two tags; the trailing tag lines become an
+ * ellipsis marker on the last kept line), each line is shrunk toward the font
+ * floor and then ellipsized to fit the usable width (from the shared monospace
+ * advance constant), trailing lines are dropped while the block would exceed
+ * the usable height, and the block is **vertically centred** on the tile
+ * centre with a ≥ {@link TILE_LABEL_LINE_GAP} px gap between disjoint line
+ * bands.
+ *
+ * The tile row keeps the full label text and the `highlight-hex` detail panel
+ * keeps showing it, so a capped tag stays readable in the focused hex's panel.
+ *
+ * @param tileLabel — the model's `tileLabel` (newline-separated lines).
+ * @param options — layout overrides (defaults to the hexagon's usable box).
+ * @returns the fitted lines, their font sizes and centre-relative `y` offsets.
+ */
+export function fitHexTileLabel(
+  tileLabel: string,
+  options: FitHexTileLabelOptions = {},
+): HexTileLabelLayout {
+  const usableWidthPx = options.usableWidthPx ?? HEX_TILE_USABLE_WIDTH;
+  const usableHeightPx = options.usableHeightPx ?? HEX_TILE_USABLE_HEIGHT;
+  const maxLines = Math.max(1, options.maxLines ?? TILE_LABEL_MAX_LINES);
+  const minFontPx = options.minFontPx ?? TILE_LABEL_MIN_FONT_PX;
+  const headFontPx = Math.max(
+    minFontPx,
+    options.headFontPx ?? TILE_HEAD_FONT_PX,
+  );
+  const bodyFontPx = Math.max(
+    minFontPx,
+    options.bodyFontPx ?? TILE_BODY_FONT_PX,
+  );
+  const baseFontFor = (index: number): number =>
+    index === 0 ? headFontPx : bodyFontPx;
+
+  const rawLines = tileLabel.split('\n').filter((line) => line.length > 0);
+  const kept = rawLines.slice(0, maxLines);
+  let droppedLineCount = rawLines.length - kept.length;
+  if (kept.length === 0) return { lines: [], droppedLineCount };
+
+  const blockHeight = (fonts: readonly number[]): number =>
+    fonts.reduce((sum, fontSizePx) => sum + lineBandHeight(fontSizePx), 0) +
+    Math.max(0, fonts.length - 1) * TILE_LABEL_LINE_GAP;
+
+  while (
+    kept.length > 1 &&
+    blockHeight(kept.map((_, index) => baseFontFor(index))) > usableHeightPx
+  ) {
+    kept.pop();
+    droppedLineCount += 1;
+  }
+  if (droppedLineCount > 0) {
+    kept[kept.length - 1] = `${kept[kept.length - 1]} …`;
+  }
+
+  const sized = kept.map((text, index) =>
+    fitLineToWidth(text, baseFontFor(index), minFontPx, usableWidthPx),
+  );
+  const totalHeight = blockHeight(sized.map((line) => line.fontSizePx));
+  let top = -totalHeight / 2;
+  const lines = sized.map((line, index): HexTileLabelLine => {
+    const height = lineBandHeight(line.fontSizePx);
+    const y = top + height / 2;
+    top += height + (index < sized.length - 1 ? TILE_LABEL_LINE_GAP : 0);
+    return { text: line.text, fontSizePx: line.fontSizePx, y };
+  });
+
+  return { lines, droppedLineCount };
+}
 
 /**
  * ## Sections (AH-0MWL4QCVD007WOAM)
@@ -346,38 +559,52 @@ const SECTION_COLUMN_WIDTH = 241;
 /**
  * The `last-sortie` panel's worst-case content budget (AH-0MWNEQRSI008DIY8).
  *
- * A full win landing draws six blocks in the panel's 225px body column: the
- * deployment's run result (`RUN: VICTORY · score N`, up to two visual lines),
- * the banked win bonus (one), the banked held-hex income (up to two, its amount
- * can run wide — AH-0MWL8CDGN005878A), the deployment-outcome announcement, the
- * `HANGAR ASSAULT` sub-heading (one) and the assault body — headline, numbers
- * and consequence as three hard lines that wrap to at most seven visual lines.
- * The panel is sized **from this budget**, so a longer line or a shorter panel
- * fails the budget test instead of bleeding out of the frame.
+ * A full win landing draws seven blocks in the panel's 225px body column: the
+ * deployment's run result (`RUN: VICTORY · score N`, one visual line), the
+ * banked win bonus (one), the banked held-hex income (up to two, its amount
+ * can run wide — AH-0MWL8CDGN005878A), the deployment-outcome announcement
+ * (up to three), the **resolved-attack results** block (up to three visual
+ * lines, one per resolved attack — AH-0MXNVH216005CG5W), the `HANGAR ASSAULT`
+ * sub-heading (one) and the assault body — headline, numbers and consequence
+ * as three hard lines that wrap to at most seven visual lines. The panel is
+ * sized **from this budget**, so a longer line or a shorter panel fails the
+ * budget test instead of bleeding out of the frame.
  *
  * The deployment-outcome block is **one slot with up to two loss lines or one
- * win line**: the failed-attack `HEX WEAKENED` line (up to two visual lines — a
- * wide hex id or a two-digit aggression can wrap, AH-0MX2J3W6Z001X5NG), its
+ * win line**: the failed-attack `HEX WEAKENED` line (AH-0MX2J3W6Z001X5NG), its
  * sibling `HEX REINFORCED` line (the point the loss moved onto the strategic
- * enemy hex, also up to two — AH-0MXCHFD8W008IS7A) and the defusal
- * announcement (`DEFUSED: struck first at <origin> — the attack on <hex>
- * never launched`, up to three — AH-0MWR34Q6R002JZPP). A **loss** can draw the
- * weakened and reinforced lines together (both describe the same failed
- * sortie); a **win** draws the defusal line alone. They are mutually exclusive
- * across the win/loss boundary by the shipped rules: a defusal needs a
- * **winning** deployment, while a weakened/reinforced hex needs a **failed**
- * one. The slot is budgeted to the larger of `2 + 2` (loss) and `3` (win), so
- * the panel's height covers every landing without growing for a line that can
- * never share it.
+ * enemy hex — AH-0MXCHFD8W008IS7A) and the defusal announcement (`DEFUSED:
+ * struck first at <origin> — the attack on <hex> never launched` —
+ * AH-0MWR34Q6R002JZPP). A **loss** draws the weakened and reinforced lines
+ * together (both describe the same failed sortie); a **win** draws the defusal
+ * line alone. They are mutually exclusive across the win/loss boundary by the
+ * shipped rules: a defusal needs a **winning** deployment, while a
+ * weakened/reinforced hex needs a **failed** one. The slot is budgeted to the
+ * defusal's three visual lines (the longer wording), so the panel's height
+ * covers every landing without growing for a line that can never share it.
+ *
+ * The resolved-attack block is **bounded** to three visual lines at 9px (the
+ * renderer fits as many whole `(q, r) HELD ← (q, r) force N margin ±M` lines
+ * as fit — each typically one visual line — and summarises the rest as
+ * `+N MORE ATTACKS`), so a late-ring wave that resolves more attacks than fit
+ * can never spill out of the panel.
  */
 export const LAST_SORTIE_LINE_BUDGET: readonly SectionLineBudget[] = [
-  { visualLines: 2, fontSizePx: 13, lineSpacing: 2, gap: 4 },
-  { visualLines: 1, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 4, fontSizePx: 11, lineSpacing: 2, gap: 4 },
-  { visualLines: 1, fontSizePx: 10, lineSpacing: 2, gap: 2 },
+  { visualLines: 1, fontSizePx: 13, lineSpacing: 2, gap: 2 },
+  { visualLines: 1, fontSizePx: 11, lineSpacing: 2, gap: 2 },
+  { visualLines: 2, fontSizePx: 11, lineSpacing: 2, gap: 2 },
+  { visualLines: 3, fontSizePx: 11, lineSpacing: 2, gap: 2 },
+  { visualLines: 3, fontSizePx: 9, lineSpacing: 2, gap: 0 },
+  { visualLines: 1, fontSizePx: 10, lineSpacing: 2, gap: 0 },
   { visualLines: 7, fontSizePx: 11, lineSpacing: 2, gap: 0 },
 ];
+
+/** Body font size of the resolved-attack result lines (the budget's block 4). */
+const ATTACK_RESULT_FONT_PX = 9;
+
+/** Visual-line budget of the resolved-attack results block. */
+const ATTACK_RESULT_LINE_BUDGET =
+  LAST_SORTIE_LINE_BUDGET[4].visualLines;
 
 /**
  * The `last-sortie` panel's height: its worst-case body budget plus the frame's
@@ -1183,26 +1410,28 @@ function renderControlsSection(
   );
 }
 
-/** The two rendered halves of one hex tile's label. */
+/** The rendered halves of one hex tile's fitted label. */
 interface TileLabelTexts {
   /**
    * The headline — `AGG n` + ownership marker — at the readable tile size,
-   * centred on the tile (also the row's focus/activation control).
+   * vertically centred with the rest of the block (also the row's
+   * focus/activation control).
    */
   readonly head: Phaser.GameObjects.Text;
   /**
-   * The lower lines — axial coordinates and any tags — below the headline in
-   * the smaller {@link COORD_FONT_SIZE}, or `null` when the label is a single
-   * line.
+   * The fitted body lines — coordinates and any kept tags — below the
+   * headline in the smaller {@link TILE_BODY_FONT_PX} (shrunk to fit where
+   * needed); empty for a single-line label.
    */
-  readonly body: Phaser.GameObjects.Text | null;
+  readonly bodies: readonly Phaser.GameObjects.Text[];
 }
 
 /**
  * Whether the landing carries any transient `last-sortie` news: a run result,
  * a banked win bonus, a banked held-hex income, a deployment-outcome
- * announcement (a weakened hex or a defusal) or a hangar-assault outcome. When
- * it carries none, the section — and its registry entry — is absent.
+ * announcement (a weakened hex or a defusal), a resolved-attack result line
+ * or a hangar-assault outcome. When it carries none, the section — and its
+ * registry entry — is absent.
  */
 function hasLastSortieNews(
   model: HexMapModel,
@@ -1215,8 +1444,53 @@ function hasLastSortieNews(
     model.weakenedLine !== null ||
     model.reinforcedLine !== null ||
     model.defusalLine !== null ||
+    model.attackResultLines.length > 0 ||
     model.assaultLine !== null
   );
+}
+
+/**
+ * Fits the resolved-attack result lines into the block's bounded visual-line
+ * budget ({@link LAST_SORTIE_LINE_BUDGET}, block 4).
+ *
+ * Every line is whole-for-whole: a line is shown only when it (plus one
+ * reserved line for the overflow summary while more attacks remain) fits the
+ * remaining budget. Anything that does not fit collapses into one
+ * `+N MORE ATTACK(S)` line, so a late-ring wave that resolves more attacks
+ * than the panel can list still shows the count and can never spill out of the
+ * panel.
+ *
+ * @param lines — the model's resolved-attack result lines, in record order.
+ * @param wrapWidth — the panel body's wrap width in pixels.
+ * @returns the lines to draw (at most the block's visual-line budget).
+ */
+function fitAttackResultLines(
+  lines: readonly string[],
+  wrapWidth: number,
+): readonly string[] {
+  if (lines.length === 0) return [];
+  const shown: string[] = [];
+  let used = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    const remainingAfter = lines.length - index - 1;
+    const cost = wrappedLineCount(
+      lines[index],
+      wrapWidth,
+      ATTACK_RESULT_FONT_PX,
+    );
+    // Keep one visual line in reserve for the overflow summary while more
+    // attacks remain, so the summary always fits when we truncate.
+    const reserve = remainingAfter > 0 ? 1 : 0;
+    if (used + cost + reserve <= ATTACK_RESULT_LINE_BUDGET) {
+      shown.push(lines[index]);
+      used += cost;
+    } else {
+      const hidden = lines.length - index;
+      shown.push(`+${hidden} MORE ATTACK${hidden === 1 ? '' : 'S'}`);
+      break;
+    }
+  }
+  return shown;
 }
 
 /**
@@ -1224,13 +1498,17 @@ function hasLastSortieNews(
  *
  * The deployment's run result, the banked win bonus, the banked held-hex income,
  * the deployment-outcome announcements (a weakened hex and the reinforced hex
- * the loss strengthened, or a defused attack) and the hangar-assault outcome are
+ * the loss strengthened, or a defused attack), one result line per resolved
+ * attack (attacked hex, `HELD`/`FELL`, attacker origin, force and margin —
+ * AH-0MXNVH216005CG5W) and the hangar-assault outcome are
  * gathered here instead of arriving in three
  * corners of the screen. The section renders **only** when the landing carries
  * at least one of them, so a later entry shows no empty headed box, and every
  * string is the model's own (`options.runLine`, `model.winBonusLine`,
  * `model.hexIncomeLine`, `model.weakenedLine`, `model.reinforcedLine`,
- * `model.defusalLine`, `model.assaultLine`), copied verbatim.
+ * `model.defusalLine`, `model.attackResultLines`, `model.assaultLine`), copied
+ * verbatim (the resolved-attack lines are fitted to their bounded block with a
+ * `+N MORE ATTACKS` overflow summary).
  *
  * The panel's height comes from {@link LAST_SORTIE_LINE_BUDGET}
  * ({@link LAST_SORTIE_HEIGHT}), the worst case this function can draw — the
@@ -1284,15 +1562,21 @@ function renderLastSortieSection(
     return line;
   };
 
-  if (runLine !== null) addLine(runLine, '13px', TEXT_COLOR, 4);
-  if (winBonusLine !== null) addLine(winBonusLine, '11px', WON_COLOR, 4);
-  if (hexIncomeLine !== null) addLine(hexIncomeLine, '11px', WON_COLOR, 4);
-  if (weakenedLine !== null) addLine(weakenedLine, '11px', WON_COLOR, 4);
-  if (reinforcedLine !== null) addLine(reinforcedLine, '11px', WON_COLOR, 4);
-  if (defusalLine !== null) addLine(defusalLine, '11px', WON_COLOR, 4);
+  if (runLine !== null) addLine(runLine, '13px', TEXT_COLOR, 2);
+  if (winBonusLine !== null) addLine(winBonusLine, '11px', WON_COLOR, 2);
+  if (hexIncomeLine !== null) addLine(hexIncomeLine, '11px', WON_COLOR, 2);
+  if (weakenedLine !== null) addLine(weakenedLine, '11px', WON_COLOR, 2);
+  if (reinforcedLine !== null) addLine(reinforcedLine, '11px', WON_COLOR, 2);
+  if (defusalLine !== null) addLine(defusalLine, '11px', WON_COLOR, 2);
+  // One line per resolved attack (attacked hex, outcome, origin, force and
+  // margin — copied from the defence report model), bounded to the block's
+  // visual-line budget with a `+N MORE ATTACKS` overflow summary.
+  for (const line of fitAttackResultLines(model.attackResultLines, wrap)) {
+    addLine(line, `${ATTACK_RESULT_FONT_PX}px`, TEXT_COLOR, 0);
+  }
   if (assaultLine === null) return null;
 
-  addLine(ASSAULT_BANNER_HEADING, SECTION_HEADING_SIZE, HEADING_COLOR, 2);
+  addLine(ASSAULT_BANNER_HEADING, SECTION_HEADING_SIZE, HEADING_COLOR, 0);
   return addLine(
     assaultLine,
     '11px',
@@ -1305,8 +1589,12 @@ function renderLastSortieSection(
  * Draws and labels one hex tile.
  *
  * The label is split so the aggression badge (line 1) renders at the readable
- * tile size while the axial coordinates (line 2) render smaller on their own
- * line below — the producer-reviewed layout (AH-0MWDBI33V003QQ3U, 2026-11-15).
+ * tile size while the axial coordinates (line 2) and kept variety tags render
+ * smaller below it (producer-reviewed layout AH-0MWDBI33V003QQ3U, 2026-11-15).
+ * Every line's text, font size and centre-relative offset comes from the pure
+ * {@link fitHexTileLabel} helper (AH-0MY1JEXUE00392DT), so the lines fit the
+ * drawn hexagon, never overlap and are vertically centred on the tile; a tag
+ * line dropped by the cap stays readable in the focused hex's detail panel.
  */
 function renderHexTile(
   scene: Phaser.Scene,
@@ -1332,11 +1620,12 @@ function renderHexTile(
     : intel.held
       ? HELD_TEXT_COLOR
       : UNHELD_TEXT_COLOR;
-  const lines = intel.tileLabel.split('\n');
+  const fitted = fitHexTileLabel(intel.tileLabel);
+  const [headLine, ...bodyLines] = fitted.lines;
   const head = scene.add
-    .text(x, y, lines[0], {
+    .text(x, y + headLine.y, headLine.text, {
       fontFamily: 'monospace',
-      fontSize: TILE_FONT_SIZE,
+      fontSize: `${headLine.fontSizePx}px`,
       color: textColor,
       align: 'center',
     })
@@ -1344,20 +1633,20 @@ function renderHexTile(
     .setDepth(TILE_LABEL_DEPTH);
   objects.push(head);
 
-  let body: Phaser.GameObjects.Text | null = null;
-  if (lines.length > 1) {
-    body = scene.add
-      .text(x, y + TILE_BODY_OFFSET_Y, lines.slice(1).join('\n'), {
+  const bodies = bodyLines.map((line) => {
+    const body = scene.add
+      .text(x, y + line.y, line.text, {
         fontFamily: 'monospace',
-        fontSize: COORD_FONT_SIZE,
+        fontSize: `${line.fontSizePx}px`,
         color: textColor,
         align: 'center',
       })
       .setOrigin(0.5, 0.5)
       .setDepth(TILE_LABEL_DEPTH);
     objects.push(body);
-  }
-  return { head, body };
+    return body;
+  });
+  return { head, bodies };
 }
 
 /**
@@ -1484,10 +1773,10 @@ export function renderHexMap(
         stroke: isFocused ? TILE_FOCUS_STROKE : '',
         strokeThickness: isFocused ? TILE_FOCUS_STROKE_WIDTH : 0,
       });
-      // The coordinates/tag line carries the same CVD-safe colour as the
+      // The coordinates/tag lines carry the same CVD-safe colour as the
       // badge (ownership never relies on colour alone) but no focus stroke —
       // the headline carries the focus highlight.
-      if (texts.body !== null) texts.body.setStyle({ color: colour });
+      for (const body of texts.bodies) body.setStyle({ color: colour });
     }
   };
 
@@ -1539,11 +1828,11 @@ export function renderHexMap(
     };
     text.on('pointerover', hoverOn);
     text.on('pointerout', hoverOff);
-    if (texts.body !== null) {
-      // The coordinates line is not focusable itself, but the whole label
-      // responds to the pointer like the headline does.
-      texts.body.on('pointerover', hoverOn);
-      texts.body.on('pointerout', hoverOff);
+    for (const body of texts.bodies) {
+      // The coordinates/tag lines are not focusable themselves, but the whole
+      // label responds to the pointer like the headline does.
+      body.on('pointerover', hoverOn);
+      body.on('pointerout', hoverOff);
     }
 
     // The whole tile responds to the pointer, not just the label glyphs.
@@ -1565,7 +1854,9 @@ export function renderHexMap(
     const cursor = handlers !== undefined;
     text.setInteractive({ useHandCursor: cursor });
     zone.setInteractive({ useHandCursor: cursor });
-    if (texts.body !== null) texts.body.setInteractive({ useHandCursor: cursor });
+    for (const body of texts.bodies) {
+      body.setInteractive({ useHandCursor: cursor });
+    }
 
     if (handlers) {
       // Clicking a tile selects it; an unheld tile still deploys (unchanged).
@@ -1575,7 +1866,9 @@ export function renderHexMap(
         else focusRow(intel.key);
       };
       text.on('pointerdown', selectOrDeploy);
-      if (texts.body !== null) texts.body.on('pointerdown', selectOrDeploy);
+      for (const body of texts.bodies) {
+        body.on('pointerdown', selectOrDeploy);
+      }
       zone.on('pointerdown', selectOrDeploy);
     }
 

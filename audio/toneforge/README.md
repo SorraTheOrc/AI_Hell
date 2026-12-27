@@ -142,8 +142,8 @@ derived from the render seed).
 | `aihell-mortar-fire.yaml` | `playMortarFireSound` | Muffled triangle 220→90 Hz + barrel tick | 32215 |
 | `aihell-mortar-detonation.yaml` | `playMortarDetonationSound` | Heavy saw 180→40 Hz + LP noise wash | 32216 |
 | `aihell-arc-fire.yaml` | `playArcFireSound` | Square zap 1400→500→1120 Hz + HP crackle | 32217 |
-| `aihell-quake-fire.yaml` | `playQuakeFireSound` | Low bass-drum ground thump 95→42 Hz + 180 Hz LP noise shudder, ~0.34 s (F3, AH-0MXF0K0ND0049VAG) | 32297 |
-| `aihell-quake-impact.yaml` | `playQuakeImpactSound` | Low ground-wave thud 110→48 Hz + 260 Hz LP noise rumble, ~0.18 s (F3, AH-0MXF0K0ND0049VAG) | 32298 |
+| `aihell-quake-fire.yaml` | `playQuakeFireSound` | Low bass-drum ground thump 95→42 Hz + 180 Hz LP noise shudder, fronted by a slap-bass attack (saw pluck 160→110 Hz + 2 kHz bandpass click), ~0.34 s (F3, AH-0MXF0K0ND0049VAG) | 32297 |
+| `aihell-quake-impact.yaml` | `playQuakeImpactSound` | Low ground-wave thud 110→48 Hz + 260 Hz LP noise rumble, fronted by a slap-bass attack (saw pluck 170→115 Hz + 2.4 kHz bandpass click), ~0.18 s (F3, AH-0MXF0K0ND0049VAG) | 32298 |
 | `aihell-depth-charge-fire.yaml` | `playDepthChargeFireSound` | Low bass-drum double thump 82→38 Hz + 160 Hz LP deep-water shudder, ~0.32 s (F4, AH-0MXF0K194003R5CD) | 32299 |
 | `aihell-depth-charge-impact.yaml` | `playDepthChargeImpactSound` | Low pressure thud 96→44 Hz + 220 Hz LP deep-water rumble, ~0.17 s (F4, AH-0MXF0K194003R5CD) | 32300 |
 | `aihell-railgun-fire.yaml` | `playRailgunFireSound` | Heavy electromagnetic discharge: saw slam 220→55 Hz + square snap + HP noise crack (AH-0MVMIGVCE004VSNA) | 32277 |

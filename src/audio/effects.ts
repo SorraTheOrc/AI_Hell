@@ -822,6 +822,11 @@ export function playNovaImpactSound(): void {
  * (`CombatScene.spawnAoeEffectVfx`) the instant the Quake ring expands, so the
  * game and every gym sound the identical ground wave. Baked via the ToneForge
  * pipeline (`aihell-quake-impact`, seed 32298).
+ *
+ * (AH-0MXTNVKE50051CTJ) The retained sub-bass sine thud (110 → 48 Hz) is
+ * fronted by a short slap-bass attack — a sawtooth pluck 170 → 115 Hz plus a
+ * bandpassed 2.4 kHz string-slap noise click — so the connect stays audible on
+ * laptop and phone speakers that cannot reproduce the sub-bass body.
  */
 export function playQuakeImpactSound(): void {
   playCue('playQuakeImpactSound');
@@ -1166,6 +1171,11 @@ export function playNovaFireSound(): void {
  * ({@link playWeaponFireSound}) so live fire, the reduced-volume hold-full
  * metronome and every gym fire sound identical. Baked via the ToneForge
  * pipeline (`aihell-quake-fire`, seed 32297).
+ *
+ * (AH-0MXTNVKE50051CTJ) The retained sub-bass sine thump (95 → 42 Hz) is
+ * fronted by a short slap-bass attack — a sawtooth pluck 160 → 110 Hz plus a
+ * bandpassed 2 kHz string-slap noise click — so the shot stays audible on
+ * laptop and phone speakers that cannot reproduce the sub-bass body.
  */
 export function playQuakeFireSound(): void {
   playCue('playQuakeFireSound');

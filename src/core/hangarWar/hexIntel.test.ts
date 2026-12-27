@@ -337,7 +337,7 @@ describe('hex map model — tile label (AC3)', () => {
       // The aggression badge + ownership marker lead the tile label; the axial
       // coordinates sit on their own second line, so the renderer can draw
       // them smaller below the badge (producer review AH-0MWDBI33V003QQ3U).
-      // Authored variety tags (SPECIAL / CONTRACT / FORTRESS / NEBULA /
+      // Authored variety tags (SPECIAL / CONTRACT / CACHE / NEBULA /
       // SUMMONER) follow on their own lines and never displace the badge or
       // the coordinates.
       const [badge, coordinates, ...varietyTags] = intel.tileLabel.split('\n');
@@ -896,7 +896,7 @@ describe('buildHexMapModel — the redistributed frontier (AH-0MWBBUAUQ0038GFL)'
       expect(stored).toBeDefined();
       expect(hex.aggression).toBe(stored?.aggression);
       // The aggression badge and coordinates are always the first two lines;
-      // authored variety tags (`✦ CONTRACT`, `⚡ FORTRESS`, …) follow below.
+      // authored variety tags (`✦ CONTRACT`, `▣ CACHE`, …) follow below.
       expect(hex.tileLabel.split('\n').slice(0, 2)).toEqual([
         `AGG ${stored?.aggression} ${
           hex.held ? HELD_TILE_MARKER : UNHELD_TILE_MARKER
@@ -1136,6 +1136,44 @@ describe('hex map model — attack arrows from the tick record', () => {
 
     expect(model.arrows).toEqual([]);
     expect(model.attackDetails?.size).toBe(0);
+  });
+});
+
+describe('hex map model — resolved-attack result lines (AH-0MXNVH216005CG5W)', () => {
+  it('publishes one LAST SORTIE result line per resolved attack, in the record\'s order', () => {
+    const attacks = [
+      recordAttack(),
+      recordAttack({
+        outcome: 'held',
+        margin: 5,
+      }),
+    ];
+    const model = buildAttackModel(attackPayload(), recordWith(attacks));
+
+    expect(model.attackResultLines).toEqual([
+      '(1, 0) FELL ← (0, 1) force 4 margin -4',
+      '(1, 0) HELD ← (0, 1) force 4 margin +5',
+    ]);
+  });
+
+  it('copies the report model\'s own result lines, never recomputing a number', () => {
+    const record = recordWith([recordAttack()]);
+    const model = buildAttackModel(attackPayload(), record);
+    const report = buildDefenceReport(attackPayload(), record);
+
+    expect(model.attackResultLines).toEqual(
+      report.rows.map((row) => row.resultLine),
+    );
+  });
+
+  it('is total: a missing record publishes no result lines', () => {
+    const model = buildAttackModel(attackPayload());
+    expect(model.attackResultLines).toEqual([]);
+  });
+
+  it('is total: a quiet tick publishes no result lines', () => {
+    const model = buildAttackModel(attackPayload(), recordWith([]));
+    expect(model.attackResultLines).toEqual([]);
   });
 });
 

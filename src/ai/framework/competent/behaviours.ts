@@ -96,7 +96,13 @@ import {
 } from './hitPrediction';
 import type { BotSteeringIntent } from '../../botDecision';
 import { resolveAimAlignSeconds, resolveShotSpeed, type CompetentBotTunables } from './tunables';
-import { botWrapWorld, wrappedAxisDelta, wrappedDelta, wrappedDistance } from '../wrapGeometry';
+import {
+  botWrapWorld,
+  routeDistance,
+  routeWrapWorld,
+  wrappedAxisDelta,
+  wrappedDelta,
+} from '../wrapGeometry';
 import { farthestSpawnRegion } from '../worldModel';
 import type { WrapWorld } from '../wrapGeometry';
 
@@ -510,6 +516,9 @@ function resolveHittableTarget(
     probe.y = candidate.y;
     probe.vx = tracked.vx;
     probe.vy = tracked.vy;
+    // Judge the candidate on the route it can actually take: a bounded target
+    // (`wrapAware: false`) uses the raw straight line
+    // (AH-0MXROBKRU0035UDM).
     const solution = resolveFireSolution(player, probe, {
       shotSpeed,
       alignSeconds,
@@ -519,11 +528,11 @@ function resolveHittableTarget(
       weaponRange,
       iterations: t.aimLeadIterations,
       tunables: t,
-      world: wrapWorld,
+      world: routeWrapWorld(candidate.wrapAware, wrapWorld),
       classSampling: false,
     });
     if (!solution.hit) continue;
-    const distance = wrappedDistance(player, candidate, wrapWorld);
+    const distance = routeDistance(player, candidate, wrapWorld);
     const score = weight(candidate) / (1 + distance);
     if (preferLineSweep) {
       const lineHits = countShotLineTargets(
@@ -579,7 +588,9 @@ interface StickyTarget {
  * slot while it is still in the goal's target set, and only adopts a new one
  * when the old one is gone (killed, out of range, or no longer valid). Targets
  * are matched by the bot-side id when both carry one, otherwise by position
- * within {@link STICKY_TARGET_RADIUS_PX}.
+ * within {@link STICKY_TARGET_RADIUS_PX} on the wrapped torus, so a body that
+ * re-enters through the opposite seam is still the same target
+ * (AH-0MXROBHSA0058ALI).
  *
  * Gated by `aimLockEnabled` (off in the compiled defaults) so every pre-change
  * fixture stays byte-identical.
@@ -600,13 +611,13 @@ function holdEngagedTarget(
     const sticky = targets.find((candidate) =>
       previous.id !== undefined && candidate.id !== undefined
         ? candidate.id === previous.id
-        : Math.hypot(candidate.x - previous.x, candidate.y - previous.y) <=
+        : routeDistance(previous, candidate, wrapWorld) <=
           STICKY_TARGET_RADIUS_PX,
     );
     if (sticky) {
       chosen = {
         point: sticky,
-        distance: wrappedDistance(player, sticky, wrapWorld),
+        distance: routeDistance(player, sticky, wrapWorld),
       };
     }
   }
@@ -645,8 +656,8 @@ function engageBehaviour(
       const targets = isBoss
         ? bossTargets(view.world)
         : isEnemy
-          ? enemyTargets(view.world)
-          : asteroidTargets(view.world);
+          ? enemyTargets(view.world, content)
+          : asteroidTargets(view.world, content);
       const wrapWorld = botWrapWorld(t);
       // Solve inputs from the ship's live physics through the snapshot seam
       // (AH-0MWR04ZDU0005O8J · AC2): the primary travelling shot's speed is
@@ -706,6 +717,9 @@ function engageBehaviour(
       );
 
       const profile = content.resolveEnemy(best.point.contentId);
+      // A bounded archetype (`wrapAware: false`) is aimed and led on the raw
+      // route it can actually take (AH-0MXROBKRU0035UDM).
+      const routeWorld = routeWrapWorld(profile.wrapAware, wrapWorld);
       const engagementRange = profile.engagementRange ?? t.engagementRange;
       // Weapon-aware standoff (AH-0MXLUFS5T001G8DJ): close to a distance that
       // covers more of the active loadout (coverage-count rule, clamped by the
@@ -769,11 +783,11 @@ function engageBehaviour(
               alignSeconds,
               t.aimLeadIterations,
               t,
-              wrapWorld,
+              routeWorld,
               motion.scratch,
             )
           : { x: best.point.x, y: best.point.y };
-      const objective = wrappedDelta(player, aimPoint, wrapWorld);
+      const objective = wrappedDelta(player, aimPoint, routeWorld);
       // Kiting (AC3): inside the standoff and needing more separation, hold
       // reverse while keeping the nose on the aim target (the objective still
       // points at the target, so the actuator backs away).  Only fires on a
@@ -836,7 +850,7 @@ function engageBehaviour(
                 horizon: t.holdFireHorizonSeconds,
                 weaponRange,
               },
-              wrapWorld,
+              routeWorld,
             )
           : null;
       // Aim posture (AH-0MX8QSRT8000GPL8): inside the weapon's reach there is
@@ -979,6 +993,8 @@ function engageBehaviour(
           // pre-change fixtures are byte-identical; the shipped preset turns
           // it on.
           aimLock: t.aimLockEnabled,
+          courseState: view.memory.committedBearing,
+          dt: view.dt,
         },
         // The engaged target's bot-side identity, so the governor can decay the
         // adaptive aim error on confirmed hits and re-arm it on a target
@@ -1039,7 +1055,11 @@ function evadeBehaviour(t: CompetentBotTunables): BotBehaviour {
       } else {
         const nearest = nearestTarget(view.world.hazards, player, wrapWorld);
         if (nearest) {
-          const away = wrappedDelta(nearest.point, player, wrapWorld);
+          const away = wrappedDelta(
+            nearest.point,
+            player,
+            routeWrapWorld(nearest.point.wrapAware, wrapWorld),
+          );
           ax = away.x;
           ay = away.y;
         }
@@ -1049,6 +1069,8 @@ function evadeBehaviour(t: CompetentBotTunables): BotBehaviour {
       return planSteering({ x: ax, y: ay }, view.world, t, {
         thrust: true,
         longTravel: false,
+        courseState: view.memory.committedBearing,
+        dt: view.dt,
       });
     },
   };
@@ -1150,6 +1172,8 @@ function orbitSweepBehaviour(
       return planSteering(objective, view.world, t, {
         thrust: mayThrust(view.snapshot, t, distance, t.repositionRadius),
         longTravel: distance >= t.longTravelDistance,
+        courseState: view.memory.committedBearing,
+        dt: view.dt,
       });
     },
   };

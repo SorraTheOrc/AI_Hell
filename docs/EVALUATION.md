@@ -291,8 +291,69 @@ table for the opportunistic-collection change is recorded in
 the turn-press cadence table is in
 [BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
 
+**Reverse-press emission carry (AH-0MXTGQ8PE0053GBZ · AH-0MY31G7TP006H5KG).**
+At the human cadence the nose crossed the burn alignment that gates the retro
+press more often, so the *emitted* reverse channel flickered even though the
+`reversePresses` counter read 0 on the shipped preset. The governor now carries
+a held reverse press through the alignment gate — gated on the same
+`humanTurnPressBandEnabled()` predicate as the turn-press band, touching only
+the `reverse` flag and consuming no RNG draw — so one reverse press is one
+visible burn. With the carry the arena oscillation sweep (seeds 1/7/42) measures
+pooled `reverseTransitionsPerSecond` **0.9844 /s** (was 3.8911 /s) and the arena
+cap in `src/ai/eval/oscillation.test.ts` is restored to its measured **1.7 /s**.
+The before/after shipped-preset skirmish measures are recorded in
+[BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
+
 Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
 — arms, report/compare contract, exit codes and extension points.
+
+## Boundary-confusion harness
+
+The demo bot's seam-crossing behaviour has a deterministic counter suite
+(`src/ai/eval/boundaryConfusion.ts`, child AH-0MXROB5L0005E88T of epic
+AH-0MXRLSINN007930D) so a boundary fix is verified against a number instead of
+by eye. It is a **pure fold over a per-tick trace** — no wall clock, no RNG —
+mirroring `turnChurn.ts`'s trace-in / counters-out shape:
+
+| Counter | What it counts |
+|---|---|
+| `seamCrossings` | Ticks where the ship's position wraps across a field edge (a raw jump of more than half the field on either axis). |
+| `bearingFlips` | Post-crossing ticks where the ship's heading turns more than 90° away from the bearing it was committed to at the crossing (the "target is now behind me across the seam" flip). |
+| `uTurns` | Post-crossing ticks where the ship's heading reverses by more than 90° relative to its heading at the crossing, target or no target. |
+| `hesitationTicks` | Post-crossing ticks where the ship's speed falls below `BOUNDARY_HESITATION_SPEED_PX_S` (20 px/s) — a hover instead of progress. |
+
+The **post-crossing window** is read from the named
+`CompetentBotTunables.postSeamCrossingWindowSeconds` field (1 s at 60 Hz),
+never a literal in the harness or its tests, and the report records the window
+it folded with; a reversed heading beyond the window is not counted. The
+counter names are exported as `BOUNDARY_CONFUSION_COUNTERS` so the harness,
+the baseline guard and any report cannot drift. `summariseBoundaryConfusion`
+folds a supplied trace; `runBoundaryConfusion` flies the documented seeded
+arena matrix through the shipped compiled-default brain (`createCompetentBotBrain`)
+and folds each run. The metric is re-exported from the eval CLI core
+(`src/ai/eval/cli.ts`) and `src/ai/eval/index.ts`; the arena itself is the
+same closed-loop headless arena described above, so it measures the same
+wrapped world the bot faces in the game.
+
+The documented matrix is seeds **7, 42 and 5**, **1800 ticks** each at
+`1/60` s (`BOUNDARY_CONFUSION_SEEDS` / `BOUNDARY_CONFUSION_TICKS` /
+`BOUNDARY_CONFUSION_DT`), chosen so the pooled baseline exercises every
+counter. Run the re-measurement and its guards with:
+
+```bash
+# re-measure the matrix and assert it reproduces the pinned baseline
+npx vitest run --project unit src/ai/eval/boundaryConfusion.test.ts
+```
+
+The pinned baseline lives at
+[`src/ai/eval/boundaryConfusion.baseline.json`](../src/ai/eval/boundaryConfusion.baseline.json)
+and is re-run by `src/ai/eval/boundaryConfusion.test.ts` (two runs
+byte-identical, exact match against the fixture, window recorded). It is the
+**pre-change** figure for the shipped compiled-default brain — where
+`committedBearingToleranceRad` is `0`, the carry's kill switch — and its
+pooled baseline reads **11 seam crossings, 7 bearing flips, 1 U-turn and 14
+hesitation ticks** over 5303 ticks. The seam-crossing rule itself is recorded
+in [BOT_FRAMEWORK §9.11](./BOT_FRAMEWORK.md#911-wrap-aware-torus-model-ah-0mvmisf0q00314lg).
 
 ## Same-seed human comparison
 
@@ -524,13 +585,21 @@ are exposed and the ring is not secured.
 > `truncateCampaignForDeployment` (`DEPLOYMENT_WAVE_COUNT = 5`), measured at the
 > wave-5 composition clear; the mini-boss encounter's own duration is not
 > simulated (documented fidelity gap). The grind verdicts are re-rated against
-> the producer-set per-hex budget: both rings read `within-tolerance`, each
-> re-ruled by the linked rebalancing items AH-0MWFDQ9EY004NO4X (ring 1) and
-> AH-0MWFDQCFV007BZE5 (ring 2). The arena also models the shipped game's
-> kill-drop mineral economy (AH-0MWT5CRJ600382MS), which pays salvage for every
-> wreck, plus hostile mineral absorption (AH-0MWT5CSF8003CFQF), which re-drops
-> the swallowed count — both lifted the grind lines without touching a window or
-> the budget.
+> the producer-set per-hex budget: ring 1 reads `in-window` and ring 2
+> `within-tolerance`, each re-ruled by the linked rebalancing items
+> AH-0MWFDQ9EY004NO4X (ring 1) and AH-0MWFDQCFV007BZE5 (ring 2). The arena also
+> models the shipped game's kill-drop mineral economy (AH-0MWT5CRJ600382MS),
+> which pays salvage for every wreck, plus hostile mineral absorption
+> (AH-0MWT5CSF8003CFQF), which re-drops the swallowed count — both lifted the
+> grind lines without touching a window or the budget. It also models the hex
+> **strength/weakness charge** (AH-0MXHFY230007CTR8): every connected enemy shot
+> resolves its verdict through the shipped pure matchup rule and spends the
+> charged hit points barrier-first, which re-measured the pair to 38.8 / 55.8
+> min; retiring the edge clearance term (AH-0MXROBAX0002NNT0) re-measured them
+> to 39.3 / 51.1 min, the producer-approved Quake/Arc AOE radius increase
+> (AH-0MXTO6GDK003K79Y) re-measured ring 2 to 57.3 min (ring 1 unchanged at
+> 39.3 min), and judging bounded hazards on their raw route
+> (AH-0MXROBKRU0035UDM) re-measured them to 39.4 / 57.8 min.
 
 Committed evidence:
 [`docs/dev/ring-timing-baseline.json`](./dev/ring-timing-baseline.json)
@@ -538,22 +607,22 @@ Committed evidence:
 
 | Ring | Line | Per-deployment (mean) | Total (mean, min–max) | Losses | Expected losses | Budget |
 |---|---|---|---|---|---|---|
-| 1 (6 hexes) | grind | 14.97 min | **33.1 min** (23.8–46.9) | 3.7 | 3.7 | 30–90 min · **in-window** (AH-0MWFDQ9EY004NO4X) |
-| 1 (6 hexes) | rush | 0.21 min | **11.8 min** (11.0–12.7) | 1.0 | 4.5 | not applicable (ring not secured) |
-| 2 (12 hexes) | grind | 26.15 min | **60.2 min** (51.8–74.5) | 7.0 | 7.0 | 60–180 min · **in-window** (AH-0MWFDQCFV007BZE5) |
-| 2 (12 hexes) | rush | 1.29 min | **35.3 min** (24.3–47.1) | 1.0 | 8.7 | not applicable (ring not secured) |
+| 1 (6 hexes) | grind | 16.75 min | **39.4 min** (26.4–46.3) | 4.3 | 4.3 | 30–90 min · **in-window** (AH-0MWFDQ9EY004NO4X) |
+| 1 (6 hexes) | rush | 0.21 min | **11.8 min** (11.0–12.6) | 1.0 | 5.3 | not applicable (ring not secured) |
+| 2 (12 hexes) | grind | 24.29 min | **57.8 min** (54.8–61.3) | 7.0 | 7.0 | 60–180 min · **within-tolerance** (AH-0MWFDQCFV007BZE5) |
+| 2 (12 hexes) | rush | 1.22 min | **34.6 min** (29.8–43.1) | 1.0 | 10.4 | not applicable (ring not secured) |
 
 The **Per-deployment (mean)** column is the artifact's
 `summary.deploymentMinutes.mean` for that ring and line — the measured arena
 time of a single one-level deployment, which is what the retry term replays and
 what the grind totals are built from. It is deliberately **not** the ring total
-(that is the next column): ring 2 grind is 26.15 min of measured deployments
-plus 24 min of modelled between-sortie visits plus 10.06 min of modelled retries
+(that is the next column): ring 2 grind is 24.29 min of measured deployments
+plus 24 min of modelled between-sortie visits plus 9.47 min of modelled retries
 (seven losses replaying their own measured length) plus 0.0 min of re-capture,
-which sums to the 60.2 min total. The retries term is the seed-set aggregate,
-not seed 1's sample: its **10.06 min mean is ≈16.7 % of the 60.2 min mean total**,
+which sums to the 57.8 min total. The retries term is the seed-set aggregate,
+not seed 1's sample: its **9.47 min mean is ≈16.4 % of the 57.8 min mean total**,
 and the operator-facing text report prints it as
-`retries 10.1 min (min 4.7, max 17.1)`. The report renders the
+`retries 9.5 min (min 7.6, max 12.4)`. The report renders the
 `between sorties`, `retries` and `exposed re-capture` lines from the same
 summary aggregates — the seed-set mean with its min–max — so the printed text
 and the JSON artifact always describe the same population, never seed 1's
@@ -566,10 +635,16 @@ honours each wave's `shootEnabled` gate (AH-0MWFDQ9EY004NO4X), so the levels
 1–3 opening is the no-fire sortie it is in the game: the weaker hexes are
 captured and the firing tail is lost. Since the arena began modelling the
 shipped game's kill-drop mineral economy (AH-0MWT5CRJ600382MS), every wreck pays
-salvage, so the firing tail shortens: ring 1 grind measures **33.1 min** and
-sits **in-window** of the derived 30–90 window (3.1 min above the 30-minute
-window floor), while ring 2 grind **60.2 min** sits **in-window** of the
-derived 60–180 window (0.2 min above the window floor). The pair was
+salvage, so the firing tail shortens: ring 1 grind measures **39.4 min** and
+sits **in-window** of the derived 30–90 window (9.4 min above the 30-minute
+window floor), while ring 2 grind **57.8 min** sits **within-tolerance** of the
+derived 60–180 window (2.2 min below the window floor, inside the 12-minute
+tolerance). The arena modelling the hex strength/weakness charge
+(AH-0MXHFY230007CTR8) moved the pair to 38.8/55.8 min, the edge clearance term
+retiring (AH-0MXROBAX0002NNT0) re-measured them to 39.3/51.1 min, the
+producer-approved Quake/Arc AOE radius increase (AH-0MXTO6GDK003K79Y)
+re-measured the pair to 39.3/57.3 min, and judging bounded hazards on their raw
+route (AH-0MXROBKRU0035UDM) re-measured them to 39.4/57.8 min. Before that the pair was
 re-measured to 33.1/60.2 min when the review follow-up retuned the competent
 bot's mineral eagerness after the on-route diversion bonus changed its pickup
 routing (AH-0MXLSW8A6009B3KE), after 26.8/57.9 min when the 75 %
@@ -582,9 +657,9 @@ tolerance** of each window's width (±6 min for ring 1, ±12 min for ring 2).
 Each verdict is re-computed by the harness and re-ruled by its own linked
 rebalancing item — **AH-0MWFDQ9EY004NO4X** (ring 1) and
 **AH-0MWFDQCFV007BZE5** (ring 2) — never re-worded.
-- **The playstyle trade is real.** The rush line is **faster** (11.8 vs 33.1 min
-for ring 1; 35.3 vs 60.2 min for ring 2) but **riskier** — it leaves five (ring
-1) / eleven (ring 2) hexes exposed (≈3.5 / 7.7 expected retakes), forfeits the
+- **The playstyle trade is real.** The rush line is **faster** (11.8 vs 39.4 min
+for ring 1; 34.6 vs 57.8 min for ring 2) but **riskier** — it leaves five (ring
+1) / eleven (ring 2) hexes exposed (≈5.3 / 10.4 expected retakes), forfeits the
 salvage of its failed attempts and does not secure the ring, while the grind
 secures it. Neither line dominates.
 - **The retry allowance prices only the lost attempts.** A captured sortie is
@@ -644,6 +719,10 @@ attack chance.
 - `src/ai/eval/experienceTargets.test.ts` — the intended-experience targets
   schema, the pure comparator and the validation report
   ([`docs/EXPERIENCE_VALIDATION.md`](./EXPERIENCE_VALIDATION.md)).
+- `src/ai/eval/boundaryConfusion.test.ts` — the boundary-confusion metric:
+  trace folds, the named post-crossing window and the pinned baseline (this
+  document's
+  [Boundary-confusion harness](#boundary-confusion-harness) section).
 - `src/ai/eval/ringTiming.test.ts` — the ring-timing harness: deployment plan,
   modelled allowances, budget verdicts, determinism against the real arena, the
   two ring budgets and the rush-vs-grind comparison (this document's

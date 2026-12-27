@@ -600,7 +600,7 @@ describe('AOE weapons — shared dispatch and effect resolution (F1)', () => {
   it('F3 — Quake reaches an enemy outside Nova’s radius, damaging it once for low 1-hit damage', async () => {
     const scene = await boot();
     // 37 px from the ring centre with a zero-radius hit circle: outside Nova's
-    // 34 px ring, inside Quake's 40 px ground wave.
+    // 34 px ring, inside Quake's 50 px ground wave.
     const outsideNova = new StubEnemy(scene, 137, 100, 0);
     scene.entities.push(outsideNova);
 
@@ -1014,7 +1014,7 @@ describe('Arc never affects asteroids (AH-0MVNSIG1O0049G69)', () => {
     const player = scene.addPlayer({ x: 100, y: 100 });
     player.equipWeapon('arc');
     // enemyA 30 px from the ship; the rock sits 20 px from enemyA (nearer
-    // than enemyB at 42 px, inside the shipped 46 px chain reach), so the
+    // than enemyB at 42 px, inside the shipped 56 px chain reach), so the
     // geometric next hop is the rock — the chain must step over it without
     // absorbing a link.
     const enemyA = new StubEnemy(scene, 130, 100);

@@ -165,7 +165,7 @@ function fixturesFor(ringIndex: AuthoredRingIndex, seed: number): readonly RingH
  * The generated **variety sample** ring 3 at the pinned fixture seed: 18 hexes
  * from the same `6 × n` geometry every ring uses, carrying the three post-MVP
  * variety axes (personalities including both shared mechanics, contracts and
- * the fortress/cache landmarks) so the axis items and their tests share one
+ * the cache landmark) so the axis items and their tests share one
  * generated example.
  */
 export const VARIETY_RING_DEFINITIONS: readonly HexRingDefinition[] =

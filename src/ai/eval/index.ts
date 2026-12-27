@@ -67,6 +67,24 @@ export {
   type InterWaveActivityReport,
 } from './activity';
 export {
+  BOUNDARY_CONFUSION_COUNTERS,
+  BOUNDARY_CONFUSION_DT,
+  BOUNDARY_CONFUSION_SEEDS,
+  BOUNDARY_CONFUSION_TICKS,
+  BOUNDARY_HESITATION_SPEED_PX_S,
+  boundarySamplesFromTelemetry,
+  runBoundaryConfusion,
+  summariseBoundaryConfusion,
+  type BoundaryConfusionCounter,
+  type BoundaryConfusionOptions,
+  type BoundaryConfusionReport,
+  type BoundaryConfusionRunOptions,
+  type BoundaryConfusionRunRow,
+  type BoundaryConfusionSample,
+  type BoundaryConfusionSummary,
+  type BoundaryTelemetryOptions,
+} from './boundaryConfusion';
+export {
   ENGAGED_SHARE_TOLERANCE,
   HIT_RATE_TOLERANCE,
   NOTHING_ACTIONABLE_IDLE_SHARE_MAX,

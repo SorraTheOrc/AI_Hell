@@ -101,6 +101,16 @@ describe('buildBotWorld', () => {
     expect(world.nearestEnemyDistance).toBeCloseTo(160, 6);
   });
 
+  it('judges a bounded enemy on its raw route and carries the flag on the hazard (AH-0MXROBKRU0035UDM)', () => {
+    const snapshot = makeSnapshot({
+      player: { x: 100, y: 270, vx: 0, vy: 0 },
+      enemies: [enemy(900, 270, 'march', true)],
+    });
+    const world = buildBotWorld(snapshot, undefined, COMPETENT_BOT_CONTENT);
+    expect(world.hazards[0].wrapAware).toBe(false);
+    expect(world.nearestEnemyDistance).toBeCloseTo(800, 6);
+  });
+
   it('returns Infinity when there is no live enemy and no player', () => {
     expect(buildBotWorld(makeSnapshot()).nearestEnemyDistance).toBe(
       Number.POSITIVE_INFINITY,

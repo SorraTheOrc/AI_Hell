@@ -225,6 +225,11 @@ function armTunables(
     human.aimTurnHoldMs = 0;
     // The turn-press cadence (AH-0MXLSTZFM0086W20) post-dates the fixture too.
     Object.assign(human, PRE_CHANGE_TURN_CADENCE);
+    // The committed-course seam carry (AH-0MXROBEEW009EF79) post-dates the
+    // fixture too, and the shipped Default preset enables it, so the control
+    // arm keeps the compiled kill switch.
+    competent.committedBearingToleranceRad =
+      COMPETENT_BOT_TUNABLES.committedBearingToleranceRad;
   }
   Object.assign(competent, overrides.competent);
   Object.assign(human, overrides.human);

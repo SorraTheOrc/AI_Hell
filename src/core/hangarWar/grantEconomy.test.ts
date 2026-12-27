@@ -36,7 +36,7 @@ import {
   resolveHexGrant,
   withGrantedEntry,
 } from './captureCycle';
-import { createDefaultPayload } from './hangarWarStore';
+import { createDefaultPayload, parseHangarWarPayload } from './hangarWarStore';
 import { createRingState, generateSeededRing } from './hexRing';
 import { findHangarEntry, MAX_PERMANENT_LEVEL } from './hangarEconomy';
 import { MAX_LEVEL } from '../GameState';
@@ -347,6 +347,30 @@ describe('withGrantedEntry — level-scaling repeat rule (AC3/AC6)', () => {
     // Every repeat past the cap is a real effect through the shipped banking
     // rule, never a silent no-op.
     expect(hangar.bankedMinerals).toBe(GRANT_REPEAT_MINERALS * 4);
+  });
+
+  it('keeps a grant-raised level above the purchase ceiling through a save/load round trip (AH-0MXWT7FDM000Q2DH)', () => {
+    // One grant records ownership; every repeat after it raises the level, so
+    // seven grants leave a level-7 row (six repeats, base 1 → 7) — above the
+    // purchase ladder (MAX_PERMANENT_LEVEL) and inside the storage bound
+    // (MAX_LEVEL).
+    let hangar = createDefaultPayload(7).hangar;
+    const grant = resolveHexGrant('spread')!;
+    for (let repeat = 0; repeat < 7; repeat += 1) {
+      hangar = withGrantedEntry(hangar, grant);
+    }
+    const raised = MAX_PERMANENT_LEVEL + 2;
+    expect(hangar.weaponLevels).toEqual([{ id: 'spread', level: raised }]);
+
+    const payload = createDefaultPayload(7);
+    payload.hangar.weaponLevels = hangar.weaponLevels;
+    const loaded = parseHangarWarPayload(payload);
+    expect(loaded).not.toBeNull();
+    // The store's storage ceiling is the campaign MAX_LEVEL, so the
+    // grant-raised row round-trips unchanged instead of clamping back to 5.
+    expect(loaded!.hangar.weaponLevels).toEqual([
+      { id: 'spread', level: raised },
+    ]);
   });
 
   it('raises a power-up repeat through powerUpLevels', () => {

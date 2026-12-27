@@ -56,6 +56,7 @@ import {
   resolveActiveLoadout,
   resolvePlayerStrength,
 } from './hangarEconomy';
+import { MAX_LEVEL } from '../GameState';
 import {
   defenderHasPersistedUpgrades,
   frontierClockFor,
@@ -1453,15 +1454,37 @@ describe('hangar permanent levels through the store (AH-0MWI5AG1X0007XZH)', () =
     const loaded = parseHangarWarPayload(payload);
 
     expect(loaded).not.toBeNull();
-    // Levels are clamped to the shared ceiling, duplicates collapse to the
-    // highest, junk rows are dropped and a power-up id in the weapon bucket
-    // (or a consumable anywhere) is never kept as an upgradeable level.
+    // Levels are clamped to the storage ceiling (the campaign `MAX_LEVEL`,
+    // AH-0MXWT7FDM000Q2DH), duplicates collapse to the highest, junk rows are
+    // dropped and a power-up id in the weapon bucket (or a consumable
+    // anywhere) is never kept as an upgradeable level.
     expect(loaded!.hangar.weaponLevels).toEqual([
-      { id: 'spread', level: MAX_PERMANENT_LEVEL },
+      { id: 'spread', level: MAX_LEVEL },
     ]);
     expect(loaded!.hangar.powerUpLevels).toEqual([{ id: 'magnet', level: 2 }]);
     // The rest of the hangar is salvaged untouched.
     expect(loaded!.hangar.bankedMinerals).toBe(240);
+  });
+
+  it('round-trips a grant-raised level above the purchase ceiling unchanged (AH-0MXWT7FDM000Q2DH)', () => {
+    // A hex-grant repeat may raise a level to the campaign MAX_LEVEL; the
+    // store must persist it, never clamping it back to the purchase ladder.
+    const grantRaised = MAX_PERMANENT_LEVEL + 2;
+    const payload = validRecord();
+    hangarRecord(payload).weaponLevels = [{ id: 'spread', level: grantRaised }];
+
+    const loaded = parseHangarWarPayload(payload);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.hangar.weaponLevels).toEqual([
+      { id: 'spread', level: grantRaised },
+    ]);
+
+    // ... and through the full save/load path, byte-for-byte.
+    const storage = createInMemoryHangarWarStorage();
+    saveHangarWarPayload(loaded!, storage);
+    expect(loadHangarWarPayload(storage)!.hangar.weaponLevels).toEqual([
+      { id: 'spread', level: grantRaised },
+    ]);
   });
 
   it('never writes a consumable or field-pickup-only kind as an upgradeable level (AC5)', () => {

@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.7.0 (2026-12-27)
+> **Release focus:** This release focuses on tightening Hex War's combat readability and progression rules, with single-attack AI hexes, red past-attack arrows and LAST SORTIE results on the map, and drops limited to what your current ring can field. It also refines Quake's wider ground wave and punchier audio, simplifies the boss health bar, and hardens demo playback, verification and worktree checks.
+### Features
+- Removed the fortress hex so one boss win now captures a hex outright. (AH-0MY058T11009BCYE)
+- Widened Quake's ground wave by about 25% so it clears more bullets and hits more enemies than Nova. (AH-0MXTO6GDK003K79Y)
+- Limit each AI hex in Hex War to one attack per wave, so incoming threats are easier to read and counter. (AH-0MXNV14NK004769S)
+- Watch Demo now starts a fresh run right after the defeat screen, so the demo keeps playing instead of stalling. (AH-0MXEIPM26003NW3M)
+- Limit Hex War drops and rewards to weapons and power-ups your current ring can field, keeping ring progression consistent. (AH-0MXCGXMUC009G97Q)
+- Ring-timing balance checks now measure hex strength/weakness effects, extending the earlier matchup rule. (AH-0MXHFY230007CTR8)
+- Clarified the main-menu resume option as "Continue Skirmish" so saved runs are easy to identify. (AH-0MXEIQT9Y0028ZUL)
+- Simplified the boss health bar by removing grey resisted-hit pips for a cleaner, more readable look. (AH-0MXB2DCRL002FM28)
+### Bug Fixes
+- Fitted hex-map tile labels so badges, coordinates and tags stay centred and readable inside each hex. (AH-0MY1JEXUE00392DT)
+- Hardened post-push verification so builds are confirmed green before release. (AH-0MY4QJ8CM00210IV)
+- Hardened post-push verification so builds are confirmed green before release. (AH-0MY3D3FRX00620MQ)
+- Refined the demo bot's steering so it keeps its course across screen edges instead of hesitating or turning back. (AH-0MXRLSINN007930D)
+- Hardened post-push verification so builds are confirmed green before release. (AH-0MY4XRAK8003LML5)
+- Hex map now shows red past-attack arrows and per-attack LAST SORTIE results alongside green incoming arrows. (AH-0MXNVH216005CG5W)
+- Hardened worktree placement checks so concurrent activity in other worktrees no longer discards a child's finished work. (AH-0MXSU0QKW0040NWP)
+- Hardened promo capture to report failed recordings and stop early instead of burning the full budget. (AH-0MXQ4DSHX002RCEZ)
+- Keep hex-granted weapon and power-up levels above 5 after saving and reloading. (AH-0MXWT7FDM000Q2DH)
+- Added a punchy slap-bass attack to Quake fire and impact so they're audible on laptop and phone speakers. (AH-0MXTNVKE50051CTJ)
+- Gym power-up drops now spawn clear of your ship's pickup range, so they need a deliberate approach. (AH-0MWRUY23U0079IUG)
+### Other
+- Documented proposed and rejected gameplay mechanics in the design record to keep ideas distinct from shipped features. (AH-0MWL7VOJZ009F5F0)
+> [Play the alpha release](https://sorratheorc.github.io/AI_Hell/). Provide feedback in [Discord](https://discord.gg/gUKQTFkzQ4)
+
 ## v0.6.0 (2026-12-24)
 > **Release focus:** This release focuses on making combat and progression more varied and fair, with enemies that weave, curve, and attack using mines, homing missiles, and lasers, alongside weapon upgrades that mix rapid, long-range, and area types. It also improves the AI and demo bot behavior, generates endless seeded hex maps, and clarifies hex intel and sortie reports for players.
 ### Features

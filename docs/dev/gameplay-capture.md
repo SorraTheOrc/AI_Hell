@@ -303,6 +303,26 @@ rather than clobbered). `--dry-run` reports the deficits and how many runs the
 first batch would record, writing nothing, recording nothing and spawning no
 `vidc`.
 
+**The fill loop observes its own captures** (AH-0MXQ4DSHX002RCEZ). A recorded
+run is not progress until its footage is usable: `runCapture` reports a failed
+clip as `{ ok: false, error, partialPath, salvageMessage }` instead of throwing,
+and a salvaged clip stays at `<stem>.partial.webm`, which the default `--pattern`
+excludes. The loop therefore classifies each batch it records:
+
+- a **failed clip** (`ok: false`, or a clip whose `<stem>.webm` never landed and
+  is only present as `<stem>.partial.webm`) ends the run after that one attempt
+  with the clip's own reason and salvage path, and spawns no render. The message
+  does not advise retuning `DEFAULT_INTENSITY_ARC_CONFIG` — the arc was not the
+  problem;
+- a batch of **usable** clips that left every short band's `longest available`
+  unchanged ends the run after that attempt with the per-band
+  `needs Xs, longest available Ys` detail, instead of re-recording the same
+  footage until `--max-runs` / `--max-wall-clock` is spent;
+- a runner that reports no per-clip outcome trips neither guard.
+
+A batch that adds footage and still cannot fill the arc keeps recording, bounded
+by `--max-runs` and `--max-wall-clock` as before.
+
 **Options.** `--dir` names the directory of captures to plan **from** and
 defaults to `capture-output/`; the output defaults to `<dir>/promo.mp4`; the
 clip pattern filters **which captures feed the arc** (default: every `.webm`
@@ -900,13 +920,32 @@ release, not before.
 ### Demo game-over dwell
 
 For the captured tail to show the outcome, the demo/attract mode holds on the
-game-over screen before returning to the menu (AH-0MUXZ4CAE008QRFZ). On game
-over the demo starts the shared `GameOverScene` with `{ demo: true }`, which
-renders VICTORY/DEFEAT + the final score without leaderboard qualification or
-initials and auto-returns to the menu after **`DEMO_GAME_OVER_DWELL_MS`**
-(single-source, **>= the capture tail**). Normal (non-demo) play is unchanged,
-and a demo run is **non-scoring**. The dwell is resolved by the pure
-`resolveDemoGameOverDwellMs` / `shouldDemoReturnToMenu` helpers.
+game-over screen for **5 s**, then starts the next demo run **directly**
+(AH-0MUXZ4CAE008QRFZ, AH-0MXHE4NJS0092TUM). On game over the demo starts the
+shared `GameOverScene` with `{ demo: true, demoCycleIndex }`, which renders
+VICTORY/DEFEAT + the final score without leaderboard qualification or
+initials and holds for **`DEMO_GAME_OVER_DWELL_MS`** (5 000 ms; single-source,
+**>= the capture tail**). When the dwell elapses, `GameOverScene` starts the
+next demo run directly — the arcade demo (`PlayScene`) or, when the Hangar War
+flag is ON, the Hangar War traversal (`HexMapScene`) — without routing through
+`MenuScene` and without waiting for the 15 s idle-attract timer. The
+arcade/Hangar War alternation continues across restarts; with the Hangar War
+flag OFF the cycle collapses to the arcade demo only. The 15 s
+`ATTRACT_IDLE_TIMEOUT_MS` timer is **entry-only**: it starts the watch loop
+from the menu idle state, and once a demo is running the loop restarts itself
+from the game-over dwell. Player input still wins: the **Return to Menu**
+control on the demo game-over screen (and ESC during the run) exits to
+`MenuScene`. Normal (non-demo) play is unchanged, and a demo run is
+**non-scoring**.
+
+Both decisions have a **single source** in `scripts/capture-run-lifecycle.mjs`:
+`resolveDemoGameOverDwellMs` (with `shouldDemoReturnToMenu`) resolves and
+clamps the dwell, and `resolveDemoKindAfterAdvance` picks the next demo
+(`arcade` vs `hangarWar`) and advances the cycle index for both `GameOverScene`
+and `MenuScene.scheduleAttractTimer`, so the defeat restart and the menu's
+attract timer cannot drift. `demoDwellMs` and `demoCycleIndex` travel in the
+scene-start data (`MenuScene → PlayScene → GameOverScene` and the Hangar War
+`PlayScene → HexMapScene` return), so both survive a restart.
 
 ### Cost of long runs
 
@@ -2613,7 +2652,7 @@ full`) or `npm run build`.
 | `scripts/capture-gameplay.d.mts` | Types for the capture orchestrator's pure arg/mode helpers |
 | `scripts/capture-progress.mjs` | Pure duration / ETA / progress-bar + audio-summary formatting + setup hint |
 | `scripts/capture-progress.d.mts` | Types for the progress module |
-| `scripts/capture-run-lifecycle.mjs` | Pure run-lifecycle contracts: signal encode/decode, tail/cap arithmetic, the `waitForRunEnd` loop, run summary, demo dwell and the shared capture limits (`MAX_CAPTURE_CHUNK_BYTES`, `CAPTURE_PROBE_PREFIX_BUDGET_BYTES`) |
+| `scripts/capture-run-lifecycle.mjs` | Pure run-lifecycle contracts: signal encode/decode, tail/cap arithmetic, the `waitForRunEnd` loop, run summary, the demo game-over dwell and next-demo decision helpers (`resolveDemoGameOverDwellMs` / `shouldDemoReturnToMenu`, `resolveDemoKindAfterAdvance`) and the shared capture limits (`MAX_CAPTURE_CHUNK_BYTES`, `CAPTURE_PROBE_PREFIX_BUDGET_BYTES`) |
 | `scripts/capture-run-lifecycle.d.mts` | Types for the run-lifecycle module |
 | `scripts/capture-chunk-sink.mjs` | Bounded streaming chunk sink: append-decode-write each recorder chunk to `<stem>.partial.webm`, report `bytesWritten`/`chunkCount`/`peakPendingBytes`, finalise by rename |
 | `scripts/capture-chunk-sink.d.mts` | Types for the chunk sink |

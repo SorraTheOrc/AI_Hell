@@ -17,7 +17,8 @@
  * and GDD §8.2 *Hex variety*. Producer answers Q1 = b, Q2 = a, Q3 = a
  * (2026-11-13) — personalities are config-tunes **plus** the two bounded shared
  * mechanics, contracts pay currency banked through the existing banking rule,
- * and landmarks are fortress/cache set-pieces on ordinary hexes.
+ * and landmarks are cache set-pieces on ordinary hexes (the two-pass `fortress`
+ * landmark was retired by AH-0MY058T11009BCYE).
  *
  * Everything here is a pure module (no Phaser, no storage, no scene), so the
  * game and every gym resolve through exactly the code these assertions
@@ -34,7 +35,6 @@ import {
 } from './__fixtures__/ringFixtures';
 import {
   CACHE_SALVAGE_BONUS,
-  FORTRESS_CAPTURE_PASSES,
   resolveHexCapture,
   type HexCaptureInput,
   type HexCaptureResult,
@@ -45,7 +45,6 @@ import {
   CACHE_TILE_TAG,
   CONTRACT_PANEL_HEADING,
   CONTRACT_TILE_TAG,
-  FORTRESS_TILE_TAG,
   NEBULA_TILE_TAG,
   PERSONALITY_PANEL_HEADING,
   SUMMONER_TILE_TAG,
@@ -108,7 +107,6 @@ function varietyHex(
 }
 const NEBULA_HEX = varietyHex((d) => d.personality === 'nebula');
 const SUMMONER_HEX = varietyHex((d) => d.personality === 'summoner');
-const FORTRESS_HEX = varietyHex((d) => d.landmark === 'fortress');
 const CACHE_HEX = varietyHex((d) => d.landmark === 'cache');
 const CONTRACT_DEFINITION = VARIETY_RING_DEFINITIONS.find(
   (definition) => definition.contract !== undefined,
@@ -275,20 +273,23 @@ describe('hex variety epic — AC2: the map publishes every axis before commitme
     expect(intel.label).toContain(CONTRACT_PANEL_HEADING);
   });
 
-  it('publishes each landmark with its meaning and fortress progress', () => {
+  it('publishes the cache landmark with its meaning and no fortress surface', () => {
     const payload = varietyPayload();
-    const fortress = intelFor(payload, FORTRESS_HEX);
-    expect(fortress.landmark).toBe('fortress');
-    expect(fortress.landmarkProgress).toEqual({
-      passes: 0,
-      required: FORTRESS_CAPTURE_PASSES,
-    });
-    expect(fortress.tileLabel).toContain(FORTRESS_TILE_TAG);
+    // No generated hex carries a fortress or advertises capture progress
+    // (AH-0MY058T11009BCYE retired the two-pass landmark).
+    for (const definition of VARIETY_RING_DEFINITIONS) {
+      const hex = intelFor(payload, definition.id);
+      expect(hex.landmark, `${definition.id} landmark`).not.toBe('fortress');
+      expect(hex.tileLabel.toLowerCase()).not.toContain('fortress');
+      expect(hex.label.toLowerCase()).not.toContain('fortress');
+      expect(hex.label.toLowerCase()).not.toContain('captures to hold');
+      expect(hex).not.toHaveProperty('landmarkProgress');
+    }
 
     const cache = intelFor(payload, CACHE_HEX);
     expect(cache.landmark).toBe('cache');
     expect(cache.tileLabel).toContain(CACHE_TILE_TAG);
-    expect(cache.label).toContain('CACHE');
+    expect(cache.label).toContain('LANDMARK: CACHE');
   });
 
   it('publishes nothing on an ordinary hex', () => {
@@ -404,30 +405,18 @@ describe('hex variety epic — AC4: every axis resolves and persists once', () =
     );
   });
 
-  it('holds a fortress only on the second pass and publishes its progress', () => {
+  it('holds a cache-marked hex on one capture and records no passes (AC3)', () => {
     const payload = varietyPayload();
-    const first: HexCaptureResult = resolveHexCapture(
-      payload,
-      captureAt(FORTRESS_HEX),
+    const first: HexCaptureResult = resolveHexCapture(payload, captureAt(CACHE_HEX));
+    expect(first.ok).toBe(true);
+    expect(first.reason).toBeNull();
+    expect(storedHex(first.payload, CACHE_HEX).held).toBe(true);
+    expect(storedHex(first.payload, CACHE_HEX)).not.toHaveProperty(
+      'capturePasses',
     );
-    expect(first.reason).toBe('fortress-incomplete');
-    expect(storedHex(first.payload, FORTRESS_HEX).held).toBe(false);
-    expect(storedHex(first.payload, FORTRESS_HEX).capturePasses).toBe(1);
-    expect(intelFor(first.payload, FORTRESS_HEX).landmarkProgress).toEqual({
-      passes: 1,
-      required: FORTRESS_CAPTURE_PASSES,
-    });
-
-    const second = resolveHexCapture(first.payload, captureAt(FORTRESS_HEX));
-    expect(second.ok).toBe(true);
-    expect(storedHex(second.payload, FORTRESS_HEX).held).toBe(true);
-    expect(storedHex(second.payload, FORTRESS_HEX).capturePasses).toBe(
-      FORTRESS_CAPTURE_PASSES,
+    expect(intelFor(first.payload, CACHE_HEX)).not.toHaveProperty(
+      'landmarkProgress',
     );
-    expect(intelFor(second.payload, FORTRESS_HEX).landmarkProgress).toEqual({
-      passes: FORTRESS_CAPTURE_PASSES,
-      required: FORTRESS_CAPTURE_PASSES,
-    });
   });
 
   it('pays a cache instead of granting, leaving the fleet untouched', () => {
@@ -466,33 +455,60 @@ describe('hex variety epic — AC4: every axis resolves and persists once', () =
   });
 
   it('persists variety state under the one payload key, migrating by field presence', () => {
-    // A contract capture + a fortress pass: both variety fields land in state.
+    // A contract capture + a cache capture: both variety fields land in state.
     let payload = varietyPayload();
     payload = resolveHexCapture(payload, captureAt(CONTRACT_HEX)).payload;
-    payload = resolveHexCapture(payload, captureAt(FORTRESS_HEX)).payload;
+    payload = resolveHexCapture(payload, captureAt(CACHE_HEX)).payload;
 
     const reloaded = roundTrip(payload);
     expect(reloaded.version).toBe(HANGAR_WAR_VERSION);
     expect(storedHex(reloaded, CONTRACT_HEX).contractFulfilled).toBe(true);
-    expect(storedHex(reloaded, FORTRESS_HEX).capturePasses).toBe(1);
+    expect(storedHex(reloaded, CACHE_HEX).held).toBe(true);
+    expect(storedHex(reloaded, CACHE_HEX)).not.toHaveProperty('capturePasses');
     // The ring, the variety markers and the banking all survive the round trip.
     expect(reloaded.ring.ringIndex).toBe(3);
     expect(reloaded.hangar.bankedMinerals).toBe(payload.hangar.bankedMinerals);
 
     // A save written before the variety fields existed loads safely: absence
-    // reads as "no contract fulfilled, no fortress passes" (field presence).
+    // reads as "no contract fulfilled" (field presence).
     const legacy = JSON.parse(JSON.stringify(payload)) as {
       ring: { hexes: Record<string, unknown>[] };
     };
     for (const hex of legacy.ring.hexes) {
       delete hex.contractFulfilled;
-      delete hex.capturePasses;
     }
     const migrated = parseHangarWarPayload(legacy);
     expect(migrated).not.toBeNull();
-    const legacyHex = storedHex(migrated as HangarWarPayload, FORTRESS_HEX);
+    const legacyHex = storedHex(migrated as HangarWarPayload, CACHE_HEX);
     expect(legacyHex).not.toHaveProperty('contractFulfilled');
-    expect(legacyHex).not.toHaveProperty('capturePasses');
+
+    // A save that carries the retired `capturePasses` count (AC5) still loads:
+    // the field is ignored, and the hex is held on its next successful
+    // capture with no pass count written. Start from an unheld payload so the
+    // legacy count cannot be masked by the held marker above.
+    const withLegacyPasses = JSON.parse(
+      JSON.stringify(varietyPayload()),
+    ) as {
+      ring: { hexes: Record<string, unknown>[] };
+    };
+    withLegacyPasses.ring.hexes = withLegacyPasses.ring.hexes.map((hex) => ({
+      ...hex,
+      capturePasses: 1,
+    }));
+    const loaded = parseHangarWarPayload(withLegacyPasses);
+    expect(loaded).not.toBeNull();
+    const loadedHex = storedHex(loaded as HangarWarPayload, CACHE_HEX);
+    expect(loadedHex.held).toBe(false);
+    expect(loadedHex).not.toHaveProperty('capturePasses');
+    const recaptured = resolveHexCapture(
+      loaded as HangarWarPayload,
+      captureAt(CACHE_HEX),
+    );
+    expect(recaptured.ok).toBe(true);
+    expect(storedHex(recaptured.payload, CACHE_HEX).held).toBe(true);
+    expect(storedHex(recaptured.payload, CACHE_HEX)).not.toHaveProperty(
+      'capturePasses',
+    );
 
     // One storage key only: variety state never introduced a second one.
     expect(HANGAR_WAR_STORAGE_KEY).toBe('ai_hell_hangar_war');
@@ -503,8 +519,6 @@ describe('hex variety epic — AC4: every axis resolves and persists once', () =
       let payload = varietyPayload();
       for (const hexId of [
         CONTRACT_HEX,
-        FORTRESS_HEX,
-        FORTRESS_HEX,
         CACHE_HEX,
         ORDINARY_HEX,
         SUMMONER_HEX,

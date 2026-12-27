@@ -1286,6 +1286,29 @@ describe('run tail and safety cap helpers (AH-0MUXZ49PY0065K2O)', () => {
   });
 });
 
+// ── Next-demo decision contract (test-first, AH-0MXHE461H002ICA2) ───
+// `resolveDemoKindAfterAdvance` is introduced by F2 (AH-0MXHE49WH007A1VN) in
+// the existing lifecycle module. Load it through a non-literal dynamic import
+// so a missing export cannot break `tsc --noEmit`/build while F1 lands first.
+// F2 (AH-0MXHE49WH007A1VN) has landed the helper, so the cases are green `it`.
+const DEMO_LIFECYCLE_MODULE = './capture-run-lifecycle.mjs';
+
+interface DemoKindDecision {
+  kind: 'arcade' | 'hangarWar';
+  cycleIndex: number;
+}
+
+interface DemoLifecycleContract {
+  resolveDemoKindAfterAdvance(
+    cycleIndex: number,
+    hangarWarEnabled: boolean,
+  ): DemoKindDecision;
+}
+
+async function loadDemoLifecycle(): Promise<DemoLifecycleContract> {
+  return (await import(DEMO_LIFECYCLE_MODULE)) as DemoLifecycleContract;
+}
+
 describe('demo game-over dwell helpers (AH-0MUXZ49PY0065K2O)', () => {
   it('keeps the default dwell at or above the capture tail', () => {
     expect(DEMO_GAME_OVER_DWELL_MS).toBeGreaterThanOrEqual(
@@ -1325,6 +1348,57 @@ describe('demo game-over dwell helpers (AH-0MUXZ49PY0065K2O)', () => {
     expect(shouldDemoReturnToMenu(0, 0)).toBe(true);
     expect(shouldDemoReturnToMenu(Number.NaN, 5_000)).toBe(false);
     expect(shouldDemoReturnToMenu(5_000, Number.NaN)).toBe(false);
+  });
+
+  it(
+    'alternates arcade -> hangarWar -> arcade with the hangar flag ON',
+    async () => {
+      const { resolveDemoKindAfterAdvance } = await loadDemoLifecycle();
+
+      const first = resolveDemoKindAfterAdvance(0, true);
+      const second = resolveDemoKindAfterAdvance(first.cycleIndex, true);
+      const third = resolveDemoKindAfterAdvance(second.cycleIndex, true);
+
+      expect(first).toEqual({ kind: 'arcade', cycleIndex: 1 });
+      expect(second).toEqual({ kind: 'hangarWar', cycleIndex: 2 });
+      expect(third).toEqual({ kind: 'arcade', cycleIndex: 3 });
+    },
+  );
+
+  it(
+    'always yields arcade with the hangar flag OFF while advancing the index by one',
+    async () => {
+      const { resolveDemoKindAfterAdvance } = await loadDemoLifecycle();
+
+      let cycleIndex = 0;
+      for (let call = 0; call < 4; call += 1) {
+        const decision = resolveDemoKindAfterAdvance(cycleIndex, false);
+        expect(decision).toEqual({
+          kind: 'arcade',
+          cycleIndex: cycleIndex + 1,
+        });
+        cycleIndex = decision.cycleIndex;
+      }
+
+      expect(cycleIndex).toBe(4);
+    },
+  );
+
+  it('falls back to a fresh arcade cycle for an invalid index or unknown flag', async () => {
+    const { resolveDemoKindAfterAdvance } = await loadDemoLifecycle();
+
+    expect(resolveDemoKindAfterAdvance(Number.NaN, true)).toEqual({
+      kind: 'arcade',
+      cycleIndex: 1,
+    });
+    expect(resolveDemoKindAfterAdvance(-3, true)).toEqual({
+      kind: 'arcade',
+      cycleIndex: 1,
+    });
+    // A non-boolean flag value is treated as the OFF kill switch.
+    expect(
+      resolveDemoKindAfterAdvance(1, 'yes' as unknown as boolean),
+    ).toEqual({ kind: 'arcade', cycleIndex: 2 });
   });
 });
 

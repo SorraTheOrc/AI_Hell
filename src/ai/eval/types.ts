@@ -423,6 +423,21 @@ export interface ArenaConfig {
   /** Hold tunables forwarded to each arena run (see {@link ArenaHoldOptions}). */
   readonly hold?: ArenaHoldOptions;
   /**
+   * The **fought hex's** authored `strengths`/`weaknesses`
+   * (AH-0MXHFY230007CTR8). When supplied, every connected player shot whose
+   * target is an **enemy** (an asteroid/lane-traffic hazard is inert and never
+   * charged) resolves its matchup verdict through the shipped pure rule
+   * (`buildAuthoredVerdictLookup` / `resolveHexMatchup` in
+   * `src/core/hangarWar/hexMatchup`) and applies the charged hit points
+   * barrier-first, exactly like the game's single shared hit-charge seam
+   * (`resolveHitCharge`): `effective` doubles the offered hit points,
+   * `resisted` pays one hit point per **two** connected shots through the
+   * per-target, per-weapon ledger (deterministic, no RNG), neutral is
+   * unchanged. Omitted → the arcade/attract equivalent: every shot resolves
+   * neutral and the run's numbers and record shape are unchanged.
+   */
+  readonly hexMatchup?: ArenaHexMatchupConfig;
+  /**
    * The **upgrade-definition set** the hold-full choice offers
    * (AH-0MVD1RLGZ002LT7B AC3, parent AC5).
    *
@@ -637,6 +652,37 @@ export interface ArenaRunResult {
    * shape and every existing baseline stay unchanged.
    */
   readonly engagementSamples?: readonly EngagementSample[];
+  /**
+   * The hex matchup verdicts the run modelled (AH-0MXHFY230007CTR8): the
+   * number of connected enemy shots charged under each verdict. Present
+   * **only** when {@link ArenaConfig.hexMatchup} was supplied, so the default
+   * result shape (and every existing baseline) is unchanged.
+   */
+  readonly matchups?: ArenaMatchupSummary;
+}
+
+/**
+ * The fought hex's authored matchup lists (AH-0MXHFY230007CTR8) — the input
+ * the arena turns into a verdict lookup through the shipped pure
+ * `buildAuthoredVerdictLookup` adapter (never a second copy of the rule).
+ */
+export interface ArenaHexMatchupConfig {
+  /** What the hex's boss is strong against (resisted). */
+  readonly strengths: readonly string[];
+  /** What the hex's boss is weak against (effective). */
+  readonly weaknesses: readonly string[];
+}
+
+/**
+ * The matchup verdict counts one arena run charged (AH-0MXHFY230007CTR8): one
+ * count per connected enemy shot, keyed by the verdict the shared pure rule
+ * resolved for its weapon (a force-field hit is a connected shot too, exactly
+ * as the game charges it).
+ */
+export interface ArenaMatchupSummary {
+  readonly effective: number;
+  readonly resisted: number;
+  readonly neutral: number;
 }
 
 /**

@@ -217,6 +217,127 @@ describe('engage behaviour — boss-only targeting (AH-0MVBMESIE003YQ68 · AC3)'
   });
 });
 
+/**
+ * Seam-aware sticky engagement target (AH-0MXROBHSA0058ALI).
+ *
+ * **TEST-FIRST.** The committed target is matched by bot-side id when both
+ * candidates carry one, otherwise by position within the sticky radius. On the
+ * torus that positional match must use the wrapped distance, so a body reported
+ * one playfield width/height over is still recognised as the same target.
+ */
+describe('engage behaviour — seam-aware sticky engagement target (AH-0MXROBHSA0058ALI)', () => {
+  const stickyBehaviours = createCompetentBehaviours(
+    resolveCompetentTunables({ aimLockEnabled: true }),
+  );
+  const stickyEngage = stickyBehaviours.require('engage');
+  const WIDTH = T.playfieldWidth;
+  const HEIGHT = T.playfieldHeight;
+
+  function stickyContext(
+    snapshot: ReturnType<typeof makeSnapshot>,
+    memory: ReturnType<typeof createBotMemory>,
+  ): BotBehaviourContext {
+    return {
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory,
+      dt: 0.1,
+      goal: createCompetentGoals(T).require(COMPETENT_GOAL_IDS.engageEnemy),
+    };
+  }
+
+  function runTwoTicks(
+    first: ReturnType<typeof makeSnapshot>,
+    second: ReturnType<typeof makeSnapshot>,
+  ) {
+    const memory = createBotMemory();
+    stickyEngage.run(stickyContext(first, memory));
+    return stickyEngage.run(stickyContext(second, memory));
+  }
+
+  it.each([
+    // [label, committed position, wrapped position, nearer challenger, bearing]
+    ['+playfieldWidth', [10, 270], [10 + WIDTH, 270], [480, 100], [-1, 0]],
+    ['-playfieldWidth', [950, 270], [950 - WIDTH, 270], [480, 100], [1, 0]],
+    ['+playfieldHeight', [480, 10], [480, 10 + HEIGHT], [300, 270], [0, -1]],
+    ['-playfieldHeight', [480, 530], [480, 530 - HEIGHT], [300, 270], [0, 1]],
+  ])(
+    'retains an id-less committed target shifted by %s',
+    (_label, committed, wrapped, challenger, bearing) => {
+      const intent = runTwoTicks(
+        makeSnapshot({
+          player: PLAYER,
+          enemies: [enemy(committed[0], committed[1], 'scout')],
+        }),
+        makeSnapshot({
+          player: PLAYER,
+          // The same body one wrap over, plus a nearer body trying to steal
+          // the pick when the sticky match fails.
+          enemies: [
+            enemy(wrapped[0], wrapped[1], 'scout'),
+            enemy(challenger[0], challenger[1], 'scout'),
+          ],
+        }),
+      );
+      expect(intent).not.toBeNull();
+      expect(intent!.dirX).toBeCloseTo(bearing[0], 3);
+      expect(intent!.dirY).toBeCloseTo(bearing[1], 3);
+    },
+  );
+
+  it('keeps the id-based match preferred when both candidates carry ids', () => {
+    const idTarget = (x: number, y: number, id: number) => ({
+      ...enemy(x, y, 'scout'),
+      id,
+    });
+    const intent = runTwoTicks(
+      makeSnapshot({
+        player: PLAYER,
+        enemies: [idTarget(600, 270, 1)],
+      }),
+      makeSnapshot({
+        player: PLAYER,
+        // id 1 moved; id 2 now sits on the old position and is nearer the ship.
+        enemies: [idTarget(480, 100, 1), idTarget(600, 270, 2)],
+      }),
+    );
+    expect(intent).not.toBeNull();
+    // Matched by id (up), not by the nearer id-2 body at the old position (right).
+    expect(intent!.dirX).toBeCloseTo(0, 3);
+    expect(intent!.dirY).toBeCloseTo(-1, 3);
+  });
+
+  it('expires across the seam once the wrapped distance leaves the sticky radius', () => {
+    const intent = runTwoTicks(
+      makeSnapshot({ player: PLAYER, enemies: [enemy(10, 270, 'scout')] }),
+      makeSnapshot({
+        player: PLAYER,
+        enemies: [
+          // One wrap plus 60 px: outside the 48 px sticky radius on the torus.
+          enemy(10 + WIDTH + 60, 270, 'scout'),
+          enemy(480, 100, 'scout'),
+        ],
+      }),
+    );
+    expect(intent).not.toBeNull();
+    expect(intent!.dirX).toBeCloseTo(0, 3);
+    expect(intent!.dirY).toBeCloseTo(-1, 3);
+  });
+
+  it('does not retain a genuinely distant entity', () => {
+    const intent = runTwoTicks(
+      makeSnapshot({ player: PLAYER, enemies: [enemy(10, 270, 'scout')] }),
+      makeSnapshot({
+        player: PLAYER,
+        enemies: [enemy(200, 270, 'scout'), enemy(480, 100, 'scout')],
+      }),
+    );
+    expect(intent).not.toBeNull();
+    expect(intent!.dirX).toBeCloseTo(0, 3);
+    expect(intent!.dirY).toBeCloseTo(-1, 3);
+  });
+});
+
 describe('evade behaviour (AC2/AC4)', () => {
   it('moves away from a threatening shot', () => {
     const intent = evade.run(

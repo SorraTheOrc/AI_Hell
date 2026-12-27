@@ -74,6 +74,10 @@ export const COMPETENT_BOT_CONTENT: BotContent = createBotContent({
     // Asteroids are obstacles, not combat targets: the world model partitions
     // them into the asteroid band (AC1).
     { id: 'asteroid', threat: 1, engagementRange: 140, aim: 'direct', asteroidLike: true },
+    // The Space Invaders `march` is a bounded formation: it reverses and drops
+    // at the arena edge rather than wrapping (`enemy-configs.csv`), so it is
+    // judged on the raw route it can actually take (AH-0MXROBKRU0035UDM).
+    { id: 'march', threat: 1, aim: 'direct', asteroidLike: false, wrapAware: false },
     // The boss (final boss and per-level mini-bosses alike) is the encounter's
     // objective: twice the neutral enemy weight, aimed directly. No
     // `engagementRange` override, so its standoff stays single-sourced in

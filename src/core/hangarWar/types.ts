@@ -48,10 +48,14 @@ export interface HangarWeaponLevelRow {
   /** The shipped weapon whose permanent level was bought. */
   readonly id: WeaponId;
   /**
-   * The bought permanent level, in the run path's absolute vocabulary:
-   * `2`..`MAX_PERMANENT_LEVEL` for a row this build wrote (the first purchase
-   * raises the base `1` → `2`). A legacy `1` row is still accepted, but it is
-   * the unupgraded base and grants nothing extra (AH-0MWKV6F26008X1T3).
+   * The stored permanent level, in the run path's absolute vocabulary: the
+   * stored range is `1`..`MAX_LEVEL` (the campaign cap — the storage bound),
+   * while the **purchase** provenance tops out at `MAX_PERMANENT_LEVEL` (the
+   * first purchase raises the base `1` → `2`). Levels above the purchase
+   * ceiling come only from a hex-grant repeat, which caps at `MAX_LEVEL`
+   * (AH-0MXWT7FDM000Q2DH, two-ceiling model). A legacy `1` row is still
+   * accepted, but it is the unupgraded base and grants nothing extra
+   * (AH-0MWKV6F26008X1T3).
    */
   readonly level: number;
 }
@@ -61,8 +65,10 @@ export interface HangarPowerUpLevelRow {
   /** The shipped power-up whose permanent level was bought. */
   readonly id: PowerUpId;
   /**
-   * The bought permanent level, in the run path's absolute vocabulary:
-   * `2`..`MAX_PERMANENT_LEVEL` for a row this build wrote; `1` is the
+   * The stored permanent level, in the run path's absolute vocabulary: the
+   * stored range is `1`..`MAX_LEVEL` (the campaign cap — the storage bound);
+   * purchase provenance tops out at `MAX_PERMANENT_LEVEL` and levels above
+   * it come only from a hex-grant repeat (AH-0MXWT7FDM000Q2DH). `1` is the
    * unupgraded base (accepted from an older save).
    */
   readonly level: number;
@@ -490,18 +496,6 @@ export interface HexState {
    * replay can never double-count it.
    */
   contractFulfilled?: boolean;
-  /**
-   * Fortress progress: the capture passes recorded against this hex so far
-   * (post-MVP Hangar War, AH-0MWEW5I1F006CLCH, producer answer Q3 = a).
-   *
-   * A `fortress` landmark needs **two** capture passes before the hex is held;
-   * an ordinary hex needs one and never carries the field. Additive and
-   * optional on purpose: a save written before landmarks landed has no such
-   * field, and absence reads as `0` passes, so the store migrates it by **field
-   * presence** without a schema-version bump. Ring geometry and the `6 × n`
-   * generator are untouched by it.
-   */
-  capturePasses?: number;
 }
 
 /** The current hex ring around the hangar. */

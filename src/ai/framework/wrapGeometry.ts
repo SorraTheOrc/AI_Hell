@@ -24,6 +24,7 @@
 
 import {
   chooseWrappedRoute,
+  wrappedAxisDelta,
   wrappedBearing,
   wrappedDelta,
   wrappedDistance,
@@ -56,6 +57,70 @@ export {
 export interface WrapTunables {
   readonly playfieldWidth: number;
   readonly playfieldHeight: number;
+}
+
+/**
+ * A point whose route may be bounded: `wrapAware: false` means the body never
+ * crosses a seam, so it is measured on the raw straight line; omitted means
+ * the documented seam-aware default (`true`).
+ */
+export interface WrapAwarePoint {
+  readonly wrapAware?: boolean;
+}
+
+/** A static no-wrap world: the shared helpers pass raw deltas through. */
+const NO_WRAP_WORLD: WrapWorld = Object.freeze({ width: 0, height: 0 });
+
+/**
+ * The torus a point's route is measured on: the playfield when the point is
+ * seam-aware (`wrapAware !== false`, the documented default) and the no-wrap
+ * world when it is bounded (`wrapAware === false`). Delegating to the shared
+ * wrap helpers with a zero axis makes them return the raw route unchanged, so
+ * there is no second body of seam maths.
+ */
+export function routeWrapWorld(
+  wrapAware: boolean | undefined,
+  world: WrapWorld,
+): WrapWorld {
+  return wrapAware === false ? NO_WRAP_WORLD : world;
+}
+
+/**
+ * The signed delta from `from` to `to` on one axis of the route the point can
+ * actually take: wrapped for a seam-aware point, raw for a bounded one. No
+ * allocation, so it is safe on the per-tick steering path.
+ */
+export function routeAxisDelta(
+  from: number,
+  to: number,
+  wrapAware: boolean | undefined,
+  size: number,
+): number {
+  return wrappedAxisDelta(from, to, wrapAware === false ? 0 : size);
+}
+
+/** Relative delta from `from` to `point` on the route the point can actually take. */
+export function routeDelta(
+  from: WrapPoint,
+  point: WrapPoint & WrapAwarePoint,
+  world: WrapWorld,
+): WrapPoint {
+  return {
+    x: routeAxisDelta(from.x, point.x, point.wrapAware, world.width),
+    y: routeAxisDelta(from.y, point.y, point.wrapAware, world.height),
+  };
+}
+
+/** Distance from `from` to `point` on the route the point can actually take. */
+export function routeDistance(
+  from: WrapPoint,
+  point: WrapPoint & WrapAwarePoint,
+  world: WrapWorld,
+): number {
+  return Math.hypot(
+    routeAxisDelta(from.x, point.x, point.wrapAware, world.width),
+    routeAxisDelta(from.y, point.y, point.wrapAware, world.height),
+  );
 }
 
 /** The shared wrap world for a bot's tunables — the torus the game wraps on. */

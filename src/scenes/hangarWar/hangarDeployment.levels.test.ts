@@ -39,7 +39,9 @@ import { Player } from '../../entities/Player';
 import {
   applyHangarWarDeployment,
   buildHangarDeployment,
+  readHangarWarDeployment,
 } from './hangarDeployment';
+import { MAX_LEVEL } from '../../core/GameState';
 
 /** A bare scene: the player entity only needs a display list to attach to. */
 class BareScene extends Phaser.Scene {
@@ -258,5 +260,34 @@ describe('hangar deployment permanent levels — every purchase is effective (AH
     expect(player.getWeaponLevels().some((row) => row.id === 'wave_laser')).toBe(
       false,
     );
+  });
+
+  it('the launch-data reader keeps a grant-raised level above the purchase ceiling (AH-0MXWT7FDM000Q2DH)', () => {
+    // A hex-grant repeat raises the level above the purchase ladder
+    // (MAX_PERMANENT_LEVEL); the deployment's launch-data reader shares the
+    // economy normaliser, so the row survives the boundary at the storage
+    // bound (the campaign MAX_LEVEL) instead of clamping back to 5.
+    const payload = fieldedWar();
+    payload.hangar.weaponLevels = [{ id: 'spread', level: 7 }];
+
+    const deployment = buildHangarDeployment(payload);
+    // The launch data crosses a scene boundary: read it back the way the
+    // shipped path does (a serialised `hangarWar` scene-start value).
+    const reloaded = readHangarWarDeployment(
+      JSON.parse(JSON.stringify(deployment)),
+    );
+    expect(reloaded).not.toBeNull();
+    expect(
+      reloaded!.weaponLevels.find((row) => row.id === 'spread')?.level,
+    ).toBe(7);
+
+    // ... and a corrupt launch-data row still clamps down to MAX_LEVEL.
+    const corrupt = readHangarWarDeployment({
+      ...JSON.parse(JSON.stringify(deployment)),
+      weaponLevels: [{ id: 'spread', level: MAX_LEVEL + 5 }],
+    });
+    expect(
+      corrupt!.weaponLevels.find((row) => row.id === 'spread')?.level,
+    ).toBe(MAX_LEVEL);
   });
 });

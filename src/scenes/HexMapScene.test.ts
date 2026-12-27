@@ -111,6 +111,7 @@ import type {
 } from '../core/hangarWar/types';
 import type { SortieResultRecord } from '../core/hangarWar/sortieResult';
 import {
+  GENERATED_RING_1,
   GENERATED_RING_DEFINITIONS,
   GENERATED_RINGS_SEED,
   findGeneratedRingDefinition,
@@ -132,17 +133,24 @@ import {
   HEX_MAP_HINT,
   HEX_MAP_SECTION_RECTS,
   HEX_SIZE,
+  HEX_TILE_USABLE_HEIGHT,
+  HEX_TILE_USABLE_WIDTH,
   LAST_SORTIE_HEIGHT,
+  TILE_LABEL_MAX_LINES,
+  TILE_LABEL_MIN_FONT_PX,
   UPGRADE_DEFENCES_LABEL,
   LAST_SORTIE_LINE_BUDGET,
   axialToPixel,
   drawnHexSize,
+  estimatedMonospaceWidth,
+  fitHexTileLabel,
   hexCorners,
   sectionBodyHeight,
   sectionBodyWidth,
   sectionBudgetHeight,
   wrappedLineCount,
 } from './hangarWar/hexMap';
+import { SECTION_LINE_HEIGHT_EM } from './hangarWar/sectionPanel';
 import { MineralChoiceScene } from './MineralChoiceScene';
 import {
   MINI_BOSS_WHEEL_SCENE_KEY,
@@ -462,7 +470,7 @@ describe('HexMapScene', () => {
       const row = scene.getRows().find((entry) => entry.key === intel.key)!;
       // The tile carries aggression + ownership marker first, coordinates on
       // their own second line; ownership is also readable without colour.
-      // Authored variety tags (`✦ CONTRACT`, `⚡ FORTRESS`) may follow below.
+      // Authored variety tags (`✦ CONTRACT`, `▣ CACHE`) may follow below.
       expect(row.label.split('\n').slice(0, 2)).toEqual([
         `AGG ${intel.aggression} ${UNHELD_TILE_MARKER}`,
         `(${intel.q},${intel.r})`,
@@ -865,6 +873,156 @@ describe('HexMapScene', () => {
     },
   );
 
+  /** The rendered tile-label Text objects around a tile centre, top to bottom. */
+  function tileLabelTexts(
+    scene: Phaser.Scene,
+    center: { readonly x: number; readonly y: number },
+  ): Phaser.GameObjects.Text[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text &&
+          Math.abs(child.x - center.x) < 0.01 &&
+          Math.abs(child.y - center.y) < 40,
+      )
+      .sort((a, b) => a.y - b.y);
+  }
+
+  it(
+    'fits every ring-2 tile label inside its hex and never overlaps a line',
+    async () => {
+      // Hold all of ring 1 so the whole generated ring-2 payload is displayed.
+      const ring1 = createRingState(1, GENERATED_RING_DEFINITIONS);
+      const heldRing1 = ring1.hexes.map((hex) => ({
+        ...hex,
+        held: true,
+        defender: { hullId: 'hull-1', defenceRating: 7, bankedMinerals: 0 },
+      }));
+      const payload: HangarWarPayload = {
+        ...ringPayload(2),
+        ring: {
+          ringIndex: 2,
+          hexes: [...heldRing1, ...ringPayload(2).ring.hexes],
+        },
+      };
+      const scene = await bootMap({ payload, storage: null });
+      const model = scene.getModel();
+      const displayed = model.hexes.filter((hex) => hex.displayed);
+      expect(displayed.length).toBe(18);
+      // The longest ring-2 label (`★ SPECIAL NOW` + `↻ SUMMONER`) is displayed.
+      expect(displayed.some((hex) => hex.tileLabel.includes('★ SPECIAL NOW'))).toBe(
+        true,
+      );
+
+      for (const hex of displayed) {
+        const row = scene.getRows().find((entry) => entry.key === hex.key)!;
+        const center = axialToPixel(hex.q, hex.r);
+        const texts = tileLabelTexts(scene, center);
+        const expected = fitHexTileLabel(hex.tileLabel);
+
+        // The rendered lines are the fitted layout: same text/size/offset.
+        expect(texts).toHaveLength(expected.lines.length);
+        expect(texts.length).toBeLessThanOrEqual(TILE_LABEL_MAX_LINES);
+        expected.lines.forEach((line, index) => {
+          expect(texts[index].text).toBe(line.text);
+          expect(texts[index].style.fontSize).toBe(`${line.fontSizePx}px`);
+          expect(texts[index].y).toBeCloseTo(center.y + line.y, 6);
+        });
+        // The row's head is still the first rendered line.
+        expect(row.text).toBe(texts[0]);
+        expect(row.label).toBe(hex.tileLabel);
+
+        // Each rendered line fits the usable width at its rendered font size.
+        for (const text of texts) {
+          const fontSizePx = Number.parseInt(String(text.style.fontSize), 10);
+          expect(fontSizePx).toBeGreaterThanOrEqual(TILE_LABEL_MIN_FONT_PX);
+          expect(
+            estimatedMonospaceWidth(text.text, fontSizePx),
+            text.text,
+          ).toBeLessThanOrEqual(HEX_TILE_USABLE_WIDTH);
+        }
+
+        // Consecutive bands are disjoint with ≥ 1 px separation, and the
+        // whole block is vertically centred inside the hexagon's usable box.
+        const half = (text: Phaser.GameObjects.Text): number =>
+          (Number.parseInt(String(text.style.fontSize), 10) *
+            SECTION_LINE_HEIGHT_EM) /
+          2;
+        for (let index = 1; index < texts.length; index += 1) {
+          expect(
+            texts[index].y - half(texts[index]) -
+              (texts[index - 1].y + half(texts[index - 1])),
+          ).toBeGreaterThanOrEqual(1 - 1e-6);
+        }
+        const top = texts[0].y - half(texts[0]);
+        const bottom = texts[texts.length - 1].y + half(texts[texts.length - 1]);
+        expect((top + bottom) / 2).toBeCloseTo(center.y, 6);
+        expect(bottom - top).toBeLessThanOrEqual(HEX_TILE_USABLE_HEIGHT);
+      }
+    },
+  );
+
+  it(
+    'caps a worst-case tile label and keeps the dropped tags in the detail panel',
+    async () => {
+      // The model's worst case: head + coordinates + all four tag kinds
+      // (special mission, contract, personality and cache landmark) on one
+      // ring-1 hex.
+      const definitions = GENERATED_RING_1.map((definition) =>
+        definition.id === 'hex-r1-2'
+          ? {
+              ...definition,
+              isSpecialMission: true,
+              grants: 'hull-3',
+              contract: {
+                objective: 'Crack the ember nest and hold the hex',
+                bonusSalvage: 80,
+                bonusCores: 1,
+              },
+              personality: 'summoner' as const,
+              landmark: 'cache' as const,
+            }
+          : definition,
+      );
+      const scene = await bootMap({
+        payload: ringPayload(1),
+        definitions,
+        storage: null,
+      });
+      const hex = scene.getModel().hexes.find((entry) => entry.id === 'hex-r1-2')!;
+      const rawLines = hex.tileLabel.split('\n');
+      // Head, coordinates and four tag lines = the model's six-line worst case.
+      expect(rawLines).toHaveLength(6);
+      expect(rawLines.some((line) => line.startsWith('★ SPECIAL'))).toBe(true);
+      expect(rawLines).toContain('✦ CONTRACT');
+      expect(rawLines).toContain('↻ SUMMONER');
+      expect(rawLines).toContain('▣ CACHE');
+
+      const row = scene.getRows().find((entry) => entry.key === hex.key)!;
+      // The row seam still exposes the full label for tooltips/tests.
+      expect(row.label).toBe(hex.tileLabel);
+      const center = axialToPixel(hex.q, hex.r);
+      const texts = tileLabelTexts(scene, center);
+      expect(texts).toHaveLength(TILE_LABEL_MAX_LINES);
+      // The last kept line carries the ellipsis marker for the dropped tags.
+      expect(texts[TILE_LABEL_MAX_LINES - 1].text.endsWith('…')).toBe(true);
+      expect(texts.map((text) => text.text).join('\n')).not.toContain(
+        '↻ SUMMONER',
+      );
+      expect(texts.map((text) => text.text).join('\n')).not.toContain(
+        '▣ CACHE',
+      );
+
+      // The focused hex's detail panel still carries the full tag list.
+      expect(scene.focusRow(hex.key)).toBe(true);
+      const panel = scene.getPanelText();
+      expect(panel).toContain('SPECIAL MISSION');
+      expect(panel).toContain('CONTRACT');
+      expect(panel).toContain('PERSONALITY: summoner');
+      expect(panel).toContain('LANDMARK: CACHE');
+    },
+  );
+
   it(
     "shows a held hex's full intel when focused and never deploys from it",
     async () => {
@@ -1010,14 +1168,18 @@ describe('HexMapScene', () => {
       ]);
 
       // Each arrow runs from the attacker-origin hex's axial pixel to the
-      // attacked hex's — the tiles render at exactly `axialToPixel(q, r)`, so
-      // the arrow endpoints are compared against them (the existing layout).
+      // attacked hex's — the arrows join the axial tile centres
+      // (`axialToPixel(q, r)`). The head text is no longer the tile centre
+      // since the block is vertically centred (AH-0MY1JEXUE00392DT), so the
+      // tile centre is read from the model's own axial coordinates.
       const tilePixels = (
         hexId: string,
       ): { readonly x: number; readonly y: number } => {
         const row = scene.getRows().find((entry) => entry.key === `hex:${hexId}`);
         expect(row, `no rendered tile for ${hexId}`).toBeDefined();
-        return { x: row!.text.x, y: row!.text.y };
+        const hex = scene.getModel().hexes.find((entry) => entry.id === hexId);
+        expect(hex, `no model hex for ${hexId}`).toBeDefined();
+        return axialToPixel(hex!.q, hex!.r);
       };
       for (const arrow of arrows!) {
         expect({ x: arrow.from.x, y: arrow.from.y }).toEqual(
@@ -2422,6 +2584,127 @@ describe('HexMapScene', () => {
       );
     });
 
+    // ── Resolved-attack result lines (AH-0MXNVH216005CG5W) ─────────
+
+    it('lists one LAST SORTIE result line per resolved attack, from the report model', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord(),
+        storage: null,
+      });
+
+      // Attacked hex, outcome, attacker-origin hex, force and margin — in the
+      // record's order, copied from the shared report model's own rows.
+      const lines = scene.getAttackResultLines();
+      expect(lines).toEqual([
+        '(1, 0) FELL ← (0, 1) force 4 margin -4',
+        '(-1, 0) FELL ← (0, -1) force 4 margin -4',
+      ]);
+      expect(lines).toEqual(
+        buildDefenceReport(attackPayload(), attackRecord()).rows.map(
+          (row) => row.resultLine,
+        ),
+      );
+
+      // Every line is drawn in last-sortie, never recomputed or placed
+      // elsewhere.
+      for (const line of lines) {
+        const text = findTextStartingWith(scene, line.slice(0, 12));
+        expect(text.text).toBe(line);
+        expect(insideSection(text, 'last-sortie')).toBe(true);
+      }
+      // Every line fits one visual line of the bounded block.
+      const bodyWidth = sectionBodyWidth(HEX_MAP_SECTION_RECTS['last-sortie']);
+      for (const line of lines) {
+        expect(wrappedLineCount(line, bodyWidth, 9)).toBeLessThanOrEqual(1);
+      }
+    });
+
+    it('names HELD and a signed margin when the resolved attack was repelled', async () => {
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({
+          attacks: [
+            recordAttack({
+              outcome: 'held',
+              margin: 5,
+              defenderRating: 11,
+              effectiveDefenderRating: 11,
+            }),
+          ],
+        }),
+        storage: null,
+      });
+
+      expect(scene.getAttackResultLines()).toEqual([
+        '(1, 0) HELD ← (0, 1) force 4 margin +5',
+      ]);
+      const text = findTextStartingWith(scene, '(1, 0) HELD');
+      expect(insideSection(text, 'last-sortie')).toBe(true);
+    });
+
+    it('shows last-sortie when the only news is a resolved attack', async () => {
+      // A quiet tick that still resolved one attack carries news: the section
+      // (and the result line) must appear on its own.
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({ attacks: [recordAttack()] }),
+        storage: null,
+      });
+
+      expect(findTextStartingWith(scene, LAST_SORTIE_HEADING)).toBeDefined();
+      expect(scene.getAttackResultLines()).toEqual([
+        '(1, 0) FELL ← (0, 1) force 4 margin -4',
+      ]);
+    });
+
+    it('draws no resolved-attack result lines for a quiet tick or without a record', async () => {
+      const quiet = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({ attacks: [] }),
+        storage: null,
+      });
+      expect(quiet.getAttackResultLines()).toEqual([]);
+      expect(screenText(quiet)).not.toContain('force 4 margin');
+      // A quiet tick with no other news omits the section entirely.
+      expect(screenText(quiet)).not.toContain(LAST_SORTIE_HEADING);
+
+      const noRecord = await bootMap({
+        payload: attackPayload(),
+        storage: null,
+      });
+      expect(noRecord.getAttackResultLines()).toEqual([]);
+      expect(screenText(noRecord)).not.toContain(LAST_SORTIE_HEADING);
+    });
+
+    it('bounds the resolved-attack lines and summarises the rest', async () => {
+      // Four resolved attacks exceed the block's three-visual-line budget: two
+      // whole lines draw and the remaining two collapse into one summary line,
+      // so a late-ring wave can never spill out of the panel.
+      const many = Array.from({ length: 4 }, () => recordAttack());
+      const scene = await bootMap({
+        payload: attackPayload(),
+        record: attackRecord({ attacks: many }),
+        storage: null,
+      });
+
+      expect(scene.getAttackResultLines()).toHaveLength(4);
+      const summary = findTextStartingWith(scene, '+2 MORE ATTACKS');
+      expect(insideSection(summary, 'last-sortie')).toBe(true);
+      const shown = allTexts(scene).filter(
+        (text) =>
+          text.text.includes('force 4 margin') &&
+          insideSection(text, 'last-sortie'),
+      );
+      expect(shown).toHaveLength(2);
+      const bodyWidth = sectionBodyWidth(HEX_MAP_SECTION_RECTS['last-sortie']);
+      const used = [
+        ...shown.map((text) => wrappedLineCount(text.text, bodyWidth, 9)),
+        wrappedLineCount(summary.text, bodyWidth, 9),
+      ].reduce((sum, count) => sum + count, 0);
+      expect(used).toBeLessThanOrEqual(LAST_SORTIE_LINE_BUDGET[4].visualLines);
+    });
+
     it('sizes the last-sortie panel from its worst-case content budget', async () => {
       const rect = HEX_MAP_SECTION_RECTS['last-sortie'];
 
@@ -2460,20 +2743,28 @@ describe('HexMapScene', () => {
 
       // Every block the renderer draws, with the budget slot it lands in
       // (`LAST_SORTIE_LINE_BUDGET` is in draw order: run result, win bonus,
-      // hex income, the deployment-outcome block, assault sub-heading, assault
-      // body). The weakened and reinforced lines share that one block slot — a
-      // loss draws both, a win draws the defusal line instead — so this path
-      // exercises it with both loss lines and the defusal test below exercises
-      // the longer win wording.
+      // hex income, the deployment-outcome block, the resolved-attack results
+      // block, assault sub-heading, assault body). The weakened and reinforced
+      // lines share that one block slot — a loss draws both, a win draws the
+      // defusal line instead — so this path exercises it with both loss lines
+      // and the defusal test below exercises the longer win wording.
+      const attackResultLines = scene.getAttackResultLines();
       const drawn = [
         { label: 'run result', text: scene.getRunLine()!, fontSizePx: 13, budgetIndex: 0 },
         { label: 'win bonus', text: scene.getWinBonusLine()!, fontSizePx: 11, budgetIndex: 1 },
         { label: 'hex income', text: scene.getHexIncomeLine()!, fontSizePx: 11, budgetIndex: 2 },
         { label: 'weakened hex', text: scene.getWeakenedLine()!, fontSizePx: 11, budgetIndex: 3 },
         { label: 'reinforced hex', text: scene.getReinforcedLine()!, fontSizePx: 11, budgetIndex: 3 },
-        { label: 'assault sub-heading', text: 'HANGAR ASSAULT', fontSizePx: 10, budgetIndex: 4 },
-        { label: 'assault body', text: scene.getAssaultText(), fontSizePx: 11, budgetIndex: 5 },
+        ...attackResultLines.map((line) => ({
+          label: 'resolved attack',
+          text: line,
+          fontSizePx: 9,
+          budgetIndex: 4,
+        })),
+        { label: 'assault sub-heading', text: 'HANGAR ASSAULT', fontSizePx: 10, budgetIndex: 5 },
+        { label: 'assault body', text: scene.getAssaultText(), fontSizePx: 11, budgetIndex: 6 },
       ];
+      expect(attackResultLines.length, 'the landing resolved attacks').toBeGreaterThan(0);
       drawn.forEach((block) => {
         const budget = LAST_SORTIE_LINE_BUDGET[block.budgetIndex];
         expect(budget.fontSizePx, block.label).toBe(block.fontSizePx);
@@ -2492,6 +2783,19 @@ describe('HexMapScene', () => {
         outcomeVisualLines,
         'the weakened + reinforced block must fit its shared budget',
       ).toBeLessThanOrEqual(LAST_SORTIE_LINE_BUDGET[3].visualLines);
+      // The resolved-attack results block is bounded: its drawn lines fit the
+      // budgeted visual lines.
+      const attackVisualLines = drawn
+        .filter((block) => block.budgetIndex === 4)
+        .reduce(
+          (sum, block) =>
+            sum + wrappedLineCount(block.text, bodyWidth, block.fontSizePx),
+          0,
+        );
+      expect(
+        attackVisualLines,
+        'the resolved-attack lines must fit their bounded budget',
+      ).toBeLessThanOrEqual(LAST_SORTIE_LINE_BUDGET[4].visualLines);
 
       // The whole block budget still fits the panel's body area — the check the
       // happy-dom `measureText` stub (0 width, so nothing wraps) cannot make.
@@ -3184,9 +3488,12 @@ describe('HexMapScene', () => {
         const hint = findTextStartingWith(scene, HEX_MAP_HINT);
         expect(insideRect(hint, controlsRect)).toBe(true);
 
-        // The key adds no section: the registry is the base four plus footer.
+        // The key adds no new section kind: the resolved-attack result lines
+        // are transient last-sortie news (AH-0MXNVH216005CG5W), so the
+        // registry is the base four plus the existing last-sortie panel.
         expect(scene.getSections().map((section) => section.key)).toEqual([
           'war-status',
+          'last-sortie',
           'map',
           'highlight-hex',
           'controls',

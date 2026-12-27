@@ -64,6 +64,9 @@ import {
   resolveHangarWarEnabled,
   toggleHangarWarEnabled,
 } from '../core/featureFlags';
+import {
+  resolveDemoKindAfterAdvance,
+} from '../../scripts/capture-run-lifecycle.mjs';
 import { HEX_MAP_SCENE_KEY } from './HexMapScene';
 
 /** Neon-cyan colour for menu text (GDD §7.1 art direction). */
@@ -271,7 +274,7 @@ export class MenuScene extends Phaser.Scene {
       const continueButton = this.add.text(
         GAME_WIDTH / 2,
         170,
-        `⏵  Continue — Level ${checkpoint.level}`,
+        `⏵  Continue Skirmish — Level ${checkpoint.level}`,
         {
           fontFamily: 'monospace',
           fontSize: '22px',
@@ -292,7 +295,7 @@ export class MenuScene extends Phaser.Scene {
         this.scene.start('PlayScene', { demo: false, resume: true });
       });
       this.controls.push({
-        label: `⏵  Continue — Level ${checkpoint.level}`,
+        label: `⏵  Continue Skirmish — Level ${checkpoint.level}`,
         text: continueButton,
       });
       // Registering here — before Play Game — makes Continue the first
@@ -739,6 +742,13 @@ export class MenuScene extends Phaser.Scene {
    * argument and uses the single-source default; exposed so tests can drive a
    * short dwell without wall-clock waits (mirrors `scheduleAttractTimer`).
    *
+   * `demoCycleIndex` is the attract cycle index this menu has reached, carried
+   * into the run so a demo defeat restart continues the single-source
+   * alternation (`resolveDemoKindAfterAdvance`) instead of starting a fresh
+   * index (AH-0MXHE4NJS0092TUM). {@link scheduleAttractTimer} stores the
+   * decision's index before calling this method, so the timer and the manual
+   * control agree on what just ran.
+   *
    * `seed` optionally pins the demo run seed through the same
    * scene-start-data path a normal start uses (AH-0MWW6Y9JO009UJN3).
    * Production calls it with no seed, so the attract run keeps drawing a fresh
@@ -753,6 +763,7 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start('PlayScene', {
       demo: true,
       demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
       ...(seed === undefined ? {} : { seed }),
     });
   }
@@ -778,9 +789,18 @@ export class MenuScene extends Phaser.Scene {
    *
    * `demoDwellMs` optionally overrides the per-screen dwell forwarded to the
    * traversal screens (tests drive a short one instead of waiting in real time).
+   *
+   * `demoCycleIndex` is this menu's attract cycle index, forwarded into the
+   * traversal and every downstream scene (map → config → deployment → map) so
+   * the demo-defeat restart continues the same alternation index
+   * (AH-0MXHE4NJS0092TUM).
    */
   startHangarWarDemo(demoDwellMs?: number): void {
-    this.scene.start(HEX_MAP_SCENE_KEY, { demo: true, demoDwellMs });
+    this.scene.start(HEX_MAP_SCENE_KEY, {
+      demo: true,
+      demoDwellMs,
+      demoCycleIndex: this.demoCycleIndex,
+    });
   }
 
   /**
@@ -797,10 +817,16 @@ export class MenuScene extends Phaser.Scene {
       if (!this.sys.isActive()) return;
       // Alternate the shipped arcade demo with the Hangar War traversal, so a
       // full attract cycle demonstrates every new screen (AH-0MVUXCBBK004EJIP).
-      // While the Hangar War flag is OFF (its default) the alternation
-      // collapses to the arcade demo only (AH-0MVZ0VGGQ0032KDP, AC3).
-      this.demoCycleIndex += 1;
-      if (this.hangarWarEnabled && this.demoCycleIndex % 2 === 0) {
+      // The rule itself is owned by `resolveDemoKindAfterAdvance` rather than
+      // inlined here, so the attract timer and the demo-defeat restart cannot
+      // drift (AH-0MXHE49WH007A1VN); with the Hangar War flag OFF it collapses
+      // to the arcade demo only (AH-0MVZ0VGGQ0032KDP, AC3).
+      const decision = resolveDemoKindAfterAdvance(
+        this.demoCycleIndex,
+        this.hangarWarEnabled,
+      );
+      this.demoCycleIndex = decision.cycleIndex;
+      if (decision.kind === 'hangarWar') {
         this.startHangarWarDemo();
         return;
       }

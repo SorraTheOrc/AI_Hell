@@ -96,7 +96,9 @@ export type BossImpactFeedbackState = 'neutral' | 'effective' | 'resisted';
 /**
  * The encounter-scoped `RESISTED` tag state (AH-0MWL88YYO0053DWH): `'none'`
  * before any resisted hit, `'tag'` on the **first** resisted hit (the one-shot
- * banner) and `'pip'` on every resisted hit after it.
+ * banner) and `'pip'` on every resisted hit after it. `'pip'` is retained only
+ * as "the banner has already been raised" — it draws nothing on the health bar
+ * since AH-0MXB2DCRL002FM28 removed the resisted pips.
  */
 export type BossResistedTagState = 'none' | 'tag' | 'pip';
 
@@ -122,8 +124,6 @@ export const BOSS_FLINCH_DURATION_MS = 140;
 export const BOSS_FLINCH_FLASH_ALPHA = 0.85;
 /** How long the one-shot `RESISTED` tag stays visible (ms). */
 export const BOSS_RESISTED_TAG_DURATION_MS = 1200;
-/** Maximum number of `RESISTED` pips drawn on the health bar. */
-export const BOSS_RESISTED_PIP_CAP = 6;
 
 // ── Figure-of-eight movement tuning (GDD §4.3, AH-0MUZMTS8J0029FSS) ──
 
@@ -486,7 +486,6 @@ export class Boss extends Phaser.GameObjects.Container {
   // `_resistedTagState` flips once to `'tag'` and then to `'pip'` forever.
   private _lastHitReaction: BossHitReaction | null = null;
   private _resistedTagState: BossResistedTagState = 'none';
-  private _resistedPips = 0;
   /** Remaining flinch decay in ms (0 = not flinching). */
   private _flinchRemainingMs = 0;
   /** Current bounded positional kick (px) applied on top of the lemniscate. */
@@ -670,23 +669,6 @@ export class Boss extends Phaser.GameObjects.Container {
 
     this.healthBarGraphics.lineStyle(1, 0xcccccc, 0.3);
     this.healthBarGraphics.strokeRect(x, y - 2, w, h + 4);
-
-    // RESISTED pips (AH-0MWL88YYO0053DWH): a small grey pip per resisted hit
-    // after the one-shot banner, so the state stays visible at a glance
-    // without per-hit text cluttering a bullet-hell screen.
-    if (this._resistedPips > 0) {
-      const pipWidth = 5;
-      const pipGap = 3;
-      this.healthBarGraphics.fillStyle(0xb9bec7, 0.9);
-      for (let i = 0; i < this._resistedPips; i += 1) {
-        this.healthBarGraphics.fillRect(
-          x + 3 + i * (pipWidth + pipGap),
-          y + 2,
-          pipWidth,
-          h - 4,
-        );
-      }
-    }
 
     this.healthBarGraphics.setDepth(100);
   }
@@ -1027,7 +1009,7 @@ export class Boss extends Phaser.GameObjects.Container {
    *   a white silhouette flash) and plays the bright shard cue;
    * - `resisted` → **no flinch**, the dull armour clang plays, and the
    *   encounter raises its one-shot `RESISTED` tag on the first resisted hit
-   *   (a health-bar pip on every resisted hit after it);
+   *   and raises nothing further on later resisted hits;
    * - `neutral` → nothing changes, so today's per-hit feedback is
    *   byte-for-byte unchanged.
    *
@@ -1046,13 +1028,8 @@ export class Boss extends Phaser.GameObjects.Container {
         this._showResistedTag();
       } else {
         tag = 'pip';
-        this._resistedPips = Math.min(
-          BOSS_RESISTED_PIP_CAP,
-          this._resistedPips + 1,
-        );
       }
       this._resistedTagState = tag;
-      this._drawHealthBar();
     }
     const reacted = state === 'effective';
     const reaction: BossHitReaction = { state, reacted, tag };
@@ -1075,11 +1052,6 @@ export class Boss extends Phaser.GameObjects.Container {
   /** Current bounded flinch kick in px (test seam; 0 when not flinching). */
   getFlinchOffsetY(): number {
     return this._flinchOffsetY;
-  }
-
-  /** Live `RESISTED` pips drawn on the health bar (test seam). */
-  getResistedPipCount(): number {
-    return this._resistedPips;
   }
 
   /** Starts (or restarts) the bounded flinch and its white silhouette flash. */

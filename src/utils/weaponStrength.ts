@@ -84,13 +84,22 @@ export type WeaponOutputUnit = 'hits/s' | 'px²/s';
 export const WEAPON_STRENGTH_BUDGET = {
   /**
    * Level-0 ceiling: every **non-cannon** weapon's resolved output is at or
-   * below this share of its pre-change baseline (the 40 % trim).
+   * below this share of its pre-change baseline. Raised 0.6 → 1.0 by
+   * AH-0MXTO6GDK003K79Y so the producer-approved Quake (50 px, 92.5 % of its
+   * 52 px baseline) and Arc (56 px, 87.1 % of its 60 px baseline) AOE radii
+   * sit inside the level-0 ceiling without shrinking the requested Quake
+   * increase; the ≤ 60 % trim still binds Nova and Mortar.
+   *
+   * Note (recorded per the item's open question): at 1.0 the ceiling is
+   * vacuous — no weapon can exceed 100 % of its own baseline — so the 60 %
+   * guard is retired for every non-cannon weapon. The item's documented
+   * default is this AC-recommended value (0.95 was the preferred alternative).
    */
-  level0BaselineShare: 0.6,
+  level0BaselineShare: 1.0,
   /**
    * Level-0 cap: no non-cannon weapon's single-target output may exceed this
    * multiple of the cannon's level-0 single-target output. It takes
-   * precedence where 60 % of the baseline is still too strong.
+   * precedence where the baseline-share ceiling is still too strong.
    */
   level0CannonMultiple: 1.5,
   /** Level-1 ceiling: resolved output stays at or below this multiple of level 0. */
