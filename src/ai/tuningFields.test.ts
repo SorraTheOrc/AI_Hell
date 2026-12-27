@@ -7,6 +7,9 @@
  * `commitment.*` and `world.*` overrides) and reconstruct them for the brain.
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -624,5 +627,57 @@ describe('committed-course bearing hysteresis knob (AH-0MXROBEEW009EF79)', () =>
     );
     expect(predating.competent['mineralSeekRange']).toBe(250);
     expect(predating.human['reactionTimeMs']).toBe(240);
+  });
+});
+
+
+/**
+ * Thin-screen collection licence knobs (AH-0MY6201HX008YXIR).
+ *
+ * All four controls are declared once on the gym surface, neutral/factory-off
+ * in the compiled defaults, and enabled in the shipped `Default` preset so the
+ * compiled defaults stay byte-identical.
+ */
+describe('thin-screen collection licence knobs (AH-0MY6201HX008YXIR)', () => {
+  it('declares the four knobs with the compiled defaults neutral', () => {
+    for (const key of [
+      'collectionLicenceBodyThreshold',
+      'collectionLicenceMinPlentyTime',
+      'collectionLicenceRelaxation',
+      'collectionLicenceMinHoldSeconds',
+    ] as const) {
+      expect(numericField(key).group).toBe('competent');
+    }
+    expect(COMPETENT_BOT_TUNABLES.collectionLicenceBodyThreshold).toBe(0);
+    expect(COMPETENT_BOT_TUNABLES.collectionLicenceRelaxation).toBe(0);
+    expect(COMPETENT_BOT_TUNABLES.collectionLicenceMinHoldSeconds).toBe(0);
+    expect(numericField('collectionLicenceBodyThreshold').description).toMatch(
+      /kill switch/i,
+    );
+  });
+
+  it('ships the licence enabled in the Default preset and round-trips into the brain', () => {
+    const raw = JSON.parse(
+      readFileSync(resolve(__dirname, '../data/bot-tuning.json'), 'utf8'),
+    ) as { configs?: { name?: string; values?: unknown }[] };
+    const config = raw.configs?.find((entry) => entry.name === 'Default');
+    if (!config) throw new Error('missing Default preset');
+    const values = coerceTuningValues(config.values);
+    expect(
+      values.competent['collectionLicenceBodyThreshold'],
+    ).toBe(8);
+    expect(values.competent['collectionLicenceMinPlentyTime']).toBe(0.5);
+    expect(values.competent['collectionLicenceRelaxation']).toBe(0.4);
+    expect(values.competent['collectionLicenceMinHoldSeconds']).toBe(9);
+    const resolved = resolveCompetentTunables(toCompetentOverrides(values));
+    expect(resolved.collectionLicenceBodyThreshold).toBe(8);
+    expect(resolved.collectionLicenceMinHoldSeconds).toBe(9);
+    // A config that predates the knobs loads them at the neutral compiled
+    // defaults (the licence stays off, reproducing pre-change behaviour).
+    const predating = coerceTuningValues({
+      competent: { mineralSeekRange: 250 },
+      human: { reactionTimeMs: 240 },
+    });
+    expect(predating.competent['collectionLicenceBodyThreshold']).toBe(0);
   });
 });

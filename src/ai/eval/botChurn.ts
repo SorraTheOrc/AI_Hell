@@ -233,6 +233,14 @@ export interface BotChurnOptions {
    * here; omit to fly the compiled factory defaults.
    */
   readonly humanInput?: Partial<BotHumanInputTunables>;
+  /**
+   * Supply the campaign's running timed-wave clock to the policy snapshot
+   * (AH-0MY6201HX008YXIR): the arena campaign normally hands the bot
+   * `wave: null`, so the collection licence — which requires a timed wave —
+   * could not be measured without it. Opt-in so every pre-change churn arm
+   * stays byte-identical.
+   */
+  readonly waveClock?: boolean;
 }
 
 /** The pre-change arm's kill switches (documented by the payoff/urgency code). */
@@ -240,6 +248,7 @@ export const PRE_CHANGE_KILL_SWITCHES = Object.freeze({
   opportunisticProximityWeight: 0,
   enemyThreatPressureWeight: 0,
   onRouteDiversionWeight: 0,
+  collectionLicenceBodyThreshold: 0,
 }) as Partial<CompetentBotTunables>;
 
 /** Rounds a pooled mean to four decimals (the harness reporting convention). */
@@ -517,6 +526,7 @@ export function measureBotChurn(options: BotChurnOptions = {}): BotChurnReport {
       campaign: true,
       measureActivity: true,
       measureControlInputs: true,
+      ...(options.waveClock === true ? { campaignWaveClock: true } : {}),
       ...(options.humanInput ? { humanInput: options.humanInput } : {}),
     });
     const controlInputs = arena.controlInputs ?? [];

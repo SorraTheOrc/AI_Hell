@@ -260,6 +260,10 @@ node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.jso
 
 # fly a named bot-tuning preset's human block instead of the compiled defaults
 node scripts/bot-churn.mjs --human-preset Default --out eval-output/churn-shipped
+
+# fly a preset's full competent + human configuration, with the campaign's
+# timed-wave clock (needed to measure the thin-screen collection licence)
+node scripts/bot-churn.mjs --preset Default --wave-clock --out eval-output/churn-candidate
 ```
 
 The default window is the batch campaign's (`campaign: true`, 18 000 ticks, 60
@@ -306,6 +310,13 @@ The before/after shipped-preset skirmish measures are recorded in
 
 Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
 — arms, report/compare contract, exit codes and extension points.
+
+The thin-screen collection licence (AH-0MY6201HX008YXIR) ships behind
+default-off compiled tunables in the `Default` preset, so its measured
+campaign table in [BOT_FRAMEWORK §9.1](./BOT_FRAMEWORK.md#measured-campaign-effect--thin-screen-collection-licence-ah-0my6201hx008yxir--ac4)
+flies the `Default` preset's competent block with `--wave-clock`. No pinned
+experience-target baseline moves: the compiled defaults those artifacts fly
+stay byte-identical.
 
 ## Boundary-confusion harness
 

@@ -312,7 +312,10 @@ import {
 import { resolveEliteReward } from '../../core/eliteRewardRules';
 import type { EliteBehaviour } from '../../core/eliteVocabulary';
 import { defaultCandidatePool } from '../../core/difficultySequencer';
-import { isNonBlockingHazard } from '../../scenes/core/waveTimeout';
+import {
+  WAVE_TIME_LIMIT_SECONDS,
+  isNonBlockingHazard,
+} from '../../scenes/core/waveTimeout';
 import {
   getLevelDefinition,
   type LevelDefinition,
@@ -2258,6 +2261,8 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
   };
   /** Set when the shared manager triggers the final boss (run ends). */
   let campaignFinished = false;
+  /** Tick the current full-campaign wave spawned (opt-in wave clock). */
+  let campaignWaveStartedTick = 0;
 
   /** Spawns every member of one per-level campaign wave, under its fire gate. */
   const spawnWave = (waveIndex: number): void => {
@@ -2319,6 +2324,7 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
     manager.registerDynamicSpawn(
       extras.filter((key) => !isNonBlockingHazard(key)).length,
     );
+    campaignWaveStartedTick = tick;
     pushEvent(tick, 'wave_start', {
       level: manager.level,
       waveNumber: manager.waveNumber,
@@ -2948,7 +2954,19 @@ export function runArena(policy: BotPolicy, config: ArenaConfig): ArenaRunResult
       // The run-lifecycle wave state (AH-0MX8U1UHA008Y0OQ): a scenario seam
       // only, so an omitted `config.wave` keeps the historic `wave: null`
       // snapshot byte-identical.
-      config.wave ?? null,
+      config.wave ??
+        (config.campaignWaveClock === true &&
+        campaignEnabled &&
+        !campaignFinished
+          ? {
+              active: true,
+              timeRemaining: Math.max(
+                0,
+                WAVE_TIME_LIMIT_SECONDS - (tick - campaignWaveStartedTick) * dt,
+              ),
+              timeLimit: WAVE_TIME_LIMIT_SECONDS,
+            }
+          : null),
     );
     const intent = policy.decide(snapshot, dt);
     if (measureActivity) {

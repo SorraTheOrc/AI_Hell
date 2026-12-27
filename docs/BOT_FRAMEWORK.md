@@ -461,12 +461,60 @@ bot-tuning gym: `layeringEnabled`, `primaryMinHoldSeconds`,
 `opportunisticProximityWeight`, `opportunisticUTurnFactor`,
 `onRouteDiversionWeight`, `onRouteCorridorWidth`,
 `onRouteBeyondEnemyWindow`, `enemyThreatPressureWeight`,
+`collectionLicenceBodyThreshold`, `collectionLicenceMinPlentyTime`,
+`collectionLicenceRelaxation`, `collectionLicenceMinHoldSeconds`,
 `reverseIntoMineralsRange`, `reverseIntoMineralsCorridorWidth`,
 `reverseIntoMineralsRangeMargin` and `reverseIntoMineralsSpeed` (plus the
 `world.threatPressureEnemyCount` / `world.threatPressureBossPort` world-model
 overrides). Disabling
 `layeringEnabled` restores the flat single-layer selection, which is the
 purposefulness **baseline** the AC5 metric compares against.
+
+#### Thin-screen collection licence (AH-0MY6201HX008YXIR)
+
+`collectionLicenceActive(view, t)` is the one gate for the bot's collection
+eagerness while a fight is on. It is a **conjunction** of the producer's two
+conditions:
+
+- **few bodies** — the **combined** count of live non-boss enemies plus live
+  asteroids (the world model partitions asteroids out of `liveEnemies`, and
+  the boss sits in its own slot) is strictly below
+  `collectionLicenceBodyThreshold` (the shipped `Default` preset sets `8`;
+  `7` grants it, `8` does not); and
+- **plenty of time** — a timed wave is running (`wave.active === true`) and
+  its remaining-time fraction `1 - wavePressure` is at least
+  `collectionLicenceMinPlentyTime` (`0.5` in the shipped preset). A nearly
+  expired wave gets no licence, and a continuous horde with no wave clock
+  (`wave: null`, e.g. the seeded skirmish) never gets one.
+
+Under the licence `diversionOpportunity` relaxes collection by
+`plentyTime × collectionLicenceRelaxation` (`0.4` in the shipped preset),
+which is enough for an ordinary gold dot, an orange Salvage dot and an
+ordinary power-up **inside the opportunistic radius** to clear
+`diversionThreshold` while a far ordinary pickup does not. The licence also
+softens the `engage-enemy` hard primary: when it holds, a `collect-mineral`
+or `collect-powerup` secondary may break off the fight even while a live
+enemy is on screen (`permitsCollectionBreakOff` / `isCollectionBreakOff`).
+`survive`, `secure-life` and `engage-boss` keep their hard-primary status and
+still pre-empt any running collection sweep, and a collision-path asteroid
+(`engage-asteroid`) is not on the whitelist. Once a collection sweep starts,
+it finishes its sweep while the `engage-enemy` primary is the only target
+(`isCollectionLicencePrimary`), so a wave respawn does not throw the bot back
+and forth on every boundary. The break-off is rate-limited by
+`collectionLicenceMinHoldSeconds` (`9 s` in the shipped `Default` preset): the
+fight must have been held that long before the licence may interrupt it,
+which is the purposefulness/churn guard for this change.
+
+**Kill switch and factory neutrality.** All four knobs are neutral in
+`COMPETENT_BOT_TUNABLES` (`collectionLicenceBodyThreshold = 0`,
+`collectionLicenceRelaxation = 0`, `collectionLicenceMinHoldSeconds = 0`, with
+`collectionLicenceMinPlentyTime = 0.5` inert while the threshold is `0`), so
+the compiled defaults stay byte-identical and every pinned pre-change fixture
+is unchanged. Setting `collectionLicenceBodyThreshold = 0` reproduces the
+pre-change relaxation (`max(fewEnemy, plentyTime ×
+diversionOpportunityWeight)`) and the undivertable hard primary exactly. The
+shipped `src/data/bot-tuning.json` `Default` preset enables the licence
+(`8` / `0.5` / `0.4` / `9`).
 
 #### Measured campaign effect (AH-0MWXMI93200916Z7 · AC1/AC5/AC6)
 
@@ -592,6 +640,69 @@ larger drop regresses), and `avoidableHits` gets an absolute zero-baseline
 allowance of `CHURN_AVOIDABLE_HIT_ALLOWANCE` (1 hit per run) on top of the
 relative tolerance, so a single stray hit in a three-seed campaign is not a
 regression.
+
+#### Measured campaign effect — thin-screen collection licence (AH-0MY6201HX008YXIR · AC4)
+
+The licence was measured on the same shipped campaign (seeds 1–3, 18 000 ticks)
+with the documented pre-change arm (`--pre-change`: the four kill switches
+zeroed on the compiled defaults) and two arms that fly the shipped `Default`
+preset's competent block, including a campaign wave clock
+(`--preset Default --wave-clock`, which feeds the bot the shipped timed-wave
+signal the arena campaign normally leaves as `wave: null`):
+
+```bash
+node scripts/bot-churn.mjs --pre-change --out eval-output/churn-licence-baseline
+node scripts/bot-churn.mjs --preset Default --wave-clock \
+  --tunable collectionLicenceBodyThreshold=0 --out eval-output/churn-licence-off
+node scripts/bot-churn.mjs --preset Default --wave-clock \
+  --out eval-output/churn-candidate
+node scripts/bot-churn.mjs --compare \
+  eval-output/churn-licence-baseline/churn-report.json \
+  --out eval-output/churn-candidate
+```
+
+The `--preset Default` licence-off arm is the shipped preset's pre-change
+behaviour (its `engagementPriorityEnabled` hard primary kept the bot on
+`engage-enemy` the whole run); the documented pre-change arm is the
+churn/purposefulness guard baseline, whose figures the `--compare` command
+checks. The kill switch itself is exact: the compiled defaults and every
+pre-change fixture are byte-identical, covered by the unit tests in
+`goals.test.ts` / `commitment.test.ts`.
+
+| Figure (mean per deployment) | Documented pre-change arm | Shipped Default preset (licence off) | Shipped Default preset (candidate) |
+|---|---|---|---|
+| Minerals collected | 493.33 | 75.00 | **500.67** |
+| Minerals / minute | 98.67 | 15.00 | **100.14** |
+| Power-ups collected | 31.00 | 15.00 | **40.00** |
+| Enemies destroyed | 319.67 | 511.33 | **412.00** |
+| Avoidable hits | 0 | 1.33 | **0** |
+| Goal-switch rate (per s) | 0.1189 | 0 | **0.0811** |
+| Mean committed hold (s) | 9.14 | 300 | **11.96** |
+| Turn duty cycle | 0.6601 | 0.2491 | **0.5540** |
+| Turn flips | 19.33 | 0 | **0** |
+| Turn reversals | 172.67 | 122.67 | **89.67** |
+| Forward toggles | 692.67 | 28 | **445.00** |
+| Reverse presses | 0 | 0 | **0** |
+| Turn presses (reported) | 431.67 | 310.00 | **361.33** |
+
+Against the documented pre-change arm the candidate collects **more gross
+minerals** (493.33 → 500.67, +1.5 %) and **more power-ups** (31.00 → 40.00,
++29 %), keeps **avoidable hits at zero** (0 → 0, also better than the shipped
+preset's licence-off arm at 1.33), destroys more enemies (319.67 → 412.00),
+and improves every churn/purposefulness guard: goal-switch rate falls
+0.1189 → 0.0811 (and improves on each seed), mean committed hold rises
+9.14 s → 11.96 s (improves on each seed), and every turn-churn counter is
+lower or equal (all well inside the 5 % tolerance). Against the shipped
+preset's own pre-change arm the collection rise is much larger (75.00 →
+500.67 minerals, 15.00 → 40.00 power-ups) while avoidable hits fall 1.33 → 0.
+The measured per-seed minerals are 538 / 520 / 444 against the documented
+pre-change arm's 546 / 523 / 411: seeds 1–2 are within the campaign's cross-seed
+chaos (−1.5 % / −0.6 %) and seed 3 collects 8 % more, while the pooled figure
+rises; power-ups rise on all three seeds (42/48/30 vs 36/37/20). The remainder
+of the churn table stays inside the documented `CHURN_TURN_COUNTER_TOLERANCE`
+(5 %) and `churnRegressions` reports no regression (`--compare` exits 0). No
+pinned experience-target or fixture baseline moves, because the compiled
+defaults that those baselines fly stay byte-identical.
 
 ### 9.2 Behaviours
 
@@ -1910,7 +2021,10 @@ world      ← buildBotWorld(snapshot)     # partition hazards, predict fire
 candidates ← [ { goal.id, goal.utility(world), valid, achieved,
                  layer, hardPrimary, urgency, diversionPayoff } ]   # all goals
 committedGoal ← selectTwoLayerGoal(candidates, memory.commitment, dt)
-                 # hard primaries (survive/secure-life/boss) win outright;
+                 # hard primaries (survive/secure-life/boss) win outright,
+                 # and so does engage-enemy except under the thin-screen
+                 # collection licence (mineral/power-up break-off only, with
+                 # collectionLicenceMinHoldSeconds soak);
                  # a secondary (mineral/power-up/asteroid) may divert from a
                  # non-hard primary only when diversionPayoff ≥ diversionThreshold
                  # AND primary urgency ≤ secondaryUrgencyCap;
@@ -2031,8 +2145,12 @@ so the compiled defaults (and every recorded fixture) stay byte-identical:
 - **Hold on weapon reach** — stop and finish the turn once an enemy is inside
   the weapon's reach, instead of only when an already-solved lead exists.
 - **`engagementPriorityEnabled`** — while `engage-enemy` is valid it is an
-  **undivertable primary**: no mineral/power-up diversion may interrupt the
-  fight. Collection resumes on the leftover pickups once the screen is clear.
+  **undivertable primary** except under the thin-screen collection licence
+  (AH-0MY6201HX008YXIR, §9.1): no mineral/power-up diversion may interrupt the
+  fight, and collection resumes on the leftover pickups once the screen is
+  clear. The licence softens only `collect-mineral` / `collect-powerup` while
+  fewer than 8 combined asteroids+enemies and plenty of the timed wave remain;
+  `survive`, `secure-life` and `engage-boss` stay undivertable.
 - **`aimTrackingEnabled`** (human) — an aim intent is re-sampled every tick
   rather than on the 260 ms reaction cadence (a target change otherwise leaves
   the guns on the *previous* target), and a reverse/brake press never rotates

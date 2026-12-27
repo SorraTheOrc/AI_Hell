@@ -546,3 +546,193 @@ describe('idle fallback release (AH-0MX8U1T4T006UYOG)', () => {
     expect(entered.suspendedPrimaryId ?? null).toBeNull();
   });
 });
+
+
+// ── Collection-licence break-off whitelist (AH-0MY6201HX008YXIR) ─────
+
+describe('selectTwoLayerGoal — collection licence break-off (AH-0MY6201HX008YXIR)', () => {
+  const T = BOT_TWO_LAYER_TUNABLES;
+  const engage = (extra: Partial<GoalCandidate> = {}): GoalCandidate => ({
+    goalId: 'engage-enemy',
+    utility: 2.5,
+    valid: true,
+    achieved: false,
+    layer: 'primary',
+    hardPrimary: true,
+    permitsCollectionBreakOff: true,
+    ...extra,
+  });
+  const collectionSecondary = (
+    goalId: string,
+    utility: number,
+    payoff: number,
+    extra: Partial<GoalCandidate> = {},
+  ): GoalCandidate => ({
+    goalId,
+    utility,
+    valid: true,
+    achieved: false,
+    layer: 'secondary',
+    diversionPayoff: payoff,
+    isCollectionBreakOff: true,
+    ...extra,
+  });
+
+  it('lets a flagged collection secondary break off the hard primary when permitted', () => {
+    const decision = selectTwoLayerGoal(
+      [engage(), collectionSecondary('collect-mineral', 4.4, 0.6)],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('collect-mineral');
+    expect(decision.layer).toBe('secondary');
+    expect(decision.suspendedPrimaryId).toBe('engage-enemy');
+  });
+
+  it('allows the collection break-off even when the primary urgency is high (the licence owns the timing gate)', () => {
+    const decision = selectTwoLayerGoal(
+      [engage({ urgency: 1 }), collectionSecondary('collect-powerup', 4.2, 0.7)],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('collect-powerup');
+  });
+
+  it('does not let a non-collection secondary (engage-asteroid) break off', () => {
+    const asteroid: GoalCandidate = {
+      goalId: 'engage-asteroid',
+      utility: 4.9,
+      valid: true,
+      achieved: false,
+      layer: 'secondary',
+      diversionPayoff: 1,
+    };
+    const decision = selectTwoLayerGoal(
+      [engage(), asteroid],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('engage-enemy');
+    expect(decision.layer).toBe('primary');
+  });
+
+  it('refuses a collection break-off whose payoff is below the threshold', () => {
+    const decision = selectTwoLayerGoal(
+      [engage(), collectionSecondary('collect-mineral', 4.4, 0.2)],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('engage-enemy');
+  });
+
+  it('refuses the collection break-off when the primary does not permit it (licence off)', () => {
+    const decision = selectTwoLayerGoal(
+      [engage({ permitsCollectionBreakOff: false }), collectionSecondary('collect-mineral', 4.4, 1)],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(decision.goalId).toBe('engage-enemy');
+  });
+
+  it('rate-limits a collection break-off with the licence minimum hold (churn guard)', () => {
+    const tuned = {
+      ...T,
+      primaryMinHoldSeconds: 0.6,
+      challengerPersistenceSeconds: 0.5,
+      collectionLicenceMinHoldSeconds: 9,
+    };
+    const candidates = [
+      engage({ isCollectionLicencePrimary: true }),
+      collectionSecondary('collect-mineral', 4.4, 0.9),
+    ];
+    // Only 3 s into the fight: the licence's 9 s minimum hold blocks it.
+    const early = selectTwoLayerGoal(
+      candidates,
+      committed('engage-enemy', 3),
+      0.1,
+      tuned,
+    );
+    expect(early.goalId).toBe('engage-enemy');
+    // Once the primary has been held past the minimum (and the challenger has
+    // persisted) the break-off commits.
+    const ready = selectTwoLayerGoal(
+      candidates,
+      committed('engage-enemy', 9, 'collect-mineral', 0.6),
+      0.1,
+      tuned,
+    );
+    expect(ready.goalId).toBe('collect-mineral');
+    expect(ready.layer).toBe('secondary');
+  });
+
+  it('lets a running collection sweep finish after the licence lapses, but a boss still pre-empts it', () => {
+    const sweepState: CommitmentState = {
+      goalId: 'collect-mineral',
+      heldSeconds: 2,
+      challengerId: null,
+      challengerSeconds: 0,
+      layer: 'secondary',
+      suspendedPrimaryId: 'engage-enemy',
+      collectionLicenceDiversion: true,
+    };
+    const continued = selectTwoLayerGoal(
+      [
+        engage({
+          permitsCollectionBreakOff: false,
+          isCollectionLicencePrimary: true,
+        }),
+        collectionSecondary('collect-mineral', 4.4, 0.1),
+      ],
+      sweepState,
+      0.1,
+      T,
+    );
+    expect(continued.goalId).toBe('collect-mineral');
+    expect(continued.layer).toBe('secondary');
+
+    // The boss primary is not the softenable fight, so it takes over.
+    const bossPrimary: GoalCandidate = {
+      goalId: 'engage-boss',
+      utility: 5,
+      valid: true,
+      achieved: false,
+      layer: 'primary',
+      hardPrimary: true,
+      permitsBossBreakOff: true,
+    };
+    const preempted = selectTwoLayerGoal(
+      [bossPrimary, collectionSecondary('collect-mineral', 6, 0.9)],
+      sweepState,
+      0.1,
+      T,
+    );
+    expect(preempted.goalId).toBe('engage-boss');
+    expect(preempted.layer).toBe('primary');
+  });
+
+  it('returns to the primary once the licence lifts and the primary stops permitting the break-off', () => {
+    const incumbents = selectTwoLayerGoal(
+      [engage(), collectionSecondary('collect-mineral', 4.4, 1)],
+      createCommitmentState(),
+      0.1,
+      T,
+    );
+    expect(incumbents.goalId).toBe('collect-mineral');
+    let state = incumbents;
+    for (let i = 0; i < 10 && state.goalId !== 'engage-enemy'; i += 1) {
+      state = selectTwoLayerGoal(
+        [engage({ permitsCollectionBreakOff: false }), collectionSecondary('collect-mineral', 4.4, 1)],
+        state,
+        0.1,
+        T,
+      );
+    }
+    expect(state.goalId).toBe('engage-enemy');
+    expect(state.layer).toBe('primary');
+  });
+});

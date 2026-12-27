@@ -179,6 +179,45 @@ export interface CompetentBotTunables {
    */
   diversionOpportunityWeight: number;
   /**
+   * Thin-screen collection licence (AH-0MY6201HX008YXIR): the strict upper
+   * bound on the **combined** live non-boss enemy + live asteroid count at
+   * which a timed wave with plenty of time left grants collection willingness
+   * (a relaxation of the payoff and a break-off through the `engage-enemy`
+   * hard primary for `collect-mineral` / `collect-powerup` only). The boss is
+   * excluded from the tally and keeps its own hard primary.
+   *
+   * `0` is the kill switch: the licence never applies, and both the
+   * relaxation and the hard-primary refusal reproduce the pre-change
+   * behaviour exactly. Off in the compiled factory defaults; the shipped
+   * `Default` preset turns it on at `8`.
+   */
+  collectionLicenceBodyThreshold: number;
+  /**
+   * Minimum "plenty of time" fraction (`1 - wavePressure`) a running timed
+   * wave must still have left for the collection licence to apply, in
+   * `[0, 1]`. A wave near its time limit, or a source with no wave clock
+   * (`wave.active !== true`), grants no licence whatever the body count
+   * (AH-0MY6201HX008YXIR · AC1).
+   */
+  collectionLicenceMinPlentyTime: number;
+  /**
+   * Strength of the thin-screen collection licence's relaxation of the
+   * diversion payoff, in `[0, 1]` (AH-0MY6201HX008YXIR · AC1/AC3). Under the
+   * licence the relaxation is `plentyTime × this value`, so a pickup inside
+   * the opportunistic radius clears `diversionThreshold` while a far ordinary
+   * pickup does not (it cannot clear on relaxation alone). `0` is a neutral
+   * factory default; the shipped `Default` preset sets it to `0.4`.
+   */
+  collectionLicenceRelaxation: number;
+  /**
+   * Minimum soak (seconds) the `engage-enemy` primary must have been held
+   * before the thin-screen collection licence may break it off
+   * (AH-0MY6201HX008YXIR, the purposefulness churn guard). `0` adds no extra
+   * requirement beyond `primaryMinHoldSeconds`; the shipped `Default` preset
+   * sets `9` so a fight is not abandoned for every stray pickup.
+   */
+  collectionLicenceMinHoldSeconds: number;
+  /**
    * Opportunistic-collection radius (px): the wrapped distance from the ship
    * inside which a pickup's diversion payoff starts rising as it gets closer.
    * At the ship the proximity term is fully available; at this radius it is
@@ -803,6 +842,13 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   mineralClusterRadius: 120,
   diversionRelaxEnemyCount: 3,
   diversionOpportunityWeight: 0.7,
+  // Off in the compiled factory defaults so every pre-change fixture stays
+  // byte-identical; the shipped Default preset sets the threshold to 8
+  // (AH-0MY6201HX008YXIR).
+  collectionLicenceBodyThreshold: 0,
+  collectionLicenceMinPlentyTime: 0.5,
+  collectionLicenceRelaxation: 0,
+  collectionLicenceMinHoldSeconds: 0,
   opportunisticRange: 180,
   opportunisticProximityWeight: 0.8,
   opportunisticUTurnFactor: 0,
