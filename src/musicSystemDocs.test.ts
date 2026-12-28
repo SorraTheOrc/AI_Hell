@@ -13,12 +13,17 @@
  *   contract's GameState value, parameters, stem set or outgoing transitions;
  * - any contract entry (scale, motif, progression, tempo zone, state, mixing
  *   rule, transition, stinger, parameter) is missing a traceable table row;
- * - a table row cites a chapter section that does not exist or is misnamed.
+ * - a table row cites a chapter section that does not exist or is misnamed;
+ * - the musical-identity audit table (AH-0MVMH3ZIE000HPVZ) misses a
+ *   delivered stem/stinger or states scale degrees that disagree with the
+ *   contract motif;
+ * - a shipped chapter section loses its implemented marker (AH-0MVMH3ZIE000HPVZ).
  */
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import { MUSIC_STEMS } from './audio/music/stemManifest';
 import {
   MUSIC_CONTRACT_ENTRIES,
   MUSIC_MOTIFS,
@@ -40,6 +45,73 @@ const read = (relativePath: string): string =>
 
 const CHAPTER = 'docs/AUDIO_DESIGN_CHAPTER.md';
 const MUSIC_DOC = 'docs/dev/music-system.md';
+
+/** Heading of the delivered-stem musical-identity audit table. */
+const AUDIT_SECTION = 'Musical identity audit — delivered stems and cues';
+const AUDIT_COLUMNS = [
+  'Stem / cue',
+  'Motif',
+  'Scale',
+  'Scale degrees',
+  'Progression',
+  'Usage state',
+  'Chapter section',
+];
+
+/** Scale-degree labels from chapter §2.1 / Appendix A (key centre → degree). */
+const DEGREE_LABELS: Record<string, Record<string, string>> = {
+  'phrygian-dominant': {
+    E: '1',
+    F: '♭2',
+    'G♯': '3',
+    A: '4',
+    B: '5',
+    C: '♭6',
+    D: '♭7',
+  },
+  lydian: {
+    C: '1',
+    D: '2',
+    E: '3',
+    'F♯': '♯4',
+    G: '5',
+    A: '6',
+    B: '7',
+  },
+};
+
+/** Sections of the chapter whose shipped implementation is marked. */
+const IMPLEMENTED_SECTIONS = [
+  '2.1',
+  '2.2',
+  '2.3',
+  '3',
+  '4',
+  '5.1',
+  '5.2',
+  '5.3',
+  '6.1',
+  '6.2',
+  '6.3',
+  '6.4',
+  '6.5',
+  '8',
+  '9',
+];
+
+/** Body of one numbered chapter section (heading to the next heading). */
+function chapterSectionBody(markdown: string, number: string): string {
+  const heading = new RegExp(
+    `^#{2,3}\\s+${number.replace('.', '\\.')}\\.?\\s+.*$`,
+    'm',
+  );
+  const match = heading.exec(markdown);
+  if (!match || match.index === undefined) return '';
+  const from = match.index + match[0].length;
+  const rest = markdown.slice(from);
+  const next = /^#{1,3} /m.exec(rest);
+  return next ? rest.slice(0, next.index) : rest;
+}
 
 /** Parse numbered chapter headings (`## 4. Title`, `### 5.2 Title`). */
 function parseChapterSections(markdown: string): ChapterSection[] {
@@ -280,5 +352,89 @@ describe('music system documentation guard (AH-0MVMH2OPY001X6M3)', () => {
     expect(musicDoc.replace(/\s+/g, ' ')).toMatch(
       /Boss Arrival > Defeat > Victory > Boss Phase Shift > Last Life > Wave Incoming/,
     );
+  });
+
+  it('records the delivered-stem musical-identity audit table', () => {
+    const body = docSections.get(AUDIT_SECTION);
+    expect(
+      body,
+      `missing \`## ${AUDIT_SECTION}\` in the music doc`,
+    ).toBeDefined();
+    const rows = tableRows(body ?? '');
+    expect(rows[0]).toEqual(AUDIT_COLUMNS);
+  });
+
+  it('the audit table covers every delivered stem and stinger exactly once', () => {
+    const rows = tableRows(docSections.get(AUDIT_SECTION) ?? '').slice(1);
+    const audited = rows.map((cells) => stripCode(cells[0]));
+    const delivered = MUSIC_STEMS.map((stem) => stem.id);
+
+    expect([...audited].sort()).toEqual([...delivered].sort());
+  });
+
+  it('every audit row matches the delivered manifest scale, motif and progression', () => {
+    const rows = tableRows(docSections.get(AUDIT_SECTION) ?? '').slice(1);
+
+    for (const stem of MUSIC_STEMS) {
+      const row = rows.find((cells) => stripCode(cells[0]) === stem.id);
+      expect(row, `no audit row for ${stem.id}`).toBeDefined();
+      if (!row) continue;
+
+      const motif = MUSIC_MOTIFS.find((entry) => entry.id === stem.motif);
+      const scale = MUSICAL_SCALES.find((entry) => entry.id === stem.scale);
+      const progression = MUSIC_PROGRESSIONS.find(
+        (entry) => entry.id === stem.progression,
+      );
+      expect(motif, `${stem.id} cites an unknown motif`).toBeDefined();
+      expect(scale, `${stem.id} cites an unknown scale`).toBeDefined();
+      expect(progression, `${stem.id} cites an unknown progression`).toBeDefined();
+
+      expect(row[1]).toContain(motif?.name ?? '');
+      expect(row[2]).toContain(scale?.name ?? '');
+      expect(row[4]).toContain(progression?.name ?? '');
+      expect(row[3].length, `${stem.id} states no scale degrees`).toBeGreaterThan(0);
+      expect(row[5].length, `${stem.id} states no usage`).toBeGreaterThan(0);
+      expect(row[6]).toContain('§');
+    }
+  });
+
+  it('every contract motif appears in the audit table with its chapter scale degrees', () => {
+    const rows = tableRows(docSections.get(AUDIT_SECTION) ?? '').slice(1);
+
+    for (const motif of MUSIC_MOTIFS) {
+      const exact = rows.filter((cells) => cells[1] === motif.name);
+      expect(
+        exact.length,
+        `audit table has no complete-statement row for ${motif.name}`,
+      ).toBeGreaterThan(0);
+
+      const degrees = DEGREE_LABELS[motif.scale];
+      const expected = motif.notes
+        .map((note) => {
+          const degree = degrees[note];
+          expect(degree, `no degree for ${note} in ${motif.scale}`).toBeDefined();
+          return degree;
+        })
+        .join(' – ');
+      for (const row of exact) {
+        expect(row[3]).toBe(expected);
+      }
+    }
+  });
+
+  it('marks every shipped chapter section as implemented and keeps the out-of-MVP stance', () => {
+    for (const number of IMPLEMENTED_SECTIONS) {
+      const body = chapterSectionBody(chapter, number);
+      expect(body, `chapter is missing section ${number}`).not.toBe('');
+      expect(
+        body,
+        `chapter section ${number} carries no implemented marker`,
+      ).toContain('**Status: Implemented**');
+      expect(
+        body,
+        `chapter section ${number} does not link the implementation docs`,
+      ).toContain('dev/music-system.md');
+    }
+    expect(chapter).toMatch(/out of MVP scope/i);
   });
 });

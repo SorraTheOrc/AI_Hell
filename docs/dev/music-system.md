@@ -41,6 +41,36 @@ State → parameter → stem set → transition → chapter section.
 | `BOSS` | 3 | GameState, BossPhase, BeatPhase, MusicDuck | FM Bass (E); Square Lead; Triangle Arp (16ths); Noise Percussion; Distorted Square Sub-Lead; FM Brass (stabs); Menu Drone | BOSS → ESCALATION; BOSS → RESOLVE | §4 Dynamic Mixing Rules; §5.2 Transition Matrix; §6.3 Parameter Mapping Table |
 | `RESOLVE` | 4 | GameState, BeatPhase, MusicDuck | Lydian Pad; Bass; Menu Drone | RESOLVE → AMBIENT | §4 Dynamic Mixing Rules; §5.2 Transition Matrix; §6.3 Parameter Mapping Table |
 
+## Musical identity audit — delivered stems and cues
+
+Every baked asset declared in the shared manifest
+([`audio/toneforge/manifest.json`](../../audio/toneforge/manifest.json)) and
+surfaced through
+[`src/audio/music/stemManifest.ts`](../../src/audio/music/stemManifest.ts) is
+audited below against the chapter's scales, motifs and progressions. Scale
+degrees are relative to the named key centre (chapter §2.1, Appendix A); the
+motif, scale and progression columns name the contract entries each stem
+ships, and the usage state is the shipped mix state / trigger. This table is
+the explicit verification that the delivered cues and stems use the chapter's
+musical identity — no stem ships outside the documented scales, motifs or
+progressions.
+
+| Stem / cue | Motif | Scale | Scale degrees | Progression | Usage state | Chapter section |
+|------------|-------|-------|---------------|-------------|-------------|-----------------|
+| `music/menu/star-drift` | Star Drift | Lydian (C) | 1 – 3 – ♯4 – 3 – 2 – 1 | Ambient (C–D–E–F♯; menu expansion C–G–D–F♯) | AMBIENT — menu/attract loop, unlocked on the first user gesture | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/combat/motif-a` | Incoming Wave | Phrygian Dominant (E) | 1 – ♭2 – 3 – ♭2 – 1 – ♭7 | Combat (E–F–E–D) | ENGAGED — lead layer; opens the wave-combat state | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/combat/motif-b` | Survival Pulse | Phrygian Dominant (E) | 3 – 4 – 3 – ♭2 – 1 | Combat (E–F–E–D) | ENGAGED — arpeggio layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/combat/progression` | Incoming Wave (harmonic bed — roots E–F–E–D) | Phrygian Dominant (E) | 1 – ♭2 – 1 – ♭7 | Combat (E–F–E–D) | ENGAGED / ESCALATION — bass layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/boss/progression` | Incoming Wave (harmonic bed — boss progression roots E–C–D–F–E) | Phrygian Dominant (E) | 1 – ♭6 – ♭7 – ♭2 – 1 | Boss (E–C–D–F–E) | BOSS — bass layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/boss/extension` | Incoming Wave (fragment E–F–G♯–F–E–D–C–D) | Phrygian Dominant (E) | 1 – ♭2 – 3 – ♭2 – 1 – ♭7 – ♭6 – ♭7 | Combat (boss extension) (E–F–G♯–F–E–D–C–D) | BOSS phase 2+ — brass layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/escalation/tension` | Survival Pulse (fragment G♯–A–G♯–F–E) | Phrygian Dominant (E) | 3 – 4 – 3 – ♭2 – 1 | Combat (E–F–E–D) | ESCALATION — sub-lead layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/stingers/wave-incoming` | Incoming Wave | Phrygian Dominant (E) | 1 – ♭2 – 3 – ♭2 – 1 – ♭7 | Combat (E pedal) | Wave spawn — once per wave | §2.1 Tonal Language; §2.2 Core Motifs; §5.3 Stinger System |
+| `music/stingers/boss-arrival` | Incoming Wave (fragment E–F–G♯) | Phrygian Dominant (E) | 1 – ♭2 – 3 | Boss (E–C turn) | Boss spawn — immediate cut-in | §2.1 Tonal Language; §2.2 Core Motifs; §5.3 Stinger System |
+| `music/stingers/boss-phase-shift` | Survival Pulse (inflected rise G♯–A–B) | Phrygian Dominant (E) | 3 – 4 – 5 | Boss (E–C–D–F–E) | Boss phase transition | §2.1 Tonal Language; §2.2 Core Motifs; §5.3 Stinger System |
+| `music/stingers/last-life` | Survival Pulse (fragment G♯–A–G♯–F) | Phrygian Dominant (E) | 3 – 4 – 3 – ♭2 | Combat (E pedal / drone) | First frame at 1 life — once per life loss | §2.1 Tonal Language; §2.2 Core Motifs; §5.3 Stinger System |
+| `music/stingers/victory` | Incoming Wave (resolved upward E–F–G♯–F–E–D → E–G♯–B–E) | Phrygian Dominant (E) | 1 – ♭2 – 3 – ♭2 – 1 – ♭7 → E–G♯–B–E | Ambient (C–D–E arpeggio) | Boss destroyed — victory hold | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions; §5.3 Stinger System |
+| `music/stingers/defeat` | Survival Pulse (falling D–C fragment) | Phrygian Dominant (E) | ♭7 – ♭6 | Ambient (fading drone, no progression statement) | Player death — RESOLVE entry | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions; §5.3 Stinger System |
+
 ## Implemented slice — menu/attract ambient music
 
 **Work item:** AH-0MVMH34700084SGM (vertical tracer bullet of parent
