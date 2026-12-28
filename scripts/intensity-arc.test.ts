@@ -16,6 +16,17 @@
  * `serialiseActionIntensitySeries` / `buildCaptureJoinAnchor`, and the first
  * test asserts the committed bytes match. A drifted fixture therefore fails
  * here instead of quietly feeding a wrong-format series to the planner.
+ *
+ * ## Test-first arc-retune pins (AH-0MY69VTYZ002DK9F)
+ *
+ * This slice pins the retuned arc (thresholds 0.40/0.55/0.62/0.75 and targets
+ * 8.4/8/8/10 s, rendered total 35.15 s) measured from the clean 12-scenario
+ * promo corpus recorded on parent AH-0MY3921WF0058GGX (comment
+ * AH-C0MY7KUSI5003KW92). The pins are authored red under Vitest's `it.fails`
+ * (the repo's red-before/green-after convention) because they fail against
+ * today's `DEFAULT_INTENSITY_ARC_CONFIG`; the retune sibling
+ * AH-0MY69WT6J003XRCY edits the config and flips every `it.fails` back to a
+ * plain `it`. A leftover `it.fails` fails the suite, so the flip is deliberate.
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -77,16 +88,16 @@ const SAMPLE_STEP_SECONDS = 1 / FIXTURE_SAMPLE_RATE_HZ;
  */
 const BANDS: ReadonlyArray<{ name: string; min: number; max: number }> = [
   { name: 'medium', min: 0.4, max: 0.55 },
-  { name: 'medium+', min: 0.55, max: 0.65 },
-  { name: 'high', min: 0.65, max: 0.75 },
+  { name: 'medium+', min: 0.55, max: 0.62 },
+  { name: 'high', min: 0.62, max: 0.75 },
   { name: 'very high', min: 0.75, max: Number.POSITIVE_INFINITY },
 ];
 
-/** Band targets from the parent item (10/8/8/10 s). */
+/** Retuned band targets (8.4/8/8/10 s). */
 const BAND_TARGETS_SECONDS: Readonly<Record<string, number>> = {
   medium: 8,
   'medium+': 8,
-  high: 10,
+  high: 8.4,
   'very high': 10,
 };
 
@@ -190,7 +201,7 @@ describe('intensity-arc committed fixture corpus (AH-0MWPD4OZH001M74F)', () => {
     }
   });
 
-  it('covers all four bands with contiguous duration at or above the 10/8/8/10 s targets', () => {
+  it('covers all four bands with contiguous duration at or above the retuned band targets', () => {
     const parsed = readSeries('plateaus.action.jsonl');
     const totals = bandSeconds(parsed);
     const contiguous = longestBandRunSeconds(parsed);
@@ -377,18 +388,39 @@ function cloneConfig(): any {
 }
 
 describe('intensity arc config defaults (AH-0MWPD4QRO007WMJ1)', () => {
-  it('defines the four bands in arc order with the documented thresholds and 10/8/8/10 s targets', () => {
+  it('defines four contiguous bands in arc order with the 8 s cut floor', () => {
     const config = DEFAULT_INTENSITY_ARC_CONFIG;
     expect(config.bands.map((band) => band.name)).toEqual([...INTENSITY_ARC_BAND_ORDER]);
-    expect(config.bands.map((band) => band.targetSeconds)).toEqual([10, 8, 8, 10]);
-    expect(findBand('high')).toMatchObject({ min: 0.65, max: 0.75 });
-    expect(findBand('medium')).toMatchObject({ min: 0.4, max: 0.55 });
-    expect(findBand('medium+')).toMatchObject({ min: 0.55, max: 0.65 });
-    expect(findBand('very high')).toMatchObject({ min: 0.75, max: null });
+    // Threshold order is medium -> medium+ -> high -> very high: contiguous
+    // partition with an unbounded top band.
+    const thresholdOrder = [...config.bands].sort((left, right) => left.min - right.min);
+    for (let index = 0; index < thresholdOrder.length - 1; index += 1) {
+      expect(thresholdOrder[index].max, `${thresholdOrder[index].name} max`).toBe(
+        thresholdOrder[index + 1].min,
+      );
+    }
+    expect(thresholdOrder[thresholdOrder.length - 1].max).toBeNull();
     expect(config.minWindowSeconds).toBe(8);
     expect(config.fadeSeconds).toBe(0.333);
     expect(config.holdSeconds).toBe(0.25);
     expect(config.sampleRateHz).toBe(10);
+  });
+
+  // TEST-FIRST (AH-0MY69VTYZ002DK9F): red pins for the retuned arc measured
+  // from the clean 12-scenario promo corpus (parent comment
+  // AH-C0MY7KUSI5003KW92). `high` moves 0.65 -> 0.62 (medium+ 0.55-0.62) and
+  // its target drops 10 -> 8.4 s (the highest measured `high` window above
+  // the 8 s floor). Authored under Vitest's `it.fails` (the repo's
+  // red-before/green-after convention): the pins fail against today's
+  // DEFAULT_INTENSITY_ARC_CONFIG until the retune sibling
+  // (AH-0MY69WT6J003XRCY) edits it and flips these back to plain `it`.
+  it.fails('pins the retuned band thresholds and targetSeconds', () => {
+    const config = DEFAULT_INTENSITY_ARC_CONFIG;
+    expect(config.bands.map((band) => band.targetSeconds)).toEqual([8.4, 8, 8, 10]);
+    expect(findBand('high')).toMatchObject({ min: 0.62, max: 0.75 });
+    expect(findBand('medium')).toMatchObject({ min: 0.4, max: 0.55 });
+    expect(findBand('medium+')).toMatchObject({ min: 0.55, max: 0.62 });
+    expect(findBand('very high')).toMatchObject({ min: 0.75, max: null });
   });
 
   it('is the only arc definition: deeply frozen with no override/CLI surface', () => {
@@ -726,7 +758,7 @@ type SyntheticCaptureSpec = {
 
 /**
  * The reference "everything is available" series: one plateau per band, each
- * comfortably above its 10/8/8/10 s target (10/10/11/11 s).
+ * comfortably above its retuned 8.4/8/8/10 s target (10/10/11/11 s).
  */
 const FULL_ARC_PLATEAUS: Plateau[] = [
   { fromT: 0, toT: 10000, intensity: 0.46 },
@@ -794,12 +826,16 @@ function configWith(overrides: Partial<IntensityArcConfig>): IntensityArcConfig 
   return { ...DEFAULT_INTENSITY_ARC_CONFIG, ...overrides };
 }
 
-/** The arc's gameplay total: the sum of every band target (10 + 8 + 8 + 10). */
-const ARC_GAMEPLAY_SECONDS = 36;
+/**
+ * The arc's gameplay total: the sum of every retuned band target
+ * (8.4 + 8 + 8 + 10 = 34.4 s). Red-first pin (AH-0MY69VTYZ002DK9F): the
+ * dependent rendered-total cases are `it.fails` against today's 36 s config.
+ */
+const ARC_GAMEPLAY_SECONDS = 34.4;
 
 /**
  * The arc's rendered total: the gameplay plus one 250 ms black hold per
- * junction (3 × 0.25 s = 0.75 s).
+ * junction (3 × 0.25 s = 0.75 s) = 35.15 s.
  */
 const ARC_RENDERED_TOTAL_SECONDS =
   ARC_GAMEPLAY_SECONDS +
@@ -903,7 +939,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     }
   });
 
-  it('adds one black hold per junction and no gameplay footage (dip-to-black)', () => {
+  it.fails('adds one black hold per junction and no gameplay footage (dip-to-black)', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures);
     const totals = planTotals(plan);
@@ -932,7 +968,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     }
   });
 
-  it('does not grow the windows for a longer fade (the fades overlap the black filler)', () => {
+  it.fails('does not grow the windows for a longer fade (the fades overlap the black filler)', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const defaultTotals = planTotals(planIntensityArc(captures));
     const config = configWith({ fadeSeconds: 0.45 });
@@ -951,7 +987,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     ).toBeCloseTo(totals.renderedSeconds, 6);
   });
 
-  it('recomputes the rendered total for a retuned hold, not the arc target', () => {
+  it.fails('recomputes the rendered total for a retuned hold, not the arc target', () => {
     // 500 ms per junction over 3 junctions = 1.5 s of visible black.
     const config = configWith({ holdSeconds: 0.5 });
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
@@ -965,7 +1001,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     );
   });
 
-  it('keeps the rendered total on the gameplay footage when fades and hold are zero (hard cuts)', () => {
+  it.fails('keeps the rendered total on the gameplay footage when fades and hold are zero (hard cuts)', () => {
     const config = configWith({ fadeSeconds: 0, holdSeconds: 0 });
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures, config);
@@ -977,7 +1013,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     expect(totals.renderedSeconds).toBeCloseTo(ARC_GAMEPLAY_SECONDS, 6);
   });
 
-  it('never reuses footage and never lets a cut leave its band', () => {
+  it.fails('never reuses footage and never lets a cut leave its band', () => {
     // Two captures split across complementary bands, so the plan carries
     // several windows from different clips.
     const captures = syntheticCorpus([
@@ -1024,23 +1060,25 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
         stem: 'clip-b',
         plateaus: [
           { fromT: 0, toT: 10000, intensity: 0.6 },
-          { fromT: 10000, toT: 19000, intensity: 0.7 },
-          { fromT: 19000, toT: 30000, intensity: 0.82 },
+          { fromT: 10000, toT: 18100, intensity: 0.7 },
+          { fromT: 18100, toT: 29000, intensity: 0.82 },
         ],
       },
     ]);
     const plan = planIntensityArc(captures);
     const byBand = (name: string) => plan.filter((cut) => cut.band === name);
 
-    // high is 8 s in clip-a and 9 s in clip-b: the 10 s target needs exactly
-    // two windows, and they must come from different captures.
+    // high is 8.0 s in clip-a and 8.1 s in clip-b: neither clip alone reaches
+    // the band target, so the planner pools exactly two windows from two
+    // different captures.
     const high = byBand('high');
+    const highTarget = findBand('high').targetSeconds;
     expect(high).toHaveLength(2);
     expect(new Set(high.map((cut) => cut.sourceStem)).size).toBe(2);
     expect(high.reduce((total, cut) => total + cut.durationSeconds, 0)).toBeGreaterThanOrEqual(
-      10,
+      highTarget,
     );
-    // The longest run wins first (clip-b's 9 s before clip-a's 8 s).
+    // The longest run wins first (clip-b's 8.1 s before clip-a's 8.0 s).
     expect(high[0].sourceStem).toBe('clip-b');
 
     // Every other band fits in one contiguous run, so it uses one cut.
@@ -1050,31 +1088,35 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
   });
 
   it('never emits a cut shorter than the 8 s floor, over-delivering instead', () => {
-    // high is 9 s in each capture: the 10 s target leaves a 1 s remainder that
-    // is below the 8 s floor, so the planner takes a full floor-length cut
-    // instead of a stub.
+    // very high is 9 s in each capture: its unchanged 10 s target leaves a 1 s
+    // remainder that is below the 8 s floor, so the planner takes a full
+    // floor-length cut instead of a stub. (Uses `very high` because its target
+    // stays 10 s; `high` retunes to 8.4 s in the clean-corpus retune.)
     const captures = syntheticCorpus([
       {
         stem: 'clip-a',
         plateaus: [
           { fromT: 0, toT: 10000, intensity: 0.46 },
-          { fromT: 10000, toT: 19000, intensity: 0.7 },
+          { fromT: 10000, toT: 21000, intensity: 0.7 },
+          { fromT: 21000, toT: 30000, intensity: 0.82 },
         ],
       },
       {
         stem: 'clip-b',
         plateaus: [
           { fromT: 0, toT: 10000, intensity: 0.6 },
-          { fromT: 10000, toT: 19000, intensity: 0.7 },
-          { fromT: 19000, toT: 30000, intensity: 0.82 },
+          { fromT: 10000, toT: 21000, intensity: 0.7 },
+          { fromT: 21000, toT: 30000, intensity: 0.82 },
         ],
       },
     ]);
     const plan = planIntensityArc(captures);
 
-    const high = plan.filter((cut) => cut.band === 'high');
-    expect(high).toHaveLength(2);
-    expect(high[1].sourceStem === 'clip-a' || high[1].sourceStem === 'clip-b').toBe(true);
+    const veryHigh = plan.filter((cut) => cut.band === 'very high');
+    expect(veryHigh).toHaveLength(2);
+    expect(
+      veryHigh[1].sourceStem === 'clip-a' || veryHigh[1].sourceStem === 'clip-b',
+    ).toBe(true);
     for (const cut of plan) {
       expect(cut.durationSeconds).toBeGreaterThanOrEqual(
         DEFAULT_INTENSITY_ARC_CONFIG.minWindowSeconds,
@@ -1171,7 +1213,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     expect(first[0].sourceStem).toBe('clip-2');
   });
 
-  it('joins series time to video time through the capture anchor and ignores pre-capture samples', () => {
+  it.fails('joins series time to video time through the capture anchor and ignores pre-capture samples', () => {
     const captures = syntheticCorpus([
       { stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS, offsetMs: 1000 },
     ]);
@@ -1223,7 +1265,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     });
   });
 
-  it('honours a retuned fade length, sample rate and nudge bound from the one config object', () => {
+  it.fails('honours a retuned fade length, sample rate and nudge bound from the one config object', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const config = configWith({ fadeSeconds: 0.5, edgeNudgeSeconds: 0 });
     const plan = planIntensityArc(captures, config);
