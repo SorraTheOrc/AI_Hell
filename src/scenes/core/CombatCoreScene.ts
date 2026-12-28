@@ -641,6 +641,33 @@ export class CombatCoreScene<
   }
 
   /**
+   * Run-end music hook (AH-0MVMH3MP20008CZ8 AC1): resolves the combat layers
+   * into the RESOLVE state and fires the terminal victory/defeat cue. The
+   * game calls this from its run-end path (boss destroyed / last life lost)
+   * and the boss gym calls the same hook when its boss is destroyed, so the
+   * run-end cue is single-sourced in the shared core.
+   */
+  protected notifyRunEndForMusic(won: boolean): void {
+    this.getCombatMusicDriver().onRunEnd(won);
+  }
+
+  /**
+   * Detaches the combat-music player without disposing it so `GameOverScene`
+   * can keep updating the RESOLVE bed and run-end stinger after this scene
+   * shuts down (called only when the run end transitions to `GameOverScene`).
+   * Returns null when no player exists or it cannot be handed off.
+   */
+  protected detachCombatMusicForRunEnd(): MusicPlayer | null {
+    const driver = this.combatMusicDriver;
+    if (driver === null) return null;
+    const player = driver.getPlayer();
+    if (player === null) return null;
+    this.combatMusicDriver = null;
+    this._unbindCombatMusicGesture();
+    return driver.detachPlayer();
+  }
+
+  /**
    * Per-tick music hook. Called by scene tick/update after the shared beat
    * clock has advanced; advances duck timers and commits any due bar-boundary
    * music transition. Shared by the game and every gym.

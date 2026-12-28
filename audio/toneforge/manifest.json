@@ -149,6 +149,30 @@
       "scale": "phrygian-dominant",
       "motif": "survival-pulse",
       "progression": "combat"
+    },
+    {
+      "id": "music/stingers/victory",
+      "recipe": "aihell-stinger-victory",
+      "seed": 32321,
+      "loop": false,
+      "bpm": 80,
+      "bars": 4,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "ambient"
+    },
+    {
+      "id": "music/stingers/defeat",
+      "recipe": "aihell-stinger-defeat",
+      "seed": 32322,
+      "loop": false,
+      "bpm": 80,
+      "bars": 2,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "survival-pulse",
+      "progression": "ambient"
     }
   ],
   "cues": [

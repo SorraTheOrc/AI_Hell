@@ -18,11 +18,18 @@
  *   player's lives cross into low health (with the `last-life` stinger),
  *   returning to the underlying state when health is restored;
  * - fires the `boss-phase-shift` stinger on boss phase transitions;
+ * - resolves the run end (`onRunEnd`): requests RESOLVE at the next bar
+ *   boundary, fires the terminal victory/defeat stinger (bypassing the 2 s
+ *   stacking window so a preceding tension/phase stinger cannot swallow it)
+ *   and applies the death duck on defeat;
  * - advances the player's deterministic duck timers, bar-boundary checks and
  *   stinger scheduling from the shared scene tick, without advancing the
  *   beat clock twice;
  * - registers the player as the active music player so key SFX cues and live
  *   music volume/mute routing reach it, and disposes it on scene teardown.
+ *   On a run that hands off to `GameOverScene` the driver can detach the
+ *   player without disposing it so the RESOLVE bed and run-end stinger
+ *   continue on the result screen (`detachPlayer`).
  *
  * This module contains no per-scene copy of the logic, so gym-game parity is
  * structural rather than asserted by convention.
@@ -62,6 +69,7 @@ export class CombatMusicDriver {
   private bossActive = false;
   private bossPhase = 1;
   private lowHealth = false;
+  private runEnded = false;
   private underlyingCombatState: 'WAVE_COMBAT' | 'BOSS' = 'WAVE_COMBAT';
 
   constructor(options: CombatMusicDriverOptions) {
@@ -82,7 +90,14 @@ export class CombatMusicDriver {
   private ensurePlayer(): MusicPlayer {
     if (this.player !== null) return this.player;
     const active = this.adoptActivePlayer ? getActiveMusicPlayer() : null;
-    if (active !== null) {
+    // Only adopt a player that is still in a menu/attract state (the menu →
+    // game handoff). A leftover run-end RESOLVE player or a disposed/stale
+    // registration must never be adopted into a fresh run.
+    const adoptable =
+      active !== null &&
+      (active.requestedState === 'MENU_ATTRACT' ||
+        active.requestedState === 'SILENT');
+    if (active !== null && adoptable) {
       // Menu handoff: keep the unlocked ambient player alive and retarget it
       // to this scene's shared beat clock so the wave start is a genuine
       // AMBIENT → WAVE_COMBAT bar-boundary transition.
@@ -173,6 +188,39 @@ export class CombatMusicDriver {
     this.player?.noteAdvanceCue(durationMs);
   }
 
+  /**
+   * Run-end hook: resolves the combat layers into the RESOLVE state and
+   * fires the terminal victory or defeat cue (Audio Design Chapter §5.2/§5.3).
+   * Idempotent — the first run-end call wins for the life of the driver.
+   *
+   * - `won` (boss destroyed): requests RESOLVE and fires the `victory`
+   *   stinger; combat stems are stopped and the ambient bed takes over when
+   *   the bar-boundary transition commits.
+   * - defeat (player death): applies the §4 death duck (−18 dB for 500 ms),
+   *   requests RESOLVE and fires the `defeat` stinger on entry.
+   *
+   * Both terminal stingers bypass the 2 s suppression window: a stinger fired
+   * moments before run end (e.g. `boss-phase-shift` or `last-life`) must not
+   * swallow the run's final cue.
+   */
+  onRunEnd(won: boolean): void {
+    if (this.runEnded) return;
+    this.runEnded = true;
+    const player = this.ensurePlayer();
+    this.bossActive = false;
+    this.lowHealth = false;
+    if (!won) player.applyDeathDuck();
+    player.requestState('RESOLVE');
+    player.playStinger(won ? 'victory' : 'defeat', {
+      bypassSuppression: true,
+    });
+  }
+
+  /** Whether the run-end resolution has been triggered on this driver. */
+  isRunEnded(): boolean {
+    return this.runEnded;
+  }
+
   /** Records a user gesture on the shared combat player (autoplay guard). */
   unlock(): void {
     this.ensurePlayer().unlock();
@@ -197,6 +245,23 @@ export class CombatMusicDriver {
     return this.player;
   }
 
+  /**
+   * Releases ownership of the player without disposing it or clearing the
+   * active-player registration, so a successor scene (`GameOverScene`) can
+   * continue the RESOLVE bed and run-end stinger. Returns the detached player
+   * (null when none exists). The driver is reset for a fresh run.
+   */
+  detachPlayer(): MusicPlayer | null {
+    const player = this.player;
+    this.player = null;
+    this.bossActive = false;
+    this.bossPhase = 1;
+    this.lowHealth = false;
+    this.runEnded = false;
+    this.underlyingCombatState = 'WAVE_COMBAT';
+    return player;
+  }
+
   /** Stops and releases the player; clears the active-player registration. */
   dispose(): void {
     const player = this.player;
@@ -204,6 +269,7 @@ export class CombatMusicDriver {
     this.bossActive = false;
     this.bossPhase = 1;
     this.lowHealth = false;
+    this.runEnded = false;
     this.underlyingCombatState = 'WAVE_COMBAT';
     if (player === null) return;
     if (getActiveMusicPlayer() === player) setActiveMusicPlayer(null);

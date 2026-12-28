@@ -255,8 +255,8 @@ the §5.3 stinger system, all driven through the shared combat core.
   fire (no stacking), coincident triggers resolve by the priority order (Boss
   Arrival > Defeat > Victory > Boss Phase Shift > Last Life > Wave Incoming),
   and an in-flight ≥ 500 ms advance cue delays a stinger to the next beat.
-  `victory` and `defeat` one-shots and the RESOLVE wiring belong to the
-  run-end coda slice (AH-0MVMH3MP20008CZ8).
+  `victory` and `defeat` one-shots and the RESOLVE wiring ship in the
+  run-end coda slice (AH-0MVMH3MP20008CZ8), documented below.
 
 - **Shared driver and parity.** `src/scenes/core/combatMusicDriver.ts` adds
   `onBossStart`, `onBossPhaseShift(phase)` and `onPlayerLives(lives)`;
@@ -283,6 +283,101 @@ targets, phase extension, stinger playback over the unchanged state, invalid
 request rejection, reset) and `src/scenes/bossMusic.parity.test.ts` (PlayScene
 and gyms drive identical boss/low-health/stinger behaviour through the shared
 core).
+
+## Implemented slice — run-end coda and accessibility controls
+
+**Work item:** AH-0MVMH3MP20008CZ8 (parent AH-0MVKXT7O70061FXU). This final
+slice closes the player-facing music lifecycle and documents the chapter §8
+accessibility guarantees.
+
+- **Baked run-end stingers.** Victory and defeat are declared in the shared
+  manifest ([`audio/toneforge/manifest.json`](../../audio/toneforge/manifest.json))
+  and baked deterministically into `public/audio/music/` like the earlier
+  §5.3 stingers (44.1 kHz mono 16-bit WAV, one-shot, 250 ms silent tail,
+  checksummed):
+
+  | Stinger id | Recipe | Seed | Bars / tempo | Length | Content |
+  |------------|--------|------|--------------|--------|---------|
+  | `music/stingers/victory` | `aihell-stinger-victory` | 32321 | 4 bars at 80 BPM | 12 s | Square lead resolves Incoming Wave upward (E–F–G♯–F–E–D → E–G♯–B–E) over a C–D–E triangle arpeggio, landing on a sustained E |
+  | `music/stingers/defeat` | `aihell-stinger-defeat` | 32322 | 2 bars at 80 BPM | 6 s | Pitch-falling bass glissando E → A, one square-lead D–C fragment and a fading drone |
+
+  `src/audio/music/stemManifest.ts` exposes both through `STINGER_STEM_IDS`,
+  `stingerStemEntry` and `stingerStemUrl`.
+- **RESOLVE run-end wiring.** The shared `CombatMusicDriver.onRunEnd(won)`
+  hook (called from `CombatCoreScene.notifyRunEndForMusic(won)`) requests the
+  `RESOLVE` playback state and fires the terminal `victory` (won) or `defeat`
+  (lost) stinger; both cues **bypass the 2-second stacking window** so a
+  `boss-phase-shift` or `last-life` stinger fired moments earlier cannot
+  swallow the run's final cue. On defeat the player first applies the §4
+  **death duck** (−18 dB for 500 ms, `applyDeathDuck()`), then the RESOLVE
+  ambient bed fades in. When `RESOLVE` commits at the shared bar boundary the
+  combat voices are stopped and only the ambient Lydian bed remains
+  (`isAmbientState` covers `RESOLVE`; `getCombatLayerTargets()` is empty).
+  `PlayScene` calls the hook at the boss-death frame (`_applyBossHit`) and at
+  `_finishRun` (idempotent per driver), so both the victory hold and every
+  defeat/hex run end resolve exactly once. `GymBoss` calls the identical
+  shared hook when its boss is destroyed — one implementation, no per-scene
+  copy.
+- **Result-screen handoff.** `PlayScene._finishRun` detaches the live player
+  from the combat driver (`detachCombatMusicForRunEnd()`) and passes it to
+  `GameOverScene`, which adopts it as the active music player, switches it to
+  a self-advancing clock and keeps updating the RESOLVE bed / stinger until
+  the scene shuts down, where the player is disposed and the active-player
+  registration cleared. A standalone `GameOverScene` (no handoff) creates no
+  player, preserving the autoplay guard. The shared driver refuses to adopt a
+  leftover `RESOLVE` player into a fresh run; only menu/attract players are
+  adopted on the menu → game handoff.
+
+### Accessibility controls (chapter §8, GDD §7.3, parent AC5)
+
+- **Independent Music and SFX volume + mute.** `SettingsRecord` carries
+  `musicVolume` (default 0.7, chapter §8 Music default), `musicMuted`
+  (default `false`), `sfxVolume` and `sfxMuted`. Music routes through its own
+  gain node to the `AudioContext.destination`; SFX use the separate master
+  gain, so muting or lowering music never affects SFX, countdown ticks or
+  telegraph cues, and vice versa. **Music: Off** (`musicMuted`) is equivalent
+  to music volume 0 while preserving the stored volume. All four fields are
+  persisted in `ai_hell_settings`, applied live through the Settings screen
+  (Music Volume slider, Music ON/MUTED row) and restored across reload.
+- **Reduced-range option.** `SettingsRecord.reducedRange` (default `false`)
+  is persisted and edited from the Settings screen's
+  `Reduced-range audio: ON/OFF` row (keyboard-focusable, applied live). When
+  enabled, the music bus is routed through a Web Audio `highshelf` biquad
+  filter at **2500 Hz / −12 dB**
+  (`REDUCED_RANGE_HIGH_SHELF_HZ` / `REDUCED_RANGE_HIGH_SHELF_DB` in
+  `src/audio/music/mixing.ts`), lowering the noise-percussion and
+  shimmer-arpeggio high-frequency content for listeners sensitive to bright,
+  harsh material. It operates downstream of the independent volume/mute gain
+  and never touches SFX; when disabled the bus connects straight to the
+  destination as before.
+- **No sudden level spikes.** Every one-shot stinger voice passes through a
+  shared −3 dB headroom trim (`STINGER_GAIN_DB`), keeping stinger loudness
+  within the §8 "never more than 6 dB over the mix" guideline.
+- **Autoplay discipline.** No music is fetched, decoded or played before a
+  user gesture (`MusicPlayer.unlock()` records the gesture and resumes a
+  suspended `AudioContext`); `RESOLVE`/run-end cues ride the same already
+  unlocked player. A standalone result screen starts no audio.
+- **Visual companions / no audio-only information.** Every musical event has
+  its gameplay visual (wave banner, boss entrance and health bar, phase
+  colour, lives HUD + last-life flash, and the full VICTORY/DEFEAT result
+  screen with explicit outcome text); music carries no game-critical
+  information.
+- **Reset to defaults.** `resetSettings()` and the Settings screen's Reset to
+  defaults restore `musicVolume` 0.7, `musicMuted` false, `reducedRange`
+  false, SFX defaults, bindings, dev telemetry sharing and control scheme
+  (telemetry consent stays in its own store and is untouched).
+
+Guard tests: `src/audio/music/runEndCoda.test.ts` (RESOLVE transition and
+combat-layer stop, victory/defeat cues and suppression bypass, death duck,
+reduced-range filter graph/toggle, stinger headroom trim),
+`src/scenes/runEndMusic.parity.test.ts` (PlayScene defeat/victory and GymBoss
+all drive the shared run-end hook; GameOver handoff/disposal; standalone
+GameOver stays silent), `src/scenes/SettingsScene.accessibility.test.ts`
+(reduced-range toggle/keyboard/persistence/live application, reset to
+defaults), `src/core/settingsStore.music.test.ts` (defaults, legacy/corrupt
+coercion, persistence and reset) and `src/audio/music/bossStemManifest.test.ts`
+(manifest declarations, checksums and 250 ms silent tails for all six
+stingers).
 
 ## Musical identity
 

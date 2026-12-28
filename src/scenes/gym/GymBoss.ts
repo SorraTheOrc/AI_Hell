@@ -402,7 +402,10 @@ export class GymBoss extends GymFormationScene<
     const result = boss.takeDamage();
 
     if (result.destroyed) {
-      // Boss destroyed.
+      // Boss destroyed — the run-end coda matches the game's boss-victory
+      // path (AH-0MVMH3MP20008CZ8 AC1): the shared core requests RESOLVE and
+      // fires the victory stinger, and the gym's shared tick advances it.
+      this.notifyRunEndForMusic(true);
       this.statusText.setText(
         `Boss destroyed! — boss: ${this.aliveCount}`,
       );

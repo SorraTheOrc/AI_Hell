@@ -186,6 +186,26 @@ export function advanceSfxDuck(
   return { ...active, remainingMs };
 }
 
+/** §8 no-sudden-level-spikes trim applied to every one-shot stinger voice. */
+export const STINGER_GAIN_DB = -3;
+
+/** §8 reduced-range option: high-shelf corner frequency on the music bus. */
+export const REDUCED_RANGE_HIGH_SHELF_HZ = 2500;
+
+/** §8 reduced-range option: high-shelf attenuation (lowers harsh highs). */
+export const REDUCED_RANGE_HIGH_SHELF_DB = -12;
+
+/** §8 reduced-range option: filter gain when the toggle is on, 0 dB off. */
+export function reducedRangeHighShelfGainDb(enabled: boolean): number {
+  return enabled ? REDUCED_RANGE_HIGH_SHELF_DB : 0;
+}
+
+/**
+ * §4 rule 4 death duck: the run-end defeat path ducks the music bus to −18 dB
+ * over the death sequence before the RESOLVE ambient bed fades in.
+ */
+export const RUN_END_DEATH_DUCK_MS = 500;
+
 /**
  * Effective music-bus gain: the independent music volume (0–1) times the
  * active duck offset (dB). Muted always wins (0).

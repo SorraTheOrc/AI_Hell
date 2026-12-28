@@ -148,6 +148,8 @@ describe('boss and low-health stem manifest (AC1, AC2)', () => {
       'audio/toneforge/recipes/aihell-stinger-boss-arrival.yaml',
       'audio/toneforge/recipes/aihell-stinger-boss-phase-shift.yaml',
       'audio/toneforge/recipes/aihell-stinger-last-life.yaml',
+      'audio/toneforge/recipes/aihell-stinger-victory.yaml',
+      'audio/toneforge/recipes/aihell-stinger-defeat.yaml',
     ]) {
       const text = read(recipe);
       const frequencies = [
@@ -211,24 +213,42 @@ describe('boss and low-health stem manifest (AC1, AC2)', () => {
 });
 
 describe('stinger one-shot manifest (AC3)', () => {
-  it('declares the four baked stingers in the manifest', () => {
+  it('declares the six baked §5.3 stingers in the manifest', () => {
     expect(STINGER_STEMS.map((stem) => stem.id)).toEqual([
       'music/stingers/wave-incoming',
       'music/stingers/boss-arrival',
       'music/stingers/boss-phase-shift',
       'music/stingers/last-life',
+      'music/stingers/victory',
+      'music/stingers/defeat',
     ]);
     for (const stem of STINGER_STEMS) {
       expect(stem.loop).toBe(false);
-      expect(stem.bpm).toBe(160);
       expect(stem.beatsPerBar).toBe(4);
     }
+    // Combat-phase stingers sit at the 160 BPM combat tempo; the run-end
+    // resolution stingers (victory/defeat) are 80 BPM ambient-tempo one-shots.
+    const combatStingers = [
+      'wave-incoming',
+      'boss-arrival',
+      'boss-phase-shift',
+      'last-life',
+    ] as const;
+    for (const id of combatStingers) {
+      expect(stingerStemEntry(id)?.bpm).toBe(160);
+    }
+    expect(stingerStemEntry('victory')?.bpm).toBe(80);
+    expect(stingerStemEntry('defeat')?.bpm).toBe(80);
     expect(stingerStemUrl('boss-arrival')).toBe(
       'audio/music/aihell-stinger-boss-arrival.32318.wav',
     );
-    // Victory/defeat stingers belong to the run-end slice and are not baked yet.
-    expect(stingerStemEntry('victory')).toBeUndefined();
-    expect(stingerStemUrl('victory')).toBeNull();
+    // Run-end coda (AH-0MVMH3MP20008CZ8): victory/defeat are baked too.
+    expect(stingerStemUrl('victory')).toBe(
+      'audio/music/aihell-stinger-victory.32321.wav',
+    );
+    expect(stingerStemUrl('defeat')).toBe(
+      'audio/music/aihell-stinger-defeat.32322.wav',
+    );
   });
 
   it('matches the §5.3 stinger duration table', () => {
@@ -237,6 +257,8 @@ describe('stinger one-shot manifest (AC3)', () => {
       'boss-arrival': 3,
       'boss-phase-shift': 1.5,
       'last-life': 1.5,
+      victory: 12,
+      defeat: 6,
     };
     for (const stinger of MUSIC_STINGERS) {
       if (!(stinger.id in durations)) continue;

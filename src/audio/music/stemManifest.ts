@@ -10,8 +10,8 @@
  * progression bed). The boss and low-health tension slice
  * (AH-0MVMH3H0D0083NQT) adds the boss progression/extension stems, the
  * ESCALATION tension stem and the four stinger one-shots (wave incoming, boss
- * arrival, boss phase shift, last life). The run-end slice adds the victory
- * and defeat stingers.
+ * arrival, boss phase shift, last life). The run-end coda slice
+ * (AH-0MVMH3MP20008CZ8) adds the baked victory and defeat stingers.
  *
  * Pure data (no `AudioContext`, no timing), so it is unit-testable in
  * headless environments and can be consumed by the docs guards.
@@ -89,6 +89,8 @@ export const STINGER_STEM_IDS = {
   'boss-arrival': 'music/stingers/boss-arrival',
   'boss-phase-shift': 'music/stingers/boss-phase-shift',
   'last-life': 'music/stingers/last-life',
+  victory: 'music/stingers/victory',
+  defeat: 'music/stingers/defeat',
 } as const satisfies Partial<Record<StingerId, string>>;
 
 function findStem(id: string): MusicStemManifestEntry {

@@ -50,6 +50,7 @@ function customSettings(partial: Partial<SettingsRecord>): SettingsRecord {
     sfxMuted: false,
     musicVolume: 0.7,
     musicMuted: false,
+    reducedRange: false,
     bindings: { ...DEFAULT_BINDINGS },
     shareTelemetryDev: true,
     controlScheme: 'asteroids',

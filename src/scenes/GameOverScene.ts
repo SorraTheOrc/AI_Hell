@@ -34,6 +34,11 @@ import {
 import { GAME_HEIGHT, GAME_WIDTH } from '../core/constants';
 import { playDefeatStingSound } from '../audio/effects';
 import {
+  getActiveMusicPlayer,
+  setActiveMusicPlayer,
+  type MusicPlayer,
+} from '../audio/music/musicPlayer';
+import {
   spawnDefeatScreenJuice,
   spawnVictoryJuice,
 } from '../vfx/endOfRunJuice';
@@ -140,6 +145,14 @@ export class GameOverScene extends Phaser.Scene {
   private focusManager = new FocusManager();
 
   /**
+   * The combat-music player handed off by `PlayScene` at run end
+   * (AH-0MVMH3MP20008CZ8): keeps the RESOLVE ambient bed and the victory /
+   * defeat resolution stinger advancing on the result screen. Null when the
+   * scene was started directly (e.g. unit tests).
+   */
+  private runEndMusicPlayer: MusicPlayer | null = null;
+
+  /**
    * Caller-owned registry of end-of-run juice display objects (victory
    * celebration or defeat treatment). Anything still alive at SHUTDOWN is
    * destroyed here; layers remove themselves as their tweens complete.
@@ -169,6 +182,11 @@ export class GameOverScene extends Phaser.Scene {
    * ended, carried from the menu through `PlayScene` so the restart decision
    * (`resolveDemoKindAfterAdvance`) continues the alternation; absent defaults
    * to `0`.
+   *
+   * `musicPlayer` is the combat-music player detached by `PlayScene` at run
+   * end (AH-0MVMH3MP20008CZ8): the scene adopts and updates it so the RESOLVE
+   * ambient bed and the run-end stinger play out over the result screen.
+   * Omitted when the scene is started standalone (no audio before a gesture).
    */
   init(data?: {
     won?: boolean;
@@ -176,9 +194,11 @@ export class GameOverScene extends Phaser.Scene {
     demo?: boolean;
     demoDwellMs?: number;
     demoCycleIndex?: number;
+    musicPlayer?: MusicPlayer | null;
   }): void {
     this.won = data?.won ?? false;
     this.finalScore = data?.score ?? 0;
+    this.runEndMusicPlayer = data?.musicPlayer ?? null;
     this.demo = data?.demo === true;
     this.demoDwellMs =
       data?.demoDwellMs === undefined
@@ -191,6 +211,15 @@ export class GameOverScene extends Phaser.Scene {
   create(): void {
     this.focusManager = new FocusManager();
     this.initials = '';
+    // Adopt the run-end music player handed off by PlayScene
+    // (AH-0MVMH3MP20008CZ8): from here on this scene advances its clock and
+    // keeps it as the active live-settings target until shutdown.
+    if (this.runEndMusicPlayer !== null) {
+      if (getActiveMusicPlayer() !== this.runEndMusicPlayer) {
+        setActiveMusicPlayer(this.runEndMusicPlayer);
+      }
+      this.runEndMusicPlayer.detachFromSceneClock();
+    }
     // A demo run is non-scoring (AC2): it never qualifies and so never offers
     // initials or persists a score, whatever the final score was.
     this.qualifies = !this.demo && isQualifying(this.finalScore);
@@ -344,7 +373,30 @@ export class GameOverScene extends Phaser.Scene {
       // scene restart leaves no orphaned display objects behind.
       for (const effect of this.endOfRunEffects) effect.destroy();
       this.endOfRunEffects = [];
+      // Release the adopted run-end music player: the next scene (menu or a
+      // fresh run) starts its own player, and no voice may leak past leaving
+      // the result screen.
+      const player = this.runEndMusicPlayer;
+      this.runEndMusicPlayer = null;
+      if (player !== null) {
+        if (getActiveMusicPlayer() === player) setActiveMusicPlayer(null);
+        player.dispose();
+      }
     });
+  }
+
+  /**
+   * Advances the adopted run-end music player (RESOLVE bar-boundary commit,
+   * duck timers, stinger scheduling/expiry).
+   */
+  update(_time: number, delta: number): void {
+    if (this.runEndMusicPlayer === null) return;
+    void this.runEndMusicPlayer.update(delta);
+  }
+
+  /** The adopted run-end music player, or null when none was handed off. */
+  getRunEndMusicPlayer(): MusicPlayer | null {
+    return this.runEndMusicPlayer;
   }
 
   // ── Public input model (unit-testable without real key events) ─

@@ -1,0 +1,141 @@
+# AI Hell music stinger: aihell-stinger-defeat
+# Defeat resolution stinger — pitch-falling bass glissando E down to A, a single square-lead D-C fragment and a fading drone.
+# One-shot (loop: false); 250 ms of silence is appended to the end.
+version: '0.1'
+meta:
+  name: aihell-stinger-defeat
+  description: >-
+    Defeat resolution stinger — pitch-falling bass glissando E down to A, a single square-lead D-C fragment and a fading drone.
+  category: AIHell
+  tags:
+    - music
+    - stinger
+    - defeat
+    - phrygian-dominant
+  duration: 6
+nodes:
+  bass_osc:
+    kind: oscillator
+    params:
+      type: sawtooth
+      frequency: 164.81
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 164.81
+        - kind: exponentialRamp
+          time: 4.0
+          value: 110.0
+  bass_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.04
+          value: 0.1
+        - kind: linearRamp
+          time: 4.0
+          value: 0.07
+        - kind: linearRamp
+          time: 5.75
+          value: 0
+  lead_osc:
+    kind: oscillator
+    params:
+      type: square
+      frequency: 293.66
+    automation:
+      frequency:
+        - kind: set
+          time: 1.5
+          value: 293.66
+        - kind: set
+          time: 2.5
+          value: 261.63
+  lead_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 1.5
+          value: 0
+        - kind: linearRamp
+          time: 1.55
+          value: 0.09
+        - kind: linearRamp
+          time: 4.5
+          value: 0.06
+        - kind: linearRamp
+          time: 5.75
+          value: 0
+  drone_osc:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 82.41
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 82.41
+  drone_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.05
+          value: 0.08
+        - kind: linearRamp
+          time: 5.75
+          value: 0
+  mix:
+    kind: gain
+    params:
+      gain: 1
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.03
+          value: 1
+        - kind: linearRamp
+          time: 5.98
+          value: 1
+        - kind: linearRamp
+          time: 6.0
+          value: 0
+  out:
+    kind: destination
+routing:
+  - chain:
+      - bass_osc
+      - bass_gain
+  - chain:
+      - lead_osc
+      - lead_gain
+  - chain:
+      - drone_osc
+      - drone_gain
+  - from: bass_gain
+    to: mix
+  - from: lead_gain
+    to: mix
+  - from: drone_gain
+    to: mix
+  - from: mix
+    to: out

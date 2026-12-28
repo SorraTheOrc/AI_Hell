@@ -87,6 +87,7 @@ import {
   playVictoryFanfareSound,
   playWeaponFireSound,
 } from '../audio/effects';
+import type { MusicPlayer } from '../audio/music/musicPlayer';
 import { Player } from '../entities/Player';
 import { createBullet } from '../entities/bulletUtils';
 import { PlayerBullet } from '../entities/PlayerBullet';
@@ -3981,6 +3982,11 @@ export class PlayScene extends CombatScene<
       // flying (AC3); the beat clock keeps advancing (AC4); the celebration and
       // the delayed `GameOverScene` transition are untouched (AC7).
       this.runFinished = true;
+      // Run-end music (AH-0MVMH3MP20008CZ8): resolve the combat layers into
+      // RESOLVE and fire the victory stinger at the boss death frame. The
+      // run-end call in `_finishRun` is idempotent, so the hold and any direct
+      // `_finishRun(true)` path cannot fire the cue twice.
+      this.notifyRunEndForMusic(true);
       // A hangar-war deployment resolves its **capture cycle** here
       // (AH-0MVUXCAW0001VUM6): bank the run's salvage, mark the hex held +
       // boss-defeated, grant its authored entry into the hangar (Rule 2) and
@@ -6300,7 +6306,33 @@ export class PlayScene extends CombatScene<
     );
   }
 
+  /**
+   * Builds the `GameOverScene` start payload, handing off the live
+   * combat-music player (when the destination scene exists) so the RESOLVE
+   * ambient bed and victory/defeat stinger continue on the result screen
+   * (AH-0MVMH3MP20008CZ8 AC1). Without a registered GameOverScene the player
+   * is left to normal scene teardown instead of leaking an unowned voice.
+   */
+  private _runEndSceneData(
+    base: Record<string, unknown>,
+  ): Record<string, unknown> {
+    let hasGameOverScene = false;
+    try {
+      hasGameOverScene = this.scene.manager.getScene('GameOverScene') !== null;
+    } catch {
+      hasGameOverScene = false;
+    }
+    if (!hasGameOverScene) return base;
+    const player: MusicPlayer | null = this.detachCombatMusicForRunEnd();
+    return player === null ? base : { ...base, musicPlayer: player };
+  }
+
   private _finishRun(won: boolean): void {
+    // Run-end music coda (AH-0MVMH3MP20008CZ8 AC1): request RESOLVE and fire
+    // the terminal victory/defeat stinger before any scene transition; the
+    // shared driver is idempotent, so a cue already fired at the boss death
+    // frame is not repeated.
+    this.notifyRunEndForMusic(won);
     // A lost run forfeits only its unbanked salvage; the hangar balance and the
     // ring survive the game over (AH-0MVUXC118004B4OX AC2).
     if (!won) this._forfeitUnbankedSalvage();
@@ -6406,16 +6438,22 @@ export class PlayScene extends CombatScene<
       // GameOverScene unchanged (AC3).
       this.demoMode = false;
       this._disableDemoTakeOver();
-      this.scene.start('GameOverScene', {
-        won,
-        score: this.gameState.score,
-        demo: true,
-        demoDwellMs: this.demoDwellMs,
-        demoCycleIndex: this.demoCycleIndex,
-      });
+      this.scene.start(
+        'GameOverScene',
+        this._runEndSceneData({
+          won,
+          score: this.gameState.score,
+          demo: true,
+          demoDwellMs: this.demoDwellMs,
+          demoCycleIndex: this.demoCycleIndex,
+        }),
+      );
       return;
     }
-    this.scene.start('GameOverScene', { won, score: this.gameState.score });
+    this.scene.start(
+      'GameOverScene',
+      this._runEndSceneData({ won, score: this.gameState.score }),
+    );
   }
 
   /**

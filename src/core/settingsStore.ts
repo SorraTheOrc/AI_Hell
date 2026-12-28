@@ -42,6 +42,14 @@ export interface SettingsRecord {
    * and SFX are unaffected (Audio Design Chapter §8 "Music: Off").
    */
   musicMuted: boolean;
+  /**
+   * Reduced-range audio option (Audio Design Chapter §8): when `true`, a
+   * high-shelf filter on the music bus lowers the noise-percussion and
+   * shimmer-arpeggio high-frequency content for listeners sensitive to
+   * bright, harsh material. Independent of the volume/mute fields and
+   * persisted across sessions; defaults to `false`.
+   */
+  reducedRange: boolean;
   /** Maps each `ActionName` to its current key label (Phaser key string). */
   bindings: Record<ActionName, string>;
   /**
@@ -84,6 +92,8 @@ export const DEFAULT_SETTINGS: SettingsRecord = {
   // Audio Design Chapter §8 default: Music slider 70 %, unmuted.
   musicVolume: 0.7,
   musicMuted: false,
+  // §8 reduced-range option: off by default (full-range audio).
+  reducedRange: false,
   bindings: { ...DEFAULT_BINDINGS },
   // Dev-mode telemetry sharing is on by default: a stock `npm run dev`
   // collects the run and streams it to the dev server while it is played
@@ -273,6 +283,12 @@ export function loadSettings(): SettingsRecord {
         typeof parsed.musicMuted === 'boolean'
           ? parsed.musicMuted
           : DEFAULT_SETTINGS.musicMuted,
+      // §8 reduced-range option: legacy records without the field resolve to
+      // the default (off); non-boolean values never leak through.
+      reducedRange:
+        typeof parsed.reducedRange === 'boolean'
+          ? parsed.reducedRange
+          : DEFAULT_SETTINGS.reducedRange,
       // Explicit coercion (AC2 of AH-0MVI7LRCJ006Q8SA): a legacy record
       // without the field, a stored non-string, a blank string or a value
       // outside the union resolves to the default rather than leaking an

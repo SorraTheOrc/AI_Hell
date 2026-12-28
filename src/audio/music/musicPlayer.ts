@@ -56,11 +56,16 @@ import {
 } from './stemManifest';
 import type { MusicStemId, StingerId } from './contract';
 import {
+  MUSIC_DUCK_DB,
+  REDUCED_RANGE_HIGH_SHELF_HZ,
+  RUN_END_DEATH_DUCK_MS,
+  STINGER_GAIN_DB,
   advanceSfxDuck,
   applySfxCueDuck,
   dbToGain,
   layerTargetDb,
   musicBusGain,
+  reducedRangeHighShelfGainDb,
   type ActiveSfxDuck,
 } from './mixing';
 import {
@@ -184,6 +189,12 @@ export interface MusicPlayerOptions {
   readonly volume?: number;
   /** Initial music mute (default: persisted `musicMuted`). */
   readonly muted?: boolean;
+  /**
+   * Initial reduced-range state (default: persisted `reducedRange`, §8).
+   * When `true` the music bus passes through a high-shelf filter that lowers
+   * noise-percussion/shimmer high-frequency content.
+   */
+  readonly reducedRange?: boolean;
 }
 
 /** Clamps a value to the [0, 1] volume range; non-finite values become 0. */
@@ -247,9 +258,12 @@ export class MusicPlayer {
 
   private volume: number;
   private muted: boolean;
+  private reducedRange: boolean;
+  private deathDuckRemainingMs = 0;
   private gestureGranted = false;
   private context: AudioContext | null = null;
   private busGain: GainNode | null = null;
+  private reducedRangeFilter: BiquadFilterNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
   private combatVoices: CombatVoice[] = [];
   private readonly bufferCache = new Map<string, AudioBuffer>();
@@ -265,6 +279,7 @@ export class MusicPlayer {
     readonly startsAtMs: number;
     readonly endsAtMs: number;
     source: AudioBufferSourceNode | null;
+    gain: GainNode | null;
   } | null = null;
   private disposed = false;
 
@@ -285,6 +300,7 @@ export class MusicPlayer {
     this.stingerScheduler = new StingerScheduler(this.clock);
     this.volume = clamp01(options.volume ?? settings.musicVolume);
     this.muted = options.muted ?? settings.musicMuted;
+    this.reducedRange = options.reducedRange ?? settings.reducedRange;
   }
 
   /** The committed playback state (bar-boundary transitions only). */
@@ -315,6 +331,11 @@ export class MusicPlayer {
   /** Whether music is muted. */
   isMuted(): boolean {
     return this.muted;
+  }
+
+  /** Whether the §8 reduced-range high-shelf option is active. */
+  isReducedRange(): boolean {
+    return this.reducedRange;
   }
 
   /** Whether any music voice (ambient or combat) is currently playing. */
@@ -370,7 +391,11 @@ export class MusicPlayer {
 
   /** The active music-bus duck offset in dB (0 when unducked). */
   getDuckOffsetDb(): number {
-    return this.activeDuck?.duckDb ?? 0;
+    const sfxDuckDb = this.activeDuck?.duckDb ?? 0;
+    if (this.deathDuckRemainingMs > 0) {
+      return Math.min(sfxDuckDb, MUSIC_DUCK_DB.death);
+    }
+    return sfxDuckDb;
   }
 
   /** The active duck's priority tier, or null when unducked. */
@@ -389,6 +414,27 @@ export class MusicPlayer {
     // The adopting combat scene advances this shared clock through its own
     // shared beat step; the music facade must never advance it a second time.
     this.advanceClock = false;
+  }
+
+  /**
+   * Gives the player its own self-advancing beat clock after it has been
+   * detached from a combat scene's shared beat clock (e.g. handed off to
+   * `GameOverScene` for the run-end RESOLVE bed and stinger). The original
+   * clock phase is preserved, and the scene's clock is no longer mutated by
+   * the detached player; each `update(dtMs)` advances the new clock itself.
+   */
+  detachFromSceneClock(): void {
+    const previous = this.clock;
+    const standalone = createBeatClock({
+      bpm: previous.bpm,
+      anchorMs: previous.anchorMs,
+    });
+    const elapsed = previous.now();
+    if (elapsed > 0) standalone.advance(elapsed);
+    this.clock = standalone;
+    this.machine.setClock(standalone);
+    this.stingerScheduler.setClock(standalone);
+    this.advanceClock = true;
   }
 
   /**
@@ -454,11 +500,18 @@ export class MusicPlayer {
    * Fires a §5.3 stinger one-shot over the score. Returns the scheduled fire,
    * or null when suppressed (2-second stacking window or a lower-priority
    * coincident trigger). Never changes the underlying playback state.
+   *
+   * `options.bypassSuppression` is used only by terminal run-end cues
+   * (victory/defeat) so a preceding phase-shift or last-life stinger cannot
+   * swallow the run-end cue.
    */
-  playStinger(id: StingerId): ScheduledStinger | null {
+  playStinger(
+    id: StingerId,
+    options: { bypassSuppression?: boolean } = {},
+  ): ScheduledStinger | null {
     if (this.disposed) return null;
     const now = this.clock.now();
-    const scheduled = this.stingerScheduler.request(id, now);
+    const scheduled = this.stingerScheduler.request(id, now, options);
     if (scheduled === null) return null;
     this.lastStinger = scheduled;
     if (scheduled.atMs <= now + 1e-6) {
@@ -501,6 +554,10 @@ export class MusicPlayer {
   async update(dtMs: number): Promise<MusicTransitionEvent | null> {
     if (this.disposed) return null;
     if (this.advanceClock) this.clock.advance(dtMs);
+    if (this.deathDuckRemainingMs > 0 && Number.isFinite(dtMs) && dtMs > 0) {
+      this.deathDuckRemainingMs = Math.max(0, this.deathDuckRemainingMs - dtMs);
+      this.applyGain();
+    }
     if (this.activeDuck !== null && Number.isFinite(dtMs) && dtMs > 0) {
       const next = advanceSfxDuck(this.activeDuck, dtMs);
       if (next !== this.activeDuck) {
@@ -535,6 +592,7 @@ export class MusicPlayer {
    */
   reset(): void {
     this.machine.reset();
+    this.deathDuckRemainingMs = 0;
     this.stopVoices();
     this.stopActiveStingerVoice();
     this.activeStinger = null;
@@ -556,11 +614,36 @@ export class MusicPlayer {
     this.applyGain();
   }
 
-  /** Applies the persisted `musicVolume`/`musicMuted` settings. */
+  /**
+   * Enables/disables the §8 reduced-range high-shelf filter on the music
+   * bus. The bus routes through a high-shelf (2.5 kHz, −12 dB) when on and
+   * straight to the destination when off; downstream of the independent music
+   * volume/mute gain, so it never touches SFX.
+   */
+  setReducedRange(enabled: boolean): void {
+    const next = enabled === true;
+    if (next === this.reducedRange) return;
+    this.reducedRange = next;
+    this.applyReducedRangeRouting();
+  }
+
+  /**
+   * §4 rule 4 death duck: ducks the music bus to −18 dB for the death
+   * sequence hold (default 500 ms), then restores automatically. Used by the
+   * run-end defeat path before the RESOLVE ambient bed fades in.
+   */
+  applyDeathDuck(holdMs: number = RUN_END_DEATH_DUCK_MS): void {
+    const hold = Number.isFinite(holdMs) && holdMs > 0 ? holdMs : RUN_END_DEATH_DUCK_MS;
+    this.deathDuckRemainingMs = Math.max(this.deathDuckRemainingMs, hold);
+    this.applyGain();
+  }
+
+  /** Applies the persisted music volume/mute/reduced-range settings. */
   applyPersistedSettings(): void {
     const settings = loadSettings();
     this.setVolume(settings.musicVolume);
     this.setMuted(settings.musicMuted);
+    this.setReducedRange(settings.reducedRange);
   }
 
   /** Releases voices/gains and forgets the context. Safe to call twice. */
@@ -574,6 +657,7 @@ export class MusicPlayer {
     this.bufferCache.clear();
     this.bufferPromises.clear();
     this.activeDuck = null;
+    this.deathDuckRemainingMs = 0;
     const bus = this.busGain;
     this.busGain = null;
     if (bus !== null) {
@@ -584,6 +668,7 @@ export class MusicPlayer {
         /* Ignore teardown errors from a dead context. */
       }
     }
+    this.disconnectReducedRangeFilter();
     this.context = null;
   }
 
@@ -604,9 +689,74 @@ export class MusicPlayer {
       musicBusGain(this.volume, this.muted, this.getDuckOffsetDb()),
       context.currentTime,
     );
-    gain.connect(context.destination);
     this.busGain = gain;
+    this.routeBusGain(context, gain);
     return gain;
+  }
+
+  /** Routes the music bus directly or through the §8 reduced-range shelf. */
+  private routeBusGain(context: AudioContext, gain: GainNode): void {
+    try {
+      const maybeDisconnect = (gain as { disconnect?: () => void }).disconnect;
+      if (typeof maybeDisconnect === 'function') maybeDisconnect.call(gain);
+    } catch {
+      /* Dead context — fall through to a best-effort connect. */
+    }
+    if (this.reducedRange) {
+      const filter = this.ensureReducedRangeFilter(context);
+      if (filter !== null) {
+        try {
+          gain.connect(filter);
+          return;
+        } catch {
+          /* Fall back to a direct connection when the filter cannot wire. */
+        }
+      }
+    }
+    gain.connect(context.destination);
+  }
+
+  private ensureReducedRangeFilter(context: AudioContext): BiquadFilterNode | null {
+    if (this.reducedRangeFilter !== null) return this.reducedRangeFilter;
+    if (typeof context.createBiquadFilter !== 'function') return null;
+    try {
+      const filter = context.createBiquadFilter();
+      filter.type = 'highshelf';
+      filter.frequency.setValueAtTime(
+        REDUCED_RANGE_HIGH_SHELF_HZ,
+        context.currentTime,
+      );
+      if (filter.gain !== undefined) {
+        filter.gain.setValueAtTime(
+          reducedRangeHighShelfGainDb(true),
+          context.currentTime,
+        );
+      }
+      filter.connect(context.destination);
+      this.reducedRangeFilter = filter;
+      return filter;
+    } catch {
+      return null;
+    }
+  }
+
+  private disconnectReducedRangeFilter(): void {
+    const filter = this.reducedRangeFilter;
+    this.reducedRangeFilter = null;
+    if (filter === null) return;
+    try {
+      const maybeDisconnect = (filter as { disconnect?: () => void }).disconnect;
+      if (typeof maybeDisconnect === 'function') maybeDisconnect.call(filter);
+    } catch {
+      /* Ignore teardown errors from a dead context. */
+    }
+  }
+
+  /** Rewires the existing music bus when the reduced-range toggle changes. */
+  private applyReducedRangeRouting(): void {
+    if (this.busGain === null || this.context === null) return;
+    if (!this.reducedRange) this.disconnectReducedRangeFilter();
+    this.routeBusGain(this.context, this.busGain);
   }
 
   private async ensureBuffer(
@@ -800,6 +950,7 @@ export class MusicPlayer {
       startsAtMs: scheduled.atMs,
       endsAtMs: scheduled.atMs + durationMs,
       source: null,
+      gain: null,
     };
     if (this.gestureGranted) void this.startStingerVoice(scheduled);
   }
@@ -821,12 +972,18 @@ export class MusicPlayer {
         return;
       }
       const bus = this.ensureBusGain(context);
+      // §8 no sudden level spikes: every stinger passes through the shared
+      // −3 dB headroom trim so it never overpowers the mix by more than 6 dB.
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(dbToGain(STINGER_GAIN_DB), context.currentTime);
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.loop = false;
-      source.connect(bus);
+      source.connect(gain);
+      gain.connect(bus);
       source.start(context.currentTime);
       active.source = source;
+      active.gain = gain;
     } catch {
       /* Dead context or decode failure — degrade to silence. */
     }
@@ -834,17 +991,21 @@ export class MusicPlayer {
 
   private stopActiveStingerVoice(): void {
     const source = this.activeStinger?.source ?? null;
+    const gain = this.activeStinger?.gain ?? null;
     if (source === null) return;
     try {
       source.stop(this.context?.currentTime ?? 0);
     } catch {
       /* Already stopped — safe no-op. */
     }
-    try {
-      const maybeDisconnect = (source as { disconnect?: () => void }).disconnect;
-      if (typeof maybeDisconnect === 'function') maybeDisconnect.call(source);
-    } catch {
-      /* Ignore teardown errors from a dead context. */
+    for (const node of [source, gain]) {
+      if (node === null) continue;
+      try {
+        const maybeDisconnect = (node as { disconnect?: () => void }).disconnect;
+        if (typeof maybeDisconnect === 'function') maybeDisconnect.call(node);
+      } catch {
+        /* Ignore teardown errors from a dead context. */
+      }
     }
   }
 
@@ -939,6 +1100,7 @@ export function applyPersistedMusicSettings(): void {
   const settings = loadSettings();
   activeMusicPlayer?.setVolume(settings.musicVolume);
   activeMusicPlayer?.setMuted(settings.musicMuted);
+  activeMusicPlayer?.setReducedRange(settings.reducedRange);
 }
 
 /** Sets the active player's music volume (clamped) without touching SFX. */
@@ -949,4 +1111,9 @@ export function setMusicVolume(value: number): void {
 /** Mutes/unmutes the active player without touching SFX. */
 export function setMusicMuted(muted: boolean): void {
   activeMusicPlayer?.setMuted(muted);
+}
+
+/** Toggles the §8 reduced-range high-shelf filter on the active player. */
+export function setMusicReducedRange(enabled: boolean): void {
+  activeMusicPlayer?.setReducedRange(enabled);
 }

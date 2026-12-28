@@ -50,6 +50,7 @@ import {
 import {
   applyPersistedMusicSettings,
   setMusicMuted as applyMusicMute,
+  setMusicReducedRange as applyMusicReducedRange,
   setMusicVolume as applyMusicVolume,
 } from '../audio/music/musicPlayer';
 import {
@@ -83,10 +84,13 @@ const CONTROLS_ROW_Y = 140;
 /** Vertical spacing between controls-section rows. */
 const CONTROLS_ROW_GAP = 30;
 /** Music-control vertical positions (below the telemetry rows). */
-const MUSIC_LABEL_Y = 372;
-const MUSIC_TRACK_Y = 396;
-const MUSIC_VALUE_Y = 420;
-const MUSIC_MUTE_Y = 450;
+const TELEMETRY_Y = 268;
+const TELEMETRY_DEV_Y = 322;
+const MUSIC_LABEL_Y = 352;
+const MUSIC_TRACK_Y = 374;
+const MUSIC_VALUE_Y = 396;
+const MUSIC_MUTE_Y = 424;
+const MUSIC_REDUCED_RANGE_Y = 458;
 
 /** Human-readable names for each action (shown in the UI and warnings). */
 const ACTION_DISPLAY_NAMES: Record<ActionName, string> = {
@@ -171,6 +175,8 @@ export class SettingsScene extends Phaser.Scene {
   private sfxMuted = DEFAULT_SETTINGS.sfxMuted;
   private musicVolume = DEFAULT_SETTINGS.musicVolume;
   private musicMuted = DEFAULT_SETTINGS.musicMuted;
+  /** §8 reduced-range audio option (high-shelf on the music bus). */
+  private reducedRange = DEFAULT_SETTINGS.reducedRange;
   private bindings: Record<ActionName, string> = { ...DEFAULT_BINDINGS };
   private telemetryConsent: TelemetryConsentState = { ...DEFAULT_TELEMETRY_CONSENT };
   /** Dev-mode telemetry sharing (persisted in the settings record). */
@@ -197,6 +203,7 @@ export class SettingsScene extends Phaser.Scene {
   private musicSliderHandle!: Phaser.GameObjects.Rectangle;
   private musicVolumeText!: Phaser.GameObjects.Text;
   private musicMuteText!: Phaser.GameObjects.Text;
+  private reducedRangeText!: Phaser.GameObjects.Text;
   private telemetryText!: Phaser.GameObjects.Text;
   /** Dev-only share toggle; `undefined` in a production build. */
   private devTelemetryText?: Phaser.GameObjects.Text;
@@ -229,6 +236,7 @@ export class SettingsScene extends Phaser.Scene {
     this.sfxMuted = settings.sfxMuted;
     this.musicVolume = settings.musicVolume;
     this.musicMuted = settings.musicMuted;
+    this.reducedRange = settings.reducedRange;
     this.bindings = { ...settings.bindings };
     // Telemetry consent lives in its own store (AH-0MUY08Y9P005ER7A, AC1):
     // the toggle below can grant or revoke it, and it survives a settings
@@ -291,6 +299,8 @@ export class SettingsScene extends Phaser.Scene {
         onRight: () => this._nudgeMusicVolume(SLIDER_KEY_STEP),
       },
       { label: 'musicMute', activate: () => this._toggleMusicMute() },
+      // §8 reduced-range accessibility option (AH-0MVMH3MP20008CZ8 AC2/AC3).
+      { label: 'reducedRange', activate: () => this._toggleReducedRange() },
       // Control scheme (AH-0MVI7LRCJ006Q8SA): Left/Right and Enter/click all
       // advance the selection; the change persists immediately and applies to
       // the next ship spawn/run (never mid-run).
@@ -312,6 +322,7 @@ export class SettingsScene extends Phaser.Scene {
     this._drawMute();
     this._drawMusicSlider();
     this._drawMusicMute();
+    this._drawReducedRange();
     this._drawTelemetry();
     this._drawControlScheme();
     this._drawBindings();
@@ -433,13 +444,27 @@ export class SettingsScene extends Phaser.Scene {
     this.musicMuteText.setInteractive({ useHandCursor: true });
     this.musicMuteText.on('pointerdown', () => this._toggleMusicMute());
     this.focusStyles.set('musicMute', this.musicMuteText);
+
+    // ── Reduced-range audio toggle (Audio Design Chapter §8) ──────────
+    this.reducedRangeText = this.add
+      .text(AUDIO_COL_X, MUSIC_REDUCED_RANGE_Y, '', {
+        fontFamily: 'monospace',
+        fontSize: '15px',
+        color: SETTINGS_DIM_COLOR,
+        backgroundColor: '#111111',
+        padding: { x: 10, y: 4 },
+      })
+      .setOrigin(0.5);
+    this.reducedRangeText.setInteractive({ useHandCursor: true });
+    this.reducedRangeText.on('pointerdown', () => this._toggleReducedRange());
+    this.focusStyles.set('reducedRange', this.reducedRangeText);
   }
 
   // ── Telemetry consent section ───────────────────────────────────
 
   private _buildTelemetrySection(): void {
     this.telemetryText = this.add
-      .text(AUDIO_COL_X, 280, '', {
+      .text(AUDIO_COL_X, TELEMETRY_Y, '', {
         fontFamily: 'monospace',
         fontSize: '18px',
         color: SETTINGS_DIM_COLOR,
@@ -456,7 +481,7 @@ export class SettingsScene extends Phaser.Scene {
     // dev-flag decision inside the telemetry gate module.
     if (this.devTelemetryAvailable) {
       this.devTelemetryText = this.add
-        .text(AUDIO_COL_X, 336, '', {
+        .text(AUDIO_COL_X, TELEMETRY_DEV_Y, '', {
           fontFamily: 'monospace',
           fontSize: '15px',
           color: SETTINGS_DIM_COLOR,
@@ -545,13 +570,13 @@ export class SettingsScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
     this.resetText.setInteractive({ useHandCursor: true });
-    this.resetText.on('pointerdown', () => this.resetBindings());
+    this.resetText.on('pointerdown', () => this.resetToDefaults());
     this.focusStyles.set('reset', this.resetText);
   }
 
   private _buildBack(): void {
     this.backText = this.add
-      .text(GAME_WIDTH / 2, 480, '←  Back', {
+      .text(GAME_WIDTH / 2, 505, '←  Back', {
         fontFamily: 'monospace',
         fontSize: '18px',
         color: SETTINGS_DIM_COLOR,
@@ -584,6 +609,12 @@ export class SettingsScene extends Phaser.Scene {
 
   private _drawMusicMute(): void {
     this.musicMuteText.text = this.musicMuted ? 'MUSIC: MUTED' : 'MUSIC: ON';
+  }
+
+  private _drawReducedRange(): void {
+    this.reducedRangeText.text = this.reducedRange
+      ? 'Reduced-range audio: ON'
+      : 'Reduced-range audio: OFF';
   }
 
   private _drawTelemetry(): void {
@@ -666,6 +697,26 @@ export class SettingsScene extends Phaser.Scene {
     this._drawMusicMute();
     applyMusicMute(this.musicMuted);
     this._persist();
+  }
+
+  /** Whether the §8 reduced-range audio option is enabled. */
+  isReducedRange(): boolean {
+    return this.reducedRange;
+  }
+
+  /**
+   * Enables/disables the reduced-range audio option: applies the high-shelf
+   * filter live to the active music player and persists the choice.
+   */
+  setReducedRange(enabled: boolean): void {
+    this.reducedRange = enabled === true;
+    this._drawReducedRange();
+    applyMusicReducedRange(this.reducedRange);
+    this._persist();
+  }
+
+  private _toggleReducedRange(): void {
+    this.setReducedRange(!this.reducedRange);
   }
 
   private _nudgeMusicVolume(delta: number): void {
@@ -799,12 +850,41 @@ export class SettingsScene extends Phaser.Scene {
     return conflict;
   }
 
-  /** Restores and persists the default bindings; clears any warning. */
-  resetBindings(): void {
+  /**
+   * Restores every audio/controls preference to its built-in default and
+   * persists it: SFX and music volume/mute, the §8 reduced-range option,
+   * bindings, dev telemetry sharing and control scheme. Telemetry consent is
+   * a separate store and is deliberately untouched. Clears any warning.
+   */
+  resetToDefaults(): void {
+    this.sfxVolume = DEFAULT_SETTINGS.sfxVolume;
+    this.sfxMuted = DEFAULT_SETTINGS.sfxMuted;
+    this.musicVolume = DEFAULT_SETTINGS.musicVolume;
+    this.musicMuted = DEFAULT_SETTINGS.musicMuted;
+    this.reducedRange = DEFAULT_SETTINGS.reducedRange;
     this.bindings = { ...DEFAULT_BINDINGS };
+    this.shareTelemetryDev = DEFAULT_SETTINGS.shareTelemetryDev;
+    this.controlScheme = DEFAULT_SETTINGS.controlScheme;
+    this._drawSlider();
+    this._drawMute();
+    this._drawMusicSlider();
+    this._drawMusicMute();
+    this._drawReducedRange();
+    this._drawTelemetry();
+    this._drawControlScheme();
     this._drawBindings();
+    setSfxVolume(this.sfxVolume);
+    setSfxMuted(this.sfxMuted);
+    applyMusicVolume(this.musicVolume);
+    applyMusicMute(this.musicMuted);
+    applyMusicReducedRange(this.reducedRange);
     this._persist();
     this._showConflict(null, '');
+  }
+
+  /** Back-compat alias: Reset to defaults restores every default setting. */
+  resetBindings(): void {
+    this.resetToDefaults();
   }
 
   // ── Control scheme actions (AH-0MVI7LRCJ006Q8SA) ──────────────
@@ -887,6 +967,7 @@ export class SettingsScene extends Phaser.Scene {
       sfxMuted: this.sfxMuted,
       musicVolume: this.musicVolume,
       musicMuted: this.musicMuted,
+      reducedRange: this.reducedRange,
       bindings: this.bindings,
       shareTelemetryDev: this.shareTelemetryDev,
       controlScheme: this.controlScheme,

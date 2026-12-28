@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   loadSettings,
+  resetSettings,
   resolveMusicVolume,
   saveSettings,
   type SettingsRecord,
@@ -38,9 +39,10 @@ describe('settingsStore — music volume and mute (AH-0MVMH34700084SGM AC3)', ()
     vi.restoreAllMocks();
   });
 
-  it('defaults to 70 % music volume, unmuted, independent of SFX defaults', () => {
+  it('defaults to 70 % music volume, unmuted, full-range, independent of SFX defaults', () => {
     expect(DEFAULT_SETTINGS.musicVolume).toBe(0.7);
     expect(DEFAULT_SETTINGS.musicMuted).toBe(false);
+    expect(DEFAULT_SETTINGS.reducedRange).toBe(false);
     expect(DEFAULT_SETTINGS.sfxVolume).toBe(1);
     expect(DEFAULT_SETTINGS.sfxMuted).toBe(false);
   });
@@ -53,11 +55,13 @@ describe('settingsStore — music volume and mute (AH-0MVMH34700084SGM AC3)', ()
       sfxMuted: false,
       musicVolume: 0.55,
       musicMuted: true,
+      reducedRange: true,
     };
     saveSettings(custom);
     const loaded = loadSettings();
     expect(loaded.musicVolume).toBe(0.55);
     expect(loaded.musicMuted).toBe(true);
+    expect(loaded.reducedRange).toBe(true);
     expect(loaded.sfxVolume).toBe(0.8);
     expect(loaded.sfxMuted).toBe(false);
   });
@@ -69,6 +73,7 @@ describe('settingsStore — music volume and mute (AH-0MVMH34700084SGM AC3)', ()
     const loaded = loadSettings();
     expect(loaded.musicVolume).toBe(0.7);
     expect(loaded.musicMuted).toBe(false);
+    expect(loaded.reducedRange).toBe(false);
     // Existing SFX fields are preserved.
     expect(loaded.sfxVolume).toBe(0.4);
     expect(loaded.sfxMuted).toBe(true);
@@ -80,12 +85,34 @@ describe('settingsStore — music volume and mute (AH-0MVMH34700084SGM AC3)', ()
         ai_hell_settings: JSON.stringify({
           musicVolume: bad,
           musicMuted: 'yes',
+          reducedRange: 'yes',
         }),
       });
       const loaded = loadSettings();
       expect(loaded.musicVolume).toBe(0.7);
       expect(loaded.musicMuted).toBe(false);
+      expect(loaded.reducedRange).toBe(false);
     }
+  });
+
+  it('resetSettings restores the music and reduced-range defaults', () => {
+    mockLocalStorage({});
+    saveSettings({
+      ...DEFAULT_SETTINGS,
+      musicVolume: 0.2,
+      musicMuted: true,
+      reducedRange: true,
+      sfxVolume: 0.4,
+    });
+    expect(loadSettings().reducedRange).toBe(true);
+
+    resetSettings();
+
+    const restored = loadSettings();
+    expect(restored.musicVolume).toBe(0.7);
+    expect(restored.musicMuted).toBe(false);
+    expect(restored.reducedRange).toBe(false);
+    expect(restored.sfxVolume).toBe(1);
   });
 
   it('clamps out-of-range stored volume to [0, 1]', () => {

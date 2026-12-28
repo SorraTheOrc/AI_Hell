@@ -137,8 +137,18 @@ export class StingerScheduler {
    * Requests a stinger fire at `nowMs`. Returns the scheduled fire, or null
    * when it is suppressed by the 2-second stacking window or loses a
    * priority contest against an already-pending coincident trigger.
+   *
+   * `options.bypassSuppression` lets a terminal run-end cue (victory/defeat)
+   * fire regardless of an in-flight suppression window or pending trigger:
+   * the run-end stinger is the last musical event of the run and must not be
+   * swallowed by e.g. a boss-phase-shift or last-life stinger fired moments
+   * earlier. Grid quantisation still applies.
    */
-  request(id: StingerId, nowMs: number): ScheduledStinger | null {
+  request(
+    id: StingerId,
+    nowMs: number,
+    options: { bypassSuppression?: boolean } = {},
+  ): ScheduledStinger | null {
     const cutIn = isCutInStinger(id);
     let atMs = cutIn ? nowMs : nextTick(nowMs, stingerTickMs(this.clock), this.clock.anchorMs);
     if (this.advanceCueUntilMs !== null && atMs < this.advanceCueUntilMs) {
@@ -156,6 +166,11 @@ export class StingerScheduler {
       cutIn,
       priority: stingerPriority(id),
     };
+    if (options.bypassSuppression === true) {
+      // Terminal run-end cue: always accepted, replacing any pending trigger.
+      this.accept(candidate);
+      return candidate;
+    }
     // Coincident triggers resolve by priority before the stacking window is
     // considered: the higher-priority stinger replaces a pending lower one.
     const coincident =
