@@ -29,6 +29,23 @@ The executable guards are:
 | 5.3 | Stinger System | stingers, priority, suppression |
 | 6.3 | Parameter Mapping Table | parameters |
 
+## SFX non-regression (parent AC8)
+
+The chapter's §6.4 technical specifications cover **music assets only**; its
+scope note leaves every sound-effect specification with GDD §7.3 and the
+authoritative cue catalogue
+[`AUDIO_TONEFORGE_CUE_MAPPING.md`](../AUDIO_TONEFORGE_CUE_MAPPING.md). The
+music system therefore adopts **no** procedural SFX recipes: any future
+procedural SFX recipe must be decisioned and tracked in its own work item
+before it can enter `src/audio/effects.ts` or the cue manifest.
+
+[`src/audio/sfxNoRegression.test.ts`](../../src/audio/sfxNoRegression.test.ts)
+pins `audio/toneforge/manifest.json` and
+`docs/AUDIO_TONEFORGE_CUE_MAPPING.md` byte-for-byte (SHA-256) and asserts that
+no music stem/stinger recipe leaks into the SFX cue manifest or the SFX asset
+URL set. An authorised SFX change re-baselines both pins in the same commit,
+under its own tracked work item.
+
 ## Traceability mapping table
 
 State → parameter → stem set → transition → chapter section.
