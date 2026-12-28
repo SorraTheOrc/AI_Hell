@@ -2072,6 +2072,9 @@ export class PlayScene extends CombatScene<
     // Shared player-control step (timers → multipliers → input → physics →
     // auto-fire) — identical in every scene (AH-0MUII39KX007YUQ0, AC1).
     this._tickPlayer(dt);
+    // Advance the shared music state machine/duck timers after the beat clock
+    // step (the player does not advance the scene clock a second time).
+    this.tickCombatMusic(dt * 1000);
 
     this._advanceBullets(wdt);
     if (!transitioning) {
@@ -2175,6 +2178,10 @@ export class PlayScene extends CombatScene<
    * tests and the (future) boss integration can drive it deterministically.
    */
   spawnWave(): void {
+    // Wave start drives the shared wave-combat music state (AH-0MVMH3B84007LT7Q
+    // AC1/AC4): the core driver queues WAVE_COMBAT to the next bar boundary of
+    // the shared beat clock, identically to the gym spawn path.
+    this.notifyWaveStartForMusic();
     // Publish the live wave position for a generated-level capture driver
     // (AH-0MVE01EY0008QEVX AC3); dev builds only.
     this._publishRunProgress(false);

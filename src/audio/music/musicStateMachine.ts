@@ -10,10 +10,13 @@
  * time), and the bar length is derived from its tempo — 4 beats at the
  * configured `beatBpm`, never a hard-coded period.
  *
- * This slice implements the two states needed for the first vertical slice:
- * `SILENT` (no music) and `MENU_ATTRACT` (the contract's `AMBIENT` state for
- * the main menu / attract mode). Later slices add the combat states on the
- * same transition rule.
+ * The menu/attract slice (AH-0MVMH34700084SGM) implemented `SILENT` and
+ * `MENU_ATTRACT` (the contract's `AMBIENT` state for the main menu / attract
+ * mode). The wave-combat slice (AH-0MVMH3B84007LT7Q) adds `WAVE_COMBAT`
+ * (the contract's `ENGAGED` state while a wave is active) on the **same**
+ * bar-boundary transition rule: wave start queues combat, and the transition
+ * commits only on the next bar boundary of the shared beat clock. Later
+ * slices add the escalation/boss/resolve states on the same rule.
  */
 
 import { beatPeriodMs, nextTick, type BeatClock } from '../../utils/beat';
@@ -21,8 +24,8 @@ import { beatPeriodMs, nextTick, type BeatClock } from '../../utils/beat';
 /** Beats in one bar of the shared 4/4 beat clock. */
 export const BEATS_PER_BAR = 4;
 
-/** Playback state requested by the menu/attract slice. */
-export type MusicPlaybackState = 'SILENT' | 'MENU_ATTRACT';
+/** Playback states implemented so far (menu ambient + wave combat). */
+export type MusicPlaybackState = 'SILENT' | 'MENU_ATTRACT' | 'WAVE_COMBAT';
 
 /** A state change that has taken effect at a bar boundary. */
 export interface MusicTransitionEvent {
@@ -64,7 +67,17 @@ export class MusicStateMachine {
   private pendingAtMs: number | null = null;
   private pendingRequestedAtMs: number | null = null;
 
-  constructor(private readonly clock: BeatClock) {}
+  constructor(private clock: BeatClock) {}
+
+  /**
+   * Retargets the machine to a new shared beat clock (used when a scene
+   * adopts the session music player and its own battle beat clock). The
+   * committed/requested states are preserved; only future boundary math uses
+   * the new clock.
+   */
+  setClock(clock: BeatClock): void {
+    this.clock = clock;
+  }
 
   /** The state currently in effect (committed at a bar boundary). */
   get state(): MusicPlaybackState {

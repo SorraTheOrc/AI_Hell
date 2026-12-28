@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBeatClock, isOnGrid } from '../../utils/beat';
+import { beatPeriodMs } from '../../utils/beat';
 import {
   BEATS_PER_BAR,
   MusicStateMachine,
@@ -116,6 +117,81 @@ describe('music state machine — bar-boundary transitions (AC4)', () => {
     clock.advance(3000);
     expect(machine.update()).toBeNull();
     expect(machine.state).toBe('SILENT');
+  });
+
+  it('enters WAVE_COMBAT from MENU_ATTRACT only at a bar boundary (AC1)', () => {
+    const clock = createBeatClock({ bpm: 80 }); // bar = 3000 ms
+    const machine = new MusicStateMachine(clock);
+
+    machine.request('MENU_ATTRACT');
+    machine.update(); // t=0 is a bar boundary
+    expect(machine.state).toBe('MENU_ATTRACT');
+
+    clock.advance(1000); // mid-bar
+    machine.request('WAVE_COMBAT');
+    expect(machine.requestedState).toBe('WAVE_COMBAT');
+    expect(machine.pendingTransitionAtMs).toBe(3000);
+    expect(machine.state).toBe('MENU_ATTRACT');
+
+    clock.advance(1999); // 2999 ms — still mid-bar
+    expect(machine.update()).toBeNull();
+    expect(machine.state).toBe('MENU_ATTRACT');
+
+    clock.advance(1); // 3000 ms — bar boundary
+    const event = machine.update();
+    expect(event).toMatchObject({
+      from: 'MENU_ATTRACT',
+      to: 'WAVE_COMBAT',
+      requestedAtMs: 1000,
+      atMs: 3000,
+    });
+    expect(isOnGrid(event!.atMs, barPeriodMs(80), 0)).toBe(true);
+    expect(machine.state).toBe('WAVE_COMBAT');
+  });
+
+  it('leaves WAVE_COMBAT only at a bar boundary too', () => {
+    const clock = createBeatClock({ bpm: 80 });
+    const machine = new MusicStateMachine(clock);
+    machine.request('WAVE_COMBAT');
+    machine.update();
+    expect(machine.state).toBe('WAVE_COMBAT');
+
+    clock.advance(4500);
+    machine.request('MENU_ATTRACT');
+    expect(machine.pendingTransitionAtMs).toBe(6000);
+    clock.advance(1499);
+    expect(machine.update()).toBeNull();
+    clock.advance(1);
+    const event = machine.update();
+    expect(event?.from).toBe('WAVE_COMBAT');
+    expect(event?.to).toBe('MENU_ATTRACT');
+    expect(event?.atMs).toBe(6000);
+    expect(isOnGrid(event!.atMs, barPeriodMs(80), 0)).toBe(true);
+  });
+
+  it('combat tempo is coherent with the shared beat grid (AC2)', () => {
+    // Combat zone is 160 BPM = 2 x the default 80 BPM shared beat clock, so a
+    // combat bar (4 beats at 160) is exactly 2 shared beats — every combat
+    // bar boundary lands on the player-fire beat grid, never fighting it.
+    const combatBarMs = barPeriodMs(160);
+    expect(combatBarMs).toBe(1500);
+    expect(combatBarMs).toBe(beatPeriodMs(80) * 2);
+    expect(isOnGrid(combatBarMs, beatPeriodMs(80))).toBe(true);
+    expect(isOnGrid(combatBarMs * 2, barPeriodMs(80))).toBe(true);
+  });
+
+  it('retargets to a new shared clock when adopted by a combat scene', () => {
+    const menuClock = createBeatClock({ bpm: 80 });
+    const machine = new MusicStateMachine(menuClock);
+    machine.request('MENU_ATTRACT');
+    machine.update();
+    expect(machine.state).toBe('MENU_ATTRACT');
+
+    const battleClock = createBeatClock({ bpm: 80 });
+    battleClock.advance(1000);
+    machine.setClock(battleClock);
+    machine.request('WAVE_COMBAT');
+    expect(machine.pendingTransitionAtMs).toBe(3000);
   });
 
   it('honours a non-zero beat-clock anchor', () => {

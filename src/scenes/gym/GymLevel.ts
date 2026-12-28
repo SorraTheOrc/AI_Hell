@@ -960,6 +960,10 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
 
   /** Spawns the wave at `currentWaveIndex`, or completes when none remain. */
   private _spawnCurrentWave(): void {
+    // Wave start drives the shared wave-combat music state through the same
+    // core hook as `PlayScene.spawnWave` and `GymFormationScene._spawnFormation`
+    // (AH-0MVMH3B84007LT7Q AC4).
+    this.notifyWaveStartForMusic();
     if (this.currentWaveIndex >= this.wavesToPlay.length) {
       this._onLevelComplete();
       return;
@@ -2017,6 +2021,9 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
 
     // Shared input → timers → multipliers → physics → auto-fire step.
     this._tickPlayer(dt);
+    // Advance the shared music state machine/duck timers after the beat clock
+    // step (gym-game parity, AH-0MVMH3B84007LT7Q AC4).
+    this.tickCombatMusic(dt * 1000);
 
     // Player bullets: advance + wrap + lifetime expiry (shared helper).
     this.playerBullets = advancePlayerBullets(this.playerBullets, wdt);

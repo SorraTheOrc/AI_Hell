@@ -101,6 +101,89 @@ C Lydian pitches, Star Drift motif), `src/scenes/MenuScene.music.test.ts`
 (gesture-driven menu wiring), `src/scenes/SettingsScene.music.test.ts` and
 `src/core/settingsStore.music.test.ts` (independent persisted music controls).
 
+## Implemented slice — wave combat music
+
+**Work item:** AH-0MVMH3B84007LT7Q (parent AH-0MVKXT7O70061FXU). The combat
+layer extends the proven ambient path end-to-end:
+
+- **Baked combat stems.** Three stems are declared in the shared manifest
+  ([`audio/toneforge/manifest.json`](../../audio/toneforge/manifest.json)) and
+  baked deterministically into `public/audio/music/`:
+
+  | Stem id | Recipe | Seed | Motif / role | Loop |
+  |---------|--------|------|--------------|------|
+  | `music/combat/motif-a` | `aihell-combat-motif-a` | 32311 | Combat Motif A — "Incoming Wave" (E–F–G♯–F–E–D) lead | 16 bars at 160 BPM = 24 s |
+  | `music/combat/motif-b` | `aihell-combat-motif-b` | 32312 | Combat Motif B — "Survival Pulse" (G♯–A–G♯–F–E) lead | 16 bars at 160 BPM = 24 s |
+  | `music/combat/progression` | `aihell-combat-progression` | 32313 | Combat progression bed (E–F–E–D): chord-tone arpeggio + roots | 16 bars at 160 BPM = 24 s |
+
+  All three are E Phrygian Dominant, 44.1 kHz mono 16-bit WAVs with a
+  silent loop seam. Motif A's lead opens with the Incoming Wave contour, so it
+  introduces the wave-combat state; Motif B and the progression bed layer
+  underneath. `src/audio/music/stemManifest.ts` is the typed runtime view
+  (`COMBAT_STEMS` in start order: Motif A, Motif B, progression).
+- **Wave-combat state.** `src/audio/music/musicStateMachine.ts` adds
+  `WAVE_COMBAT` (the contract's `ENGAGED` state) to `SILENT` and
+  `MENU_ATTRACT` on the same bar-boundary rule: `request('WAVE_COMBAT')` queues
+  to the next bar boundary of the shared beat clock and commits there, never
+  mid-bar. The state machine can be retargeted to a combat scene's shared beat
+  clock when the scene adopts the session player.
+- **Tempo coherence.** Combat stems are baked at the chapter's combat tempo
+  zone of **160 BPM**, exactly **2 × the default 80 BPM `beatBpm`** shared beat
+  grid. A combat bar (4 beats at 160 BPM = 1500 ms) is exactly two shared
+  beats (2 × 750 ms), so every combat bar boundary lands on the player-fire
+  grid and the combat bar pattern never fights auto-fire. State transitions
+  stay on the shared beat clock's 4-beat bar boundary (3000 ms at the default
+  tempo). A non-default `beatBpm` is a development/config override: the baked
+  stems keep their authored chapter tempo zones (80 / 160 BPM) — documented
+  here as intentionally independent of runtime `beatBpm` overrides, while the
+  state machine still follows the configured shared clock; at the shipped
+  default (80 BPM) the two are exactly coherent.
+- **Per-layer volume targets.** `src/audio/music/mixing.ts` reads each
+  combat layer's target straight from the chapter §4 contract table:
+  lead −6 dB (Motif A), arp −9 dB (Motif B), bass −3 dB (progression bed) in
+  `ENGAGED`. `MusicPlayer` applies each target as its own stem gain on the
+  music bus, so the layer mix tracks §4 rather than duplicating magic numbers.
+- **Ducking and SFX priority tiers.** The music bus gain is
+  `musicVolume × 10^(duckDb/20)`. Key SFX cues dispatched through the shared
+  SFX funnel (`src/audio/effects.ts` `playCue`) notify the active music player
+  (`setMusicSfxDuckHook`), and `mixing.ts` resolves them by priority tier:
+
+  | Tier | Priority | Duck | Hold | Cues |
+  |------|----------|------|------|------|
+  | `critical` | 3 | −12 dB | 1500 ms | countdown tick, boss spawn/phase/destruction cues, victory/defeat stingers, player destruction |
+  | `telegraph` | 2 | −6 dB | 600 ms | ≥ 500 ms advance cues: Tank, Phaser, Scout |
+  | `routine` | 1 | 0 dB | — | every other fire/impact/mineral cue |
+
+  A higher-priority cue overrides and refreshes an active duck; a lower-priority
+  cue never weakens or shortens it. The telegraph duck keeps music at least
+  6 dB below the in-flight advance cue (§4 rule 6 / `never-mask-telegraph`),
+  and the critical offset matches the chapter's −12 dB choice/pause duck. Duck
+  holds expire in game time (`MusicPlayer.update(dtMs)`), restoring full level;
+  death (−18 dB) lives in the same `MUSIC_DUCK_DB` table for the run-end slice.
+- **Gym↔game parity driver.** `src/scenes/core/combatMusicDriver.ts` is the
+  single shared driver bound to a scene's shared `beatClock`
+  (`advanceClock: false`). `CombatCoreScene` lazily creates it on wave start
+  and exposes the shared hooks `notifyWaveStartForMusic()`, `tickCombatMusic()`
+  and `unlockCombatMusic()`. `PlayScene.spawnWave` and
+  `GymFormationScene._spawnFormation` call the same core hook, and both scenes'
+  ticks call the same `tickCombatMusic`; neither constructs a music player. On
+  menu → game handoff the menu's unlocked ambient player is adopted (clock
+  retargeted) so the wave start is a genuine `AMBIENT → WAVE_COMBAT`
+  bar-boundary transition; the player is disposed on scene teardown. Key SFX
+  cues from every scene duck the same active player.
+
+Guard tests: `src/audio/music/mixing.test.ts` (layer targets from the contract,
+duck offsets, SFX priority tiers and expiry),
+`src/audio/music/musicPlayer.combat.test.ts` (ambient → combat at a bar
+boundary, Motif A first, per-layer gains, SFX-funnel ducking and priority
+behaviour, tempo coherence, clock adoption),
+`src/audio/music/combatStemManifest.test.ts` (manifest, checksum, 24 s loop
+seam, Phrygian Dominant pitches, motif and progression content),
+`src/audio/music/musicStateMachine.test.ts` (bar-boundary entry/exit for
+`WAVE_COMBAT`) and `src/scenes/combatMusic.parity.test.ts` (PlayScene and a
+formation gym drive the identical shared state and stem stack, plus the gym
+wave-respawn path).
+
 ## Musical identity
 
 ### Scales

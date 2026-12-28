@@ -218,6 +218,8 @@ import {
 } from '../../audio/mineralChime';
 import { resolveHullFillMineralChimeEnabled } from '../../core/featureFlags';
 import { BeatClock, createBeatClock } from '../../utils/beat';
+import { CombatMusicDriver } from './combatMusicDriver';
+import type { MusicPlayer } from '../../audio/music/musicPlayer';
 
 /** Ring colour for the Bomb bomb pulse VFX (hot magenta-red). */
 export const BOMB_PULSE_COLOR = 0xff5577;
@@ -576,6 +578,87 @@ export class CombatCoreScene<
    */
   getBeatClock(): BeatClock {
     return this.beatClock;
+  }
+
+  /**
+   * Shared combat-music driver (AH-0MVMH3B84007LT7Q AC4), lazily created on
+   * the first wave start and bound to the scene's shared beat clock. One
+   * implementation serves the game and every gym; scenes never construct a
+   * music player themselves.
+   */
+  private combatMusicDriver: CombatMusicDriver | null = null;
+  private combatMusicGestureBound = false;
+  private readonly onCombatMusicGesture = (): void => {
+    this.combatMusicDriver?.unlock();
+  };
+
+  /** The shared combat-music driver for this scene (created lazily). */
+  protected getCombatMusicDriver(): CombatMusicDriver {
+    if (this.combatMusicDriver === null) {
+      this.combatMusicDriver = new CombatMusicDriver({ clock: this.beatClock });
+      this._bindCombatMusicGesture();
+    }
+    return this.combatMusicDriver;
+  }
+
+  /**
+   * Wave-start music hook. `PlayScene.spawnWave` and the gym formation spawn
+   * path both call this shared core method (gym-game parity) so the identical
+   * combat state is requested in every scene.
+   */
+  protected notifyWaveStartForMusic(): void {
+    this.getCombatMusicDriver().onWaveStart();
+  }
+
+  /**
+   * Per-tick music hook. Called by scene tick/update after the shared beat
+   * clock has advanced; advances duck timers and commits any due bar-boundary
+   * music transition. Shared by the game and every gym.
+   */
+  protected tickCombatMusic(dtMs: number): void {
+    this.combatMusicDriver?.update(dtMs);
+  }
+
+  /** Records a user gesture for the shared combat-music player. */
+  protected unlockCombatMusic(): void {
+    this.getCombatMusicDriver().unlock();
+  }
+
+  /**
+   * The scene's combat-music player (test seam). Null until a wave starts;
+   * the same accessor shape as `MenuScene.getMusicPlayer()`.
+   */
+  getCombatMusicPlayer(): MusicPlayer | null {
+    return this.combatMusicDriver?.getPlayer() ?? null;
+  }
+
+  private _bindCombatMusicGesture(): void {
+    if (this.combatMusicGestureBound) return;
+    this.combatMusicGestureBound = true;
+    try {
+      this.input?.keyboard?.on('keydown', this.onCombatMusicGesture);
+      this.input?.on('pointerdown', this.onCombatMusicGesture);
+    } catch {
+      /* Headless/no-input harness — unlock can still be driven directly. */
+    }
+  }
+
+  private _unbindCombatMusicGesture(): void {
+    if (!this.combatMusicGestureBound) return;
+    this.combatMusicGestureBound = false;
+    try {
+      this.input?.keyboard?.off('keydown', this.onCombatMusicGesture);
+      this.input?.off('pointerdown', this.onCombatMusicGesture);
+    } catch {
+      /* Already torn down — safe no-op. */
+    }
+  }
+
+  private _disposeCombatMusic(): void {
+    this._unbindCombatMusicGesture();
+    const driver = this.combatMusicDriver;
+    this.combatMusicDriver = null;
+    driver?.dispose();
   }
 
   // Arrow-key (cursor) and WASD bindings for the player ship.
@@ -2823,6 +2906,9 @@ export class CombatCoreScene<
    * restarted run never inherits a half-stuck or half-thrown drop.
    */
   protected resetRunState(): void {
+    // Reset the shared combat-music driver so a restarted run starts clean
+    // (AH-0MVMH3B84007LT7Q AC4); a fresh wave start creates/adopts the player.
+    this._disposeCombatMusic();
     // Tear down any in-flight teleport sequence so a restarted run begins at
     // exactly 1× world speed with no leaked tunnel (parent
     // AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).
@@ -2909,6 +2995,9 @@ export class CombatCoreScene<
    * core, so the teardown terminal cannot drift.
    */
   protected teardownRunState(): void {
+    // Release the scene's combat-music player and gesture listeners so a
+    // stopped scene cannot leak music into the next one (AC4).
+    this._disposeCombatMusic();
     // Release any in-flight teleport tunnel so a scene shutdown mid-sequence
     // leaks no container and leaves no lingering slow-motion factor (parent
     // AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).

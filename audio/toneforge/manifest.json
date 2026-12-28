@@ -29,6 +29,42 @@
       "scale": "lydian",
       "motif": "star-drift",
       "progression": "ambient"
+    },
+    {
+      "id": "music/combat/motif-a",
+      "recipe": "aihell-combat-motif-a",
+      "seed": 32311,
+      "loop": true,
+      "bpm": 160,
+      "bars": 16,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "combat"
+    },
+    {
+      "id": "music/combat/motif-b",
+      "recipe": "aihell-combat-motif-b",
+      "seed": 32312,
+      "loop": true,
+      "bpm": 160,
+      "bars": 16,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "survival-pulse",
+      "progression": "combat"
+    },
+    {
+      "id": "music/combat/progression",
+      "recipe": "aihell-combat-progression",
+      "seed": 32313,
+      "loop": true,
+      "bpm": 160,
+      "bars": 16,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "combat"
     }
   ],
   "cues": [
