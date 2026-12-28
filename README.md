@@ -789,7 +789,7 @@ added by AH-0MUWTNPYJ0031FQE):
 - **Promo compilation (`npm run capture:promo`):** plans an edit from the
   recorded action and renders it with the `vidc` CLI from the sibling
   `video_compiler` repository. The planner reads each capture's action-intensity
-  series, cuts an **intensity arc** — 10 s high → 8 s medium → 8 s medium+ →
+  series, cuts an **intensity arc** — 8.4 s high → 8 s medium → 8 s medium+ →
   10 s very high of gameplay — writes it as an editable `.otio` timeline
   (`capture-output/promo.otio`), and hands that document to `vidc render`, which
   probes and compiles one normalised MP4 (optionally in several platform
@@ -801,7 +801,7 @@ added by AH-0MUWTNPYJ0031FQE):
   composed in the `.otio` as two `fade` transitions around a pure-black filler
   clip, because `vidc` has no native fade-to-black. The fades overlap the
   filler, so the holds extend the rendered timeline instead of consuming
-  gameplay: 36 s of gameplay renders as ≈36.75 s. Captures with no usable series are
+  gameplay: 34.4 s of gameplay renders as ≈35.15 s. Captures with no usable series are
   skipped with a warning; `--dry-run` prints the plan and the `vidc` argv without
   writing or rendering. AI_Hell keeps no FFmpeg logic and no output validation
   of its own. See

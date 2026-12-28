@@ -372,7 +372,7 @@ describe('capture:promo vidc handoff (AH-0MWPD4VV300828HE)', () => {
 });
 
 describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
-  it('plans the 36 s arc and builds a dip-to-black document from the recorded series', () => {
+  it('plans the 34.4 s arc and builds a dip-to-black document from the recorded series', () => {
     const dir = fakeCaptureDir(['gameplay-1']);
     const planned = planPromo(parseArgs([]), dir.deps);
 
@@ -383,12 +383,13 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
       'medium+',
       'very high',
     ]);
-    // 36 s of gameplay plus one 250 ms black hold per junction (3 × 0.25 s).
-    expect(planned.totals.footageSeconds).toBeCloseTo(36, 6);
-    expect(planned.totals.renderedSeconds).toBeCloseTo(36.75, 6);
+    // Retuned arc (AH-0MY69WT6J003XRCY): 8.4 + 8 + 8 + 10 = 34.4 s of gameplay
+    // plus one 250 ms black hold per junction (3 × 0.25 s) = 35.15 s rendered.
+    expect(planned.totals.footageSeconds).toBeCloseTo(34.4, 6);
+    expect(planned.totals.renderedSeconds).toBeCloseTo(35.15, 6);
     expect(planned.document.OTIO_SCHEMA).toBe('Timeline.1');
     expect(planned.document.metadata.vidc.intensity_arc.rendered_seconds).toBeCloseTo(
-      36.75,
+      35.15,
       6,
     );
     expect(planned.document.metadata.vidc.dip_to_black.junctions).toBe(3);
@@ -429,12 +430,12 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
     expect(planned.config.holdSeconds).toBe(0.4);
     // The fades overlap the black filler, so a longer fade changes no footage —
     // only the holds extend the rendered timeline (3 × 0.4 s).
-    expect(planned.totals.footageSeconds).toBeCloseTo(36, 6);
+    expect(planned.totals.footageSeconds).toBeCloseTo(34.4, 6);
     expect(planned.totals.fadeSeconds).toBeCloseTo(
       (planned.plan.length - 1) * 2 * 0.5,
       9,
     );
-    expect(planned.totals.renderedSeconds).toBeCloseTo(37.2, 6);
+    expect(planned.totals.renderedSeconds).toBeCloseTo(35.6, 6);
     expect(planned.document.metadata.vidc.dip_to_black.fade_frames).toBe(15);
     expect(planned.document.metadata.vidc.dip_to_black.hold_frames).toBe(12);
   });
@@ -734,7 +735,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(text).toContain('Intensity arc plan');
     expect(text).toContain('high');
     expect(text).toContain('very high');
-    expect(text).toContain('rendered 36.75s');
+    expect(text).toContain('rendered 35.15s');
     expect(text).toContain('dip-to-black');
     expect(text).toContain('"render"');
     expect(text).toContain('promo.otio');

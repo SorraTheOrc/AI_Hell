@@ -12,13 +12,13 @@
  *
  * 1. **Always runs (no `vidc` needed).** The fixture corpus is planned through
  *    the production path (`planPromo`) and the emitted document is checked:
- *    four windows in arc order, every cut at least 8 s of gameplay, 36 s of
+ *    four windows in arc order, every cut at least 8 s of gameplay, 34.4 s of
  *    gameplay plus one 250 ms black hold per junction, a `fade`/black-filler/
  *    `fade` dip-to-black at every junction, bare basenames in every
  *    `media_reference`, and a source range inside the clip. The document's own
  *    laid-out timeline length is then accounted against the plan within one
  *    10 Hz sample step (100 ms), so the plan and the document it hands to
- *    `vidc` provably describe the same ≈36 s arc without a render. The argv
+ *    `vidc` provably describe the same ≈35.15 s arc without a render. The argv
  *    contract is pinned here too — the explicit `--fade-duration` default
  *    present exactly once, no `--hold-duration` forwarded, and no
  *    `--resolution`/`--fps`/`--format` invented.
@@ -74,9 +74,9 @@ import {
 const CLIP_FILE = 'clip1.webm';
 
 /**
- * Series/video length. Every band needs its target of gameplay (10 + 8 + 8 +
- * 10 = 36 s) and the dip-to-black junctions add only black filler clips, so 56 s
- * of real footage with every plateau comfortably longer than its band target
+ * Series/video length. Every band needs its target of gameplay (8.4 + 8 + 8 +
+ * 10 = 34.4 s) and the dip-to-black junctions add only black filler clips, so
+ * 56 s of real footage with every plateau comfortably longer than its band target
  * leaves slack without padding the render with dead frames.
  */
 const FIXTURE_SECONDS = 56;
@@ -102,14 +102,14 @@ const PLATEAUS = [
   { fromT: 42_000, toT: 56_000, intensity: 0.45 },
 ];
 
-/** The arc's gameplay total: the sum of every band target (10 + 8 + 8 + 10). */
-const ARC_GAMEPLAY_SECONDS = 36;
+/** The arc's gameplay total: the sum of every band target (8.4 + 8 + 8 + 10). */
+const ARC_GAMEPLAY_SECONDS = 34.4;
 
 /**
  * The arc's rendered total: the gameplay plus one 250 ms black hold per
- * junction (3 × 0.25 s).
+ * junction (3 × 0.25 s) = 35.15 s.
  */
-const ARC_RENDERED_SECONDS = 36.75;
+const ARC_RENDERED_SECONDS = 35.15;
 
 /** The system ffmpeg/ffprobe used to build the fixture and probe the result. */
 const FIXTURE_FFMPEG = (() => {
@@ -305,11 +305,11 @@ describe('capture:promo — the arc plan and the document it hands to vidc', () 
     expect(Math.abs(timelineSeconds - planned.totals.renderedSeconds)).toBeLessThanOrEqual(
       ONE_SAMPLE_STEP,
     );
-    // Both the plan and the document agree on the retuned ≈36 s rendered arc.
+    // Both the plan and the document agree on the retuned ≈35.15 s rendered arc.
     expect(Math.abs(planned.totals.renderedSeconds - ARC_RENDERED_SECONDS)).toBeLessThan(0.01);
     expect(Math.abs(timelineSeconds - ARC_RENDERED_SECONDS)).toBeLessThanOrEqual(ONE_SAMPLE_STEP);
     // The document does not smuggle gameplay into the gap: its four gameplay
-    // clips still span the whole 36 s of planned footage.
+    // clips still span the whole 34.4 s of planned footage.
     const gameplaySeconds = (planned.document as any).tracks.children[0].children
       .filter((child: any) => child.OTIO_SCHEMA === 'Clip.1' && child.metadata.vidc.pure_black !== true)
       .reduce(
@@ -513,7 +513,7 @@ describe.skipIf(!VIDC || !FIXTURE_FFMPEG || !FFPROBE)(
         expect(ends.video, `no video stream in ${mp4Path}`).not.toBeNull();
         expect(ends.audio, `no audio stream in ${mp4Path}`).not.toBeNull();
 
-        // The plan's own total, not a re-derivation: 36 s of gameplay plus the
+        // The plan's own total, not a re-derivation: 34.4 s of gameplay plus the
         // three 250 ms holds. The document snaps each hold to 8 frames
         // (0.267 s), so allow half a sample step on top of the frame slack.
         const oneSampleStep = 0.1;

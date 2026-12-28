@@ -33,8 +33,8 @@
  *   is skipped with **one** warning; when nothing usable remains the run fails
  *   with an actionable error.
  * - Clip order is arc order, never filename order.
- * - The promo is 36 s of gameplay plus one black hold per junction (an
- *   eight-frame hold snaps to 0.267 s at 30 fps), so ≈36.75 s rendered.
+ * - The promo is 34.4 s of gameplay plus one black hold per junction (an
+ *   eight-frame hold snaps to 0.267 s at 30 fps), so ≈35.15 s rendered.
  * - Consecutive cuts are joined by a **dip-to-black** (333 ms fade out →
  *   250 ms hold → 333 ms fade in), declared in the `.otio` as two `fade`
  *   transitions around a pure-black filler clip (AH-0MX8097QJ005LUUV). The
@@ -275,7 +275,7 @@ export function planFillCaptures(count, scenarioOffset = 0, scenarios = PROMO_FI
 export const USAGE_TEXT = `Usage: node scripts/render-promo.mjs [options]
 
 Cut a promo from the recorded action: plan the intensity arc
-(10 s high -> 8 s medium -> 8 s medium+ -> 10 s very high of gameplay), write
+(8.4 s high -> 8 s medium -> 8 s medium+ -> 10 s very high of gameplay), write
 it as an editable .otio timeline, and compile that with vidc.
 
 Consecutive cuts are joined by a **dip-to-black**: a 333 ms fade out, a 250 ms
@@ -283,7 +283,7 @@ hold on pure black and a 333 ms fade in. vidc has no native fade-to-black, so
 the .otio composes one from a pure-black filler clip (promo-black.webm, copied
 next to the document) joined to its neighbours by a \`fade\` on each side; the
 two fades overlap the filler, leaving the hold visible. The holds extend the
-rendered timeline, so the arc's 36 s of gameplay renders as ~36.75 s.
+rendered timeline, so the arc's 34.4 s of gameplay renders as ~35.15 s.
 
 There is no flag to select or disable the arc — the intensity arc is the only
 behaviour of this command. A plain whole-clip concat is vidc's own escape

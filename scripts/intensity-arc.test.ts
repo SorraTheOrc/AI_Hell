@@ -17,16 +17,16 @@
  * test asserts the committed bytes match. A drifted fixture therefore fails
  * here instead of quietly feeding a wrong-format series to the planner.
  *
- * ## Test-first arc-retune pins (AH-0MY69VTYZ002DK9F)
+ * ## Retuned arc pins (AH-0MY69VTYZ002DK9F, flipped green by AH-0MY69WT6J003XRCY)
  *
  * This slice pins the retuned arc (thresholds 0.40/0.55/0.62/0.75 and targets
  * 8.4/8/8/10 s, rendered total 35.15 s) measured from the clean 12-scenario
  * promo corpus recorded on parent AH-0MY3921WF0058GGX (comment
- * AH-C0MY7KUSI5003KW92). The pins are authored red under Vitest's `it.fails`
- * (the repo's red-before/green-after convention) because they fail against
- * today's `DEFAULT_INTENSITY_ARC_CONFIG`; the retune sibling
- * AH-0MY69WT6J003XRCY edits the config and flips every `it.fails` back to a
- * plain `it`. A leftover `it.fails` fails the suite, so the flip is deliberate.
+ * AH-C0MY7KUSI5003KW92). The pins were authored red under Vitest's `it.fails`
+ * (the repo's red-before/green-after convention) and landed as plain `it` when
+ * the retune sibling AH-0MY69WT6J003XRCY edited
+ * `DEFAULT_INTENSITY_ARC_CONFIG`. A leftover `it.fails` fails the suite, so a
+ * future retune keeps this file's pins in step with the config.
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -406,15 +406,13 @@ describe('intensity arc config defaults (AH-0MWPD4QRO007WMJ1)', () => {
     expect(config.sampleRateHz).toBe(10);
   });
 
-  // TEST-FIRST (AH-0MY69VTYZ002DK9F): red pins for the retuned arc measured
+  // Retuned arc (AH-0MY69WT6J003XRCY): red pins for the retuned arc measured
   // from the clean 12-scenario promo corpus (parent comment
   // AH-C0MY7KUSI5003KW92). `high` moves 0.65 -> 0.62 (medium+ 0.55-0.62) and
   // its target drops 10 -> 8.4 s (the highest measured `high` window above
-  // the 8 s floor). Authored under Vitest's `it.fails` (the repo's
-  // red-before/green-after convention): the pins fail against today's
-  // DEFAULT_INTENSITY_ARC_CONFIG until the retune sibling
-  // (AH-0MY69WT6J003XRCY) edits it and flips these back to plain `it`.
-  it.fails('pins the retuned band thresholds and targetSeconds', () => {
+  // the 8 s floor). Authored under Vitest's `it.fails` by
+  // AH-0MY69VTYZ002DK9F and flipped green when the retune landed.
+  it('pins the retuned band thresholds and targetSeconds', () => {
     const config = DEFAULT_INTENSITY_ARC_CONFIG;
     expect(config.bands.map((band) => band.targetSeconds)).toEqual([8.4, 8, 8, 10]);
     expect(findBand('high')).toMatchObject({ min: 0.62, max: 0.75 });
@@ -828,8 +826,7 @@ function configWith(overrides: Partial<IntensityArcConfig>): IntensityArcConfig 
 
 /**
  * The arc's gameplay total: the sum of every retuned band target
- * (8.4 + 8 + 8 + 10 = 34.4 s). Red-first pin (AH-0MY69VTYZ002DK9F): the
- * dependent rendered-total cases are `it.fails` against today's 36 s config.
+ * (8.4 + 8 + 8 + 10 = 34.4 s), pinned together with the retune.
  */
 const ARC_GAMEPLAY_SECONDS = 34.4;
 
@@ -939,7 +936,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     }
   });
 
-  it.fails('adds one black hold per junction and no gameplay footage (dip-to-black)', () => {
+  it('adds one black hold per junction and no gameplay footage (dip-to-black)', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures);
     const totals = planTotals(plan);
@@ -968,7 +965,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     }
   });
 
-  it.fails('does not grow the windows for a longer fade (the fades overlap the black filler)', () => {
+  it('does not grow the windows for a longer fade (the fades overlap the black filler)', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const defaultTotals = planTotals(planIntensityArc(captures));
     const config = configWith({ fadeSeconds: 0.45 });
@@ -987,7 +984,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     ).toBeCloseTo(totals.renderedSeconds, 6);
   });
 
-  it.fails('recomputes the rendered total for a retuned hold, not the arc target', () => {
+  it('recomputes the rendered total for a retuned hold, not the arc target', () => {
     // 500 ms per junction over 3 junctions = 1.5 s of visible black.
     const config = configWith({ holdSeconds: 0.5 });
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
@@ -1001,7 +998,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     );
   });
 
-  it.fails('keeps the rendered total on the gameplay footage when fades and hold are zero (hard cuts)', () => {
+  it('keeps the rendered total on the gameplay footage when fades and hold are zero (hard cuts)', () => {
     const config = configWith({ fadeSeconds: 0, holdSeconds: 0 });
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const plan = planIntensityArc(captures, config);
@@ -1013,7 +1010,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     expect(totals.renderedSeconds).toBeCloseTo(ARC_GAMEPLAY_SECONDS, 6);
   });
 
-  it.fails('never reuses footage and never lets a cut leave its band', () => {
+  it('never reuses footage and never lets a cut leave its band', () => {
     // Two captures split across complementary bands, so the plan carries
     // several windows from different clips.
     const captures = syntheticCorpus([
@@ -1213,7 +1210,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     expect(first[0].sourceStem).toBe('clip-2');
   });
 
-  it.fails('joins series time to video time through the capture anchor and ignores pre-capture samples', () => {
+  it('joins series time to video time through the capture anchor and ignores pre-capture samples', () => {
     const captures = syntheticCorpus([
       { stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS, offsetMs: 1000 },
     ]);
@@ -1265,7 +1262,7 @@ describe('intensity arc planning (AH-0MWPD4SGJ005LAPR)', () => {
     });
   });
 
-  it.fails('honours a retuned fade length, sample rate and nudge bound from the one config object', () => {
+  it('honours a retuned fade length, sample rate and nudge bound from the one config object', () => {
     const captures = syntheticCorpus([{ stem: 'clip-a', plateaus: FULL_ARC_PLATEAUS }]);
     const config = configWith({ fadeSeconds: 0.5, edgeNudgeSeconds: 0 });
     const plan = planIntensityArc(captures, config);
