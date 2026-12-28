@@ -499,7 +499,7 @@ The planner:
    the series' own cadence is treated as missing footage and breaks a run), so
    the planner's sample-index arithmetic and the fade quantisation below stay in
    real seconds (AH-0MX0Q680V00951NR);
-2. selects the **intensity arc** the promo is cut to — 10 s high → 8 s medium
+2. selects the **intensity arc** the promo is cut to — 8.4 s high → 8 s medium
    → 8 s medium+ → 10 s very high — as the fewest non-overlapping windows that
    reach each band's target, with every edge nudged (≤ 0.25 s) onto a local
    `smoothed` minimum so a cut never lands mid-spike. **Near misses drive the
@@ -519,8 +519,8 @@ The planner:
    native fade-to-black, so the document composes one from a pure-black filler
    clip cross-faded on each side; the two fades overlap the filler, so the
    junction consumes no gameplay footage (no fade compensation is applied) and
-   the holds extend the rendered timeline: 36 s of gameplay renders as ≈36.75 s,
-   within one 10 Hz sample step of the reported total; and
+   the holds extend the rendered timeline: 34.4 s of gameplay renders as
+   ≈35.15 s, within one 10 Hz sample step of the reported total; and
 4. writes the edit as an OpenTimelineIO 0.16.0 document,
    `<dir>/promo.otio`, which `vidc render --timeline` compiles.
 
@@ -591,9 +591,11 @@ to reach* the arc; they do not select, tune or disable it. The bands,
 thresholds and targets live in one config
 object, `DEFAULT_INTENSITY_ARC_CONFIG` in `scripts/intensity-arc.mjs`, and are
 retuned by editing that object (a plain Node script, no rebuild). The retuned
-arc sets `minWindowSeconds` to `8` (no cut shorter than 8 s), the `medium` and
-`medium+` band targets to `8 s`, and the dip-to-black junction to `fadeSeconds`
-`0.333` / `holdSeconds` `0.25`.
+arc sets `minWindowSeconds` to `8` (no cut shorter than 8 s), the `high` band
+threshold to `0.62` (with `medium+`'s upper bound following it) and its target
+to `8.4 s`, the `medium` and `medium+` band targets to `8 s`, and the
+dip-to-black junction to `fadeSeconds` `0.333` / `holdSeconds` `0.25`; the
+totals are 34.4 s of gameplay rendering ≈35.15 s.
 
 The artefacts and the join are unchanged; what matters here is that the series
 and anchor are **live inputs** again, not retained history. Two consequences
@@ -659,8 +661,9 @@ validator.)
 > **Historical (pre-retune).** This section retains the 2026-12-02 measurement
 > of the earlier 10/7/7/10 s arc joined by a 300 ms cross-fade (34.3 s). The
 > current arc raised the cut floor to 8 s and replaced the cross-fade with the
-> dip-to-black (AH-0MX8094H3008GET6 / AH-0MX8097QJ005LUUV), so it is now
-> 10/8/8/10 s of gameplay rendering ≈36.75 s; the numbers below are kept as the
+> dip-to-black (AH-0MX8094H3008GET6 / AH-0MX8097QJ005LUUV), which set the arc at
+> 10/8/8/10 s of gameplay rendering ≈36.75 s (since retuned again to 8.4/8/8/10 s
+> ≈35.15 s, AH-0MY69WT6J003XRCY); the numbers below are kept as the
 > record of that superseded configuration.
 
 Measured on 2026-12-02 against the `capture-output/` corpus (91 raw clips, 35 of

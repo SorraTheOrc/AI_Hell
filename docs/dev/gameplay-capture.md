@@ -241,8 +241,8 @@ node scripts/render-promo.mjs --help
 
 `capture:promo` does **not** concatenate every clip any more. It reads each
 capture's recorded action-intensity series (`<stem>.action.jsonl`) and its join
-anchor (`<stem>.capture.json`), plans an **intensity arc** — 10 s high → 8 s
-medium → 8 s medium+ → 10 s very high of gameplay, ≈36.75 s rendered with the
+anchor (`<stem>.capture.json`), plans an **intensity arc** — 8.4 s high → 8 s
+medium → 8 s medium+ → 10 s very high of gameplay, ≈35.15 s rendered with the
 black holds — and writes that
 edit as an editable OpenTimelineIO document, `<dir>/promo.otio`
 (`scripts/intensity-arc.mjs` plans; `scripts/otio-write.mjs` emits). The
@@ -260,9 +260,9 @@ calibration behind them are documented in
 
 | Band | Threshold | Target |
 |---|---|---|
-| `high` | `0.65 ≤ I < 0.75` | 10 s |
+| `high` | `0.62 ≤ I < 0.75` | 8.4 s |
 | `medium` | `0.40 ≤ I < 0.55` | 8 s |
-| `medium+` | `0.55 ≤ I < 0.65` | 8 s |
+| `medium+` | `0.55 ≤ I < 0.62` | 8 s |
 | `very high` | `I ≥ 0.75` | 10 s |
 
 No cut is shorter than **8 s**: `DEFAULT_INTENSITY_ARC_CONFIG.minWindowSeconds`
@@ -276,7 +276,7 @@ native fade-to-black, so the emitted `.otio` composes one from a pure-black
 filler clip cross-faded on each side; the two fades overlap the filler, leaving
 only the hold visible. The junction therefore consumes **no** gameplay footage —
 the planner applies no fade compensation — and the holds extend the rendered
-timeline, so the arc's 36 s of gameplay renders as ≈36.75 s (the 8-frame hold
+timeline, so the arc's 34.4 s of gameplay renders as ≈35.15 s (the 8-frame hold
 snaps to 0.267 s at 30 fps). Cuts land on local `smoothed` minima within 0.25 s
 of the planned edge, so a cut never falls mid-spike, and no footage is used
 twice.
