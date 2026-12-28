@@ -2218,7 +2218,10 @@ export function summariseCaptureBatch(iterations = []) {
  * The export is **additive and tolerant**: telemetry disabled, an empty
  * sink, or a run interrupted before any sample yields a header-only series
  * (valid — AC3), and the anchor flags itself `approximate` when either
- * epoch input is missing.
+ * epoch input is missing. A buffer whose run header started *after*
+ * `captureStarted.atEpochMs` belongs to a later run and is **rejected** (throws
+ * before any file is written), so a wrong-run series is never exported
+ * silently (AH-0MY73UAV4005U4BB).
  *
  * @param {{
  *   jsonl: string,
@@ -2541,6 +2544,25 @@ async function captureClip({ page, url, baseUrl, outputPath, options, reporter }
     diagnostics.sampleRss();
 
     let runWait = null;
+    // Run-identity snapshot (AH-0MY73UAV4005U4BB): read the recorded run's
+    // telemetry buffer as soon as its end is observed / the fixed window
+    // closes, before the encode/probe/remux can take seconds. The game resets
+    // that buffer when it starts its next run (demo/promo restart), so a read
+    // after the probe can silently pick up a *later* run's opening samples —
+    // the negative-join-offset wrong-run export. The export step below then
+    // validates the buffer's run header against `captureStarted` and rejects
+    // it if it still belongs to a later run.
+    let telemetryJsonl = null;
+    const snapshotTelemetry = async () => {
+      try {
+        telemetryJsonl = await readDevTelemetryBufferInChunks((fn, arg) =>
+          page.evaluate(fn, arg),
+        );
+      } catch {
+        // A failed snapshot read degrades to the export-time read below.
+        telemetryJsonl = null;
+      }
+    };
     if (fullRun) {
       // Wait for the run to end, then keep recording for the tail (bounded by
       // the safety cap). `waitForRunEnd` decodes the signal and owns the
@@ -2558,6 +2580,7 @@ async function captureClip({ page, url, baseUrl, outputPath, options, reporter }
           reportProgress(elapsedMs, maxDurationMs),
       });
       recordingMs = runWait.elapsedMs;
+      await snapshotTelemetry();
       // Always show the final elapsed against the cap.
       diagnostics.sampleRss();
       reporter.progress(
@@ -2605,6 +2628,7 @@ async function captureClip({ page, url, baseUrl, outputPath, options, reporter }
           `${formatProgress(recordingMs, recordingMs)}${diagnosticsSuffix()}`,
         );
       }
+      await snapshotTelemetry();
     }
 
     reporter.step('Encoding and probing the clip…');
@@ -2666,9 +2690,12 @@ async function captureClip({ page, url, baseUrl, outputPath, options, reporter }
     // a missing/partial buffer produces a header-only series (AC3).
     let seriesExport = null;
     try {
-      const jsonl = await readDevTelemetryBufferInChunks((fn, arg) =>
-        page.evaluate(fn, arg),
-      );
+      const jsonl =
+        telemetryJsonl !== null
+          ? telemetryJsonl
+          : await readDevTelemetryBufferInChunks((fn, arg) =>
+              page.evaluate(fn, arg),
+            );
       seriesExport = writeCaptureSeriesArtifacts({
         jsonl,
         outputPath,

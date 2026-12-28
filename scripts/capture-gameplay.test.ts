@@ -3564,6 +3564,25 @@ describe('buildCaptureJoinAnchor (AC2/AC4)', () => {
     expect(buildCaptureJoinAnchor({ runStartedAtEpochMs: 1_700_000_000_000 }).offsetMs).toBeNull();
   });
 
+  it('rejects a negative join offset (telemetry run started after capture_started)', () => {
+    // AH-0MY73UAV4005U4BB: a negative offset means the buffer holds a LATER
+    // run than the clip recorded — structurally impossible for the recorded
+    // run and never exportable silently.
+    expect(() =>
+      buildCaptureJoinAnchor({
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+        runStartedAtEpochMs: 1_700_000_052_436,
+      }),
+    ).toThrow(/later run/i);
+    // Exact boundary (run started at capture_started, offset 0) stays valid.
+    expect(
+      buildCaptureJoinAnchor({
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+        runStartedAtEpochMs: 1_700_000_000_000,
+      }).offsetMs,
+    ).toBe(0);
+  });
+
   it('exposes the whole anchor under the documented sidecar key', () => {
     const anchor = buildCaptureJoinAnchor({
       captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 18 },
@@ -3633,6 +3652,63 @@ describe('writeCaptureSeriesArtifacts (AC1/AC2/AC4)', () => {
     expect(parsed.header).not.toBeNull();
     expect(parsed.samples).toEqual([]);
     expect(JSON.parse(written['capture-output/gameplay-x.capture.json']).approximate).toBe(true);
+  });
+
+  it('rejects a wrong-run buffer (run started after capture_started) before writing anything', () => {
+    written = freshWritten();
+    const jsonl = [
+      JSON.stringify(telemetryRunHeader(222, 1_700_000_052_436)),
+      JSON.stringify(telemetryTick(0, actionSample(8, 0.21, 0.21, 0))),
+    ].join('\n');
+    expect(() =>
+      writeCaptureSeriesArtifacts({
+        jsonl,
+        outputPath: '/out/capture-output/promo-blitz-hook.webm',
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+        mkdir,
+        writeFile,
+      }),
+    ).toThrow(/later run/i);
+    // Nothing was written: no series and no anchor carrying offsetMs < 0.
+    expect(Object.keys(written)).toEqual([]);
+  });
+
+  it('enforces the wrong-run rejection identically for promo and demo outputs (shared path)', () => {
+    const wrongRunJsonl = [
+      JSON.stringify(telemetryRunHeader(333, 1_700_000_039_175)),
+      JSON.stringify(telemetryTick(0, actionSample(2, 0.12, 0.1, 0.02))),
+    ].join('\n');
+    const goodJsonl = [
+      JSON.stringify(telemetryRunHeader(444, 1_699_999_997_461)),
+      JSON.stringify(telemetryTick(0, actionSample(4, 0.18, 0.15, 0.03))),
+    ].join('\n');
+    for (const outputPath of [
+      '/out/capture-output/promo-blitz-hook.webm',
+      '/out/capture-output/gameplay-demo.webm',
+    ]) {
+      written = freshWritten();
+      expect(() =>
+        writeCaptureSeriesArtifacts({
+          jsonl: wrongRunJsonl,
+          outputPath,
+          captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+          mkdir,
+          writeFile,
+        }),
+      ).toThrow(/later run/i);
+      expect(Object.keys(written)).toEqual([]);
+
+      const exported = writeCaptureSeriesArtifacts({
+        jsonl: goodJsonl,
+        outputPath,
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+        mkdir,
+        writeFile,
+      });
+      expect(exported.anchorApproximate).toBe(false);
+      const anchor = JSON.parse(written[exported.anchorOutput!]);
+      expect(anchor.offsetMs).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it('never names a sidecar after the canonical captured-artefact long form', () => {
@@ -5071,6 +5147,25 @@ describe('shared recording pipeline (AH-0MVNT2AFI00639N3)', () => {
     for (const { what, pattern } of DUPLICATION_PATTERNS) {
       expect(removedShape.match(pattern) ?? [], `the guard must still detect ${what}`).not.toHaveLength(0);
     }
+  });
+
+  it('snapshots the telemetry buffer before the clip is stopped and probed (AH-0MY73UAV4005U4BB)', () => {
+    const source = readFileSync(
+      new URL('./capture-gameplay.mjs', import.meta.url),
+      'utf8',
+    );
+    const clipSlice = source.slice(
+      source.indexOf('function captureClip('),
+      source.indexOf('async function captureScenes('),
+    );
+    const stopAt = clipSlice.indexOf('stopRecordingAndProbe(');
+    expect(stopAt).toBeGreaterThan(-1);
+    // Exactly one telemetry-buffer read before the stop/probe can take
+    // seconds: the snapshot taken at run end, so a game restart during the
+    // probe cannot replace the recorded run's buffer.
+    expect(
+      clipSlice.slice(0, stopAt).match(/readDevTelemetryBufferInChunks\(/g) ?? [],
+    ).toHaveLength(1);
   });
 
   it('has exactly one pipeline construction per capture path (AC1/AC2)', () => {

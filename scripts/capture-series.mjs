@@ -400,6 +400,12 @@ export function extractActionIntensitySeriesFromRecords(
  * — the join must then fall back to the documented `--warmup` heuristic and
  * flag the mapping as approximate (§7.5).
  *
+ * A **negative** offset is rejected (throws): it means the telemetry run header
+ * started *after* the capture did, so the buffer belongs to a later run than
+ * the clip recorded (AH-0MY73UAV4005U4BB). Exporting that silently would join
+ * the clip to an unrelated run's series, so no anchor with `offsetMs < 0` can
+ * be built.
+ *
  * @param {{
  *   captureStarted?: { event: string, atEpochMs: number } | null,
  *   runStartedAtEpochMs?: number | null,
@@ -425,6 +431,14 @@ export function buildCaptureJoinAnchor(anchor = {}) {
     captureStartedAtEpochMs !== null && runStartedAtEpochMs !== null
       ? captureStartedAtEpochMs - runStartedAtEpochMs
       : null;
+
+  if (offsetMs !== null && offsetMs < 0) {
+    throw new Error(
+      `capture join anchor rejected: the telemetry run is a later run than the ` +
+        `capture (runStartedAtEpochMs=${runStartedAtEpochMs} is ` +
+        `${Math.abs(offsetMs)}ms after captureStartedAtEpochMs=${captureStartedAtEpochMs})`,
+    );
+  }
 
   return {
     schemaVersion: ACTION_INTENSITY_SERIES_SCHEMA_VERSION,

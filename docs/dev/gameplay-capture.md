@@ -185,7 +185,16 @@ Every clip exports two artefacts alongside the WebM (basename-matched, e.g.
   (`videoTimeMs(t) = t − offsetMs`, clamped at 0). When either epoch is
   missing (an older clip, telemetry off) the anchor flags itself
   `approximate` and the consumer falls back to the documented `--warmup`
-  heuristic (§7.5).
+  heuristic (§7.5). A **negative** `offsetMs` is never exported: it would mean
+  the telemetry run header started *after* `capture_started`, i.e. the buffer
+  holds a later run than the clip recorded, so the export is rejected and the
+  reason recorded in `seriesExportError` (AH-0MY73UAV4005U4BB).
+
+The telemetry buffer is **snapshotted at the end of recording** (promo and demo
+paths alike), before the encode/probe/remux can take seconds, because the game
+resets its per-run buffer when the next run starts; the exported buffer is then
+validated against `captureStarted` and a later-run buffer is rejected rather
+than silently written (AH-0MY73UAV4005U4BB).
 
 The export is **additive and tolerant**: it cannot fail a clip (a failed
 write degrades to `seriesOutput: null`/`anchorOutput: null` on the result),
