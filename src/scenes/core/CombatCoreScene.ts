@@ -611,6 +611,36 @@ export class CombatCoreScene<
   }
 
   /**
+   * Boss-spawn music hook (AH-0MVMH3H0D0083NQT AC1, AC5): `PlayScene.spawnBoss`
+   * and `GymBoss.create` both call this shared core method so the BOSS state
+   * and the immediate `boss-arrival` cut-in stinger are identical in every
+   * scene.
+   */
+  protected notifyBossSpawnForMusic(): void {
+    this.getCombatMusicDriver().onBossStart();
+  }
+
+  /**
+   * Boss phase-change music hook (AC1, AC5): `PlayScene._applyBossHit` and
+   * `GymBoss.damageBoss` call this shared core method on a phase advance so
+   * the `boss-phase-shift` stinger and the phase-extended boss stack match in
+   * the game and the gym.
+   */
+  protected notifyBossPhaseShiftForMusic(phase: number): void {
+    this.getCombatMusicDriver().onBossPhaseShift(phase);
+  }
+
+  /**
+   * Player-health music hook (AC2, AC5): called from the shared lives seams
+   * (the game's lose-life flow, the game's checkpoint restore and the shared
+   * `extra_life` drop collection) so low-health tension and its restoration
+   * are driven by one shared implementation.
+   */
+  protected notifyPlayerLivesForMusic(lives: number): void {
+    this.getCombatMusicDriver().onPlayerLives(lives);
+  }
+
+  /**
    * Per-tick music hook. Called by scene tick/update after the shared beat
    * clock has advanced; advances duck timers and commits any due bar-boundary
    * music transition. Shared by the game and every gym.
@@ -2323,6 +2353,12 @@ export class CombatCoreScene<
       // (AH-0MUVM9RAO004Y3LB).
       registry.applyCollect(drop.dropId as PowerUpId);
       this.onPowerUpCollected(drop);
+      // Extra Life restores a life through the shared drop path; notify the
+      // shared music driver after the scene hook has synced run state
+      // (AH-0MVMH3H0D0083NQT AC2/AC5).
+      if (drop.dropId === 'extra_life') {
+        this.notifyPlayerLivesForMusic(registry.lives());
+      }
     }
     // Collection confirmed — mark the drop so the overlap gate can never
     // re-collect it while the absorb animation plays.

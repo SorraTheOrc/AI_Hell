@@ -65,6 +65,90 @@
       "scale": "phrygian-dominant",
       "motif": "incoming-wave",
       "progression": "combat"
+    },
+    {
+      "id": "music/boss/progression",
+      "recipe": "aihell-boss-progression",
+      "seed": 32314,
+      "loop": true,
+      "bpm": 160,
+      "bars": 10,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "boss"
+    },
+    {
+      "id": "music/boss/extension",
+      "recipe": "aihell-boss-extension",
+      "seed": 32315,
+      "loop": true,
+      "bpm": 160,
+      "bars": 16,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "combat-boss-extension"
+    },
+    {
+      "id": "music/escalation/tension",
+      "recipe": "aihell-escalation-tension",
+      "seed": 32316,
+      "loop": true,
+      "bpm": 160,
+      "bars": 16,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "survival-pulse",
+      "progression": "combat"
+    },
+    {
+      "id": "music/stingers/wave-incoming",
+      "recipe": "aihell-stinger-wave-incoming",
+      "seed": 32317,
+      "loop": false,
+      "bpm": 160,
+      "bars": 1,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "combat"
+    },
+    {
+      "id": "music/stingers/boss-arrival",
+      "recipe": "aihell-stinger-boss-arrival",
+      "seed": 32318,
+      "loop": false,
+      "bpm": 160,
+      "bars": 2,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "boss"
+    },
+    {
+      "id": "music/stingers/boss-phase-shift",
+      "recipe": "aihell-stinger-boss-phase-shift",
+      "seed": 32319,
+      "loop": false,
+      "bpm": 160,
+      "bars": 1,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "survival-pulse",
+      "progression": "boss"
+    },
+    {
+      "id": "music/stingers/last-life",
+      "recipe": "aihell-stinger-last-life",
+      "seed": 32320,
+      "loop": false,
+      "bpm": 160,
+      "bars": 1,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "survival-pulse",
+      "progression": "combat"
     }
   ],
   "cues": [

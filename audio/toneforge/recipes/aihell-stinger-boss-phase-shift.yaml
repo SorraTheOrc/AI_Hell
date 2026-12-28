@@ -1,0 +1,114 @@
+# AI Hell music stinger: aihell-stinger-boss-phase-shift
+# Boss Phase Shift stinger — square brass stab plus a distorted square rise on G#-A-B.
+# One-shot (loop: false); 250 ms of silence is appended to the end.
+version: '0.1'
+meta:
+  name: aihell-stinger-boss-phase-shift
+  description: >-
+    Boss Phase Shift stinger — square brass stab plus a distorted square rise on G#-A-B.
+  category: AIHell
+  tags:
+    - music
+    - stinger
+    - boss-phase-shift
+    - phrygian-dominant
+  duration: 1.5
+nodes:
+  brass_osc:
+    kind: oscillator
+    params:
+      type: square
+      frequency: 164.81
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 164.81
+  brass_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.01
+          value: 0.11
+        - kind: linearRamp
+          time: 0.25
+          value: 0.08
+        - kind: linearRamp
+          time: 0.35
+          value: 0
+  lead_osc:
+    kind: oscillator
+    params:
+      type: square
+      frequency: 415.3
+    automation:
+      frequency:
+        - kind: set
+          time: 0.25
+          value: 415.3
+        - kind: set
+          time: 0.5
+          value: 440.0
+        - kind: set
+          time: 0.75
+          value: 493.88
+  lead_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: set
+          time: 0.25
+          value: 0
+        - kind: linearRamp
+          time: 0.27
+          value: 0.11
+        - kind: linearRamp
+          time: 1.15
+          value: 0.11
+        - kind: linearRamp
+          time: 1.25
+          value: 0
+  mix:
+    kind: gain
+    params:
+      gain: 1
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 1
+        - kind: linearRamp
+          time: 1.48
+          value: 1
+        - kind: linearRamp
+          time: 1.5
+          value: 0
+  out:
+    kind: destination
+routing:
+  - chain:
+      - brass_osc
+      - brass_gain
+  - chain:
+      - lead_osc
+      - lead_gain
+  - from: brass_gain
+    to: mix
+  - from: lead_gain
+    to: mix
+  - from: mix
+    to: out

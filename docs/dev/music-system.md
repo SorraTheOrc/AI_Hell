@@ -184,6 +184,106 @@ seam, Phrygian Dominant pitches, motif and progression content),
 formation gym drive the identical shared state and stem stack, plus the gym
 wave-respawn path).
 
+## Implemented slice — boss and low-health tension
+
+**Work item:** AH-0MVMH3H0D0083NQT (parent AH-0MVKXT7O70061FXU). This slice
+adds the boss encounter and low-health tension states, their baked stems and
+the §5.3 stinger system, all driven through the shared combat core.
+
+- **Baked stems.** Declared in the shared manifest
+  ([`audio/toneforge/manifest.json`](../../audio/toneforge/manifest.json)) and
+  baked deterministically into `public/audio/music/` (44.1 kHz mono 16-bit
+  WAV, E Phrygian Dominant, 160 BPM, silent loop seam):
+
+  | Stem id | Recipe | Seed | Role | Loop |
+  |---------|--------|------|------|------|
+  | `music/boss/progression` | `aihell-boss-progression` | 32314 | Boss progression E–C–D–F–E bed (triangle arp, sine bass, low square brass) | 10 bars = 15 s |
+  | `music/boss/extension` | `aihell-boss-extension` | 32315 | Extended combat progression E–F–G♯–F–E–D–C–D (phase 2+) | 16 bars = 24 s |
+  | `music/escalation/tension` | `aihell-escalation-tension` | 32316 | Low-health tension stem: Survival Pulse fragment (G♯–A–G♯–F–E) sub-lead + brass stabs over an E pedal | 16 bars = 24 s |
+
+  `src/audio/music/stemManifest.ts` exposes `BOSS_PROGRESSION_STEM`,
+  `BOSS_EXTENSION_STEM`, `ESCALATION_TENSION_STEM`, `BOSS_STEMS` and the
+  stinger views (`STINGER_STEMS`, `stingerStemEntry`, `stingerStemUrl`).
+
+- **Boss and low-health state machine.** `src/audio/music/musicStateMachine.ts`
+  extends the playback states with `ESCALATION` (the contract's low-health
+  tension state), `BOSS` and `RESOLVE`. Every stem-level transition still
+  commits only on the next **bar boundary** of the shared beat clock, while
+  `ALLOWED_PLAYBACK_TRANSITIONS` projects the §5.2 matrix onto the playback
+  states: undocumented requests (such as `ESCALATION → MENU_ATTRACT`, forbidden
+  by the §4 `no-direct-escalation-ambient` rule) are **rejected** and leave the
+  machine untouched. The §5.2 `escalation-engaged` **4-bar ENGAGED hold** is
+  enforced by deferring any downward request to the hold end (itself a bar
+  boundary), and `reset()` returns the machine to `SILENT` with no pending
+  transition or hold. `src/audio/music/transitionMatrix.ts` validates the
+  chapter's matrix rows (including the `ANY`/`DUCKED` wildcards) as a pure
+  predicate.
+
+- **Per-state stem stacks and §4 targets.** `MusicPlayer` selects the stack
+  for the committed playback state and reads each voice's gain from the
+  contract's §4 table via `layerTargetDb(contractState, layer)`:
+
+  | Playback state | Contract state | Stems (layer) | Layer targets |
+  |----------------|----------------|---------------|---------------|
+  | `WAVE_COMBAT` | `ENGAGED` | Motif A (lead), Motif B (arp), combat progression (bass) | −6 / −9 / −3 dB |
+  | `ESCALATION` | `ESCALATION` | combat stack + tension stem (subLead) | −4 / −7 / −1 / −10 dB |
+  | `BOSS` (phase 1) | `BOSS` | boss progression (bass), Motif B (arp) | 0 / −6 dB |
+  | `BOSS` (phase 2+) | `BOSS` | boss stacks + boss extension (brass) | 0 / −6 / −4 dB |
+  | `RESOLVE` | `RESOLVE` | ambient bed (run-end slice wires the cue) | §4 RESOLVE |
+
+  `setBossPhase(phase)` re-layers the BOSS stack on the next update so the
+  boss track extends with the documented progression for later phases without
+  leaving the BOSS state.
+
+- **Stinger system (§5.3).** `src/audio/music/stingers.ts` implements the
+  deterministic `StingerScheduler` bound to the shared beat clock, and
+  `MusicPlayer.playStinger(id)` plays the baked one-shot over the score
+  (`loop = false`) **without changing the underlying playback state**:
+
+  | Stinger id | Baked asset | Seed | Duration | Trigger |
+  |------------|-------------|------|----------|---------|
+  | `wave-incoming` | `aihell-stinger-wave-incoming` | 32317 | 1 bar = 1.5 s | Wave spawn, once per wave |
+  | `boss-arrival` | `aihell-stinger-boss-arrival` | 32318 | 2 bars = 3 s | Boss spawn, immediate cut-in |
+  | `boss-phase-shift` | `aihell-stinger-boss-phase-shift` | 32319 | 1 bar = 1.5 s | Boss phase transition |
+  | `last-life` | `aihell-stinger-last-life` | 32320 | 1.5 s | First frame at 1 life |
+
+  Every stinger file carries the §6.4 250 ms silent tail. Scheduling follows
+  the chapter rules: `boss-arrival` is the only immediate cut-in (no bar or
+  beat wait); every other stinger quantises to the next **16th-note tick** of
+  the shared beat clock (187.5 ms at 80 BPM, matching the explosion-accent
+  grid), never bar-boundary-only. A **2000 ms suppression window** follows any
+  fire (no stacking), coincident triggers resolve by the priority order (Boss
+  Arrival > Defeat > Victory > Boss Phase Shift > Last Life > Wave Incoming),
+  and an in-flight ≥ 500 ms advance cue delays a stinger to the next beat.
+  `victory` and `defeat` one-shots and the RESOLVE wiring belong to the
+  run-end coda slice (AH-0MVMH3MP20008CZ8).
+
+- **Shared driver and parity.** `src/scenes/core/combatMusicDriver.ts` adds
+  `onBossStart`, `onBossPhaseShift(phase)` and `onPlayerLives(lives)`;
+  `CombatCoreScene` exposes the shared hooks `notifyBossSpawnForMusic()`,
+  `notifyBossPhaseShiftForMusic(phase)` and `notifyPlayerLivesForMusic(lives)`.
+  `PlayScene.spawnBoss` / `_applyBossHit` and `GymBoss.create` / `damageBoss`
+  call the same boss hooks; the shared `_collectDrop` `extra_life` path and the
+  game's lose-life / checkpoint-restore seams call the same lives hook. Crossing
+  into low health (`Lives ≤ 1`, §4 ESCALATION trigger) requests `ESCALATION`
+  and fires `last-life` once per life loss; restoring a life returns to the
+  underlying combat state (`WAVE_COMBAT` or `BOSS`). On a gym boss spawn the
+  coincident Wave Incoming trigger loses the priority contest to Boss Arrival,
+  so Wave Incoming never plays over the boss intro.
+
+Guard tests: `src/audio/music/musicStateMachine.transitions.test.ts` (every
+§5.2 matrix row, BOSS/ESCALATION/RESOLVE bar-boundary transitions, invalid
+transitions, the 4-bar hold and reset paths),
+`src/audio/music/stingers.test.ts` (cut-in, 16th-tick quantisation, 2 s
+suppression, priority, advance-cue delay, one-shot),
+`src/audio/music/bossStemManifest.test.ts` (manifest, checksums, loop seams,
+Phrygian pitches, boss progression roots, tension motif, stinger silent tail),
+`src/audio/music/musicPlayer.boss.test.ts` (BOSS/ESCALATION stacks and layer
+targets, phase extension, stinger playback over the unchanged state, invalid
+request rejection, reset) and `src/scenes/bossMusic.parity.test.ts` (PlayScene
+and gyms drive identical boss/low-health/stinger behaviour through the shared
+core).
+
 ## Musical identity
 
 ### Scales

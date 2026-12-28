@@ -3719,6 +3719,10 @@ export class PlayScene extends CombatScene<
     });
     this.add.existing(this.boss);
     this.runTelemetry.bossSpawn();
+    // Boss spawn drives the shared BOSS music state and the immediate
+    // boss-arrival cut-in stinger (AH-0MVMH3H0D0083NQT AC1, AC5) through the
+    // same shared core hook as the GymBoss scene.
+    this.notifyBossSpawnForMusic();
     if (options.spawnMinions !== false) this._spawnMinions(1);
     // No per-wave time limit applies to the boss encounter.
     this._hideWaveTimer();
@@ -3993,6 +3997,9 @@ export class PlayScene extends CombatScene<
     if (result.phaseAdvanced) {
       this.gameState.addScore(BOSS_PHASE_SCORES[previousPhase] ?? 0);
       this.runTelemetry.bossPhase(boss.getPhaseNumber());
+      // Boss phase shift fires the shared phase-shift stinger and extends the
+      // boss music stack (AH-0MVMH3H0D0083NQT AC1, AC5).
+      this.notifyBossPhaseShiftForMusic(boss.getPhaseNumber());
       this._spawnMinions(boss.getPhaseNumber());
     }
   }
@@ -5012,6 +5019,7 @@ export class PlayScene extends CombatScene<
     // value is applied last and pushed into the store the HUD reads.
     this.gameState.lives = checkpoint.lives;
     this.effectsRegistry.setLives(checkpoint.lives);
+    this.notifyPlayerLivesForMusic(checkpoint.lives);
     // A resumed run must not re-bank the salvage its checkpoint already
     // extracted before the previous death: align the run's watermark with the
     // restored snapshot so only salvage earned from here on is banked
@@ -5802,6 +5810,9 @@ export class PlayScene extends CombatScene<
     // Push the authoritative run-state lives into the HUD's registry so the
     // lives counter updates immediately (GDD §4.5 display).
     this.effectsRegistry.setLives(this.gameState.lives);
+    // Crossing into low health enters the shared tension state (and restoring
+    // a life later returns to the underlying state) (AH-0MVMH3H0D0083NQT AC2).
+    this.notifyPlayerLivesForMusic(this.gameState.lives);
     this.hud?.refresh();
 
     if (explodeShip) {

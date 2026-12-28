@@ -1,0 +1,150 @@
+# AI Hell music stinger: aihell-stinger-boss-arrival
+# Boss Arrival cut-in stinger — low square brass on the E-C turn with a rising square-lead fragment E-F-G#.
+# One-shot (loop: false); 250 ms of silence is appended to the end.
+version: '0.1'
+meta:
+  name: aihell-stinger-boss-arrival
+  description: >-
+    Boss Arrival cut-in stinger — low square brass on the E-C turn with a rising square-lead fragment E-F-G#.
+  category: AIHell
+  tags:
+    - music
+    - stinger
+    - boss-arrival
+    - phrygian-dominant
+  duration: 3.0
+nodes:
+  brass_osc:
+    kind: oscillator
+    params:
+      type: square
+      frequency: 164.81
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 164.81
+        - kind: set
+          time: 0.75
+          value: 130.81
+  brass_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 0.11
+        - kind: linearRamp
+          time: 1.5
+          value: 0.09
+        - kind: linearRamp
+          time: 1.7
+          value: 0
+  lead_osc:
+    kind: oscillator
+    params:
+      type: square
+      frequency: 329.63
+    automation:
+      frequency:
+        - kind: set
+          time: 1.5
+          value: 329.63
+        - kind: set
+          time: 1.75
+          value: 349.23
+        - kind: set
+          time: 2.0
+          value: 415.3
+  lead_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: set
+          time: 1.5
+          value: 0
+        - kind: linearRamp
+          time: 1.52
+          value: 0.1
+        - kind: linearRamp
+          time: 2.25
+          value: 0.1
+        - kind: linearRamp
+          time: 2.75
+          value: 0
+  bass_osc:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 82.41
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 82.41
+  bass_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.03
+          value: 0.1
+        - kind: linearRamp
+          time: 2.6
+          value: 0.06
+        - kind: linearRamp
+          time: 2.75
+          value: 0
+  mix:
+    kind: gain
+    params:
+      gain: 1
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 1
+        - kind: linearRamp
+          time: 2.98
+          value: 1
+        - kind: linearRamp
+          time: 3.0
+          value: 0
+  out:
+    kind: destination
+routing:
+  - chain:
+      - brass_osc
+      - brass_gain
+  - chain:
+      - lead_osc
+      - lead_gain
+  - chain:
+      - bass_osc
+      - bass_gain
+  - from: brass_gain
+    to: mix
+  - from: lead_gain
+    to: mix
+  - from: bass_gain
+    to: mix
+  - from: mix
+    to: out

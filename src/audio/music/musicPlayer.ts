@@ -1,24 +1,31 @@
 /**
  * Music playback facade (AH-0MVMH34700084SGM menu ambient slice;
- * AH-0MVMH3B84007LT7Q wave-combat slice).
+ * AH-0MVMH3B84007LT7Q wave-combat slice; AH-0MVMH3H0D0083NQT boss and
+ * low-health tension slice).
  *
- * Plays the baked ambient/combat stems as seamless `AudioBufferSourceNode`
- * loops through the **single shared** `AudioContext` owned by the SFX playback
- * provider (`src/audio/sfxPlayback.ts`, reached via
+ * Plays the baked ambient/combat/boss/tension stems as seamless
+ * `AudioBufferSourceNode` loops through the **single shared** `AudioContext`
+ * owned by the SFX playback provider (`src/audio/sfxPlayback.ts`, reached via
  * `effects.getAudioContext()`), mirroring the SFX delivery path:
  *
  * - **Autoplay / gesture guard (GDD §7.3, parent AC5):** nothing is fetched or
  *   played until {@link MusicPlayer.unlock} records a user gesture and resumes
  *   a suspended context. Before that every call degrades to a safe no-op.
- * - **Bar-boundary state changes:** starting, stopping and ambient → combat
- *   transitions are driven through the {@link MusicStateMachine}, so state
- *   changes happen only on a bar boundary of the shared beat clock
- *   (`src/utils/beat.ts`), never mid-bar.
- * - **Combat stem layering + layer targets:** the wave-combat state starts
- *   the baked Combat Motif A ("Incoming Wave"), Combat Motif B ("Survival
- *   Pulse") and combat progression stems, in that order (Motif A introduces
- *   combat). Each stem's gain is its §4 layer target from the contract via
- *   `mixing.ts` (lead −6 dB, arp −9 dB, bass −3 dB in ENGAGED).
+ * - **Bar-boundary state changes:** starting, stopping and state transitions
+ *   are driven through the {@link MusicStateMachine}, so state changes happen
+ *   only on a bar boundary of the shared beat clock (`src/utils/beat.ts`),
+ *   never mid-bar. Undocumented transitions are rejected by the machine.
+ * - **Stem layering + layer targets:** each playback state runs its documented
+ *   stem stack at the contract §4 layer targets via `mixing.ts`: ENGAGED
+ *   (Motif A lead, Motif B arp, combat progression bass), ESCALATION (the
+ *   combat stack plus the low-health tension sub-lead) and BOSS (the
+ *   documented E-C-D-F-E boss progression, extended with the boss extension
+ *   stem from phase 2 onwards).
+ * - **Stinger cut-ins:** one-shot §5.3 stingers fire over the score without
+ *   changing the underlying playback state; `boss-arrival` is the immediate
+ *   cut-in, every other stinger quantises to the next 16th-note tick and is
+ *   subject to the 2-second suppression window and priority order
+ *   (`stingers.ts`).
  * - **Dynamic mixing / ducking:** the music bus gain is
  *   `musicVolume × duckOffset`. Key SFX cues dispatched through the shared SFX
  *   funnel duck the bus (`mixing.ts` priority tiers), restoring automatically
@@ -37,12 +44,17 @@ import {
   setMusicSfxDuckHook,
 } from '../effects';
 import {
+  BOSS_EXTENSION_STEM_URL,
+  BOSS_PROGRESSION_STEM_URL,
   COMBAT_MOTIF_A_STEM_URL,
   COMBAT_MOTIF_B_STEM_URL,
   COMBAT_PROGRESSION_STEM_URL,
+  ESCALATION_TENSION_STEM_URL,
   MENU_AMBIENT_STEM_URL,
+  stingerStemEntry,
+  stingerStemUrl,
 } from './stemManifest';
-import type { MusicStemId } from './contract';
+import type { MusicStemId, StingerId } from './contract';
 import {
   advanceSfxDuck,
   applySfxCueDuck,
@@ -53,9 +65,14 @@ import {
 } from './mixing';
 import {
   MusicStateMachine,
+  PLAYBACK_CONTRACT_STATE,
   type MusicPlaybackState,
   type MusicTransitionEvent,
 } from './musicStateMachine';
+import {
+  StingerScheduler,
+  type ScheduledStinger,
+} from './stingers';
 
 /** Loads and decodes an audio asset for the given context (best-effort). */
 export type MusicBufferLoader = (
@@ -97,6 +114,45 @@ export const DEFAULT_COMBAT_STEMS: readonly CombatStemSpec[] = [
   },
 ];
 
+/**
+ * The extra ESCALATION (low-health tension) stem layered over the combat
+ * stack: the §4 `Distorted Square Sub-Lead` / brass intensity stem.
+ */
+export const DEFAULT_ESCALATION_STEMS: readonly CombatStemSpec[] = [
+  {
+    assetUrl: ESCALATION_TENSION_STEM_URL,
+    layer: 'subLead',
+    label: 'Distorted Square Sub-Lead (low-health tension)',
+  },
+];
+
+/**
+ * The BOSS state stem stack: the documented boss progression (E–C–D–F–E)
+ * as the bass bed, plus Combat Motif B underneath as the arp layer. Phase 2+
+ * adds {@link DEFAULT_BOSS_EXTENSION_STEMS} on top.
+ */
+export const DEFAULT_BOSS_STEMS: readonly CombatStemSpec[] = [
+  {
+    assetUrl: BOSS_PROGRESSION_STEM_URL,
+    layer: 'bass',
+    label: 'FM Bass (E) — boss progression E-C-D-F-E',
+  },
+  {
+    assetUrl: COMBAT_MOTIF_B_STEM_URL,
+    layer: 'arp',
+    label: 'Triangle Arp (16ths)',
+  },
+];
+
+/** The extra boss extension stem layered from boss phase 2 onwards. */
+export const DEFAULT_BOSS_EXTENSION_STEMS: readonly CombatStemSpec[] = [
+  {
+    assetUrl: BOSS_EXTENSION_STEM_URL,
+    layer: 'brass',
+    label: 'FM Brass (stabs) — boss extension E-F-G#-F-E-D-C-D',
+  },
+];
+
 /** Options for {@link MusicPlayer} (all injectable for tests). */
 export interface MusicPlayerOptions {
   /** Shared beat clock driving bar boundaries (default 80 BPM clock). */
@@ -116,6 +172,14 @@ export interface MusicPlayerOptions {
   readonly assetUrl?: string;
   /** Combat stem stack (default: Motif A, Motif B, progression bed). */
   readonly combatStems?: readonly CombatStemSpec[];
+  /** Extra ESCALATION (low-health tension) stems layered over combat. */
+  readonly escalationStems?: readonly CombatStemSpec[];
+  /** BOSS state stem stack (default: boss progression + Motif B). */
+  readonly bossStems?: readonly CombatStemSpec[];
+  /** Extra BOSS stems layered from phase 2 onwards (default: boss extension). */
+  readonly bossExtensionStems?: readonly CombatStemSpec[];
+  /** Initial boss phase (default 1). */
+  readonly initialBossPhase?: number;
   /** Initial music volume 0–1 (default: persisted `musicVolume`). */
   readonly volume?: number;
   /** Initial music mute (default: persisted `musicMuted`). */
@@ -176,6 +240,10 @@ export class MusicPlayer {
   private readonly loadBuffer: MusicBufferLoader;
   private readonly ambientAssetUrl: string;
   private readonly combatStems: readonly CombatStemSpec[];
+  private readonly escalationStems: readonly CombatStemSpec[];
+  private readonly bossStems: readonly CombatStemSpec[];
+  private readonly bossExtensionStems: readonly CombatStemSpec[];
+  private readonly stingerScheduler: StingerScheduler;
 
   private volume: number;
   private muted: boolean;
@@ -189,6 +257,15 @@ export class MusicPlayer {
   private startInFlight = false;
   private playbackGeneration = 0;
   private activeDuck: ActiveSfxDuck | null = null;
+  private bossPhase = 1;
+  private needVoiceRefresh = false;
+  private lastStinger: ScheduledStinger | null = null;
+  private activeStinger: {
+    readonly id: StingerId;
+    readonly startsAtMs: number;
+    readonly endsAtMs: number;
+    source: AudioBufferSourceNode | null;
+  } | null = null;
   private disposed = false;
 
   constructor(options: MusicPlayerOptions = {}) {
@@ -200,6 +277,12 @@ export class MusicPlayer {
     this.loadBuffer = options.loadBuffer ?? defaultMusicBufferLoader;
     this.ambientAssetUrl = options.assetUrl ?? MENU_AMBIENT_STEM_URL;
     this.combatStems = options.combatStems ?? DEFAULT_COMBAT_STEMS;
+    this.escalationStems = options.escalationStems ?? DEFAULT_ESCALATION_STEMS;
+    this.bossStems = options.bossStems ?? DEFAULT_BOSS_STEMS;
+    this.bossExtensionStems =
+      options.bossExtensionStems ?? DEFAULT_BOSS_EXTENSION_STEMS;
+    this.bossPhase = options.initialBossPhase ?? 1;
+    this.stingerScheduler = new StingerScheduler(this.clock);
     this.volume = clamp01(options.volume ?? settings.musicVolume);
     this.muted = options.muted ?? settings.musicMuted;
   }
@@ -249,6 +332,26 @@ export class MusicPlayer {
     return this.combatStems;
   }
 
+  /** The current boss phase used to select the boss stem stack. */
+  getBossPhase(): number {
+    return this.bossPhase;
+  }
+
+  /** The most recently accepted stinger fire, or null. */
+  getLastStinger(): ScheduledStinger | null {
+    return this.lastStinger;
+  }
+
+  /** The currently-playing one-shot stinger, or null when none is active. */
+  getActiveStinger(): StingerId | null {
+    return this.activeStinger?.id ?? null;
+  }
+
+  /** Whether a one-shot stinger is currently playing over the score. */
+  isStingerPlaying(): boolean {
+    return this.activeStinger !== null;
+  }
+
   /** URLs of the currently-playing voices, in start order. */
   getPlayingStemUrls(): string[] {
     const urls: string[] = [];
@@ -282,6 +385,7 @@ export class MusicPlayer {
   adoptClock(clock: BeatClock): void {
     this.clock = clock;
     this.machine.setClock(clock);
+    this.stingerScheduler.setClock(clock);
     // The adopting combat scene advances this shared clock through its own
     // shared beat step; the music facade must never advance it a second time.
     this.advanceClock = false;
@@ -315,8 +419,7 @@ export class MusicPlayer {
     if (
       !this.disposed &&
       !this.isPlaying() &&
-      (this.machine.state === 'MENU_ATTRACT' ||
-        this.machine.state === 'WAVE_COMBAT')
+      this.machine.state !== 'SILENT'
     ) {
       void this.startVoicesForState();
     }
@@ -325,11 +428,55 @@ export class MusicPlayer {
 
   /**
    * Requests a playback state. The state machine queues the change to the next
-   * bar boundary of the shared beat clock.
+   * bar boundary of the shared beat clock. Returns false when the transition
+   * is not documented in the §5.2 matrix (the request is ignored).
    */
-  requestState(state: MusicPlaybackState): void {
+  requestState(state: MusicPlaybackState): boolean {
+    if (this.disposed) return false;
+    return this.machine.request(state);
+  }
+
+  /**
+   * Sets the current boss phase (drives which boss stem stack plays: the
+   * documented E-C-D-F-E progression, extended with the boss extension stem
+   * from phase 2 onwards). Re-layers the BOSS voices on the next update when
+   * the phase changes while BOSS is committed.
+   */
+  setBossPhase(phase: number): void {
     if (this.disposed) return;
-    this.machine.request(state);
+    const next = Number.isFinite(phase) ? Math.max(1, Math.floor(phase)) : 1;
+    if (next === this.bossPhase) return;
+    this.bossPhase = next;
+    if (this.machine.state === 'BOSS') this.needVoiceRefresh = true;
+  }
+
+  /**
+   * Fires a §5.3 stinger one-shot over the score. Returns the scheduled fire,
+   * or null when suppressed (2-second stacking window or a lower-priority
+   * coincident trigger). Never changes the underlying playback state.
+   */
+  playStinger(id: StingerId): ScheduledStinger | null {
+    if (this.disposed) return null;
+    const now = this.clock.now();
+    const scheduled = this.stingerScheduler.request(id, now);
+    if (scheduled === null) return null;
+    this.lastStinger = scheduled;
+    if (scheduled.atMs <= now + 1e-6) {
+      // Immediate cut-in: consume the scheduler's pending fire now so the
+      // next update cannot start it a second time.
+      const due = this.stingerScheduler.update(now);
+      if (due !== null) this.beginStingerVoice(due);
+    }
+    return scheduled;
+  }
+
+  /**
+   * Notes the start of an in-flight ≥ 500 ms advance cue so a stinger that
+   * would mask it is delayed to the next beat (§5.3 advance cues win).
+   */
+  noteAdvanceCue(durationMs: number): void {
+    if (this.disposed) return;
+    this.stingerScheduler.noteAdvanceCue(this.clock.now(), durationMs);
   }
 
   /**
@@ -362,13 +509,39 @@ export class MusicPlayer {
       }
     }
     const transition = this.machine.update();
-    if (transition === null) return null;
-    // A state change swaps the voice stack at the bar boundary.
-    this.stopVoices();
-    if (transition.to === 'MENU_ATTRACT' || transition.to === 'WAVE_COMBAT') {
-      if (this.gestureGranted) await this.startVoicesForState();
+    // Stingers run independently of the state machine: expire the finished
+    // one-shot and start any quantised stinger whose tick has arrived.
+    this.flushStingers();
+    if (transition !== null) {
+      // A state change swaps the voice stack at the bar boundary.
+      this.stopVoices();
+      if (this.machine.state !== 'SILENT' && this.gestureGranted) {
+        await this.startVoicesForState();
+      }
+      return transition;
     }
-    return transition;
+    if (this.needVoiceRefresh) {
+      this.needVoiceRefresh = false;
+      if (this.machine.state !== 'SILENT' && this.gestureGranted) {
+        await this.refreshVoicesForState();
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Resets the player to its initial state: `SILENT`, no pending transition,
+   * no voices, no active stinger and boss phase 1.
+   */
+  reset(): void {
+    this.machine.reset();
+    this.stopVoices();
+    this.stopActiveStingerVoice();
+    this.activeStinger = null;
+    this.lastStinger = null;
+    this.stingerScheduler.reset();
+    this.bossPhase = 1;
+    this.needVoiceRefresh = false;
   }
 
   /** Sets the music volume (clamped to 0–1) on the music bus only. */
@@ -394,6 +567,10 @@ export class MusicPlayer {
   dispose(): void {
     this.disposed = true;
     this.stopVoices();
+    this.stopActiveStingerVoice();
+    this.activeStinger = null;
+    this.lastStinger = null;
+    this.stingerScheduler.reset();
     this.bufferCache.clear();
     this.bufferPromises.clear();
     this.activeDuck = null;
@@ -456,10 +633,39 @@ export class MusicPlayer {
     return promise;
   }
 
+  private stateStemSpecs(
+    state: MusicPlaybackState,
+  ): readonly CombatStemSpec[] | null {
+    if (state === 'WAVE_COMBAT') return this.combatStems;
+    if (state === 'ESCALATION') {
+      return [...this.combatStems, ...this.escalationStems];
+    }
+    if (state === 'BOSS') {
+      return this.bossPhase >= 2
+        ? [...this.bossStems, ...this.bossExtensionStems]
+        : this.bossStems;
+    }
+    return null;
+  }
+
+  private isAmbientState(state: MusicPlaybackState): boolean {
+    return state === 'MENU_ATTRACT' || state === 'RESOLVE';
+  }
+
   private async startVoicesForState(): Promise<void> {
     const state = this.machine.state;
-    if (state === 'MENU_ATTRACT') return this.startAmbientPlayback();
-    if (state === 'WAVE_COMBAT') return this.startCombatPlayback();
+    if (this.isAmbientState(state)) return this.startAmbientPlayback();
+    if (this.stateStemSpecs(state) !== null) {
+      return this.startCombatPlayback(state);
+    }
+  }
+
+  private async refreshVoicesForState(): Promise<void> {
+    if (this.disposed) return;
+    this.stopVoices();
+    if (this.machine.state !== 'SILENT' && this.gestureGranted) {
+      await this.startVoicesForState();
+    }
   }
 
   private async startAmbientPlayback(): Promise<void> {
@@ -469,7 +675,7 @@ export class MusicPlayer {
       this.combatVoices.length > 0 ||
       this.startInFlight ||
       !this.gestureGranted ||
-      this.machine.state !== 'MENU_ATTRACT'
+      !this.isAmbientState(this.machine.state)
     ) {
       return;
     }
@@ -485,7 +691,7 @@ export class MusicPlayer {
         this.disposed ||
         generation !== this.playbackGeneration ||
         this.ambientSource !== null ||
-        this.machine.state !== 'MENU_ATTRACT' ||
+        !this.isAmbientState(this.machine.state) ||
         !this.gestureGranted
       ) {
         return;
@@ -505,14 +711,16 @@ export class MusicPlayer {
     }
   }
 
-  private async startCombatPlayback(): Promise<void> {
+  private async startCombatPlayback(state: MusicPlaybackState): Promise<void> {
+    const specs = this.stateStemSpecs(state);
+    if (specs === null) return;
     if (
       this.disposed ||
       this.combatVoices.length > 0 ||
       this.ambientSource !== null ||
       this.startInFlight ||
       !this.gestureGranted ||
-      this.machine.state !== 'WAVE_COMBAT'
+      this.machine.state !== state
     ) {
       return;
     }
@@ -522,7 +730,6 @@ export class MusicPlayer {
     const generation = ++this.playbackGeneration;
     this.startInFlight = true;
     try {
-      const specs = this.combatStems;
       const buffers = await Promise.all(
         specs.map((spec) => this.ensureBuffer(context, spec.assetUrl)),
       );
@@ -530,19 +737,21 @@ export class MusicPlayer {
         this.disposed ||
         generation !== this.playbackGeneration ||
         this.combatVoices.length > 0 ||
-        this.machine.state !== 'WAVE_COMBAT' ||
+        this.machine.state !== state ||
         !this.gestureGranted
       ) {
         return;
       }
       const bus = this.ensureBusGain(context);
-      // Start order is stem order: Motif A ("Incoming Wave") first, then
-      // Motif B and the progression bed, so Motif A introduces combat.
+      const mixState = PLAYBACK_CONTRACT_STATE[state];
+      // Start order is stem order: for ENGAGED, Motif A ("Incoming Wave")
+      // first, then Motif B and the progression bed, so Motif A introduces
+      // combat; every other state follows its documented stack order.
       for (let i = 0; i < specs.length; i += 1) {
         const spec = specs[i];
         const buffer = buffers[i];
         if (buffer === null || buffer === undefined) continue;
-        const targetDb = layerTargetDb('ENGAGED', spec.layer) ?? 0;
+        const targetDb = layerTargetDb(mixState, spec.layer) ?? 0;
         const gain = context.createGain();
         gain.gain.setValueAtTime(dbToGain(targetDb), context.currentTime);
         gain.connect(bus);
@@ -564,6 +773,78 @@ export class MusicPlayer {
       this.stopCombatVoices();
     } finally {
       this.startInFlight = false;
+    }
+  }
+
+  // ── Stinger one-shots (§5.3) ──────────────────────────────────────
+
+  private flushStingers(): void {
+    const now = this.clock.now();
+    if (
+      this.activeStinger !== null &&
+      now + 1e-6 >= this.activeStinger.endsAtMs
+    ) {
+      this.stopActiveStingerVoice();
+      this.activeStinger = null;
+    }
+    const due = this.stingerScheduler.update(now);
+    if (due !== null) this.beginStingerVoice(due);
+  }
+
+  private beginStingerVoice(scheduled: ScheduledStinger): void {
+    this.stopActiveStingerVoice();
+    const durationMs =
+      (stingerStemEntry(scheduled.id)?.durationSeconds ?? 0) * 1000;
+    this.activeStinger = {
+      id: scheduled.id,
+      startsAtMs: scheduled.atMs,
+      endsAtMs: scheduled.atMs + durationMs,
+      source: null,
+    };
+    if (this.gestureGranted) void this.startStingerVoice(scheduled);
+  }
+
+  private async startStingerVoice(scheduled: ScheduledStinger): Promise<void> {
+    const url = stingerStemUrl(scheduled.id);
+    if (url === null) return;
+    const context = this.ensureContext();
+    if (context === null || !this.gestureGranted) return;
+    try {
+      const buffer = await this.ensureBuffer(context, url);
+      if (buffer === null || this.disposed) return;
+      const active = this.activeStinger;
+      if (
+        active === null ||
+        active.id !== scheduled.id ||
+        active.startsAtMs !== scheduled.atMs
+      ) {
+        return;
+      }
+      const bus = this.ensureBusGain(context);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = false;
+      source.connect(bus);
+      source.start(context.currentTime);
+      active.source = source;
+    } catch {
+      /* Dead context or decode failure — degrade to silence. */
+    }
+  }
+
+  private stopActiveStingerVoice(): void {
+    const source = this.activeStinger?.source ?? null;
+    if (source === null) return;
+    try {
+      source.stop(this.context?.currentTime ?? 0);
+    } catch {
+      /* Already stopped — safe no-op. */
+    }
+    try {
+      const maybeDisconnect = (source as { disconnect?: () => void }).disconnect;
+      if (typeof maybeDisconnect === 'function') maybeDisconnect.call(source);
+    } catch {
+      /* Ignore teardown errors from a dead context. */
     }
   }
 

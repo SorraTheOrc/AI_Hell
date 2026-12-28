@@ -223,6 +223,10 @@ export class GymBoss extends GymFormationScene<
     // minion wave, spawned from the shared `planMinionSpawns`
     // (AH-0MUII3E5E006A93F, AC3).
     this._spawnBossMinions(1);
+    // Boss spawn drives the shared BOSS music state and the immediate
+    // boss-arrival cut-in stinger (AH-0MVMH3H0D0083NQT AC1, AC5), mirroring
+    // PlayScene.spawnBoss through the same shared core hook.
+    this.notifyBossSpawnForMusic();
 
     // Update status line with initial Boss phase.
     const boss = this.formationEntities[0] as Boss;
@@ -408,7 +412,9 @@ export class GymBoss extends GymFormationScene<
     // Update the status line with the new phase.
     if (result.phaseAdvanced) {
       // Phase advanced: summon that phase's minion wave through the shared
-      // planner, mirroring `PlayScene._damageBoss` (AC3).
+      // planner, mirroring `PlayScene._damageBoss` (AC3), and fire the shared
+      // boss-phase-shift music stinger (AH-0MVMH3H0D0083NQT AC1, AC5).
+      this.notifyBossPhaseShiftForMusic(boss.getPhaseNumber());
       this._spawnBossMinions(boss.getPhaseNumber());
     }
     this.statusText.setText(
