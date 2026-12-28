@@ -61,6 +61,21 @@ export const REPO_ROOT = resolve(SCRIPT_DIR, '..');
 /** Path to the canonical build manifest. */
 export const MANIFEST_PATH = join(REPO_ROOT, 'audio', 'toneforge', 'manifest.json');
 
+/** Default output directory for baked music stems (manifest-overridable). */
+export const DEFAULT_STEMS_OUTPUT_DIRECTORY = 'public/audio/music';
+
+/** Repo-relative asset directories that hold rendered WAVs. */
+function outputRoots(manifest) {
+  const roots = [manifest.outputDirectory];
+  if (Array.isArray(manifest.stems) && manifest.stems.length > 0) {
+    roots.push(manifest.stemsOutputDirectory ?? DEFAULT_STEMS_OUTPUT_DIRECTORY);
+  }
+  return [...new Set(roots)].map((dir) => ({
+    dir,
+    assetDir: dir.replace(/^public\//, ''),
+  }));
+}
+
 /** Loads and parses the build manifest. */
 export function loadManifest(path = MANIFEST_PATH) {
   const parsed = JSON.parse(readFileSync(path, 'utf8'));
@@ -179,20 +194,51 @@ export function planRenderJobs(manifest) {
 
   const fallbackSeed = manifest.defaultExistingRecipeSeed ?? 1;
   const jobs = [];
+  const seen = new Set();
   for (const [recipe, seedSet] of seedsByRecipe) {
     const seeds = seedSet.size > 0 ? [...seedSet].sort((a, b) => a - b) : [fallbackSeed];
     for (const seed of seeds) {
       const file = `${recipe}.${seed}.wav`;
+      const assetPath = `audio/sfx/${file}`;
+      if (seen.has(assetPath)) continue;
+      seen.add(assetPath);
       jobs.push({
+        kind: 'cue',
         recipe,
         seed,
         file,
-        assetPath: `audio/sfx/${file}`,
+        assetPath,
         outputPath: `${manifest.outputDirectory}/${file}`,
       });
     }
   }
-  jobs.sort((a, b) => a.assetPath.localeCompare(b.assetPath));
+
+  // Music stems are baked from the same deterministic recipe pipeline into
+  // their own output directory, one asset per declared stem seed.
+  const stemsDir = manifest.stemsOutputDirectory ?? DEFAULT_STEMS_OUTPUT_DIRECTORY;
+  const stemAssetDir = stemsDir.replace(/^public\//, '');
+  for (const stem of Array.isArray(manifest.stems) ? manifest.stems : []) {
+    const file = `${stem.recipe}.${stem.seed}.wav`;
+    const assetPath = `${stemAssetDir}/${file}`;
+    if (seen.has(assetPath)) continue;
+    seen.add(assetPath);
+    jobs.push({
+      kind: 'stem',
+      stem: stem.id,
+      recipe: stem.recipe,
+      seed: stem.seed,
+      file,
+      assetPath,
+      outputPath: `${stemsDir}/${file}`,
+    });
+  }
+
+  // Deterministic order: cue assets first (the long-standing SFX ordering),
+  // then music stems, each group sorted by asset path.
+  jobs.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'cue' ? -1 : 1;
+    return a.assetPath.localeCompare(b.assetPath);
+  });
   return jobs;
 }
 
@@ -396,16 +442,18 @@ export function buildAssets({
   return { assets, jobs, checksums };
 }
 
-/** Deletes WAVs under the output directory that are not in the manifest. */
+/** Deletes WAVs under the output directories that are not in the manifest. */
 function removeStaleAssets({ manifest, repoRoot, expected, logger }) {
-  const outputDir = join(repoRoot, manifest.outputDirectory);
-  if (!existsSync(outputDir)) return;
-  for (const name of readdirSync(outputDir)) {
-    if (!name.endsWith('.wav')) continue;
-    const assetPath = `audio/sfx/${name}`;
-    if (!expected.has(assetPath)) {
-      logger.log(`removing stale asset ${assetPath}`);
-      rmSync(join(outputDir, name), { force: true });
+  for (const { dir, assetDir } of outputRoots(manifest)) {
+    const outputDir = join(repoRoot, dir);
+    if (!existsSync(outputDir)) continue;
+    for (const name of readdirSync(outputDir)) {
+      if (!name.endsWith('.wav')) continue;
+      const assetPath = `${assetDir}/${name}`;
+      if (!expected.has(assetPath)) {
+        logger.log(`removing stale asset ${assetPath}`);
+        rmSync(join(outputDir, name), { force: true });
+      }
     }
   }
 }
@@ -486,12 +534,14 @@ export function verifyAssets({ manifest, repoRoot = REPO_ROOT }) {
     }
   }
 
-  const outputDir = join(repoRoot, manifest.outputDirectory);
-  if (existsSync(outputDir)) {
+  for (const { dir, assetDir } of outputRoots(manifest)) {
+    const outputDir = join(repoRoot, dir);
+    if (!existsSync(outputDir)) continue;
     for (const name of readdirSync(outputDir)) {
       if (!name.endsWith('.wav')) continue;
-      if (!expected.has(`audio/sfx/${name}`)) {
-        errors.push(`unexpected rendered asset on disk: audio/sfx/${name}`);
+      const assetPath = `${assetDir}/${name}`;
+      if (!expected.has(assetPath)) {
+        errors.push(`unexpected rendered asset on disk: ${assetPath}`);
       }
     }
   }

@@ -88,7 +88,11 @@ export class RecordingAudioContext {
    * so tests can read `playbackRate.value`). Used to assert per-play rate
    * application (the rising countdown tick, AH-0MV722WJS0075UTZ).
    */
-  bufferSources: Array<{ playbackRate: { value: number } }> = [];
+  bufferSources: Array<{
+    playbackRate: { value: number };
+    loop: boolean;
+    buffer: unknown;
+  }> = [];
   /** Every target passed to `connect()` on this context's nodes. */
   connections: unknown[] = [];
 

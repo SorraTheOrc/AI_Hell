@@ -47,6 +47,12 @@ import { GAME_HEIGHT, GAME_WIDTH, GITHUB_REPO_URL } from '../core/constants';
 import { GAME_VERSION } from '../core/version';
 import { FocusManager } from '../utils/focusManager';
 import { installGameAudio } from '../audio/effects';
+import {
+  MusicPlayer,
+  setActiveMusicPlayer,
+} from '../audio/music/musicPlayer';
+import { createBeatClock } from '../utils/beat';
+import { loadRules } from '../core/rules';
 import { loadTelemetryConsent } from '../core/telemetryConsentStore';
 import {
   clearCheckpoint,
@@ -191,6 +197,13 @@ export class MenuScene extends Phaser.Scene {
   /** The focusable controls in focus order (label + text object). */
   private controls: { label: string; text: Phaser.GameObjects.Text }[] = [];
 
+  /**
+   * Menu/attract ambient music player (AH-0MVMH34700084SGM). Created in
+   * `create()` but kept silent until a user gesture unlocks it; playback state
+   * changes commit only on bar boundaries of the shared beat clock.
+   */
+  private musicPlayer: MusicPlayer | null = null;
+
   /** Idle-attract timer; rescheduled on any input and cleared on shutdown. */
   private attractTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -254,6 +267,15 @@ export class MenuScene extends Phaser.Scene {
     // the baked ToneForge asset cache (AH-0MUTYV92Y000WJ8Z) so exactly one
     // AudioContext exists and gameplay cues are audible from the first shot.
     installGameAudio(this.sound);
+
+    // Menu/attract ambient music (AH-0MVMH34700084SGM): shares the single
+    // AudioContext owned by the playback provider and the run's shared beat
+    // clock (bar-aligned transitions). Silent until a user gesture.
+    this.musicPlayer?.dispose();
+    this.musicPlayer = new MusicPlayer({
+      clock: createBeatClock({ bpm: loadRules().beatBpm }),
+    });
+    setActiveMusicPlayer(this.musicPlayer);
 
     // ── Background ───────────────────────────────────────────────
     this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x000000).setOrigin(0);
@@ -686,8 +708,14 @@ export class MenuScene extends Phaser.Scene {
     // input resets the countdown. `scheduleAttractTimer` is the single entry
     // point, so the timeout lives in one place.
     this.scheduleAttractTimer();
-    this.input.keyboard?.on('keydown', () => this.scheduleAttractTimer());
-    this.input.on('pointerdown', () => this.scheduleAttractTimer());
+    this.input.keyboard?.on('keydown', () => {
+      this.scheduleAttractTimer();
+      this.handleMusicGesture();
+    });
+    this.input.on('pointerdown', () => {
+      this.scheduleAttractTimer();
+      this.handleMusicGesture();
+    });
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.focusManager.shutdown();
@@ -695,7 +723,35 @@ export class MenuScene extends Phaser.Scene {
       // clearing it keeps the intent explicit (never fires off-menu, AC4).
       this.attractTimer?.remove(false);
       this.attractTimer = null;
+      // Release the music voice and unregister the live-settings target.
+      this.musicPlayer?.dispose();
+      setActiveMusicPlayer(null);
+      this.musicPlayer = null;
     });
+  }
+
+  /**
+   * Records a user gesture for menu/attract music (GDD §7.3 autoplay
+   * discipline) and requests the menu/attract state. Called from the scene's
+   * pointer/keyboard gesture handlers; the state machine commits the entry on
+   * the next bar boundary of the shared beat clock.
+   */
+  handleMusicGesture(): void {
+    const player = this.musicPlayer;
+    if (player === null) return;
+    player.unlock();
+    player.requestState('MENU_ATTRACT');
+  }
+
+  /** The menu's music player (exposed for tests; null when torn down). */
+  getMusicPlayer(): MusicPlayer | null {
+    return this.musicPlayer;
+  }
+
+  /** Advances the shared menu beat clock and applies due bar-boundary music changes. */
+  update(_time: number, delta: number): void {
+    if (this.musicPlayer === null) return;
+    void this.musicPlayer.update(delta);
   }
 
   /**

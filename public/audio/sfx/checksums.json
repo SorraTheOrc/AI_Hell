@@ -2,8 +2,9 @@
   "version": 1,
   "manifest": "audio/toneforge/manifest.json",
   "seedBlock": "32100-32399",
-  "inputs": "783100bad0c4acfb663da9ab6a29a5690d7e668e12deaed1f72d01ac4c29bd40",
+  "inputs": "5ef88c62e1bbad68641da941e5a3a7a787e7ea402c3211c175ae3af948870cd8",
   "assets": {
+    "audio/music/aihell-star-drift-ambient.32310.wav": "6eb93ea0de25b96f32f921773e59ecd61444cef07075305341ab1adc6071f94c",
     "audio/sfx/aihell-arc-fire.32217.wav": "05b7b3d054638bcf7772db4863e0428e1ab79fdc273b1f383bd0dea7a5e4b283",
     "audio/sfx/aihell-arc-impact.32275.wav": "c3cb05da9d095dc7c6528f2f682f6ad4610c1ab5931f8babad4955c762d57160",
     "audio/sfx/aihell-boss-destruction.32203.wav": "332b1661aa7ce916e3038191e85d2f4f3c26263677c9b4149ebf1ebc8cc5c77b",

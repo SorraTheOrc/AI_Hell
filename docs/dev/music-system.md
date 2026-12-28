@@ -41,6 +41,66 @@ State → parameter → stem set → transition → chapter section.
 | `BOSS` | 3 | GameState, BossPhase, BeatPhase, MusicDuck | FM Bass (E); Square Lead; Triangle Arp (16ths); Noise Percussion; Distorted Square Sub-Lead; FM Brass (stabs); Menu Drone | BOSS → ESCALATION; BOSS → RESOLVE | §4 Dynamic Mixing Rules; §5.2 Transition Matrix; §6.3 Parameter Mapping Table |
 | `RESOLVE` | 4 | GameState, BeatPhase, MusicDuck | Lydian Pad; Bass; Menu Drone | RESOLVE → AMBIENT | §4 Dynamic Mixing Rules; §5.2 Transition Matrix; §6.3 Parameter Mapping Table |
 
+## Implemented slice — menu/attract ambient music
+
+**Work item:** AH-0MVMH34700084SGM (vertical tracer bullet of parent
+AH-0MVKXT7O70061FXU). The first end-to-end music slice is implemented:
+
+- **Baked stem.** `music/menu/star-drift` (`aihell-star-drift-ambient`, seed
+  32310) is declared in the shared cue/stem manifest
+  ([`audio/toneforge/manifest.json`](../../audio/toneforge/manifest.json)) and
+  rendered by the deterministic ToneForge pipeline into
+  `public/audio/music/aihell-star-drift-ambient.32310.wav` (44.1 kHz mono
+  16-bit WAV, 16 bars at 80 BPM = 48 s). Its recipe
+  ([`audio/toneforge/recipes/aihell-star-drift-ambient.yaml`](../../audio/toneforge/recipes/aihell-star-drift-ambient.yaml))
+  is entirely C Lydian: the menu-expanded ambient progression C–G–D–F#, the
+  Star Drift shimmer motif (C–E–F♯–E–D–C), an open-fifth pad, sine bass and a
+  quiet C2 menu drone. The loop's composed gain gates close to silence at both
+  ends, so looping the buffer is seamless. `scripts/build-audio.mjs` plans,
+  renders, verifies and checksums stems through the same deterministic
+  seed-based pipeline as SFX; `src/audio/music/stemManifest.ts` is the typed
+  runtime view.
+- **Bar-boundary state machine.** `src/audio/music/musicStateMachine.ts`
+  queues `SILENT` ↔ `MENU_ATTRACT` (the contract's `AMBIENT` menu/attract
+  state) to the next bar boundary of the shared beat clock
+  (`src/utils/beat.ts`, 4 beats at the configured `beatBpm`), so the menu
+  state never enters or leaves mid-bar.
+- **Playback facade.** `src/audio/music/musicPlayer.ts` loops the baked stem
+  with an `AudioBufferSourceNode` (`loop = true`) through the **single shared
+  `AudioContext`** owned by `src/audio/sfxPlayback.ts` (reached via
+  `effects.getAudioContext()`). It owns a separate music gain node connected
+  to the context destination, so music volume/mute never touches the SFX
+  master gain. `MenuScene` constructs the player, keeps it silent until a
+  user gesture, then unlocks it and requests `MENU_ATTRACT`; the gesture also
+  resumes a suspended context per the GDD §7.3 / §6.7 autoplay discipline.
+- **Independent settings.** `SettingsRecord` now carries `musicVolume`
+  (default 0.7, the chapter §8 Music default) and `musicMuted` (default
+  `false`), persisted under `ai_hell_settings` and applied live through the
+  Settings screen's Music Volume slider and Music mute row. Music settings
+  are stored, read and applied completely independently of `sfxVolume` /
+  `sfxMuted`; `Music: MUTED` is equivalent to music volume 0 and leaves SFX,
+  countdown ticks and telegraph cues untouched.
+- **Safe degradation.** Without an `AudioContext` (headless tests, autoplay-
+  blocked browsers, dead context) the facade never throws and every operation
+  is a silent no-op; a missing or undecodable stem leaves music silent rather
+  than stalling (chapter §6.5 delivery note).
+
+**Accessibility and autoplay compliance (parent AC5, chapter §8, GDD §7.3):**
+no music is fetched or played before a user gesture; the first pointer or
+keyboard interaction on the menu resumes the shared context and unlocks the
+ambient loop. Music and SFX expose independent volume and mute controls, both
+persisted across sessions, and muting music is equivalent to zero music volume
+without affecting SFX. Gameplay-critical information remains carried by visual
+telegraphs and SFX only — the music adds no audio-only information.
+
+Guard tests: `src/audio/music/musicStateMachine.test.ts` (bar-boundary
+entry/exit), `src/audio/music/musicPlayer.test.ts` (gesture guard, looping,
+shared context, independent routing, no-context no-op),
+`src/audio/music/stemManifest.test.ts` (manifest, checksum, 48 s loop seam,
+C Lydian pitches, Star Drift motif), `src/scenes/MenuScene.music.test.ts`
+(gesture-driven menu wiring), `src/scenes/SettingsScene.music.test.ts` and
+`src/core/settingsStore.music.test.ts` (independent persisted music controls).
+
 ## Musical identity
 
 ### Scales

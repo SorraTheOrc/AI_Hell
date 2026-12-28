@@ -1,0 +1,1206 @@
+# AI Hell music stem: aihell-star-drift-ambient
+# Star Drift menu/attract ambient stem (AH-0MVMH34700084SGM).
+#
+# 16-bar loop at 80 BPM (48 s, 4 bars per chord) in C Lydian:
+#   - ambient progression expanded for the menu: C - G - D - F#
+#   - Star Drift motif (C - E - F# - E - D - C) as the shimmer arpeggio bed
+#   - open-fifth pad, sine bass and a quiet C2 menu drone
+#
+# Seamless loop: every voice is gain-gated from/to silence at the loop point,
+# so the first and last samples are silent and an AudioBufferSourceNode
+# loop=true repeats without a click. All pitches are Lydian scale degrees
+# (C D E F# G A B). Reserved seed 32310 (seed block 32100-32399).
+version: '0.1'
+meta:
+  name: aihell-star-drift-ambient
+  description: >-
+    Star Drift menu/attract ambient stem — 16-bar 80 BPM Lydian loop (C-G-D-F# progression, Star Drift shimmer motif,
+    open-fifth pad, bass and menu drone) with a silent loop seam.
+  category: AIHell
+  tags:
+    - music
+    - ambient
+    - menu
+    - attract
+    - lydian
+    - star-drift
+  duration: 48
+nodes:
+  pad_c_root:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 261.63
+  pad_c_fifth:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 392
+  pad_c_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 1.5
+          value: 0.05
+        - kind: linearRamp
+          time: 10.5
+          value: 0.05
+        - kind: linearRamp
+          time: 12
+          value: 0
+  bass_c:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 65.41
+  bass_c_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 1.5
+          value: 0.05
+        - kind: linearRamp
+          time: 10.5
+          value: 0.05
+        - kind: linearRamp
+          time: 12
+          value: 0
+  pad_g_root:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 196
+  pad_g_fifth:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 293.66
+  pad_g_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 12
+          value: 0
+        - kind: linearRamp
+          time: 13.5
+          value: 0.05
+        - kind: linearRamp
+          time: 22.5
+          value: 0.05
+        - kind: linearRamp
+          time: 24
+          value: 0
+  bass_g:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 98
+  bass_g_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 12
+          value: 0
+        - kind: linearRamp
+          time: 13.5
+          value: 0.05
+        - kind: linearRamp
+          time: 22.5
+          value: 0.05
+        - kind: linearRamp
+          time: 24
+          value: 0
+  pad_d_root:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 293.66
+  pad_d_fifth:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 440
+  pad_d_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 24
+          value: 0
+        - kind: linearRamp
+          time: 25.5
+          value: 0.05
+        - kind: linearRamp
+          time: 34.5
+          value: 0.05
+        - kind: linearRamp
+          time: 36
+          value: 0
+  bass_d:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 73.42
+  bass_d_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 24
+          value: 0
+        - kind: linearRamp
+          time: 25.5
+          value: 0.05
+        - kind: linearRamp
+          time: 34.5
+          value: 0.05
+        - kind: linearRamp
+          time: 36
+          value: 0
+  pad_fs_root:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 185
+  pad_fs_fifth:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 261.63
+  pad_fs_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 36
+          value: 0
+        - kind: linearRamp
+          time: 37.5
+          value: 0.05
+        - kind: linearRamp
+          time: 46.5
+          value: 0.05
+        - kind: linearRamp
+          time: 48
+          value: 0
+  bass_fs:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 92.5
+  bass_fs_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 36
+          value: 0
+        - kind: linearRamp
+          time: 37.5
+          value: 0.05
+        - kind: linearRamp
+          time: 46.5
+          value: 0.05
+        - kind: linearRamp
+          time: 48
+          value: 0
+  shimmer_osc:
+    kind: oscillator
+    params:
+      type: triangle
+      frequency: 523.25
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 523.25
+        - kind: set
+          time: 0.375
+          value: 659.26
+        - kind: set
+          time: 0.75
+          value: 739.99
+        - kind: set
+          time: 1.125
+          value: 659.26
+        - kind: set
+          time: 1.5
+          value: 587.33
+        - kind: set
+          time: 1.875
+          value: 523.25
+        - kind: set
+          time: 3
+          value: 523.25
+        - kind: set
+          time: 3.375
+          value: 659.26
+        - kind: set
+          time: 3.75
+          value: 739.99
+        - kind: set
+          time: 4.125
+          value: 659.26
+        - kind: set
+          time: 4.5
+          value: 587.33
+        - kind: set
+          time: 4.875
+          value: 523.25
+        - kind: set
+          time: 6
+          value: 523.25
+        - kind: set
+          time: 6.375
+          value: 659.26
+        - kind: set
+          time: 6.75
+          value: 739.99
+        - kind: set
+          time: 7.125
+          value: 659.26
+        - kind: set
+          time: 7.5
+          value: 587.33
+        - kind: set
+          time: 7.875
+          value: 523.25
+        - kind: set
+          time: 9
+          value: 523.25
+        - kind: set
+          time: 9.375
+          value: 659.26
+        - kind: set
+          time: 9.75
+          value: 739.99
+        - kind: set
+          time: 10.125
+          value: 659.26
+        - kind: set
+          time: 10.5
+          value: 587.33
+        - kind: set
+          time: 10.875
+          value: 523.25
+        - kind: set
+          time: 12
+          value: 523.25
+        - kind: set
+          time: 12.375
+          value: 659.26
+        - kind: set
+          time: 12.75
+          value: 739.99
+        - kind: set
+          time: 13.125
+          value: 659.26
+        - kind: set
+          time: 13.5
+          value: 587.33
+        - kind: set
+          time: 13.875
+          value: 523.25
+        - kind: set
+          time: 15
+          value: 523.25
+        - kind: set
+          time: 15.375
+          value: 659.26
+        - kind: set
+          time: 15.75
+          value: 739.99
+        - kind: set
+          time: 16.125
+          value: 659.26
+        - kind: set
+          time: 16.5
+          value: 587.33
+        - kind: set
+          time: 16.875
+          value: 523.25
+        - kind: set
+          time: 18
+          value: 523.25
+        - kind: set
+          time: 18.375
+          value: 659.26
+        - kind: set
+          time: 18.75
+          value: 739.99
+        - kind: set
+          time: 19.125
+          value: 659.26
+        - kind: set
+          time: 19.5
+          value: 587.33
+        - kind: set
+          time: 19.875
+          value: 523.25
+        - kind: set
+          time: 21
+          value: 523.25
+        - kind: set
+          time: 21.375
+          value: 659.26
+        - kind: set
+          time: 21.75
+          value: 739.99
+        - kind: set
+          time: 22.125
+          value: 659.26
+        - kind: set
+          time: 22.5
+          value: 587.33
+        - kind: set
+          time: 22.875
+          value: 523.25
+        - kind: set
+          time: 24
+          value: 523.25
+        - kind: set
+          time: 24.375
+          value: 659.26
+        - kind: set
+          time: 24.75
+          value: 739.99
+        - kind: set
+          time: 25.125
+          value: 659.26
+        - kind: set
+          time: 25.5
+          value: 587.33
+        - kind: set
+          time: 25.875
+          value: 523.25
+        - kind: set
+          time: 27
+          value: 523.25
+        - kind: set
+          time: 27.375
+          value: 659.26
+        - kind: set
+          time: 27.75
+          value: 739.99
+        - kind: set
+          time: 28.125
+          value: 659.26
+        - kind: set
+          time: 28.5
+          value: 587.33
+        - kind: set
+          time: 28.875
+          value: 523.25
+        - kind: set
+          time: 30
+          value: 523.25
+        - kind: set
+          time: 30.375
+          value: 659.26
+        - kind: set
+          time: 30.75
+          value: 739.99
+        - kind: set
+          time: 31.125
+          value: 659.26
+        - kind: set
+          time: 31.5
+          value: 587.33
+        - kind: set
+          time: 31.875
+          value: 523.25
+        - kind: set
+          time: 33
+          value: 523.25
+        - kind: set
+          time: 33.375
+          value: 659.26
+        - kind: set
+          time: 33.75
+          value: 739.99
+        - kind: set
+          time: 34.125
+          value: 659.26
+        - kind: set
+          time: 34.5
+          value: 587.33
+        - kind: set
+          time: 34.875
+          value: 523.25
+        - kind: set
+          time: 36
+          value: 523.25
+        - kind: set
+          time: 36.375
+          value: 659.26
+        - kind: set
+          time: 36.75
+          value: 739.99
+        - kind: set
+          time: 37.125
+          value: 659.26
+        - kind: set
+          time: 37.5
+          value: 587.33
+        - kind: set
+          time: 37.875
+          value: 523.25
+        - kind: set
+          time: 39
+          value: 523.25
+        - kind: set
+          time: 39.375
+          value: 659.26
+        - kind: set
+          time: 39.75
+          value: 739.99
+        - kind: set
+          time: 40.125
+          value: 659.26
+        - kind: set
+          time: 40.5
+          value: 587.33
+        - kind: set
+          time: 40.875
+          value: 523.25
+        - kind: set
+          time: 42
+          value: 523.25
+        - kind: set
+          time: 42.375
+          value: 659.26
+        - kind: set
+          time: 42.75
+          value: 739.99
+        - kind: set
+          time: 43.125
+          value: 659.26
+        - kind: set
+          time: 43.5
+          value: 587.33
+        - kind: set
+          time: 43.875
+          value: 523.25
+        - kind: set
+          time: 45
+          value: 523.25
+        - kind: set
+          time: 45.375
+          value: 659.26
+        - kind: set
+          time: 45.75
+          value: 739.99
+        - kind: set
+          time: 46.125
+          value: 659.26
+        - kind: set
+          time: 46.5
+          value: 587.33
+        - kind: set
+          time: 46.875
+          value: 523.25
+  shimmer_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 0.05
+        - kind: linearRamp
+          time: 0.35
+          value: 0
+        - kind: linearRamp
+          time: 0.395
+          value: 0.05
+        - kind: linearRamp
+          time: 0.725
+          value: 0
+        - kind: linearRamp
+          time: 0.77
+          value: 0.05
+        - kind: linearRamp
+          time: 1.1
+          value: 0
+        - kind: linearRamp
+          time: 1.145
+          value: 0.05
+        - kind: linearRamp
+          time: 1.475
+          value: 0
+        - kind: linearRamp
+          time: 1.52
+          value: 0.05
+        - kind: linearRamp
+          time: 1.85
+          value: 0
+        - kind: linearRamp
+          time: 1.895
+          value: 0.05
+        - kind: linearRamp
+          time: 2.225
+          value: 0
+        - kind: linearRamp
+          time: 3.02
+          value: 0.05
+        - kind: linearRamp
+          time: 3.35
+          value: 0
+        - kind: linearRamp
+          time: 3.395
+          value: 0.05
+        - kind: linearRamp
+          time: 3.725
+          value: 0
+        - kind: linearRamp
+          time: 3.77
+          value: 0.05
+        - kind: linearRamp
+          time: 4.1
+          value: 0
+        - kind: linearRamp
+          time: 4.145
+          value: 0.05
+        - kind: linearRamp
+          time: 4.475
+          value: 0
+        - kind: linearRamp
+          time: 4.52
+          value: 0.05
+        - kind: linearRamp
+          time: 4.85
+          value: 0
+        - kind: linearRamp
+          time: 4.895
+          value: 0.05
+        - kind: linearRamp
+          time: 5.225
+          value: 0
+        - kind: linearRamp
+          time: 6.02
+          value: 0.05
+        - kind: linearRamp
+          time: 6.35
+          value: 0
+        - kind: linearRamp
+          time: 6.395
+          value: 0.05
+        - kind: linearRamp
+          time: 6.725
+          value: 0
+        - kind: linearRamp
+          time: 6.77
+          value: 0.05
+        - kind: linearRamp
+          time: 7.1
+          value: 0
+        - kind: linearRamp
+          time: 7.145
+          value: 0.05
+        - kind: linearRamp
+          time: 7.475
+          value: 0
+        - kind: linearRamp
+          time: 7.52
+          value: 0.05
+        - kind: linearRamp
+          time: 7.85
+          value: 0
+        - kind: linearRamp
+          time: 7.895
+          value: 0.05
+        - kind: linearRamp
+          time: 8.225
+          value: 0
+        - kind: linearRamp
+          time: 9.02
+          value: 0.05
+        - kind: linearRamp
+          time: 9.35
+          value: 0
+        - kind: linearRamp
+          time: 9.395
+          value: 0.05
+        - kind: linearRamp
+          time: 9.725
+          value: 0
+        - kind: linearRamp
+          time: 9.77
+          value: 0.05
+        - kind: linearRamp
+          time: 10.1
+          value: 0
+        - kind: linearRamp
+          time: 10.145
+          value: 0.05
+        - kind: linearRamp
+          time: 10.475
+          value: 0
+        - kind: linearRamp
+          time: 10.52
+          value: 0.05
+        - kind: linearRamp
+          time: 10.85
+          value: 0
+        - kind: linearRamp
+          time: 10.895
+          value: 0.05
+        - kind: linearRamp
+          time: 11.225
+          value: 0
+        - kind: linearRamp
+          time: 12.02
+          value: 0.05
+        - kind: linearRamp
+          time: 12.35
+          value: 0
+        - kind: linearRamp
+          time: 12.395
+          value: 0.05
+        - kind: linearRamp
+          time: 12.725
+          value: 0
+        - kind: linearRamp
+          time: 12.77
+          value: 0.05
+        - kind: linearRamp
+          time: 13.1
+          value: 0
+        - kind: linearRamp
+          time: 13.145
+          value: 0.05
+        - kind: linearRamp
+          time: 13.475
+          value: 0
+        - kind: linearRamp
+          time: 13.52
+          value: 0.05
+        - kind: linearRamp
+          time: 13.85
+          value: 0
+        - kind: linearRamp
+          time: 13.895
+          value: 0.05
+        - kind: linearRamp
+          time: 14.225
+          value: 0
+        - kind: linearRamp
+          time: 15.02
+          value: 0.05
+        - kind: linearRamp
+          time: 15.35
+          value: 0
+        - kind: linearRamp
+          time: 15.395
+          value: 0.05
+        - kind: linearRamp
+          time: 15.725
+          value: 0
+        - kind: linearRamp
+          time: 15.77
+          value: 0.05
+        - kind: linearRamp
+          time: 16.1
+          value: 0
+        - kind: linearRamp
+          time: 16.145
+          value: 0.05
+        - kind: linearRamp
+          time: 16.475
+          value: 0
+        - kind: linearRamp
+          time: 16.52
+          value: 0.05
+        - kind: linearRamp
+          time: 16.85
+          value: 0
+        - kind: linearRamp
+          time: 16.895
+          value: 0.05
+        - kind: linearRamp
+          time: 17.225
+          value: 0
+        - kind: linearRamp
+          time: 18.02
+          value: 0.05
+        - kind: linearRamp
+          time: 18.35
+          value: 0
+        - kind: linearRamp
+          time: 18.395
+          value: 0.05
+        - kind: linearRamp
+          time: 18.725
+          value: 0
+        - kind: linearRamp
+          time: 18.77
+          value: 0.05
+        - kind: linearRamp
+          time: 19.1
+          value: 0
+        - kind: linearRamp
+          time: 19.145
+          value: 0.05
+        - kind: linearRamp
+          time: 19.475
+          value: 0
+        - kind: linearRamp
+          time: 19.52
+          value: 0.05
+        - kind: linearRamp
+          time: 19.85
+          value: 0
+        - kind: linearRamp
+          time: 19.895
+          value: 0.05
+        - kind: linearRamp
+          time: 20.225
+          value: 0
+        - kind: linearRamp
+          time: 21.02
+          value: 0.05
+        - kind: linearRamp
+          time: 21.35
+          value: 0
+        - kind: linearRamp
+          time: 21.395
+          value: 0.05
+        - kind: linearRamp
+          time: 21.725
+          value: 0
+        - kind: linearRamp
+          time: 21.77
+          value: 0.05
+        - kind: linearRamp
+          time: 22.1
+          value: 0
+        - kind: linearRamp
+          time: 22.145
+          value: 0.05
+        - kind: linearRamp
+          time: 22.475
+          value: 0
+        - kind: linearRamp
+          time: 22.52
+          value: 0.05
+        - kind: linearRamp
+          time: 22.85
+          value: 0
+        - kind: linearRamp
+          time: 22.895
+          value: 0.05
+        - kind: linearRamp
+          time: 23.225
+          value: 0
+        - kind: linearRamp
+          time: 24.02
+          value: 0.05
+        - kind: linearRamp
+          time: 24.35
+          value: 0
+        - kind: linearRamp
+          time: 24.395
+          value: 0.05
+        - kind: linearRamp
+          time: 24.725
+          value: 0
+        - kind: linearRamp
+          time: 24.77
+          value: 0.05
+        - kind: linearRamp
+          time: 25.1
+          value: 0
+        - kind: linearRamp
+          time: 25.145
+          value: 0.05
+        - kind: linearRamp
+          time: 25.475
+          value: 0
+        - kind: linearRamp
+          time: 25.52
+          value: 0.05
+        - kind: linearRamp
+          time: 25.85
+          value: 0
+        - kind: linearRamp
+          time: 25.895
+          value: 0.05
+        - kind: linearRamp
+          time: 26.225
+          value: 0
+        - kind: linearRamp
+          time: 27.02
+          value: 0.05
+        - kind: linearRamp
+          time: 27.35
+          value: 0
+        - kind: linearRamp
+          time: 27.395
+          value: 0.05
+        - kind: linearRamp
+          time: 27.725
+          value: 0
+        - kind: linearRamp
+          time: 27.77
+          value: 0.05
+        - kind: linearRamp
+          time: 28.1
+          value: 0
+        - kind: linearRamp
+          time: 28.145
+          value: 0.05
+        - kind: linearRamp
+          time: 28.475
+          value: 0
+        - kind: linearRamp
+          time: 28.52
+          value: 0.05
+        - kind: linearRamp
+          time: 28.85
+          value: 0
+        - kind: linearRamp
+          time: 28.895
+          value: 0.05
+        - kind: linearRamp
+          time: 29.225
+          value: 0
+        - kind: linearRamp
+          time: 30.02
+          value: 0.05
+        - kind: linearRamp
+          time: 30.35
+          value: 0
+        - kind: linearRamp
+          time: 30.395
+          value: 0.05
+        - kind: linearRamp
+          time: 30.725
+          value: 0
+        - kind: linearRamp
+          time: 30.77
+          value: 0.05
+        - kind: linearRamp
+          time: 31.1
+          value: 0
+        - kind: linearRamp
+          time: 31.145
+          value: 0.05
+        - kind: linearRamp
+          time: 31.475
+          value: 0
+        - kind: linearRamp
+          time: 31.52
+          value: 0.05
+        - kind: linearRamp
+          time: 31.85
+          value: 0
+        - kind: linearRamp
+          time: 31.895
+          value: 0.05
+        - kind: linearRamp
+          time: 32.225
+          value: 0
+        - kind: linearRamp
+          time: 33.02
+          value: 0.05
+        - kind: linearRamp
+          time: 33.35
+          value: 0
+        - kind: linearRamp
+          time: 33.395
+          value: 0.05
+        - kind: linearRamp
+          time: 33.725
+          value: 0
+        - kind: linearRamp
+          time: 33.77
+          value: 0.05
+        - kind: linearRamp
+          time: 34.1
+          value: 0
+        - kind: linearRamp
+          time: 34.145
+          value: 0.05
+        - kind: linearRamp
+          time: 34.475
+          value: 0
+        - kind: linearRamp
+          time: 34.52
+          value: 0.05
+        - kind: linearRamp
+          time: 34.85
+          value: 0
+        - kind: linearRamp
+          time: 34.895
+          value: 0.05
+        - kind: linearRamp
+          time: 35.225
+          value: 0
+        - kind: linearRamp
+          time: 36.02
+          value: 0.05
+        - kind: linearRamp
+          time: 36.35
+          value: 0
+        - kind: linearRamp
+          time: 36.395
+          value: 0.05
+        - kind: linearRamp
+          time: 36.725
+          value: 0
+        - kind: linearRamp
+          time: 36.77
+          value: 0.05
+        - kind: linearRamp
+          time: 37.1
+          value: 0
+        - kind: linearRamp
+          time: 37.145
+          value: 0.05
+        - kind: linearRamp
+          time: 37.475
+          value: 0
+        - kind: linearRamp
+          time: 37.52
+          value: 0.05
+        - kind: linearRamp
+          time: 37.85
+          value: 0
+        - kind: linearRamp
+          time: 37.895
+          value: 0.05
+        - kind: linearRamp
+          time: 38.225
+          value: 0
+        - kind: linearRamp
+          time: 39.02
+          value: 0.05
+        - kind: linearRamp
+          time: 39.35
+          value: 0
+        - kind: linearRamp
+          time: 39.395
+          value: 0.05
+        - kind: linearRamp
+          time: 39.725
+          value: 0
+        - kind: linearRamp
+          time: 39.77
+          value: 0.05
+        - kind: linearRamp
+          time: 40.1
+          value: 0
+        - kind: linearRamp
+          time: 40.145
+          value: 0.05
+        - kind: linearRamp
+          time: 40.475
+          value: 0
+        - kind: linearRamp
+          time: 40.52
+          value: 0.05
+        - kind: linearRamp
+          time: 40.85
+          value: 0
+        - kind: linearRamp
+          time: 40.895
+          value: 0.05
+        - kind: linearRamp
+          time: 41.225
+          value: 0
+        - kind: linearRamp
+          time: 42.02
+          value: 0.05
+        - kind: linearRamp
+          time: 42.35
+          value: 0
+        - kind: linearRamp
+          time: 42.395
+          value: 0.05
+        - kind: linearRamp
+          time: 42.725
+          value: 0
+        - kind: linearRamp
+          time: 42.77
+          value: 0.05
+        - kind: linearRamp
+          time: 43.1
+          value: 0
+        - kind: linearRamp
+          time: 43.145
+          value: 0.05
+        - kind: linearRamp
+          time: 43.475
+          value: 0
+        - kind: linearRamp
+          time: 43.52
+          value: 0.05
+        - kind: linearRamp
+          time: 43.85
+          value: 0
+        - kind: linearRamp
+          time: 43.895
+          value: 0.05
+        - kind: linearRamp
+          time: 44.225
+          value: 0
+        - kind: linearRamp
+          time: 45.02
+          value: 0.05
+        - kind: linearRamp
+          time: 45.35
+          value: 0
+        - kind: linearRamp
+          time: 45.395
+          value: 0.05
+        - kind: linearRamp
+          time: 45.725
+          value: 0
+        - kind: linearRamp
+          time: 45.77
+          value: 0.05
+        - kind: linearRamp
+          time: 46.1
+          value: 0
+        - kind: linearRamp
+          time: 46.145
+          value: 0.05
+        - kind: linearRamp
+          time: 46.475
+          value: 0
+        - kind: linearRamp
+          time: 46.52
+          value: 0.05
+        - kind: linearRamp
+          time: 46.85
+          value: 0
+        - kind: linearRamp
+          time: 46.895
+          value: 0.05
+        - kind: linearRamp
+          time: 47.225
+          value: 0
+  drone_osc:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 65.41
+  drone_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 2
+          value: 0.04
+        - kind: linearRamp
+          time: 46
+          value: 0.04
+        - kind: linearRamp
+          time: 48
+          value: 0
+  mix:
+    kind: gain
+    params:
+      gain: 1
+  out:
+    kind: destination
+routing:
+  - chain:
+      - pad_c_root
+      - pad_c_gain
+  - chain:
+      - pad_c_fifth
+      - pad_c_gain
+  - chain:
+      - bass_c
+      - bass_c_gain
+  - chain:
+      - pad_g_root
+      - pad_g_gain
+  - chain:
+      - pad_g_fifth
+      - pad_g_gain
+  - chain:
+      - bass_g
+      - bass_g_gain
+  - chain:
+      - pad_d_root
+      - pad_d_gain
+  - chain:
+      - pad_d_fifth
+      - pad_d_gain
+  - chain:
+      - bass_d
+      - bass_d_gain
+  - chain:
+      - pad_fs_root
+      - pad_fs_gain
+  - chain:
+      - pad_fs_fifth
+      - pad_fs_gain
+  - chain:
+      - bass_fs
+      - bass_fs_gain
+  - chain:
+      - shimmer_osc
+      - shimmer_gain
+  - chain:
+      - drone_osc
+      - drone_gain
+  - from: pad_c_gain
+    to: mix
+  - from: bass_c_gain
+    to: mix
+  - from: pad_g_gain
+    to: mix
+  - from: bass_g_gain
+    to: mix
+  - from: pad_d_gain
+    to: mix
+  - from: bass_d_gain
+    to: mix
+  - from: pad_fs_gain
+    to: mix
+  - from: bass_fs_gain
+    to: mix
+  - from: shimmer_gain
+    to: mix
+  - from: drone_gain
+    to: mix
+  - from: mix
+    to: out

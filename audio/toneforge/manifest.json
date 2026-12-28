@@ -3,6 +3,7 @@
   "description": "Deterministic WAV build manifest (single source of truth). Rendered by scripts/build-audio.sh; consumed by the build and the audio tests.",
   "recipeDirectory": "recipes",
   "outputDirectory": "public/audio/sfx",
+  "stemsOutputDirectory": "public/audio/music",
   "checksumsFile": "public/audio/sfx/checksums.json",
   "seedBlock": "32100-32399",
   "defaultExistingRecipeSeed": 1,
@@ -15,6 +16,20 @@
     "stopDiveSound",
     "stopThrusterSound",
     "stopMysteryUfoWarbleSound"
+  ],
+  "stems": [
+    {
+      "id": "music/menu/star-drift",
+      "recipe": "aihell-star-drift-ambient",
+      "seed": 32310,
+      "loop": true,
+      "bpm": 80,
+      "bars": 16,
+      "beatsPerBar": 4,
+      "scale": "lydian",
+      "motif": "star-drift",
+      "progression": "ambient"
+    }
   ],
   "cues": [
     {

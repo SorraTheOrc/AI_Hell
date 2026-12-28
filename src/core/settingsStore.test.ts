@@ -111,6 +111,8 @@ describe('settingsStore', () => {
       const custom: SettingsRecord = {
         sfxVolume: 0.7,
         sfxMuted: true,
+        musicVolume: 0.7,
+        musicMuted: false,
         bindings: { ...DEFAULT_BINDINGS, moveUp: 'I' },
         shareTelemetryDev: false,
         controlScheme: 'fourDirectional',
@@ -177,6 +179,8 @@ describe('settingsStore', () => {
       const custom: SettingsRecord = {
         sfxVolume: 0.3,
         sfxMuted: true,
+        musicVolume: 0.55,
+        musicMuted: true,
         bindings: { ...DEFAULT_BINDINGS, moveUp: 'I', moveDown: 'K' },
         shareTelemetryDev: false,
         controlScheme: 'asteroids',
@@ -197,6 +201,8 @@ describe('settingsStore', () => {
       const custom: SettingsRecord = {
         sfxVolume: 0.5,
         sfxMuted: false,
+        musicVolume: 0.4,
+        musicMuted: false,
         bindings: rebinding,
         shareTelemetryDev: true,
         controlScheme: 'fourDirectional',
@@ -218,6 +224,8 @@ describe('settingsStore', () => {
       const custom: SettingsRecord = {
         sfxVolume: 0.1,
         sfxMuted: true,
+        musicVolume: 0.35,
+        musicMuted: true,
         bindings: { ...DEFAULT_BINDINGS, moveUp: 'X' },
         shareTelemetryDev: false,
         controlScheme: 'fourDirectional',
