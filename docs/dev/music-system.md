@@ -464,3 +464,71 @@ Boss Phase Shift > Last Life > Wave Incoming.
 | `BossPhase` | 0 (no boss) → 4 | Boss state machine | Boss progression selection (combat extension vs boss chromatic); Boss Phase Shift stinger; brass level | §6.3 Parameter Mapping Table |
 | `BeatPhase` | 0.0 → 1.0, continuous, from the shared 80 BPM beat clock | The shared beat clock (src/utils/beat.ts) | Transition and stinger quantisation (next bar boundary, next 16th-note tick) — the single clock shared with player fire and explosion accents | §6.3 Parameter Mapping Table |
 | `MusicDuck` | 0.0 (full level) → 1.0 (ducked), continuous | Choice overlay, pause/blur, death sequence | Music-bus gain offset (0 dB → −12 dB choice/pause, 0 dB → −18 dB death) | §6.3 Parameter Mapping Table |
+
+## Audio budget (§6.5)
+
+The chapter's [§6.5 Audio Budget Table](../AUDIO_DESIGN_CHAPTER.md) is encoded
+as pure typed data in
+[`src/audio/music/budget.ts`](../../src/audio/music/budget.ts) — no
+`AudioContext`, no timing, no filesystem — and enforced by
+[`src/audio/music/budget.test.ts`](../../src/audio/music/budget.test.ts), which
+diffs the encoded limits against the chapter table, measures the shipped stem
+set and the baked WAVs, and fails loudly if any recorded number below drifts
+from the module's own output.
+
+Music polyphony is the number of §4 layers actually sounding in the widest mix
+state plus one stinger voice (§5.3 forbids stacking, so a 2000 ms suppression
+window follows any fire). The platform voice ceiling also covers sound effects,
+which are capped independently by `MAX_CONCURRENT_CUE_VOICES`
+([`src/audio/cueVoiceLimiter.ts`](../../src/audio/cueVoiceLimiter.ts)).
+Compressed sizes are estimated at the chapter's 128 kbps Vorbis delivery
+bitrate from each stem's manifest duration; the baked WAV byte counts are the
+shipped 44.1 kHz / 24-bit build inputs (§6.4).
+
+### Budget limits (§6.5)
+
+| Target | Platform | Max simultaneous voices | Music stems | Ambience layers | Compressed asset budget (MB) | Streamed on demand |
+|--------|----------|-------------------------|-------------|-----------------|------------------------------|--------------------|
+| `windows-desktop` | Windows desktop (primary target) | 32 | 8 | 2 | 6–10 | no |
+| `desktop-browser` | Desktop browser (Chrome/Edge) | 24 | 8 | 2 | 6–10 | yes |
+| `low-power-laptop` | Low-power laptop / integrated GPU | 16 | 5 | 1 | 4–6 | no |
+
+The low-power row collapses the full ensemble — "BOSS collapses to bass, lead,
+arp, percussion and one intensity stem" — onto the five layers `bass`, `lead`,
+`arp`, `perc` and `subLead`, and suppresses the `shimmer` ambience layer so the
+Menu Drone is the only ambience left.
+
+### Measurements — shipped build
+
+Measured from the shipped stem manifest (`audio/toneforge/manifest.json`) and
+the baked WAVs in `public/audio/music`.
+
+| Target | Widest mix state | Music stems | Music stem layers | Ambience layers | Music voices | Largest family | Largest family (MB) | Verdict |
+|--------|------------------|-------------|-------------------|-----------------|--------------|----------------|---------------------|---------|
+| `windows-desktop` | ESCALATION | 6 | bass; lead; arp; perc; subLead; brass | drone | 8 | Combat (wave + escalation) | 1.54 | within budget |
+| `desktop-browser` | ESCALATION | 6 | bass; lead; arp; perc; subLead; brass | drone | 8 | Combat (wave + escalation) | 1.54 | within budget |
+| `low-power-laptop` | ESCALATION | 5 | bass; lead; arp; perc; subLead | drone | 7 | Combat (wave + escalation) | 1.54 | within budget |
+
+Every supported target sits inside its ceilings with wide margin: the widest
+mix state (ESCALATION, seven §4 layers) is six music stems against a budget of
+eight on the full platforms and five on low power after the documented
+collapse, and the largest stem family (combat, 96 s of audio) is 1.54 MB
+compressed against a 6 MB low-power floor.
+
+### Baked stem measurements
+
+| Stem | Family | Bars | BPM | Loop | Duration (s) | Baked WAV (bytes) | 128 kbps Vorbis (MB) |
+|------|--------|------|-----|------|--------------|-------------------|----------------------|
+| `music/menu/star-drift` | Ambient (menu / attract) | 16 | 80 | loop | 48 | 4233644 | 0.768 |
+| `music/combat/motif-a` | Combat (wave + escalation) | 16 | 160 | loop | 24 | 2116844 | 0.384 |
+| `music/combat/motif-b` | Combat (wave + escalation) | 16 | 160 | loop | 24 | 2116844 | 0.384 |
+| `music/combat/progression` | Combat (wave + escalation) | 16 | 160 | loop | 24 | 2116844 | 0.384 |
+| `music/boss/progression` | Boss | 10 | 160 | loop | 15 | 1323044 | 0.240 |
+| `music/boss/extension` | Boss | 16 | 160 | loop | 24 | 2116844 | 0.384 |
+| `music/escalation/tension` | Combat (wave + escalation) | 16 | 160 | loop | 24 | 2116844 | 0.384 |
+| `music/stingers/wave-incoming` | Stingers | 1 | 160 | one-shot | 1.5 | 132344 | 0.024 |
+| `music/stingers/boss-arrival` | Stingers | 2 | 160 | one-shot | 3 | 264644 | 0.048 |
+| `music/stingers/boss-phase-shift` | Stingers | 1 | 160 | one-shot | 1.5 | 132344 | 0.024 |
+| `music/stingers/last-life` | Stingers | 1 | 160 | one-shot | 1.5 | 132344 | 0.024 |
+| `music/stingers/victory` | Stingers | 4 | 80 | one-shot | 12 | 1058444 | 0.192 |
+| `music/stingers/defeat` | Stingers | 2 | 80 | one-shot | 6 | 529244 | 0.096 |
