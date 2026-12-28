@@ -610,6 +610,10 @@ export function runCaptureSession(params: {
     session: {
       browser: object;
       baseUrl: string;
+      /** The unmasked WebGL renderer string the capture browser reported. */
+      renderer: string;
+      /** Which WebGL backend that renderer belongs to. */
+      rendererBackend: 'hardware' | 'software' | 'unknown';
       /** Resolves once Vite has settled the dependency graph. */
       waitForDeps: () => Promise<void>;
     };
@@ -617,4 +621,10 @@ export function runCaptureSession(params: {
   createViteServer?: Function;
   launchBrowser?: Function;
   createPage?: Function;
-}): Promise<{ batch: CaptureBatchSummary; clips: object[]; baseUrl: string }>;
+}): Promise<{
+  batch: CaptureBatchSummary;
+  clips: object[];
+  baseUrl: string;
+  renderer: string;
+  rendererBackend: 'hardware' | 'software' | 'unknown';
+}>;

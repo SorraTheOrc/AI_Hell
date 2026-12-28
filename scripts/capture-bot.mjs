@@ -165,7 +165,10 @@ export function isNonTrivialClip(probe, options = {}) {
   ) {
     reasons.push(
       `recording is stalled (${effectiveFps.toFixed(1)} fps < ${MIN_EFFECTIVE_FPS} fps): `
-        + 'the page rendered too slowly to record the scene — re-record on an idle host',
+        + 'the page rendered too slowly to record the scene — the WebGL backend '
+        + '(SwiftShader software rendering instead of the hardware GPU) and '
+        + 'host load both starve the capture; check the capture log\'s renderer line '
+        + '(docs/dev/gameplay-capture.md) and re-record on an idle host',
     );
   }
 

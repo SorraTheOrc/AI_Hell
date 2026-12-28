@@ -12,9 +12,10 @@
  *
  * 1. Start the Vite dev server programmatically (no browser is opened by
  *    the config's `server.open: true`).
- * 2. Launch headless Chromium with software WebGL enabled
- *    (`--enable-unsafe-swiftshader`); Phaser's `AUTO` renderer then gets a
- *    real WebGL context instead of silently degrading.
+ * 2. Launch headless Chromium on the hardware GPU (ANGLE/Vulkan) and fall
+ *    back to software WebGL (`--enable-unsafe-swiftshader`) when the GPU
+ *    backend cannot be obtained; Phaser's `AUTO` renderer then gets a real
+ *    WebGL context instead of silently degrading (AH-0MY7A8715005UJBZ).
  * 3. Load the game, press **Enter** to activate the focused "Play Game"
  *    menu control (or **Tab → Tab → Enter** for the demo path and
  *    **Tab → Enter** for `--hangar`), and wait `--warmup` ms for the target
@@ -106,6 +107,8 @@ import {
   writeDiagnosticsArtifact,
 } from './capture-diagnostics.mjs';
 import { createRecordingPipeline } from './capture-recording-pipeline.mjs';
+import { launchCaptureBrowserWithFallback } from './capture-launch.mjs';
+import { countWebmVideoFrames } from './capture-webm-frames.mjs';
 import { reportSeekableOutcome } from './capture-seekable.mjs';
 import {
   CaptureSalvageError,
@@ -2907,6 +2910,8 @@ export async function runCaptureSession({
 }) {
   let server;
   let browser;
+  let renderer = '';
+  let rendererBackend = 'unknown';
   const clips = [];
   // A private per-run Vite dependency cache (see below): created here so the
   // `finally` cleanup can see it whether or not the server ever booted.
@@ -2968,23 +2973,27 @@ export async function runCaptureSession({
           : `Diagnostics: CDP pipe transport tap unavailable (${tap.reason}).`,
       );
     }
-    browser = await launchBrowser({
+    // Launch on the hardware GPU (ANGLE/Vulkan) so the host iGPU renders the
+    // WebGL scene, with SwiftShader as the documented fallback when the GPU
+    // backend cannot be obtained (AH-0MY7A8715005UJBZ). The switches and the
+    // fallback decision live in `scripts/capture-launch.mjs`.
+    const launched = await launchCaptureBrowserWithFallback({
+      launchBrowser,
       headless: !options.headed,
-      args: [
-        '--no-sandbox',
-        // Phaser.AUTO picks WebGL; headless Chromium needs this flag to use
-        // the software (SwiftShader) WebGL backend.
-        '--enable-unsafe-swiftshader',
-        // The demo path sends no input during recording, so without these
-        // Chromium throttles the requestAnimationFrame loop for a
-        // backgrounded/occluded page — the canvas stops redrawing and the
-        // recorded clip comes out static. Keep the loop running at full
-        // rate so the in-game demo is recorded faithfully.
-        '--disable-background-timer-throttling',
-        '--disable-backgrounding-occluded-windows',
-        '--disable-renderer-backgrounding',
-      ],
+      onFallback: (reason) => {
+        reporter.step(
+          `GPU WebGL backend unavailable (${reason}); falling back to the software (SwiftShader) WebGL backend.`,
+        );
+      },
     });
+    browser = launched.browser;
+    renderer = launched.renderer;
+    rendererBackend = launched.backend;
+    reporter.step(
+      launched.gpu
+        ? `WebGL renderer: ${launched.renderer} (hardware GPU)`
+        : `WebGL renderer: ${launched.renderer || 'unreported'} (software SwiftShader fallback)`,
+    );
 
     const batch = await runCaptureIterations({
       outputPaths: items.map((item) => item.outputPath),
@@ -3002,6 +3011,8 @@ export async function runCaptureSession({
           session: {
             browser,
             baseUrl,
+            renderer: launched.renderer,
+            rendererBackend: launched.backend,
             // Lets the capture wait until Vite has finished transforming the
             // graph the first page load requested, so a later dependency
             // optimisation cannot reload the page after recording starts
@@ -3017,7 +3028,7 @@ export async function runCaptureSession({
       },
     });
 
-    return { batch, clips, baseUrl };
+    return { batch, clips, baseUrl, renderer, rendererBackend };
   } finally {
     reporter.done();
     if (browser && !options.keepServer) await browser.close().catch(() => {});
@@ -3712,10 +3723,22 @@ async function stopRecordingAndProbe(
   const streamed = choice.source === 'stream' && servable !== null && servable.ok;
   const source = streamed ? 'stream' : 'in-page';
 
+  // Count the recorded file's video frames from its WebM container: the
+  // page's decoder-backed count only reflects the frames decoded around the
+  // probe's seeks and under-reported a healthy long clip by ~40x
+  // (AH-0MY7A8715005UJBZ). Only valid when the probe sees the WHOLE clip —
+  // the in-page prefix fallback (a clip too large to retain and unservable)
+  // must keep the decoded count, since its duration is a truncated prefix.
+  const clipFile = probeContext.partialPath || probeContext.outputPath;
+  const containerFrameCount = await countWebmVideoFrames(clipFile);
+  const wholeClipProbed = (planSource) =>
+    planSource === 'stream' || choice.source !== 'stream';
+
   const probePlan = (planSource, audioRange) => ({
     source: planSource,
     videoUrl: planSource === 'stream' ? servable.url : '',
     sourceBytes: bytes,
+    containerFrameCount: wholeClipProbed(planSource) ? containerFrameCount : 0,
     // Only the streamed path measures audio from a bounded prefix; the in-page
     // path decodes the whole retained Blob exactly as before (AC2).
     audioRange: planSource === 'stream' ? audioRange : null,

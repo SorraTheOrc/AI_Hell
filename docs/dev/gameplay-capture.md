@@ -90,7 +90,7 @@ one actionable message (see
 |---|---|
 | Playwright (npm) | `1.55.1` (devDependency; chosen to match the browser already cached on the host — any 1.55.x works) |
 | Chromium | `140.0.7339.186` (Playwright build **v1193**) |
-| Renderer | `Phaser.AUTO` → **WebGL**, via headless Chromium's software (SwiftShader) backend |
+| Renderer | `Phaser.AUTO` → **WebGL**, on the host **hardware GPU** via ANGLE/Vulkan (`--use-gl=angle --use-angle=vulkan --ignore-gpu-blocklist`), with headless Chromium's software (SwiftShader) backend as the documented fallback (AH-0MY7A8715005UJBZ) |
 | Encoder | browser-native `MediaRecorder`, preferring `video/webm;codecs=vp9,opus` (falls back to VP8+Opus, then plain WebM) |
 | Audio | the game's own SFX, tapped from its single shared `AudioContext` and encoded as **Opus 48 kHz stereo** |
 | Output | `.webm` (VP9 + Opus), **960×540 @ 60 fps** capture of the game canvas, plus **`<stem>.action.jsonl`** (per-run action-intensity series) and **`<stem>.capture.json`** (§7.5 video-join anchor) alongside each WebM (AH-0MVDV4DMY001Z7CU) |
@@ -102,9 +102,15 @@ one actionable message (see
 1. Starts the **Vite dev server programmatically** (`createServer` from the
    `vite` package) with `server.open: false`, so no browser window is opened
    by the usual `npm run dev` config.
-2. Launches **headless Chromium** through Playwright with
-   `--enable-unsafe-swiftshader` (required for software WebGL in headless
-   mode) and `--no-sandbox`.
+2. Launches **headless Chromium** through Playwright on the **hardware GPU**
+   (ANGLE/Vulkan: `--use-gl=angle --use-angle=vulkan --ignore-gpu-blocklist`,
+   plus `--no-sandbox`), so the host iGPU renders the WebGL scene
+   (AH-0MY7A8715005UJBZ). If the GPU launch fails or the browser's WebGL
+   renderer turns out to be a software rasteriser
+   (`WEBGL_debug_renderer_info.UNMASKED_RENDERER_WEBGL`), it falls back to
+   `--enable-unsafe-swiftshader` and reports the reason. The active renderer is
+   logged at launch and repeated as the `Renderer:` line in every clip
+   report.
 3. Installs the **page-side Web Audio tap** with `page.addInitScript`, before
    any game script runs, so the wrapper is in place when the game first
    connects its master gain to `context.destination` (see
@@ -558,9 +564,12 @@ npm run capture -- --scenario promo-blitz-hook   # records until run-ended
 npm run capture -- --all-scenarios --output promo/   # one clip per scenario
 ```
 
-On a busy host the capture reports `recording is stalled (N fps < 15 fps)` and
-`Capture produced a trivial clip` — that is an environment limit, not a
-scenario defect; wait for the host to be quiet and re-record. Each clip is
+On a busy host, or when the capture fell back to the software (SwiftShader)
+WebGL backend, the capture reports `recording is stalled (N fps < 15 fps)` and
+`Capture produced a trivial clip` — check the `WebGL renderer:` line in the
+capture log first (a SwiftShader line means the GPU backend was not obtained;
+see [Hardware GPU rendering and the SwiftShader fallback](#hardware-gpu-rendering-and-the-swiftshader-fallback)),
+then wait for the host to be quiet and re-record. Each clip is
 written next to its `<run-id>.action.jsonl` (action-intensity series) and
 `<run-id>.capture.json` (video-join anchor), which are the machine-checkable
 evidence for a cut.
@@ -2396,16 +2405,30 @@ non-zero — so `npm run capture` can no longer silently emit a silent clip.
 
 ### Effective frame rate: rejecting a starved recording
 
-The probe also counts the clip's **decoded frames** and reports the
-**effective frame rate** (`effectiveFps` = decoded frames ÷ clip duration,
-alongside `frameCount`; `null` when the browser exposes no frame count).
+The probe also counts the clip's **video frames** and reports the
+**effective frame rate** (`effectiveFps` = video frames ÷ clip duration,
+alongside `frameCount`; `null` when no frame count is available). The frame
+count comes from the recorded WebM **container** — the `SimpleBlock`/`Block`
+elements of the video track, counted by `scripts/capture-webm-frames.mjs`,
+which agrees with `ffprobe -select_streams v:0 -count_packets` — and is handed
+to the page probe as `containerFrameCount`. It used to come from the page's
+`<video>.getVideoPlaybackQuality().totalVideoFrames`, which only counts the
+frames the decoder read around the probe's seeks: a healthy 256 s clip with
+14,131 frames (≈55 fps) was reported as 366 frames / 1.4 fps and rejected as
+stalled (AH-0MY7A8715005UJBZ). The decoded count is kept as the fallback when
+no container count is available (or when the probe can only measure a
+truncated in-page prefix).
 `isNonTrivialClip` rejects a recording below **`MIN_EFFECTIVE_FPS` (15 fps)**
 with the reason `recording is stalled (<fps> fps < 15 fps): the page rendered
-too slowly to record the scene — re-record on an idle host`
-(AH-0MVTI3O650064IM7).
+too slowly to record the scene — the WebGL backend (SwiftShader software
+rendering instead of the hardware GPU) and host load both starve the capture;
+check the capture log's renderer line (docs/dev/gameplay-capture.md) and
+re-record on an idle host` (AH-0MVTI3O650064IM7, reworded by
+AH-0MY7A8715005UJBZ).
 
-Why it matters: the capture renders through software WebGL (SwiftShader) and
-encodes with `MediaRecorder` on the same CPU. On a busy host the page can drop
+Why it matters: the capture encodes with `MediaRecorder` on the CPU, and when
+the WebGL backend falls back to SwiftShader (or the GPU request silently lands
+on it) it also renders on the same CPU. On a busy host the page can drop
 to a few frames per second — a 78 s clip was once recorded in 441 frames
 (≈5.7 fps) — and because Phaser **caps its delta**, game time then advances at
 a fraction of wall clock: a 10 s `captureMs` window contains almost no
@@ -2461,13 +2484,56 @@ format — both explicitly out of scope. Revisit once determinism lands.
 
 ### Headless WebGL reliability
 
-`Phaser.AUTO` resolves to **WebGL** in headless Chromium via the software
-(SwiftShader) backend, and it renders correctly — but it is CPU-rendered, so
-it is slower than a GPU and emits a deprecation warning unless
-`--enable-unsafe-swiftshader` is passed (the script passes it). If a future
-browser/config loses WebGL, force the renderer explicitly
-(`type: Phaser.CANVAS`) or fall back to approach C. Treat headless WebGL as
-"works, but verify after Playwright/Chromium upgrades".
+#### Hardware GPU rendering and the SwiftShader fallback
+
+`Phaser.AUTO` resolves to **WebGL** in headless Chromium. The capture asks for
+the host **hardware GPU** through ANGLE's Vulkan backend and adds
+`--ignore-gpu-blocklist` and `--enable-gpu-rasterization`:
+
+```
+--no-sandbox
+--disable-background-timer-throttling
+--disable-backgrounding-occluded-windows
+--disable-renderer-backgrounding
+--ignore-gpu-blocklist
+--enable-gpu-rasterization
+--use-gl=angle
+--use-angle=vulkan
+```
+
+The explicit `--use-gl=angle --use-angle=vulkan` pair is required: with only
+the blocklist/rasterisation switches Chromium still picks ANGLE's SwiftShader
+Vulkan device on a GPU-capable host (the same finding as the frame-time
+harness, `scripts/perf-launch.mjs`). Both the capture and the harness build
+their switches from that module, so the two can never drift apart.
+
+**Requirement:** a **Vulkan-capable GPU with a working driver on the capture
+host** (this host: the AMD Renoir iGPU, `/dev/dri/renderD128`, rendering as
+`ANGLE (AMD, Vulkan 1.4.335 (AMD Radeon Graphics (RADV RENOIR)), radv)`). With
+that backend the page clears the 15 effective-fps floor on an idle host, where
+SwiftShader stalls at 4–10 fps and every take is rejected as stalled
+(AH-0MY7A8715005UJBZ).
+
+**Fallback:** the capture never fails just because the GPU is unavailable. If
+the hardware launch throws, or the browser's unmasked renderer
+(`WEBGL_debug_renderer_info.UNMASKED_RENDERER_WEBGL`, classified by the shared
+software-rasteriser patterns in `scripts/perf-report.mjs`) is a software
+rasteriser (SwiftShader, llvmpipe, …) or cannot be read at all, the hardware
+browser is closed and the capture relaunches with
+`--enable-unsafe-swiftshader` (the software backend), reporting why in the
+capture log (`GPU WebGL backend unavailable (…); falling back to the software
+(SwiftShader) WebGL backend.`). SwiftShader renders correctly but on the CPU,
+so expect low effective fps there — see
+[Effective frame rate](#effective-frame-rate-rejecting-a-starved-recording).
+
+The active backend is printed at launch (`WebGL renderer: … (hardware GPU)` or
+`… (software SwiftShader fallback)`) and each clip report's `Renderer:` line
+carries the unmasked string, so a capture log always says which backend
+rendered it.
+
+If a future browser/config loses WebGL altogether, force the renderer
+explicitly (`type: Phaser.CANVAS`) or fall back to approach C. Treat headless
+WebGL as "works, but verify after Playwright/Chromium upgrades".
 
 ### Audio capture
 
@@ -2673,6 +2739,12 @@ full`) or `npm run build`.
 | `scripts/capture-recording-pipeline.d.mts` | Types for the shared pipeline |
 | `scripts/capture-diagnostics.mjs` | Additive `--diagnostics` investigation mode: per-chunk base64 sizing, node RSS samples, page heap at clip end, CDP pipe transport tap + overflow classification, `<stem>.diagnostics.json` writer |
 | `scripts/capture-diagnostics.d.mts` | Types for the diagnostics tracker/tap |
+| `scripts/capture-launch.mjs` | Capture-browser launch args (hardware GPU via ANGLE/Vulkan, SwiftShader fallback), the pure renderer classification and the GPU→SwiftShader fallback launcher (AH-0MY7A8715005UJBZ) |
+| `scripts/capture-launch.d.mts` | Types for the capture-launch module |
+| `scripts/capture-launch.test.ts` | Hermetic tests for the GPU/SwiftShader launch args, renderer probe/classification and the fallback path |
+| `scripts/capture-webm-frames.mjs` | Streaming EBML walker counting a recorded WebM's video-track frames (`SimpleBlock`/`Block`), the authoritative `effectiveFps` numerator (agrees with `ffprobe -count_packets`) (AH-0MY7A8715005UJBZ) |
+| `scripts/capture-webm-frames.d.mts` | Types for the WebM frame counter |
+| `scripts/capture-webm-frames.test.ts` | Hermetic tests for the counter (live unknown-size masters, video/audio track filtering, chunk boundaries, missing file) |
 | `scripts/capture-probe.mjs` | Probe-source selection + streamed probe: pure `chooseProbeSource`/`resolveAudioProbeRange`/`buildProbeFileUrl` helpers and the self-contained page-side `probeRecordingInPage` (long clips probe the streamed file over HTTP, short clips keep the in-page Blob) |
 | `scripts/capture-probe.d.mts` | Types for the probe-source selection + streamed probe |
 | `scripts/capture-probe.test.ts` | Hermetic tests for source selection, the bounded audio prefix, the served-URL builder and the page-side probe (capped-audio reporting, contract fields, fade `sampleProbes`) |

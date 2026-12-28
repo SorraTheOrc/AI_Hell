@@ -264,6 +264,9 @@ describe('planDurationMs', () => {
   });
 });
 
+const HARDWARE_RENDERER =
+  'ANGLE (AMD, Vulkan 1.4.335 (AMD Radeon Graphics (RADV RENOIR)), radv)';
+
 describe('isNonTrivialClip', () => {
   const healthy = {
     bytes: 2_500_000,
@@ -379,7 +382,7 @@ describe('isNonTrivialClip', () => {
     const verdict = isNonTrivialClip({ ...healthy, effectiveFps: 5.7 });
     expect(verdict.nonTrivial).toBe(false);
     expect(verdict.reasons).toContain(
-      `recording is stalled (5.7 fps < ${MIN_EFFECTIVE_FPS} fps): the page rendered too slowly to record the scene — re-record on an idle host`,
+      `recording is stalled (5.7 fps < ${MIN_EFFECTIVE_FPS} fps): the page rendered too slowly to record the scene — the WebGL backend (SwiftShader software rendering instead of the hardware GPU) and host load both starve the capture; check the capture log's renderer line (docs/dev/gameplay-capture.md) and re-record on an idle host`,
     );
   });
 
@@ -2878,7 +2881,11 @@ describe('--all-scenarios batch capture (AH-0MV6JGQFK007MXGX)', () => {
     };
     const fakeBrowser = {
       newPage: async () => {
-        const page = { id: pages.length + 1, close: async () => {} };
+        const page = {
+          id: pages.length + 1,
+          evaluate: async () => HARDWARE_RENDERER,
+          close: async () => {},
+        };
         pages.push(page);
         return page;
       },
@@ -2938,6 +2945,54 @@ describe('--all-scenarios batch capture (AH-0MV6JGQFK007MXGX)', () => {
     expect(captureExitCode(batch)).toBe(0);
   });
 
+  it('launches on the hardware GPU and falls back to SwiftShader when the GPU launch fails (AH-0MY7A8715005UJBZ)', async () => {
+    const attempted: Array<{ headless: boolean; args: string[] }> = [];
+    const steps: string[] = [];
+    const fakeServer = {
+      listen: async () => {},
+      httpServer: { address: () => ({ port: 4321 }) },
+      close: async () => {},
+    };
+    const fakeBrowser = {
+      newPage: async () => ({
+        evaluate: async () =>
+          'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)',
+        close: async () => {},
+      }),
+      close: async () => {},
+    };
+
+    const { rendererBackend } = await runCaptureSession({
+      items: [{ index: 1, scenario: null, outputPath: join(tmpdir(), 'capture-gpu-fallback.webm') }],
+      options: {},
+      reporter: { step: (message: string) => steps.push(message), progress() {}, done() {} },
+      createViteServer: async () => fakeServer,
+      launchBrowser: async (options: { headless: boolean; args: string[] }) => {
+        attempted.push(options);
+        if (attempted.length === 1) throw new Error('GPU process failed to launch');
+        return fakeBrowser;
+      },
+      captureOne: async ({ outputPath }) => ({
+        output: outputPath,
+        bytes: 1,
+        durationMs: 1,
+        nonTrivial: true,
+        reasons: [],
+        pageErrors: [],
+      }),
+    });
+
+    expect(attempted).toHaveLength(2);
+    expect(attempted[0].args).toContain('--use-angle=vulkan');
+    expect(attempted[0].args).not.toContain('--enable-unsafe-swiftshader');
+    expect(attempted[1].args).toContain('--enable-unsafe-swiftshader');
+    expect(attempted[1].args).not.toContain('--use-angle=vulkan');
+    expect(rendererBackend).toBe('software');
+    expect(
+      steps.some((message) => /falling back to the software \(SwiftShader\)/.test(message)),
+    ).toBe(true);
+  });
+
   it('continues after a failed scenario and exits non-zero when any item fails or hits the cap', async () => {
     const items = buildScenarioCapturePlan({
       output: 'clips',
@@ -2951,7 +3006,10 @@ describe('--all-scenarios batch capture (AH-0MV6JGQFK007MXGX)', () => {
       close: async () => {},
     };
     const fakeBrowser = {
-      newPage: async () => ({ close: async () => {} }),
+      newPage: async () => ({
+        evaluate: async () => HARDWARE_RENDERER,
+        close: async () => {},
+      }),
       close: async () => {},
     };
 
@@ -3027,7 +3085,10 @@ describe('--all-scenarios batch capture (AH-0MV6JGQFK007MXGX)', () => {
         close: async () => {},
       };
       const fakeBrowser = {
-        newPage: async () => ({ close: async () => {} }),
+        newPage: async () => ({
+        evaluate: async () => HARDWARE_RENDERER,
+        close: async () => {},
+      }),
         close: async () => {},
       };
 
@@ -3103,7 +3164,10 @@ describe('capture Vite isolation (AH-0MVTEKPM6003R5NW)', () => {
       close: async () => {},
     };
     const fakeBrowser = {
-      newPage: async () => ({ close: async () => {} }),
+      newPage: async () => ({
+        evaluate: async () => HARDWARE_RENDERER,
+        close: async () => {},
+      }),
       close: async () => {},
     };
     return {
@@ -3217,7 +3281,10 @@ describe('capture Vite isolation (AH-0MVTEKPM6003R5NW)', () => {
       close: async () => {},
     };
     const fakeBrowser = {
-      newPage: async () => ({ close: async () => {} }),
+      newPage: async () => ({
+        evaluate: async () => HARDWARE_RENDERER,
+        close: async () => {},
+      }),
       close: async () => {},
     };
     let session: any = null;
