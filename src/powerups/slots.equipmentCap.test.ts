@@ -214,6 +214,38 @@ describe('the gate predicates read the state cap, not the constant', () => {
     expect(eligibleDropIds(raised).has('mortar' as DropId)).toBe(false);
   });
 
+  it('at the ceiling cap (8) the eighth kind is collectable', () => {
+    // Ceiling case: seven held kinds at the ceiling leave the eighth slot
+    // open, so the kind cap 7 gates (`mortar`) is collectable.
+    const ceiling = resolveSlotState(
+      RAISED_FULL_POWER_UPS,
+      BASE_FULL_WEAPONS,
+      [],
+      [],
+      MAX_EQUIPMENT_SLOTS,
+    );
+    expect(ceiling.cap).toBe(MAX_EQUIPMENT_SLOTS);
+    expect(ceiling.used).toBe(7);
+    expect(ceiling.isFull).toBe(false);
+    expect(isWithinSlotPool('mortar' as DropId, ceiling)).toBe(true);
+    expect(eligibleForSlotPool(['mortar'] as DropId[], ceiling)).toEqual([
+      'mortar',
+    ]);
+
+    // Filled to the ceiling (eight held kinds), an unheld kind is gated again.
+    const ceilingFull = resolveSlotState(
+      [...RAISED_FULL_POWER_UPS, { id: 'mortar' as PowerUpId, level: 1 }],
+      BASE_FULL_WEAPONS,
+      [],
+      [],
+      MAX_EQUIPMENT_SLOTS,
+    );
+    expect(ceilingFull.used).toBe(MAX_EQUIPMENT_SLOTS);
+    expect(ceilingFull.isFull).toBe(true);
+    expect(isWithinSlotPool('mortar' as DropId, ceilingFull)).toBe(true);
+    expect(isWithinSlotPool('magnet' as DropId, ceilingFull)).toBe(false);
+  });
+
   it('eligibleForSlotPool and filterOptionsWithinSlotPool follow state.cap', () => {
     const ids = ['nova', 'spread'] as DropId[];
     expect(eligibleForSlotPool(ids, baseFull)).toEqual(['spread']);

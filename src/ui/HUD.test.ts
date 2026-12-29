@@ -34,7 +34,7 @@ import {
   PowerUpLevelStore,
   resolvePowerUpAtLevel,
 } from '../powerups/powerUpLevels';
-import { POWER_UP_SLOT_CAP } from '../core/constants';
+import { MAX_EQUIPMENT_SLOTS, POWER_UP_SLOT_CAP } from '../core/constants';
 import {
   CONSUMABLE_POWER_UP_IDS,
   getPowerUpById,
@@ -2827,6 +2827,25 @@ describe('HUD displays the deployed equipment cap (AH-0MY7ZD3S5007H4HE)', () => 
     });
     expect(hud.getSlotBudgetLabel()).toBe(
       `Loadout ${POWER_UP_SLOT_CAP}/${POWER_UP_SLOT_CAP + 1}`,
+    );
+    destroy(game);
+  });
+
+  it('renders the budget against the ceiling cap (8)', async () => {
+    const { game, scene } = await bootScene([BareScene]);
+    const loadout = buildSixSlotLoadout(scene, 'six-slots-five-rows');
+    const hud = new HUD(scene, loadout.registry, {
+      getSlotState: () =>
+        resolvePlayerSlotState(loadout.player, MAX_EQUIPMENT_SLOTS),
+    });
+    hud.refresh();
+
+    expect(hud.getSlotBudget()).toEqual({
+      used: POWER_UP_SLOT_CAP,
+      cap: MAX_EQUIPMENT_SLOTS,
+    });
+    expect(hud.getSlotBudgetLabel()).toBe(
+      `Loadout ${POWER_UP_SLOT_CAP}/${MAX_EQUIPMENT_SLOTS}`,
     );
     destroy(game);
   });
