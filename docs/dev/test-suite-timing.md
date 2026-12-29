@@ -133,6 +133,27 @@ When a run reports the guard, restore the file in the offending checkout and
 fix the writer — never stash or revert another session's work without
 permission.
 
+## Hermetic dev telemetry uploads in tests
+
+The game's dev telemetry uploader POSTs to the **relative** endpoint
+`/api/telemetry/upload` (at run end and, when streaming, on every flushed
+batch). In the happy-dom integration project that relative URL resolves against
+`http://localhost:3000`, so an un-mocked upload leaves network I/O in flight
+into worker teardown — hundreds of 404/EPIPE lines, and a late console-log RPC
+that races vitest's teardown (`EnvironmentTeardownError: Closing rpc while
+"onUserConsoleLog" was pending`) and turns an all-green suite into exit 1
+(AH-0MY822PAN008MSSO).
+
+The **dev telemetry upload fetch guard** (`src/test/devTelemetryFetchGuard.ts`,
+installed by `src/test/setup.ts` for the integration project, on top of the CSV
+guard) wraps `globalThis.fetch`: non-telemetry requests and **absolute** upload
+URLs (a test's own ephemeral server) pass through unchanged, and any other
+relative `/api/telemetry/upload` fetch **rejects without network I/O**, naming
+the calling test file and the remedy. Tests that need a real upload inject the
+uploader's `fetchImpl` seam or replace the global with
+`vi.stubGlobal('fetch', …)` (restored by `vi.unstubAllGlobals()`, which puts the
+guard back). The behaviour is pinned by `src/test/devTelemetryFetchGuard.test.ts`.
+
 ## Current state (post-split, deterministic boot default)
 
 Since child AH-0MVF6XQIC005RY3P the harness boots **deterministically by
