@@ -11171,13 +11171,25 @@ describe('PlayScene — dev-gated startLevel seam (AH-0MVE01EY0008QEVX AC3)', ()
     // it registered and starts it exactly once, with the floor data.
     booted = await bootScene([GameOverScene, MenuScene, PlayScene]);
     const manager = booted.game.scene;
+    // Stop the live rAF loop the harness resumed at the end of `bootScene()`;
+    // a real frame can no longer advance wave timers between the test's
+    // `await` points (AH-0MX21U0Y7004AQ2X). `advanceGame` below respects the
+    // stopped loop (it only restarts a loop it found running).
+    booted.game.loop.stop();
+    expect(booted.game.loop.running).toBe(false);
+    const scene = manager.getScene('PlayScene') as PlayScene;
+    // `setRunSeed` is only read at the next `create()`, so pin the
+    // deterministic seed on the registered scene before the explicit start
+    // (same seam `bootDeterministic` uses; no restart needed here).
+    scene.setRunSeed(DETERMINISTIC_RUN_SEED);
     manager.start('PlayScene', { demo: true, startLevel: 4 });
     await advanceGame(booted.game, 200);
-    const scene = manager.getScene('PlayScene') as PlayScene;
 
     expect(scene.getWaveManager().level).toBe(4);
     // The dev-gated progress handle reports the live position.
     expect(window.__aiHellRunProgress).toMatchObject({ level: 4, ended: false });
+    // Regression guard: the loop stayed stopped through the assertions.
+    expect(booted.game.loop.running).toBe(false);
   });
 
   it('clamps an out-of-range startLevel to the campaign', async () => {
@@ -11185,11 +11197,18 @@ describe('PlayScene — dev-gated startLevel seam (AH-0MVE01EY0008QEVX AC3)', ()
     // `PlayScene` is registered last so the explicit `start` is the only run.
     booted = await bootScene([GameOverScene, MenuScene, PlayScene]);
     const manager = booted.game.scene;
+    // Stop the live loop before asserting (AH-0MX21U0Y7004AQ2X) and pin the
+    // deterministic seed before the explicit start (read at its `create()`).
+    booted.game.loop.stop();
+    expect(booted.game.loop.running).toBe(false);
+    const scene = manager.getScene('PlayScene') as PlayScene;
+    scene.setRunSeed(DETERMINISTIC_RUN_SEED);
     manager.start('PlayScene', { demo: true, startLevel: 999 });
     await advanceGame(booted.game, 200);
-    const scene = manager.getScene('PlayScene') as PlayScene;
 
     expect(scene.getWaveManager().level).toBe(scene.getWaveManager().levelCount);
+    // Regression guard: the loop stayed stopped through the assertions.
+    expect(booted.game.loop.running).toBe(false);
   });
 });
 
