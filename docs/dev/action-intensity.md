@@ -558,6 +558,20 @@ seconds and the deficit, taken verbatim from the shortfall entries. Recording is
 would record, then writes nothing, records nothing and spawns no `vidc` — so it
 still works on a machine with no `vidc` installed.
 
+**Fill batches snapshot before the defeat-restart dwell**
+(AH-0MY7T2BC90075QP8). The demo `GameOverScene` restarts the run ≈5.0 s after
+`run_end` and resets the page's in-memory telemetry buffer, so a clip captured
+with the default 5 000 ms tail snapshots only **after** the restart and exports
+a header-only / unusable series. Every fill batch therefore captures with
+`PROMO_FILL_TAIL_MS` (`scripts/render-promo.mjs`), derived as
+`DEMO_GAME_OVER_DWELL_MS − PROMO_FILL_SNAPSHOT_MARGIN_MS` (3 000 ms at the
+shipped 5 000 ms dwell), so the telemetry snapshot always lands before the
+restart; a regression test pins fill-tail < dwell. The dwell clamp
+(`resolveDemoGameOverDwellMs`) stays clamped to the 5 000 ms
+`DEMO_GAME_OVER_DWELL_MS` **constant**, never the caller's `--tail` — do not
+change it to track `--tail`, as that would re-open the race for any
+tail ≥ dwell.
+
 **The fill loop observes its own captures.** A recorded run is not progress
 until its footage is usable (AH-0MXQ4DSHX002RCEZ). `runCapture` returns a
 per-clip record and reports a failed clip as `{ ok: false, error, partialPath,
