@@ -607,6 +607,33 @@ Behaviour (covered by `scripts/clean-vite-cache.test.ts`):
   fail-closed, when the process table cannot be read. `--force` overrides the
   guard for an operator who is certain the cache is idle.
 
+### Read-only hygiene report (AH-0MY6DIUJB005X60J)
+
+For the safe reporting half of the cache-hygiene story there is a dedicated
+read-only entry point — it has **no mutation path at all** (no `--apply`, no
+delete, no rename), so it can run at any time, even while other agents'
+suites are mid-run against the shared cache:
+
+```bash
+# Human-readable: orphaned deps_temp_* count and total bytes.
+node scripts/vite-cache-hygiene.mjs
+
+# Machine-readable report for tooling / periodic hygiene workflows.
+node scripts/vite-cache-hygiene.mjs --json
+```
+
+- **Read-only guarantee.** Classification reuses `classifyCacheEntries` from
+  `scripts/clean-vite-cache.mjs` (no duplicated logic); nothing under the
+  cache directory is ever written, renamed or deleted. Any flag that suggests
+  mutation (e.g. `--apply`) is rejected as an unknown argument with exit 2.
+- **Missing cache directory.** Reported gracefully (`exists: false`, zero
+  orphans, exit 0) rather than an error.
+- **Removal stays elsewhere.** Deleting orphaned `deps_temp_*` directories
+  remains the sole job of `scripts/clean-vite-cache.mjs --apply` (above),
+  with its quiescence guard.
+- Covered by `scripts/vite-cache-hygiene.test.ts` (hermetic temp fixtures;
+  snapshots the fixture tree before and after to prove nothing mutates).
+
 ### Verifying a clean apply (AC4)
 
 After `--apply` on an **idle** host, run the unit project — the cache
