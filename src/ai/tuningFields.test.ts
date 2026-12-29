@@ -185,6 +185,37 @@ describe('turn-press cadence knobs (AH-0MXLSTZFM0086W20 AC5)', () => {
   });
 });
 
+describe('retro release debounce knobs (AH-0MY8QWOC5008EEMH AC4)', () => {
+  it('exposes both human retro limits in the human group at the compiled defaults', () => {
+    const values = defaultBotTuningValues();
+    for (const key of ['reverseReleaseHoldMs', 'reverseCooldownMs']) {
+      const field = numericField(key);
+      expect(field.group, key).toBe('human');
+      // The compiled factory defaults are 0 (inert) so every harness that
+      // flies the compiled defaults stays byte-identical; the shipped Default
+      // preset carries the human limits.
+      expect(readTuningNumber(values, field), key).toBe(0);
+      expect(
+        BOT_HUMAN_INPUT_TUNABLES[key as 'reverseReleaseHoldMs' | 'reverseCooldownMs'],
+        key,
+      ).toBe(0);
+      // 0 stays available and the slider reaches a human-plausible value.
+      expect(field.min, key).toBe(0);
+      expect(field.max, key).toBeGreaterThanOrEqual(180);
+      expect(field.description.toLowerCase(), key).toContain('cadence');
+    }
+  });
+
+  it('round-trips both knobs into the governor overrides', () => {
+    const values = defaultBotTuningValues();
+    values.human['reverseReleaseHoldMs'] = 220;
+    values.human['reverseCooldownMs'] = 140;
+    const human = toHumanOverrides(values);
+    expect(human.reverseReleaseHoldMs).toBe(220);
+    expect(human.reverseCooldownMs).toBe(140);
+  });
+});
+
 describe('bot rotation skills knobs (AH-0MV1DUSM2005HL98 AC4)', () => {
   it('exposes the skill and aim-lead controls with shipped defaults', () => {
     const values = defaultBotTuningValues();

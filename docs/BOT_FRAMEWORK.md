@@ -871,7 +871,9 @@ the held bearing — otherwise an in-window brake reads as a cadence failure.
 The relevant tunables are single-sourced in `COMPETENT_BOT_TUNABLES`
 (`reverseBrakeEnabled`, `reverseImminentOvershootGap`, `reverseRetreatRange`)
 and `BOT_HUMAN_INPUT_TUNABLES` (`reversePressMinMs`, `reversePressMaxMs`,
-`reversePressGentleMinPct`, `reversePressGentleMaxPct`).  The reverse *request*
+`reversePressGentleMinPct`, `reversePressGentleMaxPct`, plus the two human
+limits `reverseReleaseHoldMs` and `reverseCooldownMs` documented under
+§9.21).  The reverse *request*
 is re-evaluated every tick like forward thrust; only the press duration is
 humanised, and the committed bearing is held for `reactionTimeMs`.  A
 deterministic seeded run pins the regression: the restricted model cuts
@@ -2348,7 +2350,9 @@ re-recorded, keeping every *pre-change* fixture untouched:
 
 After the edge clearance term retired (AH-0MXROBAX0002NNT0) the shipped-preset
 skirmish reads **0.4998** strict engaged share and **0.9089** in-reach
-(control 0.1000 / 0.1089); the pre-change fixtures stay untouched.
+(control 0.1000 / 0.1089); the pre-change fixtures stay untouched. The retro
+human limits below moved the shipped-preset skirmish once more (strict engaged
+share **0.4860**, in-reach **0.8996**, hit rate **0.1921**, player deaths 0).
 
 `alignmentToleranceRad = 0.26` alone accounts for most of the engaged-share
 move (a flat 120 ms / no-band control at 0.26 rad measures 0.5588 strict,
@@ -2391,6 +2395,57 @@ policy* the `.shipped` block was re-recorded from the measured run and the
 | Skirmish `hitRate` | 0.1754 | **0.2114** | ≥ 0.15 (met) |
 | Skirmish `playerDeaths` | 0 | **0** | ≤ control 0 (met) |
 | Skirmish `playerHits` | 3 | **2** | recorded |
+
+**Retro human limits: release window and re-press gap (AH-0MXTGQ8PE0053GBZ ·
+AH-0MY8QWOC5008EEMH).** The carry removed the alignment-gate flicker but the
+producer still saw the retro pressing too frequently: measured on the shipped
+`Default` preset, 226 retro presses pooled (0.502 /s) with the retro on 39.8 %
+of the arena window, and **100 of 198 inter-press gaps shorter than 3 ticks
+(50 ms)** — the key lifting for a frame or two and re-pressing. Two causes,
+both fixed in the governor:
+
+1. **The press did not own its draw tick.** The emission carry only covered a
+   press that had *already* been running (`reversePressHeld` was set on the
+   hold-decrement path, not when a fresh press was drawn), so a press drawn
+   with the nose outside the 0.26 rad burn alignment band was emitted one tick
+   late: on, one frame off, then on. `resolveReversePress` now flags the draw
+   tick as held too, so a press is emitted from the tick it starts.
+2. **No human limits on the reverse key.** Two knobs join
+   `BOT_HUMAN_INPUT_TUNABLES`, both `0` (inert) in the compiled factory
+   defaults and both gated on `humanTurnPressBandEnabled()` so every pinned
+   pre-change fixture stays byte-identical:
+   - `reverseReleaseHoldMs` (Default **250 ms**) — the key stays down after
+     its drawn press hold has run out until the request has been absent for
+     this window; a brief brake-assist dropout then continues one visible burn
+     (a request returning inside the window draws a fresh press with no on/off
+     transition).
+   - `reverseCooldownMs` (Default **150 ms**) — the released gap after a lift,
+     mirroring `turnCooldownMs`; a release can never read as a one-frame
+     blink.
+
+Measured on the documented arena matrix (seeds 1/7/42), shipped `Default`:
+
+| Measure | Before (dev, carry only) | After (draw-tick carry + human limits) |
+|---|---|---|
+| Pooled `reverseTransitionsPerSecond` (cap 1.7) | 0.9844 | **0.4822** |
+| chaser | 1.3444 | **0.7889** |
+| diver | 2.0778 | **0.7444** |
+| patroller | 1.2444 | **0.6778** |
+| formation | 0.0889 | **0.0667** |
+| roamer | 0.1667 | **0.1333** |
+| Pooled `driveSignFlipsPerSecond` (cap 0.25) | 0.1933 | **0.1978** |
+| Pooled `thrustTransitionsPerSecond` (cap 1.7) | 1.2467 | **1.4467** |
+| Pooled `turnSignFlipsPerSecond` (cap 2.0) | 0.5378 | **0.4867** |
+
+The arena cap stays at **1.7 /s** and the control-loop caps still hold
+(measured `reverseTransitionsPerSecond` 0 /s, `driveSignFlipsPerSecond` 0 /s,
+`thrustTransitionsPerSecond` 0 /s). The `.shipped` block of
+`engagementShippedSkirmish.baseline.json` was re-recorded from the measured run
+(strict engaged share 0.4876 → 0.4860, in-reach 0.8622 → 0.8996, hit rate
+0.2114 → 0.1921, player deaths 0 → 0 — the producer sanctioned the re-record),
+the `.control` arm and every pre-change fixture are byte-identical, and the
+`botChurn` press measures are unchanged (reverse presses 0, turn presses 310,
+forward toggles 28 over the three-seed campaign arm).
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 

@@ -308,6 +308,21 @@ cap in `src/ai/eval/oscillation.test.ts` is restored to its measured **1.7 /s**.
 The before/after shipped-preset skirmish measures are recorded in
 [BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
 
+**Retro human limits (AH-0MXTGQ8PE0053GBZ · AH-0MY8QWOC5008EEMH).** The carry
+still left the retro key lifting for a frame or two and re-pressing (100 of 198
+inter-press gaps under 50 ms on the arena matrix). The governor now emits a
+fresh press from its draw tick (it no longer skips the tick a press starts on)
+and honours two human limits, both `0`/inert in the compiled factory defaults
+and gated on `humanTurnPressBandEnabled()` so every pre-change fixture stays
+byte-identical: `reverseReleaseHoldMs` (Default 250 ms — the key stays down
+until the request has been absent for the window, so a brief brake-assist
+dropout continues one burn) and `reverseCooldownMs` (Default 150 ms — the
+released gap after a lift, mirroring `turnCooldownMs`). The arena oscillation
+sweep (seeds 1/7/42) now measures pooled `reverseTransitionsPerSecond`
+**0.4822 /s** (was 0.9844 /s), with the arena cap still at 1.7 /s and every
+control-loop cap still holding; `reversePresses` on the campaign churn arm stays
+0 and the turn/thrust press draws are unchanged.
+
 Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
 — arms, report/compare contract, exit codes and extension points.
 

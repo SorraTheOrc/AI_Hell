@@ -2107,3 +2107,222 @@ describe('reverse-press emission carry (AH-0MXTGQ8PE0053GBZ AC4)', () => {
     }
   });
 });
+
+// ── Reverse-press release debounce (AH-0MY8QWOC5008EEMH) ──────────────────
+
+describe('reverse-press release debounce (AH-0MY8QWOC5008EEMH AC4)', () => {
+  const DT = 1 / 60;
+  const CONTEXT = {
+    scheme: 'asteroids' as const,
+    facing: 0,
+    reverseEnabled: true,
+  };
+
+  /**
+   * The shipped `Default` human tunables with a deterministic 90 ms reverse
+   * press (no gentle reduction) so the tick the hold runs out is exact, plus
+   * the two human limits under test. A 90 ms press owns the key for 7 ticks at
+   * 60 Hz: the draw tick plus six decrements (`draw` then 90 - 6*16.67 <= 0).
+   */
+  function tuningWithLimits(
+    releaseHoldMs: number,
+    cooldownMs: number,
+  ): BotHumanInputTunables {
+    const configs =
+      (botTuningJson as {
+        configs?: readonly { name?: string; values?: { human?: unknown } }[];
+      }).configs ?? [];
+    const human = configs.find((config) => config.name === 'Default')?.values
+      ?.human;
+    if (human === undefined || typeof human !== 'object' || human === null) {
+      throw new Error('src/data/bot-tuning.json has no Default human tunables');
+    }
+    return {
+      ...(human as BotHumanInputTunables),
+      reversePressMinMs: 90,
+      reversePressMaxMs: 90,
+      reversePressGentleMinPct: 0,
+      reversePressGentleMaxPct: 0,
+      reverseReleaseHoldMs: releaseHoldMs,
+      reverseCooldownMs: cooldownMs,
+    };
+  }
+
+  /** A steering intent aimed at `bearing`, optionally asking for reverse. */
+  function intentAt(bearing: number, reverse: boolean) {
+    return {
+      ...input(),
+      dirX: Math.cos(bearing),
+      dirY: Math.sin(bearing),
+      thrust: false,
+      reverse,
+    };
+  }
+
+  it('(a) emits a fresh reverse press from its draw tick even with the nose out of band', () => {
+    // The carry used to skip the draw tick (it only covered a press that had
+    // already been running), so a press drawn with the nose outside the 0.26
+    // rad burn alignment band was emitted one tick late: on, one frame off,
+    // then on — a one-frame notch at every press boundary. The press owns its
+    // draw tick, so the burn starts on the tick the press starts.
+    const governor = new BotInputGovernor(tuningWithLimits(180, 150), 1);
+    const out = governor.update(
+      intentAt(0, true),
+      DT,
+      { ...CONTEXT, facing: 0.6 },
+    ) as AsteroidsInput;
+    expect(out.reverse).toBe(true);
+    // The turn key still follows the live intent (the nose is +0.6 rad off the
+    // bearing, so the reverse run turns right).
+    expect(out.turnRight).toBe(true);
+    expect(out.turnLeft).toBe(false);
+    expect(out.forward).toBe(false);
+  });
+
+  it('(b) keeps the press emitted through a brief request dropout at hold expiry', () => {
+    // Measured on the shipped preset: the brake-assist request drops out for a
+    // tick or two around `mayThrust`; the press hold ran out, the key lifted
+    // for a frame and re-pressed (a sub-50 ms retro blink). With the release
+    // window the same dropout continues one visible burn.
+    const governor = new BotInputGovernor(tuningWithLimits(120, 150), 1);
+    const reverseAtZero = intentAt(0, true);
+    const idleAtZero = intentAt(0, false);
+    // Seven ticks run out the 90 ms hold: reverse on for every one of them.
+    for (let tick = 0; tick < 7; tick += 1) {
+      const out = governor.update(reverseAtZero, DT, CONTEXT) as AsteroidsInput;
+      expect(out.reverse, `hold tick ${tick}`).toBe(true);
+    }
+    // The request drops for 6 ticks (100 ms, inside the 120 ms window): the
+    // key must stay down, with the other keys still following the live intent.
+    for (let tick = 0; tick < 6; tick += 1) {
+      const out = governor.update(idleAtZero, DT, CONTEXT) as AsteroidsInput;
+      expect(out.reverse, `dropout tick ${tick}`).toBe(true);
+      expect(out.turnLeft).toBe(false);
+      expect(out.turnRight).toBe(false);
+      expect(out.forward).toBe(false);
+    }
+    // The request returns inside the window: the same burn continues — a fresh
+    // press is drawn, no on/off transition is ever emitted.
+    for (let tick = 0; tick < 3; tick += 1) {
+      const out = governor.update(reverseAtZero, DT, CONTEXT) as AsteroidsInput;
+      expect(out.reverse, `resume tick ${tick}`).toBe(true);
+    }
+  });
+
+  it('(b) carries the debounced tail through the alignment gate as well', () => {
+    // The release window extends the press, so the emission carry must keep
+    // protecting it when the nose crosses out of the burn alignment band.
+    const governor = new BotInputGovernor(tuningWithLimits(120, 150), 1);
+    const reverseAtZero = intentAt(0, true);
+    const idleAtZero = intentAt(0, false);
+    for (let tick = 0; tick < 7; tick += 1) {
+      governor.update(reverseAtZero, DT, CONTEXT);
+    }
+    const out = governor.update(idleAtZero, DT, {
+      ...CONTEXT,
+      facing: 0.6,
+    }) as AsteroidsInput;
+    expect(out.reverse).toBe(true);
+    expect(out.turnRight).toBe(true);
+  });
+
+  it('(c) lifts the key once the request has been absent past hold plus window', () => {
+    const governor = new BotInputGovernor(tuningWithLimits(120, 0), 1);
+    const reverseAtZero = intentAt(0, true);
+    const idleAtZero = intentAt(0, false);
+    // Run the press to term and then hold the request off. The 120 ms window
+    // (7.2 ticks) runs out 8 ticks after the hold expired, so the release lands
+    // on the 8th absent tick and not before.
+    for (let tick = 0; tick < 7; tick += 1) {
+      governor.update(reverseAtZero, DT, CONTEXT);
+    }
+    let releaseTick = -1;
+    for (let tick = 0; tick < 20; tick += 1) {
+      const out = governor.update(idleAtZero, DT, CONTEXT) as AsteroidsInput;
+      if (out.reverse) {
+        expect(releaseTick, 'emission resumed after the release').toBe(-1);
+      } else if (releaseTick === -1) {
+        releaseTick = tick;
+      }
+    }
+    expect(releaseTick).toBe(8);
+  });
+
+  it('(c) keeps the key up for the re-press gap even when the request is back', () => {
+    // A release must read as a human pause, not a one-frame blink: after the
+    // key lifts, a request that is already back cannot re-press until the gap
+    // has elapsed.
+    const governor = new BotInputGovernor(tuningWithLimits(120, 100), 1);
+    const reverseAtZero = intentAt(0, true);
+    const idleAtZero = intentAt(0, false);
+    for (let tick = 0; tick < 7; tick += 1) {
+      governor.update(reverseAtZero, DT, CONTEXT);
+    }
+    // Absent long enough for the release window to run out and the key to lift.
+    for (let tick = 0; tick < 9; tick += 1) {
+      const out = governor.update(idleAtZero, DT, CONTEXT) as AsteroidsInput;
+      expect(out.reverse, `absent tick ${tick}`).toBe(tick < 8);
+    }
+    // The request is back immediately, but the 100 ms gap (6 ticks) still has
+    // to run before the next press.
+    for (let tick = 0; tick < 10; tick += 1) {
+      const out = governor.update(reverseAtZero, DT, CONTEXT) as AsteroidsInput;
+      expect(out.reverse, `resume tick ${tick}`).toBe(tick >= 6);
+    }
+  });
+
+  it('(d) is inert with the cadence band off (pre-change stream unchanged)', () => {
+    // turnPressMaxMs = 0 is the compiled factory default: neither human limit
+    // may reach the pre-change arms even when a preset configures them.
+    const governor = new BotInputGovernor(
+      { ...tuningWithLimits(120, 150), turnPressMaxMs: 0 },
+      1,
+    );
+    const reverseAtZero = intentAt(0, true);
+    const idleAtZero = intentAt(0, false);
+    for (let tick = 0; tick < 7; tick += 1) {
+      governor.update(reverseAtZero, DT, CONTEXT);
+    }
+    // One absent tick releases the key, and a request on the very next tick
+    // re-presses at once — the legacy immediate release and re-press.
+    const released = governor.update(idleAtZero, DT, CONTEXT) as AsteroidsInput;
+    expect(released.reverse).toBe(false);
+    const repressed = governor.update(
+      reverseAtZero,
+      DT,
+      CONTEXT,
+    ) as AsteroidsInput;
+    expect(repressed.reverse).toBe(true);
+  });
+
+  it('(d) is inert with both human limits at zero on the shipped cadence', () => {
+    const governor = new BotInputGovernor(tuningWithLimits(0, 0), 1);
+    const reverseAtZero = intentAt(0, true);
+    const idleAtZero = intentAt(0, false);
+    for (let tick = 0; tick < 7; tick += 1) {
+      governor.update(reverseAtZero, DT, CONTEXT);
+    }
+    const released = governor.update(idleAtZero, DT, CONTEXT) as AsteroidsInput;
+    expect(released.reverse).toBe(false);
+    const repressed = governor.update(
+      reverseAtZero,
+      DT,
+      CONTEXT,
+    ) as AsteroidsInput;
+    expect(repressed.reverse).toBe(true);
+  });
+
+  it('(e) leaves the brake path untouched: nose-on-bearing reverse fires on tick 1', () => {
+    const governor = new BotInputGovernor(tuningWithLimits(180, 150), 1);
+    const reverseAtZero = intentAt(0, true);
+    for (let tick = 0; tick < 4; tick += 1) {
+      const out = governor.update(reverseAtZero, DT, CONTEXT) as AsteroidsInput;
+      expect(out, `brake tick ${tick}`).toEqual({
+        forward: false,
+        turnLeft: false,
+        turnRight: false,
+        reverse: true,
+      });
+    }
+  });
+});

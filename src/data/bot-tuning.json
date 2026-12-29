@@ -124,6 +124,8 @@
           "reversePressMaxMs": 950,
           "reversePressGentleMinPct": 0.02,
           "reversePressGentleMaxPct": 0.06,
+          "reverseReleaseHoldMs": 250,
+          "reverseCooldownMs": 150,
           "allowDown": false
         }
       }
