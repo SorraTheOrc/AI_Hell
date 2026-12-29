@@ -74,13 +74,19 @@ The verdict JSON sets `schemaVersion: 1` (`SWEEP_VERDICT_SCHEMA_VERSION`) and
 `cpuThrottle`, `startedAt`, `host`, `commit`, `hostComparable`, `hostBand`,
 `stopReason`, `headline`, `playableEnemyCount`, `out` and the per-step results
 (enemy count, warm-up and duration, diver share, min/average/max FPS, loadout
-and levels, mix and verdict). Each step's raw harness report is written next to
+and levels, mix, the step's host 1-minute load average
+`hostLoadAverage1min` — `null` when the harness reported none — and verdict).
+Each step's raw harness report is written next to
 the verdict and its path recorded.
 
-A run is also labelled against the host-comparability band: an out-of-band
-1-minute load average is still recorded and written (exit 0) with
+A run is also labelled against the host-comparability band: the gate judges
+**both** the launch 1-minute load average and the run's maximum per-step
+1-minute load average (`hostBand.maxStepLoadAverage1min`) against
+`SWEEP_HOST_BAND_MAX_LOAD1`. An out-of-band run is still recorded and written
+(exit 0) with
 `hostComparable: false`; only comparison against the reference sweep is
-invalidated.
+invalidated. A run whose steps reported no host load keeps the launch-load
+judgement.
 
 ## Exit codes
 

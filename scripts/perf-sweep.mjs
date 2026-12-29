@@ -255,6 +255,24 @@ function stepRawPath(outPath, enemyCount) {
 }
 
 /**
+ * Reads the 1-minute host load average from a host block (`hostSnapshot()`'s
+ * `loadAverage: [1min, 5min, 15min]`) — the launch snapshot or a raw harness
+ * report's `host` block. Returns `null` when no usable figure is present
+ * (AH-0MXWPTDRO004PQA5).
+ *
+ * @param {unknown} host — a host block (`hostSnapshot()`'s or a raw harness
+ *   report's `host`).
+ * @returns {number | null}
+ */
+function readLoadAverage1min(host) {
+  const block =
+    host && typeof host === 'object' ? /** @type {Record<string, unknown>} */ (host) : null;
+  const loadAverage = Array.isArray(block?.loadAverage) ? block.loadAverage : null;
+  const first = loadAverage?.[0];
+  return typeof first === 'number' && Number.isFinite(first) ? first : null;
+}
+
+/**
  * Default file writer: creates parent directories and writes the text.
  *
  * @type {NonNullable<import('./perf-sweep.d.mts').SweepDeps['writeFile']>}
@@ -363,14 +381,24 @@ export async function runSweep(args, deps) {
     if (result.verdict === 'failure') break;
   }
 
-  // The host-comparability guard (AH-0MXT7V50S002MCDV): the planner judges
-  // the run's 1-minute load average against the reference band. An
-  // out-of-band run is still recorded (verdict written, exit 0) — only the
-  // comparison with the reference sweep is invalidated.
-  const loadAverage = Array.isArray(host?.loadAverage) ? host.loadAverage : null;
+  // The host-comparability guard (AH-0MXT7V50S002MCDV; per-step extension
+  // AH-0MXWPTDRO004PQA5): the planner judges the run's launch 1-minute load
+  // average **and its maximum per-step 1-minute load average** (from each raw
+  // harness report's host block) against the reference band. An out-of-band
+  // run is still recorded (verdict written, exit 0) — only the comparison
+  // with the reference sweep is invalidated. A run whose steps reported no
+  // host load keeps the launch-load judgement (no regression on the
+  // quiet-host path).
+  const launchLoad = readLoadAverage1min(host);
+  const stepLoads = results.map((result) =>
+    readLoadAverage1min(rawReports[result.plan.index]?.host),
+  );
+  const usableStepLoads = stepLoads.filter((value) => value !== null);
+  const maxStepLoadAverage1min =
+    usableStepLoads.length > 0 ? Math.max(...usableStepLoads) : null;
   const hostContext =
-    loadAverage && typeof loadAverage[0] === 'number' && Number.isFinite(loadAverage[0])
-      ? { loadAverage1min: loadAverage[0] }
+    launchLoad !== null
+      ? { loadAverage1min: launchLoad, maxStepLoadAverage1min }
       : undefined;
   const summary = planner.summariseSweep(results, plan.stopReason, hostContext);
 
@@ -418,6 +446,7 @@ export async function runSweep(args, deps) {
         },
         counts: raw?.counts ?? null,
         webgl: raw?.webgl ?? null,
+        hostLoadAverage1min: readLoadAverage1min(raw?.host),
         reportFile: stepRawPath(outPath, result.plan.enemyCount),
         verdict: result.verdict,
       };
@@ -479,11 +508,25 @@ export function formatSweepTable(report) {
   // comparison with the reference sweep. In-band runs stay uncaveated.
   const band = report.hostBand ?? null;
   const outOfBand = report.hostComparable === false;
+  // The offending load (AH-0MXWPTDRO004PQA5): the run's maximum per-step
+  // 1-minute load when a step pushed the host out of the band, otherwise the
+  // launch load.
+  const stepMax = band?.maxStepLoadAverage1min ?? null;
+  const busyDuringRun =
+    outOfBand &&
+    stepMax !== null &&
+    band !== null &&
+    stepMax > band.maxLoadAverage1min;
+  const offendingLoad = busyDuringRun ? stepMax : band?.runLoadAverage1min;
   const lines = [
     outOfBand
-      ? `[sweep] host load ${band?.runLoadAverage1min} outside the reference band ` +
-        `(<= ${band?.maxLoadAverage1min}) — not comparable to the reference sweep: ` +
-        `${report.headline}`
+      ? busyDuringRun
+        ? `[sweep] host load rose to ${offendingLoad} during the run (maximum ` +
+          `per-step) outside the reference band (<= ${band?.maxLoadAverage1min}) — ` +
+          `not comparable to the reference sweep: ${report.headline}`
+        : `[sweep] host load ${offendingLoad} outside the reference band ` +
+          `(<= ${band?.maxLoadAverage1min}) — not comparable to the reference sweep: ` +
+          `${report.headline}`
       : `[sweep] ${report.headline}`,
   ];
   if (outOfBand) {
@@ -493,10 +536,16 @@ export function formatSweepTable(report) {
           `${band?.referenceStartedAt ?? 'unknown date'})`
         : '';
     lines.push(
-      `[sweep] caveat: host 1-minute load ${band?.runLoadAverage1min} is outside the ` +
-        `reference band (<= ${band?.maxLoadAverage1min}); this sweep is not comparable ` +
-        `to the reference sweep${reference}. The measurement stands; the comparison ` +
-        `does not.`,
+      busyDuringRun
+        ? `[sweep] caveat: host 1-minute load rose to ${offendingLoad} during the ` +
+          `run (maximum per-step), outside the reference band (<= ` +
+          `${band?.maxLoadAverage1min}); this sweep is not comparable to the ` +
+          `reference sweep${reference}. The measurement stands; the comparison ` +
+          `does not.`
+        : `[sweep] caveat: host 1-minute load ${offendingLoad} is outside the ` +
+          `reference band (<= ${band?.maxLoadAverage1min}); this sweep is not comparable ` +
+          `to the reference sweep${reference}. The measurement stands; the comparison ` +
+          `does not.`,
     );
   }
   lines.push(
