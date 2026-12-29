@@ -53,6 +53,9 @@ import {
   main,
   parseArgs,
   planFillCaptures,
+  PROMO_FILL_SNAPSHOT_MARGIN_MS,
+  PROMO_FILL_TAIL_MS,
+  fillCaptureArgv,
   planPromo,
   resolveOutputPaths,
   runVidc,
@@ -60,6 +63,11 @@ import {
   uniqueCaptureOutputBase,
 } from './render-promo.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
+import {
+  DEFAULT_CAPTURE_TAIL_MS,
+  DEMO_GAME_OVER_DWELL_MS,
+  resolveDemoGameOverDwellMs,
+} from './capture-run-lifecycle.mjs';
 
 /** One plateau per band, each comfortably above its 10/8/8/10 s target. */
 const FULL_ARC_PLATEAUS = [
@@ -1431,6 +1439,47 @@ describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ
     expect(code).toBe(1);
     expect(recordRuns).toHaveBeenCalledTimes(2);
     expect(err.read()).toMatch(/very high: needs 10s, longest available 5s/);
+  });
+});
+
+describe('capture:promo fill tail beats the defeat-restart dwell (AH-0MY7T2BC90075QP8)', () => {
+  /**
+   * The race this pins shut: the fill loop recorded with the default 5 000 ms
+   * tail, so `snapshotTelemetry` ran only after the game's ≈5.0 s
+   * defeat-restart dwell had already reset `window.__aiHellTelemetry` —
+   * every fill batch came out header-only / unusable. The fill tail must stay
+   * strictly below the dwell so the snapshot always reads the finished run.
+   */
+  it('derives the fill tail from the defeat dwell minus a safety margin', () => {
+    expect(PROMO_FILL_SNAPSHOT_MARGIN_MS).toBeGreaterThan(0);
+    expect(PROMO_FILL_TAIL_MS).toBe(
+      DEMO_GAME_OVER_DWELL_MS - PROMO_FILL_SNAPSHOT_MARGIN_MS,
+    );
+  });
+
+  it('snapshots before the game restarts the demo run (tail < dwell)', () => {
+    expect(PROMO_FILL_TAIL_MS).toBeLessThan(DEMO_GAME_OVER_DWELL_MS);
+    expect(PROMO_FILL_TAIL_MS).toBeLessThan(resolveDemoGameOverDwellMs());
+    expect(PROMO_FILL_TAIL_MS).toBeLessThan(DEFAULT_CAPTURE_TAIL_MS);
+  });
+
+  it('keeps the corpus-proven 3 000 ms fill tail', () => {
+    // `--tail 3000` recorded the clean 12-scenario corpus for the arc retune
+    // (AH-0MY3921WF0058GGX); a change here needs fresh corpus evidence.
+    expect(PROMO_FILL_TAIL_MS).toBe(3_000);
+  });
+
+  it('passes the fill tail in every fill batch capture argv', () => {
+    expect(fillCaptureArgv('promo-march-columns')).toEqual([
+      '--tail',
+      String(PROMO_FILL_TAIL_MS),
+      '--scenario',
+      'promo-march-columns',
+    ]);
+    expect(fillCaptureArgv(null)).toEqual(['--tail', String(PROMO_FILL_TAIL_MS)]);
+    const tail = Number(fillCaptureArgv('promo-blitz-hook')[1]);
+    expect(Number.isInteger(tail)).toBe(true);
+    expect(tail).toBeLessThan(DEMO_GAME_OVER_DWELL_MS);
   });
 });
 

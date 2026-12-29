@@ -318,6 +318,20 @@ rather than clobbered). `--dry-run` reports the deficits and how many runs the
 first batch would record, writing nothing, recording nothing and spawning no
 `vidc`.
 
+**Fill batches capture with a 3 000 ms tail, not the 5 000 ms default**
+(AH-0MY7T2BC90075QP8). The demo `GameOverScene` restarts the run ≈5.0 s after
+`run_end` and resets the page's telemetry buffer, so a fill clip recorded with
+the default tail would snapshot only **after** the restart — yielding
+header-only / unusable series. `defaultRecordRuns` therefore passes
+`PROMO_FILL_TAIL_MS` (`scripts/render-promo.mjs`), derived as
+`DEMO_GAME_OVER_DWELL_MS − PROMO_FILL_SNAPSHOT_MARGIN_MS` (3 000 ms at the
+shipped 5 000 ms dwell) so the telemetry snapshot always lands before the
+defeat-restart dwell resets the buffer. A regression test pins
+fill-tail < dwell. The dwell clamp itself stays clamped to the 5 000 ms
+`DEMO_GAME_OVER_DWELL_MS` **constant** regardless of the caller's `--tail`;
+do not change it to track `--tail`, as that would re-open the race for any
+tail ≥ dwell.
+
 **The fill loop observes its own captures** (AH-0MXQ4DSHX002RCEZ). A recorded
 run is not progress until its footage is usable: `runCapture` reports a failed
 clip as `{ ok: false, error, partialPath, salvageMessage }` instead of throwing,
@@ -958,10 +972,14 @@ control on the demo game-over screen (and ESC during the run) exits to
 
 Both decisions have a **single source** in `scripts/capture-run-lifecycle.mjs`:
 `resolveDemoGameOverDwellMs` (with `shouldDemoReturnToMenu`) resolves and
-clamps the dwell, and `resolveDemoKindAfterAdvance` picks the next demo
-(`arcade` vs `hangarWar`) and advances the cycle index for both `GameOverScene`
-and `MenuScene.scheduleAttractTimer`, so the defeat restart and the menu's
-attract timer cannot drift. `demoDwellMs` and `demoCycleIndex` travel in the
+clamps the dwell — against the 5 000 ms `DEMO_GAME_OVER_DWELL_MS` **constant**,
+never the caller's `--tail` — and `resolveDemoKindAfterAdvance` picks the next
+demo (`arcade` vs `hangarWar`) and advances the cycle index for both
+`GameOverScene` and `MenuScene.scheduleAttractTimer`, so the defeat restart
+and the menu's attract timer cannot drift. Because the restart resets the page's
+telemetry buffer, the promo fill loop captures with a shorter tail
+(`PROMO_FILL_TAIL_MS`, 3 000 ms) so its telemetry snapshot lands before the
+dwell elapses (AH-0MY7T2BC90075QP8); see the fill-loop section above. `demoDwellMs` and `demoCycleIndex` travel in the
 scene-start data (`MenuScene → PlayScene → GameOverScene` and the Hangar War
 `PlayScene → HexMapScene` return), so both survive a restart.
 

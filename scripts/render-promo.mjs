@@ -123,6 +123,7 @@ import { renderOtioDocument, BLACK_FILLER_BASENAME, dipToBlackGeometry } from '.
 import { partialPathFor } from './capture-chunk-sink.mjs';
 import { captureSeriesStem } from './capture-series.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
+import { DEMO_GAME_OVER_DWELL_MS } from './capture-run-lifecycle.mjs';
 
 /** Default directory holding capture output (git-ignored). */
 export const DEFAULT_CAPTURE_DIR = 'capture-output';
@@ -1188,6 +1189,50 @@ function formatShortfallDetail(shortfalls) {
 }
 
 /**
+ * Safety margin, in milliseconds, between a fill batch's post-signal capture
+ * tail and the game's defeat-restart dwell (AH-0MY7T2BC90075QP8).
+ *
+ * The demo `GameOverScene` restarts the run ≈`DEMO_GAME_OVER_DWELL_MS` after
+ * `run_end` and resets the page's telemetry buffer (`window.__aiHellTelemetry`),
+ * so the fill loop's telemetry snapshot must land **before** that restart or
+ * every recorded clip comes out header-only / unusable. The margin keeps a
+ * deterministic gap (the run-end poll adds ≤250 ms) even if the dwell constant
+ * grows.
+ */
+export const PROMO_FILL_SNAPSHOT_MARGIN_MS = 2_000;
+
+/**
+ * Post-signal tail, in milliseconds, for every promo **fill batch** capture.
+ *
+ * Derived from `DEMO_GAME_OVER_DWELL_MS` minus {@link
+ * PROMO_FILL_SNAPSHOT_MARGIN_MS} (3 000 ms at the shipped 5 000 ms dwell),
+ * never from `DEFAULT_CAPTURE_TAIL_MS`: the defeat dwell is clamped to the
+ * dwell **constant** regardless of the caller's `--tail`, so the default 5 000
+ * ms tail snapshots only after the restart has already reset the buffer (the
+ * fill-loop race this pins shut). 3 000 ms is also exactly what recorded the
+ * clean 12-scenario corpus for the arc retune (AH-0MY3921WF0058GGX).
+ */
+export const PROMO_FILL_TAIL_MS = Math.max(
+  1_000,
+  DEMO_GAME_OVER_DWELL_MS - PROMO_FILL_SNAPSHOT_MARGIN_MS,
+);
+
+/**
+ * Builds the capture argv for one fill batch run: the fill tail (see {@link
+ * PROMO_FILL_TAIL_MS}) plus the scenario when one is planned. Exported so the
+ * fill loop's snapshot-vs-dwell ordering is unit-testable without booting
+ * Vite/Playwright.
+ *
+ * @param {string | null} scenario
+ * @returns {string[]}
+ */
+export function fillCaptureArgv(scenario) {
+  const argv = ['--tail', String(PROMO_FILL_TAIL_MS)];
+  if (scenario) argv.push('--scenario', scenario);
+  return argv;
+}
+
+/**
  * Records one batch of gameplay runs into the capture directory.
 
  * The default capture runner is imported lazily so `--dry-run`, `--help` and
@@ -1205,7 +1250,10 @@ function formatShortfallDetail(shortfalls) {
  *
  * One `runCapture` call is made per run (each boots once) because a promo
  * scenario is selected per run; the loop is sequential and local-only by
- * design.
+ * design. Every batch captures with {@link PROMO_FILL_TAIL_MS} rather than the
+ * 5 000 ms default tail, so the telemetry snapshot lands before the game's
+ * defeat-restart dwell resets the page's telemetry buffer
+ * (AH-0MY7T2BC90075QP8).
  *
  * Every run's outcome is kept (AH-0MXQ4DSHX002RCEZ): a crashed clip is reported
  * by `runCapture` as a record rather than thrown, so discarding the return value
@@ -1228,9 +1276,9 @@ async function defaultRecordRuns({ count, outputBase, scenarioOffset = 0 }) {
       exists: existsSync,
       resolveOutputPaths,
     });
-    const args = scenario
-      ? parseCaptureArgs(['--scenario', scenario])
-      : parseCaptureArgs([]);
+    // The fill tail (not the 5 000 ms default) keeps the telemetry snapshot
+    // ahead of the game's defeat-restart dwell (AH-0MY7T2BC90075QP8).
+    const args = parseCaptureArgs(fillCaptureArgv(scenario));
     const expectedPaths = fillOutputPaths(base, 1);
     let clip;
     try {

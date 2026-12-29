@@ -29,6 +29,23 @@ export const DEFAULT_PROMO_MAX_WALL_CLOCK_MS: number;
  * (AH-0MX2I9R9I003RJZB). Derived from the capture-scenario registry.
  */
 export const PROMO_FILL_SCENARIOS: readonly string[];
+/**
+ * Safety margin between a fill batch's post-signal capture tail and the
+ * game's defeat-restart dwell, in milliseconds (AH-0MY7T2BC90075QP8).
+ */
+export const PROMO_FILL_SNAPSHOT_MARGIN_MS: number;
+/**
+ * Post-signal tail for every promo fill batch capture: `DEMO_GAME_OVER_DWELL_MS`
+ * minus `PROMO_FILL_SNAPSHOT_MARGIN_MS` (3 000 ms at the shipped 5 000 ms
+ * dwell), so the telemetry snapshot lands before the defeat restart resets the
+ * page's telemetry buffer.
+ */
+export const PROMO_FILL_TAIL_MS: number;
+/**
+ * Capture argv for one fill batch run: the fill tail plus the scenario when
+ * one is planned (AH-0MY7T2BC90075QP8).
+ */
+export function fillCaptureArgv(scenario: string | null): string[];
 export const USAGE_TEXT: string;
 
 /** The surviving option surface (discovery is this script's job now). */
