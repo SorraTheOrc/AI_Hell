@@ -509,7 +509,14 @@ describe('capture seam — repeat rule and replay guard (AC4)', () => {
 });
 
 describe('property — every generated grant resolves to its catalogue entry (AC1/AC5)', () => {
-  it('over many seeds, ring indices and ownership states, no grant is unknown or a silent no-op', () => {
+  // This property test sweeps 25 seeds x 8 ring indices x 3 ownership states
+  // (16,200 hex grants) plus the no-op loop — ~210 ms on an idle host, but the
+  // shared host's load has been observed to slow it past Vitest's 5 s default
+  // (AH-0MY89IZRA0061VEU), failing on the timeout rather than an assertion.
+  // 60 s keeps >10x headroom over the observed contended worst case while
+  // still failing a genuine hang, matching the load-robust reasoning of
+  // AH-0MXHLKWLI007VJ9G and the heavy eval suites.
+  it('over many seeds, ring indices and ownership states, no grant is unknown or a silent no-op', { timeout: 60_000 }, () => {
     const partialOwnership: GrantOwnership = {
       unlockedHulls: [STARTER_HULL_ID, 'hull-2'],
       unlockedWeapons: GRANTABLE_IDS.filter(
