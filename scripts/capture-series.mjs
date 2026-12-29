@@ -384,6 +384,21 @@ export function extractActionIntensitySeriesFromRecords(
 }
 
 /**
+ * Reads an epoch-ms input strictly: `null`/`undefined`/blank or non-finite
+ * values are absent (`null`), never coerced to epoch 0. Explicit finite values
+ * (including numeric strings) keep their historic truncation.
+ *
+ * @param {unknown} raw
+ * @returns {number|null}
+ */
+function epochMsOrNull(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string' && raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? Math.trunc(value) : null;
+}
+
+/**
  * Builds the §7.5 video-join anchor object persisted as
  * `<run-id>.capture.json` (AC2).
  *
@@ -406,8 +421,14 @@ export function extractActionIntensitySeriesFromRecords(
  * the clip to an unrelated run's series, so no anchor with `offsetMs < 0` can
  * be built.
  *
+ * Epoch inputs are read strictly: `null`, `undefined`, blank strings and any
+ * non-finite value (`NaN`, `Infinity`) mean **absent** (AH-0MY7KUFU50063YV2).
+ * Coercing `null` through `Number()` yields `0` — epoch 1970, a real
+ * timestamp — which produced an exact-looking anchor with an enormous positive
+ * `offsetMs` for a run whose header had been evicted from the buffer.
+ *
  * @param {{
- *   captureStarted?: { event: string, atEpochMs: number } | null,
+ *   captureStarted?: { event: string, atEpochMs: number | null } | null,
  *   runStartedAtEpochMs?: number | null,
  * }} [anchor]
  * @returns {{
@@ -420,12 +441,8 @@ export function extractActionIntensitySeriesFromRecords(
  * }}
  */
 export function buildCaptureJoinAnchor(anchor = {}) {
-  const rawCapture = anchor.captureStarted?.atEpochMs;
-  const captureStartedAtEpochMs =
-    Number.isFinite(Number(rawCapture)) ? Math.trunc(Number(rawCapture)) : null;
-  const rawRunStart = anchor.runStartedAtEpochMs;
-  const runStartedAtEpochMs =
-    Number.isFinite(Number(rawRunStart)) ? Math.trunc(Number(rawRunStart)) : null;
+  const captureStartedAtEpochMs = epochMsOrNull(anchor.captureStarted?.atEpochMs);
+  const runStartedAtEpochMs = epochMsOrNull(anchor.runStartedAtEpochMs);
 
   const offsetMs =
     captureStartedAtEpochMs !== null && runStartedAtEpochMs !== null

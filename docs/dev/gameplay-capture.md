@@ -189,9 +189,13 @@ Every clip exports two artefacts alongside the WebM (basename-matched, e.g.
   capture_started − run_startedAt` is the exact constant a consumer
   subtracts from series `t` to get WebM timeline time
   (`videoTimeMs(t) = t − offsetMs`, clamped at 0). When either epoch is
-  missing (an older clip, telemetry off) the anchor flags itself
+  missing (an older clip, telemetry off, or a `null`/non-finite epoch — never
+  coerced to epoch 0, AH-0MY7KUFU50063YV2) the anchor flags itself
   `approximate` and the consumer falls back to the documented `--warmup`
-  heuristic (§7.5). A **negative** `offsetMs` is never exported: it would mean
+  heuristic (§7.5). The telemetry sink pins the run's `run_header` record, so a
+  long capture (50 s+, past the retention cap) keeps its `runSeed`/`startedAt`
+  and exports an exact anchor (AH-0MY7KUFU50063YV2). A **negative** `offsetMs`
+  is never exported: it would mean
   the telemetry run header started *after* `capture_started`, i.e. the buffer
   holds a later run than the clip recorded, so the export is rejected and the
   reason recorded in `seriesExportError` (AH-0MY73UAV4005U4BB).

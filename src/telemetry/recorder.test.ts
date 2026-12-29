@@ -221,6 +221,35 @@ describe('telemetry recorder — run header and schema version (AC1/AC6)', () =>
     expect(recorder.readBuffer()).toBe(`${window.lines.join('\n')}\n`);
   });
 
+  it('keeps the run header readable past ring capacity and the retention cap (AH-0MY7KUFU50063YV2)', async () => {
+    // A long promo run (>50 s): far more records than the default 512-record
+    // ring capacity, and far past a small retention cap, so the run's first
+    // run_header record would once have been evicted from the retained
+    // buffer — leaving the exported series with runSeed/startedAt null.
+    const writer = createMemoryLineWriter({ maxRetainedBytes: 8 * 1024 });
+    const recorder = createTelemetryRecorder(
+      enabledConfig({ bufferCapacity: 512, batchSize: 64, maxRetainedMessageBytes: 8 * 1024 }),
+      { lineWriter: writer, now: () => 1_700_000_000_000 },
+    );
+
+    recorder.startRun({ runSeed: 4242, startedAt: 1_700_000_000_000 });
+    for (let tick = 0; tick < 800; tick += 1) {
+      recorder.recordTick({ x: tick, padding: 'p'.repeat(64) }, { thrust: true });
+    }
+    await recorder.flush();
+
+    const buffer = recorder.readBuffer()!;
+    const lines = buffer.trimEnd().split('\n');
+    // The pinned run_header is still the buffer's first record, so the
+    // exported series keeps its runSeed/startedAt identity.
+    expect(lines[0]).toContain('"kind":"run_header"');
+    expect(lines[0]).toContain('"runSeed":4242');
+    expect(lines[0]).toContain('"startedAt":1700000000000');
+    // Bounded memory: the retained body stays at the cap plus the one pinned
+    // header line (a couple of hundred bytes) — the guarantee is unchanged.
+    expect(recorder.readByteLength()!).toBeLessThanOrEqual(8 * 1024 + 512);
+  });
+
   it('returns null windows from a sink that does not retain', async () => {
     const recorder = createTelemetryRecorder(enabledConfig(), { sink: new CapturingSink() });
     recorder.startRun({ runSeed: 1 });

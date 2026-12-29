@@ -496,6 +496,101 @@ describe('memory line writer — bounded retention and windowed read/drain (AH-0
 });
 
 /**
+ * Pinned run header (AH-0MY7KUFU50063YV2).
+ *
+ * A promo capture longer than the retention cap once lost its first
+ * `run_header` record to eviction, so the exported series carried
+ * `runSeed: null` / `startedAt: null` and the join anchor went approximate.
+ * The writer now pins the run header out-of-band: eviction never drops it,
+ * `read()` (the `window.__aiHellTelemetry`/capture contract) leads with it,
+ * and the absolute-offset windowing stays intact.
+ */
+describe('memory line writer — pinned run header survives eviction (AH-0MY7KUFU50063YV2)', () => {
+  /** The pinning seam added to the memory line writer. */
+  interface PinnableRetainedLineBuffer extends TelemetryLineBuffer {
+    readonly totalRecords: number;
+    readonly baseRecord: number;
+    dropConfirmed(absoluteCount: number): void;
+    readWindow(fromRecord: number, limits?: { maxBytes: number; maxRecords: number }): {
+      lines: readonly string[];
+      fromRecord: number;
+      nextRecord: number;
+    };
+    readByteLength(): number;
+  }
+
+  const makePinnableWriter = createMemoryLineWriter as unknown as (
+    options?: { readonly maxRetainedBytes?: number },
+  ) => PinnableRetainedLineBuffer;
+
+  /** An ASCII NDJSON line of exactly `bytes` characters, unique per index. */
+  function line(index: number, bytes = 10): string {
+    return `${'x'.repeat(bytes - 4)}${String(index).padStart(4, '0')}`;
+  }
+
+  it('keeps the pinned run header first in read() after eviction past the cap', () => {
+    // Cap sized for exactly three ten-byte lines (3 × 10 + 3 newlines = 33).
+    const writer = makePinnableWriter({ maxRetainedBytes: 33 });
+    // The run header (absolute record 0) is written pinned: it survives the
+    // cap even though it is the very first record.
+    writer.writeLine(line(0), { pin: true });
+    for (let i = 1; i < 10; i += 1) writer.writeLine(line(i));
+
+    // Records 0..7 are evicted; the pinned header survives out-of-band and
+    // the full-buffer read leads with it — the capture export still finds the
+    // run's identity instead of a headerless series.
+    expect(writer.read().trimEnd().split('\n')).toEqual([line(0), line(7), line(8), line(9)]);
+    expect(writer.totalRecords).toBe(10);
+    expect(writer.baseRecord).toBe(7);
+    // Bounded memory: the retained body stays at the cap plus the single
+    // pinned header line — the retention guarantee is unchanged.
+    expect(writer.readByteLength()).toBeLessThanOrEqual(33 + 11);
+  });
+
+  it('keeps the absolute-offset windowing intact around a pinned header', () => {
+    const writer = makePinnableWriter({ maxRetainedBytes: 33 });
+    writer.writeLine(line(0), { pin: true });
+    for (let i = 1; i < 6; i += 1) writer.writeLine(line(i));
+    writer.dropConfirmed(6); // the streamer confirmed the whole run
+
+    // The confirmed prefix (including the evicted header) is never re-read
+    // through the window; the retained tail keeps its absolute offsets.
+    expect(writer.baseRecord).toBe(4);
+    expect(writer.readWindow(0).fromRecord).toBe(4);
+    expect(writer.readWindow(4).lines).toEqual([line(4), line(5)]);
+    // ...but the full-buffer read still carries the pinned header first.
+    expect(writer.read().trimEnd().split('\n')[0]).toBe(line(0));
+  });
+
+  it('clears the pin on reset so a new run starts unpinned', () => {
+    const writer = makePinnableWriter({ maxRetainedBytes: 33 });
+    writer.writeLine(line(0), { pin: true });
+    writer.writeLine(line(1));
+
+    writer.reset();
+    expect(writer.totalRecords).toBe(0);
+    for (let i = 5; i < 9; i += 1) writer.writeLine(line(i));
+
+    // No pin carried over from the previous run: record 5 (now record 0)
+    // evicts like any other record.
+    expect(writer.read().trimEnd().split('\n')).toEqual([line(6), line(7), line(8)]);
+    expect(writer.baseRecord).toBe(1);
+  });
+
+  it('pins the run_header record through the JSONL sink', () => {
+    const writer = makePinnableWriter({ maxRetainedBytes: 100 });
+    const sink = new JsonlTelemetrySink(writer);
+
+    sink.write([HEADER]);
+    sink.write([EVENT, EVENT, EVENT]); // pushes the retained body over the cap
+
+    // The header record is pinned at the sink layer: it survives the
+    // eviction the event lines triggered.
+    expect(sink.read()!.startsWith(`${JSON.stringify(HEADER)}\n`)).toBe(true);
+  });
+});
+
+/**
  * Byte-length metering without re-serialising (AH-0MW2DC20A007TAVY).
  *
  * The dev recorder already knows every record's UTF-8 size when it appends it

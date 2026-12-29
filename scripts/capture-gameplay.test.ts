@@ -128,6 +128,7 @@ import {
   extractActionIntensitySeriesFromRecords,
   serialiseActionIntensitySeries,
 } from './capture-series.mjs';
+import { loadIntensityCorpus } from './intensity-arc.mjs';
 import {
   ACTION_INTENSITY_SERIES_SCHEMA_VERSION,
   parseActionIntensitySeries,
@@ -3631,6 +3632,42 @@ describe('buildCaptureJoinAnchor (AC2/AC4)', () => {
     expect(buildCaptureJoinAnchor({ runStartedAtEpochMs: 1_700_000_000_000 }).offsetMs).toBeNull();
   });
 
+  it('treats a null runStartedAtEpochMs as absent instead of coercing it to epoch 0', () => {
+    // AH-0MY7KUFU50063YV2: `Number.isFinite(Number(null))` is true, so the
+    // pre-fix anchor emitted `runStartedAtEpochMs: 0` (epoch), a huge
+    // positive `offsetMs` and `approximate: false` for a headerless/evicted
+    // run — an anchor that looked exact but mapped every sample to negative
+    // video time.
+    const anchor = buildCaptureJoinAnchor({
+      captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_500 },
+      runStartedAtEpochMs: null,
+    });
+    expect(anchor.runStartedAtEpochMs).toBeNull();
+    expect(anchor.offsetMs).toBeNull();
+    expect(anchor.approximate).toBe(true);
+
+    // Any non-finite value stays absent too (NaN/Infinity were already
+    // correct — the fix must not regress them).
+    for (const raw of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const nonFinite = buildCaptureJoinAnchor({
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_500 },
+        runStartedAtEpochMs: raw,
+      });
+      expect(nonFinite.runStartedAtEpochMs).toBeNull();
+      expect(nonFinite.approximate).toBe(true);
+    }
+
+    // The capture-start epoch is coerced the same way: an explicit null there
+    // is absent, never epoch 0.
+    const nullCapture = buildCaptureJoinAnchor({
+      captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: null as unknown as number },
+      runStartedAtEpochMs: 1_700_000_000_000,
+    });
+    expect(nullCapture.captureStartedAtEpochMs).toBeNull();
+    expect(nullCapture.offsetMs).toBeNull();
+    expect(nullCapture.approximate).toBe(true);
+  });
+
   it('rejects a negative join offset (telemetry run started after capture_started)', () => {
     // AH-0MY73UAV4005U4BB: a negative offset means the buffer holds a LATER
     // run than the clip recorded — structurally impossible for the recorded
@@ -3790,6 +3827,56 @@ describe('writeCaptureSeriesArtifacts (AC1/AC2/AC4)', () => {
     });
     expect(dirname(exportData.seriesOutput!)).toBe('capture-output');
     expect(basename(exportData.seriesOutput!)).toBe('run.action.jsonl');
+  });
+
+  it('flags a headerless (evicted-run) export approximate so the arc ingest cannot use it (AH-0MY7KUFU50063YV2)', () => {
+    written = freshWritten();
+    const exportData = writeCaptureSeriesArtifacts({
+      jsonl: [
+        // A long run whose run_header was evicted from the telemetry buffer:
+        // only tick records survive.
+        JSON.stringify(
+          telemetryTick(0, { ...actionSample(8, 0.21, 0.21, 0), nearMisses: 2 }, 1_000),
+        ),
+        JSON.stringify(
+          telemetryTick(6, { ...actionSample(13.5, 0.31, 0.24, 0.07), nearMisses: 1 }, 2_000),
+        ),
+      ].join('\n'),
+      outputPath: '/out/capture-output/promo-long.webm',
+      captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_050_000 },
+      mkdir,
+      writeFile,
+    });
+
+    expect(exportData.seriesRunSeed).toBeNull();
+    expect(exportData.seriesStartedAtEpochMs).toBeNull();
+    expect(exportData.anchorApproximate).toBe(true);
+    const anchor = JSON.parse(written[exportData.anchorOutput!]);
+    // The pre-fix coercion turned the absent run start into epoch 0 (a huge
+    // positive offset); it must stay an explicit null.
+    expect(anchor.runStartedAtEpochMs).toBeNull();
+    expect(anchor.offsetMs).toBeNull();
+    expect(anchor.approximate).toBe(true);
+
+    // The combined defect: such a clip must never be ingested as usable
+    // in-band footage — the ingest skips it as an approximate anchor
+    // (loadIntensityCorpus admits only exact, non-approximate anchors).
+    const files: Record<string, string> = {
+      [exportData.seriesOutput!]: written[exportData.seriesOutput!],
+      [exportData.anchorOutput!]: written[exportData.anchorOutput!],
+    };
+    expect(() =>
+      loadIntensityCorpus(['/out/capture-output/promo-long.webm'], {
+        dir: '/out/capture-output',
+        readFile: (path: string) => {
+          if (!Object.prototype.hasOwnProperty.call(files, path)) {
+            throw new Error(`ENOENT: no such file, open '${path}'`);
+          }
+          return files[path] as string;
+        },
+        warn: () => undefined,
+      }),
+    ).toThrow(/approximate-anchor/);
   });
 });
 
