@@ -950,10 +950,22 @@ const BOSS_NAME_POOL: readonly string[] = Object.freeze(
  * (which adds the level-bearing power-ups) so a fleet that already owns entries
  * can still be offered every unowned catalogue reward.
  */
+/**
+ * Hulls the catalogue ships as grant targets but the rotation does not offer
+ * **yet** (decision D5, slice AH-0MY7ZCJ2Z003F8WT): the offer wiring is the
+ * linked follow-on under epic AH-0MVWZYIWX0008C55. A held hull stays fully
+ * grantable through `resolveHexGrant`, but ring generation must not draw it,
+ * so adding it to the catalogue can neither shift the pinned golden sequence
+ * nor re-point a shipped ring's special-mission reward. The follow-on removes
+ * the hold when it wires the rotation.
+ */
+const ROTATION_HELD_HULL_IDS: ReadonlySet<string> = new Set(['hull-5']);
+
 const GRANT_POOL_IDS: readonly string[] = Object.freeze(
   HANGAR_CATALOGUE.filter(
     (entry) =>
       entry.id !== STARTER_HULL_ID &&
+      !ROTATION_HELD_HULL_IDS.has(entry.id) &&
       (entry.kind === 'hull' ||
         entry.kind === 'weapon' ||
         entry.kind === 'modifier'),
@@ -982,6 +994,7 @@ const GRANT_SELECTION_POOL_IDS: readonly string[] = Object.freeze(
   HANGAR_CATALOGUE.filter(
     (entry) =>
       entry.id !== STARTER_HULL_ID &&
+      !ROTATION_HELD_HULL_IDS.has(entry.id) &&
       (entry.kind === 'hull' ||
         entry.kind === 'weapon' ||
         entry.kind === 'modifier' ||
@@ -1143,7 +1156,10 @@ function pickOwnedAwareGrant(options: {
  */
 const HULL_GRANT_IDS: readonly string[] = Object.freeze(
   HANGAR_CATALOGUE.filter(
-    (entry) => entry.kind === 'hull' && entry.id !== STARTER_HULL_ID,
+    (entry) =>
+      entry.kind === 'hull' &&
+      entry.id !== STARTER_HULL_ID &&
+      !ROTATION_HELD_HULL_IDS.has(entry.id),
   ).map((entry) => entry.id),
 );
 

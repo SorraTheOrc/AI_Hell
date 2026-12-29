@@ -148,6 +148,21 @@ export interface HullRunStats {
   readonly startingLives: number;
   /** Movement-speed multiplier applied to the shared ship config. */
   readonly speedMultiplier: number;
+  /**
+   * Upgrade **bays** the hull carries (parent AH-0MWEUSVJ1007EXJY, slice
+   * AH-0MY7ZCJ2Z003F8WT): the one authored field that raises a run's permanent
+   * loadout cap above the shared `POWER_UP_SLOT_CAP` base.
+   *
+   * **Absent = zero bays**, i.e. the base cap every hull flies. A positive
+   * integer raises it by that many slots, clamped to `MAX_EQUIPMENT_SLOTS` by
+   * the one pure resolver (`hangarEquipmentCap`); a non-integer, negative or
+   * non-finite authored value clamps to zero bays and can never lower the cap
+   * below the base.
+   *
+   * Authored data only: the bays are a property of the hull, never a stored
+   * field, so the active hull id stays the single source of truth.
+   */
+  readonly upgradeBays?: number;
 }
 
 /** Fields every catalogue entry carries, whatever its kind. */
@@ -506,6 +521,30 @@ export const AUTHORED_ENTRIES: readonly HangarEntry[] = [
     baseDefence: 3,
     upgrades: { armour: 0, firepower: 0, systems: 0 },
     runStats: { startingLives: 4, speedMultiplier: 0.9 },
+  },
+  {
+    // The upgrade-bay reward hull (parent AH-0MWEUSVJ1007EXJY, slice
+    // AH-0MY7ZCJ2Z003F8WT): a **different** reward axis, not another life. It
+    // authors one `upgradeBays` slot above the shared base cap and carries
+    // **no extra hit points** — lives at the starter baseline and defence at or
+    // below the Bulwark — so the bay is the entire reward and the choice reads
+    // differently from the extra-life hulls above.
+    //
+    // **Deliberately grant-only**, exactly like `hull-4`: the entry exists so
+    // `isHullGrant` / `resolveHexGrant` accept a grant of it, its ring gate is
+    // {@link GRANT_ONLY_MIN_RING} and its zero price is never charged, so
+    // `canBuy` always reports `gated` and the attract bot never buys it.
+    id: 'hull-5',
+    kind: 'hull',
+    name: 'Fitters Hull',
+    description:
+      'A refit frame drilled for bolt-on upgrade bays: spare hardpoints where other hulls carry plating, so a loadout can run a slot deeper.',
+    price: { minerals: 0, cores: 0 },
+    minRing: GRANT_ONLY_MIN_RING,
+    starter: false,
+    baseDefence: 3,
+    upgrades: { armour: 0, firepower: 0, systems: 0 },
+    runStats: { startingLives: 3, speedMultiplier: 0.95, upgradeBays: 1 },
   },
   {
     id: 'hardened_plating',

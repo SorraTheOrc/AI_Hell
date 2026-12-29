@@ -35,6 +35,7 @@ import {
 } from './hangarWarStore';
 import * as hangarEconomyModule from './hangarEconomy';
 import { MAX_LEVEL } from '../GameState';
+import { MAX_EQUIPMENT_SLOTS, POWER_UP_SLOT_CAP } from '../constants';
 import type { DeployedShip, HangarState, SavedShipBuild } from './types';
 import {
   CORE_MINERAL_EQUIVALENT,
@@ -57,6 +58,7 @@ import {
   equipPrice,
   evolutionEligibility,
   findHangarEntry,
+  hangarEquipmentCap,
   hangarPermanentLevels,
   MINIMUM_PLAYER_STRENGTH,
   normalisePermanentLevels,
@@ -144,12 +146,14 @@ describe('hangar catalogue — the unlock tree is data of record', () => {
   it('offers three extra hulls, seventeen purchasable starting weapons and two modifiers', () => {
     const buyable = HANGAR_CATALOGUE.filter((item) => !item.starter);
 
-    // Three non-starter hulls: the ring-1 Bulwark, ring 2's extra-hit-points
+    // Four non-starter hulls: the ring-1 Bulwark, ring 2's extra-hit-points
     // `hull-3` and ring 1's grant-only `hull-4` (AH-0MWJ51KUS005WQK6). The
     // epic's "one extra hull" pin (AH-0MVU3VNJI00066YE) still describes the
     // MVP tree; the special rewards are the deliberate post-MVP additions, and
-    // `hull-4` is never sold (it is a resolution target only).
-    expect(buyable.filter((item) => item.kind === 'hull')).toHaveLength(3);
+    // `hull-4` is never sold (it is a resolution target only). `hull-5` is the
+    // grant-only upgrade-bay hull (AH-0MY7ZCJ2Z003F8WT) — a fourth hull id,
+    // also never sold.
+    expect(buyable.filter((item) => item.kind === 'hull')).toHaveLength(4);
     // Every non-excluded shipped weapon is for sale since the producer's price
     // ladder (AH-0MWWMIKCA0068VOT): the three shipped priced weapons plus the
     // free legacy starter `spread` (now a non-starter, parent
@@ -3456,6 +3460,78 @@ describe('economy upgrade rule — routed through the shared upgrade module (AH-
       expect(result.levels, testCase.name).toEqual(applied.snapshot);
       expect(result.hangar.bankedMinerals, testCase.name).toBe(applied.wallet.bankedMinerals);
       expect(result.hangar.bankedCores, testCase.name).toBe(applied.wallet.bankedCores);
+    }
+  });
+});
+
+/**
+ * The resolved run equipment cap (parent AH-0MWEUSVJ1007EXJY, slice
+ * AH-0MY7ZCJ2Z003F8WT).
+ *
+ * One pure resolver owns the whole rule: the authored `upgradeBays` count is
+ * added to the shared {@link POWER_UP_SLOT_CAP} **base** and clamped to the
+ * documented {@link MAX_EQUIPMENT_SLOTS} **ceiling**. A malformed authored
+ * value clamps to zero bays, so a typo in the catalogue can never hand a run a
+ * cap below the base it already flies.
+ */
+describe('hangarEquipmentCap — the resolved run equipment cap (AH-0MY7ZCJ2Z003F8WT)', () => {
+  /** A hull entry carrying `runStats.upgradeBays` exactly as authored. */
+  function hullWithBays(upgradeBays?: number) {
+    return {
+      kind: 'hull' as const,
+      runStats:
+        upgradeBays === undefined
+          ? { startingLives: 3, speedMultiplier: 1 }
+          : { startingLives: 3, speedMultiplier: 1, upgradeBays },
+    };
+  }
+
+  it('documents the base and the ceiling it clamps between', () => {
+    expect(POWER_UP_SLOT_CAP).toBe(6);
+    // Base 6 + at most 2 bays: the catalogue still ships more counted kinds
+    // than the ceiling, so even a maxed hull forces a loadout choice.
+    expect(MAX_EQUIPMENT_SLOTS).toBe(8);
+    expect(MAX_EQUIPMENT_SLOTS - POWER_UP_SLOT_CAP).toBe(2);
+  });
+
+  it('reads an absent authored count as the base cap', () => {
+    expect(hangarEquipmentCap(hullWithBays())).toBe(POWER_UP_SLOT_CAP);
+    // An entry with no run stats at all (every non-hull kind) reads the same.
+    expect(hangarEquipmentCap(entry('spread'))).toBe(POWER_UP_SLOT_CAP);
+    expect(hangarEquipmentCap(null)).toBe(POWER_UP_SLOT_CAP);
+    expect(hangarEquipmentCap(undefined)).toBe(POWER_UP_SLOT_CAP);
+  });
+
+  it('adds an authored raised count above the base', () => {
+    expect(hangarEquipmentCap(hullWithBays(1))).toBe(POWER_UP_SLOT_CAP + 1);
+    expect(hangarEquipmentCap(hullWithBays(2))).toBe(MAX_EQUIPMENT_SLOTS);
+  });
+
+  it('clamps an over-ceiling authored count at the ceiling', () => {
+    expect(hangarEquipmentCap(hullWithBays(3))).toBe(MAX_EQUIPMENT_SLOTS);
+    expect(hangarEquipmentCap(hullWithBays(99))).toBe(MAX_EQUIPMENT_SLOTS);
+  });
+
+  it('clamps a malformed authored count to zero bays, never below the base', () => {
+    for (const authored of [-1, -0.5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(
+        hangarEquipmentCap(hullWithBays(authored)),
+        `authored ${authored}`,
+      ).toBe(POWER_UP_SLOT_CAP);
+    }
+  });
+
+  it('resolves the shipped bay hull one slot above the base', () => {
+    expect(hangarEquipmentCap(entry('hull-5'))).toBe(POWER_UP_SLOT_CAP + 1);
+  });
+
+  it('never lowers the cap below the base for any shipped hull', () => {
+    for (const hull of HANGAR_CATALOGUE.filter(
+      (candidate) => candidate.kind === 'hull',
+    )) {
+      const cap = hangarEquipmentCap(hull);
+      expect(cap, hull.id).toBeGreaterThanOrEqual(POWER_UP_SLOT_CAP);
+      expect(cap, hull.id).toBeLessThanOrEqual(MAX_EQUIPMENT_SLOTS);
     }
   });
 });

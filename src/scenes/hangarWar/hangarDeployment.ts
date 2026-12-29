@@ -50,8 +50,10 @@ import type { ShipConfig } from '../../core/configTypes';
 import { scaleShipConfigForHull } from '../../core/hangarWar/hullSpeed';
 import { parseHangarWarPayload } from '../../core/hangarWar/hangarWarStore';
 import type { LevelDefinition } from '../../waves/Formations';
+import { MAX_EQUIPMENT_SLOTS, POWER_UP_SLOT_CAP } from '../../core/constants';
 import {
   findHangarEntry,
+  hangarEquipmentCap,
   hangarPermanentLevels,
   normalisePermanentLevels,
   ownedLevelBearingPowerUpLevels,
@@ -158,6 +160,18 @@ export interface HangarWarDeployment {
   readonly startingLives: number;
   /** Movement-speed multiplier applied to the shared ship config. */
   readonly speedMultiplier: number;
+  /**
+   * The run's resolved permanent loadout cap (parent AH-0MWEUSVJ1007EXJY, slice
+   * AH-0MY7ZCJ2Z003F8WT).
+   *
+   * Always resolved by {@link buildHangarDeployment} through the economy's one
+   * pure rule (`hangarEquipmentCap`): the shared `POWER_UP_SLOT_CAP` base plus
+   * the active hull's authored upgrade bays, clamped to the
+   * `MAX_EQUIPMENT_SLOTS` ceiling. It is **launch data only** — no bay field is
+   * ever written to the war payload, so the active hull id stays the single
+   * source of truth (producer answer Q3 = a).
+   */
+  readonly equipmentCap: number;
   /** Shipped weapon ids the deployment starts armed with. */
   readonly startingWeapons: readonly WeaponId[];
   /**
@@ -482,6 +496,9 @@ export function buildHangarDeployment(
     hullId: hull?.id ?? STARTER_HULL_ID,
     startingLives: resolveStartingLives(hull, loadout.modifiers, catalogue),
     speedMultiplier: hull?.runStats.speedMultiplier ?? 1,
+    // The resolved equipment cap travels with the loadout: the run reads the
+    // number instead of re-deriving the hull's authored bays.
+    equipmentCap: hangarEquipmentCap(hull),
     startingWeapons,
     weaponLevels: carriedWeaponLevels(startingWeapons, levels),
     powerUpLevels: (loadout.powerUps ?? []).map((id) => ({
@@ -588,6 +605,13 @@ export function readHangarWarDeployment(
       MAX_LIVES,
     ),
     speedMultiplier: speed,
+    // Parsed by **presence**: a deployment record from before the cap landed
+    // carries no field and reads as the base cap, exactly like the other launch
+    // stats; a present value clamps into the documented range.
+    equipmentCap:
+      typeof raw.equipmentCap === 'number'
+        ? clampInt(raw.equipmentCap, POWER_UP_SLOT_CAP, MAX_EQUIPMENT_SLOTS)
+        : POWER_UP_SLOT_CAP,
     startingWeapons: toStringList(raw.startingWeapons) as WeaponId[],
     weaponLevels: levels.weapons,
     powerUpLevels: levels.powerUps,

@@ -15,7 +15,7 @@ import Phaser from 'phaser';
 import { advanceGame, bootScene, BootedGame } from '../test/gameHarness';
 import { ShipConfig, DEFAULT_CONFIG } from '../core/config';
 import { seedConfigStore } from '../core/configStore';
-import { PLAYER_BULLET_SPEED, WEAPON_TIMEOUT_MS } from '../core/constants';
+import { PLAYER_BULLET_SPEED, POWER_UP_SLOT_CAP, WEAPON_TIMEOUT_MS } from '../core/constants';
 import { DEFAULT_RULES, RULES_STORAGE_KEY, saveRules } from '../core/rules';
 import { createBeatClock, isOnGrid } from '../utils/beat';
 import { euclidPattern, isOnset } from '../utils/euclid';
@@ -2719,6 +2719,7 @@ describe('Player — owned-tier weapon evolution (AH-0MWU7BBLP0018UZ7)', () => {
       hullId: 'scout',
       startingLives: 3,
       speedMultiplier: 1,
+      equipmentCap: POWER_UP_SLOT_CAP,
       startingWeapons,
       weaponLevels,
       powerUpLevels: [],
