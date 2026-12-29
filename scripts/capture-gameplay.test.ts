@@ -108,6 +108,7 @@ import {
   runCaptureIterations,
   runCaptureSession,
   readDevTelemetryBufferInChunks,
+  readDevTelemetryChunk,
   TELEMETRY_READ_CHUNK_CHARS,
   summariseCaptureBatch,
   uniquifyOutputPath,
@@ -1576,9 +1577,15 @@ describe('dev telemetry buffer reader (AH-0MVIRYGD1000JVY3)', () => {
   });
 });
 
-describe('chunked telemetry read (AH-0MVNVGP55002G0KH)', () => {
-  type SliceRequest = { offset: number; chunkChars: number };
-  type SliceResult = { total: number; chunk: string };
+describe('chunked telemetry read (AH-0MVNVGP55002G0KH, AH-0MY7TW3810021I59)', () => {
+  type SliceRequest = { offset: number; chunkChars: number; snapshotId?: string };
+  type SliceResult = {
+    total: number;
+    chunk: string;
+    ok?: boolean;
+    error?: string;
+    changed?: boolean;
+  };
 
   /** A fake `page.evaluate` that runs the serialised reader against `scope`. */
   function fakeEvaluate(
@@ -1591,9 +1598,17 @@ describe('chunked telemetry read (AH-0MVNVGP55002G0KH)', () => {
     };
   }
 
-  it('assembles the buffer from bounded slices, byte-for-byte', async () => {
+  it('assembles the buffer from bounded slices, byte-for-byte, with one snapshot read', async () => {
     const content = '{"kind":"tick","tick":1}\n'.repeat(5);
-    const scope = { __aiHellTelemetry: { read: () => content } };
+    let reads = 0;
+    const scope = {
+      __aiHellTelemetry: {
+        read: () => {
+          reads += 1;
+          return content;
+        },
+      },
+    };
     const seen: SliceRequest[] = [];
 
     await expect(
@@ -1607,6 +1622,10 @@ describe('chunked telemetry read (AH-0MVNVGP55002G0KH)', () => {
       seen.map((_, index) => index * 16),
     );
     expect(seen.every((call) => call.chunkChars === 16)).toBe(true);
+    // AH-0MY7TW3810021I59: the whole NDJSON is built ONCE per read, never per
+    // chunk, and every slice request shares the one snapshot id.
+    expect(reads).toBe(1);
+    expect(new Set(seen.map((call) => call.snapshotId)).size).toBe(1);
   });
 
   it('reads a whole small buffer in one slice without an extra call', async () => {
@@ -1631,20 +1650,144 @@ describe('chunked telemetry read (AH-0MVNVGP55002G0KH)', () => {
     await expect(readDevTelemetryBufferInChunks(fakeEvaluate(empty))).resolves.toBe('');
   });
 
-  it('degrades rather than mixing two runs when the buffer resets mid-read', async () => {
-    // The first slice sees the ended run; the game then starts a new one and
-    // the buffer is shorter. Mixing them would corrupt the series.
-    const lengths = [64, 16];
-    let call = 0;
+  it('discards and surfaces a failed later chunk instead of returning a partial prefix', async () => {
+    const content = '{"kind":"tick","tick":1}\n'.repeat(5);
+    const scope = { __aiHellTelemetry: { read: () => content } };
+    let calls = 0;
+    const evaluate = async (
+      fn: (args: SliceRequest, s?: object) => SliceResult,
+      arg: SliceRequest,
+    ): Promise<SliceResult> => {
+      calls += 1;
+      if (calls === 2) {
+        return { total: 0, chunk: '', ok: false, error: 'page-side read failed' };
+      }
+      return fn(arg, scope);
+    };
+
+    await expect(
+      readDevTelemetryBufferInChunks(evaluate, { chunkChars: 16 }),
+    ).rejects.toThrow(/page-side read failed/);
+  });
+
+  it('discards and surfaces an evaluate rejection mid-read', async () => {
+    const content = '{"kind":"tick","tick":1}\n'.repeat(5);
+    const scope = { __aiHellTelemetry: { read: () => content } };
+    let calls = 0;
+    const evaluate = async (
+      fn: (args: SliceRequest, s?: object) => SliceResult,
+      arg: SliceRequest,
+    ): Promise<SliceResult> => {
+      calls += 1;
+      if (calls === 2) throw new Error('Target closed');
+      return fn(arg, scope);
+    };
+
+    await expect(
+      readDevTelemetryBufferInChunks(evaluate, { chunkChars: 16 }),
+    ).rejects.toThrow(/read failed at offset 16.*Target closed/i);
+  });
+
+  it('surfaces a page-side accessor error instead of an empty series', async () => {
     const scope = {
       __aiHellTelemetry: {
-        read: () => 'x'.repeat(lengths[Math.min(call++, lengths.length - 1)]),
+        read: () => {
+          throw new Error('buffer exploded');
+        },
       },
     };
 
     await expect(
-      readDevTelemetryBufferInChunks(fakeEvaluate(scope), { chunkChars: 32 }),
-    ).resolves.toBe('');
+      readDevTelemetryBufferInChunks(fakeEvaluate(scope), { chunkChars: 16 }),
+    ).rejects.toThrow(/buffer exploded/);
+  });
+
+  it('reports an explicit error from the in-page reader on a read failure', () => {
+    const scope = {
+      __aiHellTelemetry: {
+        read: () => {
+          throw new Error('boom');
+        },
+      },
+    };
+
+    const result = readDevTelemetryChunk(
+      { offset: 0, chunkChars: 16, snapshotId: 's1' },
+      scope,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.total).toBe(0);
+    expect(result.error).toMatch(/boom/);
+  });
+
+  it('discards rather than mixing two runs when the buffer resets mid-read', async () => {
+    // The first slice sees the ended run; the game then starts a new one and
+    // the buffer is shorter. Mixing them would corrupt the series, so the read
+    // is discarded and surfaced.
+    let size = 64;
+    const scope = {
+      __aiHellTelemetry: {
+        read: () => 'x'.repeat(size),
+        byteLength: () => size,
+      },
+    };
+    let calls = 0;
+    const evaluate = async (
+      fn: (args: SliceRequest, s?: object) => SliceResult,
+      arg: SliceRequest,
+    ): Promise<SliceResult> => {
+      const result = fn(arg, scope);
+      calls += 1;
+      if (calls === 1) size = 16;
+      return result;
+    };
+
+    await expect(
+      readDevTelemetryBufferInChunks(evaluate, { chunkChars: 32 }),
+    ).rejects.toThrow(/changed during read/);
+  });
+
+  it('never returns a partial prefix when the reported total changes mid-read', async () => {
+    const scope = { __aiHellTelemetry: { read: () => 'x'.repeat(64) } };
+    let calls = 0;
+    const evaluate = async (
+      fn: (args: SliceRequest, s?: object) => SliceResult,
+      arg: SliceRequest,
+    ): Promise<SliceResult> => {
+      const result = fn(arg, scope);
+      calls += 1;
+      if (calls === 2) return { total: 16, chunk: 'x'.repeat(16), ok: true };
+      return result;
+    };
+
+    await expect(
+      readDevTelemetryBufferInChunks(evaluate, { chunkChars: 32 }),
+    ).rejects.toThrow(/changed during read/);
+  });
+
+  it('exports a long (>8 MiB) buffer spanning the whole run with one snapshot read', async () => {
+    const content = 'x'.repeat(8 * 1024 * 1024 + 123);
+    let reads = 0;
+    const scope = {
+      __aiHellTelemetry: {
+        read: () => {
+          reads += 1;
+          return content;
+        },
+      },
+    };
+    const seen: SliceRequest[] = [];
+
+    const assembled = await readDevTelemetryBufferInChunks(
+      fakeEvaluate(scope, seen),
+    );
+
+    expect(assembled).toBe(content);
+    expect(assembled.length).toBe(content.length);
+    expect(seen.length).toBe(
+      Math.ceil(content.length / TELEMETRY_READ_CHUNK_CHARS),
+    );
+    expect(reads).toBe(1);
   });
 
   it('keeps the default slice well inside the 8 MiB upload cap', async () => {
@@ -2119,6 +2262,19 @@ describe('multi-iteration capture loop and batch JSON (AH-0MUYTK941005E2M4)', ()
         ok: true,
         exitCode: 0,
       },
+    );
+  });
+
+  it('buildIterationRecord surfaces a degraded series export', () => {
+    const record = buildIterationRecord(
+      1,
+      clip({
+        output: '/tmp/x-1.webm',
+        seriesExportError: 'Telemetry buffer read failed at offset 0: boom',
+      }),
+    );
+    expect(record.seriesExportError).toBe(
+      'Telemetry buffer read failed at offset 0: boom',
     );
   });
 

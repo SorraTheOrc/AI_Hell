@@ -466,26 +466,45 @@ export const TELEMETRY_READ_CHUNK_CHARS: number;
 
 /** One in-page slice read; reports the buffer's total length alongside the slice. */
 export function readDevTelemetryChunk(
-  args?: { offset: number; chunkChars: number },
+  args?: { offset: number; chunkChars: number; snapshotId?: string },
   scope?: object,
-): { total: number; chunk: string };
+): {
+  total: number;
+  chunk: string;
+  ok: boolean;
+  error?: string;
+  changed?: boolean;
+};
 
 /**
  * Reads the run's in-memory telemetry buffer in bounded slices
  * (AH-0MVNVGP55002G0KH): byte-for-byte the same content as
  * {@link readDevTelemetryBuffer}, but no single page→node message carries more
- * than {@link TELEMETRY_READ_CHUNK_CHARS} characters. `evaluate` mirrors
- * `(fn, arg) => page.evaluate(fn, arg)`; `''` when the buffer is absent, empty
- * or reset between slices.
+ * than {@link TELEMETRY_READ_CHUNK_CHARS} characters. Each call takes one
+ * in-page snapshot and slices from it (AH-0MY7TW3810021I59). `evaluate`
+ * mirrors `(fn, arg) => page.evaluate(fn, arg)`; resolves `''` when the buffer
+ * is absent or empty, and rejects when the read fails or is partial.
  */
 export function readDevTelemetryBufferInChunks(
   evaluate: (
     fn: (
-      args?: { offset: number; chunkChars: number },
+      args?: { offset: number; chunkChars: number; snapshotId?: string },
       scope?: object,
-    ) => { total: number; chunk: string },
-    arg: { offset: number; chunkChars: number },
-  ) => Promise<{ total: number; chunk: string }>,
+    ) => {
+      total: number;
+      chunk: string;
+      ok?: boolean;
+      error?: string;
+      changed?: boolean;
+    },
+    arg: { offset: number; chunkChars: number; snapshotId: string },
+  ) => Promise<{
+    total: number;
+    chunk: string;
+    ok?: boolean;
+    error?: string;
+    changed?: boolean;
+  }>,
   options?: { chunkChars?: number },
 ): Promise<string>;
 /** Writes exported bot-tuning state into the page's localStorage pre-boot. */
@@ -525,6 +544,8 @@ export interface CaptureIterationRecord {
   anchorOutput?: string | null;
   /** Number of extracted action-intensity samples (0 = header-only). */
   seriesSampleCount?: number;
+  /** Set when the action-intensity series export degraded or failed. */
+  seriesExportError?: string | null;
 }
 
 /** The aggregate shape a multi-clip `--count` run returns. */

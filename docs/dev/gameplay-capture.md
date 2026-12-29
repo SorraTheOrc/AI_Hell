@@ -209,14 +209,23 @@ than silently written (AH-0MY73UAV4005U4BB).
 The export is **additive and tolerant**: it cannot fail a clip (a failed
 write degrades to `seriesOutput: null`/`anchorOutput: null` on the result),
 and a telemetry-less or interrupted run writes a valid **header-only**
-series (AC3). The dev JSONL sink keeps the run in an **in-memory, per-run
+series (AC3). It is **never silently truncated** (AH-0MY7TW3810021I59): the
+chunked read discards any partial/failed read and surfaces the reason in
+`seriesExportError` on the clip result (and the batch iteration record), so a
+degraded clip is visible instead of looking complete. The dev JSONL sink keeps
+the run in an **in-memory, per-run
 buffer** (`startRun()` resets it), which the dev-gated
 `window.__aiHellTelemetry.read()` accessor exposes to the capture script
-(AH-0MVIRYGD1000JVY3). Telemetry never uses `localStorage`, so a long busy
+(AH-0MVIRYGD1000JVY3); its optional O(1) `byteLength()` lets the chunked read
+detect a buffer reset between slices (AH-0MY7TW3810021I59). Telemetry never
+uses `localStorage`, so a long busy
 run is captured in full — there is no storage-quota truncation, and the
 previous prefix-only series for long runs can no longer occur. The accessor
 is installed only in a dev build, so a production bundle has no telemetry
-page global at all.
+page global at all. The same visible-degradation rule applies when
+`scripts/record-session.mjs` finalises a recording through the same chunked
+read: a failed final read keeps the crash-safe checkpoint partial and reports
+the failure instead of writing a truncated recording.
 
 ## Compiling captured clips with vidc
 
@@ -1401,7 +1410,12 @@ run-length-proportional message class existed when the capture reads the buffer
 back for the series export, so that read is **chunked** too
 (`readDevTelemetryBufferInChunks`, ≤ `TELEMETRY_READ_CHUNK_CHARS` = 2 Mi chars
 per slice) — no single page→node message on the capture path grows with the
-run. Measured on a 420 s `--diagnostics` soak (AH-0MVNVGP55002G0KH):
+run. Each chunked read takes **one** in-page snapshot of the buffer and slices
+from it (`readDevTelemetryChunk`), so the whole NDJSON is never re-joined per
+chunk; a page-side read failure returns an explicit `ok: false`/`error` result
+and the caller discards the partial read and surfaces `seriesExportError`
+(AH-0MY7TW3810021I59). Measured on a 420 s `--diagnostics` soak
+(AH-0MVNVGP55002G0KH):
 `transport.maxMessageBytes` fell from **37.9 MiB** pre-fix (the whole run's
 upload delivered as one message) to **4.63 MiB** post-fix — the largest
 message left on the path is a single chunked telemetry read, comfortably under

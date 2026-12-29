@@ -7481,7 +7481,10 @@ export class PlayScene extends CombatScene<
     // the run from here instead of the retired localStorage sink
     // (AH-0MVIRYGD1000JVY3, AC5). The installer is dev-gated, so a production
     // bundle never writes the global.
-    installDevTelemetryBuffer(() => this.runTelemetry.readBuffer());
+    installDevTelemetryBuffer(
+      () => this.runTelemetry.readBuffer(),
+      () => this.runTelemetry.readByteLength(),
+    );
     this.runTelemetry.startRun(this.getRunSeed());
     // Subscribe the streaming uploader to the run that just started. The load
     // is async (a dynamic import the production build eliminates) but the

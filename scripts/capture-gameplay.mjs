@@ -54,7 +54,9 @@
  *    video-join anchor (`<run-id>.capture.json`) alongside the WebM
  *    (AH-0MVDV4DMY001Z7CU). The export reuses the canonical series format
  *    (`docs/dev/action-intensity.md` §7.2–§7.3) and is additive — a partial
- *    or telemetry-less run simply writes a header-only series.
+ *    or telemetry-less run simply writes a header-only series. A failed or
+ *    partial telemetry read is discarded and surfaced in `seriesExportError`
+ *    rather than exported as a silent prefix (AH-0MY7TW3810021I59).
  *
  * Output format is WebM/VP9. MP4 transcoding is intentionally **not** done
  * here: the SpikeBox Playwright build ships a minimal ffmpeg with no VP9
@@ -1313,27 +1315,94 @@ export const TELEMETRY_READ_CHUNK_CHARS = 2 * 1024 * 1024;
  * `scope.__aiHellTelemetry`. Reports the buffer's total length alongside the
  * slice so the caller can detect a buffer reset between reads.
  *
- * @param {{ offset: number, chunkChars: number }} [args]
+ * With a `snapshotId` the buffer is read **once** and cached on the accessor
+ * for the lifetime of that read; every slice comes from that snapshot
+ * (AH-0MY7TW3810021I59). Previously each slice re-joined the whole NDJSON
+ * buffer (`accessor.read()`), making a long export O(n²) and letting a
+ * page-side failure silently truncate the series. When the accessor exposes
+ * `byteLength()`, a reset/growth between slices is reported as `changed` so
+ * two runs are never mixed.
+ *
+ * A page-side failure returns `ok: false` with an `error` message instead of
+ * masquerading as an empty buffer (`total: 0`), so the caller can discard the
+ * partial read and surface the failure.
+ *
+ * @param {{ offset: number, chunkChars: number, snapshotId?: string }} [args]
  * @param {object} [scope]
- * @returns {{ total: number, chunk: string }}
+ * @returns {{ total: number, chunk: string, ok: boolean, error?: string, changed?: boolean }}
  */
 export function readDevTelemetryChunk(
   args = { offset: 0, chunkChars: 2 * 1024 * 1024 },
   scope = globalThis,
 ) {
   const accessor = scope ? scope.__aiHellTelemetry : undefined;
-  if (!accessor || typeof accessor.read !== 'function') return { total: 0, chunk: '' };
+  if (!accessor || typeof accessor.read !== 'function') {
+    return { total: 0, chunk: '', ok: true };
+  }
+  const offset = Number(args && args.offset) || 0;
+  const chunkChars = Number(args && args.chunkChars) || 2 * 1024 * 1024;
+  const snapshotId =
+    args && typeof args.snapshotId === 'string' ? args.snapshotId : null;
   try {
-    const content = accessor.read();
-    if (typeof content !== 'string') return { total: 0, chunk: '' };
-    const offset = Number(args && args.offset) || 0;
-    const chunkChars = Number(args && args.chunkChars) || 2 * 1024 * 1024;
-    return { total: content.length, chunk: content.slice(offset, offset + chunkChars) };
-  } catch {
-    // A page-side read failure degrades to "no telemetry", never an error.
-    return { total: 0, chunk: '' };
+    let snapshot = snapshotId && accessor.__chunkSnapshot;
+    if (!snapshot || snapshot.id !== snapshotId) {
+      const content = accessor.read();
+      if (content === null || content === undefined) {
+        return { total: 0, chunk: '', ok: true };
+      }
+      if (typeof content !== 'string') {
+        return {
+          total: 0,
+          chunk: '',
+          ok: false,
+          error: 'telemetry buffer read did not return a string',
+        };
+      }
+      snapshot = {
+        id: snapshotId,
+        content,
+        total: content.length,
+        byteLength:
+          typeof accessor.byteLength === 'function'
+            ? accessor.byteLength()
+            : null,
+      };
+      if (snapshotId) accessor.__chunkSnapshot = snapshot;
+    } else if (typeof accessor.byteLength === 'function') {
+      const liveBytes = accessor.byteLength();
+      if (
+        typeof liveBytes === 'number' &&
+        typeof snapshot.byteLength === 'number' &&
+        liveBytes !== snapshot.byteLength
+      ) {
+        accessor.__chunkSnapshot = null;
+        return {
+          total: 0,
+          chunk: '',
+          ok: false,
+          changed: true,
+          error: `telemetry buffer changed during read (${snapshot.byteLength} → ${liveBytes} bytes)`,
+        };
+      }
+    }
+    const chunk = snapshot.content.slice(offset, offset + chunkChars);
+    if (snapshotId && offset + chunkChars >= snapshot.total) {
+      // Final slice served: release the cached snapshot (page memory).
+      accessor.__chunkSnapshot = null;
+    }
+    return { total: snapshot.total, chunk, ok: true };
+  } catch (error) {
+    accessor.__chunkSnapshot = null;
+    return {
+      total: 0,
+      chunk: '',
+      ok: false,
+      error: error && error.message ? error.message : String(error),
+    };
   }
 }
+
+let telemetrySnapshotSequence = 0;
 
 /**
  * Reads the run's telemetry buffer in bounded slices
@@ -1341,17 +1410,25 @@ export function readDevTelemetryChunk(
  *
  * Equivalent to {@link readDevTelemetryBuffer} — the caller gets exactly the
  * same JSONL string — but no single page→node message carries more than
- * {@link TELEMETRY_READ_CHUNK_CHARS} characters. If the buffer's length
- * changes between slices (the game started a new run and reset it) the partial
- * read is discarded and `''` returned, so the caller degrades to a
- * header-only series instead of mixing two runs.
+ * {@link TELEMETRY_READ_CHUNK_CHARS} characters. Each call takes **one**
+ * in-page snapshot of the buffer and slices from it, so the whole NDJSON is
+ * never re-joined per chunk (AH-0MY7TW3810021I59).
+ *
+ * A failed or partial read is discarded and surfaced (the promise rejects)
+ * instead of returning a partial prefix as a valid series. That includes a
+ * page-side read failure, an `evaluate` rejection, a chunk shorter than
+ * expected, a total length that changes mid-read, and a buffer reset/growth
+ * reported by the in-page snapshot check. A genuinely absent or empty buffer
+ * still returns `''` (telemetry disabled — the caller writes a header-only
+ * series, AC3 of AH-0MVDV4DMY001Z7CU).
  *
  * `evaluate` is injected (`(fn, arg) => page.evaluate(fn, arg)`) so the
  * assembly logic is unit-testable without a browser.
  *
- * @param {(fn: Function, arg: object) => Promise<{ total: number, chunk: string }>} evaluate
+ * @param {(fn: Function, arg: object) => Promise<{ total: number, chunk: string, ok?: boolean, error?: string }>} evaluate
  * @param {{ chunkChars?: number }} [options]
- * @returns {Promise<string>} The buffer's JSONL content, or `''`.
+ * @returns {Promise<string>} The buffer's JSONL content, or `''` when absent/empty.
+ * @throws {Error} When the buffer read fails or is incomplete/partial.
  */
 export async function readDevTelemetryBufferInChunks(evaluate, options = {}) {
   const requested = Number(options.chunkChars);
@@ -1359,15 +1436,69 @@ export async function readDevTelemetryBufferInChunks(evaluate, options = {}) {
     Number.isInteger(requested) && requested > 0
       ? Math.min(requested, TELEMETRY_READ_CHUNK_CHARS)
       : TELEMETRY_READ_CHUNK_CHARS;
+  telemetrySnapshotSequence += 1;
+  const snapshotId = `telemetry-${Date.now().toString(36)}-${telemetrySnapshotSequence}`;
   const parts = [];
   let expectedTotal = null;
   for (let offset = 0; ; offset += chunkChars) {
-    const { total, chunk } = await evaluate(readDevTelemetryChunk, { offset, chunkChars });
-    if (!total || typeof chunk !== 'string') return parts.length ? parts.join('') : '';
-    if (expectedTotal === null) expectedTotal = total;
-    else if (total !== expectedTotal) return '';
+    let result;
+    try {
+      result = await evaluate(readDevTelemetryChunk, {
+        offset,
+        chunkChars,
+        snapshotId,
+      });
+    } catch (error) {
+      const message = error && error.message ? error.message : String(error);
+      throw new Error(
+        `Telemetry buffer read failed at offset ${offset}: ${message}`,
+      );
+    }
+    const total = Number(result && result.total);
+    const chunk = result && result.chunk;
+    if (!result || result.ok === false || result.error) {
+      const reason =
+        result && result.error ? result.error : 'page returned no chunk';
+      throw new Error(
+        `Telemetry buffer read failed at offset ${offset}: ${reason}`,
+      );
+    }
+    if (!Number.isFinite(total) || typeof chunk !== 'string') {
+      throw new Error(
+        `Telemetry buffer read returned an invalid chunk at offset ${offset}`,
+      );
+    }
+    if (expectedTotal === null) {
+      if (total === 0) {
+        if (chunk !== '') {
+          throw new Error(
+            'Telemetry buffer read returned unexpected data for an empty buffer',
+          );
+        }
+        return '';
+      }
+      expectedTotal = total;
+    } else if (total !== expectedTotal) {
+      throw new Error(
+        `Telemetry buffer changed during read (${expectedTotal} → ${total} chars)`,
+      );
+    }
+    const expectedLength = Math.min(chunkChars, expectedTotal - offset);
+    if (chunk.length !== expectedLength) {
+      throw new Error(
+        `Telemetry buffer read returned ${chunk.length} chars at offset ${offset}, expected ${expectedLength}`,
+      );
+    }
     parts.push(chunk);
-    if (offset + chunkChars >= expectedTotal) return parts.join('');
+    if (offset + chunkChars >= expectedTotal) {
+      const joined = parts.join('');
+      if (joined.length !== expectedTotal) {
+        throw new Error(
+          `Telemetry buffer read assembled ${joined.length} of ${expectedTotal} chars`,
+        );
+      }
+      return joined;
+    }
   }
 }
 
@@ -2183,6 +2314,7 @@ export function buildIterationRecord(index, clip) {
     seriesOutput: clip.seriesOutput ?? null,
     anchorOutput: clip.anchorOutput ?? null,
     seriesSampleCount: clip.seriesSampleCount ?? 0,
+    seriesExportError: clip.seriesExportError ?? null,
   };
 }
 
@@ -2556,14 +2688,20 @@ async function captureClip({ page, url, baseUrl, outputPath, options, reporter }
     // validates the buffer's run header against `captureStarted` and rejects
     // it if it still belongs to a later run.
     let telemetryJsonl = null;
+    let telemetrySnapshotError = null;
     const snapshotTelemetry = async () => {
       try {
         telemetryJsonl = await readDevTelemetryBufferInChunks((fn, arg) =>
           page.evaluate(fn, arg),
         );
-      } catch {
-        // A failed snapshot read degrades to the export-time read below.
+        telemetrySnapshotError = null;
+      } catch (error) {
+        // A failed snapshot read degrades to the export-time read below, but
+        // the failure is remembered so an empty fallback still surfaces it
+        // (AH-0MY7TW3810021I59) instead of writing a silent header-only series.
         telemetryJsonl = null;
+        telemetrySnapshotError =
+          error && error.message ? error.message : String(error);
       }
     };
     if (fullRun) {
@@ -2690,7 +2828,9 @@ async function captureClip({ page, url, baseUrl, outputPath, options, reporter }
     // AC1/AC2): read the run back from the page's in-memory telemetry buffer
     // and write `<stem>.action.jsonl` / `<stem>.capture.json` next to the
     // WebM. Additive and tolerant — the game flushed its recorder at run end;
-    // a missing/partial buffer produces a header-only series (AC3).
+    // a missing/empty buffer produces a header-only series (AC3). A failed or
+    // partial chunked read is discarded and surfaced in `seriesExportError`
+    // (AH-0MY7TW3810021I59) rather than exported as a silent prefix.
     let seriesExport = null;
     try {
       const jsonl =
@@ -2699,6 +2839,13 @@ async function captureClip({ page, url, baseUrl, outputPath, options, reporter }
           : await readDevTelemetryBufferInChunks((fn, arg) =>
               page.evaluate(fn, arg),
             );
+      if (jsonl === '' && telemetrySnapshotError) {
+        // The run-end snapshot failed and the fallback read came back empty:
+        // surface the original failure instead of a silent header-only series.
+        throw new Error(
+          `Telemetry snapshot read failed: ${telemetrySnapshotError}`,
+        );
+      }
       seriesExport = writeCaptureSeriesArtifacts({
         jsonl,
         outputPath,
@@ -3848,10 +3995,13 @@ function formatBatchReport(batch) {
 
   for (const iteration of batch.iterations) {
     if (iteration.ok) {
+      const seriesNote = iteration.seriesExportError
+        ? `  series degraded: ${iteration.seriesExportError}`
+        : '';
       lines.push(
         `  #${iteration.index}${label(iteration)} ok   ${iteration.output}  ` +
           `${((iteration.bytes ?? 0) / 1024).toFixed(1)} KiB  ` +
-          `${formatDuration(iteration.durationMs ?? 0)}`,
+          `${formatDuration(iteration.durationMs ?? 0)}${seriesNote}`,
       );
     } else {
       lines.push(
@@ -3911,6 +4061,9 @@ function formatReport(result) {
       `Series:     ${result.seriesOutput} (${result.seriesSampleCount} samples)`,
       `Anchor:     ${result.anchorOutput}`,
     );
+  }
+  if (result.seriesExportError) {
+    lines.push(`Series:     degraded — ${result.seriesExportError}`);
   }
 
   // Full-run captures report the detected outcome and whether the run was

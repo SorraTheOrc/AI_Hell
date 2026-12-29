@@ -498,6 +498,14 @@ export function createRecordingCheckpoint({
     let appended = '';
     for (;;) {
       const read = await readChunk(state.offset, chunkChars);
+      // A page-side read failure must not masquerade as an empty buffer; the
+      // tick throws and the caller reports the skipped checkpoint visibly
+      // (AH-0MY7TW3810021I59).
+      if (read && (read.ok === false || read.error)) {
+        throw new Error(
+          read.error ? String(read.error) : 'telemetry buffer read failed',
+        );
+      }
       const reported = Number(read && read.total);
       const chunk = read && typeof read.chunk === 'string' ? read.chunk : '';
       // An unreachable accessor ends this tick; the next one resumes from the
@@ -681,7 +689,42 @@ export async function finaliseRecording({
     };
   }
 
-  const jsonl = typeof readJsonl === 'function' ? await readJsonl() : '';
+  let jsonl;
+  try {
+    jsonl = typeof readJsonl === 'function' ? await readJsonl() : '';
+  } catch (error) {
+    // A failed/partial telemetry read must never write a truncated final
+    // recording silently (AH-0MY7TW3810021I59). Surface the reason and keep
+    // the crash-safe checkpoint partial (if any) for salvage.
+    const message = error && error.message ? error.message : String(error);
+    const bytes = Number(capturedBytes) || 0;
+    if (bytes > 0 && partialPath) {
+      log(
+        `Recording telemetry read failed: ${message} — the checkpointed partial was kept at ${partialPath}`,
+      );
+      return {
+        exitCode: 1,
+        lost: false,
+        salvaged: true,
+        outputPath,
+        partialPath,
+        jsonl: null,
+        readError: message,
+      };
+    }
+    log(
+      `Recording telemetry read failed: ${message} — nothing was saved to ${outputPath}`,
+    );
+    return {
+      exitCode: 1,
+      lost: true,
+      salvaged: false,
+      outputPath,
+      partialPath: null,
+      jsonl: null,
+      readError: message,
+    };
+  }
   writeRecording(outputPath, jsonl);
   if (partialPath) removeFile(partialPath);
   return {

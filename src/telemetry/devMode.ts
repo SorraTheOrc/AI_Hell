@@ -134,6 +134,12 @@ export async function loadDevTelemetryStreamer(): Promise<
 export interface DevTelemetryBuffer {
   /** The current run's NDJSON content; `null`/empty when nothing is buffered. */
   read(): string | null;
+  /**
+   * The retained buffer's size in UTF-8 bytes, without building the NDJSON
+   * (AH-0MY7TW3810021I59). Used by the chunked page read to detect a buffer
+   * reset/growth between slices while slicing from a single cached snapshot.
+   */
+  byteLength?(): number | null;
 }
 
 declare global {
@@ -160,12 +166,17 @@ declare global {
  * fail-closed rule.
  *
  * @param read - Reads the current run's NDJSON content from the recorder.
+ * @param byteLength - Optional O(1) size in UTF-8 bytes (used by the chunked
+ *   read's mid-read reset check, AH-0MY7TW3810021I59).
  */
-export function installDevTelemetryBuffer(read: () => string | null): void {
+export function installDevTelemetryBuffer(
+  read: () => string | null,
+  byteLength?: () => number | null,
+): void {
   // Statically replaced by Vite: `false` in a production build, `true` in dev.
   if (!import.meta.env.DEV) return;
   if (!isDevTelemetryBuild() || typeof window === 'undefined') return;
-  window.__aiHellTelemetry = { read };
+  window.__aiHellTelemetry = byteLength ? { read, byteLength } : { read };
 }
 
 /** Removes the dev telemetry buffer accessor, if present (dev builds only). */
