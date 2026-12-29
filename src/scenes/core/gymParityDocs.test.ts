@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { MAX_EQUIPMENT_SLOTS, POWER_UP_SLOT_CAP } from '../../core/constants';
+
 /**
  * Docs guard for the gym-parity principle (AH-0MUGZDTFX004RBD1, AC4).
  *
@@ -391,6 +393,19 @@ describe('docs/GYM_PARITY.md carries current Hangar War rows (AH-0MVUXCC5J0028OG
     // The marks are display-only, never a second combat rule.
     expect(cells[7]).toContain('AH-0MWMT4STK001PSK4');
     expect(cells[7]).toMatch(/display only/i);
+  });
+
+  it('records the bay equipment cap the GymHangar row now runs (AH-0MY7ZDITB000YYH7)', () => {
+    const row = rowCells('GymHangar').join(' | ');
+    // The bay semantics: authored on the hull, resolved through the shared
+    // pure resolver, asserted equal to the game's deployment value.
+    expect(row).toContain('HullRunStats.upgradeBays');
+    expect(row).toContain('hangarEquipmentCap');
+    expect(row).toContain('getEquipmentCap');
+    expect(row).toMatch(/GymHangar\.test\.ts/);
+    // The quoted base and ceiling match src/core/constants.ts.
+    expect(row).toMatch(new RegExp(`base\\s+${POWER_UP_SLOT_CAP}\\b`));
+    expect(row).toMatch(new RegExp(`MAX_EQUIPMENT_SLOTS[^0-9]{0,8}${MAX_EQUIPMENT_SLOTS}\\b`));
   });
 
   it('points GymHexWar at the shipped map, frontier tick and rolled-in report', () => {

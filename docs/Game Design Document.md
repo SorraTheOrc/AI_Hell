@@ -3206,9 +3206,12 @@ loop in full — the **six** shared loadout slots plus the two slot-free kinds,
 hangar owns between deployments, never in stripping the run.
 - **Post-MVP mitigation backlog (design intent only).** Beyond known-ahead intel:
 **special missions** paying special rewards (e.g. a new hull type with extra hit
-points or extra upgrade bays), **upgraded bots** with special skills that are more
-effective against certain enemy or boss types, per-hex personalities, contracts
-and ring landmarks — each judged on whether it adds a choice rather than a chore.
+points — the **upgrade-bay** reward axis has since shipped as the grant-only
+`hull-5` **Fitters Hull**, §8.2; the special-missions offer wiring for it
+remains a follow-on under AH-0MVWZYIWX0008C55), **upgraded bots** with special
+skills that are more effective against certain enemy or boss types, per-hex
+personalities, contracts and ring landmarks — each judged on whether it adds a
+choice rather than a chore.
 
 This section began as the **decision and the design intent** for Candidate D, and
 the producer decision record is kept in it unchanged. Both build phases are now
@@ -3940,7 +3943,8 @@ slice deferred:
   growth*): earlier rings draw from the unowned catalogue pool and deep rings
   repeat via the level-scaling rule (Q3 = A), so there is no fixed per-ring
   grant list. The catalogue's grantable kinds are hulls (`hull-2` Bulwark,
-  `hull-3` Juggernaut, grant-only `hull-4` Vanguard), starting weapons,
+  `hull-3` Juggernaut, grant-only `hull-4` Vanguard and `hull-5` Fitters
+  Hull), starting weapons,
   modifiers and level-bearing power-ups; the `armour-plating` /
   `firepower-up` / `systems-upgrade` **hull-training** modifiers are
   grant-only `hull-upgrade` entries that raise one of the hull's
@@ -4284,9 +4288,26 @@ implementation.
   reward lands in `unlockedHulls` through the **existing**
   `resolveHexGrant`/`resolveHexCapture` path and persists under the one
   `ai_hell_hangar_war` payload (field-presence migration; no new storage key).
-  Upgrade bays remain out of scope (AH-0MWEUSVJ1007EXJY).
+  **Upgrade bays are shipped** (parent AH-0MWEUSVJ1007EXJY; slices
+  AH-0MY7ZCJ2Z003F8WT and AH-0MY7ZD3S5007H4HE): a bay raises the run's
+  permanent equipment cap above the base **6** (`POWER_UP_SLOT_CAP`) to a
+  clamped total at the ceiling **8** (`MAX_EQUIPMENT_SLOTS`, base 6 plus at
+  most two bays). The bay count is **authored on the hull**
+  (`HullRunStats.upgradeBays`, `src/data/hangarCatalogue.ts`) — never a stored
+  field — and the one pure rule `hangarEquipmentCap`
+  (`src/core/hangarWar/hangarEconomy.ts`) resolves
+  `clamp(POWER_UP_SLOT_CAP + upgradeBays, POWER_UP_SLOT_CAP, MAX_EQUIPMENT_SLOTS)`.
+  The resolved total travels with the deployment as **launch data**
+  (`equipmentCap` on `HangarDeployment`, `src/scenes/hangarWar/hangarDeployment.ts`);
+  no bay field is ever written to the war payload, so the active hull id stays
+  the single source of truth. The shipped bay hull is the grant-only `hull-5`
+  **Fitters Hull** (one bay, no extra hit points), accepted by the existing
+  `resolveHexGrant` path; wiring the special-missions offer to rotate it into
+  the reward pool remains a follow-on under AH-0MVWZYIWX0008C55 (the hull is
+  held out of the rotation pool by `ROTATION_HELD_HULL_IDS`).
 - **Grant-only hull (`hull-4`, AH-0MWJ51KUS005WQK6).** `hull-4` **Vanguard
-  Hull** is the one grant-only hull (producer answer Q3 = b): a catalogue entry
+  Hull** is the grant-only survivability hull (producer answer Q3 = b; the
+  grant-only bay hull `hull-5` above is the other): a catalogue entry
   so `isHullGrant` / `resolveHexGrant` accept the grant, with a ring gate
   (`GRANT_ONLY_MIN_RING`) beyond every reachable ring so `canBuy` always
   reports `gated`. It is a survivability step over the starter Scrap Hull
