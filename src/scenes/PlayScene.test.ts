@@ -6845,6 +6845,22 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
       return scene;
     }
 
+    /**
+     * Boots a live game in normal (non-demo) play, returning the PlayScene.
+     * Mirrors `bootDemo()` for the non-demo path: the boot goes through
+     * `bootDeterministic()` so the resumed live loop stays stopped while the
+     * test asserts (file-wide rule AH-0MVXWEEJM00813GK, AH-0MX203YTC0067T7N).
+     */
+    async function bootNormalPlay(): Promise<PlayScene> {
+      const { booted: game, scene } = await bootDeterministic(async () => {
+        const result = await bootScene([PlayScene, GameOverScene, MenuScene]);
+        return { booted: result, scene: result.scene as PlayScene };
+      });
+      booted = game;
+      expect(booted.game.loop.running).toBe(false);
+      return scene;
+    }
+
     /** Dispatches a keydown through the scene keyboard plugin. */
     function pressKey(scene: PlayScene, key: string): void {
       scene.input.keyboard!.emit('keydown', {
@@ -6975,8 +6991,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     });
 
     it('AC5 — normal play registers no take-over listener and ESC still pauses', async () => {
-      booted = await bootScene([PlayScene, GameOverScene, MenuScene]);
-      const scene = booted.scene as PlayScene;
+      const scene = await bootNormalPlay();
       expect(scene.isDemoMode()).toBe(false);
       expect(takeOverHandlerOf(scene)).toBeNull();
 
@@ -6984,7 +6999,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
       await advanceGame(scene.game, 80);
 
       expect(scene.isPaused()).toBe(true);
-      expect(booted.game.scene.isActive('PlayScene')).toBe(true);
+      expect(booted!.game.scene.isActive('PlayScene')).toBe(true);
     });
 
     it('AC6 — the take-over listener is cleaned up on take-over and ESC-exit', async () => {
@@ -8319,9 +8334,13 @@ describe('PlayScene — Frogger lane traffic (AH-0MV01EPM40008N8T)', () => {
   /**
    * Boots the PlayScene with one wave-accounted Scout and the random asteroid
    * spawner disabled, so lane traffic can be isolated from other dynamic
-   * hazards. `shootEnabled` is false so no formation enemy fires.
+   * hazards. `shootEnabled` is false so no formation enemy fires. Pass
+   * `laneTraffic: false` to boot a wave **without** the lane-traffic opt-in
+   * (the spawner seam stays enabled, but the wave never opts in) — AH-0MX203YTC0067T7N.
    */
-  async function bootWithLaneTrafficWave(): Promise<PlayScene> {
+  async function bootWithLaneTrafficWave(
+    laneTraffic = true,
+  ): Promise<PlayScene> {
     const levels: LevelDefinition[] = [
       {
         level: 1,
@@ -8340,7 +8359,7 @@ describe('PlayScene — Frogger lane traffic (AH-0MV01EPM40008N8T)', () => {
               },
             ],
             shootEnabled: false,
-            laneTraffic: true,
+            laneTraffic,
           },
         ],
       },
@@ -8358,6 +8377,9 @@ describe('PlayScene — Frogger lane traffic (AH-0MV01EPM40008N8T)', () => {
       return { booted: result, scene: bootedScene };
     });
     booted = game;
+    // Regression guard: the deterministic boot must leave the harness's
+    // resumed live loop stopped while the test asserts (AH-0MX203YTC0067T7N).
+    expect(booted.game.loop.running).toBe(false);
     scene.finishSpawnAnimations();
     return scene;
   }
@@ -8471,40 +8493,9 @@ describe('PlayScene — Frogger lane traffic (AH-0MV01EPM40008N8T)', () => {
   });
 
   it('does not spawn lane traffic for a wave without the opt-in', async () => {
-    const levels: LevelDefinition[] = [
-      {
-        level: 1,
-        name: 'No lane traffic',
-        waves: [
-          {
-            groups: [
-              {
-                enemyKey: 'scout',
-                formation: 'v',
-                count: 1,
-                spacingX: 26,
-                spacingY: 22,
-                startX: 240,
-                startY: 135,
-              },
-            ],
-            shootEnabled: false,
-          },
-        ],
-      },
-    ];
-    localStorage.setItem(
-      RULES_STORAGE_KEY,
-      JSON.stringify({ sequencedWavesEnabled: false }),
-    );
-    booted = await bootScene([PlayScene, GameOverScene, MenuScene]);
-    const scene = booted.scene as PlayScene;
-    scene.getWaveManager().setLevels(levels);
-    scene.setAsteroidSpawnerEnabled(false);
-    scene.setLaneTrafficSpawnerEnabled(true);
-    scene.scene.restart();
-    await advanceGame(scene.game, 200);
-    scene.finishSpawnAnimations();
+    // Mirrors `bootWithLaneTrafficWave()` with the wave's opt-in disabled:
+    // the spawner seam stays enabled, but no traffic may ever spawn.
+    const scene = await bootWithLaneTrafficWave(false);
 
     releaseLaneTraffic(scene);
     expect(liveTraffic(scene)).toHaveLength(0);
