@@ -62,6 +62,7 @@ import {
   PLAYER_BULLET_RADIUS,
   PLAYER_BULLET_SPEED,
   PLAYER_RESPAWN_INVULNERABLE,
+  POWER_UP_SLOT_CAP,
   SHIP_COLOR,
   SHIP_SIZE,
   TELEPORT_GROW_TIME_SCALE,
@@ -391,6 +392,15 @@ export class CombatCoreScene<
    * (AH-0MUY08V6W001SJJN). Gyms that omit it keep the unseeded default.
    */
   protected sceneRng: () => number = () => Math.random();
+
+  /**
+   * The run's resolved equipment capacity (AH-0MY7ZD3S5007H4HE): the shared
+   * slot model's cap for the drop draw and the collection gate. Defaults to
+   * the documented base; `PlayScene` sets it from a hangar-war deployment's
+   * `equipmentCap`, so every gym and the arcade run keep the base unchanged
+   * (gym↔game parity, AH-0MUGZDTFX004RBD1).
+   */
+  protected runEquipmentCap: number = POWER_UP_SLOT_CAP;
 
   /**
    * Adopts the shared scripted-scene `setup` seam (AH-0MVRMHYJR000Y9H8).
@@ -2428,10 +2438,12 @@ export class CombatCoreScene<
   /**
    * Resolves the live run's slot occupancy from the shared permanent-grant
    * stores (`PowerUpLevelStore.getLevels()` + `Player.getWeaponLevels()`),
-   * via the shared pure module. Null player (pre-spawn) ⇒ empty run.
+   * via the shared pure module, at the run's resolved equipment cap
+   * (`runEquipmentCap` — AH-0MY7ZD3S5007H4HE). Null player (pre-spawn) ⇒
+   * empty run.
    */
   protected _resolveDropSlotState(): PowerUpSlotState {
-    return resolvePlayerSlotState(this.getPlayer());
+    return resolvePlayerSlotState(this.getPlayer(), this.runEquipmentCap);
   }
 
   /**

@@ -974,7 +974,9 @@ export class HUD extends Phaser.GameObjects.Container {
       ICON_X,
       this._badgeOffset() + livesOffset + mineralOffset + ROW_HEIGHT * 0.25,
     );
-    this._budgetLabel.setText(`Loadout ${state.used}/${POWER_UP_SLOT_CAP}`);
+    // The cap is the deployed one the slot state carries (a bay hull's run
+    // can fly above the base — AH-0MY7ZD3S5007H4HE), never a hard-coded 6.
+    this._budgetLabel.setText(`Loadout ${state.used}/${state.cap}`);
     this._budgetLabel.setVisible(true);
   }
 
@@ -1516,12 +1518,14 @@ export class HUD extends Phaser.GameObjects.Container {
 
   /**
    * The slot budget the HUD displays, from the shared model only: `used` is
-   * `resolvePlayerSlotState(...).used` and `cap` is `POWER_UP_SLOT_CAP`.
+   * `resolvePlayerSlotState(...).used` and `cap` is the deployed cap the slot
+   * state carries (the base {@link POWER_UP_SLOT_CAP} unless a bay hull raised
+   * it — AH-0MY7ZD3S5007H4HE).
    * Inert (`0/6`) when no provider is wired or no player exists yet.
    */
   getSlotBudget(): { used: number; cap: number } {
     const state = this._slotState();
-    return { used: state?.used ?? 0, cap: POWER_UP_SLOT_CAP };
+    return { used: state?.used ?? 0, cap: state?.cap ?? POWER_UP_SLOT_CAP };
   }
 
   /** Rendered slot-budget text (e.g. `Loadout 5/6`), empty when inert. */

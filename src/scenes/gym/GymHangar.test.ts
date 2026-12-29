@@ -58,6 +58,10 @@ import {
   hangarRightMaxScroll,
   hangarUnlockMaxScroll,
 } from '../hangarWar/hangarScreen';
+import {
+  buildHangarDeployment,
+} from '../hangarWar/hangarDeployment';
+import { POWER_UP_SLOT_CAP } from '../../core/constants';
 import { HANGAR_SCENE_KEY, HangarScene } from '../HangarScene';
 import {
   HANGAR_CATALOGUE,
@@ -1485,5 +1489,61 @@ describe('GymHangar LOADOUT / BUILD two-list parity (AH-0MXB2CCUT0072B0L)', () =
       ).toBe(false);
     }
     expect(gym.getModel()).toEqual(buildHangarScreenModel(payload));
+  });
+});
+
+// ── The hull's equipment cap, resolved through the shared rule
+// (AH-0MY7ZD3S5007H4HE, parent AH-0MWEUSVJ1007EXJY) ─────────────────
+//
+// GymHangar shows the cap the deployed hull authorises, derived through the
+// **same** pure resolvers the deployment builder uses
+// (`resolveActiveHull` → `resolveHullDefinition` → `hangarEquipmentCap`), so
+// the gym can never display a capacity the game would not fly.
+
+describe('GymHangar resolves the hull equipment cap (AH-0MY7ZD3S5007H4HE)', () => {
+  let booted: BootedGame | null = null;
+
+  async function bootHangar(data?: object): Promise<GymHangar> {
+    booted = await reuse.boot([GymHangar]);
+    booted.game.scene.start(GYM_HANGAR_SCENE_KEY, data);
+    await advanceGame(booted.game, 200);
+    return booted.game.scene.getScene(GYM_HANGAR_SCENE_KEY) as GymHangar;
+  }
+
+  /** A war flying `hullId` (unlocked and active). */
+  function payloadFlying(hullId: string): HangarWarPayload {
+    const payload = clonePayload(VALID_HANGAR_WAR_PAYLOAD);
+    payload.hangar.unlockedHulls = ['hull-1', 'hull-2', hullId];
+    payload.hangar.activeHull = hullId;
+    return payload;
+  }
+
+  it("equals the deployment's cap for the bay hull (parity)", async () => {
+    const payload = payloadFlying('hull-5');
+    const scene = await bootHangar({ payload });
+
+    const deployment = buildHangarDeployment(payload);
+    expect(deployment.hullId).toBe('hull-5');
+    expect(deployment.equipmentCap).toBe(POWER_UP_SLOT_CAP + 1);
+    expect(scene.getEquipmentCap()).toBe(deployment.equipmentCap);
+  });
+
+  it("equals the deployment's cap for a base hull (parity)", async () => {
+    const payload = payloadFlying('hull-2');
+    const scene = await bootHangar({ payload });
+
+    const deployment = buildHangarDeployment(payload);
+    expect(deployment.equipmentCap).toBe(POWER_UP_SLOT_CAP);
+    expect(scene.getEquipmentCap()).toBe(POWER_UP_SLOT_CAP);
+  });
+
+  it('announces the resolved cap in the rendered summary', async () => {
+    const scene = await bootHangar({ payload: payloadFlying('hull-5') });
+
+    expect(
+      scene.getSummaryLines().some((line) =>
+        line.includes(`equipment cap ${POWER_UP_SLOT_CAP + 1}`),
+      ),
+    ).toBe(true);
   });
 });

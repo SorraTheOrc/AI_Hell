@@ -351,8 +351,15 @@ export function selectDeploymentHex(
   );
 }
 
-/** The hull definition a deployment uses (falls back to the starter hull). */
-function resolveHullDefinition(
+/**
+ * The hull definition a deployment uses (falls back to the starter hull).
+ *
+ * Exported so the gyms resolve the **same** hull definition the deployment
+ * builder does — the equipment-cap chain `resolveActiveHull` →
+ * `resolveHullDefinition` → `hangarEquipmentCap` is the one pure rule a gym
+ * displays (AH-0MY7ZD3S5007H4HE, gym↔game parity).
+ */
+export function resolveHullDefinition(
   hullId: string,
   catalogue: readonly HangarEntry[],
 ): HullDefinition | null {
@@ -711,13 +718,16 @@ export function applyHullSpeedToShipConfig(
 
 /**
  * The combined weapon + power-up ids a deployment actually admits under the
- * shared six-slot cap, in grant order (weapons first, then power-ups).
+ * deployment's resolved equipment cap, in grant order (weapons first, then
+ * power-ups).
  *
  * This is the **one** cap predicate the grant and the hangar screen both use:
  * `applyHangarWarDeployment` grants exactly these ids, and
  * `buildHangarPowerUpOptions` marks a row installed only when it appears here,
  * so the displayed loadout can never differ from the flown one (assumption A3,
- * AH-0MVVF0POV001JNKX).
+ * AH-0MVVF0POV001JNKX). The trim reads `deployment.equipmentCap` — the hull's
+ * authored capacity — so a bay hull deploys above the documented base while a
+ * base hull still trims at `POWER_UP_SLOT_CAP` (AH-0MY7ZD3S5007H4HE).
  *
  * @param deployment — the deployment to trim (never mutated).
  * @returns the admitted ids in grant order.
@@ -725,10 +735,13 @@ export function applyHullSpeedToShipConfig(
 export function admittedDeploymentDropIds(
   deployment: HangarWarDeployment,
 ): string[] {
-  return capDropIdsToSlotPool([
-    ...deployment.startingWeapons,
-    ...deployment.powerUpLevels.map((row) => row.id),
-  ]);
+  return capDropIdsToSlotPool(
+    [
+      ...deployment.startingWeapons,
+      ...deployment.powerUpLevels.map((row) => row.id),
+    ],
+    deployment.equipmentCap,
+  );
 }
 
 /**
@@ -757,12 +770,14 @@ export function admittedDeploymentDropIds(
  * are made: no temporary/timed stack is ever opened, so
  * `getTempWeaponIds()`/`getTempPowerUpIds()` stay empty.
  *
- * **The six-slot cap holds here too (AH-0MVVF0POV001JNKX).** A hangar loadout
- * may contain more owned weapons than the run can hold, so the combined list
- * (weapons then power-ups) is trimmed through the shared
- * `capDropIdsToSlotPool` predicate before granting: a deployment can never
- * start a run above `POWER_UP_SLOT_CAP` distinct counted kinds, however many
- * weapons and upgraded power-ups the fleet owns (parent AH-0MVLIJT3M005HPHF).
+ * **The equipment cap holds here too (AH-0MVVF0POV001JNKX, cap
+ * AH-0MY7ZD3S5007H4HE).** A hangar loadout may contain more owned weapons
+ * than the run can hold, so the combined list (weapons then power-ups) is
+ * trimmed through the shared `capDropIdsToSlotPool` predicate — at the
+ * deployment's resolved `equipmentCap` — before granting: a deployment can
+ * never start a run above its hull's capacity distinct counted kinds, however
+ * many weapons and upgraded power-ups the fleet owns (parent
+ * AH-0MVLIJT3M005HPHF).
  *
  * @param seams — the scene's player, lives and (optional) effect-registry
  *   seams.

@@ -2806,3 +2806,38 @@ describe('evolution badge (AH-0MWU7BC8E007SOI2)', () => {
     destroy(game);
   });
 });
+
+// ── The deployed equipment cap is displayed (AH-0MY7ZD3S5007H4HE) ─────
+//
+// The HUD renders the cap the slot state carries — never a hard-coded six —
+// so a bay hull's run shows its authored capacity (e.g. `Loadout 5/7`).
+describe('HUD displays the deployed equipment cap (AH-0MY7ZD3S5007H4HE)', () => {
+  it('renders the budget label and read-out with the state cap', async () => {
+    const { game, scene } = await bootScene([BareScene]);
+    const loadout = buildSixSlotLoadout(scene, 'six-slots-five-rows');
+    const hud = new HUD(scene, loadout.registry, {
+      getSlotState: () =>
+        resolvePlayerSlotState(loadout.player, POWER_UP_SLOT_CAP + 1),
+    });
+    hud.refresh();
+
+    expect(hud.getSlotBudget()).toEqual({
+      used: POWER_UP_SLOT_CAP,
+      cap: POWER_UP_SLOT_CAP + 1,
+    });
+    expect(hud.getSlotBudgetLabel()).toBe(
+      `Loadout ${POWER_UP_SLOT_CAP}/${POWER_UP_SLOT_CAP + 1}`,
+    );
+    destroy(game);
+  });
+
+  it('falls back to the base cap when no slot state is wired', async () => {
+    const { game, scene } = await bootScene([BareScene]);
+    const loadout = buildSixSlotLoadout(scene, 'six-slots-five-rows');
+    const hud = new HUD(scene, loadout.registry, {});
+    hud.refresh();
+
+    expect(hud.getSlotBudget()).toEqual({ used: 0, cap: POWER_UP_SLOT_CAP });
+    destroy(game);
+  });
+});

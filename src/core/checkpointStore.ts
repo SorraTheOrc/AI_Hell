@@ -22,6 +22,7 @@
 // Phaser/DOM), so the store gains one dependency and the default cannot drift
 // from the gameplay value (AH-0MVT1DYO5004UC4P).
 import { DEFAULT_MINERAL_HOLD_CAPACITY } from './rules';
+import { POWER_UP_SLOT_CAP } from './constants';
 import { isWithinSlotPool, resolveSlotState } from '../powerups/slots';
 import {
   CONSUMABLE_POWER_UP_IDS,
@@ -332,15 +333,17 @@ export function loadCheckpoint(
 }
 
 /**
- * Bounds a checkpoint's permanent grants to the shared six-slot pool
- * (AH-0MVVJS34M00551ES AC1, parent AH-0MVVF0POV001JNKX AC2).
+ * Bounds a checkpoint's permanent grants to the run's shared slot pool
+ * (AH-0MVVJS34M00551ES AC1, parent AH-0MVVF0POV001JNKX AC2; the run cap is
+ * parameterised by AH-0MY7ZD3S5007H4HE).
  *
  * A checkpoint is written from a capped run, so in normal play every entry
  * already fits and this is a no-op. It is the **save-side gate** that makes the
  * resume surface safe: whatever a caller hands in — a legacy in-memory state, a
  * bug-induced over-cap loadout, a migrated payload — the persisted payload
- * never names more counted kinds than a run can hold, so `Continue` can never
- * restore a seventh.
+ * never names more counted kinds than the run's resolved cap authorises, so
+ * `Continue` can never restore a kind beyond the hull's capacity (a base run
+ * still never admits a seventh counted kind).
  *
  * Entries are admitted in payload order through the shared predicate
  * ({@link isWithinSlotPool}), the same one the drop draw, collection gate and
@@ -348,7 +351,8 @@ export function loadCheckpoint(
  *
  * - a kind already admitted (or exempt / slot-exempt) is kept with **all** its
  *   levels — levelling a held kind never opens a slot;
- * - a kind that would take the pool past {@link POWER_UP_SLOT_CAP} is dropped
+ * - a kind that would take the pool past the run's cap (default
+ *   {@link POWER_UP_SLOT_CAP}) is dropped
  *   entirely (its levels would change the run's effects, so a partial keep is
  *   not an option).
  *
@@ -358,17 +362,23 @@ export function loadCheckpoint(
  * divergence is recorded in GDD §4.4 and `docs/BALANCING.md`.
  *
  * @param checkpoint - The checkpoint a caller wants to persist.
- * @returns A copy whose permanent grants fit the six-slot pool.
+ * @param cap - The run's resolved equipment capacity (default: the documented
+ *   base {@link POWER_UP_SLOT_CAP}), so a resumed bay run keeps the capacity
+ *   its hull authorises.
+ * @returns A copy whose permanent grants fit the run's slot pool.
  */
-export function capCheckpointLoadout(checkpoint: Checkpoint): Checkpoint {
+export function capCheckpointLoadout(
+  checkpoint: Checkpoint,
+  cap: number = POWER_UP_SLOT_CAP,
+): Checkpoint {
   const weaponLevels: CheckpointWeaponLevel[] = [];
   const powerUpLevels: CheckpointPowerUpLevel[] = [];
   for (const entry of checkpoint.weaponLevels) {
-    const state = resolveSlotState(powerUpLevels, weaponLevels);
+    const state = resolveSlotState(powerUpLevels, weaponLevels, [], [], cap);
     if (isWithinSlotPool(entry.id as DropId, state)) weaponLevels.push(entry);
   }
   for (const entry of checkpoint.powerUpLevels) {
-    const state = resolveSlotState(powerUpLevels, weaponLevels);
+    const state = resolveSlotState(powerUpLevels, weaponLevels, [], [], cap);
     if (isWithinSlotPool(entry.id as DropId, state)) powerUpLevels.push(entry);
   }
   // A kind the gate drops loses its charge pool too (AH-0MVY3IGRC00954UD
@@ -389,17 +399,21 @@ export function capCheckpointLoadout(checkpoint: Checkpoint): Checkpoint {
  *
  * @param checkpoint - The checkpoint to store.
  * @param storage - Storage adapter (defaults to localStorage).
+ * @param cap - The run's resolved equipment capacity (default: the documented
+ *   base), threaded through the save-side gate (AH-0MY7ZD3S5007H4HE).
  * @returns True when it was written.
  */
 export function saveCheckpoint(
   checkpoint: Checkpoint,
   storage: CheckpointStorage | null = defaultStorage(),
+  cap: number = POWER_UP_SLOT_CAP,
 ): boolean {
   if (!storage) return false;
   try {
-    // Save-side six-slot gate: the persisted payload can never name more
-    // counted kinds than a run may hold (AH-0MVVJS34M00551ES AC1).
-    const bounded = capCheckpointLoadout(checkpoint);
+    // Save-side slot gate: the persisted payload can never name more counted
+    // kinds than the run's resolved cap may hold (AH-0MVVJS34M00551ES AC1,
+    // AH-0MY7ZD3S5007H4HE).
+    const bounded = capCheckpointLoadout(checkpoint, cap);
     storage.setItem(
       CHECKPOINT_STORAGE_KEY,
       JSON.stringify({ ...bounded, version: CHECKPOINT_VERSION }),

@@ -55,7 +55,7 @@
  * @module powerups/slots
  */
 
-import { POWER_UP_SLOT_CAP } from '../core/constants';
+import { MAX_EQUIPMENT_SLOTS, POWER_UP_SLOT_CAP } from '../core/constants';
 import type { WeaponId } from '../utils/weapons';
 import {
   POWER_UP_CATALOGUE,
@@ -78,6 +78,25 @@ const SLOT_EXEMPT_UTILITY_DROP_IDS: ReadonlySet<DropId> = new Set<DropId>([
   'reset',
 ]);
 
+/**
+ * Normalises a requested equipment cap into the run's admissible range.
+ *
+ * The cap can never drop below the documented base ({@link POWER_UP_SLOT_CAP})
+ * or above the ceiling ({@link MAX_EQUIPMENT_SLOTS}); a wrong-typed or
+ * non-finite value degrades to the base rather than poisoning the accounting.
+ * The deployment's launch-data guard clamps identically, so this is the
+ * model-side half of the same rule.
+ */
+function normaliseCap(cap: number): number {
+  if (typeof cap !== 'number' || !Number.isFinite(cap)) {
+    return POWER_UP_SLOT_CAP;
+  }
+  return Math.min(
+    Math.max(Math.trunc(cap), POWER_UP_SLOT_CAP),
+    MAX_EQUIPMENT_SLOTS,
+  );
+}
+
 /** A permanent power-up level snapshot (`PowerUpLevelStore.getLevels()`). */
 export type PowerUpSlotLevels = ReadonlyArray<{ id: PowerUpId; level: number }>;
 
@@ -92,10 +111,18 @@ export type WeaponSlotLevels = ReadonlyArray<{ id: WeaponId; level: number }>;
 /** Slot occupancy plus the held-kind view the eligibility predicates need. */
 export interface PowerUpSlotState {
   /**
+   * The run's resolved equipment capacity (AH-0MY7ZD3S5007H4HE): the
+   * deployment's authored hull cap (base {@link POWER_UP_SLOT_CAP} plus its
+   * upgrade bays, clamped to {@link MAX_EQUIPMENT_SLOTS}), normalised into
+   * the admissible range. Every gate predicate reads this field, so the cap
+   * rule lives once in this module.
+   */
+  readonly cap: number;
+  /**
    * Number of distinct **counted** held kinds (permanent or temporary).
    *
    * Exempt entries (`availableWhenSlotsFull`) and slot-exempt utilities never
-   * count, so this can never exceed {@link POWER_UP_SLOT_CAP} through them.
+   * count, so this can never exceed {@link cap} through them.
    */
   readonly used: number;
   /** Remaining slots, clamped at 0. */
@@ -233,18 +260,25 @@ export interface SlotSnapshot {
   weaponLevels: WeaponSlotLevels;
   tempPowerUpIds: readonly PowerUpId[];
   tempWeaponIds: readonly WeaponId[];
+  /** The run's resolved equipment capacity (default: the base cap). */
+  cap: number;
 }
 
 /**
  * Builds the slot snapshot from a player (empty snapshots when no player
- * exists, e.g. a scene before the ship spawns).
+ * exists, e.g. a scene before the ship spawns). The `cap` is the run's
+ * resolved equipment capacity; it defaults to the documented base.
  */
-export function slotSnapshotForPlayer(player: SlotPlayerView | null): SlotSnapshot {
+export function slotSnapshotForPlayer(
+  player: SlotPlayerView | null,
+  cap: number = POWER_UP_SLOT_CAP,
+): SlotSnapshot {
   return {
     powerUpLevels: player?.getPowerUpLevels() ?? [],
     weaponLevels: player?.getWeaponLevels() ?? [],
     tempPowerUpIds: player?.getTempPowerUpIds?.() ?? [],
     tempWeaponIds: player?.getTempWeaponIds?.() ?? [],
+    cap: normaliseCap(cap),
   };
 }
 
@@ -257,13 +291,15 @@ export function slotSnapshotForPlayer(player: SlotPlayerView | null): SlotSnapsh
  */
 export function resolvePlayerSlotState(
   player: SlotPlayerView | null,
+  cap: number = POWER_UP_SLOT_CAP,
 ): PowerUpSlotState {
-  const snapshot = slotSnapshotForPlayer(player);
+  const snapshot = slotSnapshotForPlayer(player, cap);
   return resolveSlotState(
     snapshot.powerUpLevels,
     snapshot.weaponLevels,
     snapshot.tempPowerUpIds,
     snapshot.tempWeaponIds,
+    snapshot.cap,
   );
 }
 
@@ -289,7 +325,9 @@ export function resolveSlotState(
   weaponLevels: WeaponSlotLevels,
   tempPowerUpIds: readonly PowerUpId[] = [],
   tempWeaponIds: readonly WeaponId[] = [],
+  cap: number = POWER_UP_SLOT_CAP,
 ): PowerUpSlotState {
+  const runCap = normaliseCap(cap);
   const ownedIds = new Set<DropId>();
   const heldIds = new Set<DropId>();
 
@@ -324,9 +362,10 @@ export function resolveSlotState(
   const used = [...heldIds].filter(countsTowardsSlotCap).length;
 
   return {
+    cap: runCap,
     used,
-    free: Math.max(0, POWER_UP_SLOT_CAP - used),
-    isFull: used >= POWER_UP_SLOT_CAP,
+    free: Math.max(0, runCap - used),
+    isFull: used >= runCap,
     ownedIds,
     heldIds,
   };
@@ -341,12 +380,16 @@ export function resolveSlotState(
  * currently held, catalogue entries flagged `availableWhenSlotsFull`, and the
  * slot-exempt `reset` utility remain eligible — everything else is gated until
  * a slot frees (a temporary window expiring or a run restart).
+ *
+ * The threshold is the state's own {@link PowerUpSlotState.cap} (the deployed
+ * equipment capacity), never the base constant, so a bay hull's run gates at
+ * the capacity its hull authorises (AH-0MY7ZD3S5007H4HE).
  */
 export function isWithinSlotPool(
   dropId: DropId,
   state: PowerUpSlotState,
 ): boolean {
-  if (!state.isFull) return true;
+  if (state.used < state.cap) return true;
   return (
     state.heldIds.has(dropId) ||
     isExemptWhenSlotsFull(dropId) ||
@@ -377,8 +420,9 @@ function isSlotPoolKind(dropId: string): boolean {
  * acquired" (parent AH-0MVLIJT3M005HPHF), so the applier trims the list through
  * the same single rule the drop draw and collection gates use:
  *
- * - a counted kind is admitted only while fewer than {@link POWER_UP_SLOT_CAP}
- *   distinct counted kinds have already been admitted;
+ * - a counted kind is admitted only while fewer than the run's resolved cap
+ *   (`cap`, default {@link POWER_UP_SLOT_CAP}) distinct counted kinds have
+ *   already been admitted;
  * - exempt entries (`availableWhenSlotsFull`) and the slot-exempt `reset`
  *   utility are always admitted and never consume capacity (producer Q7a);
  * - a repeated id never opens a second slot (every level of it still applies),
@@ -390,7 +434,9 @@ function isSlotPoolKind(dropId: string): boolean {
  */
 export function capDropIdsToSlotPool<T extends string>(
   dropIds: readonly T[],
+  cap: number = POWER_UP_SLOT_CAP,
 ): T[] {
+  const runCap = normaliseCap(cap);
   const admitted: T[] = [];
   const countedKinds = new Set<string>();
   for (const dropId of dropIds) {
@@ -399,7 +445,7 @@ export function capDropIdsToSlotPool<T extends string>(
       continue;
     }
     const isNewKind = !countedKinds.has(dropId);
-    if (isNewKind && countedKinds.size >= POWER_UP_SLOT_CAP) continue;
+    if (isNewKind && countedKinds.size >= runCap) continue;
     if (isNewKind) countedKinds.add(dropId);
     admitted.push(dropId);
   }

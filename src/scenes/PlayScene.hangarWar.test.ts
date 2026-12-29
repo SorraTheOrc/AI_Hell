@@ -351,6 +351,79 @@ describe('PlayScene — hangar-war deployment (AH-0MVUXC2DD003HN0I)', () => {
     });
   });
 
+  // ── The bay equipment cap (AH-0MY7ZD3S5007H4HE) ────────────────────
+  //
+  // A deployment's resolved cap travels through the shipped seams: the HUD
+  // budget, the drop draw / collection gate (the shared `_resolveDropSlotState`
+  // seam) and the pre-grant trim all read the deployed number, and an arcade
+  // run without a deployment flies exactly at the base cap.
+
+  it("AC — a bay hull's run carries the deployed cap through the seams", async () => {
+    const payload = fieldedPayload();
+    payload.hangar.unlockedHulls = ['hull-1', 'hull-2', 'hull-5'];
+    payload.hangar.activeHull = 'hull-5';
+    const bay = buildHangarDeployment(payload, { seed: 24680 });
+    expect(bay.equipmentCap).toBe(POWER_UP_SLOT_CAP + 1);
+
+    const scene = await bootPlay({ hangarWar: bay });
+
+    // The HUD budget read-out carries the deployed cap …
+    expect(scene.getHUD()!.getSlotBudget().cap).toBe(POWER_UP_SLOT_CAP + 1);
+    // … and so does the shared drop-draw / collection-gate seam.
+    const slotState = (
+      scene as unknown as {
+        _resolveDropSlotState(): { cap: number };
+      }
+    )._resolveDropSlotState();
+    expect(slotState.cap).toBe(POWER_UP_SLOT_CAP + 1);
+  });
+
+  it('AC — a bay hull admits a seventh kind the base cap would trim', async () => {
+    // The same over-equipped loadout the base-cap test above trims at six,
+    // flown by the bay hull: every one of the seven kinds is admitted.
+    const bayOverEquipped: HangarWarDeployment = {
+      ...DEPLOYMENT,
+      equipmentCap: POWER_UP_SLOT_CAP + 1,
+      startingWeapons: [
+        'spread',
+        'dual',
+        'rapid',
+        'wave_laser',
+        'ricochet',
+        'cluster',
+        'options',
+      ] as WeaponId[],
+    };
+    const scene = await bootPlay({ hangarWar: bayOverEquipped });
+
+    expect(weaponRowModels(scene).map((row) => row.id)).toEqual([
+      'spread',
+      'dual',
+      'rapid',
+      'wave_laser',
+      'ricochet',
+      'cluster',
+      'options',
+    ]);
+    expect(scene.getHUD()!.getSlotBudget()).toEqual({
+      used: POWER_UP_SLOT_CAP + 1,
+      cap: POWER_UP_SLOT_CAP + 1,
+    });
+  });
+
+  it('AC — an arcade run flies exactly at the base cap', async () => {
+    const scene = await bootPlay({ demo: false, hangarWar: null });
+
+    expect(scene.getHUD()!.getSlotBudget().cap).toBe(POWER_UP_SLOT_CAP);
+    expect(
+      (
+        scene as unknown as {
+          _resolveDropSlotState(): { cap: number };
+        }
+      )._resolveDropSlotState().cap,
+    ).toBe(POWER_UP_SLOT_CAP);
+  });
+
   it('writes no arcade checkpoint at a checkpoint moment (Continue is never offered for it)', async () => {
     const scene = await bootPlay({ hangarWar: DEPLOYMENT });
     localStorage.removeItem(CHECKPOINT_STORAGE_KEY);

@@ -54,6 +54,7 @@ import {
   PLAYER_HIT_SCALE_PULSE_DURATION,
   POWER_UP_DROP_MIN_SEPARATION,
   POWER_UP_DROP_SIZE,
+  POWER_UP_SLOT_CAP,
   SHIP_SIZE,
 } from '../core/constants';
 import { GameState, MAX_LEVEL, MAX_LIVES } from '../core/GameState';
@@ -918,6 +919,12 @@ export class PlayScene extends CombatScene<
    */
   private hangarWarDeployment: HangarWarDeployment | null = null;
 
+  // The run's resolved equipment capacity (AH-0MY7ZD3S5007H4HE) lives on the
+  // shared core's `runEquipmentCap` field: the deployment's authored hull cap,
+  // or the documented base for an arcade run. Set in `init()` alongside the
+  // deployment itself and read by the slot seams (HUD wiring, drop draw /
+  // collection gate, hold-full choice, checkpoint save).
+
   /**
    * This run's working hangar-war payload (AH-0MVUXCBBK004EJIP).
    *
@@ -1389,6 +1396,11 @@ export class PlayScene extends CombatScene<
     // deterministic deployment seed. The two modes share run code, never
     // session/checkpoint state.
     this.hangarWarDeployment = readHangarWarDeployment(data?.hangarWar);
+    // The run's equipment capacity is launch data: a bay hull's deployment
+    // carries its resolved cap, an arcade run (or a legacy record with no cap
+    // field) flies the documented base (AH-0MY7ZD3S5007H4HE).
+    this.runEquipmentCap =
+      this.hangarWarDeployment?.equipmentCap ?? POWER_UP_SLOT_CAP;
     // A fresh run starts from its own carried payload (never a previous run's).
     this.hangarWarState = null;
     // Resolve the target hex's definition per ring (generated beyond the
@@ -1577,10 +1589,15 @@ export class PlayScene extends CombatScene<
     this.hud = new HUD(
       this,
       this.effectsRegistry,
-      combatHudOptions(() => this.player, {
-        showLives: true,
-        getEvolutionBadge: () => this._evolutionBadge(),
-      }),
+      combatHudOptions(
+        () => this.player,
+        {
+          showLives: true,
+          getEvolutionBadge: () => this._evolutionBadge(),
+        },
+        // The deployed cap travels with the run (AH-0MY7ZD3S5007H4HE).
+        () => this.runEquipmentCap,
+      ),
     );
 
     this._buildHudText();
@@ -4465,6 +4482,9 @@ export class PlayScene extends CombatScene<
       powerUpLevels: this.player?.getPowerUpLevels() ?? [],
       tempPowerUpIds: this.player?.getTempPowerUpIds() ?? [],
       tempWeaponIds: this.player?.getTempWeaponIds() ?? [],
+      // The run's resolved equipment cap (AH-0MY7ZD3S5007H4HE): the
+      // six-slot gate sees the bay hull's raised capacity.
+      cap: this.runEquipmentCap,
       // Ring-gated Hex War rewards (parent AH-0MXCGXMUC009G97Q): undefined in a
       // Skirmish, so its option list is byte-identical to today.
       ...(this.ringEligibleDropIds
@@ -4562,7 +4582,9 @@ export class PlayScene extends CombatScene<
         runSeed: this.getRunSeed(),
         savedAt: new Date().toISOString(),
       };
-      saveCheckpoint(checkpoint);
+      // The save-side trim bounds the payload at the run's resolved cap
+      // (AH-0MY7ZD3S5007H4HE); an arcade run saves at the base cap.
+      saveCheckpoint(checkpoint, undefined, this.runEquipmentCap);
     }
     // The same checkpoint moment banks the run's salvage into the persistent
     // hangar economy (AH-0MVUXC118004B4OX): one shared seam for the arcade run
@@ -7014,6 +7036,9 @@ export class PlayScene extends CombatScene<
       // producer Q4a/Q6a: at full slots only offer items currently in the slots).
       tempPowerUpIds: this.player?.getTempPowerUpIds() ?? [],
       tempWeaponIds: this.player?.getTempWeaponIds() ?? [],
+      // The run's resolved equipment cap (AH-0MY7ZD3S5007H4HE): the
+      // six-slot gate sees the bay hull's raised capacity.
+      cap: this.runEquipmentCap,
       // Ring-gated Hex War rewards (parent AH-0MXCGXMUC009G97Q): undefined in a
       // Skirmish, so its candidate list is byte-identical to today.
       ...(this.ringEligibleDropIds
