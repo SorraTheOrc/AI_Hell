@@ -730,6 +730,21 @@ export interface CompetentBotTunables {
    */
   reverseRetreatRange: number;
   /**
+   * Length (ms) of one hazard-driven retro **kite** correction
+   * (AH-0MY8QWVK20045ADQ).
+   *
+   * `0` (the compiled factory default): the kite holds reverse for as long as
+   * the hazard stays a predicted threat — `hazardThreatensPlayer` keeps
+   * reporting a threat while the bodies are still inside `threatRadius`, so
+   * the retro thruster sits down for most of a fight. Non-zero: one
+   * threatening episode buys a bounded reverse **burst** of at most this many
+   * milliseconds, and the kite then rests until the threat has cleared, so the
+   * retro corrects the encounter instead of sustaining a retreat. A
+   * threatening incoming shot still kites for as long as it threatens (a shot
+   * is not a collision episode).
+   */
+  reverseKiteBurstMs: number;
+  /**
    * Reverse-thrust acceleration (px/s²) assumed by the reverse forward model
    * (AH-0MV85WGOO0066I9X · AC1).
    *
@@ -970,6 +985,9 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   reverseBrakeEnabled: true,
   reverseImminentOvershootGap: 36, // 2 × collectArrivalRadius (18)
   reverseRetreatRange: 90,
+  // Off in the compiled factory defaults so every pinned pre-change fixture
+  // stays byte-identical; the shipped `Default` preset sets the burst window.
+  reverseKiteBurstMs: 0,
   // Shipped ship-config defaults (asteroidsReverseThrustAcceleration /
   // asteroidsReverseMaxSpeed in src/core/configDefaults.ts); see the field
   // docs for the default/override precedence (AH-0MV85WGOO0066I9X).

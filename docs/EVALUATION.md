@@ -323,6 +323,22 @@ sweep (seeds 1/7/42) now measures pooled `reverseTransitionsPerSecond`
 control-loop cap still holding; `reversePresses` on the campaign churn arm stays
 0 and the turn/thrust press draws are unchanged.
 
+**Bounded hazard-kite correction (AH-0MY8QWVK20045ADQ).** The carry and the
+human release limits fixed the retro flicker, but not its volume: the shipped
+`Default` preset was still retro-braking for 42.19 % of the arena oscillation
+window (112 presses pooled, 0.249 /s). The driver is the `engage` behaviour's
+hazard-driven kite, which held the retro down for as long as the hazard stayed
+a predicted threat. `reverseKiteBurstMs` (factory default `0` — inert, so every
+pinned pre-change fixture stays byte-identical; shipped `Default` 500 ms) bounds
+one hazard-driven kite to a single deliberate reverse burst per threatening
+episode, resting until the threat clears. The arena oscillation sweep (seeds
+1/7/42) now measures pooled retro duty **7.34 %** and press rate **0.071 /s**
+(was 42.19 % / 0.249 /s), with pooled `reverseTransitionsPerSecond` 0.4822 →
+**0.1400 /s**, arena enemy-body contacts 68 → **30**, the arena cap still at
+1.7 /s and every control-loop cap still holding; no shipped-preset skirmish
+measure moved. The full before/after per class table is in
+[BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
+
 Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
 — arms, report/compare contract, exit codes and extension points.
 

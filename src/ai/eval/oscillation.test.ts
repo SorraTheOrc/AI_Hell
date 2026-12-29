@@ -26,8 +26,11 @@ import pinnedArenaBaseline from './aimOscillation.baseline.json';
 import pinnedControlBaseline from './oscillation.baseline.json';
 import {
   AIM_ACCURACY_CLASSES,
+  AIM_ACCURACY_DT,
   AIM_ACCURACY_SEEDS,
+  AIM_OSCILLATION_TUNING,
   countControlOscillation,
+  runAimAccuracyScenario,
   runAimOscillation,
   type AimOscillationReport,
 } from './aimAccuracy';
@@ -265,5 +268,48 @@ describe('arena oscillation report (AH-0MWT4BBYO0085CN8 · RAC3)', () => {
     expect(arenaShipped.classes).toEqual(arenaPreFix.classes);
     expect(arenaShipped.ticks).toBe(arenaPreFix.ticks);
     expect(arenaShipped.dt).toBe(arenaPreFix.dt);
+  });
+});
+
+/**
+ * The retro **volume** guard (AH-0MY8QWVK20045ADQ): the human turn cadence
+ * made the retro thruster sit on for most of the arena window. The oscillation
+ * counts above bound the on/off chatter; this bounds the duty cycle and the
+ * press rate themselves — the producer's "deliberate correction, not a
+ * sustained burn" measure.
+ */
+describe('shipped retro volume under the human turn cadence (AH-0MY8QWVK20045ADQ AC1)', () => {
+  it('fires the retro as a deliberate correction, not a sustained retreat', () => {
+    let presses = 0;
+    let onTicks = 0;
+    let ticks = 0;
+    for (const movementClass of AIM_ACCURACY_CLASSES) {
+      for (const seed of AIM_ACCURACY_SEEDS) {
+        const result = runAimAccuracyScenario(movementClass, seed, {
+          measureControlInputs: true,
+          liveControlContext: true,
+          tuning: AIM_OSCILLATION_TUNING,
+        });
+        const samples = result.controlInputs ?? [];
+        let previous = false;
+        for (const sample of samples) {
+          const on = sample.reverse === true;
+          if (on) onTicks += 1;
+          if (on && !previous) presses += 1;
+          previous = on;
+        }
+        ticks += samples.length;
+      }
+    }
+    const seconds = ticks * AIM_ACCURACY_DT;
+    const duty = onTicks / ticks;
+    const pressRate = presses / seconds;
+    // Recorded on the pre-change shipped preset (2026-12-29): 226 retro
+    // presses pooled (0.502 /s) with the retro on 39.8 % of the arena window.
+    // The hazard-collision kite handed to the steering fan measures a small
+    // fraction of both, so the bound asserts a materially lower volume rather
+    // than an exact number that a re-tune would have to re-snap.
+    expect(duty).toBeLessThan(0.15);
+    expect(pressRate).toBeLessThan(0.15);
   });
 });

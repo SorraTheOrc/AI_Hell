@@ -49,6 +49,7 @@
           "aimLeadIterations": 6,
           "reverseImminentOvershootGap": 186,
           "reverseRetreatRange": 105,
+          "reverseKiteBurstMs": 500,
           "progressWeight": 1,
           "clearanceWeight": 0.8,
           "clearanceCap": 80,

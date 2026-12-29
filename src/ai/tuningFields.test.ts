@@ -216,6 +216,26 @@ describe('retro release debounce knobs (AH-0MY8QWOC5008EEMH AC4)', () => {
   });
 });
 
+describe('hazard kite burst knob (AH-0MY8QWVK20045ADQ AC5)', () => {
+  it('exposes the hazard-kite burst window at the compiled default', () => {
+    const field = numericField('reverseKiteBurstMs');
+    expect(field.group).toBe('competent');
+    // 0 (inert) in the compiled factory defaults so every pinned pre-change
+    // fixture stays byte-identical; the shipped Default preset sets the window.
+    expect(COMPETENT_BOT_TUNABLES.reverseKiteBurstMs).toBe(0);
+    expect(readTuningNumber(defaultBotTuningValues(), field)).toBe(0);
+    expect(field.min).toBe(0);
+    expect(field.max).toBeGreaterThanOrEqual(1000);
+    expect(field.description.toLowerCase()).toContain('retro');
+  });
+
+  it('round-trips the burst window into the competent overrides', () => {
+    const values = defaultBotTuningValues();
+    writeTuningNumber(values, numericField('reverseKiteBurstMs'), 400);
+    expect(toCompetentOverrides(values).reverseKiteBurstMs).toBe(400);
+  });
+});
+
 describe('bot rotation skills knobs (AH-0MV1DUSM2005HL98 AC4)', () => {
   it('exposes the skill and aim-lead controls with shipped defaults', () => {
     const values = defaultBotTuningValues();

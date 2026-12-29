@@ -214,6 +214,22 @@ describe('shipped Default preset retro release debounce (AH-0MY8QWOC5008EEMH)', 
   });
 });
 
+describe('shipped Default preset hazard kite burst (AH-0MY8QWVK20045ADQ)', () => {
+  it('bounds the hazard-driven kite in the committed Default baseline', () => {
+    const raw = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    const authored =
+      (raw?.values as { competent?: Record<string, unknown> })?.competent ?? {};
+    // The compiled default is 0 (the unlimited pre-change kite, so every
+    // pinned pre-change fixture stays byte-identical); the shipped preset
+    // bounds one hazard-driven kite correction to a deliberate half-second
+    // burst.
+    expect(authored['reverseKiteBurstMs']).toBe(500);
+    expect(defaultValues().competent['reverseKiteBurstMs']).toBe(500);
+  });
+});
+
 describe('store Export surface (AH-0MWW4UK5M009Q36R)', () => {
   /** The exported store state, parsed exactly as the store reads it back. */
   function exportedState() {

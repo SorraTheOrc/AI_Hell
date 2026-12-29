@@ -807,6 +807,126 @@ describe('engage behaviour — aim-preserving retreat / kiting (AC3)', () => {
   });
 });
 
+// ── Bounded hazard-kite correction (AH-0MY8QWVK20045ADQ) ──────────
+
+describe('engage behaviour — bounded hazard kite (AH-0MY8QWVK20045ADQ)', () => {
+  /** The engage behaviour with a 300 ms hazard-kite burst window. */
+  const burstEngage = createCompetentBehaviours(
+    resolveCompetentTunables({ reverseKiteBurstMs: 300 }),
+  ).require('engage');
+
+  /** A target 80 px away (inside the 90 px retreat band) and an asteroid
+   * 60 px above the ship (inside the 70 px danger margin): the imminent hazard
+   * collision the kite retreats from. */
+  const THREATENED = makeSnapshot({
+    player: PLAYER,
+    enemies: [enemy(560, 270, 'scout'), enemy(480, 210, 'asteroid')],
+    reverseEnabled: true,
+  });
+
+  /** The same field with the hazard gone (calm close combat). */
+  const CALM = makeSnapshot({
+    player: PLAYER,
+    enemies: [enemy(560, 270, 'scout')],
+    reverseEnabled: true,
+  });
+
+  it('keeps the unlimited pre-change kite with the compiled default (window 0)', () => {
+    // The compiled default is 0 (inert) so every pinned pre-change fixture is
+    // byte-identical; the kite then holds reverse for as long as the threat
+    // persists.
+    for (let tick = 0; tick < 6; tick += 1) {
+      const intent = engage.run(
+        context(THREATENED, COMPETENT_GOAL_IDS.engageEnemy),
+      );
+      expect(intent!.reverse, `default tick ${tick}`).toBe(true);
+    }
+  });
+
+  it('bounds one hazard-driven kite to its burst window, then rests', () => {
+    // Context dt is 0.1 s, so a 300 ms window buys two 100 ms ticks of
+    // reverse and then rests even though the hazard still threatens.
+    const shared = {
+      snapshot: THREATENED,
+      world: buildBotWorld(THREATENED),
+      memory: createBotMemory(),
+      dt: 0.1,
+      goal: createCompetentGoals(T).require(COMPETENT_GOAL_IDS.engageEnemy),
+    };
+    const ticks: boolean[] = [];
+    for (let tick = 0; tick < 6; tick += 1) {
+      const intent = burstEngage.run(shared);
+      ticks.push(intent!.reverse === true);
+      // The nose stays on the target throughout: the correction is reverse
+      // thrust, never a released aim axis.
+      expect(intent!.aim, `tick ${tick}`).toBe(true);
+    }
+    expect(ticks).toEqual([true, true, false, false, false, false]);
+  });
+
+  it('re-arms the burst once the threat clears', () => {
+    const memory = createBotMemory();
+    const goal = createCompetentGoals(T).require(COMPETENT_GOAL_IDS.engageEnemy);
+    const beaten = (snapshot: ReturnType<typeof makeSnapshot>) => ({
+      snapshot,
+      world: buildBotWorld(snapshot),
+      memory,
+      dt: 0.1,
+      goal,
+    });
+    // Spend the burst.
+    for (let tick = 0; tick < 4; tick += 1) burstEngage.run(beaten(THREATENED));
+    expect(burstEngage.run(beaten(THREATENED))!.reverse).toBe(false);
+    // The threat clears for a tick: the next episode buys a fresh correction.
+    expect(burstEngage.run(beaten(CALM))!.reverse).toBe(false);
+    expect(burstEngage.run(beaten(THREATENED))!.reverse).toBe(true);
+  });
+
+  it('still kites a threatening shot after the hazard burst is spent', () => {
+    const memory = createBotMemory();
+    const goal = createCompetentGoals(T).require(COMPETENT_GOAL_IDS.engageEnemy);
+    const shot = makeSnapshot({
+      player: PLAYER,
+      enemies: [enemy(560, 270, 'scout')],
+      enemyBullets: [bullet(480, 150, 0, 100)],
+      reverseEnabled: true,
+    });
+    const run = (snapshot: ReturnType<typeof makeSnapshot>) =>
+      burstEngage.run({
+        snapshot,
+        world: buildBotWorld(snapshot),
+        memory,
+        dt: 0.1,
+        goal,
+      });
+    // Spend the hazard burst first.
+    for (let tick = 0; tick < 4; tick += 1) run(THREATENED);
+    // A shot is not a collision episode: the reverse correction stays
+    // available with the aim held on the enemy.
+    const intent = run(shot);
+    expect(intent!.reverse).toBe(true);
+    expect(intent!.aim).toBe(true);
+  });
+
+  it('does not kite with reverse when the thruster is disabled', () => {
+    const memory = createBotMemory();
+    const goal = createCompetentGoals(T).require(COMPETENT_GOAL_IDS.engageEnemy);
+    const disabled = makeSnapshot({
+      player: PLAYER,
+      enemies: [enemy(560, 270, 'scout'), enemy(480, 210, 'asteroid')],
+      reverseEnabled: false,
+    });
+    const intent = burstEngage.run({
+      snapshot: disabled,
+      world: buildBotWorld(disabled),
+      memory,
+      dt: 0.1,
+      goal,
+    });
+    expect(intent!.reverse).toBe(false);
+  });
+});
+
 // ── Lead prediction (AH-0MV1DUSM2005HL98 · AC2) ─────────────────────
 
 describe('engage behaviour — lead prediction (AH-0MV1DUSM2005HL98 AC2)', () => {

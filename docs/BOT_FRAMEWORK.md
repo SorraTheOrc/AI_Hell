@@ -726,6 +726,13 @@ defaults that those baselines fly stay byte-identical.
   imminent-collision half uses the predictive hazard test when the bot has a
   velocity estimate for the hazard, and the positional `dangerMargin` rule
   otherwise ([section 9.10](#910-predictive-hazard-avoidance-ah-0mvi4qdn90037din)).
+  One hazard-driven kite is a **bounded correction**: `reverseKiteBurstMs`
+  (shipped `Default` **500 ms**, `0` in the compiled factory defaults, which
+  keeps the unlimited pre-change kite byte-identical) buys at most that much
+  reverse per threatening episode and the kite then rests, re-arming only
+  after the threat has cleared (AH-0MY8QWVK20045ADQ, [section
+  9.21](#measured-campaign-effect-ac4)). A threatening incoming shot still
+  kites for as long as it threatens.
 - **`evade`**: head away from the weighted centroid of the shots that
   threaten the ship (predictive path-around, AC2), not merely direction
   rejection.
@@ -905,7 +912,10 @@ forward-pointing flame at the hull front, while the forward engines fire at
 the rear — and it fires in only two situations: the final
 `reverseImminentOvershootGap` (36 px) of an approach (imminent-overshoot
 brake) and a threat escape inside `reverseRetreatRange` (90 px) while the nose
-stays on the aim target (kiting). A deterministic 60 Hz run with the shipped
+stays on the aim target (kiting) — and the hazard-driven kite is bounded by
+`reverseKiteBurstMs` (shipped `Default` 500 ms), so one collision threat buys
+one deliberate burst rather than a sustained retreat
+(AH-0MY8QWVK20045ADQ). A deterministic 60 Hz run with the shipped
 ship physics and seed `0x0b16` measures it directly in
 `src/ai/framework/competent/competentBot.integration.test.ts` ("reverse
 overuse regression bound"); the individual gates are covered by the
@@ -2446,6 +2456,70 @@ The arena cap stays at **1.7 /s** and the control-loop caps still hold
 the `.control` arm and every pre-change fixture are byte-identical, and the
 `botChurn` press measures are unchanged (reverse presses 0, turn presses 310,
 forward toggles 28 over the three-seed campaign arm).
+
+**Bounded hazard-kite correction (AH-0MY8QWVK20045ADQ).** The carry and the
+human release limits fixed the retro *flicker*, but the retro **volume** under
+the human turn cadence was still far above the pre-cadence bot: the shipped
+`Default` preset was retro-braking for 42 % of the arena oscillation window
+with 112 presses pooled (0.249 /s). Measuring the request trace showed the
+driver: the cadence keeps the nose inside the burn alignment more of the time,
+so the `engage` behaviour's **hazard-driven kite** (back off from the aim
+target under reverse while a hazard is on a collision course) is emitted as a
+sustained burn — `hazardThreatensPlayer` keeps reporting a threat while the
+bodies are inside `threatRadius`, and the ship's 120 px/s retro barely
+out-runs a 110 px/s diver, so the kite held the key down for seconds at a
+time. The engage brake-assist (`mayReverse`) was measured and ruled out: it is
+not what fires on this matrix (`reverseBrakeEnabled: false` moves the retro
+duty by under a point).
+
+`reverseKiteBurstMs` (factory default `0` — inert, so every pinned pre-change
+fixture stays byte-identical; shipped `Default` **500 ms**) bounds one
+hazard-driven kite to a deliberate reverse burst per threatening episode; once
+spent the kite rests and re-arms only after the threat has cleared. The aim
+axis is never released and a threatening incoming shot still kites as before.
+Levers measured and rejected before it: release-on-separating (duty 42.2 →
+38.1 %, contacts 68 → 111), a closing-speed entry gate ahead of the aim
+(22.9 %, contacts 96), and handing the collision to the steering fan with a
+released aim lock (duty 1.8 % but the shipped skirmish in-reach engaged share
+fell 0.8996 → 0.7891, under its 0.85 target). Swept burst windows: 300 ms →
+6.50 % duty / 0.071 presses per second, **500 ms → 7.34 % / 0.071**, 800 ms →
+7.27 % / 0.064; the press hold dominates the duty at every window, and
+**500 ms** is chosen as a human-length correction that still leaves the diver
+class a real correction.
+
+Measured on the documented arena matrix (seeds 1/7/42), shipped `Default`,
+before → after this gate (dev `3c2f9386f` → this change):
+
+| Measure | Before (dev) | After (burst 500 ms) |
+|---|---|---|
+| Pooled retro duty (on-ticks) | 42.19 % | **7.34 %** |
+| Pooled retro presses | 112 | **32** |
+| Pooled retro press rate | 0.249 /s | **0.071 /s** |
+| chaser duty / press rate | 67.9 % / 0.400 /s | **6.8 % / 0.067 /s** |
+| diver duty / press rate | 75.0 % / 0.389 /s | **10.2 % / 0.089 /s** |
+| patroller duty / press rate | 57.4 % / 0.356 /s | **6.8 % / 0.067 /s** |
+| formation duty / press rate | 3.1 % / 0.033 /s | **3.1 % / 0.033 /s** |
+| roamer duty / press rate | 7.6 % / 0.067 /s | **9.9 % / 0.100 /s** |
+| Pooled `reverseTransitionsPerSecond` (cap 1.7) | 0.4822 | **0.1400** |
+| Pooled `driveSignFlipsPerSecond` (cap 0.25) | 0.1978 | **0.0622** |
+| Pooled `thrustTransitionsPerSecond` (cap 1.7) | 1.4467 | **1.1244** |
+| Pooled `turnSignFlipsPerSecond` (cap 2.0) | 0.4867 | **0.6422** |
+| Arena enemy-body contacts (avoidable) | 68 (56) | **30 (29)** |
+
+The arena cap stays at **1.7 /s** and every control-loop cap still holds
+(measured 0 /s on the control-loop arms). Every pinned pre-change fixture is
+byte-identical — `oscillation.baseline.json`, `aimOscillation.baseline.json`,
+`engagement.baseline.json`, the `.control` arm of
+`engagementShippedSkirmish.baseline.json`, `aimAccuracy.baseline.json` and
+`activity.baseline.json` — because the knob is `0` in the compiled factory
+defaults and each pre-change control arm pins it explicitly (the pre-fix arms
+fly the shipped preset, so a new preset knob has to be pinned there too). No
+shipped-preset skirmish measure moved: the `.shipped` block reads exactly
+before → after (engaged share 0.4860, in-reach 0.8996, hit rate 0.1921, player
+deaths 0), so it was not re-recorded. `src/ai/eval/oscillation.test.ts` pins
+the retro volume itself (duty and press rate below 0.15 on the shipped
+preset), and `behaviours.test.ts` covers the burst, the re-arm and the
+unchanged shot kite.
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 

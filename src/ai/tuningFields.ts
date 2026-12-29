@@ -155,6 +155,7 @@ export const BOT_TUNING_NUMERIC_FIELDS: readonly BotTuningFieldSpec[] = [
   // Reverse thruster.
   { group: 'competent', key: 'reverseImminentOvershootGap', label: 'reverseImminentOvershootGap', min: 0, max: 200, step: 2, description: 'Gap (px) within which reverse braking fires — the imminent-overshoot threshold. On a normal approach the ship coasts on friction until the remaining gap falls below this value, then reverse is requested to shed the remaining speed.' },
   { group: 'competent', key: 'reverseRetreatRange', label: 'reverseRetreatRange', min: 0, max: 400, step: 5, description: 'Standoff distance (px) inside which an engaged target is too close and the bot retreats under reverse thrust while keeping its nose on the aim target (kiting). Kiting only fires when a genuine threat is present.' },
+  { group: 'competent', key: 'reverseKiteBurstMs', label: 'reverseKiteBurstMs', min: 0, max: 4000, step: 50, description: 'Length (ms) of one hazard-driven retro kite correction: one threatening episode buys at most this much reverse thrust and the kite then rests until the threat has cleared, so the retro fires as a deliberate correction instead of a sustained retreat. 0 disables the gate and reproduces the pre-change kite.' },
 
   // Steering scoring.
   { group: 'competent', key: 'progressWeight', label: 'progressWeight', min: 0, max: 5, step: 0.05, description: 'Weight of objective progress in the candidate steering score.' },
