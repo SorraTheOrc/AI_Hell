@@ -226,6 +226,7 @@ export class IntensityArcIngestError extends Error {}
 /** Thrown when one or more arc bands cannot be filled from the footage. */
 export class IntensityArcShortfallError extends Error {
   shortfalls: BandAvailability[];
+  constructor(message: string, shortfalls?: BandAvailability[]);
 }
 
 /** True when `intensity` is inside `band` (inclusive min, exclusive max). */

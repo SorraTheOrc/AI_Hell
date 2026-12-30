@@ -63,6 +63,7 @@ import {
   uniqueCaptureOutputBase,
 } from './render-promo.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
+import type { RecordRunsArgs } from './render-promo.mjs';
 import {
   DEFAULT_CAPTURE_TAIL_MS,
   DEMO_GAME_OVER_DWELL_MS,
@@ -1250,7 +1251,7 @@ describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ
   /** A CLI harness: no vidc, no document write, captured stderr. */
   function cliHarness(
     argv: readonly string[],
-    recordRuns: (args: { count: number }) => Promise<unknown>,
+    recordRuns: (args: RecordRunsArgs) => Promise<unknown>,
   ) {
     const dir = shortVeryHighCorpusForFailure();
     const spawnSyncImpl = vi.fn(() => okResult(0));
@@ -1354,8 +1355,8 @@ describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ
     expect(landed.partialPath).toBeNull();
   });
 
-  it('stops after one non-improving batch instead of burning the budget (AC2)', async () => {
-    const recordRuns = vi.fn(async () => [
+  it('rotates through the whole promo catalogue before the non-improving stop (AH-0MY8UJUFL004OCJB AC1, AC2)', async () => {
+    const recordRuns = vi.fn(async (_args: { count: number; scenarioOffset: number }) => [
       usableClipRecord('capture-output/promo-fill-a1-1.webm'),
     ]);
     const { spawnSyncImpl, writeFile, err, run } = cliHarness(
@@ -1366,13 +1367,102 @@ describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ
     const code = await run();
 
     expect(code).toBe(1);
-    expect(recordRuns).toHaveBeenCalledTimes(1);
+    // One batch per scenario while only one band is short: the guard waits for
+    // one full catalogue rotation of non-improving batches before declaring the
+    // footage unhelpful, recording every untried scenario in the meantime.
+    expect(recordRuns).toHaveBeenCalledTimes(PROMO_FILL_SCENARIOS.length);
+    expect(recordRuns.mock.calls.map(([args]) => args.scenarioOffset)).toEqual(
+      PROMO_FILL_SCENARIOS.map((_, index) => index),
+    );
     expect(spawnSyncImpl).not.toHaveBeenCalled();
     expect(writeFile).not.toHaveBeenCalled();
     const text = err.read();
     expect(text).toMatch(/added no usable footage/i);
-    // The per-band detail survives the early stop (AC3).
+    // The per-band detail survives the stop (AH-0MXQ4DSHX002RCEZ AC3), and the
+    // message is honest about how many catalogue scenarios were tried (AC4).
     expect(text).toMatch(/very high: needs 10\.000s, longest available 5\.000s/);
+    expect(text).toContain(
+      `Tried ${PROMO_FILL_SCENARIOS.length} promo-catalogue scenario(s)`,
+    );
+  });
+
+  it('stops after a single non-improving batch when the promo catalogue is empty (AH-0MY8UJUFL004OCJB AC2)', async () => {
+    // The plain-demo fallback has no catalogue to rotate through, so the
+    // original one-non-improving-batch stop is the correct bound there.
+    const dir = shortVeryHighCorpusForFailure();
+    const recordRuns = vi.fn(async () => [
+      usableClipRecord('capture-output/promo-fill-a1-1.webm'),
+    ]);
+    const err = capture();
+
+    await expect(
+      fillIntensityArc(parseArgs(['--max-runs', '60']), {
+        ...dir.deps,
+        scenarios: [],
+        recordRuns,
+        stderr: err.stream,
+        now: () => 1736899200000,
+      }),
+    ).rejects.toMatchObject({
+      name: 'PromoFillNoProgressError',
+      nonImproving: true,
+      message: expect.stringMatching(/added no usable footage/i),
+    });
+
+    expect(recordRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets the tried-scenario tracking when a batch improves a short band (AH-0MY8UJUFL004OCJB AC3)', async () => {
+    const shortfallAt = (seconds: number) =>
+      new IntensityArcShortfallError(
+        `Intensity arc cannot be filled — very high: needs 10s, longest available ${seconds}s.`,
+        [
+          {
+            band: 'very high',
+            requiredSeconds: 10,
+            longestAvailableSeconds: seconds,
+            satisfiable: false,
+          },
+        ],
+      );
+    const dir = shortVeryHighCorpusForFailure();
+    // Batch 1 lands the band at 5 s, batch 2 improves it to 8 s, and from then
+    // on the band plateaus: every further batch is usable but non-improving.
+    const errors = [
+      shortfallAt(5),
+      shortfallAt(8),
+      ...Array.from({ length: 60 }, () => shortfallAt(8)),
+    ];
+    let planIndex = 0;
+    const recordRuns = vi.fn(async () => [
+      usableClipRecord('capture-output/promo-fill-a1-1.webm'),
+    ]);
+    const err = capture();
+
+    await expect(
+      fillIntensityArc(parseArgs(['--max-runs', '60']), {
+        ...dir.deps,
+        plan: () => {
+          const error = errors[Math.min(planIndex, errors.length - 1)] as Error;
+          planIndex += 1;
+          throw error;
+        },
+        recordRuns,
+        stderr: err.stream,
+        now: () => 1736899200000,
+      }),
+    ).rejects.toMatchObject({
+      name: 'PromoFillNoProgressError',
+      nonImproving: true,
+      message: expect.stringContaining(
+        `Tried ${PROMO_FILL_SCENARIOS.length} promo-catalogue scenario(s)`,
+      ),
+    });
+
+    // The improving batch resets the rotation, so the plateau after it again
+    // gets one full rotation of untried scenarios before the guard fires:
+    // 1 recorded batch (the initial 5 s one), then the full rotated catalogue.
+    expect(recordRuns).toHaveBeenCalledTimes(1 + PROMO_FILL_SCENARIOS.length);
   });
 
   it('classifies a recorded batch without guessing (AC3)', () => {

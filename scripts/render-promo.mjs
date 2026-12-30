@@ -76,9 +76,12 @@
  *   that was never recorded, so the message never advises retuning
  *   `DEFAULT_INTENSITY_ARC_CONFIG`;
  * - a batch that reported usable footage but left **every** short band's
- *   `longest available` unchanged (:func:`shortfallsAreUnchanged`) stops after
- *   that attempt with {@link PromoFillNoProgressError} instead of spending the
- *   remaining budget;
+ *   `longest available` unchanged (:func:`shortfallsAreUnchanged`) is a
+ *   **non-improving batch**: the loop keeps rotating through the promo
+ *   catalogue while untried scenarios remain, and stops with
+ *   {@link PromoFillNoProgressError} only once a full rotation has been tried
+ *   without an improvement (AH-0MY8UJUFL004OCJB) — an improving batch resets
+ *   the rotation, and an empty catalogue keeps the single-batch stop;
  * - an **unknown** outcome (an injected runner that reports nothing) trips
  *   neither guard: the loop cannot tell an unlucky run from a broken capture,
  *   so it keeps the bounded retry it had.
@@ -305,7 +308,9 @@ whole arc is covered. That fill loop is bounded by --max-runs and
 produces no usable capture (a failed clip, or one left as <stem>.partial.webm,
 which the arc excludes) fails immediately with the capture's own reason and
 salvage path rather than re-recording, and a batch whose footage moved no short
-band stops after that attempt instead of spending the rest of the budget.
+band keeps rotating through the promo catalogue until every scenario has been
+tried without improving a band, then stops (naming how many scenarios were
+tried) instead of spending the rest of the budget.
 There is still no flag that selects, tunes or disables the arc.
 
 Options:
@@ -337,8 +342,9 @@ Options:
                           failing with the per-band shortfall (default: 60;
                           each attempt records one crafted promo run per
                           missing band, so this is ~15 attempts). The loop stops
-                          earlier when a run records no usable capture or a
-                          batch adds no usable footage
+                          earlier when a run records no usable capture, or when
+                          a batch adds no usable footage after a full
+                          rotation of the promo catalogue
   --max-wall-clock <ms>   fill loop: wall-clock budget in milliseconds
                           (default: 1800000, i.e. 30 min)
   --dry-run               print the fill plan (when the arc is short) or the
@@ -1372,9 +1378,14 @@ export function emptyCorpusShortfall(options) {
  *
  * Each batch's outcome is observed (AH-0MXQ4DSHX002RCEZ): a clip that produced
  * no usable capture throws {@link PromoCaptureFailureError} after that one
- * attempt, and a batch that reported usable footage but moved no short band
- * throws {@link PromoFillNoProgressError} instead of re-recording. A runner that
- * reports no per-clip outcome trips neither guard.
+ * attempt. A batch that reported usable footage but moved no short band is a
+ * **non-improving batch** (AH-0MY8UJUFL004OCJB): the guard is rotation-aware,
+ * so while untried promo-catalogue scenarios remain the loop keeps recording
+ * (advancing `scenarioOffset`), and only a usable, non-improving batch that
+ * closes a full rotation of the catalogue throws {@link PromoFillNoProgressError}.
+ * An improving batch resets the tried-scenario tracking, so the next plateau
+ * again gets a full rotation; an empty catalogue keeps the single-batch stop.
+ * A runner that reports no per-clip outcome trips neither guard.
  *
  * Recording a crafted promo scenario (rather than the demo) is what makes the
  * desired intensity likely to occur; `scenarioOffset` rotates the catalogue
@@ -1392,7 +1403,12 @@ export function emptyCorpusShortfall(options) {
  *   stderr?: Pick<NodeJS.WriteStream,'write'>,
  *   readdirSyncImpl?: typeof readdirSync,
  *   readFile?: (filePath: string) => string,
+ *   scenarios?: readonly string[],
  * }} [deps]
+ *
+ * `scenarios` is the promo catalogue the rotation walks; the rotation-aware
+ * non-improving guard counts a full rotation of it before stopping
+ * (AH-0MY8UJUFL004OCJB) and defaults to {@link PROMO_FILL_SCENARIOS}.
  * @returns {Promise<{
  *   status: 'filled'|'dry-run-short',
  *   planned: ReturnType<typeof planPromo>|null,
@@ -1411,6 +1427,7 @@ export async function fillIntensityArc(options, deps = {}) {
     deps.plan ?? ((planOptions) => planPromo(planOptions, { ...deps, warn }));
 
   const startedAt = now();
+  const scenarios = deps.scenarios ?? PROMO_FILL_SCENARIOS;
   let runsRecorded = 0;
   let attempts = 0;
   let scenarioOffset = 0;
@@ -1419,6 +1436,11 @@ export async function fillIntensityArc(options, deps = {}) {
   // batch is recorded (AH-0MXQ4DSHX002RCEZ, AC2).
   let previousShortfalls = null;
   let previousBatchUsable = false;
+  // Catalogue scenarios consumed since the last improving batch, so the
+  // non-improving guard knows whether untried scenarios remain (AH-
+  // 0MY8UJUFL004OCJB): one non-improving batch is one rotated scenario, not a
+  // verdict. Reset to 0 whenever a batch moves a short band.
+  let scenariosTried = 0;
 
   for (;;) {
     attempts += 1;
@@ -1439,20 +1461,37 @@ export async function fillIntensityArc(options, deps = {}) {
       const shortfalls = Array.isArray(shortfall.shortfalls) ? shortfall.shortfalls : [];
       stderr.write(formatShortfallProgress(shortfalls, attempts));
 
-      // AC2: the last batch produced footage the arc cannot use. Stop here —
-      // re-recording the same footage would spend the whole wall-clock budget
-      // to reach the same shortfall.
-      if (previousBatchUsable && shortfallsAreUnchanged(previousShortfalls, shortfalls)) {
-        throw new PromoFillNoProgressError(
-          `Intensity arc cannot be filled — the last recorded batch added no usable footage ` +
-            `(${formatShortfallDetail(shortfalls)}). ` +
-            `Stopped after ${attempts} attempt(s) rather than spending the remaining ` +
-            `--max-runs / --max-wall-clock budget. Check that each recorded clip landed in ` +
-            `${options.dir} as a .webm (not .partial.webm) with a usable <stem>.action.jsonl ` +
-            'series.',
-          shortfalls,
-          attempts,
-        );
+      if (previousBatchUsable) {
+        if (shortfallsAreUnchanged(previousShortfalls, shortfalls)) {
+          // AC2, rotation-aware (AH-0MY8UJUFL004OCJB): the last batch produced
+          // footage the arc cannot use, but one non-improving batch is only one
+          // rotated scenario. Keep recording while untried catalogue scenarios
+          // remain; an empty catalogue (the plain-demo fallback) has nothing to
+          // rotate through and keeps the single-batch stop.
+          const catalogueSize = Array.isArray(scenarios) ? scenarios.length : 0;
+          if (catalogueSize === 0 || scenariosTried >= catalogueSize) {
+            throw new PromoFillNoProgressError(
+              `Intensity arc cannot be filled — the last recorded batch added no usable footage ` +
+                `(${formatShortfallDetail(shortfalls)}). ` +
+                (catalogueSize > 0
+                  ? `Tried ${scenariosTried} promo-catalogue scenario(s) — a full rotation of the ` +
+                    `${catalogueSize}-scenario catalogue since the last improving batch — without ` +
+                    `moving a short band. `
+                  : 'No promo-catalogue scenarios to rotate through (plain-demo fallback). ') +
+                `Stopped after ${attempts} attempt(s) rather than spending the remaining ` +
+                `--max-runs / --max-wall-clock budget. Check that each recorded clip landed in ` +
+                `${options.dir} as a .webm (not .partial.webm) with a usable <stem>.action.jsonl ` +
+                'series.',
+              shortfalls,
+              attempts,
+            );
+          }
+        } else {
+          // AC3: the batch moved a short band. The rotation starts over, so the
+          // next plateau again gets a full rotation of untried scenarios before
+          // the non-improving guard fires.
+          scenariosTried = 0;
+        }
       }
 
       const remainingRuns = Math.max(0, options.maxRuns - runsRecorded);
@@ -1496,6 +1535,7 @@ export async function fillIntensityArc(options, deps = {}) {
       });
       runsRecorded += batchSize;
       scenarioOffset += batchSize;
+      scenariosTried += batchSize;
 
       // AC1: a run that produced no usable capture is a capture failure, not a
       // fill shortfall. Report it and stop — the arc is not the problem.

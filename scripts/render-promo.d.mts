@@ -149,6 +149,12 @@ export interface FillDeps extends PlanPromoDeps {
   now?: () => number;
   exists?: (path: string) => boolean;
   stderr?: { write: (chunk: string) => boolean };
+  /**
+   * The promo catalogue the fill rotation walks; the rotation-aware
+   * non-improving guard counts a full rotation of it before stopping
+   * (AH-0MY8UJUFL004OCJB). Defaults to `PROMO_FILL_SCENARIOS`.
+   */
+  scenarios?: readonly string[];
 }
 
 /** The fill loop's outcome: fillable (render) or a dry-run shortfall report. */

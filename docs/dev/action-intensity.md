@@ -585,11 +585,19 @@ excludes. So the loop classifies every batch it records:
   spawns no render. The message never advises retuning
   `DEFAULT_INTENSITY_ARC_CONFIG`, because the arc was never the problem;
 - a batch that reported **usable** footage but left every short band's
-  `longest available` unchanged is a **non-improving batch**: the loop stops
-  after that attempt (naming the bands it stopped on) instead of re-recording
-  the same footage until `--max-runs` or `--max-wall-clock` is spent. A batch
-  that adds footage and still cannot fill the arc keeps recording as before,
-  and a shortfall that persists despite successful captures still prints the
+  `longest available` unchanged is a **non-improving batch**: the stop is
+  **rotation-aware** (AH-0MY8UJUFL004OCJB). One non-improving batch is one
+  rotated scenario, not a verdict — the loop keeps recording while the promo
+  catalogue (`PROMO_FILL_SCENARIOS`) still has scenarios untried since the last
+  improving batch, advancing `scenarioOffset` each time. Once a usable,
+  non-improving batch closes a **full catalogue rotation**, the loop stops with
+  `PromoFillNoProgressError` (naming the bands it stopped on and how many
+  catalogue scenarios were tried) instead of re-recording until `--max-runs` or
+  `--max-wall-clock` is spent. A batch that improves or fills a short band
+  resets the tried-scenario tracking, so the next plateau again gets a full
+  rotation before the guard fires. An empty catalogue (the plain-demo fallback)
+  has nothing to rotate through, so it keeps the single-non-improving-batch
+  stop. A shortfall that persists despite successful captures still prints the
   per-band `needs Xs, longest available Ys` detail;
 - a runner that reports no per-clip outcome (an injected stub, a bare run count)
   trips neither guard, so the bounded retry is unchanged for callers that do not
