@@ -826,7 +826,10 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
 describe('capture:promo subprocess seam (AH-0MWPD4VV300828HE)', () => {
   it('forwards the vidc exit code and inherits stdio', () => {
     const spawnSyncImpl = vi.fn(() => okResult(7));
-    const result = runVidc(['vidc', 'render', '--output', 'x.mp4'], { spawnSyncImpl });
+    const result = runVidc(['vidc', 'render', '--output', 'x.mp4'], {
+      spawnSyncImpl,
+      platform: 'linux',
+    });
     expect(result).toEqual({ code: 7, error: null });
     expect(spawnSyncImpl).toHaveBeenCalledWith('vidc', ['render', '--output', 'x.mp4'], {
       stdio: 'inherit',
@@ -835,9 +838,78 @@ describe('capture:promo subprocess seam (AH-0MWPD4VV300828HE)', () => {
 
   it('reports a signal termination as a failure', () => {
     const spawnSyncImpl = vi.fn(() => ({ status: null, error: null, signal: 'SIGKILL' }));
-    const result = runVidc(['vidc', 'render'], { spawnSyncImpl });
+    const result = runVidc(['vidc', 'render'], { spawnSyncImpl, platform: 'linux' });
     expect(result.code).toBe(1);
     expect(result.error).toContain('SIGKILL');
+  });
+
+  it('resolves an npm-linked vidc.cmd shim from PATH on Windows and quotes arguments (AH-0MYAHDP16007FIME)', () => {
+    const spawnSyncImpl = vi.fn(() => okResult(0));
+    const npmDir = 'C:\\Users\\Ross Smith\\AppData\\Roaming\\npm';
+    const vidcCmd = `${npmDir}\\vidc.cmd`;
+    const existsSyncImpl = vi.fn(
+      (candidate: string) => candidate.toLowerCase() === vidcCmd.toLowerCase(),
+    );
+    const result = runVidc(
+      [
+        'vidc',
+        'render',
+        '--timeline',
+        'C:\\Users\\Ross Smith\\proj\\promo.otio',
+        '--output',
+        'out.mp4',
+      ],
+      {
+        spawnSyncImpl,
+        platform: 'win32',
+        env: { Path: npmDir, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
+        existsSyncImpl,
+      },
+    );
+    expect(result).toEqual({ code: 0, error: null });
+    expect(spawnSyncImpl).toHaveBeenCalledTimes(1);
+    const [command, args, options] = spawnSyncImpl.mock.calls[0] as unknown as [
+      string,
+      string[],
+      { stdio: string },
+    ];
+    expect(command).toBe('cmd.exe');
+    expect(options).toEqual({ stdio: 'inherit' });
+    expect(args.slice(0, 3)).toEqual(['/d', '/s', '/c']);
+    // PATHEXT spells the extension `.CMD`; Windows paths are case-insensitive,
+    // so compare the resolved command line case-insensitively.
+    expect(args[3]!.toLowerCase()).toBe(
+      `""${vidcCmd}" render --timeline "C:\\Users\\Ross Smith\\proj\\promo.otio" --output out.mp4"`.toLowerCase(),
+    );
+  });
+
+  it('resolves an explicit --vidc shim path on Windows (AH-0MYAHDP16007FIME)', () => {
+    const spawnSyncImpl = vi.fn(() => okResult(0));
+    const vidcCmd = 'D:\\tools\\video_compiler\\vidc.cmd';
+    const result = runVidc([vidcCmd, 'render'], {
+      spawnSyncImpl,
+      platform: 'win32',
+      env: { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+      existsSyncImpl: (candidate: string) => candidate.toLowerCase() === vidcCmd.toLowerCase(),
+    });
+    expect(result).toEqual({ code: 0, error: null });
+    const [command, args] = spawnSyncImpl.mock.calls[0] as unknown as [string, string[]];
+    expect(command).toBe('C:\\Windows\\System32\\cmd.exe');
+    expect(args[args.length - 1]).toBe(`""${vidcCmd}" render"`);
+  });
+
+  it('keeps the exit-127 install hint on Windows when no shim resolves (AH-0MYAHDP16007FIME)', () => {
+    const spawnSyncImpl = vi.fn();
+    const result = runVidc(['vidc', 'render'], {
+      spawnSyncImpl,
+      platform: 'win32',
+      env: { Path: 'C:\\empty', PATHEXT: '.EXE;.CMD' },
+      existsSyncImpl: () => false,
+    });
+    expect(result.code).toBe(127);
+    expect(result.error).toContain('vidc executable not found');
+    expect(result.error).toContain('video_compiler repository');
+    expect(spawnSyncImpl).not.toHaveBeenCalled();
   });
 
   it('renders the plan text with per-band achieved seconds', () => {

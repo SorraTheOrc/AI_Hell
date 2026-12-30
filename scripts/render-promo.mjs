@@ -827,32 +827,115 @@ function formatBandRange(band) {
   return `${band.min} <= I < ${band.max}`;
 }
 
-/**
- * Run `vidc render` and return its exit code.
- *
- * The subprocess inherits stdio so vidc's progress and diagnostics reach the
- * terminal unchanged. A missing `vidc` binary is reported as an actionable
- * install hint (exit 127) rather than a raw `ENOENT` stack.
- *
- * @param {readonly string[]} argv
- * @param {{ spawnSyncImpl?: typeof spawnSync }} [deps]
- * @returns {{ code: number, error: string|null }}
- */
-export function runVidc(argv, deps = {}) {
-  const spawnSyncImpl = deps.spawnSyncImpl ?? spawnSync;
-  const [command, ...args] = argv;
-  const result = spawnSyncImpl(command, args, { stdio: 'inherit' });
+/** The PATHEXT Windows falls back to when the environment omits it. */
+const DEFAULT_WINDOWS_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 
+/**
+ * Case-insensitive environment lookup — Windows env keys are not consistently
+ * cased (`Path` vs `PATH`).
+ *
+ * @param {Record<string, string|undefined>} env
+ * @param {string} name
+ * @returns {string|undefined}
+ */
+function windowsEnvValue(env, name) {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === wanted) return value;
+  }
+  return undefined;
+}
+
+/** The runnable extensions a Windows PATH lookup may try, in PATHEXT order. */
+function windowsExtensions(env) {
+  const raw = windowsEnvValue(env, 'PATHEXT') || DEFAULT_WINDOWS_PATHEXT;
+  return raw
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => (entry.startsWith('.') ? entry : `.${entry}`));
+}
+
+/**
+ * Resolves a Windows command to an existing executable file, the way `where`
+ * does: an explicit path tries its own extension (or PATHEXT candidates when it
+ * has none), a bare name walks PATH trying each PATHEXT extension. An
+ * extension-less match is deliberately not accepted — an npm-linked `vidc`
+ * shell script cannot be executed by `CreateProcess` or `cmd.exe`; the `.cmd`
+ * shim beside it can (AH-0MYAHDP16007FIME).
+ *
+ * @param {string} command
+ * @param {{ env: Record<string, string|undefined>, existsSyncImpl: (path: string) => boolean }} options
+ * @returns {string|null}
+ */
+function resolveWindowsExecutable(command, options) {
+  if (!command) return null;
+  const { env, existsSyncImpl } = options;
+  const extensions = windowsExtensions(env);
+  const lower = command.toLowerCase();
+  const hasExtension = extensions.some((ext) => lower.endsWith(ext.toLowerCase()));
+  if (/[\\/]/.test(command) || hasExtension) {
+    const candidates = hasExtension
+      ? [command]
+      : extensions.map((ext) => `${command}${ext}`);
+    for (const candidate of candidates) {
+      if (existsSyncImpl(candidate)) return candidate;
+    }
+    return null;
+  }
+  const pathValue = windowsEnvValue(env, 'PATH') ?? '';
+  const dirs = pathValue
+    .split(';')
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((entry) => entry.length > 0);
+  for (const dir of dirs) {
+    const base = `${dir.replace(/[\\/]+$/, '')}\\${command}`;
+    for (const ext of extensions) {
+      const candidate = `${base}${ext}`;
+      if (existsSyncImpl(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Quotes one token for a `cmd.exe /d /s /c` command line: the executable is
+ * always quoted (so a space-bearing user-profile path survives), other tokens
+ * only when they contain whitespace or cmd metacharacters. Embedded quotes and
+ * trailing backslashes follow the CommandLineToArgvW rules so the callee reads
+ * back exactly this token.
+ *
+ * @param {string} value
+ * @param {{ always?: boolean }} [options]
+ * @returns {string}
+ */
+function quoteWindowsArgument(value, options = {}) {
+  const text = String(value);
+  if (text.length === 0) return '""';
+  const needsQuotes = options.always === true || /[\s"&|<>^()]/.test(text);
+  if (!needsQuotes) return text;
+  const escaped = text
+    .replace(/(\\*)(?=")/g, '$1$1')
+    .replace(/(\\+)$/, '$1$1')
+    .replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+/** The actionable install hint for a missing `vidc` binary. */
+function missingVidcError(command) {
+  return (
+    `vidc executable not found: ${command}.\n` +
+    'Install it from the video_compiler repository ' +
+    '(`cd ../video_compiler && npm install && npm run build && npm link`), ' +
+    'or pass --vidc <path> / set VIDC_BIN.'
+  );
+}
+
+/** Turns a `spawnSync` result into the `{code, error}` pair `runVidc` returns. */
+function interpretSpawnResult(result, command) {
   if (result.error) {
     if (result.error.code === 'ENOENT') {
-      return {
-        code: 127,
-        error:
-          `vidc executable not found: ${command}.\n` +
-          'Install it from the video_compiler repository ' +
-          '(`cd ../video_compiler && npm install && npm run build && npm link`), ' +
-          'or pass --vidc <path> / set VIDC_BIN.',
-      };
+      return { code: 127, error: missingVidcError(command) };
     }
     return { code: 1, error: `Failed to run ${command}: ${result.error.message}` };
   }
@@ -860,6 +943,53 @@ export function runVidc(argv, deps = {}) {
     return { code: 1, error: `${command} terminated by signal ${result.signal}.` };
   }
   return { code: result.status ?? 1, error: null };
+}
+
+/**
+ * Run `vidc render` and return its exit code.
+ *
+ * The subprocess inherits stdio so vidc's progress and diagnostics reach the
+ * terminal unchanged. A missing `vidc` binary is reported as an actionable
+ * install hint (exit 127) rather than a raw `ENOENT` stack.
+ *
+ * On Windows the command is resolved through PATH + PATHEXT (an `npm link`
+ * installs `vidc.cmd`, which `CreateProcess` cannot launch directly) and run
+ * through the command interpreter with quoted arguments (AH-0MYAHDP16007FIME).
+ *
+ * @param {readonly string[]} argv
+ * @param {{
+ *   spawnSyncImpl?: typeof spawnSync,
+ *   platform?: NodeJS.Platform,
+ *   env?: Record<string, string|undefined>,
+ *   existsSyncImpl?: (path: string) => boolean,
+ * }} [deps]
+ * @returns {{ code: number, error: string|null }}
+ */
+export function runVidc(argv, deps = {}) {
+  const spawnSyncImpl = deps.spawnSyncImpl ?? spawnSync;
+  const platform = deps.platform ?? process.platform;
+  const [command, ...args] = argv;
+
+  if (platform === 'win32') {
+    const env = deps.env ?? /** @type {Record<string, string|undefined>} */ (process.env);
+    const existsSyncImpl = deps.existsSyncImpl ?? existsSync;
+    const resolved = resolveWindowsExecutable(command, { env, existsSyncImpl });
+    if (resolved === null) {
+      return { code: 127, error: missingVidcError(command) };
+    }
+    const shell = windowsEnvValue(env, 'COMSPEC') || 'cmd.exe';
+    const commandLine = [
+      quoteWindowsArgument(resolved, { always: true }),
+      ...args.map((arg) => quoteWindowsArgument(arg)),
+    ].join(' ');
+    const result = spawnSyncImpl(shell, ['/d', '/s', '/c', `"${commandLine}"`], {
+      stdio: 'inherit',
+    });
+    return interpretSpawnResult(result, command);
+  }
+
+  const result = spawnSyncImpl(command, args, { stdio: 'inherit' });
+  return interpretSpawnResult(result, command);
 }
 
 /** Formats a seconds value for the fill loop's per-band progress lines. */

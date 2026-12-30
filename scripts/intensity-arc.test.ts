@@ -515,6 +515,32 @@ describe('intensity arc series ingest (AH-0MWPD4QRO007WMJ1)', () => {
     expect(parsed.samples.length).toBe(380);
   });
 
+  it('parses a BOM-prefixed series identically to the BOM-free text (AH-0MYAHDP16007FIME)', () => {
+    const plain = readFileSync(fixturePath('plateaus.action.jsonl'), 'utf8');
+    const parsed = parseActionIntensitySeries(plain);
+    const withBom = parseActionIntensitySeries(`\uFEFF${plain}`);
+    expect(withBom.header).toEqual(parsed.header);
+    expect(withBom.samples).toEqual(parsed.samples);
+  });
+
+  it('loads a capture whose series and join anchor carry a UTF-8 BOM (AH-0MYAHDP16007FIME)', () => {
+    const series = readFileSync(fixturePath('plateaus.action.jsonl'), 'utf8');
+    const anchor = readFileSync(fixturePath('plateaus.capture.json'), 'utf8');
+    const warnings: string[] = [];
+    const { captures, skipped } = loadIntensityCorpus(['bom'], {
+      readFile: (fileName) => {
+        if (fileName === 'bom.action.jsonl') return `\uFEFF${series}`;
+        if (fileName === 'bom.capture.json') return `\uFEFF${anchor}`;
+        throw new Error(`unexpected read ${fileName}`);
+      },
+      warn: (message) => warnings.push(message),
+    });
+    expect(skipped).toEqual([]);
+    expect(warnings).toEqual([]);
+    expect(captures).toHaveLength(1);
+    expect(captures[0]!.offsetMs).toBe(2000);
+  });
+
   it('loads the series and join anchor for each usable capture', () => {
     const { corpus, warnings } = loadFixtures(['plateaus', 'short-band']);
     expect(warnings).toEqual([]);

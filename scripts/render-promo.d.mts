@@ -198,7 +198,12 @@ export function formatArcPlan(
 ): string;
 export function runVidc(
   argv: readonly string[],
-  deps?: { spawnSyncImpl?: SpawnSyncLike }
+  deps?: {
+    spawnSyncImpl?: SpawnSyncLike;
+    platform?: string;
+    env?: Record<string, string | undefined>;
+    existsSyncImpl?: (path: string) => boolean;
+  }
 ): { code: number; error: string | null };
 export function uniqueCaptureOutputBase(
   outputBase: string,

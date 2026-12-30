@@ -437,8 +437,22 @@ validateIntensityArcConfig(DEFAULT_INTENSITY_ARC_CONFIG);
  * @param {string} text
  * @returns {{ header: IntensityArcSeriesHeader, samples: IntensityArcSample[] }}
  */
+/**
+ * Drops a leading UTF-8 byte-order mark (U+FEFF) from text read off disk.
+ * Windows tooling (PowerShell redirection, some editors) writes one; the
+ * sidecars are plain BOM-free UTF-8 and `JSON.parse` rejects a BOM, so
+ * tolerate it on ingest (AH-0MYAHDP16007FIME).
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function stripBom(text) {
+  const value = String(text);
+  return value.charCodeAt(0) === 0xfeff ? value.slice(1) : value;
+}
+
 export function parseActionIntensitySeries(text) {
-  const lines = String(text)
+  const lines = stripBom(text)
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
@@ -673,7 +687,7 @@ export function loadIntensityCorpus(candidates, options = {}) {
 
     let anchor;
     try {
-      anchor = JSON.parse(anchorText);
+      anchor = JSON.parse(stripBom(anchorText));
     } catch (error) {
       skip(
         'malformed-anchor',
