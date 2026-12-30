@@ -57,6 +57,22 @@ function advanceMs(scene: unknown, ms: number): void {
   }
 }
 
+/**
+ * Isolates the player from enemy damage for the music-state windows this
+ * file asserts (AH-0MY9ICR3S002164F flake): the wave keeps spawning
+ * unseeded enemies, and a single ram or bullet hit costs a life and
+ * re-triggers ESCALATION mid-assertion. Every damage pass (bullet, body
+ * ram, beam hazard, pulse wave) is gated on the shared `invulnerable`
+ * timer in `CombatScene`, so an oversized remaining window makes the ship
+ * unhit-able without touching gameplay code. The explicit `_loseLife`
+ * calls in these tests bypass invulnerability — but `_loseLife` restarts
+ * the normal (short) window via `_startInvulnerability`, so re-arm after
+ * each explicit life loss.
+ */
+function shieldFromEnemyDamage(scene: unknown): void {
+  (scene as unknown as { invulnerable: number }).invulnerable = 1e9;
+}
+
 describe('boss and low-health music — gym/game parity (AC1, AC2, AC5)', () => {
   let booted: BootedGame | null = null;
 
@@ -142,6 +158,7 @@ describe('boss and low-health music — gym/game parity (AC1, AC2, AC5)', () => 
     booted.game.loop.stop();
     const scene = booted.scene as PlayScene;
     const player = playerOf(scene);
+    shieldFromEnemyDamage(scene);
     tickUntil(scene, () => player.state === 'WAVE_COMBAT');
     advanceMs(scene, 2200);
 
@@ -149,11 +166,13 @@ describe('boss and low-health music — gym/game parity (AC1, AC2, AC5)', () => 
       scene as unknown as { _loseLife(explodeShip?: boolean): void }
     )._loseLife.bind(scene);
     loseLife(false); // 3 → 2 lives: not low health yet
+    shieldFromEnemyDamage(scene); // _loseLife restarted the short window
     expect(scene.getGameState().lives).toBe(2);
     expect(player.requestedState).toBe('WAVE_COMBAT');
     expect(player.getLastStinger()?.id).toBe('wave-incoming');
 
     loseLife(false); // 2 → 1 life: crosses into low health
+    shieldFromEnemyDamage(scene); // _loseLife restarted the short window
     expect(scene.getGameState().lives).toBe(1);
     expect(player.requestedState).toBe('ESCALATION');
     expect(player.getLastStinger()?.id).toBe('last-life');
@@ -201,6 +220,7 @@ describe('boss and low-health music — gym/game parity (AC1, AC2, AC5)', () => 
     booted.game.loop.stop();
     const playScene = booted.scene as PlayScene;
     const playPlayer = playerOf(playScene);
+    shieldFromEnemyDamage(playScene); // same flake class as the AC2 test above
     tickUntil(playScene, () => playPlayer.state === 'WAVE_COMBAT');
     advanceMs(playScene, 2200);
     (
@@ -231,6 +251,7 @@ describe('boss and low-health music — gym/game parity (AC1, AC2, AC5)', () => 
     booted.game.loop.stop();
     const gymScene = booted.scene as GymSineWaver;
     const gymPlayer = playerOf(gymScene);
+    shieldFromEnemyDamage(gymScene); // same flake class as the AC2 test above
     tickUntil(gymScene, () => gymPlayer.state === 'WAVE_COMBAT');
     advanceMs(gymScene, 2200);
     (
