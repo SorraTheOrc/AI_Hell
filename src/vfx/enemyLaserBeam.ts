@@ -39,6 +39,18 @@ export const ENEMY_LASER_BEAM_CORE_COLOR = 0xf4eaff;
 /** Render depth — above the fight, below the player strike effects. */
 export const ENEMY_LASER_BEAM_DEPTH = 58;
 
+/**
+ * Minimum width (px) of the charge-tell lane band (AH-0MYA3MBTV005QEY3 AC2):
+ * the tell shows the lethal lane as a clear band, never a hairline.
+ */
+export const ENEMY_LASER_TELL_MIN_WIDTH_PX = 4;
+
+/**
+ * Minimum alpha of the charge-tell lane band (AH-0MYA3MBTV005QEY3 AC2): high
+ * contrast against a crowded late-level field for the whole telegraph.
+ */
+export const ENEMY_LASER_TELL_MIN_ALPHA = 0.7;
+
 /** Options for {@link spawnEnemyLaserBeam}. */
 export interface EnemyLaserBeamOptions {
   /**
@@ -121,9 +133,22 @@ export function spawnEnemyLaserBeam(
       0,
       Math.min(1, elapsedSeconds / telegraphSeconds),
     );
-    // Pulsing aiming line: reads as a locked line before it becomes lethal.
-    const pulse = 0.28 + 0.28 * Math.sin(progress * Math.PI * 6);
-    graphics.lineStyle(2, color, pulse);
+    // High-contrast lane band: the exact lethal corridor, drawn for the whole
+    // telegraph (never fainter than the minimum alpha, never thinner than the
+    // tell floor). The subtle pulse keeps it alive without hiding the lane.
+    const width = Math.max(ENEMY_LASER_TELL_MIN_WIDTH_PX, hazard.width);
+    const pulse = 0.5 + 0.5 * Math.sin(progress * Math.PI * 6);
+    const bandAlpha =
+      ENEMY_LASER_TELL_MIN_ALPHA +
+      (1 - ENEMY_LASER_TELL_MIN_ALPHA) * pulse;
+    graphics.lineStyle(width, color, bandAlpha);
+    strokeBeam(graphics, hazard);
+    // Bright inner core along the same lane so the tell reads unmistakably.
+    graphics.lineStyle(
+      Math.max(2, width * 0.35),
+      coreColor,
+      ENEMY_LASER_TELL_MIN_ALPHA + (1 - ENEMY_LASER_TELL_MIN_ALPHA) * pulse,
+    );
     strokeBeam(graphics, hazard);
     // Growing emitter core at the origin.
     const orb = 2 + 6 * progress;

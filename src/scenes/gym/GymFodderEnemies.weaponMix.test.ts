@@ -103,6 +103,20 @@ function probeBullets(bullets: readonly unknown[]): BulletProbe[] {
   });
 }
 
+/**
+ * Expires any telegraphed beam hazards in `bullets` so the next probe in the
+ * same arena starts against an empty beam registry (the shared laser
+ * concurrency cap counts charging/live beams per scene).
+ */
+function expireBeamHazards(bullets: readonly unknown[]): void {
+  for (const rawBullet of bullets) {
+    const hazard = (
+      rawBullet as { beamHazard?: { step(dt: number): void } }
+    ).beamHazard;
+    hazard?.step(60);
+  }
+}
+
 describe('GymFodderEnemies — weapon-mix selector (AH-0MXCCKLDJ005BXJE)', () => {
   let booted: BootedGame | null = null;
 
@@ -352,16 +366,21 @@ describe('GymFodderEnemies — weapon-mix selector (AH-0MXCCKLDJ005BXJE)', () =>
       // Two probes cover the telegraphed weapons (tell starts at 1 000 ms and
       // completes by 2 000 ms) as well as the tell-free ones.
       for (const now of [1_000, 2_000]) {
-        gameBullets.push(
-          ...probeBullets(
-            fireForEnemy(gameEntity, GYM_FODDER_ENEMIES_DEFAULT_KEY, now),
-          ),
+        const rawGame = fireForEnemy(
+          gameEntity,
+          GYM_FODDER_ENEMIES_DEFAULT_KEY,
+          now,
         );
-        gymBullets.push(
-          ...probeBullets(
-            fireForEnemy(gymEntity, GYM_FODDER_ENEMIES_DEFAULT_KEY, now, weaponId),
-          ),
+        gameBullets.push(...probeBullets(rawGame));
+        expireBeamHazards(rawGame);
+        const rawGym = fireForEnemy(
+          gymEntity,
+          GYM_FODDER_ENEMIES_DEFAULT_KEY,
+          now,
+          weaponId,
         );
+        gymBullets.push(...probeBullets(rawGym));
+        expireBeamHazards(rawGym);
       }
       expect(gymBullets, weaponId).toEqual(gameBullets);
     }

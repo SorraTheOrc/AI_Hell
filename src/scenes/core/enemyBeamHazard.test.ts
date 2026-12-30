@@ -17,6 +17,9 @@ import { describe, expect, it } from 'vitest';
 
 import { MIN_BULLET_TELEGRAPH_MS } from './bulletBehaviour';
 import {
+  BEAM_REACTION_BUDGET_MS,
+  beamEscapeDistancePx,
+  beamHitCorridorHalfWidthPx,
   createEnemyBeamHazard,
   DEFAULT_BEAM_HAZARD_WIDTH_PX,
 } from './enemyBeamHazard';
@@ -157,5 +160,24 @@ describe('enemyBeamHazard — geometry and damage-once', () => {
       }).tryConsumeHit(104, 200, 6),
     ).toBe(false);
     expect(beam.tryConsumeHit(104, 200, 6)).toBe(true);
+  });
+});
+
+describe('enemyBeamHazard — shared escape-margin geometry (AH-0MYA3MBTV005QEY3)', () => {
+  it('exposes the same corridor half-width the hit test uses', () => {
+    expect(beamHitCorridorHalfWidthPx(12, 10)).toBe(16);
+    expect(beamHitCorridorHalfWidthPx(0, 10)).toBe(10);
+    expect(beamHitCorridorHalfWidthPx(Number.NaN, -5)).toBe(0);
+  });
+
+  it('computes the from-rest escape distance with the speed cap', () => {
+    // 0.5 s at 300 px/s² reaches 150 px/s (under a 175 px/s cap): 0.5×300×0.5² = 37.5 px.
+    expect(beamEscapeDistancePx(500, 300, 175)).toBeCloseTo(37.5, 9);
+    // 0.65 s: 0.5833 s to the 175 px/s cap (~51.04 px), then 0.0667 s at 175 px/s.
+    expect(beamEscapeDistancePx(650, 300, 175)).toBeGreaterThan(60);
+    // Degenerate inputs never produce a negative or NaN distance.
+    expect(beamEscapeDistancePx(0, 300, 175)).toBe(0);
+    expect(beamEscapeDistancePx(-100, 300, 175)).toBe(0);
+    expect(beamEscapeDistancePx(BEAM_REACTION_BUDGET_MS, 0, 175)).toBe(0);
   });
 });

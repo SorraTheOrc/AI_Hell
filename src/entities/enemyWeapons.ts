@@ -158,8 +158,11 @@ const SEEKER_LAUNCH_FAN_ANGLE = 0.12;
 /** Per-scene seeker spawn timestamps bounding concurrent live missiles. */
 const seekerSpawnWindows = new WeakMap<object, number[]>();
 
-/** Charge tell for the laser weapon (ms) — a fair, readable ≥ 500 ms tell. */
-export const LASER_TELL_MS = 600;
+/**
+ * Charge tell for the laser weapon (ms): a long, readable tell that leaves a
+ * thrusting ship time to clear the hit corridor (AH-0MYA3MBTV005QEY3 AC1).
+ */
+export const LASER_TELL_MS = 900;
 
 /** Default live beam duration (ms) after the charge tell — bounded. */
 export const LASER_DURATION_MS = 350;
@@ -172,6 +175,49 @@ export const LASER_BEAM_WIDTH_PX = 12;
 
 /** Fairness ceiling for the beam width (px). */
 export const MAX_LASER_BEAM_WIDTH_PX = 28;
+
+/**
+ * Hard cap: laser beams charging or live at once per arena (AH-0MYA3MBTV005QEY3
+ * AC3). A beam occupies a slot from the first frame of its charge tell to the
+ * expiry of its live window; further Phasers defer their shot deterministically
+ * to the next free slot rather than dropping it.
+ */
+export const MAX_CONCURRENT_LASER_BEAMS = 3;
+
+/**
+ * Per-scene active laser beam hazards (charging or live). Entries are pruned
+ * once their hazard expires, and released early when their marker bullet is
+ * destroyed, so a scene cannot leak slots.
+ */
+const activeLaserBeams = new WeakMap<object, EnemyBeamHazardHandle[]>();
+
+/** Prunes expired beams for `scene` and returns its live hazard list. */
+function pruneActiveLaserBeams(
+  scene: Phaser.Scene,
+): EnemyBeamHazardHandle[] {
+  const key = scene as object;
+  let beams = activeLaserBeams.get(key);
+  if (beams === undefined) {
+    beams = [];
+    activeLaserBeams.set(key, beams);
+    return beams;
+  }
+  let kept = 0;
+  for (let i = 0; i < beams.length; i += 1) {
+    const beam = beams[i];
+    if (!beam.expired) beams[kept++] = beam;
+  }
+  beams.length = kept;
+  return beams;
+}
+
+/**
+ * Number of laser beams charging or live in `scene` right now (expired beams
+ * pruned). Exported so tests and the shared layer read the same cap count.
+ */
+export function activeLaserBeamCount(scene: Phaser.Scene): number {
+  return pruneActiveLaserBeams(scene).length;
+}
 
 /**
  * Beam length (px): the arena diagonal, so a beam fired from anywhere in the
@@ -1020,10 +1066,15 @@ function fireLaserWeapon(
   const target = host.target;
   if (!cadence || !target) return [];
   if (now - cadence.lastFireTime < (host.fireInterval ?? 0)) return [];
+  // Concurrency cap (AH-0MYA3MBTV005QEY3 AC3): a full arena defers this shot
+  // without consuming the cadence cycle or rolling the RNG, so the Phaser
+  // stays eligible and fires deterministically on the next free slot.
+  const scene = host.scene;
+  const beams = pruneActiveLaserBeams(scene);
+  if (beams.length >= MAX_CONCURRENT_LASER_BEAMS) return [];
   cadence.lastFireTime = now;
   if (!((host.rng?.() ?? 1) < (host.shotProbability ?? 1))) return [];
 
-  const scene = host.scene;
   const x = host.x ?? 0;
   const y = host.y ?? 0;
   // The beam never wraps, so it aims along the direct (unwrapped) line to the
@@ -1072,10 +1123,15 @@ function fireLaserWeapon(
     includeRedraw: false,
   });
   bullet.beamHazard = hazard;
+  beams.push(hazard);
   const vfx = spawnEnemyLaserBeam(scene, hazard);
   bullet.beamVfx = vfx;
   bullet.redraw = (elapsed: number) => vfx.update(elapsed);
-  bullet.graphics.once('destroy', () => vfx.destroy());
+  bullet.graphics.once('destroy', () => {
+    vfx.destroy();
+    const slot = beams.indexOf(hazard);
+    if (slot >= 0) beams.splice(slot, 1);
+  });
   return [bullet];
 }
 

@@ -1277,17 +1277,21 @@ route) steer and resolve the seeker identically — pinned by
 **Laser beam hazard (AH-0MXCCKJD8007AVNT).** The shipped `laser` weapon
 (`phaser` row `weaponId: laser`) spawns a station-keeping marker bullet carrying
 the shared `enemyBeamHazard` handle through the one `fireForEnemy` dispatcher.
-The hazard clock (charge tell → bounded live window → expiry) is stepped by the
-inherited `advanceWrappingBullets(..., this.player)` lifecycle; a beam never
-wraps; the shared `CombatScene._handleCollisions` pass skips player-bullet
-interception of beams and consumes the hazard's **damage-once** hit (the beam
-is not reflected by Force Field and invulnerability is respected), while
-`src/vfx/enemyLaserBeam.ts` renders the charge reticle and violet column from
-the same hazard geometry through the bullet's shared `redraw` hook. Because no
-scene owns beam logic, `PlayScene` and every formation gym (including
-`GymFodderEnemies`'s Phaser route) run the identical laser — pinned by
-`src/entities/__tests__/laserWeapon.test.ts`, `src/vfx/enemyLaserBeam.test.ts`,
-`src/scenes/PlayScene.test.ts` and `src/scenes/gym/GymFodderEnemies.test.ts`.
+The hazard clock (900 ms charge tell → 350 ms bounded live window → expiry) is
+stepped by the inherited `advanceWrappingBullets(..., this.player)` lifecycle;
+a beam never wraps; the shared `CombatScene._handleCollisions` pass skips
+player-bullet interception of beams and consumes the hazard's **damage-once**
+hit (the beam is not reflected by Force Field and invulnerability is
+respected); the shared weapon layer caps charging/live beams at 3 per arena
+(`MAX_CONCURRENT_LASER_BEAMS`, deterministic deferral) and draws the tell as a
+high-contrast lane band for the 12 px beam (16 px hit-corridor half-width);
+while `src/vfx/enemyLaserBeam.ts` renders that lane band and the violet column
+from the same hazard geometry through the bullet's shared `redraw` hook.
+Because no scene owns beam logic, `PlayScene` and every formation gym
+(including `GymFodderEnemies`'s Phaser route) run the identical laser — pinned
+by `src/entities/__tests__/laserWeapon.test.ts`,
+`src/vfx/enemyLaserBeam.test.ts`, `src/scenes/PlayScene.test.ts` and
+`src/scenes/gym/GymFodderEnemies.test.ts`.
 
 **Automated guards.** `bulletBehaviour.test.ts`, `enemyBeamHazard.test.ts`, the
 behaviour-path budget/allocation guard in `bulletLifecycle.test.ts`, and the
@@ -1327,9 +1331,11 @@ The three net-new weapons are shared behaviour, not scene copies:
   the homing step requires no scene code.
 - **laser** (AH-0MXCCKJD8007AVNT): the Phaser's CSV row selects the telegraphed
   beam weapon; the shared `enemyBeamHazard` handle, `bulletLifecycle` clock and
-  inherited `_handleCollisions` damage-once branch resolve it, and
-  `src/vfx/enemyLaserBeam.ts` renders the charge reticle and violet column
-  from the hazard geometry.
+  inherited `_handleCollisions` damage-once branch resolve it (900 ms tell, 12 px
+  beam / 16 px corridor half-width, 3-beam per-arena cap in the shared weapon
+  layer — AH-0MYA3MBTV005QEY3), and `src/vfx/enemyLaserBeam.ts` renders the
+  high-contrast lane-band charge tell and violet column from the hazard
+  geometry.
 
 **Existing-weapon variety pass (AH-0MXCCKK16008EMUC)** stays on the same seam:
 Scout's accelerating pellet (`accelerate` bullet movement component, 60 px/s²

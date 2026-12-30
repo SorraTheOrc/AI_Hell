@@ -11,10 +11,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Phaser from 'phaser';
 
 import { bootScene, type BootedGame } from '../test/gameHarness';
-import { countOps, Cmd } from '../test/vfxProbe';
+import { countOps, Cmd, probedStrokeRuns } from '../test/vfxProbe';
 import { createEnemyBeamHazard } from '../scenes/core/enemyBeamHazard';
 import {
   ENEMY_LASER_BEAM_DEPTH,
+  ENEMY_LASER_TELL_MIN_ALPHA,
+  ENEMY_LASER_TELL_MIN_WIDTH_PX,
   spawnEnemyLaserBeam,
 } from './enemyLaserBeam';
 
@@ -79,6 +81,49 @@ describe('enemyLaserBeam — charge tell, live column and cleanup (AH-0MXCCKJD80
     expect(vfx.destroyed).toBe(true);
     expect(registry).not.toContain(vfx.graphics);
     expect(scene.children.list).not.toContain(vfx.graphics);
+  });
+
+  it('AC2: draws the whole charge tell as a high-contrast lane band matching the hazard segment', async () => {
+    const scene = await boot();
+    const hazard = createEnemyBeamHazard({
+      originX: 100,
+      originY: 200,
+      angle: 0.4,
+      length: 400,
+      width: 12,
+      telegraphMs: 900,
+      durationMs: 350,
+    });
+    const registry: Phaser.GameObjects.Graphics[] = [];
+    const vfx = spawnEnemyLaserBeam(scene, hazard, { registry });
+    const telegraphSeconds = hazard.telegraphMs / 1000;
+    const samples = [
+      0,
+      0.05,
+      telegraphSeconds * 0.25,
+      telegraphSeconds * 0.5,
+      telegraphSeconds * 0.75,
+      telegraphSeconds - 0.001,
+    ];
+
+    for (const elapsed of samples) {
+      vfx.update(elapsed);
+      const runs = probedStrokeRuns(vfx.graphics);
+      expect(runs.length).toBeGreaterThanOrEqual(1);
+      // Every straight run is the lethal lane: exact hazard segment geometry.
+      for (const run of runs) {
+        expect(run.x1).toBeCloseTo(hazard.originX, 6);
+        expect(run.y1).toBeCloseTo(hazard.originY, 6);
+        expect(run.x2).toBeCloseTo(hazard.endX, 6);
+        expect(run.y2).toBeCloseTo(hazard.endY, 6);
+        expect(run.alpha).toBeGreaterThanOrEqual(ENEMY_LASER_TELL_MIN_ALPHA);
+      }
+      // A clear band (never a hairline) carries the lane for the whole tell.
+      const band = runs.find((run) => run.width >= ENEMY_LASER_TELL_MIN_WIDTH_PX);
+      expect(band).toBeDefined();
+      expect(band!.width).toBe(Math.max(ENEMY_LASER_TELL_MIN_WIDTH_PX, hazard.width));
+      expect(band!.alpha).toBeGreaterThanOrEqual(ENEMY_LASER_TELL_MIN_ALPHA);
+    }
   });
 
   it('destroy is idempotent and cleans up the registry entry', async () => {

@@ -116,6 +116,7 @@ import { advanceWrappingBullets } from './core/bulletLifecycle';
 import { BULLET_ACCELERATE_ID } from './core/bulletMovement';
 import {
   COORDINATED_STAGGER_MS,
+  LASER_TELL_MS,
   RADIAL_RING_ROTATION_STEP_RAD,
 } from '../entities/enemyWeapons';
 import type { BulletBehaviourHandle } from './core/bulletBehaviour';
@@ -1626,7 +1627,7 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
 
     // Charge tell: inert, no damage.
     const livesBefore = scene.getGameState().lives;
-    scene.tick(0.5);
+    scene.tick(LASER_TELL_MS / 1000 - 0.1);
     expect(hazard.live).toBe(false);
     expect(scene.getGameState().lives).toBe(livesBefore);
 

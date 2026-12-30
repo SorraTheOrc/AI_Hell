@@ -65,6 +65,7 @@ import { Diver } from '../../entities/Diver';
 import { enemyFireMethod, fireForEnemy } from '../../entities/enemyFire';
 import {
   COORDINATED_STAGGER_MS,
+  LASER_TELL_MS,
   RADIAL_RING_ROTATION_STEP_RAD,
 } from '../../entities/enemyWeapons';
 import { BULLET_ACCELERATE_ID } from '../core/bulletMovement';
@@ -2361,7 +2362,7 @@ describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () =>
     const hitsOf = (): number =>
       (scene as unknown as { playerHitCount: number }).playerHitCount;
     const hitsBefore = hitsOf();
-    scene.tick(0.5);
+    scene.tick(LASER_TELL_MS / 1000 - 0.1);
     expect(hazard.live).toBe(false);
     expect(hitsOf()).toBe(hitsBefore);
 

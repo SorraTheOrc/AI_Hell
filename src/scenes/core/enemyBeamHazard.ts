@@ -55,6 +55,53 @@ export interface EnemyBeamHazardSpec {
 /** Default beam width (px) when the spec omits it. */
 export const DEFAULT_BEAM_HAZARD_WIDTH_PX = 12;
 
+/**
+ * Player reaction budget (ms) used by the beam escape-margin fairness check
+ * (AH-0MYA3MBTV005QEY3 AC1): how long a reacting player takes before thrusting.
+ */
+export const BEAM_REACTION_BUDGET_MS = 250;
+
+/**
+ * Distance (px) a ship starting from rest covers in `availableMs` under
+ * `acceleration` (px/s²) capped at `maxSpeed` (px/s). Straight-line escape
+ * distance used by the shared laser fairness check; non-finite/negative inputs
+ * resolve to zero.
+ */
+export function beamEscapeDistancePx(
+  availableMs: number,
+  acceleration: number,
+  maxSpeed: number,
+): number {
+  if (!Number.isFinite(availableMs) || availableMs <= 0) return 0;
+  if (!Number.isFinite(acceleration) || acceleration <= 0) return 0;
+  const cap =
+    Number.isFinite(maxSpeed) && maxSpeed > 0 ? maxSpeed : Number.POSITIVE_INFINITY;
+  const seconds = availableMs / 1000;
+  const timeToCap = cap / acceleration;
+  if (seconds <= timeToCap) {
+    return 0.5 * acceleration * seconds * seconds;
+  }
+  return (
+    0.5 * acceleration * timeToCap * timeToCap +
+    cap * (seconds - timeToCap)
+  );
+}
+
+/**
+ * Hit-corridor half-width (px) of a beam capsule: half the beam width plus the
+ * target radius. Shared by the hit test and the escape-margin check so the
+ * drawn beam, the lethal corridor and the fairness test cannot drift.
+ */
+export function beamHitCorridorHalfWidthPx(
+  width: number,
+  targetRadius: number,
+): number {
+  const safeWidth = Number.isFinite(width) && width > 0 ? width : 0;
+  const safeRadius =
+    Number.isFinite(targetRadius) && targetRadius > 0 ? targetRadius : 0;
+  return safeWidth * 0.5 + safeRadius;
+}
+
 /** Live per-beam hazard handle (spawn-time allocation, allocation-free per frame). */
 export interface EnemyBeamHazardHandle {
   /** Beam origin x (px). */
@@ -176,11 +223,7 @@ class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
     targetRadius: number,
   ): boolean {
     if (!this.timing.live || this.hitConsumed) return false;
-    const radius =
-      this.width * 0.5 +
-      (typeof targetRadius === 'number' && Number.isFinite(targetRadius)
-        ? Math.max(0, targetRadius)
-        : 0);
+    const radius = beamHitCorridorHalfWidthPx(this.width, targetRadius);
     const distanceSq = distanceSqToSegment(
       targetX,
       targetY,
