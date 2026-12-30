@@ -1222,6 +1222,9 @@ export abstract class BaseEnemy extends Phaser.GameObjects.Container {
       scene,
       x: this.x,
       y: this.y,
+      // Live source for tracking beams: the laser's origin follows the firing
+      // enemy while its destination stays fixed (AH-0MYA3MBTV005QEY3).
+      source: this,
       shootEnabled: this._shootEnabled,
       alive: this._alive,
       fireInterval: this._fireInterval,

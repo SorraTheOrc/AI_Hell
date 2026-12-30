@@ -14,8 +14,10 @@
  * - **Timing** is delegated to the shared `beam` behaviour handle
  *   ({@link createBulletBehaviour}), so telegraph clamping, the live window
  *   and expiry cannot drift between the travelling beam and the static hazard.
- * - **Geometry** is a capsule test (segment from origin to `origin + heading ×
- *   length`, widened by `width / 2 + targetRadius`). Beams **do not wrap**
+ * - **Geometry** is a capsule test (segment from origin to the fixed
+ *   destination endpoint, widened by `width / 2 + targetRadius`). A tracked
+ *   source moves the origin while the destination stays locked
+ *   (AH-0MYA3MBTV005QEY3). Beams **do not wrap**
  *   across the arena seam (unlike straight bullets), so a beam leaving the
  *   right edge never hits a wrapped point on the left.
  * - **Damage once** — {@link EnemyBeamHazardHandle.tryConsumeHit} answers true
@@ -34,6 +36,17 @@ import {
   type BulletBehaviourHandle,
 } from './bulletBehaviour';
 
+/**
+ * A live 2D point read each hazard step (e.g. the firing enemy's position) so
+ * the beam source tracks the emitter while the destination stays fixed
+ * (AH-0MYA3MBTV005QEY3). Structural and Phaser-free; reading it allocates
+ * nothing.
+ */
+export interface EnemyBeamSourcePoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 /** Creation-time description of one enemy-beam hazard. */
 export interface EnemyBeamHazardSpec {
   /** Beam origin x (px) — the firing muzzle. */
@@ -44,6 +57,12 @@ export interface EnemyBeamHazardSpec {
   readonly angle: number;
   /** Beam length (px) from its origin. */
   readonly length: number;
+  /**
+   * Optional live source point: when set, the hazard's origin follows it on
+   * every step while the destination endpoint (`endX`/`endY`) stays fixed at
+   * the aim point locked at creation.
+   */
+  readonly source?: EnemyBeamSourcePoint;
   /** Beam visual half-width (px); defaults to {@link DEFAULT_BEAM_HAZARD_WIDTH_PX}. */
   readonly width?: number;
   /** Charge tell (ms); clamped up to the shared 500 ms minimum. */
@@ -104,19 +123,19 @@ export function beamHitCorridorHalfWidthPx(
 
 /** Live per-beam hazard handle (spawn-time allocation, allocation-free per frame). */
 export interface EnemyBeamHazardHandle {
-  /** Beam origin x (px). */
+  /** Beam origin x (px) — the live source when one is tracked. */
   readonly originX: number;
-  /** Beam origin y (px). */
+  /** Beam origin y (px) — the live source when one is tracked. */
   readonly originY: number;
-  /** Beam heading (radians). */
+  /** Live beam heading (radians) from the origin to the fixed destination. */
   readonly angle: number;
-  /** Beam length (px). */
+  /** Live beam length (px) from the origin to the fixed destination. */
   readonly length: number;
   /** Beam width (px). */
   readonly width: number;
-  /** Beam end x (px) — `originX + cos(angle) × length` (no wrap). */
+  /** Beam destination x (px) — fixed at creation (no wrap). */
   readonly endX: number;
-  /** Beam end y (px) — `originY + sin(angle) × length` (no wrap). */
+  /** Beam destination y (px) — fixed at creation (no wrap). */
   readonly endY: number;
   /** Resolved telegraph (ms), always ≥ the shared minimum. */
   readonly telegraphMs: number;
@@ -165,10 +184,10 @@ function distanceSqToSegment(
 }
 
 class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
-  readonly originX: number;
-  readonly originY: number;
-  readonly angle: number;
-  readonly length: number;
+  private originXValue: number;
+  private originYValue: number;
+  private angleValue: number;
+  private lengthValue: number;
   readonly width: number;
   readonly endX: number;
   readonly endY: number;
@@ -176,22 +195,28 @@ class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
   readonly durationMs: number;
   hitConsumed = false;
   private readonly timing: BulletBehaviourHandle;
+  private readonly source: EnemyBeamSourcePoint | undefined;
 
   constructor(spec: EnemyBeamHazardSpec) {
     const finite = (value: unknown, fallback: number): number =>
       typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-    this.originX = finite(spec.originX, 0);
-    this.originY = finite(spec.originY, 0);
-    this.angle = finite(spec.angle, 0);
-    this.length = Math.max(0, finite(spec.length, 0));
+    this.originXValue = finite(spec.originX, 0);
+    this.originYValue = finite(spec.originY, 0);
+    this.angleValue = finite(spec.angle, 0);
+    this.lengthValue = Math.max(0, finite(spec.length, 0));
     this.width = Math.max(
       0,
       finite(spec.width, DEFAULT_BEAM_HAZARD_WIDTH_PX),
     );
-    this.endX = this.originX + Math.cos(this.angle) * this.length;
-    this.endY = this.originY + Math.sin(this.angle) * this.length;
+    // The destination is locked at creation: a tracked source moves only the
+    // origin, so the segment pivots around this fixed far endpoint.
+    this.endX =
+      this.originXValue + Math.cos(this.angleValue) * this.lengthValue;
+    this.endY =
+      this.originYValue + Math.sin(this.angleValue) * this.lengthValue;
     this.telegraphMs = resolveBeamTelegraphMs(spec.telegraphMs);
     this.durationMs = resolveBeamDurationMs(spec.durationMs);
+    this.source = spec.source;
     // The beam behaviour handle owns the telegraph → live → over clock, so
     // the static hazard and the travelling beam expire identically.
     this.timing = createBulletBehaviour({
@@ -199,6 +224,22 @@ class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
       telegraphMs: spec.telegraphMs,
       durationMs: spec.durationMs,
     });
+  }
+
+  get originX(): number {
+    return this.originXValue;
+  }
+
+  get originY(): number {
+    return this.originYValue;
+  }
+
+  get angle(): number {
+    return this.angleValue;
+  }
+
+  get length(): number {
+    return this.lengthValue;
   }
 
   get armed(): boolean {
@@ -214,7 +255,28 @@ class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
   }
 
   step(dt: number): void {
+    this.syncSource();
     this.timing.step(dt, 0, 0);
+  }
+
+  /**
+   * Tracks the optional live source point while keeping the destination
+   * endpoint fixed, so the drawn beam, the lethal corridor and the escape
+   * geometry stay one segment (allocation-free).
+   */
+  private syncSource(): void {
+    const source = this.source;
+    if (source === undefined) return;
+    const sx = source.x;
+    const sy = source.y;
+    if (!Number.isFinite(sx) || !Number.isFinite(sy)) return;
+    if (sx === this.originXValue && sy === this.originYValue) return;
+    this.originXValue = sx;
+    this.originYValue = sy;
+    const dx = this.endX - sx;
+    const dy = this.endY - sy;
+    this.lengthValue = Math.hypot(dx, dy);
+    this.angleValue = Math.atan2(dy, dx);
   }
 
   tryConsumeHit(

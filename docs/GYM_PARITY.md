@@ -1277,7 +1277,7 @@ route) steer and resolve the seeker identically — pinned by
 **Laser beam hazard (AH-0MXCCKJD8007AVNT).** The shipped `laser` weapon
 (`phaser` row `weaponId: laser`) spawns a station-keeping marker bullet carrying
 the shared `enemyBeamHazard` handle through the one `fireForEnemy` dispatcher.
-The hazard clock (900 ms charge tell → 350 ms bounded live window → expiry) is
+The hazard clock (1150 ms charge tell → 350 ms bounded live window → expiry) is
 stepped by the inherited `advanceWrappingBullets(..., this.player)` lifecycle;
 a beam never wraps; the shared `CombatScene._handleCollisions` pass skips
 player-bullet interception of beams and consumes the hazard's **damage-once**
@@ -1285,7 +1285,9 @@ hit (the beam is not reflected by Force Field and invulnerability is
 respected); the shared weapon layer caps charging/live beams at 3 per arena
 (`MAX_CONCURRENT_LASER_BEAMS`, deterministic deferral) and draws the tell as a
 high-contrast lane band for the 12 px beam (16 px hit-corridor half-width);
-while `src/vfx/enemyLaserBeam.ts` renders that lane band and the violet column
+the beam source tracks the firing enemy's live position while its destination
+endpoint stays fixed at the aim point locked at activation, and
+`src/vfx/enemyLaserBeam.ts` renders that lane band and the violet column
 from the same hazard geometry through the bullet's shared `redraw` hook.
 Because no scene owns beam logic, `PlayScene` and every formation gym
 (including `GymFodderEnemies`'s Phaser route) run the identical laser — pinned
@@ -1331,9 +1333,10 @@ The three net-new weapons are shared behaviour, not scene copies:
   the homing step requires no scene code.
 - **laser** (AH-0MXCCKJD8007AVNT): the Phaser's CSV row selects the telegraphed
   beam weapon; the shared `enemyBeamHazard` handle, `bulletLifecycle` clock and
-  inherited `_handleCollisions` damage-once branch resolve it (900 ms tell, 12 px
+  inherited `_handleCollisions` damage-once branch resolve it (1150 ms tell, 12 px
   beam / 16 px corridor half-width, 3-beam per-arena cap in the shared weapon
-  layer — AH-0MYA3MBTV005QEY3), and `src/vfx/enemyLaserBeam.ts` renders the
+  layer, tracking source with a fixed destination — AH-0MYA3MBTV005QEY3), and
+  `src/vfx/enemyLaserBeam.ts` renders the
   high-contrast lane-band charge tell and violet column from the hazard
   geometry.
 

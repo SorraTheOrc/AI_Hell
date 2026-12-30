@@ -59,6 +59,7 @@ import {
 import {
   createEnemyBeamHazard,
   type EnemyBeamHazardHandle,
+  type EnemyBeamSourcePoint,
 } from '../scenes/core/enemyBeamHazard';
 import { spawnEnemyLaserBeam } from '../vfx/enemyLaserBeam';
 import type { BulletShape } from '../utils/weapons';
@@ -160,9 +161,10 @@ const seekerSpawnWindows = new WeakMap<object, number[]>();
 
 /**
  * Charge tell for the laser weapon (ms): a long, readable tell that leaves a
- * thrusting ship time to clear the hit corridor (AH-0MYA3MBTV005QEY3 AC1).
+ * thrusting ship time to clear the hit corridor (AH-0MYA3MBTV005QEY3 AC1;
+ * extended a further 250 ms by review feedback).
  */
-export const LASER_TELL_MS = 900;
+export const LASER_TELL_MS = 1150;
 
 /** Default live beam duration (ms) after the charge tell — bounded. */
 export const LASER_DURATION_MS = 350;
@@ -387,6 +389,12 @@ export interface EnemyWeaponHost {
   laserDurationMs?: number;
   /** Laser beam-width override (px); clamped to the fair ceiling. */
   laserWidthPx?: number;
+  /**
+   * Live source position (px) of the firing entity: the laser beam's origin
+   * follows it while its destination stays fixed (defaults to the snapshot
+   * `x`/`y`, i.e. a stationary source).
+   */
+  source?: EnemyBeamSourcePoint;
   /** Clock value written to `cadence.tellStartTime` on tell start (default `now`). */
   tellStartValue?: () => number;
   /** Tell side effects (e.g. Phaser clears its tell graphics on completion). */
@@ -1052,8 +1060,11 @@ function fireSeekerWeapon(
  * → expiry, damage once per activation, no wrap) carried by a station-keeping
  * marker bullet that the shared bullet lifecycle steps; the shared combat
  * collision pass consumes its hit, so `PlayScene` and every gym resolve the
- * beam identically. Cooldown is the archetype's `fireInterval` (measured from
- * activation start) and `shotProbability` rolls at the decision point.
+ * beam identically. The hazard's source tracks the firing entity's live
+ * position (`host.source`) while its destination endpoint stays fixed at the
+ * aim point locked at activation (AH-0MYA3MBTV005QEY3). Cooldown is the
+ * archetype's `fireInterval` (measured from activation start) and
+ * `shotProbability` rolls at the decision point.
  */
 function fireLaserWeapon(
   definition: EnemyWeaponDefinition,
@@ -1106,6 +1117,7 @@ function fireLaserWeapon(
     angle,
     length: LASER_BEAM_LENGTH_PX,
     width,
+    source: host.source,
     telegraphMs,
     durationMs,
   });
@@ -1126,7 +1138,13 @@ function fireLaserWeapon(
   beams.push(hazard);
   const vfx = spawnEnemyLaserBeam(scene, hazard);
   bullet.beamVfx = vfx;
-  bullet.redraw = (elapsed: number) => vfx.update(elapsed);
+  bullet.redraw = (elapsed: number) => {
+    // The emitter marker tracks the hazard's live source (the firing enemy)
+    // while the destination stays fixed, so no stray spark is left behind.
+    bullet.graphics.x = hazard.originX;
+    bullet.graphics.y = hazard.originY;
+    vfx.update(elapsed);
+  };
   bullet.graphics.once('destroy', () => {
     vfx.destroy();
     const slot = beams.indexOf(hazard);

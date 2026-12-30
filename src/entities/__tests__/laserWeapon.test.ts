@@ -214,7 +214,8 @@ describe('laser weapon — registry, telegraph and beam hazard (AH-0MXCCKJD8007A
   });
 
   it('AC1: a reacting thrusting ship clears the beam corridor with ≥ 2× margin', () => {
-    expect(LASER_TELL_MS).toBeGreaterThanOrEqual(900);
+    // Review follow-up: the warning was extended by another 250 ms (900 → 1150).
+    expect(LASER_TELL_MS).toBeGreaterThanOrEqual(1150);
     const availableMs = LASER_TELL_MS - BEAM_REACTION_BUDGET_MS;
     const escapeDistance = beamEscapeDistancePx(
       availableMs,
@@ -227,6 +228,37 @@ describe('laser weapon — registry, telegraph and beam hazard (AH-0MXCCKJD8007A
     );
     expect(availableMs).toBeGreaterThan(0);
     expect(escapeDistance / corridorHalfWidth).toBeGreaterThanOrEqual(2);
+  });
+
+  it('tracks the firing enemy as the beam source while the destination stays fixed', async () => {
+    const scene = await makeScene();
+    const source = { x: 240, y: 180 };
+    const host = makeHost(scene, { source, target: { x: 440, y: 180 } });
+    const [bullet] = fireEnemyWeapon(
+      'laser',
+      host,
+      NOW,
+    ) as unknown as LaserBullet[];
+    const hazard = bullet.beamHazard!;
+    const fixedEndX = hazard.endX;
+    const fixedEndY = hazard.endY;
+    expect(hazard.originX).toBe(240);
+    expect(hazard.originY).toBe(180);
+
+    source.x = 260;
+    source.y = 200;
+    advanceWrappingBullets([bullet], 0.1, GAME_WIDTH, 540, undefined, {
+      x: 440,
+      y: 180,
+    });
+
+    expect(hazard.originX).toBe(260);
+    expect(hazard.originY).toBe(200);
+    expect(hazard.endX).toBeCloseTo(fixedEndX, 9);
+    expect(hazard.endY).toBeCloseTo(fixedEndY, 9);
+    // The emitter marker follows the tracked source too (no stray spark).
+    expect(bullet.graphics.x).toBe(260);
+    expect(bullet.graphics.y).toBe(200);
   });
 
   it('AC3: caps simultaneous beams at 3 per arena and defers extra Phasers deterministically', async () => {

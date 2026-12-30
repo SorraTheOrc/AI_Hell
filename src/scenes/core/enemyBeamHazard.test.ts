@@ -163,6 +163,64 @@ describe('enemyBeamHazard — geometry and damage-once', () => {
   });
 });
 
+describe('enemyBeamHazard — moving source, fixed destination (AH-0MYA3MBTV005QEY3)', () => {
+  it('tracks a live source point while the destination endpoint stays fixed', () => {
+    const source = { x: 100, y: 100 };
+    const beam = createEnemyBeamHazard({
+      originX: 100,
+      originY: 100,
+      angle: 0,
+      length: 400,
+      source,
+      telegraphMs: 500,
+      durationMs: 300,
+    });
+    expect(beam.endX).toBeCloseTo(500, 9);
+    expect(beam.endY).toBeCloseTo(100, 9);
+    expect(beam.length).toBe(400);
+
+    source.x = 120;
+    source.y = 130;
+    beam.step(0.1);
+
+    expect(beam.originX).toBe(120);
+    expect(beam.originY).toBe(130);
+    // Destination fixed: the segment pivots around the locked far endpoint.
+    expect(beam.endX).toBeCloseTo(500, 9);
+    expect(beam.endY).toBeCloseTo(100, 9);
+    expect(beam.angle).toBeCloseTo(Math.atan2(-30, 380), 9);
+    expect(beam.length).toBeCloseTo(Math.hypot(380, -30), 9);
+  });
+
+  it('hits on the tracked segment and ignores a non-finite source', () => {
+    const source = { x: 100, y: 100 };
+    const beam = createEnemyBeamHazard({
+      originX: 100,
+      originY: 100,
+      angle: 0,
+      length: 400,
+      source,
+      telegraphMs: 500,
+      durationMs: 300,
+    });
+    source.x = 120;
+    source.y = 130;
+    beam.step(0.5);
+    expect(beam.live).toBe(true);
+
+    // A point on the old line is now 28 px off the pivoted segment: misses.
+    expect(beam.tryConsumeHit(140, 100, 6)).toBe(false);
+    // A point on the tracked segment hits (midpoint of source → fixed end).
+    expect(beam.tryConsumeHit(310, 115, 6)).toBe(true);
+
+    // A non-finite source read never corrupts the last valid geometry.
+    source.x = Number.NaN;
+    beam.step(0.1);
+    expect(beam.originX).toBe(120);
+    expect(beam.originY).toBe(130);
+  });
+});
+
 describe('enemyBeamHazard — shared escape-margin geometry (AH-0MYA3MBTV005QEY3)', () => {
   it('exposes the same corridor half-width the hit test uses', () => {
     expect(beamHitCorridorHalfWidthPx(12, 10)).toBe(16);

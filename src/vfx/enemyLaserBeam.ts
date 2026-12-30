@@ -4,12 +4,14 @@
  * A telegraphed enemy beam is a **stationary hazard segment**: the shared
  * `scenes/core/enemyBeamHazard` handle owns the ≥ 500 ms charge tell, the
  * bounded live window and the damage-once latch, while this module is the one
- * rendering seam for its look. It draws the charge tell (a thin pulsing aim
- * line with a growing emitter core at the firing point) and then the live
- * beam (a thick violet column with a white-hot core), **never wrapping**
- * across the arena seam — the drawn segment is exactly the hazard's finite
- * origin → end geometry, so the beam the player reads is the line that can
- * hit them. It self-cleans when the hazard expires.
+ * rendering seam for its look. It draws the charge tell (a high-contrast lane
+ * band along the exact lethal corridor with a growing emitter core at the
+ * firing point) and then the live beam (a thick violet column with a white-hot
+ * core), **never wrapping** across the arena seam — the drawn segment is
+ * exactly the hazard's finite origin → end geometry, so the beam the player
+ * reads is the line that can hit them. The origin tracks the firing enemy
+ * while the destination endpoint stays fixed (AH-0MYA3MBTV005QEY3), and the
+ * VFX self-cleans when the hazard expires.
  *
  * The look is deliberately distinct from the player's amber **mining laser**
  * (`vfx/miningLaserBeam`), the wave laser's red hitscan (`vfx/hitscanBeam`)

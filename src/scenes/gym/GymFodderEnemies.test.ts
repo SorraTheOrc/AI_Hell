@@ -2339,6 +2339,8 @@ describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () =>
         beamHazard?: {
           originX: number;
           originY: number;
+          endX: number;
+          endY: number;
           angle: number;
           live: boolean;
           expired: boolean;
@@ -2353,6 +2355,8 @@ describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () =>
     expect(hazard).toBeDefined();
     expect(hazard.originX).toBeCloseTo(phaser.x, 3);
     expect(hazard.originY).toBeCloseTo(phaser.y, 3);
+    const fixedEndX = hazard.endX;
+    const fixedEndY = hazard.endY;
 
     // The gym's shared lifecycle steps the same hazard clock to live.
     phaser.shootEnabled = false;
@@ -2365,7 +2369,20 @@ describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () =>
     scene.tick(LASER_TELL_MS / 1000 - 0.1);
     expect(hazard.live).toBe(false);
     expect(hitsOf()).toBe(hitsBefore);
+    // The source tracks the orbiting Phaser while the destination stays fixed.
+    expect(hazard.originX).toBeCloseTo(phaser.x, 3);
+    expect(hazard.originY).toBeCloseTo(phaser.y, 3);
+    expect(hazard.endX).toBe(fixedEndX);
+    expect(hazard.endY).toBe(fixedEndY);
 
+    // Stand on the live tracked segment for the shared collision pass (near
+    // the fixed destination, inside the arena, so one frame of Phaser drift
+    // stays well inside the 16 px corridor).
+    const laneT = 0.45;
+    player.respawn(
+      hazard.originX + (hazard.endX - hazard.originX) * laneT,
+      hazard.originY + (hazard.endY - hazard.originY) * laneT,
+    );
     scene.tick(0.15);
     expect(hazard.live).toBe(true);
     expect(hazard.hitConsumed).toBe(true);

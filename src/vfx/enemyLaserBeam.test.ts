@@ -126,6 +126,38 @@ describe('enemyLaserBeam — charge tell, live column and cleanup (AH-0MXCCKJD80
     }
   });
 
+  it('tracks the firing source while the destination stays fixed in the drawn tell', async () => {
+    const scene = await boot();
+    const source = { x: 100, y: 200 };
+    const hazard = createEnemyBeamHazard({
+      originX: 100,
+      originY: 200,
+      angle: 0.4,
+      length: 400,
+      width: 12,
+      source,
+      telegraphMs: 1150,
+      durationMs: 350,
+    });
+    const vfx = spawnEnemyLaserBeam(scene, hazard);
+    const fixedEndX = hazard.endX;
+    const fixedEndY = hazard.endY;
+
+    source.x = 130;
+    source.y = 220;
+    hazard.step(0.1);
+    vfx.update(0.1);
+
+    const runs = probedStrokeRuns(vfx.graphics);
+    expect(runs.length).toBeGreaterThanOrEqual(1);
+    for (const run of runs) {
+      expect(run.x1).toBeCloseTo(130, 6);
+      expect(run.y1).toBeCloseTo(220, 6);
+      expect(run.x2).toBeCloseTo(fixedEndX, 6);
+      expect(run.y2).toBeCloseTo(fixedEndY, 6);
+    }
+  });
+
   it('destroy is idempotent and cleans up the registry entry', async () => {
     const scene = await boot();
     const hazard = makeHazard();

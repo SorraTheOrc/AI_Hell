@@ -18,7 +18,7 @@ E4 Phaser, E5 Swarm and Boss gym scene work items, and any future enemy.
 | E1 | Scout | `formation` | `projectile` | §4.1 | V-formation flight on a subtle sine **weave** (8 px) with a periodic Galaxian-style **swoop** sortie that returns to the slot — the shared movement path (AH-0MXCE2E58004JS1U), replacing the old local 2 px wiggle | Small angular chevron, neon green | none → aimed **accelerating** pellet (the shared `accelerate` bullet movement component, capped at 170 px/s; AH-0MXCCKK16008EMUC) |
 | E2 | Diver | `diver` | `projectile` | §4.1 | Diagonal parabolic dive toward the player's position snapshotted at dive start (both x and y follow the quadratic bezier arc — no x-lock; AH-0MTGBOKLC006N8UX), traversed at a **fixed, data-driven speed** (the `diveSpeed` column, **320 px/s** default) so the **dive duration is proportional to the arc length** — a close dive (arc ≈ 130 px) finishes in ≈ 0.41 s, a mid dive (≈ 243 px) in ≈ 0.76 s and a full-height dive (≈ 399 px) in ≈ 1.25 s, with a **≈ 0.15 s minimum-duration floor** (`MIN_DIVE_DURATION`) so a dive started on top of the player never teleports (AH-0MW0TY1AY003TDFC), then the Diver group re-forms around the attack end: when the pause ends the Diver-group origin re-bases so the Diver's slot coincides with its attack end; only the Diver group moves (the Divers glide to their new slots) while every non-Diver enemy stays put (no return glide, no formation hold; AH-0MUAYB957002EMYV, AH-0MUL15N63003PUDB) | Medium razor-shard body, neon yellow; deployed mines are spiked hazard bodies (`mine` primitive) with a warning-yellow rim/core (dim arming blink → bright armed pulse) | none → telegraphed **minefield** (AH-0MXCCKHYY004C4PR); the registered `spread` short-burst spread (3–5) remains selectable via `weaponId` |
 | E3 | Tank | `formation` | `projectile` | §4.1 | Slow deliberate formation on the shared **`strafe`** path — descends 40 px at 14 px/s, traverses 60 px at 20 px/s in a seeded direction, then holds that offset (the R-Type-inspired descend-and-hold, AH-0MXCE2EP9003COUD), replacing the old local `tank-hold-move` default (kept registered for an explicit `movementId`) | Large hexagonal/blocky, neon | none → **rotating/spiral** radial burst (10 shots; each volley advances the ring phase by `RADIAL_RING_ROTATION_STEP_RAD`, AH-0MXCCKK16008EMUC) |
-| E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core; laser lane-band charge tell and violet beam column | yes — patterned, telegraphed **laser** beam (900 ms lane-band charge tell, 12 px beam / 16 px corridor half-width, 3-beam per-arena cap; AH-0MXCCKJD8007AVNT, AH-0MYA3MBTV005QEY3); `radial-bullets` stays selectable via `weaponId` |
+| E4 | Phaser | `formation` | `projectile` | §4.1 (L5) | Fixed orbital path with a periodic Galaxian-style **`loop`** excursion layered through the shared movement path, predictable firing cycles; group members take distinct, evenly spaced phases (`phase_i = i × 2π / N`) on one ring, and spawn from the wormhole straight onto the live orbital slot (AH-0MVEXVME1004SIIS, AH-0MXCE2F92004P1H0) | Circular ring with central core; laser lane-band charge tell and violet beam column | yes — patterned, telegraphed **laser** beam (1150 ms lane-band charge tell, 12 px beam / 16 px corridor half-width, 3-beam per-arena cap; AH-0MXCCKJD8007AVNT, AH-0MYA3MBTV005QEY3); `radial-bullets` stays selectable via `weaponId` |
 | E5 | Swarm | `formation` | `projectile` | §4.1 | Tight fast clusters on the retained `swarm-cluster-drift` weave, layered through the shared movement path with a Galaxian-style **`bounce`** cluster entry (delayed past the spawn window) and Galaga-style **`slot-swap`** churn one formation column over and back, sudden direction changes (AH-0MXCE2FSZ0020NUF) | Small diamonds, groups | none → **staggered** coordinated burst (3 fanned flecks, 2 × 16th-note steps apart; AH-0MXCCKK16008EMUC) |
 | E6 | Asteroid | `roamer` | `contact` | §4.1 | Free-roaming straight-line drift (screen wrap), continuous rotation, splits into two smaller rocks when shot | Jagged procedural neon polygon (grey), 3 size tiers | **never fires** |
 | E7 | Harvester | `roamer` | `contact` | §4.1 | Large, slow roaming mineral-seeker: always steers to the nearest live mineral and absorbs it on overlap; holds station with no mineral; **5 HP**; rare Levels 4–5 roaming spawn (wave-accounted) | Large violet hexagonal "collector" | **never fires** |
@@ -43,12 +43,14 @@ the ≥ 500 ms launch tell and the concurrency caps are documented in §8.7 and
 **Phaser fires the laser (AH-0MXCCKJD8007AVNT).** The shipped `phaser` CSV
 row carries `weaponId: laser` (a configuration-only selection through the
 weapon registry); the `radial-bullets` weapon stays registered and selectable.
-The laser charges a 900 ms high-contrast lane-band telegraph (drawn along the
+The laser charges a 1150 ms high-contrast lane-band telegraph (drawn along the
 exact lethal corridor: a 12 px beam, 16 px capsule half-width with the
 player's 10 px hull), then fires a bounded-duration straight beam/hitscan
 hazard through the shared `enemyBeamHazard` layer, with at most 3 beams
 charging or live at once per arena (extra Phasers defer deterministically to
-the next free slot, AH-0MYA3MBTV005QEY3) — a telegraphed threat the player
+the next free slot, AH-0MYA3MBTV005QEY3). The beam's source tracks the firing
+Phaser's live position while its destination endpoint stays fixed at the aim
+point locked at activation — a telegraphed threat the player
 dodges by stepping out of the line, distinct from the player's amber mining
 laser and the Capturer's magenta tractor beam. The weapon, its identity,
 telegraph, balance numbers and gym coverage are documented in §8.7 and §2.11.
@@ -2029,7 +2031,7 @@ steps the hazard clock, `CombatScene._handleCollisions` consumes its
 damage-once hit, and `src/vfx/enemyLaserBeam.ts` renders the lane-band charge
 tell and violet beam column from the hazard geometry — so `PlayScene` and
 every gym resolve the beam with no scene-local code. The shared laser
-tunables are a 900 ms charge tell (`LASER_TELL_MS`), a 12 px beam width
+tunables are a 1150 ms charge tell (`LASER_TELL_MS`), a 12 px beam width
 (`LASER_BEAM_WIDTH_PX`, capsule half-width = width / 2 + target radius, 16 px
 with the 20 px ship), and a per-arena cap of 3 beams charging or live at once
 (`MAX_CONCURRENT_LASER_BEAMS`; extra Phasers defer deterministically without
@@ -3346,13 +3348,14 @@ thin delegation (re-enabling the shared weapon layer's SFX for that
 archetype); any other archetype assigned `weaponId: laser` lacks the method
 and fires directly through the shared `construct` host.
 
-- **Fair charge tell (900 ms).** Each activation spawns a stationary beam
+- **Fair charge tell (1150 ms).** Each activation spawns a telegraphed beam
   hazard whose charge telegraph is `definition.telegraph.durationMs` /
-  `LASER_TELL_MS` (900 ms, raised from 600 ms for AH-0MYA3MBTV005QEY3 AC1;
+  `LASER_TELL_MS` (1150 ms: raised from 600 ms to 900 ms for
+  AH-0MYA3MBTV005QEY3 AC1 and extended a further 250 ms by review;
   host override `tellDurationMs`, clamped up to `MIN_BULLET_TELEGRAPH_MS`
   500 ms). From a standing start with the 250 ms reaction budget
   (`BEAM_REACTION_BUDGET_MS`), `THRUST_ACCELERATION` 300 px/s² and `MAX_SPEED`
-  175 px/s cover ≈ 63 px — ≈ 3.9× the 16 px hit-corridor half-width
+  175 px/s cover ≈ 106 px — ≈ 6.7× the 16 px hit-corridor half-width
   (`LASER_BEAM_WIDTH_PX` 12 px / 2 + `SHIP_SIZE` / 2 = 16 px), clearing the
   ≥ 2× escape margin. The charge tell draws the **whole lethal lane** as a
   high-contrast band (`ENEMY_LASER_TELL_MIN_WIDTH_PX` 4 px floor, alpha never
@@ -3373,7 +3376,10 @@ and fires directly through the shared `construct` host.
   position along the **direct** (unwrapped) bearing to the live target, with
   length `LASER_BEAM_LENGTH_PX` (the arena diagonal). Unlike straight bullets
   it never wraps at the arena seam, so a beam leaving the right edge never
-  hits a wrapped point on the left.
+  hits a wrapped point on the left. The source tracks the firing enemy's live
+  position (`source` on the weapon host) while the destination endpoint locked
+  at activation stays fixed, so the segment pivots around that fixed far
+  endpoint and the drawn beam, lethal corridor and hit test stay one segment.
 - **Cooldown and concurrency cap.** `fireInterval` (the Phaser row's
   2062.5 ms cadence) is measured from activation start to the next activation;
   `shotProbability` rolls at the decision point (a failed roll consumes the
