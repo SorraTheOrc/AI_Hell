@@ -510,6 +510,16 @@ mid-run and can produce a red result for a commit that never existed
 (AH-0MVVE2QFP002HSUD; see
 [docs/dev/test-suite-timing.md](docs/dev/test-suite-timing.md#run-verification-suites-in-an-isolated-worktree-never-in-the-shared-main-checkout)).
 
+Orphaned Vite dep-cache debris under the shared `node_modules/.vite` is reported
+read-only by `scripts/vite-cache-hygiene.mjs` and cleared by the
+quiescence-guarded `scripts/clean-vite-cache.mjs`; see
+[docs/dev/test-suite-timing.md](docs/dev/test-suite-timing.md#the-cleanup-script).
+
+`npm run build` is the production build gate: it bakes the audio, type-checks
+(`tsc --noEmit`), bundles (`vite build`) and runs `npm run check-bundle`
+(`scripts/check-bundle-hygiene.mjs`), which fails the build if any Node-only or
+ToneForge marker leaks into the browser bundle.
+
 The full suite runs **at the dev push**: the committed
 [`.githooks/pre-push`](.githooks/pre-push) hook gates pushes to `refs/heads/dev`
 and `refs/heads/main` with `run_tests.py --scope full --strict-git-env
@@ -788,8 +798,9 @@ added by AH-0MUWTNPYJ0031FQE):
   [docs/dev/gameplay-capture.md](./docs/dev/gameplay-capture.md#promo-scenarios-kind-promo).
 - **Promo compilation (`npm run capture:promo`):** plans an edit from the
   recorded action and renders it with the `vidc` CLI from the sibling
-  `video_compiler` repository. The planner reads each capture's action-intensity
-  series, cuts an **intensity arc** — 8.4 s high → 8 s medium → 8 s medium+ →
+  `video_compiler` repository. The planner (`scripts/render-promo.mjs`) reads
+  each capture's action-intensity series (the series/anchor helpers live in
+  `scripts/capture-series.mjs`), cuts an **intensity arc** — 8.4 s high → 8 s medium → 8 s medium+ →
   10 s very high of gameplay — writes it as an editable `.otio` timeline
   (`capture-output/promo.otio`), and hands that document to `vidc render`, which
   probes and compiles one normalised MP4 (optionally in several platform
@@ -1079,7 +1090,9 @@ the human report `npm run record` writes, or against a fresh
 `npm run evaluate -- --batch` report to catch a regression in the baseline.
 See **[docs/EXPERIENCE_VALIDATION.md](./docs/EXPERIENCE_VALIDATION.md)** for the
 targets, the tolerance rule, the report shape and a documented scheduling
-recipe (AH-0MV7WVHU0000U775).
+recipe (AH-0MV7WVHU0000U775), and
+**[docs/dev/experience-validation.md](./docs/dev/experience-validation.md)** for
+the developer reference (CLI shell, pure core and tests).
 
 #### Style matching from telemetry
 

@@ -876,7 +876,8 @@ early end is still detected. The payload shape is owned by the pure
 `buildRunEndedDetail` / `decodeRunEndedDetail` helpers in
 `scripts/capture-run-lifecycle.mjs`, shared by the game emitter and the
 capture decoder. The signal is gated by `import.meta.env.DEV`, so the shipped
-bundle stays inert (`npm run check-bundle` still passes).
+bundle stays inert (`npm run check-bundle` — `scripts/check-bundle-hygiene.mjs`
+— still passes).
 
 ### Tail, cap and exit code
 
