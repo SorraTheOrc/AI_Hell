@@ -1631,9 +1631,21 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     expect(hazard.live).toBe(false);
     expect(scene.getGameState().lives).toBe(livesBefore);
 
-    // Live window: one hit through the shared collision pass.
+    // Live window: the beam is live, but the shared 0.4 s contact dwell has
+    // only just begun (50 ms of this frame fell inside the live window).
     scene.tick(0.15);
     expect(hazard.live).toBe(true);
+    expect(scene.getGameState().lives).toBe(livesBefore);
+    expect(hazard.hitConsumed).toBe(false);
+
+    // Holding the ship on the lane for the full 0.4 s dwell lands one hit
+    // through the shared collision pass.
+    let hit = false;
+    for (let frame = 0; frame < 10 && !hit; frame += 1) {
+      scene.tick(0.05);
+      hit = hazard.hitConsumed;
+    }
+    expect(hit).toBe(true);
     expect(scene.getGameState().lives).toBe(livesBefore - 1);
     expect(hazard.hitConsumed).toBe(true);
 

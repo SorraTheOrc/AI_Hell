@@ -30,7 +30,12 @@
 
 import type Phaser from 'phaser';
 
-import type { EnemyBeamHazardHandle } from '../scenes/core/enemyBeamHazard';
+import {
+  BEAM_TELL_MIN_WIDTH_PX,
+  beamTellFlashOn,
+  beamTellWidthPx,
+  type EnemyBeamHazardHandle,
+} from '../scenes/core/enemyBeamHazard';
 
 /** Outer beam colour — electric violet, distinct from every player beam. */
 export const ENEMY_LASER_BEAM_COLOR = 0x9b5cff;
@@ -43,9 +48,10 @@ export const ENEMY_LASER_BEAM_DEPTH = 58;
 
 /**
  * Minimum width (px) of the charge-tell lane band (AH-0MYA3MBTV005QEY3 AC2):
- * the tell shows the lethal lane as a clear band, never a hairline.
+ * the tell shows the lethal lane as a clear band, never a hairline. Shared
+ * with the hazard module so the tell geometry and its tests read one floor.
  */
-export const ENEMY_LASER_TELL_MIN_WIDTH_PX = 4;
+export const ENEMY_LASER_TELL_MIN_WIDTH_PX = BEAM_TELL_MIN_WIDTH_PX;
 
 /**
  * Minimum alpha of the charge-tell lane band (AH-0MYA3MBTV005QEY3 AC2): high
@@ -135,26 +141,26 @@ export function spawnEnemyLaserBeam(
       0,
       Math.min(1, elapsedSeconds / telegraphSeconds),
     );
-    // High-contrast lane band: the exact lethal corridor, drawn for the whole
-    // telegraph (never fainter than the minimum alpha, never thinner than the
-    // tell floor). The subtle pulse keeps it alive without hiding the lane.
-    const width = Math.max(ENEMY_LASER_TELL_MIN_WIDTH_PX, hazard.width);
-    const pulse = 0.5 + 0.5 * Math.sin(progress * Math.PI * 6);
-    const bandAlpha =
-      ENEMY_LASER_TELL_MIN_ALPHA +
-      (1 - ENEMY_LASER_TELL_MIN_ALPHA) * pulse;
+    // High-contrast lane band along the exact lethal corridor for the whole
+    // telegraph: never fainter than the minimum alpha, never thinner than the
+    // tell floor. The band widens towards the lethal width and flashes at an
+    // accelerating rate (shared schedule, starting every 0.5 s) as the beam
+    // nears going live (AH-0MYA3MBTV005QEY3 review).
+    const flashOn = beamTellFlashOn(elapsedSeconds);
+    const width = beamTellWidthPx(progress, hazard.width);
+    const bandAlpha = flashOn ? 1 : ENEMY_LASER_TELL_MIN_ALPHA;
     graphics.lineStyle(width, color, bandAlpha);
     strokeBeam(graphics, hazard);
     // Bright inner core along the same lane so the tell reads unmistakably.
     graphics.lineStyle(
       Math.max(2, width * 0.35),
       coreColor,
-      ENEMY_LASER_TELL_MIN_ALPHA + (1 - ENEMY_LASER_TELL_MIN_ALPHA) * pulse,
+      bandAlpha,
     );
     strokeBeam(graphics, hazard);
     // Growing emitter core at the origin.
     const orb = 2 + 6 * progress;
-    graphics.fillStyle(coreColor, 0.85);
+    graphics.fillStyle(coreColor, flashOn ? 1 : 0.7);
     graphics.fillCircle(hazard.originX, hazard.originY, orb);
     graphics.lineStyle(1, color, 0.7);
     graphics.strokeCircle(hazard.originX, hazard.originY, orb + 2);

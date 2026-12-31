@@ -162,12 +162,17 @@ const seekerSpawnWindows = new WeakMap<object, number[]>();
 /**
  * Charge tell for the laser weapon (ms): a long, readable tell that leaves a
  * thrusting ship time to clear the hit corridor (AH-0MYA3MBTV005QEY3 AC1;
- * extended a further 250 ms by review feedback).
+ * raised to 2 s by review feedback so the accelerating flash and growing lane
+ * band are readable before the beam goes live).
  */
-export const LASER_TELL_MS = 1150;
+export const LASER_TELL_MS = 2000;
 
-/** Default live beam duration (ms) after the charge tell — bounded. */
-export const LASER_DURATION_MS = 350;
+/**
+ * Default live beam duration (ms) after the charge tell — bounded, and long
+ * enough for the shared 0.4 s contact dwell ({@link BEAM_CONTACT_DAMAGE_MS})
+ * to land a hit while the beam is still live.
+ */
+export const LASER_DURATION_MS = 700;
 
 /** Fairness ceiling for the beam's live duration (ms). */
 export const MAX_LASER_DURATION_MS = 800;

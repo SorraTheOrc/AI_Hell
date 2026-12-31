@@ -1277,14 +1277,17 @@ route) steer and resolve the seeker identically — pinned by
 **Laser beam hazard (AH-0MXCCKJD8007AVNT).** The shipped `laser` weapon
 (`phaser` row `weaponId: laser`) spawns a station-keeping marker bullet carrying
 the shared `enemyBeamHazard` handle through the one `fireForEnemy` dispatcher.
-The hazard clock (1150 ms charge tell → 350 ms bounded live window → expiry) is
+The hazard clock (2000 ms charge tell → 700 ms bounded live window → expiry) is
 stepped by the inherited `advanceWrappingBullets(..., this.player)` lifecycle;
 a beam never wraps; the shared `CombatScene._handleCollisions` pass skips
 player-bullet interception of beams and consumes the hazard's **damage-once**
-hit (the beam is not reflected by Force Field and invulnerability is
-respected); the shared weapon layer caps charging/live beams at 3 per arena
+hit only after 0.4 s of continuous contact (`BEAM_CONTACT_DAMAGE_MS`; the beam
+is not reflected by Force Field and invulnerability is respected); the shared
+weapon layer caps charging/live beams at 3 per arena
 (`MAX_CONCURRENT_LASER_BEAMS`, deterministic deferral) and draws the tell as a
-high-contrast lane band for the 12 px beam (16 px hit-corridor half-width);
+high-contrast lane band for the 12 px beam (16 px hit-corridor half-width)
+that flashes at an accelerating rate from every 0.5 s and grows from 4 px to
+the lethal width;
 the beam source tracks the firing enemy's live position while its destination
 endpoint stays fixed at the aim point locked at activation, and
 `src/vfx/enemyLaserBeam.ts` renders that lane band and the violet column
@@ -1333,7 +1336,8 @@ The three net-new weapons are shared behaviour, not scene copies:
   the homing step requires no scene code.
 - **laser** (AH-0MXCCKJD8007AVNT): the Phaser's CSV row selects the telegraphed
   beam weapon; the shared `enemyBeamHazard` handle, `bulletLifecycle` clock and
-  inherited `_handleCollisions` damage-once branch resolve it (1150 ms tell, 12 px
+  inherited `_handleCollisions` damage-once branch resolve it (2000 ms
+  flashing, growing tell, 700 ms live window with a 0.4 s contact dwell, 12 px
   beam / 16 px corridor half-width, 3-beam per-arena cap in the shared weapon
   layer, tracking source with a fixed destination — AH-0MYA3MBTV005QEY3), and
   `src/vfx/enemyLaserBeam.ts` renders the

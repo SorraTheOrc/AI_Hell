@@ -20,8 +20,15 @@
  *   (AH-0MYA3MBTV005QEY3). Beams **do not wrap**
  *   across the arena seam (unlike straight bullets), so a beam leaving the
  *   right edge never hits a wrapped point on the left.
+ * - **Contact dwell** — a live beam must stay in continuous contact with the
+ *   ship for {@link BEAM_CONTACT_DAMAGE_MS} (0.4 s) before damage lands; the
+ *   dwell resets the moment contact breaks.
  * - **Damage once** — {@link EnemyBeamHazardHandle.tryConsumeHit} answers true
  *   at most once per activation, and only while the beam is live.
+ * - **Tell guidance** — the shared charge-tell schedule
+ *   ({@link beamTellFlashOn}, {@link beamTellWidthPx}) flashes at an
+ *   accelerating rate from every 0.5 s and widens the lane band towards the
+ *   lethal width, so the VFX and its tests read one schedule.
  *
  * Everything is allocation-free per frame: the handle is created at fire time
  * and `step` / `tryConsumeHit` only read and write its own fields.
@@ -73,6 +80,118 @@ export interface EnemyBeamHazardSpec {
 
 /** Default beam width (px) when the spec omits it. */
 export const DEFAULT_BEAM_HAZARD_WIDTH_PX = 12;
+
+/**
+ * Minimum continuous contact (ms) between a live beam and the ship before the
+ * hit lands (AH-0MYA3MBTV005QEY3 review: 0.4 s). Contact is accumulated by
+ * {@link EnemyBeamHazardHandle.tryConsumeHit} frame by frame and resets when
+ * contact breaks, so a glancing clip never costs a life.
+ */
+export const BEAM_CONTACT_DAMAGE_MS = 400;
+
+/**
+ * First charge-tell flash interval (s): the lane guide flashes every half
+ * second when the tell begins (AH-0MYA3MBTV005QEY3 review).
+ */
+export const BEAM_TELL_FLASH_INITIAL_INTERVAL_S = 0.5;
+
+/** Ratio each successive flash interval shrinks by — the rate accelerates. */
+export const BEAM_TELL_FLASH_DECAY = 0.75;
+
+/** Floor for the flash interval (s): the fastest the guide ever flashes. */
+export const BEAM_TELL_FLASH_MIN_INTERVAL_S = 0.1;
+
+/** Fraction of each flash period the guide sits at full flash brightness. */
+export const BEAM_TELL_FLASH_DUTY = 0.5;
+
+/**
+ * Minimum width (px) of the charge-tell lane band (AH-0MYA3MBTV005QEY3 AC2):
+ * the tell shows the lethal lane as a clear band, never a hairline. The band
+ * widens from this floor to the lethal beam width as the shot nears.
+ */
+export const BEAM_TELL_MIN_WIDTH_PX = 4;
+
+/**
+ * Interval (s) of the `flashIndex`-th charge-tell flash: starts at
+ * {@link BEAM_TELL_FLASH_INITIAL_INTERVAL_S} (0.5 s) and shrinks by
+ * {@link BEAM_TELL_FLASH_DECAY} down to the
+ * {@link BEAM_TELL_FLASH_MIN_INTERVAL_S} floor, so the guide flashes at an
+ * increasing rate as the beam nears. Deterministic and allocation-free.
+ */
+export function beamTellFlashIntervalSeconds(flashIndex: number): number {
+  const index =
+    Number.isFinite(flashIndex) && flashIndex > 0 ? Math.floor(flashIndex) : 0;
+  const interval =
+    BEAM_TELL_FLASH_INITIAL_INTERVAL_S *
+    Math.pow(BEAM_TELL_FLASH_DECAY, index);
+  return interval > BEAM_TELL_FLASH_MIN_INTERVAL_S
+    ? interval
+    : BEAM_TELL_FLASH_MIN_INTERVAL_S;
+}
+
+/** Elapsed tell time (s) at which the `flashIndex`-th flash begins. */
+function beamTellFlashStartSeconds(flashIndex: number): number {
+  const index =
+    Number.isFinite(flashIndex) && flashIndex > 0 ? Math.floor(flashIndex) : 0;
+  let start = 0;
+  for (let i = 0; i < index; i += 1) {
+    start += beamTellFlashIntervalSeconds(i);
+  }
+  return start;
+}
+
+/**
+ * Index of the charge-tell flash period containing `elapsedSeconds`
+ * (allocation-free, deterministic).
+ */
+export function beamTellFlashIndexAt(elapsedSeconds: number): number {
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) return 0;
+  let start = 0;
+  let index = 0;
+  while (index < 512) {
+    const interval = beamTellFlashIntervalSeconds(index);
+    if (elapsedSeconds < start + interval) return index;
+    start += interval;
+    index += 1;
+  }
+  return index;
+}
+
+/**
+ * True while the charge-tell guide is at full flash brightness at
+ * `elapsedSeconds` (the first {@link BEAM_TELL_FLASH_DUTY} of each flash
+ * period). The rate accelerates over the tell, starting at every half second.
+ */
+export function beamTellFlashOn(elapsedSeconds: number): boolean {
+  const elapsed =
+    Number.isFinite(elapsedSeconds) && elapsedSeconds > 0
+      ? elapsedSeconds
+      : 0;
+  const index = beamTellFlashIndexAt(elapsed);
+  const start = beamTellFlashStartSeconds(index);
+  const interval = beamTellFlashIntervalSeconds(index);
+  return elapsed - start < interval * BEAM_TELL_FLASH_DUTY;
+}
+
+/**
+ * Drawn charge-tell lane-band width (px) at `progress` (0 → 1 across the
+ * telegraph): grows from {@link BEAM_TELL_MIN_WIDTH_PX} (clamped to the
+ * lethal width) up to the lethal beam width, never wider than the lethal
+ * corridor. Non-finite progress resolves to the start width.
+ */
+export function beamTellWidthPx(progress: number, lethalWidth: number): number {
+  const lethal =
+    Number.isFinite(lethalWidth) && lethalWidth > 0 ? lethalWidth : 0;
+  const start = Math.min(BEAM_TELL_MIN_WIDTH_PX, lethal);
+  const clamped = Number.isFinite(progress)
+    ? progress <= 0
+      ? 0
+      : progress >= 1
+        ? 1
+        : progress
+    : 0;
+  return start + (lethal - start) * clamped;
+}
 
 /**
  * Player reaction budget (ms) used by the beam escape-margin fairness check
@@ -149,6 +268,10 @@ export interface EnemyBeamHazardHandle {
   readonly expired: boolean;
   /** True once a live overlapping target has consumed the activation's hit. */
   readonly hitConsumed: boolean;
+  /** Continuous live contact accumulated (ms) — resets when contact breaks. */
+  readonly contactMs: number;
+  /** Continuous contact required before a hit lands (ms). */
+  readonly contactRequiredMs: number;
   /** Advances the beam clock by `dt` seconds (allocation-free). */
   step(dt: number): void;
   /**
@@ -194,6 +317,11 @@ class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
   readonly telegraphMs: number;
   readonly durationMs: number;
   hitConsumed = false;
+  readonly contactRequiredMs = BEAM_CONTACT_DAMAGE_MS;
+  private elapsedMs = 0;
+  private lastLiveStepMs = 0;
+  private contactMsValue = 0;
+  private contactCounted = false;
   private readonly timing: BulletBehaviourHandle;
   private readonly source: EnemyBeamSourcePoint | undefined;
 
@@ -254,9 +382,26 @@ class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
     return this.timing.armed && !this.timing.live;
   }
 
+  get contactMs(): number {
+    return this.contactMsValue;
+  }
+
   step(dt: number): void {
     this.syncSource();
-    this.timing.step(dt, 0, 0);
+    const stepSeconds = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    const stepMs = stepSeconds * 1000;
+    const before = this.elapsedMs;
+    this.elapsedMs = before + stepMs;
+    // Portion of this step that lies inside the live window, so contact
+    // dwell never counts telegraph time or over-counts the boundary frame.
+    const liveStart = this.telegraphMs;
+    const liveEnd = this.telegraphMs + this.durationMs;
+    const overlapStart = before > liveStart ? before : liveStart;
+    const overlapEnd = this.elapsedMs < liveEnd ? this.elapsedMs : liveEnd;
+    this.lastLiveStepMs =
+      overlapEnd > overlapStart ? overlapEnd - overlapStart : 0;
+    this.contactCounted = false;
+    this.timing.step(stepSeconds, 0, 0);
   }
 
   /**
@@ -294,7 +439,18 @@ class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
       this.endX,
       this.endY,
     );
-    if (distanceSq > radius * radius) return false;
+    if (distanceSq > radius * radius) {
+      // Contact broke: the dwell must be earned again from zero.
+      this.contactMsValue = 0;
+      return false;
+    }
+    // One contact sample per frame (the step's live portion); a repeated call
+    // within the same frame never double-counts.
+    if (!this.contactCounted) {
+      this.contactMsValue += this.lastLiveStepMs;
+      this.contactCounted = true;
+    }
+    if (this.contactMsValue < BEAM_CONTACT_DAMAGE_MS) return false;
     this.hitConsumed = true;
     return true;
   }
@@ -303,8 +459,9 @@ class EnemyBeamHazardHandleImpl implements EnemyBeamHazardHandle {
 /**
  * Creates a telegraphed enemy-beam hazard for `spec`. The telegraph is
  * clamped up to {@link MIN_BULLET_TELEGRAPH_MS} through the shared beam
- * behaviour; the beam is inert until it is live and consumes at most one hit
- * per activation.
+ * behaviour; the beam is inert until it is live, needs
+ * {@link BEAM_CONTACT_DAMAGE_MS} of continuous contact before damage lands,
+ * and consumes at most one hit per activation.
  */
 export function createEnemyBeamHazard(
   spec: EnemyBeamHazardSpec,

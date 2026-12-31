@@ -2385,6 +2385,14 @@ describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () =>
     );
     scene.tick(0.15);
     expect(hazard.live).toBe(true);
+    // The beam is live, but the shared 0.4 s contact dwell has only just begun.
+    expect(hazard.hitConsumed).toBe(false);
+    expect(hitsOf()).toBe(hitsBefore);
+
+    // Holding the ship on the lane for the full dwell lands one hit.
+    for (let frame = 0; frame < 10 && !hazard.hitConsumed; frame += 1) {
+      scene.tick(0.05);
+    }
     expect(hazard.hitConsumed).toBe(true);
     expect(hitsOf()).toBe(hitsBefore + 1);
 

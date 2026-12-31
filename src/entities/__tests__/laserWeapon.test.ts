@@ -31,6 +31,7 @@ import {
 import { MIN_BULLET_TELEGRAPH_MS } from '../../scenes/core/bulletBehaviour';
 import { advanceWrappingBullets } from '../../scenes/core/bulletLifecycle';
 import {
+  BEAM_CONTACT_DAMAGE_MS,
   BEAM_REACTION_BUDGET_MS,
   beamEscapeDistancePx,
   beamHitCorridorHalfWidthPx,
@@ -191,14 +192,26 @@ describe('laser weapon — registry, telegraph and beam hazard (AH-0MXCCKJD8007A
     expect(hazard.live).toBe(false);
     expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
 
-    // Telegraph complete → live; target on the line takes exactly one hit.
+    // Telegraph complete → live; a single frame of contact is not enough.
     advanceWrappingBullets(bullets, 0.02, GAME_WIDTH, 540, undefined, {
       x: 440,
       y: 180,
     });
     expect(hazard.armed).toBe(true);
     expect(hazard.live).toBe(true);
-    expect(hazard.tryConsumeHit(440, 180, 8)).toBe(true);
+    expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
+    expect(hazard.hitConsumed).toBe(false);
+
+    // Holding on the line for the full 0.4 s dwell lands exactly one hit.
+    let hit = false;
+    for (let frame = 0; frame < 10 && !hit; frame += 1) {
+      advanceWrappingBullets(bullets, 0.05, GAME_WIDTH, 540, undefined, {
+        x: 440,
+        y: 180,
+      });
+      hit = hazard.tryConsumeHit(440, 180, 8);
+    }
+    expect(hit).toBe(true);
     expect(hazard.hitConsumed).toBe(true);
     expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
 
@@ -213,9 +226,72 @@ describe('laser weapon — registry, telegraph and beam hazard (AH-0MXCCKJD8007A
     expect(bullets).toHaveLength(0);
   });
 
+  it('review: requires 0.4 s of continuous contact — a glancing clip costs no life', async () => {
+    const scene = await makeScene();
+    const host = makeHost(scene);
+    const [bullet] = fireEnemyWeapon(
+      'laser',
+      host,
+      NOW,
+    ) as unknown as LaserBullet[];
+    const hazard = bullet.beamHazard!;
+    const bullets = [bullet];
+    expect(BEAM_CONTACT_DAMAGE_MS).toBe(400);
+    expect(hazard.contactRequiredMs).toBe(400);
+    // The live window is long enough for the dwell to land a hit.
+    expect(LASER_DURATION_MS).toBeGreaterThan(BEAM_CONTACT_DAMAGE_MS);
+
+    // Reach the live boundary with a 1 ms live sliver, then hold 200 ms on
+    // the lane (25 ms frames, well inside the 700 ms live window).
+    advanceWrappingBullets(bullets, LASER_TELL_MS / 1000 + 0.001, GAME_WIDTH, 540, undefined, {
+      x: 440,
+      y: 180,
+    });
+    expect(hazard.live).toBe(true);
+    // The shared collision pass samples the live frame too: 1 ms of contact.
+    expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
+    let hit = false;
+    for (let frame = 0; frame < 8; frame += 1) {
+      advanceWrappingBullets(bullets, 0.025, GAME_WIDTH, 540, undefined, {
+        x: 440,
+        y: 180,
+      });
+      if (hazard.tryConsumeHit(440, 180, 8)) hit = true;
+    }
+    expect(hit).toBe(false);
+    expect(hazard.contactMs).toBeCloseTo(201, 6);
+
+    // Stepping off the lane for one frame resets the dwell.
+    advanceWrappingBullets(bullets, 0.025, GAME_WIDTH, 540, undefined, {
+      x: 440,
+      y: 400,
+    });
+    expect(hazard.tryConsumeHit(440, 400, 8)).toBe(false);
+    expect(hazard.contactMs).toBe(0);
+
+    // Re-entering needs the full 0.4 s again; 375 ms is still not enough.
+    hit = false;
+    for (let frame = 0; frame < 15; frame += 1) {
+      advanceWrappingBullets(bullets, 0.025, GAME_WIDTH, 540, undefined, {
+        x: 440,
+        y: 180,
+      });
+      if (hazard.tryConsumeHit(440, 180, 8)) hit = true;
+    }
+    expect(hit).toBe(false);
+    expect(hazard.contactMs).toBeCloseTo(375, 6);
+    // The next 25 ms frame completes the continuous 400 ms dwell.
+    advanceWrappingBullets(bullets, 0.025, GAME_WIDTH, 540, undefined, {
+      x: 440,
+      y: 180,
+    });
+    expect(hazard.tryConsumeHit(440, 180, 8)).toBe(true);
+    expect(hazard.hitConsumed).toBe(true);
+  });
+
   it('AC1: a reacting thrusting ship clears the beam corridor with ≥ 2× margin', () => {
-    // Review follow-up: the warning was extended by another 250 ms (900 → 1150).
-    expect(LASER_TELL_MS).toBeGreaterThanOrEqual(1150);
+    // Review follow-up: the warning is now 2 s (1150 → 2000 ms).
+    expect(LASER_TELL_MS).toBeGreaterThanOrEqual(2000);
     const availableMs = LASER_TELL_MS - BEAM_REACTION_BUDGET_MS;
     const escapeDistance = beamEscapeDistancePx(
       availableMs,
