@@ -524,3 +524,73 @@ describe('spawnPlayerDeathJuice — single composition entry point (F5, parent A
     expect(genericSpy).not.toHaveBeenCalled();
   });
 });
+
+// ── Amplified life-loss explosion (TEST-FIRST, parent AH-0MYARYHZ1008XXPG) ──
+
+/**
+ * TEST-FIRST contract for AH-0MYBO2WL8008S57Q (parent AC1/AC5): the mid-run
+ * (`'respawn'`) life-loss explosion must be amplified to large-explosion scale
+ * while keeping the `'fatal'` severity strictly heavier.
+ *
+ * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
+ * convention) so `dev` stays green until the juice-amplification slice
+ * (AH-0MYBO4I7T004P8E1) lands and flips every `it.fails` back to `it`. A
+ * leftover `it.fails` here fails the suite. Do not weaken an assertion to make
+ * one pass.
+ *
+ * The thresholds below pin "clearly heavier than the old modest respawn cue"
+ * (old respawn: 60 particles, 10 debris, 95 px shockwave, shake 0.012, flash
+ * 0.5) without pinning exact tuning values: the implementation may choose the
+ * final magnitudes, but they must be tunable large-explosion values and the
+ * fatal tier must stay strictly heavier than respawn.
+ */
+describe('amplified respawn life-loss explosion (AH-0MYBO2WL8008S57Q, test-first)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  it.fails('AC1 — respawn severity is amplified to large-explosion scale', () => {
+    const respawn = resolveJuiceParams('respawn');
+
+    expect(respawn.particleCount).toBeGreaterThanOrEqual(120);
+    expect(respawn.particleLifespanMs).toBeGreaterThanOrEqual(600);
+    expect(respawn.particleScale).toBeGreaterThanOrEqual(1.4);
+    expect(respawn.debrisCount).toBeGreaterThanOrEqual(16);
+    expect(respawn.shockwaveRadius).toBeGreaterThanOrEqual(150);
+    expect(respawn.shakeIntensity).toBeGreaterThanOrEqual(0.02);
+    expect(respawn.shakeDurationMs).toBeGreaterThanOrEqual(400);
+    expect(respawn.flashAlpha).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it.fails('AC1 — respawn dedicated SFX and VFX fire once with the amplified params', async () => {
+    booted = await bootScene([VfxStubScene]);
+    const scene = booted.scene;
+    const registry: Phaser.GameObjects.GameObject[] = [];
+    const soundSpy = vi.spyOn(effectsModule, 'playPlayerDestructionSound');
+    const genericSpy = vi.spyOn(effectsModule, 'playDestructionSound');
+    const particleSpy = vi.spyOn(explosionParticlesModule, 'spawnExplosionParticles');
+    const shakeSpy = vi
+      .spyOn(scene.cameras.main, 'shake')
+      .mockImplementation(() => scene.cameras.main as never);
+
+    const handle = spawnPlayerDeathJuice(scene, 20, 30, 'respawn', {
+      registry,
+      seed: 5,
+    });
+
+    // Single seam: one dedicated cue, never the generic enemy cue, and no
+    // second explosion call site (no double-fire).
+    expect(soundSpy).toHaveBeenCalledTimes(1);
+    expect(genericSpy).not.toHaveBeenCalled();
+    expect(particleSpy).toHaveBeenCalledTimes(1);
+    expect(shakeSpy).toHaveBeenCalledTimes(1);
+    const [, intensity] = shakeSpy.mock.calls[0];
+    expect(intensity).toBeGreaterThanOrEqual(0.02);
+    expect(handle.params.particleCount).toBeGreaterThanOrEqual(120);
+    expect(handle.params.shockwaveRadius).toBeGreaterThanOrEqual(150);
+  });
+});

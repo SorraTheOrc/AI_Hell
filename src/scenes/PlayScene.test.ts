@@ -1847,6 +1847,177 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     expect(scene.getPlayerDeathEffects()).toHaveLength(0);
   });
 
+  // ── Death-blast radius clear + amplified juice (TEST-FIRST,
+  //    parent AH-0MYARYHZ1008XXPG) ────────────────────────────────────
+
+  /**
+   * TEST-FIRST contract for AH-0MYBO2WL8008S57Q (parent AC1/AC2/AC3/AC5).
+   *
+   * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
+   * convention) so `dev` stays green until the death-blast implementation
+   * children (AH-0MYBO3S4K002Y7GG, AH-0MYBO4I7T004P8E1) land and flip every
+   * `it.fails` back to `it`. A leftover `it.fails` here fails the suite. Do
+   * not weaken an assertion to make one pass.
+   */
+  it.fails('death-blast — a mid-run life loss clears nearby enemies and enemy bullets around the death point', async () => {
+    vi.restoreAllMocks();
+    const scene = await bootPlay();
+    finishSpawnSequence(scene);
+    const player = scene.getPlayer()!;
+    const deathX = 200;
+    const deathY = 300;
+    player.setPosition(deathX, deathY);
+
+    const enemies = scene.getEnemies().filter((enemy) => enemy.alive);
+    expect(enemies.length).toBeGreaterThanOrEqual(3);
+    const radius = GAME_HEIGHT / 6;
+    enemies.forEach((enemy, index) => {
+      if (index < 2) {
+        // Strictly inside the blast radius (distances 40 and 80 px).
+        enemy.setPosition(deathX + 40 * (index + 1), deathY);
+      } else {
+        // Well outside the blast radius.
+        enemy.setPosition(700 + (index % 3) * 40, 100 + Math.floor(index / 3) * 30);
+      }
+    });
+    const inside = enemies.slice(0, 2);
+    const outside = enemies.slice(2);
+    const insideBullet = scene.spawnEnemyBullet(deathX + 20, deathY, 0, 0);
+    const outsideBullet = scene.spawnEnemyBullet(deathX + radius + 20, deathY, 0, 0);
+    const ownBullet = scene.spawnPlayerBullet(deathX + 10, deathY, 0, 0);
+
+    const wm = scene.getWaveManager();
+    const aliveBefore = wm.enemiesAlive;
+
+    (scene as unknown as { onPlayerHit(): void }).onPlayerHit();
+
+    expect(inside.every((enemy) => !enemy.alive)).toBe(true);
+    expect(outside.every((enemy) => enemy.alive)).toBe(true);
+    // Wave accounting matches the kills exactly (no phantom-alive enemies).
+    expect(wm.enemiesAlive).toBe(aliveBefore - inside.length);
+    expect(scene.getAliveCount()).toBe(outside.length);
+    expect(wm.enemiesAlive).toBe(outside.length);
+
+    // Enemy bullets inside the radius are cleared; those outside survive;
+    // player bullets are untouched.
+    expect(scene.getEnemyBullets()).not.toContain(insideBullet);
+    expect(scene.getEnemyBullets()).toContain(outsideBullet);
+    expect(insideBullet.graphics.active).toBe(false);
+    expect(outsideBullet.graphics.active).toBe(true);
+    expect(scene.getPlayerBullets()).toContain(ownBullet);
+
+    // The wave must still be completable: killing the survivors clears it.
+    killSpawnedEnemies(scene);
+    expect(scene.getAliveCount()).toBe(0);
+    expectTransitionStarted(scene);
+  });
+
+  it.fails('death-blast — a blast that kills every wave enemy completes the wave (no stuck wave)', async () => {
+    vi.restoreAllMocks();
+    const scene = await bootPlay();
+    finishSpawnSequence(scene);
+    const player = scene.getPlayer()!;
+    const deathX = 200;
+    const deathY = 300;
+    player.setPosition(deathX, deathY);
+
+    const enemies = scene.getEnemies().filter((enemy) => enemy.alive);
+    expect(enemies.length).toBeGreaterThan(0);
+    enemies.forEach((enemy, index) => {
+      enemy.setPosition(deathX + (index % 3) * 10, deathY + Math.floor(index / 3) * 10);
+    });
+
+    const wm = scene.getWaveManager();
+    (scene as unknown as { onPlayerHit(): void }).onPlayerHit();
+
+    expect(enemies.every((enemy) => !enemy.alive)).toBe(true);
+    expect(wm.enemiesAlive).toBe(0);
+    expect(scene.getAliveCount()).toBe(0);
+    expect(scene.isTransitioning()).toBe(true);
+
+    finishTransition(scene);
+    expect(wm.waveNumber).toBe(2);
+  });
+
+  it.fails('death-blast — amplified respawn juice fires exactly once on the life-loss path', async () => {
+    vi.restoreAllMocks();
+    const scene = await bootPlay();
+    const juiceSpy = vi.spyOn(playerDeathJuiceModule, 'spawnPlayerDeathJuice');
+    const deathSound = vi.spyOn(effectsModule, 'playPlayerDestructionSound');
+    const particleSpy = vi.spyOn(explosionParticlesModule, 'spawnExplosionParticles');
+    const shakeSpy = vi
+      .spyOn(scene.cameras.main, 'shake')
+      .mockImplementation(() => scene.cameras.main as never);
+
+    (scene as unknown as { onPlayerHit(): void }).onPlayerHit();
+
+    expect(juiceSpy).toHaveBeenCalledTimes(1);
+    expect(juiceSpy.mock.calls[0][3]).toBe('respawn');
+    expect(deathSound).toHaveBeenCalledTimes(1);
+    expect(particleSpy).toHaveBeenCalledTimes(1);
+    expect(shakeSpy).toHaveBeenCalledTimes(1);
+    const [, intensity] = shakeSpy.mock.calls[0];
+    expect(intensity).toBeGreaterThanOrEqual(0.02);
+  });
+
+  it('death-blast — shield absorption does not fire the blast', async () => {
+    vi.restoreAllMocks();
+    const scene = await bootPlay();
+    finishSpawnSequence(scene);
+    const player = scene.getPlayer()!;
+    const registry = scene.getEffectsRegistry();
+
+    const drop = scene.spawnPowerUpDrop('shield', player.x, player.y)!;
+    for (let i = 0; i < 40; i++) drop.powerUp.advance(0.05);
+    player.setPosition(drop.x, drop.y);
+    scene.tick(0.016);
+    expect(registry.isShielded).toBe(true);
+
+    const enemies = scene.getEnemies().filter((enemy) => enemy.alive);
+    expect(enemies.length).toBeGreaterThan(0);
+    enemies.forEach((enemy, index) => {
+      enemy.setPosition(700 + (index % 3) * 40, 100 + Math.floor(index / 3) * 30);
+    });
+    const near = enemies[0];
+    near.setPosition(player.x + 30, player.y);
+    const nearBullet = scene.spawnEnemyBullet(player.x + 20, player.y, 0, 0);
+
+    const deathSound = vi.spyOn(effectsModule, 'playPlayerDestructionSound');
+
+    (scene as unknown as { _hitPlayer(): void })._hitPlayer();
+
+    expect(registry.isShielded).toBe(false);
+    expect(deathSound).not.toHaveBeenCalled();
+    expect(near.alive).toBe(true);
+    expect(scene.getEnemyBullets()).toContain(nearBullet);
+    expect(nearBullet.graphics.active).toBe(true);
+    expect(scene.getPlayerDeathEffects()).toHaveLength(0);
+  });
+
+  it('death-blast — the wave-timeout penalty (explodeShip=false) does not fire the blast', async () => {
+    vi.restoreAllMocks();
+    const scene = await bootPlay();
+    finishSpawnSequence(scene);
+    const player = scene.getPlayer()!;
+    const enemies = scene.getEnemies().filter((enemy) => enemy.alive);
+    expect(enemies.length).toBeGreaterThan(0);
+    enemies.forEach((enemy, index) => {
+      enemy.setPosition(700 + (index % 3) * 40, 100 + Math.floor(index / 3) * 30);
+    });
+    const near = enemies[0];
+    near.setPosition(player.x + 30, player.y);
+    const nearBullet = scene.spawnEnemyBullet(player.x + 20, player.y, 0, 0);
+    const deathSound = vi.spyOn(effectsModule, 'playPlayerDestructionSound');
+
+    (scene as unknown as { _loseLife(explodeShip?: boolean): void })._loseLife(false);
+
+    expect(deathSound).not.toHaveBeenCalled();
+    expect(near.alive).toBe(true);
+    expect(scene.getEnemyBullets()).toContain(nearBullet);
+    expect(nearBullet.graphics.active).toBe(true);
+    expect(scene.getPlayerDeathEffects()).toHaveLength(0);
+  });
+
   it('AC5 — a kill defers only the cue: the boom lands on the beat grid while the death VFX stays immediate', async () => {
     vi.restoreAllMocks();
     const plays: Array<{ url: string; delay: number }> = [];

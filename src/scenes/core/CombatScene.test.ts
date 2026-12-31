@@ -2,12 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Phaser from 'phaser';
 
 import * as effectsModule from '../../audio/effects';
+import * as constantsModule from '../../core/constants';
+import * as playerDeathJuiceModule from '../../vfx/playerDeathJuice';
+import * as explosionParticlesModule from '../../vfx/explosionParticles';
 import * as bulletImpactModule from '../../vfx/bulletImpact';
 import * as muzzleFlashModule from '../../vfx/muzzleFlash';
 import * as hitscanBeamModule from '../../vfx/hitscanBeam';
 import { advanceGame, bootScene, BootedGame } from '../../test/gameHarness';
 import {
   FORCE_FIELD_COLOR,
+  GAME_HEIGHT,
   PLAYER_BULLET_SPEED,
   PLAYER_RESPAWN_INVULNERABLE,
   TELEPORT_TUNNEL_DURATION_SECONDS,
@@ -27,6 +31,7 @@ import {
   CombatEnemyEntity,
   CombatScene,
 } from './CombatScene';
+import { CombatCoreScene } from './CombatCoreScene';
 import {
   createBulletBehaviour,
   type BulletBehaviourHandle,
@@ -3656,5 +3661,196 @@ describe('CombatScene — field-tier evolution through the shared fire path (AH-
     for (const bullet of cannonBullets) {
       expect(bullet.baseIds).toBeUndefined();
     }
+  });
+});
+
+/**
+ * TEST-FIRST contract for the shared death-blast radius clear
+ * (AH-0MYBO2WL8008S57Q, parent AH-0MYARYHZ1008XXPG AC2/AC3/AC5).
+ *
+ * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
+ * convention) so `dev` stays green until the shared death-blast slice
+ * (AH-0MYBO3S4K002Y7GG) lands and flips every `it.fails` back to `it`. A
+ * leftover `it.fails` here fails the suite. Do not weaken an assertion to
+ * make one pass.
+ *
+ * The blast reaches the same standard kill path a player bullet / AOE uses
+ * (`destroySelf`/`takeDamage` + `finaliseEnemyKill` -> `onEnemyDestroyed` and
+ * the destruction cue), reuses the shared `_clearEnemyBulletsInRange` helper
+ * for enemy bullets, and damages the boss through `onAoeHitsBoss`.
+ */
+describe('CombatScene — death-blast radius clear (AH-0MYBO2WL8008S57Q, test-first)', () => {
+  const RADIUS = GAME_HEIGHT / 6;
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  async function boot(): Promise<StubCombatScene> {
+    booted = await bootScene([StubCombatScene]);
+    return booted.scene as StubCombatScene;
+  }
+
+  /** Read the not-yet-landed exported radius constant structurally. */
+  function deathClearRadius(): unknown {
+    return (constantsModule as Record<string, unknown>).PLAYER_DEATH_CLEAR_RADIUS;
+  }
+
+  it.fails('AC1 — PLAYER_DEATH_CLEAR_RADIUS is exported as GAME_HEIGHT / 6', () => {
+    expect(deathClearRadius()).toBe(GAME_HEIGHT / 6);
+    expect(deathClearRadius()).toBe(90);
+  });
+
+  it.fails('AC2 — applyPlayerHit destroys enemies strictly inside the radius and spares those outside', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 300, y: 300 });
+    const insideA = new StubEnemy(scene, 350, 300);
+    const insideB = new StubEnemy(scene, 300, 380);
+    const outsideA = new StubEnemy(scene, 300, 300 + RADIUS + 1);
+    const outsideB = new StubEnemy(scene, 500, 300);
+    scene.entities.push(insideA, insideB, outsideA, outsideB);
+    const destructionCue = vi.spyOn(effectsModule, 'playDestructionSound');
+
+    scene.runApplyPlayerHit(player);
+
+    expect(insideA.alive).toBe(false);
+    expect(insideA.destroyed).toBe(true);
+    expect(insideB.alive).toBe(false);
+    expect(outsideA.alive).toBe(true);
+    expect(outsideB.alive).toBe(true);
+
+    // Standard enemy-destruction path: exactly one kill finalisation per
+    // destroyed enemy, and no destruction of the survivors.
+    const kills = scene.hooks.filter((hook) => hook === 'onEnemyDestroyed:true');
+    expect(kills).toHaveLength(2);
+    expect(destructionCue).toHaveBeenCalledTimes(2);
+  });
+
+  it.fails('AC2 — a multi-hit enemy inside the radius is destroyed through the standard kill path', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 300, y: 300 });
+    const toughInside = new ToughStubEnemy(scene, 340, 300, 10, 3);
+    const toughOutside = new ToughStubEnemy(scene, 600, 300, 10, 3);
+    scene.entities.push(toughInside, toughOutside);
+
+    scene.runApplyPlayerHit(player);
+
+    expect(toughInside.alive).toBe(false);
+    expect(toughInside.destroyed).toBe(true);
+    expect(toughOutside.alive).toBe(true);
+    expect(
+      scene.hooks.filter((hook) => hook === 'onEnemyDestroyed:true'),
+    ).toHaveLength(1);
+  });
+
+  it.fails('AC3 — applyPlayerHit clears enemy bullets inside the radius and keeps those outside', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 300, y: 300 });
+    const inside = new StubBullet(scene, 350, 300);
+    const outside = new StubBullet(scene, 300, 300 + RADIUS + 1);
+    const farOutside = new StubBullet(scene, 700, 300);
+    scene.bullets.push(inside, outside, farOutside);
+    const playerBullet = scene.spawnPlayerBullet(320, 300, 0, 0);
+    const clearSpy = vi.spyOn(
+      CombatCoreScene.prototype as unknown as {
+        _clearEnemyBulletsInRange: (
+          x: number,
+          y: number,
+          range: number,
+        ) => void;
+      },
+      '_clearEnemyBulletsInRange',
+    );
+
+    scene.runApplyPlayerHit(player);
+
+    // Reuses the shared ranged bullet clear around the death point.
+    expect(clearSpy).toHaveBeenCalledWith(player.x, player.y, RADIUS);
+    expect(scene.bullets).toEqual([outside, farOutside]);
+    expect(inside.graphics.active).toBe(false);
+    expect(outside.graphics.active).toBe(true);
+    // Player bullets are the player's own and are untouched by the blast.
+    expect(scene.getPlayerBullets()).toContain(playerBullet);
+  });
+
+  it.fails('AC2/AC5 — applyPlayerHit damages the boss through the shared onAoeHitsBoss hook', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 300, y: 300 });
+    const bossHit = vi.spyOn(
+      CombatScene.prototype as unknown as {
+        onAoeHitsBoss: (
+          x: number,
+          y: number,
+          radius: number,
+          weaponId?: string | null,
+        ) => boolean;
+      },
+      'onAoeHitsBoss',
+    );
+
+    scene.runApplyPlayerHit(player);
+
+    expect(bossHit).toHaveBeenCalled();
+    const [x, y, radius] = bossHit.mock.calls[0];
+    expect(x).toBe(player.x);
+    expect(y).toBe(player.y);
+    expect(radius).toBe(RADIUS);
+  });
+
+  it.fails('AC1 — applyPlayerHit plays the amplified respawn juice exactly once (no double-fire)', async () => {
+    const scene = await boot();
+    const player = scene.addPlayer({ x: 300, y: 300 });
+    const juiceSpy = vi.spyOn(playerDeathJuiceModule, 'spawnPlayerDeathJuice');
+    const soundSpy = vi.spyOn(effectsModule, 'playPlayerDestructionSound');
+    const genericSpy = vi.spyOn(effectsModule, 'playDestructionSound');
+    const particleSpy = vi.spyOn(explosionParticlesModule, 'spawnExplosionParticles');
+    const shakeSpy = vi
+      .spyOn(scene.cameras.main, 'shake')
+      .mockImplementation(() => scene.cameras.main as never);
+
+    scene.runApplyPlayerHit(player);
+
+    expect(juiceSpy).toHaveBeenCalledTimes(1);
+    expect(juiceSpy.mock.calls[0][3]).toBe('respawn');
+    expect(soundSpy).toHaveBeenCalledTimes(1);
+    expect(genericSpy).not.toHaveBeenCalled();
+    expect(particleSpy).toHaveBeenCalledTimes(1);
+    expect(shakeSpy).toHaveBeenCalledTimes(1);
+    const [, intensity] = shakeSpy.mock.calls[0];
+    expect(intensity).toBeGreaterThanOrEqual(0.02);
+  });
+
+  it('AC5 — shield absorption does not fire the death blast', async () => {
+    const scene = await boot();
+    scene.addPlayer({ x: 300, y: 300 });
+    const enemy = new StubEnemy(scene, 340, 300);
+    const bullet = new StubBullet(scene, 330, 300);
+    scene.entities.push(enemy);
+    scene.bullets.push(bullet);
+    scene.absorbHit = true;
+    const bossHit = vi.spyOn(
+      CombatScene.prototype as unknown as {
+        onAoeHitsBoss: (
+          x: number,
+          y: number,
+          radius: number,
+          weaponId?: string | null,
+        ) => boolean;
+      },
+      'onAoeHitsBoss',
+    );
+
+    scene.runHitPlayer();
+
+    expect(scene.hooks).toContain('tryAbsorbPlayerHit');
+    expect(scene.hooks).not.toContain('onPlayerHit');
+    expect(enemy.alive).toBe(true);
+    expect(scene.bullets).toEqual([bullet]);
+    expect(bullet.graphics.active).toBe(true);
+    expect(bossHit).not.toHaveBeenCalled();
+    expect(scene.getPlayerDeathEffects()).toHaveLength(0);
   });
 });

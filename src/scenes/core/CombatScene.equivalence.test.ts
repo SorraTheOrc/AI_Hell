@@ -379,6 +379,87 @@ describe('CombatScene — cross-scene behavioural equivalence (AC1)', () => {
     }
   });
 
+  /**
+   * TEST-FIRST contract for AH-0MYBO2WL8008S57Q (parent AC4): the death-blast
+   * radius clear lives in the shared combat code, so the game (`PlayScene`)
+   * and an enemy-spawning gym (`GymFormationScene`) clear the same enemies and
+   * enemy bullets around the death point.
+   *
+   * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
+   * convention) so `dev` stays green until the shared death-blast slice
+   * (AH-0MYBO3S4K002Y7GG) lands and flips this `it.fails` back to `it`. A
+   * leftover `it.fails` here fails the suite. Do not weaken an assertion to
+   * make one pass.
+   */
+  it.fails('death-blast — the game and a gym clear the same enemies and enemy bullets around the death point', async () => {
+    const { play, gym } = await bootBoth();
+    const deathX = 300;
+    const deathY = 400;
+    const radius = GAME_HEIGHT / 6;
+
+    for (const player of [play.getPlayer()!, gym.getPlayer()!]) {
+      player.setPosition(deathX, deathY);
+      const state = player.getMovementState();
+      (
+        player as unknown as { _movementState: Record<string, unknown> }
+      )._movementState = {
+        ...state,
+        x: deathX,
+        y: deathY,
+        vx: 0,
+        vy: 0,
+        facing: 0,
+      };
+    }
+
+    // Game: first enemy inside the radius, second outside, the rest far away.
+    const playEnemies = play.getEnemies().filter((enemy) => enemy.alive);
+    expect(playEnemies.length).toBeGreaterThanOrEqual(2);
+    playEnemies.forEach((enemy, index) => {
+      if (index === 0) enemy.setPosition(deathX + 30, deathY);
+      else if (index === 1) enemy.setPosition(deathX + radius + 30, deathY);
+      else enemy.setPosition(700 + (index % 4) * 30, 100 + Math.floor(index / 4) * 20);
+    });
+    const playInsideBullet = play.spawnEnemyBullet(deathX + 20, deathY, 0, 0);
+    const playOutsideBullet = play.spawnEnemyBullet(deathX + radius + 20, deathY, 0, 0);
+
+    // Gym: same layout on the formation entities and seeded bullets.
+    const gymEntities = (
+      gym as unknown as { entities: EquivEnemy[] }
+    ).entities;
+    expect(gymEntities.length).toBeGreaterThanOrEqual(2);
+    gymEntities.forEach((entity, index) => {
+      if (index === 0) entity.setPosition(deathX + 30, deathY);
+      else if (index === 1) entity.setPosition(deathX + radius + 30, deathY);
+      else entity.setPosition(700 + (index % 4) * 30, 100 + Math.floor(index / 4) * 20);
+    });
+    const gymInsideBullet = new EquivBullet(gym);
+    gymInsideBullet.graphics.setPosition(deathX + 20, deathY);
+    const gymOutsideBullet = new EquivBullet(gym);
+    gymOutsideBullet.graphics.setPosition(deathX + radius + 20, deathY);
+    (
+      gym as unknown as { bullets: EquivBullet[] }
+    ).bullets.push(gymInsideBullet, gymOutsideBullet);
+
+    (play as unknown as { _hitPlayer(): void })._hitPlayer();
+    (gym as unknown as { _hitPlayer(): void })._hitPlayer();
+
+    expect(playEnemies[0].alive).toBe(false);
+    expect(playEnemies[1].alive).toBe(true);
+    expect(playInsideBullet.graphics.active).toBe(false);
+    expect(playOutsideBullet.graphics.active).toBe(true);
+    expect(play.getEnemyBullets()).toContain(playOutsideBullet);
+    expect(play.getEnemyBullets()).not.toContain(playInsideBullet);
+
+    expect(gymEntities[0].alive).toBe(false);
+    expect(gymEntities[1].alive).toBe(true);
+    expect(gymInsideBullet.graphics.active).toBe(false);
+    expect(gymOutsideBullet.graphics.active).toBe(true);
+    const gymBullets = (gym as unknown as { bullets: EquivBullet[] }).bullets;
+    expect(gymBullets).toContain(gymOutsideBullet);
+    expect(gymBullets).not.toContain(gymInsideBullet);
+  });
+
   it('auto-fire produces bullets at the shared PLAYER_BULLET_SPEED in both scenes', async () => {
     const { play, gym } = await bootBoth();
 
