@@ -3943,6 +3943,366 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
   });
 });
 
+// ── Structural movement shapes — per-archetype parity (AH-0MYAIN13C0079ZQW, test-first) ──
+//
+// **RED-FIRST CONTRACT** for the "Enemy movement variation" epic (parent
+// AH-0MYA3O5SQ00179KN, AC2/AC4/AC6). The five structural path ids do not
+// exist yet and every free-path archetype still defaults to its pre-change
+// path layered on the shared `driftX` base, so each case below is wrapped in
+// Vitest's `it.fails` (the repo's red-before/green-after convention) and the
+// suite stays green on pre-change HEAD. **AH-0MYAIN24X003UT2E flips every
+// `it.fails` back to a plain `it`** once the free-path wiring lands; a
+// leftover `it.fails` then fails the suite.
+//
+// Per archetype this pins the *new* shape end to end:
+// - the entity's default `movementPathRun` names the archetype's unique
+//   structural path (roster contract, `enemyMovementWiring.test.ts`);
+// - the path offset runs frame-for-frame identically in `PlayScene` and
+//   `GymLevel` (gym↔game parity, one shared seam);
+// - the offset carries the characteristic signature a plain `driftX`
+//   oscillation cannot produce (diagonal travel, vertical column, constant
+//   orbit radius, winding spiral, diagonal wave); and
+// - the free archetypes are anchored at spawn: `position - pathOffset` stays
+//   fixed while the formation base drifts on without them (the shared
+//   `driftX` layer is dropped for them).
+
+describe('structural movement shapes — per-archetype game↔gym parity (AH-0MYAIN13C0079ZQW, test-first)', () => {
+  const games: BootedGame[] = [];
+
+  afterEach(() => {
+    for (const game of games.splice(0)) game.game.destroy(true);
+    localStorage.clear();
+  });
+
+  const DT = 1 / 60;
+  const START_X = 300;
+  const START_Y = 200;
+  const SEED = 4242;
+  const OFFSET = { row: 0, col: 0 };
+
+  const moveSeams = (scene: object): { _moveEnemies(dt: number): void } =>
+    scene as unknown as { _moveEnemies(dt: number): void };
+
+  interface StructuralCase {
+    readonly label: string;
+    readonly enemyKey: string;
+    readonly expectedId: string;
+    readonly frames: number;
+    /** Whether the archetype drops the shared driftX base (free path). */
+    readonly anchoredAtSpawn: boolean;
+    readonly make: (
+      scene: Phaser.Scene,
+      rng: () => number,
+      movementPath: MovementPathSpec | readonly MovementPathSpec[] | undefined,
+    ) => BaseEnemy;
+  }
+
+  const makeEnv = (
+    play: PlayScene,
+    gym: GymLevel,
+    entry: StructuralCase,
+  ): {
+    playPath: BaseEnemy;
+    playDrift: BaseEnemy;
+    gymPath: BaseEnemy;
+    gymDrift: BaseEnemy;
+  } => {
+    const playPath = entry.make(play, createSeededRng(SEED), undefined);
+    const playDrift = entry.make(play, createSeededRng(SEED), []);
+    play.registerEnemy(playPath as never, entry.enemyKey);
+    play.registerEnemy(playDrift as never, entry.enemyKey);
+
+    const gymPath = entry.make(gym, createSeededRng(SEED), undefined);
+    const gymDrift = entry.make(gym, createSeededRng(SEED), []);
+    const gymSpawned = (
+      gym as unknown as { spawned: LevelSpawn[] }
+    ).spawned;
+    for (const entity of [gymPath, gymDrift]) {
+      gymSpawned.push({
+        entity: entity as never,
+        key: entry.enemyKey,
+        startX: START_X,
+        startY: START_Y,
+        spacingX: 0,
+        spacingY: 0,
+        offset: OFFSET,
+      });
+    }
+    return { playPath, playDrift, gymPath, gymDrift };
+  };
+
+  const bootPlayAndLevel = async (
+    label: string,
+    enemyKey: string,
+  ): Promise<{ play: PlayScene; gym: GymLevel }> => {
+    const playBooted = await bootScene(
+      [PlayScene, GameOverScene, MenuScene],
+      `structural-${label}-play-host`,
+    );
+    games.push(playBooted);
+    const play = playBooted.scene as PlayScene;
+
+    const gymBooted = await bootScene([GymLevel], `structural-${label}-gym-host`);
+    games.push(gymBooted);
+    const manager = gymBooted.game.scene;
+    const level: LevelDefinition = {
+      level: 1,
+      name: `Structural ${label} Parity`,
+      waves: [
+        {
+          groups: [
+            {
+              enemyKey,
+              formation: 'rect',
+              count: 1,
+              spacingX: 30,
+              spacingY: 26,
+              startX: 200,
+              startY: 150,
+            },
+          ],
+          shootEnabled: false,
+        },
+      ],
+    };
+    manager.start('GymLevel', { level });
+    await advanceGame(gymBooted.game, 200);
+    const gym = manager.getScene('GymLevel') as GymLevel;
+    gym.finishSpawnAnimations();
+    return { play, gym };
+  };
+
+  const CASES: readonly StructuralCase[] = [
+    {
+      label: 'scout',
+      enemyKey: 'scout',
+      expectedId: 'diagonal-run',
+      frames: 180,
+      anchoredAtSpawn: true,
+      make: (scene, rng, movementPath) =>
+        new Scout(scene, {
+          x: START_X,
+          y: START_Y,
+          formationOffset: OFFSET,
+          rng,
+          movementPath,
+        }),
+    },
+    {
+      label: 'tank',
+      enemyKey: 'tank',
+      expectedId: 'vertical-patrol',
+      frames: 240,
+      anchoredAtSpawn: true,
+      make: (scene, rng, movementPath) =>
+        new Tank(scene, {
+          x: START_X,
+          y: START_Y,
+          formationOffset: OFFSET,
+          rng,
+          movementPath,
+        }),
+    },
+    {
+      label: 'phaser',
+      enemyKey: 'phaser',
+      expectedId: 'circular-orbit',
+      frames: 240,
+      anchoredAtSpawn: false,
+      make: (scene, rng, movementPath) =>
+        new PhaserEntity(scene, {
+          x: START_X,
+          y: START_Y,
+          formationOffset: OFFSET,
+          rng,
+          movementPath,
+        }),
+    },
+    {
+      label: 'swarm',
+      enemyKey: 'swarm',
+      expectedId: 'spiral',
+      frames: 360,
+      anchoredAtSpawn: false,
+      make: (scene, rng, movementPath) =>
+        new Swarm(
+          scene,
+          {
+            x: START_X,
+            y: START_Y,
+            formationOffset: OFFSET,
+            rng,
+            movementPath,
+          },
+          0,
+        ),
+    },
+    {
+      label: 'sine-waver',
+      enemyKey: 'sine-waver',
+      expectedId: 'diagonal-wave',
+      frames: 360,
+      anchoredAtSpawn: true,
+      make: (scene, rng, movementPath) =>
+        new SineWaver(scene, {
+          x: START_X,
+          y: START_Y,
+          formationOffset: OFFSET,
+          rng,
+          movementPath,
+        }),
+    },
+  ];
+
+  const span = (values: readonly number[]): number =>
+    Math.max(...values) - Math.min(...values);
+
+  const extremaCount = (values: readonly number[]): number => {
+    let count = 0;
+    for (let i = 1; i < values.length - 1; i++) {
+      const before = values[i]! - values[i - 1]!;
+      const after = values[i + 1]! - values[i]!;
+      if (before === 0 || after === 0) continue;
+      if (Math.sign(before) !== Math.sign(after)) count += 1;
+    }
+    return count;
+  };
+
+  const expectSignature = (
+    expectedId: string,
+    offsets: readonly MovementPathOffset[],
+  ): void => {
+    const xs = offsets.map((offset) => offset.x);
+    const ys = offsets.map((offset) => offset.y);
+    switch (expectedId) {
+      case 'diagonal-run':
+        expect(span(xs), `${expectedId} x travel`).toBeGreaterThan(1);
+        expect(span(ys), `${expectedId} y travel`).toBeGreaterThan(1);
+        return;
+      case 'vertical-patrol':
+        expect(
+          xs.every((x) => x === 0),
+          `${expectedId} never leaves its column`,
+        ).toBe(true);
+        expect(span(ys), `${expectedId} y travel`).toBeGreaterThan(1);
+        return;
+      case 'circular-orbit': {
+        const radii = offsets.map((offset) => Math.hypot(offset.x, offset.y));
+        expect(radii[0], `${expectedId} radius`).toBeGreaterThan(0);
+        expect(
+          span(radii),
+          `${expectedId} radius stays constant`,
+        ).toBeLessThan(1e-4);
+        return;
+      }
+      case 'spiral': {
+        const radii = offsets.map((offset) => Math.hypot(offset.x, offset.y));
+        const peak = Math.max(...radii);
+        expect(peak, `${expectedId} radius`).toBeGreaterThan(0);
+        expect(
+          span(radii) / peak,
+          `${expectedId} winds in and out`,
+        ).toBeGreaterThan(0.05);
+        expect(span(xs), `${expectedId} x travel`).toBeGreaterThan(1);
+        expect(span(ys), `${expectedId} y travel`).toBeGreaterThan(1);
+        return;
+      }
+      case 'diagonal-wave':
+        expect(span(xs), `${expectedId} x travel`).toBeGreaterThan(1);
+        expect(span(ys), `${expectedId} y travel`).toBeGreaterThan(1);
+        expect(
+          extremaCount(ys),
+          `${expectedId} weaves faster than it travels`,
+        ).toBeGreaterThan(extremaCount(xs));
+        return;
+      default:
+        throw new Error(`no signature defined for ${expectedId}`);
+    }
+  };
+
+  describe.each(CASES)('$label structural path', (entry) => {
+    it.fails(
+      'runs its structural path identically in PlayScene and GymLevel',
+      async () => {
+    const { play, gym } = await bootPlayAndLevel(entry.label, entry.enemyKey);
+    const { playPath, playDrift, gymPath } = makeEnv(play, gym, entry);
+
+    const pathIds = (entity: BaseEnemy): string[] =>
+      (entity.movementPathRun?.entries ?? []).map((item) => item.id as string);
+    expect(pathIds(playPath), `${entry.label} default path id`).toEqual([
+      entry.expectedId,
+    ]);
+    expect(pathIds(gymPath), `${entry.label} gym default path id`).toEqual([
+      entry.expectedId,
+    ]);
+
+    const playOffsets: MovementPathOffset[] = [];
+    const gymOffsets: MovementPathOffset[] = [];
+    const playAnchorsX: number[] = [];
+    const playAnchorsY: number[] = [];
+    const formationXs: number[] = [];
+    let maxPlayVsDrift = 0;
+
+    for (let frame = 0; frame < entry.frames; frame++) {
+      moveSeams(play)._moveEnemies(DT);
+      moveSeams(gym)._moveEnemies(DT);
+
+      const playOffset = playPath.movementPathRun!;
+      const gymOffset = gymPath.movementPathRun!;
+      expect(gymOffset.x, `${entry.label} x frame ${frame}`).toBeCloseTo(
+        playOffset.x,
+        8,
+      );
+      expect(gymOffset.y, `${entry.label} y frame ${frame}`).toBeCloseTo(
+        playOffset.y,
+        8,
+      );
+      playOffsets.push({ x: playOffset.x, y: playOffset.y });
+      gymOffsets.push({ x: gymOffset.x, y: gymOffset.y });
+
+      // The path really moves the archetype off a plain-drift twin.
+      maxPlayVsDrift = Math.max(
+        maxPlayVsDrift,
+        Math.abs(playPath.x - playDrift.x),
+        Math.abs(playPath.y - playDrift.y),
+      );
+
+      playAnchorsX.push(playPath.x - playOffset.x);
+      playAnchorsY.push(playPath.y - playOffset.y);
+      formationXs.push(gym.getFormationDriftX());
+    }
+
+    // The path offset differs from a plain driftX slide on the archetype's
+    // characteristic axis.
+    expect(
+      maxPlayVsDrift,
+      `${entry.label} must move off the plain driftX base`,
+    ).toBeGreaterThan(1);
+
+    expectSignature(entry.expectedId, playOffsets);
+    expectSignature(entry.expectedId, gymOffsets);
+
+    if (entry.anchoredAtSpawn) {
+      // Free paths are anchored at spawn: the base the path is added to no
+      // longer rides the drifting formation (plain driftX would slide it).
+      expect(
+        span(formationXs),
+        'the formation base must drift for the anchor check to mean anything',
+      ).toBeGreaterThan(1);
+      expect(
+        span(playAnchorsX),
+        `${entry.label} x anchor must not drift with the formation`,
+      ).toBeLessThan(1e-6);
+      expect(
+        span(playAnchorsY),
+        `${entry.label} y anchor must not drift with the formation`,
+      ).toBeLessThan(1e-6);
+    }
+      },
+    );
+  });
+});
+
 // ── Consolidated epic parity guard (AH-0MUII3GOO001XEBB, AC1) ───────
 
 /**

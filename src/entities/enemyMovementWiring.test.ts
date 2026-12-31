@@ -27,10 +27,25 @@ import { bootScene, BootedGame } from '../test/gameHarness';
 import { createSeededRng } from '../core/rng';
 import { BaseEnemy } from './BaseEnemy';
 import { Diver } from './Diver';
-import { PhaserEntity } from './Phaser';
-import { Scout } from './Scout';
-import { Swarm } from './Swarm';
-import { Tank } from './Tank';
+import {
+  LOOPER_MOVEMENT_PATH,
+  Looper,
+} from './Looper';
+import { PHASER_MOVEMENT_PATH, PhaserEntity } from './Phaser';
+import { SCOUT_MOVEMENT_PATH, Scout } from './Scout';
+import {
+  SINEWAVER_MOVEMENT_PATH,
+  SineWaver,
+} from './SineWaver';
+import { SWARM_MOVEMENT_PATH, Swarm } from './Swarm';
+import {
+  SWOOPER_MOVEMENT_PATH,
+  Swooper,
+} from './Swooper';
+import { TANK_MOVEMENT_PATH, Tank } from './Tank';
+import * as marchFormationModule from '../scenes/core/marchFormation';
+import * as movementPathsModule from '../scenes/core/movementPaths';
+import type { MovementPathOffset, MovementPathSpec } from '../scenes/core/movementPaths';
 import {
   createEnemyMovementRegistry,
   ENEMY_MOVEMENT_REGISTRY,
@@ -352,4 +367,350 @@ describe('Per-component swap-in / swap-out (AH-0MXCF2UUN005QUAQ AC4)', () => {
       enemy.destroy();
     },
   );
+});
+
+// ── Structural movement roster (AH-0MYAIN13C0079ZQW, test-first) ─────
+//
+// **RED-FIRST CONTRACT** for the "Enemy movement variation" epic
+// (parent AH-0MYA3O5SQ00179KN, AC2/AC3/AC6). These cases pin the
+// uninmplemented structural shapes and roster wiring: the five
+// `seed*/step*` pairs and `MOVEMENT_PATH_ANCHOR_MODE` do not exist yet, the
+// default `*_MOVEMENT_PATH` specs still name the old six-path vocabulary and
+// `marchFormation.ts` publishes no explicit path identity. Every case is
+// wrapped in Vitest's `it.fails` (the repo's red-before/green-after
+// convention, cf. `src/core/enemyConfig.test.ts`) so the suite stays green
+// on pre-change HEAD. **AH-0MYAIN1MD008QCAT and AH-0MYAIN24X003UT2E /
+// AH-0MYAIN2NK006E2X0 flip every `it.fails` back to a plain `it` once the
+// shapes and wiring land**; a leftover `it.fails` then fails the suite.
+//
+// The surface these tests require:
+//
+// - `MOVEMENT_PATH_ANCHOR_MODE: Readonly<Record<MovementPathId, 'free' |
+//   'tethered'>>` in `src/scenes/core/movementPaths.ts` (free: diagonal-run,
+//   vertical-patrol, spiral, circular-orbit, diagonal-wave; tethered: the six
+//   legacy shapes).
+// - `MARCH_PATH_ID = 'march'` and `MARCH_ANCHOR_MODE = 'tethered'` in
+//   `src/scenes/core/marchFormation.ts` (the classic grid-stepping descent is
+//   the eighth roster path, tethered to the formation grid).
+// - Per-archetype defaults: Scout `diagonal-run`, Tank `vertical-patrol`,
+//   Phaser `circular-orbit`, Swarm `spiral`, Sine Waver `diagonal-wave`,
+//   march `march`, Swooper `swoop`, Looper `loop` — eight distinct ids.
+
+/** Non-literal view of the not-yet-exported march classification. */
+interface MarchClassificationModule {
+  MARCH_PATH_ID?: string;
+  MARCH_ANCHOR_MODE?: string;
+}
+
+const marchClassification = marchFormationModule as unknown as
+  typeof marchFormationModule &
+  MarchClassificationModule;
+
+/** Non-literal view of the not-yet-exported anchor metadata. */
+interface AnchorMetadataModule {
+  MOVEMENT_PATH_ANCHOR_MODE?: Readonly<Record<string, string>>;
+}
+
+const anchorMetadata = movementPathsModule as unknown as
+  typeof movementPathsModule &
+  AnchorMetadataModule;
+
+/** Reads a spec or run-entry list's path ids (a list may layer >1 entry). */
+function pathIdsOf(specs: readonly { id: string }[]): string[] {
+  return specs.map((spec) => spec.id);
+}
+
+/** The eight in-scope archetypes, in roster order. */
+const ROSTER = [
+  {
+    name: 'Scout',
+    specs: () => SCOUT_MOVEMENT_PATH,
+    expectedId: 'diagonal-run',
+    mode: 'free',
+  },
+  {
+    name: 'Tank',
+    specs: () => TANK_MOVEMENT_PATH,
+    expectedId: 'vertical-patrol',
+    mode: 'free',
+  },
+  {
+    name: 'Phaser',
+    specs: () => PHASER_MOVEMENT_PATH,
+    expectedId: 'circular-orbit',
+    mode: 'free',
+  },
+  {
+    name: 'Swarm',
+    specs: () => SWARM_MOVEMENT_PATH,
+    expectedId: 'spiral',
+    mode: 'free',
+  },
+  {
+    name: 'Sine Waver',
+    specs: () => SINEWAVER_MOVEMENT_PATH,
+    expectedId: 'diagonal-wave',
+    mode: 'free',
+  },
+  {
+    name: 'Swooper',
+    specs: () => SWOOPER_MOVEMENT_PATH,
+    expectedId: 'swoop',
+    mode: 'tethered',
+  },
+  {
+    name: 'Looper',
+    specs: () => LOOPER_MOVEMENT_PATH,
+    expectedId: 'loop',
+    mode: 'tethered',
+  },
+] as const;
+
+/** Steps a seeded run for `frames` x 1/60 s and records its offsets. */
+function recordPathOffsets(
+  specs: readonly MovementPathSpec[],
+  seed: number,
+  frames: number,
+): MovementPathOffset[] {
+  const run = movementPathsModule.createMovementPathRun(
+    specs as never,
+    createSeededRng(seed),
+  );
+  const out: MovementPathOffset[] = [];
+  for (let i = 0; i < frames; i++) {
+    const offset = movementPathsModule.advanceMovementPath(run, 1 / 60);
+    out.push({ x: offset.x, y: offset.y });
+  }
+  return out;
+}
+
+/** Peak-to-peak span of one axis across a recorded trace. */
+function span(values: readonly number[]): number {
+  return Math.max(...values) - Math.min(...values);
+}
+
+/** Number of direction reversals (local extrema) in a trace. */
+function extremaCount(values: readonly number[]): number {
+  let count = 0;
+  for (let i = 1; i < values.length - 1; i++) {
+    const before = values[i]! - values[i - 1]!;
+    const after = values[i + 1]! - values[i]!;
+    if (before === 0 || after === 0) continue;
+    if (Math.sign(before) !== Math.sign(after)) count += 1;
+  }
+  return count;
+}
+
+describe('structural movement roster — eight archetypes, eight unique paths (AH-0MYAIN13C0079ZQW, test-first)', () => {
+  let booted: BootedGame | null = null;
+
+  afterEach(() => {
+    booted?.game.destroy(true);
+    booted = null;
+  });
+
+  it.fails('maps every in-scope archetype to its own distinct path id', () => {
+    const marchId = marchClassification.MARCH_PATH_ID;
+    expect(
+      marchId,
+      'Missing MARCH_PATH_ID in src/scenes/core/marchFormation.ts — march ' +
+        'has no explicit roster path identity (AH-0MYAIN2NK006E2X0).',
+    ).toBe('march');
+
+    const rows: Array<{
+      name: string;
+      ids: string[];
+      expectedId: string;
+    }> = ROSTER.map((entry) => ({
+      name: entry.name,
+      ids: pathIdsOf(entry.specs()),
+      expectedId: entry.expectedId,
+    }));
+    rows.push({ name: 'march', ids: [marchId!], expectedId: 'march' });
+
+    expect(rows, 'the roster must hold the eight in-scope archetypes').toHaveLength(
+      8,
+    );
+    for (const row of rows) {
+      expect(
+        row.ids,
+        `${row.name} must default to its own single structural path`,
+      ).toEqual([row.expectedId]);
+    }
+    const allIds = rows.flatMap((row) => row.ids);
+    expect(
+      new Set(allIds).size,
+      `no two archetypes may share a path (got ${allIds.join(', ')})`,
+    ).toBe(8);
+  });
+
+  it.fails('classifies every archetype free or tethered consistently', () => {
+    const modes = anchorMetadata.MOVEMENT_PATH_ANCHOR_MODE;
+    expect(
+      modes,
+      'Missing MOVEMENT_PATH_ANCHOR_MODE in src/scenes/core/movementPaths.ts ' +
+        '(AH-0MYAIN1MD008QCAT).',
+    ).toBeDefined();
+    for (const entry of ROSTER) {
+      expect(
+        modes![entry.expectedId],
+        `${entry.name} (${entry.expectedId}) anchor mode`,
+      ).toBe(entry.mode);
+    }
+    expect(
+      marchClassification.MARCH_ANCHOR_MODE,
+      'march must be explicitly classified tethered in marchFormation.ts ' +
+        '(AH-0MYAIN2NK006E2X0).',
+    ).toBe('tethered');
+  });
+
+  it.fails(
+    'gives every free archetype a path signature plain driftX cannot produce',
+    () => {
+      const byArchetype = new Map<string, (typeof ROSTER)[number]>(
+        ROSTER.map((entry) => [entry.expectedId, entry] as [
+          string,
+          (typeof ROSTER)[number],
+        ]),
+      );
+      const offsetsFor = (expectedId: string): MovementPathOffset[] => {
+        const entry = byArchetype.get(expectedId)!;
+        return recordPathOffsets(entry.specs(), 11, 600);
+      };
+      const xsOf = (trace: MovementPathOffset[]): number[] =>
+        trace.map((offset) => offset.x);
+      const ysOf = (trace: MovementPathOffset[]): number[] =>
+        trace.map((offset) => offset.y);
+
+      // Scout — diagonal run: both axes travel (a plain driftX wiggle is
+      // lateral only).
+      const scout = offsetsFor('diagonal-run');
+      expect(span(xsOf(scout)), 'Scout diagonal-run x travel').toBeGreaterThan(1);
+      expect(span(ysOf(scout)), 'Scout diagonal-run y travel').toBeGreaterThan(1);
+
+      // Tank — vertical patrol: never leaves its column, moves up and down.
+      const tank = offsetsFor('vertical-patrol');
+      expect(
+        tank.every((offset) => offset.x === 0),
+        'Tank vertical-patrol never moves laterally',
+      ).toBe(true);
+      expect(span(ysOf(tank)), 'Tank vertical-patrol y travel').toBeGreaterThan(
+        1,
+      );
+
+      // Phaser — continuous circular orbit: constant non-zero radius.
+      const phaser = offsetsFor('circular-orbit');
+      const phaserRadii = phaser.map((offset) =>
+        Math.hypot(offset.x, offset.y),
+      );
+      expect(phaserRadii[0], 'Phaser orbit radius').toBeGreaterThan(0);
+      expect(
+        span(phaserRadii),
+        'Phaser circular-orbit radius stays constant',
+      ).toBeLessThan(1e-6);
+
+      // Swarm — tight spiral: the radius winds in and out.
+      const swarm = offsetsFor('spiral');
+      const swarmRadii = swarm.map((offset) => Math.hypot(offset.x, offset.y));
+      const swarmPeak = Math.max(...swarmRadii);
+      expect(swarmPeak, 'Swarm spiral radius').toBeGreaterThan(0);
+      expect(
+        span(swarmRadii) / swarmPeak,
+        'Swarm spiral radius varies',
+      ).toBeGreaterThan(0.05);
+
+      // Sine Waver — diagonal wave: travels diagonally while weaving faster
+      // across the travel axis.
+      const sineWaver = offsetsFor('diagonal-wave');
+      expect(
+        span(xsOf(sineWaver)),
+        'Sine Waver diagonal-wave x travel',
+      ).toBeGreaterThan(1);
+      expect(
+        span(ysOf(sineWaver)),
+        'Sine Waver diagonal-wave y travel',
+      ).toBeGreaterThan(1);
+      expect(
+        extremaCount(ysOf(sineWaver)),
+        'Sine Waver weaves across its travel axis',
+      ).toBeGreaterThan(extremaCount(xsOf(sineWaver)));
+    },
+  );
+
+  it.fails('keeps tethered archetypes returning exactly to their slot', () => {
+    // Tethered archetypes (march is grid-stepped and asserted in the gym
+    // tests) keep their slot-anchored excursions: Swooper's swoop and
+    // Looper's loop both rejoin the slot exactly each cycle.
+    const modes = anchorMetadata.MOVEMENT_PATH_ANCHOR_MODE;
+    expect(
+      modes,
+      'Missing MOVEMENT_PATH_ANCHOR_MODE in src/scenes/core/movementPaths.ts ' +
+        '(AH-0MYAIN1MD008QCAT).',
+    ).toBeDefined();
+    for (const [name, specs] of [
+      ['Swooper', SWOOPER_MOVEMENT_PATH],
+      ['Looper', LOOPER_MOVEMENT_PATH],
+    ] as const) {
+      const entry = ROSTER.find((candidate) => candidate.name === name)!;
+      expect(modes![entry.expectedId], `${name} anchor mode`).toBe('tethered');
+      const trace = recordPathOffsets(specs, 5, 3600);
+      const peak = Math.max(
+        ...trace.map((offset) => Math.abs(offset.x) + Math.abs(offset.y)),
+      );
+      expect(peak, `${name} must leave its slot`).toBeGreaterThan(1);
+      const landed = trace.some(
+        (offset) => Math.abs(offset.x) < 1e-9 && Math.abs(offset.y) < 1e-9,
+      );
+      expect(
+        landed,
+        `${name} must rejoin its slot exactly each cycle (tethered)`,
+      ).toBe(true);
+    }
+  });
+
+  it.fails('constructs each changed archetype with its unique default path', async () => {
+    // The entity seam must attach the new default spec, not just publish the
+    // constant: a reverted archetype (old path or none) fails here.
+    booted = await bootScene([HarnessScene]);
+    const scene = booted.scene;
+    const offset = { row: 0, col: 0 };
+    const settled: Array<[string, string[]]> = [
+      [
+        'Scout',
+        pathIdsOf(new Scout(scene, { x: 0, y: 0, formationOffset: offset }).movementPathRun?.entries ?? []),
+      ],
+      [
+        'Tank',
+        pathIdsOf(new Tank(scene, { x: 0, y: 0, formationOffset: offset }).movementPathRun?.entries ?? []),
+      ],
+      [
+        'Phaser',
+        pathIdsOf(new PhaserEntity(scene, { x: 0, y: 0, formationOffset: offset }).movementPathRun?.entries ?? []),
+      ],
+      [
+        'Swarm',
+        pathIdsOf(new Swarm(scene, { x: 0, y: 0, formationOffset: offset }, 0).movementPathRun?.entries ?? []),
+      ],
+      [
+        'Sine Waver',
+        pathIdsOf(new SineWaver(scene, { x: 0, y: 0, formationOffset: offset }).movementPathRun?.entries ?? []),
+      ],
+      [
+        'Swooper',
+        pathIdsOf(new Swooper(scene, { x: 0, y: 0, formationOffset: offset }).movementPathRun?.entries ?? []),
+      ],
+      [
+        'Looper',
+        pathIdsOf(new Looper(scene, { x: 0, y: 0, formationOffset: offset }).movementPathRun?.entries ?? []),
+      ],
+    ];
+    for (const entry of ROSTER) {
+      const found = settled.find(([name]) => name === entry.name);
+      expect(found, `missing entity for ${entry.name}`).toBeDefined();
+      expect(
+        found![1],
+        `${entry.name} default movement path`,
+      ).toEqual([entry.expectedId]);
+    }
+  });
 });
