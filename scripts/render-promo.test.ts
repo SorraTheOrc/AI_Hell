@@ -53,6 +53,9 @@ import {
   main,
   parseArgs,
   planFillCaptures,
+  PROMO_FILL_SNAPSHOT_MARGIN_MS,
+  PROMO_FILL_TAIL_MS,
+  fillCaptureArgv,
   planPromo,
   resolveOutputPaths,
   runVidc,
@@ -60,6 +63,12 @@ import {
   uniqueCaptureOutputBase,
 } from './render-promo.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
+import type { RecordRunsArgs } from './render-promo.mjs';
+import {
+  DEFAULT_CAPTURE_TAIL_MS,
+  DEMO_GAME_OVER_DWELL_MS,
+  resolveDemoGameOverDwellMs,
+} from './capture-run-lifecycle.mjs';
 
 /** One plateau per band, each comfortably above its 10/8/8/10 s target. */
 const FULL_ARC_PLATEAUS = [
@@ -372,7 +381,7 @@ describe('capture:promo vidc handoff (AH-0MWPD4VV300828HE)', () => {
 });
 
 describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
-  it('plans the 36 s arc and builds a dip-to-black document from the recorded series', () => {
+  it('plans the 34.4 s arc and builds a dip-to-black document from the recorded series', () => {
     const dir = fakeCaptureDir(['gameplay-1']);
     const planned = planPromo(parseArgs([]), dir.deps);
 
@@ -383,12 +392,13 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
       'medium+',
       'very high',
     ]);
-    // 36 s of gameplay plus one 250 ms black hold per junction (3 × 0.25 s).
-    expect(planned.totals.footageSeconds).toBeCloseTo(36, 6);
-    expect(planned.totals.renderedSeconds).toBeCloseTo(36.75, 6);
+    // Retuned arc (AH-0MY69WT6J003XRCY): 8.4 + 8 + 8 + 10 = 34.4 s of gameplay
+    // plus one 250 ms black hold per junction (3 × 0.25 s) = 35.15 s rendered.
+    expect(planned.totals.footageSeconds).toBeCloseTo(34.4, 6);
+    expect(planned.totals.renderedSeconds).toBeCloseTo(35.15, 6);
     expect(planned.document.OTIO_SCHEMA).toBe('Timeline.1');
     expect(planned.document.metadata.vidc.intensity_arc.rendered_seconds).toBeCloseTo(
-      36.75,
+      35.15,
       6,
     );
     expect(planned.document.metadata.vidc.dip_to_black.junctions).toBe(3);
@@ -429,12 +439,12 @@ describe('capture:promo planning seam (AH-0MWPD4VV300828HE)', () => {
     expect(planned.config.holdSeconds).toBe(0.4);
     // The fades overlap the black filler, so a longer fade changes no footage —
     // only the holds extend the rendered timeline (3 × 0.4 s).
-    expect(planned.totals.footageSeconds).toBeCloseTo(36, 6);
+    expect(planned.totals.footageSeconds).toBeCloseTo(34.4, 6);
     expect(planned.totals.fadeSeconds).toBeCloseTo(
       (planned.plan.length - 1) * 2 * 0.5,
       9,
     );
-    expect(planned.totals.renderedSeconds).toBeCloseTo(37.2, 6);
+    expect(planned.totals.renderedSeconds).toBeCloseTo(35.6, 6);
     expect(planned.document.metadata.vidc.dip_to_black.fade_frames).toBe(15);
     expect(planned.document.metadata.vidc.dip_to_black.hold_frames).toBe(12);
   });
@@ -734,7 +744,7 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
     expect(text).toContain('Intensity arc plan');
     expect(text).toContain('high');
     expect(text).toContain('very high');
-    expect(text).toContain('rendered 36.75s');
+    expect(text).toContain('rendered 35.15s');
     expect(text).toContain('dip-to-black');
     expect(text).toContain('"render"');
     expect(text).toContain('promo.otio');
@@ -816,7 +826,10 @@ describe('capture:promo CLI (AH-0MWPD4VV300828HE)', () => {
 describe('capture:promo subprocess seam (AH-0MWPD4VV300828HE)', () => {
   it('forwards the vidc exit code and inherits stdio', () => {
     const spawnSyncImpl = vi.fn(() => okResult(7));
-    const result = runVidc(['vidc', 'render', '--output', 'x.mp4'], { spawnSyncImpl });
+    const result = runVidc(['vidc', 'render', '--output', 'x.mp4'], {
+      spawnSyncImpl,
+      platform: 'linux',
+    });
     expect(result).toEqual({ code: 7, error: null });
     expect(spawnSyncImpl).toHaveBeenCalledWith('vidc', ['render', '--output', 'x.mp4'], {
       stdio: 'inherit',
@@ -825,9 +838,78 @@ describe('capture:promo subprocess seam (AH-0MWPD4VV300828HE)', () => {
 
   it('reports a signal termination as a failure', () => {
     const spawnSyncImpl = vi.fn(() => ({ status: null, error: null, signal: 'SIGKILL' }));
-    const result = runVidc(['vidc', 'render'], { spawnSyncImpl });
+    const result = runVidc(['vidc', 'render'], { spawnSyncImpl, platform: 'linux' });
     expect(result.code).toBe(1);
     expect(result.error).toContain('SIGKILL');
+  });
+
+  it('resolves an npm-linked vidc.cmd shim from PATH on Windows and quotes arguments (AH-0MYAHDP16007FIME)', () => {
+    const spawnSyncImpl = vi.fn(() => okResult(0));
+    const npmDir = 'C:\\Users\\Ross Smith\\AppData\\Roaming\\npm';
+    const vidcCmd = `${npmDir}\\vidc.cmd`;
+    const existsSyncImpl = vi.fn(
+      (candidate: string) => candidate.toLowerCase() === vidcCmd.toLowerCase(),
+    );
+    const result = runVidc(
+      [
+        'vidc',
+        'render',
+        '--timeline',
+        'C:\\Users\\Ross Smith\\proj\\promo.otio',
+        '--output',
+        'out.mp4',
+      ],
+      {
+        spawnSyncImpl,
+        platform: 'win32',
+        env: { Path: npmDir, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
+        existsSyncImpl,
+      },
+    );
+    expect(result).toEqual({ code: 0, error: null });
+    expect(spawnSyncImpl).toHaveBeenCalledTimes(1);
+    const [command, args, options] = spawnSyncImpl.mock.calls[0] as unknown as [
+      string,
+      string[],
+      { stdio: string },
+    ];
+    expect(command).toBe('cmd.exe');
+    expect(options).toEqual({ stdio: 'inherit' });
+    expect(args.slice(0, 3)).toEqual(['/d', '/s', '/c']);
+    // PATHEXT spells the extension `.CMD`; Windows paths are case-insensitive,
+    // so compare the resolved command line case-insensitively.
+    expect(args[3]!.toLowerCase()).toBe(
+      `""${vidcCmd}" render --timeline "C:\\Users\\Ross Smith\\proj\\promo.otio" --output out.mp4"`.toLowerCase(),
+    );
+  });
+
+  it('resolves an explicit --vidc shim path on Windows (AH-0MYAHDP16007FIME)', () => {
+    const spawnSyncImpl = vi.fn(() => okResult(0));
+    const vidcCmd = 'D:\\tools\\video_compiler\\vidc.cmd';
+    const result = runVidc([vidcCmd, 'render'], {
+      spawnSyncImpl,
+      platform: 'win32',
+      env: { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+      existsSyncImpl: (candidate: string) => candidate.toLowerCase() === vidcCmd.toLowerCase(),
+    });
+    expect(result).toEqual({ code: 0, error: null });
+    const [command, args] = spawnSyncImpl.mock.calls[0] as unknown as [string, string[]];
+    expect(command).toBe('C:\\Windows\\System32\\cmd.exe');
+    expect(args[args.length - 1]).toBe(`""${vidcCmd}" render"`);
+  });
+
+  it('keeps the exit-127 install hint on Windows when no shim resolves (AH-0MYAHDP16007FIME)', () => {
+    const spawnSyncImpl = vi.fn();
+    const result = runVidc(['vidc', 'render'], {
+      spawnSyncImpl,
+      platform: 'win32',
+      env: { Path: 'C:\\empty', PATHEXT: '.EXE;.CMD' },
+      existsSyncImpl: () => false,
+    });
+    expect(result.code).toBe(127);
+    expect(result.error).toContain('vidc executable not found');
+    expect(result.error).toContain('video_compiler repository');
+    expect(spawnSyncImpl).not.toHaveBeenCalled();
   });
 
   it('renders the plan text with per-band achieved seconds', () => {
@@ -1241,7 +1323,7 @@ describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ
   /** A CLI harness: no vidc, no document write, captured stderr. */
   function cliHarness(
     argv: readonly string[],
-    recordRuns: (args: { count: number }) => Promise<unknown>,
+    recordRuns: (args: RecordRunsArgs) => Promise<unknown>,
   ) {
     const dir = shortVeryHighCorpusForFailure();
     const spawnSyncImpl = vi.fn(() => okResult(0));
@@ -1345,8 +1427,8 @@ describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ
     expect(landed.partialPath).toBeNull();
   });
 
-  it('stops after one non-improving batch instead of burning the budget (AC2)', async () => {
-    const recordRuns = vi.fn(async () => [
+  it('rotates through the whole promo catalogue before the non-improving stop (AH-0MY8UJUFL004OCJB AC1, AC2)', async () => {
+    const recordRuns = vi.fn(async (_args: { count: number; scenarioOffset: number }) => [
       usableClipRecord('capture-output/promo-fill-a1-1.webm'),
     ]);
     const { spawnSyncImpl, writeFile, err, run } = cliHarness(
@@ -1357,13 +1439,102 @@ describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ
     const code = await run();
 
     expect(code).toBe(1);
-    expect(recordRuns).toHaveBeenCalledTimes(1);
+    // One batch per scenario while only one band is short: the guard waits for
+    // one full catalogue rotation of non-improving batches before declaring the
+    // footage unhelpful, recording every untried scenario in the meantime.
+    expect(recordRuns).toHaveBeenCalledTimes(PROMO_FILL_SCENARIOS.length);
+    expect(recordRuns.mock.calls.map(([args]) => args.scenarioOffset)).toEqual(
+      PROMO_FILL_SCENARIOS.map((_, index) => index),
+    );
     expect(spawnSyncImpl).not.toHaveBeenCalled();
     expect(writeFile).not.toHaveBeenCalled();
     const text = err.read();
     expect(text).toMatch(/added no usable footage/i);
-    // The per-band detail survives the early stop (AC3).
+    // The per-band detail survives the stop (AH-0MXQ4DSHX002RCEZ AC3), and the
+    // message is honest about how many catalogue scenarios were tried (AC4).
     expect(text).toMatch(/very high: needs 10\.000s, longest available 5\.000s/);
+    expect(text).toContain(
+      `Tried ${PROMO_FILL_SCENARIOS.length} promo-catalogue scenario(s)`,
+    );
+  });
+
+  it('stops after a single non-improving batch when the promo catalogue is empty (AH-0MY8UJUFL004OCJB AC2)', async () => {
+    // The plain-demo fallback has no catalogue to rotate through, so the
+    // original one-non-improving-batch stop is the correct bound there.
+    const dir = shortVeryHighCorpusForFailure();
+    const recordRuns = vi.fn(async () => [
+      usableClipRecord('capture-output/promo-fill-a1-1.webm'),
+    ]);
+    const err = capture();
+
+    await expect(
+      fillIntensityArc(parseArgs(['--max-runs', '60']), {
+        ...dir.deps,
+        scenarios: [],
+        recordRuns,
+        stderr: err.stream,
+        now: () => 1736899200000,
+      }),
+    ).rejects.toMatchObject({
+      name: 'PromoFillNoProgressError',
+      nonImproving: true,
+      message: expect.stringMatching(/added no usable footage/i),
+    });
+
+    expect(recordRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets the tried-scenario tracking when a batch improves a short band (AH-0MY8UJUFL004OCJB AC3)', async () => {
+    const shortfallAt = (seconds: number) =>
+      new IntensityArcShortfallError(
+        `Intensity arc cannot be filled — very high: needs 10s, longest available ${seconds}s.`,
+        [
+          {
+            band: 'very high',
+            requiredSeconds: 10,
+            longestAvailableSeconds: seconds,
+            satisfiable: false,
+          },
+        ],
+      );
+    const dir = shortVeryHighCorpusForFailure();
+    // Batch 1 lands the band at 5 s, batch 2 improves it to 8 s, and from then
+    // on the band plateaus: every further batch is usable but non-improving.
+    const errors = [
+      shortfallAt(5),
+      shortfallAt(8),
+      ...Array.from({ length: 60 }, () => shortfallAt(8)),
+    ];
+    let planIndex = 0;
+    const recordRuns = vi.fn(async () => [
+      usableClipRecord('capture-output/promo-fill-a1-1.webm'),
+    ]);
+    const err = capture();
+
+    await expect(
+      fillIntensityArc(parseArgs(['--max-runs', '60']), {
+        ...dir.deps,
+        plan: () => {
+          const error = errors[Math.min(planIndex, errors.length - 1)] as Error;
+          planIndex += 1;
+          throw error;
+        },
+        recordRuns,
+        stderr: err.stream,
+        now: () => 1736899200000,
+      }),
+    ).rejects.toMatchObject({
+      name: 'PromoFillNoProgressError',
+      nonImproving: true,
+      message: expect.stringContaining(
+        `Tried ${PROMO_FILL_SCENARIOS.length} promo-catalogue scenario(s)`,
+      ),
+    });
+
+    // The improving batch resets the rotation, so the plateau after it again
+    // gets one full rotation of untried scenarios before the guard fires:
+    // 1 recorded batch (the initial 5 s one), then the full rotated catalogue.
+    expect(recordRuns).toHaveBeenCalledTimes(1 + PROMO_FILL_SCENARIOS.length);
   });
 
   it('classifies a recorded batch without guessing (AC3)', () => {
@@ -1430,6 +1601,47 @@ describe('capture:promo fill loop observes its own captures (AH-0MXQ4DSHX002RCEZ
     expect(code).toBe(1);
     expect(recordRuns).toHaveBeenCalledTimes(2);
     expect(err.read()).toMatch(/very high: needs 10s, longest available 5s/);
+  });
+});
+
+describe('capture:promo fill tail beats the defeat-restart dwell (AH-0MY7T2BC90075QP8)', () => {
+  /**
+   * The race this pins shut: the fill loop recorded with the default 5 000 ms
+   * tail, so `snapshotTelemetry` ran only after the game's ≈5.0 s
+   * defeat-restart dwell had already reset `window.__aiHellTelemetry` —
+   * every fill batch came out header-only / unusable. The fill tail must stay
+   * strictly below the dwell so the snapshot always reads the finished run.
+   */
+  it('derives the fill tail from the defeat dwell minus a safety margin', () => {
+    expect(PROMO_FILL_SNAPSHOT_MARGIN_MS).toBeGreaterThan(0);
+    expect(PROMO_FILL_TAIL_MS).toBe(
+      DEMO_GAME_OVER_DWELL_MS - PROMO_FILL_SNAPSHOT_MARGIN_MS,
+    );
+  });
+
+  it('snapshots before the game restarts the demo run (tail < dwell)', () => {
+    expect(PROMO_FILL_TAIL_MS).toBeLessThan(DEMO_GAME_OVER_DWELL_MS);
+    expect(PROMO_FILL_TAIL_MS).toBeLessThan(resolveDemoGameOverDwellMs());
+    expect(PROMO_FILL_TAIL_MS).toBeLessThan(DEFAULT_CAPTURE_TAIL_MS);
+  });
+
+  it('keeps the corpus-proven 3 000 ms fill tail', () => {
+    // `--tail 3000` recorded the clean 12-scenario corpus for the arc retune
+    // (AH-0MY3921WF0058GGX); a change here needs fresh corpus evidence.
+    expect(PROMO_FILL_TAIL_MS).toBe(3_000);
+  });
+
+  it('passes the fill tail in every fill batch capture argv', () => {
+    expect(fillCaptureArgv('promo-march-columns')).toEqual([
+      '--tail',
+      String(PROMO_FILL_TAIL_MS),
+      '--scenario',
+      'promo-march-columns',
+    ]);
+    expect(fillCaptureArgv(null)).toEqual(['--tail', String(PROMO_FILL_TAIL_MS)]);
+    const tail = Number(fillCaptureArgv('promo-blitz-hook')[1]);
+    expect(Number.isInteger(tail)).toBe(true);
+    expect(tail).toBeLessThan(DEMO_GAME_OVER_DWELL_MS);
   });
 });
 

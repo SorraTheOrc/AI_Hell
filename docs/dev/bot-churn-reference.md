@@ -28,7 +28,7 @@ counter table live in
 | `src/ai/eval/purposefulness.ts` | Pure purposefulness folds (`goalSwitchRate`, `meanHoldSeconds`). |
 | `src/ai/eval/turnChurn.ts` | Pure turn-churn and press-shape folds (`summariseTurnChurn`). |
 | `src/ai/eval/index.ts` | The `core` surface `scripts/evaluate.mjs` loads (`loadCore`). |
-| `src/data/bot-tuning.json` | Bot-tuning presets; `--human-preset` reads the named preset's flat `human` block. |
+| `src/data/bot-tuning.json` | Bot-tuning presets; `--human-preset` reads the named preset's flat `human` block, `--preset` reads both blocks. |
 | `scripts/bot-churn-args.test.ts` | Argument-parser and CLI edge-case tests. |
 
 ## Options
@@ -40,6 +40,8 @@ counter table live in
 | `--pre-change` | off | Fly the pre-change arm with the documented kill switches applied. |
 | `--tunable <k>=<v>` | — | Override one competent tunable for the arm; repeatable, value must be numeric. |
 | `--human-preset <name>` | — | Fly the named bot-tuning preset's human block from `src/data/bot-tuning.json`. |
+| `--preset <name>` | — | Fly the named bot-tuning preset's full configuration (both `competent` and `human` blocks) from `src/data/bot-tuning.json`. |
+| `--wave-clock` | off | Supply the full-campaign mode's timed-wave clock (`WAVE_TIME_LIMIT_SECONDS` per wave, `active: true`) to the policy snapshot instead of `wave: null`. |
 | `--compare <path>` | — | Compare against a previously written `churn-report.json`; no new run. |
 | `--out <dir>` | — | Write `churn-report.json` into this directory. |
 | `--json` | off | Print the report JSON instead of the table. |
@@ -50,8 +52,17 @@ counter table live in
 - **Shipped** (default) — the compiled default tunables.
 - **Pre-change** (`--pre-change`) — the same code with
   `PRE_CHANGE_KILL_SWITCHES` applied: opportunistic payoff, threat-pressure
-  urgency and on-route diversion zeroed. These are the documented kill
-  switches the before/after tables are measured with.
+  urgency, on-route diversion and the thin-screen collection licence
+  (`collectionLicenceBodyThreshold = 0`) zeroed. These are the documented
+  kill switches the before/after tables are measured with.
+- **Preset** (`--preset <name>`) — loads both the named preset's `competent`
+  overrides and its `human` block, so a shipped configuration (e.g. `Default`)
+  can be measured end to end; `--tunable` overrides still apply on top, so
+  `--preset Default --tunable collectionLicenceBodyThreshold=0` is the
+  shipped preset's licence-off arm.
+- **Wave clock** (`--wave-clock`) — opt-in campaign timed-wave signal
+  (`campaignWaveClock`) so the collection licence can be measured; absent it
+  every existing arm keeps the historic `wave: null` snapshot byte-identical.
 - **Tunable override** (`--tunable k=v`) — spreads over the arm's tunables, so
   a single mechanism can be isolated (e.g. `--tunable onRouteDiversionWeight=0`).
 - **Human preset** (`--human-preset <name>`) — hands the preset's flat `human`

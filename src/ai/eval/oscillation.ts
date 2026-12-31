@@ -230,6 +230,9 @@ function armTunables(
     // arm keeps the compiled kill switch.
     competent.committedBearingToleranceRad =
       COMPETENT_BOT_TUNABLES.committedBearingToleranceRad;
+    // The bounded hazard-kite correction (AH-0MY8QWVK20045ADQ) post-dates the
+    // fixture as well, so the control arm keeps the unlimited pre-change kite.
+    competent.reverseKiteBurstMs = COMPETENT_BOT_TUNABLES.reverseKiteBurstMs;
   }
   Object.assign(competent, overrides.competent);
   Object.assign(human, overrides.human);

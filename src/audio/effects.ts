@@ -173,6 +173,26 @@ export function getAudioContext(): AudioContext | null {
  * variants) picks a variant at random so repeated kills still vary; a
  * single-seed or shared-recipe cue uses its resolved seed.
  */
+/**
+ * Music duck hook installed by the active {@link MusicPlayer}: every cue
+ * played through the shared SFX funnel notifies it so key cues (advance
+ * telecasts, countdown ticks, boss/death cues) duck the music bus. *null*
+ * when no music player is registered — a safe no-op.
+ */
+let musicSfxDuckHook: ((cue: string) => void) | null = null;
+
+/**
+ * Registers (or clears) the music-bus duck hook called by the shared cue
+ * dispatch. The music player facade owns this hook through
+ * `setActiveMusicPlayer`, so the game and every gym duck identically from the
+ * single SFX funnel (AH-0MVMH3B84007LT7Q, parent AC4).
+ */
+export function setMusicSfxDuckHook(
+  hook: ((cue: string) => void) | null,
+): void {
+  musicSfxDuckHook = hook;
+}
+
 function playCue(
   cue: string,
   options: SfxPlayOptions & { seed?: number } = {},
@@ -188,6 +208,9 @@ function playCue(
   const seed = options.seed ?? pickCueSeed(cue);
   const url = cueAssetUrl(cue, seed);
   if (url === undefined) return null;
+  // Key SFX cues duck the music bus so SFX intelligibility is preserved
+  // (AH-0MVMH3B84007LT7Q AC3, chapter §4 rule 6).
+  musicSfxDuckHook?.(cue);
   return provider.play(url, options);
 }
 

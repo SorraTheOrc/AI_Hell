@@ -178,6 +178,21 @@ export const POWER_UP_SPAWN_INTERVAL = 12.5;
  */
 export const POWER_UP_SLOT_CAP = 6;
 
+/**
+ * The **ceiling** of a run's permanent loadout slots (parent
+ * AH-0MWEUSVJ1007EXJY, slice AH-0MY7ZCJ2Z003F8WT).
+ *
+ * {@link POWER_UP_SLOT_CAP} stays the documented **base**: the six slots every
+ * deployment flies. This constant is the most a run can ever hold — base 6 plus
+ * at most **two** hull upgrade bays (`HullRunStats.upgradeBays`), authored on a
+ * hull and resolved by the pure economy rule `hangarEquipmentCap`.
+ *
+ * The ceiling is two, not open-ended: the catalogue still ships more distinct
+ * counted kinds than eight, so even a maxed hull forces a loadout choice, while
+ * leaving headroom for exactly one further stacking reward.
+ */
+export const MAX_EQUIPMENT_SLOTS = 8;
+
 /** Base radius of a power-up drop on the field (px), scaled by its lifecycle scale. 16 px = half of the doubled 32 px size (AH-0MTG5MGPZ00986B4). */
 export const POWER_UP_DROP_SIZE = 16;
 

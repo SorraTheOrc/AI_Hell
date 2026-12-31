@@ -51,6 +51,7 @@ import { weaponLevelChangeCopy } from '../utils/weaponLevels';
 import { summarisePowerUpLevelChange, isConsumablePowerUpId, resolveConsumableRechargeTime } from './powerUpLevels';
 import { getDropDescription } from './dropDescriptions';
 import { isWithinSlotPool, resolveSlotState } from './slots';
+import { POWER_UP_SLOT_CAP } from '../core/constants';
 import { drawWithCategoryGuarantee } from './categoryDraw';
 
 // ── Pool ────────────────────────────────────────────────────────────
@@ -197,6 +198,14 @@ export interface ChoiceContext {
    * sequence are byte-identical to today.
    */
   ringEligibleIds?: ReadonlySet<DropId>;
+  /**
+   * The run's resolved equipment capacity (AH-0MY7ZD3S5007H4HE): a bay hull's
+   * deployment carries the cap above the documented base. Supplied through
+   * the same slot-snapshot shape the draw/collection gates feed; when
+   * omitted the six-slot gate resolves at the base cap, so a Skirmish and
+   * every gym are byte-identical to today.
+   */
+  cap?: number;
 }
 
 /** Weapon drops that can be levelled up (everything except the Reset utility). */
@@ -595,6 +604,7 @@ export function buildChoiceCandidates(
     context?.weaponLevels ?? [],
     context?.tempPowerUpIds ?? [],
     context?.tempWeaponIds ?? [],
+    context?.cap ?? POWER_UP_SLOT_CAP,
   );
 
   const candidates: ChoiceOption[] = [];

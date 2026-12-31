@@ -100,9 +100,19 @@ export class NoopTelemetrySink implements TelemetrySink {
   }
 }
 
+/** Per-line metadata for {@link TelemetryLineWriter.writeLine}. */
+export interface TelemetryLineWriteMeta {
+  /**
+   * Retain the line against eviction even when the retention cap bites: the
+   * run header (AH-0MY7KUFU50063YV2) stays readable from a long run whose
+   * retained body exceeded the cap (one extra line of memory per run).
+   */
+  readonly pin?: boolean;
+}
+
 /** Writes one already-serialised JSON line. */
 export interface TelemetryLineWriter {
-  writeLine(line: string): void;
+  writeLine(line: string, meta?: TelemetryLineWriteMeta): void;
 }
 
 /**
@@ -193,6 +203,14 @@ export interface MemoryLineWriterOptions {
  * `totalRecords` track absolute record offsets across evictions, so a
  * windowed read/drain can never break the confirmed-offset watermark
  * semantics.
+ *
+ * A line written with `{ pin: true }` (the `run_header`, pinned by
+ * {@link JsonlTelemetrySink}) is never lost to eviction (AH-0MY7KUFU50063YV2):
+ * when its turn to evict comes it moves to a pinned list instead of being
+ * dropped, so `read()` still leads with it (the capture export keeps the
+ * run's seed and start time) while the absolute-offset windowing and the
+ * retention cap arithmetic are untouched. Memory stays bounded by the cap
+ * plus the one pinned header line (a few hundred bytes), cleared on `reset`.
  */
 export function createMemoryLineWriter(
   options: MemoryLineWriterOptions = {},
@@ -203,6 +221,11 @@ export function createMemoryLineWriter(
   // retention cap metered this at append time, so eviction and windowing
   // never re-encode a line (AH-0MW2DC20A007TAVY).
   const lineBytes: number[] = [];
+  // Pinned lines evicted from the main window (the run header), kept in
+  // absolute order ahead of the retained tail for `read()`.
+  const pinnedLines: string[] = [];
+  let pinnedBytes = 0;
+  let pinnedRecord: number | null = null;
   let baseRecord = 0;
   let totalRecords = 0;
   let confirmedCount = 0;
@@ -213,9 +236,17 @@ export function createMemoryLineWriter(
 
   /** Evicts the oldest retained record, tracking the absolute base. */
   const evictOldest = (): void => {
-    lines.shift();
+    const dropped = lines.shift();
     const droppedBytes = lineBytes.shift();
-    if (droppedBytes !== undefined) {
+    if (dropped !== undefined && droppedBytes !== undefined) {
+      // A pinned record survives its own eviction: it leaves the contiguous
+      // window (keeping `baseRecord`/window arithmetic intact) but is kept
+      // ahead of the retained tail for `read()`.
+      if (pinnedRecord !== null && baseRecord === pinnedRecord) {
+        pinnedLines.push(dropped);
+        pinnedBytes += droppedBytes;
+        pinnedRecord = null;
+      }
       baseRecord += 1;
       retainedBytes -= droppedBytes;
     }
@@ -223,7 +254,11 @@ export function createMemoryLineWriter(
 
   return {
     lines,
-    writeLine(line: string): void {
+    writeLine(line: string, meta?: TelemetryLineWriteMeta): void {
+      // The record being written is absolute offset `totalRecords`; a pinned
+      // line is marked before any eviction can take it (it may itself be the
+      // line that overflows the cap).
+      if (meta?.pin) pinnedRecord = totalRecords;
       const bytes = retainedLineBytes(line);
       lines.push(line);
       lineBytes.push(bytes);
@@ -238,14 +273,19 @@ export function createMemoryLineWriter(
       while (retainedBytes > cap) evictOldest();
     },
     read(): string {
-      return linesToNdjson(lines);
+      // A normal below-cap run has no pinned lines: byte-identical to before.
+      return linesToNdjson(pinnedLines.length === 0 ? lines : [...pinnedLines, ...lines]);
     },
     readByteLength(): number {
-      return retainedBytes;
+      // Matches the content `read()` would return, pinned header included.
+      return retainedBytes + pinnedBytes;
     },
     reset(): void {
       lines.length = 0;
       lineBytes.length = 0;
+      pinnedLines.length = 0;
+      pinnedBytes = 0;
+      pinnedRecord = null;
       baseRecord = 0;
       totalRecords = 0;
       confirmedCount = 0;
@@ -362,6 +402,9 @@ export class JsonlTelemetrySink implements TelemetrySink {
    * the recorder's already-isolated sink write (it counts a failed batch
    * rather than stalling gameplay).
    *
+   * A `run_header` record is written pinned (AH-0MY7KUFU50063YV2), so a
+   * retaining writer never evicts the run's seed/start time.
+   *
    * @param records - The batch to write.
    */
   write(records: readonly TelemetryRecord[]): void {
@@ -369,7 +412,11 @@ export class JsonlTelemetrySink implements TelemetrySink {
     const lines: string[] = [];
     for (const record of records) {
       const line = JSON.stringify(record);
-      this.writer.writeLine(line);
+      // The run header is pinned against retention eviction
+      // (AH-0MY7KUFU50063YV2): a long run keeps its runSeed/startedAt so the
+      // exported action-intensity series and join anchor stay exact.
+      if (record.kind === 'run_header') this.writer.writeLine(line, { pin: true });
+      else this.writer.writeLine(line);
       lines.push(line);
     }
     this.onFlush?.(linesToNdjson(lines));

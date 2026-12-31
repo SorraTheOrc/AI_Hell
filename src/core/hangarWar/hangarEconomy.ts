@@ -99,6 +99,11 @@
  *   player actually flies (producer decision Q1 = a in
  *   AH-0MWB9V9Q3004HD2P). It is derived at tick time from the already-persisted
  *   hangar, so no new saved field exists.
+ * - **Equipment cap.** {@link hangarEquipmentCap} is the one rule that turns a
+ *   hull's authored `runStats.upgradeBays` into the run's permanent loadout cap:
+ *   the shared `POWER_UP_SLOT_CAP` base plus the bays, clamped to the
+ *   `MAX_EQUIPMENT_SLOTS` ceiling (parent AH-0MWEUSVJ1007EXJY, slice
+ *   AH-0MY7ZCJ2Z003F8WT). Bays are catalogue data, never a stored field.
  *
  * @module src/core/hangarWar/hangarEconomy
  */
@@ -138,6 +143,10 @@ import { resolveStarterWeaponId } from './starterWeapon';
 // the purchase ladder and it caps here. No import cycle: `GameState` imports
 // no `hangarWar` module (the same reuse `captureCycle.ts` makes).
 import { MAX_LEVEL } from '../GameState';
+// The loadout slot base and its ceiling (AH-0MY7ZCJ2Z003F8WT): the resolved
+// equipment cap is the one place the two are combined, so the deployment
+// builder, the hangar detail line and the tests all read one rule.
+import { MAX_EQUIPMENT_SLOTS, POWER_UP_SLOT_CAP } from '../constants';
 import {
   applyUpgrade,
   evaluateUpgrade,
@@ -1949,6 +1958,56 @@ export function resolveActiveHull(
   );
   if (ownedHulls.includes(hangar.activeHull)) return hangar.activeHull;
   return ownedHulls[0] ?? STARTER_HULL_ID;
+}
+
+/**
+ * Anything {@link hangarEquipmentCap} can read a bay count from.
+ *
+ * Structural on purpose: a `HullDefinition`, any other catalogue entry, a
+ * hand-built fixture and `null` are all valid inputs, so the resolver stays
+ * total without a kind switch. The function takes the entry as `unknown` and
+ * reads it through this shape, because a `HangarEntry` union carries kinds
+ * with no `runStats` field at all.
+ */
+export interface EquipmentCapSource {
+  /** The authored bay count; absent everywhere but on a hull. */
+  readonly runStats?: { readonly upgradeBays?: number };
+}
+
+/**
+ * The run equipment cap a hull resolves to (parent AH-0MWEUSVJ1007EXJY, slice
+ * AH-0MY7ZCJ2Z003F8WT).
+ *
+ * One pure rule, no scene import and no storage read:
+ *
+ * ```
+ * clamp(POWER_UP_SLOT_CAP + upgradeBays, POWER_UP_SLOT_CAP, MAX_EQUIPMENT_SLOTS)
+ * ```
+ *
+ * `POWER_UP_SLOT_CAP` is the **base** every deployment flies and
+ * `MAX_EQUIPMENT_SLOTS` the **ceiling** (base + at most two bays). An absent,
+ * non-integer, negative or non-finite authored count reads as **zero** bays, so
+ * a catalogue typo can never hand a run fewer slots than the base and never
+ * more than the ceiling.
+ *
+ * @param entry — a catalogue entry (or any structural source of `runStats`).
+ * @returns the resolved total slot count in `[POWER_UP_SLOT_CAP, MAX_EQUIPMENT_SLOTS]`.
+ */
+export function hangarEquipmentCap(entry: unknown): number {
+  const source = entry as EquipmentCapSource | null | undefined;
+  const authored = source?.runStats?.upgradeBays;
+  // Only a positive integer authors a bay: fractional, negative and non-finite
+  // values collapse to zero rather than truncating into a free slot.
+  const bays =
+    typeof authored === 'number'
+    && Number.isSafeInteger(authored)
+    && authored > 0
+      ? authored
+      : 0;
+  return Math.min(
+    Math.max(POWER_UP_SLOT_CAP + bays, POWER_UP_SLOT_CAP),
+    MAX_EQUIPMENT_SLOTS,
+  );
 }
 
 /** Deduplicated `ids` that are owned entries of `kind` known to the catalogue. */

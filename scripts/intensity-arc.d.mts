@@ -226,6 +226,7 @@ export class IntensityArcIngestError extends Error {}
 /** Thrown when one or more arc bands cannot be filled from the footage. */
 export class IntensityArcShortfallError extends Error {
   shortfalls: BandAvailability[];
+  constructor(message: string, shortfalls?: BandAvailability[]);
 }
 
 /** True when `intensity` is inside `band` (inclusive min, exclusive max). */
@@ -283,9 +284,9 @@ export function assertArcBandsSatisfiable(
 ): BandAvailability[];
 
 /**
- * Plan the arc: the ordered, non-overlapping windows delivering 10/8/8/10 s of
- * gameplay, joined by dip-to-black transitions (the holds extend the rendered
- * timeline; there is no fade compensation).
+ * Plan the arc: the ordered, non-overlapping windows delivering 8.4/8/8/10 s of
+ * gameplay (retuned by AH-0MY69WT6J003XRCY), joined by dip-to-black transitions
+ * (the holds extend the rendered timeline; there is no fade compensation).
  *
  * Throws `IntensityArcShortfallError` when a band cannot be filled.
  */

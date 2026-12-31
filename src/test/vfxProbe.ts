@@ -21,6 +21,8 @@ export const Cmd = {
   MOVE_TO: 5,
   FILL_PATH: 8,
   STROKE_PATH: 9,
+  LINE_STYLE: 6,
+  FILL_STYLE: 7,
 } as const;
 
 /** Parameter count following each opcode (0 for path terminators). */
@@ -31,6 +33,8 @@ export const CmdWidths: Record<number, number> = {
   [Cmd.MOVE_TO]: 2,
   [Cmd.FILL_PATH]: 0,
   [Cmd.STROKE_PATH]: 0,
+  [Cmd.LINE_STYLE]: 3,
+  [Cmd.FILL_STYLE]: 2,
 };
 
 /** Counts occurrences of a command opcode in a Graphics command buffer. */
@@ -40,6 +44,55 @@ export function countOps(buf: number[], target: number): number {
     if (buf[i] === target) count += 1;
   }
   return count;
+}
+
+/** One straight stroked run together with the line style active when drawn. */
+export interface ProbedStrokeRun {
+  width: number;
+  color: number;
+  alpha: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/**
+ * Every straight `MOVE_TO` → `LINE_TO` run in a Graphics command buffer with
+ * the `lineStyle` (width, colour, alpha) active at that point. Lets VFX tests
+ * compare the drawn geometry and style directly against a hazard segment.
+ */
+export function probedStrokeRuns(
+  beam: Phaser.GameObjects.Graphics,
+): ProbedStrokeRun[] {
+  const buf = beam.commandBuffer as number[];
+  const runs: ProbedStrokeRun[] = [];
+  let width = 1;
+  let color = 0;
+  let alpha = 1;
+  let current: { x: number; y: number } | null = null;
+  for (let i = 0; i < buf.length; i += 1 + (CmdWidths[buf[i]] ?? 0)) {
+    const op = buf[i];
+    if (op === Cmd.LINE_STYLE) {
+      width = buf[i + 1];
+      color = buf[i + 2];
+      alpha = buf[i + 3];
+    } else if (op === Cmd.MOVE_TO) {
+      current = { x: buf[i + 1], y: buf[i + 2] };
+    } else if (op === Cmd.LINE_TO && current) {
+      runs.push({
+        width,
+        color,
+        alpha,
+        x1: current.x,
+        y1: current.y,
+        x2: buf[i + 1],
+        y2: buf[i + 2],
+      });
+      current = null;
+    }
+  }
+  return runs;
 }
 
 /** One stroked run of a beam polyline. */

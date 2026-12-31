@@ -54,6 +54,7 @@ import {
   PLAYER_HIT_SCALE_PULSE_DURATION,
   POWER_UP_DROP_MIN_SEPARATION,
   POWER_UP_DROP_SIZE,
+  POWER_UP_SLOT_CAP,
   SHIP_SIZE,
 } from '../core/constants';
 import { GameState, MAX_LEVEL, MAX_LIVES } from '../core/GameState';
@@ -87,6 +88,7 @@ import {
   playVictoryFanfareSound,
   playWeaponFireSound,
 } from '../audio/effects';
+import type { MusicPlayer } from '../audio/music/musicPlayer';
 import { Player } from '../entities/Player';
 import { createBullet } from '../entities/bulletUtils';
 import { PlayerBullet } from '../entities/PlayerBullet';
@@ -917,6 +919,12 @@ export class PlayScene extends CombatScene<
    */
   private hangarWarDeployment: HangarWarDeployment | null = null;
 
+  // The run's resolved equipment capacity (AH-0MY7ZD3S5007H4HE) lives on the
+  // shared core's `runEquipmentCap` field: the deployment's authored hull cap,
+  // or the documented base for an arcade run. Set in `init()` alongside the
+  // deployment itself and read by the slot seams (HUD wiring, drop draw /
+  // collection gate, hold-full choice, checkpoint save).
+
   /**
    * This run's working hangar-war payload (AH-0MVUXCBBK004EJIP).
    *
@@ -1388,6 +1396,11 @@ export class PlayScene extends CombatScene<
     // deterministic deployment seed. The two modes share run code, never
     // session/checkpoint state.
     this.hangarWarDeployment = readHangarWarDeployment(data?.hangarWar);
+    // The run's equipment capacity is launch data: a bay hull's deployment
+    // carries its resolved cap, an arcade run (or a legacy record with no cap
+    // field) flies the documented base (AH-0MY7ZD3S5007H4HE).
+    this.runEquipmentCap =
+      this.hangarWarDeployment?.equipmentCap ?? POWER_UP_SLOT_CAP;
     // A fresh run starts from its own carried payload (never a previous run's).
     this.hangarWarState = null;
     // Resolve the target hex's definition per ring (generated beyond the
@@ -1576,10 +1589,15 @@ export class PlayScene extends CombatScene<
     this.hud = new HUD(
       this,
       this.effectsRegistry,
-      combatHudOptions(() => this.player, {
-        showLives: true,
-        getEvolutionBadge: () => this._evolutionBadge(),
-      }),
+      combatHudOptions(
+        () => this.player,
+        {
+          showLives: true,
+          getEvolutionBadge: () => this._evolutionBadge(),
+        },
+        // The deployed cap travels with the run (AH-0MY7ZD3S5007H4HE).
+        () => this.runEquipmentCap,
+      ),
     );
 
     this._buildHudText();
@@ -2072,6 +2090,9 @@ export class PlayScene extends CombatScene<
     // Shared player-control step (timers → multipliers → input → physics →
     // auto-fire) — identical in every scene (AH-0MUII39KX007YUQ0, AC1).
     this._tickPlayer(dt);
+    // Advance the shared music state machine/duck timers after the beat clock
+    // step (the player does not advance the scene clock a second time).
+    this.tickCombatMusic(dt * 1000);
 
     this._advanceBullets(wdt);
     if (!transitioning) {
@@ -2175,6 +2196,10 @@ export class PlayScene extends CombatScene<
    * tests and the (future) boss integration can drive it deterministically.
    */
   spawnWave(): void {
+    // Wave start drives the shared wave-combat music state (AH-0MVMH3B84007LT7Q
+    // AC1/AC4): the core driver queues WAVE_COMBAT to the next bar boundary of
+    // the shared beat clock, identically to the gym spawn path.
+    this.notifyWaveStartForMusic();
     // Publish the live wave position for a generated-level capture driver
     // (AH-0MVE01EY0008QEVX AC3); dev builds only.
     this._publishRunProgress(false);
@@ -3712,6 +3737,10 @@ export class PlayScene extends CombatScene<
     });
     this.add.existing(this.boss);
     this.runTelemetry.bossSpawn();
+    // Boss spawn drives the shared BOSS music state and the immediate
+    // boss-arrival cut-in stinger (AH-0MVMH3H0D0083NQT AC1, AC5) through the
+    // same shared core hook as the GymBoss scene.
+    this.notifyBossSpawnForMusic();
     if (options.spawnMinions !== false) this._spawnMinions(1);
     // No per-wave time limit applies to the boss encounter.
     this._hideWaveTimer();
@@ -3970,6 +3999,11 @@ export class PlayScene extends CombatScene<
       // flying (AC3); the beat clock keeps advancing (AC4); the celebration and
       // the delayed `GameOverScene` transition are untouched (AC7).
       this.runFinished = true;
+      // Run-end music (AH-0MVMH3MP20008CZ8): resolve the combat layers into
+      // RESOLVE and fire the victory stinger at the boss death frame. The
+      // run-end call in `_finishRun` is idempotent, so the hold and any direct
+      // `_finishRun(true)` path cannot fire the cue twice.
+      this.notifyRunEndForMusic(true);
       // A hangar-war deployment resolves its **capture cycle** here
       // (AH-0MVUXCAW0001VUM6): bank the run's salvage, mark the hex held +
       // boss-defeated, grant its authored entry into the hangar (Rule 2) and
@@ -3986,6 +4020,9 @@ export class PlayScene extends CombatScene<
     if (result.phaseAdvanced) {
       this.gameState.addScore(BOSS_PHASE_SCORES[previousPhase] ?? 0);
       this.runTelemetry.bossPhase(boss.getPhaseNumber());
+      // Boss phase shift fires the shared phase-shift stinger and extends the
+      // boss music stack (AH-0MVMH3H0D0083NQT AC1, AC5).
+      this.notifyBossPhaseShiftForMusic(boss.getPhaseNumber());
       this._spawnMinions(boss.getPhaseNumber());
     }
   }
@@ -4445,6 +4482,9 @@ export class PlayScene extends CombatScene<
       powerUpLevels: this.player?.getPowerUpLevels() ?? [],
       tempPowerUpIds: this.player?.getTempPowerUpIds() ?? [],
       tempWeaponIds: this.player?.getTempWeaponIds() ?? [],
+      // The run's resolved equipment cap (AH-0MY7ZD3S5007H4HE): the
+      // six-slot gate sees the bay hull's raised capacity.
+      cap: this.runEquipmentCap,
       // Ring-gated Hex War rewards (parent AH-0MXCGXMUC009G97Q): undefined in a
       // Skirmish, so its option list is byte-identical to today.
       ...(this.ringEligibleDropIds
@@ -4542,7 +4582,9 @@ export class PlayScene extends CombatScene<
         runSeed: this.getRunSeed(),
         savedAt: new Date().toISOString(),
       };
-      saveCheckpoint(checkpoint);
+      // The save-side trim bounds the payload at the run's resolved cap
+      // (AH-0MY7ZD3S5007H4HE); an arcade run saves at the base cap.
+      saveCheckpoint(checkpoint, undefined, this.runEquipmentCap);
     }
     // The same checkpoint moment banks the run's salvage into the persistent
     // hangar economy (AH-0MVUXC118004B4OX): one shared seam for the arcade run
@@ -5005,6 +5047,7 @@ export class PlayScene extends CombatScene<
     // value is applied last and pushed into the store the HUD reads.
     this.gameState.lives = checkpoint.lives;
     this.effectsRegistry.setLives(checkpoint.lives);
+    this.notifyPlayerLivesForMusic(checkpoint.lives);
     // A resumed run must not re-bank the salvage its checkpoint already
     // extracted before the previous death: align the run's watermark with the
     // restored snapshot so only salvage earned from here on is banked
@@ -5795,6 +5838,9 @@ export class PlayScene extends CombatScene<
     // Push the authoritative run-state lives into the HUD's registry so the
     // lives counter updates immediately (GDD §4.5 display).
     this.effectsRegistry.setLives(this.gameState.lives);
+    // Crossing into low health enters the shared tension state (and restoring
+    // a life later returns to the underlying state) (AH-0MVMH3H0D0083NQT AC2).
+    this.notifyPlayerLivesForMusic(this.gameState.lives);
     this.hud?.refresh();
 
     if (explodeShip) {
@@ -6282,7 +6328,33 @@ export class PlayScene extends CombatScene<
     );
   }
 
+  /**
+   * Builds the `GameOverScene` start payload, handing off the live
+   * combat-music player (when the destination scene exists) so the RESOLVE
+   * ambient bed and victory/defeat stinger continue on the result screen
+   * (AH-0MVMH3MP20008CZ8 AC1). Without a registered GameOverScene the player
+   * is left to normal scene teardown instead of leaking an unowned voice.
+   */
+  private _runEndSceneData(
+    base: Record<string, unknown>,
+  ): Record<string, unknown> {
+    let hasGameOverScene = false;
+    try {
+      hasGameOverScene = this.scene.manager.getScene('GameOverScene') !== null;
+    } catch {
+      hasGameOverScene = false;
+    }
+    if (!hasGameOverScene) return base;
+    const player: MusicPlayer | null = this.detachCombatMusicForRunEnd();
+    return player === null ? base : { ...base, musicPlayer: player };
+  }
+
   private _finishRun(won: boolean): void {
+    // Run-end music coda (AH-0MVMH3MP20008CZ8 AC1): request RESOLVE and fire
+    // the terminal victory/defeat stinger before any scene transition; the
+    // shared driver is idempotent, so a cue already fired at the boss death
+    // frame is not repeated.
+    this.notifyRunEndForMusic(won);
     // A lost run forfeits only its unbanked salvage; the hangar balance and the
     // ring survive the game over (AH-0MVUXC118004B4OX AC2).
     if (!won) this._forfeitUnbankedSalvage();
@@ -6388,16 +6460,22 @@ export class PlayScene extends CombatScene<
       // GameOverScene unchanged (AC3).
       this.demoMode = false;
       this._disableDemoTakeOver();
-      this.scene.start('GameOverScene', {
-        won,
-        score: this.gameState.score,
-        demo: true,
-        demoDwellMs: this.demoDwellMs,
-        demoCycleIndex: this.demoCycleIndex,
-      });
+      this.scene.start(
+        'GameOverScene',
+        this._runEndSceneData({
+          won,
+          score: this.gameState.score,
+          demo: true,
+          demoDwellMs: this.demoDwellMs,
+          demoCycleIndex: this.demoCycleIndex,
+        }),
+      );
       return;
     }
-    this.scene.start('GameOverScene', { won, score: this.gameState.score });
+    this.scene.start(
+      'GameOverScene',
+      this._runEndSceneData({ won, score: this.gameState.score }),
+    );
   }
 
   /**
@@ -6958,6 +7036,9 @@ export class PlayScene extends CombatScene<
       // producer Q4a/Q6a: at full slots only offer items currently in the slots).
       tempPowerUpIds: this.player?.getTempPowerUpIds() ?? [],
       tempWeaponIds: this.player?.getTempWeaponIds() ?? [],
+      // The run's resolved equipment cap (AH-0MY7ZD3S5007H4HE): the
+      // six-slot gate sees the bay hull's raised capacity.
+      cap: this.runEquipmentCap,
       // Ring-gated Hex War rewards (parent AH-0MXCGXMUC009G97Q): undefined in a
       // Skirmish, so its candidate list is byte-identical to today.
       ...(this.ringEligibleDropIds
@@ -7400,7 +7481,10 @@ export class PlayScene extends CombatScene<
     // the run from here instead of the retired localStorage sink
     // (AH-0MVIRYGD1000JVY3, AC5). The installer is dev-gated, so a production
     // bundle never writes the global.
-    installDevTelemetryBuffer(() => this.runTelemetry.readBuffer());
+    installDevTelemetryBuffer(
+      () => this.runTelemetry.readBuffer(),
+      () => this.runTelemetry.readByteLength(),
+    );
     this.runTelemetry.startRun(this.getRunSeed());
     // Subscribe the streaming uploader to the run that just started. The load
     // is async (a dynamic import the production build eliminates) but the

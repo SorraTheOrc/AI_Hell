@@ -138,9 +138,15 @@ function perfReport(averageFps: number): PerfReport {
  * Records every setup it receives and returns a canned report per enemy count.
  * A `'fail'` script throws (the harness exited non-zero); a `'no-fps'` script
  * returns a report with no average FPS (an unusable report).
+ *
+ * `loadAverageByCount` attaches a per-step harness `host` block
+ * (`host.loadAverage`) to the report for that enemy count; counts without an
+ * entry keep the default host block (no load average), exercising the
+ * missing-per-step-host fallback (AH-0MXWPTDRO004PQA5).
  */
 function scriptedMeasure(
   fpsByCount: Record<number, number | 'fail' | 'no-fps'>,
+  loadAverageByCount: Record<number, number[]> = {},
 ): { setups: SweepStepSetup[]; measure: SweepDeps['measure'] } {
   const setups: SweepStepSetup[] = [];
   const measure: SweepDeps['measure'] = async (setup) => {
@@ -152,6 +158,10 @@ function scriptedMeasure(
     if (scripted === 'fail') throw new Error('harness exited with code 1');
     const report = perfReport(scripted === 'no-fps' ? 60 : scripted);
     if (scripted === 'no-fps') report.fps.mean = null;
+    const loads = loadAverageByCount[setup.enemyCount];
+    if (loads !== undefined) {
+      report.host = { platform: 'test-host', loadAverage: loads };
+    }
     return report;
   };
   return { setups, measure };
@@ -807,6 +817,92 @@ describe('sweep driver — host-band guard', () => {
     expect(output).toContain(
       '[sweep] playable to 50 enemies; first failure at 100 with average 27.3 FPS',
     );
+  });
+
+  // ── Per-step host load (AH-0MXWPTDRO004PQA5) ────────────────────────────
+
+  it('carries the per-step host load into the verdict and gates on the run maximum', async () => {
+    const writer = fileWriter();
+    const { measure } = scriptedMeasure(
+      { 50: 46.7, 100: 27.3 },
+      { 50: [1.2, 1.35, 1.4], 100: [9.5, 8.9, 7.1] },
+    );
+    const { io, stdoutText, stderrText } = capturingIo();
+    const deps = sweepDeps(measure, {
+      writeFile: writer.writeFile,
+      // Quiet at launch; the host got busy mid-run.
+      host: () => ({
+        platform: 'test-host',
+        cpuCount: 16,
+        loadAverage: [2.49, 2.3, 2.1],
+      }),
+    });
+
+    const exitCode = await main(
+      ['--seed', String(SEED), '--out', OUT, '--ceiling', '100'],
+      deps,
+      io,
+    );
+
+    expect(exitCode).toBe(0);
+    const verdict = JSON.parse(writer.files.get(OUT) ?? 'null');
+    expect(verdict).not.toBeNull();
+    // Each step row carries that step's host 1-minute load.
+    expect(verdict.steps[0].hostLoadAverage1min).toBe(1.2);
+    expect(verdict.steps[1].hostLoadAverage1min).toBe(9.5);
+    // The run maximum drives the gate alongside the launch load.
+    expect(verdict.hostBand.runLoadAverage1min).toBe(2.49);
+    expect(verdict.hostBand.maxStepLoadAverage1min).toBe(9.5);
+    expect(verdict.hostComparable).toBe(false);
+
+    // The caveat line names the offending per-step load and the band.
+    const output = `${stdoutText()}${stderrText()}`;
+    const caveatLines = output
+      .split('\n')
+      .filter((line) => /caveat/i.test(line));
+    expect(caveatLines).toHaveLength(1);
+    expect(caveatLines[0]).toContain('9.5');
+    expect(caveatLines[0]).toContain('8');
+
+    // The headline is prefixed with the non-comparability marker.
+    const headlineLine = output
+      .split('\n')
+      .find((line) => line.includes('playable to 50 enemies'));
+    expect(headlineLine).toBeDefined();
+    expect(headlineLine?.indexOf('playable to 50 enemies')).toBeGreaterThan(
+      '[sweep] '.length,
+    );
+    expect(headlineLine).toMatch(/not comparable/i);
+  });
+
+  it('degrades to launch-load behaviour when the harness reports no per-step host load', async () => {
+    const writer = fileWriter();
+    // No per-step host load block: the report's default host carries none.
+    const { measure } = scriptedMeasure({ 50: 46.7, 100: 27.3 });
+    const { io, stdoutText } = capturingIo();
+    const deps = sweepDeps(measure, {
+      writeFile: writer.writeFile,
+      host: () => ({
+        platform: 'test-host',
+        cpuCount: 16,
+        loadAverage: [3.22, 6.27, 4.73],
+      }),
+    });
+
+    const exitCode = await main(
+      ['--seed', String(SEED), '--out', OUT, '--ceiling', '100'],
+      deps,
+      io,
+    );
+
+    expect(exitCode).toBe(0);
+    const verdict = JSON.parse(writer.files.get(OUT) ?? 'null');
+    expect(verdict.hostComparable).toBe(true);
+    expect(verdict.hostBand.runLoadAverage1min).toBe(3.22);
+    expect(verdict.hostBand.maxStepLoadAverage1min).toBeNull();
+    expect(verdict.steps[0].hostLoadAverage1min).toBeNull();
+    expect(verdict.steps[1].hostLoadAverage1min).toBeNull();
+    expect(stdoutText()).not.toMatch(/caveat/i);
   });
 });
 

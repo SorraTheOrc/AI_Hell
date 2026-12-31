@@ -501,6 +501,11 @@ export function runAimAccuracyScenario(
       // control arms keep the compiled kill switch.
       competenceOverrides.committedBearingToleranceRad =
         COMPETENT_BOT_TUNABLES.committedBearingToleranceRad;
+      // The bounded hazard-kite correction (AH-0MY8QWVK20045ADQ) post-dates
+      // both pinned fixtures as well: the control arms keep the unlimited
+      // pre-change kite the fixtures were recorded with.
+      competenceOverrides.reverseKiteBurstMs =
+        COMPETENT_BOT_TUNABLES.reverseKiteBurstMs;
     }
     if (options.preFixEngagement === true) {
       competenceOverrides.engagementPostureEnabled = false;

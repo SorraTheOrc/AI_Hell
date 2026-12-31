@@ -24,7 +24,11 @@
  * scan **detects** violations with synthetic files, instead of only asserting
  * today's (currently empty) live result. Only browser/server sources under
  * `src/` and `vite/` are scanned: `scripts/*.mjs` is Node-only dev tooling
- * that never ships in the bundle, so it is not dev-gated.
+ * that never ships in the bundle, so it is not dev-gated. The test-only
+ * harness under `src/test/` is likewise never shipped — e.g. the hermetic
+ * dev-telemetry upload fetch guard
+ * (`src/test/devTelemetryFetchGuard.ts`, AH-0MY822PAN008MSSO) names the
+ * endpoint in order to refuse it — so it is outside the production scan.
  *
  * @module src/telemetry/devModeEnforcement
  */
@@ -85,6 +89,9 @@ const PRODUCTION_ROOTS = ['src', 'vite'];
 
 /** Test/type-declaration files are not production-reachable code. */
 const NON_PRODUCTION = /(\.test\.ts|\.d\.ts)$/;
+
+/** Test-only harness modules: never part of a shipped bundle. */
+const TEST_HARNESS_DIR = 'src/test/';
 
 /** One production source file, repo-relative. */
 interface SourceFile {
@@ -204,7 +211,7 @@ function collectProductionSources(
         walk(full);
       } else if (entry.isFile() && /\.m?ts$/.test(entry.name)) {
         const file = path.relative(root, full).split(path.sep).join('/');
-        if (NON_PRODUCTION.test(file)) continue;
+        if (NON_PRODUCTION.test(file) || file.startsWith(TEST_HARNESS_DIR)) continue;
         out.push({ file, source: fs.readFileSync(full, 'utf8') });
       }
     }
@@ -299,6 +306,13 @@ describe('dev-only telemetry gate — consumers (AC3a)', () => {
     ];
 
     expect(ungatedDevTelemetryConsumers(files)).toEqual([]);
+  });
+
+  it('never scans test-only harness modules under src/test/', () => {
+    // Test harness never ships in the bundle; a harness module that names the
+    // upload endpoint to refuse it (the hermetic fetch guard,
+    // AH-0MY822PAN008MSSO) is not a production dev-telemetry consumer.
+    expect(collectProductionSources([TEST_HARNESS_DIR]).map((f) => f.file)).toEqual([]);
   });
 
   it('exempts only the declaration sites that name the markers without acting', () => {

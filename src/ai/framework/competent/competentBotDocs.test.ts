@@ -156,6 +156,19 @@ describe('competent bot is documented (AH-0MUY08WX3000ZEVO)', () => {
     expect(doc).toContain('reverseIntoMineralsSpeed');
   });
 
+  it('documents the thin-screen collection licence (AH-0MY6201HX008YXIR)', () => {
+    expect(doc).toContain('AH-0MY6201HX008YXIR');
+    expect(doc).toContain('collectionLicenceActive');
+    expect(doc).toContain('collectionLicenceBodyThreshold');
+    expect(doc).toContain('collectionLicenceMinPlentyTime');
+    expect(doc).toContain('collectionLicenceRelaxation');
+    expect(doc).toContain('collectionLicenceMinHoldSeconds');
+    expect(doc).toContain('permitsCollectionBreakOff');
+    // The measured campaign-effect table records the before/after figures.
+    expect(doc).toContain('Shipped Default preset (candidate)');
+    expect(doc).toContain('500.67');
+  });
+
   it('documents the activity model and its regression guard (AH-0MX8U1V56001IOD6)', () => {
     // The competent bot's activity model (the three activities, idle
     // definition, hold-station exclusion and lifecycle posture) and the guard

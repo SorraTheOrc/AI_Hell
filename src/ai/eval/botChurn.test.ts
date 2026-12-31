@@ -377,6 +377,7 @@ describe('measureBotChurn (AH-0MWXMI93200916Z7 · AC1/AC6)', () => {
       opportunisticProximityWeight: 0,
       enemyThreatPressureWeight: 0,
       onRouteDiversionWeight: 0,
+      collectionLicenceBodyThreshold: 0,
     });
   });
 });

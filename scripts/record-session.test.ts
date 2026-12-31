@@ -456,6 +456,66 @@ describe('finaliseRecording (AH-0MVWIDLX200526P1 AC1b/4/5)', () => {
       expect(existsSync(outputPath), reason).toBe(true);
     }
   });
+
+  it('degrades visibly on a failed telemetry read, keeping the checkpointed partial (AH-0MY7TW3810021I59)', async () => {
+    const dir = tempDir();
+    const outputPath = join(dir, 'session-read-fail.jsonl');
+    const partialPath = partialPathForJsonl(outputPath);
+    writeFileSync(partialPath, recordLine(0));
+    const lines: string[] = [];
+    const writeRecording = vi.fn();
+    const removeFile = vi.fn();
+
+    const result = await finaliseRecording({
+      reason: 'sigint',
+      outputPath,
+      partialPath,
+      capturedBytes: 100,
+      readJsonl: () =>
+        Promise.reject(new Error('Telemetry buffer read failed at offset 0: boom')),
+      writeRecording,
+      removeFile,
+      log: (line: string) => lines.push(line),
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.salvaged).toBe(true);
+    expect(result.partialPath).toBe(partialPath);
+    expect(result.readError).toMatch(/boom/);
+    // Never write a truncated final recording, never remove the partial.
+    expect(writeRecording).not.toHaveBeenCalled();
+    expect(removeFile).not.toHaveBeenCalled();
+    expect(existsSync(partialPath)).toBe(true);
+    expect(existsSync(outputPath)).toBe(false);
+    expect(lines.join('\n')).toMatch(/telemetry read failed/i);
+    expect(lines.join('\n')).toContain(partialPath);
+  });
+
+  it('reports a failed telemetry read with nothing to salvage (AH-0MY7TW3810021I59)', async () => {
+    const dir = tempDir();
+    const outputPath = join(dir, 'session-read-fail-none.jsonl');
+    const lines: string[] = [];
+    const writeRecording = vi.fn();
+
+    const result = await finaliseRecording({
+      reason: 'run_end',
+      outputPath,
+      partialPath: partialPathForJsonl(outputPath),
+      capturedBytes: 0,
+      readJsonl: () => Promise.reject(new Error('page-side failure')),
+      writeRecording,
+      removeFile: vi.fn(),
+      log: (line: string) => lines.push(line),
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.lost).toBe(true);
+    expect(result.readError).toMatch(/page-side failure/);
+    expect(writeRecording).not.toHaveBeenCalled();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/telemetry read failed/i);
+    expect(lines[0]).toContain(outputPath);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -642,6 +702,26 @@ describe('createRecordingCheckpoint (AH-0MVWIDN5G006IZ58 AC1/2/5)', () => {
     const parsed = parseTelemetryJsonl(harness.content);
     expect(parsed.skipped).toBe(0);
     expect(parsed.records.map((r: any) => r.tick)).toEqual([10]);
+  });
+
+  it('surfaces a page-side read error from a checkpoint tick (AH-0MY7TW3810021I59)', async () => {
+    const checkpoint = createRecordingCheckpoint({
+      partialPath: '/tmp/partial.jsonl',
+      readChunk: () =>
+        Promise.resolve({
+          total: 0,
+          chunk: '',
+          ok: false,
+          error: 'page read failed',
+        } as { total: number; chunk: string }),
+      appendText: () => {},
+      truncateFile: () => {},
+      intervalMs: 1_000,
+      now: () => 0,
+      chunkChars: 64,
+    });
+
+    await expect(checkpoint.tick()).rejects.toThrow(/page read failed/);
   });
 
   it('does not read again before the checkpoint interval elapses', async () => {

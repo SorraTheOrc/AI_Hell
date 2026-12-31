@@ -1106,22 +1106,32 @@ readability budget in the existing columns plus weapon-owned beam properties:
 | `burstCount` | 1 | `phaser` CSV row (one beam per activation; not a volley) |
 | `bulletSpeed` / `bulletLifetime` | 90 px/s / 1.75 s | unchanged/pinned (unused by the beam hazard) |
 | `bulletColor` / `bulletSize` | `0x9b5cff` / 5 | laser emitter spark identity (`spark` shape, white-hot rim, violet launch pop) |
-| Charge tell | 600 ms | weapon property (`LASER_TELL_MS`), floor 500 ms |
-| Live duration | 350 ms | weapon property (`LASER_DURATION_MS`), ceiling 800 ms |
-| Beam width | 12 px | weapon property (`LASER_BEAM_WIDTH_PX`), ceiling 28 px |
+| Charge tell | 2000 ms | weapon property (`LASER_TELL_MS`), floor 500 ms (raised from 600 ms to 900 ms by AH-0MYA3MBTV005QEY3, then to 2000 ms by review) |
+| Live duration | 700 ms | weapon property (`LASER_DURATION_MS`), ceiling 800 ms (long enough for the 0.4 s contact dwell) |
+| Beam width | 12 px | weapon property (`LASER_BEAM_WIDTH_PX`), ceiling 28 px (hit-corridor half-width 16 px with the 10 px ship hull) |
 | Beam length | arena diagonal (~1102 px) | `LASER_BEAM_LENGTH_PX`; no wrap |
+| Concurrent beams | 3 per arena | `MAX_CONCURRENT_LASER_BEAMS`; extra Phasers defer deterministically (no cadence/RNG consumption) |
+| Contact dwell | 400 ms | `BEAM_CONTACT_DAMAGE_MS`; continuous contact required, resets on a break |
 | Damage per activation | 1 | shared `enemyBeamHazard` damage-once latch |
 
-**Why these numbers.** Each activation announces itself with a 600 ms charge
-tell (pulsing violet aim line + growing emitter core, advance cue) before the
-beam goes live for only 350 ms — long enough to read as a lethal line, short
-enough that a player who is already moving out of it clears the hazard. The
-beam is stationary along the direct bearing at activation, never wraps, and
-lands **once per activation**, so standing in it is punished exactly once and
-stepping out is sufficient counterplay; player bullets pass through it and
-Force Field does not reflect it. A 2062.5 ms cooldown leaves a clear ~1 s quiet
-window between activations, and the 600 ms tell + 350 ms live total keeps a
-four-Phaser wave from covering more than a short window of the arena. The
+**Why these numbers.** Each activation announces itself with a 2000 ms charge
+tell (a high-contrast lane band along the exact lethal corridor that flashes
+at an accelerating rate from every 0.5 s and grows from 4 px to the lethal
+width, plus a growing emitter core and advance cue) before the beam goes live
+for 700 ms — long enough for a reacting player (250 ms reaction budget, 300
+px/s² thrust, 175 px/s cap) to clear the 16 px corridor half-width with ≈ 16×
+margin, and long enough for the 0.4 s contact dwell to land a hit on a ship
+that stays in the lane. Damage requires 400 ms of continuous contact, so a
+glancing clip or a ship that clears the lane in time costs no life. The
+beam is locked to the destination endpoint on the direct bearing at activation
+(its source tracks the firing Phaser's live position while that destination
+stays fixed), never wraps, and lands **once per activation**, so standing in
+it is punished exactly once and stepping out is sufficient counterplay; player
+bullets pass through it and Force Field does not reflect it. A 2062.5 ms
+cooldown leaves a clear quiet window between activations, and the shared
+per-arena cap of 3 charging/live beams keeps a 10-Phaser late-level wave from
+filling the arena with crossing lanes (further Phasers defer deterministically
+to the next free slot). The
 width (12 px) is deliberately generous for readability but far narrower than
 the 15 px player hull contact radius requires to dodge with a small step.
 
@@ -1147,8 +1157,11 @@ sample: level-5 survival, wave reached, avoidable hits, minerals and Phaser
 kills are identical before and after. The headless arena models enemy fire as
 single aimed bullets and does **not** simulate the beam's stationary line
 geometry (the documented fidelity boundary, same as mines and homing), so the
-laser-specific fairness — the 600 ms charge tell, the 350 ms bounded live
-window, the damage-once-per-activation latch, the non-wrapping segment test
+laser-specific fairness — the 2000 ms flashing, growing lane-band charge tell,
+the 700 ms bounded live window with its 0.4 s contact dwell, the 3-beam
+per-arena concurrency cap with
+deterministic deferral, the damage-once-per-activation latch, the
+non-wrapping segment test
 and the emitter/muzzle cleanup — is pinned by unit and behavioural tests
 (`src/entities/__tests__/laserWeapon.test.ts`,
 `src/vfx/enemyLaserBeam.test.ts`, `src/scenes/core/enemyBeamHazard.test.ts`,

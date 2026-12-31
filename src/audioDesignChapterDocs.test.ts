@@ -26,6 +26,10 @@
  * - AC4: The chapter defers SFX authority to GDD §7.3 and the ToneForge cue
  *   mapping, so it cannot be read as a second, competing SFX catalogue.
  * - AC5: The cross-links resolve to a file that exists on disk.
+ *
+ * Extended by AH-0MVMH3ZIE000HPVZ: the GDD §7.3 and §8 references may also
+ * link the shipped implementation docs (`docs/dev/music-system.md`) alongside
+ * the chapter, and every such link must still resolve on disk.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -38,6 +42,9 @@ const GDD = path.resolve(DOCS, 'Game Design Document.md');
 
 /** The link text both GDD references must carry. */
 const CHAPTER_LINK = 'AUDIO_DESIGN_CHAPTER.md';
+
+/** The implementation-docs link the shipped references may also carry. */
+const IMPLEMENTATION_LINK = 'dev/music-system.md';
 
 /** The eight numbered sections of the approved chapter structure (AC1). */
 const SECTIONS = [
@@ -199,20 +206,23 @@ describe('AI Hell Music System chapter documentation (AH-0MVAUUV1U005UM4W)', () 
     expect(chapter).toContain('AUDIO_TONEFORGE_CUE_MAPPING.md');
   });
 
-  it('every GDD cross-link resolves to the chapter file on disk (AC5)', () => {
+  it('every GDD cross-link resolves to the chapter or the implementation docs (AC5)', () => {
     const targets = [backgroundMusic, backgroundMusicRow]
       .join('\n')
       .match(/\[[^\]]+\]\(([^)]+)\)/g);
     expect(targets).not.toBeNull();
+    const resolved = new Set<string>();
     for (const link of targets ?? []) {
-      // Both GDD references use `AUDIO_DESIGN_CHAPTER.md`; one may carry a
-      // `./` prefix. Either spelling must resolve to the same on-disk file.
+      // The GDD references use `AUDIO_DESIGN_CHAPTER.md` and
+      // `dev/music-system.md`; either may carry a `./` prefix. Each spelling
+      // must resolve to the same on-disk file.
       const target = link
         .slice(link.indexOf('(') + 1, -1)
         .replace(/^\.\//, '');
-      expect(target).toBe(CHAPTER_LINK);
-      expect(path.resolve(DOCS, target)).toBe(CHAPTER);
+      expect([CHAPTER_LINK, IMPLEMENTATION_LINK]).toContain(target);
+      expect(exists(path.resolve(DOCS, target))).toBe(true);
+      resolved.add(target);
     }
-    expect(exists(path.resolve(DOCS, CHAPTER_LINK))).toBe(true);
+    expect(resolved.has(CHAPTER_LINK)).toBe(true);
   });
 });

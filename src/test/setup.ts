@@ -22,9 +22,18 @@
  * this project would resolve against the happy-dom origin
  * (`http://localhost:3000`) and could reach a stray dev server rooted at
  * another checkout. See `./csvFetchBridge.ts`.
+ *
+ * Finally it installs the **hermetic dev telemetry upload fetch guard**
+ * (AH-0MY822PAN008MSSO): a run-end or streamed relative
+ * `POST /api/telemetry/upload` would likewise leave the process over the
+ * network, and the in-flight request is aborted at worker teardown where its
+ * late console output races vitest's worker RPC (`EnvironmentTeardownError:
+ * Closing rpc while "onUserConsoleLog" was pending`), turning an all-green
+ * suite into exit 1. See `./devTelemetryFetchGuard.ts`.
  */
 
 import { installCsvFetchGuard } from './csvFetchBridge';
+import { installDevTelemetryFetchGuard } from './devTelemetryFetchGuard';
 
 const hasDom =
   typeof window !== 'undefined' &&
@@ -85,4 +94,15 @@ if (hasDom) {
 // no network I/O.
 if (typeof fetch === 'function') {
   installCsvFetchGuard();
+}
+
+// ── Hermetic dev telemetry upload fetch guard (AH-0MY822PAN008MSSO) ───
+// Installed for every integration test file, on top of the CSV guard (the
+// telemetry guard bases on the *current* global, so both stay in the chain).
+// Non-telemetry and absolute upload requests pass straight through; a
+// **relative** `/api/telemetry/upload` request must be mocked (`vi.stubGlobal`)
+// or use an injected `fetchImpl`, and is otherwise refused with no network I/O
+// so no request can be in flight at worker teardown.
+if (typeof fetch === 'function') {
+  installDevTelemetryFetchGuard();
 }

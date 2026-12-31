@@ -99,4 +99,32 @@ describe('combatHudOptions — one HUD wiring for the game and every gym', () =>
     expect(typeof options.getSlotState).toBe('function');
     expect(typeof options.getWeaponLevel).toBe('function');
   });
+
+  // ── The bay equipment cap (AH-0MY7ZD3S5007H4HE) ──────────────────
+  //
+  // A deployment's resolved cap travels through the same wiring: the slot
+  // state the HUD reads carries the deployed cap, and a scene without a cap
+  // provider keeps the documented base.
+
+  it('threads a supplied equipment cap into the slot state', async () => {
+    const booted = await bootScene([WiringScene]);
+    game = booted.game;
+    const loadout = buildSixSlotLoadout(booted.scene, 'six-slots-five-rows');
+    const options = combatHudOptions(
+      () => loadout.player,
+      {},
+      () => POWER_UP_SLOT_CAP + 1,
+    );
+
+    expect(options.getSlotState?.()?.cap).toBe(POWER_UP_SLOT_CAP + 1);
+  });
+
+  it('defaults to the base cap when no cap provider is supplied', async () => {
+    const booted = await bootScene([WiringScene]);
+    game = booted.game;
+    const loadout = buildSixSlotLoadout(booted.scene, 'six-slots-five-rows');
+    const options = combatHudOptions(() => loadout.player);
+
+    expect(options.getSlotState?.()?.cap).toBe(POWER_UP_SLOT_CAP);
+  });
 });

@@ -226,6 +226,12 @@ export interface SweepReportStep {
   counts: CountsSummary | null;
   /** The WebGL backend the step actually ran on. */
   webgl: WebglInfo | null;
+  /**
+   * This step's host 1-minute load average (from the raw harness report's
+   * `host` block), or `null` when the harness reported none
+   * (AH-0MXWPTDRO004PQA5).
+   */
+  hostLoadAverage1min: number | null;
   /** The path of this step's raw harness report. */
   reportFile: string;
   /** The step's verdict under the stop rule. */
@@ -252,14 +258,17 @@ export interface SweepRunReport {
   /** The measured commit (short hash), or `null` when unavailable. */
   commit: string | null;
   /**
-   * Whether the run's 1-minute host load falls in the reference band
+   * Whether the run's 1-minute host load — the launch load **and** every
+   * step's load (the run maximum) — falls in the reference band
    * (`SWEEP_HOST_BAND_MAX_LOAD1`). `false` means the measured figures stand
-   * but are **not comparable** with the recorded reference sweep.
+   * but are **not comparable** with the recorded reference sweep
+   * (AH-0MXWPTDRO004PQA5).
    */
   hostComparable: boolean;
   /**
-   * The host-band block (run load average, band bound, reference commit/date),
-   * or `null` when the run supplied no host context.
+   * The host-band block (run load average, band bound, maximum per-step load
+   * average, reference commit/date), or `null` when the run supplied no host
+   * context.
    */
   hostBand: SweepHostBand | null;
   /** Why the sweep stopped. */
@@ -340,9 +349,10 @@ export function runSweep(
  * levels**.
  *
  * An out-of-band host (`report.hostComparable === false`) adds one caveat line
- * naming the run load and the reference band, and prefixes the headline so the
- * measured ceiling cannot be read as a comparison with the reference sweep;
- * an in-band run stays uncaveated.
+ * naming the offending load (the launch load, or the run's maximum per-step
+ * load when a step pushed the host out of the band) and the reference band,
+ * and prefixes the headline so the measured ceiling cannot be read as a
+ * comparison with the reference sweep; an in-band run stays uncaveated.
  */
 export function formatSweepTable(report: SweepRunReport): string;
 

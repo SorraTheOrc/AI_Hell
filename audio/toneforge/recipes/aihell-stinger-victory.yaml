@@ -1,0 +1,285 @@
+# AI Hell music stinger: aihell-stinger-victory
+# Victory resolution stinger — square lead resolves Incoming Wave upward over a C-D-E triangle arpeggio, landing on a sustained E.
+# One-shot (loop: false); 250 ms of silence is appended to the end.
+version: '0.1'
+meta:
+  name: aihell-stinger-victory
+  description: >-
+    Victory resolution stinger — square lead resolves Incoming Wave upward over a C-D-E triangle arpeggio, landing on a sustained E.
+  category: AIHell
+  tags:
+    - music
+    - stinger
+    - victory
+    - phrygian-dominant
+  duration: 12
+nodes:
+  lead_osc:
+    kind: oscillator
+    params:
+      type: square
+      frequency: 329.63
+    automation:
+      frequency:
+        - kind: set
+          time: 0.0
+          value: 329.63
+        - kind: set
+          time: 0.75
+          value: 349.23
+        - kind: set
+          time: 1.5
+          value: 415.3
+        - kind: set
+          time: 2.25
+          value: 349.23
+        - kind: set
+          time: 3.0
+          value: 329.63
+        - kind: set
+          time: 3.75
+          value: 293.66
+        - kind: set
+          time: 4.5
+          value: 329.63
+        - kind: set
+          time: 5.25
+          value: 415.3
+        - kind: set
+          time: 6.0
+          value: 493.88
+        - kind: set
+          time: 6.75
+          value: 659.25
+  lead_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 0.12
+        - kind: linearRamp
+          time: 7.5
+          value: 0.12
+        - kind: linearRamp
+          time: 8.25
+          value: 0.07
+        - kind: linearRamp
+          time: 11.75
+          value: 0
+  arp_osc:
+    kind: oscillator
+    params:
+      type: triangle
+      frequency: 261.63
+    automation:
+      frequency:
+        - kind: set
+          time: 0.0
+          value: 261.63
+        - kind: set
+          time: 0.375
+          value: 293.66
+        - kind: set
+          time: 0.75
+          value: 329.63
+        - kind: set
+          time: 1.125
+          value: 261.63
+        - kind: set
+          time: 1.5
+          value: 293.66
+        - kind: set
+          time: 1.875
+          value: 329.63
+        - kind: set
+          time: 2.25
+          value: 261.63
+        - kind: set
+          time: 2.625
+          value: 293.66
+        - kind: set
+          time: 3.0
+          value: 329.63
+        - kind: set
+          time: 3.375
+          value: 261.63
+        - kind: set
+          time: 3.75
+          value: 293.66
+        - kind: set
+          time: 4.125
+          value: 329.63
+        - kind: set
+          time: 4.5
+          value: 261.63
+        - kind: set
+          time: 4.875
+          value: 293.66
+        - kind: set
+          time: 5.25
+          value: 329.63
+        - kind: set
+          time: 5.625
+          value: 261.63
+        - kind: set
+          time: 6.0
+          value: 293.66
+        - kind: set
+          time: 6.375
+          value: 329.63
+        - kind: set
+          time: 6.75
+          value: 261.63
+        - kind: set
+          time: 7.125
+          value: 293.66
+        - kind: set
+          time: 7.5
+          value: 329.63
+        - kind: set
+          time: 7.875
+          value: 261.63
+        - kind: set
+          time: 8.25
+          value: 293.66
+        - kind: set
+          time: 8.625
+          value: 329.63
+        - kind: set
+          time: 9.0
+          value: 261.63
+        - kind: set
+          time: 9.375
+          value: 293.66
+        - kind: set
+          time: 9.75
+          value: 329.63
+  arp_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.05
+          value: 0.07
+        - kind: linearRamp
+          time: 9.0
+          value: 0.07
+        - kind: linearRamp
+          time: 11.75
+          value: 0
+  bass_osc:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 82.41
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 82.41
+        - kind: set
+          time: 6.0
+          value: 82.41
+  bass_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.03
+          value: 0.1
+        - kind: linearRamp
+          time: 8.0
+          value: 0.09
+        - kind: linearRamp
+          time: 11.75
+          value: 0
+  chord_osc:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 329.63
+    automation:
+      frequency:
+        - kind: set
+          time: 6.75
+          value: 329.63
+        - kind: set
+          time: 8.25
+          value: 493.88
+  chord_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 6.75
+          value: 0
+        - kind: linearRamp
+          time: 6.9
+          value: 0.06
+        - kind: linearRamp
+          time: 10.5
+          value: 0.05
+        - kind: linearRamp
+          time: 11.75
+          value: 0
+  mix:
+    kind: gain
+    params:
+      gain: 1
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 1
+        - kind: linearRamp
+          time: 11.9
+          value: 1
+        - kind: linearRamp
+          time: 12.0
+          value: 0
+  out:
+    kind: destination
+routing:
+  - chain:
+      - lead_osc
+      - lead_gain
+  - chain:
+      - arp_osc
+      - arp_gain
+  - chain:
+      - bass_osc
+      - bass_gain
+  - chain:
+      - chord_osc
+      - chord_gain
+  - from: lead_gain
+    to: mix
+  - from: arp_gain
+    to: mix
+  - from: bass_gain
+    to: mix
+  - from: chord_gain
+    to: mix
+  - from: mix
+    to: out

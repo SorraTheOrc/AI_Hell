@@ -2477,16 +2477,23 @@ What this tells us:
   survive a busy host even when frame times do not.
 
 **The sweep verdict gates on the same band.** `perf-sweep` records the run
-host's 1-minute load average and compares it against the reference band:
+host's 1-minute load average at launch **and the 1-minute load average of
+every measured step**, and compares both against the reference band:
 `SWEEP_HOST_BAND_MAX_LOAD1` = **8** in `src/perf/sweepPlan.ts` (the single
 statement of the threshold, beside the other sweep constants), derived from
 the recorded reference sweep (`docs/perf/sweep-reference.json`: 1-min load
 3.22 at launch, per-step 4.87–6.58) and the noise-floor finding above (loads
-9–13 reproduce each other at ~36 FPS, 15–18 at ~27 FPS). A sweep reports an
+9–13 reproduce each other at ~36 FPS, 15–18 at ~27 FPS). The gate fires when
+**either** the launch load **or any step's** 1-minute load average exceeds the
+bound, so a run that starts on a quiet host and gets busy mid-run is labelled
+as such instead of reading as a code regression. A sweep reports an
 out-of-band host in three places: its verdict JSON carries
-`hostComparable: false` plus a `hostBand` block (the run's 1-minute load
-average, the band bound, and the reference sweep's commit and date), the
-printed table carries one caveat line naming the run load and the band, and
+`hostComparable: false` plus a `hostBand` block (the run's launch 1-minute
+load average, the run's maximum per-step 1-minute load average, the band
+bound, and the reference sweep's commit and date; each step row also carries
+its own host 1-minute load), the printed table carries one caveat line naming
+the offending load — the launch load, or the maximum per-step load when a step
+pushed the host out of the band — and the band, and
 the headline is prefixed so it reads as *not comparable* to the reference
 sweep. The run itself is unaffected — the verdict is still written and the
 exit code stays `0` — because the measurement stands; only the comparison is

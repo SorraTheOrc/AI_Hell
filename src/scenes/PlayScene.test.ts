@@ -116,6 +116,7 @@ import { advanceWrappingBullets } from './core/bulletLifecycle';
 import { BULLET_ACCELERATE_ID } from './core/bulletMovement';
 import {
   COORDINATED_STAGGER_MS,
+  LASER_TELL_MS,
   RADIAL_RING_ROTATION_STEP_RAD,
 } from '../entities/enemyWeapons';
 import type { BulletBehaviourHandle } from './core/bulletBehaviour';
@@ -1626,13 +1627,25 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
 
     // Charge tell: inert, no damage.
     const livesBefore = scene.getGameState().lives;
-    scene.tick(0.5);
+    scene.tick(LASER_TELL_MS / 1000 - 0.1);
     expect(hazard.live).toBe(false);
     expect(scene.getGameState().lives).toBe(livesBefore);
 
-    // Live window: one hit through the shared collision pass.
+    // Live window: the beam is live, but the shared 0.4 s contact dwell has
+    // only just begun (50 ms of this frame fell inside the live window).
     scene.tick(0.15);
     expect(hazard.live).toBe(true);
+    expect(scene.getGameState().lives).toBe(livesBefore);
+    expect(hazard.hitConsumed).toBe(false);
+
+    // Holding the ship on the lane for the full 0.4 s dwell lands one hit
+    // through the shared collision pass.
+    let hit = false;
+    for (let frame = 0; frame < 10 && !hit; frame += 1) {
+      scene.tick(0.05);
+      hit = hazard.hitConsumed;
+    }
+    expect(hit).toBe(true);
     expect(scene.getGameState().lives).toBe(livesBefore - 1);
     expect(hazard.hitConsumed).toBe(true);
 
@@ -6845,6 +6858,22 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
       return scene;
     }
 
+    /**
+     * Boots a live game in normal (non-demo) play, returning the PlayScene.
+     * Mirrors `bootDemo()` for the non-demo path: the boot goes through
+     * `bootDeterministic()` so the resumed live loop stays stopped while the
+     * test asserts (file-wide rule AH-0MVXWEEJM00813GK, AH-0MX203YTC0067T7N).
+     */
+    async function bootNormalPlay(): Promise<PlayScene> {
+      const { booted: game, scene } = await bootDeterministic(async () => {
+        const result = await bootScene([PlayScene, GameOverScene, MenuScene]);
+        return { booted: result, scene: result.scene as PlayScene };
+      });
+      booted = game;
+      expect(booted.game.loop.running).toBe(false);
+      return scene;
+    }
+
     /** Dispatches a keydown through the scene keyboard plugin. */
     function pressKey(scene: PlayScene, key: string): void {
       scene.input.keyboard!.emit('keydown', {
@@ -6975,8 +7004,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
     });
 
     it('AC5 — normal play registers no take-over listener and ESC still pauses', async () => {
-      booted = await bootScene([PlayScene, GameOverScene, MenuScene]);
-      const scene = booted.scene as PlayScene;
+      const scene = await bootNormalPlay();
       expect(scene.isDemoMode()).toBe(false);
       expect(takeOverHandlerOf(scene)).toBeNull();
 
@@ -6984,7 +7012,7 @@ describe('PlayScene — end-of-run victory trigger (AH-0MUTYKKZ6001LT25)', () =>
       await advanceGame(scene.game, 80);
 
       expect(scene.isPaused()).toBe(true);
-      expect(booted.game.scene.isActive('PlayScene')).toBe(true);
+      expect(booted!.game.scene.isActive('PlayScene')).toBe(true);
     });
 
     it('AC6 — the take-over listener is cleaned up on take-over and ESC-exit', async () => {
@@ -8319,9 +8347,13 @@ describe('PlayScene — Frogger lane traffic (AH-0MV01EPM40008N8T)', () => {
   /**
    * Boots the PlayScene with one wave-accounted Scout and the random asteroid
    * spawner disabled, so lane traffic can be isolated from other dynamic
-   * hazards. `shootEnabled` is false so no formation enemy fires.
+   * hazards. `shootEnabled` is false so no formation enemy fires. Pass
+   * `laneTraffic: false` to boot a wave **without** the lane-traffic opt-in
+   * (the spawner seam stays enabled, but the wave never opts in) — AH-0MX203YTC0067T7N.
    */
-  async function bootWithLaneTrafficWave(): Promise<PlayScene> {
+  async function bootWithLaneTrafficWave(
+    laneTraffic = true,
+  ): Promise<PlayScene> {
     const levels: LevelDefinition[] = [
       {
         level: 1,
@@ -8340,7 +8372,7 @@ describe('PlayScene — Frogger lane traffic (AH-0MV01EPM40008N8T)', () => {
               },
             ],
             shootEnabled: false,
-            laneTraffic: true,
+            laneTraffic,
           },
         ],
       },
@@ -8358,6 +8390,9 @@ describe('PlayScene — Frogger lane traffic (AH-0MV01EPM40008N8T)', () => {
       return { booted: result, scene: bootedScene };
     });
     booted = game;
+    // Regression guard: the deterministic boot must leave the harness's
+    // resumed live loop stopped while the test asserts (AH-0MX203YTC0067T7N).
+    expect(booted.game.loop.running).toBe(false);
     scene.finishSpawnAnimations();
     return scene;
   }
@@ -8471,40 +8506,9 @@ describe('PlayScene — Frogger lane traffic (AH-0MV01EPM40008N8T)', () => {
   });
 
   it('does not spawn lane traffic for a wave without the opt-in', async () => {
-    const levels: LevelDefinition[] = [
-      {
-        level: 1,
-        name: 'No lane traffic',
-        waves: [
-          {
-            groups: [
-              {
-                enemyKey: 'scout',
-                formation: 'v',
-                count: 1,
-                spacingX: 26,
-                spacingY: 22,
-                startX: 240,
-                startY: 135,
-              },
-            ],
-            shootEnabled: false,
-          },
-        ],
-      },
-    ];
-    localStorage.setItem(
-      RULES_STORAGE_KEY,
-      JSON.stringify({ sequencedWavesEnabled: false }),
-    );
-    booted = await bootScene([PlayScene, GameOverScene, MenuScene]);
-    const scene = booted.scene as PlayScene;
-    scene.getWaveManager().setLevels(levels);
-    scene.setAsteroidSpawnerEnabled(false);
-    scene.setLaneTrafficSpawnerEnabled(true);
-    scene.scene.restart();
-    await advanceGame(scene.game, 200);
-    scene.finishSpawnAnimations();
+    // Mirrors `bootWithLaneTrafficWave()` with the wave's opt-in disabled:
+    // the spawner seam stays enabled, but no traffic may ever spawn.
+    const scene = await bootWithLaneTrafficWave(false);
 
     releaseLaneTraffic(scene);
     expect(liveTraffic(scene)).toHaveLength(0);
@@ -11180,13 +11184,25 @@ describe('PlayScene — dev-gated startLevel seam (AH-0MVE01EY0008QEVX AC3)', ()
     // it registered and starts it exactly once, with the floor data.
     booted = await bootScene([GameOverScene, MenuScene, PlayScene]);
     const manager = booted.game.scene;
+    // Stop the live rAF loop the harness resumed at the end of `bootScene()`;
+    // a real frame can no longer advance wave timers between the test's
+    // `await` points (AH-0MX21U0Y7004AQ2X). `advanceGame` below respects the
+    // stopped loop (it only restarts a loop it found running).
+    booted.game.loop.stop();
+    expect(booted.game.loop.running).toBe(false);
+    const scene = manager.getScene('PlayScene') as PlayScene;
+    // `setRunSeed` is only read at the next `create()`, so pin the
+    // deterministic seed on the registered scene before the explicit start
+    // (same seam `bootDeterministic` uses; no restart needed here).
+    scene.setRunSeed(DETERMINISTIC_RUN_SEED);
     manager.start('PlayScene', { demo: true, startLevel: 4 });
     await advanceGame(booted.game, 200);
-    const scene = manager.getScene('PlayScene') as PlayScene;
 
     expect(scene.getWaveManager().level).toBe(4);
     // The dev-gated progress handle reports the live position.
     expect(window.__aiHellRunProgress).toMatchObject({ level: 4, ended: false });
+    // Regression guard: the loop stayed stopped through the assertions.
+    expect(booted.game.loop.running).toBe(false);
   });
 
   it('clamps an out-of-range startLevel to the campaign', async () => {
@@ -11194,11 +11210,18 @@ describe('PlayScene — dev-gated startLevel seam (AH-0MVE01EY0008QEVX AC3)', ()
     // `PlayScene` is registered last so the explicit `start` is the only run.
     booted = await bootScene([GameOverScene, MenuScene, PlayScene]);
     const manager = booted.game.scene;
+    // Stop the live loop before asserting (AH-0MX21U0Y7004AQ2X) and pin the
+    // deterministic seed before the explicit start (read at its `create()`).
+    booted.game.loop.stop();
+    expect(booted.game.loop.running).toBe(false);
+    const scene = manager.getScene('PlayScene') as PlayScene;
+    scene.setRunSeed(DETERMINISTIC_RUN_SEED);
     manager.start('PlayScene', { demo: true, startLevel: 999 });
     await advanceGame(booted.game, 200);
-    const scene = manager.getScene('PlayScene') as PlayScene;
 
     expect(scene.getWaveManager().level).toBe(scene.getWaveManager().levelCount);
+    // Regression guard: the loop stayed stopped through the assertions.
+    expect(booted.game.loop.running).toBe(false);
   });
 });
 

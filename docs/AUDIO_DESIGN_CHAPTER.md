@@ -1,20 +1,22 @@
 # AI Hell Music System — Audio Design Chapter
 
-> **GDD addendum — design reference only.** Music is **out of MVP scope**: the
-> shipped game has no background music, and the baked ToneForge WAV sound
-> effects documented in GDD §7.3 remain the only in-scope audio. This chapter
-> defines the musical identity, instrumentation, dynamic mixing and
-> implementation contract for the future music system so that composition and
-> implementation can proceed without re-litigating the design. Promotion of
-> music into the MVP requires an explicit producer decision and is tracked
-> separately (GDD §8).
+> **GDD addendum — design reference.** Music is **out of MVP scope**: the
+> baked ToneForge WAV sound effects documented in GDD §7.3 remain the only
+> in-scope audio, and promotion of music into the MVP requires an explicit
+> producer decision (GDD §8). This chapter defines the musical identity,
+> instrumentation, dynamic mixing and implementation contract so that
+> composition and implementation proceed without re-litigating the design.
+> The music system defined here has since been **implemented** — sections
+> that ship carry a **Status: Implemented** marker and link the
+> implementation contract, the delivered-stem musical-identity audit and the
+> traceability mapping in [Music system contract and traceability](./dev/music-system.md).
 
 | Field | Value |
 |-------|-------|
 | **Document** | Game Design Document addendum — Audio Design Chapter |
 | **Chapter** | AI Hell Music System |
 | **Version** | 1.0 |
-| **Status** | Design reference — approved as design intent, **out of MVP scope** |
+| **Status** | Design reference — approved as design intent; music system implemented (see the per-section markers), **out of MVP scope** |
 | **Date** | 27 October 2026 |
 | **Musical author** | Producer's *Music & Thematic Audio Design* brief (16 October 2026) |
 | **Audience** | Composer • Sound Designer • Audio Programmer |
@@ -97,6 +99,10 @@ weapons already obey.
 
 ### 2.1 Tonal Language
 
+> **Status: Implemented** — both scales ship as the typed scales of the
+> contract and every baked stem is audited against them in
+> [Music system contract and traceability](./dev/music-system.md).
+
 The soundtrack is built around two complementary scales. They are not
 interchangeable: one is the voice of combat, the other the voice of the space
 between combats, and the transition between them is a composed event (see
@@ -153,6 +159,12 @@ system rather than as separate keys.
 
 ### 2.2 Core Motifs
 
+> **Status: Implemented** — all three motifs ship: Combat Motif A
+> “Incoming Wave” and Combat Motif B “Survival Pulse” as the baked combat and
+> escalation stems, and “Star Drift” as the menu/attract loop; the delivered
+> cues are traced cue-by-cue in
+> [Music system contract and traceability](./dev/music-system.md).
+
 Motifs are intentionally short (2–6 notes) to support looping, procedural
 recombination and chiptune-style repetition. Each motif is an **atomic musical
 object** — an interval set plus a rhythm cell — and must be stored that way in
@@ -206,6 +218,10 @@ any tooling so fragments can be recombined without re-authoring (see §6.2).
    composer decision recorded against this chapter.
 
 ### 2.3 Chord Progressions
+
+> **Status: Implemented** — the combat, boss-extension, boss and ambient
+> progressions and the 80/160 BPM tempo zones ship as baked stem beds; see
+> [Music system contract and traceability](./dev/music-system.md).
 
 Retro arcade music often avoids complex harmony, but these progressions provide
 structure while staying loop-friendly. All three are modal, diatonic to their
@@ -261,6 +277,12 @@ lands on the same 187.5 ms tick grid the audio accents already use.
 
 ## 3. Instrumentation Palette
 
+> **Status: Implemented** — all nine palette instruments ship across the
+> baked stem set (FM Bass, Square Lead, Triangle Arp, Noise Percussion, FM
+> Brass, Distorted Square Sub-Lead, Lydian Pad, Shimmer Arpeggio, Menu
+> Drone); the per-state stacks and layer targets are in
+> [Music system contract and traceability](./dev/music-system.md).
+
 The AI Hell palette is organised into three functional layers: the **Core
 Arcade Ensemble** (always audible), the **Intensity Layer** (introduced
 dynamically by the mixing system) and the **Ambience Layer** (always running at
@@ -298,6 +320,11 @@ SFX cue path.
 ---
 
 ## 4. Dynamic Mixing Rules
+
+> **Status: Implemented** — the five mix states, the vertical-remix stem
+> stacks, the §4 layer targets, the ducking tiers and every mixing rule ship
+> in `src/audio/music/mixing.ts` and `src/audio/music/musicStateMachine.ts`;
+> see [Music system contract and traceability](./dev/music-system.md).
 
 AI Hell uses **vertical remixing**: rather than transitioning between
 different pieces of music, the score is authored as a set of parallel stems
@@ -345,6 +372,11 @@ Five named mix states govern the full session lifecycle.
 
 ### 5.1 Transition Design Principles
 
+> **Status: Implemented** — bar-boundary commits, the two-bar window,
+> crossfade-only transitions, the boss-arrival cut-in and 16th-tick stinger
+> quantisation ship in the state machine and stinger scheduler; see
+> [Music system contract and traceability](./dev/music-system.md).
+
 The guiding principle for all AI Hell music transitions is **perceptual
 invisibility**. A player who is not listening for musical changes should never
 perceive a transition as mechanical.
@@ -370,6 +402,11 @@ perceive a transition as mechanical.
 
 ### 5.2 Transition Matrix
 
+> **Status: Implemented** — every matrix row ships as a validated transition
+> (`src/audio/music/transitionMatrix.ts` and `musicStateMachine.ts`,
+> including the 4-bar ENGAGED hold and the rejection of undocumented
+> requests); see [Music system contract and traceability](./dev/music-system.md).
+
 | From | To | Trigger | Method | Duration |
 |------|----|---------|--------|----------|
 | AMBIENT | ENGAGED | Wave 1 spawns; player gains control of the ship | Crossfade: bass moves C → E, arp and noise percussion fade in, pad fades out, shimmer arpeggio fades out over two bars | 2 bars |
@@ -385,6 +422,11 @@ perceive a transition as mechanical.
 | ANY | (ducked) | Pause, blur or loss of focus | Music bus ducks to −12 dB over one bar; state is held | 1 bar |
 
 ### 5.3 Stinger System
+
+> **Status: Implemented** — all six stingers ship as baked one-shots with the
+> 2 s suppression window, the priority order and the advance-cue delay
+> (`src/audio/music/stingers.ts`); see
+> [Music system contract and traceability](./dev/music-system.md).
 
 Stingers are short, one-shot musical events that fire over the adaptive score
 without interrupting it. They are delivered as discrete one-shot assets, mixed
@@ -420,6 +462,11 @@ harmonically compatible with every mix state it can fire in.
 
 ### 6.1 Audio Middleware
 
+> **Status: Implemented** — the primary recommendation shipped: the in-engine
+> Web Audio stem mixer (no new dependency), with stems baked through the
+> deterministic ToneForge pipeline and verified by SHA-256 checksums; see
+> [Music system contract and traceability](./dev/music-system.md).
+
 AI Hell ships to the **web** and to **Windows** (GDD §6.3) on a Phaser/Web
 Audio stack, and the shipped SFX pipeline is a deterministic build-time bake
 (see GDD §7.3). The middleware guidance therefore follows the existing
@@ -443,6 +490,13 @@ pinned toolchain. Music must never be synthesised at runtime as a hidden
 side-effect of gameplay.
 
 ### 6.2 Music Event Architecture
+
+> **Status: Implemented** — the `music/` namespace ships as the baked stem
+> ids (`music/menu/*`, `music/combat/*`, `music/boss/*`,
+> `music/escalation/*`, `music/stingers/*`) driven by the `GameState` markers;
+> the event paths adapt to per-stem manifest entries rather than a single
+> `music/main_adaptive` event — a documented divergence in
+> [Music system contract and traceability](./dev/music-system.md).
 
 All music events live under a `music/` namespace so they can never collide with
 the `sfx/` catalogue of GDD §7.3.
@@ -478,6 +532,11 @@ implementation contract can trace each entry back to §2.2.
 
 ### 6.3 Parameter Mapping Table
 
+> **Status: Implemented** — the parameter table ships as the typed contract
+> parameters (`GameState`, `WaveProgress`, `LivesRemaining`, `EnemyDensity`,
+> `BossPhase`, `BeatPhase`, `MusicDuck`) traced per state in
+> [Music system contract and traceability](./dev/music-system.md).
+
 | Parameter | Range | Driven by | Affects |
 |-----------|-------|-----------|---------|
 | `GameState` | 0 (AMBIENT) → 4 (RESOLVE), integer | The game-state machine, updated on every state change | Primary stem levels on `music/main_adaptive`; tempo zone selection (80 or 160 BPM); which stinger family is legal |
@@ -489,6 +548,11 @@ implementation contract can trace each entry back to §2.2.
 | `MusicDuck` | 0.0 (full level) → 1.0 (ducked), continuous | Choice overlay, pause/blur, death sequence | Music-bus gain offset (0 dB → −12 dB choice/pause, 0 dB → −18 dB death) |
 
 ### 6.4 Technical Specifications
+
+> **Status: Implemented** — the shipped stems are 44.1 kHz mono WAVs with
+> bar-aligned loop seams and the 250 ms stinger silence tail; the measured
+> build figures are in the audit and budget sections of
+> [Music system contract and traceability](./dev/music-system.md).
 
 **Scope note.** These specifications cover **music assets only**. Sound-effect
 specifications — sample rate, peak normalisation, variation counts and cue
@@ -529,6 +593,11 @@ names — remain exactly as documented in GDD §7.3 and
   reinforcement rather than as the carrier.
 
 ### 6.5 Audio Budget Table
+
+> **Status: Implemented** — the budget limits and the shipped-build
+> measurements are encoded as typed data and guarded against this chapter's
+> table (`src/audio/music/budget.ts`); see
+> [Music system contract and traceability](./dev/music-system.md).
 
 | Platform | Max simultaneous voices | Music stems | Ambience layers | Compressed asset budget |
 |----------|-------------------------|-------------|-----------------|-------------------------|
@@ -616,6 +685,11 @@ staging, not new cue creation.
 
 ## 8. Audio Accessibility
 
+> **Status: Implemented** — independent persisted Music/SFX volume + mute,
+> the reduced-range high-shelf toggle, the stinger headroom trim (no sudden
+> level spikes), the visual companions and the no-audio-only-information rule
+> ship; see [Music system contract and traceability](./dev/music-system.md).
+
 The music system must be accessible across hearing abilities, hardware and
 listening environments, and it must not weaken the accessibility guarantees the
 shipped SFX already provide.
@@ -674,6 +748,11 @@ must already be visually legible.
 ---
 
 ## 9. Weapon category SFX registers (shipped SFX)
+
+> **Status: Implemented** — this shipped SFX section is live in
+> `src/utils/weapons.ts` and `src/audio/effects.ts`, guarded by
+> `src/audio/weaponCategoryRegister.test.ts`; the music-side contract is in
+> [Music system contract and traceability](./dev/music-system.md).
 
 The three drawn weapon categories (F5, parent AH-0MXEIDMD40018VSV) each speak
 a distinct **rhythm and SFX register** in the shipped game. The mapping is data
@@ -762,5 +841,6 @@ document structure follows the approved audio-design-chapter template (v1.0,
 16 October 2026). The chapter is design reference: GDD §7.3 remains
 authoritative for the shipped SFX and GDD §8 records music as future scope.
 Implementation is tracked by *Implement the Music System from the Audio Design
-Chapter* (AH-0MVKXT7O70061FXU) and must not start before this chapter has been
-reviewed.
+Chapter* (AH-0MVKXT7O70061FXU) and is documented — contract, delivered-stem
+musical-identity audit and traceability mapping — in
+[Music system contract and traceability](./dev/music-system.md).

@@ -164,6 +164,82 @@ function reverseIntoMineralsScratch(
 }
 
 /**
+ * Cross-tick state for the bounded hazard-kite correction
+ * (AH-0MY8QWVK20045ADQ): the milliseconds of reverse burst left in the
+ * current threat episode, and whether the burst has been spent (the kite then
+ * rests until the threat clears and re-arms it). Kept on the run's
+ * {@link BotBehaviourContext.memory} so a run restart resets it with every
+ * other piece of bot memory.
+ */
+interface KiteBurstScratch {
+  remainingMs: number;
+  spent: boolean;
+}
+
+/** Resolves the kite-burst scratch, creating it on first use. */
+function kiteBurstScratch(
+  view: BotBehaviourContext,
+  key: string,
+): KiteBurstScratch {
+  const scratchKey = `${key}:kiteBurst`;
+  const existing = view.memory.scratch[scratchKey] as
+    | KiteBurstScratch
+    | undefined;
+  if (existing) return existing;
+  const created: KiteBurstScratch = { remainingMs: 0, spent: false };
+  view.memory.scratch[scratchKey] = created;
+  return created;
+}
+
+/**
+ * Whether the bounded hazard-kite correction may request reverse this tick
+ * (AH-0MY8QWVK20045ADQ), updating the episode's burst state.
+ *
+ * `burstMs <= 0` is the compiled factory default: the gate is off and the
+ * hazard half of the kite follows `eligible && threatened` exactly as it did
+ * before the gate existed. With `burstMs > 0` one threatening episode buys at
+ * most `burstMs` of reverse; the budget only runs down while the kite is
+ * actually eligible, and once spent the kite rests until the threat has
+ * cleared for a tick.
+ *
+ * @param view — the behaviour context (its memory holds the burst state).
+ * @param key — the behaviour id namespacing the scratch.
+ * @param burstMs — the configured burst window in milliseconds.
+ * @param dtSeconds — elapsed seconds since the previous decision tick.
+ * @param eligible — whether the kite's non-threat conditions hold this tick.
+ * @param threatened — whether an imminent hazard collision threatens now.
+ */
+function hazardKiteAllowed(
+  view: BotBehaviourContext,
+  key: string,
+  burstMs: number,
+  dtSeconds: number,
+  eligible: boolean,
+  threatened: boolean,
+): boolean {
+  if (!(burstMs > 0)) return eligible && threatened;
+  const state = kiteBurstScratch(view, key);
+  if (!threatened) {
+    // The threat has cleared: the next episode buys a fresh correction.
+    state.remainingMs = burstMs;
+    state.spent = false;
+    return false;
+  }
+  if (!eligible || state.spent) return false;
+  // A fresh episode starts with the whole window available.
+  if (state.remainingMs <= 0) state.remainingMs = burstMs;
+  state.remainingMs = Math.max(
+    0,
+    state.remainingMs - Math.max(0, dtSeconds) * 1000,
+  );
+  if (state.remainingMs <= 0) {
+    state.spent = true;
+    return false;
+  }
+  return true;
+}
+
+/**
  * A unit bearing perpendicular to the ship-to-`threat` line, used to slide the
  * hull off an incoming-fire line (the boss telegraph volley or a harmful pulse
  * front) instead of sitting on it (AH-0MX2HTNV3004IKEV · AC1/AC3).
@@ -866,13 +942,30 @@ function engageBehaviour(
         !hasThreateningShot &&
         !hasImminentHazard &&
         !mustReposition;
-      const kite =
+      // The kite's eligibility apart from the threat itself: the target is
+      // inside the retreat band, the aim axis is held and the retro thruster
+      // is available.
+      const kiteEligible =
         !holdStation &&
         !mustReposition &&
         holdAim &&
         view.world.reverseEnabled &&
-        distance <= t.reverseRetreatRange &&
-        (hasThreateningShot || hasImminentHazard);
+        distance <= t.reverseRetreatRange;
+      // Deliberate kite correction (AH-0MY8QWVK20045ADQ): with
+      // `reverseKiteBurstMs` set, one hazard-driven kite is a bounded reverse
+      // **burst** and then the key rests until the threat clears, so the retro
+      // corrects the encounter instead of sitting on for the whole charge.
+      // `0` (the compiled factory default) keeps the unlimited pre-change
+      // kite bit-for-bit, so every pinned pre-change fixture is unchanged.
+      const hazardKite = hazardKiteAllowed(
+        view,
+        COMPETENT_BEHAVIOUR_IDS.engage,
+        t.reverseKiteBurstMs,
+        view.dt,
+        kiteEligible,
+        hasImminentHazard,
+      );
+      const kite = kiteEligible && (hasThreateningShot || hazardKite);
       // Reverse-into-minerals retreat (AH-0MXLSW8A6009B3KE review): while the
       // bot is firing at the enemy it is engaging (calm, aim held) and a
       // mineral lies in the strip directly behind it, back into the mineral

@@ -197,6 +197,39 @@ describe('shipped Default preset turn-press cadence (AH-0MXLSTZFM0086W20 AC5)', 
   });
 });
 
+describe('shipped Default preset retro release debounce (AH-0MY8QWOC5008EEMH)', () => {
+  it('authors a human release window in the committed Default baseline', () => {
+    const raw = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    const authored = (raw?.values as { human?: Record<string, unknown> })?.human ?? {};
+    // The compiled defaults are 0 (inert); the shipped preset carries the two
+    // human retro limits: the release window that keeps the retro key down
+    // through a brief brake-request dropout, and the re-press gap that keeps a
+    // release from reading as a one-frame blink.
+    expect(authored['reverseReleaseHoldMs']).toBe(250);
+    expect(authored['reverseCooldownMs']).toBe(150);
+    expect(defaultValues().human['reverseReleaseHoldMs']).toBe(250);
+    expect(defaultValues().human['reverseCooldownMs']).toBe(150);
+  });
+});
+
+describe('shipped Default preset hazard kite burst (AH-0MY8QWVK20045ADQ)', () => {
+  it('bounds the hazard-driven kite in the committed Default baseline', () => {
+    const raw = rawConfigs().find(
+      (config) => config.name === DEFAULT_BOT_TUNING_NAME,
+    );
+    const authored =
+      (raw?.values as { competent?: Record<string, unknown> })?.competent ?? {};
+    // The compiled default is 0 (the unlimited pre-change kite, so every
+    // pinned pre-change fixture stays byte-identical); the shipped preset
+    // bounds one hazard-driven kite correction to a deliberate half-second
+    // burst.
+    expect(authored['reverseKiteBurstMs']).toBe(500);
+    expect(defaultValues().competent['reverseKiteBurstMs']).toBe(500);
+  });
+});
+
 describe('store Export surface (AH-0MWW4UK5M009Q36R)', () => {
   /** The exported store state, parsed exactly as the store reads it back. */
   function exportedState() {

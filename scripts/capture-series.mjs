@@ -384,6 +384,21 @@ export function extractActionIntensitySeriesFromRecords(
 }
 
 /**
+ * Reads an epoch-ms input strictly: `null`/`undefined`/blank or non-finite
+ * values are absent (`null`), never coerced to epoch 0. Explicit finite values
+ * (including numeric strings) keep their historic truncation.
+ *
+ * @param {unknown} raw
+ * @returns {number|null}
+ */
+function epochMsOrNull(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string' && raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? Math.trunc(value) : null;
+}
+
+/**
  * Builds the §7.5 video-join anchor object persisted as
  * `<run-id>.capture.json` (AC2).
  *
@@ -400,8 +415,20 @@ export function extractActionIntensitySeriesFromRecords(
  * — the join must then fall back to the documented `--warmup` heuristic and
  * flag the mapping as approximate (§7.5).
  *
+ * A **negative** offset is rejected (throws): it means the telemetry run header
+ * started *after* the capture did, so the buffer belongs to a later run than
+ * the clip recorded (AH-0MY73UAV4005U4BB). Exporting that silently would join
+ * the clip to an unrelated run's series, so no anchor with `offsetMs < 0` can
+ * be built.
+ *
+ * Epoch inputs are read strictly: `null`, `undefined`, blank strings and any
+ * non-finite value (`NaN`, `Infinity`) mean **absent** (AH-0MY7KUFU50063YV2).
+ * Coercing `null` through `Number()` yields `0` — epoch 1970, a real
+ * timestamp — which produced an exact-looking anchor with an enormous positive
+ * `offsetMs` for a run whose header had been evicted from the buffer.
+ *
  * @param {{
- *   captureStarted?: { event: string, atEpochMs: number } | null,
+ *   captureStarted?: { event: string, atEpochMs: number | null } | null,
  *   runStartedAtEpochMs?: number | null,
  * }} [anchor]
  * @returns {{
@@ -414,17 +441,21 @@ export function extractActionIntensitySeriesFromRecords(
  * }}
  */
 export function buildCaptureJoinAnchor(anchor = {}) {
-  const rawCapture = anchor.captureStarted?.atEpochMs;
-  const captureStartedAtEpochMs =
-    Number.isFinite(Number(rawCapture)) ? Math.trunc(Number(rawCapture)) : null;
-  const rawRunStart = anchor.runStartedAtEpochMs;
-  const runStartedAtEpochMs =
-    Number.isFinite(Number(rawRunStart)) ? Math.trunc(Number(rawRunStart)) : null;
+  const captureStartedAtEpochMs = epochMsOrNull(anchor.captureStarted?.atEpochMs);
+  const runStartedAtEpochMs = epochMsOrNull(anchor.runStartedAtEpochMs);
 
   const offsetMs =
     captureStartedAtEpochMs !== null && runStartedAtEpochMs !== null
       ? captureStartedAtEpochMs - runStartedAtEpochMs
       : null;
+
+  if (offsetMs !== null && offsetMs < 0) {
+    throw new Error(
+      `capture join anchor rejected: the telemetry run is a later run than the ` +
+        `capture (runStartedAtEpochMs=${runStartedAtEpochMs} is ` +
+        `${Math.abs(offsetMs)}ms after captureStartedAtEpochMs=${captureStartedAtEpochMs})`,
+    );
+  }
 
   return {
     schemaVersion: ACTION_INTENSITY_SERIES_SCHEMA_VERSION,

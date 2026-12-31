@@ -48,6 +48,8 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import { MAX_EQUIPMENT_SLOTS, POWER_UP_SLOT_CAP } from './core/constants';
+
 const DOC_PATH = path.resolve(
   process.cwd(),
   'docs/OUTER_LOOP_CANDIDATES.md',
@@ -1000,5 +1002,56 @@ describe('The derived hangar weapon roster is documented, not a fixed count (AH-
     const text = fs.readFileSync(EVALUATION_PATH, 'utf8');
     expect(text).not.toMatch(/A grant the catalogue does not itemise/i);
     expect(text).toMatch(/derives one weapon entry per/i);
+  });
+});
+
+// ── Shipped hull upgrade-bay axis (parent AH-0MWEUSVJ1007EXJY) ──────
+//
+// The upgrade-bay reward axis is shipped: a hull may author
+// `HullRunStats.upgradeBays` and the pure `hangarEquipmentCap` rule clamps the
+// run equipment cap between the base 6 (`POWER_UP_SLOT_CAP`) and the
+// `MAX_EQUIPMENT_SLOTS` ceiling. The docs must name the shipped semantics
+// instead of a post-MVP aspiration, and the numbers they quote must match
+// `src/core/constants.ts`.
+describe('the shipped hull upgrade-bay axis is documented (AH-0MY7ZDITB000YYH7)', () => {
+  const gddSpec = gddRingSpec();
+  const candidateD = candidateDBody();
+
+  it('GDD §8.2 names the shipped bay semantics', () => {
+    expect(gddSpec).toMatch(/upgrade[- ]bays?/i);
+    // The authored catalogue field.
+    expect(gddSpec).toContain('HullRunStats.upgradeBays');
+    // The resolved total travels as deployment launch data.
+    expect(gddSpec).toContain('equipmentCap');
+    expect(gddSpec).toMatch(/launch data/i);
+    // The pre-shipped out-of-scope note is gone.
+    expect(gddSpec).not.toMatch(/upgrade bays remain out of scope/i);
+  });
+
+  it('quotes the base and ceiling by value, consistent with src/core/constants.ts', () => {
+    expect(gddSpec).toMatch(new RegExp(`base\\s+\\*\\*${POWER_UP_SLOT_CAP}\\*\\*`));
+    expect(gddSpec).toMatch(
+      new RegExp(`ceiling\\s+(?:of\\s+)?\\*\\*${MAX_EQUIPMENT_SLOTS}\\*\\*`),
+    );
+  });
+
+  it('Candidate D records the bay reward axis as shipped, not a post-MVP backlog item', () => {
+    expect(candidateD).toMatch(/upgrade[- ]bays?[\s\S]{0,120}?shipped/i);
+    // The shipped grant-only bay hull is named.
+    expect(candidateD).toContain('hull-5');
+    expect(candidateD).toMatch(/Fitters Hull/);
+    expect(candidateD).toMatch(/grant-only/i);
+    // The special-missions offer wiring stays a follow-on under the epic.
+    expect(candidateD).toContain('AH-0MVWZYIWX0008C55');
+    // The numbers quoted match the shipped constants by value.
+    expect(candidateD).toMatch(
+      new RegExp(`base\\s+${POWER_UP_SLOT_CAP}\\s+\\(\`POWER_UP_SLOT_CAP\`\\)`),
+    );
+    expect(candidateD).toMatch(
+      new RegExp(`the\\s+${MAX_EQUIPMENT_SLOTS}\\s+\\(\`MAX_EQUIPMENT_SLOTS\`\\)`),
+    );
+    // The old out-of-scope backlog phrasing is gone.
+    expect(candidateD).not.toMatch(/upgrade[- ]bay rewards remain out of scope/i);
+    expect(candidateD).not.toMatch(/extra upgrade bays/i);
   });
 });

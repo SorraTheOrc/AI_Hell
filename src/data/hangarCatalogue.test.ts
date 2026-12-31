@@ -107,6 +107,9 @@ const SCRAP_HULL_ID = 'hull-1';
 /** The shipped purchasable hull the budget and price are measured against. */
 const BULWARK_HULL_ID = 'hull-2';
 
+/** The grant-only upgrade-bay hull under test (AH-0MY7ZCJ2Z003F8WT). */
+const BAY_HULL_ID = 'hull-5';
+
 /** A catalogue entry that must be a hull (fails loudly if the data drifts). */
 function hullById(id: string): HullDefinition {
   const entry = findHangarEntry(id, HANGAR_CATALOGUE);
@@ -334,6 +337,100 @@ describe('hangar catalogue — the ring-1 grant-only reward hull', () => {
     const hangar = { ...createDefaultPayload(7).hangar };
     const granted = withGrantedEntry(hangar, grant!);
     expect(granted.unlockedHulls).toContain(RING_ONE_SPECIAL_HULL_ID);
+    // Idempotent, exactly as every other catalogue grant.
+    expect(withGrantedEntry(granted, grant!).unlockedHulls).toEqual(
+      granted.unlockedHulls,
+    );
+    // The caller's hangar is never mutated.
+    expect(hangar.unlockedHulls).toEqual([STARTER_HULL_ID]);
+  });
+});
+
+/**
+ * The upgrade-bay reward hull (parent AH-0MWEUSVJ1007EXJY, slice
+ * AH-0MY7ZCJ2Z003F8WT).
+ *
+ * The bay hull is a **different** reward, not another life: it authors
+ * `runStats.upgradeBays`, the one authored field that raises the run's
+ * equipment cap above the shared `POWER_UP_SLOT_CAP` base. Everything else it
+ * carries stays at the starter baseline, so the bay is the entire reward and
+ * the choice reads differently from the extra-life hulls above.
+ *
+ * It is **grant-only** exactly like `hull-4`: a catalogue entry so the grant
+ * resolves, with no reachable purchase path.
+ */
+describe('hangar catalogue — the grant-only upgrade-bay hull (AH-0MY7ZCJ2Z003F8WT)', () => {
+  it('itemises hull-5 as a named hull with a displayable description', () => {
+    const hull = hullById(BAY_HULL_ID);
+
+    expect(hull.id).toBe(BAY_HULL_ID);
+    expect(hull.kind).toBe('hull');
+    expect(hull.starter).toBe(false);
+    expect(hull.name.trim().length).toBeGreaterThan(0);
+    expect(hull.description.trim().length).toBeGreaterThan(20);
+  });
+
+  it('authors one upgrade bay and no extra hit points', () => {
+    const bay = hullById(BAY_HULL_ID);
+    const scrap = hullById(SCRAP_HULL_ID);
+    const bulwark = hullById(BULWARK_HULL_ID);
+
+    // The authored reward: one bay, i.e. one slot above the base cap.
+    expect(bay.runStats.upgradeBays).toBe(1);
+
+    // The bay is the whole reward — lives stay at the starter baseline and the
+    // hull never out-armours the Bulwark, so it cannot read as an extra-life
+    // hull that also happens to carry slots.
+    expect(bay.runStats.startingLives).toBe(scrap.runStats.startingLives);
+    expect(bay.baseDefence).toBeLessThanOrEqual(bulwark.baseDefence);
+  });
+
+  it('is grant-only: no purchase path and never a bot purchase candidate', () => {
+    const hull = hullById(BAY_HULL_ID);
+
+    expect(isPurchasableEntry(hull)).toBe(false);
+    expect(hull.minRing).toBe(GRANT_ONLY_MIN_RING);
+
+    const rich = {
+      ...createDefaultPayload(7).hangar,
+      bankedMinerals: 1_000_000,
+      bankedCores: 100_000,
+    };
+    for (const ringIndex of [1, 2]) {
+      const check = canBuy(rich, hull, { ringIndex });
+      expect(check.ok, `hull-5 buyable at ring ${ringIndex}`).toBe(false);
+      expect(check.reason).toBe('gated');
+    }
+
+    // A zero-priced grant-only entry is never the attract bot's purchase.
+    expect(isBotPurchaseCandidate(hull)).toBe(false);
+  });
+
+  it('leaves every other hull without an authored bay count', () => {
+    const hulls = HANGAR_CATALOGUE.filter((entry) => entry.kind === 'hull');
+    expect(hulls.length).toBeGreaterThan(1);
+
+    for (const hull of hulls) {
+      if (hull.id === BAY_HULL_ID) continue;
+      // Absent = zero bays, so those hulls resolve to the base cap.
+      expect(hull.runStats.upgradeBays, hull.id).toBeUndefined();
+    }
+  });
+
+  it('is granted through resolveHexGrant into the unlocked hulls', () => {
+    const grant = resolveHexGrant(BAY_HULL_ID);
+
+    expect(grant).not.toBeNull();
+    expect(grant).toMatchObject({
+      grantId: BAY_HULL_ID,
+      entryId: BAY_HULL_ID,
+      kind: 'hull',
+      weaponId: null,
+    });
+
+    const hangar = { ...createDefaultPayload(7).hangar };
+    const granted = withGrantedEntry(hangar, grant!);
+    expect(granted.unlockedHulls).toContain(BAY_HULL_ID);
     // Idempotent, exactly as every other catalogue grant.
     expect(withGrantedEntry(granted, grant!).unlockedHulls).toEqual(
       granted.unlockedHulls,

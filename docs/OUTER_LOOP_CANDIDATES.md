@@ -810,6 +810,15 @@ shipping order this document recommends (B's shape first):
   is pure arithmetic over stored ids — no new persisted field and no seeded
   draw. Specification: GDD §8.2; gym parity: `GymHexWar` via
   `setDeploymentWon` (`docs/GYM_PARITY.md`).
+- **The hull upgrade-bay reward axis, shipped (parent AH-0MWEUSVJ1007EXJY):**
+  a hull may author upgrade bays (`HullRunStats.upgradeBays`); the pure
+  `hangarEquipmentCap` rule raises the run equipment cap above the base 6
+  (`POWER_UP_SLOT_CAP`) to a clamped total at the 8 (`MAX_EQUIPMENT_SLOTS`)
+  ceiling, and the resolved total travels with the deployment as launch data
+  (`equipmentCap`). The shipped bay hull is the grant-only `hull-5` **Fitters
+  Hull** (one bay, no extra hit points); the special-missions offer wiring
+  that rotates the bay hull into the reward pool remains a follow-on under
+  **AH-0MVWZYIWX0008C55**. Specification: GDD §8.2.
 - **Gym coverage:** `GymHangar` and `GymHexWar` render the same model/renderer
   pairs the game does, with current rows in
   [`docs/GYM_PARITY.md`](./GYM_PARITY.md).
@@ -826,7 +835,9 @@ of these adds a choice rather than a chore, and each is out of scope for the
 shipped build:
 
 - **Special missions** with special rewards — e.g. a new hull type with extra
-  hit points or extra upgrade bays: **AH-0MVWZYIWX0008C55**.
+  hit points: **AH-0MVWZYIWX0008C55** (shipped; see *Known-ahead intel and
+  anti-checklist mitigations*). The hull upgrade bays reward axis is shipped
+  too — no longer a post-MVP backlog item (see *Build status*).
 - **Upgraded defending bots** with special skills that are more effective
   against certain enemy or boss types: **AH-0MVWZYJ740037EZ1** — **implemented**
   as flat defence skills keyed by the attacker's generated boss identity (see
@@ -1369,9 +1380,15 @@ a post-MVP addition, the rest remain **design only**:
   payload seed) over the **current ring's** uncaptured specials, and is **known
   ahead**: the map's detail panel publishes the reward — hull, description,
   extra lives — before the player commits a life, with a short `★ SPECIAL` tag
-  on the tile. Upgrade-bay rewards remain out of scope (AH-0MWEUSVJ1007EXJY).
-  Gym coverage: `GymHexWar` + `GymHangar` (`docs/GYM_PARITY.md`), specification
-  in GDD §8.2 § *Special missions*.
+  on the tile. The **hull upgrade bays** reward axis is **shipped** (parent
+  AH-0MWEUSVJ1007EXJY): the grant-only `hull-5` **Fitters Hull** authors one
+  `upgradeBays` slot above the base 6 (`POWER_UP_SLOT_CAP`), clamped to the 8
+  (`MAX_EQUIPMENT_SLOTS`) ceiling by the pure `hangarEquipmentCap` rule and
+  carried as the deployment's `equipmentCap` launch data; the special-missions
+  offer wiring that rotates the bay hull into the reward pool remains a
+  follow-on under AH-0MVWZYIWX0008C55. Gym coverage: `GymHexWar` +
+  `GymHangar` (`docs/GYM_PARITY.md`), specification in GDD §8.2 § *Special
+  missions*.
 - **Upgraded bots with special skills.** Defending bots that are **more effective
   against certain enemy or boss types** — an anti-swarm bot, an anti-armour bot,
   a bot that repairs a neighbour's defence rating — so what the player leaves

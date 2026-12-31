@@ -116,6 +116,24 @@ export interface GoalCandidate {
    */
   readonly isBossBreakOff?: boolean;
   /**
+   * Whether this hard primary permits a collection break-off under the
+   * thin-screen collection licence (AH-0MY6201HX008YXIR). Only
+   * `engage-enemy` sets it, and only while the licence holds.
+   */
+  readonly permitsCollectionBreakOff?: boolean;
+  /**
+   * Whether this secondary is a `collect-mineral` / `collect-powerup`
+   * diversion eligible for the collection break-off (AH-0MY6201HX008YXIR).
+   */
+  readonly isCollectionBreakOff?: boolean;
+  /**
+   * Whether this hard primary is the `engage-enemy` fight the collection
+   * licence softens, so a running collection diversion may finish while the
+   * licence lapses (AH-0MY6201HX008YXIR). Boss/survival/secure-life primaries
+   * do not set it.
+   */
+  readonly isCollectionLicencePrimary?: boolean;
+  /**
    * Whether this primary is the **idle** fallback (reposition) — i.e. there is
    * no real objective. When the primary is idle, any available secondary is
    * worth collecting, so the payoff threshold does not gate the diversion.
@@ -144,6 +162,14 @@ export interface CommitmentState {
    * (AH-0MWJ1680Z001QYV2 · AC2). `null` when no secondary is running.
    */
   readonly suspendedPrimaryId?: string | null;
+  /**
+   * Whether the running secondary diversion was entered through the
+   * thin-screen collection licence break-off (AH-0MY6201HX008YXIR), so it may
+   * finish its sweep if the licence lapses. Absent/`false` for any other
+   * diversion (e.g. an idle-posture collection), which never continues past
+   * the hard primary.
+   */
+  readonly collectionLicenceDiversion?: boolean;
 }
 
 /** The next commitment state plus whether the committed goal changed. */
@@ -307,6 +333,31 @@ function bestBreakOffSecondary(
 }
 
 /**
+ * The highest-utility collection secondary (`collect-mineral` /
+ * `collect-powerup`) whose diversion payoff clears the threshold: the only
+ * secondaries the thin-screen collection licence lets through the
+ * `engage-enemy` hard primary (AH-0MY6201HX008YXIR · AC2).
+ */
+function bestCollectionBreakOffSecondary(
+  secondaries: readonly GoalCandidate[],
+  tunables: TwoLayerTunables,
+  requirePayoff = true,
+): GoalCandidate | null {
+  let best: GoalCandidate | null = null;
+  for (const candidate of secondaries) {
+    if (candidate.isCollectionBreakOff !== true) continue;
+    if (
+      requirePayoff &&
+      (candidate.diversionPayoff ?? 0) < tunables.diversionThreshold
+    ) {
+      continue;
+    }
+    if (best === null || candidate.utility > best.utility) best = candidate;
+  }
+  return best;
+}
+
+/**
  * Extra tunables for the two-layer primary/secondary objective model
  * (AH-0MWJ1680Z001QYV2 · AC1–AC3).
  */
@@ -333,6 +384,12 @@ export interface TwoLayerTunables extends CommitmentTunables {
    * course and finishes the wave (AC2/AC3 wave-pressure focus).
    */
   secondaryUrgencyCap: number;
+  /**
+   * Minimum soak (seconds) the engage-enemy primary must have been held before
+   * a thin-screen collection break-off, on top of `primaryMinHoldSeconds`
+   * (AH-0MY6201HX008YXIR churn guard). `0` adds no extra requirement.
+   */
+  collectionLicenceMinHoldSeconds?: number;
 }
 
 /** Default two-layer tunables. */
@@ -344,6 +401,7 @@ export const BOT_TWO_LAYER_TUNABLES: TwoLayerTunables = {
   secondaryMinHoldSeconds: 0.35,
   diversionThreshold: 0.5,
   secondaryUrgencyCap: 0.75,
+  collectionLicenceMinHoldSeconds: 0,
 };
 
 /** The next two-layer commitment state plus whether the goal changed. */
@@ -430,6 +488,11 @@ export function selectTwoLayerGoal(
   // ── Resolve the target goal and its layer ────────────────────────
   let target: GoalCandidate | null;
   let targetLayer: GoalLayer;
+  // A hard primary's explicit break-off whitelist (boss-strong weapon or the
+  // thin-screen collection licence) pre-empts the standing primary directly:
+  // cross-layer utilities are not comparable (the bands order within a layer),
+  // so the ordinary `outranks` margin must not veto a permitted break-off.
+  let hardPrimaryBreakOff = false;
 
   if (bestPrimary !== null && bestPrimary.hardPrimary === true) {
     // A hard primary blocks every diversion — except the narrow boss break-off
@@ -439,15 +502,52 @@ export function selectTwoLayerGoal(
     // it outranks the boss on its own `secure-life` hard-primary band, so the
     // full whitelist is {Extra Life, boss-strong weapon} and nothing else can
     // divert the bot from the boss.
-    const breakOffSecondary = bestPrimary.permitsBossBreakOff === true
-      ? bestBreakOffSecondary(secondaries, tunables)
-      : null;
-    const breakOffAllowed =
-      breakOffSecondary !== null &&
-      (bestPrimary.urgency ?? 0) <= tunables.secondaryUrgencyCap;
-    if (breakOffAllowed) {
+    const bossBreakOff =
+      bestPrimary.permitsBossBreakOff === true &&
+      (bestPrimary.urgency ?? 0) <= tunables.secondaryUrgencyCap
+        ? bestBreakOffSecondary(secondaries, tunables)
+        : null;
+    // The thin-screen collection licence softens the `engage-enemy` hard
+    // primary for `collect-mineral` / `collect-powerup` only
+    // (AH-0MY6201HX008YXIR · AC2). The licence itself already gates the wave
+    // time, so the break-off carries no urgency cap of its own.
+    // A running collection diversion keeps control until it is achieved,
+    // invalidated, or its payoff drops below the threshold: picking the best
+    // secondary afresh every tick would churn `collect-mineral` ↔
+    // `collect-powerup` while the licence holds.
+    const incumbentCollection =
+      incumbent !== null &&
+      incumbent.layer === 'secondary' &&
+      incumbent.isCollectionBreakOff === true &&
+      current.collectionLicenceDiversion === true;
+    // The licence permits *new* collection diversions only while it holds
+    // (the payoff must clear the threshold); a running collection sweep is
+    // allowed to finish (until its target set is exhausted or a true hard
+    // primary pre-empts) even if a wave respawn pushes the body count up, so
+    // the engage-enemy primary does not thrash on every wave boundary.
+    // Survival, secure-life and the boss never set
+    // `isCollectionLicencePrimary`, so they still pre-empt immediately.
+    const continueIncumbentCollection =
+      incumbentCollection &&
+      bestPrimary.isCollectionLicencePrimary === true;
+    const collectionBreakOff =
+      continueIncumbentCollection
+        ? bestCollectionBreakOffSecondary(secondaries, tunables, false)
+        : bestPrimary.permitsCollectionBreakOff === true
+          ? bestCollectionBreakOffSecondary(secondaries, tunables)
+          : null;
+    const breakOffSecondary =
+      bossBreakOff === null
+        ? collectionBreakOff
+        : collectionBreakOff === null
+          ? bossBreakOff
+          : collectionBreakOff.utility > bossBreakOff.utility
+            ? collectionBreakOff
+            : bossBreakOff;
+    if (breakOffSecondary !== null) {
       target = breakOffSecondary;
       targetLayer = 'secondary';
+      hardPrimaryBreakOff = true;
     } else {
       target = bestPrimary;
       targetLayer = 'primary';
@@ -488,6 +588,7 @@ export function selectTwoLayerGoal(
       target,
       targetLayer,
       targetLayer === 'secondary' ? bestPrimary?.goalId ?? null : null,
+      hardPrimaryBreakOff && targetLayer === 'secondary',
     );
   }
 
@@ -501,6 +602,9 @@ export function selectTwoLayerGoal(
       layer: current.layer ?? 'primary',
       suspendedPrimaryId: current.suspendedPrimaryId ?? null,
       switched: false,
+      ...(current.collectionLicenceDiversion === true
+        ? { collectionLicenceDiversion: true }
+        : {}),
     };
   }
 
@@ -521,14 +625,24 @@ export function selectTwoLayerGoal(
       targetLayer === 'secondary' && bestPrimary !== null && bestPrimary.idle !== true
         ? bestPrimary.goalId
         : null,
+      hardPrimaryBreakOff && targetLayer === 'secondary',
     );
   }
 
+  const primaryHoldSeconds =
+    hardPrimaryBreakOff &&
+    bestPrimary !== null &&
+    bestPrimary.isCollectionLicencePrimary === true
+      ? Math.max(
+          tunables.primaryMinHoldSeconds,
+          Math.max(0, tunables.collectionLicenceMinHoldSeconds ?? 0),
+        )
+      : tunables.primaryMinHoldSeconds;
   const heldLongEnough =
     current.heldSeconds >=
     (incumbentLayer === 'secondary'
       ? tunables.secondaryMinHoldSeconds
-      : tunables.primaryMinHoldSeconds);
+      : primaryHoldSeconds);
 
   // Returning from a secondary to a primary (payoff dropped) is prompt once
   // the secondary has had its minimum soak.
@@ -541,7 +655,13 @@ export function selectTwoLayerGoal(
     current.challengerId === target.goalId
       ? current.challengerSeconds + step
       : 0;
-  const outranks = target.utility >= incumbent.utility + tunables.switchMargin;
+  // A permitted hard-primary break-off bypasses only the cross-layer utility
+  // comparison (the bands order within a layer, not across); the primary's
+  // minimum hold and the challenger persistence still rate-limit switching so
+  // the collection licence cannot thrash (AH-0MY6201HX008YXIR).
+  const outranks = hardPrimaryBreakOff
+    ? true
+    : target.utility >= incumbent.utility + tunables.switchMargin;
   const persistedLongEnough =
     persisted >= tunables.challengerPersistenceSeconds;
 
@@ -553,7 +673,12 @@ export function selectTwoLayerGoal(
           ? current.suspendedPrimaryId ?? bestPrimary?.goalId ?? null
           : incumbent.goalId
         : null;
-    return commitTwoLayer(target, targetLayer, suspendedPrimaryId);
+    return commitTwoLayer(
+      target,
+      targetLayer,
+      suspendedPrimaryId,
+      hardPrimaryBreakOff && targetLayer === 'secondary',
+    );
   }
 
   return holdIncumbent(current, target.goalId, step, persisted);
@@ -564,6 +689,7 @@ function commitTwoLayer(
   target: GoalCandidate,
   layer: GoalLayer,
   suspendedPrimaryId: string | null,
+  collectionLicenceDiversion = false,
 ): TwoLayerDecision {
   return {
     goalId: target.goalId,
@@ -573,6 +699,7 @@ function commitTwoLayer(
     layer,
     suspendedPrimaryId,
     switched: true,
+    ...(collectionLicenceDiversion ? { collectionLicenceDiversion: true } : {}),
   };
 }
 
@@ -591,6 +718,9 @@ function holdIncumbent(
     layer: current.layer ?? 'primary',
     suspendedPrimaryId: current.suspendedPrimaryId ?? null,
     switched: false,
+    ...(current.collectionLicenceDiversion === true
+      ? { collectionLicenceDiversion: true }
+      : {}),
   };
 }
 

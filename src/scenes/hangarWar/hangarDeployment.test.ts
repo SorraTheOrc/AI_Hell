@@ -11,7 +11,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { MAX_LIVES, MAX_LEVEL } from '../../core/GameState';
-import { POWER_UP_SLOT_CAP } from '../../core/constants';
+import { MAX_EQUIPMENT_SLOTS, POWER_UP_SLOT_CAP } from '../../core/constants';
 import { VALID_HANGAR_WAR_PAYLOAD } from '../../core/hangarWar/fixtures';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 import { createInMemoryHangarWarStorage } from '../../core/hangarWar/storage';
@@ -340,6 +340,79 @@ describe('readHangarWarDeployment (AH-0MVUXC2DD003HN0I)', () => {
     expect(read!.speedMultiplier).toBe(1);
     expect(read!.startingWeapons).toEqual(['spread']);
     expect(read!.modifiers).toEqual(['hardened_plating']);
+  });
+});
+
+/**
+ * The deployment's resolved equipment cap (parent AH-0MWEUSVJ1007EXJY, slice
+ * AH-0MY7ZCJ2Z003F8WT).
+ *
+ * The cap is **launch data**: the pure economy resolver publishes one number on
+ * the deployment, so the run slice consumes it without re-deriving it. There is
+ * no second stored bay field and no new storage key — the active hull id stays
+ * the single source of truth (producer answer Q3 = a).
+ */
+describe('the deployment carries the resolved equipment cap (AH-0MY7ZCJ2Z003F8WT)', () => {
+  /** A war flying the grant-only upgrade-bay hull. */
+  function bayPayload(): HangarWarPayload {
+    const payload = fieldedPayload();
+    payload.hangar.unlockedHulls = ['hull-1', 'hull-5'];
+    payload.hangar.activeHull = 'hull-5';
+    return payload;
+  }
+
+  it('publishes the base cap for a hull with no authored bays', () => {
+    const deployment = buildHangarDeployment(fieldedPayload());
+    expect(deployment.hullId).toBe('hull-2');
+    expect(deployment.equipmentCap).toBe(POWER_UP_SLOT_CAP);
+  });
+
+  it('publishes the base cap plus the authored bays for the bay hull', () => {
+    const deployment = buildHangarDeployment(bayPayload());
+    expect(deployment.hullId).toBe('hull-5');
+    expect(deployment.equipmentCap).toBe(POWER_UP_SLOT_CAP + 1);
+  });
+
+  it('round-trips the cap through the launch-data guard', () => {
+    const deployment = buildHangarDeployment(bayPayload());
+    expect(readHangarWarDeployment(deployment)!.equipmentCap).toBe(
+      POWER_UP_SLOT_CAP + 1,
+    );
+  });
+
+  it('reads a legacy deployment record with no cap field as the base cap', () => {
+    const read = readHangarWarDeployment({
+      kind: HANGAR_WAR_DEPLOYMENT_KIND,
+      startLevel: 1,
+    });
+    expect(read).not.toBeNull();
+    // Presence-based parsing: an absent field is the base, never NaN or 0.
+    expect(read!.equipmentCap).toBe(POWER_UP_SLOT_CAP);
+  });
+
+  it('clamps an out-of-range cap into [base, ceiling]', () => {
+    const read = (equipmentCap: unknown): number =>
+      readHangarWarDeployment({
+        kind: HANGAR_WAR_DEPLOYMENT_KIND,
+        startLevel: 1,
+        equipmentCap,
+      })!.equipmentCap;
+
+    expect(read(MAX_EQUIPMENT_SLOTS + 1)).toBe(MAX_EQUIPMENT_SLOTS);
+    expect(read(POWER_UP_SLOT_CAP - 1)).toBe(POWER_UP_SLOT_CAP);
+    // The same defensive posture as the other launch stats: a wrong-typed or
+    // non-finite field reads as the base rather than poisoning the run.
+    expect(read('seven')).toBe(POWER_UP_SLOT_CAP);
+    expect(read(Number.NaN)).toBe(POWER_UP_SLOT_CAP);
+  });
+
+  it('writes no bay field to the persisted war payload (Q3 = a)', () => {
+    const deployment = buildHangarDeployment(bayPayload());
+    const serialised = JSON.stringify(deployment.payload);
+    // The cap is resolved launch data only: the stored war keeps the active
+    // hull id as the single source of truth, so no bay/cap key is ever written.
+    expect(serialised).not.toContain('upgradeBays');
+    expect(serialised).not.toContain('equipmentCap');
   });
 });
 

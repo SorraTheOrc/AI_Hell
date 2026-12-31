@@ -28,6 +28,7 @@ import {
   resolvePlayerSlotState,
   type SlotPlayerView,
 } from '../../powerups/slots';
+import { POWER_UP_SLOT_CAP } from '../../core/constants';
 import type { WeaponId } from '../../utils/weapons';
 
 /**
@@ -46,17 +47,24 @@ export interface HudPlayerView extends SlotPlayerView {
  *   ship spawns; the HUD then renders no budget rather than a false one).
  * @param extra — Scene-specific options (`showLives`, …) merged last, so a
  *   scene can never accidentally replace the shared providers with a copy.
+ * @param getCap — The run's resolved equipment cap provider
+ *   (AH-0MY7ZD3S5007H4HE): a bay hull's deployment raises the cap above the
+ *   documented base. Omitted ⇒ the base {@link POWER_UP_SLOT_CAP}, so every
+ *   gym and the arcade run keep today's behaviour unchanged.
  */
 export function combatHudOptions(
   player: () => HudPlayerView | null | undefined,
   extra: HUDOptions = {},
+  getCap?: () => number,
 ): HUDOptions {
   return {
     ...extra,
     getWeaponLevel: (id) => player()?.getWeaponLevel(id as WeaponId) ?? 0,
     getSlotState: () => {
       const view = player();
-      return view ? resolvePlayerSlotState(view) : null;
+      return view
+        ? resolvePlayerSlotState(view, getCap?.() ?? POWER_UP_SLOT_CAP)
+        : null;
     },
   };
 }
