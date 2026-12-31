@@ -17,9 +17,11 @@ import { boss, bullet, drop, enemy, makeSnapshot, mineral } from '../testFixture
 import {
   COMPETENT_GOAL_IDS,
   bestWeightedTarget,
+  collectionLicenceActive,
   createCompetentGoals,
   engagedEnemyTarget,
   hasActionableTarget,
+  diversionOpportunity,
   isOvershot,
   mineralDiversionPayoff,
   nearestTarget,
@@ -1529,5 +1531,286 @@ describe('reverse-into-minerals target (AH-0MXLSW8A6009B3KE review)', () => {
       WRAP,
     );
     expect(plain).toEqual({ x: 370, y: 100 });
+  });
+});
+
+
+/**
+ * Thin-screen collection licence (AH-0MY6201HX008YXIR · AC1–AC3).
+ *
+ * The licence counts live non-boss enemies plus live asteroids together and
+ * only grants collection willingness below the tunable threshold **and** while
+ * a timed wave still has plenty of time left. Under it the `engage-enemy` hard
+ * primary lets `collect-mineral` / `collect-powerup` divert; outside it the
+ * pre-change refusal is retained. The compiled default threshold of 0 is the
+ * kill switch that reproduces the pre-change behaviour exactly.
+ */
+describe('thin-screen collection licence (AH-0MY6201HX008YXIR)', () => {
+  const FRESH_WAVE = { active: true, timeRemaining: 25, timeLimit: 30 } as const;
+  const EXPIRED_WAVE = { active: true, timeRemaining: 1, timeLimit: 30 } as const;
+  const SHIP = { x: 480, y: 270, vx: 0, vy: 0 };
+
+  const licenceTunables = (overrides: Partial<CompetentBotTunables> = {}) =>
+    resolveCompetentTunables({
+      collectionLicenceBodyThreshold: 8,
+      collectionLicenceMinPlentyTime: 0.5,
+      collectionLicenceRelaxation: 0.4,
+      engagementPriorityEnabled: true,
+      ...overrides,
+    });
+
+  const scouts = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      enemy(300 + index * 20, 120, 'scout'),
+    );
+  const asteroids = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      enemy(100 + index * 30, 460, 'asteroid'),
+    );
+
+  it('counts live non-boss enemies and live asteroids together against the threshold', () => {
+    const t = licenceTunables();
+    const view = (enemies: ReturnType<typeof enemy>[]) =>
+      viewOf(makeSnapshot({ player: SHIP, wave: FRESH_WAVE, enemies }));
+    expect(collectionLicenceActive(view([...scouts(1), ...asteroids(6)]), t)).toBe(true);
+    expect(collectionLicenceActive(view([...scouts(1), ...asteroids(7)]), t)).toBe(false);
+    expect(collectionLicenceActive(view([...scouts(4), ...asteroids(3)]), t)).toBe(true);
+    expect(collectionLicenceActive(view([...scouts(4), ...asteroids(4)]), t)).toBe(false);
+    // The boss is excluded from the tally (it keeps its own hard primary).
+    const withBoss = viewOf(
+      makeSnapshot({
+        player: SHIP,
+        wave: FRESH_WAVE,
+        enemies: scouts(7),
+        boss: boss(30, 30),
+      }),
+    );
+    expect(collectionLicenceActive(withBoss, t)).toBe(true);
+  });
+
+  it('requires a timed wave with plenty of time left (and refuses a continuous horde)', () => {
+    const t = licenceTunables();
+    const enemies = scouts(1);
+    expect(
+      collectionLicenceActive(viewOf(makeSnapshot({ player: SHIP, wave: FRESH_WAVE, enemies })), t),
+    ).toBe(true);
+    expect(
+      collectionLicenceActive(viewOf(makeSnapshot({ player: SHIP, wave: EXPIRED_WAVE, enemies })), t),
+    ).toBe(false);
+    expect(
+      collectionLicenceActive(viewOf(makeSnapshot({ player: SHIP, wave: null, enemies })), t),
+    ).toBe(false);
+    expect(
+      collectionLicenceActive(
+        viewOf(makeSnapshot({ player: SHIP, wave: { active: false, timeRemaining: 25, timeLimit: 30 }, enemies })),
+        t,
+      ),
+    ).toBe(false);
+  });
+
+  it('is factory-off in the compiled defaults and off with the threshold kill switch', () => {
+    expect(COMPETENT_BOT_TUNABLES.collectionLicenceBodyThreshold).toBe(0);
+    const fresh = viewOf(
+      makeSnapshot({ player: SHIP, wave: FRESH_WAVE, enemies: scouts(1) }),
+    );
+    expect(collectionLicenceActive(fresh, COMPETENT_BOT_TUNABLES)).toBe(false);
+    expect(collectionLicenceActive(fresh, licenceTunables({ collectionLicenceBodyThreshold: 0 }))).toBe(false);
+  });
+
+  it('relaxes diversion opportunity only under the licence', () => {
+    const t = licenceTunables();
+    const fresh = (extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+      viewOf(makeSnapshot({ player: SHIP, wave: FRESH_WAVE, enemies: scouts(1), ...extra }));
+    const plenty = 25 / 30;
+    expect(diversionOpportunity(fresh(), t)).toBeCloseTo(
+      plenty * t.collectionLicenceRelaxation,
+      9,
+    );
+    // 8 bodies (1 scout + 7 asteroids) are outside the licence: no relaxation.
+    expect(
+      diversionOpportunity(
+        viewOf(
+          makeSnapshot({
+            player: SHIP,
+            wave: FRESH_WAVE,
+            enemies: [...scouts(1), ...asteroids(7)],
+          }),
+        ),
+        t,
+      ),
+    ).toBe(0);
+    // A nearly expired wave gets no relaxation even on a thin screen.
+    expect(
+      diversionOpportunity(
+        viewOf(makeSnapshot({ player: SHIP, wave: EXPIRED_WAVE, enemies: scouts(1) })),
+        t,
+      ),
+    ).toBe(0);
+  });
+
+  it('keeps the pre-change relaxation formula when the licence threshold is 0 (kill switch)', () => {
+    const legacy = licenceTunables({ collectionLicenceBodyThreshold: 0 });
+    const view = viewOf(
+      makeSnapshot({ player: SHIP, wave: FRESH_WAVE, enemies: scouts(1) }),
+    );
+    // Pre-change: max(fewEnemy, plentyTime × weight). One enemy against a
+    // relax count of 3 is fewEnemy = 2/3, which beats plentyTime × 0.7.
+    expect(diversionOpportunity(view, legacy)).toBeCloseTo(2 / 3, 9);
+    const noWave = viewOf(makeSnapshot({ player: SHIP, wave: null, enemies: scouts(3) }));
+    expect(diversionOpportunity(noWave, legacy)).toBe(0);
+  });
+
+  it('lets a gold dot, a Salvage dot and an ordinary power-up inside a sensible radius clear diversionThreshold under the licence', () => {
+    const t = licenceTunables();
+    const enemyOnScreen = [enemy(480, 70, 'scout')]; // far from the pickups
+    const view = (extra: Parameters<typeof makeSnapshot>[0] = {}) =>
+      viewOf(
+        makeSnapshot({
+          player: SHIP,
+          wave: FRESH_WAVE,
+          enemies: enemyOnScreen,
+          ...extra,
+        }),
+      );
+    // A sensible collection radius inside the opportunistic radius (100 px),
+    // and its outer edge (~140 px) where the proximity term still carries the
+    // gold dot over the threshold under the licence.
+    const radius = 100;
+    // Ordinary gold dot (value 1 → worth 0.1).
+    for (const distance of [radius, 140]) {
+      const gold = view({ minerals: [mineral(SHIP.x + distance, SHIP.y)] });
+      expect(mineralDiversionPayoff(gold, t)).toBeGreaterThanOrEqual(
+        t.diversionThreshold,
+      );
+    }
+    // Beyond a sensible radius a lone gold dot does not clear the threshold on
+    // the licence relaxation alone.
+    const farGold = view({ minerals: [mineral(SHIP.x + 360, SHIP.y)] });
+    expect(mineralDiversionPayoff(farGold, t)).toBeLessThan(t.diversionThreshold);
+    // Orange Salvage dot (value 3 → worth 0.3), inside the radius and beyond it
+    // (the Salvage worth keeps a mid-distance orange dot collectable).
+    for (const distance of [radius, 150, 260]) {
+      const salvage = view({ minerals: [mineral(SHIP.x + distance, SHIP.y, 3)] });
+      expect(mineralDiversionPayoff(salvage, t)).toBeGreaterThanOrEqual(t.diversionThreshold);
+    }
+    // Ordinary power-up ('spread', worth 0), just inside the radius.
+    const dropView = view({ drops: [drop(SHIP.x + 80, SHIP.y, 'spread')] });
+    expect(
+      opportunisticDiversionPayoff(dropView, t, { x: SHIP.x + 80, y: SHIP.y }, 0),
+    ).toBeGreaterThanOrEqual(t.diversionThreshold);
+    // A far ordinary power-up does not clear the threshold on the licence
+    // relaxation alone: proximity still matters.
+    const farDrop = view({ drops: [drop(SHIP.x + 400, SHIP.y, 'spread')] });
+    expect(
+      opportunisticDiversionPayoff(farDrop, t, { x: SHIP.x + 400, y: SHIP.y }, 0),
+    ).toBeLessThan(t.diversionThreshold);
+  });
+
+  it('stays below threshold for a far pickup when the licence is off (pre-change refusal retained)', () => {
+    const t = licenceTunables();
+    const far = viewOf(
+      makeSnapshot({
+        player: SHIP,
+        wave: FRESH_WAVE,
+        enemies: [...scouts(1), ...asteroids(7)], // outside the licence
+        minerals: [mineral(SHIP.x + 500, SHIP.y)],
+      }),
+    );
+    expect(mineralDiversionPayoff(far, t)).toBeLessThan(t.diversionThreshold);
+  });
+
+  it('permits a mineral or power-up diversion from the engaged enemy under the licence', () => {
+    const t = licenceTunables();
+    const brain = createCompetentBotBrain({ tunables: t });
+    const snapshot = makeSnapshot({
+      player: SHIP,
+      wave: FRESH_WAVE,
+      enemies: [enemy(480, 70, 'scout')],
+      minerals: [mineral(SHIP.x + 60, SHIP.y)],
+    });
+    brain.decide(snapshot, 0.1);
+    expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectMineral);
+
+    const powerBrain = createCompetentBotBrain({ tunables: t });
+    powerBrain.decide(
+      makeSnapshot({
+        player: SHIP,
+        wave: FRESH_WAVE,
+        enemies: [enemy(480, 70, 'scout')],
+        drops: [drop(SHIP.x + 60, SHIP.y, 'spread')],
+      }),
+      0.1,
+    );
+    expect(powerBrain.committedGoalId).toBe(COMPETENT_GOAL_IDS.collectPowerUp);
+  });
+
+  it('retains the pre-change refusal at 8 bodies, on an expired wave, with no wave clock, and with the kill switch', () => {
+    const t = licenceTunables();
+    const refusalCases = [
+      { tunables: t, extra: { enemies: [...scouts(1), ...asteroids(7)], wave: FRESH_WAVE } },
+      { tunables: t, extra: { enemies: [enemy(480, 70, 'scout')], wave: EXPIRED_WAVE } },
+      { tunables: t, extra: { enemies: [enemy(480, 70, 'scout')], wave: null } },
+      {
+        tunables: licenceTunables({ collectionLicenceBodyThreshold: 0 }),
+        extra: { enemies: [enemy(480, 70, 'scout')], wave: FRESH_WAVE },
+      },
+    ];
+    for (const scenario of refusalCases) {
+      const brain = createCompetentBotBrain({ tunables: scenario.tunables });
+      brain.decide(
+        makeSnapshot({
+          player: SHIP,
+          minerals: [mineral(SHIP.x + 60, SHIP.y)],
+          ...scenario.extra,
+        }),
+        0.1,
+      );
+      expect(brain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageEnemy);
+    }
+  });
+
+  it('keeps survive, secure-life and engage-boss hard under the licence', () => {
+    const t = licenceTunables();
+    // Survival: an incoming shot pre-empts the nearby mineral.
+    const surviveBrain = createCompetentBotBrain({ tunables: t });
+    surviveBrain.decide(
+      makeSnapshot({
+        player: SHIP,
+        wave: FRESH_WAVE,
+        enemies: [enemy(480, 70, 'scout')],
+        minerals: [mineral(SHIP.x + 60, SHIP.y)],
+        enemyBullets: [bullet(SHIP.x - 40, SHIP.y, 100, 0)],
+      }),
+      0.1,
+    );
+    expect(surviveBrain.committedGoalId).toBe(COMPETENT_GOAL_IDS.survive);
+
+    // Secure-life: a live Extra Life below the life cap outranks collection.
+    const lifeBrain = createCompetentBotBrain({ tunables: t });
+    lifeBrain.decide(
+      makeSnapshot({
+        player: SHIP,
+        wave: FRESH_WAVE,
+        enemies: [enemy(480, 70, 'scout')],
+        minerals: [mineral(SHIP.x + 60, SHIP.y)],
+        drops: [drop(SHIP.x + 80, SHIP.y, 'extra_life')],
+      }),
+      0.1,
+    );
+    expect(lifeBrain.committedGoalId).toBe(COMPETENT_GOAL_IDS.secureLife);
+
+    // Boss: the boss keeps its own hard primary; a mineral cannot divert it.
+    const bossBrain = createCompetentBotBrain({ tunables: t });
+    bossBrain.decide(
+      makeSnapshot({
+        player: SHIP,
+        wave: FRESH_WAVE,
+        enemies: [enemy(480, 70, 'scout')],
+        boss: boss(500, 270),
+        minerals: [mineral(SHIP.x + 60, SHIP.y)],
+      }),
+      0.1,
+    );
+    expect(bossBrain.committedGoalId).toBe(COMPETENT_GOAL_IDS.engageBoss);
   });
 });

@@ -313,16 +313,19 @@ stay unchanged:
 
 | Phase | Cue | Assets / trim |
 |---|---|---|
-| Charge tell (600 ms) | `playPhaserAdvanceCue` | `aihell-phaser-advance` (subtle tier) × `PHASER_FIRE_VOLUME_SCALE` 0.5 × `ENEMY_WEAPON_FIRE_VOLUME_SCALE` 0.6 → effective **0.30** |
-| Beam live | `playPhaserFireSound` (scheduled at the charge cue's end, 0.6 s) | `aihell-phaser-fire` (subtle tier) × 0.5 × 0.6 → effective **0.30** |
+| Charge tell (2000 ms; baked advance cue 0.6 s) | `playPhaserAdvanceCue` | `aihell-phaser-advance` (subtle tier) × `PHASER_FIRE_VOLUME_SCALE` 0.5 × `ENEMY_WEAPON_FIRE_VOLUME_SCALE` 0.6 → effective **0.30** |
+| Beam live | `playPhaserFireSound` (scheduled at the baked advance cue's end, 0.6 s) | `aihell-phaser-fire` (subtle tier) × 0.5 × 0.6 → effective **0.30** |
 
-Both cues fire once per laser activation at the decision point, with the fire
-cue landing exactly when the shared beam hazard becomes live — the same
-no-gap advance→fire scheduling as the Phaser's radial volley. Each laser
-activation is bounded (≥ 500 ms charge + 350 ms live, 2000 ms cooldown), and
-the per-cue voice limiter plus the shared enemy-weapon trim keep a field of
-Phasers from dominating the mix. The visual identity (electric-violet charge
-reticle and beam column, `src/vfx/enemyLaserBeam.ts`) is documented in
+Both cues fire once per laser activation at the decision point; since
+AH-0MYA3MBTV005QEY3 raised the laser charge tell to 900 ms (and review raised
+it further to 2000 ms), the baked 0.6 s
+fire-cue delay lands before the hazard goes live (the cue asset and its
+delay are unchanged by the fairness tuning). Each laser activation is bounded
+(2000 ms charge + 700 ms live with a 0.4 s contact dwell, 2062.5 ms cooldown,
+at most 3 concurrent beams per arena), and the per-cue voice limiter plus the shared enemy-weapon trim
+keep a field of Phasers from dominating the mix. The visual identity
+(high-contrast violet lane-band charge tell and beam column,
+`src/vfx/enemyLaserBeam.ts`) is documented in
 `docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` §8.7.
 
 ### 4.6 Enemy weapon-variety destruction & hit families (AH-0MXCCKKOS005GRWU)

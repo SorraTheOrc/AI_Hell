@@ -53,6 +53,11 @@ Options:
   --human-preset <n>  Fly the human block of the named bot-tuning preset in
                       src/data/bot-tuning.json (e.g. "Default"), so the run
                       measures the configuration the game actually plays
+  --preset <n>        Fly the named bot-tuning preset's full configuration
+                      (both the competent and human blocks) from
+                      src/data/bot-tuning.json (e.g. "Default")
+  --wave-clock        Supply the campaign's timed-wave clock to the policy
+                      snapshot (the arena campaign normally reports wave: null)
   --compare <path>    Compare against a previously written churn-report.json and
                       exit 1 when any counter regressed (no new run)
   --out <dir>         Write churn-report.json into this directory
@@ -69,6 +74,8 @@ export function parseBotChurnArgs(argv) {
     tunables: {},
     compare: null,
     humanPreset: null,
+    preset: null,
+    waveClock: false,
     out: null,
     json: false,
     help: false,
@@ -107,6 +114,12 @@ export function parseBotChurnArgs(argv) {
       case '--human-preset':
         options.humanPreset = next();
         break;
+      case '--preset':
+        options.preset = next();
+        break;
+      case '--wave-clock':
+        options.waveClock = true;
+        break;
       case '--compare':
         options.compare = next();
         break;
@@ -141,12 +154,17 @@ export function parseBotChurnArgs(argv) {
  * handing this straight to `measureBotChurn` flies exactly the human-input
  * configuration the game plays for that preset (AH-0MXLSTZFM0086W20 · AC4).
  */
-function readPresetHumanInput(name) {
+function readPresetConfig(name) {
   const blob = JSON.parse(readFileSync('src/data/bot-tuning.json', 'utf8'));
   const config = (blob.configs ?? []).find((entry) => entry.name === name);
   if (!config) {
     throw new Error(`No bot-tuning preset named "${name}" in src/data/bot-tuning.json`);
   }
+  return config;
+}
+
+function readPresetHumanInput(name) {
+  const config = readPresetConfig(name);
   const human = config.values?.human;
   if (!human || typeof human !== 'object') {
     throw new Error(`Bot-tuning preset "${name}" carries no human block`);
@@ -251,21 +269,35 @@ export async function main(argv) {
   }
 
   await core.hydrateBalanceConfig();
+  const presetConfig =
+    options.preset !== null ? readPresetConfig(options.preset) : null;
+  const presetValues =
+    presetConfig !== null ? core.coerceTuningValues(presetConfig.values) : null;
+  const presetTunables =
+    presetValues !== null ? core.toCompetentOverrides(presetValues) : {};
   const tunables = {
+    ...presetTunables,
     ...(options.preChange ? core.PRE_CHANGE_KILL_SWITCHES : {}),
     ...options.tunables,
   };
+  const humanInput =
+    presetValues !== null
+      ? core.toHumanOverrides(presetValues)
+      : options.humanPreset !== null
+        ? readPresetHumanInput(options.humanPreset)
+        : null;
   const report = core.measureBotChurn({
     seeds: Array.from({ length: options.seeds }, (_, index) => index + 1),
     ...(options.ticks !== null ? { ticks: options.ticks } : {}),
     ...(Object.keys(tunables).length > 0 ? { tunables } : {}),
-    ...(options.humanPreset !== null
-      ? { humanInput: readPresetHumanInput(options.humanPreset) }
-      : {}),
+    ...(options.waveClock ? { waveClock: true } : {}),
+    ...(humanInput !== null ? { humanInput } : {}),
   });
   const armLabel =
     `${options.preChange ? 'pre-change (kill switches)' : 'shipped'}` +
-    `${options.humanPreset !== null ? ` · preset ${options.humanPreset}` : ''}`;
+    `${options.preset !== null ? ` · preset ${options.preset}` : ''}` +
+    `${options.humanPreset !== null ? ` · preset ${options.humanPreset}` : ''}` +
+    `${options.waveClock ? ' · wave clock' : ''}`;
   const json = `${JSON.stringify(report, null, 2)}\n`;
   if (options.out !== null) {
     mkdirSync(options.out, { recursive: true });

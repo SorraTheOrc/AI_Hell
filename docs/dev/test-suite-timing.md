@@ -133,6 +133,79 @@ When a run reports the guard, restore the file in the offending checkout and
 fix the writer — never stash or revert another session's work without
 permission.
 
+## Hermetic dev telemetry uploads in tests
+
+The game's dev telemetry uploader POSTs to the **relative** endpoint
+`/api/telemetry/upload` (at run end and, when streaming, on every flushed
+batch). In the happy-dom integration project that relative URL resolves against
+`http://localhost:3000`, so an un-mocked upload leaves network I/O in flight
+into worker teardown — hundreds of 404/EPIPE lines, and a late console-log RPC
+that races vitest's teardown (`EnvironmentTeardownError: Closing rpc while
+"onUserConsoleLog" was pending`) and turns an all-green suite into exit 1
+(AH-0MY822PAN008MSSO).
+
+The **dev telemetry upload fetch guard** (`src/test/devTelemetryFetchGuard.ts`,
+installed by `src/test/setup.ts` for the integration project, on top of the CSV
+guard) wraps `globalThis.fetch`: non-telemetry requests and **absolute** upload
+URLs (a test's own ephemeral server) pass through unchanged, and any other
+relative `/api/telemetry/upload` fetch **rejects without network I/O**, naming
+the calling test file and the remedy. Tests that need a real upload inject the
+uploader's `fetchImpl` seam or replace the global with
+`vi.stubGlobal('fetch', …)` (restored by `vi.unstubAllGlobals()`, which puts the
+guard back). The behaviour is pinned by `src/test/devTelemetryFetchGuard.test.ts`.
+
+## Triaging a suite-level exit 1
+
+The suite can exit 1 with **zero failing tests**: the exit code then comes
+from an unhandled error during or after worker teardown, not from an
+assertion. That is a distinct failure class from a genuine red test, and it
+is triaged differently.
+
+### Telling the two apart
+
+- A **real assertion failure** prints vitest's per-file summary line
+  `❯ <file> (N tests | M failed)` — it is the first thing after the `RUN`
+  banner and it names the failing file and test.
+- An **unhandled-error exit** prints the banner followed by ordinary
+  passing-test console noise and **no** `❯ <file> (N tests | M failed)` line
+  anywhere in the output. No test failed; something in the harness errored.
+  The actionable evidence is the **tail of stderr** — the error lands last,
+  and in a run whose stdout is thousands of lines of console noise it is
+  easy to miss.
+
+Concrete instances of this class: AH-0MY822PAN008MSSO (dev-telemetry uploads
+racing worker teardown — fixed at 3c2f9386f by the hermetic upload guard
+above), and the incident recorded at commit d74817a51 (tree 222394fd), where
+the suite exited 1 from an ephemeral `audit-exec-*` worktree with no failing
+test. The triage template (`skill/triage/scripts/check_or_create.py`,
+`render_template`) keeps only `stdout[:1000]`, so the filed item carried the
+vitest banner plus ordinary passing-test console noise and named nothing.
+
+### First step: one fresh, uncached full-suite run
+
+Triage always starts with **one fresh, uncached full-suite run at the
+recorded commit**, through the test skill (never a direct vitest
+invocation). A green result closes the item as **non-reproducible** — not as
+a code change; there is nothing to fix, and a speculative "fix" is worse
+than none. Worked example: the exit 1 recorded at d74817a51 did not
+reproduce — a fresh run at d74817a51 in the planning session came back green
+(exit 0, cache entry `e3972c2bf75d91dca805bc13c5f2be5f`), and the fresh run
+recorded in AH-0MY9ERZFZ002EFQO was green too (dev HEAD 0f7d9ef86, tree
+`534ba826f3939bb5a6e23e2fcd8ad90a3e320ee5`, 697 files / 15525 tests, exit 0,
+cache entry `dcc53d1489e27de87c5aa043083d2c83`) — even though that run's
+stderr still carried the worker-teardown `socket hang up` / ECONNRESET noise
+while its exit code and runner verdict stayed green.
+
+### Quote the evidence before it is lost
+
+A run's complete output lives in the main checkout at
+`.worklog/cache/<fingerprint>/{stdout,stderr}.txt`. That record is
+**ephemeral**: a later green run at the same tree overwrites the entry, and
+evidence held only by an ephemeral `audit-exec-*` worktree dies with the
+worktree. So quote the relevant stderr tail — and the absence of the vitest
+summary line — onto the work item **before** the cache entry is overwritten
+or the worktree is removed.
+
 ## Current state (post-split, deterministic boot default)
 
 Since child AH-0MVF6XQIC005RY3P the harness boots **deterministically by
@@ -166,6 +239,16 @@ to reproduce a failure with a suspect seed, see the helper's doc comment. This i
 the same contract as the harness's: deterministic boot is the default, and a
 suite that needs a wall-clock-free, reproducible starting state composes the
 shared helper rather than booting raw (AH-0MVXWEE3L004SPTC).
+
+**A raw boot in that file now fails a static guard (AH-0MVXWE9K6006L313).**
+`src/test/playSceneBootGuard.test.ts` reads `src/scenes/PlayScene.test.ts` as
+text (comments and string literals stripped) and fails, by name and line, on
+every `boot*` helper — function declaration or const arrow — whose body boots a
+`PlayScene` without calling `bootDeterministic()` or `bootSceneWithLevels()`,
+and reports the fix in its message. The guard boots no scene and imports only
+`node:fs`, `node:path` and `vitest`, so it is deterministic and runs in the
+fast `unit` project; a declaration whose body the brace tracker cannot delimit
+fails it too, so no helper can escape the check unnoticed.
 
 **A bootstrap that bypasses the helper also escapes its own teardown.** The
 demo/attract suites in the same file used to boot straight from `bootScene()`
@@ -596,6 +679,33 @@ Behaviour (covered by `scripts/clean-vite-cache.test.ts`):
   is alive on the host (the shared cache may be in use), and also refuses,
   fail-closed, when the process table cannot be read. `--force` overrides the
   guard for an operator who is certain the cache is idle.
+
+### Read-only hygiene report (AH-0MY6DIUJB005X60J)
+
+For the safe reporting half of the cache-hygiene story there is a dedicated
+read-only entry point — it has **no mutation path at all** (no `--apply`, no
+delete, no rename), so it can run at any time, even while other agents'
+suites are mid-run against the shared cache:
+
+```bash
+# Human-readable: orphaned deps_temp_* count and total bytes.
+node scripts/vite-cache-hygiene.mjs
+
+# Machine-readable report for tooling / periodic hygiene workflows.
+node scripts/vite-cache-hygiene.mjs --json
+```
+
+- **Read-only guarantee.** Classification reuses `classifyCacheEntries` from
+  `scripts/clean-vite-cache.mjs` (no duplicated logic); nothing under the
+  cache directory is ever written, renamed or deleted. Any flag that suggests
+  mutation (e.g. `--apply`) is rejected as an unknown argument with exit 2.
+- **Missing cache directory.** Reported gracefully (`exists: false`, zero
+  orphans, exit 0) rather than an error.
+- **Removal stays elsewhere.** Deleting orphaned `deps_temp_*` directories
+  remains the sole job of `scripts/clean-vite-cache.mjs --apply` (above),
+  with its quiescence guard.
+- Covered by `scripts/vite-cache-hygiene.test.ts` (hermetic temp fixtures;
+  snapshots the fixture tree before and after to prove nothing mutates).
 
 ### Verifying a clean apply (AC4)
 

@@ -1,3 +1,16 @@
 {
-  "timeoutPerCommand": 3600
+  "timeoutPerCommand": 3600,
+  "groups": {
+    "playscene-boot-guard": {
+      "description": "PlayScene.test.ts and the static guard that polices its boot helpers (AH-0MY6ILMVE0059QRH): a change to either file runs both, so a raw boot helper cannot slip through a changed-scope run. The two files live in different Vitest projects, hence one command each.",
+      "paths": [
+        "src/scenes/PlayScene.test.ts",
+        "src/test/playSceneBootGuard.test.ts"
+      ],
+      "commands": [
+        "node_modules/.bin/vitest run --project integration src/scenes/PlayScene.test.ts",
+        "node_modules/.bin/vitest run --project unit src/test/playSceneBootGuard.test.ts"
+      ]
+    }
+  }
 }

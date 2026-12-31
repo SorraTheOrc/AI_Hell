@@ -25,6 +25,12 @@ audio/toneforge/
 └── README.md                      # this file
 ```
 
+`manifest.json` also declares baked **music stems** (`stems`, rendered into
+`public/audio/music/` through the same pipeline). The first stem is the
+menu/attract `music/menu/star-drift` loop (`aihell-star-drift-ambient`, seed
+32310, 16 bars at 80 BPM in C Lydian) — see
+[`docs/dev/music-system.md`](../../../docs/dev/music-system.md).
+
 No files inside the sibling `../ToneForge` checkout are edited. Recipes are made
 resolvable to a fresh `tf` process through ToneForge's **external recipe
 directory** mechanism (`TONEFORGE_RECIPE_DIR`).
@@ -66,6 +72,10 @@ npm run build-audio         # verify when inputs unchanged, else render
 npm run build-audio:render  # force a full render (needs the ToneForge CLI)
 npm run build-audio:verify  # verify committed assets against checksums.json
 ```
+
+Music stems declared under `stems` are planned, rendered, verified and
+checksummed alongside the SFX cues; their WAVs live under `public/audio/music/`
+and are covered by the same SHA-256 manifest and input fingerprint.
 
 **Auto mode fast path.** `npm run build-audio` (auto mode) records a
 fingerprint of the render inputs — [`manifest.json`](./manifest.json), every

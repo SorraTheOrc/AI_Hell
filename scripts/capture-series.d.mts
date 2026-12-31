@@ -101,6 +101,8 @@ export function extractActionIntensitySeriesFromRecords(
   options?: { sampleRateHz?: number },
 ): ExtractedActionIntensitySeries;
 export function buildCaptureJoinAnchor(anchor?: {
-  captureStarted?: { event: string; atEpochMs: number } | null;
+  /** `null`/non-finite inputs are treated as absent (approximate anchor). */
+  captureStarted?: { event: string; atEpochMs: number | null } | null;
+  /** `null`/non-finite inputs are treated as absent, never epoch 0. */
   runStartedAtEpochMs?: number | null;
 }): CaptureJoinAnchor;

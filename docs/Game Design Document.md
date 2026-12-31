@@ -1006,7 +1006,7 @@ The path offset is applied through the one shared `advanceMovementPath` seam (`s
 - **Health**: 1 HP — destroyed by a single player bullet.
 - **Threat level**: Medium (but high pattern-based challenge).
 - **Fires**: Yes — the shipped CSV selects `weaponId: laser`, a telegraphed **laser** beam/hitscan with a ≥ 500 ms charge tell; the `radial-bullets` weapon (predictable radial patterns with clear tell animations and an advance audio cue) remains selectable via `weaponId`.
-- **Laser beam** (AH-0MXCCKJD8007AVNT): each activation draws a pulsing aim line and growing emitter core for the charge tell, then fires a bounded-duration straight beam from the Phaser's position along the direct (unwrapped) bearing to the ship. The beam deals damage once per activation, does not wrap at the arena edge, is not a projectile (player bullets pass through; Force Field does not reflect it) and is avoided by stepping out of the line. Its **electric-violet** column with a white-hot core is deliberately distinct from the player's amber mining laser, the wave laser's red hitscan and the Capturer's magenta tractor beam. The historical `radial-bullets` weapon and its phaser-bolt identity below remain registered and selectable.
+- **Laser beam** (AH-0MXCCKJD8007AVNT): each activation draws a high-contrast lane band along the exact lethal corridor (12 px beam, 16 px hit-corridor half-width) with a growing emitter core for the 2000 ms charge tell — the band flashes at an accelerating rate from every 0.5 s and widens from 4 px to the lethal 12 px width — then fires a bounded-duration (700 ms) straight beam aimed along the direct (unwrapped) bearing to the ship at activation. The beam's source tracks the firing Phaser's live position while its destination endpoint stays fixed at the aim point locked at activation. At most 3 beams charge or live at once per arena (extra Phasers defer deterministically to the next free slot). The beam deals damage once per activation after 0.4 s of continuous contact, does not wrap at the arena edge, is not a projectile (player bullets pass through; Force Field does not reflect it) and is avoided by stepping out of the line. Its **electric-violet** column with a white-hot core is deliberately distinct from the player's amber mining laser, the wave laser's red hitscan and the Capturer's magenta tractor beam. The historical `radial-bullets` weapon and its phaser-bolt identity below remain registered and selectable.
 - **Projectile identity** (per-enemy visuals epic, AH-0MV2K5SR0005RTTE): when the Phaser carries the selectable `radial-bullets` weapon, each radial shot renders as a **crisply-edged phaser bolt** — a hexagonal prism (pointed tips, parallel long edges) with a **bright white velocity-aligned core streak**, a neon rim in the Phaser's own magenta, a short fading trail and a magenta launch pop at the phaser's body per radial volley (drawn through the shared bullet-shape seam, `src/utils/bulletVisuals.ts`, `phaser-bolt` primitive) — the crisp, straight-edged energy bolt of a telegraphed phaser volley, distinct from the jagged player `bolt` and every other enemy identity, with a red-tinted impact flash when a bolt connects or is intercepted (shared fire/impact seams, AH-0MV822DRX009RYUB). Visuals/feel only — firing logic, speed, interval, spoke count and radial pattern are unchanged.
 
 #### E5 — Swarm
@@ -3081,7 +3081,7 @@ Key events are announced by an **advance audio cue** with a minimum 500 ms lead 
 
 Background music is explicitly a **nice-to-have** and **out of scope for the MVP**. Simple SFX only. If music is added later, it would be a separate work item.
 
-The musical direction for that future work is defined in the **[AI Hell Music System — Audio Design Chapter](AUDIO_DESIGN_CHAPTER.md)** (GDD addendum, design reference only; AH-0MVAUUV1U005UM4W). It captures the tonal language (Phrygian Dominant combat / Lydian ambient), the core motifs and progressions, the instrumentation palette, the dynamic-mixing and state-driven transition rules, the implementation contract and the audio-accessibility requirements. The chapter does **not** change the MVP scope: the baked ToneForge pipeline and SFX catalogue above remain the only in-scope audio, and promoting music into the MVP requires an explicit producer decision (GDD §8). Implementation is future work, tracked by *Implement the Music System from the Audio Design Chapter* (AH-0MVKXT7O70061FXU).
+The musical direction is defined in the **[AI Hell Music System — Audio Design Chapter](AUDIO_DESIGN_CHAPTER.md)** (GDD addendum, design reference; AH-0MVAUUV1U005UM4W). It captures the tonal language (Phrygian Dominant combat / Lydian ambient), the core motifs and progressions, the instrumentation palette, the dynamic-mixing and state-driven transition rules, the implementation contract and the audio-accessibility requirements. The chapter does **not** change the MVP scope: the baked ToneForge pipeline and SFX catalogue above remain the only in-scope audio, and promoting music into the MVP requires an explicit producer decision (GDD §8). The music system itself has since been **implemented** — *Implement the Music System from the Audio Design Chapter* (AH-0MVKXT7O70061FXU) shipped the adaptive stem score, the bar-boundary state machine, the §5.3 stinger system and the §8 accessibility controls — and its typed contract, delivered-stem musical-identity audit and state → parameter → stem traceability mapping are recorded in [Music system contract and traceability](./dev/music-system.md), which also marks the chapter's implemented sections.
 
 #### Browser Autoplay Policy
 
@@ -3104,7 +3104,7 @@ The following are explicitly **out of scope** for the MVP but should be tracked 
 | **Online leaderboard** | Backend service for persistent, cross-machine leaderboards. |
 | **Additional levels** | Levels 6–10+ with new enemy types and pattern variations. |
 | **Online multiplayer** | Co-op or competitive play over network. |
-| **Background music** | Synthwave / retro electronic soundtrack (SFX is in scope for MVP per §7.3). Musical direction — Phrygian Dominant combat and Lydian ambient scales, Combat Motifs A/B and "Star Drift", the combat/boss/ambient progressions, instrumentation palette, dynamic-mixing and state-driven transition rules — is defined in the design-reference addendum [AI Hell Music System — Audio Design Chapter](./AUDIO_DESIGN_CHAPTER.md) (AH-0MVAUUV1U005UM4W); implementation is tracked by AH-0MVKXT7O70061FXU. |
+| **Background music** | Synthwave / retro electronic soundtrack (SFX is in scope for MVP per §7.3). Musical direction — Phrygian Dominant combat and Lydian ambient scales, Combat Motifs A/B and "Star Drift", the combat/boss/ambient progressions, instrumentation palette, dynamic-mixing and state-driven transition rules — is defined in the design-reference addendum [AI Hell Music System — Audio Design Chapter](./AUDIO_DESIGN_CHAPTER.md) (AH-0MVAUUV1U005UM4W) and has since been implemented (*Implement the Music System from the Audio Design Chapter*, AH-0MVKXT7O70061FXU): the shipped contract, the delivered-stem musical-identity audit and the traceability mapping are in [Music system contract and traceability](./dev/music-system.md). The row stays in future scope — music remains out of the MVP until a producer decision promotes it. |
 | **Save/load game state** | Pause and resume functionality. |
 | **Achievements** | Unlockable challenges and rewards. |
 | **Mobile support** | Touch controls for mobile devices. |
@@ -3206,9 +3206,12 @@ loop in full — the **six** shared loadout slots plus the two slot-free kinds,
 hangar owns between deployments, never in stripping the run.
 - **Post-MVP mitigation backlog (design intent only).** Beyond known-ahead intel:
 **special missions** paying special rewards (e.g. a new hull type with extra hit
-points or extra upgrade bays), **upgraded bots** with special skills that are more
-effective against certain enemy or boss types, per-hex personalities, contracts
-and ring landmarks — each judged on whether it adds a choice rather than a chore.
+points — the **upgrade-bay** reward axis has since shipped as the grant-only
+`hull-5` **Fitters Hull**, §8.2; the special-missions offer wiring for it
+remains a follow-on under AH-0MVWZYIWX0008C55), **upgraded bots** with special
+skills that are more effective against certain enemy or boss types, per-hex
+personalities, contracts and ring landmarks — each judged on whether it adds a
+choice rather than a chore.
 
 This section began as the **decision and the design intent** for Candidate D, and
 the producer decision record is kept in it unchanged. Both build phases are now
@@ -3940,7 +3943,8 @@ slice deferred:
   growth*): earlier rings draw from the unowned catalogue pool and deep rings
   repeat via the level-scaling rule (Q3 = A), so there is no fixed per-ring
   grant list. The catalogue's grantable kinds are hulls (`hull-2` Bulwark,
-  `hull-3` Juggernaut, grant-only `hull-4` Vanguard), starting weapons,
+  `hull-3` Juggernaut, grant-only `hull-4` Vanguard and `hull-5` Fitters
+  Hull), starting weapons,
   modifiers and level-bearing power-ups; the `armour-plating` /
   `firepower-up` / `systems-upgrade` **hull-training** modifiers are
   grant-only `hull-upgrade` entries that raise one of the hull's
@@ -4284,9 +4288,26 @@ implementation.
   reward lands in `unlockedHulls` through the **existing**
   `resolveHexGrant`/`resolveHexCapture` path and persists under the one
   `ai_hell_hangar_war` payload (field-presence migration; no new storage key).
-  Upgrade bays remain out of scope (AH-0MWEUSVJ1007EXJY).
+  **Upgrade bays are shipped** (parent AH-0MWEUSVJ1007EXJY; slices
+  AH-0MY7ZCJ2Z003F8WT and AH-0MY7ZD3S5007H4HE): a bay raises the run's
+  permanent equipment cap above the base **6** (`POWER_UP_SLOT_CAP`) to a
+  clamped total at the ceiling **8** (`MAX_EQUIPMENT_SLOTS`, base 6 plus at
+  most two bays). The bay count is **authored on the hull**
+  (`HullRunStats.upgradeBays`, `src/data/hangarCatalogue.ts`) — never a stored
+  field — and the one pure rule `hangarEquipmentCap`
+  (`src/core/hangarWar/hangarEconomy.ts`) resolves
+  `clamp(POWER_UP_SLOT_CAP + upgradeBays, POWER_UP_SLOT_CAP, MAX_EQUIPMENT_SLOTS)`.
+  The resolved total travels with the deployment as **launch data**
+  (`equipmentCap` on `HangarDeployment`, `src/scenes/hangarWar/hangarDeployment.ts`);
+  no bay field is ever written to the war payload, so the active hull id stays
+  the single source of truth. The shipped bay hull is the grant-only `hull-5`
+  **Fitters Hull** (one bay, no extra hit points), accepted by the existing
+  `resolveHexGrant` path; wiring the special-missions offer to rotate it into
+  the reward pool remains a follow-on under AH-0MVWZYIWX0008C55 (the hull is
+  held out of the rotation pool by `ROTATION_HELD_HULL_IDS`).
 - **Grant-only hull (`hull-4`, AH-0MWJ51KUS005WQK6).** `hull-4` **Vanguard
-  Hull** is the one grant-only hull (producer answer Q3 = b): a catalogue entry
+  Hull** is the grant-only survivability hull (producer answer Q3 = b; the
+  grant-only bay hull `hull-5` above is the other): a catalogue entry
   so `isHullGrant` / `resolveHexGrant` accept the grant, with a ring gate
   (`GRANT_ONLY_MIN_RING`) beyond every reachable ring so `canBuy` always
   reports `gated`. It is a survivability step over the starter Scrap Hull

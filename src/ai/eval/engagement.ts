@@ -513,6 +513,9 @@ export function runShippedSkirmishEngagement(
     // The control arm is a recorded pre-change observation, so it pins the
     // turn-key cadence it was measured with (AH-0MXLSTZFM0086W20).
     Object.assign(human, PRE_CHANGE_TURN_CADENCE);
+    // It predates the bounded hazard-kite correction (AH-0MY8QWVK20045ADQ)
+    // too, so it keeps the unlimited pre-change kite the fixture recorded.
+    competent.reverseKiteBurstMs = 0;
   }
   const runs: ShippedSkirmishRunRow[] = [];
   let pooledCounts: EngagementCounts = {

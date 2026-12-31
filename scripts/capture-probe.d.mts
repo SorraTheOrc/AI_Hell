@@ -122,6 +122,12 @@ export interface ProbeInPageOptions {
   fallbackMs?: number;
   /** Explicit video offsets (ms) to probe → `sampleProbes`. */
   sampleTimes?: number[] | null;
+  /**
+   * The recorded file's video-frame count (from the WebM container,
+   * `scripts/capture-webm-frames.mjs`). Authoritative when > 0; otherwise the
+   * probe falls back to the page's decoded-frame count.
+   */
+  containerFrameCount?: number;
 }
 
 /**

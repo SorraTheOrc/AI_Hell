@@ -33,8 +33,8 @@
  *   is skipped with **one** warning; when nothing usable remains the run fails
  *   with an actionable error.
  * - Clip order is arc order, never filename order.
- * - The promo is 36 s of gameplay plus one black hold per junction (an
- *   eight-frame hold snaps to 0.267 s at 30 fps), so ≈36.75 s rendered.
+ * - The promo is 34.4 s of gameplay plus one black hold per junction (an
+ *   eight-frame hold snaps to 0.267 s at 30 fps), so ≈35.15 s rendered.
  * - Consecutive cuts are joined by a **dip-to-black** (333 ms fade out →
  *   250 ms hold → 333 ms fade in), declared in the `.otio` as two `fade`
  *   transitions around a pure-black filler clip (AH-0MX8097QJ005LUUV). The
@@ -76,9 +76,12 @@
  *   that was never recorded, so the message never advises retuning
  *   `DEFAULT_INTENSITY_ARC_CONFIG`;
  * - a batch that reported usable footage but left **every** short band's
- *   `longest available` unchanged (:func:`shortfallsAreUnchanged`) stops after
- *   that attempt with {@link PromoFillNoProgressError} instead of spending the
- *   remaining budget;
+ *   `longest available` unchanged (:func:`shortfallsAreUnchanged`) is a
+ *   **non-improving batch**: the loop keeps rotating through the promo
+ *   catalogue while untried scenarios remain, and stops with
+ *   {@link PromoFillNoProgressError} only once a full rotation has been tried
+ *   without an improvement (AH-0MY8UJUFL004OCJB) — an improving batch resets
+ *   the rotation, and an empty catalogue keeps the single-batch stop;
  * - an **unknown** outcome (an injected runner that reports nothing) trips
  *   neither guard: the loop cannot tell an unlucky run from a broken capture,
  *   so it keeps the bounded retry it had.
@@ -123,6 +126,7 @@ import { renderOtioDocument, BLACK_FILLER_BASENAME, dipToBlackGeometry } from '.
 import { partialPathFor } from './capture-chunk-sink.mjs';
 import { captureSeriesStem } from './capture-series.mjs';
 import { listCaptureScenarios } from './capture-scenarios.mjs';
+import { DEMO_GAME_OVER_DWELL_MS } from './capture-run-lifecycle.mjs';
 
 /** Default directory holding capture output (git-ignored). */
 export const DEFAULT_CAPTURE_DIR = 'capture-output';
@@ -275,7 +279,7 @@ export function planFillCaptures(count, scenarioOffset = 0, scenarios = PROMO_FI
 export const USAGE_TEXT = `Usage: node scripts/render-promo.mjs [options]
 
 Cut a promo from the recorded action: plan the intensity arc
-(10 s high -> 8 s medium -> 8 s medium+ -> 10 s very high of gameplay), write
+(8.4 s high -> 8 s medium -> 8 s medium+ -> 10 s very high of gameplay), write
 it as an editable .otio timeline, and compile that with vidc.
 
 Consecutive cuts are joined by a **dip-to-black**: a 333 ms fade out, a 250 ms
@@ -283,7 +287,7 @@ hold on pure black and a 333 ms fade in. vidc has no native fade-to-black, so
 the .otio composes one from a pure-black filler clip (promo-black.webm, copied
 next to the document) joined to its neighbours by a \`fade\` on each side; the
 two fades overlap the filler, leaving the hold visible. The holds extend the
-rendered timeline, so the arc's 36 s of gameplay renders as ~36.75 s.
+rendered timeline, so the arc's 34.4 s of gameplay renders as ~35.15 s.
 
 There is no flag to select or disable the arc — the intensity arc is the only
 behaviour of this command. A plain whole-clip concat is vidc's own escape
@@ -304,7 +308,9 @@ whole arc is covered. That fill loop is bounded by --max-runs and
 produces no usable capture (a failed clip, or one left as <stem>.partial.webm,
 which the arc excludes) fails immediately with the capture's own reason and
 salvage path rather than re-recording, and a batch whose footage moved no short
-band stops after that attempt instead of spending the rest of the budget.
+band keeps rotating through the promo catalogue until every scenario has been
+tried without improving a band, then stops (naming how many scenarios were
+tried) instead of spending the rest of the budget.
 There is still no flag that selects, tunes or disables the arc.
 
 Options:
@@ -336,8 +342,9 @@ Options:
                           failing with the per-band shortfall (default: 60;
                           each attempt records one crafted promo run per
                           missing band, so this is ~15 attempts). The loop stops
-                          earlier when a run records no usable capture or a
-                          batch adds no usable footage
+                          earlier when a run records no usable capture, or when
+                          a batch adds no usable footage after a full
+                          rotation of the promo catalogue
   --max-wall-clock <ms>   fill loop: wall-clock budget in milliseconds
                           (default: 1800000, i.e. 30 min)
   --dry-run               print the fill plan (when the arc is short) or the
@@ -820,32 +827,115 @@ function formatBandRange(band) {
   return `${band.min} <= I < ${band.max}`;
 }
 
-/**
- * Run `vidc render` and return its exit code.
- *
- * The subprocess inherits stdio so vidc's progress and diagnostics reach the
- * terminal unchanged. A missing `vidc` binary is reported as an actionable
- * install hint (exit 127) rather than a raw `ENOENT` stack.
- *
- * @param {readonly string[]} argv
- * @param {{ spawnSyncImpl?: typeof spawnSync }} [deps]
- * @returns {{ code: number, error: string|null }}
- */
-export function runVidc(argv, deps = {}) {
-  const spawnSyncImpl = deps.spawnSyncImpl ?? spawnSync;
-  const [command, ...args] = argv;
-  const result = spawnSyncImpl(command, args, { stdio: 'inherit' });
+/** The PATHEXT Windows falls back to when the environment omits it. */
+const DEFAULT_WINDOWS_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 
+/**
+ * Case-insensitive environment lookup — Windows env keys are not consistently
+ * cased (`Path` vs `PATH`).
+ *
+ * @param {Record<string, string|undefined>} env
+ * @param {string} name
+ * @returns {string|undefined}
+ */
+function windowsEnvValue(env, name) {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === wanted) return value;
+  }
+  return undefined;
+}
+
+/** The runnable extensions a Windows PATH lookup may try, in PATHEXT order. */
+function windowsExtensions(env) {
+  const raw = windowsEnvValue(env, 'PATHEXT') || DEFAULT_WINDOWS_PATHEXT;
+  return raw
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => (entry.startsWith('.') ? entry : `.${entry}`));
+}
+
+/**
+ * Resolves a Windows command to an existing executable file, the way `where`
+ * does: an explicit path tries its own extension (or PATHEXT candidates when it
+ * has none), a bare name walks PATH trying each PATHEXT extension. An
+ * extension-less match is deliberately not accepted — an npm-linked `vidc`
+ * shell script cannot be executed by `CreateProcess` or `cmd.exe`; the `.cmd`
+ * shim beside it can (AH-0MYAHDP16007FIME).
+ *
+ * @param {string} command
+ * @param {{ env: Record<string, string|undefined>, existsSyncImpl: (path: string) => boolean }} options
+ * @returns {string|null}
+ */
+function resolveWindowsExecutable(command, options) {
+  if (!command) return null;
+  const { env, existsSyncImpl } = options;
+  const extensions = windowsExtensions(env);
+  const lower = command.toLowerCase();
+  const hasExtension = extensions.some((ext) => lower.endsWith(ext.toLowerCase()));
+  if (/[\\/]/.test(command) || hasExtension) {
+    const candidates = hasExtension
+      ? [command]
+      : extensions.map((ext) => `${command}${ext}`);
+    for (const candidate of candidates) {
+      if (existsSyncImpl(candidate)) return candidate;
+    }
+    return null;
+  }
+  const pathValue = windowsEnvValue(env, 'PATH') ?? '';
+  const dirs = pathValue
+    .split(';')
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((entry) => entry.length > 0);
+  for (const dir of dirs) {
+    const base = `${dir.replace(/[\\/]+$/, '')}\\${command}`;
+    for (const ext of extensions) {
+      const candidate = `${base}${ext}`;
+      if (existsSyncImpl(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Quotes one token for a `cmd.exe /d /s /c` command line: the executable is
+ * always quoted (so a space-bearing user-profile path survives), other tokens
+ * only when they contain whitespace or cmd metacharacters. Embedded quotes and
+ * trailing backslashes follow the CommandLineToArgvW rules so the callee reads
+ * back exactly this token.
+ *
+ * @param {string} value
+ * @param {{ always?: boolean }} [options]
+ * @returns {string}
+ */
+function quoteWindowsArgument(value, options = {}) {
+  const text = String(value);
+  if (text.length === 0) return '""';
+  const needsQuotes = options.always === true || /[\s"&|<>^()]/.test(text);
+  if (!needsQuotes) return text;
+  const escaped = text
+    .replace(/(\\*)(?=")/g, '$1$1')
+    .replace(/(\\+)$/, '$1$1')
+    .replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+/** The actionable install hint for a missing `vidc` binary. */
+function missingVidcError(command) {
+  return (
+    `vidc executable not found: ${command}.\n` +
+    'Install it from the video_compiler repository ' +
+    '(`cd ../video_compiler && npm install && npm run build && npm link`), ' +
+    'or pass --vidc <path> / set VIDC_BIN.'
+  );
+}
+
+/** Turns a `spawnSync` result into the `{code, error}` pair `runVidc` returns. */
+function interpretSpawnResult(result, command) {
   if (result.error) {
     if (result.error.code === 'ENOENT') {
-      return {
-        code: 127,
-        error:
-          `vidc executable not found: ${command}.\n` +
-          'Install it from the video_compiler repository ' +
-          '(`cd ../video_compiler && npm install && npm run build && npm link`), ' +
-          'or pass --vidc <path> / set VIDC_BIN.',
-      };
+      return { code: 127, error: missingVidcError(command) };
     }
     return { code: 1, error: `Failed to run ${command}: ${result.error.message}` };
   }
@@ -853,6 +943,53 @@ export function runVidc(argv, deps = {}) {
     return { code: 1, error: `${command} terminated by signal ${result.signal}.` };
   }
   return { code: result.status ?? 1, error: null };
+}
+
+/**
+ * Run `vidc render` and return its exit code.
+ *
+ * The subprocess inherits stdio so vidc's progress and diagnostics reach the
+ * terminal unchanged. A missing `vidc` binary is reported as an actionable
+ * install hint (exit 127) rather than a raw `ENOENT` stack.
+ *
+ * On Windows the command is resolved through PATH + PATHEXT (an `npm link`
+ * installs `vidc.cmd`, which `CreateProcess` cannot launch directly) and run
+ * through the command interpreter with quoted arguments (AH-0MYAHDP16007FIME).
+ *
+ * @param {readonly string[]} argv
+ * @param {{
+ *   spawnSyncImpl?: typeof spawnSync,
+ *   platform?: NodeJS.Platform,
+ *   env?: Record<string, string|undefined>,
+ *   existsSyncImpl?: (path: string) => boolean,
+ * }} [deps]
+ * @returns {{ code: number, error: string|null }}
+ */
+export function runVidc(argv, deps = {}) {
+  const spawnSyncImpl = deps.spawnSyncImpl ?? spawnSync;
+  const platform = deps.platform ?? process.platform;
+  const [command, ...args] = argv;
+
+  if (platform === 'win32') {
+    const env = deps.env ?? /** @type {Record<string, string|undefined>} */ (process.env);
+    const existsSyncImpl = deps.existsSyncImpl ?? existsSync;
+    const resolved = resolveWindowsExecutable(command, { env, existsSyncImpl });
+    if (resolved === null) {
+      return { code: 127, error: missingVidcError(command) };
+    }
+    const shell = windowsEnvValue(env, 'COMSPEC') || 'cmd.exe';
+    const commandLine = [
+      quoteWindowsArgument(resolved, { always: true }),
+      ...args.map((arg) => quoteWindowsArgument(arg)),
+    ].join(' ');
+    const result = spawnSyncImpl(shell, ['/d', '/s', '/c', `"${commandLine}"`], {
+      stdio: 'inherit',
+    });
+    return interpretSpawnResult(result, command);
+  }
+
+  const result = spawnSyncImpl(command, args, { stdio: 'inherit' });
+  return interpretSpawnResult(result, command);
 }
 
 /** Formats a seconds value for the fill loop's per-band progress lines. */
@@ -1188,6 +1325,50 @@ function formatShortfallDetail(shortfalls) {
 }
 
 /**
+ * Safety margin, in milliseconds, between a fill batch's post-signal capture
+ * tail and the game's defeat-restart dwell (AH-0MY7T2BC90075QP8).
+ *
+ * The demo `GameOverScene` restarts the run ≈`DEMO_GAME_OVER_DWELL_MS` after
+ * `run_end` and resets the page's telemetry buffer (`window.__aiHellTelemetry`),
+ * so the fill loop's telemetry snapshot must land **before** that restart or
+ * every recorded clip comes out header-only / unusable. The margin keeps a
+ * deterministic gap (the run-end poll adds ≤250 ms) even if the dwell constant
+ * grows.
+ */
+export const PROMO_FILL_SNAPSHOT_MARGIN_MS = 2_000;
+
+/**
+ * Post-signal tail, in milliseconds, for every promo **fill batch** capture.
+ *
+ * Derived from `DEMO_GAME_OVER_DWELL_MS` minus {@link
+ * PROMO_FILL_SNAPSHOT_MARGIN_MS} (3 000 ms at the shipped 5 000 ms dwell),
+ * never from `DEFAULT_CAPTURE_TAIL_MS`: the defeat dwell is clamped to the
+ * dwell **constant** regardless of the caller's `--tail`, so the default 5 000
+ * ms tail snapshots only after the restart has already reset the buffer (the
+ * fill-loop race this pins shut). 3 000 ms is also exactly what recorded the
+ * clean 12-scenario corpus for the arc retune (AH-0MY3921WF0058GGX).
+ */
+export const PROMO_FILL_TAIL_MS = Math.max(
+  1_000,
+  DEMO_GAME_OVER_DWELL_MS - PROMO_FILL_SNAPSHOT_MARGIN_MS,
+);
+
+/**
+ * Builds the capture argv for one fill batch run: the fill tail (see {@link
+ * PROMO_FILL_TAIL_MS}) plus the scenario when one is planned. Exported so the
+ * fill loop's snapshot-vs-dwell ordering is unit-testable without booting
+ * Vite/Playwright.
+ *
+ * @param {string | null} scenario
+ * @returns {string[]}
+ */
+export function fillCaptureArgv(scenario) {
+  const argv = ['--tail', String(PROMO_FILL_TAIL_MS)];
+  if (scenario) argv.push('--scenario', scenario);
+  return argv;
+}
+
+/**
  * Records one batch of gameplay runs into the capture directory.
 
  * The default capture runner is imported lazily so `--dry-run`, `--help` and
@@ -1205,7 +1386,10 @@ function formatShortfallDetail(shortfalls) {
  *
  * One `runCapture` call is made per run (each boots once) because a promo
  * scenario is selected per run; the loop is sequential and local-only by
- * design.
+ * design. Every batch captures with {@link PROMO_FILL_TAIL_MS} rather than the
+ * 5 000 ms default tail, so the telemetry snapshot lands before the game's
+ * defeat-restart dwell resets the page's telemetry buffer
+ * (AH-0MY7T2BC90075QP8).
  *
  * Every run's outcome is kept (AH-0MXQ4DSHX002RCEZ): a crashed clip is reported
  * by `runCapture` as a record rather than thrown, so discarding the return value
@@ -1228,9 +1412,9 @@ async function defaultRecordRuns({ count, outputBase, scenarioOffset = 0 }) {
       exists: existsSync,
       resolveOutputPaths,
     });
-    const args = scenario
-      ? parseCaptureArgs(['--scenario', scenario])
-      : parseCaptureArgs([]);
+    // The fill tail (not the 5 000 ms default) keeps the telemetry snapshot
+    // ahead of the game's defeat-restart dwell (AH-0MY7T2BC90075QP8).
+    const args = parseCaptureArgs(fillCaptureArgv(scenario));
     const expectedPaths = fillOutputPaths(base, 1);
     let clip;
     try {
@@ -1324,9 +1508,14 @@ export function emptyCorpusShortfall(options) {
  *
  * Each batch's outcome is observed (AH-0MXQ4DSHX002RCEZ): a clip that produced
  * no usable capture throws {@link PromoCaptureFailureError} after that one
- * attempt, and a batch that reported usable footage but moved no short band
- * throws {@link PromoFillNoProgressError} instead of re-recording. A runner that
- * reports no per-clip outcome trips neither guard.
+ * attempt. A batch that reported usable footage but moved no short band is a
+ * **non-improving batch** (AH-0MY8UJUFL004OCJB): the guard is rotation-aware,
+ * so while untried promo-catalogue scenarios remain the loop keeps recording
+ * (advancing `scenarioOffset`), and only a usable, non-improving batch that
+ * closes a full rotation of the catalogue throws {@link PromoFillNoProgressError}.
+ * An improving batch resets the tried-scenario tracking, so the next plateau
+ * again gets a full rotation; an empty catalogue keeps the single-batch stop.
+ * A runner that reports no per-clip outcome trips neither guard.
  *
  * Recording a crafted promo scenario (rather than the demo) is what makes the
  * desired intensity likely to occur; `scenarioOffset` rotates the catalogue
@@ -1344,7 +1533,12 @@ export function emptyCorpusShortfall(options) {
  *   stderr?: Pick<NodeJS.WriteStream,'write'>,
  *   readdirSyncImpl?: typeof readdirSync,
  *   readFile?: (filePath: string) => string,
+ *   scenarios?: readonly string[],
  * }} [deps]
+ *
+ * `scenarios` is the promo catalogue the rotation walks; the rotation-aware
+ * non-improving guard counts a full rotation of it before stopping
+ * (AH-0MY8UJUFL004OCJB) and defaults to {@link PROMO_FILL_SCENARIOS}.
  * @returns {Promise<{
  *   status: 'filled'|'dry-run-short',
  *   planned: ReturnType<typeof planPromo>|null,
@@ -1363,6 +1557,7 @@ export async function fillIntensityArc(options, deps = {}) {
     deps.plan ?? ((planOptions) => planPromo(planOptions, { ...deps, warn }));
 
   const startedAt = now();
+  const scenarios = deps.scenarios ?? PROMO_FILL_SCENARIOS;
   let runsRecorded = 0;
   let attempts = 0;
   let scenarioOffset = 0;
@@ -1371,6 +1566,11 @@ export async function fillIntensityArc(options, deps = {}) {
   // batch is recorded (AH-0MXQ4DSHX002RCEZ, AC2).
   let previousShortfalls = null;
   let previousBatchUsable = false;
+  // Catalogue scenarios consumed since the last improving batch, so the
+  // non-improving guard knows whether untried scenarios remain (AH-
+  // 0MY8UJUFL004OCJB): one non-improving batch is one rotated scenario, not a
+  // verdict. Reset to 0 whenever a batch moves a short band.
+  let scenariosTried = 0;
 
   for (;;) {
     attempts += 1;
@@ -1391,20 +1591,37 @@ export async function fillIntensityArc(options, deps = {}) {
       const shortfalls = Array.isArray(shortfall.shortfalls) ? shortfall.shortfalls : [];
       stderr.write(formatShortfallProgress(shortfalls, attempts));
 
-      // AC2: the last batch produced footage the arc cannot use. Stop here —
-      // re-recording the same footage would spend the whole wall-clock budget
-      // to reach the same shortfall.
-      if (previousBatchUsable && shortfallsAreUnchanged(previousShortfalls, shortfalls)) {
-        throw new PromoFillNoProgressError(
-          `Intensity arc cannot be filled — the last recorded batch added no usable footage ` +
-            `(${formatShortfallDetail(shortfalls)}). ` +
-            `Stopped after ${attempts} attempt(s) rather than spending the remaining ` +
-            `--max-runs / --max-wall-clock budget. Check that each recorded clip landed in ` +
-            `${options.dir} as a .webm (not .partial.webm) with a usable <stem>.action.jsonl ` +
-            'series.',
-          shortfalls,
-          attempts,
-        );
+      if (previousBatchUsable) {
+        if (shortfallsAreUnchanged(previousShortfalls, shortfalls)) {
+          // AC2, rotation-aware (AH-0MY8UJUFL004OCJB): the last batch produced
+          // footage the arc cannot use, but one non-improving batch is only one
+          // rotated scenario. Keep recording while untried catalogue scenarios
+          // remain; an empty catalogue (the plain-demo fallback) has nothing to
+          // rotate through and keeps the single-batch stop.
+          const catalogueSize = Array.isArray(scenarios) ? scenarios.length : 0;
+          if (catalogueSize === 0 || scenariosTried >= catalogueSize) {
+            throw new PromoFillNoProgressError(
+              `Intensity arc cannot be filled — the last recorded batch added no usable footage ` +
+                `(${formatShortfallDetail(shortfalls)}). ` +
+                (catalogueSize > 0
+                  ? `Tried ${scenariosTried} promo-catalogue scenario(s) — a full rotation of the ` +
+                    `${catalogueSize}-scenario catalogue since the last improving batch — without ` +
+                    `moving a short band. `
+                  : 'No promo-catalogue scenarios to rotate through (plain-demo fallback). ') +
+                `Stopped after ${attempts} attempt(s) rather than spending the remaining ` +
+                `--max-runs / --max-wall-clock budget. Check that each recorded clip landed in ` +
+                `${options.dir} as a .webm (not .partial.webm) with a usable <stem>.action.jsonl ` +
+                'series.',
+              shortfalls,
+              attempts,
+            );
+          }
+        } else {
+          // AC3: the batch moved a short band. The rotation starts over, so the
+          // next plateau again gets a full rotation of untried scenarios before
+          // the non-improving guard fires.
+          scenariosTried = 0;
+        }
       }
 
       const remainingRuns = Math.max(0, options.maxRuns - runsRecorded);
@@ -1448,6 +1665,7 @@ export async function fillIntensityArc(options, deps = {}) {
       });
       runsRecorded += batchSize;
       scenarioOffset += batchSize;
+      scenariosTried += batchSize;
 
       // AC1: a run that produced no usable capture is a capture failure, not a
       // fill shortfall. Report it and stop — the arc is not the problem.

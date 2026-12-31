@@ -116,10 +116,11 @@ export const SWEEP_RUN_BUDGET_MS = 30 * 60 * 1000;
  * (`docs/perf/sweep-reference.json`: 3.22 at launch, per-step 4.87–6.58) and
  * the noise-floor finding in `docs/PERFORMANCE.md` § Noise floor (runs at
  * load 9–13 reproduce each other at ~36 FPS while load 15–18 sits at ~27
- * FPS): frame times only compare within one load band. A run whose 1-minute
- * load average is at or below this bound is comparable; above it the verdict
- * is still recorded but the comparison with the reference sweep is
- * invalidated (`hostComparable: false` plus a `hostBand` block).
+ * FPS): frame times only compare within one load band. A run whose launch and
+ * per-step 1-minute load averages are all at or below this bound is
+ * comparable; a run with either figure above it still records the verdict but
+ * the comparison with the reference sweep is invalidated (`hostComparable:
+ * false` plus a `hostBand` block).
  */
 export const SWEEP_HOST_BAND_MAX_LOAD1 = 8;
 
@@ -368,8 +369,15 @@ export interface SweepSummaryRow {
  * not an out-of-band host.
  */
 export interface SweepHostContext {
-  /** The host's 1-minute load average at verdict time. */
+  /** The host's 1-minute load average at launch (verdict-time snapshot). */
   readonly loadAverage1min: number;
+  /**
+   * The run's maximum per-step 1-minute load average, or `null`/absent when
+   * no step reported one (AH-0MXWPTDRO004PQA5). Judged against the same band
+   * as the launch load: a run that starts quiet and gets busy mid-run is not
+   * comparable with the reference sweep.
+   */
+  readonly maxStepLoadAverage1min?: number | null;
 }
 
 /**
@@ -379,6 +387,11 @@ export interface SweepHostContext {
 export interface SweepHostBand {
   readonly runLoadAverage1min: number;
   readonly maxLoadAverage1min: number;
+  /**
+   * The run's maximum per-step 1-minute load average, or `null` when no step
+   * reported one (AH-0MXWPTDRO004PQA5).
+   */
+  readonly maxStepLoadAverage1min: number | null;
   /** The reference sweep's commit, or `null` when it could not be read. */
   readonly referenceCommit: string | null;
   /** The reference sweep's start time, or `null` when it could not be read. */
@@ -395,10 +408,11 @@ export interface SweepSummary {
   readonly headline: string;
   readonly rows: readonly SweepSummaryRow[];
   /**
-   * Whether the run's host load falls in the reference band
-   * ({@link SWEEP_HOST_BAND_MAX_LOAD1}). `true` for an in-band run and for a
-   * run with no host context; `false` means the measured figures stand but
-   * are **not comparable** with the reference sweep.
+   * Whether the run's host load (launch and per-step 1-minute load averages)
+   * falls in the reference band ({@link SWEEP_HOST_BAND_MAX_LOAD1}). `true`
+   * for an in-band run and for a run with no host context; `false` means the
+   * measured figures stand but are **not comparable** with the reference
+   * sweep.
    */
   readonly hostComparable: boolean;
   /**
@@ -651,10 +665,12 @@ export function evaluateStep(step: SweepStepInput): SweepStepResult {
  *   ceiling stop, `playable to N enemies; no failure before the run budget`
  *   for a budget stop.
  *
- * The optional third argument supplies the run's host context (its 1-minute
- * load average). The summary then carries `hostComparable` — `false` when the
- * load average exceeds {@link SWEEP_HOST_BAND_MAX_LOAD1} — and a `hostBand`
- * block naming the run load, the band bound and the reference sweep
+ * The optional third argument supplies the run's host context (its launch
+ * 1-minute load average and, when the harness reported one, the run's maximum
+ * per-step 1-minute load average). The summary then carries `hostComparable`
+ * — `false` when either load average exceeds
+ * {@link SWEEP_HOST_BAND_MAX_LOAD1} — and a `hostBand` block naming the run
+ * load, the band bound, the maximum per-step load and the reference sweep
  * (`docs/perf/sweep-reference.json`) the band derives from. An out-of-band
  * run's measured figures are unaffected: only the comparison with the
  * reference sweep is invalidated. Without host context the run defaults to
@@ -665,16 +681,21 @@ export function summariseSweep(
   planStopReason: SweepPlanStopReason,
   hostContext?: SweepHostContext,
 ): SweepSummary {
+  const maxStepLoadAverage1min = hostContext?.maxStepLoadAverage1min ?? null;
   const hostBand: SweepHostBand | undefined = hostContext
     ? {
         runLoadAverage1min: hostContext.loadAverage1min,
         maxLoadAverage1min: SWEEP_HOST_BAND_MAX_LOAD1,
+        maxStepLoadAverage1min,
         referenceCommit: referenceSweepProvenance().commit,
         referenceStartedAt: referenceSweepProvenance().startedAt,
       }
     : undefined;
   const hostComparable =
-    !hostContext || hostContext.loadAverage1min <= SWEEP_HOST_BAND_MAX_LOAD1;
+    !hostContext ||
+    (hostContext.loadAverage1min <= SWEEP_HOST_BAND_MAX_LOAD1 &&
+      (maxStepLoadAverage1min === null ||
+        maxStepLoadAverage1min <= SWEEP_HOST_BAND_MAX_LOAD1));
 
   const failureIndex = steps.findIndex((step) => step.verdict === 'failure');
 

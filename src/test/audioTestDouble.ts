@@ -50,11 +50,14 @@ export interface RecordedParamEvent {
   time: number;
 }
 
-/** A recorded biquad filter: its frequency/Q automation events. */
+/** A recorded biquad filter: its frequency/Q/gain automation events. */
 export interface RecordedFilter {
   type: string;
   frequencyEvents: RecordedParamEvent[];
   qEvents: RecordedParamEvent[];
+  gainEvents: RecordedParamEvent[];
+  /** The returned filter node (so tests can check graph connections). */
+  node?: unknown;
 }
 
 /** A recorded oscillator / buffer source with its scheduled start/stop times. */
@@ -88,7 +91,11 @@ export class RecordingAudioContext {
    * so tests can read `playbackRate.value`). Used to assert per-play rate
    * application (the rising countdown tick, AH-0MV722WJS0075UTZ).
    */
-  bufferSources: Array<{ playbackRate: { value: number } }> = [];
+  bufferSources: Array<{
+    playbackRate: { value: number };
+    loop: boolean;
+    buffer: unknown;
+  }> = [];
   /** Every target passed to `connect()` on this context's nodes. */
   connections: unknown[] = [];
 
@@ -181,6 +188,7 @@ export class RecordingAudioContext {
         self.connections.push(target);
         return {};
       },
+      disconnect: () => undefined,
     };
     rec.node = node;
     return node;
@@ -227,11 +235,13 @@ export class RecordingAudioContext {
       type: 'lowpass',
       frequencyEvents: [],
       qEvents: [],
+      gainEvents: [],
     };
     const self = this;
     this.filters.push(rec);
     const frequency: RecordedParamEvent[] = rec.frequencyEvents;
     const qEvents: RecordedParamEvent[] = rec.qEvents;
+    const gainEvents: RecordedParamEvent[] = rec.gainEvents;
     const push = (list: RecordedParamEvent[]) =>
       (method: RecordedParamEvent['method']) =>
       (value: number, time: number) => {
@@ -239,7 +249,8 @@ export class RecordingAudioContext {
       };
     const freqPush = push(frequency);
     const qPush = push(qEvents);
-    return {
+    const gainPush = push(gainEvents);
+    const node = {
       get type(): string {
         return rec.type;
       },
@@ -258,11 +269,20 @@ export class RecordingAudioContext {
         linearRampToValueAtTime: qPush('linearRampToValueAtTime'),
         cancelScheduledValues: qPush('cancelScheduledValues'),
       },
+      gain: {
+        setValueAtTime: gainPush('setValueAtTime'),
+        exponentialRampToValueAtTime: gainPush('exponentialRampToValueAtTime'),
+        linearRampToValueAtTime: gainPush('linearRampToValueAtTime'),
+        cancelScheduledValues: gainPush('cancelScheduledValues'),
+      },
       connect: (target: unknown) => {
         self.connections.push(target);
         return {};
       },
+      disconnect: () => undefined,
     };
+    rec.node = node;
+    return node;
   }
 }
 

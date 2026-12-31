@@ -4,12 +4,14 @@
  * A telegraphed enemy beam is a **stationary hazard segment**: the shared
  * `scenes/core/enemyBeamHazard` handle owns the ≥ 500 ms charge tell, the
  * bounded live window and the damage-once latch, while this module is the one
- * rendering seam for its look. It draws the charge tell (a thin pulsing aim
- * line with a growing emitter core at the firing point) and then the live
- * beam (a thick violet column with a white-hot core), **never wrapping**
- * across the arena seam — the drawn segment is exactly the hazard's finite
- * origin → end geometry, so the beam the player reads is the line that can
- * hit them. It self-cleans when the hazard expires.
+ * rendering seam for its look. It draws the charge tell (a high-contrast lane
+ * band along the exact lethal corridor with a growing emitter core at the
+ * firing point) and then the live beam (a thick violet column with a white-hot
+ * core), **never wrapping** across the arena seam — the drawn segment is
+ * exactly the hazard's finite origin → end geometry, so the beam the player
+ * reads is the line that can hit them. The origin tracks the firing enemy
+ * while the destination endpoint stays fixed (AH-0MYA3MBTV005QEY3), and the
+ * VFX self-cleans when the hazard expires.
  *
  * The look is deliberately distinct from the player's amber **mining laser**
  * (`vfx/miningLaserBeam`), the wave laser's red hitscan (`vfx/hitscanBeam`)
@@ -28,7 +30,12 @@
 
 import type Phaser from 'phaser';
 
-import type { EnemyBeamHazardHandle } from '../scenes/core/enemyBeamHazard';
+import {
+  BEAM_TELL_MIN_WIDTH_PX,
+  beamTellFlashOn,
+  beamTellWidthPx,
+  type EnemyBeamHazardHandle,
+} from '../scenes/core/enemyBeamHazard';
 
 /** Outer beam colour — electric violet, distinct from every player beam. */
 export const ENEMY_LASER_BEAM_COLOR = 0x9b5cff;
@@ -38,6 +45,19 @@ export const ENEMY_LASER_BEAM_CORE_COLOR = 0xf4eaff;
 
 /** Render depth — above the fight, below the player strike effects. */
 export const ENEMY_LASER_BEAM_DEPTH = 58;
+
+/**
+ * Minimum width (px) of the charge-tell lane band (AH-0MYA3MBTV005QEY3 AC2):
+ * the tell shows the lethal lane as a clear band, never a hairline. Shared
+ * with the hazard module so the tell geometry and its tests read one floor.
+ */
+export const ENEMY_LASER_TELL_MIN_WIDTH_PX = BEAM_TELL_MIN_WIDTH_PX;
+
+/**
+ * Minimum alpha of the charge-tell lane band (AH-0MYA3MBTV005QEY3 AC2): high
+ * contrast against a crowded late-level field for the whole telegraph.
+ */
+export const ENEMY_LASER_TELL_MIN_ALPHA = 0.7;
 
 /** Options for {@link spawnEnemyLaserBeam}. */
 export interface EnemyLaserBeamOptions {
@@ -121,13 +141,26 @@ export function spawnEnemyLaserBeam(
       0,
       Math.min(1, elapsedSeconds / telegraphSeconds),
     );
-    // Pulsing aiming line: reads as a locked line before it becomes lethal.
-    const pulse = 0.28 + 0.28 * Math.sin(progress * Math.PI * 6);
-    graphics.lineStyle(2, color, pulse);
+    // High-contrast lane band along the exact lethal corridor for the whole
+    // telegraph: never fainter than the minimum alpha, never thinner than the
+    // tell floor. The band widens towards the lethal width and flashes at an
+    // accelerating rate (shared schedule, starting every 0.5 s) as the beam
+    // nears going live (AH-0MYA3MBTV005QEY3 review).
+    const flashOn = beamTellFlashOn(elapsedSeconds);
+    const width = beamTellWidthPx(progress, hazard.width);
+    const bandAlpha = flashOn ? 1 : ENEMY_LASER_TELL_MIN_ALPHA;
+    graphics.lineStyle(width, color, bandAlpha);
+    strokeBeam(graphics, hazard);
+    // Bright inner core along the same lane so the tell reads unmistakably.
+    graphics.lineStyle(
+      Math.max(2, width * 0.35),
+      coreColor,
+      bandAlpha,
+    );
     strokeBeam(graphics, hazard);
     // Growing emitter core at the origin.
     const orb = 2 + 6 * progress;
-    graphics.fillStyle(coreColor, 0.85);
+    graphics.fillStyle(coreColor, flashOn ? 1 : 0.7);
     graphics.fillCircle(hazard.originX, hazard.originY, orb);
     graphics.lineStyle(1, color, 0.7);
     graphics.strokeCircle(hazard.originX, hazard.originY, orb + 2);

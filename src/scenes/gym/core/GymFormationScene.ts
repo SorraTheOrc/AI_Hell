@@ -1959,6 +1959,10 @@ export class GymFormationScene<
       this._updateInvulnerability(wdt);
     }
 
+    // Advance the shared music state machine/duck timers (gym-game parity
+    // with `PlayScene.tick`, AH-0MVMH3B84007LT7Q AC4).
+    this.tickCombatMusic(dt * 1000);
+
     // ── Mineral layer: collection + hold-full choice ────────────────
     this._updateMinerals(wdt);
 
@@ -2045,6 +2049,9 @@ export class GymFormationScene<
    * `respawnWithCarriedSurvivors()` so the fresh-spawn path cannot drift.
    */
   private _spawnFormation(offsets: readonly FormationOffset[]): void {
+    // Wave/formation start drives the shared wave-combat music state through
+    // the same core hook as `PlayScene.spawnWave` (AH-0MVMH3B84007LT7Q AC4).
+    this.notifyWaveStartForMusic();
     // Spawn order index, so an authored elite elevation lands on exactly one
     // slot (mirrors the game's per-spawn plan flag).
     let spawnIndex = 0;

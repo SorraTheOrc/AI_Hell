@@ -1,0 +1,120 @@
+# AI Hell music stinger: aihell-stinger-wave-incoming
+# Wave Incoming stinger — square lead states Incoming Wave (E-F-G#-F-E-D) over a bass E pedal.
+# One-shot (loop: false); 250 ms of silence is appended to the end.
+version: '0.1'
+meta:
+  name: aihell-stinger-wave-incoming
+  description: >-
+    Wave Incoming stinger — square lead states Incoming Wave (E-F-G#-F-E-D) over a bass E pedal.
+  category: AIHell
+  tags:
+    - music
+    - stinger
+    - wave-incoming
+    - phrygian-dominant
+  duration: 1.5
+nodes:
+  lead_osc:
+    kind: oscillator
+    params:
+      type: square
+      frequency: 659.26
+    automation:
+      frequency:
+        - kind: set
+          time: 0.0
+          value: 659.26
+        - kind: set
+          time: 0.1875
+          value: 698.46
+        - kind: set
+          time: 0.375
+          value: 830.61
+        - kind: set
+          time: 0.5625
+          value: 698.46
+        - kind: set
+          time: 0.75
+          value: 659.26
+        - kind: set
+          time: 0.9375
+          value: 587.33
+  lead_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.01
+          value: 0.12
+        - kind: linearRamp
+          time: 1.15
+          value: 0.12
+        - kind: linearRamp
+          time: 1.25
+          value: 0
+  bass_osc:
+    kind: oscillator
+    params:
+      type: sine
+      frequency: 82.41
+    automation:
+      frequency:
+        - kind: set
+          time: 0
+          value: 82.41
+  bass_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 0.1
+        - kind: linearRamp
+          time: 1.15
+          value: 0.08
+        - kind: linearRamp
+          time: 1.25
+          value: 0
+  mix:
+    kind: gain
+    params:
+      gain: 1
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 1
+        - kind: linearRamp
+          time: 1.48
+          value: 1
+        - kind: linearRamp
+          time: 1.5
+          value: 0
+  out:
+    kind: destination
+routing:
+  - chain:
+      - lead_osc
+      - lead_gain
+  - chain:
+      - bass_osc
+      - bass_gain
+  - from: lead_gain
+    to: mix
+  - from: bass_gain
+    to: mix
+  - from: mix
+    to: out

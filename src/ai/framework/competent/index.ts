@@ -127,6 +127,7 @@ export function createCompetentBotBrain(
       secondaryMinHoldSeconds: tunables.secondaryMinHoldSeconds,
       diversionThreshold: tunables.diversionThreshold,
       secondaryUrgencyCap: tunables.secondaryUrgencyCap,
+      collectionLicenceMinHoldSeconds: tunables.collectionLicenceMinHoldSeconds,
     },
     // The content registry is authoritative for the asteroid partition, so
     // the world model is built with both the tunables and the content. The

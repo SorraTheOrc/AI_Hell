@@ -49,6 +49,7 @@
           "aimLeadIterations": 6,
           "reverseImminentOvershootGap": 186,
           "reverseRetreatRange": 105,
+          "reverseKiteBurstMs": 500,
           "progressWeight": 1,
           "clearanceWeight": 0.8,
           "clearanceCap": 80,
@@ -75,6 +76,10 @@
           "mineralClusterRadius": 120,
           "diversionRelaxEnemyCount": 3,
           "diversionOpportunityWeight": 0.7,
+          "collectionLicenceBodyThreshold": 8,
+          "collectionLicenceMinPlentyTime": 0.5,
+          "collectionLicenceRelaxation": 0.4,
+          "collectionLicenceMinHoldSeconds": 9,
           "opportunisticRange": 180,
           "opportunisticProximityWeight": 0.8,
           "opportunisticUTurnFactor": 0,
@@ -120,6 +125,8 @@
           "reversePressMaxMs": 950,
           "reversePressGentleMinPct": 0.02,
           "reversePressGentleMaxPct": 0.06,
+          "reverseReleaseHoldMs": 250,
+          "reverseCooldownMs": 150,
           "allowDown": false
         }
       }

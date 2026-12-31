@@ -30,7 +30,11 @@ import Phaser from 'phaser';
 
 import { GAME_HEIGHT, GAME_WIDTH } from '../../core/constants';
 import { createSampleHangarWarPayload } from '../../core/hangarWar/fixtures';
-import { resolveActiveLoadout } from '../../core/hangarWar/hangarEconomy';
+import {
+  hangarEquipmentCap,
+  resolveActiveHull,
+  resolveActiveLoadout,
+} from '../../core/hangarWar/hangarEconomy';
 import type { HangarWarPayload } from '../../core/hangarWar/types';
 import {
   HANGAR_CATALOGUE,
@@ -45,6 +49,7 @@ import {
   resolveSetupSeed,
   type SceneSetupState,
 } from '../core/sceneSetup';
+import { resolveHullDefinition } from '../hangarWar/hangarDeployment';
 import {
   buildHangarScreenModel,
   renderHangarScreen,
@@ -91,10 +96,20 @@ export interface GymHangarData extends SceneSetupState {
  * booting a scene. A partial ring renders from the hexes the payload knows
  * about — a partial ring is never discarded or padded.
  *
+ * The hull line announces the fleet's resolved equipment cap, derived through
+ * the **same** pure resolver chain the deployment builder runs
+ * (`resolveActiveHull` → `resolveHullDefinition` → `hangarEquipmentCap`), so
+ * the gym can never show a capacity the game would not fly
+ * (AH-0MY7ZD3S5007H4HE, gym↔game parity).
+ *
  * @param payload — the payload to summarise.
+ * @param catalogue — the unlock catalogue in use (defaults to the shipped one).
  * @returns the summary lines, in render order.
  */
-export function hangarSummaryLines(payload: HangarWarPayload): string[] {
+export function hangarSummaryLines(
+  payload: HangarWarPayload,
+  catalogue: readonly HangarEntry[] = HANGAR_CATALOGUE,
+): string[] {
   const { hangar, ring } = payload;
   const held = ring.hexes.filter((hex) => hex.held).length;
   const loadout = hangar.activeLoadout;
@@ -108,9 +123,13 @@ export function hangarSummaryLines(payload: HangarWarPayload): string[] {
       ? (resolved.powerUps ?? []).join(', ')
       : 'none';
 
+  const equipmentCap = hangarEquipmentCap(
+    resolveHullDefinition(resolveActiveHull(hangar, catalogue), catalogue),
+  );
+
   return [
     `Banked salvage: ${hangar.bankedMinerals} minerals · ${hangar.bankedCores} cores`,
-    `Hull ${hangar.activeHull} · starting weapons ${weapons} · power-ups ${powerUps} · modifiers ${modifiers}`,
+    `Hull ${hangar.activeHull} · starting weapons ${weapons} · power-ups ${powerUps} · modifiers ${modifiers} · equipment cap ${equipmentCap}`,
     `Ring ${ring.ringIndex} — ${held}/${ring.hexes.length} hexes held`,
     `Pending attacks: ${payload.pendingAttacks.length} · best score: ${payload.bestScore}`,
   ];
@@ -216,7 +235,23 @@ export class GymHangar extends Phaser.Scene {
 
   /** The summary lines rendered on screen, in display order. */
   getSummaryLines(): string[] {
-    return hangarSummaryLines(this.payload);
+    return hangarSummaryLines(this.payload, this.catalogue);
+  }
+
+  /**
+   * The deployed hull's resolved equipment capacity (AH-0MY7ZD3S5007H4HE):
+   * the same pure chain the deployment builder runs
+   * (`resolveActiveHull` → `resolveHullDefinition` → `hangarEquipmentCap`),
+   * against the catalogue in use — so the gym displays exactly the cap the
+   * game's `buildHangarDeployment` would fly (gym↔game parity).
+   */
+  getEquipmentCap(): number {
+    return hangarEquipmentCap(
+      resolveHullDefinition(
+        resolveActiveHull(this.payload.hangar, this.catalogue),
+        this.catalogue,
+      ),
+    );
   }
 
   /**

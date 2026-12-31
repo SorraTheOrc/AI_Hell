@@ -101,6 +101,8 @@ export interface FinaliseRecordingResult {
   outputPath: string;
   partialPath: string | null;
   jsonl: string | null;
+  /** Set when the final telemetry read failed and the recording degraded. */
+  readError?: string;
 }
 
 export function finaliseRecording(
@@ -117,6 +119,9 @@ export interface CheckpointState {
 export interface CheckpointRead {
   total: number;
   chunk: string;
+  ok?: boolean;
+  error?: string;
+  changed?: boolean;
 }
 
 /** Advances the checkpoint state by one bounded page read (pure). */

@@ -59,7 +59,7 @@ VITE_TELEMETRY_ENABLED=true VITE_TELEMETRY_CONSENT=true npm run build
 | `VITE_TELEMETRY_BUFFER_CAPACITY` | Ring-buffer capacity, in records | `512` |
 | `VITE_TELEMETRY_BATCH_SIZE` | Buffer size that triggers a flush | `64` |
 | `VITE_TELEMETRY_MAX_UPLOAD_MESSAGE_BYTES` | Cap on the CDP message any dev telemetry upload (a streamed part or the run-end final part) may produce (UTF-8 bytes; positive integer, clamped to 16 MiB) | `8388608` (8 MiB) |
-| `VITE_TELEMETRY_MAX_RETAINED_MESSAGE_BYTES` | Retention cap for the dev JSONL sink's in-memory buffer: below it a run is retained byte-identically; above it the oldest **confirmed/skipped** records are dropped first (UTF-8 bytes; positive integer) | `16777216` (16 MiB) |
+| `VITE_TELEMETRY_MAX_RETAINED_MESSAGE_BYTES` | Retention cap for the dev JSONL sink's in-memory buffer: below it a run is retained byte-identically; above it the oldest **confirmed/skipped** records are dropped first, except the run's pinned `run_header` record, which is never evicted (AH-0MY7KUFU50063YV2) (UTF-8 bytes; positive integer) | `16777216` (16 MiB) |
 | `VITE_APP_VERSION` / `VITE_GIT_COMMIT` | Build metadata written to the run header | `0.0.0-dev` / `unknown` |
 
 The consent gate works as follows (see
@@ -129,7 +129,13 @@ cap (default 16 MiB, `VITE_TELEMETRY_MAX_RETAINED_MESSAGE_BYTES`): content the
 dev server has already confirmed (or that was finally skipped as over-cap) is
 dropped first, oldest first, and the oldest unconfirmed records only as the
 final bound, so memory stays bounded even when a session outgrows the cap
-(AH-0MWDGPZL8005QU13). Below the cap — every normal demo run — the buffer is
+(AH-0MWDGPZL8005QU13). The run's first `run_header` record is **pinned**
+(AH-0MY7KUFU50063YV2): it is never evicted, so a long capture (50 s+, or any
+run past the cap) still exposes its `runSeed` and `startedAt` to the exported
+action-intensity series and `<stem>.capture.json` join anchor instead of going
+headerless/approximate. The pin costs at most one header line (~150 bytes) on
+top of the cap and is cleared when a new run starts. Below the cap — every
+normal demo run — the buffer is
 byte-identical to today's and remains exposed to the Node tooling through the
 dev-gated `window.__aiHellTelemetry` accessor, so
 `npm run record`, `npm run capture` and `npm run verify-dev-telemetry` read
@@ -189,7 +195,10 @@ the run, and run end sends one final part that completes it
   is **never cleared mid-run** and is bounded by a retention cap
   (`VITE_TELEMETRY_MAX_RETAINED_MESSAGE_BYTES`, default 16 MiB) that drops the
   oldest confirmed/skipped content first, oldest unconfirmed only as the final
-  bound — only the upload watermark advances below the cap.
+  bound — only the upload watermark advances below the cap. The run's
+  `run_header` record is pinned and never evicted, so `read()` (the
+  `window.__aiHellTelemetry` accessor the capture tooling reads) always leads
+  with it (AH-0MY7KUFU50063YV2).
 - **Run key.** Each run has a deterministic, run-scoped key,
   `<startedAt>-<runSeed>`, derived from the run header at `startRun()`, so one
   run's parts can never be merged into another run.

@@ -47,6 +47,12 @@ import { GAME_HEIGHT, GAME_WIDTH, GITHUB_REPO_URL } from '../core/constants';
 import { GAME_VERSION } from '../core/version';
 import { FocusManager } from '../utils/focusManager';
 import { installGameAudio } from '../audio/effects';
+import {
+  MusicPlayer,
+  setActiveMusicPlayer,
+} from '../audio/music/musicPlayer';
+import { createBeatClock } from '../utils/beat';
+import { loadRules } from '../core/rules';
 import { loadTelemetryConsent } from '../core/telemetryConsentStore';
 import {
   clearCheckpoint,
@@ -191,6 +197,21 @@ export class MenuScene extends Phaser.Scene {
   /** The focusable controls in focus order (label + text object). */
   private controls: { label: string; text: Phaser.GameObjects.Text }[] = [];
 
+  /**
+   * Menu/attract ambient music player (AH-0MVMH34700084SGM). Created in
+   * `create()` but kept silent until a user gesture unlocks it; playback state
+   * changes commit only on bar boundaries of the shared beat clock.
+   */
+  private musicPlayer: MusicPlayer | null = null;
+
+  /**
+   * Set when the menu starts a PlayScene, handing the unlocked ambient music
+   * player to the scene's shared combat-music driver instead of disposing it
+   * (AH-0MVMH3B84007LT7Q AC1): the wave start is then a genuine
+   * AMBIENT → WAVE_COMBAT bar-boundary transition.
+   */
+  private handOffMusicToScene = false;
+
   /** Idle-attract timer; rescheduled on any input and cleared on shutdown. */
   private attractTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -255,6 +276,16 @@ export class MenuScene extends Phaser.Scene {
     // AudioContext exists and gameplay cues are audible from the first shot.
     installGameAudio(this.sound);
 
+    // Menu/attract ambient music (AH-0MVMH34700084SGM): shares the single
+    // AudioContext owned by the playback provider and the run's shared beat
+    // clock (bar-aligned transitions). Silent until a user gesture.
+    this.handOffMusicToScene = false;
+    this.musicPlayer?.dispose();
+    this.musicPlayer = new MusicPlayer({
+      clock: createBeatClock({ bpm: loadRules().beatBpm }),
+    });
+    setActiveMusicPlayer(this.musicPlayer);
+
     // ── Background ───────────────────────────────────────────────
     this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x000000).setOrigin(0);
 
@@ -292,7 +323,7 @@ export class MenuScene extends Phaser.Scene {
       });
       continueButton.on('pointerdown', () => {
         resumeAudioContext(this.sound);
-        this.scene.start('PlayScene', { demo: false, resume: true });
+        this.startPlayScene({ demo: false, resume: true });
       });
       this.controls.push({
         label: `⏵  Continue Skirmish — Level ${checkpoint.level}`,
@@ -305,7 +336,7 @@ export class MenuScene extends Phaser.Scene {
       // keyboard and pointer resume through the same code path.
       this.focusManager.register(continueButton, () => {
         resumeAudioContext(this.sound);
-        this.scene.start('PlayScene', { demo: false, resume: true });
+        this.startPlayScene({ demo: false, resume: true });
       });
     }
 
@@ -341,7 +372,7 @@ export class MenuScene extends Phaser.Scene {
       // truthy `data`, so a no-argument start after a demo would reuse the
       // stale `{ demo: true }` payload and leave the bot in control
       // (AH-0MUY4881P007FJ8R).
-      this.scene.start('PlayScene', { demo: false });
+      this.startPlayScene({ demo: false });
     });
 
     this.controls.push({ label: '▶  Skirmish', text: playButton });
@@ -655,7 +686,7 @@ export class MenuScene extends Phaser.Scene {
       resumeAudioContext(this.sound);
       // Explicit non-demo payload (see the pointerdown handler above) so a
       // normal start after a demo never inherits `{ demo: true }`.
-      this.scene.start('PlayScene', { demo: false });
+      this.startPlayScene({ demo: false });
     });
     if (hangarWarButton) {
       this.focusManager.register(hangarWarButton, () => {
@@ -686,8 +717,14 @@ export class MenuScene extends Phaser.Scene {
     // input resets the countdown. `scheduleAttractTimer` is the single entry
     // point, so the timeout lives in one place.
     this.scheduleAttractTimer();
-    this.input.keyboard?.on('keydown', () => this.scheduleAttractTimer());
-    this.input.on('pointerdown', () => this.scheduleAttractTimer());
+    this.input.keyboard?.on('keydown', () => {
+      this.scheduleAttractTimer();
+      this.handleMusicGesture();
+    });
+    this.input.on('pointerdown', () => {
+      this.scheduleAttractTimer();
+      this.handleMusicGesture();
+    });
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.focusManager.shutdown();
@@ -695,7 +732,51 @@ export class MenuScene extends Phaser.Scene {
       // clearing it keeps the intent explicit (never fires off-menu, AC4).
       this.attractTimer?.remove(false);
       this.attractTimer = null;
+      // Release the music voice and unregister the live-settings target —
+      // unless a PlayScene is taking ownership of the unlocked menu player so
+      // ambient transitions into combat music (AH-0MVMH3B84007LT7Q AC1).
+      if (this.handOffMusicToScene) {
+        this.handOffMusicToScene = false;
+        this.musicPlayer = null;
+      } else {
+        this.musicPlayer?.dispose();
+        setActiveMusicPlayer(null);
+        this.musicPlayer = null;
+      }
     });
+  }
+
+  /**
+   * Records a user gesture for menu/attract music (GDD §7.3 autoplay
+   * discipline) and requests the menu/attract state. Called from the scene's
+   * pointer/keyboard gesture handlers; the state machine commits the entry on
+   * the next bar boundary of the shared beat clock.
+   */
+  handleMusicGesture(): void {
+    const player = this.musicPlayer;
+    if (player === null) return;
+    player.unlock();
+    player.requestState('MENU_ATTRACT');
+  }
+
+  /**
+   * Starts a PlayScene run, handing the unlocked menu music player to the
+   * scene's shared combat-music driver (bar-boundary AMBIENT → WAVE_COMBAT).
+   */
+  private startPlayScene(data: Record<string, unknown>): void {
+    this.handOffMusicToScene = true;
+    this.scene.start('PlayScene', data);
+  }
+
+  /** The menu's music player (exposed for tests; null when torn down). */
+  getMusicPlayer(): MusicPlayer | null {
+    return this.musicPlayer;
+  }
+
+  /** Advances the shared menu beat clock and applies due bar-boundary music changes. */
+  update(_time: number, delta: number): void {
+    if (this.musicPlayer === null) return;
+    void this.musicPlayer.update(delta);
   }
 
   /**
@@ -760,7 +841,7 @@ export class MenuScene extends Phaser.Scene {
     // `seed` is omitted rather than passed as `undefined` so the payload keeps
     // the exact shape a production attract start sends (`PlayScene.init`
     // treats an absent seed as "no pin", and an explicit one as the run seed).
-    this.scene.start('PlayScene', {
+    this.startPlayScene({
       demo: true,
       demoDwellMs,
       demoCycleIndex: this.demoCycleIndex,

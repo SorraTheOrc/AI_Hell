@@ -584,6 +584,17 @@ export interface ArenaConfig {
    * caller that passes nothing gets byte-identical runs.
    */
   readonly wave?: BotWave | null;
+  /**
+   * **Opt-in** campaign wave clock (AH-0MY6201HX008YXIR): when `true` in
+   * full-campaign mode, the snapshot the policy reads carries a running timed
+   * wave (`active: true`, a `WAVE_TIME_LIMIT_SECONDS` clock counting down
+   * from the tick the current campaign wave spawned) instead of the historic
+   * `wave: null`. The arena's campaign does not simulate wave timeouts, so
+   * this only supplies the bot its shipped time signal for the collection
+   * licence measurement; absent/`false` keeps every existing campaign run
+   * byte-identical.
+   */
+  readonly campaignWaveClock?: boolean;
 }
 
 /** The shaped result of one headless arena run. */

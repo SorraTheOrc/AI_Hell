@@ -513,7 +513,16 @@ export async function probeRecordingInPage(options = {}, scope = globalThis) {
     }
     return 0;
   };
-  let frameCount = readDecodedFrames();
+  // The frame count of the recorded file, counted from its WebM container by
+  // the Node side (`scripts/capture-webm-frames.mjs`). `getVideoPlaybackQuality`
+  // only counts the frames the decoder read around this probe's seeks (a
+  // healthy 256 s clip with 14,131 frames was reported as 366), so the
+  // container count is authoritative whenever it is supplied; the decoded
+  // count is the fallback for callers that have no file (AH-0MY7A8715005UJBZ).
+  const containerFrames = Number(opts.containerFrameCount);
+  const hasContainerFrames =
+    Number.isFinite(containerFrames) && containerFrames > 0;
+  let frameCount = hasContainerFrames ? containerFrames : readDecodedFrames();
 
   const full = doc.createElement('canvas');
   full.width = width || 960;
@@ -638,8 +647,11 @@ export async function probeRecordingInPage(options = {}, scope = globalThis) {
   }
 
   // Re-read after the end seek: the frame counter is monotonic and the last
-  // read is the most complete one.
-  frameCount = Math.max(frameCount, readDecodedFrames());
+  // read is the most complete one. A container count is already the whole
+  // file's frame count, so it is never replaced by the decoder's partial one.
+  frameCount = hasContainerFrames
+    ? containerFrames
+    : Math.max(frameCount, readDecodedFrames());
   const effectiveFps =
     frameCount > 0 && Number.isFinite(durationSeconds) && durationSeconds > 0
       ? frameCount / durationSeconds
@@ -652,8 +664,9 @@ export async function probeRecordingInPage(options = {}, scope = globalThis) {
     width,
     height,
     durationSeconds,
-    // Decoded frames and their rate over the clip: `null` when the browser
-    // exposes no frame count (the verdict then simply does not judge it).
+    // Video frames and their rate over the clip: `null` when neither the
+    // container count nor the browser exposes a frame count (the verdict then
+    // simply does not judge it).
     frameCount,
     effectiveFps,
     nonBlackFraction: nonBlackTotal / fractions.length,
@@ -675,11 +688,28 @@ export async function probeRecordingInPage(options = {}, scope = globalThis) {
     audioProbeBytes,
     audioProbeCapped,
     sampleProbes,
+    // The unmasked renderer string is the only honest evidence of which
+    // WebGL backend rendered the clip (`ANGLE (AMD, … (RADV RENOIR))` versus
+    // SwiftShader); the masked `gl.RENDERER` only ever says `WebKit WebGL`
+    // (AH-0MY7A8715005UJBZ).
     renderer: (() => {
       const canvas = doc.querySelector('#game-container canvas');
       const gl =
         canvas && (canvas.getContext('webgl2') || canvas.getContext('webgl'));
-      return gl ? gl.getParameter(gl.RENDERER) : 'unknown';
+      if (!gl) return 'unknown';
+      try {
+        const ext =
+          typeof gl.getExtension === 'function'
+            ? gl.getExtension('WEBGL_debug_renderer_info')
+            : null;
+        if (ext) {
+          const unmasked = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+          if (typeof unmasked === 'string' && unmasked !== '') return unmasked;
+        }
+      } catch {
+        // Fall through to the masked renderer string.
+      }
+      return gl.getParameter(gl.RENDERER) ?? 'unknown';
     })(),
   };
 

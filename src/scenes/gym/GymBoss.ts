@@ -223,6 +223,10 @@ export class GymBoss extends GymFormationScene<
     // minion wave, spawned from the shared `planMinionSpawns`
     // (AH-0MUII3E5E006A93F, AC3).
     this._spawnBossMinions(1);
+    // Boss spawn drives the shared BOSS music state and the immediate
+    // boss-arrival cut-in stinger (AH-0MVMH3H0D0083NQT AC1, AC5), mirroring
+    // PlayScene.spawnBoss through the same shared core hook.
+    this.notifyBossSpawnForMusic();
 
     // Update status line with initial Boss phase.
     const boss = this.formationEntities[0] as Boss;
@@ -398,7 +402,10 @@ export class GymBoss extends GymFormationScene<
     const result = boss.takeDamage();
 
     if (result.destroyed) {
-      // Boss destroyed.
+      // Boss destroyed — the run-end coda matches the game's boss-victory
+      // path (AH-0MVMH3MP20008CZ8 AC1): the shared core requests RESOLVE and
+      // fires the victory stinger, and the gym's shared tick advances it.
+      this.notifyRunEndForMusic(true);
       this.statusText.setText(
         `Boss destroyed! — boss: ${this.aliveCount}`,
       );
@@ -408,7 +415,9 @@ export class GymBoss extends GymFormationScene<
     // Update the status line with the new phase.
     if (result.phaseAdvanced) {
       // Phase advanced: summon that phase's minion wave through the shared
-      // planner, mirroring `PlayScene._damageBoss` (AC3).
+      // planner, mirroring `PlayScene._damageBoss` (AC3), and fire the shared
+      // boss-phase-shift music stinger (AH-0MVMH3H0D0083NQT AC1, AC5).
+      this.notifyBossPhaseShiftForMusic(boss.getPhaseNumber());
       this._spawnBossMinions(boss.getPhaseNumber());
     }
     this.statusText.setText(

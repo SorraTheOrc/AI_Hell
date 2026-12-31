@@ -90,7 +90,7 @@ one actionable message (see
 |---|---|
 | Playwright (npm) | `1.55.1` (devDependency; chosen to match the browser already cached on the host — any 1.55.x works) |
 | Chromium | `140.0.7339.186` (Playwright build **v1193**) |
-| Renderer | `Phaser.AUTO` → **WebGL**, via headless Chromium's software (SwiftShader) backend |
+| Renderer | `Phaser.AUTO` → **WebGL**, on the host **hardware GPU** via ANGLE/Vulkan (`--use-gl=angle --use-angle=vulkan --ignore-gpu-blocklist`), with headless Chromium's software (SwiftShader) backend as the documented fallback (AH-0MY7A8715005UJBZ) |
 | Encoder | browser-native `MediaRecorder`, preferring `video/webm;codecs=vp9,opus` (falls back to VP8+Opus, then plain WebM) |
 | Audio | the game's own SFX, tapped from its single shared `AudioContext` and encoded as **Opus 48 kHz stereo** |
 | Output | `.webm` (VP9 + Opus), **960×540 @ 60 fps** capture of the game canvas, plus **`<stem>.action.jsonl`** (per-run action-intensity series) and **`<stem>.capture.json`** (§7.5 video-join anchor) alongside each WebM (AH-0MVDV4DMY001Z7CU) |
@@ -102,9 +102,15 @@ one actionable message (see
 1. Starts the **Vite dev server programmatically** (`createServer` from the
    `vite` package) with `server.open: false`, so no browser window is opened
    by the usual `npm run dev` config.
-2. Launches **headless Chromium** through Playwright with
-   `--enable-unsafe-swiftshader` (required for software WebGL in headless
-   mode) and `--no-sandbox`.
+2. Launches **headless Chromium** through Playwright on the **hardware GPU**
+   (ANGLE/Vulkan: `--use-gl=angle --use-angle=vulkan --ignore-gpu-blocklist`,
+   plus `--no-sandbox`), so the host iGPU renders the WebGL scene
+   (AH-0MY7A8715005UJBZ). If the GPU launch fails or the browser's WebGL
+   renderer turns out to be a software rasteriser
+   (`WEBGL_debug_renderer_info.UNMASKED_RENDERER_WEBGL`), it falls back to
+   `--enable-unsafe-swiftshader` and reports the reason. The active renderer is
+   logged at launch and repeated as the `Renderer:` line in every clip
+   report.
 3. Installs the **page-side Web Audio tap** with `page.addInitScript`, before
    any game script runs, so the wrapper is in place when the game first
    connects its master gain to `context.destination` (see
@@ -183,21 +189,43 @@ Every clip exports two artefacts alongside the WebM (basename-matched, e.g.
   capture_started − run_startedAt` is the exact constant a consumer
   subtracts from series `t` to get WebM timeline time
   (`videoTimeMs(t) = t − offsetMs`, clamped at 0). When either epoch is
-  missing (an older clip, telemetry off) the anchor flags itself
+  missing (an older clip, telemetry off, or a `null`/non-finite epoch — never
+  coerced to epoch 0, AH-0MY7KUFU50063YV2) the anchor flags itself
   `approximate` and the consumer falls back to the documented `--warmup`
-  heuristic (§7.5).
+  heuristic (§7.5). The telemetry sink pins the run's `run_header` record, so a
+  long capture (50 s+, past the retention cap) keeps its `runSeed`/`startedAt`
+  and exports an exact anchor (AH-0MY7KUFU50063YV2). A **negative** `offsetMs`
+  is never exported: it would mean
+  the telemetry run header started *after* `capture_started`, i.e. the buffer
+  holds a later run than the clip recorded, so the export is rejected and the
+  reason recorded in `seriesExportError` (AH-0MY73UAV4005U4BB).
+
+The telemetry buffer is **snapshotted at the end of recording** (promo and demo
+paths alike), before the encode/probe/remux can take seconds, because the game
+resets its per-run buffer when the next run starts; the exported buffer is then
+validated against `captureStarted` and a later-run buffer is rejected rather
+than silently written (AH-0MY73UAV4005U4BB).
 
 The export is **additive and tolerant**: it cannot fail a clip (a failed
 write degrades to `seriesOutput: null`/`anchorOutput: null` on the result),
 and a telemetry-less or interrupted run writes a valid **header-only**
-series (AC3). The dev JSONL sink keeps the run in an **in-memory, per-run
+series (AC3). It is **never silently truncated** (AH-0MY7TW3810021I59): the
+chunked read discards any partial/failed read and surfaces the reason in
+`seriesExportError` on the clip result (and the batch iteration record), so a
+degraded clip is visible instead of looking complete. The dev JSONL sink keeps
+the run in an **in-memory, per-run
 buffer** (`startRun()` resets it), which the dev-gated
 `window.__aiHellTelemetry.read()` accessor exposes to the capture script
-(AH-0MVIRYGD1000JVY3). Telemetry never uses `localStorage`, so a long busy
+(AH-0MVIRYGD1000JVY3); its optional O(1) `byteLength()` lets the chunked read
+detect a buffer reset between slices (AH-0MY7TW3810021I59). Telemetry never
+uses `localStorage`, so a long busy
 run is captured in full — there is no storage-quota truncation, and the
 previous prefix-only series for long runs can no longer occur. The accessor
 is installed only in a dev build, so a production bundle has no telemetry
-page global at all.
+page global at all. The same visible-degradation rule applies when
+`scripts/record-session.mjs` finalises a recording through the same chunked
+read: a failed final read keeps the crash-safe checkpoint partial and reports
+the failure instead of writing a truncated recording.
 
 ## Compiling captured clips with vidc
 
@@ -226,8 +254,8 @@ node scripts/render-promo.mjs --help
 
 `capture:promo` does **not** concatenate every clip any more. It reads each
 capture's recorded action-intensity series (`<stem>.action.jsonl`) and its join
-anchor (`<stem>.capture.json`), plans an **intensity arc** — 10 s high → 8 s
-medium → 8 s medium+ → 10 s very high of gameplay, ≈36.75 s rendered with the
+anchor (`<stem>.capture.json`), plans an **intensity arc** — 8.4 s high → 8 s
+medium → 8 s medium+ → 10 s very high of gameplay, ≈35.15 s rendered with the
 black holds — and writes that
 edit as an editable OpenTimelineIO document, `<dir>/promo.otio`
 (`scripts/intensity-arc.mjs` plans; `scripts/otio-write.mjs` emits). The
@@ -245,9 +273,9 @@ calibration behind them are documented in
 
 | Band | Threshold | Target |
 |---|---|---|
-| `high` | `0.65 ≤ I < 0.75` | 10 s |
+| `high` | `0.62 ≤ I < 0.75` | 8.4 s |
 | `medium` | `0.40 ≤ I < 0.55` | 8 s |
-| `medium+` | `0.55 ≤ I < 0.65` | 8 s |
+| `medium+` | `0.55 ≤ I < 0.62` | 8 s |
 | `very high` | `I ≥ 0.75` | 10 s |
 
 No cut is shorter than **8 s**: `DEFAULT_INTENSITY_ARC_CONFIG.minWindowSeconds`
@@ -261,7 +289,7 @@ native fade-to-black, so the emitted `.otio` composes one from a pure-black
 filler clip cross-faded on each side; the two fades overlap the filler, leaving
 only the hold visible. The junction therefore consumes **no** gameplay footage —
 the planner applies no fade compensation — and the holds extend the rendered
-timeline, so the arc's 36 s of gameplay renders as ≈36.75 s (the 8-frame hold
+timeline, so the arc's 34.4 s of gameplay renders as ≈35.15 s (the 8-frame hold
 snaps to 0.267 s at 30 fps). Cuts land on local `smoothed` minima within 0.25 s
 of the planned edge, so a cut never falls mid-spike, and no footage is used
 twice.
@@ -303,6 +331,20 @@ rather than clobbered). `--dry-run` reports the deficits and how many runs the
 first batch would record, writing nothing, recording nothing and spawning no
 `vidc`.
 
+**Fill batches capture with a 3 000 ms tail, not the 5 000 ms default**
+(AH-0MY7T2BC90075QP8). The demo `GameOverScene` restarts the run ≈5.0 s after
+`run_end` and resets the page's telemetry buffer, so a fill clip recorded with
+the default tail would snapshot only **after** the restart — yielding
+header-only / unusable series. `defaultRecordRuns` therefore passes
+`PROMO_FILL_TAIL_MS` (`scripts/render-promo.mjs`), derived as
+`DEMO_GAME_OVER_DWELL_MS − PROMO_FILL_SNAPSHOT_MARGIN_MS` (3 000 ms at the
+shipped 5 000 ms dwell) so the telemetry snapshot always lands before the
+defeat-restart dwell resets the buffer. A regression test pins
+fill-tail < dwell. The dwell clamp itself stays clamped to the 5 000 ms
+`DEMO_GAME_OVER_DWELL_MS` **constant** regardless of the caller's `--tail`;
+do not change it to track `--tail`, as that would re-open the race for any
+tail ≥ dwell.
+
 **The fill loop observes its own captures** (AH-0MXQ4DSHX002RCEZ). A recorded
 run is not progress until its footage is usable: `runCapture` reports a failed
 clip as `{ ok: false, error, partialPath, salvageMessage }` instead of throwing,
@@ -315,9 +357,18 @@ excludes. The loop therefore classifies each batch it records:
   does not advise retuning `DEFAULT_INTENSITY_ARC_CONFIG` — the arc was not the
   problem;
 - a batch of **usable** clips that left every short band's `longest available`
-  unchanged ends the run after that attempt with the per-band
-  `needs Xs, longest available Ys` detail, instead of re-recording the same
-  footage until `--max-runs` / `--max-wall-clock` is spent;
+  unchanged is a **non-improving batch**, and its stop is **rotation-aware**
+  (AH-0MY8UJUFL004OCJB): while the promo catalogue (`PROMO_FILL_SCENARIOS`) still
+  has scenarios untried since the last improving batch, the loop keeps
+  recording (advancing `scenarioOffset`) instead of treating one unlucky rotated
+  scenario as a verdict. Only a usable, non-improving batch that closes a full
+  catalogue rotation ends the run, with the per-band
+  `needs Xs, longest available Ys` detail and the number of catalogue scenarios
+  tried — instead of re-recording until `--max-runs` / `--max-wall-clock` is
+  spent. A batch that improves or fills a short band resets the tried-scenario
+  tracking, so the next plateau again gets a full rotation. An empty catalogue
+  (the plain-demo fallback) has nothing to rotate through and keeps the
+  single-non-improving-batch stop;
 - a runner that reports no per-clip outcome trips neither guard.
 
 A batch that adds footage and still cannot fill the arc keeps recording, bounded
@@ -549,9 +600,12 @@ npm run capture -- --scenario promo-blitz-hook   # records until run-ended
 npm run capture -- --all-scenarios --output promo/   # one clip per scenario
 ```
 
-On a busy host the capture reports `recording is stalled (N fps < 15 fps)` and
-`Capture produced a trivial clip` — that is an environment limit, not a
-scenario defect; wait for the host to be quiet and re-record. Each clip is
+On a busy host, or when the capture fell back to the software (SwiftShader)
+WebGL backend, the capture reports `recording is stalled (N fps < 15 fps)` and
+`Capture produced a trivial clip` — check the `WebGL renderer:` line in the
+capture log first (a SwiftShader line means the GPU backend was not obtained;
+see [Hardware GPU rendering and the SwiftShader fallback](#hardware-gpu-rendering-and-the-swiftshader-fallback)),
+then wait for the host to be quiet and re-record. Each clip is
 written next to its `<run-id>.action.jsonl` (action-intensity series) and
 `<run-id>.capture.json` (video-join anchor), which are the machine-checkable
 evidence for a cut.
@@ -822,7 +876,8 @@ early end is still detected. The payload shape is owned by the pure
 `buildRunEndedDetail` / `decodeRunEndedDetail` helpers in
 `scripts/capture-run-lifecycle.mjs`, shared by the game emitter and the
 capture decoder. The signal is gated by `import.meta.env.DEV`, so the shipped
-bundle stays inert (`npm run check-bundle` still passes).
+bundle stays inert (`npm run check-bundle` — `scripts/check-bundle-hygiene.mjs`
+— still passes).
 
 ### Tail, cap and exit code
 
@@ -940,10 +995,14 @@ control on the demo game-over screen (and ESC during the run) exits to
 
 Both decisions have a **single source** in `scripts/capture-run-lifecycle.mjs`:
 `resolveDemoGameOverDwellMs` (with `shouldDemoReturnToMenu`) resolves and
-clamps the dwell, and `resolveDemoKindAfterAdvance` picks the next demo
-(`arcade` vs `hangarWar`) and advances the cycle index for both `GameOverScene`
-and `MenuScene.scheduleAttractTimer`, so the defeat restart and the menu's
-attract timer cannot drift. `demoDwellMs` and `demoCycleIndex` travel in the
+clamps the dwell — against the 5 000 ms `DEMO_GAME_OVER_DWELL_MS` **constant**,
+never the caller's `--tail` — and `resolveDemoKindAfterAdvance` picks the next
+demo (`arcade` vs `hangarWar`) and advances the cycle index for both
+`GameOverScene` and `MenuScene.scheduleAttractTimer`, so the defeat restart
+and the menu's attract timer cannot drift. Because the restart resets the page's
+telemetry buffer, the promo fill loop captures with a shorter tail
+(`PROMO_FILL_TAIL_MS`, 3 000 ms) so its telemetry snapshot lands before the
+dwell elapses (AH-0MY7T2BC90075QP8); see the fill-loop section above. `demoDwellMs` and `demoCycleIndex` travel in the
 scene-start data (`MenuScene → PlayScene → GameOverScene` and the Hangar War
 `PlayScene → HexMapScene` return), so both survive a restart.
 
@@ -1361,7 +1420,12 @@ run-length-proportional message class existed when the capture reads the buffer
 back for the series export, so that read is **chunked** too
 (`readDevTelemetryBufferInChunks`, ≤ `TELEMETRY_READ_CHUNK_CHARS` = 2 Mi chars
 per slice) — no single page→node message on the capture path grows with the
-run. Measured on a 420 s `--diagnostics` soak (AH-0MVNVGP55002G0KH):
+run. Each chunked read takes **one** in-page snapshot of the buffer and slices
+from it (`readDevTelemetryChunk`), so the whole NDJSON is never re-joined per
+chunk; a page-side read failure returns an explicit `ok: false`/`error` result
+and the caller discards the partial read and surfaces `seriesExportError`
+(AH-0MY7TW3810021I59). Measured on a 420 s `--diagnostics` soak
+(AH-0MVNVGP55002G0KH):
 `transport.maxMessageBytes` fell from **37.9 MiB** pre-fix (the whole run's
 upload delivered as one message) to **4.63 MiB** post-fix — the largest
 message left on the path is a single chunked telemetry read, comfortably under
@@ -2387,16 +2451,30 @@ non-zero — so `npm run capture` can no longer silently emit a silent clip.
 
 ### Effective frame rate: rejecting a starved recording
 
-The probe also counts the clip's **decoded frames** and reports the
-**effective frame rate** (`effectiveFps` = decoded frames ÷ clip duration,
-alongside `frameCount`; `null` when the browser exposes no frame count).
+The probe also counts the clip's **video frames** and reports the
+**effective frame rate** (`effectiveFps` = video frames ÷ clip duration,
+alongside `frameCount`; `null` when no frame count is available). The frame
+count comes from the recorded WebM **container** — the `SimpleBlock`/`Block`
+elements of the video track, counted by `scripts/capture-webm-frames.mjs`,
+which agrees with `ffprobe -select_streams v:0 -count_packets` — and is handed
+to the page probe as `containerFrameCount`. It used to come from the page's
+`<video>.getVideoPlaybackQuality().totalVideoFrames`, which only counts the
+frames the decoder read around the probe's seeks: a healthy 256 s clip with
+14,131 frames (≈55 fps) was reported as 366 frames / 1.4 fps and rejected as
+stalled (AH-0MY7A8715005UJBZ). The decoded count is kept as the fallback when
+no container count is available (or when the probe can only measure a
+truncated in-page prefix).
 `isNonTrivialClip` rejects a recording below **`MIN_EFFECTIVE_FPS` (15 fps)**
 with the reason `recording is stalled (<fps> fps < 15 fps): the page rendered
-too slowly to record the scene — re-record on an idle host`
-(AH-0MVTI3O650064IM7).
+too slowly to record the scene — the WebGL backend (SwiftShader software
+rendering instead of the hardware GPU) and host load both starve the capture;
+check the capture log's renderer line (docs/dev/gameplay-capture.md) and
+re-record on an idle host` (AH-0MVTI3O650064IM7, reworded by
+AH-0MY7A8715005UJBZ).
 
-Why it matters: the capture renders through software WebGL (SwiftShader) and
-encodes with `MediaRecorder` on the same CPU. On a busy host the page can drop
+Why it matters: the capture encodes with `MediaRecorder` on the CPU, and when
+the WebGL backend falls back to SwiftShader (or the GPU request silently lands
+on it) it also renders on the same CPU. On a busy host the page can drop
 to a few frames per second — a 78 s clip was once recorded in 441 frames
 (≈5.7 fps) — and because Phaser **caps its delta**, game time then advances at
 a fraction of wall clock: a 10 s `captureMs` window contains almost no
@@ -2452,13 +2530,56 @@ format — both explicitly out of scope. Revisit once determinism lands.
 
 ### Headless WebGL reliability
 
-`Phaser.AUTO` resolves to **WebGL** in headless Chromium via the software
-(SwiftShader) backend, and it renders correctly — but it is CPU-rendered, so
-it is slower than a GPU and emits a deprecation warning unless
-`--enable-unsafe-swiftshader` is passed (the script passes it). If a future
-browser/config loses WebGL, force the renderer explicitly
-(`type: Phaser.CANVAS`) or fall back to approach C. Treat headless WebGL as
-"works, but verify after Playwright/Chromium upgrades".
+#### Hardware GPU rendering and the SwiftShader fallback
+
+`Phaser.AUTO` resolves to **WebGL** in headless Chromium. The capture asks for
+the host **hardware GPU** through ANGLE's Vulkan backend and adds
+`--ignore-gpu-blocklist` and `--enable-gpu-rasterization`:
+
+```
+--no-sandbox
+--disable-background-timer-throttling
+--disable-backgrounding-occluded-windows
+--disable-renderer-backgrounding
+--ignore-gpu-blocklist
+--enable-gpu-rasterization
+--use-gl=angle
+--use-angle=vulkan
+```
+
+The explicit `--use-gl=angle --use-angle=vulkan` pair is required: with only
+the blocklist/rasterisation switches Chromium still picks ANGLE's SwiftShader
+Vulkan device on a GPU-capable host (the same finding as the frame-time
+harness, `scripts/perf-launch.mjs`). Both the capture and the harness build
+their switches from that module, so the two can never drift apart.
+
+**Requirement:** a **Vulkan-capable GPU with a working driver on the capture
+host** (this host: the AMD Renoir iGPU, `/dev/dri/renderD128`, rendering as
+`ANGLE (AMD, Vulkan 1.4.335 (AMD Radeon Graphics (RADV RENOIR)), radv)`). With
+that backend the page clears the 15 effective-fps floor on an idle host, where
+SwiftShader stalls at 4–10 fps and every take is rejected as stalled
+(AH-0MY7A8715005UJBZ).
+
+**Fallback:** the capture never fails just because the GPU is unavailable. If
+the hardware launch throws, or the browser's unmasked renderer
+(`WEBGL_debug_renderer_info.UNMASKED_RENDERER_WEBGL`, classified by the shared
+software-rasteriser patterns in `scripts/perf-report.mjs`) is a software
+rasteriser (SwiftShader, llvmpipe, …) or cannot be read at all, the hardware
+browser is closed and the capture relaunches with
+`--enable-unsafe-swiftshader` (the software backend), reporting why in the
+capture log (`GPU WebGL backend unavailable (…); falling back to the software
+(SwiftShader) WebGL backend.`). SwiftShader renders correctly but on the CPU,
+so expect low effective fps there — see
+[Effective frame rate](#effective-frame-rate-rejecting-a-starved-recording).
+
+The active backend is printed at launch (`WebGL renderer: … (hardware GPU)` or
+`… (software SwiftShader fallback)`) and each clip report's `Renderer:` line
+carries the unmasked string, so a capture log always says which backend
+rendered it.
+
+If a future browser/config loses WebGL altogether, force the renderer
+explicitly (`type: Phaser.CANVAS`) or fall back to approach C. Treat headless
+WebGL as "works, but verify after Playwright/Chromium upgrades".
 
 ### Audio capture
 
@@ -2664,6 +2785,12 @@ full`) or `npm run build`.
 | `scripts/capture-recording-pipeline.d.mts` | Types for the shared pipeline |
 | `scripts/capture-diagnostics.mjs` | Additive `--diagnostics` investigation mode: per-chunk base64 sizing, node RSS samples, page heap at clip end, CDP pipe transport tap + overflow classification, `<stem>.diagnostics.json` writer |
 | `scripts/capture-diagnostics.d.mts` | Types for the diagnostics tracker/tap |
+| `scripts/capture-launch.mjs` | Capture-browser launch args (hardware GPU via ANGLE/Vulkan, SwiftShader fallback), the pure renderer classification and the GPU→SwiftShader fallback launcher (AH-0MY7A8715005UJBZ) |
+| `scripts/capture-launch.d.mts` | Types for the capture-launch module |
+| `scripts/capture-launch.test.ts` | Hermetic tests for the GPU/SwiftShader launch args, renderer probe/classification and the fallback path |
+| `scripts/capture-webm-frames.mjs` | Streaming EBML walker counting a recorded WebM's video-track frames (`SimpleBlock`/`Block`), the authoritative `effectiveFps` numerator (agrees with `ffprobe -count_packets`) (AH-0MY7A8715005UJBZ) |
+| `scripts/capture-webm-frames.d.mts` | Types for the WebM frame counter |
+| `scripts/capture-webm-frames.test.ts` | Hermetic tests for the counter (live unknown-size masters, video/audio track filtering, chunk boundaries, missing file) |
 | `scripts/capture-probe.mjs` | Probe-source selection + streamed probe: pure `chooseProbeSource`/`resolveAudioProbeRange`/`buildProbeFileUrl` helpers and the self-contained page-side `probeRecordingInPage` (long clips probe the streamed file over HTTP, short clips keep the in-page Blob) |
 | `scripts/capture-probe.d.mts` | Types for the probe-source selection + streamed probe |
 | `scripts/capture-probe.test.ts` | Hermetic tests for source selection, the bounded audio prefix, the served-URL builder and the page-side probe (capped-audio reporting, contract fields, fade `sampleProbes`) |

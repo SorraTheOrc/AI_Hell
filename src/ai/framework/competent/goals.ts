@@ -516,31 +516,86 @@ export function mineralValueWeight(
 }
 
 /**
+ * How much of the wave's time limit is still left, in `[0, 1]`, or `0` when
+ * the source reports no running timed wave (a continuous horde has no clock).
+ */
+function timedWavePlentyTime(view: BotGoalView): number {
+  // "Plenty of time before the next wave" only applies to a genuine timed
+  // wave: a continuous horde (no wave clock) gives no such licence and must
+  // keep focus fire, so it never over-collects under siege.
+  return view.snapshot.wave?.active === true
+    ? clamp01(1 - view.world.wavePressure)
+    : 0;
+}
+
+/**
+ * The thin-screen collection licence (AH-0MY6201HX008YXIR · AC1/AC2):
+ * whether the bot may soften its `engage-enemy` hard primary and relax its
+ * collection payoff this tick.
+ *
+ * It requires **both** conditions the producer's rule names, as a
+ * conjunction:
+ *
+ * - **few bodies** — the combined live **non-boss** enemies and live
+ *   asteroids count is strictly below `collectionLicenceBodyThreshold`
+ *   (asteroids are partitioned out of `liveEnemies` by the world model, and
+ *   the boss sits in its own slot so it is excluded from the tally); and
+ * - **plenty of time** — a timed wave is running (`wave.active === true`) and
+ *   its remaining-time fraction (`1 - wavePressure`) is at least
+ *   `collectionLicenceMinPlentyTime`. A continuous horde with no wave clock
+ *   never qualifies.
+ *
+ * `collectionLicenceBodyThreshold = 0` is the kill switch: the licence never
+ * applies, reproducing the pre-change relaxation and hard-primary refusal
+ * exactly.
+ */
+export function collectionLicenceActive(
+  view: BotGoalView,
+  t: CompetentBotTunables,
+): boolean {
+  if (!(t.collectionLicenceBodyThreshold > 0)) return false;
+  const bodies =
+    view.world.liveEnemies.length + view.world.liveAsteroids.length;
+  if (bodies >= t.collectionLicenceBodyThreshold) return false;
+  if (view.snapshot.wave?.active !== true) return false;
+  return (
+    timedWavePlentyTime(view) >= clamp01(t.collectionLicenceMinPlentyTime)
+  );
+}
+
+/**
  * Dynamic-prioritisation relaxation in `[0, 1]` (producer guidance,
- * AH-0MWJ1680Z001QYV2): how much the bot should favour sweeping up a
- * secondary when the threat is thinning and/or there is plenty of time before
- * the wave limit. It uses the **larger** of two signals (either is enough):
+ * AH-0MWJ1680Z001QYV2; thin-screen licence AH-0MY6201HX008YXIR · AC1).
+ *
+ * With the licence enabled (`collectionLicenceBodyThreshold > 0`) collection
+ * is relaxed **only** while the licence holds (few combined bodies *and*
+ * plenty of timed-wave time left), by the plenty-time signal scaled by
+ * `collectionLicenceRelaxation`. Otherwise the relaxation is zero.
+ *
+ * With the licence disabled (the compiled-default kill switch, threshold
+ * `0`) this preserves the pre-change formula exactly: the **larger** of
  *
  * - **few enemies** — 1 at an empty screen, falling to 0 at
  *   `diversionRelaxEnemyCount` live non-asteroid enemies; and
- * - **plenty of time** — `1 - wavePressure` (a fresh timed wave leaves time to
- *   sweep), scaled by `diversionOpportunityWeight`.
+ * - **plenty of time** — `1 - wavePressure`, scaled by
+ *   `diversionOpportunityWeight`.
  */
 export function diversionOpportunity(
   view: BotGoalView,
   t: CompetentBotTunables,
 ): number {
+  const plentyTime = timedWavePlentyTime(view);
+  if (t.collectionLicenceBodyThreshold > 0) {
+    return collectionLicenceActive(view, t)
+      ? clamp01(plentyTime * clamp01(t.collectionLicenceRelaxation))
+      : 0;
+  }
   const enemyCount = view.world.liveEnemies.length;
   const presence =
     t.diversionRelaxEnemyCount > 0
       ? clamp01(enemyCount / t.diversionRelaxEnemyCount)
       : 1;
   const fewEnemy = clamp01(1 - presence);
-  // "Plenty of time before the next wave" only applies to a genuine timed
-  // wave: a continuous horde (no wave clock) gives no such licence and must
-  // keep focus fire, so it never over-collects under siege.
-  const plentyTime =
-    view.snapshot.wave?.active === true ? clamp01(1 - view.world.wavePressure) : 0;
   return clamp01(Math.max(fewEnemy, plentyTime * t.diversionOpportunityWeight));
 }
 
@@ -845,6 +900,16 @@ interface GoalExtras {
   /** Boss break-off whitelist flags (AH-0MX2HTNV3004IKEV · AC4). */
   readonly permitsBossBreakOff?: boolean;
   isBossBreakOff?: (view: BotGoalView) => boolean;
+  /**
+   * Thin-screen collection break-off whitelist (AH-0MY6201HX008YXIR): a hard
+   * primary that permits a `collect-mineral` / `collect-powerup` diversion
+   * while the licence holds.
+   */
+  permitsCollectionBreakOff?: (view: BotGoalView) => boolean;
+  /** Whether a secondary is a collection diversion (licence whitelist). */
+  readonly isCollectionBreakOff?: boolean;
+  /** Whether this is the engage-enemy primary the licence softens. */
+  readonly isCollectionLicencePrimary?: boolean;
 }
 
 /** A `survive` goal: valid only while a shot urgently threatens the ship. */
@@ -1201,6 +1266,10 @@ export function createCompetentGoals(
       {
         layer: 'secondary',
         diversionPayoff: (view) => mineralDiversionPayoff(view, t, content),
+        // The thin-screen collection licence may break off the engage-enemy
+        // hard primary for a mineral when the screen is thin and the wave has
+        // time left (AH-0MY6201HX008YXIR · AC2).
+        isCollectionBreakOff: true,
       },
     ),
     collectGoal(
@@ -1231,6 +1300,9 @@ export function createCompetentGoals(
         // weapon while a live boss is present (AH-0MX2HTNV3004IKEV · AC4).
         isBossBreakOff: (view) =>
           bossStrongWeaponTargets(view.world).length > 0,
+        // Collect-powerup also joins the thin-screen collection licence
+        // whitelist (AH-0MY6201HX008YXIR · AC2).
+        isCollectionBreakOff: true,
       },
     ),
     engageGoal(
@@ -1246,6 +1318,11 @@ export function createCompetentGoals(
         // fight. Off by default so the recorded flat-order fixtures are
         // byte-identical; the shipped preset turns it on.
         hardPrimary: t.engagementPriorityEnabled === true,
+        // Under the thin-screen collection licence a mineral/power-up may
+        // break off the fight for collection (AH-0MY6201HX008YXIR · AC2);
+        // survive, secure-life and engage-boss keep their own hard primaries.
+        permitsCollectionBreakOff: (view) => collectionLicenceActive(view, t),
+        isCollectionLicencePrimary: true,
         // Enemy-focus urgency composes the time-based wave pressure with the
         // content-threat-weighted strength pressure, so a threat-heavy screen
         // raises the diversion bar even with plenty of wave time left and a

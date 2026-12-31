@@ -48,6 +48,13 @@ import {
 } from './types';
 
 export { hydrateBalanceConfig } from './balanceConfig';
+// Flat tuning-value mapping for the bot-tuning presets, exposed so the churn
+// shell can fly a named preset's `competent` block (AH-0MY6201HX008YXIR).
+export {
+  coerceTuningValues,
+  toCompetentOverrides,
+  toHumanOverrides,
+} from '../tuningFields';
 // Dev tools load the TS core via Vite SSR and need the shared human helper + 
 // stable serialisation at the eval-core surface (AH-0MV7WVEWL005XEMN).
 export { extractHumanBalanceStats, HUMAN_BALANCE_POLICY } from './humanStats';

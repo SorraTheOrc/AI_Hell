@@ -14,21 +14,29 @@ import Phaser from 'phaser';
 
 import { bootScene, type BootedGame } from '../../test/gameHarness';
 import * as effectsModule from '../../audio/effects';
-import { GAME_WIDTH } from '../../core/constants';
+import { GAME_WIDTH, MAX_SPEED, SHIP_SIZE, THRUST_ACCELERATION } from '../../core/constants';
 import {
   LASER_BEAM_LENGTH_PX,
   LASER_BEAM_WIDTH_PX,
   LASER_DURATION_MS,
   LASER_TELL_MS,
+  MAX_CONCURRENT_LASER_BEAMS,
   MAX_LASER_BEAM_WIDTH_PX,
   MAX_LASER_DURATION_MS,
+  activeLaserBeamCount,
   fireEnemyWeapon,
   resolveEnemyWeapon,
   type EnemyWeaponHost,
 } from '../enemyWeapons';
 import { MIN_BULLET_TELEGRAPH_MS } from '../../scenes/core/bulletBehaviour';
 import { advanceWrappingBullets } from '../../scenes/core/bulletLifecycle';
-import type { EnemyBeamHazardHandle } from '../../scenes/core/enemyBeamHazard';
+import {
+  BEAM_CONTACT_DAMAGE_MS,
+  BEAM_REACTION_BUDGET_MS,
+  beamEscapeDistancePx,
+  beamHitCorridorHalfWidthPx,
+  type EnemyBeamHazardHandle,
+} from '../../scenes/core/enemyBeamHazard';
 
 class LaserHarnessScene extends Phaser.Scene {
   constructor() {
@@ -173,9 +181,10 @@ describe('laser weapon — registry, telegraph and beam hazard (AH-0MXCCKJD8007A
     ) as unknown as LaserBullet[];
     const hazard = bullet.beamHazard!;
     const bullets = [bullet];
+    const tellSeconds = LASER_TELL_MS / 1000;
 
     // Charging: not live and cannot hit.
-    advanceWrappingBullets(bullets, 0.3, GAME_WIDTH, 540, undefined, {
+    advanceWrappingBullets(bullets, tellSeconds - 0.01, GAME_WIDTH, 540, undefined, {
       x: 440,
       y: 180,
     });
@@ -183,19 +192,31 @@ describe('laser weapon — registry, telegraph and beam hazard (AH-0MXCCKJD8007A
     expect(hazard.live).toBe(false);
     expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
 
-    // Telegraph complete → live; target on the line takes exactly one hit.
-    advanceWrappingBullets(bullets, 0.31, GAME_WIDTH, 540, undefined, {
+    // Telegraph complete → live; a single frame of contact is not enough.
+    advanceWrappingBullets(bullets, 0.02, GAME_WIDTH, 540, undefined, {
       x: 440,
       y: 180,
     });
     expect(hazard.armed).toBe(true);
     expect(hazard.live).toBe(true);
-    expect(hazard.tryConsumeHit(440, 180, 8)).toBe(true);
+    expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
+    expect(hazard.hitConsumed).toBe(false);
+
+    // Holding on the line for the full 0.4 s dwell lands exactly one hit.
+    let hit = false;
+    for (let frame = 0; frame < 10 && !hit; frame += 1) {
+      advanceWrappingBullets(bullets, 0.05, GAME_WIDTH, 540, undefined, {
+        x: 440,
+        y: 180,
+      });
+      hit = hazard.tryConsumeHit(440, 180, 8);
+    }
+    expect(hit).toBe(true);
     expect(hazard.hitConsumed).toBe(true);
     expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
 
     // Live window ends and the marker bullet expires with the hazard.
-    advanceWrappingBullets(bullets, 0.35, GAME_WIDTH, 540, undefined, {
+    advanceWrappingBullets(bullets, LASER_DURATION_MS / 1000 + 0.01, GAME_WIDTH, 540, undefined, {
       x: 440,
       y: 180,
     });
@@ -203,6 +224,191 @@ describe('laser weapon — registry, telegraph and beam hazard (AH-0MXCCKJD8007A
     expect(hazard.live).toBe(false);
     expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
     expect(bullets).toHaveLength(0);
+  });
+
+  it('review: requires 0.4 s of continuous contact — a glancing clip costs no life', async () => {
+    const scene = await makeScene();
+    const host = makeHost(scene);
+    const [bullet] = fireEnemyWeapon(
+      'laser',
+      host,
+      NOW,
+    ) as unknown as LaserBullet[];
+    const hazard = bullet.beamHazard!;
+    const bullets = [bullet];
+    expect(BEAM_CONTACT_DAMAGE_MS).toBe(400);
+    expect(hazard.contactRequiredMs).toBe(400);
+    // The live window is long enough for the dwell to land a hit.
+    expect(LASER_DURATION_MS).toBeGreaterThan(BEAM_CONTACT_DAMAGE_MS);
+
+    // Reach the live boundary with a 1 ms live sliver, then hold 200 ms on
+    // the lane (25 ms frames, well inside the 700 ms live window).
+    advanceWrappingBullets(bullets, LASER_TELL_MS / 1000 + 0.001, GAME_WIDTH, 540, undefined, {
+      x: 440,
+      y: 180,
+    });
+    expect(hazard.live).toBe(true);
+    // The shared collision pass samples the live frame too: 1 ms of contact.
+    expect(hazard.tryConsumeHit(440, 180, 8)).toBe(false);
+    let hit = false;
+    for (let frame = 0; frame < 8; frame += 1) {
+      advanceWrappingBullets(bullets, 0.025, GAME_WIDTH, 540, undefined, {
+        x: 440,
+        y: 180,
+      });
+      if (hazard.tryConsumeHit(440, 180, 8)) hit = true;
+    }
+    expect(hit).toBe(false);
+    expect(hazard.contactMs).toBeCloseTo(201, 6);
+
+    // Stepping off the lane for one frame resets the dwell.
+    advanceWrappingBullets(bullets, 0.025, GAME_WIDTH, 540, undefined, {
+      x: 440,
+      y: 400,
+    });
+    expect(hazard.tryConsumeHit(440, 400, 8)).toBe(false);
+    expect(hazard.contactMs).toBe(0);
+
+    // Re-entering needs the full 0.4 s again; 375 ms is still not enough.
+    hit = false;
+    for (let frame = 0; frame < 15; frame += 1) {
+      advanceWrappingBullets(bullets, 0.025, GAME_WIDTH, 540, undefined, {
+        x: 440,
+        y: 180,
+      });
+      if (hazard.tryConsumeHit(440, 180, 8)) hit = true;
+    }
+    expect(hit).toBe(false);
+    expect(hazard.contactMs).toBeCloseTo(375, 6);
+    // The next 25 ms frame completes the continuous 400 ms dwell.
+    advanceWrappingBullets(bullets, 0.025, GAME_WIDTH, 540, undefined, {
+      x: 440,
+      y: 180,
+    });
+    expect(hazard.tryConsumeHit(440, 180, 8)).toBe(true);
+    expect(hazard.hitConsumed).toBe(true);
+  });
+
+  it('AC1: a reacting thrusting ship clears the beam corridor with ≥ 2× margin', () => {
+    // Review follow-up: the warning is now 2 s (1150 → 2000 ms).
+    expect(LASER_TELL_MS).toBeGreaterThanOrEqual(2000);
+    const availableMs = LASER_TELL_MS - BEAM_REACTION_BUDGET_MS;
+    const escapeDistance = beamEscapeDistancePx(
+      availableMs,
+      THRUST_ACCELERATION,
+      MAX_SPEED,
+    );
+    const corridorHalfWidth = beamHitCorridorHalfWidthPx(
+      LASER_BEAM_WIDTH_PX,
+      SHIP_SIZE / 2,
+    );
+    expect(availableMs).toBeGreaterThan(0);
+    expect(escapeDistance / corridorHalfWidth).toBeGreaterThanOrEqual(2);
+  });
+
+  it('tracks the firing enemy as the beam source while the destination stays fixed', async () => {
+    const scene = await makeScene();
+    const source = { x: 240, y: 180 };
+    const host = makeHost(scene, { source, target: { x: 440, y: 180 } });
+    const [bullet] = fireEnemyWeapon(
+      'laser',
+      host,
+      NOW,
+    ) as unknown as LaserBullet[];
+    const hazard = bullet.beamHazard!;
+    const fixedEndX = hazard.endX;
+    const fixedEndY = hazard.endY;
+    expect(hazard.originX).toBe(240);
+    expect(hazard.originY).toBe(180);
+
+    source.x = 260;
+    source.y = 200;
+    advanceWrappingBullets([bullet], 0.1, GAME_WIDTH, 540, undefined, {
+      x: 440,
+      y: 180,
+    });
+
+    expect(hazard.originX).toBe(260);
+    expect(hazard.originY).toBe(200);
+    expect(hazard.endX).toBeCloseTo(fixedEndX, 9);
+    expect(hazard.endY).toBeCloseTo(fixedEndY, 9);
+    // The emitter marker follows the tracked source too (no stray spark).
+    expect(bullet.graphics.x).toBe(260);
+    expect(bullet.graphics.y).toBe(200);
+  });
+
+  it('AC3: caps simultaneous beams at 3 per arena and defers extra Phasers deterministically', async () => {
+    const scene = await makeScene();
+    const hosts: EnemyWeaponHost[] = [];
+    const rngCalls = new Array<number>(10).fill(0);
+    const expectedAngles: number[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const angle = (i * Math.PI * 2) / 10;
+      expectedAngles.push(angle);
+      hosts.push(
+        makeHost(scene, {
+          x: 240,
+          y: 180,
+          fireInterval: 2000,
+          target: {
+            x: 240 + Math.cos(angle) * 200,
+            y: 180 + Math.sin(angle) * 200,
+          },
+          cadence: { lastFireTime: 0, isTelling: false, tellStartTime: 0 },
+          rng: () => {
+            rngCalls[i] += 1;
+            return 0;
+          },
+        }),
+      );
+    }
+
+    const first = hosts.map(
+      (host) => fireEnemyWeapon('laser', host, NOW) as unknown as LaserBullet[],
+    );
+    const spawnedFirst = first.flat();
+    expect(spawnedFirst).toHaveLength(MAX_CONCURRENT_LASER_BEAMS);
+    expect(MAX_CONCURRENT_LASER_BEAMS).toBeLessThanOrEqual(3);
+    expect(activeLaserBeamCount(scene)).toBe(MAX_CONCURRENT_LASER_BEAMS);
+    // The first three Phasers in deterministic order took the slots.
+    for (let i = 0; i < MAX_CONCURRENT_LASER_BEAMS; i += 1) {
+      expect(spawnedFirst[i].beamHazard!.angle).toBeCloseTo(expectedAngles[i], 6);
+      expect(rngCalls[i]).toBe(1);
+    }
+    // The deferred Phasers neither dropped their cadence cycle nor rolled RNG.
+    for (let i = MAX_CONCURRENT_LASER_BEAMS; i < 10; i += 1) {
+      expect(first[i]).toHaveLength(0);
+      expect(hosts[i].cadence!.lastFireTime).toBe(0);
+      expect(rngCalls[i]).toBe(0);
+    }
+
+    // Expire the live beams, then the next three deferred Phasers fire in order
+    // while the original three are still on cooldown.
+    advanceWrappingBullets(
+      spawnedFirst,
+      (LASER_TELL_MS + LASER_DURATION_MS) / 1000 + 0.01,
+      GAME_WIDTH,
+      540,
+      undefined,
+      { x: 440, y: 180 },
+    );
+    expect(activeLaserBeamCount(scene)).toBe(0);
+
+    const deferredTime = NOW + 1300;
+    const second = hosts.map(
+      (host) =>
+        fireEnemyWeapon('laser', host, deferredTime) as unknown as LaserBullet[],
+    );
+    const spawnedSecond = second.flat();
+    expect(spawnedSecond).toHaveLength(MAX_CONCURRENT_LASER_BEAMS);
+    for (let k = 0; k < MAX_CONCURRENT_LASER_BEAMS; k += 1) {
+      const expectedIndex = MAX_CONCURRENT_LASER_BEAMS + k;
+      expect(spawnedSecond[k].beamHazard!.angle).toBeCloseTo(
+        expectedAngles[expectedIndex],
+        6,
+      );
+      expect(second[expectedIndex]).toHaveLength(1);
+    }
   });
 
   it('enforces the fireInterval cooldown from activation start', async () => {

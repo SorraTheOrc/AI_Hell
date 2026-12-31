@@ -198,6 +198,15 @@ describe('window.__aiHellTelemetry — dev-gated buffer accessor (AC5/AC7)', () 
     expect(window.__aiHellTelemetry?.read()).toBeNull();
   });
 
+  it('exposes the optional buffer byte length when supplied', () => {
+    installDevTelemetryBuffer(
+      () => '{"kind":"run_header"}\n',
+      () => 24,
+    );
+
+    expect(window.__aiHellTelemetry?.byteLength?.()).toBe(24);
+  });
+
   it('never installs the accessor in a production build', () => {
     vi.stubEnv('DEV', false);
     vi.stubEnv('PROD', true);

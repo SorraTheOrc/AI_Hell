@@ -461,12 +461,60 @@ bot-tuning gym: `layeringEnabled`, `primaryMinHoldSeconds`,
 `opportunisticProximityWeight`, `opportunisticUTurnFactor`,
 `onRouteDiversionWeight`, `onRouteCorridorWidth`,
 `onRouteBeyondEnemyWindow`, `enemyThreatPressureWeight`,
+`collectionLicenceBodyThreshold`, `collectionLicenceMinPlentyTime`,
+`collectionLicenceRelaxation`, `collectionLicenceMinHoldSeconds`,
 `reverseIntoMineralsRange`, `reverseIntoMineralsCorridorWidth`,
 `reverseIntoMineralsRangeMargin` and `reverseIntoMineralsSpeed` (plus the
 `world.threatPressureEnemyCount` / `world.threatPressureBossPort` world-model
 overrides). Disabling
 `layeringEnabled` restores the flat single-layer selection, which is the
 purposefulness **baseline** the AC5 metric compares against.
+
+#### Thin-screen collection licence (AH-0MY6201HX008YXIR)
+
+`collectionLicenceActive(view, t)` is the one gate for the bot's collection
+eagerness while a fight is on. It is a **conjunction** of the producer's two
+conditions:
+
+- **few bodies** — the **combined** count of live non-boss enemies plus live
+  asteroids (the world model partitions asteroids out of `liveEnemies`, and
+  the boss sits in its own slot) is strictly below
+  `collectionLicenceBodyThreshold` (the shipped `Default` preset sets `8`;
+  `7` grants it, `8` does not); and
+- **plenty of time** — a timed wave is running (`wave.active === true`) and
+  its remaining-time fraction `1 - wavePressure` is at least
+  `collectionLicenceMinPlentyTime` (`0.5` in the shipped preset). A nearly
+  expired wave gets no licence, and a continuous horde with no wave clock
+  (`wave: null`, e.g. the seeded skirmish) never gets one.
+
+Under the licence `diversionOpportunity` relaxes collection by
+`plentyTime × collectionLicenceRelaxation` (`0.4` in the shipped preset),
+which is enough for an ordinary gold dot, an orange Salvage dot and an
+ordinary power-up **inside the opportunistic radius** to clear
+`diversionThreshold` while a far ordinary pickup does not. The licence also
+softens the `engage-enemy` hard primary: when it holds, a `collect-mineral`
+or `collect-powerup` secondary may break off the fight even while a live
+enemy is on screen (`permitsCollectionBreakOff` / `isCollectionBreakOff`).
+`survive`, `secure-life` and `engage-boss` keep their hard-primary status and
+still pre-empt any running collection sweep, and a collision-path asteroid
+(`engage-asteroid`) is not on the whitelist. Once a collection sweep starts,
+it finishes its sweep while the `engage-enemy` primary is the only target
+(`isCollectionLicencePrimary`), so a wave respawn does not throw the bot back
+and forth on every boundary. The break-off is rate-limited by
+`collectionLicenceMinHoldSeconds` (`9 s` in the shipped `Default` preset): the
+fight must have been held that long before the licence may interrupt it,
+which is the purposefulness/churn guard for this change.
+
+**Kill switch and factory neutrality.** All four knobs are neutral in
+`COMPETENT_BOT_TUNABLES` (`collectionLicenceBodyThreshold = 0`,
+`collectionLicenceRelaxation = 0`, `collectionLicenceMinHoldSeconds = 0`, with
+`collectionLicenceMinPlentyTime = 0.5` inert while the threshold is `0`), so
+the compiled defaults stay byte-identical and every pinned pre-change fixture
+is unchanged. Setting `collectionLicenceBodyThreshold = 0` reproduces the
+pre-change relaxation (`max(fewEnemy, plentyTime ×
+diversionOpportunityWeight)`) and the undivertable hard primary exactly. The
+shipped `src/data/bot-tuning.json` `Default` preset enables the licence
+(`8` / `0.5` / `0.4` / `9`).
 
 #### Measured campaign effect (AH-0MWXMI93200916Z7 · AC1/AC5/AC6)
 
@@ -593,6 +641,69 @@ allowance of `CHURN_AVOIDABLE_HIT_ALLOWANCE` (1 hit per run) on top of the
 relative tolerance, so a single stray hit in a three-seed campaign is not a
 regression.
 
+#### Measured campaign effect — thin-screen collection licence (AH-0MY6201HX008YXIR · AC4)
+
+The licence was measured on the same shipped campaign (seeds 1–3, 18 000 ticks)
+with the documented pre-change arm (`--pre-change`: the four kill switches
+zeroed on the compiled defaults) and two arms that fly the shipped `Default`
+preset's competent block, including a campaign wave clock
+(`--preset Default --wave-clock`, which feeds the bot the shipped timed-wave
+signal the arena campaign normally leaves as `wave: null`):
+
+```bash
+node scripts/bot-churn.mjs --pre-change --out eval-output/churn-licence-baseline
+node scripts/bot-churn.mjs --preset Default --wave-clock \
+  --tunable collectionLicenceBodyThreshold=0 --out eval-output/churn-licence-off
+node scripts/bot-churn.mjs --preset Default --wave-clock \
+  --out eval-output/churn-candidate
+node scripts/bot-churn.mjs --compare \
+  eval-output/churn-licence-baseline/churn-report.json \
+  --out eval-output/churn-candidate
+```
+
+The `--preset Default` licence-off arm is the shipped preset's pre-change
+behaviour (its `engagementPriorityEnabled` hard primary kept the bot on
+`engage-enemy` the whole run); the documented pre-change arm is the
+churn/purposefulness guard baseline, whose figures the `--compare` command
+checks. The kill switch itself is exact: the compiled defaults and every
+pre-change fixture are byte-identical, covered by the unit tests in
+`goals.test.ts` / `commitment.test.ts`.
+
+| Figure (mean per deployment) | Documented pre-change arm | Shipped Default preset (licence off) | Shipped Default preset (candidate) |
+|---|---|---|---|
+| Minerals collected | 493.33 | 75.00 | **500.67** |
+| Minerals / minute | 98.67 | 15.00 | **100.14** |
+| Power-ups collected | 31.00 | 15.00 | **40.00** |
+| Enemies destroyed | 319.67 | 511.33 | **412.00** |
+| Avoidable hits | 0 | 1.33 | **0** |
+| Goal-switch rate (per s) | 0.1189 | 0 | **0.0811** |
+| Mean committed hold (s) | 9.14 | 300 | **11.96** |
+| Turn duty cycle | 0.6601 | 0.2491 | **0.5540** |
+| Turn flips | 19.33 | 0 | **0** |
+| Turn reversals | 172.67 | 122.67 | **89.67** |
+| Forward toggles | 692.67 | 28 | **445.00** |
+| Reverse presses | 0 | 0 | **0** |
+| Turn presses (reported) | 431.67 | 310.00 | **361.33** |
+
+Against the documented pre-change arm the candidate collects **more gross
+minerals** (493.33 → 500.67, +1.5 %) and **more power-ups** (31.00 → 40.00,
++29 %), keeps **avoidable hits at zero** (0 → 0, also better than the shipped
+preset's licence-off arm at 1.33), destroys more enemies (319.67 → 412.00),
+and improves every churn/purposefulness guard: goal-switch rate falls
+0.1189 → 0.0811 (and improves on each seed), mean committed hold rises
+9.14 s → 11.96 s (improves on each seed), and every turn-churn counter is
+lower or equal (all well inside the 5 % tolerance). Against the shipped
+preset's own pre-change arm the collection rise is much larger (75.00 →
+500.67 minerals, 15.00 → 40.00 power-ups) while avoidable hits fall 1.33 → 0.
+The measured per-seed minerals are 538 / 520 / 444 against the documented
+pre-change arm's 546 / 523 / 411: seeds 1–2 are within the campaign's cross-seed
+chaos (−1.5 % / −0.6 %) and seed 3 collects 8 % more, while the pooled figure
+rises; power-ups rise on all three seeds (42/48/30 vs 36/37/20). The remainder
+of the churn table stays inside the documented `CHURN_TURN_COUNTER_TOLERANCE`
+(5 %) and `churnRegressions` reports no regression (`--compare` exits 0). No
+pinned experience-target or fixture baseline moves, because the compiled
+defaults that those baselines fly stay byte-identical.
+
 ### 9.2 Behaviours
 
 - **`collect`** (mineral/power-up/secure-life): approach and scoop, braking
@@ -615,6 +726,13 @@ regression.
   imminent-collision half uses the predictive hazard test when the bot has a
   velocity estimate for the hazard, and the positional `dangerMargin` rule
   otherwise ([section 9.10](#910-predictive-hazard-avoidance-ah-0mvi4qdn90037din)).
+  One hazard-driven kite is a **bounded correction**: `reverseKiteBurstMs`
+  (shipped `Default` **500 ms**, `0` in the compiled factory defaults, which
+  keeps the unlimited pre-change kite byte-identical) buys at most that much
+  reverse per threatening episode and the kite then rests, re-arming only
+  after the threat has cleared (AH-0MY8QWVK20045ADQ, [section
+  9.21](#measured-campaign-effect-ac4)). A threatening incoming shot still
+  kites for as long as it threatens.
 - **`evade`**: head away from the weighted centroid of the shots that
   threaten the ship (predictive path-around, AC2), not merely direction
   rejection.
@@ -760,7 +878,9 @@ the held bearing — otherwise an in-window brake reads as a cadence failure.
 The relevant tunables are single-sourced in `COMPETENT_BOT_TUNABLES`
 (`reverseBrakeEnabled`, `reverseImminentOvershootGap`, `reverseRetreatRange`)
 and `BOT_HUMAN_INPUT_TUNABLES` (`reversePressMinMs`, `reversePressMaxMs`,
-`reversePressGentleMinPct`, `reversePressGentleMaxPct`).  The reverse *request*
+`reversePressGentleMinPct`, `reversePressGentleMaxPct`, plus the two human
+limits `reverseReleaseHoldMs` and `reverseCooldownMs` documented under
+§9.21).  The reverse *request*
 is re-evaluated every tick like forward thrust; only the press duration is
 humanised, and the committed bearing is held for `reactionTimeMs`.  A
 deterministic seeded run pins the regression: the restricted model cuts
@@ -792,7 +912,10 @@ forward-pointing flame at the hull front, while the forward engines fire at
 the rear — and it fires in only two situations: the final
 `reverseImminentOvershootGap` (36 px) of an approach (imminent-overshoot
 brake) and a threat escape inside `reverseRetreatRange` (90 px) while the nose
-stays on the aim target (kiting). A deterministic 60 Hz run with the shipped
+stays on the aim target (kiting) — and the hazard-driven kite is bounded by
+`reverseKiteBurstMs` (shipped `Default` 500 ms), so one collision threat buys
+one deliberate burst rather than a sustained retreat
+(AH-0MY8QWVK20045ADQ). A deterministic 60 Hz run with the shipped
 ship physics and seed `0x0b16` measures it directly in
 `src/ai/framework/competent/competentBot.integration.test.ts` ("reverse
 overuse regression bound"); the individual gates are covered by the
@@ -1910,7 +2033,10 @@ world      ← buildBotWorld(snapshot)     # partition hazards, predict fire
 candidates ← [ { goal.id, goal.utility(world), valid, achieved,
                  layer, hardPrimary, urgency, diversionPayoff } ]   # all goals
 committedGoal ← selectTwoLayerGoal(candidates, memory.commitment, dt)
-                 # hard primaries (survive/secure-life/boss) win outright;
+                 # hard primaries (survive/secure-life/boss) win outright,
+                 # and so does engage-enemy except under the thin-screen
+                 # collection licence (mineral/power-up break-off only, with
+                 # collectionLicenceMinHoldSeconds soak);
                  # a secondary (mineral/power-up/asteroid) may divert from a
                  # non-hard primary only when diversionPayoff ≥ diversionThreshold
                  # AND primary urgency ≤ secondaryUrgencyCap;
@@ -2031,8 +2157,12 @@ so the compiled defaults (and every recorded fixture) stay byte-identical:
 - **Hold on weapon reach** — stop and finish the turn once an enemy is inside
   the weapon's reach, instead of only when an already-solved lead exists.
 - **`engagementPriorityEnabled`** — while `engage-enemy` is valid it is an
-  **undivertable primary**: no mineral/power-up diversion may interrupt the
-  fight. Collection resumes on the leftover pickups once the screen is clear.
+  **undivertable primary** except under the thin-screen collection licence
+  (AH-0MY6201HX008YXIR, §9.1): no mineral/power-up diversion may interrupt the
+  fight, and collection resumes on the leftover pickups once the screen is
+  clear. The licence softens only `collect-mineral` / `collect-powerup` while
+  fewer than 8 combined asteroids+enemies and plenty of the timed wave remain;
+  `survive`, `secure-life` and `engage-boss` stay undivertable.
 - **`aimTrackingEnabled`** (human) — an aim intent is re-sampled every tick
   rather than on the 260 ms reaction cadence (a target change otherwise leaves
   the guns on the *previous* target), and a reverse/brake press never rotates
@@ -2230,7 +2360,9 @@ re-recorded, keeping every *pre-change* fixture untouched:
 
 After the edge clearance term retired (AH-0MXROBAX0002NNT0) the shipped-preset
 skirmish reads **0.4998** strict engaged share and **0.9089** in-reach
-(control 0.1000 / 0.1089); the pre-change fixtures stay untouched.
+(control 0.1000 / 0.1089); the pre-change fixtures stay untouched. The retro
+human limits below moved the shipped-preset skirmish once more (strict engaged
+share **0.4860**, in-reach **0.8996**, hit rate **0.1921**, player deaths 0).
 
 `alignmentToleranceRad = 0.26` alone accounts for most of the engaged-share
 move (a flat 120 ms / no-band control at 0.26 rad measures 0.5588 strict,
@@ -2273,6 +2405,121 @@ policy* the `.shipped` block was re-recorded from the measured run and the
 | Skirmish `hitRate` | 0.1754 | **0.2114** | ≥ 0.15 (met) |
 | Skirmish `playerDeaths` | 0 | **0** | ≤ control 0 (met) |
 | Skirmish `playerHits` | 3 | **2** | recorded |
+
+**Retro human limits: release window and re-press gap (AH-0MXTGQ8PE0053GBZ ·
+AH-0MY8QWOC5008EEMH).** The carry removed the alignment-gate flicker but the
+producer still saw the retro pressing too frequently: measured on the shipped
+`Default` preset, 226 retro presses pooled (0.502 /s) with the retro on 39.8 %
+of the arena window, and **100 of 198 inter-press gaps shorter than 3 ticks
+(50 ms)** — the key lifting for a frame or two and re-pressing. Two causes,
+both fixed in the governor:
+
+1. **The press did not own its draw tick.** The emission carry only covered a
+   press that had *already* been running (`reversePressHeld` was set on the
+   hold-decrement path, not when a fresh press was drawn), so a press drawn
+   with the nose outside the 0.26 rad burn alignment band was emitted one tick
+   late: on, one frame off, then on. `resolveReversePress` now flags the draw
+   tick as held too, so a press is emitted from the tick it starts.
+2. **No human limits on the reverse key.** Two knobs join
+   `BOT_HUMAN_INPUT_TUNABLES`, both `0` (inert) in the compiled factory
+   defaults and both gated on `humanTurnPressBandEnabled()` so every pinned
+   pre-change fixture stays byte-identical:
+   - `reverseReleaseHoldMs` (Default **250 ms**) — the key stays down after
+     its drawn press hold has run out until the request has been absent for
+     this window; a brief brake-assist dropout then continues one visible burn
+     (a request returning inside the window draws a fresh press with no on/off
+     transition).
+   - `reverseCooldownMs` (Default **150 ms**) — the released gap after a lift,
+     mirroring `turnCooldownMs`; a release can never read as a one-frame
+     blink.
+
+Measured on the documented arena matrix (seeds 1/7/42), shipped `Default`:
+
+| Measure | Before (dev, carry only) | After (draw-tick carry + human limits) |
+|---|---|---|
+| Pooled `reverseTransitionsPerSecond` (cap 1.7) | 0.9844 | **0.4822** |
+| chaser | 1.3444 | **0.7889** |
+| diver | 2.0778 | **0.7444** |
+| patroller | 1.2444 | **0.6778** |
+| formation | 0.0889 | **0.0667** |
+| roamer | 0.1667 | **0.1333** |
+| Pooled `driveSignFlipsPerSecond` (cap 0.25) | 0.1933 | **0.1978** |
+| Pooled `thrustTransitionsPerSecond` (cap 1.7) | 1.2467 | **1.4467** |
+| Pooled `turnSignFlipsPerSecond` (cap 2.0) | 0.5378 | **0.4867** |
+
+The arena cap stays at **1.7 /s** and the control-loop caps still hold
+(measured `reverseTransitionsPerSecond` 0 /s, `driveSignFlipsPerSecond` 0 /s,
+`thrustTransitionsPerSecond` 0 /s). The `.shipped` block of
+`engagementShippedSkirmish.baseline.json` was re-recorded from the measured run
+(strict engaged share 0.4876 → 0.4860, in-reach 0.8622 → 0.8996, hit rate
+0.2114 → 0.1921, player deaths 0 → 0 — the producer sanctioned the re-record),
+the `.control` arm and every pre-change fixture are byte-identical, and the
+`botChurn` press measures are unchanged (reverse presses 0, turn presses 310,
+forward toggles 28 over the three-seed campaign arm).
+
+**Bounded hazard-kite correction (AH-0MY8QWVK20045ADQ).** The carry and the
+human release limits fixed the retro *flicker*, but the retro **volume** under
+the human turn cadence was still far above the pre-cadence bot: the shipped
+`Default` preset was retro-braking for 42 % of the arena oscillation window
+with 112 presses pooled (0.249 /s). Measuring the request trace showed the
+driver: the cadence keeps the nose inside the burn alignment more of the time,
+so the `engage` behaviour's **hazard-driven kite** (back off from the aim
+target under reverse while a hazard is on a collision course) is emitted as a
+sustained burn — `hazardThreatensPlayer` keeps reporting a threat while the
+bodies are inside `threatRadius`, and the ship's 120 px/s retro barely
+out-runs a 110 px/s diver, so the kite held the key down for seconds at a
+time. The engage brake-assist (`mayReverse`) was measured and ruled out: it is
+not what fires on this matrix (`reverseBrakeEnabled: false` moves the retro
+duty by under a point).
+
+`reverseKiteBurstMs` (factory default `0` — inert, so every pinned pre-change
+fixture stays byte-identical; shipped `Default` **500 ms**) bounds one
+hazard-driven kite to a deliberate reverse burst per threatening episode; once
+spent the kite rests and re-arms only after the threat has cleared. The aim
+axis is never released and a threatening incoming shot still kites as before.
+Levers measured and rejected before it: release-on-separating (duty 42.2 →
+38.1 %, contacts 68 → 111), a closing-speed entry gate ahead of the aim
+(22.9 %, contacts 96), and handing the collision to the steering fan with a
+released aim lock (duty 1.8 % but the shipped skirmish in-reach engaged share
+fell 0.8996 → 0.7891, under its 0.85 target). Swept burst windows: 300 ms →
+6.50 % duty / 0.071 presses per second, **500 ms → 7.34 % / 0.071**, 800 ms →
+7.27 % / 0.064; the press hold dominates the duty at every window, and
+**500 ms** is chosen as a human-length correction that still leaves the diver
+class a real correction.
+
+Measured on the documented arena matrix (seeds 1/7/42), shipped `Default`,
+before → after this gate (dev `3c2f9386f` → this change):
+
+| Measure | Before (dev) | After (burst 500 ms) |
+|---|---|---|
+| Pooled retro duty (on-ticks) | 42.19 % | **7.34 %** |
+| Pooled retro presses | 112 | **32** |
+| Pooled retro press rate | 0.249 /s | **0.071 /s** |
+| chaser duty / press rate | 67.9 % / 0.400 /s | **6.8 % / 0.067 /s** |
+| diver duty / press rate | 75.0 % / 0.389 /s | **10.2 % / 0.089 /s** |
+| patroller duty / press rate | 57.4 % / 0.356 /s | **6.8 % / 0.067 /s** |
+| formation duty / press rate | 3.1 % / 0.033 /s | **3.1 % / 0.033 /s** |
+| roamer duty / press rate | 7.6 % / 0.067 /s | **9.9 % / 0.100 /s** |
+| Pooled `reverseTransitionsPerSecond` (cap 1.7) | 0.4822 | **0.1400** |
+| Pooled `driveSignFlipsPerSecond` (cap 0.25) | 0.1978 | **0.0622** |
+| Pooled `thrustTransitionsPerSecond` (cap 1.7) | 1.4467 | **1.1244** |
+| Pooled `turnSignFlipsPerSecond` (cap 2.0) | 0.4867 | **0.6422** |
+| Arena enemy-body contacts (avoidable) | 68 (56) | **30 (29)** |
+
+The arena cap stays at **1.7 /s** and every control-loop cap still holds
+(measured 0 /s on the control-loop arms). Every pinned pre-change fixture is
+byte-identical — `oscillation.baseline.json`, `aimOscillation.baseline.json`,
+`engagement.baseline.json`, the `.control` arm of
+`engagementShippedSkirmish.baseline.json`, `aimAccuracy.baseline.json` and
+`activity.baseline.json` — because the knob is `0` in the compiled factory
+defaults and each pre-change control arm pins it explicitly (the pre-fix arms
+fly the shipped preset, so a new preset knob has to be pinned there too). No
+shipped-preset skirmish measure moved: the `.shipped` block reads exactly
+before → after (engaged share 0.4860, in-reach 0.8996, hit rate 0.1921, player
+deaths 0), so it was not re-recorded. `src/ai/eval/oscillation.test.ts` pins
+the retro volume itself (duty and press rate below 0.15 on the shipped
+preset), and `behaviours.test.ts` covers the burst, the re-arm and the
+unchanged shot kite.
 
 ### 9.16 Boss attack awareness (AH-0MX2HTNV3004IKEV)
 

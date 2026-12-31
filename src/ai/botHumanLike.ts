@@ -359,6 +359,27 @@ export interface BotHumanInputTunables {
    */
   reversePressGentleMaxPct: number;
   /**
+   * Minimum time (ms) the reverse key stays down after its drawn press hold
+   * has run out while the reverse request has been absent
+   * (AH-0MY8QWOC5008EEMH): a brake-assist request that drops out for a tick or
+   * two around a decision boundary then continues the same visible burn
+   * instead of blinking the retro-thruster. A request that returns inside this
+   * window draws a fresh press. Gated on the human turn-press cadence band
+   * ({@link BotInputGovernor.humanTurnPressBandEnabled}) so the compiled
+   * factory defaults and every pinned pre-change fixture stay byte-identical;
+   * `0` restores the immediate release.
+   */
+  reverseReleaseHoldMs: number;
+  /**
+   * Minimum released gap (ms) between two reverse presses
+   * (AH-0MY8QWOC5008EEMH), mirroring the turn channel's `turnCooldownMs`: the
+   * retro key cannot lift and re-press faster than a human hand can re-press
+   * it, so the tail of one burn and the head of the next can never read as a
+   * blink. Gated on the human turn-press cadence band like the release window;
+   * `0` restores immediate re-press.
+   */
+  reverseCooldownMs: number;
+  /**
    * Aim skill in `[0, 1]` (AC3): a single knob that trades aim precision for
    * "human" fallibility. At `skill = 1` (the default) the bot aims exactly as
    * before and consumes no random draw; as skill falls the governor perturbs
@@ -432,6 +453,10 @@ export const BOT_HUMAN_INPUT_TUNABLES: BotHumanInputTunables = {
   reversePressMaxMs: 260,
   reversePressGentleMinPct: 0.02,
   reversePressGentleMaxPct: 0.06,
+  // Factory default inert (no release window); the shipped `Default` preset
+  // carries the human window (AH-0MY8QWOC5008EEMH).
+  reverseReleaseHoldMs: 0,
+  reverseCooldownMs: 0,
   skill: 1,
   maxAimErrorRad: 0.35,
   aimErrorRad: 0.02,
@@ -916,6 +941,21 @@ export class BotInputGovernor {
   /** Milliseconds left in the current reverse-thrust press (0 = none). */
   private reversePressRemainingMs = 0;
   /**
+   * Milliseconds left in the human release window after the drawn reverse
+   * press hold has run out (0 = none). While it counts down the retro key
+   * stays down, so a brief reverse-request dropout cannot blink the thruster
+   * (AH-0MY8QWOC5008EEMH).
+   */
+  private reverseReleaseRemainingMs = 0;
+  /**
+   * Milliseconds left in the human re-press gap that follows a released
+   * reverse press (0 = none). While it runs the retro key stays up even if the
+   * request is already back (AH-0MY8QWOC5008EEMH).
+   */
+  private reverseCooldownRemainingMs = 0;
+  /** True while the governor's retro key is down (hold or release window). */
+  private reversePressEngaged = false;
+  /**
    * True when the latest {@link resolveReversePress} call kept a still-running
    * reverse press held (the hold window owned the tick, rather than a fresh
    * press starting or no press being active). The governor carries this held
@@ -1036,6 +1076,9 @@ export class BotInputGovernor {
     this.sinceCommitMs = Number.POSITIVE_INFINITY;
     this.thrustPressRemainingMs = 0;
     this.reversePressRemainingMs = 0;
+    this.reverseReleaseRemainingMs = 0;
+    this.reverseCooldownRemainingMs = 0;
+    this.reversePressEngaged = false;
     this.reversePressHeld = false;
     this.turnDirection = 0;
     this.turnPressRemainingMs = 0;
@@ -1540,38 +1583,115 @@ export class BotInputGovernor {
   }
 
   /**
+   * The human release window (ms) for the retro press (AH-0MY8QWOC5008EEMH):
+   * the configured `reverseReleaseHoldMs` while the human turn-press cadence
+   * band is configured, otherwise `0` so the compiled factory defaults and
+   * every pinned pre-change fixture keep the legacy immediate release.
+   */
+  private reverseReleaseHoldMs(): number {
+    if (!this.humanTurnPressBandEnabled()) return 0;
+    return Math.max(0, this.tunables.reverseReleaseHoldMs);
+  }
+
+  /**
+   * The human re-press gap (ms) after a released retro press
+   * (AH-0MY8QWOC5008EEMH): the configured `reverseCooldownMs` while the human
+   * turn-press cadence band is configured, otherwise `0` (band off keeps the
+   * legacy stream byte-identical).
+   */
+  private reverseCooldownMs(): number {
+    if (!this.humanTurnPressBandEnabled()) return 0;
+    return Math.max(0, this.tunables.reverseCooldownMs);
+  }
+
+  /**
    * Applies the human-like **reverse**-press hold (AC5): once reverse is on
    * it stays on for a duration drawn from
    * `[reversePressMinMs, reversePressMaxMs]`, reduced by a per-press random
    * factor, then it follows the live request. Mirrors
    * {@link resolveThrustPress} with its own RNG streams so the forward press
    * sequence is unchanged. Returns the effective reverse flag for this tick.
+   *
+   * Two human limits bound the key on top of the drawn hold
+   * (AH-0MY8QWOC5008EEMH), both inert with `0` (the compiled factory default)
+   * and gated on the human turn-press cadence band:
+   * - **release window** (`reverseReleaseHoldMs`): a hold that runs out while
+   *   the request is absent keeps the key down until the request has been
+   *   absent for the window, so a brief brake-assist dropout continues one
+   *   visible burn; a request that returns inside the window draws a fresh
+   *   press on the same tick, so no on/off transition is emitted at all.
+   * - **re-press gap** (`reverseCooldownMs`): after the key lifts, it stays up
+   *   for the gap even if a request is already back, so a release can never
+   *   read as a one-frame blink (the mirror of `turnCooldownMs`).
    */
   private resolveReversePress(desiredReverse: boolean, dtMs: number): boolean {
     this.reversePressHeld = false;
+    const releaseHoldMs = this.reverseReleaseHoldMs();
+    const cooldownMs = this.reverseCooldownMs();
+    // A drawn hold owns the key for its full duration.
     if (this.reversePressRemainingMs > 0) {
       this.reversePressRemainingMs = Math.max(
         0,
         this.reversePressRemainingMs - dtMs,
       );
+      // A held press arms the release window for the tick it runs out.
+      this.reverseReleaseRemainingMs = releaseHoldMs;
+      this.reversePressEngaged = true;
       this.reversePressHeld = true;
       return true;
     }
-    if (!desiredReverse) return false;
-    const {
-      reversePressMinMs,
-      reversePressMaxMs,
-      reversePressGentleMinPct,
-      reversePressGentleMaxPct,
-    } = this.tunables;
-    const span = Math.max(0, reversePressMaxMs - reversePressMinMs);
-    const baseMs = reversePressMinMs + this.reverseRandom() * span;
-    const reduction =
-      reversePressGentleMinPct +
-      this.reverseGentleRandom() *
-        (reversePressGentleMaxPct - reversePressGentleMinPct);
-    this.reversePressRemainingMs = baseMs * (1 - reduction);
-    return true;
+    // The key has lifted: the human re-press gap holds it up even if a request
+    // is already back.
+    if (this.reverseCooldownRemainingMs > 0) {
+      this.reverseCooldownRemainingMs = Math.max(
+        0,
+        this.reverseCooldownRemainingMs - dtMs,
+      );
+      this.reversePressEngaged = false;
+      return false;
+    }
+    // A live request draws a fresh press (and continues a burn whose request
+    // returned inside the release window, with no on/off transition).
+    if (desiredReverse) {
+      const {
+        reversePressMinMs,
+        reversePressMaxMs,
+        reversePressGentleMinPct,
+        reversePressGentleMaxPct,
+      } = this.tunables;
+      const span = Math.max(0, reversePressMaxMs - reversePressMinMs);
+      const baseMs = reversePressMinMs + this.reverseRandom() * span;
+      const reduction =
+        reversePressGentleMinPct +
+        this.reverseGentleRandom() *
+          (reversePressGentleMaxPct - reversePressGentleMinPct);
+      this.reversePressRemainingMs = baseMs * (1 - reduction);
+      this.reverseReleaseRemainingMs = releaseHoldMs;
+      this.reversePressEngaged = true;
+      // The press owns the tick it starts on as well: without this the carry
+      // skipped the draw tick and a press drawn with the nose outside the
+      // alignment band was emitted for one tick less than its drawn hold — a
+      // one-frame notch at every press boundary (AH-0MY8QWOC5008EEMH).
+      this.reversePressHeld = true;
+      return true;
+    }
+    // Request absent and the hold is over: ride out the human release window.
+    if (this.reverseReleaseRemainingMs > 0) {
+      this.reverseReleaseRemainingMs = Math.max(
+        0,
+        this.reverseReleaseRemainingMs - dtMs,
+      );
+      this.reversePressEngaged = true;
+      this.reversePressHeld = true;
+      return true;
+    }
+    // The key is up this tick; an engaged press that has just lifted opens the
+    // human re-press gap behind it.
+    if (this.reversePressEngaged) {
+      this.reversePressEngaged = false;
+      this.reverseCooldownRemainingMs = cooldownMs;
+    }
+    return false;
   }
 
   /** The currently resolved scheme input (defensive copy). */

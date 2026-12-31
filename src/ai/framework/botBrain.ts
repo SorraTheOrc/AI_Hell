@@ -149,6 +149,9 @@ export function resolveGoalCandidates(
       idle?: boolean;
       permitsBossBreakOff?: boolean;
       isBossBreakOff?: boolean;
+      permitsCollectionBreakOff?: boolean;
+      isCollectionBreakOff?: boolean;
+      isCollectionLicencePrimary?: boolean;
     } = {
       goalId: goal.id,
       utility: Number.isFinite(utility) ? utility : Number.NEGATIVE_INFINITY,
@@ -175,6 +178,18 @@ export function resolveGoalCandidates(
     }
     if (goal.isBossBreakOff) {
       candidate.isBossBreakOff = goal.isBossBreakOff(view) === true;
+    }
+    // Thin-screen collection break-off whitelist (AH-0MY6201HX008YXIR):
+    // carried only when a goal declares it, so the flat path keeps its shape.
+    if (goal.permitsCollectionBreakOff) {
+      candidate.permitsCollectionBreakOff =
+        goal.permitsCollectionBreakOff(view) === true;
+    }
+    if (goal.isCollectionBreakOff !== undefined) {
+      candidate.isCollectionBreakOff = goal.isCollectionBreakOff;
+    }
+    if (goal.isCollectionLicencePrimary !== undefined) {
+      candidate.isCollectionLicencePrimary = goal.isCollectionLicencePrimary;
     }
     return candidate;
   });
@@ -261,6 +276,9 @@ export class BotBrain implements BotPolicy {
       challengerSeconds: decision.challengerSeconds,
       layer: decision.layer ?? null,
       suspendedPrimaryId: decision.suspendedPrimaryId ?? null,
+      ...(decision.collectionLicenceDiversion === true
+        ? { collectionLicenceDiversion: true }
+        : {}),
     };
     this.memory.ticks += 1;
 

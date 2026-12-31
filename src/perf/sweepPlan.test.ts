@@ -506,6 +506,11 @@ describe('sweep summary', () => {
 interface SweepHostContext {
   /** The host's 1-minute load average at verdict time. */
   readonly loadAverage1min: number;
+  /**
+   * The run's maximum per-step 1-minute load average (AH-0MXWPTDRO004PQA5),
+   * or `null` when no step reported one; judged against the same band.
+   */
+  readonly maxStepLoadAverage1min?: number | null;
 }
 
 /**
@@ -518,6 +523,7 @@ type HostBandedSummary = SweepSummary & {
   readonly hostBand?: {
     readonly runLoadAverage1min?: number;
     readonly maxLoadAverage1min?: number;
+    readonly maxStepLoadAverage1min?: number | null;
     readonly referenceCommit?: string;
     readonly referenceStartedAt?: string;
   };
@@ -602,6 +608,59 @@ describe('sweep host-band comparability', () => {
     });
 
     expect(summary.hostComparable).toBe(true);
+  });
+
+  // ── Per-step host load (AH-0MXWPTDRO004PQA5) ────────────────────────────
+  //
+  // A run that starts on a quiet host and then competes with other agents'
+  // suites mid-run must not read as comparable: the gate judges the run's
+  // maximum per-step 1-minute load alongside the launch load.
+
+  it('marks a quiet-launch / busy-step run non-comparable on the per-step maximum', () => {
+    // The 2026 verification evidence: launch load 2.49, a later step at 9.5.
+    const steps = [measuredStep(0, 50, 58), measuredStep(1, 100, 27)];
+
+    const summary = summariseWithHost(steps, 'ceiling', {
+      loadAverage1min: 2.49,
+      maxStepLoadAverage1min: 9.5,
+    });
+
+    expect(summary.hostComparable).toBe(false);
+    expect(summary.hostBand?.runLoadAverage1min).toBe(2.49);
+    expect(summary.hostBand?.maxStepLoadAverage1min).toBe(9.5);
+    expect(summary.hostBand?.maxLoadAverage1min).toBe(8);
+
+    // The measured figures are unaffected — only the comparison is.
+    expect(summary.rows.map((row) => row.averageFps)).toEqual([58, 27]);
+    expect(summary.headline).toBe(
+      'playable to 50 enemies; first failure at 100 with average 27.0 FPS',
+    );
+  });
+
+  it('treats a per-step load exactly at the band threshold as in-band', () => {
+    const summary = summariseWithHost([measuredStep(0, 50, 60)], 'ceiling', {
+      loadAverage1min: 2.49,
+      maxStepLoadAverage1min: 8,
+    });
+
+    expect(summary.hostComparable).toBe(true);
+  });
+
+  it('keeps a run without per-step host data on the launch-load judgement', () => {
+    // Field absent entirely (today's callers): unchanged launch-load behaviour.
+    const withoutField = summariseWithHost([measuredStep(0, 50, 60)], 'ceiling', {
+      loadAverage1min: 2.49,
+    });
+    expect(withoutField.hostComparable).toBe(true);
+    expect(withoutField.hostBand?.maxStepLoadAverage1min).toBeNull();
+
+    // Explicit null (the harness reported no per-step host block): same.
+    const withNull = summariseWithHost([measuredStep(0, 50, 60)], 'ceiling', {
+      loadAverage1min: 2.49,
+      maxStepLoadAverage1min: null,
+    });
+    expect(withNull.hostComparable).toBe(true);
+    expect(withNull.hostBand?.maxStepLoadAverage1min).toBeNull();
   });
 
   it('defaults a run without host context to host-comparable', () => {

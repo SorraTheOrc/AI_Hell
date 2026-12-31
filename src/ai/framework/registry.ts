@@ -94,6 +94,27 @@ export interface BotGoal {
    */
   isBossBreakOff?(view: BotGoalView): boolean;
   /**
+   * Whether this **hard primary** permits a `collect-mineral` /
+   * `collect-powerup` diversion while the thin-screen collection licence
+   * holds (AH-0MY6201HX008YXIR · AC2). Only `engage-enemy` declares it; the
+   * boss, survival and secure-life primaries never do.
+   */
+  permitsCollectionBreakOff?(view: BotGoalView): boolean;
+  /**
+   * Whether this **secondary** is a collection diversion eligible for the
+   * licence break-off above (AH-0MY6201HX008YXIR · AC2). Set on
+   * `collect-mineral` and `collect-powerup` only, so a collision-path
+   * asteroid cannot break off the fight.
+   */
+  readonly isCollectionBreakOff?: boolean;
+  /**
+   * Whether this hard primary is the `engage-enemy` fight the thin-screen
+   * collection licence softens (AH-0MY6201HX008YXIR). A running collection
+   * diversion may finish while the licence lapses, but a boss, survival or
+   * secure-life primary still pre-empts it immediately.
+   */
+  readonly isCollectionLicencePrimary?: boolean;
+  /**
    * Whether this primary is the **idle** fallback (reposition) — no real
    * objective. When the primary is idle the diversion threshold does not gate
    * a collection, so the bot still gathers pickups when the field is clear.

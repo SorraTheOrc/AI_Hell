@@ -260,6 +260,10 @@ node scripts/bot-churn.mjs --compare eval-output/churn-baseline/churn-report.jso
 
 # fly a named bot-tuning preset's human block instead of the compiled defaults
 node scripts/bot-churn.mjs --human-preset Default --out eval-output/churn-shipped
+
+# fly a preset's full competent + human configuration, with the campaign's
+# timed-wave clock (needed to measure the thin-screen collection licence)
+node scripts/bot-churn.mjs --preset Default --wave-clock --out eval-output/churn-candidate
 ```
 
 The default window is the batch campaign's (`campaign: true`, 18 000 ticks, 60
@@ -304,8 +308,46 @@ cap in `src/ai/eval/oscillation.test.ts` is restored to its measured **1.7 /s**.
 The before/after shipped-preset skirmish measures are recorded in
 [BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
 
+**Retro human limits (AH-0MXTGQ8PE0053GBZ · AH-0MY8QWOC5008EEMH).** The carry
+still left the retro key lifting for a frame or two and re-pressing (100 of 198
+inter-press gaps under 50 ms on the arena matrix). The governor now emits a
+fresh press from its draw tick (it no longer skips the tick a press starts on)
+and honours two human limits, both `0`/inert in the compiled factory defaults
+and gated on `humanTurnPressBandEnabled()` so every pre-change fixture stays
+byte-identical: `reverseReleaseHoldMs` (Default 250 ms — the key stays down
+until the request has been absent for the window, so a brief brake-assist
+dropout continues one burn) and `reverseCooldownMs` (Default 150 ms — the
+released gap after a lift, mirroring `turnCooldownMs`). The arena oscillation
+sweep (seeds 1/7/42) now measures pooled `reverseTransitionsPerSecond`
+**0.4822 /s** (was 0.9844 /s), with the arena cap still at 1.7 /s and every
+control-loop cap still holding; `reversePresses` on the campaign churn arm stays
+0 and the turn/thrust press draws are unchanged.
+
+**Bounded hazard-kite correction (AH-0MY8QWVK20045ADQ).** The carry and the
+human release limits fixed the retro flicker, but not its volume: the shipped
+`Default` preset was still retro-braking for 42.19 % of the arena oscillation
+window (112 presses pooled, 0.249 /s). The driver is the `engage` behaviour's
+hazard-driven kite, which held the retro down for as long as the hazard stayed
+a predicted threat. `reverseKiteBurstMs` (factory default `0` — inert, so every
+pinned pre-change fixture stays byte-identical; shipped `Default` 500 ms) bounds
+one hazard-driven kite to a single deliberate reverse burst per threatening
+episode, resting until the threat clears. The arena oscillation sweep (seeds
+1/7/42) now measures pooled retro duty **7.34 %** and press rate **0.071 /s**
+(was 42.19 % / 0.249 /s), with pooled `reverseTransitionsPerSecond` 0.4822 →
+**0.1400 /s**, arena enemy-body contacts 68 → **30**, the arena cap still at
+1.7 /s and every control-loop cap still holding; no shipped-preset skirmish
+measure moved. The full before/after per class table is in
+[BOT_FRAMEWORK §9.21](./BOT_FRAMEWORK.md#measured-campaign-effect-ac4).
+
 Developer reference: [docs/dev/bot-churn-reference.md](./dev/bot-churn-reference.md)
 — arms, report/compare contract, exit codes and extension points.
+
+The thin-screen collection licence (AH-0MY6201HX008YXIR) ships behind
+default-off compiled tunables in the `Default` preset, so its measured
+campaign table in [BOT_FRAMEWORK §9.1](./BOT_FRAMEWORK.md#measured-campaign-effect--thin-screen-collection-licence-ah-0my6201hx008yxir--ac4)
+flies the `Default` preset's competent block with `--wave-clock`. No pinned
+experience-target baseline moves: the compiled defaults those artifacts fly
+stay byte-identical.
 
 ## Boundary-confusion harness
 

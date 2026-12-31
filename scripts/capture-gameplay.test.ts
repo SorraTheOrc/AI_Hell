@@ -108,6 +108,7 @@ import {
   runCaptureIterations,
   runCaptureSession,
   readDevTelemetryBufferInChunks,
+  readDevTelemetryChunk,
   TELEMETRY_READ_CHUNK_CHARS,
   summariseCaptureBatch,
   uniquifyOutputPath,
@@ -128,6 +129,7 @@ import {
   extractActionIntensitySeriesFromRecords,
   serialiseActionIntensitySeries,
 } from './capture-series.mjs';
+import { loadIntensityCorpus } from './intensity-arc.mjs';
 import {
   ACTION_INTENSITY_SERIES_SCHEMA_VERSION,
   parseActionIntensitySeries,
@@ -264,6 +266,9 @@ describe('planDurationMs', () => {
   });
 });
 
+const HARDWARE_RENDERER =
+  'ANGLE (AMD, Vulkan 1.4.335 (AMD Radeon Graphics (RADV RENOIR)), radv)';
+
 describe('isNonTrivialClip', () => {
   const healthy = {
     bytes: 2_500_000,
@@ -379,7 +384,7 @@ describe('isNonTrivialClip', () => {
     const verdict = isNonTrivialClip({ ...healthy, effectiveFps: 5.7 });
     expect(verdict.nonTrivial).toBe(false);
     expect(verdict.reasons).toContain(
-      `recording is stalled (5.7 fps < ${MIN_EFFECTIVE_FPS} fps): the page rendered too slowly to record the scene — re-record on an idle host`,
+      `recording is stalled (5.7 fps < ${MIN_EFFECTIVE_FPS} fps): the page rendered too slowly to record the scene — the WebGL backend (SwiftShader software rendering instead of the hardware GPU) and host load both starve the capture; check the capture log's renderer line (docs/dev/gameplay-capture.md) and re-record on an idle host`,
     );
   });
 
@@ -1572,9 +1577,15 @@ describe('dev telemetry buffer reader (AH-0MVIRYGD1000JVY3)', () => {
   });
 });
 
-describe('chunked telemetry read (AH-0MVNVGP55002G0KH)', () => {
-  type SliceRequest = { offset: number; chunkChars: number };
-  type SliceResult = { total: number; chunk: string };
+describe('chunked telemetry read (AH-0MVNVGP55002G0KH, AH-0MY7TW3810021I59)', () => {
+  type SliceRequest = { offset: number; chunkChars: number; snapshotId?: string };
+  type SliceResult = {
+    total: number;
+    chunk: string;
+    ok?: boolean;
+    error?: string;
+    changed?: boolean;
+  };
 
   /** A fake `page.evaluate` that runs the serialised reader against `scope`. */
   function fakeEvaluate(
@@ -1587,9 +1598,17 @@ describe('chunked telemetry read (AH-0MVNVGP55002G0KH)', () => {
     };
   }
 
-  it('assembles the buffer from bounded slices, byte-for-byte', async () => {
+  it('assembles the buffer from bounded slices, byte-for-byte, with one snapshot read', async () => {
     const content = '{"kind":"tick","tick":1}\n'.repeat(5);
-    const scope = { __aiHellTelemetry: { read: () => content } };
+    let reads = 0;
+    const scope = {
+      __aiHellTelemetry: {
+        read: () => {
+          reads += 1;
+          return content;
+        },
+      },
+    };
     const seen: SliceRequest[] = [];
 
     await expect(
@@ -1603,6 +1622,10 @@ describe('chunked telemetry read (AH-0MVNVGP55002G0KH)', () => {
       seen.map((_, index) => index * 16),
     );
     expect(seen.every((call) => call.chunkChars === 16)).toBe(true);
+    // AH-0MY7TW3810021I59: the whole NDJSON is built ONCE per read, never per
+    // chunk, and every slice request shares the one snapshot id.
+    expect(reads).toBe(1);
+    expect(new Set(seen.map((call) => call.snapshotId)).size).toBe(1);
   });
 
   it('reads a whole small buffer in one slice without an extra call', async () => {
@@ -1627,20 +1650,144 @@ describe('chunked telemetry read (AH-0MVNVGP55002G0KH)', () => {
     await expect(readDevTelemetryBufferInChunks(fakeEvaluate(empty))).resolves.toBe('');
   });
 
-  it('degrades rather than mixing two runs when the buffer resets mid-read', async () => {
-    // The first slice sees the ended run; the game then starts a new one and
-    // the buffer is shorter. Mixing them would corrupt the series.
-    const lengths = [64, 16];
-    let call = 0;
+  it('discards and surfaces a failed later chunk instead of returning a partial prefix', async () => {
+    const content = '{"kind":"tick","tick":1}\n'.repeat(5);
+    const scope = { __aiHellTelemetry: { read: () => content } };
+    let calls = 0;
+    const evaluate = async (
+      fn: (args: SliceRequest, s?: object) => SliceResult,
+      arg: SliceRequest,
+    ): Promise<SliceResult> => {
+      calls += 1;
+      if (calls === 2) {
+        return { total: 0, chunk: '', ok: false, error: 'page-side read failed' };
+      }
+      return fn(arg, scope);
+    };
+
+    await expect(
+      readDevTelemetryBufferInChunks(evaluate, { chunkChars: 16 }),
+    ).rejects.toThrow(/page-side read failed/);
+  });
+
+  it('discards and surfaces an evaluate rejection mid-read', async () => {
+    const content = '{"kind":"tick","tick":1}\n'.repeat(5);
+    const scope = { __aiHellTelemetry: { read: () => content } };
+    let calls = 0;
+    const evaluate = async (
+      fn: (args: SliceRequest, s?: object) => SliceResult,
+      arg: SliceRequest,
+    ): Promise<SliceResult> => {
+      calls += 1;
+      if (calls === 2) throw new Error('Target closed');
+      return fn(arg, scope);
+    };
+
+    await expect(
+      readDevTelemetryBufferInChunks(evaluate, { chunkChars: 16 }),
+    ).rejects.toThrow(/read failed at offset 16.*Target closed/i);
+  });
+
+  it('surfaces a page-side accessor error instead of an empty series', async () => {
     const scope = {
       __aiHellTelemetry: {
-        read: () => 'x'.repeat(lengths[Math.min(call++, lengths.length - 1)]),
+        read: () => {
+          throw new Error('buffer exploded');
+        },
       },
     };
 
     await expect(
-      readDevTelemetryBufferInChunks(fakeEvaluate(scope), { chunkChars: 32 }),
-    ).resolves.toBe('');
+      readDevTelemetryBufferInChunks(fakeEvaluate(scope), { chunkChars: 16 }),
+    ).rejects.toThrow(/buffer exploded/);
+  });
+
+  it('reports an explicit error from the in-page reader on a read failure', () => {
+    const scope = {
+      __aiHellTelemetry: {
+        read: () => {
+          throw new Error('boom');
+        },
+      },
+    };
+
+    const result = readDevTelemetryChunk(
+      { offset: 0, chunkChars: 16, snapshotId: 's1' },
+      scope,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.total).toBe(0);
+    expect(result.error).toMatch(/boom/);
+  });
+
+  it('discards rather than mixing two runs when the buffer resets mid-read', async () => {
+    // The first slice sees the ended run; the game then starts a new one and
+    // the buffer is shorter. Mixing them would corrupt the series, so the read
+    // is discarded and surfaced.
+    let size = 64;
+    const scope = {
+      __aiHellTelemetry: {
+        read: () => 'x'.repeat(size),
+        byteLength: () => size,
+      },
+    };
+    let calls = 0;
+    const evaluate = async (
+      fn: (args: SliceRequest, s?: object) => SliceResult,
+      arg: SliceRequest,
+    ): Promise<SliceResult> => {
+      const result = fn(arg, scope);
+      calls += 1;
+      if (calls === 1) size = 16;
+      return result;
+    };
+
+    await expect(
+      readDevTelemetryBufferInChunks(evaluate, { chunkChars: 32 }),
+    ).rejects.toThrow(/changed during read/);
+  });
+
+  it('never returns a partial prefix when the reported total changes mid-read', async () => {
+    const scope = { __aiHellTelemetry: { read: () => 'x'.repeat(64) } };
+    let calls = 0;
+    const evaluate = async (
+      fn: (args: SliceRequest, s?: object) => SliceResult,
+      arg: SliceRequest,
+    ): Promise<SliceResult> => {
+      const result = fn(arg, scope);
+      calls += 1;
+      if (calls === 2) return { total: 16, chunk: 'x'.repeat(16), ok: true };
+      return result;
+    };
+
+    await expect(
+      readDevTelemetryBufferInChunks(evaluate, { chunkChars: 32 }),
+    ).rejects.toThrow(/changed during read/);
+  });
+
+  it('exports a long (>8 MiB) buffer spanning the whole run with one snapshot read', async () => {
+    const content = 'x'.repeat(8 * 1024 * 1024 + 123);
+    let reads = 0;
+    const scope = {
+      __aiHellTelemetry: {
+        read: () => {
+          reads += 1;
+          return content;
+        },
+      },
+    };
+    const seen: SliceRequest[] = [];
+
+    const assembled = await readDevTelemetryBufferInChunks(
+      fakeEvaluate(scope, seen),
+    );
+
+    expect(assembled).toBe(content);
+    expect(assembled.length).toBe(content.length);
+    expect(seen.length).toBe(
+      Math.ceil(content.length / TELEMETRY_READ_CHUNK_CHARS),
+    );
+    expect(reads).toBe(1);
   });
 
   it('keeps the default slice well inside the 8 MiB upload cap', async () => {
@@ -2115,6 +2262,19 @@ describe('multi-iteration capture loop and batch JSON (AH-0MUYTK941005E2M4)', ()
         ok: true,
         exitCode: 0,
       },
+    );
+  });
+
+  it('buildIterationRecord surfaces a degraded series export', () => {
+    const record = buildIterationRecord(
+      1,
+      clip({
+        output: '/tmp/x-1.webm',
+        seriesExportError: 'Telemetry buffer read failed at offset 0: boom',
+      }),
+    );
+    expect(record.seriesExportError).toBe(
+      'Telemetry buffer read failed at offset 0: boom',
     );
   });
 
@@ -2878,7 +3038,11 @@ describe('--all-scenarios batch capture (AH-0MV6JGQFK007MXGX)', () => {
     };
     const fakeBrowser = {
       newPage: async () => {
-        const page = { id: pages.length + 1, close: async () => {} };
+        const page = {
+          id: pages.length + 1,
+          evaluate: async () => HARDWARE_RENDERER,
+          close: async () => {},
+        };
         pages.push(page);
         return page;
       },
@@ -2938,6 +3102,54 @@ describe('--all-scenarios batch capture (AH-0MV6JGQFK007MXGX)', () => {
     expect(captureExitCode(batch)).toBe(0);
   });
 
+  it('launches on the hardware GPU and falls back to SwiftShader when the GPU launch fails (AH-0MY7A8715005UJBZ)', async () => {
+    const attempted: Array<{ headless: boolean; args: string[] }> = [];
+    const steps: string[] = [];
+    const fakeServer = {
+      listen: async () => {},
+      httpServer: { address: () => ({ port: 4321 }) },
+      close: async () => {},
+    };
+    const fakeBrowser = {
+      newPage: async () => ({
+        evaluate: async () =>
+          'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)',
+        close: async () => {},
+      }),
+      close: async () => {},
+    };
+
+    const { rendererBackend } = await runCaptureSession({
+      items: [{ index: 1, scenario: null, outputPath: join(tmpdir(), 'capture-gpu-fallback.webm') }],
+      options: {},
+      reporter: { step: (message: string) => steps.push(message), progress() {}, done() {} },
+      createViteServer: async () => fakeServer,
+      launchBrowser: async (options: { headless: boolean; args: string[] }) => {
+        attempted.push(options);
+        if (attempted.length === 1) throw new Error('GPU process failed to launch');
+        return fakeBrowser;
+      },
+      captureOne: async ({ outputPath }) => ({
+        output: outputPath,
+        bytes: 1,
+        durationMs: 1,
+        nonTrivial: true,
+        reasons: [],
+        pageErrors: [],
+      }),
+    });
+
+    expect(attempted).toHaveLength(2);
+    expect(attempted[0].args).toContain('--use-angle=vulkan');
+    expect(attempted[0].args).not.toContain('--enable-unsafe-swiftshader');
+    expect(attempted[1].args).toContain('--enable-unsafe-swiftshader');
+    expect(attempted[1].args).not.toContain('--use-angle=vulkan');
+    expect(rendererBackend).toBe('software');
+    expect(
+      steps.some((message) => /falling back to the software \(SwiftShader\)/.test(message)),
+    ).toBe(true);
+  });
+
   it('continues after a failed scenario and exits non-zero when any item fails or hits the cap', async () => {
     const items = buildScenarioCapturePlan({
       output: 'clips',
@@ -2951,7 +3163,10 @@ describe('--all-scenarios batch capture (AH-0MV6JGQFK007MXGX)', () => {
       close: async () => {},
     };
     const fakeBrowser = {
-      newPage: async () => ({ close: async () => {} }),
+      newPage: async () => ({
+        evaluate: async () => HARDWARE_RENDERER,
+        close: async () => {},
+      }),
       close: async () => {},
     };
 
@@ -3027,7 +3242,10 @@ describe('--all-scenarios batch capture (AH-0MV6JGQFK007MXGX)', () => {
         close: async () => {},
       };
       const fakeBrowser = {
-        newPage: async () => ({ close: async () => {} }),
+        newPage: async () => ({
+        evaluate: async () => HARDWARE_RENDERER,
+        close: async () => {},
+      }),
         close: async () => {},
       };
 
@@ -3103,7 +3321,10 @@ describe('capture Vite isolation (AH-0MVTEKPM6003R5NW)', () => {
       close: async () => {},
     };
     const fakeBrowser = {
-      newPage: async () => ({ close: async () => {} }),
+      newPage: async () => ({
+        evaluate: async () => HARDWARE_RENDERER,
+        close: async () => {},
+      }),
       close: async () => {},
     };
     return {
@@ -3217,7 +3438,10 @@ describe('capture Vite isolation (AH-0MVTEKPM6003R5NW)', () => {
       close: async () => {},
     };
     const fakeBrowser = {
-      newPage: async () => ({ close: async () => {} }),
+      newPage: async () => ({
+        evaluate: async () => HARDWARE_RENDERER,
+        close: async () => {},
+      }),
       close: async () => {},
     };
     let session: any = null;
@@ -3564,6 +3788,61 @@ describe('buildCaptureJoinAnchor (AC2/AC4)', () => {
     expect(buildCaptureJoinAnchor({ runStartedAtEpochMs: 1_700_000_000_000 }).offsetMs).toBeNull();
   });
 
+  it('treats a null runStartedAtEpochMs as absent instead of coercing it to epoch 0', () => {
+    // AH-0MY7KUFU50063YV2: `Number.isFinite(Number(null))` is true, so the
+    // pre-fix anchor emitted `runStartedAtEpochMs: 0` (epoch), a huge
+    // positive `offsetMs` and `approximate: false` for a headerless/evicted
+    // run — an anchor that looked exact but mapped every sample to negative
+    // video time.
+    const anchor = buildCaptureJoinAnchor({
+      captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_500 },
+      runStartedAtEpochMs: null,
+    });
+    expect(anchor.runStartedAtEpochMs).toBeNull();
+    expect(anchor.offsetMs).toBeNull();
+    expect(anchor.approximate).toBe(true);
+
+    // Any non-finite value stays absent too (NaN/Infinity were already
+    // correct — the fix must not regress them).
+    for (const raw of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const nonFinite = buildCaptureJoinAnchor({
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_500 },
+        runStartedAtEpochMs: raw,
+      });
+      expect(nonFinite.runStartedAtEpochMs).toBeNull();
+      expect(nonFinite.approximate).toBe(true);
+    }
+
+    // The capture-start epoch is coerced the same way: an explicit null there
+    // is absent, never epoch 0.
+    const nullCapture = buildCaptureJoinAnchor({
+      captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: null as unknown as number },
+      runStartedAtEpochMs: 1_700_000_000_000,
+    });
+    expect(nullCapture.captureStartedAtEpochMs).toBeNull();
+    expect(nullCapture.offsetMs).toBeNull();
+    expect(nullCapture.approximate).toBe(true);
+  });
+
+  it('rejects a negative join offset (telemetry run started after capture_started)', () => {
+    // AH-0MY73UAV4005U4BB: a negative offset means the buffer holds a LATER
+    // run than the clip recorded — structurally impossible for the recorded
+    // run and never exportable silently.
+    expect(() =>
+      buildCaptureJoinAnchor({
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+        runStartedAtEpochMs: 1_700_000_052_436,
+      }),
+    ).toThrow(/later run/i);
+    // Exact boundary (run started at capture_started, offset 0) stays valid.
+    expect(
+      buildCaptureJoinAnchor({
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+        runStartedAtEpochMs: 1_700_000_000_000,
+      }).offsetMs,
+    ).toBe(0);
+  });
+
   it('exposes the whole anchor under the documented sidecar key', () => {
     const anchor = buildCaptureJoinAnchor({
       captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 18 },
@@ -3635,6 +3914,63 @@ describe('writeCaptureSeriesArtifacts (AC1/AC2/AC4)', () => {
     expect(JSON.parse(written['capture-output/gameplay-x.capture.json']).approximate).toBe(true);
   });
 
+  it('rejects a wrong-run buffer (run started after capture_started) before writing anything', () => {
+    written = freshWritten();
+    const jsonl = [
+      JSON.stringify(telemetryRunHeader(222, 1_700_000_052_436)),
+      JSON.stringify(telemetryTick(0, actionSample(8, 0.21, 0.21, 0))),
+    ].join('\n');
+    expect(() =>
+      writeCaptureSeriesArtifacts({
+        jsonl,
+        outputPath: '/out/capture-output/promo-blitz-hook.webm',
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+        mkdir,
+        writeFile,
+      }),
+    ).toThrow(/later run/i);
+    // Nothing was written: no series and no anchor carrying offsetMs < 0.
+    expect(Object.keys(written)).toEqual([]);
+  });
+
+  it('enforces the wrong-run rejection identically for promo and demo outputs (shared path)', () => {
+    const wrongRunJsonl = [
+      JSON.stringify(telemetryRunHeader(333, 1_700_000_039_175)),
+      JSON.stringify(telemetryTick(0, actionSample(2, 0.12, 0.1, 0.02))),
+    ].join('\n');
+    const goodJsonl = [
+      JSON.stringify(telemetryRunHeader(444, 1_699_999_997_461)),
+      JSON.stringify(telemetryTick(0, actionSample(4, 0.18, 0.15, 0.03))),
+    ].join('\n');
+    for (const outputPath of [
+      '/out/capture-output/promo-blitz-hook.webm',
+      '/out/capture-output/gameplay-demo.webm',
+    ]) {
+      written = freshWritten();
+      expect(() =>
+        writeCaptureSeriesArtifacts({
+          jsonl: wrongRunJsonl,
+          outputPath,
+          captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+          mkdir,
+          writeFile,
+        }),
+      ).toThrow(/later run/i);
+      expect(Object.keys(written)).toEqual([]);
+
+      const exported = writeCaptureSeriesArtifacts({
+        jsonl: goodJsonl,
+        outputPath,
+        captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_000_000 },
+        mkdir,
+        writeFile,
+      });
+      expect(exported.anchorApproximate).toBe(false);
+      const anchor = JSON.parse(written[exported.anchorOutput!]);
+      expect(anchor.offsetMs).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   it('never names a sidecar after the canonical captured-artefact long form', () => {
     // The historical capture output dir is git-ignored and lives under
     // `capture-output/`; ensuring the sidecar path stays in the same dir.
@@ -3647,6 +3983,56 @@ describe('writeCaptureSeriesArtifacts (AC1/AC2/AC4)', () => {
     });
     expect(dirname(exportData.seriesOutput!)).toBe('capture-output');
     expect(basename(exportData.seriesOutput!)).toBe('run.action.jsonl');
+  });
+
+  it('flags a headerless (evicted-run) export approximate so the arc ingest cannot use it (AH-0MY7KUFU50063YV2)', () => {
+    written = freshWritten();
+    const exportData = writeCaptureSeriesArtifacts({
+      jsonl: [
+        // A long run whose run_header was evicted from the telemetry buffer:
+        // only tick records survive.
+        JSON.stringify(
+          telemetryTick(0, { ...actionSample(8, 0.21, 0.21, 0), nearMisses: 2 }, 1_000),
+        ),
+        JSON.stringify(
+          telemetryTick(6, { ...actionSample(13.5, 0.31, 0.24, 0.07), nearMisses: 1 }, 2_000),
+        ),
+      ].join('\n'),
+      outputPath: '/out/capture-output/promo-long.webm',
+      captureStarted: { event: CAPTURE_STARTED_EVENT, atEpochMs: 1_700_000_050_000 },
+      mkdir,
+      writeFile,
+    });
+
+    expect(exportData.seriesRunSeed).toBeNull();
+    expect(exportData.seriesStartedAtEpochMs).toBeNull();
+    expect(exportData.anchorApproximate).toBe(true);
+    const anchor = JSON.parse(written[exportData.anchorOutput!]);
+    // The pre-fix coercion turned the absent run start into epoch 0 (a huge
+    // positive offset); it must stay an explicit null.
+    expect(anchor.runStartedAtEpochMs).toBeNull();
+    expect(anchor.offsetMs).toBeNull();
+    expect(anchor.approximate).toBe(true);
+
+    // The combined defect: such a clip must never be ingested as usable
+    // in-band footage — the ingest skips it as an approximate anchor
+    // (loadIntensityCorpus admits only exact, non-approximate anchors).
+    const files: Record<string, string> = {
+      [exportData.seriesOutput!]: written[exportData.seriesOutput!],
+      [exportData.anchorOutput!]: written[exportData.anchorOutput!],
+    };
+    expect(() =>
+      loadIntensityCorpus(['/out/capture-output/promo-long.webm'], {
+        dir: '/out/capture-output',
+        readFile: (path: string) => {
+          if (!Object.prototype.hasOwnProperty.call(files, path)) {
+            throw new Error(`ENOENT: no such file, open '${path}'`);
+          }
+          return files[path] as string;
+        },
+        warn: () => undefined,
+      }),
+    ).toThrow(/approximate-anchor/);
   });
 });
 
@@ -5071,6 +5457,25 @@ describe('shared recording pipeline (AH-0MVNT2AFI00639N3)', () => {
     for (const { what, pattern } of DUPLICATION_PATTERNS) {
       expect(removedShape.match(pattern) ?? [], `the guard must still detect ${what}`).not.toHaveLength(0);
     }
+  });
+
+  it('snapshots the telemetry buffer before the clip is stopped and probed (AH-0MY73UAV4005U4BB)', () => {
+    const source = readFileSync(
+      new URL('./capture-gameplay.mjs', import.meta.url),
+      'utf8',
+    );
+    const clipSlice = source.slice(
+      source.indexOf('function captureClip('),
+      source.indexOf('async function captureScenes('),
+    );
+    const stopAt = clipSlice.indexOf('stopRecordingAndProbe(');
+    expect(stopAt).toBeGreaterThan(-1);
+    // Exactly one telemetry-buffer read before the stop/probe can take
+    // seconds: the snapshot taken at run end, so a game restart during the
+    // probe cannot replace the recorded run's buffer.
+    expect(
+      clipSlice.slice(0, stopAt).match(/readDevTelemetryBufferInChunks\(/g) ?? [],
+    ).toHaveLength(1);
   });
 
   it('has exactly one pipeline construction per capture path (AC1/AC2)', () => {

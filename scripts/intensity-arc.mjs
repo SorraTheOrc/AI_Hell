@@ -97,10 +97,37 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
  *
  * | Band        | Threshold        | Target |
  * |-------------|------------------|--------|
- * | `high`      | `0.65 ≤ I < 0.75`| 10 s   |
+ * | `high`      | `0.62 ≤ I < 0.75`| 8.4 s  |
  * | `medium`    | `0.40 ≤ I < 0.55`| 8 s    |
- * | `medium+`   | `0.55 ≤ I < 0.65`| 8 s    |
+ * | `medium+`   | `0.55 ≤ I < 0.62`| 8 s    |
  * | `very high` | `I ≥ 0.75`       | 10 s   |
+ *
+ * ## The retune (AH-0MY69WT6J003XRCY)
+ *
+ * These numbers are **measured, not chosen**. The clean 12-scenario
+ * `PROMO_FILL_SCENARIOS` corpus — every clip `Non-trivial: yes` with a complete
+ * run and a valid, positive-offset join anchor — was measured with the
+ * planner's own `longestWindowSeconds`/`bandAvailability`, and the table is
+ * recorded on parent AH-0MY3921WF0058GGX (comment AH-C0MY7KUSI5003KW92). Pooled
+ * longest contiguous window per band under the *previous* thresholds
+ * (`high` 0.65–0.75, `medium+` 0.55–0.65):
+ *
+ * | Band | Pooled longest | Verdict under the previous config |
+ * |---|---|---|
+ * | `high` | 4.70 s | **unsatisfiable** — never held even the 8 s cut floor |
+ * | `medium` | 16.20 s | satisfiable (target 8 s) |
+ * | `medium+` | 29.70 s | satisfiable (target 8 s) |
+ * | `very high` | 19.50 s | satisfiable (target 10 s) |
+ *
+ * So two things move, and both are inside the producer-approved latitude
+ * (parent Q2(c), comment AH-C0MY7A7XF0007ROT9): the `high` band's lower
+ * threshold widens `0.65 → 0.62` (and `medium+`'s upper bound follows it, so the
+ * four bands still form one contiguous partition), and `high`'s target drops
+ * `10 → 8.4` s — the highest measured `high` window above the 8 s floor
+ * (8.40 s in `promo-capture-cordon`). `minWindowSeconds` stays **8**: the
+ * 8 s cut floor is a deliberate producer decision (AH-0MX8094H3008GET6) and is
+ * never a retune lever. The arc totals move with the targets: 8.4 + 8 + 8 + 10 =
+ * **34.4 s** of gameplay, **35.15 s** rendered (three 250 ms black holds).
  *
  * `fadeSeconds: 0.333` and `holdSeconds: 0.25` describe one **dip-to-black**
  * junction: a 333 ms fade out, a 250 ms hold on pure black and a 333 ms fade in
@@ -127,9 +154,9 @@ export const INTENSITY_ARC_BAND_ORDER = Object.freeze([
  */
 export const DEFAULT_INTENSITY_ARC_CONFIG = Object.freeze({
   bands: Object.freeze([
-    Object.freeze({ name: 'high', min: 0.65, max: 0.75, targetSeconds: 10 }),
+    Object.freeze({ name: 'high', min: 0.62, max: 0.75, targetSeconds: 8.4 }),
     Object.freeze({ name: 'medium', min: 0.4, max: 0.55, targetSeconds: 8 }),
-    Object.freeze({ name: 'medium+', min: 0.55, max: 0.65, targetSeconds: 8 }),
+    Object.freeze({ name: 'medium+', min: 0.55, max: 0.62, targetSeconds: 8 }),
     Object.freeze({ name: 'very high', min: 0.75, max: null, targetSeconds: 10 }),
   ]),
   minWindowSeconds: 8,
@@ -410,8 +437,22 @@ validateIntensityArcConfig(DEFAULT_INTENSITY_ARC_CONFIG);
  * @param {string} text
  * @returns {{ header: IntensityArcSeriesHeader, samples: IntensityArcSample[] }}
  */
+/**
+ * Drops a leading UTF-8 byte-order mark (U+FEFF) from text read off disk.
+ * Windows tooling (PowerShell redirection, some editors) writes one; the
+ * sidecars are plain BOM-free UTF-8 and `JSON.parse` rejects a BOM, so
+ * tolerate it on ingest (AH-0MYAHDP16007FIME).
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function stripBom(text) {
+  const value = String(text);
+  return value.charCodeAt(0) === 0xfeff ? value.slice(1) : value;
+}
+
 export function parseActionIntensitySeries(text) {
-  const lines = String(text)
+  const lines = stripBom(text)
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
@@ -646,7 +687,7 @@ export function loadIntensityCorpus(candidates, options = {}) {
 
     let anchor;
     try {
-      anchor = JSON.parse(anchorText);
+      anchor = JSON.parse(stripBom(anchorText));
     } catch (error) {
       skip(
         'malformed-anchor',

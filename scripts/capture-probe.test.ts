@@ -529,6 +529,58 @@ describe('probeRecordingInPage (AH-0MVNT28SJ008ZHDB AC1–AC5)', () => {
     }
   });
 
+  it('prefers the WebM container frame count over the decoder-backed count (AH-0MY7A8715005UJBZ)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      // The decoder only reads the frames around the probe's seeks (100 here);
+      // the container holds the whole clip's 1000 frames — 80 fps, not 8.
+      const { scope } = createProbeScope({ audioTracks: 1, decodedFrames: 100 });
+      captureState({ audioTracks: 1 }, scope);
+
+      const { probe } = await probeRecordingInPage(
+        {
+          source: 'stream',
+          videoUrl: 'http://127.0.0.1:5173/capture-output/gameplay-1.webm',
+          sourceBytes: 1024,
+          audioRange: null,
+          fallbackMs: 13_000,
+          containerFrameCount: 1000,
+        },
+        scope,
+      );
+
+      expect(probe.frameCount).toBe(1000);
+      expect(probe.effectiveFps).toBeCloseTo(80, 5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a zero/absent container frame count and keeps the decoded fallback', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const { scope } = createProbeScope({ audioTracks: 1, decodedFrames: 250 });
+      captureState({ audioTracks: 1 }, scope);
+
+      const { probe } = await probeRecordingInPage(
+        {
+          source: 'stream',
+          videoUrl: 'http://127.0.0.1:5173/capture-output/gameplay-1.webm',
+          sourceBytes: 1024,
+          audioRange: null,
+          fallbackMs: 13_000,
+          containerFrameCount: 0,
+        },
+        scope,
+      );
+
+      expect(probe.frameCount).toBe(250);
+      expect(probe.effectiveFps).toBeCloseTo(20, 5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports effectiveFps as null when the browser exposes no frame count', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     try {

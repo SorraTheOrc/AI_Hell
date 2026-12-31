@@ -7,6 +7,9 @@
  * `commitment.*` and `world.*` overrides) and reconstruct them for the brain.
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -179,6 +182,57 @@ describe('turn-press cadence knobs (AH-0MXLSTZFM0086W20 AC5)', () => {
     const human = toHumanOverrides(values);
     expect(human.turnPressMaxMs).toBe(240);
     expect(human.turnCooldownMs).toBe(140);
+  });
+});
+
+describe('retro release debounce knobs (AH-0MY8QWOC5008EEMH AC4)', () => {
+  it('exposes both human retro limits in the human group at the compiled defaults', () => {
+    const values = defaultBotTuningValues();
+    for (const key of ['reverseReleaseHoldMs', 'reverseCooldownMs']) {
+      const field = numericField(key);
+      expect(field.group, key).toBe('human');
+      // The compiled factory defaults are 0 (inert) so every harness that
+      // flies the compiled defaults stays byte-identical; the shipped Default
+      // preset carries the human limits.
+      expect(readTuningNumber(values, field), key).toBe(0);
+      expect(
+        BOT_HUMAN_INPUT_TUNABLES[key as 'reverseReleaseHoldMs' | 'reverseCooldownMs'],
+        key,
+      ).toBe(0);
+      // 0 stays available and the slider reaches a human-plausible value.
+      expect(field.min, key).toBe(0);
+      expect(field.max, key).toBeGreaterThanOrEqual(180);
+      expect(field.description.toLowerCase(), key).toContain('cadence');
+    }
+  });
+
+  it('round-trips both knobs into the governor overrides', () => {
+    const values = defaultBotTuningValues();
+    values.human['reverseReleaseHoldMs'] = 220;
+    values.human['reverseCooldownMs'] = 140;
+    const human = toHumanOverrides(values);
+    expect(human.reverseReleaseHoldMs).toBe(220);
+    expect(human.reverseCooldownMs).toBe(140);
+  });
+});
+
+describe('hazard kite burst knob (AH-0MY8QWVK20045ADQ AC5)', () => {
+  it('exposes the hazard-kite burst window at the compiled default', () => {
+    const field = numericField('reverseKiteBurstMs');
+    expect(field.group).toBe('competent');
+    // 0 (inert) in the compiled factory defaults so every pinned pre-change
+    // fixture stays byte-identical; the shipped Default preset sets the window.
+    expect(COMPETENT_BOT_TUNABLES.reverseKiteBurstMs).toBe(0);
+    expect(readTuningNumber(defaultBotTuningValues(), field)).toBe(0);
+    expect(field.min).toBe(0);
+    expect(field.max).toBeGreaterThanOrEqual(1000);
+    expect(field.description.toLowerCase()).toContain('retro');
+  });
+
+  it('round-trips the burst window into the competent overrides', () => {
+    const values = defaultBotTuningValues();
+    writeTuningNumber(values, numericField('reverseKiteBurstMs'), 400);
+    expect(toCompetentOverrides(values).reverseKiteBurstMs).toBe(400);
   });
 });
 
@@ -624,5 +678,57 @@ describe('committed-course bearing hysteresis knob (AH-0MXROBEEW009EF79)', () =>
     );
     expect(predating.competent['mineralSeekRange']).toBe(250);
     expect(predating.human['reactionTimeMs']).toBe(240);
+  });
+});
+
+
+/**
+ * Thin-screen collection licence knobs (AH-0MY6201HX008YXIR).
+ *
+ * All four controls are declared once on the gym surface, neutral/factory-off
+ * in the compiled defaults, and enabled in the shipped `Default` preset so the
+ * compiled defaults stay byte-identical.
+ */
+describe('thin-screen collection licence knobs (AH-0MY6201HX008YXIR)', () => {
+  it('declares the four knobs with the compiled defaults neutral', () => {
+    for (const key of [
+      'collectionLicenceBodyThreshold',
+      'collectionLicenceMinPlentyTime',
+      'collectionLicenceRelaxation',
+      'collectionLicenceMinHoldSeconds',
+    ] as const) {
+      expect(numericField(key).group).toBe('competent');
+    }
+    expect(COMPETENT_BOT_TUNABLES.collectionLicenceBodyThreshold).toBe(0);
+    expect(COMPETENT_BOT_TUNABLES.collectionLicenceRelaxation).toBe(0);
+    expect(COMPETENT_BOT_TUNABLES.collectionLicenceMinHoldSeconds).toBe(0);
+    expect(numericField('collectionLicenceBodyThreshold').description).toMatch(
+      /kill switch/i,
+    );
+  });
+
+  it('ships the licence enabled in the Default preset and round-trips into the brain', () => {
+    const raw = JSON.parse(
+      readFileSync(resolve(__dirname, '../data/bot-tuning.json'), 'utf8'),
+    ) as { configs?: { name?: string; values?: unknown }[] };
+    const config = raw.configs?.find((entry) => entry.name === 'Default');
+    if (!config) throw new Error('missing Default preset');
+    const values = coerceTuningValues(config.values);
+    expect(
+      values.competent['collectionLicenceBodyThreshold'],
+    ).toBe(8);
+    expect(values.competent['collectionLicenceMinPlentyTime']).toBe(0.5);
+    expect(values.competent['collectionLicenceRelaxation']).toBe(0.4);
+    expect(values.competent['collectionLicenceMinHoldSeconds']).toBe(9);
+    const resolved = resolveCompetentTunables(toCompetentOverrides(values));
+    expect(resolved.collectionLicenceBodyThreshold).toBe(8);
+    expect(resolved.collectionLicenceMinHoldSeconds).toBe(9);
+    // A config that predates the knobs loads them at the neutral compiled
+    // defaults (the licence stays off, reproducing pre-change behaviour).
+    const predating = coerceTuningValues({
+      competent: { mineralSeekRange: 250 },
+      human: { reactionTimeMs: 240 },
+    });
+    expect(predating.competent['collectionLicenceBodyThreshold']).toBe(0);
   });
 });

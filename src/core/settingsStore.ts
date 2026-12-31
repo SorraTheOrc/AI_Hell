@@ -32,6 +32,24 @@ export interface SettingsRecord {
   sfxVolume: number;
   /** When `true`, all SFX output is silenced; volume is preserved. */
   sfxMuted: boolean;
+  /**
+   * Music bus volume: `0` (silent) → `1` (full), independent of SFX.
+   * Defaults to the Audio Design Chapter §8 Music slider default (70 %).
+   */
+  musicVolume: number;
+  /**
+   * When `true`, all music output is silenced; the music volume is preserved
+   * and SFX are unaffected (Audio Design Chapter §8 "Music: Off").
+   */
+  musicMuted: boolean;
+  /**
+   * Reduced-range audio option (Audio Design Chapter §8): when `true`, a
+   * high-shelf filter on the music bus lowers the noise-percussion and
+   * shimmer-arpeggio high-frequency content for listeners sensitive to
+   * bright, harsh material. Independent of the volume/mute fields and
+   * persisted across sessions; defaults to `false`.
+   */
+  reducedRange: boolean;
   /** Maps each `ActionName` to its current key label (Phaser key string). */
   bindings: Record<ActionName, string>;
   /**
@@ -71,6 +89,11 @@ export const DEFAULT_BINDINGS: Record<ActionName, string> = {
 export const DEFAULT_SETTINGS: SettingsRecord = {
   sfxVolume: 1,
   sfxMuted: false,
+  // Audio Design Chapter §8 default: Music slider 70 %, unmuted.
+  musicVolume: 0.7,
+  musicMuted: false,
+  // §8 reduced-range option: off by default (full-range audio).
+  reducedRange: false,
   bindings: { ...DEFAULT_BINDINGS },
   // Dev-mode telemetry sharing is on by default: a stock `npm run dev`
   // collects the run and streams it to the dev server while it is played
@@ -99,6 +122,17 @@ export function isControlScheme(value: unknown): value is ControlScheme {
   return (
     typeof value === 'string' && (CONTROL_SCHEMES as readonly string[]).includes(value)
   );
+}
+
+/**
+ * Resolves a persisted music volume to a finite `[0, 1]` value, falling back to
+ * the default when missing or corrupt (non-number, NaN, Infinity).
+ */
+export function resolveMusicVolume(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_SETTINGS.musicVolume;
+  }
+  return Math.min(1, Math.max(0, value));
 }
 
 /**
@@ -242,6 +276,19 @@ export function loadSettings(): SettingsRecord {
         typeof parsed.shareTelemetryDev === 'boolean'
           ? parsed.shareTelemetryDev
           : DEFAULT_SETTINGS.shareTelemetryDev,
+      // Music volume/mute are independent of SFX; legacy records without the
+      // fields fall back to the defaults, corrupt values are coerced.
+      musicVolume: resolveMusicVolume(parsed.musicVolume),
+      musicMuted:
+        typeof parsed.musicMuted === 'boolean'
+          ? parsed.musicMuted
+          : DEFAULT_SETTINGS.musicMuted,
+      // §8 reduced-range option: legacy records without the field resolve to
+      // the default (off); non-boolean values never leak through.
+      reducedRange:
+        typeof parsed.reducedRange === 'boolean'
+          ? parsed.reducedRange
+          : DEFAULT_SETTINGS.reducedRange,
       // Explicit coercion (AC2 of AH-0MVI7LRCJ006Q8SA): a legacy record
       // without the field, a stored non-string, a blank string or a value
       // outside the union resolves to the default rather than leaking an
