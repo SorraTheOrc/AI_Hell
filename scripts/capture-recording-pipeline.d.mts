@@ -50,6 +50,10 @@ export interface RecordingPipelineOptions {
     env?: NodeJS.ProcessEnv;
     exists?: (path: string) => boolean;
     loadRegistry?: () => unknown;
+    platform?: NodeJS.Platform;
+    arch?: string;
+    registryDirectory?: string | null;
+    provision?: import('./capture-seekable.d.mts').SeekableProvisionPort | null;
     run?: import('./capture-seekable.d.mts').RemuxRun;
     tempPath?: string;
   };

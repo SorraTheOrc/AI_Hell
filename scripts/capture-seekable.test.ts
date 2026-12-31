@@ -25,6 +25,7 @@ import {
   remuxSeekIndex,
   remuxTempPathFor,
   reportSeekableOutcome,
+  resolveFfprobe,
   resolveRemuxCandidates,
   scanWebmSeekIndex,
   unseekableCaptureWarning,
@@ -293,6 +294,112 @@ describe('resolveRemuxCandidates — documented resolution order (AC4)', () => {
   });
 });
 
+/**
+ * Contract added test-first by AH-0MY9ME32Z000P1HT and implemented by the
+ * sibling item AH-0MY9ME4AH008ON77. The genuinely-red assertions below are
+ * wrapped in Vitest's `it.fails(...)` (the repo's red-before/green-after
+ * convention — see `scripts/compile-promo.test.ts`) so the suite stays green
+ * until the sibling lands the implementation and removes the wrappers.
+ *
+ * `resolveRemuxCandidates({ env, exists, loadRegistry, platform, arch,
+ * registryDirectory })` — documented order: `FFMPEG_BIN` → provisioned pinned
+ * ffmpeg (`<registryDirectory>/ffmpeg-1013/<executable>`, source `provisioned-
+ * ffmpeg`) → Playwright-bundled → `PATH`; duplicates removed by path (first
+ * wins), absent paths skipped. `PATH` is split on `;` and the executable name
+ * is `ffmpeg.exe` when `platform === 'win32'`, otherwise on `:` with bare
+ * `ffmpeg`; `resolveFfprobe({ env, exists, platform })` follows the same rule
+ * for `ffprobe`/`ffprobe.exe`. `platform` defaults to `process.platform` and
+ * `arch` to `process.arch`.
+ */
+describe('resolveRemuxCandidates — provisioned pinned ffmpeg and Windows PATH (AH-0MY9ME32Z000P1HT)', () => {
+  const PROVISIONED_SOURCE = 'provisioned-ffmpeg';
+
+  it.fails('orders FFMPEG_BIN → provisioned pinned ffmpeg → Playwright-bundled → PATH', () => {
+    const candidates = resolveRemuxCandidates({
+      env: { FFMPEG_BIN: '/custom/ffmpeg', PATH: '/usr/bin:/opt/bin' },
+      exists: () => true,
+      platform: 'linux',
+      arch: 'x64',
+      registryDirectory: '/registry',
+      loadRegistry: () => ({
+        findExecutable: () => ({ executablePath: () => '/pw/ffmpeg-linux' }),
+      }),
+    });
+
+    expect(candidates).toEqual([
+      { path: '/custom/ffmpeg', source: 'FFMPEG_BIN' },
+      { path: '/registry/ffmpeg-1013/ffmpeg-linux', source: PROVISIONED_SOURCE },
+      { path: '/pw/ffmpeg-linux', source: 'playwright-bundled' },
+      { path: '/usr/bin/ffmpeg', source: 'PATH' },
+    ]);
+  });
+
+  it.fails('de-duplicates a provisioned path that is also the Playwright-bundled binary', () => {
+    const provisioned = '/registry/ffmpeg-1013/ffmpeg-linux';
+    const candidates = resolveRemuxCandidates({
+      env: { PATH: '/usr/bin' },
+      // The Playwright-bundled binary is the same file as the provisioned one.
+      exists: (path) => path === provisioned || path === '/usr/bin/ffmpeg',
+      platform: 'linux',
+      arch: 'x64',
+      registryDirectory: '/registry',
+      loadRegistry: () => ({
+        findExecutable: () => ({ executablePath: () => provisioned }),
+      }),
+    });
+
+    expect(candidates).toEqual([
+      { path: provisioned, source: PROVISIONED_SOURCE },
+      { path: '/usr/bin/ffmpeg', source: 'PATH' },
+    ]);
+  });
+
+  it.fails('splits a ;-separated Windows PATH and resolves ffmpeg.exe', () => {
+    const candidates = resolveRemuxCandidates({
+      env: { PATH: 'C:\\tools;C:\\ffmpeg\\bin' },
+      exists: (path) => path === 'C:\\ffmpeg\\bin\\ffmpeg.exe',
+      platform: 'win32',
+      arch: 'x64',
+      registryDirectory: 'C:\\registry',
+      loadRegistry: () => {
+        throw new Error('playwright not installed');
+      },
+    });
+
+    expect(candidates).toEqual([{ path: 'C:\\ffmpeg\\bin\\ffmpeg.exe', source: 'PATH' }]);
+  });
+
+  it.fails('resolveFfprobe splits a ;-separated Windows PATH and resolves ffprobe.exe', () => {
+    const resolved = resolveFfprobe({
+      env: { PATH: 'C:\\tools;C:\\ffmpeg\\bin' },
+      exists: (path) => path === 'C:\\ffmpeg\\bin\\ffprobe.exe',
+      platform: 'win32',
+    });
+    expect(resolved).toBe('C:\\ffmpeg\\bin\\ffprobe.exe');
+  });
+
+  it('keeps the POSIX : delimiter and bare ffmpeg/ffprobe executable names', () => {
+    const candidates = resolveRemuxCandidates({
+      env: { PATH: '/usr/bin:/opt/bin' },
+      exists: (path) => path === '/opt/bin/ffmpeg',
+      platform: 'linux',
+      arch: 'x64',
+      registryDirectory: '/registry',
+      loadRegistry: () => {
+        throw new Error('playwright not installed');
+      },
+    });
+    expect(candidates).toEqual([{ path: '/opt/bin/ffmpeg', source: 'PATH' }]);
+    expect(
+      resolveFfprobe({
+        env: { PATH: '/usr/bin:/opt/bin' },
+        exists: (path) => path === '/opt/bin/ffprobe',
+        platform: 'linux',
+      }),
+    ).toBe('/opt/bin/ffprobe');
+  });
+});
+
 describe('makeCaptureSeekable — remux, verify, swap in only on success', () => {
   let dir: string;
   let clipPath: string;
@@ -305,6 +412,11 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
   /** A `run` seam that writes `payload` to the file ffmpeg was asked for. */
   const fakeRemuxWriting = (payload: Buffer, calls: Array<{ command: string; args: string[] }>) =>
     (command: string, args: string[]) => {
+      // Capability probes (`-bsfs`) are answered as VP9-capable and are not
+      // recorded as remux attempts.
+      if (args.includes('-bsfs')) {
+        return { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' };
+      }
       calls.push({ command, args });
       writeFileSync(args[args.length - 1], payload);
       return { status: 0, stdout: '', stderr: '' };
@@ -312,6 +424,9 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
 
   const failing = (message: string, calls: Array<{ command: string; args: string[] }> = []) =>
     (command: string, args: string[]) => {
+      if (args.includes('-bsfs')) {
+        return { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' };
+      }
       calls.push({ command, args });
       return { status: 1, stdout: '', stderr: `${message}\nsecond line\n` };
     };
@@ -331,6 +446,7 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
     const calls: Array<{ command: string; args: string[] }> = [];
     const outcome = makeCaptureSeekable({
       outputPath: clipPath,
+      provision: null,
       env: { PATH: '/path' }, // no ffprobe → duration comes from the container
       exists: (path) => path === '/path/ffmpeg' || path === clipPath,
       loadRegistry: noPlaywright,
@@ -357,6 +473,9 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
     // so `-c copy` fails — the next candidate must be tried (AC4).
     const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
     const run = (command: string, args: string[]) => {
+      if (args.includes('-bsfs')) {
+        return { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' };
+      }
       if (command === bundled) {
         return { status: 1, stdout: '', stderr: "Unknown bitstream filter 'vp9_superframe'\n" };
       }
@@ -366,6 +485,7 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
 
     const outcome = makeCaptureSeekable({
       outputPath: clipPath,
+      provision: null,
       env: { PATH: '/usr/bin' },
       exists: (path) => path === bundled || path === '/usr/bin/ffmpeg' || path === clipPath,
       loadRegistry: () => ({
@@ -384,6 +504,7 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
   it('keeps the raw capture when every candidate fails, and warns with the fix (AC4)', () => {
     const outcome = makeCaptureSeekable({
       outputPath: clipPath,
+      provision: null,
       env: { PATH: '/usr/bin' },
       exists: (path) => path === '/usr/bin/ffmpeg' || path === clipPath,
       loadRegistry: noPlaywright,
@@ -405,6 +526,7 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
     const calls: Array<{ command: string; args: string[] }> = [];
     const outcome = makeCaptureSeekable({
       outputPath: clipPath,
+      provision: null,
       env: { PATH: '/usr/bin' },
       exists: (path) => path === '/usr/bin/ffmpeg' || path === clipPath,
       loadRegistry: noPlaywright,
@@ -421,6 +543,7 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
   it('warns without attempting when no ffmpeg can be resolved at all', () => {
     const outcome = makeCaptureSeekable({
       outputPath: clipPath,
+      provision: null,
       env: { PATH: '/usr/bin' },
       // The clip exists; every candidate binary is absent.
       exists: (path) => path === clipPath,
@@ -449,10 +572,14 @@ describe('makeCaptureSeekable — remux, verify, swap in only on success', () =>
   it('verifies with ffprobe when it resolves (the AC1 duration source)', () => {
     const outcome = makeCaptureSeekable({
       outputPath: clipPath,
+      provision: null,
       env: { PATH: '/usr/bin' },
       exists: () => true,
       loadRegistry: noPlaywright,
       run: (command: string, args: string[]) => {
+        if (args.includes('-bsfs')) {
+          return { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' };
+        }
         if (command === '/usr/bin/ffprobe') {
           return { status: 0, stdout: '{"format":{"duration":"1.900000"}}', stderr: '' };
         }
@@ -569,10 +696,14 @@ describe('recording pipeline finalise seam (AC3)', () => {
       seekableOptions: {
         env: { PATH: '/usr/bin' },
         exists: (path: string) => path === outputPath || path === '/usr/bin/ffmpeg',
+        provision: null,
         loadRegistry: () => {
           throw new Error('none');
         },
         run: (_command: string, args: string[]) => {
+          if (args.includes('-bsfs')) {
+            return { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' };
+          }
           remuxCalls.push(args.join(' '));
           writeFileSync(args[args.length - 1], remuxedShaped(1.5));
           return { status: 0, stdout: '', stderr: '' };
@@ -600,7 +731,11 @@ describe('recording pipeline finalise seam (AC3)', () => {
       sinkOptions: sinkSeams as never,
       seekableOptions: {
         exists: () => true,
+        provision: null,
         run: (_command: string, args: string[]) => {
+          if (args.includes('-bsfs')) {
+            return { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' };
+          }
           remuxCalls.push(args.join(' '));
           return { status: 0, stdout: '', stderr: '' };
         },
@@ -631,5 +766,248 @@ describe('recording pipeline finalise seam (AC3)', () => {
     const written = recording.finalise({ success: true });
     expect(written.seekable.attempted).toBe(false);
     expect(remuxCalls).toEqual([]);
+  });
+});
+
+/**
+ * Capability-probe contract (AH-0MY9ME32Z000P1HT). Before attempting a remux,
+ * `makeCaptureSeekable` probes each candidate by running
+ * `ffmpegPath -hide_banner -bsfs` through the injected `run` seam and checking
+ * the stdout filter list for a `vp9_superframe` line. An incapable candidate
+ * is skipped **without** a remux attempt and recorded in `attempts` with its
+ * `source` and an error naming `vp9_superframe`. A probe that cannot run
+ * (non-zero exit / spawn failure) does not skip: the remux attempt (and its
+ * fall-through to the next candidate) remains the safety net.
+ */
+describe('capability probe — incapable candidates skipped before a remux attempt (AH-0MY9ME32Z000P1HT)', () => {
+  let dir: string;
+  let clipPath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'seekable-probe-'));
+    clipPath = join(dir, 'clip.webm');
+    writeFileSync(clipPath, mediaRecorderShaped());
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.fails('skips a candidate whose -bsfs output lacks vp9_superframe without attempting a remux', () => {
+    const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
+    const remuxCommands: string[] = [];
+    const probeCommands: string[] = [];
+    const run = (command: string, args: string[]) => {
+      if (args.includes('-bsfs')) {
+        probeCommands.push(command);
+        return command === bundled
+          ? { status: 0, stdout: 'Bitstream filters:\n', stderr: '' }
+          : { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' };
+      }
+      remuxCommands.push(command);
+      writeFileSync(args[args.length - 1], remuxedShaped(1.895));
+      return { status: 0, stdout: '', stderr: '' };
+    };
+
+    const outcome = makeCaptureSeekable({
+      outputPath: clipPath,
+      provision: null,
+      env: { PATH: '/usr/bin' },
+      exists: (path) => path === bundled || path === '/usr/bin/ffmpeg' || path === clipPath,
+      loadRegistry: () => ({
+        findExecutable: () => ({ executablePath: () => bundled }),
+      }),
+      run,
+    });
+
+    expect(probeCommands).toContain(bundled);
+    expect(remuxCommands).not.toContain(bundled);
+    expect(remuxCommands).toEqual(['/usr/bin/ffmpeg']);
+    expect(outcome.ok).toBe(true);
+    expect(outcome.source).toBe('PATH');
+    expect(outcome.attempts).toHaveLength(1);
+    expect(outcome.attempts[0].source).toBe('playwright-bundled');
+    expect(outcome.attempts[0].error).toMatch(/vp9_superframe/);
+  });
+
+  it.fails('keeps the attempt-and-fall-through safety net when a probed-capable candidate fails to remux', () => {
+    const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
+    const remuxCommands: string[] = [];
+    const probeCommands: string[] = [];
+    const run = (command: string, args: string[]) => {
+      if (args.includes('-bsfs')) {
+        probeCommands.push(command);
+        return { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' };
+      }
+      remuxCommands.push(command);
+      if (command === bundled) {
+        return { status: 1, stdout: '', stderr: "Unknown bitstream filter 'vp9_superframe'\n" };
+      }
+      writeFileSync(args[args.length - 1], remuxedShaped(1.895));
+      return { status: 0, stdout: '', stderr: '' };
+    };
+
+    const outcome = makeCaptureSeekable({
+      outputPath: clipPath,
+      provision: null,
+      env: { PATH: '/usr/bin' },
+      exists: (path) => path === bundled || path === '/usr/bin/ffmpeg' || path === clipPath,
+      loadRegistry: () => ({
+        findExecutable: () => ({ executablePath: () => bundled }),
+      }),
+      run,
+    });
+
+    expect(probeCommands).toEqual([bundled, '/usr/bin/ffmpeg']);
+    expect(remuxCommands).toEqual([bundled, '/usr/bin/ffmpeg']);
+    expect(outcome.ok).toBe(true);
+    expect(outcome.source).toBe('PATH');
+    expect(outcome.attempts[0].source).toBe('playwright-bundled');
+    expect(outcome.attempts[0].error).toMatch(/vp9_superframe/);
+  });
+});
+
+/**
+ * Lazy-provisioning contract (AH-0MY9ME32Z000P1HT): `makeCaptureSeekable`
+ * accepts a `provision` port `({ registryDirectory, platform, arch }) =>
+ * { ok, path, cached?, error? }` (`null` disables lazy provisioning so
+ * hermetic tests never touch the network; omitted defaults to
+ * `provisionPinnedFfmpeg`). The port is called at most once, only after every
+ * candidate failed — a successful result's `path` is probed and remuxed with
+ * `source: 'provisioned-ffmpeg'`; a failed result is recorded as an
+ * `attempts` entry with `source: 'provisioned-ffmpeg'` and its `error`, and the
+ * existing `NOT seekable` warning names it. The raw clip is never touched on
+ * any failure path.
+ */
+describe('no-system-ffmpeg case — lazy provisioning delivers a seekable clip (AH-0MY9ME32Z000P1HT)', () => {
+  let dir: string;
+  let clipPath: string;
+  let rawClip: Buffer;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'seekable-clean-host-'));
+    clipPath = join(dir, 'clip.webm');
+    rawClip = mediaRecorderShaped();
+    writeFileSync(clipPath, rawClip);
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.fails('tries the provisioned binary, verifies seekable and emits no NOT seekable warning', () => {
+    const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
+    const provisioned = '/registry/ffmpeg-1013/ffmpeg-linux';
+    let provisionedAvailable = false;
+    const provisionCalls: Array<{ registryDirectory: string | null; platform: string; arch: string }> = [];
+    const remuxed: string[] = [];
+
+    const run = (command: string, args: string[]) => {
+      if (args.includes('-bsfs')) {
+        return command === provisioned
+          ? { status: 0, stdout: 'Bitstream filters:\nvp9_superframe\n', stderr: '' }
+          : { status: 0, stdout: 'Bitstream filters:\n', stderr: '' };
+      }
+      remuxed.push(command);
+      writeFileSync(args[args.length - 1], remuxedShaped(1.895));
+      return { status: 0, stdout: '', stderr: '' };
+    };
+
+    const outcome = makeCaptureSeekable({
+      outputPath: clipPath,
+      env: {}, // FFMPEG_BIN unset and PATH without any ffmpeg
+      exists: (path) =>
+        path === clipPath
+        || path === bundled
+        || (provisionedAvailable && path === provisioned),
+      loadRegistry: () => ({
+        findExecutable: () => ({ executablePath: () => bundled }),
+      }),
+      platform: 'linux',
+      arch: 'x64',
+      registryDirectory: '/registry',
+      provision: (params) => {
+        provisionCalls.push(params);
+        provisionedAvailable = true;
+        return { ok: true, path: provisioned, cached: false, error: '' };
+      },
+      run,
+    });
+
+    expect(provisionCalls).toEqual([
+      { registryDirectory: '/registry', platform: 'linux', arch: 'x64' },
+    ]);
+    expect(remuxed).toEqual([provisioned]);
+    expect(outcome.attempted).toBe(true);
+    expect(outcome.ok).toBe(true);
+    expect(outcome.source).toBe('provisioned-ffmpeg');
+    expect(outcome.warning).toBeNull();
+    expect(describeSeekableOutcome(outcome).message).not.toMatch(/NOT seekable/);
+    expect(readFileSync(clipPath)).toEqual(remuxedShaped(1.895));
+  });
+
+  it.fails('aborts on a checksum-mismatched provision without touching the clip and warns', () => {
+    const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
+    const run = (_command: string, args: string[]) => {
+      if (args.includes('-bsfs')) {
+        return { status: 0, stdout: 'Bitstream filters:\n', stderr: '' };
+      }
+      writeFileSync(args[args.length - 1], remuxedShaped(1.895));
+      return { status: 0, stdout: '', stderr: '' };
+    };
+
+    const outcome = makeCaptureSeekable({
+      outputPath: clipPath,
+      env: {},
+      exists: (path) => path === clipPath || path === bundled,
+      loadRegistry: () => ({
+        findExecutable: () => ({ executablePath: () => bundled }),
+      }),
+      platform: 'linux',
+      arch: 'x64',
+      registryDirectory: '/registry',
+      provision: () => ({ ok: false, path: null, cached: false, error: 'sha256 mismatch: expected abc, got def' }),
+      run,
+    });
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.warning).toContain('NOT seekable');
+    expect(outcome.warning).toContain('sha256 mismatch');
+    expect(readFileSync(clipPath)).toEqual(rawClip);
+  });
+});
+
+describe('streaming guard — the clip stays on disk, scanned through bounded fd reads', () => {
+  it('scans a multi-hundred-MB clip through small random-access reads, never buffering it', () => {
+    const clipSize = 256 * 1024 * 1024;
+    const head = mediaRecorderShaped();
+    let bytesRead = 0;
+    let maxReadLength = 0;
+    const scan = scanWebmSeekIndex({
+      size: clipSize,
+      read(offset: number, length: number) {
+        maxReadLength = Math.max(maxReadLength, length);
+        const wanted = Math.max(0, Math.min(length, clipSize - offset));
+        const buffer = Buffer.alloc(wanted);
+        const overlap = Math.min(wanted, Math.max(0, head.length - offset));
+        if (overlap > 0) head.copy(buffer, 0, offset, offset + overlap);
+        bytesRead += wanted;
+        return buffer;
+      },
+    });
+    expect(scan.hasSegment).toBe(true);
+    expect(scan.hasInfo).toBe(true);
+    expect(bytesRead).toBeLessThan(64 * 1024);
+    expect(maxReadLength).toBeLessThanOrEqual(64);
+  });
+
+  it('the resolution module never reads a clip whole into node memory', () => {
+    const source = readFileSync(new URL('./capture-seekable.mjs', import.meta.url), 'utf8');
+    // The clip is handed to ffmpeg by path and scanned through `createFileScanSource`'s
+    // fd reads (`openSync`/`readSync`) — never through a whole-file read.
+    expect(source).not.toMatch(/\breadFileSync\s*\(/);
+    expect(source).not.toMatch(/\breadFile\s*\(/);
+    expect(source).toMatch(/openSync\s*\(/);
+    expect(source).toMatch(/readSync\s*\(/);
   });
 });

@@ -73,7 +73,10 @@ export declare function inspectWebmSeekIndex(path: string): WebmSeekIndexScan;
 
 export interface RemuxCandidate {
   path: string;
-  /** Where the binary came from: `FFMPEG_BIN`, `playwright-bundled` or `PATH`. */
+  /**
+   * Where the binary came from: `FFMPEG_BIN`, `provisioned-ffmpeg`,
+   * `playwright-bundled` or `PATH`.
+   */
   source: string;
 }
 
@@ -84,17 +87,26 @@ export type RemuxRun = (
   options?: object,
 ) => { status?: number | null; stdout?: string | Buffer | null; stderr?: string | Buffer | null; error?: Error };
 
-/** Resolves the ordered remux candidates: env → bundled → PATH. */
+/**
+ * Resolves the ordered remux candidates: `FFMPEG_BIN` → provisioned pinned
+ * ffmpeg (rev 1013 under `registryDirectory`) → Playwright-bundled → `PATH`.
+ * `platform` selects the path flavour (`win32` ⇒ `;` PATH delimiter,
+ * `ffmpeg.exe`, `path.win32` joins).
+ */
 export declare function resolveRemuxCandidates(options?: {
   env?: NodeJS.ProcessEnv;
   exists?: (path: string) => boolean;
   loadRegistry?: () => unknown;
+  platform?: NodeJS.Platform;
+  arch?: string;
+  registryDirectory?: string | null;
 }): RemuxCandidate[];
 
-/** Resolves ffprobe (`FFPROBE_BIN` → PATH) for the duration verification. */
+/** Resolves ffprobe (`FFPROBE_BIN` → PATH, `;`-separated and `ffprobe.exe` on `win32`). */
 export declare function resolveFfprobe(options?: {
   env?: NodeJS.ProcessEnv;
   exists?: (path: string) => boolean;
+  platform?: NodeJS.Platform;
 }): string | null;
 
 /** The exact packet-preserving remux argv (`-c copy`, no encoder). */
@@ -165,12 +177,28 @@ export interface SeekableOutcome {
   warning: string | null;
 }
 
+/**
+ * Injected lazy-provisioning port. Called at most once, only when no candidate
+ * produced a verified seekable clip; `null` disables lazy provisioning (the
+ * hermetic tests use it so no test ever touches the network).
+ */
+export type SeekableProvisionPort = (params: {
+  registryDirectory: string | null;
+  platform: NodeJS.Platform;
+  arch: string;
+}) => { ok: boolean; path: string | null; cached?: boolean; error?: string };
+
 /** Remux → verify → rename in place; the raw capture survives any failure. */
 export declare function makeCaptureSeekable(params: {
   outputPath: string;
   env?: NodeJS.ProcessEnv;
   exists?: (path: string) => boolean;
   loadRegistry?: () => unknown;
+  platform?: NodeJS.Platform;
+  arch?: string;
+  registryDirectory?: string | null;
+  /** Lazy-provisioning port (`null` disables it; omitted = real provisioning). */
+  provision?: SeekableProvisionPort | null;
   run?: RemuxRun;
   tempPath?: string;
 }): SeekableOutcome;
