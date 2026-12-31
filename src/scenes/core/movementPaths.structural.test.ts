@@ -22,15 +22,15 @@
  *
  * ## Red-before / green-after (the repo convention)
  *
- * Every case asserting a **new** shape is authored as Vitest `it.fails(...)`
+ * Every case asserting a **new** shape was authored as Vitest `it(...)`
  * against pre-change HEAD (cf. `src/vfx/impactStateFeedback.test.ts` and
- * `src/scenes/gym/spawnParity.test.ts`): the exports do not exist yet, so a
+ * `src/scenes/gym/spawnParity.test.ts`): the exports did not exist yet, so a
  * static import would fail `tsc --noEmit` and therefore the build. The
  * helpers below reach the module through a **non-literal typed view** and
  * throw with the missing export named, so the red run reports *what* is
- * absent. AH-0MYAIN1MD008QCAT **flips every `it.fails` back to a plain `it`**
- * once the shapes land; a leftover `it.fails` then fails the suite, so this is
- * a real target rather than a permanent exemption.
+ * absent. AH-0MYAIN1MD008QCAT **flipped every `it.fails` back to a plain
+ * `it`** when the shapes landed; a leftover `it.fails` would now fail the
+ * suite, so this is a real target rather than a permanent exemption.
  *
  * Cases that pin behaviour the module **already** ships (the six legacy paths
  * stay registered, the tethered excursions close on their slot, the
@@ -295,7 +295,7 @@ describe('structural path vocabulary (AH-0MYAIN13C0079ZQW, red-first)', () => {
     }
   });
 
-  it.fails('registers the five structural path ids', () => {
+  it('registers the five structural path ids', () => {
     for (const { id } of SHAPES) {
       expect(
         movementPathsModule.MOVEMENT_PATH_IDS,
@@ -304,7 +304,7 @@ describe('structural path vocabulary (AH-0MYAIN13C0079ZQW, red-first)', () => {
     }
   });
 
-  it.fails('publishes free-vs-tethered anchor metadata for every path id', () => {
+  it('publishes free-vs-tethered anchor metadata for every path id', () => {
     const modes = structural.MOVEMENT_PATH_ANCHOR_MODE;
     expect(
       modes,
@@ -327,7 +327,7 @@ describe('structural path vocabulary (AH-0MYAIN13C0079ZQW, red-first)', () => {
     }
   });
 
-  it.fails('exports named tuning constants for every structural shape', () => {
+  it('exports named tuning constants for every structural shape', () => {
     const exported = Object.keys(movementPathsModule);
     for (const { id, prefix } of SHAPES) {
       const constants = exported.filter(
@@ -348,7 +348,7 @@ describe('structural path vocabulary (AH-0MYAIN13C0079ZQW, red-first)', () => {
 describe.each(SHAPES)('$id structural path', (descriptor) => {
   const { id } = descriptor;
 
-  it.fails('is deterministic under a fixed seed and varies with the seed', () => {
+  it('is deterministic under a fixed seed and varies with the seed', () => {
     const first = trace(descriptor, 7, 240);
     const again = trace(descriptor, 7, 240);
     const other = trace(descriptor, 8, 240);
@@ -361,7 +361,7 @@ describe.each(SHAPES)('$id structural path', (descriptor) => {
     ).not.toEqual(other.xs.concat(other.ys));
   });
 
-  it.fails('stays finite, bounded and wrap-safe over a long simulated run', () => {
+  it('stays finite, bounded and wrap-safe over a long simulated run', () => {
     // 60 s of frames plus two hostile deltas: a free path accumulates state
     // every frame, so a runaway integrator or an unclamped edge reflection
     // shows up here long before it could fly an enemy off the playfield.
@@ -390,7 +390,7 @@ describe.each(SHAPES)('$id structural path', (descriptor) => {
     expect(Number.isFinite(out.y)).toBe(true);
   });
 
-  it.fails('seeds and steps without touching Math.random', () => {
+  it('seeds and steps without touching Math.random', () => {
     const shapeUnderTest = shape(descriptor);
     const original = Math.random;
     const spy = (() => {
@@ -406,7 +406,7 @@ describe.each(SHAPES)('$id structural path', (descriptor) => {
     }
   });
 
-  it.fails('flies continuously — a free path never parks on a slot', () => {
+  it('flies continuously — a free path never parks on a slot', () => {
     // Free paths are anchored at spawn and keep flying their shape; unlike a
     // tethered excursion they have no idle phase sitting back at the slot.
     // At every sampled frame the envelope is moving (median per-frame speed
@@ -422,7 +422,7 @@ describe.each(SHAPES)('$id structural path', (descriptor) => {
     );
   });
 
-  it.fails('is dispatchable through the shared registry, allocation-free', () => {
+  it('is dispatchable through the shared registry, allocation-free', () => {
     const run = movementPathsModule.createMovementPathRun(
       { id } as never,
       SEEDED_RNG,
@@ -458,7 +458,7 @@ describe('structural path signatures (AH-0MYAIN13C0079ZQW, red-first)', () => {
     return found!;
   };
 
-  it.fails('diagonal-run travels at a constant speed on a fixed diagonal', () => {
+  it('diagonal-run travels at a constant speed on a fixed diagonal', () => {
     const { xs, ys } = trace(byId('diagonal-run'), 3, 240);
 
     // Both axes move: a diagonal run is not a lateral wiggle.
@@ -486,7 +486,7 @@ describe('structural path signatures (AH-0MYAIN13C0079ZQW, red-first)', () => {
     }
   });
 
-  it.fails('vertical-patrol is purely vertical about its anchor', () => {
+  it('vertical-patrol is purely vertical about its anchor', () => {
     const { xs, ys } = trace(byId('vertical-patrol'), 5, 240);
 
     expect(
@@ -499,7 +499,7 @@ describe('structural path signatures (AH-0MYAIN13C0079ZQW, red-first)', () => {
     ).toBeGreaterThanOrEqual(2);
   });
 
-  it.fails('spiral winds a varying radius around its anchor', () => {
+  it('spiral winds a varying radius around its anchor', () => {
     const { xs, ys } = trace(byId('spiral'), 11, 600);
     const radiiTrace = radii({ xs, ys });
 
@@ -514,7 +514,7 @@ describe('structural path signatures (AH-0MYAIN13C0079ZQW, red-first)', () => {
     expect(extremaOf(ys).length).toBeGreaterThan(1);
   });
 
-  it.fails('circular-orbit holds a constant, non-zero radius', () => {
+  it('circular-orbit holds a constant, non-zero radius', () => {
     const { xs, ys } = trace(byId('circular-orbit'), 13, 600);
     const radiiTrace = radii({ xs, ys });
 
@@ -529,7 +529,7 @@ describe('structural path signatures (AH-0MYAIN13C0079ZQW, red-first)', () => {
     ).toBeGreaterThanOrEqual(2);
   });
 
-  it.fails('diagonal-wave weaves faster across its travel axis', () => {
+  it('diagonal-wave weaves faster across its travel axis', () => {
     const { xs, ys } = trace(byId('diagonal-wave'), 17, 600);
 
     const travelExtrema = extremaOf(xs).length;

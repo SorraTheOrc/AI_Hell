@@ -3074,6 +3074,49 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
       id: 'slot-swap',
       params: { swapSeconds: 1, partnerX: 40, partnerY: 10, phaseSeconds: 0 },
     },
+    'diagonal-run': {
+      id: 'diagonal-run',
+      params: {
+        speed: 120,
+        angle: Math.PI / 4,
+        boundX: 120,
+        boundY: 80,
+        startXFraction: 0.6,
+        startYFraction: 0.4,
+      },
+    },
+    'vertical-patrol': {
+      id: 'vertical-patrol',
+      params: { amplitudePx: 40, frequency: 2, phase: 0 },
+    },
+    spiral: {
+      id: 'spiral',
+      params: {
+        radiusMin: 8,
+        radiusMax: 32,
+        angularSpeed: 8,
+        radialRatio: 0.5,
+        phase: 0,
+      },
+    },
+    'circular-orbit': {
+      id: 'circular-orbit',
+      params: { radiusPx: 40, angularSpeed: 4, phase: 0 },
+    },
+    'diagonal-wave': {
+      id: 'diagonal-wave',
+      params: {
+        travelSpeed: 120,
+        travelAngle: Math.PI / 7,
+        boundX: 120,
+        boundY: 60,
+        weaveAmplitude: 18,
+        weaveFrequency: 6,
+        startXFraction: 0.5,
+        startYFraction: 0.5,
+        weavePhase: 0,
+      },
+    },
   };
 
   it('every formation-positioning scene calls the shared seam and defines no path copy', () => {

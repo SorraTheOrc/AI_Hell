@@ -370,7 +370,7 @@ describe('structural movement — tethered archetypes in their gyms (AH-0MYAIN13
     return booted.scene as T;
   }
 
-  it.fails('Swooper keeps its tethered swoop excursion returning exactly to its slot', async () => {
+  it('Swooper keeps its tethered swoop excursion returning exactly to its slot', async () => {
     expectAnchorMode('swoop', 'tethered');
     const scene = await bootGym(GymSwooper);
     scene.finishSpawnAnimations();
@@ -389,7 +389,7 @@ describe('structural movement — tethered archetypes in their gyms (AH-0MYAIN13
     expect(landed, 'Swooper rejoins its slot exactly each cycle').toBe(true);
   });
 
-  it.fails('Looper keeps its tethered loop excursion returning exactly to its slot', async () => {
+  it('Looper keeps its tethered loop excursion returning exactly to its slot', async () => {
     expectAnchorMode('loop', 'tethered');
     const scene = await bootGym(GymLooper);
     scene.finishSpawnAnimations();

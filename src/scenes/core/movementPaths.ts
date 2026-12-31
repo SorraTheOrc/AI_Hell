@@ -1,5 +1,5 @@
 /**
- * Shared movement-path vocabulary (AH-0MXCE29Y80029ADH).
+ * Shared movement-path vocabulary (AH-0MXCE29Y80029ADH, AH-0MYAIN1MD008QCAT).
  *
  * The formation enemies used to move on one shared global horizontal
  * oscillation (`driftX` in `PlayScene` / `GymLevel`): every archetype traced
@@ -14,6 +14,23 @@
  * | `strafe` | descend a fixed distance, traverse, then hold |
  * | `bounce` | curved bank in from an edge that settles on the slot |
  * | `slot-swap` | ease over to a partner slot and back, over time |
+ *
+ * ## Structural path shapes (epic AH-0MYA3O5SQ00179KN)
+ *
+ * The enemy-movement-variation epic extends the vocabulary with five
+ * **structural** shapes that replace the shared `driftX` slide for the free
+ * archetypes (anchored at spawn rather than at a formation slot):
+ *
+ * | Path | Character |
+ * |------|-----------|
+ * | `diagonal-run` | constant-speed diagonal travel reflecting in a travel box |
+ * | `vertical-patrol` | purely vertical oscillation about the spawn anchor |
+ * | `spiral` | tight repeating spiral whose radius winds in and out |
+ * | `circular-orbit` | continuous constant-radius circular orbit |
+ * | `diagonal-wave` | diagonal travel with a faster perpendicular weave |
+ *
+ * `MOVEMENT_PATH_ANCHOR_MODE` publishes each path's `free`/`tethered`
+ * classification for the scene wiring and the roster guards.
  *
  * ## Archetype ownership (epic AH-0MXBYRJ1G005YWRW, F9 roster docs)
  *
@@ -66,16 +83,21 @@ import type { MovementRng } from './movementComponent';
 
 // ── Vocabulary ──────────────────────────────────────────────────────
 
-/** The six confirmed movement paths (producer answer, epic AH-0MXBYRJ1G005YWRW). */
+/** The six confirmed movement paths plus the five structural shapes. */
 export type MovementPathId =
   | 'weave'
   | 'swoop'
   | 'loop'
   | 'strafe'
   | 'bounce'
-  | 'slot-swap';
+  | 'slot-swap'
+  | 'diagonal-run'
+  | 'vertical-patrol'
+  | 'spiral'
+  | 'circular-orbit'
+  | 'diagonal-wave';
 
-/** Every path id, in vocabulary order. */
+/** Every path id, in vocabulary order (legacy six, then structural five). */
 export const MOVEMENT_PATH_IDS: readonly MovementPathId[] = Object.freeze([
   'weave',
   'swoop',
@@ -83,7 +105,37 @@ export const MOVEMENT_PATH_IDS: readonly MovementPathId[] = Object.freeze([
   'strafe',
   'bounce',
   'slot-swap',
+  'diagonal-run',
+  'vertical-patrol',
+  'spiral',
+  'circular-orbit',
+  'diagonal-wave',
 ]);
+
+/** Whether a path is free (anchored at spawn) or tethered to a formation slot. */
+export type MovementPathAnchorMode = 'free' | 'tethered';
+
+/**
+ * Free-vs-tethered classification for every path id.
+ *
+ * The structural shapes are **free**: they anchor at the entity's spawn point
+ * and never return to a formation slot. The legacy six stay **tethered**.
+ */
+export const MOVEMENT_PATH_ANCHOR_MODE: Readonly<
+  Record<MovementPathId, MovementPathAnchorMode>
+> = Object.freeze({
+  weave: 'tethered',
+  swoop: 'tethered',
+  loop: 'tethered',
+  strafe: 'tethered',
+  bounce: 'tethered',
+  'slot-swap': 'tethered',
+  'diagonal-run': 'free',
+  'vertical-patrol': 'free',
+  spiral: 'free',
+  'circular-orbit': 'free',
+  'diagonal-wave': 'free',
+});
 
 /** A 2D offset in px relative to the formation slot. */
 export interface MovementPathOffset {
@@ -574,6 +626,377 @@ export function stepSlotSwap(
   out.y = state.partnerY * eased;
 }
 
+// ── diagonal-run ────────────────────────────────────────────────────
+
+/** Default travel speed along the diagonal (px/s). */
+export const DIAGONAL_RUN_SPEED_PX_PER_SECOND = 120;
+/** Default travel angle (radians); π/4 is a 45° diagonal lane cross. */
+export const DIAGONAL_RUN_ANGLE_RADIANS = Math.PI / 4;
+/** Default half-width of the reflecting travel box (px). */
+export const DIAGONAL_RUN_BOUND_X_PX = 120;
+/** Default half-height of the reflecting travel box (px). */
+export const DIAGONAL_RUN_BOUND_Y_PX = 80;
+
+/** Data-driven diagonal-run tuning. */
+export interface DiagonalRunParams {
+  /** Travel speed along the diagonal (px/s). */
+  speed?: number;
+  /** Travel angle (radians). */
+  angle?: number;
+  /** Half-width of the reflecting travel box (px). */
+  boundX?: number;
+  /** Half-height of the reflecting travel box (px). */
+  boundY?: number;
+  /** Normalised initial x in `[0, 1)` across the box; seeded when omitted. */
+  startXFraction?: number;
+  /** Normalised initial y in `[0, 1)` across the box; seeded when omitted. */
+  startYFraction?: number;
+}
+
+/** Per-entity diagonal-run state. */
+export interface DiagonalRunState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  boundX: number;
+  boundY: number;
+}
+
+/** Seeds a diagonal run from the injected rng (position fractions when omitted). */
+export function seedDiagonalRun(
+  rng: MovementRng,
+  params: DiagonalRunParams = {},
+): DiagonalRunState {
+  const speed = params.speed ?? DIAGONAL_RUN_SPEED_PX_PER_SECOND;
+  const angle = params.angle ?? DIAGONAL_RUN_ANGLE_RADIANS;
+  const boundX = params.boundX ?? DIAGONAL_RUN_BOUND_X_PX;
+  const boundY = params.boundY ?? DIAGONAL_RUN_BOUND_Y_PX;
+  const fx = params.startXFraction ?? seededUnit(rng);
+  const fy = params.startYFraction ?? seededUnit(rng);
+  return {
+    x: (fx * 2 - 1) * boundX,
+    y: (fy * 2 - 1) * boundY,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    boundX,
+    boundY,
+  };
+}
+
+/**
+ * Advances a diagonal run by `dt` and writes the offset into `out`.
+ *
+ * Constant-speed straight travel at the configured angle, reflecting off the
+ * travel box walls so the run crosses the lane repeatedly without leaving
+ * the playfield. Position snaps to the wall on the reflecting frame so the
+ * speed magnitude stays constant frame to frame.
+ */
+export function stepDiagonalRun(
+  state: DiagonalRunState,
+  dt: number,
+  out: MovementPathOffset,
+): void {
+  const step = frameStep(dt);
+  state.x += state.vx * step;
+  if (state.x > state.boundX) {
+    state.x = state.boundX;
+    state.vx = -Math.abs(state.vx);
+  } else if (state.x < -state.boundX) {
+    state.x = -state.boundX;
+    state.vx = Math.abs(state.vx);
+  }
+  state.y += state.vy * step;
+  if (state.y > state.boundY) {
+    state.y = state.boundY;
+    state.vy = -Math.abs(state.vy);
+  } else if (state.y < -state.boundY) {
+    state.y = -state.boundY;
+    state.vy = Math.abs(state.vy);
+  }
+  out.x = state.x;
+  out.y = state.y;
+}
+
+// ── vertical-patrol ─────────────────────────────────────────────────
+
+/** Default vertical patrol amplitude about the anchor (px). */
+export const VERTICAL_PATROL_AMPLITUDE_PX = 48;
+/** Default patrol angular frequency (rad/s). */
+export const VERTICAL_PATROL_FREQUENCY_RAD_PER_SECOND = 2;
+
+/** Data-driven vertical-patrol tuning. */
+export interface VerticalPatrolParams {
+  /** Vertical amplitude about the anchor (px). */
+  amplitudePx?: number;
+  /** Angular frequency (rad/s). */
+  frequency?: number;
+  /** Initial phase (radians); seeded when omitted. */
+  phase?: number;
+}
+
+/** Per-entity vertical-patrol state. */
+export interface VerticalPatrolState {
+  phase: number;
+  amplitudePx: number;
+  frequency: number;
+}
+
+/** Seeds a vertical patrol from the injected rng (phase drawn when omitted). */
+export function seedVerticalPatrol(
+  rng: MovementRng,
+  params: VerticalPatrolParams = {},
+): VerticalPatrolState {
+  return {
+    phase: params.phase ?? seededUnit(rng) * Math.PI * 2,
+    amplitudePx: params.amplitudePx ?? VERTICAL_PATROL_AMPLITUDE_PX,
+    frequency: params.frequency ?? VERTICAL_PATROL_FREQUENCY_RAD_PER_SECOND,
+  };
+}
+
+/**
+ * Advances a vertical patrol by `dt` and writes the offset into `out`.
+ * `x` is identically zero (the entity never leaves its column) while `y`
+ * oscillates about the anchor.
+ */
+export function stepVerticalPatrol(
+  state: VerticalPatrolState,
+  dt: number,
+  out: MovementPathOffset,
+): void {
+  state.phase += state.frequency * frameStep(dt);
+  out.x = 0;
+  out.y = Math.sin(state.phase) * state.amplitudePx;
+}
+
+// ── spiral ──────────────────────────────────────────────────────────
+
+/** Default inner radius of the repeating spiral (px). */
+export const SPIRAL_RADIUS_MIN_PX = 8;
+/** Default outer radius of the repeating spiral (px). */
+export const SPIRAL_RADIUS_MAX_PX = 32;
+/** Default angular speed around the anchor (rad/s). */
+export const SPIRAL_ANGULAR_SPEED_RAD_PER_SECOND = 8;
+/** Radial wind cycles per revolution (the radius winds in and out). */
+export const SPIRAL_RADIAL_RATIO = 0.5;
+
+/** Data-driven spiral tuning. */
+export interface SpiralParams {
+  /** Inner radius of the spiral (px). */
+  radiusMin?: number;
+  /** Outer radius of the spiral (px). */
+  radiusMax?: number;
+  /** Angular speed around the anchor (rad/s). */
+  angularSpeed?: number;
+  /** Radial wind cycles per revolution. */
+  radialRatio?: number;
+  /** Initial angle (radians); seeded when omitted. */
+  phase?: number;
+}
+
+/** Per-entity spiral state. */
+export interface SpiralState {
+  theta: number;
+  radiusMin: number;
+  radiusMax: number;
+  angularSpeed: number;
+  radialRatio: number;
+}
+
+/** Seeds a spiral from the injected rng (angle drawn when omitted). */
+export function seedSpiral(
+  rng: MovementRng,
+  params: SpiralParams = {},
+): SpiralState {
+  return {
+    theta: params.phase ?? seededUnit(rng) * Math.PI * 2,
+    radiusMin: params.radiusMin ?? SPIRAL_RADIUS_MIN_PX,
+    radiusMax: params.radiusMax ?? SPIRAL_RADIUS_MAX_PX,
+    angularSpeed: params.angularSpeed ?? SPIRAL_ANGULAR_SPEED_RAD_PER_SECOND,
+    radialRatio: params.radialRatio ?? SPIRAL_RADIAL_RATIO,
+  };
+}
+
+/**
+ * Advances a spiral by `dt` and writes the offset into `out`.
+ * The angle rotates at `angularSpeed` while the radius winds between
+ * `radiusMin` and `radiusMax` at `radialRatio` cycles per revolution, so the
+ * path loops around the spawn anchor without repeating a fixed circle.
+ */
+export function stepSpiral(
+  state: SpiralState,
+  dt: number,
+  out: MovementPathOffset,
+): void {
+  state.theta += state.angularSpeed * frameStep(dt);
+  const mid = (state.radiusMax + state.radiusMin) / 2;
+  const amplitude = (state.radiusMax - state.radiusMin) / 2;
+  const radius = mid + amplitude * Math.sin(state.theta * state.radialRatio);
+  out.x = Math.cos(state.theta) * radius;
+  out.y = Math.sin(state.theta) * radius;
+}
+
+// ── circular-orbit ──────────────────────────────────────────────────
+
+/** Default orbit radius about the anchor (px). */
+export const CIRCULAR_ORBIT_RADIUS_PX = 40;
+/** Default orbital angular speed (rad/s). */
+export const CIRCULAR_ORBIT_ANGULAR_SPEED_RAD_PER_SECOND = 4;
+
+/** Data-driven circular-orbit tuning. */
+export interface CircularOrbitParams {
+  /** Orbit radius about the anchor (px). */
+  radiusPx?: number;
+  /** Orbital angular speed (rad/s). */
+  angularSpeed?: number;
+  /** Initial angle (radians); seeded when omitted. */
+  phase?: number;
+}
+
+/** Per-entity circular-orbit state. */
+export interface CircularOrbitState {
+  theta: number;
+  radiusPx: number;
+  angularSpeed: number;
+}
+
+/** Seeds a circular orbit from the injected rng (angle drawn when omitted). */
+export function seedCircularOrbit(
+  rng: MovementRng,
+  params: CircularOrbitParams = {},
+): CircularOrbitState {
+  return {
+    theta: params.phase ?? seededUnit(rng) * Math.PI * 2,
+    radiusPx: params.radiusPx ?? CIRCULAR_ORBIT_RADIUS_PX,
+    angularSpeed:
+      params.angularSpeed ?? CIRCULAR_ORBIT_ANGULAR_SPEED_RAD_PER_SECOND,
+  };
+}
+
+/**
+ * Advances a circular orbit by `dt` and writes the offset into `out`.
+ * The radius is identically constant, unlike the winding spiral.
+ */
+export function stepCircularOrbit(
+  state: CircularOrbitState,
+  dt: number,
+  out: MovementPathOffset,
+): void {
+  state.theta += state.angularSpeed * frameStep(dt);
+  out.x = Math.cos(state.theta) * state.radiusPx;
+  out.y = Math.sin(state.theta) * state.radiusPx;
+}
+
+// ── diagonal-wave ───────────────────────────────────────────────────
+
+/** Default diagonal travel speed (px/s). */
+export const DIAGONAL_WAVE_TRAVEL_SPEED_PX_PER_SECOND = 120;
+/** Default diagonal travel angle (radians). */
+export const DIAGONAL_WAVE_TRAVEL_ANGLE_RADIANS = Math.PI / 7;
+/** Default half-width of the reflecting travel box (px). */
+export const DIAGONAL_WAVE_BOUND_X_PX = 120;
+/** Default half-height of the reflecting travel box (px). */
+export const DIAGONAL_WAVE_BOUND_Y_PX = 60;
+/** Default perpendicular weave amplitude (px). */
+export const DIAGONAL_WAVE_WEAVE_AMPLITUDE_PX = 18;
+/** Default perpendicular weave angular frequency (rad/s). */
+export const DIAGONAL_WAVE_WEAVE_FREQUENCY_RAD_PER_SECOND = 6;
+
+/** Data-driven diagonal-wave tuning. */
+export interface DiagonalWaveParams {
+  /** Diagonal travel speed (px/s). */
+  travelSpeed?: number;
+  /** Diagonal travel angle (radians). */
+  travelAngle?: number;
+  /** Half-width of the reflecting travel box (px). */
+  boundX?: number;
+  /** Half-height of the reflecting travel box (px). */
+  boundY?: number;
+  /** Perpendicular weave amplitude (px). */
+  weaveAmplitude?: number;
+  /** Perpendicular weave angular frequency (rad/s). */
+  weaveFrequency?: number;
+  /** Normalised initial x in `[0, 1)` across the box; seeded when omitted. */
+  startXFraction?: number;
+  /** Normalised initial y in `[0, 1)` across the box; seeded when omitted. */
+  startYFraction?: number;
+  /** Initial weave phase (radians); seeded when omitted. */
+  weavePhase?: number;
+}
+
+/** Per-entity diagonal-wave state. */
+export interface DiagonalWaveState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  boundX: number;
+  boundY: number;
+  weavePhase: number;
+  weaveAmplitude: number;
+  weaveFrequency: number;
+}
+
+/** Seeds a diagonal wave from the injected rng (fractions/phase when omitted). */
+export function seedDiagonalWave(
+  rng: MovementRng,
+  params: DiagonalWaveParams = {},
+): DiagonalWaveState {
+  const speed =
+    params.travelSpeed ?? DIAGONAL_WAVE_TRAVEL_SPEED_PX_PER_SECOND;
+  const angle = params.travelAngle ?? DIAGONAL_WAVE_TRAVEL_ANGLE_RADIANS;
+  const boundX = params.boundX ?? DIAGONAL_WAVE_BOUND_X_PX;
+  const boundY = params.boundY ?? DIAGONAL_WAVE_BOUND_Y_PX;
+  const fx = params.startXFraction ?? seededUnit(rng);
+  const fy = params.startYFraction ?? seededUnit(rng);
+  return {
+    x: (fx * 2 - 1) * boundX,
+    y: (fy * 2 - 1) * boundY,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    boundX,
+    boundY,
+    weavePhase: params.weavePhase ?? seededUnit(rng) * Math.PI * 2,
+    weaveAmplitude:
+      params.weaveAmplitude ?? DIAGONAL_WAVE_WEAVE_AMPLITUDE_PX,
+    weaveFrequency:
+      params.weaveFrequency ?? DIAGONAL_WAVE_WEAVE_FREQUENCY_RAD_PER_SECOND,
+  };
+}
+
+/**
+ * Advances a diagonal wave by `dt` and writes the offset into `out`.
+ * Travel crosses the reflecting box on a diagonal (like the diagonal run),
+ * while `y` carries a faster perpendicular weave so the entity rides a wave
+ * along its diagonal lane.
+ */
+export function stepDiagonalWave(
+  state: DiagonalWaveState,
+  dt: number,
+  out: MovementPathOffset,
+): void {
+  const step = frameStep(dt);
+  state.x += state.vx * step;
+  if (state.x > state.boundX) {
+    state.x = state.boundX;
+    state.vx = -Math.abs(state.vx);
+  } else if (state.x < -state.boundX) {
+    state.x = -state.boundX;
+    state.vx = Math.abs(state.vx);
+  }
+  state.y += state.vy * step;
+  if (state.y > state.boundY) {
+    state.y = state.boundY;
+    state.vy = -Math.abs(state.vy);
+  } else if (state.y < -state.boundY) {
+    state.y = -state.boundY;
+    state.vy = Math.abs(state.vy);
+  }
+  state.weavePhase += state.weaveFrequency * step;
+  out.x = state.x;
+  out.y = state.y + Math.sin(state.weavePhase) * state.weaveAmplitude;
+}
+
 // ── Run wiring (the scene-facing seam) ──────────────────────────────
 
 /** A path declaration: an id plus its optional path-specific tuning. */
@@ -583,7 +1006,12 @@ export type MovementPathSpec =
   | { readonly id: 'loop'; readonly params?: LoopParams }
   | { readonly id: 'strafe'; readonly params?: StrafeParams }
   | { readonly id: 'bounce'; readonly params?: BounceParams }
-  | { readonly id: 'slot-swap'; readonly params?: SlotSwapParams };
+  | { readonly id: 'slot-swap'; readonly params?: SlotSwapParams }
+  | { readonly id: 'diagonal-run'; readonly params?: DiagonalRunParams }
+  | { readonly id: 'vertical-patrol'; readonly params?: VerticalPatrolParams }
+  | { readonly id: 'spiral'; readonly params?: SpiralParams }
+  | { readonly id: 'circular-orbit'; readonly params?: CircularOrbitParams }
+  | { readonly id: 'diagonal-wave'; readonly params?: DiagonalWaveParams };
 
 /** A seeded, per-entity path instance inside a {@link MovementPathRun}. */
 export type MovementPathEntry =
@@ -592,7 +1020,12 @@ export type MovementPathEntry =
   | { readonly id: 'loop'; readonly state: LoopState }
   | { readonly id: 'strafe'; readonly state: StrafeState }
   | { readonly id: 'bounce'; readonly state: BounceState }
-  | { readonly id: 'slot-swap'; readonly state: SlotSwapState };
+  | { readonly id: 'slot-swap'; readonly state: SlotSwapState }
+  | { readonly id: 'diagonal-run'; readonly state: DiagonalRunState }
+  | { readonly id: 'vertical-patrol'; readonly state: VerticalPatrolState }
+  | { readonly id: 'spiral'; readonly state: SpiralState }
+  | { readonly id: 'circular-orbit'; readonly state: CircularOrbitState }
+  | { readonly id: 'diagonal-wave'; readonly state: DiagonalWaveState };
 
 /**
  * One entity's composed movement-path run.
@@ -624,6 +1057,22 @@ export function createMovementPathEntry(
       return { id: 'bounce', state: seedBounce(rng, spec.params) };
     case 'slot-swap':
       return { id: 'slot-swap', state: seedSlotSwap(rng, spec.params) };
+    case 'diagonal-run':
+      return { id: 'diagonal-run', state: seedDiagonalRun(rng, spec.params) };
+    case 'vertical-patrol':
+      return {
+        id: 'vertical-patrol',
+        state: seedVerticalPatrol(rng, spec.params),
+      };
+    case 'spiral':
+      return { id: 'spiral', state: seedSpiral(rng, spec.params) };
+    case 'circular-orbit':
+      return {
+        id: 'circular-orbit',
+        state: seedCircularOrbit(rng, spec.params),
+      };
+    case 'diagonal-wave':
+      return { id: 'diagonal-wave', state: seedDiagonalWave(rng, spec.params) };
   }
 }
 
@@ -651,6 +1100,21 @@ export function stepMovementPathEntry(
       return;
     case 'slot-swap':
       stepSlotSwap(entry.state, dt, out);
+      return;
+    case 'diagonal-run':
+      stepDiagonalRun(entry.state, dt, out);
+      return;
+    case 'vertical-patrol':
+      stepVerticalPatrol(entry.state, dt, out);
+      return;
+    case 'spiral':
+      stepSpiral(entry.state, dt, out);
+      return;
+    case 'circular-orbit':
+      stepCircularOrbit(entry.state, dt, out);
+      return;
+    case 'diagonal-wave':
+      stepDiagonalWave(entry.state, dt, out);
       return;
   }
 }

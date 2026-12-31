@@ -637,7 +637,7 @@ describe('structural movement roster — eight archetypes, eight unique paths (A
     },
   );
 
-  it.fails('keeps tethered archetypes returning exactly to their slot', () => {
+  it('keeps tethered archetypes returning exactly to their slot', () => {
     // Tethered archetypes (march is grid-stepped and asserted in the gym
     // tests) keep their slot-anchored excursions: Swooper's swoop and
     // Looper's loop both rejoin the slot exactly each cycle.

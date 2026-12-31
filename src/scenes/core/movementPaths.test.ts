@@ -74,14 +74,31 @@ const DETERMINISM_SPECS: Record<MovementPathId, MovementPathSpec> = {
   strafe: { id: 'strafe' },
   bounce: { id: 'bounce' },
   'slot-swap': { id: 'slot-swap' },
+  'diagonal-run': { id: 'diagonal-run' },
+  'vertical-patrol': { id: 'vertical-patrol' },
+  spiral: { id: 'spiral' },
+  'circular-orbit': { id: 'circular-orbit' },
+  'diagonal-wave': { id: 'diagonal-wave' },
 };
 
 describe('movementPaths — vocabulary', () => {
-  it('declares exactly the six confirmed paths', () => {
+  it('declares the six legacy paths plus the five structural shapes', () => {
     expect([...MOVEMENT_PATH_IDS].sort()).toEqual(
-      ['bounce', 'loop', 'slot-swap', 'strafe', 'swoop', 'weave'].sort(),
+      [
+        'bounce',
+        'loop',
+        'slot-swap',
+        'strafe',
+        'swoop',
+        'weave',
+        'diagonal-run',
+        'vertical-patrol',
+        'spiral',
+        'circular-orbit',
+        'diagonal-wave',
+      ].sort(),
     );
-    expect(new Set(MOVEMENT_PATH_IDS).size).toBe(6);
+    expect(new Set(MOVEMENT_PATH_IDS).size).toBe(11);
   });
 
   it('seeds and steps every confirmed path through a run', () => {

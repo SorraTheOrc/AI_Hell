@@ -25,6 +25,22 @@ const README = read('README.md');
 const CSV = read('src/data/enemy-configs.csv');
 const MOVEMENT_PATHS_SOURCE = read('src/scenes/core/movementPaths.ts');
 
+/**
+ * The six legacy paths these docs pin (AH-0MXCE2L3P000XYTG).
+ *
+ * The five structural shapes added by AH-0MYAIN1MD008QCAT are documented by
+ * the docs child AH-0MYAIN3QE006KBTJ, which extends this guard to cover them
+ * once the roster documents list them.
+ */
+const LEGACY_PATH_IDS = [
+  'weave',
+  'swoop',
+  'loop',
+  'strafe',
+  'bounce',
+  'slot-swap',
+] as const;
+
 /** Slice `source` from `startMarker` to the first of `endMarkers`. */
 function sliceBetween(
   source: string,
@@ -177,15 +193,12 @@ function parityMovementPathSection(): string {
 }
 
 describe('Movement-variety roster documentation (AH-0MXCE2L3P000XYTG)', () => {
-  it('pins the six-path vocabulary in the source and every roster document', () => {
-    expect([...MOVEMENT_PATH_IDS]).toEqual([
-      'weave',
-      'swoop',
-      'loop',
-      'strafe',
-      'bounce',
-      'slot-swap',
-    ]);
+  it('pins the six legacy paths in the source and every roster document', () => {
+    for (const pathId of LEGACY_PATH_IDS) {
+      expect([...MOVEMENT_PATH_IDS], `source missing ${pathId}`).toContain(
+        pathId,
+      );
+    }
 
     const documents = {
       'GDD §4.1': gddEnemySection(),
@@ -195,7 +208,7 @@ describe('Movement-variety roster documentation (AH-0MXCE2L3P000XYTG)', () => {
       README,
     };
     for (const [label, document] of Object.entries(documents)) {
-      for (const pathId of MOVEMENT_PATH_IDS) {
+      for (const pathId of LEGACY_PATH_IDS) {
         expect(document, `${label} missing movement path ${pathId}`).toContain(
           pathId,
         );
@@ -240,7 +253,7 @@ describe('Movement-variety roster documentation (AH-0MXCE2L3P000XYTG)', () => {
     }
   });
 
-  it('lists the upgraded and net-new archetypes and all six paths in the enemy catalogue', () => {
+  it('lists the upgraded and net-new archetypes and the six legacy paths in the enemy catalogue', () => {
     const catalog = guideCatalogSection();
     for (const owner of OWNERS) {
       expect(catalog, `catalogue missing ${owner.name}`).toContain(owner.name);
@@ -248,7 +261,7 @@ describe('Movement-variety roster documentation (AH-0MXCE2L3P000XYTG)', () => {
         expect(catalog, `catalogue missing ${owner.key}`).toContain(owner.key);
       }
     }
-    for (const pathId of MOVEMENT_PATH_IDS) {
+    for (const pathId of LEGACY_PATH_IDS) {
       expect(catalog, `catalogue missing path ${pathId}`).toContain(pathId);
     }
 
