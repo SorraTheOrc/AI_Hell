@@ -6,8 +6,10 @@
  *
  * 1. `audio/toneforge/manifest.json` and
  *    `docs/AUDIO_TONEFORGE_CUE_MAPPING.md` stay byte-for-byte unchanged
- *    (SHA-256 pins). An authorised SFX change re-baselines both pins in the
- *    same commit, under its own tracked work item.
+ *    (SHA-256 pins). An authorised SFX change — or a music-stem addition to
+ *    the shared manifest — re-baselines the manifest pin in the same commit,
+ *    under its own tracked work item; the cue catalogue itself is guarded by
+ *    the no-music-leak assertions below.
  * 2. The Audio Design Chapter §6.4 technical specifications cover **music
  *    assets only** (scope note), so no §6.4 procedural SFX recipe is adopted:
  *    no music stem/stinger recipe leaks into the SFX cue manifest, the SFX
@@ -54,10 +56,11 @@ function sha256(relativePath: string): string {
 /**
  * Pinned SHA-256 digests of the shipped SFX catalogue. Any change here is an
  * SFX regression until it is re-baselined deliberately, in the same commit,
- * under its own tracked work item.
+ * under its own tracked work item (music-stem additions register in the shared
+ * manifest and re-baseline the manifest pin; the cue catalogue stays frozen).
  */
 const PINNED_CUE_MANIFEST_SHA256 =
-  'cdfa41d57ab65e5820ebda08c8b9b0f8c367157cc8d1a47af2c6ece149921b02';
+  'a19616db327d4aa9152a674f8824757a85dc7ae211bb473e13445a2a712c8a20';
 const PINNED_CUE_MAPPING_SHA256 =
   '006be16be9cf5cfb1cc4ea0801dce4eb3a712ecadb1e034037165642d1e3363e';
 
@@ -105,7 +108,7 @@ describe('SFX no-regression — pinned cue manifest and catalogue (parent AC8)',
   it('keeps audio/toneforge/manifest.json byte-for-byte unchanged', () => {
     expect(
       sha256('audio/toneforge/manifest.json'),
-      'audio/toneforge/manifest.json changed: re-baseline PINNED_CUE_MANIFEST_SHA256 in the same commit under a tracked SFX work item',
+      'audio/toneforge/manifest.json changed: re-baseline PINNED_CUE_MANIFEST_SHA256 in the same commit under a tracked work item, verifying the SFX cue catalogue itself is unchanged',
     ).toBe(PINNED_CUE_MANIFEST_SHA256);
   });
 

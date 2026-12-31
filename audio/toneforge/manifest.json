@@ -67,6 +67,54 @@
       "progression": "combat"
     },
     {
+      "id": "music/combat/perc-sparse",
+      "recipe": "aihell-combat-perc-sparse",
+      "seed": 32323,
+      "loop": true,
+      "bpm": 160,
+      "bars": 8,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "survival-pulse",
+      "progression": "combat"
+    },
+    {
+      "id": "music/combat/perc-dense",
+      "recipe": "aihell-combat-perc-dense",
+      "seed": 32324,
+      "loop": true,
+      "bpm": 160,
+      "bars": 8,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "survival-pulse",
+      "progression": "combat"
+    },
+    {
+      "id": "music/combat/arp-slow",
+      "recipe": "aihell-combat-arp-slow",
+      "seed": 32325,
+      "loop": true,
+      "bpm": 160,
+      "bars": 8,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "combat"
+    },
+    {
+      "id": "music/combat/arp-fast",
+      "recipe": "aihell-combat-arp-fast",
+      "seed": 32326,
+      "loop": true,
+      "bpm": 160,
+      "bars": 8,
+      "beatsPerBar": 4,
+      "scale": "phrygian-dominant",
+      "motif": "incoming-wave",
+      "progression": "combat"
+    },
+    {
       "id": "music/boss/progression",
       "recipe": "aihell-boss-progression",
       "seed": 32314,

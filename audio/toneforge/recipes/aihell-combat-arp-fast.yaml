@@ -1,0 +1,1215 @@
+# AI Hell music stem: aihell-combat-arp-fast
+# Density-variant combat triangle arpeggio — fast 16th note rate (AH-0MY90LRQC001SUCP, parent AH-0MY8V8FZ7008YN1G).
+#
+# 8-bar loop at 160 BPM (12 s) in E Phrygian Dominant over the combat
+# progression E-F-E-D (2 bars per chord):
+#   - Triangle arpeggio follows the combat progression chord tones (E-G#-B, F-A-C, D-F-A) at a fast 16th-note rate (128 notes)
+# Seamless loop: the master mix gain is gated from/to silence at the loop
+# point so the first and last samples are silent. Reserved seed per manifest.
+version: '0.1'
+meta:
+  name: aihell-combat-arp-fast
+  description: >-
+    Combat triangle-arpeggio density variant — fast 16th-note chord-tone arpeggio over the E-F-E-D combat progression at 160 BPM.
+  category: AIHell
+  tags:
+    - music
+    - combat
+    - phrygian-dominant
+    - variation
+    - arpeggio
+  duration: 12
+nodes:
+  arp_osc:
+    kind: oscillator
+    params:
+      type: triangle
+      frequency: 329.63
+    automation:
+      frequency:
+        - kind: set
+          time: 0.0
+          value: 329.63
+        - kind: set
+          time: 0.09375
+          value: 415.3
+        - kind: set
+          time: 0.1875
+          value: 493.88
+        - kind: set
+          time: 0.28125
+          value: 415.3
+        - kind: set
+          time: 0.375
+          value: 329.63
+        - kind: set
+          time: 0.46875
+          value: 415.3
+        - kind: set
+          time: 0.5625
+          value: 493.88
+        - kind: set
+          time: 0.65625
+          value: 415.3
+        - kind: set
+          time: 0.75
+          value: 329.63
+        - kind: set
+          time: 0.84375
+          value: 415.3
+        - kind: set
+          time: 0.9375
+          value: 493.88
+        - kind: set
+          time: 1.03125
+          value: 415.3
+        - kind: set
+          time: 1.125
+          value: 329.63
+        - kind: set
+          time: 1.21875
+          value: 415.3
+        - kind: set
+          time: 1.3125
+          value: 493.88
+        - kind: set
+          time: 1.40625
+          value: 415.3
+        - kind: set
+          time: 1.5
+          value: 329.63
+        - kind: set
+          time: 1.59375
+          value: 415.3
+        - kind: set
+          time: 1.6875
+          value: 493.88
+        - kind: set
+          time: 1.78125
+          value: 415.3
+        - kind: set
+          time: 1.875
+          value: 329.63
+        - kind: set
+          time: 1.96875
+          value: 415.3
+        - kind: set
+          time: 2.0625
+          value: 493.88
+        - kind: set
+          time: 2.15625
+          value: 415.3
+        - kind: set
+          time: 2.25
+          value: 329.63
+        - kind: set
+          time: 2.34375
+          value: 415.3
+        - kind: set
+          time: 2.4375
+          value: 493.88
+        - kind: set
+          time: 2.53125
+          value: 415.3
+        - kind: set
+          time: 2.625
+          value: 329.63
+        - kind: set
+          time: 2.71875
+          value: 415.3
+        - kind: set
+          time: 2.8125
+          value: 493.88
+        - kind: set
+          time: 2.90625
+          value: 415.3
+        - kind: set
+          time: 3.0
+          value: 349.23
+        - kind: set
+          time: 3.09375
+          value: 440.00
+        - kind: set
+          time: 3.1875
+          value: 523.25
+        - kind: set
+          time: 3.28125
+          value: 440.00
+        - kind: set
+          time: 3.375
+          value: 349.23
+        - kind: set
+          time: 3.46875
+          value: 440.00
+        - kind: set
+          time: 3.5625
+          value: 523.25
+        - kind: set
+          time: 3.65625
+          value: 440.00
+        - kind: set
+          time: 3.75
+          value: 349.23
+        - kind: set
+          time: 3.84375
+          value: 440.00
+        - kind: set
+          time: 3.9375
+          value: 523.25
+        - kind: set
+          time: 4.03125
+          value: 440.00
+        - kind: set
+          time: 4.125
+          value: 349.23
+        - kind: set
+          time: 4.21875
+          value: 440.00
+        - kind: set
+          time: 4.3125
+          value: 523.25
+        - kind: set
+          time: 4.40625
+          value: 440.00
+        - kind: set
+          time: 4.5
+          value: 349.23
+        - kind: set
+          time: 4.59375
+          value: 440.00
+        - kind: set
+          time: 4.6875
+          value: 523.25
+        - kind: set
+          time: 4.78125
+          value: 440.00
+        - kind: set
+          time: 4.875
+          value: 349.23
+        - kind: set
+          time: 4.96875
+          value: 440.00
+        - kind: set
+          time: 5.0625
+          value: 523.25
+        - kind: set
+          time: 5.15625
+          value: 440.00
+        - kind: set
+          time: 5.25
+          value: 349.23
+        - kind: set
+          time: 5.34375
+          value: 440.00
+        - kind: set
+          time: 5.4375
+          value: 523.25
+        - kind: set
+          time: 5.53125
+          value: 440.00
+        - kind: set
+          time: 5.625
+          value: 349.23
+        - kind: set
+          time: 5.71875
+          value: 440.00
+        - kind: set
+          time: 5.8125
+          value: 523.25
+        - kind: set
+          time: 5.90625
+          value: 440.00
+        - kind: set
+          time: 6.0
+          value: 329.63
+        - kind: set
+          time: 6.09375
+          value: 415.3
+        - kind: set
+          time: 6.1875
+          value: 493.88
+        - kind: set
+          time: 6.28125
+          value: 415.3
+        - kind: set
+          time: 6.375
+          value: 329.63
+        - kind: set
+          time: 6.46875
+          value: 415.3
+        - kind: set
+          time: 6.5625
+          value: 493.88
+        - kind: set
+          time: 6.65625
+          value: 415.3
+        - kind: set
+          time: 6.75
+          value: 329.63
+        - kind: set
+          time: 6.84375
+          value: 415.3
+        - kind: set
+          time: 6.9375
+          value: 493.88
+        - kind: set
+          time: 7.03125
+          value: 415.3
+        - kind: set
+          time: 7.125
+          value: 329.63
+        - kind: set
+          time: 7.21875
+          value: 415.3
+        - kind: set
+          time: 7.3125
+          value: 493.88
+        - kind: set
+          time: 7.40625
+          value: 415.3
+        - kind: set
+          time: 7.5
+          value: 329.63
+        - kind: set
+          time: 7.59375
+          value: 415.3
+        - kind: set
+          time: 7.6875
+          value: 493.88
+        - kind: set
+          time: 7.78125
+          value: 415.3
+        - kind: set
+          time: 7.875
+          value: 329.63
+        - kind: set
+          time: 7.96875
+          value: 415.3
+        - kind: set
+          time: 8.0625
+          value: 493.88
+        - kind: set
+          time: 8.15625
+          value: 415.3
+        - kind: set
+          time: 8.25
+          value: 329.63
+        - kind: set
+          time: 8.34375
+          value: 415.3
+        - kind: set
+          time: 8.4375
+          value: 493.88
+        - kind: set
+          time: 8.53125
+          value: 415.3
+        - kind: set
+          time: 8.625
+          value: 329.63
+        - kind: set
+          time: 8.71875
+          value: 415.3
+        - kind: set
+          time: 8.8125
+          value: 493.88
+        - kind: set
+          time: 8.90625
+          value: 415.3
+        - kind: set
+          time: 9.0
+          value: 293.66
+        - kind: set
+          time: 9.09375
+          value: 349.23
+        - kind: set
+          time: 9.1875
+          value: 440.00
+        - kind: set
+          time: 9.28125
+          value: 349.23
+        - kind: set
+          time: 9.375
+          value: 293.66
+        - kind: set
+          time: 9.46875
+          value: 349.23
+        - kind: set
+          time: 9.5625
+          value: 440.00
+        - kind: set
+          time: 9.65625
+          value: 349.23
+        - kind: set
+          time: 9.75
+          value: 293.66
+        - kind: set
+          time: 9.84375
+          value: 349.23
+        - kind: set
+          time: 9.9375
+          value: 440.00
+        - kind: set
+          time: 10.03125
+          value: 349.23
+        - kind: set
+          time: 10.125
+          value: 293.66
+        - kind: set
+          time: 10.21875
+          value: 349.23
+        - kind: set
+          time: 10.3125
+          value: 440.00
+        - kind: set
+          time: 10.40625
+          value: 349.23
+        - kind: set
+          time: 10.5
+          value: 293.66
+        - kind: set
+          time: 10.59375
+          value: 349.23
+        - kind: set
+          time: 10.6875
+          value: 440.00
+        - kind: set
+          time: 10.78125
+          value: 349.23
+        - kind: set
+          time: 10.875
+          value: 293.66
+        - kind: set
+          time: 10.96875
+          value: 349.23
+        - kind: set
+          time: 11.0625
+          value: 440.00
+        - kind: set
+          time: 11.15625
+          value: 349.23
+        - kind: set
+          time: 11.25
+          value: 293.66
+        - kind: set
+          time: 11.34375
+          value: 349.23
+        - kind: set
+          time: 11.4375
+          value: 440.00
+        - kind: set
+          time: 11.53125
+          value: 349.23
+        - kind: set
+          time: 11.625
+          value: 293.66
+        - kind: set
+          time: 11.71875
+          value: 349.23
+        - kind: set
+          time: 11.8125
+          value: 440.00
+        - kind: set
+          time: 11.90625
+          value: 349.23
+  arp_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0.0
+          value: 0.06
+        - kind: linearRamp
+          time: 0.07
+          value: 0.0
+        - kind: set
+          time: 0.09375
+          value: 0.06
+        - kind: linearRamp
+          time: 0.16375
+          value: 0.0
+        - kind: set
+          time: 0.1875
+          value: 0.06
+        - kind: linearRamp
+          time: 0.2575
+          value: 0.0
+        - kind: set
+          time: 0.28125
+          value: 0.06
+        - kind: linearRamp
+          time: 0.35125
+          value: 0.0
+        - kind: set
+          time: 0.375
+          value: 0.06
+        - kind: linearRamp
+          time: 0.445
+          value: 0.0
+        - kind: set
+          time: 0.46875
+          value: 0.06
+        - kind: linearRamp
+          time: 0.53875
+          value: 0.0
+        - kind: set
+          time: 0.5625
+          value: 0.06
+        - kind: linearRamp
+          time: 0.6325
+          value: 0.0
+        - kind: set
+          time: 0.65625
+          value: 0.06
+        - kind: linearRamp
+          time: 0.72625
+          value: 0.0
+        - kind: set
+          time: 0.75
+          value: 0.06
+        - kind: linearRamp
+          time: 0.82
+          value: 0.0
+        - kind: set
+          time: 0.84375
+          value: 0.06
+        - kind: linearRamp
+          time: 0.91375
+          value: 0.0
+        - kind: set
+          time: 0.9375
+          value: 0.06
+        - kind: linearRamp
+          time: 1.0075
+          value: 0.0
+        - kind: set
+          time: 1.03125
+          value: 0.06
+        - kind: linearRamp
+          time: 1.10125
+          value: 0.0
+        - kind: set
+          time: 1.125
+          value: 0.06
+        - kind: linearRamp
+          time: 1.195
+          value: 0.0
+        - kind: set
+          time: 1.21875
+          value: 0.06
+        - kind: linearRamp
+          time: 1.28875
+          value: 0.0
+        - kind: set
+          time: 1.3125
+          value: 0.06
+        - kind: linearRamp
+          time: 1.3825
+          value: 0.0
+        - kind: set
+          time: 1.40625
+          value: 0.06
+        - kind: linearRamp
+          time: 1.47625
+          value: 0.0
+        - kind: set
+          time: 1.5
+          value: 0.06
+        - kind: linearRamp
+          time: 1.57
+          value: 0.0
+        - kind: set
+          time: 1.59375
+          value: 0.06
+        - kind: linearRamp
+          time: 1.66375
+          value: 0.0
+        - kind: set
+          time: 1.6875
+          value: 0.06
+        - kind: linearRamp
+          time: 1.7575
+          value: 0.0
+        - kind: set
+          time: 1.78125
+          value: 0.06
+        - kind: linearRamp
+          time: 1.85125
+          value: 0.0
+        - kind: set
+          time: 1.875
+          value: 0.06
+        - kind: linearRamp
+          time: 1.945
+          value: 0.0
+        - kind: set
+          time: 1.96875
+          value: 0.06
+        - kind: linearRamp
+          time: 2.03875
+          value: 0.0
+        - kind: set
+          time: 2.0625
+          value: 0.06
+        - kind: linearRamp
+          time: 2.1325
+          value: 0.0
+        - kind: set
+          time: 2.15625
+          value: 0.06
+        - kind: linearRamp
+          time: 2.22625
+          value: 0.0
+        - kind: set
+          time: 2.25
+          value: 0.06
+        - kind: linearRamp
+          time: 2.32
+          value: 0.0
+        - kind: set
+          time: 2.34375
+          value: 0.06
+        - kind: linearRamp
+          time: 2.41375
+          value: 0.0
+        - kind: set
+          time: 2.4375
+          value: 0.06
+        - kind: linearRamp
+          time: 2.5075
+          value: 0.0
+        - kind: set
+          time: 2.53125
+          value: 0.06
+        - kind: linearRamp
+          time: 2.60125
+          value: 0.0
+        - kind: set
+          time: 2.625
+          value: 0.06
+        - kind: linearRamp
+          time: 2.695
+          value: 0.0
+        - kind: set
+          time: 2.71875
+          value: 0.06
+        - kind: linearRamp
+          time: 2.78875
+          value: 0.0
+        - kind: set
+          time: 2.8125
+          value: 0.06
+        - kind: linearRamp
+          time: 2.8825
+          value: 0.0
+        - kind: set
+          time: 2.90625
+          value: 0.06
+        - kind: linearRamp
+          time: 2.97625
+          value: 0.0
+        - kind: set
+          time: 3.0
+          value: 0.06
+        - kind: linearRamp
+          time: 3.07
+          value: 0.0
+        - kind: set
+          time: 3.09375
+          value: 0.06
+        - kind: linearRamp
+          time: 3.16375
+          value: 0.0
+        - kind: set
+          time: 3.1875
+          value: 0.06
+        - kind: linearRamp
+          time: 3.2575
+          value: 0.0
+        - kind: set
+          time: 3.28125
+          value: 0.06
+        - kind: linearRamp
+          time: 3.35125
+          value: 0.0
+        - kind: set
+          time: 3.375
+          value: 0.06
+        - kind: linearRamp
+          time: 3.445
+          value: 0.0
+        - kind: set
+          time: 3.46875
+          value: 0.06
+        - kind: linearRamp
+          time: 3.53875
+          value: 0.0
+        - kind: set
+          time: 3.5625
+          value: 0.06
+        - kind: linearRamp
+          time: 3.6325
+          value: 0.0
+        - kind: set
+          time: 3.65625
+          value: 0.06
+        - kind: linearRamp
+          time: 3.72625
+          value: 0.0
+        - kind: set
+          time: 3.75
+          value: 0.06
+        - kind: linearRamp
+          time: 3.82
+          value: 0.0
+        - kind: set
+          time: 3.84375
+          value: 0.06
+        - kind: linearRamp
+          time: 3.91375
+          value: 0.0
+        - kind: set
+          time: 3.9375
+          value: 0.06
+        - kind: linearRamp
+          time: 4.0075
+          value: 0.0
+        - kind: set
+          time: 4.03125
+          value: 0.06
+        - kind: linearRamp
+          time: 4.10125
+          value: 0.0
+        - kind: set
+          time: 4.125
+          value: 0.06
+        - kind: linearRamp
+          time: 4.195
+          value: 0.0
+        - kind: set
+          time: 4.21875
+          value: 0.06
+        - kind: linearRamp
+          time: 4.28875
+          value: 0.0
+        - kind: set
+          time: 4.3125
+          value: 0.06
+        - kind: linearRamp
+          time: 4.3825
+          value: 0.0
+        - kind: set
+          time: 4.40625
+          value: 0.06
+        - kind: linearRamp
+          time: 4.47625
+          value: 0.0
+        - kind: set
+          time: 4.5
+          value: 0.06
+        - kind: linearRamp
+          time: 4.57
+          value: 0.0
+        - kind: set
+          time: 4.59375
+          value: 0.06
+        - kind: linearRamp
+          time: 4.66375
+          value: 0.0
+        - kind: set
+          time: 4.6875
+          value: 0.06
+        - kind: linearRamp
+          time: 4.7575
+          value: 0.0
+        - kind: set
+          time: 4.78125
+          value: 0.06
+        - kind: linearRamp
+          time: 4.85125
+          value: 0.0
+        - kind: set
+          time: 4.875
+          value: 0.06
+        - kind: linearRamp
+          time: 4.945
+          value: 0.0
+        - kind: set
+          time: 4.96875
+          value: 0.06
+        - kind: linearRamp
+          time: 5.03875
+          value: 0.0
+        - kind: set
+          time: 5.0625
+          value: 0.06
+        - kind: linearRamp
+          time: 5.1325
+          value: 0.0
+        - kind: set
+          time: 5.15625
+          value: 0.06
+        - kind: linearRamp
+          time: 5.22625
+          value: 0.0
+        - kind: set
+          time: 5.25
+          value: 0.06
+        - kind: linearRamp
+          time: 5.32
+          value: 0.0
+        - kind: set
+          time: 5.34375
+          value: 0.06
+        - kind: linearRamp
+          time: 5.41375
+          value: 0.0
+        - kind: set
+          time: 5.4375
+          value: 0.06
+        - kind: linearRamp
+          time: 5.5075
+          value: 0.0
+        - kind: set
+          time: 5.53125
+          value: 0.06
+        - kind: linearRamp
+          time: 5.60125
+          value: 0.0
+        - kind: set
+          time: 5.625
+          value: 0.06
+        - kind: linearRamp
+          time: 5.695
+          value: 0.0
+        - kind: set
+          time: 5.71875
+          value: 0.06
+        - kind: linearRamp
+          time: 5.78875
+          value: 0.0
+        - kind: set
+          time: 5.8125
+          value: 0.06
+        - kind: linearRamp
+          time: 5.8825
+          value: 0.0
+        - kind: set
+          time: 5.90625
+          value: 0.06
+        - kind: linearRamp
+          time: 5.97625
+          value: 0.0
+        - kind: set
+          time: 6.0
+          value: 0.06
+        - kind: linearRamp
+          time: 6.07
+          value: 0.0
+        - kind: set
+          time: 6.09375
+          value: 0.06
+        - kind: linearRamp
+          time: 6.16375
+          value: 0.0
+        - kind: set
+          time: 6.1875
+          value: 0.06
+        - kind: linearRamp
+          time: 6.2575
+          value: 0.0
+        - kind: set
+          time: 6.28125
+          value: 0.06
+        - kind: linearRamp
+          time: 6.35125
+          value: 0.0
+        - kind: set
+          time: 6.375
+          value: 0.06
+        - kind: linearRamp
+          time: 6.445
+          value: 0.0
+        - kind: set
+          time: 6.46875
+          value: 0.06
+        - kind: linearRamp
+          time: 6.53875
+          value: 0.0
+        - kind: set
+          time: 6.5625
+          value: 0.06
+        - kind: linearRamp
+          time: 6.6325
+          value: 0.0
+        - kind: set
+          time: 6.65625
+          value: 0.06
+        - kind: linearRamp
+          time: 6.72625
+          value: 0.0
+        - kind: set
+          time: 6.75
+          value: 0.06
+        - kind: linearRamp
+          time: 6.82
+          value: 0.0
+        - kind: set
+          time: 6.84375
+          value: 0.06
+        - kind: linearRamp
+          time: 6.91375
+          value: 0.0
+        - kind: set
+          time: 6.9375
+          value: 0.06
+        - kind: linearRamp
+          time: 7.0075
+          value: 0.0
+        - kind: set
+          time: 7.03125
+          value: 0.06
+        - kind: linearRamp
+          time: 7.10125
+          value: 0.0
+        - kind: set
+          time: 7.125
+          value: 0.06
+        - kind: linearRamp
+          time: 7.195
+          value: 0.0
+        - kind: set
+          time: 7.21875
+          value: 0.06
+        - kind: linearRamp
+          time: 7.28875
+          value: 0.0
+        - kind: set
+          time: 7.3125
+          value: 0.06
+        - kind: linearRamp
+          time: 7.3825
+          value: 0.0
+        - kind: set
+          time: 7.40625
+          value: 0.06
+        - kind: linearRamp
+          time: 7.47625
+          value: 0.0
+        - kind: set
+          time: 7.5
+          value: 0.06
+        - kind: linearRamp
+          time: 7.57
+          value: 0.0
+        - kind: set
+          time: 7.59375
+          value: 0.06
+        - kind: linearRamp
+          time: 7.66375
+          value: 0.0
+        - kind: set
+          time: 7.6875
+          value: 0.06
+        - kind: linearRamp
+          time: 7.7575
+          value: 0.0
+        - kind: set
+          time: 7.78125
+          value: 0.06
+        - kind: linearRamp
+          time: 7.85125
+          value: 0.0
+        - kind: set
+          time: 7.875
+          value: 0.06
+        - kind: linearRamp
+          time: 7.945
+          value: 0.0
+        - kind: set
+          time: 7.96875
+          value: 0.06
+        - kind: linearRamp
+          time: 8.03875
+          value: 0.0
+        - kind: set
+          time: 8.0625
+          value: 0.06
+        - kind: linearRamp
+          time: 8.1325
+          value: 0.0
+        - kind: set
+          time: 8.15625
+          value: 0.06
+        - kind: linearRamp
+          time: 8.22625
+          value: 0.0
+        - kind: set
+          time: 8.25
+          value: 0.06
+        - kind: linearRamp
+          time: 8.32
+          value: 0.0
+        - kind: set
+          time: 8.34375
+          value: 0.06
+        - kind: linearRamp
+          time: 8.41375
+          value: 0.0
+        - kind: set
+          time: 8.4375
+          value: 0.06
+        - kind: linearRamp
+          time: 8.5075
+          value: 0.0
+        - kind: set
+          time: 8.53125
+          value: 0.06
+        - kind: linearRamp
+          time: 8.60125
+          value: 0.0
+        - kind: set
+          time: 8.625
+          value: 0.06
+        - kind: linearRamp
+          time: 8.695
+          value: 0.0
+        - kind: set
+          time: 8.71875
+          value: 0.06
+        - kind: linearRamp
+          time: 8.78875
+          value: 0.0
+        - kind: set
+          time: 8.8125
+          value: 0.06
+        - kind: linearRamp
+          time: 8.8825
+          value: 0.0
+        - kind: set
+          time: 8.90625
+          value: 0.06
+        - kind: linearRamp
+          time: 8.97625
+          value: 0.0
+        - kind: set
+          time: 9.0
+          value: 0.06
+        - kind: linearRamp
+          time: 9.07
+          value: 0.0
+        - kind: set
+          time: 9.09375
+          value: 0.06
+        - kind: linearRamp
+          time: 9.16375
+          value: 0.0
+        - kind: set
+          time: 9.1875
+          value: 0.06
+        - kind: linearRamp
+          time: 9.2575
+          value: 0.0
+        - kind: set
+          time: 9.28125
+          value: 0.06
+        - kind: linearRamp
+          time: 9.35125
+          value: 0.0
+        - kind: set
+          time: 9.375
+          value: 0.06
+        - kind: linearRamp
+          time: 9.445
+          value: 0.0
+        - kind: set
+          time: 9.46875
+          value: 0.06
+        - kind: linearRamp
+          time: 9.53875
+          value: 0.0
+        - kind: set
+          time: 9.5625
+          value: 0.06
+        - kind: linearRamp
+          time: 9.6325
+          value: 0.0
+        - kind: set
+          time: 9.65625
+          value: 0.06
+        - kind: linearRamp
+          time: 9.72625
+          value: 0.0
+        - kind: set
+          time: 9.75
+          value: 0.06
+        - kind: linearRamp
+          time: 9.82
+          value: 0.0
+        - kind: set
+          time: 9.84375
+          value: 0.06
+        - kind: linearRamp
+          time: 9.91375
+          value: 0.0
+        - kind: set
+          time: 9.9375
+          value: 0.06
+        - kind: linearRamp
+          time: 10.0075
+          value: 0.0
+        - kind: set
+          time: 10.03125
+          value: 0.06
+        - kind: linearRamp
+          time: 10.10125
+          value: 0.0
+        - kind: set
+          time: 10.125
+          value: 0.06
+        - kind: linearRamp
+          time: 10.195
+          value: 0.0
+        - kind: set
+          time: 10.21875
+          value: 0.06
+        - kind: linearRamp
+          time: 10.28875
+          value: 0.0
+        - kind: set
+          time: 10.3125
+          value: 0.06
+        - kind: linearRamp
+          time: 10.3825
+          value: 0.0
+        - kind: set
+          time: 10.40625
+          value: 0.06
+        - kind: linearRamp
+          time: 10.47625
+          value: 0.0
+        - kind: set
+          time: 10.5
+          value: 0.06
+        - kind: linearRamp
+          time: 10.57
+          value: 0.0
+        - kind: set
+          time: 10.59375
+          value: 0.06
+        - kind: linearRamp
+          time: 10.66375
+          value: 0.0
+        - kind: set
+          time: 10.6875
+          value: 0.06
+        - kind: linearRamp
+          time: 10.7575
+          value: 0.0
+        - kind: set
+          time: 10.78125
+          value: 0.06
+        - kind: linearRamp
+          time: 10.85125
+          value: 0.0
+        - kind: set
+          time: 10.875
+          value: 0.06
+        - kind: linearRamp
+          time: 10.945
+          value: 0.0
+        - kind: set
+          time: 10.96875
+          value: 0.06
+        - kind: linearRamp
+          time: 11.03875
+          value: 0.0
+        - kind: set
+          time: 11.0625
+          value: 0.06
+        - kind: linearRamp
+          time: 11.1325
+          value: 0.0
+        - kind: set
+          time: 11.15625
+          value: 0.06
+        - kind: linearRamp
+          time: 11.22625
+          value: 0.0
+        - kind: set
+          time: 11.25
+          value: 0.06
+        - kind: linearRamp
+          time: 11.32
+          value: 0.0
+        - kind: set
+          time: 11.34375
+          value: 0.06
+        - kind: linearRamp
+          time: 11.41375
+          value: 0.0
+        - kind: set
+          time: 11.4375
+          value: 0.06
+        - kind: linearRamp
+          time: 11.5075
+          value: 0.0
+        - kind: set
+          time: 11.53125
+          value: 0.06
+        - kind: linearRamp
+          time: 11.60125
+          value: 0.0
+        - kind: set
+          time: 11.625
+          value: 0.06
+        - kind: linearRamp
+          time: 11.695
+          value: 0.0
+        - kind: set
+          time: 11.71875
+          value: 0.06
+        - kind: linearRamp
+          time: 11.78875
+          value: 0.0
+        - kind: set
+          time: 11.8125
+          value: 0.06
+        - kind: linearRamp
+          time: 11.8825
+          value: 0.0
+        - kind: set
+          time: 11.90625
+          value: 0.06
+        - kind: linearRamp
+          time: 11.97625
+          value: 0.0
+  mix:
+    kind: gain
+    params:
+      gain: 1
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 1
+        - kind: linearRamp
+          time: 11.98
+          value: 1
+        - kind: linearRamp
+          time: 12
+          value: 0
+  out:
+    kind: destination
+routing:
+  - chain:
+      - arp_osc
+      - arp_gain
+  - from: arp_gain
+    to: mix
+  - from: mix
+    to: out

@@ -23,7 +23,12 @@ import * as path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { MUSIC_STEMS } from './stemManifest';
+import {
+  ARPEGGIO_RATE_STEMS,
+  MUSIC_STEMS,
+  PERCUSSION_DENSITY_STEMS,
+  VARIATION_STEMS,
+} from './stemManifest';
 import {
   AUDIO_BUDGET_SECTION,
   AUDIO_BUDGET_TARGETS,
@@ -365,6 +370,42 @@ describe('the shipped music stays inside every budget (AC2, AC5)', () => {
     expect(
       measurementOf('low-power-laptop', bakedBytes).ambienceLayerCount,
     ).toBe(1);
+  });
+
+  it('keeps the four density-variant stems in the combat family inside the §6.5 budget', () => {
+    expect(VARIATION_STEMS).toHaveLength(4);
+    expect(
+      [
+        PERCUSSION_DENSITY_STEMS.sparse,
+        PERCUSSION_DENSITY_STEMS.dense,
+        ARPEGGIO_RATE_STEMS.slow,
+        ARPEGGIO_RATE_STEMS.fast,
+      ].map((stem) => stem.id),
+    ).toEqual(VARIATION_STEMS.map((stem) => stem.id));
+    for (const stem of VARIATION_STEMS) {
+      expect(stemFamily(stem.id)).toBe('combat');
+      // Each variation stem is an 8-bar 160 BPM loop = 12 s of audio.
+      expect(stem.durationSeconds).toBe(12);
+    }
+
+    for (const targetId of SUPPORTED_AUDIO_TARGET_IDS) {
+      const target = audioBudgetTarget(targetId);
+      const measurement = measurementOf(targetId, bakedBytes);
+      expect(budgetViolations(target, measurement)).toEqual([]);
+      expect(measurement.musicStemCount).toBeLessThanOrEqual(
+        target.maxMusicStems,
+      );
+      const combat = measurement.families.find(
+        (family) => family.id === 'combat',
+      );
+      expect(combat, 'missing combat family measurement').toBeDefined();
+      // Three original combat stems + escalation tension + 4 variations.
+      expect(combat?.stemCount).toBe(8);
+      expect(combat?.durationSeconds).toBe(144);
+      expect(combat?.compressedMb ?? Infinity).toBeLessThanOrEqual(
+        target.compressedAssetBudget.maxMb,
+      );
+    }
   });
 
   it('reports every limit a measurement breaks', () => {

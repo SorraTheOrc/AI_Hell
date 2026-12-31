@@ -43,8 +43,9 @@ before it can enter `src/audio/effects.ts` or the cue manifest.
 pins `audio/toneforge/manifest.json` and
 `docs/AUDIO_TONEFORGE_CUE_MAPPING.md` byte-for-byte (SHA-256) and asserts that
 no music stem/stinger recipe leaks into the SFX cue manifest or the SFX asset
-URL set. An authorised SFX change re-baselines both pins in the same commit,
-under its own tracked work item.
+URL set. An authorised SFX change — or a music-stem addition to the shared
+manifest — re-baselines the manifest pin in the same commit, under its own
+tracked work item.
 
 ## Traceability mapping table
 
@@ -78,6 +79,10 @@ progressions.
 | `music/combat/motif-a` | Incoming Wave | Phrygian Dominant (E) | 1 – ♭2 – 3 – ♭2 – 1 – ♭7 | Combat (E–F–E–D) | ENGAGED — lead layer; opens the wave-combat state | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
 | `music/combat/motif-b` | Survival Pulse | Phrygian Dominant (E) | 3 – 4 – 3 – ♭2 – 1 | Combat (E–F–E–D) | ENGAGED — arpeggio layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
 | `music/combat/progression` | Incoming Wave (harmonic bed — roots E–F–E–D) | Phrygian Dominant (E) | 1 – ♭2 – 1 – ♭7 | Combat (E–F–E–D) | ENGAGED / ESCALATION — bass layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/combat/perc-sparse` | Survival Pulse (rhythm-only percussion variation — no melodic statement) | Phrygian Dominant (E) | 1 – ♭2 – 1 – ♭7 (progression roots, unpitched noise ticks) | Combat (E–F–E–D) | ENGAGED / ESCALATION — sparse noise-percussion density variant (`EnemyDensity` low) | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/combat/perc-dense` | Survival Pulse (rhythm-only percussion variation — no melodic statement) | Phrygian Dominant (E) | 1 – ♭2 – 1 – ♭7 (progression roots, unpitched noise ticks) | Combat (E–F–E–D) | ENGAGED / ESCALATION — dense noise-percussion density variant (`EnemyDensity` high) | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/combat/arp-slow` | Incoming Wave (arpeggio variation — chord-tone bed) | Phrygian Dominant (E) | 1 – 3 – 5 / ♭2 – 4 – ♭6 / ♭7 – ♭2 – 4 (E / F / D chord tones) | Combat (E–F–E–D) | ENGAGED / ESCALATION — slow (8th-note) triangle-arpeggio rate variant (`EnemyDensity` low) | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
+| `music/combat/arp-fast` | Incoming Wave (arpeggio variation — chord-tone bed) | Phrygian Dominant (E) | 1 – 3 – 5 / ♭2 – 4 – ♭6 / ♭7 – ♭2 – 4 (E / F / D chord tones) | Combat (E–F–E–D) | ENGAGED / ESCALATION — fast (16th-note) triangle-arpeggio rate variant (`EnemyDensity` high) | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
 | `music/boss/progression` | Incoming Wave (harmonic bed — boss progression roots E–C–D–F–E) | Phrygian Dominant (E) | 1 – ♭6 – ♭7 – ♭2 – 1 | Boss (E–C–D–F–E) | BOSS — bass layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
 | `music/boss/extension` | Incoming Wave (fragment E–F–G♯–F–E–D–C–D) | Phrygian Dominant (E) | 1 – ♭2 – 3 – ♭2 – 1 – ♭7 – ♭6 – ♭7 | Combat (boss extension) (E–F–G♯–F–E–D–C–D) | BOSS phase 2+ — brass layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
 | `music/escalation/tension` | Survival Pulse (fragment G♯–A–G♯–F–E) | Phrygian Dominant (E) | 3 – 4 – 3 – ♭2 – 1 | Combat (E–F–E–D) | ESCALATION — sub-lead layer | §2.1 Tonal Language; §2.2 Core Motifs; §2.3 Chord Progressions |
@@ -162,6 +167,10 @@ layer extends the proven ambient path end-to-end:
   | `music/combat/motif-a` | `aihell-combat-motif-a` | 32311 | Combat Motif A — "Incoming Wave" (E–F–G♯–F–E–D) lead | 16 bars at 160 BPM = 24 s |
   | `music/combat/motif-b` | `aihell-combat-motif-b` | 32312 | Combat Motif B — "Survival Pulse" (G♯–A–G♯–F–E) lead | 16 bars at 160 BPM = 24 s |
   | `music/combat/progression` | `aihell-combat-progression` | 32313 | Combat progression bed (E–F–E–D): chord-tone arpeggio + roots | 16 bars at 160 BPM = 24 s |
+  | `music/combat/perc-sparse` | `aihell-combat-perc-sparse` | 32323 | Density-variant noise percussion (sparse quarter-note hits) | 8 bars at 160 BPM = 12 s |
+  | `music/combat/perc-dense` | `aihell-combat-perc-dense` | 32324 | Density-variant noise percussion (dense 16th-note hits) | 8 bars at 160 BPM = 12 s |
+  | `music/combat/arp-slow` | `aihell-combat-arp-slow` | 32325 | Density-variant triangle arpeggio (slow 8th-note rate) | 8 bars at 160 BPM = 12 s |
+  | `music/combat/arp-fast` | `aihell-combat-arp-fast` | 32326 | Density-variant triangle arpeggio (fast 16th-note rate) | 8 bars at 160 BPM = 12 s |
 
   All three are E Phrygian Dominant, 44.1 kHz mono 16-bit WAVs with a
   silent loop seam. Motif A's lead opens with the Incoming Wave contour, so it
@@ -530,6 +539,13 @@ production default). Documented fallbacks: no wave budget reports calm
 `EnemyDensity` 0; no wave duration (or no running wave clock) reports
 `WaveProgress` 0.
 
+The §6.3 `EnemyDensity` density variants are baked as four 8-bar 160 BPM
+stems in the combat family — sparse/dense noise percussion
+(`music/combat/perc-sparse`, `music/combat/perc-dense`) and slow/fast triangle
+arpeggio (`music/combat/arp-slow`, `music/combat/arp-fast`) — exported from
+`src/audio/music/stemManifest.ts` as `VARIATION_STEMS` (plus
+`PERCUSSION_DENSITY_STEMS` and `ARPEGGIO_RATE_STEMS` for the two tiers).
+
 ## Audio budget (§6.5)
 
 The chapter's [§6.5 Audio Budget Table](../AUDIO_DESIGN_CHAPTER.md) is encoded
@@ -570,15 +586,15 @@ the baked WAVs in `public/audio/music`.
 
 | Target | Widest mix state | Music stems | Music stem layers | Ambience layers | Music voices | Largest family | Largest family (MB) | Verdict |
 |--------|------------------|-------------|-------------------|-----------------|--------------|----------------|---------------------|---------|
-| `windows-desktop` | ESCALATION | 6 | bass; lead; arp; perc; subLead; brass | drone | 8 | Combat (wave + escalation) | 1.54 | within budget |
-| `desktop-browser` | ESCALATION | 6 | bass; lead; arp; perc; subLead; brass | drone | 8 | Combat (wave + escalation) | 1.54 | within budget |
-| `low-power-laptop` | ESCALATION | 5 | bass; lead; arp; perc; subLead | drone | 7 | Combat (wave + escalation) | 1.54 | within budget |
+| `windows-desktop` | ESCALATION | 6 | bass; lead; arp; perc; subLead; brass | drone | 8 | Combat (wave + escalation) | 2.30 | within budget |
+| `desktop-browser` | ESCALATION | 6 | bass; lead; arp; perc; subLead; brass | drone | 8 | Combat (wave + escalation) | 2.30 | within budget |
+| `low-power-laptop` | ESCALATION | 5 | bass; lead; arp; perc; subLead | drone | 7 | Combat (wave + escalation) | 2.30 | within budget |
 
 Every supported target sits inside its ceilings with wide margin: the widest
 mix state (ESCALATION, seven §4 layers) is six music stems against a budget of
 eight on the full platforms and five on low power after the documented
-collapse, and the largest stem family (combat, 96 s of audio) is 1.54 MB
-compressed against a 6 MB low-power floor.
+collapse, and the largest stem family (combat, 144 s of audio) is 2.30 MB
+compressed against the 6 MB low-power ceiling.
 
 ### Baked stem measurements
 
@@ -588,6 +604,10 @@ compressed against a 6 MB low-power floor.
 | `music/combat/motif-a` | Combat (wave + escalation) | 16 | 160 | loop | 24 | 2116844 | 0.384 |
 | `music/combat/motif-b` | Combat (wave + escalation) | 16 | 160 | loop | 24 | 2116844 | 0.384 |
 | `music/combat/progression` | Combat (wave + escalation) | 16 | 160 | loop | 24 | 2116844 | 0.384 |
+| `music/combat/perc-sparse` | Combat (wave + escalation) | 8 | 160 | loop | 12 | 1058444 | 0.192 |
+| `music/combat/perc-dense` | Combat (wave + escalation) | 8 | 160 | loop | 12 | 1058444 | 0.192 |
+| `music/combat/arp-slow` | Combat (wave + escalation) | 8 | 160 | loop | 12 | 1058444 | 0.192 |
+| `music/combat/arp-fast` | Combat (wave + escalation) | 8 | 160 | loop | 12 | 1058444 | 0.192 |
 | `music/boss/progression` | Boss | 10 | 160 | loop | 15 | 1323044 | 0.240 |
 | `music/boss/extension` | Boss | 16 | 160 | loop | 24 | 2116844 | 0.384 |
 | `music/escalation/tension` | Combat (wave + escalation) | 16 | 160 | loop | 24 | 2116844 | 0.384 |

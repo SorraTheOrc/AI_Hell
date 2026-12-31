@@ -1,0 +1,260 @@
+# AI Hell music stem: aihell-combat-perc-sparse
+# Density-variant noise percussion — sparse hit rate (AH-0MY90LRQC001SUCP, parent AH-0MY8V8FZ7008YN1G).
+#
+# 8-bar loop at 160 BPM (12 s) in E Phrygian Dominant over the combat
+# progression E-F-E-D (2 bars per chord):
+#   - Filtered white-noise percussion at a sparse quarter-note hit rate (32 hits), accenting each bar downbeat
+# Seamless loop: the master mix gain is gated from/to silence at the loop
+# point so the first and last samples are silent. Reserved seed per manifest.
+version: '0.1'
+meta:
+  name: aihell-combat-perc-sparse
+  description: >-
+    Combat noise-percussion density variant — sparse quarter-note filtered noise ticks over the E-F-E-D combat progression at 160 BPM.
+  category: AIHell
+  tags:
+    - music
+    - combat
+    - phrygian-dominant
+    - variation
+    - percussion
+  duration: 12
+nodes:
+  noise:
+    kind: noise
+    params:
+      color: white
+      level: 1
+  perc_filter:
+    kind: biquadFilter
+    params:
+      type: highpass
+      frequency: 2800
+      Q: 1
+  perc_gain:
+    kind: gain
+    params:
+      gain: 0
+    automation:
+      gain:
+        - kind: set
+          time: 0.0
+          value: 0.16
+        - kind: linearRamp
+          time: 0.1
+          value: 0.0
+        - kind: set
+          time: 0.375
+          value: 0.09
+        - kind: linearRamp
+          time: 0.475
+          value: 0.0
+        - kind: set
+          time: 0.75
+          value: 0.09
+        - kind: linearRamp
+          time: 0.85
+          value: 0.0
+        - kind: set
+          time: 1.125
+          value: 0.09
+        - kind: linearRamp
+          time: 1.225
+          value: 0.0
+        - kind: set
+          time: 1.5
+          value: 0.16
+        - kind: linearRamp
+          time: 1.6
+          value: 0.0
+        - kind: set
+          time: 1.875
+          value: 0.09
+        - kind: linearRamp
+          time: 1.975
+          value: 0.0
+        - kind: set
+          time: 2.25
+          value: 0.09
+        - kind: linearRamp
+          time: 2.35
+          value: 0.0
+        - kind: set
+          time: 2.625
+          value: 0.09
+        - kind: linearRamp
+          time: 2.725
+          value: 0.0
+        - kind: set
+          time: 3.0
+          value: 0.16
+        - kind: linearRamp
+          time: 3.1
+          value: 0.0
+        - kind: set
+          time: 3.375
+          value: 0.09
+        - kind: linearRamp
+          time: 3.475
+          value: 0.0
+        - kind: set
+          time: 3.75
+          value: 0.09
+        - kind: linearRamp
+          time: 3.85
+          value: 0.0
+        - kind: set
+          time: 4.125
+          value: 0.09
+        - kind: linearRamp
+          time: 4.225
+          value: 0.0
+        - kind: set
+          time: 4.5
+          value: 0.16
+        - kind: linearRamp
+          time: 4.6
+          value: 0.0
+        - kind: set
+          time: 4.875
+          value: 0.09
+        - kind: linearRamp
+          time: 4.975
+          value: 0.0
+        - kind: set
+          time: 5.25
+          value: 0.09
+        - kind: linearRamp
+          time: 5.35
+          value: 0.0
+        - kind: set
+          time: 5.625
+          value: 0.09
+        - kind: linearRamp
+          time: 5.725
+          value: 0.0
+        - kind: set
+          time: 6.0
+          value: 0.16
+        - kind: linearRamp
+          time: 6.1
+          value: 0.0
+        - kind: set
+          time: 6.375
+          value: 0.09
+        - kind: linearRamp
+          time: 6.475
+          value: 0.0
+        - kind: set
+          time: 6.75
+          value: 0.09
+        - kind: linearRamp
+          time: 6.85
+          value: 0.0
+        - kind: set
+          time: 7.125
+          value: 0.09
+        - kind: linearRamp
+          time: 7.225
+          value: 0.0
+        - kind: set
+          time: 7.5
+          value: 0.16
+        - kind: linearRamp
+          time: 7.6
+          value: 0.0
+        - kind: set
+          time: 7.875
+          value: 0.09
+        - kind: linearRamp
+          time: 7.975
+          value: 0.0
+        - kind: set
+          time: 8.25
+          value: 0.09
+        - kind: linearRamp
+          time: 8.35
+          value: 0.0
+        - kind: set
+          time: 8.625
+          value: 0.09
+        - kind: linearRamp
+          time: 8.725
+          value: 0.0
+        - kind: set
+          time: 9.0
+          value: 0.16
+        - kind: linearRamp
+          time: 9.1
+          value: 0.0
+        - kind: set
+          time: 9.375
+          value: 0.09
+        - kind: linearRamp
+          time: 9.475
+          value: 0.0
+        - kind: set
+          time: 9.75
+          value: 0.09
+        - kind: linearRamp
+          time: 9.85
+          value: 0.0
+        - kind: set
+          time: 10.125
+          value: 0.09
+        - kind: linearRamp
+          time: 10.225
+          value: 0.0
+        - kind: set
+          time: 10.5
+          value: 0.16
+        - kind: linearRamp
+          time: 10.6
+          value: 0.0
+        - kind: set
+          time: 10.875
+          value: 0.09
+        - kind: linearRamp
+          time: 10.975
+          value: 0.0
+        - kind: set
+          time: 11.25
+          value: 0.09
+        - kind: linearRamp
+          time: 11.35
+          value: 0.0
+        - kind: set
+          time: 11.625
+          value: 0.09
+        - kind: linearRamp
+          time: 11.725
+          value: 0.0
+  mix:
+    kind: gain
+    params:
+      gain: 1
+    automation:
+      gain:
+        - kind: set
+          time: 0
+          value: 0
+        - kind: linearRamp
+          time: 0.02
+          value: 1
+        - kind: linearRamp
+          time: 11.98
+          value: 1
+        - kind: linearRamp
+          time: 12
+          value: 0
+  out:
+    kind: destination
+routing:
+  - chain:
+      - noise
+      - perc_filter
+      - perc_gain
+  - from: perc_gain
+    to: mix
+  - from: mix
+    to: out

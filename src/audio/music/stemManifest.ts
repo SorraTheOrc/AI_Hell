@@ -11,7 +11,10 @@
  * (AH-0MVMH3H0D0083NQT) adds the boss progression/extension stems, the
  * ESCALATION tension stem and the four stinger one-shots (wave incoming, boss
  * arrival, boss phase shift, last life). The run-end coda slice
- * (AH-0MVMH3MP20008CZ8) adds the baked victory and defeat stingers.
+ * (AH-0MVMH3MP20008CZ8) adds the baked victory and defeat stingers. The
+ * music-variation slice (AH-0MY90LRQC001SUCP) adds the §6.3 `EnemyDensity`
+ * density-variant stems: sparse/dense noise percussion and slow/fast triangle
+ * arpeggio.
  *
  * Pure data (no `AudioContext`, no timing), so it is unit-testable in
  * headless environments and can be consumed by the docs guards.
@@ -132,6 +135,56 @@ export const COMBAT_STEMS: readonly MusicStemManifestEntry[] = [
   COMBAT_MOTIF_A_STEM,
   COMBAT_MOTIF_B_STEM,
   COMBAT_PROGRESSION_STEM,
+];
+
+/** Identifier of the sparse noise-percussion density variation. */
+export const PERC_SPARSE_STEM_ID = 'music/combat/perc-sparse';
+
+/** Identifier of the dense noise-percussion density variation. */
+export const PERC_DENSE_STEM_ID = 'music/combat/perc-dense';
+
+/** Identifier of the slow (8th-note) triangle-arpeggio rate variation. */
+export const ARP_SLOW_STEM_ID = 'music/combat/arp-slow';
+
+/** Identifier of the fast (16th-note) triangle-arpeggio rate variation. */
+export const ARP_FAST_STEM_ID = 'music/combat/arp-fast';
+
+/** The baked sparse noise-percussion variation stem. */
+export const PERC_SPARSE_STEM = findStem(PERC_SPARSE_STEM_ID);
+
+/** The baked dense noise-percussion variation stem. */
+export const PERC_DENSE_STEM = findStem(PERC_DENSE_STEM_ID);
+
+/** The baked slow (8th-note) triangle-arpeggio variation stem. */
+export const ARP_SLOW_STEM = findStem(ARP_SLOW_STEM_ID);
+
+/** The baked fast (16th-note) triangle-arpeggio variation stem. */
+export const ARP_FAST_STEM = findStem(ARP_FAST_STEM_ID);
+
+/** Runtime URLs of the density-variant stems. */
+export const PERC_SPARSE_STEM_URL = PERC_SPARSE_STEM.assetUrl;
+export const PERC_DENSE_STEM_URL = PERC_DENSE_STEM.assetUrl;
+export const ARP_SLOW_STEM_URL = ARP_SLOW_STEM.assetUrl;
+export const ARP_FAST_STEM_URL = ARP_FAST_STEM.assetUrl;
+
+/** The two noise-percussion hit-rate tiers the §6.3 `EnemyDensity` mapping selects. */
+export const PERCUSSION_DENSITY_STEMS = {
+  sparse: PERC_SPARSE_STEM,
+  dense: PERC_DENSE_STEM,
+} as const;
+
+/** The two triangle-arpeggio note-rate tiers the §6.3 `EnemyDensity` mapping selects. */
+export const ARPEGGIO_RATE_STEMS = {
+  slow: ARP_SLOW_STEM,
+  fast: ARP_FAST_STEM,
+} as const;
+
+/** Every density-variant stem in tier order (percussion sparse→dense, arpeggio slow→fast). */
+export const VARIATION_STEMS: readonly MusicStemManifestEntry[] = [
+  PERC_SPARSE_STEM,
+  PERC_DENSE_STEM,
+  ARP_SLOW_STEM,
+  ARP_FAST_STEM,
 ];
 
 /** The baked boss progression stem (E-C-D-F-E). */
