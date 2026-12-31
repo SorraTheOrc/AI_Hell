@@ -737,12 +737,20 @@ Gameplay video can be produced automatically — no manual screen recording —
 with the opt-in `npm run capture` command (spike AH-0MUWMFF3C002WOBK; audio
 added by AH-0MUWTNPYJ0031FQE):
 
-- **One command (full run):** after `npm install` + `npm run capture:install`,
+- **One command (full run):** after `npm install` + `npm run capture:install`
+  (which installs Chromium **and** provisions the pinned VP9-capable ffmpeg
+  revision `1013` the seek-index remux needs — no system ffmpeg),
   `npm run capture` boots the game in headless Chromium (Playwright), records
   the shipped **in-game demo** (the survival-first bot plays itself) from the
   **start of play through a complete run to game over**, keeps recording a
   **tail** (default **5000 ms**) after the run ends, and writes a playable
-  WebM to `capture-output/` (git-ignored). The end is detected from the
+  WebM to `capture-output/` (git-ignored). Every delivered clip is made
+  **seekable** automatically — a packet-preserving `-c copy` remux that adds
+  Duration/SeekHead/Cues so VLC can fast-forward and scrub, with no re-encode —
+  using that pinned ffmpeg `1013` build (re-provisioned lazily at capture time
+  if it is missing); only if no capable binary exists does it deliver the
+  unseekable clip with the last-resort warning, so the capture itself never
+  fails on ffmpeg. The end is detected from the
   dev-gated **`aihell:run-ended`** page signal (`{ won, score }`, also
   mirrored to `window.__aiHellRunState`), so a victory or defeat stops the
   recording after the tail. `--tail <ms>` changes the tail and
@@ -933,8 +941,10 @@ added by AH-0MUWTNPYJ0031FQE):
   `src/` (the audio tap is injected page-side, so the shipped bundle is
   untouched), `playwright` is a devDependency, and `npm --silent test` (the
   `unit` + `integration` full suite) / `npm run build` are unchanged. Output is
-  WebM/VP9 **with the game's own Opus audio** (no MP4
-  — no full ffmpeg in the Playwright bundle); runs are not yet
+  WebM/VP9 **with the game's own Opus audio** (no MP4 — the Playwright-bundled
+  `ffmpeg-1011` is a minimal build with no VP9 encoder, and the provisioned
+  revision `1013` build is used only for the packet-preserving seek-index
+  remux); runs are not yet
   frame-reproducible because wave/spawn RNG is unseeded.
 - **Recommendation, rejected alternatives and measured CI cost:** see
   [docs/dev/gameplay-capture.md](./docs/dev/gameplay-capture.md).

@@ -88,7 +88,7 @@ one actionable message (see
 
 | Component | Version / notes |
 |---|---|
-| Playwright (npm) | `1.55.1` (devDependency; chosen to match the browser already cached on the host — any 1.55.x works) |
+| Playwright (npm) | `1.55.1` (devDependency; pinned so the cached browser matches — any 1.55.x works). Its **bundled ffmpeg is `ffmpeg-1011`, which cannot perform the VP9 seek-index remux** (its bitstream-filter list is empty); the capture path therefore provisions its own VP9-capable build, revision `1013`, through `npm run capture:install` or lazily at capture time — see [Seekable output](#seekable-output-fast-forward-and-scrubbing) |
 | Chromium | `140.0.7339.186` (Playwright build **v1193**) |
 | Renderer | `Phaser.AUTO` → **WebGL**, on the host **hardware GPU** via ANGLE/Vulkan (`--use-gl=angle --use-angle=vulkan --ignore-gpu-blocklist`), with headless Chromium's software (SwiftShader) backend as the documented fallback (AH-0MY7A8715005UJBZ) |
 | Encoder | browser-native `MediaRecorder`, preferring `video/webm;codecs=vp9,opus` (falls back to VP8+Opus, then plain WebM) |
@@ -1306,21 +1306,45 @@ re-encode, no encoder in the command line at all, so quality, codecs, stream
 layout and timeline content are unchanged. Only the container's index metadata
 (Duration, SeekHead → Info/Tracks/Cues, Cues) is added.
 
+**The remux needs no system ffmpeg — the VP9-capable build is provisioned
+automatically.** Playwright's bundled ffmpeg (`ffmpeg-1011`) ships an empty
+bitstream-filter list, so it cannot remux VP9 at all; the later revision
+**`1013`** on the same Playwright CDN can. That build is pinned by
+`scripts/capture-ffmpeg-provision.mjs` and obtained without any manual step:
+
+- **What is pinned.** Per-platform archives for revision `1013`, each with its
+  CDN URL, **sha256 digest** and executable name, verified against the CDN
+  before use.
+- **How it is obtained.** `npm run capture:install` (= `playwright install
+  chromium && node scripts/capture-ffmpeg-provision.mjs`) downloads, verifies
+  and installs it. If it is still missing when a clip is finalised — e.g. a
+  host that skipped the provisioning step — the **finalise seam provisions it
+  lazily** (bounded, failure-safe) and tries it once. The archive download is
+  streamed to disk in a child node process, so node memory stays O(1); an
+  already-installed build is a **verified cache hit** and downloads nothing.
+- **Where it lives.** Beside the Playwright browsers, under
+  `<registryDirectory>/ffmpeg-1013/<executable>`, installed
+  temp → verify → atomic rename.
+
 **ffmpeg resolution order (deterministic, and still no *system* dependency):**
 
 1. `FFMPEG_BIN`, when set and present on disk;
-2. the **Playwright-bundled** ffmpeg, resolved through the Playwright
-   registry (installed by the documented `npm run capture:install`) — so the
-   capture path still never *requires* a system ffmpeg;
-3. `ffmpeg` on `PATH`.
+2. the **provisioned pinned** ffmpeg, `ffmpeg-1013`, under
+   `<registryDirectory>/ffmpeg-1013/<executable>`;
+3. the **Playwright-bundled** ffmpeg, resolved through the Playwright registry;
+4. `ffmpeg` on `PATH` (platform delimiter; `ffmpeg.exe` on `win32`).
 
-Candidates are **attempted**, not merely found: Playwright ffmpeg revisions
-before `1013` lack the `vp9_superframe` bitstream filter, so `-c copy` fails
-with `Unknown bitstream filter 'vp9_superframe'` and the next candidate is
-tried. **Graceful degradation:** when no candidate produces a verified
-seekable file the capture still **succeeds** and delivers the current
-unseekable WebM, preceded by a warning that names the consequence, the fix and
-how to enable it:
+Duplicates are dropped by path (first wins). Candidates are **attempted**, not
+merely found: each is capability-probed (`-bsfs` must list `vp9_superframe`)
+and then run, so a build that cannot remux VP9 — the bundled `ffmpeg-1011`,
+which fails with `Unknown bitstream filter 'vp9_superframe'` — is skipped in
+favour of the next candidate. When **no** candidate produced a verified
+seekable file, the finalise seam lazily provisions revision `1013` and tries it
+once. **Graceful degradation (the last-resort fallback):** only when nothing
+capable exists — provisioning itself failed, e.g. an offline host or an
+unsupported platform/arch — does the capture still **succeed** and deliver the
+current unseekable WebM, preceded by a warning that names the consequence, the
+fix and how to enable it:
 
 ```text
 [capture] WARNING: clip is NOT seekable — Chromium writes no Duration/Cues/SeekHead,
@@ -1328,6 +1352,13 @@ so VLC cannot fast-forward it. Fix: install a full ffmpeg with VP9 support
 (sudo apt-get install ffmpeg (Debian/Ubuntu); brew install ffmpeg (macOS); or point
 FFMPEG_BIN at a full ffmpeg build) and re-run the capture. Attempts: …
 ```
+
+Read that warning as the fallback it is, not the normal path: it means the
+automatic provisioning could not supply a VP9-capable build. The first remedy
+is to (re-)run `npm run capture:install` — or restore network access and re-run
+the capture, so the pinned `1013` build is provisioned — and the attempts list
+names exactly what was tried and why each failed. A full system `ffmpeg` (or
+pointing `FFMPEG_BIN` at one) stays available as the manual override.
 
 **Verification before delivery.** The remux is written to
 `<stem>.seekable.webm` and checked *before* it replaces the clip:
@@ -2668,9 +2699,15 @@ needs no full `ffmpeg`: the game's Opus track is muxed in-browser by
 The one place capture invokes an ffmpeg is the **packet-preserving
 seek-index remux** that makes the delivered WebM seekable — `-c copy` only, no
 encoder, no transcode (see
-[Seekable output](#seekable-output-fast-forward-and-scrubbing)). It prefers
-the Playwright-bundled binary and degrades to delivering the unseekable clip
-with a warning, so `npm run capture` still works with no ffmpeg at all.
+[Seekable output](#seekable-output-fast-forward-and-scrubbing)). It **provisions
+the capable build itself**: after `FFMPEG_BIN`, it tries the pinned Playwright
+ffmpeg revision `1013` (installed by `npm run capture:install`, or provisioned
+lazily at the finalise seam) ahead of the bundled `ffmpeg-1011` and `PATH`, so
+`npm run capture` delivers a seekable clip with **no system ffmpeg at all**.
+Only when no candidate — including the provisioned one — can perform the remux
+does it degrade to delivering the unseekable clip with the `NOT seekable`
+warning, which is therefore the last-resort fallback rather than the expected
+outcome.
 
 A full `ffmpeg` is required only by `vidc`, which AI_Hell delegates video
 compilation to (`npm run capture:promo`, see
