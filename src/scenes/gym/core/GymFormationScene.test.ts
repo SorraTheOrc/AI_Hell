@@ -219,12 +219,13 @@ function makeStubScene(
   entityType: typeof StubEnemy = StubEnemy,
   powerUps?: PowerUpLayerConfig,
   timeoutDuration?: number,
+  spacing: { x: number; y: number } = { x: SPACING_X, y: SPACING_Y },
 ): new () => GymFormationScene<StubEnemy, StubBullet> {
   const config: EnemyFormationConfig<StubEnemy, StubBullet> = {
     sceneKey: player ? 'StubFormationWithPlayer' : 'StubFormation',
     count: FORMATION_COUNT,
-    spacingX: SPACING_X,
-    spacingY: SPACING_Y,
+    spacingX: spacing.x,
+    spacingY: spacing.y,
     driftSpeed: DRIFT_SPEED,
     startX: START_X,
     startY: START_Y,
@@ -1676,22 +1677,40 @@ describe('GymFormationScene — player-vs-enemy-body collision (AH-0MTV7JOLU006W
 
   const PLAYER_SPAWN = { x: 480, y: 270 };
 
-  async function bootWithPlayer(): Promise<BootedScene> {
+  async function bootWithPlayer(
+    spacing?: { x: number; y: number },
+  ): Promise<BootedScene> {
     booted = await reuse.boot([
-      makeStubScene(() => [], PLAYER_SPAWN),
+      makeStubScene(
+        () => [],
+        PLAYER_SPAWN,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        spacing,
+      ),
     ]);
     return booted!.scene as BootedScene;
   }
+
+  /** Wide spacing keeps formation neighbours outside the shared death-blast
+   *  radius so collision tests isolate the rammed entity's own behaviour. */
+  const WIDE_SPACING = { x: 220, y: 220 };
 
   /** Helper: position the player at an entity's post-tick coordinates
    *  and sync the internal physics state so `tick()` doesn't reset it.
    *  During tick the formation base drifts right by `DRIFT_SPEED * dt`.
    */
-  function placePlayerAtEntity(scene: BootedScene, entity: FormationSceneEntity): void {
+  function placePlayerAtEntity(
+    scene: BootedScene,
+    entity: FormationSceneEntity,
+    spacing: { x: number; y: number } = { x: SPACING_X, y: SPACING_Y },
+  ): void {
     const player = scene.getPlayer()!;
     const postTickX = scene.formationX + DRIFT_SPEED * 0.05
-      + entity.offset.col * SPACING_X;
-    const postTickY = scene.formationY + entity.offset.row * SPACING_Y;
+      + entity.offset.col * spacing.x;
+    const postTickY = scene.formationY + entity.offset.row * spacing.y;
     player.setPosition(postTickX, postTickY);
     (player as any)._movementState = {
       x: postTickX,
@@ -1703,13 +1722,13 @@ describe('GymFormationScene — player-vs-enemy-body collision (AH-0MTV7JOLU006W
   }
 
   it('AC1 — when player overlaps an enemy entity, the enemy is destroyed via destroySelf()', async () => {
-    const scene = await bootWithPlayer();
+    const scene = await bootWithPlayer(WIDE_SPACING);
     const target = scene.formationEntities[0];
 
     expect(target.alive).toBe(true);
 
     // Position the player at the entity's post-tick location and sync physics state.
-    placePlayerAtEntity(scene, target);
+    placePlayerAtEntity(scene, target, WIDE_SPACING);
     scene.tick(0.05);
 
     expect(target.alive).toBe(false);
@@ -1866,14 +1885,14 @@ describe('GymFormationScene — player-vs-enemy-body collision (AH-0MTV7JOLU006W
   });
 
   it('AC4 — playerHitCount increments on each collision', async () => {
-    const scene = await bootWithPlayer();
+    const scene = await bootWithPlayer(WIDE_SPACING);
 
     // Player starts at spawn — hit count is zero.
     expect(scene.getPlayerHitCount()).toBe(0);
 
     // Push into first enemy.
     const e1 = scene.formationEntities[0];
-    placePlayerAtEntity(scene, e1);
+    placePlayerAtEntity(scene, e1, WIDE_SPACING);
     scene.tick(0.05);
     expect(scene.getPlayerHitCount()).toBe(1);
 
@@ -1883,7 +1902,7 @@ describe('GymFormationScene — player-vs-enemy-body collision (AH-0MTV7JOLU006W
 
     // Push into second enemy.
     const e2 = scene.formationEntities[1];
-    placePlayerAtEntity(scene, e2);
+    placePlayerAtEntity(scene, e2, WIDE_SPACING);
     scene.tick(0.05);
     expect(scene.getPlayerHitCount()).toBe(2);
   });

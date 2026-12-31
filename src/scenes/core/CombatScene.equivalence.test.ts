@@ -386,12 +386,11 @@ describe('CombatScene — cross-scene behavioural equivalence (AC1)', () => {
    * enemy bullets around the death point.
    *
    * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
-   * convention) so `dev` stays green until the shared death-blast slice
-   * (AH-0MYBO3S4K002Y7GG) lands and flips this `it.fails` back to `it`. A
-   * leftover `it.fails` here fails the suite. Do not weaken an assertion to
-   * make one pass.
+   * convention) and flipped back to plain `it` when the shared death-blast
+   * slice (AH-0MYBO3S4K002Y7GG) landed. A leftover `it.fails` whose assertions
+   * now pass fails the suite. Do not weaken an assertion to make one pass.
    */
-  it.fails('death-blast — the game and a gym clear the same enemies and enemy bullets around the death point', async () => {
+  it('death-blast — the game and a gym clear the same enemies and enemy bullets around the death point', async () => {
     const { play, gym } = await bootBoth();
     const deathX = 300;
     const deathY = 400;

@@ -332,9 +332,12 @@ describe('CombatScene — shared collision broad phase (AH-0MVXV0EMF001WVQ1)', (
     destroyBooted();
     const { outcome } = await runPass(fixture);
 
-    expect(outcome.enemiesAlive).toEqual([false, true, true]);
+    // The ram resolves only the first overlapping enemy (no `ram` hook for the
+    // second), while the shared death blast clears the other in-radius enemy.
+    expect(outcome.enemiesAlive).toEqual([false, false, true]);
     expect(outcome.playerHits).toBe(1);
     expect(outcome.hooks).toContain('ram:104,100');
+    expect(outcome.hooks).not.toContain('ram:96,100');
   });
 
   it('AC2 — Force Field reflect intercepts the same bullets on the same path', async () => {

@@ -1859,7 +1859,7 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
    * `it.fails` back to `it`. A leftover `it.fails` here fails the suite. Do
    * not weaken an assertion to make one pass.
    */
-  it.fails('death-blast — a mid-run life loss clears nearby enemies and enemy bullets around the death point', async () => {
+  it('death-blast — a mid-run life loss clears nearby enemies and enemy bullets around the death point', async () => {
     vi.restoreAllMocks();
     const scene = await bootPlay();
     finishSpawnSequence(scene);
@@ -1912,7 +1912,7 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     expectTransitionStarted(scene);
   });
 
-  it.fails('death-blast — a blast that kills every wave enemy completes the wave (no stuck wave)', async () => {
+  it('death-blast — a blast that kills every wave enemy completes the wave (no stuck wave)', async () => {
     vi.restoreAllMocks();
     const scene = await bootPlay();
     finishSpawnSequence(scene);
@@ -1931,7 +1931,10 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     (scene as unknown as { onPlayerHit(): void }).onPlayerHit();
 
     expect(enemies.every((enemy) => !enemy.alive)).toBe(true);
-    expect(wm.enemiesAlive).toBe(0);
+    // A cleared wave immediately points the manager at the next wave's plan
+    // (existing WaveManager semantics), not a stale count of dead hulls.
+    expect(wm.waveNumber).toBe(2);
+    expect(wm.enemiesAlive).toBe(wm.waveEnemyCount());
     expect(scene.getAliveCount()).toBe(0);
     expect(scene.isTransitioning()).toBe(true);
 
@@ -4621,6 +4624,15 @@ describe('PlayScene — asteroid integration (AH-0MU8BZ2ZM004J47F)', () => {
     for (let i = 0; i < fieldHits; i++) {
       scene.spawnPlayerBullet(seam!.x, seam!.y, 0, 0);
       scene.tick(0.016);
+    }
+    // The shared death blast clears every enemy inside its radius when the ram
+    // lands; drop the clustered neighbours from the fixture first so this test
+    // still pins exactly-once destruction audio for the rammed Diver itself.
+    for (const enemy of scene.getEnemies()) {
+      if (enemy === seam || !enemy.alive) continue;
+      if (Math.hypot(enemy.x - seam!.x, enemy.y - seam!.y) <= GAME_HEIGHT / 6) {
+        enemy.destroySelf();
+      }
     }
     player.setPosition(seam!.x, seam!.y);
     const state = player.getMovementState();

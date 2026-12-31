@@ -3669,10 +3669,11 @@ describe('CombatScene — field-tier evolution through the shared fire path (AH-
  * (AH-0MYBO2WL8008S57Q, parent AH-0MYARYHZ1008XXPG AC2/AC3/AC5).
  *
  * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
- * convention) so `dev` stays green until the shared death-blast slice
- * (AH-0MYBO3S4K002Y7GG) lands and flips every `it.fails` back to `it`. A
- * leftover `it.fails` here fails the suite. Do not weaken an assertion to
- * make one pass.
+ * convention). The shared death-blast slice (AH-0MYBO3S4K002Y7GG) flipped the
+ * radius-clear cases back to plain `it`; the amplified-juice case stays
+ * `it.fails` until its own slice (AH-0MYBO4I7T004P8E1) lands. A leftover
+ * `it.fails` whose assertions now pass fails the suite. Do not weaken an
+ * assertion to make one pass.
  *
  * The blast reaches the same standard kill path a player bullet / AOE uses
  * (`destroySelf`/`takeDamage` + `finaliseEnemyKill` -> `onEnemyDestroyed` and
@@ -3699,12 +3700,12 @@ describe('CombatScene — death-blast radius clear (AH-0MYBO2WL8008S57Q, test-fi
     return (constantsModule as Record<string, unknown>).PLAYER_DEATH_CLEAR_RADIUS;
   }
 
-  it.fails('AC1 — PLAYER_DEATH_CLEAR_RADIUS is exported as GAME_HEIGHT / 6', () => {
+  it('AC1 — PLAYER_DEATH_CLEAR_RADIUS is exported as GAME_HEIGHT / 6', () => {
     expect(deathClearRadius()).toBe(GAME_HEIGHT / 6);
     expect(deathClearRadius()).toBe(90);
   });
 
-  it.fails('AC2 — applyPlayerHit destroys enemies strictly inside the radius and spares those outside', async () => {
+  it('AC2 — applyPlayerHit destroys enemies strictly inside the radius and spares those outside', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 300, y: 300 });
     const insideA = new StubEnemy(scene, 350, 300);
@@ -3729,7 +3730,7 @@ describe('CombatScene — death-blast radius clear (AH-0MYBO2WL8008S57Q, test-fi
     expect(destructionCue).toHaveBeenCalledTimes(2);
   });
 
-  it.fails('AC2 — a multi-hit enemy inside the radius is destroyed through the standard kill path', async () => {
+  it('AC2 — a multi-hit enemy inside the radius is destroyed through the standard kill path', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 300, y: 300 });
     const toughInside = new ToughStubEnemy(scene, 340, 300, 10, 3);
@@ -3746,7 +3747,7 @@ describe('CombatScene — death-blast radius clear (AH-0MYBO2WL8008S57Q, test-fi
     ).toHaveLength(1);
   });
 
-  it.fails('AC3 — applyPlayerHit clears enemy bullets inside the radius and keeps those outside', async () => {
+  it('AC3 — applyPlayerHit clears enemy bullets inside the radius and keeps those outside', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 300, y: 300 });
     const inside = new StubBullet(scene, 350, 300);
@@ -3776,7 +3777,7 @@ describe('CombatScene — death-blast radius clear (AH-0MYBO2WL8008S57Q, test-fi
     expect(scene.getPlayerBullets()).toContain(playerBullet);
   });
 
-  it.fails('AC2/AC5 — applyPlayerHit damages the boss through the shared onAoeHitsBoss hook', async () => {
+  it('AC2/AC5 — applyPlayerHit damages the boss through the shared onAoeHitsBoss hook', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 300, y: 300 });
     const bossHit = vi.spyOn(

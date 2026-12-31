@@ -33,6 +33,7 @@ import {
   GAME_HEIGHT,
   GAME_WIDTH,
   PLAYER_BULLET_RADIUS,
+  PLAYER_DEATH_CLEAR_RADIUS,
   PLAYER_HIT_SCALE_PEAK,
   PLAYER_HIT_SCALE_PULSE_DURATION,
   SHIP_SIZE,
@@ -117,6 +118,15 @@ export const COMBAT_BLINK_INTERVAL = 0.1;
  * the bolt path between chained targets (parent AH-0MUOOB3OR001V8CD).
  */
 export const ARC_CHAIN_HALF_WIDTH = 14;
+
+/**
+ * Hit points the death blast offers to each ordinary enemy inside its radius
+ * (AH-0MYBO3S4K002Y7GG): far above any regular hull, so the blast destroys
+ * every in-radius enemy through the shared `damageEnemyViaAoe` kill seam. The
+ * boss/mini-boss is never damaged by this value — it takes the blast through
+ * `onAoeHitsBoss` instead.
+ */
+const PLAYER_DEATH_CLEAR_DAMAGE = 100;
 
 /** Wipe → respawn countdown (s) — visible centred text, deterministic via tick(dt). */
 const RESPAWN_COUNTDOWN_SECONDS = 3;
@@ -1703,6 +1713,7 @@ export abstract class CombatScene<
     spawnPlayerDeathJuice(this, player.x, player.y, 'respawn', {
       registry: this.playerDeathEffects,
     });
+    this._applyPlayerDeathBlast(player.x, player.y);
     this.tweens.add({
       targets: player,
       scale: PLAYER_HIT_SCALE_PEAK,
@@ -1712,6 +1723,31 @@ export abstract class CombatScene<
     });
     player.respawnInPlace();
     this._startInvulnerability();
+  }
+
+  /**
+   * Shared death-blast clear around an unabsorbed life-loss point
+   * (AH-0MYBO3S4K002Y7GG): destroys every enemy whose centre lies within
+   * {@link PLAYER_DEATH_CLEAR_RADIUS} through the standard kill seam
+   * (`damageEnemyViaAoe` → `finaliseEnemyKill`, so wave/score accounting runs
+   * exactly once), clears every enemy bullet in the same radius through the
+   * shared {@link CombatCoreScene._clearEnemyBulletsInRange} helper, and
+   * damages a boss/mini-boss through {@link CombatScene.onAoeHitsBoss} instead
+   * of instant-killing it. Player bullets are never touched.
+   */
+  protected _applyPlayerDeathBlast(x: number, y: number): void {
+    const radius = PLAYER_DEATH_CLEAR_RADIUS;
+    const targets = this.getEnemyEntities().filter(
+      (enemy) =>
+        enemy.alive !== false &&
+        !this.isWaveTimeoutExempt(enemy) &&
+        Math.hypot(enemy.x - x, enemy.y - y) <= radius,
+    );
+    for (const enemy of targets) {
+      this.damageEnemyViaAoe(enemy, PLAYER_DEATH_CLEAR_DAMAGE);
+    }
+    this._clearEnemyBulletsInRange(x, y, radius);
+    this.onAoeHitsBoss(x, y, radius);
   }
 
   /** Starts the brief post-hit invulnerability blink. */

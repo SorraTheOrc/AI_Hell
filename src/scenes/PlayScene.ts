@@ -5860,6 +5860,9 @@ export class PlayScene extends CombatScene<
       spawnPlayerDeathJuice(this, this.player.x, this.player.y, severity, {
         registry: this.playerDeathEffects,
       });
+      // Shared death-blast clear around the explosion point
+      // (AH-0MYBO3S4K002Y7GG): one implementation for the game and every gym.
+      this._applyPlayerDeathBlast(this.player.x, this.player.y);
     } else {
       // Wave-timeout penalty: lighter generic cue only, no juice VFX.
       playDestructionSound();

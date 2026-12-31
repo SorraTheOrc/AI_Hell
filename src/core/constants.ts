@@ -426,6 +426,14 @@ export const PLAYER_BULLET_RADIUS = 3;
 export const PLAYER_RESPAWN_INVULNERABLE = 1.5;
 
 /**
+ * Radius (px) of the shared death-blast clear around the player's death point
+ * (AH-0MYBO3S4K002Y7GG). Derived from {@link GAME_HEIGHT} (`GAME_HEIGHT / 6`,
+ * 90 px at the 540 px design height) so the clear scales with the playfield
+ * and the game and every gym clear the same area.
+ */
+export const PLAYER_DEATH_CLEAR_RADIUS = GAME_HEIGHT / 6;
+
+/**
  * Default spawn position for the keyboard-controlled player in the
  * Enemy Gym scenes: centre screen, clear of HUD elements and enemy
  * formations. The player ship is clearly visible on scene boot.
