@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.8.0 (2026-12-31)
+> **Release focus:** This release focuses on hardening promo and demo capture so exported action-intensity data and gameplay clips reliably match the recorded run, alongside a beat-locked retro-arcade soundtrack that follows combat intensity. It also extends the demo bot's collection and steering behaviour, adds hull upgrade bays for special-mission reward hulls, and improves Phaser laser readability.
+### Features
+- Let the demo bot sweep up minerals, Salvage and power-ups on quiet screens with time left, building on the earlier collection tuning. (AH-0MY6201HX008YXIR)
+- Added a safe cache-cleanup step to reclaim disk space from leftover Vite build debris. (AH-0MVFR1LGB001BIZ7)
+- Added hull upgrade bays so special-mission reward hulls can carry more equipment into a run. (AH-0MWEUSVJ1007EXJY)
+- Retuned the promo intensity arc to match the action promo scenarios actually deliver, so promos render reliably. (AH-0MY3921WF0058GGX)
+- Added a beat-locked retro-arcade soundtrack that follows combat intensity, with its own volume and mute controls. (AH-0MVKXT7O70061FXU)
+- Flag performance sweeps as non-comparable when the host gets busy mid-run, so load dips aren't mistaken for regressions. (AH-0MXWPTDRO004PQA5)
+- Added a safe read-only Vite cache hygiene report so you can check orphaned cache debris without deletion risk. (AH-0MY6DIUJB005X60J)
+- Added a guard test to keep PlayScene test runs deterministic and prevent random-seed flakiness returning. (AH-0MVXWE9K6006L313)
+### Bug Fixes
+- Hardened promo and demo captures so exported action-intensity data matches the recorded run. (AH-0MY73UAV4005U4BB)
+- Hardened promo capture so fresh runs record usable gameplay clips instead of empty footage. (AH-0MY7T2BC90075QP8)
+- Hardened promo capture telemetry so long runs keep their run header and invalid anchors are flagged approximate. (AH-0MY7KUFU50063YV2)
+- Harden capture telemetry export so long runs keep their full action-intensity series or flag the clip as degraded. (AH-0MY7TW3810021I59)
+- Hardened Hex War grant checks so busy-host load no longer causes false test failures. (AH-0MY89IZRA0061VEU)
+- Hardened the test suite so stray telemetry uploads can't cause false failures or dirty checkouts. (AH-0MY822PAN008MSSO)
+- Refined the demo bot's steering to make human-like turn bursts, so the attract-mode pilot reads as a person flying. (AH-0MXLSTZFM0086W20)
+- Promo capture now tries every scenario before giving up, so fresh runs render instead of stopping a band short. (AH-0MY8UJUFL004OCJB)
+- Smooth the demo bot's retro-thruster so backing off a target fires in deliberate bursts instead of strobing. (AH-0MXTGQ8PE0053GBZ)
+- Documented how to triage suite-level test failures, extending the earlier test-suite timing notes. (AH-0MY9C131A003BVP7)
+- Hardened promo capture on Windows to read BOM-prefixed capture files and launch the linked vidc shim. (AH-0MYAHDP16007FIME)
+- Made Phaser laser beams clearer and easier to dodge, with fewer firing at once. (AH-0MYA3MBTV005QEY3)
+- Hardened PlayScene tests against load-related flakiness so gameplay checks stay reliable. (AH-0MX203YTC0067T7N)
+- Hardened demo start-level tests so full-suite runs stay reliable. (AH-0MX21U0Y7004AQ2X)
+### Other
+- Keep experience validation output out of commits so generated artefacts stay local-only. (AH-0MW0U7YVO001DDST)
+> [Play the alpha release](https://sorratheorc.github.io/AI_Hell/). Provide feedback in [Discord](https://discord.gg/gUKQTFkzQ4)
+
 ## v0.7.0 (2026-12-27)
 > **Release focus:** This release focuses on tightening Hex War's combat readability and progression rules, with single-attack AI hexes, red past-attack arrows and LAST SORTIE results on the map, and drops limited to what your current ring can field. It also refines Quake's wider ground wave and punchier audio, simplifies the boss health bar, and hardens demo playback, verification and worktree checks.
 ### Features
