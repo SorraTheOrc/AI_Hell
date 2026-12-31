@@ -221,6 +221,19 @@ import { resolveHullFillMineralChimeEnabled } from '../../core/featureFlags';
 import { BeatClock, createBeatClock } from '../../utils/beat';
 import { CombatMusicDriver } from './combatMusicDriver';
 import type { MusicPlayer } from '../../audio/music/musicPlayer';
+import type {
+  ActionIntensityCounts,
+  ActionIntensitySample,
+} from './actionIntensity';
+import {
+  ActionIntensityMonitor,
+  type ActionIntensityMonitorInput,
+} from './actionIntensityMonitor';
+import {
+  deriveCombatMusicParameters,
+  type CombatMusicLiveSample,
+  type CombatMusicParameterSource,
+} from './musicParameters';
 
 /** Ring colour for the Bomb bomb pulse VFX (hot magenta-red). */
 export const BOMB_PULSE_COLOR = 0xff5577;
@@ -597,6 +610,16 @@ export class CombatCoreScene<
    * music player themselves.
    */
   private combatMusicDriver: CombatMusicDriver | null = null;
+  /**
+   * Live action-intensity sampler for the music path (AH-0MY90LR3S002N3FK):
+   * independent of telemetry, so the live signal exists when telemetry is
+   * disabled (the production default).
+   */
+  private readonly combatIntensityMonitor = new ActionIntensityMonitor({
+    now: () => this.time?.now ?? 0,
+  });
+  /** Identity of the intensity sample last published to the driver. */
+  private lastPublishedIntensity: ActionIntensitySample | null = null;
   private combatMusicGestureBound = false;
   private readonly onCombatMusicGesture = (): void => {
     this.combatMusicDriver?.unlock();
@@ -683,7 +706,108 @@ export class CombatCoreScene<
    * music transition. Shared by the game and every gym.
    */
   protected tickCombatMusic(dtMs: number): void {
+    this.publishCombatMusicParameters();
     this.combatMusicDriver?.update(dtMs);
+  }
+
+  /**
+   * Publishes the live battle-signal sample to the shared combat-music driver
+   * through the one inherited seam (AH-0MY90LR3S002N3FK). The sample refreshes
+   * at the shared monitor's sampling cadence; between samples the driver keeps
+   * the last published sample object. A no-op before the driver exists (the
+   * driver is created lazily on the first wave start).
+   */
+  protected publishCombatMusicParameters(): void {
+    const driver = this.combatMusicDriver;
+    if (driver === null) return;
+    const intensity = this.combatIntensityMonitor.sample(
+      this.getCombatMusicIntensityInput(),
+    );
+    if (intensity === this.lastPublishedIntensity && driver.getLatestSample() !== null) {
+      return;
+    }
+    this.lastPublishedIntensity = intensity;
+    const sample: CombatMusicLiveSample = {
+      actionIntensity: intensity,
+      parameters: deriveCombatMusicParameters(
+        this.getCombatMusicParameterSource(),
+      ),
+    };
+    driver.publishSample(sample);
+  }
+
+  /** Live per-category counts for the music-path intensity sample. */
+  protected getCombatMusicIntensityCounts(): ActionIntensityCounts {
+    let enemies = 0;
+    let asteroids = 0;
+    for (const entity of this.getEnemyEntities()) {
+      if (!entity.alive) continue;
+      if ((entity as { archetype?: string }).archetype === 'asteroid') {
+        asteroids += 1;
+      } else {
+        enemies += 1;
+      }
+    }
+    return {
+      playerBullets: this.playerBullets.length,
+      enemyBullets: this.getEnemyBullets().length,
+      enemies,
+      asteroids,
+      drops: 0,
+      enemyExplosions: 0,
+      bossExplosions: 0,
+      playerExplosions: 0,
+      bosses: 0,
+    };
+  }
+
+  private getCombatMusicIntensityInput(): ActionIntensityMonitorInput {
+    return { counts: this.getCombatMusicIntensityCounts() };
+  }
+
+  /**
+   * Live combat state feeding the §6.3 parameter derivation. Scenes narrow only
+   * the primitive hooks below; the derivation and publication stay here.
+   */
+  protected getCombatMusicParameterSource(): CombatMusicParameterSource {
+    return {
+      liveEnemyCount: this.countLiveCombatEnemies(),
+      waveEnemyBudget: this.getCombatMusicWaveEnemyBudget(),
+      waveElapsedSeconds: this.getCombatMusicWaveElapsedSeconds(),
+      waveDurationSeconds: this.getCombatMusicWaveDurationSeconds(),
+      lives: this.getCombatMusicLives(),
+    };
+  }
+
+  /** Live (alive, non-asteroid) enemy count. */
+  protected countLiveCombatEnemies(): number {
+    let count = 0;
+    for (const entity of this.getEnemyEntities()) {
+      if (!entity.alive) continue;
+      if ((entity as { archetype?: string }).archetype === 'asteroid') continue;
+      count += 1;
+    }
+    return count;
+  }
+
+  /** Enemy budget of the active wave, or null when the scene tracks none. */
+  protected getCombatMusicWaveEnemyBudget(): number | null {
+    return null;
+  }
+
+  /** Seconds elapsed in the active wave, or null when no wave clock runs. */
+  protected getCombatMusicWaveElapsedSeconds(): number | null {
+    return null;
+  }
+
+  /** Seconds the active wave lasts, or null when the scene supplies none. */
+  protected getCombatMusicWaveDurationSeconds(): number | null {
+    return null;
+  }
+
+  /** Player lives for the music signal (shared registry by default). */
+  protected getCombatMusicLives(): number {
+    return this.getEffectsRegistry().lives();
   }
 
   /** Records a user gesture for the shared combat-music player. */
@@ -2984,6 +3108,9 @@ export class CombatCoreScene<
     // Reset the shared combat-music driver so a restarted run starts clean
     // (AH-0MVMH3B84007LT7Q AC4); a fresh wave start creates/adopts the player.
     this._disposeCombatMusic();
+    // Start a fresh live battle-signal run (AH-0MY90LR3S002N3FK).
+    this.combatIntensityMonitor.startRun();
+    this.lastPublishedIntensity = null;
     // Tear down any in-flight teleport sequence so a restarted run begins at
     // exactly 1× world speed with no leaked tunnel (parent
     // AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).
@@ -3073,6 +3200,8 @@ export class CombatCoreScene<
     // Release the scene's combat-music player and gesture listeners so a
     // stopped scene cannot leak music into the next one (AC4).
     this._disposeCombatMusic();
+    this.combatIntensityMonitor.startRun();
+    this.lastPublishedIntensity = null;
     // Release any in-flight teleport tunnel so a scene shutdown mid-sequence
     // leaks no container and leaves no lingering slow-motion factor (parent
     // AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).

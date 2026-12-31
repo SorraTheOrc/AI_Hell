@@ -38,6 +38,7 @@
 import { MusicPlayer } from '../../audio/music/musicPlayer';
 import { getActiveMusicPlayer, setActiveMusicPlayer } from '../../audio/music/musicPlayer';
 import type { BeatClock } from '../../utils/beat';
+import type { CombatMusicLiveSample } from './musicParameters';
 
 /** Lives count at or below which the low-health tension state is active (§4). */
 export const LOW_HEALTH_LIVES_THRESHOLD = 1;
@@ -71,6 +72,7 @@ export class CombatMusicDriver {
   private lowHealth = false;
   private runEnded = false;
   private underlyingCombatState: 'WAVE_COMBAT' | 'BOSS' = 'WAVE_COMBAT';
+  private latestSample: CombatMusicLiveSample | null = null;
 
   constructor(options: CombatMusicDriverOptions) {
     this.clock = options.clock;
@@ -240,6 +242,21 @@ export class CombatMusicDriver {
     this.player?.notifySfxCue(cue);
   }
 
+  /**
+   * Records the shared core's live battle-signal sample (§6.3 parameters and
+   * the live action-intensity sample; AH-0MY90LR3S002N3FK). Passive: it never
+   * creates or adopts a player, so a scene that only publishes keeps the
+   * driver's lazy-player contract.
+   */
+  publishSample(sample: CombatMusicLiveSample): void {
+    this.latestSample = sample;
+  }
+
+  /** The most recently published live sample (test/inspection seam). */
+  getLatestSample(): CombatMusicLiveSample | null {
+    return this.latestSample;
+  }
+
   /** The driven player, or null before the first wave starts. */
   getPlayer(): MusicPlayer | null {
     return this.player;
@@ -259,6 +276,7 @@ export class CombatMusicDriver {
     this.lowHealth = false;
     this.runEnded = false;
     this.underlyingCombatState = 'WAVE_COMBAT';
+    this.latestSample = null;
     return player;
   }
 
@@ -271,6 +289,7 @@ export class CombatMusicDriver {
     this.lowHealth = false;
     this.runEnded = false;
     this.underlyingCombatState = 'WAVE_COMBAT';
+    this.latestSample = null;
     if (player === null) return;
     if (getActiveMusicPlayer() === player) setActiveMusicPlayer(null);
     player.dispose();

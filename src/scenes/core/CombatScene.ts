@@ -2486,6 +2486,21 @@ export abstract class CombatScene<
     return this.isWaveTimeoutEnabled() ? WAVE_TIME_LIMIT_SECONDS : 0;
   }
 
+  /**
+   * Wave clock for the shared §6.3 music parameters (AH-0MY90LR3S002N3FK):
+   * the shared wave-timeout timer/duration when a wave clock is running, so
+   * every scene that arms the shared timeout publishes the same progress.
+   */
+  protected override getCombatMusicWaveElapsedSeconds(): number | null {
+    if (!this.waveTimeoutActive || this.waveTimeoutDuration <= 0) return null;
+    return this.waveTimeoutDuration - this.waveTimeoutTimer;
+  }
+
+  protected override getCombatMusicWaveDurationSeconds(): number | null {
+    if (!this.waveTimeoutActive || this.waveTimeoutDuration <= 0) return null;
+    return this.waveTimeoutDuration;
+  }
+
   /** Live entities eligible for carry-over on timeout (survivors). */
   protected getWaveTimeoutSurvivors(): readonly TEnemy[] {
     return this.getEnemyEntities().filter((enemy) => enemy.alive);

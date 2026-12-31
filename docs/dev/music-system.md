@@ -507,10 +507,28 @@ Boss Phase Shift > Last Life > Wave Incoming.
 | `GameState` | 0 (AMBIENT) → 4 (RESOLVE), integer | The game-state machine, updated on every state change | Primary stem levels on music/main_adaptive; tempo zone selection (80 or 160 BPM); which stinger family is legal | §6.3 Parameter Mapping Table |
 | `WaveProgress` | 0.0 → 1.0, continuous | Wave logic: elapsed wave time ÷ wave duration | ESCALATION trigger evaluation; triangle-arpeggio octave span within ENGAGED (wider as the wave progresses) | §6.3 Parameter Mapping Table |
 | `LivesRemaining` | 0 → 3, integer | Player state | Last Life stinger trigger (first frame at 1); ESCALATION trigger; lead/brass level trim | §6.3 Parameter Mapping Table |
-| `EnemyDensity` | 0.0 → 1.0, continuous | Live enemy count ÷ the level's escalationEnemyThreshold, clamped | ESCALATION trigger; noise-percussion density; arpeggio note rate | §6.3 Parameter Mapping Table |
+| `EnemyDensity` | 0.0 → 1.0, continuous | Live enemy count ÷ the active wave's enemy budget, clamped (0 when no budget) | ESCALATION trigger; noise-percussion density; arpeggio note rate | §6.3 Parameter Mapping Table |
 | `BossPhase` | 0 (no boss) → 4 | Boss state machine | Boss progression selection (combat extension vs boss chromatic); Boss Phase Shift stinger; brass level | §6.3 Parameter Mapping Table |
 | `BeatPhase` | 0.0 → 1.0, continuous, from the shared 80 BPM beat clock | The shared beat clock (src/utils/beat.ts) | Transition and stinger quantisation (next bar boundary, next 16th-note tick) — the single clock shared with player fire and explosion accents | §6.3 Parameter Mapping Table |
 | `MusicDuck` | 0.0 (full level) → 1.0 (ducked), continuous | Choice overlay, pause/blur, death sequence | Music-bus gain offset (0 dB → −12 dB choice/pause, 0 dB → −18 dB death) | §6.3 Parameter Mapping Table |
+
+### Live battle-signal seam
+
+`EnemyDensity`, `WaveProgress` and `LivesRemaining` are derived in one place —
+the pure `deriveCombatMusicParameters` in
+[`src/scenes/core/musicParameters.ts`](../../src/scenes/core/musicParameters.ts) —
+and published per tick by the shared `CombatCoreScene.publishCombatMusicParameters`
+seam to `CombatMusicDriver` (readable through `getLatestSample()`, reset on a
+fresh run). Scenes supply only raw state through the core hooks, so no scene
+derives the parameters itself (gym↔game parity).
+
+The live action-intensity sample rides on the same publication. Both
+`RunTelemetry` and the music path construct the shared
+`ActionIntensityMonitor` ([`src/scenes/core/actionIntensityMonitor.ts`](../../src/scenes/core/actionIntensityMonitor.ts)),
+so the sample exists even when the telemetry recorder is disabled (the
+production default). Documented fallbacks: no wave budget reports calm
+`EnemyDensity` 0; no wave duration (or no running wave clock) reports
+`WaveProgress` 0.
 
 ## Audio budget (§6.5)
 

@@ -968,6 +968,7 @@ export class GymFormationScene<
   protected override resetRunState(): void {
     super.resetRunState();
     this.entities = [];
+    this.combatMusicWaveEnemyBudget = null;
     this.bullets = [];
     this.player = null;
     this.playerSpawnX = null;
@@ -2160,6 +2161,7 @@ export class GymFormationScene<
     // any still-open previous wormhole first (single-live invariant).
     if (offsets.length > 0) {
       this._wormhole.open(portal.x, portal.y, this.wormholeEffects);
+      this.combatMusicWaveEnemyBudget = offsets.length;
     }
   }
 
@@ -2209,6 +2211,17 @@ export class GymFormationScene<
   /** Replaces the enemy-bullet collection after a shared collision pass. */
   protected override setEnemyBullets(bullets: TBullet[]): void {
     this.bullets = bullets;
+  }
+
+  /**
+   * Enemy budget of the active formation (its planned spawn count), the
+   * `EnemyDensity` denominator for the shared §6.3 music parameters
+   * (AH-0MY90LR3S002N3FK).
+   */
+  private combatMusicWaveEnemyBudget: number | null = null;
+
+  protected override getCombatMusicWaveEnemyBudget(): number | null {
+    return this.combatMusicWaveEnemyBudget;
   }
 
   /** Enemy destroyed through the generic path: forward to the config seam. */

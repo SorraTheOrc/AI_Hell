@@ -1119,6 +1119,13 @@ export class PlayScene extends CombatScene<
   private waveTimerActive = false;
 
   /**
+   * Enemy budget of the active wave (the planned spawn count), published as
+   * the `EnemyDensity` denominator (AH-0MY90LR3S002N3FK). Null before the
+   * first wave plans spawns.
+   */
+  private combatMusicWaveEnemyBudget: number | null = null;
+
+  /**
    * Whether random offscreen asteroid spawning is active. Enabled for the
    * campaign; switchable so gym/legacy fixtures can isolate a single fixed
    * asteroid without the dynamic spawner adding more.
@@ -1888,6 +1895,7 @@ export class PlayScene extends CombatScene<
     this.bannerTimer = 0;
     this.waveTimer = 0;
     this.waveTimerActive = false;
+    this.combatMusicWaveEnemyBudget = null;
     this.asteroidHazard.reset();
     this.pendingLaneTrafficSpawns = [];
     this.laneTrafficSpawnedThisWave = 0;
@@ -2224,6 +2232,7 @@ export class PlayScene extends CombatScene<
     // a non-blocking world hazard (the Asteroid accounting).
     this.planLaneTrafficSpawns();
     const spawns = this.waveManager.planSpawns(this.rng);
+    this.combatMusicWaveEnemyBudget = spawns.length > 0 ? spawns.length : null;
     // Name the wave's elite in its opening cue (AH-0MWU666IS008JOR3 AC6).
     // Resolved from the authoritative spawn plan, so the announcement always
     // names the hull that actually spawns.
@@ -6092,6 +6101,23 @@ export class PlayScene extends CombatScene<
   }
 
   // ── Wave time limit (AH-0MU7JTG9R002ZWA6) ────────────────────────
+
+  protected override getCombatMusicWaveEnemyBudget(): number | null {
+    return this.combatMusicWaveEnemyBudget;
+  }
+
+  protected override getCombatMusicWaveElapsedSeconds(): number | null {
+    if (!this.waveTimerActive) return null;
+    return WAVE_TIME_LIMIT_SECONDS - this.waveTimer;
+  }
+
+  protected override getCombatMusicWaveDurationSeconds(): number | null {
+    return this.waveTimerActive ? WAVE_TIME_LIMIT_SECONDS : null;
+  }
+
+  protected override getCombatMusicLives(): number {
+    return this.gameState.lives;
+  }
 
   /** Starts the countdown for the active (regular) wave; hidden for the boss. */
   private _startWaveTimer(): void {

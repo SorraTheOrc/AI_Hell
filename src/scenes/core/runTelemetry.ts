@@ -45,14 +45,13 @@
 
 import type { BotSnapshot } from '../../ai/botSnapshot';
 import {
-  computeActionIntensity,
   DEFAULT_ACTION_INTENSITY_CONFIG,
-  EventWindowAccumulator,
   type ActionIntensityConfig,
   type ActionIntensityCounts,
   type ActionIntensityEventType,
   type ActionIntensitySample,
 } from './actionIntensity';
+import { ActionIntensityMonitor } from './actionIntensityMonitor';
 import type { ControlInput } from '../../utils/movementModel';
 import {
   NoopTelemetryRecorder,
@@ -493,25 +492,18 @@ export class RunTelemetry {
       options.config ?? DEFAULT_ACTION_INTENSITY_CONFIG;
     this.now = options.now ?? defaultNow;
     this.wallClock = options.wallClock ?? (() => Date.now());
-    this.eventWindow = new EventWindowAccumulator(this.actionIntensityConfig);
-    this.runStartedAtMs = this.now();
+    this.actionIntensityMonitor = new ActionIntensityMonitor({
+      config: this.actionIntensityConfig,
+      now: this.now,
+    });
   }
 
   private readonly actionIntensityConfig: ActionIntensityConfig;
   private readonly now: () => number;
   private readonly wallClock: () => number;
   private runIdentityValue: RunTelemetryIdentity | null = null;
-  private readonly eventWindow: EventWindowAccumulator;
-  private previousSmoothed: number | undefined;
-  /**
-   * Cumulative near-miss count carried by the previous sample, so the sample's
-   * `nearMisses` is the count since the previous sample (AH-0MX5BJWVE008B7W1).
-   * `undefined` until the first sample carries the field.
-   */
-  private lastNearMissCount: number | undefined;
-  private runStartedAtMs: number;
-  private lastSampleAtSeconds = Number.NEGATIVE_INFINITY;
-  private lastSample: ActionIntensitySample | null = null;
+  /** Shared live intensity sampler (AH-0MY90LR3S002N3FK). */
+  private readonly actionIntensityMonitor: ActionIntensityMonitor;
 
   /** A run telemetry instance with recording disabled (strict no-op). */
   static noop(): RunTelemetry {
@@ -581,7 +573,7 @@ export class RunTelemetry {
    */
   startRun(runSeed: number, build?: Partial<TelemetryBuildInfo>): void {
     if (!this.enabled) return;
-    this.resetActionIntensity();
+    this.actionIntensityMonitor.startRun();
     // One wall-clock read feeds both the stored run header and the streaming
     // run key, so the two can never disagree (AH-0MW6NI6BW003RJWH).
     const startedAt = this.wallClock();
@@ -722,36 +714,14 @@ export class RunTelemetry {
   private sampleActionIntensity(
     state: RunTelemetryState,
   ): ActionIntensitySample | null {
-    const elapsed = this.elapsedSeconds();
-    if (
-      elapsed - this.lastSampleAtSeconds >=
-      1 / this.actionIntensityConfig.sampleRateHz
-    ) {
-      const eventScore = this.eventWindow.scoreAt(elapsed);
-      // The state carries the cumulative near-miss count; the sample records
-      // the count since the previous sample, so summing a window's samples
-      // yields its near-miss density. Absent stays absent (never a fake zero).
-      let nearMisses: number | undefined;
-      if (state.nearMisses !== undefined) {
-        const cumulative = Math.max(0, Math.floor(state.nearMisses));
-        const baseline = this.lastNearMissCount ?? 0;
-        nearMisses = Math.max(0, cumulative - baseline);
-        this.lastNearMissCount = cumulative;
-      }
-      const sample = computeActionIntensity(
-        {
-          counts: actionIntensityCountsFromState(state),
-          eventScore,
-          previousSmoothed: this.previousSmoothed,
-          ...(nearMisses !== undefined ? { nearMisses } : {}),
-        },
-        this.actionIntensityConfig,
-      );
-      this.previousSmoothed = sample.smoothed;
-      this.lastSampleAtSeconds = elapsed;
-      this.lastSample = sample;
-    }
-    return this.lastSample;
+    // The state carries the cumulative near-miss count; the shared monitor
+    // records the count since the previous sample. Absent stays absent.
+    return this.actionIntensityMonitor.sample({
+      counts: actionIntensityCountsFromState(state),
+      ...(state.nearMisses !== undefined
+        ? { nearMisses: state.nearMisses }
+        : {}),
+    });
   }
 
   /**
@@ -762,21 +732,6 @@ export class RunTelemetry {
   private observeActionIntensityEvent(event: RunTelemetryEvent): void {
     const type = RUN_TELEMETRY_TO_ACTION_INTENSITY[event];
     if (!type) return;
-    this.eventWindow.push({ type, at: this.elapsedSeconds() });
-  }
-
-  /** Seconds since the run header was written, floored at zero. */
-  private elapsedSeconds(): number {
-    return Math.max(0, (this.now() - this.runStartedAtMs) / 1000);
-  }
-
-  /** Clears the action-intensity accumulator and EMA state for a new run. */
-  private resetActionIntensity(): void {
-    this.eventWindow.reset();
-    this.previousSmoothed = undefined;
-    this.lastNearMissCount = undefined;
-    this.lastSampleAtSeconds = Number.NEGATIVE_INFINITY;
-    this.lastSample = null;
-    this.runStartedAtMs = this.now();
+    this.actionIntensityMonitor.observe(type);
   }
 }
