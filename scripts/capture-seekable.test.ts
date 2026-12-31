@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -974,6 +974,33 @@ describe('no-system-ffmpeg case — lazy provisioning delivers a seekable clip (
     expect(outcome.warning).toContain('NOT seekable');
     expect(outcome.warning).toContain('sha256 mismatch');
     expect(readFileSync(clipPath)).toEqual(rawClip);
+  });
+});
+
+describe('single invocation site — the pipeline finalise seam is the only production caller (parent AC1)', () => {
+  it('calls makeCaptureSeekable only from capture-recording-pipeline.mjs, once', () => {
+    const scriptsDirectory = new URL('./', import.meta.url);
+    // Every production capture module (plain .mjs; tests are .ts and excluded).
+    const productionModules = readdirSync(scriptsDirectory)
+      .filter((name) => name.endsWith('.mjs') && name !== 'capture-seekable.mjs')
+      .sort();
+    const callers = productionModules.filter((name) => {
+      const source = readFileSync(new URL(name, scriptsDirectory), 'utf8');
+      return /\bmakeCaptureSeekable\s*\(/.test(source);
+    });
+    expect(callers).toEqual(['capture-recording-pipeline.mjs']);
+
+    const pipeline = readFileSync(
+      new URL('./capture-recording-pipeline.mjs', import.meta.url),
+      'utf8',
+    );
+    expect(pipeline.match(/\bmakeCaptureSeekable\s*\(/g) ?? []).toHaveLength(1);
+    // The sole invocation lives inside the pipeline's `finalise` method, so
+    // every path that finalises a clip through it gets the seek-index remux.
+    const finaliseAt = pipeline.indexOf('finalise(options = {})');
+    const callAt = pipeline.indexOf('makeCaptureSeekable(');
+    expect(finaliseAt).toBeGreaterThan(-1);
+    expect(callAt).toBeGreaterThan(finaliseAt);
   });
 });
 
