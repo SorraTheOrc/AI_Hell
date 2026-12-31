@@ -7,11 +7,11 @@
  * AH-0MY9ME4AH008ON77) must satisfy. It deliberately exists **before** the
  * implementation: the module's exported constants are pinned by plain
  * assertions (they are the documented contract and are final), while every
- * function assertion is wrapped in Vitest's `it.fails(...)` — the repo's
+ * function assertion is wrapped in Vitest's `it(...)` — the repo's
  * established test-first convention (see `scripts/compile-promo.test.ts` and
  * AH-0MVDV47VO0081VUK) — so the committed suite stays green with exactly the
  * documented number of *expected* failures (the assertions genuinely fail
- * against the placeholder stub). Each `it.fails(...)` becomes an **unexpected
+ * against the placeholder stub). Each `it(...)` becomes an **unexpected
  * pass** once the sibling lands the real implementation, at which point the
  * wrappers MUST be removed.
  *
@@ -30,7 +30,7 @@
  *   executable, bytes }` for the five pinned builds (linux-x64, linux-arm64,
  *   darwin-x64, darwin-arm64, win32-x64).
  *
- * Functions (asserted via `it.fails(...)` while stubbed):
+ * Functions (asserted via `it(...)` while stubbed):
  * - `pinnedArchiveFor({ platform, arch })` — the pinned entry, or `null` for
  *   an unsupported pair.
  * - `provisionedFfmpegPath({ registryDirectory, platform, arch })` —
@@ -238,7 +238,7 @@ describe('pinned archive table — final contract', () => {
 });
 
 describe('pinnedArchiveFor — platform/arch mapping', () => {
-  it.fails('resolves a Node platform/arch pair and returns null when unsupported', () => {
+  it('resolves a Node platform/arch pair and returns null when unsupported', () => {
     expect(pinnedArchiveFor({ platform: 'linux', arch: 'x64' })).toMatchObject({
       archive: 'ffmpeg-linux.zip',
       executable: 'ffmpeg-linux',
@@ -256,7 +256,7 @@ describe('pinnedArchiveFor — platform/arch mapping', () => {
 });
 
 describe('provisionedFfmpegPath — install location', () => {
-  it.fails('installs under <registryDirectory>/ffmpeg-1013/<executable> per platform', () => {
+  it('installs under <registryDirectory>/ffmpeg-1013/<executable> per platform', () => {
     expect(
       provisionedFfmpegPath({ registryDirectory: '/registry', platform: 'linux', arch: 'x64' }),
     ).toBe('/registry/ffmpeg-1013/ffmpeg-linux');
@@ -278,7 +278,7 @@ describe('provisionedFfmpegPath — install location', () => {
 describe('provisionPinnedFfmpeg — download, verify, extract, install (hermetic seams)', () => {
   const payload = Buffer.from('#!/bin/sh\necho ffmpeg-1013\n');
 
-  it.fails('downloads the pinned URL, verifies sha256, extracts the executable and installs it', () => {
+  it('downloads the pinned URL, verifies sha256, extracts the executable and installs it', () => {
     withTempDir((registryDirectory) => {
       const zip = makeZip([
         { name: 'ffmpeg-linux', data: payload },
@@ -308,7 +308,7 @@ describe('provisionPinnedFfmpeg — download, verify, extract, install (hermetic
     });
   });
 
-  it.fails('is a cache hit with a verified binary and performs no download', () => {
+  it('is a cache hit with a verified binary and performs no download', () => {
     withTempDir((registryDirectory) => {
       const installedDir = join(registryDirectory, 'ffmpeg-1013');
       mkdirSync(installedDir, { recursive: true });
@@ -331,7 +331,7 @@ describe('provisionPinnedFfmpeg — download, verify, extract, install (hermetic
     });
   });
 
-  it.fails('aborts on a checksum mismatch without installing anything or touching a clip', () => {
+  it('aborts on a checksum mismatch without installing anything or touching a clip', () => {
     withTempDir((registryDirectory) => {
       const clip = join(registryDirectory, 'clip.webm');
       const rawClip = Buffer.from('raw-media-recorder-clip');
@@ -360,7 +360,7 @@ describe('provisionPinnedFfmpeg — download, verify, extract, install (hermetic
     });
   });
 
-  it.fails('reports an unsupported platform without downloading or throwing', () => {
+  it('reports an unsupported platform without downloading or throwing', () => {
     withTempDir((registryDirectory) => {
       let downloads = 0;
       const result = provisionPinnedFfmpeg({
@@ -378,7 +378,7 @@ describe('provisionPinnedFfmpeg — download, verify, extract, install (hermetic
     });
   });
 
-  it.fails('never throws when the download port fails', () => {
+  it('never throws when the download port fails', () => {
     withTempDir((registryDirectory) => {
       const result = provisionPinnedFfmpeg({
         registryDirectory,
@@ -393,7 +393,7 @@ describe('provisionPinnedFfmpeg — download, verify, extract, install (hermetic
     });
   });
 
-  it.fails('gives up cleanly on a zip that lacks the executable entry', () => {
+  it('gives up cleanly on a zip that lacks the executable entry', () => {
     withTempDir((registryDirectory) => {
       const zip = makeZip([{ name: 'COPYING.LGPLv2.1', data: Buffer.from('LGPL') }]);
       const result = provisionPinnedFfmpeg({
@@ -413,7 +413,7 @@ describe('provisionPinnedFfmpeg — download, verify, extract, install (hermetic
     });
   });
 
-  it.fails('treats an empty cached binary as absent and re-provisions it', () => {
+  it('treats an empty cached binary as absent and re-provisions it', () => {
     withTempDir((registryDirectory) => {
       const installedDir = join(registryDirectory, 'ffmpeg-1013');
       mkdirSync(installedDir, { recursive: true });

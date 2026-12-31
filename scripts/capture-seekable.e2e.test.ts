@@ -190,6 +190,9 @@ describe.skipIf(!REMUX_FFMPEG || !FIXTURE_FFMPEG)(
         outputPath: clipPath,
         env: { PATH: '/nonexistent' },
         exists: (path: string) => path === clipPath,
+        // Lazy provisioning is the automatic path; disable it here to model a
+        // host where no usable (or provisionable) ffmpeg exists.
+        provision: null,
       });
 
       expect(outcome.ok).toBe(false);

@@ -297,7 +297,7 @@ describe('resolveRemuxCandidates — documented resolution order (AC4)', () => {
 /**
  * Contract added test-first by AH-0MY9ME32Z000P1HT and implemented by the
  * sibling item AH-0MY9ME4AH008ON77. The genuinely-red assertions below are
- * wrapped in Vitest's `it.fails(...)` (the repo's red-before/green-after
+ * wrapped in Vitest's `it(...)` (the repo's red-before/green-after
  * convention — see `scripts/compile-promo.test.ts`) so the suite stays green
  * until the sibling lands the implementation and removes the wrappers.
  *
@@ -314,7 +314,7 @@ describe('resolveRemuxCandidates — documented resolution order (AC4)', () => {
 describe('resolveRemuxCandidates — provisioned pinned ffmpeg and Windows PATH (AH-0MY9ME32Z000P1HT)', () => {
   const PROVISIONED_SOURCE = 'provisioned-ffmpeg';
 
-  it.fails('orders FFMPEG_BIN → provisioned pinned ffmpeg → Playwright-bundled → PATH', () => {
+  it('orders FFMPEG_BIN → provisioned pinned ffmpeg → Playwright-bundled → PATH', () => {
     const candidates = resolveRemuxCandidates({
       env: { FFMPEG_BIN: '/custom/ffmpeg', PATH: '/usr/bin:/opt/bin' },
       exists: () => true,
@@ -334,7 +334,7 @@ describe('resolveRemuxCandidates — provisioned pinned ffmpeg and Windows PATH 
     ]);
   });
 
-  it.fails('de-duplicates a provisioned path that is also the Playwright-bundled binary', () => {
+  it('de-duplicates a provisioned path that is also the Playwright-bundled binary', () => {
     const provisioned = '/registry/ffmpeg-1013/ffmpeg-linux';
     const candidates = resolveRemuxCandidates({
       env: { PATH: '/usr/bin' },
@@ -354,7 +354,7 @@ describe('resolveRemuxCandidates — provisioned pinned ffmpeg and Windows PATH 
     ]);
   });
 
-  it.fails('splits a ;-separated Windows PATH and resolves ffmpeg.exe', () => {
+  it('splits a ;-separated Windows PATH and resolves ffmpeg.exe', () => {
     const candidates = resolveRemuxCandidates({
       env: { PATH: 'C:\\tools;C:\\ffmpeg\\bin' },
       exists: (path) => path === 'C:\\ffmpeg\\bin\\ffmpeg.exe',
@@ -369,7 +369,7 @@ describe('resolveRemuxCandidates — provisioned pinned ffmpeg and Windows PATH 
     expect(candidates).toEqual([{ path: 'C:\\ffmpeg\\bin\\ffmpeg.exe', source: 'PATH' }]);
   });
 
-  it.fails('resolveFfprobe splits a ;-separated Windows PATH and resolves ffprobe.exe', () => {
+  it('resolveFfprobe splits a ;-separated Windows PATH and resolves ffprobe.exe', () => {
     const resolved = resolveFfprobe({
       env: { PATH: 'C:\\tools;C:\\ffmpeg\\bin' },
       exists: (path) => path === 'C:\\ffmpeg\\bin\\ffprobe.exe',
@@ -793,7 +793,7 @@ describe('capability probe — incapable candidates skipped before a remux attem
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it.fails('skips a candidate whose -bsfs output lacks vp9_superframe without attempting a remux', () => {
+  it('skips a candidate whose -bsfs output lacks vp9_superframe without attempting a remux', () => {
     const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
     const remuxCommands: string[] = [];
     const probeCommands: string[] = [];
@@ -830,7 +830,7 @@ describe('capability probe — incapable candidates skipped before a remux attem
     expect(outcome.attempts[0].error).toMatch(/vp9_superframe/);
   });
 
-  it.fails('keeps the attempt-and-fall-through safety net when a probed-capable candidate fails to remux', () => {
+  it('keeps the attempt-and-fall-through safety net when a probed-capable candidate fails to remux', () => {
     const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
     const remuxCommands: string[] = [];
     const probeCommands: string[] = [];
@@ -895,7 +895,7 @@ describe('no-system-ffmpeg case — lazy provisioning delivers a seekable clip (
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it.fails('tries the provisioned binary, verifies seekable and emits no NOT seekable warning', () => {
+  it('tries the provisioned binary, verifies seekable and emits no NOT seekable warning', () => {
     const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
     const provisioned = '/registry/ffmpeg-1013/ffmpeg-linux';
     let provisionedAvailable = false;
@@ -946,7 +946,7 @@ describe('no-system-ffmpeg case — lazy provisioning delivers a seekable clip (
     expect(readFileSync(clipPath)).toEqual(remuxedShaped(1.895));
   });
 
-  it.fails('aborts on a checksum-mismatched provision without touching the clip and warns', () => {
+  it('aborts on a checksum-mismatched provision without touching the clip and warns', () => {
     const bundled = '/pw/ffmpeg-1011/ffmpeg-linux';
     const run = (_command: string, args: string[]) => {
       if (args.includes('-bsfs')) {

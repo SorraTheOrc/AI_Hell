@@ -20,6 +20,12 @@ export interface PinnedFfmpegArchive {
 /** Pinned per-platform archives, keyed `${platform}-${arch}` (Node naming). */
 export declare const PINNED_FFMPEG_ARCHIVES: Readonly<Record<string, PinnedFfmpegArchive>>;
 
+/** The Playwright browsers registry directory (or `null` when unresolvable). */
+export declare function resolvePlaywrightRegistryDirectory(options?: {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+}): string | null;
+
 /** Resolves the pinned archive for a Node platform/arch pair (or `null`). */
 export declare function pinnedArchiveFor(target?: {
   platform?: string;

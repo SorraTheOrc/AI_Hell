@@ -24,7 +24,7 @@
     "perf:measure:electron": "node scripts/measure-performance.mjs --host electron",
     "perf:sweep": "node scripts/perf-sweep.mjs",
     "validate-experience": "node scripts/validate-experience.mjs",
-    "capture:install": "playwright install chromium",
+    "capture:install": "playwright install chromium && node scripts/capture-ffmpeg-provision.mjs",
     "generate:mode-ledger": "node scripts/generate-mode-ledger.mjs",
     "generate:weapon-csv-seed": "node scripts/generate-weapon-csv-seed.mjs",
     "record": "node scripts/record-session.mjs",

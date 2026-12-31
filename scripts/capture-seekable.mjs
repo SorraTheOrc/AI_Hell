@@ -24,18 +24,20 @@
  * (`scripts/capture-recording-pipeline.mjs`) — one call site, no path can
  * silently skip it (AC3).
  *
- * **Tool resolution (AC4, producer decision (a)).** The remux candidates are
- * tried in a documented, deterministic order: `FFMPEG_BIN` → the
- * **Playwright-bundled** ffmpeg resolved through the Playwright registry (the
- * binary installed by the documented `npm run capture:install`, so the
- * documented "the capture path never invokes a *system* ffmpeg" constraint
- * stands) → `PATH`. Each candidate is *attempted*, not merely found: a
- * bundled build that cannot remux VP9 (Playwright ffmpeg revisions before
- * `1013` lack the `vp9_superframe` bitstream filter, so `-c copy` fails with
- * "Unknown bitstream filter") is skipped in favour of the next candidate.
- * When no candidate produces a seekable file the capture still **succeeds**
- * and keeps the current unseekable WebM, with a warning that names the fix
- * and how to enable it — never a hard failure.
+ * **Tool resolution (AC4).** The remux candidates are tried in a documented,
+ * deterministic order: `FFMPEG_BIN` → the **provisioned pinned** ffmpeg
+ * (revision `1013`, installed beside the Playwright browsers by
+ * `npm run capture:install` or lazily at the finalise seam) → the
+ * **Playwright-bundled** ffmpeg resolved through the Playwright registry →
+ * `PATH` (split with the platform delimiter, `ffmpeg.exe` on `win32`).
+ * Each candidate is capability-probed (`-bsfs` must list `vp9_superframe`)
+ * and then *attempted*, not merely found: a build that cannot remux VP9
+ * (Playwright ffmpeg revisions before `1013` lack the bitstream filter) is
+ * skipped in favour of the next candidate. When no capable candidate exists
+ * and none succeeded, the finalise seam lazily provisions the pinned build
+ * (bounded, failure-safe) and tries it once. When nothing produces a seekable
+ * file the capture still **succeeds** and keeps the current unseekable WebM,
+ * with a warning that names the fix and the attempts — never a hard failure.
  *
  * **Failure safety.** The remux writes to `<stem>.seekable.webm` and the
  * result is verified (duration + Cues + SeekHead) *before* it is renamed over
@@ -50,6 +52,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import {
   closeSync,
   existsSync,
@@ -60,6 +63,11 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
+import {
+  provisionPinnedFfmpeg,
+  provisionedFfmpegPath,
+  resolvePlaywrightRegistryDirectory,
+} from './capture-ffmpeg-provision.mjs';
 
 /**
  * Suffix inserted before the clip extension for the remux write target
@@ -421,41 +429,61 @@ function bundledFfmpegFromRegistry(loadRegistry) {
 /**
  * Resolves the ordered list of ffmpeg binaries that may perform the remux.
  *
- * Documented, deterministic order (AC4): `FFMPEG_BIN` → the
- * Playwright-bundled binary → `PATH`. Duplicates are removed, so an
- * `FFMPEG_BIN` that *is* the bundled binary is attempted once.
+ * Documented, deterministic order (AC4): `FFMPEG_BIN` → provisioned pinned
+ * ffmpeg (`<registryDirectory>/ffmpeg-1013/<executable>`, source
+ * `provisioned-ffmpeg`) → the Playwright-bundled binary → `PATH`. Duplicates
+ * are removed by path (first wins), so an `FFMPEG_BIN` that *is* the bundled
+ * binary is attempted once. `PATH` uses the platform delimiter (`;` on
+ * `win32`) and the platform executable name (`ffmpeg.exe` on `win32`).
  *
  * @param {{
  *   env?: NodeJS.ProcessEnv,
  *   exists?: (path: string) => boolean,
  *   loadRegistry?: () => unknown,
+ *   platform?: NodeJS.Platform,
+ *   arch?: string,
+ *   registryDirectory?: string | null,
  * }} [options]
  * @returns {Array<{ path: string, source: string }>}
  */
 export function resolveRemuxCandidates(options = {}) {
   const env = options.env ?? process.env;
   const exists = options.exists ?? existsSync;
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const pathApi = platform === 'win32' ? path.win32 : path.posix;
   const loadRegistry =
     options.loadRegistry ??
     (() => createRequire(import.meta.url)('playwright-core/lib/server/registry/index').registry);
+  const registryDirectory =
+    options.registryDirectory !== undefined
+      ? options.registryDirectory
+      : options.loadRegistry === undefined
+        ? resolvePlaywrightRegistryDirectory({ env, platform })
+        : null;
 
   const candidates = [];
-  const push = (path, source) => {
-    if (typeof path !== 'string' || !path) return false;
-    if (candidates.some((candidate) => candidate.path === path)) return false;
-    if (!safeExists(exists, path)) return false;
-    candidates.push({ path, source });
+  const push = (candidatePath, source) => {
+    if (typeof candidatePath !== 'string' || !candidatePath) return false;
+    if (candidates.some((candidate) => candidate.path === candidatePath)) return false;
+    if (!safeExists(exists, candidatePath)) return false;
+    candidates.push({ path: candidatePath, source });
     return true;
   };
 
   push(env?.FFMPEG_BIN, 'FFMPEG_BIN');
+  if (typeof registryDirectory === 'string' && registryDirectory) {
+    push(
+      provisionedFfmpegPath({ registryDirectory, platform, arch }),
+      'provisioned-ffmpeg',
+    );
+  }
   push(bundledFfmpegFromRegistry(loadRegistry), 'playwright-bundled');
 
-  const dirs = String(env?.PATH ?? '')
-    .split(':')
-    .filter(Boolean);
-  for (const dir of dirs) {
-    if (push(`${dir}/ffmpeg`, 'PATH')) break;
+  const delimiter = platform === 'win32' ? ';' : ':';
+  const executable = platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  for (const dir of String(env?.PATH ?? '').split(delimiter).filter(Boolean)) {
+    if (push(pathApi.join(dir, executable), 'PATH')) break;
   }
   return candidates;
 }
@@ -476,17 +504,23 @@ function safeExists(exists, path) {
  * neither resolves, verification falls back to the container's own
  * Info/Duration element (see {@link verifySeekableIndex}).
  *
- * @param {{ env?: NodeJS.ProcessEnv, exists?: (path: string) => boolean }} [options]
+ * @param {{
+ *   env?: NodeJS.ProcessEnv,
+ *   exists?: (path: string) => boolean,
+ *   platform?: NodeJS.Platform,
+ * }} [options]
  * @returns {string|null}
  */
 export function resolveFfprobe(options = {}) {
   const env = options.env ?? process.env;
   const exists = options.exists ?? existsSync;
+  const platform = options.platform ?? process.platform;
   if (env?.FFPROBE_BIN && safeExists(exists, env.FFPROBE_BIN)) return env.FFPROBE_BIN;
-  for (const dir of String(env?.PATH ?? '')
-    .split(':')
-    .filter(Boolean)) {
-    const candidate = `${dir}/ffprobe`;
+  const pathApi = platform === 'win32' ? path.win32 : path.posix;
+  const delimiter = platform === 'win32' ? ';' : ':';
+  const executable = platform === 'win32' ? 'ffprobe.exe' : 'ffprobe';
+  for (const dir of String(env?.PATH ?? '').split(delimiter).filter(Boolean)) {
+    const candidate = pathApi.join(dir, executable);
     if (safeExists(exists, candidate)) return candidate;
   }
   return null;
@@ -581,6 +615,47 @@ export function remuxSeekIndex({ inputPath, tempPath, ffmpegPath, run = defaultR
     args,
     status,
     error: status === 0 ? '' : firstLine(result?.stderr) || `ffmpeg exited with ${status}`,
+  };
+}
+
+/**
+ * Probes whether an ffmpeg binary can remux VP9 with `-c copy` by checking
+ * its `-bsfs` bitstream-filter list for `vp9_superframe`.
+ *
+ * A probe that cannot run (non-zero exit / spawn failure) is treated as
+ * inconclusive rather than incapable: the remux attempt and its fall-through
+ * to the next candidate remain the safety net.
+ *
+ * @param {{ ffmpegPath: string, run?: typeof defaultRun }} params
+ * @returns {{ capable: boolean, inconclusive: boolean, error: string }}
+ */
+export function probeVp9Capability({ ffmpegPath, run = defaultRun } = {}) {
+  let result;
+  try {
+    result = run(ffmpegPath, ['-hide_banner', '-bsfs'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 4 * 1024 * 1024,
+      encoding: 'utf8',
+    });
+  } catch (error) {
+    return { capable: true, inconclusive: true, error: firstLine(error?.message ?? error) };
+  }
+  const status = typeof result?.status === 'number' ? result.status : null;
+  if (status !== 0) {
+    return {
+      capable: true,
+      inconclusive: true,
+      error: firstLine(result?.stderr) || `ffmpeg exited with ${status}`,
+    };
+  }
+  const stdout = String(result?.stdout ?? '');
+  if (/(^|\r?\n)\s*vp9_superframe\s*(\r?\n|$)/.test(stdout)) {
+    return { capable: true, inconclusive: false, error: '' };
+  }
+  return {
+    capable: false,
+    inconclusive: false,
+    error: 'ffmpeg -bsfs output lacks vp9_superframe',
   };
 }
 
@@ -707,6 +782,14 @@ export function unseekableCaptureWarning({ attempts = [] } = {}) {
  *   env?: NodeJS.ProcessEnv,
  *   exists?: (path: string) => boolean,
  *   loadRegistry?: () => unknown,
+ *   platform?: NodeJS.Platform,
+ *   arch?: string,
+ *   registryDirectory?: string|null,
+ *   provision?: ((params: {
+ *     registryDirectory: string|null,
+ *     platform: NodeJS.Platform,
+ *     arch: string,
+ *   }) => { ok: boolean, path: string|null, cached?: boolean, error?: string })|null,
  *   run?: typeof defaultRun,
  *   tempPath?: string,
  * }} params
@@ -731,6 +814,10 @@ export function makeCaptureSeekable({
   env = process.env,
   exists = existsSync,
   loadRegistry,
+  platform = process.platform,
+  arch = process.arch,
+  registryDirectory,
+  provision,
   run = defaultRun,
   tempPath,
 } = {}) {
@@ -756,18 +843,37 @@ export function makeCaptureSeekable({
     return base;
   }
 
-  const candidates = resolveRemuxCandidates({ env, exists, loadRegistry });
-  if (candidates.length === 0) {
-    return {
-      ...base,
-      attempted: true,
-      warning: unseekableCaptureWarning({ attempts: [] }),
-    };
-  }
+  // Hermetic callers inject `loadRegistry`/`registryDirectory`; production
+  // resolves the same registry directory Playwright installs browsers into.
+  const resolvedRegistryDirectory =
+    registryDirectory !== undefined
+      ? registryDirectory
+      : loadRegistry === undefined
+        ? resolvePlaywrightRegistryDirectory({ env, platform })
+        : null;
 
-  const ffprobePath = resolveFfprobe({ env, exists });
+  const candidates = resolveRemuxCandidates({
+    env,
+    exists,
+    loadRegistry,
+    platform,
+    arch,
+    registryDirectory: resolvedRegistryDirectory,
+  });
+  const ffprobePath = resolveFfprobe({ env, exists, platform });
   const attempts = [];
-  for (const candidate of candidates) {
+
+  const tryCandidate = (candidate) => {
+    const capability = probeVp9Capability({ ffmpegPath: candidate.path, run });
+    if (!capability.capable) {
+      attempts.push({
+        source: candidate.source,
+        path: candidate.path,
+        error: `capability probe: ${capability.error}`,
+      });
+      return null;
+    }
+
     const remux = remuxSeekIndex({
       inputPath: outputPath,
       tempPath: temp,
@@ -777,7 +883,7 @@ export function makeCaptureSeekable({
     if (!remux.ok) {
       removeQuietly(temp);
       attempts.push({ source: candidate.source, path: candidate.path, error: remux.error });
-      continue;
+      return null;
     }
 
     const verification = verifySeekableIndex({ filePath: temp, ffprobePath, run });
@@ -788,7 +894,7 @@ export function makeCaptureSeekable({
         path: candidate.path,
         error: `remux output still unseekable: ${verification.reason}`,
       });
-      continue;
+      return null;
     }
 
     try {
@@ -800,7 +906,7 @@ export function makeCaptureSeekable({
         path: candidate.path,
         error: `rename failed: ${firstLine(error?.message ?? error)}`,
       });
-      continue;
+      return null;
     }
 
     return {
@@ -817,6 +923,43 @@ export function makeCaptureSeekable({
       seekHeadTargets: verification.seekHeadTargets,
       attempts,
     };
+  };
+
+  for (const candidate of candidates) {
+    const outcome = tryCandidate(candidate);
+    if (outcome) return outcome;
+  }
+
+  // Lazy provisioning: no candidate succeeded, so install/verify the pinned
+  // revision 1013 build once and try it. `provision: null` disables this (the
+  // hermetic tests inject it so no test ever touches the network).
+  const provisionPort = provision === undefined ? provisionPinnedFfmpeg : provision;
+  if (typeof provisionPort === 'function') {
+    let provisioned;
+    try {
+      provisioned = provisionPort({
+        registryDirectory: resolvedRegistryDirectory ?? null,
+        platform,
+        arch,
+      });
+    } catch (error) {
+      provisioned = {
+        ok: false,
+        path: null,
+        cached: false,
+        error: firstLine(error?.message ?? error),
+      };
+    }
+    if (provisioned?.ok && typeof provisioned.path === 'string' && provisioned.path) {
+      const outcome = tryCandidate({ path: provisioned.path, source: 'provisioned-ffmpeg' });
+      if (outcome) return outcome;
+    } else {
+      attempts.push({
+        source: 'provisioned-ffmpeg',
+        path: typeof provisioned?.path === 'string' && provisioned.path ? provisioned.path : '',
+        error: String(provisioned?.error || 'provisioning failed'),
+      });
+    }
   }
 
   return {

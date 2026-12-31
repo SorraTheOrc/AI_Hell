@@ -125,6 +125,12 @@ export interface RemuxAttemptResult {
   error: string;
 }
 
+/** Probes `ffmpeg -bsfs` for the `vp9_superframe` bitstream filter. */
+export declare function probeVp9Capability(params: {
+  ffmpegPath: string;
+  run?: RemuxRun;
+}): { capable: boolean; inconclusive: boolean; error: string };
+
 /** Runs one `ffmpeg -c copy` remux into the temp path. */
 export declare function remuxSeekIndex(params: {
   inputPath: string;
