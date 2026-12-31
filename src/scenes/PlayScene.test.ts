@@ -1854,10 +1854,10 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
    * TEST-FIRST contract for AH-0MYBO2WL8008S57Q (parent AC1/AC2/AC3/AC5).
    *
    * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
-   * convention) so `dev` stays green until the death-blast implementation
-   * children (AH-0MYBO3S4K002Y7GG, AH-0MYBO4I7T004P8E1) land and flip every
-   * `it.fails` back to `it`. A leftover `it.fails` here fails the suite. Do
-   * not weaken an assertion to make one pass.
+   * convention); the death-blast implementation children (AH-0MYBO3S4K002Y7GG,
+   * AH-0MYBO4I7T004P8E1) landed and flipped every `it.fails` back to a plain
+   * `it`. A leftover `it.fails` here would fail the suite. Do not weaken an
+   * assertion to make one pass.
    */
   it('death-blast — a mid-run life loss clears nearby enemies and enemy bullets around the death point', async () => {
     vi.restoreAllMocks();
@@ -1942,7 +1942,7 @@ describe('PlayScene — playable run (AH-0MU7305Z2003NII3)', () => {
     expect(wm.waveNumber).toBe(2);
   });
 
-  it.fails('death-blast — amplified respawn juice fires exactly once on the life-loss path', async () => {
+  it('death-blast — amplified respawn juice fires exactly once on the life-loss path', async () => {
     vi.restoreAllMocks();
     const scene = await bootPlay();
     const juiceSpy = vi.spyOn(playerDeathJuiceModule, 'spawnPlayerDeathJuice');

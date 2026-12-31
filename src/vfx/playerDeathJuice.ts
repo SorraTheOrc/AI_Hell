@@ -16,7 +16,9 @@
  *     per-severity multipliers in one place without touching scene code.
  *
  * Severity model (`[ASSUMPTION]`, producer-validatable — parent intake Q2):
- *   - `'respawn'` — a mid-run life lost; the effect plays at base strength.
+ *   - `'respawn'` — a mid-run life lost; the effect plays at amplified
+ *     large-explosion strength (heavier than an ordinary enemy kill, distinct
+ *     from mob-destruction bursts and the dedicated hull-breach SFX).
  *   - `'fatal'`   — the final life / game-over; every magnitude is scaled up
  *     so the run-ending death reads heavier without becoming disorienting.
  *
@@ -42,17 +44,18 @@ export const PLAYER_DEATH_DEFAULT_SEVERITY: PlayerDeathSeverity = 'respawn';
 
 /**
  * Base scene-camera shake intensity for a `'respawn'` death (Phaser
- * `camera.shake` intensity: fraction of viewport shaken). Within the intake
- * assumption range 0.008–0.02.
+ * `camera.shake` intensity: fraction of viewport shaken). Amplified to the
+ * large-explosion ceiling of the intake range (0.008–0.02) so a mid-run
+ * life-loss reads unmistakably heavier than an ordinary enemy kill.
  */
-export const PLAYER_DEATH_SHAKE_INTENSITY = 0.012;
+export const PLAYER_DEATH_SHAKE_INTENSITY = 0.02;
 
 /**
  * Base scene-camera shake duration in milliseconds for a `'respawn'` death.
- * Within the intake assumption range 250–400 ms; kept short to avoid motion
- * discomfort.
+ * Amplified to the top of the intake range (250–400 ms) for the large
+ * mid-run explosion while staying short enough to avoid motion discomfort.
  */
-export const PLAYER_DEATH_SHAKE_DURATION_MS = 320;
+export const PLAYER_DEATH_SHAKE_DURATION_MS = 400;
 
 /** Whether the camera-shake layer is enabled (per-layer toggle). */
 export const PLAYER_DEATH_ENABLE_SHAKE = true;
@@ -60,10 +63,11 @@ export const PLAYER_DEATH_ENABLE_SHAKE = true;
 // ── Flash tunables ──────────────────────────────────────────────────
 
 /**
- * Base full-screen flash peak alpha for a `'respawn'` death (1 → 0 fade).
- * The flash is non-interactive and cosmetic only.
+ * Base full-screen flash peak alpha for a `'respawn'` death (1 → 0 fade),
+ * amplified to large-explosion scale. The flash is non-interactive and
+ * cosmetic only.
  */
-export const PLAYER_DEATH_FLASH_ALPHA = 0.5;
+export const PLAYER_DEATH_FLASH_ALPHA = 0.72;
 
 /**
  * Base flash fade duration in milliseconds. Within the intake assumption
@@ -79,14 +83,14 @@ export const PLAYER_DEATH_ENABLE_FLASH = true;
 
 // ── Particle tunables (delegated to `spawnExplosionParticles`) ─────
 
-/** Base particle count for the player-death burst (base layer). */
-export const PLAYER_DEATH_PARTICLE_COUNT = 60;
+/** Base particle count for the amplified player-death burst (base layer). */
+export const PLAYER_DEATH_PARTICLE_COUNT = 140;
 
-/** Particle burst lifespan in milliseconds. */
-export const PLAYER_DEATH_PARTICLE_LIFESPAN_MS = 400;
+/** Particle burst lifespan in milliseconds (large-explosion scale). */
+export const PLAYER_DEATH_PARTICLE_LIFESPAN_MS = 700;
 
 /** Extra geometry scale applied to the player-death particle burst. */
-export const PLAYER_DEATH_PARTICLE_SCALE = 1.15;
+export const PLAYER_DEATH_PARTICLE_SCALE = 1.5;
 
 /** Whether the particle-burst layer is enabled (per-layer toggle). */
 export const PLAYER_DEATH_ENABLE_PARTICLES = true;
@@ -94,10 +98,10 @@ export const PLAYER_DEATH_ENABLE_PARTICLES = true;
 // ── Debris tunables ────────────────────────────────────────────────
 
 /** Base number of debris shards flung outward on a `'respawn'` death. */
-export const PLAYER_DEATH_DEBRIS_COUNT = 10;
+export const PLAYER_DEATH_DEBRIS_COUNT = 20;
 
 /** Debris shard lifespan in milliseconds (outlives the particle burst). */
-export const PLAYER_DEATH_DEBRIS_LIFESPAN_MS = 520;
+export const PLAYER_DEATH_DEBRIS_LIFESPAN_MS = 620;
 
 /** Whether the debris-shard layer is enabled (per-layer toggle). */
 export const PLAYER_DEATH_ENABLE_DEBRIS = true;
@@ -105,10 +109,10 @@ export const PLAYER_DEATH_ENABLE_DEBRIS = true;
 // ── Shockwave tunables ─────────────────────────────────────────────
 
 /** Base radius (px) the shockwave ring expands to for a `'respawn'` death. */
-export const PLAYER_DEATH_SHOCKWAVE_RADIUS = 95;
+export const PLAYER_DEATH_SHOCKWAVE_RADIUS = 160;
 
 /** Shockwave ring expansion duration in milliseconds. */
-export const PLAYER_DEATH_SHOCKWAVE_DURATION_MS = 380;
+export const PLAYER_DEATH_SHOCKWAVE_DURATION_MS = 500;
 
 /** Whether the shockwave-ring layer is enabled (per-layer toggle). */
 export const PLAYER_DEATH_ENABLE_SHOCKWAVE = true;
@@ -328,7 +332,7 @@ export function spawnDeathFlash(
 // ── F4: debris shards and shockwave ring ───────────────────────────
 
 /** Distance (px) a debris shard travels outward from the death point. */
-export const PLAYER_DEATH_DEBRIS_TRAVEL = 74;
+export const PLAYER_DEATH_DEBRIS_TRAVEL = 96;
 
 /** Debris shard radius (px). */
 export const PLAYER_DEATH_DEBRIS_RADIUS = 3;

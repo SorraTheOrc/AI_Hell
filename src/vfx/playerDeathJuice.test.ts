@@ -533,10 +533,9 @@ describe('spawnPlayerDeathJuice — single composition entry point (F5, parent A
  * while keeping the `'fatal'` severity strictly heavier.
  *
  * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
- * convention) so `dev` stays green until the juice-amplification slice
- * (AH-0MYBO4I7T004P8E1) lands and flips every `it.fails` back to `it`. A
- * leftover `it.fails` here fails the suite. Do not weaken an assertion to make
- * one pass.
+ * convention); the juice-amplification slice (AH-0MYBO4I7T004P8E1) landed and
+ * flipped every `it.fails` back to a plain `it`. A leftover `it.fails` here
+ * would fail the suite. Do not weaken an assertion to make one pass.
  *
  * The thresholds below pin "clearly heavier than the old modest respawn cue"
  * (old respawn: 60 particles, 10 debris, 95 px shockwave, shake 0.012, flash
@@ -544,7 +543,7 @@ describe('spawnPlayerDeathJuice — single composition entry point (F5, parent A
  * final magnitudes, but they must be tunable large-explosion values and the
  * fatal tier must stay strictly heavier than respawn.
  */
-describe('amplified respawn life-loss explosion (AH-0MYBO2WL8008S57Q, test-first)', () => {
+describe('amplified respawn life-loss explosion (AH-0MYBO2WL8008S57Q)', () => {
   let booted: BootedGame | null = null;
 
   afterEach(() => {
@@ -553,7 +552,7 @@ describe('amplified respawn life-loss explosion (AH-0MYBO2WL8008S57Q, test-first
     booted = null;
   });
 
-  it.fails('AC1 — respawn severity is amplified to large-explosion scale', () => {
+  it('AC1 — respawn severity is amplified to large-explosion scale', () => {
     const respawn = resolveJuiceParams('respawn');
 
     expect(respawn.particleCount).toBeGreaterThanOrEqual(120);
@@ -566,7 +565,7 @@ describe('amplified respawn life-loss explosion (AH-0MYBO2WL8008S57Q, test-first
     expect(respawn.flashAlpha).toBeGreaterThanOrEqual(0.7);
   });
 
-  it.fails('AC1 — respawn dedicated SFX and VFX fire once with the amplified params', async () => {
+  it('AC1 — respawn dedicated SFX and VFX fire once with the amplified params', async () => {
     booted = await bootScene([VfxStubScene]);
     const scene = booted.scene;
     const registry: Phaser.GameObjects.GameObject[] = [];

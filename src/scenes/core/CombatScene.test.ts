@@ -3670,17 +3670,17 @@ describe('CombatScene — field-tier evolution through the shared fire path (AH-
  *
  * Authored red under Vitest's `it.fails` (the repo's red-before/green-after
  * convention). The shared death-blast slice (AH-0MYBO3S4K002Y7GG) flipped the
- * radius-clear cases back to plain `it`; the amplified-juice case stays
- * `it.fails` until its own slice (AH-0MYBO4I7T004P8E1) lands. A leftover
- * `it.fails` whose assertions now pass fails the suite. Do not weaken an
- * assertion to make one pass.
+ * radius-clear cases back to plain `it`, and the amplified-juice slice
+ * (AH-0MYBO4I7T004P8E1) flipped the remaining case. A leftover `it.fails`
+ * whose assertions now pass fails the suite. Do not weaken an assertion to
+ * make one pass.
  *
  * The blast reaches the same standard kill path a player bullet / AOE uses
  * (`destroySelf`/`takeDamage` + `finaliseEnemyKill` -> `onEnemyDestroyed` and
  * the destruction cue), reuses the shared `_clearEnemyBulletsInRange` helper
  * for enemy bullets, and damages the boss through `onAoeHitsBoss`.
  */
-describe('CombatScene — death-blast radius clear (AH-0MYBO2WL8008S57Q, test-first)', () => {
+describe('CombatScene — death-blast radius clear (AH-0MYBO2WL8008S57Q)', () => {
   const RADIUS = GAME_HEIGHT / 6;
   let booted: BootedGame | null = null;
 
@@ -3801,7 +3801,7 @@ describe('CombatScene — death-blast radius clear (AH-0MYBO2WL8008S57Q, test-fi
     expect(radius).toBe(RADIUS);
   });
 
-  it.fails('AC1 — applyPlayerHit plays the amplified respawn juice exactly once (no double-fire)', async () => {
+  it('AC1 — applyPlayerHit plays the amplified respawn juice exactly once (no double-fire)', async () => {
     const scene = await boot();
     const player = scene.addPlayer({ x: 300, y: 300 });
     const juiceSpy = vi.spyOn(playerDeathJuiceModule, 'spawnPlayerDeathJuice');
