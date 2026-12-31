@@ -125,7 +125,11 @@ import {
   FormationReanchorController,
   type FormationReanchorCandidate,
 } from '../core/formationReanchor';
-import { advanceMovementPath } from '../core/movementPaths';
+import {
+  advanceMovementPath,
+  isFreeMovementPathRun,
+  resolveMovementPathBase,
+} from '../core/movementPaths';
 import { Player } from '../../entities/Player';
 import { PlayerBullet } from '../../entities/PlayerBullet';
 import {
@@ -490,7 +494,11 @@ export function spawnWave(
         spacingX: group.spacingX,
         spacingY: group.spacingY,
       });
+      const freePath = isFreeMovementPathRun(enemy.movementPathRun);
       const transitBase = (): SpawnTransitPoint => {
+        // Free-path archetypes anchor at the spawn base; the shared seam adds
+        // their live path displacement on top (no formation drift).
+        if (freePath) return { x: group.startX, y: group.startY };
         const marchState = options.getMarchState?.() ?? null;
         return isMarch && marchState
           ? { x: marchState.x, y: marchState.y }
@@ -699,6 +707,11 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
   private levelComplete = false;
   /** Horizontal formation drift (px), oscillating within ±drift range. */
   private driftX = 0;
+  /**
+   * Reusable base for the shared movement-path anchor rule (free paths anchor
+   * at spawn, tethered paths on the formation base) — allocation-free.
+   */
+  private readonly pathBaseScratch = { x: 0, y: 0 };
   /** Drift direction (+1 right, −1 left). */
   private driftDir = 1;
   /**
@@ -1868,26 +1881,36 @@ export class GymLevel extends CombatScene<EnemyEntity, GymLevelBullet> {
       }
 
       const isDiver = entity.consumeFormationReanchor != null;
-      // Shared movement-path layer (AH-0MXCE29Y80029ADH): the entity's path
-      // run is stepped by the one shared seam and layered on top of the
-      // formation base it already derived — the same call `PlayScene` and
-      // `GymFormationScene` make, so the game and every gym run the same path
-      // code. Allocation-free: `advanceMovementPath` returns the run itself
-      // (or the frozen zero offset when there is no path).
-      const pathOffset = advanceMovementPath(entity.movementPathRun, dt);
-      entity.applyFormationPosition(
-        // March-block enemies are positioned from the shared march state (which
-        // already carries the drop); every other enemy keeps the global drift —
-        // the same selection `PlayScene._moveEnemies` makes. Only Divers ride
-        // the shared re-anchor offset (D2, docs/GYM_PARITY.md).
-        (spawn.march && this.marchState
+      // March-block enemies are positioned from the shared march state (which
+      // already carries the drop); every other enemy keeps the global drift —
+      // the same selection `PlayScene._moveEnemies` makes. Only Divers ride
+      // the shared re-anchor offset (D2, docs/GYM_PARITY.md).
+      const formationBaseX =
+        spawn.march && this.marchState
           ? this.marchState.x
-          : spawn.startX + this.driftX) +
-          (isDiver ? this.reanchor.anchorX : 0) +
-          pathOffset.x,
-        (spawn.march && this.marchState ? this.marchState.y : spawn.startY) +
-          (isDiver ? this.reanchor.anchorY : 0) +
-          pathOffset.y,
+          : spawn.startX + this.driftX;
+      const formationBaseY =
+        spawn.march && this.marchState ? this.marchState.y : spawn.startY;
+      // Shared movement-path layer (AH-0MXCE29Y80029ADH): the entity's path
+      // run is stepped by the one shared seam and layered on top of the base
+      // the shared anchor rule resolves — free-path archetypes anchor at their
+      // spawn base (the formation `driftX` slide is dropped for them),
+      // tethered paths keep the drifting formation base (AH-0MYAIN24X003UT2E).
+      // Allocation-free: `advanceMovementPath` returns the run itself (or the
+      // frozen zero offset when there is no path).
+      const run = entity.movementPathRun;
+      const base = resolveMovementPathBase(
+        run,
+        formationBaseX,
+        formationBaseY,
+        spawn.startX - (run?.initialX ?? 0),
+        spawn.startY - (run?.initialY ?? 0),
+        this.pathBaseScratch,
+      );
+      const pathOffset = advanceMovementPath(run, dt);
+      entity.applyFormationPosition(
+        base.x + (isDiver ? this.reanchor.anchorX : 0) + pathOffset.x,
+        base.y + (isDiver ? this.reanchor.anchorY : 0) + pathOffset.y,
         dt,
         spawn.spacingX,
         spawn.spacingY,

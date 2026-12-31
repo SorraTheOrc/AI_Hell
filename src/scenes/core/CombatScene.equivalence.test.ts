@@ -79,6 +79,7 @@ import {
   MOVEMENT_PATH_IDS,
   advanceMovementPath,
   createMovementPathRun,
+  isFreeMovementPathRun,
   type MovementPathId,
   type MovementPathOffset,
   type MovementPathSpec,
@@ -3222,12 +3223,14 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
       for (let frame = 0; frame < FRAMES; frame++) {
         seams(play)._moveEnemies(DT);
         seams(gym)._moveEnemies(DT);
-        // The offset the shared seam added on top of the drift base: the
-        // probe carrying the path minus the plain-drift probe beside it.
-        const playOffsetX = playPath.x - playDrift.x;
-        const playOffsetY = playPath.y - playDrift.y;
-        const gymOffsetX = gymPath.x - gymDrift.x;
-        const gymOffsetY = gymPath.y - gymDrift.y;
+        // The offset the shared seam added on top of its base: for a free
+        // path the base is the spawn point (the drift probe beside it still
+        // slides), so subtract the spawn anchor rather than the drift probe.
+        const free = isFreeMovementPathRun(playPath.movementPathRun);
+        const playOffsetX = playPath.x - (free ? START_X : playDrift.x);
+        const playOffsetY = playPath.y - (free ? START_Y : playDrift.y);
+        const gymOffsetX = gymPath.x - (free ? START_X : gymDrift.x);
+        const gymOffsetY = gymPath.y - (free ? START_Y : gymDrift.y);
 
         expect(gymOffsetX, `${id} x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
         expect(gymOffsetY, `${id} y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
@@ -3379,10 +3382,10 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     for (let frame = 0; frame < FRAMES; frame++) {
       seams(play)._moveEnemies(DT);
       seams(gym)._moveEnemies(DT);
-      const playOffsetX = playScout.x - playDrift.x;
-      const playOffsetY = playScout.y - playDrift.y;
-      const gymOffsetX = gymScout.x - gymDrift.x;
-      const gymOffsetY = gymScout.y - gymDrift.y;
+      const playOffsetX = playScout.x - START_X;
+      const playOffsetY = playScout.y - START_Y;
+      const gymOffsetX = gymScout.x - START_X;
+      const gymOffsetY = gymScout.y - START_Y;
       expect(gymOffsetX, `Scout x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
       expect(gymOffsetY, `Scout y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
       maxOffset = Math.max(
@@ -3597,10 +3600,10 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     for (let frame = 0; frame < FRAMES; frame++) {
       seams(play)._moveEnemies(DT);
       seams(gym)._moveEnemies(DT);
-      const playOffsetX = playSineWaver.x - playDrift.x;
-      const playOffsetY = playSineWaver.y - playDrift.y;
-      const gymOffsetX = gymSineWaver.x - gymDrift.x;
-      const gymOffsetY = gymSineWaver.y - gymDrift.y;
+      const playOffsetX = playSineWaver.x - START_X;
+      const playOffsetY = playSineWaver.y - START_Y;
+      const gymOffsetX = gymSineWaver.x - START_X;
+      const gymOffsetY = gymSineWaver.y - START_Y;
       expect(gymOffsetX, `SineWaver x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
       expect(gymOffsetY, `SineWaver y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
       maxOffset = Math.max(
@@ -3813,19 +3816,19 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     for (let frame = 0; frame < FRAMES; frame++) {
       seams(play)._moveEnemies(DT);
       seams(gym)._moveEnemies(DT);
-      const playOffsetX = playTank.x - playDrift.x;
-      const playOffsetY = playTank.y - playDrift.y;
-      const gymOffsetX = gymTank.x - gymDrift.x;
-      const gymOffsetY = gymTank.y - gymDrift.y;
+      const playOffsetX = playTank.x - START_X;
+      const playOffsetY = playTank.y - START_Y;
+      const gymOffsetX = gymTank.x - START_X;
+      const gymOffsetY = gymTank.y - START_Y;
       expect(gymOffsetX, `Tank x frame ${frame}`).toBeCloseTo(playOffsetX, 8);
       expect(gymOffsetY, `Tank y frame ${frame}`).toBeCloseTo(playOffsetY, 8);
       maxOffsetX = Math.max(maxOffsetX, Math.abs(playOffsetX));
       maxOffsetY = Math.max(maxOffsetY, Math.abs(playOffsetY));
     }
-    // The Tank really moved off the drift base on both axes: it descended
-    // and began traversing (plain driftX would leave both offsets at zero).
+    // The Tank's vertical column patrol moves on y only — its column never
+    // leaves x (plain driftX would leave both offsets at zero).
     expect(maxOffsetY).toBeGreaterThan(1);
-    expect(maxOffsetX).toBeGreaterThan(1);
+    expect(maxOffsetX).toBe(0);
   });
 
   it('the Phaser itself runs the shared loop excursion + orbit identically in the game and the level gym (AH-0MXCE2F92004P1H0)', async () => {
@@ -3922,12 +3925,18 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     for (let frame = 0; frame < FRAMES; frame++) {
       seams(play)._moveEnemies(DT);
       seams(gym)._moveEnemies(DT);
-      const playLoopX = playPhaser.x - playOrbitOnly.x;
-      const playLoopY = playPhaser.y - playOrbitOnly.y;
-      const gymLoopX = gymPhaser.x - gymOrbitOnly.x;
-      const gymLoopY = gymPhaser.y - gymOrbitOnly.y;
+      const playRun = playPhaser.movementPathRun!;
+      const gymRun = gymPhaser.movementPathRun!;
+      const playLoopX = playRun.x - playRun.initialX;
+      const playLoopY = playRun.y - playRun.initialY;
+      const gymLoopX = gymRun.x - gymRun.initialX;
+      const gymLoopY = gymRun.y - gymRun.initialY;
       expect(gymLoopX, `Phaser loop x frame ${frame}`).toBeCloseTo(playLoopX, 8);
       expect(gymLoopY, `Phaser loop y frame ${frame}`).toBeCloseTo(playLoopY, 8);
+      // Free path: the whole anchored motion (orbit + circular orbit path)
+      // matches world-for-world between the game and the gym.
+      expect(gymPhaser.x, `Phaser world x frame ${frame}`).toBeCloseTo(playPhaser.x, 8);
+      expect(gymPhaser.y, `Phaser world y frame ${frame}`).toBeCloseTo(playPhaser.y, 8);
       maxLoopX = Math.max(maxLoopX, Math.abs(playLoopX));
       maxLoopY = Math.max(maxLoopY, Math.abs(playLoopY));
     }
@@ -4038,8 +4047,8 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
         key: 'swarm',
         startX: START_X,
         startY: START_Y,
-        spacingX: 28,
-        spacingY: 24,
+        spacingX: 0,
+        spacingY: 0,
         offset: { row: 0, col: 0 },
       });
     }
@@ -4049,12 +4058,16 @@ describe('shared movement-path seam — game↔gym parity (AH-0MXCE29Y80029ADH)'
     for (let frame = 0; frame < FRAMES; frame++) {
       seams(play)._moveEnemies(DT);
       seams(gym)._moveEnemies(DT);
-      const playPathX = playSwarm.x - playClusterOnly.x;
-      const playPathY = playSwarm.y - playClusterOnly.y;
-      const gymPathX = gymSwarm.x - gymClusterOnly.x;
-      const gymPathY = gymSwarm.y - gymClusterOnly.y;
+      const playRun = playSwarm.movementPathRun!;
+      const gymRun = gymSwarm.movementPathRun!;
+      const playPathX = playRun.x - playRun.initialX;
+      const playPathY = playRun.y - playRun.initialY;
+      const gymPathX = gymRun.x - gymRun.initialX;
+      const gymPathY = gymRun.y - gymRun.initialY;
       expect(gymPathX, `Swarm path x frame ${frame}`).toBeCloseTo(playPathX, 8);
       expect(gymPathY, `Swarm path y frame ${frame}`).toBeCloseTo(playPathY, 8);
+      expect(gymSwarm.x, `Swarm world x frame ${frame}`).toBeCloseTo(playSwarm.x, 8);
+      expect(gymSwarm.y, `Swarm world y frame ${frame}`).toBeCloseTo(playSwarm.y, 8);
       maxPathX = Math.max(maxPathX, Math.abs(playPathX));
       maxPathY = Math.max(maxPathY, Math.abs(playPathY));
     }
@@ -4344,7 +4357,7 @@ describe('structural movement shapes — per-archetype game↔gym parity (AH-0MY
   };
 
   describe.each(CASES)('$label structural path', (entry) => {
-    it.fails(
+    it(
       'runs its structural path identically in PlayScene and GymLevel',
       async () => {
     const { play, gym } = await bootPlayAndLevel(entry.label, entry.enemyKey);

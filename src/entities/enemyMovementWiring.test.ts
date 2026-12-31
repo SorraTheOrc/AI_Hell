@@ -123,17 +123,17 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
     expect(tank.movementId).toBe(null);
     expect(tank.movementPathRun, 'Tank rides the shared movement path').toBeDefined();
     expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'strafe',
+      'vertical-patrol',
     ]);
     expect(phaser.movementId).toBe(PHASER_ORBIT_ID);
     expect(
       phaser.movementPathRun?.entries.map((entry) => entry.id),
-    ).toEqual(['loop']);
+    ).toEqual(['circular-orbit']);
     expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
     expect(
       swarm.movementPathRun?.entries.map((entry) => entry.id),
-      'Swarm layers the shared bounce + slot-swap path on its cluster drift',
-    ).toEqual(['bounce', 'slot-swap']);
+      'Swarm layers the shared spiral path on its cluster drift',
+    ).toEqual(['spiral']);
     expect(diver.movementId).toBe(DIVER_STATE_MACHINE_ID);
 
     for (const archetype of ['phaser', 'swarm', 'diver']) {
@@ -218,8 +218,10 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
     );
 
     // The entity's component seeded from a fresh stream with the same seed
-    // and cluster index, then consumes that same stream for the splits.
+    // and cluster index, after consuming the same movement-path draw at
+    // construction, then consumes that same stream for the splits.
     const pureRng = createSeededRng(77);
+    movementPathsModule.createMovementPathRun(SWARM_MOVEMENT_PATH, pureRng);
     let pure: SwarmClusterDriftStepResult = {
       ...seedSwarmClusterDrift(pureRng, 1),
       x: 0,
@@ -254,6 +256,7 @@ describe('BaseEnemy movement seam (AH-0MXCF2Q1F0054NCU)', () => {
     );
 
     const pureRng = createSeededRng(11);
+    movementPathsModule.createMovementPathRun(SWARM_MOVEMENT_PATH, pureRng);
     let pure: SwarmClusterDriftStepResult = {
       ...seedSwarmClusterDrift(pureRng, 0),
       x: 0,
@@ -564,7 +567,7 @@ describe('structural movement roster — eight archetypes, eight unique paths (A
     ).toBe('tethered');
   });
 
-  it.fails(
+  it(
     'gives every free archetype a path signature plain driftX cannot produce',
     () => {
       const byArchetype = new Map<string, (typeof ROSTER)[number]>(
@@ -668,7 +671,7 @@ describe('structural movement roster — eight archetypes, eight unique paths (A
     }
   });
 
-  it.fails('constructs each changed archetype with its unique default path', async () => {
+  it('constructs each changed archetype with its unique default path', async () => {
     // The entity seam must attach the new default spec, not just publish the
     // constant: a reverted archetype (old path or none) fails here.
     booted = await bootScene([HarnessScene]);

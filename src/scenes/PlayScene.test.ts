@@ -67,7 +67,7 @@ import { Raider } from '../entities/Raider';
 import { LaneTraffic } from '../entities/LaneTraffic';
 import { Harvester } from '../entities/Harvester';
 import { Diver, DiverState } from '../entities/Diver';
-import { Scout, SCOUT_WEAVE_AMPLITUDE_X_PX } from '../entities/Scout';
+import { Scout } from '../entities/Scout';
 import { Tank } from '../entities/Tank';
 import { BOSS_HIT_POINTS_PER_PHASE, BOSS_PHASE_COUNT } from '../entities/Boss';
 import { MINI_BOSS_DEFAULT_HP_PER_PHASE, MiniBoss, type MiniBossConfig } from '../entities/MiniBoss';
@@ -5424,16 +5424,23 @@ describe('PlayScene — Diver attack-end re-anchor (AH-0MUAYB957002EMYV)', () =>
     const scout = firstScout(scene);
 
     tickUntil(scene, () => diver.behaviourState === DiverState.DIVING);
-    const scoutX = scout.x;
+    const driftBefore = (scene as unknown as { driftX: number }).driftX;
+    const scoutAnchorBefore = scout.x - (scout.movementPathRun?.x ?? 0);
 
-    // Two ticks while the Diver dives: the Scout keeps drifting right at
-    // FORMATION_DRIFT_SPEED (28 px/s → ~14 px), while its shared weave can
-    // swing at most 2 × SCOUT_WEAVE_AMPLITUDE_X_PX over this window
-    // (AH-0MXCE2E58004JS1U; ~7.7 px here).
+    // Two ticks while the Diver dives: the formation drift keeps advancing at
+    // FORMATION_DRIFT_SPEED (28 px/s → ~14 px), while the free-path Scout
+    // stays anchored at its spawn point (only its own path offset moves it;
+    // AH-0MYAIN24X003UT2E).
     scene.tick(0.25);
     scene.tick(0.25);
     expect(diver.behaviourState).not.toBe(DiverState.FORMATION);
-    expect(scout.x).toBeGreaterThan(scoutX + 5);
+    expect((scene as unknown as { driftX: number }).driftX).toBeGreaterThan(
+      driftBefore + 5,
+    );
+    expect(scout.x - (scout.movementPathRun?.x ?? 0)).toBeCloseTo(
+      scoutAnchorBefore,
+      6,
+    );
   });
 
   it('AC2 — the Diver re-enters FORMATION with no RETURNING state', async () => {
@@ -7444,7 +7451,10 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
         {
           groups: [
             {
-              enemyKey: 'scout',
+              // A tethered archetype (Swooper): its path returns to the slot,
+              // so the shared formation drift is observable across the wave
+              // transition (free-path Scouts anchor at spawn and do not drift).
+              enemyKey: 'swooper',
               formation: 'v',
               count: 4,
               spacingX: 28,
@@ -7458,7 +7468,7 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
         {
           groups: [
             {
-              enemyKey: 'scout',
+              enemyKey: 'swooper',
               formation: 'v',
               count: 4,
               spacingX: 28,
@@ -7545,7 +7555,7 @@ describe('PlayScene — carried-over survivors keep formation position/motion ac
     // drift offset instead of erasing it).
     for (let i = 0; i < firstWaveX.length; i += 1) {
       expect(Math.abs(secondWaveX[i] - firstWaveX[i])).toBeLessThanOrEqual(
-        2 * SCOUT_WEAVE_AMPLITUDE_X_PX + 4,
+        2 * 120 + 4,
       );
       expect(secondWaveX[i]).toBeLessThan(driftedX[i] - 30);
     }
@@ -8756,17 +8766,24 @@ describe('PlayScene — Phaser orbital spawn transit (AH-0MVEXVME1004SIIS)', () 
     expect(phasers).toHaveLength(12);
 
     // While still emerging from the wormhole the transit destination already
-    // resolves to the live orbital slots: all on one ring around the
-    // formation centre and all distinct (the reported bug stacked three
-    // Phasers on each of four points).
+    // resolves to the live slots: after removing the free circular-orbit
+    // path's own displacement (AH-0MYAIN24X003UT2E), every destination lies
+    // on the orbital ring around the spawn base and they are all distinct
+    // (the reported bug stacked three Phasers on each of four points).
     const dests = phasers.map(spawnDest);
     expect(dests.every((d) => d !== undefined)).toBe(true);
+    const ringDests = phasers.map((phaser, index) => {
+      const run = phaser.movementPathRun;
+      const pathX = run ? run.x - run.initialX : 0;
+      const pathY = run ? run.y - run.initialY : 0;
+      return { x: dests[index]!.x - pathX, y: dests[index]!.y - pathY };
+    });
     const centre = {
-      x: dests.reduce((sum, d) => sum + d!.x, 0) / dests.length,
-      y: dests.reduce((sum, d) => sum + d!.y, 0) / dests.length,
+      x: ringDests.reduce((sum, d) => sum + d.x, 0) / ringDests.length,
+      y: ringDests.reduce((sum, d) => sum + d.y, 0) / ringDests.length,
     };
-    for (const d of dests) {
-      expect(Math.hypot(d!.x - centre.x, d!.y - centre.y)).toBeCloseTo(
+    for (const d of ringDests) {
+      expect(Math.hypot(d.x - centre.x, d.y - centre.y)).toBeCloseTo(
         PHASER_ORBITAL_RADIUS,
         3,
       );
@@ -8805,13 +8822,21 @@ describe('PlayScene — Phaser orbital spawn transit (AH-0MVEXVME1004SIIS)', () 
     expect(phasers).toHaveLength(4);
 
     const dests = phasers.map(spawnDest);
+    const ringDests = phasers.map((phaser, index) => {
+      const d = dests[index]!;
+      const run = phaser.movementPathRun;
+      const pathX = run ? run.x - run.initialX : 0;
+      const pathY = run ? run.y - run.initialY : 0;
+      return { x: d.x - pathX, y: d.y - pathY };
+    });
     const centre = {
-      x: dests.reduce((sum, d) => sum + d!.x, 0) / dests.length,
-      y: dests.reduce((sum, d) => sum + d!.y, 0) / dests.length,
+      x: ringDests.reduce((sum, d) => sum + d.x, 0) / ringDests.length,
+      y: ringDests.reduce((sum, d) => sum + d.y, 0) / ringDests.length,
     };
-    const angles = dests.map((d) =>
-      ((Math.atan2(d!.y - centre.y, d!.x - centre.x) * 180) / Math.PI + 360) %
-      360,
+    const angles = ringDests.map(
+      (d) =>
+        ((Math.atan2(d.y - centre.y, d.x - centre.x) * 180) / Math.PI + 360) %
+        360,
     );
     // Four evenly spaced phases: the slots are a quarter turn apart. The ring
     // advances a little during the boot wait, so assert the *spacing* rather

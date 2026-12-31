@@ -39,7 +39,7 @@ vi.mock('../../core/configStore', async (importOriginal) => {
     ),
   };
 });
-import { PLAYER_SPAWN, POWER_UP_DROP_SIZE, SHIP_SIZE, GAME_WIDTH, GAME_HEIGHT, MINERAL_SIZE } from '../../core/constants';
+import { POWER_UP_DROP_SIZE, SHIP_SIZE, GAME_WIDTH, GAME_HEIGHT, MINERAL_SIZE } from '../../core/constants';
 import { loadRules, saveRules } from '../../core/rules';
 import { GymFodderEnemies, GYM_FODDER_ENEMIES_DEFAULT_KEY, GYM_FODDER_ENEMIES_BOSS_KEY, GYM_FODDER_ENEMIES_CENTIPEDE_KEY, GYM_FODDER_ENEMIES_CENTIPEDE_LABEL, ENEMY_DIFFICULTY_ID, ENEMY_SELECT_ID, ENEMY_TOGGLE_PLAYER_ID, ENEMY_CONFIG_BODY_ID, normaliseSpawnRanges, SPAWN_RANGE_FIELDS } from './GymFodderEnemies';
 import { WAVE_TIME_LIMIT_SECONDS } from '../core/waveTimeout';
@@ -53,6 +53,7 @@ import { Raider } from '../../entities/Raider';
 import { PHASER_ORBITAL_RADIUS, PhaserEntity } from '../../entities/Phaser';
 import { Harvester } from '../../entities/Harvester';
 import { OrbitalStrike } from '../../entities/OrbitalStrike';
+import { isFreeMovementPathRun, type MovementPathRun } from '../core/movementPaths';
 import { TANK_COLOR } from '../../entities/Tank';
 import { BACK_TO_INDEX_LABEL } from '../../utils/gymNavigation';
 import { resolveEnemyBulletVisual } from '../../utils/bulletVisuals';
@@ -394,20 +395,46 @@ describe('GymFodderEnemies — single reusable enemy gym', () => {
     scene.finishSpawnAnimations();
     scene.tick(0.016);
     if (cfg.formationKind === 'v' || cfg.formationKind === 'diver' || cfg.formationKind === 'rect' || cfg.formationKind === 'single') {
-      for (const e of scene.formationEntities) {
+      // Each entity sits on its slot plus its live movement-path displacement.
+      // A free path (AH-0MYAIN24X003UT2E) measures displacement from its seeded
+      // t = 0 phase and anchors at the spawn base; a tethered path keeps the
+      // live drifting formation base. Both leave `position - displacement -
+      // slot offset` equal to one shared (spawn or live) formation base.
+      const firstRun = (scene.formationEntities[0] as unknown as {
+        movementPathRun?: MovementPathRun;
+      }).movementPathRun;
+      const freeFormation = isFreeMovementPathRun(firstRun);
+      const bases = scene.formationEntities.map((e) => {
         const { row, col } = (e as unknown as { offset: { row: number; col: number } }).offset;
-        // Motion layers on top of the slot: a Scout rides the shared weave +
-        // swoop movement path (AH-0MXCE2E58004JS1U), so subtract its live
-        // path offset before checking the underlying formation slot.
-        const path = (e as unknown as {
-          movementPathRun?: { x: number; y: number };
+        const run = (e as unknown as {
+          movementPathRun?: MovementPathRun;
         }).movementPathRun;
-        const pathX = path?.x ?? 0;
-        const pathY = path?.y ?? 0;
-        expect(
-          Math.abs(e.x - pathX - (scene.formationX + col * cfg.spacingX)),
-        ).toBeLessThanOrEqual(3);
-        expect(e.y - pathY).toBeCloseTo(scene.formationY + row * cfg.spacingY, 0);
+        const free = isFreeMovementPathRun(run);
+        const pathX = run ? (free ? run.x - run.initialX : run.x) : 0;
+        const pathY = run ? (free ? run.y - run.initialY : run.y) : 0;
+        return {
+          x: e.x - pathX - col * cfg.spacingX,
+          y: e.y - pathY - row * cfg.spacingY,
+        };
+      });
+      if (freeFormation) {
+        // Free paths share the spawn portal base across the formation.
+        for (const base of bases) {
+          expect(base.x).toBeCloseTo(bases[0]!.x, 6);
+          expect(base.y).toBeCloseTo(bases[0]!.y, 6);
+        }
+        expect(bases[0]!.x).toBeGreaterThanOrEqual(cfg.startX - 1);
+        expect(bases[0]!.x).toBeLessThanOrEqual(
+          cfg.startX + cfg.driftSpeed * 0.3 + 2,
+        );
+        expect(bases[0]!.y).toBeCloseTo(cfg.startY, 0);
+      } else {
+        // Tethered paths rest on the live drifting formation base (plus any
+        // per-entity movement component wiggle, within 3 px).
+        for (const base of bases) {
+          expect(Math.abs(base.x - scene.formationX)).toBeLessThanOrEqual(3);
+          expect(base.y).toBeCloseTo(scene.formationY, 0);
+        }
       }
     } else {
       // Orbital/swarm: just confirm entities are near the formation (within a screen-width band)
@@ -1159,6 +1186,17 @@ describe('GymFodderEnemies — single reusable enemy gym', () => {
       // until one lands (mirrors the GymScout AC2 poll idiom, commit e48b046).
       vi.spyOn(effectsModule, 'playPlayerDestructionSound');
       scene.toggleShooting();
+      // Free-path Swarms hover at their spawn anchor instead of sliding
+      // toward the ship, so park the ship beside a live shooter: aimed bursts
+      // then reach within their lifetime and the hit path is still exercised.
+      const shooter = scene.formationEntities.find(
+        (e) => e !== (victim as unknown) && (e as unknown as { alive: boolean }).alive,
+      ) as unknown as { x: number; y: number };
+      const parked = { x: shooter.x, y: shooter.y + 30 };
+      player.setPosition(parked.x, parked.y);
+      const parkedState = player.getMovementState();
+      (player as unknown as { _movementState: typeof parkedState })._movementState =
+        { ...parkedState, x: parked.x, y: parked.y, vx: 0, vy: 0 };
       const hitsBefore = scene.getPlayerHitCount();
       for (let i = 0; i < 160 && scene.getPlayerHitCount() === hitsBefore; i++) {
         scene.time.now += SWARM_BURST_INTERVAL / 4;
@@ -1166,8 +1204,9 @@ describe('GymFodderEnemies — single reusable enemy gym', () => {
       }
 
       expect(scene.getPlayerHitCount()).toBeGreaterThan(0);
-      expect(player.x).toBeCloseTo(PLAYER_SPAWN.x, 5);
-      expect(player.y).toBeCloseTo(PLAYER_SPAWN.y, 5);
+      // `respawnInPlace` leaves the ship where it was hit, now invulnerable.
+      expect(player.x).toBeCloseTo(parked.x, 5);
+      expect(player.y).toBeCloseTo(parked.y, 5);
       expect(scene.isPlayerInvulnerable()).toBe(true);
       expect(effectsModule.playPlayerDestructionSound).toHaveBeenCalled();
     });
@@ -2375,22 +2414,37 @@ describe('GymFodderEnemies — laser beam coverage (AH-0MXCCKJD8007AVNT)', () =>
     expect(hazard.endX).toBe(fixedEndX);
     expect(hazard.endY).toBe(fixedEndY);
 
-    // Stand on the live tracked segment for the shared collision pass (near
-    // the fixed destination, inside the arena, so one frame of Phaser drift
-    // stays well inside the 16 px corridor).
-    const laneT = 0.45;
-    player.respawn(
-      hazard.originX + (hazard.endX - hazard.originX) * laneT,
-      hazard.originY + (hazard.endY - hazard.originY) * laneT,
-    );
     scene.tick(0.15);
     expect(hazard.live).toBe(true);
     // The beam is live, but the shared 0.4 s contact dwell has only just begun.
     expect(hazard.hitConsumed).toBe(false);
     expect(hitsOf()).toBe(hitsBefore);
 
+    // Stand on the live tracked segment for the shared collision pass. The
+    // free-path Phaser orbits much faster than the old slow ring (its
+    // circular-orbit path adds 160 px/s of tangential motion), so re-place
+    // the ship on the current segment each frame to keep it inside the 16 px
+    // corridor while the dwell accumulates.
+    const laneT = 0.45;
+    const placeOnLane = (): void => {
+      const px = hazard.originX + (hazard.endX - hazard.originX) * laneT;
+      const py = hazard.originY + (hazard.endY - hazard.originY) * laneT;
+      player.setPosition(px, py);
+      const state = player.getMovementState();
+      (player as unknown as { _movementState: typeof state })._movementState = {
+        ...state,
+        x: px,
+        y: py,
+        vx: 0,
+        vy: 0,
+      };
+    };
+    placeOnLane();
+    scene.tick(0.05);
+    expect(hazard.hitConsumed).toBe(false);
     // Holding the ship on the lane for the full dwell lands one hit.
     for (let frame = 0; frame < 10 && !hazard.hitConsumed; frame += 1) {
+      placeOnLane();
       scene.tick(0.05);
     }
     expect(hazard.hitConsumed).toBe(true);
@@ -2793,33 +2847,35 @@ describe('GymFodderEnemies — wormhole spawn animation parity (AH-0MURBER4L0082
       }
     });
 
-    // Completing the spawn animation and settling on the live base lands
-    // every entity on its configured slot, plus its live shared movement-path
-    // offset (the Scout's weave + swoop, AH-0MXCE2E58004JS1U).
+    // Completing the spawn animation lands every entity on its configured
+    // slot plus its live movement-path displacement. The Scout is a free-path
+    // archetype (AH-0MYAIN24X003UT2E): its anchor is the spawn portal base
+    // captured above, not the drifting live formation base.
     scene.finishSpawnAnimations();
     scene.tick(0.016);
     const cfg = DEFAULT_ENEMY_CONFIGS.scout;
+    const spawnBase = origins[0]!;
     for (const entity of entities) {
       const { row, col } = (entity as unknown as {
         offset: { row: number; col: number };
       }).offset;
-      const path = (entity as unknown as {
-        movementPathRun?: { x: number; y: number };
+      const run = (entity as unknown as {
+        movementPathRun?: MovementPathRun;
       }).movementPathRun;
-      const pathX = path?.x ?? 0;
-      const pathY = path?.y ?? 0;
+      const pathX = run ? run.x - run.initialX : 0;
+      const pathY = run ? run.y - run.initialY : 0;
       expect(
         Math.abs(
           (entity as unknown as { x: number }).x -
             pathX -
-            (scene.formationX + col * cfg.spacingX),
+            (spawnBase.x + col * cfg.spacingX),
         ),
       ).toBeLessThanOrEqual(3);
       expect(
         Math.abs(
           (entity as unknown as { y: number }).y -
             pathY -
-            (scene.formationY + row * cfg.spacingY),
+            (spawnBase.y + row * cfg.spacingY),
         ),
       ).toBeLessThanOrEqual(3);
       expect((entity as unknown as { isSpawning: boolean }).isSpawning).toBe(

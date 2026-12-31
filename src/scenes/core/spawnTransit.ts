@@ -52,6 +52,11 @@
  * @module scenes/core/spawnTransit
  */
 
+import {
+  isFreeMovementPathRun,
+  type MovementPathRun,
+} from './movementPaths';
+
 /** A 2D position (px). */
 export interface SpawnTransitPoint {
   readonly x: number;
@@ -68,9 +73,9 @@ export interface SpawnTransitOffset {
 
 /**
  * The structural entity view the rule reads. Never imported from an entity
- * class: the seam only needs these two optional capabilities, so a gym can
- * pass its own shape (and `GymLevel` can pass the autonomous-mover capability
- * alone until it adopts the orbital seam).
+ * class: the seam only needs these optional capabilities, so a gym can pass
+ * its own shape (and `GymLevel` can pass the autonomous-mover capability alone
+ * until it adopts the orbital seam).
  */
 export interface SpawnTransitEntity {
   /**
@@ -84,6 +89,12 @@ export interface SpawnTransitEntity {
    * the entity's own geometry stays authoritative.
    */
   readonly formationSlot?: (baseX: number, baseY: number) => SpawnTransitPoint;
+  /**
+   * The entity's shared movement-path run, read structurally so a free-path
+   * archetype (AH-0MYAIN24X003UT2E) transits to its live anchored position
+   * (spawn anchor + its own path displacement) rather than a formation slot.
+   */
+  readonly movementPathRun?: MovementPathRun;
 }
 
 /** Everything the shared transit rule reads. */
@@ -131,8 +142,18 @@ export function resolveSpawnTransitTarget(
     // The entity's own live slot stays authoritative (AH-0MVF4P31M0033RAC).
     return orbitalSlot.call(input.entity, base.x, base.y);
   }
+  let pathX = 0;
+  let pathY = 0;
+  const run = input.entity.movementPathRun;
+  if (isFreeMovementPathRun(run)) {
+    // A free path flies from its spawn anchor; the caller passes that anchor
+    // as `base`, so the transit destination tracks the entity's live rendered
+    // position (relative displacement from the seeded t = 0 offset).
+    pathX = run!.x - run!.initialX;
+    pathY = run!.y - run!.initialY;
+  }
   return {
-    x: base.x + offset.col * spacingX,
-    y: base.y + offset.row * spacingY,
+    x: base.x + offset.col * spacingX + pathX,
+    y: base.y + offset.row * spacingY + pathY,
   };
 }

@@ -17,13 +17,12 @@ import {
   TANK_FIRE_INTERVAL,
   TANK_MOVEMENT_PATH,
   TANK_SIZE,
-  TANK_STRAFE_DESCEND_PX,
-  TANK_STRAFE_TRAVERSE_PX,
   Tank,
   type TankConfig,
   type FormationOffset,
 } from './Tank';
 import {
+  VERTICAL_PATROL_AMPLITUDE_PX,
   advanceMovementPath,
   createMovementPathRun,
 } from '../scenes/core/movementPaths';
@@ -415,12 +414,12 @@ describe('Tank shared movement path — slow strafe descend → traverse → hol
       Object.prototype.hasOwnProperty.call(Tank.prototype, 'applyFormationPosition'),
     ).toBe(false);
     expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'strafe',
+      'vertical-patrol',
     ]);
     tank.destroy();
   });
 
-  it('matches the shared strafe step function tick-for-tick (no divergent copy)', async () => {
+  it('matches the shared vertical-patrol step function tick-for-tick (no divergent copy)', async () => {
     booted = await bootScene([HarnessScene]);
     const DT = 0.05;
 
@@ -441,52 +440,33 @@ describe('Tank shared movement path — slow strafe descend → traverse → hol
     tank.destroy();
   });
 
-  it('traces a visibly distinct path from plain driftX: descend, traverse, then hold', async () => {
+  it('traces a vertical column patrol (x stays 0, y oscillates; fails if reverted to plain driftX)', async () => {
     booted = await bootScene([HarnessScene]);
     const tank = seededTank(3);
     const run = tank.movementPathRun!;
     const DT = 1 / 60;
-    // 12 s covers the slow descend (~2.9 s) + traverse (~3 s) and leaves a
-    // long post-settle window to prove the hold.
     const frames = Math.round(12 / DT);
 
-    let maxAbsX = 0;
     let maxAbsY = 0;
-    let previousY = 0;
-    let descendedMonotonically = true;
-    let heldAfterSettle = true;
-    let settled: { x: number; y: number } | null = null;
+    let minY = Infinity;
+    let maxY = -Infinity;
     for (let frame = 0; frame < frames; frame++) {
       const off = advanceMovementPath(run, DT);
-      maxAbsX = Math.max(maxAbsX, Math.abs(off.x));
+      // A vertical patrol never leaves its column.
+      expect(off.x).toBe(0);
       maxAbsY = Math.max(maxAbsY, Math.abs(off.y));
-      if (off.y < previousY - 1e-9) descendedMonotonically = false;
-      previousY = off.y;
-      if (settled) {
-        // Once settled the Tank holds its offset forever.
-        if (
-          Math.abs(off.x - settled.x) > 1e-9 ||
-          Math.abs(off.y - settled.y) > 1e-9
-        ) {
-          heldAfterSettle = false;
-        }
-      } else if (
-        Math.abs(off.y - TANK_STRAFE_DESCEND_PX) < 1e-9 &&
-        Math.abs(off.x - (off.x >= 0 ? TANK_STRAFE_TRAVERSE_PX : -TANK_STRAFE_TRAVERSE_PX)) < 1e-9
-      ) {
-        settled = { x: off.x, y: off.y };
-      }
+      minY = Math.min(minY, off.y);
+      maxY = Math.max(maxY, off.y);
+      expect(Math.abs(off.y)).toBeLessThanOrEqual(
+        VERTICAL_PATROL_AMPLITUDE_PX + 1e-6,
+      );
     }
 
-    // Plain driftX would leave the whole path offset at zero: the Tank
-    // descends (y) and traverses (x) on the shared strafe step instead.
-    expect(maxAbsY).toBeGreaterThan(TANK_STRAFE_DESCEND_PX * 0.9);
-    expect(maxAbsX).toBeGreaterThan(TANK_STRAFE_TRAVERSE_PX * 0.9);
-    expect(descendedMonotonically).toBe(true);
-    // It never overshoots the bounded descend distance.
-    expect(maxAbsY).toBeLessThanOrEqual(TANK_STRAFE_DESCEND_PX + 1e-6);
-    expect(settled).not.toBeNull();
-    expect(heldAfterSettle).toBe(true);
+    // Plain driftX would leave the whole path offset at zero: the patrol
+    // oscillates both above and below its spawn anchor instead.
+    expect(maxAbsY).toBeGreaterThan(VERTICAL_PATROL_AMPLITUDE_PX * 0.9);
+    expect(minY).toBeLessThan(-VERTICAL_PATROL_AMPLITUDE_PX * 0.9);
+    expect(maxY).toBeGreaterThan(VERTICAL_PATROL_AMPLITUDE_PX * 0.9);
     tank.destroy();
   });
 });

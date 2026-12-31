@@ -10,9 +10,6 @@ import {
   SWARM_BURST_INTERVAL,
   SWARM_CLUSTER_COUNT,
   SWARM_COLOR,
-  SWARM_BOUNCE_DISTANCE_X_PX,
-  SWARM_BOUNCE_ENTRY_DELAY_SECONDS,
-  SWARM_SLOT_SWAP_PARTNER_X_PX,
   SWARM_SIZE,
   SWARM_MOVEMENT_PATH,
   Swarm,
@@ -23,6 +20,8 @@ import { createSeededRng } from '../core/rng';
 import { ENEMY_MOVEMENT_REGISTRY } from '../scenes/core/enemyMovement';
 import { SWARM_CLUSTER_DRIFT_ID } from '../scenes/core/swarmClusterDrift';
 import {
+  SPIRAL_RADIUS_MAX_PX,
+  SPIRAL_RADIUS_MIN_PX,
   advanceMovementPath,
   createMovementPathRun,
 } from '../scenes/core/movementPaths';
@@ -572,28 +571,27 @@ describe('Swarm shared movement path — bounce entries + slot-swap churn (AH-0M
     );
   }
 
-  it('keeps its cluster-drift component and layers the shared bounce + slot-swap paths', async () => {
+  it('keeps its cluster-drift component and layers the shared spiral path', async () => {
     booted = await bootScene([HarnessScene]);
     const before = ENEMY_MOVEMENT_REGISTRY.size;
 
     const swarm = seededSwarm(7);
 
-    // The retained cluster motion stays a registered component; the shared
-    // bounce entry and slot-swap churn layer on top through config.movementPath.
+    // The retained cluster motion stays a registered component; the free
+    // spiral layers on top through config.movementPath.
     expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
     expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + 1);
     expect(
       Object.prototype.hasOwnProperty.call(Swarm.prototype, 'applyFormationPosition'),
     ).toBe(false);
     expect(swarm.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'bounce',
-      'slot-swap',
+      'spiral',
     ]);
     swarm.destroy();
     expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before);
   });
 
-  it('matches the shared bounce + slot-swap steps tick-for-tick (no divergent copy)', async () => {
+  it('matches the shared spiral step tick-for-tick (no divergent copy)', async () => {
     booted = await bootScene([HarnessScene]);
     const DT = 0.05;
 
@@ -619,104 +617,43 @@ describe('Swarm shared movement path — bounce entries + slot-swap churn (AH-0M
     twin.destroy();
   });
 
-  it('traces a visibly distinct path from plain driftX: a delayed bounce entry plus slot-swap churn, bounded for readability', async () => {
+  it('traces a free tight spiral (winding radius; fails if reverted to plain driftX)', async () => {
     booted = await bootScene([HarnessScene]);
     const DT = 1 / 60;
-    const spacingX = 28;
-    const spacingY = 24;
-    const baseX = 100;
-    const baseY = 100;
-    const frames = Math.round(8 / DT);
+    const frames = Math.round(12 / DT);
+    const swarm = seededSwarm(3);
 
-    // A constant rng makes both swarms share the same cluster-drift draws, so
-    // the difference between them is exactly the layered shared path.
-    const swarm = new Swarm(
-      booted!.scene,
-      { x: baseX, y: baseY, formationOffset: { row: 0, col: 0 }, rng: () => 0.5 },
-      0,
-    );
-    const control = new Swarm(
-      booted!.scene,
-      {
-        x: baseX,
-        y: baseY,
-        formationOffset: { row: 0, col: 0 },
-        rng: () => 0.5,
-        movementPath: [],
-      },
-      0,
-    );
-
-    let maxPathX = 0;
-    let maxPathY = 0;
-    let maxControlX = 0;
-    let maxControlY = 0;
-    let noVerticalBeforeEntry = true;
-    let bounceSettledAfter = true;
-    let slotSwapContinuedAfterBounce = false;
-    const MAX_PATH_X = SWARM_BOUNCE_DISTANCE_X_PX + SWARM_SLOT_SWAP_PARTNER_X_PX;
-    const MAX_PATH_Y = 11; // shared bounce traces ±distanceY/2
-
+    let minRadius = Infinity;
+    let maxRadius = -Infinity;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
     for (let frame = 0; frame < frames; frame++) {
       const off = advanceMovementPath(swarm.movementPathRun, DT);
-      swarm.applyFormationPosition(
-        baseX + off.x,
-        baseY + off.y,
-        DT,
-        spacingX,
-        spacingY,
+      const radius = Math.hypot(off.x, off.y);
+      minRadius = Math.min(minRadius, radius);
+      maxRadius = Math.max(maxRadius, radius);
+      minX = Math.min(minX, off.x);
+      maxX = Math.max(maxX, off.x);
+      minY = Math.min(minY, off.y);
+      maxY = Math.max(maxY, off.y);
+      expect(off.x, `path x frame ${frame}`).toBeLessThanOrEqual(
+        SPIRAL_RADIUS_MAX_PX + 1e-6,
       );
-      control.applyFormationPosition(baseX, baseY, DT, spacingX, spacingY);
-
-      const dx = swarm.x - control.x;
-      const dy = swarm.y - control.y;
-      const t = (frame + 1) * DT;
-
-      maxPathX = Math.max(maxPathX, Math.abs(dx));
-      maxPathY = Math.max(maxPathY, Math.abs(dy));
-      maxControlX = Math.max(maxControlX, Math.abs(control.x - baseX));
-      maxControlY = Math.max(maxControlY, Math.abs(control.y - baseY));
-
-      if (t <= SWARM_BOUNCE_ENTRY_DELAY_SECONDS + 1e-9 && Math.abs(dy) > 1e-9) {
-        noVerticalBeforeEntry = false;
-      }
-      if (
-        t > SWARM_BOUNCE_ENTRY_DELAY_SECONDS + 0.8 + 0.1 &&
-        Math.abs(dy) > 1e-9
-      ) {
-        bounceSettledAfter = false;
-      }
-      if (
-        t > SWARM_BOUNCE_ENTRY_DELAY_SECONDS + 1 &&
-        Math.abs(dx) > SWARM_SLOT_SWAP_PARTNER_X_PX * 0.95
-      ) {
-        slotSwapContinuedAfterBounce = true;
-      }
-
-      // The layered path stays readably bounded: one formation column of
-      // slot-swap plus the bounded bounce bank.
-      expect(Math.abs(off.x), `path x frame ${frame}`).toBeLessThanOrEqual(
-        MAX_PATH_X + 1e-6,
-      );
-      expect(Math.abs(off.y), `path y frame ${frame}`).toBeLessThanOrEqual(
-        MAX_PATH_Y + 1e-6,
+      expect(off.y, `path y frame ${frame}`).toBeLessThanOrEqual(
+        SPIRAL_RADIUS_MAX_PX + 1e-6,
       );
     }
 
-    // A bounce entry really ran (both axes; plain driftX would leave the path
-    // offset at zero and fail these), delayed past the spawn window and then
-    // settled on the slot, while slot-swap churn keeps cycling afterwards.
-    expect(maxPathY).toBeGreaterThan(MAX_PATH_Y * 0.8);
-    expect(maxPathX).toBeGreaterThan(SWARM_BOUNCE_DISTANCE_X_PX * 0.9);
-    expect(noVerticalBeforeEntry).toBe(true);
-    expect(bounceSettledAfter).toBe(true);
-    expect(slotSwapContinuedAfterBounce).toBe(true);
-    // The retained cluster drift alone is much smaller than the layered path,
-    // so the upgraded Swarm does not read as the plain wiggle/drift.
-    expect(maxPathX).toBeGreaterThan(maxControlX * 3);
-    expect(maxPathY).toBeGreaterThan(maxControlY);
+    // The spiral winds its radius between the shared bounds on both axes
+    // (plain driftX leaves the path offset at zero).
+    expect(maxRadius).toBeGreaterThan(SPIRAL_RADIUS_MAX_PX * 0.9);
+    expect(minRadius).toBeLessThan(SPIRAL_RADIUS_MIN_PX * 1.5 + 1e-6);
+    expect(minRadius).toBeGreaterThanOrEqual(SPIRAL_RADIUS_MIN_PX - 1e-6);
+    expect(maxX - minX).toBeGreaterThan(1);
+    expect(maxY - minY).toBeGreaterThan(1);
     swarm.destroy();
-    control.destroy();
   });
 
   it('is deterministic: identically seeded Swarms replay the same combined motion; different seeds diverge', async () => {

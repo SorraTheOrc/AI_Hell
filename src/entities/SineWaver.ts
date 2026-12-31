@@ -52,39 +52,22 @@ export const SINEWAVER_BULLET_MOVEMENT: BulletMovementSpec = Object.freeze({
   params: { amplitude: 0.45, frequency: 5 },
 });
 
-// ── Shared movement path: signature weave (AH-0MXCE2GWZ005P5T5) ─────
+// ── Shared movement path: diagonal wave (AH-0MYAIN24X003UT2E) ──────
 //
-// Every SineWaver's default `movementPath` is the shared `weave` entry alone
-// at a pronounced lateral amplitude — ten times the Scout's subtle 8 px
-// weave — so the archetype reads as an R-Type sine flyer on its own. The
-// lateral travel stays bounded by the configured amplitude and the initial
-// phase is seeded once per entity from its own seeded `rng` (params omit
-// `phase`), so a seeded run replays identically.
-
-/** Pronounced lateral weave amplitude (px). */
-export const SINEWAVER_WEAVE_AMPLITUDE_X_PX = 80;
-
-/** Vertical weave amplitude (px); 0 keeps the sine waver purely lateral. */
-export const SINEWAVER_WEAVE_AMPLITUDE_Y_PX = 0;
-
-/** Weave angular frequency (rad/s). */
-export const SINEWAVER_WEAVE_FREQUENCY_RAD_PER_SECOND = 2.0;
+// Every SineWaver's default `movementPath` is the shared structural
+// `diagonal-wave` path: diagonal travel across a reflecting box while
+// weaving perpendicular to the travel axis — distinct from the Scout's
+// straight diagonal and the Tank's vertical patrol. The free path is
+// anchored at spawn and its initial position, weave phase and heading are
+// seeded once per entity from its own seeded `rng`, so a seeded run replays
+// identically.
 
 /**
- * The SineWaver's default shared movement-path spec: the shared `weave` path
- * as the archetype's sole flight path. The initial phase is seeded from the
- * entity's own `rng` (omitted here), and the offset is bounded by the
- * pronounced lateral amplitude.
+ * The SineWaver's default shared movement-path spec: the free
+ * `diagonal-wave` structural shape, anchored at spawn.
  */
 export const SINEWAVER_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
-  {
-    id: 'weave',
-    params: {
-      amplitudeX: SINEWAVER_WEAVE_AMPLITUDE_X_PX,
-      amplitudeY: SINEWAVER_WEAVE_AMPLITUDE_Y_PX,
-      frequency: SINEWAVER_WEAVE_FREQUENCY_RAD_PER_SECOND,
-    },
-  },
+  { id: 'diagonal-wave' },
 ]);
 
 /** Config accepted by the SineWaver (shared Scout config + SineWaver defaults). */

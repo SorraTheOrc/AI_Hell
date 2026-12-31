@@ -18,10 +18,6 @@ import {
   PHASER_COLOR,
   PHASER_COLOR_NUMBER,
   PHASER_FIRE_INTERVAL,
-  PHASER_LOOP_INTERVAL_SECONDS,
-  PHASER_LOOP_PERIOD_SECONDS,
-  PHASER_LOOP_RADIUS_X_PX,
-  PHASER_LOOP_RADIUS_Y_PX,
   PHASER_MOVEMENT_PATH,
   PHASER_ORBITAL_RADIUS,
   PHASER_SIZE,
@@ -29,6 +25,7 @@ import {
   PhaserConfig,
 } from './Phaser';
 import {
+  CIRCULAR_ORBIT_RADIUS_PX,
   advanceMovementPath,
   createMovementPathRun,
 } from '../scenes/core/movementPaths';
@@ -555,31 +552,31 @@ describe('Phaser shared movement path — orbit + periodic loop excursion (AH-0M
     });
   }
 
-  it('keeps its orbital component and layers the shared loop movement path', async () => {
+  it('keeps its orbital component and layers the shared circular-orbit movement path', async () => {
     booted = await bootScene([HarnessScene]);
     const before = ENEMY_MOVEMENT_REGISTRY.size;
 
     const phaser = seededPhaser(7);
 
-    // The orbital ring stays registered; the periodic loop is the shared
-    // movement path layered on top through `config.movementPath`.
+    // The orbital ring stays registered; the free circular orbit is the
+    // shared movement path layered on top through `config.movementPath`.
     expect(phaser.movementId).toBe(PHASER_ORBIT_ID);
     expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before + 1);
     expect(phaser.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'loop',
+      'circular-orbit',
     ]);
     phaser.destroy();
     expect(ENEMY_MOVEMENT_REGISTRY.size).toBe(before);
   });
 
-  it('matches the shared loop step function tick-for-tick and replays deterministically', async () => {
+  it('matches the shared circular-orbit step function tick-for-tick and replays deterministically', async () => {
     booted = await bootScene([HarnessScene]);
     const DT = 0.05;
 
     const phaser = seededPhaser(21);
     const twin = seededPhaser(21);
     // The reference run is built from the same shared vocabulary — the
-    // Phaser's loop may only come from that seam.
+    // Phaser's circular orbit may only come from that seam.
     const reference = createMovementPathRun(
       PHASER_MOVEMENT_PATH,
       createSeededRng(21),
@@ -598,98 +595,48 @@ describe('Phaser shared movement path — orbit + periodic loop excursion (AH-0M
     twin.destroy();
   });
 
-  it('traces a visibly distinct path that combines the orbit with a bounded periodic loop (fails if reduced to plain driftX)', async () => {
+  it('layers a free circular orbit about the anchor (constant radius; fails if reduced to plain driftX)', async () => {
     booted = await bootScene([HarnessScene]);
     const phaser = seededPhaser(3);
     const DT = 1 / 60;
     const baseX = GAME_WIDTH / 2;
     const baseY = GAME_HEIGHT / 2;
-    const frames = Math.round(
-      (PHASER_LOOP_INTERVAL_SECONDS + PHASER_LOOP_PERIOD_SECONDS + 1) / DT,
-    );
+    const frames = Math.round(8 / DT);
 
-    let idleBeforeLoop = true;
-    let maxOrbitRadiusError = 0;
     let maxOffsetX = 0;
     let maxOffsetY = 0;
-    let maxRadiusDeviation = 0;
-    let returnedToIdleAfterExcursion = false;
-    const bounds = {
-      minX: Infinity,
-      maxX: -Infinity,
-      minY: Infinity,
-      maxY: -Infinity,
-    };
-
+    let radiusError = 0;
+    const run = phaser.movementPathRun!;
+    const anchorX = baseX - run.initialX;
+    const anchorY = baseY - run.initialY;
     for (let frame = 0; frame < frames; frame++) {
       const off = advanceMovementPath(phaser.movementPathRun, DT);
-      // Scene semantics: the shared seam's offset is added to the formation
-      // base before the entity applies its orbital ring.
-      phaser.applyFormationPosition(
-        baseX + off.x,
-        baseY + off.y,
-        DT,
-        0,
-        0,
+      // Scene semantics: the free path anchors at the spawn base minus its
+      // seeded t = 0 phase, then adds the live path offset before the entity
+      // applies its orbital ring.
+      phaser.applyFormationPosition(anchorX + off.x, anchorY + off.y, DT, 0, 0);
+
+      const radius = Math.hypot(off.x, off.y);
+      expect(radius, 'the free orbit always holds a non-zero radius').toBeGreaterThan(0);
+      radiusError = Math.max(
+        Math.abs(radius - CIRCULAR_ORBIT_RADIUS_PX),
+        radiusError,
       );
-      const t = (frame + 1) * DT;
-
-      if (t < PHASER_LOOP_INTERVAL_SECONDS - DT) {
-        // During the idle gap the offset must be zero, so the orbital slot is
-        // unchanged (the ring's centre sits on the formation base).
-        if (Math.abs(off.x) > 1e-9 || Math.abs(off.y) > 1e-9) {
-          idleBeforeLoop = false;
-        }
-        maxOrbitRadiusError = Math.max(
-          maxOrbitRadiusError,
-          Math.abs(Math.hypot(phaser.x - baseX, phaser.y - baseY) - PHASER_ORBITAL_RADIUS),
-        );
-      }
-      if (
-        t > PHASER_LOOP_INTERVAL_SECONDS + PHASER_LOOP_PERIOD_SECONDS + 0.2
-      ) {
-        if (Math.abs(off.x) < 1e-9 && Math.abs(off.y) < 1e-9) {
-          returnedToIdleAfterExcursion = true;
-        }
-      }
-
       maxOffsetX = Math.max(maxOffsetX, Math.abs(off.x));
       maxOffsetY = Math.max(maxOffsetY, Math.abs(off.y));
-      maxRadiusDeviation = Math.max(
-        maxRadiusDeviation,
-        Math.abs(Math.hypot(phaser.x - baseX, phaser.y - baseY) - PHASER_ORBITAL_RADIUS),
-      );
 
       // The live orbital-slot seam tracks the placed body, including the
-      // loop's current figure-eight offset.
+      // path's current orbit offset.
       const slot = phaser.formationSlot(baseX, baseY);
       expect(slot.x, `slot x frame ${frame}`).toBeCloseTo(phaser.x, 9);
       expect(slot.y, `slot y frame ${frame}`).toBeCloseTo(phaser.y, 9);
-
-      bounds.minX = Math.min(bounds.minX, phaser.x);
-      bounds.maxX = Math.max(bounds.maxX, phaser.x);
-      bounds.minY = Math.min(bounds.minY, phaser.y);
-      bounds.maxY = Math.max(bounds.maxY, phaser.y);
     }
 
-    // The orbit is retained while the loop is idle: exactly on the ring.
-    expect(idleBeforeLoop).toBe(true);
-    expect(maxOrbitRadiusError).toBeLessThan(1e-9);
-    // A periodic loop excursion really ran on both axes (plain driftX would
-    // leave the path offset at zero and fail these); it is bounded by the
-    // shared loop radii and returns to the formation slot.
-    expect(maxOffsetX).toBeGreaterThan(PHASER_LOOP_RADIUS_X_PX * 0.9);
-    expect(maxOffsetY).toBeGreaterThan((PHASER_LOOP_RADIUS_Y_PX / 2) * 0.9);
-    expect(maxOffsetX).toBeLessThanOrEqual(PHASER_LOOP_RADIUS_X_PX + 1e-6);
-    expect(maxOffsetY).toBeLessThanOrEqual(PHASER_LOOP_RADIUS_Y_PX / 2 + 1e-6);
-    expect(returnedToIdleAfterExcursion).toBe(true);
-    // The combined orbit + loop visibly departs from the bare orbital ring.
-    expect(maxRadiusDeviation).toBeGreaterThan(10);
-    // The bounded loop stays inside the playfield.
-    expect(bounds.minX).toBeGreaterThanOrEqual(0);
-    expect(bounds.maxX).toBeLessThanOrEqual(GAME_WIDTH);
-    expect(bounds.minY).toBeGreaterThanOrEqual(0);
-    expect(bounds.maxY).toBeLessThanOrEqual(GAME_HEIGHT);
+    // Constant-radius circular orbit on both axes (plain driftX leaves the
+    // path offset at zero).
+    expect(radiusError).toBeLessThan(1e-6);
+    expect(maxOffsetX).toBeGreaterThan(CIRCULAR_ORBIT_RADIUS_PX * 0.9);
+    expect(maxOffsetY).toBeGreaterThan(CIRCULAR_ORBIT_RADIUS_PX * 0.9);
     phaser.destroy();
   });
 });

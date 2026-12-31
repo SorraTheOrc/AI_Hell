@@ -14,15 +14,8 @@ import Phaser from 'phaser';
 
 import { bootScene, BootedGame } from '../test/gameHarness';
 import { createSeededRng } from '../core/rng';
+import { Scout, SCOUT_COLOR } from './Scout';
 import {
-  Scout,
-  SCOUT_COLOR,
-  SCOUT_WEAVE_AMPLITUDE_X_PX,
-} from './Scout';
-import {
-  SINEWAVER_WEAVE_AMPLITUDE_X_PX,
-  SINEWAVER_WEAVE_AMPLITUDE_Y_PX,
-  SINEWAVER_WEAVE_FREQUENCY_RAD_PER_SECOND,
   SINEWAVER_BULLET_COLOR,
   SINEWAVER_BULLET_SIZE,
   SINEWAVER_BULLET_SPEED,
@@ -34,6 +27,9 @@ import {
   type SineWaverConfig,
 } from './SineWaver';
 import {
+  DIAGONAL_WAVE_BOUND_X_PX,
+  DIAGONAL_WAVE_BOUND_Y_PX,
+  DIAGONAL_WAVE_WEAVE_AMPLITUDE_PX,
   advanceMovementPath,
   createMovementPathRun,
 } from '../scenes/core/movementPaths';
@@ -94,7 +90,7 @@ describe('SineWaver entity — shared weave behaviour (AH-0MXCE2GWZ005P5T5)', ()
     scout.destroy();
   });
 
-  it('rides the shared weave path as its signature behaviour, with no local component or seam override', async () => {
+  it('rides the shared diagonal-wave path as its signature behaviour, with no local component or seam override', async () => {
     booted = await bootScene([HarnessScene]);
     const before = ENEMY_MOVEMENT_REGISTRY.size;
     const sineWaver = seededSineWaver(7);
@@ -108,24 +104,21 @@ describe('SineWaver entity — shared weave behaviour (AH-0MXCE2GWZ005P5T5)', ()
       ),
     ).toBe(false);
     expect(sineWaver.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'weave',
+      'diagonal-wave',
     ]);
     sineWaver.destroy();
   });
 
-  it('uses a pronounced lateral amplitude, far wider than the Scout subtle weave', () => {
-    expect(SINEWAVER_WEAVE_AMPLITUDE_X_PX).toBeGreaterThan(
-      SCOUT_WEAVE_AMPLITUDE_X_PX * 4,
-    );
-    expect(SINEWAVER_WEAVE_AMPLITUDE_Y_PX).toBe(0);
-    expect(SINEWAVER_WEAVE_FREQUENCY_RAD_PER_SECOND).toBeGreaterThan(0);
-    expect(SINEWAVER_MOVEMENT_PATH.map((spec) => spec.id)).toEqual(['weave']);
+  it('uses the shared diagonal-wave path and a distinct body/colour scheme', () => {
+    expect(SINEWAVER_MOVEMENT_PATH.map((spec) => spec.id)).toEqual([
+      'diagonal-wave',
+    ]);
     expect(SINEWAVER_BULLET_COLOR).not.toBe(SINEWAVER_COLOR);
     expect(SINEWAVER_BULLET_SIZE).toBeGreaterThan(0);
     expect(SINEWAVER_BULLET_SPEED).toBeGreaterThan(0);
   });
 
-  it('matches the shared weave step functions tick-for-tick (no divergent copy)', async () => {
+  it('matches the shared diagonal-wave step functions tick-for-tick (no divergent copy)', async () => {
     booted = await bootScene([HarnessScene]);
     const DT = 0.05;
     const sineWaver = seededSineWaver(21);
@@ -143,33 +136,47 @@ describe('SineWaver entity — shared weave behaviour (AH-0MXCE2GWZ005P5T5)', ()
     sineWaver.destroy();
   });
 
-  it('traces a pronounced bounded lateral sinusoid (non-zero oscillation, both sides)', async () => {
+  it('traces a free diagonal wave (diagonal travel plus faster perpendicular weave; fails if plain driftX)', async () => {
     booted = await bootScene([HarnessScene]);
     const sineWaver = seededSineWaver(5);
     const run = sineWaver.movementPathRun!;
     const DT = 1 / 60;
-    // Two full weave cycles (period = 2π / frequency) plus margin.
-    const periodSeconds =
-      (2 * Math.PI) / SINEWAVER_WEAVE_FREQUENCY_RAD_PER_SECOND;
-    const frames = Math.round(2.5 * periodSeconds * (1 / DT));
+    const frames = Math.round(12 / DT);
 
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let maxAbsY = 0;
+    const xs: number[] = [];
+    const ys: number[] = [];
     for (let frame = 0; frame < frames; frame++) {
       const off = advanceMovementPath(run, DT);
-      minX = Math.min(minX, off.x);
-      maxX = Math.max(maxX, off.x);
-      maxAbsY = Math.max(maxAbsY, Math.abs(off.y));
-      // The shared weave step is bounded by its configured amplitude.
-      expect(Math.abs(off.x)).toBeLessThanOrEqual(
-        SINEWAVER_WEAVE_AMPLITUDE_X_PX + 1e-6,
+      xs.push(off.x);
+      ys.push(off.y);
+      // The wave travels inside its reflecting box plus the perpendicular weave.
+      expect(Math.abs(off.x), `x frame ${frame}`).toBeLessThanOrEqual(
+        DIAGONAL_WAVE_BOUND_X_PX + 1e-6,
+      );
+      expect(Math.abs(off.y), `y frame ${frame}`).toBeLessThanOrEqual(
+        DIAGONAL_WAVE_BOUND_Y_PX + DIAGONAL_WAVE_WEAVE_AMPLITUDE_PX + 1e-6,
       );
     }
 
-    expect(maxX).toBeGreaterThan(SINEWAVER_WEAVE_AMPLITUDE_X_PX * 0.9);
-    expect(minX).toBeLessThan(-SINEWAVER_WEAVE_AMPLITUDE_X_PX * 0.9);
-    expect(maxAbsY).toBe(0);
+    const extrema = (values: readonly number[]): number => {
+      let count = 0;
+      for (let i = 1; i < values.length - 1; i++) {
+        const before = values[i]! - values[i - 1]!;
+        const after = values[i + 1]! - values[i]!;
+        if (before === 0 || after === 0) continue;
+        if (Math.sign(before) !== Math.sign(after)) count += 1;
+      }
+      return count;
+    };
+
+    expect(Math.max(...xs) - Math.min(...xs), 'diagonal travel on x').toBeGreaterThan(
+      DIAGONAL_WAVE_BOUND_X_PX * 0.9,
+    );
+    expect(Math.max(...ys) - Math.min(...ys), 'diagonal travel on y').toBeGreaterThan(
+      DIAGONAL_WAVE_BOUND_Y_PX * 0.9,
+    );
+    // The perpendicular weave oscillates more often than the travel axis.
+    expect(extrema(ys)).toBeGreaterThan(extrema(xs));
     sineWaver.destroy();
   });
 

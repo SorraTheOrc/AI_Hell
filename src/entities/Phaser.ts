@@ -63,55 +63,24 @@ export const PHASER_ORBITAL_RADIUS = 80;
 /** Orbital angular speed (radians/s). */
 export const PHASER_ORBITAL_SPEED = 0.4;
 
-// ── Shared movement path: periodic loop excursion (AH-0MXCE2F92004P1H0) ──
+// ── Shared movement path: circular orbit (AH-0MYAIN24X003UT2E) ─────
 //
 // The Phaser keeps its orbital ring (`phaser-orbit`, above) and layers the
-// shared `loop` path from `src/scenes/core/movementPaths.ts` on top through
-// `config.movementPath`. The path offset shifts the orbit's centre in a
-// bounded figure-eight that leaves and rejoins the formation slot, so the
-// orbit and the loop compose without either owning the other. The game
-// (`PlayScene`) and every gym position the Phaser through the one
-// `advanceMovementPath` call and run identical code.
-
-/** Duration of one figure-eight loop excursion (seconds). */
-export const PHASER_LOOP_PERIOD_SECONDS = 2.4;
+// shared structural `circular-orbit` path from
+// `src/scenes/core/movementPaths.ts` on top through `config.movementPath`.
+// The path is a free, constant-radius orbit about the spawn anchor — no
+// return to a formation slot — so the ring and the path compose without
+// either owning the other. The game (`PlayScene`) and every gym position the
+// Phaser through the one `advanceMovementPath` call and run identical code.
 
 /**
- * Idle gap between loop excursions (seconds; `0` would loop continuously).
- * Longer than the wormhole spawn window (`WORMHOLE_OPEN_DURATION` +
- * `ENEMY_GROWTH_DURATION` = 2.5 s) so a spawning Phaser transits to and lands
- * on its orbital ring before the first excursion begins.
- */
-export const PHASER_LOOP_INTERVAL_SECONDS = 4;
-
-/** Lateral loop radius (px) — bounded excursion half-width around the orbit. */
-export const PHASER_LOOP_RADIUS_X_PX = 36;
-
-/**
- * Vertical loop radius (px) — the shared step traces `(Ry/2)·sin 2θ`, so the
- * loop reaches ±11 px vertically while staying inside the playfield.
- */
-export const PHASER_LOOP_RADIUS_Y_PX = 22;
-
-/**
- * The Phaser's default shared movement-path spec: the periodic `loop`
- * excursion layered on the retained orbit. The phase and interval are
- * explicit so the seeded run draws nothing from the entity's `rng` — the
- * Phaser's firing-roll sequence stays exactly where the orbit-only entity
- * left it — while the run itself is still created through the seeded
- * `createMovementPathRun` seam (`config.rng`).
+ * The Phaser's default shared movement-path spec: the free `circular-orbit`
+ * structural shape, anchored at spawn. The initial orbital angle is seeded
+ * once per entity from its own `rng`, so two Phasers orbit out of step and a
+ * seeded run replays identically.
  */
 export const PHASER_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
-  {
-    id: 'loop',
-    params: {
-      periodSeconds: PHASER_LOOP_PERIOD_SECONDS,
-      intervalSeconds: PHASER_LOOP_INTERVAL_SECONDS,
-      radiusX: PHASER_LOOP_RADIUS_X_PX,
-      radiusY: PHASER_LOOP_RADIUS_Y_PX,
-      phase: 0,
-    },
-  },
+  { id: 'circular-orbit' },
 ]);
 
 /** Firing interval (ms) — how often Phasers fire in predictable cycles. */
@@ -206,8 +175,8 @@ export interface PhaserConfig {
   movementId?: string;
   /**
    * Shared movement-path layer (AH-0MXCE29Y80029ADH). Defaults to
-   * {@link PHASER_MOVEMENT_PATH} (periodic `loop` excursion, AH-0MXCE2F92004P1H0)
-   * layered on the retained orbital ring; pass an explicit spec or `[]` to
+   * {@link PHASER_MOVEMENT_PATH} (free `circular-orbit` shape) layered on the
+   * retained orbital ring; pass an explicit spec or `[]` to
    * override (e.g. a zero-offset reference probe in tests).
    */
   movementPath?: MovementPathSpec | readonly MovementPathSpec[];
@@ -512,9 +481,12 @@ export class PhaserEntity extends BaseEnemy {
       typeof phase === 'number' ? phase : 0,
       PHASER_ORBITAL_RADIUS,
     );
+    // Free path displacement relative to spawn: the seeded initial phase is
+    // cancelled against the spawn base, so at spawn the slot sits exactly on
+    // the orbital ring around the supplied formation base.
     return {
-      x: slot.x + (path?.x ?? 0),
-      y: slot.y + (path?.y ?? 0),
+      x: slot.x + ((path?.x ?? 0) - (path?.initialX ?? 0)),
+      y: slot.y + ((path?.y ?? 0) - (path?.initialY ?? 0)),
     };
   }
 

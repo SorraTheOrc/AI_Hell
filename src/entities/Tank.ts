@@ -60,44 +60,23 @@ export const TANK_HOLD_POSITION_SECONDS = 2.5;
 /** Formation drift speed — slower than Scout (40 px/s). */
 export const TANK_FORMATION_DRIFT_SPEED = 18;
 
-// ── Shared movement path: strafe descend-and-hold (AH-0MXCE2EP9003COUD) ──
+// ── Shared movement path: vertical column patrol (AH-0MYAIN24X003UT2E) ──
 //
-// The Tank flies on the shared movement-path seam
-// (`src/scenes/core/movementPaths.ts`) instead of its old local
-// `tank-hold-move` component: it descends a fixed distance, traverses
-// sideways, then holds. The speeds are deliberately slow (slower than the
-// generic strafe defaults) to retain the Tank's anchoring cadence. The path
-// is attached through `config.movementPath`, so the game (`PlayScene`) and
-// every gym position the Tank through the one `advanceMovementPath` call and
-// run identical code.
-
-/** Fixed descend distance (px, toward the bottom of the playfield). */
-export const TANK_STRAFE_DESCEND_PX = 40;
-
-/** Fixed lateral traverse distance (px). */
-export const TANK_STRAFE_TRAVERSE_PX = 60;
-
-/** Slow descend speed (px/s): ~2.9 s for the full descend. */
-export const TANK_STRAFE_DESCEND_SPEED_PX_PER_SECOND = 14;
-
-/** Slow lateral traverse speed (px/s): ~3 s for the full traverse. */
-export const TANK_STRAFE_TRAVERSE_SPEED_PX_PER_SECOND = 20;
+// The Tank flies the shared structural `vertical-patrol` path
+// (`src/scenes/core/movementPaths.ts`): a slow up-and-down oscillation about
+// its spawn anchor that never leaves its column, keeping the archetype's
+// heavy anchoring feel. The path is attached through `config.movementPath`,
+// so the game (`PlayScene`) and every gym position the Tank through the one
+// `advanceMovementPath` call and run identical code.
 
 /**
- * The Tank's default shared movement-path spec: the slow `strafe`
- * descend → traverse → hold path. The lateral direction is seeded once per
- * entity from the entity's own `rng` (params omit `direction`).
+ * The Tank's default shared movement-path spec: the free `vertical-patrol`
+ * structural shape, anchored at spawn. The initial patrol phase is seeded
+ * once per entity from its own `rng`, so two Tanks oscillate out of step and
+ * a seeded run replays identically.
  */
 export const TANK_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
-  {
-    id: 'strafe',
-    params: {
-      descendPx: TANK_STRAFE_DESCEND_PX,
-      traversePx: TANK_STRAFE_TRAVERSE_PX,
-      descendSpeed: TANK_STRAFE_DESCEND_SPEED_PX_PER_SECOND,
-      traverseSpeed: TANK_STRAFE_TRAVERSE_SPEED_PX_PER_SECOND,
-    },
-  },
+  { id: 'vertical-patrol' },
 ]);
 
 export interface TankConfig {
@@ -146,13 +125,13 @@ export interface TankConfig {
   /**
    * Explicit movement component id (AH-0MXCF2Q1F0054NCU). The Tank has no
    * default component any more — its motion is the shared movement path
-   * (`movementPath`, slow strafe, AH-0MXCE2EP9003COUD) — so this attaches
+   * (`movementPath`, the free vertical-patrol shape) — so this attaches
    * any registered component id (e.g. `tank-hold-move`) when set.
    */
   movementId?: string;
   /**
    * Shared movement-path layer (AH-0MXCE29Y80029ADH). Defaults to
-   * {@link TANK_MOVEMENT_PATH} (slow descend → traverse → hold); pass an
+   * {@link TANK_MOVEMENT_PATH} (free vertical column patrol); pass an
    * explicit spec or `[]` to override (e.g. a zero-offset reference probe
    * in tests).
    */

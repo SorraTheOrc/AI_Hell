@@ -26,7 +26,7 @@ import { eliteMineralBump } from '../core/eliteReward';
 import { ELITE_AURA_RING_COUNT, ELITE_TAG_TEXT } from '../entities/BaseEnemy';
 import { RULES_STORAGE_KEY } from '../core/rules';
 import type { EnemyEntity } from '../entities/enemyFactory';
-import { Scout, SCOUT_WEAVE_AMPLITUDE_X_PX } from '../entities/Scout';
+import { Scout } from '../entities/Scout';
 import { advanceGame, bootScene } from '../test/gameHarness';
 import { LEVELS, type LevelDefinition, type WaveDefinition } from '../waves/Formations';
 import { GameOverScene } from './GameOverScene';
@@ -283,10 +283,18 @@ describe('PlayScene — elite behaviours (AH-0MWU665XK000ZT4S)', () => {
     expect(scene.isTransitioning()).toBe(false);
 
     // Burst outward: the pair's separation grows from the spawn jitter to the
-    // full mirrored burst distance (measured pair-relative, so the formation's
-    // own drift cancels out), then holds once the burst has settled.
+    // full mirrored burst distance (measured pair-relative on the burst-only
+    // geometry — each child's free movement-path offset is subtracted so the
+    // diagonal-run shapes cancel out), then holds once the burst has settled.
+    const burstX = (child: {
+      x: number;
+      movementPathRun?: { x: number; initialX?: number };
+    }): number =>
+      child.x -
+      ((child.movementPathRun?.x ?? 0) -
+        (child.movementPathRun?.initialX ?? 0));
     const separation = (): number =>
-      Math.abs(children[0].x - children[1].x);
+      Math.abs(burstX(children[0]) - burstX(children[1]));
     const atSpawn = separation();
     expect(atSpawn).toBeCloseTo(2 * ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX, 3);
 
@@ -301,17 +309,11 @@ describe('PlayScene — elite behaviours (AH-0MWU665XK000ZT4S)', () => {
         (ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX +
           ELITE_SPLITTER_CHILD_BURST_DISTANCE_PX);
       const settled = separation();
-      // The children weave ±SCOUT_WEAVE_AMPLITUDE_X_PX around their slots on
-      // the shared Scout path (AH-0MXCE2E58004JS1U), so the pair's separation
-      // oscillates up to 2× the amplitude around the burst distance.
-      const weaveBand = 2 * SCOUT_WEAVE_AMPLITUDE_X_PX;
-      expect(settled).toBeGreaterThan(full - weaveBand);
-      expect(settled).toBeLessThan(full + weaveBand);
+      expect(settled).toBeCloseTo(full, 3);
       // … and does not keep separating (no permanent movement class): after
-      // half a second the pair is still inside that same weave band.
+      // half a second the burst geometry is unchanged.
       scene.tick(0.5);
-      expect(separation()).toBeGreaterThan(full - weaveBand);
-      expect(separation()).toBeLessThan(full + weaveBand);
+      expect(separation()).toBeCloseTo(full, 3);
 
       // Settled children are fully combat-ready: they can still be hit.
       killWithPlayerBullets(scene, children[0]);
@@ -353,7 +355,9 @@ describe('PlayScene — elite behaviours (AH-0MWU665XK000ZT4S)', () => {
       // drift, so a 19 px window leaves no room for a whole `driftX` shift.
       scene.tick(0.016);
       for (const child of children) {
-        expect(Math.abs(child.x - deathX)).toBeLessThan(
+        const run = child.movementPathRun;
+        const pathX = run ? run.x - run.initialX : 0;
+        expect(Math.abs(child.x - pathX - deathX)).toBeLessThan(
           ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX + 15,
         );
       }

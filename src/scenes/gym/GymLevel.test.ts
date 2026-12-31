@@ -634,27 +634,29 @@ describe('GymLevel — wormhole emergence parity (AH-0MV8BSMXC0097KLW)', () => {
     }
   });
 
-  it('lands every enemy exactly on its (live, drifting) formation slot at the end of the spawn animation', async () => {
+  it('lands every enemy on its spawn-anchored slot at the end of the spawn animation', async () => {
     const wave = scoutWave(4);
     const scene = await bootWave(wave);
     const enemies = formationEnemies(scene);
     const group = wave.groups[0];
-    // Enemies rest on their live formation slot: base + drift, plus the
-    // shared formation offset (the same arithmetic `_moveEnemies` applies).
-    const drift = scene.getFormationDriftX();
-    const slots = getFormationBuilder(group.formation)(group.count).map(
-      (offset) => ({
-        x: group.startX + drift + offset.col * group.spacingX,
-        y: group.startY + offset.row * group.spacingY,
-      }),
-    );
-
+    // The Scout is a free-path archetype (AH-0MYAIN24X003UT2E): it anchors at
+    // the spawn base (not the drifting formation base) and its slot is the
+    // spawn base + offset + its live path displacement.
+    const offsets = getFormationBuilder(group.formation)(group.count);
     scene.finishSpawnAnimations();
-
     enemies.forEach((enemy, index) => {
-      // The snap lands on the slot; scout wiggle is up to ±2 px around it.
-      expect(Math.abs(enemy.x - slots[index].x)).toBeLessThanOrEqual(3);
-      expect(Math.abs(enemy.y - slots[index].y)).toBeLessThanOrEqual(3);
+      const offset = offsets[index]!;
+      const run = (enemy as unknown as {
+        movementPathRun?: { x: number; y: number; initialX: number; initialY: number };
+      }).movementPathRun;
+      const pathX = run ? run.x - run.initialX : 0;
+      const pathY = run ? run.y - run.initialY : 0;
+      expect(
+        Math.abs(enemy.x - (group.startX + offset.col * group.spacingX + pathX)),
+      ).toBeLessThanOrEqual(3);
+      expect(
+        Math.abs(enemy.y - (group.startY + offset.row * group.spacingY + pathY)),
+      ).toBeLessThanOrEqual(3);
       expect(enemy.isSpawning).toBe(false);
     });
   });

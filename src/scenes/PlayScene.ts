@@ -103,7 +103,11 @@ import {
   FormationReanchorController,
   type FormationReanchorCandidate,
 } from './core/formationReanchor';
-import { advanceMovementPath } from './core/movementPaths';
+import {
+  advanceMovementPath,
+  isFreeMovementPathRun,
+  resolveMovementPathBase,
+} from './core/movementPaths';
 import {
   resolveSpawnTransitTarget,
   type SpawnTransitEntity,
@@ -843,6 +847,11 @@ export class PlayScene extends CombatScene<
   private readonly enemyEntityCache: EnemyEntity[] = [];
   /** Bodies positioned this frame, wrapped in place by the shared wrap seam. */
   private readonly positionedScratch: WrapAwareBody[] = [];
+  /**
+   * Reusable base for the shared movement-path anchor rule (free paths anchor
+   * at spawn, tethered paths on the formation base) — allocation-free.
+   */
+  private readonly pathBaseScratch = { x: 0, y: 0 };
   /**
    * Diver re-anchor candidates for this frame, pooled: the array and its
    * candidate objects are reused, and `FormationReanchorController.apply()`
@@ -2454,7 +2463,12 @@ export class PlayScene extends CombatScene<
     // scene owns the live base below, `resolveSpawnTransitTarget` owns
     // "autonomous exemption → orbital live slot → grid offset". See
     // `src/scenes/core/spawnTransit.ts` for the rationale.
+    const run = entity.movementPathRun;
+    const freePath = isFreeMovementPathRun(run);
     const transitBase = (): SpawnTransitPoint => {
+      // A free-path archetype anchors at its spawn base (no formation drift);
+      // the shared seam adds its live path displacement on top.
+      if (freePath) return { x: spawn.startX, y: spawn.startY };
       // Track the live formation slot so formation drift/march during the
       // transit is followed and the enemy lands exactly on it.
       const isMarch = cfg.formationKind === 'march';
@@ -2540,9 +2554,6 @@ export class PlayScene extends CombatScene<
     // world x would add the drift a second time and teleport the children a
     // whole formation-width clear of the wreck (AH-0MWZERK75006FD3B).
     // Reusing the parent's own slot keeps the child at the death site.
-    const startX = parent
-      ? parent.startX + spawn.offset.x
-      : x - this.driftX;
     const child = createEnemyFromConfig(
       this,
       cfg,
@@ -2552,6 +2563,14 @@ export class PlayScene extends CombatScene<
       this.rng,
       enemyForceFieldHits(this.waveManager.level, cfg),
     );
+    // A free-path child anchors at the wreck itself (no formation drift to
+    // double-count); a tethered child keeps the parent's formation base so
+    // the next frame's drift lands it on the death site (AH-0MYAIN24X003UT2E).
+    const startX = isFreeMovementPathRun(child.movementPathRun)
+      ? x
+      : parent
+        ? parent.startX + spawn.offset.x
+        : x - this.driftX;
     child.shootEnabled = enemy.shootEnabled;
     child.setEliteSplitBurst(spawn.burst);
     this.add.existing(child);
@@ -3302,24 +3321,35 @@ export class PlayScene extends CombatScene<
       const isDiver = s.entity.consumeFormationReanchor != null;
       // March-block enemies are positioned from the shared march state (which
       // already carries the drop); every other enemy keeps the global drift.
-      const baseX =
+      const formationBaseX =
         s.march && this.marchState ? this.marchState.x : s.startX + this.driftX;
-      const baseY = s.march && this.marchState ? this.marchState.y : s.startY;
+      const formationBaseY =
+        s.march && this.marchState ? this.marchState.y : s.startY;
       // A splitter elite's child leaves the wreck at speed and settles back
       // into ordinary movement (AH-0MWZERK75006FD3B). The shared stepper owns
       // the geometry; the offset is added to the slot derived above, so no
       // archetype needs a burst-aware movement path.
       const burst = stepEliteSplitBurst(s.entity.eliteSplitBurst, dt);
       // Shared movement-path layer (AH-0MXCE29Y80029ADH): the entity's path
-      // run is stepped by the one shared seam and layered on top of the
-      // formation base it already derived. `advanceMovementPath` returns the
-      // run object itself (or the frozen zero offset when there is no path),
-      // so the hot loop allocates nothing and an entity without a path stays
-      // byte-for-byte where the drift alone puts it.
-      const pathOffset = advanceMovementPath(s.entity.movementPathRun, dt);
+      // run is stepped by the one shared seam and layered on top of the base
+      // the shared anchor rule resolves — free-path archetypes anchor at their
+      // spawn base (the formation `driftX` slide is dropped for them),
+      // tethered paths keep the drifting formation base (AH-0MYAIN24X003UT2E).
+      // `advanceMovementPath` returns the run object itself (or the frozen
+      // zero offset when there is no path), so the hot loop allocates nothing.
+      const run = s.entity.movementPathRun;
+      const base = resolveMovementPathBase(
+        run,
+        formationBaseX,
+        formationBaseY,
+        s.startX - (run?.initialX ?? 0),
+        s.startY - (run?.initialY ?? 0),
+        this.pathBaseScratch,
+      );
+      const pathOffset = advanceMovementPath(run, dt);
       s.entity.applyFormationPosition(
-        baseX + (isDiver ? this.reanchor.anchorX : 0) + burst.x + pathOffset.x,
-        baseY + (isDiver ? this.reanchor.anchorY : 0) + burst.y + pathOffset.y,
+        base.x + (isDiver ? this.reanchor.anchorX : 0) + burst.x + pathOffset.x,
+        base.y + (isDiver ? this.reanchor.anchorY : 0) + burst.y + pathOffset.y,
         dt,
         s.spacingX,
         s.spacingY,

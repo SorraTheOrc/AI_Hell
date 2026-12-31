@@ -68,42 +68,23 @@ export const SCOUT_BULLET_MOVEMENT: BulletMovementSpec = Object.freeze({
   params: { acceleration: 60, maxSpeed: 170 },
 });
 
-// ── Shared movement path (AH-0MXCE2E58004JS1U) ──────────────────────
+// ── Shared movement path: diagonal run (AH-0MYAIN24X003UT2E) ────────
 //
-// The Scout flies on the shared movement-path seam
-// (`src/scenes/core/movementPaths.ts`, AH-0MXCE29Y80029ADH) instead of its
-// old local 2 px `scout-wiggle` component: a subtle lateral `weave` with an
-// occasional Galaxian-style `swoop` sortie that leaves the slot and eases
-// back to it. The path is attached through `config.movementPath`, so the
-// game (`PlayScene`) and every gym position the Scout through the one
+// The Scout flies the shared structural `diagonal-run` path
+// (`src/scenes/core/movementPaths.ts`): a constant-speed diagonal crossing
+// that reflects in its travel box around the spawn anchor, with no return to
+// a formation slot. The path is attached through `config.movementPath`, so
+// the game (`PlayScene`) and every gym position the Scout through the one
 // `advanceMovementPath` call and run identical code.
 
 /**
- * Subtle lateral weave amplitude (px). The deep sine travel is the shared
- * `weave` step, not an archetype-local wiggle: noticeably wider than the
- * old ±2 px wiggle, while staying well inside one formation column so the
- * V-formation still reads as a V.
- */
-export const SCOUT_WEAVE_AMPLITUDE_X_PX = 8;
-
-/** Weave angular frequency (rad/s); a gentle drift like the old wiggle rate. */
-export const SCOUT_WEAVE_FREQUENCY_RAD_PER_SECOND = 2.0;
-
-/**
- * The Scout's default shared movement-path spec: the subtle `weave` plus a
- * periodic `swoop` sortie (default 0.9 s arc, 4–8 s seeded gap, 60 px / 24 px
- * peaks — wide enough to read as a break-away, returning exactly to the
- * slot). Seeded once per entity from the entity's own `rng`.
+ * The Scout's default shared movement-path spec: the free `diagonal-run`
+ * structural shape, anchored at spawn. The seeded start position and heading
+ * come from the entity's own `rng` through the shared `seedDiagonalRun`, so
+ * every Scout crosses its own diagonal and a seeded run replays identically.
  */
 export const SCOUT_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
-  {
-    id: 'weave',
-    params: {
-      amplitudeX: SCOUT_WEAVE_AMPLITUDE_X_PX,
-      frequency: SCOUT_WEAVE_FREQUENCY_RAD_PER_SECOND,
-    },
-  },
-  { id: 'swoop' },
+  { id: 'diagonal-run' },
 ]);
 
 /**
@@ -169,13 +150,13 @@ export interface ScoutConfig {
   /**
    * Explicit movement component id (AH-0MXCF2Q1F0054NCU). The Scout has no
    * default component any more — its motion is the shared movement path
-   * (`movementPath`, weave + swoop, AH-0MXCE2E58004JS1U) — so this attaches
+   * (`movementPath`, the free diagonal-run shape) — so this attaches
    * any registered component id (e.g. `scout-wiggle`) when set.
    */
   movementId?: string;
   /**
    * Shared movement-path layer (AH-0MXCE29Y80029ADH). Defaults to
-   * {@link SCOUT_MOVEMENT_PATH} (weave + periodic swoop); pass an explicit
+   * {@link SCOUT_MOVEMENT_PATH} (free diagonal-run shape); pass an explicit
    * spec or `[]` to override (e.g. a zero-offset reference probe in tests).
    */
   movementPath?: MovementPathSpec | readonly MovementPathSpec[];
@@ -241,7 +222,7 @@ export class Scout extends BaseEnemy {
       movementPath: config.movementPath ?? SCOUT_MOVEMENT_PATH,
     };
     // The Scout no longer registers a local movement component by default
-    // (AH-0MXCE2E58004JS1U): its default motion is the shared weave + swoop
+    // (AH-0MYAIN24X003UT2E): its default motion is the shared diagonal-run
     // path above. An explicit `movementId` still attaches a registered
     // component (AH-0MXCF2Q1F0054NCU).
     super(

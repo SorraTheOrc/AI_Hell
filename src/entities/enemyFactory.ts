@@ -296,7 +296,7 @@ function buildEnemyEntity(
     // body; its distinct behaviour is the shared `march` movement policy, not
     // a new entity class. Unknown keys fall back to Scout — deterministic
     // behaviour for Save As custom enemies without a dedicated entity class.
-    // Neither carries the Scout's default weave + swoop movement path
+    // Neither carries the Scout's default diagonal-run movement path
     // (AH-0MXCE2E58004JS1U): march keeps its bounded stepping descent and a
     // custom fallback keeps the pre-path behaviour (an empty path spec instead
     // of the Scout class default).

@@ -19,13 +19,13 @@ import {
   SCOUT_FIRE_INTERVAL,
   SCOUT_MOVEMENT_PATH,
   SCOUT_SIZE,
-  SCOUT_WEAVE_AMPLITUDE_X_PX,
   Scout,
   type ScoutConfig,
   type FormationOffset,
 } from './Scout';
 import {
-  SWOOP_PEAK_Y_PX,
+  DIAGONAL_RUN_BOUND_X_PX,
+  DIAGONAL_RUN_BOUND_Y_PX,
   advanceMovementPath,
   createMovementPathRun,
 } from '../scenes/core/movementPaths';
@@ -379,32 +379,28 @@ describe('Scout entity (visuals, firing, destruction)', () => {
 
   it('scouts pass freely through each other — overlapping scouts neither repel nor separate (GDD §2.6)', async () => {
     booted = await bootScene([HarnessScene]);
+    // Identical seeded paths: any collision repulsion would push the bodies
+    // apart, so co-location proves scouts pass freely through each other.
     const left = new Scout(booted.scene, {
       x: 480,
       y: 270,
       formationOffset: { row: 0, col: 0 },
+      rng: () => 0.5,
     });
     const right = new Scout(booted.scene, {
       x: 480,
       y: 270,
       formationOffset: { row: 0, col: 0 },
+      rng: () => 0.5,
     });
 
     left.applyFormationPosition(480, 270, 0.016, 26, 22);
     right.applyFormationPosition(480, 270, 0.016, 26, 22);
 
-    // A collision system would push overlapping bodies apart (by at least
-    // one full body width). Here the scouts stay co-located: y is exact
-    // (the weave is lateral — amplitudeY 0 — and no swoop sortie has begun
-    // within 16 ms), x differs only by each scout's independent weave
-    // offset (bounded by the weave amplitude, SCOUT_WEAVE_AMPLITUDE_X_PX).
     expect(left.alive).toBe(true);
     expect(right.alive).toBe(true);
-    expect(left.y).toBe(270);
-    expect(right.y).toBe(270);
-    expect(Math.abs(left.x - right.x)).toBeLessThanOrEqual(
-      2 * SCOUT_WEAVE_AMPLITUDE_X_PX + 1e-6,
-    );
+    expect(left.x).toBeCloseTo(right.x, 9);
+    expect(left.y).toBeCloseTo(right.y, 9);
   });
 
   it('firing is unaffected by headless audio — audio helpers are safe no-ops without an AudioContext', async () => {
@@ -629,13 +625,12 @@ describe('Scout shared movement path — weave + swoop sortie (AH-0MXCE2E58004JS
       Object.prototype.hasOwnProperty.call(Scout.prototype, 'applyFormationPosition'),
     ).toBe(false);
     expect(scout.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'weave',
-      'swoop',
+      'diagonal-run',
     ]);
     scout.destroy();
   });
 
-  it('matches the shared weave + swoop step functions tick-for-tick (no divergent copy)', async () => {
+  it('matches the shared diagonal-run step function tick-for-tick (no divergent copy)', async () => {
     booted = await bootScene([HarnessScene]);
     const DT = 0.05;
 
@@ -656,75 +651,43 @@ describe('Scout shared movement path — weave + swoop sortie (AH-0MXCE2E58004JS
     scout.destroy();
   });
 
-  it('traces a visibly distinct path from plain driftX: weave oscillation plus a swoop sortie', async () => {
+  it('traces a free diagonal run (bounded on both axes, fails if reverted to plain driftX)', async () => {
     booted = await bootScene([HarnessScene]);
     const scout = seededScout(3);
     const run = scout.movementPathRun!;
     const DT = 1 / 60;
-    // 12 s covers the largest seeded idle gap (8 s) plus the 0.9 s sortie.
     const frames = Math.round(12 / DT);
 
     let maxAbsX = 0;
     let maxAbsY = 0;
-    let sortieBeyondWeave = false;
-    let weaveWithinAmplitude = true;
     for (let frame = 0; frame < frames; frame++) {
       const off = advanceMovementPath(run, DT);
       maxAbsX = Math.max(maxAbsX, Math.abs(off.x));
       maxAbsY = Math.max(maxAbsY, Math.abs(off.y));
-      if (Math.abs(off.x) > SCOUT_WEAVE_AMPLITUDE_X_PX + 1) sortieBeyondWeave = true;
-      // While no sortie is active the offset is the weave alone: lateral
-      // only, bounded by the subtle amplitude.
-      if (Math.abs(off.y) === 0 && Math.abs(off.x) > SCOUT_WEAVE_AMPLITUDE_X_PX) {
-        weaveWithinAmplitude = false;
-      }
+      // A free diagonal run reflects inside its travel box around spawn.
+      expect(Math.abs(off.x)).toBeLessThanOrEqual(DIAGONAL_RUN_BOUND_X_PX + 1e-6);
+      expect(Math.abs(off.y)).toBeLessThanOrEqual(DIAGONAL_RUN_BOUND_Y_PX + 1e-6);
     }
 
-    // Weave: lateral travel exceeds a negligible wiggle (plain driftX would
-    // leave the whole path offset at zero).
-    expect(maxAbsX).toBeGreaterThan(SCOUT_WEAVE_AMPLITUDE_X_PX * 0.9);
-    // Swoop: the periodic sortie breaks away beyond the weave on both axes
-    // (the weave is lateral only — amplitudeY 0 — so y travel proves the
-    // swoop). A weave-only path fails this.
-    expect(sortieBeyondWeave).toBe(true);
-    expect(maxAbsY).toBeGreaterThan(SWOOP_PEAK_Y_PX * 0.8);
-    // The idle weave stays within its subtle bound on x.
-    expect(weaveWithinAmplitude).toBe(true);
+    // Both axes travel across the box: a plain driftX offset stays at zero
+    // and a lateral-only wiggle never touches y.
+    expect(maxAbsX).toBeGreaterThan(DIAGONAL_RUN_BOUND_X_PX * 0.9);
+    expect(maxAbsY).toBeGreaterThan(DIAGONAL_RUN_BOUND_Y_PX * 0.9);
     scout.destroy();
   });
 
-  it('eases a completed swoop sortie back to the slot and mirrors the next one', async () => {
+  it('seeds a distinct diagonal start per entity so Scouts never overlap exactly', async () => {
     booted = await bootScene([HarnessScene]);
-    const scout = seededScout(5);
-    const run = scout.movementPathRun!;
-    const DT = 1 / 60;
-
-    const peaks: number[] = [];
-    let sortieActive = false;
-    let sortiePeak = 0;
-    let idleAfterActive = false;
-    for (let frame = 0; frame < 60 * 30 && peaks.length < 2; frame++) {
-      const off = advanceMovementPath(run, DT);
-      if (Math.abs(off.y) > 1e-6) {
-        // A sortie is in flight: y is non-zero and its peak x drives the side.
-        sortieActive = true;
-        if (Math.abs(off.x) > Math.abs(sortiePeak)) sortiePeak = off.x;
-      } else if (sortieActive) {
-        // The arc ended exactly back on the slot: vertical offset is zero and
-        // the lateral offset is back inside the idle weave bound.
-        idleAfterActive = true;
-        peaks.push(sortiePeak);
-        sortieActive = false;
-        sortiePeak = 0;
-        expect(Math.abs(off.x)).toBeLessThanOrEqual(SCOUT_WEAVE_AMPLITUDE_X_PX + 1e-6);
-      }
-    }
-
-    // Two complete sorties ran; the shared swoop flips sides after each.
-    expect(idleAfterActive).toBe(true);
-    expect(peaks.length).toBe(2);
-    expect(Math.sign(peaks[0])).toBe(-Math.sign(peaks[1]));
-    scout.destroy();
+    const a = seededScout(5);
+    const b = seededScout(6);
+    const offA = advanceMovementPath(a.movementPathRun, 1 / 60);
+    const offB = advanceMovementPath(b.movementPathRun, 1 / 60);
+    expect(
+      Math.abs(offA.x - offB.x) > 1e-6 || Math.abs(offA.y - offB.y) > 1e-6,
+      'different seeds must start on different diagonal positions',
+    ).toBe(true);
+    a.destroy();
+    b.destroy();
   });
 
   it('is deterministic: identically seeded Scouts replay identical paths, different seeds diverge', async () => {

@@ -33,7 +33,6 @@ import {
   type EliteSplitSpawn,
 } from '../core/eliteMechanics';
 import { resolveSpawnTransitTarget } from '../core/spawnTransit';
-import { SCOUT_WEAVE_AMPLITUDE_X_PX } from '../../entities/Scout';
 import {
   ENEMY_ELITE_SELECT_ID,
   GYM_ELITE_NONE,
@@ -240,16 +239,27 @@ describe('GymFodderEnemies — elite parity (AH-0MWU6673N008FO1D)', () => {
     // (AH-0MWZERK75006FD3B). A whole barrier drift would blow this window.
     scene.tick(0.016);
     for (const child of children) {
-      expect(Math.abs(child.x - deathX)).toBeLessThan(
+      const pathRun = (child as unknown as {
+        movementPathRun?: { x?: number; initialX?: number };
+      }).movementPathRun;
+      const pathX = (pathRun?.x ?? 0) - (pathRun?.initialX ?? 0);
+      expect(Math.abs(child.x - pathX - deathX)).toBeLessThan(
         ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX + 15,
       );
     }
 
     // Burst outward: the shared stepper drives the pair apart to the full
-    // burst distance (measured pair-relative so the gym's formation drift
-    // cancels out), then holds once the burst has settled.
+    // burst distance (measured pair-relative on the burst-only geometry —
+    // each child's free movement-path offset is subtracted so the
+    // diagonal-run shapes cancel out), then holds once the burst has settled.
+    const burstX = (child: { x: number }): number => {
+      const run = (child as unknown as {
+        movementPathRun?: { x?: number; initialX?: number };
+      }).movementPathRun;
+      return child.x - ((run?.x ?? 0) - (run?.initialX ?? 0));
+    };
     const separation = (): number =>
-      Math.abs(children[0].x - children[1].x);
+      Math.abs(burstX(children[0]) - burstX(children[1]));
     const atSpawn = separation();
     scene.tick(0.1);
     expect(separation()).toBeGreaterThan(atSpawn + 10);
@@ -259,15 +269,9 @@ describe('GymFodderEnemies — elite parity (AH-0MWU6673N008FO1D)', () => {
       (ELITE_SPLITTER_CHILD_SPAWN_JITTER_PX +
         ELITE_SPLITTER_CHILD_BURST_DISTANCE_PX);
     const settled = separation();
-    // The children weave ±SCOUT_WEAVE_AMPLITUDE_X_PX around their slots on
-    // the shared Scout path (AH-0MXCE2E58004JS1U), so the pair's separation
-    // oscillates up to 2× the amplitude around the burst distance.
-    const weaveBand = 2 * SCOUT_WEAVE_AMPLITUDE_X_PX;
-    expect(settled).toBeGreaterThan(full - weaveBand);
-    expect(settled).toBeLessThan(full + weaveBand);
+    expect(settled).toBeCloseTo(full, 3);
     scene.tick(0.5);
-    expect(separation()).toBeGreaterThan(full - weaveBand);
-    expect(separation()).toBeLessThan(full + weaveBand);
+    expect(separation()).toBeCloseTo(full, 3);
 
     // Settled children remain fully combat-ready.
     killWithPlayerBullets(scene, children[0]);

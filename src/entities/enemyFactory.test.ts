@@ -237,7 +237,7 @@ describe('Config-aware entity seam', () => {
     scout.destroy(true);
   });
 
-  it('applies the Scout weave + swoop movement path only to the Scout key (march and custom fallback keep the pre-path slot, AH-0MXCE2E58004JS1U)', async () => {
+  it('applies the Scout diagonal-run movement path only to the Scout key (march and custom fallback keep the pre-path slot)', async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;
 
@@ -247,8 +247,7 @@ describe('Config-aware entity seam', () => {
       10, 10, { row: 0, col: 0 },
     ) as unknown as Scout;
     expect(scout.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'weave',
-      'swoop',
+      'diagonal-run',
     ]);
 
     // Space Invaders march reuses the Scout body but keeps its own bounded
@@ -302,7 +301,7 @@ describe('Config-aware entity seam', () => {
     swooper.destroy(true);
   });
 
-  it('wires the net-new SineWaver key to its own entity on the shared weave path (AH-0MXCE2GWZ005P5T5)', async () => {
+  it('wires the net-new SineWaver key to its own entity on the shared diagonal-wave path', async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;
     const cfg = {
@@ -324,7 +323,7 @@ describe('Config-aware entity seam', () => {
     expect(sineWaver.effectiveColor).toBe(0x123456);
     expect(sineWaver.effectiveSize).toBe(26);
     expect(sineWaver.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'weave',
+      'diagonal-wave',
     ]);
     sineWaver.destroy(true);
   });
@@ -356,7 +355,7 @@ describe('Config-aware entity seam', () => {
     looper.destroy(true);
   });
 
-  it('applies the Tank slow strafe movement path on the tank key (AH-0MXCE2EP9003COUD)', async () => {
+  it('applies the Tank vertical-patrol movement path on the tank key', async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;
 
@@ -367,12 +366,12 @@ describe('Config-aware entity seam', () => {
     ) as unknown as Tank;
     expect(tank.movementId).toBe(null);
     expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'strafe',
+      'vertical-patrol',
     ]);
     tank.destroy(true);
   });
 
-  it('applies the Phaser periodic loop movement path on the phaser key while keeping its orbit component (AH-0MXCE2F92004P1H0)', async () => {
+  it('applies the Phaser circular-orbit movement path on the phaser key while keeping its orbit component', async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;
 
@@ -381,15 +380,15 @@ describe('Config-aware entity seam', () => {
       DEFAULT_ENEMY_CONFIGS.phaser,
       10, 10, { row: 0, col: 0 },
     ) as unknown as PhaserEntity;
-    // The orbital ring stays; the shared periodic loop path layers on top.
+    // The orbital ring stays; the shared circular-orbit path layers on top.
     expect(phaser.movementId).toBe('phaser-orbit');
     expect(phaser.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'loop',
+      'circular-orbit',
     ]);
     phaser.destroy(true);
   });
 
-  it('layers the Swarm bounce + slot-swap path on the swarm key while keeping its cluster-drift component (AH-0MXCE2FSZ0020NUF)', async () => {
+  it('layers the Swarm spiral path on the swarm key while keeping its cluster-drift component', async () => {
     booted = await bootScene([Harness]);
     const scene = booted.scene;
 
@@ -398,12 +397,10 @@ describe('Config-aware entity seam', () => {
       DEFAULT_ENEMY_CONFIGS.swarm,
       10, 10, { row: 0, col: 0 },
     ) as unknown as Swarm;
-    // The cluster-drift component stays; the shared bounce + slot-swap path
-    // layers on top.
+    // The cluster-drift component stays; the shared spiral path layers on top.
     expect(swarm.movementId).toBe('swarm-cluster-drift');
     expect(swarm.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'bounce',
-      'slot-swap',
+      'spiral',
     ]);
     swarm.destroy(true);
   });

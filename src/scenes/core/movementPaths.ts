@@ -1037,6 +1037,13 @@ export type MovementPathEntry =
 export interface MovementPathRun extends MovementPathOffset {
   readonly entries: readonly MovementPathEntry[];
   readonly scratch: MovementPathOffset;
+  /**
+   * The path's offset at spawn (t = 0), computed once when the run is seeded.
+   * Free-path scenes subtract this from the spawn base so the entity starts
+   * exactly on its spawn slot instead of popping to the path's seeded phase.
+   */
+  readonly initialX: number;
+  readonly initialY: number;
 }
 
 /** Seeds one path entry from the injected rng. */
@@ -1134,7 +1141,25 @@ export function createMovementPathRun(
     ? (specs as readonly MovementPathSpec[])
     : [specs as MovementPathSpec];
   const entries = list.map((spec) => createMovementPathEntry(spec, rng));
-  return { entries, scratch: { x: 0, y: 0 }, x: 0, y: 0 };
+  // Seed the run's t = 0 offset once (stepping every entry with dt = 0 leaves
+  // its seeded state untouched) so free-path scenes can cancel the initial
+  // phase against the spawn base and the entity starts exactly on its slot.
+  const scratch: MovementPathOffset = { x: 0, y: 0 };
+  let initialX = 0;
+  let initialY = 0;
+  for (const entry of entries) {
+    stepMovementPathEntry(entry, 0, scratch);
+    initialX += scratch.x;
+    initialY += scratch.y;
+  }
+  return {
+    entries,
+    scratch: { x: 0, y: 0 },
+    x: initialX,
+    y: initialY,
+    initialX,
+    initialY,
+  };
 }
 
 /**
@@ -1164,4 +1189,57 @@ export function advanceMovementPath(
   run.x = x;
   run.y = y;
   return run;
+}
+
+// ── Free/tethered anchoring (the scene-facing base rule) ────────────
+
+/**
+ * Whether a movement-path run is **free** (anchored at the entity's spawn
+ * point) rather than tethered to a formation slot.
+ *
+ * A run with no entries is tethered (the pre-path behaviour: the entity sits
+ * on its formation slot). A mixed run is tethered whenever any entry is
+ * tethered, so layering a slot-anchored excursion can never silently drag a
+ * free path out of its anchor.
+ */
+export function isFreeMovementPathRun(
+  run: MovementPathRun | undefined,
+): boolean {
+  if (run === undefined || run.entries.length === 0) return false;
+  for (const entry of run.entries) {
+    if (MOVEMENT_PATH_ANCHOR_MODE[entry.id] !== 'free') return false;
+  }
+  return true;
+}
+
+/**
+ * Resolves the base a movement-path offset is added to, writing it into `out`
+ * (the caller's reusable scratch — allocation-free hot loop):
+ *
+ * - a **free** run anchors at the spawn base (`spawnBaseX`, `spawnBaseY`), so
+ *   the entity flies its shape from where it spawned and the formation's
+ *   `driftX` slide is dropped for it;
+ * - a **tethered** run (or no run) uses the live formation base
+ *   (`formationBaseX`, `formationBaseY`), byte-for-byte the pre-epic
+ *   behaviour.
+ *
+ * Shared by `PlayScene`, `GymLevel` and `GymFormationScene` so the game and
+ * every gym resolve the free/tethered base identically (AGENTS.md parity).
+ */
+export function resolveMovementPathBase(
+  run: MovementPathRun | undefined,
+  formationBaseX: number,
+  formationBaseY: number,
+  spawnBaseX: number,
+  spawnBaseY: number,
+  out: MovementPathOffset,
+): MovementPathOffset {
+  if (isFreeMovementPathRun(run)) {
+    out.x = spawnBaseX;
+    out.y = spawnBaseY;
+  } else {
+    out.x = formationBaseX;
+    out.y = formationBaseY;
+  }
+  return out;
 }

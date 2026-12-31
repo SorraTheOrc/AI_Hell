@@ -66,6 +66,9 @@ import {
 } from '../../../scenes/core/formationReanchor';
 import {
   advanceMovementPath,
+  isFreeMovementPathRun,
+  resolveMovementPathBase,
+  type MovementPathOffset,
   type MovementPathRun,
 } from '../../../scenes/core/movementPaths';
 import {
@@ -680,6 +683,22 @@ export class GymFormationScene<
    * are the same rule `PlayScene` and `GymLevel` run (D2, docs/GYM_PARITY.md).
    */
   private readonly reanchor = new FormationReanchorController();
+
+  // ── Free-path spawn anchors (AH-0MYAIN24X003UT2E)
+
+  /**
+   * The formation base each entity was spawned at, captured once in
+   * `_spawnFormation` (the portal origin). Free-path entities anchor here so
+   * their path shape never rides the formation's `driftX` slide, while
+   * tethered entities keep using the live {@link formationBaseX}. A WeakMap
+   * so destroyed/respawned entities are collected without bookkeeping.
+   */
+  private readonly spawnAnchors = new WeakMap<TEntity, MovementPathOffset>();
+  /**
+   * Reusable base for the shared movement-path anchor rule — allocation-free
+   * hot loop.
+   */
+  private readonly pathBaseScratch: MovementPathOffset = { x: 0, y: 0 };
 
   // ── Mineral layer (GDD §4.5, AH-0MUBVGI62004ED9Q) ───────────────
 
@@ -1361,6 +1380,24 @@ export class GymFormationScene<
    * base's protected `entities` (AH-0MUII3F7Q002O7WX, gap 8).
    */
   registerDynamicEntity(entity: TEntity): void {
+    // Dynamically spawned entities (e.g. elite-split children) join at their
+    // own spawn point; record the formation base that places their slot there
+    // (applyFormationPosition adds offset × spacing back) as their free-path
+    // anchor if missing (AH-0MYAIN24X003UT2E).
+    if (!this.spawnAnchors.has(entity)) {
+      const offset = entity.offset;
+      const run = entity.movementPathRun;
+      this.spawnAnchors.set(entity, {
+        x:
+          entity.x -
+          offset.col * this.config.spacingX -
+          (run?.initialX ?? 0),
+        y:
+          entity.y -
+          offset.row * this.config.spacingY -
+          (run?.initialY ?? 0),
+      });
+    }
     this.entities.push(entity);
   }
 
@@ -1894,19 +1931,26 @@ export class GymFormationScene<
       // derives, so no archetype needs a burst-aware movement path.
       const burst = stepEliteSplitBurst(entity.eliteSplitBurst, wdt);
       // Shared movement-path layer (AH-0MXCE29Y80029ADH): stepped by the one
-      // shared seam and layered on top of the formation base, exactly as
+      // shared seam and layered on top of the base the shared anchor rule
+      // resolves — free-path archetypes anchor at their spawn base (the
+      // formation `driftX` slide is dropped for them), tethered paths keep
+      // the live formation base (AH-0MYAIN24X003UT2E), exactly as
       // `PlayScene._moveEnemies` and `GymLevel._moveEnemies` do. No path →
       // the frozen zero offset (byte-for-byte today's behaviour).
-      const pathOffset = advanceMovementPath(entity.movementPathRun, wdt);
+      const run = entity.movementPathRun;
+      const anchor = this.spawnAnchors.get(entity);
+      const base = resolveMovementPathBase(
+        run,
+        this.formationBaseX,
+        this.formationBaseY,
+        anchor?.x ?? this.formationBaseX,
+        anchor?.y ?? this.formationBaseY,
+        this.pathBaseScratch,
+      );
+      const pathOffset = advanceMovementPath(run, wdt);
       entity.applyFormationPosition(
-        this.formationBaseX +
-          (isDiver ? this.reanchor.anchorX : 0) +
-          burst.x +
-          pathOffset.x,
-        this.formationBaseY +
-          (isDiver ? this.reanchor.anchorY : 0) +
-          burst.y +
-          pathOffset.y,
+        base.x + (isDiver ? this.reanchor.anchorX : 0) + burst.x + pathOffset.x,
+        base.y + (isDiver ? this.reanchor.anchorY : 0) + burst.y + pathOffset.y,
         wdt,
         config.spacingX,
         config.spacingY,
@@ -2101,6 +2145,14 @@ export class GymFormationScene<
         this.pendingSetup,
         elite,
       );
+      // Capture the spawn base for the shared free-path anchor rule before
+      // the formation drifts on (AH-0MYAIN24X003UT2E). The entity's seeded
+      // t = 0 path offset is cancelled so it starts on its slot.
+      const run = entity.movementPathRun;
+      this.spawnAnchors.set(entity, {
+        x: portal.x - (run?.initialX ?? 0),
+        y: portal.y - (run?.initialY ?? 0),
+      });
       // Wormhole-entry transit (AH-0MV8BSMXC0097KLW): spawning-capable
       // entities emerge at the portal (where the wormhole opens) and traverse
       // to their slot over the spawn window — parity with `PlayScene.spawnWave`
@@ -2124,8 +2176,21 @@ export class GymFormationScene<
         spacingX: this.config.spacingX,
         spacingY: this.config.spacingY,
       });
+      const freePath = isFreeMovementPathRun(run);
+      const transitBase = (): SpawnTransitPoint => {
+        if (!freePath) {
+          return { x: this.formationBaseX, y: this.formationBaseY };
+        }
+        // Free paths anchor at the spawn base (portal origin); the shared
+        // seam adds the live relative path displacement on top.
+        const anchor = this.spawnAnchors.get(entity);
+        return {
+          x: (anchor?.x ?? this.formationBaseX) + (run?.initialX ?? 0),
+          y: (anchor?.y ?? this.formationBaseY) + (run?.initialY ?? 0),
+        };
+      };
       const transitTarget = resolveSpawnTransitTarget(
-        transitInput({ x: this.formationBaseX, y: this.formationBaseY }),
+        transitInput(transitBase()),
       );
       if (!transitTarget) entity.setPosition(slot.x, slot.y);
       // Containers are not auto-added to the display list — without this
@@ -2145,12 +2210,8 @@ export class GymFormationScene<
             ? () =>
                 // Track the live slot so base drift/march during the transit
                 // is followed and the entity lands exactly on its live slot.
-                resolveSpawnTransitTarget(
-                  transitInput({
-                    x: this.formationBaseX,
-                    y: this.formationBaseY,
-                  }),
-                ) ?? transitTarget
+                resolveSpawnTransitTarget(transitInput(transitBase())) ??
+                transitTarget
             : undefined,
         );
       }

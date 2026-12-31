@@ -146,6 +146,13 @@ interface GymSample {
 
 /** Samples the first formation entity of `scene` for `frames` frames. */
 function sampleEntity(scene: FormationGymLike, frames: number): GymSample {
+  // Motion probe: suppress player auto-fire so a low-health archetype is not
+  // destroyed mid-sample (which freezes its drawn position while the path run
+  // keeps advancing).
+  (scene as unknown as { autoFireEnabled: () => boolean }).autoFireEnabled =
+    () => false;
+  (scene as unknown as { setPlayerEnabled(enabled: boolean): boolean })
+    .setPlayerEnabled(false);
   scene.finishSpawnAnimations();
   scene.tick(0);
   const entity = scene.formationEntities[0] as ProbeEntity;
@@ -197,7 +204,7 @@ describe('structural movement — free-path archetypes in their gyms (AH-0MYAIN1
     return booted.scene as T;
   }
 
-  it.fails('Scout runs the diagonal run anchored at spawn (fails if reverted to plain driftX)', async () => {
+  it('Scout runs the diagonal run anchored at spawn (fails if reverted to plain driftX)', async () => {
     const scene = await bootFodder('scout');
     scene.finishSpawnAnimations();
     scene.tick(0);
@@ -231,7 +238,7 @@ describe('structural movement — free-path archetypes in their gyms (AH-0MYAIN1
     );
   });
 
-  it.fails('Tank runs the vertical column patrol anchored at spawn (fails if reverted to plain driftX)', async () => {
+  it('Tank runs the vertical column patrol anchored at spawn (fails if reverted to plain driftX)', async () => {
     const scene = await bootFodder('tank');
     scene.finishSpawnAnimations();
     scene.tick(0);
@@ -262,7 +269,7 @@ describe('structural movement — free-path archetypes in their gyms (AH-0MYAIN1
     );
   });
 
-  it.fails('Phaser runs the circular orbit anchored at spawn (fails if reverted to plain driftX)', async () => {
+  it('Phaser runs the circular orbit anchored at spawn (fails if reverted to plain driftX)', async () => {
     const scene = await bootFodder('phaser');
     scene.finishSpawnAnimations();
     scene.tick(0);
@@ -280,7 +287,7 @@ describe('structural movement — free-path archetypes in their gyms (AH-0MYAIN1
     ).toBeLessThan(1e-4);
   });
 
-  it.fails('Swarm runs the spiral anchored at spawn (fails if reverted to plain driftX)', async () => {
+  it('Swarm runs the spiral anchored at spawn (fails if reverted to plain driftX)', async () => {
     const scene = await bootFodder('swarm');
     scene.finishSpawnAnimations();
     scene.tick(0);
@@ -307,8 +314,10 @@ describe('structural movement — free-path archetypes in their gyms (AH-0MYAIN1
     ).toBeGreaterThan(1);
   });
 
-  it.fails('Sine Waver runs the diagonal wave anchored at spawn (fails if reverted to plain driftX)', async () => {
+  it('Sine Waver runs the diagonal wave anchored at spawn (fails if reverted to plain driftX)', async () => {
     const scene = await bootGym(GymSineWaver);
+    (scene as unknown as { autoFireEnabled: () => boolean }).autoFireEnabled =
+      () => false;
     scene.finishSpawnAnimations();
     scene.tick(0);
     const entity = scene.formationEntities[0] as ProbeEntity;

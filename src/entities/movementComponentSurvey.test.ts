@@ -319,22 +319,20 @@ describe('Factory entities share the one registry (AH-0MXCF2UUN005QUAQ AC2)', ()
       expect(movementComponentIdForArchetype(key)).toBe(id);
     }
     expect(phaser.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'loop',
+      'circular-orbit',
     ]);
     expect(tank.movementId).toBe(null);
     expect(tank.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'strafe',
+      'vertical-patrol',
     ]);
     expect(scout.movementId).toBe(null);
     expect(scout.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'weave',
-      'swoop',
+      'diagonal-run',
     ]);
     const swarm = entities[1];
     expect(swarm.movementId).toBe(SWARM_CLUSTER_DRIFT_ID);
     expect(swarm.movementPathRun?.entries.map((entry) => entry.id)).toEqual([
-      'bounce',
-      'slot-swap',
+      'spiral',
     ]);
 
     // Hooks used by the runtime case above are the factory's own entries.

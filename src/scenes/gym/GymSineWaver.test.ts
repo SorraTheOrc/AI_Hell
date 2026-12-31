@@ -1,11 +1,11 @@
 /**
- * GymSineWaver parity tests (AH-0MXCE2GWZ005P5T5).
+ * GymSineWaver parity tests.
  *
  * The dedicated `GymSineWaver` scene exercises the same shared factory and the
- * same shared `weave` movement path the game runs: the formation comes from
- * the `sine-waver` config row, every spawn is a `SineWaver` built through
+ * same shared `diagonal-wave` movement path the game runs: the formation comes
+ * from the `sine-waver` config row, every spawn is a `SineWaver` built through
  * `createEnemyFromConfig`, and its motion is the shared movement-path run
- * layered by `GymFormationScene`.
+ * layered by `GymFormationScene` (free, anchored at spawn).
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,10 +14,12 @@ import { bootScene, type BootedGame } from '../../test/gameHarness';
 import { DEFAULT_CONFIG } from '../../core/config';
 import { DEFAULT_ENEMY_CONFIGS } from '../../core/enemyConfig';
 import { resetConfigStore, seedConfigStore } from '../../core/configStore';
+import { SineWaver } from '../../entities/SineWaver';
 import {
-  SineWaver,
-  SINEWAVER_WEAVE_AMPLITUDE_X_PX,
-} from '../../entities/SineWaver';
+  DIAGONAL_WAVE_BOUND_X_PX,
+  DIAGONAL_WAVE_BOUND_Y_PX,
+  DIAGONAL_WAVE_WEAVE_AMPLITUDE_PX,
+} from '../core/movementPaths';
 import { GymSineWaver, GYM_SINEWAVER_HINT } from './GymSineWaver';
 
 describe('GymSineWaver — dedicated R-Type-style sine waver gym parity', () => {
@@ -56,41 +58,57 @@ describe('GymSineWaver — dedicated R-Type-style sine waver gym parity', () => 
     for (const entity of scene.formationEntities) {
       expect(scene.children.list).toContain(entity);
       expect(entity.movementPathRun?.entries.map((entry) => entry.id)).toEqual(
-        ['weave'],
+        ['diagonal-wave'],
       );
     }
   });
 
-  it('runs the shared weave path (visible sinusoidal swing bounded by the amplitude)', async () => {
+  it('runs the shared diagonal-wave path anchored at spawn (diagonal travel plus faster weave)', async () => {
     const scene = await boot();
+    (scene as unknown as { autoFireEnabled: () => boolean }).autoFireEnabled =
+      () => false;
+    // Remove the ship so no player/bullet collision can destroy a probe mid-run.
+    (scene as unknown as { setPlayerEnabled(enabled: boolean): boolean })
+      .setPlayerEnabled(false);
     scene.finishSpawnAnimations();
     scene.tick(0);
     const entities = scene.formationEntities as SineWaver[];
-    // Offset relative to the drifting formation base isolates the shared path
-    // layer (plus the constant formation-column spacing) from the retained
-    // driftX base.
-    const minRel = entities.map(() => Infinity);
-    const maxRel = entities.map(() => -Infinity);
+    const anchors = entities.map((entity) => ({
+      x: entity.x - (entity.movementPathRun?.x ?? 0),
+      y: entity.y - (entity.movementPathRun?.y ?? 0),
+    }));
+    const xSpan = entities.map(() => ({ min: Infinity, max: -Infinity }));
+    const ySpan = entities.map(() => ({ min: Infinity, max: -Infinity }));
 
-    for (let i = 0; i < 180; i++) {
-      scene.tick(0.05);
+    for (let i = 0; i < 360; i++) {
+      scene.tick(1 / 60);
       for (const [index, entity] of entities.entries()) {
-        const rel = entity.x - scene.formationX;
-        minRel[index] = Math.min(minRel[index], rel);
-        maxRel[index] = Math.max(maxRel[index], rel);
+        const run = entity.movementPathRun!;
+        const anchor = anchors[index]!;
+        // Free path: the entity stays at its spawn anchor plus its own offset
+        // while the formation base drifts on without it.
+        expect(entity.x - run.x).toBeCloseTo(anchor.x, 6);
+        expect(entity.y - run.y).toBeCloseTo(anchor.y, 6);
+        xSpan[index]!.min = Math.min(xSpan[index]!.min, run.x);
+        xSpan[index]!.max = Math.max(xSpan[index]!.max, run.x);
+        ySpan[index]!.min = Math.min(ySpan[index]!.min, run.y);
+        ySpan[index]!.max = Math.max(ySpan[index]!.max, run.y);
+        expect(Math.abs(run.x)).toBeLessThanOrEqual(
+          DIAGONAL_WAVE_BOUND_X_PX + 1e-6,
+        );
+        expect(Math.abs(run.y)).toBeLessThanOrEqual(
+          DIAGONAL_WAVE_BOUND_Y_PX + DIAGONAL_WAVE_WEAVE_AMPLITUDE_PX + 1e-6,
+        );
       }
     }
 
-    // The shared weave sweeps each member across a peak-to-peak range of two
-    // amplitudes around its slot while staying bounded by it; plain driftX
-    // would keep every entity at its fixed column (range 0).
+    expect(scene.formationX).not.toBe(anchors[0]!.x);
     for (const [index] of entities.entries()) {
-      const swing = maxRel[index] - minRel[index];
-      expect(swing).toBeLessThanOrEqual(
-        2 * SINEWAVER_WEAVE_AMPLITUDE_X_PX + 1e-6,
+      expect(xSpan[index]!.max - xSpan[index]!.min).toBeGreaterThan(
+        DIAGONAL_WAVE_BOUND_X_PX * 0.9,
       );
-      expect(swing).toBeGreaterThan(
-        2 * SINEWAVER_WEAVE_AMPLITUDE_X_PX * 0.9,
+      expect(ySpan[index]!.max - ySpan[index]!.min).toBeGreaterThan(
+        DIAGONAL_WAVE_BOUND_Y_PX * 0.9,
       );
     }
   });

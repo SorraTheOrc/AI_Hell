@@ -144,7 +144,12 @@ const AUTHORED_SCENARIOS = [
     // — below the ≥45 s sustained-action target (AH-0MXCE2EP9003COUD). The
     // same authored waves fly safely on the re-rolled seed; the showcase
     // (Pac-Man pursuers between escorts) is unchanged.
-    seed: 1000,
+    //
+    // Re-rolled again from 1000 when the free-path archetype wiring
+    // (Scout/Tank/Swarm shapes, AH-0MYAIN24X003UT2E) shifted the
+    // deterministic bot run to a 22.1 s wave-2 defeat; `1001` is the nearest
+    // seed that keeps the same authored waves over the ≥45 s target.
+    seed: 1001,
   },
   {
     name: 'promo-horde-siege',

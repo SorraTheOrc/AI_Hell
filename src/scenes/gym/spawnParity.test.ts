@@ -406,10 +406,9 @@ describe('GymLevel × PlayScene — orbital spawn transit parity (AH-0MVRMHJZS00
           break;
         }
 
-        // The gym's live formation base: the same drift the destination
-        // resolver consumes (gyms have no player-avoiding portal shift, and
-        // the probe sits far from the game's ship).
-        const baseX = probe.group.startX + gym.scene.getFormationDriftX();
+        // The Phaser is a free-path archetype (AH-0MYAIN24X003UT2E): its
+        // orbit anchors at the spawn base, not the live drifting formation.
+        const baseX = probe.group.startX;
         const baseY = probe.group.startY;
         const gymDestinations: Array<{ x: number; y: number }> = [];
 
@@ -431,9 +430,16 @@ describe('GymLevel × PlayScene — orbital spawn transit parity (AH-0MVRMHJZS00
             slot.y,
             6,
           );
-          // ...which lies on the orbital ring around the formation base.
+          // ...which lies on the orbital ring around the spawn base once the
+          // free circular-orbit path displacement is removed.
+          const run = phaser.movementPathRun;
+          const pathX = run ? run.x - run.initialX : 0;
+          const pathY = run ? run.y - run.initialY : 0;
           expect(
-            Math.hypot(destination!.x - baseX, destination!.y - baseY),
+            Math.hypot(
+              destination!.x - pathX - baseX,
+              destination!.y - pathY - baseY,
+            ),
             `frame ${frame}: Phaser ${i} is off the orbital ring`,
           ).toBeCloseTo(PHASER_ORBITAL_RADIUS, 3);
 
@@ -475,7 +481,7 @@ describe('GymLevel × PlayScene — orbital spawn transit parity (AH-0MVRMHJZS00
       // snap), in the gym and in the game.
       gym.scene.finishSpawnAnimations();
       play.scene.finishSpawnAnimations();
-      const baseX = probe.group.startX + gym.scene.getFormationDriftX();
+      const baseX = probe.group.startX;
       const baseY = probe.group.startY;
       const gymLanded = livePhasers(gym.scene);
       const playLanded = livePhasers(play.scene);
@@ -732,7 +738,7 @@ describe('GymBotTuning — inherits the level-gym spawn parity (AH-0MVRMHJZS001Z
         expect(phasers, `frame ${frame}: live Phaser count`).toHaveLength(6);
         if (getSpawnState(phasers[0] as unknown as SpawnAnimatable) === null) break;
 
-        const baseX = probe.group.startX + tuning.scene.getFormationDriftX();
+        const baseX = probe.group.startX;
         const baseY = probe.group.startY;
         for (let i = 0; i < phasers.length; i += 1) {
           const destination = spawnDestination(phasers[i]);
