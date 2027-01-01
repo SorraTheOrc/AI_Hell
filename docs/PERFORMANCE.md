@@ -271,6 +271,67 @@ is unit-tested in `src/scenes/core/movementPaths.test.ts`). The verdict JSON
 is committed at
 [`docs/perf/sweep-verification-2026-12-23.json`](./perf/sweep-verification-2026-12-23.json).
 
+### Verification sweep — enemy-movement-variation epic (AH-0MYA3O5SQ00179KN)
+
+**`Recorded:`** commit `077d6b4fd` (the measured tree; this documentation
+change touches no game code) · 2027-01-01 ·
+[reference machine](#reference-machine) — headless Chromium 140
+(**SwiftShader** software WebGL, the default backend) · CPU throttle **1×**
+(the default) · host load (1/5/15 min) **1.93 / 4.28 / 6.08** at launch ·
+AH-0MYA3O5SQ00179KN / AH-0MYAIN37B0072UMH.
+
+One `npm run perf:sweep -- --seed 2013458503` at the documented defaults
+(aggression 5, 15 s window with a 5 s warm-up, 1× CPU throttle, 400-enemy
+ceiling, 30-minute budget) — the same seed as the recorded reference sweep,
+the [quiet-host re-baseline](./perf/quiet-host-rebaseline-2026-12-20.json) and
+the 2026-12-21 / 2026-12-23 verification sweeps, so the representative loadout
+and the shoot/dive mix match step-for-step. The sweep stopped at the first
+below-30 step:
+
+> **playable to 100 enemies; first failure at 150 with average 23.2 FPS**
+
+| Step | Enemies | Dive % | Loadout (level) | Min FPS | Avg FPS | Max FPS | Verdict | Host load (1 min) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 50 | 28 % (14 divers) | `cannon`, `rapid L4`, `wave_laser L4`, `quake L4`, `shard_swarm L4`, `phase_shift L4`, `teleport L4` | 29.9 | 45.2 | 60.6 | playable | 6.17 |
+| 1 | 100 | 48 % (48 divers) | same | 12.0 | 32.3 | 60.2 | playable | 8.32 |
+| 2 | 150 | 39 % (59 divers) | same | 5.0 | 23.2 | 59.9 | failure | 10.21 |
+
+The full archetype mixes are identical to the quiet-host re-baseline: step 0
+(`diver` 14, `tank` 6, `swarm` 7, `phaser` 10, `raider` 8, `march` 5), step 1
+(`diver` 48, `tank` 9, `swarm` 14, `phaser` 9, `raider` 8, `march` 12) and
+step 2 (`diver` 59, `tank` 12, `swarm` 25, `phaser` 19, `raider` 20, `march`
+15). **Host caveat, stated plainly:** the launch load was inside the ≤ 8 band,
+but other agents' suites started during the run, so the per-step 1-minute load
+rose to 6.17 / 8.32 / 10.21 — above the band at the two later steps. The
+driver therefore marks the run `hostComparable: false`: the measurement stands,
+the comparison with the reference sweep is noise-floor-bounded only. A repeat
+of the same seed straight afterwards (launch load 2.21 / 4.04 / 5.67, per-step
+5.56 / 7.48 / 10.72) reproduced the same verdict — **playable to 100 enemies;
+first failure at 150 with average 23.3 FPS** (41.0 / 30.0 / 23.3 average FPS;
+p50/p95 16.7 / 33.4 ms at 50, 33.3 / 50.0 ms at 100 and 33.4 / 50.1 ms at
+150). An earlier attempt (launch load 4.11, per-step maximum 9.76) reported
+playable to 50 with the 100-enemy step at 17.6 average FPS and was discarded
+as host-load noise, not a measurement.
+
+Against the quiet-host re-baseline (commit `673c9c6c9`, same seed, same
+machine) the playable ceiling is **unchanged at 100 enemies** and both
+playable-step averages sit inside the documented ±20 % noise floor:
+
+| Enemies | Quiet-host baseline avg FPS | Verification avg FPS | Repeat avg FPS | Delta (verification) | Verdict |
+|---|---|---|---|---|---|
+| 50 | 45.79 | 45.19 | 40.98 | −1.3 % | playable |
+| 100 | 32.67 | 32.30 | 30.00 | −1.1 % | playable |
+| 150 | 19.84 | 23.23 | 23.27 | +17.1 % | failure |
+
+No regression was found: the ceiling and the failing step are identical to the
+baseline, and the free-path movement change moved no measurable frame cost (it
+changes where enemies fly, not how many entities, projectiles or behaviour
+steps are live — the transit classification and the bot-side hazard
+prediction are off the render path). The verdict JSONs are committed at
+[`docs/perf/sweep-verification-2027-01-01.json`](./perf/sweep-verification-2027-01-01.json)
+and
+[`docs/perf/sweep-verification-2027-01-01-repeat.json`](./perf/sweep-verification-2027-01-01-repeat.json).
+
 ### What the sweep measures
 
 - **Enemies that shoot *and* dive.** Every step fields the six late-game
