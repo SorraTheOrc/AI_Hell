@@ -20,14 +20,14 @@
  *
  * ## Red-before / green-after (the repo convention)
  *
- * Every new case is wrapped in Vitest's `it.fails` (cf.
+ * Every new case was originally wrapped in Vitest's `it.fails` (cf.
  * `src/core/enemyConfig.test.ts` and `src/vfx/impactStateFeedback.test.ts`):
- * the five structural path ids and the free/tethered metadata do not exist
- * yet, so the bodies are red on pre-change HEAD while the suite stays green.
+ * the five structural path ids and the free/tethered metadata did not exist
+ * yet, so the bodies were red on pre-change HEAD while the suite stayed green.
  * **AH-0MYAIN24X003UT2E (free-path wiring) and AH-0MYAIN2NK006E2X0
- * (tethered formalisation) flip every `it.fails` below back to a plain `it`**
- * once the shapes and wiring land; a leftover `it.fails` then fails the
- * suite.
+ * (tethered formalisation) flipped every `it.fails` below back to a plain
+ * `it`** once the shapes and wiring landed; a leftover `it.fails` then fails
+ * the suite.
  *
  * ## Pinned gym contract
  *
@@ -103,6 +103,15 @@ interface ProbeEntity {
   movementPathRun?: MovementPathRun;
 }
 
+/** Reads an entity's grid offset through the protected-field view. */
+function formationOffsetOf(entity: ProbeEntity): { row: number; col: number } {
+  return (
+    entity as unknown as {
+      formationOffset: { row: number; col: number };
+    }
+  ).formationOffset;
+}
+
 /** The formation-gym surface shared by the dedicated gyms under test. */
 interface FormationGymLike {
   formationEntities: readonly unknown[];
@@ -142,6 +151,8 @@ interface GymSample {
   positions: Array<{ x: number; y: number }>;
   /** Formation base x each frame. */
   formationXs: number[];
+  /** Formation base y each frame. */
+  formationYs: number[];
 }
 
 /** Samples the first formation entity of `scene` for `frames` frames. */
@@ -159,14 +170,16 @@ function sampleEntity(scene: FormationGymLike, frames: number): GymSample {
   const offsets: MovementPathOffset[] = [];
   const positions: Array<{ x: number; y: number }> = [];
   const formationXs: number[] = [];
+  const formationYs: number[] = [];
   for (let frame = 0; frame < frames; frame++) {
     scene.tick(DT);
     const run = entity.movementPathRun;
     offsets.push({ x: run?.x ?? 0, y: run?.y ?? 0 });
     positions.push({ x: entity.x, y: entity.y });
     formationXs.push(scene.formationX);
+    formationYs.push(scene.formationY);
   }
-  return { offsets, positions, formationXs };
+  return { offsets, positions, formationXs, formationYs };
 }
 
 describe('structural movement — free-path archetypes in their gyms (AH-0MYAIN13C0079ZQW, test-first)', () => {
@@ -381,6 +394,7 @@ describe('structural movement — tethered archetypes in their gyms (AH-0MYAIN13
 
   it('Swooper keeps its tethered swoop excursion returning exactly to its slot', async () => {
     expectAnchorMode('swoop', 'tethered');
+    const cfg = loadEnemyConfig('swooper');
     const scene = await bootGym(GymSwooper);
     scene.finishSpawnAnimations();
     scene.tick(0);
@@ -392,14 +406,34 @@ describe('structural movement — tethered archetypes in their gyms (AH-0MYAIN13
       ...sample.offsets.map((offset) => Math.abs(offset.x) + Math.abs(offset.y)),
     );
     expect(peak, 'Swooper leaves its slot').toBeGreaterThan(1);
-    const landed = sample.offsets.some(
-      (offset) => Math.abs(offset.x) < 1e-9 && Math.abs(offset.y) < 1e-9,
-    );
-    expect(landed, 'Swooper rejoins its slot exactly each cycle').toBe(true);
+
+    // Every completed sortie lands back on the *exact* formation slot: the
+    // offset is identically zero and the body sits on the slot to the last
+    // bit (not merely near it, and not merely an idle frame).
+    const offset = formationOffsetOf(entity);
+    let returns = 0;
+    for (let frame = 1; frame < sample.offsets.length; frame++) {
+      const before = sample.offsets[frame - 1]!;
+      const after = sample.offsets[frame]!;
+      if (before.x === 0 && before.y === 0) continue;
+      if (after.x !== 0 || after.y !== 0) continue;
+      returns += 1;
+      expect(sample.positions[frame]!.x).toBe(
+        sample.formationXs[frame]! + offset.col * cfg.spacingX,
+      );
+      expect(sample.positions[frame]!.y).toBe(
+        sample.formationYs[frame]! + offset.row * cfg.spacingY,
+      );
+    }
+    expect(
+      returns,
+      'Swooper rejoins its slot exactly every sortie cycle',
+    ).toBeGreaterThanOrEqual(2);
   });
 
   it('Looper keeps its tethered loop excursion returning exactly to its slot', async () => {
     expectAnchorMode('loop', 'tethered');
+    const cfg = loadEnemyConfig('looper');
     const scene = await bootGym(GymLooper);
     scene.finishSpawnAnimations();
     scene.tick(0);
@@ -411,13 +445,31 @@ describe('structural movement — tethered archetypes in their gyms (AH-0MYAIN13
       ...sample.offsets.map((offset) => Math.abs(offset.x) + Math.abs(offset.y)),
     );
     expect(peak, 'Looper leaves its slot').toBeGreaterThan(1);
-    const landed = sample.offsets.some(
-      (offset) => Math.abs(offset.x) < 1e-9 && Math.abs(offset.y) < 1e-9,
-    );
-    expect(landed, 'Looper rejoins its slot exactly each cycle').toBe(true);
+
+    // Every figure-eight cycle closes on the exact formation slot: the offset
+    // is identically zero and the body sits on the slot to the last bit.
+    const offset = formationOffsetOf(entity);
+    let returns = 0;
+    for (let frame = 1; frame < sample.offsets.length; frame++) {
+      const before = sample.offsets[frame - 1]!;
+      const after = sample.offsets[frame]!;
+      if (before.x === 0 && before.y === 0) continue;
+      if (after.x !== 0 || after.y !== 0) continue;
+      returns += 1;
+      expect(sample.positions[frame]!.x).toBe(
+        sample.formationXs[frame]! + offset.col * cfg.spacingX,
+      );
+      expect(sample.positions[frame]!.y).toBe(
+        sample.formationYs[frame]! + offset.row * cfg.spacingY,
+      );
+    }
+    expect(
+      returns,
+      'Looper rejoins its slot exactly every loop cycle',
+    ).toBeGreaterThanOrEqual(2);
   });
 
-  it.fails('march is classified tethered and steps its grid without a free path', async () => {
+  it('march is classified tethered and steps its grid without a free path', async () => {
     expect(
       marchClassification.MARCH_PATH_ID,
       'Missing MARCH_PATH_ID in src/scenes/core/marchFormation.ts.',
@@ -427,12 +479,60 @@ describe('structural movement — tethered archetypes in their gyms (AH-0MYAIN13
       'march must be classified tethered explicitly.',
     ).toBe('tethered');
 
+    const cfg = loadEnemyConfig('march');
     const scene = await bootFodder('march');
     const entity = scene.formationEntities[0] as ProbeEntity;
     expect(
       idsOf(entity),
       'march rides the formation grid, not a free movement path',
     ).toEqual([]);
-    expect(loadEnemyConfig('march').formationKind).toBe('march');
+    expect(cfg.formationKind).toBe('march');
+
+    // Behavioural guard (fails if march reverts to the plain `driftX` slide):
+    // the block holds still between discrete steps, steps one `marchStep` at
+    // the full-strength cadence, and drops one `marchDrop` on the edge
+    // reversal. Plain driftX slides on every sub-step frame and never drops.
+    scene.finishSpawnAnimations();
+    scene.tick(0);
+    const step = cfg.marchStep ?? 20;
+    const drop = cfg.marchDrop ?? 14;
+    const startY = scene.formationY;
+    // Sample sub-step frames regardless of the phase the boot left the block
+    // in: a marching block holds between steps and moves exactly one `step`
+    // when a step fires, while plain driftX slides by driftSpeed × dt (2 px)
+    // on every frame and never holds.
+    const deltas: number[] = [];
+    let previousX = scene.formationX;
+    for (let i = 0; i < 40; i++) {
+      scene.tick(0.1);
+      deltas.push(scene.formationX - previousX);
+      previousX = scene.formationX;
+    }
+    expect(deltas.some((delta) => delta === 0), 'march holds between steps').toBe(
+      true,
+    );
+    const moves = deltas.filter((delta) => delta !== 0);
+    expect(moves.length, 'the block steps during the window').toBeGreaterThan(0);
+    for (const delta of moves) {
+      expect(Math.abs(delta), 'each step is one marchStep').toBeCloseTo(step, 5);
+    }
+
+    let dropped = false;
+    for (let i = 0; i < 120 && !dropped; i++) {
+      scene.tick(1.0);
+      dropped = scene.formationY > startY;
+    }
+    expect(dropped, 'march drops a row at the arena edge').toBe(true);
+    expect(scene.formationY - startY).toBeCloseTo(drop, 5);
+
+    // The member is positioned from the live march grid base + its column
+    // offset (the shared body wiggle adds up to ±2 px), not a free anchor.
+    const offset = formationOffsetOf(entity);
+    expect(
+      Math.abs(entity.x - (scene.formationX + offset.col * cfg.spacingX)),
+    ).toBeLessThanOrEqual(3);
+    expect(
+      Math.abs(entity.y - (scene.formationY + offset.row * cfg.spacingY)),
+    ).toBeLessThanOrEqual(3);
   });
 });

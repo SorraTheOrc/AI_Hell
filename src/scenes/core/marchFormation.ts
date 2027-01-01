@@ -18,8 +18,34 @@
  * gym↔game parity. Only per-run mutable state ({@link MarchState}) is passed
  * in and returned.
  *
+ * ## Roster path identity and tethering (epic AH-0MYA3O5SQ00179KN)
+ *
+ * The marching block is the eighth in-scope roster archetype. Unlike the seven
+ * path-driven archetypes (see `src/scenes/core/movementPaths.ts`) it layers no
+ * per-entity path: its motion *is* the shared grid-stepping descent above. It
+ * therefore publishes its own roster identity, {@link MARCH_PATH_ID}, and the
+ * explicit {@link MARCH_ANCHOR_MODE} = `'tethered'` classification — every
+ * member is positioned from the shared rigid grid base, never from a free
+ * spawn anchor (AH-0MYAIN2NK006E2X0).
+ *
  * @module scenes/core/marchFormation
  */
+
+import type { MovementPathAnchorMode } from './movementPaths';
+/**
+ * Roster path identity for the classic Space Invaders marching block
+ * (epic AH-0MYA3O5SQ00179KN AC2). The block is grid-stepped by
+ * {@link advanceMarch}, so it names this identity instead of a per-entity
+ * entry in `movementPaths.ts`'s path vocabulary.
+ */
+export const MARCH_PATH_ID = 'march';
+
+/**
+ * The `march` archetype is **tethered**: every member is positioned from the
+ * shared rigid formation grid ({@link MarchState}), never anchored at a free
+ * spawn point.
+ */
+export const MARCH_ANCHOR_MODE: MovementPathAnchorMode = 'tethered';
 
 /** Default horizontal step size in px when a config does not override it. */
 export const DEFAULT_MARCH_STEP = 20;

@@ -376,15 +376,12 @@ describe('Per-component swap-in / swap-out (AH-0MXCF2UUN005QUAQ AC4)', () => {
 //
 // **RED-FIRST CONTRACT** for the "Enemy movement variation" epic
 // (parent AH-0MYA3O5SQ00179KN, AC2/AC3/AC6). These cases pin the
-// uninmplemented structural shapes and roster wiring: the five
-// `seed*/step*` pairs and `MOVEMENT_PATH_ANCHOR_MODE` do not exist yet, the
-// default `*_MOVEMENT_PATH` specs still name the old six-path vocabulary and
-// `marchFormation.ts` publishes no explicit path identity. Every case is
-// wrapped in Vitest's `it.fails` (the repo's red-before/green-after
-// convention, cf. `src/core/enemyConfig.test.ts`) so the suite stays green
-// on pre-change HEAD. **AH-0MYAIN1MD008QCAT and AH-0MYAIN24X003UT2E /
-// AH-0MYAIN2NK006E2X0 flip every `it.fails` back to a plain `it` once the
-// shapes and wiring land**; a leftover `it.fails` then fails the suite.
+// structural shapes and roster wiring. These cases were originally wrapped in
+// Vitest's `it.fails` (the repo's red-before/green-after convention, cf.
+// `src/core/enemyConfig.test.ts`) so the suite stayed green on pre-change
+// HEAD. **AH-0MYAIN1MD008QCAT, AH-0MYAIN24X003UT2E and AH-0MYAIN2NK006E2X0
+// flipped every `it.fails` back to a plain `it`** once the shapes, free-path
+// wiring and tethered march classification landed.
 //
 // The surface these tests require:
 //
@@ -512,7 +509,7 @@ describe('structural movement roster — eight archetypes, eight unique paths (A
     booted = null;
   });
 
-  it.fails('maps every in-scope archetype to its own distinct path id', () => {
+  it('maps every in-scope archetype to its own distinct path id', () => {
     const marchId = marchClassification.MARCH_PATH_ID;
     expect(
       marchId,
@@ -547,7 +544,7 @@ describe('structural movement roster — eight archetypes, eight unique paths (A
     ).toBe(8);
   });
 
-  it.fails('classifies every archetype free or tethered consistently', () => {
+  it('classifies every archetype free or tethered consistently', () => {
     const modes = anchorMetadata.MOVEMENT_PATH_ANCHOR_MODE;
     expect(
       modes,
@@ -661,13 +658,20 @@ describe('structural movement roster — eight archetypes, eight unique paths (A
         ...trace.map((offset) => Math.abs(offset.x) + Math.abs(offset.y)),
       );
       expect(peak, `${name} must leave its slot`).toBeGreaterThan(1);
-      const landed = trace.some(
-        (offset) => Math.abs(offset.x) < 1e-9 && Math.abs(offset.y) < 1e-9,
-      );
+      // Count completed cycles: a frame that was off-slot returns to an
+      // exactly-zero offset (not merely near-zero, and not just an idle frame
+      // before the first excursion).
+      let returns = 0;
+      for (let i = 1; i < trace.length; i++) {
+        const before = trace[i - 1]!;
+        const after = trace[i]!;
+        if (before.x === 0 && before.y === 0) continue;
+        if (after.x === 0 && after.y === 0) returns += 1;
+      }
       expect(
-        landed,
-        `${name} must rejoin its slot exactly each cycle (tethered)`,
-      ).toBe(true);
+        returns,
+        `${name} must rejoin its slot exactly every cycle (tethered)`,
+      ).toBeGreaterThanOrEqual(2);
     }
   });
 

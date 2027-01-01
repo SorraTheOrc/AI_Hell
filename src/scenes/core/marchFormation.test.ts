@@ -15,6 +15,8 @@ import {
   createMarchState,
   DEFAULT_MARCH_DROP,
   DEFAULT_MARCH_STEP,
+  MARCH_ANCHOR_MODE,
+  MARCH_PATH_ID,
   marchSpeedMultiplier,
   marchStepInterval,
   type MarchOptions,
@@ -208,5 +210,15 @@ describe('advanceMarch — purity and safety', () => {
   it('exposes documented defaults for step and drop', () => {
     expect(DEFAULT_MARCH_STEP).toBeGreaterThan(0);
     expect(DEFAULT_MARCH_DROP).toBeGreaterThan(0);
+  });
+});
+
+describe('march classification — explicit roster identity and tethering', () => {
+  it('publishes the unique roster path id `march`', () => {
+    expect(MARCH_PATH_ID).toBe('march');
+  });
+
+  it('classifies the marching block explicitly as tethered', () => {
+    expect(MARCH_ANCHOR_MODE).toBe('tethered');
   });
 });
