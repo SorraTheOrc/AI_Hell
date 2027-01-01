@@ -27,6 +27,7 @@ Governing rule: [`AGENTS.md` § Game Architecture Conventions](../AGENTS.md#game
 | Target intel and matchup marks added by | AH-0MWMT4STK001PSK4 (the target-aware config screen publishes the target hex's generated boss intel and marks every weapon row `▲ EFFECTIVE` / `▼ RESISTED`): the `GymHangar` row now records the `TARGET INTEL` block and the per-row matchup marks, rendered read-only through the same `buildHangarScreenModel`/`renderHangarScreen` pair the game's `HangarScene` runs, and `GymHangar.test.ts` asserts the gym model equals the game's for a known generated hex (`▲`/`▼` present, no row actionable). **Highlight scoping (AH-0MWOQSV7P002IC5Y):** whether a weapon row's verdict is highlighted is published by the model (`matchupHighlighted`) rather than derived from the render-time `actionable` flag, so the read-only gym shows exactly the game's colour/tint on a `buyable`/`upgradable`/`LOADOUT` row while an `unaffordable`/`gated`/`MAX` row stays an ordinary row; `GymHangar.test.ts` boots both scenes against one payload and asserts the model, the game render and the gym render agree row by row |
 | Weapon detail panel recorded by | AH-0MX4WT5LB0015OZG (a hangar weapon explains what it does and, on the purchase side, what the next upgrade changes): the `GymHangar` row now records the weapon detail the centre `OPTION DETAIL` panel shows — every weapon row (the `BUY`/`UPGRADE` rows and the `LOADOUT` option rows) publishes the shared model's derived lines (`buildHangarWeaponDetail`, `src/scenes/hangarWar/hangarScreen.ts`) through `buildHangarDetail`, and the gym reads the identical read-only panel content through the same `renderHangarScreen` the game's `HangarScene` runs (no row is actionable, so nothing can be bought). `GymHangar.test.ts` boots both scenes against one payload and asserts the gym's detail seam (`getDetailFor`) equals the game's model detail row by row, with the copy taken from the catalogue plus the resolved level maths — never a gym-local string. There is no tooltip overlay in either scene |
 | Auto-fit loadout rule documented by | AH-0MWOWEYZQ006IR9T (the hangar auto-fits an empty loadout on open and offers the explicit `⚡ APPLY SUGGESTED BUILDOUT` row on demand — behaviour AH-0MWOWEPO2004B0MR): the `GymHangar` row now records the shared boss-aware selector (`selectAutoLoadout`, `src/core/hangarWar/hangarAutoLoadout.ts`) and its new row as the same pure model output the game's `HangarScene` consumes, rendered read-only by the gym |
+| Death-blast radius clear recorded by | AH-0MYBO3S4K002Y7GG (the unabsorbed life-loss explosion clears the area around the ship: every ordinary enemy inside `PLAYER_DEATH_CLEAR_RADIUS` (`GAME_HEIGHT / 6`, 90 px at the 540 px design height) dies through the standard kill seam, every enemy bullet in the radius is cleared through the shared `_clearEnemyBulletsInRange` helper, and a boss takes the blast through `onAoeHitsBoss` — one implementation, `CombatScene._applyPlayerDeathBlast`, consumed by the game and every enemy-spawning gym): see [Shared death-blast radius clear](#shared-death-blast-radius-clear-ah-0mybo3s4k002y7gg); no matrix row changes |
 | Near-miss surface added by | AH-0MWL7ORK8007LXJI, retained by AH-0MX5BJWVE008B7W1 (the near-miss band lives once in `src/core/graze.ts` and is fed by one pass, `_resolveGrazePass`, inside the shared `CombatScene._handleCollisions` pipeline every combat gym inherits; the player-facing multiplier/tacho/cues are removed, so a gym exercises the same detection purely as a recording signal — [Shared near-miss (graze) band](#shared-near-miss-graze-band-ah-0mx5bjwve008b7w1-retained-from-ah-0mwl7ork8007lxji)) |
 | Leave-bot upgrade parity by | AH-0MWHF7488009RTBS (the gym's leave-bot control surface takes the same run permanent-upgrade snapshot the game's boss-victory path reads and threads it into the shipped `resolveHexCapture`, and the harness summary reads the same `defenderUpgradeBreakdown` reducer the shared map model publishes — the stored armour/firepower/systems, upgrade contribution and total rating are the game's numbers) |
 | Saved ship configurations added by | AH-0MWL8C6FE008G1E7 (the hangar captures the equipped ship as a named build and re-applies it in one action): the `GymHangar` row now records the compact `SAVED BUILDS` surface (`＋ SAVE`, `◀ ▶` selector, `▶ FLY`, `✎ RENAME`, `✖ DELETE`) — built by the same `buildHangarSavedBuildRows`/`buildHangarScreenModel` model and rendered by the same `renderHangarScreen` the game's `HangarScene` runs, so the gym presents the identical rows read-only (no handler, no apply) and `GymHangar.test.ts` asserts the gym model equals the game's including `savedBuildRows` |
@@ -1437,6 +1438,52 @@ Pinned by `src/scenes/gym/dropPlacementClearance.test.ts` (the placement
 clearance is ≥ `dropCollectRadius(POWER_UP_DROP_SIZE, 1)` on both surfaces).
 No divergence row: this is a gym-only surface corrected to match the shared
 radius.
+
+## Shared death-blast radius clear (AH-0MYBO3S4K002Y7GG)
+
+The **death-blast radius clear** — the unabsorbed life-loss explosion that
+clears the area around the ship — lives **once** in the shared combat core:
+`CombatScene._applyPlayerDeathBlast(x, y)` (`src/scenes/core/CombatScene.ts`).
+It destroys every ordinary enemy whose centre lies within
+`PLAYER_DEATH_CLEAR_RADIUS` through the standard kill seam
+(`damageEnemyViaAoe` → `finaliseEnemyKill`, so wave/score accounting runs
+exactly once), clears every enemy bullet in the same radius through the shared
+`CombatCoreScene._clearEnemyBulletsInRange` helper, and damages a boss /
+mini-boss through `onAoeHitsBoss` instead of instant-killing it. The radius is
+the exported constant `PLAYER_DEATH_CLEAR_RADIUS = GAME_HEIGHT / 6` (**90 px**
+at the 540 px design height, `src/core/constants.ts`), so the clear scales with
+the playfield and no scene hard-codes a number. Player-facing description:
+[GDD §7.2 player-death juice](./Game%20Design%20Document.md#72-visual-style).
+
+**Consumers — one implementation, every surface that can lose a life near
+enemies:**
+
+- **The game** — `PlayScene._loseLife` calls the helper directly after the
+  composed death juice (`src/scenes/PlayScene.ts`).
+- **Every enemy-spawning gym**, through the shared
+  `CombatScene.applyPlayerHit` hit lifecycle they inherit: the generic
+  `GymFormationScene` base and its subclasses `GymAsteroidStress`, `GymBoss`,
+  `GymCentipede`, `GymFodderEnemies`, `GymLooper`, `GymMinerals`,
+  `GymMiniBoss`, `GymPerformance`, `GymSineWaver`, `GymSwooper`; `GymLevel`
+  (and `GymBotTuning`, which inherits its spawn seam); `GymPowerUpsCombat`
+  (scout threats); `GymRechargeTuning` (raider groups). Threat-free gyms
+  (`GymWeapons`, `GymRhythm`, `GymPowerUpsUtility`, `GymPowerUpLeveling`,
+  `GymWeaponLeveling`, `GymWeaponTuning`, `GymPlayer`'s obstacle course, the
+  read-only screens) inherit the same helper but have no enemies to clear.
+
+A shield-absorbed hit never fires the blast (absorption returns before the
+life-loss path), and player bullets are never touched — pinned by
+`src/scenes/core/CombatScene.test.ts` (radius derivation, in/out-of-radius
+kills, bullet clear, boss hook, shield exemption).
+
+**Evidence:** `src/scenes/core/CombatScene.equivalence.test.ts` boots the game
+(`PlayScene`) and a formation gym side by side, places the same enemies and
+enemy bullets around one death point, and asserts both surfaces destroy the
+same in-radius enemies and clear the same in-radius bullets — so the gym's
+clear demonstrably runs through the game's own code path. **No matrix row
+changes:** the helper is shared core code consumed by inheritance, and no gym
+owns a second death-blast rule (the repo-wide duplicate-body guard in
+`src/scenes/core/CombatScene.equivalence.test.ts` fails if one appears).
 
 ## Maintenance contract
 
