@@ -45,7 +45,12 @@ import {
 import { TANK_MOVEMENT_PATH, Tank } from './Tank';
 import * as marchFormationModule from '../scenes/core/marchFormation';
 import * as movementPathsModule from '../scenes/core/movementPaths';
-import type { MovementPathOffset, MovementPathSpec } from '../scenes/core/movementPaths';
+import {
+  FREE_PATH_ARCHETYPE_PATH_ID,
+  FREE_PATH_ARCHETYPES,
+  type MovementPathOffset,
+  type MovementPathSpec,
+} from '../scenes/core/movementPaths';
 import {
   createEnemyMovementRegistry,
   ENEMY_MOVEMENT_REGISTRY,
@@ -562,6 +567,38 @@ describe('structural movement roster — eight archetypes, eight unique paths (A
       'march must be explicitly classified tethered in marchFormation.ts ' +
         '(AH-0MYAIN2NK006E2X0).',
     ).toBe('tethered');
+  });
+
+  it('publishes the same free-path archetype table the bot hazard model reads (AH-0MYAIN37B0072UMH)', () => {
+    // `FREE_PATH_ARCHETYPE_PATH_ID` in the shared movement seam is what the bot
+    // hazard layer classifies free-path archetypes by; it must name exactly the
+    // archetypes the shipped entity classes fly a free path for, on the same
+    // shape id, or the bot would predict the wrong motion for an archetype.
+    const archetypeKeyByName: Record<string, string> = {
+      Scout: 'scout',
+      Tank: 'tank',
+      Phaser: 'phaser',
+      Swarm: 'swarm',
+      'Sine Waver': 'sine-waver',
+      Swooper: 'swooper',
+      Looper: 'looper',
+    };
+    const fromRoster = ROSTER.map((entry) => ({
+      archetype: archetypeKeyByName[entry.name],
+      id: entry.expectedId,
+      mode: entry.mode,
+    }));
+    const freeInRoster = fromRoster
+      .filter((row) => row.mode === 'free')
+      .map((row) => ({ archetype: row.archetype, id: row.id }))
+      .sort((a, b) => a.archetype.localeCompare(b.archetype));
+    const published = FREE_PATH_ARCHETYPES.map((archetype) => ({
+      archetype,
+      id: FREE_PATH_ARCHETYPE_PATH_ID[archetype],
+    })).sort((a, b) => a.archetype.localeCompare(b.archetype));
+
+    expect(published).toEqual(freeInRoster);
+    expect(published).toHaveLength(5);
   });
 
   it(

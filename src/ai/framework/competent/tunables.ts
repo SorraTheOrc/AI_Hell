@@ -745,6 +745,19 @@ export interface CompetentBotTunables {
    */
   reverseKiteBurstMs: number;
   /**
+   * Whether the class-shaped hazard sampler predicts an **anchored** hazard —
+   * a free-path archetype (Scout, Tank, Phaser, Swarm, Sine Waver) whose motion
+   * is a bounded shape about its spawn anchor — along the arc its own fitted
+   * turn rate describes, instead of the `formation` class model's straight
+   * drift (AH-0MYAIN37B0072UMH). `false` runs the class model for those hazards
+   * exactly as before, which is what every pre-change measurement fixture was
+   * recorded with.
+   *
+   * Off in the compiled factory defaults so every pinned pre-change fixture
+   * stays byte-identical; the shipped `Default` preset turns it on.
+   */
+  anchoredHazardArcsEnabled: boolean;
+  /**
    * Reverse-thrust acceleration (px/s²) assumed by the reverse forward model
    * (AH-0MV85WGOO0066I9X · AC1).
    *
@@ -988,6 +1001,11 @@ export const COMPETENT_BOT_TUNABLES: CompetentBotTunables = {
   // Off in the compiled factory defaults so every pinned pre-change fixture
   // stays byte-identical; the shipped `Default` preset sets the burst window.
   reverseKiteBurstMs: 0,
+  // Off in the compiled factory defaults so every pinned pre-change fixture
+  // (the arena/oscillation control arms record a moving `formation` scout)
+  // stays byte-identical; the shipped `Default` preset turns the anchored
+  // free-path arc model on (AH-0MYAIN37B0072UMH).
+  anchoredHazardArcsEnabled: false,
   // Shipped ship-config defaults (asteroidsReverseThrustAcceleration /
   // asteroidsReverseMaxSpeed in src/core/configDefaults.ts); see the field
   // docs for the default/override precedence (AH-0MV85WGOO0066I9X).

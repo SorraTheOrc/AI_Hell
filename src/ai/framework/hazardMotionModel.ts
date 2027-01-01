@@ -187,6 +187,7 @@ export const HAZARD_DIVE_COMMIT_DOT = 0.5;
 export const HAZARD_CURVATURE_SATURATION_RATE = 1.2;
 
 /**
+/**
  * Extra horizon scale earned by an observed curvature, as a fraction of the
  * class scale (`0.5` → up to 1.5× the class scale at saturation). A curving
  * hazard can come back around after the straight-line control has missed, so it
@@ -194,6 +195,65 @@ export const HAZARD_CURVATURE_SATURATION_RATE = 1.2;
  * extend the window without limit.
  */
 export const HAZARD_CURVATURE_HORIZON_BOOST = 0.5;
+
+/**
+ * Turning rate (rad/s) an anchored arc is clamped to, matching the bot-side
+ * tracker's own clamp (`HAZARD_MAX_CURVATURE` in `hazardVelocity.ts`). A larger
+ * value could only come from a caller that skipped the tracker, and an
+ * unclamped rate would spin the predicted arc faster than any shipped shape.
+ */
+export const HAZARD_ANCHORED_MAX_CURVATURE = 6;
+
+/**
+ * Advances one sample of an **anchored** (free-path) hazard along its fitted
+ * arc (AH-0MYAIN37B0072UMH).
+ *
+ * The epic's free-path archetypes (Scout, Tank, Phaser, Swarm, Sine Waver) fly
+ * bounded shapes about their spawn anchor and never return to a formation slot
+ * (`src/scenes/core/movementPaths.ts`), while the bot's movement-class map
+ * still files them as `formation`: the class column drives wave balance and
+ * stays. The class model's `formation` trajectory — a straight drift that
+ * reflects at the arena bounds — therefore predicts an anchored hazard leaving
+ * its shape for good, and because the shape is bounded that prediction is
+ * systematically optimistic (measured up to ~25 px of under-predicted closest
+ * approach on the orbiting shapes).
+ *
+ * An anchored hazard is instead followed along the **arc its own fitted turn
+ * rate describes**: the velocity direction rotates by `curvature × dt` and the
+ * position advances by the midpoint velocity, so the prediction curls back
+ * with the shape. With `curvature === 0` the step is a straight line, which is
+ * exact for the diagonal-run shape and for every harness body that drifts
+ * straight — so a straight-drift measurement cannot move.
+ *
+ * @param state - Hazard position/velocity (px, px/s), advanced in place.
+ * @param curvature - Fitted turn rate (rad/s); clamped to
+ *   {@link HAZARD_ANCHORED_MAX_CURVATURE}.
+ * @param dt - Step size (seconds, `> 0`).
+ */
+export function advanceAnchoredHazardMotion(
+  state: HazardMotionScratch,
+  curvature: number,
+  dt: number,
+): void {
+  const speed = Math.hypot(state.vx, state.vy);
+  if (speed < EPS) return;
+  const rate = Number.isFinite(curvature)
+    ? Math.max(
+        -HAZARD_ANCHORED_MAX_CURVATURE,
+        Math.min(HAZARD_ANCHORED_MAX_CURVATURE, curvature),
+      )
+    : 0;
+  const turn = rate * dt;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  const nextVx = state.vx * cos - state.vy * sin;
+  const nextVy = state.vx * sin + state.vy * cos;
+  // Midpoint velocity: exact for a circular arc of constant curvature.
+  state.x += ((state.vx + nextVx) / 2) * dt;
+  state.y += ((state.vy + nextVy) / 2) * dt;
+  state.vx = nextVx;
+  state.vy = nextVy;
+}
 
 /** The player motion the sampler advances at constant velocity. */
 export interface HazardPlayerMotion {
@@ -707,6 +767,11 @@ export function predictMinimumSeparation(
   // longer for a class that can still turn onto the ship.
   const horizon = hazardHorizonFor(hazard, tunables);
 
+  const anchored =
+    hazard.anchoredArc === true &&
+    tunables.anchoredHazardArcsEnabled === true &&
+    Math.abs(hazard.curvature) > EPS;
+
   // A class path that stays on its fitted velocity over the whole window *is*
   // the fixed-velocity closest-approach solve, so return that solve exactly
   // instead of a 0.05 s sample of it (AH-0MWOKL79Z0051ZXO). The straight-line
@@ -714,7 +779,7 @@ export function predictMinimumSeparation(
   // **bit-identical** to the disabled model: otherwise sampling granularity and
   // the coarse early-out bound alone flip threat verdicts near the threshold,
   // and the sweep's control arm reports noise as a regression.
-  if (classPathIsStraightOver(hazard.movementClass, hazard, horizon, world)) {
+  if (!anchored && classPathIsStraightOver(hazard.movementClass, hazard, horizon, world)) {
     return fixedVelocityPrediction(player, hazard, horizon, world);
   }
 
@@ -753,14 +818,21 @@ export function predictMinimumSeparation(
     const time = dt * i;
     const px = player.x + player.vx * time;
     const py = player.y + player.vy * time;
-    advanceHazardMotion(
-      hazard.movementClass,
-      state,
-      px,
-      py,
-      dt,
-      world,
-    );
+    if (anchored) {
+      // An anchored free-path hazard flies a bounded shape, so its prediction
+      // follows the fitted arc instead of the class's straight drift
+      // (AH-0MYAIN37B0072UMH).
+      advanceAnchoredHazardMotion(state, hazard.curvature, dt);
+    } else {
+      advanceHazardMotion(
+        hazard.movementClass,
+        state,
+        px,
+        py,
+        dt,
+        world,
+      );
+    }
     const separation = separationBetween(
       state.x,
       state.y,

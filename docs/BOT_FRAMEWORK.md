@@ -1262,6 +1262,28 @@ baseline is `src/data/bot-tuning.json`.
 | `formation` | Linear drift plus a reflection at the arena bounds | Configured (1), plus the bounded curvature boost: its model is straight, so an observed turn is new information | the formation archetypes (`scout`, `tank`, `phaser`, `swarm`, `march`, …) |
 | `roamer` | Linear extrapolation — the “assume it keeps going” control | Configured (1), same bounded curvature boost | `asteroid`, `harvester`, `lane-traffic`, `orbital-strike` |
 
+**Anchored (free-path) hazards (AH-0MYAIN37B0072UMH).** The epic's five
+free-path archetypes — Scout, Tank, Phaser, Swarm, Sine Waver — stopped
+drifting as a formation and now fly a bounded shape about their spawn anchor,
+but their `movementClass` stays `formation` (that column drives wave balance).
+The class model's straight drift is therefore wrong for them, and because
+their shapes are bounded it is systematically optimistic. The bot carries the
+free-path classification alongside the class (`BotHazardPoint.anchored`,
+resolved through the shared `FREE_PATH_ARCHETYPE_PATH_ID` table in
+`src/scenes/core/movementPaths.ts` and `isAnchoredHazardArchetype`), and for
+the two shapes a **constant-curvature arc** describes well — the Phaser's
+circular orbit and the Swarm's spiral (`ANCHORED_ARC_ARCHETYPES`) — it
+predicts the hazard along its own fitted turn rate
+(`advanceAnchoredHazardMotion`) instead of a straight line: measured over the
+shipped shapes, `hazardMotionModel.freePath.test.ts` shows the mean absolute
+prediction error falling from 21–26 px to 10–11 px on those two. The other
+three shapes (the straight diagonal run, the slow vertical patrol and the Sine
+Waver's weave, which reverses inside the horizon) are not described by an arc
+and keep the class model byte-identical. The whole behaviour sits behind
+`anchoredHazardArcsEnabled` — off in the compiled factory defaults so every
+pinned pre-change fixture stays byte-identical, on in the shipped `Default`
+preset (`src/data/bot-tuning.json`).
+
 **The disabled-path guarantee is exact.** With `hazardMotionModelEnabled` off,
 prediction is the pre-existing constant-velocity solve **bit-for-bit** on the
 configured `hazardPredictionHorizon` — the same separation, time and threat

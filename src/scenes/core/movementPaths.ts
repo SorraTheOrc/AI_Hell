@@ -1243,3 +1243,66 @@ export function resolveMovementPathBase(
   }
   return out;
 }
+
+// ── Free-path archetypes (the shipped roster) ────────────────────────
+
+/**
+ * The five archetypes that fly a **free** structural path
+ * (AH-0MYAIN24X003UT2E, AH-0MYAIN37B0072UMH).
+ *
+ * This is the one shared answer to "which shipped archetypes own a free path?",
+ * consumed by the bot hazard layer (`isAnchoredHazardArchetype` in
+ * `src/ai/framework/enemyMovementClass.ts`), which must know that these
+ * archetypes no longer drift as a formation even though their CSV
+ * `movementClass` stays `formation` (the class column drives wave balance).
+ *
+ * **Drift guard.** `src/entities/enemyMovementWiring.test.ts` asserts this
+ * table names exactly the archetypes whose entity classes default to a *free*
+ * path (`Scout`, `Tank`, `Phaser`, `Swarm`, `Sine Waver`) on the same shape id,
+ * so the table and the shipped defaults cannot diverge.
+ */
+export type FreePathArchetype =
+  | 'scout'
+  | 'tank'
+  | 'phaser'
+  | 'swarm'
+  | 'sine-waver';
+
+/** Each free-path archetype's unique structural shape. */
+export const FREE_PATH_ARCHETYPE_PATH_ID: Readonly<
+  Record<FreePathArchetype, MovementPathId>
+> = Object.freeze({
+  scout: 'diagonal-run',
+  tank: 'vertical-patrol',
+  phaser: 'circular-orbit',
+  swarm: 'spiral',
+  'sine-waver': 'diagonal-wave',
+});
+
+/** Every free-path archetype, in vocabulary order. */
+export const FREE_PATH_ARCHETYPES: readonly FreePathArchetype[] =
+  Object.freeze([
+    'scout',
+    'tank',
+    'phaser',
+    'swarm',
+    'sine-waver',
+  ]);
+
+/**
+ * Whether `archetype` is one of the shipped free-path archetypes — an enemy
+ * that flies a bounded shape about its spawn anchor and never returns to a
+ * formation slot.
+ *
+ * An unknown, empty or absent archetype is never free (own-property lookup, so
+ * inherited keys such as `constructor` cannot match).
+ */
+export function isFreePathArchetype(
+  archetype: string | null | undefined,
+): archetype is FreePathArchetype {
+  if (!archetype) return false;
+  return Object.prototype.hasOwnProperty.call(
+    FREE_PATH_ARCHETYPE_PATH_ID,
+    archetype,
+  );
+}

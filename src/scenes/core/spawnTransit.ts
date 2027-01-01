@@ -7,12 +7,20 @@
  * **this one function** where a newly emerged enemy should travel to. The rule
  * is defined exactly once so the game and every gym cannot drift:
  *
- * 1. **Autonomous movers are exempt.** Entities that own their motion
- *    (`autonomousPositioning`, e.g. the Raider, whose patrol/attack state
- *    drives its own position) get **no** destination: they emerge at the
- *    wormhole and their own motion carries them out. Forcing a destination
- *    would fight that motion and pop the entity into place when the spawn
- *    window ends.
+ * 1. **Autonomous movers are exempt.** Entities that own their motion are
+ *    classified `autonomous` and never target a formation slot. There are two
+ *    flavours:
+ *    - a self-driven entity (`autonomousPositioning`, e.g. the Raider, whose
+ *      patrol/attack state drives its own position) gets **no** destination at
+ *      all: it emerges at the wormhole and its own motion carries it out.
+ *      Forcing a destination would fight that motion and pop the entity into
+ *      place when the spawn window ends;
+ *    - a **free-path** archetype (Scout, Tank, Phaser, Swarm, Sine Waver —
+ *      AH-0MYAIN24X003UT2E, AH-0MYAIN37B0072UMH) flies a bounded shape about
+ *      its spawn anchor and never returns to a formation slot, so its
+ *      destination is its **own live position** (its seeded path displacement
+ *      at the spawn anchor, or the live `formationSlot` it exposes) and never
+ *      a drifting formation slot.
  * 2. **Orbital entities target their live slot.** The Phaser exposes a live
  *    `formationSlot(baseX, baseY)` seam (AH-0MVEXVME1004SIIS, Q2=A); the
  *    transit targets that slot instead of the grid line, so a Phaser never
@@ -122,33 +130,74 @@ export interface SpawnTransitInput {
 }
 
 /**
+ * How the transit seam classifies an entity's motion ownership
+ * (AH-0MYAIN37B0072UMH).
+ *
+ * - `autonomous` — the entity owns its position: a self-driven mover
+ *   (`autonomousPositioning`) or a **free-path** archetype (Scout, Tank,
+ *   Phaser, Swarm, Sine Waver). No formation slot is ever targeted.
+ * - `orbital` — the entity exposes a live `formationSlot` seam but does not
+ *   fly a free path; the transit follows that slot.
+ * - `slot` — everything else (including the tethered archetypes, which return
+ *   to their formation slot): the transit targets the grid slot.
+ */
+export type SpawnTransitMoverClass = 'autonomous' | 'orbital' | 'slot';
+
+/**
+ * Classifies the entity's motion ownership — the one place the seam decides
+ * whether a free-path archetype is an autonomous mover
+ * (AH-0MYAIN37B0072UMH).
+ *
+ * Precedence is deliberate: `autonomousPositioning` first (a self-driven entity
+ * is never a path archetype), then a **free** movement-path run, then the
+ * orbital seam. A free-path entity that also exposes `formationSlot` (the
+ * Phaser) is still `autonomous` — its own live position is what the transit
+ * follows.
+ */
+export function classifySpawnTransitMover(
+  entity: SpawnTransitEntity,
+): SpawnTransitMoverClass {
+  if (entity.autonomousPositioning) return 'autonomous';
+  if (isFreeMovementPathRun(entity.movementPathRun)) return 'autonomous';
+  if (typeof entity.formationSlot === 'function') return 'orbital';
+  return 'slot';
+}
+
+/**
  * Resolves where a spawning enemy should transit to — the single definition
  * of the "autonomous exemption → orbital live slot → grid-slot/offset
  * fallback" rule (AH-0MVRMHQC9003VDNN).
  *
  * @returns The transit destination, or `undefined` meaning **no transit —
- *   spawn in place** (an autonomous mover, or a spawn with no wormhole
- *   origin).
+ *   spawn in place** (a self-driven autonomous mover, or a spawn with no
+ *   wormhole origin).
  */
 export function resolveSpawnTransitTarget(
   input: SpawnTransitInput,
 ): SpawnTransitPoint | undefined {
   if (!input.transit) return undefined;
-  if (input.entity.autonomousPositioning) return undefined;
+  const mover = classifySpawnTransitMover(input.entity);
+  // A self-driven entity owns its motion outright: no destination at all.
+  if (mover === 'autonomous' && input.entity.autonomousPositioning) {
+    return undefined;
+  }
 
   const { base, offset, spacingX, spacingY } = input;
+  // An autonomous mover that reached here flies a free path: its destination is
+  // the entity's own live position — the orbital seam when it exposes one (the
+  // Phaser), else its seeded path displacement at the spawn anchor.
   const orbitalSlot = input.entity.formationSlot;
-  if (typeof orbitalSlot === 'function') {
+  if (mover !== 'slot' && typeof orbitalSlot === 'function') {
     // The entity's own live slot stays authoritative (AH-0MVF4P31M0033RAC).
     return orbitalSlot.call(input.entity, base.x, base.y);
   }
   let pathX = 0;
   let pathY = 0;
-  const run = input.entity.movementPathRun;
-  if (isFreeMovementPathRun(run)) {
-    // A free path flies from its spawn anchor; the caller passes that anchor
-    // as `base`, so the transit destination tracks the entity's live rendered
+  if (mover === 'autonomous') {
+    // A free path flies from its spawn anchor; the caller passes that anchor as
+    // `base`, so the transit destination tracks the entity's live rendered
     // position (relative displacement from the seeded t = 0 offset).
+    const run = input.entity.movementPathRun;
     pathX = run!.x - run!.initialX;
     pathY = run!.y - run!.initialY;
   }

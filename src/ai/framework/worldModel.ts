@@ -37,7 +37,11 @@ import type {
 } from '../botSnapshot';
 import type { EnemyMovementClass } from '../../core/configTypes';
 import type { BotContent } from './content';
-import { resolveEnemyMovementClass } from './enemyMovementClass';
+import {
+  isAnchoredArcArchetype,
+  isAnchoredHazardArchetype,
+  resolveEnemyMovementClass,
+} from './enemyMovementClass';
 import { BOSS_HAZARD_KEY, enemyHazardKey } from './hazardVelocity';
 import { wrappedAxisDelta, wrappedDistance } from '../../utils/wrapGeometry';
 import { routeAxisDelta } from './wrapGeometry';
@@ -80,6 +84,23 @@ export interface BotHazardPoint extends BotWorldPoint {
   readonly curvature: number;
   /** The hazard's movement class (AH-0MWM0C6OW006G5SE). */
   readonly movementClass: EnemyMovementClass;
+  /**
+   * True when the hazard is a **free-path** archetype
+   * (AH-0MYAIN37B0072UMH): its motion is a bounded shape about its spawn
+   * anchor, so the class model's straight-line drift prediction is wrong for
+   * it even though its `movementClass` stays `formation`. Omitted (falsy) for
+   * every drifting, tethered or self-driven hazard.
+   */
+  readonly anchored?: boolean;
+  /**
+   * True when the anchored archetype's motion is one the fitted-arc model
+   * describes well (the Phaser's orbit and the Swarm's spiral — see
+   * `ANCHORED_ARC_ARCHETYPES` in `enemyMovementClass.ts`). The predictor uses
+   * `advanceAnchoredHazardMotion` only for these, so an anchored hazard whose
+   * shape the arc mispredicts (the Sine Waver's weave) keeps the class model
+   * byte-identical.
+   */
+  readonly anchoredArc?: boolean;
   /**
    * Whether the hazard crosses the arena seams. Omitted means the documented
    * default `true`; only an explicit `false` (a bounded archetype such as
@@ -350,6 +371,8 @@ export function buildBotWorld(
     movementClass: EnemyMovementClass,
     id?: number,
     wrapAware = true,
+    anchored = false,
+    anchoredArc = false,
   ): BotHazardPoint => {
     const motion = key === null ? undefined : hazardVelocities?.get(key);
     return {
@@ -359,6 +382,8 @@ export function buildBotWorld(
       curvature: motion?.curvature ?? 0,
       ...(id !== undefined ? { id } : {}),
       ...(wrapAware ? {} : { wrapAware: false }),
+      ...(anchored ? { anchored: true } : {}),
+      ...(anchoredArc ? { anchoredArc: true } : {}),
       ...(motion && (motion.x !== 0 || motion.y !== 0)
         ? { vx: motion.x, vy: motion.y }
         : {}),
@@ -379,6 +404,8 @@ export function buildBotWorld(
         enemy.movementClass ?? resolveEnemyMovementClass(enemy.archetype),
         enemy.id,
         content ? content.isWrapAware(enemy.archetype) : true,
+        isAnchoredHazardArchetype(enemy.archetype),
+        isAnchoredArcArchetype(enemy.archetype),
       ),
     );
   }

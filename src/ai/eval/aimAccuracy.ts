@@ -506,6 +506,12 @@ export function runAimAccuracyScenario(
       // pre-change kite the fixtures were recorded with.
       competenceOverrides.reverseKiteBurstMs =
         COMPETENT_BOT_TUNABLES.reverseKiteBurstMs;
+      // The anchored free-path hazard arc (AH-0MYAIN37B0072UMH) post-dates the
+      // pinned fixtures too, and the shipped Default preset enables it, so the
+      // control arms keep the compiled kill switch (the class model's straight
+      // formation drift, which is what the fixtures were recorded with).
+      competenceOverrides.anchoredHazardArcsEnabled =
+        COMPETENT_BOT_TUNABLES.anchoredHazardArcsEnabled;
     }
     if (options.preFixEngagement === true) {
       competenceOverrides.engagementPostureEnabled = false;

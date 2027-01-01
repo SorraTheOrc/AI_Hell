@@ -5,7 +5,9 @@
  * `resolveSpawnTransitTarget` is the single definition of the rule every
  * spawn site runs: **autonomous-mover exemption → orbital live slot →
  * grid-slot/offset fallback**. It is pure — no Phaser, no scene state, no
- * mutation — so this file asserts it directly. The cross-scene behaviour that
+ * mutation — so this file asserts it directly. The free-path archetypes'
+ * classification as autonomous movers (AH-0MYAIN37B0072UMH) is covered at the
+ * bottom of this file. The cross-scene behaviour that
  * consumes it is covered by the scene suites and the red-before parity tests
  * (`src/scenes/gym/spawnParity.test.ts`).
  *
@@ -15,10 +17,19 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  classifySpawnTransitMover,
   resolveSpawnTransitTarget,
   type SpawnTransitEntity,
   type SpawnTransitInput,
 } from './spawnTransit';
+import {
+  FREE_PATH_ARCHETYPE_PATH_ID,
+  advanceMovementPath,
+  createMovementPathRun,
+  type FreePathArchetype,
+  type MovementPathId,
+} from './movementPaths';
+import { createSeededRng } from '../../core/rng';
 
 const BASE = { x: 100, y: 50 } as const;
 const OFFSET = { row: 1, col: -2 } as const;
@@ -184,5 +195,102 @@ describe('resolveSpawnTransitTarget — the shared transit-destination rule', ()
     expect(Object.keys(entity).sort()).toEqual(
       Object.keys(snapshot).sort(),
     );
+  });
+});
+
+// ── Free-path archetypes are autonomous movers (AH-0MYAIN37B0072UMH) ──
+
+describe('classifySpawnTransitMover — the free-path archetypes', () => {
+  /** The five free-path archetypes the epic defined, in roster order. */
+  const FREE_PATH_ARCHETYPES: readonly FreePathArchetype[] = [
+    'scout',
+    'tank',
+    'phaser',
+    'swarm',
+    'sine-waver',
+  ];
+
+  /** An entity flying `id`'s free path, seeded exactly like the game seeds it. */
+  const freePathEntity = (id: MovementPathId, seed = 9): SpawnTransitEntity => ({
+    movementPathRun: createMovementPathRun({ id }, createSeededRng(seed)),
+  });
+
+  it('covers the five archetypes the epic names, each on its own free shape', () => {
+    expect(Object.keys(FREE_PATH_ARCHETYPE_PATH_ID).sort()).toEqual(
+      [...FREE_PATH_ARCHETYPES].sort(),
+    );
+    expect(new Set(Object.values(FREE_PATH_ARCHETYPE_PATH_ID)).size).toBe(5);
+  });
+
+  it.each(FREE_PATH_ARCHETYPES)(
+    'classifies %s as an autonomous mover (never a formation-slot target)',
+    (archetype) => {
+      const entity = freePathEntity(FREE_PATH_ARCHETYPE_PATH_ID[archetype]);
+
+      expect(classifySpawnTransitMover(entity)).toBe('autonomous');
+    },
+  );
+
+  it.each(FREE_PATH_ARCHETYPES)(
+    'transits %s to its own live anchored position, not the formation grid slot',
+    (archetype) => {
+      const run = createMovementPathRun(
+        { id: FREE_PATH_ARCHETYPE_PATH_ID[archetype] },
+        createSeededRng(9),
+      );
+      const entity: SpawnTransitEntity = { movementPathRun: run };
+      const target = resolveSpawnTransitTarget(request(entity))!;
+
+      expect(target).toEqual({
+        x: BASE.x + OFFSET.col * SPACING_X + (run.x - run.initialX),
+        y: BASE.y + OFFSET.row * SPACING_Y + (run.y - run.initialY),
+      });
+      // The destination is the entity's own motion, not the grid slot: once the
+      // seeded phase has moved off its spawn point, a slot target would pin it.
+      if (run.x !== run.initialX || run.y !== run.initialY) {
+        expect(target).not.toEqual(GRID_SLOT);
+      }
+
+      // Advancing the shape advances the destination by exactly the path delta,
+      // so the transit tracks the entity's flight instead of a fixed slot.
+      const before = { x: run.x, y: run.y };
+      advanceMovementPath(run, 1 / 60);
+      const next = resolveSpawnTransitTarget(request(entity))!;
+      expect(next.x - target.x).toBeCloseTo(run.x - before.x, 9);
+      expect(next.y - target.y).toBeCloseTo(run.y - before.y, 9);
+    },
+  );
+
+  it('keeps a tethered archetype on the formation grid slot (the classification separates them)', () => {
+    for (const id of ['swoop', 'loop'] as const) {
+      const entity = freePathEntity(id);
+
+      expect(classifySpawnTransitMover(entity)).toBe('slot');
+      expect(resolveSpawnTransitTarget(request(entity))).toEqual(GRID_SLOT);
+    }
+  });
+
+  it('still gives a Phaser (free path AND orbital seam) its own live orbital slot', () => {
+    const run = createMovementPathRun(
+      { id: FREE_PATH_ARCHETYPE_PATH_ID.phaser },
+      createSeededRng(4),
+    );
+    const orbitalSlot = { x: 321, y: 123 };
+    const formationSlot = vi.fn(() => orbitalSlot);
+    const entity: SpawnTransitEntity = { movementPathRun: run, formationSlot };
+
+    expect(classifySpawnTransitMover(entity)).toBe('autonomous');
+    expect(resolveSpawnTransitTarget(request(entity))).toEqual(orbitalSlot);
+    expect(formationSlot).toHaveBeenCalledWith(BASE.x, BASE.y);
+  });
+
+  it('reports the self-driven autonomous mover and the orbital and slot classes', () => {
+    expect(classifySpawnTransitMover({ autonomousPositioning: true })).toBe(
+      'autonomous',
+    );
+    expect(
+      classifySpawnTransitMover({ formationSlot: () => ({ x: 0, y: 0 }) }),
+    ).toBe('orbital');
+    expect(classifySpawnTransitMover(plainEntity())).toBe('slot');
   });
 });

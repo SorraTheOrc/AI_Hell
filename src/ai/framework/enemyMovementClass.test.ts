@@ -18,8 +18,13 @@ import { parseCsvRows } from '../../core/csv';
 import {
   DEFAULT_BOT_ENEMY_MOVEMENT_CLASS,
   ENEMY_MOVEMENT_CLASS_BY_ARCHETYPE,
+  isAnchoredHazardArchetype,
   resolveEnemyMovementClass,
 } from './enemyMovementClass';
+import {
+  FREE_PATH_ARCHETYPE_PATH_ID,
+  FREE_PATH_ARCHETYPES,
+} from '../../scenes/core/movementPaths';
 
 const ENEMY_CSV = path.join(process.cwd(), 'src/data/enemy-configs.csv');
 
@@ -74,5 +79,53 @@ describe('resolveEnemyMovementClass', () => {
   it('does not resolve inherited object properties as archetypes', () => {
     expect(resolveEnemyMovementClass('constructor')).toBe('roamer');
     expect(resolveEnemyMovementClass('__proto__')).toBe('roamer');
+  });
+});
+
+// ── Free-path (anchored) archetypes (AH-0MYAIN37B0072UMH) ──────────
+
+describe('isAnchoredHazardArchetype', () => {
+  it('marks exactly the five free-path archetypes as anchored', () => {
+    expect([...FREE_PATH_ARCHETYPES].sort()).toEqual(
+      ['phaser', 'scout', 'sine-waver', 'swarm', 'tank'],
+    );
+    for (const archetype of FREE_PATH_ARCHETYPES) {
+      expect(isAnchoredHazardArchetype(archetype), archetype).toBe(true);
+    }
+  });
+
+  it('leaves the tethered and out-of-scope archetypes drifting (unchanged)', () => {
+    // march, swooper and looper stay tethered to their formation slot; every
+    // roamer / steerer / boss archetype owns its own motion and is untouched.
+    for (const archetype of [
+      'march',
+      'swooper',
+      'looper',
+      'diver',
+      'raider',
+      'asteroid',
+      'boss',
+      'ghost-chase',
+      'lane-traffic',
+    ]) {
+      expect(isAnchoredHazardArchetype(archetype), archetype).toBe(false);
+    }
+  });
+
+  it('keeps the CSV movement class untouched for the anchored archetypes', () => {
+    // The anchored model is an extra bot-side dimension, never a class change:
+    // the CSV `movementClass` drives wave balance (R1–R4) and stays `formation`.
+    for (const archetype of FREE_PATH_ARCHETYPES) {
+      expect(resolveEnemyMovementClass(archetype), archetype).toBe('formation');
+      expect(Object.keys(FREE_PATH_ARCHETYPE_PATH_ID)).toContain(archetype);
+    }
+  });
+
+  it('is false for absent, empty and unknown archetypes', () => {
+    expect(isAnchoredHazardArchetype(undefined)).toBe(false);
+    expect(isAnchoredHazardArchetype(null)).toBe(false);
+    expect(isAnchoredHazardArchetype('')).toBe(false);
+    expect(isAnchoredHazardArchetype('no-such-archetype')).toBe(false);
+    expect(isAnchoredHazardArchetype('constructor')).toBe(false);
   });
 });
