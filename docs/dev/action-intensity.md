@@ -793,6 +793,31 @@ never a divergent copy. The implementation epic must:
 - satisfy the duplicate-body guard in
   `src/scenes/core/CombatScene.equivalence.test.ts`.
 
+### 8.6 Live consumer — adaptive music (AH-0MY90LU7O003E7O9)
+
+Action intensity also has a **live runtime consumer**: the shipped
+intensity-driven music variation. The shared core constructs its own
+`ActionIntensityMonitor` (`src/scenes/core/actionIntensityMonitor.ts`),
+independent of any telemetry recorder, so the live sample exists even when
+telemetry is disabled (the production default). The recorded series and its
+no-op gating ([§8.4](#84-gating)) are unchanged: **one counter, one scoring
+model, no parallel instrumentation path** — both consumers read the same
+`computeActionIntensity` scoring through the shared monitor.
+
+The shared `CombatCoreScene` publishes the sample alongside the §6.3 music
+parameters (`EnemyDensity`, `WaveProgress`, `LivesRemaining`) to the shared
+`CombatMusicDriver`, which builds the seeded arrangement timeline with the
+variation scheduler (`src/audio/music/variationScheduler.ts`). Intensity
+carries weight **0.55** in the clamped variation drive
+(`drive = 0.55·intensity + 0.35·EnemyDensity + 0.07·WaveProgress + 0.03·(1 −
+LivesRemaining/3)`) that selects the percussion density tier, the arpeggio
+note-rate tier and the layer gain trims, committed on bar boundaries of the
+shared beat clock.
+
+The wiring, the seeded determinism and the traceability are documented in
+[docs/dev/music-system.md](./music-system.md) (*Intensity-driven variation*)
+under work item AH-0MY90LU7O003E7O9 (epic AH-0MY8V8FZ7008YN1G).
+
 ## 9. Risks, limitations & calibration
 
 | Risk / limitation | Mitigation |

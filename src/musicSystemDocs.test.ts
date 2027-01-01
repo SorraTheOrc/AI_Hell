@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { MUSIC_STEMS } from './audio/music/stemManifest';
+import { MUSIC_STEMS, VARIATION_STEMS } from './audio/music/stemManifest';
 import {
   MUSIC_CONTRACT_ENTRIES,
   MUSIC_MOTIFS,
@@ -45,6 +45,9 @@ const read = (relativePath: string): string =>
 
 const CHAPTER = 'docs/AUDIO_DESIGN_CHAPTER.md';
 const MUSIC_DOC = 'docs/dev/music-system.md';
+
+/** Heading of the intensity-driven variation section (AH-0MY90LU7O003E7O9). */
+const VARIATION_SECTION = 'Intensity-driven variation (AH-0MY90LU7O003E7O9)';
 
 /** Heading of the delivered-stem musical-identity audit table. */
 const AUDIT_SECTION = 'Musical identity audit — delivered stems and cues';
@@ -419,6 +422,47 @@ describe('music system documentation guard (AH-0MVMH2OPY001X6M3)', () => {
       for (const row of exact) {
         expect(row[3]).toBe(expected);
       }
+    }
+  });
+
+  it('records the intensity-driven variation section (AH-0MY90LU7O003E7O9)', () => {
+    const body = docSections.get(VARIATION_SECTION);
+    expect(
+      body,
+      `missing \`## ${VARIATION_SECTION}\` in the music doc`,
+    ).toBeDefined();
+    if (!body) return;
+    // Live signal → scheduler → player wiring.
+    expect(body).toContain('combatMusicDriver.ts');
+    expect(body).toContain('variationScheduler.ts');
+    expect(body).toContain('musicPlayer.ts');
+    expect(body).toContain('musicParameters.ts');
+    // Seeded determinism.
+    expect(body).toContain('DEFAULT_VARIATION_SEED');
+    expect(body).toMatch(/seed/i);
+    // The new stems with their manifest ids.
+    for (const stem of VARIATION_STEMS) {
+      expect(body, `variation section is missing stem ${stem.id}`).toContain(
+        stem.id,
+      );
+    }
+    // Traceability to this work item and the chapter sections.
+    expect(body).toContain('AH-0MY90LU7O003E7O9');
+    expect(body).toContain('§4');
+    expect(body).toContain('§6.3');
+    expect(body).toContain('AUDIO_DESIGN_CHAPTER.md');
+  });
+
+  it('the chapter §6.3 records the shipped variation parameter status (AH-0MY90LU7O003E7O9)', () => {
+    const body = chapterSectionBody(chapter, '6.3');
+    expect(body, 'chapter is missing section 6.3').not.toBe('');
+    expect(body).toContain('AH-0MY90LU7O003E7O9');
+    expect(body).toMatch(/variation/i);
+    // The status must trace to the implementation doc, not stand alone.
+    expect(body).toContain('dev/music-system.md');
+    // The three live-mapping parameters are named in the status record.
+    for (const id of ['EnemyDensity', 'WaveProgress', 'LivesRemaining']) {
+      expect(body).toContain(id);
     }
   });
 

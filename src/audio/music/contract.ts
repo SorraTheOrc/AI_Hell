@@ -657,6 +657,17 @@ export interface MusicParameter extends ChapterTrace {
 }
 
 /** Every parameter in §6.3 Parameter Mapping Table. */
+/**
+ * Every parameter in §6.3 Parameter Mapping Table.
+ *
+ * Traceability status (AH-0MY90LU7O003E7O9): the `EnemyDensity`,
+ * `WaveProgress` and `LivesRemaining` mappings are shipped playback
+ * behaviour, not contract data alone — the seeded variation path
+ * (`src/audio/music/variationScheduler.ts`, driven by the shared
+ * `src/scenes/core/combatMusicDriver.ts`) turns them, with the live
+ * action-intensity sample, into bar-boundary arrangement decisions. The
+ * chapter §6.3 status note and `docs/dev/music-system.md` record the wiring.
+ */
 export const MUSIC_PARAMETERS: readonly MusicParameter[] = [
   {
     id: 'GameState',

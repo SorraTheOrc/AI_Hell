@@ -546,6 +546,108 @@ arpeggio (`music/combat/arp-slow`, `music/combat/arp-fast`) — exported from
 `src/audio/music/stemManifest.ts` as `VARIATION_STEMS` (plus
 `PERCUSSION_DENSITY_STEMS` and `ARPEGGIO_RATE_STEMS` for the two tiers).
 
+## Intensity-driven variation (AH-0MY90LU7O003E7O9)
+
+The shipped variation layer turns the live battle signals into a seeded,
+bar-indexed arrangement timeline — **density, not melody change**
+([AUDIO_DESIGN_CHAPTER.md](../AUDIO_DESIGN_CHAPTER.md) §7.1) — and is the
+shipped realisation of the §6.3 Parameter Mapping Table for `EnemyDensity`,
+`WaveProgress` and `LivesRemaining`. Tracked by AH-0MY90LU7O003E7O9 under the
+parent epic *Music needs variety* (AH-0MY8V8FZ7008YN1G).
+
+### Live signal → scheduler → player wiring
+
+1. **Live signal.** The shared `CombatCoreScene`
+   ([`src/scenes/core/CombatCoreScene.ts`](../../src/scenes/core/CombatCoreScene.ts))
+   derives the §6.3 combat parameters in the one pure place
+   ([`src/scenes/core/musicParameters.ts`](../../src/scenes/core/musicParameters.ts),
+   `deriveCombatMusicParameters`) and publishes them per tick — with the live
+   action-intensity sample from the shared
+   [`ActionIntensityMonitor`](../../src/scenes/core/actionIntensityMonitor.ts)
+   — through `publishCombatMusicParameters` to the shared
+   [`CombatMusicDriver`](../../src/scenes/core/combatMusicDriver.ts)
+   (`getLatestSample()`). There is no second instrumentation path, and no
+   scene derives or schedules variation itself (gym↔game parity —
+   [docs/GYM_PARITY.md](../GYM_PARITY.md), *Combat-music variation parity*).
+2. **Scheduler.** `CombatMusicDriver` turns each published sample into
+   per-bar scheduler inputs and builds the seeded arrangement timeline with
+   the pure scheduler `buildVariationSchedule`
+   ([`src/audio/music/variationScheduler.ts`](../../src/audio/music/variationScheduler.ts)),
+   projecting a `VARIATION_LOOKAHEAD_BARS` (8) bar window ahead of the live
+   signal. Each bar decides: layer gain trims (the §4 `levelDb` ceiling
+   trimmed down by a seeded 1 dB-step amount), layer activation (non-core
+   layers can drop), the percussion density tier, the arpeggio note-rate tier
+   and phrase rests. Every decision is checked against the invariant harness
+   ([`src/audio/music/variationInvariants.ts`](../../src/audio/music/variationInvariants.ts)):
+   only stems legal for the committed mix state, §4 gain ceilings (trims only
+   go down), the 4-bar ENGAGED hold, and bar-boundary commits on the shared
+   beat clock. The drive is a clamped blend dominated by `EnemyDensity` —
+   `0.55·intensity + 0.35·EnemyDensity + 0.07·WaveProgress + 0.03·(1 −
+   LivesRemaining/3)` (`variationDrive`) — and the density tiers are a pure
+   monotone function of it: percussion `sparse` → `dense` at drive 0.4
+   (`PERC_DENSE_THRESHOLD`), arpeggio `slow` (8ths) → `fast` (16ths) at 0.6
+   (`ARP_FAST_THRESHOLD`).
+3. **Player.** `MusicPlayer.setVariationSchedule`
+   ([`src/audio/music/musicPlayer.ts`](../../src/audio/music/musicPlayer.ts))
+   adopts the timeline and applies each bar exactly at its bar-boundary time
+   `anchorMs + barIndex × barPeriodMs(bpm)` on the shared beat clock
+   ([`src/utils/beat.ts`](../../src/utils/beat.ts)) — never mid-bar: bars
+   that already elapsed at adoption are skipped, and every target is clamped
+   to the committed mix state's §4 ceiling (`clampLayerTargetDb`,
+   [`src/audio/music/mixing.ts`](../../src/audio/music/mixing.ts)). Applied
+   bars are inspectable through `getAppliedVariationBars()`.
+
+Anti-repetition: the scheduler guarantees every adjacent-bar pair of
+arrangement signatures is unique across the timeline, so no window of two or
+more bars repeats within a session (frozen ENGAGED-hold bars are exempt by
+design).
+
+### Seeded determinism
+
+The timeline is built from one deterministic seed — `DEFAULT_VARIATION_SEED`
+(20270101) in `CombatMusicDriver`, overridable per driver or in tests — and a
+seeded PRNG (mulberry32) inside the scheduler. No wall-clock time and no
+ambient randomness: **the same seed over the same published signal sequence
+replays an identical arrangement timeline; a different seed changes the
+trims, layer activation and rest placement but never the density tiers** (the
+tiers are a pure function of the drive). A captured run therefore reproduces
+the same music decisions.
+
+### New variation stems (manifest ids)
+
+The §6.3 `EnemyDensity` density variants are four baked 8-bar 160 BPM stems
+in the combat family, bound to the scheduler's tiers:
+
+| Manifest id | Layer | Tier bound | Selector |
+|-------------|-------|------------|----------|
+| `music/combat/perc-sparse` | `perc` | percussion `sparse` | `PERCUSSION_DENSITY_STEMS` |
+| `music/combat/perc-dense` | `perc` | percussion `dense` | `PERCUSSION_DENSITY_STEMS` |
+| `music/combat/arp-slow` | `arp` | arpeggio `slow` (8ths) | `ARPEGGIO_RATE_STEMS` |
+| `music/combat/arp-fast` | `arp` | arpeggio `fast` (16ths) | `ARPEGGIO_RATE_STEMS` |
+
+All four are exported from
+[`src/audio/music/stemManifest.ts`](../../src/audio/music/stemManifest.ts) as
+`VARIATION_STEMS` (plus the two tier maps `PERCUSSION_DENSITY_STEMS` and
+`ARPEGGIO_RATE_STEMS`), declared in `audio/toneforge/manifest.json` and baked
+through the ToneForge recipe → `scripts/build-audio.mjs` pipeline within the
+§6.5 budget (measurements above).
+
+### Traceability
+
+| Concern | Reference |
+|---------|-----------|
+| Documentation and traceability (this section) | AH-0MY90LU7O003E7O9 |
+| Parent epic *Music needs variety* | AH-0MY8V8FZ7008YN1G |
+| Live battle-signal seam (§6.3 parameters) | AH-0MY90LR3S002N3FK |
+| Density-variant stems | AH-0MY90LRQC001SUCP |
+| Seeded deterministic scheduler | AH-0MY90LSBP002PSVZ |
+| Player applies bar-boundary variation | AH-0MY90LSX4003YZYM |
+| Gym↔game parity of driving variation | AH-0MY90LTJU0041AMM |
+| Chapter §4 Dynamic Mixing Rules | layer targets, dB ceilings, duck tiers |
+| Chapter §6.3 Parameter Mapping Table | `EnemyDensity`, `WaveProgress`, `LivesRemaining` wiring |
+| Chapter §6.5 Audio Budget Table | stem-count and compressed-size budget |
+| Chapter §7.1 | density, not melody change |
+
 ## Audio budget (§6.5)
 
 The chapter's [§6.5 Audio Budget Table](../AUDIO_DESIGN_CHAPTER.md) is encoded

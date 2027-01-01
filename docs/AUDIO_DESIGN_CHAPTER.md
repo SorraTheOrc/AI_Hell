@@ -535,7 +535,15 @@ implementation contract can trace each entry back to §2.2.
 > **Status: Implemented** — the parameter table ships as the typed contract
 > parameters (`GameState`, `WaveProgress`, `LivesRemaining`, `EnemyDensity`,
 > `BossPhase`, `BeatPhase`, `MusicDuck`) traced per state in
-> [Music system contract and traceability](./dev/music-system.md).
+> [Music system contract and traceability](./dev/music-system.md). The
+> `EnemyDensity`, `WaveProgress` and `LivesRemaining` mappings below are
+> shipped playback behaviour, not contract data alone (AH-0MY90LU7O003E7O9):
+> the seeded variation path maps `EnemyDensity` to the baked noise-percussion
+> density and arpeggio note-rate stems (`music/combat/perc-sparse` /
+> `perc-dense`, `arp-slow` / `arp-fast`), and folds `WaveProgress` and
+> `LivesRemaining` into the same variation drive that shapes the arpeggio and
+> percussion tiers and the lead/brass layer trims — see *Intensity-driven
+> variation* in [Music system contract and traceability](./dev/music-system.md).
 
 | Parameter | Range | Driven by | Affects |
 |-----------|-------|-----------|---------|

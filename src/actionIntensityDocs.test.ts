@@ -77,6 +77,21 @@ describe('Action-intensity decision is documented (AH-0MUZCSJXQ004TREN)', () => 
     expect(doc).toContain('discovered-from:AH-0MUZCSJXQ004TREN');
   });
 
+  it('lists adaptive music as a live consumer (AH-0MY90LU7O003E7O9)', () => {
+    // The music-variety epic documents the metric's live runtime consumer;
+    // the section cannot be dropped or weakened.
+    expect(doc).toMatch(/### 8\.6 .*[Mm]usic/);
+    expect(doc).toContain('AH-0MY90LU7O003E7O9');
+    expect(doc).toContain('ActionIntensityMonitor');
+    expect(doc).toContain('CombatMusicDriver');
+    expect(doc).toContain('variationScheduler.ts');
+    expect(doc).toContain('music-system.md');
+    // The recorded series' gating is unchanged: still one counter, one
+    // scoring model, no parallel instrumentation path.
+    const consumer = doc.slice(doc.indexOf('### 8.6'));
+    expect(consumer).toMatch(/no parallel instrumentation|one counter/i);
+  });
+
   it('is cross-linked from the README and the telemetry reference (AC6)', () => {
     const readme = fs.readFileSync(README_PATH, 'utf8');
     const telemetry = fs.readFileSync(TELEMETRY_PATH, 'utf8');
