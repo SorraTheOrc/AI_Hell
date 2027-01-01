@@ -50,6 +50,23 @@ export function layerTargetDb(
 }
 
 /**
+ * Clamps a variation gain target (dB) to a mix state's §4 `levelDb` ceiling.
+ * Returns `null` when the state/stem has no legal ceiling (silent layer).
+ * Trims only ever go down: a target at or below the ceiling passes through,
+ * one above it (or non-finite) falls back to the ceiling.
+ */
+export function clampLayerTargetDb(
+  state: MusicStateName,
+  stem: MusicStemId,
+  targetDb: number,
+): number | null {
+  const ceiling = layerTargetDb(state, stem);
+  if (ceiling === null) return null;
+  if (!Number.isFinite(targetDb)) return ceiling;
+  return Math.min(targetDb, ceiling);
+}
+
+/**
  * Linear gain for one combat layer in a mix state, scaled by the independent
  * music volume (`0–1`). A silent layer (`null`) yields 0.
  */

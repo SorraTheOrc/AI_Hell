@@ -14,6 +14,7 @@ import {
   SFX_DUCK_TIERS,
   advanceSfxDuck,
   applySfxCueDuck,
+  clampLayerTargetDb,
   dbToGain,
   gainToDb,
   layerGain,
@@ -55,6 +56,19 @@ describe('mixing — per-layer volume targets from the contract (AC3, AC6)', () 
     expect(gainToDb(1)).toBe(0);
     expect(gainToDb(dbToGain(-18))).toBeCloseTo(-18, 8);
     expect(gainToDb(0)).toBe(-Infinity);
+  });
+
+  it("clamps a variation target to the state's §4 levelDb ceiling (gain and ceiling mapping)", () => {
+    // A target at or below the ceiling passes through untouched.
+    expect(clampLayerTargetDb('ENGAGED', 'lead', -9)).toBe(-9);
+    expect(clampLayerTargetDb('ENGAGED', 'lead', -6)).toBe(-6);
+    // A target above the ceiling is clamped down to it.
+    expect(clampLayerTargetDb('ENGAGED', 'lead', -1)).toBe(-6);
+    expect(clampLayerTargetDb('ENGAGED', 'bass', 0)).toBe(-3);
+    // A non-finite target falls back to the ceiling.
+    expect(clampLayerTargetDb('ENGAGED', 'arp', Number.NaN)).toBe(-9);
+    // A stem silent in the state has no legal gain at all.
+    expect(clampLayerTargetDb('AMBIENT', 'lead', -6)).toBeNull();
   });
 
   it('computes the music-bus gain from volume, mute and duck offset', () => {

@@ -51,6 +51,7 @@ import {
   COMBAT_PROGRESSION_STEM_URL,
   ESCALATION_TENSION_STEM_URL,
   MENU_AMBIENT_STEM_URL,
+  VARIATION_STEMS,
   stingerStemEntry,
   stingerStemUrl,
 } from './stemManifest';
@@ -62,6 +63,7 @@ import {
   STINGER_GAIN_DB,
   advanceSfxDuck,
   applySfxCueDuck,
+  clampLayerTargetDb,
   dbToGain,
   layerTargetDb,
   musicBusGain,
@@ -78,6 +80,8 @@ import {
   StingerScheduler,
   type ScheduledStinger,
 } from './stingers';
+import type { ArrangementBar, VariationSchedule } from './variationScheduler';
+import { BAR_GRID_EPSILON_MS } from './variationInvariants';
 
 /** Loads and decodes an audio asset for the given context (best-effort). */
 export type MusicBufferLoader = (
@@ -195,6 +199,47 @@ export interface MusicPlayerOptions {
    * noise-percussion/shimmer high-frequency content.
    */
   readonly reducedRange?: boolean;
+  /**
+   * Seeded variation timeline applied bar-by-bar on the shared beat clock
+   * (default: none). Its grid (`bpm`/`anchorMs`) must match the player's clock.
+   */
+  readonly variationSchedule?: VariationSchedule | null;
+}
+
+/** One variation bar applied at its bar-boundary time (applied timeline record). */
+export interface AppliedVariationBar {
+  /** Index of the bar in the adopted variation schedule. */
+  readonly barIndex: number;
+  /** Bar-boundary time (ms) on the shared beat clock the bar committed at. */
+  readonly atMs: number;
+  /** True while the bar was frozen by the 4-bar ENGAGED hold. */
+  readonly held: boolean;
+  /** True for a full-bar phrase rest (every layer silent for the bar). */
+  readonly phraseRest: boolean;
+  /**
+   * Applied gain targets (dB) per audible layer, already clamped to the
+   * committed mix state's §4 `levelDb` ceiling. A layer absent here is silent
+   * for the bar (dropped, muted by a rest, or degraded for a missing stem).
+   */
+  readonly layerTargetsDb: Readonly<Partial<Record<MusicStemId, number>>>;
+  /** Baked variation stems bound to the arp/perc voices (null when unbound). */
+  readonly variationStemUrls: Readonly<{
+    readonly percussion: string | null;
+    readonly arpeggio: string | null;
+  }>;
+}
+
+/**
+ * Internal dB marker for a muted voice: `dbToGain(-Infinity)` is linear 0, so
+ * a muted layer is genuinely silent rather than a 0 dB full-level pass.
+ */
+const MUTED_DB = Number.NEGATIVE_INFINITY;
+
+/** Resolves a baked variation stem manifest id to its runtime asset URL. */
+function variationStemUrlForId(stemId: string | null): string | null {
+  if (stemId === null) return null;
+  const entry = VARIATION_STEMS.find((stem) => stem.id === stemId);
+  return entry?.assetUrl ?? null;
 }
 
 /** Clamps a value to the [0, 1] volume range; non-finite values become 0. */
@@ -230,11 +275,15 @@ export async function defaultMusicBufferLoader(
 
 /** One active combat stem voice (source + per-layer gain). */
 interface CombatVoice {
-  readonly assetUrl: string;
+  /** Asset URL of the material currently bound to this voice. */
+  assetUrl: string;
   readonly layer: MusicStemId;
-  readonly targetDb: number;
+  /** Applied gain target in dB (`-Infinity` while muted for a bar). */
+  targetDb: number;
   readonly gain: GainNode;
-  readonly source: AudioBufferSourceNode;
+  source: AudioBufferSourceNode;
+  /** Variation stem URL bound to this voice, or null for the base material. */
+  variationStemUrl: string | null;
 }
 
 /**
@@ -281,6 +330,10 @@ export class MusicPlayer {
     source: AudioBufferSourceNode | null;
     gain: GainNode | null;
   } | null = null;
+  private variationSchedule: VariationSchedule | null = null;
+  private variationCursor = 0;
+  private appliedVariationBars: AppliedVariationBar[] = [];
+  private variationApplyInFlight = false;
   private disposed = false;
 
   constructor(options: MusicPlayerOptions = {}) {
@@ -301,6 +354,9 @@ export class MusicPlayer {
     this.volume = clamp01(options.volume ?? settings.musicVolume);
     this.muted = options.muted ?? settings.musicMuted;
     this.reducedRange = options.reducedRange ?? settings.reducedRange;
+    if (options.variationSchedule !== undefined) {
+      this.setVariationSchedule(options.variationSchedule);
+    }
   }
 
   /** The committed playback state (bar-boundary transitions only). */
@@ -396,6 +452,41 @@ export class MusicPlayer {
       return Math.min(sfxDuckDb, MUSIC_DUCK_DB.death);
     }
     return sfxDuckDb;
+  }
+
+  /**
+   * Adopts a seeded variation timeline: each bar's arrangement is applied on
+   * its `atMs` bar boundary of the shared beat clock (never mid-bar), clamped
+   * to the committed mix state's §4 `levelDb` ceiling. Bars that already
+   * elapsed when the schedule is adopted are skipped, so a decision can never
+   * be applied mid-bar. The schedule's grid (`bpm`/`anchorMs`) must match this
+   * player's beat clock. Pass `null` to detach the timeline (keeps the applied
+   * history).
+   */
+  setVariationSchedule(schedule: VariationSchedule | null): void {
+    if (this.disposed) return;
+    this.variationSchedule = schedule;
+    this.variationCursor = 0;
+    this.appliedVariationBars = [];
+    if (schedule === null) return;
+    const now = this.clock.now();
+    const bars = schedule.bars;
+    while (
+      this.variationCursor < bars.length &&
+      bars[this.variationCursor].atMs < now - BAR_GRID_EPSILON_MS
+    ) {
+      this.variationCursor += 1;
+    }
+  }
+
+  /** The adopted variation timeline, or null when none is set. */
+  getVariationSchedule(): VariationSchedule | null {
+    return this.variationSchedule;
+  }
+
+  /** Variation bars applied so far, in bar order (the applied timeline). */
+  getAppliedVariationBars(): readonly AppliedVariationBar[] {
+    return this.appliedVariationBars.slice();
   }
 
   /** The active duck's priority tier, or null when unducked. */
@@ -575,15 +666,16 @@ export class MusicPlayer {
       if (this.machine.state !== 'SILENT' && this.gestureGranted) {
         await this.startVoicesForState();
       }
-      return transition;
-    }
-    if (this.needVoiceRefresh) {
+    } else if (this.needVoiceRefresh) {
       this.needVoiceRefresh = false;
       if (this.machine.state !== 'SILENT' && this.gestureGranted) {
         await this.refreshVoicesForState();
       }
     }
-    return null;
+    // Variation decisions commit on the same bar boundaries, after any state
+    // change has swapped the voice stack.
+    await this.applyDueVariation();
+    return transition;
   }
 
   /**
@@ -600,6 +692,9 @@ export class MusicPlayer {
     this.stingerScheduler.reset();
     this.bossPhase = 1;
     this.needVoiceRefresh = false;
+    this.variationSchedule = null;
+    this.variationCursor = 0;
+    this.appliedVariationBars = [];
   }
 
   /** Sets the music volume (clamped to 0–1) on the music bus only. */
@@ -916,6 +1011,7 @@ export class MusicPlayer {
           targetDb,
           gain,
           source,
+          variationStemUrl: null,
         });
       }
     } catch {
@@ -923,6 +1019,225 @@ export class MusicPlayer {
       this.stopCombatVoices();
     } finally {
       this.startInFlight = false;
+    }
+  }
+
+  // ── Variation application (bar-boundary decision commits) ─────────
+
+  /**
+   * Applies every variation bar whose bar-boundary time has arrived, in bar
+   * order, at the first update at or after its boundary. Bars consumed before
+   * the user gesture are discarded without touching the audio graph.
+   */
+  private async applyDueVariation(): Promise<void> {
+    const schedule = this.variationSchedule;
+    if (
+      schedule === null ||
+      this.disposed ||
+      this.variationApplyInFlight
+    ) {
+      return;
+    }
+    const bars = schedule.bars;
+    if (this.variationCursor >= bars.length) return;
+    this.variationApplyInFlight = true;
+    try {
+      const now = this.clock.now();
+      while (this.variationCursor < bars.length && !this.disposed) {
+        const bar = bars[this.variationCursor];
+        if (bar.atMs > now + BAR_GRID_EPSILON_MS) break;
+        this.variationCursor += 1;
+        // Autoplay gesture guard: nothing loads or plays before a gesture.
+        if (!this.gestureGranted || this.machine.state === 'SILENT') continue;
+        const applied = await this.applyArrangementBar(bar);
+        if (this.disposed) return;
+        this.appliedVariationBars.push(applied);
+      }
+    } finally {
+      this.variationApplyInFlight = false;
+    }
+  }
+
+  /**
+   * Applies one bar's arrangement to the live voice stack: binds the bar's
+   * variation material (percussion density / arpeggio note-rate stems), then
+   * retargets every voice to the bar's gain target clamped to the committed
+   * mix state's §4 `levelDb` ceiling. Dropped layers, phrase rests and missing
+   * baked stems degrade to silence (linear gain 0).
+   */
+  private async applyArrangementBar(
+    bar: ArrangementBar,
+  ): Promise<AppliedVariationBar> {
+    const mixState = PLAYBACK_CONTRACT_STATE[this.machine.state];
+    const rest = bar.phraseRest;
+    const silenced = new Set<MusicStemId>();
+
+    // 1. Bind the bar's baked variation material (non-rest bars only).
+    if (!rest) {
+      if (
+        bar.arpeggioTier !== null &&
+        bar.layerTargetsDb.arp !== undefined &&
+        layerTargetDb(mixState, 'arp') !== null
+      ) {
+        const arpVoice = this.combatVoices.find(
+          (voice) => voice.layer === 'arp',
+        );
+        const url = variationStemUrlForId(bar.variationStemIds.arpeggio);
+        if (arpVoice !== undefined && url !== null) {
+          if (!(await this.bindVoiceVariationStem(arpVoice, url))) {
+            // A missing baked stem degrades that layer to silence.
+            silenced.add('arp');
+          }
+        }
+      }
+      if (
+        bar.percussionTier !== null &&
+        bar.layerTargetsDb.perc !== undefined &&
+        layerTargetDb(mixState, 'perc') !== null
+      ) {
+        const url = variationStemUrlForId(bar.variationStemIds.percussion);
+        if (url !== null && !(await this.ensureVariationPercVoice(url))) {
+          silenced.add('perc');
+        }
+      }
+    }
+
+    // 2. Retarget every voice to the bar's arrangement, ceiling-clamped.
+    const layerTargetsDb: Partial<Record<MusicStemId, number>> = {};
+    for (const voice of this.combatVoices) {
+      const requested = bar.layerTargetsDb[voice.layer];
+      const applied =
+        rest || silenced.has(voice.layer) || requested === undefined
+          ? null
+          : clampLayerTargetDb(mixState, voice.layer, requested);
+      if (applied === null) {
+        voice.targetDb = MUTED_DB;
+        this.setVoiceGain(voice, MUTED_DB);
+        continue;
+      }
+      voice.targetDb = applied;
+      this.setVoiceGain(voice, applied);
+      layerTargetsDb[voice.layer] = applied;
+    }
+
+    // 3. Report the variation stems currently bound to the arp/perc voices.
+    const arpVoice = this.combatVoices.find((v) => v.layer === 'arp');
+    const percVoice = this.combatVoices.find((v) => v.layer === 'perc');
+    return {
+      barIndex: bar.barIndex,
+      atMs: bar.atMs,
+      held: bar.held,
+      phraseRest: rest,
+      layerTargetsDb,
+      variationStemUrls: {
+        arpeggio: arpVoice?.variationStemUrl ?? null,
+        percussion: percVoice?.variationStemUrl ?? null,
+      },
+    };
+  }
+
+  /**
+   * Rebinds an existing combat voice to a baked variation stem at a bar
+   * boundary (swap the looping source, keep the voice's gain node). Returns
+   * false when the stem is missing (loader returned null) or the voice was
+   * torn down, so the caller can degrade that layer to silence.
+   */
+  private async bindVoiceVariationStem(
+    voice: CombatVoice,
+    stemUrl: string,
+  ): Promise<boolean> {
+    if (voice.variationStemUrl === stemUrl) return true;
+    const context = this.ensureContext();
+    if (context === null) return false;
+    const buffer = await this.ensureBuffer(context, stemUrl);
+    if (
+      buffer === null ||
+      this.disposed ||
+      !this.combatVoices.includes(voice)
+    ) {
+      return false;
+    }
+    try {
+      voice.source.stop(context.currentTime);
+    } catch {
+      /* Already stopped — safe no-op. */
+    }
+    try {
+      const maybeDisconnect = (voice.source as { disconnect?: () => void })
+        .disconnect;
+      if (typeof maybeDisconnect === 'function') {
+        maybeDisconnect.call(voice.source);
+      }
+    } catch {
+      /* Ignore teardown errors from a dead context. */
+    }
+    try {
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(voice.gain);
+      source.start(context.currentTime);
+      voice.source = source;
+      voice.assetUrl = stemUrl;
+      voice.variationStemUrl = stemUrl;
+      return true;
+    } catch {
+      /* Dead context — degrade the layer to silence. */
+      return false;
+    }
+  }
+
+  /**
+   * Ensures the percussion density variation voice exists and is bound to the
+   * tier's baked stem. Returns false when the stem is missing or the context
+   * cannot start it (the layer stays silent, never stalling or throwing).
+   */
+  private async ensureVariationPercVoice(
+    stemUrl: string,
+  ): Promise<boolean> {
+    const existing = this.combatVoices.find((v) => v.layer === 'perc');
+    if (existing !== undefined) {
+      return this.bindVoiceVariationStem(existing, stemUrl);
+    }
+    const context = this.ensureContext();
+    if (context === null) return false;
+    const buffer = await this.ensureBuffer(context, stemUrl);
+    if (buffer === null || this.disposed) return false;
+    try {
+      const bus = this.ensureBusGain(context);
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0, context.currentTime);
+      gain.connect(bus);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(gain);
+      source.start(context.currentTime);
+      this.combatVoices.push({
+        assetUrl: stemUrl,
+        layer: 'perc',
+        targetDb: MUTED_DB,
+        gain,
+        source,
+        variationStemUrl: stemUrl,
+      });
+      return true;
+    } catch {
+      /* Dead context — degrade the layer to silence. */
+      return false;
+    }
+  }
+
+  /** Writes one voice's applied gain target (dB) to its gain node. */
+  private setVoiceGain(voice: CombatVoice, targetDb: number): void {
+    const context = this.context;
+    if (context === null) return;
+    try {
+      const now = context.currentTime;
+      voice.gain.gain.cancelScheduledValues(now);
+      voice.gain.gain.setValueAtTime(dbToGain(targetDb), now);
+    } catch {
+      /* Dead context — no-op. */
     }
   }
 
