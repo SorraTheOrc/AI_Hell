@@ -181,8 +181,13 @@ describe('GymPerformance — 100-enemy stress scenario', () => {
     );
 
     // Finish the wormhole emergence (enemies cannot fire while spawning),
-    // then let the shared fire cadence produce bullets.
+    // then let the shared fire cadence produce bullets. Free-path archetypes
+    // orbit/wrap around their spawn anchors (AH-0MYAIN24X003UT2E), so a top-row
+    // Phaser can cross the seam onto the ship and be destroyed by the body ram
+    // — hold the player invulnerable so the stable 100-enemy load cannot decay
+    // during the probe.
     scene.finishSpawnAnimations();
+    (scene as unknown as { invulnerable: number }).invulnerable = 1e9;
     scene.tick(1.5);
     scene.tick(0.5);
 

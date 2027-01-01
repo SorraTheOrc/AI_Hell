@@ -229,7 +229,13 @@ const AUTHORED_SCENARIOS = [
     // movement path shifted this scenario's deterministic bot run to a 5.8 s
     // wave-1 defeat (AH-0MXCE2FSZ0020NUF); `1029` is the nearest seed that
     // keeps the same authored waves over the ≥45 s target.
-    seed: 1029,
+    //
+    // Re-rolled a third time from 1029 when the free-path archetype wiring
+    // (Scout/Tank/Swarm/SineWaver shapes, AH-0MYAIN24X003UT2E) shifted this
+    // scenario's deterministic bot run to a 12.0 s wave-1 defeat; `1032` is
+    // the nearest seed that keeps the same authored waves over the ≥45 s
+    // target (`1030` lost at 8.8 s, `1031` at 8.6 s).
+    seed: 1032,
   },
   {
     name: 'boss',
