@@ -32,33 +32,45 @@
  * `MOVEMENT_PATH_ANCHOR_MODE` publishes each path's `free`/`tethered`
  * classification for the scene wiring and the roster guards.
  *
- * ## Archetype ownership (epic AH-0MXBYRJ1G005YWRW, F9 roster docs)
+ * ## Archetype ownership (epic AH-0MXBYRJ1G005YWRW, AH-0MYA3O5SQ00179KN)
  *
  * The four upgraded formation archetypes and three net-new path owners each
- * attach their path(s) through `config.movementPath` (mirrored in GDD §4.1,
- * `docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` and `docs/GYM_PARITY.md`):
+ * attach their one unique shape through `config.movementPath` (mirrored in
+ * GDD §4.1, `docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` and
+ * `docs/GYM_PARITY.md`). The free archetypes fly their shape anchored at
+ * spawn; the tethered ones return exactly to their formation slot, and the
+ * eighth (`march`) keeps its own tethered grid-stepping descent:
  *
- * | Archetype | Shared path(s) | Entity |
- * |-----------|----------------|--------|
- * | **Scout** (upgraded) | `weave` + periodic `swoop` | `Scout` |
- * | **Tank** (upgraded) | `strafe` (descend, traverse, hold) | `Tank` |
- * | **Phaser** (upgraded) | `loop` on the retained orbital ring | `Phaser` |
- * | **Swarm** (upgraded) | `bounce` entry + `slot-swap` churn | `Swarm` |
- * | **Swooper** (net-new) | `swoop` alone | `Swooper` |
- * | **Sine Waver** (net-new) | `weave` alone | `SineWaver` |
- * | **Looper** (net-new) | `loop` alone, continuous | `Looper` |
+ * | Archetype | Mode | Unique shape (shared path) | Entity |
+ * |-----------|------|----------------------------|--------|
+ * | **Scout** (upgraded) | free | `diagonal-run` | `Scout` |
+ * | **Tank** (upgraded) | free | `vertical-patrol` | `Tank` |
+ * | **Phaser** (upgraded) | free | `circular-orbit` (on its retained orbital ring) | `Phaser` |
+ * | **Swarm** (upgraded) | free | `spiral` (on its retained cluster drift) | `Swarm` |
+ * | **Sine Waver** (net-new) | free | `diagonal-wave` | `SineWaver` |
+ * | **Swooper** (net-new) | tethered | `swoop` excursion returning to its slot | `Swooper` |
+ * | **Looper** (net-new) | tethered | `loop` figure-eight returning to its slot, continuous | `Looper` |
+ * | **march** (classic) | tethered | grid-stepping descent (`MARCH_PATH_ID`, no per-entity path) | `marchFormation.ts` |
+ *
+ * The six legacy paths (`weave`, `swoop`, `loop`, `strafe`, `bounce`,
+ * `slot-swap`) stay registered and tethered for explicit configs and the
+ * never-defaulted movement components.
  *
  * ## Layering, not replacement
  *
- * A path produces an **offset** relative to the formation slot the scene's
- * positioning pass already derives (`startX + driftX` / march state). The
- * scenes — `PlayScene._moveEnemies`, `GymLevel._moveEnemies` and
- * `GymFormationScene.tick` — all add
- * {@link advanceMovementPath}`(entity.movementPathRun, dt)` to that base
- * through the one function, so the game and every gym run the same path code
- * (gym↔game parity, AGENTS.md). `BaseEnemy` owns the per-entity run, seeded
- * once at construction from the entity's existing seeded `rng` seam
- * (`createMovementPathRun`), so two seeded runs replay identically.
+ * A path produces an **offset** relative to its anchor base. The scenes —
+ * `PlayScene._moveEnemies`, `GymLevel._moveEnemies` and
+ * `GymFormationScene.tick` — all call
+ * {@link resolveMovementPathBase}`(entity.movementPathRun, formationBaseX/Y,
+ * spawnBaseX/Y, out)` to pick the base and then
+ * {@link advanceMovementPath}`(entity.movementPathRun, dt)` for the offset,
+ * so the game and every gym run the same path code (gym↔game parity,
+ * AGENTS.md). A **free** path anchors at the entity's spawn base (the shared
+ * `driftX` slide is dropped for it); a **tethered** path (or no path) keeps
+ * the live formation base (`startX + driftX` / march state) byte-for-byte as
+ * before. `BaseEnemy` owns the per-entity run, seeded once at construction
+ * from the entity's existing seeded `rng` seam (`createMovementPathRun`), so
+ * two seeded runs replay identically.
  *
  * ## No per-frame allocation
  *

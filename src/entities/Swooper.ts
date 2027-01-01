@@ -75,10 +75,11 @@ export const SWOOPER_SWOOP_PEAK_X_PX = 90;
 export const SWOOPER_SWOOP_PEAK_Y_PX = 36;
 
 /**
- * The Swooper's default shared movement-path spec: the shared `swoop` path
- * as the archetype's sole flight path. The direction is seeded from the
- * entity's own `rng` (omitted here), and the shared `stepSwoop` flips the
- * lateral side after every completed sortie.
+ * The Swooper's default shared movement-path spec: its unique tethered
+ * `swoop` excursion — the shared `swoop` path alone, breaking away on an
+ * arc and returning exactly to its formation slot every cycle. The direction
+ * is seeded from the entity's own `rng` (omitted here), and the shared
+ * `stepSwoop` flips the lateral side after every completed sortie.
  */
 export const SWOOPER_MOVEMENT_PATH: readonly MovementPathSpec[] = Object.freeze([
   {

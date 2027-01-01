@@ -79,8 +79,9 @@ export const LOOPER_LOOP_RADIUS_X_PX = 64;
 export const LOOPER_LOOP_RADIUS_Y_PX = 48;
 
 /**
- * The Looper's default shared movement-path spec: the shared `loop` path as
- * the archetype's sole flight path, continuous (no idle gap). The phase is
+ * The Looper's default shared movement-path spec: its unique tethered
+ * figure-eight `loop` excursion — the shared `loop` path alone, continuous
+ * (no idle gap) and returning exactly to its formation slot. The phase is
  * seeded from the entity's own `rng` (omitted here), and the offset is bounded
  * by the configured radii.
  */

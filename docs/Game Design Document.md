@@ -959,21 +959,28 @@ reward overlay (§4.4.4) appears.
 
 ### 4.1 Enemy Types
 
-**Shared movement-path vocabulary (epic AH-0MXBYRJ1G005YWRW).** Six pure, seeded flight paths layer on the retained global `driftX` base (march/centipede and the roamers are untouched). The four formation upgrades and three net-new path owners are:
+**Shared movement-path vocabulary (epics AH-0MXBYRJ1G005YWRW, AH-0MYA3O5SQ00179KN).** Formation-layer motion has two tiers: five **free** structural shapes anchored at the entity's spawn point (the shared `driftX` slide is dropped for them, so they never return to a formation slot) and the six **tethered** legacy paths that layer on the retained global `driftX` base and return to a formation slot (march/centipede and the roamers are untouched). Every in-scope archetype owns one unique shape, pinned by the roster test in `src/entities/enemyMovementWiring.test.ts`:
 
-| Path | Character | Upgraded archetypes | Net-new owner |
-|------|-----------|---------------------|---------------|
-| `weave` | lateral sinusoidal travel (configurable amplitude / frequency) | **Scout** — subtle 8 px weave plus periodic `swoop` | **Sine Waver** — pronounced 80 px continuous weave (sole path) |
-| `swoop` | periodic curved break-away sortie that rejoins the slot | **Scout** — periodic sortie (0.9 s arc, 4–8 s seeded gap) | **Swooper** — 1.1 s sortie every 2.2 s idle gap (sole path) |
-| `loop` | figure-eight excursion returning to the slot | **Phaser** — periodic 2.4 s loop every 4 s idle gap on its orbital ring | **Looper** — continuous 2.6 s figure-eight (sole path) |
-| `strafe` | descend a fixed distance, traverse, then hold | **Tank** — descend 40 px at 14 px/s, traverse 60 px at 20 px/s, then hold (sole path) | — |
-| `bounce` | curved bank in from an edge that settles on the slot | **Swarm** — 0.8 s cluster entry delayed past the spawn window | — |
-| `slot-swap` | ease to a partner slot and back over time | **Swarm** — 1.25 s one-column ease with 28 px partner delta, 2.5 s cycle | — |
+| Path | Mode | Character | Archetype (unique shape) |
+|------|------|-----------|--------------------------|
+| `diagonal-run` | free | constant-speed diagonal crossing reflecting in a travel box (120 px/s at π/4, ±120 px × ±80 px) | **Scout** |
+| `vertical-patrol` | free | purely vertical oscillation about the spawn anchor (48 px amplitude at 2 rad/s) | **Tank** |
+| `spiral` | free | tight repeating spiral whose radius winds in and out (8–32 px at 8 rad/s) | **Swarm** (over its retained cluster drift) |
+| `circular-orbit` | free | continuous constant-radius circular orbit (40 px at 4 rad/s) | **Phaser** (over its retained orbital ring) |
+| `diagonal-wave` | free | diagonal travel (120 px/s at π/7) with a faster perpendicular weave (18 px at 6 rad/s) | **Sine Waver** |
+| `swoop` | tethered | periodic curved break-away sortie that rejoins the slot | **Swooper** (1.1 s arc every 2.2 s idle gap) |
+| `loop` | tethered | figure-eight excursion returning to the slot | **Looper** (continuous 2.6 s figure-eight) |
+| `weave` | tethered | lateral sinusoidal travel (configurable amplitude / frequency) | legacy path, registered for explicit configs |
+| `strafe` | tethered | descend a fixed distance, traverse, then hold | legacy path, registered for explicit configs |
+| `bounce` | tethered | curved bank in from an edge that settles on the slot | legacy path, registered for explicit configs |
+| `slot-swap` | tethered | ease to a partner slot and back over time | legacy path, registered for explicit configs |
 
-The path offset is applied through the one shared `advanceMovementPath` seam (`src/scenes/core/movementPaths.ts`) by `PlayScene`, `GymFormationScene` and `GymLevel`; `docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` §2.9 records the parameters and gym↔game parity evidence.
+**Tethered grid-stepping descent:** the classic Space Invaders **`march`** block is the eighth in-scope archetype: it stays **tethered** to its rigid grid, stepping sideways, reversing and dropping at the arena edge (`MARCH_PATH_ID` in `src/scenes/core/marchFormation.ts`).
+
+The scene positioning loop resolves each entity's anchor base through the one shared `resolveMovementPathBase` helper (`MOVEMENT_PATH_ANCHOR_MODE` / `isFreeMovementPathRun` — spawn base for **free** paths, live formation or march base for **tethered** ones) and adds the `advanceMovementPath` offset; `PlayScene`, `GymFormationScene` and `GymLevel` all consume it from `src/scenes/core/movementPaths.ts`, so parity is structural. `docs/ENEMY_DESIGN_AND_IMPLEMENTATION.md` §2.9 records the parameters and gym↔game parity evidence.
 
 #### E1 — Scout (Basic Formation)
-- **Behavior**: Flies in a standard V-formation or line across the screen, tracing a subtle sine weave with periodic Galaxian-style swoop sorties that break away and rejoin the slot (the shared movement-path seam; AH-0MXCE2E58004JS1U).
+- **Behavior**: Flies in a standard V-formation or line across the screen on its unique **free** `diagonal-run` shape, anchored at spawn: a constant-speed diagonal crossing (120 px/s at π/4) that reflects inside its ±120 px × ±80 px travel box and never returns to a formation slot (the shared movement-path seam; AH-0MYAIN24X003UT2E).
 - **Appearance**: Small, angular neon shape (e.g., triangle or chevron).
 - **Health**: 1 HP — destroyed by a single player bullet.
 - **Threat level**: Low (early levels only).
@@ -991,7 +998,7 @@ The path offset is applied through the one shared `advanceMovementPath` seam (`s
 - **Projectile identity** (per-enemy visuals epic, AH-0MV2K5SR0005RTTE; shard primitive strengthened for every consumer in AH-0MVV0WOKU001W2TU): when the Diver carries the selectable `spread` weapon, each spread-burst shot renders as a **sharp shard/splinter** — a razor arrowhead with a **two-pass spine** (a colour-tinted outer blade under a **white-hot inner core**), a 2 px neon rim in the Diver's own body yellow, a short fading trail and an enlarged, never-washed-out **sweeping time-driven spine glint** (drawn through the shared bullet-shape seam, `src/utils/bulletVisuals.ts`, `shard` primitive) — echoing the Diver's dart body and diving arc — with one pale-yellow launch pop at the diver's body per burst and a pale-yellow-tinted impact flash when a shard connects or is intercepted (shared fire/impact seams, AH-0MV822D2U000LRFV). The strengthened primitive is deliberately shared with the player's Shard Swarm bullets (producer decision Q1 = C), so it is tuned once for both consumers. Visuals/feel only — firing logic, speed, interval, burst count and spread pattern are unchanged.
 
 #### E3 — Tank
-- **Behavior**: Slow, deliberate formation movement on the shared `strafe` path — descends a fixed distance, traverses sideways in a seeded direction, then holds that offset (an R-Type-inspired descend-and-hold that anchors the formation; AH-0MXCE2EP9003COUD).
+- **Behavior**: Slow, deliberate **free** motion on its unique `vertical-patrol` shape, anchored at spawn: a purely vertical oscillation about the spawn anchor (48 px amplitude at 2 rad/s) that keeps its column and never returns to a formation slot (AH-0MYAIN24X003UT2E), keeping the R-Type-inspired heavy anchoring feel.
 - **Appearance**: Larger, hexagonal or blocky neon shape.
 - **Health**: 1 HP — destroyed by a single player bullet.
 - **Threat level**: Medium–High (acts as an immovable obstacle in formations).
@@ -1000,7 +1007,7 @@ The path offset is applied through the one shared `advanceMovementPath` seam (`s
 - **Projectile identity** (per-enemy visuals epic, AH-0MV2K5SR0005RTTE): each radial shell renders as a **heavy shell** — a larger two-tone amber body with a **white-hot core** and a **slow breathing glow** ring (drawn through the shared bullet-shape seam, `src/utils/bulletVisuals.ts`, `heavy-shell` primitive) plus a short ember trail — with one amber launch pop at the tank's body per burst and an amber-tinted impact flash when a shell connects or is intercepted (shared fire/impact seams, AH-0MV822DF60001EPA). Visuals/feel only — firing logic, speed, interval, burst count and pattern are unchanged by the visuals epic.
 
 #### E4 — Phaser (Level 5+)
-- **Behavior**: Moves slowly in a fixed orbital path; fires in predictable, repeating cycles. Keeps the orbital ring and layers a periodic Galaxian-style **`loop`** excursion through the shared movement path (AH-0MXCE2F92004P1H0): every 4 s idle gap the orbit centre traces a bounded 2.4 s figure-eight (36 px × 22 px loop radii) that returns exactly to the formation slot, so the motion reads as orbit + loop rather than plain drift.
+- **Behavior**: Moves slowly in a fixed orbital path and fires in predictable, repeating cycles. Its unique **free** `circular-orbit` shape (a continuous constant-radius 40 px orbit at 4 rad/s about its spawn anchor) is anchored at spawn and never returns to a formation slot; the historical orbital ring is retained so the motion reads as orbit-on-orbit rather than plain drift (AH-0MYAIN24X003UT2E).
 - **Orbital formation & entry (AH-0MVEXVME1004SIIS)**: a Phaser group shares **one ring** around the formation centre (`PHASER_ORBITAL_RADIUS`, 80 px) and spreads its members **evenly by the group's actual count** — `phase_i = i × 2π / N` for `i = 0…N−1`. Four Phasers keep the familiar 0°/90°/180°/270° square, while a scaled group (e.g. the difficulty sequencer's `phaser × 12`) occupies twelve distinct slots with none coincident. A spawning Phaser transits from the wave wormhole **straight to its live orbital slot** (no line-then-snap), and the same shared orbital geometry drives both the transit destination and the per-frame orbit (gym↔game parity).
 - **Appearance**: Circular neon ring with a central core.
 - **Health**: 1 HP — destroyed by a single player bullet.
@@ -1010,7 +1017,7 @@ The path offset is applied through the one shared `advanceMovementPath` seam (`s
 - **Projectile identity** (per-enemy visuals epic, AH-0MV2K5SR0005RTTE): when the Phaser carries the selectable `radial-bullets` weapon, each radial shot renders as a **crisply-edged phaser bolt** — a hexagonal prism (pointed tips, parallel long edges) with a **bright white velocity-aligned core streak**, a neon rim in the Phaser's own magenta, a short fading trail and a magenta launch pop at the phaser's body per radial volley (drawn through the shared bullet-shape seam, `src/utils/bulletVisuals.ts`, `phaser-bolt` primitive) — the crisp, straight-edged energy bolt of a telegraphed phaser volley, distinct from the jagged player `bolt` and every other enemy identity, with a red-tinted impact flash when a bolt connects or is intercepted (shared fire/impact seams, AH-0MV822DRX009RYUB). Visuals/feel only — firing logic, speed, interval, spoke count and radial pattern are unchanged.
 
 #### E5 — Swarm
-- **Behavior**: Moves in tight, fast-moving clusters; changes direction suddenly. Keeps the `swarm-cluster-drift` cluster weave and layers Galaxian-style **`bounce`** cluster entries plus Galaga-style **`slot-swap`** churn through the shared movement path (AH-0MXCE2FSZ0020NUF): a delayed bounded 0.8 s bank (54 px lateral / 22 px vertical) that settles on the slot, and a 2.5 s cycle easing one formation column (28 px) over and back, so the clusters reshuffle rather than only drifting with the base.
+- **Behavior**: Moves in tight, fast-moving clusters and changes direction suddenly. Its unique **free** `spiral` shape (a tight repeating spiral whose radius winds between 8 px and 32 px at 8 rad/s about its spawn anchor) is anchored at spawn and never returns to a formation slot (AH-0MYAIN24X003UT2E); the `swarm-cluster-drift` cluster weave is kept as the retained local motion, so the clusters swirl rather than only drifting with the base.
 - **Appearance**: Small, diamond-shaped neon entities in groups.
 - **Health**: 1 HP — destroyed by a single player bullet.
 - **Threat level**: High (positional threat in dense formations).
@@ -1110,9 +1117,9 @@ net-new archetypes that each own one shared flight path as their signature
 behaviour (gym↔game parity via `src/scenes/core/movementPaths.ts`):
 
 - **Swooper** (`swooper`, AH-0MXCE2GCY007CE69) — the Galaxian-style swooper.
-  A `rect` formation whose signature behaviour is the shared **`swoop`**
-  movement path alone: every 2.2 s idle gap each member breaks away on a wide
-  1.1 s curved sortie (90 px lateral / 36 px vertical peaks), returning
+  A `rect` formation whose unique **tethered** **`swoop`** shape is the shared
+  `swoop` movement path alone: every 2.2 s idle gap each member breaks away on
+  a wide 1.1 s curved sortie (90 px lateral / 36 px vertical peaks), returning
   exactly to its formation slot and mirroring sides on the next sortie. It
   has a distinct swept-wing turquoise body (`src/entities/Swooper.ts`), fires
   aimed shots at Level 4+ through the shared Scout tell seam, and is
@@ -1120,19 +1127,22 @@ behaviour (gym↔game parity via `src/scenes/core/movementPaths.ts`):
   `CombatScene.equivalence.test.ts` game↔level-gym parity test.
 
 - **Sine Waver** (`sine-waver`, AH-0MXCE2GWZ005P5T5) — the R-Type-style sine
-  waver. A `rect` formation whose signature behaviour is the shared **`weave`**
-  movement path alone at a pronounced lateral amplitude (80 px at 2 rad/s, ten
-  times the Scout's subtle weave) that stays bounded by its amplitude. It has
+  waver. A `rect` formation whose unique **free** **`diagonal-wave`** shape is
+  the shared `diagonal-wave` movement path alone: diagonal travel (120 px/s at
+  π/7) while weaving perpendicular to the travel axis (18 px at 6 rad/s) inside
+  its reflecting travel box, anchored at spawn with no return to a slot, and
+  distinct from the Scout's straight `diagonal-run` and the Tank's
+  `vertical-patrol`. It has
   a distinct forward-dart violet body (`src/entities/SineWaver.ts`), fires
   aimed shots at Level 4+ through the shared Scout tell seam, and is exercised
   by the dedicated `GymSineWaver` scene and the
   `CombatScene.equivalence.test.ts` game↔level-gym parity test.
 
 - **Looper** (`looper`, AH-0MXCE2HH9004ZEHJ) — the looping figure-eight flyer.
-  A `rect` formation whose signature behaviour is the shared **`loop`**
-  movement path alone, running continuously: a 2.6 s figure-eight with a 64 px
-  lateral radius and ±24 px vertical excursion that returns exactly to its
-  formation slot on every cycle, with the phase seeded per entity. It has a
+  A `rect` formation whose unique **tethered** **`loop`** shape is the shared
+  `loop` movement path alone, running continuously: a 2.6 s figure-eight with a
+  64 px lateral radius and ±24 px vertical excursion that returns exactly to
+  its formation slot on every cycle, with the phase seeded per entity. It has a
   distinct figure-eight neon-rose body (`src/entities/Looper.ts`), fires aimed
   shots at Level 4+ through the shared Scout tell seam, and is exercised by
   the dedicated `GymLooper` scene and the `CombatScene.equivalence.test.ts`
@@ -1185,7 +1195,7 @@ era (late 1970s–mid 1980s) have been implemented from the research catalogue i
 
 | Archetype | Source game | Config key | Behaviour summary |
 |-----------|-------------|------------|-------------------|
-| Space Invaders | Space Invaders (1978) | `march` | Rigid block that steps sideways, reverses and drops at the arena edge, speeding up as it thins |
+| Space Invaders | Space Invaders (1978) | `march` | tethered rigid grid-stepping descent: steps sideways, reverses and drops at the arena edge, speeding up as it thins |
 | Galaga capturer | Galaga (1981) | `capturer` | Descends to the player's row and projects a bounded tractor beam |
 | Pac-Man ghosts | Pac-Man (1980) | `ghost-chase`, `ghost-ambush`, `ghost-flank`, `ghost-wander` | Four pursuers with distinct chase / ambush / flank / wander personalities |
 | Centipede | Centipede (1981) | `centipede` | Linked chain that descends and splits into sub-chains when a middle segment dies |

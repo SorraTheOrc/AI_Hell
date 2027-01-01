@@ -34,9 +34,9 @@
 import type { MovementPathAnchorMode } from './movementPaths';
 /**
  * Roster path identity for the classic Space Invaders marching block
- * (epic AH-0MYA3O5SQ00179KN AC2). The block is grid-stepped by
- * {@link advanceMarch}, so it names this identity instead of a per-entity
- * entry in `movementPaths.ts`'s path vocabulary.
+ * (epic AH-0MYA3O5SQ00179KN AC2): its unique **grid-stepping descent**. The
+ * block is grid-stepped by {@link advanceMarch}, so it names this identity
+ * instead of a per-entity entry in `movementPaths.ts`'s path vocabulary.
  */
 export const MARCH_PATH_ID = 'march';
 
