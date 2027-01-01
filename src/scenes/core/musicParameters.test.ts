@@ -1,6 +1,8 @@
 /**
  * Unit tests for the pure §6.3 combat-music parameter derivation
- * (AH-0MY90LR3S002N3FK, AC3).
+ * (AH-0MY90LR3S002N3FK, AC3) and the shared default `waveProgress`
+ * derivation a surface with no wave timer of its own runs
+ * (AH-0MY90LTJU0041AMM, AC2).
  *
  * The derivation is pure: live combat state in, the three §6.3 parameters
  * (`EnemyDensity`, `WaveProgress`, `LivesRemaining`) out. No scene and no
@@ -10,7 +12,10 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { WAVE_TIME_LIMIT_SECONDS } from './waveTimeout';
 import {
+  DEFAULT_WAVE_DURATION_SECONDS,
+  defaultWaveElapsedSeconds,
   deriveCombatMusicParameters,
   type CombatMusicParameterSource,
 } from './musicParameters';
@@ -118,6 +123,60 @@ describe('deriveCombatMusicParameters — LivesRemaining (AC3)', () => {
   it('treats a non-finite life count as 0', () => {
     expect(
       deriveCombatMusicParameters(source({ lives: Number.NaN })).livesRemaining,
+    ).toBe(0);
+  });
+});
+describe('the shared default waveProgress derivation (AH-0MY90LTJU0041AMM, AC2)', () => {
+  /** A wave-start stamp on the shared beat clock, in ms. */
+  const waveStart = (seconds: number): number => seconds * 1000;
+
+  it('documents the default wave duration as the shipped per-wave time limit', () => {
+    expect(DEFAULT_WAVE_DURATION_SECONDS).toBe(WAVE_TIME_LIMIT_SECONDS);
+    expect(DEFAULT_WAVE_DURATION_SECONDS).toBeGreaterThan(0);
+  });
+
+  it('reports no elapsed time before the first wave start', () => {
+    expect(defaultWaveElapsedSeconds(null, 12_000)).toBeNull();
+    expect(defaultWaveElapsedSeconds(Number.NaN, 12_000)).toBeNull();
+    expect(defaultWaveElapsedSeconds(0, Number.NaN)).toBeNull();
+  });
+
+  it('never reports a negative elapsed time', () => {
+    // A clock rewound (or a stamp recorded after the sample) clamps to 0.
+    expect(defaultWaveElapsedSeconds(waveStart(5), waveStart(2))).toBe(0);
+  });
+
+  it('measures elapsed seconds from the wave start', () => {
+    expect(defaultWaveElapsedSeconds(waveStart(1), waveStart(4))).toBe(3);
+  });
+
+  it('sweeps waveProgress 0 → 1 over the documented default duration', () => {
+    const progressAt = (elapsedSeconds: number): number =>
+      deriveCombatMusicParameters(
+        source({
+          waveElapsedSeconds: defaultWaveElapsedSeconds(
+            waveStart(0),
+            waveStart(elapsedSeconds),
+          ),
+          waveDurationSeconds: DEFAULT_WAVE_DURATION_SECONDS,
+        }),
+      ).waveProgress;
+
+    expect(progressAt(0)).toBe(0);
+    expect(progressAt(DEFAULT_WAVE_DURATION_SECONDS / 2)).toBeCloseTo(0.5, 10);
+    expect(progressAt(DEFAULT_WAVE_DURATION_SECONDS)).toBeCloseTo(1, 10);
+    // Past the default duration the parameter clamps rather than overshooting.
+    expect(progressAt(DEFAULT_WAVE_DURATION_SECONDS * 3)).toBe(1);
+  });
+
+  it('leaves waveProgress at 0 when a surface supplies no wave clock at all', () => {
+    expect(
+      deriveCombatMusicParameters(
+        source({
+          waveElapsedSeconds: defaultWaveElapsedSeconds(null, 30_000),
+          waveDurationSeconds: DEFAULT_WAVE_DURATION_SECONDS,
+        }),
+      ).waveProgress,
     ).toBe(0);
   });
 });

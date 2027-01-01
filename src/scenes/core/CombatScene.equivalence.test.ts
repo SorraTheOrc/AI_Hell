@@ -4618,6 +4618,14 @@ const EPIC_SHARED_HELPERS: ReadonlyArray<readonly [string, string]> = [
   ['applyUpgrade', 'src/core/hangarWar/upgradeShared.ts'],
   ['upgradeRowKind', 'src/core/hangarWar/upgradeShared.ts'],
   ['buildUpgradeRow', 'src/core/hangarWar/upgradeShared.ts'],
+  // Combat-music variation parity (AH-0MY90LTJU0041AMM, parent
+  // AH-0MY8V8FZ7008YN1G): the seeded arrangement timeline is built once by the
+  // shared `CombatMusicDriver` and the §6.3 parameters once by the pure
+  // derivation, and a scene with no wave timer of its own (the gyms) measures
+  // `waveProgress` from the one shared default derivation. A scene that
+  // re-introduces a derivation or a scheduling body fails this guard.
+  ['defaultWaveElapsedSeconds', 'src/scenes/core/musicParameters.ts'],
+  ['deriveCombatMusicParameters', 'src/scenes/core/musicParameters.ts'],
 ];
 
 /**
@@ -4710,6 +4718,109 @@ describe('epic parity guard — every shared helper is defined exactly once (AC1
         definesMethod(source, method),
       );
       expect(definers, method).toEqual([expected]);
+    }
+  });
+});
+
+// ── Combat-music variation scheduling guard (AH-0MY90LTJU0041AMM, AC1) ──
+
+/**
+ * The variation-scheduling and parameter-derivation bodies that must stay in
+ * the shared core / audio layer. A scene under `src/scenes/` that re-implements
+ * any of them (a seeded timeline, an adoption call, a driver of its own, or the
+ * §6.3 derivation) fails this guard, so the game and every gym run one
+ * variation path.
+ */
+const VARIATION_OWNERSHIP_NEEDLES: readonly string[] = [
+  'buildVariationSchedule',
+  'setVariationSchedule',
+  'getVariationTimeline',
+  'resetVariation',
+  'advanceVariation',
+  'deriveCombatMusicParameters',
+  'new CombatMusicDriver(',
+];
+
+/** Production scene files under `src/scenes`, excluding the shared core. */
+function nonCoreSceneFiles(): string[] {
+  const root = path.resolve(process.cwd(), 'src/scenes');
+  const core = path.resolve(root, 'core');
+  return productionSceneFiles().filter((file) => !file.startsWith(`${core}${path.sep}`));
+}
+
+describe('combat-music variation scheduling — owned once by the shared driver (AH-0MY90LTJU0041AMM, AC1)', () => {
+  it('no scene outside the shared core re-implements scheduling or derivation', () => {
+    const files = nonCoreSceneFiles();
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const source = fs.readFileSync(file, 'utf8');
+      for (const needle of VARIATION_OWNERSHIP_NEEDLES) {
+        expect(
+          source,
+          `${path.relative(process.cwd(), file)} must not own variation (${needle})`,
+        ).not.toContain(needle);
+      }
+    }
+  });
+
+  it('the seeded scheduler is defined once, in the audio layer, and consumed only by the driver', () => {
+    // Definition: exactly the audio-layer scheduler.
+    expect(
+      relativeProductionDefiners((source) =>
+        definesFunction(source, 'buildVariationSchedule'),
+      ),
+    ).toEqual([path.join('src', 'audio', 'music', 'variationScheduler.ts')]);
+    // Consumption under `src/scenes`: the shared driver alone.
+    const consumers = productionSceneFiles()
+      .filter((file) =>
+        fs.readFileSync(file, 'utf8').includes('buildVariationSchedule'),
+      )
+      .map((file) => path.relative(process.cwd(), file));
+    expect(consumers).toEqual([
+      path.join('src', 'scenes', 'core', 'combatMusicDriver.ts'),
+    ]);
+  });
+
+  it('the shared core owns the default waveProgress derivation the gyms inherit (AC2)', () => {
+    const core = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/scenes/core/CombatCoreScene.ts'),
+      'utf8',
+    );
+    expect(core).toContain('defaultWaveElapsedSeconds(');
+    expect(core).toContain('DEFAULT_WAVE_DURATION_SECONDS');
+    // The game narrows the shared hooks and delegates back outside its wave
+    // timer, so there is one derivation path rather than a second one.
+    const play = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/scenes/PlayScene.ts'),
+      'utf8',
+    );
+    expect(play).toContain('super.getCombatMusicWaveElapsedSeconds()');
+    expect(play).toContain('super.getCombatMusicWaveDurationSeconds()');
+  });
+
+  it('fails when a production-like scene fixture re-introduces scheduling (AC3 red-before)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'variation-guard-'));
+    try {
+      const fixture = path.join(dir, 'DuplicateVariationScene.ts');
+      fs.writeFileSync(
+        fixture,
+        [
+          'import { buildVariationSchedule } from "../../audio/music/variationScheduler";',
+          'export class DuplicateVariationScene {',
+          '  schedule() {',
+          '    return buildVariationSchedule({ seed: 1, bpm: 80, bars: [] });',
+          '  }',
+          '}',
+          '',
+        ].join('\n'),
+      );
+      const source = fs.readFileSync(fixture, 'utf8');
+      const offenders = VARIATION_OWNERSHIP_NEEDLES.filter((needle) =>
+        source.includes(needle),
+      );
+      expect(offenders).toEqual(['buildVariationSchedule']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

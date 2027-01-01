@@ -953,3 +953,113 @@ describe('docs record the shared movement-path seam (AH-0MXCE29Y80029ADH)', () =
     ).toContain('the retained driftX base');
   });
 });
+
+/**
+ * Combat-music variation parity documentation guard
+ * (AH-0MY90LTJU0041AMM, AC4).
+ *
+ * The variation path is shared core code consumed by inheritance; this section
+ * records the seam, the consumers, the default `waveProgress` derivation the
+ * gyms inherit and the evidence behind the parity claim.
+ */
+const MUSIC_VARIATION_SECTION = '## Combat-music variation parity (AH-0MY90LTJU0041AMM)';
+
+const MUSIC_VARIATION_DOC_REQUIREMENTS: ReadonlyArray<{
+  readonly label: string;
+  readonly pattern: RegExp;
+}> = [
+  {
+    label: 'the shared driver seam',
+    pattern: /CombatMusicDriver/,
+  },
+  {
+    label: 'the driver module path',
+    pattern: /src\/scenes\/core\/combatMusicDriver\.ts/,
+  },
+  {
+    label: 'the shared core hooks',
+    pattern: /notifyWaveStartForMusic[\s\S]*tickCombatMusic/,
+  },
+  { label: 'the PlayScene consumer', pattern: /PlayScene/ },
+  {
+    label: 'the GymFormationScene consumer',
+    pattern: /GymFormationScene/,
+  },
+  { label: 'the GymLevel consumer', pattern: /GymLevel/ },
+  {
+    label: 'the documented default wave duration',
+    pattern: /DEFAULT_WAVE_DURATION_SECONDS/,
+  },
+  {
+    label: 'the shared default waveProgress derivation',
+    pattern: /defaultWaveElapsedSeconds/,
+  },
+  {
+    label: 'the parity test evidence',
+    pattern: /combatMusicVariation\.parity\.test\.ts/,
+  },
+  {
+    label: 'the duplicate-body guard evidence',
+    pattern: /CombatScene\.equivalence\.test\.ts/,
+  },
+];
+
+/** Requirements (by label) `section` does not state. */
+function unmetMusicVariationDoc(section: string): string[] {
+  const text = section.replace(/\s+/g, ' ');
+  return MUSIC_VARIATION_DOC_REQUIREMENTS.filter(
+    (requirement) => !requirement.pattern.test(text),
+  ).map((requirement) => requirement.label);
+}
+
+/** The `## Combat-music variation parity` section of the matrix, or ''. */
+function musicVariationSection(matrix: string): string {
+  const start = matrix.indexOf(MUSIC_VARIATION_SECTION);
+  if (start === -1) return '';
+  const rest = matrix.slice(start + MUSIC_VARIATION_SECTION.length);
+  const next = rest.search(/\n## /);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+describe('docs/GYM_PARITY.md records the combat-music variation parity (AH-0MY90LTJU0041AMM)', () => {
+  const matrix = fs.readFileSync(GYM_PARITY_MATRIX, 'utf8');
+  const section = musicVariationSection(matrix);
+
+  it('has a non-empty music-variation parity section (AC4)', () => {
+    expect(matrix).toContain(MUSIC_VARIATION_SECTION);
+    expect(section.replace(/\s+/g, ' ').trim().length).toBeGreaterThan(0);
+  });
+
+  it('names the seam, the hooks, the consumers and the evidence (AC4)', () => {
+    expect(unmetMusicVariationDoc(section)).toEqual([]);
+  });
+
+  it('records the music-variation parity row with evidence (AC4)', () => {
+    // The row is a table row carrying the permitted `parity` verdict and a
+    // file-level evidence reference, in the documented matrix shape.
+    expect(section).toMatch(/\|\s*`CombatMusicDriver`[^|]*\|[^|]*\|[^|]*\|[^|]*\|\s*`parity`\s*\|/);
+    const parityRow = section
+      .split('\n')
+      .find((line) => /^\|\s*`CombatMusicDriver`/.test(line));
+    expect(parityRow).toBeDefined();
+    expect(parityRow).toMatch(/[\w./-]+\.(ts|md)/);
+  });
+
+  it('fails when the seam module or a consumer is dropped (red-before)', () => {
+    const withoutDriver = section.replace(
+      /src\/scenes\/core\/combatMusicDriver\.ts/g,
+      '',
+    );
+    expect(unmetMusicVariationDoc(withoutDriver)).toContain('the driver module path');
+    const withoutGymLevel = section.replace(/GymLevel/g, 'a gym');
+    expect(unmetMusicVariationDoc(withoutGymLevel)).toContain(
+      'the GymLevel consumer',
+    );
+  });
+
+  it('keeps the section out of the per-gym matrix rows it would misclassify (guard)', () => {
+    // The row's first cell is not a `Gym*` scene key, so the per-gym row
+    // readers do not treat it as a gym matrix row.
+    expect(matrixSceneKeys(section)).toEqual([]);
+  });
+});

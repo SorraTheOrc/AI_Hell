@@ -1485,6 +1485,56 @@ changes:** the helper is shared core code consumed by inheritance, and no gym
 owns a second death-blast rule (the repo-wide duplicate-body guard in
 `src/scenes/core/CombatScene.equivalence.test.ts` fails if one appears).
 
+## Combat-music variation parity (AH-0MY90LTJU0041AMM)
+
+Driving variation is the **shared** combat-music path, never a scene-local one.
+The seeded arrangement timeline — the density tiers, layer trims, phrase rests
+and the legitimately recombined layer targets — is built once by the shared
+`CombatMusicDriver` (`src/scenes/core/combatMusicDriver.ts`), from the §6.3
+parameters and live action-intensity sample the shared core publishes. The
+scheduler itself lives in the audio layer
+(`src/audio/music/variationScheduler.ts`); the player applies each bar at its
+bar boundary on the shared beat clock
+(`src/audio/music/musicPlayer.ts`).
+
+| | |
+|---|---|
+| Sweep item | AH-0MY90LTJU0041AMM (parent AH-0MY8V8FZ7008YN1G) |
+| Seam | `CombatMusicDriver` (`src/scenes/core/combatMusicDriver.ts`) — variation scheduling, the seeded window and its adoption on the player |
+| Shared hooks | `CombatCoreScene.notifyWaveStartForMusic` / `tickCombatMusic` / `publishCombatMusicParameters` (`src/scenes/core/CombatCoreScene.ts`) |
+| Consumers | `PlayScene` (`src/scenes/PlayScene.ts`) and every gym — the `GymFormationScene` base (`src/scenes/gym/core/GymFormationScene.ts`) plus its subclasses and the standalone `GymLevel` |
+| Default wave duration | `DEFAULT_WAVE_DURATION_SECONDS` = the shipped `WAVE_TIME_LIMIT_SECONDS` (30 s), `src/scenes/core/musicParameters.ts` |
+| Guards | `src/scenes/combatMusicVariation.parity.test.ts` (structural + behavioural parity), `src/scenes/core/CombatScene.equivalence.test.ts` (the repo-wide duplicate-body guard entry), `src/scenes/core/gymParityDocs.test.ts` (this section) |
+
+| Surface | Enabled object | Spawn seam | Shared start-of-wave/combat code | Verdict | Evidence |
+|---|---|---|---|---|---|
+| `CombatMusicDriver` (every scene) | the seeded variation timeline (built once) | n/a — no entity spawn | yes — inherited shared core tick | `parity` | One driver builds the window from the published §6.3 parameters; no scene under `src/scenes/` schedules or derives variation (`src/scenes/combatMusicVariation.parity.test.ts`, `CombatScene.equivalence.test.ts`). |
+
+**What the gyms inherit.** Every gym runs the identical variation path by
+inheritance: `GymFormationScene._spawnFormation` calls the shared
+`notifyWaveStartForMusic` hook (the same call `PlayScene.spawnWave` makes) and
+the inherited tick calls the shared `tickCombatMusic`. The gyms run **no wave
+timer of their own**, so they use the documented shared default `waveProgress`
+derivation — elapsed time since the shared wave-start stamp on the shared beat
+clock ÷ the documented default wave duration
+(`defaultWaveElapsedSeconds` / `DEFAULT_WAVE_DURATION_SECONDS` in
+`src/scenes/core/musicParameters.ts`), pinned by
+`src/scenes/core/musicParameters.test.ts`. `PlayScene` narrows the same hook
+with its live wave timer and delegates back to the shared default outside it,
+so there is one derivation path, not a second one — pinned by
+`src/scenes/combatMusicVariation.parity.test.ts`.
+
+**Behavioural parity.** `src/scenes/combatMusicVariation.parity.test.ts` boots
+the game (`PlayScene`) and a formation gym (`GymSineWaver`) side by side, drives
+both scenes' shared-core drivers with the same seed and the same synthetic
+parameter sequence, and asserts identically recorded arrangement timelines,
+identically adopted arrangement windows and identical applied bar records
+(bar boundary times, held/rest flags and applied gain targets). Two runs of the
+same seed and sequence yield an identical timeline
+(`src/scenes/core/combatMusicVariation.test.ts`). **No matrix row changes:**
+no gym owns a second variation rule, and the repo-wide duplicate-body guard
+fails if one appears.
+
 ## Maintenance contract
 
 - A row's **verdict** must be exactly one of `parity`,

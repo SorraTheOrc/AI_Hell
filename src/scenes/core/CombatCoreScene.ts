@@ -230,6 +230,8 @@ import {
   type ActionIntensityMonitorInput,
 } from './actionIntensityMonitor';
 import {
+  DEFAULT_WAVE_DURATION_SECONDS,
+  defaultWaveElapsedSeconds,
   deriveCombatMusicParameters,
   type CombatMusicLiveSample,
   type CombatMusicParameterSource,
@@ -620,6 +622,13 @@ export class CombatCoreScene<
   });
   /** Identity of the intensity sample last published to the driver. */
   private lastPublishedIntensity: ActionIntensitySample | null = null;
+  /**
+   * Shared-beat-clock stamp (ms) of the active wave's start, or null before
+   * the first wave start. Recorded by the single shared wave-start hook and
+   * read by the default `waveElapsedSeconds` derivation, so a scene with no
+   * wave timer of its own still reports a live `waveProgress`.
+   */
+  private combatMusicWaveStartMs: number | null = null;
   private combatMusicGestureBound = false;
   private readonly onCombatMusicGesture = (): void => {
     this.combatMusicDriver?.unlock();
@@ -640,6 +649,11 @@ export class CombatCoreScene<
    * combat state is requested in every scene.
    */
   protected notifyWaveStartForMusic(): void {
+    // The one shared wave-start stamp (AH-0MY90LTJU0041AMM AC2): every surface
+    // that runs no wave timer of its own — the gyms — derives `waveProgress`
+    // from this single record, so a gym's wave sweeps the same 0→1 range the
+    // game's wave timer feeds through the same hook.
+    this.combatMusicWaveStartMs = this.beatClock.now();
     this.getCombatMusicDriver().onWaveStart();
   }
 
@@ -795,14 +809,27 @@ export class CombatCoreScene<
     return null;
   }
 
-  /** Seconds elapsed in the active wave, or null when no wave clock runs. */
+  /**
+   * Seconds elapsed in the active wave, or null before the first wave start.
+   * The shared default measures from the shared wave-start stamp on the
+   * scene's beat clock (AH-0MY90LTJU0041AMM AC2); `PlayScene` narrows this
+   * hook with its own wave timer and delegates back here outside it, so there
+   * is exactly one derivation path.
+   */
   protected getCombatMusicWaveElapsedSeconds(): number | null {
-    return null;
+    return defaultWaveElapsedSeconds(
+      this.combatMusicWaveStartMs,
+      this.beatClock.now(),
+    );
   }
 
-  /** Seconds the active wave lasts, or null when the scene supplies none. */
+  /**
+   * Seconds the active wave lasts: the documented default wave duration for
+   * every surface that runs no wave timer of its own (the gyms), narrowed by
+   * `PlayScene` to its live wave timer while that timer runs.
+   */
   protected getCombatMusicWaveDurationSeconds(): number | null {
-    return null;
+    return DEFAULT_WAVE_DURATION_SECONDS;
   }
 
   /** Player lives for the music signal (shared registry by default). */
@@ -3111,6 +3138,10 @@ export class CombatCoreScene<
     // Start a fresh live battle-signal run (AH-0MY90LR3S002N3FK).
     this.combatIntensityMonitor.startRun();
     this.lastPublishedIntensity = null;
+    // A restarted run has no wave yet: the shared default `waveProgress`
+    // derivation reports nothing until the next wave start stamps it
+    // (AH-0MY90LTJU0041AMM AC2).
+    this.combatMusicWaveStartMs = null;
     // Tear down any in-flight teleport sequence so a restarted run begins at
     // exactly 1× world speed with no leaked tunnel (parent
     // AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).
@@ -3202,6 +3233,7 @@ export class CombatCoreScene<
     this._disposeCombatMusic();
     this.combatIntensityMonitor.startRun();
     this.lastPublishedIntensity = null;
+    this.combatMusicWaveStartMs = null;
     // Release any in-flight teleport tunnel so a scene shutdown mid-sequence
     // leaks no container and leaves no lingering slow-motion factor (parent
     // AH-0MWW50H0B002U6XU, slice AH-0MWWDJ6HO006UUVE).

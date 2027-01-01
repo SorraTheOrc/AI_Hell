@@ -6109,13 +6109,25 @@ export class PlayScene extends CombatScene<
     return this.combatMusicWaveEnemyBudget;
   }
 
+  /**
+   * The game's live wave timer is the authoritative wave clock while it runs;
+   * outside it this delegates to the shared default derivation (elapsed since
+   * the shared wave-start stamp) rather than running a second path, so the
+   * game and the gyms feed the shared parameter through one hook
+   * (AH-0MY90LTJU0041AMM AC2).
+   */
   protected override getCombatMusicWaveElapsedSeconds(): number | null {
-    if (!this.waveTimerActive) return null;
+    if (!this.waveTimerActive) {
+      return super.getCombatMusicWaveElapsedSeconds();
+    }
     return WAVE_TIME_LIMIT_SECONDS - this.waveTimer;
   }
 
+  /** The wave timer's own duration while it runs, the shared default outside it. */
   protected override getCombatMusicWaveDurationSeconds(): number | null {
-    return this.waveTimerActive ? WAVE_TIME_LIMIT_SECONDS : null;
+    return this.waveTimerActive
+      ? WAVE_TIME_LIMIT_SECONDS
+      : super.getCombatMusicWaveDurationSeconds();
   }
 
   protected override getCombatMusicLives(): number {

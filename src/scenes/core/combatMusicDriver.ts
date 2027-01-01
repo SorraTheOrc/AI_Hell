@@ -25,6 +25,11 @@
  * - advances the player's deterministic duck timers, bar-boundary checks and
  *   stinger scheduling from the shared scene tick, without advancing the
  *   beat clock twice;
+ * - **owns the variation scheduling** (AH-0MY90LTJU0041AMM): it turns the
+ *   published live sample into per-bar scheduler inputs and builds the seeded
+ *   arrangement timeline the player applies at bar boundaries, so neither
+ *   `PlayScene` nor a gym derives, schedules or schedules-again any variation —
+ *   parity is structural (see `resetVariation`/`getVariationTimeline`);
  * - registers the player as the active music player so key SFX cues and live
  *   music volume/mute routing reach it, and disposes it on scene teardown.
  *   On a run that hands off to `GameOverScene` the driver can detach the
@@ -37,11 +42,38 @@
 
 import { MusicPlayer } from '../../audio/music/musicPlayer';
 import { getActiveMusicPlayer, setActiveMusicPlayer } from '../../audio/music/musicPlayer';
+import {
+  PLAYBACK_CONTRACT_STATE,
+  barPeriodMs,
+} from '../../audio/music/musicStateMachine';
+import {
+  buildVariationSchedule,
+  type VariationBarInput,
+  type VariationSchedule,
+  type VariationScheduleInput,
+} from '../../audio/music/variationScheduler';
 import type { BeatClock } from '../../utils/beat';
 import type { CombatMusicLiveSample } from './musicParameters';
 
 /** Lives count at or below which the low-health tension state is active (§4). */
 export const LOW_HEALTH_LIVES_THRESHOLD = 1;
+
+/**
+ * The documented default deterministic seed of the combat-music variation
+ * timeline. The seed shapes the trims, layer activation, rest placement and
+ * recombination; the tier thresholds stay a pure function of the drive, so two
+ * scenes running the default seed on the same live signal agree bar for bar
+ * (gym↔game parity). A scene or a test may inject another seed.
+ */
+export const DEFAULT_VARIATION_SEED = 20270101;
+
+/**
+ * Bars the driver projects ahead of the live signal when it builds an
+ * arrangement window. The window is rebuilt whenever it no longer covers the
+ * next bar to commit, so the projection never runs further than this many bars
+ * ahead of the live sample it was built from.
+ */
+export const VARIATION_LOOKAHEAD_BARS = 8;
 
 /**
  * Whether the player's remaining lives put the run in the low-health tension
@@ -60,6 +92,44 @@ export interface CombatMusicDriverOptions {
   readonly createPlayer?: () => MusicPlayer;
   /** Whether to adopt an existing active player (default true). */
   readonly adoptActivePlayer?: boolean;
+  /**
+   * Deterministic seed of the variation timeline
+   * (default {@link DEFAULT_VARIATION_SEED}).
+   */
+  readonly seed?: number;
+  /** Bars projected per arrangement window (default {@link VARIATION_LOOKAHEAD_BARS}). */
+  readonly lookaheadBars?: number;
+  /** Scheduler seam (default {@link buildVariationSchedule}). */
+  readonly createSchedule?: (input: VariationScheduleInput) => VariationSchedule;
+}
+
+/** One recorded bar of the variation timeline, at its absolute bar index. */
+export interface CombatMusicVariationBarRecord {
+  /** Absolute bar index on the shared beat clock's grid. */
+  readonly barIndex: number;
+  /** The scheduler input recorded for that bar. */
+  readonly input: VariationBarInput;
+}
+
+/**
+ * The variation timeline the driver has recorded and scheduled (the inspection
+ * seam the gym↔game parity and determinism tests read). Two surfaces running
+ * the same seed and the same published parameter sequence produce an identical
+ * timeline — that equality *is* the parity claim.
+ */
+export interface CombatMusicVariationTimeline {
+  /** The deterministic seed the timeline is scheduled with. */
+  readonly seed: number;
+  /** Shared beat clock tempo the bars are numbered against. */
+  readonly bpm: number;
+  /** Shared beat clock grid origin (ms). */
+  readonly anchorMs: number;
+  /** Absolute bar index of the first recorded bar, or null before the first. */
+  readonly firstBar: number | null;
+  /** Every recorded bar input, in bar order. */
+  readonly bars: readonly CombatMusicVariationBarRecord[];
+  /** The arrangement window currently adopted on the player, or null. */
+  readonly schedule: VariationSchedule | null;
 }
 
 export class CombatMusicDriver {
@@ -74,9 +144,32 @@ export class CombatMusicDriver {
   private underlyingCombatState: 'WAVE_COMBAT' | 'BOSS' = 'WAVE_COMBAT';
   private latestSample: CombatMusicLiveSample | null = null;
 
+  // ── Variation scheduling (owned here, never per scene) ────────────
+  private readonly seed: number;
+  private readonly lookaheadBars: number;
+  private readonly createSchedule: (input: VariationScheduleInput) => VariationSchedule;
+  /** Absolute bar index of the first recorded bar, or null before the first. */
+  private variationFirstBar: number | null = null;
+  /** Inputs of the recorded bars, indexed from {@link variationFirstBar}. */
+  private variationInputs: VariationBarInput[] = [];
+  /** Next absolute bar index whose input has not been recorded yet. */
+  private variationNextBar: number | null = null;
+  /** Last absolute bar index covered by the built schedule (-1: none built). */
+  private variationScheduledThrough = -1;
+  /** The schedule currently adopted by the player, or null. */
+  private variationSchedule: VariationSchedule | null = null;
+
   constructor(options: CombatMusicDriverOptions) {
     this.clock = options.clock;
     this.adoptActivePlayer = options.adoptActivePlayer ?? true;
+    this.seed = Number.isFinite(options.seed)
+      ? (options.seed as number)
+      : DEFAULT_VARIATION_SEED;
+    this.lookaheadBars =
+      Number.isFinite(options.lookaheadBars) && (options.lookaheadBars as number) > 0
+        ? Math.floor(options.lookaheadBars as number)
+        : VARIATION_LOOKAHEAD_BARS;
+    this.createSchedule = options.createSchedule ?? buildVariationSchedule;
     this.createPlayer =
       options.createPlayer ??
       (() =>
@@ -123,6 +216,10 @@ export class CombatMusicDriver {
    */
   onWaveStart(): void {
     const player = this.ensurePlayer();
+    // A wave starts a fresh variation timeline: the recorded bar inputs and the
+    // built window are dropped so the wave's arrangement is deterministic from
+    // its own seed and parameter sequence.
+    this.resetVariation();
     if (this.bossActive) {
       player.requestState('BOSS');
       return;
@@ -229,12 +326,141 @@ export class CombatMusicDriver {
   }
 
   /**
-   * Advances the music state machine/duck timers by `dtMs`. Does not advance
-   * the beat clock (the scene's shared beat clock owns time).
+   * Advances the variation timeline, then the music state machine/duck timers
+   * by `dtMs`. Does not advance the beat clock (the scene's shared beat clock
+   * owns time). The variation window is refreshed *before* the player update so
+   * a bar that commits on this tick is covered by the current window.
    */
-  update(dtMs: number): void {
-    if (this.player === null) return;
-    void this.player.update(dtMs);
+  async update(dtMs: number): Promise<void> {
+    this.advanceVariation();
+    const player = this.player;
+    if (player === null) return;
+    await player.update(dtMs);
+  }
+
+  // ── Variation scheduling ─────────────────────────────────────────
+
+  /**
+   * Records the live sample for every bar that has started and rebuilds the
+   * arrangement window when it no longer covers the next bar to commit. No-op
+   * before a player exists or before the first live sample is published: the
+   * variation timeline is driven by the shared core's published signal, never
+   * by a scene-local reading of combat state.
+   */
+  private advanceVariation(): void {
+    const player = this.player;
+    const sample = this.latestSample;
+    if (player === null || sample === null) return;
+    const period = barPeriodMs(this.clock.bpm);
+    if (!Number.isFinite(period) || period <= 0) return;
+
+    const now = this.clock.now();
+    const currentBar = Math.floor((now - this.clock.anchorMs) / period);
+    if (this.variationNextBar === null) {
+      this.variationFirstBar = currentBar;
+      this.variationInputs = [];
+      this.variationNextBar = currentBar;
+      this.variationScheduledThrough = currentBar - 1;
+    }
+    // One input per bar: the mix state sounding now plus the published §6.3
+    // parameters and the live intensity sample.
+    while (this.variationNextBar <= currentBar) {
+      this.variationInputs.push(this.barInputFor(player, sample));
+      this.variationNextBar += 1;
+    }
+    if (this.variationScheduledThrough < this.variationNextBar) {
+      this.rebuildVariationWindow(player, period);
+    }
+  }
+
+  /** The scheduler input for one bar, from the driver's own published sample. */
+  private barInputFor(
+    player: MusicPlayer,
+    sample: CombatMusicLiveSample,
+  ): VariationBarInput {
+    return {
+      state: PLAYBACK_CONTRACT_STATE[player.state],
+      intensity: sample.actionIntensity?.intensity ?? 0,
+      parameters: sample.parameters,
+    };
+  }
+
+  /**
+   * Builds the arrangement window covering the next {@link lookaheadBars} bars
+   * and adopts it on the player. Bars beyond the recorded ones project the most
+   * recent live input, and the window is rebuilt as time advances, so the
+   * projection never runs further than the lookahead ahead of the signal.
+   *
+   * Adopting a schedule resets the player's applied-bar history, which is why
+   * the window spans several bars rather than being rebuilt every bar.
+   */
+  private rebuildVariationWindow(player: MusicPlayer, period: number): void {
+    const firstBar = this.variationFirstBar ?? this.variationNextBar ?? 0;
+    const startBar = this.variationNextBar ?? firstBar;
+    const latest =
+      this.variationInputs[this.variationInputs.length - 1] ??
+      this.barInputFor(player, this.latestSample as CombatMusicLiveSample);
+    const bars: VariationBarInput[] = [];
+    for (let bar = startBar; bar < startBar + this.lookaheadBars; bar += 1) {
+      bars.push(this.variationInputs[bar - firstBar] ?? latest);
+    }
+    const schedule = this.createSchedule({
+      seed: this.seed,
+      bpm: this.clock.bpm,
+      // The scheduler numbers its bars from `anchorMs`; passing the clock's own
+      // grid shifted to the window's first bar keeps every bar on the shared
+      // beat clock's bar boundaries.
+      anchorMs: this.clock.anchorMs + startBar * period,
+      bars,
+    });
+    this.variationSchedule = schedule;
+    this.variationScheduledThrough = startBar + bars.length - 1;
+    player.setVariationSchedule(schedule);
+  }
+
+  /**
+   * Restarts the variation timeline from the next bar boundary of the shared
+   * clock: the recorded bar inputs, the built window and the adopted schedule
+   * are dropped. The wave-start hook calls it, and a fresh run reaches it
+   * through the same path, so a replayed wave with the same seed and the same
+   * parameter sequence rebuilds the identical timeline.
+   */
+  resetVariation(): void {
+    this.variationFirstBar = null;
+    this.variationInputs = [];
+    this.variationNextBar = null;
+    this.variationScheduledThrough = -1;
+    this.variationSchedule = null;
+  }
+
+  /** The deterministic seed this driver schedules with. */
+  getVariationSeed(): number {
+    return this.seed;
+  }
+
+  /**
+   * The variation timeline this driver has recorded and scheduled: the seed,
+   * the shared clock grid, every recorded bar with its absolute bar index and
+   * the window currently adopted by the player. The inspection seam the parity
+   * and determinism tests read — the same shape a gym and the game produce.
+   */
+  getVariationTimeline(): CombatMusicVariationTimeline {
+    const firstBar = this.variationFirstBar;
+    const bars =
+      firstBar === null
+        ? []
+        : this.variationInputs.map((input, index) => ({
+            barIndex: firstBar + index,
+            input,
+          }));
+    return {
+      seed: this.seed,
+      bpm: this.clock.bpm,
+      anchorMs: this.clock.anchorMs,
+      firstBar,
+      bars,
+      schedule: this.variationSchedule,
+    };
   }
 
   /** Forwards a cue notification to the player's SFX duck tiers. */
@@ -277,6 +503,7 @@ export class CombatMusicDriver {
     this.runEnded = false;
     this.underlyingCombatState = 'WAVE_COMBAT';
     this.latestSample = null;
+    this.resetVariation();
     return player;
   }
 
@@ -290,6 +517,7 @@ export class CombatMusicDriver {
     this.runEnded = false;
     this.underlyingCombatState = 'WAVE_COMBAT';
     this.latestSample = null;
+    this.resetVariation();
     if (player === null) return;
     if (getActiveMusicPlayer() === player) setActiveMusicPlayer(null);
     player.dispose();
