@@ -1284,6 +1284,22 @@ and keep the class model byte-identical. The whole behaviour sits behind
 pinned pre-change fixture stays byte-identical, on in the shipped `Default`
 preset (`src/data/bot-tuning.json`).
 
+**No enemy–enemy interaction is added (GDD §2.6).** GDD §2.6 makes enemies
+pass through one another unconditionally, and neither half of the free-path
+change touches that rule: the bot-side anchored model is an *observation* of a
+hazard's motion (it decides where the ship should dodge, never where an enemy
+may move), and the transit-side classification only picks the wormhole
+destination for an enemy that already owns its position. The destination is a
+per-entity pure function — its own run, its own anchor, no neighbour input —
+so overlapping free-path enemies stay co-located instead of being separated
+(`src/scenes/core/spawnTransit.test.ts`, "free-path transit adds no
+enemy–enemy collision (GDD §2.6)"). On the roster side the anchor is limited
+to the five free-path archetypes: every other shipped archetype — the boss,
+the roamers and steerers, the tethered formation archetypes — keeps its
+existing model, and a mini-boss wave (a composition of shipped archetypes)
+necessarily does too (`src/ai/framework/enemyMovementClass.test.ts`, the
+whole-roster completeness guard).
+
 **The disabled-path guarantee is exact.** With `hazardMotionModelEnabled` off,
 prediction is the pre-existing constant-velocity solve **bit-for-bit** on the
 configured `hazardPredictionHorizon` — the same separation, time and threat

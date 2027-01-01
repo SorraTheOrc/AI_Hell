@@ -128,4 +128,26 @@ describe('isAnchoredHazardArchetype', () => {
     expect(isAnchoredHazardArchetype('no-such-archetype')).toBe(false);
     expect(isAnchoredHazardArchetype('constructor')).toBe(false);
   });
+
+  it('anchors exactly the five free-path archetypes across the whole shipped roster', () => {
+    // Completeness guard for the out-of-scope promise (AH-0MYAIN37B0072UMH
+    // AC4): every archetype the CSV ships is either one of the five free-path
+    // archetypes or anchored by nothing — the boss, the roamers, the steerers
+    // and the tethered formation archetypes all keep their existing model.
+    // A wave's mini-boss is a composition of shipped archetypes, so covering
+    // the roster covers it too.
+    const anchored: string[] = [];
+    for (const archetype of csvMovementClasses().keys()) {
+      expect(isAnchoredHazardArchetype(archetype), archetype).toBe(
+        FREE_PATH_ARCHETYPES.includes(archetype as never),
+      );
+      if (isAnchoredHazardArchetype(archetype)) anchored.push(archetype);
+    }
+
+    expect(anchored.sort()).toEqual([...FREE_PATH_ARCHETYPES].sort());
+    // The roster really is broader than the five (the guard would be vacuous
+    // if the CSV only shipped free-path archetypes).
+    expect(csvMovementClasses().size).toBeGreaterThan(FREE_PATH_ARCHETYPES.length);
+    expect(isAnchoredHazardArchetype('boss')).toBe(false);
+  });
 });

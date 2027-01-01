@@ -294,3 +294,76 @@ describe('classifySpawnTransitMover — the free-path archetypes', () => {
     expect(classifySpawnTransitMover(plainEntity())).toBe('slot');
   });
 });
+
+// ── Free-path motion adds no enemy–enemy interaction (GDD §2.6) ──
+
+describe('free-path transit adds no enemy–enemy collision (GDD §2.6)', () => {
+  /**
+   * GDD §2.6 — *Enemy pass-through*: enemies do not collide with or block one
+   * another at any time. The free-path destination is a per-entity pure
+   * function (its own run, its own anchor) with no neighbour input, so two
+   * free-path enemies flying the same shape from the same anchor stay exactly
+   * co-located: nothing in the shared seam repels, deflects or separates
+   * them.
+   */
+  it.each(
+    Object.entries(FREE_PATH_ARCHETYPE_PATH_ID) as ReadonlyArray<
+      [FreePathArchetype, MovementPathId]
+    >,
+  )(
+    'never separates two co-located %s enemies flying the same shape',
+    (_archetype, pathId) => {
+      const left: SpawnTransitEntity = {
+        movementPathRun: createMovementPathRun({ id: pathId }, createSeededRng(7)),
+      };
+      const right: SpawnTransitEntity = {
+        movementPathRun: createMovementPathRun({ id: pathId }, createSeededRng(7)),
+      };
+
+      // Overlapping bodies: any collision/separation assertion in the seam
+      // would push their destinations apart on the very first call.
+      const leftTarget = resolveSpawnTransitTarget(request(left))!;
+      const rightTarget = resolveSpawnTransitTarget(request(right))!;
+      expect(leftTarget).toEqual(rightTarget);
+
+      // ...and they stay co-located as the shared shape advances both runs.
+      advanceMovementPath(left.movementPathRun!, 1 / 60);
+      advanceMovementPath(right.movementPathRun!, 1 / 60);
+      expect(resolveSpawnTransitTarget(request(left))!).toEqual(
+        resolveSpawnTransitTarget(request(right))!,
+      );
+    },
+  );
+
+  it('resolves each enemy from its own position, never from another enemy', () => {
+    // A second, differently-positioned enemy must not move the first one's
+    // destination: the resolver reads only the entity it is given.
+    const solo: SpawnTransitEntity = {
+      movementPathRun: createMovementPathRun(
+        { id: FREE_PATH_ARCHETYPE_PATH_ID.scout },
+        createSeededRng(3),
+      ),
+    };
+    const alongside: SpawnTransitEntity = {
+      movementPathRun: createMovementPathRun(
+        { id: FREE_PATH_ARCHETYPE_PATH_ID.scout },
+        createSeededRng(3),
+      ),
+    };
+    const neighbour: SpawnTransitEntity = {
+      movementPathRun: createMovementPathRun(
+        { id: FREE_PATH_ARCHETYPE_PATH_ID.tank },
+        createSeededRng(11),
+      ),
+    };
+
+    const before = resolveSpawnTransitTarget(request(solo))!;
+    // The neighbour resolves (and would be pushed around by a collision
+    // system) between the two reads of the same entity.
+    resolveSpawnTransitTarget(request(neighbour, { base: { x: 96, y: 54 } }));
+    const after = resolveSpawnTransitTarget(request(alongside))!;
+
+    expect(after).toEqual(before);
+    expect(solo.movementPathRun!.x).toBe(solo.movementPathRun!.initialX);
+  });
+});
