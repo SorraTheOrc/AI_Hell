@@ -35,6 +35,7 @@ import {
   type HexRingDefinition,
 } from './hexRing';
 import { normaliseMatchupWeaponId } from './hexMatchup';
+import { HANGAR_WAR_VERSION, parseHangarWarPayload } from './hangarWarStore';
 import { availableWeaponIdsAtRing } from './weaponAvailability';
 import { resolveHexGrant } from './captureCycle';
 import { findHangarEntry } from './hangarEconomy';
@@ -744,6 +745,226 @@ describe('createRingState', () => {
       });
     }
   });
+});
+
+/**
+ * Seeded mineral-richness generation and save migration (AH-0MXH1A9B500170MA,
+ * parent AH-0MXDY2SPZ000MM62).
+ *
+ * **TEST-FIRST.** These cases are authored before
+ * `src/core/hangarWar/hexRichness.ts` exists, wrapped in Vitest's `it.fails`
+ * (the repo's red-before/green-after convention — see
+ * `src/core/hangarWar/hexRichness.test.ts`). The implementation item
+ * **AH-0MXH1AAV40085NB3** creates the module, assigns the rating in
+ * `createRingState` and parses it in the store, then **flips every `it.fails`
+ * here back to a plain `it`**. A leftover `it.fails` then fails the suite.
+ *
+ * Contract pinned here:
+ *
+ * - `createRingState` gives every hex it builds exactly one rating from
+ *   `richnessFor(seed, ringIndex, hex.id)` — both the seeded generated ring and
+ *   the explicit-definitions ring built with a seed.
+ * - A stored hex with no rating field (an old save) reads as `low` through
+ *   `mineralRichnessFor`, the field stays absent (field-presence migration) and
+ *   `HANGAR_WAR_VERSION` does not bump.
+ * - A stored valid rating survives a save round-trip; an unusable stored rating
+ *   resolves to `low` instead of failing the load.
+ */
+describe('createRingState — mineral richness (AH-0MXH1A9B500170MA, TEST-FIRST)', () => {
+  const RICHNESS_IDS = ['high', 'medium', 'low'] as const;
+  type MineralRichness = (typeof RICHNESS_IDS)[number];
+
+  /** The `hexRichness.ts` surface these cases pin (not yet present). */
+  interface HexRichnessContract {
+    mineralRichnessFor?: (value: unknown) => MineralRichness;
+    richnessFor?: (
+      seed: number,
+      ringIndex: number,
+      hexId: string,
+    ) => MineralRichness;
+  }
+
+  /**
+   * Non-literal specifier so TypeScript does not resolve the (not yet existing)
+   * module at type-check time.
+   */
+  const HEX_RICHNESS_MODULE = './hexRichness';
+
+  /** Loads `./hexRichness`; throws (=> expected red) while it is absent. */
+  async function loadHexRichness(): Promise<HexRichnessContract> {
+    return (await import(HEX_RICHNESS_MODULE)) as unknown as HexRichnessContract;
+  }
+
+  /** Fails with the missing export named when `richnessFor` is absent. */
+  function requireRichnessFor(
+    contract: HexRichnessContract,
+  ): (seed: number, ringIndex: number, hexId: string) => MineralRichness {
+    const generate = contract.richnessFor;
+    if (typeof generate !== 'function') {
+      throw new Error(
+        'Missing richnessFor(seed, ringIndex, hexId) in ' +
+          'src/core/hangarWar/hexRichness.ts — the seeded richness generator ' +
+          'does not exist yet.',
+      );
+    }
+    return generate.bind(contract);
+  }
+
+  /** Fails with the missing export named when `mineralRichnessFor` is absent. */
+  function requireNormaliser(
+    contract: HexRichnessContract,
+  ): (value: unknown) => MineralRichness {
+    const resolve = contract.mineralRichnessFor;
+    if (typeof resolve !== 'function') {
+      throw new Error(
+        'Missing mineralRichnessFor(value) in src/core/hangarWar/hexRichness.ts ' +
+          '— the total richness normaliser does not exist yet.',
+      );
+    }
+    return resolve.bind(contract);
+  }
+
+  /** The stored (or parsed) rating, read loosely while the field is new. */
+  function ratingOf(hex: unknown): unknown {
+    return (hex as { richness?: unknown }).richness;
+  }
+
+  /** A raw stored hex as an old save wrote it — no rating field. */
+  function storedHex(
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    return {
+      id: 'hex-1',
+      q: 1,
+      r: 0,
+      held: false,
+      aggression: 2,
+      defender: null,
+      bossDefeated: false,
+      grantedWeapon: null,
+      ...overrides,
+    };
+  }
+
+  /** A raw stored payload carrying `hexes` under ring 1. */
+  function storedPayload(
+    hexes: Array<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    return {
+      version: HANGAR_WAR_VERSION,
+      seed: 123,
+      hangar: {
+        bankedMinerals: 0,
+        bankedCores: 0,
+        unlockedHulls: ['hull-1'],
+        unlockedWeapons: [],
+        ownedModifiers: [],
+        activeHull: 'hull-1',
+        activeLoadout: { startingWeapons: [], modifiers: [] },
+      },
+      ring: { ringIndex: 1, hexes },
+      pendingAttacks: [],
+    };
+  }
+
+  it.fails(
+    'gives every hex of a generated ring exactly one seeded rating',
+    async () => {
+      const richnessFor = requireRichnessFor(await loadHexRichness());
+
+      for (const seed of [7, 123, 4242, 987654321]) {
+        for (const ringIndex of [1, 2, 3]) {
+          const state = createRingState(ringIndex, [], seed);
+          expect(state.hexes.length, `ring ${ringIndex} size`).toBe(
+            ringSize(ringIndex),
+          );
+          for (const hex of state.hexes) {
+            const rating = ratingOf(hex);
+            expect(
+              RICHNESS_IDS,
+              `${hex.id} carries exactly one vocabulary rating`,
+            ).toContain(rating);
+            expect(rating, `${hex.id} rating is the seeded draw`).toBe(
+              richnessFor(seed, ringIndex, hex.id),
+            );
+          }
+        }
+      }
+    },
+  );
+
+  it.fails(
+    'gives every hex of an explicit-definitions ring built with a seed its seeded rating',
+    async () => {
+      const richnessFor = requireRichnessFor(await loadHexRichness());
+      const seed = 4242;
+      const state = createRingState(2, definitionsFor(2), seed);
+
+      expect(state.hexes.length).toBe(ringSize(2));
+      for (const hex of state.hexes) {
+        expect(ratingOf(hex), `${hex.id} rating`).toBe(
+          richnessFor(seed, 2, hex.id),
+        );
+      }
+    },
+  );
+
+  it.fails(
+    'reads a stored hex with no rating field as low, with no schema-version bump',
+    async () => {
+      const normalise = requireNormaliser(await loadHexRichness());
+
+      // Save compatibility: no schema-version bump (parent AC12).
+      expect(HANGAR_WAR_VERSION).toBe(1);
+
+      const loaded = parseHangarWarPayload(
+        storedPayload([storedHex(), storedHex({ id: 'hex-2', q: 0, r: 1 })]),
+      );
+      expect(loaded).not.toBeNull();
+      expect(loaded!.version).toBe(HANGAR_WAR_VERSION);
+      expect(loaded!.ring.hexes).toHaveLength(2);
+      for (const hex of loaded!.ring.hexes) {
+        // Field-presence migration: an absent field stays absent, never
+        // back-filled, and reads as the lowest band.
+        expect('richness' in hex, `${hex.id} has no stored rating`).toBe(false);
+        expect(
+          normalise(ratingOf(hex)),
+          `${hex.id} reads as low`,
+        ).toBe('low');
+      }
+    },
+  );
+
+  it.fails(
+    'preserves a stored rating across a save round-trip and degrades an unusable one to low',
+    async () => {
+      const normalise = requireNormaliser(await loadHexRichness());
+
+      const loaded = parseHangarWarPayload(
+        storedPayload([
+          storedHex({ id: 'hex-high', richness: 'high' }),
+          storedHex({ id: 'hex-medium', q: 0, r: 1, richness: 'medium' }),
+          storedHex({ id: 'hex-bogus', q: -1, r: 0, richness: 'ultra' }),
+        ]),
+      );
+      expect(loaded).not.toBeNull();
+      expect(loaded!.version).toBe(HANGAR_WAR_VERSION);
+      expect(loaded!.ring.hexes).toHaveLength(3);
+
+      expect(ratingOf(loaded!.ring.hexes[0])).toBe('high');
+      expect(ratingOf(loaded!.ring.hexes[1])).toBe('medium');
+      expect(normalise(ratingOf(loaded!.ring.hexes[2]))).toBe('low');
+
+      // Parsing the migrated payload again keeps the valid ratings (field
+      // presence, no version increment).
+      const reparsed = parseHangarWarPayload(loaded);
+      expect(reparsed).not.toBeNull();
+      expect(reparsed!.version).toBe(HANGAR_WAR_VERSION);
+      expect(ratingOf(reparsed!.ring.hexes[0])).toBe('high');
+      expect(ratingOf(reparsed!.ring.hexes[1])).toBe('medium');
+      expect(normalise(ratingOf(reparsed!.ring.hexes[2]))).toBe('low');
+    },
+  );
 });
 
 /**
